@@ -18,7 +18,7 @@ import {
   resolveSiteDialect,
   type ProvenanceContext,
 } from '../../provenance.js';
-import { identifyHandle, type HandleVerdict } from '../../handleIdentification.js';
+import { identifyHandle, admitsDbCallSite, type HandleVerdict } from '../../handleIdentification.js';
 import { resolveReceiverRoot, buildBindingEnv, type RootResolutionEnv } from '../../receiverRoot.js';
 import { OrmAdapterRegistry } from '../../orm/index.js';
 import { SQL_TAG_NAMES, DEFAULT_SCHEMA_CONFIG } from './config.js';
@@ -330,11 +330,14 @@ function extractDbCallRefs(
   const unresolved: UnresolvedQuery[] = [];
   const unparseable: UnparseableSql[] = [];
 
+  const verdicts = new Map<ASTNode, HandleVerdict>();
   const dbCalls = adapter.findNodes(ast, {
     custom: (node: ASTNode) => {
       if (node.type !== 'call_expression') return false;
       const verdict = dbCallVerdict(node, ast, adapter, sourceCode, ctx);
-      return verdict !== null && verdict.kind !== 'not-handle';
+      if (verdict === null || verdict.kind === 'not-handle') return false;
+      verdicts.set(node, verdict);
+      return true;
     },
   });
 
@@ -359,6 +362,10 @@ function extractDbCallRefs(
       // repo-level detection result only when the receiver doesn't resolve to a
       // package (or resolves to a cross-dialect ORM).
       const siteDialect = resolveSiteDialect(callNode, adapter, sourceCode, provenanceContext);
+      // A string that is not SQL evidence is not parsed as SQL: reporting it as an
+      // unreadable statement would be false (shared admission gate).
+      const verdict = verdicts.get(callNode);
+      if (verdict && !admitsDbCallSite(verdict, resolved.sqlText, siteDialect ?? config.sqlDialect ?? null)) continue;
       const parsed = parseSqlTables(
         resolved.sqlText,
         location,

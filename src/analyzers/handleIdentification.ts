@@ -50,7 +50,7 @@ import {
   type GoResolutionEnv,
   type GoBinding,
 } from '../languages/go/goResolution.js';
-import { parseSql, DEFAULT_SQL_DIALECT } from '../languages/sql/sqlAst.js';
+import { classifySqlEvidence, isSqlEvidence, DEFAULT_SQL_DIALECT } from '../languages/sql/sqlAst.js';
 import { extractTsWithinFileProvenance, type ProvenanceEvidence } from './provenance.js';
 import { classifyTsWithinFileProvenance, type TsWithinFileProvenanceExtract } from './tsExpressionDescriptor.js';
 
@@ -537,25 +537,31 @@ export const RESOLUTION_IMPLEMENTATIONS: ResolutionImplementations = {
  * `cannot-fire`, never `clean` (criterion 3). When the dialect was undetermined,
  * that reason names **both** the parse failure and the undetermined dialect (the
  * failure may be dialect-specific syntax), rather than abstaining before the
- * parse. A string that never reaches a data-access call site is not parsed at
- * all (R5), so a non-SQL string argument on a non-query-shaped call is not this
- * source's concern.
+ * parse.
+ *
+ * Only a string that is SQL evidence ({@link classifySqlEvidence}: it parses, or
+ * it fails but leads with a SQL statement keyword) gets that far. Any string
+ * argument counts as a candidate, so `headers.get("set-cookie")` and
+ * `parts.join(",")` reach this source. A non-SQL string makes it abstain (an
+ * empty reason, as for an absent argument). The site is then decided on receiver
+ * evidence alone, and an unparseable non-SQL string never becomes the
+ * "could not parse the SQL argument" cause.
  */
 const sqlArgumentSource: EvidenceSource<'sql-argument'> = {
   id: 'sql-argument',
   evaluate(site, facts) {
     if (site.sqlArgument === null) return { kind: 'unproven', reason: '' };
-    const parsed = parseSql(site.sqlArgument, facts.sqlDialect ?? DEFAULT_SQL_DIALECT);
-    if (parsed.ok) {
-      // A parse success is not enough to prove a handle: node-sql-parser accepts
-      // fragments that are not standalone data-access statements (e.g. a bare
-      // `RETURN return_type` — the `RETURN` keyword plus an expression — which is
-      // how tree-sitter field names like `return_type`/`returnType` leak through
-      // and mis-prove a TreeSitterNode receiver as a DB handle). Only a statement
-      // of a real query/mutation kind (SELECT/INSERT/UPDATE/…), or a recognized
+    const evidence = classifySqlEvidence(site.sqlArgument, facts.sqlDialect ?? DEFAULT_SQL_DIALECT);
+    if (evidence.kind === 'not-sql') return { kind: 'unproven', reason: '' };
+    if (evidence.kind === 'parsed') {
+      const parsed = evidence.result;
+      // A parse success is not enough to prove a handle. Only a statement of a
+      // real query/mutation kind (SELECT/INSERT/UPDATE/…), or a recognized
       // standalone transaction-control marker, is unambiguously SQL that names a
-      // database receiver. Anything else parses to `kind === 'other'` with no
-      // statement type and stays unproven so declaration-resolution decides.
+      // database receiver. Non-statement fragments (a bare `RETURN return_type`)
+      // are already `not-sql` above. A keyword-led statement of another kind
+      // (`kind === 'other'`, e.g. `TRUNCATE`/`GRANT`) is SQL but not data access:
+      // it stays unproven so declaration-resolution decides.
       const astType = (parsed.ast as { type?: unknown }).type;
       const isDataAccess = parsed.kind !== 'other' || astType === 'transaction';
       if (isDataAccess) return { kind: 'handle', via: 'sql-argument' };
@@ -567,10 +573,10 @@ const sqlArgumentSource: EvidenceSource<'sql-argument'> = {
     if (facts.sqlDialect === null) {
       return {
         kind: 'unproven',
-        reason: `node-sql-parser could not parse the SQL argument under the default ${DEFAULT_SQL_DIALECT} grammar, and the dialect is undetermined — the failure may be dialect-specific syntax: ${parsed.reason}`,
+        reason: `node-sql-parser could not parse the SQL argument under the default ${DEFAULT_SQL_DIALECT} grammar, and the dialect is undetermined — the failure may be dialect-specific syntax: ${evidence.reason}`,
       };
     }
-    return { kind: 'unproven', reason: `node-sql-parser could not parse the SQL argument under ${facts.sqlDialect}: ${parsed.reason}` };
+    return { kind: 'unproven', reason: `node-sql-parser could not parse the SQL argument under ${facts.sqlDialect}: ${evidence.reason}` };
   },
 };
 
@@ -613,6 +619,31 @@ export function identifyHandle(site: CallSite, facts: ResolutionFacts): HandleVe
     EVIDENCE_SOURCES['sql-argument'].evaluate(site, facts),
     EVIDENCE_SOURCES['declaration-resolution'].evaluate(site, facts),
   ]);
+}
+
+/**
+ * Whether a DB-call site whose verdict is `verdict` has its SQL text parsed. A
+ * parse yields the site's table references and its `unparseable` coverage
+ * records (parse-failure / dialect-undetermined).
+ *
+ * A `not-handle` receiver is never parsed. A site with no static text (`null`)
+ * is admitted and left to the `unresolved` path. Otherwise the text is parsed
+ * only when it is SQL evidence ({@link isSqlEvidence}), whatever the receiver
+ * resolves to:
+ * - `ctx.scoped("x")` on an unproven receiver is not a DB call at all.
+ * - `setSeverity(db, project, task, "low")` on a provenanced wrapper is a DB
+ *   call, but `"low"` is not its SQL.
+ * Reporting either as an unreadable SQL statement would be false. The legacy
+ * schema visitor and the pipeline's `schema-usage` consumers share this gate.
+ *
+ * @param verdict The site's combined handle verdict.
+ * @param sqlText The static SQL text the site would parse, or null when none resolved.
+ * @param dialect The dialect the text would be parsed under (null → default).
+ * @returns True when the site is admitted and its text (if any) parsed as SQL.
+ */
+export function admitsDbCallSite(verdict: HandleVerdict, sqlText: string | null, dialect: Dialect | null): boolean {
+  if (verdict.kind === 'not-handle') return false;
+  return sqlText === null || isSqlEvidence(sqlText, dialect ?? DEFAULT_SQL_DIALECT);
 }
 
 // ─── External classifier (post-audit; never part of the walk) ────────────────
