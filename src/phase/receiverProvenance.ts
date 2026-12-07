@@ -50,6 +50,7 @@ import type { RootResolutionEnv, Binding } from '../analyzers/receiverRoot.js';
 import type { Dialect } from '../mcp-tools/discoveryQueries.js';
 import {
   resolveSpecifier,
+  inRepoFileSet,
   type FileProvenance,
   type FileExports,
   type UnresolvedImport,
@@ -201,6 +202,10 @@ function exportedProvenancedNames(
  *   + vendor specifiers), optional
  * @param tsconfig the project's tsconfig `paths`/`baseUrl`, for bare-specifier
  *   alias resolution (Spec 70 B1), optional
+ * @param scoped true for a scoped (changed/files/git) run (`PhaseInfra.scoped`):
+ *   the parsed files are only the scope, so the unresolved-import pass resolves
+ *   against the repository on disk — an in-repo target outside the scope is not
+ *   "unresolved". Absent/false = whole repository (unchanged).
  * @returns the fixed-point provenance maps + unresolved imports, in the legacy
  *   `FileProvenance`/`FileExports`/`UnresolvedImport` types (the parity assertion
  *   compares these directly against `resolveReceiverProvenance`)
@@ -212,6 +217,7 @@ export function computeReceiverProvenance(
   goPackageFacts: readonly GoPackageBindingFact[],
   projectRoot?: string,
   tsconfig?: TsconfigPathMap,
+  scoped?: boolean,
 ): { fileProvenance: FileProvenance; fileExports: FileExports; unresolvedImports: UnresolvedImport[] } {
   const filesByPath = new Set(withinFacts.map((f) => f.file));
   const goBindings = goPackageBindingsByDir(goPackageFacts);
@@ -293,10 +299,17 @@ export function computeReceiverProvenance(
     if (!changed) break;
   }
 
-  // Collect unresolved imports for the cannot-fire report.
+  // Collect unresolved imports for the cannot-fire report. "Unresolved" means
+  // the specifier names no in-repo file — a repository question. On a scoped run
+  // the parsed set is only the scope, so an import of an existing file outside
+  // the diff would be reported as not in-repo; resolve against the repository
+  // instead. Such a target's export chain is still unwalked on this run, which
+  // the call-site `cannot-fire` (unproven receiver, "resolves to in-repo file
+  // … whose export chain is not walked here") reports where a query uses it.
+  const inRepoFiles = inRepoFileSet(filesByPath, { scoped, projectRoot });
   const unresolvedImports: UnresolvedImport[] = [];
   for (const imp of importFacts) {
-    const target = resolveSpecifier(imp.source, imp.file, filesByPath, projectRoot, tsconfig);
+    const target = resolveSpecifier(imp.source, imp.file, inRepoFiles, projectRoot, tsconfig);
     if (target.kind === 'in-repo') continue;
     const names = imp.specifiers.map((s) => s.alias ?? s.name);
     // Only DB-looking imports matter: a bare package specifier is already

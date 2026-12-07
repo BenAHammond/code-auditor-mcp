@@ -597,6 +597,7 @@ function deriveCoverageDiagnostics(
     ambientInterfaceFields,
     projectRoot: infra?.projectRoot,
     tsconfig: infra?.tsconfigAliases,
+    scoped: infra?.scoped === true,
   };
   unprovenQueryReceivers = classifyUnprovenQueryReceivers(
     (facts.get('data-access-calls-candidates') as DataAccessCallCandidate[] | undefined) ?? [],
