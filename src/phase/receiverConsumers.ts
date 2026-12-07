@@ -577,7 +577,7 @@ function admitDbCall(
       },
       facts,
     );
-    return admitsDbCallSite(verdict, call.sqlText, dialect) ? { dialect } : null;
+    return admitsDbCallSite(verdict, call.sqlText, dialect, true) ? { dialect } : null;
   }
 
   const verdict = identifyHandle(

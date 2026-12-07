@@ -381,7 +381,8 @@ function extractDbCallRefs(
       // An identifier argument is not SQL evidence: the unresolved SQL is
       // reported only when the receiver is a proven handle (shared admission gate).
       const verdict = verdicts.get(callNode);
-      if (verdict && !admitsDbCallSite(verdict, null, null)) continue;
+      const bareCall = getCallExpressionCallee(callNode, adapter)?.type === 'identifier';
+      if (verdict && !admitsDbCallSite(verdict, null, null, bareCall)) continue;
       unresolved.push(resolved.unresolved);
     }
   }
