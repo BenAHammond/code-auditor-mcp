@@ -7,7 +7,7 @@ import { UniversalAnalyzer } from '../../languages/UniversalAnalyzer.js';
 import { withRuleTiming } from '../ruleTiming.js';
 import type { Violation } from '../../types.js';
 import type { AST, LanguageAdapter, ASTNode, ClassInfo, FunctionInfo, InterfaceInfo } from '../../languages/types.js';
-import { findNodeByLocation } from '../../languages/locationIndex.js';
+import { findNodeByLocation, findNodeOfKindByLocation } from '../../languages/locationIndex.js';
 import { detectFunctionConcerns, countConcernGroups, votingConcerns, CONCERN_LABELS, isFunctionNodeType } from './functionConcerns.js';
 
 /**
@@ -457,7 +457,7 @@ export class UniversalSOLIDAnalyzer extends UniversalAnalyzer {
    * R5.1: Cyclomatic complexity for a standalone function.
    */
   private checkFunctionComplexity(func: FunctionInfo, ctx: SolidContext, violations: Violation[]): void {
-    const funcNode = findNodeByLocation(ctx.ast.root, func.location.start);
+    const funcNode = findFunctionNode(ctx.ast.root, func.location.start);
     if (!funcNode) return;
 
     const cyclomaticComplexity = ctx.adapter.getComplexity(funcNode);
@@ -545,7 +545,7 @@ export class UniversalSOLIDAnalyzer extends UniversalAnalyzer {
     adapter: LanguageAdapter,
     sourceCode: string
   ): boolean {
-    const classNode = findNodeByLocation(ast.root, cls.location.start);
+    const classNode = findNodeOfKindByLocation(ast.root, cls.location.start, (n) => adapter.isClass(n));
     if (!classNode) return false;
 
     let hasTypeChecking = false;

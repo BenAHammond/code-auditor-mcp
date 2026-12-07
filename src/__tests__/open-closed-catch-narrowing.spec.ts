@@ -12,9 +12,9 @@
  * The rule counts only `instanceof` binary expressions; `err.name === 'XError'`
  * and `err.code === 'ENOENT'` are never counted, so they stay unflagged.
  *
- * Fixtures never put a class at line 1 column 1: such a class resolves to the
- * `program` node (same start position) and inherits the whole file's
- * `instanceof`s — a separate, pre-existing defect filed on its own card.
+ * (A class at line 1 column 1 once resolved to the `program` node and inherited
+ * the whole file's `instanceof`s; that is fixed and pinned in
+ * open-closed-line1-class.spec.ts.)
  */
 
 import { describe, it, expect, beforeAll } from 'vitest';

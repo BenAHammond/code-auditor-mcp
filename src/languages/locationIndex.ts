@@ -64,3 +64,35 @@ export function findNodeByLocation(
 ): ASTNode | null {
   return buildLocationIndex(root, skipRoot).get(locationKey(location)) ?? null;
 }
+
+/** Look up the node of a given kind whose start position matches `location`.
+ *
+ *  `findNodeByLocation` returns the shallowest node at a start position, which
+ *  is the whole-file wrapper (`program`/`source_file`) for a declaration on
+ *  line 1 column 1 — and the wrapper's facts are the whole file's. Every node
+ *  sharing a start position is the shallowest one or a descendant that also
+ *  starts there, so this descends from the indexed node through same-start
+ *  children until `isKind` accepts one. The result never depends on the
+ *  root collision: a first-line class resolves to its `class_declaration`.
+ *  @param root The file's root node, the index root.
+ *  @param location The `line`/`column` start position to resolve.
+ *  @param isKind Accepts the node being looked for (e.g. `adapter.isClass`).
+ *  @returns The shallowest node of that kind starting at `location`, or null. */
+export function findNodeOfKindByLocation(
+  root: ASTNode,
+  location: { line: number; column: number },
+  isKind: (node: ASTNode) => boolean,
+): ASTNode | null {
+  const key = locationKey(location);
+  const queue: ASTNode[] = [];
+  const first = buildLocationIndex(root).get(key);
+  if (first) queue.push(first);
+  while (queue.length > 0) {
+    const node = queue.shift()!;
+    if (isKind(node)) return node;
+    for (const child of node.children ?? []) {
+      if (locationKey(child.location.start) === key) queue.push(child);
+    }
+  }
+  return null;
+}

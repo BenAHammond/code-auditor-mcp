@@ -18,7 +18,7 @@
 import type { AstFile, FileSymbols, FileFunctionSymbol, FileClassSymbol } from './types.js';
 import type { ASTNode, ClassInfo, FunctionInfo } from '../languages/types.js';
 import { walkAST } from '../languages/adapterBridge.js';
-import { findNodeByLocation } from '../languages/locationIndex.js';
+import { findNodeByLocation, findNodeOfKindByLocation } from '../languages/locationIndex.js';
 import { detectFunctionConcerns, votingConcerns, CONCERN_LABELS, isFunctionNodeType } from '../analyzers/universal/functionConcerns.js';
 
 /**
@@ -86,7 +86,10 @@ export function extractFileSymbols(file: AstFile): FileSymbols[] {
 
 function extractClass(file: AstFile, cls: ClassInfo): FileClassSymbol {
   const { ast, adapter, source } = file;
-  const classNode = findNodeByLocation(ast.root, cls.location.start);
+  // Kind-aware: a class at line 1 col 1 shares its start with the file root,
+  // which the plain location index returns — and the root's facts are the
+  // whole file's (every `instanceof` in it).
+  const classNode = findNodeOfKindByLocation(ast.root, cls.location.start, (n) => adapter.isClass(n));
 
   const methods = cls.methods.map((m) => {
     const methodNode = findNodeByLocation(ast.root, m.location.start);
