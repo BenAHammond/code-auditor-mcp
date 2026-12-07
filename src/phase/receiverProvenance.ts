@@ -198,13 +198,13 @@ function exportedProvenancedNames(
  * @param importFacts the `import-specifiers` facts (one per import statement)
  * @param exportFacts the `export-symbols` facts (one per exported symbol)
  * @param goPackageFacts the `go-package-bindings` facts (one per Go file)
- * @param projectRoot the corpus root (for `@/`/`~/` alias + tsconfig-`paths`
- *   + vendor specifiers), optional
- * @param tsconfig the project's tsconfig `paths`/`baseUrl`, for bare-specifier
- *   alias resolution (Spec 70 B1), optional
- * @param scoped true for a scoped (changed/files/git) run (`PhaseInfra.scoped`):
- *   the parsed files are only the scope, so the unresolved-import pass resolves
- *   against the repository on disk — an in-repo target outside the scope is not
+ * @param resolution the specifier-resolution inputs, all optional:
+ *   `projectRoot` — the corpus root (for `@/`/`~/` alias + tsconfig-`paths` +
+ *   vendor specifiers); `tsconfig` — the project's tsconfig `paths`/`baseUrl`,
+ *   for bare-specifier alias resolution (Spec 70 B1); `scoped` — true for a
+ *   scoped (changed/files/git) run (`PhaseInfra.scoped`): the parsed files are
+ *   only the scope, so the unresolved-import pass resolves against the
+ *   repository on disk — an in-repo target outside the scope is not
  *   "unresolved". Absent/false = whole repository (unchanged).
  * @returns the fixed-point provenance maps + unresolved imports, in the legacy
  *   `FileProvenance`/`FileExports`/`UnresolvedImport` types (the parity assertion
@@ -215,10 +215,9 @@ export function computeReceiverProvenance(
   importFacts: readonly ImportSpecifiersFact[],
   exportFacts: readonly ExportSymbolFact[],
   goPackageFacts: readonly GoPackageBindingFact[],
-  projectRoot?: string,
-  tsconfig?: TsconfigPathMap,
-  scoped?: boolean,
+  resolution: { projectRoot?: string; tsconfig?: TsconfigPathMap; scoped?: boolean } = {},
 ): { fileProvenance: FileProvenance; fileExports: FileExports; unresolvedImports: UnresolvedImport[] } {
+  const { projectRoot, tsconfig, scoped } = resolution;
   const filesByPath = new Set(withinFacts.map((f) => f.file));
   const goBindings = goPackageBindingsByDir(goPackageFacts);
 

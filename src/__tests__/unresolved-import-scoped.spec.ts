@@ -31,9 +31,6 @@ import { extractReceiverActivity } from '../phase/receiverActivity.js';
 import { extractDataAccessCallCandidates } from '../phase/dataAccessCallsCandidates.js';
 import { CORPUS_PRODUCERS } from '../phase/producers.js';
 import { classifyUnprovenQueryReceivers } from '../phase/receiverConsumers.js';
-import { extractReceiverActivity } from '../phase/receiverActivity.js';
-import { extractDataAccessCallCandidates } from '../phase/dataAccessCallsCandidates.js';
-import { classifyUnprovenQueryReceivers } from '../phase/receiverConsumers.js';
 import { checkUnresolvedReceiverImports } from '../analyzers/universal/schema/codeAnalysis.js';
 import type { AstFile } from '../phase/types.js';
 
