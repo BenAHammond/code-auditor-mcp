@@ -639,6 +639,12 @@ export function identifyHandle(site: CallSite, facts: ResolutionFacts): HandleVe
  * only when its receiver is proven a handle: `db.prepare(sql)` on a proven
  * handle is a DB call whose SQL is unknown, while `seeds.get(file)` /
  * `prov.has(name)` on an unproven receiver is not shown to be a DB call at all.
+ * A bare function call (`rowsUnder(ctx.db, probe)`, `getProject(db, name)`) has
+ * no receiver: its callee is the "handle" only because its body does DB work (a
+ * wrapper). Which of its parameters carries SQL is not known here — no
+ * parameter-to-SQL-position flow is tracked — so an identifier argument is not
+ * shown to be SQL, and the site is not admitted with no text. The wrapper's own
+ * DB call, inside its body, is where its unresolved SQL is reported.
  * Otherwise the text is parsed only when it is SQL evidence
  * ({@link isSqlEvidence}), whatever the receiver resolves to:
  * - `ctx.scoped("x")` on an unproven receiver is not a DB call at all.
@@ -650,12 +656,20 @@ export function identifyHandle(site: CallSite, facts: ResolutionFacts): HandleVe
  * @param verdict The site's combined handle verdict.
  * @param sqlText The static SQL text the site would parse, or null when none resolved.
  * @param dialect The dialect the text would be parsed under (null → default).
+ * @param bareCall True when the callee is a bare identifier (`f(…)`), not a
+ *   method on a receiver (`db.prepare(…)`).
  * @returns True when the site is admitted: its text parsed as SQL, or (no text)
- *   its receiver proven a handle so the unresolved SQL is reported.
+ *   its receiver — a member-call receiver, not a bare callee — proven a handle
+ *   so the unresolved SQL is reported.
  */
-export function admitsDbCallSite(verdict: HandleVerdict, sqlText: string | null, dialect: Dialect | null): boolean {
+export function admitsDbCallSite(
+  verdict: HandleVerdict,
+  sqlText: string | null,
+  dialect: Dialect | null,
+  bareCall = false,
+): boolean {
   if (verdict.kind === 'not-handle') return false;
-  if (sqlText === null) return verdict.kind === 'handle';
+  if (sqlText === null) return !bareCall && verdict.kind === 'handle';
   return isSqlEvidence(sqlText, dialect ?? DEFAULT_SQL_DIALECT);
 }
 

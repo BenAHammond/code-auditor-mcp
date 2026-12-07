@@ -244,4 +244,23 @@ export function load() {
     expect(actual).toBe(expected);
     expect(JSON.parse(actual)).toEqual([['RAW_SQL', 10, 10]]);
   });
+
+  it('a bare call to a DB wrapper with identifier arguments emits no unresolved record on either side', () => {
+    const { expected, actual } = both(
+      `import Database from 'better-sqlite3';
+import { RAW_SQL } from './queries';
+const db = new Database(':memory:');
+function rowsUnder(handle: unknown, project: string) {
+  return db.prepare('SELECT project FROM tasks').all().length;
+}
+export function flow(probe: string) {
+  rowsUnder(db, probe);
+  return db.prepare(RAW_SQL);
+}
+`,
+      'sqlite',
+    );
+    expect(actual).toBe(expected);
+    expect(JSON.parse(actual)).toEqual([['RAW_SQL', 9, 10]]);
+  });
 });
