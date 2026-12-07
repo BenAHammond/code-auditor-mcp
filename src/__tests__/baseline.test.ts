@@ -1188,7 +1188,10 @@ describe('Spec-18 — CLI end-to-end', () => {
     //   1. an import-level `cannot-fire` naming the unresolved specifier and the
     //      imported name(s) it could not attribute (`details.source`/`details.names`);
     //   2. an `unresolved-query` naming the unresolved identifier used as the
-    //      query argument (`details.identifier`).
+    //      query argument (`details.identifier`). The receiver is a proven
+    //      better-sqlite3 handle: an identifier argument is not SQL evidence, so
+    //      on an unproven receiver (`db: any`) no unresolved-query is reported
+    //      (card a-map-lookup-by-identifier-is-not-an-unresolved-query).
     // This is the shape the inline-literal test (R6.7b) cannot cover — the
     // receiver-level `cannot-fire` there is a *different* diagnostic.
     await writeFile(
@@ -1197,7 +1200,7 @@ describe('Spec-18 — CLI end-to-end', () => {
     );
     await writeFile(
       join(testDir, 'src', 'lib.ts'),
-      "import { UPSERT_SQL } from './sql';\n\nexport function record(db: any) {\n  return db.prepare(UPSERT_SQL).run();\n}\n",
+      "import Database from 'better-sqlite3';\nimport { UPSERT_SQL } from './sql';\n\nconst db = new Database(':memory:');\n\nexport function record() {\n  return db.prepare(UPSERT_SQL).run();\n}\n",
     );
     await writeConfig(testDir, {});
 

@@ -626,10 +626,14 @@ export function identifyHandle(site: CallSite, facts: ResolutionFacts): HandleVe
  * parse yields the site's table references and its `unparseable` coverage
  * records (parse-failure / dialect-undetermined).
  *
- * A `not-handle` receiver is never parsed. A site with no static text (`null`)
- * is admitted and left to the `unresolved` path. Otherwise the text is parsed
- * only when it is SQL evidence ({@link isSqlEvidence}), whatever the receiver
- * resolves to:
+ * A `not-handle` receiver is never parsed. A site with no static text (`null`,
+ * the SQL argument is an identifier that cannot be resolved) carries no SQL
+ * evidence of its own, so it is admitted — and reported `unresolved-query` —
+ * only when its receiver is proven a handle: `db.prepare(sql)` on a proven
+ * handle is a DB call whose SQL is unknown, while `seeds.get(file)` /
+ * `prov.has(name)` on an unproven receiver is not shown to be a DB call at all.
+ * Otherwise the text is parsed only when it is SQL evidence
+ * ({@link isSqlEvidence}), whatever the receiver resolves to:
  * - `ctx.scoped("x")` on an unproven receiver is not a DB call at all.
  * - `setSeverity(db, project, task, "low")` on a provenanced wrapper is a DB
  *   call, but `"low"` is not its SQL.
@@ -639,11 +643,13 @@ export function identifyHandle(site: CallSite, facts: ResolutionFacts): HandleVe
  * @param verdict The site's combined handle verdict.
  * @param sqlText The static SQL text the site would parse, or null when none resolved.
  * @param dialect The dialect the text would be parsed under (null → default).
- * @returns True when the site is admitted and its text (if any) parsed as SQL.
+ * @returns True when the site is admitted: its text parsed as SQL, or (no text)
+ *   its receiver proven a handle so the unresolved SQL is reported.
  */
 export function admitsDbCallSite(verdict: HandleVerdict, sqlText: string | null, dialect: Dialect | null): boolean {
   if (verdict.kind === 'not-handle') return false;
-  return sqlText === null || isSqlEvidence(sqlText, dialect ?? DEFAULT_SQL_DIALECT);
+  if (sqlText === null) return verdict.kind === 'handle';
+  return isSqlEvidence(sqlText, dialect ?? DEFAULT_SQL_DIALECT);
 }
 
 // ─── External classifier (post-audit; never part of the walk) ────────────────

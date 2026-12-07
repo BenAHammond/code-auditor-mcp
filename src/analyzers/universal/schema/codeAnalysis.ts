@@ -377,6 +377,10 @@ function extractDbCallRefs(
       references.push(...parsed.references);
       unparseable.push(...parsed.unparseable);
     } else if (resolved.unresolved !== null) {
+      // An identifier argument is not SQL evidence: the unresolved SQL is
+      // reported only when the receiver is a proven handle (shared admission gate).
+      const verdict = verdicts.get(callNode);
+      if (verdict && !admitsDbCallSite(verdict, null, null)) continue;
       unresolved.push(resolved.unresolved);
     }
   }
