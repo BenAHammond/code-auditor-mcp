@@ -291,6 +291,79 @@ describe('CLI integration — foreign CWD with -p', () => {
   });
 });
 
+// ── search reads the index audit wrote, under CODE_AUDITOR_DATA_DIR ──────────
+// Regression: with CODE_AUDITOR_DATA_DIR set, `audit --path .` wrote
+// `<dir>/projects/<hash>/index.db` but `search` (no projectRoot) opened the flat
+// `<dir>/index.db` and returned `{"totalCount":0}`. `search` also had no -p.
+
+describe('CLI integration — search reads the index audit wrote (CODE_AUDITOR_DATA_DIR)', () => {
+  let projectDir: string;
+  let foreignCwd: string;
+  let dataDir: string;
+
+  /** Run the CLI with the data dir set; never throws (returns stdout + exit code). */
+  function runWithDataDir(args: string, cwd: string): { stdout: string; exitCode: number } {
+    try {
+      const stdout = execSync(cliCommand(args), {
+        cwd,
+        encoding: 'utf-8',
+        stdio: ['pipe', 'pipe', 'pipe'],
+        timeout: 60_000,
+        env: { ...process.env, CODE_AUDITOR_DATA_DIR: dataDir },
+      });
+      return { stdout, exitCode: 0 };
+    } catch (err: any) {
+      return { stdout: err.stdout || '', exitCode: err.status ?? 1 };
+    }
+  }
+
+  beforeEach(async () => {
+    projectDir = await mkdtemp(join(tmpdir(), 'ca-search-project-'));
+    foreignCwd = await mkdtemp(join(tmpdir(), 'ca-search-cwd-'));
+    dataDir = await mkdtemp(join(tmpdir(), 'ca-search-data-'));
+    await writeFile(join(projectDir, 'package.json'), '{"name":"search-repro"}');
+    await mkdir(join(projectDir, 'src'), { recursive: true });
+    await writeFile(join(projectDir, 'src', 'greet.ts'), [
+      '/** Greet someone. @param name Who. @returns The greeting. */',
+      'export function greetSomeone(name: string): string {',
+      '  return `hi ${name}`;',
+      '}',
+    ].join('\n'));
+    // The audit indexes the project into the data dir (exit code is the gate's
+    // business, not this test's — only the index it leaves behind matters).
+    runWithDataDir('audit --path . --format json', projectDir);
+  });
+
+  afterEach(() => {
+    for (const d of [projectDir, foreignCwd, dataDir]) {
+      try { rmSync(d, { recursive: true, force: true }); } catch { /* ignore */ }
+    }
+  });
+
+  it('search from the project directory returns the functions the audit indexed', () => {
+    const { stdout, exitCode } = runWithDataDir('search "lang:typescript" --json', projectDir);
+    expect(exitCode).toBe(0);
+    const parsed = JSON.parse(stdout.trim());
+    expect(parsed.totalCount).toBeGreaterThan(0);
+    expect(parsed.functions.map((f: any) => f.name)).toContain('greetSomeone');
+    // No flat, project-less index was created beside the per-project one.
+    expect(existsSync(join(dataDir, 'index.db'))).toBe(false);
+  });
+
+  it('search -p <project> from another directory returns that project\'s functions', () => {
+    const { stdout, exitCode } = runWithDataDir(`search "lang:typescript" --json -p "${projectDir}"`, foreignCwd);
+    expect(exitCode).toBe(0);
+    const parsed = JSON.parse(stdout.trim());
+    expect(parsed.functions.map((f: any) => f.name)).toContain('greetSomeone');
+  });
+
+  it('search from another directory without -p does not read the project\'s index', () => {
+    const { stdout, exitCode } = runWithDataDir('search "lang:typescript" --json', foreignCwd);
+    expect(exitCode).toBe(0);
+    expect(JSON.parse(stdout.trim()).totalCount).toBe(0);
+  });
+});
+
 // ── Gap 4 (CSS discovery): Defect #1 regression guard ──────────────────────────
 // The style analyzer's bench suite seeds tables directly in-memory, bypassing
 // production file-discovery wiring. All 13 bench analyzers passed green while

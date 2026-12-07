@@ -2410,6 +2410,7 @@ program
   .option('--language <lang>', 'Filter by language (typescript, javascript, go)')
   .option('--json', 'Output results as JSON')
   .option('--definition', 'Look up a specific symbol definition by name')
+  .option('-p, --path <path>', 'Project whose index to search (default: the project containing the cwd)', process.cwd())
   .action(async (query, options) => {
     try {
       await initParsers();
@@ -4727,7 +4728,9 @@ async function generateCodeMap(options: any): Promise<void> {
  */
 async function runSearch(query: string, options: Record<string, any>): Promise<void> {
   const limit = parseInt(options.limit || '20', 10);
-  const db = CodeIndexDB.getInstance();
+  // Same resolution as `audit --path`: the index is keyed by the project root
+  // discovered from the named path (or cwd), under whichever data dir is set.
+  const db = CodeIndexDB.getInstance(undefined, resolve(options.path || process.cwd()));
   await db.initialize();
 
   // --definition: look up a specific symbol
