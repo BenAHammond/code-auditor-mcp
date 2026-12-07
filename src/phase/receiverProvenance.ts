@@ -64,7 +64,12 @@ import { evidenceToFact } from './withinFileProvenance.js';
 /** Rehydrate a `ProvenanceEvidenceFact` (type) back to `ProvenanceEvidence`
  *  (interface). The `reason` cast is lossless (a string-literal union at runtime);
  *  `chain` is copied so the interface's mutable array never aliases the fact's
- *  `readonly` one. */
+ *  `readonly` one. `packageName` and `callResultIsData` are set only when the
+ *  fact carries them.
+ *
+ * @param f the serialized `ProvenanceEvidenceFact` to rehydrate
+ * @returns the interface-form `ProvenanceEvidence`
+ */
 export function evidenceFromFact(f: ProvenanceEvidenceFact): ProvenanceEvidence {
   const base: ProvenanceEvidence = { identifier: f.identifier, reason: f.reason, source: f.source, chain: [...f.chain] };
   if (f.packageName !== undefined) base.packageName = f.packageName;
