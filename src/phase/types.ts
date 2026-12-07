@@ -462,6 +462,13 @@ export type ExportSymbolFact = {
  * value repeated across markup is not extractable duplication. A string inside a
  * JSX *expression* container (`fill={"var(--fleece)"}`) is a code literal and
  * keeps `isMarkupAttribute: false`.
+ *
+ * `isAssertedExpectation` is true when the literal is the expected value of a
+ * test assertion (`expect(x).toBe("…")`, `assert.equal(x, "…")`,
+ * `assertTrue(ws.some((w) => w.includes("…")))`) — computed by
+ * `isAssertedExpectation` where the AST still lives. `duplicate-string-literal`
+ * skips those: seven assertions of the same expected text are seven independent
+ * claims, not one value with seven homes.
  */
 export type StringLiteralFact = {
   file: string;
@@ -470,6 +477,7 @@ export type StringLiteralFact = {
   column: number;
   enclosingFunction: string;
   isMarkupAttribute: boolean;
+  isAssertedExpectation: boolean;
 };
 
 /**

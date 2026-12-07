@@ -16,6 +16,7 @@ import { withRuleTiming } from '../ruleTiming.js';
 import type { Violation } from '../../types.js';
 import type { AST, LanguageAdapter, ASTNode } from '../../languages/types.js';
 import { findNodeByLocation } from '../../languages/locationIndex.js';
+import { isAssertedExpectation } from './assertionExpectation.js';
 import * as crypto from 'crypto';
 
 /**
@@ -1018,6 +1019,8 @@ export class UniversalDRYAnalyzer extends UniversalAnalyzer {
 
     for (const node of stringNodes) {
       const value = adapter.getNodeText(node, sourceCode);
+      // A test assertion's expected value is an independent claim, not a duplicated constant.
+      if (isAssertedExpectation(node, adapter, sourceCode)) continue;
       if (value && value.length > 10) { // Only consider non-trivial strings
         const locations = stringMap.get(value) || [];
         locations.push(node.location.start);

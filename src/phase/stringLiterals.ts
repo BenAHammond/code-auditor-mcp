@@ -19,6 +19,7 @@ import {
   findEnclosingFunctionIdentity,
   functionIdentityLabel,
 } from '../analyzers/universal/schema/codeAnalysis.js';
+import { isAssertedExpectation } from '../analyzers/universal/assertionExpectation.js';
 
 /**
  * One file's string/template-string literals as `StringLiteralFact[]`.
@@ -46,6 +47,9 @@ export function extractStringLiterals(file: AstFile): StringLiteralFact[] {
         findEnclosingFunctionIdentity(node, file.adapter, file.file),
       ),
       isMarkupAttribute,
+      // The expected value of a test assertion — an independent claim, not a
+      // duplicated constant (computed here, where the AST still lives).
+      isAssertedExpectation: isAssertedExpectation(node, file.adapter, file.source),
     };
   });
 }
