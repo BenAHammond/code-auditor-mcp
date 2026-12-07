@@ -53,7 +53,7 @@ Code Auditor enforces architectural invariants and code quality rules inside an 
    - `tree-sitter/parser.ts` — web-tree-sitter WASM loader (`initParsers()`, `getParser()`)
    - `LanguageRegistry` — singleton; adapters registered by `initializeLanguages()`
    - **Two-phase init**: `initializeLanguages()` (sync, registers adapters) then `initParsers()` (async, loads WASM grammars). Both required before any parsing.
-   - Adapters: `TreeSitterTypeScriptAdapter` (`.ts`/`.tsx`/`.js`/`.jsx`), `TreeSitterGoAdapter` (`.go`)
+   - Adapters: `TreeSitterTypeScriptAdapter` (`.ts`/`.tsx`/`.js`/`.jsx`), `TreeSitterGoAdapter` (`.go`), `TreeSitterLuaAdapter` (`.lua`)
    - WASM grammars at `dist/grammars/` — shipped in the npm package; zero native compilation
 
 3. **Code Index** (`app/src/services/`)

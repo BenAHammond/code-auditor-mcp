@@ -62,13 +62,19 @@ The codebase follows a plugin-based architecture:
 
 ### Adding a New Language
 
-The project uses tree-sitter with WASM grammars behind a `LanguageAdapter` interface to support multiple languages. Adding support for a new language involves exactly three steps:
+The project uses tree-sitter with WASM grammars behind a `LanguageAdapter` interface to support multiple languages. Lua (`src/languages/lua/`) is the most recent worked example; follow its commit for the full set of seams.
 
-1. **Get the tree-sitter grammar** for your language. Add the grammar npm package as a `devDependency` (e.g., `tree-sitter-python`). If the package ships a WASM binary, the existing `build:grammars` script will copy it to `dist/grammars/`. If not, compile it once with the tree-sitter CLI and vendor the `.wasm` file at `grammars/<name>.wasm` with an entry in `grammars/manifest.json`.
+1. **Get the tree-sitter grammar.** Add the grammar npm package as a pinned `devDependency` whose tarball ships a `.wasm` (e.g. `@tree-sitter-grammars/tree-sitter-lua`), and check its ABI loads under the repo's `web-tree-sitter` (`Language.load` → `abiVersion`; a mismatched WASM fails at load). Add the `.wasm` to the `build:grammars` copy in `package.json`, copy it into `src/grammars/` (the tests load grammars from there), and add it to the grammar list in `scripts/verify-dist.sh`. If no package ships a WASM, compile it once with the tree-sitter CLI and vendor it under `grammars/`, recording its source and version.
 
-2. **Create the adapter**: `src/languages/<name>/TreeSitter<Name>Adapter.ts`. Implement the `LanguageAdapter` interface (23 methods). Use tree-sitter queries and tree traversal for all operations. Follow `src/languages/typescript/TreeSitterTypeScriptAdapter.ts` as the reference implementation.
+2. **Register the grammar and the adapter.** Add the grammar to `GRAMMAR_FILES` / `LANGUAGE_GRAMMAR_MAP` in `src/languages/tree-sitter/parser.ts`; implement `LanguageAdapter` in `src/languages/<name>/`; register it in `initializeLanguages()` (`src/languages/index.ts`).
 
-3. **Register in LanguageRegistry**: Add extension mappings (e.g., `.py` → `python`) and register your adapter in `src/languages/LanguageRegistry.ts`. **That's it** — all analyzers, scanners, and invariant rules consume through the adapter interface. No analyzer code needs to change.
+3. **Wire the extension through every seam that dispatches on it** — each of these defaults an unknown extension to something else, so a missed one is a silent misroute, not an error:
+   - `src/utils/fileDiscovery.ts` — add a `<NAME>_EXTENSIONS` list to `ALL_EXTENSIONS` (otherwise: `extension not known`).
+   - `src/phase/runner.ts` `formatFor` + the `Format` union in `src/phase/types.ts` (otherwise the path is classified `typescript`, fed to TypeScript producers, and marks TypeScript "present" for coverage). `Format` is exhaustive in `RESOLUTION_IMPLEMENTATIONS` (`src/analyzers/handleIdentification.ts`).
+   - `src/languages/adapterBridge.ts` `parseWithTreeSitter` (otherwise the sync bridge parses the file with the TypeScript grammar).
+   - The `function-index` visitor (`src/pipelineAdapters.ts`) and `extractFunctionsFromSource` (`src/functionScanner.ts`) — both walk TypeScript node shapes; route the new language to one shared extractor so `audit` and `index sync` index the same functions.
+
+4. **Guard it.** Extend `scripts/verify-languages.mjs` so the language being unwired from either the audit path or the index path fails the guard.
 
 ## Creating a New Analyzer
 

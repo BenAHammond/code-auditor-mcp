@@ -4,7 +4,7 @@
     ".claude-plugin/plugin.json": "e68b4e9b1ab5a41c560dfd946c81258fb8754cf8f54022d514c36b627dcf0087",
     "README.md": "6e51516ead6c7d0b4e77629e071e139b899d30a47838e8721c0d534eb733ad45",
     "hooks/hooks.json": "ad0f827dbfb8ff4b633d2138d8ff2ed60bec85fa7b48ad1235dfaefb20a01187",
-    "scripts/hook-audit.sh": "d5192a31e770d4bfbe52c48c08b445fb75ebb17eb8cfb39bb8d125cd9e2f456d",
+    "scripts/hook-audit.sh": "e2b86c2ed7deba053011b6ab3f9137f48999075dc5681510da9df11718d16df0",
     "scripts/hook-common.sh": "496d5a35f9813cc1e8d315c4bc4282117f185a53ffbe8f39b31d22925948bf29",
     "scripts/hook-drift-check.sh": "4e6ed8e4e33d0765a5ed6adfda6fb3ecec5750d836632aa4ee6d7a6acce69665",
     "scripts/hook-log-path.sh": "4ac27ac22dcb29fd82cbd9a936b3da7115c5182386a0e3290ed5ac9e529bc132",

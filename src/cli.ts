@@ -2407,7 +2407,7 @@ program
   .command('search <query>')
   .description('Search the code index with operator syntax: calls:<fn>, dep:<module>, lang:<lang>, complexity:>N, etc.')
   .option('-l, --limit <limit>', 'Result limit', '20')
-  .option('--language <lang>', 'Filter by language (typescript, javascript, go)')
+  .option('--language <lang>', 'Filter by language (typescript, javascript, go, lua)')
   .option('--json', 'Output results as JSON')
   .option('--definition', 'Look up a specific symbol definition by name')
   .action(async (query, options) => {

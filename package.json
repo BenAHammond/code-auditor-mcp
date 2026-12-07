@@ -15,7 +15,7 @@
     "build": "pnpm run build:version && pnpm run build:hooklog && tsc && pnpm run build:grammars && pnpm run build:skills && pnpm run build:manifest-version && pnpm run build:manifest",
     "build:version": "node scripts/write-version.mjs",
     "build:hooklog": "node scripts/write-hook-log-path.mjs",
-    "build:grammars": "mkdir -p dist/grammars && cp node_modules/tree-sitter-typescript/tree-sitter-typescript.wasm node_modules/tree-sitter-typescript/tree-sitter-tsx.wasm node_modules/tree-sitter-go/tree-sitter-go.wasm node_modules/tree-sitter-css/tree-sitter-css.wasm grammars/tree-sitter-scss.wasm dist/grammars/",
+    "build:grammars": "mkdir -p dist/grammars && cp node_modules/tree-sitter-typescript/tree-sitter-typescript.wasm node_modules/tree-sitter-typescript/tree-sitter-tsx.wasm node_modules/tree-sitter-go/tree-sitter-go.wasm node_modules/tree-sitter-css/tree-sitter-css.wasm grammars/tree-sitter-scss.wasm node_modules/@tree-sitter-grammars/tree-sitter-lua/tree-sitter-lua.wasm dist/grammars/",
     "build:skills": "node scripts/build-skills.mjs",
     "build:manifest-version": "node scripts/write-manifest-version.mjs",
     "build:manifest": "node scripts/build-manifest.mjs",
@@ -105,6 +105,7 @@
   "devDependencies": {
     "@stryker-mutator/core": "8.7.1",
     "@stryker-mutator/vitest-runner": "8.7.1",
+    "@tree-sitter-grammars/tree-sitter-lua": "0.4.1",
     "@types/better-sqlite3": "^7.6.13",
     "@types/cors": "^2.8.19",
     "@types/express": "^5.0.6",

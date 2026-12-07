@@ -68,7 +68,7 @@ fi
 # `src/plugin-manifest.spec.ts` pins this list to that function so a newly
 # registered parser surfaces here instead of silently skipping its files.
 case "${file}" in
-  *.ts|*.tsx|*.mts|*.cts|*.js|*.jsx|*.mjs|*.cjs|*.go|*.json|*.css|*.scss|*.sql|*.toml|*.prisma|*.astro|*.vue|*.svelte|*.html) : ;;
+  *.ts|*.tsx|*.mts|*.cts|*.js|*.jsx|*.mjs|*.cjs|*.go|*.lua|*.json|*.css|*.scss|*.sql|*.toml|*.prisma|*.astro|*.vue|*.svelte|*.html) : ;;
   *) exit 0 ;;
 esac
 

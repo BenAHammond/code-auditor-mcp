@@ -408,6 +408,32 @@ function nonCodeResolution(format: (typeof NON_CODE_FORMATS)[number]): Resolutio
 }
 
 /**
+ * A code format with no receiver resolution yet (Lua). Unlike a non-code format
+ * it may hold a database handle, so it never disproves: every root is
+ * `unproven` with a reason naming the missing resolution, and its within-file
+ * provenance is empty. No producer emits Lua call sites today, so this is the
+ * honest abstention a future Lua data-access producer would start from.
+ */
+function unresolvedCodeResolution(format: 'lua'): ResolutionImplementation {
+  return {
+    format,
+    resolveRoot(site) {
+      return {
+        root: site.root,
+        disposition: 'unproven',
+        reason: `no ${format} receiver resolution exists, so \`${site.root}\` cannot be proven or disproven a DB handle`,
+      };
+    },
+    extract() {
+      return { kind: 'none' };
+    },
+    classify() {
+      return new Map();
+    },
+  };
+}
+
+/**
  * The TypeScript-family implementation, shared by `typescript`/`tsx`/`javascript`.
  * The three formats differ only by file extension; their receiver resolution is
  * identical, so one implementation serves all three keys.
@@ -510,6 +536,7 @@ export const RESOLUTION_IMPLEMENTATIONS: ResolutionImplementations = {
   tsx: typescriptResolution,
   javascript: typescriptResolution,
   go: goResolution,
+  lua: unresolvedCodeResolution('lua'),
   css: nonCodeResolution('css'),
   scss: nonCodeResolution('scss'),
   json: nonCodeResolution('json'),

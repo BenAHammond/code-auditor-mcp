@@ -107,6 +107,24 @@ func TestProcessOrder(t *testing.T) {
 }
 `;
 
+// A Lua file (tree-sitter-lua). No phase rule reads Lua yet, so the audit-path
+// guard is the Go one inverted: the file must be *analyzed* (file accounting —
+// not skipped as an unknown extension) and must draw no finding from the
+// TypeScript-tuned analyzers. The index-path guard reads its function back under
+// the qualified dotted name with language = 'lua'.
+const LUA_SOURCE = `local Addon = {}
+
+--- Processes one order.
+function Addon.ProcessOrder(orderID)
+	if orderID == "" then
+		return nil
+	end
+	return orderID
+end
+
+return Addon
+`;
+
 // NOTE: the source dir name must not contain `fixture`, `mock`, `test`,
 // `spec`, or `__tests__` — `documentation.exemptPatterns` (src/config/defaults.ts)
 // matches those as bare substrings against the file path, so a `fixture/` dir
@@ -121,6 +139,7 @@ const cacheDir = mkdtempSync(join(tmpdir(), 'ca-verify-langs-cache-'));
 writeFileSync(join(fixtureDir, 'main.go'), GO_SOURCE);
 writeFileSync(join(fixtureDir, 'sample_test.go'), GO_TEST_SOURCE);
 writeFileSync(join(fixtureDir, 'index.ts'), TS_SOURCE);
+writeFileSync(join(fixtureDir, 'addon.lua'), LUA_SOURCE);
 
 // ── Phase A: the audit path ─────────────────────────────────────────────────
 let report;
@@ -166,15 +185,19 @@ const GO_ANALYZERS = new Set(['solid', 'go']);
 const goFindings = findingsForFile('main.go');
 const tsFindings = findingsForFile('index.ts');
 const goTestFindings = findingsForFile('sample_test.go');
+const luaFindings = findingsForFile('addon.lua');
+const luaAnalyzed = !Object.values(report.metadata?.fileAccounting?.reasons ?? {})
+  .some((r) => (r.files ?? []).some((f) => (f.filePath ?? '').endsWith('addon.lua')));
 
 console.log('');
-console.log('verify:languages — mixed-language fixture (.go + .ts + _test.go)');
+console.log('verify:languages — mixed-language fixture (.go + .ts + _test.go + .lua)');
 console.log('  [audit] main.go        →', goFindings.length, 'finding(s):',
   goFindings.map(f => `${f.analyzer}${f.rule ? '::' + f.rule : ''}`).join(', ') || '(none)');
 console.log('  [audit] index.ts       →', tsFindings.length, 'finding(s):',
   tsFindings.map(f => `${f.analyzer}${f.rule ? '::' + f.rule : ''}`).join(', ') || '(none)');
 console.log('  [audit] sample_test.go →', goTestFindings.length, 'finding(s):',
   goTestFindings.map(f => `${f.analyzer}${f.rule ? '::' + f.rule : ''}`).join(', ') || '(none — exempt)');
+console.log('  [audit] addon.lua      →', luaAnalyzed ? 'analyzed,' : 'DROPPED,', luaFindings.length, 'finding(s)');
 
 // ── Phase B: the index path ─────────────────────────────────────────────────
 // `index sync` stores function rows through functionScanner.ts, which used to
@@ -210,23 +233,29 @@ function indexDbPath(dataDirRoot, projectRoot) {
   return join(resolve(dataDirRoot), 'projects', hash, 'index.db');
 }
 
-function indexLanguageByFile(dbPath, file) {
+function indexRowByFile(dbPath, file) {
   if (!existsSync(dbPath)) return null;
   const db = new DatabaseSync(dbPath, { readOnly: true });
   try {
-    const row = db.prepare("SELECT language FROM functions WHERE file_path LIKE ? LIMIT 1").get(`%${file}`);
-    return row ? row.language : undefined;
+    return db.prepare("SELECT name, language FROM functions WHERE file_path LIKE ? LIMIT 1").get(`%${file}`);
   } finally {
     db.close();
   }
 }
 
+function indexLanguageByFile(dbPath, file) {
+  const row = indexRowByFile(dbPath, file);
+  return row === null ? null : row ? row.language : undefined;
+}
+
 const dbPath = indexDbPath(dataDir, fixtureDir);
 const goIndexLang = syncOk ? indexLanguageByFile(dbPath, 'main.go') : null;
 const tsIndexLang = syncOk ? indexLanguageByFile(dbPath, 'index.ts') : null;
+const luaIndexRow = syncOk ? indexRowByFile(dbPath, 'addon.lua') : null;
 
 console.log('  [index] main.go  →', goIndexLang === null ? 'not indexed' : goIndexLang === undefined ? 'indexed, no language' : `language=${goIndexLang}`);
 console.log('  [index] index.ts →', tsIndexLang === null ? 'not indexed' : tsIndexLang === undefined ? 'indexed, no language' : `language=${tsIndexLang}`);
+console.log('  [index] addon.lua →', luaIndexRow ? `${luaIndexRow.name} language=${luaIndexRow.language}` : 'not indexed');
 console.log('');
 
 // Clean up all temp dirs before asserting.
@@ -265,6 +294,14 @@ if (goTestFindings.length !== 0) {
   failures.push('the .go _test.go file produced findings — Go test files are being analyzed instead of exempted (go.filePatterns regression).');
 }
 
+// Lua: analyzed (not skipped/dropped), and never fed to the TS-tuned analyzers.
+if (!luaAnalyzed) {
+  failures.push('the .lua file was dropped by file accounting — Lua has been unwired from discovery or the adapter registry.');
+}
+if (luaFindings.length !== 0) {
+  failures.push(`the .lua file produced findings (${luaFindings.map(f => f.analyzer).join(', ')}) — no rule reads Lua yet, so it is being routed to analyzers tuned for another language.`);
+}
+
 // Phase B assertions.
 if (!syncOk) {
   failures.push('index sync did not complete — the index path is broken before any language check.');
@@ -273,6 +310,11 @@ if (!syncOk) {
     failures.push('the .ts control function was not indexed — the index path is not indexing anything; fix that first.');
   } else if (tsIndexLang !== 'typescript') {
     failures.push(`the .ts control function was indexed with language=${tsIndexLang}, expected typescript.`);
+  }
+  if (!luaIndexRow) {
+    failures.push('the .lua function was not indexed — Lua has been dropped from the index/scan path (functionScanner Lua branch).');
+  } else if (luaIndexRow.language !== 'lua' || luaIndexRow.name !== 'Addon.ProcessOrder') {
+    failures.push(`the .lua function was indexed as ${luaIndexRow.name} language=${luaIndexRow.language}, expected Addon.ProcessOrder language=lua.`);
   }
   if (goIndexLang === undefined) {
     failures.push('the .go function was not indexed — Go has been silently dropped from the index/scan path (functionScanner getLanguageFromPath).');
@@ -287,5 +329,5 @@ if (failures.length > 0) {
   process.exit(1);
 }
 
-console.log('PASS — audit: .ts → documentation (TS pipeline), .go → Go phase rules, _test.go → exempt; index: .go→go, .ts→typescript.');
+console.log('PASS — audit: .ts → documentation (TS pipeline), .go → Go phase rules, _test.go → exempt, .lua → analyzed with no foreign findings; index: .go→go, .ts→typescript, .lua→lua (qualified name).');
 process.exit(0);
