@@ -1189,7 +1189,10 @@ describe('Spec-18 — CLI end-to-end', () => {
     //      (`details.source`/`details.names`) — here `./generated/legacy-sql`,
     //      which does not exist;
     //   2. an `unresolved-query` naming the unresolved identifier used as the
-    //      query argument (`details.identifier`).
+    //      query argument (`details.identifier`). The receiver is a proven
+    //      better-sqlite3 handle: an identifier argument is not SQL evidence, so
+    //      on an unproven receiver (`db: any`) no unresolved-query is reported
+    //      (card a-map-lookup-by-identifier-is-not-an-unresolved-query).
     // `./sql` exists in the repository but lies outside this `changed` run's
     // scope. Out of scope is not out of the repository, so it must NOT be
     // reported as an import that does not resolve to an in-repo file (this test
@@ -1202,7 +1205,7 @@ describe('Spec-18 — CLI end-to-end', () => {
     );
     await writeFile(
       join(testDir, 'src', 'lib.ts'),
-      "import { UPSERT_SQL } from './sql';\nimport { LEGACY_SQL } from './generated/legacy-sql';\n\nexport function record(db: any) {\n  db.prepare(LEGACY_SQL);\n  return db.prepare(UPSERT_SQL).run();\n}\n",
+      "import Database from 'better-sqlite3';\nimport { UPSERT_SQL } from './sql';\nimport { LEGACY_SQL } from './generated/legacy-sql';\n\nconst db = new Database(':memory:');\n\nexport function record() {\n  db.prepare(LEGACY_SQL);\n  return db.prepare(UPSERT_SQL).run();\n}\n",
     );
     await writeConfig(testDir, {});
 

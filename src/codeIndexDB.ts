@@ -20,6 +20,7 @@ import { errorMessage } from './utils/errorMessage.js';
 import { getPersistedStorageRoot, resolvePersistedIndexPath } from './dataPaths.js';
 import { ContextualError, getErrnoCode } from './mcpToolErrors.js';
 import { logMcp } from './mcpDiagnostics.js';
+import { notifyFlatDataDirIndex } from './flatIndexNotice.js';
 import { extractChurn } from './churn/churnExtractor.js';
 import { computeHotspots } from './hotspots/hotspotScorer.js';
 import { DEFAULT_CHURN_CONFIG } from './config/defaults.js';
@@ -151,6 +152,10 @@ export class CodeIndexDB {
       resolved = dbPath === ':memory:' ? ':memory:' : path.resolve(dbPath);
     } else {
       resolved = resolvePersistedIndexPath(projectRoot);
+      // Every CLI command and the MCP server open the persisted index here, so
+      // this is the one place to tell a data-dir user that the flat
+      // <data_dir>/index.db an earlier version wrote is no longer read (stderr, once).
+      notifyFlatDataDirIndex();
     }
 
     if (!CodeIndexDB.instance) {

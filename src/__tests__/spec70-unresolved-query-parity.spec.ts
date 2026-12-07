@@ -3,7 +3,10 @@
  *
  * The legacy `schema-code` visitor emitted `checkUnresolvedQueries` for every
  * DB-call `findTableReferences` admitted via `dbCallVerdict` (i.e.
- * `identifyHandle` said "DB handle" — `handle` or `unproven`, never `not-handle`)
+ * `identifyHandle` said "DB handle" — since card
+ * a-map-lookup-by-identifier-is-not-an-unresolved-query, `handle` only: an
+ * unresolvable identifier argument carries no SQL evidence, so an `unproven`
+ * receiver is not admitted)
  * but whose SQL argument was held in an identifier `resolveQuerySql` could not
  * statically resolve (imported constant, computed expression, call result). The
  * collapse re-derives that surface with no AST: `extractSchemaUsageCandidates`
@@ -166,7 +169,7 @@ db.prepare('SELECT * FROM users');
     expect(JSON.parse(actual)).toEqual([]);
   });
 
-  it('a type-annotated D1Database param with an unresolvable SQL emits one unresolved record (unproven, admitted)', () => {
+  it('a type-annotated D1Database param with no declared type package (unproven) emits no unresolved record — an identifier argument is not DB-call evidence', () => {
     const { expected, actual } = both(
       `import { UPSERT_SQL } from './queries';
 export function getUser(db: D1Database) {
@@ -176,7 +179,7 @@ export function getUser(db: D1Database) {
       'sqlite',
     );
     expect(actual).toBe(expected);
-    expect(JSON.parse(actual)).toEqual([['UPSERT_SQL', 3, 10]]);
+    expect(JSON.parse(actual)).toEqual([]);
   });
 
   it('an unbound global receiver (no declaration) is `not-handle` and never emits unresolved-query, even with an unresolvable SQL', () => {

@@ -528,9 +528,10 @@ describe('near-miss executor — every declared near-miss runs through its real 
   // `unresolved-query` coverage diagnostic (file + line) and ZERO violations —
   // same test, different channel. This is what keeps the reclassification honest:
   // dropping the registry entry must not also drop the only guard on the
-  // unresolved-SQL detection path.
+  // unresolved-SQL detection path. The receiver is a proven handle: an
+  // identifier argument on an unproven receiver is not evidence of a DB call.
   it('unresolved-query: unresolvable SQL emits a coverage diagnostic, not a violation', async () => {
-    const p = await writeTemp('import { UPSERT_SQL } from "./queries";\nconst db: D1Database = getDb();\ndb.prepare(UPSERT_SQL)', 'ts');
+    const p = await writeTemp('import Database from "better-sqlite3";\nimport { UPSERT_SQL } from "./queries";\nconst db = new Database(":memory:");\ndb.prepare(UPSERT_SQL)', 'ts');
     const result = await schema.analyze([p], SCHEMA_CODE_CONFIG);
 
     // No finding — the rule is gone from the violation channel.
