@@ -77,7 +77,7 @@ import { resolveVendorSurfaces } from './analyzers/vendorSurfaces.js';
 import { resolvePhaseThresholds } from './phase/config.js';
 import { deriveCoverage, presentFormatsOf } from './phase/coverage.js';
 import { MIGRATED_RULES, RULE_ANALYZER } from './phase/rules/registry.js';
-import type { Finding, FactKind, CodeBlockFact, FileImportsFact, ReachabilityFact, CandidateSite } from './phase/types.js';
+import type { Finding, FactKind, CodeBlockFact, FileImportsFact, ReachabilityFact, CandidateSite, UnprovenModule } from './phase/types.js';
 import { computeReachabilityScores } from './phase/reachability.js';
 import { seedDryPairs, resolveBlockConfig, type DryPairSeed } from './phase/rules/dry.js';
 import { checkUnresolvedReceiverImports, checkUnprovenQueryReceivers, checkUnresolvedQueries, checkUnparseableSql, dedupeCannotFireByReceiver, type UnparseableSql } from './analyzers/universal/schema/codeAnalysis.js';
@@ -915,6 +915,25 @@ function buildPipelineConfig(inputs: {
 }
 
 /**
+ * `unreferenced-module`'s unproven modules as coverage diagnostics: a module with
+ * no resolved importer while the graph is incomplete — it carries a
+ * computed-specifier dynamic import, or a scoped run built it from a subset. The
+ * rule withholds the finding for these; this surfaces the disposition (with its
+ * cause and reason) instead. One literal emit site per cause, so every diagnostic
+ * kind stays visible to the severity-ledger conformance scan.
+ *
+ * @param m - An unproven module from the phase result.
+ * @returns The coverage diagnostic that reports it.
+ */
+function unprovenModuleDiagnostic(m: UnprovenModule): CoverageDiagnostic {
+  const at = { message: m.reason, file: m.file, line: m.line };
+  if (m.cause === 'partial-import-graph') {
+    return { analyzerName: 'dependency-graph', kind: 'partial-import-graph', ...at };
+  }
+  return { analyzerName: 'dependency-graph', kind: 'unresolved-dynamic-import', ...at };
+}
+
+/**
  * Run the phase model — the single analysis path (Spec 68 §15) — and re-emit its
  * findings into the correct analyzer buckets. The legacy analyzer path is
  * deleted; there is no route split to choose between. Mutates `analyzerResults`
@@ -1033,32 +1052,8 @@ async function runPhaseModelStage(inputs: {
     // self-check, unchanged from the deleted `buildPipelineResult` loop.
     receiverDiagnostics = await buildReceiverDiagnostics(phaseResult.unprovenQueryReceivers, phaseResult.unresolvedImports, phaseResult.unresolvedQuerySites, phaseResult.unparseableSql, root);
 
-    // Spec 68 §8 — `unreferenced-module`'s unproven modules: a module with no
-    // resolved importer while the graph is incomplete — it carries a
-    // computed-specifier dynamic import, or a scoped run built it from a subset.
-    // The rule withholds the finding for these; this surfaces the disposition
-    // (with its cause and reason) as a coverage diagnostic instead.
-    // Two literal emit sites, one per cause, so every diagnostic kind stays
-    // visible to the severity-ledger conformance scan.
-    for (const m of phaseResult.unprovenModules) {
-      if (m.cause === 'partial-import-graph') {
-        receiverDiagnostics.push({
-          analyzerName: 'dependency-graph',
-          kind: 'partial-import-graph',
-          message: m.reason,
-          file: m.file,
-          line: m.line,
-        });
-      } else {
-        receiverDiagnostics.push({
-          analyzerName: 'dependency-graph',
-          kind: 'unresolved-dynamic-import',
-          message: m.reason,
-          file: m.file,
-          line: m.line,
-        });
-      }
-    }
+    // Spec 68 §8 — `unreferenced-module`'s unproven modules, surfaced as coverage diagnostics.
+    receiverDiagnostics.push(...phaseResult.unprovenModules.map(unprovenModuleDiagnostic));
 
     // §15 — a rule that could not run (fail-open, missing dependency) reported
     // itself on the phase result's diagnostic channel. Merge those alongside the

@@ -248,9 +248,10 @@ describe('CLI integration — foreign CWD with -p', () => {
     // Run from foreign CWD with -p. §15 deleted analyzer selection, so the empty
     // `.codeauditor.json` no longer gates analyzers — but the command must still
     // resolve the project via -p and emit parseable JSON on stdout. The function
-    // is fully documented (no documentation finding), but corpus-level rules now
-    // fire in changed scope: the exported module has no in-scope importer, so
-    // `unreferenced-module` (high) fires and the command exits 2.
+    // is fully documented (no documentation finding). The exported module has no
+    // in-scope importer, but a changed-scope graph is partial, so
+    // `unreferenced-module` withholds its finding and reports a
+    // `partial-import-graph` coverage diagnostic instead — the command exits 0.
     let stdout = '';
     let exitCode = 0;
     try {
@@ -270,12 +271,18 @@ describe('CLI integration — foreign CWD with -p', () => {
       exitCode = err.status ?? 1;
     }
 
-    expect(exitCode).toBe(2);
+    expect(exitCode).toBe(0);
     const parsed = JSON.parse(stdout.trim());
     expect(Array.isArray(parsed.violations)).toBe(true);
     expect(Array.isArray(parsed.diagnostics)).toBe(true);
-    // -p forwarded the project root: the finding path is project-relative.
-    expect(parsed.violations.some((v: any) => v.file === 'src/lib.ts')).toBe(true);
+    expect(parsed.violations.some((v: any) => v.rule === 'unreferenced-module')).toBe(false);
+    // -p forwarded the project root: the project's file was analyzed and its
+    // partial-graph disposition reported.
+    expect(
+      parsed.diagnostics.some(
+        (d: any) => d.kind === 'partial-import-graph' && (d.file === srcFile || d.file === 'src/lib.ts'),
+      ),
+    ).toBe(true);
   });
 });
 

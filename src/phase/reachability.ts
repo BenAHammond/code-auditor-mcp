@@ -90,6 +90,11 @@ function resolveImport(dep: string, sourceFile: string, options: ReachabilityOpt
   return [];
 }
 
+/** The import graph alone — the `reachability` fact minus its `scoped` flag, which
+ *  is the run's declaration (set by the corpus processor), not something the graph
+ *  computation can know. */
+export type ReachabilityGraph = Omit<ReachabilityFact, 'scoped'>;
+
 /**
  * Compute the reverse import adjacency from per-file imports. A file's forward
  * edges (`info.imports`) are resolved against the corpus; every resolved
@@ -100,11 +105,6 @@ function resolveImport(dep: string, sourceFile: string, options: ReachabilityOpt
  * @param options - The corpus, alias, and entry-point resolution inputs.
  * @returns The reverse import adjacency and the package entry-point set.
  */
-/** The import graph alone — the `reachability` fact minus its `scoped` flag, which
- *  is the run's declaration (set by the corpus processor), not something the graph
- *  computation can know. */
-export type ReachabilityGraph = Omit<ReachabilityFact, 'scoped'>;
-
 export function computeReachability(
   fileImports: readonly FileImportsFact[],
   options: ReachabilityOptions,
