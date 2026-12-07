@@ -1849,26 +1849,6 @@ function scanBalancedParens(text: string, openParen: number): number {
 }
 
 /**
- * Count `.exec(...)` calls whose balanced body carries a SQL statement keyword.
- * This is the only way `.exec` is counted: `db.exec('SELECT …')` is one query,
- * while `regex.exec(str)` and `child_process.exec('ls')` carry no SQL keyword and
- * stay at zero. A parameterized ternary (`db.exec(a ? 'SELECT x' : b ? 'SELECT y' : 'SELECT z')`)
- * is one call site, so its three literals collapse to a single count.
- */
-function countExecCallsWithSql(text: string): number {
-  const re = /\.exec\b[^()\n]*\(/g;
-  let count = 0;
-  let m: RegExpExecArray | null;
-  while ((m = re.exec(text)) !== null) {
-    const openParen = m.index + m[0].length;
-    const i = scanBalancedParens(text, openParen);
-    if (countSqlKeywordOccurrences(text.slice(openParen, i - 1)) > 0) count++;
-    re.lastIndex = i;
-  }
-  return count;
-}
-
-/**
  * Blank out the bodies of eager execution method calls (`.run()`/`.all()`/
  * `.first()`/`.raw()`/`.batch()`/`.query()`/`.execute()`) and of `.prepare()`
  * and `.exec()` calls (balanced-paren aware) so SQL keywords inside their

@@ -6,7 +6,6 @@
 
 import { UniversalAnalyzer } from '../../languages/UniversalAnalyzer.js';
 import { withRuleTiming } from '../ruleTiming.js';
-import type { Violation, Resolution } from '../../types.js';
 import type { AST, LanguageAdapter, ASTNode, DynamicPart } from '../../languages/types.js';
 import {
   buildProvenanceContext,
@@ -43,8 +42,6 @@ import {
 import { findEnclosingFunctionIdentity, functionIdentityLabel } from './schema/codeAnalysis.js';
 import { isTestOrSpecPath } from '../../languages/testConventions.js';
 import {
-  buildOrgFilterTierSet,
-  tableRequiresOrgFilter,
   DEFAULT_ORG_PREDICATE_PATTERNS,
   hasOrganizationFilter,
 } from '../orgFilterTiers.js';
@@ -251,29 +248,7 @@ export interface DatabaseCall {
   handleVerdict?: HandleVerdict;
 }
 
-interface QueryAnalysis {
-  complexity: 'simple' | 'moderate' | 'complex';
-  tables: string[];
-  hasJoins: boolean;
-  hasOrganizationFilter: boolean;
-  hasFilter: boolean;
-  performanceRisk: 'low' | 'medium' | 'high';
-}
-
 // ── Diagnostic infrastructure (one-time v3.4.12 adjuciation) ──────────────
-
-/**
- * Bundled classification for a data-access violation — `severity`, `rule`,
- * and an optional `symbol` travel together so `makeViolation` stays a 4-arg
- * call rather than a 6-arg one (Spec 34 param-count bundling).
- */
-interface DataAccessViolationClassification {
-  severity: 'critical' | 'severe' | 'high';
-  rule: string;
-  symbol?: string;
-  /** Spec 37 R1 — structured next action carried on gating findings. */
-  resolution?: Resolution;
-}
 
 /**
  * Per-file analysis context threaded through the data-access helper chain.
@@ -301,44 +276,6 @@ interface DataAccessScanContext {
    *  ORM discriminators read these instead of the deleted module-level constants;
    *  an unresolvable vendor contributes nothing (unproven), never a fallback. */
   vendor: DerivedVendorSets;
-}
-
-/**
- * Bundled inputs for checkViolations — file path, config, and the mutable
- * symbol-ordinal map are threaded together so the helper stays a 3-arg call.
- */
-interface ViolationCheckContext {
-  filePath: string;
-  config: DataAccessAnalyzerConfig;
-  symbolOrdinals: Map<string, number>;
-  /** Spec 55 R3 — test/spec files skip the query-shape rules (unfiltered-query). */
-  skipTestRules: boolean;
-}
-
-/**
- * Build a violation attributed to this analyzer's fixed name.  Replaces the
- * base-class `createViolation` so every helper can be a module-level free
- * function (which keeps the analyzer class a thin orchestrator and collapses
- * its class-size / cyclomatic-complexity findings).
- */
-function makeViolation(
-  file: string,
-  location: { line: number; column: number },
-  message: string,
-  classification: DataAccessViolationClassification,
-): Violation {
-  const v: Violation = {
-    file,
-    line: location.line,
-    column: location.column,
-    severity: classification.severity,
-    message,
-    rule: classification.rule,
-    analyzer: 'data-access'
-  };
-  if (classification.symbol) v.symbol = classification.symbol;
-  if (classification.resolution) v.resolution = classification.resolution;
-  return v;
 }
 
 /**
@@ -1087,130 +1024,6 @@ function extractDatabaseCalls(
   return calls;
 }
 
-/**
- * Analyze a database query.
- *
- * Spec 55 R5 — `performanceRisk` is the single driver for both query-shape rules:
- *   * `high`   → many tables (`complex-query`).  A subquery is NOT complex —
- *     it is an ordinary, well-optimized SQLite/D1 idiom (indexed `EXISTS`,
- *     `NOT IN`, correlated `COUNT(*)`, window functions), so it no longer
- *     contributes.  Only a genuinely join-heavy query is flagged.
- *   * `medium` → an unfiltered write (`unfiltered-query`).  See
- *     {@link isUnfilteredWrite}.
- */
-function analyzeQuery(
-  call: DatabaseCall,
-  config: DataAccessAnalyzerConfig
-): QueryAnalysis {
-  const hasJoins = call.tables.length > 1;
-
-  let complexity: 'simple' | 'moderate' | 'complex' = 'simple';
-  if (call.tables.length > 3) {
-    complexity = 'complex';
-  } else if (hasJoins) {
-    complexity = 'moderate';
-  }
-
-  let performanceRisk: 'low' | 'medium' | 'high' = 'low';
-  if (call.tables.length > (config.performanceThresholds?.joinedTableCount || 4)) {
-    performanceRisk = 'high';
-  } else if (isUnfilteredWrite(call) && call.tables.length > 0) {
-    // Guard: a write must target a named table to be a meaningful mass-write.
-    // A `DELETE`/`UPDATE` verb on a call that extracts no table (e.g. a plain
-    // JS `this.update({...})` / `set.delete(x)`, or a Drizzle `db.delete(schema.t)`
-    // whose table is a schema-object reference, not a string) is not a SQL mass
-    // mutation — the old read-rule carried this same `tables.length > 0` guard
-    // and the write-rule must too. (Spec 55 R5 fix.)
-    performanceRisk = 'medium';
-  } else if (isUnfilteredRead(call, config) && call.tables.length > 0) {
-    // Read case (tenant-scoped): a filterless read of a tenant table.
-    performanceRisk = 'medium';
-  }
-
-  return {
-    complexity,
-    tables: call.tables,
-    hasJoins,
-    hasOrganizationFilter: call.hasOrganizationFilter,
-    hasFilter: call.hasFilter,
-    performanceRisk
-  };
-}
-
-/**
- * Check for violations in a database call
- */
-function checkViolations(
-  call: DatabaseCall,
-  analysis: QueryAnalysis,
-  ctx: ViolationCheckContext,
-): Violation[] {
-  const { filePath, config, symbolOrdinals, skipTestRules } = ctx;
-  const violations: Violation[] = [];
-
-  const symbol = nextSymbol(call.enclosingFunction ?? 'top-level', call.method ?? '', symbolOrdinals);
-  const push = (message: string, opts: Omit<DataAccessViolationClassification, 'symbol'>) =>
-    violations.push(makeViolation(filePath, { line: call.line, column: call.column }, message, { ...opts, symbol }));
-
-  // Security: SQL injection.  Raw unescaped interpolation of input is a live
-  // vulnerability now → `critical`.  Manual quote-escaping
-  // (`.replace(/'/g, "''")`) is *defended* — single-quote doubling handles only
-  // the single-quote vector, not backslash escapes or unicode quote variants —
-  // so it downgrades to `high` ("verify escaping") rather than asserting a
-  // certified vulnerability.
-  if (config.checkSQLInjection && call.hasSqlInjectionRisk) {
-    if (call.sqlEscaped) {
-      push(`Interpolated SQL in ${call.method} — verify escaping is sufficient. Use parameterized queries.`, {
-        severity: 'high',
-        rule: 'sql-injection-risk',
-        resolution: {
-          action: 'parameterize',
-          summary: `The SQL in ${call.method} interpolates a manually quote-escaped value. Quote-doubling defends only the single-quote case (not backslash escapes, unicode quote variants, or numeric/identifier positions) — replace the interpolation with a parameterized query (\`?\`, \`$1\`, or \`:name\`) for a full guarantee.`,
-          symbols: [call.method ?? ''],
-          files: [filePath],
-          lines: [call.line],
-        },
-      });
-    } else {
-      push(`Potential SQL injection risk in ${call.method}. Use parameterized queries.`, {
-        severity: 'critical',
-        rule: 'sql-injection-risk',
-        resolution: {
-          action: 'parameterize',
-          summary: `Replace the string-interpolated SQL in ${call.method} with a parameterized query — bind values via the driver's placeholder form (\`?\`, \`$1\`, or \`:name\`) instead of concatenating them into the statement.`,
-          symbols: [call.method ?? ''],
-          files: [filePath],
-          lines: [call.line],
-        },
-      });
-    }
-  }
-
-  // Security: Missing Organization Filter is now a Stage-4 derived reducer
-  // (Spec 62 Amendment B) — it joins per-query facts against the declared +
-  // DDL-discovered tenant tiers, which Stage 2 cannot read. The data-access
-  // visitor emits the query facts (`DatabaseCall`) instead; the reducer fires
-  // `missing-org-filter` at the same query-site location.
-
-  // Performance: Complex Query — a join-heavy query (many tables).  Spec 55 R5:
-  // a subquery alone is no longer "complex" — it is an ordinary SQLite/D1 idiom.
-  if (analysis.performanceRisk === 'high') {
-    push(`Query references ${call.tables.length} tables`, { severity: 'high', rule: 'complex-query' });
-  }
-
-  // Performance: Unfiltered Query — an unfiltered write (DELETE/UPDATE with no
-  // row-limiting clause), the classic mass-mutation foot-gun.  Spec 55 R3: it is
-  // a query-shape rule excluded from test files; R5: it is about writes now, not
-  // reads (an unfiltered SELECT is often an intentional full-set load).
-  if (!skipTestRules && analysis.performanceRisk === 'medium') {
-    const kind = isUnfilteredWrite(call) ? 'write' : 'read';
-    const subject = kind === 'read' ? `tenant table ${call.tables.join(', ')}` : call.tables.join(', ');
-    push(`Unfiltered ${kind} on ${subject} has no WHERE/HAVING/LIMIT`, { severity: 'high', rule: 'unfiltered-query' });
-  }
-
-  return violations;
-}
-
 /** Compute the next stable violation symbol key for a (function, method) pair. */
 function nextSymbol(
   fnName: string,
@@ -1221,46 +1034,6 @@ function nextSymbol(
   const ordinal = (symbolOrdinals.get(baseSymbol) ?? 0) + 1;
   symbolOrdinals.set(baseSymbol, ordinal);
   return ordinal > 1 ? `${baseSymbol}:${ordinal}` : baseSymbol;
-}
-
-/**
- * Check general data access patterns
- */
-function checkGeneralPatterns(
-  ast: AST,
-  adapter: LanguageAdapter,
-  sourceCode: string,
-  config: DataAccessAnalyzerConfig
-): Violation[] {
-  const violations: Violation[] = [];
-
-
-  // Check for hardcoded connection strings
-  const stringNodes = adapter.findNodes(ast, {
-    custom: (node) => isStringLiteral(node, adapter)
-  });
-
-  const hardcodedOrdinals = new Map<string, number>();
-
-  for (const node of stringNodes) {
-    const text = adapter.getNodeText(node, sourceCode);
-    if (isConnectionString(text)) {
-      const fnName = enclosingIdentity(node, adapter, ast.filePath);
-      const baseSym = `${fnName}:hardcoded-connection`;
-      const count = (hardcodedOrdinals.get(baseSym) ?? 0) + 1;
-      hardcodedOrdinals.set(baseSym, count);
-      const sym = count > 1 ? `${baseSym}:${count}` : baseSym;
-
-      violations.push(makeViolation(
-        ast.filePath,
-        node.location.start,
-        'Hardcoded database connection string detected. Use environment variables. (On Cloudflare Workers/D1, connection strings are injected via bindings.)',
-        { severity: 'critical', rule: 'hardcoded-connection', symbol: sym } // R7: direct-access → critical
-      ));
-    }
-  }
-
-  return violations;
 }
 
 /**
@@ -2160,35 +1933,6 @@ export function extractOrmTables(
 }
 
 /**
- * True when a call should be surfaced by the `unfiltered-query` rule (Spec 55
- * R5, Spec 56 R1): a mass-write statement (`UPDATE … SET`) with no row-limiting
- * clause.  The write/upsert facts are AST-derived (Spec 70 R2 sites #2/#3): a
- * Kysely `updateTable` builder verb is folded into `isWrite`/`isMassWrite` by
- * the producer (host-language shape, not SQL).  `DELETE FROM t` is not a mass
- * write (disposition (a)); an upsert is keyed by construction, so it never fires.
- */
-function isUnfilteredWrite(call: DatabaseCall): boolean {
-  return !call.isUpsert
-    && call.isMassWrite
-    && !call.hasFilter;
-}
-
-/**
- * True when a call should be surfaced by the `unfiltered-query` rule's *read*
- * case: a filterless read (`SELECT *` with no WHERE/HAVING/LIMIT) against a
- * table that carries declared tenancy.  A filterless full-table read of a
- * tenant table is the same tenant-leak surface the write rule guards — it
- * sweeps every tenant's rows.  Non-tenant tables (lookups, config) stay out of
- * scope.  Reuses `requiresOrgFilter` for the tenancy determination so the write
- * case and this read case cannot drift to two different tenancy definitions.
- */
-function isUnfilteredRead(call: DatabaseCall, config: DataAccessAnalyzerConfig): boolean {
-  return !call.hasFilter
-    && !call.isWrite
-    && requiresOrgFilter(call.tables, config);
-}
-
-/**
  * True when the query is already parameterized by one of the four chain
  * shapes (.prepare().bind(), .exec() spread, D1 convenience call, or a DB
  * wrapper function with bind params).  All four short-circuit checkQuerySecurity
@@ -2463,54 +2207,6 @@ function extractMethodName(
   return null;
 }
 
-/**
- * Spec 21 R6.2 (reworked for Spec 44 — rule authenticity, and Spec 62 Amendment
- * B): declared-tenancy org-filter detection, keyed on *declared* tenancy rather
- * than a guessed English name. This is the *config-only* tenancy determination
- * used by the Stage-2 `unfiltered-query` read case — a query-shape rule that
- * stays at Stage 2 and therefore cannot read the Stage-3 DDL table catalog.
- *
- *   Tier 1 (config-primary): `orgFilterTables` — the user's explicit list of
- *     multi-tenant tables. Tenancy is policy; this is the declaration of record.
- *   Tier 2 (schema-inference): a configured schema table carrying a column that
- *     matches `orgFilterColumns` (default org_id/tenant_id/organization_id/
- *     workspace_id). Makes non-English table names (e.g. 注文) detectable with
- *     zero explicit orgFilterTables declaration.
- *
- * The DDL-discovered tier (Tier 3) is deliberately NOT read here: it lives at
- * Stage 3, and this function serves a Stage-2 rule. The full three-tier
- * predicate (Tier 3 included) lives in {@link buildOrgFilterTierSet} +
- * {@link tableRequiresOrgFilter} and is consumed by the Stage-4
- * `missing-org-filter` reducer.
- *
- * The old Tier 3 — a hardcoded English fallback list (`users`, `projects`,
- * `orders`, `customers`, `accounts`, `teams`) — was dishonest: it accused
- * queries on those tables of missing a tenant filter even when the project
- * declared no such tenancy (a `users` table with no org column is a legitimate
- * single-tenant table). It is deleted: a table requires an org filter only
- * when tenancy is *declared*, never when its name happens to be in an English
- * word list.
- */
-function requiresOrgFilter(tables: string[], config: DataAccessAnalyzerConfig): boolean {
-  return tableRequiresOrgFilter(tables, buildOrgFilterTierSet(config, undefined));
-}
-
-function isStringLiteral(node: ASTNode, adapter: LanguageAdapter): boolean {
-  return node.type === 'string' || node.type === 'template_string';
-}
-
-function isConnectionString(text: string): boolean {
-  const patterns = [
-    /mongodb:\/\//i,
-    /postgres:\/\//i,
-    /mysql:\/\//i,
-    /Server=.*;Database=/i,
-    /Data Source=.*;Initial Catalog=/i
-  ];
-
-  return patterns.some(pattern => pattern.test(text));
-}
-
 // ── R4.1: Loop-query detection ──────────────────────────────────────
 
 /**
@@ -2567,27 +2263,6 @@ export interface LoopQueryCandidate {
   symbol: string;
   loopLine: number;
   depth: number;
-}
-
-/**
- * R4.1: Find database queries inside loops and flag them as N+1 risks.
- * Each finding carries the query call location (never line 1).
- */
-function checkLoopQueries(
-  ast: AST,
-  scan: DataAccessScanContext,
-): Violation[] {
-  return collectLoopQueryCandidates(ast, scan).map((c) => {
-    const depthMsg = c.depth > 1 ? ` (nested ${c.depth} levels deep)` : '';
-    return makeViolation(
-      c.file,
-      { line: c.line, column: c.column },
-      `Database query inside loop${depthMsg} ` +
-      `(loop at line ${c.loopLine}). ` +
-      `This may cause N+1 performance issues. Consider batching queries or using a join.`,
-      { severity: 'severe', rule: 'loop-query', symbol: c.symbol },
-    );
-  });
 }
 
 /**

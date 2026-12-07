@@ -105,6 +105,10 @@ const EMIT_FILES = [
   // The cross-domain lifecycle rules withhold their one-sided finding on a scoped
   // run and emit a `partial-table-lifecycle` coverage diagnostic here instead.
   'src/phase/rules/crossDomain.ts',
+  // `hardcoded-connection` emits only here since its legacy emit site
+  // (`UniversalDataAccessAnalyzer.checkGeneralPatterns`, uncalled since the
+  // §15 migration) was deleted as dead code.
+  'src/phase/rules/security.ts',
 ];
 
 /** Session 15 recorded the Go-subprocess rules under `analyzer/rule` notation;
