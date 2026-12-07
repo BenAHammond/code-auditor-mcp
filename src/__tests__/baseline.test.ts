@@ -76,6 +76,34 @@ function runCli(args: string, cwd: string): { stdout: string; stderr: string; ex
   }
 }
 
+/** `baseline --json` argument string for one project (a setup input, built in one place). */
+function baselineArgs(dir: string): string {
+  return `baseline -p "${dir}" --json`;
+}
+
+/** The gating-threshold flag the baseline round-trip tests audit with. */
+const FAIL_ON_HIGH = '--fail-on high';
+
+/** `audit` argument string for one project, with optional trailing flags. */
+function auditArgs(dir: string, flags = ''): string {
+  return flags ? `audit -p "${dir}" ${flags}` : `audit -p "${dir}"`;
+}
+
+/** `audit -f json --fail-on high` argument string for one project (populates the index). */
+function auditJsonArgs(dir: string): string {
+  return `audit -f json --fail-on high -p "${dir}"`;
+}
+
+/** `changed <file> --json` argument string for one file in one project. */
+function changedFileArgs(file: string, dir: string): string {
+  return `changed "${file}" -p "${dir}" --json`;
+}
+
+/** `sync` argument string for one project. */
+function syncArgs(dir: string): string {
+  return `sync -p "${dir}"`;
+}
+
 /** Compute a fingerprint for a synthetic violation using extractSymbol. */
 function fp(opts: { analyzer: string; rule: string; file: string; symbol?: string }): string {
   return fingerprint({
@@ -1050,19 +1078,19 @@ describe('Spec-18 — CLI end-to-end', () => {
     await writeConfig(testDir);
 
     // Finding is new → --fail-on high should exit 2
-    const r1 = runCli(`audit -p "${testDir}" --fail-on high`, testDir);
+    const r1 = runCli(auditArgs(testDir, FAIL_ON_HIGH), testDir);
     expect(r1.exitCode).toBe(2);
 
     // Step 2: Run baseline to snapshot
-    const rBaseline = runCli(`baseline -p "${testDir}" --json`, testDir);
+    const rBaseline = runCli(baselineArgs(testDir), testDir);
     expect(rBaseline.exitCode).toBe(0);
 
     // Step 3: Re-audit → findings are known → --fail-on high exits 0
-    const r2 = runCli(`audit -p "${testDir}" --fail-on high`, testDir);
+    const r2 = runCli(auditArgs(testDir, FAIL_ON_HIGH), testDir);
     expect(r2.exitCode).toBe(0);
 
     // Step 4: --include-baseline restores full evaluation → exits 2
-    const r3 = runCli(`audit -p "${testDir}" --fail-on high --include-baseline`, testDir);
+    const r3 = runCli(auditArgs(testDir, `${FAIL_ON_HIGH} --include-baseline`), testDir);
     expect(r3.exitCode).toBe(2);
   });
 
@@ -1071,7 +1099,7 @@ describe('Spec-18 — CLI end-to-end', () => {
     await writeFile(join(testDir, 'src', 'lib.ts'), UNDOCUMENTED);
     await writeConfig(testDir);
 
-    runCli(`baseline -p "${testDir}" --json`, testDir);
+    runCli(baselineArgs(testDir), testDir);
     const baselineBefore = JSON.parse(await readFile(join(testDir, '.codeauditor.baseline.json'), 'utf-8'));
     const countBefore = baselineBefore.entries.length;
     expect(countBefore).toBeGreaterThanOrEqual(1);
@@ -1080,7 +1108,7 @@ describe('Spec-18 — CLI end-to-end', () => {
     await writeFile(join(testDir, 'src', 'lib.ts'), NO_FUNCTIONS);
 
     // Re-baseline
-    runCli(`baseline -p "${testDir}" --json`, testDir);
+    runCli(baselineArgs(testDir), testDir);
     const baselineAfter = JSON.parse(await readFile(join(testDir, '.codeauditor.baseline.json'), 'utf-8'));
     const countAfter = baselineAfter.entries.length;
 
@@ -1091,7 +1119,7 @@ describe('Spec-18 — CLI end-to-end', () => {
     await writeFile(join(testDir, 'src', 'lib.ts'), UNDOCUMENTED);
     await writeConfig(testDir);
 
-    const r = runCli(`baseline -p "${testDir}" --json`, testDir);
+    const r = runCli(baselineArgs(testDir), testDir);
     expect(r.exitCode).toBe(0);
 
     // stdout should be pure JSON — verify it parses
@@ -1109,7 +1137,7 @@ describe('Spec-18 — CLI end-to-end', () => {
     await writeConfig(testDir);
 
     // Run baseline first to snapshot known findings
-    runCli(`baseline -p "${testDir}" --json`, testDir);
+    runCli(baselineArgs(testDir), testDir);
 
     // Make a cosmetic change (not a new function) so 'changed' has something to scan
     await writeFile(join(testDir, 'src', 'lib.ts'), UNDOCUMENTED + '\n// dummy change\n');
@@ -1118,7 +1146,7 @@ describe('Spec-18 — CLI end-to-end', () => {
     // so changed uses it directly rather than relying on code-index change detection.
     // The known finding still blocks (every severity gates, exit 2);
     // baseline resolution is asserted below via new: false rather than exit 0.
-    const r = runCli(`changed "${join(testDir, 'src', 'lib.ts')}" -p "${testDir}" --json`, '/tmp');
+    const r = runCli(changedFileArgs(join(testDir, 'src', 'lib.ts'), testDir), '/tmp');
     expect(r.exitCode).toBe(2);
 
     // changed --json outputs an object carrying violations + diagnostics
@@ -1154,9 +1182,9 @@ describe('Spec-18 — CLI end-to-end', () => {
     await writeConfig(testDir, {});
 
     // Seed a baseline so `changed` resolves the project (mirrors R6.7).
-    runCli(`baseline -p "${testDir}" --json`, testDir);
+    runCli(baselineArgs(testDir), testDir);
 
-    const r = runCli(`changed "${join(testDir, 'src', 'lib.ts')}" -p "${testDir}" --json`, testDir);
+    const r = runCli(changedFileArgs(join(testDir, 'src', 'lib.ts'), testDir), testDir);
 
     const parsed = JSON.parse(r.stdout);
     expect(Array.isArray(parsed.violations)).toBe(true);
@@ -1210,9 +1238,9 @@ describe('Spec-18 — CLI end-to-end', () => {
     await writeConfig(testDir, {});
 
     // Seed a baseline so `changed` resolves the project (mirrors R6.7b).
-    runCli(`baseline -p "${testDir}" --json`, testDir);
+    runCli(baselineArgs(testDir), testDir);
 
-    const r = runCli(`changed "${join(testDir, 'src', 'lib.ts')}" -p "${testDir}" --json`, testDir);
+    const r = runCli(changedFileArgs(join(testDir, 'src', 'lib.ts'), testDir), testDir);
 
     const parsed = JSON.parse(r.stdout);
     expect(Array.isArray(parsed.violations)).toBe(true);
@@ -1242,13 +1270,13 @@ describe('Spec-18 — CLI end-to-end', () => {
     // Step 1: Write an undocumented file, then baseline it
     await writeFile(join(testDir, 'src', 'lib.ts'), UNDOCUMENTED);
     await writeConfig(testDir);
-    runCli(`baseline -p "${testDir}" --json`, testDir);
+    runCli(baselineArgs(testDir), testDir);
 
     // Step 2: Replace with TWO undocumented functions (increases debt)
     await writeFile(join(testDir, 'src', 'lib.ts'), TWO_UNDOCUMENTED);
 
     // Step 3: --fail-on-regression should detect debt increase
-    const r = runCli(`audit -p "${testDir}" --fail-on-regression`, testDir);
+    const r = runCli(auditArgs(testDir, '--fail-on-regression'), testDir);
     expect(r.exitCode).toBe(2);
   });
 
@@ -1256,10 +1284,10 @@ describe('Spec-18 — CLI end-to-end', () => {
     // Baseline with findings
     await writeFile(join(testDir, 'src', 'lib.ts'), UNDOCUMENTED);
     await writeConfig(testDir);
-    runCli(`baseline -p "${testDir}" --json`, testDir);
+    runCli(baselineArgs(testDir), testDir);
 
     // No change → same debt
-    const r = runCli(`audit -p "${testDir}" --fail-on-regression`, testDir);
+    const r = runCli(auditArgs(testDir, '--fail-on-regression'), testDir);
     expect(r.exitCode).toBe(0);
   });
 
@@ -1267,7 +1295,7 @@ describe('Spec-18 — CLI end-to-end', () => {
     await writeFile(join(testDir, 'src', 'lib.ts'), UNDOCUMENTED);
     await writeConfig(testDir);
 
-    const r = runCli(`audit -p "${testDir}"`, testDir);
+    const r = runCli(auditArgs(testDir), testDir);
     expect(r.exitCode).toBe(0);
     // Should hint about running baseline
     expect(r.stdout).toMatch(/baseline/i);
@@ -1277,10 +1305,10 @@ describe('Spec-18 — CLI end-to-end', () => {
     // Create + baseline
     await writeFile(join(testDir, 'src', 'lib.ts'), UNDOCUMENTED);
     await writeConfig(testDir);
-    runCli(`baseline -p "${testDir}" --json`, testDir);
+    runCli(baselineArgs(testDir), testDir);
 
     // --full should show all findings
-    const r = runCli(`audit -p "${testDir}" --full`, testDir);
+    const r = runCli(auditArgs(testDir, '--full'), testDir);
     expect(r.exitCode).toBe(0);
     // Should NOT contain the delta hint (that only shows in delta mode)
     expect(r.stdout).not.toMatch(/Run code-audit --full/i);
@@ -1303,14 +1331,14 @@ describe('Spec-18 — CLI end-to-end', () => {
     });
 
     // First audit — documentation violation + no invariant violation = exits 2 on high
-    const r1 = runCli(`audit -p "${testDir}" --fail-on high`, testDir);
+    const r1 = runCli(auditArgs(testDir, FAIL_ON_HIGH), testDir);
     expect(r1.exitCode).toBe(2);
 
     // Baseline the documentation findings
-    runCli(`baseline -p "${testDir}" --json`, testDir);
+    runCli(baselineArgs(testDir), testDir);
 
     // After baseline, documentation findings are known → --fail-on high exits 0
-    const r2 = runCli(`audit -p "${testDir}" --fail-on high`, testDir);
+    const r2 = runCli(auditArgs(testDir, FAIL_ON_HIGH), testDir);
     expect(r2.exitCode).toBe(0);
 
     // But invariant violations are always "new" — --fail-on critical should NOT
@@ -1319,7 +1347,7 @@ describe('Spec-18 — CLI end-to-end', () => {
 
     // Now add a file that triggers both: documentation (known from baseline) + invariant
     await writeFile(join(testDir, 'src', 'bad.ts'), UNDOCUMENTED + '\nimport * as _ from "lodash";\n');
-    const r3 = runCli(`audit -p "${testDir}" --fail-on critical`, testDir);
+    const r3 = runCli(auditArgs(testDir, '--fail-on critical'), testDir);
     // The invariant violation (import-ban) is critical and always "new" → must exit 2
     expect(r3.exitCode).toBe(2);
     expect(r3.stdout).toMatch(/Do not import lodash/i);
@@ -1855,7 +1883,7 @@ describe('JSON output purity', () => {
 
   it('search --json produces parseable JSON', () => {
     // Must sync first so the search index is populated
-    runCli(`sync -p "${testDir}"`, testDir);
+    runCli(syncArgs(testDir), testDir);
     const r = runCli(`search "calculateTotal" --json`, testDir);
     let parsed: any;
     expect(() => { parsed = JSON.parse(r.stdout.trim()); }).not.toThrow();
@@ -1873,8 +1901,8 @@ describe('JSON output purity', () => {
 
   it('tasks from-audit --json produces parseable JSON', () => {
     // Must sync + audit first so from-audit has violations to process
-    runCli(`sync -p "${testDir}"`, testDir);
-    runCli(`audit -f json --fail-on high -p "${testDir}"`, testDir);
+    runCli(syncArgs(testDir), testDir);
+    runCli(auditJsonArgs(testDir), testDir);
     const r = runCli(`tasks from-audit --json`, testDir);
     let parsed: any;
     expect(() => { parsed = JSON.parse(r.stdout.trim()); }).not.toThrow();
@@ -1883,8 +1911,8 @@ describe('JSON output purity', () => {
 
   it('hotspots --json produces parseable JSON (after audit)', () => {
     // Hotspots needs prior audit data in the ledger
-    runCli(`sync -p "${testDir}"`, testDir);
-    runCli(`audit -f json --fail-on high -p "${testDir}"`, testDir);
+    runCli(syncArgs(testDir), testDir);
+    runCli(auditJsonArgs(testDir), testDir);
     const r = runCli(`hotspots --json`, testDir);
     let parsed: any;
     expect(() => { parsed = JSON.parse(r.stdout.trim()); }).not.toThrow();
@@ -1892,8 +1920,8 @@ describe('JSON output purity', () => {
   });
 
   it('ledger stats --json produces parseable JSON (after audit)', () => {
-    runCli(`sync -p "${testDir}"`, testDir);
-    runCli(`audit -f json --fail-on high -p "${testDir}"`, testDir);
+    runCli(syncArgs(testDir), testDir);
+    runCli(auditJsonArgs(testDir), testDir);
     const r = runCli(`ledger stats --json`, testDir);
     let parsed: any;
     expect(() => { parsed = JSON.parse(r.stdout.trim()); }).not.toThrow();
@@ -1902,8 +1930,8 @@ describe('JSON output purity', () => {
   });
 
   it('ledger list --json produces parseable JSON (after audit)', () => {
-    runCli(`sync -p "${testDir}"`, testDir);
-    runCli(`audit -f json --fail-on high -p "${testDir}"`, testDir);
+    runCli(syncArgs(testDir), testDir);
+    runCli(auditJsonArgs(testDir), testDir);
     const r = runCli(`ledger list --json`, testDir);
     let parsed: any;
     expect(() => { parsed = JSON.parse(r.stdout.trim()); }).not.toThrow();
@@ -1919,8 +1947,8 @@ describe('JSON output purity', () => {
 
   it('baseline --json produces parseable JSON (after audit)', () => {
     // Baseline snapshots current findings — needs audit first
-    runCli(`sync -p "${testDir}"`, testDir);
-    runCli(`audit -f json --fail-on high -p "${testDir}"`, testDir);
+    runCli(syncArgs(testDir), testDir);
+    runCli(auditJsonArgs(testDir), testDir);
     const r = runCli(`baseline --json -p "${testDir}"`, testDir);
     let parsed: any;
     expect(() => { parsed = JSON.parse(r.stdout.trim()); }).not.toThrow();
@@ -1929,7 +1957,7 @@ describe('JSON output purity', () => {
 
   it('conventions list --json produces parseable JSON', () => {
     // Conventions needs sync + conventions mining
-    runCli(`sync -p "${testDir}"`, testDir);
+    runCli(syncArgs(testDir), testDir);
     const r = runCli(`conventions list --json`, testDir);
     let parsed: any;
     expect(() => { parsed = JSON.parse(r.stdout.trim()); }).not.toThrow();
