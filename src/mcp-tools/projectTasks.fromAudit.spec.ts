@@ -100,12 +100,13 @@ describe('handleProjectTasks from_audit', () => {
 
   beforeEach(async () => {
     dir = await mkdtemp(join(tmpdir(), 'code-auditor-fromaudit-'));
-    const dbPath = join(dir, 'index.db');
     // Set data dir so the singleton resolves to our temp location
     process.env.CODE_AUDITOR_DATA_DIR = dir;
     // Reset singleton so getInstance uses our temp path
     (CodeIndexDB as any).instance = undefined;
-    db = CodeIndexDB.getInstance(dbPath);
+    // Open exactly what the handler resolves: no dbPath, no projectRoot — the
+    // cwd project under the data dir (there is no flat `<dir>/index.db`).
+    db = CodeIndexDB.getInstance();
     await db.initialize();
     projectPath = join(dir, 'test-project');
   });

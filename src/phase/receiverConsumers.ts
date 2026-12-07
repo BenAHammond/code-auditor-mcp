@@ -712,6 +712,8 @@ export function classifyUnresolvedQuerySites(
       if (call.unresolved === null) continue;
       // Re-admit via `identifyHandle` — mirror the legacy `dbCallVerdict` gate so
       // a non-DB receiver (`page.$`, `$('.foo')`) never emits `unresolved-query`.
+      // With no SQL text, `admitsDbCallSite` admits only a proven handle: an
+      // identifier argument (`seeds.get(file)`) is not evidence of a DB call.
       const admitted = admitDbCall(call, env);
       if (!admitted) continue;
       out.push({ file: cand.file, identifier: call.unresolved.identifier, location: call.unresolved.location });
