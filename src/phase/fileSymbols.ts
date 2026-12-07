@@ -319,7 +319,15 @@ function getFirstChildOfType(node: ASTNode, types: string[]): ASTNode | null {
 /** The non-builtin `instanceof` target names in the class body. The rule
  *  resolves these against the corpus-wide class declarations to separate a
  *  genuine OCP `instanceof` (a domain type) from an Error-subclass
- *  catch-dispatch, which is not an extensibility signal. */
+ *  catch-dispatch, which is not an extensibility signal.
+ *
+ *  An `instanceof` whose subject is a catch clause's bound parameter (or a
+ *  local aliasing it inside that catch) is skipped outright: narrowing a caught
+ *  value by class is the language's only typed-catch idiom, not a type switch
+ *  over the class's own domain. This is syntactic, so it holds even when the
+ *  target's `extends Error` chain does not resolve (e.g. a diff-scoped run whose
+ *  resolution fact lacks the error's declaring file). A domain `instanceof`
+ *  inside a catch on a non-caught subject still counts. */
 function extractInstanceofTargets(
   classNode: ASTNode,
   adapter: AstFile['adapter'],
@@ -330,9 +338,83 @@ function extractInstanceofTargets(
     if (node.type !== 'binary_expression') return;
     const text = adapter.getNodeText(node, sourceCode);
     const m = /\binstanceof\s+([A-Za-z_$][\w$]*)/.exec(text);
-    if (m && !BUILTIN_TYPES.has(m[1])) targets.add(m[1]);
+    if (!m || BUILTIN_TYPES.has(m[1])) return;
+    if (isCaughtValueSubject(node, classNode, (n) => adapter.getNodeText(n, sourceCode))) return;
+    targets.add(m[1]);
   });
   return [...targets];
+}
+
+/** Expression wrappers that do not change which value is tested:
+ *  `(e)`, `e as T`, `e!`, `<T>e`, `e satisfies T`. */
+const TRANSPARENT_WRAPPERS = new Set([
+  'parenthesized_expression', 'as_expression', 'non_null_expression',
+  'type_assertion', 'satisfies_expression',
+]);
+
+/** Strip transparent wrappers down to the tested expression. */
+function unwrapOperand(node: ASTNode | undefined): ASTNode | undefined {
+  let cur = node;
+  while (cur && TRANSPARENT_WRAPPERS.has(cur.type)) {
+    cur = cur.children?.find((c) => c.type !== '(' && c.type !== ')' && c.type !== '!' && c.type !== '<');
+  }
+  return cur;
+}
+
+const FUNCTION_SCOPE_TYPES = new Set([
+  'arrow_function', 'function_expression', 'function_declaration', 'function',
+  'method_definition', 'generator_function', 'generator_function_declaration',
+]);
+
+/** True when a function node declares `name` among its parameters (any
+ *  identifier in its parameter list, or the bare arrow parameter). Over-matching
+ *  (e.g. a default value naming it) only makes the exemption stop — the
+ *  conservative direction. */
+function declaresParam(fn: ASTNode, name: string, text: (n: ASTNode) => string): boolean {
+  for (const child of fn.children ?? []) {
+    if (child.type === 'identifier' && fn.type === 'arrow_function' && text(child) === name) return true;
+    if (child.type !== 'formal_parameters') continue;
+    let found = false;
+    walkAST(child, (n) => { if (!found && n.type === 'identifier' && text(n) === name) found = true; });
+    if (found) return true;
+  }
+  return false;
+}
+
+/** The names bound to the caught value in a catch clause: its parameter plus
+ *  any `const/let/var x = <param>` (transitively, in source order) inside its
+ *  body. Empty for a destructured or parameterless catch. */
+function caughtNames(catchClause: ASTNode, text: (n: ASTNode) => string): Set<string> {
+  const names = new Set<string>();
+  const param = catchClause.children?.find((c) => c.type === 'identifier');
+  if (!param) return names;
+  names.add(text(param));
+  const body = catchClause.children?.find((c) => c.type === 'statement_block');
+  if (!body) return names;
+  walkAST(body, (n) => {
+    if (n.type !== 'variable_declarator') return;
+    const [id, ...rest] = n.children ?? [];
+    if (id?.type !== 'identifier') return;
+    const value = unwrapOperand(rest.find((c) => c.type !== '=' && c.type !== 'type_annotation'));
+    if (value?.type === 'identifier' && names.has(text(value))) names.add(text(id));
+  });
+  return names;
+}
+
+/** True when the `instanceof` expression's left operand is the value a lexically
+ *  enclosing catch clause bound (its parameter or an alias of it), with no
+ *  intervening function that rebinds the name as a parameter. */
+function isCaughtValueSubject(binExpr: ASTNode, boundary: ASTNode, text: (n: ASTNode) => string): boolean {
+  const subject = unwrapOperand(binExpr.children?.[0]);
+  if (subject?.type !== 'identifier') return false;
+  const name = text(subject);
+  for (let cur = binExpr.parent; cur && cur !== boundary; cur = cur.parent) {
+    if (FUNCTION_SCOPE_TYPES.has(cur.type) && declaresParam(cur, name, text)) return false;
+    if (cur.type === 'catch_clause') {
+      if (caughtNames(cur, text).has(name)) return true;
+    }
+  }
+  return false;
 }
 
 /** Find the function/method node at `location`, disambiguating the program root. */
