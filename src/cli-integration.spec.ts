@@ -35,6 +35,11 @@ function cliCommand(args: string): string {
   }
 }
 
+/** The `index sync --json` argument string for one path (a setup input, built in one place). */
+function indexSyncArgs(path: string): string {
+  return `index sync --path "${path}" --json`;
+}
+
 export function runCli(args: string, cwd: string): { stdout: string; stderr: string; exitCode: number } {
   const cmd = cliCommand(args);
   try {
@@ -81,7 +86,7 @@ describe('CLI integration — index sync', () => {
       '}',
     ].join('\n'));
 
-    const result = runCli(`index sync --path "${filePath}" --json`, testDir);
+    const result = runCli(indexSyncArgs(filePath), testDir);
 
     expect(result.exitCode).toBe(0);
     // JSON output has pretty-print spacing
@@ -100,7 +105,7 @@ describe('CLI integration — index sync', () => {
 
     // deepSync discovers files from the filesystem when projectRoot is provided.
     // The file has no functions (only a const), so added=0 but syncedFiles=1.
-    const result = runCli(`index sync --path "${testDir}" --json`, testDir);
+    const result = runCli(indexSyncArgs(testDir), testDir);
 
     expect(result.exitCode).toBe(0);
     const parsed = JSON.parse(result.stdout);
@@ -117,7 +122,7 @@ describe('CLI integration — index sync', () => {
     await mkdir(dataDir, { recursive: true });
     await mkdir(join(testDir, 'emptydir'), { recursive: true });
 
-    const result = runCli(`index sync --path "${testDir}/emptydir" --json`, testDir);
+    const result = runCli(indexSyncArgs(`${testDir}/emptydir`), testDir);
 
     expect(result.exitCode).toBe(0);
     const parsed = JSON.parse(result.stdout);
@@ -135,7 +140,7 @@ describe('CLI integration — index sync', () => {
     const badPath = join(testDir, 'broken', 'bad.ts');
     await writeFile(badPath, 'not valid typescript @@@@');
 
-    const result = runCli(`index sync --path "${badPath}" --json`, testDir);
+    const result = runCli(indexSyncArgs(badPath), testDir);
 
     // tree-sitter is error-tolerant — produces AST with ERROR nodes,
     // Scanner finds zero functions in garbled input. Clean termination.
@@ -322,7 +327,7 @@ describe('CSS discovery at installed surface (Gap 4)', () => {
       '}',
     ].join('\n'));
 
-    const result = runCli(`index sync --path "${testDir}" --json`, testDir);
+    const result = runCli(indexSyncArgs(testDir), testDir);
 
     expect(result.exitCode).toBe(0);
     const parsed = JSON.parse(result.stdout);
@@ -344,7 +349,7 @@ describe('CSS discovery at installed surface (Gap 4)', () => {
       '}',
     ].join('\n'));
 
-    const result = runCli(`index sync --path "${testDir}" --json`, testDir);
+    const result = runCli(indexSyncArgs(testDir), testDir);
 
     expect(result.exitCode).toBe(0);
     const parsed = JSON.parse(result.stdout);
@@ -355,7 +360,7 @@ describe('CSS discovery at installed surface (Gap 4)', () => {
   it('returns syncedFiles=0 for empty directory (sanity — no false discovery)', async () => {
     await mkdir(join(testDir, 'empty'), { recursive: true });
 
-    const result = runCli(`index sync --path "${testDir}/empty" --json`, testDir);
+    const result = runCli(indexSyncArgs(`${testDir}/empty`), testDir);
 
     expect(result.exitCode).toBe(0);
     const parsed = JSON.parse(result.stdout);
