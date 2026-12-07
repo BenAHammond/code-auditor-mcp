@@ -841,6 +841,100 @@ export function parseSql(text: string, dialect: Dialect): SqlParseResult {
   return parseSingleStatement(statements[0], dialect);
 }
 
+// ─── SQL evidence: is a string argument SQL at all? ──────────────────────────
+
+/**
+ * The statement keywords that make an *unparseable* string read as SQL the
+ * grammar could not handle, rather than as a non-SQL string. Each one opens a
+ * SQL statement in at least one dialect the auditor parses. Deliberately absent:
+ * leading words that are just as often ordinary English or identifiers in a string
+ * argument (`set`, `show`, `call`, `use`, `end`, `values`, `copy`, `lock`,
+ * `release`, `describe`). Transaction control (`begin`, `commit`, `rollback`) is
+ * absent too: {@link parseSql} recognizes the standalone statements outright, and
+ * as a lead word it is mostly prose (`commit "abc" is not a git object id`). A
+ * real statement opening with an absent word that the grammar *accepts* is still
+ * SQL evidence (it parses). One the grammar rejects is treated as a non-SQL string.
+ */
+const SQL_STATEMENT_KEYWORDS: ReadonlySet<string> = new Set([
+  'select', 'insert', 'update', 'delete', 'with', 'create', 'alter', 'drop',
+  'replace', 'upsert', 'merge', 'pragma', 'truncate', 'explain', 'vacuum',
+  'analyze', 'attach', 'detach', 'reindex', 'grant', 'revoke',
+]);
+
+/** The statement keywords that are a complete statement on their own (`VACUUM`,
+ *  `ANALYZE`, `REINDEX`). Every other keyword needs a clause after it, so a bare
+ *  `"update"` or `"delete"` (an event name) is not SQL. */
+const STANDALONE_SQL_STATEMENTS: ReadonlySet<string> = new Set(['vacuum', 'analyze', 'reindex']);
+
+/** A leading statement keyword: a word followed by whitespace, `(` or `;`, so an
+ *  identifier such as `update-card` or `create_task` is not a keyword lead. */
+const LEADING_WORD = /^([A-Za-z]+)(?=[\s(;])/;
+
+/**
+ * True when `text`, after leading whitespace and SQL comments, opens with a SQL
+ * statement keyword ({@link SQL_STATEMENT_KEYWORDS}) followed by a clause, or is
+ * a standalone statement keyword ({@link STANDALONE_SQL_STATEMENTS}), both
+ * case-insensitively.
+ *
+ * @param text The candidate string argument.
+ * @returns Whether the text is keyword-led SQL.
+ */
+export function leadsWithSqlStatementKeyword(text: string): boolean {
+  const body = stripComments(text).trim();
+  if (STANDALONE_SQL_STATEMENTS.has(body.replace(/;$/, '').trimEnd().toLowerCase())) return true;
+  const lead = LEADING_WORD.exec(body);
+  return lead !== null && SQL_STATEMENT_KEYWORDS.has(lead[1].toLowerCase());
+}
+
+/** What a string argument is as SQL evidence. `parsed` and `unparsed-sql` are
+ *  evidence; `not-sql` is not. */
+export type SqlEvidence =
+  | { readonly kind: 'parsed'; readonly result: SqlParseOk }
+  | { readonly kind: 'unparsed-sql'; readonly reason: string }
+  | { readonly kind: 'not-sql' };
+
+/**
+ * This is the one place that answers "is this string argument SQL evidence?". A
+ * string is SQL when it parses under `dialect` as a statement, or when it fails
+ * to parse but leads with a SQL statement keyword. The second case is real SQL
+ * the grammar rejects, such as a SQLite `INSERT … ON CONFLICT … DO UPDATE`, and
+ * it must stay reportable as `cannot-fire`. Any other string, such as
+ * `"set-cookie"`, `","` or `"load"`, is not SQL. It is not evidence about its
+ * receiver, and a parse failure on it is not a coverage gap.
+ *
+ * "Parses as a statement" means a recognized statement kind, a
+ * transaction-control marker, or keyword-led text. node-sql-parser also accepts
+ * fragments that are not statements. For example, `"returning-card"` reads as
+ * the `RETURN` keyword plus an expression and parses to an `other` AST with no
+ * statement type. Such a parse is not SQL evidence.
+ *
+ * @param text The candidate string argument (quotes already stripped).
+ * @param dialect The dialect to parse under.
+ * @returns The evidence classification, carrying the parse result or failure reason.
+ */
+export function classifySqlEvidence(text: string, dialect: Dialect): SqlEvidence {
+  const parsed = parseSql(text, dialect);
+  const keywordLed = leadsWithSqlStatementKeyword(text);
+  if (parsed.ok) {
+    const isStatement = parsed.kind !== 'other' || (parsed.ast as { type?: unknown }).type === 'transaction';
+    return isStatement || keywordLed ? { kind: 'parsed', result: parsed } : { kind: 'not-sql' };
+  }
+  if (keywordLed) return { kind: 'unparsed-sql', reason: parsed.reason };
+  return { kind: 'not-sql' };
+}
+
+/**
+ * True when `text` is SQL evidence ({@link classifySqlEvidence}).
+ *
+ * @param text The candidate string argument.
+ * @param dialect The dialect to parse under.
+ * @returns Whether the string counts as SQL.
+ */
+export function isSqlEvidence(text: string, dialect: Dialect): boolean {
+  // The keyword test is cheap and settles keyword-led text without a parse.
+  return leadsWithSqlStatementKeyword(text) || classifySqlEvidence(text, dialect).kind !== 'not-sql';
+}
+
 /** The result of parsing a `.sql` file — a list of statements or a failure. */
 export type SqlProgramResult =
   | { readonly ok: true; readonly statements: AST[] }

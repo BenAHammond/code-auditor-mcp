@@ -39,13 +39,14 @@ import type { TsWithinFileProvenanceExtract } from '../analyzers/tsExpressionDes
 import { classifyBuildProvenance, evidenceFromFact, rehydrateWithinFileProvenance, bindingFromFact } from './receiverProvenance.js';
 import { DEFAULT_SCHEMA_CONFIG } from '../analyzers/universal/schema/config.js';
 import type { Dialect } from '../mcp-tools/discoveryQueries.js';
-import { identifyHandle, type HandleVerdict, type GoWithinFileProvenanceExtract } from '../analyzers/handleIdentification.js';
+import { identifyHandle, admitsDbCallSite, type HandleVerdict, type GoWithinFileProvenanceExtract } from '../analyzers/handleIdentification.js';
 import { handleTypesForPackage } from '../analyzers/tsEcosystem.js';
 import { parseSqlTables, type UnparseableSql } from '../analyzers/universal/schema/codeAnalysis.js';
 import type { TableReference } from '../analyzers/universal/schema/types.js';
 import { dialectForPackage } from '../languages/sql/dialectDetection.js';
 import {
   parseSql,
+  isSqlEvidence,
   DEFAULT_SQL_DIALECT,
   extractTableNames,
   whereFacts,
@@ -576,7 +577,7 @@ function admitDbCall(
       },
       facts,
     );
-    return verdict.kind === 'not-handle' ? null : { dialect };
+    return admitsDbCallSite(verdict, call.sqlText, dialect) ? { dialect } : null;
   }
 
   const verdict = identifyHandle(
@@ -590,7 +591,7 @@ function admitDbCall(
     },
     facts,
   );
-  return verdict.kind === 'not-handle' ? null : { dialect };
+  return admitsDbCallSite(verdict, call.sqlText, dialect) ? { dialect } : null;
 }
 
 /**
@@ -1341,11 +1342,15 @@ export function classifyUnprovenQueryReceivers(
       // is reached by declaration-resolution (a bare-package import). A SQL
       // argument qualifies the site on its own — whatever the receiver resolves
       // to, the site reports `unproven` (cannot-fire), never a silent clean.
+      // A string argument is a SQL argument only when it is SQL evidence
+      // (`isSqlEvidence`: it parses, or fails but leads with a statement keyword).
+      // `headers.get("set-cookie")` / `ctx.scoped("x")` carry a string, not SQL,
+      // so they are decided on receiver evidence alone, like a null argument.
       // Only a candidate with *neither* source — no SQL argument, and a receiver
       // root that does not reach a package (a local opaque type, an un-annotated
       // parameter/factory-return/field, or a relative in-repo re-export) — is
       // dropped as not-a-site.
-      if (cand.handleSqlArg === null) {
+      if (cand.handleSqlArg === null || !isSqlEvidence(cand.handleSqlArg, sqlDialect ?? DEFAULT_SQL_DIALECT)) {
         const rootBinding = id.root === null
           ? undefined
           : ((id.scope !== undefined ? bindingsByScope.get(id.root)?.get(id.scope) : undefined) ?? bindings.get(id.root));
