@@ -1447,10 +1447,124 @@ function readCallSqlArgument(
     if (isStructuredLiteral(resolved.initText)) {
       return { sqlText: null, unresolved: null };
     }
+    // An initializer that builds statements on the same handle
+    // (`xs.map((x) => db.prepare("…").bind(x))` passed to `db.batch(ups)`) holds
+    // statements, not SQL: each statement's SQL is seen at its own prepare call.
+    if (initializerBuildsStatements(callNode, identifier, resolved.declLine, ast, adapter, sourceCode)) {
+      return { sqlText: null, unresolved: null };
+    }
     return { sqlText: null, unresolved: { identifier, location } };
   }
 
   return { sqlText, unresolved: null };
+}
+
+/**
+ * The value node of the `identifier` declarator declared on `declLine`, or null.
+ */
+function findDeclaratorValue(
+  identifier: string,
+  declLine: number,
+  ast: AST,
+  adapter: LanguageAdapter,
+  sourceCode: string,
+): ASTNode | null {
+  const [declarator] = adapter.findNodes(ast, {
+    custom: (node: ASTNode) =>
+      node.type === 'variable_declarator' &&
+      node.location.start.line === declLine &&
+      adapter.getNodeText(adapter.getChildren(node)[0], sourceCode).trim() === identifier,
+  });
+  if (!declarator) return null;
+  // [name, type_annotation?, '='?, value] — the value is whatever follows the name.
+  const rest = adapter.getChildren(declarator).slice(1).filter((c) => c.type !== '=' && c.type !== 'type_annotation');
+  return rest[rest.length - 1] ?? null;
+}
+
+/**
+ * The expressions a callback returns: its expression body, or the argument of
+ * each `return` directly in its block body (nested functions excluded).
+ */
+function callbackReturns(fn: ASTNode, adapter: LanguageAdapter): ASTNode[] {
+  const children = adapter.getChildren(fn);
+  const body = children[children.length - 1];
+  if (!body) return [];
+  if (body.type !== 'statement_block') return [body];
+  const out: ASTNode[] = [];
+  const visit = (node: ASTNode): void => {
+    for (const child of adapter.getChildren(node)) {
+      if (FUNCTION_NODE_TYPES.has(child.type)) continue;
+      if (child.type === 'return_statement') {
+        const value = adapter.getChildren(child).find((c) => c.type !== 'return' && c.type !== ';');
+        if (value) out.push(value);
+        continue;
+      }
+      visit(child);
+    }
+  };
+  visit(body);
+  return out;
+}
+
+/**
+ * True when `identifier`'s initializer (declared on `declLine`) is a call whose
+ * callback returns, on every path, a statement built on the same handle root as
+ * `callNode`: a member-call chain on that root in which some call holds its own
+ * SQL argument (SQL evidence, or an identifier reported at that call). Such a
+ * value is a collection of statements whose SQL is seen where they are prepared,
+ * so the identifier is not an SQL position of `callNode`. Decided by shape —
+ * same root, a call holding SQL — not by a method name.
+ *
+ * @param callNode The DB call the identifier is an argument of.
+ * @param identifier The identifier argument's name.
+ * @param declLine The line its declaration is on.
+ * @param ast The full AST.
+ * @param adapter The language adapter for the file's syntax.
+ * @param sourceCode The raw source text.
+ * @returns True when the initializer builds statements on `callNode`'s handle.
+ */
+function initializerBuildsStatements(
+  callNode: ASTNode,
+  identifier: string,
+  declLine: number,
+  ast: AST,
+  adapter: LanguageAdapter,
+  sourceCode: string,
+): boolean {
+  const outerCallee = getCallExpressionCallee(callNode, adapter);
+  if (!outerCallee || (outerCallee.type !== 'member_expression' && outerCallee.type !== 'selector_expression')) return false;
+  const root = resolveReceiverRoot(outerCallee, adapter, sourceCode);
+  if (root === null) return false;
+
+  const value = findDeclaratorValue(identifier, declLine, ast, adapter, sourceCode);
+  if (!value) return false;
+  const init = unwrapExpression(value, adapter);
+  if (init.type !== 'call_expression') return false;
+  const args = adapter.getChildren(init).find((c) => c.type === 'arguments');
+  const callbacks = args ? adapter.getChildren(args).filter((c) => FUNCTION_NODE_TYPES.has(c.type)) : [];
+  if (callbacks.length === 0) return false;
+
+  return callbacks.every((fn) => {
+    const returns = callbackReturns(fn, adapter);
+    return returns.length > 0 && returns.every((r) => buildsStatementOn(unwrapExpression(r, adapter), root, ast, adapter, sourceCode));
+  });
+}
+
+/** A member-call chain on `root` in which some call holds its own SQL argument. */
+function buildsStatementOn(
+  expr: ASTNode,
+  root: string,
+  ast: AST,
+  adapter: LanguageAdapter,
+  sourceCode: string,
+): boolean {
+  if (expr.type !== 'call_expression') return false;
+  const callee = getCallExpressionCallee(expr, adapter);
+  if (!callee || (callee.type !== 'member_expression' && callee.type !== 'selector_expression')) return false;
+  if (resolveReceiverRoot(callee, adapter, sourceCode) !== root) return false;
+  if (receiverChainHoldsSql(expr, ast, adapter, sourceCode)) return true;
+  const own = readCallSqlArgument(expr, ast, adapter, sourceCode);
+  return (own.sqlText !== null && isSqlEvidence(own.sqlText, DEFAULT_SQL_DIALECT)) || own.unresolved !== null;
 }
 
 /**

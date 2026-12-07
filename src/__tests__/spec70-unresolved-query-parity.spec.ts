@@ -299,4 +299,27 @@ export function flow(project: string, from: number) {
     expect(actual).toBe(expected);
     expect(JSON.parse(actual)).toEqual([['RAW_SQL', 10, 10]]);
   });
+  it('an identifier built from statements on the same handle is not an SQL position on either side', () => {
+    const { expected, actual } = both(
+      `import Database from 'better-sqlite3';
+import { RAW_SQL } from './queries';
+import { build } from './build';
+const db = new Database(':memory:');
+const other = new Database(':memory:');
+export function flow(xs: string[]) {
+  const ups = xs.map((x) => db.prepare('UPDATE t SET a = ? WHERE b = ?').bind(x, x));
+  db.batch(ups);
+  const raws = xs.map((x) => db.prepare(RAW_SQL).bind(x));
+  db.batch(raws);
+  const elsewhere = xs.map((x) => other.prepare('UPDATE t SET a = ?').bind(x));
+  db.batch(elsewhere);
+  const built = build(xs);
+  db.batch(built);
+}
+`,
+      'sqlite',
+    );
+    expect(actual).toBe(expected);
+    expect(JSON.parse(actual)).toEqual([['RAW_SQL', 9, 30], ['built', 14, 3], ['elsewhere', 12, 3]]);
+  });
 });
