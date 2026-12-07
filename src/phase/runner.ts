@@ -92,6 +92,7 @@ export function formatFor(path: string): Format {
   if (path.endsWith('.tsx') || path.endsWith('.jsx')) return 'tsx';
   if (path.endsWith('.js')) return 'javascript';
   if (path.endsWith('.go')) return 'go';
+  if (path.endsWith('.lua')) return 'lua';
   if (path.endsWith('.css')) return 'css';
   if (path.endsWith('.scss')) return 'scss';
   if (path.endsWith('.json')) return 'json';

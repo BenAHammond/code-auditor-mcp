@@ -130,6 +130,7 @@ export const TYPESCRIPT_EXTENSIONS = ['.ts', '.tsx', '.mts', '.cts'];
 export const JAVASCRIPT_EXTENSIONS = ['.js', '.jsx', '.mjs', '.cjs'];
 export const JSON_EXTENSIONS = ['.json'];
 export const GO_EXTENSIONS = ['.go'];
+export const LUA_EXTENSIONS = ['.lua'];
 export const CSS_EXTENSIONS = ['.css', '.scss'];
 // Markup extensions that carry `<style>` blocks (Spec 42 R1). Discovered so the
 // style indexer can extract their embedded stylesheets; the pipeline itself has
@@ -158,7 +159,7 @@ export const RAW_EXTENSIONS = [...SQL_EXTENSIONS, ...TOML_EXTENSIONS, ...PRISMA_
 // NOTE: .html is deliberately NOT here — recall-protocol has ~11,928 .html
 // files (spec dumps) and reading them all would blow up the audit. Markup
 // extensions are added because they are real component files with styles.
-export const ALL_EXTENSIONS = [...TYPESCRIPT_EXTENSIONS, ...JAVASCRIPT_EXTENSIONS, ...JSON_EXTENSIONS, ...GO_EXTENSIONS, ...CSS_EXTENSIONS, ...RAW_EXTENSIONS, ...MARKUP_EXTENSIONS];
+export const ALL_EXTENSIONS = [...TYPESCRIPT_EXTENSIONS, ...JAVASCRIPT_EXTENSIONS, ...JSON_EXTENSIONS, ...GO_EXTENSIONS, ...LUA_EXTENSIONS, ...CSS_EXTENSIONS, ...RAW_EXTENSIONS, ...MARKUP_EXTENSIONS];
 /**
  * Every extension the analysis layer understands as source — the language
  * registry's adapter union plus the raw and style-markup extensions no adapter

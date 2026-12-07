@@ -128,6 +128,13 @@ export type FactKind = Exclude<keyof FactShapes, 'ast'>;
  * only — the whole file *is* DDL, unlike code where DDL is embedded in string/
  * template literals.
  *
+ * `'lua'` is a parsed format (tree-sitter-lua) that no producer supplies yet:
+ * Lua files are indexed by the `function-index` visitor, and naming the format
+ * keeps `formatFor` from defaulting a `.lua` path to `typescript` — which would
+ * mark TypeScript present in a pure-Lua tree and let every TypeScript rule read
+ * "clean" over code it never saw. A rule that reads Lua adds `'lua'` to its
+ * `needs.formats` and a producer keyed `lua`.
+ *
  * `'markup'` is the second text-only format: an `.astro`/`.vue`/`.svelte`/
  * `.html` component has no grammar or adapter either (the language registry only
  * resolves TS/JS/Go/CSS/JSON), so its `ParsedFile` likewise carries no
@@ -137,7 +144,7 @@ export type FactKind = Exclude<keyof FactShapes, 'ast'>;
  * component files survive the phase-model migration — otherwise `undefined-class`
  * would lose every markup finding.
  */
-export type Format = 'typescript' | 'tsx' | 'javascript' | 'go' | 'css' | 'scss' | 'json' | 'sql' | 'markup';
+export type Format = 'typescript' | 'tsx' | 'javascript' | 'go' | 'lua' | 'css' | 'scss' | 'json' | 'sql' | 'markup';
 
 /** A rule's declaration: the formats it can evaluate and the facts it reads. */
 export interface Needs {

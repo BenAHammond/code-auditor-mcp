@@ -8,7 +8,7 @@
  * and adapterBridge utilities. The old `import * as ts from 'typescript'` is removed.
  */
 
-import { FunctionMetadata, AuditOptions } from './types.js';
+import { FunctionMetadata, EnhancedFunctionMetadata, AuditOptions } from './types.js';
 import { discoverFiles, getLanguageFromPath } from './utils/fileDiscovery.js';
 import { parseTypeScriptFile } from './utils/astParser.js';
 import { errorMessage } from './utils/errorMessage.js';
@@ -24,6 +24,8 @@ import {
 } from './utils/astUtils.js';
 import { parseFile, walkAST, hasModifier, isExported, calculateComplexity } from './languages/adapterBridge.js';
 import type { AST, ASTNode } from './languages/types.js';
+import { collectLuaFunctions, luaDocTagRecord } from './languages/lua/luaSyntax.js';
+import { getRawNode } from './languages/tree-sitter/rawNode.js';
 import {
   isReactComponent,
   detectComponentType,
@@ -141,6 +143,17 @@ export function extractFunctionsFromSource(
   // Parse content
   const ast = parseFile(filePath, content);
   if (!ast) return functions;
+
+  // Lua reads through the shared Lua extractor (the same one the audit's
+  // function-index visitor uses), not the TS-node-shaped walk below. A chunk
+  // with a syntax error does not load, so it contributes no functions.
+  if (ast.language === 'lua') {
+    try {
+      return getRawNode(ast.root).hasError ? [] : luaFunctionMetadata(ast, filePath);
+    } finally {
+      ast.dispose?.();
+    }
+  }
 
   const root = ast.root;
 
@@ -574,6 +587,38 @@ function isComponentExported(node: ASTNode): boolean {
   }
 
   return false;
+}
+
+/**
+ * Index-sync metadata for every named function of a parsed Lua file.
+ *
+ * @param ast - The parsed Lua AST.
+ * @param filePath - The file the functions belong to.
+ * @returns One metadata record per named function.
+ */
+function luaFunctionMetadata(ast: AST, filePath: string): EnhancedFunctionMetadata[] {
+  return collectLuaFunctions(getRawNode(ast.root)).map((fn) => ({
+    name: fn.name,
+    filePath,
+    lineNumber: fn.location.start.line,
+    startLine: fn.location.start.line,
+    endLine: fn.location.end.line,
+    language: 'lua',
+    dependencies: [],
+    purpose: `Function ${fn.name} implementation`,
+    context: `Located in ${path.basename(filePath)}`,
+    body: fn.body,
+    parameters: fn.parameters.map((name) => ({ name })),
+    complexity: fn.complexity,
+    ...(fn.documentation ? { jsDoc: { description: fn.documentation, tags: luaDocTagRecord(fn.docTags) } } : {}),
+    metadata: {
+      kind: fn.isMethod ? 'method' : 'function',
+      isExported: !fn.isLocal,
+      ...(fn.receiver ? { receiver: fn.receiver } : {}),
+      complexity: fn.complexity,
+      functionCalls: [],
+    },
+  }));
 }
 
 // Aliases for MCP server compatibility

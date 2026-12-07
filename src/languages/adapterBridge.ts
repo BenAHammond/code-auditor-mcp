@@ -70,14 +70,16 @@ function parseWithTreeSitter(filePath: string, content: string): AST | null {
   const isGo = filePath.endsWith('.go');
   const isCss = filePath.endsWith('.css');
   const isScss = filePath.endsWith('.scss');
+  const isLua = filePath.toLowerCase().endsWith('.lua');
   const lang = isGo ? 'go'
+    : isLua ? 'lua'
     : isTsx ? 'tsx'
     : isCss ? 'css'
     : isScss ? 'scss'
     : 'typescript';
   const grammarKey = lang;
 
-  const parser = getParser(grammarKey, isTsx && !isGo);
+  const parser = getParser(grammarKey, isTsx && !isGo && !isLua);
   const tree = parser.parse(content);
   if (!tree) return null;
 

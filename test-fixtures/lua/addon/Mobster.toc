@@ -1,0 +1,6 @@
+## Interface: 16001
+## Title: Mobster (fixture)
+## SavedVariables: MobsterDB
+
+Logic\Entries.lua
+Store.lua

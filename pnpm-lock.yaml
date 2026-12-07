@@ -57,6 +57,9 @@ importers:
       '@stryker-mutator/vitest-runner':
         specifier: 8.7.1
         version: 8.7.1(@stryker-mutator/core@8.7.1)(vitest@1.6.1(@types/node@26.4.1))
+      '@tree-sitter-grammars/tree-sitter-lua':
+        specifier: 0.4.1
+        version: 0.4.1
       '@types/better-sqlite3':
         specifier: ^7.6.13
         version: 7.6.13
@@ -1119,6 +1122,14 @@ packages:
     peerDependencies:
       '@stryker-mutator/core': ~8.7.0
       vitest: '>=0.31.2'
+
+  '@tree-sitter-grammars/tree-sitter-lua@0.4.1':
+    resolution: {integrity: sha512-EwagFaU6ZveVk18/Y8qUhZkkiBKnQ7dSCHbm//TUroLVKy3i1rOYGy/cNHtSkAb1eDvS1HhCLybH2S541Cya/g==}
+    peerDependencies:
+      tree-sitter: ^0.22.4
+    peerDependenciesMeta:
+      tree-sitter:
+        optional: true
 
   '@types/better-sqlite3@7.6.13':
     resolution: {integrity: sha512-NMv9ASNARoKksWtsq/SHakpYAYnhBrQgGD8zkLYk/jaK8jUGn08CfEdTRgYhMypUQAfzSP8W6gNLe0q19/t4VA==}
@@ -3339,6 +3350,11 @@ snapshots:
       '@stryker-mutator/util': 8.7.1
       tslib: 2.7.0
       vitest: 1.6.1(@types/node@26.4.1)
+
+  '@tree-sitter-grammars/tree-sitter-lua@0.4.1':
+    dependencies:
+      node-addon-api: 8.9.2
+      node-gyp-build: 4.8.4
 
   '@types/better-sqlite3@7.6.13':
     dependencies:

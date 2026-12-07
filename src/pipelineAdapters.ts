@@ -29,6 +29,8 @@ import type {
   CoverageDiagnostic,
 } from './types.js';
 import type { AST, ASTNode, LanguageAdapter } from './languages/types.js';
+import { collectLuaFunctions, luaDocTagRecord } from './languages/lua/luaSyntax.js';
+import { getRawNode } from './languages/tree-sitter/rawNode.js';
 import { TYPESCRIPT_EXTENSIONS, JAVASCRIPT_EXTENSIONS, getLanguageFromPath } from './utils/fileDiscovery.js';
 import { computeContentHash } from './utils/contentHash.js';
 import {
@@ -417,6 +419,59 @@ function collectImportExportFacts(opts: {
 }
 
 /**
+ * The `functions` index rows for one Lua file: a clear-by-file followed by one
+ * row per named function from {@link collectLuaFunctions}, under its qualified
+ * name (`Store.merge`, `Frame:OnShow`) with its `---` doc as the documentation.
+ *
+ * @param ast - The file's parsed Lua AST.
+ * @param filePath - The file path the rows are keyed on.
+ * @param sourceCode - The file's source (for the file-level content hash).
+ * @returns The index-fact entries for the file.
+ */
+export function luaFunctionIndexFacts(ast: AST, filePath: string, sourceCode: string): IndexFactsEntry[] {
+  const facts: IndexFactsEntry[] = [{ table: 'functions', data: { _action: 'clear-by-file', file_path: filePath } }];
+  const fileHash = computeContentHash(sourceCode);
+  const now = new Date().toISOString();
+  for (const fn of collectLuaFunctions(getRawNode(ast.root))) {
+    const line = fn.location.start.line;
+    facts.push({
+      table: 'functions',
+      data: {
+        name: fn.name,
+        file_path: filePath,
+        line_number: line,
+        start_line: line,
+        end_line: fn.location.end.line,
+        language: 'lua',
+        entity_type: 'function',
+        component_type: null,
+        return_type: null,
+        complexity: fn.complexity,
+        is_exported: fn.isLocal ? 0 : 1,
+        has_jsdoc: fn.documentation ? 1 : 0,
+        jsdoc_description: fn.documentation ?? '',
+        jsdoc_tags: fn.docTags.length > 0 ? JSON.stringify(luaDocTagRecord(fn.docTags)) : null,
+        parameters: JSON.stringify(fn.parameters.map((name) => ({ name }))),
+        body: fn.body,
+        content_hash: computeContentHash(fn.body),
+        file_hash: fileHash,
+        last_modified: now,
+        metadata_json: JSON.stringify({
+          entityType: 'function',
+          isExported: !fn.isLocal,
+          isMethod: fn.isMethod,
+          ...(fn.receiver ? { receiver: fn.receiver } : {}),
+          complexity: fn.complexity,
+          functionCalls: [],
+        }),
+      },
+      conflictKey: 'name, file_path, line_number',
+    });
+  }
+  return facts;
+}
+
+/**
  * Create the function-index stage-2 visitor, which populates the `functions`
  * and `import_specifiers` index tables for the downstream reducers.
  *
@@ -439,6 +494,9 @@ export function createFunctionIndexVisitor(): Stage2Visitor {
       // this visitor indexes instead of on `unknown` (which would newly admit
       // JSON/CSS ASTs to `buildImportMap`/`collectFunctionEntries`).
       const lang = getLanguageFromPath(filePath);
+      // Lua functions are indexed from the shared Lua reading (qualified names,
+      // `---` docs) — the TS walker below is TS-node-shaped.
+      if (lang === 'lua') return { violations: [], facts: {}, indexFacts: luaFunctionIndexFacts(ast as AST, filePath, sourceCode) };
       if (lang !== 'typescript' && lang !== 'javascript') return { violations: [], facts: {} };
 
       // Clear existing entries for this file

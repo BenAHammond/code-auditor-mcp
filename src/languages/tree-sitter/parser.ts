@@ -60,6 +60,7 @@ const GRAMMAR_FILES: Record<string, string> = {
   go: 'tree-sitter-go.wasm',
   css: 'tree-sitter-css.wasm',
   scss: 'tree-sitter-scss.wasm',
+  lua: 'tree-sitter-lua.wasm',
 };
 
 /**
@@ -72,6 +73,7 @@ const LANGUAGE_GRAMMAR_MAP: Record<string, string> = {
   go: 'go',
   css: 'css',
   scss: 'scss',
+  lua: 'lua',
 };
 
 // ---------------------------------------------------------------------------
@@ -166,7 +168,7 @@ export async function recoverParsers(): Promise<void> {
  * and retries the file once. A second abort propagates to the caller so the
  * file is recorded as unparsed rather than silently dropped.
  *
- * @param lang - Language identifier ('typescript', 'tsx', 'go', 'css', 'scss')
+ * @param lang - Language identifier ('typescript', 'tsx', 'go', 'css', 'scss', 'lua')
  * @param isTsx - If true, use the TSX grammar
  * @param content - Source text to parse
  * @param recover - Fault-injection seam. Defaults to the real `recoverParsers`;
