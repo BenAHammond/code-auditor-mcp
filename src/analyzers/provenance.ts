@@ -30,6 +30,8 @@ import {
   type RootResolutionEnv,
   resolveReceiverRoot,
   findEnclosingClassHeritage,
+  deriveMemberPath,
+  deriveThisMemberPath,
   type Binding,
 } from './receiverRoot.js';
 import { identifyHandle } from './handleIdentification.js';
@@ -66,6 +68,49 @@ export interface ProvenanceEvidence {
    * which names no package.
    */
   packageName?: string;
+  /**
+   * The member paths under this root that the evidence actually proves, when it
+   * proves less than the root itself. Set only by the SQL-argument credit (R3):
+   * `env.DB.prepare("SELECT …")` proves the receiver `env.DB`, so `env` is
+   * credited with `memberPaths: [['DB']]` — `env.BOARD` (a Durable Object
+   * namespace) and `env` itself are not proven by it. Absent means the root and
+   * everything under it are proven (a package import, a wrapper, a propagation,
+   * or `db.prepare("SELECT …")` where the receiver is the root).
+   */
+  memberPaths?: readonly (readonly string[])[];
+}
+
+/**
+ * Credit a SQL-argument proof (R3) to the receiver's root. The proof is about the
+ * receiver, not the root: `env.DB.prepare("SELECT …")` proves `env.DB`, so the
+ * credit is scoped to the member path `['DB']`. A receiver that is the root
+ * itself (`db.prepare(…)`), or whose path is not a plain identifier chain, credits
+ * the root unscoped. A second proof under the same root widens the scope; an
+ * unscoped credit already present is left alone.
+ *
+ * @param dbProvenanced the file's provenance map, mutated in place
+ * @param root the receiver's root identifier
+ * @param receiver the receiver's member-chain text, left of the method
+ * @param thisField whether the receiver bottoms out at `this`/`super`
+ */
+export function creditSqlArgumentRoot(
+  dbProvenanced: Map<string, ProvenanceEvidence>,
+  root: string,
+  receiver: string,
+  thisField: boolean,
+): void {
+  const path = thisField ? deriveThisMemberPath(root, receiver) : deriveMemberPath(root, receiver, false);
+  const existing = dbProvenanced.get(root);
+  if (existing && (existing.reason !== 'sql-argument' || !existing.memberPaths)) return;
+  const unscoped = path.length === 0;
+  const memberPaths = unscoped ? undefined : [...(existing?.memberPaths ?? []), path];
+  dbProvenanced.set(root, {
+    identifier: root,
+    reason: 'sql-argument',
+    source: 'SQL argument parses as a statement (Spec 70 R3)',
+    chain: [],
+    ...(memberPaths ? { memberPaths } : {}),
+  });
 }
 
 export type DetectionMode = 'hybrid' | 'provenance' | 'names';
@@ -1306,14 +1351,7 @@ export function applySqlArgumentInference(
       },
     );
 
-    if (verdict.kind === 'handle' && !dbProvenanced.has(root)) {
-      dbProvenanced.set(root, {
-        identifier: root,
-        reason: 'sql-argument',
-        source: 'SQL argument parses as a statement (Spec 70 R3)',
-        chain: [],
-      });
-    }
+    if (verdict.kind === 'handle') creditSqlArgumentRoot(dbProvenanced, root, receiver, thisField);
   });
 
   return dbProvenanced;

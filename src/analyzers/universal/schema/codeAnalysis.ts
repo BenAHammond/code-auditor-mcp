@@ -19,7 +19,7 @@ import {
   type ProvenanceContext,
 } from '../../provenance.js';
 import { identifyHandle, admitsDbCallSite, type HandleVerdict } from '../../handleIdentification.js';
-import { resolveReceiverRoot, buildBindingEnv, type RootResolutionEnv } from '../../receiverRoot.js';
+import { resolveReceiverRoot, buildBindingEnv, extractInterfaceFields, type RootResolutionEnv } from '../../receiverRoot.js';
 import { OrmAdapterRegistry } from '../../orm/index.js';
 import { SQL_TAG_NAMES, DEFAULT_SCHEMA_CONFIG } from './config.js';
 import type { SchemaAnalyzerConfig, TableReference } from './types.js';
@@ -228,6 +228,7 @@ function dbCallVerdict(
   const env: RootResolutionEnv = handleEnv ?? {
     provenance: provenanceContext.dbProvenanced,
     bindings: buildBindingEnv(ast, adapter, sourceCode),
+    interfaceFields: extractInterfaceFields(ast, adapter, sourceCode),
     adapter,
     sourceCode,
   };

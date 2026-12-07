@@ -442,7 +442,7 @@ const typescriptResolution: ResolutionImplementation = {
       disposition,
       reason:
         disposition === 'unproven'
-          ? env.ambientRejectionReason ?? env.importResolutionReason ?? describeUnprovenCause(site.root, env.provenance, env.bindings.get(site.root), TYPESCRIPT_FIELD_WORDING)
+          ? env.ambientRejectionReason ?? env.importResolutionReason ?? describeUnprovenCause(site.root, unscopedProvenance(env.provenance), env.bindings.get(site.root), TYPESCRIPT_FIELD_WORDING)
           : disposition === 'not-handle'
             ? env.importNotHandleReason ?? disposition
             : disposition,
@@ -458,6 +458,13 @@ const typescriptResolution: ResolutionImplementation = {
     return classifyTsWithinFileProvenance(extract.projection, extraSeeds);
   },
 };
+
+/** The provenance names credited for the whole root. A credit scoped to a
+ *  member path (`env` proven only for `env.DB`) does not make an uncovered
+ *  receiver under it (`env.BOARD`) a misclassified handle. */
+function unscopedProvenance(provenance: RootResolutionEnv['provenance']): { readonly has: (key: string) => boolean } {
+  return { has: (key) => { const e = provenance.get(key); return !!e && !e.memberPaths; } };
+}
 
 /** The Go implementation. */
 const goResolution: ResolutionImplementation = {
