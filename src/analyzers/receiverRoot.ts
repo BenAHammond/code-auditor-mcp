@@ -1174,8 +1174,12 @@ function classifyValue(value: ValueDescriptor, env: RootResolutionEnv, depth: nu
         const name = value.calleeName ?? '';
         // A provenanced factory name yields a handle when called: the provenance
         // already established the name as a handle-shaped value, and calling it
-        // produces a handle (`resolveHero`, a wrapper that queries in a loop).
-        if (env.provenance.has(name)) return 'handle';
+        // produces a handle (`getDb()` returning `drizzle(env.DB)`). A function
+        // wrapper not shown to return a DB construction yields the rows its DB
+        // work produced (`const queued = await boardQuery(…)`): that is not
+        // evidence of a handle, so the result abstains.
+        const evidence = env.provenance.get(name);
+        if (evidence) return evidence.callResultIsData ? 'unproven' : 'handle';
         // A *declared* factory name that resolves non-handle (an import from a
         // non-DB package, a variable typed as a non-handle) proves the return is
         // non-handle: `const $ = load(html)` with `load` from `cheerio`. A truly

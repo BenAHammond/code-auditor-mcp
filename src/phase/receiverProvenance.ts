@@ -66,8 +66,10 @@ import { evidenceToFact } from './withinFileProvenance.js';
  *  `chain` is copied so the interface's mutable array never aliases the fact's
  *  `readonly` one. */
 export function evidenceFromFact(f: ProvenanceEvidenceFact): ProvenanceEvidence {
-  const base = { identifier: f.identifier, reason: f.reason, source: f.source, chain: [...f.chain] };
-  return f.packageName === undefined ? base : { ...base, packageName: f.packageName };
+  const base: ProvenanceEvidence = { identifier: f.identifier, reason: f.reason, source: f.source, chain: [...f.chain] };
+  if (f.packageName !== undefined) base.packageName = f.packageName;
+  if (f.callResultIsData) base.callResultIsData = true;
+  return base;
 }
 
 /** Rehydrate a `TsBindingFact` back to the `Binding` interface. Exported so the
@@ -159,12 +161,14 @@ function goPackageBindingsByDir(
 /** The `moduleEvidence` the legacy fixed point seeds cross-file imports with.
  *  Replicated (not imported — it is private in receiverResolution.ts) so the
  *  evidence string is byte-identical. */
-function moduleEvidence(identifier: string, source: string): ProvenanceEvidence {
+function moduleEvidence(identifier: string, source: string, exported?: ProvenanceEvidence): ProvenanceEvidence {
   return {
     identifier,
     reason: 'module',
     source: `import from ${source} (in-repo declaration)`,
     chain: [],
+    // An imported data-returning wrapper is still one: a call to it yields rows.
+    ...(exported?.callResultIsData ? { callResultIsData: true as const } : {}),
   };
 }
 
@@ -272,8 +276,10 @@ export function computeReceiverProvenance(
             continue;
           }
           const exportedName = spec.name;
-          if (targetExports.has(exportedName) || (spec.isDefault && targetExports.has('default'))) {
-            if (!extraSeeds.has(localName)) extraSeeds.set(localName, moduleEvidence(localName, imp.source));
+          const exportKey = targetExports.has(exportedName) ? exportedName : spec.isDefault && targetExports.has('default') ? 'default' : null;
+          if (exportKey !== null) {
+            const exported = fileProvenance.get(target.path)?.get(exportKey);
+            if (!extraSeeds.has(localName)) extraSeeds.set(localName, moduleEvidence(localName, imp.source, exported));
           }
         }
       }

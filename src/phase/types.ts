@@ -1789,6 +1789,8 @@ export type ProvenanceEvidenceFact = {
   readonly source: string;
   readonly chain: readonly string[];
   readonly packageName?: string;
+  /** `ProvenanceEvidence.callResultIsData` — a data-returning function wrapper. */
+  readonly callResultIsData?: true;
 };
 
 /** The serializable projection of `OwnCall` (`tsExpressionDescriptor.ts`). */

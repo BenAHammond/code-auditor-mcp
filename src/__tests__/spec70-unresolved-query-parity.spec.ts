@@ -280,4 +280,23 @@ export function flow(at: number, runner: string, named: string, x: string) {
     expect(actual).toBe(expected);
     expect(JSON.parse(actual)).toEqual([['RAW_SQL', 8, 10]]);
   });
+  it('the rows a DB wrapper returns are not a handle on either side; a factory result still is', () => {
+    const { expected, actual } = both(
+      `import Database from 'better-sqlite3';
+import { RAW_SQL } from './queries';
+const db = new Database(':memory:');
+function rowsOf(project: string) { return db.prepare('SELECT name FROM tasks WHERE project = ?').all(project); }
+function open() { return new Database(':memory:'); }
+export function flow(project: string, from: number) {
+  const rows = rowsOf(project);
+  rows.slice(from);
+  const other = open();
+  return other.prepare(RAW_SQL);
+}
+`,
+      'sqlite',
+    );
+    expect(actual).toBe(expected);
+    expect(JSON.parse(actual)).toEqual([['RAW_SQL', 10, 10]]);
+  });
 });

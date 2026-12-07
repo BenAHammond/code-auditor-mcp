@@ -259,7 +259,9 @@ function classifyCall(
 
   if (callee.kind === 'identifier') {
     const evidence = lookupEvidence(provenanceMap, callee.name);
-    if (evidence) return evidence;
+    // A DB wrapper's result is data, not a handle; the callee is known, so S5f
+    // does not apply (mirror of `tryCallProvenance`).
+    if (evidence) return evidence.callResultIsData ? null : evidence;
     const argEvidence = classifyProvenancedArgument(desc.args, provenanceMap, localFunctions, callee.name);
     if (argEvidence) return argEvidence;
   }
@@ -296,6 +298,32 @@ function classifyTsExpression(
     case 'unproven':
       return null;
   }
+}
+
+/**
+ * True when some `return` hands back a DB construction: after unwrapping
+ * `await`, a provenanced `new`, a call whose callee is provenanced (and is not
+ * itself a data-returning wrapper), or a provenanced identifier. A method result
+ * (`db.prepare(sql).all()`, `rows.map(…)`) or a member read is not a
+ * construction — it is what the DB work produced. The one predicate both
+ * provenance mirrors use to decide a function wrapper's
+ * {@link ProvenanceEvidence.callResultIsData}.
+ *
+ * @param returnExprs the function's return-expression descriptors
+ * @param provenanceMap the provenance known when the wrapper is learned
+ * @returns true when the function is shown to return a handle
+ */
+export function returnsDbConstruction(
+  returnExprs: readonly TsExpressionDescriptor[],
+  provenanceMap: ReadonlyMap<string, ProvenanceEvidence>,
+): boolean {
+  return returnExprs.some((expr) => {
+    let d: TsExpressionDescriptor | null = expr;
+    while (d && d.kind === 'await') d = d.operand;
+    if (!d || d.kind === 'member') return false;
+    if (d.kind === 'call' && d.callee?.kind === 'member') return false;
+    return classifyTsExpression(d, provenanceMap, undefined) !== null;
+  });
 }
 
 /** Mirror of `applyPropagationRule` over one projected rule. */
@@ -442,20 +470,23 @@ export function detectDbWrapperFunctionsFromExtract(
   extract: TsWithinFileProvenanceExtract,
   provenanceMap: Map<string, ProvenanceEvidence>,
 ): Map<string, ProvenanceEvidence> {
-  for (const fn of extract.wrapperFunctions) {
-    if (provenanceMap.has(fn.name)) continue;
+  extract.wrapperFunctions.forEach((fn, i) => {
+    if (provenanceMap.has(fn.name)) return;
     const isWrapper = fn.ownCalls.some(
       (call) => call.isD1Rest || delegatesToProvenanced(call.callee, provenanceMap, extract.bindings),
     );
     if (isWrapper) {
+      // `returningFunctions` is the same `findNodes` pass, index-aligned.
+      const resultIsData = !returnsDbConstruction(extract.returningFunctions[i]?.returnExprs ?? [], provenanceMap);
       provenanceMap.set(fn.name, {
         identifier: fn.name,
         reason: 'wrapper',
         source: 'function body performs a DB operation',
         chain: [],
+        ...(resultIsData ? { callResultIsData: true as const } : {}),
       });
     }
-  }
+  });
   return provenanceMap;
 }
 

@@ -44,6 +44,7 @@ import type {
   OwnCall,
   ClassCall,
 } from './tsExpressionDescriptor.js';
+import { returnsDbConstruction } from './tsExpressionDescriptor.js';
 
 // ═══════════════════════════════════════════════════════════════════════════
 // Types
@@ -78,6 +79,15 @@ export interface ProvenanceEvidence {
    * or `db.prepare("SELECT …")` where the receiver is the root).
    */
   memberPaths?: readonly (readonly string[])[];
+  /**
+   * Set on a function wrapper (its body performs a DB operation) that is not
+   * shown to return a handle: no `return` hands back a DB construction (`new
+   * Database()`, `drizzle(env.DB)`, a provenanced identifier). A call to it
+   * yields the rows its DB work produced, not a handle, so propagation does not
+   * credit the variable bound to the call's result. Carried across an import of
+   * the wrapper. Absent means a call's result inherits the evidence as before.
+   */
+  callResultIsData?: true;
 }
 
 /**
@@ -707,7 +717,9 @@ function tryCallProvenance(
   if (calleeNode.type === 'identifier') {
     const name = adapter.getNodeText(calleeNode, sourceCode);
     const evidence = lookupEvidence(provenanceMap, name);
-    if (evidence) return evidence;
+    // A DB wrapper's result is the data its DB work produced, not a handle — and
+    // the callee is known, so S5f's argument-forwarding guess does not apply.
+    if (evidence) return evidence.callResultIsData ? null : evidence;
 
     // S5f — higher-order wrapper: a plain-identifier call whose callee is NOT
     // provenanced but forwards a provenanced DB-handle argument
@@ -1538,6 +1550,23 @@ interface WrapperSpec {
   nodeTypes: ReadonlySet<string>;
   isWrapper: WrapperPredicate;
   source: string;
+  /** Function wrappers: a call's result is data unless a `return` hands back a
+   *  DB construction ({@link ProvenanceEvidence.callResultIsData}). A class
+   *  wrapper's `new` is an instance — a handle — so classes leave this unset. */
+  functions?: boolean;
+}
+
+/** The descriptors of every `return` expression in `fn` — the same projection
+ *  `extractTsWithinFileProvenance` carries as `returningFunctions[].returnExprs`. */
+function describeReturnExpressions(fn: ASTNode, adapter: LanguageAdapter, sourceCode: string): TsExpressionDescriptor[] {
+  const returnExprs: TsExpressionDescriptor[] = [];
+  walkAST(fn, (n) => {
+    if (n.type !== 'return_statement') return;
+    const arg = adapter.getChildren(n).find((c) => c.type !== 'return');
+    if (!arg) return;
+    returnExprs.push(describeTsExpression(arg, adapter, sourceCode));
+  });
+  return returnExprs;
 }
 
 /** Learn DB-wrapper names from nodes of `spec.nodeTypes` whose bodies wrap a DB
@@ -1559,11 +1588,13 @@ function learnWrapperNames(
     if (!name) continue;
     if (dbProvenanced.has(name)) continue;
     if (!spec.isWrapper(node, adapter, sourceCode, dbProvenanced, bindings)) continue;
+    const resultIsData = spec.functions === true && !returnsDbConstruction(describeReturnExpressions(node, adapter, sourceCode), dbProvenanced);
     dbProvenanced.set(name, {
       identifier: name,
       reason: 'wrapper',
       source: spec.source,
       chain: [],
+      ...(resultIsData ? { callResultIsData: true as const } : {}),
     });
   }
 
@@ -1617,6 +1648,7 @@ export function detectDbWrappers(
     nodeTypes: FUNCTION_NODE_TYPES,
     isWrapper: isDbWrapperBody,
     source: 'function body performs a DB operation',
+    functions: true,
   }, bindings);
   if (options?.classes) {
     learnWrapperNames(ast, adapter, sourceCode, dbProvenanced, {
@@ -2522,14 +2554,7 @@ export function extractTsWithinFileProvenance(
     }));
     wrapperFunctions.push({ name, ownCalls });
 
-    const returnExprs: TsExpressionDescriptor[] = [];
-    walkAST(fn, (n) => {
-      if (n.type !== 'return_statement') return;
-      const arg = adapter.getChildren(n).find((c) => c.type !== 'return');
-      if (!arg) return;
-      returnExprs.push(describeTsExpression(arg, adapter, sourceCode));
-    });
-    returningFunctions.push({ name, returnExprs });
+    returningFunctions.push({ name, returnExprs: describeReturnExpressions(fn, adapter, sourceCode) });
   }
 
   const wrapperClasses: { name: string; classCalls: ClassCall[] }[] = [];

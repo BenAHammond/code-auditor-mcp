@@ -40,7 +40,11 @@ export function evidenceToFact(e: ProvenanceEvidence): ProvenanceEvidenceFact {
     source: e.source,
     chain: [...e.chain],
   };
-  return e.packageName === undefined ? base : { ...base, packageName: e.packageName };
+  return {
+    ...base,
+    ...(e.packageName === undefined ? {} : { packageName: e.packageName }),
+    ...(e.callResultIsData ? { callResultIsData: true as const } : {}),
+  };
 }
 
 /** Project an `OwnCall` (interface) into its §4-serializable `type`. */
