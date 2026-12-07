@@ -26,9 +26,10 @@ beforeAll(async () => {
 function produce(path: string, source: string): Entity[] {
   const adapter = LanguageRegistry.getInstance().getAdapterForFile(path);
   const ast = parseFile(path, source)!;
-  const file: ParsedFile = { file: path, format: 'typescript', source, ast, adapter: adapter! };
+  const format = path.endsWith('.tsx') ? 'tsx' : path.endsWith('.js') ? 'javascript' : 'typescript';
+  const file: ParsedFile = { file: path, format, source, ast, adapter: adapter! };
   try {
-    return PRODUCERS['cross-language-entities']['typescript'].process(file);
+    return PRODUCERS['cross-language-entities'][format].process(file);
   } finally {
     ast.dispose?.();
   }
@@ -92,5 +93,29 @@ describe('orphaned-nodes — inbound edges only', () => {
       'export function outer() { function inner() { return helper(); } return inner; }',
     ]);
     expect(orphans).toEqual([]);
+  });
+
+  // Value-reference forms found on the blitz/knex corpora: each function below
+  // has outgoing calls and no call edge INTO it, and is live only through the
+  // value position shown. Each must stay unreported.
+  it.each([
+    ['export default', '/fixture/page.ts', ['const LoginPage = () => helper();', 'export default LoginPage;']],
+    ['export clause', '/fixture/cmd.ts', ['const consoleREPL = async () => helper();', 'export { consoleREPL };']],
+    ['module.exports', '/fixture/batch.js', ['function batchInsert() { return helper(); }', 'module.exports = batchInsert;']],
+    ['logical-or operand', '/fixture/wrap.ts', ['function wrapEscape() { return helper(); }', 'export function make(c: any) { return c.wrap || wrapEscape; }']],
+    ['JSX attribute value', '/fixture/app.tsx', ['function Fallback() { return helper(); }', 'export function App() { return <Boundary FallbackComponent={Fallback} />; }']],
+  ])('a function referenced only via %s is not flagged', async (_form, path, lines) => {
+    const orphans = await orphansOf(path, [HELPER, ...lines]);
+    expect(orphans).toEqual([]);
+  });
+
+  it('a declaration name alone is not a reference to itself', async () => {
+    const orphans = await orphansOf('/fixture/decl.ts', [
+      HELPER,
+      'const deadArrow = () => helper();',
+      'function deadFn() { return helper(); }',
+      'export function main() { return helper(); }',
+    ]);
+    expect(orphans).toEqual(['deadArrow', 'deadFn']);
   });
 });

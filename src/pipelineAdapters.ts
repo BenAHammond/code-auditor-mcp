@@ -1049,6 +1049,25 @@ function clIsNestedFunction(node: ASTNode): boolean {
   return false;
 }
 
+/** Declarations whose `name` field binds an identifier rather than referencing it. */
+const CL_DECLARATION_PARENTS = new Set([
+  'function_declaration',
+  'generator_function_declaration',
+  'function_expression',
+  'function',
+  'class_declaration',
+  'class',
+  'variable_declarator',
+]);
+
+/** Whether an `identifier` node is the declared name of its parent declaration. */
+function clIsDeclarationName(n: ASTNode): boolean {
+  const parent = n.parent;
+  if (!parent || !CL_DECLARATION_PARENTS.has(parent.type)) return false;
+  const nameNode = getFieldNode(parent, 'name');
+  return nameNode !== undefined && nameNode.range[0] === n.range[0];
+}
+
 /**
  * Collect every reference name in a file's AST, independent of entity
  * boundaries. Orphan detection needs the complete same-file reference set —
@@ -1072,14 +1091,17 @@ function clCollectFileReferences(node: ASTNode, sourceCode: string): string[] {
       const text = nameNode ? getNodeText(nameNode, sourceCode).trim() : '';
       if (text && isIdentPath(text)) names.add(text);
     } else if (t === 'identifier') {
-      // A bare identifier used as a value — an argument to a call
-      // (`arr.map(singularize)`), an array element (`[missedClose, …]`), or an
-      // object-literal value (`{ hostname: isValidHostname }`) — is a function
-      // reference. Declaration names (`name` fields) and member accesses
-      // (`property_identifier`) are separate node types and are not captured
-      // here.
-      const parent = n.parent;
-      if (parent && (parent.type === 'arguments' || parent.type === 'array')) {
+      // A bare identifier used as a value is a reference to whatever it names:
+      // an argument (`arr.map(singularize)`), an array element, an export
+      // (`export default LoginPage`, `export { consoleREPL }`), an assignment
+      // (`module.exports = batchInsert`), an operand (`config.wrap || wrapEscape`)
+      // or a JSX attribute value (`FallbackComponent={RootErrorFallback}`). Only
+      // a declaration's own name (`function foo`, `const foo =`, `class Foo`) is
+      // not a reference to it. Member accesses are `property_identifier` nodes
+      // and never reach here. Orphan detection needs every value position: an
+      // uncalled function reached only this way is live, and once orphan-ness
+      // keys on inbound edges alone, nothing else stands in for this evidence.
+      if (!clIsDeclarationName(n)) {
         const text = getNodeText(n, sourceCode).trim();
         if (text && /^[A-Za-z_$][\w$]*$/.test(text)) names.add(text);
       }
