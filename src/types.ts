@@ -195,13 +195,15 @@ export interface CoverageDiagnostic {
   /** Owning analyzer (e.g. `schema`, `dependency-graph`). */
   analyzerName: string;
   /** The diagnostic kind — `unresolved-query` / `unresolved-dynamic-import`
-   *  (the analyzer couldn't see a region) or `config-error` / `engine-error` /
+   *  (the analyzer couldn't see a region), `partial-import-graph` (a scoped run's
+   *  import graph omits out-of-scope importers, so `unreferenced-module` cannot
+   *  establish an absence of referrers), or `config-error` / `engine-error` /
    *  `undefined-class-disabled` (the tool failed or skipped a check), or
    *  `cannot-fire` (a project config could not be read statically — Spec 61 R3),
    *  or `config-key-rejected` (a file-sourced config key was dropped — Spec 61 R1),
    *  or `manifest-stale` (our ecosystem list names a package the project doesn't
    *  depend on — a staleness self-check, never a verdict input). */
-  kind: 'unresolved-query' | 'unresolved-dynamic-import' | 'config-error' | 'engine-error' | 'undefined-class-disabled' | 'undefined-class-not-found' | 'cannot-fire' | 'config-key-rejected' | 'manifest-stale';
+  kind: 'unresolved-query' | 'unresolved-dynamic-import' | 'partial-import-graph' | 'config-error' | 'engine-error' | 'undefined-class-disabled' | 'undefined-class-not-found' | 'cannot-fire' | 'config-key-rejected' | 'manifest-stale';
   /** Human-readable explanation of what could not be resolved. */
   message: string;
   /** File the unresolved construct is in. */

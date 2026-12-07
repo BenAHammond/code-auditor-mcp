@@ -100,10 +100,15 @@ function resolveImport(dep: string, sourceFile: string, options: ReachabilityOpt
  * @param options - The corpus, alias, and entry-point resolution inputs.
  * @returns The reverse import adjacency and the package entry-point set.
  */
+/** The import graph alone — the `reachability` fact minus its `scoped` flag, which
+ *  is the run's declaration (set by the corpus processor), not something the graph
+ *  computation can know. */
+export type ReachabilityGraph = Omit<ReachabilityFact, 'scoped'>;
+
 export function computeReachability(
   fileImports: readonly FileImportsFact[],
   options: ReachabilityOptions,
-): ReachabilityFact {
+): ReachabilityGraph {
   const packageEntries = options.packageEntryPoints ?? new Set<string>();
 
   const importersOf = new Map<string, Set<string>>();
@@ -145,7 +150,7 @@ export function computeReachability(
  */
 export function computeReachabilityScores(
   fileImports: readonly FileImportsFact[],
-  reachability: ReachabilityFact,
+  reachability: ReachabilityGraph,
 ): Map<string, number> {
   const entrySet = new Set(reachability.packageEntryPoints);
   const importersOf = reachability.importersOf;
@@ -164,6 +169,11 @@ export function computeReachabilityScores(
 const UNPROVEN_REASON =
   'A computed specifier could not be resolved, so this module may be imported dynamically and is not provably dead code.';
 
+/** The reason on a scoped run: the graph holds only the scoped files' imports, so a
+ *  module whose importers lie outside the scope looks importer-less here. */
+const PARTIAL_GRAPH_REASON =
+  'No importer was found within the audited scope, but this was a scoped run and its import graph is partial — importers outside the scope were not read, so whether this module is unreferenced was not established. Run a full audit to decide.';
+
 /**
  * True when the corpus's import graph carries at least one computed-specifier
  * dynamic import (`import(someVar)` / `require(filepath)`). Such an import cannot
@@ -177,11 +187,12 @@ export function hasUnresolvedDynamicImports(fileImports: readonly FileImportsFac
 
 /**
  * The modules `unreferenced-module` reports `unproven` instead of dead: a module
- * with no resolved importer (and not a test/entry point) while the graph carries
- * an unresolved dynamic import. Empty when the graph has no computed-specifier
- * import — then the ordinary dead-code findings are sound and this disposition is
- * not needed. This is the coverage-diagnostic half of the split; the rule's
- * `analyze` reads {@link hasUnresolvedDynamicImports} to suppress the finding half.
+ * with no resolved importer (and not a test/entry point) while the graph is known
+ * to be incomplete — it was built from a scoped run's subset (`reachability.scoped`),
+ * or it carries an unresolved dynamic import. Empty when the graph is whole and has
+ * no computed-specifier import — then the ordinary findings are sound and this
+ * disposition is not needed. This is the coverage-diagnostic half of the split; the
+ * rule's `analyze` reads the same two signals to suppress the finding half.
  *
  * @param fileImports - The corpus's per-file import facts (each carries the file
  *   path, whether it has exports, and its unresolved dynamic imports).
@@ -194,7 +205,15 @@ export function computeUnprovenModules(
   fileImports: readonly FileImportsFact[],
   reachability: ReachabilityFact,
 ): UnprovenModule[] {
-  if (!hasUnresolvedDynamicImports(fileImports)) return [];
+  // A scoped graph is partial (the out-of-scope importers were never read), which
+  // is the stronger unsoundness, so it names the cause when both hold.
+  const cause: UnprovenModule['cause'] | null = reachability.scoped
+    ? 'partial-import-graph'
+    : hasUnresolvedDynamicImports(fileImports)
+      ? 'unresolved-dynamic-import'
+      : null;
+  if (cause === null) return [];
+  const reason = cause === 'partial-import-graph' ? PARTIAL_GRAPH_REASON : UNPROVEN_REASON;
   const entrySet = new Set(reachability.packageEntryPoints);
   const importersOf = reachability.importersOf;
 
@@ -204,7 +223,7 @@ export function computeUnprovenModules(
     if (isTestFile(info.file)) continue;
     if (isEntryPointFile(info.file) || entrySet.has(info.file)) continue;
     if ((importersOf[info.file]?.length ?? 0) > 0) continue;
-    out.push({ file: info.file, line: 1, reason: UNPROVEN_REASON });
+    out.push({ file: info.file, line: 1, cause, reason });
   }
   return out;
 }

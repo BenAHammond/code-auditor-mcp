@@ -126,6 +126,7 @@ const GO_ALIAS_REVERSE: Record<string, string> = Object.fromEntries(
 const COVERAGE_DIAGNOSTIC_KINDS = new Set([
   'unresolved-query',
   'unresolved-dynamic-import',
+  'partial-import-graph',
   'config-error',
   'engine-error',
   'undefined-class-not-found',

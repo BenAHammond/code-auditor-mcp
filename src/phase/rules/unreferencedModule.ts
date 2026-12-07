@@ -59,6 +59,15 @@ export const unreferencedModuleRule: RuleDefinition<UnreferencedModuleNeeds> = {
     // as a definite defect alongside that uncertainty.
     if (hasUnresolvedDynamicImports(imports)) return [];
 
+    // A scoped (changed/files/git) run builds the graph from the scoped subset, so a
+    // module whose only importers lie outside the scope has no entry in
+    // `importersOf`. "No importer resolved from this tree" would then be a claim the
+    // evidence cannot support — the same unsoundness as the dynamic-import case — so
+    // the finding is withheld and `computeUnprovenModules` surfaces each such module
+    // as a `partial-import-graph` coverage diagnostic instead. A whole-repository
+    // run is unaffected and still reports genuinely unreferenced modules.
+    if (reachability.scoped) return [];
+
     const entrySet = new Set(reachability.packageEntryPoints);
     const importersOf = reachability.importersOf;
 

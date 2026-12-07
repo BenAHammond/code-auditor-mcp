@@ -1490,6 +1490,12 @@ export type ReachabilityFact = {
   importersOf: Record<string, string[]>;
   /** package.json entry points (facade-expanded), absolute — entry points, not dead. */
   packageEntryPoints: string[];
+  /** True when the graph was built from a scoped (changed/files/git) subset of the
+   *  tree. A module whose importers lie outside the scope has no entry in
+   *  `importersOf`, so on a scoped graph "no importer" is an absence the audit
+   *  cannot establish — `unreferenced-module` withholds its finding and the module
+   *  surfaces as an `unproven` partial-graph diagnostic instead. */
+  scoped: boolean;
 };
 
 /**
@@ -1505,6 +1511,9 @@ export type UnprovenModule = {
   file: string;
   /** The finding anchor line (file-level disposition, like the dead-code finding). */
   line: number;
+  /** Which evidence was missing: a computed-specifier dynamic import the graph
+   *  could not resolve, or a scoped run whose graph omits every out-of-scope importer. */
+  cause: 'unresolved-dynamic-import' | 'partial-import-graph';
   reason: string;
 };
 
@@ -2297,6 +2306,10 @@ export interface OracleShortfall {
 export interface CorpusContext {
   /** Absolute project root (alias + entry-point resolution base). */
   projectRoot?: string;
+  /** True for a scoped (changed/files/git) run: the file facts cover only the
+   *  scope, so corpus reductions over them (the `reachability` import graph) are
+   *  partial. Absent in the slice tests, which build whole-fixture graphs. */
+  scoped?: boolean;
   /** Full corpus discovery list (unfiltered) for alias resolution. */
   corpusFiles?: readonly string[];
   /** Virtual-module specifiers (exact match), default DEFAULT_VIRTUAL_MODULES. */

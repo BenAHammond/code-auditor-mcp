@@ -1034,17 +1034,30 @@ async function runPhaseModelStage(inputs: {
     receiverDiagnostics = await buildReceiverDiagnostics(phaseResult.unprovenQueryReceivers, phaseResult.unresolvedImports, phaseResult.unresolvedQuerySites, phaseResult.unparseableSql, root);
 
     // Spec 68 §8 — `unreferenced-module`'s unproven modules: a module with no
-    // resolved importer while the graph carries a computed-specifier dynamic
-    // import. The rule withholds the dead-code finding for these; this surfaces
-    // the disposition (with its reason) as a coverage diagnostic instead.
+    // resolved importer while the graph is incomplete — it carries a
+    // computed-specifier dynamic import, or a scoped run built it from a subset.
+    // The rule withholds the finding for these; this surfaces the disposition
+    // (with its cause and reason) as a coverage diagnostic instead.
+    // Two literal emit sites, one per cause, so every diagnostic kind stays
+    // visible to the severity-ledger conformance scan.
     for (const m of phaseResult.unprovenModules) {
-      receiverDiagnostics.push({
-        analyzerName: 'dependency-graph',
-        kind: 'unresolved-dynamic-import',
-        message: m.reason,
-        file: m.file,
-        line: m.line,
-      });
+      if (m.cause === 'partial-import-graph') {
+        receiverDiagnostics.push({
+          analyzerName: 'dependency-graph',
+          kind: 'partial-import-graph',
+          message: m.reason,
+          file: m.file,
+          line: m.line,
+        });
+      } else {
+        receiverDiagnostics.push({
+          analyzerName: 'dependency-graph',
+          kind: 'unresolved-dynamic-import',
+          message: m.reason,
+          file: m.file,
+          line: m.line,
+        });
+      }
     }
 
     // §15 — a rule that could not run (fail-open, missing dependency) reported

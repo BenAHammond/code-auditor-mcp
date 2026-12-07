@@ -499,6 +499,7 @@ async function buildFacts(
 
   const corpusCtx: CorpusContext = {
     projectRoot: infra?.projectRoot,
+    scoped: infra?.scoped,
     corpusFiles: infra?.corpusFiles,
     virtualModules: infra?.importVirtualModules,
     tsconfigAliases: infra?.tsconfigAliases,
@@ -543,7 +544,7 @@ async function buildFacts(
   // rule's withhold-the-finding half. Absent facts degrade to `[]`.
   const unprovenModules = computeUnprovenModules(
     (facts.get('file-imports') as FileImportsFact[] | undefined) ?? [],
-    (facts.get('reachability') as ReachabilityFact | undefined) ?? { importersOf: {}, packageEntryPoints: [] },
+    (facts.get('reachability') as ReachabilityFact | undefined) ?? { importersOf: {}, packageEntryPoints: [], scoped: infra?.scoped === true },
   );
 
   return {

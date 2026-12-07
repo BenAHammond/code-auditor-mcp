@@ -693,13 +693,18 @@ export const CORPUS_PRODUCERS = {
     needs: ['file-imports'],
     process(facts, ctx): ReachabilityFact {
       const fileImports = facts['file-imports'];
-      return computeReachability(fileImports, {
+      const reach = computeReachability(fileImports, {
         corpusFiles: new Set(ctx?.corpusFiles ?? fileImports.map((f) => f.file)),
         virtualModules: ctx?.virtualModules ?? DEFAULT_VIRTUAL_MODULES,
         tsconfigAliases: ctx?.tsconfigAliases,
         packageEntryPoints: new Set(ctx?.packageEntryPoints ?? []),
         projectRoot: ctx?.projectRoot ?? '',
       });
+      // The scope signal is the run's own declaration (`PhaseInfra.scoped`), not an
+      // inference from `fileImports.length < corpusFiles.size`: `corpusFiles` is the
+      // unfiltered discovery list (it keeps files the audit never analyses), so that
+      // ratio is unequal on whole-repository runs too and would disable the rule there.
+      return { ...reach, scoped: ctx?.scoped === true };
     },
   } satisfies CorpusProcessor<'reachability', readonly ['file-imports']>,
   // `call-graph` (§2.2) — the function catalog + call edges the cross-domain
