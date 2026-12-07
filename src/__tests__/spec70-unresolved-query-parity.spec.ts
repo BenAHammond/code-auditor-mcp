@@ -206,4 +206,40 @@ db.exec(['CREATE TABLE a (id INT)', 'CREATE TABLE b (id INT)']);
     expect(actual).toBe(expected);
     expect(JSON.parse(actual)).toEqual([]);
   });
+
+  it('a SQL argument on env.DB proves env.DB, not env.BOARD: room.get(id) is not reported on either side', () => {
+    const { expected, actual } = both(
+      `import { UPSERT_SQL } from './queries';
+export async function handle(env: Env, name: string) {
+  await env.DB.prepare('SELECT name FROM tasks').all();
+  await env.DB.prepare(UPSERT_SQL).run();
+  const room = env.BOARD;
+  return room.get(room.idFromName(name));
+}
+`,
+      'sqlite',
+    );
+    expect(actual).toBe(expected);
+    expect(JSON.parse(actual)).toEqual([['UPSERT_SQL', 4, 9]]);
+  });
+
+  it('a declared Map field is not a handle though the name is provenanced elsewhere in the file', () => {
+    const { expected, actual } = both(
+      `import Database from 'better-sqlite3';
+import { RAW_SQL } from './queries';
+const db = new Database(':memory:');
+interface Board { cards: Map<string, string> }
+export function stray(before: Board, name: string) {
+  return before.cards.get(name);
+}
+export function load() {
+  const before = db;
+  return before.prepare(RAW_SQL);
+}
+`,
+      'sqlite',
+    );
+    expect(actual).toBe(expected);
+    expect(JSON.parse(actual)).toEqual([['RAW_SQL', 10, 10]]);
+  });
 });

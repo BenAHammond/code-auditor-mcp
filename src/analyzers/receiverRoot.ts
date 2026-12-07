@@ -98,7 +98,14 @@ export type ValueDescriptor =
       readonly calleeName: string | null;
       readonly receiverRoot: string | null;
     }
-  | { readonly kind: 'member'; readonly root: string | null }
+  | {
+      readonly kind: 'member';
+      readonly root: string | null;
+      /** The member chain after the root (`env.BOARD` → `['BOARD']`), or absent
+       *  when a segment is not a plain identifier. Classification resolves the
+       *  root *through this path*: `env.BOARD` is not `env`. */
+      readonly path?: readonly string[];
+    }
   | { readonly kind: 'as'; readonly typeText: string | null; readonly operand: ValueDescriptor | null }
   | { readonly kind: 'unwrap'; readonly operand: ValueDescriptor | null }
   | { readonly kind: 'function' }
@@ -117,6 +124,10 @@ export interface Binding {
   /** Initializer / value expression, as a serializable descriptor (variable /
    *  field). Never a live AST node — the binding may outlive its file's tree. */
   value?: ValueDescriptor;
+  /** A function declaration's declared return type (`: Promise<Board>`). Kept
+   *  apart from `typeText`, which is the type *of the name*: a function name is
+   *  not its return value. Read when a variable is bound to a call of it. */
+  returnTypeText?: string;
   /**
    * The binding's enclosing scope — the start byte offset of the enclosing
    * function (`range[0]`), `0` for top-level. Two same-named bindings in
@@ -351,7 +362,10 @@ function collectBindings(
 
     if (FUNCTION_NAME_TYPES.has(node.type)) {
       const name = adapter.getNodeName(node);
-      if (name) out.push({ name, binding: { kind: 'function', scope } });
+      if (name) {
+        const returnTypeText = childTypeAnnotationText(node, adapter, sourceCode);
+        out.push({ name, binding: { kind: 'function', ...(returnTypeText ? { returnTypeText } : {}), scope } });
+      }
       continue;
     }
 
@@ -636,7 +650,9 @@ function describeValue(node: ASTNode, adapter: LanguageAdapter, sourceCode: stri
   }
 
   if (type === 'member_expression' || type === 'selector_expression') {
-    return { kind: 'member', root: resolveReceiverRoot(node, adapter, sourceCode) };
+    const root = resolveReceiverRoot(node, adapter, sourceCode);
+    const path = root ? deriveMemberPath(root, adapter.getNodeText(node, sourceCode) ?? '', false) : [];
+    return path.length > 0 ? { kind: 'member', root, path } : { kind: 'member', root };
   }
 
   if (type === 'as_expression' || type === 'satisfies_expression') {
@@ -713,7 +729,15 @@ export function classifyRootIdentifier(
   // handle (`this.env`, `this.db`), and those reasons are not `wrapper`, so they
   // keep short-circuiting here. This must stay *before* the binding lookup.
   const evidence = env.provenance.get(name);
-  if (evidence && !(opts?.thisField && evidence.reason === 'wrapper')) return 'handle';
+  if (evidence && !(opts?.thisField && evidence.reason === 'wrapper') && provenanceCoversMemberPath(evidence, opts?.memberPath)) {
+    // Provenance is keyed by name, file-wide; a declared type is attached to this
+    // binding. When the binding's declared type resolves this receiver to a
+    // non-handle (`before: Board` with `Board.cards: Map<…>`), the declaration
+    // disproves what the name-keyed provenance credited (a `before` in another
+    // function, bound to a wrapper's result).
+    if (declaredTypeDisproves(name, env, depth, opts)) return 'not-handle';
+    return 'handle';
+  }
   if (depth > 8) return 'unproven';
 
   // Form-3 heritage (Spec 70 Q3, Item 1): a `this.<field>` reference resolves to
@@ -767,6 +791,70 @@ export function classifyRootIdentifier(
     case 'type':
       return 'unproven';
   }
+}
+
+/**
+ * Whether a provenance credit covers the receiver's member path. An unscoped
+ * credit (no `memberPaths`) covers the root and everything under it. A scoped
+ * credit — the SQL argument proved `env.DB` a handle, so `env` carries
+ * `memberPaths: [['DB']]` — covers only receivers whose path starts with one of
+ * the proven paths: `env.DB.prepare(sql)` is covered, `env.BOARD.get(id)` and a
+ * bare `env` are not, and fall through to `env`'s declaration.
+ *
+ * @param evidence the root's provenance credit
+ * @param memberPath the receiver's member path after the root, if known
+ * @returns true when the credit proves this receiver a handle
+ */
+export function provenanceCoversMemberPath(
+  evidence: { readonly memberPaths?: readonly (readonly string[])[] },
+  memberPath: readonly string[] | undefined,
+): boolean {
+  if (!evidence.memberPaths) return true;
+  if (!memberPath) return false;
+  return evidence.memberPaths.some((proven) => proven.length <= memberPath.length && proven.every((seg, i) => memberPath[i] === seg));
+}
+
+/**
+ * Whether the root's own declared type resolves this receiver to `not-handle`.
+ * Only a declared annotation counts (parameter / variable / field `typeText`);
+ * a `this.<field>` reference consults only a `field` binding, as in
+ * {@link classifyRootIdentifier}.
+ */
+function declaredTypeDisproves(
+  name: string,
+  env: RootResolutionEnv,
+  depth: number,
+  opts?: { thisField?: boolean; memberPath?: readonly string[]; scope?: number },
+): boolean {
+  const binding = resolveBinding(name, env, opts?.scope);
+  if (!binding) return false;
+  if (binding.kind !== 'parameter' && binding.kind !== 'variable' && binding.kind !== 'field') return false;
+  if (opts?.thisField && binding.kind !== 'field') return false;
+  const typeText = binding.typeText ?? (binding.value ? declaredReturnTypeOf(binding.value, env) : undefined);
+  if (!typeText) return false;
+  return classifyTypeOrMember(typeText, opts?.memberPath, env, depth + 1) === 'not-handle';
+}
+
+/**
+ * The declared type of a value bound to a call of a local function: the
+ * function's declared return type (`const before = await readBoard(ctx)` with
+ * `readBoard(): Promise<Board>` → `Board`). An awaited call drops one `Promise<…>`
+ * layer. Undefined when the value is not such a call or the function declares no
+ * return type.
+ */
+function declaredReturnTypeOf(value: ValueDescriptor, env: RootResolutionEnv): string | undefined {
+  let v: ValueDescriptor | null = value;
+  let awaited = false;
+  while (v && v.kind === 'unwrap') {
+    awaited = true;
+    v = v.operand;
+  }
+  if (!v || v.kind !== 'call' || v.calleeKind !== 'identifier' || !v.calleeName) return undefined;
+  const fn = env.bindings.get(v.calleeName);
+  if (fn?.kind !== 'function' || !fn.returnTypeText) return undefined;
+  const ret = fn.returnTypeText.replace(/^:\s*/, '').trim();
+  const promised = /^Promise<([\s\S]*)>$/.exec(ret);
+  return awaited && promised ? promised[1].trim() : ret;
 }
 
 /**
@@ -1114,7 +1202,7 @@ function classifyValue(value: ValueDescriptor, env: RootResolutionEnv, depth: nu
       return 'unproven';
 
     case 'member':
-      if (value.root) return classifyRootIdentifier(value.root, env, depth + 1);
+      if (value.root) return classifyRootIdentifier(value.root, env, depth + 1, value.path ? { memberPath: value.path } : undefined);
       return 'not-handle';
 
     case 'as':

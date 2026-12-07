@@ -34,7 +34,7 @@ import type {
   ProvenanceEvidenceFact,
   TsBindingFact,
 } from './types.js';
-import type { ProvenanceEvidence, R3Site } from '../analyzers/provenance.js';
+import { creditSqlArgumentRoot, type ProvenanceEvidence, type R3Site } from '../analyzers/provenance.js';
 import {
   RESOLUTION_IMPLEMENTATIONS,
   identifyHandle,
@@ -86,6 +86,7 @@ export function bindingFromFact(b: TsBindingFact): Binding {
     ...(b.importKind !== undefined ? { importKind: b.importKind } : {}),
     ...(b.typeText !== undefined ? { typeText: b.typeText } : {}),
     ...(b.value !== undefined ? { value: b.value } : {}),
+    ...(b.returnTypeText !== undefined ? { returnTypeText: b.returnTypeText } : {}),
     ...(b.scope !== undefined ? { scope: b.scope } : {}),
   };
 }
@@ -453,14 +454,7 @@ function applyR3FromSites(
       },
     );
 
-    if (verdict.kind === 'handle' && !dbProvenanced.has(site.root)) {
-      dbProvenanced.set(site.root, {
-        identifier: site.root,
-        reason: 'sql-argument',
-        source: 'SQL argument parses as a statement (Spec 70 R3)',
-        chain: [],
-      });
-    }
+    if (verdict.kind === 'handle') creditSqlArgumentRoot(dbProvenanced, site.root, site.receiver, site.thisField);
   }
 
   return dbProvenanced;

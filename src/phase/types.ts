@@ -1841,6 +1841,8 @@ export type TsBindingFact = {
   readonly importKind?: ImportKind;
   readonly typeText?: string;
   readonly value?: ValueDescriptor;
+  /** A function binding's declared return type (`Binding.returnTypeText`). */
+  readonly returnTypeText?: string;
   /** The binding's enclosing scope (start byte offset of the enclosing function,
    *  `0` for top-level). Carried so the corpus-side classifier can key bindings
    *  on scope rather than name alone. */
