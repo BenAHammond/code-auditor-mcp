@@ -70,10 +70,12 @@ function canonUnresolved(
 }
 
 /** Run both sides and return the canonical unresolved multisets. */
+const FIXTURE_PATH = '/fixture/parity.ts';
+
 function both(src: string, dialect: Dialect | null): { expected: string; actual: string } {
-  const ast = parseFile('/fixture/parity.ts', src)!;
+  const ast = parseFile(FIXTURE_PATH, src)!;
   const file: AstFile = {
-    file: '/fixture/parity.ts',
+    file: FIXTURE_PATH,
     format: 'typescript',
     source: src,
     ast,
@@ -97,7 +99,7 @@ function both(src: string, dialect: Dialect | null): { expected: string; actual:
       goPackageFacts,
       undefined,
     );
-    const seed = fileProvenance.get('/fixture/parity.ts') ?? new Map();
+    const seed = fileProvenance.get(FIXTURE_PATH) ?? new Map();
 
     // Legacy side: the same seed threaded into `buildProvenanceContext`, then the
     // DB-call strategy of `findTableReferences` (admission via `dbCallVerdict`
