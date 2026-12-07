@@ -121,8 +121,12 @@ export function firstLuaSyntaxError(root: TreeSitterNode): LuaSyntaxErrorSite | 
 // Names
 // ---------------------------------------------------------------------------
 
-/** The storage path a variable node spells: `f`, `M.f`, `a.b.c`, `M:f`. Null
- *  for a computed key (`M[k]`) or any other expression. */
+/**
+ * The storage path a variable node spells: `f`, `M.f`, `a.b.c`, `M:f`.
+ *
+ * @param node - A variable node (identifier / dot / method / bracket index).
+ * @returns The path, or null for a computed key (`M[k]`) or any other expression.
+ */
 export function luaVariablePath(node: TreeSitterNode | null): string | null {
   if (!node) return null;
   switch (node.type) {
