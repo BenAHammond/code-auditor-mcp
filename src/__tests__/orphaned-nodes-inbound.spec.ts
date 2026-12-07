@@ -39,10 +39,13 @@ async function orphansOf(path: string, lines: string[]): Promise<string[]> {
   return findings.filter((f) => f.ruleId === 'orphaned-nodes').map((f) => f.symbol!).sort();
 }
 
+/** The shared leaf every fixture's functions call. */
+const HELPER = 'function helper() { return 1; }';
+
 describe('orphaned-nodes — inbound edges only', () => {
   it('Uncalled caller is flagged: an unexported function with only outgoing calls', async () => {
     const orphans = await orphansOf('/fixture/a.ts', [
-      'function helper() { return 1; }',
+      HELPER,
       'function deadCaller() { return helper(); }',
       'export function main() { return helper(); }',
     ]);
@@ -51,7 +54,7 @@ describe('orphaned-nodes — inbound edges only', () => {
 
   it('Called function with outgoing edges is not flagged', async () => {
     const orphans = await orphansOf('/fixture/a.ts', [
-      'function helper() { return 1; }',
+      HELPER,
       'function mid() { return helper(); }',
       'export function main() { return mid(); }',
     ]);
@@ -71,7 +74,7 @@ describe('orphaned-nodes — inbound edges only', () => {
 
   it('a function referenced by value (callback, object literal) is not flagged even with outgoing calls', async () => {
     const orphans = await orphansOf('/fixture/value.ts', [
-      'function helper() { return 1; }',
+      HELPER,
       'function cb(x: number) { return helper() + x; }',
       'function handler() { return helper(); }',
       'export const handlers = { handler };',
@@ -82,7 +85,7 @@ describe('orphaned-nodes — inbound edges only', () => {
 
   it('exported functions, methods, closures and _-prefixed functions with outgoing calls stay unreported', async () => {
     const orphans = await orphansOf('/fixture/guards.ts', [
-      'function helper() { return 1; }',
+      HELPER,
       'export function entry() { return helper(); }',
       'function _unused() { return helper(); }',
       'export class K { run() { return helper(); } }',
