@@ -1,4 +1,4 @@
-import { describe, it, expect, afterEach, beforeEach } from 'vitest';
+import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest';
 import path from 'node:path';
 import fs from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -32,10 +32,36 @@ describe('resolvePersistedIndexPath', () => {
     }
   });
 
-  it('uses DATA_DIR as the storage root (index.db inside it)', () => {
+  it('under DATA_DIR, a caller with no projectRoot resolves the cwd project — the same DB an audit of it wrote', () => {
+    // Regression: the no-projectRoot branch returned a flat `<data_dir>/index.db`,
+    // so `search` (which passed none) read a different DB than `audit --path .`
+    // (which passed the root) wrote, and returned nothing.
     const dir = makeTempDir('ca-data-path-');
     process.env.CODE_AUDITOR_DATA_DIR = dir;
-    expect(resolvePersistedIndexPath()).toBe(path.join(dir, 'index.db'));
+    const root = makeTempDir('ca-project-');
+    fs.writeFileSync(path.join(root, 'package.json'), '{"name":"repro"}');
+    const nested = path.join(root, 'src');
+    fs.mkdirSync(nested);
+    const hash = createHash('sha256').update(fs.realpathSync(root)).digest('hex').substring(0, 16);
+    const cwd = vi.spyOn(process, 'cwd').mockReturnValue(nested);
+    try {
+      expect(resolvePersistedIndexPath()).toBe(path.join(dir, 'projects', hash, 'index.db'));
+      expect(resolvePersistedIndexPath()).toBe(resolvePersistedIndexPath(root));
+      expect(resolvePersistedIndexPath()).not.toBe(path.join(dir, 'index.db'));
+    } finally {
+      cwd.mockRestore();
+    }
+  });
+
+  it('resolves the same project key under DATA_DIR and under the OS cache — only the base differs', () => {
+    const root = makeTempDir('ca-project-');
+    const dir = makeTempDir('ca-data-path-');
+    const xdg = makeTempDir('ca-xdg-');
+    process.env.XDG_CACHE_HOME = xdg;
+    const cacheRel = path.relative(path.join(xdg, 'code-auditor'), resolvePersistedIndexPath(root));
+    process.env.CODE_AUDITOR_DATA_DIR = dir;
+    const dataRel = path.relative(dir, resolvePersistedIndexPath(root));
+    expect(dataRel).toBe(cacheRel);
   });
 
   it('scopes by project hash under DATA_DIR when projectRoot is provided', () => {

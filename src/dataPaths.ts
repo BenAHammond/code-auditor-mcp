@@ -17,12 +17,17 @@ export function dataDirEnv(): string | undefined {
 /**
  * Default on-disk path for the code index database.
  *
- * When CODE_AUDITOR_DATA_DIR is set and projectRoot is provided, the DB is
- * scoped by project root to prevent cross-project data leakage (Bug #4 / Item 1).
+ * Every caller — with or without an explicit `projectRoot` — resolves through
+ * the same rule: the project is `discoverProjectRoot(projectRoot || cwd)` and
+ * the index lives at `projects/<sha256(root)[:16]>/index.db` under the storage
+ * base. The base is `CODE_AUDITOR_DATA_DIR` when set:
  *   <data_dir>/projects/<sha256(root)[:16]>/index.db
  *
- * When CODE_AUDITOR_DATA_DIR is set but no projectRoot: legacy flat path
- *   <data_dir>/index.db
+ * There is deliberately no projectRoot-less branch. The data-dir case once
+ * returned a flat `<data_dir>/index.db` when no projectRoot was passed, so a
+ * reader that omitted it (`search`, `index status`, `tasks`, …) opened a
+ * different database than the `audit` of the same project wrote, and returned
+ * nothing. The base differs between settings; the per-project key never does.
  *
  * Otherwise the index is a **user-level cache**, keyed by project hash — never
  * a path inside the audited project. The index is tool state, not a file the
@@ -39,19 +44,13 @@ export function dataDirEnv(): string | undefined {
  * @returns The on-disk path to the index database.
  */
 export function resolvePersistedIndexPath(projectRoot?: string): string {
-  const raw = dataDirEnv();
-  if (raw) {
-    if (projectRoot) {
-      return path.join(path.resolve(raw), 'projects', projectHash(discoverProjectRoot(projectRoot)), 'index.db');
-    }
-    return path.join(path.resolve(raw), 'index.db');
-  }
-
   // Key on the project's own identity (its git root / package.json dir), never
   // on where the process happened to start. Two invocations started from
   // different directories inside one project must land on the same DB.
   const root = discoverProjectRoot(projectRoot || process.cwd());
-  return path.join(getFallbackCacheRoot(), 'projects', projectHash(root), 'index.db');
+  const raw = dataDirEnv();
+  const base = raw ? path.resolve(raw) : getFallbackCacheRoot();
+  return path.join(base, 'projects', projectHash(root), 'index.db');
 }
 
 /** Directory that contains `index.db`. Optionally accepts projectRoot for scoped paths. */
