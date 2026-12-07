@@ -63,7 +63,7 @@
  */
 
 import * as path from 'node:path';
-import type { RuleDefinition, Finding, SchemaUsageFact, CallGraphFact, BatchFunctionFact, HotspotFact, CoverageFact } from '../types.js';
+import type { RuleDefinition, Finding, AnalysisContext, SchemaUsageFact, CallGraphFact, BatchFunctionFact, HotspotFact, CoverageFact } from '../types.js';
 import { RULE_REGISTRY } from '../../analyzers/ruleRegistry.js';
 import { DEFAULT_VALIDATOR_PACKAGES } from '../../config/defaults.js';
 
@@ -246,8 +246,15 @@ function dataWrittenTables(usages: SchemaUsageFact[]): Set<string> {
   return tables;
 }
 
+/** A one-sided lifecycle finding with the table it names, so a scoped run can
+ *  withhold it and say which table's view was partial. */
+interface TableFinding {
+  table: string;
+  finding: Finding;
+}
+
 /** Tables written (INSERT/UPDATE/DELETE) but never read (SELECT). */
-function detectWrittenNeverRead(usages: SchemaUsageFact[]): Finding[] {
+function detectWrittenNeverRead(usages: SchemaUsageFact[]): TableFinding[] {
   const nonQb = nonFacadeTables(usages);
   const selects = selectTables(usages);
   const dataWritten = dataWrittenTables(usages);
@@ -264,11 +271,11 @@ function detectWrittenNeverRead(usages: SchemaUsageFact[]): Finding[] {
     .sort(cmpUsage);
 
   const seen = new Set<string>();
-  const out: Finding[] = [];
+  const out: TableFinding[] = [];
   for (const u of candidates) {
     if (seen.has(u.tableName)) continue;
     seen.add(u.tableName);
-    out.push({
+    out.push({ table: u.tableName, finding: {
       ruleId: 'cross-domain/written-never-read',
       severity: 'high',
       message: `Table '${u.tableName}' is written (${u.usageType}) but never read (SELECT). Consider removing unused writes or adding read paths.`,
@@ -276,13 +283,13 @@ function detectWrittenNeverRead(usages: SchemaUsageFact[]): Finding[] {
       line: u.line,
       column: 0,
       symbol: usageIdentityLabel(u.functionName, u.functionStartLine, u.functionStartColumn),
-    });
+    } });
   }
   return out;
 }
 
 /** Tables read (SELECT) but never written (INSERT/UPDATE/DELETE/CREATE). */
-function detectReadNeverWritten(usages: SchemaUsageFact[]): Finding[] {
+function detectReadNeverWritten(usages: SchemaUsageFact[]): TableFinding[] {
   const nonQb = nonFacadeTables(usages);
   const writes = writeTables(usages);
 
@@ -291,11 +298,11 @@ function detectReadNeverWritten(usages: SchemaUsageFact[]): Finding[] {
     .sort(cmpUsage);
 
   const seen = new Set<string>();
-  const out: Finding[] = [];
+  const out: TableFinding[] = [];
   for (const u of candidates) {
     if (seen.has(u.tableName)) continue;
     seen.add(u.tableName);
-    out.push({
+    out.push({ table: u.tableName, finding: {
       ruleId: 'cross-domain/read-never-written',
       severity: 'severe',
       message: `Table '${u.tableName}' is read (SELECT) but never written (INSERT/UPDATE/DELETE). This may be an external/managed table, or indicate missing write coverage.`,
@@ -303,7 +310,7 @@ function detectReadNeverWritten(usages: SchemaUsageFact[]): Finding[] {
       line: u.line,
       column: 0,
       symbol: usageIdentityLabel(u.functionName, u.functionStartLine, u.functionStartColumn),
-    });
+    } });
   }
   return out;
 }
@@ -1009,6 +1016,51 @@ function detectUncoveredRiskFact(
   return detectStaticReachUncoveredFact(graph, hotspot, coverage, topRiskDecile, testGlobs, staticReachDepth);
 }
 
+// ── Scoped runs: the lifecycle absence is not established ──────────────────
+
+/** Which side of the table lifecycle a one-sided finding claims is absent. */
+type MissingSide = 'writer' | 'reader';
+
+/** The reason carried by a withheld one-sided lifecycle finding on a scoped run. */
+function partialLifecycleReason(table: string, missing: MissingSide): string {
+  const seen = missing === 'writer' ? 'read (SELECT)' : 'written';
+  const absent = missing === 'writer' ? 'written (INSERT/UPDATE/DELETE/CREATE)' : 'read (SELECT)';
+  return `Table '${table}' is ${seen} in the audited scope and no ${missing} was found there, but this was a scoped run and its view of the table's ${missing}s is partial — files outside the scope were not read, so whether the table is never ${absent} was not established. Run a full audit to decide.`;
+}
+
+/**
+ * Withhold the one-sided lifecycle findings on a scoped (changed/files/git) run.
+ *
+ * `written-never-read` and `read-never-written` are absences across the whole
+ * repository — "no file reads this table" / "no file writes it". A scoped run's
+ * `schema-usage` fact holds only the scoped files' usages, so a table read in
+ * scope and written only outside it looks write-less here (the field
+ * reproduction: `conventions`, `hotspot_scores`, `coverage_data`, `graph_cache`
+ * reported read-never-written from a diff whose scope excluded their writers).
+ * The index carries no whole-repository table-usage view to consult instead —
+ * nothing in the audit path writes `schema_usage` — so the finding is withheld
+ * and each such table surfaces as a non-gating `partial-table-lifecycle`
+ * coverage diagnostic saying the view was partial. A whole-repository run
+ * (`scoped` unset/false) returns the findings unchanged.
+ */
+function withholdOnScopedRun(
+  found: readonly TableFinding[],
+  ctx: Pick<AnalysisContext<CrossDomainNeeds>, 'scoped' | 'emitDiagnostic'>,
+  missing: MissingSide,
+): Finding[] {
+  if (!ctx.scoped) return found.map((t) => t.finding);
+  for (const { table, finding } of found) {
+    ctx.emitDiagnostic?.({
+      analyzerName: 'cross-domain',
+      kind: 'partial-table-lifecycle',
+      message: partialLifecycleReason(table, missing),
+      file: finding.file,
+      line: finding.line ?? 1,
+    });
+  }
+  return [];
+}
+
 // ── Rule definitions ────────────────────────────────────────────────────────
 
 const writtenNeverRead: RuleDefinition<CrossDomainNeeds> = {
@@ -1021,7 +1073,7 @@ const writtenNeverRead: RuleDefinition<CrossDomainNeeds> = {
   thresholds: META['cross-domain/written-never-read'].thresholds,
   samples: META['cross-domain/written-never-read'].samples,
   analyze(ctx): Finding[] {
-    return detectWrittenNeverRead(ctx.facts['schema-usage']);
+    return withholdOnScopedRun(detectWrittenNeverRead(ctx.facts['schema-usage']), ctx, 'reader');
   },
 };
 
@@ -1035,7 +1087,7 @@ const readNeverWritten: RuleDefinition<CrossDomainNeeds> = {
   thresholds: META['cross-domain/read-never-written'].thresholds,
   samples: META['cross-domain/read-never-written'].samples,
   analyze(ctx): Finding[] {
-    return detectReadNeverWritten(ctx.facts['schema-usage']);
+    return withholdOnScopedRun(detectReadNeverWritten(ctx.facts['schema-usage']), ctx, 'writer');
   },
 };
 

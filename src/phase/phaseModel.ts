@@ -774,6 +774,7 @@ async function analyzeAll(
       formats: rule.needs.formats,
       thresholds: thresholdsByRule.get(rule.id) ?? {},
       projectRoot: infra.projectRoot,
+      scoped: infra?.scoped === true,
       // §15 — a rule that cannot run pushes its coverage diagnostic onto the
       // run's single diagnostic channel; collected here and carried out on the
       // result rather than left to each rule's private return shape.

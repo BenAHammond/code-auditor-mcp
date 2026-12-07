@@ -102,6 +102,9 @@ const EMIT_FILES = [
   // block was deleted.
   'src/phase/rules/dependencyGraph.ts',
   'src/phase/rules/unreferencedModule.ts',
+  // The cross-domain lifecycle rules withhold their one-sided finding on a scoped
+  // run and emit a `partial-table-lifecycle` coverage diagnostic here instead.
+  'src/phase/rules/crossDomain.ts',
 ];
 
 /** Session 15 recorded the Go-subprocess rules under `analyzer/rule` notation;
@@ -127,6 +130,7 @@ const COVERAGE_DIAGNOSTIC_KINDS = new Set([
   'unresolved-query',
   'unresolved-dynamic-import',
   'partial-import-graph',
+  'partial-table-lifecycle',
   'config-error',
   'engine-error',
   'undefined-class-not-found',

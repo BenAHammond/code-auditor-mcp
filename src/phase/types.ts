@@ -2058,6 +2058,12 @@ export type AnalysisContext<N extends Needs> = {
    *  to paper over. Making it non-optional lets the compiler surface every
    *  construction site that would otherwise hand the rule a hole. */
   readonly projectRoot: string;
+  /** True for a scoped (changed/files/git) run, threaded from `PhaseInfra.scoped`.
+   *  A corpus reduction over a scoped run's facts sees only the scoped files, so a
+   *  rule whose finding is an *absence* across the repository (a table with no
+   *  writer, a table with no reader) cannot establish it here. Optional: the slice
+   *  tests build whole-fixture contexts and leave it unset (= whole repository). */
+  readonly scoped?: boolean;
   /** §15 — the diagnostic channel. A rule that cannot run (fail-open, missing
    *  dependency, unreadable project config) emits a coverage diagnostic here
    *  instead of silently suppressing its findings: silence is wrong, so a
