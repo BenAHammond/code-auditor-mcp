@@ -191,12 +191,14 @@ const luaAnalyzed = !Object.values(report.metadata?.fileAccounting?.reasons ?? {
 
 console.log('');
 console.log('verify:languages — mixed-language fixture (.go + .ts + _test.go + .lua)');
-console.log('  [audit] main.go        →', goFindings.length, 'finding(s):',
-  goFindings.map(f => `${f.analyzer}${f.rule ? '::' + f.rule : ''}`).join(', ') || '(none)');
-console.log('  [audit] index.ts       →', tsFindings.length, 'finding(s):',
-  tsFindings.map(f => `${f.analyzer}${f.rule ? '::' + f.rule : ''}`).join(', ') || '(none)');
-console.log('  [audit] sample_test.go →', goTestFindings.length, 'finding(s):',
-  goTestFindings.map(f => `${f.analyzer}${f.rule ? '::' + f.rule : ''}`).join(', ') || '(none — exempt)');
+/** One audit line: the file's finding count and `analyzer::rule` list. */
+function auditLine(label, findings, none = '(none)') {
+  const list = findings.map(f => `${f.analyzer}${f.rule ? '::' + f.rule : ''}`).join(', ') || none;
+  console.log(`  [audit] ${label} →`, findings.length, 'finding(s):', list);
+}
+auditLine('main.go       ', goFindings);
+auditLine('index.ts      ', tsFindings);
+auditLine('sample_test.go', goTestFindings, '(none — exempt)');
 console.log('  [audit] addon.lua      →', luaAnalyzed ? 'analyzed,' : 'DROPPED,', luaFindings.length, 'finding(s)');
 
 // ── Phase B: the index path ─────────────────────────────────────────────────
@@ -253,9 +255,11 @@ const goIndexLang = syncOk ? indexLanguageByFile(dbPath, 'main.go') : null;
 const tsIndexLang = syncOk ? indexLanguageByFile(dbPath, 'index.ts') : null;
 const luaIndexRow = syncOk ? indexRowByFile(dbPath, 'addon.lua') : null;
 
-console.log('  [index] main.go  →', goIndexLang === null ? 'not indexed' : goIndexLang === undefined ? 'indexed, no language' : `language=${goIndexLang}`);
-console.log('  [index] index.ts →', tsIndexLang === null ? 'not indexed' : tsIndexLang === undefined ? 'indexed, no language' : `language=${tsIndexLang}`);
-console.log('  [index] addon.lua →', luaIndexRow ? `${luaIndexRow.name} language=${luaIndexRow.language}` : 'not indexed');
+const NOT_INDEXED = 'not indexed';
+const langLabel = (lang) => lang === null ? NOT_INDEXED : lang === undefined ? 'indexed, no language' : `language=${lang}`;
+console.log('  [index] main.go  →', langLabel(goIndexLang));
+console.log('  [index] index.ts →', langLabel(tsIndexLang));
+console.log('  [index] addon.lua →', luaIndexRow ? `${luaIndexRow.name} language=${luaIndexRow.language}` : NOT_INDEXED);
 console.log('');
 
 // Clean up all temp dirs before asserting.

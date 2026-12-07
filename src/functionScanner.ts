@@ -138,22 +138,31 @@ export function extractFunctionsFromSource(
   filePath: string,
   options?: { unusedImportsConfig?: AuditOptions['unusedImportsConfig'] }
 ): FunctionMetadata[] {
+  // Lua reads through the shared Lua extractor (the one the audit's
+  // function-index visitor uses); everything else through the TS-shaped walk.
+  return getLanguageFromPath(filePath) === 'lua'
+    ? luaFunctionsFromSource(content, filePath)
+    : extractTreeFunctionsFromSource(content, filePath, options);
+}
+
+/**
+ * The TypeScript-shaped extraction behind {@link extractFunctionsFromSource}.
+ *
+ * @param content - Source text to parse and extract from.
+ * @param filePath - Path used to resolve the language and relative imports.
+ * @param options - Optional unused-import config.
+ * @returns Function metadata extracted from the source.
+ */
+function extractTreeFunctionsFromSource(
+  content: string,
+  filePath: string,
+  options?: { unusedImportsConfig?: AuditOptions['unusedImportsConfig'] }
+): FunctionMetadata[] {
   const functions: FunctionMetadata[] = [];
 
   // Parse content
   const ast = parseFile(filePath, content);
   if (!ast) return functions;
-
-  // Lua reads through the shared Lua extractor (the same one the audit's
-  // function-index visitor uses), not the TS-node-shaped walk below. A chunk
-  // with a syntax error does not load, so it contributes no functions.
-  if (ast.language === 'lua') {
-    try {
-      return getRawNode(ast.root).hasError ? [] : luaFunctionMetadata(ast, filePath);
-    } finally {
-      ast.dispose?.();
-    }
-  }
 
   const root = ast.root;
 
@@ -270,7 +279,7 @@ export function extractFunctionsFromSource(
       node: func,
       kind: 'function',
       purpose: `Function ${name} implementation`,
-      context: `Located in ${path.basename(filePath)}`,
+      context: locatedIn(filePath),
       extraMetadata: { isAsync: hasModifier(func, 'async'), isExported: isExported(func) },
     });
   }
@@ -462,7 +471,7 @@ function scanReactComponents(
         language: getLanguageFromPath(filePath),
         dependencies,
         purpose: `React ${componentType} component`,
-        context: `Located in ${path.basename(filePath)}`,
+        context: locatedIn(filePath),
         body: getComponentBody(node, content),
         metadata: {
           entityType: 'component',
@@ -589,13 +598,30 @@ function isComponentExported(node: ASTNode): boolean {
   return false;
 }
 
+/** The `context` text every scanned function carries. */
+function locatedIn(filePath: string): string {
+  return `Located in ${path.basename(filePath)}`;
+}
+
 /**
- * Index-sync metadata for every named function of a parsed Lua file.
+ * Index-sync metadata for every named function of a Lua file, read by the same
+ * extractor the audit's function-index visitor uses. A chunk with a syntax
+ * error does not load, so it contributes no functions.
  *
- * @param ast - The parsed Lua AST.
+ * @param content - The Lua source.
  * @param filePath - The file the functions belong to.
- * @returns One metadata record per named function.
+ * @returns One metadata record per named function (none for a broken chunk).
  */
+function luaFunctionsFromSource(content: string, filePath: string): EnhancedFunctionMetadata[] {
+  const ast = parseFile(filePath, content);
+  if (!ast) return [];
+  try {
+    return getRawNode(ast.root).hasError ? [] : luaFunctionMetadata(ast, filePath);
+  } finally {
+    ast.dispose?.();
+  }
+}
+
 function luaFunctionMetadata(ast: AST, filePath: string): EnhancedFunctionMetadata[] {
   return collectLuaFunctions(getRawNode(ast.root)).map((fn) => ({
     name: fn.name,
@@ -606,7 +632,7 @@ function luaFunctionMetadata(ast: AST, filePath: string): EnhancedFunctionMetada
     language: 'lua',
     dependencies: [],
     purpose: `Function ${fn.name} implementation`,
-    context: `Located in ${path.basename(filePath)}`,
+    context: locatedIn(filePath),
     body: fn.body,
     parameters: fn.parameters.map((name) => ({ name })),
     complexity: fn.complexity,

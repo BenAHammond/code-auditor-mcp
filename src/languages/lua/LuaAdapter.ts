@@ -44,6 +44,12 @@ import {
 
 /** Thrown by {@link TreeSitterLuaAdapter.parse} for a chunk that does not compile. */
 export class LuaSyntaxError extends Error {
+  /**
+   * @param filePath - The file whose chunk failed to compile.
+   * @param line - 1-based line of the earliest error site.
+   * @param column - 1-based column of the earliest error site.
+   * @param detail - What was found there (`unexpected keyword "end"`).
+   */
   constructor(
     readonly filePath: string,
     readonly line: number,
@@ -64,7 +70,12 @@ function rawRoot(ast: AST): TreeSitterNode {
   return getRawNode(ast.root);
 }
 
-/** Map a shared function entry onto the adapter interface's `FunctionInfo`. */
+/**
+ * Map a shared function entry onto the adapter interface's `FunctionInfo`.
+ *
+ * @param fn - The Lua function entry.
+ * @returns The entry as a `FunctionInfo` (`isExported` = not `local`).
+ */
 export function luaFunctionInfo(fn: LuaFunctionEntry): FunctionInfo {
   return {
     name: fn.name,
@@ -85,10 +96,18 @@ export class TreeSitterLuaAdapter implements LanguageAdapter {
   readonly name = 'lua';
   readonly fileExtensions = LUA_EXTENSIONS;
 
+  /** @param filePath - Path to test. @returns True for a `.lua` path. */
   supportsFile(filePath: string): boolean {
     return filePath.toLowerCase().endsWith('.lua');
   }
 
+  /**
+   * Parse a Lua chunk.
+   *
+   * @param filePath - The file's path (recorded on the AST and the error).
+   * @param content - The Lua source.
+   * @returns The AST; throws {@link LuaSyntaxError} when the chunk does not compile.
+   */
   async parse(filePath: string, content: string): Promise<AST> {
     const tree = await parseWithRecovery('lua', false, content);
     if (!tree) throw new Error(`Failed to parse Lua file: ${filePath}`);
@@ -108,6 +127,7 @@ export class TreeSitterLuaAdapter implements LanguageAdapter {
 
   // -- Navigation -------------------------------------------------------------
 
+  /** @param ast - The tree. @param pattern - The match. @returns Every node matching `pattern`, pre-order. */
   findNodes(ast: AST, pattern: NodePattern): ASTNode[] {
     const out: ASTNode[] = [];
     const walk = (n: ASTNode): void => {
@@ -118,22 +138,30 @@ export class TreeSitterLuaAdapter implements LanguageAdapter {
     return out;
   }
 
+  /** @param node - A node. @returns Its parent, or null at the root. */
   getParent(node: ASTNode): ASTNode | null {
     return node.parent ?? null;
   }
 
+  /** @param node - A node. @returns Its children. */
   getChildren(node: ASTNode): ASTNode[] {
     return node.children ?? [];
   }
 
+  /** @param node - A node. @returns Its tree-sitter-lua type. */
   getNodeType(node: ASTNode): string {
     return node.type;
   }
 
+  /** @param node - A node. @param sourceCode - The file source. @returns The node's text. */
   getNodeText(node: ASTNode, sourceCode: string): string {
     return sourceCode.slice(node.range[0], node.range[1]);
   }
 
+  /**
+   * @param node - A function declaration or variable node.
+   * @returns Its storage path (`f`, `M.f`, `M:f`), or null when it has none.
+   */
   getNodeName(node: ASTNode): string | null {
     const raw = getRawNode(node);
     if (raw.type === 'function_declaration') return luaVariablePath(raw.childForFieldName('name'));
@@ -158,6 +186,7 @@ export class TreeSitterLuaAdapter implements LanguageAdapter {
 
   // -- Extraction -------------------------------------------------------------
 
+  /** @param ast - The tree. @returns Every named function, under its qualified name. */
   extractFunctions(ast: AST): FunctionInfo[] {
     return collectLuaFunctions(rawRoot(ast)).map(luaFunctionInfo);
   }
@@ -179,35 +208,42 @@ export class TreeSitterLuaAdapter implements LanguageAdapter {
 
   // -- Predicates -------------------------------------------------------------
 
+  /** @param _node - Any node. @returns False: Lua has no class construct. */
   isClass(_node: ASTNode): boolean {
     return false;
   }
 
+  /** @param node - A node. @returns True for a function declaration or definition. */
   isFunction(node: ASTNode): boolean {
     return FUNCTION_TYPES.has(node.type);
   }
 
+  /** @param node - A node. @returns True for the colon form `function M:f()`. */
   isMethod(node: ASTNode): boolean {
     if (node.type !== 'function_declaration') return false;
     return getRawNode(node).childForFieldName('name')?.type === 'method_index_expression';
   }
 
+  /** @param node - A node. @returns True for `for`, `while` and `repeat`. */
   isLoop(node: ASTNode): boolean {
     return LOOP_TYPES.has(node.type);
   }
 
+  /** @param node - A node. @returns True for a `local` variable declaration. */
   isVariableDeclaration(node: ASTNode): boolean {
     return node.type === 'variable_declaration';
   }
 
   // -- Analysis -----------------------------------------------------------------
 
+  /** @param node - A function node. @returns Its `---` documentation, or null. */
   getDocumentation(node: ASTNode): string | null {
     const raw = getRawNode(node);
     if (!FUNCTION_TYPES.has(raw.type)) return null;
     return luaDocumentation(luaDocAnchor(raw))?.text ?? null;
   }
 
+  /** @param node - A function node. @returns Its cyclomatic complexity (1 for a non-function). */
   getComplexity(node: ASTNode): number {
     const raw = getRawNode(node);
     return FUNCTION_TYPES.has(raw.type) ? luaComplexity(raw) : 1;
