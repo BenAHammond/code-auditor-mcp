@@ -1070,14 +1070,6 @@ const CL_DECLARATION_PARENTS = new Set([
   'variable_declarator',
 ]);
 
-/** Whether an `identifier` node is the declared name of its parent declaration. */
-function clIsDeclarationName(n: ASTNode): boolean {
-  const parent = n.parent;
-  if (!parent || !CL_DECLARATION_PARENTS.has(parent.type)) return false;
-  const nameNode = getFieldNode(parent, 'name');
-  return nameNode !== undefined && nameNode.range[0] === n.range[0];
-}
-
 /**
  * Collect every reference name in a file's AST, independent of entity
  * boundaries. Orphan detection needs the complete same-file reference set —
@@ -1111,7 +1103,10 @@ function clCollectFileReferences(node: ASTNode, sourceCode: string): string[] {
       // and never reach here. Orphan detection needs every value position: an
       // uncalled function reached only this way is live, and once orphan-ness
       // keys on inbound edges alone, nothing else stands in for this evidence.
-      if (!clIsDeclarationName(n)) {
+      const parent = n.parent;
+      const declName =
+        parent && CL_DECLARATION_PARENTS.has(parent.type) ? getFieldNode(parent, 'name') : undefined;
+      if (declName?.range[0] !== n.range[0]) {
         const text = getNodeText(n, sourceCode).trim();
         if (text && /^[A-Za-z_$][\w$]*$/.test(text)) names.add(text);
       }
