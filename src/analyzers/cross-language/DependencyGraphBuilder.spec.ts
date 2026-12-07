@@ -62,7 +62,8 @@ describe('DependencyGraphBuilder orphan detection', () => {
   it('does not flag exported entry points or unresolvable-name targets as orphaned', async () => {
     // a calls beta (resolved edge) and helper (unresolvable — no edge to helper).
     const entities = [
-      entity('a', 'alpha', { visibility: 'private', metadata: { callees: ['beta', 'helper'] } }),
+      // alpha is the exported caller (an unexported uncalled caller is itself an orphan).
+      entity('a', 'alpha', { visibility: 'public', metadata: { callees: ['beta', 'helper'] } }),
       entity('b', 'beta', { visibility: 'private' }),
       entity('c', 'entrypoint', { visibility: 'public' }),       // exported → not orphaned
       entity('d', 'deadcode', { visibility: 'private' }),        // truly orphaned
@@ -83,7 +84,7 @@ describe('DependencyGraphBuilder orphan detection', () => {
     // A private interface with no edges is not dead code: it is referenced via
     // type annotations/implements, which the call graph does not model.
     const entities = [
-      entity('fn', 'alpha', { visibility: 'private', metadata: { callees: ['beta'] } }),
+      entity('fn', 'alpha', { visibility: 'public', metadata: { callees: ['beta'] } }),
       entity('b', 'beta', { visibility: 'private' }),
       entity('iface', 'User', { visibility: 'private', type: 'interface' }),
       entity('st', 'Config', { visibility: 'private', type: 'struct' }),
@@ -104,7 +105,7 @@ describe('DependencyGraphBuilder orphan detection', () => {
     // which the bare-name reference resolver cannot model. It has no call edges and
     // is unexported, but "no call edges" is not evidence of dead code for a method.
     const entities = [
-      entity('fn', 'alpha', { visibility: 'private', metadata: { callees: ['formatter'] } }),
+      entity('fn', 'alpha', { visibility: 'public', metadata: { callees: ['formatter'] } }),
       entity('method', 'Client.formatter', { visibility: 'private' }),
       entity('dead', 'deadcode', { visibility: 'private' }),
     ];
@@ -138,6 +139,27 @@ describe('DependencyGraphBuilder orphan detection', () => {
   });
 });
 
+describe('DependencyGraphBuilder orphan detection — inbound edges only', () => {
+  it('flags an unexported function whose only edges are outgoing, not its callee', async () => {
+    const entities = [
+      entity('main', 'main', { visibility: 'public' }),
+      entity('h', 'helper', { visibility: 'private' }),
+      entity('dc', 'deadCaller', { visibility: 'private' }),
+    ];
+    const references = [ref('main', 'h'), ref('dc', 'h')];
+    const builder = new DependencyGraphBuilder({ includeTestFiles: false });
+    const health = await builder.analyzeDependencyHealth(await builder.buildGraph(entities, references));
+    expect(health.issues.find(i => i.type === 'orphaned-nodes')?.affectedNodes ?? []).toEqual(['dc']);
+  });
+
+  it('does not count a self-edge (recursion) as a caller', async () => {
+    const entities = [entity('r', 'recur', { visibility: 'private' })];
+    const builder = new DependencyGraphBuilder({ includeTestFiles: false });
+    const health = await builder.analyzeDependencyHealth(await builder.buildGraph(entities, [ref('r', 'r')]));
+    expect(health.issues.find(i => i.type === 'orphaned-nodes')?.affectedNodes ?? []).toEqual(['r']);
+  });
+});
+
 describe('DependencyGraphBuilder rendered finding data (Spec 44 render)', () => {
   it('renders cycle paths into the circular-dependency description and details', async () => {
     // a → b → a is a 2-cycle; c → d → c is another 2-cycle.
@@ -166,7 +188,7 @@ describe('DependencyGraphBuilder rendered finding data (Spec 44 render)', () => 
   it('renders orphan names', async () => {
     // deadcode is a private function with no edges and no name reference → orphaned.
     const entities = [
-      entity('hub', 'hub', { visibility: 'private' }),
+      entity('hub', 'hub', { visibility: 'public' }), // exported root: an uncalled private caller is an orphan
       ...Array.from({ length: 12 }, (_, i) => entity(`s${i}`, `sink${i}`, { visibility: 'private' })),
       entity('dead', 'deadcode', { visibility: 'private' }),
     ];

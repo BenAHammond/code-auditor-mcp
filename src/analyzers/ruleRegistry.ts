@@ -1417,7 +1417,7 @@ export const RULE_REGISTRY: Record<string, Readonly<RuleRegistryEntry>> = {
   'orphaned-nodes': {
     input: ['cross-language-entities'],
     resolvable: false,
-    message: 'Orphaned node "{node}" has no connections.',
+    message: 'Orphaned node "{node}": nothing calls or references it.',
     docs: 'orphaned-nodes',
     thresholds: [],
     samples: {

@@ -235,7 +235,7 @@ const orphanedNodes: RuleDefinition<DependencyGraphNeeds> = {
         out.push({
           ruleId: 'orphaned-nodes',
           severity: issue.severity,
-          message: `Orphaned node "${orphan.name}" has no connections.`,
+          message: `Orphaned node "${orphan.name}": nothing calls or references it.`,
           file: orphan.file,
           line: orphan.startLine,
           symbol: orphan.name,

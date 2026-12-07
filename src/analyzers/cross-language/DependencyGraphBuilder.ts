@@ -316,8 +316,10 @@ class DependencyGraphBuilderCore {
   /**
    * Find orphaned nodes with no dependencies.
    *
-   * A node is only genuinely orphaned when all three hold: it has no edges in
-   * the graph, it is not exported (an exported entity is an entry point called
+   * A node is only genuinely orphaned when all three hold: it has no INBOUND
+   * edge in the graph (nothing else calls or references it — its own outgoing
+   * calls say nothing about whether it is reached, and a self-call is
+   * recursion, not a caller), it is not exported (an exported entity is an entry point called
    * from outside the graph — a different fact than "nothing calls it"), and
    * nothing in the corpus calls anything by its name. The last guard matters
    * because the reference resolver drops ambiguous edges: a bare call name that
@@ -325,11 +327,14 @@ class DependencyGraphBuilderCore {
    * dropped edge must not become evidence that the target is unreferenced.
    */
   protected findOrphanedNodes(graph: DependencyGraph, index: ReferenceIndex): DependencyNode[] {
-    const connectedNodes = new Set<string>();
+    // Orphan-ness is "nothing reaches it": only an edge INTO a node counts. A
+    // function that calls others but is itself never called is dead code all
+    // the same — counting its outgoing edges hid exactly those (an uncalled
+    // caller), while only leaves were ever reported.
+    const reachedNodes = new Set<string>();
 
     for (const edge of graph.edges) {
-      connectedNodes.add(edge.from);
-      connectedNodes.add(edge.to);
+      if (edge.from !== edge.to) reachedNodes.add(edge.to);
     }
 
     return graph.nodes.filter(node => {
@@ -361,7 +366,7 @@ class DependencyGraphBuilderCore {
       // evidence of dead code. "Defined and used inside its enclosing function"
       // must never read as "orphaned".
       if (node.isNested) return false;
-      if (connectedNodes.has(node.id)) return false;
+      if (reachedNodes.has(node.id)) return false;
       if (node.exported) return false;
       if (isNameReferenced(node.name, node.file, index)) return false;
       return true;
