@@ -74,8 +74,7 @@ type StaleTableReferenceNeeds = {
   readonly facts: readonly ['schema-usage', 'resolution', 'migration-history'];
 };
 
-/** Join a list of names as prose: "a", "a and b", "a, b and c". Mirrors the
- *  legacy `joinEnglish` in pipelineAdapters.ts (not exported). */
+/** Join a list of names as prose: "a", "a and b", "a, b and c". */
 function joinEnglish(names: readonly string[]): string {
   if (names.length === 0) return '';
   if (names.length === 1) return names[0]!;
