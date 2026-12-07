@@ -42,7 +42,7 @@ import {
 } from './receiverRoot.js';
 import { parseFile, getNodeText } from '../languages/adapterBridge.js';
 import path from 'node:path';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, statSync } from 'node:fs';
 
 /** Per-file DB-provenanced identifiers, keyed by absolute file path. */
 export type FileProvenance = Map<string, Map<string, ProvenanceEvidence>>;
@@ -502,6 +502,67 @@ export function makeHeritageResolver(
     if (declared === undefined) return null;
     return substituteTypeParams(declared, decl.typeParams, args);
   };
+}
+
+/**
+ * The in-repo file set a scoped (changed/files/git) run resolves specifiers
+ * against. A scoped run parses only the scoped files, so the parsed-file set
+ * answers "is this in the scope", not "is this in the repository": an import of
+ * `../types.js` from a scoped file would read as naming no in-repo file merely
+ * because `src/types.ts` was outside the diff. Membership here is the parsed set
+ * first, then the file on disk — a regular file under `projectRoot`, outside
+ * `node_modules` — which is the repository's own answer to the question.
+ * Probes are memoized per path.
+ *
+ * Whole-repository runs never use this: there the parsed set IS the repository,
+ * and their resolution is unchanged.
+ */
+class ScopedInRepoFiles extends Set<string> {
+  private readonly probed = new Map<string, boolean>();
+
+  constructor(parsed: Iterable<string>, private readonly projectRoot: string) {
+    super(parsed);
+  }
+
+  override has(candidate: string): boolean {
+    if (super.has(candidate)) return true;
+    let hit = this.probed.get(candidate);
+    if (hit === undefined) {
+      hit = isRepositoryFile(candidate, this.projectRoot);
+      this.probed.set(candidate, hit);
+    }
+    return hit;
+  }
+}
+
+/** True when `candidate` is a regular file under `projectRoot`, not in `node_modules`. */
+function isRepositoryFile(candidate: string, projectRoot: string): boolean {
+  const rel = path.relative(projectRoot, candidate);
+  if (rel === '' || rel.startsWith('..') || path.isAbsolute(rel)) return false;
+  if (rel.split(path.sep).includes('node_modules')) return false;
+  try {
+    return statSync(candidate).isFile();
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * The file set specifier resolution reads as "in-repo". A whole-repository run
+ * (or one with no project root) gets the parsed files as-is; a scoped run gets
+ * the parsed files backed by the repository on disk ({@link ScopedInRepoFiles}).
+ *
+ * @param parsedFiles the absolute paths of the files this run parsed
+ * @param scope `scoped` (the run's own declaration, `PhaseInfra.scoped`) and the
+ *   project root the on-disk fallback is confined to
+ * @returns the set `resolveSpecifier` should take as `filesByPath`
+ */
+export function inRepoFileSet(
+  parsedFiles: Iterable<string>,
+  scope: { scoped?: boolean; projectRoot?: string },
+): ReadonlySet<string> {
+  if (scope.scoped === true && scope.projectRoot) return new ScopedInRepoFiles(parsedFiles, scope.projectRoot);
+  return new Set(parsedFiles);
 }
 
 /** Resolve a base path (with or without extension) to a known in-repo file. */

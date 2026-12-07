@@ -1181,17 +1181,22 @@ describe('Spec-18 — CLI end-to-end', () => {
 
   it('R6.7c — cross-file import shape reports import-level cannot-fire + unresolved-query', async () => {
     // The cross-file import shape is the coverage this suite must not lose:
-    // `db.prepare(UPSERT_SQL)` where `UPSERT_SQL` is imported from an in-repo
-    // `./sql` module that does NOT resolve to a provenanced DB handle. The
-    // receiver's provenance is *undetermined*, so the phase model emits two
-    // diagnostics, both on the coverage channel (never a violation):
-    //   1. an import-level `cannot-fire` naming the unresolved specifier and the
-    //      imported name(s) it could not attribute (`details.source`/`details.names`);
+    // `db.prepare(UPSERT_SQL)` where `UPSERT_SQL` is imported from another
+    // module. The phase model emits two diagnostics, both on the coverage
+    // channel (never a violation):
+    //   1. an import-level `cannot-fire` naming a specifier that resolves to NO
+    //      in-repo file and the imported name(s) it could not attribute
+    //      (`details.source`/`details.names`) — here `./generated/legacy-sql`,
+    //      which does not exist;
     //   2. an `unresolved-query` naming the unresolved identifier used as the
     //      query argument (`details.identifier`). The receiver is a proven
     //      better-sqlite3 handle: an identifier argument is not SQL evidence, so
     //      on an unproven receiver (`db: any`) no unresolved-query is reported
     //      (card a-map-lookup-by-identifier-is-not-an-unresolved-query).
+    // `./sql` exists in the repository but lies outside this `changed` run's
+    // scope. Out of scope is not out of the repository, so it must NOT be
+    // reported as an import that does not resolve to an in-repo file (this test
+    // used to pin that false claim).
     // This is the shape the inline-literal test (R6.7b) cannot cover — the
     // receiver-level `cannot-fire` there is a *different* diagnostic.
     await writeFile(
@@ -1200,7 +1205,7 @@ describe('Spec-18 — CLI end-to-end', () => {
     );
     await writeFile(
       join(testDir, 'src', 'lib.ts'),
-      "import Database from 'better-sqlite3';\nimport { UPSERT_SQL } from './sql';\n\nconst db = new Database(':memory:');\n\nexport function record() {\n  return db.prepare(UPSERT_SQL).run();\n}\n",
+      "import Database from 'better-sqlite3';\nimport { UPSERT_SQL } from './sql';\nimport { LEGACY_SQL } from './generated/legacy-sql';\n\nconst db = new Database(':memory:');\n\nexport function record() {\n  db.prepare(LEGACY_SQL);\n  return db.prepare(UPSERT_SQL).run();\n}\n",
     );
     await writeConfig(testDir, {});
 
@@ -1213,12 +1218,14 @@ describe('Spec-18 — CLI end-to-end', () => {
     expect(Array.isArray(parsed.violations)).toBe(true);
     expect(Array.isArray(parsed.diagnostics)).toBe(true);
 
-    // 1. import-level cannot-fire: unresolved specifier + imported name.
+    // 1. import-level cannot-fire: the genuinely unresolvable specifier + its name.
     const importCannotFire = parsed.diagnostics.filter(
-      (d: any) => d.kind === 'cannot-fire' && d.details?.source === './sql',
+      (d: any) => d.kind === 'cannot-fire' && d.details?.source === './generated/legacy-sql',
     );
     expect(importCannotFire.length).toBeGreaterThanOrEqual(1);
-    expect(importCannotFire.some((d: any) => d.details?.names?.includes('UPSERT_SQL'))).toBe(true);
+    expect(importCannotFire.some((d: any) => d.details?.names?.includes('LEGACY_SQL'))).toBe(true);
+    // ...and no such claim for the in-repo module that is merely out of scope.
+    expect(parsed.diagnostics.filter((d: any) => d.kind === 'cannot-fire' && d.details?.source === './sql')).toEqual([]);
 
     // 2. unresolved-query: the identifier used as the query argument.
     const unresolvedQuery = parsed.diagnostics.filter(

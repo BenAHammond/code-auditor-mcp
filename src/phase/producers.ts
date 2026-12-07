@@ -936,8 +936,7 @@ export const CORPUS_PRODUCERS = {
         facts['import-specifiers'],
         facts['export-symbols'],
         facts['go-package-bindings'],
-        ctx?.projectRoot,
-        ctx?.tsconfigAliases,
+        { projectRoot: ctx?.projectRoot, tsconfig: ctx?.tsconfigAliases, scoped: ctx?.scoped === true },
       );
       return {
         files: [...fileProvenance.entries()].map(([file, prov]) => ({
@@ -999,6 +998,7 @@ export const CORPUS_PRODUCERS = {
         ambientInterfaceFields: ctx?.ambientInterfaceFields,
         projectRoot: ctx?.projectRoot,
         tsconfig: ctx?.tsconfigAliases,
+        scoped: ctx?.scoped === true,
       });
     },
   } satisfies CorpusProcessor<'schema-usage', readonly ['schema-usage-candidates', 'within-file-provenance', 'receiver-provenance', 'receiver-activity']>,
@@ -1028,6 +1028,7 @@ export const CORPUS_PRODUCERS = {
         ambientInterfaceFields: ctx?.ambientInterfaceFields,
         projectRoot: ctx?.projectRoot,
         tsconfig: ctx?.tsconfigAliases,
+        scoped: ctx?.scoped === true,
         verdictCache: ctx?.handleVerdictCache,
       });
     },
@@ -1053,6 +1054,7 @@ export const CORPUS_PRODUCERS = {
         ambientInterfaceFields: ctx?.ambientInterfaceFields,
         projectRoot: ctx?.projectRoot,
         tsconfig: ctx?.tsconfigAliases,
+        scoped: ctx?.scoped === true,
         verdictCache: ctx?.handleVerdictCache,
       });
     },

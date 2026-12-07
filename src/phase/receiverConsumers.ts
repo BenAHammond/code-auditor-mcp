@@ -58,7 +58,7 @@ import {
 } from '../languages/sql/sqlAst.js';
 import { rawInsertColumnsFromAst } from '../analyzers/universal/UniversalDataAccessAnalyzer.js';
 import type { GoResolutionEnv, GoBinding } from '../languages/go/goResolution.js';
-import { describeUnprovenReceiver, resolveSpecifier, makeHeritageResolver, type TsconfigPathMap, type UnprovenQueryReceiver } from '../analyzers/receiverResolution.js';
+import { describeUnprovenReceiver, resolveSpecifier, inRepoFileSet, makeHeritageResolver, type TsconfigPathMap, type UnprovenQueryReceiver } from '../analyzers/receiverResolution.js';
 
 // ── Specifier resolution (Spec 70 B1) ────────────────────────────────────────
 
@@ -95,6 +95,11 @@ interface ReceiverResolution {
   ambientInterfaceFields?: ReadonlyMap<string, ReadonlyMap<string, string>>;
   projectRoot?: string;
   tsconfig?: TsconfigPathMap;
+  /** True for a scoped (changed/files/git) run (`PhaseInfra.scoped`): relative
+   *  and alias specifiers resolve against the repository on disk, not just the
+   *  parsed scope, so an import of an in-repo file outside the diff is not
+   *  described as naming "no module in this tree". */
+  scoped?: boolean;
   verdictCache?: Map<string, HandleVerdict | null>;
 }
 
@@ -180,9 +185,10 @@ function makeSpecifierResolver(
   withinFacts: readonly WithinFileProvenanceFact[],
   projectRoot: string | undefined,
   tsconfig: TsconfigPathMap | undefined,
+  scoped: boolean | undefined,
 ): ((source: string, importerPath: string) => SpecifierResolution | null) | null {
   if (!projectRoot) return null;
-  const filesByPath = new Set(withinFacts.map((f) => f.file));
+  const filesByPath = inRepoFileSet(withinFacts.map((f) => f.file), { scoped, projectRoot });
   // Memoize the resolution keyed on (source, importerPath) so a specifier that
   // resolved once in the run is never re-probed. `resolveSpecifier`'s vendor arm
   // walks up from the importer's directory doing `readFileSync`/`existsSync`
@@ -617,7 +623,7 @@ export function classifySchemaUsage(
   const extracts = rehydrateWithinTsExtracts(withinFacts);
   const seeds = rehydrateReceiverProvenance(provenance);
   const activityByFile = new Map(activityFacts.map((f) => [f.file, f]));
-  const resolver = makeSpecifierResolver(withinFacts, projectRoot, tsconfig);
+  const resolver = makeSpecifierResolver(withinFacts, projectRoot, tsconfig, resolution.scoped);
   const heritageResolver = makeHeritageResolver(projectRoot, declaredTypePackages) ?? undefined;
 
   const out: SchemaUsageFact[] = [];
@@ -689,7 +695,7 @@ export function classifyUnresolvedQuerySites(
   const extracts = rehydrateWithinTsExtracts(withinFacts);
   const seeds = rehydrateReceiverProvenance(provenance);
   const activityByFile = new Map(activityFacts.map((f) => [f.file, f]));
-  const resolver = makeSpecifierResolver(withinFacts, projectRoot, tsconfig);
+  const resolver = makeSpecifierResolver(withinFacts, projectRoot, tsconfig, resolution.scoped);
   const heritageResolver = makeHeritageResolver(projectRoot, declaredTypePackages) ?? undefined;
 
   const out: UnresolvedQuerySite[] = [];
@@ -749,7 +755,7 @@ export function classifyUnparseableSql(
   const extracts = rehydrateWithinTsExtracts(withinFacts);
   const seeds = rehydrateReceiverProvenance(provenance);
   const activityByFile = new Map(activityFacts.map((f) => [f.file, f]));
-  const resolver = makeSpecifierResolver(withinFacts, projectRoot, tsconfig);
+  const resolver = makeSpecifierResolver(withinFacts, projectRoot, tsconfig, resolution.scoped);
   const heritageResolver = makeHeritageResolver(projectRoot, declaredTypePackages) ?? undefined;
 
   const out: Array<UnparseableSql & { file: string }> = [];
@@ -1130,7 +1136,7 @@ export function classifyDataAccessCalls(
   const goExtracts = rehydrateWithinGoExtracts(withinFacts);
   const seeds = rehydrateReceiverProvenance(provenance);
   const activityByFile = new Map(activityFacts.map((f) => [f.file, f]));
-  const resolver = makeSpecifierResolver(withinFacts, projectRoot, tsconfig);
+  const resolver = makeSpecifierResolver(withinFacts, projectRoot, tsconfig, resolution.scoped);
   const heritageResolver = makeHeritageResolver(projectRoot, declaredTypePackages) ?? undefined;
 
   // Group candidates by file, preserving the raw fact's (input-file) order.
@@ -1216,7 +1222,7 @@ export function classifyLoopQueries(
   const tsExtracts = rehydrateWithinTsExtracts(withinFacts);
   const seeds = rehydrateReceiverProvenance(provenance);
   const activityByFile = new Map(activityFacts.map((f) => [f.file, f]));
-  const resolver = makeSpecifierResolver(withinFacts, projectRoot, tsconfig);
+  const resolver = makeSpecifierResolver(withinFacts, projectRoot, tsconfig, resolution.scoped);
   const heritageResolver = makeHeritageResolver(projectRoot, declaredTypePackages) ?? undefined;
 
   const byFile = new Map<string, LoopQueryRawCandidate[]>();
@@ -1293,7 +1299,7 @@ export function classifyUnprovenQueryReceivers(
   const goExtracts = rehydrateWithinGoExtracts(withinFacts);
   const seeds = rehydrateReceiverProvenance(provenance);
   const activityByFile = new Map(activityFacts.map((f) => [f.file, f]));
-  const resolver = makeSpecifierResolver(withinFacts, projectRoot, tsconfig);
+  const resolver = makeSpecifierResolver(withinFacts, projectRoot, tsconfig, resolution.scoped);
   const heritageResolver = makeHeritageResolver(projectRoot, declaredTypePackages) ?? undefined;
 
   const byFile = new Map<string, DataAccessCallCandidate[]>();
