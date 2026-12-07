@@ -263,4 +263,21 @@ export function flow(probe: string) {
     expect(actual).toBe(expected);
     expect(JSON.parse(actual)).toEqual([['RAW_SQL', 9, 10]]);
   });
+  it('a bind call chained on a prepared statement emits no unresolved record for its bind values on either side', () => {
+    const { expected, actual } = both(
+      `import Database from 'better-sqlite3';
+import { RAW_SQL } from './queries';
+const db = new Database(':memory:');
+const LOOKUP = 'SELECT project FROM tasks WHERE name = ?';
+export function flow(at: number, runner: string, named: string, x: string) {
+  db.prepare('UPDATE handlers SET last_seen_at = ? WHERE name = ?').bind(at, runner).run();
+  db.prepare(LOOKUP).bind(named).get();
+  return db.prepare(RAW_SQL).bind(x).all();
+}
+`,
+      'sqlite',
+    );
+    expect(actual).toBe(expected);
+    expect(JSON.parse(actual)).toEqual([['RAW_SQL', 8, 10]]);
+  });
 });

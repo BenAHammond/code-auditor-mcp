@@ -25,7 +25,7 @@ import { SQL_TAG_NAMES, DEFAULT_SCHEMA_CONFIG } from './config.js';
 import type { SchemaAnalyzerConfig, TableReference } from './types.js';
 import { createSchemaViolation } from './violations.js';
 import { isTestOrSpecPath } from '../../../languages/testConventions.js';
-import { parseSqlProgramTolerant, collectTypedRelations, DEFAULT_SQL_DIALECT, type TypedRelation } from '../../../languages/sql/sqlAst.js';
+import { parseSqlProgramTolerant, collectTypedRelations, DEFAULT_SQL_DIALECT, isSqlEvidence, type TypedRelation } from '../../../languages/sql/sqlAst.js';
 import type { Dialect } from '../../../mcp-tools/discoveryQueries.js';
 
 /**
@@ -1328,6 +1328,86 @@ function isStructuredLiteral(text: string): boolean {
  * @returns The resolved SQL text, an unresolved-query record, or neither.
  */
 export function resolveQuerySql(
+  callNode: ASTNode,
+  ast: AST,
+  adapter: LanguageAdapter,
+  sourceCode: string,
+): { sqlText: string | null; unresolved: UnresolvedQuery | null } {
+  // A call on a statement built by an earlier call in its chain
+  // (`db.prepare("UPDATE …").bind(at, runner)`, `….bind(x).first(col)`) carries
+  // no SQL of its own: its arguments are bind parameters. Decided by chain shape —
+  // a call in the receiver chain holds the SQL argument — not by method name.
+  if (receiverChainHoldsSql(callNode, ast, adapter, sourceCode)) {
+    return { sqlText: null, unresolved: null };
+  }
+  return readCallSqlArgument(callNode, ast, adapter, sourceCode);
+}
+
+/**
+ * The first non-punctuation child of a wrapper node (`(expr)`, `await expr`).
+ */
+function unwrapExpression(node: ASTNode, adapter: LanguageAdapter): ASTNode {
+  let current = node;
+  while (current.type === 'parenthesized_expression' || current.type === 'await_expression') {
+    const inner = adapter.getChildren(current).find((c) => c.type !== '(' && c.type !== ')' && c.type !== 'await');
+    if (!inner) break;
+    current = inner;
+  }
+  return current;
+}
+
+/**
+ * True when some call in `callNode`'s receiver chain holds the statement's SQL
+ * argument: statically known SQL (a literal, or a same-module constant, that is
+ * SQL evidence), or an identifier that cannot be resolved. That call built the
+ * statement `callNode` operates on, so `callNode`'s own arguments are
+ * parameters, not SQL. In `db.prepare(sql).bind(x)` with an unresolvable `sql`,
+ * the prepare call alone is the unresolved SQL position (`sql`), not `x`.
+ *
+ * @param callNode The call whose receiver chain is walked.
+ * @param ast The full AST (for local-constant resolution).
+ * @param adapter The language adapter for the file's syntax.
+ * @param sourceCode The raw source text.
+ * @returns True when a receiver-chain call holds the SQL argument.
+ */
+function receiverChainHoldsSql(
+  callNode: ASTNode,
+  ast: AST,
+  adapter: LanguageAdapter,
+  sourceCode: string,
+): boolean {
+  let callee = getCallExpressionCallee(callNode, adapter);
+  while (callee && (callee.type === 'member_expression' || callee.type === 'selector_expression')) {
+    const object = adapter.getChildren(callee)[0];
+    if (!object) return false;
+    const inner = unwrapExpression(object, adapter);
+    if (inner.type === 'member_expression' || inner.type === 'selector_expression') {
+      callee = inner;
+      continue;
+    }
+    if (inner.type !== 'call_expression') return false;
+    const own = readCallSqlArgument(inner, ast, adapter, sourceCode);
+    if (own.sqlText !== null && isSqlEvidence(own.sqlText, DEFAULT_SQL_DIALECT)) return true;
+    // The statement's SQL is held in an identifier that cannot be read: that call
+    // is the one SQL position, reported (or not) on its own — the same root
+    // decides both admissions — so a bind value downstream is not a second one.
+    if (own.unresolved !== null) return true;
+    callee = getCallExpressionCallee(inner, adapter);
+  }
+  return false;
+}
+
+/**
+ * Read the SQL a call's own first argument holds (see {@link resolveQuerySql}),
+ * without regard to its receiver chain.
+ *
+ * @param callNode The call_expression node.
+ * @param ast The full AST (for local-constant scope traversal).
+ * @param adapter The language adapter for the file's syntax.
+ * @param sourceCode The raw source text.
+ * @returns The resolved SQL text, an unresolved-query record, or neither.
+ */
+function readCallSqlArgument(
   callNode: ASTNode,
   ast: AST,
   adapter: LanguageAdapter,

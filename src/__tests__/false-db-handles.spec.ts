@@ -136,8 +136,11 @@ describe('Durable Object namespace', () => {
     expect(linesIn('src/index.ts')).not.toContain(ROOM_GET_LINE);
   });
 
-  it('the D1 sites under env.DB are still reported', () => {
-    expect(linesIn('src/index.ts')).toEqual([BIND_NAMED_LINE, PREPARE_SQL_LINE]);
+  it('the unresolved D1 site under env.DB is still reported', () => {
+    // `.bind(named)` on a literal-SQL prepare is a bind value, not SQL (card
+    // a-bind-value-is-not-an-unresolved-query): only `env.DB.prepare(sql)` is.
+    expect(linesIn('src/index.ts')).toEqual([PREPARE_SQL_LINE]);
+    expect(linesIn('src/index.ts')).not.toContain(BIND_NAMED_LINE);
   });
 });
 
