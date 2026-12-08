@@ -1761,6 +1761,10 @@ export function sqlParameterOwner(
  * True when `owner` (a {@link sqlParameterOwner} reading) is a SQL parameter the
  * wrapper learned: the SQL is checked where the wrapper is called, so the
  * in-body call is a pass-through, not an unresolved query.
+ *
+ * @param owner The function and parameter position the call's SQL argument names.
+ * @param dbProvenanced The file's provenance (wrapper evidence carries `sqlParams`).
+ * @returns True when that wrapper learned that position.
  */
 export function isLearnedSqlParameter(
   owner: { fn: string; index: number } | null | undefined,

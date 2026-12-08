@@ -600,6 +600,7 @@ export function propagateForwardedSqlParams(
  * classes and returning functions, so the two need distinct mirrors.
  * @param extract - The provenance-free within-file projection (wrapper functions).
  * @param provenanceMap - The provenance map to fold wrapper names into.
+ * @param typeEnv - The declared-type inputs for the handle sink, when known.
  * @returns The map with any function wrappers marked provenanced.
  */
 export function detectDbWrapperFunctionsFromExtract(
@@ -652,6 +653,9 @@ export function mergePositions(a: readonly number[] | undefined, b: readonly num
  * handle sink whose receiver was proven after the wrapper was). Only a wrapper's
  * evidence grows: a same-named handle or import is left alone.
  *
+ * @param provenanceMap the provenance map whose wrapper evidence is grown in place
+ * @param name the wrapper's name
+ * @param positions the positions to add
  * @returns true when the positions grew
  */
 export function growWrapperSqlParams(
@@ -698,6 +702,7 @@ function detectDbReturningFunctionsFromExtract(
  * `computeTsWithinFileProvenance(ast, …, extraSeeds)` — pinned by the parity spec.
  * @param extract - The provenance-free within-file projection to classify.
  * @param extraSeeds - Additional cross-file provenanced names to seed the map with.
+ * @param typeEnv - The declared-type inputs for the handle sink, when known.
  * @returns The file's provenance map after the fixed point converges.
  */
 export function classifyTsWithinFileProvenance(
