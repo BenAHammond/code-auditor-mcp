@@ -296,6 +296,18 @@ export const countCodeBlocks = countNodeTypes([
   'call_expression',
 ]);
 
+/** code-block (Lua) — count the function and control-flow nodes the Lua
+ *  producer emits one block for; exact, not merely an upper bound. */
+export const countLuaCodeBlocks = countNodeTypes([
+  'function_declaration',
+  'function_definition',
+  'if_statement',
+  'for_statement',
+  'while_statement',
+  'repeat_statement',
+  'do_statement',
+]);
+
 /** file-imports — count the static import nodes (`import_statement` for TS/JS,
  *  `import_spec` for Go). The producer's `imports` array is a deduped set, so
  *  duplicate specifiers are a residual; re-exports and dynamic `import()` are

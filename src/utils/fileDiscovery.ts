@@ -131,6 +131,12 @@ export const JAVASCRIPT_EXTENSIONS = ['.js', '.jsx', '.mjs', '.cjs'];
 export const JSON_EXTENSIONS = ['.json'];
 export const GO_EXTENSIONS = ['.go'];
 export const LUA_EXTENSIONS = ['.lua'];
+
+/** True when `filePath` is a Lua source file (by extension). */
+export function isLuaPath(filePath: string): boolean {
+  return LUA_EXTENSIONS.some((ext) => filePath.endsWith(ext));
+}
+
 export const CSS_EXTENSIONS = ['.css', '.scss'];
 // Markup extensions that carry `<style>` blocks (Spec 42 R1). Discovered so the
 // style indexer can extract their embedded stylesheets; the pipeline itself has

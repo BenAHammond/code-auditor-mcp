@@ -131,9 +131,10 @@ export type FactKind = Exclude<keyof FactShapes, 'ast'>;
  *
  * `'lua'` is a parsed format (tree-sitter-lua). Lua files are indexed by the
  * `function-index` visitor and supply the `lua-functions` fact (read by
- * `solid/method-complexity` and `function-length`). Naming the format keeps
- * `formatFor` from defaulting a `.lua` path to `typescript` — which would mark
- * TypeScript present in a pure-Lua tree and let every TypeScript rule read
+ * `solid/method-complexity` and `function-length`) and the duplication facts
+ * (`string-literals`, `code-block`; see `luaDuplication.ts`). Naming the format
+ * keeps `formatFor` from defaulting a `.lua` path to `typescript` — which would
+ * mark TypeScript present in a pure-Lua tree and let every TypeScript rule read
  * "clean" over code it never saw. A rule that reads Lua adds `'lua'` to its
  * `needs.formats` and a producer keyed `lua`.
  *
@@ -478,10 +479,16 @@ export type ExportSymbolFact = {
  * `isAssertedExpectation` where the AST still lives. `duplicate-string-literal`
  * skips those: seven assertions of the same expected text are seven independent
  * claims, not one value with seven homes.
+ *
+ * `content` is set by the `lua` producer only: the text between the literal's
+ * delimiters, which the Lua arm of `duplicate-string-literal` groups on (so
+ * `"x"`, `'x'` and `[[x]]` are one literal). TS literals leave it absent and
+ * keep grouping on the quoted `value`.
  */
 export type StringLiteralFact = {
   file: string;
   value: string;
+  content?: string;
   line: number;
   column: number;
   enclosingFunction: string;
@@ -1419,6 +1426,12 @@ export type CodeBlockBlock = {
   /** Token-kind skeleton (identifiers→ID, literals→LIT) for Jaccard similarity. */
   structuralSkeleton: string;
   lineCount: number;
+  /** `lua` producer only: the compared body's token count (comments dropped),
+   *  the floor the Lua arm of `dry/duplicate` applies instead of a line count. */
+  tokenCount?: number;
+  /** `lua` producer only: the function's qualified name (`ns.util.isSecret`),
+   *  absent for an anonymous function or a control-flow statement. */
+  name?: string;
 };
 
 /** A shape fragment: an object literal's fields or a call chain's methods. */
@@ -2268,7 +2281,7 @@ export interface SupplyingFormats {
   'export-symbols': 'typescript' | 'tsx' | 'javascript';
   'export-form': 'typescript' | 'tsx' | 'javascript';
   'import-form': 'typescript' | 'tsx' | 'javascript';
-  'string-literals': 'typescript' | 'tsx' | 'javascript';
+  'string-literals': 'typescript' | 'tsx' | 'javascript' | 'lua';
   'secret-candidates': 'typescript' | 'tsx' | 'javascript';
   'security-candidates': 'typescript' | 'tsx' | 'javascript';
   'ddl-declarations': 'typescript' | 'tsx' | 'javascript' | 'sql';
@@ -2281,7 +2294,7 @@ export interface SupplyingFormats {
   'dynamic-sql': 'typescript' | 'tsx' | 'javascript';
   'react-component': 'typescript' | 'tsx' | 'javascript';
   'file-header': 'typescript' | 'tsx' | 'javascript';
-  'code-block': 'typescript' | 'tsx' | 'javascript';
+  'code-block': 'typescript' | 'tsx' | 'javascript' | 'lua';
   'json-document': 'json';
   'file-imports': 'typescript' | 'tsx' | 'javascript' | 'go';
   'type-declarations': 'go';

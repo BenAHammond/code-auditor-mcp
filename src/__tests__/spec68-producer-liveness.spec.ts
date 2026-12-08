@@ -82,6 +82,11 @@ const FIXTURES: Record<Format, Fixture> = {
   lua: {
     path: '/fixture/sample.lua',
     source: [
+      'local _, ns = ...',
+      'function ns.greet(name)',
+      '  if name == nil then return "hi there" end',
+      '  return "hi " .. name',
+      'end',
       'local M = {}',
       'function M.add(a, b)',
       '  return a + b',
