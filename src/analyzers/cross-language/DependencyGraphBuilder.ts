@@ -755,8 +755,12 @@ export class DependencyGraphBuilder extends DependencyGraphBuilderTraversal {
    */
   private collectReferenceIndex(): ReferenceIndex {
     const byFile = new Map<string, Set<string>>();
+    const bareByFile = new Map<string, Set<string>>();
     const globalFiles = new Map<string, Set<string>>();
+    const seenFiles = new Set<string>();
     for (const e of this.entities) {
+      // Every entity of a file carries the same file-wide sets, so fold each file once.
+      if (seenFiles.has(e.file)) continue;
       // `fileReferences` is the complete whole-file reference set; `callees` is
       // the legacy per-body subset (⊆ fileReferences when both are present), kept
       // as a fallback for entities that predate fileReferences (e.g. unit fixtures).
@@ -765,23 +769,23 @@ export class DependencyGraphBuilder extends DependencyGraphBuilderTraversal {
         (e.metadata?.callees as string[] | undefined) ??
         [];
       if (refs.length === 0) continue;
-      let fileSet = byFile.get(e.file);
-      if (!fileSet) {
-        fileSet = new Set<string>();
-        byFile.set(e.file, fileSet);
-      }
+      const fileReferences = e.metadata?.fileReferences !== undefined;
+      if (fileReferences) seenFiles.add(e.file);
+      const namespaces = namespaceBindings(e);
+      const fileSet = getOrCreate(byFile, e.file);
+      const bareSet = getOrCreate(bareByFile, e.file);
       for (const ref of refs) {
-        const lower = (ref.split('.').pop() ?? ref).toLowerCase();
+        const lower = referencedName(ref);
         fileSet.add(lower);
-        let files = globalFiles.get(lower);
-        if (!files) {
-          files = new Set<string>();
-          globalFiles.set(lower, files);
-        }
-        files.add(e.file);
+        // `obj.history` names a member of `obj`, not the free function `history`
+        // in some other file — only a bare name (or a call through the defining
+        // module's namespace import) is evidence for another file's function.
+        if (isMemberReference(ref, namespaces)) continue;
+        bareSet.add(lower);
+        getOrCreate(globalFiles, lower).add(e.file);
       }
     }
-    return { byFile, globalFiles };
+    return { byFile, bareByFile, globalFiles };
   }
 
   /** Record the orphaned-node check. */
@@ -847,9 +851,14 @@ function spansMultipleFiles(cycleNodes: string[], fileById: Map<string, string>)
  */
 function isNameReferenced(name: string, file: string, index: ReferenceIndex): boolean {
   const lower = name.toLowerCase();
+  // Same file: any reference, member access included (unchanged — the cross-file
+  // member-call rule below is about a different file's object).
   if (index.byFile.get(file)?.has(lower)) return true;
+  // Another file reaches a free function only by its bare name (or through a
+  // namespace import): `client.conversations.history()` there is not a call to
+  // this file's `history`.
   const dir = file.split('/').slice(0, -1).join('/');
-  for (const [otherFile, names] of index.byFile) {
+  for (const [otherFile, names] of index.bareByFile) {
     if (otherFile === file) continue;
     if (otherFile.split('/').slice(0, -1).join('/') === dir && names.has(lower)) return true;
   }
@@ -858,8 +867,61 @@ function isNameReferenced(name: string, file: string, index: ReferenceIndex): bo
 
 /** Per-file and global name-reference maps used by {@link isNameReferenced}. */
 interface ReferenceIndex {
+  /** Every referenced name per file, member accesses included (`a.b.c` → `c`). */
   byFile: Map<string, Set<string>>;
+  /** Per file, only the names referenced bare or through a namespace import. */
+  bareByFile: Map<string, Set<string>>;
+  /** Name → the files referencing it bare or through a namespace import. */
   globalFiles: Map<string, Set<string>>;
+}
+
+function getOrCreate<K>(map: Map<K, Set<string>>, key: K): Set<string> {
+  let set = map.get(key);
+  if (!set) {
+    set = new Set<string>();
+    map.set(key, set);
+  }
+  return set;
+}
+
+/**
+ * The name a reference resolves by: the last segment of `a.b.c`, lower-cased.
+ *
+ * @param ref - A callee or reference text such as `history` or `a.b.history`.
+ * @returns The lower-cased last segment.
+ */
+export function referencedName(ref: string): string {
+  return (ref.split('.').pop() ?? ref).toLowerCase();
+}
+
+/**
+ * The identifiers an entity's file binds to a whole module (see `namespaceImports`).
+ *
+ * @param entity - A cross-language entity (its metadata carries the file's bindings).
+ * @returns The namespace binding names, empty when the producer recorded none.
+ */
+export function namespaceBindings(entity: { metadata?: Record<string, any> }): ReadonlySet<string> {
+  return new Set((entity.metadata?.namespaceImports as string[] | undefined) ?? []);
+}
+
+/**
+ * Whether a callee/reference text (`x.y`, `x.y.z()`'s `x.y.z`) is a member access
+ * on an object rather than a name of a module-level function.
+ *
+ * A member reference names a property of its receiver — a method, or a function
+ * value stored on some object — so it can never be a call to a free function
+ * declared in another file. The exception is a receiver bound to a whole module
+ * (`import * as ns from './a'`, `const ns = require('./a')`, a Go package name):
+ * `ns.history()` is the module's own `history`. Bare names are not members.
+ *
+ * @param ref - The callee or reference text.
+ * @param namespaces - The caller file's namespace bindings.
+ * @returns True when `ref` is a member access on a non-namespace receiver.
+ */
+export function isMemberReference(ref: string, namespaces: ReadonlySet<string>): boolean {
+  const dot = ref.indexOf('.');
+  if (dot < 0) return false;
+  return !namespaces.has(ref.slice(0, dot));
 }
 
 /** A tightly-coupled cluster pair: the two cluster keys, their union of nodes, and the coupling ratio. */

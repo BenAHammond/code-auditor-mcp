@@ -1187,6 +1187,66 @@ function clCollectFileReferences(node: ASTNode, sourceCode: string): string[] {
   return [...names];
 }
 
+/**
+ * The identifiers a file binds to a whole module, so that `ns.fn()` through one
+ * of them can still resolve to the module's free function `fn` while any other
+ * member call (`client.conversations.history()`) cannot.
+ *
+ * TS/JS: `import * as ns from '…'`, `import ns = require('…')`, and
+ * `const ns = require('…')`. Go: every imported package's name — its explicit
+ * alias, else the import path's last segment (skipping a `vN` major-version
+ * segment; also its `go-`-less / `.`-less spellings, since a Go package name
+ * need not match its directory). Over-inclusion only keeps a call resolving as
+ * it did before; under-inclusion would drop a real edge.
+ *
+ * @param root - The file's AST root.
+ * @param sourceCode - The file's source text.
+ * @param lang - The resolved language (`go` reads import specs).
+ * @returns The file's namespace binding names.
+ */
+function clCollectNamespaceBindings(root: ASTNode, sourceCode: string, lang: string): string[] {
+  const names = new Set<string>();
+  const unquote = (t: string) => t.replace(/^[`"']|[`"']$/g, '');
+  const walk = (n: ASTNode): void => {
+    const t = n.type;
+    if (lang === 'go' && t === 'import_spec') {
+      const alias = getFieldNode(n, 'name');
+      const pathNode = getFieldNode(n, 'path');
+      if (alias) {
+        const a = getNodeText(alias, sourceCode).trim();
+        if (a && a !== '_' && a !== '.') names.add(a);
+      } else if (pathNode) {
+        const segs = unquote(getNodeText(pathNode, sourceCode).trim()).split('/').filter(Boolean);
+        let last = segs.pop() ?? '';
+        if (/^v\d+$/.test(last) && segs.length > 0) last = segs.pop()!;
+        for (const cand of [last, last.replace(/^go-/, ''), last.split('.')[0], last.replace(/-/g, '')]) {
+          if (/^[A-Za-z_][\w]*$/.test(cand)) names.add(cand);
+        }
+      }
+      return;
+    }
+    if (t === 'namespace_import') {
+      const id = n.children?.find((c) => c.type === 'identifier');
+      if (id) names.add(getNodeText(id, sourceCode).trim());
+    } else if (t === 'import_require_clause') {
+      const id = n.children?.find((c) => c.type === 'identifier');
+      if (id) names.add(getNodeText(id, sourceCode).trim());
+    } else if (t === 'variable_declarator') {
+      const nameNode = getFieldNode(n, 'name');
+      const value = getFieldNode(n, 'value');
+      if (nameNode?.type === 'identifier' && value?.type === 'call_expression') {
+        const fn = getFieldNode(value, 'function') ?? value.children?.[0];
+        if (fn && getNodeText(fn, sourceCode).trim() === 'require') {
+          names.add(getNodeText(nameNode, sourceCode).trim());
+        }
+      }
+    }
+    for (const child of n.children ?? []) walk(child);
+  };
+  walk(root);
+  return [...names];
+}
+
 function clMakeFunction(opts: {
   filePath: string;
   lang: string;
@@ -1264,6 +1324,7 @@ function clExtractTSEntities(
   out: CrossLanguageEntity[],
 ): void {
   const fileReferences = clCollectFileReferences(root, sourceCode);
+  const namespaceImports = clCollectNamespaceBindings(root, sourceCode, lang);
   walkAST(root, (node) => {
     if (node.type === 'function_declaration' || node.type === 'method_definition') {
       const name = clNodeName(node, sourceCode);
@@ -1292,6 +1353,7 @@ function clExtractTSEntities(
         isMethod: node.type === 'method_definition',
       });
       entity.metadata!.fileReferences = fileReferences;
+      entity.metadata!.namespaceImports = namespaceImports;
       entity.metadata!.isNested = clIsNestedFunction(node);
       out.push(entity);
       return;
@@ -1314,6 +1376,7 @@ function clExtractTSEntities(
         complexity: calculateComplexity(node),
       });
       entity.metadata!.fileReferences = fileReferences;
+      entity.metadata!.namespaceImports = namespaceImports;
       entity.metadata!.isNested = clIsNestedFunction(node);
       out.push(entity);
       return;
@@ -1401,6 +1464,7 @@ function clExtractGoEntities(
   out: CrossLanguageEntity[],
 ): void {
   const fileReferences = clCollectFileReferences(root, sourceCode);
+  const namespaceImports = clCollectNamespaceBindings(root, sourceCode, 'go');
   walkAST(root, (node) => {
     if (node.type === 'function_declaration') {
       const name = clNodeName(node, sourceCode);
@@ -1419,6 +1483,7 @@ function clExtractGoEntities(
         complexity: calculateComplexity(node),
       });
       entity.metadata!.fileReferences = fileReferences;
+      entity.metadata!.namespaceImports = namespaceImports;
       out.push(entity);
       return;
     }

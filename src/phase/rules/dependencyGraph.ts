@@ -38,6 +38,9 @@ import type { Severity } from '../../types.js';
 import { RULE_REGISTRY } from '../../analyzers/ruleRegistry.js';
 import {
   DependencyGraphBuilder,
+  isMemberReference,
+  namespaceBindings,
+  referencedName,
   type DependencyIssue,
   type DependencySuggestion,
 } from '../../analyzers/cross-language/DependencyGraphBuilder.js';
@@ -108,6 +111,16 @@ const SUGGESTION_SEVERITY: Record<DependencySuggestion['type'], Severity> = {
 };
 
 /**
+ * A module-level (non-method) function: reachable from another file only by name.
+ *
+ * @param e - A graph entity.
+ * @returns True for a non-method, non-class-qualified function entity.
+ */
+function isFreeFunction(e: Entity): boolean {
+  return e.type === 'function' && e.metadata?.isMethod !== true && !e.name.includes('.');
+}
+
+/**
  * Build the call cross-references by resolving each entity's extracted callee
  * names against the corpus entity-name index (re-homed from `clBuildReferences`).
  */
@@ -125,8 +138,13 @@ function buildReferences(entities: Entity[], projectRoot = ''): CrossReference[]
   for (const e of entities) {
     const callees = (e.metadata?.callees as string[] | undefined) ?? [];
     const eDir = e.file.split('/').slice(0, -1).join('/');
+    const namespaces = namespaceBindings(e);
     for (const callee of callees) {
-      const name = (callee.split('.').pop() ?? callee).toLowerCase();
+      const name = referencedName(callee);
+      // `client.conversations.history()` calls a member of `client`, never a free
+      // function `history` declared in another file — only a bare call, or one
+      // through a namespace import of the module (`ns.history()`), reaches one.
+      const member = isMemberReference(callee, namespaces);
       // A free function calling itself by bare name is recursing, not a cycle.
       if (name === e.name.toLowerCase()) continue;
       // A nested function (a closure) is lexically reachable only inside its
@@ -136,7 +154,10 @@ function buildReferences(entities: Entity[], projectRoot = ''): CrossReference[]
       // as the other same-named functions are out of the graph (e.g. test
       // files excluded by config) and the graph fabricates a cycle through it.
       const others = (byName.get(name) ?? []).filter(
-        (t) => t.id !== e.id && !(t.metadata?.isNested === true && t.file !== e.file),
+        (t) =>
+          t.id !== e.id &&
+          !(t.metadata?.isNested === true && t.file !== e.file) &&
+          !(member && t.file !== e.file && isFreeFunction(t)),
       );
       if (others.length === 0) continue;
 
