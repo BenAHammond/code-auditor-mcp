@@ -20,6 +20,7 @@ import {
   normalizeLimitOffsetPlaceholders,
   normalizeVirtualTable,
   stripCollateClauses,
+  rewriteMatchOperator,
   splitSqlStatements,
   extractTableNames,
   cteNames,
@@ -762,5 +763,58 @@ describe('stripCollateClauses', () => {
   it('leaves a COLLATE with no name after it for the grammar to reject', () => {
     expect(stripCollateClauses('a = ? COLLATE')).toBe('a = ? COLLATE');
     expect(stripCollateClauses('a = ? COLLATE 5')).toBe('a = ? COLLATE 5');
+  });
+});
+
+describe('FTS5 MATCH operator (card an-fts5-match-operator-does-not-parse-under-sqlite)', () => {
+  it('parses `<fts table> MATCH ?` under sqlite and records the table', () => {
+    const r = sql('SELECT f.id FROM docs_fts f WHERE docs_fts MATCH ?');
+    expect(r.ok).toBe(true);
+    if (r.ok) {
+      expect(extractTableNames(r.ast)).toEqual(['docs_fts']);
+      expect(whereFacts(r.ast).hasWhere).toBe(true);
+      expect(whereFacts(r.ast).whereIsTautology).toBe(false);
+    }
+  });
+
+  it('parses the field statement shape (join + MATCH + bm25 order)', () => {
+    const r = sql(
+      'SELECT s.id FROM strategies_fts f JOIN hero_strategies s ON s.rowid = f.rowid ' +
+        'WHERE strategies_fts MATCH ? AND s.removed_at IS NULL ORDER BY bm25(strategies_fts) LIMIT 50',
+    );
+    expect(r.ok).toBe(true);
+    if (r.ok) expect(extractTableNames(r.ast).sort()).toEqual(['hero_strategies', 'strategies_fts']);
+  });
+
+  it('parses a column-scoped and a NOT MATCH', () => {
+    expect(sql("SELECT * FROM t WHERE title MATCH 'x' AND a = 1").ok).toBe(true);
+    expect(sql('SELECT * FROM t WHERE t NOT MATCH ?').ok).toBe(true);
+  });
+
+  it('keeps the original error when the rewritten retry also fails', () => {
+    const r = sql('SELECT * FROM t WHERE t MATCH ? ORDER BY');
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(r.reason).toMatch(/"M" found/);
+  });
+
+  it('never rewrites outside sqlite', () => {
+    const r = parseSql('SELECT * FROM t WHERE t MATCH ?', 'mysql');
+    expect(r.ok).toBe(false);
+  });
+
+  it('rewrites only the bare keyword, not strings, quoted identifiers or longer words', () => {
+    expect(rewriteMatchOperator(`SELECT "match", matches FROM t WHERE x MATCH 'match'`)).toBe(
+      `SELECT "match", matches FROM t WHERE x LIKE 'match'`,
+    );
+    // A five-character literal is not the keyword.
+    expect(rewriteMatchOperator(`SELECT 'abc', \`x''y\` FROM t WHERE a.match = 'it''s' AND x MATCH ?`)).toBe(
+      `SELECT 'abc', \`x''y\` FROM t WHERE a.match = 'it''s' AND x LIKE ?`,
+    );
+  });
+
+  it('parses a statement carrying both COLLATE on a placeholder and MATCH', () => {
+    const r = sql('SELECT f.id FROM docs_fts f JOIN users u ON u.id = f.rowid WHERE docs_fts MATCH ? AND u.nickname = ? COLLATE NOCASE');
+    expect(r.ok).toBe(true);
+    if (r.ok) expect(extractTableNames(r.ast).sort()).toEqual(['docs_fts', 'users']);
   });
 });

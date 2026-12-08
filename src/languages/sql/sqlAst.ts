@@ -799,7 +799,7 @@ function scanCollationNamePart(sql: string, i: number): number {
  * reads (no consumer reads the AST's `collate` node).
  *
  * It is applied only as a retry after the grammar rejected the statement (see
- * {@link astifyWithCollateRetry}): node-sql-parser 5.4.0's sqlite and postgresql
+ * {@link astifyWithRetry}): node-sql-parser 5.4.0's sqlite and postgresql
  * grammars attach `COLLATE` only to a column reference, a string literal, an
  * ORDER BY item or a column definition — never to a bound parameter (`?`, `:n`,
  * `$1`) or a function call — so `WHERE name = ? COLLATE NOCASE` (valid SQLite /
@@ -850,24 +850,67 @@ export function stripCollateClauses(sql: string): string {
 }
 
 /**
- * `parser.astify`, retried once with {@link stripCollateClauses} when the grammar
- * rejects a statement that carries a `COLLATE` clause. A statement that parses
- * as written is never rewritten (its AST is byte-identical to before), and when
- * the stripped retry also fails the *original* error is rethrown — so a failure
- * with any other cause (an `ON CONFLICT … DO UPDATE`, a `::` cast) is reported
- * exactly as before, never masked by the retry.
+ * Rewrite every top-level SQLite `MATCH` operator (outside string literals and
+ * quoted identifiers) to `LIKE`, keeping an optional preceding `NOT`.
+ *
+ * Why this is lossless for every fact this module reads: `expr [NOT] MATCH expr`
+ * is SQLite's full-text-search operator (FTS5 / D1: `WHERE docs_fts MATCH ?`).
+ * SQLite parses `MATCH` exactly where it parses `LIKE` / `GLOB` / `REGEXP` — the
+ * same binary-operator position, the same precedence — so swapping the keyword
+ * leaves both operands (the FTS table or column on the left, the query on the
+ * right) and every relation, column, write target, predicate-presence and limit
+ * fact intact. Only the operator's name differs; no consumer here reads it as
+ * `MATCH` or `LIKE` (the tautology check reads only `AND` and `=`).
+ *
+ * It is applied only as a retry after the sqlite grammar rejected the statement
+ * (see {@link astifyWithRetry}): node-sql-parser 5.4.0's sqlite grammar has no
+ * `MATCH` binary operator at all.
+ * @param sql The (already comment-stripped) SQL text.
+ * @returns The SQL with each `MATCH` keyword replaced by `LIKE`.
  */
-function astifyWithCollateRetry(text: string, dialect: Dialect): AstifyResult {
+export function rewriteMatchOperator(sql: string): string {
+  // A quoted span is consumed whole (and returned as-is), so a `match` inside a
+  // string literal or quoted identifier never reaches the keyword alternative.
+  return sql.replace(QUOTED_SPAN_OR_MATCH_KEYWORD, (token) => (/^match$/i.test(token) ? 'LIKE' : token));
+}
+
+/** A `'…'` / `"…"` / `` `…` `` span (doubled-quote escapes), or a bare `MATCH`
+ *  keyword not part of a longer identifier or a qualified name. A quoted span
+ *  always starts with its quote character, so only the keyword alternative
+ *  yields a bare `match` token. */
+const QUOTED_SPAN_OR_MATCH_KEYWORD =
+  /'(?:[^']|'')*'|"(?:[^"]|"")*"|`(?:[^`]|``)*`|(?<![A-Za-z0-9_$.])match(?![A-Za-z0-9_$])/gi;
+
+/**
+ * `parser.astify`, retried when the grammar rejects a statement that carries a
+ * construct this module rewrites losslessly: its `COLLATE <name>` clauses removed
+ * ({@link stripCollateClauses}), and — under sqlite only — its FTS `MATCH`
+ * operators read as `LIKE` ({@link rewriteMatchOperator}). Each rewrite is tried
+ * alone, then both together, so a statement carrying both still parses. A
+ * statement that parses as written is never rewritten (its AST is byte-identical
+ * to before), and when every retry also fails the *original* error is rethrown —
+ * so a failure with any other cause (an `ON CONFLICT … DO UPDATE`, a `::` cast)
+ * is reported exactly as before, never masked by a retry. Infix `MATCH` is
+ * SQLite-only (MySQL's `MATCH (…) AGAINST (…)` is a different construct), so
+ * other dialects never get the `MATCH` rewrite.
+ */
+function astifyWithRetry(text: string, dialect: Dialect): AstifyResult {
   try {
     return parser.astify(text, { database: dialect });
   } catch (error) {
     const stripped = stripCollateClauses(text);
-    if (stripped === text) throw error;
-    try {
-      return parser.astify(stripped, { database: dialect });
-    } catch {
-      throw error;
+    const rewrite = dialect === 'sqlite' ? rewriteMatchOperator : (t: string) => t;
+    const candidates = [stripped, rewrite(text), rewrite(stripped)].filter(
+      (c, i, all) => c !== text && all.indexOf(c) === i,
+    );
+    for (const candidate of candidates) {
+      try {
+        return parser.astify(candidate, { database: dialect });
+      } catch {
+        // try the next rewrite; the original error is the one reported
+      }
     }
+    throw error;
   }
 }
 
@@ -876,7 +919,7 @@ function parseSingleStatement(text: string, dialect: Dialect): SqlParseResult {
   const { text: toParse, truncated } = truncateConflictClause(text);
   let astified: AstifyResult;
   try {
-    astified = astifyWithCollateRetry(toParse, dialect);
+    astified = astifyWithRetry(toParse, dialect);
   } catch (error) {
     return { ok: false, reason: error instanceof Error ? error.message : String(error) };
   }
@@ -911,7 +954,9 @@ function parseSingleStatement(text: string, dialect: Dialect): SqlParseResult {
  * parsed individually; (c) a standalone transaction-control statement is
  * recognized as SQL with no facts; (d) a statement the grammar rejects is
  * retried once with its `COLLATE <name>` clauses removed (see
- * {@link stripCollateClauses}), keeping the original error if that also fails.
+ * {@link stripCollateClauses}) and, under sqlite, its FTS `MATCH` operators
+ * read as `LIKE` (see {@link rewriteMatchOperator}), alone and together, keeping
+ * the original error if every retry fails.
  * Anything still failing after those is a genuine `cannot-fire` (e.g. a Postgres
  * `::` cast).
  *
@@ -1124,7 +1169,7 @@ export function parseSqlProgram(text: string, dialect: Dialect): SqlProgramResul
   const normalized = applyDeclaredNormalizations(trimmed, dialect);
   let astified: AstifyResult;
   try {
-    astified = astifyWithCollateRetry(normalized, dialect);
+    astified = astifyWithRetry(normalized, dialect);
   } catch (error) {
     return { ok: false, reason: error instanceof Error ? error.message : String(error) };
   }
