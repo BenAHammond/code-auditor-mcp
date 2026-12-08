@@ -198,7 +198,11 @@ fi
 echo ""
 echo "Checking code-audit changed (tests full optional-dep chain)..."
 mkdir -p fixtures
-echo 'function add(a: number, b: number): number { return a + b; }' > fixtures/test.ts
+# The fixture must be finding-free so exit 0 proves the chain loaded: `add` is
+# exported, because a private, uncalled function is a genuine orphaned-nodes
+# finding (exit 2). It used to pass unexported only because the dependency
+# graph dropped every path containing the substring "test".
+echo 'export function add(a: number, b: number): number { return a + b; }' > fixtures/test.ts
 CHANGED_OUT=""
 CHANGED_RC=0
 # Capture the exit code inside an `if` so a non-zero exit (the blocked-install
@@ -280,7 +284,8 @@ cd "$BLOCKED_DIR"
 npm init -y --silent 2>/dev/null
 npm install "$TARBALL_PATH" --no-save --ignore-scripts >/dev/null 2>&1
 mkdir -p fixtures
-echo 'function add(a: number, b: number): number { return a + b; }' > fixtures/test.ts
+# Exported for the same reason as Guard 5's fixture (finding-free → exit 0).
+echo 'export function add(a: number, b: number): number { return a + b; }' > fixtures/test.ts
 BLOCKED_RC=0
 if BLOCKED_OUT=$(XDG_CACHE_HOME="$SCRATCH/cache" node node_modules/code-auditor-mcp/dist/cli.js changed --json --fail-on-zero-files fixtures/test.ts 2>&1); then
   BLOCKED_RC=0

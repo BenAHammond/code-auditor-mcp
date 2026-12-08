@@ -41,7 +41,7 @@ describe('DependencyGraphBuilder.countStronglyConnectedComponents (Tarjan)', () 
     ];
     const references = [ref('a', 'b'), ref('b', 'a')];
 
-    const builder = new DependencyGraphBuilder({ includeTestFiles: false });
+    const builder = new DependencyGraphBuilder();
     const graph = await builder.buildGraph(entities, references);
 
     expect(graph.metrics.stronglyConnectedComponents).toBe(2);
@@ -51,7 +51,7 @@ describe('DependencyGraphBuilder.countStronglyConnectedComponents (Tarjan)', () 
     const entities = [entity('a', 'alpha'), entity('b', 'beta'), entity('c', 'gamma')];
     const references = [ref('a', 'b'), ref('b', 'c')];
 
-    const builder = new DependencyGraphBuilder({ includeTestFiles: false });
+    const builder = new DependencyGraphBuilder();
     const graph = await builder.buildGraph(entities, references);
 
     expect(graph.metrics.stronglyConnectedComponents).toBe(3);
@@ -71,7 +71,7 @@ describe('DependencyGraphBuilder orphan detection', () => {
     ];
     const references = [ref('a', 'b')];
 
-    const builder = new DependencyGraphBuilder({ includeTestFiles: false });
+    const builder = new DependencyGraphBuilder();
     const graph = await builder.buildGraph(entities, references);
     const health = await builder.analyzeDependencyHealth(graph);
 
@@ -106,7 +106,7 @@ describe('DependencyGraphBuilder orphan detection', () => {
     ];
     const references = [ref('fn', 'b')];
 
-    const builder = new DependencyGraphBuilder({ includeTestFiles: false });
+    const builder = new DependencyGraphBuilder();
     const graph = await builder.buildGraph(entities, references);
     const health = await builder.analyzeDependencyHealth(graph);
 
@@ -126,7 +126,7 @@ describe('DependencyGraphBuilder orphan detection', () => {
     ];
     const references = [ref('fn', 'method')];
 
-    const builder = new DependencyGraphBuilder({ includeTestFiles: false });
+    const builder = new DependencyGraphBuilder();
     const graph = await builder.buildGraph(entities, references);
     const health = await builder.analyzeDependencyHealth(graph);
 
@@ -145,7 +145,7 @@ describe('DependencyGraphBuilder orphan detection', () => {
     ];
     const references: CrossReference[] = [];
 
-    const builder = new DependencyGraphBuilder({ includeTestFiles: false });
+    const builder = new DependencyGraphBuilder();
     const graph = await builder.buildGraph(entities, references);
     const health = await builder.analyzeDependencyHealth(graph);
 
@@ -162,14 +162,14 @@ describe('DependencyGraphBuilder orphan detection — inbound edges only', () =>
       entity('dc', 'deadCaller', { visibility: 'private' }),
     ];
     const references = [ref('main', 'h'), ref('dc', 'h')];
-    const builder = new DependencyGraphBuilder({ includeTestFiles: false });
+    const builder = new DependencyGraphBuilder();
     const health = await builder.analyzeDependencyHealth(await builder.buildGraph(entities, references));
     expect(health.issues.find(i => i.type === 'orphaned-nodes')?.affectedNodes ?? []).toEqual(['dc']);
   });
 
   it('does not count a self-edge (recursion) as a caller', async () => {
     const entities = [entity('r', 'recur', { visibility: 'private' })];
-    const builder = new DependencyGraphBuilder({ includeTestFiles: false });
+    const builder = new DependencyGraphBuilder();
     const health = await builder.analyzeDependencyHealth(await builder.buildGraph(entities, [ref('r', 'r')]));
     expect(health.issues.find(i => i.type === 'orphaned-nodes')?.affectedNodes ?? []).toEqual(['r']);
   });
@@ -186,7 +186,7 @@ describe('DependencyGraphBuilder rendered finding data (Spec 44 render)', () => 
     ];
     const references = [ref('a', 'b'), ref('b', 'a'), ref('c', 'd'), ref('d', 'c')];
 
-    const builder = new DependencyGraphBuilder({ includeTestFiles: false });
+    const builder = new DependencyGraphBuilder();
     const graph = await builder.buildGraph(entities, references);
     const health = await builder.analyzeDependencyHealth(graph);
 
@@ -212,7 +212,7 @@ describe('DependencyGraphBuilder rendered finding data (Spec 44 render)', () => 
       ...Array.from({ length: 11 }, (_, i) => ref(`s${i}`, `s${i + 1}`)),
     ];
 
-    const builder = new DependencyGraphBuilder({ includeTestFiles: false });
+    const builder = new DependencyGraphBuilder();
     const graph = await builder.buildGraph(entities, references);
     const health = await builder.analyzeDependencyHealth(graph);
 
@@ -240,7 +240,7 @@ describe('DependencyGraphBuilder.createEdges — invalid reference endpoints', (
       ref('phantom', 'b'),  // source not a node
     ];
 
-    const builder = new DependencyGraphBuilder({ includeTestFiles: false });
+    const builder = new DependencyGraphBuilder();
     const graph = await builder.buildGraph(entities, references);
 
     expect(graph.edges.map(e => `${e.from}->${e.to}`)).toEqual(['a->b']);
@@ -261,7 +261,7 @@ describe('DependencyGraphBuilder SCC — a singleton child beside a cycle', () =
     ];
     const references = [ref('alpha', 'beta'), ref('alpha', 'gamma'), ref('gamma', 'alpha')];
 
-    const builder = new DependencyGraphBuilder({ includeTestFiles: false });
+    const builder = new DependencyGraphBuilder();
     const graph = await builder.buildGraph(entities, references);
 
     expect(graph.metrics.stronglyConnectedComponents).toBe(2);
@@ -280,7 +280,7 @@ describe('DependencyGraphBuilder tight-coupling', () => {
     ];
     const references = [ref('a1', 'b1'), ref('a1', 'b2'), ref('b1', 'a1'), ref('b2', 'a2')];
 
-    const builder = new DependencyGraphBuilder({ includeTestFiles: false });
+    const builder = new DependencyGraphBuilder();
     const graph = await builder.buildGraph(entities, references);
     const health = await builder.analyzeDependencyHealth(graph);
 
@@ -301,7 +301,7 @@ describe('DependencyGraphBuilder tight-coupling', () => {
     ];
     const references = [ref('a', 'b'), ref('b', 'c'), ref('c', 'a')];
 
-    const builder = new DependencyGraphBuilder({ includeTestFiles: false });
+    const builder = new DependencyGraphBuilder();
     const graph = await builder.buildGraph(entities, references);
     const health = await builder.analyzeDependencyHealth(graph);
 
@@ -319,7 +319,7 @@ describe('DependencyGraphBuilder tight-coupling', () => {
     ];
     const references = [ref('a', 'c'), ref('c', 'a')];
 
-    const builder = new DependencyGraphBuilder({ includeTestFiles: false });
+    const builder = new DependencyGraphBuilder();
     const graph = await builder.buildGraph(entities, references);
     const health = await builder.analyzeDependencyHealth(graph);
 
@@ -338,7 +338,7 @@ describe('DependencyGraphBuilder tight-coupling', () => {
     ];
     const references = [ref('a1', 'db'), ref('a2', 'db'), ref('a3', 'db')];
 
-    const builder = new DependencyGraphBuilder({ includeTestFiles: false });
+    const builder = new DependencyGraphBuilder();
     const graph = await builder.buildGraph(entities, references);
     const health = await builder.analyzeDependencyHealth(graph);
 
@@ -354,7 +354,7 @@ describe('DependencyGraphBuilder cycle path — cycle not at the DFS root', () =
     const entities = [entity('a', 'alpha'), entity('b', 'beta'), entity('c', 'gamma')];
     const references = [ref('a', 'b'), ref('b', 'c'), ref('c', 'b')];
 
-    const builder = new DependencyGraphBuilder({ includeTestFiles: false });
+    const builder = new DependencyGraphBuilder();
     const graph = await builder.buildGraph(entities, references);
     const health = await builder.analyzeDependencyHealth(graph);
 
@@ -374,7 +374,7 @@ describe('DependencyGraphBuilder circular-dependency — same-file recursion vs 
     ];
     const references = [ref('a', 'b'), ref('b', 'a')];
 
-    const builder = new DependencyGraphBuilder({ includeTestFiles: false });
+    const builder = new DependencyGraphBuilder();
     const graph = await builder.buildGraph(entities, references);
     const health = await builder.analyzeDependencyHealth(graph);
 
@@ -391,7 +391,7 @@ describe('DependencyGraphBuilder circular-dependency — same-file recursion vs 
     ];
     const references = [ref('a', 'b'), ref('b', 'a')];
 
-    const builder = new DependencyGraphBuilder({ includeTestFiles: false });
+    const builder = new DependencyGraphBuilder();
     const graph = await builder.buildGraph(entities, references);
     const health = await builder.analyzeDependencyHealth(graph);
 
@@ -410,7 +410,7 @@ describe('DependencyGraphBuilder orphan — metadata.isExported', () => {
     ];
     const references: CrossReference[] = [];
 
-    const builder = new DependencyGraphBuilder({ includeTestFiles: false });
+    const builder = new DependencyGraphBuilder();
     const graph = await builder.buildGraph(entities, references);
     const health = await builder.analyzeDependencyHealth(graph);
 
@@ -419,20 +419,29 @@ describe('DependencyGraphBuilder orphan — metadata.isExported', () => {
   });
 });
 
-describe('DependencyGraphBuilder test-file filtering', () => {
-  it('excludes test files by default and includes them when opted in', async () => {
+// ---------------------------------------------------------------------------
+// The graph has no built-in test-file rule. Which files are left out is the
+// project configuration's call alone (`excludePaths`, at file discovery); every
+// entity the graph is handed is in it, whatever its name or location.
+// ---------------------------------------------------------------------------
+
+describe('DependencyGraphBuilder — no built-in test-file rule', () => {
+  it.each([
+    ['src/inspect.ts', 'src/a.spec.ts'],
+    ['/home/u/latest/proj/src/inspect.ts', '/home/u/latest/proj/src/attestation.ts'],
+    ['src/alpha.test.ts', 'src/__tests__/beta.ts'],
+    ['test/alpha.ts', 'pkg/beta_test.go'],
+  ])('keeps %s and %s in the graph and reports their cycle', async (fileA, fileB) => {
     const entities = [
-      entity('a', 'alpha', { file: 'src/alpha.test.ts' }),
-      entity('b', 'beta', { file: 'src/beta.ts' }),
+      entity('i', 'inspect', { file: fileA }),
+      entity('a', 'attest', { file: fileB }),
     ];
-    const references = [ref('a', 'b')];
-
-    const exclude = new DependencyGraphBuilder({ includeTestFiles: false });
-    const g1 = await exclude.buildGraph(entities, references);
-    expect(g1.nodes.map(n => n.name)).toEqual(['beta']);
-
-    const include = new DependencyGraphBuilder({ includeTestFiles: true });
-    const g2 = await include.buildGraph(entities, references);
-    expect(g2.nodes.map(n => n.name).sort()).toEqual(['alpha', 'beta']);
+    const builder = new DependencyGraphBuilder();
+    const graph = await builder.buildGraph(entities, [ref('i', 'a'), ref('a', 'i')]);
+    expect(graph.nodes.map(n => n.name).sort()).toEqual(['attest', 'inspect']);
+    const health = await builder.analyzeDependencyHealth(graph);
+    const cycle = health.issues.find(i => i.type === 'circular-dependency');
+    expect(cycle).toBeDefined();
+    expect(cycle!.affectedNodes.slice().sort()).toEqual(['a', 'i']);
   });
 });

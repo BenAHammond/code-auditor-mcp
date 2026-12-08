@@ -178,7 +178,7 @@ interface GraphResult {
 /** Build the dependency graph and its health analysis over the entity fact. */
 async function computeGraph(rawEntities: Entity[], projectRoot = ''): Promise<GraphResult> {
   const entities = withLuaModuleNames(rawEntities, projectRoot);
-  const builder = new DependencyGraphBuilder({ includeTestFiles: false });
+  const builder = new DependencyGraphBuilder();
   const references = buildReferences(entities, projectRoot);
   const graph = await builder.buildGraph(entities as unknown as CrossLanguageEntity[], references);
   const health = await builder.analyzeDependencyHealth(graph);

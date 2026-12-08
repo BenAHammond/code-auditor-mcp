@@ -5,8 +5,8 @@
  *
  * Fixture sources: test-fixtures/lua/graph (Prices.lua, Value.lua and
  * Logic/Method.lua copied unchanged from BenAHammond/mobster@017f25b; Report.lua),
- * read here and given synthetic `/p/...` paths. The real paths sit under
- * `test-fixtures/`, which the graph builder's test-file filter drops.
+ * read here and given synthetic `/p/...` paths, so the fixture's on-disk
+ * location plays no part in the reading.
  */
 import { describe, it, expect, beforeAll } from 'vitest';
 import { readFileSync } from 'node:fs';

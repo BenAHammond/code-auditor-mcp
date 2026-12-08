@@ -18,7 +18,6 @@ export interface GraphBuilderOptions {
   includeExternalDependencies?: boolean;
   maxDepth?: number;
   excludeLanguages?: string[];
-  includeTestFiles?: boolean;
   clusterByPackage?: boolean;
 }
 
@@ -36,7 +35,6 @@ class DependencyGraphBuilderCore {
       includeInternalDependencies: true,
       includeExternalDependencies: true,
       maxDepth: 10,
-      includeTestFiles: false,
       clusterByPackage: true,
       ...options
     };
@@ -422,20 +420,6 @@ class DependencyGraphBuilderCore {
       return 'This is a complex cycle - consider major refactoring to break it down into smaller modules';
     }
   }
-
-  /**
-   * Check if a file is a test file
-   */
-  protected isTestFile(filePath: string): boolean {
-    return filePath.includes('test') ||
-           filePath.includes('spec') ||
-           filePath.includes('__tests__') ||
-           filePath.endsWith('.test.ts') ||
-           filePath.endsWith('.test.js') ||
-           filePath.endsWith('.spec.ts') ||
-           filePath.endsWith('.spec.js') ||
-           filePath.endsWith('_test.go');
-  }
 }
 
 // ---------------------------------------------------------------------------
@@ -456,12 +440,11 @@ class DependencyGraphBuilderTraversal extends DependencyGraphBuilderCore {
       );
     }
 
-    // Filter test files
-    if (!this.options.includeTestFiles) {
-      filtered = filtered.filter(entity =>
-        !this.isTestFile(entity.file)
-      );
-    }
+    // No test-file filter here, by design: which files enter the graph is the
+    // project configuration's call alone (`.codeauditor.json` `excludePaths`,
+    // applied at file discovery — its defaults list the test globs). A
+    // built-in name rule would silently drop files customers cannot see or
+    // change (e.g. `inspect.ts`, `attestation.ts`, anything under `latest/`).
 
     return filtered;
   }
