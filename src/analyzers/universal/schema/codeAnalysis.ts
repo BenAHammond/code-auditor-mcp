@@ -1313,6 +1313,20 @@ export function getFirstIdentifierArgument(node: ASTNode, adapter: LanguageAdapt
 }
 
 /**
+ * The first argument of a call expression (punctuation and comments skipped),
+ * or null when it has none.
+ *
+ * @param node The call_expression node.
+ * @param adapter The language adapter for the file's syntax.
+ * @returns The first argument node, or null.
+ */
+function firstCallArgument(node: ASTNode, adapter: LanguageAdapter): ASTNode | null {
+  const args = adapter.getChildren(node).find((c) => c.type === 'arguments');
+  if (!args) return null;
+  return adapter.getChildren(args).find((c) => c.type !== '(' && c.type !== ')' && c.type !== ',' && c.type !== 'comment') ?? null;
+}
+
+/**
  * Strip surrounding quotes/backticks from a string/template literal's raw text.
  * Returns null when the text is not a string literal (e.g. a call result or
  * binary expression), which is how unresolvable SQL is distinguished.
@@ -1522,6 +1536,18 @@ function readCallSqlArgument(
   adapter: LanguageAdapter,
   sourceCode: string,
 ): ResolvedQuerySql {
+  // An inline conditional (`db.prepare(c ? "SELECT … t1" : "SELECT … t2")`)
+  // holds one of its branches: all literal, each is SQL to read; any other
+  // branch leaves the value unreadable, reported naming the argument — never
+  // dropped as if the call sent no SQL.
+  const first = firstCallArgument(callNode, adapter);
+  if (first && unwrapExpression(first, adapter).type === 'ternary_expression') {
+    const branches = conditionalLiteralTexts(first, adapter, sourceCode);
+    if (branches) return { sqlText: branches[0], unresolved: null, sqlTexts: branches };
+    const identifier = compactArgumentText(adapter.getNodeText(first, sourceCode));
+    return { sqlText: null, unresolved: { identifier, location: getCallLocation(callNode) } };
+  }
+
   // Direct string/template argument — the common, fully-static path. This runs
   // for every DB-call method (node-sqlite3 `db.all(sql)` / `db.run(sql)` pass
   // SQL as a literal, not just `prepare`/`exec`).

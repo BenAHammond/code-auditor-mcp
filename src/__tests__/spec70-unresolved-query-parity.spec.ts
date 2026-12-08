@@ -410,6 +410,20 @@ export function sibling() {
     expect(actual).toBe(expected);
     expect(JSON.parse(actual)).toEqual([['sql', 8, 32], ['sql', 9, 32]]);
   });
+  it('an inline conditional SQL argument is read when every branch is a literal and reported otherwise, on either side', () => {
+    const { expected, actual } = both(
+      `import Database from 'better-sqlite3';
+const db = new Database(':memory:');
+export function flow(c: boolean, parts: string[], x: number) {
+  db.prepare(c ? 'SELECT a FROM t1' : 'SELECT a FROM t2').bind(x).all();
+  db.prepare((c ? 'SELECT a FROM t3' : parts.join(' '))).bind(x).all();
+}
+`,
+      'sqlite',
+    );
+    expect(actual).toBe(expected);
+    expect(JSON.parse(actual)).toEqual([["(c ? 'SELECT a FROM t3' : parts.join(' '))", 5, 3]]);
+  });
   it('a parameter forwarded into a wrapper\'s SQL parameter is a pass-through, checked at the outer caller, on either side', () => {
     const { expected, actual } = both(
       `async function refused(db: { url: string }, sql: string) {
