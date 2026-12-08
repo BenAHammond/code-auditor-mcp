@@ -30,7 +30,6 @@ export const DEFAULT_SCHEMA_CONFIG: SchemaAnalyzerConfig = {
   validateQueryPatterns: true,
   reportUnresolvedQueries: true,
   maxQueriesPerFunction: 5,
-  skipTestFiles: true,
   requiredSchemas: [],
   schemas: [],
   validateJsonSchemas: true,

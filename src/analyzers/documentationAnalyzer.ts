@@ -88,8 +88,11 @@ export const DEFAULT_DOCUMENTATION_CONFIG: DocumentationAnalyzerConfig = {
   requireReturnDocs: true,
   minDescriptionLength: 10,
   checkExportedOnly: false,
+  // No test-file patterns (the bare `test`/`spec` substrings also swept
+  // `latest.ts` and `inspect.ts`): the files reaching this analyzer were
+  // already filtered by `excludePaths`, the one place tests are decided.
   exemptPatterns: [
-    'test', 'spec', '\\.d\\.ts$', 'mock', 'fixture'
+    '\\.d\\.ts$', 'mock', 'fixture'
   ]
 };
 

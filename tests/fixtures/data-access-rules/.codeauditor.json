@@ -7,8 +7,7 @@
       "orgFilterTables": [
         "projects",
         "users"
-      ],
-      "skipTestFiles": false
+      ]
     }
   }
 }

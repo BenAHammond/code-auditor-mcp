@@ -3,8 +3,6 @@
   "databaseType": "sqlite",
   "rules": {},
   "analyzerConfigs": {
-    "data-access": {
-      "skipTestFiles": false
-    }
+    "data-access": {}
   }
 }

@@ -40,7 +40,6 @@ import {
   hasOrganizationFilter,
   type OrgFilterConfig,
 } from '../../analyzers/orgFilterTiers.js';
-import { isTestOrSpecPath } from '../../languages/testConventions.js';
 
 /** The shared declaration for the data-access rules in this slice. The
  *  Node extraction is adapter-agnostic (`findNodes` + provenance), so the same
@@ -269,12 +268,6 @@ const unfilteredQuery: RuleDefinition<MissingOrgFilterNeeds> = {
     const joinedTableCount = num(ctx.thresholds, 'joinedTableCount', 4);
 
     for (const call of ctx.facts['data-access-calls']) {
-      // Spec 55 R3 — the query-shape rules skip test/spec files. The rule reads
-      // `skipTestFiles` as a threshold (default true); §10 disposition: whether
-      // this stays a per-rule scope or moves to the directory scope of §13.1.
-      const skipTest = ctx.thresholds.skipTestFiles !== false && isTestOrSpecPath(call.file);
-      if (skipTest) continue;
-
       // Spec 55 R5 — reproduce the old `analyzeQuery` priority: `complex-query`
       // ('high', tables > joinedTableCount) wins over `unfiltered-query`
       // ('medium'). A join-heavy unfiltered write is one finding, not two.
@@ -546,14 +539,7 @@ const loopQuery: RuleDefinition<LoopQueryNeeds> = {
   samples: META['loop-query'].samples,
   analyze(ctx): Finding[] {
     const out: Finding[] = [];
-    // Spec 55 R3 — loop-query is a query-shape rule and must never fire on test
-    // files. The legacy `analyzeWithFacts` skipped it via `skipTestRules`; the
-    // sibling data-access rules skip via `ctx.thresholds.skipTestFiles`, and this
-    // rule must too (else `runLoopQueriesSlice` fires on *.test.ts where legacy
-    // did not). `skipTestFiles: false` re-enables (spec-52 fixtures under __tests__).
-    const skipTest = ctx.thresholds.skipTestFiles !== false;
     for (const q of ctx.facts['loop-queries']) {
-      if (skipTest && isTestOrSpecPath(q.file)) continue;
       const depthMsg = q.depth > 1 ? ` (nested ${q.depth} levels deep)` : '';
       out.push({
         ruleId: 'loop-query',

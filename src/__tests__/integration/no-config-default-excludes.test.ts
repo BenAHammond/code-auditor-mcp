@@ -94,7 +94,7 @@ describe('no config file — the audit applies the defaults print-config reports
     const testEntry = pruned.find((f) => f.filePath === testFile);
     expect(testEntry, `app.test.ts should be pruned; pruned=${JSON.stringify(pruned)}`).toBeDefined();
     const excludingGlob = testEntry!.rule!;
-    expect(excludingGlob).toBe(resolve(projectRoot, '**/*.test.{ts,tsx,js,jsx}'));
+    expect(excludingGlob).toBe(resolve(projectRoot, '**/*.test.{ts,tsx,js,jsx,mts,cts,mjs,cjs}'));
     expect(pruned.some((f) => f.filePath === pageFile)).toBe(false);
 
     // A tsd type test (`*.test-d.ts`) is dropped by its own default glob.

@@ -16,7 +16,7 @@ import { collectLuaFunctions } from './luaSyntax.js';
 import { parseTocFileList, readLuaModule, readTocLoadedFiles, resolveLuaModuleEdges, resolveLuaRequire } from './luaModules.js';
 import { getRawNode } from '../tree-sitter/rawNode.js';
 import { extractFileImports } from '../../phase/fileImports.js';
-import { computeReachability, isTestFile } from '../../phase/reachability.js';
+import { computeReachability } from '../../phase/reachability.js';
 import { luaFunctionIndexFacts } from '../../pipelineAdapters.js';
 import { extractFunctionsFromSource } from '../../functionScanner.js';
 import type { AST } from '../types.js';
@@ -100,11 +100,6 @@ describe('what a chunk exposes (the unreferenced-module candidate set)', () => {
     expect((await moduleOf('local T = {}\nfunction T.f() end\nT.x = 1\nlocal function g() end\ng()')).reading.exposes).toBe(false);
   });
 
-  it('busted spec files are tests', () => {
-    expect(isTestFile('/p/spec/store_spec.lua')).toBe(true);
-    expect(isTestFile('/p/foo_test.lua')).toBe(true);
-    expect(isTestFile('/p/Logic/Store.lua')).toBe(false);
-  });
 });
 
 describe('.toc — the files a WoW addon loads', () => {

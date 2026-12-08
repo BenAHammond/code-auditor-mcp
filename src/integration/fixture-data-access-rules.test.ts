@@ -10,9 +10,9 @@
  * Spec 55 R5 — `unfiltered-query` now fires on an unfiltered *write* (DELETE/
  * UPDATE with no WHERE/HAVING/LIMIT), not on an unfiltered read; `complex-query`
  * now fires on a genuinely join-heavy query (many tables), not on a subquery.
- * The fixture's `.codeauditor.json` sets `skipTestFiles: false` so the
- * query-shape rules (loop-query, unfiltered-query) still run against files
- * under `tests/` (Spec 55 R3 excludes them by default).
+ * The query-shape rules (loop-query, unfiltered-query) run against the files
+ * under `tests/` because no rule carries a test-file predicate: only
+ * `excludePaths` decides tests, and its defaults do not name `tests/`.
  *   rm -rf node_modules/.cache/code-auditor && node dist/cli.js audit --path <fixture> -f json -o <out>
  *
  * Total violations: 10

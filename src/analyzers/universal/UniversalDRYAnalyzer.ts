@@ -72,21 +72,11 @@ export const DEFAULT_DRY_CONFIG: DRYAnalyzerConfig = {
   // R3.2: floor raised from 5 → 15
   minLineThreshold: 15,
   similarityThreshold: 0.85,
-  // Test files and test directories are excluded by convention in any language:
-  // `.test.*`/`.spec.*` in TS/TSX/JS/JSX, plus `test/` and `tests/` directories.
-  // Expected-output fixtures and repeated setup are not production duplication,
-  // and a JS library (knex) names its tests `.js` under `test/`, which the
-  // earlier TS-only patterns missed (132 fixture-object findings). `__tests__/`
-  // is deliberately NOT excluded: this very repo keeps analyzable source
-  // fixtures under `__tests__/fixtures/`, and Jest's `__tests__` files are
-  // still `.test.*`/`.spec.*` named, so the filename patterns cover them.
-  excludePatterns: [
-    '**/*.test.ts', '**/*.spec.ts',
-    '**/*.test.tsx', '**/*.spec.tsx',
-    '**/*.test.js', '**/*.spec.js',
-    '**/*.test.jsx', '**/*.spec.jsx',
-    '**/test/**', '**/tests/**',
-  ],
+  // No built-in test-file patterns: which files are tests is decided once, by
+  // the top-level `excludePaths` (whose defaults carry the test runners'
+  // discovery globs). This key narrows DRY alone, and is empty unless a project
+  // sets it.
+  excludePatterns: [],
   // R4.1: sub-rules disabled by default
   checkImports: false,
   checkStrings: false,

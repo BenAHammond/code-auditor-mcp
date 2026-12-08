@@ -20,7 +20,6 @@
 
 import type { AstFile, GoSwitchFact } from './types.js';
 import { walkAST } from '../languages/adapterBridge.js';
-import { isTestFile } from '../languages/testConventions.js';
 
 /**
  * Extract every switch/type-switch statement from one parsed Go file.
@@ -29,7 +28,6 @@ import { isTestFile } from '../languages/testConventions.js';
  * @returns One `GoSwitchFact` per switch (case count, kind, line).
  */
 export function extractGoSwitches(file: AstFile): GoSwitchFact[] {
-  if (isTestFile('go', file.file)) return [];
   const out: GoSwitchFact[] = [];
   walkAST(file.ast.root, (node) => {
     let kind: GoSwitchFact['kind'];

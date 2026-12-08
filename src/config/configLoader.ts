@@ -535,6 +535,17 @@ const RENAMED_ANALYZER_KEYS: Record<string, string> = {
 };
 
 /**
+ * Analyzer keys that were removed in favour of a top-level key, with the
+ * guidance the rejection carries. `skipTestFiles` switched a compiled-in
+ * test-path list on or off per analyzer; test files are now decided by the
+ * top-level `excludePaths` alone.
+ */
+const REMOVED_ANALYZER_KEYS: Record<string, string> = {
+  skipTestFiles:
+    'was removed — test files are decided by the top-level "excludePaths" alone (its defaults list the test runners\' discovery globs; set it to include or exclude tests)',
+};
+
+/**
  * Render a key path for an error message, bracket-quoting segments that are not
  * plain identifiers: `analyzerConfigs`, `data-access`, `ormPatterns` →
  * `analyzerConfigs["data-access"].ormPatterns`.
@@ -634,8 +645,11 @@ function validateAnalyzerSubKeys(
       const fullSegments = [...segments, key];
       const fullPath = renderConfigKeyPath(['analyzerConfigs', ...fullSegments]);
       const target = RENAMED_ANALYZER_KEYS[fullSegments.join('.')];
+      const removed = REMOVED_ANALYZER_KEYS[key];
       errors.push(
-        target !== undefined
+        removed !== undefined
+          ? `${fullPath} ${removed}`
+          : target !== undefined
           ? `${fullPath} is not recognised — the live key is "${renderConfigKeyPath(['analyzerConfigs', ...target.split('.')])}"`
           : `${fullPath} is not recognised and has no live equivalent — remove it`,
       );

@@ -9,9 +9,9 @@
  * closure and again in every function whose text encloses it. The `query-sites`
  * producer fixes that by extracting each site once and attributing it to its
  * innermost enclosing function; the rule re-homes only the *classification* half:
- * group sites by enclosing-function coordinate, count, apply the test-file skip
- * (`skipTestFiles`, Spec 55 R3), the `maxQueriesPerFunction` ceiling, and the
- * finding construction. A site outside any function (top-level) carries a null
+ * group sites by enclosing-function coordinate, count, apply the
+ * `maxQueriesPerFunction` ceiling, and the finding construction. (No test-file
+ * skip: tests are decided by `excludePaths` alone.) A site outside any function (top-level) carries a null
  * coordinate and is never counted — matching the legacy walk, which only ever
  * examined functions.
  *
@@ -20,7 +20,6 @@
 
 import type { RuleDefinition, Finding, QuerySiteFact, ThresholdValues } from '../types.js';
 import { RULE_REGISTRY } from '../../analyzers/ruleRegistry.js';
-import { isTestOrSpecPath } from '../../languages/testConventions.js';
 
 const META = RULE_REGISTRY['too-many-queries'];
 
@@ -42,8 +41,6 @@ function functionLabel(site: QuerySiteFact): string {
 
 /** Re-homes `checkQueryPatterns` over the `query-sites` fact. */
 function detectTooManyQueries(facts: readonly QuerySiteFact[], thresholds: ThresholdValues): Finding[] {
-  // Spec 55 R3 — skip test files unless `skipTestFiles` is explicitly false.
-  const skipTest = thresholds['skipTestFiles'] !== false;
   // Resolve the ceiling once — the message must never print "undefined". Falls
   // back to DEFAULT_SCHEMA_CONFIG.maxQueriesPerFunction (5) when unset.
   const maxQueries = typeof thresholds['maxQueriesPerFunction'] === 'number'
@@ -56,7 +53,6 @@ function detectTooManyQueries(facts: readonly QuerySiteFact[], thresholds: Thres
   const byFunction = new Map<string, { label: string; file: string; line: number; column: number; count: number }>();
   for (const site of facts) {
     if (site.functionLine === null || site.functionColumn === null) continue; // top-level: not a function
-    if (skipTest && isTestOrSpecPath(site.file)) continue;
     const key = functionKey(site);
     let entry = byFunction.get(key);
     if (!entry) {

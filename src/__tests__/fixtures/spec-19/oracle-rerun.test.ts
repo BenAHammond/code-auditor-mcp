@@ -41,7 +41,6 @@ const ORACLE_SOLID_CONFIG: SOLIDAnalyzerConfig = {
   maxParametersPerMethod: 20,
   classMethodsThreshold: 5,
   classAggregateComplexity: 30,
-  skipTestFiles: false,
 };
 
 // ── DRY config: lower the line floor so the ~11-line API router methods ──
@@ -89,8 +88,8 @@ async function runDataAccessAnalyzer(filePath: string): Promise<{
   // Spec 55 R3 excludes test files by default; the oracle fixtures live under
   // __tests__ and are positive controls, so re-enable analysis on them.
   const [loop, data] = await Promise.all([
-    runLoopQueriesSlice([{ path: filePath, content: sourceCode }], { skipTestFiles: false }, null),
-    runDataAccessSlice([{ path: filePath, content: sourceCode }], { skipTestFiles: false }, null),
+    runLoopQueriesSlice([{ path: filePath, content: sourceCode }], {}, null),
+    runDataAccessSlice([{ path: filePath, content: sourceCode }], {}, null),
   ]);
 
   return {

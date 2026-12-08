@@ -37,7 +37,7 @@ async function loopQueryCount(fileName: string): Promise<number> {
   const sourceCode = await readFile(fixture(fileName), 'utf-8');
   // Spec 55 R3 excludes test files by default; these fixtures are positive
   // loop-query controls under __tests__, so re-enable analysis on them.
-  const fresh = await runLoopQueriesSlice([{ path: fixture(fileName), content: sourceCode }], { skipTestFiles: false }, 'sqlite');
+  const fresh = await runLoopQueriesSlice([{ path: fixture(fileName), content: sourceCode }], {}, 'sqlite');
   return fresh.filter((f) => f.ruleId === 'loop-query').length;
 }
 

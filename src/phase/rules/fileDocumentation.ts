@@ -12,7 +12,7 @@
  *
  * The three skip layers are reproduced exactly as the legacy `analyzeAST` +
  * `checkFileHeader` applied them, in order: the `exemptPatterns` name-based
- * skip (`.test.`/`.spec.`/`.d.ts`/`.tsx`/`mock`/`fixture`/…), then the
+ * skip (`.d.ts`/`.tsx`/`mock`/`fixture`/…), then the
  * `headerSkipGlobs` glob skip (index files, migrations, pages, configs, …),
  * then the `fileHeaders` on/off gate (default off — `fileHeaders` falls back to
  * the deprecated `requireFileDocs`). Only after all three pass does a header
@@ -59,8 +59,6 @@ const FILE_DOC_DEFAULTS: FileDocConfig = {
   requireFileDocs: true,
   headerSkipGlobs: [
     '**/index.{ts,tsx,js}',
-    '**/*.{test,spec}.*',
-    '**/__tests__/**',
     '**/migrations/**',
     '**/pages/**',
     '**/api/**',
@@ -69,13 +67,10 @@ const FILE_DOC_DEFAULTS: FileDocConfig = {
     '**/*.d.ts',
   ],
   exemptPatterns: [
-    '\\.test\\.',
-    '\\.spec\\.',
+    // No test-file patterns: tests are decided by `excludePaths` alone.
     '\\.d\\.ts$',
     'mock',
     'fixture',
-    '__tests__',
-    '/tests?/',
     '\\.tsx$',
     '\\.jsx$',
     '/(page|layout|loading|error|route|template|not-found|default|middleware)\\.(ts|tsx|js|jsx|mjs|cjs)$',

@@ -39,7 +39,6 @@ import type {
   GoPackageBindingFact,
 } from './types.js';
 import { isFunctionNodeType } from '../analyzers/universal/functionConcerns.js';
-import { isTestFile } from '../languages/testConventions.js';
 import { countSqlKeywordOccurrences } from '../analyzers/universal/schema/codeAnalysis.js';
 import { getRawNode } from '../languages/tree-sitter/rawNode.js';
 import type { ASTNode, LanguageAdapter } from '../languages/types.js';
@@ -101,17 +100,6 @@ function countNodeTypes(types: readonly string[]): (file: ParsedFile) => number 
     return astFile.adapter.findNodes(astFile.ast, {
       custom: (n) => types.includes(n.type),
     }).length;
-  };
-}
-
-/** Like {@link countNodeTypes}, but returns 0 for Go `*_test.go` files — the Go
- *  producers exempt test files, so a count that did not would record a false
- *  shortfall on every test file (expected > 0 against an intentionally empty
- *  emission). */
-function goNodeCount(types: readonly string[]): (file: ParsedFile) => number {
-  return (file) => {
-    if (isTestFile('go', file.file)) return 0;
-    return countNodeTypes(types)(file);
   };
 }
 
@@ -262,8 +250,7 @@ export const countStringLiterals = countNodeTypes(['string', 'template_string'])
 
 /** cross-language-entities — count the entity-declaring node types the
  *  cross-language extractor projects: TS/JS function/method/arrow/interface, and
- *  Go function + type_spec. Go test files are NOT exempted here (the
- *  cross-language entity extractor does not skip them). */
+ *  Go function + type_spec. */
 export const countCrossLanguageEntities = countNodeTypes([
   'function_declaration',
   'method_definition',
@@ -351,24 +338,23 @@ export const countBatchFunctions = countNodeTypes([
   'generator_function',
 ]);
 
-/** imports (Go) — count `import_spec` nodes, exempting `*_test.go`. */
-export const countGoImports = goNodeCount(['import_spec']);
+/** imports (Go) — count `import_spec` nodes. */
+export const countGoImports = countNodeTypes(['import_spec']);
 
-/** go-functions — count Go `function_declaration` + `method_declaration` nodes,
- *  exempting `*_test.go`. */
-export const countGoFunctions = goNodeCount(['function_declaration', 'method_declaration']);
+/** go-functions — count Go `function_declaration` + `method_declaration` nodes. */
+export const countGoFunctions = countNodeTypes(['function_declaration', 'method_declaration']);
 
-/** go-switches — count Go switch statements, exempting `*_test.go`. */
 /** lua-functions — count Lua `function_declaration` + `function_definition`
  *  nodes: every function the chunk defines, named or anonymous, which is
  *  exactly the set the producer emits. */
 export const countLuaFunctions = countNodeTypes(['function_declaration', 'function_definition']);
 
-export const countGoSwitches = goNodeCount(['expression_switch_statement', 'type_switch_statement']);
+/** go-switches — count Go switch statements. */
+export const countGoSwitches = countNodeTypes(['expression_switch_statement', 'type_switch_statement']);
 
 /** type-declarations — count Go `type_spec` nodes (one per declared struct /
- *  interface), exempting `*_test.go`. */
-export const countTypeDeclarations = goNodeCount(['type_spec']);
+ *  interface). */
+export const countTypeDeclarations = countNodeTypes(['type_spec']);
 
 /** go-package-bindings — count the *pre-dedup* package-scope binding
  *  declarations: top-level `function_declaration`/`method_declaration` with a
@@ -378,12 +364,10 @@ export const countTypeDeclarations = goNodeCount(['type_spec']);
  *  within a single valid Go file (package-scope names are unique per file), so it
  *  bounds the deduped `bindings.length` exactly. A raw node-type count would
  *  over-count (a `type_spec`/`var_spec` may nest inside a function body), so this
- *  walks the root's named children exactly as the producer does. Exempts
- *  `*_test.go`.
+ *  walks the root's named children exactly as the producer does.
  * @param file - The parsed file to count package-scope bindings for.
  * @returns The number of package-scope bindings `buildGoFileBindings` would emit. */
 export function countGoPackageBindings(file: ParsedFile): number {
-  if (isTestFile('go', file.file)) return 0;
   const astFile = file as AstFile;
   if (astFile.adapter.name !== 'go') return 0;
   const root = getRawNode(astFile.ast.root);

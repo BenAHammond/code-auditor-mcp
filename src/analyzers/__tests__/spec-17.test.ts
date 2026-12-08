@@ -106,16 +106,23 @@ describe('Spec-17 R1 — Documentation (live slices)', () => {
     }
   });
 
-  it('R1.5 — barrel/test/migration files skipped for header (fixture 5)', async () => {
+  it('R1.5 — header skip is configuration: no built-in test glob, a configured glob skips (fixture 5)', async () => {
     const file = join(FIXTURES, 'barrel-test-migration.ts');
     const content = readFileSync(file, 'utf8');
-    // fileHeaders: true with the default headerSkipGlobs — the fixture lives
-    // under `__tests__/`, so `**/__tests__/**` skips it before the header check.
-    const findings = await runFileHeadersSlice([{ path: file, content }], {
+    // The fixture lives under `__tests__/`. The default headerSkipGlobs carry no
+    // test-file glob (tests are decided by `excludePaths`), so a file that
+    // reaches the rule is header-checked; a configured glob skips it.
+    const unskipped = await runFileHeadersSlice([{ path: file, content }], {
       fileHeaders: true,
       exemptPatterns: [],
     });
-    expect(findings.filter((f) => f.ruleId === 'file-documentation')).toHaveLength(0);
+    expect(unskipped.filter((f) => f.ruleId === 'file-documentation')).toHaveLength(1);
+    const skipped = await runFileHeadersSlice([{ path: file, content }], {
+      fileHeaders: true,
+      exemptPatterns: [],
+      headerSkipGlobs: ['**/__tests__/**'],
+    });
+    expect(skipped.filter((f) => f.ruleId === 'file-documentation')).toHaveLength(0);
   });
 
   it('R1.4 — scope: "all" flags named internal functions, skips callbacks (fixture 19)', async () => {
@@ -311,11 +318,10 @@ describe('Spec-17 R3 — DRY Analyzer', () => {
 // run through `runLoopQueriesSlice` directly.
 
 describe('Spec-17 R4 — Data Access Analyzer', () => {
-  /** Run the loop-queries slice over a fixture and return its loop-query findings.
-   *  `skipTestFiles: false` because the fixtures live under `__tests__/`. */
+  /** Run the loop-queries slice over a fixture and return its loop-query findings. */
   async function loopQueryFindings(filePath: string): Promise<any[]> {
     const content = readFileSync(filePath, 'utf8');
-    const findings = await runLoopQueriesSlice([{ path: filePath, content }], { skipTestFiles: false }, 'sqlite');
+    const findings = await runLoopQueriesSlice([{ path: filePath, content }], {}, 'sqlite');
     return findings.filter((f) => f.ruleId === 'loop-query');
   }
 
@@ -368,7 +374,7 @@ describe('Spec-17 R5 — SOLID Analyzer', () => {
 
   it('R5.1/R5.2 — 21 small methods → class-size; complex function → method-complexity (fixture 17)', async () => {
     const file = join(FIXTURES, 'twenty-methods-vs-complex.ts');
-    const result = await analyzer.analyze([file], { skipTestFiles: false });
+    const result = await analyzer.analyze([file], {});
     expect(result.errors).toHaveLength(0);
 
     // Class-size: DataProcessor has 21 methods > 20 threshold
@@ -538,7 +544,7 @@ describe('Spec-17 R7 — critical only from the ledger-approved set', () => {
     // can fire at all).
     const files = allFixtures.map((p) => ({ path: p, content: readFileSync(p, 'utf8') }));
     const [dataAccess, security] = await Promise.all([
-      runDataAccessSlice(files, { skipTestFiles: false }, 'sqlite'),
+      runDataAccessSlice(files, {}, 'sqlite'),
       runSecuritySlice(files),
     ]);
     const dataAccessCriticals = [...dataAccess, ...security].filter((f) => f.severity === 'critical');

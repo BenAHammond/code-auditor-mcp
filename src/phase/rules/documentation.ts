@@ -68,13 +68,10 @@ const DOCUMENTATION_DEFAULTS: DocumentationConfig = {
   scope: 'public',
   docsMinLines: 5,
   exemptPatterns: [
-    '\\.test\\.',
-    '\\.spec\\.',
+    // No test-file patterns: tests are decided by `excludePaths` alone.
     '\\.d\\.ts$',
     'mock',
     'fixture',
-    '__tests__',
-    '/tests?/',
     '\\.tsx$',
     '\\.jsx$',
     '/(page|layout|loading|error|route|template|not-found|default|middleware)\\.(ts|tsx|js|jsx|mjs|cjs)$',

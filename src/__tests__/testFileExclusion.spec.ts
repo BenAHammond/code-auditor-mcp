@@ -1,12 +1,13 @@
 /**
- * Spec 55 R3 — rule-level test-file exclusion.
+ * Spec 55 R3, superseded — there is no rule-level test-file exclusion.
  *
- * `loop-query`, `unfiltered-query`, and `too-many-queries` are query-shape
- * rules that must never fire on test files: a test harness issuing many
- * queries in a loop is doing its job. The exclusion is at the rule level
- * (not a severity cap — that mechanism was removed in Spec 54), so the
- * security/org-filter rules (`sql-injection-risk`, `missing-org-filter`,
- * `hardcoded-connection`) still fire on test files.
+ * `loop-query`, `unfiltered-query`, and `too-many-queries` once skipped test
+ * files through a compiled-in path list (`isTestOrSpecPath`, switched by
+ * `skipTestFiles`). Per the "exclusion only via config" ruling, test files are
+ * decided by `excludePaths` alone, at discovery (its defaults carry the test
+ * runners' globs). A file that reaches these rules is read like any other,
+ * whatever its name — the end-to-end configuration decision is pinned in
+ * `integration/config-only-test-exclusion.test.ts`.
  *
  * These tests run the real `UniversalDataAccessAnalyzer` via `analyzeAST`
  * and `checkQueryPatterns` directly.
@@ -60,21 +61,21 @@ export function nuke() {
 }
 `;
 
-describe('Spec 55 R3 — query-shape rules are excluded from test files', () => {
+describe('query-shape rules carry no test-file predicate — configuration alone decides', () => {
   it('loop-query fires on a normal source file', async () => {
     const vs = await dataAccessViolationsAt(LOOP_QUERY, join(tmpDir, 'sweep.ts'));
     expect(vs.some((v) => v.rule === 'loop-query')).toBe(true);
   });
 
-  it('loop-query does NOT fire on a *.test.ts file', async () => {
+  it('loop-query fires on a *.test.ts file that reaches it', async () => {
     const vs = await dataAccessViolationsAt(LOOP_QUERY, join(tmpDir, 'sweep.test.ts'));
-    expect(vs.some((v) => v.rule === 'loop-query')).toBe(false);
+    expect(vs.some((v) => v.rule === 'loop-query')).toBe(true);
   });
 
-  it('loop-query does NOT fire on a file under tests/', async () => {
+  it('loop-query fires on a file under tests/', async () => {
     await mkdir(join(tmpDir, 'tests'), { recursive: true });
     const vs = await dataAccessViolationsAt(LOOP_QUERY, join(tmpDir, 'tests', 'sweep.ts'));
-    expect(vs.some((v) => v.rule === 'loop-query')).toBe(false);
+    expect(vs.some((v) => v.rule === 'loop-query')).toBe(true);
   });
 
   it('unfiltered-query fires on a normal source file', async () => {
@@ -82,12 +83,12 @@ describe('Spec 55 R3 — query-shape rules are excluded from test files', () => 
     expect(vs.some((v) => v.rule === 'unfiltered-query')).toBe(true);
   });
 
-  it('unfiltered-query does NOT fire on a *.test.ts file', async () => {
+  it('unfiltered-query fires on a *.test.ts file that reaches it', async () => {
     const vs = await dataAccessViolationsAt(UNFILTERED, join(tmpDir, 'all.test.ts'));
-    expect(vs.some((v) => v.rule === 'unfiltered-query')).toBe(false);
+    expect(vs.some((v) => v.rule === 'unfiltered-query')).toBe(true);
   });
 
-  it('too-many-queries is excluded from a *.test.ts file', async () => {
+  it('too-many-queries fires on a *.test.ts file that reaches it', async () => {
     const source = [
       'function f() {',
       '  db.query("SELECT 1"); db.query("SELECT 2"); db.query("SELECT 3");',
@@ -97,6 +98,6 @@ describe('Spec 55 R3 — query-shape rules are excluded from test files', () => 
     const filePath = join(tmpDir, 'many.test.ts');
     const ast = parseFile(filePath, source)!;
     const violations = checkQueryPatterns(ast, tsAdapter, source, {} as any);
-    expect(violations.filter((v) => v.rule === 'too-many-queries')).toHaveLength(0);
+    expect(violations.filter((v) => v.rule === 'too-many-queries')).toHaveLength(1);
   });
 });

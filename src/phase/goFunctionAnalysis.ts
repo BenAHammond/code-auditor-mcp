@@ -17,31 +17,20 @@
  *
  * Positions are byte offsets (`ASTNode.range[0]`) — the same total order the Go
  * binary's `token.Pos` byte offsets carried, so the `error-handling` rule's
- * "check strictly between this assign and the next" verdict is identical. Test
- * functions (`Test`/`Benchmark`/`Example`/`Fuzz`) are skipped; methods are
- * included (the Go binary's `*ast.FuncDecl` covers both free functions and
+ * "check strictly between this assign and the next" verdict is identical. No
+ * function is skipped by name or file (`*_test.go` is excluded by the default
+ * `excludePaths` glob, i.e. configuration); methods are included (the Go binary's `*ast.FuncDecl` covers both free functions and
  * methods). The tree dies with the file; the rules read only this data.
  */
 
 import type { ASTNode } from '../languages/types.js';
 import { walkAST, getNodeText, getFieldNode } from '../languages/adapterBridge.js';
-import { isTestFile } from '../languages/testConventions.js';
 import type {
   AstFile,
   ErrorBindingsFact,
   ConcurrencyPrimitivesFact,
   ChannelOperationsFact,
 } from './types.js';
-
-/** The Go binary's `isTestFunction` prefix set (`testconventions.go`). */
-function isTestFunction(name: string): boolean {
-  return (
-    name.startsWith('Test') ||
-    name.startsWith('Benchmark') ||
-    name.startsWith('Example') ||
-    name.startsWith('Fuzz')
-  );
-}
 
 /** Non-comma children of an `expression_list` / `argument_list` node. */
 function listElements(list: ASTNode | undefined): ASTNode[] {
@@ -86,7 +75,7 @@ function nameNodeOf(node: ASTNode): ASTNode | undefined {
   return (node.children ?? []).find((c) => c.type === 'identifier' || c.type === 'field_identifier');
 }
 
-/** Visit every non-test function/method with a body, in source order. */
+/** Visit every function/method with a body, in source order. */
 function forEachGoFunction(
   file: AstFile,
   visit: (node: ASTNode, name: string, block: ASTNode, isMethod: boolean) => void,
@@ -97,7 +86,6 @@ function forEachGoFunction(
     const nameNode = nameNodeOf(node);
     if (!nameNode) return;
     const name = getNodeText(nameNode, file.source);
-    if (isTestFunction(name)) return;
     const block = (node.children ?? []).find((c) => c.type === 'block');
     if (!block) return;
     visit(node, name, block, isMethod);
@@ -107,13 +95,12 @@ function forEachGoFunction(
 // ── error-bindings ──────────────────────────────────────────────────────────
 
 /**
- * Extract every non-test function's error-binding positions from one Go file.
+ * Extract every function's error-binding positions from one Go file.
  *
  * @param file - The parsed Go file whose error bindings are projected.
  * @returns One `ErrorBindingsFact` per function (assign/check byte offsets).
  */
 export function extractErrorBindings(file: AstFile): ErrorBindingsFact[] {
-  if (isTestFile('go', file.file)) return [];
   const out: ErrorBindingsFact[] = [];
   forEachGoFunction(file, (node, name, block, isMethod) => {
     const namedErr = hasNamedErrResult(node, isMethod, file.source);
@@ -194,13 +181,12 @@ const SYNC_METHOD_NAMES = new Set([
 ]);
 
 /**
- * Extract every non-test function's goroutine-synchronization signal.
+ * Extract every function's goroutine-synchronization signal.
  *
  * @param file - The parsed Go file whose goroutines are inspected.
  * @returns One `ConcurrencyPrimitivesFact` per function (`hasGo`/`hasSync`).
  */
 export function extractConcurrencyPrimitives(file: AstFile): ConcurrencyPrimitivesFact[] {
-  if (isTestFile('go', file.file)) return [];
   const out: ConcurrencyPrimitivesFact[] = [];
   forEachGoFunction(file, (node, name, block) => {
     let hasGo = false;
@@ -237,13 +223,12 @@ function isUnbufferedMakeChan(rhs: ASTNode, source: string): boolean {
 }
 
 /**
- * Extract every non-test function's unbuffered-channel + operation counts.
+ * Extract every function's unbuffered-channel + operation counts.
  *
  * @param file - The parsed Go file whose channel operations are projected.
  * @returns One `ChannelOperationsFact` per function (unbuffered names, op counts).
  */
 export function extractChannelOperations(file: AstFile): ChannelOperationsFact[] {
-  if (isTestFile('go', file.file)) return [];
   const out: ChannelOperationsFact[] = [];
   forEachGoFunction(file, (node, name, block) => {
     const unbuffered = new Set<string>();

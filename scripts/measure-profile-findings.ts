@@ -18,10 +18,17 @@ import { initializeLanguages } from '../src/languages/index.js';
 import { initParsers } from '../src/languages/tree-sitter/parser.js';
 import { runAudit } from '../src/auditRunner.js';
 import { BUILTIN_PATH_PROFILES } from '../src/config/defaults.js';
-import { isTestOrSpecPath } from '../src/languages/testConventions.js';
 import type { Violation } from '../src/types.js';
 import picomatch from 'picomatch';
 import path from 'node:path';
+
+/** Report-only classification of a finding's file (this script buckets findings
+ *  for a measurement; it excludes nothing). */
+function isTestOrSpecPath(filePath: string): boolean {
+  const p = filePath.replace(/\\/g, '/');
+  return /\.(test|spec)\.[^/]+$/.test(p) || /\.test-d\.tsx?$/.test(p) ||
+    /(^|\/)(test|tests|__tests__)(\/|$)/.test(p) || /_test\.go$/.test(p);
+}
 
 const projectRoot = process.argv[2];
 if (!projectRoot) {

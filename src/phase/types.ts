@@ -634,7 +634,7 @@ export type SecretCandidate =
  * unsafe shell invocation, the computed require/import specifier, and the
  * sink-reaching unescaped HTML interpolation — and projects each onto a plain
  * tuple plus the enclosing node's start position. The rule owns the pure-text
- * classification (`isConfigPath`, the test/fixture skip) and the finding
+ * classification (`isConfigPath`) and the finding
  * construction (message/resolution/severity).
  */
 export type SecurityCandidate =

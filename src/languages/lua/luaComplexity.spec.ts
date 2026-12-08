@@ -20,7 +20,6 @@ import { fileProducerFor } from '../../phase/producers.js';
 import { oracleShortfall } from '../../phase/oracles.js';
 import { luaFunctionIndexFacts } from '../../pipelineAdapters.js';
 import { extractFunctionsFromSource } from '../../functionScanner.js';
-import { isTestFile } from '../testConventions.js';
 import type { ThresholdValues } from '../../phase/types.js';
 import type { AST } from '../types.js';
 
@@ -131,7 +130,7 @@ describe('the lua-functions fact and the rules that read it', () => {
 
   it('solid/method-complexity and function-length name the Lua function and its value; a short file is clean', async () => {
     const files = [file('complexity/Logic/Wire.lua'), file('complexity/Store.lua'), file('short/Short.lua')];
-    const thresholds: ThresholdValues = { maxMethodComplexity: 10, maxLinesPerMethod: 15, skipTestFiles: true };
+    const thresholds: ThresholdValues = { maxMethodComplexity: 10, maxLinesPerMethod: 15 };
     const result = await runPhaseModelOverFiles(
       files,
       new Map([['solid/method-complexity', thresholds], ['function-length', thresholds]]),
@@ -156,10 +155,17 @@ describe('the lua-functions fact and the rules that read it', () => {
     expect(result.findings).toEqual([]);
   });
 
-  it('busted spec files are Lua test files, skipped like TS tests under skipTestFiles', () => {
-    expect(isTestFile('lua', 'spec/wire_spec.lua')).toBe(true);
-    expect(isTestFile('lua', '/abs/addon/spec/support/addon.lua')).toBe(true);
-    expect(isTestFile('lua', 'Logic/Wire.lua')).toBe(false);
-    expect(isTestFile('lua', 'UI/Inspector.lua')).toBe(false);
+  it('a busted spec file that reaches the rule is measured — configuration alone decides tests', async () => {
+    // No rule-level busted predicate: `*_spec.lua` is kept out by the default
+    // `excludePaths` glob at discovery. A spec file handed to the rule (a
+    // project whose `excludePaths` omits that glob) reads like any Lua file.
+    const wire = file('complexity/Logic/Wire.lua');
+    const spec = { path: path.join(FIXTURES, 'complexity/spec/wire_spec.lua'), content: wire.content };
+    const result = await runPhaseModelOverFiles(
+      [spec],
+      new Map([['solid/method-complexity', { maxMethodComplexity: 10 }]]),
+      { projectRoot: FIXTURES, enabledRules: new Set(['solid/method-complexity']) },
+    );
+    expect(result.findings.map((f) => path.relative(FIXTURES, f.file))).toContain('complexity/spec/wire_spec.lua');
   });
 });

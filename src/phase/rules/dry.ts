@@ -55,7 +55,6 @@ import type {
 } from '../types.js';
 import { RULE_REGISTRY } from '../../analyzers/ruleRegistry.js';
 import { isLuaPath, compileGlobList } from '../../utils/fileDiscovery.js';
-import { isTestFile } from '../../languages/testConventions.js';
 import * as crypto from 'crypto';
 
 const META = RULE_REGISTRY['duplicate-import'];
@@ -259,13 +258,7 @@ export interface DryBlockConfig {
 const DRY_BLOCK_DEFAULTS: DryBlockConfig = {
   minLineThreshold: 15,
   similarityThreshold: 0.85,
-  excludePatterns: [
-    '**/*.test.ts', '**/*.spec.ts',
-    '**/*.test.tsx', '**/*.spec.tsx',
-    '**/*.test.js', '**/*.spec.js',
-    '**/*.test.jsx', '**/*.spec.jsx',
-    '**/test/**', '**/tests/**',
-  ],
+  excludePatterns: [],
   checkExpressionSimilarity: true,
   minShapeNames: 4,
 };
@@ -631,10 +624,11 @@ function detectExpressionSimilarities(fragments: CodeBlockFragment[], cfg: DryBl
  */
 const LUA_MIN_BLOCK_TOKENS = 10;
 
-/** True when a Lua file is outside the Lua arms: a busted test file, or a path
- *  the dry `excludePatterns` exclude. */
+/** True when a Lua file is outside the Lua arms: a path the dry
+ *  `excludePatterns` exclude. (Busted `*_spec.lua` files are excluded by the
+ *  default `excludePaths`, not here.) */
 function isLuaFileSkipped(file: string, excluded: ExcludeMatcher): boolean {
-  return isTestFile('lua', file) || excluded(file);
+  return excluded(file);
 }
 
 /** `file:line` for a message. */

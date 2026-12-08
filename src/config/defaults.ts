@@ -43,10 +43,21 @@ export function getDefaultConfig(): AuditConfig {
       '**/dist/**',
       'build/**',
       '**/coverage/**',
-      '**/*.test.{ts,tsx,js,jsx}',
-      '**/*.spec.{ts,tsx,js,jsx}',
-      // tsd type tests (`index.test-d.ts`): compile-time assertions, never called.
-      '**/*.test-d.{ts,tsx}'
+      // Test files. This list is the ONLY place the tool decides a file is a
+      // test: no analyzer, rule, or producer carries its own test-file
+      // predicate. A project that wants its tests audited sets `excludePaths`
+      // (which replaces this list); one with other test conventions adds them.
+      // Each entry is a test runner's own default discovery pattern:
+      //   vitest/jest `*.{test,spec}.?(c|m)[jt]s?(x)` and jest `__tests__/`,
+      '**/*.test.{ts,tsx,js,jsx,mts,cts,mjs,cjs}',
+      '**/*.spec.{ts,tsx,js,jsx,mts,cts,mjs,cjs}',
+      '**/__tests__/**',
+      //   tsd type tests (`index.test-d.ts`): compile-time assertions, never called,
+      '**/*.test-d.{ts,tsx}',
+      //   `go test` compiles only `*_test.go`,
+      '**/*_test.go',
+      //   busted (Lua) runs `*_spec.lua`.
+      '**/*_spec.lua',
     ],
     // Note: no `outputDirectory` default. Reports are written only to an explicit
     // CLI `--output` path (or stdout); a config default here would advertise a key
@@ -312,13 +323,7 @@ export const DEFAULT_ANALYZER_CONFIGS = {
   dry: {
     minLineThreshold: 15,
     similarityThreshold: 0.85,
-    excludePatterns: [
-      '**/*.test.ts', '**/*.spec.ts',
-      '**/*.test.tsx', '**/*.spec.tsx',
-      '**/*.test.js', '**/*.spec.js',
-      '**/*.test.jsx', '**/*.spec.jsx',
-      '**/test/**', '**/tests/**',
-    ],
+    excludePatterns: [],
     checkImports: false,
     checkStrings: false,
     ignoreComments: true,
@@ -352,13 +357,10 @@ export const DEFAULT_ANALYZER_CONFIGS = {
     requireClassDocs: true,
     minDescriptionLength: 2,       // Spec 11 R3 sweep: 10 → 2 (precision-first)
     exemptPatterns: [
-      '\\.test\\.',
-      '\\.spec\\.',
+      // No test-file patterns: tests are decided by `excludePaths` alone.
       '\\.d\\.ts$',
       'mock',
       'fixture',
-      '__tests__',
-      '/tests?/',
       // #135 — UI component files and Next.js framework entry points are not
       // library API surface; skip them so the documentation signal is
       // undocumented *logic*, not undocumented markup.
@@ -371,8 +373,6 @@ export const DEFAULT_ANALYZER_CONFIGS = {
     fileHeaders: false,
     headerSkipGlobs: [
       '**/index.{ts,tsx,js}',
-      '**/*.{test,spec}.*',
-      '**/__tests__/**',
       '**/migrations/**',
       '**/pages/**',
       '**/api/**',

@@ -141,10 +141,10 @@ describe('Spec 68 too-many-queries parity (new analyze(ctx) === old checkQueryPa
     expect(nu).toEqual(old);
   });
 
-  it('skips test files by default (Spec 55 R3)', async () => {
+  it('has no test-file skip: a *.test.ts that reaches the rule is read (excludePaths decides tests)', async () => {
     const { old, nu } = await parity(SIX_QUERIES, 'parity.test.ts');
     expect(nu).toEqual(old);
-    expect(nu).toEqual([]);
+    expect(nu).toHaveLength(1);
   });
 
   it('honours the maxQueriesPerFunction threshold from config', async () => {

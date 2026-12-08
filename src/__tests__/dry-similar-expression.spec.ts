@@ -198,18 +198,17 @@ describe('#133 dry/similar-expression (default-on)', () => {
     expect(vs).toHaveLength(0);
   });
 
-  it('stays silent on near-identical objects in test files (`.spec.js` and `test/` dirs)', async () => {
-    // The same `ast` object built twice would fire in production code, but an
-    // expected-output fixture is not duplication — excluded by the test-file
-    // guard (language-agnostic: `.spec.js` and `test/` directories).
+  it('has no built-in test-file guard: a test-named file that reaches the rule is read; configuration decides', async () => {
+    // Test files are kept out by `excludePaths` (default `*.spec.*` globs) or by
+    // a configured `dry.excludePatterns` — never by a compiled-in pattern list.
     const fixture = `
 const ast = { temporary: true, exists: true, schema: 'x', table: 'y', columns: [], constraints: [], rowid: true };
 const ast = { temporary: true, exists: true, schema: 'x', table: 'y', columns: [], constraints: [], rowid: true };
 `;
     const vsSpec = similarExpression(await runAt('test/unit/example.spec.js', fixture));
-    expect(vsSpec).toHaveLength(0);
+    expect(vsSpec).toHaveLength(1);
 
     const vsDir = similarExpression(await runAt('test/unit/schema-builder/sqlite3.js', fixture));
-    expect(vsDir).toHaveLength(0);
+    expect(vsDir).toHaveLength(1);
   });
 });

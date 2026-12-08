@@ -29,7 +29,6 @@ export interface SOLIDAnalyzerConfig {
   classAggregateComplexity?: number;
   checkInterfaceSize?: boolean;
   checkLiskovSubstitution?: boolean;
-  skipTestFiles?: boolean;
 }
 
 export const DEFAULT_SOLID_CONFIG: SOLIDAnalyzerConfig = {
@@ -53,7 +52,6 @@ export const DEFAULT_SOLID_CONFIG: SOLIDAnalyzerConfig = {
   classAggregateComplexity: 150,
   checkInterfaceSize: true,
   checkLiskovSubstitution: true,
-  skipTestFiles: true
 };
 
 /**
@@ -181,11 +179,8 @@ export class UniversalSOLIDAnalyzer extends UniversalAnalyzer {
     const violations: Violation[] = [];
     const finalConfig = { ...DEFAULT_SOLID_CONFIG, ...config };
 
-    // Skip test files if configured
-    if (finalConfig.skipTestFiles && isTestFile(ast.filePath)) {
-      return violations;
-    }
-
+    // No test-file skip: which files are tests is decided by `excludePaths`
+    // alone, before a file ever reaches an analyzer.
     const ctx: SolidContext = { ast, adapter, sourceCode, config: finalConfig };
 
     // Analyze classes
@@ -621,19 +616,6 @@ export class UniversalSOLIDAnalyzer extends UniversalAnalyzer {
 }
 
 // --- Module-level helpers (pure tree/path utilities, no `this`) ---------------
-
-/** True when the path is a test/spec file (used by SOLID's skipTestFiles). */
-function isTestFile(filePath: string): boolean {
-  const testPatterns = [
-    /\.test\.[jt]sx?$/,
-    /\.spec\.[jt]sx?$/,
-    /__tests__\//,
-    /test\//,
-    /tests\//
-  ];
-
-  return testPatterns.some(pattern => pattern.test(filePath));
-}
 
 /** Source-file extension without the dot (`ts`, `tsx`, `js`, `go`), or '' when none. */
 function fileTypeOf(filePath: string): string {

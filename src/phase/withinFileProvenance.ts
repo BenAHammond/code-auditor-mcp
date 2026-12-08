@@ -24,7 +24,6 @@ import type { ProvenanceEvidence } from '../analyzers/provenance.js';
 import type { OwnCall } from '../analyzers/tsExpressionDescriptor.js';
 import type { Binding } from '../analyzers/receiverRoot.js';
 import { RESOLUTION_IMPLEMENTATIONS } from '../analyzers/handleIdentification.js';
-import { isTestFile } from '../languages/testConventions.js';
 
 /** Project a `ProvenanceEvidence` (interface) into its §4-serializable `type`.
  *  Exported so the `receiver-provenance` corpus producer projects the fixed
@@ -79,11 +78,9 @@ export function bindingToFact(name: string, b: Binding): TsBindingFact {
  * @param file - The parsed code file whose within-file provenance is projected.
  * @returns A one-element array carrying the file's TS or Go provenance
  *   projection, or `[]` for a format with no executable receiver (the producer
- *   is only ever registered for the four code formats, but the `*_test.go`
- *   exemption mirrors the deleted Go subprocess's `filePatterns`).
+ *   is only ever registered for the four code formats).
  */
 export function extractWithinFileProvenance(file: AstFile): WithinFileProvenanceFact[] {
-  if (isTestFile('go', file.file)) return [];
 
   const impl = RESOLUTION_IMPLEMENTATIONS[file.format];
   const extract = impl.extract(file.ast, file.adapter, file.source);

@@ -89,12 +89,12 @@ describe('#134 secrets analyzer — hardcoded credentials', () => {
     expect(vs).toHaveLength(0);
   });
 
-  it('stays silent in test/fixture files (path exclusion)', async () => {
+  it('has no path exclusion: a test/fixture file that reaches it is read (excludePaths decides tests)', async () => {
     const vs = secrets(await run(
       "const password = 'hunter2Secret9';",
       'fixtures/login.test.ts',
     ));
-    expect(vs).toHaveLength(0);
+    expect(vs).toHaveLength(1);
   });
 
   it('respects the checkHardcodedSecrets=false gate', async () => {

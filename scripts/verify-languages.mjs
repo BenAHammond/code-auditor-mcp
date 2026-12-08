@@ -92,10 +92,11 @@ const TS_SOURCE = `export function ProcessOrder(orderID: string): Error | null {
 `;
 
 // A `*_test.go` fixture. Under `go test` this file is compiled only by the test
-// binary, never as production API, so the Go phase rules must exempt it the same
-// way languages/testConventions.ts exempts `*_test.go`. It carries the same dot
-// import that flags `main.go`, plus a `Test*` function — so if the exemption
-// regresses, this file produces findings and the guard below fails.
+// binary, never as production API. It is excluded by the default `excludePaths`
+// glob `**/*_test.go` (src/config/defaults.ts) — configuration, not a rule-level
+// predicate. It carries the same dot import that flags `main.go`, plus a `Test*`
+// function — so if the default glob regresses, this file produces findings and
+// the guard below fails.
 const GO_TEST_SOURCE = `package sample
 
 import . "fmt"
@@ -295,12 +296,12 @@ if (goFindings.some(f => f.analyzer === 'documentation')) {
 }
 
 // The `_test.go` exemption guard: `*_test.go` files are test code, compiled only
-// by `go test`, never production API. The Go phase rules must exempt them (the
-// same per-language convention as languages/testConventions.ts). A finding here
+// by `go test`, never production API. The default `excludePaths` glob
+// `**/*_test.go` keeps them out (configuration alone decides). A finding here
 // means test files are being analyzed again — the exact noise that re-dominates
 // any Go corpus run.
 if (goTestFindings.length !== 0) {
-  failures.push('the .go _test.go file produced findings — Go test files are being analyzed instead of exempted (go.filePatterns regression).');
+  failures.push('the .go _test.go file produced findings — Go test files are being analyzed instead of excluded (default excludePaths `**/*_test.go` regression).');
 }
 
 // Lua: analyzed (not skipped/dropped), and never fed to the TS-tuned analyzers.

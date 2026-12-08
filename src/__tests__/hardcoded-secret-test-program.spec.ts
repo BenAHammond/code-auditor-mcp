@@ -17,10 +17,9 @@
  *      and `"styleToken"` (letters/space only) are rejected while a real
  *      credential (`'S0meVeryHardPassword'`, digit) still fires.
  *
- *   2. Test-program role — a candidate whose file belongs to the tree's
- *      *declared* test runner (read from `package.json` scripts → the runner's
- *      own discovery convention) is skipped, instead of the legacy path-substring
- *      heuristic.
+ *   2. (Removed.) A test-program role skip once dropped candidates in the tree's
+ *      declared test files. Test files are now excluded by `excludePaths` alone;
+ *      the rule classifies every file that reaches it.
  *
  * Each test is the "one check that fails if the claim is false": it asserts the
  * detector's behaviour on a byte-exact fixture, so a future change that re-admits
@@ -33,7 +32,6 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { initializeLanguages, initParsers } from '../languages/index.js';
 import { runSecretsSlice } from '../phase/runner.js';
-import { resolveTestProgram } from '../phase/testProgram.js';
 
 beforeAll(async () => {
   initializeLanguages();
@@ -95,30 +93,23 @@ describe('value entropy — labels are not credentials, real credentials still f
   });
 });
 
-describe('test-program role — derived from the declared runner, not a path pattern', () => {
-  it('mocha: a secret under test/ is skipped; a non-test secret stays', async () => {
+describe('no rule-level test-file skip — configuration alone decides', () => {
+  // The rule used to skip a candidate in the tree's declared test program
+  // (mocha's `test/`, deno/vitest `*.test.ts`, or a path heuristic). That was a
+  // built-in exclusion no configuration controlled. Test files are now kept out
+  // by `excludePaths` (discovery) alone, so a file that reaches the rule is
+  // classified like any other — whatever its name or the runner declared.
+  it('mocha-declared tree: a secret under test/ is reported', async () => {
     const root = await tree({
       'package.json': JSON.stringify({ scripts: { test: 'mocha --config test/mocha-all-config-test.js' } }),
     });
     const findings = await audit(root, ['test/unit/query/string.js', 'scripts/stress-test/knex-stress-test.js']);
-    expect(resolveTestProgram(root).source).toBe('mocha');
-    expect(findings.map((f) => f.file)).toEqual(['scripts/stress-test/knex-stress-test.js']);
+    expect(findings.map((f) => f.file).sort()).toEqual(['scripts/stress-test/knex-stress-test.js', 'test/unit/query/string.js']);
   });
 
-  it('deno via a turbo orchestrator: a secret in *.test.ts is skipped; a source secret stays', async () => {
-    const root = await tree({
-      'package.json': JSON.stringify({ scripts: { test: 'turbo run test' }, workspaces: ['apps/*'] }),
-      'apps/server/package.json': JSON.stringify({ scripts: { test: 'deno test --parallel' } }),
-    });
-    const findings = await audit(root, ['apps/server/src/monitor.test.ts', 'apps/server/src/monitor.ts']);
-    expect(resolveTestProgram(root).source).toBe('deno');
-    expect(findings.map((f) => f.file)).toEqual(['apps/server/src/monitor.ts']);
-  });
-
-  it('falls back to the path heuristic and reports it when no runner is declared', async () => {
+  it('no runner declared: a secret in *.test.ts that reaches the rule is reported', async () => {
     const root = await tree({ 'package.json': JSON.stringify({ scripts: {} }) });
     const findings = await audit(root, ['src/helper.test.ts', 'src/helper.ts']);
-    expect(resolveTestProgram(root).source).toContain('path-heuristic');
-    expect(findings.map((f) => f.file)).toEqual(['src/helper.ts']);
+    expect(findings.map((f) => f.file).sort()).toEqual(['src/helper.test.ts', 'src/helper.ts']);
   });
 });

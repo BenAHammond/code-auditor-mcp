@@ -37,7 +37,6 @@ import type {
 } from '../types.js';
 import type { Severity, Resolution } from '../../types.js';
 import { RULE_REGISTRY } from '../../analyzers/ruleRegistry.js';
-import { isTestFile as isLanguageTestFile } from '../../languages/testConventions.js';
 
 /** The shared declaration for every TS SOLID rule in this slice. */
 function qualifiedMethod(clsName: string, methodName: string): string {
@@ -97,30 +96,6 @@ function num(t: ThresholdValues, key: string, fallback: number): number {
   return typeof v === 'number' ? v : fallback;
 }
 
-/** The SOLID analyzer's test-file detector — mirrors `UniversalSOLIDAnalyzer`
- *  `isTestFile` exactly. This is deliberately NOT `reachability.isTestFile`:
- *  the SOLID analyzer matched `/test\//` and `/tests\//` as *substrings*, so
- *  `integration-tests/` is a test file here (it contains `tests/`) even though
- *  `reachability.isTestFile` (leading-slash `includes('/tests/')`) does not. */
-function isTestFile(filePath: string): boolean {
-  const testPatterns = [
-    /\.test\.[jt]sx?$/,
-    /\.spec\.[jt]sx?$/,
-    /__tests__\//,
-    /test\//,
-    /tests\//,
-  ];
-  return testPatterns.some((pattern) => pattern.test(filePath));
-}
-
-/** Honor the legacy `skipTestFiles` gate (default true): the whole file is
- *  skipped, so drop every symbol in a test/spec file before any TS SOLID rule
- *  iterates. Mirrors `UniversalSOLIDAnalyzer.analyzeAST`'s top-of-file return. */
-function visibleSymbols(symbols: readonly FileSymbols[], thresholds: ThresholdValues): FileSymbols[] {
-  if (!thresholds['skipTestFiles']) return symbols as FileSymbols[];
-  return symbols.filter((s) => !isTestFile(s.file));
-}
-
 /** The baseline symbol identity the old analyzer used for a function/method. */
 function symbolOf(name: string, line: number, column?: number): string {
   if (name && name !== '<anonymous>') return name;
@@ -142,7 +117,7 @@ type FunctionLike = {
   concernGroups: string[];
 };
 
-function collectFunctionLikes(symbols: FileSymbols[]): FunctionLike[] {
+function collectFunctionLikes(symbols: readonly FileSymbols[]): FunctionLike[] {
   const out: FunctionLike[] = [];
   for (const s of symbols) {
     if (s.kind === 'function') {
@@ -156,15 +131,15 @@ function collectFunctionLikes(symbols: FileSymbols[]): FunctionLike[] {
   return out;
 }
 
-/** The `lua-functions` readings as function-likes, test files dropped like the
- *  TS symbols (`skipTestFiles`) under Lua's own test convention (busted's
- *  `*_spec.lua` / `spec/`). A rule context without the fact (the TS-only
- *  `parameter-count`) reads none. Lua has no parameter types or concern groups
- *  to carry, so those fields are empty. */
-function luaFunctionLikes(facts: object, thresholds: ThresholdValues): FunctionLike[] {
+/** The `lua-functions` readings as function-likes. Test files are not
+ *  dropped here: which files are tests is decided by `excludePaths` alone (a
+ *  busted `*_spec.lua` is excluded by that default glob before it is read). A
+ *  rule context without the fact (the TS-only `parameter-count`) reads none.
+ *  Lua has no parameter types or concern groups to carry, so those fields are
+ *  empty. */
+function luaFunctionLikes(facts: object): FunctionLike[] {
   const lua = (facts as { 'lua-functions'?: readonly LuaFunctionFact[] })['lua-functions'] ?? [];
   return lua
-    .filter((f) => !thresholds['skipTestFiles'] || !isLanguageTestFile('lua', f.file))
     .map((f) => ({ ...f, parameterNames: [], concernGroups: [] }));
 }
 
@@ -181,8 +156,8 @@ function collectOversizedFunctionLikes(
   const max = num(ctx.thresholds, thresholdKey, fallback);
   const out: Array<{ fn: FunctionLike; max: number }> = [];
   const fns = [
-    ...collectFunctionLikes(visibleSymbols(ctx.facts['file-symbols'], ctx.thresholds)),
-    ...luaFunctionLikes(ctx.facts, ctx.thresholds),
+    ...collectFunctionLikes(ctx.facts['file-symbols']),
+    ...luaFunctionLikes(ctx.facts),
   ];
   for (const fn of fns) {
     if (measure(fn) <= max) continue;
@@ -269,7 +244,7 @@ const classSize: RuleDefinition<SolidNeeds> = {
     const methodsThreshold = num(ctx.thresholds, 'classMethodsThreshold', num(ctx.thresholds, 'maxMethodsPerClass', 20));
     const maxAggregate = num(ctx.thresholds, 'classAggregateComplexity', 150);
 
-    for (const s of visibleSymbols(ctx.facts['file-symbols'], ctx.thresholds)) {
+    for (const s of ctx.facts['file-symbols']) {
       if (s.kind !== 'class') continue;
       const cls = s as FileClassSymbol;
       const line = cls.line;
@@ -325,7 +300,7 @@ const methodComplexity: RuleDefinition<SolidLuaNeeds> = {
     const out: Finding[] = [];
     const max = num(ctx.thresholds, 'maxMethodComplexity', 50);
 
-    for (const s of visibleSymbols(ctx.facts['file-symbols'], ctx.thresholds)) {
+    for (const s of ctx.facts['file-symbols']) {
       if (s.kind === 'function') {
         const f = s as FileFunctionSymbol;
         if (f.complexity > max) {
@@ -348,7 +323,7 @@ const methodComplexity: RuleDefinition<SolidLuaNeeds> = {
         }
       }
     }
-    for (const f of luaFunctionLikes(ctx.facts, ctx.thresholds)) {
+    for (const f of luaFunctionLikes(ctx.facts)) {
       if (f.complexity <= max) continue;
       out.push(finding({
         ruleId: 'solid/method-complexity', severity: 'high',
@@ -406,7 +381,7 @@ const openClosed: RuleDefinition<OpenClosedNeeds> = {
   samples: META['solid/open-closed'].samples,
   analyze(ctx): Finding[] {
     const out: Finding[] = [];
-    const symbols = visibleSymbols(ctx.facts['file-symbols'], ctx.thresholds);
+    const symbols = ctx.facts['file-symbols'];
     const classes = symbols.filter((s): s is FileClassSymbol => s.kind === 'class');
     const resolutionClasses = ctx.facts['resolution'].classes;
 
@@ -440,7 +415,7 @@ const singleResponsibility: RuleDefinition<SolidNeeds> = {
   samples: META['solid/single-responsibility'].samples,
   analyze(ctx): Finding[] {
     const out: Finding[] = [];
-    for (const fn of collectFunctionLikes(visibleSymbols(ctx.facts['file-symbols'], ctx.thresholds))) {
+    for (const fn of collectFunctionLikes(ctx.facts['file-symbols'])) {
       const groups = fn.concernGroups;
       if (groups.length < 2) continue;
       const labels = groups.join(', ');
@@ -512,7 +487,7 @@ const interfaceSize: RuleDefinition<InterfaceSizeNeeds> = {
     const out: Finding[] = [];
     // TypeScript arm: `maxInterfaceMembers` (25) over `file-symbols`.
     const max = num(ctx.thresholds, 'maxInterfaceMembers', 25);
-    for (const s of visibleSymbols(ctx.facts['file-symbols'], ctx.thresholds)) {
+    for (const s of ctx.facts['file-symbols']) {
       if (s.kind !== 'interface') continue;
       const iface = s as FileInterfaceSymbol;
       if (!iface.hasMethodMembers || iface.memberCount <= max) continue;
@@ -640,7 +615,6 @@ const goLiskovSubstitution: RuleDefinition<GoFunctionNeeds> = {
     const out: Finding[] = [];
     for (const fn of ctx.facts['go-functions']) {
       // LSP governs methods only — a free function has no supertype to violate.
-      // Test functions are already excluded by the producer.
       if (!fn.isMethod || !fn.callsPanic) continue;
       out.push(finding({
         ruleId: 'liskov-substitution', severity: 'severe',
@@ -665,7 +639,7 @@ const liskovSubstitution: RuleDefinition<SolidNeeds> = {
   samples: META['solid/liskov-substitution'].samples,
   analyze(ctx): Finding[] {
     const out: Finding[] = [];
-    const symbols = visibleSymbols(ctx.facts['file-symbols'], ctx.thresholds);
+    const symbols = ctx.facts['file-symbols'];
     const classes = symbols.filter((s): s is FileClassSymbol => s.kind === 'class');
 
     for (const cls of classes) {

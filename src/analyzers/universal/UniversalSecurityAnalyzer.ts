@@ -14,9 +14,8 @@
  *     template without an escaping call (stored XSS).
  *
  * The three share the same shape as the other universal security analyzers: a
- * single `analyzeAST` that walks the tree and emits violations, test/fixture
- * files excluded up front (a fixture's `execSync(\`cp …\`)` is scaffolding, not
- * a finding).
+ * single `analyzeAST` that walks the tree and emits violations. Test/fixture
+ * files are not special-cased here: `excludePaths` decides them at discovery.
  */
 
 import { UniversalAnalyzer } from '../../languages/UniversalAnalyzer.js';
@@ -94,18 +93,6 @@ function isLiteralNode(node: ASTNode | undefined): boolean {
     if (!hasSub) return true; // substitution-free template is a constant
   }
   return false;
-}
-
-/** Is this path a test/fixture file? Excluded up front (see header). */
-function isTestOrFixtureFile(filePath: string): boolean {
-  const lower = filePath.toLowerCase();
-  return (
-    lower.includes('.test.') || lower.includes('.spec.') ||
-    lower.includes('__tests__') ||
-    lower.includes('/test/') || lower.includes('/tests/') ||
-    lower.includes('/fixtures/') || lower.includes('.fixture.') ||
-    lower.endsWith('_test.go')
-  );
 }
 
 /**
@@ -234,7 +221,6 @@ export class UniversalSecurityAnalyzer extends UniversalAnalyzer {
   ): Promise<Violation[]> {
     const violations: Violation[] = [];
     const finalConfig = { ...DEFAULT_SECURITY_CONFIG, ...config };
-    if (isTestOrFixtureFile(ast.filePath)) return violations;
     this.lastSawInput = { shellProcess: false, dynamicRequire: false, htmlSink: false };
 
     if (finalConfig.checkCommandInjection !== false) {

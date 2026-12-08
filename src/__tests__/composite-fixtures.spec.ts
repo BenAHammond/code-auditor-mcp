@@ -15,11 +15,10 @@
  * surfaces.
  *
  * The fixtures live under `tests/fixtures/composite/` (the standard location),
- * but each is *copied* to a temp dir before the audit runs. The temp path has no
- * `tests/` / `test/` / `__tests__/` segment, so the per-analyzer
- * `skipTestFiles` exclusion (which would otherwise treat the fixture as a test
- * file and skip it — e.g. SOLID's whole-file skip) does not fire. The full
- * 14-analyzer set therefore treats the fixture as source, exactly as R4 wants.
+ * but each is *copied* to a temp dir before the audit runs, so the audit sees a
+ * standalone project. (The copy once also dodged per-analyzer test-path skips
+ * keyed on the checkout's `tests/` segment; those are gone — `excludePaths`
+ * alone decides tests — but the isolation still keeps runs independent.)
  *
  * Every fixture also carries an `index.ts` entry barrel that re-exports the
  * fixture modules. `index` is an entry-point basename, so it is never flagged

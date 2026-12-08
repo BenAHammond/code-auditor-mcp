@@ -8,18 +8,18 @@
  * rule re-homes that exact filter over two facts:
  *
  *   - `file-imports` — the per-file `hasExports` (and its file path, so the
- *     test/entry filename heuristics run here);
+ *     entry-point filename heuristic runs here);
  *   - `reachability` — the reverse import adjacency and the package.json
  *     entry-point set, both reduced by the corpus processor.
  *
- * The filename heuristics (`isTestFile`, `isEntryPointFile`) are the rule's own
- * re-homed pure functions; the classification "exported + no importers + not an
+ * The filename heuristic (`isEntryPointFile`) is the rule's own re-homed pure
+ * function; there is no test-file heuristic (`excludePaths` decides tests); the classification "exported + no importers + not an
  * entry point" is the rule's, matching the legacy filter order exactly.
  */
 
 import type { RuleDefinition, Finding, FileImportsFact, ReachabilityFact } from '../types.js';
 import { RULE_REGISTRY } from '../../analyzers/ruleRegistry.js';
-import { isTestFile, isEntryPointFile, hasUnresolvedDynamicImports } from '../reachability.js';
+import { isEntryPointFile, hasUnresolvedDynamicImports } from '../reachability.js';
 
 type UnreferencedModuleNeeds = {
   readonly formats: readonly ['typescript', 'tsx', 'javascript', 'go', 'lua'];
@@ -44,7 +44,7 @@ export const unreferencedModuleRule: RuleDefinition<UnreferencedModuleNeeds> = {
   thresholds: META.thresholds,
   samples: META.samples,
   dispositions: [
-    { key: 'clean', description: 'The module is referenced (or is a test/entry point), so it is not unreferenced within this tree.' },
+    { key: 'clean', description: 'The module is referenced (or is an entry point), so it is not unreferenced within this tree.' },
     { key: 'unreferenced', description: 'The module is exported but has no importer resolved from this tree and is not a framework entry point.' },
   ],
   analyze(ctx): Finding[] {
@@ -75,7 +75,6 @@ export const unreferencedModuleRule: RuleDefinition<UnreferencedModuleNeeds> = {
     for (const info of imports) {
       if (!info.hasExports) continue;
       const unreferenced =
-        !isTestFile(info.file) &&
         !(isEntryPointFile(info.file) || entrySet.has(info.file)) &&
         (importersOf[info.file]?.length ?? 0) === 0;
       // Directive H — emit the candidate with the disposition the classifier

@@ -10,7 +10,6 @@ import fs from 'fs/promises';
 import { readFileSync, statSync } from 'node:fs';
 import path from 'path';
 import { MAX_ORPHAN_SOURCE_BYTES } from '../../../types.js';
-import { isTestOrSpecPath } from '../../../languages/testConventions.js';
 import type { MigrationOp, ReExport } from './types.js';
 import type { Dialect } from '../../../mcp-tools/discoveryQueries.js';
 import {
@@ -135,14 +134,10 @@ export function replayDdlDeclarations(
     const m = base.match(/^(\d+)/);
     return m ? parseInt(m[1], 10) : 0;
   };
+  // Every analyzed file's DDL replays. A test file's `DROP TABLE` scaffolding is
+  // kept out by excluding the test file (`excludePaths`, whose defaults cover
+  // `*.spec.ts`), not by a replay-level filter.
   const sorted = [...ddlFiles]
-    // A DROP (or CREATE) inside a test/spec file is test scaffolding, not a
-    // production table lifecycle event. Replaying it would let `DROP TABLE
-    // users` in `codeIndexDB-security.spec.ts` mark a production table dropped,
-    // turning every later reference into a `stale-table-reference` false
-    // positive. Skip test/spec files before replay so only production migrations
-    // move the known-table set and the drop provenance.
-    .filter((d) => !isTestOrSpecPath(d.filePath))
     .sort((a, b) => {
       const na = numericPrefix(a.filePath);
       const nb = numericPrefix(b.filePath);

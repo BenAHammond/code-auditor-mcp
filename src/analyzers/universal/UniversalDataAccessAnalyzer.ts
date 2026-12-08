@@ -40,7 +40,6 @@ import {
   SQL_TAG_NAMES,
 } from './UniversalSchemaAnalyzer.js';
 import { findEnclosingFunctionIdentity, functionIdentityLabel } from './schema/codeAnalysis.js';
-import { isTestOrSpecPath } from '../../languages/testConventions.js';
 import {
   DEFAULT_ORG_PREDICATE_PATTERNS,
   hasOrganizationFilter,
@@ -94,11 +93,6 @@ const SQL_KEYWORDS = [
 export interface DataAccessAnalyzerConfig {
   // Enable/disable checks
   checkSQLInjection?: boolean;
-
-  /** Spec 55 R3 — exclude the query-shape rules (loop-query, unfiltered-query)
-   *  from test files. Defaults true; set false to analyze test files (used by
-   *  the oracle fixtures, which assert positive loop-query detections). */
-  skipTestFiles?: boolean;
 
   // Organization/tenant filtering patterns
   organizationPatterns?: string[];
@@ -165,7 +159,6 @@ export interface DataAccessAnalyzerConfig {
 
 export const DEFAULT_DATA_ACCESS_CONFIG: DataAccessAnalyzerConfig = {
   checkSQLInjection: true,
-  skipTestFiles: true,
 
   organizationPatterns: [...DEFAULT_ORG_PREDICATE_PATTERNS],
   // Spec 21 R6.2: three-tier org-filter detection

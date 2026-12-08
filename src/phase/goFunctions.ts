@@ -21,9 +21,10 @@
  *     bare `*ast.Ident` named "panic", so `foo.panic()` does not trip it);
  *   - `line` — the `func` keyword's 1-based line (`funcDecl.Pos().Line`).
  *
- * Test functions (`Test`/`Benchmark`/`Example`/`Fuzz` prefix) are skipped —
- * the Go binary's `ExtractFunctions` does the same, and `liskov-substitution`
- * re-checks the prefix independently. The tree dies with the file; `function-size`
+ * No function is skipped by name or file: a `*_test.go` file is kept out by the
+ * default `excludePaths` glob (configuration), and a `Test*` function outside
+ * one is ordinary code (`go test` compiles only `*_test.go`). The tree dies with
+ * the file; `function-size`
  * and `liskov-substitution` read only this data (never the AST, never the Go
  * subprocess).
  */
@@ -31,17 +32,6 @@
 import type { AstFile, GoFunctionFact } from './types.js';
 import type { ASTNode } from '../languages/types.js';
 import { walkAST, getNodeText } from '../languages/adapterBridge.js';
-import { isTestFile } from '../languages/testConventions.js';
-
-/** The Go binary's `isTestFunction` prefix set (`testconventions.go`). */
-function isTestFunction(name: string): boolean {
-  return (
-    name.startsWith('Test') ||
-    name.startsWith('Benchmark') ||
-    name.startsWith('Example') ||
-    name.startsWith('Fuzz')
-  );
-}
 
 /** The node types `calculateComplexity` counts (`if_statement` covers `for` and
  *  `range` too — tree-sitter-go folds both `*ast.ForStmt`/`*ast.RangeStmt`). */
@@ -117,13 +107,12 @@ function resultOf(node: ASTNode, isMethod: boolean): ASTNode | undefined {
 }
 
 /**
- * Extract every non-test function/method from one parsed Go file.
+ * Extract every function/method from one parsed Go file.
  *
  * @param file - The parsed Go file whose functions are projected.
  * @returns One `GoFunctionFact` per function/method (size, complexity, panic).
  */
 export function extractGoFunctions(file: AstFile): GoFunctionFact[] {
-  if (isTestFile('go', file.file)) return [];
   const out: GoFunctionFact[] = [];
   walkAST(file.ast.root, (node) => {
     if (node.type !== 'function_declaration' && node.type !== 'method_declaration') return;
@@ -133,7 +122,6 @@ export function extractGoFunctions(file: AstFile): GoFunctionFact[] {
     const nameNode = children.find((c) => c.type === 'identifier' || c.type === 'field_identifier');
     if (!nameNode) return;
     const name = getNodeText(nameNode, file.source);
-    if (isTestFunction(name)) return;
     const paramLists = children.filter((c) => c.type === 'parameter_list');
     // function: params = the one list (paramLists[0]); method: receiver is
     // paramLists[0], params is paramLists[1].

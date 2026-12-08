@@ -21,8 +21,7 @@
  *     the whole statement, so it is pinned at the unit level under mysql).
  *
  * Each fixture is *copied* to a temp dir before the audit runs (same as the
- * composite harness) so the `/tests/` segment does not trip per-analyzer
- * `skipTestFiles`, and every module is re-exported by an `index.ts` entry barrel
+ * composite harness) so each audit sees a standalone project, and every module is re-exported by an `index.ts` entry barrel
  * so `unreferenced-module` stays silent on the leaf modules. A finding is
  * normalized to `<analyzer>::<rule>@<relpath>:<line>`, sorted, and compared.
  *

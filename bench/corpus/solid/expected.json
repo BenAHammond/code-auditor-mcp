@@ -1,8 +1,7 @@
 {
   "analyzer": "solid",
   "config": {
-    "maxMethodComplexity": 50,
-    "skipTestFiles": false
+    "maxMethodComplexity": 50
   },
   "expectedViolations": [
     {

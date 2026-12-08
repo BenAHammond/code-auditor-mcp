@@ -51,6 +51,21 @@ describe('validateConfig — analyzerConfigs shape (full depth)', () => {
     ).toBe(true);
   });
 
+  it('rejects the removed skipTestFiles knob in every namespace, pointing at excludePaths', () => {
+    // `skipTestFiles` switched a compiled-in test-path list on or off; test
+    // files are now decided by the top-level `excludePaths` alone.
+    const errors = validateConfig({
+      analyzerConfigs: {
+        solid: { skipTestFiles: false },
+        'data-access': { skipTestFiles: true },
+        schema: { skipTestFiles: false },
+      },
+    } as any);
+    for (const loc of ['analyzerConfigs.solid.skipTestFiles', 'analyzerConfigs["data-access"].skipTestFiles', 'analyzerConfigs.schema.skipTestFiles']) {
+      expect(errors.some((e) => e.startsWith(loc) && e.includes('"excludePaths"'))).toBe(true);
+    }
+  });
+
   it('accepts a fully live nested config (no errors)', () => {
     const errors = validateConfig({
       analyzerConfigs: {

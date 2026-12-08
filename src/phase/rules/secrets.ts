@@ -18,19 +18,13 @@
  * establishing anything about the site; they stay gone. A candidate is a secret
  * on positive evidence only.
  *
- * Two corrections (directive items 2 + 3) refine the positive evidence and the
- * file scope without restoring a suppression:
- *
- *   - `looksLikeRealSecret` drops the legacy `hasUpper` term. An uppercase letter
+ * One correction (directive item 3) refines the positive evidence without
+ * restoring a suppression: `looksLikeRealSecret` drops the legacy `hasUpper` term. An uppercase letter
  *     is not entropy: the UI label `"API Key"` and the internal identifier
  *     `"styleToken"` both carry uppercase letters yet are labels, not
  *     credentials. A real credential carries a digit or a hard symbol (or a
- *     known token prefix).
- *   - A candidate whose file belongs to the tree's *declared test program* is
- *     skipped (a hardcoded credential in a test/mock is expected). The role is
- *     derived from the tree — the runner named in `package.json` scripts, mapped
- *     to its own discovery convention — not the legacy path-substring heuristic
- *     (`isTestOrFixtureFile`); see `testProgram.ts`.
+ *     known token prefix). There is no test-file skip: test files are excluded
+ *     by `excludePaths` configuration alone.
  *
  * `hardcoded-connection` (the other security rule, reading `string-literals`)
  * lives in `security.ts` alongside this file; both are re-exported from
@@ -39,7 +33,6 @@
 
 import type { RuleDefinition, Finding, SecretCandidate, CandidateSite } from '../types.js';
 import { RULE_REGISTRY } from '../../analyzers/ruleRegistry.js';
-import { resolveTestProgram } from '../testProgram.js';
 
 const META = RULE_REGISTRY['hardcoded-secret'];
 
@@ -164,17 +157,15 @@ function makeFinding(
 /** Re-homes `inspectNode` + `checkCredentialCall`: classify candidates into
  *  hardcoded-secret findings.
  *
- *  A candidate whose file belongs to the project's declared test program is
- *  skipped: a hardcoded credential inside a test fixture or mock is expected and
- *  must not block the edit loop. The test-program role is *derived from the
- *  tree* (the runner declared in `package.json` scripts → the runner's own
- *  discovery convention), not a hardcoded path pattern — see `testProgram.ts`. */
+ *  Every candidate in an analyzed file is classified: there is no test-file
+ *  skip. A credential in a test fixture is kept out of the edit loop by
+ *  excluding the test file through `excludePaths` (whose defaults cover the
+ *  vitest/jest/go/busted discovery conventions), never by a rule-level
+ *  predicate. */
 function detectHardcodedSecret(
   candidates: readonly SecretCandidate[],
-  projectRoot: string | undefined,
   emitCandidate?: (candidate: CandidateSite) => void,
 ): Finding[] {
-  const testProgram = resolveTestProgram(projectRoot);
   const findings: Finding[] = [];
   // Directive H — emit every classified candidate with its disposition,
   // including `clean` for a candidate the classifier decides is not a secret.
@@ -187,7 +178,6 @@ function detectHardcodedSecret(
     });
   };
   for (const c of candidates) {
-    if (testProgram.isTestFile(c.file)) continue;
     if (c.position === 'call') {
       // `fn('<selector>', '<secret>')` — the page.type reference case.
       if (c.args.length < 2) { emit(c, 'clean'); continue; }
@@ -229,7 +219,7 @@ const hardcodedSecret: RuleDefinition<SecretNeeds> = {
     { key: 'secret', description: 'The candidate is a hardcoded credential: a secret-named binding with a value carrying real-credential evidence (digit, hard symbol, or known token prefix).' },
   ],
   analyze(ctx): Finding[] {
-    return detectHardcodedSecret(ctx.facts['secret-candidates'], ctx.projectRoot, ctx.emitCandidate);
+    return detectHardcodedSecret(ctx.facts['secret-candidates'], ctx.emitCandidate);
   },
 };
 

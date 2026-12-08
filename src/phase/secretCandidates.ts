@@ -6,8 +6,7 @@
  * `UniversalSecretsAnalyzer` — `inspectNode`'s four cases and the AST-dependent
  * helpers it used (`stringValue`, `directStringChild`, `declaratorName`,
  * `assignmentKey`, `pairKeyAndValue`) — while leaving the *classification*
- * (`isSecretName`, `looksLikeRealSecret`, `isCredentialSelector`,
- * `isTestOrFixtureFile`) to the rule. The producer only projects what the AST
+ * (`isSecretName`, `looksLikeRealSecret`, `isCredentialSelector`) to the rule. The producer only projects what the AST
  * makes reachable: a candidate's name/key/args plus the enclosing node's start
  * position (the legacy analyzer anchored at the enclosing node, not the string).
  *

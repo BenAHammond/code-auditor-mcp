@@ -1,14 +1,15 @@
 /**
  * Spec 68 §8 — the corpus `reachability` processor.
  *
- * Re-homes `clIsTestFile` / `clIsEntryPointFile` / `clResolveImport` /
+ * Re-homes `clIsEntryPointFile` / `clResolveImport` /
  * `clComputeReachability` (pipelineAdapters.ts) onto the `file-imports` fact.
  * Resolution goes through `classifyImportSpecifier` (relative paths, tsconfig
  * `paths` aliases, `baseUrl`), so an alias import creates a real edge and a
  * bare package import never fabricates a local one. The result is the reverse
  * import adjacency (`importersOf`) plus the package.json entry-point set — the
  * two corpus inputs `unreferenced-module` needs beyond the per-file
- * `hasExports` and the test/entry filename heuristics.
+ * `hasExports` and the entry-point filename heuristic. There is no test-file
+ * heuristic: a test file is excluded by `excludePaths` or it is analyzed.
  *
  * `classifyImportSpecifier` / `DEFAULT_VIRTUAL_MODULES` are imported (they
  * survive §15); the walk bodies and filename heuristics below are re-homed.
@@ -17,22 +18,6 @@
 import { classifyImportSpecifier, DEFAULT_VIRTUAL_MODULES } from '../graph/importClassification.js';
 import { resolveLuaRequire } from '../languages/lua/luaModules.js';
 import type { FileImportsFact, ReachabilityFact, UnprovenModule } from './types.js';
-
-/**
- * True when the file path matches a test-file convention (`.test.`/`.spec.`/
- * `__tests__`/`/test/`/`/tests/`/`_test.go`/`_spec.lua`/`_test.lua`).
- *
- * @param fp - The file path to classify.
- * @returns `true` when the path is a test file.
- */
-export function isTestFile(fp: string): boolean {
-  const lower = fp.toLowerCase();
-  return lower.includes('.test.') || lower.includes('.spec.') ||
-    lower.includes('__tests__') || lower.includes('/test/') || lower.includes('/tests/') ||
-    lower.endsWith('_test.go') ||
-    // busted's naming: `spec/store_spec.lua`, `foo_test.lua`.
-    lower.endsWith('_spec.lua') || lower.endsWith('_test.lua');
-}
 
 // Files the framework loads directly rather than via an import from sibling
 // code. Skipped when flagging unreferenced modules — a route/page/entry file
@@ -196,7 +181,7 @@ export function hasUnresolvedDynamicImports(fileImports: readonly FileImportsFac
 
 /**
  * The modules `unreferenced-module` reports `unproven` instead of dead: a module
- * with no resolved importer (and not a test/entry point) while the graph is known
+ * with no resolved importer (and not an entry point) while the graph is known
  * to be incomplete — it was built from a scoped run's subset (`reachability.scoped`),
  * or it carries an unresolved dynamic import. Empty when the graph is whole and has
  * no computed-specifier import — then the ordinary findings are sound and this
@@ -229,7 +214,6 @@ export function computeUnprovenModules(
   const out: UnprovenModule[] = [];
   for (const info of fileImports) {
     if (!info.hasExports) continue;
-    if (isTestFile(info.file)) continue;
     if (isEntryPointFile(info.file) || entrySet.has(info.file)) continue;
     if ((importersOf[info.file]?.length ?? 0) > 0) continue;
     out.push({ file: info.file, line: 1, cause, reason });

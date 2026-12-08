@@ -12,13 +12,14 @@
  *     resolves to a member access (the producer ran the three-phase sink flow).
  *
  * The rule's job is the pure-text classification the producer could not do
- * without deciding — `isConfigPath` (dynamic-require), the `isTestOrFixtureFile`
- * skip (all three, matching the legacy per-file early return) — and the
- * finding/message/resolution construction. The producers never decided "is this
+ * without deciding — `isConfigPath` (dynamic-require) — and the
+ * finding/message/resolution construction. There is no test/fixture skip: the
+ * legacy per-file early return is gone, and which files are tests is decided by
+ * `excludePaths` alone. The producers never decided "is this
  * a finding"; they projected the positional context and the resolved
  * name/prop, exactly as `secretCandidates.ts` does for `secret-candidates`.
  *
- * The helper functions (`isTestOrFixtureFile`, `isConfigPath`) are re-homed
+ * The helper function (`isConfigPath`) is re-homed
  * verbatim — copied, not imported, because `UniversalSecurityAnalyzer` is
  * deleted in §15 and the rule must not couple the new pipeline to a class about
  * to disappear. The finding messages are the full legacy literals (not the
@@ -41,18 +42,6 @@ type SecurityDefectNeeds = {
 
 // ── Classification (re-homed verbatim from UniversalSecurityAnalyzer) ───────
 
-/** Is this path a test/fixture file? Excluded up front (precision-first). */
-function isTestOrFixtureFile(filePath: string): boolean {
-  const lower = filePath.toLowerCase();
-  return (
-    lower.includes('.test.') || lower.includes('.spec.') ||
-    lower.includes('__tests__') ||
-    lower.includes('/test/') || lower.includes('/tests/') ||
-    lower.includes('/fixtures/') || lower.includes('.fixture.') ||
-    lower.endsWith('_test.go')
-  );
-}
-
 /** Is this specifier a project-config-path-derived one (the config candidate /
  *  project-root join / directory-walk result this rule exists to catch)? */
 function isConfigPath(text: string): boolean {
@@ -68,7 +57,7 @@ type CandidateOf<K extends SecurityCandidate['kind']> = Extract<SecurityCandidat
 /** The per-rule specifics the shared emitter fills into the common scaffold. */
 interface SecurityDefectSpec<K extends SecurityCandidate['kind']> {
   kind: K;
-  /** Extra candidate filter past the kind + test/fixture skips. */
+  /** Extra candidate filter past the kind match. */
   accept?: (c: CandidateOf<K>) => boolean;
   ruleId: string;
   severity: Finding['severity'];
@@ -80,7 +69,7 @@ interface SecurityDefectSpec<K extends SecurityCandidate['kind']> {
 }
 
 /** Emit one finding per candidate matching `spec`. The three single-file rules
- *  repeat the same loop + test/fixture skip + finding/resolution scaffold; only
+ *  repeat the same loop + finding/resolution scaffold; only
  *  the classification (kind/accept) and the text (message/summary/symbol) vary. */
 function detectSecurityDefect<K extends SecurityCandidate['kind']>(
   candidates: readonly SecurityCandidate[],
@@ -89,7 +78,6 @@ function detectSecurityDefect<K extends SecurityCandidate['kind']>(
   const findings: Finding[] = [];
   for (const c of candidates) {
     if (c.kind !== spec.kind) continue;
-    if (isTestOrFixtureFile(c.file)) continue;
     const candidate = c as CandidateOf<K>;
     if (spec.accept && !spec.accept(candidate)) continue;
     findings.push({

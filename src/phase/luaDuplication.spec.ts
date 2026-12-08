@@ -17,7 +17,6 @@ import { parseOne, runDrySlice, runSecuritySlice, type InputFile } from './runne
 import { fileProducerFor } from './producers.js';
 import { deriveCoverage, presentFormatsOf } from './coverage.js';
 import { dryRules } from './rules/dry.js';
-import { isTestFile } from '../languages/testConventions.js';
 import type { Finding } from './types.js';
 
 const FIXTURES = path.resolve(__dirname, '../../test-fixtures/lua');
@@ -58,14 +57,16 @@ describe('Repeated literal — mobster@017f25b UI-GoldIcon in UI/Nameplates.lua 
     expect(findings[0].resolution?.files).toEqual(['/p/A.lua', '/p/B.lua']);
   });
 
-  it('a literal repeated only inside busted spec files is not a reading', async () => {
+  it('a literal repeated inside busted spec files that reach the rule is a reading (configuration alone decides tests)', async () => {
+    // The rule has no busted-test predicate: `*_spec.lua` is kept out by the
+    // default `excludePaths` glob before discovery, so a spec file that is
+    // handed to the rule is ordinary Lua.
     const lit = 'local name = "Kobold Vermin"\n';
     const findings = await runDrySlice([
       { path: '/p/spec/entries_spec.lua', content: lit },
       { path: '/p/spec/wire_spec.lua', content: lit },
     ]);
-    expect(isTestFile('lua', '/p/spec/support/addon.lua')).toBe(true);
-    expect(of(findings, 'duplicate-string-literal')).toEqual([]);
+    expect(of(findings, 'duplicate-string-literal')).toHaveLength(1);
   });
 });
 

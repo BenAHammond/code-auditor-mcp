@@ -46,7 +46,6 @@ import type {
   ThresholdValues,
 } from '../types.js';
 import { RULE_REGISTRY } from '../../analyzers/ruleRegistry.js';
-import { isTestOrSpecPath } from '../../languages/testConventions.js';
 import {
   isSystemTable,
   isTableValuedFunction,
@@ -118,12 +117,11 @@ function unknownRefs(
 ): { refs: SchemaUsageFact[]; knownCount: number; failOpen: boolean } {
   const known = knownTableSet(catalog);
   // Symmetric scoping (#408): a file excluded from schema *declaration* is
-  // excluded from schema *reference*. The DDL replay drops `isTestOrSpecPath`
-  // files from the known-table set, so a table declared only in a test/spec file
-  // reads as unknown; references in those same test/spec files must not then
-  // fire `unknown-table`/`stale-table-reference`. Same predicate, both directions.
+  // excluded from schema *reference*. Both directions now rest on one decision —
+  // `excludePaths` — so a test file is either out of both (never read) or in
+  // both (its DDL declares, its references resolve). No rule-level test filter.
   const refs = usages.filter(
-    (u) => isRealTableRef(u) && !isTestOrSpecPath(u.filePath) && !known.has(u.tableName),
+    (u) => isRealTableRef(u) && !known.has(u.tableName),
   );
   const knownCount = known.size;
   const failOpen = knownCount === 0 || refs.length / Math.max(knownCount, 1) > 10;

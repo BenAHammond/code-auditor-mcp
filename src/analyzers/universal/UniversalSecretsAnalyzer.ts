@@ -15,8 +15,8 @@
  *
  * Near-miss classes that must stay silent (critical severity gates — a false
  * positive blocks the edit loop, so precision is the design constraint):
- *   - test fixtures / mocks (`.test.*`, `.spec.*`, `__tests__`, `fixtures`) —
- *     excluded by file path, before any literal is read;
+ *   - test fixtures / mocks — kept out by `excludePaths` configuration at
+ *     discovery, never by a path predicate here;
  *   - placeholder values (`'changeme'`, `'your-api-key'`, `'<token>'`) —
  *     rejected by the value heuristic;
  *   - env var references (`process.env.PASSWORD`, `import.meta.env.VITE_KEY`) —
@@ -170,21 +170,6 @@ function looksLikeRealSecret(value: string): boolean {
   return hasDigit || hasUpper || hasHardSymbol;
 }
 
-/**
- * Is this path a test/fixture file? Excluded up front — a hardcoded credential
- * in a test fixture or mock is expected and must not block the edit loop.
- */
-function isTestOrFixtureFile(filePath: string): boolean {
-  const lower = filePath.toLowerCase();
-  return (
-    lower.includes('.test.') || lower.includes('.spec.') ||
-    lower.includes('__tests__') ||
-    lower.includes('/test/') || lower.includes('/tests/') ||
-    lower.includes('/fixtures/') || lower.includes('.fixture.') ||
-    lower.endsWith('_test.go')
-  );
-}
-
 /** Extract the variable name from a `variable_declarator`. */
 function declaratorName(node: ASTNode, adapter: LanguageAdapter, sourceCode: string): string | null {
   const name = node.children?.find((c) => c.type === 'identifier');
@@ -260,7 +245,6 @@ export class UniversalSecretsAnalyzer extends UniversalAnalyzer {
     const violations: Violation[] = [];
     const finalConfig = { ...DEFAULT_SECRETS_CONFIG, ...config };
     if (finalConfig.checkHardcodedSecrets === false) return violations;
-    if (isTestOrFixtureFile(ast.filePath)) return violations;
 
     withRuleTiming('hardcoded-secret', () => {
       walkAST(ast.root, (node) => {
