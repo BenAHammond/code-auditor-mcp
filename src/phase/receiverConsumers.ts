@@ -41,7 +41,7 @@ import { DEFAULT_SCHEMA_CONFIG } from '../analyzers/universal/schema/config.js';
 import type { Dialect } from '../mcp-tools/discoveryQueries.js';
 import { identifyHandle, admitsDbCallSite, type HandleVerdict, type GoWithinFileProvenanceExtract } from '../analyzers/handleIdentification.js';
 import { handleTypesForPackage } from '../analyzers/tsEcosystem.js';
-import { parseSqlTables, sqlAtPositions, type UnparseableSql, type UnresolvedQuery } from '../analyzers/universal/schema/codeAnalysis.js';
+import { parseSqlTables, sqlAtPositions, querySqlTexts, type UnparseableSql, type UnresolvedQuery } from '../analyzers/universal/schema/codeAnalysis.js';
 import type { TableReference } from '../analyzers/universal/schema/types.js';
 import { dialectForPackage } from '../languages/sql/dialectDetection.js';
 import {
@@ -632,7 +632,7 @@ function wrapperCallSql(
 
 /** The admitted SQL texts of one DB-call candidate, each with the dialect it
  *  parses under: a wrapper call's texts at its learned positions, otherwise the
- *  candidate's first-argument `sqlText` when admitted. */
+ *  candidate's first-argument text(s) (`querySqlTexts`) when admitted. */
 function admittedSqlTexts(
   call: DbCallCandidate,
   env: FileReceiverEnv,
@@ -640,9 +640,13 @@ function admittedSqlTexts(
 ): { text: string; dialect: Dialect | null }[] {
   const positional = wrapperCallSql(call, env, sourceCode);
   if (positional) return positional.texts;
-  if (call.sqlText === null) return [];
-  const admitted = admitDbCall(call, env);
-  return admitted ? [{ text: call.sqlText, dialect: admitted.dialect }] : [];
+  // A conditional of literals is each of its branches: each is admitted and parsed.
+  const texts: { text: string; dialect: Dialect | null }[] = [];
+  for (const text of querySqlTexts(call)) {
+    const admitted = admitDbCall(call, env, text);
+    if (admitted) texts.push({ text, dialect: admitted.dialect });
+  }
+  return texts;
 }
 
 /**

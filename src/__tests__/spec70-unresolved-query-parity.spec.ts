@@ -344,6 +344,29 @@ export async function flow(db: { url: string }, tables: string[], probe: string)
     expect(actual).toBe(expected);
     expect(JSON.parse(actual)).toEqual([['RAW_SQL', 11, 9], ["tables.join(' UNION ')", 10, 9]]);
   });
+  it('a constant bound to a conditional of literal SQL is read, and one with an unreadable branch is reported, on either side', () => {
+    const { expected, actual } = both(
+      `import Database from 'better-sqlite3';
+const db = new Database(':memory:');
+async function boardQuery(h: { url: string }, sql: string) {
+  const res = await fetch(\`\${h.url}/d1/database/x/raw\`, { method: 'POST', body: JSON.stringify({ sql }) });
+  return res.json();
+}
+export function flow(c: boolean, parts: string[], h: { url: string }) {
+  const lit = c ? 'SELECT a FROM t1' : 'SELECT a FROM t2';
+  db.prepare(lit).all();
+  const mixed = c ? 'SELECT a FROM t3' : parts.join(' ');
+  db.prepare(mixed).all();
+  boardQuery(h, lit);
+  boardQuery(h, c ? 'SELECT a FROM t4' : 'SELECT a FROM t5');
+  boardQuery(h, mixed);
+}
+`,
+      'sqlite',
+    );
+    expect(actual).toBe(expected);
+    expect(JSON.parse(actual)).toEqual([['mixed', 11, 3], ['mixed', 14, 3]]);
+  });
   it('a parameter forwarded into a wrapper\'s SQL parameter is a pass-through, checked at the outer caller, on either side', () => {
     const { expected, actual } = both(
       `async function refused(db: { url: string }, sql: string) {

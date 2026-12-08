@@ -175,4 +175,19 @@ describe('Spec 68 schema parity (new analyze(ctx) === old UniversalSchemaAnalyze
     expect(nu).toEqual(old);
     expect(nu.length).toBeGreaterThan(0);
   });
+  it('unknown-table (each branch of a constant bound to a conditional of literal SQL)', async () => {
+    const { old, nu } = await parity(
+      'unknown-table',
+      'export function pick(db: D1Database, c: boolean) {\n' +
+      '  const s = c ? "SELECT * FROM products" : "SELECT * FROM orders";\n' +
+      '  return db.query(s);\n' +
+      '}\n',
+      {
+        schemas: [{ name: 'users', tables: [{ name: 'users', columns: [] }] }],
+        ddl: { path: 'migrations/001_init.sql', content: USERS_DDL },
+      },
+    );
+    expect(nu).toEqual(old);
+    expect(nu.length).toBe(2);
+  });
 });

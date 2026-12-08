@@ -168,6 +168,7 @@ export function extractSchemaUsageCandidates(file: AstFile): SchemaUsageCandidat
         name,
         sqlArgument,
         sqlText: resolved.sqlText,
+        ...(resolved.sqlTexts ? { sqlTexts: resolved.sqlTexts } : {}),
         unresolved: resolved.unresolved,
         location: getCallLocation(callNode),
         ...(args !== null ? { args } : {}),
@@ -191,6 +192,7 @@ export function extractSchemaUsageCandidates(file: AstFile): SchemaUsageCandidat
       thisField: receiverIsThisRootedLocal(callee, adapter),
       sqlArgument,
       sqlText: resolved.sqlText,
+      ...(resolved.sqlTexts ? { sqlTexts: resolved.sqlTexts } : {}),
       unresolved: resolved.unresolved,
       location: getCallLocation(callNode),
     });
