@@ -600,7 +600,14 @@ export function propagateProvenance(
  * function: the local function's own return is resolved by
  * `detectDbReturningFunctions` (returned construction), not by
  * the "it takes a handle, so it must return one" heuristic that is only sound
- * for *external* factories like `enhancePrisma(PrismaClient)`.
+ * for *external* factories like `enhancePrisma(PrismaClient)`. The raw
+ * schema-usage producer reads it too: a bare callee that can carry learned SQL
+ * parameter positions is declared here or imported.
+ *
+ * @param ast the parsed file AST
+ * @param adapter the language adapter used to walk nodes
+ * @param sourceCode the file source text
+ * @returns the declared function names
  */
 export function collectLocalFunctionNames(
   ast: AST,

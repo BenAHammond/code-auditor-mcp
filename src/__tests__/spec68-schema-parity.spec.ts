@@ -42,6 +42,9 @@ import type { Violation } from '../types.js';
 let adapter: LanguageAdapter;
 let analyzer: UniversalSchemaAnalyzer;
 
+/** The one-table migration the raw-catalog cases audit against. */
+const USERS_DDL = 'CREATE TABLE users (id INT);\n';
+
 beforeAll(async () => {
   initializeLanguages();
   await initParsers();
@@ -134,7 +137,7 @@ describe('Spec 68 schema parity (new analyze(ctx) === old UniversalSchemaAnalyze
       '}\n',
       {
         schemas: [{ name: 'users', tables: [{ name: 'users', columns: [] }] }],
-        ddl: { path: 'migrations/001_init.sql', content: 'CREATE TABLE users (id INT);\n' },
+        ddl: { path: 'migrations/001_init.sql', content: USERS_DDL },
       },
     );
     expect(nu).toEqual(old);
@@ -166,7 +169,7 @@ describe('Spec 68 schema parity (new analyze(ctx) === old UniversalSchemaAnalyze
       '}\n',
       {
         schemas: [{ name: 'users', tables: [{ name: 'users', columns: [] }] }],
-        ddl: { path: 'migrations/001_init.sql', content: 'CREATE TABLE users (id INT);\n' },
+        ddl: { path: 'migrations/001_init.sql', content: USERS_DDL },
       },
     );
     expect(nu).toEqual(old);
