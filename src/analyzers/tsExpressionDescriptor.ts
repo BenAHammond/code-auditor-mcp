@@ -106,7 +106,12 @@ export interface TsWithinFileProvenanceExtract {
   /** The propagation rules, in `walkAST` pre-order. */
   readonly propagationRules: readonly PropagationRule[];
   /** Wrapper-function names + their own-call projections, in `findNodes` pre-order. */
-  readonly wrapperFunctions: readonly { readonly name: string; readonly ownCalls: readonly OwnCall[] }[];
+  readonly wrapperFunctions: readonly {
+    readonly name: string;
+    readonly ownCalls: readonly OwnCall[];
+    /** `wrapperSqlParams` — the parameter positions the body sends as SQL. */
+    readonly sqlParams?: readonly number[];
+  }[];
   /** Wrapper-class names + their class-call projections, in `findNodes` pre-order. */
   readonly wrapperClasses: readonly { readonly name: string; readonly classCalls: readonly ClassCall[] }[];
   /** Function names + their return-expression projections, in `findNodes` pre-order. */
@@ -484,6 +489,7 @@ export function detectDbWrapperFunctionsFromExtract(
         source: 'function body performs a DB operation',
         chain: [],
         ...(resultIsData ? { callResultIsData: true as const } : {}),
+        ...(fn.sqlParams && fn.sqlParams.length > 0 ? { sqlParams: [...fn.sqlParams] } : {}),
       });
     }
   });

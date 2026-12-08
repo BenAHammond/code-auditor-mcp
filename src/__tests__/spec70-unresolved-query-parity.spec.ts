@@ -322,4 +322,25 @@ export function flow(xs: string[]) {
     expect(actual).toBe(expected);
     expect(JSON.parse(actual)).toEqual([['RAW_SQL', 9, 30], ['built', 14, 3], ['elsewhere', 12, 3]]);
   });
+  it('a bare call to a D1 REST wrapper is read at its learned SQL parameter on either side', () => {
+    const { expected, actual } = both(
+      `import { RAW_SQL } from './queries';
+const COUNT = 'SELECT count(*) FROM tasks';
+async function boardQuery(db: { url: string }, sql: string, params: string[] = []) {
+  const res = await fetch(\`\${db.url}/d1/database/x/raw\`, { method: 'POST', body: JSON.stringify({ sql, params }) });
+  return res.json();
+}
+export async function flow(db: { url: string }, tables: string[], probe: string) {
+  await boardQuery(db, 'SELECT name FROM projects');
+  await boardQuery(db, COUNT, [probe]);
+  await boardQuery(db, tables.join(' UNION '));
+  await boardQuery(db, RAW_SQL);
+  await boardQuery(db, probe);
+}
+`,
+      'sqlite',
+    );
+    expect(actual).toBe(expected);
+    expect(JSON.parse(actual)).toEqual([['RAW_SQL', 11, 9], ['probe', 12, 9], ["tables.join(' UNION ')", 10, 9]]);
+  });
 });

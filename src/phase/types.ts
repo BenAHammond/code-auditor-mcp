@@ -43,7 +43,7 @@ import type { TsExpressionDescriptor, PropagationRule, ClassCall } from '../anal
 import type { BindingKind, ImportKind, ValueDescriptor } from '../analyzers/receiverRoot.js';
 import type { HandleVerdict } from '../analyzers/handleIdentification.js';
 import type { Dialect } from '../mcp-tools/discoveryQueries.js';
-import type { UnresolvedQuery } from '../analyzers/universal/schema/codeAnalysis.js';
+import type { UnresolvedQuery, SqlArgReading } from '../analyzers/universal/schema/codeAnalysis.js';
 import type { VendorSurfaces } from '../analyzers/vendorSurfaces.js';
 
 export interface FactShapes {
@@ -791,6 +791,10 @@ export type DbCallCandidate =
       readonly sqlText: string | null;
       readonly unresolved: UnresolvedQuery | null;
       readonly location: { line: number; column: number };
+      /** Every argument read as it would read in a SQL position (`readSqlArguments`),
+       *  so a wrapper's learned SQL parameter positions select the argument to
+       *  check with no AST. Omitted when no argument could be SQL. */
+      readonly args?: readonly (SqlArgReading | null)[];
     }
   | {
       readonly calleeType: 'member';
@@ -1759,7 +1763,12 @@ export type TsWithinFileProvenanceProjection = {
   readonly bindings: readonly TsBindingFact[];
   readonly localFunctions: readonly string[];
   readonly propagationRules: readonly PropagationRule[];
-  readonly wrapperFunctions: readonly { readonly name: string; readonly ownCalls: readonly WithinFileOwnCall[] }[];
+  readonly wrapperFunctions: readonly {
+    readonly name: string;
+    readonly ownCalls: readonly WithinFileOwnCall[];
+    /** The parameter positions the body sends as SQL (`wrapperSqlParams`); omitted when none. */
+    readonly sqlParams?: readonly number[];
+  }[];
   readonly wrapperClasses: readonly { readonly name: string; readonly classCalls: readonly ClassCall[] }[];
   readonly returningFunctions: readonly { readonly name: string; readonly returnExprs: readonly TsExpressionDescriptor[] }[];
   readonly interfaceFields: readonly InterfaceFieldFact[];
@@ -1791,6 +1800,8 @@ export type ProvenanceEvidenceFact = {
   readonly packageName?: string;
   /** `ProvenanceEvidence.callResultIsData` — a data-returning function wrapper. */
   readonly callResultIsData?: true;
+  /** `ProvenanceEvidence.sqlParams` — a wrapper's SQL parameter positions. */
+  readonly sqlParams?: readonly number[];
 };
 
 /** The serializable projection of `OwnCall` (`tsExpressionDescriptor.ts`). */

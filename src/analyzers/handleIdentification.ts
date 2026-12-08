@@ -641,10 +641,11 @@ export function identifyHandle(site: CallSite, facts: ResolutionFacts): HandleVe
  * `prov.has(name)` on an unproven receiver is not shown to be a DB call at all.
  * A bare function call (`rowsUnder(ctx.db, probe)`, `getProject(db, name)`) has
  * no receiver: its callee is the "handle" only because its body does DB work (a
- * wrapper). Which of its parameters carries SQL is not known here — no
- * parameter-to-SQL-position flow is tracked — so an identifier argument is not
- * shown to be SQL, and the site is not admitted with no text. The wrapper's own
- * DB call, inside its body, is where its unresolved SQL is reported.
+ * wrapper). Its first identifier argument is not shown to be SQL, so the site is
+ * not admitted with no text. When the wrapper's SQL parameter positions are
+ * learned (`ProvenanceEvidence.sqlParams`), the producers read the argument at
+ * those positions instead and admit it as a receiver call (`bareCall` false):
+ * the learned position is the evidence the argument is SQL.
  * Otherwise the text is parsed only when it is SQL evidence
  * ({@link isSqlEvidence}), whatever the receiver resolves to:
  * - `ctx.scoped("x")` on an unproven receiver is not a DB call at all.

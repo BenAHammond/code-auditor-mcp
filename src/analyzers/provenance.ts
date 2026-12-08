@@ -88,6 +88,15 @@ export interface ProvenanceEvidence {
    * the wrapper. Absent means a call's result inherits the evidence as before.
    */
   callResultIsData?: true;
+  /**
+   * Set on a function wrapper whose parameters reach a SQL sink in its body: the
+   * zero-based positions of the parameters it sends to the database as SQL (a
+   * `sql` key in the init argument of a D1 REST fetch). A bare call to the
+   * wrapper is checked at these argument positions only — the SQL is read there,
+   * not at its handle or value arguments. Carried across an import of the
+   * wrapper. Absent means no SQL parameter is known.
+   */
+  sqlParams?: readonly number[];
 }
 
 /**
@@ -593,7 +602,7 @@ export function propagateProvenance(
  * the "it takes a handle, so it must return one" heuristic that is only sound
  * for *external* factories like `enhancePrisma(PrismaClient)`.
  */
-function collectLocalFunctionNames(
+export function collectLocalFunctionNames(
   ast: AST,
   adapter: LanguageAdapter,
   sourceCode: string,
@@ -1589,12 +1598,14 @@ function learnWrapperNames(
     if (dbProvenanced.has(name)) continue;
     if (!spec.isWrapper(node, adapter, sourceCode, dbProvenanced, bindings)) continue;
     const resultIsData = spec.functions === true && !returnsDbConstruction(describeReturnExpressions(node, adapter, sourceCode), dbProvenanced);
+    const sqlParams = spec.functions === true ? wrapperSqlParams(node, adapter, sourceCode) : [];
     dbProvenanced.set(name, {
       identifier: name,
       reason: 'wrapper',
       source: spec.source,
       chain: [],
       ...(resultIsData ? { callResultIsData: true as const } : {}),
+      ...(sqlParams.length > 0 ? { sqlParams } : {}),
     });
   }
 
@@ -1875,6 +1886,81 @@ export function isD1RestCall(call: ASTNode, adapter: LanguageAdapter, sourceCode
     break; // first argument is not a literal — abstain
   }
   return false;
+}
+
+/**
+ * The names of a function's formal parameters, in order — null at a position
+ * whose parameter is not a plain name (a destructuring pattern, a rest element).
+ *
+ * @param fn the function node
+ * @param adapter the language adapter used to read the parameter nodes
+ * @param sourceCode the file source text
+ * @returns one entry per formal parameter
+ */
+export function functionParameterNames(fn: ASTNode, adapter: LanguageAdapter, sourceCode: string): (string | null)[] {
+  const params = adapter.getChildren(fn).find((c) => c.type === 'formal_parameters');
+  if (!params) {
+    // `x => …` — a single bare identifier parameter.
+    const first = adapter.getChildren(fn)[0];
+    return fn.type === 'arrow_function' && first?.type === 'identifier' ? [adapter.getNodeText(first, sourceCode)] : [];
+  }
+  const names: (string | null)[] = [];
+  for (const p of adapter.getChildren(params)) {
+    if (p.type === '(' || p.type === ')' || p.type === ',' || p.type === 'comment') continue;
+    let target: ASTNode | undefined = p;
+    if (p.type === 'required_parameter' || p.type === 'optional_parameter' || p.type === 'assignment_pattern') {
+      target = adapter.getChildren(p).find((c) => c.type !== 'accessibility_modifier' && c.type !== 'readonly' && c.type !== 'override_modifier');
+    }
+    names.push(target?.type === 'identifier' ? adapter.getNodeText(target, sourceCode) : null);
+  }
+  return names;
+}
+
+/**
+ * The positions of `fn`'s parameters that its own body sends to the database as
+ * SQL through a D1 REST request: an identifier naming a parameter, as the value
+ * of a `sql` key (`{ sql: p }`, or shorthand `{ sql }`) in an object literal
+ * inside the init argument of an {@link isD1RestCall} fetch. Nested functions
+ * are not the wrapper's own body and are skipped. Purely syntactic — the same
+ * reading serves both provenance mirrors (learnWrapperNames here, and the
+ * extract's `wrapperFunctions[].sqlParams`).
+ *
+ * @param fn the function node
+ * @param adapter the language adapter used to walk the body
+ * @param sourceCode the file source text
+ * @returns the sorted, distinct parameter positions (empty when none)
+ */
+export function wrapperSqlParams(fn: ASTNode, adapter: LanguageAdapter, sourceCode: string): number[] {
+  const params = functionParameterNames(fn, adapter, sourceCode);
+  if (params.length === 0) return [];
+  const positions = new Set<number>();
+  const credit = (name: string): void => {
+    const i = params.indexOf(name);
+    if (i >= 0) positions.add(i);
+  };
+  const visit = (node: ASTNode): void => {
+    for (const child of adapter.getChildren(node)) {
+      if (FUNCTION_NODE_TYPES.has(child.type)) continue;
+      if (child.type === 'shorthand_property_identifier' && adapter.getNodeText(child, sourceCode) === 'sql') {
+        credit('sql');
+        continue;
+      }
+      if (child.type === 'pair') {
+        const [key, value] = adapter.getChildren(child).filter((c) => c.type !== ':');
+        const keyText = key ? stripSqlQuotes(adapter.getNodeText(key, sourceCode) ?? '') : '';
+        if (keyText === 'sql' && value?.type === 'identifier') credit(adapter.getNodeText(value, sourceCode));
+      }
+      visit(child);
+    }
+  };
+  for (const call of collectOwnCallExpressions(fn, adapter)) {
+    if (!isD1RestCall(call, adapter, sourceCode)) continue;
+    const args = adapter.getChildren(call).find((c) => c.type === 'arguments');
+    if (!args) continue;
+    const init = adapter.getChildren(args).filter((c) => c.type !== '(' && c.type !== ')' && c.type !== ',').slice(1);
+    for (const arg of init) visit(arg);
+  }
+  return [...positions].sort((a, b) => a - b);
 }
 
 /**
@@ -2536,7 +2622,7 @@ export function extractTsWithinFileProvenance(
   // ── Wrapper functions, wrapper classes, returning functions ────────────────
   // One `findNodes` pass for functions (wrappers + returning) and one for classes,
   // matching the order `detectDbWrappers` / `detectDbReturningFunctions` consume.
-  const wrapperFunctions: { name: string; ownCalls: OwnCall[] }[] = [];
+  const wrapperFunctions: { name: string; ownCalls: OwnCall[]; sqlParams?: number[] }[] = [];
   const returningFunctions: { name: string; returnExprs: TsExpressionDescriptor[] }[] = [];
 
   const functionNodes = adapter.findNodes(ast, {
@@ -2552,7 +2638,8 @@ export function extractTsWithinFileProvenance(
         : null,
       isD1Rest: isD1RestCall(call, adapter, sourceCode),
     }));
-    wrapperFunctions.push({ name, ownCalls });
+    const sqlParams = wrapperSqlParams(fn, adapter, sourceCode);
+    wrapperFunctions.push(sqlParams.length > 0 ? { name, ownCalls, sqlParams } : { name, ownCalls });
 
     returningFunctions.push({ name, returnExprs: describeReturnExpressions(fn, adapter, sourceCode) });
   }

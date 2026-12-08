@@ -41,7 +41,7 @@ import { DEFAULT_SCHEMA_CONFIG } from '../analyzers/universal/schema/config.js';
 import type { Dialect } from '../mcp-tools/discoveryQueries.js';
 import { identifyHandle, admitsDbCallSite, type HandleVerdict, type GoWithinFileProvenanceExtract } from '../analyzers/handleIdentification.js';
 import { handleTypesForPackage } from '../analyzers/tsEcosystem.js';
-import { parseSqlTables, type UnparseableSql } from '../analyzers/universal/schema/codeAnalysis.js';
+import { parseSqlTables, sqlAtPositions, type UnparseableSql, type UnresolvedQuery } from '../analyzers/universal/schema/codeAnalysis.js';
 import type { TableReference } from '../analyzers/universal/schema/types.js';
 import { dialectForPackage } from '../languages/sql/dialectDetection.js';
 import {
@@ -544,6 +544,8 @@ function rehomeReference(
 function admitDbCall(
   call: DbCallCandidate,
   env: FileReceiverEnv,
+  sqlText: string | null = call.sqlText,
+  bareCall = call.calleeType === 'identifier',
 ): { dialect: Dialect | null } | null {
   const { dbProvenanced, bindings, sqlDialect, interfaceFields, declaredTypePackages, resolveImport, resolveHeritageField } = env;
   const siteDialect =
@@ -583,7 +585,7 @@ function admitDbCall(
       },
       facts,
     );
-    return admitsDbCallSite(verdict, call.sqlText, dialect, true) ? { dialect } : null;
+    return admitsDbCallSite(verdict, sqlText, dialect, bareCall) ? { dialect } : null;
   }
 
   const verdict = identifyHandle(
@@ -597,7 +599,50 @@ function admitDbCall(
     },
     facts,
   );
-  return admitsDbCallSite(verdict, call.sqlText, dialect) ? { dialect } : null;
+  return admitsDbCallSite(verdict, sqlText, dialect, bareCall) ? { dialect } : null;
+}
+
+/**
+ * A bare call to a wrapper whose SQL parameter positions are learned
+ * (`ProvenanceEvidence.sqlParams`) is read at those positions only — the
+ * corpus-side mirror of the legacy `extractDbCallRefs` positional arm. Returns
+ * the admitted texts (with their dialect) to parse and the admitted unresolved
+ * records, or null when the call is not such a wrapper call (the caller then
+ * reads the candidate's first-argument `sqlText` / `unresolved` as before).
+ */
+function wrapperCallSql(
+  call: DbCallCandidate,
+  env: FileReceiverEnv,
+  sourceCode: string,
+): { texts: { text: string; dialect: Dialect | null }[]; unresolved: UnresolvedQuery[] } | null {
+  if (call.calleeType !== 'identifier') return null;
+  const positions = env.dbProvenanced.get(call.name)?.sqlParams;
+  if (!positions || positions.length === 0) return null;
+  const at = sqlAtPositions(call.args, positions, sourceCode, call.location);
+  const texts: { text: string; dialect: Dialect | null }[] = [];
+  for (const text of at.texts) {
+    const admitted = admitDbCall(call, env, text, true);
+    if (admitted) texts.push({ text, dialect: admitted.dialect });
+  }
+  // The learned position is the evidence the argument is SQL: admitted as a
+  // receiver call is (bareCall false), on a proven handle.
+  const unresolved = at.unresolved.length > 0 && admitDbCall(call, env, null, false) ? at.unresolved : [];
+  return { texts, unresolved };
+}
+
+/** The admitted SQL texts of one DB-call candidate, each with the dialect it
+ *  parses under: a wrapper call's texts at its learned positions, otherwise the
+ *  candidate's first-argument `sqlText` when admitted. */
+function admittedSqlTexts(
+  call: DbCallCandidate,
+  env: FileReceiverEnv,
+  sourceCode: string,
+): { text: string; dialect: Dialect | null }[] {
+  const positional = wrapperCallSql(call, env, sourceCode);
+  if (positional) return positional.texts;
+  if (call.sqlText === null) return [];
+  const admitted = admitDbCall(call, env);
+  return admitted ? [{ text: call.sqlText, dialect: admitted.dialect }] : [];
 }
 
 /**
@@ -658,12 +703,11 @@ export function classifySchemaUsage(
     // unresolved candidate (`sqlText === null`) contributes no table references
     // here; its `unresolved` record is re-derived by `classifyUnresolvedQuerySites`.
     for (const call of cand.dbCalls) {
-      if (call.sqlText === null) continue;
-      const admitted = admitDbCall(call, env);
-      if (!admitted) continue;
-      const parsed = parseSqlTables(call.sqlText, call.location, sourceCode, undefined, admitted.dialect, null);
-      for (const ref of parsed.references) {
-        out.push(rehomeReference(ref, cand.file, cand.functions, cand.stringFragments));
+      for (const { text, dialect } of admittedSqlTexts(call, env, sourceCode)) {
+        const parsed = parseSqlTables(text, call.location, sourceCode, undefined, dialect, null);
+        for (const ref of parsed.references) {
+          out.push(rehomeReference(ref, cand.file, cand.functions, cand.stringFragments));
+        }
       }
     }
 
@@ -715,6 +759,11 @@ export function classifyUnresolvedQuerySites(
       { sqlDialect, declaredTypePackages, ambientInterfaceFields, resolveImport, resolveHeritageField: heritageResolver },
     );
     for (const call of cand.dbCalls) {
+      const positional = wrapperCallSql(call, env, cand.sourceCode);
+      if (positional) {
+        for (const u of positional.unresolved) out.push({ file: cand.file, identifier: u.identifier, location: u.location });
+        continue;
+      }
       if (call.unresolved === null) continue;
       // Re-admit via `identifyHandle` — mirror the legacy `dbCallVerdict` gate so
       // a non-DB receiver (`page.$`, `$('.foo')`) never emits `unresolved-query`.
@@ -788,11 +837,10 @@ export function classifyUnparseableSql(
     // unresolved candidate (`sqlText === null`) contributes no unparseable record
     // here; its `unresolved` record is re-derived by `classifyUnresolvedQuerySites`.
     for (const call of cand.dbCalls) {
-      if (call.sqlText === null) continue;
-      const admitted = admitDbCall(call, env);
-      if (!admitted) continue;
-      const parsed = parseSqlTables(call.sqlText, call.location, sourceCode, undefined, admitted.dialect, sqlDialectReason ?? null);
-      for (const u of parsed.unparseable) out.push({ ...u, file: cand.file });
+      for (const { text, dialect } of admittedSqlTexts(call, env, sourceCode)) {
+        const parsed = parseSqlTables(text, call.location, sourceCode, undefined, dialect, sqlDialectReason ?? null);
+        for (const u of parsed.unparseable) out.push({ ...u, file: cand.file });
+      }
     }
   }
   return out;

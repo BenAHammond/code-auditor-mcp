@@ -16,6 +16,7 @@ import {
   getMemberExpressionReceiver,
   extractMemberExpressionProperty,
   resolveSiteDialect,
+  functionParameterNames,
   type ProvenanceContext,
 } from '../../provenance.js';
 import { identifyHandle, admitsDbCallSite, type HandleVerdict } from '../../handleIdentification.js';
@@ -342,7 +343,42 @@ function extractDbCallRefs(
     },
   });
 
+  // Parse one admitted SQL text at `location` into references / unparseable records.
+  const parseAt = (callNode: ASTNode, sqlText: string, location: { line: number; column: number }): void => {
+    const siteDialect = resolveSiteDialect(callNode, adapter, sourceCode, provenanceContext);
+    const parsed = parseSqlTables(
+      sqlText,
+      location,
+      sourceCode,
+      allTables,
+      siteDialect ?? config.sqlDialect ?? null,
+      siteDialect ? null : (config.sqlDialectReason ?? null),
+    );
+    references.push(...parsed.references);
+    unparseable.push(...parsed.unparseable);
+  };
+
   for (const callNode of dbCalls) {
+    // A bare call to a wrapper whose SQL parameter positions are learned is read
+    // at those positions only: a handle or value argument elsewhere is not SQL.
+    const positions = bareWrapperSqlParams(callNode, adapter, sourceCode, provenanceContext);
+    if (positions) {
+      const verdict = verdicts.get(callNode);
+      const location = getCallLocation(callNode);
+      const atPositions = sqlAtPositions(readSqlArguments(callNode, ast, adapter, sourceCode), positions, sourceCode, location);
+      for (const text of atPositions.texts) {
+        const siteDialect = resolveSiteDialect(callNode, adapter, sourceCode, provenanceContext);
+        if (verdict && !admitsDbCallSite(verdict, text, siteDialect ?? config.sqlDialect ?? null)) continue;
+        parseAt(callNode, text, location);
+      }
+      // The learned position is the evidence the argument is SQL: admitted as a
+      // receiver call is (bareCall false), on a proven handle.
+      if (atPositions.unresolved.length > 0 && verdict && admitsDbCallSite(verdict, null, null, false)) {
+        unresolved.push(...atPositions.unresolved);
+      }
+      continue;
+    }
+
     // A string/template argument is always SQL text, for *every* DB-call method:
     // node-sqlite3's `db.all(sql, cb)` / `db.run(sql, cb)` pass SQL as a literal
     // just as D1's `db.prepare(sql)` does. "Is this argument SQL" is answered by
@@ -367,16 +403,7 @@ function extractDbCallRefs(
       // unreadable statement would be false (shared admission gate).
       const verdict = verdicts.get(callNode);
       if (verdict && !admitsDbCallSite(verdict, resolved.sqlText, siteDialect ?? config.sqlDialect ?? null)) continue;
-      const parsed = parseSqlTables(
-        resolved.sqlText,
-        location,
-        sourceCode,
-        allTables,
-        siteDialect ?? config.sqlDialect ?? null,
-        siteDialect ? null : (config.sqlDialectReason ?? null),
-      );
-      references.push(...parsed.references);
-      unparseable.push(...parsed.unparseable);
+      parseAt(callNode, resolved.sqlText, location);
     } else if (resolved.unresolved !== null) {
       // An identifier argument is not SQL evidence: the unresolved SQL is
       // reported only when the receiver is a proven handle (shared admission gate).
@@ -1460,6 +1487,133 @@ function readCallSqlArgument(
 }
 
 /**
+ * How one argument of a bare call reads as SQL, were its position a wrapper's SQL
+ * parameter — projected provenance-free so the corpus producer can apply a
+ * wrapper's learned positions with no AST:
+ * - `lit`: a string/template literal, by its source range (parsed as SQL);
+ * - `sql`: an identifier bound to a same-module string constant (its text);
+ * - `param`: a parameter of an enclosing function (the SQL is its caller's);
+ * - `expr`: anything else that cannot be read — an unresolvable identifier, a
+ *   call result, a `.join(…)`, a member read — by its (compacted) text.
+ * A structured, numeric, boolean or function argument is not SQL (`null`).
+ */
+export type SqlArgReading =
+  | { readonly k: 'lit'; readonly r: readonly [number, number] }
+  | { readonly k: 'sql'; readonly t: string }
+  | { readonly k: 'param'; readonly n: string }
+  | { readonly k: 'expr'; readonly n: string };
+
+const NOT_SQL_ARGUMENT_TYPES = new Set([
+  'number', 'true', 'false', 'null', 'undefined', 'object', 'array', 'regex',
+  'arrow_function', 'function_expression', 'function', 'generator_function', 'class',
+  'spread_element',
+]);
+
+/** An argument's text on one line, capped, for naming it in a diagnostic. */
+function compactArgumentText(text: string): string {
+  // Whitespace collapsed; a line break before a chained `.call` is dropped.
+  const one = text.replace(/\s+/g, ' ').replace(/ \.(?=[A-Za-z_$])/g, '.').trim();
+  return one.length > 80 ? `${one.slice(0, 79)}…` : one;
+}
+
+/** True when `name` is a formal parameter of a function enclosing `node`. */
+function isEnclosingParameter(node: ASTNode, name: string, adapter: LanguageAdapter, sourceCode: string): boolean {
+  for (let cur = node.parent; cur; cur = cur.parent) {
+    if (FUNCTION_NODE_TYPES.has(cur.type) && functionParameterNames(cur, adapter, sourceCode).includes(name)) return true;
+  }
+  return false;
+}
+
+/**
+ * Read every argument of a call as it would read in a SQL position (see
+ * {@link SqlArgReading}). Shared by both producers, so a wrapper's learned
+ * positions select the same reading on either side.
+ *
+ * @param callNode The call_expression node.
+ * @param ast The full AST (for local-constant resolution).
+ * @param adapter The language adapter for the file's syntax.
+ * @param sourceCode The raw source text.
+ * @returns One reading per argument, or null when no argument could be SQL.
+ */
+export function readSqlArguments(
+  callNode: ASTNode,
+  ast: AST,
+  adapter: LanguageAdapter,
+  sourceCode: string,
+): (SqlArgReading | null)[] | null {
+  const argsNode = adapter.getChildren(callNode).find((c) => c.type === 'arguments');
+  if (!argsNode) return null;
+  const readings: (SqlArgReading | null)[] = [];
+  for (const arg of adapter.getChildren(argsNode)) {
+    if (arg.type === '(' || arg.type === ')' || arg.type === ',' || arg.type === 'comment') continue;
+    readings.push(readSqlArgument(arg, ast, adapter, sourceCode));
+  }
+  return readings.some((r) => r !== null) ? readings : null;
+}
+
+function readSqlArgument(arg: ASTNode, ast: AST, adapter: LanguageAdapter, sourceCode: string): SqlArgReading | null {
+  if (arg.type === 'string' || arg.type === 'template_string') return { k: 'lit', r: [arg.range[0], arg.range[1]] };
+  if (NOT_SQL_ARGUMENT_TYPES.has(arg.type)) return null;
+  const text = adapter.getNodeText(arg, sourceCode).trim();
+  if (arg.type !== 'identifier') return { k: 'expr', n: compactArgumentText(text) };
+  if (isEnclosingParameter(arg, text, adapter, sourceCode)) return { k: 'param', n: text };
+  const resolved = adapter.resolveLocalConstant?.(arg, ast, sourceCode) ?? null;
+  if (!resolved || resolved.initText === '__imported_constant__') return { k: 'expr', n: text };
+  const sqlText = unquoteLiteral(resolved.initText);
+  if (sqlText !== null) return { k: 'sql', t: sqlText };
+  if (isStructuredLiteral(resolved.initText)) return null;
+  return { k: 'expr', n: text };
+}
+
+/**
+ * Apply a wrapper's learned SQL parameter positions to a call's argument
+ * readings: the SQL texts to parse, and the unreadable arguments to report as
+ * `unresolved-query` (named by the argument). A position past the call's last
+ * argument, or a non-SQL argument there, contributes nothing.
+ *
+ * @param readings The call's argument readings ({@link readSqlArguments}).
+ * @param positions The wrapper's SQL parameter positions.
+ * @param sourceCode The raw source text (literal readings are source ranges).
+ * @param location The call's location, for the unresolved records.
+ * @returns The texts to parse and the unresolved records.
+ */
+export function sqlAtPositions(
+  readings: readonly (SqlArgReading | null)[] | null | undefined,
+  positions: readonly number[],
+  sourceCode: string,
+  location: { line: number; column: number },
+): { texts: string[]; unresolved: UnresolvedQuery[] } {
+  const texts: string[] = [];
+  const unresolved: UnresolvedQuery[] = [];
+  for (const i of positions) {
+    const r = readings?.[i];
+    if (!r) continue;
+    if (r.k === 'lit') {
+      const raw = sourceCode.slice(r.r[0], r.r[1]).trim();
+      texts.push(unquoteLiteral(raw) ?? raw);
+    } else if (r.k === 'sql') {
+      texts.push(r.t);
+    } else {
+      unresolved.push({ identifier: r.n, location });
+    }
+  }
+  return { texts, unresolved };
+}
+
+/** The learned SQL parameter positions of a bare call's callee, or null. */
+function bareWrapperSqlParams(
+  callNode: ASTNode,
+  adapter: LanguageAdapter,
+  sourceCode: string,
+  provenanceContext: ProvenanceContext | undefined,
+): readonly number[] | null {
+  const callee = getCallExpressionCallee(callNode, adapter);
+  if (!callee || callee.type !== 'identifier' || !provenanceContext) return null;
+  const params = provenanceContext.dbProvenanced.get(adapter.getNodeText(callee, sourceCode))?.sqlParams;
+  return params && params.length > 0 ? params : null;
+}
+
+/**
  * The value node of the `identifier` declarator declared on `declLine`, or null.
  */
 function findDeclaratorValue(
@@ -1582,7 +1736,7 @@ export function checkUnresolvedQueries(unresolved: UnresolvedQuery[], filePath: 
   return unresolved.map((u) => ({
     analyzerName: 'schema',
     kind: 'unresolved-query',
-    message: `Query SQL is held in an identifier ('${u.identifier}') that cannot be statically resolved — its table read/write status is unknown, so cross-domain lifecycle rules (read-never-written, written-never-read) may be unreliable for this file.`,
+    message: `Query SQL is held in ${/^[A-Za-z_$][\w$]*$/.test(u.identifier) ? 'an identifier' : 'an expression'} ('${u.identifier}') that cannot be statically resolved — its table read/write status is unknown, so cross-domain lifecycle rules (read-never-written, written-never-read) may be unreliable for this file.`,
     file: filePath,
     line: u.location.line,
     details: { identifier: u.identifier },

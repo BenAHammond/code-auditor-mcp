@@ -44,6 +44,7 @@ export function evidenceToFact(e: ProvenanceEvidence): ProvenanceEvidenceFact {
     ...base,
     ...(e.packageName === undefined ? {} : { packageName: e.packageName }),
     ...(e.callResultIsData ? { callResultIsData: true as const } : {}),
+    ...(e.sqlParams && e.sqlParams.length > 0 ? { sqlParams: [...e.sqlParams] } : {}),
   };
 }
 
@@ -102,6 +103,7 @@ export function extractWithinFileProvenance(file: AstFile): WithinFileProvenance
           wrapperFunctions: extract.projection.wrapperFunctions.map((fn) => ({
             name: fn.name,
             ownCalls: fn.ownCalls.map(ownCallToFact),
+            ...(fn.sqlParams && fn.sqlParams.length > 0 ? { sqlParams: [...fn.sqlParams] } : {}),
           })),
           wrapperClasses: extract.projection.wrapperClasses,
           returningFunctions: extract.projection.returningFunctions,

@@ -36,6 +36,7 @@ import {
   extractQueryBuilderRefs,
   extractCollectionAdapterRefs,
   resolveQuerySql,
+  readSqlArguments,
   receiverIsThisRootedLocal,
   extractEnclosingFunctionSpans,
   extractStringFragmentSpans,
@@ -54,6 +55,8 @@ import {
   extractMemberExpressionProperty,
 } from '../analyzers/provenance.js';
 import { resolveReceiverRoot } from '../analyzers/receiverRoot.js';
+import { collectLocalFunctionNames } from '../analyzers/provenance.js';
+import { extractImportSpecifiers } from './importSpecifiers.js';
 import { DEFAULT_SCHEMA_CONFIG, SQL_TAG_NAMES } from '../analyzers/universal/schema/config.js';
 import { hasSqlTag } from '../analyzers/universal/schema/discovery.js';
 import type { TableReference } from '../analyzers/universal/schema/types.js';
@@ -139,6 +142,14 @@ export function extractSchemaUsageCandidates(file: AstFile): SchemaUsageCandidat
   // so the corpus-side reduction can re-admit the call and emit the
   // `unresolved-query` diagnostic instead of silently dropping it.
   const dbCalls: DbCallCandidate[] = [];
+  // The only bare callees that can carry learned SQL parameter positions: a
+  // function declared in this file (a wrapper learned here) or an imported name
+  // (a wrapper learned in its module and seeded across the import). Argument
+  // readings are carried for calls to these alone.
+  const wrapperCandidates = new Set<string>(collectLocalFunctionNames(ast, adapter, source));
+  for (const imp of extractImportSpecifiers(file)) {
+    for (const spec of imp.specifiers) wrapperCandidates.add(spec.alias ?? spec.name);
+  }
   for (const callNode of adapter.findNodes(ast, { type: 'call_expression' })) {
     const callee = getCallExpressionCallee(callNode, adapter);
     if (!callee) continue;
@@ -148,7 +159,10 @@ export function extractSchemaUsageCandidates(file: AstFile): SchemaUsageCandidat
       if (!name) continue;
       const sqlArgument = getFirstStringArgument(callNode, adapter, source);
       const resolved = resolveQuerySql(callNode, ast, adapter, source);
-      if (resolved.sqlText === null && resolved.unresolved === null) continue;
+      // A bare call may be a wrapper whose SQL parameter positions are learned
+      // only once provenance is: carry every argument's reading for it.
+      const args = wrapperCandidates.has(name) ? readSqlArguments(callNode, ast, adapter, source) : null;
+      if (resolved.sqlText === null && resolved.unresolved === null && args === null) continue;
       dbCalls.push({
         calleeType: 'identifier',
         name,
@@ -156,6 +170,7 @@ export function extractSchemaUsageCandidates(file: AstFile): SchemaUsageCandidat
         sqlText: resolved.sqlText,
         unresolved: resolved.unresolved,
         location: getCallLocation(callNode),
+        ...(args !== null ? { args } : {}),
       });
       continue;
     }

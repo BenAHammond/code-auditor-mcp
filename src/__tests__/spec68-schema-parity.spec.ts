@@ -152,4 +152,24 @@ describe('Spec 68 schema parity (new analyze(ctx) === old UniversalSchemaAnalyze
     expect(nu).toEqual(old);
     expect(nu.length).toBeGreaterThan(0);
   });
+
+  it('unknown-table (constant SQL at a D1 REST wrapper\'s learned SQL parameter)', async () => {
+    const { old, nu } = await parity(
+      'unknown-table',
+      'const COUNT = "SELECT count(*) FROM products";\n' +
+      'async function boardQuery(db: { url: string }, sql: string) {\n' +
+      '  const res = await fetch(`${db.url}/d1/database/x/raw`, { method: "POST", body: JSON.stringify({ sql }) });\n' +
+      '  return res.json();\n' +
+      '}\n' +
+      'export function count(db: { url: string }) {\n' +
+      '  return boardQuery(db, COUNT);\n' +
+      '}\n',
+      {
+        schemas: [{ name: 'users', tables: [{ name: 'users', columns: [] }] }],
+        ddl: { path: 'migrations/001_init.sql', content: 'CREATE TABLE users (id INT);\n' },
+      },
+    );
+    expect(nu).toEqual(old);
+    expect(nu.length).toBeGreaterThan(0);
+  });
 });

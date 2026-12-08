@@ -74,6 +74,7 @@ export function evidenceFromFact(f: ProvenanceEvidenceFact): ProvenanceEvidence 
   const base: ProvenanceEvidence = { identifier: f.identifier, reason: f.reason, source: f.source, chain: [...f.chain] };
   if (f.packageName !== undefined) base.packageName = f.packageName;
   if (f.callResultIsData) base.callResultIsData = true;
+  if (f.sqlParams && f.sqlParams.length > 0) base.sqlParams = [...f.sqlParams];
   return base;
 }
 
@@ -174,6 +175,8 @@ function moduleEvidence(identifier: string, source: string, exported?: Provenanc
     chain: [],
     // An imported data-returning wrapper is still one: a call to it yields rows.
     ...(exported?.callResultIsData ? { callResultIsData: true as const } : {}),
+    // An imported wrapper's SQL parameter positions are its callers' to check.
+    ...(exported?.sqlParams && exported.sqlParams.length > 0 ? { sqlParams: [...exported.sqlParams] } : {}),
   };
 }
 
