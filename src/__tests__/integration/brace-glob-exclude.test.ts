@@ -36,10 +36,13 @@ describe('brace alternation in configured excludePaths', () => {
       const accounting = result.metadata.fileAccounting!;
       expect(accounting).toBeDefined();
 
-      // Non-vacuous: exactly one file — main.ts, the one the glob does not
-      // name — reached analysis; neither spec file did …
-      expect(accounting.analyzed).toBe(1);
-      expect(result.metadata.filesAnalyzed).toBe(1);
+      // Non-vacuous: exactly two files reached analysis — main.ts, the one
+      // source file the glob does not name, and the fixture's own
+      // `.codeauditor.json` (default includePaths derive from discovery's
+      // extension set, which includes `.json`, so every discovered JSON file is
+      // analyzed — the config file is no exception). Neither spec file did …
+      expect(accounting.analyzed).toBe(2);
+      expect(result.metadata.filesAnalyzed).toBe(2);
       const cited = new Set(
         Object.values(result.analyzerResults).flatMap((r) => r.violations.map((v) => basename(v.file))),
       );
