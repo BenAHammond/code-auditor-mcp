@@ -129,7 +129,15 @@ function buildReferences(entities: Entity[], projectRoot = ''): CrossReference[]
       const name = (callee.split('.').pop() ?? callee).toLowerCase();
       // A free function calling itself by bare name is recursing, not a cycle.
       if (name === e.name.toLowerCase()) continue;
-      const others = (byName.get(name) ?? []).filter((t) => t.id !== e.id);
+      // A nested function (a closure) is lexically reachable only inside its
+      // enclosing scope, so a caller in another file can never be calling it —
+      // `handle.run(…)` in pipeline.ts is not auditRunner's inner `run`. Without
+      // this, the closure becomes the "unique global" for a common name as soon
+      // as the other same-named functions are out of the graph (e.g. test
+      // files excluded by config) and the graph fabricates a cycle through it.
+      const others = (byName.get(name) ?? []).filter(
+        (t) => t.id !== e.id && !(t.metadata?.isNested === true && t.file !== e.file),
+      );
       if (others.length === 0) continue;
 
       // Narrow ambiguous bare-name resolution: same file → same directory →
