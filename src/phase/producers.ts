@@ -134,6 +134,7 @@ import { extractFileImports } from './fileImports.js';
 import { extractTypeDeclarations } from './typeDeclarations.js';
 import { extractGoFunctions } from './goFunctions.js';
 import { extractLuaFunctions } from './luaFunctions.js';
+import { extractLuaModuleEntities } from './luaModuleEntities.js';
 import { extractGoSwitches } from './goSwitches.js';
 import { extractGoImports } from './goImports.js';
 import { extractGoPackageBindings } from './goPackageBindings.js';
@@ -219,6 +220,7 @@ const fileImportsProcess = (file: ParsedFile): FactFragment<'file-imports'> =>
   [extractFileImports((file as AstFile).ast, file.file, file.source, getLanguageFromPath(file.file))];
 const typeDeclarationsProcess = (file: ParsedFile): FactFragment<'type-declarations'> => extractTypeDeclarations(file as AstFile);
 const goFunctionsProcess = (file: ParsedFile): FactFragment<'go-functions'> => extractGoFunctions(file as AstFile);
+const luaModuleEntitiesProcess = (file: ParsedFile): FactFragment<'cross-language-entities'> => extractLuaModuleEntities(file as AstFile);
 const luaFunctionsProcess = (file: ParsedFile): FactFragment<'lua-functions'> => extractLuaFunctions(file as AstFile);
 const goSwitchesProcess = (file: ParsedFile): FactFragment<'go-switches'> => extractGoSwitches(file as AstFile);
 const goImportsProcess = (file: ParsedFile): FactFragment<'imports'> => extractGoImports(file as AstFile);
@@ -376,6 +378,9 @@ export const PRODUCERS = {
     tsx: fileProducer('cross-language-entities', 'tsx', crossLangProcess, countOracle(countCrossLanguageEntities)),
     javascript: fileProducer('cross-language-entities', 'javascript', crossLangProcess, countOracle(countCrossLanguageEntities)),
     go: fileProducer('cross-language-entities', 'go', crossLangProcess, countOracle(countCrossLanguageEntities)),
+    // One `module` entity per Lua file (its namespace and require links), read
+    // only by circular-dependency / break-cycles; see luaModuleEntities.ts.
+    lua: fileProducer('cross-language-entities', 'lua', luaModuleEntitiesProcess, SINGLE_OBJECT),
   },
   // Spec 70 Item 4 (step 3) — the raw, provenance-free candidate half of the
   // `data-access-calls` collapse. Extracted while the AST lives on the

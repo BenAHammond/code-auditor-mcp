@@ -3,10 +3,11 @@
  * user meets them: a whole-repository `code-audit audit` over a WoW addon (its
  * `.toc` and `.xml` load list decide what is referenced), `code-audit search
  * "dep:lib.b"` over a plain-Lua `require` project, and `code-audit search
- * "calls:Method.perKill"` across files through the addon namespace.
+ * "calls:Method.perKill"` across files through the addon namespace, and the
+ * circular-dependency reading over the addon's namespace and require edges.
  *
- * Fixtures: test-fixtures/lua/graph (Logic/Wire.lua, Logic/Method.lua and
- * Value.lua copied unchanged from BenAHammond/mobster@017f25b) and
+ * Fixtures: test-fixtures/lua/graph (Logic/Wire.lua, Logic/Method.lua,
+ * Value.lua and Prices.lua copied unchanged from BenAHammond/mobster@017f25b) and
  * test-fixtures/lua/require, copied to a temp dir per test.
  *
  * Integration suite — spawns the CLI (dist/cli.js when built, else tsx).
@@ -78,6 +79,11 @@ function unreferenced(report: any, dir: string): string[] {
     .sort();
 }
 
+function cycles(report: any): string[] {
+  const dg = report.analyzerResults['dependency-graph'];
+  return (dg?.violations ?? []).filter((v: any) => v.rule === 'circular-dependency').map((v: any) => v.message);
+}
+
 function search(query: string, dir: string): any {
   const run = cli(['search', query, '--json', '--limit', '50'], dir);
   expect(run.exitCode, run.stderr).toBe(0);
@@ -136,5 +142,23 @@ describe('Lua module graph — CLI end to end', () => {
     expect(sync.exitCode, sync.stderr).toBe(0);
     const res = search('calls:Method.perKill', dir);
     expect(res.functions.map((f: any) => f.name).sort()).toEqual(['Value.mob', 'report']);
+  });
+
+  it('Namespace cycle reported: Prices.lua ↔ Value.lua through the addon namespace', () => {
+    cpSync(path.join(FIXTURES, 'graph'), dir, { recursive: true });
+    const { run, report } = auditJson(dir);
+    expect(run.exitCode, run.stderr).toBe(0);
+    // Prices.lua:101 calls ns.Value.invalidate(); Value.lua:37 hands out ns.Prices.value
+    // as the method's price function. Method.lua is used by both and uses neither.
+    expect(cycles(report)).toEqual(['Prices.lua → Value.lua']);
+  });
+
+  it('Acyclic addon clean: namespace and require edges with no loop report no cycle', () => {
+    cpSync(path.join(FIXTURES, 'graph'), dir, { recursive: true });
+    rmSync(path.join(dir, 'Prices.lua'));
+    cpSync(path.join(FIXTURES, 'require'), path.join(dir, 'req'), { recursive: true });
+    const { run, report } = auditJson(dir);
+    expect(run.exitCode, run.stderr).toBe(0);
+    expect(cycles(report)).toEqual([]);
   });
 });

@@ -1,10 +1,11 @@
 ## Interface: 16001
 ## Title: Mobster module-graph fixture
 ## SavedVariables: MobsterDB
-# Copied from BenAHammond/mobster@017f25b: Logic/Wire.lua, Logic/Method.lua, Value.lua (unchanged).
+# Copied from BenAHammond/mobster@017f25b: Logic/Wire.lua, Logic/Method.lua, Value.lua, Prices.lua (unchanged).
 
 Embeds.xml
 Logic\Wire.lua
 Logic\Method.lua
 Value.lua [AllowLoadGameType classic]
 Report.lua
+Prices.lua

@@ -3,8 +3,8 @@
  * `.xml` files it lists), and the shared addon namespace — as the module graph
  * and the call index read them.
  *
- * Fixtures: test-fixtures/lua/graph (Logic/Wire.lua, Logic/Method.lua and
- * Value.lua copied unchanged from BenAHammond/mobster@017f25b, plus a `.toc`,
+ * Fixtures: test-fixtures/lua/graph (Logic/Wire.lua, Logic/Method.lua,
+ * Value.lua and Prices.lua copied unchanged from BenAHammond/mobster@017f25b, plus a `.toc`,
  * an `Embeds.xml`, a namespace caller and an orphan) and test-fixtures/lua/require.
  */
 import { describe, it, expect, beforeAll } from 'vitest';
@@ -13,7 +13,7 @@ import path from 'node:path';
 import { initializeLanguages, initParsers } from '../index.js';
 import { TreeSitterLuaAdapter } from './LuaAdapter.js';
 import { collectLuaFunctions } from './luaSyntax.js';
-import { parseTocFileList, readLuaModule, readTocLoadedFiles, resolveLuaRequire } from './luaModules.js';
+import { parseTocFileList, readLuaModule, readTocLoadedFiles, resolveLuaModuleEdges, resolveLuaRequire } from './luaModules.js';
 import { getRawNode } from '../tree-sitter/rawNode.js';
 import { extractFileImports } from '../../phase/fileImports.js';
 import { computeReachability, isTestFile } from '../../phase/reachability.js';
@@ -119,6 +119,7 @@ describe('.toc — the files a WoW addon loads', () => {
       'Libs/Lib.lua',
       'Logic/Method.lua',
       'Logic/Wire.lua',
+      'Prices.lua',
       'Report.lua',
       'Value.lua',
     ]);
@@ -173,5 +174,79 @@ describe('call edges through the addon namespace', () => {
     const aRows = luaFunctionIndexFacts(await parse(a, aSrc), a, aSrc).filter((f) => f.data.name === 'main');
     expect(JSON.parse(String(aRows[0].data.metadata_json)).dependencies).toEqual(['lib.b']);
     expect(extractFunctionsFromSource(aSrc, a).find((f) => f.name === 'main')?.dependencies).toEqual(['lib.b']);
+  });
+});
+
+describe('module links — the namespace paths a file defines and reads', () => {
+  it('a reference is a use, like a call: Value reads ns.Prices.value without calling it (mobster@017f25b)', async () => {
+    const value = (await moduleOf(readFileSync(path.join(GRAPH, 'Value.lua'), 'utf8'))).reading;
+    // Value.lua:37 `price = ns.Prices.value` — a value in a table constructor, not a call.
+    expect(value.uses).toContain('ns.Prices.value');
+    expect(value.uses).toContain('ns.Method.perKill');
+    expect(value.publishes).toContain('ns.Value');
+    expect(value.publishes).toContain('ns.Value.invalidate');
+
+    const prices = (await moduleOf(readFileSync(path.join(GRAPH, 'Prices.lua'), 'utf8'))).reading;
+    // Prices.lua:101 `ns.Value.invalidate()`, inside the local function store.
+    expect(prices.uses).toContain('ns.Value.invalidate');
+    expect(prices.publishes).toEqual(expect.arrayContaining(['ns.Prices', 'ns.Prices.value', 'ns.Prices.ah', 'ns.db.prices']));
+  });
+
+  it('defines through any non-local write, reads through aliases; keys and locals are not paths', async () => {
+    const { reading } = await moduleOf([
+      'local _, addon = ...',
+      'local M = {}',
+      'addon.Mod = M',
+      'local Other = addon.Other',
+      'function M.run(x) return Other.go(x.field), helper.key end',
+      'function M:method() end',
+      'addon.onLoad(function() addon.db.mod = addon.db.mod or {} end)',
+      'local t = { Other = 1 }',
+    ].join('\n'));
+    expect(reading.publishes).toEqual(['ns.Mod', 'ns.Mod.run', 'ns.Mod:method', 'ns.db.mod']);
+    expect(reading.uses).toEqual([
+      'ns.Mod', 'ns.Mod.run', 'ns.Mod:method',
+      'ns.Other', 'ns.Other.go',
+      'ns.db', 'ns.db.mod',
+      'ns.onLoad',
+    ]);
+  });
+});
+
+describe('module edges — file to file', () => {
+  const mod = (file: string, publishes: string[], uses: string[], requires: string[] = []) => ({ file, publishes, uses, requires });
+
+  it('a path resolves to the file that defines its longest prefix; self-edges are dropped', () => {
+    const edges = resolveLuaModuleEdges([
+      mod('/p/Prices.lua', ['ns.Prices', 'ns.Prices.value', 'ns.db.prices'], ['ns.Prices', 'ns.Value', 'ns.Value.invalidate', 'ns.db', 'ns.db.prices']),
+      mod('/p/Value.lua', ['ns.Value', 'ns.Value.invalidate'], ['ns.Prices.value', 'ns.Value']),
+      mod('/p/Core.lua', ['ns.db'], ['ns.db']),
+    ], '/p');
+    expect(edges).toEqual([
+      { from: '/p/Prices.lua', to: '/p/Core.lua' },
+      { from: '/p/Prices.lua', to: '/p/Value.lua' },
+      { from: '/p/Value.lua', to: '/p/Prices.lua' },
+    ]);
+  });
+
+  it('a path two files define is ambiguous and gives no edge; a shorter prefix is not tried', () => {
+    const edges = resolveLuaModuleEdges([
+      mod('/p/A.lua', ['ns.Shared', 'ns.A'], []),
+      mod('/p/B.lua', ['ns.Shared'], []),
+      mod('/p/C.lua', ['ns.Shared.x'], []),
+      mod('/p/D.lua', [], ['ns.Shared', 'ns.Shared.y', 'ns.Missing.f']),
+    ], '/p');
+    expect(edges).toEqual([]);
+  });
+
+  it('a require that resolves to a file of the tree is an edge; an external one is not', () => {
+    const edges = resolveLuaModuleEdges([
+      mod('/p/a.lua', [], [], ['lib.b', 'socket']),
+      mod('/p/lib/b.lua', [], [], ['a']),
+    ], '/p');
+    expect(edges).toEqual([
+      { from: '/p/a.lua', to: '/p/lib/b.lua' },
+      { from: '/p/lib/b.lua', to: '/p/a.lua' },
+    ]);
   });
 });

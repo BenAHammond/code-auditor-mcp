@@ -69,6 +69,19 @@ export interface LuaModuleReading {
   computedRequires: LuaComputedRequire[];
   /** True when the chunk exposes something to other files (see {@link readLuaModule}). */
   exposes: boolean;
+  /**
+   * The addon-namespace paths this file defines: every non-local assignment
+   * target and non-local function name that resolves into `ns`
+   * (`ns.Prices`, `ns.Prices.value`, `ns.db.prices`), anywhere in the file. Sorted.
+   */
+  publishes: string[];
+  /**
+   * Every addon-namespace path this file reads, whether it calls, references or aliases it:
+   * `ns.Value.invalidate()`, `price = ns.Prices.value`, `local M = ns.Method`.
+   * Each index expression and each of its table prefixes counts, so `ns.Prices.value`
+   * also gives `ns.Prices`. Sorted.
+   */
+  uses: string[];
   /** The call edges of one of the file's functions. */
   linksOf(fn: LuaFunctionEntry): LuaFunctionLinks;
 }
@@ -200,6 +213,42 @@ function toNamespacePath(written: string, scan: Pick<ChunkScan, 'nsName' | 'pref
   return prefix ? prefix + rest : null;
 }
 
+/** The node types a variable path is read from (see `luaVariablePath`). */
+const PATH_NODES = new Set(['identifier', 'dot_index_expression', 'method_index_expression', 'bracket_index_expression']);
+
+/** An index expression's field (`b` in `a.b`, `m` in `a:m`) — a key, not a variable read. */
+function isIndexKey(node: TreeSitterNode): boolean {
+  const parent = node.parent;
+  if (!parent || !PATH_NODES.has(parent.type) || parent.type === 'identifier') return false;
+  return parent.childForFieldName('table')?.id !== node.id;
+}
+
+/**
+ * The addon-namespace paths a file defines and reads (see
+ * {@link LuaModuleReading.publishes} / {@link LuaModuleReading.uses}).
+ */
+function readNamespacePaths(root: TreeSitterNode, scan: ChunkScan): { publishes: string[]; uses: string[] } {
+  const publishes = new Set<string>();
+  const uses = new Set<string>();
+  const publish = (target: TreeSitterNode | null): void => {
+    const written = luaVariablePath(target);
+    const nsPath = written ? toNamespacePath(written, scan) : null;
+    if (nsPath && nsPath !== NS) publishes.add(nsPath);
+  };
+  walk(root, (n) => {
+    if (n.type === 'assignment_statement' && n.parent?.type !== 'variable_declaration') {
+      for (const t of assignmentLists(n).targets) publish(t);
+    } else if (n.type === 'function_declaration' && !isLocalDeclaration(n)) {
+      publish(n.childForFieldName('name'));
+    }
+    if (!PATH_NODES.has(n.type) || isIndexKey(n)) return;
+    const written = luaVariablePath(n);
+    const nsPath = written ? toNamespacePath(written, scan) : null;
+    if (nsPath && nsPath !== NS) uses.add(nsPath);
+  });
+  return { publishes: [...publishes].sort(), uses: [...uses].sort() };
+}
+
 /**
  * Read one Lua file's module structure: what it requires, whether it exposes
  * anything to other files, and the call edges of each of its functions.
@@ -235,11 +284,14 @@ export function readLuaModule(root: TreeSitterNode): LuaModuleReading {
     return name !== null && writesOutside(name);
   });
   const exposes = scan.hasReturn || globalFunction || scan.assigned.some(writesOutside);
+  const { publishes, uses } = readNamespacePaths(root, scan);
 
   return {
     requires,
     computedRequires,
     exposes,
+    publishes,
+    uses,
     linksOf(fn: LuaFunctionEntry): LuaFunctionLinks {
       const callSites: LuaCallSite[] = [];
       const namespaceCalls: Record<string, string> = {};
@@ -354,6 +406,75 @@ export function resolveLuaRequire(
     if (matches.length === 1) return matches[0];
   }
   return null;
+}
+
+/** One Lua file's module links, as the module-graph rules resolve them. */
+export interface LuaModuleLinks {
+  file: string;
+  /** Namespace paths the file defines ({@link LuaModuleReading.publishes}). */
+  publishes: readonly string[];
+  /** Namespace paths the file reads ({@link LuaModuleReading.uses}). */
+  uses: readonly string[];
+  /** Literal `require` names. */
+  requires: readonly string[];
+}
+
+/** `ns.A.b:c` → `['ns.A.b:c', 'ns.A.b', 'ns.A']`, longest first; never the bare root. */
+function namespacePrefixes(nsPath: string): string[] {
+  const out: string[] = [];
+  for (let p = nsPath; p.length > NS.length; ) {
+    out.push(p);
+    const cut = Math.max(p.lastIndexOf('.'), p.lastIndexOf(':'));
+    if (cut <= 0) break;
+    p = p.slice(0, cut);
+  }
+  return out;
+}
+
+/**
+ * The file → file edges of a set of Lua files: one for each namespace path a
+ * file reads that another file defines, and one for each `require` that
+ * resolves to another file.
+ *
+ * A namespace path resolves to the file that defines the longest matching
+ * prefix of the path, so `ns.Prices.value` resolves to the file that published
+ * `ns.Prices` or defined `Prices.value`. When several files define that longest
+ * prefix, the path is ambiguous and gives no edge, because a missing edge is
+ * safer than an invented one. Self-edges are dropped, and each pair of files
+ * gives at most one edge.
+ *
+ * @param modules - Every Lua file's links.
+ * @param projectRoot - The project root ('' when unknown), for `require` resolution.
+ * @returns The edges, in module order.
+ */
+export function resolveLuaModuleEdges(
+  modules: readonly LuaModuleLinks[],
+  projectRoot: string,
+): Array<{ from: string; to: string }> {
+  const publishers = new Map<string, Set<string>>();
+  for (const m of modules) {
+    for (const p of m.publishes) {
+      const files = publishers.get(p) ?? new Set<string>();
+      files.add(m.file);
+      publishers.set(p, files);
+    }
+  }
+  const corpus = new Set(modules.map((m) => m.file));
+  const edges: Array<{ from: string; to: string }> = [];
+  for (const m of modules) {
+    const targets = new Set<string>();
+    for (const use of m.uses) {
+      const defined = namespacePrefixes(use).map((p) => publishers.get(p)).find((files) => files !== undefined);
+      if (defined?.size === 1) targets.add([...defined][0]);
+    }
+    for (const spec of m.requires) {
+      const resolved = resolveLuaRequire(spec, m.file, corpus, projectRoot);
+      if (resolved) targets.add(resolved);
+    }
+    targets.delete(m.file);
+    for (const to of [...targets].sort()) edges.push({ from: m.file, to });
+  }
+  return edges;
 }
 
 /**

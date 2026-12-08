@@ -1025,6 +1025,10 @@ export type Entity = {
     isNested?: boolean;
     fileReferences?: string[];
     fields?: ReadonlyArray<{ name: string; type?: string; isExported?: boolean; tag?: string }>;
+    /** A Lua file's module links (the `lua` producer's one `module` entity per
+     *  file; see `luaModuleEntities.ts`), resolved file → file by the
+     *  dependency-graph rules. */
+    luaModule?: { publishes: string[]; uses: string[]; requires: string[] };
   };
 };
 
@@ -2291,7 +2295,7 @@ export interface SupplyingFormats {
   'schema-usage-candidates': 'typescript' | 'tsx' | 'javascript';
   'schema-objects': 'typescript' | 'tsx' | 'javascript';
   'style-declarations': 'css' | 'scss' | 'typescript' | 'tsx' | 'javascript' | 'markup';
-  'cross-language-entities': 'typescript' | 'tsx' | 'javascript' | 'go';
+  'cross-language-entities': 'typescript' | 'tsx' | 'javascript' | 'go' | 'lua';
   'data-access-calls-candidates': 'typescript' | 'tsx' | 'javascript' | 'go';
   'loop-query-candidates': 'typescript' | 'tsx' | 'javascript';
   'dynamic-sql': 'typescript' | 'tsx' | 'javascript';

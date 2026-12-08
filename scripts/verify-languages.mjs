@@ -188,7 +188,7 @@ const tsFindings = findingsForFile('index.ts');
 const goTestFindings = findingsForFile('sample_test.go');
 // The rules that read Lua. A finding on the .lua file from any other rule means
 // the file was routed to an analyzer tuned for another language.
-const LUA_RULES = new Set(['unreferenced-module']);
+const LUA_RULES = new Set(['unreferenced-module', 'circular-dependency', 'break-cycles']);
 const luaFindings = findingsForFile('addon.lua');
 const foreignLuaFindings = luaFindings.filter((f) => !LUA_RULES.has(f.rule));
 const luaAnalyzed = !Object.values(report.metadata?.fileAccounting?.reasons ?? {})
