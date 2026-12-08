@@ -1024,6 +1024,10 @@ export type Entity = {
     isExported?: boolean;
     isNested?: boolean;
     fileReferences?: string[];
+    /** Identifiers the file binds to a whole module (`import * as ns`,
+     *  `const ns = require(…)`, Go package names): a member call through one
+     *  may resolve to that module's free function; any other may not. */
+    namespaceImports?: string[];
     fields?: ReadonlyArray<{ name: string; type?: string; isExported?: boolean; tag?: string }>;
     /** A Lua file's module links (the `lua` producer's one `module` entity per
      *  file; see `luaModuleEntities.ts`), resolved file → file by the
