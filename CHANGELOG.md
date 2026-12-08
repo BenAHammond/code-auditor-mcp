@@ -2,6 +2,57 @@
 
 All notable changes to the Code Auditor MCP project.
 
+## [5.5.0] — 2026-12-08
+
+### Added
+
+- **Lua is a supported language** (tree-sitter-lua). `.lua` files are discovered,
+  indexed and audited:
+  - **Complexity and size.** Function complexity and length readings use luacheck's
+    count.
+  - **Duplication.** Duplicated string literals and code blocks are reported across
+    files.
+  - **Module graph.** It follows literal `require`s, WoW-style `.toc` load lists and
+    `.xml` entry points, and the addon namespace (`local _, ns = ...`).
+    `unreferenced-module` reads the graph, and `circular-dependency` reports Lua
+    module cycles.
+
+### Fixed
+
+- **SQL reading (schema / data-access).** Fewer false "unresolved query" and
+  `cannot-fire` diagnostics; knex `cannot-fire` drops from 14,353 to 632. In detail:
+  - **Not mistaken for queries any more:** bind values, batches of prepared
+    statements, `Map` fields, Durable Object namespaces, the rows a DB wrapper
+    returns, and identifier or non-SQL string arguments.
+  - **Literal SQL is now read:** SQL behind a constant bound to a ternary or to a
+    concatenation of literals, and SQL composed from constants.
+  - **Wrappers:** SQL forwarded through a wrapper's parameter (including D1 REST
+    wrappers) is checked at the wrapper's callers.
+  - **Parsing:** `COLLATE` clauses and FTS5 `MATCH` parse. `extractTableNames` reads
+    `UNION` branches and expression subqueries.
+- **`orphaned-nodes`:**
+  - **More references count:** any identifier in a value position counts as a
+    reference, which removes false orphans such as re-export lists and defaults.
+  - **Inbound edges only:** a function counts as reached only by an edge into it, so
+    an uncalled function that calls others is now reported.
+  - **Go entry points:** Go's `func main` and `func init` are never reported, since
+    the Go runtime calls them.
+- **Scoped runs no longer claim an absence:** `unreferenced-module`,
+  `read-never-written`, `written-never-read` and the in-repo import checks no longer
+  report something missing when the thing is just outside the audited scope.
+- **`duplicate-string-literal`** skips a test assertion's expected value.
+- **`solid/open-closed`:**
+  - An `instanceof` that narrows a caught value is exempt.
+  - A class declared on line 1 resolves to its own node.
+- **Index location:** `search`, and every reader that has no project root, finds the
+  audit's index under `CODE_AUDITOR_DATA_DIR`. A user of the old flat
+  `<data_dir>/index.db` is told once that it is no longer read.
+- **Coverage panel:** names the share of the tree it did not read ("N of T files not
+  analyzed"). A path counts as TypeScript only for real TS/JS extensions.
+
+Corpus deltas for this release are recorded, each attributed to a named commit, in
+`specs/corpus-baselines.md` ("Release 5.5.0").
+
 ## [5.4.1] — 2026-10-25
 
 ### Fixed
