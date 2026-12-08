@@ -2578,3 +2578,56 @@ the default `excludePaths`. knex: files 419 → 402 (−17 = the 17 `test-tsd/*.
 findings 443 → 411 (−32, every one inside those files: orphaned-nodes 14,
 duplicate-string-literal 8, function-length 8, read-never-written 1, duplicate-import 1). No
 other corpus has a `*.test-d.*` file, so the other six are unchanged.
+
+## Member call never resolves to a free function in another file — re-measure (2026-12-08)
+
+Branch `fix/member-call-not-free-function`, measured at `d9c2062` on top of `origin/main` `d4b1a76` (the same change lands on main as `0265b89` after the rebase noted below). The
+dependency graph resolved a callee by its last segment, so a member call
+(`client.conversations.history()`) was credited to an unrelated module-level `function history()`
+in another file, both as a call edge (`buildReferences`) and as a name reference
+(`isNameReferenced`). A member reference is now neither for a free (non-method) function declared
+in another file. A call through a binding of the whole module (`import * as ns`,
+`import ns = require`, `const ns = require(…)`, Go package names; recorded per file as
+`namespaceImports` by the cross-language producer) still resolves as before. Same-file resolution
+and method dispatch are unchanged. This closes cause C of the config-exclusion ledger above.
+
+Method: each corpus measured cold, one run at a time, with a fresh scratch `CODE_AUDITOR_DATA_DIR`
+deleted after each run, at `d4b1a76` and at `d9c2062`, dumping every advisory finding (rule, file,
+line, message) for a per-finding diff. hhra-org and recall-protocol on scratch
+`git clone --no-hardlinks` copies detached at their pinned SHAs, the other five in place.
+`d4b1a76` reproduces the totals above on all seven (knex at its post-addendum 411).
+`corpus-pins.json` is unchanged and nothing is re-pinned. The branch was then rebased onto
+`3a04554` (`dry.excludePatterns` matcher; touches no dependency-graph file and none of these
+corpora has a `.codeauditor.json`), so the graph delta below carries over unchanged.
+
+| corpus | files analyzed | `d4b1a76` | `d9c2062` | Δ | cause |
+| --- | --- | --- | --- | --- | --- |
+| recall-protocol | 1,893 | 4,861 | 4,861 | 0 | — |
+| openstatus | 2,843 | 4,304 | 4,305 | +1 | F |
+| hhra-org | 653 | 1,043 | 1,043 | 0 | — |
+| blitz | 736 | 838 | 838 | 0 (1 message changed) | G |
+| knex | 402 | 411 | 411 | 0 | — |
+| endless-guessing | 87 | 227 | 227 | 0 | — |
+| primer-css | 134 | 18 | 18 | 0 | — |
+
+Every other finding on every corpus is identical, message included.
+
+**F — openstatus `orphaned-nodes` `history` (`packages/tinybird/src/audit-log/examples.ts:36`)
+is reported again.** This is the card's real orphan. Its only call is commented out
+(`// const all = await history();`, line 41). The other `history` call sites in the tree are
+`slack.conversations.history(…)` (`apps/server/src/routes/slack/{channel-context,incident-events}.ts`)
+and `client.conversations.history(…)` (`packages/services/src/incident/postmortem-draft.ts`), all
+Slack Web API member calls. On `d4b1a76` they resolved to `examples.ts`'s `history` as the unique
+global of that name. Verified by grep.
+
+**G — blitz: two fabricated cycles drop out of the single `circular-dependency` finding**
+(`packages/blitz/src/cli/utils/next-commands.ts:15`). The message goes from
+`build → buildCustomServer; __ModelNames__Page → New__ModelName__Page → Show__ModelName__Page;
+__ModelNames__Page → New__ModelName__Page` to `build → buildCustomServer`. The removed cycles ran
+through the generator templates `packages/generator/templates/page/{index,new,__modelIdParam__}.tsx`,
+whose only "calls" to one another are `Routes.Show__ModelName__Page(…)`,
+`Routes.New__ModelName__Page(…)` and `Routes.__ModelNames__Page(…)`. These are member calls on
+`Routes`, the route manifest imported from `@blitzjs/next`, which return URL objects. They are not
+calls to the page components declared in the sibling files. Verified by grep. The real
+`build → buildCustomServer` cycle remains. The count is unchanged because the rule emits one
+finding per corpus listing every cycle.
