@@ -2069,7 +2069,7 @@ matching the pin), and both builds measured that copy. The other five were measu
 | corpus | files | 5.4.1 (`0c013ae`) | head (`b231593`) | Δ |
 | --- | --- | --- | --- | --- |
 | recall-protocol | 2,094 | 4,991 | 4,947 | −44 |
-| openstatus | 3,241 | 4,738 | 4,550 | −188 |
+| openstatus | 3,241 | 4,738 | 4,550 → **4,529** after `4f0ff84` | −188 / **−209** |
 | hhra-org | 693 | 1,076 | 1,076 | 0 (+3 −3) |
 | blitz | 788 | 911 | 868 | −43 |
 | knex | 474 | 635 | 565 | −70 |
@@ -2089,7 +2089,7 @@ being fully accounted for before `2c0c13b`.
 | recall-protocol | dry::duplicate-string-literal | 289 | 270 | −19 | `a34e0d4` |
 | recall-protocol | data-access::loop-query | 178 | 160 | −18 | `9266dc1` −13; `8a14f0e` −6 +1 |
 | recall-protocol | dependency-graph::orphaned-nodes | 21 | 14 | −7 | `ef713d5` −12; `6305d25` +5 |
-| openstatus | dependency-graph::orphaned-nodes | 138 | 25 | −113 | `ef713d5` −134; `6305d25` +21 |
+| openstatus | dependency-graph::orphaned-nodes | 138 | 25 → **4** | −113 / **−134** | `ef713d5` −134; `6305d25` +21; `4f0ff84` −21 (Go runtime entry points) |
 | openstatus | dry::duplicate-string-literal | 499 | 424 | −75 | `a34e0d4` |
 | hhra-org | dependency-graph::orphaned-nodes | 4 | 2 | −2 | `ef713d5` −4; `6305d25` +2 |
 | hhra-org | dry::duplicate-string-literal | 126 | 125 | −1 | `a34e0d4` |
@@ -2225,14 +2225,17 @@ and some of it fails to parse). primer-css's 18 `cannot-fire` were `.has()` / `.
 `.endsWith()` string calls and undetermined-dialect parse failures on non-SQL strings — gone
 under `64041cf`.
 
-### Open item — `orphaned-nodes` on Go entry points (surfaced by `6305d25`)
+### Resolved — `orphaned-nodes` on Go entry points (surfaced by `6305d25`, fixed by `4f0ff84`)
 
 openstatus gains 20 `orphaned-nodes` findings on Go `func main()` (4) and protobuf-generated
 `func init()` (16). Both are invoked by the Go runtime, never by user code; before `6305d25`
 they were masked because they have outgoing calls. They are **attributed** (inbound-only
 orphan-ness, no Go runtime-entry exemption) but they are false positives, not real orphans.
-Not fixed in this ledger — flagged for a follow-up (exempt `main` in `package main` and every
-`init`). Similarly, the knex `'TEST'` +3 (cause 7) sits inside `expect(...).to.equal(...)`
+**Fixed before release by `4f0ff84`** (Go `func main` / `func init` are runtime entry points):
+openstatus `orphaned-nodes` 25 → 4 (−21). That is the 20 above **plus** `apps/ssh-server/main.go`
+`main`, which 5.4.1 already reported (it has no outgoing calls, so the old rule caught it too) —
+a pre-existing false positive removed by the same fix. The 4 that remain are TypeScript
+orphans (`stringToArrayProcess`, `isSameService`, `seed`, `history`). No other corpus has Go. Similarly, the knex `'TEST'` +3 (cause 7) sits inside `expect(...).to.equal(...)`
 assertion strings in a test file; the SQL is read correctly, but the "table" is an expected
 DDL string, not a table the project queries.
 
@@ -2287,7 +2290,7 @@ primer-css is byte-identical to 5.4.1 (18 findings) and is not re-listed.
 | styles::styles/value-drift | 1 |
 | styles::styles/z-index-sprawl | 1 |
 
-**openstatus — 4,550 advisory findings (3,241 files)**
+**openstatus — 4,529 advisory findings (3,241 files)** (4,550 at `b231593`; −21 Go entry points by `4f0ff84`)
 
 | analyzer::rule | count |
 | --- | --- |
@@ -2303,7 +2306,7 @@ primer-css is byte-identical to 5.4.1 (18 findings) and is not re-listed.
 | dry::duplicate-import | 63 |
 | conventions::conventions/usage-pair | 55 |
 | documentation::class-documentation | 29 |
-| dependency-graph::orphaned-nodes | 25 |
+| dependency-graph::orphaned-nodes | 4 |
 | react::raw-element | 22 |
 | dry::dry/similar-expression | 18 |
 | go::import-organization | 18 |
