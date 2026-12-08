@@ -52,3 +52,11 @@ describe('resolveProjectConfig', () => {
     expect(config.minSeverity).toBe(getDefaultConfig().minSeverity);
   });
 });
+
+describe('default includePaths', () => {
+  it('covers every extension discovery finds, so applying the defaults drops no discovered file', async () => {
+    const { ALL_EXTENSIONS } = await import('../utils/fileDiscovery.js');
+    const include = getDefaultConfig().includePaths!;
+    for (const ext of ALL_EXTENSIONS) expect(include).toContain(`**/*${ext}`);
+  });
+});

@@ -3,6 +3,7 @@
  */
 
 import { AuditConfig, ChurnConfig, PathProfile } from '../types.js';
+import { ALL_EXTENSIONS } from '../utils/fileDiscovery.js';
 
 /**
  * Get default configuration
@@ -21,7 +22,14 @@ export function getDefaultConfig(): AuditConfig {
     // `.lua` likewise: discovery knows it (LUA_EXTENSIONS), but without it here
     // any project that has a `.codeauditor.json` (which starts from these
     // defaults) dropped every Lua file before analysis.
-    includePaths: ['**/*.ts', '**/*.tsx', '**/*.js', '**/*.jsx', '**/*.mts', '**/*.cts', '**/*.mjs', '**/*.cjs', '**/*.go', '**/*.lua', '**/*.css', '**/*.scss', '**/*.svelte', '**/*.astro', '**/*.vue', '**/*.sql', '**/*.prisma'],
+    //
+    // `.json` and `.toml` were missing the same way, which went unnoticed while
+    // only config-file projects got these defaults; once every project gets
+    // them, a hand-kept list silently drops discovered `.json` (schema
+    // invalid-json) and `.toml` (wrangler config) on every corpus. So the list
+    // is derived from discovery's own extension set: an extension discovery
+    // knows can no longer be forgotten here.
+    includePaths: ALL_EXTENSIONS.map((ext) => `**/*${ext}`),
     excludePaths: [
       '**/node_modules/**',
       '**/.next/**',
