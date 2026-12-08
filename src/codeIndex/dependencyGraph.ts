@@ -50,19 +50,51 @@ export function loadGraphFunctions(db: SqliteDatabase, filePath?: string): any[]
 }
 
 /**
- * Rebuild call and dependency edges from function metadata.
+ * The functions published under another name, read from every row whose metadata
+ * carries `callAliases` (Lua: `Method.perKill` published as `ns.Method.perKill`
+ * by `ns.Method = Method`). Read across the whole index even for a one-file
+ * rebuild, because the publishing file is usually not the calling one.
+ *
+ * @param db The SQLite database handle.
+ * @returns Alias → the indexed names published under it.
+ */
+export function loadCallAliases(db: SqliteDatabase): Map<string, Set<string>> {
+  const rows = db.prepare(`SELECT name, metadata_json FROM functions WHERE metadata_json LIKE '%"callAliases"%'`).all() as any[];
+  const aliases = new Map<string, Set<string>>();
+  for (const row of rows) {
+    const meta = tryParseJson(row.metadata_json) ?? {};
+    for (const alias of (meta.callAliases as string[] | undefined) ?? []) {
+      if (!aliases.has(alias)) aliases.set(alias, new Set());
+      aliases.get(alias)!.add(row.name);
+    }
+  }
+  return aliases;
+}
+
+/**
+ * Rebuild call and dependency edges from function metadata. A callee is stored as
+ * written; a callee reached through an alias (`metadata.namespaceCalls`, Lua's
+ * addon namespace) also gets an edge to each function published under that alias,
+ * so `calls:Method.perKill` finds a caller that wrote `M.perKill` after
+ * `local M = ns.Method`.
  *
  * @param db The SQLite database handle.
  * @param allFns The function rows whose metadata drives the edge inserts.
+ * @param callAliases Alias → published names (default: read from the index).
  */
-export function insertGraphEdges(db: SqliteDatabase, allFns: any[]): void {
+export function insertGraphEdges(db: SqliteDatabase, allFns: any[], callAliases: Map<string, Set<string>> = loadCallAliases(db)): void {
   const insertCall = db.prepare('INSERT OR IGNORE INTO function_calls (caller_id, callee_name) VALUES (?, ?)');
   const insertFnDep = db.prepare('INSERT OR IGNORE INTO function_dependencies (function_id, dependency) VALUES (?, ?)');
   for (const fn of allFns) {
     const meta = tryParseJson(fn.metadata_json) ?? {};
     if (meta.functionCalls) {
+      const viaAlias: Record<string, string> = meta.namespaceCalls ?? {};
       for (const callee of meta.functionCalls) {
         insertCall.run(fn.id, callee);
+        const alias = viaAlias[callee];
+        for (const target of (alias && callAliases.get(alias)) || []) {
+          if (target !== callee) insertCall.run(fn.id, target);
+        }
       }
     }
     // Add specifier-level dependencies (e.g., useState, useEffect)

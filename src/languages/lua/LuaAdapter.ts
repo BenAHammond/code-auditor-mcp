@@ -4,11 +4,11 @@
  *
  * Scope: parsing, navigation, and the function surface (qualified names,
  * `---` documentation, complexity) that indexing and search read. Lua has no
- * classes, interfaces or import/export statements; `extractClasses`,
- * `extractImports` and `extractExports` return nothing. Module structure in Lua
- * is runtime convention — `require("x")`, a WoW addon's `.toc` load order and
- * its shared `local _, ns = ...` namespace table — and belongs to a module-graph
- * reader built on top of this adapter, not to the syntax layer.
+ * classes, interfaces or import/export statements; `extractClasses` and
+ * `extractExports` return nothing, and `extractImports` returns the literal
+ * `require("x")` calls. The rest of Lua's module structure — a WoW addon's
+ * `.toc` load order and its shared `local _, ns = ...` namespace table — is read
+ * by `luaModules.ts`, not by the syntax layer.
  *
  * Syntax errors: a Lua chunk with a syntax error does not load at all (the
  * compiler rejects the whole chunk), and tree-sitter-lua's recovery typically
@@ -41,6 +41,7 @@ import {
   luaVariablePath,
   type LuaFunctionEntry,
 } from './luaSyntax.js';
+import { readLuaModule } from './luaModules.js';
 
 /** Thrown by {@link TreeSitterLuaAdapter.parse} for a chunk that does not compile. */
 export class LuaSyntaxError extends Error {
@@ -196,9 +197,20 @@ export class TreeSitterLuaAdapter implements LanguageAdapter {
     return [];
   }
 
-  /** No import statement in Lua; `require`/`.toc` resolution is a module-graph concern. */
-  extractImports(_ast: AST): ImportInfo[] {
-    return [];
+  /**
+   * Every `require("x")` with a literal module name, as an import of `x`. A
+   * computed `require(name)` names no module and is not returned; `.toc` loading
+   * and resolution live in `luaModules.ts`.
+   *
+   * @param ast - The tree.
+   * @returns One import per literal `require`, in source order.
+   */
+  extractImports(ast: AST): ImportInfo[] {
+    return readLuaModule(rawRoot(ast)).requires.map((r) => ({
+      source: r.specifier,
+      specifiers: [],
+      location: { start: { line: r.line, column: 1 }, end: { line: r.line, column: 1 } },
+    }));
   }
 
   /** No export statement in Lua; a module's surface is the table it returns or stores. */

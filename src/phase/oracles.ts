@@ -314,6 +314,23 @@ export const countLuaCodeBlocks = countNodeTypes([
  *  under-counted (safe). */
 export const countFileImports = countNodeTypes(['import_statement', 'import_spec']);
 
+/** file-imports (Lua) — count `require` calls whose argument is a literal string,
+ *  off the tree. The producer's `imports` array is a deduped set, so a module
+ *  required twice is a residual; a computed `require(name)` is not counted. */
+export function countLuaRequires(file: ParsedFile): number {
+  const astFile = file as AstFile;
+  return astFile.adapter.findNodes(astFile.ast, {
+    custom: (n) => {
+      if (n.type !== 'function_call') return false;
+      const raw = getRawNode(n);
+      const name = raw.childForFieldName('name');
+      const arg = raw.childForFieldName('arguments')?.namedChildren.find((c) => c.type !== 'comment');
+      return name?.type === 'identifier' && name.text === 'require' && arg?.type === 'string' &&
+        (arg.childForFieldName('content')?.text ?? '').length > 0;
+    },
+  }).length;
+}
+
 /** react-component — count `jsx_element` + `jsx_self_closing_element` nodes off
  *  the tree; the measured side sums each component's `jsxElementDetails` (one per
  *  JSX element occurrence, nested included), so the residual is JSX that sits

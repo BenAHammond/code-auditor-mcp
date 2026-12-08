@@ -14,7 +14,8 @@
  * closes it: every consumer names the same inputs, from the same root.
  *
  * The environment is entirely sync and parser-free — it reads `tsconfig.json`,
- * `package.json`, and `wrangler.toml` (for a D1 binding) from disk, none of
+ * `package.json`, `wrangler.toml` (for a D1 binding) and WoW addon `.toc` files
+ * (with the `.xml` files they list) from disk, none of
  * which need tree-sitter. Callers still run `initializeLanguages()` +
  * `initParsers()` + `discoverFiles()` themselves; those are language init and
  * file discovery, not resolution, and this module does not own them.
@@ -29,12 +30,14 @@ import {
   DEFAULT_VIRTUAL_MODULES,
   type TsconfigAliases,
 } from './importClassification.js';
+import { readTocLoadedFiles } from '../languages/lua/luaModules.js';
 
 /** The complete project-resolution environment, derived from one project root. */
 export interface ResolutionEnvironment {
   /** tsconfig `paths` + `baseUrl` for alias classification + resolution. */
   tsconfigAliases: TsconfigAliases;
-  /** package.json entry points (facade-expanded), absolute. */
+  /** package.json entry points (facade-expanded), plus the Lua files a WoW
+   *  addon's `.toc` loads (when `corpusFiles` is given), absolute. */
   packageEntryPoints: string[];
   /** The project's declared type packages (the ambient-type gate). */
   declaredTypePackages: ReadonlySet<string>;
@@ -52,6 +55,9 @@ export interface ResolutionEnvironmentOptions {
   databaseType?: string;
   /** Virtual-module list override; defaults to `DEFAULT_VIRTUAL_MODULES`. */
   importVirtualModules?: readonly string[];
+  /** The tree's files. When it holds Lua files, the `.toc` manifests beside them
+   *  are read and the files they load join the entry points. */
+  corpusFiles?: readonly string[];
 }
 
 /**
@@ -83,7 +89,10 @@ export function buildResolutionEnvironment(
 
   return {
     tsconfigAliases: readTsconfigAliases(projectRoot),
-    packageEntryPoints: readPackageEntryPoints(projectRoot).entryPaths,
+    packageEntryPoints: [
+      ...readPackageEntryPoints(projectRoot).entryPaths,
+      ...readTocLoadedFiles(projectRoot, options.corpusFiles ?? []),
+    ],
     declaredTypePackages: readDeclaredTypePackages(projectRoot),
     sqlDialect: detection.dialect,
     sqlDialectReason: detection.reason,

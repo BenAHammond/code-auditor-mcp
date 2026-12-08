@@ -30,6 +30,7 @@ import type {
 } from './types.js';
 import type { AST, ASTNode, LanguageAdapter } from './languages/types.js';
 import { collectLuaFunctions, luaDocTagRecord } from './languages/lua/luaSyntax.js';
+import { readLuaModule, luaFunctionGraphMetadata } from './languages/lua/luaModules.js';
 import { getRawNode } from './languages/tree-sitter/rawNode.js';
 import { TYPESCRIPT_EXTENSIONS, JAVASCRIPT_EXTENSIONS, getLanguageFromPath } from './utils/fileDiscovery.js';
 import { computeContentHash } from './utils/contentHash.js';
@@ -423,7 +424,8 @@ function collectImportExportFacts(opts: {
  * row per function from {@link collectLuaFunctions}, under its qualified name
  * (`Store.merge`, `Frame:OnShow`) with its `---` doc as the documentation.
  * Anonymous functions (callbacks) are rows too, as `<anonymous>`, so
- * `complexity:>N` search finds every function luacheck measures.
+ * `complexity:>N` search finds every function luacheck measures. Each row
+ * carries its call edges and the file's `require`s in the metadata (`calls:`/`dep:`).
  *
  * @param ast - The file's parsed Lua AST.
  * @param filePath - The file path the rows are keyed on.
@@ -434,7 +436,9 @@ export function luaFunctionIndexFacts(ast: AST, filePath: string, sourceCode: st
   const facts: IndexFactsEntry[] = [{ table: 'functions', data: { _action: 'clear-by-file', file_path: filePath } }];
   const fileHash = computeContentHash(sourceCode);
   const now = new Date().toISOString();
-  for (const fn of collectLuaFunctions(getRawNode(ast.root), { anonymous: true })) {
+  const root = getRawNode(ast.root);
+  const module = readLuaModule(root);
+  for (const fn of collectLuaFunctions(root, { anonymous: true })) {
     const line = fn.location.start.line;
     facts.push({
       table: 'functions',
@@ -464,7 +468,7 @@ export function luaFunctionIndexFacts(ast: AST, filePath: string, sourceCode: st
           isMethod: fn.isMethod,
           ...(fn.receiver ? { receiver: fn.receiver } : {}),
           complexity: fn.complexity,
-          functionCalls: [],
+          ...luaFunctionGraphMetadata(module, fn),
         }),
       },
       conflictKey: 'name, file_path, line_number',

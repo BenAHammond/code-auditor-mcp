@@ -74,6 +74,7 @@ import {
   countJsxElements,
   countBatchFunctions,
   countGoImports,
+  countLuaRequires,
   countGoFunctions,
   countLuaFunctions,
   countGoSwitches,
@@ -435,6 +436,7 @@ export const PRODUCERS = {
     tsx: fileProducer('file-imports', 'tsx', fileImportsProcess, countOracle(countFileImports, measuredFileImports)),
     javascript: fileProducer('file-imports', 'javascript', fileImportsProcess, countOracle(countFileImports, measuredFileImports)),
     go: fileProducer('file-imports', 'go', fileImportsProcess, countOracle(countFileImports, measuredFileImports)),
+    lua: fileProducer('file-imports', 'lua', fileImportsProcess, countOracle(countLuaRequires, measuredFileImports)),
   },
   // §9 — Go named struct/interface declarations, served only for the `go`
   // format (the Go grammar is the only supplier). `struct-size` and the Go arm

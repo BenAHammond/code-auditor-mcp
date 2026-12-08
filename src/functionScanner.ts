@@ -25,6 +25,7 @@ import {
 import { parseFile, walkAST, hasModifier, isExported, calculateComplexity } from './languages/adapterBridge.js';
 import type { AST, ASTNode } from './languages/types.js';
 import { collectLuaFunctions, luaDocTagRecord } from './languages/lua/luaSyntax.js';
+import { readLuaModule, luaFunctionGraphMetadata } from './languages/lua/luaModules.js';
 import { getRawNode } from './languages/tree-sitter/rawNode.js';
 import {
   isReactComponent,
@@ -624,14 +625,16 @@ function luaFunctionsFromSource(content: string, filePath: string): EnhancedFunc
 }
 
 function luaFunctionMetadata(ast: AST, filePath: string): EnhancedFunctionMetadata[] {
-  return collectLuaFunctions(getRawNode(ast.root), { anonymous: true }).map((fn) => ({
+  const root = getRawNode(ast.root);
+  const module = readLuaModule(root);
+  return collectLuaFunctions(root, { anonymous: true }).map((fn) => ({
     name: fn.name,
     filePath,
     lineNumber: fn.location.start.line,
     startLine: fn.location.start.line,
     endLine: fn.location.end.line,
     language: 'lua',
-    dependencies: [],
+    dependencies: [...new Set(module.requires.map((r) => r.specifier))],
     purpose: `Function ${fn.name} implementation`,
     context: locatedIn(filePath),
     body: fn.body,
@@ -643,7 +646,7 @@ function luaFunctionMetadata(ast: AST, filePath: string): EnhancedFunctionMetada
       isExported: !fn.isLocal,
       ...(fn.receiver ? { receiver: fn.receiver } : {}),
       complexity: fn.complexity,
-      functionCalls: [],
+      ...luaFunctionGraphMetadata(module, fn),
     },
   }));
 }

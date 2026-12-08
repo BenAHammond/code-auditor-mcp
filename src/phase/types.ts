@@ -131,10 +131,12 @@ export type FactKind = Exclude<keyof FactShapes, 'ast'>;
  *
  * `'lua'` is a parsed format (tree-sitter-lua). Lua files are indexed by the
  * `function-index` visitor and supply the `lua-functions` fact (read by
- * `solid/method-complexity` and `function-length`) and the duplication facts
- * (`string-literals`, `code-block`; see `luaDuplication.ts`). Naming the format
- * keeps `formatFor` from defaulting a `.lua` path to `typescript` — which would
- * mark TypeScript present in a pure-Lua tree and let every TypeScript rule read
+ * `solid/method-complexity` and `function-length`), the duplication facts
+ * (`string-literals`, `code-block`; see `luaDuplication.ts`) and `file-imports`
+ * (literal `require`s, whether the chunk exposes anything; read by
+ * `unreferenced-module`). Naming the format keeps `formatFor` from defaulting a
+ * `.lua` path to `typescript` — which would mark TypeScript present in a
+ * pure-Lua tree and let every TypeScript rule read
  * "clean" over code it never saw. A rule that reads Lua adds `'lua'` to its
  * `needs.formats` and a producer keyed `lua`.
  *
@@ -1533,7 +1535,8 @@ export type FileImportsFact = {
 export type ReachabilityFact = {
   /** Absolute target path → the absolute paths that import it (sorted, deduped). */
   importersOf: Record<string, string[]>;
-  /** package.json entry points (facade-expanded), absolute — entry points, not dead. */
+  /** package.json entry points (facade-expanded) and the Lua files a WoW addon's
+   *  `.toc` loads, absolute — entry points, not dead. */
   packageEntryPoints: string[];
   /** True when the graph was built from a scoped (changed/files/git) subset of the
    *  tree. A module whose importers lie outside the scope has no entry in
@@ -2296,7 +2299,7 @@ export interface SupplyingFormats {
   'file-header': 'typescript' | 'tsx' | 'javascript';
   'code-block': 'typescript' | 'tsx' | 'javascript' | 'lua';
   'json-document': 'json';
-  'file-imports': 'typescript' | 'tsx' | 'javascript' | 'go';
+  'file-imports': 'typescript' | 'tsx' | 'javascript' | 'go' | 'lua';
   'type-declarations': 'go';
   'go-functions': 'go';
   'lua-functions': 'lua';

@@ -776,6 +776,7 @@ function buildPipelineAnalyzerConfig(
   const resolution = buildResolutionEnvironment(root, {
     databaseType: mergedOptions.databaseType as string | undefined,
     importVirtualModules: mergedOptions.importVirtualModules,
+    corpusFiles,
   });
   const sqlDialect: Dialect | null = resolution.sqlDialect;
   const sqlDialectReason: string | null = resolution.sqlDialectReason;

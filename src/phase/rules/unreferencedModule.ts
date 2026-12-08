@@ -22,7 +22,7 @@ import { RULE_REGISTRY } from '../../analyzers/ruleRegistry.js';
 import { isTestFile, isEntryPointFile, hasUnresolvedDynamicImports } from '../reachability.js';
 
 type UnreferencedModuleNeeds = {
-  readonly formats: readonly ['typescript', 'tsx', 'javascript', 'go'];
+  readonly formats: readonly ['typescript', 'tsx', 'javascript', 'go', 'lua'];
   readonly facts: readonly ['file-imports', 'reachability'];
 };
 
@@ -37,7 +37,7 @@ const MESSAGE = 'Module is exported but has no importer resolved from this tree 
 export const unreferencedModuleRule: RuleDefinition<UnreferencedModuleNeeds> = {
   id: 'unreferenced-module',
   analyzer: 'dependency-graph',
-  needs: { formats: ['typescript', 'tsx', 'javascript', 'go'], facts: ['file-imports', 'reachability'] },
+  needs: { formats: ['typescript', 'tsx', 'javascript', 'go', 'lua'], facts: ['file-imports', 'reachability'] },
   severity: 'high',
   message: MESSAGE,
   docs: META.docs,

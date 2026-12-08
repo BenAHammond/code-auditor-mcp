@@ -15,11 +15,12 @@
  */
 
 import { classifyImportSpecifier, DEFAULT_VIRTUAL_MODULES } from '../graph/importClassification.js';
+import { resolveLuaRequire } from '../languages/lua/luaModules.js';
 import type { FileImportsFact, ReachabilityFact, UnprovenModule } from './types.js';
 
 /**
  * True when the file path matches a test-file convention (`.test.`/`.spec.`/
- * `__tests__`/`/test/`/`/tests/`/`_test.go`).
+ * `__tests__`/`/test/`/`/tests/`/`_test.go`/`_spec.lua`/`_test.lua`).
  *
  * @param fp - The file path to classify.
  * @returns `true` when the path is a test file.
@@ -28,7 +29,9 @@ export function isTestFile(fp: string): boolean {
   const lower = fp.toLowerCase();
   return lower.includes('.test.') || lower.includes('.spec.') ||
     lower.includes('__tests__') || lower.includes('/test/') || lower.includes('/tests/') ||
-    lower.endsWith('_test.go');
+    lower.endsWith('_test.go') ||
+    // busted's naming: `spec/store_spec.lua`, `foo_test.lua`.
+    lower.endsWith('_spec.lua') || lower.endsWith('_test.lua');
 }
 
 // Files the framework loads directly rather than via an import from sibling
@@ -71,14 +74,20 @@ export interface ReachabilityOptions {
     paths?: Readonly<Record<string, readonly string[]>>;
     baseUrl?: string;
   };
-  /** Absolute paths reachable only through package.json (entry points). */
+  /** Absolute paths reachable only through a manifest — package.json entries and
+   *  the Lua files a WoW addon's `.toc` loads (entry points). */
   packageEntryPoints?: ReadonlySet<string>;
   /** Absolute project root. */
   projectRoot: string;
 }
 
-/** Resolve one import specifier to zero or one internal file via the classifier. */
+/** Resolve one import specifier to zero or one internal file — a Lua `require`
+ *  through Lua's module search, everything else via the classifier. */
 function resolveImport(dep: string, sourceFile: string, options: ReachabilityOptions): string[] {
+  if (sourceFile.toLowerCase().endsWith('.lua')) {
+    const target = resolveLuaRequire(dep, sourceFile, options.corpusFiles, options.projectRoot);
+    return target ? [target] : [];
+  }
   const { classification, resolvedPath } = classifyImportSpecifier(dep, sourceFile, options.corpusFiles, {
     virtualModules: options.virtualModules,
     aliasPatterns: options.tsconfigAliases?.pathPatterns ?? [],

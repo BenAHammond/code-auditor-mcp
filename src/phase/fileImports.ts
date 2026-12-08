@@ -15,6 +15,11 @@
  *   - `unresolvedDynamicImports` — computed-specifier dynamic imports that
  *     cannot become an edge (a coverage diagnostic, not a finding).
  *
+ * Lua reads through `readLuaModule` (languages/lua/luaModules.ts): the literal
+ * `require("x")` names are the imports, a computed `require(name)` is an
+ * unresolved dynamic import, and `hasExports` is whether the chunk exposes
+ * anything (a returned module, a namespace write, a global).
+ *
  * Re-homed (not imported) so §15 can delete the legacy visitor without the
  * phase model reaching back into it. `walkAST`/`getNodeText`/`getFieldNode`
  * are shared adapterBridge utilities — they survive §15; the walk bodies here
@@ -25,6 +30,8 @@ import { walkAST, getNodeText, getFieldNode } from '../languages/adapterBridge.j
 import type { AST, ASTNode } from '../languages/types.js';
 import { extractCrossLanguageEntities } from '../pipelineAdapters.js';
 import type { FileImportsFact } from './types.js';
+import { getRawNode } from '../languages/tree-sitter/rawNode.js';
+import { readLuaModule } from '../languages/lua/luaModules.js';
 
 /**
  * Detect a dynamic `import('…')`/`require('…')` call expression (re-homed from
@@ -140,6 +147,15 @@ export function extractFileImports(
   sourceCode: string,
   lang: string,
 ): FileImportsFact {
+  if (lang === 'lua') {
+    const lua = readLuaModule(getRawNode(ast.root));
+    return {
+      file: filePath,
+      imports: [...new Set(lua.requires.map((r) => r.specifier))],
+      hasExports: lua.exposes,
+      unresolvedDynamicImports: lua.computedRequires.map((r) => ({ line: r.line, expression: r.expression })),
+    };
+  }
   const info = collectFileInfo(ast.root, lang, sourceCode);
   const hasExports = lang === 'go'
     ? extractCrossLanguageEntities(ast, filePath, sourceCode, lang).some((e) => e.visibility === 'public')
