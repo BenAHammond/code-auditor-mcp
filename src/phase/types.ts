@@ -782,9 +782,10 @@ export type TaggedTemplateCandidate = {
  *  identifier, in which case `unresolved` carries the identifier + location so the
  *  corpus-side reduction can re-admit the call and emit the `unresolved-query`
  *  coverage diagnostic (Spec 70 1b). `sqlText` and `unresolved` are mutually
- *  exclusive: `resolveQuerySql` returns at most one. `sqlTexts` is set only for
- *  a constant bound to a conditional of literal SQL: every branch's text (with
- *  `sqlText` its first), each parsed (`querySqlTexts`). */
+ *  exclusive: `resolveQuerySql` returns at most one. `sqlTexts` is set only when
+ *  the argument holds several statically known texts (a conditional anywhere in
+ *  it, inline or in a constant): every text (with `sqlText` its first), each
+ *  parsed (`querySqlTexts`). */
 export type DbCallCandidate =
   | {
       readonly calleeType: 'identifier';
@@ -826,6 +827,8 @@ export type UnresolvedQuerySite = {
   readonly file: string;
   readonly identifier: string;
   readonly location: { line: number; column: number };
+  /** `UnresolvedQuery.reason`, when the SQL is unreadable for a stated reason. */
+  readonly reason?: string;
 };
 
 /**

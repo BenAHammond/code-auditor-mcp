@@ -223,6 +223,39 @@ describe('Spec 68 schema parity (new analyze(ctx) === old UniversalSchemaAnalyze
     expect(nu).toEqual(old);
     expect(nu.length).toBe(2);
   });
+  it('unknown-table (a constant bound to a concatenation with a constant operand)', async () => {
+    const { old, nu } = await parity(
+      'unknown-table',
+      'const TAIL = "UNION ALL SELECT * FROM orders";\n' +
+      'export function pick(db: D1Database, id: string) {\n' +
+      '  const s = \'SELECT * FROM products \' + TAIL;\n' +
+      '  return db.prepare(s).bind(id).all();\n' +
+      '}\n',
+      {
+        schemas: [{ name: 'users', tables: [{ name: 'users', columns: [] }] }],
+        ddl: { path: 'migrations/001_init.sql', content: USERS_DDL },
+      },
+    );
+    expect(nu).toEqual(old);
+    expect(nu.length).toBe(2);
+  });
+  it('unknown-table (a conditional inside a concatenation, and a concatenation inside a conditional)', async () => {
+    const { old, nu } = await parity(
+      'unknown-table',
+      'export function pick(db: D1Database, c: boolean, id: string) {\n' +
+      '  db.prepare("SELECT * FROM products " + (c ? "WHERE id = ?" : "WHERE sku = ?")).bind(id).all();\n' +
+      '  return db.prepare(c ? "SELECT * FROM orders " + "WHERE id = ?" : "SELECT * FROM invoices").bind(id).all();\n' +
+      '}\n',
+      {
+        schemas: [{ name: 'users', tables: [{ name: 'users', columns: [] }] }],
+        ddl: { path: 'migrations/001_init.sql', content: USERS_DDL },
+      },
+    );
+    expect(nu).toEqual(old);
+    // products once though both combinations name it at the same place;
+    // orders and invoices once each.
+    expect(nu).toEqual(['parity.ts:2:29:critical', 'parity.ts:3:40:critical', 'parity.ts:3:83:critical']);
+  });
   it('unknown-table (each branch of a constant bound to a conditional of literal SQL)', async () => {
     const { old, nu } = await parity(
       'unknown-table',

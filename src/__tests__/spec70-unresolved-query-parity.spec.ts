@@ -480,4 +480,54 @@ export async function flow(db: { url: string }, parts: string[]) {
     expect(actual).toBe(expected);
     expect(JSON.parse(actual)).toEqual([['parts.join(\' UNION \')', 10, 9], ['q', 11, 26]]);
   });
+  it('a constant bound to a concatenation, and a conditional composed with a concatenation, are read by one reader on either side', () => {
+    const { expected, actual } = both(
+      `import Database from 'better-sqlite3';
+const db = new Database(':memory:');
+const TAIL = ' UNION ALL SELECT 1 FROM t3';
+export function flow(candidate: string, clause: string, c: boolean) {
+  const S = 'SELECT 1 FROM t1 ' + "UNION ALL SELECT 1 FROM t2";
+  db.prepare(S).bind(candidate).get();
+  const T = 'SELECT 1 FROM t4' + TAIL;
+  db.prepare(T).bind(candidate).get();
+  db.prepare('SELECT 1 FROM t5 ' + (c ? 'WHERE a = ?' : 'WHERE b = ?')).bind(candidate).get();
+  db.prepare(c ? 'SELECT 1 FROM t6 ' + 'WHERE a = ?' : 'SELECT 1 FROM t7').bind(candidate).get();
+  const U = 'SELECT 1 FROM t8 WHERE ' + clause + ' LIMIT 1';
+  db.prepare(U).bind(candidate).get();
+  db.prepare('SELECT 1 FROM t9 ' + (c ? 'WHERE a = ?' : clause)).bind(candidate).get();
+  db.prepare('SELECT 1 FROM t10' + (c ? ' /*1*/' : '') + (c ? ' /*2*/' : '') + (c ? ' /*3*/' : '') + (c ? ' /*4*/' : '') + (c ? ' /*5*/' : '') + (c ? ' /*6*/' : '')).get();
+}
+`,
+      'sqlite',
+    );
+    expect(actual).toBe(expected);
+    // U was silently read as one literal by unquoting its initializer text.
+    expect(JSON.parse(actual)).toEqual([
+      ["'SELECT 1 FROM t10' + (c ? ' /*1*/' : '') + (c ? ' /*2*/' : '') + (c ? ' /*3*/'…", 14, 3],
+      ["'SELECT 1 FROM t9 ' + (c ? 'WHERE a = ?' : clause)", 13, 3],
+      ['U', 12, 3],
+    ]);
+  });
+  it('a wrapper\'s SQL position reads a composed value as the direct call does, on either side', () => {
+    const { expected, actual } = both(
+      `async function boardQuery(db: { url: string }, sql: string) {
+  const res = await fetch(\`\${db.url}/d1/database/x/raw\`, { method: 'POST', body: JSON.stringify({ sql }) });
+  return res.json();
+}
+export async function flow(db: { url: string }, c: boolean, clause: string) {
+  const S = 'SELECT name FROM projects ' + (c ? 'WHERE a = 1' : '');
+  await boardQuery(db, S);
+  await boardQuery(db, 'SELECT name FROM tasks ' + (c ? 'WHERE a = 1' : clause));
+  const U = 'SELECT name FROM tasks WHERE ' + clause;
+  await boardQuery(db, U);
+}
+`,
+      'sqlite',
+    );
+    expect(actual).toBe(expected);
+    expect(JSON.parse(actual)).toEqual([
+      ["'SELECT name FROM tasks ' + (c ? 'WHERE a = 1' : clause)", 8, 9],
+      ['U', 10, 9],
+    ]);
+  });
 });

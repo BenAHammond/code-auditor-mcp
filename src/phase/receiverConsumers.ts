@@ -41,7 +41,7 @@ import { DEFAULT_SCHEMA_CONFIG } from '../analyzers/universal/schema/config.js';
 import type { Dialect } from '../mcp-tools/discoveryQueries.js';
 import { identifyHandle, admitsDbCallSite, type HandleVerdict, type GoWithinFileProvenanceExtract } from '../analyzers/handleIdentification.js';
 import { handleTypesForPackage } from '../analyzers/tsEcosystem.js';
-import { parseSqlTables, sqlAtPositions, querySqlTexts, isLearnedSqlParameter, type UnparseableSql, type UnresolvedQuery } from '../analyzers/universal/schema/codeAnalysis.js';
+import { parseSqlTables, sqlAtPositions, querySqlTexts, isLearnedSqlParameter, mergeTextReadings, type UnparseableSql, type UnresolvedQuery } from '../analyzers/universal/schema/codeAnalysis.js';
 import type { TableReference } from '../analyzers/universal/schema/types.js';
 import { dialectForPackage } from '../languages/sql/dialectDetection.js';
 import {
@@ -707,11 +707,12 @@ export function classifySchemaUsage(
     // unresolved candidate (`sqlText === null`) contributes no table references
     // here; its `unresolved` record is re-derived by `classifyUnresolvedQuerySites`.
     for (const call of cand.dbCalls) {
-      for (const { text, dialect } of admittedSqlTexts(call, env, sourceCode)) {
-        const parsed = parseSqlTables(text, call.location, sourceCode, undefined, dialect, null);
-        for (const ref of parsed.references) {
-          out.push(rehomeReference(ref, cand.file, cand.functions, cand.stringFragments));
-        }
+      // A composed value's texts share their source pieces: a shared reference is one.
+      const parsed = admittedSqlTexts(call, env, sourceCode).map(({ text, dialect }) =>
+        parseSqlTables(text, call.location, sourceCode, undefined, dialect, null).references,
+      );
+      for (const ref of mergeTextReadings(parsed)) {
+        out.push(rehomeReference(ref, cand.file, cand.functions, cand.stringFragments));
       }
     }
 
@@ -765,7 +766,7 @@ export function classifyUnresolvedQuerySites(
     for (const call of cand.dbCalls) {
       const positional = wrapperCallSql(call, env, cand.sourceCode);
       if (positional) {
-        for (const u of positional.unresolved) out.push({ file: cand.file, identifier: u.identifier, location: u.location });
+        for (const u of positional.unresolved) out.push({ file: cand.file, identifier: u.identifier, location: u.location, ...(u.reason ? { reason: u.reason } : {}) });
         continue;
       }
       if (call.unresolved === null) continue;
@@ -778,7 +779,12 @@ export function classifyUnresolvedQuerySites(
       // identifier argument (`seeds.get(file)`) is not evidence of a DB call.
       const admitted = admitDbCall(call, env);
       if (!admitted) continue;
-      out.push({ file: cand.file, identifier: call.unresolved.identifier, location: call.unresolved.location });
+      out.push({
+        file: cand.file,
+        identifier: call.unresolved.identifier,
+        location: call.unresolved.location,
+        ...(call.unresolved.reason ? { reason: call.unresolved.reason } : {}),
+      });
     }
   }
   return out;
@@ -844,10 +850,10 @@ export function classifyUnparseableSql(
     // unresolved candidate (`sqlText === null`) contributes no unparseable record
     // here; its `unresolved` record is re-derived by `classifyUnresolvedQuerySites`.
     for (const call of cand.dbCalls) {
-      for (const { text, dialect } of admittedSqlTexts(call, env, sourceCode)) {
-        const parsed = parseSqlTables(text, call.location, sourceCode, undefined, dialect, sqlDialectReason ?? null);
-        for (const u of parsed.unparseable) out.push({ ...u, file: cand.file });
-      }
+      const parsed = admittedSqlTexts(call, env, sourceCode).map(({ text, dialect }) =>
+        parseSqlTables(text, call.location, sourceCode, undefined, dialect, sqlDialectReason ?? null).unparseable,
+      );
+      for (const u of mergeTextReadings(parsed)) out.push({ ...u, file: cand.file });
     }
   }
   return out;

@@ -57,6 +57,9 @@ export interface UnresolvedQuery {
   identifier: string;
   /** The call-site location. */
   location: { line: number; column: number };
+  /** Why the SQL cannot be read, when it is not simply an unreadable operand
+   *  (e.g. more statically known texts than the reader will enumerate). */
+  reason?: string;
 }
 
 /**
@@ -347,9 +350,9 @@ function extractDbCallRefs(
   });
 
   // Parse one admitted SQL text at `location` into references / unparseable records.
-  const parseAt = (callNode: ASTNode, sqlText: string, location: { line: number; column: number }): void => {
+  const parseAt = (callNode: ASTNode, sqlText: string, location: { line: number; column: number }) => {
     const siteDialect = resolveSiteDialect(callNode, adapter, sourceCode, provenanceContext);
-    const parsed = parseSqlTables(
+    return parseSqlTables(
       sqlText,
       location,
       sourceCode,
@@ -357,8 +360,13 @@ function extractDbCallRefs(
       siteDialect ?? config.sqlDialect ?? null,
       siteDialect ? null : (config.sqlDialectReason ?? null),
     );
-    references.push(...parsed.references);
-    unparseable.push(...parsed.unparseable);
+  };
+  // Parse every admitted text of one call: the texts of one composed value share
+  // their source pieces, so a reference they share is recorded once.
+  const parseTextsAt = (callNode: ASTNode, sqlTexts: readonly string[], location: { line: number; column: number }): void => {
+    const parsed = sqlTexts.map((t) => parseAt(callNode, t, location));
+    references.push(...mergeTextReadings(parsed.map((p) => p.references)));
+    unparseable.push(...mergeTextReadings(parsed.map((p) => p.unparseable)));
   };
 
   for (const callNode of dbCalls) {
@@ -369,11 +377,12 @@ function extractDbCallRefs(
       const verdict = verdicts.get(callNode);
       const location = getCallLocation(callNode);
       const atPositions = sqlAtPositions(readSqlArguments(callNode, ast, adapter, sourceCode), positions, sourceCode, location);
-      for (const text of atPositions.texts) {
-        const siteDialect = resolveSiteDialect(callNode, adapter, sourceCode, provenanceContext);
-        if (verdict && !admitsDbCallSite(verdict, text, siteDialect ?? config.sqlDialect ?? null)) continue;
-        parseAt(callNode, text, location);
-      }
+      const siteDialect = resolveSiteDialect(callNode, adapter, sourceCode, provenanceContext);
+      parseTextsAt(
+        callNode,
+        atPositions.texts.filter((text) => !verdict || admitsDbCallSite(verdict, text, siteDialect ?? config.sqlDialect ?? null)),
+        location,
+      );
       // The learned position is the evidence the argument is SQL: admitted as a
       // receiver call is (bareCall false), on a proven handle.
       if (atPositions.unresolved.length > 0 && verdict && admitsDbCallSite(verdict, null, null, false)) {
@@ -405,12 +414,13 @@ function extractDbCallRefs(
       const siteDialect = resolveSiteDialect(callNode, adapter, sourceCode, provenanceContext);
       // A string that is not SQL evidence is not parsed as SQL: reporting it as an
       // unreadable statement would be false (shared admission gate).
-      // A conditional of literals is each of its branches: each is admitted and parsed.
+      // A value with a conditional inside is each of its texts: each is admitted and parsed.
       const verdict = verdicts.get(callNode);
-      for (const sqlText of sqlTexts) {
-        if (verdict && !admitsDbCallSite(verdict, sqlText, siteDialect ?? config.sqlDialect ?? null)) continue;
-        parseAt(callNode, sqlText, location);
-      }
+      parseTextsAt(
+        callNode,
+        sqlTexts.filter((sqlText) => !verdict || admitsDbCallSite(verdict, sqlText, siteDialect ?? config.sqlDialect ?? null)),
+        location,
+      );
     } else if (resolved.unresolved !== null) {
       // An identifier argument is not SQL evidence: the unresolved SQL is
       // reported only when the receiver is a proven handle (shared admission gate).
@@ -1397,9 +1407,10 @@ function isStructuredLiteral(text: string): boolean {
 /**
  * The SQL a DB call's argument holds ({@link resolveQuerySql}). `sqlText` and
  * `unresolved` are mutually exclusive. `sqlTexts` is set only when the argument
- * is one of several literals — a constant bound to a conditional of literal SQL
- * (`const s = c ? "SELECT … t1" : "SELECT … t2"`): every branch's text, in source
- * order, with `sqlText` its first. Read every text with {@link querySqlTexts}.
+ * holds one of several statically known texts — a conditional anywhere in it,
+ * inline or in the constant it names (`c ? "SELECT … t1" : "SELECT … t2"`,
+ * `"SELECT … t3 " + (c ? "WHERE x = ?" : "")`): every text ({@link readSqlValue}),
+ * in source order, with `sqlText` its first. Read every text with {@link querySqlTexts}.
  */
 export interface ResolvedQuerySql {
   sqlText: string | null;
@@ -1407,47 +1418,61 @@ export interface ResolvedQuerySql {
   sqlTexts?: string[];
 }
 
-/** Every SQL text a resolved query holds: each branch of a conditional of
- *  literals, otherwise its one `sqlText` (none when it holds no text). */
+/**
+ * Merge the parse records of one call's several SQL texts (the combinations of
+ * one composed value, {@link readSqlValue}): the texts share their source pieces,
+ * so a record that several texts produce at the same place is one record, not
+ * one per combination. Each record keeps the greatest multiplicity any single
+ * text gives it, so a table one text names twice still counts twice. Shared by
+ * both producers.
+ *
+ * @param perText Each text's records, in text order.
+ * @returns The merged records, in first-seen order.
+ */
+export function mergeTextReadings<T>(perText: readonly (readonly T[])[]): T[] {
+  if (perText.length === 1) return [...perText[0]];
+  const out: T[] = [];
+  const kept = new Map<string, number>();
+  for (const records of perText) {
+    const seen = new Map<string, number>();
+    for (const record of records) {
+      const key = JSON.stringify(record);
+      const n = (seen.get(key) ?? 0) + 1;
+      seen.set(key, n);
+      if (n > (kept.get(key) ?? 0)) {
+        kept.set(key, n);
+        out.push(record);
+      }
+    }
+  }
+  return out;
+}
+
+/** Every SQL text a resolved query holds: each statically known text of a
+ *  value with a conditional inside, otherwise its one `sqlText` (none when it
+ *  holds no text). */
 export function querySqlTexts(resolved: { sqlText: string | null; sqlTexts?: readonly string[] }): readonly string[] {
   if (resolved.sqlTexts && resolved.sqlTexts.length > 0) return resolved.sqlTexts;
   return resolved.sqlText !== null ? [resolved.sqlText] : [];
 }
 
 /**
- * The texts of a conditional whose every branch is a string/template literal —
- * `c ? "SELECT … t1" : "SELECT … t2"`, nested conditionals and parenthesized
- * branches included. The value is one of those literals, each statically known,
- * so each is SQL to read. Null when `node` is not such a conditional: a branch
- * that is anything else (a call, a `.join(…)`, an identifier) leaves the value
- * unreadable.
- *
- * @param node The expression node (a conditional, possibly parenthesized).
- * @param adapter The language adapter for the file's syntax.
- * @param sourceCode The raw source text.
- * @returns Every branch's unquoted text in source order, or null.
+ * The most statically known SQL texts one argument may hold. A conditional
+ * multiplies the texts of every concatenation it sits in; past this many, the
+ * argument is reported as unresolved (with the reason) rather than read in part.
  */
-function conditionalLiteralTexts(node: ASTNode, adapter: LanguageAdapter, sourceCode: string): string[] | null {
-  const n = unwrapExpression(node, adapter);
-  if (n.type !== 'ternary_expression') return null;
-  // [condition, '?', consequence, ':', alternative]
-  const parts = adapter.getChildren(n).filter((c) => c.type !== '?' && c.type !== ':' && c.type !== 'comment');
-  if (parts.length !== 3) return null;
-  const texts: string[] = [];
-  for (const branch of parts.slice(1)) {
-    const b = unwrapExpression(branch, adapter);
-    if (b.type === 'string' || b.type === 'template_string') {
-      const text = unquoteLiteral(adapter.getNodeText(b, sourceCode));
-      if (text === null) return null;
-      texts.push(text);
-      continue;
-    }
-    const nested = conditionalLiteralTexts(b, adapter, sourceCode);
-    if (!nested) return null;
-    texts.push(...nested);
-  }
-  return texts;
-}
+export const MAX_SQL_TEXTS = 32;
+
+/** How deep the reader follows constants bound to constants before giving up. */
+const MAX_SQL_VALUE_DEPTH = 16;
+
+/**
+ * What a SQL value reads as ({@link readSqlValue}): every text it may hold — one
+ * for a literal or a concatenation of literals, several when a conditional sits
+ * anywhere inside — or unreadable, with the reason when the reason is not simply
+ * "an operand cannot be read".
+ */
+type SqlValueReading = { readonly texts: readonly string[] } | { readonly unreadable: true; readonly reason?: string };
 
 /**
  * The operands of a `+` chain (`"a" + "b" + c`, parenthesized sub-chains
@@ -1473,58 +1498,133 @@ function isStringConcatenation(node: ASTNode, adapter: LanguageAdapter): boolean
 }
 
 /**
- * The joined text of a string concatenation whose every operand is statically
- * known — a string/template literal, or an identifier the local-constant lookup
- * resolves to one (`"SELECT … " + WHERE_CLAUSE`). Null when any operand is
- * anything else (a parameter, a call, a conditional, an imported constant):
- * the value is then unreadable as a whole.
- *
- * @param node The concatenation ({@link isStringConcatenation}).
- * @param ast The full AST (for local-constant resolution).
- * @param adapter The language adapter for the file's syntax.
- * @param sourceCode The raw source text.
- * @returns The concatenated text, or null.
+ * True when `node` (parentheses aside) is a composition the SQL value reader
+ * owns: a string/template literal, a conditional, or a string concatenation. Any
+ * such value is read whole by {@link readSqlValue} — read, or reported.
  */
-function concatenationLiteralText(node: ASTNode, ast: AST, adapter: LanguageAdapter, sourceCode: string): string | null {
-  const operands = concatenationOperands(node, adapter);
-  if (!operands) return null;
-  let joined = '';
-  for (const operand of operands) {
-    let text: string | null = null;
-    if (operand.type === 'string' || operand.type === 'template_string') {
-      text = unquoteLiteral(adapter.getNodeText(operand, sourceCode));
-    } else if (operand.type === 'identifier' && adapter.resolveLocalConstant) {
-      const resolved = adapter.resolveLocalConstant(operand, ast, sourceCode);
-      // The constant's value node, not its initializer text: `"a" + x + "b"`
-      // starts and ends with a quote but is not one literal.
-      const value = resolved && resolved.initText !== '__imported_constant__'
-        ? findDeclaratorValue(adapter.getNodeText(operand, sourceCode).trim(), resolved.declLine, ast, adapter, sourceCode)
-        : null;
-      const v = value ? unwrapExpression(value, adapter) : null;
-      if (v && (v.type === 'string' || v.type === 'template_string')) text = unquoteLiteral(adapter.getNodeText(v, sourceCode));
-    }
-    if (text === null) return null;
-    joined += text;
-  }
-  return joined;
+function isSqlComposition(node: ASTNode, adapter: LanguageAdapter): boolean {
+  const n = unwrapExpression(node, adapter);
+  return n.type === 'string' || n.type === 'template_string' || n.type === 'ternary_expression' || isStringConcatenation(n, adapter);
 }
 
 /**
- * The branch texts of the conditional of literals the identifier `use` is bound
- * to — the declarator of its name on `declLine`, the binding the local-constant
- * lookup resolved `use` to ({@link conditionalLiteralTexts}) — or null when that
- * initializer is not one.
+ * Read a SQL value from its value node — one recursive reader for the inline
+ * argument, the constant an argument names, and a wrapper's SQL position alike:
+ * - a string/template literal is its unquoted text (template substitutions are
+ *   left in place; `parseSqlTables` resolves them);
+ * - a parenthesized value is its inner value;
+ * - a conditional is every text of each branch;
+ * - a `+` concatenation is every combination of its operands' texts, joined;
+ * - an identifier the lexical local-constant lookup resolves to a same-module
+ *   declarator is that declarator's value, read the same way.
+ * Anything else anywhere inside (a parameter, a call, an imported constant, a
+ * member read) leaves the WHOLE value unreadable — never a partial text. More
+ * than {@link MAX_SQL_TEXTS} combinations is unreadable too, with the reason.
+ *
+ * @param node The value node.
+ * @param ast The full AST (for local-constant resolution).
+ * @param adapter The language adapter for the file's syntax.
+ * @param sourceCode The raw source text.
+ * @param depth Constants followed so far (bounds a constant chain).
+ * @returns Every text the value may hold (distinct, in source order), or unreadable.
  */
-function constantConditionalTexts(
+function readSqlValue(node: ASTNode, ast: AST, adapter: LanguageAdapter, sourceCode: string, depth = 0): SqlValueReading {
+  const n = unwrapExpression(node, adapter);
+  if (n.type === 'string' || n.type === 'template_string') {
+    const text = unquoteLiteral(adapter.getNodeText(n, sourceCode));
+    return text === null ? { unreadable: true } : { texts: [text] };
+  }
+  if (n.type === 'ternary_expression') {
+    // [condition, '?', consequence, ':', alternative]
+    const parts = adapter.getChildren(n).filter((c) => c.type !== '?' && c.type !== ':' && c.type !== 'comment');
+    if (parts.length !== 3) return { unreadable: true };
+    const texts: string[] = [];
+    for (const branch of parts.slice(1)) {
+      const r = readSqlValue(branch, ast, adapter, sourceCode, depth);
+      if (!('texts' in r)) return r;
+      for (const t of r.texts) if (!texts.includes(t)) texts.push(t);
+      if (texts.length > MAX_SQL_TEXTS) return tooManySqlTexts();
+    }
+    return { texts };
+  }
+  const operands = concatenationOperands(n, adapter);
+  if (operands) {
+    let texts: string[] = [''];
+    for (const operand of operands) {
+      const r = readSqlValue(operand, ast, adapter, sourceCode, depth);
+      if (!('texts' in r)) return r;
+      if (texts.length * r.texts.length > MAX_SQL_TEXTS) return tooManySqlTexts();
+      const next: string[] = [];
+      for (const head of texts) for (const tail of r.texts) if (!next.includes(head + tail)) next.push(head + tail);
+      texts = next;
+    }
+    return { texts };
+  }
+  if (n.type === 'identifier' && adapter.resolveLocalConstant && depth < MAX_SQL_VALUE_DEPTH) {
+    const resolved = adapter.resolveLocalConstant(n, ast, sourceCode);
+    if (!resolved || resolved.initText === '__imported_constant__') return { unreadable: true };
+    // The constant's value node, not its initializer text: `"a" + x + "b"`
+    // starts and ends with a quote but is not one literal.
+    const value = findDeclaratorValue(adapter.getNodeText(n, sourceCode).trim(), resolved.declLine, ast, adapter, sourceCode);
+    if (!value || value === n) return { unreadable: true };
+    return readSqlValue(value, ast, adapter, sourceCode, depth + 1);
+  }
+  return { unreadable: true };
+}
+
+function tooManySqlTexts(): SqlValueReading {
+  return { unreadable: true, reason: `more than ${MAX_SQL_TEXTS} statically known SQL texts` };
+}
+
+/**
+ * Read the constant the identifier `use` is bound to — the declarator of its
+ * name on `declLine`, the binding the local-constant lookup resolved `use` to.
+ * `reading` is set when its value is a SQL composition ({@link isSqlComposition})
+ * — read or unreadable — or another constant that reads as SQL texts
+ * (`const B = A`); otherwise it is null, leaving the caller's own reading of the
+ * initializer (a structured literal, a call result …). `hasValue` says whether
+ * the declarator has a value node at all.
+ */
+function readConstantSqlValue(
   use: ASTNode,
   declLine: number,
   ast: AST,
   adapter: LanguageAdapter,
   sourceCode: string,
-): string[] | null {
+): { reading: SqlValueReading | null; hasValue: boolean } {
   const identifier = adapter.getNodeText(use, sourceCode).trim();
   const value = findDeclaratorValue(identifier, declLine, ast, adapter, sourceCode);
-  return value ? conditionalLiteralTexts(value, adapter, sourceCode) : null;
+  if (!value) return { reading: null, hasValue: false };
+  if (isSqlComposition(value, adapter)) return { reading: readSqlValue(value, ast, adapter, sourceCode, 1), hasValue: true };
+  if (unwrapExpression(value, adapter).type === 'identifier') {
+    const chained = readSqlValue(value, ast, adapter, sourceCode, 1);
+    if ('texts' in chained && chained.texts.length > 0) return { reading: chained, hasValue: true };
+  }
+  return { reading: null, hasValue: true };
+}
+
+/** A value reading as a {@link ResolvedQuerySql}: its texts (several only when
+ *  a conditional sits inside), or the unresolved record naming the argument. */
+function resolvedFromReading(
+  reading: SqlValueReading,
+  identifier: string,
+  location: { line: number; column: number },
+): ResolvedQuerySql {
+  if ('texts' in reading) {
+    if (reading.texts.length === 0) return { sqlText: null, unresolved: { identifier, location } };
+    return reading.texts.length > 1
+      ? { sqlText: reading.texts[0], unresolved: null, sqlTexts: [...reading.texts] }
+      : { sqlText: reading.texts[0], unresolved: null };
+  }
+  return { sqlText: null, unresolved: { identifier, location, ...(reading.reason ? { reason: reading.reason } : {}) } };
+}
+
+/** A value reading as a {@link SqlArgReading} (a wrapper's SQL position). */
+function argReadingFromValue(reading: SqlValueReading, name: string): SqlArgReading {
+  if ('texts' in reading && reading.texts.length > 0) {
+    return reading.texts.length > 1 ? { k: 'sqls', t: [...reading.texts] } : { k: 'sql', t: reading.texts[0] };
+  }
+  return { k: 'expr', n: name, ...(!('texts' in reading) && reading.reason ? { why: reading.reason } : {}) };
 }
 
 /**
@@ -1636,25 +1736,18 @@ function readCallSqlArgument(
   adapter: LanguageAdapter,
   sourceCode: string,
 ): ResolvedQuerySql {
-  // An inline conditional (`db.prepare(c ? "SELECT … t1" : "SELECT … t2")`)
-  // holds one of its branches: all literal, each is SQL to read; any other
-  // branch leaves the value unreadable, reported naming the argument — never
-  // dropped as if the call sent no SQL.
+  // An inline conditional (`db.prepare(c ? "SELECT … t1" : "SELECT … t2")`) or
+  // string concatenation (`db.prepare("SELECT … " + (c ? "WHERE …" : ""))`) is
+  // read whole by the one SQL value reader: every statically known text it may
+  // hold, or — when any leaf cannot be read — reported naming the argument,
+  // never dropped as if the call sent no SQL.
   const first = firstCallArgument(callNode, adapter);
-  if (first && unwrapExpression(first, adapter).type === 'ternary_expression') {
-    const branches = conditionalLiteralTexts(first, adapter, sourceCode);
-    if (branches) return { sqlText: branches[0], unresolved: null, sqlTexts: branches };
-    const identifier = compactArgumentText(adapter.getNodeText(first, sourceCode));
-    return { sqlText: null, unresolved: { identifier, location: getCallLocation(callNode) } };
-  }
-  // A string concatenation (`db.prepare("SELECT … " + "UNION ALL …")`) holds its
-  // joined text when every operand is statically known; any other operand leaves
-  // the whole value unreadable, reported naming the argument — never dropped.
-  if (first && isStringConcatenation(first, adapter)) {
-    const joined = concatenationLiteralText(first, ast, adapter, sourceCode);
-    if (joined !== null) return { sqlText: joined, unresolved: null };
-    const identifier = compactArgumentText(adapter.getNodeText(first, sourceCode));
-    return { sqlText: null, unresolved: { identifier, location: getCallLocation(callNode) } };
+  if (first) {
+    const inner = unwrapExpression(first, adapter);
+    if (inner.type === 'ternary_expression' || isStringConcatenation(inner, adapter)) {
+      const identifier = compactArgumentText(adapter.getNodeText(first, sourceCode));
+      return resolvedFromReading(readSqlValue(first, ast, adapter, sourceCode), identifier, getCallLocation(callNode));
+    }
   }
 
   // Direct string/template argument — the common, fully-static path. This runs
@@ -1685,12 +1778,17 @@ function readCallSqlArgument(
     return { sqlText: null, unresolved: { identifier, location } };
   }
 
-  const sqlText = unquoteLiteral(resolved.initText);
+  // A constant bound to a literal, a conditional or a concatenation is read from
+  // its VALUE NODE by the one SQL value reader — never by unquoting its
+  // initializer text, which mis-reads `"a" + clause + "b"` as one literal.
+  const constant = readConstantSqlValue(identNode, resolved.declLine, ast, adapter, sourceCode);
+  if (constant.reading) return resolvedFromReading(constant.reading, identifier, location);
+
+  // With no value node to read (a loop variable, an assignment), the
+  // initializer text is all there is; with one, a value that is not a SQL
+  // composition (`"a" || "b"`, a call) is not unquoted into one.
+  const sqlText = constant.hasValue ? null : unquoteLiteral(resolved.initText);
   if (sqlText === null) {
-    // A constant bound to a conditional of literals holds one of them: each
-    // branch is statically known SQL, read as such.
-    const branches = constantConditionalTexts(identNode, resolved.declLine, ast, adapter, sourceCode);
-    if (branches) return { sqlText: branches[0], unresolved: null, sqlTexts: branches };
     // initText is not a string literal. A structured literal (array/object) is
     // a statements array / parameter object, not SQL — skip it. Anything else
     // (call result, binary expr, chained identifier `const B = A`) cannot be
@@ -1717,7 +1815,8 @@ function readCallSqlArgument(
  * - `lit`: a string/template literal, by its source range (parsed as SQL);
  * - `sql`: an identifier bound to a same-module string constant (its text);
  * - `sqls`: a conditional of literals, or an identifier bound to one — every
- *   branch's text ({@link conditionalLiteralTexts});
+ *   statically known text ({@link readSqlValue}) — a conditional anywhere inside
+ *   a concatenation, or a concatenation in a conditional's branch;
  * - `param`: a parameter of the named function that declares it (directly or
  *   through a closure) — a pass-through: that function learns the position,
  *   and its callers are checked;
@@ -1730,7 +1829,7 @@ export type SqlArgReading =
   | { readonly k: 'sql'; readonly t: string }
   | { readonly k: 'sqls'; readonly t: readonly string[] }
   | { readonly k: 'param'; readonly n: string }
-  | { readonly k: 'expr'; readonly n: string };
+  | { readonly k: 'expr'; readonly n: string; readonly why?: string };
 
 const NOT_SQL_ARGUMENT_TYPES = new Set([
   'number', 'true', 'false', 'null', 'undefined', 'object', 'array', 'regex',
@@ -1792,21 +1891,21 @@ function readSqlArgument(arg: ASTNode, ast: AST, adapter: LanguageAdapter, sourc
   if (NOT_SQL_ARGUMENT_TYPES.has(arg.type)) return null;
   const text = adapter.getNodeText(arg, sourceCode).trim();
   if (arg.type !== 'identifier') {
-    if (isStringConcatenation(arg, adapter)) {
-      const joined = concatenationLiteralText(arg, ast, adapter, sourceCode);
-      return joined !== null ? { k: 'sql', t: joined } : { k: 'expr', n: compactArgumentText(text) };
-    }
-    const branches = conditionalLiteralTexts(arg, adapter, sourceCode);
-    return branches ? { k: 'sqls', t: branches } : { k: 'expr', n: compactArgumentText(text) };
+    // A conditional or concatenation (or a parenthesized literal) is read whole
+    // by the one SQL value reader; anything else cannot be read.
+    if (isSqlComposition(arg, adapter)) return argReadingFromValue(readSqlValue(arg, ast, adapter, sourceCode), compactArgumentText(text));
+    return { k: 'expr', n: compactArgumentText(text) };
   }
   if (isForwardableParameter(arg, text, adapter, sourceCode)) return { k: 'param', n: text };
   const resolved = adapter.resolveLocalConstant?.(arg, ast, sourceCode) ?? null;
   if (!resolved || resolved.initText === '__imported_constant__') return { k: 'expr', n: text };
-  const sqlText = unquoteLiteral(resolved.initText);
+  // The constant's value node, read as the SQL position of a direct call reads it.
+  const constant = readConstantSqlValue(arg, resolved.declLine, ast, adapter, sourceCode);
+  if (constant.reading) return argReadingFromValue(constant.reading, text);
+  const sqlText = constant.hasValue ? null : unquoteLiteral(resolved.initText);
   if (sqlText !== null) return { k: 'sql', t: sqlText };
   if (isStructuredLiteral(resolved.initText)) return null;
-  const branches = constantConditionalTexts(arg, resolved.declLine, ast, adapter, sourceCode);
-  return branches ? { k: 'sqls', t: branches } : { k: 'expr', n: text };
+  return { k: 'expr', n: text };
 }
 
 /**
@@ -1841,7 +1940,7 @@ export function sqlAtPositions(
     } else if (r.k === 'sqls') {
       texts.push(...r.t);
     } else if (r.k === 'expr') {
-      unresolved.push({ identifier: r.n, location });
+      unresolved.push({ identifier: r.n, location, ...(r.why ? { reason: r.why } : {}) });
     }
     // `param` is a pass-through: the enclosing wrapper learned this position
     // (`propagateForwardedSqlParams`), so its own callers are checked instead.
@@ -2030,10 +2129,10 @@ export function checkUnresolvedQueries(unresolved: UnresolvedQuery[], filePath: 
   return unresolved.map((u) => ({
     analyzerName: 'schema',
     kind: 'unresolved-query',
-    message: `Query SQL is held in ${/^[A-Za-z_$][\w$]*$/.test(u.identifier) ? 'an identifier' : 'an expression'} ('${u.identifier}') that cannot be statically resolved — its table read/write status is unknown, so cross-domain lifecycle rules (read-never-written, written-never-read) may be unreliable for this file.`,
+    message: `Query SQL is held in ${/^[A-Za-z_$][\w$]*$/.test(u.identifier) ? 'an identifier' : 'an expression'} ('${u.identifier}') that cannot be statically resolved${u.reason ? ` (${u.reason})` : ''} — its table read/write status is unknown, so cross-domain lifecycle rules (read-never-written, written-never-read) may be unreliable for this file.`,
     file: filePath,
     line: u.location.line,
-    details: { identifier: u.identifier },
+    details: { identifier: u.identifier, ...(u.reason ? { reason: u.reason } : {}) },
   }));
 }
 

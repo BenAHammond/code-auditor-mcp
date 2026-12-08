@@ -1137,7 +1137,7 @@ async function runPhaseModelStage(inputs: {
 async function buildReceiverDiagnostics(
   unprovenQueryReceivers: readonly { file: string; line: number; receiver: string; method: string; reason: string }[],
   unresolvedImports: readonly { importer: string; source: string; names: readonly string[] }[],
-  unresolvedQuerySites: readonly { file: string; identifier: string; location: { line: number; column: number } }[],
+  unresolvedQuerySites: readonly { file: string; identifier: string; location: { line: number; column: number }; reason?: string }[],
   unparseableSql: readonly (UnparseableSql & { file: string })[],
   projectRoot: string,
 ): Promise<CoverageDiagnostic[]> {
@@ -1167,7 +1167,7 @@ async function buildReceiverDiagnostics(
   // SQL is held in an unresolvable identifier). Emitted separately from
   // `cannot-fire`: a distinct kind, never receiver-deduped (the legacy
   // `schema-code` visitor emitted them verbatim, per file, in visitor order).
-  const unresolvedByFile = new Map<string, { file: string; identifier: string; location: { line: number; column: number } }[]>();
+  const unresolvedByFile = new Map<string, { file: string; identifier: string; location: { line: number; column: number }; reason?: string }[]>();
   for (const site of unresolvedQuerySites) {
     if (site.file.endsWith('.go')) continue;
     let list = unresolvedByFile.get(site.file);
@@ -1178,7 +1178,7 @@ async function buildReceiverDiagnostics(
     list.push(site);
   }
   for (const [file, sites] of unresolvedByFile) {
-    diagnostics.push(...checkUnresolvedQueries(sites.map((s) => ({ identifier: s.identifier, location: s.location })), file));
+    diagnostics.push(...checkUnresolvedQueries(sites.map((s) => ({ identifier: s.identifier, location: s.location, ...(s.reason ? { reason: s.reason } : {}) })), file));
   }
 
   // Spec 70 R2 — the `unparseable` cannot-fire diagnostics. Emitted per file in
