@@ -24,6 +24,9 @@ beforeAll(async () => {
   await initParsers();
 }, 30_000);
 
+/** The import line every fixture file that calls boardQuery opens with. */
+const IMPORT_BOARD_QUERY = 'import { boardQuery, type BoardDb } from "./d1.js";';
+
 const FILES: Record<string, string> = {
   'package.json': JSON.stringify({ name: 'sql-forwarded-fixture', version: '1.0.0', type: 'module' }),
   'src/d1.ts': [
@@ -38,7 +41,7 @@ const FILES: Record<string, string> = {
     ``,
   ].join('\n'),
   'src/harnessAbsence.ts': [
-    `import { boardQuery, type BoardDb } from "./d1.js";`,
+    IMPORT_BOARD_QUERY,
     `export async function refused(ctx: { db: BoardDb }, sql: string) {`,
     `  try {`,
     `    return { rows: await boardQuery(ctx.db, sql) };`,
@@ -66,7 +69,7 @@ const FILES: Record<string, string> = {
   // A D1 stub: `prepare(sql)` hands its SQL to a closure. The SQL is the stub's
   // callers' (`stub.prepare("…")`), so the closure's forwarding call is a pass-through.
   'src/stub.ts': [
-    `import { boardQuery, type BoardDb } from "./d1.js";`,
+    IMPORT_BOARD_QUERY,
     `export function stubDb(db: BoardDb) {`,
     `  return {`,
     `    prepare(sql: string) {`,
@@ -91,7 +94,7 @@ const FILES: Record<string, string> = {
     ``,
   ].join('\n'),
   'src/c-mid.ts': [
-    `import { boardQuery, type BoardDb } from "./d1.js";`,
+    IMPORT_BOARD_QUERY,
     `export async function mid(ctx: { db: BoardDb }, s: string, other: string) {`,
     `  await fetch(\`\${ctx.db.localExplorer}/d1/database/x/raw\`, { method: "POST", body: JSON.stringify({ sql: other }) });`,
     `  return boardQuery(ctx.db, s);`,
