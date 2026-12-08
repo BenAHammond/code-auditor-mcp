@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   findFiles,
+  filterFiles,
   discoverFilesDetailed,
   DEFAULT_EXCLUDED_FILES,
   TYPESCRIPT_EXTENSIONS,
@@ -307,6 +308,74 @@ describe('fileDiscovery', () => {
           directories: 1,
         });
         expect(summary.dropped).toBe(1);
+      } finally {
+        await fs.rm(baseDir, { recursive: true, force: true });
+      }
+    });
+  });
+
+  describe('brace alternation in include/exclude globs', () => {
+    const root = path.resolve('/proj');
+    const abs = (...p: string[]) => path.join(root, ...p);
+
+    it('`{a,b}` in an excludePaths glob matches either alternative', () => {
+      const files = [abs('a.spec.ts'), abs('b.spec.js'), abs('c.spec.go'), abs('src', 'd.ts')];
+      expect(filterFiles(files, { rootDir: root, excludePaths: ['**/*.spec.{ts,js}'] }))
+        .toEqual([abs('c.spec.go'), abs('src', 'd.ts')]);
+    });
+
+    it('the default test-file globs exclude .test/.spec files of every listed extension', () => {
+      const files = [abs('x.test.ts'), abs('src', 'y.spec.tsx'), abs('z.test.js'), abs('w.spec.jsx'), abs('src', 'keep.ts')];
+      const excludePaths = ['**/*.test.{ts,tsx,js,jsx}', '**/*.spec.{ts,tsx,js,jsx}'];
+      expect(filterFiles(files, { rootDir: root, excludePaths })).toEqual([abs('src', 'keep.ts')]);
+    });
+
+    it('handles multiple and nested brace groups', () => {
+      const files = [abs('a.test.ts'), abs('a.spec.js'), abs('a.spec.mjs'), abs('a.e2e.ts')];
+      expect(filterFiles(files, { rootDir: root, excludePaths: ['**/*.{test,spec}.{ts,js}'] }))
+        .toEqual([abs('a.spec.mjs'), abs('a.e2e.ts')]);
+      expect(filterFiles(files, { rootDir: root, excludePaths: ['**/*.{test,spec.{js,mjs}}*'] }))
+        .toEqual([abs('a.e2e.ts')]);
+    });
+
+    it('treats a lone brace with no comma as a literal', () => {
+      const files = [abs('{x}', 'a.ts'), abs('x', 'a.ts')];
+      expect(filterFiles(files, { rootDir: root, excludePaths: ['{x}/**'] })).toEqual([abs('x', 'a.ts')]);
+    });
+
+    it('matches an absolutized config glob under a root whose path contains glob characters', () => {
+      const odd = path.resolve('/work/My Project (copy) [v2] {old}');
+      const files = [path.join(odd, 'a.spec.ts'), path.join(odd, 'src', 'b.ts')];
+      expect(filterFiles(files, { rootDir: odd, excludePaths: [path.join(odd, '**/*.spec.{ts,js}')] }))
+        .toEqual([path.join(odd, 'src', 'b.ts')]);
+    });
+
+    it('applies brace alternation to includePaths too', () => {
+      const files = [abs('a.ts'), abs('b.go'), abs('c.py')];
+      expect(filterFiles(files, { rootDir: root, includePaths: ['**/*.{ts,go}'] })).toEqual([abs('a.ts'), abs('b.go')]);
+    });
+
+    it('still matches into dot-directories under `**`', () => {
+      const files = [abs('node_modules', '.pnpm', 'x', 'i.js'), abs('.config', 'k.ts')];
+      expect(filterFiles(files, { rootDir: root, excludePaths: ['**/node_modules/**'] })).toEqual([abs('.config', 'k.ts')]);
+    });
+
+    it('records each brace-glob exclusion as a configuration prune naming the glob', async () => {
+      const baseDir = await fs.mkdtemp(path.join(os.tmpdir(), 'ca-fd-brace-'));
+      try {
+        await fs.writeFile(path.join(baseDir, 'a.spec.ts'), 'export const a = 1;');
+        await fs.writeFile(path.join(baseDir, 'b.spec.js'), 'export const b = 1;');
+        await fs.writeFile(path.join(baseDir, 'keep.ts'), 'export const k = 1;');
+        const fa = new FileAccounting();
+        const files = await findFiles(baseDir, {
+          extensions: ['.ts', '.js'],
+          excludePaths: [path.join(baseDir, '**/*.spec.{ts,js}')],
+          fileAccounting: fa,
+        });
+        expect(files.map(f => path.basename(f))).toEqual(['keep.ts']);
+        const pruned = fa.summary().reasons['directory pruned'];
+        expect(pruned?.files.map(f => path.basename(f.filePath)).sort()).toEqual(['a.spec.ts', 'b.spec.js']);
+        expect(pruned?.files.every(f => f.rule === path.join(baseDir, '**/*.spec.{ts,js}'))).toBe(true);
       } finally {
         await fs.rm(baseDir, { recursive: true, force: true });
       }

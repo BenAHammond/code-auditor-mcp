@@ -9,6 +9,7 @@
 import { promises as fs } from 'fs';
 import { execFileSync } from 'node:child_process';
 import path from 'path';
+import picomatch from 'picomatch';
 import type { FileAccounting } from '../services/fileAccounting.js';
 import { LanguageRegistry } from '../languages/LanguageRegistry.js';
 
@@ -548,6 +549,7 @@ export async function findFiles(
 
   // Apply additional filtering
   const filtered = filterFiles(inRoot, {
+    rootDir: resolvedRoot,
     includePaths: options.includePaths,
     excludePaths: options.excludePaths,
     fileAccounting: options.fileAccounting
@@ -649,6 +651,7 @@ export async function findFilesByPattern(
 
   // Apply additional filtering
   const filtered = filterFiles(files, {
+    rootDir,
     includePaths: options.includePaths,
     excludePaths: options.excludePaths,
     fileAccounting: options.fileAccounting
@@ -664,8 +667,22 @@ export async function findFilesByPattern(
 /**
  * Filter files by include/exclude patterns
  *
+ * Patterns are standard globs, matched with picomatch — the same matcher the
+ * config's `pathProfiles` use — so `{a,b}` alternation, `[...]` classes and
+ * `**` mean what they mean everywhere else in the config. `dot: true` keeps a
+ * dot-directory (`node_modules/.pnpm/…`, a root under `.claude/…`) inside a
+ * `**` match, as the previous hand-rolled matcher did.
+ *
+ * When `rootDir` is given, a pattern is matched against the file's path
+ * relative to that root: a relative pattern as written, and an absolute
+ * pattern under the root (the loader absolutizes config globs against the
+ * project root) with the root prefix stripped literally — so glob-special
+ * characters in the root's own path (`My Project (copy)`) are never read as
+ * glob syntax. An absolute pattern outside the root is matched against the
+ * absolute file path.
+ *
  * @param files - The candidate file paths to filter.
- * @param options - Include/exclude patterns and optional file accounting.
+ * @param options - Include/exclude patterns, the scan root and optional file accounting.
  * @returns The filtered file list.
  */
 export function filterFiles(
@@ -673,35 +690,29 @@ export function filterFiles(
   options: {
     includePaths?: string[];
     excludePaths?: string[];
+    rootDir?: string;
     fileAccounting?: FileAccounting;
   } = {}
 ): string[] {
   let filtered = [...files];
+  const root = options.rootDir ? path.resolve(options.rootDir) : undefined;
 
   // Apply include patterns (positive selection — narrows the universe; a file
   // removed here is simply not "touched", not dropped).
   if (options.includePaths && options.includePaths.length > 0) {
-    filtered = filtered.filter(file => {
-      return options.includePaths!.some(pattern => {
-        // Convert glob patterns to regex
-        const regex = globToRegex(pattern);
-        return regex.test(file);
-      });
-    });
+    const include = options.includePaths.map(p => globMatcher(p, root));
+    filtered = filtered.filter(file => include.some(m => m(file)));
   }
 
   // Apply exclude patterns
   if (options.excludePaths && options.excludePaths.length > 0) {
+    const exclude = options.excludePaths.map(p => ({ pattern: p, test: globMatcher(p, root) }));
     const kept: string[] = [];
     for (const file of filtered) {
-      const matched = options.excludePaths.find(pattern => {
-        // Convert glob patterns to regex
-        const regex = globToRegex(pattern);
-        return regex.test(file);
-      });
+      const matched = exclude.find(m => m.test(file));
       if (matched) {
         // Spec 44 reason 1 — a user `excludePaths` prune, rule = the glob.
-        options.fileAccounting?.recordDropped('directory pruned', file, { rule: matched });
+        options.fileAccounting?.recordDropped('directory pruned', file, { rule: matched.pattern });
       } else {
         kept.push(file);
       }
@@ -712,20 +723,32 @@ export function filterFiles(
   return filtered;
 }
 
+const toPosix = (p: string): string => p.split(path.sep).join('/');
+
 /**
- * Convert simple glob pattern to regex
+ * Compile one include/exclude glob into a file-path predicate (see
+ * `filterFiles` for the root-relative rule).
+ *
+ * @param pattern - The configured glob.
+ * @param root - The resolved scan root, when known.
+ * @returns A predicate over (absolute or root-relative) file paths.
  */
-function globToRegex(pattern: string): RegExp {
-  // Escape special regex characters except * and ?
-  let regex = pattern.replace(/[.+^${}()|[\]\\]/g, '\\$&');
-  // Convert **/ (zero or more path segments). Use a sentinel to prevent
-  // the subsequent single-* replacement from corrupting the quantifier.
-  regex = regex.replace(/\*\*\//g, '\x00');
-  // Convert remaining glob wildcards to regex
-  regex = regex.replace(/\*/g, '.*').replace(/\?/g, '.');
-  // Restore **/ pattern as (.*/)* (zero or more segments)
-  regex = regex.replace(/\x00/g, '(.*/)*');
-  return new RegExp(`^${regex}$`);
+function globMatcher(pattern: string, root: string | undefined): (file: string) => boolean {
+  const opts = { dot: true };
+  if (root === undefined) {
+    const m = picomatch(toPosix(pattern), opts);
+    return file => m(toPosix(file));
+  }
+  const prefix = root.endsWith(path.sep) ? root : root + path.sep;
+  let relative: string | undefined;
+  if (!path.isAbsolute(pattern)) relative = pattern;
+  else if (pattern.startsWith(prefix)) relative = pattern.slice(prefix.length);
+  if (relative === undefined) {
+    const m = picomatch(toPosix(pattern), opts);
+    return file => m(toPosix(path.resolve(file)));
+  }
+  const m = picomatch(toPosix(relative), opts);
+  return file => m(toPosix(path.relative(root, path.resolve(file))));
 }
 
 /**
