@@ -399,7 +399,27 @@ export function validateConfig(config: AuditConfig): string[] {
   // and must not be silently dropped.
   errors.push(...validateAnalyzerConfigs(config.analyzerConfigs));
 
+  // Validate the value shape of the DRY exclude globs.
+  errors.push(...validateDryExcludePatterns(config.analyzerConfigs));
+
   return errors;
+}
+
+/**
+ * Validate `analyzerConfigs.dry.excludePatterns`: an array of glob strings
+ * (picomatch, matched relative to the project root — the same matcher as
+ * `excludePaths`). A bare string or a non-string entry would otherwise reach
+ * the matcher and fail the run, or match nothing, without saying why.
+ */
+function validateDryExcludePatterns(analyzerConfigs: AuditConfig['analyzerConfigs']): string[] {
+  const dry = (analyzerConfigs as Record<string, unknown> | undefined)?.['dry'];
+  if (dry === null || typeof dry !== 'object' || Array.isArray(dry)) return [];
+  const patterns = (dry as Record<string, unknown>).excludePatterns;
+  if (patterns === undefined) return [];
+  if (!Array.isArray(patterns) || patterns.some((p) => typeof p !== 'string' || p.length === 0)) {
+    return ['analyzerConfigs.dry.excludePatterns must be an array of non-empty glob strings'];
+  }
+  return [];
 }
 
 /**

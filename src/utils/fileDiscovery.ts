@@ -726,6 +726,27 @@ export function filterFiles(
 const toPosix = (p: string): string => p.split(path.sep).join('/');
 
 /**
+ * Compile a list of configured globs into one file-path predicate with the
+ * exact semantics `filterFiles` applies to `excludePaths` (picomatch,
+ * `dot: true`, matched relative to `rootDir` when given — see `filterFiles`).
+ * Analyzer-level pattern lists (`analyzerConfigs.dry.excludePatterns`) use
+ * this so a glob means one thing everywhere in the config.
+ *
+ * @param patterns - The configured globs (an empty list matches nothing).
+ * @param rootDir - The project root, when known.
+ * @returns A predicate that is true when a file matches any pattern.
+ */
+export function compileGlobList(
+  patterns: readonly string[],
+  rootDir?: string,
+): (file: string) => boolean {
+  if (patterns.length === 0) return () => false;
+  const root = rootDir ? path.resolve(rootDir) : undefined;
+  const matchers = patterns.map(p => globMatcher(p, root));
+  return file => matchers.some(m => m(file));
+}
+
+/**
  * Compile one include/exclude glob into a file-path predicate (see
  * `filterFiles` for the root-relative rule).
  *

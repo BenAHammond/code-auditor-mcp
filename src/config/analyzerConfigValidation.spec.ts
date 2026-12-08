@@ -67,4 +67,12 @@ describe('validateConfig — analyzerConfigs shape (full depth)', () => {
     const errors = validateConfig({ analyzerConfigs: { component: { maxComponentComplexity: 5 } } } as any);
     expect(errors.some((e) => e.includes('analyzerConfigs.component is not recognised — the live namespace is "react"'))).toBe(true);
   });
+
+  it('accepts dry.excludePatterns as an array of globs and rejects any other shape', () => {
+    expect(validateConfig({ analyzerConfigs: { dry: { excludePatterns: ['**/b.ts', '{a,c}.ts'] } } } as any)).toEqual([]);
+    for (const bad of ['**/b.ts', [1], ['']]) {
+      const errors = validateConfig({ analyzerConfigs: { dry: { excludePatterns: bad } } } as any);
+      expect(errors).toContain('analyzerConfigs.dry.excludePatterns must be an array of non-empty glob strings');
+    }
+  });
 });

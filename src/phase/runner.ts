@@ -979,6 +979,7 @@ export async function buildCodeBlocks(files: readonly InputFile[]): Promise<Code
  * @param stringLiterals - The assembled `string-literals` fact to analyze.
  * @param codeBlocks - The assembled `code-block` fact to analyze.
  * @param thresholds - The DRY rule thresholds (defaults to `{}`).
+ * @param projectRoot - The root `excludePatterns` are matched relative to.
  * @returns The DRY rules' findings over the facts.
  */
 export async function analyzeDry(
@@ -986,8 +987,9 @@ export async function analyzeDry(
   stringLiterals: StringLiteralFact[],
   codeBlocks: CodeBlockFact[],
   thresholds: ThresholdValues = {},
+  projectRoot?: string,
 ): Promise<Finding[]> {
-  return analyzeWithRules(dryRules, { 'imports': imports, 'string-literals': stringLiterals, 'code-block': codeBlocks, 'clone-pair-history': [] }, ['typescript', 'tsx', 'javascript'], thresholds);
+  return analyzeWithRules(dryRules, { 'imports': imports, 'string-literals': stringLiterals, 'code-block': codeBlocks, 'clone-pair-history': [] }, ['typescript', 'tsx', 'javascript'], thresholds, projectRoot);
 }
 
 /**

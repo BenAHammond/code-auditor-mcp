@@ -12,6 +12,7 @@
  */
 
 import { UniversalAnalyzer } from '../../languages/UniversalAnalyzer.js';
+import { compileGlobList } from '../../utils/fileDiscovery.js';
 import { withRuleTiming } from '../ruleTiming.js';
 import type { Violation } from '../../types.js';
 import type { AST, LanguageAdapter, ASTNode } from '../../languages/types.js';
@@ -606,47 +607,6 @@ function computePairFingerprint(original: CodeBlock, block: CodeBlock): string {
 }
 
 /**
- * Translate a minimal glob (`*`, `**`, `?`) to an anchored regex. A globstar
- * (`**`) matches any run of characters including the path separator, and a
- * globstar followed by a slash becomes an optional segment prefix so it also
- * matches zero path segments (e.g. `test/` at the root of a relative path).
- * `*` and `?` match within a single segment.
- */
-function globToRegExp(pattern: string): RegExp {
-  const out: string[] = ['^'];
-  for (let i = 0; i < pattern.length; i++) {
-    const ch = pattern[i];
-    if (ch === '*') {
-      if (pattern[i + 1] === '*') {
-        i += 1; // consume the second `*`
-        if (pattern[i + 1] === '/') {
-          i += 1; // fold a trailing `/` into the globstar
-          out.push('(?:.*/)?');
-        } else {
-          out.push('.*');
-        }
-      } else {
-        out.push('[^/]*');
-      }
-    } else if (ch === '?') {
-      out.push('[^/]');
-    } else if ('^$\\.+?()[]{}|'.includes(ch)) {
-      out.push('\\', ch);
-    } else {
-      out.push(ch);
-    }
-  }
-  out.push('$');
-  return new RegExp(out.join(''));
-}
-
-/** Check whether a file path matches any of the given glob-ish exclude patterns. */
-function isExcluded(filePath: string, patterns: string[]): boolean {
-  const normalized = filePath.replace(/\\/g, '/');
-  return patterns.some(pattern => globToRegExp(pattern).test(normalized));
-}
-
-/**
  * Walk the AST depth-first, invoking the callback on every node.
  */
 function walkAST(node: ASTNode, callback: (node: ASTNode) => void): void {
@@ -769,6 +729,10 @@ export class UniversalDRYAnalyzer extends UniversalAnalyzer {
     return this._dryPairs;
   }
 
+  /** The run's project root (`config.projectRoot`), which `excludePatterns`
+   *  are matched relative to — the base class strips it before `analyzeAST`. */
+  private _projectRoot: string | undefined;
+
   protected async analyzeAST(
     ast: AST,
     adapter: LanguageAdapter,
@@ -781,8 +745,10 @@ export class UniversalDRYAnalyzer extends UniversalAnalyzer {
     // Reset pair collection for this file
     this._dryPairsForFile = [];
 
-    // Skip if file matches exclude patterns
-    if (isExcluded(ast.filePath, finalConfig.excludePatterns || [])) {
+    // Skip if file matches exclude patterns — the same picomatch globs, matched
+    // relative to the project root, that `excludePaths` and the pipeline's DRY
+    // rules use (`compileGlobList`), so the config means one thing.
+    if (compileGlobList(finalConfig.excludePatterns || [], this._projectRoot)(ast.filePath)) {
       return violations;
     }
 
@@ -1128,7 +1094,8 @@ export class UniversalDRYAnalyzer extends UniversalAnalyzer {
    * Run DRY analysis and attach the seeded pair list to the result.
    *
    * @param files List of file paths to analyze.
-   * @param config Analyzer configuration merged over {@link DEFAULT_DRY_CONFIG}.
+   * @param config Analyzer configuration merged over {@link DEFAULT_DRY_CONFIG};
+   *   its `projectRoot` is the root `excludePatterns` are matched relative to.
    * @param options Additional analyzer options (unused by DRY).
    * @returns The analyzer result, with `dryPairs` attached for diverging-clone tracking.
    */
@@ -1137,6 +1104,7 @@ export class UniversalDRYAnalyzer extends UniversalAnalyzer {
     config: any = {},
     options: any = {},
   ): Promise<import('../../types.js').AnalyzerResult> {
+    this._projectRoot = typeof config?.projectRoot === 'string' ? config.projectRoot : undefined;
     const result = await super.analyze(files, config, options);
     (result as any).dryPairs = this.dryPairs;
     return result;

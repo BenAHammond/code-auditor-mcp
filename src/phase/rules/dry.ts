@@ -54,7 +54,7 @@ import type {
   ThresholdValues,
 } from '../types.js';
 import { RULE_REGISTRY } from '../../analyzers/ruleRegistry.js';
-import { isLuaPath } from '../../utils/fileDiscovery.js';
+import { isLuaPath, compileGlobList } from '../../utils/fileDiscovery.js';
 import { isTestFile } from '../../languages/testConventions.js';
 import * as crypto from 'crypto';
 
@@ -347,39 +347,16 @@ function computeJaccardSimilarity(text1: string, text2: string): number {
   return union === 0 ? 0 : intersection / union;
 }
 
-/** Translate a minimal glob (`*`, `**`, `?`) to an anchored regex (re-homed). */
-function globToRegExp(pattern: string): RegExp {
-  const out: string[] = ['^'];
-  for (let i = 0; i < pattern.length; i++) {
-    const ch = pattern[i];
-    if (ch === '*') {
-      if (pattern[i + 1] === '*') {
-        i += 1;
-        if (pattern[i + 1] === '/') {
-          i += 1;
-          out.push('(?:.*/)?');
-        } else {
-          out.push('.*');
-        }
-      } else {
-        out.push('[^/]*');
-      }
-    } else if (ch === '?') {
-      out.push('[^/]');
-    } else if ('^$\\.+?()[]{}|'.includes(ch)) {
-      out.push('\\', ch);
-    } else {
-      out.push(ch);
-    }
-  }
-  out.push('$');
-  return new RegExp(out.join(''));
-}
+/**
+ * The configured `excludePatterns` compiled into one predicate — picomatch
+ * globs matched relative to the project root, the same matcher (and the same
+ * semantics) `excludePaths` uses (`compileGlobList`, fileDiscovery.ts).
+ */
+type ExcludeMatcher = (file: string) => boolean;
 
-/** True when a file path matches any of the given glob-ish exclude patterns. */
-function isExcluded(filePath: string, patterns: string[]): boolean {
-  const normalized = filePath.replace(/\\/g, '/');
-  return patterns.some((pattern) => globToRegExp(pattern).test(normalized));
+/** Compile the block config's `excludePatterns` against the project root. */
+function excludeMatcher(cfg: DryBlockConfig, projectRoot: string | undefined): ExcludeMatcher {
+  return compileGlobList(cfg.excludePatterns ?? [], projectRoot);
 }
 
 /** True when `outer`'s span fully contains `inner`'s span in the same file. */
@@ -484,13 +461,13 @@ function isFluentChain(names: string[]): boolean {
 /** Partition the corpus `code-block` fact by file, dropping excluded files. */
 function perFileGroups(
   facts: readonly CodeBlockFact[],
-  patterns: string[],
+  excluded: ExcludeMatcher,
 ): Map<string, { blocks: CodeBlockBlock[]; fragments: CodeBlockFragment[] }> {
   const byFile = new Map<string, { blocks: CodeBlockBlock[]; fragments: CodeBlockFragment[] }>();
   for (const fact of facts) {
     // Lua blocks are read only by the cross-file Lua arm of `dry/duplicate`.
     if (isLuaPath(fact.file)) continue;
-    if (isExcluded(fact.file, patterns)) continue;
+    if (excluded(fact.file)) continue;
     const group = byFile.get(fact.file) ?? { blocks: [], fragments: [] };
     if (fact.kind === 'block') group.blocks.push(fact);
     else group.fragments.push(fact);
@@ -656,8 +633,8 @@ const LUA_MIN_BLOCK_TOKENS = 10;
 
 /** True when a Lua file is outside the Lua arms: a busted test file, or a path
  *  the dry `excludePatterns` exclude. */
-function isLuaFileSkipped(file: string, patterns: string[]): boolean {
-  return isTestFile('lua', file) || isExcluded(file, patterns);
+function isLuaFileSkipped(file: string, excluded: ExcludeMatcher): boolean {
+  return isTestFile('lua', file) || excluded(file);
 }
 
 /** `file:line` for a message. */
@@ -679,10 +656,10 @@ function byLocation(a: { file: string; line: number; column: number }, b: { file
  * longer than 10 characters, and not a name (`isNameText`). One finding per
  * literal, anchored at its first occurrence, naming every occurrence.
  */
-function detectLuaDuplicateStringLiteral(facts: readonly StringLiteralFact[], patterns: string[]): Finding[] {
+function detectLuaDuplicateStringLiteral(facts: readonly StringLiteralFact[], excluded: ExcludeMatcher): Finding[] {
   const groups = new Map<string, StringLiteralFact[]>();
   for (const lit of facts) {
-    if (!isLuaPath(lit.file) || isLuaFileSkipped(lit.file, patterns)) continue;
+    if (!isLuaPath(lit.file) || isLuaFileSkipped(lit.file, excluded)) continue;
     if (lit.value.length <= 10) continue;
     const content = lit.content ?? lit.value;
     if (isNameText(content)) continue;
@@ -742,10 +719,10 @@ function luaBlockLabel(b: CodeBlockBlock): string {
  * already-reported copy (the `if` inside a duplicated loop) is not reported
  * again — the larger copy is the one to extract.
  */
-function detectLuaExactDuplicates(facts: readonly CodeBlockFact[], patterns: string[]): Finding[] {
+function detectLuaExactDuplicates(facts: readonly CodeBlockFact[], excluded: ExcludeMatcher): Finding[] {
   const groups = new Map<string, CodeBlockBlock[]>();
   for (const fact of facts) {
-    if (fact.kind !== 'block' || !isLuaPath(fact.file) || isLuaFileSkipped(fact.file, patterns)) continue;
+    if (fact.kind !== 'block' || !isLuaPath(fact.file) || isLuaFileSkipped(fact.file, excluded)) continue;
     if ((fact.tokenCount ?? 0) < LUA_MIN_BLOCK_TOKENS) continue;
     const group = groups.get(fact.hash) ?? [];
     group.push(fact);
@@ -866,9 +843,10 @@ function computePairFingerprint(original: CodeBlockBlock, block: CodeBlockBlock)
  *
  * @param codeBlocks - The assembled `code-block` corpus fact.
  * @param config - The default-merged dry config (the rule's `resolveBlockConfig`).
+ * @param projectRoot - The project root `excludePatterns` are matched relative to.
  * @returns The seeded pairs, in per-file walk order.
  */
-export function seedDryPairs(codeBlocks: readonly CodeBlockFact[], config: DryBlockConfig): DryPairSeed[] {
+export function seedDryPairs(codeBlocks: readonly CodeBlockFact[], config: DryBlockConfig, projectRoot?: string): DryPairSeed[] {
   const minLine = config.minLineThreshold || 5;
   const threshold = config.similarityThreshold ?? 0.85;
   const pairs: DryPairSeed[] = [];
@@ -889,7 +867,7 @@ export function seedDryPairs(codeBlocks: readonly CodeBlockFact[], config: DryBl
     });
   };
 
-  for (const { blocks } of perFileGroups(codeBlocks, config.excludePatterns ?? []).values()) {
+  for (const { blocks } of perFileGroups(codeBlocks, excludeMatcher(config, projectRoot)).values()) {
     const large = blocks.filter((b) => b.lineCount >= minLine);
     const deduped = deduplicateBlocks(large);
 
@@ -1013,8 +991,8 @@ const duplicateStringLiteral: RuleDefinition<StringLiteralNeeds> = {
   samples: STRING_META.samples,
   analyze(ctx): Finding[] {
     const literals = ctx.facts['string-literals'];
-    const patterns = resolveBlockConfig(ctx.thresholds).excludePatterns ?? [];
-    return [...detectDuplicateStringLiteral(literals), ...detectLuaDuplicateStringLiteral(literals, patterns)];
+    const excluded = excludeMatcher(resolveBlockConfig(ctx.thresholds), ctx.projectRoot);
+    return [...detectDuplicateStringLiteral(literals), ...detectLuaDuplicateStringLiteral(literals, excluded)];
   },
 };
 
@@ -1030,10 +1008,10 @@ const dryDuplicate: RuleDefinition<DuplicateBlockNeeds> = {
   analyze(ctx): Finding[] {
     const cfg = resolveBlockConfig(ctx.thresholds);
     const findings: Finding[] = [];
-    for (const { blocks } of perFileGroups(ctx.facts['code-block'], cfg.excludePatterns ?? []).values()) {
+    for (const { blocks } of perFileGroups(ctx.facts['code-block'], excludeMatcher(cfg, ctx.projectRoot)).values()) {
       findings.push(...detectExactDuplicates(blocks, cfg));
     }
-    findings.push(...detectLuaExactDuplicates(ctx.facts['code-block'], cfg.excludePatterns ?? []));
+    findings.push(...detectLuaExactDuplicates(ctx.facts['code-block'], excludeMatcher(cfg, ctx.projectRoot)));
     return findings;
   },
 };
@@ -1050,7 +1028,7 @@ const dryStructuralSimilarity: RuleDefinition<CodeBlockNeeds> = {
   analyze(ctx): Finding[] {
     const cfg = resolveBlockConfig(ctx.thresholds);
     const findings: Finding[] = [];
-    for (const { blocks } of perFileGroups(ctx.facts['code-block'], cfg.excludePatterns ?? []).values()) {
+    for (const { blocks } of perFileGroups(ctx.facts['code-block'], excludeMatcher(cfg, ctx.projectRoot)).values()) {
       findings.push(...detectStructuralDuplicates(blocks, cfg));
     }
     return findings;
@@ -1069,7 +1047,7 @@ const drySimilarExpression: RuleDefinition<CodeBlockNeeds> = {
   analyze(ctx): Finding[] {
     const cfg = resolveBlockConfig(ctx.thresholds);
     const findings: Finding[] = [];
-    for (const { fragments } of perFileGroups(ctx.facts['code-block'], cfg.excludePatterns ?? []).values()) {
+    for (const { fragments } of perFileGroups(ctx.facts['code-block'], excludeMatcher(cfg, ctx.projectRoot)).values()) {
       findings.push(...detectExpressionSimilarities(fragments, cfg));
     }
     return findings;

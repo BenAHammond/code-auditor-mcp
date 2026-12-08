@@ -1030,7 +1030,7 @@ async function runPhaseModelStage(inputs: {
       persistDryPairHistory: (facts) => {
         const dryCfg = resolveBlockConfig(thresholds.get('dry/duplicate') ?? {});
         const codeBlocks = (facts.get('code-block') as CodeBlockFact[] | undefined) ?? [];
-        return persistDryPairs(seedDryPairs(codeBlocks, dryCfg), root);
+        return persistDryPairs(seedDryPairs(codeBlocks, dryCfg, root), root);
       },
     });
     phaseFindings = phaseResult.findings;
