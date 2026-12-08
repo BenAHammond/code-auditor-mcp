@@ -27,6 +27,9 @@ beforeAll(async () => {
   await initParsers();
 }, 30_000);
 
+/** The prepare-and-read line each conditional-constant fixture function ends with. */
+const PREPARE_S = `  return db.prepare(s).all();`;
+
 const FILES: Record<string, string> = {
   'package.json': JSON.stringify({
     name: 'ternary-sql-fixture',
@@ -37,11 +40,11 @@ const FILES: Record<string, string> = {
   'src/store.ts': [
     `export async function pick(db: D1Database, c: boolean) {`,
     `  const s = c ? "SELECT a FROM t_1" : "SELECT a FROM t_2";`,
-    `  return db.prepare(s).all();`,
+    PREPARE_S,
     `}`,
     `export async function nested(db: D1Database, n: number) {`,
     `  const s = n > 1 ? ("SELECT a FROM t_4") : n > 0 ? \`SELECT a FROM t_5\` : "SELECT a FROM t_6";`,
-    `  return db.prepare(s).all();`,
+    PREPARE_S,
     `}`,
     ``,
   ].join('\n'),
@@ -50,7 +53,7 @@ const FILES: Record<string, string> = {
   'src/mixed.ts': [
     `export async function mixed(db: D1Database, c: boolean, parts: string[]) {`,
     `  const s = c ? "SELECT a FROM t_3" : parts.join(" ");`,
-    `  return db.prepare(s).all();`,
+    PREPARE_S,
     `}`,
     ``,
   ].join('\n'),
