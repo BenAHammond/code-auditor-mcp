@@ -9,10 +9,10 @@
  * written to see (the exact class of defect in docs/node-type-audit.md Tier A).
  *
  * There is no hand-maintained allowlist. The authoritative vocabulary is read
- * live from the five shipped grammars:
+ * live from the six shipped grammars:
  *
  *   tree-sitter-typescript/{typescript,tsx}, tree-sitter-go, tree-sitter-css,
- *   tree-sitter-scss
+ *   tree-sitter-scss, @tree-sitter-grammars/tree-sitter-lua
  *
  * (`.js`/`.jsx` parse with the `typescript` grammar; there is no separate
  * `javascript` grammar — see parser.ts.)
@@ -59,6 +59,7 @@ const GRAMMAR_PKGS = [
   'tree-sitter-go/package.json',
   'tree-sitter-css/package.json',
   'tree-sitter-scss/package.json',
+  '@tree-sitter-grammars/tree-sitter-lua/package.json',
 ];
 
 /** The live union of every named node type in the shipped grammars. */
