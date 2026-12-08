@@ -2437,3 +2437,135 @@ primer-css is byte-identical to 5.4.1 (18 findings) and is not re-listed.
 | schema::dynamic-sql-construction | 1 |
 | styles::styles/token-bypass | 1 |
 
+
+## Config-exclusion fixes — re-measure (2026-12-08)
+
+Branch `fix/config-exclusion-on-main` on top of `origin/main` `9d8a558` (release 5.5.0):
+`f92b0a9` (one resolver — default excludes apply with or without a config file), `31cc8b6`
+(default includePaths derived from discovery's extension set), `7544c66` (no sole-schema
+fallback for JSON data), `815d085` (picomatch globs — brace alternation matches), `79b9366`
+(a cross-file call never resolves to a nested closure), `00ecab4` (dependency graph's built-in
+test-file rule removed), `aecae6b` (default `build` exclude root-anchored to agree with Spec 45).
+
+None of the seven corpora has a `.codeauditor.json`, so before `f92b0a9` they ran with no
+`excludePaths`/`includePaths` at all, and before `815d085` the brace globs
+`**/*.test.{ts,tsx,js,jsx}` / `**/*.spec.{ts,tsx,js,jsx}` matched nothing even where they did
+apply. **This is the first run in which the default test-file globs exclude anything.**
+
+Method: every corpus measured cold with a fresh scratch `CODE_AUDITOR_DATA_DIR`, at `9d8a558`
+and at **each** branch commit (`f92b0a9` … `aecae6b`, run in order), using an untracked copy of
+`scripts/measure-corpus-counts.ts` with unchanged counting logic that also dumps every advisory
+finding (rule + file + line + message) and the file accounting. Per-finding diffs between
+consecutive commits attribute every delta. hhra-org and recall-protocol were measured on
+scratch `git clone --no-hardlinks` copies detached at their pinned SHAs (`528807e0` /
+`47cf2ced`; the read-only clones carry the tracked ` D .code-index/index.db` dirt), as in the
+5.5.0 ledger; the other five in place. `9d8a558` reproduces the 5.5.0 ledger totals exactly on
+all seven. `corpus-pins.json` is unchanged and **nothing is re-pinned**.
+
+### Totals (5.5.0 `9d8a558` → branch `aecae6b`)
+
+| corpus | files analyzed | 5.5.0 | branch | Δ | test files now excluded (by default glob) |
+| --- | --- | --- | --- | --- | --- |
+| recall-protocol | 2,094 → 1,893 | 4,947 | 4,861 | −86 | 201 (`*.test.*` 87, `*.spec.*` 114) |
+| openstatus | 3,241 → 2,843 | 4,529 | 4,304 | −225 | 398 (`*.test.*` 398) |
+| hhra-org | 693 → 653 | 1,076 | 1,043 | −33 | 40 (`*.spec.*` 39, `*.test.*` 1) |
+| blitz | 788 → 736 | 868 | 838 | −30 | 52 (`*.test.*` 52) |
+| knex | 474 → 419 | 565 | 443 | −122 | 55 (`*.spec.*` 55) |
+| endless-guessing | 134 → 87 | 270 | 227 | −43 | 47 (`*.test.*` 47) |
+| primer-css | 137 → 134 | 18 | 18 | 0 | 3 (`*.test.*` 3) |
+
+The drop in files analyzed equals the test-file count on every corpus. Files touched are
+identical on all seven (the excluded files are recorded `directory pruned`, rule = the glob).
+
+### Per-rule deltas, attributed
+
+| corpus | analyzer::rule | 5.5.0 | branch | Δ | cause |
+| --- | --- | --- | --- | --- | --- |
+| recall-protocol | dry::duplicate-string-literal | 270 | 177 | −93 | A (findings in excluded test files) |
+| recall-protocol | dependency-graph::unreferenced-module | 114 | 121 | +7 | B (sole importers were test files) |
+| openstatus | dry::duplicate-string-literal | 424 | 204 | −220 | A |
+| openstatus | dry::duplicate-import | 63 | 61 | −2 | A |
+| openstatus | react::performance | 314 | 313 | −1 | A |
+| openstatus | cross-domain::cross-domain/written-never-read | 1 | 0 | −1 | A |
+| openstatus | dependency-graph::orphaned-nodes | 4 | 3 | −1 | C (name-resolution false negative) |
+| hhra-org | dry::duplicate-string-literal | 125 | 91 | −34 | A |
+| hhra-org | dependency-graph::unreferenced-module | 84 | 85 | +1 | B |
+| blitz | dry::duplicate-string-literal | 39 | 18 | −21 | A |
+| blitz | react::raw-element | 54 | 47 | −7 | A |
+| blitz | react::performance | 62 | 61 | −1 | A |
+| blitz | dry::duplicate-import | 37 | 36 | −1 | A |
+| knex | dry::duplicate-string-literal | 449 | 328 | −121 | A |
+| knex | data-access::sql-injection-risk | 7 | 0 | −7 | A |
+| knex | schema-code::table-naming-convention | 7 | 2 | −5 | A |
+| knex | cross-domain::cross-domain/read-never-written | 14 | 11 | −3 | A −5, D +2 (re-anchor) |
+| knex | dependency-graph::orphaned-nodes | 0 | 14 | +14 | E (`00ecab4`, tsd type tests) |
+| endless-guessing | dry::duplicate-string-literal | 52 | 9 | −43 | A |
+
+Sum check: recall −93 +7 = −86; openstatus −220 −2 −1 −1 −1 = −225; hhra −34 +1 = −33;
+blitz −21 −7 −1 −1 = −30; knex −121 −7 −5 −3 +14 = −122; endless −43; primer 0. Every other
+rule on every corpus is identical between the two builds.
+
+### Per-commit stepping
+
+| commit | effect on the seven corpora |
+| --- | --- |
+| `f92b0a9` defaults apply without a config file | recall −44 (`**/build/**` prunes 11 files under nested `src/pages/**/build` routes: styles/off-scale −30, token-bypass −6, declaration-set-similarity −4, usage-pair −4 (−10 +6), duplicate-string-literal −1, unreferenced-module +1); hhra −1 / openstatus −2 `schema::invalid-json` (the then hand-kept includePaths drop `.json`/`.toml`: −21 / −239 files on hhra / openstatus, fewer on the others). No test file excluded yet: the brace globs still match nothing. |
+| `31cc8b6` includePaths from `ALL_EXTENSIONS` | restores every `.json`/`.toml` file and the 3 `invalid-json` findings. Against 5.5.0 the file set now differs only by recall's 11 nested build files. **Net `.json`/`.toml` effect vs 5.5.0: 0** (no-config corpora already analyzed them: no includePaths applied). |
+| `7544c66` no sole-schema fallback | 0 on all seven |
+| `815d085` brace globs match | the test-file exclusion (causes A–D): recall −86, openstatus −225, hhra −33, blitz −30, knex −136, endless −43, primer 0 |
+| `79b9366` nested closure not a cross-file target | 0 on all seven |
+| `00ecab4` graph test-file rule removed | knex +14 (cause E); 0 on the other six |
+| `aecae6b` `build/**` root-anchored | recall +44, reversing `f92b0a9`'s −44 **finding for finding** (the +1/−1 in unreferenced-module/duplicate-string-literal cancel too). **Net build-anchoring effect vs 5.5.0: 0.** Root `build/` stays pruned by discovery. |
+
+### The causes
+
+**A — test files excluded by the default globs** (−562 across six corpora). Every removed
+finding sits in a file matching `**/*.test.{ts,tsx,js,jsx}` or `**/*.spec.{ts,tsx,js,jsx}`.
+No finding in a non-test file was removed or reworded by the exclusion: no
+`duplicate-string-literal` survivor changed its count or anchor (per-finding diff, message
+included). Note that `duplicate-string-literal` after `a34e0d4` already skipped assertion
+expected values; the 532 that go here are literals repeated inside test bodies (fixtures, SQL,
+ids), the rule's biggest noise source on these corpora.
+
+**B — modules whose only importers were test files are now unreferenced** (recall +7,
+hhra +1). Verified by grep in each corpus: recall `src/lib/claims/curate.ts`,
+`src/lib/pick-rounds-from-scores.ts`, `src/lib/strategist-flat-build-proposal.ts`,
+`src/lib/validation/strategy-prose-validator.ts`, `src/state/strategist-rail/ids.ts`,
+`src/state/strategist-rail/reducer.ts`, `workers/digest/naive-baseline.ts`, and hhra
+`lib/utils/organizationFilters.ts`. Each is imported only from `tests/**/*.test.ts`. These are
+real under the rule's definition (no importer in the analyzed tree): production-dead code kept
+alive only by its tests.
+
+**C — openstatus `orphaned-nodes` `history` (`packages/tinybird/src/audit-log/examples.ts:36`)
+disappears.** This is a false negative, not a fix. Isolated by measuring a scratch clone of
+openstatus at `9d8a558` with only `packages/services/src/incident/__tests__/postmortem-draft.test.ts`
+deleted: total 4,529 → 4,528, the sole change being this orphan. That test file defines its own
+top-level `history()` helper. With it gone, the member calls `slack.conversations.history(…)`
+(`apps/server/src/routes/slack/{channel-context,incident-events}.ts`) and
+`client.conversations.history(…)` (`packages/services/src/incident/postmortem-draft.ts`) resolve
+by bare name to `examples.ts`'s free `history` function, so it counts as referenced. A two-file
+fixture confirms it: an uncalled `history` with no caller is reported, but adding a file
+calling `slack.conversations.history()` suppresses it. This is a pre-existing graph imprecision
+(a member call is credited to a same-named free function), surfaced rather than caused here.
+`history` is still uncalled: its only call site is commented out.
+
+**D — knex `read-never-written` re-anchors** (+2, part of −3). `knex_migrations` and
+`test_table` were first read in now-excluded spec files (`test/cli/migrate.spec.js:48`,
+`test/integration2/dialects/better-sqlite3.spec.js:87`). They are now reported at their next
+read sites (`test/jake/jakelib/migrate-test.js:237`, `test/tape/crossdb-compatibility.js:44`),
+which the default globs do not match. The other three (`migration_table`, `raw_table_name`,
+`some_nonexisten_table`) are read only in spec files and are gone.
+
+**E — knex `orphaned-nodes` +14: tsd type tests enter the graph** (`00ecab4`). All 14 are
+`main` in `test-tsd/*.test-d.ts` (`batchInsert`, `having`, `querybuilder`, `select`, `tables`,
+`transaction`, `tsd-tests1`–`8`). These are tsd type-assertion files: their `main` bodies are
+type-checked and never called. The removed built-in graph rule hid them. The default globs
+`*.test.{…}` / `*.spec.{…}` do not match `.test-d.ts`, so with the exclusion now config-only
+they are analyzed. These are true to the rule (uncalled) but noise to a user. The fix belongs
+in config (a project `excludePaths` entry, or a decision on whether the default test globs
+should cover `*.test-d.ts`), not in a hard-coded predicate.
+
+Causes ruled out at zero on all seven: the `.json`/`.toml` include fix (net 0 against 5.5.0,
+see stepping), the schema single-schema fallback removal, the nested-closure resolution fix,
+and `build` anchoring (net 0; it only prevents `f92b0a9` from reversing Spec 45 for recall's
+11 nested build-route files).
