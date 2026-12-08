@@ -375,6 +375,20 @@ describe('Spec-52 R4 — interpolated-SQL line anchoring', () => {
     const source = 'const s = "SELECT 1";';
     expect(() => parseSqlTables(sqlText, { line: 1, column: 1 }, source, new Set(), 'sqlite', null)).toThrow(/SQL text not found in source/);
   });
+
+  it('anchors each table of a concatenation read whole to the line of the piece that names it', () => {
+    const source = [
+      'const TAIL = "UNION ALL SELECT a FROM gamma";',
+      'export function f(db) {',
+      '  return db.prepare("SELECT a FROM alpha " +',
+      '    "UNION ALL SELECT a FROM beta " + TAIL).all();',
+      '}',
+    ].join('\n');
+    const joined = 'SELECT a FROM alpha UNION ALL SELECT a FROM beta UNION ALL SELECT a FROM gamma';
+    const { references } = parseSqlTables(joined, { line: 3, column: 10 }, source, new Set(), 'sqlite', null);
+    const lines = Object.fromEntries(references.map((r) => [r.table, r.location.line]));
+    expect(lines).toEqual({ alpha: 3, beta: 4, gamma: 1 });
+  });
 });
 
 // ═══════════════════════════════════════════════════════════════════════════

@@ -441,6 +441,25 @@ export function flow(parts: string[]) {
     expect(actual).toBe(expected);
     expect(JSON.parse(actual)).toEqual([['q', 8, 3]]);
   });
+  it('a concatenated SQL argument is read when every operand is known and reported whole otherwise, on either side', () => {
+    const { expected, actual } = both(
+      `import Database from 'better-sqlite3';
+const db = new Database(':memory:');
+const TAIL = ' UNION ALL SELECT 1 FROM t3';
+export function flow(candidate: string, clause: string) {
+  db.prepare('SELECT 1 FROM users WHERE a = ? ' + 'UNION ALL SELECT 1 FROM anon_sessions').bind(candidate).get();
+  db.prepare('SELECT 1 FROM t2' + TAIL).bind(candidate).get();
+  db.prepare('SELECT 1 FROM t4 WHERE ' + clause).bind(candidate).get();
+  const MID = ' UNION ALL SELECT 1 FROM t5 WHERE ' + clause + ' LIMIT 1';
+  db.prepare('SELECT 1 FROM t6' + MID).bind(candidate).get();
+}
+`,
+      'sqlite',
+    );
+    expect(actual).toBe(expected);
+    // MID starts and ends with a quote but is not one literal: unreadable.
+    expect(JSON.parse(actual)).toEqual([["'SELECT 1 FROM t4 WHERE ' + clause", 7, 3], ["'SELECT 1 FROM t6' + MID", 9, 3]]);
+  });
   it('a parameter forwarded into a wrapper\'s SQL parameter is a pass-through, checked at the outer caller, on either side', () => {
     const { expected, actual } = both(
       `async function refused(db: { url: string }, sql: string) {

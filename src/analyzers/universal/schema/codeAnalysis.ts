@@ -680,11 +680,12 @@ export function parseSqlTables(
   if (program.statements.length === 0) return { references, unparseable };
 
   // Anchor the SQL text against the source exactly once. The raw `sqlText`
-  // (still carrying `${…}`) appears verbatim in the source; the normalized
+  // (still carrying `${…}`) appears verbatim in the source — or, for a
+  // concatenation of literals and constants, piece by piece; the normalized
   // parse input does not. An absent match is a bug, not a fallback — throw
   // rather than mis-place every reference onto a wrong line.
-  const sqlAbs = sourceCode.indexOf(sqlText);
-  if (sqlAbs < 0) {
+  const toSource = anchorSqlText(sqlText, sourceCode);
+  if (toSource === null) {
     throw new Error(
       `parseSqlTables: SQL text not found in source — a table reference that cannot be anchored is a bug, not something to mis-place.`,
     );
@@ -693,7 +694,7 @@ export function parseSqlTables(
   references.push(...extractSqlTables(
     collectTypedRelations(program.statements, new Set(program.truncatedConflictIndices)),
     sqlText,
-    sqlAbs,
+    toSource,
     baseLocation,
     sourceCode,
     allTables,
@@ -709,7 +710,7 @@ export function parseSqlTables(
 function extractSqlTables(
   relations: readonly TypedRelation[],
   sqlText: string,
-  sqlAbs: number,
+  toSource: (offset: number) => number,
   baseLocation: { line: number; column: number },
   sourceCode: string,
   allTables: Set<string> | undefined,
@@ -731,7 +732,7 @@ function extractSqlTables(
     references.push({
       table,
       type: rel.type,
-      location: anchorTable(table, lowerSql, sqlAbs, baseLocation, sourceCode),
+      location: anchorTable(table, lowerSql, toSource, baseLocation, sourceCode),
       context: `${rel.type} ${qualified}`,
       ...(rel.conflictClauseTruncated ? { conflictClauseTruncated: true } : {}),
     });
@@ -750,13 +751,51 @@ function extractSqlTables(
 function anchorTable(
   table: string,
   lowerSql: string,
-  sqlAbs: number,
+  toSource: (offset: number) => number,
   baseLocation: { line: number; column: number },
   sourceCode: string,
 ): { line: number; column: number } {
   const idx = lowerSql.indexOf(table.toLowerCase());
   const rel = idx >= 0 ? idx : 0;
-  return offsetToLocation(sourceCode, sqlAbs + rel, baseLocation);
+  return offsetToLocation(sourceCode, toSource(rel), baseLocation);
+}
+
+/**
+ * Map each offset of a SQL text to the source offset it was read from. A text
+ * that appears verbatim maps by one shift. A text joined from several source
+ * pieces (a `+` concatenation of literals and constants, read whole) is split
+ * greedily into the longest prefixes found verbatim, each mapped by its own
+ * shift. Null when the text cannot be composed of source pieces — a bug in the
+ * reader, not something to anchor.
+ *
+ * @param sqlText The SQL text as read (raw literal text, unquoted).
+ * @param sourceCode The full source text.
+ * @returns SQL-text offset to source offset, or null.
+ */
+function anchorSqlText(sqlText: string, sourceCode: string): ((offset: number) => number) | null {
+  const whole = sourceCode.indexOf(sqlText);
+  if (whole >= 0) return (offset) => whole + offset;
+  const pieces: { at: number; abs: number }[] = [];
+  let at = 0;
+  while (at < sqlText.length) {
+    // The longest prefix of the rest found in the source: a prefix that occurs
+    // implies every shorter one does, so the length is binary-searched.
+    let lo = 0;
+    let hi = sqlText.length - at;
+    while (lo < hi) {
+      const mid = Math.ceil((lo + hi) / 2);
+      if (sourceCode.includes(sqlText.slice(at, at + mid))) lo = mid;
+      else hi = mid - 1;
+    }
+    if (lo === 0) return null;
+    pieces.push({ at, abs: sourceCode.indexOf(sqlText.slice(at, at + lo)) });
+    at += lo;
+  }
+  return (offset) => {
+    let piece = pieces[0];
+    for (const p of pieces) if (p.at <= offset) piece = p;
+    return piece.abs + (offset - piece.at);
+  };
 }
 
 /**
@@ -1411,6 +1450,66 @@ function conditionalLiteralTexts(node: ASTNode, adapter: LanguageAdapter, source
 }
 
 /**
+ * The operands of a `+` chain (`"a" + "b" + c`, parenthesized sub-chains
+ * flattened), left to right — or null when `node` is not a `+` binary
+ * expression.
+ */
+function concatenationOperands(node: ASTNode, adapter: LanguageAdapter): ASTNode[] | null {
+  const n = unwrapExpression(node, adapter);
+  if (n.type !== 'binary_expression') return null;
+  const parts = adapter.getChildren(n).filter((c) => c.type !== 'comment');
+  // [left, '+', right]
+  if (parts.length !== 3 || parts[1].type !== '+') return null;
+  return parts.flatMap((p, i) => (i === 1 ? [] : (concatenationOperands(p, adapter) ?? [unwrapExpression(p, adapter)])));
+}
+
+/**
+ * True when `node` is a string concatenation: a `+` chain with at least one
+ * string/template literal operand. Arithmetic (`a + 1`) is not one.
+ */
+function isStringConcatenation(node: ASTNode, adapter: LanguageAdapter): boolean {
+  const operands = concatenationOperands(node, adapter);
+  return !!operands && operands.some((o) => o.type === 'string' || o.type === 'template_string');
+}
+
+/**
+ * The joined text of a string concatenation whose every operand is statically
+ * known — a string/template literal, or an identifier the local-constant lookup
+ * resolves to one (`"SELECT … " + WHERE_CLAUSE`). Null when any operand is
+ * anything else (a parameter, a call, a conditional, an imported constant):
+ * the value is then unreadable as a whole.
+ *
+ * @param node The concatenation ({@link isStringConcatenation}).
+ * @param ast The full AST (for local-constant resolution).
+ * @param adapter The language adapter for the file's syntax.
+ * @param sourceCode The raw source text.
+ * @returns The concatenated text, or null.
+ */
+function concatenationLiteralText(node: ASTNode, ast: AST, adapter: LanguageAdapter, sourceCode: string): string | null {
+  const operands = concatenationOperands(node, adapter);
+  if (!operands) return null;
+  let joined = '';
+  for (const operand of operands) {
+    let text: string | null = null;
+    if (operand.type === 'string' || operand.type === 'template_string') {
+      text = unquoteLiteral(adapter.getNodeText(operand, sourceCode));
+    } else if (operand.type === 'identifier' && adapter.resolveLocalConstant) {
+      const resolved = adapter.resolveLocalConstant(operand, ast, sourceCode);
+      // The constant's value node, not its initializer text: `"a" + x + "b"`
+      // starts and ends with a quote but is not one literal.
+      const value = resolved && resolved.initText !== '__imported_constant__'
+        ? findDeclaratorValue(adapter.getNodeText(operand, sourceCode).trim(), resolved.declLine, ast, adapter, sourceCode)
+        : null;
+      const v = value ? unwrapExpression(value, adapter) : null;
+      if (v && (v.type === 'string' || v.type === 'template_string')) text = unquoteLiteral(adapter.getNodeText(v, sourceCode));
+    }
+    if (text === null) return null;
+    joined += text;
+  }
+  return joined;
+}
+
+/**
  * The branch texts of the conditional of literals the identifier `use` is bound
  * to — the declarator of its name on `declLine`, the binding the local-constant
  * lookup resolved `use` to ({@link conditionalLiteralTexts}) — or null when that
@@ -1545,6 +1644,15 @@ function readCallSqlArgument(
   if (first && unwrapExpression(first, adapter).type === 'ternary_expression') {
     const branches = conditionalLiteralTexts(first, adapter, sourceCode);
     if (branches) return { sqlText: branches[0], unresolved: null, sqlTexts: branches };
+    const identifier = compactArgumentText(adapter.getNodeText(first, sourceCode));
+    return { sqlText: null, unresolved: { identifier, location: getCallLocation(callNode) } };
+  }
+  // A string concatenation (`db.prepare("SELECT … " + "UNION ALL …")`) holds its
+  // joined text when every operand is statically known; any other operand leaves
+  // the whole value unreadable, reported naming the argument — never dropped.
+  if (first && isStringConcatenation(first, adapter)) {
+    const joined = concatenationLiteralText(first, ast, adapter, sourceCode);
+    if (joined !== null) return { sqlText: joined, unresolved: null };
     const identifier = compactArgumentText(adapter.getNodeText(first, sourceCode));
     return { sqlText: null, unresolved: { identifier, location: getCallLocation(callNode) } };
   }
@@ -1684,6 +1792,10 @@ function readSqlArgument(arg: ASTNode, ast: AST, adapter: LanguageAdapter, sourc
   if (NOT_SQL_ARGUMENT_TYPES.has(arg.type)) return null;
   const text = adapter.getNodeText(arg, sourceCode).trim();
   if (arg.type !== 'identifier') {
+    if (isStringConcatenation(arg, adapter)) {
+      const joined = concatenationLiteralText(arg, ast, adapter, sourceCode);
+      return joined !== null ? { k: 'sql', t: joined } : { k: 'expr', n: compactArgumentText(text) };
+    }
     const branches = conditionalLiteralTexts(arg, adapter, sourceCode);
     return branches ? { k: 'sqls', t: branches } : { k: 'expr', n: compactArgumentText(text) };
   }
