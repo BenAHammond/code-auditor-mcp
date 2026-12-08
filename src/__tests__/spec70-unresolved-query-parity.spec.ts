@@ -388,6 +388,28 @@ export function flow(parts: string[], n: number) {
     expect(actual).toBe(expected);
     expect(JSON.parse(actual)).toEqual([['parts.join(\' \')', 11, 3], ['parts.join(\' UNION \')', 10, 3], ['sql', 7, 46]]);
   });
+  it('a use resolves to the binding it reads, not a same-named const in a sibling function, on either side', () => {
+    const { expected, actual } = both(
+      `import Database from 'better-sqlite3';
+const db = new Database(':memory:');
+async function boardQuery(h: { url: string }, sql: string) {
+  const res = await fetch(\`\${h.url}/d1/database/x/raw\`, { method: 'POST', body: JSON.stringify({ sql }) });
+  return res.json();
+}
+export function seeded(seeds: { sql: string }[], h: { url: string }) {
+  for (const { sql } of seeds) db.prepare(sql).run();
+  for (const { sql } of seeds) boardQuery(h, sql);
+}
+export function sibling() {
+  const sql = 'SELECT a FROM other_t';
+  db.prepare(sql).all();
+}
+`,
+      'sqlite',
+    );
+    expect(actual).toBe(expected);
+    expect(JSON.parse(actual)).toEqual([['sql', 8, 32], ['sql', 9, 32]]);
+  });
   it('a parameter forwarded into a wrapper\'s SQL parameter is a pass-through, checked at the outer caller, on either side', () => {
     const { expected, actual } = both(
       `async function refused(db: { url: string }, sql: string) {

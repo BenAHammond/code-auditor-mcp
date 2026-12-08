@@ -1190,27 +1190,206 @@ class TsScopeStatic extends TsPredicatesOptional {
     return null;
   }
 
-  /** Find a variable_declarator node within scopeRoot whose name is targetName. */
-  protected findDeclarationInScope(scopeRoot: ASTNode, targetName: string): ASTNode | null {
-    const results: ASTNode[] = [];
-    this.walk(scopeRoot, (astNode) => {
-      const t = (getRawNode(astNode)).type;
-      if (t === 'variable_declarator') {
-        const raw = getRawNode(astNode);
-        const nameNode = (raw as any).childForFieldName?.('name') ?? null;
-        const name = nameNode ? nameNode.text : '?';
-        const parent = astNode.parent;
-        if (parent) {
-          const pType = (getRawNode(parent)).type;
-          if (pType === 'lexical_declaration' || pType === 'variable_declaration') {
-            if (name === targetName) {
-              results.push(astNode);
-            }
-          }
-        }
+  /** Function-like node types: each opens a scope for its parameters and its
+   *  hoisted `var` declarations. */
+  private static readonly FUNCTION_SCOPE_TYPES = new Set([
+    'function_declaration',
+    'function_expression',
+    'function',
+    'generator_function_declaration',
+    'generator_function',
+    'arrow_function',
+    'method_definition',
+  ]);
+
+  /**
+   * The binding of `name` that the use `use` reads — lexical scoping. Walks the
+   * use's ancestors outward and, at each, looks only at the bindings that node
+   * itself declares: a block's `let`/`const` (and function/class declarations),
+   * a `for` head, a `for…in`/`for…of` loop variable, a catch parameter, a
+   * function's parameters and hoisted `var`s. The innermost such binding is the
+   * one read; a same-named declaration in a sibling function or an inner block
+   * the use is not in is never seen.
+   *
+   * - `declarator`: a `variable_declarator` whose name is the bare identifier —
+   *   its initializer is the value (the parsed-AST node);
+   * - `loop`: the `for…in`/`for…of` statement whose loop variable binds it;
+   * - `opaque`: a binding whose value the lookup cannot read — a parameter, a
+   *   destructuring pattern, a catch parameter, a function or class name.
+   *
+   * Null when nothing in the file binds it (an import, a global): the caller
+   * decides what an unbound name means.
+   */
+  protected findVisibleBinding(
+    use: TreeSitterNode,
+    name: string,
+    ast: AST,
+  ):
+    | { kind: 'declarator'; node: ASTNode }
+    | { kind: 'loop'; forStatement: TreeSitterNode }
+    | { kind: 'opaque' }
+    | null {
+    for (let scope = use.parent; scope; scope = scope.parent) {
+      const found = this.bindingDeclaredBy(scope, name);
+      if (!found) continue;
+      if (found.kind === 'declarator') {
+        return { kind: 'declarator', node: this.parsedNodeFor(found.raw, ast) };
       }
+      if (found.kind === 'loop') return { kind: 'loop', forStatement: scope };
+      return { kind: 'opaque' };
+    }
+    return null;
+  }
+
+  /** The variable_declarator {@link findVisibleBinding} resolves `name` to at
+   *  `use`, or null when the visible binding is not a readable declarator (or
+   *  there is none in the file). */
+  protected findVisibleDeclaration(use: TreeSitterNode, name: string, ast: AST): ASTNode | null {
+    const binding = this.findVisibleBinding(use, name, ast);
+    return binding?.kind === 'declarator' ? binding.node : null;
+  }
+
+  /** The binding of `name` the scope node `scope` itself declares, if any. */
+  private bindingDeclaredBy(
+    scope: TreeSitterNode,
+    name: string,
+  ): { kind: 'declarator'; raw: TreeSitterNode } | { kind: 'loop' } | { kind: 'opaque' } | null {
+    const t = scope.type;
+    if (TsScopeStatic.FUNCTION_SCOPE_TYPES.has(t)) {
+      const params = scope.childForFieldName('parameters') ?? scope.childForFieldName('parameter');
+      if (params && this.patternBinds(params, name)) return { kind: 'opaque' };
+      const body = scope.childForFieldName('body');
+      return body ? this.hoistedVarBinding(body, name) : null;
+    }
+    switch (t) {
+      case 'program':
+        return this.statementsBinding(scope.namedChildren, name) ?? this.hoistedVarBinding(scope, name);
+      case 'statement_block':
+      case 'class_static_block':
+        return this.statementsBinding(scope.namedChildren, name);
+      case 'switch_body':
+        // Every case shares the switch body's scope.
+        return this.statementsBinding(scope.namedChildren.flatMap((c) => c.namedChildren), name);
+      case 'for_statement': {
+        const init = scope.childForFieldName('initializer');
+        return init ? this.statementsBinding([init], name) : null;
+      }
+      case 'for_in_statement': {
+        const left = scope.childForFieldName('left');
+        return left && this.patternBinds(left, name) ? { kind: 'loop' } : null;
+      }
+      case 'catch_clause': {
+        const param = scope.childForFieldName('parameter');
+        return param && this.patternBinds(param, name) ? { kind: 'opaque' } : null;
+      }
+      default:
+        return null;
+    }
+  }
+
+  /** The binding of `name` among a scope's own statements: a `let`/`const`/`var`
+   *  declarator, or a function/class declaration's name. */
+  private statementsBinding(
+    statements: readonly TreeSitterNode[],
+    name: string,
+  ): { kind: 'declarator'; raw: TreeSitterNode } | { kind: 'opaque' } | null {
+    for (const raw of statements) {
+      const stmt = raw.type === 'export_statement' ? raw.childForFieldName('declaration') : raw;
+      if (!stmt) continue;
+      if (stmt.type === 'lexical_declaration' || stmt.type === 'variable_declaration') {
+        const found = this.declaratorBinding(stmt, name);
+        if (found) return found;
+      } else if (
+        stmt.type === 'function_declaration' ||
+        stmt.type === 'generator_function_declaration' ||
+        stmt.type === 'class_declaration'
+      ) {
+        if (stmt.childForFieldName('name')?.text === name) return { kind: 'opaque' };
+      }
+    }
+    return null;
+  }
+
+  /** The declarator of `declaration` (a lexical/variable declaration) binding
+   *  `name`: readable when its name is the bare identifier, opaque when a
+   *  destructuring pattern binds it. */
+  private declaratorBinding(
+    declaration: TreeSitterNode,
+    name: string,
+  ): { kind: 'declarator'; raw: TreeSitterNode } | { kind: 'opaque' } | null {
+    for (const declarator of declaration.namedChildren) {
+      if (declarator.type !== 'variable_declarator') continue;
+      const nameNode = declarator.childForFieldName('name');
+      if (!nameNode) continue;
+      if (nameNode.type === 'identifier') {
+        if (nameNode.text === name) return { kind: 'declarator', raw: declarator };
+      } else if (this.patternBinds(nameNode, name)) {
+        return { kind: 'opaque' };
+      }
+    }
+    return null;
+  }
+
+  /** A `var` declarator of `name` anywhere under `root`, nested functions
+   *  excluded — `var` is hoisted to the function (or program) scope. */
+  private hoistedVarBinding(
+    root: TreeSitterNode,
+    name: string,
+  ): { kind: 'declarator'; raw: TreeSitterNode } | { kind: 'opaque' } | null {
+    for (const child of root.namedChildren) {
+      if (TsScopeStatic.FUNCTION_SCOPE_TYPES.has(child.type) || child.type === 'class_declaration' || child.type === 'class') continue;
+      if (child.type === 'variable_declaration') {
+        const found = this.declaratorBinding(child, name);
+        if (found) return found;
+      }
+      const nested = this.hoistedVarBinding(child, name);
+      if (nested) return nested;
+    }
+    return null;
+  }
+
+  /** True when the binding pattern `node` (an identifier, an object/array
+   *  pattern, a parameter list, a rest/default pattern) binds `name`. A
+   *  property key, a default value and a type annotation bind nothing. */
+  private patternBinds(node: TreeSitterNode, name: string): boolean {
+    switch (node.type) {
+      case 'identifier':
+      case 'shorthand_property_identifier_pattern':
+        return node.text === name;
+      case 'required_parameter':
+      case 'optional_parameter': {
+        const pattern = node.childForFieldName('pattern');
+        return !!pattern && this.patternBinds(pattern, name);
+      }
+      case 'pair_pattern': {
+        const value = node.childForFieldName('value');
+        return !!value && this.patternBinds(value, name);
+      }
+      case 'assignment_pattern':
+      case 'object_assignment_pattern': {
+        const left = node.childForFieldName('left');
+        return !!left && this.patternBinds(left, name);
+      }
+      case 'formal_parameters':
+      case 'object_pattern':
+      case 'array_pattern':
+      case 'rest_pattern':
+        return node.namedChildren.some((c) => this.patternBinds(c, name));
+      default:
+        return false;
+    }
+  }
+
+  /** The parsed-AST node backed by the tree-sitter node `raw` (found by node
+   *  id), so a caller keeps its parent chain; a detached wrapper when the
+   *  parsed tree does not hold it. */
+  private parsedNodeFor(raw: TreeSitterNode, ast: AST): ASTNode {
+    let found: ASTNode | null = null;
+    this.walk(ast.root, (candidate) => {
+      if (found) return;
+      if (getRawNode(candidate).id === raw.id) found = candidate;
     });
-    return results.length > 0 ? results[0] : null;
+    return found ?? (this.wrapRaw(raw) as ASTNode);
   }
 
   /** Resolve an identifier to an imported symbol.  Handles named imports
@@ -1570,109 +1749,89 @@ class TsConstantResolution extends TsDynamicStringConstruction {
     return { initText, isStatic, declLine };
   }
 
-  /** Resolve `idName` to a declaration in the enclosing scope (falling back to
-   *  the program-level scope), or — when no local declaration exists — to an
-   *  imported constant or a `for…in`/`for…of` loop variable.  Returns either a
-   *  declaration node or a fully resolved constant. */
+  /** Resolve `idName` to the binding its use reads ({@link findVisibleBinding}):
+   *  a declaration node, a `for…in`/`for…of` loop variable traced through its
+   *  iterable, or — when nothing in the file binds the name — an imported
+   *  constant. A binding whose value cannot be read (a parameter, a
+   *  destructuring pattern) resolves to nothing, even when a same-named
+   *  declaration exists elsewhere in the file. */
   private resolveDeclarationOrConstant(
     identifierNode: ASTNode,
     idName: string,
     sourceCode: string,
     scope: ScopeContext,
   ): { declNode: ASTNode | null; constant: ResolvedConstant | null } {
-    const { scopeRoot, enclosing, ast } = scope;
-    let declNode = this.findDeclarationInScope(scopeRoot, idName);
-    // If the enclosing scope is a function (not the program) and we didn't
-    // find the declaration there, also search the program-level scope.
-    if (!declNode && enclosing && enclosing !== ast.root) {
-      declNode = this.findDeclarationInScope(ast.root, idName);
-    }
-    if (declNode) return { declNode, constant: null };
-
-    // Not in local declarations — imported symbols are compile-time constants
-    // resolved at link time, not runtime, so user input cannot reach them via
-    // import bindings.
-    const importResult = this.resolveImportConstant(idName, ast);
-    if (importResult) return { declNode: null, constant: importResult };
-
+    const { ast } = scope;
+    const binding = this.findVisibleBinding(getRawNode(identifierNode), idName, ast);
+    if (binding?.kind === 'declarator') return { declNode: binding.node, constant: null };
     // tree-sitter-typescript (v0.x) parses both "for…in" and "for…of" as
     // `for_in_statement`; the loop variable is a bare identifier child.
-    const forInResult = this.traceForInLoopVariable(identifierNode, idName, sourceCode, scope);
-    if (forInResult) return { declNode: null, constant: forInResult };
+    if (binding?.kind === 'loop') {
+      return { declNode: null, constant: this.traceForInLoopVariable(binding.forStatement, identifierNode, idName, sourceCode, scope) };
+    }
+    if (binding) return { declNode: null, constant: null };
 
-    return { declNode: null, constant: null };
+    // Not bound in the file — imported symbols are compile-time constants
+    // resolved at link time, not runtime, so user input cannot reach them via
+    // import bindings.
+    return { declNode: null, constant: this.resolveImportConstant(idName, ast) };
   }
 
-  /** Resolve `name` in `scopeRoot`, falling back to the root scope when the
-   *  local lookup misses and an enclosing non-root scope exists. */
-  protected resolveDeclaration(
-    scopeRoot: ASTNode,
-    enclosing: ASTNode | null,
-    ast: AST,
-    name: string,
-  ): ASTNode | null {
-    let decl = this.findDeclarationInScope(scopeRoot, name);
-    if (!decl && enclosing && enclosing !== ast.root) {
-      decl = this.findDeclarationInScope(ast.root, name);
-    }
-    return decl;
+  /** The declaration `name` resolves to at the use `use` (lexical scoping,
+   *  {@link findVisibleDeclaration}). */
+  protected resolveDeclaration(use: TreeSitterNode, ast: AST, name: string): ASTNode | null {
+    return this.findVisibleDeclaration(use, name, ast);
   }
 
   /** Trace a `for…in`/`for…of` loop variable whose identifier appears directly
    *  under a `for_in_statement` `left` child.  tree-sitter-typescript (v0.x)
    *  parses both loop forms as `for_in_statement`; the loop variable is a bare
    *  `identifier` child — NOT wrapped in `variable_declarator` /
-   *  `lexical_declaration`.  Walk up from the identifier to a `for_in_statement`
-   *  and trace through the iterable to determine static-ness.
+   *  `lexical_declaration`.  `forStatement` is the loop whose variable binds the
+   *  use ({@link findVisibleBinding}); trace through its iterable to determine
+   *  static-ness.
    *    const TABLES = ["a", "b"];
    *    for (const table of TABLES) { … `${table}` … }
    */
   protected traceForInLoopVariable(
+    forStatement: TreeSitterNode,
     identifierNode: ASTNode,
     idName: string,
     sourceCode: string,
     scope: ScopeContext,
   ): ResolvedConstant | null {
     const { scopeRoot, enclosing, ast } = scope;
-    const idRaw = getRawNode(identifierNode);
-    let tsCurrent: TreeSitterNode | null = idRaw.parent;
-    while (tsCurrent) {
-      if (tsCurrent.type === 'for_in_statement') {
-        const left = (tsCurrent as any).childForFieldName?.('left') as TreeSitterNode | null;
-        const right = (tsCurrent as any).childForFieldName?.('right') as TreeSitterNode | null;
-        // Bare loop variable: `for (const t of TABLES)`.
-        const isBare = left && left.type === 'identifier' && left.text === idName;
-        // Destructured loop variable: `for (const [a, b] of TUPLES)`. Every
-        // destructured binding is a compile-time constant when the iterable is a
-        // static array literal (all elements static ⇒ all tuple positions static).
-        const isDestructured = left && left.type === 'array_pattern'
-          && (left.namedChildren ?? []).some((c: TreeSitterNode) => c.type === 'identifier' && c.text === idName);
-        if (isBare || isDestructured) {
-          if (right && right.type === 'identifier') {
-            const iterName = right.text;
-            const iterDecl = this.resolveDeclaration(scopeRoot, enclosing, ast, iterName);
-            if (iterDecl) {
-              const iterRaw = getRawNode(iterDecl);
-              const iterValue = (iterRaw as any).childForFieldName?.('value') as TreeSitterNode | null;
-              const iterLine = iterDecl.location.start.line;
-              const iterReassigned = this.hasReassignment(scopeRoot, iterName, iterLine)
-                || (enclosing && enclosing !== ast.root ? this.hasReassignment(ast.root, iterName, iterLine) : false);
-              if (!iterReassigned && this.isStaticValueNode(iterValue)) {
-                const initText = iterValue ? sourceCode.slice(iterValue.startIndex, iterValue.endIndex).trim() : '';
-                return { initText, isStatic: true, declLine: iterDecl.location.start.line };
-              }
-            }
-          } else if (right && this.isStaticValueNode(right)) {
-            // Inline literal iterable: `for (const t of ['a', 'b'])`.  Every
-            // possible loop value is a compile-time constant, so the loop
-            // variable can never carry attacker data into a `${…}` substitution.
-            const initText = sourceCode.slice(right.startIndex, right.endIndex).trim();
-            return { initText, isStatic: true, declLine: identifierNode.location.start.line };
+    const left = (forStatement as any).childForFieldName?.('left') as TreeSitterNode | null;
+    const right = (forStatement as any).childForFieldName?.('right') as TreeSitterNode | null;
+    // Bare loop variable: `for (const t of TABLES)`.
+    const isBare = left && left.type === 'identifier' && left.text === idName;
+    // Destructured loop variable: `for (const [a, b] of TUPLES)`. Every
+    // destructured binding is a compile-time constant when the iterable is a
+    // static array literal (all elements static ⇒ all tuple positions static).
+    const isDestructured = left && left.type === 'array_pattern'
+      && (left.namedChildren ?? []).some((c: TreeSitterNode) => c.type === 'identifier' && c.text === idName);
+    if (isBare || isDestructured) {
+      if (right && right.type === 'identifier') {
+        const iterName = right.text;
+        const iterDecl = this.resolveDeclaration(right, ast, iterName);
+        if (iterDecl) {
+          const iterRaw = getRawNode(iterDecl);
+          const iterValue = (iterRaw as any).childForFieldName?.('value') as TreeSitterNode | null;
+          const iterLine = iterDecl.location.start.line;
+          const iterReassigned = this.hasReassignment(scopeRoot, iterName, iterLine)
+            || (enclosing && enclosing !== ast.root ? this.hasReassignment(ast.root, iterName, iterLine) : false);
+          if (!iterReassigned && this.isStaticValueNode(iterValue)) {
+            const initText = iterValue ? sourceCode.slice(iterValue.startIndex, iterValue.endIndex).trim() : '';
+            return { initText, isStatic: true, declLine: iterDecl.location.start.line };
           }
         }
-        break;
+      } else if (right && this.isStaticValueNode(right)) {
+        // Inline literal iterable: `for (const t of ['a', 'b'])`.  Every
+        // possible loop value is a compile-time constant, so the loop
+        // variable can never carry attacker data into a `${…}` substitution.
+        const initText = sourceCode.slice(right.startIndex, right.endIndex).trim();
+        return { initText, isStatic: true, declLine: identifierNode.location.start.line };
       }
-      tsCurrent = tsCurrent.parent;
     }
     return null;
   }
@@ -1692,7 +1851,7 @@ class TsConstantResolution extends TsDynamicStringConstruction {
     const iterable = (forRaw as any).childForFieldName?.('right') as TreeSitterNode | null;
     if (!iterable || iterable.type !== 'identifier') return false;
     const iterName = iterable.text;
-    let iterDecl = this.resolveDeclaration(scopeRoot, enclosing, ast, iterName);
+    const iterDecl = this.resolveDeclaration(iterable, ast, iterName);
     if (!iterDecl) return false;
     const iterRaw = getRawNode(iterDecl);
     const iterValue = (iterRaw as any).childForFieldName?.('value') as TreeSitterNode | null;
@@ -1713,10 +1872,7 @@ class TsConstantResolution extends TsDynamicStringConstruction {
     const { scopeRoot, enclosing, ast } = scope;
     const linkedName = valueNode.text;
     if (!linkedName || linkedName === idName) return false;
-    let linkedDecl = this.findDeclarationInScope(scopeRoot, linkedName);
-    if (!linkedDecl && enclosing && enclosing !== ast.root) {
-      linkedDecl = this.findDeclarationInScope(ast.root, linkedName);
-    }
+    const linkedDecl = this.resolveDeclaration(valueNode, ast, linkedName);
     if (!linkedDecl) return false;
     const linkedRaw = getRawNode(linkedDecl);
     const linkedValue = (linkedRaw as any).childForFieldName?.('value') as TreeSitterNode | null;
@@ -2402,10 +2558,7 @@ class TsSafetyAnalysis extends TsConstantResolution {
     const name = idRaw.text;
     const enclosing = this.findEnclosingScope(identifierNode, ctx.ast);
     const scopeRoot = enclosing ?? ctx.ast.root;
-    let declNode = this.findDeclarationInScope(scopeRoot, name);
-    if (!declNode && enclosing && enclosing !== ctx.ast.root) {
-      declNode = this.findDeclarationInScope(ctx.ast.root, name);
-    }
+    const declNode = this.findVisibleDeclaration(idRaw, name, ctx.ast);
     if (!declNode) return false;
     const declLine = declNode.location.start.line;
     const reassigned = this.hasReassignment(scopeRoot, name, declLine)

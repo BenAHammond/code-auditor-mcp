@@ -1397,13 +1397,9 @@ function conditionalLiteralTexts(node: ASTNode, adapter: LanguageAdapter, source
 
 /**
  * The branch texts of the conditional of literals the identifier `use` is bound
- * to — the declarator of its name on `declLine` ({@link conditionalLiteralTexts})
- * — or null when that initializer is not one, or when the declaration's block
- * does not enclose `use`. The block check matters because the declaration
- * lookup can land on a same-named binding in a sibling function (a
- * `for (const { sql } of …)` read resolved to another function's
- * `const sql = c ? … : …`); that binding is not the one `use` reads, and
- * reading its branches would claim SQL the call never sends.
+ * to — the declarator of its name on `declLine`, the binding the local-constant
+ * lookup resolved `use` to ({@link conditionalLiteralTexts}) — or null when that
+ * initializer is not one.
  */
 function constantConditionalTexts(
   use: ASTNode,
@@ -1414,13 +1410,7 @@ function constantConditionalTexts(
 ): string[] | null {
   const identifier = adapter.getNodeText(use, sourceCode).trim();
   const value = findDeclaratorValue(identifier, declLine, ast, adapter, sourceCode);
-  if (!value) return null;
-  // value → variable_declarator → lexical/variable declaration → its block (an
-  // `export const` sits in the module).
-  let block = value.parent?.parent?.parent;
-  while (block && block.type === 'export_statement') block = block.parent;
-  if (!block || use.range[0] < block.range[0] || use.range[1] > block.range[1]) return null;
-  return conditionalLiteralTexts(value, adapter, sourceCode);
+  return value ? conditionalLiteralTexts(value, adapter, sourceCode) : null;
 }
 
 /**
