@@ -2631,3 +2631,77 @@ whose only "calls" to one another are `Routes.Show__ModelName__Page(…)`,
 calls to the page components declared in the sibling files. Verified by grep. The real
 `build → buildCustomServer` cycle remains. The count is unchanged because the rule emits one
 finding per corpus listing every cycle.
+
+## Config-only test exclusion (debt card `built-in-test-file-exclusions-are-replaced-by-configuration`, 2026-12-08)
+
+Ben's ruling: "magic exceptions are not super valuable, they will cause random behavior for
+customers. if we need to exclude test files, do so via config." Every compiled-in "is this a
+test file?" predicate that dropped findings is removed; the top-level `excludePaths` is the only
+decision. The default `excludePaths` now carries each test runner's own discovery convention:
+`*.{test,spec}.{ts,tsx,js,jsx,mts,cts,mjs,cjs}`, `__tests__/`, `*.test-d.{ts,tsx}`,
+`*_test.go`, `*_spec.lua`. No default names `test/` or `tests/` directories (no runner defines
+them as test-only), so files there are now analyzed by every analyzer.
+
+Measured cold, origin/main `e3f824d` (base) against the branch rebased onto it, same corpus trees (hhra-org and
+recall-protocol from scratch `--no-hardlinks` clones at their pinned sha), scratch
+`CODE_AUDITOR_DATA_DIR`, `scripts/measure-corpus-counts.ts` plus a per-finding dump
+(analyzer, rule, file, line, message) diffed as multisets.
+The same measurement was first taken against `d4b1a76` and again after rebasing onto
+`3a04554` and `e3f824d`: the branch's delta (added and removed findings, compared per
+finding) is identical on all seven against every base. Only openstatus's base total differs
+(4,304 at `d4b1a76`, 4,305 at `e3f824d`: the member-call fix's +1 orphan, outside this change).
+
+| corpus | files | findings | delta |
+| --- | --- | --- | --- |
+| blitz | 736 → 736 | 838 → 845 | +7 |
+| endless-guessing | 87 → 87 | 227 → 287 | +60 |
+| hhra-org | 653 → 653 | 1,043 → 1,062 | +19 |
+| knex | 402 → 402 | 411 → 899 | +488 |
+| openstatus | 2,843 → 2,806 | 4,305 → 4,355 | +50 |
+| primer-css | 134 → 131 | 18 → 18 | 0 |
+| recall-protocol | 1,893 → 1,893 | 4,861 → 4,909 | +48 |
+
+Every added finding sits in a `test/` or `tests/` directory (or blitz's `integration-tests/`).
+Every removed finding sits in a file the new default globs prune. Nothing outside those paths
+moved: no finding in an ordinary source file was added, removed or reworded.
+
+### Deltas by removed site
+
+| corpus | rule | Δ | removed site |
+| --- | --- | --- | --- |
+| blitz | solid/class-size | +4 | SOLID `isTestFile` (`/tests\//` *substring*): `integration-tests/utils/{browsers/base,browsers/playwright,browsers/selenium,wd-chain}.ts` |
+| blitz | function-documentation | +2 | documentation `exemptPatterns` `/tests?/`: `packages/blitz-rpc/test/blitz-test-utils.ts` |
+| blitz | dry/structural-similarity | +1 | DRY default `excludePatterns` `**/test/**`: `packages/generator/templates/pages/test/utils.tsx` |
+| endless-guessing | function / parameter / return-documentation | +10 / +30 / +15 | documentation `/tests?/`: `tests/e2e/*`, `tests/row-schemas.ts`, `tests/tier.ts` |
+| endless-guessing | unreferenced-module | +3 | reachability `isTestFile` (`/tests/`): `tests/e2e/bootstrap.ts`, `tests/row-schemas.ts`, `tests/tier.ts` (imported only by excluded `*.spec.ts`) |
+| endless-guessing | too-many-queries | +2 | querySites `isTestOrSpecPath` (`tests/`): `tests/e2e/teardown.ts` `teardownRun` (22), `sweepOrphans` (6) |
+| hhra-org | function / return-documentation | +8 / +8 | documentation `/tests?/`: `tests/e2e/helpers/*` |
+| hhra-org | unreferenced-module | +3 | reachability `isTestFile`: `tests/e2e/fixtures/auth.ts`, `tests/e2e/helpers/{filter,reports}-helpers.ts` |
+| knex | dry/structural-similarity, dry/similar-expression, dry/duplicate | +191, +132, +8 | DRY `**/test/**`: `test/unit` 315, `test/jake` 9, `test/integration` 5, `test/tape` 2, `test/cli` 1 (the 132 similar-expression are the fixture objects the old DRY comment named) |
+| knex | too-many-queries | +120 | querySites `isTestOrSpecPath` (`test/`): `test/unit` 118, `test/integration` 2 |
+| knex | function-documentation | +12 | documentation `/tests?/`: `test/jake-util` |
+| knex | function-length | +11 | SOLID `isTestFile` (`test/`): `test/unit` 10, `test/integration` 1 |
+| knex | hardcoded-secret | +9 | secrets test-program skip (mocha → `test/`): `test/unit` 4, `test/knexfile.js` 2, `test/integration2` 2, `test/tape` 1 |
+| knex | loop-query | +5 | data-access `isTestOrSpecPath` (`test/`): `test/unit` |
+| openstatus | function / parameter / return-documentation | +17 / +12 / +8 | documentation `/tests?/` |
+| openstatus | dry/structural-similarity | +15 | DRY `**/test/**`: `packages/db/src/test/factories.ts` 14, `packages/services/test/helpers.ts` 1 |
+| openstatus | duplicate-string-literal | −2 | new default glob `**/__tests__/**`: `packages/status-fetcher/__tests__/helpers.ts` (files −37 = that file + 36 `*_test.go`) |
+| primer-css | — | 0 | new default glob `**/__tests__/**`: files −3 (`__tests__/.eslintrc.json`, `__tests__/utils/{css,docs}.js`), none carried a finding |
+| recall-protocol | function / parameter / return-documentation | +17 / +10 / +8 | documentation `/tests?/` |
+| recall-protocol | unreferenced-module | +13 | reachability `isTestFile`: 13 modules under `tests/` (e2e helpers, `tests/pipeline/node-sqlite-d1.ts`, `tests/telemetry/rows.ts`, …), each imported only by excluded `*.test.ts`/`*.spec.ts` |
+
+Sum check: blitz 4+2+1 = 7; endless 55+3+2 = 60; hhra 16+3 = 19; knex 331+120+12+11+9+5 = 488;
+openstatus 37+15−2 = 50; primer 0; recall 35+13 = 48.
+
+Sites at zero on all seven: the Go producers' `*_test.go` and `Test*`/`Benchmark*`/`Example*`/`Fuzz*`
+skips (openstatus's 36 `*_test.go` are now pruned by the default glob, and no non-test Go function
+carries a test prefix), the Lua busted skips (no Lua corpus), security-defects test/fixture skip,
+schema DDL replay / unknown-table test filter, and unfiltered-query's test filter.
+
+**Reading the knex +488.** These are true to each rule (knex's `test/unit` really does repeat
+fixture objects and run 120 functions over the query ceiling) but they are test code. Under the
+ruling they are a configuration question: a project that does not want `test/` audited adds
+`"**/test/**"` to `excludePaths`. Whether the *default* list should also name `test/` and
+`tests/` directories is left to Ben. It would remove all of the above and the test-dir findings
+those corpora already carried from analyzers that never skipped them (orphaned-nodes,
+read-never-written, …).
