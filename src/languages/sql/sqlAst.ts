@@ -1297,6 +1297,48 @@ function collectRelationsInto(ast: AST, refs: RelationRef[]): void {
     default:
       break;
   }
+  collectNestedDmlRelations(ast, refs);
+}
+
+/** DML statement types whose nested statements (UNION/INTERSECT/EXCEPT branches,
+ *  WHERE/HAVING/column/JOIN-ON/VALUES/SET subqueries) read real tables. DDL is
+ *  excluded: `ddlTableNames` reads the DDL target off this walk, and a
+ *  `CREATE TABLE … AS SELECT` source is not a table the DDL names. */
+const DML_TYPES: ReadonlySet<string> = new Set(['select', 'insert', 'replace', 'update', 'delete']);
+
+/**
+ * Descend into the nested statements of a DML statement that the direct walk
+ * above did not already visit — the compound-select chain (`_next`) and
+ * expression subqueries. A select's `with` (CTE bodies) and `from` subqueries
+ * are walked above, so they are skipped here; a FROM entry's other fields (a
+ * JOIN's `ON` subquery) are still searched. This is the same nested-statement
+ * reach as {@link collectTypedRelations}, so the data-access call record and the
+ * schema producer agree on which tables one statement touches.
+ */
+function collectNestedDmlRelations(ast: AST, refs: RelationRef[]): void {
+  if (!DML_TYPES.has(ast.type)) return;
+  for (const [key, value] of Object.entries(ast as unknown as Record<string, unknown>)) {
+    if (value === null || typeof value !== 'object') continue;
+    if (ast.type === 'select' && key === 'with') continue;
+    if (ast.type === 'select' && key === 'from') {
+      const entries = Array.isArray(value) ? value : [value];
+      for (const entry of entries) {
+        if (entry === null || typeof entry !== 'object') continue;
+        for (const [entryKey, entryValue] of Object.entries(entry as Record<string, unknown>)) {
+          if (entryKey === 'expr') continue;
+          for (const nested of statementsIn(entryValue)) collectRelationsInto(nested, refs);
+        }
+      }
+      continue;
+    }
+    for (const nested of statementsIn(value)) collectRelationsInto(nested, refs);
+  }
+}
+
+/** The outermost statements at or under `value` (`value` itself when it is one). */
+function statementsIn(value: unknown): AST[] {
+  if (isStatementNode(value)) return [value];
+  return [...nestedStatements(value)];
 }
 
 function collectFromEntry(entry: unknown, refs: RelationRef[]): void {
@@ -1337,7 +1379,10 @@ export function cteNames(ast: AST): Set<string> {
  * @returns The referenced table names, de-duplicated, with CTE aliases excluded.
  */
 export function extractTableNames(ast: AST): string[] {
-  const cte = cteNames(ast);
+  // CTEs may be declared on a nested statement (a UNION branch, a subquery), so
+  // gather them across the whole tree, as collectTypedRelations does.
+  const cte = new Set<string>();
+  collectCteNamesRecursive(ast, cte);
   const seen = new Set<string>();
   const names: string[] = [];
   for (const ref of collectRelations(ast)) {

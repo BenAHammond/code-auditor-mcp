@@ -417,6 +417,62 @@ describe('extractTableNames — CTE aliases are not tables (site #1 defect)', ()
   });
 });
 
+describe('extractTableNames — UNION branches and expression subqueries (card extract-table-names-misses-union-branches-and-where-subqueries)', () => {
+  it('UNION branch tables: returns the tables of every compound-select branch', () => {
+    const r = sql('SELECT 1 FROM users WHERE nickname = ? UNION ALL SELECT 1 FROM anon_sessions WHERE nickname = ?');
+    expect(r.ok).toBe(true);
+    if (r.ok) expect(extractTableNames(r.ast)).toEqual(['users', 'anon_sessions']);
+  });
+
+  it('WHERE subquery tables: returns the outer and the subquery table', () => {
+    const r = sql('SELECT 1 FROM a WHERE x IN (SELECT y FROM b)');
+    expect(r.ok).toBe(true);
+    if (r.ok) expect(extractTableNames(r.ast)).toEqual(['a', 'b']);
+  });
+
+  it('reaches scalar-column, JOIN-ON, EXISTS, and DML WHERE subqueries, INSERT … SELECT sources, and 3-branch UNIONs', () => {
+    const cases: Array<[string, string[]]> = [
+      ['SELECT (SELECT count(*) FROM c) AS n FROM a JOIN d ON d.id IN (SELECT id FROM e)', ['a', 'd', 'c', 'e']],
+      ['SELECT * FROM a WHERE EXISTS (SELECT 1 FROM p)', ['a', 'p']],
+      ['UPDATE a SET x = 1 WHERE id IN (SELECT id FROM b)', ['a', 'b']],
+      ['DELETE FROM a WHERE id IN (SELECT id FROM b)', ['a', 'b']],
+      ['INSERT INTO a (x) SELECT y FROM b', ['a', 'b']],
+      ['SELECT 1 FROM a UNION SELECT 1 FROM b UNION SELECT 1 FROM c', ['a', 'b', 'c']],
+    ];
+    for (const [text, expected] of cases) {
+      const r = sql(text);
+      expect(r.ok, text).toBe(true);
+      if (r.ok) expect(extractTableNames(r.ast), text).toEqual(expected);
+    }
+  });
+
+  it('still excludes CTE aliases, including one read from a subquery', () => {
+    const r = sql('WITH t AS (SELECT * FROM o) SELECT * FROM a WHERE id IN (SELECT id FROM t)');
+    expect(r.ok).toBe(true);
+    if (r.ok) expect(extractTableNames(r.ast)).toEqual(['o', 'a']);
+  });
+
+  it('agrees with the schema producer (collectTypedRelations) on the table set', () => {
+    for (const text of [
+      'SELECT 1 FROM users WHERE nickname = ? UNION ALL SELECT 1 FROM anon_sessions WHERE nickname = ?',
+      'SELECT 1 FROM a WHERE x IN (SELECT y FROM b)',
+      'SELECT (SELECT count(*) FROM c) AS n FROM a JOIN d ON d.id IN (SELECT id FROM e)',
+      'UPDATE a SET x = 1 WHERE id IN (SELECT id FROM b)',
+    ]) {
+      const r = sql(text);
+      expect(r.ok, text).toBe(true);
+      if (!r.ok) continue;
+      const typed = [...new Set(collectTypedRelations([r.ast]).map((t) => t.table))].sort();
+      expect([...extractTableNames(r.ast)].sort(), text).toEqual(typed);
+    }
+  });
+
+  it('leaves DDL table names alone: CREATE TABLE … AS SELECT names only its target', () => {
+    const r = sql('CREATE TABLE t AS SELECT * FROM src');
+    if (r.ok) expect(ddlTableNames(r.ast)).toEqual(['t']);
+  });
+});
+
 describe('whereFacts — filter presence and tautology (site #2)', () => {
   it('reads a real predicate as a filter', () => {
     const r = sql('SELECT * FROM users WHERE id = ?');
