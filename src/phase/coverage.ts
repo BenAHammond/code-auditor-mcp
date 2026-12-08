@@ -36,7 +36,7 @@
  */
 
 import { PRODUCERS, CORPUS_PRODUCERS } from './producers.js';
-import { formatFor } from './runner.js';
+import { coverageFormatFor } from './runner.js';
 import type { FactKind, Format, Finding, RuleDefinition } from './types.js';
 import type { RuleCoverage } from '../types.js';
 
@@ -145,7 +145,17 @@ export function deriveCoverage(input: CoverageInput): RuleCoverage[] {
   });
 }
 
-/** The formats present in a discovered file list, for feeding {@link CoverageInput}. */
+/**
+ * The formats present in a discovered file list, for feeding {@link CoverageInput}.
+ * A path whose extension declares no format (`.toml`, `.prisma`) contributes
+ * nothing — it is not a TypeScript file, so it cannot make a TypeScript rule
+ * applicable.
+ */
 export function presentFormatsOf(filePaths: readonly string[]): ReadonlySet<Format> {
-  return new Set<Format>(filePaths.map((p) => formatFor(p)));
+  const present = new Set<Format>();
+  for (const p of filePaths) {
+    const format = coverageFormatFor(p);
+    if (format) present.add(format);
+  }
+  return present;
 }

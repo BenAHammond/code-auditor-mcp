@@ -20,7 +20,7 @@
  */
 
 import { LanguageRegistry } from '../languages/LanguageRegistry.js';
-import { STYLE_MARKUP_EXTENSIONS } from '../utils/fileDiscovery.js';
+import { STYLE_MARKUP_EXTENSIONS, TYPESCRIPT_EXTENSIONS, JAVASCRIPT_EXTENSIONS } from '../utils/fileDiscovery.js';
 import type { Dialect } from '../mcp-tools/discoveryQueries.js';
 import { fileProducerFor, CORPUS_PRODUCERS } from './producers.js';
 import { solidRules } from './rules/solid.js';
@@ -101,6 +101,25 @@ export function formatFor(path: string): Format {
   const ext = path.slice(path.lastIndexOf('.'));
   if (STYLE_MARKUP_EXTENSIONS.includes(ext)) return 'markup';
   return 'typescript';
+}
+
+/**
+ * The format a path *is*, for coverage: `formatFor` without its `typescript`
+ * fallback. `formatFor` maps every extension it has no branch for to
+ * `typescript` (the parse path filters unknown extensions before it is asked),
+ * so a raw-only file (`.toml`, `.prisma`) would otherwise mark TypeScript
+ * "present" and every TypeScript rule would read `clean` over a tree that holds
+ * no TypeScript. Here `typescript` is returned only for an extension the
+ * TypeScript/JavaScript adapter actually parses; anything else is `null`.
+ *
+ * @param path - The file path whose extension determines the format.
+ * @returns The `Format` the path declares, or `null` when it declares none.
+ */
+export function coverageFormatFor(path: string): Format | null {
+  const format = formatFor(path);
+  if (format !== 'typescript') return format;
+  const ext = path.slice(path.lastIndexOf('.'));
+  return TYPESCRIPT_EXTENSIONS.includes(ext) || JAVASCRIPT_EXTENSIONS.includes(ext) ? format : null;
 }
 
 /**

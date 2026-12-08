@@ -31,6 +31,7 @@ import { describeSqliteBackend } from './sqlite/driver.js';
 import { isRuleTimingEnabled } from './analyzers/ruleTiming.js';
 import { gateBudgetResolutions } from './config/defaults.js';
 import { buildCandidatesArtifact } from './phase/candidates.js';
+import { formatCoveragePanelLine } from './reporting/coveragePanel.js';
 
 const program = new Command();
 
@@ -139,35 +140,8 @@ function sanitizeReason(reason: string | undefined): string {
  */
 function printAuditDiagnostics(result: AuditResult): void {
   // ── Coverage panel leads the report (Spec 47 R2) ─────────────
-  const coverage = result.metadata?.coverage;
-  // Spec 69 §10 R4 — the site-level cannot-fire count (unproven DB-access
-  // receiver sites) sits beside the rule-level states, so one line reports
-  // both the per-rule verdict and the per-call-site gap the affected rules
-  // may have under-reported on.
-  const unprovenSiteCount = (result.metadata?.diagnostics ?? [])
-    .filter((d: any) => d.kind === 'cannot-fire' && d.analyzerName === 'schema')
-    .length;
-  const heldOutByProfile = result.summary?.heldOut ?? 0;
-  if (coverage && coverage.length > 0) {
-    const covFired = coverage.filter(c => c.state === 'fired').length;
-    const covClean = coverage.filter(c => c.state === 'clean').length;
-    const covIncomplete = coverage.filter(c => c.state === 'incomplete').length;
-    const covNotApplicable = coverage.filter(c => c.state === 'notApplicable').length;
-    const covCannotFire = coverage.filter(c => c.state === 'cannot-fire').length;
-    // Spec 69 §10 R4 follow-up — "clean" is not a printable verdict while any
-    // site is unproven (cannot-fire) or held out by a path profile: a rule that
-    // reports "clean" may have under-reported on access it could not observe.
-    const cleanSuppressed = unprovenSiteCount > 0 || heldOutByProfile > 0;
-    const cleanPart = cleanSuppressed ? '' : `${covClean} clean · `;
-    console.log(
-      chalk.gray(
-        `── Coverage panel ── ${covFired} fired · ${cleanPart}` +
-        `${covIncomplete} incomplete · ${covNotApplicable} not-applicable · ` +
-        `${covCannotFire} cannot-fire · ${unprovenSiteCount} unproven sites · ` +
-        `${heldOutByProfile} held out by profile`
-      )
-    );
-  }
+  const panelLine = formatCoveragePanelLine(result);
+  if (panelLine) console.log(chalk.gray(panelLine));
 
   // ── Ignored config keys (Spec 61 R1.4) ─────────────────────────
   const ignoredConfigKeys = (result.metadata?.diagnostics ?? []).filter(

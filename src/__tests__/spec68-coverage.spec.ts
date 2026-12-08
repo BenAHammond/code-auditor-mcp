@@ -25,7 +25,8 @@
  */
 
 import { describe, it, expect } from 'vitest';
-import { deriveCoverage } from '../phase/coverage.js';
+import { deriveCoverage, presentFormatsOf } from '../phase/coverage.js';
+import { MIGRATED_RULES } from '../phase/rules/registry.js';
 import type { FactKind, Format, RuleDefinition } from '../phase/types.js';
 
 /** A minimal synthetic rule. `analyze` is never called by coverage derivation. */
@@ -149,5 +150,37 @@ describe('Spec 68 §8 — deriveCoverage (guard 9)', () => {
       groupOf: () => 'solid',
     });
     expect(cov[0].analyzer).toBe('solid');
+  });
+});
+
+// ── Raw-only files are not TypeScript (card the-coverage-panel-reads-clean-…) ──
+// `formatFor` defaults any extension without its own branch to `typescript`, so
+// a tree of only `.toml` / `.prisma` files used to mark TypeScript "present" and
+// every TypeScript rule read `clean` over a tree that holds no TypeScript.
+describe('presentFormatsOf — raw-only files declare no TypeScript', () => {
+  it('a .toml/.prisma-only tree does not contain typescript', () => {
+    const present = presentFormatsOf(['/p/Cargo.toml', '/p/prisma/schema.prisma']);
+    expect(present.has('typescript')).toBe(false);
+  });
+
+  it('real TypeScript/JavaScript extensions still count as typescript', () => {
+    for (const p of ['/a.ts', '/a.mts', '/a.cts', '/a.mjs', '/a.cjs']) {
+      expect(presentFormatsOf([p]).has('typescript')).toBe(true);
+    }
+  });
+
+  it('every migrated rule reads not-applicable (none clean) over a raw-only tree', () => {
+    const cov = deriveCoverage({
+      rules: MIGRATED_RULES,
+      findings: [],
+      presentFormats: presentFormatsOf(['/p/Cargo.toml', '/p/prisma/schema.prisma']),
+    });
+    const tsRules = cov.filter((c) => {
+      const r = MIGRATED_RULES.find((m) => m.id === c.ruleId)!;
+      return (r.needs.formats as readonly Format[]).every((f) => f === 'typescript' || f === 'tsx' || f === 'javascript');
+    });
+    expect(tsRules.length).toBeGreaterThan(0);
+    for (const c of tsRules) expect(c.state).toBe('notApplicable');
+    expect(cov.filter((c) => c.state === 'clean')).toEqual([]);
   });
 });
