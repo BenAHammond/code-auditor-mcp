@@ -2038,3 +2038,399 @@ Coverage diagnostics (this run): `cannot-fire` 1,327, `unresolved-query` 352,
 `unresolved-dynamic-import` 205, `manifest-stale` 17, `undefined-class-not-found` 13.
 The `unresolved-dynamic-import: 205` is the disclosure of the modules the 5.1.0 run flagged
 "dead" — now reported `unproven`.
+
+## Release 5.5.0 — re-measure at read-only clones (2026-12-08)
+
+Ledger for the 5.5.0 release: every corpus measured cold with the `v5.4.1` build (`0c013ae`)
+and with `origin/main` at `b231593` (`b23159315859ba2007df343c00d890cb48480c0d`, 58 commits
+after `v5.4.1`), then diffed per `analyzer::rule` and per finding (file + line + message;
+`orphaned-nodes` keyed on file + line + node name, because `6305d25` reworded its message).
+Every nonzero delta is attributed to a named commit by bisect — intermediate builds at
+`a34e0d4`, `64041cf`, `fc4ead6`, `9c676a9`, `9266dc1`, `816ca41`, `999d375`, `8a14f0e`,
+`dc923cc`, `8956546`, `781ee2e`, `9d332f4`, `79de8db`, `9f1d5e2`, `f070e41`, `2c0c13b`, each
+measured on the corpora that move. **No delta is left unexplained.**
+
+Command, per build and corpus, run from the build's own worktree with a fresh data dir:
+`CODE_AUDITOR_DATA_DIR=<scratch>/ca-<build>-<corpus> npx tsx scripts/measure-corpus-counts.ts <corpus>`.
+`scripts/measure-corpus-counts.ts` is byte-identical at `v5.4.1` and `b231593`, so no
+workaround was needed for the base build; the run used a copy of that script whose counting
+logic is unchanged and which additionally dumps every advisory violation and diagnostic to
+JSON (the per-finding diff above needs it). `corpus-pins.json` is unchanged — no clone SHA moved.
+
+**Clone dirt (hhra-org, recall-protocol).** Both read-only clones under `corpus-readonly/`
+show a single dirty path, ` D .code-index/index.db` (a tracked file deleted from the
+working tree), so `assertCorpusPinned` refuses them. They were **not** repaired (read-only).
+Instead each was cloned to scratch (`git clone --no-hardlinks` from the read-only clone,
+detached at its pinned SHA — `528807e0` / `47cf2ced` — zero dirty paths, content hash
+matching the pin), and both builds measured that copy. The other five were measured in place.
+
+### Totals (5.4.1 → 5.5.0 head)
+
+| corpus | files | 5.4.1 (`0c013ae`) | head (`b231593`) | Δ |
+| --- | --- | --- | --- | --- |
+| recall-protocol | 2,094 | 4,991 | 4,947 | −44 |
+| openstatus | 3,241 | 4,738 | 4,550 | −188 |
+| hhra-org | 693 | 1,076 | 1,076 | 0 (+3 −3) |
+| blitz | 788 | 911 | 868 | −43 |
+| knex | 474 | 635 | 565 | −70 |
+| endless-guessing | 134 | 272 | 270 | −2 |
+| primer-css | 137 | 18 | 18 | 0 |
+
+Files analyzed are identical on every corpus. None of the seven corpora contains a `.lua`
+file, so the Lua commits (`9db85ba`, `4a6062a`, `b99223d`, `f386a3d`, `d932db4`, `b231593`)
+and the coverage-panel commit (`aa37185`, `coverageFormatFor`) are zero-delta on findings —
+confirmed by `2c0c13b → b231593` = 0 on knex and hhra-org and by every other corpus's delta
+being fully accounted for before `2c0c13b`.
+
+### Per-rule deltas, attributed
+
+| corpus | analyzer::rule | 5.4.1 | head | Δ | cause |
+| --- | --- | --- | --- | --- | --- |
+| recall-protocol | dry::duplicate-string-literal | 289 | 270 | −19 | `a34e0d4` |
+| recall-protocol | data-access::loop-query | 178 | 160 | −18 | `9266dc1` −13; `8a14f0e` −6 +1 |
+| recall-protocol | dependency-graph::orphaned-nodes | 21 | 14 | −7 | `ef713d5` −12; `6305d25` +5 |
+| openstatus | dependency-graph::orphaned-nodes | 138 | 25 | −113 | `ef713d5` −134; `6305d25` +21 |
+| openstatus | dry::duplicate-string-literal | 499 | 424 | −75 | `a34e0d4` |
+| hhra-org | dependency-graph::orphaned-nodes | 4 | 2 | −2 | `ef713d5` −4; `6305d25` +2 |
+| hhra-org | dry::duplicate-string-literal | 126 | 125 | −1 | `a34e0d4` |
+| hhra-org | schema-code::table-naming-convention | 12 | 14 | +2 | `9d332f4` |
+| hhra-org | cross-domain::cross-domain/read-never-written | 15 | 16 | +1 | `8956546` |
+| blitz | dependency-graph::orphaned-nodes | 33 | 0 | −33 | `ef713d5` |
+| blitz | dry::duplicate-string-literal | 49 | 39 | −10 | `a34e0d4` |
+| knex | dry::duplicate-string-literal | 517 | 449 | −68 | `a34e0d4` |
+| knex | dependency-graph::orphaned-nodes | 2 | 0 | −2 | `ef713d5` |
+| knex | solid::solid/open-closed | 11 | 10 | −1 | `c86e975` |
+| knex | schema-code::table-naming-convention | 6 | 7 | +1 | `999d375` −2; `9f1d5e2` +3 |
+| endless-guessing | dry::duplicate-string-literal | 54 | 52 | −2 | `a34e0d4` |
+
+Sum check: recall −19 −18 −7 = −44; openstatus −113 −75 = −188; hhra −2 −1 +2 +1 = 0;
+blitz −33 −10 = −43; knex −68 −2 −1 +1 = −70; endless −2. Every other rule on every corpus
+is identical between the two builds.
+
+### The causes
+
+1. **`a34e0d4` — `duplicate-string-literal` skips a test assertion's expected value**
+   (recall −19, openstatus −75, knex −68, blitz −10, endless −2, hhra −1; −175 total).
+   Bisect: `v5.4.1 → a34e0d4` reproduces each corpus's full `duplicate-string-literal` delta
+   and nothing else (the three commits before it, `85a0fa4` / `b8353cd` / `ab665ff`, only
+   change scoped runs). Findings disappear when ≤2 non-assertion occurrences remain, and
+   survivors drop their count (knex `'two@example.com'` 14→12, `'table context'` 10→3; recall
+   `"chain gun"` 9→4 and re-anchors from line 101 to 121; knex postgres `create type` re-anchors
+   1509→1545 as the asserted first occurrence is dropped). Samples: endless
+   `expect(raw).toContain('Max-Age=0')` ×3, knex `'Defined query timeout of 200ms…'` in
+   `expect(...).to.equal`, blitz `"error from plugin1"` in `plugin.test.ts`. Precision fix.
+
+2. **`ef713d5` + `6305d25` — `orphaned-nodes` is inbound-only, and every value-position
+   identifier counts as a reference** (recall −7, openstatus −113, blitz −33, hhra −2,
+   knex −2). Bisect: the whole movement lands in `fc4ead6 → 9c676a9` (`c86e975`, `5f015e5`,
+   `6305d25`, `ef713d5`, `b7c8c0a`, `9c676a9`), with no orphan change at `64041cf` or
+   `fc4ead6`. The two commits pull in opposite directions; separated by finding:
+   - **Removed (`ef713d5`, value-position references) — 4 + 134 + 33 + 12 + 2 = 185.**
+     Functions live only through `export { X }`, `export default X`, `module.exports = X`
+     or a value position: openstatus/hhra/recall shadcn re-export lists (`AlertDialog*`,
+     `Card*`, `Table*`, `Select`, `Tooltip*`, `Sheet*`, `Collapsible`, `CommandDialog`), all
+     33 blitz page/layout/seed defaults (`LoginPage`, `Layout`, `RootErrorFallback`, `seed`,
+     `Home`, `PageWith*`), knex `BlobHelper` (`oracledb/utils.js`) and `build`
+     (`schema/compiler.js`).
+   - **Added (`6305d25`, inbound-only) — recall +5, openstatus +21, hhra +2.** An uncalled
+     function that itself calls others is now an orphan. recall: `getOrCreateSource`,
+     `callResearch`, `parseListCell`, `buildMenuBlock`, `cloneHref` — all verified uncalled
+     (grep finds only the declaration); hhra: `createActivityHandler` / `createStatsHandler`
+     (DI factories declared but never invoked); openstatus: `history()` in
+     `tinybird/src/audit-log/examples.ts` (its only call is commented out) **plus 20 Go
+     runtime entry points** — `main` in 4 `cmd/…/main.go` / `railway-proxy/main.go` and the
+     protobuf-generated `init` in 16 `*.pb.go` files. See *Open item* below.
+   - Net: openstatus −134 +21 = −113; recall −12 +5 = −7; hhra −4 +2 = −2.
+
+3. **`c86e975` — open-closed exempts caught-value `instanceof` narrowing** (knex −1).
+   `Client` (`lib/client.js:53`): its only user-defined-type `instanceof` is
+   `catch (error) { … if (error instanceof TimeoutError) … }` (line 492). Bisect window
+   `fc4ead6 → 9c676a9`; the class is not on line 1, so `5f015e5` (line-1 class node) does
+   not apply. Precision fix.
+
+4. **`9266dc1` — a Map field and a `DurableObjectNamespace` are not DB handles**
+   (recall loop-query −13). Bisect: `9c676a9 → 9266dc1` −13 (the intervening `6c03281`
+   changes scoped runs only). The R3 handle credit is now scoped to the proven member path,
+   so `env.WF.create(...)` (`discovery-drain.ts:749/798`, `generation-gap-drain.ts`),
+   `env.UPLOADS.list(...)` (`backup-workflow.ts:267/282`) and Map lookups
+   (`memoization.ts:63`, `strategist-tools.ts:933`) inside loops are no longer "DB queries
+   inside a loop". Precision fix.
+
+5. **`8a14f0e` — the rows a DB wrapper returns are not a DB handle** (recall loop-query
+   −6 +1 = −5). Bisect: `999d375 → 8a14f0e` (single commit). Removed: calls on a wrapper's
+   result rows — `strategies.slice(...)` (`lookup-heroes.ts:24`), `builds.slice(...)`
+   (`delete-legacy-ungrounded-builds.ts:65`), `sourceMeta.get(...)` (`duo-articles.ts:609`),
+   `assetMap.get(...)` (`fan-creations/index.ts:213`), `promote-prose-powers.ts:74`,
+   `duo-articles.ts:454`. The +1 is a re-anchor, not a new site: `groom-strategies.ts` loop
+   at 191 was reported on `groom(...)` (line 196) and is now reported on the real
+   `d1Execute(UPDATE hero_strategies …)` at line 204.
+
+6. **`999d375` — a bind value / chained call carries no SQL position** (knex
+   table-naming −2). Bisect: `816ca41 → 999d375` (the only other commit, `e286f64`, is
+   test-only). Removed: `Table name 'users  table'` at `test/unit/schema-builder/{better-sqlite3,sqlite3}.js`
+   — knex's own DDL-parser unit tests (`compileCreateTable(parseCreateTable(sql), wrap)` over a
+   literal `CREATE TABLE "users  table" …`), parser input rather than a query. The same
+   commit also removes the `cannot-fire` diagnostic at the neighbouring test (line 4168).
+
+7. **`9f1d5e2` — a concatenation of literal SQL at a handle call is read** (knex
+   table-naming +3). Bisect: `79de8db → 9f1d5e2` (single commit). Added: `Table name 'TEST'`
+   at `test/integration2/schema/misc.spec.js:2162/2171/2177`, each a `'CREATE TABLE "TEST" (…' + '…'`
+   concatenation that was previously dropped and is now read. See *Open item*.
+
+8. **`9d332f4` — a local-constant lookup reads the binding its use sees** (hhra
+   table-naming +2). Bisect: `8956546 → 9d332f4` +2, `8956546 → 781ee2e` 0 (between them only
+   `c1d12d5` docs and `e9698a7` test). `fifra-inadvertent.ts` declares `const query` twice in
+   nested scopes; the call at line 635 now resolves to the binding it actually sees, whose SQL
+   reads `"PDP DRI Data"."Commodity_Ref"` (outer `FROM` and `NOT IN` subquery). Real finding —
+   the table name is PascalCase.
+
+9. **`8956546` — a constant bound to a conditional of literal SQL is read** (hhra
+   read-never-written +1). Bisect: `8a14f0e → dc923cc` 0, `dc923cc → 8956546` +1 (between them
+   only `289e6c0`, test-only). `compliance-enhanced-cached.ts:634` binds its query to
+   a template-literal ternary (`cond ? <SELECT … FROM compliance_residue_summary_cache …> : <SELECT …>`); both
+   branches are now read, surfacing `compliance_residue_summary_cache` as read with no writer
+   in app code (it is populated by `database/scripts/unified-precalculation.sql` through a
+   `compliance_residue_summary_cache_temp` swap, which the lifecycle view does not follow).
+   Previously the whole ternary was unread.
+
+Commits with **zero finding delta on all seven corpora**: the scoped-run fixes (`85a0fa4`,
+`b8353cd`, `ab665ff`, `6c03281`), index-path fixes (`7ef765d`, `f73c846`), dead-helper
+removals (`09498d7`, `7470949`, `9c676a9`), `5f015e5` (no corpus has a line-1 class with a
+later type switch), `64041cf`, `fc4ead6`, `816ca41`, `1c140fa`, `48147a4`, `dc923cc`,
+`781ee2e`, `cfb6afb`, `79de8db`, `842a809`, `f070e41`, `2c0c13b`, `28c2645`, every Lua
+commit, `aa37185`, and the test/docs-only commits. The schema commits among them move
+**coverage diagnostics** only (below).
+
+### Coverage diagnostics (not findings)
+
+| corpus | `cannot-fire` | `unresolved-query` |
+| --- | --- | --- |
+| recall-protocol | 5,344 → 198 | 1,880 → 25 |
+| openstatus | 15,314 → 7,382 | 4,383 → 28 |
+| hhra-org | 2,340 → 219 | 694 → 270 |
+| blitz | 1,326 → 279 | 352 → 0 |
+| knex | 14,353 → 632 | 1,509 → 82 |
+| endless-guessing | 381 → 178 | 120 → 8 |
+| primer-css | 18 → 0 | 3 → 0 |
+
+All other diagnostic kinds (`unresolved-dynamic-import`, `manifest-stale`,
+`undefined-class-*`) are unchanged. On the bisected corpora the drop is stepwise: `cannot-fire`
+falls almost entirely at `64041cf` (a string argument is SQL evidence only when it parses or is
+keyword-led — recall 5,344→176, knex 14,353→703); `unresolved-query` falls at `fc4ead6`
+(identifier argument is not DB-call evidence — recall 1,880→1,236, knex 1,509→523), `9266dc1`
+(recall →1,207), `816ca41` (bare wrapper call — recall →817), the `999d375`/`8a14f0e` bind-value
+and wrapper-rows fixes (recall →45, knex →85), with small residual moves from `8956546` onward
+(`cannot-fire` recall 176→198, knex 631→632, as conditional and concatenated SQL is now read
+and some of it fails to parse). primer-css's 18 `cannot-fire` were `.has()` / `.replace()` /
+`.endsWith()` string calls and undetermined-dialect parse failures on non-SQL strings — gone
+under `64041cf`.
+
+### Open item — `orphaned-nodes` on Go entry points (surfaced by `6305d25`)
+
+openstatus gains 20 `orphaned-nodes` findings on Go `func main()` (4) and protobuf-generated
+`func init()` (16). Both are invoked by the Go runtime, never by user code; before `6305d25`
+they were masked because they have outgoing calls. They are **attributed** (inbound-only
+orphan-ness, no Go runtime-entry exemption) but they are false positives, not real orphans.
+Not fixed in this ledger — flagged for a follow-up (exempt `main` in `package main` and every
+`init`). Similarly, the knex `'TEST'` +3 (cause 7) sits inside `expect(...).to.equal(...)`
+assertion strings in a test file; the SQL is read correctly, but the "table" is an expected
+DDL string, not a table the project queries.
+
+### Fresh per-corpus counts (head `b231593`)
+
+primer-css is byte-identical to 5.4.1 (18 findings) and is not re-listed.
+
+**recall-protocol — 4,947 advisory findings (2,094 files)**
+
+| analyzer::rule | count |
+| --- | --- |
+| documentation::parameter-documentation | 1014 |
+| styles::styles/off-scale | 759 |
+| documentation::function-documentation | 699 |
+| documentation::return-documentation | 545 |
+| styles::styles/token-bypass | 442 |
+| dry::duplicate-string-literal | 270 |
+| data-access::loop-query | 160 |
+| dependency-graph::unreferenced-module | 114 |
+| react::raw-element | 111 |
+| solid::function-length | 95 |
+| dry::dry/structural-similarity | 90 |
+| documentation::method-documentation | 80 |
+| schema-code::too-many-queries | 78 |
+| conventions::conventions/usage-pair | 60 |
+| styles::styles/mechanism-fragmentation | 52 |
+| conventions::conventions/error-handling | 51 |
+| react::performance | 33 |
+| solid::solid/method-complexity | 33 |
+| react::complexity | 29 |
+| security::command-injection-risk | 22 |
+| dry::dry/similar-expression | 21 |
+| styles::styles/declaration-set-similarity | 21 |
+| schema::stale-table-reference | 17 |
+| documentation::class-documentation | 16 |
+| cross-domain::cross-domain/written-never-read | 14 |
+| dependency-graph::orphaned-nodes | 14 |
+| cross-domain::cross-domain/read-never-written | 12 |
+| react::accessibility | 12 |
+| cross-domain::cross-domain/multi-table-write | 11 |
+| solid::parameter-count | 11 |
+| conventions::conventions/naming | 10 |
+| dry::duplicate-import | 9 |
+| styles::styles/mechanism-mixing | 9 |
+| data-access::sql-injection-risk | 8 |
+| styles::styles/z-index-singleton | 7 |
+| dry::dry/duplicate | 6 |
+| conventions::conventions/import-form | 5 |
+| solid::solid/class-size | 2 |
+| solid::interface-size | 2 |
+| conventions::conventions/export-shape | 1 |
+| styles::styles/value-drift | 1 |
+| styles::styles/z-index-sprawl | 1 |
+
+**openstatus — 4,550 advisory findings (3,241 files)**
+
+| analyzer::rule | count |
+| --- | --- |
+| dry::dry/structural-similarity | 843 |
+| documentation::parameter-documentation | 835 |
+| documentation::function-documentation | 824 |
+| documentation::return-documentation | 562 |
+| dry::duplicate-string-literal | 424 |
+| react::performance | 314 |
+| documentation::method-documentation | 243 |
+| styles::styles/off-scale | 86 |
+| solid::function-length | 73 |
+| dry::duplicate-import | 63 |
+| conventions::conventions/usage-pair | 55 |
+| documentation::class-documentation | 29 |
+| dependency-graph::orphaned-nodes | 25 |
+| react::raw-element | 22 |
+| dry::dry/similar-expression | 18 |
+| go::import-organization | 18 |
+| react::complexity | 17 |
+| solid::struct-size | 17 |
+| schema-validator::missing-field | 16 |
+| react::accessibility | 11 |
+| conventions::conventions/naming | 8 |
+| schema-code::too-many-queries | 7 |
+| schema-validator::extra-field | 6 |
+| dry::dry/duplicate | 5 |
+| solid::solid/method-complexity | 5 |
+| solid::solid/single-responsibility | 4 |
+| solid::switch-size | 3 |
+| go::error-handling | 2 |
+| schema::invalid-json | 2 |
+| solid::solid/class-size | 2 |
+| solid::parameter-count | 2 |
+| styles::styles/mechanism-fragmentation | 2 |
+| conventions::conventions/import-form | 1 |
+| cross-domain::cross-domain/written-never-read | 1 |
+| data-access::sql-injection-risk | 1 |
+| go::concurrency | 1 |
+| secrets::hardcoded-secret | 1 |
+| solid::interface-size | 1 |
+| styles::styles/token-bypass | 1 |
+
+**hhra-org — 1,076 advisory findings (693 files)**
+
+| analyzer::rule | count |
+| --- | --- |
+| documentation::parameter-documentation | 239 |
+| documentation::return-documentation | 149 |
+| dry::duplicate-string-literal | 125 |
+| react::performance | 112 |
+| dependency-graph::unreferenced-module | 84 |
+| documentation::method-documentation | 69 |
+| documentation::function-documentation | 52 |
+| dry::dry/structural-similarity | 47 |
+| documentation::class-documentation | 39 |
+| solid::function-length | 32 |
+| schema-code::too-many-queries | 25 |
+| cross-domain::cross-domain/read-never-written | 16 |
+| schema-code::table-naming-convention | 14 |
+| data-access::sql-injection-risk | 13 |
+| data-access::loop-query | 13 |
+| dry::duplicate-import | 11 |
+| conventions::conventions/naming | 6 |
+| react::complexity | 6 |
+| solid::solid/method-complexity | 6 |
+| conventions::conventions/usage-pair | 5 |
+| dry::dry/similar-expression | 5 |
+| cross-domain::cross-domain/written-never-read | 3 |
+| dependency-graph::orphaned-nodes | 2 |
+| react::accessibility | 1 |
+| schema::invalid-json | 1 |
+| schema::dynamic-sql-construction | 1 |
+
+**blitz — 868 advisory findings (788 files)**
+
+| analyzer::rule | count |
+| --- | --- |
+| documentation::function-documentation | 263 |
+| documentation::method-documentation | 161 |
+| styles::styles/declaration-set-similarity | 161 |
+| react::performance | 62 |
+| react::raw-element | 54 |
+| dry::duplicate-string-literal | 39 |
+| dry::duplicate-import | 37 |
+| documentation::class-documentation | 34 |
+| styles::styles/token-bypass | 16 |
+| dry::dry/structural-similarity | 10 |
+| schema-code::reserved-word | 7 |
+| documentation::parameter-documentation | 4 |
+| documentation::return-documentation | 3 |
+| secrets::hardcoded-secret | 3 |
+| solid::function-length | 3 |
+| conventions::conventions/naming | 2 |
+| data-access::loop-query | 2 |
+| styles::styles/undefined-class | 2 |
+| conventions::conventions/export-shape | 1 |
+| dependency-graph::circular-dependency | 1 |
+| schema-code::too-many-queries | 1 |
+| security::dynamic-require-of-project-path | 1 |
+| solid::solid/method-complexity | 1 |
+
+**knex — 565 advisory findings (474 files)**
+
+| analyzer::rule | count |
+| --- | --- |
+| dry::duplicate-string-literal | 449 |
+| dry::dry/structural-similarity | 18 |
+| data-access::hardcoded-connection | 16 |
+| solid::solid/class-size | 15 |
+| cross-domain::cross-domain/read-never-written | 14 |
+| solid::solid/open-closed | 10 |
+| solid::function-length | 9 |
+| data-access::sql-injection-risk | 7 |
+| schema-code::table-naming-convention | 7 |
+| data-access::loop-query | 6 |
+| solid::interface-size | 4 |
+| schema-code::too-many-queries | 3 |
+| schema-code::reserved-word | 2 |
+| documentation::parameter-documentation | 1 |
+| dry::dry/similar-expression | 1 |
+| dry::duplicate-import | 1 |
+| secrets::hardcoded-secret | 1 |
+| security::command-injection-risk | 1 |
+
+**endless-guessing — 270 advisory findings (134 files)**
+
+| analyzer::rule | count |
+| --- | --- |
+| documentation::parameter-documentation | 135 |
+| dry::duplicate-string-literal | 52 |
+| documentation::return-documentation | 51 |
+| documentation::function-documentation | 8 |
+| react::performance | 5 |
+| data-access::loop-query | 4 |
+| schema-code::too-many-queries | 3 |
+| cross-domain::cross-domain/multi-table-write | 2 |
+| solid::function-length | 2 |
+| solid::parameter-count | 2 |
+| conventions::conventions/error-handling | 1 |
+| dependency-graph::unreferenced-module | 1 |
+| dry::duplicate-import | 1 |
+| react::complexity | 1 |
+| schema::dynamic-sql-construction | 1 |
+| styles::styles/token-bypass | 1 |
+
