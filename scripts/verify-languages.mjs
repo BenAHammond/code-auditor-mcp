@@ -107,10 +107,11 @@ func TestProcessOrder(t *testing.T) {
 }
 `;
 
-// A Lua file (tree-sitter-lua). No phase rule reads Lua yet, so the audit-path
-// guard is the Go one inverted: the file must be *analyzed* (file accounting —
-// not skipped as an unknown extension) and must draw no finding from the
-// TypeScript-tuned analyzers. The index-path guard reads its function back under
+// A Lua file (tree-sitter-lua). The audit-path guard: the file must be *analyzed*
+// (file accounting — not skipped as an unknown extension) and may draw findings
+// only from rules that read Lua (LUA_RULES), never from the TypeScript-tuned
+// analyzers. It returns a module that nothing requires and no .toc lists, so
+// `unreferenced-module` (which reads Lua's module graph) reports it. The index-path guard reads its function back under
 // the qualified dotted name with language = 'lua'.
 const LUA_SOURCE = `local Addon = {}
 
@@ -185,7 +186,11 @@ const GO_ANALYZERS = new Set(['solid', 'go']);
 const goFindings = findingsForFile('main.go');
 const tsFindings = findingsForFile('index.ts');
 const goTestFindings = findingsForFile('sample_test.go');
+// The rules that read Lua. A finding on the .lua file from any other rule means
+// the file was routed to an analyzer tuned for another language.
+const LUA_RULES = new Set(['unreferenced-module']);
 const luaFindings = findingsForFile('addon.lua');
+const foreignLuaFindings = luaFindings.filter((f) => !LUA_RULES.has(f.rule));
 const luaAnalyzed = !Object.values(report.metadata?.fileAccounting?.reasons ?? {})
   .some((r) => (r.files ?? []).some((f) => (f.filePath ?? '').endsWith('addon.lua')));
 
@@ -302,8 +307,11 @@ if (goTestFindings.length !== 0) {
 if (!luaAnalyzed) {
   failures.push('the .lua file was dropped by file accounting — Lua has been unwired from discovery or the adapter registry.');
 }
-if (luaFindings.length !== 0) {
-  failures.push(`the .lua file produced findings (${luaFindings.map(f => f.analyzer).join(', ')}) — no rule reads Lua yet, so it is being routed to analyzers tuned for another language.`);
+if (foreignLuaFindings.length !== 0) {
+  failures.push(`the .lua file produced findings from rules that do not read Lua (${foreignLuaFindings.map(f => `${f.analyzer}/${f.rule}`).join(', ')}) — it is being routed to analyzers tuned for another language.`);
+}
+if (!luaFindings.some((f) => f.rule === 'unreferenced-module')) {
+  failures.push('the .lua module that nothing requires drew no unreferenced-module finding — Lua has been dropped from the module graph (file-imports lua producer / unreferenced-module formats).');
 }
 
 // Phase B assertions.
