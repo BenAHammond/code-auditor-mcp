@@ -316,7 +316,10 @@ export const countFileImports = countNodeTypes(['import_statement', 'import_spec
 
 /** file-imports (Lua) — count `require` calls whose argument is a literal string,
  *  off the tree. The producer's `imports` array is a deduped set, so a module
- *  required twice is a residual; a computed `require(name)` is not counted. */
+ *  required twice is a residual; a computed `require(name)` is not counted.
+ *
+ * @param file The parsed Lua file whose tree is counted.
+ * @returns The number of literal-string `require` calls in the file. */
 export function countLuaRequires(file: ParsedFile): number {
   const astFile = file as AstFile;
   return astFile.adapter.findNodes(astFile.ast, {
