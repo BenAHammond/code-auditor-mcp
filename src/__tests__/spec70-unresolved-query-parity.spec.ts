@@ -424,6 +424,23 @@ export function flow(c: boolean, parts: string[], x: number) {
     expect(actual).toBe(expected);
     expect(JSON.parse(actual)).toEqual([["(c ? 'SELECT a FROM t3' : parts.join(' '))", 5, 3]]);
   });
+  it('a handle passed to its own member is not SQL, on either side', () => {
+    const { expected, actual } = both(
+      `import Database from 'better-sqlite3';
+const db = new Database(':memory:');
+declare function run(q: unknown): unknown;
+export function flow(parts: string[]) {
+  run(db.all.bind(db));
+  run((db).get.bind(db));
+  const q = parts.join(' ');
+  db.prepare(q).all();
+}
+`,
+      'sqlite',
+    );
+    expect(actual).toBe(expected);
+    expect(JSON.parse(actual)).toEqual([['q', 8, 3]]);
+  });
   it('a parameter forwarded into a wrapper\'s SQL parameter is a pass-through, checked at the outer caller, on either side', () => {
     const { expected, actual } = both(
       `async function refused(db: { url: string }, sql: string) {

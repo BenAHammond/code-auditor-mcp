@@ -19,6 +19,7 @@ import {
   functionParameterNames,
   handleSinkParam,
   isBareCallableFunction,
+  isReceiverRootArgument,
   type ProvenanceContext,
 } from '../../provenance.js';
 import { identifyHandle, admitsDbCallSite, type HandleVerdict } from '../../handleIdentification.js';
@@ -1561,6 +1562,9 @@ function readCallSqlArgument(
   const identifier = adapter.getNodeText(identNode, sourceCode).trim();
   const location = getCallLocation(callNode);
   if (!identifier) return { sqlText: null, unresolved: null };
+  // The receiver's own root passed back to it (`db.all.bind(db)`) is the
+  // handle, not SQL: the call sends no SQL in that argument.
+  if (isReceiverRootArgument(callNode, identifier, adapter, sourceCode)) return { sqlText: null, unresolved: null };
 
   if (!adapter.resolveLocalConstant) {
     // Language has no constant-resolution capability (e.g. Go) — can't resolve.

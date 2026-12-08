@@ -1928,6 +1928,36 @@ export function isBareCallableFunction(fn: ASTNode): boolean {
 }
 
 /**
+ * True when the identifier `name`, an argument of the member call `call`, is
+ * the call's own receiver root — `db.all.bind(db)` (Function.prototype.bind on
+ * a handle method), any `h.m(h)`: that argument is the handle, not SQL. The
+ * root is the identifier the callee's member chain starts from (through
+ * parentheses, `await` and non-null assertions); a chain rooted in a call has
+ * none.
+ *
+ * @param call the call_expression node
+ * @param name the argument identifier's text
+ * @param adapter the language adapter used to read the call
+ * @param sourceCode the file source text
+ * @returns true when `name` is the receiver root
+ */
+export function isReceiverRootArgument(
+  call: ASTNode,
+  name: string,
+  adapter: LanguageAdapter,
+  sourceCode: string,
+): boolean {
+  const callee = getCallExpressionCallee(call, adapter);
+  if (!callee || (callee.type !== 'member_expression' && callee.type !== 'selector_expression')) return false;
+  let root: ASTNode | undefined = adapter.getChildren(callee)[0];
+  while (root && root.type !== 'identifier') {
+    if (root.type !== 'member_expression' && root.type !== 'selector_expression' && root.type !== 'parenthesized_expression' && root.type !== 'await_expression' && root.type !== 'non_null_expression') return false;
+    root = adapter.getChildren(root).find((c) => c.type !== '(' && c.type !== 'await');
+  }
+  return !!root && adapter.getNodeText(root, sourceCode) === name;
+}
+
+/**
  * The position among `params` of the parameter a member call sends as its SQL
  * argument — the argument `resolveQuerySql` reads: the call has no string or
  * template argument, and its first identifier argument names the parameter
@@ -1950,6 +1980,7 @@ export function handleSinkParam(
 ): number | null {
   const callee = getCallExpressionCallee(call, adapter);
   if (!callee || (callee.type !== 'member_expression' && callee.type !== 'selector_expression')) return null;
+  // A call on a call's result (`db.prepare(x).bind(p)`) is not a sink.
   let root: ASTNode | undefined = adapter.getChildren(callee)[0];
   while (root && root.type !== 'identifier') {
     if (root.type === 'call_expression') return null;
@@ -1965,9 +1996,7 @@ export function handleSinkParam(
   }
   if (!first) return null;
   const name = adapter.getNodeText(first, sourceCode);
-  // The receiver's own root passed back to it (`db.all.bind(db)`) is the handle,
-  // not SQL.
-  if (root?.type === 'identifier' && adapter.getNodeText(root, sourceCode) === name) return null;
+  if (isReceiverRootArgument(call, name, adapter, sourceCode)) return null;
   const i = params.indexOf(name);
   return i >= 0 ? i : null;
 }
