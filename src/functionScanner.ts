@@ -604,13 +604,14 @@ function locatedIn(filePath: string): string {
 }
 
 /**
- * Index-sync metadata for every named function of a Lua file, read by the same
- * extractor the audit's function-index visitor uses. A chunk with a syntax
- * error does not load, so it contributes no functions.
+ * Index-sync metadata for every function of a Lua file (anonymous ones as
+ * `<anonymous>`), read by the same extractor the audit's function-index
+ * visitor uses. A chunk with a syntax error does not load, so it contributes
+ * no functions.
  *
  * @param content - The Lua source.
  * @param filePath - The file the functions belong to.
- * @returns One metadata record per named function (none for a broken chunk).
+ * @returns One metadata record per function (none for a broken chunk).
  */
 function luaFunctionsFromSource(content: string, filePath: string): EnhancedFunctionMetadata[] {
   const ast = parseFile(filePath, content);
@@ -623,7 +624,7 @@ function luaFunctionsFromSource(content: string, filePath: string): EnhancedFunc
 }
 
 function luaFunctionMetadata(ast: AST, filePath: string): EnhancedFunctionMetadata[] {
-  return collectLuaFunctions(getRawNode(ast.root)).map((fn) => ({
+  return collectLuaFunctions(getRawNode(ast.root), { anonymous: true }).map((fn) => ({
     name: fn.name,
     filePath,
     lineNumber: fn.location.start.line,

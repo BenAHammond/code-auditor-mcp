@@ -38,6 +38,13 @@ const TEST_CONVENTIONS: Record<string, TestConvention> = {
     filePatterns: [/_test\.go$/i],
     functionPatterns: [/^Test/, /^Benchmark/, /^Example/, /^Fuzz/],
   },
+  lua: {
+    // busted, the Lua test runner (and luacheck's `+busted` std), runs
+    // `*_spec.lua` files and by convention keeps them, with their support
+    // files, under `spec/`.
+    filePatterns: [/_spec\.lua$/i, /(^|\/)spec\/.*\.lua$/i],
+    functionPatterns: [],
+  },
   // python: { filePatterns: [/^test_.*\.py$/i, /.*_test\.py$/i], functionPatterns: [/^test_/] },
   // rust:   { filePatterns: [], functionPatterns: [] }, // #[cfg(test)] is module-scoped, not name-scoped
 };

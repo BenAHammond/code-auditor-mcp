@@ -19,8 +19,10 @@
  *   | `local T = { k = function() end }`   | `T.k`        |
  *
  * Anonymous functions (callbacks passed as arguments, e.g.
- * `frame:SetScript("OnEvent", function … end)`) carry no storage name and are
- * not returned here.
+ * `frame:SetScript("OnEvent", function … end)`) carry no storage name. They are
+ * returned only on request (`{ anonymous: true }`), named `<anonymous>` — the
+ * name the TypeScript and Go adapters give one — because a callback is still a
+ * function whose complexity and size are read (luacheck reports them too).
  */
 
 import type { Node as TreeSitterNode } from 'web-tree-sitter';
@@ -35,6 +37,8 @@ export interface LuaFunctionEntry {
   receiver?: string;
   /** True for the colon form `function M:f()` (implicit `self`). */
   isMethod: boolean;
+  /** True for a function with no storage name (`<anonymous>`), e.g. a callback. */
+  isAnonymous: boolean;
   /** True for `local function f` / `local f = function`. Non-local functions
    *  are reachable from outside the chunk (globals or table fields), which is
    *  what "exported" means for Lua. */
@@ -256,9 +260,21 @@ const DECISION_TYPES = new Set([
 ]);
 
 /**
- * Cyclomatic complexity of one function: 1 + its decision points (`if`,
- * `elseif`, `while`, `repeat`, `for`, and each short-circuit `and`/`or`).
+ * Cyclomatic complexity of one function, as luacheck 1.2 (`--max-cyclomatic-
+ * complexity`, warning 561) defines it — luacheck is the Lua ecosystem's
+ * reference reading, so a developer sees the number their linter shows:
+ *
+ *   1 + each `if`/`elseif` condition, `while`, `repeat`, numeric and generic
+ *   `for`, + each `and`/`or` operator in the function's own expressions.
+ *
  * Nested function bodies are their own functions and are not counted here.
+ * Two consequences of luacheck's implementation (stages/detect_cyclomatic_
+ * complexity.lua over stages/linearize.lua) are followed on purpose:
+ *
+ *   - an `and`/`or` in an assignment's left-hand side (`t[a and b] = v`) is not
+ *     counted — luacheck reads only the right-hand side of a `Set` item;
+ *   - an `if`/loop nested inside a `do … end` block is not counted — luacheck's
+ *     statement walk has no `Do` arm — while `and`/`or` inside it still are.
  *
  * @param fn - A `function_declaration` or `function_definition` node.
  * @returns The function's cyclomatic complexity (>= 1).
@@ -267,16 +283,20 @@ export function luaComplexity(fn: TreeSitterNode): number {
   let count = 1;
   const body = fn.childForFieldName('body');
   if (!body) return count;
-  const visit = (n: TreeSitterNode): void => {
+  const visit = (n: TreeSitterNode, statementsCount: boolean): void => {
     if (n.type === 'function_definition' || n.type === 'function_declaration') return;
-    if (DECISION_TYPES.has(n.type)) count++;
+    const counting = statementsCount && n.type !== 'do_statement';
+    if (counting && DECISION_TYPES.has(n.type)) count++;
     else if (n.type === 'binary_expression') {
       const op = n.childForFieldName('operator')?.type;
       if (op === 'and' || op === 'or') count++;
     }
-    for (const c of n.namedChildren) visit(c);
+    for (const c of n.namedChildren) {
+      if (n.type === 'assignment_statement' && c.type === 'variable_list') continue;
+      visit(c, counting);
+    }
   };
-  visit(body);
+  visit(body, true);
   return count;
 }
 
@@ -295,6 +315,7 @@ function entry(name: string, fn: TreeSitterNode, anchor: TreeSitterNode, isLocal
   return {
     name,
     ...splitReceiver(name),
+    isAnonymous: false,
     isLocal,
     location: toSourceLocation(fn),
     parameters: parametersOf(fn),
@@ -350,15 +371,43 @@ function assignmentParts(stmt: TreeSitterNode): { targets: TreeSitterNode | null
   return { targets, values };
 }
 
+/** The name an anonymous function is indexed and reported under. */
+export const LUA_ANONYMOUS = '<anonymous>';
+
+/** An anonymous function: no storage name, so no receiver, no doc, not exported. */
+function anonymousEntry(fn: TreeSitterNode): LuaFunctionEntry {
+  return {
+    name: LUA_ANONYMOUS,
+    isMethod: false,
+    isAnonymous: true,
+    isLocal: true,
+    location: toSourceLocation(fn),
+    parameters: parametersOf(fn),
+    documentation: null,
+    docTags: [],
+    complexity: luaComplexity(fn),
+    body: fn.text,
+    node: fn,
+  };
+}
+
 /**
- * Every named Lua function in a tree, in source order, at any nesting depth.
+ * Every named Lua function in a tree, in source order, at any nesting depth —
+ * and, with `anonymous: true`, every anonymous one too (as `<anonymous>`), so
+ * the result is every function the chunk defines.
  *
  * @param root - The tree's root (`chunk`) node.
- * @returns One entry per named function.
+ * @param options - `anonymous`: also return functions with no storage name.
+ * @returns One entry per named function (per function, with `anonymous`).
  */
-export function collectLuaFunctions(root: TreeSitterNode): LuaFunctionEntry[] {
+export function collectLuaFunctions(root: TreeSitterNode, options: { anonymous?: boolean } = {}): LuaFunctionEntry[] {
   const out: LuaFunctionEntry[] = [];
+  const named = new Set<number>();
   const visit = (n: TreeSitterNode): void => {
+    if (options.anonymous && n.type === 'function_definition' && !named.has(n.startIndex)) {
+      out.push(anonymousEntry(n));
+    }
+    const before = out.length;
     if (n.type === 'function_declaration') {
       const name = luaVariablePath(n.childForFieldName('name'));
       if (name) out.push(entry(name, n, n, startsWithLocal(n)));
@@ -373,6 +422,8 @@ export function collectLuaFunctions(root: TreeSitterNode): LuaFunctionEntry[] {
       const { targets, values } = assignmentParts(n);
       collectAssigned(targets, values, n, false, out);
     }
+    // A function this statement named is not anonymous when the walk reaches it.
+    for (let i = before; i < out.length; i++) named.add(out[i].node.startIndex);
     for (const c of n.namedChildren) visit(c);
   };
   visit(root);

@@ -74,6 +74,7 @@ import {
   countBatchFunctions,
   countGoImports,
   countGoFunctions,
+  countLuaFunctions,
   countGoSwitches,
   countTypeDeclarations,
   countGoPackageBindings,
@@ -129,6 +130,7 @@ import { replayDdlDeclarations } from '../analyzers/universal/schema/migrations.
 import { extractFileImports } from './fileImports.js';
 import { extractTypeDeclarations } from './typeDeclarations.js';
 import { extractGoFunctions } from './goFunctions.js';
+import { extractLuaFunctions } from './luaFunctions.js';
 import { extractGoSwitches } from './goSwitches.js';
 import { extractGoImports } from './goImports.js';
 import { extractGoPackageBindings } from './goPackageBindings.js';
@@ -212,6 +214,7 @@ const fileImportsProcess = (file: ParsedFile): FactFragment<'file-imports'> =>
   [extractFileImports((file as AstFile).ast, file.file, file.source, getLanguageFromPath(file.file))];
 const typeDeclarationsProcess = (file: ParsedFile): FactFragment<'type-declarations'> => extractTypeDeclarations(file as AstFile);
 const goFunctionsProcess = (file: ParsedFile): FactFragment<'go-functions'> => extractGoFunctions(file as AstFile);
+const luaFunctionsProcess = (file: ParsedFile): FactFragment<'lua-functions'> => extractLuaFunctions(file as AstFile);
 const goSwitchesProcess = (file: ParsedFile): FactFragment<'go-switches'> => extractGoSwitches(file as AstFile);
 const goImportsProcess = (file: ParsedFile): FactFragment<'imports'> => extractGoImports(file as AstFile);
 const goPackageBindingsProcess = (file: ParsedFile): FactFragment<'go-package-bindings'> => extractGoPackageBindings(file as AstFile);
@@ -434,6 +437,11 @@ export const PRODUCERS = {
   // `switch-size` reads `go-switches`.
   'go-functions': {
     go: fileProducer('go-functions', 'go', goFunctionsProcess, countOracle(countGoFunctions)),
+  },
+  // The Lua function readings: `solid/method-complexity` and `function-length`
+  // read them alongside `file-symbols`.
+  'lua-functions': {
+    lua: fileProducer('lua-functions', 'lua', luaFunctionsProcess, countOracle(countLuaFunctions)),
   },
   'go-switches': {
     go: fileProducer('go-switches', 'go', goSwitchesProcess, countOracle(countGoSwitches)),
@@ -1145,6 +1153,7 @@ export const FACT_KINDS = {
   'reachability': true,
   'type-declarations': true,
   'go-functions': true,
+  'lua-functions': true,
   'go-package-bindings': true,
   'within-file-provenance': true,
   'receiver-activity': true,

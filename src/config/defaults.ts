@@ -17,7 +17,11 @@ export function getDefaultConfig(): AuditConfig {
     // list, which silently dropped them before the style indexer could read
     // them. A `.svelte`/`.astro`/`.vue` file in a project was therefore never
     // style-indexed — Svelte support that never saw real input.
-    includePaths: ['**/*.ts', '**/*.tsx', '**/*.js', '**/*.jsx', '**/*.mts', '**/*.cts', '**/*.mjs', '**/*.cjs', '**/*.go', '**/*.css', '**/*.scss', '**/*.svelte', '**/*.astro', '**/*.vue', '**/*.sql', '**/*.prisma'],
+    //
+    // `.lua` likewise: discovery knows it (LUA_EXTENSIONS), but without it here
+    // any project that has a `.codeauditor.json` (which starts from these
+    // defaults) dropped every Lua file before analysis.
+    includePaths: ['**/*.ts', '**/*.tsx', '**/*.js', '**/*.jsx', '**/*.mts', '**/*.cts', '**/*.mjs', '**/*.cjs', '**/*.go', '**/*.lua', '**/*.css', '**/*.scss', '**/*.svelte', '**/*.astro', '**/*.vue', '**/*.sql', '**/*.prisma'],
     excludePaths: [
       '**/node_modules/**',
       '**/.next/**',

@@ -420,8 +420,10 @@ function collectImportExportFacts(opts: {
 
 /**
  * The `functions` index rows for one Lua file: a clear-by-file followed by one
- * row per named function from {@link collectLuaFunctions}, under its qualified
- * name (`Store.merge`, `Frame:OnShow`) with its `---` doc as the documentation.
+ * row per function from {@link collectLuaFunctions}, under its qualified name
+ * (`Store.merge`, `Frame:OnShow`) with its `---` doc as the documentation.
+ * Anonymous functions (callbacks) are rows too, as `<anonymous>`, so
+ * `complexity:>N` search finds every function luacheck measures.
  *
  * @param ast - The file's parsed Lua AST.
  * @param filePath - The file path the rows are keyed on.
@@ -432,7 +434,7 @@ export function luaFunctionIndexFacts(ast: AST, filePath: string, sourceCode: st
   const facts: IndexFactsEntry[] = [{ table: 'functions', data: { _action: 'clear-by-file', file_path: filePath } }];
   const fileHash = computeContentHash(sourceCode);
   const now = new Date().toISOString();
-  for (const fn of collectLuaFunctions(getRawNode(ast.root))) {
+  for (const fn of collectLuaFunctions(getRawNode(ast.root), { anonymous: true })) {
     const line = fn.location.start.line;
     facts.push({
       table: 'functions',

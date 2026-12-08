@@ -93,6 +93,7 @@ export interface FactShapes {
   'reachability': ReachabilityFact;
   'type-declarations': TypeDeclarationsFact[];
   'go-functions': GoFunctionFact[];
+  'lua-functions': LuaFunctionFact[];
   'go-switches': GoSwitchFact[];
   'error-bindings': ErrorBindingsFact[];
   'concurrency-primitives': ConcurrencyPrimitivesFact[];
@@ -128,10 +129,11 @@ export type FactKind = Exclude<keyof FactShapes, 'ast'>;
  * only — the whole file *is* DDL, unlike code where DDL is embedded in string/
  * template literals.
  *
- * `'lua'` is a parsed format (tree-sitter-lua) that no producer supplies yet:
- * Lua files are indexed by the `function-index` visitor, and naming the format
- * keeps `formatFor` from defaulting a `.lua` path to `typescript` — which would
- * mark TypeScript present in a pure-Lua tree and let every TypeScript rule read
+ * `'lua'` is a parsed format (tree-sitter-lua). Lua files are indexed by the
+ * `function-index` visitor and supply the `lua-functions` fact (read by
+ * `solid/method-complexity` and `function-length`). Naming the format keeps
+ * `formatFor` from defaulting a `.lua` path to `typescript` — which would mark
+ * TypeScript present in a pure-Lua tree and let every TypeScript rule read
  * "clean" over code it never saw. A rule that reads Lua adds `'lua'` to its
  * `needs.formats` and a producer keyed `lua`.
  *
@@ -1570,6 +1572,23 @@ export type TypeDeclarationsFact =
   | { kind: 'interface'; file: string; name: string; line: number; methodCount: number };
 
 /**
+ * One Lua function's size and complexity readings, as the `lua-functions`
+ * producer projects them from `luaSyntax.collectLuaFunctions` (anonymous
+ * functions included, named `<anonymous>`). `complexity` is luacheck's
+ * cyclomatic complexity (see `luaComplexity`); `lineCount` spans the function's
+ * node, first line to last. `line`/`column` are 1-based.
+ */
+export type LuaFunctionFact = {
+  file: string;
+  name: string;
+  line: number;
+  column: number;
+  complexity: number;
+  lineCount: number;
+  parameterCount: number;
+};
+
+/**
  * One Go function/method's size + behaviour metrics, as the `go-functions`
  * producer projects it (§9). The serializable projection of the Go binary's
  * `Function` extract for the two rules that read it:
@@ -2267,6 +2286,7 @@ export interface SupplyingFormats {
   'file-imports': 'typescript' | 'tsx' | 'javascript' | 'go';
   'type-declarations': 'go';
   'go-functions': 'go';
+  'lua-functions': 'lua';
   'go-switches': 'go';
   'error-bindings': 'go';
   'concurrency-primitives': 'go';

@@ -79,6 +79,17 @@ const FIXTURES: Record<Format, Fixture> = {
       '',
     ].join('\n'),
   },
+  lua: {
+    path: '/fixture/sample.lua',
+    source: [
+      'local M = {}',
+      'function M.add(a, b)',
+      '  return a + b',
+      'end',
+      'return M',
+      '',
+    ].join('\n'),
+  },
   css: {
     path: '/fixture/sample.css',
     source: ['.button { color: red; }', ''].join('\n'),
@@ -158,6 +169,7 @@ function formatFor(path: string): Format {
   if (path.endsWith('.tsx')) return 'tsx';
   if (path.endsWith('.js')) return 'javascript';
   if (path.endsWith('.go')) return 'go';
+  if (path.endsWith('.lua')) return 'lua';
   if (path.endsWith('.css')) return 'css';
   if (path.endsWith('.scss')) return 'scss';
   if (path.endsWith('.json')) return 'json';

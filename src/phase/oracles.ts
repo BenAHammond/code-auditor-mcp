@@ -327,6 +327,11 @@ export const countGoImports = goNodeCount(['import_spec']);
 export const countGoFunctions = goNodeCount(['function_declaration', 'method_declaration']);
 
 /** go-switches — count Go switch statements, exempting `*_test.go`. */
+/** lua-functions — count Lua `function_declaration` + `function_definition`
+ *  nodes: every function the chunk defines, named or anonymous, which is
+ *  exactly the set the producer emits. */
+export const countLuaFunctions = countNodeTypes(['function_declaration', 'function_definition']);
+
 export const countGoSwitches = goNodeCount(['expression_switch_statement', 'type_switch_statement']);
 
 /** type-declarations — count Go `type_spec` nodes (one per declared struct /

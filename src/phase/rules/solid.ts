@@ -31,11 +31,13 @@ import type {
   ThresholdValues,
   GoFunctionFact,
   GoSwitchFact,
+  LuaFunctionFact,
   AnalysisContext,
   ResolutionClass,
 } from '../types.js';
 import type { Severity, Resolution } from '../../types.js';
 import { RULE_REGISTRY } from '../../analyzers/ruleRegistry.js';
+import { isTestFile as isLanguageTestFile } from '../../languages/testConventions.js';
 
 /** The shared declaration for every TS SOLID rule in this slice. */
 function qualifiedMethod(clsName: string, methodName: string): string {
@@ -45,6 +47,14 @@ function qualifiedMethod(clsName: string, methodName: string): string {
 type SolidNeeds = {
   readonly formats: readonly ['typescript', 'tsx', 'javascript'];
   readonly facts: readonly ['file-symbols'];
+};
+
+/** The function-metric rules that read Lua too: `solid/method-complexity` and
+ *  `function-length` threshold the `lua-functions` readings alongside the TS
+ *  `file-symbols` (the `interface-size` two-arm precedent). */
+type SolidLuaNeeds = {
+  readonly formats: readonly ['typescript', 'tsx', 'javascript', 'lua'];
+  readonly facts: readonly ['file-symbols', 'lua-functions'];
 };
 
 /** The Go-only SOLID size rules read the `type-declarations` fact (§9). */
@@ -146,19 +156,35 @@ function collectFunctionLikes(symbols: FileSymbols[]): FunctionLike[] {
   return out;
 }
 
+/** The `lua-functions` readings as function-likes, test files dropped like the
+ *  TS symbols (`skipTestFiles`) under Lua's own test convention (busted's
+ *  `*_spec.lua` / `spec/`). A rule context without the fact (the TS-only
+ *  `parameter-count`) reads none. Lua has no parameter types or concern groups
+ *  to carry, so those fields are empty. */
+function luaFunctionLikes(facts: object, thresholds: ThresholdValues): FunctionLike[] {
+  const lua = (facts as { 'lua-functions'?: readonly LuaFunctionFact[] })['lua-functions'] ?? [];
+  return lua
+    .filter((f) => !thresholds['skipTestFiles'] || !isLanguageTestFile('lua', f.file))
+    .map((f) => ({ ...f, parameterNames: [], concernGroups: [] }));
+}
+
 /** The function-likes exceeding a numeric threshold, with the resolved max.
  *  `function-length` and `parameter-count` both iterate the same symbol set and
  *  compare one metric (`lineCount` / `parameterCount`) against a threshold key;
  *  only the metric, key, and message/resolution prose differ. */
 function collectOversizedFunctionLikes(
-  ctx: AnalysisContext<SolidNeeds>,
+  ctx: AnalysisContext<SolidNeeds> | AnalysisContext<SolidLuaNeeds>,
   thresholdKey: string,
   fallback: number,
   measure: (fn: FunctionLike) => number,
 ): Array<{ fn: FunctionLike; max: number }> {
   const max = num(ctx.thresholds, thresholdKey, fallback);
   const out: Array<{ fn: FunctionLike; max: number }> = [];
-  for (const fn of collectFunctionLikes(visibleSymbols(ctx.facts['file-symbols'], ctx.thresholds))) {
+  const fns = [
+    ...collectFunctionLikes(visibleSymbols(ctx.facts['file-symbols'], ctx.thresholds)),
+    ...luaFunctionLikes(ctx.facts, ctx.thresholds),
+  ];
+  for (const fn of fns) {
     if (measure(fn) <= max) continue;
     out.push({ fn, max });
   }
@@ -185,8 +211,10 @@ function finding(opts: {
  *  `RuleDefinition` scaffolding and the `analyze` body (collect oversized
  *  function-likes → `finding`) are identical, so they live here once; each rule
  *  is a `makeSizeRule({ ... })` call carrying only the varying prose. */
-function makeSizeRule(spec: {
+function makeSizeRule<N extends SolidNeeds | SolidLuaNeeds = SolidNeeds>(spec: {
   id: string;
+  /** The formats and facts the rule reads; TS `file-symbols` unless given. */
+  needs?: N;
   thresholdKey: string;
   fallback: number;
   measure: (fn: FunctionLike) => number;
@@ -197,12 +225,13 @@ function makeSizeRule(spec: {
    *  silent skip). A name is unambiguous enough here: the size rules iterate the
    *  whole corpus, so a collision would be caught in review. */
   exemptions?: Readonly<Record<string, string>>;
-}): RuleDefinition<SolidNeeds> {
+}): RuleDefinition<N> {
   const exemptions = spec.exemptions ?? {};
+  const needs = (spec.needs ?? { formats: ['typescript', 'tsx', 'javascript'], facts: ['file-symbols'] }) as N;
   return {
     id: spec.id,
     analyzer: 'solid',
-    needs: { formats: ['typescript', 'tsx', 'javascript'], facts: ['file-symbols'] },
+    needs,
     severity: 'high',
     message: META[spec.id].message,
     docs: META[spec.id].docs,
@@ -210,7 +239,7 @@ function makeSizeRule(spec: {
     thresholdRationale: META[spec.id].thresholdRationale,
     samples: META[spec.id].samples,
     analyze(ctx): Finding[] {
-      return collectOversizedFunctionLikes(ctx, spec.thresholdKey, spec.fallback, spec.measure)
+      return collectOversizedFunctionLikes(ctx as unknown as AnalysisContext<SolidNeeds>, spec.thresholdKey, spec.fallback, spec.measure)
         .filter(({ fn }) => !(fn.name in exemptions))
         .map(({ fn, max }) => finding({
           ruleId: spec.id, severity: 'high', message: spec.messageFor(fn, max),
@@ -282,10 +311,10 @@ const classSize: RuleDefinition<SolidNeeds> = {
 
 // ── solid/method-complexity ─────────────────────────────────────────────────
 
-const methodComplexity: RuleDefinition<SolidNeeds> = {
+const methodComplexity: RuleDefinition<SolidLuaNeeds> = {
   id: 'solid/method-complexity',
   analyzer: 'solid',
-  needs: { formats: ['typescript', 'tsx', 'javascript'], facts: ['file-symbols'] },
+  needs: { formats: ['typescript', 'tsx', 'javascript', 'lua'], facts: ['file-symbols', 'lua-functions'] },
   severity: 'high',
   message: META['solid/method-complexity'].message,
   docs: META['solid/method-complexity'].docs,
@@ -318,6 +347,14 @@ const methodComplexity: RuleDefinition<SolidNeeds> = {
           }
         }
       }
+    }
+    for (const f of luaFunctionLikes(ctx.facts, ctx.thresholds)) {
+      if (f.complexity <= max) continue;
+      out.push(finding({
+        ruleId: 'solid/method-complexity', severity: 'high',
+        message: `Function "${f.name}" has cyclomatic complexity ${f.complexity}, exceeding the maximum of ${max}. Consider breaking it into smaller functions.`,
+        file: f.file, line: f.line, column: f.column, symbol: symbolOf(f.name, f.line, f.column),
+      }));
     }
     return out;
   },
@@ -426,8 +463,9 @@ const singleResponsibility: RuleDefinition<SolidNeeds> = {
 
 // ── function-length ─────────────────────────────────────────────────────────
 
-const functionLength = makeSizeRule({
+const functionLength = makeSizeRule<SolidLuaNeeds>({
   id: 'function-length',
+  needs: { formats: ['typescript', 'tsx', 'javascript', 'lua'], facts: ['file-symbols', 'lua-functions'] },
   thresholdKey: 'maxLinesPerMethod',
   fallback: 200,
   measure: (fn) => fn.lineCount,
