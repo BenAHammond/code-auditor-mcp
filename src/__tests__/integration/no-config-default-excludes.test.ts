@@ -7,9 +7,14 @@
  * `code-audit print-config` reported the defaults as in effect. What the tool
  * said it would exclude and what it excluded differed.
  *
- * The fixture uses a default glob WITHOUT brace alternation (`** /build/**`,
- * which reaches a nested `build/` dir that discovery's root-anchored `build`
- * prune does not), so the assertion does not depend on brace-glob matching.
+ * The defaults must also not reverse Spec 45: `build` is root-anchored in
+ * discovery because a nested `src/pages/…/build/…` dir is a real file-router
+ * route. The default glob is therefore the root-anchored `build/` glob, not
+ * the any-depth one — a nested build route is analyzed, root `build/` is not.
+ *
+ * The glob-excluded fixture is a test file (the default `*.test.{ts,…}`
+ * glob), which only a default excludePaths glob — never discovery's dir prune —
+ * removes.
  *
  * Integration suite — loads tree-sitter WASM; run with `pnpm run test:integration`.
  */
@@ -35,14 +40,23 @@ beforeAll(async () => {
   await initParsers();
   projectRoot = await mkdtemp(join(tmpdir(), 'ca-no-config-'));
   dataDir = await mkdtemp(join(tmpdir(), 'ca-no-config-data-'));
-  await mkdir(join(projectRoot, 'src', 'pages', 'site', 'build'), { recursive: true });
+  await mkdir(join(projectRoot, 'src', 'pages', 'x', 'build'), { recursive: true });
+  await mkdir(join(projectRoot, 'build'), { recursive: true });
   await writeFile(
     join(projectRoot, 'src', 'app.ts'),
     'export function add(a: number, b: number): number {\n  return a + b;\n}\n',
   );
   await writeFile(
-    join(projectRoot, 'src', 'pages', 'site', 'build', 'route.ts'),
-    'export function route(): string {\n  return "built";\n}\n',
+    join(projectRoot, 'src', 'app.test.ts'),
+    'export function addCase(): number {\n  return 3;\n}\n',
+  );
+  await writeFile(
+    join(projectRoot, 'src', 'pages', 'x', 'build', 'page.ts'),
+    'export function page(): string {\n  return "route";\n}\n',
+  );
+  await writeFile(
+    join(projectRoot, 'build', 'out.js'),
+    'export function out() {\n  return "built";\n}\n',
   );
 });
 
@@ -52,24 +66,35 @@ afterAll(() => {
 });
 
 describe('no config file — the audit applies the defaults print-config reports', () => {
-  it('a file matching a default excludePaths glob is not analyzed, and print-config lists that glob', async () => {
+  it('a nested src/pages/x/build route is analyzed; root build/ and a default-glob test file are not', async () => {
     const result = await runAudit({ projectRoot } as any);
     const accounting = result.metadata.fileAccounting!;
-    const routeFile = join(projectRoot, 'src', 'pages', 'site', 'build', 'route.ts');
     const appFile = join(projectRoot, 'src', 'app.ts');
+    const testFile = join(projectRoot, 'src', 'app.test.ts');
+    const pageFile = join(projectRoot, 'src', 'pages', 'x', 'build', 'page.ts');
+    const outFile = join(projectRoot, 'build', 'out.js');
 
-    // Non-vacuous: the ordinary source file is analyzed.
-    expect(accounting.analyzed).toBe(1);
+    // Four files on disk. The test file is glob-pruned and root build/ is
+    // infra-pruned (below), so analyzed === 2 is exactly app.ts plus the nested
+    // build route — and the route appears under no drop reason.
+    expect(accounting.analyzed).toBe(2);
+    const allDropped = Object.values(accounting.reasons).flatMap((r) => r!.files.map((f) => f.filePath));
+    expect(allDropped).not.toContain(pageFile);
+    expect(allDropped).not.toContain(appFile);
 
-    // The nested build file is dropped by the default `**/build/**` glob.
+    // Root build/ is pruned (discovery's root-anchored rule fires first).
+    expect(accounting.infraPruned.some((p) => p.directory === 'build')).toBe(true);
+
+    // The test file is dropped by the default test-file glob.
     const pruned = accounting.reasons['directory pruned']?.files ?? [];
-    const routeEntry = pruned.find((f) => f.filePath === routeFile);
-    expect(routeEntry, `route.ts should be pruned; pruned=${JSON.stringify(pruned)}`).toBeDefined();
-    const excludingGlob = routeEntry!.rule!;
-    expect(excludingGlob).toBe(resolve(projectRoot, '**/build/**'));
-    expect(pruned.some((f) => f.filePath === appFile)).toBe(false);
+    const testEntry = pruned.find((f) => f.filePath === testFile);
+    expect(testEntry, `app.test.ts should be pruned; pruned=${JSON.stringify(pruned)}`).toBeDefined();
+    const excludingGlob = testEntry!.rule!;
+    expect(excludingGlob).toBe(resolve(projectRoot, '**/*.test.{ts,tsx,js,jsx}'));
+    expect(pruned.some((f) => f.filePath === pageFile)).toBe(false);
 
-    // print-config — run from a DIFFERENT cwd — reports the glob that excluded it.
+    // print-config — run from a DIFFERENT cwd — reports the glob that excluded it,
+    // and the root-anchored build glob rather than an any-depth one.
     const out = execFileSync(
       process.execPath,
       [join(APP_ROOT, 'node_modules', 'tsx', 'dist', 'cli.mjs'), join(APP_ROOT, 'src', 'cli.ts'),
@@ -81,5 +106,7 @@ describe('no config file — the audit applies the defaults print-config reports
     const excludeKey = printed.topLevel.find((k: { key: string }) => k.key === 'excludePaths');
     expect(excludeKey.source).toBe('default');
     expect(excludeKey.value).toContain(excludingGlob);
+    expect(excludeKey.value).toContain(resolve(projectRoot, 'build/**'));
+    expect(excludeKey.value).not.toContain(resolve(projectRoot, '**/build/**'));
   }, 60_000);
 });

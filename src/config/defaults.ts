@@ -30,11 +30,18 @@ export function getDefaultConfig(): AuditConfig {
     // is derived from discovery's own extension set: an extension discovery
     // knows can no longer be forgotten here.
     includePaths: ALL_EXTENSIONS.map((ext) => `**/*${ext}`),
+    // Directory globs agree with discovery's Spec 45 anchoring
+    // (fileDiscovery.ts DEFAULT_EXCLUDED_ANY_DEPTH_DIRS): `node_modules`,
+    // `.next`, `dist` and `coverage` are unambiguous toolchain output at any
+    // depth, so `**/`; `build` is ambiguous — a nested `src/pages/…/build/…` is a
+    // real file-router route — so it is root-anchored. Since these defaults
+    // apply to every project (not only config-file ones), an any-depth
+    // `**/build/**` here would silently undo Spec 45 for nested route dirs.
     excludePaths: [
       '**/node_modules/**',
       '**/.next/**',
       '**/dist/**',
-      '**/build/**',
+      'build/**',
       '**/coverage/**',
       '**/*.test.{ts,tsx,js,jsx}',
       '**/*.spec.{ts,tsx,js,jsx}'
@@ -88,8 +95,7 @@ export function getProjectTypeDefaults(projectType: string): Partial<AuditConfig
         includePaths: ['src/**/*.{ts,tsx,js,jsx}'],
         excludePaths: [
           ...getDefaultConfig().excludePaths!,
-          '**/public/**',
-          '**/build/**'
+          '**/public/**'
         ]
       };
     
