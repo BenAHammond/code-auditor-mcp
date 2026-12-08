@@ -43,8 +43,9 @@ import type {
   PropagationRule,
   OwnCall,
   ClassCall,
+  ForwardingCall,
 } from './tsExpressionDescriptor.js';
-import { returnsDbConstruction } from './tsExpressionDescriptor.js';
+import { returnsDbConstruction, propagateForwardedSqlParams } from './tsExpressionDescriptor.js';
 
 // ═══════════════════════════════════════════════════════════════════════════
 // Types
@@ -1668,6 +1669,15 @@ export function detectDbWrappers(
     source: 'function body performs a DB operation',
     functions: true,
   }, bindings);
+  // A wrapper forwarding its parameter into another wrapper's SQL parameter
+  // has that SQL parameter too (mirror of the extract-side arm).
+  const functionNodes = adapter.findNodes(ast, { custom: (node: ASTNode) => FUNCTION_NODE_TYPES.has(node.type) });
+  const fns: { name: string; forwards: ForwardingCall[] }[] = [];
+  for (const fn of functionNodes) {
+    const name = adapter.getNodeName(fn);
+    if (name) fns.push({ name, forwards: forwardingCalls(fn, adapter, sourceCode) });
+  }
+  propagateForwardedSqlParams(fns, dbProvenanced);
   if (options?.classes) {
     learnWrapperNames(ast, adapter, sourceCode, dbProvenanced, {
       nodeTypes: WRAPPER_CLASS_TYPES,
@@ -1921,6 +1931,52 @@ export function functionParameterNames(fn: ASTNode, adapter: LanguageAdapter, so
     names.push(target?.type === 'identifier' ? adapter.getNodeText(target, sourceCode) : null);
   }
   return names;
+}
+
+/**
+ * The bare calls anywhere in `fn`'s body — closures included — that pass one of
+ * `fn`'s own parameters as an argument: the callee's name and each argument's
+ * position among those parameters (null when it names none). A nested function
+ * that declares a parameter of the same name shadows it inside its body. The
+ * forwarding sink `propagateForwardedSqlParams` reads; the same projection serves
+ * the extract (`wrapperFunctions[].forwards`) and the legacy mirror.
+ *
+ * @param fn the function node
+ * @param adapter the language adapter used to walk the body
+ * @param sourceCode the file source text
+ * @returns the forwarding calls (empty when none)
+ */
+export function forwardingCalls(fn: ASTNode, adapter: LanguageAdapter, sourceCode: string): ForwardingCall[] {
+  const params = functionParameterNames(fn, adapter, sourceCode);
+  if (params.every((p) => p === null)) return [];
+  const out: ForwardingCall[] = [];
+  const visit = (node: ASTNode, visible: readonly (string | null)[]): void => {
+    for (const child of adapter.getChildren(node)) {
+      let inner = visible;
+      if (FUNCTION_NODE_TYPES.has(child.type)) {
+        const shadowed = new Set(functionParameterNames(child, adapter, sourceCode));
+        inner = visible.map((p) => (p !== null && shadowed.has(p) ? null : p));
+        if (inner.every((p) => p === null)) continue;
+      } else if (child.type === 'call_expression') {
+        const callee = getCallExpressionCallee(child, adapter);
+        const args = adapter.getChildren(child).find((c) => c.type === 'arguments');
+        if (callee?.type === 'identifier' && args) {
+          const paramArgs: (number | null)[] = [];
+          for (const arg of adapter.getChildren(args)) {
+            if (arg.type === '(' || arg.type === ')' || arg.type === ',' || arg.type === 'comment') continue;
+            const i = arg.type === 'identifier' ? visible.indexOf(adapter.getNodeText(arg, sourceCode)) : -1;
+            paramArgs.push(i >= 0 ? i : null);
+          }
+          if (paramArgs.some((i) => i !== null)) out.push({ callee: adapter.getNodeText(callee, sourceCode), paramArgs });
+        }
+      }
+      visit(child, inner);
+    }
+  };
+  for (const child of adapter.getChildren(fn)) {
+    if (child.type !== 'formal_parameters') visit(child, params);
+  }
+  return out;
 }
 
 /**
@@ -2629,7 +2685,7 @@ export function extractTsWithinFileProvenance(
   // ── Wrapper functions, wrapper classes, returning functions ────────────────
   // One `findNodes` pass for functions (wrappers + returning) and one for classes,
   // matching the order `detectDbWrappers` / `detectDbReturningFunctions` consume.
-  const wrapperFunctions: { name: string; ownCalls: OwnCall[]; sqlParams?: number[] }[] = [];
+  const wrapperFunctions: { name: string; ownCalls: OwnCall[]; sqlParams?: number[]; forwards?: ForwardingCall[] }[] = [];
   const returningFunctions: { name: string; returnExprs: TsExpressionDescriptor[] }[] = [];
 
   const functionNodes = adapter.findNodes(ast, {
@@ -2646,7 +2702,13 @@ export function extractTsWithinFileProvenance(
       isD1Rest: isD1RestCall(call, adapter, sourceCode),
     }));
     const sqlParams = wrapperSqlParams(fn, adapter, sourceCode);
-    wrapperFunctions.push(sqlParams.length > 0 ? { name, ownCalls, sqlParams } : { name, ownCalls });
+    const forwards = forwardingCalls(fn, adapter, sourceCode);
+    wrapperFunctions.push({
+      name,
+      ownCalls,
+      ...(sqlParams.length > 0 ? { sqlParams } : {}),
+      ...(forwards.length > 0 ? { forwards } : {}),
+    });
 
     returningFunctions.push({ name, returnExprs: describeReturnExpressions(fn, adapter, sourceCode) });
   }

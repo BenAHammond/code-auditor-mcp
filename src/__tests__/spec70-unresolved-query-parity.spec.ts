@@ -335,12 +335,33 @@ export async function flow(db: { url: string }, tables: string[], probe: string)
   await boardQuery(db, COUNT, [probe]);
   await boardQuery(db, tables.join(' UNION '));
   await boardQuery(db, RAW_SQL);
+  // \`probe\` is flow's own parameter: a pass-through, checked at flow's callers.
   await boardQuery(db, probe);
 }
 `,
       'sqlite',
     );
     expect(actual).toBe(expected);
-    expect(JSON.parse(actual)).toEqual([['RAW_SQL', 11, 9], ['probe', 12, 9], ["tables.join(' UNION ')", 10, 9]]);
+    expect(JSON.parse(actual)).toEqual([['RAW_SQL', 11, 9], ["tables.join(' UNION ')", 10, 9]]);
+  });
+  it('a parameter forwarded into a wrapper\'s SQL parameter is a pass-through, checked at the outer caller, on either side', () => {
+    const { expected, actual } = both(
+      `async function refused(db: { url: string }, sql: string) {
+  return boardQuery(db, sql);
+}
+async function boardQuery(db: { url: string }, sql: string) {
+  const res = await fetch(\`\${db.url}/d1/database/x/raw\`, { method: 'POST', body: JSON.stringify({ sql }) });
+  return res.json();
+}
+export async function flow(db: { url: string }, parts: string[]) {
+  await refused(db, 'SELECT name FROM projects');
+  await refused(db, parts.join(' UNION '));
+  return [(q: string) => boardQuery(db, q)];
+}
+`,
+      'sqlite',
+    );
+    expect(actual).toBe(expected);
+    expect(JSON.parse(actual)).toEqual([['parts.join(\' UNION \')', 10, 9], ['q', 11, 26]]);
   });
 });

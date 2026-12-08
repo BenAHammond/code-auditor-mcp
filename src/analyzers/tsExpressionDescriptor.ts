@@ -84,6 +84,15 @@ export interface OwnCall {
   readonly isD1Rest: boolean;
 }
 
+/** A bare call anywhere in a function's body (closures included) that passes one
+ *  of the function's own parameters: the callee's name, and each argument's
+ *  position among those parameters (null when it names none). What
+ *  `propagateForwardedSqlParams` reads. */
+export type ForwardingCall = {
+  readonly callee: string;
+  readonly paramArgs: readonly (number | null)[];
+};
+
 /** One `new`/call expression inside a wrapper class body (nested classes/functions excluded). */
 export type ClassCall =
   | { readonly kind: 'new'; readonly ctorName: string | null }
@@ -111,6 +120,8 @@ export interface TsWithinFileProvenanceExtract {
     readonly ownCalls: readonly OwnCall[];
     /** `wrapperSqlParams` — the parameter positions the body sends as SQL. */
     readonly sqlParams?: readonly number[];
+    /** `forwardingCalls` — bare calls passing the function's own parameters. */
+    readonly forwards?: readonly ForwardingCall[];
   }[];
   /** Wrapper-class names + their class-call projections, in `findNodes` pre-order. */
   readonly wrapperClasses: readonly { readonly name: string; readonly classCalls: readonly ClassCall[] }[];
@@ -462,6 +473,47 @@ function detectDbWrappersFromExtract(
 }
 
 /**
+ * The forwarding sink of a wrapper's SQL parameters: a function wrapper that
+ * passes its own parameter `i` as argument `j` of a bare call to a wrapper whose
+ * SQL parameters include `j` — in its body or in a closure inside it — sends `i`
+ * to the database as SQL too (`refused(ctx, sql)` → `boardQuery(ctx.db, sql)`). Grows each wrapper's
+ * `sqlParams` to a fixed point — the sets only grow and are bounded by arity, so
+ * it terminates. One function serves both provenance mirrors: `detectDbWrappers`
+ * projects the AST into the same shape the extract carries.
+ *
+ * @param fns each function's name and its forwarding calls
+ * @param provenanceMap the provenance map whose wrapper evidence is grown in place
+ * @returns true when some wrapper's positions grew
+ */
+export function propagateForwardedSqlParams(
+  fns: readonly { readonly name: string; readonly forwards?: readonly ForwardingCall[] }[],
+  provenanceMap: Map<string, ProvenanceEvidence>,
+): boolean {
+  let grew = false;
+  for (let changed = true; changed; ) {
+    changed = false;
+    for (const fn of fns) {
+      const evidence = provenanceMap.get(fn.name);
+      if (!evidence || evidence.reason !== 'wrapper') continue;
+      const positions = new Set(evidence.sqlParams ?? []);
+      const before = positions.size;
+      for (const call of fn.forwards ?? []) {
+        for (const j of provenanceMap.get(call.callee)?.sqlParams ?? []) {
+          const i = call.paramArgs[j];
+          if (i !== null && i !== undefined) positions.add(i);
+        }
+      }
+      if (positions.size > before) {
+        provenanceMap.set(fn.name, { ...evidence, sqlParams: [...positions].sort((a, b) => a - b) });
+        changed = true;
+        grew = true;
+      }
+    }
+  }
+  return grew;
+}
+
+/**
  * Mirror of `detectDbWrappers`' *function* arm over the projection — the exact
  * step `buildProvenanceContext` runs (functions only, no classes). The build-side
  * provenance the four receiver consumers read stops at function wrappers; the
@@ -493,6 +545,7 @@ export function detectDbWrapperFunctionsFromExtract(
       });
     }
   });
+  propagateForwardedSqlParams(extract.wrapperFunctions, provenanceMap);
   return provenanceMap;
 }
 

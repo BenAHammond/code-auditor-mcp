@@ -180,6 +180,19 @@ function moduleEvidence(identifier: string, source: string, exported?: Provenanc
   };
 }
 
+/** True when some name's learned SQL parameter positions differ between two
+ *  passes — a wrapper that learned a forwarded position must re-seed importers
+ *  even when no name was added. */
+function sqlParamsGrew(
+  prev: ReadonlyMap<string, ProvenanceEvidence>,
+  next: ReadonlyMap<string, ProvenanceEvidence>,
+): boolean {
+  for (const [name, evidence] of next) {
+    if ((evidence.sqlParams ?? []).join(',') !== (prev.get(name)?.sqlParams ?? []).join(',')) return true;
+  }
+  return false;
+}
+
 /** Re-derive one file's exported DB-provenanced names from the `export-symbols`
  *  fact and the file's provenance — the `exportedProvenancedNames` mirror that
  *  reads the serializable export set instead of walking the AST. */
@@ -304,7 +317,7 @@ export function computeReceiverProvenance(
       if (!exportChanged) {
         for (const n of nextExports) if (!prevExports.has(n)) { exportChanged = true; break; }
       }
-      if (next.size > prev.size || exportChanged) {
+      if (next.size > prev.size || exportChanged || sqlParamsGrew(prev, next)) {
         fileProvenance.set(file, next);
         fileExports.set(file, nextExports);
         changed = true;

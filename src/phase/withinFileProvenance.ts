@@ -104,6 +104,7 @@ export function extractWithinFileProvenance(file: AstFile): WithinFileProvenance
             name: fn.name,
             ownCalls: fn.ownCalls.map(ownCallToFact),
             ...(fn.sqlParams && fn.sqlParams.length > 0 ? { sqlParams: [...fn.sqlParams] } : {}),
+            ...(fn.forwards && fn.forwards.length > 0 ? { forwards: fn.forwards } : {}),
           })),
           wrapperClasses: extract.projection.wrapperClasses,
           returningFunctions: extract.projection.returningFunctions,

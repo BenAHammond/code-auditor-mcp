@@ -1492,7 +1492,9 @@ function readCallSqlArgument(
  * wrapper's learned positions with no AST:
  * - `lit`: a string/template literal, by its source range (parsed as SQL);
  * - `sql`: an identifier bound to a same-module string constant (its text);
- * - `param`: a parameter of an enclosing function (the SQL is its caller's);
+ * - `param`: a parameter of the named function that declares it (directly or
+ *   through a closure) — a pass-through: that function learns the position,
+ *   and its callers are checked;
  * - `expr`: anything else that cannot be read — an unresolvable identifier, a
  *   call result, a `.join(…)`, a member read — by its (compacted) text.
  * A structured, numeric, boolean or function argument is not SQL (`null`).
@@ -1516,10 +1518,17 @@ function compactArgumentText(text: string): string {
   return one.length > 80 ? `${one.slice(0, 79)}…` : one;
 }
 
-/** True when `name` is a formal parameter of a function enclosing `node`. */
-function isEnclosingParameter(node: ASTNode, name: string, adapter: LanguageAdapter, sourceCode: string): boolean {
+/**
+ * True when `name` is a parameter of the nearest enclosing function that declares
+ * it — directly or seen through a closure — and that function is named: the
+ * parameters the forwarding sink (`forwardingCalls` →
+ * `propagateForwardedSqlParams`) credits to that function, so the SQL is checked
+ * where it is called. A parameter of an anonymous callback cannot be forwarded.
+ */
+function isForwardableParameter(node: ASTNode, name: string, adapter: LanguageAdapter, sourceCode: string): boolean {
   for (let cur = node.parent; cur; cur = cur.parent) {
-    if (FUNCTION_NODE_TYPES.has(cur.type) && functionParameterNames(cur, adapter, sourceCode).includes(name)) return true;
+    if (!FUNCTION_NODE_TYPES.has(cur.type)) continue;
+    if (functionParameterNames(cur, adapter, sourceCode).includes(name)) return !!adapter.getNodeName(cur);
   }
   return false;
 }
@@ -1556,7 +1565,7 @@ function readSqlArgument(arg: ASTNode, ast: AST, adapter: LanguageAdapter, sourc
   if (NOT_SQL_ARGUMENT_TYPES.has(arg.type)) return null;
   const text = adapter.getNodeText(arg, sourceCode).trim();
   if (arg.type !== 'identifier') return { k: 'expr', n: compactArgumentText(text) };
-  if (isEnclosingParameter(arg, text, adapter, sourceCode)) return { k: 'param', n: text };
+  if (isForwardableParameter(arg, text, adapter, sourceCode)) return { k: 'param', n: text };
   const resolved = adapter.resolveLocalConstant?.(arg, ast, sourceCode) ?? null;
   if (!resolved || resolved.initText === '__imported_constant__') return { k: 'expr', n: text };
   const sqlText = unquoteLiteral(resolved.initText);
@@ -1569,7 +1578,8 @@ function readSqlArgument(arg: ASTNode, ast: AST, adapter: LanguageAdapter, sourc
  * Apply a wrapper's learned SQL parameter positions to a call's argument
  * readings: the SQL texts to parse, and the unreadable arguments to report as
  * `unresolved-query` (named by the argument). A position past the call's last
- * argument, or a non-SQL argument there, contributes nothing.
+ * argument, a non-SQL argument there, or a forwarded parameter (a pass-through)
+ * contributes nothing.
  *
  * @param readings The call's argument readings ({@link readSqlArguments}).
  * @param positions The wrapper's SQL parameter positions.
@@ -1593,9 +1603,11 @@ export function sqlAtPositions(
       texts.push(unquoteLiteral(raw) ?? raw);
     } else if (r.k === 'sql') {
       texts.push(r.t);
-    } else {
+    } else if (r.k === 'expr') {
       unresolved.push({ identifier: r.n, location });
     }
+    // `param` is a pass-through: the enclosing wrapper learned this position
+    // (`propagateForwardedSqlParams`), so its own callers are checked instead.
   }
   return { texts, unresolved };
 }

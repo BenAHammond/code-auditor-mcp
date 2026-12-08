@@ -1768,6 +1768,8 @@ export type TsWithinFileProvenanceProjection = {
     readonly ownCalls: readonly WithinFileOwnCall[];
     /** The parameter positions the body sends as SQL (`wrapperSqlParams`); omitted when none. */
     readonly sqlParams?: readonly number[];
+    /** Bare calls passing the function's own parameters (`forwardingCalls`); omitted when none. */
+    readonly forwards?: readonly { readonly callee: string; readonly paramArgs: readonly (number | null)[] }[];
   }[];
   readonly wrapperClasses: readonly { readonly name: string; readonly classCalls: readonly ClassCall[] }[];
   readonly returningFunctions: readonly { readonly name: string; readonly returnExprs: readonly TsExpressionDescriptor[] }[];
