@@ -150,6 +150,9 @@ export function deriveCoverage(input: CoverageInput): RuleCoverage[] {
  * A path whose extension declares no format (`.toml`, `.prisma`) contributes
  * nothing — it is not a TypeScript file, so it cannot make a TypeScript rule
  * applicable.
+ *
+ * @param filePaths - The discovered file paths.
+ * @returns The set of formats those paths declare.
  */
 export function presentFormatsOf(filePaths: readonly string[]): ReadonlySet<Format> {
   const present = new Set<Format>();
