@@ -169,6 +169,19 @@ describe('presentFormatsOf — raw-only files declare no TypeScript', () => {
     }
   });
 
+  it('a Lua tree with extensionless dotfiles contains lua, not typescript (card typescript-rules-read-clean-over-a-tree-with-no-typescript)', () => {
+    const tree = ['/a/Core.lua', '/a/UI/Nameplates.lua', '/a/.busted', '/a/.luacheckrc', '/a/.pkgmeta', '/a/Makefile', '/a/Mobster.toc'];
+    const present = presentFormatsOf(tree);
+    expect(present.has('lua')).toBe(true);
+    expect(present.has('typescript')).toBe(false);
+    const cov = deriveCoverage({ rules: MIGRATED_RULES, findings: [], presentFormats: present });
+    for (const c of cov) {
+      const r = MIGRATED_RULES.find((m) => m.id === c.ruleId)!;
+      const tsOnly = (r.needs.formats as readonly Format[]).every((f) => f === 'typescript' || f === 'tsx' || f === 'javascript');
+      if (tsOnly) expect(c.state).toBe('notApplicable');
+    }
+  });
+
   it('every migrated rule reads not-applicable (none clean) over a raw-only tree', () => {
     const cov = deriveCoverage({
       rules: MIGRATED_RULES,
