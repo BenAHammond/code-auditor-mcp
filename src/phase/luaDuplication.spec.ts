@@ -13,7 +13,7 @@ import { describe, it, expect, beforeAll } from 'vitest';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { initializeLanguages, initParsers } from '../languages/index.js';
-import { runDrySlice, runSecuritySlice, type InputFile } from './runner.js';
+import { parseOne, runDrySlice, runSecuritySlice, type InputFile } from './runner.js';
 import { fileProducerFor } from './producers.js';
 import { deriveCoverage, presentFormatsOf } from './coverage.js';
 import { dryRules } from './rules/dry.js';
@@ -119,13 +119,14 @@ describe('only the rules that declare lua read Lua facts', () => {
   });
 
   it('structural-similarity / similar-expression / hardcoded-connection never fire on Lua', async () => {
-    const big = Array.from({ length: 20 }, (_, i) => `    local v${i} = t.k${i} or "default value ${i}"`).join('\n');
-    const files = [
-      { path: '/p/A.lua', content: `local function a(t)\n${big}\n    return t\nend\nlocal function b(t)\n${big.replace(/v/g, 'w')}\n    return t\nend\nlocal db = "postgres://user:pw@host/db"\n` },
-    ];
-    const dry = await runDrySlice(files);
-    expect(of(dry, 'dry/structural-similarity')).toEqual([]);
-    expect(of(dry, 'dry/similar-expression')).toEqual([]);
+    const files = [input('undeclared/Shapes.lua')];
+    // The Lua literal does reach the shared fact — the rule's own Lua skip is
+    // what keeps hardcoded-connection off it.
+    const parsed = await parseOne(files[0]);
+    const literals = fileProducerFor('string-literals', 'lua')!.process(parsed!) as Array<{ value: string }>;
+    expect(literals.some((l) => l.value.startsWith('"postgres:'))).toBe(true);
+    expect(of(await runDrySlice(files), 'dry/structural-similarity')).toEqual([]);
+    expect(of(await runDrySlice(files), 'dry/similar-expression')).toEqual([]);
     expect(await runSecuritySlice(files)).toEqual([]);
   });
 
