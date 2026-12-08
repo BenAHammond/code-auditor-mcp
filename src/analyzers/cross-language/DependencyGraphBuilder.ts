@@ -366,6 +366,11 @@ class DependencyGraphBuilderCore {
       // evidence of dead code. "Defined and used inside its enclosing function"
       // must never read as "orphaned".
       if (node.isNested) return false;
+      // Go's runtime is the caller of `func main()` (program start) and of every
+      // `func init()` (package initialisation) — the language defines them as
+      // invoked by the runtime, so an in-repo caller never exists. This is Go's
+      // calling convention, not a project-configurable exclusion.
+      if (node.language === 'go' && node.type === 'function' && (node.name === 'main' || node.name === 'init')) return false;
       if (reachedNodes.has(node.id)) return false;
       if (node.exported) return false;
       if (isNameReferenced(node.name, node.file, index)) return false;

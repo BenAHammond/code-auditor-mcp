@@ -80,6 +80,21 @@ describe('DependencyGraphBuilder orphan detection', () => {
     expect(orphaned!.affectedNodes).toEqual(['d']);
   });
 
+  it('does not flag Go runtime entry points (func main, func init) as orphaned — the runtime calls them', async () => {
+    const go = (id: string, name: string) =>
+      entity(id, name, { language: 'go', file: `cmd/app/${name}.go`, visibility: 'private' });
+    const entities = [go('m', 'main'), go('i', 'init'), go('d', 'deadcode'), entity('t', 'main', { visibility: 'private' })];
+
+    const builder = new DependencyGraphBuilder({ includeTestFiles: false });
+    const graph = await builder.buildGraph(entities, []);
+    const health = await builder.analyzeDependencyHealth(graph);
+
+    const orphaned = health.issues.find(i => i.type === 'orphaned-nodes');
+    // Go main/init are reached by the runtime; an uncalled Go function and a
+    // TypeScript function that merely happens to be named `main` are still orphans.
+    expect([...(orphaned?.affectedNodes ?? [])].sort()).toEqual(['d', 't']);
+  });
+
   it('does not flag type declarations (interfaces/structs) as orphaned — they are never call targets', async () => {
     // A private interface with no edges is not dead code: it is referenced via
     // type annotations/implements, which the call graph does not model.
