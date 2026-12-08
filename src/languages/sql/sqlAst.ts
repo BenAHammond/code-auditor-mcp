@@ -761,12 +761,122 @@ export function truncateConflictClause(sql: string): { text: string; truncated: 
   return { text: sql, truncated: false };
 }
 
+/** One part of a collation name: a bare identifier or a `"…"` / `` `…` `` quoted
+ *  identifier. Returns the index just past it, or -1 when none starts at `i`. */
+function scanCollationNamePart(sql: string, i: number): number {
+  const ch = sql[i];
+  if (ch === '"' || ch === '`') {
+    let j = i + 1;
+    while (j < sql.length) {
+      if (sql[j] === ch) {
+        if (sql[j + 1] === ch) { j += 2; continue; }
+        return j + 1;
+      }
+      j++;
+    }
+    return -1;
+  }
+  if (ch !== undefined && /[A-Za-z_]/.test(ch)) {
+    let j = i + 1;
+    while (j < sql.length && /[A-Za-z0-9_$]/.test(sql[j])) j++;
+    return j;
+  }
+  return -1;
+}
+
+/**
+ * Remove every top-level `COLLATE <name>` clause (outside string literals and
+ * quoted identifiers). `<name>` is a bare or quoted identifier, optionally
+ * schema-qualified (`pg_catalog."C"`). A `COLLATE` with no recognizable name
+ * after it is left untouched, so the grammar still rejects it.
+ *
+ * Why this is lossless for every fact this module reads: `COLLATE` is a postfix
+ * operator naming a *collation sequence* — it changes how two values compare,
+ * never which relation or column an operand refers to. Dropping it leaves the
+ * operand (`name = ?`, `lower(name)`, `ORDER BY name`) and every relation,
+ * column, write target, predicate-presence and limit fact intact. A column
+ * definition's `COLLATE` is likewise a comparison attribute no DDL fact here
+ * reads (no consumer reads the AST's `collate` node).
+ *
+ * It is applied only as a retry after the grammar rejected the statement (see
+ * {@link astifyWithCollateRetry}): node-sql-parser 5.4.0's sqlite and postgresql
+ * grammars attach `COLLATE` only to a column reference, a string literal, an
+ * ORDER BY item or a column definition — never to a bound parameter (`?`, `:n`,
+ * `$1`) or a function call — so `WHERE name = ? COLLATE NOCASE` (valid SQLite /
+ * D1) fails to parse.
+ * @param sql The (already comment-stripped) SQL text.
+ * @returns The SQL with each `COLLATE <name>` removed.
+ */
+export function stripCollateClauses(sql: string): string {
+  let out = '';
+  let i = 0;
+  let quote: QuoteChar | null = null;
+  while (i < sql.length) {
+    const ch = sql[i];
+    if (quote !== null) {
+      if (ch === quote) {
+        if (sql[i + 1] === quote) { out += ch + ch; i += 2; continue; }
+        quote = null;
+      }
+      out += ch;
+      i++;
+      continue;
+    }
+    if (ch === '"' || ch === "'" || ch === '`') { quote = ch; out += ch; i++; continue; }
+    if ((ch === 'c' || ch === 'C') && sql.slice(i, i + 7).toLowerCase() === 'collate') {
+      const prev = i === 0 ? '' : sql[i - 1];
+      const after = sql[i + 7] ?? '';
+      if (!/[A-Za-z0-9_$.]/.test(prev) && !/[A-Za-z0-9_$]/.test(after)) {
+        let j = i + 7;
+        while (j < sql.length && /\s/.test(sql[j])) j++;
+        let end = scanCollationNamePart(sql, j);
+        // Schema-qualified collation: `pg_catalog."C"`.
+        while (end !== -1 && sql[end] === '.') {
+          const next = scanCollationNamePart(sql, end + 1);
+          if (next === -1) break;
+          end = next;
+        }
+        if (end !== -1) {
+          out += ' ';
+          i = end;
+          continue;
+        }
+      }
+    }
+    out += ch;
+    i++;
+  }
+  return out;
+}
+
+/**
+ * `parser.astify`, retried once with {@link stripCollateClauses} when the grammar
+ * rejects a statement that carries a `COLLATE` clause. A statement that parses
+ * as written is never rewritten (its AST is byte-identical to before), and when
+ * the stripped retry also fails the *original* error is rethrown — so a failure
+ * with any other cause (an `ON CONFLICT … DO UPDATE`, a `::` cast) is reported
+ * exactly as before, never masked by the retry.
+ */
+function astifyWithCollateRetry(text: string, dialect: Dialect): AstifyResult {
+  try {
+    return parser.astify(text, { database: dialect });
+  } catch (error) {
+    const stripped = stripCollateClauses(text);
+    if (stripped === text) throw error;
+    try {
+      return parser.astify(stripped, { database: dialect });
+    } catch {
+      throw error;
+    }
+  }
+}
+
 /** Parse one already-normalized statement string into a single-statement result. */
 function parseSingleStatement(text: string, dialect: Dialect): SqlParseResult {
   const { text: toParse, truncated } = truncateConflictClause(text);
   let astified: AstifyResult;
   try {
-    astified = parser.astify(toParse, { database: dialect });
+    astified = astifyWithCollateRetry(toParse, dialect);
   } catch (error) {
     return { ok: false, reason: error instanceof Error ? error.message : String(error) };
   }
@@ -799,8 +909,11 @@ function parseSingleStatement(text: string, dialect: Dialect): SqlParseResult {
  * Normalization, applied before the grammar: (a) D1 numbered parameters `?n` →
  * `?`; (b) a multi-statement string is split on top-level `;` and each statement
  * parsed individually; (c) a standalone transaction-control statement is
- * recognized as SQL with no facts. Anything still failing after those is a
- * genuine `cannot-fire` (e.g. `ON CONFLICT … DO UPDATE`, a Postgres `::` cast).
+ * recognized as SQL with no facts; (d) a statement the grammar rejects is
+ * retried once with its `COLLATE <name>` clauses removed (see
+ * {@link stripCollateClauses}), keeping the original error if that also fails.
+ * Anything still failing after those is a genuine `cannot-fire` (e.g. a Postgres
+ * `::` cast).
  *
  * @param text The SQL text to parse.
  * @param dialect The dialect to parse under — the corpus's named dialect, or
@@ -1011,7 +1124,7 @@ export function parseSqlProgram(text: string, dialect: Dialect): SqlProgramResul
   const normalized = applyDeclaredNormalizations(trimmed, dialect);
   let astified: AstifyResult;
   try {
-    astified = parser.astify(normalized, { database: dialect });
+    astified = astifyWithCollateRetry(normalized, dialect);
   } catch (error) {
     return { ok: false, reason: error instanceof Error ? error.message : String(error) };
   }

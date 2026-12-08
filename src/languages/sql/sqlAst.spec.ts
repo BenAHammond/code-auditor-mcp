@@ -19,6 +19,7 @@ import {
   normalizeEscapeClause,
   normalizeLimitOffsetPlaceholders,
   normalizeVirtualTable,
+  stripCollateClauses,
   splitSqlStatements,
   extractTableNames,
   cteNames,
@@ -635,5 +636,75 @@ describe('ON CONFLICT truncation (Spec 70 disposition)', () => {
   it('reports no truncated indices when nothing was truncated', () => {
     const program = parseSqlProgramTolerant('INSERT INTO t (a) VALUES (1)', 'sqlite');
     expect(program.truncatedConflictIndices).toEqual([]);
+  });
+});
+
+describe('COLLATE on a non-column operand (card a-collate-clause-on-a-placeholder-does-not-parse-under-sqlite)', () => {
+  it('parses `= ? COLLATE NOCASE` under sqlite and reads its table and where facts', () => {
+    const r = sql('SELECT 1 AS taken FROM users WHERE nickname = ? COLLATE NOCASE LIMIT 1');
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    expect(extractTableNames(r.ast)).toEqual(['users']);
+    expect(whereColumnRefs(r.ast)).toEqual(new Set(['nickname']));
+    expect(whereFacts(r.ast).hasLimit).toBe(true);
+  });
+
+  it('parses COLLATE after a numbered D1 param, a function call and inside a UNION', () => {
+    for (const text of [
+      'SELECT 1 FROM users WHERE nickname = ?1 COLLATE NOCASE',
+      'SELECT 1 FROM users WHERE lower(nickname) = ? COLLATE NOCASE',
+      'SELECT 1 FROM users WHERE nickname = ? COLLATE NOCASE UNION ALL SELECT 1 FROM anon_sessions WHERE nickname = ? COLLATE NOCASE',
+    ]) {
+      const r = sql(text);
+      expect(r.ok, text).toBe(true);
+    }
+  });
+
+  it('a write keeps its target and columns', () => {
+    const r = sql('UPDATE users SET nickname = ? WHERE nickname = ? COLLATE NOCASE');
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    expect(isWriteStatement(r.ast)).toBe(true);
+    expect(extractTableNames(r.ast)).toEqual(['users']);
+  });
+
+  it('covers the same gap in postgresql (`$1 COLLATE "C"`)', () => {
+    const r = parseSql('SELECT 1 FROM users WHERE name = $1 COLLATE "C"', 'postgresql');
+    expect(r.ok).toBe(true);
+    if (r.ok) expect(extractTableNames(r.ast)).toEqual(['users']);
+  });
+
+  it('a statement failing for another reason keeps its original error, not the retry\'s', () => {
+    const withCollate = sql('SELECT 1 FROM users WHERE id = ? COLLATE NOCASE AND FROM');
+    const without = sql('SELECT 1 FROM users WHERE id = ? AND FROM');
+    expect(withCollate.ok).toBe(false);
+    expect(without.ok).toBe(false);
+    // The error names the COLLATE the grammar rejected, not the stripped text.
+    if (!withCollate.ok) expect(withCollate.reason).toMatch(/"C" found/);
+  });
+
+  it('the tolerant program parse recovers the statement too', () => {
+    const r = parseSqlProgramTolerant('SELECT 1 FROM users WHERE nickname = ? COLLATE NOCASE;', 'sqlite', false);
+    expect(r.failures).toEqual([]);
+    expect(r.statements).toHaveLength(1);
+  });
+});
+
+describe('stripCollateClauses', () => {
+  it('removes bare, quoted and schema-qualified collation names', () => {
+    expect(stripCollateClauses('a = ? COLLATE NOCASE')).toBe('a = ?  ');
+    expect(stripCollateClauses('a = $1 COLLATE "C" AND b = 1')).toBe('a = $1   AND b = 1');
+    expect(stripCollateClauses('a = $1 COLLATE pg_catalog."default"')).toBe('a = $1  ');
+  });
+
+  it('leaves string literals, quoted identifiers and longer words alone', () => {
+    expect(stripCollateClauses("a = 'x COLLATE NOCASE'")).toBe("a = 'x COLLATE NOCASE'");
+    expect(stripCollateClauses('"collate nocase" = 1')).toBe('"collate nocase" = 1');
+    expect(stripCollateClauses('collated = 1 AND t.collate_x = 2')).toBe('collated = 1 AND t.collate_x = 2');
+  });
+
+  it('leaves a COLLATE with no name after it for the grammar to reject', () => {
+    expect(stripCollateClauses('a = ? COLLATE')).toBe('a = ? COLLATE');
+    expect(stripCollateClauses('a = ? COLLATE 5')).toBe('a = ? COLLATE 5');
   });
 });
