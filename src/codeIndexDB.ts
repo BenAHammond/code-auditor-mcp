@@ -73,13 +73,6 @@ const SQL_DELETE_FUNCTIONS_IN_FILEPATHS = 'DELETE FROM functions WHERE file_path
 // ── Main class ──────────────────────────────────────────────────────────
 
 /**
- * SQLite-backed code index for a single project. Connection owner and
- * transaction boundary; storage concerns live on the public module fields
- * (`functionIndex`, `search`, `coverage`, `graph`, `whitelist`, `schema`,
- * `projectTasks`, `meta`, …) and cross-concern orchestration stays here.
- */
-
-/**
  * Discover a project's files with the project's effective `includePaths` /
  * `excludePaths` — the same config resolution (`resolveProjectConfig`) the
  * audit uses, with or without a `.codeauditor.json` — so index sync and stale
@@ -98,6 +91,13 @@ async function discoverProjectFiles(projectRoot: string, extensions?: string[]):
     ...(extensions ? { extensions } : {}),
   });
 }
+
+/**
+ * SQLite-backed code index for a single project. Connection owner and
+ * transaction boundary; storage concerns live on the public module fields
+ * (`functionIndex`, `search`, `coverage`, `graph`, `whitelist`, `schema`,
+ * `projectTasks`, `meta`, …) and cross-concern orchestration stays here.
+ */
 export class CodeIndexDB {
   private static instance: CodeIndexDB;
   /** Subclasses (e.g. EnhancedCodeIndexDB) need access for extra tables without `as any`. */

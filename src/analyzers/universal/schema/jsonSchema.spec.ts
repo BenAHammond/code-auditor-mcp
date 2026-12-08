@@ -68,3 +68,27 @@ describe('invalid-format (format registry)', () => {
     expect(hasInvalidFormat(analyzeFormat('date', '2023-02-29'))).toBe(true);
   });
 });
+
+// ── Unpaired data is not validated against an unrelated sole schema ────────
+
+describe('schema pairing — no sole-schema fallback', () => {
+  const SCHEMA = '/p/src/invariants/invariant-rules.schema.json';
+  const PACKAGES = '/p/src/languages/go/database-packages.json';
+  const PAIRED = '/p/src/invariants/invariant-rules.data.json';
+  const readJson = (fp: string): object | null => {
+    if (fp === SCHEMA) return { $schema: 'http://json-schema.org/draft-07/schema#', type: 'object' };
+    if (fp === PACKAGES) return ['database/sql', 'entgo.io/ent'];
+    if (fp === PAIRED) return ['not', 'an', 'object'];
+    return null;
+  };
+
+  it('an unrelated JSON file is not checked against the project\'s only schema', () => {
+    const result = analyzeJsonSchemas([SCHEMA, PACKAGES], readJson, {});
+    expect(result.violations.filter((v) => v.file === PACKAGES)).toEqual([]);
+  });
+
+  it('a name-paired data file is still validated (non-vacuous)', () => {
+    const result = analyzeJsonSchemas([SCHEMA, PAIRED], readJson, {});
+    expect(result.violations.some((v) => v.file === PAIRED && v.rule === 'type-mismatch')).toBe(true);
+  });
+});

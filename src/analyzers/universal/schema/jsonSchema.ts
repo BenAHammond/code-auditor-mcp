@@ -291,10 +291,12 @@ function findMatchingSchema(dataFile: string, schemas: Map<string, any>): any | 
     }
   }
 
-  if (schemas.size === 1) {
-    return schemas.values().next().value;
-  }
-
+  // No name-paired schema → no validation. There used to be a fallback that
+  // validated every unpaired JSON file against the project's only schema when
+  // exactly one existed; that asserted e.g. a Go package list against the
+  // invariant-rules schema (`type-mismatch: expected object, got array`) — a
+  // finding about a pairing nobody declared. Explicit pairs go through
+  // `schemaDataPairs`.
   return null;
 }
 
