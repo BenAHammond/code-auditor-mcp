@@ -44,7 +44,9 @@ export function getDefaultConfig(): AuditConfig {
       'build/**',
       '**/coverage/**',
       '**/*.test.{ts,tsx,js,jsx}',
-      '**/*.spec.{ts,tsx,js,jsx}'
+      '**/*.spec.{ts,tsx,js,jsx}',
+      // tsd type tests (`index.test-d.ts`): compile-time assertions, never called.
+      '**/*.test-d.{ts,tsx}'
     ],
     // Note: no `outputDirectory` default. Reports are written only to an explicit
     // CLI `--output` path (or stdout); a config default here would advertise a key

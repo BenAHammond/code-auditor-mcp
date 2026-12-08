@@ -51,6 +51,10 @@ beforeAll(async () => {
     'export function addCase(): number {\n  return 3;\n}\n',
   );
   await writeFile(
+    join(projectRoot, 'src', 'types.test-d.ts'),
+    'function main(): void {}\n',
+  );
+  await writeFile(
     join(projectRoot, 'src', 'pages', 'x', 'build', 'page.ts'),
     'export function page(): string {\n  return "route";\n}\n',
   );
@@ -74,7 +78,7 @@ describe('no config file — the audit applies the defaults print-config reports
     const pageFile = join(projectRoot, 'src', 'pages', 'x', 'build', 'page.ts');
     const outFile = join(projectRoot, 'build', 'out.js');
 
-    // Four files on disk. The test file is glob-pruned and root build/ is
+    // Five files on disk (the tsd type test is glob-pruned too). The test file is glob-pruned and root build/ is
     // infra-pruned (below), so analyzed === 2 is exactly app.ts plus the nested
     // build route — and the route appears under no drop reason.
     expect(accounting.analyzed).toBe(2);
@@ -92,6 +96,10 @@ describe('no config file — the audit applies the defaults print-config reports
     const excludingGlob = testEntry!.rule!;
     expect(excludingGlob).toBe(resolve(projectRoot, '**/*.test.{ts,tsx,js,jsx}'));
     expect(pruned.some((f) => f.filePath === pageFile)).toBe(false);
+
+    // A tsd type test (`*.test-d.ts`) is dropped by its own default glob.
+    const tsdEntry = pruned.find((f) => f.filePath === join(projectRoot, 'src', 'types.test-d.ts'));
+    expect(tsdEntry?.rule).toBe(resolve(projectRoot, '**/*.test-d.{ts,tsx}'));
 
     // print-config — run from a DIFFERENT cwd — reports the glob that excluded it,
     // and the root-anchored build glob rather than an any-depth one.

@@ -2569,3 +2569,12 @@ Causes ruled out at zero on all seven: the `.json`/`.toml` include fix (net 0 ag
 see stepping), the schema single-schema fallback removal, the nested-closure resolution fix,
 and `build` anchoring (net 0; it only prevents `f92b0a9` from reversing Spec 45 for recall's
 11 nested build-route files).
+
+### Addendum — default glob for tsd type tests (`**/*.test-d.{ts,tsx}`)
+
+Cause E above (knex +14 `orphaned-nodes` on `main` in `test-tsd/*.test-d.ts`) is closed by
+configuration, per the "exclusion only via config" ruling: `**/*.test-d.{ts,tsx}` is added to
+the default `excludePaths`. knex: files 419 → 402 (−17 = the 17 `test-tsd/*.test-d.ts` files),
+findings 443 → 411 (−32, every one inside those files: orphaned-nodes 14,
+duplicate-string-literal 8, function-length 8, read-never-written 1, duplicate-import 1). No
+other corpus has a `*.test-d.*` file, so the other six are unchanged.
