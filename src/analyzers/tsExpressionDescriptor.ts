@@ -25,7 +25,7 @@
  * dispatch on, and nothing else.
  */
 
-import { classifyRootIdentifier, type Binding, type RootResolutionEnv } from './receiverRoot.js';
+import { classifyRootIdentifier, deriveMemberPath, type Binding, type RootResolutionEnv } from './receiverRoot.js';
 import type { ProvenanceEvidence } from './provenance.js';
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -82,6 +82,84 @@ export interface OwnCall {
   readonly callee: TsExpressionDescriptor | null;
   /** `isD1RestCall` folded at extract — provenance-free, so it is precomputed. */
   readonly isD1Rest: boolean;
+  /**
+   * `handleSinkParam` — set when the call is a member call that sends one of the
+   * function's own parameters as its SQL argument (`db.prepare(sql)`), in a
+   * function a bare call can reach: that parameter's position. Whether the
+   * receiver is a DB handle is decided at classify ({@link handleSinkPositions}).
+   */
+  readonly sqlParam?: number;
+}
+
+/**
+ * Who may prove a handle sink's receiver by its declared type: the project's
+ * declared type packages and the file's interface field types — the inputs
+ * `classifyRootIdentifier` reads to prove `db: D1Database` (`@cloudflare/
+ * workers-types`) or `env.DB` through `Env`. Absent, a sink's receiver is proven
+ * by provenance alone.
+ */
+export interface HandleTypeEnv {
+  readonly declaredTypePackages?: ReadonlySet<string>;
+  readonly interfaceFields?: ReadonlyMap<string, ReadonlyMap<string, string>>;
+}
+
+/**
+ * The handle sink of a wrapper's SQL parameters: the positions of the parameters
+ * a function sends as the SQL argument of a call on a proven DB handle
+ * (`raw(db, sql)` → `db.prepare(sql)`). The receiver is proven the way a
+ * wrapper's delegation is ({@link delegatesToProvenanced}), or by its declared
+ * type (`db: D1Database` with the type package declared) — the same declaration
+ * `identifyHandle` reads when it admits the call. One function serves both
+ * provenance mirrors: `learnWrapperNames` projects the AST into the same
+ * {@link OwnCall} shape the extract carries.
+ *
+ * @param ownCalls the function's own calls (nested functions excluded)
+ * @param provenanceMap the file's provenance so far
+ * @param bindings the file's binding environment
+ * @param typeEnv the declared-type inputs, when known
+ * @returns the sorted, distinct parameter positions (empty when none)
+ */
+export function handleSinkPositions(
+  ownCalls: readonly OwnCall[],
+  provenanceMap: ReadonlyMap<string, ProvenanceEvidence>,
+  bindings: ReadonlyMap<string, Binding>,
+  typeEnv?: HandleTypeEnv,
+): number[] {
+  const positions = new Set<number>();
+  for (const call of ownCalls) {
+    if (call.sqlParam === undefined || positions.has(call.sqlParam)) continue;
+    if (delegatesToProvenanced(call.callee, provenanceMap, bindings) || receiverIsTypedHandle(call.callee, bindings, typeEnv)) {
+      positions.add(call.sqlParam);
+    }
+  }
+  return [...positions].sort((a, b) => a - b);
+}
+
+/** True when a member call's receiver is a DB handle by its declared type alone
+ *  (`db: D1Database`, `env.DB` through `Env`) — `classifyRootIdentifier` over the
+ *  receiver root's binding, with no provenance. A `this`-rooted receiver is left
+ *  to provenance. */
+function receiverIsTypedHandle(
+  callee: TsExpressionDescriptor | null,
+  bindings: ReadonlyMap<string, Binding>,
+  typeEnv: HandleTypeEnv | undefined,
+): boolean {
+  if (!typeEnv?.declaredTypePackages || typeEnv.declaredTypePackages.size === 0) return false;
+  if (callee?.kind !== 'member') return false;
+  const receiver = resolveReceiverRootText(callee.receiver);
+  if (!receiver || /^(this|super)\b/.test(receiver)) return false;
+  const root = resolveDescriptorRoot(callee);
+  if (root === null) return false;
+  const env = {
+    provenance: new Map(),
+    bindings,
+    declaredTypePackages: typeEnv.declaredTypePackages,
+    interfaceFields: typeEnv.interfaceFields,
+    adapter: undefined,
+    sourceCode: '',
+  } as unknown as RootResolutionEnv;
+  const memberPath = deriveMemberPath(root, receiver, false);
+  return classifyRootIdentifier(root, env, 0, memberPath.length > 0 ? { memberPath } : undefined) === 'handle';
 }
 
 /** A bare call anywhere in a function's body (closures included) that passes one
@@ -448,8 +526,9 @@ export function propagateProvenanceFromExtract(
 function detectDbWrappersFromExtract(
   extract: TsWithinFileProvenanceExtract,
   provenanceMap: Map<string, ProvenanceEvidence>,
+  typeEnv?: HandleTypeEnv,
 ): Map<string, ProvenanceEvidence> {
-  detectDbWrapperFunctionsFromExtract(extract, provenanceMap);
+  detectDbWrapperFunctionsFromExtract(extract, provenanceMap, typeEnv);
 
   for (const cls of extract.wrapperClasses) {
     if (provenanceMap.has(cls.name)) continue;
@@ -526,13 +605,20 @@ export function propagateForwardedSqlParams(
 export function detectDbWrapperFunctionsFromExtract(
   extract: TsWithinFileProvenanceExtract,
   provenanceMap: Map<string, ProvenanceEvidence>,
+  typeEnv?: HandleTypeEnv,
 ): Map<string, ProvenanceEvidence> {
+  const handleTypes = handleTypeEnvOf(extract, typeEnv);
   extract.wrapperFunctions.forEach((fn, i) => {
-    if (provenanceMap.has(fn.name)) return;
-    const isWrapper = fn.ownCalls.some(
-      (call) => call.isD1Rest || delegatesToProvenanced(call.callee, provenanceMap, extract.bindings),
-    );
+    const sinks = handleSinkPositions(fn.ownCalls, provenanceMap, extract.bindings, handleTypes);
+    if (provenanceMap.has(fn.name)) {
+      growWrapperSqlParams(provenanceMap, fn.name, sinks);
+      return;
+    }
+    const isWrapper =
+      sinks.length > 0 ||
+      fn.ownCalls.some((call) => call.isD1Rest || delegatesToProvenanced(call.callee, provenanceMap, extract.bindings));
     if (isWrapper) {
+      const sqlParams = mergePositions(fn.sqlParams, sinks);
       // `returningFunctions` is the same `findNodes` pass, index-aligned.
       const resultIsData = !returnsDbConstruction(extract.returningFunctions[i]?.returnExprs ?? [], provenanceMap);
       provenanceMap.set(fn.name, {
@@ -541,12 +627,44 @@ export function detectDbWrapperFunctionsFromExtract(
         source: 'function body performs a DB operation',
         chain: [],
         ...(resultIsData ? { callResultIsData: true as const } : {}),
-        ...(fn.sqlParams && fn.sqlParams.length > 0 ? { sqlParams: [...fn.sqlParams] } : {}),
+        ...(sqlParams.length > 0 ? { sqlParams } : {}),
       });
     }
   });
   propagateForwardedSqlParams(extract.wrapperFunctions, provenanceMap);
   return provenanceMap;
+}
+
+/** The handle-type inputs for a file: the caller's declared type packages, and
+ *  the file's own interface field types. */
+function handleTypeEnvOf(extract: TsWithinFileProvenanceExtract, typeEnv: HandleTypeEnv | undefined): HandleTypeEnv | undefined {
+  if (!typeEnv?.declaredTypePackages) return undefined;
+  return { declaredTypePackages: typeEnv.declaredTypePackages, interfaceFields: typeEnv.interfaceFields ?? extract.interfaceFields };
+}
+
+/** The sorted union of two position lists. */
+export function mergePositions(a: readonly number[] | undefined, b: readonly number[]): number[] {
+  return [...new Set([...(a ?? []), ...b])].sort((x, y) => x - y);
+}
+
+/**
+ * Grow an already-learned wrapper's SQL parameter positions by `positions` (a
+ * handle sink whose receiver was proven after the wrapper was). Only a wrapper's
+ * evidence grows: a same-named handle or import is left alone.
+ *
+ * @returns true when the positions grew
+ */
+export function growWrapperSqlParams(
+  provenanceMap: Map<string, ProvenanceEvidence>,
+  name: string,
+  positions: readonly number[],
+): boolean {
+  const evidence = provenanceMap.get(name);
+  if (!evidence || evidence.reason !== 'wrapper' || positions.length === 0) return false;
+  const merged = mergePositions(evidence.sqlParams, positions);
+  if (merged.length === (evidence.sqlParams?.length ?? 0)) return false;
+  provenanceMap.set(name, { ...evidence, sqlParams: merged });
+  return true;
 }
 
 /** Mirror of `detectDbReturningFunctions` over the projection. */
@@ -585,6 +703,7 @@ function detectDbReturningFunctionsFromExtract(
 export function classifyTsWithinFileProvenance(
   extract: TsWithinFileProvenanceExtract,
   extraSeeds: ReadonlyMap<string, ProvenanceEvidence> = new Map(),
+  typeEnv?: HandleTypeEnv,
 ): Map<string, ProvenanceEvidence> {
   const seeds = new Map(extract.seeds);
   for (const [name, evidence] of extraSeeds) {
@@ -596,7 +715,7 @@ export function classifyTsWithinFileProvenance(
   for (let pass = 0; pass < MAX_PASSES; pass++) {
     const before = prov.size;
     prov = propagateProvenanceFromExtract(extract, prov);
-    prov = detectDbWrappersFromExtract(extract, prov);
+    prov = detectDbWrappersFromExtract(extract, prov, typeEnv);
     prov = detectDbReturningFunctionsFromExtract(extract, prov);
     if (prov.size === before) break;
   }

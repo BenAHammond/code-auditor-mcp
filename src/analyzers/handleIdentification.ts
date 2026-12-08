@@ -52,7 +52,7 @@ import {
 } from '../languages/go/goResolution.js';
 import { classifySqlEvidence, isSqlEvidence, DEFAULT_SQL_DIALECT } from '../languages/sql/sqlAst.js';
 import { extractTsWithinFileProvenance, type ProvenanceEvidence } from './provenance.js';
-import { classifyTsWithinFileProvenance, type TsWithinFileProvenanceExtract } from './tsExpressionDescriptor.js';
+import { classifyTsWithinFileProvenance, type TsWithinFileProvenanceExtract, type HandleTypeEnv } from './tsExpressionDescriptor.js';
 
 // ─── Verdict ─────────────────────────────────────────────────────────────────
 
@@ -249,11 +249,14 @@ export interface ResolutionImplementation {
    * this file (cross-file import resolution); `goPackageBindings` carries Go
    * package-scope symbols from sibling `.go` files. `classify(extract(ast, …))`
    * must equal `computeTsWithinFileProvenance(ast, …)` for the same file.
+   * `typeEnv` (TS) lets a wrapper's handle sink prove its receiver by declared
+   * type (`HandleTypeEnv`); Go ignores it.
    */
   classify(
     extract: WithinFileProvenanceExtract,
     extraSeeds?: ReadonlyMap<string, ProvenanceEvidence>,
     goPackageBindings?: ReadonlyMap<string, GoBinding>,
+    typeEnv?: HandleTypeEnv,
   ): Map<string, ProvenanceEvidence>;
 }
 
@@ -451,11 +454,11 @@ const typescriptResolution: ResolutionImplementation = {
   extract(ast, adapter, sourceCode) {
     return { kind: 'ts', projection: extractTsWithinFileProvenance(ast, adapter, sourceCode) };
   },
-  classify(extract, extraSeeds = new Map()) {
+  classify(extract, extraSeeds = new Map(), _goPackageBindings, typeEnv) {
     if (extract.kind !== 'ts') {
       throw new Error(`TypeScript resolution classified a ${extract.kind} within-file extract`);
     }
-    return classifyTsWithinFileProvenance(extract.projection, extraSeeds);
+    return classifyTsWithinFileProvenance(extract.projection, extraSeeds, typeEnv);
   },
 };
 

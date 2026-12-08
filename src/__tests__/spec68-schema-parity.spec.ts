@@ -175,6 +175,26 @@ describe('Spec 68 schema parity (new analyze(ctx) === old UniversalSchemaAnalyze
     expect(nu).toEqual(old);
     expect(nu.length).toBeGreaterThan(0);
   });
+  it('unknown-table (literal SQL at a handle wrapper\'s learned SQL parameter)', async () => {
+    const { old, nu } = await parity(
+      'unknown-table',
+      'import Database from "better-sqlite3";\n' +
+      'const db = new Database(":memory:");\n' +
+      'function raw(sql: string) {\n' +
+      '  return db.prepare(sql).all();\n' +
+      '}\n' +
+      'export function products() {\n' +
+      '  return raw("SELECT * FROM products");\n' +
+      '}\n',
+      {
+        schemas: [{ name: 'users', tables: [{ name: 'users', columns: [] }] }],
+        ddl: { path: 'migrations/001_init.sql', content: USERS_DDL },
+      },
+    );
+    expect(nu).toEqual(old);
+    expect(nu.length).toBe(1);
+  });
+
   it('unknown-table (each branch of a constant bound to a conditional of literal SQL)', async () => {
     const { old, nu } = await parity(
       'unknown-table',

@@ -50,7 +50,7 @@ export function evidenceToFact(e: ProvenanceEvidence): ProvenanceEvidenceFact {
 
 /** Project an `OwnCall` (interface) into its §4-serializable `type`. */
 function ownCallToFact(c: OwnCall): WithinFileOwnCall {
-  return { callee: c.callee, isD1Rest: c.isD1Rest };
+  return c.sqlParam !== undefined ? { callee: c.callee, isD1Rest: c.isD1Rest, sqlParam: c.sqlParam } : { callee: c.callee, isD1Rest: c.isD1Rest };
 }
 
 /** Project a `Binding` (interface) into its §4-serializable `type`. Exported so the

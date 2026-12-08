@@ -810,6 +810,10 @@ export type DbCallCandidate =
       readonly sqlTexts?: readonly string[];
       readonly unresolved: UnresolvedQuery | null;
       readonly location: { line: number; column: number };
+      /** `sqlParameterOwner` — set on an unresolved call whose SQL argument is its
+       *  enclosing function's own parameter: that function and the position, so
+       *  a position the wrapper learned makes the call a pass-through. */
+      readonly sqlParamOf?: { readonly fn: string; readonly index: number };
     };
 
 /** One re-admitted DB-call whose SQL argument is held in an unresolvable
@@ -1814,6 +1818,8 @@ export type ProvenanceEvidenceFact = {
 export type WithinFileOwnCall = {
   readonly callee: TsExpressionDescriptor | null;
   readonly isD1Rest: boolean;
+  /** `OwnCall.sqlParam` — the parameter sent as a member call's SQL argument. */
+  readonly sqlParam?: number;
 };
 
 /**

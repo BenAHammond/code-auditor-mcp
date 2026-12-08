@@ -17,6 +17,8 @@ import {
   extractMemberExpressionProperty,
   resolveSiteDialect,
   functionParameterNames,
+  handleSinkParam,
+  isBareCallableFunction,
   type ProvenanceContext,
 } from '../../provenance.js';
 import { identifyHandle, admitsDbCallSite, type HandleVerdict } from '../../handleIdentification.js';
@@ -414,6 +416,9 @@ function extractDbCallRefs(
       const verdict = verdicts.get(callNode);
       const bareCall = getCallExpressionCallee(callNode, adapter)?.type === 'identifier';
       if (verdict && !admitsDbCallSite(verdict, null, null, bareCall)) continue;
+      // The enclosing wrapper's own SQL parameter, learned from this very call:
+      // a pass-through, checked where the wrapper is called.
+      if (!bareCall && isLearnedSqlParameter(sqlParameterOwner(callNode, adapter, sourceCode), provenanceContext?.dbProvenanced)) continue;
       unresolved.push(resolved.unresolved);
     }
   }
@@ -1723,6 +1728,47 @@ function bareWrapperSqlParams(
   if (!callee || callee.type !== 'identifier' || !provenanceContext) return null;
   const params = provenanceContext.dbProvenanced.get(adapter.getNodeText(callee, sourceCode))?.sqlParams;
   return params && params.length > 0 ? params : null;
+}
+
+/**
+ * The function whose own parameter a member call sends as its SQL argument —
+ * the handle sink a wrapper learns its SQL parameter from (`raw(db, sql)` →
+ * `db.prepare(sql)`): the call's nearest enclosing function, when a bare call
+ * reaches it by name and the call is a sink for one of its parameters
+ * ({@link handleSinkParam}). The same reading the extract's own-call projection
+ * makes, so a position learned there is the position named here.
+ *
+ * @param callNode The member call.
+ * @param adapter The language adapter for the file's syntax.
+ * @param sourceCode The raw source text.
+ * @returns The function's name and the parameter's position, or null.
+ */
+export function sqlParameterOwner(
+  callNode: ASTNode,
+  adapter: LanguageAdapter,
+  sourceCode: string,
+): { fn: string; index: number } | null {
+  let fn: ASTNode | undefined = callNode.parent;
+  while (fn && !FUNCTION_NODE_TYPES.has(fn.type)) fn = fn.parent;
+  if (!fn || !isBareCallableFunction(fn)) return null;
+  const name = adapter.getNodeName(fn);
+  if (!name) return null;
+  const index = handleSinkParam(callNode, functionParameterNames(fn, adapter, sourceCode), adapter, sourceCode);
+  return index === null ? null : { fn: name, index };
+}
+
+/**
+ * True when `owner` (a {@link sqlParameterOwner} reading) is a SQL parameter the
+ * wrapper learned: the SQL is checked where the wrapper is called, so the
+ * in-body call is a pass-through, not an unresolved query.
+ */
+export function isLearnedSqlParameter(
+  owner: { fn: string; index: number } | null | undefined,
+  dbProvenanced: ReadonlyMap<string, { readonly reason: string; readonly sqlParams?: readonly number[] }> | undefined,
+): boolean {
+  if (!owner || !dbProvenanced) return false;
+  const evidence = dbProvenanced.get(owner.fn);
+  return evidence?.reason === 'wrapper' && (evidence.sqlParams ?? []).includes(owner.index);
 }
 
 /**

@@ -45,7 +45,14 @@ import type {
   ClassCall,
   ForwardingCall,
 } from './tsExpressionDescriptor.js';
-import { returnsDbConstruction, propagateForwardedSqlParams } from './tsExpressionDescriptor.js';
+import {
+  returnsDbConstruction,
+  propagateForwardedSqlParams,
+  handleSinkPositions,
+  growWrapperSqlParams,
+  mergePositions,
+  type HandleTypeEnv,
+} from './tsExpressionDescriptor.js';
 
 // ═══════════════════════════════════════════════════════════════════════════
 // Types
@@ -1136,6 +1143,13 @@ export interface BuildProvenanceContextOptions {
    * abstains: `identifyHandle` reports `unproven` rather than guessing a dialect.
    */
   sqlDialect?: Dialect | null;
+  /**
+   * The project's declared type packages, so a wrapper's handle sink can prove
+   * its receiver by declared type (`db: D1Database`) — the mirror of the
+   * `receiver-provenance` producer's input. Absent, the sink's receiver is
+   * proven by provenance alone.
+   */
+  declaredTypePackages?: ReadonlySet<string>;
 }
 
 /**
@@ -1198,7 +1212,9 @@ export function buildProvenanceContext(
   //    names from function bodies — a body that constructs/calls a DB driver.
   //    A bare call like `d1(sql)` then resolves as DB-provenanced and its SQL
   //    reaches the table rules instead of bypassing them.
-  dbProvenanced = detectDbWrappers(ast, adapter, sourceCode, dbProvenanced);
+  dbProvenanced = detectDbWrappers(ast, adapter, sourceCode, dbProvenanced, {
+    ...(options.declaredTypePackages ? { typeEnv: { declaredTypePackages: options.declaredTypePackages } } : {}),
+  });
 
   return {
     dbProvenanced,
@@ -1571,6 +1587,8 @@ interface WrapperSpec {
    *  DB construction ({@link ProvenanceEvidence.callResultIsData}). A class
    *  wrapper's `new` is an instance — a handle — so classes leave this unset. */
   functions?: boolean;
+  /** Function wrappers: the declared-type inputs for the handle sink. */
+  typeEnv?: HandleTypeEnv;
 }
 
 /** The descriptors of every `return` expression in `fn` — the same projection
@@ -1603,10 +1621,18 @@ function learnWrapperNames(
   for (const node of nodes) {
     const name = adapter.getNodeName(node);
     if (!name) continue;
-    if (dbProvenanced.has(name)) continue;
-    if (!spec.isWrapper(node, adapter, sourceCode, dbProvenanced, bindings)) continue;
+    // The handle sink (mirror of the extract-side arm): a parameter sent as the
+    // SQL argument of a call on a proven handle.
+    const sinks = spec.functions === true
+      ? handleSinkPositions(describeOwnCalls(node, adapter, sourceCode), dbProvenanced, bindings, spec.typeEnv)
+      : [];
+    if (dbProvenanced.has(name)) {
+      growWrapperSqlParams(dbProvenanced, name, sinks);
+      continue;
+    }
+    if (sinks.length === 0 && !spec.isWrapper(node, adapter, sourceCode, dbProvenanced, bindings)) continue;
     const resultIsData = spec.functions === true && !returnsDbConstruction(describeReturnExpressions(node, adapter, sourceCode), dbProvenanced);
-    const sqlParams = spec.functions === true ? wrapperSqlParams(node, adapter, sourceCode) : [];
+    const sqlParams = spec.functions === true ? mergePositions(wrapperSqlParams(node, adapter, sourceCode), sinks) : [];
     dbProvenanced.set(name, {
       identifier: name,
       reason: 'wrapper',
@@ -1660,14 +1686,18 @@ export function detectDbWrappers(
   adapter: LanguageAdapter,
   sourceCode: string,
   dbProvenanced: Map<string, ProvenanceEvidence>,
-  options?: { classes?: boolean },
+  options?: { classes?: boolean; typeEnv?: HandleTypeEnv },
 ): Map<string, ProvenanceEvidence> {
   const bindings = buildBindingEnv(ast, adapter, sourceCode);
+  const typeEnv = options?.typeEnv?.declaredTypePackages
+    ? { declaredTypePackages: options.typeEnv.declaredTypePackages, interfaceFields: options.typeEnv.interfaceFields ?? extractInterfaceFields(ast, adapter, sourceCode) }
+    : undefined;
   learnWrapperNames(ast, adapter, sourceCode, dbProvenanced, {
     nodeTypes: FUNCTION_NODE_TYPES,
     isWrapper: isDbWrapperBody,
     source: 'function body performs a DB operation',
     functions: true,
+    typeEnv,
   }, bindings);
   // A wrapper forwarding its parameter into another wrapper's SQL parameter
   // has that SQL parameter too (mirror of the extract-side arm).
@@ -1859,6 +1889,87 @@ function collectOwnCallExpressions(fn: ASTNode, adapter: LanguageAdapter): ASTNo
   };
   walk(fn);
   return calls;
+}
+
+/**
+ * The {@link OwnCall} projection of `fn`'s own calls (nested functions excluded):
+ * each callee's descriptor, whether it is a D1 REST fetch, and — in a function a
+ * bare call reaches — the parameter it sends as a member call's SQL argument
+ * ({@link handleSinkParam}). Shared by the extract and the legacy wrapper
+ * learner, so the two read one projection.
+ *
+ * @param fn the function node
+ * @param adapter the language adapter used to walk the body
+ * @param sourceCode the file source text
+ * @returns one entry per own call, in walk order
+ */
+export function describeOwnCalls(fn: ASTNode, adapter: LanguageAdapter, sourceCode: string): OwnCall[] {
+  const params = isBareCallableFunction(fn) ? functionParameterNames(fn, adapter, sourceCode) : [];
+  return collectOwnCallExpressions(fn, adapter).map((call) => {
+    const callee = getCallExpressionCallee(call, adapter);
+    const sqlParam = params.length > 0 ? handleSinkParam(call, params, adapter, sourceCode) : null;
+    return {
+      callee: callee ? describeTsExpression(callee, adapter, sourceCode) : null,
+      isD1Rest: isD1RestCall(call, adapter, sourceCode),
+      ...(sqlParam !== null ? { sqlParam } : {}),
+    };
+  });
+}
+
+/**
+ * True when a bare call reaches `fn` by its name: a function declaration, or a
+ * function/arrow expression bound to a variable (`const q = async (sql) => …`).
+ * A method or an object-property function is reached through its receiver
+ * (`store.all(sql)`), where a learned SQL position is never read.
+ */
+export function isBareCallableFunction(fn: ASTNode): boolean {
+  if (fn.type === 'function_declaration' || fn.type === 'generator_function_declaration') return true;
+  return (fn.type === 'arrow_function' || fn.type === 'function_expression') && fn.parent?.type === 'variable_declarator';
+}
+
+/**
+ * The position among `params` of the parameter a member call sends as its SQL
+ * argument — the argument `resolveQuerySql` reads: the call has no string or
+ * template argument, and its first identifier argument names the parameter
+ * (`db.prepare(sql)`, `env.DB.prepare(sql)`). A call on a statement an earlier
+ * call in its chain built (`db.prepare(x).bind(p)`) takes bind values, not SQL,
+ * so it is not a sink; nor is the receiver's own root passed back to it
+ * (`db.all.bind(db)`). Null when the call sends no parameter as SQL.
+ *
+ * @param call the call_expression node
+ * @param params the enclosing function's parameter names ({@link functionParameterNames})
+ * @param adapter the language adapter used to read the call
+ * @param sourceCode the file source text
+ * @returns the parameter position, or null
+ */
+export function handleSinkParam(
+  call: ASTNode,
+  params: readonly (string | null)[],
+  adapter: LanguageAdapter,
+  sourceCode: string,
+): number | null {
+  const callee = getCallExpressionCallee(call, adapter);
+  if (!callee || (callee.type !== 'member_expression' && callee.type !== 'selector_expression')) return null;
+  let root: ASTNode | undefined = adapter.getChildren(callee)[0];
+  while (root && root.type !== 'identifier') {
+    if (root.type === 'call_expression') return null;
+    if (root.type !== 'member_expression' && root.type !== 'parenthesized_expression' && root.type !== 'await_expression' && root.type !== 'non_null_expression') break;
+    root = adapter.getChildren(root).find((c) => c.type !== '(' && c.type !== 'await');
+  }
+  const args = adapter.getChildren(call).find((c) => c.type === 'arguments');
+  if (!args) return null;
+  let first: ASTNode | null = null;
+  for (const arg of adapter.getChildren(args)) {
+    if (arg.type === 'string' || arg.type === 'template_string') return null;
+    if (!first && arg.type === 'identifier') first = arg;
+  }
+  if (!first) return null;
+  const name = adapter.getNodeText(first, sourceCode);
+  // The receiver's own root passed back to it (`db.all.bind(db)`) is the handle,
+  // not SQL.
+  if (root?.type === 'identifier' && adapter.getNodeText(root, sourceCode) === name) return null;
+  const i = params.indexOf(name);
+  return i >= 0 ? i : null;
 }
 
 /**
@@ -2695,12 +2806,7 @@ export function extractTsWithinFileProvenance(
     const name = adapter.getNodeName(fn);
     if (!name) continue;
 
-    const ownCalls: OwnCall[] = collectOwnCallExpressions(fn, adapter).map((call) => ({
-      callee: getCallExpressionCallee(call, adapter)
-        ? describeTsExpression(getCallExpressionCallee(call, adapter)!, adapter, sourceCode)
-        : null,
-      isD1Rest: isD1RestCall(call, adapter, sourceCode),
-    }));
+    const ownCalls = describeOwnCalls(fn, adapter, sourceCode);
     const sqlParams = wrapperSqlParams(fn, adapter, sourceCode);
     const forwards = forwardingCalls(fn, adapter, sourceCode);
     wrapperFunctions.push({

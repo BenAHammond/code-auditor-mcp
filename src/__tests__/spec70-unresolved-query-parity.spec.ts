@@ -367,6 +367,27 @@ export function flow(c: boolean, parts: string[], h: { url: string }) {
     expect(actual).toBe(expected);
     expect(JSON.parse(actual)).toEqual([['mixed', 11, 3], ['mixed', 14, 3]]);
   });
+  it('a parameter sent to a proven handle\'s SQL argument is learned, checked at the callers, and a pass-through in the body, on either side', () => {
+    const { expected, actual } = both(
+      `import Database from 'better-sqlite3';
+const db = new Database(':memory:');
+function raw(sql: string, x: number) {
+  return db.prepare(sql).all(x);
+}
+const rows = (sql: string) => db.prepare(sql).all();
+export const store = { all: (sql: string) => db.prepare(sql).all() };
+export function flow(parts: string[], n: number) {
+  raw('SELECT a FROM tasks', n);
+  raw(parts.join(' UNION '), n);
+  rows(parts.join(' '));
+  return db.prepare('SELECT a FROM probes WHERE id = ?').bind(n).all();
+}
+`,
+      'sqlite',
+    );
+    expect(actual).toBe(expected);
+    expect(JSON.parse(actual)).toEqual([['parts.join(\' \')', 11, 3], ['parts.join(\' UNION \')', 10, 3], ['sql', 7, 46]]);
+  });
   it('a parameter forwarded into a wrapper\'s SQL parameter is a pass-through, checked at the outer caller, on either side', () => {
     const { expected, actual } = both(
       `async function refused(db: { url: string }, sql: string) {

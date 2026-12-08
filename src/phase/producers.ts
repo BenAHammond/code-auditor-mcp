@@ -936,7 +936,7 @@ export const CORPUS_PRODUCERS = {
         facts['import-specifiers'],
         facts['export-symbols'],
         facts['go-package-bindings'],
-        { projectRoot: ctx?.projectRoot, tsconfig: ctx?.tsconfigAliases, scoped: ctx?.scoped === true },
+        { projectRoot: ctx?.projectRoot, tsconfig: ctx?.tsconfigAliases, scoped: ctx?.scoped === true, declaredTypePackages: ctx?.declaredTypePackages },
       );
       return {
         files: [...fileProvenance.entries()].map(([file, prov]) => ({

@@ -231,7 +231,10 @@ function exportedProvenancedNames(
  *   scoped (changed/files/git) run (`PhaseInfra.scoped`): the parsed files are
  *   only the scope, so the unresolved-import pass resolves against the
  *   repository on disk — an in-repo target outside the scope is not
- *   "unresolved". Absent/false = whole repository (unchanged).
+ *   "unresolved". Absent/false = whole repository (unchanged);
+ *   `declaredTypePackages` — the project's declared type packages, so a
+ *   wrapper's handle sink can prove its receiver by declared type
+ *   (`db: D1Database`).
  * @returns the fixed-point provenance maps + unresolved imports, in the legacy
  *   `FileProvenance`/`FileExports`/`UnresolvedImport` types (the parity assertion
  *   compares these directly against `resolveReceiverProvenance`)
@@ -241,9 +244,11 @@ export function computeReceiverProvenance(
   importFacts: readonly ImportSpecifiersFact[],
   exportFacts: readonly ExportSymbolFact[],
   goPackageFacts: readonly GoPackageBindingFact[],
-  resolution: { projectRoot?: string; tsconfig?: TsconfigPathMap; scoped?: boolean } = {},
+  resolution: { projectRoot?: string; tsconfig?: TsconfigPathMap; scoped?: boolean; declaredTypePackages?: ReadonlySet<string> } = {},
 ): { fileProvenance: FileProvenance; fileExports: FileExports; unresolvedImports: UnresolvedImport[] } {
-  const { projectRoot, tsconfig, scoped } = resolution;
+  const { projectRoot, tsconfig, scoped, declaredTypePackages } = resolution;
+  // A wrapper's handle sink may prove its receiver by declared type.
+  const typeEnv = declaredTypePackages ? { declaredTypePackages } : undefined;
   const filesByPath = new Set(withinFacts.map((f) => f.file));
   const goBindings = goPackageBindingsByDir(goPackageFacts);
 
@@ -266,7 +271,7 @@ export function computeReceiverProvenance(
     const extract = rehydrateWithinFileProvenance(fact);
     fileProvenance.set(
       fact.file,
-      RESOLUTION_IMPLEMENTATIONS[fact.format].classify(extract, new Map(), goBindings.get(path.dirname(fact.file))),
+      RESOLUTION_IMPLEMENTATIONS[fact.format].classify(extract, new Map(), goBindings.get(path.dirname(fact.file)), typeEnv),
     );
   }
 
@@ -308,7 +313,7 @@ export function computeReceiverProvenance(
 
       const prev = fileProvenance.get(file)!;
       const extract = rehydrateWithinFileProvenance(fact);
-      const next = RESOLUTION_IMPLEMENTATIONS[fact.format].classify(extract, extraSeeds, goBindings.get(path.dirname(file)));
+      const next = RESOLUTION_IMPLEMENTATIONS[fact.format].classify(extract, extraSeeds, goBindings.get(path.dirname(file)), typeEnv);
       // Recompute exports against the new provenance; a changed export set
       // propagates further on a later iteration.
       const nextExports = exportedProvenancedNames(file, exportsByFile.get(file) ?? [], next);

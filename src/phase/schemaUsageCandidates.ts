@@ -37,6 +37,7 @@ import {
   extractCollectionAdapterRefs,
   resolveQuerySql,
   readSqlArguments,
+  sqlParameterOwner,
   receiverIsThisRootedLocal,
   extractEnclosingFunctionSpans,
   extractStringFragmentSpans,
@@ -184,6 +185,9 @@ export function extractSchemaUsageCandidates(file: AstFile): SchemaUsageCandidat
     const sqlArgument = getFirstStringArgument(callNode, adapter, source);
     const resolved = resolveQuerySql(callNode, ast, adapter, source);
     if (resolved.sqlText === null && resolved.unresolved === null) continue;
+    // An unresolved SQL argument that is the enclosing function's own parameter
+    // may be a pass-through once provenance says that function learned it.
+    const sqlParamOf = resolved.unresolved !== null ? sqlParameterOwner(callNode, adapter, source) : null;
     dbCalls.push({
       calleeType: 'member',
       method,
@@ -195,6 +199,7 @@ export function extractSchemaUsageCandidates(file: AstFile): SchemaUsageCandidat
       ...(resolved.sqlTexts ? { sqlTexts: resolved.sqlTexts } : {}),
       unresolved: resolved.unresolved,
       location: getCallLocation(callNode),
+      ...(sqlParamOf ? { sqlParamOf } : {}),
     });
   }
 

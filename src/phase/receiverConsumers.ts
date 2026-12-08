@@ -41,7 +41,7 @@ import { DEFAULT_SCHEMA_CONFIG } from '../analyzers/universal/schema/config.js';
 import type { Dialect } from '../mcp-tools/discoveryQueries.js';
 import { identifyHandle, admitsDbCallSite, type HandleVerdict, type GoWithinFileProvenanceExtract } from '../analyzers/handleIdentification.js';
 import { handleTypesForPackage } from '../analyzers/tsEcosystem.js';
-import { parseSqlTables, sqlAtPositions, querySqlTexts, type UnparseableSql, type UnresolvedQuery } from '../analyzers/universal/schema/codeAnalysis.js';
+import { parseSqlTables, sqlAtPositions, querySqlTexts, isLearnedSqlParameter, type UnparseableSql, type UnresolvedQuery } from '../analyzers/universal/schema/codeAnalysis.js';
 import type { TableReference } from '../analyzers/universal/schema/types.js';
 import { dialectForPackage } from '../languages/sql/dialectDetection.js';
 import {
@@ -769,6 +769,9 @@ export function classifyUnresolvedQuerySites(
         continue;
       }
       if (call.unresolved === null) continue;
+      // The enclosing wrapper's own SQL parameter, learned from this very call:
+      // a pass-through, checked where the wrapper is called.
+      if (call.calleeType === 'member' && isLearnedSqlParameter(call.sqlParamOf, env.dbProvenanced)) continue;
       // Re-admit via `identifyHandle` — mirror the legacy `dbCallVerdict` gate so
       // a non-DB receiver (`page.$`, `$('.foo')`) never emits `unresolved-query`.
       // With no SQL text, `admitsDbCallSite` admits only a proven handle: an
