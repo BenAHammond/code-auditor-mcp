@@ -34,7 +34,7 @@ import {
 } from './types.js';
 import { discoverFiles, discoverFilesDetailed, getSourceExtensions } from './utils/fileDiscovery.js';
 import { FileAccounting } from './services/fileAccounting.js';
-import { loadConfig, findConfigFileUp, type RejectedConfigEntry } from './config/configLoader.js';
+import { loadConfig, resolveProjectConfig, type RejectedConfigEntry } from './config/configLoader.js';
 import { mergePathProfiles } from './config/defaults.js';
 import { resolvePathProfile } from './config/pathProfiles.js';
 import { checkThresholdRationales } from './config/thresholdRationales.js';
@@ -161,14 +161,12 @@ async function resolveRunConfig(
   runOptions?: AuditRunnerOptions,
 ) {
   const rootForConfig = runOptions?.projectRoot || baseOptions.projectRoot || process.cwd();
-  const configPath = await findConfigFileUp(rootForConfig);
-  let fileConfig: Partial<AuditRunnerOptions> = {};
-  let rejected: RejectedConfigEntry[] = [];
-  if (configPath) {
-    const loaded = await loadConfig({ configPath, projectRoot: rootForConfig });
-    fileConfig = loaded.config;
-    rejected = loaded.rejected;
-  }
+  // Defaults apply with or without a config file — the same resolution
+  // `print-config` reports (resolveProjectConfig is the single path).
+  const resolved = await resolveProjectConfig(rootForConfig);
+  const configPath = resolved.configPath;
+  const fileConfig: Partial<AuditRunnerOptions> = resolved.config;
+  const rejected: RejectedConfigEntry[] = resolved.rejected;
   const mergedOptions: AuditRunnerOptions = { ...fileConfig, ...baseOptions, ...runOptions };
 
   // Spec 36 R5 — a threshold change needs a written rationale. Check the

@@ -2055,25 +2055,16 @@ configCmd
   .option('--json', OPTION_OUTPUT_AS_JSON)
   .action(async (options) => {
     try {
-      const fs = await import('fs/promises');
       const pathModule = await import('path');
-      const { loadConfig } = await import('./config/configLoader.js');
+      const { resolveProjectConfig } = await import('./config/configLoader.js');
       const { resolvePathProfile } = await import('./config/pathProfiles.js');
 
       const projectRoot = pathModule.resolve(options.path);
-      const configPath = pathModule.join(projectRoot, '.codeauditor.json');
 
-      let profiles: { name: string; paths: string[]; overrides: Record<string, unknown> }[] = [];
-
-      try {
-        await fs.access(configPath);
-        const { config } = await loadConfig({ configPath, projectRoot });
-        profiles = config.pathProfiles || [];
-      } catch {
-        // No config file — use defaults only
-        const { mergePathProfiles } = await import('./config/defaults.js');
-        profiles = mergePathProfiles(undefined, undefined) || [];
-      }
+      // Same resolver as the audit: config file over defaults, or defaults alone.
+      const { config } = await resolveProjectConfig(projectRoot);
+      const profiles: { name: string; paths: string[]; overrides: Record<string, unknown> }[] =
+        (config.pathProfiles || []) as any;
 
       if (options.file) {
         // Resolve profiles for a specific file
@@ -2155,7 +2146,7 @@ configCmd
       const { initParsers } = await import('./languages/tree-sitter/parser.js');
       const { initializeLanguages } = await import('./languages/index.js');
       const { LanguageRegistry } = await import('./languages/LanguageRegistry.js');
-      const { loadConfig } = await import('./config/configLoader.js');
+      const { resolveProjectConfig } = await import('./config/configLoader.js');
       const provenanceMod = await import('./analyzers/provenance.js');
       const {
         buildProvenanceContext,
@@ -2168,14 +2159,7 @@ configCmd
       const projectRoot = pathModule.resolve(options.path);
 
       // Load config to get detection mode and analyzer settings
-      let config: any = {};
-      try {
-        const configPath = pathModule.join(projectRoot, '.codeauditor.json');
-        await fsPromises.access(configPath);
-        config = (await loadConfig({ configPath, projectRoot })).config;
-      } catch {
-        // No config — use defaults
-      }
+      const config: any = (await resolveProjectConfig(projectRoot)).config;
 
       const detectionMode = options.mode ||
         config?.analyzerOptions?.schema?.detection?.mode ||
@@ -2685,17 +2669,13 @@ program
       if (existing.cnt === 0 && options.path) {
         const { extractChurn } = await import('./churn/churnExtractor.js');
         const { computeHotspots } = await import('./hotspots/hotspotScorer.js');
-        const { findConfigFileUp, loadConfig } = await import('./config/configLoader.js');
+        const { resolveProjectConfig } = await import('./config/configLoader.js');
         const { DEFAULT_CHURN_CONFIG } = await import('./config/defaults.js');
         try {
           // Read the `churn` config key (Spec 13 R1) — the literal
           // `{ churnWindowMonths: 12 }` was the orphan; the window now resolves
           // from `.codeauditor.json` with DEFAULT_CHURN_CONFIG as the default.
-          const configPath = await findConfigFileUp(options.path);
-          const { config } = await loadConfig({
-            configPath: configPath ?? undefined,
-            projectRoot: options.path,
-          });
+          const { config } = await resolveProjectConfig(options.path);
           extractChurn(rawDb, options.path, config.churn ?? DEFAULT_CHURN_CONFIG);
           computeHotspots(rawDb);
         } catch (err) {
@@ -3842,9 +3822,7 @@ program
   .action(async (file, options) => {
     try {
       const pathModule = await import('path');
-      const fs = await import('fs/promises');
-      const { loadConfig } = await import('./config/configLoader.js');
-      const { getDefaultConfig, DEFAULT_CODE_INDEX_CONFIG } = await import('./config/defaults.js');
+      const { loadConfig, resolveProjectConfig } = await import('./config/configLoader.js');
       const {
         computeEffectiveConfig,
         computeTopLevelConfig,
@@ -3854,25 +3832,19 @@ program
 
       const projectRoot = pathModule.resolve(options.path);
       const filePath = pathModule.resolve(file);
-      const configPath = pathModule.join(projectRoot, '.codeauditor.json');
+      // The effective config through the same resolver the audit uses
+      // (`resolveProjectConfig`: walk up for `.codeauditor.json`, defaults with
+      // or without one). An invalid config is an error here exactly as it is
+      // for the audit — never silently shown as defaults.
+      const resolved = await resolveProjectConfig(projectRoot);
+      const configPath = resolved.configPath;
+      const config: any = resolved.config;
 
-      // Pristine defaults, normalized against projectRoot the same way loadConfig
-      // normalizes the real config, so path keys compare cleanly instead of
-      // reading as "user-set" because one side is absolute and the other is not.
-      const pristine: any = { ...getDefaultConfig(), codeIndex: { ...DEFAULT_CODE_INDEX_CONFIG } };
-      pristine.includePaths = (pristine.includePaths ?? []).map((p: string) =>
-        pathModule.isAbsolute(p) ? p : pathModule.resolve(projectRoot, p));
-      pristine.excludePaths = (pristine.excludePaths ?? []).map((p: string) =>
-        pathModule.isAbsolute(p) ? p : pathModule.resolve(projectRoot, p));
-
-      // Load the project config (defaults when no config file exists).
-      let config: any;
-      try {
-        await fs.access(configPath);
-        config = (await loadConfig({ configPath, projectRoot })).config;
-      } catch {
-        config = pristine;
-      }
+      // Pristine defaults: the same loader with no config file, normalized
+      // against the directory the real config's paths resolve against, so path
+      // keys compare cleanly instead of reading as "user-set".
+      const pristineBase = configPath ? pathModule.dirname(configPath) : projectRoot;
+      const pristine: any = (await loadConfig({ projectRoot: pristineBase })).config;
 
       const analyzerConfigs = (config.analyzerConfigs ?? {}) as Record<string, unknown>;
       const pathProfiles = (config.pathProfiles ?? []) as any[];

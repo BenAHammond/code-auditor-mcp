@@ -25,7 +25,7 @@ import { SocketFace } from './socketServer.js';
 import { LspFace } from './lspServer.js';
 import { isDaemonListening } from './socketClient.js';
 import { resolveDaemonSocketPath } from '../dataPaths.js';
-import { findConfigFileUp, loadConfig } from '../config/configLoader.js';
+import { resolveProjectConfig } from '../config/configLoader.js';
 import { PACKAGE_VERSION } from '../constants.js';
 import { parseArgs, USAGE } from './args.js';
 
@@ -84,8 +84,7 @@ export async function runDaemonForeground(options: DaemonRunOptions): Promise<vo
   }
   if (idleTimeoutMs === undefined || !Number.isFinite(idleTimeoutMs) || idleTimeoutMs <= 0) {
     try {
-      const configPath = await findConfigFileUp(projectRoot);
-      const { config } = await loadConfig({ configPath: configPath ?? undefined, projectRoot });
+      const { config } = await resolveProjectConfig(projectRoot);
       idleTimeoutMs = config.daemon?.idleTimeoutMs;
     } catch {
       // No/invalid config — fall through to the default.

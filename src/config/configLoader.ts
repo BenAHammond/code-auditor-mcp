@@ -198,9 +198,11 @@ export async function loadConfig(options: {
     config = { ...config, ...options.cliArgs };
   }
 
-  // Normalize paths — resolve relative paths against the config file's directory
-  // (or cwd when loading defaults only, which is the CLI's typical invocation)
-  const baseDir = options.configPath ? path.dirname(options.configPath) : undefined;
+  // Normalize paths — resolve relative paths against the config file's directory,
+  // or against the project root when there is no config file. Never the process
+  // cwd: a daemon or MCP server runs from its install dir, and defaults resolved
+  // there match nothing in the project being audited.
+  const baseDir = options.configPath ? path.dirname(options.configPath) : options.projectRoot;
   config = normalizePaths(config, baseDir);
 
   // Merge built-in path profiles with user-configured profiles (Spec-20)
@@ -218,6 +220,28 @@ export async function loadConfig(options: {
   }
 
   return { config, rejected };
+}
+
+/**
+ * The one way to resolve a project's effective config. Finds the nearest
+ * `.codeauditor.json` walking up from `projectRoot` and loads it over the
+ * built-in defaults — or, when there is no config file, loads the defaults
+ * alone (normalized against `projectRoot`). Every entry point (audit runner,
+ * daemon, `changed` hook, index sync, `print-config`) resolves config through
+ * here, so what `print-config` reports is what the audit applies, with or
+ * without a config file.
+ *
+ * @param projectRoot The project root to search upward from and normalize against.
+ * @param cliArgs Optional highest-priority overrides.
+ * @returns The merged config, the rejected file entries, and the config path found (or null).
+ */
+export async function resolveProjectConfig(
+  projectRoot: string,
+  cliArgs?: Partial<AuditConfig>,
+): Promise<LoadConfigResult & { configPath: string | null }> {
+  const configPath = await findConfigFileUp(projectRoot);
+  const loaded = await loadConfig({ configPath: configPath ?? undefined, projectRoot, cliArgs });
+  return { ...loaded, configPath };
 }
 
 /**

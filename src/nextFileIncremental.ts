@@ -43,7 +43,7 @@ import { relative, resolve, join, isAbsolute } from 'path';
 
 import { createAuditRunner } from './auditRunner.js';
 import { CodeIndexDB } from './codeIndexDB.js';
-import { findConfigFileUp, loadConfig } from './config/configLoader.js';
+import { resolveProjectConfig } from './config/configLoader.js';
 import { discoverFilesDetailed } from './utils/fileDiscovery.js';
 import type { Violation } from './types.js';
 
@@ -435,8 +435,7 @@ export async function runNextFile(options: {
   const root = resolve(options.projectRoot || process.cwd());
 
   // Load config (walk-up) so discovery matches what the audit actually sees.
-  const configPath = await findConfigFileUp(root);
-  const { config } = await loadConfig({ configPath: configPath ?? undefined, projectRoot: root });
+  const { config } = await resolveProjectConfig(root);
 
   const discovered = await discoverFilesDetailed(root, {
     includePaths: config.includePaths,

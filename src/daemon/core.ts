@@ -30,7 +30,7 @@ import {
   reclaimStaleRunning,
   detectRunInput,
 } from '../ledger.js';
-import { findConfigFileUp, loadConfig } from '../config/configLoader.js';
+import { resolveProjectConfig } from '../config/configLoader.js';
 import { discoverFilesDetailed, getSourceExtensions } from '../utils/fileDiscovery.js';
 import { initParsers, LanguageRegistry } from '../languages/index.js';
 import {
@@ -349,14 +349,11 @@ export class DaemonCore extends EventEmitter {
     this.status = 'starting';
     await initParsers();
 
-    const configPath = await findConfigFileUp(this.projectRoot);
-    // Mirror the runner (`auditRunner.run`): load project config only when a
-    // `.codeauditor.json` exists. Loading defaults here would normalize their
-    // `includePaths`/`excludePaths` globs against *this process's* cwd (the
-    // install dir), not the served project — the seed would then discover zero
-    // files (R4's file-set hash would be empty) even though the pipeline's own
-    // discovery (defaults against the project root) finds the corpus.
-    this.config = configPath ? (await loadConfig({ configPath, projectRoot: this.projectRoot })).config : null;
+    // Same resolution as the runner (`resolveProjectConfig`): the project's
+    // `.codeauditor.json` over the defaults, or the defaults alone, normalized
+    // against the served project root (never this process's cwd), so the seed
+    // discovers exactly the file set the audit analyzes.
+    this.config = (await resolveProjectConfig(this.projectRoot)).config;
 
     const db = CodeIndexDB.getInstance(undefined, this.projectRoot);
     this.db = db;

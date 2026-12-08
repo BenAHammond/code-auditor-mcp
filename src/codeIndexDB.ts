@@ -78,6 +78,26 @@ const SQL_DELETE_FUNCTIONS_IN_FILEPATHS = 'DELETE FROM functions WHERE file_path
  * (`functionIndex`, `search`, `coverage`, `graph`, `whitelist`, `schema`,
  * `projectTasks`, `meta`, …) and cross-concern orchestration stays here.
  */
+
+/**
+ * Discover a project's files with the project's effective `includePaths` /
+ * `excludePaths` — the same config resolution (`resolveProjectConfig`) the
+ * audit uses, with or without a `.codeauditor.json` — so index sync and stale
+ * cleanup see the file set the audit analyzes, not a config-blind walk.
+ *
+ * @param projectRoot The project root to discover under.
+ * @param extensions Optional extension override passed through to discovery.
+ * @returns The discovered absolute file paths.
+ */
+async function discoverProjectFiles(projectRoot: string, extensions?: string[]): Promise<string[]> {
+  const { resolveProjectConfig } = await import('./config/configLoader.js');
+  const { config } = await resolveProjectConfig(projectRoot);
+  return discoverFiles(projectRoot, {
+    includePaths: config.includePaths,
+    excludePaths: config.excludePaths,
+    ...(extensions ? { extensions } : {}),
+  });
+}
 export class CodeIndexDB {
   private static instance: CodeIndexDB;
   /** Subclasses (e.g. EnhancedCodeIndexDB) need access for extra tables without `as any`. */
@@ -563,7 +583,7 @@ export class CodeIndexDB {
     let discovered: Set<string> | null = null;
     if (projectRoot) {
       try {
-        discovered = new Set(await discoverFiles(projectRoot));
+        discovered = new Set(await discoverProjectFiles(projectRoot));
       } catch {
         // Discovery failure → fall back to the existence check rather than
         // deleting everything we can't enumerate.
@@ -635,9 +655,7 @@ export class CodeIndexDB {
     // Discover files from the filesystem when projectRoot is provided
     let files: string[];
     if (projectRoot) {
-      const discovered = await discoverFiles(projectRoot, {
-        extensions: ALL_EXTENSIONS,
-      });
+      const discovered = await discoverProjectFiles(projectRoot, ALL_EXTENSIONS);
       files = discovered.sort();
     } else {
       // Fallback: sync files already in the index
@@ -753,12 +771,8 @@ export class CodeIndexDB {
         // 12-month lookback. The literal `{ churnWindowMonths: 12 }` was the
         // orphan the config sweep removed the key for; the window now resolves
         // from `.codeauditor.json` with DEFAULT_CHURN_CONFIG as the single default.
-        const { findConfigFileUp, loadConfig } = await import('./config/configLoader.js');
-        const configPath = await findConfigFileUp(projectRoot);
-        const { config } = await loadConfig({
-          configPath: configPath ?? undefined,
-          projectRoot,
-        });
+        const { resolveProjectConfig } = await import('./config/configLoader.js');
+        const { config } = await resolveProjectConfig(projectRoot);
         extractChurn(this.db, projectRoot, config.churn ?? DEFAULT_CHURN_CONFIG);
         // Compute hotspot scores from churn data
         computeHotspots(this.db);
