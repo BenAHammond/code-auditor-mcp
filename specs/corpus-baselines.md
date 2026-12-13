@@ -2705,3 +2705,28 @@ ruling they are a configuration question: a project that does not want `test/` a
 `tests/` directories is left to Ben. It would remove all of the above and the test-dir findings
 those corpora already carried from analyzers that never skipped them (orphaned-nodes,
 read-never-written, …).
+
+## Release 5.6.0 — cold re-measure at read-only clones (2026-12-13)
+
+5.5.0 (`9d8a558`) was tagged but never published; 5.6.0 is cut from `origin/main` `c839127`,
+which carries the config-exclusion, DRY exclude-pattern, member-call and config-only test
+exclusion changes recorded in the three sections above. The release commit changes version
+stamps and the CHANGELOG only; no analyzer source moved after `c839127`.
+
+Measured cold at `c839127` with `scripts/measure-corpus-counts.ts`, a fresh
+`CODE_AUDITOR_DATA_DIR` per corpus, every corpus asserted pinned (`corpus-pins.json`
+unchanged). hhra-org and recall-protocol were measured from `--no-hardlinks` scratch clones
+detached at their pins (same clone dirt as the 5.5.0 section, not repaired).
+
+| corpus | files | findings | vs. "Config-only test exclusion" ledger |
+| --- | --- | --- | --- |
+| blitz | 736 | 845 | identical |
+| endless-guessing | 87 | 287 | identical |
+| hhra-org | 653 | 1,062 | identical |
+| knex | 402 | 899 | identical |
+| openstatus | 2,806 | 4,355 | identical |
+| primer-css | 131 | 18 | identical |
+| recall-protocol | 1,893 | 4,909 | identical |
+
+No delta to adjudicate. Against 5.4.1 the movement is the sum of the "Release 5.5.0" section
+and the three sections after it.

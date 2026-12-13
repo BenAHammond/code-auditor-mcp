@@ -2,7 +2,46 @@
 
 All notable changes to the Code Auditor MCP project.
 
-## [5.5.0] — 2026-12-08
+## [5.6.0] — 2026-12-13
+
+5.5.0 was tagged but never published to npm. 5.6.0 replaces it: it carries everything
+listed under 5.5.0 below, plus the changes in this section. Upgrading from 5.4.1, read both.
+
+### Changed — check your results after upgrading
+
+- **Test files are decided by `excludePaths` alone.** Every built-in "is this a test
+  file?" rule inside the analyzers is gone. The default `excludePaths` now carries each test
+  runner's own convention instead: `*.{test,spec}.{ts,tsx,js,jsx,mts,cts,mjs,cjs}`,
+  `__tests__/`, `*.test-d.{ts,tsx}`, `*_test.go` and `*_spec.lua`.
+  - No default names a `test/` or `tests/` directory, so code there is now audited by
+    every analyzer. To keep it out, add `"**/test/**"` (or similar) to `excludePaths`.
+  - Setting `excludePaths` replaces the defaults; it does not add to them.
+  - `analyzerConfigs.*.skipTestFiles` is now a config error, and the message points
+    at `excludePaths`.
+- **The defaults apply with no config file.** A project without `.codeauditor.json` now
+  gets the default `excludePaths` and `includePaths`, as `code-audit print-config` always
+  said. Default `includePaths` come from discovery's own extension list, so `.json` and
+  `.toml` files are no longer dropped. The default `build` exclude is anchored at the
+  project root (`build/**`), so a nested route directory named `build` is still audited.
+
+### Fixed
+
+- **Brace globs match.** `{a,b}` alternation in `excludePaths`/`includePaths` matched
+  nothing before, so the default test globs excluded nothing. Globs are now compiled with
+  picomatch, relative to the project root.
+- **`analyzerConfigs.dry.excludePatterns` works.** It had no effect on either DRY path. It
+  now uses the same matcher as `excludePaths`, and an invalid value is rejected.
+- **Dependency graph:**
+  - It no longer drops every file whose path contains `test` or `spec` (for example
+    `inspect.ts`, `attestation.ts`, or any project under `latest/`).
+  - A member call such as `client.conversations.history()` no longer counts as a call to
+    an unrelated free function named `history` in another file. Calls through a namespace
+    import (`ns.fn()`) still resolve.
+  - A cross-file call no longer resolves to a nested closure in another file.
+- **Schema:** a JSON file is no longer checked against the project's only schema just
+  because it is the only one. Data is paired with a schema by name or `schemaDataPairs`.
+
+## [5.5.0] — 2026-12-08 (tagged, not published)
 
 ### Added
 
