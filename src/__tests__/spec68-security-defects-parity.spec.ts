@@ -61,76 +61,47 @@ async function parity(source: string, ruleId: string) {
   return { old, nu };
 }
 
+/**
+ * One parity case: the fixture, the rule, and what the new slice must report.
+ * `fires` = at least one finding, `none` = no finding, a number = exactly that many.
+ * Every case also asserts the new slice equals the old analyzer.
+ */
+interface ParityCase {
+  rule: string;
+  name: string;
+  src: string;
+  expect: 'fires' | 'none' | number;
+}
+
+const CASES: ParityCase[] = [
+  { rule: 'command-injection-risk', name: 'fires on a template-substitution command', src: 'execSync(`git diff --name-only ${ref}`)\n', expect: 'fires' },
+  { rule: 'command-injection-risk', name: 'fires on a concatenated command', src: "exec('ls ' + dir)\n", expect: 'fires' },
+  { rule: 'command-injection-risk', name: 'does NOT fire on an argv-array form (near-miss)', src: "execFileSync('git', ['diff', '--name-only', ref])\n", expect: 'none' },
+  { rule: 'command-injection-risk', name: 'does NOT fire on a member-access call (this.db.exec is SQLite)', src: 'this.db.exec(`SELECT * FROM t`)\n', expect: 'none' },
+
+  { rule: 'dynamic-require-of-project-path', name: 'fires on a computed config path require', src: 'require(configPath)\n', expect: 'fires' },
+  { rule: 'dynamic-require-of-project-path', name: 'fires on a computed config-path import()', src: "await import(path.join(root, 'config.js'))\n", expect: 'fires' },
+  { rule: 'dynamic-require-of-project-path', name: 'does NOT fire on a literal require (near-miss)', src: "require('tailwindcss')\n", expect: 'none' },
+  { rule: 'dynamic-require-of-project-path', name: 'does NOT fire on a computed but non-config specifier', src: 'require(someModule)\n', expect: 'none' },
+
+  { rule: 'unescaped-html-interpolation', name: 'fires on an innerHTML sink with a member-access interpolation', src: 'el.innerHTML = `<p>${user.name}</p>`;\n', expect: 'fires' },
+  { rule: 'unescaped-html-interpolation', name: 'does NOT fire on an escape-wrapped interpolation (near-miss)', src: 'el.innerHTML = `<p>${escapeHtml(user.name)}</p>`;\n', expect: 'none' },
+  // The memos CVE-2022-4690 expression. memos itself interpolated a bare parameter
+  // (`${keyword}`), which this rule deliberately does not read (card
+  // a-parameter-interpolated-into-an-html-sink-is-reported); a member-access
+  // substitution isolates the replace() flow pinned here.
+  { rule: 'unescaped-html-interpolation', name: 'fires on a template passed as the replacement of replace() into innerHTML', src: 'span.innerHTML = node.nodeValue?.replace(new RegExp(k, "g"), `<mark>${u.k}</mark>`) ?? "";\n', expect: 1 },
+  { rule: 'unescaped-html-interpolation', name: 'does NOT follow the pattern argument of replace() (near-miss)', src: 'el.innerHTML = text.replace(`${pattern}`, "x");\n', expect: 'none' },
+  { rule: 'unescaped-html-interpolation', name: 'does NOT fire on an escaped replacement (near-miss)', src: 'el.innerHTML = text.replace(re, `<mark>${escapeHtml(word)}</mark>`);\n', expect: 'none' },
+  { rule: 'unescaped-html-interpolation', name: 'does NOT fire without a sink', src: 'const html = `<p>${user.name}</p>`;\n', expect: 'none' },
+];
+
 describe('Spec 68 security-defect parity (new analyze(ctx) === old UniversalSecurityAnalyzer)', () => {
-  describe('command-injection-risk', () => {
-    it('fires on a template-substitution command', async () => {
-      const { old, nu } = await parity("execSync(`git diff --name-only ${ref}`)\n", 'command-injection-risk');
-      expect(nu).toEqual(old);
-      expect(nu.length).toBeGreaterThan(0);
-    });
-
-    it('fires on a concatenated command', async () => {
-      const { old, nu } = await parity("exec('ls ' + dir)\n", 'command-injection-risk');
-      expect(nu).toEqual(old);
-      expect(nu.length).toBeGreaterThan(0);
-    });
-
-    it('does NOT fire on an argv-array form (near-miss)', async () => {
-      const { old, nu } = await parity("execFileSync('git', ['diff', '--name-only', ref])\n", 'command-injection-risk');
-      expect(nu).toEqual(old);
-      expect(nu).toEqual([]);
-    });
-
-    it('does NOT fire on a member-access call (this.db.exec is SQLite)', async () => {
-      const { old, nu } = await parity("this.db.exec(`SELECT * FROM t`)\n", 'command-injection-risk');
-      expect(nu).toEqual(old);
-      expect(nu).toEqual([]);
-    });
-  });
-
-  describe('dynamic-require-of-project-path', () => {
-    it('fires on a computed config path require', async () => {
-      const { old, nu } = await parity("require(configPath)\n", 'dynamic-require-of-project-path');
-      expect(nu).toEqual(old);
-      expect(nu.length).toBeGreaterThan(0);
-    });
-
-    it('fires on a computed config-path import()', async () => {
-      const { old, nu } = await parity("await import(path.join(root, 'config.js'))\n", 'dynamic-require-of-project-path');
-      expect(nu).toEqual(old);
-      expect(nu.length).toBeGreaterThan(0);
-    });
-
-    it('does NOT fire on a literal require (near-miss)', async () => {
-      const { old, nu } = await parity("require('tailwindcss')\n", 'dynamic-require-of-project-path');
-      expect(nu).toEqual(old);
-      expect(nu).toEqual([]);
-    });
-
-    it('does NOT fire on a computed but non-config specifier', async () => {
-      const { old, nu } = await parity("require(someModule)\n", 'dynamic-require-of-project-path');
-      expect(nu).toEqual(old);
-      expect(nu).toEqual([]);
-    });
-  });
-
-  describe('unescaped-html-interpolation', () => {
-    it('fires on an innerHTML sink with a member-access interpolation', async () => {
-      const { old, nu } = await parity("el.innerHTML = `<p>${user.name}</p>`;\n", 'unescaped-html-interpolation');
-      expect(nu).toEqual(old);
-      expect(nu.length).toBeGreaterThan(0);
-    });
-
-    it('does NOT fire on an escape-wrapped interpolation (near-miss)', async () => {
-      const { old, nu } = await parity("el.innerHTML = `<p>${escapeHtml(user.name)}</p>`;\n", 'unescaped-html-interpolation');
-      expect(nu).toEqual(old);
-      expect(nu).toEqual([]);
-    });
-
-    it('does NOT fire without a sink', async () => {
-      const { old, nu } = await parity("const html = `<p>${user.name}</p>`;\n", 'unescaped-html-interpolation');
-      expect(nu).toEqual(old);
-      expect(nu).toEqual([]);
-    });
+  it.each(CASES)('$rule: $name', async ({ rule, src, expect: want }) => {
+    const { old, nu } = await parity(src, rule);
+    expect(nu).toEqual(old);
+    if (want === 'fires') expect(nu.length).toBeGreaterThan(0);
+    else if (want === 'none') expect(nu).toEqual([]);
+    else expect(nu).toHaveLength(want);
   });
 });
