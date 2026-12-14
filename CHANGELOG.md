@@ -2,7 +2,23 @@
 
 All notable changes to the Code Auditor MCP project.
 
-## [Unreleased]
+## [5.6.1] — 2026-12-14
+
+5.6.0 was tagged but never published to npm. 5.6.1 replaces it: it carries everything
+listed under 5.6.0 and 5.5.0 below, plus this section. Upgrading from 5.4.1, read all three.
+The 5.6.0 note that `test/` and `tests/` directories are now audited no longer applies:
+they are now excluded by default (see Changed).
+
+### Fixed
+
+- **Go: files in an imported package are no longer reported `unreferenced-module`.** Go
+  imports were never resolved, so every Go file outside an entry point was reported (owncast:
+  171 of 235 Go files). Import paths now resolve through the nearest `go.mod` to every file
+  of the package, vendored dependencies resolve through `vendor/`, and `package main` is an
+  entry point.
+- **`unescaped-html-interpolation` follows a template passed as `replace()`'s replacement.**
+  ``el.innerHTML = s.replace(re, `<mark>${u.k}</mark>`)`` was missed: the flow followed only the
+  receiver. The replacement argument is now followed too; the pattern argument is not.
 
 ### Changed
 

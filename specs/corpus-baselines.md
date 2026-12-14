@@ -2790,3 +2790,25 @@ finding (−48) sits in an excluded directory; no finding outside one was remove
 knex's −805 exceeds 5.6.0's own test-directory increase (+488, "Config-only test
 exclusion") by 317: those are the `test/` findings knex carried before 5.6.0 from analyzers
 that never had a test-file skip. Removing them is the point of the directory default.
+
+## Release 5.6.1 — cold re-measure of the merged tree (2026-12-14)
+
+5.6.0 (`c718d39`) was tagged but never published; 5.6.1 merges `fix/go-package-imports`,
+`fix/go-vendor-imports`, `fix/html-sink-replace-argument` and
+`fix/default-excludes-test-dirs-and-next-export` onto it. Measured cold with
+`scripts/measure-corpus-counts.ts`, fresh data dir per corpus, pins unchanged (hhra-org and
+recall-protocol from the same scratch clones as 5.6.0).
+
+| corpus | files | findings | vs. "Default excludes name `test/` …" section |
+| --- | --- | --- | --- |
+| blitz | 730 | 840 | identical |
+| endless-guessing | 78 | 224 | identical |
+| hhra-org | 648 | 1,034 | identical |
+| knex | 175 | 94 | identical |
+| openstatus | 2,778 | 4,302 | identical |
+| primer-css | 131 | 18 | identical |
+| recall-protocol | 1,877 | 4,862 | identical |
+
+No new delta: the Go import fixes move only openstatus's `unresolved-dynamic-import`
+coverage diagnostic (adjudicated in "Go package imports resolve through go.mod"; no corpus
+vendors Go), and the `replace()` fix measured identical on every corpus on its own branch.
