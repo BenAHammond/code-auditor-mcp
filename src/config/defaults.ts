@@ -40,6 +40,10 @@ export function getDefaultConfig(): AuditConfig {
     excludePaths: [
       '**/node_modules/**',
       '**/.next/**',
+      // A Next.js static export (`next export` / `output: 'export'`) writes its
+      // minified, hash-named bundles under `_next/`, often committed beside a
+      // server that embeds them. Build output, like `.next/`.
+      '**/_next/**',
       '**/dist/**',
       'build/**',
       '**/coverage/**',
@@ -58,6 +62,15 @@ export function getDefaultConfig(): AuditConfig {
       '**/*_test.go',
       //   busted (Lua) runs `*_spec.lua`.
       '**/*_spec.lua',
+      // Test directories. No runner makes `test/`, `tests/` or `spec/` test-only,
+      // but they are the near-universal convention for test code and fixtures
+      // (mocha `test/`, pytest/cargo `tests/`, RSpec/busted `spec/`), and auditing
+      // them by default buried real findings (knex: +488 in `test/`). Still
+      // configuration, not a predicate: visible in print-config, and a project that
+      // wants them audited sets `excludePaths`.
+      '**/test/**',
+      '**/tests/**',
+      '**/spec/**',
     ],
     // Note: no `outputDirectory` default. Reports are written only to an explicit
     // CLI `--output` path (or stdout); a config default here would advertise a key

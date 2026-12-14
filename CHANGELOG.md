@@ -2,6 +2,26 @@
 
 All notable changes to the Code Auditor MCP project.
 
+## [Unreleased]
+
+### Changed
+
+- **`test/`, `tests/` and `spec/` directories are excluded by default.** 5.6.0 audited
+  them (no default named them), which buried real findings under test code (knex: +488).
+  They are now in the default `excludePaths`, beside the test-runner globs. It is still
+  configuration: `code-audit print-config` shows them, and a project that wants its tests
+  audited sets `excludePaths` (which replaces the defaults).
+- **A committed Next.js static export (`_next/`) is excluded by default**, like `.next/`.
+  Its minified, hash-named bundles produced thousands of style findings (owncast: about
+  2,800 from `static/admin/_next`).
+
+### Added
+
+- **Minified files are named, not dropped.** An analyzed file that looks minified (mean
+  line length over 500 characters, judged on its first 64 KB) gets a
+  `likely-build-output` coverage diagnostic, shown under "Coverage gaps", pointing at
+  `excludePaths`. The file is still analyzed: only configuration excludes files.
+
 ## [5.6.0] — 2026-12-13
 
 5.5.0 was tagged but never published to npm. 5.6.0 replaces it: it carries everything
