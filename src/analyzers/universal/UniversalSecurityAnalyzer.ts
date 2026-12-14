@@ -573,7 +573,14 @@ export class UniversalSecurityAnalyzer extends UniversalAnalyzer {
               const obj = fn.children?.find(
                 (c) => c.type !== 'property_identifier' && c.type !== '.' && c.type !== '?.',
               );
-              return obj ? [obj] : [];
+              const out = obj ? [obj] : [];
+              // replace/replaceAll copy their replacement argument into the result.
+              if (prop === 'replace' || prop === 'replaceAll') {
+                const args = e.children?.find((c) => c.type === 'arguments');
+                const replacement = args?.children?.filter((c) => c.type !== ',' && c.type !== '(' && c.type !== ')')[1];
+                if (replacement) out.push(replacement);
+              }
+              return out;
             }
           }
           return [];

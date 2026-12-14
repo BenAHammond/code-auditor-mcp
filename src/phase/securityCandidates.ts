@@ -73,9 +73,18 @@ function isLiteralNode(node: ASTNode | undefined): boolean {
 
 /** The first argument (child of the `arguments` node) of a call, if any. */
 function firstArgument(node: ASTNode): ASTNode | undefined {
-  const args = node.children?.find((c) => c.type === 'arguments');
-  return args?.children?.[0];
+  return nthArgument(node, 0);
 }
+
+/** The call's argument at `index` (0-based), or undefined. */
+function nthArgument(node: ASTNode, index: number): ASTNode | undefined {
+  const args = node.children?.find((c) => c.type === 'arguments');
+  return args?.children?.filter((c) => c.type !== ',' && c.type !== '(' && c.type !== ')')[index];
+}
+
+/** String methods whose second argument (the replacement) is copied into the
+ *  result: `s.replace(pattern, replacement)`. The pattern is not. */
+const REPLACEMENT_ARGUMENT_METHODS = new Set(['replace', 'replaceAll']);
 
 /** `node` is a bare `require(x)` call — callee is the identifier `require`. */
 function isBareRequire(node: ASTNode, sourceCode: string): boolean {
@@ -302,7 +311,12 @@ function propagateSinkFlow(
             const obj = fn.children?.find(
               (c) => c.type !== 'property_identifier' && c.type !== '.' && c.type !== '?.',
             );
-            return obj ? [obj] : [];
+            const out = obj ? [obj] : [];
+            // The replacement text lands in the result too: a template passed as
+            // `s.replace(re, `<mark>${w}</mark>`)` reaches whatever sink `s` does.
+            const replacement = REPLACEMENT_ARGUMENT_METHODS.has(prop) ? nthArgument(e, 1) : undefined;
+            if (replacement) out.push(replacement);
+            return out;
           }
         }
         return [];
