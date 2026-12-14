@@ -10,6 +10,7 @@ import type { FileImportsFact } from '../../phase/types.js';
 const STORE_A = '/r/pkg/store/a.go';
 const STORE_B = '/r/pkg/store/b.go';
 const MAIN = '/r/main.go';
+const GEN = '/r/tools/gen/gen.go';
 
 describe('parseGoModulePath', () => {
   it('reads plain, quoted and commented module directives', () => {
@@ -27,7 +28,7 @@ describe('readGoModules', () => {
   const read = (p: string) => files[p] ?? null;
 
   it('finds the nearest go.mod above each Go directory, nested modules included', () => {
-    const mods = readGoModules('/r', [MAIN, '/r/pkg/a/a.go', '/r/tools/gen/gen.go'], read);
+    const mods = readGoModules('/r', [MAIN, '/r/pkg/a/a.go', GEN], read);
     expect(mods.map((m) => [m.dir, m.path]).sort()).toEqual([
       ['/r', 'example.com/app'],
       ['/r/tools', 'example.com/app/tools'],
@@ -47,7 +48,7 @@ describe('resolveGoImport', () => {
   ];
   const byDir = new Map([
     ['/r/pkg/store', [STORE_A, STORE_B]],
-    ['/r/tools/gen', ['/r/tools/gen/gen.go']],
+    ['/r/tools/gen', [GEN]],
   ]);
 
   it('resolves an in-module import to every file of the package', () => {
@@ -55,7 +56,7 @@ describe('resolveGoImport', () => {
   });
 
   it('prefers the longest module path (nested module)', () => {
-    expect(resolveGoImport('example.com/app/tools/gen', modules, byDir)).toEqual(['/r/tools/gen/gen.go']);
+    expect(resolveGoImport('example.com/app/tools/gen', modules, byDir)).toEqual([GEN]);
   });
 
   it('resolves stdlib, third-party and look-alike prefixes to nothing', () => {
@@ -71,7 +72,7 @@ describe('resolveGoImport', () => {
       ['/r/tools/vendor/github.com/x/y', ['/r/tools/vendor/github.com/x/y/y.go']],
     ]);
     expect(resolveGoImport('github.com/x/y', modules, vendored, MAIN)).toEqual(['/r/vendor/github.com/x/y/y.go']);
-    expect(resolveGoImport('github.com/x/y', modules, vendored, '/r/tools/gen/gen.go')).toEqual(['/r/tools/vendor/github.com/x/y/y.go']);
+    expect(resolveGoImport('github.com/x/y', modules, vendored, GEN)).toEqual(['/r/tools/vendor/github.com/x/y/y.go']);
     // stdlib still resolves to nothing, vendor tree or not
     expect(resolveGoImport('fmt', modules, vendored, MAIN)).toEqual([]);
   });
