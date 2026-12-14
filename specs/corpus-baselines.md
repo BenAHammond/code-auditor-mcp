@@ -2730,3 +2730,38 @@ detached at their pins (same clone dirt as the 5.5.0 section, not repaired).
 
 No delta to adjudicate. Against 5.4.1 the movement is the sum of the "Release 5.5.0" section
 and the three sections after it.
+
+## Default excludes name `test/`, `tests/`, `spec/` and `_next/` — re-measure (2026-12-14)
+
+Branch `fix/default-excludes-test-dirs-and-next-export` (b8deae1 + 9d910be) adds
+`**/test/**`, `**/tests/**`, `**/spec/**` and `**/_next/**` to the default `excludePaths`
+(decision recorded on cards `built-in-test-file-exclusions-are-replaced-by-configuration`
+and `committed-build-output-is-named-not-silently-audited`). The `likely-build-output`
+hint is a coverage diagnostic and moves no finding count.
+
+Measured cold with `scripts/measure-corpus-counts.ts`, fresh data dir per corpus, pins
+unchanged; hhra-org and recall-protocol from the same scratch clones as 5.6.0. Each delta
+was adjudicated at file level against a 5.6.0 (`c718d39`) JSON audit of the same tree:
+"in excluded dirs" counts the 5.6.0 findings whose root-relative path has a `test/`,
+`tests/`, `spec/` or `_next/` segment.
+
+| corpus | files | findings | Δ vs 5.6.0 | 5.6.0 findings in excluded dirs | residual |
+| --- | --- | --- | --- | --- | --- |
+| blitz | 736 → 730 | 845 → 840 | −5 | 5 | 0 |
+| endless-guessing | 87 → 78 | 287 → 224 | −63 | 63 | 0 |
+| hhra-org | 653 → 648 | 1,062 → 1,034 | −28 | 28 | 0 |
+| knex | 402 → 175 | 899 → 94 | −805 | 805 | 0 |
+| openstatus | 2,806 → 2,778 | 4,355 → 4,302 | −53 | 53 | 0 |
+| primer-css | 131 → 131 | 18 → 18 | 0 | 0 | 0 |
+| recall-protocol | 1,893 → 1,877 | 4,909 → 4,862 | −47 | 48 | +1 |
+
+recall-protocol's +1, the only finding present on the branch and absent from 5.6.0:
+`unreferenced-module` on `src/state/strategist-rail/derive.ts`. Its only importers are
+seven `tests/state/strategist-rail/*.vitest.test.ts` files plus `tests/…/invariants.ts`;
+with `tests/` excluded no analyzed file imports it, so it is correctly reported — the same
+disposition a module imported only by `*.test.ts` files already had. Every other removed
+finding (−48) sits in an excluded directory; no finding outside one was removed.
+
+knex's −805 exceeds 5.6.0's own test-directory increase (+488, "Config-only test
+exclusion") by 317: those are the `test/` findings knex carried before 5.6.0 from analyzers
+that never had a test-file skip. Removing them is the point of the directory default.
