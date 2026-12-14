@@ -23,9 +23,10 @@
  *   `tests/` directory on purpose — a path segment above the project root must
  *   not matter either.
  * - With no `excludePaths` key, the default globs (`*.spec.*`, `*.test.*`,
- *   `__tests__/`, `*_test.go`, `*_spec.lua`) prune exactly the files whose
- *   names follow a test runner's convention, at discovery; the `test/` and
- *   `tests/` files (no default glob names them) are still reported.
+ *   `__tests__/`, `*_test.go`, `*_spec.lua`, and the `test/`, `tests/`, `spec/`
+ *   directories) prune every test-shaped file at discovery, while `pkg/probe.go`
+ *   (ordinary source) is still reported — which also proves the `tests/` segment
+ *   above the project root prunes nothing: globs match root-relative paths.
  *
  * Integration suite — spawns the CLI (dist/cli.js when built, else tsx).
  */
@@ -138,17 +139,18 @@ func (r *Runner) TestRun() {
 `;
 
 /** Every reading the test-shaped files must produce once nothing excludes them. */
+/** `pruned`: a default excludePaths glob drops it at discovery; `kept`: ordinary source, still reported. */
 const EXPECTED = {
-  'solid/method-complexity@src/inspect.spec.ts': 'name',
-  'loop-query@src/sweep.test.ts': 'name',
-  'unfiltered-query@tests/nuke.ts': 'dir',
-  'too-many-queries@src/many.test.ts': 'name',
-  'command-injection-risk@__tests__/run.ts': 'name',
-  'hardcoded-secret@test/creds.js': 'dir',
-  'unreferenced-module@test/helper.ts': 'dir',
-  'import-style@pkg/probe_test.go': 'name',
-  'liskov-substitution@pkg/probe.go': 'dir',
-  'solid/method-complexity@spec/wire_spec.lua': 'name',
+  'solid/method-complexity@src/inspect.spec.ts': 'pruned',
+  'loop-query@src/sweep.test.ts': 'pruned',
+  'unfiltered-query@tests/nuke.ts': 'pruned',
+  'too-many-queries@src/many.test.ts': 'pruned',
+  'command-injection-risk@__tests__/run.ts': 'pruned',
+  'hardcoded-secret@test/creds.js': 'pruned',
+  'unreferenced-module@test/helper.ts': 'pruned',
+  'import-style@pkg/probe_test.go': 'pruned',
+  'liskov-substitution@pkg/probe.go': 'kept',
+  'solid/method-complexity@spec/wire_spec.lua': 'pruned',
 } as const;
 
 describe('test files — configuration alone decides (CLI end to end)', () => {
@@ -172,6 +174,8 @@ describe('test files — configuration alone decides (CLI end to end)', () => {
     write(dir, 'pkg/probe_test.go', GO_DOT_IMPORT);
     write(dir, 'pkg/probe.go', GO_TEST_NAMED_METHOD);
     write(dir, 'spec/wire_spec.lua', WIRE_LUA);
+    // A committed Next.js static export: build output, pruned by the `_next/` default.
+    write(dir, 'static/admin/_next/static/chunks/app-3f9a.js', 'self.__x=function(a){return a};\n');
   });
 
   afterAll(() => {
@@ -193,18 +197,19 @@ describe('test files — configuration alone decides (CLI end to end)', () => {
     for (const key of Object.keys(EXPECTED)) expect(got, key).toContain(key);
   }, 180_000);
 
-  it('with the default excludePaths, files named by a test runner convention are pruned at discovery; the rest are reported', () => {
+  it('with the default excludePaths, test-shaped files are pruned at discovery; ordinary source is reported', () => {
     write(dir, '.codeauditor.json', JSON.stringify({ analyzerConfigs, rationales }) + '\n');
     const report = audit(dir);
     const got = readings(report, dir);
     for (const [key, kind] of Object.entries(EXPECTED)) {
-      if (kind === 'dir') expect(got, key).toContain(key);
+      if (kind === 'kept') expect(got, key).toContain(key);
       else expect(got, key).not.toContain(key);
     }
     const pruned = (report.metadata.fileAccounting.reasons['directory pruned']?.files ?? [])
       .map((f: any) => path.relative(dir, f.filePath));
     for (const [key, kind] of Object.entries(EXPECTED)) {
-      if (kind === 'name') expect(pruned).toContain(key.slice(key.indexOf('@') + 1));
+      if (kind === 'pruned') expect(pruned).toContain(key.slice(key.indexOf('@') + 1));
     }
+    expect(pruned).toContain('static/admin/_next/static/chunks/app-3f9a.js');
   }, 180_000);
 });

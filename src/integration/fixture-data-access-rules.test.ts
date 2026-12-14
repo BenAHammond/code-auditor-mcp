@@ -10,9 +10,10 @@
  * Spec 55 R5 — `unfiltered-query` now fires on an unfiltered *write* (DELETE/
  * UPDATE with no WHERE/HAVING/LIMIT), not on an unfiltered read; `complex-query`
  * now fires on a genuinely join-heavy query (many tables), not on a subquery.
- * The query-shape rules (loop-query, unfiltered-query) run against the files
- * under `tests/` because no rule carries a test-file predicate: only
- * `excludePaths` decides tests, and its defaults do not name `tests/`.
+ * The fixture lives under the repo's `tests/` but is copied to a temp dir and
+ * audited from there: default `excludePaths` globs match root-relative paths, so
+ * the `tests/` default glob never sees the segment above the audit root, and no rule carries
+ * its own test-file predicate.
  *   rm -rf node_modules/.cache/code-auditor && node dist/cli.js audit --path <fixture> -f json -o <out>
  *
  * Total violations: 10
@@ -32,11 +33,55 @@
 
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { mkdtemp } from 'node:fs/promises';
-import { rmSync } from 'node:fs';
+import { cpSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { execSync } from 'node:child_process';
 import { runCli } from '../cli-integration.spec';
+
+/**
+ * Run audit and return violations keyed by `src/<file>` for easy lookup.
+ */
+function runAndGetViolations(testDir: string): any[] {
+  const runResult = runCli(
+    `audit --path "${testDir}" -f json -o "${testDir}"`,
+    testDir
+  );
+  expect(runResult.exitCode).toBe(0);
+  const reportPath = join(testDir, 'audit-report.json');
+  const reportRaw = readFileSync(reportPath, 'utf-8');
+  const report = JSON.parse(reportRaw);
+  // Spec 62 Amendment B — missing-org-filter now emits from the Stage-4
+  // `data-access-org-filter` reducer, so its findings live in a sibling
+  // bucket rather than the Stage-2 `data-access` bucket. Merge the two so the
+  // baseline counts (8 total, 4 missing-org-filter) stay a single assertion
+  // over the data-access rule family.
+  const results = report?.analyzerResults ?? {};
+  return [
+    ...(results['data-access']?.violations ?? []),
+    ...(results['data-access-org-filter']?.violations ?? []),
+  ];
+}
+
+/**
+ * Filter violations for a specific source file (short name, e.g. 'unfiltered-query.ts').
+ */
+function fileViolations(violations: any[], fileName: string): any[] {
+  return violations.filter((v: any) => v.file.endsWith(`/${fileName}`));
+}
+
+/**
+ * Count violations matching a specific rule within a file.
+ */
+function ruleCount(violations: any[], fileName: string, rule: string): number {
+  return fileViolations(violations, fileName).filter((v: any) => v.rule === rule).length;
+}
+
+/**
+ * The lines of every finding of `rule` within a file, in report order.
+ */
+function ruleLines(violations: any[], fileName: string, rule: string): number[] {
+  return fileViolations(violations, fileName).filter((v: any) => v.rule === rule).map((v: any) => v.line);
+}
 
 describe('data-access-rules fixture', () => {
   let testDir: string;
@@ -44,50 +89,12 @@ describe('data-access-rules fixture', () => {
   beforeEach(async () => {
     testDir = await mkdtemp(join(tmpdir(), 'ca-da-'));
     const fixtureDir = join(__dirname, '..', '..', 'tests', 'fixtures', 'data-access-rules');
-    execSync(`cp -r "${fixtureDir}/." "${testDir}/"`, { encoding: 'utf-8' });
+    cpSync(fixtureDir, testDir, { recursive: true });
   });
 
   afterEach(() => {
     try { rmSync(testDir, { recursive: true, force: true }); } catch { /* ignore */ }
   });
-
-  /**
-   * Run audit and return violations keyed by `src/<file>` for easy lookup.
-   */
-  function runAndGetViolations(testDir: string): any[] {
-    const runResult = runCli(
-      `audit --path "${testDir}" -f json -o "${testDir}"`,
-      testDir
-    );
-    expect(runResult.exitCode).toBe(0);
-    const reportPath = join(testDir, 'audit-report.json');
-    const reportRaw = execSync(`cat "${reportPath}"`, { encoding: 'utf-8' });
-    const report = JSON.parse(reportRaw);
-    // Spec 62 Amendment B — missing-org-filter now emits from the Stage-4
-    // `data-access-org-filter` reducer, so its findings live in a sibling
-    // bucket rather than the Stage-2 `data-access` bucket. Merge the two so the
-    // baseline counts (8 total, 4 missing-org-filter) stay a single assertion
-    // over the data-access rule family.
-    const results = report?.analyzerResults ?? {};
-    return [
-      ...(results['data-access']?.violations ?? []),
-      ...(results['data-access-org-filter']?.violations ?? []),
-    ];
-  }
-
-  /**
-   * Filter violations for a specific source file (short name, e.g. 'unfiltered-query.ts').
-   */
-  function fileViolations(violations: any[], fileName: string): any[] {
-    return violations.filter((v: any) => v.file.endsWith(`/${fileName}`));
-  }
-
-  /**
-   * Count violations matching a specific rule within a file.
-   */
-  function ruleCount(violations: any[], fileName: string, rule: string): number {
-    return fileViolations(violations, fileName).filter((v: any) => v.rule === rule).length;
-  }
 
   it('total violations match baseline', () => {
     const violations = runAndGetViolations(testDir);
@@ -109,11 +116,8 @@ describe('data-access-rules fixture', () => {
       // The near-miss function at line 22 uses `UPDATE audit_log SET archived = 1 WHERE id = ?`.
       // The WHERE clause is a real row-limiting predicate, so it is not "unfiltered".
       // The only unfiltered-query in this file is the true-positive UPDATE at line 16.
-      const fileV = fileViolations(violations, 'unfiltered-query.ts');
-      const ufViolations = fileV.filter((v: any) => v.rule === 'unfiltered-query');
       // Only 1 unfiltered-query violation — from true positive, not near-miss
-      expect(ufViolations.length).toBe(1);
-      expect(ufViolations[0].line).toBe(16);
+      expect(ruleLines(violations, 'unfiltered-query.ts', 'unfiltered-query')).toEqual([16]);
     });
   });
 
@@ -129,12 +133,9 @@ describe('data-access-rules fixture', () => {
 
     it('near-miss negative: SELECT on projects WITH org_id filter does NOT trigger missing-org-filter', () => {
       const violations = runAndGetViolations(testDir);
-      const fileV = fileViolations(violations, 'missing-org-filter.ts');
-      const mofViolations = fileV.filter((v: any) => v.rule === 'missing-org-filter');
       // Only 1 missing-org-filter violation — from the true positive (line 12);
       // neither near-miss (org_id = ? at line 18, organization_id = $1 at line 26) fires.
-      expect(mofViolations.length).toBe(1);
-      expect(mofViolations[0].line).toBe(12);
+      expect(ruleLines(violations, 'missing-org-filter.ts', 'missing-org-filter')).toEqual([12]);
     });
 
     it('near-miss negative: organization_id = $n (exact hhra-org shape) does NOT trigger missing-org-filter', () => {
@@ -142,12 +143,9 @@ describe('data-access-rules fixture', () => {
       // (long form) with a `$n` positional operand. The Stage-4 tenant predicate
       // must count this as "has a tenant predicate" and stay quiet.
       const violations = runAndGetViolations(testDir);
-      const fileV = fileViolations(violations, 'missing-org-filter.ts');
-      const mofViolations = fileV.filter((v: any) => v.rule === 'missing-org-filter');
       // Still exactly one finding (the true positive at line 12); the exact-shape
       // near-miss at line 26 does not fire.
-      expect(mofViolations.length).toBe(1);
-      expect(mofViolations[0].line).toBe(12);
+      expect(ruleLines(violations, 'missing-org-filter.ts', 'missing-org-filter')).toEqual([12]);
     });
 
     it('near-miss negative: fallback-named but un-tenanted table (teams) does NOT trigger missing-org-filter', () => {
@@ -204,11 +202,8 @@ describe('data-access-rules fixture', () => {
 
     it('near-miss negative: simple COUNT(*) query does NOT trigger complex-query', () => {
       const violations = runAndGetViolations(testDir);
-      const fileV = fileViolations(violations, 'complex-query.ts');
-      const complexViolations = fileV.filter((v: any) => v.rule === 'complex-query');
       // Only 1 complex-query violation — from true positive (line 12), not near-miss (line 32)
-      expect(complexViolations.length).toBe(1);
-      expect(complexViolations[0].line).toBe(12);
+      expect(ruleLines(violations, 'complex-query.ts', 'complex-query')).toEqual([12]);
     });
   });
 
