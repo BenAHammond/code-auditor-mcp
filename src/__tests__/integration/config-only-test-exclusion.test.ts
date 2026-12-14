@@ -176,6 +176,8 @@ describe('test files — configuration alone decides (CLI end to end)', () => {
     write(dir, 'spec/wire_spec.lua', WIRE_LUA);
     // A committed Next.js static export: build output, pruned by the `_next/` default.
     write(dir, 'static/admin/_next/static/chunks/app-3f9a.js', 'self.__x=function(a){return a};\n');
+    // Minified, but outside every default exclude: analyzed, and named as likely build output.
+    write(dir, 'vendor/lib.min.js', 'var a=function(b){return b*2};'.repeat(400) + '\n');
   });
 
   afterAll(() => {
@@ -211,5 +213,12 @@ describe('test files — configuration alone decides (CLI end to end)', () => {
       if (kind === 'pruned') expect(pruned).toContain(key.slice(key.indexOf('@') + 1));
     }
     expect(pruned).toContain('static/admin/_next/static/chunks/app-3f9a.js');
+    // Only excludePaths excludes: the minified vendor file is analyzed, and the
+    // coverage channel names it with a pointer at excludePaths.
+    expect(pruned).not.toContain('vendor/lib.min.js');
+    const hints = (report.metadata.diagnostics ?? [])
+      .filter((d: any) => d.kind === 'likely-build-output')
+      .map((d: any) => path.relative(dir, d.file));
+    expect(hints).toEqual(['vendor/lib.min.js']);
   }, 180_000);
 });

@@ -216,7 +216,7 @@ function printAuditDiagnostics(result: AuditResult): void {
 
   // ── Coverage gaps (Spec 58 follow-up) ─────────────────────────
   const otherCoverageGaps = allDiagnostics.filter(
-    (d: any) => d.kind === 'unresolved-query' || d.kind === 'unresolved-dynamic-import' || d.kind === 'partial-import-graph' || d.kind === 'partial-table-lifecycle' || d.kind === 'undefined-class-not-found'
+    (d: any) => d.kind === 'likely-build-output' || d.kind === 'unresolved-query' || d.kind === 'unresolved-dynamic-import' || d.kind === 'partial-import-graph' || d.kind === 'partial-table-lifecycle' || d.kind === 'undefined-class-not-found'
   );
   if (otherCoverageGaps.length > 0) {
     const byKind: Record<string, number> = {};

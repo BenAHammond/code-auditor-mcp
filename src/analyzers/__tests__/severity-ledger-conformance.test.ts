@@ -142,6 +142,7 @@ const COVERAGE_DIAGNOSTIC_KINDS = new Set([
   'config-key-rejected',
   'cannot-fire',
   'manifest-stale',
+  'likely-build-output',
   'pipeline-error',
   // Not a CoverageDiagnostic — an AuditDiagnostic emitted at the whole-run level
   // when a bare `changed` scope finds no baseline to diff against (empty index).

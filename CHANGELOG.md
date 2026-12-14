@@ -15,6 +15,13 @@ All notable changes to the Code Auditor MCP project.
   Its minified, hash-named bundles produced thousands of style findings (owncast: about
   2,800 from `static/admin/_next`).
 
+### Added
+
+- **Minified files are named, not dropped.** An analyzed file that looks minified (mean
+  line length over 500 characters, judged on its first 64 KB) gets a
+  `likely-build-output` coverage diagnostic, shown under "Coverage gaps", pointing at
+  `excludePaths`. The file is still analyzed: only configuration excludes files.
+
 ## [5.6.0] — 2026-12-13
 
 5.5.0 was tagged but never published to npm. 5.6.0 replaces it: it carries everything

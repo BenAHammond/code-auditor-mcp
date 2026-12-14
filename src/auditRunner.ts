@@ -34,6 +34,7 @@ import {
 } from './types.js';
 import { discoverFiles, discoverFilesDetailed, getSourceExtensions } from './utils/fileDiscovery.js';
 import { FileAccounting } from './services/fileAccounting.js';
+import { findLikelyBuildOutput } from './utils/likelyBuildOutput.js';
 import { loadConfig, resolveProjectConfig, type RejectedConfigEntry } from './config/configLoader.js';
 import { mergePathProfiles } from './config/defaults.js';
 import { resolvePathProfile } from './config/pathProfiles.js';
@@ -933,6 +934,25 @@ function unprovenModuleDiagnostic(m: UnprovenModule): CoverageDiagnostic {
 }
 
 /**
+ * A discovered file that looks like minified build output, as a coverage hint.
+ * The file is still analyzed; only `excludePaths` can take it out.
+ *
+ * @param file - Absolute path of the file.
+ * @param root - Project root, for the message's relative path.
+ * @returns The coverage diagnostic that names it.
+ */
+function likelyBuildOutputDiagnostic(file: string, root: string): CoverageDiagnostic {
+  const rel = path.relative(root, file) || file;
+  return {
+    analyzerName: 'discovery',
+    kind: 'likely-build-output',
+    message: `${rel} looks minified (generated build output). It was analyzed; if it is build output, add its directory to excludePaths in .codeauditor.json.`,
+    file,
+    line: 1,
+  };
+}
+
+/**
  * Run the phase model — the single analysis path (Spec 68 §15) — and re-emit its
  * findings into the correct analyzer buckets. The legacy analyzer path is
  * deleted; there is no route split to choose between. Mutates `analyzerResults`
@@ -1053,6 +1073,10 @@ async function runPhaseModelStage(inputs: {
 
     // Spec 68 §8 — `unreferenced-module`'s unproven modules, surfaced as coverage diagnostics.
     receiverDiagnostics.push(...phaseResult.unprovenModules.map(unprovenModuleDiagnostic));
+
+    // Analyzed files that look like minified build output: a hint pointing at
+    // `excludePaths`, never an exclusion (the files were analyzed above).
+    receiverDiagnostics.push(...(await findLikelyBuildOutput(files)).map((f) => likelyBuildOutputDiagnostic(f, root)));
 
     // §15 — a rule that could not run (fail-open, missing dependency) reported
     // itself on the phase result's diagnostic channel. Merge those alongside the
