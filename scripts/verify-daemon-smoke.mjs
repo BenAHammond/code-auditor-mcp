@@ -317,18 +317,20 @@ console.log('  daemon ready.\n');
 // daemon fast-path is exercised with a *real finding* — the exact surface the
 // summary-less crash lived on — and `dismiss` below gets a real fingerprint.
 const srcStatements = join(projectRoot, 'src', 'statements.ts');
+/** stdin for the `--stdin` commands: the one changed-file list they read. */
+const srcStatementsStdin = `${srcStatements}\n`;
 const srcIndex = join(projectRoot, 'src', 'index.ts');
 
 console.log('hook contract (PostToolUse Write|Edit):');
 record(
   'changed --stdin --json (hook-audit)',
-  run(['changed', '--stdin', '--json', '-p', projectRoot], { stdin: `${srcStatements}\n` }),
+  run(['changed', '--stdin', '--json', '-p', projectRoot], { stdin: srcStatementsStdin }),
   [0, 2],
   (r) => Array.isArray(jsonOf(r).violations),
 );
 record(
   'self-audit --stdin --json (hook-self-audit)',
-  run(['self-audit', '--stdin', '--json', '-p', projectRoot], { stdin: `${srcStatements}\n` }),
+  run(['self-audit', '--stdin', '--json', '-p', projectRoot], { stdin: srcStatementsStdin }),
   [0],
   (r) => Array.isArray(jsonOf(r)),
 );
@@ -337,7 +339,7 @@ console.log('\nhook mode (CODE_AUDITOR_HOOK=1 — Spec 68 §hook-contract):');
 recordHook(
   'changed --stdin --json (hook: finding from cache, 0B stderr)',
   ['changed', '--stdin', '--json', '-p', projectRoot],
-  { stdin: `${srcStatements}\n` },
+  { stdin: srcStatementsStdin },
   (r) => Array.isArray(jsonOf(r).violations),
 );
 recordHook(
