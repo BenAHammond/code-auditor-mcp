@@ -29,7 +29,8 @@
 import { walkAST, getNodeText, getFieldNode } from '../languages/adapterBridge.js';
 import type { AST, ASTNode } from '../languages/types.js';
 import { extractCrossLanguageEntities } from '../pipelineAdapters.js';
-import type { FileImportsFact } from './types.js';
+import type { AstFile, FileImportsFact } from './types.js';
+import { extractGoImports } from './goImports.js';
 import { getRawNode } from '../languages/tree-sitter/rawNode.js';
 import { readLuaModule } from '../languages/lua/luaModules.js';
 
@@ -160,10 +161,31 @@ export function extractFileImports(
   const hasExports = lang === 'go'
     ? extractCrossLanguageEntities(ast, filePath, sourceCode, lang).some((e) => e.visibility === 'public')
     : info.hasExports;
-  return {
+  // Go: collectFileInfo reads JS/TS import syntax only, so a Go file's import
+  // specs (package paths) come from the Go import extractor the `imports` fact
+  // already uses — one definition of "what a Go file imports".
+  const imports = lang === 'go'
+    ? [...new Set(extractGoImports({ file: filePath, source: sourceCode, ast } as AstFile).map((i) => i.source))]
+    : info.imports;
+  const fact: FileImportsFact = {
     file: filePath,
-    imports: info.imports,
+    imports,
     hasExports,
     unresolvedDynamicImports: info.unresolvedDynamicImports,
   };
+  if (lang === 'go') {
+    const goPackage = readGoPackageName(getRawNode(ast.root));
+    if (goPackage) fact.goPackage = goPackage;
+  }
+  return fact;
+}
+
+/** The name in a Go file's `package` clause, or null when it has none. */
+function readGoPackageName(root: { namedChildren?: ReadonlyArray<{ type: string; text: string; namedChildren?: ReadonlyArray<{ type: string; text: string }> }> } | null | undefined): string | null {
+  for (const child of root?.namedChildren ?? []) {
+    if (child.type !== 'package_clause') continue;
+    const id = (child.namedChildren ?? []).find((c) => c.type === 'package_identifier');
+    return id?.text ?? null;
+  }
+  return null;
 }

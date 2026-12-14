@@ -1529,6 +1529,9 @@ export type FileImportsFact = {
   hasExports: boolean;
   /** Dynamic `import()`/`require()` with a computed (non-static) specifier. */
   unresolvedDynamicImports: ReadonlyArray<{ line: number; expression: string }>;
+  /** Go only: the file's package clause name. `main` marks an executable, which
+   *  nothing can import, so it is an entry point rather than a dead module. */
+  goPackage?: string;
 };
 
 /**

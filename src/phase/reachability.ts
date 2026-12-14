@@ -15,8 +15,10 @@
  * survive §15); the walk bodies and filename heuristics below are re-homed.
  */
 
+import path from 'node:path';
 import { classifyImportSpecifier, DEFAULT_VIRTUAL_MODULES } from '../graph/importClassification.js';
 import { resolveLuaRequire } from '../languages/lua/luaModules.js';
+import { readGoModules, resolveGoImport, type GoModule } from '../languages/go/goModules.js';
 import type { FileImportsFact, ReachabilityFact, UnprovenModule } from './types.js';
 
 // Files the framework loads directly rather than via an import from sibling
@@ -47,6 +49,23 @@ export function isEntryPointFile(fp: string): boolean {
   return false;
 }
 
+/**
+ * Whether a module is an entry point: something a runtime or tool loads directly,
+ * so having no importer is expected rather than a sign of dead code. A framework or
+ * script filename, a manifest-declared entry (package.json, a WoW `.toc`), or a Go
+ * file in `package main` (an executable, which no Go file can import).
+ *
+ * @param info - The module's file-imports fact (its path and Go package name).
+ * @param entrySet - The manifest-declared entry points, absolute.
+ * @returns True when the module is an entry point.
+ */
+export function isModuleEntryPoint(
+  info: Pick<FileImportsFact, 'file' | 'goPackage'>,
+  entrySet: ReadonlySet<string>,
+): boolean {
+  return isEntryPointFile(info.file) || entrySet.has(info.file) || info.goPackage === 'main';
+}
+
 /** The corpus inputs the reachability computation needs (mirrors ClReachabilityOptions). */
 export interface ReachabilityOptions {
   /** Full corpus file set (unfiltered discovery list) for alias resolution. */
@@ -64,11 +83,36 @@ export interface ReachabilityOptions {
   packageEntryPoints?: ReadonlySet<string>;
   /** Absolute project root. */
   projectRoot: string;
+  /** The corpus's Go modules. When absent they are read from the `go.mod` files
+   *  above the corpus's `.go` files (tests pass them directly). */
+  goModules?: readonly GoModule[];
 }
 
-/** Resolve one import specifier to zero or one internal file — a Lua `require`
- *  through Lua's module search, everything else via the classifier. */
-function resolveImport(dep: string, sourceFile: string, options: ReachabilityOptions): string[] {
+/** Per-computation Go resolution state: the modules and `.go` files by directory. */
+interface GoResolution {
+  modules: readonly GoModule[];
+  filesByDir: Map<string, string[]>;
+}
+
+function buildGoResolution(options: ReachabilityOptions): GoResolution {
+  const filesByDir = new Map<string, string[]>();
+  for (const f of options.corpusFiles) {
+    if (!f.endsWith('.go')) continue;
+    const dir = path.dirname(f);
+    if (!filesByDir.has(dir)) filesByDir.set(dir, []);
+    filesByDir.get(dir)!.push(f);
+  }
+  const modules = filesByDir.size === 0
+    ? []
+    : options.goModules ?? readGoModules(options.projectRoot, options.corpusFiles);
+  return { modules, filesByDir };
+}
+
+/** Resolve one import specifier to its internal files — a Lua `require` through
+ *  Lua's module search, a Go import to every file of the package it names, and
+ *  everything else via the classifier (zero or one file). */
+function resolveImport(dep: string, sourceFile: string, options: ReachabilityOptions, go: GoResolution): string[] {
+  if (sourceFile.endsWith('.go')) return resolveGoImport(dep, go.modules, go.filesByDir);
   if (sourceFile.toLowerCase().endsWith('.lua')) {
     const target = resolveLuaRequire(dep, sourceFile, options.corpusFiles, options.projectRoot);
     return target ? [target] : [];
@@ -105,10 +149,11 @@ export function computeReachability(
 ): ReachabilityGraph {
   const packageEntries = options.packageEntryPoints ?? new Set<string>();
 
+  const go = buildGoResolution(options);
   const importersOf = new Map<string, Set<string>>();
   for (const info of fileImports) {
     for (const dep of info.imports) {
-      const targets = resolveImport(dep, info.file, options);
+      const targets = resolveImport(dep, info.file, options, go);
       for (const t of targets) {
         if (t === info.file) continue;
         if (!importersOf.has(t)) importersOf.set(t, new Set());
@@ -152,7 +197,7 @@ export function computeReachabilityScores(
   const scores = new Map<string, number>();
   for (const info of fileImports) {
     const file = info.file;
-    if (isEntryPointFile(file) || entrySet.has(file)) scores.set(file, 1);
+    if (isModuleEntryPoint(info, entrySet)) scores.set(file, 1);
     else if ((importersOf[file]?.length ?? 0) > 0) scores.set(file, 0.5);
     else scores.set(file, 0);
   }
@@ -214,7 +259,7 @@ export function computeUnprovenModules(
   const out: UnprovenModule[] = [];
   for (const info of fileImports) {
     if (!info.hasExports) continue;
-    if (isEntryPointFile(info.file) || entrySet.has(info.file)) continue;
+    if (isModuleEntryPoint(info, entrySet)) continue;
     if ((importersOf[info.file]?.length ?? 0) > 0) continue;
     out.push({ file: info.file, line: 1, cause, reason });
   }

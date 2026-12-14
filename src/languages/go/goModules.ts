@@ -1,0 +1,109 @@
+/**
+ * Go module resolution for the import graph.
+ *
+ * A Go import names a package — a directory under a module — never a file:
+ * `import "example.com/app/pkg/store"` loads every `.go` file in
+ * `<module root>/pkg/store`. The module root is the directory holding the
+ * `go.mod` whose `module` directive is a prefix of the import path. Without
+ * this, no Go import resolves to a corpus file, so every Go file has zero
+ * importers and the reachability rules report imported packages as dead.
+ */
+
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+
+/** One Go module: the directory holding its `go.mod` and its declared path. */
+export interface GoModule {
+  /** Absolute directory containing `go.mod`. */
+  dir: string;
+  /** The `module` directive's path, e.g. `github.com/owncast/owncast`. */
+  path: string;
+}
+
+/**
+ * Read the `module` path from `go.mod` text. Handles the quoted form and
+ * trailing comments. Returns null when there is no module directive.
+ *
+ * @param text - The contents of a go.mod file.
+ * @returns The module path, or null.
+ */
+export function parseGoModulePath(text: string): string | null {
+  for (const raw of text.split('\n')) {
+    const line = raw.replace(/\/\/.*$/, '').trim();
+    const m = /^module\s+("?)([^\s"]+)\1$/.exec(line);
+    if (m) return m[2];
+  }
+  return null;
+}
+
+/**
+ * Find the Go modules that own the corpus's `.go` files: for each directory
+ * holding a `.go` file, walk up (not past `projectRoot`) to the nearest
+ * `go.mod`. Unreadable or module-less go.mod files are skipped, so their files
+ * simply resolve no imports (the pre-existing behaviour), never a wrong edge.
+ *
+ * @param projectRoot - The absolute project root; the walk stops there.
+ * @param corpusFiles - The corpus file list (absolute paths).
+ * @param readText - File reader (injectable for tests).
+ * @returns The distinct modules found.
+ */
+export function readGoModules(
+  projectRoot: string,
+  corpusFiles: Iterable<string>,
+  readText: (p: string) => string | null = (p) => {
+    try {
+      return readFileSync(p, 'utf8');
+    } catch {
+      return null;
+    }
+  },
+): GoModule[] {
+  if (!projectRoot) return [];
+  const root = path.resolve(projectRoot);
+  const goDirs = new Set<string>();
+  for (const f of corpusFiles) if (f.endsWith('.go')) goDirs.add(path.dirname(f));
+  if (goDirs.size === 0) return [];
+
+  const modules = new Map<string, GoModule>();
+  const checked = new Set<string>();
+  for (const start of goDirs) {
+    let dir = path.resolve(start);
+    while (!checked.has(dir)) {
+      checked.add(dir);
+      const text = readText(path.join(dir, 'go.mod'));
+      const modPath = text === null ? null : parseGoModulePath(text);
+      if (modPath) {
+        modules.set(dir, { dir, path: modPath });
+        break;
+      }
+      if (dir === root || !dir.startsWith(root + path.sep)) break;
+      dir = path.dirname(dir);
+    }
+  }
+  return [...modules.values()];
+}
+
+/**
+ * Resolve a Go import path to the corpus files of the package it names. The
+ * longest matching module path wins (nested modules). An import outside every
+ * module (stdlib, third-party) resolves to nothing.
+ *
+ * @param spec - The import path, e.g. `example.com/app/pkg/store`.
+ * @param modules - The corpus's Go modules.
+ * @param goFilesByDir - Corpus `.go` files grouped by absolute directory.
+ * @returns The absolute paths of the package's `.go` files.
+ */
+export function resolveGoImport(
+  spec: string,
+  modules: readonly GoModule[],
+  goFilesByDir: ReadonlyMap<string, readonly string[]>,
+): string[] {
+  let best: GoModule | null = null;
+  for (const m of modules) {
+    if ((spec === m.path || spec.startsWith(m.path + '/')) && (!best || m.path.length > best.path.length)) best = m;
+  }
+  if (!best) return [];
+  const rest = spec.slice(best.path.length).replace(/^\//, '');
+  const dir = rest ? path.join(best.dir, ...rest.split('/')) : best.dir;
+  return [...(goFilesByDir.get(dir) ?? [])];
+}

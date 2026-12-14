@@ -2730,3 +2730,28 @@ detached at their pins (same clone dirt as the 5.5.0 section, not repaired).
 
 No delta to adjudicate. Against 5.4.1 the movement is the sum of the "Release 5.5.0" section
 and the three sections after it.
+
+## Go package imports resolve through go.mod — re-measure (2026-12-13)
+
+Card `go-files-in-an-imported-package-are-reported-unreferenced`, found by the known-answer
+corpus spike on owncast/owncast. Go files had no `file-imports` edges (the extractor read
+JS/TS syntax only), and a Go import path names a package directory that the file-path
+classifier could not resolve, so every Go file had zero importers.
+
+Only openstatus among the seven corpora contains Go (67 non-test `.go` files). Measured cold
+on the branch (`scripts/measure-corpus-counts.ts`, fresh data dir) against the
+"Release 5.6.0" row:
+
+| corpus | files | findings | diagnostics moved |
+| --- | --- | --- | --- |
+| openstatus | 2,806 → 2,806 | 4,355 → 4,355 | `unresolved-dynamic-import` 504 → 449 |
+
+Adjudicated per file (full CLI audit, main vs branch, the set of files named by an
+`unresolved-dynamic-import` unproven-module diagnostic): 55 removed, all `.go`; 0 added. openstatus
+carries an unresolved dynamic import, so `unreferenced-module` already withheld every finding
+there and listed modules without an importer as unproven. The 55 Go files now have importers,
+so they are no longer unproven. This is also why no pinned corpus showed the defect. The
+other six corpora contain no Go file and cannot move.
+
+Outside the pinned set: owncast/owncast@23b6e586 `unreferenced-module` on `.go` 171 → 0.
+An independent grep finds no non-main Go package there that non-test code fails to import.

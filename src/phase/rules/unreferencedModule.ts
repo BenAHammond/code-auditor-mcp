@@ -19,7 +19,7 @@
 
 import type { RuleDefinition, Finding, FileImportsFact, ReachabilityFact } from '../types.js';
 import { RULE_REGISTRY } from '../../analyzers/ruleRegistry.js';
-import { isEntryPointFile, hasUnresolvedDynamicImports } from '../reachability.js';
+import { isModuleEntryPoint, hasUnresolvedDynamicImports } from '../reachability.js';
 
 type UnreferencedModuleNeeds = {
   readonly formats: readonly ['typescript', 'tsx', 'javascript', 'go', 'lua'];
@@ -75,7 +75,7 @@ export const unreferencedModuleRule: RuleDefinition<UnreferencedModuleNeeds> = {
     for (const info of imports) {
       if (!info.hasExports) continue;
       const unreferenced =
-        !(isEntryPointFile(info.file) || entrySet.has(info.file)) &&
+        !isModuleEntryPoint(info, entrySet) &&
         (importersOf[info.file]?.length ?? 0) === 0;
       // Directive H — emit the candidate with the disposition the classifier
       // assigns, including `clean` for an exported module that is referenced.
