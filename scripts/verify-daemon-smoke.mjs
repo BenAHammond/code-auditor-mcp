@@ -52,6 +52,8 @@ const FIXTURE = resolve(process.cwd(), 'tests/fixtures/corpus/d1-workers');
 // than hardcoding, so a patch bump cannot strand this assertion on a stale value.
 const PKG_VERSION = JSON.parse(readFileSync(resolve(process.cwd(), 'package.json'), 'utf-8')).version;
 const READY_TIMEOUT_MS = Number(process.env.VERIFY_DAEMON_SMOKE_READY_MS ?? 90_000);
+/** Ceiling for the post-dismiss reindex to settle before the final ready check. */
+const SETTLE_TIMEOUT_MS = 10_000;
 
 if (!existsSync(CLI)) {
   console.error('verify:daemon-smoke: dist/cli.js not found — run `npm run build` first.');
@@ -262,32 +264,44 @@ function daemonExited() {
   return daemon.exitCode !== null || daemon.signalCode !== null;
 }
 
-let ready = false;
-const deadline = Date.now() + READY_TIMEOUT_MS;
-while (Date.now() < deadline) {
-  if (daemonExited()) {
-    console.error(
-      `verify:daemon-smoke: daemon exited before ready (code ${daemon.exitCode}, signal ${daemon.signalCode}).\n--- daemon stderr ---\n${daemonStderr || '(empty)'}`,
-    );
-    break;
-  }
-  const status = run(['daemon', 'status', '-p', projectRoot, '--json']);
-  if (status.status === 0) {
-    try {
-      const s = JSON.parse(status.stdout);
-      if (s.mode === 'ready') {
-        ready = true;
-        break;
-      }
-    } catch {
-      // transient — a status probe during startup may interleave; retry.
+/**
+ * Poll `daemon status --json` until the daemon reports `mode: ready`, the
+ * daemon exits, or `timeoutMs` passes. A daemon mid-reindex (a write to the
+ * watched project, e.g. `dismiss`, starts one) answers `not-ready`; that is a
+ * state to wait out, not a failure.
+ *
+ * @param {number} timeoutMs - Hard ceiling on the wait.
+ * @returns {{ ready: boolean, result: import('node:child_process').SpawnSyncReturns<string> | null, waitedMs: number }}
+ *   Whether ready arrived, the last status call's result (the ready one when
+ *   ready is true), and how long it took.
+ */
+function waitForReady(timeoutMs) {
+  const start = Date.now();
+  let result = null;
+  while (Date.now() - start < timeoutMs) {
+    if (daemonExited()) {
+      console.error(
+        `verify:daemon-smoke: daemon exited before ready (code ${daemon.exitCode}, signal ${daemon.signalCode}).\n--- daemon stderr ---\n${daemonStderr || '(empty)'}`,
+      );
+      break;
     }
+    const status = run(['daemon', 'status', '-p', projectRoot, '--json']);
+    result = status;
+    if (status.status === 0) {
+      try {
+        if (JSON.parse(status.stdout).mode === 'ready') return { ready: true, result, waitedMs: Date.now() - start };
+      } catch {
+        // transient — a status probe during startup may interleave; retry.
+      }
+    }
+    // `spawnSync` inside `run` already pumps the event loop, so the daemon's
+    // `exit`/stderr events land between probes; the brief sleep only paces the poll.
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 200);
   }
-  // `spawnSync` inside `run` already pumps the event loop, so the daemon's
-  // `exit`/stderr events land between probes; the brief sleep only paces the
-  // poll (the fixture seed is small — a few seconds).
-  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 200);
+  return { ready: false, result, waitedMs: Date.now() - start };
 }
+
+const { ready } = waitForReady(READY_TIMEOUT_MS);
 
 if (!ready) {
   console.error(
@@ -433,12 +447,21 @@ record('generate-config -o', run(['generate-config', '-o', genConfigDir]), [0], 
 
 // ── 3. daemon lifecycle: status reflects the live daemon, stop shuts it down ──
 console.log('\ndaemon lifecycle:');
-record(
-  'daemon status --json (ready)',
-  run(['daemon', 'status', '-p', projectRoot, '--json']),
-  [0],
-  (r) => jsonOf(r).mode === 'ready',
-);
+// `dismiss` above wrote .codeauditor.dismissals.json into the watched project,
+// which starts a reindex once the watcher's debounce fires — possibly after a
+// first probe already said ready. So the assertion records the status result
+// the bounded poll itself observed as ready: a slow reindex under machine load
+// is waited out, and a daemon that never settles fails on the last status read.
+{
+  const settle = waitForReady(SETTLE_TIMEOUT_MS);
+  console.log(`  (settled ${settle.ready ? 'ready' : 'NOT ready'} after ${settle.waitedMs}ms)`);
+  record(
+    'daemon status --json (ready)',
+    settle.result ?? run(['daemon', 'status', '-p', projectRoot, '--json']),
+    [0],
+    (r) => jsonOf(r).mode === 'ready',
+  );
+}
 record('daemon stop', run(['daemon', 'stop', '-p', projectRoot]), [0], contains('Shutdown requested'));
 
 // ── 4. verdict ─────────────────────────────────────────────────────────────────
