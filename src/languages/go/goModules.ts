@@ -86,24 +86,37 @@ export function readGoModules(
 /**
  * Resolve a Go import path to the corpus files of the package it names. The
  * longest matching module path wins (nested modules). An import outside every
- * module (stdlib, third-party) resolves to nothing.
+ * in-tree module resolves through a module's `vendor/` directory when the
+ * package is vendored there (`go mod vendor`): the importer's own module's
+ * vendor tree first, then any other. Stdlib and non-vendored third-party
+ * imports resolve to nothing.
  *
  * @param spec - The import path, e.g. `example.com/app/pkg/store`.
  * @param modules - The corpus's Go modules.
  * @param goFilesByDir - Corpus `.go` files grouped by absolute directory.
+ * @param importer - Absolute path of the importing file, to prefer its module's vendor tree.
  * @returns The absolute paths of the package's `.go` files.
  */
 export function resolveGoImport(
   spec: string,
   modules: readonly GoModule[],
   goFilesByDir: ReadonlyMap<string, readonly string[]>,
+  importer?: string,
 ): string[] {
   let best: GoModule | null = null;
   for (const m of modules) {
     if ((spec === m.path || spec.startsWith(m.path + '/')) && (!best || m.path.length > best.path.length)) best = m;
   }
-  if (!best) return [];
-  const rest = spec.slice(best.path.length).replace(/^\//, '');
-  const dir = rest ? path.join(best.dir, ...rest.split('/')) : best.dir;
-  return [...(goFilesByDir.get(dir) ?? [])];
+  if (best) {
+    const rest = spec.slice(best.path.length).replace(/^\//, '');
+    const dir = rest ? path.join(best.dir, ...rest.split('/')) : best.dir;
+    return [...(goFilesByDir.get(dir) ?? [])];
+  }
+  const owns = (m: GoModule) => !!importer && (importer === m.dir || importer.startsWith(m.dir + path.sep));
+  const byPreference = [...modules].sort((a, b) => Number(owns(b)) - Number(owns(a)) || b.dir.length - a.dir.length);
+  for (const m of byPreference) {
+    const files = goFilesByDir.get(path.join(m.dir, 'vendor', ...spec.split('/')));
+    if (files?.length) return [...files];
+  }
+  return [];
 }

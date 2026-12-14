@@ -67,6 +67,10 @@ describe('Go package imports resolve through go.mod', () => {
     expect(unreferenced).not.toContain('main.go');
   });
 
+  it('vendored package not reported: main.go imports github.com/x/y, served from vendor/', () => {
+    expect(unreferenced).not.toContain('vendor/github.com/x/y/y.go');
+  });
+
   it('unimported package still reported: exactly one finding, naming pkg/dead/dead.go', () => {
     expect(unreferenced).toEqual(['pkg/dead/dead.go']);
   });

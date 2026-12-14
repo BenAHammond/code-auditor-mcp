@@ -63,6 +63,18 @@ describe('resolveGoImport', () => {
     expect(resolveGoImport('github.com/x/y', modules, byDir)).toEqual([]);
     expect(resolveGoImport('example.com/application/pkg', modules, byDir)).toEqual([]);
   });
+
+  it('resolves a vendored third-party import through the importer module vendor tree', () => {
+    const vendored = new Map([
+      ...byDir,
+      ['/r/vendor/github.com/x/y', ['/r/vendor/github.com/x/y/y.go']],
+      ['/r/tools/vendor/github.com/x/y', ['/r/tools/vendor/github.com/x/y/y.go']],
+    ]);
+    expect(resolveGoImport('github.com/x/y', modules, vendored, MAIN)).toEqual(['/r/vendor/github.com/x/y/y.go']);
+    expect(resolveGoImport('github.com/x/y', modules, vendored, '/r/tools/gen/gen.go')).toEqual(['/r/tools/vendor/github.com/x/y/y.go']);
+    // stdlib still resolves to nothing, vendor tree or not
+    expect(resolveGoImport('fmt', modules, vendored, MAIN)).toEqual([]);
+  });
 });
 
 describe('reachability over a Go module', () => {

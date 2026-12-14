@@ -112,7 +112,7 @@ function buildGoResolution(options: ReachabilityOptions): GoResolution {
  *  Lua's module search, a Go import to every file of the package it names, and
  *  everything else via the classifier (zero or one file). */
 function resolveImport(dep: string, sourceFile: string, options: ReachabilityOptions, go: GoResolution): string[] {
-  if (sourceFile.endsWith('.go')) return resolveGoImport(dep, go.modules, go.filesByDir);
+  if (sourceFile.endsWith('.go')) return resolveGoImport(dep, go.modules, go.filesByDir, sourceFile);
   if (sourceFile.toLowerCase().endsWith('.lua')) {
     const target = resolveLuaRequire(dep, sourceFile, options.corpusFiles, options.projectRoot);
     return target ? [target] : [];
