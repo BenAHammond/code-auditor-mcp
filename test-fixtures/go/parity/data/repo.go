@@ -3,6 +3,7 @@
 package data
 
 import (
+	"context"
 	"database/sql"
 	"fmt"
 	"log"
@@ -163,4 +164,14 @@ func (r *Repo) ByDefault(active bool) (*sql.Rows, error) {
 // LogDelete logs SQL-shaped text; the standard log package runs no SQL.
 func LogDelete(id string) {
 	log.Printf("DELETE FROM sessions WHERE user_id = " + id) // want-not: sql-injection-risk
+}
+
+// ByNameRaw splices a caller value into a raw-string query after a call-form context.
+func (r *Repo) ByNameRaw(name string) (*sql.Rows, error) {
+	return r.db.QueryContext(context.Background(), `SELECT id FROM users WHERE name = '`+name+`'`) // want: dynamic-sql-construction
+}
+
+// ByNamePool splices a caller value into SQL passed after pgx's leading context.
+func ByNamePool(ctx context.Context, pool *pgx.Pool, name string) (int, error) {
+	return pool.Query(ctx, "SELECT id FROM users WHERE name = '"+name+"'") // want: dynamic-sql-construction
 }

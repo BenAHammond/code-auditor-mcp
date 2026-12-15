@@ -172,6 +172,35 @@ function resolveName(scope: GoSyntaxNode, name: string, packageLevel: boolean): 
   return declared ? values : 'undeclared';
 }
 
+/** A Go database call by method name: database/sql's and pgx's `Query`,
+ *  `QueryRow`, `Exec`, each optionally `…Context`. */
+const GO_DB_CALL = /(?:^|\.)(?:Query|QueryRow|Exec)(?:Context)?$/;
+
+/**
+ * The method-name node of a Go database call whose SQL argument is built
+ * (`"…" + x`, `fmt.Sprintf("…%s…", x)`) from something not proven safe — the
+ * dynamic-SQL construction shape. The SQL argument is found past any leading
+ * context (`r.Context()`, `ctx`), so pgx's `Query(ctx, sql)` and backtick raw
+ * strings read the same as `db.Query(sql)`. Bound values after the SQL do not
+ * matter: a value spliced into the SQL text is the problem either way.
+ *
+ * @param call A `call_expression` node.
+ * @returns The callee's method-name node when the call builds SQL unsafely, else null.
+ */
+export function goDynamicSqlCall(call: GoSyntaxNode): GoSyntaxNode | null {
+  if (call.type !== 'call_expression') return null;
+  const callee = call.childForFieldName('function');
+  if (!callee || callee.type !== 'selector_expression' || !GO_DB_CALL.test(callee.text)) return null;
+  const sqlArg = goSqlArgument(call);
+  if (!sqlArg) return null;
+  const n = unparen(sqlArg);
+  const built = isGoStringConcatenation(n) ||
+    (n.type === 'call_expression' && calleeText(n) === 'fmt.Sprintf' && callArguments(n).length > 1 &&
+      isGoStringLiteral(callArguments(n)[0]));
+  if (!built || isGoSafeSqlExpression(n)) return null;
+  return callee.childForFieldName('field');
+}
+
 /**
  * Can this expression carry a caller-chosen value into SQL text? False means
  * it is proven value-free (see {@link isGoValueFree}), or passed through a SQL

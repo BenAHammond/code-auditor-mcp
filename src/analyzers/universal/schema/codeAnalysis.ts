@@ -10,7 +10,7 @@
  */
 
 import type { Violation, CoverageDiagnostic } from '../../../types.js';
-import { goSqlArgument, type GoSyntaxNode } from '../../../languages/go/goSqlSafety.js';
+import { goDynamicSqlCall, goSqlArgument, type GoSyntaxNode } from '../../../languages/go/goSqlSafety.js';
 import { getRawNode } from '../../../languages/tree-sitter/rawNode.js';
 import type { AST, LanguageAdapter, ASTNode } from '../../../languages/types.js';
 import {
@@ -964,11 +964,8 @@ const DANGEROUS_SQL_PATTERNS: RegExp[] = [
   /query\s*\(\s*`[^`]*\$\{[^}]+\}[^`]*`/g,
   /query\s*\(\s*['"][^'"]*['"]?\s*\+/g,
   /execute\s*\(\s*['"][^'"]*['"]?\s*\+/g,
-  // Go database/sql (and pgx/sqlx): the SQL argument is a literal joined with
-  // `+`, or a fmt.Sprintf, optionally after a leading context argument.
-  /\b(?:Query|QueryRow|Exec)(?:Context)?\s*\(\s*(?:[A-Za-z_][\w.]*\s*,\s*)?"[^"]*"\s*\+/g,
-  /\b(?:Query|QueryRow|Exec)(?:Context)?\s*\(\s*(?:[A-Za-z_][\w.]*\s*,\s*)?fmt\.Sprintf\s*\(/g,
 ];
+// Go reads its candidates from the AST (goDynamicSqlCall), not these patterns.
 
 /**
  * One dynamic-SQL-construction candidate: a dangerous query/execute call site
@@ -1033,14 +1030,38 @@ function collectInjectionMatch(ctx: InjectionCheckContext, match: RegExpExecArra
     return null;
   }
 
-  const enclosingFn = node ? functionIdentityLabel(findEnclosingFunctionIdentity(node, adapter, ast.filePath)) : 'top-level';
+  return dynamicSqlCandidate(ctx, node, location);
+}
 
+/** A dynamic-SQL candidate at `location`, labelled by its enclosing function
+ *  with a per-file ordinal so each one's symbol is stable. */
+function dynamicSqlCandidate(
+  ctx: InjectionCheckContext,
+  node: ASTNode | null,
+  location: { line: number; column: number },
+): DynamicSqlCandidate {
+  const { ast, adapter, symbolOrdinals } = ctx;
+  const enclosingFn = node ? functionIdentityLabel(findEnclosingFunctionIdentity(node, adapter, ast.filePath)) : 'top-level';
   const baseSymbol = `${enclosingFn}:dynamic-sql-construction`;
   const ordinal = (symbolOrdinals.get(baseSymbol) ?? 0) + 1;
   symbolOrdinals.set(baseSymbol, ordinal);
   const symbol = ordinal > 1 ? `${baseSymbol}:${ordinal}` : baseSymbol;
-
   return { file: ast.filePath, line: location.line, column: location.column, enclosingFn, symbol };
+}
+
+/** Go's dynamic-SQL candidates, from the AST: every database call whose SQL
+ *  argument is built from a value not proven safe (see goDynamicSqlCall). */
+function collectGoDynamicSqlCandidates(ctx: InjectionCheckContext): DynamicSqlCandidate[] {
+  const { ast, adapter } = ctx;
+  const out: DynamicSqlCandidate[] = [];
+  for (const call of adapter.findNodes(ast, { custom: (n) => n.type === 'call_expression' })) {
+    const method = goDynamicSqlCall(getRawNode(call) as unknown as GoSyntaxNode);
+    if (!method) continue;
+    // tree-sitter positions are 0-based; findings are 1-based.
+    const at = (method as unknown as { startPosition: { row: number; column: number } }).startPosition;
+    out.push(dynamicSqlCandidate(ctx, call, { line: at.row + 1, column: at.column + 1 }));
+  }
+  return out;
 }
 
 /**
@@ -1063,6 +1084,8 @@ export function collectDynamicSqlCandidates(
     sourceCode,
     symbolOrdinals: new Map<string, number>(),
   };
+
+  if (adapter.name === 'go') return collectGoDynamicSqlCandidates(ctx);
 
   for (const pattern of DANGEROUS_SQL_PATTERNS) {
     // Clone regex to reset state (global regexes track lastIndex)
