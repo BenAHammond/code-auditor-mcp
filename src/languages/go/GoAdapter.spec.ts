@@ -121,3 +121,27 @@ describe('baseTypeName', () => {
     expect(baseTypeName(receiver)).toBe(name);
   });
 });
+
+describe('Go adapter: doc comments (go/doc: the group directly above)', () => {
+  it('takes only the adjacent comment group, never a trailing comment or one across a blank line', async () => {
+    const ast = await parse(`package p
+
+func A() int { return 1 } // trailing note on A
+
+func B() int { return 2 }
+
+// detached, then a blank line
+
+func C() int { return 3 }
+
+// D does a thing.
+// Second line.
+func D() int { return 4 }
+`);
+    const docs = Object.fromEntries(adapter.extractFunctions(ast).map((f) => [f.name, f.jsDoc ?? null]));
+    expect(docs.B).toBeNull();
+    expect(docs.C).toBeNull();
+    expect(docs.D).toContain('D does a thing.');
+    expect(docs.D).toContain('Second line.');
+  });
+});

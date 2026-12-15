@@ -16,6 +16,7 @@
  */
 
 import picomatch from 'picomatch';
+import { dirname } from 'node:path';
 import type {
   DataAccessCallCandidate,
   DbCallCandidate,
@@ -355,7 +356,7 @@ function foldReceiverEnvironment(opts: {
 }
 
 /** The directory of a path: a Go package's files share one. */
-const packageDirOf = (file: string): string => file.slice(0, file.lastIndexOf('/'));
+const packageDirOf = (file: string): string => dirname(file);
 
 /** The Go packages (directories) holding any DB-provenanced name. A Go file
  *  shares its package's bindings — `r.db` in one file is the `*sql.DB` field

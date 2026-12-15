@@ -26,6 +26,7 @@
  * unconditionally, so the two booleans are gone from this config surface.
  */
 
+import { dirname } from 'node:path';
 import { baseTypeName } from '../../languages/typeName.js';
 import { declareNeeds } from '../languageCoverage.js';
 import type {
@@ -410,15 +411,28 @@ const methodDocumentation: RuleDefinition<typeof SYMBOL_DOC_NEEDS> = {
       }
     }
     // Methods declared apart from their type (a Go method in a different file
-    // from its struct) ride on no class symbol here; judge them the same way.
+    // from its struct) ride on no class symbol here; judge them the same way,
+    // including the owner's visibility: a method on an unexported type is not
+    // public API, wherever the type is declared.
+    const ownerExported = new Map<string, boolean>();
+    for (const s of ctx.facts['file-symbols']) {
+      if (s.kind === 'class') ownerExported.set(`${dirname(s.file)}\0${s.name}`, (s as FileClassSymbol).isExported === true);
+    }
     for (const s of ctx.facts['file-symbols']) {
       if (s.kind !== 'function') continue;
       const f = s as FileFunctionSymbol;
       if (!f.className) continue;
       if (isExempt(f.file, cfg.exemptPatterns)) continue;
-      if (cfg.scope === 'public' && !f.isExported) continue;
-      if (isSubstantiveDoc(f.jsDoc || '')) continue;
       const owner = baseTypeName(f.className);
+      if (cfg.scope === 'public') {
+        if (!f.isExported) continue;
+        // The owner's class symbol when the package declares one; otherwise
+        // (a non-struct type such as `type Status int`) the Go rule: an
+        // identifier is exported when it starts with an upper-case letter.
+        const exported = ownerExported.get(`${dirname(f.file)}\0${owner}`) ?? /^\p{Lu}/u.test(owner);
+        if (!exported) continue;
+      }
+      if (isSubstantiveDoc(f.jsDoc || '')) continue;
       out.push(finding({
         ruleId: 'method-documentation',
         severity: 'high',

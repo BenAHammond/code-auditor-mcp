@@ -29,6 +29,7 @@ import { declareNeeds } from '../languageCoverage.js';
 import type { RuleDefinition, Finding, FileHeaderFact, ThresholdValues } from '../types.js';
 import { RULE_REGISTRY } from '../../analyzers/ruleRegistry.js';
 import picomatch from 'picomatch';
+import { basename, dirname } from 'node:path';
 
 /** The shared declaration for this rule. */
 const FILE_DOCUMENTATION_NEEDS = declareNeeds({
@@ -168,14 +169,14 @@ function undocumentedGoPackages(facts: readonly FileHeaderFact[]): Finding[] {
   const byPackage = new Map<string, FileHeaderFact[]>();
   for (const fact of facts) {
     if (fact.file.endsWith('_test.go')) continue;
-    const dir = fact.file.slice(0, fact.file.lastIndexOf('/'));
+    const dir = dirname(fact.file);
     byPackage.set(dir, [...(byPackage.get(dir) ?? []), fact]);
   }
   const out: Finding[] = [];
   for (const [dir, files] of byPackage) {
     if (files.some((f) => f.headerDoc !== null && GO_PACKAGE_COMMENT.test(f.headerDoc))) continue;
     const anchor = [...files].sort((a, b) => a.file.localeCompare(b.file))[0];
-    const name = dir.slice(dir.lastIndexOf('/') + 1);
+    const name = basename(dir);
     out.push({
       ruleId: 'file-documentation',
       severity: 'high',

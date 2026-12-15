@@ -185,10 +185,23 @@ export interface GoResolutionEnv {
 
 // ── Import resolution ────────────────────────────────────────────────────────
 
-/** The package name for an import path when no explicit alias is present. */
-function defaultPackageName(source: string): string {
-  const parts = source.split('/');
-  return parts[parts.length - 1] || source;
+/**
+ * The package name an unaliased import binds, guessed from its path the way
+ * goimports does (`ImportPathToAssumedName`, golang.org/x/tools): a trailing
+ * major-version element is skipped (`github.com/jackc/pgx/v5` → `pgx`), a
+ * `go-` prefix dropped (`go-redis` → `redis`), and the name cut at the first
+ * non-identifier character (`gopkg.in/yaml.v3` → `yaml`).
+ *
+ * @param source The import path.
+ * @returns The assumed package name.
+ */
+export function defaultPackageName(source: string): string {
+  const parts = source.split('/').filter((p) => p.length > 0);
+  let base = parts[parts.length - 1] ?? source;
+  if (/^v\d+$/.test(base) && parts.length > 1) base = parts[parts.length - 2];
+  if (base.startsWith('go-')) base = base.slice(3);
+  const cut = base.search(/[^\p{L}\p{N}_]/u);
+  return cut >= 0 ? base.slice(0, cut) : base;
 }
 
 /** Strip surrounding quotes from a Go string-literal node text. */

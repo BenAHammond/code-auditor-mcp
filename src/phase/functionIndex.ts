@@ -34,6 +34,7 @@ import { isReactComponent, detectComponentType, getComponentName } from '../util
 import { getLanguageFromPath } from '../utils/fileDiscovery.js';
 import type { ASTNode } from '../languages/types.js';
 import { findNodeOfKindByLocation } from '../languages/locationIndex.js';
+import { buildGoImportMap } from '../languages/go/goResolution.js';
 
 /** A function/method node's name — `name` field first (works for both
  *  `function_declaration` and `method_definition`, whose name is a
@@ -185,10 +186,7 @@ export function extractFunctionIndex(file: AstFile): FunctionIndexFact[] {
  */
 function extractGoFunctionIndex(file: AstFile): FunctionIndexFact[] {
   const { ast, adapter, source } = file;
-  const importNames = new Set(
-    adapter.extractImports(ast).flatMap((imp) =>
-      imp.specifiers.map((s) => s.alias ?? s.name.split('/').pop() ?? s.name)),
-  );
+  const importNames = new Set(buildGoImportMap(ast, adapter).keys());
   const ctx = { filePath: file.file, sourceCode: source, lang: 'go', importMap: new Map(), importNames };
   const out: FunctionIndexFact[] = [];
   for (const fn of adapter.extractFunctions(ast)) {

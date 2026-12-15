@@ -270,14 +270,22 @@ class GoAnalysis extends GoTraversalHelpers {
 
     if (myIndex === -1) return null;
 
+    // A Go doc comment is the comment group directly above the declaration
+    // (go/doc): each line adjacent to the next, no blank line between, and
+    // never a trailing comment that ends another line's code.
     const comments: string[] = [];
+    let nextRow = node.startPosition.row;
     for (let i = myIndex - 1; i >= 0; i--) {
       const sibling = siblings[i];
-      if (sibling.type === 'comment') {
-        comments.unshift(sibling.text);
-      } else if (sibling.isNamed) {
-        break;
+      if (sibling.type !== 'comment') {
+        if (sibling.isNamed) break;
+        continue;
       }
+      if (sibling.endPosition.row !== nextRow - 1) break;
+      const before = siblings[i - 1];
+      if (before && before.type !== 'comment' && before.endPosition.row === sibling.startPosition.row) break;
+      comments.unshift(sibling.text);
+      nextRow = sibling.startPosition.row;
     }
 
     if (comments.length === 0) return null;
