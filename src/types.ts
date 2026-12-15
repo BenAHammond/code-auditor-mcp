@@ -566,7 +566,10 @@ export type FileDropReason =
   | 'no visitor matched'
   | 'size threshold'
   | 'path profile excluded'
-  | 'unsupported dialect';
+  | 'unsupported dialect'
+  /** The file's header declares it generated (`// Code generated … DO NOT EDIT.`)
+   *  and `excludeGenerated` is on. */
+  | 'generated';
 
 /** One dropped file in the per-reason lists (everything except the filePath). */
 export interface FileAccountingFileEntry {
@@ -667,6 +670,8 @@ export interface PipelineResult {
 export interface AuditOptions {
   includePaths?: string[];
   excludePaths?: string[];
+  /** See ProjectFileConfig.excludeGenerated. Undefined means true. */
+  excludeGenerated?: boolean;
   fileExtensions?: string[]; // Override file extensions to analyze
   minSeverity?: Severity;
   /** Spec 68 §15 — run the index-only harness (no analysis phases). Replaces the
@@ -958,6 +963,7 @@ export interface PathProfile {
 export interface AuditConfig {
   includePaths?: string[];
   excludePaths?: string[];
+  excludeGenerated?: boolean;
   outputDir?: string;
   outputDirectory?: string;
   minSeverity?: Severity;
@@ -1015,6 +1021,9 @@ export interface AuditConfig {
 export interface ProjectFileConfig {
   includePaths?: string[];
   excludePaths?: string[];
+  /** Leave out files whose header declares them generated
+   *  (`// Code generated … DO NOT EDIT.`). Default true. */
+  excludeGenerated?: boolean;
   outputDir?: string;
   outputDirectory?: string;
   minSeverity?: Severity;
@@ -1056,7 +1065,7 @@ export interface ProjectFileConfig {
  * to update is the same bug with an extra step.
  */
 export const PROJECT_FILE_CONFIG_KEYS = [
-  'includePaths', 'excludePaths',
+  'includePaths', 'excludePaths', 'excludeGenerated',
   'outputDir', 'outputDirectory', 'minSeverity',
   'pathProfiles', 'builtin', 'churn', 'thresholds',
   'divergence', 'crossDomain', 'analyzerOptions', 'analyzerConfigs',

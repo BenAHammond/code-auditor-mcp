@@ -37,6 +37,10 @@ export function getDefaultConfig(): AuditConfig {
     // real file-router route — so it is root-anchored. Since these defaults
     // apply to every project (not only config-file ones), an any-depth
     // `**/build/**` here would silently undo Spec 45 for nested route dirs.
+    // Files whose header says a tool wrote them (`// Code generated … DO NOT
+    // EDIT.`, https://go.dev/s/generatedcode) are left out: a finding there is
+    // undone by the next regeneration. Set false to audit them.
+    excludeGenerated: true,
     excludePaths: [
       '**/node_modules/**',
       '**/.next/**',

@@ -36,6 +36,7 @@ import {
 import { discoverFiles, discoverFilesDetailed, getSourceExtensions } from './utils/fileDiscovery.js';
 import { FileAccounting } from './services/fileAccounting.js';
 import { findLikelyBuildOutput } from './utils/likelyBuildOutput.js';
+import { partitionGenerated } from './utils/generatedFiles.js';
 import { loadConfig, resolveProjectConfig, type RejectedConfigEntry } from './config/configLoader.js';
 import { mergePathProfiles } from './config/defaults.js';
 import { resolvePathProfile } from './config/pathProfiles.js';
@@ -397,6 +398,16 @@ async function resolveDiscoveryScope(
     const discovered = await discoverProjectFiles(mergedOptions, fileAccounting);
     files = discovered.files;
     skippedExtensions = discovered.skippedExtensions;
+  }
+
+  // Generated files (header `// Code generated … DO NOT EDIT.`) are left out
+  // of every scope unless `excludeGenerated: false`; accounting names each.
+  if (mergedOptions.excludeGenerated !== false && files.length > 0) {
+    const { source, generated } = await partitionGenerated(files);
+    for (const f of generated) {
+      fileAccounting.recordDropped('generated', f, { reason: 'header declares the file generated (excludeGenerated)' });
+    }
+    files = source;
   }
 
   return { files, skippedExtensions, changedScopeNoBaseline };
