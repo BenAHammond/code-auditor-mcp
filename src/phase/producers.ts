@@ -60,6 +60,8 @@ import type {
 import type { IndexHandle } from '../types.js';
 import {
   countOracle,
+  countGoFileSymbols,
+  measuredFileSymbolDeclarations,
   noOracle,
   countFileSymbols,
   countImports,
@@ -270,6 +272,7 @@ export const PRODUCERS = {
     typescript: fileProducer('file-symbols', 'typescript', fileSymbolsProcess, countOracle(countFileSymbols)),
     tsx: fileProducer('file-symbols', 'tsx', fileSymbolsProcess, countOracle(countFileSymbols)),
     javascript: fileProducer('file-symbols', 'javascript', fileSymbolsProcess, countOracle(countFileSymbols)),
+    go: fileProducer('file-symbols', 'go', fileSymbolsProcess, countOracle(countGoFileSymbols, measuredFileSymbolDeclarations)),
   },
   'function-index': {
     typescript: fileProducer('function-index', 'typescript', functionIndexProcess, countOracle(countFunctionIndex)),

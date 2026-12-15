@@ -121,6 +121,35 @@ export function countFileSymbols(file: ParsedFile): number {
   }).length;
 }
 
+/** file-symbols (Go) — count the declarations that become symbols: every
+ *  function and method declaration, and every struct or interface type spec.
+ *  Closures (`func_literal`) are not symbols in Go and are not counted.
+ *
+ * @param file The parsed Go file to count over.
+ * @returns The number of function, method, struct and interface declarations.
+ */
+export function countGoFileSymbols(file: ParsedFile): number {
+  const ast = (file as AstFile).ast;
+  return (file as AstFile).adapter.findNodes(ast, {
+    custom: (n) => {
+      if (n.type === 'function_declaration' || n.type === 'method_declaration') return true;
+      if (n.type !== 'type_spec') return false;
+      const kind = n.children?.find((c) => c.type === 'struct_type' || c.type === 'interface_type');
+      return kind !== undefined;
+    },
+  }).length;
+}
+
+/** file-symbols, measured in declarations: a class symbol counts itself plus
+ *  each method riding on it, so it compares with {@link countGoFileSymbols}. */
+export function measuredFileSymbolDeclarations(fragments: readonly unknown[]): number {
+  let n = 0;
+  for (const f of fragments as readonly { kind: string; methods?: readonly unknown[] }[]) {
+    n += 1 + (f.kind === 'class' ? (f.methods?.length ?? 0) : 0);
+  }
+  return n;
+}
+
 /** imports (TS/JS) — count `import_statement` nodes off the tree.
  *
  * @param file The parsed file to count over.

@@ -9,7 +9,7 @@
 import { describe, it, expect, beforeAll } from 'vitest';
 import { initializeLanguages, initParsers } from '../index.js';
 import { TreeSitterGoAdapter } from './GoAdapter.js';
-import { receiverTypeName } from './GoAdapter.js';
+import { baseTypeName } from '../typeName.js';
 import type { AST } from '../types.js';
 
 const adapter = new TreeSitterGoAdapter();
@@ -97,13 +97,27 @@ describe('Go adapter: functions and methods', () => {
   });
 });
 
-describe('receiverTypeName', () => {
+describe('Go adapter: parameters', () => {
+  it.each([
+    ['func f(a, b int, c string) {}', ['a', 'b', 'c'], ['int', 'int', 'string']],
+    ['func f(format string, args ...any) {}', ['format', 'args'], ['string', '...any']],
+    ['func f(int, string) {}', ['int', 'string'], ['int', 'string']],
+    ['func f() {}', [], []],
+  ])('%s', async (src, names, types) => {
+    const [fn] = adapter.extractFunctions(await parse(`package p\n${src}\n`));
+    expect(fn.parameters.map((p) => p.name)).toEqual(names);
+    expect(fn.parameters.map((p) => p.type)).toEqual(types);
+  });
+});
+
+describe('baseTypeName', () => {
   it.each([
     ['Store', 'Store'],
     ['*Store', 'Store'],
     ['Box[T]', 'Box'],
     ['*Box[K, V]', 'Box'],
+    ['Map<K, V>', 'Map'],
   ])('%s → %s', (receiver, name) => {
-    expect(receiverTypeName(receiver)).toBe(name);
+    expect(baseTypeName(receiver)).toBe(name);
   });
 });

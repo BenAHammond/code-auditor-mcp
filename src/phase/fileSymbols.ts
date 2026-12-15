@@ -18,6 +18,8 @@
 import type { AstFile, FileSymbols, FileFunctionSymbol, FileClassSymbol } from './types.js';
 import type { ASTNode, ClassInfo, FunctionInfo } from '../languages/types.js';
 import { walkAST } from '../languages/adapterBridge.js';
+import { getRawNode } from '../languages/tree-sitter/rawNode.js';
+import { baseTypeName } from '../languages/typeName.js';
 import { findNodeByLocation, findNodeOfKindByLocation } from '../languages/locationIndex.js';
 import { detectFunctionConcerns, votingConcerns, CONCERN_LABELS, isFunctionNodeType } from '../analyzers/universal/functionConcerns.js';
 
@@ -60,6 +62,7 @@ export function extractFileSymbols(file: AstFile): FileSymbols[] {
   for (const cls of classes) {
     symbols.push(extractClass(file, cls));
   }
+  const classesHere = new Set(classes.map((c) => c.name));
 
   const interfaces = adapter.extractInterfaces ? adapter.extractInterfaces(ast) : [];
   for (const iface of interfaces) {
@@ -77,7 +80,11 @@ export function extractFileSymbols(file: AstFile): FileSymbols[] {
 
   const functions = adapter.extractFunctions(ast);
   for (const func of functions) {
-    if (func.isMethod) continue; // methods ride on their class symbol
+    // A method rides on its class symbol when that class is declared in this
+    // file. A method whose type is declared elsewhere (Go declares a struct in
+    // one file and its methods in another) is kept as a function symbol that
+    // carries its className, so no method is ever dropped.
+    if (func.isMethod && func.className !== undefined && classesHere.has(baseTypeName(func.className))) continue;
     symbols.push(extractFunction(file, func, ast, source));
   }
 
@@ -106,7 +113,9 @@ function extractClass(file: AstFile, cls: ClassInfo): FileClassSymbol {
         ? votingConcerns(detectFunctionConcerns(methodNode, (n) => adapter.getNodeText(n, source))).map((c) => CONCERN_LABELS[c])
         : [],
       jsDoc: m.jsDoc ?? null,
-      isNonPublic: methodNode ? isNonPublicMethod(methodNode, adapter, source) : false,
+      isNonPublic: m.visibility !== undefined
+        ? m.visibility !== 'public'
+        : methodNode ? isNonPublicMethod(methodNode, adapter, source) : false,
       returnType: m.returnType,
     };
   });
@@ -165,13 +174,16 @@ function extractFunction(
 
 // ── Helpers (re-homed from UniversalSOLIDAnalyzer) ───────────────────────────
 
-/** True when the node subtree contains a `throw_statement`. */
+/** True when the subtree raises: a `throw` statement (TypeScript) or a call
+ *  to the builtin `panic` (Go). Like the shared nested-function set, this names
+ *  each grammar's construct in one place rather than branching on language. */
 function nodeThrows(node: ASTNode): boolean {
-  let hasThrow = false;
+  let raises = false;
   walkAST(node, (n) => {
-    if (n.type === 'throw_statement') hasThrow = true;
+    if (n.type === 'throw_statement') raises = true;
+    else if (n.type === 'call_expression' && n.children?.[0]?.type === 'identifier' && getRawNode(n.children[0]).text === 'panic') raises = true;
   });
-  return hasThrow;
+  return raises;
 }
 
 // ── Documentation skip signals (re-homed from UniversalDocumentationAnalyzer) ─

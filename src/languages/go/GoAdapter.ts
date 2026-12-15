@@ -11,6 +11,7 @@
  * method's callee lives in an ancestor class.
  */
 
+import { baseTypeName } from '../typeName.js';
 import type { Node as TreeSitterNode } from 'web-tree-sitter';
 import { parseWithRecovery } from '../tree-sitter/parser.js';
 import { toASTNode, toSourceLocation } from '../tree-sitter/converter.js';
@@ -53,11 +54,6 @@ const sourceCodeMap = new WeakMap<AST, string>();
  */
 export function isGoFunctionNode(nodeType: string): boolean {
   return nodeType === 'function_declaration' || nodeType === 'method_declaration';
-}
-
-/** The receiver's base type name: `*Store` → `Store`, `Store[T]` → `Store`. */
-export function receiverTypeName(receiverType: string): string {
-  return receiverType.replace(/^\*/, '').replace(/\[.*$/, '').trim();
 }
 
 class GoTraversalHelpers {
@@ -191,16 +187,20 @@ class GoTraversalHelpers {
     if (!paramList) return params;
 
     for (const child of paramList.namedChildren) {
-      if (child.type === 'parameter_declaration') {
-        const nameNode = child.childForFieldName?.('name');
-        const typeNode = child.childForFieldName?.('type');
-        const name = nameNode?.text ?? typeNode?.text ?? child.text;
-
-        params.push({
-          name: name || '<unknown>',
-          type: typeNode?.text,
-          optional: false,
-        });
+      // `a, b int` is ONE parameter_declaration naming TWO parameters, and
+      // `...string` is a variadic_parameter_declaration. Emit one parameter
+      // per name; an unnamed parameter (`func(int, string)`) is one per type.
+      if (child.type !== 'parameter_declaration' && child.type !== 'variadic_parameter_declaration') continue;
+      const typeNode = child.childForFieldName?.('type');
+      const names = child.namedChildren.filter((c: TreeSitterNode) => c.type === 'identifier');
+      const variadic = child.type === 'variadic_parameter_declaration';
+      const type = typeNode ? (variadic ? `...${typeNode.text}` : typeNode.text) : undefined;
+      if (names.length === 0) {
+        params.push({ name: typeNode?.text ?? child.text ?? '<unknown>', type, optional: variadic });
+        continue;
+      }
+      for (const nameNode of names) {
+        params.push({ name: nameNode.text, type, optional: variadic });
       }
     }
 
@@ -337,6 +337,7 @@ class GoAnalysis extends GoTraversalHelpers {
       isMethod,
       className,
       jsDoc: jsDoc ?? undefined,
+      visibility: isExported ? 'public' : 'private',
     };
   }
 
@@ -375,7 +376,7 @@ class GoAnalysis extends GoTraversalHelpers {
 
     // Match methods with this receiver type
     const methods: FunctionInfo[] = allFunctions.filter(
-      (fn) => fn.className !== undefined && receiverTypeName(fn.className) === name
+      (fn) => fn.className !== undefined && baseTypeName(fn.className) === name
     );
 
     return {

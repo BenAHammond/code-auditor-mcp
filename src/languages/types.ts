@@ -66,6 +66,10 @@ export interface FunctionInfo {
   isMethod: boolean;
   className?: string;
   jsDoc?: string;
+  /** A method's visibility when the language decides it syntactically (Go:
+   *  capitalised = public). Absent when the adapter leaves it to the AST walk
+   *  (TypeScript's accessibility modifiers). */
+  visibility?: 'public' | 'private' | 'protected';
 }
 
 /**

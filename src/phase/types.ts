@@ -2291,7 +2291,7 @@ export type FactFragment<K extends FactKind> = FactShapes[K];
  * there is no `go-channels` fact kind.
  */
 export interface SupplyingFormats {
-  'file-symbols': 'typescript' | 'tsx' | 'javascript';
+  'file-symbols': 'typescript' | 'tsx' | 'javascript' | 'go';
   'function-index': 'typescript' | 'tsx' | 'javascript';
   'query-site-candidates': 'typescript' | 'tsx' | 'javascript';
   'imports': 'typescript' | 'tsx' | 'javascript' | 'go';
