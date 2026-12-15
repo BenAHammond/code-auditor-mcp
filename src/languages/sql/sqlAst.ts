@@ -580,6 +580,65 @@ function extractFtsColumnNames(args: string): string[] {
  * `CREATE TABLE …`, and — sqlite only, since it is a sqlite-specific spelling —
  * length-qualified `text(N)` → `varchar(N)`.
  */
+/** Dialects whose grammar accepts a bare `?` placeholder (node-sql-parser). */
+const BARE_PLACEHOLDER_DIALECTS: ReadonlySet<Dialect> = new Set<Dialect>(['sqlite', 'mysql']);
+
+/** Words after which a `?` is a value, not a PostgreSQL JSONB `?` operator. */
+const VALUE_POSITION_KEYWORDS = new Set([
+  'select', 'where', 'and', 'or', 'not', 'by', 'limit', 'offset', 'values', 'set', 'in', 'like', 'ilike',
+  'is', 'then', 'else', 'when', 'on', 'having', 'between', 'returning', 'case', 'any', 'all',
+]);
+
+/**
+ * Render each bare `?` placeholder in value position as a named parameter
+ * (`:p1`, `:p2`, …) for a dialect whose grammar rejects `?` (PostgreSQL and
+ * most others). The placeholder is a bound value either way, so the rewrite is
+ * lossless; without it a parameterized `WHERE id = ?` (sqlx's spelling, a `${…}`
+ * substitution, a Go value spliced into built SQL) reads as unparseable under
+ * PostgreSQL. A `?` that follows an operand (`data ? 'key'`) or forms `?|` /
+ * `?&` is PostgreSQL's JSONB operator and is left alone, as is any `?` inside a
+ * quoted string or identifier.
+ * @param sql The SQL text to rewrite.
+ * @param dialect The dialect the text will be parsed under.
+ * @returns The SQL with value-position `?` placeholders rendered for `dialect`.
+ */
+export function renderBarePlaceholders(sql: string, dialect: Dialect): string {
+  if (BARE_PLACEHOLDER_DIALECTS.has(dialect) || !sql.includes('?')) return sql;
+  let out = '';
+  let quote: QuoteChar | null = null;
+  let n = 0;
+  for (let i = 0; i < sql.length; i++) {
+    const ch = sql[i];
+    if (quote !== null) {
+      if (ch === quote) quote = sql[i + 1] === quote ? (out += ch, i++, quote) : null;
+      out += ch;
+      continue;
+    }
+    if (ch === '"' || ch === "'" || ch === '`') {
+      quote = ch;
+      out += ch;
+      continue;
+    }
+    if (ch === '?' && sql[i + 1] !== '|' && sql[i + 1] !== '&' && isValuePosition(out)) {
+      out += `:p${++n}`;
+      continue;
+    }
+    out += ch;
+  }
+  return out;
+}
+
+/** Is the next token after `before` in value position? True after an operator,
+ *  `(` or `,`, after a clause keyword, or at the start; false after an operand. */
+function isValuePosition(before: string): boolean {
+  const trimmed = before.trimEnd();
+  if (trimmed.length === 0) return true;
+  const last = trimmed[trimmed.length - 1];
+  if ('=<>!(,+-*/|%'.includes(last)) return true;
+  const word = /([A-Za-z_]+)$/.exec(trimmed)?.[1];
+  return word !== undefined && VALUE_POSITION_KEYWORDS.has(word.toLowerCase());
+}
+
 function applyDeclaredNormalizations(trimmed: string, dialect: Dialect): string {
   // Strip comments first. Every normalizer below tracks quoted strings to avoid
   // rewriting inside them, but none of them models `--` / `/* … */` comments. An
@@ -592,7 +651,8 @@ function applyDeclaredNormalizations(trimmed: string, dialect: Dialect): string 
   const positional = normalizePositionalParams(uncommented);
   const templated = normalizeTemplateSubstitutions(positional);
   const limited = normalizeLimitOffsetPlaceholders(templated);
-  const escaped = normalizeEscapeClause(limited);
+  const bound = renderBarePlaceholders(limited, dialect);
+  const escaped = normalizeEscapeClause(bound);
   const tabled = normalizeVirtualTable(escaped);
   return dialect === 'sqlite' ? normalizeSqliteTextLength(tabled) : tabled;
 }

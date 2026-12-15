@@ -132,3 +132,29 @@ func (r *Repo) DropTable(name string) error {
 	_, err := r.db.Exec("DROP TABLE " + pq.QuoteIdentifier(name)) // want-not: sql-injection-risk
 	return err
 }
+
+func splitFilter(q string) (string, string) { return q, q }
+
+// ByFilter splices a value returned from a multi-value call.
+func (r *Repo) ByFilter(q string) (*sql.Rows, error) {
+	_, where := splitFilter(q)
+	return r.db.Query("SELECT id FROM users WHERE " + where) // want: sql-injection-risk
+}
+
+// ByScanned splices a value filled through a pointer.
+func (r *Repo) ByScanned(in string) (*sql.Rows, error) {
+	var name string
+	if _, err := fmt.Sscanf(in, "%s", &name); err != nil {
+		return nil, err
+	}
+	return r.db.Query("SELECT id FROM users WHERE name = '" + name + "'") // want: sql-injection-risk
+}
+
+// ByDefault splices a zero-value variable set only from literals.
+func (r *Repo) ByDefault(active bool) (*sql.Rows, error) {
+	var filter string
+	if active {
+		filter = " WHERE active = 1"
+	}
+	return r.db.Query("SELECT id FROM users" + filter) // want-not: sql-injection-risk
+}

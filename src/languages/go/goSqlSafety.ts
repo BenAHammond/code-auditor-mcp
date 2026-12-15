@@ -123,33 +123,53 @@ function* descendants(node: GoSyntaxNode): Generator<GoSyntaxNode> {
   }
 }
 
+/** What a name resolves to in a scope: the expressions assigned to it, or
+ *  `unknown` (a value we cannot see, so unsafe), or `undeclared` here. */
+type Resolution = GoSyntaxNode[] | 'unknown' | 'undeclared';
+
 /** Every expression assigned to `name` in `scope`: its declaration value,
- *  `name = x`, `name += x`. Null when `name` is a parameter or a range
- *  variable (a value the caller chooses) or has no declaration in scope. */
-function assignedValues(scope: GoSyntaxNode, name: string): GoSyntaxNode[] | null {
+ *  `name = x`, `name += x`. `unknown` when `name` is a parameter or a range
+ *  variable (a value the caller chooses), is assigned from a multi-value call
+ *  (`_, w := split(q)`: which result lands in `w` is not an expression here),
+ *  or has its address taken (`fmt.Sscanf(s, "%s", &x)` fills it out of sight).
+ *  A `var x string` with no value holds the zero value, which is safe.
+ *  With `packageLevel`, `scope` is the source file and only package-level
+ *  declarations count — a local of the same name in another function is a
+ *  different variable — while assignments anywhere still do. */
+function resolveName(scope: GoSyntaxNode, name: string, packageLevel: boolean): Resolution {
   const values: GoSyntaxNode[] = [];
   let declared = false;
   for (const n of descendants(scope)) {
+    if (n.type === 'unary_expression' && n.childForFieldName('operator')?.text === '&' &&
+        unparen(n.childForFieldName('operand') ?? n).text === name) {
+      return 'unknown';
+    }
+    const local = packageLevel && enclosingFunction(n) !== null;
     if (n.type === 'const_spec' || n.type === 'var_spec') {
+      if (local) continue;
       const names = n.namedChildren.filter((c) => c.type === 'identifier').map((c) => c.text);
       const i = names.indexOf(name);
       if (i < 0) continue;
       declared = true;
-      const value = n.childForFieldName('value')?.namedChildren[i];
-      if (value) values.push(value);
+      const right = n.childForFieldName('value')?.namedChildren;
+      if (!right) continue; // no value: the zero value (a const always has one)
+      if (right.length !== names.length) return 'unknown'; // `var a, b = f()`
+      values.push(right[i]);
     } else if (n.type === 'short_var_declaration' || n.type === 'assignment_statement') {
+      if (n.type === 'short_var_declaration' && local) continue;
       const left = n.childForFieldName('left')?.namedChildren ?? [];
       const i = left.findIndex((c) => c.type === 'identifier' && c.text === name);
       if (i < 0) continue;
       if (n.type === 'short_var_declaration') declared = true;
-      const value = n.childForFieldName('right')?.namedChildren[i];
-      if (value) values.push(value);
-    } else if (n.type === 'range_clause' || n.type === 'parameter_declaration' || n.type === 'variadic_parameter_declaration') {
+      const right = n.childForFieldName('right')?.namedChildren ?? [];
+      if (right.length !== left.length) return 'unknown'; // multi-value call result
+      values.push(right[i]);
+    } else if (!packageLevel && (n.type === 'range_clause' || n.type === 'parameter_declaration' || n.type === 'variadic_parameter_declaration')) {
       if (n.namedChildren.some((c) => c.type === 'identifier' && c.text === name) ||
-          n.childForFieldName('left')?.namedChildren.some((c) => c.text === name)) return null;
+          n.childForFieldName('left')?.namedChildren.some((c) => c.text === name)) return 'unknown';
     }
   }
-  return declared ? values : null;
+  return declared ? values : 'undeclared';
 }
 
 /**
@@ -179,9 +199,9 @@ export function isGoSafeSqlExpression(node: GoSyntaxNode, seen: Set<string> = ne
     const key = `${n.text}@${fn?.startIndex ?? -1}`;
     if (seen.has(key)) return true; // a self-reference (x = append(x, …)) adds nothing new
     seen.add(key);
-    const local = fn ? assignedValues(fn, n.text) : null;
-    const values = local ?? assignedValues(sourceFile(n), n.text);
-    return values !== null && values.every((v) => isGoSafeSqlExpression(v, seen));
+    const local = fn ? resolveName(fn, n.text, false) : 'undeclared';
+    const values = local !== 'undeclared' ? local : resolveName(sourceFile(n), n.text, true);
+    return Array.isArray(values) && values.every((v) => isGoSafeSqlExpression(v, seen));
   }
 
   if (n.type === 'call_expression') {

@@ -40,13 +40,14 @@ beforeAll(async () => {
 }, 30_000);
 
 /** The handler under test: `env: Env` + `env.DB.prepare(<template literal>)`.
- *  The template SQL uses `?` (a postgresql-invalid placeholder), so under
- *  `postgresql` the sql-argument source cannot parse it — the declaration-resolution
- *  source is the only path to `handle`. */
+ *  The template SQL uses `FETCH FIRST … WITH TIES`, which node-sql-parser's
+ *  postgresql grammar lacks, so the sql-argument source cannot parse it — the
+ *  declaration-resolution source is the only path to `handle`. (It once used a
+ *  bare `?`, which the parse layer now renders for postgresql.) */
 const HANDLER_SRC = [
   'export default {',
   '  async fetch(request: Request, env: Env) {',
-  '    const stmt = env.DB.prepare(`SELECT * FROM users WHERE id = ?`);',
+  '    const stmt = env.DB.prepare(`SELECT * FROM users WHERE id = ? FETCH FIRST 3 ROWS WITH TIES`);',
   '    await stmt.all();',
   '  },',
   '};',
@@ -153,8 +154,8 @@ describe('Spec 70 criterion 9 — corpus pipeline resolves a cross-file `Env`', 
     // site may survive…
     expect(res.unprovenQueryReceivers).toEqual([]);
     // …but the site IS a DB handle, so it re-appears in the `unparseable`
-    // diagnostic — that surface is driven by the SQL text (`?` is not a postgresql
-    // placeholder), which is dialect-unparseable regardless of the receiver verdict.
+    // diagnostic — that surface is driven by the SQL text (`WITH TIES` is outside
+    // the postgresql grammar), which is unparseable regardless of the receiver verdict.
     expect(res.unparseableSql).toHaveLength(1);
     expect(res.unparseableSql[0].sqlText).toContain('SELECT * FROM users');
     expect(res.unparseableSql[0].file).toBe(handlerPath);

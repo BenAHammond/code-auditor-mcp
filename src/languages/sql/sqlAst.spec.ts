@@ -295,9 +295,16 @@ describe('declared input normalization (Spec 70 R1 step 2)', () => {
     if (r.ok) expect(r.conflictClauseTruncated).toBeUndefined();
   });
 
-  it('still fails on a genuine Postgres cast (::type)', () => {
-    const r = parseSql('UPDATE t SET c = x::integer WHERE id = ?', 'postgresql');
-    expect(r.ok).toBe(false);
+  // This test once asserted that a `::` cast fails under PostgreSQL; the cast
+  // parses — the failure was the `?` placeholder beside it, which PostgreSQL's
+  // grammar rejects and which is now rendered for the dialect. Normalization
+  // must still not over-accept: a construct the grammar lacks stays a failure.
+  it('parses a Postgres cast beside a ? placeholder (the placeholder was the failure)', () => {
+    expect(parseSql('UPDATE t SET c = x::integer WHERE id = ?', 'postgresql').ok).toBe(true);
+  });
+
+  it('still fails on Postgres syntax the grammar lacks (FETCH … WITH TIES)', () => {
+    expect(parseSql('SELECT x FROM t WHERE id = ? FETCH FIRST 3 ROWS WITH TIES', 'postgresql').ok).toBe(false);
   });
 
   it('classifies a templated .sql migration as not-SQL, not unparseable', () => {
