@@ -332,8 +332,11 @@ export const MIN_SHARED_FIELD_SHARE = 0.5;
 export function sharedFieldShare(a: SchemaDefinition, b: SchemaDefinition): number {
   const smaller = Math.min(a.fields.length, b.fields.length);
   if (smaller === 0) return 0;
-  const names = new Set(a.fields.map((f) => f.name));
-  return b.fields.filter((f) => names.has(f.name)).length / smaller;
+  // Case-insensitive: pairing asks "is this the same contract?", and an
+  // untagged Go `ID` beside a TS `id` is — the comparison that follows then
+  // reports the case mismatch on the wire.
+  const names = new Set(a.fields.map((f) => f.name.toLowerCase()));
+  return b.fields.filter((f) => names.has(f.name.toLowerCase())).length / smaller;
 }
 
 /**

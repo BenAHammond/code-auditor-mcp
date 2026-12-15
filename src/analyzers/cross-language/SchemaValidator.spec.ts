@@ -154,4 +154,12 @@ describe('crossLanguagePairs — same name is not enough', () => {
     const row = schema('go', 'db/models.go', ['id', 'name', 'url', 'periodicity', 'active']);
     expect(crossLanguagePairs([api, unrelated, row])).toEqual([[api, row]]);
   });
+
+  it('pairs an untagged Go struct with its lower-case TS counterpart, and still reports the case mismatch', async () => {
+    const api = schema('typescript', 'web/api.ts', ['id', 'name', 'url']);
+    const row = schema('go', 'db/models.go', ['ID', 'Name', 'URL']);
+    expect(crossLanguagePairs([api, row])).toEqual([[api, row]]);
+    const violations = await new SchemaValidator().validateSchemas([api, row]);
+    expect(violations.filter((v) => v.rule === 'missing-field').map((v) => v.fieldName).sort()).toEqual(['id', 'name', 'url']);
+  });
 });
