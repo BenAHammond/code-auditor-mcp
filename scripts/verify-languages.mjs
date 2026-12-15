@@ -69,8 +69,10 @@ if (!existsSync(CLI)) {
 // The old fixture had both files carry the *same* `documentation` violation and
 // asserted they shared an `analyzer::rule` — that asserted the very defect this
 // restore removes (Go fed to the TypeScript-tuned documentation analyzer). The
-// correct invariant is divergence: `.go` findings come from the Go phase rules
-// (`solid`/`go`), never from `documentation`.
+// correct invariant is divergence: Go is judged by Go's conventions. Since the
+// language-parity work the documentation rules read Go too, by go/doc's rules
+// (an exported name needs an adjacent comment; no @param/@returns), so the
+// guard below checks *how* Go is judged, not that it is never documented.
 const GO_SOURCE = `package sample
 
 import . "fmt"
@@ -79,6 +81,12 @@ func ProcessOrder(orderID string) error {
 	if orderID == "" {
 		return nil
 	}
+	return nil
+}
+
+// ShipOrder ships the order with the given id.
+func ShipOrder(orderID string) error {
+	_ = orderID
 	return nil
 }
 `;
@@ -172,6 +180,7 @@ function findingsForFile(file) {
         findings.push({
           analyzer: v.analyzer ?? result.analyzer ?? '?',
           rule: v.rule ?? '',
+          message: v.message ?? '',
         });
       }
     }
@@ -179,9 +188,9 @@ function findingsForFile(file) {
   return findings;
 }
 
-// The analyzer buckets the Go phase rules emit. `documentation` is deliberately
-// NOT in this set — a `.go` finding labeled `documentation` means the file was
-// fed to the TypeScript-tuned documentation analyzer, i.e. the routing regressed.
+// The analyzer buckets only the Go phase rules emit: at least one `.go` finding
+// must come from them, or Go is not reaching its own rules. (Documentation
+// findings on Go are expected and checked separately, against go/doc.)
 const GO_ANALYZERS = new Set(['solid', 'go']);
 
 const goFindings = findingsForFile('main.go');
@@ -288,11 +297,18 @@ if (goFindings.length === 0) {
   failures.push(`the .go file produced findings but none from the Go phase rules (analyzer in ${[...GO_ANALYZERS].join('/')}) — the .go file is being analyzed by the TypeScript-tuned analyzers instead.`);
 }
 
-// The routing regression guard: if the .go file produced a documentation::*
-// finding, it was fed to the TypeScript-tuned documentation analyzer, not the
-// Go phase rules. This is the exact defect the restore removes.
-if (goFindings.some(f => f.analyzer === 'documentation')) {
-  failures.push('the .go file produced a documentation finding — Go is being routed to the TypeScript-tuned documentation analyzer instead of the Go phase rules.');
+// The routing regression guard: Go documentation is judged by go/doc, not by
+// JSDoc. `ShipOrder` carries a go/doc comment (a sentence starting with its
+// name, no @param/@returns), so any documentation finding on it — or any
+// parameter/return-documentation finding on the file — means Go was judged by
+// the TypeScript conventions. `ProcessOrder` has no doc comment and is exported,
+// so go/doc's rule reports it.
+const goDocFindings = goFindings.filter(f => f.analyzer === 'documentation');
+if (goDocFindings.some(f => /ShipOrder/.test(f.message ?? '') || /parameter-documentation|return-documentation/.test(f.rule ?? ''))) {
+  failures.push('the .go file was judged by JSDoc conventions (a documentation finding on the go/doc-commented ShipOrder, or a parameter/return-documentation finding) — Go is being routed to the TypeScript-tuned documentation rules.');
+}
+if (!goDocFindings.some(f => f.rule === 'function-documentation' && /ProcessOrder/.test(f.message ?? ''))) {
+  failures.push('the .go file\'s undocumented exported ProcessOrder produced no function-documentation finding — the documentation rules are not reading Go.');
 }
 
 // The `_test.go` exemption guard: `*_test.go` files are test code, compiled only
