@@ -36,3 +36,20 @@ func Connect() string { return dsn }
 
 // Key returns the key.
 func Key() string { return awsKeyID }
+
+const gitBin = "git"
+
+// Status runs a program named by a package constant, with no shell.
+func Status() error {
+	return exec.Command(gitBin, "status", "--porcelain").Run() // want-not: command-injection-risk
+}
+
+// Extract runs a login shell (-lc) on a script built from a caller value.
+func Extract(path string) error {
+	return exec.Command("bash", "-lc", "tar xf "+path).Run() // want: command-injection-risk
+}
+
+// Cleanup runs a shell script assembled only from constants.
+func Cleanup() error {
+	return exec.Command("sh", "-ec", "rm -rf "+"/tmp/cache").Run() // want-not: command-injection-risk
+}

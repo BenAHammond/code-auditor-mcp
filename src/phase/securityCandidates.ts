@@ -22,6 +22,8 @@
 import type { AstFile, SecurityCandidate } from './types.js';
 import { walkAST, getNodeText, getFieldNode } from '../languages/adapterBridge.js';
 import type { AST, ASTNode } from '../languages/types.js';
+import { getRawNode } from '../languages/tree-sitter/rawNode.js';
+import { isGoValueFree, type GoSyntaxNode } from '../languages/go/goSqlSafety.js';
 
 /** Child-process entry points whose first argument is the command string. */
 const SHELL_PROCESS_FUNCTIONS = new Set([
@@ -495,7 +497,10 @@ export function extractSecurityCandidates(file: AstFile): SecurityCandidate[] {
 
 /** Programs that interpret their next-after-flag argument as a shell script. */
 const GO_SHELLS = new Set(['sh', 'bash', 'zsh', '/bin/sh', '/bin/bash', '/bin/zsh', '/usr/bin/env', 'cmd', 'cmd.exe', 'powershell', 'pwsh']);
-const GO_SHELL_SCRIPT_FLAGS = new Set(['-c', '/c', '/C', '-Command']);
+/** The flag after which a shell reads its script: `-c`, or a single-dash
+ *  cluster containing `c` (`-lc`, `-ec`, `-euc`); `/c` for cmd; `-Command` /
+ *  `-c` for PowerShell. */
+const GO_SHELL_SCRIPT_FLAG = /^(?:-[A-Za-z]*c[A-Za-z]*|\/[cC]|-Command)$/;
 
 /** html/template conversions that mark a value as already safe, so the
  *  template does not escape it. */
@@ -532,12 +537,15 @@ function extractGoSecurityCandidates(file: AstFile): SecurityCandidate[] {
     if (fnName === 'exec.Command' || fnName === 'exec.CommandContext') {
       const args = goArgs(node).slice(fnName === 'exec.CommandContext' ? 1 : 0);
       if (args.length === 0) return;
+      // A program or script is safe when it is proven to carry no caller value:
+      // a literal, or a constant/variable assigned only literals (`gitBin`).
+      const valueFree = (a: ASTNode): boolean => isGoValueFree(getRawNode(a) as unknown as GoSyntaxNode);
       const program = goLiteralValue(args[0], file);
-      let unsafe = program === null;
+      let unsafe = program === null && !valueFree(args[0]);
       if (program !== null && GO_SHELLS.has(program)) {
-        const flag = args.findIndex((a, i) => i > 0 && GO_SHELL_SCRIPT_FLAGS.has(goLiteralValue(a, file) ?? ''));
+        const flag = args.findIndex((a, i) => i > 0 && GO_SHELL_SCRIPT_FLAG.test(goLiteralValue(a, file) ?? ''));
         const script = flag > 0 ? args[flag + 1] : undefined;
-        unsafe = script !== undefined && goLiteralValue(script, file) === null;
+        unsafe = script !== undefined && !valueFree(script);
       }
       if (unsafe) out.push({ kind: 'command-injection', fnName, ...at });
       return;

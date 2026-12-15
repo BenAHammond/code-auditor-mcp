@@ -174,23 +174,44 @@ function resolveName(scope: GoSyntaxNode, name: string, packageLevel: boolean): 
 
 /**
  * Can this expression carry a caller-chosen value into SQL text? False means
- * it is proven value-free; unknown shapes are unsafe.
+ * it is proven value-free (see {@link isGoValueFree}), or passed through a SQL
+ * quoting call (`pgx.Identifier{…}.Sanitize()`, `pq.QuoteIdentifier`); unknown
+ * shapes are unsafe.
  *
  * @param node The expression spliced into SQL text.
  * @param seen Identifiers already being resolved (cycle guard).
- * @returns True only when the expression is proven value-free.
+ * @returns True only when the expression is proven safe to splice into SQL.
  */
 export function isGoSafeSqlExpression(node: GoSyntaxNode, seen: Set<string> = new Set()): boolean {
+  return valueFree(node, seen, true);
+}
+
+/**
+ * Is this expression proven to hold no caller-chosen value: literals, numbers,
+ * and constants or variables assigned only such values in scope, joined with
+ * `+`, `fmt.Sprintf`, `strings.Join` or `append`? Unknown shapes are not.
+ * The language-neutral half of {@link isGoSafeSqlExpression} — a program name
+ * or shell script passed to `exec.Command` is judged by it.
+ *
+ * @param node The expression to judge.
+ * @returns True only when the expression is proven value-free.
+ */
+export function isGoValueFree(node: GoSyntaxNode): boolean {
+  return valueFree(node, new Set(), false);
+}
+
+function valueFree(node: GoSyntaxNode, seen: Set<string>, sqlQuoting: boolean): boolean {
+  const recur = (x: GoSyntaxNode): boolean => valueFree(x, seen, sqlQuoting);
   const n = unparen(node);
   if (isGoStringLiteral(n) || NUMBER_LITERALS.has(n.type) || n.type === 'true' || n.type === 'false') return true;
-  if (isPlus(n)) return goConcatOperands(n).every((o) => isGoSafeSqlExpression(o, seen));
+  if (isPlus(n)) return goConcatOperands(n).every(recur);
 
   if (n.type === 'composite_literal') {
     const body = n.childForFieldName('body');
     return (body?.namedChildren ?? []).every((el) => {
       const value = el.type === 'keyed_element' ? el.namedChildren[el.namedChildren.length - 1] : el;
       const inner = value?.type === 'literal_element' ? value.namedChildren[0] : value;
-      return inner !== undefined && isGoSafeSqlExpression(inner, seen);
+      return inner !== undefined && recur(inner);
     });
   }
 
@@ -201,23 +222,23 @@ export function isGoSafeSqlExpression(node: GoSyntaxNode, seen: Set<string> = ne
     seen.add(key);
     const local = fn ? resolveName(fn, n.text, false) : 'undeclared';
     const values = local !== 'undeclared' ? local : resolveName(sourceFile(n), n.text, true);
-    return Array.isArray(values) && values.every((v) => isGoSafeSqlExpression(v, seen));
+    return Array.isArray(values) && values.every(recur);
   }
 
   if (n.type === 'call_expression') {
     const callee = calleeText(n);
     const args = callArguments(n);
-    if (QUOTING_CALLS.test(callee) || NUMERIC_CALLS.test(callee)) return true;
+    if ((sqlQuoting && QUOTING_CALLS.test(callee)) || NUMERIC_CALLS.test(callee)) return true;
     if (callee === 'fmt.Sprintf' && args.length > 0 && isGoStringLiteral(args[0])) {
-      return hasOnlyNumericVerbs(args[0].text) || args.slice(1).every((a) => isGoSafeSqlExpression(a, seen));
+      return hasOnlyNumericVerbs(args[0].text) || args.slice(1).every(recur);
     }
     if (callee === 'strings.Join' || callee === 'append') {
-      return args.every((a) => isGoSafeSqlExpression(a.type === 'variadic_argument' ? a.namedChildren[0] : a, seen));
+      return args.every((a) => recur(a.type === 'variadic_argument' ? a.namedChildren[0] : a));
     }
     return false;
   }
 
-  if (n.type === 'variadic_argument' && n.namedChildren[0]) return isGoSafeSqlExpression(n.namedChildren[0], seen);
+  if (n.type === 'variadic_argument' && n.namedChildren[0]) return recur(n.namedChildren[0]);
   return false;
 }
 
