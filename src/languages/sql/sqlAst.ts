@@ -1745,7 +1745,24 @@ export function insertColumns(ast: AST): string[] {
   if (ast.type !== 'insert' && ast.type !== 'replace') return [];
   const columns = (ast as { columns?: unknown }).columns;
   if (!Array.isArray(columns)) return [];
-  return columns.filter((c): c is string => typeof c === 'string');
+  return columns.map(sqlIdentifierName).filter((c): c is string => c !== null);
+}
+
+/**
+ * The name an identifier node carries, in every shape node-sql-parser emits
+ * for one: a plain string (SQLite/MySQL column lists), a `{ type: 'default',
+ * value }` or `double_quote_string` value (PostgreSQL column lists), or a
+ * `column_ref` (either shape — see `columnRefNameOf`). Null for anything else.
+ */
+export function sqlIdentifierName(node: unknown): string | null {
+  if (typeof node === 'string') return node.length > 0 ? node : null;
+  if (node === null || typeof node !== 'object') return null;
+  const n = node as { type?: unknown; value?: unknown };
+  if (n.type === 'column_ref') return columnRefNameOf(node);
+  if ((n.type === 'default' || n.type === 'double_quote_string') && typeof n.value === 'string') {
+    return n.value.length > 0 ? n.value : null;
+  }
+  return null;
 }
 
 // ─── Tenant predicate (org filter) ───────────────────────────────────────────
@@ -1777,8 +1794,8 @@ function collectWhereColumnRefs(node: unknown, refs: Set<string>): void {
   }
   const n = node as Record<string, unknown>;
   if (n.type === 'column_ref') {
-    const column = n.column;
-    if (typeof column === 'string' && column.length > 0) refs.add(column.toLowerCase());
+    const column = columnRefNameOf(n);
+    if (column !== null) refs.add(column.toLowerCase());
     return;
   }
   // A double-quoted identifier on the left of a comparison is a column under
@@ -1957,17 +1974,21 @@ export function ddlColumnDefinitions(ast: AST): DdlColumn[] {
 
 function columnNameOf(def: unknown): string | null {
   if (def === null || typeof def !== 'object') return null;
-  const column = (def as ColumnDefinitionLike).column;
-  if (column === null || typeof column !== 'object') return null;
-  const name = (column as { column?: unknown }).column;
-  return typeof name === 'string' && name.length > 0 ? name : null;
+  return columnRefNameOf((def as ColumnDefinitionLike).column);
 }
 
-/** The column name of a `column_ref` node (`{ type: 'column_ref', column: 'a' }`). */
+/**
+ * The column name of a `column_ref` node, in either of node-sql-parser's
+ * shapes: a plain string (`{ column: 'a' }` — SQLite, MySQL) or a wrapped
+ * expression (`{ column: { expr: { type: 'default', value: 'a' } } }` —
+ * PostgreSQL). Every column-name read goes through here, so no extractor sees
+ * only one dialect's shape.
+ */
 function columnRefNameOf(node: unknown): string | null {
   if (node === null || typeof node !== 'object') return null;
   const column = (node as { column?: unknown }).column;
-  return typeof column === 'string' && column.length > 0 ? column : null;
+  if (typeof column === 'string') return column.length > 0 ? column : null;
+  return sqlIdentifierName((column as { expr?: unknown } | null)?.expr);
 }
 
 /** The referenced table name of a `reference_definition`. */

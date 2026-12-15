@@ -1067,16 +1067,23 @@ export async function buildSecretCandidates(files: readonly InputFile[]): Promis
  */
 export async function analyzeSecrets(
   candidates: SecretCandidate[],
+  literals: StringLiteralFact[],
   thresholds: ThresholdValues = {},
   projectRoot?: string,
 ): Promise<Finding[]> {
-  return analyzeWithRules(secretsRules, { 'secret-candidates': candidates }, ['typescript', 'tsx', 'javascript'], thresholds, projectRoot);
+  return analyzeWithRules(
+    secretsRules,
+    { 'secret-candidates': candidates, 'string-literals': literals },
+    ['typescript', 'tsx', 'javascript', 'go'],
+    thresholds,
+    projectRoot,
+  );
 }
 
-/** The secret-candidates slice: parse → secret-candidates → hardcoded-secret → findings. */
+/** The hardcoded-secret slice: parse → secret-candidates + string-literals → findings. */
 export async function runSecretsSlice(files: readonly InputFile[], thresholds?: ThresholdValues, projectRoot?: string): Promise<Finding[]> {
-  const candidates = await buildSecretCandidates(files);
-  return analyzeSecrets(candidates, thresholds, projectRoot);
+  const [candidates, literals] = await Promise.all([buildSecretCandidates(files), buildStringLiterals(files)]);
+  return analyzeSecrets(candidates, literals, thresholds, projectRoot);
 }
 
 // ── security-candidates slice (security-candidates → 3 defect rules) ────────

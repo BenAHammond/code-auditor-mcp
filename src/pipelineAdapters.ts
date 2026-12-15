@@ -34,6 +34,7 @@ import { readLuaModule, luaFunctionGraphMetadata } from './languages/lua/luaModu
 import { getRawNode } from './languages/tree-sitter/rawNode.js';
 import { TYPESCRIPT_EXTENSIONS, JAVASCRIPT_EXTENSIONS, getLanguageFromPath } from './utils/fileDiscovery.js';
 import { computeContentHash } from './utils/contentHash.js';
+import { extensionsSupplying } from './phase/formatExtensions.js';
 import {
   walkAST,
   isExported,
@@ -1846,7 +1847,7 @@ async function runSchemaCodeVisit(ast: unknown, adapter: unknown, context: Visit
 }
 
 /**
- * Schema code visitor (.ts/.tsx/.js/.jsx) — per-file analysis for naming conventions,
+ * Schema code visitor (every format with schema facts) — per-file analysis for naming conventions,
  * query patterns, SQL injection, table references, and ORM table extraction.
  *
  * @returns The schema-code stage-2 visitor.
@@ -1855,7 +1856,9 @@ export function createSchemaCodeVisitor(): Stage2Visitor {
   return {
     name: 'schema-code',
     stage: 'visitor',
-    extensions: ['.ts', '.tsx', '.js', '.jsx', '.mts', '.cts', '.mjs', '.cjs'],
+    // Every format that supplies `schema-usage-candidates` (tsc enforces the
+    // list is complete), so a language with schema facts is never skipped here.
+    extensions: extensionsSupplying('schema-usage-candidates', ['typescript', 'tsx', 'javascript', 'go']),
     getRuleIds: () => getRuleIdsFor('schema'),
     visit: runSchemaCodeVisit,
     defaultConfig: {},

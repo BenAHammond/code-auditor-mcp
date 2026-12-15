@@ -59,7 +59,6 @@ const LEDGER_PATH = join(APP_ROOT, 'specs', 'severity-assignment-ledger.md');
  *  config loaders) are excluded — they only *mention* severities, never emit. */
 const EMIT_FILES = [
   'src/analyzers/universal/UniversalSOLIDAnalyzer.ts',
-  'src/analyzers/universal/UniversalSecretsAnalyzer.ts',
   'src/analyzers/universal/UniversalSecurityAnalyzer.ts',
   'src/analyzers/universal/UniversalDataAccessAnalyzer.ts',
   'src/analyzers/universal/UniversalDRYAnalyzer.ts',
@@ -109,6 +108,9 @@ const EMIT_FILES = [
   // (`UniversalDataAccessAnalyzer.checkGeneralPatterns`, uncalled since the
   // §15 migration) was deleted as dead code.
   'src/phase/rules/security.ts',
+  // `hardcoded-secret` emits only here since the legacy UniversalSecretsAnalyzer
+  // (uncalled since the §15 migration) was deleted as dead code.
+  'src/phase/rules/secrets.ts',
 ];
 
 /** Session 15 recorded the Go-subprocess rules under `analyzer/rule` notation;

@@ -395,6 +395,8 @@ function groupWriterTables(rows: WriterGroup[]): Map<string, FuncWriteEntry> {
     const entry = funcWrites.get(key);
     if (entry) {
       entry.tables.add(row.tableName);
+      // Anchor at the function's earliest write, whatever order rows arrive in.
+      if (row.line < entry.line) entry.line = row.line;
     } else {
       funcWrites.set(key, { filePath: row.filePath, line: row.line, tables: new Set([row.tableName]) });
     }

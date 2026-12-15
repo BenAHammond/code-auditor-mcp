@@ -58,6 +58,7 @@ import {
   isUpsertStatement,
   whereColumnRefs,
   isDdlStatementKind,
+  insertColumns,
 } from '../../languages/sql/sqlAst.js';
 // Item B (reissued) — vendor surfaces are resolved per-run from the tree under
 // analysis (its own node_modules), never from a committed snapshot. The method
@@ -781,9 +782,9 @@ function dedupeCandidateNodes(nodes: ASTNode[], adapter: LanguageAdapter): ASTNo
  *   insert or a non-INSERT/REPLACE statement. */
 export function rawInsertColumnsFromAst(sqlAst: SqlAst): string[] | null {
   if (sqlAst.type !== 'insert' && sqlAst.type !== 'replace') return null;
-  const columns = (sqlAst as { columns?: unknown }).columns;
-  if (!Array.isArray(columns)) return null;
-  return columns.filter((c): c is string => typeof c === 'string').map((c) => c.toLowerCase());
+  // No column list → null (unknown which columns are set), distinct from [].
+  if (!Array.isArray((sqlAst as { columns?: unknown }).columns)) return null;
+  return insertColumns(sqlAst).map((c) => c.toLowerCase());
 }
 
 /** The Kysely builder write verb carried as a camelCase method name — a

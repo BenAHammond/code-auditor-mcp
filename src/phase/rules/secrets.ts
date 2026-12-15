@@ -1,209 +1,120 @@
 /**
- * Spec 68 §3.2 — the hardcoded-credential rules, migrated to `analyze(ctx)`.
+ * `hardcoded-secret` — a credential embedded in source.
  *
- * `hardcoded-secret` re-homes `UniversalSecretsAnalyzer.inspectNode`'s
- * *classification* half: given a `secret-candidates` fact (which the producer
- * built from the four credential positions — variable/assignment/pair/call —
- * carrying the name/key/args and the enclosing node's start position), it runs
- * the pure decision the legacy analyzer made inside the same `walkAST` loop.
- * The producer projected the positional context; this rule decides whether it is
- * a secret.
+ * The value decides, through the shared classifier in
+ * `analyzers/secretEvidence.ts`:
  *
- * The positive discriminants (`SECRET_NAMES`, `normalizeName`, `isSecretName`,
- * `hasKnownTokenPrefix`, `isCredentialSelector`, `HARD_SYMBOL`) are re-homed
- * verbatim — copied, not imported, because the analyzer is deleted in §15 and
- * the rule must not couple the new pipeline to a class about to disappear. The
- * legacy analyzer's *suppression* filters — a minimum length, a placeholder word
- * list, email/URL/camelCase shape tests — made a finding vanish without
- * establishing anything about the site; they stay gone. A candidate is a secret
- * on positive evidence only.
+ * - **Any string literal** in a documented credential format (provider token,
+ *   JWT, PEM private key) is a secret wherever it appears and whatever it is
+ *   named — read from the `string-literals` fact, so a key passed straight into
+ *   a call (`stripe.New("sk_live_…")`) is found too.
+ * - **A credential-context literal** — bound to a credential-ish name
+ *   (`dbPassword`, `WEBHOOK_SECRET`) or passed beside a credential selector
+ *   (`page.type("#password", …)`) — is a secret when its value carries evidence
+ *   (a digit or a hard symbol). Read from `secret-candidates`, which carries the
+ *   binding name, key or call arguments.
  *
- * One correction (directive item 3) refines the positive evidence without
- * restoring a suppression: `looksLikeRealSecret` drops the legacy `hasUpper` term. An uppercase letter
- *     is not entropy: the UI label `"API Key"` and the internal identifier
- *     `"styleToken"` both carry uppercase letters yet are labels, not
- *     credentials. A real credential carries a digit or a hard symbol (or a
- *     known token prefix). There is no test-file skip: test files are excluded
- *     by `excludePaths` configuration alone.
- *
- * `hardcoded-connection` (the other security rule, reading `string-literals`)
- * lives in `security.ts` alongside this file; both are re-exported from
- * `securityRules` in that module so the registry and runner stay unchanged.
+ * A site found both ways is reported once. Test files are excluded by
+ * `excludePaths` configuration alone.
  */
 
 import { declareNeeds } from '../languageCoverage.js';
-import type { RuleDefinition, Finding, SecretCandidate, CandidateSite } from '../types.js';
+import type { RuleDefinition, Finding, SecretCandidate, CandidateSite, StringLiteralFact } from '../types.js';
 import { RULE_REGISTRY } from '../../analyzers/ruleRegistry.js';
+import { classifySecret, credentialFormat, isCredentialName, isCredentialSelector, type SecretEvidence } from '../../analyzers/secretEvidence.js';
 
 const META = RULE_REGISTRY['hardcoded-secret'];
 
-/** The declaration for `hardcoded-secret`: it reads `secret-candidates`. */
 const SECRET_NEEDS = declareNeeds({
-  typescript: { reads: ['secret-candidates'] },
-  go: { reads: ['secret-candidates'] },
+  typescript: { reads: ['secret-candidates', 'string-literals'] },
+  go: { reads: ['secret-candidates', 'string-literals'] },
   lua: { unsupported: true },
 });
 type SecretNeeds = typeof SECRET_NEEDS;
 
-// ── Classification (re-homed verbatim from UniversalSecretsAnalyzer) ───────
-
-/** Secret-ish names, normalized so `apiKey`/`api_key`/`API_KEY`/`x-api-key`
- *  collapse to one form. */
-const SECRET_NAMES = new Set([
-  'password', 'passwd', 'pwd', 'passphrase',
-  'secret', 'clientsecret',
-  'apikey',
-  'accesskey', 'accesstoken',
-  'authtoken',
-  'token',
-  'privatekey',
-  'credential', 'credentials',
-  'awssecret', 'awskey',
-  'sessionkey', 'signingkey',
-  'authorization',
-  'xapikey', 'xauthtoken',
-]);
-
-function normalizeName(name: string): string {
-  return name.toLowerCase().replace(/[^a-z0-9]/g, '');
+/** A literal's source text without its quotes (`'…'`, `"…"`, `` `…` ``). */
+function unquote(text: string): string {
+  const t = text.trim();
+  return t.length >= 2 && /^['"`]$/.test(t[0]) && t[t.length - 1] === t[0] ? t.slice(1, -1) : t;
 }
 
-function isSecretName(name: string): boolean {
-  const norm = normalizeName(name);
-  return norm.length > 0 && SECRET_NAMES.has(norm);
+function environmentName(name: string | undefined): string {
+  const n = name ? name.replace(/([a-z0-9])([A-Z])/g, '$1_$2').replace(/[^A-Za-z0-9]+/g, '_').toUpperCase() : '';
+  return n || 'SECRET';
 }
 
-/** A symbol that is not a common word separator (`-`, `_`, `.`, space). */
-const HARD_SYMBOL = /[^A-Za-z0-9\-_.\s]/;
-
-/** A known token prefix (`Bearer …`, `sk-…`, `ghp_…`, `AKIA…`, `xoxb-…`, JWT). */
-function hasKnownTokenPrefix(value: string): boolean {
-  const t = value.trim();
-  return (
-    /^Bearer\s/i.test(t) ||
-    /^sk-[A-Za-z0-9]{20,}/.test(t) ||
-    /^(ghp|gho|ghu|ghs|github_pat)_[A-Za-z0-9]{20,}/.test(t) ||
-    /^(sk|rk|pk)_(live|test)_[A-Za-z0-9]{10,}/.test(t) ||
-    /^AKIA[0-9A-Z]{16}$/.test(t) ||
-    /^xox[baprs]-/.test(t) ||
-    /^eyJ[A-Za-z0-9_-]{10,}\./.test(t)
-  );
-}
-
-/** Does this literal carry positive evidence of a real credential? A known token
- *  prefix, or enough character entropy (a digit or a hard symbol). An uppercase
- *  letter alone is *not* entropy — a UI display string (`"API Key"`) and an
- *  internal identifier written as a string (`"styleToken"`) both carry uppercase
- *  letters yet are labels, not credentials; a real credential value carries a
- *  digit or a non-separator symbol (or a known token prefix). The legacy
- *  `hasUpper` term flagged both of those labels as secrets, which is the exact
- *  false positive item 2/3 corrects.
- *
- *  The rule never dismisses a value for being short, a placeholder word, an
- *  email/URL, or a camelCase identifier — those suppressions made a finding
- *  vanish without establishing anything about the site, and stay gone. The
- *  digit/hard-symbol/prefix test is the *positive* evidence, not a suppression. */
-function looksLikeRealSecret(value: string): boolean {
-  const t = value.trim();
-  if (hasKnownTokenPrefix(t)) return true;
-  const hasDigit = /\d/.test(t);
-  const hasHardSymbol = HARD_SYMBOL.test(t);
-  return hasDigit || hasHardSymbol;
-}
-
-/** Is this string a credential *field selector* (`#password`, `.api_key`,
- *  `input[name=token]`)? Extracts the field-name core and checks the set. */
-function isCredentialSelector(text: string): boolean {
-  let core = text.trim().replace(/^['"]|['"]$/g, '');
-  core = core.replace(/^[.#]/, '').trim();
-  const bracket = core.match(/\[([^\[\]]+)\]$/);
-  if (bracket) core = bracket[1];
-  core = core.replace(/^name\s*=\s*["']?|["']?$/gi, '');
-  core = core.replace(/["']/g, '').trim();
-  return isSecretName(core);
-}
-
-// ── Detection ───────────────────────────────────────────────────────────────
-
-/** Build the finding, anchored at the candidate's enclosing-node position. */
 function makeFinding(
-  file: string,
-  line: number,
-  column: number,
+  site: { file: string; line: number; column: number },
   name: string | undefined,
   value: string,
+  evidence: SecretEvidence,
 ): Finding {
   const label = name ? ` "${name}"` : '';
-  const reference = name
-    ? `process.env.${normalizeName(name).toUpperCase()}`
-    : 'process.env.SECRET';
+  const what = evidence.kind === 'credential-format'
+    ? `a ${evidence.format} (${value.length} characters)`
+    : `a ${value.length}-character credential`;
+  const variable = environmentName(name);
+  const reference = site.file.endsWith('.go') ? `os.Getenv("${variable}")` : `process.env.${variable}`;
   return {
     ruleId: 'hardcoded-secret',
     severity: 'critical',
     message:
-      `Hardcoded secret${label} detected: a ${value.length}-character credential is embedded in source. ` +
+      `Hardcoded secret${label} detected: ${what} is embedded in source. ` +
       'Move it to an environment variable or secret store.',
-    file,
-    line,
-    column,
+    file: site.file,
+    line: site.line,
+    column: site.column,
     resolution: {
       action: 'remove-hardcoded-secret',
       summary:
         `Replace the hardcoded${label} credential with a reference to an environment variable or secret store (e.g. ${reference}).`,
       symbols: name ? [name] : undefined,
-      files: [file],
-      lines: [line],
+      files: [site.file],
+      lines: [site.line],
     },
   };
 }
 
-/** Re-homes `inspectNode` + `checkCredentialCall`: classify candidates into
- *  hardcoded-secret findings.
- *
- *  Every candidate in an analyzed file is classified: there is no test-file
- *  skip. A credential in a test fixture is kept out of the edit loop by
- *  excluding the test file through `excludePaths` (whose defaults cover the
- *  vitest/jest/go/busted discovery conventions), never by a rule-level
- *  predicate. */
 function detectHardcodedSecret(
   candidates: readonly SecretCandidate[],
+  literals: readonly StringLiteralFact[],
   emitCandidate?: (candidate: CandidateSite) => void,
 ): Finding[] {
   const findings: Finding[] = [];
-  // Directive H — emit every classified candidate with its disposition,
-  // including `clean` for a candidate the classifier decides is not a secret.
-  const emit = (c: SecretCandidate, disposition: string): void => {
-    emitCandidate?.({
-      ruleId: 'hardcoded-secret',
-      file: c.file,
-      span: { line: c.line, column: c.column },
-      disposition,
-    });
+  /** `file:line:value` of every reported value, so a site found both ways is reported once. */
+  const reported = new Set<string>();
+  const report = (site: { file: string; line: number; column: number }, name: string | undefined, value: string, evidence: SecretEvidence): void => {
+    const key = `${site.file}:${site.line}:${value}`;
+    if (reported.has(key)) return;
+    reported.add(key);
+    findings.push(makeFinding(site, name, value, evidence));
   };
+  const emit = (c: { file: string; line: number; column: number }, disposition: string): void => {
+    emitCandidate?.({ ruleId: 'hardcoded-secret', file: c.file, span: { line: c.line, column: c.column }, disposition });
+  };
+
+  // Named sites first, so a format match there is reported with its name.
   for (const c of candidates) {
+    let secret = false;
     if (c.position === 'call') {
-      // `fn('<selector>', '<secret>')` — the page.type reference case.
-      if (c.args.length < 2) { emit(c, 'clean'); continue; }
-      const hasSelector = c.args.some(isCredentialSelector);
-      if (!hasSelector) { emit(c, 'clean'); continue; }
-      let secret = false;
+      const besideSelector = c.args.some(isCredentialSelector);
       for (const value of c.args) {
         if (isCredentialSelector(value)) continue;
-        if (looksLikeRealSecret(value)) {
-          findings.push(makeFinding(c.file, c.line, c.column, undefined, value));
-          secret = true;
-        }
+        const evidence = classifySecret(value, besideSelector);
+        if (evidence) { report(c, undefined, value, evidence); secret = true; }
       }
-      emit(c, secret ? 'secret' : 'clean');
-      continue;
-    }
-
-    if (isSecretName(c.name) && looksLikeRealSecret(c.value)) {
-      emit(c, 'secret');
-      findings.push(makeFinding(c.file, c.line, c.column, c.name, c.value));
     } else {
-      emit(c, 'clean');
+      const evidence = classifySecret(c.value, isCredentialName(c.name));
+      if (evidence) { report(c, c.name, c.value, evidence); secret = true; }
     }
+    emit(c, secret ? 'secret' : 'clean');
+  }
+
+  // Every other literal: a documented credential format is a secret anywhere.
+  for (const lit of literals) {
+    const value = unquote(lit.value);
+    const format = credentialFormat(value);
+    if (format) report(lit, undefined, value, { kind: 'credential-format', format });
   }
   return findings;
 }
@@ -218,15 +129,15 @@ const hardcodedSecret: RuleDefinition<SecretNeeds> = {
   thresholds: META.thresholds,
   samples: META.samples,
   dispositions: [
-    { key: 'clean', description: 'The candidate is not a hardcoded credential — no secret name or no positive value evidence.' },
-    { key: 'secret', description: 'The candidate is a hardcoded credential: a secret-named binding with a value carrying real-credential evidence (digit, hard symbol, or known token prefix).' },
+    { key: 'clean', description: 'Not a hardcoded credential: no documented credential format, and no credential context with value evidence.' },
+    { key: 'secret', description: 'A hardcoded credential: a documented credential format (provider token, JWT, private key) anywhere, or a credential-named binding or selector-adjacent argument whose value carries a digit or a hard symbol.' },
   ],
   analyze(ctx): Finding[] {
-    return detectHardcodedSecret(ctx.facts['secret-candidates'], ctx.emitCandidate);
+    return detectHardcodedSecret(ctx.facts['secret-candidates'], ctx.facts['string-literals'], ctx.emitCandidate);
   },
 };
 
-/** The hardcoded-secret rule this slice migrates, in registry order. */
+/** The hardcoded-secret rule, in registry order. */
 export const secretsRules: readonly RuleDefinition<SecretNeeds>[] = [
   hardcodedSecret,
 ];

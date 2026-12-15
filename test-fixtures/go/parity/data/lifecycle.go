@@ -1,0 +1,55 @@
+package data
+
+// RecordEvent writes events, which nothing reads.
+func (r *Repo) RecordEvent(orgID, kind string) error {
+	_, err := r.db.Exec("INSERT INTO events (org_id, kind) VALUES ($1, $2)", orgID, kind) // want: cross-domain/written-never-read
+	return err
+}
+
+// Transfer writes two tables: under the multi-table threshold.
+func (r *Repo) Transfer(orgID string, amount int) error { // want-not: cross-domain/multi-table-write
+	if _, err := r.db.Exec("INSERT INTO ledger (org_id, amount) VALUES ($1, $2)", orgID, -amount); err != nil {
+		return err
+	}
+	_, err := r.db.Exec("UPDATE projects SET name = $2 WHERE org_id = $1", orgID, "moved")
+	return err
+}
+
+// Ghost reads a table no migration creates.
+func (r *Repo) Ghost(orgID string) error {
+	_, err := r.db.Exec("DELETE FROM ghost_table WHERE org_id = $1", orgID) // want: unknown-table
+	return err
+}
+
+// Legacy reads a table a later migration dropped.
+func (r *Repo) Legacy(orgID string) error {
+	_, err := r.db.Exec("DELETE FROM legacy_audit WHERE org_id = $1", orgID) // want: stale-table-reference
+	return err
+}
+
+// Sessions reads the one table that breaks the snake_case naming convention.
+func (r *Repo) Sessions(orgID string) error {
+	_, err := r.db.Exec(`DELETE FROM "UserSessions" WHERE org_id = $1`, orgID) // want: table-naming-convention
+	return err
+}
+
+// Dashboard runs many queries in one function, writing five tables.
+func (r *Repo) Dashboard(orgID string) error { // want: too-many-queries
+	if _, err := r.db.Exec("UPDATE users SET status = 'seen' WHERE org_id = $1", orgID); err != nil { // want: cross-domain/multi-table-write
+		return err
+	}
+	if _, err := r.db.Exec("UPDATE projects SET name = name WHERE org_id = $1", orgID); err != nil {
+		return err
+	}
+	if _, err := r.db.Exec("UPDATE ledger SET amount = amount WHERE org_id = $1", orgID); err != nil {
+		return err
+	}
+	if _, err := r.db.Exec("UPDATE teams SET name = name WHERE id = $1", orgID); err != nil {
+		return err
+	}
+	if _, err := r.db.Exec("UPDATE audit_log SET archived = 0 WHERE id = $1", orgID); err != nil {
+		return err
+	}
+	_, err := r.db.Exec("UPDATE users SET kind = 'x' WHERE org_id = $1", orgID)
+	return err
+}

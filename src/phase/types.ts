@@ -868,6 +868,8 @@ export type UnresolvedQuerySite = {
  */
 export type SchemaUsageCandidatesFact = {
   readonly file: string;
+  /** Which receiver resolution re-admits this file's calls (Go: package bindings). */
+  readonly format: 'typescript' | 'go';
   readonly sourceCode: string;
   readonly hasSqlTag: boolean;
   readonly functions: readonly FunctionSpanFact[];

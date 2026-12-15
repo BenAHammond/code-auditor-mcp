@@ -207,6 +207,7 @@ export function extractSchemaUsageCandidates(file: AstFile): SchemaUsageCandidat
     {
       file: file.file,
       sourceCode: source,
+      format: file.format === 'go' ? 'go' : 'typescript',
       hasSqlTag: hasSqlTag(source, DEFAULT_SCHEMA_CONFIG),
       functions,
       stringFragments,

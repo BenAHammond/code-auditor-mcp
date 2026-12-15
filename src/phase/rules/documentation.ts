@@ -42,6 +42,13 @@ import { RULE_REGISTRY } from '../../analyzers/ruleRegistry.js';
 /** Whether a symbol is documented reads the same `file-symbols` fact in
  *  TypeScript and Go (a Go doc comment is the `//` block above the
  *  declaration). Lua symbols are not in `file-symbols` yet. */
+
+/** What a language calls the declaration a \`class\` file symbol records: Go
+ *  declares types (structs, interfaces), not classes. */
+function declaredTypeNoun(file: string): string {
+  return file.endsWith('.go') ? 'Type' : 'Class';
+}
+
 const SYMBOL_DOC_NEEDS = declareNeeds({
   typescript: { reads: ['file-symbols'] },
   go: { reads: ['file-symbols'] },
@@ -357,7 +364,7 @@ const classDocumentation: RuleDefinition<typeof SYMBOL_DOC_NEEDS> = {
       out.push(finding({
         ruleId: 'class-documentation',
         severity: 'high',
-        message: `Class '${cls.name}' lacks a documentation comment`,
+        message: `${declaredTypeNoun(cls.file)} '${cls.name}' lacks a documentation comment`,
         file: cls.file, line: cls.line, column: cls.column, symbol: cls.name,
       }));
     }

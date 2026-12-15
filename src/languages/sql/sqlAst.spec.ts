@@ -49,6 +49,7 @@ function program(text: string): ReturnType<typeof parseSqlProgram> {
   return parseSqlProgram(text, 'sqlite');
 }
 
+import { extractDdlTableColumns } from '../../analyzers/universal/schema/migrations.js';
 describe('parseSql — dialect and the parse-or-nothing contract', () => {
   it('parses a select statement', () => {
     const r = sql('SELECT * FROM users WHERE id = ?');
@@ -816,5 +817,28 @@ describe('FTS5 MATCH operator (card an-fts5-match-operator-does-not-parse-under-
     const r = sql('SELECT f.id FROM docs_fts f JOIN users u ON u.id = f.rowid WHERE docs_fts MATCH ? AND u.nickname = ? COLLATE NOCASE');
     expect(r.ok).toBe(true);
     if (r.ok) expect(extractTableNames(r.ast).sort()).toEqual(['docs_fts', 'users']);
+  });
+});
+
+describe('column names read the same in every dialect', () => {
+  // node-sql-parser gives PostgreSQL column refs as `{ expr: { value } }` and
+  // SQLite/MySQL as a plain string; every extractor must read both.
+  it.each(['sqlite', 'mysql', 'postgresql'] as const)('%s: WHERE columns', (dialect) => {
+    const r = parseSql('SELECT * FROM projects WHERE org_id = $1 AND status = $2', dialect);
+    const ast = Array.isArray(r.ast) ? r.ast[0] : r.ast;
+    expect([...whereColumnRefs(ast as never)].sort()).toEqual(['org_id', 'status']);
+  });
+
+  it.each(['sqlite', 'mysql', 'postgresql'] as const)('%s: CREATE TABLE columns', (dialect) => {
+    const cols = extractDdlTableColumns('CREATE TABLE projects (id TEXT PRIMARY KEY, org_id TEXT NOT NULL);', dialect);
+    expect(cols.projects).toEqual(['id', 'org_id']);
+  });
+});
+
+describe('INSERT column lists read the same in every dialect', () => {
+  it.each(['sqlite', 'mysql', 'postgresql'] as const)('%s', (dialect) => {
+    const r = parseSql('INSERT INTO events (org_id, kind) VALUES ($1, $2)', dialect);
+    const ast = Array.isArray(r.ast) ? r.ast[0] : r.ast;
+    expect(insertColumns(ast as never)).toEqual(['org_id', 'kind']);
   });
 });

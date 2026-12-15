@@ -66,6 +66,13 @@ describe('validateConfig — analyzerConfigs shape (full depth)', () => {
     }
   });
 
+  it('rejects the removed secrets namespace, pointing at severityOverrides', () => {
+    // `secrets.checkHardcodedSecrets` was never read by the live rule; a rule is
+    // switched off by `severityOverrides` alone.
+    const errors = validateConfig({ analyzerConfigs: { secrets: { checkHardcodedSecrets: false } } } as any);
+    expect(errors.some((e) => e.startsWith('analyzerConfigs.secrets') && e.includes('"severityOverrides"'))).toBe(true);
+  });
+
   it('accepts a fully live nested config (no errors)', () => {
     const errors = validateConfig({
       analyzerConfigs: {

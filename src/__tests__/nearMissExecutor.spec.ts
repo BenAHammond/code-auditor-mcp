@@ -30,6 +30,7 @@
  * registry is neither wired nor classified — the registry and this harness
  * cannot drift apart without a test failure.
  */
+import { runSecretsSlice } from '../phase/runner.js';
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { RULE_REGISTRY } from '../analyzers/ruleRegistry.js';
 import { RULE_ANALYZER } from '../phase/rules/registry.js';
@@ -40,7 +41,6 @@ import type { ThresholdValues } from '../phase/types.js';
 import { UniversalSOLIDAnalyzer, DEFAULT_SOLID_CONFIG } from '../analyzers/universal/UniversalSOLIDAnalyzer.js';
 import { UniversalDRYAnalyzer, DEFAULT_DRY_CONFIG } from '../analyzers/universal/UniversalDRYAnalyzer.js';
 import { runDataAccessSlice, runLoopQueriesSlice, runSecuritySlice, runDocumentationSlice, runFileHeadersSlice } from '../phase/runner.js';
-import { UniversalSecretsAnalyzer, DEFAULT_SECRETS_CONFIG } from '../analyzers/universal/UniversalSecretsAnalyzer.js';
 import { UniversalSecurityAnalyzer, DEFAULT_SECURITY_CONFIG } from '../analyzers/universal/UniversalSecurityAnalyzer.js';
 import { UniversalSchemaAnalyzer, DEFAULT_SCHEMA_CONFIG } from '../analyzers/universal/UniversalSchemaAnalyzer.js';
 import { scanFile } from '../componentScanner.js';
@@ -52,7 +52,6 @@ import { join } from 'node:path';
 let tsAdapter: LanguageAdapter;
 let solid: UniversalSOLIDAnalyzer;
 let dry: UniversalDRYAnalyzer;
-let secrets: UniversalSecretsAnalyzer;
 let security: UniversalSecurityAnalyzer;
 let schema: UniversalSchemaAnalyzer;
 let tmpDir: string;
@@ -64,7 +63,6 @@ beforeAll(async () => {
   if (!tsAdapter) throw new Error('TypeScript adapter not registered');
   solid = new UniversalSOLIDAnalyzer();
   dry = new UniversalDRYAnalyzer();
-  secrets = new UniversalSecretsAnalyzer();
   security = new UniversalSecurityAnalyzer();
   schema = new UniversalSchemaAnalyzer();
   tmpDir = await mkdtemp(join(tmpdir(), 'ca-nearmiss-exec-'));
@@ -131,14 +129,9 @@ const runDataAccess: Runner = async (code) => {
 };
 
 /** Secrets — hardcoded-secret guard. Placeholder/env-var near-misses are
- *  self-contained single-file source (the test-fixture near-miss needs a
- *  test-file path and is exercised in UniversalSecretsAnalyzer.spec.ts). */
-const runSecrets: Runner = async (code) => {
-  const ast = parseFile('secrets-nearmiss.ts', code)!;
-  if (!ast) throw new Error('failed to parse secrets near-miss');
-  const vs = await (secrets as any).analyzeAST(ast, tsAdapter, DEFAULT_SECRETS_CONFIG, code);
-  return ruleIds(vs);
-};
+ *  self-contained single-file source. */
+const runSecrets: Runner = async (code) =>
+  (await runSecretsSlice([{ path: 'secrets-nearmiss.ts', content: code }])).map((f) => f.ruleId);
 
 /** Security — command-injection / dynamic-require / unescaped-HTML guards. */
 const runSecurity: Runner = async (code) => {

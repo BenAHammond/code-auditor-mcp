@@ -10,6 +10,8 @@
  */
 
 import type { Violation, CoverageDiagnostic } from '../../../types.js';
+import { goSqlArgument, type GoSyntaxNode } from '../../../languages/go/goSqlSafety.js';
+import { getRawNode } from '../../../languages/tree-sitter/rawNode.js';
 import type { AST, LanguageAdapter, ASTNode } from '../../../languages/types.js';
 import {
   getCallExpressionCallee,
@@ -1308,6 +1310,26 @@ export function getTemplateText(node: ASTNode, adapter: LanguageAdapter, sourceC
 }
 
 /**
+ * A call's arguments from its SQL argument on, in either grammar: TypeScript's
+ * `arguments`, or Go's `argument_list` after a leading context argument
+ * (`QueryContext(ctx, sql, …)`, pgx's `Query(ctx, sql, …)`). The one place
+ * "which argument carries the SQL" is decided for the schema readers.
+ *
+ * @param node The call_expression node.
+ * @param adapter The language adapter for the file's syntax.
+ * @returns The argument nodes, punctuation and comments skipped.
+ */
+function queryArguments(node: ASTNode, adapter: LanguageAdapter): ASTNode[] {
+  const list = adapter.getChildren(node).find((c) => c.type === 'arguments' || c.type === 'argument_list');
+  if (!list) return [];
+  const args = adapter.getChildren(list).filter((c) => c.type !== '(' && c.type !== ')' && c.type !== ',' && c.type !== 'comment');
+  if (list.type !== 'argument_list') return args;
+  const sql = goSqlArgument(getRawNode(node) as unknown as GoSyntaxNode);
+  const at = sql ? args.findIndex((a) => a.range[0] === sql.startIndex) : -1;
+  return at >= 0 ? args.slice(at) : args;
+}
+
+/**
  * Get the first string/template argument from a call expression.
  *
  * @param node The call_expression node.
@@ -1320,32 +1342,10 @@ export function getFirstStringArgument(
   adapter: LanguageAdapter,
   sourceCode: string
 ): string | null {
-  if (!node.children) return null;
-  // Look for 'arguments' child first
-  for (const child of node.children) {
-    const type = adapter.getNodeType(child);
-    if (type === 'arguments' && child.children) {
-      for (const arg of child.children) {
-        const argType = adapter.getNodeType(arg);
-        if (
-          argType === 'string' ||
-          argType === 'template_string'
-        ) {
-          const text = adapter.getNodeText(arg, sourceCode).trim();
-          // Strip surrounding quotes from string literals
-          if (
-            (text.startsWith("'") && text.endsWith("'")) ||
-            (text.startsWith('"') && text.endsWith('"')) ||
-            (text.startsWith('`') && text.endsWith('`'))
-          ) {
-            return text.slice(1, -1);
-          }
-          return text;
-        }
-      }
-    }
-  }
-  return null;
+  const literal = queryArguments(node, adapter).find((arg) => adapter.isStringLiteral(arg));
+  if (!literal) return null;
+  const text = adapter.getNodeText(literal, sourceCode).trim();
+  return unquoteLiteral(text) ?? text;
 }
 
 /**
@@ -1358,15 +1358,7 @@ export function getFirstStringArgument(
  * @returns The first identifier argument node, or null.
  */
 export function getFirstIdentifierArgument(node: ASTNode, adapter: LanguageAdapter): ASTNode | null {
-  if (!node.children) return null;
-  for (const child of node.children) {
-    if (adapter.getNodeType(child) !== 'arguments') continue;
-    if (!child.children) return null;
-    for (const arg of child.children) {
-      if (adapter.getNodeType(arg) === 'identifier') return arg;
-    }
-  }
-  return null;
+  return queryArguments(node, adapter).find((arg) => adapter.getNodeType(arg) === 'identifier') ?? null;
 }
 
 /**
@@ -1378,9 +1370,7 @@ export function getFirstIdentifierArgument(node: ASTNode, adapter: LanguageAdapt
  * @returns The first argument node, or null.
  */
 function firstCallArgument(node: ASTNode, adapter: LanguageAdapter): ASTNode | null {
-  const args = adapter.getChildren(node).find((c) => c.type === 'arguments');
-  if (!args) return null;
-  return adapter.getChildren(args).find((c) => c.type !== '(' && c.type !== ')' && c.type !== ',' && c.type !== 'comment') ?? null;
+  return queryArguments(node, adapter)[0] ?? null;
 }
 
 /**

@@ -1,0 +1,130 @@
+/**
+ * hardcoded-secret — value-first credential detection, in TypeScript and Go.
+ */
+import { describe, it, expect, beforeAll } from 'vitest';
+import { initializeLanguages, initParsers } from '../../languages/index.js';
+import { runSecretsSlice } from '../runner.js';
+import { classifySecret, credentialFormat, isCredentialName } from '../../analyzers/secretEvidence.js';
+
+beforeAll(async () => {
+  initializeLanguages();
+  await initParsers();
+}, 30_000);
+
+const STRIPE = 'sk_live_51HxQ2eZvKYlo2C0aBcDeFgHi';
+const GITHUB = 'ghp_abcdefghijklmnopqrstuvwxyz0123456789';
+
+async function findings(content: string, path = 'secrets.ts') {
+  return (await runSecretsSlice([{ path, content }])).filter((f) => f.ruleId === 'hardcoded-secret');
+}
+
+describe('hardcoded-secret — credential formats are secrets anywhere', () => {
+  it('flags a provider token whatever the binding is named', async () => {
+    const fs = await findings(`const stripeClient = '${STRIPE}';`);
+    expect(fs).toHaveLength(1);
+    expect(fs[0].message).toContain('stripeClient');
+    expect(fs[0].message).toContain('Stripe key');
+  });
+
+  it('flags a provider token passed straight into a call', async () => {
+    const fs = await findings(`new Stripe('${STRIPE}');`);
+    expect(fs).toHaveLength(1);
+  });
+
+  it('reports a site found by name and by format once', async () => {
+    expect(await findings(`const apiKey = '${STRIPE}';`)).toHaveLength(1);
+  });
+
+  it('flags a JWT and a PEM private key', async () => {
+    const jwt = 'eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.dozjgNryP4J3jVmNHl0w5N_XgL0n3I9PlFUP0THsR8U';
+    expect(await findings(`const x = '${jwt}';`)).toHaveLength(1);
+    expect(await findings('const k = `-----BEGIN RSA PRIVATE KEY-----\nMIIEow\n-----END RSA PRIVATE KEY-----`;')).toHaveLength(1);
+  });
+});
+
+describe('hardcoded-secret — credential context needs value evidence', () => {
+  it('flags a credential-named binding with a real-looking value', async () => {
+    expect(await findings("const password = 'hunter2Secret9';")).toHaveLength(1);
+  });
+
+  it('matches credential words inside a name', async () => {
+    expect(await findings("const dbPassword = 'hunter2Secret9';")).toHaveLength(1);
+    expect(await findings("const cfg = { webhookSecret: 'whs3cr3t-91f0' };")).toHaveLength(1);
+  });
+
+  it('flags a field assignment to a credential-named member', async () => {
+    expect(await findings("cfg.apiKey = 'k3y-0f-the-day';")).toHaveLength(1);
+  });
+
+  it('flags a value typed beside a credential selector', async () => {
+    expect(await findings("await page.type('#password', 'vyy8AUVvish34Fq');")).toHaveLength(1);
+  });
+
+  it('names the environment variable from the binding', async () => {
+    const [f] = await findings("const dbPassword = 'hunter2Secret9';");
+    expect(f.resolution?.summary).toContain('process.env.DB_PASSWORD');
+  });
+});
+
+describe('hardcoded-secret — stays quiet without evidence', () => {
+  it.each([
+    ["a placeholder word", "const apiKey = 'changeme';"],
+    ["a placeholder template", "const apiKey = 'your-api-key';"],
+    ["an env-var reference", 'const apiKey = process.env.API_KEY;'],
+    ["a UI label", "const label = 'API Key';"],
+    ["a name that describes a credential", "const tokenType = 'Bearer';"],
+    ["a credential header name", "const authorizationHeader = 'X-Auth-Token-2';"],
+    ["a sentence", "const password = 'Enter your password (8+ chars)';"],
+    ["a checksum under a neutral name", "const checksum = 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855';"],
+    ["a UUID under a neutral name", "const requestId = '123e4567-e89b-12d3-a456-426614174000';"],
+    ["a random value under a neutral name", "const buildId = 'a1b2c3d4e5f6';"],
+    ["an export name mapped to its package", "const imports = { SecurePassword: '@scope/auth', generateToken: '@scope/auth' };"],
+    ["a path marker", "const POWER_PATH_TOKEN = '/stadium_powers/';"],
+    ["an operation-named binding", "const getAntiCSRFToken = 'x9-handler';"],
+  ])('%s', async (_what, code) => {
+    expect(await findings(code)).toEqual([]);
+  });
+});
+
+describe('hardcoded-secret — Go', () => {
+  it('flags a provider token in a Go const, with a Go remedy', async () => {
+    const fs = await findings(`package p\n\nconst stripeKey = "${STRIPE}"\n`, 'p.go');
+    expect(fs).toHaveLength(1);
+    expect(fs[0].resolution?.summary).toContain('os.Getenv("STRIPE_KEY")');
+  });
+
+  it('flags a token passed into a Go call and a credential-named struct field', async () => {
+    const src = `package p\n\nfunc f() {\n\tclient := github.NewClient("${GITHUB}")\n\t_ = Config{DBPassword: "hunter2Secret9"}\n\t_ = client\n}\n`;
+    expect(await findings(src, 'p.go')).toHaveLength(2);
+  });
+
+  it('stays quiet on a Go checksum and a label', async () => {
+    const src = 'package p\n\nconst sum = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"\nconst passwordLabel = "Password 1"\n';
+    expect(await findings(src, 'p.go')).toEqual([]);
+  });
+});
+
+describe('secretEvidence', () => {
+  it('recognises documented formats', () => {
+    expect(credentialFormat(STRIPE)).toBe('Stripe key');
+    expect(credentialFormat(GITHUB)).toBe('GitHub token');
+    expect(credentialFormat('AKIAIOSFODNN7EXAMPLE')).toBe('AWS access key ID');
+    expect(credentialFormat('hello world')).toBeNull();
+  });
+
+  it('reads credential words inside names, but not names that describe one', () => {
+    expect(isCredentialName('DB_PASSWORD')).toBe(true);
+    expect(isCredentialName('githubToken')).toBe(true);
+    expect(isCredentialName('tokenType')).toBe(false);
+    expect(isCredentialName('passwordLabel')).toBe(false);
+    expect(isCredentialName('generateToken')).toBe(false);
+    expect(isCredentialName('refreshToken')).toBe(true);
+    expect(isCredentialName('tokenizer')).toBe(true); // name alone never decides: the value must still carry evidence
+  });
+
+  it('needs value evidence in a credential context', () => {
+    expect(classifySecret('changeme', true)).toBeNull();
+    expect(classifySecret('hunter2Secret9', true)).toEqual({ kind: 'credential-context' });
+    expect(classifySecret('hunter2Secret9', false)).toBeNull();
+  });
+});

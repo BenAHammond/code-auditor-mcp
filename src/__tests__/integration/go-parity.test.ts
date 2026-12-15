@@ -31,7 +31,7 @@ const EXPECTED: ReadonlyArray<readonly [rule: string, file: string, names: strin
   ['function-size', 'solid/more.go', '"Kitchen" has many parameters'],
   ['solid/single-responsibility', 'solid/more.go', '"SaveAndNotify" mixes'],
   ['function-documentation', 'godoc/docs.go', "exported function 'Undocumented'"],
-  ['class-documentation', 'godoc/docs.go', "Class 'Bare'"],
+  ['class-documentation', 'godoc/docs.go', "Type 'Bare'"],
   ['method-documentation', 'godoc/docs.go', "'Bare.Run'"],
 ];
 

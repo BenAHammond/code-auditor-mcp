@@ -39,7 +39,7 @@ func (r *Repo) RunComplexReport() error {
 func (r *Repo) QueryUsersInLoop(ids []int) error {
 	for _, id := range ids {
 		var name string
-		if err := r.db.QueryRow("SELECT name FROM users WHERE id = ?", id).Scan(&name); err != nil { // want: loop-query
+		if err := r.db.QueryRow("SELECT name FROM users WHERE id = $1", id).Scan(&name); err != nil { // want: loop-query
 			return err
 		}
 	}
@@ -53,12 +53,12 @@ func (r *Repo) GetAllProjects() (*sql.Rows, error) {
 
 // GetProjectsByOrg filters by tenant.
 func (r *Repo) GetProjectsByOrg(orgID string) (*sql.Rows, error) {
-	return r.db.Query("SELECT * FROM projects WHERE org_id = ?", orgID) // want-not: missing-org-filter
+	return r.db.Query("SELECT * FROM projects WHERE org_id = $1", orgID) // want-not: missing-org-filter
 }
 
 // GetTeam reads a single-tenant table.
 func (r *Repo) GetTeam(id string) (*sql.Rows, error) {
-	return r.db.Query("SELECT * FROM teams WHERE id = ?", id) // want-not: missing-org-filter
+	return r.db.Query("SELECT * FROM teams WHERE id = $1", id) // want-not: missing-org-filter
 }
 
 // ArchiveAllLogs updates every row.
@@ -69,7 +69,7 @@ func (r *Repo) ArchiveAllLogs() error {
 
 // ArchiveOneLog updates one row.
 func (r *Repo) ArchiveOneLog(id int) error {
-	_, err := r.db.Exec("UPDATE audit_log SET archived = 1 WHERE id = ?", id) // want-not: unfiltered-query
+	_, err := r.db.Exec("UPDATE audit_log SET archived = 1 WHERE id = $1", id) // want-not: unfiltered-query
 	return err
 }
 

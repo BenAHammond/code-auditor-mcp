@@ -519,6 +519,15 @@ const RENAMED_NAMESPACES: Record<string, string> = {
 };
 
 /**
+ * Namespaces that were removed outright, with the guidance the rejection
+ * carries. `secrets` held one switch, `checkHardcodedSecrets`, which the live
+ * rule never read; a rule is switched off by `severityOverrides` alone.
+ */
+const REMOVED_NAMESPACES: Record<string, string> = {
+  secrets: 'was removed — to turn hardcoded-secret off, set "severityOverrides": { "hardcoded-secret": "off" }',
+};
+
+/**
  * Analyzer sub-keys that were renamed; the live key each one moved to, keyed by
  * its full dotted path (namespace-qualified, e.g. `solid.classMethodThreshold`).
  * A key absent from this map has no live equivalent and is rejected outright.
@@ -597,6 +606,8 @@ function renderConfigKeyPath(segments: readonly string[]): string {
  */
 export function validateAnalyzerNamespace(ns: string): string[] {
   if (RUNTIME_DEFAULT_CONFIGS[ns] !== undefined) return [];
+  const removed = REMOVED_NAMESPACES[ns];
+  if (removed !== undefined) return [`analyzerConfigs.${ns} ${removed}`];
   const live = RENAMED_NAMESPACES[ns];
   return [
     live
