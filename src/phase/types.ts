@@ -471,13 +471,15 @@ export type ExportSymbolFact = {
  * computes where the AST still lived; `hardcoded-connection` uses it for its
  * symbol. Top-level literals carry `'top-level'`.
  *
- * `isMarkupAttribute` is true when the literal is the direct value of a JSX/TSX
- * attribute (`fill="var(--fleece)"`) — markup, not a factorable code literal. The
- * producer computes it from the node's parent (`jsx_attribute`) where the AST
- * still lives; `duplicate-string-literal` skips those, since an SVG/JSX attribute
- * value repeated across markup is not extractable duplication. A string inside a
+ * `isDeclarationMetadata` is true when the literal annotates a declaration
+ * rather than being a value the code computes with: the direct value of a
+ * JSX/TSX attribute (`fill="var(--fleece)"`) or a Go struct field tag
+ * (`json:"id,omitempty"`). The producer computes it from the node's parent
+ * (`jsx_attribute`, or the `tag` of a `field_declaration`) where the AST still
+ * lives; `duplicate-string-literal` skips those — the same attribute or tag on
+ * many elements or fields is not one value with many homes. A string inside a
  * JSX *expression* container (`fill={"var(--fleece)"}`) is a code literal and
- * keeps `isMarkupAttribute: false`.
+ * keeps `isDeclarationMetadata: false`.
  *
  * `isAssertedExpectation` is true when the literal is the expected value of a
  * test assertion (`expect(x).toBe("…")`, `assert.equal(x, "…")`,
@@ -498,7 +500,7 @@ export type StringLiteralFact = {
   line: number;
   column: number;
   enclosingFunction: string;
-  isMarkupAttribute: boolean;
+  isDeclarationMetadata: boolean;
   isAssertedExpectation: boolean;
 };
 

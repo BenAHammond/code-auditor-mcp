@@ -124,3 +124,23 @@ func LogLoadFailure(ctx any, err error) {
 func LogSaveFailure(ctx any, err error) {
 	logx.Ctx(ctx).Error().Err(err).Msg("save failed") // want-not: dry/similar-expression
 }
+
+// UserRow is a users row.
+type UserRow struct {
+	Name string `json:"name,omitempty"` // want-not: duplicate-string-literal
+}
+
+// TeamRow is a teams row.
+type TeamRow struct {
+	Name string `json:"name,omitempty"` // want-not: duplicate-string-literal
+}
+
+// OrgRow is an orgs row.
+type OrgRow struct {
+	Name string `json:"name,omitempty"` // want-not: duplicate-string-literal
+}
+
+// PlanRow is a plans row.
+type PlanRow struct {
+	Name string `json:"name,omitempty"` // want-not: duplicate-string-literal
+}

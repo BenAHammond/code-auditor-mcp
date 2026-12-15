@@ -30,7 +30,7 @@ export function extractLuaStringLiterals(file: AstFile): StringLiteralFact[] {
     line: lit.line,
     column: lit.column,
     enclosingFunction: lit.enclosingFunction,
-    isMarkupAttribute: false,
+    isDeclarationMetadata: false,
     isAssertedExpectation: false,
   }));
 }

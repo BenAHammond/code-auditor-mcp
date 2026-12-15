@@ -214,7 +214,7 @@ function detectDuplicateStringLiteral(facts: readonly StringLiteralFact[]): Find
     if (isLuaPath(lit.file)) continue; // Lua is the cross-file arm's
     if (lit.value.length <= 10) continue; // non-trivial strings only
     if (isNameLiteral(lit.value)) continue; // a name (vocabulary/path), not a value
-    if (lit.isMarkupAttribute) continue; // markup attribute value, not factorable code
+    if (lit.isDeclarationMetadata) continue; // attribute value / struct tag, not factorable code
     // An assertion's expected value is an independent claim, not a duplicated
     // constant: extracting it would let one edit satisfy every assertion at once.
     if (lit.isAssertedExpectation) continue;

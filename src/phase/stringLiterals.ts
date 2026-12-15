@@ -15,6 +15,7 @@
  */
 
 import type { AstFile, StringLiteralFact } from './types.js';
+import { getRawNode } from '../languages/tree-sitter/rawNode.js';
 import {
   findEnclosingFunctionIdentity,
   functionIdentityLabel,
@@ -37,7 +38,12 @@ export function extractStringLiterals(file: AstFile): StringLiteralFact[] {
     // + `getNodeType` read the AST here, before it is gone. (A `template_string`
     // can only appear in markup inside a `jsx_expression`, so it never qualifies.)
     const parent = file.adapter.getParent(node);
-    const isMarkupAttribute = parent !== null && file.adapter.getNodeType(parent) === 'jsx_attribute';
+    const parentType = parent !== null ? file.adapter.getNodeType(parent) : null;
+    // A Go struct tag is the `tag` field of a `field_declaration`; a string
+    // anywhere else in that node (none occurs) would not be its tag.
+    const isGoStructTag = parentType === 'field_declaration'
+      && getRawNode(parent!).childForFieldName('tag')?.startIndex === getRawNode(node).startIndex;
+    const isDeclarationMetadata = parentType === 'jsx_attribute' || isGoStructTag;
     return {
       file: file.file,
       value: file.adapter.getNodeText(node, file.source),
@@ -46,7 +52,7 @@ export function extractStringLiterals(file: AstFile): StringLiteralFact[] {
       enclosingFunction: functionIdentityLabel(
         findEnclosingFunctionIdentity(node, file.adapter, file.file),
       ),
-      isMarkupAttribute,
+      isDeclarationMetadata,
       // The expected value of a test assertion — an independent claim, not a
       // duplicated constant (computed here, where the AST still lives).
       isAssertedExpectation: isAssertedExpectation(node, file.adapter, file.source),
