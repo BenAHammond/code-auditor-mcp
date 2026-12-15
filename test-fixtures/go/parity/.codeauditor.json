@@ -9,6 +9,16 @@
     },
     "documentation": {
       "fileHeaders": true
+    },
+    "conventions": {
+      "minCorpus": 4,
+      "modeShare": 0.75,
+      "pairConfidence": 0.75
     }
+  },
+  "rationales": {
+    "conventions.minCorpus": "The parity fixture keeps each convention package to five functions (four that follow it, one that breaks it), so it mines at fixture scale.",
+    "conventions.modeShare": "The parity fixture keeps each convention package to five functions (four that follow it, one that breaks it), so it mines at fixture scale.",
+    "conventions.pairConfidence": "The parity fixture keeps each convention package to five functions (four that follow it, one that breaks it), so it mines at fixture scale."
   }
 }

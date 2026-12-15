@@ -73,6 +73,7 @@ export const INAPPLICABLE_REASONS = {
   'no-switch-statement': 'the concept is a switch statement, which the language does not have',
   'error-return-values': 'the concept is an error returned as a value and then ignored; the language signals errors by throwing, not by returning them',
   'reads-non-code-files': 'the rule reads data or stylesheet files (JSON, CSS, SQL), not source in any language',
+  'case-is-visibility': "the language makes an identifier's case its visibility (exported vs unexported), so casing is not a style choice",
 } as const;
 
 /** A reason a rule's concept does not exist in a language. */

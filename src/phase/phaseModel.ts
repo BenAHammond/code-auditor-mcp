@@ -221,6 +221,9 @@ export interface PhaseInfra {
    *  rather than the generic fallback string (mirrors the legacy `schema-code`
    *  visitor's `config.sqlDialectReason`). */
   sqlDialectReason?: string | null;
+  /** The project's convention-mining thresholds, passed to the
+   *  `mined-conventions` producer. Absent → the miner's defaults. */
+  conventionMining?: import('../types.js').ConventionMiningConfig;
   /** Spec 70 criterion 9 (Item 3) — the project's declared type packages
    *  (package.json `dependencies`/`devDependencies` ∪ tsconfig `compilerOptions.types`),
    *  the ambient-arm gate for an unbound handle-type name. Absent (undefined) the
@@ -540,6 +543,7 @@ async function buildFacts(
     declaredTypePackages: infra?.declaredTypePackages,
     ambientInterfaceFields,
     handleVerdictCache,
+    conventionMining: infra?.conventionMining,
   };
   // §5 DAG — topological sort. A corpus producer's `needs` may reference other
   // corpus kinds (e.g. the four receiver consumers depend on `receiver-provenance`,

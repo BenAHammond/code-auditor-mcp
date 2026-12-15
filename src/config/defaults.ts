@@ -440,8 +440,8 @@ export const DEFAULT_ANALYZER_CONFIGS = {
 
   // Spec 12 R2: convention mining analyzer defaults
   conventions: {
-    minCorpus: 30,
-    pairConfidence: 0.95,
+    minCorpus: 20,
+    pairConfidence: 0.9,
     modeShare: 0.8,
     maxConventionsPerDomain: 200,
   },

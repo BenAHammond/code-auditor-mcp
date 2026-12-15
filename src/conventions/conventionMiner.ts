@@ -337,11 +337,15 @@ function _detectExportFormFromSource(
  * A string/comment containing `try {` or `if (err)` no longer registers, and a
  * body that mixes two shapes is no longer collapsed to whichever the regex
  * happened to see first.
+ * Go has no try/catch; its shapes are what an `if err != nil { … }` does with
+ * the error (see `detectGoErrorHandlingShape`).
  * @param body The function body source (may be null/undefined).
+ * @param language The body's language: `go`, or anything else for TypeScript/JavaScript.
  * @returns The detected error-handling shape, or null when none is present.
  */
-export function detectErrorHandlingShape(body: string | undefined | null): string | null {
+export function detectErrorHandlingShape(body: string | undefined | null, language = 'typescript'): string | null {
   if (!body) return null;
+  if (language === 'go') return detectGoErrorHandlingShape(body);
 
   // AST-level detection requires the tree-sitter runtime. In a pure-DB context
   // where it is not yet initialised we cannot honestly classify the body, so
@@ -385,6 +389,91 @@ export function detectErrorHandlingShape(body: string | undefined | null): strin
 
   if (shapes.size !== 1) return null; // no error handling, or ambiguous (multi-shape)
   return shapes.values().next().value ?? null;
+}
+
+/** The error-handling language of a file, for `detectErrorHandlingShape`. */
+export function errorHandlingLanguageOf(file: string): string {
+  return file.endsWith('.go') ? 'go' : 'typescript';
+}
+
+/**
+ * The Go error-handling shape of a function body: what each `if err != nil { … }`
+ * does with the error.
+ *   - `wrap`   — returns it wrapped with context: `fmt.Errorf("…%w…", err)` or
+ *                `errors.Wrap/Wrapf/WithMessage(f)(err, …)`
+ *   - `return` — returns it unchanged: `return err` / `return x, err`
+ *   - `panic`  — panics with it
+ * Null when the body checks no error, or mixes shapes (same rule as TS).
+ */
+function detectGoErrorHandlingShape(body: string): string | null {
+  if (!isInitialized()) return null;
+  let root: TreeSitterNode;
+  try {
+    const tree = getParser('go').parse(`package p\nfunc __ca() ${body}`);
+    if (!tree) return null;
+    root = tree.rootNode;
+  } catch {
+    return null;
+  }
+  const shapes = new Set<string>();
+  const walk = (node: TreeSitterNode): void => {
+    if (node.type === 'if_statement') {
+      const errName = goCheckedErrorName(node.childForFieldName?.('condition') ?? null);
+      const consequence = node.childForFieldName?.('consequence') ?? null;
+      if (errName && consequence) {
+        const shape = goErrorBlockShape(consequence, errName);
+        if (shape) shapes.add(shape);
+      }
+    }
+    for (const child of node.namedChildren) walk(child);
+  };
+  walk(root);
+  if (shapes.size !== 1) return null;
+  return shapes.values().next().value ?? null;
+}
+
+/** `err != nil` (either side order) → `err`; anything else → null. */
+function goCheckedErrorName(cond: TreeSitterNode | null): string | null {
+  if (!cond || cond.type !== 'binary_expression') return null;
+  if (cond.childForFieldName?.('operator')?.text !== '!=') return null;
+  const left = cond.childForFieldName?.('left') ?? null;
+  const right = cond.childForFieldName?.('right') ?? null;
+  if (left?.type === 'identifier' && right?.type === 'nil') return left.text;
+  if (right?.type === 'identifier' && left?.type === 'nil') return right.text;
+  return null;
+}
+
+/** What an `if err != nil` block does with `err` (its first such statement). */
+function goErrorBlockShape(block: TreeSitterNode, errName: string): string | null {
+  // tree-sitter-go wraps a block's statements in a `statement_list`.
+  const statements = block.namedChildren.flatMap((c) => (c.type === 'statement_list' ? c.namedChildren : [c]));
+  for (const stmt of statements) {
+    if (stmt.type === 'return_statement') {
+      const values = stmt.namedChildren.flatMap((c) => (c.type === 'expression_list' ? c.namedChildren : [c]));
+      if (values.some((v) => isGoWrapCall(v, errName))) return 'wrap';
+      if (values.some((v) => v.type === 'identifier' && v.text === errName)) return 'return';
+      continue;
+    }
+    if (stmt.type === 'expression_statement') {
+      const call = stmt.namedChildren[0];
+      if (call?.type === 'call_expression' && call.childForFieldName?.('function')?.text === 'panic') return 'panic';
+    }
+  }
+  return null;
+}
+
+/** `fmt.Errorf("…%w…", err)` or `errors.Wrap|Wrapf|WithMessage|WithMessagef(err, …)`. */
+function isGoWrapCall(node: TreeSitterNode, errName: string): boolean {
+  if (node.type !== 'call_expression') return false;
+  const callee = node.childForFieldName?.('function')?.text ?? '';
+  const args = node.childForFieldName?.('arguments')?.namedChildren ?? [];
+  if (callee === 'fmt.Errorf') {
+    return args.some((a) => /%w/.test(a.text)) && args.some((a) => a.type === 'identifier' && a.text === errName);
+  }
+  if (/^errors\.(Wrap|Wrapf|WithMessage|WithMessagef)$/.test(callee)) {
+    return args[0]?.type === 'identifier' && args[0].text === errName;
+  }
+  return false;
 }
 
 /** The `property` field of a `member_expression` (`a.catch` → `catch`). */
@@ -1060,7 +1149,7 @@ export function mineErrorHandlingFromFacts(
 
   for (const row of funcs) {
     const body: string | undefined = row.body ?? undefined;
-    const shape = detectErrorHandlingShape(body);
+    const shape = detectErrorHandlingShape(body, errorHandlingLanguageOf(row.file_path));
     if (!shape) continue; // no error handling → skip
 
     const directory = path.dirname(row.file_path) || '.';

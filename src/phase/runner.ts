@@ -79,6 +79,8 @@ import type {
   LuaFunctionFact,
 } from './types.js';
 import type { VendorSurfaces } from '../analyzers/vendorSurfaces.js';
+import { DEFAULT_MINING_CONFIG } from './conventionMining.js';
+import type { ConventionMiningConfig } from '../types.js';
 
 /** A file to parse, with its source already read (the CLI reads it in §11). */
 export type InputFile = { readonly path: string; readonly content: string };
@@ -887,11 +889,10 @@ export async function runConventionsSlice(files: readonly InputFile[], threshold
     buildExportForms(files),
     buildImportForms(files),
   ]);
-  const conventions = CORPUS_PRODUCERS['mined-conventions'].process({
-    'function-index': facts,
-    'export-form': exportForms,
-    'import-form': importForms,
-  });
+  const conventions = CORPUS_PRODUCERS['mined-conventions'].process(
+    { 'function-index': facts, 'export-form': exportForms, 'import-form': importForms },
+    { conventionMining: { ...DEFAULT_MINING_CONFIG, ...(thresholds as Partial<ConventionMiningConfig>) } },
+  );
   return analyzeConventions(facts, conventions, exportForms, importForms, thresholds);
 }
 

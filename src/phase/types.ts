@@ -2465,6 +2465,9 @@ export interface CorpusContext {
    *  single `buildFacts` pass (the verdict is a pure function of (file, identity)
    *  within one pass, so the cache is byte-identical to re-folding). */
   handleVerdictCache?: Map<string, HandleVerdict | null>;
+  /** The project's convention-mining thresholds (`analyzerConfigs.conventions`
+   *  over the defaults). Absent in slice tests, which mine with the defaults. */
+  conventionMining?: import('../types.js').ConventionMiningConfig;
 }
 
 /** A corpus processor: receives complete upstream facts, no AST, no format. */

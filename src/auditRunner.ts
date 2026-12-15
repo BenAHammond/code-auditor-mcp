@@ -31,6 +31,7 @@ import {
   type DeadCluster,
   type SizeDistribution,
   type CoverageDiagnostic,
+  type ConventionMiningConfig,
 } from './types.js';
 import { discoverFiles, discoverFilesDetailed, getSourceExtensions } from './utils/fileDiscovery.js';
 import { FileAccounting } from './services/fileAccounting.js';
@@ -1039,6 +1040,9 @@ async function runPhaseModelStage(inputs: {
       workerCount: resolveWorkerCount(),
       sqlDialect: infraConfig.sqlDialect as Dialect | null | undefined,
       sqlDialectReason: infraConfig.sqlDialectReason as string | null | undefined,
+      // The conventions namespace as the rules see it (defaults + project config),
+      // so the miner and the rules read one set of thresholds.
+      conventionMining: thresholds.get('conventions/usage-pair') as unknown as ConventionMiningConfig | undefined,
       declaredTypePackages: infraConfig.declaredTypePackages as ReadonlySet<string> | undefined,
       // Item B (reissued) — resolve each vendor's declaration from the tree under
       // analysis (its own node_modules / workspace path) once per run. The

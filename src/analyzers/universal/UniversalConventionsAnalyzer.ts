@@ -34,9 +34,13 @@ const SQLITE_MAX_VARIABLES = 900;
 // Default configuration
 // ---------------------------------------------------------------------------
 
+/** The one set of convention-mining defaults: the effective config
+ *  (`RUNTIME_DEFAULT_CONFIGS.conventions`), the phase miner and `defaults.ts`
+ *  all read these values. (They were three copies that disagreed: 30/0.95 was
+ *  printed while the miner ran 20/0.9.) */
 export const DEFAULT_CONVENTIONS_CONFIG: ConventionsAnalyzerConfig = {
-  minCorpus: 30,
-  pairConfidence: 0.95,
+  minCorpus: 20,
+  pairConfidence: 0.9,
   modeShare: 0.8,
   maxConventionsPerDomain: 200,
 };

@@ -50,12 +50,21 @@ const CONVENTION_NEEDS = declareNeeds({
 });
 type ConventionNeeds = typeof CONVENTION_NEEDS;
 
+/** `naming` compares exported symbols' casing; in Go every exported name is
+ *  capitalized by definition, so there is no casing choice to compare. */
+const NAMING_NEEDS = declareNeeds({
+  typescript: { reads: ['function-index', 'mined-conventions'] },
+  go: { inapplicable: 'case-is-visibility' },
+  lua: { unsupported: true },
+});
+type NamingNeeds = typeof NAMING_NEEDS;
+
 const META = RULE_REGISTRY;
 
 /** Languages whose error-handling shape `detectErrorHandlingShape` can classify
  *  (re-homes the analyzer's `ERROR_HANDLING_HANDLED_LANGUAGES`). The producer
  *  only emits these languages, so the guard is a fidelity check, not a filter. */
-const ERROR_HANDLING_HANDLED_LANGUAGES = new Set(['typescript', 'javascript']);
+const ERROR_HANDLING_HANDLED_LANGUAGES = new Set(['typescript', 'javascript', 'go']);
 
 /** Build the `(exemplar: file:line)` suffix shared across convention messages. */
 function exemplarRef(conv: {
@@ -158,7 +167,7 @@ function detectErrorHandling(findings: Finding[], facts: readonly FunctionIndexF
     const conv = dirShapes.get(directory);
     if (!conv) continue;
 
-    const shape = detectErrorHandlingShape(fact.body);
+    const shape = detectErrorHandlingShape(fact.body, fact.language);
     if (!shape) continue; // no error handling → skip
     if (shape === conv.pattern) continue; // matches convention
 
@@ -395,10 +404,10 @@ const errorHandling: RuleDefinition<ConventionNeeds> = {
   },
 };
 
-const naming: RuleDefinition<ConventionNeeds> = {
+const naming: RuleDefinition<NamingNeeds> = {
   id: 'conventions/naming',
   analyzer: 'conventions',
-  needs: CONVENTION_NEEDS,
+  needs: NAMING_NEEDS,
   severity: 'high',
   message: META['conventions/naming'].message,
   docs: META['conventions/naming'].docs,
@@ -412,7 +421,7 @@ const naming: RuleDefinition<ConventionNeeds> = {
 };
 
 /** The three function-index-servable conventions rules, in registry order. */
-export const conventionsRules: readonly RuleDefinition<ConventionNeeds>[] = [
+export const conventionsRules: readonly (RuleDefinition<ConventionNeeds> | RuleDefinition<NamingNeeds>)[] = [
   usagePair,
   errorHandling,
   naming,

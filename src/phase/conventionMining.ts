@@ -28,6 +28,7 @@
 
 import type { Convention, ConventionMiningConfig } from '../types.js';
 import type { ExportFormFact, FunctionIndexFact, ImportFormFact, MinedConvention } from './types.js';
+import { DEFAULT_CONVENTIONS_CONFIG } from '../analyzers/universal/UniversalConventionsAnalyzer.js';
 import {
   mineUsagePairsFromFacts,
   mineErrorHandlingFromFacts,
@@ -48,12 +49,7 @@ import {
  * default identical means the corpus fact matches the SQLite `conventions` table
  * on a real index-synced corpus.
  */
-export const DEFAULT_MINING_CONFIG: ConventionMiningConfig = {
-  minCorpus: 20,
-  pairConfidence: 0.9,
-  modeShare: 0.8,
-  maxConventionsPerDomain: 200,
-};
+export const DEFAULT_MINING_CONFIG: ConventionMiningConfig = DEFAULT_CONVENTIONS_CONFIG;
 
 /** Strip the DB-only fields, keeping the detection projection. */
 function toMinedConvention(c: Convention): MinedConvention {

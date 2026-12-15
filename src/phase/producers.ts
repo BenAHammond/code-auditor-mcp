@@ -678,8 +678,10 @@ export const CORPUS_PRODUCERS = {
     needs: ['function-index', 'export-form', 'import-form'],
     // export-form / import-form are ECMAScript module syntax: TypeScript's half.
     languageInputs: { typescript: ['export-form', 'import-form'], go: [] },
-    process(facts): MinedConvention[] {
-      return mineConventionsFromFunctionIndex(facts['function-index'], facts['export-form'], facts['import-form']);
+    process(facts, ctx): MinedConvention[] {
+      return mineConventionsFromFunctionIndex(
+        facts['function-index'], facts['export-form'], facts['import-form'], ctx?.conventionMining,
+      );
     },
   } satisfies CorpusProcessor<'mined-conventions', readonly ['function-index', 'export-form', 'import-form']>,
   // `schema-validations` reduces the `json-document` fact through the legacy
