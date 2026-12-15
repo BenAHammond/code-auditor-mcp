@@ -103,18 +103,8 @@ export class SchemaValidator {
     // in different modules) are not a cross-language contract and are out of
     // scope; per-schema naming/deprecation hygiene is owned by the conventions
     // analyzer, not this validator.
-    const schemaGroups = groupSchemasByName(schemas);
-    for (const groupSchemas of schemaGroups.values()) {
-      const byLanguage = new Map<string, SchemaDefinition>();
-      for (const schema of groupSchemas) {
-        if (!byLanguage.has(schema.language)) byLanguage.set(schema.language, schema);
-      }
-      if (byLanguage.size < 2) continue;
-
-      const [reference, ...others] = [...byLanguage.values()];
-      for (const current of others) {
-        violations.push(...await this.compareSchemas(reference, current));
-      }
+    for (const [reference, current] of crossLanguagePairs(schemas)) {
+      violations.push(...await this.compareSchemas(reference, current));
     }
 
     return violations;
@@ -323,10 +313,48 @@ function normalizeSchemaName(name: string): string {
  * @returns
  */
 export function countCrossLanguagePairs(schemas: SchemaDefinition[]): number {
-  let pairs = 0;
-  for (const groupSchemas of groupSchemasByName(schemas).values()) {
-    const languages = new Set(groupSchemas.map(s => s.language));
-    if (languages.size >= 2) pairs += languages.size - 1;
+  return crossLanguagePairs(schemas).length;
+}
+
+/** Below this share of shared wire field names, two same-named types are not
+ *  the same contract: a TS `interface Monitor { name; status; uptime }` for a
+ *  UI widget and a Go `type Monitor struct` for a database row share a name,
+ *  not a shape. */
+export const MIN_SHARED_FIELD_SHARE = 0.5;
+
+/** Shared field names over the smaller side's field count (0 when either is empty). */
+export function sharedFieldShare(a: SchemaDefinition, b: SchemaDefinition): number {
+  const smaller = Math.min(a.fields.length, b.fields.length);
+  if (smaller === 0) return 0;
+  const names = new Set(a.fields.map((f) => f.name));
+  return b.fields.filter((f) => names.has(f.name)).length / smaller;
+}
+
+/**
+ * The cross-language pairs to compare: within each same-name group, the first
+ * language is the reference, and every other language contributes the schema
+ * that shares the most wire field names with a reference schema — compared only
+ * when that share reaches {@link MIN_SHARED_FIELD_SHARE}. (Taking the first
+ * schema per language compared whichever same-named type was found first.)
+ */
+export function crossLanguagePairs(schemas: SchemaDefinition[]): Array<[SchemaDefinition, SchemaDefinition]> {
+  const pairs: Array<[SchemaDefinition, SchemaDefinition]> = [];
+  for (const group of groupSchemasByName(schemas).values()) {
+    const byLanguage = new Map<string, SchemaDefinition[]>();
+    for (const s of group) byLanguage.set(s.language, [...(byLanguage.get(s.language) ?? []), s]);
+    if (byLanguage.size < 2) continue;
+    const [references, ...others] = [...byLanguage.values()];
+    for (const candidates of others) {
+      let best: [SchemaDefinition, SchemaDefinition] | null = null;
+      let bestShare = 0;
+      for (const ref of references) {
+        for (const cur of candidates) {
+          const share = sharedFieldShare(ref, cur);
+          if (share > bestShare) { best = [ref, cur]; bestShare = share; }
+        }
+      }
+      if (best && bestShare >= MIN_SHARED_FIELD_SHARE) pairs.push(best);
+    }
   }
   return pairs;
 }

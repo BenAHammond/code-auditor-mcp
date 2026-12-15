@@ -34,7 +34,7 @@ function goStruct(overrides: Partial<SchemaDefinition> = {}): SchemaDefinition {
   };
 }
 
-import { goJsonWireField } from './SchemaValidator.js';
+import { goJsonWireField, crossLanguagePairs } from './SchemaValidator.js';
 describe('SchemaValidator (cross-language pairs)', () => {
   it('flags missing/extra fields across a TS interface and Go struct', async () => {
     const validator = new SchemaValidator();
@@ -133,5 +133,25 @@ describe('goJsonWireField — a Go field as encoding/json names it', () => {
   });
   it('json:"-," is the field literally named "-"', () => {
     expect(goJsonWireField('Dash', '`json:"-,"`')).toEqual({ name: '-', omitEmpty: false });
+  });
+});
+
+describe('crossLanguagePairs — same name is not enough', () => {
+  const schema = (language: string, file: string, names: string[]) => ({
+    id: `${language}:${file}`, name: 'Monitor', type: language === 'go' ? 'go-struct' : 'typescript-interface',
+    language, file, line: 1, fields: names.map((name) => ({ name, type: 'string', required: true })),
+  }) as never;
+
+  it('does not compare same-named types that share under half their fields', () => {
+    const ui = schema('typescript', 'web/widget.tsx', ['name', 'status', 'uptime', 'data']);
+    const row = schema('go', 'db/models.go', ['id', 'name', 'url', 'periodicity', 'active']);
+    expect(crossLanguagePairs([ui, row])).toEqual([]);
+  });
+
+  it('compares the same-named schema in the other language that shares the most fields', () => {
+    const api = schema('typescript', 'web/api.ts', ['id', 'name', 'url', 'active']);
+    const unrelated = schema('go', 'checker/job.go', ['jobType', 'retry']);
+    const row = schema('go', 'db/models.go', ['id', 'name', 'url', 'periodicity', 'active']);
+    expect(crossLanguagePairs([api, unrelated, row])).toEqual([[api, row]]);
   });
 });

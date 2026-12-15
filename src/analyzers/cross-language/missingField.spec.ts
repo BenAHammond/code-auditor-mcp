@@ -53,7 +53,9 @@ function tsInterface(name: string): CrossLanguageEntity {
     type: 'interface',
     file: `src/${name.toLowerCase()}.ts`,
     signature: '',
-    parameters: [],
+    // A field both sides carry, so the pair is one contract (same-named types
+    // that share no field are not compared).
+    parameters: [{ name: 'Label', type: ': string' }],
     calls: [],
     calledBy: [],
     searchTokens: [],
@@ -64,7 +66,7 @@ function tsInterface(name: string): CrossLanguageEntity {
 
 /** Field names that `missing-field` reports for a Go-reference/TS-current pair. */
 async function missingFields(goFields: Array<{ name: string; type: string }>): Promise<string[]> {
-  const schemas = extractSchemas([goStruct('Thing', goFields), tsInterface('Thing')]);
+  const schemas = extractSchemas([goStruct('Thing', [{ name: 'Label', type: 'string' }, ...goFields]), tsInterface('Thing')]);
   const violations = await new SchemaValidator().validateSchemas(schemas);
   return violations.filter(v => v.rule === 'missing-field').map(v => v.fieldName!);
 }
