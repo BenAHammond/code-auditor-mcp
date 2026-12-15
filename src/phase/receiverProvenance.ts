@@ -35,6 +35,7 @@ import type {
   TsBindingFact,
 } from './types.js';
 import { creditSqlArgumentRoot, type ProvenanceEvidence, type R3Site } from '../analyzers/provenance.js';
+import { isPackageSpecifier } from '../languages/typescript/moduleSpecifier.js';
 import {
   RESOLUTION_IMPLEMENTATIONS,
   identifyHandle,
@@ -344,10 +345,10 @@ export function computeReceiverProvenance(
     const target = resolveSpecifier(imp.source, imp.file, inRepoFiles, projectRoot, tsconfig);
     if (target.kind === 'in-repo') continue;
     const names = imp.specifiers.map((s) => s.alias ?? s.name);
-    // Only DB-looking imports matter: a bare package specifier is already
-    // covered by DB_PACKAGES; an in-repo-looking specifier that fails to
-    // resolve is the cannot-fire signal.
-    if (imp.source.startsWith('./') || imp.source.startsWith('../') || imp.source.startsWith('@/') || imp.source.startsWith('~/')) {
+    // Only DB-looking imports matter: a package specifier is already covered
+    // by DB_PACKAGES; a project specifier (relative, or an alias like `@/`)
+    // that fails to resolve is the cannot-fire signal.
+    if (!isPackageSpecifier(imp.source)) {
       unresolvedImports.push({ importer: imp.file, source: imp.source, names });
     }
   }

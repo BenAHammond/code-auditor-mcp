@@ -25,6 +25,7 @@ import type { AST, LanguageAdapter, ASTNode } from '../languages/types.js';
 import { buildLocationIndex, locationKey } from '../languages/locationIndex.js';
 import type { AstFile, CodeBlockFact } from './types.js';
 import { buildGoImportMap } from '../languages/go/goResolution.js';
+import { isPackageSpecifier } from '../languages/typescript/moduleSpecifier.js';
 
 // ── Normalization (re-homed verbatim; the default ignore flags are fixed) ──
 // `ignoreComments` / `ignoreWhitespace` are internal normalization knobs, not
@@ -264,13 +265,14 @@ function callChainRoot(node: ASTNode, getText: (n: ASTNode) => string): string |
 }
 
 /** The names this file binds to an imported package — a Go import's package
- *  name, or a TypeScript/JavaScript binding from a bare (non-relative)
- *  specifier. A chain starting at one of these is that package's API. */
+ *  name, or a TypeScript/JavaScript binding from a package specifier (not a
+ *  relative path or an alias like `@/lib/db`, which is the project's own code).
+ *  A chain starting at one of these is that package's API. */
 function libraryBindings(ctx: BlockContext): ReadonlySet<string> {
   if (ctx.adapter.name === 'go') return new Set(buildGoImportMap(ctx.ast, ctx.adapter).keys());
   const names = new Set<string>();
   for (const imp of ctx.adapter.extractImports(ctx.ast)) {
-    if (imp.source.startsWith('.') || imp.source.startsWith('/')) continue;
+    if (!isPackageSpecifier(imp.source)) continue;
     for (const s of imp.specifiers) names.add(s.alias ?? s.name);
   }
   return names;

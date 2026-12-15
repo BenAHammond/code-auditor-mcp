@@ -28,6 +28,7 @@
 import fs from 'node:fs';
 import path from 'path';
 import { normalizePath } from './importGraph.js';
+import { isPackageSpecifier } from '../languages/typescript/moduleSpecifier.js';
 
 export type SpecifierClassification =
   | 'package'
@@ -215,7 +216,7 @@ export function classifyImportSpecifier(
       if (baseUrlTarget) return { classification: 'internal-resolved', resolvedPath: baseUrlTarget };
     }
 
-    if (clean.startsWith('@/')) return { classification: 'unresolved-alias' };
+    if (!isPackageSpecifier(clean)) return { classification: 'unresolved-alias' };
     for (const pattern of options.aliasPatterns ?? []) {
       if (matchesPathsPattern(clean, pattern)) {
         return { classification: 'unresolved-alias' };
