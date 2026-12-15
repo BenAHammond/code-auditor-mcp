@@ -20,6 +20,7 @@
  * and `analyze` are new here; the registry never carried `severity`.
  */
 
+import { declareNeeds } from '../languageCoverage.js';
 import type {
   RuleDefinition,
   Finding,
@@ -43,51 +44,68 @@ function qualifiedMethod(clsName: string, methodName: string): string {
   return `${clsName}.${methodName}`;
 }
 
-type SolidNeeds = {
-  readonly formats: readonly ['typescript', 'tsx', 'javascript'];
-  readonly facts: readonly ['file-symbols'];
-};
+// ── What each rule reads, per language ──────────────────────────────────────
+// Every rule takes a position on every language (languageCoverage.ts); the
+// `formats`/`facts` the runner sees are derived from these, never hand-listed.
 
-/** The function-metric rules that read Lua too: `solid/method-complexity` and
- *  `function-length` threshold the `lua-functions` readings alongside the TS
- *  `file-symbols` (the `interface-size` two-arm precedent). */
-type SolidLuaNeeds = {
-  readonly formats: readonly ['typescript', 'tsx', 'javascript', 'lua'];
-  readonly facts: readonly ['file-symbols', 'lua-functions'];
-};
+/** Function and class metrics read the same `file-symbols` fact in TypeScript
+ *  and Go; Lua's functions come from `lua-functions`. */
+const FUNCTION_METRIC_NEEDS = declareNeeds({
+  typescript: { reads: ['file-symbols'] },
+  go: { reads: ['file-symbols'] },
+  lua: { reads: ['lua-functions'] },
+});
+type FunctionMetricNeeds = typeof FUNCTION_METRIC_NEEDS;
 
-/** The Go-only SOLID size rules read the `type-declarations` fact (§9). */
-type GoNeeds = {
-  readonly formats: readonly ['go'];
-  readonly facts: readonly ['type-declarations'];
-};
+/** Symbol rules with no Lua reading yet (Lua has no class or concern facts). */
+const SYMBOL_NEEDS = declareNeeds({
+  typescript: { reads: ['file-symbols'] },
+  go: { reads: ['file-symbols'] },
+  lua: { unsupported: true },
+});
+type SymbolNeeds = typeof SYMBOL_NEEDS;
 
-/** `interface-size` reads both arms: TS symbols + Go type declarations. */
-type InterfaceSizeNeeds = {
-  readonly formats: readonly ['typescript', 'tsx', 'javascript', 'go'];
-  readonly facts: readonly ['file-symbols', 'type-declarations'];
-};
+/** `open-closed` resolves an `instanceof` target's `extends` chain. */
+const OPEN_CLOSED_NEEDS = declareNeeds({
+  typescript: { reads: ['file-symbols', 'resolution'] },
+  go: { inapplicable: 'class-inheritance' },
+  lua: { unsupported: true },
+});
 
-/** `open-closed` reads the resolution fact's class declarations to resolve an
- *  `instanceof` target's `extends` chain (criterion 7c) alongside the
- *  `file-symbols` fact it fires from. */
-type OpenClosedNeeds = {
-  readonly formats: readonly ['typescript', 'tsx', 'javascript'];
-  readonly facts: readonly ['file-symbols', 'resolution'];
-};
+/** Go's struct field count. TypeScript's equivalent (a type with too many
+ *  members) is `interface-size`. */
+const STRUCT_SIZE_NEEDS = declareNeeds({
+  typescript: { coveredBy: 'interface-size', because: 'a TypeScript type with too many members is an oversized interface or object type' },
+  go: { reads: ['type-declarations'] },
+  lua: { unsupported: true },
+});
 
-/** The Go-only function-metric rules (`function-size`, `liskov-substitution`)
- *  read the `go-functions` fact (§9). */
-type GoFunctionNeeds = {
-  readonly formats: readonly ['go'];
-  readonly facts: readonly ['go-functions'];
-};
+/** Go's combined size signal (complexity AND returns AND params). */
+const FUNCTION_SIZE_NEEDS = declareNeeds({
+  typescript: { coveredBy: 'solid/method-complexity', because: 'TypeScript reports the complexity and parameter signals separately (method-complexity, parameter-count)' },
+  go: { reads: ['go-functions'] },
+  lua: { unsupported: true },
+});
 
-/** The Go-only `switch-size` rule reads the `go-switches` fact (§9). */
-type GoSwitchNeeds = {
-  readonly formats: readonly ['go'];
-  readonly facts: readonly ['go-switches'];
-};
+const SWITCH_SIZE_NEEDS = declareNeeds({
+  typescript: { coveredBy: 'solid/method-complexity', because: 'every TypeScript switch case adds to the enclosing function\'s cyclomatic complexity' },
+  go: { reads: ['go-switches'] },
+  lua: { inapplicable: 'no-switch-statement' },
+});
+
+/** Substitutability: TypeScript checks an override that throws where its
+ *  parent does not; Go has no overriding, so it checks a method that panics
+ *  instead of returning an error. Same concept, two rule IDs. */
+const GO_LISKOV_NEEDS = declareNeeds({
+  typescript: { coveredBy: 'solid/liskov-substitution', because: 'TypeScript substitutability is an override that throws where its parent does not' },
+  go: { reads: ['go-functions'] },
+  lua: { unsupported: true },
+});
+const TS_LISKOV_NEEDS = declareNeeds({
+  typescript: { reads: ['file-symbols'] },
+  go: { coveredBy: 'liskov-substitution', because: 'Go has no overriding; its substitutability defect is a method that panics instead of returning an error' },
+  lua: { unsupported: true },
+});
 
 /** Read a numeric threshold with a documented fallback (the same value as
  *  `DEFAULT_SOLID_CONFIG`; config resolution proper lands in §10). */
@@ -148,7 +166,7 @@ function luaFunctionLikes(facts: object): FunctionLike[] {
  *  compare one metric (`lineCount` / `parameterCount`) against a threshold key;
  *  only the metric, key, and message/resolution prose differ. */
 function collectOversizedFunctionLikes(
-  ctx: AnalysisContext<SolidNeeds> | AnalysisContext<SolidLuaNeeds>,
+  ctx: AnalysisContext<FunctionMetricNeeds> | AnalysisContext<SymbolNeeds>,
   thresholdKey: string,
   fallback: number,
   measure: (fn: FunctionLike) => number,
@@ -186,10 +204,8 @@ function finding(opts: {
  *  `RuleDefinition` scaffolding and the `analyze` body (collect oversized
  *  function-likes → `finding`) are identical, so they live here once; each rule
  *  is a `makeSizeRule({ ... })` call carrying only the varying prose. */
-function makeSizeRule<N extends SolidNeeds | SolidLuaNeeds = SolidNeeds>(spec: {
+function makeSizeRule(spec: {
   id: string;
-  /** The formats and facts the rule reads; TS `file-symbols` unless given. */
-  needs?: N;
   thresholdKey: string;
   fallback: number;
   measure: (fn: FunctionLike) => number;
@@ -200,13 +216,12 @@ function makeSizeRule<N extends SolidNeeds | SolidLuaNeeds = SolidNeeds>(spec: {
    *  silent skip). A name is unambiguous enough here: the size rules iterate the
    *  whole corpus, so a collision would be caught in review. */
   exemptions?: Readonly<Record<string, string>>;
-}): RuleDefinition<N> {
+}): RuleDefinition<FunctionMetricNeeds> {
   const exemptions = spec.exemptions ?? {};
-  const needs = (spec.needs ?? { formats: ['typescript', 'tsx', 'javascript'], facts: ['file-symbols'] }) as N;
   return {
     id: spec.id,
     analyzer: 'solid',
-    needs,
+    needs: FUNCTION_METRIC_NEEDS,
     severity: 'high',
     message: META[spec.id].message,
     docs: META[spec.id].docs,
@@ -214,7 +229,7 @@ function makeSizeRule<N extends SolidNeeds | SolidLuaNeeds = SolidNeeds>(spec: {
     thresholdRationale: META[spec.id].thresholdRationale,
     samples: META[spec.id].samples,
     analyze(ctx): Finding[] {
-      return collectOversizedFunctionLikes(ctx as unknown as AnalysisContext<SolidNeeds>, spec.thresholdKey, spec.fallback, spec.measure)
+      return collectOversizedFunctionLikes(ctx, spec.thresholdKey, spec.fallback, spec.measure)
         .filter(({ fn }) => !(fn.name in exemptions))
         .map(({ fn, max }) => finding({
           ruleId: spec.id, severity: 'high', message: spec.messageFor(fn, max),
@@ -229,10 +244,10 @@ const META = RULE_REGISTRY;
 
 // ── solid/class-size ────────────────────────────────────────────────────────
 
-const classSize: RuleDefinition<SolidNeeds> = {
+const classSize: RuleDefinition<SymbolNeeds> = {
   id: 'solid/class-size',
   analyzer: 'solid',
-  needs: { formats: ['typescript', 'tsx', 'javascript'], facts: ['file-symbols'] },
+  needs: SYMBOL_NEEDS,
   severity: 'high',
   message: META['solid/class-size'].message,
   docs: META['solid/class-size'].docs,
@@ -286,10 +301,10 @@ const classSize: RuleDefinition<SolidNeeds> = {
 
 // ── solid/method-complexity ─────────────────────────────────────────────────
 
-const methodComplexity: RuleDefinition<SolidLuaNeeds> = {
+const methodComplexity: RuleDefinition<FunctionMetricNeeds> = {
   id: 'solid/method-complexity',
   analyzer: 'solid',
-  needs: { formats: ['typescript', 'tsx', 'javascript', 'lua'], facts: ['file-symbols', 'lua-functions'] },
+  needs: FUNCTION_METRIC_NEEDS,
   severity: 'high',
   message: META['solid/method-complexity'].message,
   docs: META['solid/method-complexity'].docs,
@@ -370,10 +385,10 @@ function isErrorSubclass(name: string, classes: ReadonlyArray<ResolutionClass>):
   return false;
 }
 
-const openClosed: RuleDefinition<OpenClosedNeeds> = {
+const openClosed: RuleDefinition<typeof OPEN_CLOSED_NEEDS> = {
   id: 'solid/open-closed',
   analyzer: 'solid',
-  needs: { formats: ['typescript', 'tsx', 'javascript'], facts: ['file-symbols', 'resolution'] },
+  needs: OPEN_CLOSED_NEEDS,
   severity: 'high',
   message: META['solid/open-closed'].message,
   docs: META['solid/open-closed'].docs,
@@ -404,10 +419,10 @@ const openClosed: RuleDefinition<OpenClosedNeeds> = {
 
 // ── solid/single-responsibility ─────────────────────────────────────────────
 
-const singleResponsibility: RuleDefinition<SolidNeeds> = {
+const singleResponsibility: RuleDefinition<SymbolNeeds> = {
   id: 'solid/single-responsibility',
   analyzer: 'solid',
-  needs: { formats: ['typescript', 'tsx', 'javascript'], facts: ['file-symbols'] },
+  needs: SYMBOL_NEEDS,
   severity: 'high',
   message: META['solid/single-responsibility'].message,
   docs: META['solid/single-responsibility'].docs,
@@ -438,9 +453,8 @@ const singleResponsibility: RuleDefinition<SolidNeeds> = {
 
 // ── function-length ─────────────────────────────────────────────────────────
 
-const functionLength = makeSizeRule<SolidLuaNeeds>({
+const functionLength = makeSizeRule({
   id: 'function-length',
-  needs: { formats: ['typescript', 'tsx', 'javascript', 'lua'], facts: ['file-symbols', 'lua-functions'] },
   thresholdKey: 'maxLinesPerMethod',
   fallback: 200,
   measure: (fn) => fn.lineCount,
@@ -473,10 +487,10 @@ const parameterCount = makeSizeRule({
 
 // ── interface-size ──────────────────────────────────────────────────────────
 
-const interfaceSize: RuleDefinition<InterfaceSizeNeeds> = {
+const interfaceSize: RuleDefinition<SymbolNeeds> = {
   id: 'interface-size',
   analyzer: 'solid',
-  needs: { formats: ['typescript', 'tsx', 'javascript', 'go'], facts: ['file-symbols', 'type-declarations'] },
+  needs: SYMBOL_NEEDS,
   severity: 'high',
   message: META['interface-size'].message,
   docs: META['interface-size'].docs,
@@ -485,7 +499,8 @@ const interfaceSize: RuleDefinition<InterfaceSizeNeeds> = {
   samples: META['interface-size'].samples,
   analyze(ctx): Finding[] {
     const out: Finding[] = [];
-    // TypeScript arm: `maxInterfaceMembers` (25) over `file-symbols`.
+    // One configured threshold for every language: an interface's member
+    // count over `file-symbols` (TypeScript and Go both produce it).
     const max = num(ctx.thresholds, 'maxInterfaceMembers', 25);
     for (const s of ctx.facts['file-symbols']) {
       if (s.kind !== 'interface') continue;
@@ -497,27 +512,16 @@ const interfaceSize: RuleDefinition<InterfaceSizeNeeds> = {
         file: iface.file, line: iface.line, column: iface.column, symbol: iface.name,
       }));
     }
-    // Go arm: the Go binary's hardcoded threshold (10 methods), read from
-    // `type-declarations`. Column is 0 — the Go binary never sets it.
-    for (const decl of ctx.facts['type-declarations']) {
-      if (decl.kind !== 'interface') continue;
-      if (decl.methodCount <= 10) continue;
-      out.push(finding({
-        ruleId: 'interface-size', severity: 'high',
-        message: `Interface "${decl.name}" has ${decl.methodCount} methods, exceeding the maximum of 10. Consider splitting this large interface into smaller, more focused interfaces.`,
-        file: decl.file, line: decl.line, column: 0, symbol: decl.name,
-      }));
-    }
     return out;
   },
 };
 
 // ── struct-size ─────────────────────────────────────────────────────────────
 
-const structSize: RuleDefinition<GoNeeds> = {
+const structSize: RuleDefinition<typeof STRUCT_SIZE_NEEDS> = {
   id: 'struct-size',
   analyzer: 'solid',
-  needs: { formats: ['go'], facts: ['type-declarations'] },
+  needs: STRUCT_SIZE_NEEDS,
   severity: 'high',
   message: META['struct-size'].message,
   docs: META['struct-size'].docs,
@@ -543,10 +547,10 @@ const structSize: RuleDefinition<GoNeeds> = {
 
 // ── function-size (Go) ──────────────────────────────────────────────────────
 
-const functionSize: RuleDefinition<GoFunctionNeeds> = {
+const functionSize: RuleDefinition<typeof FUNCTION_SIZE_NEEDS> = {
   id: 'function-size',
   analyzer: 'solid',
-  needs: { formats: ['go'], facts: ['go-functions'] },
+  needs: FUNCTION_SIZE_NEEDS,
   severity: 'high',
   message: META['function-size'].message,
   docs: META['function-size'].docs,
@@ -572,10 +576,10 @@ const functionSize: RuleDefinition<GoFunctionNeeds> = {
 
 // ── switch-size (Go) ────────────────────────────────────────────────────────
 
-const switchSize: RuleDefinition<GoSwitchNeeds> = {
+const switchSize: RuleDefinition<typeof SWITCH_SIZE_NEEDS> = {
   id: 'switch-size',
   analyzer: 'solid',
-  needs: { formats: ['go'], facts: ['go-switches'] },
+  needs: SWITCH_SIZE_NEEDS,
   severity: 'high',
   message: META['switch-size'].message,
   docs: META['switch-size'].docs,
@@ -601,10 +605,10 @@ const switchSize: RuleDefinition<GoSwitchNeeds> = {
 
 // ── liskov-substitution (Go) ────────────────────────────────────────────────
 
-const goLiskovSubstitution: RuleDefinition<GoFunctionNeeds> = {
+const goLiskovSubstitution: RuleDefinition<typeof GO_LISKOV_NEEDS> = {
   id: 'liskov-substitution',
   analyzer: 'solid',
-  needs: { formats: ['go'], facts: ['go-functions'] },
+  needs: GO_LISKOV_NEEDS,
   severity: 'severe',
   message: META['liskov-substitution'].message,
   docs: META['liskov-substitution'].docs,
@@ -628,10 +632,10 @@ const goLiskovSubstitution: RuleDefinition<GoFunctionNeeds> = {
 
 // ── solid/liskov-substitution ───────────────────────────────────────────────
 
-const liskovSubstitution: RuleDefinition<SolidNeeds> = {
+const liskovSubstitution: RuleDefinition<typeof TS_LISKOV_NEEDS> = {
   id: 'solid/liskov-substitution',
   analyzer: 'solid',
-  needs: { formats: ['typescript', 'tsx', 'javascript'], facts: ['file-symbols'] },
+  needs: TS_LISKOV_NEEDS,
   severity: 'severe',
   message: META['solid/liskov-substitution'].message,
   docs: META['solid/liskov-substitution'].docs,

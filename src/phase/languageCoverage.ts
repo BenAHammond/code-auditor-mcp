@@ -70,6 +70,7 @@ export const INAPPLICABLE_REASONS = {
   'goroutines-and-channels': 'the concept is Go concurrency (goroutines, channels, sync primitives)',
   'go-toolchain-convention': 'the concept is a gofmt/goimports/Go toolchain convention',
   'class-inheritance': 'the concept needs class inheritance (extends, overriding), which the language does not have',
+  'no-switch-statement': 'the concept is a switch statement, which the language does not have',
   'reads-non-code-files': 'the rule reads data or stylesheet files (JSON, CSS, SQL), not source in any language',
 } as const;
 
@@ -107,10 +108,17 @@ export type Inapplicable = { readonly inapplicable: InapplicableReason };
 /** A partial language the rule does not yet cover; reported as partial coverage. */
 export type Unsupported = { readonly unsupported: true };
 
+/** The concept is checked for this language by another registered rule (the
+ *  two are the same concept under two IDs, e.g. TypeScript's
+ *  `solid/liskov-substitution` and Go's `liskov-substitution`). The named rule
+ *  must exist and must `reads` this language; registry.spec.ts enforces both,
+ *  so this can never become a silent opt-out. */
+export type CoveredBy = { readonly coveredBy: string; readonly because: string };
+
 /** The position a rule takes on language `L`. */
 export type LanguageArm<L extends SourceLanguage> = L extends ParityLanguage
-  ? Reads<L> | Inapplicable
-  : Reads<L> | Inapplicable | Unsupported;
+  ? Reads<L> | Inapplicable | CoveredBy
+  : Reads<L> | Inapplicable | CoveredBy | Unsupported;
 
 /**
  * A rule's position on every source language, plus any non-code formats it
