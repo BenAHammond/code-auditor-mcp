@@ -175,3 +175,18 @@ describe('detectErrorHandlingShape — Go', () => {
     expect(detectErrorHandlingShape('{ try { a(); } catch (e) { log(e); } }')).toBe('try-catch');
   });
 });
+
+describe('detectErrorHandlingShape frees each parsed body', () => {
+  it('deletes the tree for a TypeScript and a Go body (WASM memory is never collected)', async () => {
+    const { vi } = await import('vitest');
+    const { Tree } = await import('web-tree-sitter');
+    const del = vi.spyOn(Tree.prototype, 'delete');
+    try {
+      detectErrorHandlingShape('{ try { a(); } catch (e) { b(); } }');
+      detectErrorHandlingShape('{ if err != nil { return err } }', 'go');
+      expect(del).toHaveBeenCalledTimes(2);
+    } finally {
+      del.mockRestore();
+    }
+  });
+});

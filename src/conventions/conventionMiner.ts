@@ -350,19 +350,28 @@ export function detectErrorHandlingShape(body: string | undefined | null, langua
   // AST-level detection requires the tree-sitter runtime. In a pure-DB context
   // where it is not yet initialised we cannot honestly classify the body, so
   // return null rather than fall back to a text proxy.
-  if (!isInitialized()) return null;
+  return withParsedBody('typescript', `async function __ca() ${body}`, tsErrorHandlingShape);
+}
 
-  let root: TreeSitterNode;
+/** Parse `source` with the grammar for `lang`, hand the root to `read`, and
+ *  free the tree: web-tree-sitter trees live in the WASM heap, which garbage
+ *  collection never reclaims, and this runs once per function body. Null when
+ *  the runtime is not initialised or the parse fails. */
+function withParsedBody<T>(lang: 'typescript' | 'go', source: string, read: (root: TreeSitterNode) => T | null): T | null {
+  if (!isInitialized()) return null;
+  let tree: ReturnType<ReturnType<typeof getParser>['parse']> | undefined;
   try {
-    const parser = getParser('typescript');
-    const tree = parser.parse(`async function __ca() ${body}`);
-    if (!tree) return null;
-    root = tree.rootNode;
+    tree = getParser(lang).parse(source);
+    return tree ? read(tree.rootNode) : null;
   } catch {
     return null;
+  } finally {
+    tree?.delete();
   }
-  if (!root) return null;
+}
 
+/** The TypeScript error-handling shape of a parsed body (see detectErrorHandlingShape). */
+function tsErrorHandlingShape(root: TreeSitterNode): string | null {
   const shapes = new Set<string>();
 
   const walk = (node: TreeSitterNode): void => {
@@ -406,15 +415,11 @@ export function errorHandlingLanguageOf(file: string): string {
  * Null when the body checks no error, or mixes shapes (same rule as TS).
  */
 function detectGoErrorHandlingShape(body: string): string | null {
-  if (!isInitialized()) return null;
-  let root: TreeSitterNode;
-  try {
-    const tree = getParser('go').parse(`package p\nfunc __ca() ${body}`);
-    if (!tree) return null;
-    root = tree.rootNode;
-  } catch {
-    return null;
-  }
+  return withParsedBody('go', `package p\nfunc __ca() ${body}`, goErrorHandlingShape);
+}
+
+/** The Go error-handling shape of a parsed body (see detectGoErrorHandlingShape). */
+function goErrorHandlingShape(root: TreeSitterNode): string | null {
   const shapes = new Set<string>();
   const walk = (node: TreeSitterNode): void => {
     if (node.type === 'if_statement') {
