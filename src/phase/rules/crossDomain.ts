@@ -64,7 +64,7 @@
 
 import { declareNeeds } from '../languageCoverage.js';
 import * as path from 'node:path';
-import type { RuleDefinition, Finding, AnalysisContext, SchemaUsageFact, CallGraphFact, BatchFunctionFact, HotspotFact, CoverageFact, ResolutionFact } from '../types.js';
+import type { RuleDefinition, Finding, AnalysisContext, SchemaUsageFact, CallGraphFact, BatchFunctionFact, HotspotFact, CoverageFact, ResolutionFact, ImportSpecifiersFact } from '../types.js';
 import { RULE_REGISTRY } from '../../analyzers/ruleRegistry.js';
 import { DEFAULT_VALIDATOR_PACKAGES, DEFAULT_TEST_GLOBS } from '../../config/defaults.js';
 
@@ -72,7 +72,7 @@ import { DEFAULT_VALIDATOR_PACKAGES, DEFAULT_TEST_GLOBS } from '../../config/def
  *  names the ORM-declared tables, whose access the usage extractor does not
  *  record (see `ormDeclaredTables`). */
 const CROSS_DOMAIN_NEEDS = declareNeeds({
-  typescript: { reads: ['schema-usage', 'resolution'] },
+  typescript: { reads: ['schema-usage', 'resolution', 'import-specifiers'] },
   go: { reads: ['schema-usage', 'resolution'] },
   lua: { unsupported: true },
 });
@@ -233,13 +233,30 @@ function nonFacadeTables(usages: SchemaUsageFact[]): Set<string> {
  * record, so a raw-SQL read of one is not evidence that nothing writes it.
  * Lowercased, matching how usages name tables case-insensitively.
  */
-function ormDeclaredTables(resolution: ResolutionFact | undefined): Set<string> {
-  return new Set(Object.values(resolution?.aliases ?? {}).map((t) => t.toLowerCase()));
+function ormDeclaredTables(
+  resolution: ResolutionFact | undefined,
+  imports: readonly ImportSpecifiersFact[] | undefined,
+): Set<string> {
+  // An ORM table object (`export const fileStorage = pgTable('file_storage', …)`)
+  // is used through builder calls this fact cannot classify as read or write.
+  // Only a table whose object some file imports is used that way; one nobody
+  // imports is not, so its raw-SQL lifecycle stays observable.
+  const imported = new Set<string>();
+  for (const f of imports ?? []) for (const s of f.specifiers) imported.add(s.name);
+  const tables = new Set<string>();
+  for (const [binding, table] of Object.entries(resolution?.aliases ?? {})) {
+    if (imported.has(binding)) tables.add(table.toLowerCase());
+  }
+  return tables;
 }
 
 /** The tables whose read/write lifecycle the usage fact can actually observe. */
-function lifecycleObservableTables(usages: SchemaUsageFact[], resolution: ResolutionFact | undefined): Set<string> {
-  const orm = ormDeclaredTables(resolution);
+function lifecycleObservableTables(
+  usages: SchemaUsageFact[],
+  resolution: ResolutionFact | undefined,
+  imports?: readonly ImportSpecifiersFact[],
+): Set<string> {
+  const orm = ormDeclaredTables(resolution, imports);
   return new Set([...nonFacadeTables(usages)].filter((t) => !orm.has(t.toLowerCase())));
 }
 
@@ -282,8 +299,10 @@ interface TableFinding {
 }
 
 /** Tables written (INSERT/UPDATE/DELETE) but never read (SELECT). */
-function detectWrittenNeverRead(usages: SchemaUsageFact[], resolution?: ResolutionFact): TableFinding[] {
-  const nonQb = lifecycleObservableTables(usages, resolution);
+function detectWrittenNeverRead(
+  usages: SchemaUsageFact[], resolution?: ResolutionFact, imports?: readonly ImportSpecifiersFact[],
+): TableFinding[] {
+  const nonQb = lifecycleObservableTables(usages, resolution, imports);
   const selects = selectTables(usages);
   const dataWritten = dataWrittenTables(usages);
 
@@ -317,8 +336,10 @@ function detectWrittenNeverRead(usages: SchemaUsageFact[], resolution?: Resoluti
 }
 
 /** Tables read (SELECT) but never written (INSERT/UPDATE/DELETE/CREATE). */
-function detectReadNeverWritten(usages: SchemaUsageFact[], resolution?: ResolutionFact): TableFinding[] {
-  const nonQb = lifecycleObservableTables(usages, resolution);
+function detectReadNeverWritten(
+  usages: SchemaUsageFact[], resolution?: ResolutionFact, imports?: readonly ImportSpecifiersFact[],
+): TableFinding[] {
+  const nonQb = lifecycleObservableTables(usages, resolution, imports);
   const writes = writeTables(usages);
 
   const candidates = usages
@@ -1103,7 +1124,7 @@ const writtenNeverRead: RuleDefinition<CrossDomainNeeds> = {
   thresholds: META['cross-domain/written-never-read'].thresholds,
   samples: META['cross-domain/written-never-read'].samples,
   analyze(ctx): Finding[] {
-    return withholdOnScopedRun(detectWrittenNeverRead(ctx.facts['schema-usage'], ctx.facts['resolution']), ctx, 'reader');
+    return withholdOnScopedRun(detectWrittenNeverRead(ctx.facts['schema-usage'], ctx.facts['resolution'], ctx.facts['import-specifiers']), ctx, 'reader');
   },
 };
 
@@ -1117,7 +1138,7 @@ const readNeverWritten: RuleDefinition<CrossDomainNeeds> = {
   thresholds: META['cross-domain/read-never-written'].thresholds,
   samples: META['cross-domain/read-never-written'].samples,
   analyze(ctx): Finding[] {
-    return withholdOnScopedRun(detectReadNeverWritten(ctx.facts['schema-usage'], ctx.facts['resolution']), ctx, 'writer');
+    return withholdOnScopedRun(detectReadNeverWritten(ctx.facts['schema-usage'], ctx.facts['resolution'], ctx.facts['import-specifiers']), ctx, 'writer');
   },
 };
 

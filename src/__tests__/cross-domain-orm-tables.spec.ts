@@ -19,6 +19,7 @@ const schema: InputFile = {
   path: `${ROOT}/packages/db/schema.ts`,
   content: `import { sqliteTable, text } from 'drizzle-orm/sqlite-core';
 export const monitor = sqliteTable('monitor', { id: text('id').primaryKey() });
+export const archive = sqliteTable('archive', { id: text('id').primaryKey() });
 `,
 };
 const service: InputFile = {
@@ -40,6 +41,10 @@ type Store struct{ db *sql.DB }
 
 func (s *Store) Monitor(id string) *sql.Row {
 	return s.db.QueryRow("SELECT id FROM monitor WHERE id = $1", id)
+}
+
+func (s *Store) Archived(id string) *sql.Row {
+	return s.db.QueryRow("SELECT id FROM archive WHERE id = $1", id)
 }
 
 func (s *Store) Ghost(id string) *sql.Row {
@@ -66,5 +71,10 @@ describe('cross-domain lifecycle rules and ORM-declared tables', () => {
   it('still reports a raw-SQL table nothing writes', async () => {
     const { findings } = await run();
     expect(about(findings, 'ghost_rows').map((f) => f.ruleId)).toEqual(['cross-domain/read-never-written']);
+  });
+
+  it('still reports an ORM-declared table whose object no file imports (no ORM access exists)', async () => {
+    const { findings } = await run();
+    expect(about(findings, 'archive').map((f) => f.ruleId)).toEqual(['cross-domain/read-never-written']);
   });
 });
