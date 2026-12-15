@@ -44,7 +44,8 @@ const NOT_REPORTED: ReadonlyArray<readonly [file: string, symbol: string]> = [
 ];
 
 /**
- * `// want: rule[, rule]` / `// want-not: rule[, rule]` markers in the fixture
+ * `// want: rule[, rule]` / `// want-not: rule[, rule]` markers (both may share
+ * one comment, separated by `;`) in the fixture
  * (Go's analysistest convention): a finding of each rule must / must not be
  * reported on that line. A marker alone on a comment line targets the next line.
  */
@@ -58,11 +59,16 @@ function readMarkers(root: string, dir = ''): Marker[] {
     // TypeScript mirror, and only because it read the Go side.
     if (!entry.name.endsWith('.go') && !entry.name.endsWith('.ts')) continue;
     readFileSync(path.join(root, rel), 'utf-8').split('\n').forEach((text, i) => {
-      const m = /\/\/\s*want(-not)?:\s*(.+)$/.exec(text);
-      if (!m) return;
+      // `// want: a, b; want-not: c` — clauses separated by `;`.
+      const at = text.search(/\/\/\s*want(-not)?:/);
+      if (at < 0) return;
       const line = text.trim().startsWith('//') ? i + 2 : i + 1;
-      for (const rule of m[2].split(',').map((r) => r.trim()).filter(Boolean)) {
-        out.push({ file: rel, line, rule, want: !m[1] });
+      for (const clause of text.slice(at + 2).split(';')) {
+        const m = /^\s*want(-not)?:\s*(.+)$/.exec(clause);
+        if (!m) continue;
+        for (const rule of m[2].split(',').map((r) => r.trim()).filter(Boolean)) {
+          out.push({ file: rel, line, rule, want: !m[1] });
+        }
       }
     });
   }

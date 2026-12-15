@@ -26,6 +26,7 @@
  * unconditionally, so the two booleans are gone from this config surface.
  */
 
+import { baseTypeName } from '../../languages/typeName.js';
 import { declareNeeds } from '../languageCoverage.js';
 import type {
   RuleDefinition,
@@ -260,6 +261,9 @@ const functionDocumentation: RuleDefinition<typeof SYMBOL_DOC_NEEDS> = {
     for (const s of ctx.facts['file-symbols']) {
       if (s.kind !== 'function') continue;
       const f = s as FileFunctionSymbol;
+      // A method whose type is declared in another file (Go) arrives as a
+      // function symbol carrying its className; method-documentation owns it.
+      if (f.className) continue;
       if (isExempt(f.file, cfg.exemptPatterns)) continue;
       if (f.isAnonymousOrCallback) continue;
       if (cfg.scope === 'public' && !f.isExported) continue;
@@ -404,6 +408,23 @@ const methodDocumentation: RuleDefinition<typeof SYMBOL_DOC_NEEDS> = {
           file: cls.file, line: m.line, column: m.column, symbol: `${cls.name}.${m.name}`,
         }));
       }
+    }
+    // Methods declared apart from their type (a Go method in a different file
+    // from its struct) ride on no class symbol here; judge them the same way.
+    for (const s of ctx.facts['file-symbols']) {
+      if (s.kind !== 'function') continue;
+      const f = s as FileFunctionSymbol;
+      if (!f.className) continue;
+      if (isExempt(f.file, cfg.exemptPatterns)) continue;
+      if (cfg.scope === 'public' && !f.isExported) continue;
+      if (isSubstantiveDoc(f.jsDoc || '')) continue;
+      const owner = baseTypeName(f.className);
+      out.push(finding({
+        ruleId: 'method-documentation',
+        severity: 'high',
+        message: `public method '${owner}.${f.name}' lacks a documentation comment`,
+        file: f.file, line: f.line, column: f.column, symbol: `${owner}.${f.name}`,
+      }));
     }
     return out;
   },
