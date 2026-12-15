@@ -1460,6 +1460,10 @@ export type CodeBlockFragment = {
   target?: string;
   /** Field names (object) or method names (chain), in source order. */
   names: string[];
+  /** Chains only: the chain starts at a name the file imports from a package
+   *  (`log.Ctx(ctx).Error()…`, `z.string().min()`), so its methods are that
+   *  library's API being used, not logic this codebase wrote twice. */
+  rootsAtLibrary?: boolean;
   /** Raw source text, used for the fix patch. */
   text: string;
   start: { line: number; column: number };

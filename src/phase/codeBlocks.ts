@@ -24,6 +24,7 @@ import * as crypto from 'crypto';
 import type { AST, LanguageAdapter, ASTNode } from '../languages/types.js';
 import { buildLocationIndex, locationKey } from '../languages/locationIndex.js';
 import type { AstFile, CodeBlockFact } from './types.js';
+import { buildGoImportMap } from '../languages/go/goResolution.js';
 
 // ── Normalization (re-homed verbatim; the default ignore flags are fixed) ──
 // `ignoreComments` / `ignoreWhitespace` are internal normalization knobs, not
@@ -251,6 +252,30 @@ function goAssignedStructLiteral(node: ASTNode): { target: ASTNode; body: ASTNod
   return body ? { target, body } : null;
 }
 
+/** The name a call chain starts from (`log` in `log.Ctx(ctx).Error()`), or
+ *  null when it starts from anything but a plain identifier. */
+function callChainRoot(node: ASTNode, getText: (n: ASTNode) => string): string | null {
+  let current: ASTNode | undefined = node;
+  while (current && (current.type === 'call_expression'
+    || current.type === 'member_expression' || current.type === 'selector_expression')) {
+    current = current.children?.[0];
+  }
+  return current && current.type === 'identifier' ? getText(current).trim() : null;
+}
+
+/** The names this file binds to an imported package — a Go import's package
+ *  name, or a TypeScript/JavaScript binding from a bare (non-relative)
+ *  specifier. A chain starting at one of these is that package's API. */
+function libraryBindings(ctx: BlockContext): ReadonlySet<string> {
+  if (ctx.adapter.name === 'go') return new Set(buildGoImportMap(ctx.ast, ctx.adapter).keys());
+  const names = new Set<string>();
+  for (const imp of ctx.adapter.extractImports(ctx.ast)) {
+    if (imp.source.startsWith('.') || imp.source.startsWith('/')) continue;
+    for (const s of imp.specifiers) names.add(s.alias ?? s.name);
+  }
+  return names;
+}
+
 /** Method names of a fluent call chain, in call order ([] for a bare call). */
 function callChainMethodNames(node: ASTNode, getText: (n: ASTNode) => string): string[] {
   const names: string[] = [];
@@ -284,6 +309,7 @@ function callChainMethodNames(node: ASTNode, getText: (n: ASTNode) => string): s
 function extractFragments(ctx: BlockContext): CodeBlockFact[] {
   const fragments: CodeBlockFact[] = [];
   const getText = (node: ASTNode): string => ctx.adapter.getNodeText(node, ctx.sourceCode);
+  let libraries: ReadonlySet<string> | undefined;
 
   const collectObject = (node: ASTNode, target: string): void => {
     const names = objectFieldNames(node, getText);
@@ -317,6 +343,8 @@ function extractFragments(ctx: BlockContext): CodeBlockFact[] {
       if (left && value?.type === 'object') collectObject(value, getText(left));
     } else if (node.type === 'call_expression') {
       const names = callChainMethodNames(node, getText);
+      const root = callChainRoot(node, getText);
+      libraries ??= libraryBindings(ctx);
       fragments.push({
         kind: 'fragment',
         file: ctx.ast.filePath,
@@ -324,6 +352,7 @@ function extractFragments(ctx: BlockContext): CodeBlockFact[] {
         end: node.location.end,
         fragmentKind: 'chain',
         names,
+        rootsAtLibrary: root !== null && libraries.has(root),
         text: getText(node),
       });
     }

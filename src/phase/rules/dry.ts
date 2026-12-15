@@ -600,7 +600,7 @@ function detectExpressionSimilarities(fragments: CodeBlockFragment[], cfg: DryBl
   // `{ select, from, where, orderBy }` literal that the legacy code compared.
   const eligible = fragments.filter((f) => {
     if (f.names.length < min) return false;
-    if (f.fragmentKind === 'chain' && isFluentChain(f.names)) return false;
+    if (f.fragmentKind === 'chain' && (f.rootsAtLibrary || isFluentChain(f.names))) return false;
     return true;
   });
   const deduped = dedupeShapeFragments(eligible);

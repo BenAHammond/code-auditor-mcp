@@ -4,6 +4,8 @@ package dry
 import (
 	"errors"
 	"strings"
+
+	"example.com/parity/logx"
 )
 
 // Config is a connection's settings.
@@ -111,4 +113,14 @@ func CleanSlug(input string) (string, error) { // want: dry/structural-similarit
 		return "", errors.New("slug ends with a dash")
 	}
 	return slug, nil
+}
+
+// LogLoadFailure reports a failed load through the logging library.
+func LogLoadFailure(ctx any, err error) {
+	logx.Ctx(ctx).Error().Err(err).Msg("load failed") // want-not: dry/similar-expression
+}
+
+// LogSaveFailure reports a failed save through the logging library.
+func LogSaveFailure(ctx any, err error) {
+	logx.Ctx(ctx).Error().Err(err).Msg("save failed") // want-not: dry/similar-expression
 }
