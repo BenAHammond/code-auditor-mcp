@@ -45,6 +45,21 @@ const sourceCodeMap = new WeakMap<AST, string>();
 // called across later chunks, so they form the base of the chain)
 // ---------------------------------------------------------------------------
 
+/**
+ * tree-sitter-go emits a plain function as `function_declaration` and a method
+ * (a function with a receiver) as `method_declaration`. Every "is this a
+ * function?" question in this adapter goes through this one predicate, so a
+ * method can never again be invisible to one extraction and visible to another.
+ */
+export function isGoFunctionNode(nodeType: string): boolean {
+  return nodeType === 'function_declaration' || nodeType === 'method_declaration';
+}
+
+/** The receiver's base type name: `*Store` → `Store`, `Store[T]` → `Store`. */
+export function receiverTypeName(receiverType: string): string {
+  return receiverType.replace(/^\*/, '').replace(/\[.*$/, '').trim();
+}
+
 class GoTraversalHelpers {
   // -- Tree traversal helpers ------------------------------------------------
 
@@ -80,6 +95,7 @@ class GoTraversalHelpers {
   protected extractName(node: TreeSitterNode): string | null {
     switch (node.type) {
       case 'function_declaration':
+      case 'method_declaration':
       case 'type_spec':
       case 'field_declaration':
       case 'method_elem': {
@@ -159,7 +175,7 @@ class GoTraversalHelpers {
   }
 
   protected getReturnType(node: TreeSitterNode): string | null {
-    if (node.type !== 'function_declaration') return null;
+    if (!isGoFunctionNode(node.type)) return null;
     const result = node.childForFieldName?.('result');
     if (result) return result.text.trim();
     return null;
@@ -304,7 +320,7 @@ class GoAnalysis extends GoTraversalHelpers {
     sourceCode: string
   ): FunctionInfo | null {
     const name = this.extractName(node);
-    const isMethod = node.childForFieldName?.('receiver') != null;
+    const isMethod = node.type === 'method_declaration';
     const isExported = name ? this.isExportedGo(name) : false;
     const className = isMethod ? this.getReceiverType(node) : undefined;
     const returnType = this.getReturnType(node);
@@ -359,7 +375,7 @@ class GoAnalysis extends GoTraversalHelpers {
 
     // Match methods with this receiver type
     const methods: FunctionInfo[] = allFunctions.filter(
-      (fn) => fn.className === name || fn.className === `*${name}`
+      (fn) => fn.className !== undefined && receiverTypeName(fn.className) === name
     );
 
     return {
@@ -530,7 +546,7 @@ class GoExtraction extends GoParserCore {
 
     this.walk(ast.root, (astNode) => {
       const node = getRawNode(astNode);
-      if (node.type === 'function_declaration') {
+      if (isGoFunctionNode(node.type)) {
         const fn = this.buildFunctionInfo(node, sourceCode);
         if (fn) functions.push(fn);
       }
@@ -542,7 +558,7 @@ class GoExtraction extends GoParserCore {
   extractClasses(ast: AST): ClassInfo[] {
     const classes: ClassInfo[] = [];
 
-    // Collect all function_declarations so we can match methods to structs
+    // Collect every function and method so methods can be matched to their struct
     const allFunctions = this.extractFunctions(ast);
 
     this.walk(ast.root, (astNode) => {
@@ -594,6 +610,8 @@ class GoExtraction extends GoParserCore {
     this.walk(ast.root, (astNode) => {
       const node = getRawNode(astNode);
 
+      // Package-level exports only: a method is reached through its type, so
+      // `method_declaration` is deliberately not a package export here.
       if (node.type === 'function_declaration') {
         const name = this.extractName(node);
         if (name && this.isExportedGo(name)) {
@@ -642,13 +660,12 @@ class GoPredicates extends GoExtraction {
   }
 
   isFunction(node: ASTNode): boolean {
-    return (getRawNode(node)).type === 'function_declaration';
+    return isGoFunctionNode((getRawNode(node)).type);
   }
 
   isMethod(node: ASTNode): boolean {
     const n = getRawNode(node);
-    if (n.type !== 'function_declaration') return false;
-    return n.childForFieldName?.('receiver') != null;
+    return n.type === 'method_declaration';
   }
 
   isLoop(node: ASTNode): boolean {
@@ -916,8 +933,7 @@ export class TreeSitterGoAdapter extends GoOptionalCapabilities implements Langu
     let current: ASTNode | null = node;
     while (current) {
       const t = (getRawNode(current)).type;
-      if (t === 'function_declaration' || t === 'method_declaration' ||
-          t === 'source_file') {
+      if (isGoFunctionNode(t) || t === 'source_file') {
         return current;
       }
       current = current.parent ?? null;
