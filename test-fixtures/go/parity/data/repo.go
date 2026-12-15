@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"example.com/parity/internal/pgx"
+	"example.com/parity/internal/pq"
 )
 
 // Repo wraps the database.
@@ -106,4 +107,28 @@ func (r *Repo) Filter(orgID, status, kind string) (*sql.Rows, error) {
 		where = append(where, fmt.Sprintf("kind = $%d", len(args)))
 	}
 	return r.db.Query("SELECT id FROM users WHERE "+strings.Join(where, " AND "), args...) // want-not: sql-injection-risk, dynamic-sql-construction
+}
+
+// Insert returns the constant column list through Sprintf: literal SQL.
+func (r *Repo) Insert(orgID string) *sql.Row {
+	q := fmt.Sprintf("INSERT INTO users (org_id) VALUES ($1) RETURNING %s", usersCols)
+	return r.db.QueryRow(q, orgID) // want-not: sql-injection-risk
+}
+
+// Events grows a WHERE string from numbered placeholders.
+func (r *Repo) Events(kind *string) (*sql.Rows, error) {
+	where, args, n := " WHERE 1=1", []any{}, 1
+	if kind != nil {
+		where += fmt.Sprintf(" AND kind = $%d", n)
+		args = append(args, *kind)
+		n++
+	}
+	q := fmt.Sprintf("SELECT id FROM users%s ORDER BY id", where)
+	return r.db.Query(q, args...) // want-not: sql-injection-risk
+}
+
+// DropTable quotes the identifier it interpolates.
+func (r *Repo) DropTable(name string) error {
+	_, err := r.db.Exec("DROP TABLE " + pq.QuoteIdentifier(name)) // want-not: sql-injection-risk
+	return err
 }
