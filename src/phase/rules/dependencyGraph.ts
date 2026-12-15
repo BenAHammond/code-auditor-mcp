@@ -53,7 +53,7 @@ import path from 'node:path';
 const DEPENDENCY_GRAPH_NEEDS = declareNeeds({
   typescript: { reads: ['cross-language-entities'] },
   go: { reads: ['cross-language-entities'] },
-  lua: { reads: ['cross-language-entities'] },
+  lua: { unsupported: true },
 });
 type DependencyGraphNeeds = typeof DEPENDENCY_GRAPH_NEEDS;
 

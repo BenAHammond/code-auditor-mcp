@@ -94,7 +94,7 @@ type DuplicateBlockNeeds = typeof DUPLICATE_BLOCK_NEEDS;
 const CODE_BLOCK_NEEDS = declareNeeds({
   typescript: { reads: ['code-block'] },
   go: { reads: ['code-block'] },
-  lua: { reads: ['code-block'] },
+  lua: { unsupported: true },
 });
 type CodeBlockNeeds = typeof CODE_BLOCK_NEEDS;
 

@@ -1037,6 +1037,11 @@ class TsPredicatesOptional extends TsPublicApi {
     );
   }
 
+  isStringLiteral(node: ASTNode): boolean {
+    const t = getRawNode(node).type;
+    return t === 'string' || t === 'template_string';
+  }
+
   isVariableDeclaration(node: ASTNode): boolean {
     const type = (getRawNode(node)).type;
     return (

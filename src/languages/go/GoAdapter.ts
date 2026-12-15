@@ -673,6 +673,11 @@ class GoPredicates extends GoExtraction {
     return (getRawNode(node)).type === 'for_statement';
   }
 
+  isStringLiteral(node: ASTNode): boolean {
+    const t = getRawNode(node).type;
+    return t === 'interpreted_string_literal' || t === 'raw_string_literal';
+  }
+
   isVariableDeclaration(node: ASTNode): boolean {
     const t = (getRawNode(node)).type;
     return (

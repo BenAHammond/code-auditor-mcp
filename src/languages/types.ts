@@ -237,6 +237,10 @@ export interface NodePredicates {
   isMethod(node: ASTNode): boolean;
   isLoop(node: ASTNode): boolean;
   isVariableDeclaration(node: ASTNode): boolean;
+  /** A string literal in this grammar (TypeScript `string`/`template_string`,
+   *  Go `interpreted_string_literal`/`raw_string_literal`, Lua `string`).
+   *  Required, so every fact built on string literals reads every language. */
+  isStringLiteral(node: ASTNode): boolean;
 }
 
 /**

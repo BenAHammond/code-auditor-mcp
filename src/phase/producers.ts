@@ -291,6 +291,7 @@ export const PRODUCERS = {
     typescript: fileProducer('query-site-candidates', 'typescript', querySiteCandidatesProcess, countOracle(countQuerySites, measuredQuerySites)),
     tsx: fileProducer('query-site-candidates', 'tsx', querySiteCandidatesProcess, countOracle(countQuerySites, measuredQuerySites)),
     javascript: fileProducer('query-site-candidates', 'javascript', querySiteCandidatesProcess, countOracle(countQuerySites, measuredQuerySites)),
+    go: fileProducer('query-site-candidates', 'go', querySiteCandidatesProcess, countOracle(countQuerySites, measuredQuerySites)),
   },
   'imports': {
     typescript: fileProducer('imports', 'typescript', importsProcess, countOracle(countImports)),
@@ -322,8 +323,7 @@ export const PRODUCERS = {
     typescript: fileProducer('string-literals', 'typescript', stringLiteralsProcess, countOracle(countStringLiterals)),
     tsx: fileProducer('string-literals', 'tsx', stringLiteralsProcess, countOracle(countStringLiterals)),
     javascript: fileProducer('string-literals', 'javascript', stringLiteralsProcess, countOracle(countStringLiterals)),
-    // Read only by the Lua arm of `duplicate-string-literal`; `hardcoded-connection`
-    // does not declare `lua` and skips these.
+    go: fileProducer('string-literals', 'go', stringLiteralsProcess, countOracle(countStringLiterals)),
     lua: fileProducer('string-literals', 'lua', luaStringLiteralsProcess, countOracle(countStringLiterals)),
   },
   'secret-candidates': {
@@ -358,6 +358,7 @@ export const PRODUCERS = {
     typescript: fileProducer('schema-usage-candidates', 'typescript', schemaUsageCandidatesProcess, countOracle(countSchemaUsage, measuredSchemaUsageCandidates)),
     tsx: fileProducer('schema-usage-candidates', 'tsx', schemaUsageCandidatesProcess, countOracle(countSchemaUsage, measuredSchemaUsageCandidates)),
     javascript: fileProducer('schema-usage-candidates', 'javascript', schemaUsageCandidatesProcess, countOracle(countSchemaUsage, measuredSchemaUsageCandidates)),
+    go: fileProducer('schema-usage-candidates', 'go', schemaUsageCandidatesProcess, countOracle(countSchemaUsage, measuredSchemaUsageCandidates)),
   },
   // `schema-objects` — ORM `const <id> = pgTable('name', …)` bindings, the
   // identifier → SQL-name half of the known-table catalog's alias map. Text-only
@@ -408,6 +409,7 @@ export const PRODUCERS = {
     typescript: fileProducer('loop-query-candidates', 'typescript', loopQueryCandidatesProcess, countOracle(countLoopQueries)),
     tsx: fileProducer('loop-query-candidates', 'tsx', loopQueryCandidatesProcess, countOracle(countLoopQueries)),
     javascript: fileProducer('loop-query-candidates', 'javascript', loopQueryCandidatesProcess, countOracle(countLoopQueries)),
+    go: fileProducer('loop-query-candidates', 'go', loopQueryCandidatesProcess, countOracle(countLoopQueries)),
   },
   'dynamic-sql': {
     typescript: fileProducer('dynamic-sql', 'typescript', dynamicSqlProcess, countOracle(countDynamicSql)),
@@ -423,11 +425,13 @@ export const PRODUCERS = {
     typescript: fileProducer('file-header', 'typescript', fileHeaderProcess, SINGLE_OBJECT),
     tsx: fileProducer('file-header', 'tsx', fileHeaderProcess, SINGLE_OBJECT),
     javascript: fileProducer('file-header', 'javascript', fileHeaderProcess, SINGLE_OBJECT),
+    go: fileProducer('file-header', 'go', fileHeaderProcess, SINGLE_OBJECT),
   },
   'code-block': {
     typescript: fileProducer('code-block', 'typescript', codeBlockProcess, countOracle(countCodeBlocks)),
     tsx: fileProducer('code-block', 'tsx', codeBlockProcess, countOracle(countCodeBlocks)),
     javascript: fileProducer('code-block', 'javascript', codeBlockProcess, countOracle(countCodeBlocks)),
+    go: fileProducer('code-block', 'go', codeBlockProcess, countOracle(countCodeBlocks)),
     // Read only by the Lua arm of `dry/duplicate`; the structural/expression rules
     // and the clone-pair seed do not declare `lua` and skip these.
     lua: fileProducer('code-block', 'lua', luaCodeBlockProcess, countOracle(countLuaCodeBlocks)),
@@ -994,6 +998,10 @@ export const CORPUS_PRODUCERS = {
     id: 'query-sites',
     produces: 'query-sites',
     needs: ['query-site-candidates', 'within-file-provenance', 'receiver-provenance', 'receiver-activity'],
+    // receiver-activity carries TypeScript's receiver bindings (`this.db`
+    // heritage, TS binding scopes); Go binds receivers in receiver-provenance
+    // through go-package-bindings, so it has no half here.
+    languageInputs: { typescript: ['receiver-activity'], go: [] },
     process(facts, ctx): QuerySiteFact[] {
       return classifyQuerySites(
         facts['query-site-candidates'],
@@ -1020,6 +1028,10 @@ export const CORPUS_PRODUCERS = {
     id: 'schema-usage',
     produces: 'schema-usage',
     needs: ['schema-usage-candidates', 'within-file-provenance', 'receiver-provenance', 'receiver-activity'],
+    // receiver-activity carries TypeScript's receiver bindings (`this.db`
+    // heritage, TS binding scopes); Go binds receivers in receiver-provenance
+    // through go-package-bindings, so it has no half here.
+    languageInputs: { typescript: ['receiver-activity'], go: [] },
     process(facts, ctx): SchemaUsageFact[] {
       return classifySchemaUsage(facts['schema-usage-candidates'], {
         withinFacts: facts['within-file-provenance'],
@@ -1050,6 +1062,10 @@ export const CORPUS_PRODUCERS = {
     id: 'data-access-calls',
     produces: 'data-access-calls',
     needs: ['data-access-calls-candidates', 'within-file-provenance', 'receiver-provenance', 'receiver-activity'],
+    // receiver-activity carries TypeScript's receiver bindings (`this.db`
+    // heritage, TS binding scopes); Go binds receivers in receiver-provenance
+    // through go-package-bindings, so it has no half here.
+    languageInputs: { typescript: ['receiver-activity'], go: [] },
     process(facts, ctx): ResolvedQuery[] {
       return classifyDataAccessCalls(facts['data-access-calls-candidates'], {
         withinFacts: facts['within-file-provenance'],
@@ -1076,6 +1092,10 @@ export const CORPUS_PRODUCERS = {
     id: 'loop-queries',
     produces: 'loop-queries',
     needs: ['loop-query-candidates', 'within-file-provenance', 'receiver-provenance', 'receiver-activity'],
+    // receiver-activity carries TypeScript's receiver bindings (`this.db`
+    // heritage, TS binding scopes); Go binds receivers in receiver-provenance
+    // through go-package-bindings, so it has no half here.
+    languageInputs: { typescript: ['receiver-activity'], go: [] },
     process(facts, ctx): LoopQueryFact[] {
       return classifyLoopQueries(facts['loop-query-candidates'], {
         withinFacts: facts['within-file-provenance'],

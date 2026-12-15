@@ -517,6 +517,10 @@ export class JsonAdapter implements LanguageAdapter {
    * @param _node The (unused) node.
    * @returns Always false.
    */
+  isStringLiteral(node: ASTNode): boolean {
+    return node.type === 'string';
+  }
+
   isVariableDeclaration(_node: ASTNode): boolean { return false; }
 
   // -- Advanced -------------------------------------------------------------

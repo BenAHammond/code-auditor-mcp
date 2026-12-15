@@ -242,6 +242,10 @@ export class TreeSitterLuaAdapter implements LanguageAdapter {
   }
 
   /** @param node - A node. @returns True for a `local` variable declaration. */
+  isStringLiteral(node: ASTNode): boolean {
+    return getRawNode(node).type === 'string';
+  }
+
   isVariableDeclaration(node: ASTNode): boolean {
     return node.type === 'variable_declaration';
   }

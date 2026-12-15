@@ -94,6 +94,15 @@ export function oracleShortfall(
 
 /** Count nodes whose type is in `types` off the raw tree. The "dumb" half of the
  *  oracle pair: a raw node-type count over the same AST the producer walks. */
+/** Call expressions plus string literals (the adapter decides what a string
+ *  literal is in each grammar). */
+function countCallsAndStrings(file: ParsedFile): number {
+  const astFile = file as AstFile;
+  return astFile.adapter.findNodes(astFile.ast, {
+    custom: (n) => n.type === 'call_expression' || astFile.adapter.isStringLiteral(n),
+  }).length;
+}
+
 function countNodeTypes(types: readonly string[]): (file: ParsedFile) => number {
   return (file) => {
     const astFile = file as AstFile;
@@ -275,7 +284,10 @@ export const countFunctionIndex = countNodeTypes(['function_declaration', 'arrow
 
 /** string-literals — count `string` + `template_string` nodes; the producer
  *  emits one literal per node, so this is exact, not merely an upper bound. */
-export const countStringLiterals = countNodeTypes(['string', 'template_string']);
+export const countStringLiterals = (file: ParsedFile): number => {
+  const astFile = file as AstFile;
+  return astFile.adapter.findNodes(astFile.ast, { custom: (n) => astFile.adapter.isStringLiteral(n) }).length;
+};
 
 /** cross-language-entities — count the entity-declaring node types the
  *  cross-language extractor projects: TS/JS function/method/arrow/interface, and
@@ -295,6 +307,10 @@ export const countCrossLanguageEntities = countNodeTypes([
  *  declarator/assignment value are a residual. */
 export const countCodeBlocks = countNodeTypes([
   'function_declaration',
+  'method_declaration', // Go
+  'expression_switch_statement', // Go
+  'type_switch_statement', // Go
+  'select_statement', // Go
   'generator_function_declaration',
   'function_expression',
   'arrow_function',
@@ -500,7 +516,7 @@ export function countCssDeclarations(file: ParsedFile): number {
  *  credential position) holds ≥1 string literal, so the string-node count
  *  upper-bounds the candidate count. Residual = string literals outside a
  *  credential position (the majority of a file's strings). */
-export const countSecretCandidates = countNodeTypes(['string', 'template_string']);
+export const countSecretCandidates = countStringLiterals;
 
 /** security-candidates — count `call_expression` + `template_string` nodes.
  *  Every candidate is either a call (command-injection / dynamic-require) or a
@@ -568,7 +584,7 @@ export function countQuerySites(file: ParsedFile): number {
  *  Every table reference is carried in a string literal, a tagged template, or a
  *  call, so this upper-bounds the reference count. Residual = strings/calls/
  *  templates that name no table reference (the bulk of the file). */
-export const countSchemaUsage = countNodeTypes(['call_expression', 'string', 'template_string']);
+export const countSchemaUsage = countCallsAndStrings;
 
 // ── Measured helpers (aggregate producers) ────────────────────────────────────
 // A producer that emits at most one fragment per file must compare the count of

@@ -248,6 +248,10 @@ class CssLanguageSupport extends CssAstSupport {
     return false;
   }
 
+  isStringLiteral(node: ASTNode): boolean {
+    return node.type === 'string_value';
+  }
+
   isVariableDeclaration(_node: ASTNode): boolean {
     return false;
   }

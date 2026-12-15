@@ -115,6 +115,8 @@ function isSignificantBlockType(type: string): boolean {
   const blockTypes = new Set([
     'if_statement', 'for_statement', 'for_in_statement',
     'while_statement', 'do_statement', 'switch_statement', 'try_statement',
+    // Go's switch forms and select
+    'expression_switch_statement', 'type_switch_statement', 'select_statement',
   ]);
   return blockTypes.has(type);
 }

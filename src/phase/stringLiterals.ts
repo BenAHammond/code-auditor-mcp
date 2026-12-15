@@ -29,7 +29,7 @@ import { isAssertedExpectation } from '../analyzers/universal/assertionExpectati
  */
 export function extractStringLiterals(file: AstFile): StringLiteralFact[] {
   const nodes = file.adapter.findNodes(file.ast, {
-    custom: (node) => node.type === 'string' || node.type === 'template_string',
+    custom: (node) => file.adapter.isStringLiteral(node),
   });
   return nodes.map((node) => {
     // A `string` node whose parent is a `jsx_attribute` is a markup attribute
