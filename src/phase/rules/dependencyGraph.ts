@@ -35,7 +35,7 @@
 
 import { declareNeeds } from '../languageCoverage.js';
 import type { RuleDefinition, Finding, Entity } from '../types.js';
-import type { Severity } from '../../types.js';
+import type { Resolution } from '../../types.js';
 import { RULE_REGISTRY } from '../../analyzers/ruleRegistry.js';
 import {
   DependencyGraphBuilder,
@@ -109,10 +109,25 @@ function withLuaModuleNames(entities: Entity[], projectRoot: string): Entity[] {
 const META = RULE_REGISTRY;
 
 /** The suggestion severity map, verbatim from the reducer's HEALTH_SEVERITY. */
-const SUGGESTION_SEVERITY: Record<DependencySuggestion['type'], Severity> = {
-  'break-cycles': 'severe',
-  'reduce-coupling': 'high',
-  'review-orphans': 'severe',
+/**
+ * The remedy each graph issue carries as its finding's `resolution`. These were
+ * once three separate "suggestion" rules (break-cycles, reduce-coupling,
+ * review-orphans) anchored at no file or line, so the hook-contract guard
+ * dropped every one of them; the advice belongs on the finding it advises on.
+ */
+const ISSUE_REMEDY: Record<DependencyIssue['type'], Resolution> = {
+  'circular-dependency': {
+    action: 'break-cycle',
+    summary: 'Break the cycle: move the shared piece both sides need into its own module, or invert one edge behind an interface the other side owns.',
+  },
+  'tight-coupling': {
+    action: 'reduce-coupling',
+    summary: 'Reduce the coupling between these modules: extract the interface one side calls through, and depend on that instead of the other module directly.',
+  },
+  'orphaned-nodes': {
+    action: 'remove-or-wire',
+    summary: 'Nothing calls or references this: delete it if it is dead, or wire it to the caller that should use it.',
+  },
 };
 
 /**
@@ -237,31 +252,10 @@ async function issueToFindings(
       message: issue.description,
       file: a?.file ?? '(unknown)',
       line: a?.startLine ?? 0,
+      resolution: { ...ISSUE_REMEDY[type], ...(a?.name ? { symbols: [a.name] } : {}) },
       // §7 — anchor the cycle/tight-coupling finding to the resolvable node that
       // located it, so two issues in one file do not collapse to one fingerprint.
       symbol: a?.name,
-    });
-  }
-  return out;
-}
-
-/** Read one suggestion type and emit its finding. */
-async function suggestionToFindings(
-  entities: Entity[],
-  type: DependencySuggestion['type'],
-  id: string,
-  projectRoot = '',
-): Promise<Finding[]> {
-  const { suggestions } = await computeGraph(entities, projectRoot);
-  const out: Finding[] = [];
-  for (const s of suggestions) {
-    if (s.type !== type) continue;
-    out.push({
-      ruleId: id,
-      severity: SUGGESTION_SEVERITY[type],
-      message: s.description,
-      file: '(multiple)',
-      line: 0,
     });
   }
   return out;
@@ -326,6 +320,7 @@ const orphanedNodes: RuleDefinition<DependencyGraphNeeds> = {
           file: orphan.file,
           line: orphan.startLine,
           symbol: orphan.name,
+          resolution: { ...ISSUE_REMEDY['orphaned-nodes'], symbols: [orphan.name] },
         });
       }
     }
@@ -333,60 +328,9 @@ const orphanedNodes: RuleDefinition<DependencyGraphNeeds> = {
   },
 };
 
-// ── break-cycles ─────────────────────────────────────────────────────────────
-
-const breakCycles: RuleDefinition<CycleNeeds> = {
-  id: 'break-cycles',
-  analyzer: 'dependency-graph',
-  needs: CYCLE_NEEDS,
-  severity: 'severe',
-  message: META['break-cycles'].message,
-  docs: META['break-cycles'].docs,
-  thresholds: META['break-cycles'].thresholds,
-  samples: META['break-cycles'].samples,
-  async analyze(ctx): Promise<Finding[]> {
-    return suggestionToFindings(ctx.facts['cross-language-entities'], 'break-cycles', 'break-cycles', ctx.projectRoot ?? '');
-  },
-};
-
-// ── reduce-coupling ──────────────────────────────────────────────────────────
-
-const reduceCoupling: RuleDefinition<DependencyGraphNeeds> = {
-  id: 'reduce-coupling',
-  analyzer: 'dependency-graph',
-  needs: DEPENDENCY_GRAPH_NEEDS,
-  severity: 'high',
-  message: META['reduce-coupling'].message,
-  docs: META['reduce-coupling'].docs,
-  thresholds: META['reduce-coupling'].thresholds,
-  samples: META['reduce-coupling'].samples,
-  async analyze(ctx): Promise<Finding[]> {
-    return suggestionToFindings(ctx.facts['cross-language-entities'], 'reduce-coupling', 'reduce-coupling');
-  },
-};
-
-// ── review-orphans ───────────────────────────────────────────────────────────
-
-const reviewOrphans: RuleDefinition<DependencyGraphNeeds> = {
-  id: 'review-orphans',
-  analyzer: 'dependency-graph',
-  needs: DEPENDENCY_GRAPH_NEEDS,
-  severity: 'severe',
-  message: META['review-orphans'].message,
-  docs: META['review-orphans'].docs,
-  thresholds: META['review-orphans'].thresholds,
-  samples: META['review-orphans'].samples,
-  async analyze(ctx): Promise<Finding[]> {
-    return suggestionToFindings(ctx.facts['cross-language-entities'], 'review-orphans', 'review-orphans');
-  },
-};
-
 /** The six dependency-graph rules this slice migrates, in registry order. */
 export const dependencyGraphRules: readonly (RuleDefinition<DependencyGraphNeeds> | RuleDefinition<CycleNeeds>)[] = [
   circularDependency,
-  breakCycles,
   tightCoupling,
-  reduceCoupling,
   orphanedNodes,
-  reviewOrphans,
 ];

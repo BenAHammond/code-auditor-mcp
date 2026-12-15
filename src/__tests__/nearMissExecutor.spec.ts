@@ -413,14 +413,11 @@ const LIVENESS_POINTERS: Record<string, string> = {
   'missing-field': 'cross-language/missingField.spec.ts — required value-type field absent fires',
   'extra-field': 'cross-language/SchemaValidator.spec.ts — extra field fires',
 
-  // ── dependency-graph (7) ───────────────────────────────────────────────────
+  // ── dependency-graph (4) ───────────────────────────────────────────────────
   'circular-dependency': 'DependencyGraphBuilder.spec.ts — renders a 2-cycle path',
   'tight-coupling': 'DependencyGraphBuilder.spec.ts — flags two clusters whose mutual edges dominate',
   'orphaned-nodes': 'DependencyGraphBuilder.spec.ts + pipelineAdapters.reachability.spec.ts — flags a private unreferenced node',
   'unreferenced-module': 'pipelineAdapters.reachability.spec.ts — flags an exported-but-unimported file',
-  'break-cycles': 'spec68-dependency-graph-parity.spec.ts — the modA ⇄ modB cycle fires the advisory suggestion',
-  'reduce-coupling': 'spec68-dependency-graph-parity.spec.ts — the modA ⇄ modB boundary fires the advisory suggestion',
-  'review-orphans': 'spec68-dependency-graph-parity.spec.ts — the dead orphan function fires the advisory suggestion',
 
   // ── styles (9) ─────────────────────────────────────────────────────────────
   'styles/value-drift': 'UniversalStylesAnalyzer.spec.ts — Detector 1 flags a rare color among a dominant cluster',

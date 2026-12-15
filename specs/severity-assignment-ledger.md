@@ -235,12 +235,12 @@ finding, same level.
 | Rule | Current (effective) | New level | Reason | Disagrees |
 |---|---|---|---|---|
 | `circular-dependency` | warning | severe | A module cycle breaks initialization order — it surfaces (anchored). | no |
-| `break-cycles` | warning | severe | The action form of `circular-dependency`; same finding. | no |
 | `tight-coupling` | warning | high | Tight coupling is design debt that has not bitten. | yes |
-| `reduce-coupling` | warning | high | The action form of `tight-coupling`; same finding. | yes |
 | `orphaned-nodes` | suggestion | severe | A node nothing connects to is dead code — same class as `unreferenced-module`. | yes |
-| `review-orphans` | suggestion | severe | The action form of `orphaned-nodes`; same finding. | yes |
 | `unreferenced-module` | warning | severe | A module nothing imports is dead code — anchored severe. | no |
+
+> Retired (feat/language-parity): `break-cycles`, `reduce-coupling` and `review-orphans` — each was the action form of the row above it, emitted unanchored (file `(multiple)`, line 0), so the hook-contract guard dropped every finding. Their remedy is now the parent finding's `resolution`; the IDs are tombstones in `src/ruleAliases.ts`.
+
 
 ---
 

@@ -77,7 +77,7 @@ describe('circular-dependency over Lua modules', () => {
     expect(cycles[0].message).toMatch(/Value\.lua/);
     expect(cycles[0].message).not.toMatch(/Method\.lua/);
     expect(cycles[0].file.startsWith('/p/')).toBe(true);
-    expect(await run('break-cycles', entities)).toHaveLength(1);
+    expect(cycles[0].resolution?.action).toBe('break-cycle');
   });
 
   it('a require cycle is a cycle', async () => {
@@ -97,7 +97,7 @@ describe('circular-dependency over Lua modules', () => {
       '/p/a.lua': 'local b = require("lib.b")\nreturn b\n',
       '/p/lib/b.lua': 'return {}\n',
     });
-    for (const id of ['circular-dependency', 'break-cycles', 'orphaned-nodes', 'review-orphans', 'tight-coupling', 'reduce-coupling']) {
+    for (const id of ['circular-dependency', 'orphaned-nodes', 'tight-coupling']) {
       expect(await run(id, entities), id).toEqual([]);
     }
   });
@@ -106,11 +106,8 @@ describe('circular-dependency over Lua modules', () => {
     const declares = Object.fromEntries(dependencyGraphRules.map((r) => [r.id, (r.needs.formats as readonly string[]).includes('lua')]));
     expect(declares).toEqual({
       'circular-dependency': true,
-      'break-cycles': true,
       'tight-coupling': false,
-      'reduce-coupling': false,
       'orphaned-nodes': false,
-      'review-orphans': false,
     });
   });
 });

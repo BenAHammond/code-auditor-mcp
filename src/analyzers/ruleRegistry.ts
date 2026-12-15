@@ -1368,21 +1368,6 @@ export const RULE_REGISTRY: Record<string, Readonly<RuleRegistryEntry>> = {
       ],
     },
   },
-  'break-cycles': {
-    input: ['cross-language-entities'],
-    resolvable: false,
-    message: 'Break dependency cycle: {cycle}.',
-    docs: 'break-cycles',
-    thresholds: [],
-    samples: {
-      valid: [
-        { code: '// a.ts -> b.ts -> c.ts (no back edge)', nearMiss: true },
-      ],
-      invalid: [
-        { code: '// a.ts -> b.ts -> a.ts' },
-      ],
-    },
-  },
   'tight-coupling': {
     input: ['cross-language-entities'],
     resolvable: false,
@@ -1399,21 +1384,6 @@ export const RULE_REGISTRY: Record<string, Readonly<RuleRegistryEntry>> = {
       ],
     },
   },
-  'reduce-coupling': {
-    input: ['cross-language-entities'],
-    resolvable: false,
-    message: 'Reduce coupling between {a} and {b}.',
-    docs: 'reduce-coupling',
-    thresholds: [],
-    samples: {
-      valid: [
-        { code: 'import { f } from "./u";', nearMiss: true },
-      ],
-      invalid: [
-        { code: 'import { a, b, c, d, e, f, g, h } from "./u";' },
-      ],
-    },
-  },
   'orphaned-nodes': {
     input: ['cross-language-entities'],
     resolvable: false,
@@ -1426,21 +1396,6 @@ export const RULE_REGISTRY: Record<string, Readonly<RuleRegistryEntry>> = {
       ],
       invalid: [
         { code: 'export function neverImported() {}' },
-      ],
-    },
-  },
-  'review-orphans': {
-    input: ['cross-language-entities'],
-    resolvable: false,
-    message: 'Review orphaned nodes: {nodes}.',
-    docs: 'review-orphans',
-    thresholds: [],
-    samples: {
-      valid: [
-        { code: '// all exports are imported elsewhere', nearMiss: true },
-      ],
-      invalid: [
-        { code: 'export const dead = 1;' },
       ],
     },
   },

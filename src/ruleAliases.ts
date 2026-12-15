@@ -47,6 +47,22 @@ export const RULE_ALIASES: Record<string, RuleAlias> = {
     reason:
       'Renamed to table-naming-convention to disambiguate the schema table-naming check from conventions/naming.',
   },
+  // Tombstones: the dependency-graph "suggestion" rules. Each emitted at no
+  // file and line 0, so the hook-contract guard dropped every finding — none
+  // ever reached a report or baseline. Their remedy text now rides on the
+  // parent finding's `resolution`.
+  'break-cycles': {
+    to: null,
+    reason: 'Removed — never reported (unanchored). The remedy is the resolution of circular-dependency.',
+  },
+  'reduce-coupling': {
+    to: null,
+    reason: 'Removed — never reported (unanchored). The remedy is the resolution of tight-coupling.',
+  },
+  'review-orphans': {
+    to: null,
+    reason: 'Removed — never reported (unanchored). The remedy is the resolution of orphaned-nodes.',
+  },
   // Tombstone: direct-sql — genuine removal, no replacement.
   'direct-sql': {
     to: null,
