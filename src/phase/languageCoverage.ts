@@ -223,6 +223,30 @@ export function readingLanguages(languages: LanguageCoverage): SourceLanguage[] 
   return (Object.keys(LANGUAGE_FORMATS) as SourceLanguage[]).filter((l) => isReads(languages[l]));
 }
 
+/** One reading arm of a rule: the formats it covers and the facts it reads there. */
+export interface ReadingArm {
+  readonly formats: readonly Format[];
+  readonly reads: readonly FactKind[];
+}
+
+/**
+ * Every arm a rule reads through — one per language with a `reads` arm, plus
+ * `nonCode` — each with its own facts. A rule's `needs.facts` is the union of
+ * these; whether it can run on a format is decided by that format's arm alone.
+ *
+ * @param languages The rule's per-language coverage.
+ * @returns The reading arms, languages first.
+ */
+export function readingArms(languages: LanguageCoverageShape): ReadingArm[] {
+  const arms: ReadingArm[] = [];
+  for (const lang of Object.keys(LANGUAGE_FORMATS) as SourceLanguage[]) {
+    const arm = languages[lang];
+    if (isReads(arm)) arms.push({ formats: LANGUAGE_FORMATS[lang], reads: arm.reads });
+  }
+  if (languages.nonCode) arms.push({ formats: languages.nonCode.formats, reads: languages.nonCode.reads });
+  return arms;
+}
+
 /**
  * The source language a format belongs to.
  *

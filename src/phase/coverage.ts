@@ -37,6 +37,7 @@
 
 import { PRODUCERS, CORPUS_PRODUCERS } from './producers.js';
 import { coverageFormatFor } from './runner.js';
+import { readingArms } from './languageCoverage.js';
 import type { FactKind, Format, Finding, RuleDefinition } from './types.js';
 import type { RuleCoverage } from '../types.js';
 
@@ -116,19 +117,35 @@ export function deriveCoverage(input: CoverageInput): RuleCoverage[] {
       } as RuleCoverage;
     }
 
-    const facts = rule.needs.facts as readonly FactKind[];
-    const unservable = facts.filter((fact: FactKind) => !servable(fact, presentDeclared));
-    if (unservable.length > 0) {
+    // Servability is per reading arm: a rule runs on a present format when that
+    // format's arm can be served — `import-specifiers` in the TypeScript arm
+    // does not stop the Go arm running on a Go-only tree.
+    // A needs object built without per-language arms (a hand-assembled rule)
+    // is one arm over all its formats and facts.
+    const arms = rule.needs.languages
+      ? readingArms(rule.needs.languages)
+      : [{ formats: declared, reads: rule.needs.facts as readonly FactKind[] }];
+    const presentArms = arms
+      .map((arm) => ({ reads: arm.reads, present: arm.formats.filter((f) => input.presentFormats.has(f)) }))
+      .filter((arm) => arm.present.length > 0);
+    const blocked = presentArms.map((arm) => ({
+      present: arm.present,
+      unservable: arm.reads.filter((fact) => !servable(fact, arm.present)),
+    }));
+    if (blocked.length > 0 && blocked.every((arm) => arm.unservable.length > 0)) {
       return {
         ruleId: rule.id,
         analyzer: group,
         state: 'cannot-fire',
         count: 0,
-        reason: `fact(s) ${unservable.join(', ')} have no producer for declared format(s) ${presentDeclared.join(', ')}`,
+        reason: blocked
+          .map((arm) => `fact(s) ${arm.unservable.join(', ')} have no producer for declared format(s) ${arm.present.join(', ')}`)
+          .join('; '),
       } as RuleCoverage;
     }
 
-    for (const fact of facts) {
+    const facts = presentArms.flatMap((arm) => arm.reads);
+    for (const fact of new Set(facts)) {
       const files = input.incompleteFacts?.get(fact);
       if (files && files.size > 0) {
         return {

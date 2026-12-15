@@ -275,7 +275,7 @@ async function discoverAuditFiles(
     message: `Discovering files... (scope: ${scopeResultType})`
   });
 
-  const { files, skippedExtensions, changedScopeNoBaseline, generatedExcluded } = await resolveDiscoveryScope(mergedOptions, scope, fileAccounting);
+  const { files, skippedExtensions, changedScopeNoBaseline, generatedFiles } = await resolveDiscoveryScope(mergedOptions, scope, fileAccounting);
 
   throwIfAborted(mergedOptions.abortSignal);
 
@@ -310,7 +310,7 @@ async function discoverAuditFiles(
     isScoped,
     scopeResultType,
     changedScopeNoBaseline,
-    generatedExcluded,
+    generatedFiles,
   };
 }
 
@@ -328,11 +328,12 @@ async function resolveDiscoveryScope(
   files: string[];
   skippedExtensions: Array<{ ext: string; count: number }> | undefined;
   changedScopeNoBaseline: boolean;
-  /** Files left out because their header declares them generated. */
-  generatedExcluded: string[];
+  /** Files whose header declares them generated: read as context, their
+   *  findings not reported (`excludeGenerated`). */
+  generatedFiles: string[];
 }> {
   let files: string[];
-  let generatedExcluded: string[] = [];
+  let generatedFiles: string[] = [];
   // True when a bare `changed` scope found no baseline in the index to diff
   // against (an empty `functions` table). That is "the diff cannot be computed",
   // not "nothing changed" — surfaced as a diagnostic so the run never reports a
@@ -404,18 +405,15 @@ async function resolveDiscoveryScope(
     skippedExtensions = discovered.skippedExtensions;
   }
 
-  // Generated files (header `// Code generated … DO NOT EDIT.`) are left out
-  // of every scope unless `excludeGenerated: false`; accounting names each.
+  // Generated files (header `// Code generated … DO NOT EDIT.`) stay in the
+  // run as context — a generated `wire_gen.go` imports every provider package,
+  // sqlc's `db.go` declares the DB handle hand-written queries use — but with
+  // `excludeGenerated` on (the default) their own findings are not reported.
   if (mergedOptions.excludeGenerated !== false && files.length > 0) {
-    const { source, generated } = await partitionGenerated(files);
-    for (const f of generated) {
-      fileAccounting.recordDropped('generated', f, { reason: 'header declares the file generated (excludeGenerated)' });
-    }
-    files = source;
-    generatedExcluded = generated;
+    generatedFiles = (await partitionGenerated(files)).generated;
   }
 
-  return { files, skippedExtensions, changedScopeNoBaseline, generatedExcluded };
+  return { files, skippedExtensions, changedScopeNoBaseline, generatedFiles };
 }
 
 /**
@@ -1308,6 +1306,8 @@ async function runPipelineStage(inputs: {
   root: string;
   files: string[];
   corpusFiles: string[];
+  /** Files read as context whose findings are not reported (excludeGenerated). */
+  generatedFiles: readonly string[];
   isScoped: boolean;
   fileAccounting: FileAccounting;
   styleConsumedFiles: string[];
@@ -1316,7 +1316,7 @@ async function runPipelineStage(inputs: {
   provenanceTiming: { totalMs: number };
 }): Promise<PipelineRunResult> {
   const {
-    mergedOptions, root, files, corpusFiles, isScoped, fileAccounting,
+    mergedOptions, root, files, corpusFiles, generatedFiles, isScoped, fileAccounting,
     styleConsumedFiles, styleContributingFiles, analyzers, provenanceTiming,
   } = inputs;
 
@@ -1397,6 +1397,15 @@ async function runPipelineStage(inputs: {
         mergedOptions, root, files, isScoped, pipelineAnalyzerConfig, analyzerResults, pipelineIndexHandle,
       });
       phaseFindings = split.phaseFindings;
+      // A generated file's findings are not reported; dropped here, before
+      // coverage is derived, so a rule that fired only there reads `clean`.
+      if (generatedFiles.length > 0) {
+        const generated = new Set(generatedFiles);
+        phaseFindings = phaseFindings.filter((f) => !generated.has(f.file));
+        for (const ar of Object.values(analyzerResults)) {
+          if (ar.violations?.length) ar.violations = ar.violations.filter((v) => !generated.has(v.file));
+        }
+      }
       phaseIncompleteFacts = split.phaseIncompleteFacts;
       phaseReachability = split.phaseReachability;
       receiverDiagnostics = split.receiverDiagnostics;
@@ -1723,7 +1732,7 @@ interface FinalizeInputs {
   provenanceTiming: { totalMs: number };
   blastRadius: import('./types.js').BlastRadiusImpact | undefined;
   changedScopeNoBaseline: boolean;
-  generatedExcluded: string[];
+  generatedFiles: string[];
   zeroFilesDiagnostics: DiagnosticWarning[];
   pipelineDiagnostics: AuditDiagnostic[] | undefined;
   rejected: RejectedConfigEntry[];
@@ -1760,7 +1769,7 @@ function buildAuditResult(inputs: FinalizeInputs): AuditResult {
   const {
     ordered, files, analyzers, mergedOptions, isScoped, scopeResultType,
     indexFactsWritten, writeIndexFactsMs, startTime, startCpu, provenanceTiming,
-    blastRadius, changedScopeNoBaseline, generatedExcluded, zeroFilesDiagnostics, pipelineDiagnostics, rejected,
+    blastRadius, changedScopeNoBaseline, generatedFiles, zeroFilesDiagnostics, pipelineDiagnostics, rejected,
     lintConfigDiagnostics, configPath, baselineMetadata, pipelineCoverage,
     pipelineTableCatalog, pipelineStageTiming, thresholdChanges,
     thresholdSources, pipelineSkippedFiles, pipelineUnparsedFiles, skippedExtensions,
@@ -1805,16 +1814,17 @@ function buildAuditResult(inputs: FinalizeInputs): AuditResult {
   // `functions` table) is reported as an uncomputable diff, never as a clean
   // run. The diagnostic names both possible causes: the index was never
   // populated, or it was discarded (e.g. after corruption).
-  // Files skipped as generated are named, so a run whose only file was
-  // generated reads as "not audited, and why", never as a clean result.
-  const generatedDiagnostics: AuditDiagnostic[] = generatedExcluded.length > 0
+  // Generated files are named, so a run whose only file was generated reads as
+  // "its findings were not reported, and why", never as a clean result.
+  const generatedDiagnostics: AuditDiagnostic[] = generatedFiles.length > 0
     ? [{
         analyzerName: 'discovery',
         kind: 'generated-excluded',
         message:
-          `${generatedExcluded.length} file(s) declare themselves generated (\`// Code generated … DO NOT EDIT.\`) ` +
-          `and were not audited: ${generatedExcluded.slice(0, 5).map((f) => path.relative(mergedOptions.projectRoot || process.cwd(), f)).join(', ')}` +
-          `${generatedExcluded.length > 5 ? `, and ${generatedExcluded.length - 5} more` : ''}. ` +
+          `${generatedFiles.length} file(s) declare themselves generated (\`// Code generated … DO NOT EDIT.\`): ` +
+          'read as context for the rest of the code, their own findings not reported: ' +
+          `${generatedFiles.slice(0, 5).map((f) => path.relative(mergedOptions.projectRoot || process.cwd(), f)).join(', ')}` +
+          `${generatedFiles.length > 5 ? `, and ${generatedFiles.length - 5} more` : ''}. ` +
           'Set "excludeGenerated": false in .codeauditor.json to audit them.',
       }]
     : [];
@@ -1994,7 +2004,7 @@ export function createAuditRunner(options: AuditRunnerOptions = {}) {
       isScoped,
       scopeResultType,
       changedScopeNoBaseline,
-      generatedExcluded,
+      generatedFiles,
     } = await discoverAuditFiles(mergedOptions, root, fileAccounting);
 
     const { collectedFunctions, fileToFunctionsMap } = await collectIndexedFunctions(mergedOptions, files);
@@ -2016,7 +2026,7 @@ export function createAuditRunner(options: AuditRunnerOptions = {}) {
     const { styleConsumedFiles, styleContributingFiles } = await syncStyles(analyzers, root, files, isScoped);
 
     const pipeline = await runPipelineStage({
-      mergedOptions, root, files, corpusFiles, isScoped, fileAccounting,
+      mergedOptions, root, files, corpusFiles, generatedFiles, isScoped, fileAccounting,
       styleConsumedFiles, styleContributingFiles, analyzers, provenanceTiming,
     });
     const {
@@ -2077,7 +2087,7 @@ export function createAuditRunner(options: AuditRunnerOptions = {}) {
       provenanceTiming,
       blastRadius,
       changedScopeNoBaseline,
-      generatedExcluded,
+      generatedFiles,
       zeroFilesDiagnostics,
       pipelineDiagnostics,
       rejected,

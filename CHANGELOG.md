@@ -15,11 +15,13 @@ fewer false ones.
 
 ### Changed
 
-- **Generated files are left out by default (`excludeGenerated: true`).** A file is
-  generated when a line `// Code generated <anything> DO NOT EDIT.` comes before its first
-  non-comment text: Go's documented convention (https://go.dev/s/generatedcode), which
-  protoc, sqlc, mockgen and many TypeScript generators emit. Each one is listed in file
-  accounting under the reason `generated`. Set `"excludeGenerated": false` to audit them.
+- **Findings in generated files are not reported by default (`excludeGenerated: true`).**
+  A file is generated when a line `// Code generated <anything> DO NOT EDIT.` comes before
+  its first non-comment text: Go's documented convention (https://go.dev/s/generatedcode),
+  which protoc, sqlc, Wire, mockgen and many TypeScript generators emit. Generated files are
+  still read as context (Wire's `wire_gen.go` is what imports your provider packages, sqlc's
+  `db.go` declares the handle your queries use), and a `generated-excluded` run diagnostic
+  names them. Set `"excludeGenerated": false` to report their findings too.
 - **`analyzerConfigs.secrets` is removed and is now a config error.** `hardcoded-secret`
   judges the value, not the variable name: a documented credential format (AWS, GitHub,
   Stripe, Slack, Google, Anthropic, OpenAI, npm, SendGrid, Twilio, JWT, bearer, private

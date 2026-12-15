@@ -566,10 +566,7 @@ export type FileDropReason =
   | 'no visitor matched'
   | 'size threshold'
   | 'path profile excluded'
-  | 'unsupported dialect'
-  /** The file's header declares it generated (`// Code generated … DO NOT EDIT.`)
-   *  and `excludeGenerated` is on. */
-  | 'generated';
+  | 'unsupported dialect';
 
 /** One dropped file in the per-reason lists (everything except the filePath). */
 export interface FileAccountingFileEntry {

@@ -51,6 +51,44 @@ const finding = (ruleId: string) => ({
 });
 
 describe('Spec 68 §8 — deriveCoverage (guard 9)', () => {
+  it('servability is per language arm: an unservable TS-arm fact does not block the Go arm', () => {
+    // `import-specifiers` has no Go producer; on a Go-only tree the TS arm is
+    // absent, so the Go arm alone decides and the rule could have fired.
+    const r = {
+      ...rule('per-arm', ['typescript', 'go'], ['import-specifiers', 'file-symbols']),
+      needs: {
+        formats: ['typescript', 'go'],
+        facts: ['import-specifiers', 'file-symbols'],
+        languages: {
+          typescript: { reads: ['import-specifiers', 'file-symbols'] },
+          go: { reads: ['file-symbols'] },
+          lua: { unsupported: true },
+        },
+      },
+    } as unknown as RuleDefinition<any>;
+    const [cov] = deriveCoverage({ rules: [r], findings: [], presentFormats: new Set<Format>(['go']) });
+    expect(cov.state).toBe('clean');
+  });
+
+  it('cannot-fire names each present arm that cannot be served', () => {
+    const r = {
+      ...rule('both-blocked', ['typescript', 'go'], ['lua-functions']),
+      needs: {
+        formats: ['typescript', 'go'],
+        facts: ['lua-functions'],
+        languages: {
+          typescript: { reads: ['lua-functions'] },
+          go: { reads: ['lua-functions'] },
+          lua: { unsupported: true },
+        },
+      },
+    } as unknown as RuleDefinition<any>;
+    const [cov] = deriveCoverage({ rules: [r], findings: [], presentFormats: new Set<Format>(['typescript', 'go']) });
+    expect(cov.state).toBe('cannot-fire');
+    expect(cov.reason).toContain('typescript');
+    expect(cov.reason).toContain('go');
+  });
+
   it('fired: a rule with ≥1 finding reports fired with the count', () => {
     const r = rule('r1', ['typescript'], ['file-symbols']);
     const cov = deriveCoverage({
