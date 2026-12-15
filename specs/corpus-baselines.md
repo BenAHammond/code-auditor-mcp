@@ -2812,3 +2812,63 @@ recall-protocol from the same scratch clones as 5.6.0).
 No new delta: the Go import fixes move only openstatus's `unresolved-dynamic-import`
 coverage diagnostic (adjudicated in "Go package imports resolve through go.mod"; no corpus
 vendors Go), and the `replace()` fix measured identical on every corpus on its own branch.
+
+## Go parity branch (`feat/language-parity`) — cold re-measure (2026-12-15)
+
+Measured cold at `ae0c6d4` with `scripts/measure-corpus-counts.ts`, a fresh
+`CODE_AUDITOR_DATA_DIR` per corpus, every corpus asserted pinned (`corpus-pins.json`
+unchanged): the five `~/playground/corpus-readonly` trees, plus hhra-org and
+recall-protocol from their `--no-hardlinks` scratch clones at the pins. Main was measured
+the same way at `70395d3` and matches the 5.6.1 section exactly.
+
+| corpus | files | findings | vs. "Release 5.6.1" |
+| --- | --- | --- | --- |
+| blitz | 730 | 840 | identical |
+| endless-guessing | 78 | 224 | identical |
+| hhra-org | 648 | 1,031 | −3 |
+| knex | 175 | 94 | identical |
+| openstatus | 2,760 | 4,404 | +102 |
+| primer-css | 131 | 18 | identical |
+| recall-protocol | 1,877 | 4,862 | identical |
+
+**hhra-org −3 (`cross-domain/written-never-read`)**: `sample_ownership`,
+`certifier_residue_tests` and `upload_jobs` are declared as Drizzle tables, and their
+table objects are imported and read through the builder (`.from(sampleOwnership)` in
+three files; `.from(certifierResidueTests)`; `JobRepository` selects `uploadJobs`). The
+schema-usage fact cannot see builder reads, so the lifecycle rules now skip an ORM table
+whose binding some file imports. `file_storage` (declared, imported by nobody, read by raw
+SQL, written by nothing) is still reported: the skip needs evidence of ORM access.
+
+**openstatus +102 (−18 files)**:
+- **−18 files, −26 findings that main already reported (18 `import-organization`, 8
+  `struct-size`)**: the 18 protoc-generated `*.pb.go` files, now left out by
+  `excludeGenerated` (default true). Each carries the `// Code generated … DO NOT EDIT.`
+  header (https://go.dev/s/generatedcode). The branch would otherwise have added 574 more
+  findings in them (getters without doc comments, repeated strings).
+- **−22 schema-validator (16 `missing-field`, 6 `extra-field`)**: a TS
+  `interface Monitor { name; status; uptime; data }` (a status-page UI example) and a
+  validator-object `interface Assertion { schema; assert }` were compared with unrelated
+  Go structs of the same name. A pair is now compared only when the two sides share at
+  least half of their wire field names (Go json tag names).
+- **+147 Go, all newly possible**: the Go rules now read Go.
+  - documentation: +53 class, +26 function, +28 method. Exported Go declarations with no
+    doc comment; sampled against source, every one is an exported type or func with an
+    empty preceding line. Methods declared in a different file from their struct are
+    reported as methods.
+  - DRY: +10 `duplicate-string-literal` (log and error messages repeated 3–4×; struct
+    tags are excluded), +15 `dry/similar-expression` (near-identical struct literals for
+    the same target, e.g. three `TCPData{…}` builds in one handler), +8
+    `dry/structural-similarity`.
+  - SOLID: +5 `function-length` (the 217–287-line protocol handlers), +2
+    `parameter-count` (`sendEcho` 8, `recordGaugeWithUnit` 7).
+- **+3 TS**:
+  - +1 `function-length` and +1 `solid/method-complexity` on `updateStatusPage`: 287
+    lines, complexity 69. It is a method in the object literal `statusPageServiceImpl`.
+    Main dropped every method that was not on a class declared in the same file, so
+    object-literal methods were never measured. This is a fixed false negative.
+  - +1 `hardcoded-secret` (`OPENAI_APPS_CHALLENGE_TOKEN`, a 43-character value): a
+    **false positive**. The value is the response body of a public
+    `GET /.well-known/openai-apps-challenge`, a domain-verification proof. Carded:
+    `a-value-served-as-a-response-body-is-not-a-secret`.
+
+Net: 4,302 − 26 − 22 + 147 + 3 = 4,404.
