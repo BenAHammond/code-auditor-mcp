@@ -275,7 +275,7 @@ async function discoverAuditFiles(
     message: `Discovering files... (scope: ${scopeResultType})`
   });
 
-  const { files, skippedExtensions, changedScopeNoBaseline } = await resolveDiscoveryScope(mergedOptions, scope, fileAccounting);
+  const { files, skippedExtensions, changedScopeNoBaseline, generatedExcluded } = await resolveDiscoveryScope(mergedOptions, scope, fileAccounting);
 
   throwIfAborted(mergedOptions.abortSignal);
 
@@ -310,6 +310,7 @@ async function discoverAuditFiles(
     isScoped,
     scopeResultType,
     changedScopeNoBaseline,
+    generatedExcluded,
   };
 }
 
@@ -327,8 +328,11 @@ async function resolveDiscoveryScope(
   files: string[];
   skippedExtensions: Array<{ ext: string; count: number }> | undefined;
   changedScopeNoBaseline: boolean;
+  /** Files left out because their header declares them generated. */
+  generatedExcluded: string[];
 }> {
   let files: string[];
+  let generatedExcluded: string[] = [];
   // True when a bare `changed` scope found no baseline in the index to diff
   // against (an empty `functions` table). That is "the diff cannot be computed",
   // not "nothing changed" — surfaced as a diagnostic so the run never reports a
@@ -408,9 +412,10 @@ async function resolveDiscoveryScope(
       fileAccounting.recordDropped('generated', f, { reason: 'header declares the file generated (excludeGenerated)' });
     }
     files = source;
+    generatedExcluded = generated;
   }
 
-  return { files, skippedExtensions, changedScopeNoBaseline };
+  return { files, skippedExtensions, changedScopeNoBaseline, generatedExcluded };
 }
 
 /**
@@ -1718,6 +1723,7 @@ interface FinalizeInputs {
   provenanceTiming: { totalMs: number };
   blastRadius: import('./types.js').BlastRadiusImpact | undefined;
   changedScopeNoBaseline: boolean;
+  generatedExcluded: string[];
   zeroFilesDiagnostics: DiagnosticWarning[];
   pipelineDiagnostics: AuditDiagnostic[] | undefined;
   rejected: RejectedConfigEntry[];
@@ -1754,7 +1760,7 @@ function buildAuditResult(inputs: FinalizeInputs): AuditResult {
   const {
     ordered, files, analyzers, mergedOptions, isScoped, scopeResultType,
     indexFactsWritten, writeIndexFactsMs, startTime, startCpu, provenanceTiming,
-    blastRadius, changedScopeNoBaseline, zeroFilesDiagnostics, pipelineDiagnostics, rejected,
+    blastRadius, changedScopeNoBaseline, generatedExcluded, zeroFilesDiagnostics, pipelineDiagnostics, rejected,
     lintConfigDiagnostics, configPath, baselineMetadata, pipelineCoverage,
     pipelineTableCatalog, pipelineStageTiming, thresholdChanges,
     thresholdSources, pipelineSkippedFiles, pipelineUnparsedFiles, skippedExtensions,
@@ -1799,6 +1805,19 @@ function buildAuditResult(inputs: FinalizeInputs): AuditResult {
   // `functions` table) is reported as an uncomputable diff, never as a clean
   // run. The diagnostic names both possible causes: the index was never
   // populated, or it was discarded (e.g. after corruption).
+  // Files skipped as generated are named, so a run whose only file was
+  // generated reads as "not audited, and why", never as a clean result.
+  const generatedDiagnostics: AuditDiagnostic[] = generatedExcluded.length > 0
+    ? [{
+        analyzerName: 'discovery',
+        kind: 'generated-excluded',
+        message:
+          `${generatedExcluded.length} file(s) declare themselves generated (\`// Code generated … DO NOT EDIT.\`) ` +
+          `and were not audited: ${generatedExcluded.slice(0, 5).map((f) => path.relative(mergedOptions.projectRoot || process.cwd(), f)).join(', ')}` +
+          `${generatedExcluded.length > 5 ? `, and ${generatedExcluded.length - 5} more` : ''}. ` +
+          'Set "excludeGenerated": false in .codeauditor.json to audit them.',
+      }]
+    : [];
   const noBaselineDiagnostics: AuditDiagnostic[] = changedScopeNoBaseline
     ? [{
         analyzerName: 'code-index',
@@ -1829,9 +1848,10 @@ function buildAuditResult(inputs: FinalizeInputs): AuditResult {
       scope: scopeResultType,
       provenanceResolutionMs: provenanceTiming.totalMs,
       ...(blastRadius && { blastRadius }),
-      ...((noBaselineDiagnostics.length > 0 || zeroFilesDiagnostics.length > 0 || (pipelineDiagnostics?.length ?? 0) > 0 || rejected.length > 0 || lintConfigDiagnostics.length > 0) && {
+      ...((noBaselineDiagnostics.length > 0 || generatedDiagnostics.length > 0 || zeroFilesDiagnostics.length > 0 || (pipelineDiagnostics?.length ?? 0) > 0 || rejected.length > 0 || lintConfigDiagnostics.length > 0) && {
         diagnostics: [
           ...noBaselineDiagnostics,
+          ...generatedDiagnostics,
           ...zeroFilesDiagnostics,
           ...(pipelineDiagnostics ?? []),
           ...lintConfigDiagnostics,
@@ -1974,6 +1994,7 @@ export function createAuditRunner(options: AuditRunnerOptions = {}) {
       isScoped,
       scopeResultType,
       changedScopeNoBaseline,
+      generatedExcluded,
     } = await discoverAuditFiles(mergedOptions, root, fileAccounting);
 
     const { collectedFunctions, fileToFunctionsMap } = await collectIndexedFunctions(mergedOptions, files);
@@ -2056,6 +2077,7 @@ export function createAuditRunner(options: AuditRunnerOptions = {}) {
       provenanceTiming,
       blastRadius,
       changedScopeNoBaseline,
+      generatedExcluded,
       zeroFilesDiagnostics,
       pipelineDiagnostics,
       rejected,

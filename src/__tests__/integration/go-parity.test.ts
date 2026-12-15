@@ -105,6 +105,7 @@ describe('Go parity: every Go-reading rule reports its Go fixture', () => {
   let proj: string;
   let violations: Violation[];
   let coverage: Array<{ ruleId: string; state: string; reason?: string }> = [];
+  let diagnostics: Array<{ kind?: string; message?: string }> = [];
 
   beforeAll(() => {
     dir = realpathSync(mkdtempSync(path.join(tmpdir(), 'ca-go-parity-')));
@@ -116,6 +117,7 @@ describe('Go parity: every Go-reading rule reports its Go fixture', () => {
     violations = Object.values(report.analyzerResults as Record<string, { violations?: Violation[] }>)
       .flatMap((r) => r.violations ?? []);
     coverage = (report.metadata?.coverage ?? []) as typeof coverage;
+    diagnostics = (report.diagnostics ?? report.metadata?.diagnostics ?? []) as typeof diagnostics;
   }, 180_000);
 
   afterAll(() => {
@@ -164,6 +166,11 @@ describe('Go parity: every Go-reading rule reports its Go fixture', () => {
     const entry = coverage.find((c) => c.ruleId === rule);
     expect(entry?.state).toBe('incomplete');
     expect(entry?.reason).toMatch(/call-graph/);
+  });
+
+  it('names the generated file it left out, rather than reporting it clean', () => {
+    const gen = diagnostics.find((d) => d.kind === 'generated-excluded');
+    expect(gen?.message).toContain('internal/pb/thing.pb.go');
   });
 
   it('every rule that declares it reads Go has a fixture row proving it', () => {
