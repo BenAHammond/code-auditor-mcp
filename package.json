@@ -73,7 +73,11 @@
     "model-context-protocol",
     "lua",
     "code-review",
-    "security"
+    "security",
+    "codeauditor",
+    "codeauditormcp",
+    "code-auditor",
+    "auditor"
   ],
   "author": "benahammond",
   "license": "MIT",
