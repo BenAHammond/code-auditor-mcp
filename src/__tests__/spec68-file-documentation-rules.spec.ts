@@ -78,3 +78,34 @@ describe('Spec 68 file-documentation rule (live phase slice)', () => {
     expect(of(fs, 'file-documentation')).toHaveLength(0);
   });
 });
+
+describe('file-documentation in Go is judged per package', () => {
+  const go = (files: Record<string, string>) =>
+    runFileHeadersSlice(Object.entries(files).map(([path, content]) => ({ path, content })), {
+      exemptPatterns: [],
+      fileHeaders: true,
+    });
+
+  it('reports a package whose files carry no package comment, once, at its first file', async () => {
+    const found = await go({
+      '/r/store/b.go': 'package store\n\nfunc B() {}\n',
+      '/r/store/a.go': '// a.go holds A.\npackage store\n\nfunc A() {}\n',
+    });
+    expect(found.map((f) => [f.file, f.message])).toEqual([
+      ['/r/store/a.go', "Package 'store' has no package comment (// Package store …) in any of its files"],
+    ]);
+  });
+
+  it('treats one package comment as documenting every file of the package', async () => {
+    const found = await go({
+      '/r/store/doc.go': '// Package store persists widgets.\npackage store\n',
+      '/r/store/a.go': 'package store\n\nfunc A() {}\n',
+    });
+    expect(found).toEqual([]);
+  });
+
+  it('ignores _test.go files when choosing and judging', async () => {
+    const found = await go({ '/r/store/a_test.go': 'package store\n' });
+    expect(found).toEqual([]);
+  });
+});

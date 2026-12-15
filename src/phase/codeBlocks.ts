@@ -205,11 +205,16 @@ function bareKeyName(key: ASTNode, getText: (node: ASTNode) => string): string {
   return t;
 }
 
-/** Field names of an object literal, in source order (`{ a: 1 }` and `{ a }`). */
+/** Field names of an object literal, in source order (`{ a: 1 }` and `{ a }`),
+ *  or of a Go struct literal's body (`literal_value` of `{ A: 1, B: 2 }`). */
 function objectFieldNames(node: ASTNode, getText: (n: ASTNode) => string): string[] {
   const names: string[] = [];
   for (const child of node.children ?? []) {
-    if (child.type === 'pair') {
+    if (child.type === 'keyed_element') {
+      const key = child.children?.[0];
+      const name = key ? bareKeyName(key, getText) : '';
+      if (name) names.push(name);
+    } else if (child.type === 'pair') {
       const key = child.children?.[0];
       if (key) {
         const name = bareKeyName(key, getText);
@@ -223,6 +228,29 @@ function objectFieldNames(node: ASTNode, getText: (n: ASTNode) => string): strin
   return names;
 }
 
+/**
+ * A Go struct literal assigned to a name — `cfg := Config{A: 1}`, `cfg = &Config{…}`,
+ * `var cfg = Config{…}` — as its target and its `literal_value` body (whose
+ * `keyed_element`s are the field names). Null for anything else.
+ */
+function goAssignedStructLiteral(node: ASTNode): { target: ASTNode; body: ASTNode } | null {
+  if (node.type !== 'short_var_declaration' && node.type !== 'assignment_statement' && node.type !== 'var_spec') {
+    return null;
+  }
+  const children = node.children ?? [];
+  const target = children[0];
+  const values = children[children.length - 1];
+  if (!target || !values || values === target) return null;
+  // One value only: `a, b := X{}, Y{}` has no single target to compare by.
+  const valueList = values.type === 'expression_list' ? values.children ?? [] : [values];
+  if (valueList.length !== 1) return null;
+  let value: ASTNode | undefined = valueList[0];
+  if (value?.type === 'unary_expression') value = value.children?.[value.children.length - 1];
+  if (value?.type !== 'composite_literal') return null;
+  const body = value.children?.find((c) => c.type === 'literal_value');
+  return body ? { target, body } : null;
+}
+
 /** Method names of a fluent call chain, in call order ([] for a bare call). */
 function callChainMethodNames(node: ASTNode, getText: (n: ASTNode) => string): string[] {
   const names: string[] = [];
@@ -230,8 +258,11 @@ function callChainMethodNames(node: ASTNode, getText: (n: ASTNode) => string): s
   while (current && current.type === 'call_expression') {
     const callee: ASTNode | undefined = current.children?.[0];
     if (!callee) break;
-    if (callee.type === 'member_expression') {
-      const prop: ASTNode | undefined = callee.children?.find((c) => c.type === 'property_identifier');
+    if (callee.type === 'member_expression' || callee.type === 'selector_expression') {
+      // TypeScript `a.b()` names the property; Go `a.B()` names the field.
+      const prop: ASTNode | undefined = callee.children?.find(
+        (c) => c.type === 'property_identifier' || c.type === 'field_identifier',
+      );
       if (!prop) break;
       names.push(getText(prop).trim());
       current = callee.children?.[0];
@@ -269,6 +300,11 @@ function extractFragments(ctx: BlockContext): CodeBlockFact[] {
   };
 
   walkAST(ctx.ast.root, (node) => {
+    const goTarget = goAssignedStructLiteral(node);
+    if (goTarget) {
+      collectObject(goTarget.body, getText(goTarget.target));
+      return;
+    }
     if (node.type === 'variable_declarator') {
       // `const name: T = value` — target is the declarator name, value the last child.
       const name = node.children?.[0];

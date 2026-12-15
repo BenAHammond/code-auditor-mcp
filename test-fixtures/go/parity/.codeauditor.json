@@ -2,7 +2,13 @@
   "databaseType": "postgresql",
   "analyzerConfigs": {
     "data-access": {
-      "orgFilterTables": ["projects", "users"]
+      "orgFilterTables": [
+        "projects",
+        "users"
+      ]
+    },
+    "documentation": {
+      "fileHeaders": true
     }
   }
 }

@@ -64,14 +64,16 @@
 
 import { declareNeeds } from '../languageCoverage.js';
 import * as path from 'node:path';
-import type { RuleDefinition, Finding, AnalysisContext, SchemaUsageFact, CallGraphFact, BatchFunctionFact, HotspotFact, CoverageFact } from '../types.js';
+import type { RuleDefinition, Finding, AnalysisContext, SchemaUsageFact, CallGraphFact, BatchFunctionFact, HotspotFact, CoverageFact, ResolutionFact } from '../types.js';
 import { RULE_REGISTRY } from '../../analyzers/ruleRegistry.js';
 import { DEFAULT_VALIDATOR_PACKAGES } from '../../config/defaults.js';
 
-/** The shared declaration for the TS cross-domain rules in this slice. */
+/** The shared declaration for the cross-domain lifecycle rules. `resolution`
+ *  names the ORM-declared tables, whose access the usage extractor does not
+ *  record (see `ormDeclaredTables`). */
 const CROSS_DOMAIN_NEEDS = declareNeeds({
-  typescript: { reads: ['schema-usage'] },
-  go: { reads: ['schema-usage'] },
+  typescript: { reads: ['schema-usage', 'resolution'] },
+  go: { reads: ['schema-usage', 'resolution'] },
   lua: { unsupported: true },
 });
 type CrossDomainNeeds = typeof CROSS_DOMAIN_NEEDS;
@@ -224,6 +226,23 @@ function nonFacadeTables(usages: SchemaUsageFact[]): Set<string> {
   return tables;
 }
 
+/**
+ * The tables declared as ORM schema objects (`const monitor = sqliteTable('monitor', …)`).
+ * The same reasoning as the facade exclusion: their reads and writes go through
+ * the ORM's builder (`db.insert(monitor)`), which the usage extractor does not
+ * record, so a raw-SQL read of one is not evidence that nothing writes it.
+ * Lowercased, matching how usages name tables case-insensitively.
+ */
+function ormDeclaredTables(resolution: ResolutionFact | undefined): Set<string> {
+  return new Set(Object.values(resolution?.aliases ?? {}).map((t) => t.toLowerCase()));
+}
+
+/** The tables whose read/write lifecycle the usage fact can actually observe. */
+function lifecycleObservableTables(usages: SchemaUsageFact[], resolution: ResolutionFact | undefined): Set<string> {
+  const orm = ormDeclaredTables(resolution);
+  return new Set([...nonFacadeTables(usages)].filter((t) => !orm.has(t.toLowerCase())));
+}
+
 /** The tables referenced by at least one `select` usage (origin-agnostic). */
 function selectTables(usages: SchemaUsageFact[]): Set<string> {
   const tables = new Set<string>();
@@ -263,8 +282,8 @@ interface TableFinding {
 }
 
 /** Tables written (INSERT/UPDATE/DELETE) but never read (SELECT). */
-function detectWrittenNeverRead(usages: SchemaUsageFact[]): TableFinding[] {
-  const nonQb = nonFacadeTables(usages);
+function detectWrittenNeverRead(usages: SchemaUsageFact[], resolution?: ResolutionFact): TableFinding[] {
+  const nonQb = lifecycleObservableTables(usages, resolution);
   const selects = selectTables(usages);
   const dataWritten = dataWrittenTables(usages);
 
@@ -298,8 +317,8 @@ function detectWrittenNeverRead(usages: SchemaUsageFact[]): TableFinding[] {
 }
 
 /** Tables read (SELECT) but never written (INSERT/UPDATE/DELETE/CREATE). */
-function detectReadNeverWritten(usages: SchemaUsageFact[]): TableFinding[] {
-  const nonQb = nonFacadeTables(usages);
+function detectReadNeverWritten(usages: SchemaUsageFact[], resolution?: ResolutionFact): TableFinding[] {
+  const nonQb = lifecycleObservableTables(usages, resolution);
   const writes = writeTables(usages);
 
   const candidates = usages
@@ -1084,7 +1103,7 @@ const writtenNeverRead: RuleDefinition<CrossDomainNeeds> = {
   thresholds: META['cross-domain/written-never-read'].thresholds,
   samples: META['cross-domain/written-never-read'].samples,
   analyze(ctx): Finding[] {
-    return withholdOnScopedRun(detectWrittenNeverRead(ctx.facts['schema-usage']), ctx, 'reader');
+    return withholdOnScopedRun(detectWrittenNeverRead(ctx.facts['schema-usage'], ctx.facts['resolution']), ctx, 'reader');
   },
 };
 
@@ -1098,7 +1117,7 @@ const readNeverWritten: RuleDefinition<CrossDomainNeeds> = {
   thresholds: META['cross-domain/read-never-written'].thresholds,
   samples: META['cross-domain/read-never-written'].samples,
   analyze(ctx): Finding[] {
-    return withholdOnScopedRun(detectReadNeverWritten(ctx.facts['schema-usage']), ctx, 'writer');
+    return withholdOnScopedRun(detectReadNeverWritten(ctx.facts['schema-usage'], ctx.facts['resolution']), ctx, 'writer');
   },
 };
 

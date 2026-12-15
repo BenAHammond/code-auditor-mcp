@@ -130,8 +130,24 @@ describe('Go parity: every Go-reading rule reports its Go fixture', () => {
     expect(leaks.map((v) => `${v.rule}: ${v.message}`)).toEqual([]);
   });
 
+  // A rule one audit cannot show — it reads history across runs — is proven by
+  // the named spec instead, which must name the rule and exercise a .go file.
+  const PROVEN_BY_SPEC: Readonly<Record<string, string>> = {
+    'dry/diverging-clone': 'src/__tests__/spec70-dry-pair-seed-persist.spec.ts',
+  };
+
+  it.each(Object.entries(PROVEN_BY_SPEC))('%s is proven on Go by %s', (rule, spec) => {
+    const text = readFileSync(path.join(APP, spec), 'utf-8');
+    expect(text).toContain(`'${rule}'`);
+    expect(text).toMatch(/['"][\w/-]+\.go['"]/);
+  });
+
   it('every rule that declares it reads Go has a fixture row proving it', () => {
-    const proven = new Set([...EXPECTED.map(([rule]) => rule), ...MARKERS.filter((m) => m.want).map((m) => m.rule)]);
+    const proven = new Set([
+      ...EXPECTED.map(([rule]) => rule),
+      ...MARKERS.filter((m) => m.want).map((m) => m.rule),
+      ...Object.keys(PROVEN_BY_SPEC),
+    ]);
     expect(readingGo.filter((id) => !proven.has(id)).sort()).toEqual([]);
   });
 

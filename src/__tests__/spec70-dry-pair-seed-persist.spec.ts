@@ -65,10 +65,18 @@ afterAll(async () => {
 });
 
 /** Seed the single `(alpha, beta)` pair for one run's source, in per-file order. */
-async function seedFor(source: string): Promise<DryPairSeed[]> {
-  const codeBlocks = await buildCodeBlocks([{ path: 'drift.ts', content: source }]);
+async function seedFor(source: string, path = 'drift.ts'): Promise<DryPairSeed[]> {
+  const codeBlocks = await buildCodeBlocks([{ path, content: source }]);
   return seedDryPairs(codeBlocks, resolveBlockConfig(CONFIG));
 }
+
+/** The same drift in Go: beta starts as alpha's copy and grows away from it. */
+const GO_ALPHA = ['func alpha() int {', '\treturn 1', '}'].join('\n');
+const GO_RUNS = [
+  ['package drift', GO_ALPHA, ['func beta() int {', '\treturn 1', '}'].join('\n')].join('\n\n'),
+  ['package drift', GO_ALPHA, ['func beta() int {', '\treturn 1 + 2', '}'].join('\n')].join('\n\n'),
+  ['package drift', GO_ALPHA, ['func beta() int {', '\tresult := work()', '\treturn result', '}'].join('\n')].join('\n\n'),
+];
 
 describe('Spec 70 dry-pair persist (seed → persist → producer → diverging-clone)', () => {
   it('accumulates three rows under one stable fingerprint and fires dry/diverging-clone', async () => {
@@ -165,5 +173,30 @@ describe('Spec 70 dry-pair persist (seed → persist → producer → diverging-
     })) as readonly Finding[];
 
     expect(findings).toEqual([]);
+  });
+
+  it('fires dry/diverging-clone on a Go pair that drifts across three runs', async () => {
+    const seeds: DryPairSeed[][] = [];
+    for (const source of GO_RUNS) seeds.push(await seedFor(source, 'drift.go'));
+    for (const s of seeds) expect(s.length).toBe(1);
+    const fp = seeds[0][0].pairFingerprint;
+    expect(seeds[2][0].pairFingerprint).toBe(fp);
+
+    await persistDryPairs(seeds[0], ROOT);
+    await sleep(1100);
+    await persistDryPairs(seeds[1], ROOT);
+    await sleep(1100);
+    await persistDryPairs(seeds[2], ROOT);
+
+    const fact = CORPUS_PRODUCERS['clone-pair-history'].process({}, { indexHandle: db.indexHandle });
+    const rule = dryRules.find((r) => r.id === 'dry/diverging-clone')!;
+    const findings = (await rule.analyze({
+      projectRoot: '/tmp/codeauditor-fixture',
+      facts: { 'imports': [], 'string-literals': [], 'code-block': [], 'clone-pair-history': fact },
+      formats: ['go'],
+      thresholds: { divergence: {} },
+    })) as readonly Finding[];
+
+    expect(findings.map((f) => [f.ruleId, f.file, f.line])).toEqual([['dry/diverging-clone', 'drift.go', seeds[2][0].line1]]);
   });
 });

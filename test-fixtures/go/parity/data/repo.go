@@ -27,7 +27,7 @@ func (r *Repo) RunComplexReport() error {
     FROM users u
     JOIN projects p ON u.id = p.owner_id
     JOIN transactions t ON p.id = t.project_id
-    JOIN companies c ON u.company_id = c.id
+    JOIN companies c ON u.company_id = c.id -- // want: cross-domain/read-never-written
     LEFT JOIN memberships m ON u.id = m.user_id
     LEFT JOIN teams tm ON m.team_id = tm.id
     WHERE u.active = 1 AND u.org_id = $1

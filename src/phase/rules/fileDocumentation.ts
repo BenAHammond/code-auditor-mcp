@@ -131,9 +131,12 @@ const fileDocumentation: RuleDefinition<FileDocumentationNeeds> = {
     const skipGlobs = cfg.headerSkipGlobs ?? FILE_DOC_DEFAULTS.headerSkipGlobs!;
     const out: Finding[] = [];
 
-    for (const fact of ctx.facts['file-header']) {
-      if (isExempt(fact.file, cfg.exemptPatterns)) continue;
-      if (matchesAnyGlob(fact.file, skipGlobs)) continue;
+    const judged = ctx.facts['file-header'].filter(
+      (fact) => !isExempt(fact.file, cfg.exemptPatterns) && !matchesAnyGlob(fact.file, skipGlobs),
+    );
+    out.push(...undocumentedGoPackages(judged.filter((f) => f.file.endsWith('.go'))));
+    for (const fact of judged) {
+      if (fact.file.endsWith('.go')) continue;
       if (!fact.headerDoc || !isFileHeaderDoc(fact.headerDoc)) {
         out.push({
           ruleId: 'file-documentation',
@@ -150,6 +153,41 @@ const fileDocumentation: RuleDefinition<FileDocumentationNeeds> = {
     return out;
   },
 };
+
+/** A Go package comment: `// Package name …` (or `/* Package name …`) directly
+ *  above the package clause. The header text keeps its comment marker. */
+const GO_PACKAGE_COMMENT = /^(?:\/\/|\/\*)\s*Package\s+\w+/;
+
+/**
+ * Go documents a package, not a file: one `// Package name …` comment in any of
+ * the package's files is the convention (godoc, revive `package-comments`).
+ * So a Go package (directory) with no such comment is reported once, at its
+ * first non-test file; a package that has one is documented in every file.
+ */
+function undocumentedGoPackages(facts: readonly FileHeaderFact[]): Finding[] {
+  const byPackage = new Map<string, FileHeaderFact[]>();
+  for (const fact of facts) {
+    if (fact.file.endsWith('_test.go')) continue;
+    const dir = fact.file.slice(0, fact.file.lastIndexOf('/'));
+    byPackage.set(dir, [...(byPackage.get(dir) ?? []), fact]);
+  }
+  const out: Finding[] = [];
+  for (const [dir, files] of byPackage) {
+    if (files.some((f) => f.headerDoc !== null && GO_PACKAGE_COMMENT.test(f.headerDoc))) continue;
+    const anchor = [...files].sort((a, b) => a.file.localeCompare(b.file))[0];
+    const name = dir.slice(dir.lastIndexOf('/') + 1);
+    out.push({
+      ruleId: 'file-documentation',
+      severity: 'high',
+      message: `Package '${name}' has no package comment (// Package ${name} …) in any of its files`,
+      file: anchor.file,
+      line: 1,
+      column: 1,
+      symbol: dir,
+    });
+  }
+  return out;
+}
 
 /** The one file-level documentation rule, in registry order. */
 export const fileDocumentationRules: readonly RuleDefinition<FileDocumentationNeeds>[] = [

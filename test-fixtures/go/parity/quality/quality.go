@@ -1,4 +1,4 @@
-package quality
+package quality // want: unreferenced-module, file-documentation
 
 import (
 	"errors"
