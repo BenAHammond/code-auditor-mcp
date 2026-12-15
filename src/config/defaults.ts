@@ -197,6 +197,10 @@ export const DEFAULT_COLOR_DELTA_E = 1.0;
  * config key. The list must not be re-declared elsewhere: consumers read the
  * config key and fall back to this symbol (the `DEFAULT_COLOR_DELTA_E` pattern).
  */
+/** The files `uncovered-risk` treats as tests when it follows calls from them
+ *  (static reach): TypeScript/JavaScript naming, plus Go's `*_test.go`. */
+export const DEFAULT_TEST_GLOBS: readonly string[] = ['**/*.test.*', '**/*.spec.*', '**/__tests__/**', '**/*_test.go'];
+
 export const DEFAULT_VALIDATOR_PACKAGES: readonly string[] = [
   'zod',
   'joi',
@@ -464,7 +468,7 @@ export const DEFAULT_ANALYZER_CONFIGS = {
       depth: 3,
     },
     coverage: {
-      testGlobs: ['**/*.test.*', '**/*.spec.*', '**/__tests__/**'],
+      testGlobs: [...DEFAULT_TEST_GLOBS],
       staticReachDepth: 2,
       topRiskDecile: 0.1,
     },

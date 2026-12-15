@@ -20,3 +20,8 @@ CREATE TABLE legacy_audit (
   id INTEGER PRIMARY KEY,
   org_id TEXT NOT NULL
 );
+
+CREATE TABLE widgets (
+  id SERIAL PRIMARY KEY,
+  name TEXT NOT NULL
+);

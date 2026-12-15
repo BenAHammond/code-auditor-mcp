@@ -57,6 +57,16 @@ const DEPENDENCY_GRAPH_NEEDS = declareNeeds({
 });
 type DependencyGraphNeeds = typeof DEPENDENCY_GRAPH_NEEDS;
 
+/** `tight-coupling` is two clusters that call each other both ways. A Go
+ *  cluster is its package, and two packages that depend on each other are an
+ *  import cycle, which the Go compiler rejects. */
+const TIGHT_COUPLING_NEEDS = declareNeeds({
+  typescript: { reads: ['cross-language-entities'] },
+  go: { inapplicable: 'compiler-rejects' },
+  lua: { unsupported: true },
+});
+type TightCouplingNeeds = typeof TIGHT_COUPLING_NEEDS;
+
 /**
  * The cycle rules also read Lua: the `lua` producer emits one `module` entity per
  * file, and {@link buildReferences} resolves its namespace and `require` links file
@@ -279,10 +289,10 @@ const circularDependency: RuleDefinition<CycleNeeds> = {
 
 // ── tight-coupling ───────────────────────────────────────────────────────────
 
-const tightCoupling: RuleDefinition<DependencyGraphNeeds> = {
+const tightCoupling: RuleDefinition<TightCouplingNeeds> = {
   id: 'tight-coupling',
   analyzer: 'dependency-graph',
-  needs: DEPENDENCY_GRAPH_NEEDS,
+  needs: TIGHT_COUPLING_NEEDS,
   severity: 'high',
   message: META['tight-coupling'].message,
   docs: META['tight-coupling'].docs,
@@ -329,7 +339,9 @@ const orphanedNodes: RuleDefinition<DependencyGraphNeeds> = {
 };
 
 /** The six dependency-graph rules this slice migrates, in registry order. */
-export const dependencyGraphRules: readonly (RuleDefinition<DependencyGraphNeeds> | RuleDefinition<CycleNeeds>)[] = [
+export const dependencyGraphRules: readonly (
+  RuleDefinition<DependencyGraphNeeds> | RuleDefinition<CycleNeeds> | RuleDefinition<TightCouplingNeeds>
+)[] = [
   circularDependency,
   tightCoupling,
   orphanedNodes,

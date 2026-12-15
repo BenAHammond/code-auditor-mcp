@@ -14,6 +14,21 @@
       "minCorpus": 4,
       "modeShare": 0.75,
       "pairConfidence": 0.75
+    },
+    "cross-domain": {
+      "validatorBypass": {
+        "validators": [
+          "Check"
+        ],
+        "minCorpus": 4,
+        "modeShare": 0.75,
+        "depth": 2
+      },
+      "coverage": {
+        "testGlobs": [
+          "**/*_test.go"
+        ]
+      }
     }
   },
   "rationales": {

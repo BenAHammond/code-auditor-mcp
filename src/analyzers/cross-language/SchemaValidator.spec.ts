@@ -34,6 +34,7 @@ function goStruct(overrides: Partial<SchemaDefinition> = {}): SchemaDefinition {
   };
 }
 
+import { goJsonWireField } from './SchemaValidator.js';
 describe('SchemaValidator (cross-language pairs)', () => {
   it('flags missing/extra fields across a TS interface and Go struct', async () => {
     const validator = new SchemaValidator();
@@ -110,5 +111,27 @@ describe('countCrossLanguagePairs', () => {
 
   it('is zero when there are no schemas', () => {
     expect(countCrossLanguagePairs([])).toBe(0);
+  });
+});
+
+describe('goJsonWireField — a Go field as encoding/json names it', () => {
+  it('uses the json tag name', () => {
+    expect(goJsonWireField('ID', '`json:"id"`')).toEqual({ name: 'id', omitEmpty: false });
+  });
+  it('omitempty makes the field optional on the wire', () => {
+    expect(goJsonWireField('Email', '`json:"email,omitempty"`')).toEqual({ name: 'email', omitEmpty: true });
+  });
+  it('an option-only tag keeps the Go name', () => {
+    expect(goJsonWireField('Email', '`json:",omitempty"`')).toEqual({ name: 'Email', omitEmpty: true });
+  });
+  it('no json tag: the Go field name', () => {
+    expect(goJsonWireField('Email', '`db:"email"`')).toEqual({ name: 'Email', omitEmpty: false });
+  });
+  it('json:"-" and unexported fields never reach the wire', () => {
+    expect(goJsonWireField('Secret', '`json:"-"`')).toBeNull();
+    expect(goJsonWireField('internal', undefined)).toBeNull();
+  });
+  it('json:"-," is the field literally named "-"', () => {
+    expect(goJsonWireField('Dash', '`json:"-,"`')).toEqual({ name: '-', omitEmpty: false });
   });
 });

@@ -556,7 +556,11 @@ async function buildFacts(
   for (const kind of sortedCorpusKinds) {
     const producer = CORPUS_PRODUCERS[kind];
     const upstream = Object.fromEntries(producer.needs.map((n) => [n, facts.get(n)]));
-    facts.set(kind, withRuleTiming(`producer:${producer.id}`, () => producer.process(upstream as never, corpusCtx)));
+    const output = withRuleTiming(`producer:${producer.id}`, () => producer.process(upstream as never, corpusCtx));
+    facts.set(kind, output);
+    const judge = (producer as { incomplete?: (o: unknown, f: unknown) => string | null }).incomplete;
+    const reason = judge?.call(producer, output, upstream) ?? null;
+    if (reason) markIncomplete(kind, reason);
   }
 
   // Spec 70 — merge the traverse phase's walk-level unread reasons ahead of the

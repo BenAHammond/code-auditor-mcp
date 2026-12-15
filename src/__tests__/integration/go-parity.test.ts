@@ -54,7 +54,9 @@ function readMarkers(root: string, dir = ''): Marker[] {
   for (const entry of readdirSync(path.join(root, dir), { withFileTypes: true })) {
     const rel = path.join(dir, entry.name);
     if (entry.isDirectory()) { out.push(...readMarkers(root, rel)); continue; }
-    if (!entry.name.endsWith('.go')) continue;
+    // .ts too: a cross-language rule (Go struct ↔ TS interface) reports on the
+    // TypeScript mirror, and only because it read the Go side.
+    if (!entry.name.endsWith('.go') && !entry.name.endsWith('.ts')) continue;
     readFileSync(path.join(root, rel), 'utf-8').split('\n').forEach((text, i) => {
       const m = /\/\/\s*want(-not)?:\s*(.+)$/.exec(text);
       if (!m) return;
@@ -96,6 +98,7 @@ describe('Go parity: every Go-reading rule reports its Go fixture', () => {
   let dir: string;
   let proj: string;
   let violations: Violation[];
+  let coverage: Array<{ ruleId: string; state: string; reason?: string }> = [];
 
   beforeAll(() => {
     dir = realpathSync(mkdtempSync(path.join(tmpdir(), 'ca-go-parity-')));
@@ -106,6 +109,7 @@ describe('Go parity: every Go-reading rule reports its Go fixture', () => {
     const report = JSON.parse(readFileSync(path.join(out, 'audit-report.json'), 'utf-8'));
     violations = Object.values(report.analyzerResults as Record<string, { violations?: Violation[] }>)
       .flatMap((r) => r.violations ?? []);
+    coverage = (report.metadata?.coverage ?? []) as typeof coverage;
   }, 180_000);
 
   afterAll(() => {
@@ -142,11 +146,26 @@ describe('Go parity: every Go-reading rule reports its Go fixture', () => {
     expect(text).toMatch(/['"][\w/-]+\.go['"]/);
   });
 
+  // A rule whose input this audit cannot supply yet is held to the honest
+  // state instead — the coverage panel says `incomplete` and why, never `clean`
+  // — until the named board card lands and a marker replaces the entry.
+  const AWAITING_CARD: Readonly<Record<string, string>> = {
+    'cross-domain/no-validator-reachable': 'call-graph-is-built-from-the-run-not-the-unsynced-index',
+    'cross-domain/uncovered-risk': 'call-graph-is-built-from-the-run-not-the-unsynced-index',
+  };
+
+  it.each(Object.entries(AWAITING_CARD))('%s reports incomplete (not clean) until %s', (rule) => {
+    const entry = coverage.find((c) => c.ruleId === rule);
+    expect(entry?.state).toBe('incomplete');
+    expect(entry?.reason).toMatch(/call-graph/);
+  });
+
   it('every rule that declares it reads Go has a fixture row proving it', () => {
     const proven = new Set([
       ...EXPECTED.map(([rule]) => rule),
       ...MARKERS.filter((m) => m.want).map((m) => m.rule),
       ...Object.keys(PROVEN_BY_SPEC),
+      ...Object.keys(AWAITING_CARD),
     ]);
     expect(readingGo.filter((id) => !proven.has(id)).sort()).toEqual([]);
   });

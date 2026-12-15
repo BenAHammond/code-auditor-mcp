@@ -98,3 +98,24 @@ describe('validateConfig — analyzerConfigs shape (full depth)', () => {
     }
   });
 });
+
+describe('opt-in sections are recognised without being defaults', () => {
+  it('accepts cross-domain validatorBypass and coverage', () => {
+    const errors = validateConfig({
+      analyzerConfigs: {
+        'cross-domain': {
+          validatorBypass: { validators: ['Check'], minCorpus: 4, modeShare: 0.75, depth: 2 },
+          coverage: { testGlobs: ['**/*_test.go'], topRiskDecile: 0.2 },
+        },
+      },
+    } as never);
+    expect(errors).toEqual([]);
+  });
+
+  it('still rejects a typo inside an opt-in section', () => {
+    const errors = validateConfig({
+      analyzerConfigs: { 'cross-domain': { validatorBypass: { validatorz: ['Check'] } } },
+    } as never);
+    expect(errors.join('\n')).toMatch(/validatorBypass.*validatorz|validatorz/);
+  });
+});

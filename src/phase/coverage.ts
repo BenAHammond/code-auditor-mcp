@@ -136,7 +136,9 @@ export function deriveCoverage(input: CoverageInput): RuleCoverage[] {
           analyzer: group,
           state: 'incomplete',
           count: 0,
-          reason: `fact "${fact}" incomplete for ${files.size} file(s)`,
+          reason: files.size === 1
+            ? `fact "${fact}" incomplete: ${[...files][0]}`
+            : `fact "${fact}" incomplete for ${files.size} file(s)`,
         } as RuleCoverage;
       }
     }

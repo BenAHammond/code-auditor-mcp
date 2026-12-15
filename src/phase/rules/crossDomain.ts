@@ -66,7 +66,7 @@ import { declareNeeds } from '../languageCoverage.js';
 import * as path from 'node:path';
 import type { RuleDefinition, Finding, AnalysisContext, SchemaUsageFact, CallGraphFact, BatchFunctionFact, HotspotFact, CoverageFact, ResolutionFact } from '../types.js';
 import { RULE_REGISTRY } from '../../analyzers/ruleRegistry.js';
-import { DEFAULT_VALIDATOR_PACKAGES } from '../../config/defaults.js';
+import { DEFAULT_VALIDATOR_PACKAGES, DEFAULT_TEST_GLOBS } from '../../config/defaults.js';
 
 /** The shared declaration for the cross-domain lifecycle rules. `resolution`
  *  names the ORM-declared tables, whose access the usage extractor does not
@@ -1041,7 +1041,7 @@ function detectUncoveredRiskFact(
   if (coverage.measuredCount > 0) {
     return detectMeasuredUncoveredFact(graph, hotspot, coverage, topRiskDecile);
   }
-  const testGlobs = c.testGlobs ?? ['**/*.test.*', '**/*.spec.*', '**/__tests__/**'];
+  const testGlobs = c.testGlobs ?? DEFAULT_TEST_GLOBS;
   const staticReachDepth = c.staticReachDepth ?? 2;
   return detectStaticReachUncoveredFact(graph, hotspot, coverage, topRiskDecile, testGlobs, staticReachDepth);
 }

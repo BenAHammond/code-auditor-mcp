@@ -765,6 +765,13 @@ export const CORPUS_PRODUCERS = {
     id: 'call-graph',
     produces: 'call-graph',
     needs: ['function-index'],
+    // The graph is read from the code index, which `code-audit audit` does not
+    // fill: a run that found functions but reads none back has no call graph.
+    incomplete(output, facts) {
+      return output.functions.length === 0 && facts['function-index'].length > 0
+        ? 'the code index holds none of this run\'s functions (call graph unavailable)'
+        : null;
+    },
     process(facts, ctx): CallGraphFact {
       const usedImportsByFn = new Map<string, readonly string[]>();
       for (const f of facts['function-index']) {

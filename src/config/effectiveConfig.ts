@@ -83,6 +83,20 @@ const CROSS_DOMAIN_DEFAULT: Record<string, unknown> = {
 };
 
 /**
+ * Opt-in sections: recognised by config validation, shaped as `defaults.ts`
+ * documents them, but never merged into the runtime defaults — merging would
+ * switch the opt-in rule on for everyone (see CROSS_DOMAIN_DEFAULT). Without
+ * this, validation (which knows only the merged defaults) rejected the very
+ * keys that turn these rules on, so no project could enable them.
+ */
+export const OPT_IN_CONFIG_SHAPES: Readonly<Record<string, Readonly<Record<string, unknown>>>> = {
+  'cross-domain': {
+    validatorBypass: DEFAULT_ANALYZER_CONFIGS.crossDomain.validatorBypass,
+    coverage: DEFAULT_ANALYZER_CONFIGS.crossDomain.coverage,
+  },
+};
+
+/**
  * Runtime default config per kebab namespace. This is the ground truth that
  * each analyzer applies internally via `{ ...DEFAULT_X_CONFIG, ...config }`.
  *

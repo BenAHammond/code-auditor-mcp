@@ -2482,4 +2482,8 @@ export interface CorpusProcessor<K extends CorpusFactKind, N extends readonly Fa
    *  go-package-bindings.) Read by languageCoverage's FactsFor. */
   readonly languageInputs?: { readonly [L in import('./languageCoverage.js').SourceLanguage]?: readonly N[number][] };
   process(facts: { readonly [J in N[number]]: FactShapes[J] }, ctx?: CorpusContext): FactShapes[K];
+  /** Why this run's output is not the whole corpus, or null when it is. A
+   *  non-null reason marks the fact incomplete, so a rule reading it reports
+   *  `incomplete` rather than a `clean` it could not have observed. */
+  incomplete?(output: FactShapes[K], facts: { readonly [J in N[number]]: FactShapes[J] }): string | null;
 }

@@ -7,7 +7,7 @@ import { promises as fs, realpathSync } from 'fs';
 import path from 'path';
 import { AuditConfig, PathProfile, ProjectFileConfig, PROJECT_FILE_CONFIG_KEYS } from '../types.js';
 import { getDefaultConfig, DEFAULT_CODE_INDEX_CONFIG, mergePathProfiles } from './defaults.js';
-import { RUNTIME_DEFAULT_CONFIGS } from './effectiveConfig.js';
+import { RUNTIME_DEFAULT_CONFIGS, OPT_IN_CONFIG_SHAPES } from './effectiveConfig.js';
 
 /**
  * A config key dropped by `sanitizeProjectFileConfig`, with why.
@@ -632,7 +632,8 @@ function validateAnalyzerConfigs(
       errors.push(...validateAnalyzerNamespace(ns));
       continue;
     }
-    errors.push(...validateAnalyzerSubKeys((analyzerConfigs as Record<string, unknown>)[ns], defaults, [ns]));
+    const recognised = { ...defaults, ...(OPT_IN_CONFIG_SHAPES[ns] ?? {}) };
+    errors.push(...validateAnalyzerSubKeys((analyzerConfigs as Record<string, unknown>)[ns], recognised, [ns]));
   }
   return errors;
 }

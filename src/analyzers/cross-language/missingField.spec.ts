@@ -78,7 +78,12 @@ describe('missing-field (Go required = non-nilable value type)', () => {
     expect(await missingFields([{ name: 'Email', type: '*string' }])).not.toContain('Email');
   });
 
-  it('inverse near-miss — an unexported value-type field absent DOES fire (is required)', async () => {
-    expect(await missingFields([{ name: 'id', type: 'int' }])).toContain('id');
+  it('inverse near-miss — an exported value-type field absent DOES fire (is required)', async () => {
+    expect(await missingFields([{ name: 'Count', type: 'int' }])).toContain('Count');
+  });
+
+  it('an unexported field never reaches the wire, so its absence does not fire', async () => {
+    // encoding/json marshals exported fields only; the client cannot have `id`.
+    expect(await missingFields([{ name: 'id', type: 'int' }])).not.toContain('id');
   });
 });

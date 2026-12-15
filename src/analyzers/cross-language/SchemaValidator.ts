@@ -510,7 +510,8 @@ function extractTypeScriptInterface(entity: CrossLanguageEntity): SchemaDefiniti
     line: entity.startLine || 0,
     fields: entity.parameters?.map(param => ({
       name: param.name,
-      type: param.type || 'any',
+      // The interface member's type arrives as its annotation text (`: string`).
+      type: (param.type ?? '').replace(/^\s*:\s*/, '') || 'any',
       required: !param.optional,
       description: param.description
     })) || []
@@ -543,18 +544,21 @@ export function isGoValueType(type: string | undefined): boolean {
 function extractGoStruct(entity: CrossLanguageEntity): SchemaDefinition | null {
   if (entity.type !== 'struct') return null;
 
-  const fields = entity.metadata?.fields?.map((field: any) => ({
-    name: field.name,
-    type: field.type,
-    // A Go field is required iff it is a non-nilable value type. Pointers
-    // (`*T`), slices, maps, channels, functions, and interfaces are nilable and
-    // therefore optional. The old `isExported` proxy was inverted: an exported
-    // pointer (`Email *string`) is optional, and an unexported value (`id int`)
-    // is always present — exportedness is a visibility signal, not a
-    // requiredness one.
-    required: isGoValueType(field.type),
-    description: field.tag
-  })) || [];
+  const fields = (entity.metadata?.fields ?? []).flatMap((field: any) => {
+    const wire = goJsonWireField(field.name, field.tag);
+    if (!wire) return [];
+    return [{
+      name: wire.name,
+      type: field.type,
+      // A Go field is required iff it is a non-nilable value type and not
+      // `omitempty`. Pointers (`*T`), slices, maps, channels, functions, and
+      // interfaces are nilable and therefore optional. The old `isExported`
+      // proxy was inverted: exportedness is a visibility signal, not a
+      // requiredness one.
+      required: isGoValueType(field.type) && !wire.omitEmpty,
+      description: field.tag,
+    }];
+  });
 
   return {
     id: entity.id,
@@ -565,6 +569,22 @@ function extractGoStruct(entity: CrossLanguageEntity): SchemaDefinition | null {
     line: entity.startLine || 0,
     fields
   };
+}
+
+/**
+ * The JSON name a Go struct field has on the wire, as `encoding/json` decides
+ * it: the `json:"name"` tag when present, else the Go field name. Null for a
+ * field that never reaches the wire — `json:"-"`, or unexported (lowercase).
+ * The TypeScript side of a cross-language pair names the wire field, so the Go
+ * side must too: `ID string \`json:"id"\`` is the client's `id`, not `ID`.
+ */
+export function goJsonWireField(name: string, tag: string | undefined): { name: string; omitEmpty: boolean } | null {
+  if (!name || !/^[A-Z]/.test(name)) return null; // unexported: never marshalled
+  const m = /json:"([^"]*)"/.exec(tag ?? '');
+  if (!m) return { name, omitEmpty: false };
+  const [tagName, ...options] = m[1].split(',');
+  if (tagName === '-' && options.length === 0) return null;
+  return { name: tagName || name, omitEmpty: options.includes('omitempty') };
 }
 
 export interface UnimplementedSchemaExtraction {
