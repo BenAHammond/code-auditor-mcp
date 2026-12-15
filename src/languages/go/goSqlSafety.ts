@@ -24,6 +24,12 @@ export interface GoSyntaxNode {
 const STRING_LITERALS = new Set(['interpreted_string_literal', 'raw_string_literal']);
 const NUMBER_LITERALS = new Set(['int_literal', 'float_literal', 'imaginary_literal', 'rune_literal']);
 
+/**
+ * Is this node a Go string literal (interpreted `"…"` or raw `` `…` ``)?
+ *
+ * @param node The tree-sitter-go node to test.
+ * @returns True for either string literal form.
+ */
 export function isGoStringLiteral(node: GoSyntaxNode): boolean {
   return STRING_LITERALS.has(node.type);
 }
@@ -38,7 +44,12 @@ function isPlus(node: GoSyntaxNode): boolean {
   return node.type === 'binary_expression' && node.childForFieldName('operator')?.text === '+';
 }
 
-/** `a + "b" + c` → [a, "b", c]: a left-associative `+` chain, flattened. */
+/**
+ * `a + "b" + c` → [a, "b", c]: a left-associative `+` chain, flattened.
+ *
+ * @param node The expression to flatten.
+ * @returns The operands in source order (the node itself when it is not a `+`).
+ */
 export function goConcatOperands(node: GoSyntaxNode): GoSyntaxNode[] {
   const n = unparen(node);
   if (!isPlus(n)) return [n];
@@ -70,6 +81,9 @@ function looksLikeContext(arg: GoSyntaxNode): boolean {
  * The SQL argument of a database call: the first argument, after a leading
  * context (database/sql's `…Context` methods, pgx's `Query(ctx, sql, …)`).
  * Everything after it is a bound value, which a driver never splices into SQL.
+ *
+ * @param call The `call_expression` of the database method.
+ * @returns The SQL argument node, or null when the call has none.
  */
 export function goSqlArgument(call: GoSyntaxNode): GoSyntaxNode | null {
   const args = callArguments(call);
@@ -141,6 +155,10 @@ function assignedValues(scope: GoSyntaxNode, name: string): GoSyntaxNode[] | nul
 /**
  * Can this expression carry a caller-chosen value into SQL text? False means
  * it is proven value-free; unknown shapes are unsafe.
+ *
+ * @param node The expression spliced into SQL text.
+ * @param seen Identifiers already being resolved (cycle guard).
+ * @returns True only when the expression is proven value-free.
  */
 export function isGoSafeSqlExpression(node: GoSyntaxNode, seen: Set<string> = new Set()): boolean {
   const n = unparen(node);
@@ -193,6 +211,9 @@ function literalText(node: GoSyntaxNode): string {
  * `fmt.Sprintf("… %s …", x)` → `… ? …`. It is the evidence that the call runs
  * SQL (a TypeScript template literal's text plays the same role), not the SQL
  * that executes. Null when the argument holds no string text.
+ *
+ * @param arg The SQL argument node.
+ * @returns The SQL text with `?` for each value operand, or null.
  */
 export function goBuiltSqlText(arg: GoSyntaxNode): string | null {
   const n = unparen(arg);

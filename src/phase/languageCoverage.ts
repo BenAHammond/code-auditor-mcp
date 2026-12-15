@@ -189,6 +189,9 @@ function isReads(arm: unknown): arm is { reads: readonly FactKind[] } {
  * Declare a rule's needs from its per-language coverage. The formats are the
  * formats of every language with a `reads` arm (plus `nonCode.formats`); the
  * facts are the union of every arm's `reads`. Both are derived, never listed.
+ *
+ * @param languages The rule's position on every language.
+ * @returns The rule's needs, with formats and facts derived from the arms.
  */
 export function declareNeeds<const C extends LanguageCoverageShape>(languages: C & LanguageCoverage): DeclaredNeeds<C> {
   const formats = new Set<Format>();
@@ -210,12 +213,22 @@ export function declareNeeds<const C extends LanguageCoverageShape>(languages: C
   } as unknown as DeclaredNeeds<C>;
 }
 
-/** The languages a rule runs on (has a `reads` arm for). */
+/**
+ * The languages a rule runs on (has a `reads` arm for).
+ *
+ * @param languages The rule's per-language coverage.
+ * @returns The languages whose arm is `reads`.
+ */
 export function readingLanguages(languages: LanguageCoverage): SourceLanguage[] {
   return (Object.keys(LANGUAGE_FORMATS) as SourceLanguage[]).filter((l) => isReads(languages[l]));
 }
 
-/** The source language a format belongs to, or undefined for a non-code format. */
+/**
+ * The source language a format belongs to.
+ *
+ * @param format A file format.
+ * @returns Its language, or undefined for a non-code format.
+ */
 export function languageOfFormat(format: Format): SourceLanguage | undefined {
   for (const lang of Object.keys(LANGUAGE_FORMATS) as SourceLanguage[]) {
     if ((LANGUAGE_FORMATS[lang] as readonly Format[]).includes(format)) return lang;

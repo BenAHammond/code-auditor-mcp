@@ -35,6 +35,10 @@ type Exhaustive<All, Listed extends readonly All[]> =
  * The extensions of every format that supplies `fact`. The format list must be
  * exhaustive: when a new language gains a producer for `fact`, this call stops
  * compiling until the visitor is told to read that language too.
+ *
+ * @param _fact The fact whose supplying formats are listed (type-level only).
+ * @param formats Every format that supplies the fact, exhaustively.
+ * @returns The file extensions of those formats.
  */
 export function extensionsSupplying<K extends keyof SupplyingFormats, const L extends readonly SupplyingFormats[K][]>(
   _fact: K,

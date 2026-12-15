@@ -41,7 +41,12 @@ const CREDENTIAL_FORMATS: ReadonlyArray<readonly [format: string, pattern: RegEx
   ['private key', /-----BEGIN (?:[A-Z]+ )?PRIVATE KEY-----/],
 ];
 
-/** The documented format this value is in, if any. */
+/**
+ * The documented format this value is in, if any.
+ *
+ * @param value The literal value.
+ * @returns The format's name, or null when it matches none.
+ */
 export function credentialFormat(value: string): string | null {
   const t = value.trim();
   for (const [format, pattern] of CREDENTIAL_FORMATS) if (pattern.test(t)) return format;
@@ -65,7 +70,12 @@ const normalise = (name: string): string => name.toLowerCase().replace(/[^a-z0-9
  *  (`generateToken`, `getAntiCSRFToken`, `validatePassword`), not a stored one. */
 const OPERATION_NAME = /^(?:get|set|generate|create|make|build|fetch|load|read|parse|validate|verify|check|is|has|use|handle|on|to|from|hash|encode|decode|encrypt|decrypt|sign|issue|revoke|rotate|reset|clear|delete|remove|update|save|store|send|request|with)[A-Z_]/;
 
-/** Does this name mark its value as a credential? */
+/**
+ * Does this name mark its value as a credential?
+ *
+ * @param name The binding, key or parameter name.
+ * @returns True when the name says it holds a credential.
+ */
 export function isCredentialName(name: string): boolean {
   if (OPERATION_NAME.test(name)) return false;
   const n = normalise(name);
@@ -73,8 +83,13 @@ export function isCredentialName(name: string): boolean {
   return CREDENTIAL_WORDS.some((w) => n.includes(w)) && !DESCRIBES_NOT_HOLDS.test(n);
 }
 
-/** Is this string a credential *field selector* (`#password`, `.api_key`,
- *  `input[name=token]`)? */
+/**
+ * Is this string a credential *field selector* (`#password`, `.api_key`,
+ * `input[name=token]`)?
+ *
+ * @param text The literal text.
+ * @returns True for a selector that targets a credential field.
+ */
 export function isCredentialSelector(text: string): boolean {
   let core = text.trim().replace(/^['"]|['"]$/g, '').replace(/^[.#]/, '').trim();
   const bracket = core.match(/\[([^[\]]+)\]$/);
@@ -99,6 +114,10 @@ function carriesSecretValue(value: string): boolean {
 /**
  * Classify a string literal. `credentialContext` is true when the literal is
  * bound to a credential name or passed beside a credential selector.
+ *
+ * @param value The literal value.
+ * @param credentialContext Whether a credential name or selector accompanies it.
+ * @returns The evidence that it is a secret, or null.
  */
 export function classifySecret(value: string, credentialContext: boolean): SecretEvidence | null {
   const format = credentialFormat(value);

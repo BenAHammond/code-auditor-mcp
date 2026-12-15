@@ -1753,6 +1753,9 @@ export function insertColumns(ast: AST): string[] {
  * for one: a plain string (SQLite/MySQL column lists), a `{ type: 'default',
  * value }` or `double_quote_string` value (PostgreSQL column lists), or a
  * `column_ref` (either shape — see `columnRefNameOf`). Null for anything else.
+ *
+ * @param node A node-sql-parser identifier, in any of its shapes.
+ * @returns The identifier's name, or null.
  */
 export function sqlIdentifierName(node: unknown): string | null {
   if (typeof node === 'string') return node.length > 0 ? node : null;

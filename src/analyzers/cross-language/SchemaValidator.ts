@@ -322,7 +322,13 @@ export function countCrossLanguagePairs(schemas: SchemaDefinition[]): number {
  *  not a shape. */
 export const MIN_SHARED_FIELD_SHARE = 0.5;
 
-/** Shared field names over the smaller side's field count (0 when either is empty). */
+/**
+ * Shared field names over the smaller side's field count (0 when either is empty).
+ *
+ * @param a One side of the candidate pair.
+ * @param b The other side.
+ * @returns The share in [0, 1].
+ */
 export function sharedFieldShare(a: SchemaDefinition, b: SchemaDefinition): number {
   const smaller = Math.min(a.fields.length, b.fields.length);
   if (smaller === 0) return 0;
@@ -336,6 +342,9 @@ export function sharedFieldShare(a: SchemaDefinition, b: SchemaDefinition): numb
  * that shares the most wire field names with a reference schema — compared only
  * when that share reaches {@link MIN_SHARED_FIELD_SHARE}. (Taking the first
  * schema per language compared whichever same-named type was found first.)
+ *
+ * @param schemas Every extracted schema, all languages.
+ * @returns The [reference, other-language] pairs to validate.
  */
 export function crossLanguagePairs(schemas: SchemaDefinition[]): Array<[SchemaDefinition, SchemaDefinition]> {
   const pairs: Array<[SchemaDefinition, SchemaDefinition]> = [];
@@ -605,6 +614,10 @@ function extractGoStruct(entity: CrossLanguageEntity): SchemaDefinition | null {
  * field that never reaches the wire — `json:"-"`, or unexported (lowercase).
  * The TypeScript side of a cross-language pair names the wire field, so the Go
  * side must too: `ID string \`json:"id"\`` is the client's `id`, not `ID`.
+ *
+ * @param name The Go field name.
+ * @param tag The raw struct tag, if any.
+ * @returns The wire name and whether `omitempty` is set, or null.
  */
 export function goJsonWireField(name: string, tag: string | undefined): { name: string; omitEmpty: boolean } | null {
   if (!name || !/^[A-Z]/.test(name)) return null; // unexported: never marshalled

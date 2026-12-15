@@ -37,6 +37,7 @@ import type {
   InterfaceInfo,
   LanguageAdapter,
   NodePattern,
+  NodePredicates,
   SourceLocation,
 } from '../types.js';
 
@@ -352,12 +353,60 @@ function matchesNodePattern(
 }
 
 /**
+ * The NodePredicates role for JSON (it has no code constructs), layered under
+ * the adapter as the Go and TypeScript adapters layer theirs.
+ */
+class JsonPredicates implements NodePredicates {
+  // -- Predicates (JSON has none of these) ----------------------------------
+
+  /**
+   * JSON has no classes, so this always returns false.
+   * @param _node The (unused) node.
+   * @returns Always false.
+   */
+  isClass(_node: ASTNode): boolean { return false; }
+  /**
+   * JSON has no functions, so this always returns false.
+   * @param _node The (unused) node.
+   * @returns Always false.
+   */
+  isFunction(_node: ASTNode): boolean { return false; }
+  /**
+   * JSON has no methods, so this always returns false.
+   * @param _node The (unused) node.
+   * @returns Always false.
+   */
+  isMethod(_node: ASTNode): boolean { return false; }
+  /**
+   * JSON has no loops, so this always returns false.
+   * @param _node The (unused) node.
+   * @returns Always false.
+   */
+  isLoop(_node: ASTNode): boolean { return false; }
+  /**
+   * A JSON string (a value or an object key).
+   * @param node The node to test.
+   * @returns True for a `string` node.
+   */
+  isStringLiteral(node: ASTNode): boolean {
+    return node.type === 'string';
+  }
+
+  /**
+   * JSON has no variable declarations, so this always returns false.
+   * @param _node The (unused) node.
+   * @returns Always false.
+   */
+  isVariableDeclaration(_node: ASTNode): boolean { return false; }
+}
+
+/**
  * JSON adapter. Every program-construct method is a stub: JSON is data, not
  * code. The one real method is {@link parse}, which produces a positioned
  * value tree so the `schema-json` producer can read a schema object's fields
  * with their real line/column.
  */
-export class JsonAdapter implements LanguageAdapter {
+export class JsonAdapter extends JsonPredicates implements LanguageAdapter {
   readonly name = 'json';
   readonly fileExtensions = ['.json'];
 
@@ -485,43 +534,6 @@ export class JsonAdapter implements LanguageAdapter {
    * @returns An empty list.
    */
   extractInterfaces(_ast: AST): InterfaceInfo[] { return []; }
-
-  // -- Predicates (JSON has none of these) ----------------------------------
-
-  /**
-   * JSON has no classes, so this always returns false.
-   * @param _node The (unused) node.
-   * @returns Always false.
-   */
-  isClass(_node: ASTNode): boolean { return false; }
-  /**
-   * JSON has no functions, so this always returns false.
-   * @param _node The (unused) node.
-   * @returns Always false.
-   */
-  isFunction(_node: ASTNode): boolean { return false; }
-  /**
-   * JSON has no methods, so this always returns false.
-   * @param _node The (unused) node.
-   * @returns Always false.
-   */
-  isMethod(_node: ASTNode): boolean { return false; }
-  /**
-   * JSON has no loops, so this always returns false.
-   * @param _node The (unused) node.
-   * @returns Always false.
-   */
-  isLoop(_node: ASTNode): boolean { return false; }
-  /**
-   * JSON has no variable declarations, so this always returns false.
-   * @param _node The (unused) node.
-   * @returns Always false.
-   */
-  isStringLiteral(node: ASTNode): boolean {
-    return node.type === 'string';
-  }
-
-  isVariableDeclaration(_node: ASTNode): boolean { return false; }
 
   // -- Advanced -------------------------------------------------------------
 

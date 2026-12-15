@@ -38,6 +38,9 @@ export function declaresGenerated(text: string): boolean {
 /**
  * Split files into hand-written and generated, preserving order. An unreadable
  * file counts as hand-written (discovery's accounting reports it).
+ *
+ * @param files Absolute paths to classify.
+ * @returns The hand-written and the generated files.
  */
 export async function partitionGenerated(files: readonly string[]): Promise<{ source: string[]; generated: string[] }> {
   const source: string[] = [];

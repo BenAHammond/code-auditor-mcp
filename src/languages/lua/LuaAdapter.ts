@@ -31,6 +31,7 @@ import type {
   ImportInfo,
   LanguageAdapter,
   NodePattern,
+  NodePredicates,
 } from '../types.js';
 import {
   collectLuaFunctions,
@@ -91,9 +92,48 @@ export function luaFunctionInfo(fn: LuaFunctionEntry): FunctionInfo {
 }
 
 /**
+ * The NodePredicates role for Lua, layered under the adapter as the Go and
+ * TypeScript adapters layer theirs.
+ */
+class LuaPredicates implements NodePredicates {
+  // -- Predicates -------------------------------------------------------------
+
+  /** @param _node - Any node. @returns False: Lua has no class construct. */
+  isClass(_node: ASTNode): boolean {
+    return false;
+  }
+
+  /** @param node - A node. @returns True for a function declaration or definition. */
+  isFunction(node: ASTNode): boolean {
+    return FUNCTION_TYPES.has(node.type);
+  }
+
+  /** @param node - A node. @returns True for the colon form `function M:f()`. */
+  isMethod(node: ASTNode): boolean {
+    if (node.type !== 'function_declaration') return false;
+    return getRawNode(node).childForFieldName('name')?.type === 'method_index_expression';
+  }
+
+  /** @param node - A node. @returns True for `for`, `while` and `repeat`. */
+  isLoop(node: ASTNode): boolean {
+    return LOOP_TYPES.has(node.type);
+  }
+
+  /** @param node - A node. @returns True for a Lua `string` literal. */
+  isStringLiteral(node: ASTNode): boolean {
+    return getRawNode(node).type === 'string';
+  }
+
+  /** @param node - A node. @returns True for a `local` variable declaration. */
+  isVariableDeclaration(node: ASTNode): boolean {
+    return node.type === 'variable_declaration';
+  }
+}
+
+/**
  * Lua adapter: parse + navigation + function extraction.
  */
-export class TreeSitterLuaAdapter implements LanguageAdapter {
+export class TreeSitterLuaAdapter extends LuaPredicates implements LanguageAdapter {
   readonly name = 'lua';
   readonly fileExtensions = LUA_EXTENSIONS;
 
@@ -216,38 +256,6 @@ export class TreeSitterLuaAdapter implements LanguageAdapter {
   /** No export statement in Lua; a module's surface is the table it returns or stores. */
   extractExports(_ast: AST): ExportInfo[] {
     return [];
-  }
-
-  // -- Predicates -------------------------------------------------------------
-
-  /** @param _node - Any node. @returns False: Lua has no class construct. */
-  isClass(_node: ASTNode): boolean {
-    return false;
-  }
-
-  /** @param node - A node. @returns True for a function declaration or definition. */
-  isFunction(node: ASTNode): boolean {
-    return FUNCTION_TYPES.has(node.type);
-  }
-
-  /** @param node - A node. @returns True for the colon form `function M:f()`. */
-  isMethod(node: ASTNode): boolean {
-    if (node.type !== 'function_declaration') return false;
-    return getRawNode(node).childForFieldName('name')?.type === 'method_index_expression';
-  }
-
-  /** @param node - A node. @returns True for `for`, `while` and `repeat`. */
-  isLoop(node: ASTNode): boolean {
-    return LOOP_TYPES.has(node.type);
-  }
-
-  /** @param node - A node. @returns True for a `local` variable declaration. */
-  isStringLiteral(node: ASTNode): boolean {
-    return getRawNode(node).type === 'string';
-  }
-
-  isVariableDeclaration(node: ASTNode): boolean {
-    return node.type === 'variable_declaration';
   }
 
   // -- Analysis -----------------------------------------------------------------

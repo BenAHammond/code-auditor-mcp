@@ -149,8 +149,13 @@ export function countGoFileSymbols(file: ParsedFile): number {
   }).length;
 }
 
-/** file-symbols, measured in declarations: a class symbol counts itself plus
- *  each method riding on it, so it compares with {@link countGoFileSymbols}. */
+/**
+ * file-symbols, measured in declarations: a class symbol counts itself plus
+ * each method riding on it, so it compares with {@link countGoFileSymbols}.
+ *
+ * @param fragments The file-symbols fragments for one file.
+ * @returns The declaration count.
+ */
 export function measuredFileSymbolDeclarations(fragments: readonly unknown[]): number {
   let n = 0;
   for (const f of fragments as readonly { kind: string; methods?: readonly unknown[] }[]) {
@@ -537,18 +542,24 @@ export const countLoopQueries = countNodeTypes([
   'do_statement',
 ]);
 
+const GO_DYNAMIC_SQL_CALL_RE = /\b(?:Query|QueryRow|Exec)(?:Context)?\s*\(/g;
+
+/**
+ * dynamic-sql (Go) — count database/sql-style query calls (`Query`,
+ * `QueryRow`, `Exec`, each optionally `…Context`): every Go candidate is one.
+ *
+ * @param file The parsed Go file to count over.
+ * @returns The number of query call sites, an upper bound on candidates.
+ */
+export function countGoDynamicSql(file: ParsedFile): number {
+  return (file.source.match(GO_DYNAMIC_SQL_CALL_RE) || []).length;
+}
+
 /** dynamic-sql — count `query(` / `execute(` call sites off the source text, a
  *  different, coarser feature than the producer's `DANGEROUS_SQL_PATTERNS`
  *  (which match only the dangerous `${…}` / `+` template/concat forms). Every
  *  dangerous candidate is a `query(`/`execute(` call, so this upper-bounds the
  *  candidate count. Residual = safe/parameterized query/execute calls. */
-/** dynamic-sql (Go) — count database/sql-style query calls (`Query`,
- *  `QueryRow`, `Exec`, each optionally `…Context`): every Go candidate is one. */
-const GO_DYNAMIC_SQL_CALL_RE = /\b(?:Query|QueryRow|Exec)(?:Context)?\s*\(/g;
-export function countGoDynamicSql(file: ParsedFile): number {
-  return (file.source.match(GO_DYNAMIC_SQL_CALL_RE) || []).length;
-}
-
 const DYNAMIC_SQL_CALL_RE = /\b(?:query|execute)\s*\(/g;
 
 /**

@@ -1061,6 +1061,7 @@ export async function buildSecretCandidates(files: readonly InputFile[]): Promis
  * Analyze the assembled `secret-candidates` fact with the hardcoded-secret rule.
  *
  * @param candidates - The assembled `secret-candidates` fact to analyze.
+ * @param literals - The `string-literals` fact, for value-first judgement.
  * @param thresholds - The hardcoded-secret rule thresholds (defaults to `{}`).
  * @param projectRoot - The optional project root the rule reads to derive each
  *   candidate file's test-program role (skips test files).

@@ -397,6 +397,11 @@ type ItemFormats = Map<FileFactKind, Format[]>;
  * every language's items into a rule whose arm for that language is
  * `inapplicable`, `coveredBy` or `unsupported`, and the rule reports there.
  * Corpus facts (no per-item format) and format-neutral items pass through.
+ *
+ * @param fact The merged file fact.
+ * @param formats The source format of each merged item, by index.
+ * @param readable The formats the rule reads.
+ * @returns The fact with other formats' items removed.
  */
 export function scopeToFormats(
   fact: unknown,
