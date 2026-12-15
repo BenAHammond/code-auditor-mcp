@@ -32,6 +32,7 @@ import {
   buildGoBindingEnv,
   buildGoImportMap,
   classifyGoRootIdentifier,
+  isGoNonDbStdlibRoot,
   type GoResolutionEnv,
 } from '../../languages/go/goResolution.js';
 import {
@@ -634,10 +635,9 @@ function goHandleVerdictForCall(
   const sqlArg = extractGoStaticSql(node, adapter, sourceCode, goEnv);
   // Candidacy is the package discriminant — the receiver root's disposition, not
   // the method name. A call is query-shaped when its receiver resolves
-  // handle/unproven, OR its argument is a static SQL literal (which
-  // `identifyHandle`'s sql-argument arm can prove). A provably non-DB receiver
-  // (stdlib package, primitive, non-DB binding) with no static SQL is rejected.
-  if (sqlArg === null && classifyGoRootIdentifier(root, goEnv) === 'not-handle') return null;
+  // handle/unproven, OR its argument is SQL (which `identifyHandle`'s
+  // sql-argument arm can prove). A provably non-DB receiver is rejected even so.
+  if (goRootRejected(root, goEnv, sqlArg)) return null;
   const receiver = getMemberExpressionReceiver(callee, adapter, sourceCode) ?? root;
 
   return identifyHandle(
@@ -3477,12 +3477,24 @@ function isMemberShapeCall(node: ASTNode, scan: DataAccessScanContext): boolean 
   const sqlArg = adapter.name === 'go'
     ? extractGoStaticSql(node, adapter, sourceCode, goEnv)
     : extractStaticSql(node, adapter, sourceCode);
+  if (adapter.name === 'go') return !goRootRejected(root, goEnv, sqlArg);
   if (sqlArg === null) {
-    return adapter.name === 'go'
-      ? !!goEnv && classifyGoRootIdentifier(root, goEnv) !== 'not-handle'
-      : !!handleEnv && isDbShapedRoot(root, handleEnv, { thisField: receiverIsThisRooted(callee, adapter) });
+    return !!handleEnv && isDbShapedRoot(root, handleEnv, { thisField: receiverIsThisRooted(callee, adapter) });
   }
   return true;
+}
+
+/**
+ * Is this Go call's receiver root ruled out as a DB handle? With no SQL text,
+ * a root that does not resolve as a possible handle is rejected. SQL text
+ * admits a root the classifier calls `not-handle` — that verdict is about the
+ * root identifier, and `r.db.Query` on a `*Repo` receiver `r` is a DB call
+ * through a field — except a non-DB standard-library package, which runs no
+ * SQL whatever its argument says (`log.Printf("DELETE … " + id)`).
+ */
+function goRootRejected(root: string, goEnv: GoResolutionEnv | undefined, sqlArg: string | null): boolean {
+  if (sqlArg === null) return !goEnv || classifyGoRootIdentifier(root, goEnv) === 'not-handle';
+  return !!goEnv && isGoNonDbStdlibRoot(root, goEnv);
 }
 
 /** True when `node` is a template literal whose enclosing call is a bound-identifier
@@ -3577,9 +3589,7 @@ function handleCallSiteIdentity(node: ASTNode, scan: DataAccessScanContext): Han
     const root = resolveReceiverRoot(callee, adapter, sourceCode);
     if (root === null) return NULL_HANDLE_IDENTITY;
     const sqlArg = extractGoStaticSql(node, adapter, sourceCode, scan.goEnv);
-    if (sqlArg === null && (!scan.goEnv || classifyGoRootIdentifier(root, scan.goEnv) === 'not-handle')) {
-      return NULL_HANDLE_IDENTITY;
-    }
+    if (goRootRejected(root, scan.goEnv, sqlArg)) return NULL_HANDLE_IDENTITY;
     const receiver = getMemberExpressionReceiver(callee, adapter, sourceCode) ?? root;
     return {
       calleeType: 'member', name: null, root, receiver, method, thisField: false,

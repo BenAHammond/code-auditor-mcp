@@ -29,10 +29,12 @@ const CREDENTIAL_FORMATS: ReadonlyArray<readonly [format: string, pattern: RegEx
   ['GitHub token', /^(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{36,}$/],
   ['GitHub fine-grained token', /^github_pat_[A-Za-z0-9_]{50,}$/],
   ['Stripe key', /^(?:sk|rk)_(?:live|test)_[A-Za-z0-9]{10,}$/],
-  ['Slack token', /^xox[abposr]-[A-Za-z0-9-]{10,}$/],
+  ['Slack token', /^xox[abposr]-(?=[A-Za-z-]*\d)[A-Za-z0-9-]{10,}$/],
   ['Google API key', /^AIza[0-9A-Za-z_-]{35}$/],
-  ['Anthropic API key', /^sk-ant-[A-Za-z0-9_-]{20,}$/],
-  ['OpenAI API key', /^sk-(?:proj-|svcacct-)?[A-Za-z0-9_-]{20,}$/],
+  // A random body always carries digits; a kebab-case class or id
+  // (`sk-skeleton-loader-container`) does not.
+  ['Anthropic API key', /^sk-ant-(?=[A-Za-z_-]*\d)[A-Za-z0-9_-]{32,}$/],
+  ['OpenAI API key', /^sk-(?:(?:proj|svcacct|admin)-(?=[A-Za-z_-]*\d)[A-Za-z0-9_-]{40,}|(?=[A-Za-z]*\d)[A-Za-z0-9]{32,})$/],
   ['npm token', /^npm_[A-Za-z0-9]{36}$/],
   ['SendGrid API key', /^SG\.[A-Za-z0-9_-]{16,}\.[A-Za-z0-9_-]{16,}$/],
   ['Twilio API key', /^SK[0-9a-f]{32}$/],
@@ -53,18 +55,35 @@ export function credentialFormat(value: string): string | null {
   return null;
 }
 
-/** Words that mark a binding, key or field as holding a credential. Matched as
- *  substrings of the normalised name, so `dbPassword`, `WEBHOOK_SECRET` and
- *  `githubToken` all qualify. */
+/** Words that mark a binding, key or field as holding a credential when the
+ *  name ends with one (after any qualifiers, below): `dbPassword`,
+ *  `WEBHOOK_SECRET`, `githubToken`, `STRIPE_SECRET_KEY`. A credential word
+ *  earlier in the name describes something else: `ACCESS_TOKEN_STORAGE_KEY`
+ *  names a storage key, `tokenEndpoint` an endpoint. */
 const CREDENTIAL_WORDS = [
-  'password', 'passwd', 'passphrase', 'secret', 'apikey', 'accesskey', 'privatekey',
-  'signingkey', 'sessionkey', 'encryptionkey', 'token', 'credential', 'authorization', 'bearer',
+  'password', 'passwd', 'passphrase', 'secret', 'secretkey', 'apikey', 'accesskey', 'privatekey', 'awskey',
+  'signingkey', 'sessionkey', 'encryptionkey', 'token', 'credential', 'credentials', 'authorization', 'bearer',
 ];
+/** Trailing words that qualify a credential name without changing what it
+ *  holds (`DB_PASSWORD_PROD`, `apiKeyValue`, `token2`). */
+const QUALIFIER_WORDS = new Set([
+  'value', 'val', 'str', 'string', 'raw', 'plain', 'plaintext', 'prod', 'production', 'dev', 'development',
+  'test', 'staging', 'live', 'local', 'default', 'old', 'new', 'current', 'primary', 'secondary',
+]);
 /** Name endings that describe a credential rather than hold one
  *  (`passwordLabel`, `tokenType`, `secretName`, `apiKeyHeader`). */
-const DESCRIBES_NOT_HOLDS = /(?:name|label|field|type|header|param|placeholder|length|count|regex|pattern|url|uri|path|route|endpoint|selector|prefix|id|ids|kind|policy|expiry|expiresat|ttl)$/;
+const DESCRIBES_NOT_HOLDS = /(?:name|label|field|type|header|param|placeholder|length|count|regex|pattern|url|uri|path|route|endpoint|selector|prefix|id|ids|kind|policy|expiry|expiresat|ttl|version)$/;
 
-const normalise = (name: string): string => name.toLowerCase().replace(/[^a-z0-9]/g, '');
+/** A name split into lower-case words: camelCase, snake_case, kebab-case, dots. */
+function nameWords(name: string): string[] {
+  return name
+    .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
+    .replace(/([A-Z]+)([A-Z][a-z])/g, '$1 $2')
+    .split(/[^A-Za-z0-9]+/)
+    .filter((w) => w.length > 0)
+    .map((w) => w.toLowerCase());
+}
+
 
 /** A name that starts with a verb names an operation on a credential
  *  (`generateToken`, `getAntiCSRFToken`, `validatePassword`), not a stored one. */
@@ -78,9 +97,11 @@ const OPERATION_NAME = /^(?:get|set|generate|create|make|build|fetch|load|read|p
  */
 export function isCredentialName(name: string): boolean {
   if (OPERATION_NAME.test(name)) return false;
-  const n = normalise(name);
-  if (n === 'pwd') return true;
-  return CREDENTIAL_WORDS.some((w) => n.includes(w)) && !DESCRIBES_NOT_HOLDS.test(n);
+  const words = nameWords(name);
+  while (words.length > 1 && (QUALIFIER_WORDS.has(words[words.length - 1]) || /^\d+$/.test(words[words.length - 1]))) words.pop();
+  const n = words.join('');
+  if (n === 'pwd' || n.endsWith('pwd')) return true;
+  return CREDENTIAL_WORDS.some((w) => n.endsWith(w)) && !DESCRIBES_NOT_HOLDS.test(n);
 }
 
 /**
@@ -98,17 +119,32 @@ export function isCredentialSelector(text: string): boolean {
   return /^[A-Za-z][\w-]*$/.test(core) && isCredentialName(core);
 }
 
-/** A symbol that is not separator punctuation. Path, package and URL
- *  punctuation (`/ @ : .`) joins readable words (`@scope/pkg`, `/a/b/`); it is
- *  structure, not entropy. */
-const HARD_SYMBOL = /[^A-Za-z0-9\-_.\s/@:]/;
+/** A symbol that is not separator punctuation. In a path, package or URL
+ *  (`@scope/pkg`, `/a/b/`, `https://…`) the punctuation `/ @ :` joins readable
+ *  words — structure, not entropy; elsewhere (`p@ss:word`) it is evidence. */
+const HARD_SYMBOL = /[^A-Za-z0-9\-_.\s]/;
+const STRUCTURAL_SYMBOL = /[^A-Za-z0-9\-_.\s/@:]/;
 
-/** Value evidence for a credential context: a digit or a hard symbol, and no
- *  whitespace-separated words (a sentence is a message, not a key). */
+/** Values in a recognisable non-credential format: a CSS function
+ *  (`var(--brand-500)`, `rgb(0 0 0)`), a hex colour, a CSS length or duration.
+ *  The mirror image of the credential formats: evidence of what a value is. */
+const NON_CREDENTIAL_FORMATS: readonly RegExp[] = [
+  /^[a-z-]+\(.*\)$/i,
+  /^#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/i,
+  /^-?\d*\.?\d+(?:px|rem|em|%|vh|vw|ch|ms|s|pt)$/,
+];
+
+/** Value evidence for a credential context: a digit or a hard symbol, no
+ *  whitespace-separated words (a sentence is a message, not a key), and not a
+ *  recognisable non-credential format. No length floor: `password = "abc123"`
+ *  is a hardcoded password however weak; a value too short to carry a digit or
+ *  symbol and a word (four characters) is not judged. */
 function carriesSecretValue(value: string): boolean {
   const t = value.trim();
-  if (t.length < 8 || /\s/.test(t)) return false;
-  return /\d/.test(t) || HARD_SYMBOL.test(t);
+  if (t.length < 4 || /\s/.test(t)) return false;
+  if (NON_CREDENTIAL_FORMATS.some((f) => f.test(t))) return false;
+  const symbols = t.includes('/') ? STRUCTURAL_SYMBOL : HARD_SYMBOL;
+  return /\d/.test(t) || symbols.test(t);
 }
 
 /**

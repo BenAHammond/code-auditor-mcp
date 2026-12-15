@@ -509,6 +509,22 @@ function firstReturnType(resultText: string): string {
 }
 
 /**
+ * Is this root identifier an import of a standard-library package that is not
+ * a database client (`log`, `fmt`, `strings`)? Such a call runs no SQL whatever
+ * its argument says: `log.Printf("DELETE … " + id)` logs SQL-shaped text.
+ *
+ * @param name The bare root identifier.
+ * @param env The file's Go resolution environment.
+ * @returns True only for a non-DB standard-library package import.
+ */
+export function isGoNonDbStdlibRoot(name: string, env: GoResolutionEnv): boolean {
+  const binding = env.bindings.get(name) ?? env.packageBindings?.get(name);
+  if (binding?.kind !== 'import') return false;
+  const source = binding.source ?? '';
+  return GO_STDLIB_PACKAGES.has(source) && !GO_DB_PACKAGES.has(source);
+}
+
+/**
  * Classify a bare Go root identifier's disposition under the file's env.
  *
  * @param name the bare root identifier to classify

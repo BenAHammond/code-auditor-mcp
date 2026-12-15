@@ -81,12 +81,16 @@ function detectHardcodedSecret(
   emitCandidate?: (candidate: CandidateSite) => void,
 ): Finding[] {
   const findings: Finding[] = [];
-  /** `file:line:value` of every reported value, so a site found both ways is reported once. */
-  const reported = new Set<string>();
-  const report = (site: { file: string; line: number; column: number }, name: string | undefined, value: string, evidence: SecretEvidence): void => {
-    const key = `${site.file}:${site.line}:${value}`;
-    if (reported.has(key)) return;
-    reported.add(key);
+  /** The line span of every site that reported each `file + value`, so a value
+   *  found both ways — as a named site and as a literal inside it, possibly on
+   *  a later line (`const KEY =\n  "sk_live_…"`) — is reported once. */
+  const reported = new Map<string, Array<readonly [number, number]>>();
+  const reportedWithin = (file: string, value: string, line: number): boolean =>
+    (reported.get(`${file}\0${value}`) ?? []).some(([from, to]) => line >= from && line <= to);
+  const report = (site: { file: string; line: number; column: number; endLine?: number }, name: string | undefined, value: string, evidence: SecretEvidence): void => {
+    if (reportedWithin(site.file, value, site.line)) return;
+    const key = `${site.file}\0${value}`;
+    reported.set(key, [...(reported.get(key) ?? []), [site.line, site.endLine ?? site.line] as const]);
     findings.push(makeFinding(site, name, value, evidence));
   };
   const emit = (c: { file: string; line: number; column: number }, disposition: string): void => {

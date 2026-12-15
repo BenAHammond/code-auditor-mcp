@@ -623,6 +623,8 @@ export type SecretCandidate =
       file: string;
       line: number;
       column: number;
+      /** The last line of the candidate's node (its value may sit below `line`). */
+      endLine: number;
     }
   | {
       position: 'call';
@@ -631,6 +633,8 @@ export type SecretCandidate =
       file: string;
       line: number;
       column: number;
+      /** The last line of the call (an argument may sit below `line`). */
+      endLine: number;
     };
 
 /**

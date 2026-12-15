@@ -112,19 +112,41 @@ describe('secretEvidence', () => {
     expect(credentialFormat('hello world')).toBeNull();
   });
 
-  it('reads credential words inside names, but not names that describe one', () => {
+  it('reads a name as a credential when it ends with a credential word, after qualifiers', () => {
     expect(isCredentialName('DB_PASSWORD')).toBe(true);
     expect(isCredentialName('githubToken')).toBe(true);
+    expect(isCredentialName('refreshToken')).toBe(true);
+    expect(isCredentialName('STRIPE_SECRET_KEY')).toBe(true);
+    expect(isCredentialName('AWS_KEY')).toBe(true);
+    expect(isCredentialName('DB_PASSWORD_PROD')).toBe(true);
+    expect(isCredentialName('apiKeyValue')).toBe(true);
     expect(isCredentialName('tokenType')).toBe(false);
     expect(isCredentialName('passwordLabel')).toBe(false);
     expect(isCredentialName('generateToken')).toBe(false);
-    expect(isCredentialName('refreshToken')).toBe(true);
-    expect(isCredentialName('tokenizer')).toBe(true); // name alone never decides: the value must still carry evidence
+    expect(isCredentialName('tokenizer')).toBe(false);
+    expect(isCredentialName('ACCESS_TOKEN_STORAGE_KEY')).toBe(false); // names a storage key
+    expect(isCredentialName('tokenVersion')).toBe(false);
   });
 
-  it('needs value evidence in a credential context', () => {
+  it('needs value evidence in a credential context, with no length floor', () => {
     expect(classifySecret('changeme', true)).toBeNull();
     expect(classifySecret('hunter2Secret9', true)).toEqual({ kind: 'credential-context' });
     expect(classifySecret('hunter2Secret9', false)).toBeNull();
+    expect(classifySecret('abc123', true)).toEqual({ kind: 'credential-context' });
+    expect(classifySecret('p@ss:word', true)).toEqual({ kind: 'credential-context' });
+  });
+
+  it('reads a recognisable non-credential format as no evidence', () => {
+    expect(classifySecret('var(--brand-500)', true)).toBeNull();
+    expect(classifySecret('#1a2b3c', true)).toBeNull();
+    expect(classifySecret('16px', true)).toBeNull();
+    expect(classifySecret('@scope/pkg', true)).toBeNull();
+  });
+
+  it('does not read a kebab-case class or id as a provider key', () => {
+    expect(credentialFormat('sk-skeleton-loader-container')).toBeNull();
+    expect(credentialFormat('sk-onboarding-step-header-title-wrapper')).toBeNull();
+    expect(credentialFormat('sk-proj-onboarding-step-header-title-wrapper-large')).toBeNull();
+    expect(credentialFormat('sk-ant-design-system-button-primary-large')).toBeNull();
   });
 });

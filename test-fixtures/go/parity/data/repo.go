@@ -5,6 +5,7 @@ package data
 import (
 	"database/sql"
 	"fmt"
+	"log"
 	"strings"
 
 	"example.com/parity/internal/pgx"
@@ -157,4 +158,9 @@ func (r *Repo) ByDefault(active bool) (*sql.Rows, error) {
 		filter = " WHERE active = 1"
 	}
 	return r.db.Query("SELECT id FROM users" + filter) // want-not: sql-injection-risk
+}
+
+// LogDelete logs SQL-shaped text; the standard log package runs no SQL.
+func LogDelete(id string) {
+	log.Printf("DELETE FROM sessions WHERE user_id = " + id) // want-not: sql-injection-risk
 }

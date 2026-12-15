@@ -94,7 +94,7 @@ function candidateFor(
   sourceCode: string,
   filePath: string,
 ): SecretCandidate | null {
-  const loc = { file: filePath, line: node.location.start.line, column: node.location.start.column };
+  const loc = { file: filePath, line: node.location.start.line, column: node.location.start.column, endLine: node.location.end.line };
 
   // 1. `const <name> = '<value>'`
   if (node.type === 'variable_declarator') {
@@ -189,7 +189,7 @@ function goCandidateFor(
   sourceCode: string,
   filePath: string,
 ): SecretCandidate | null {
-  const loc = { file: filePath, line: node.location.start.line, column: node.location.start.column };
+  const loc = { file: filePath, line: node.location.start.line, column: node.location.start.column, endLine: node.location.end.line };
   const kids = node.children ?? [];
   if (node.type === 'const_spec' || node.type === 'var_spec') {
     const name = kids.find((c) => c.type === 'identifier');
