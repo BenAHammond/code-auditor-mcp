@@ -1297,6 +1297,30 @@ export async function persistDryPairs(dryPairs: DryPairSeed[], root: string): Pr
   }
 }
 
+
+/**
+ * Drop a generated file's findings: generated files are read as context (a
+ * generated `wire_gen.go` is what makes its provider packages reachable), but
+ * their own findings are not reported. Done before coverage is derived, so a
+ * rule that fired only in generated code reads `clean`.
+ *
+ * @param phaseFindings The phase model's findings.
+ * @param analyzerResults Legacy analyzer results, filtered in place.
+ * @param generatedFiles Paths whose header declares them generated.
+ * @returns The phase findings outside generated files.
+ */
+function dropGeneratedFindings<F extends { file: string }>(
+  phaseFindings: F[],
+  analyzerResults: Record<string, AnalyzerResult>,
+  generatedFiles: readonly string[],
+): F[] {
+  if (generatedFiles.length === 0) return phaseFindings;
+  const generated = new Set(generatedFiles);
+  for (const ar of Object.values(analyzerResults)) {
+    if (ar.violations?.length) ar.violations = ar.violations.filter((v) => !generated.has(v.file));
+  }
+  return phaseFindings.filter((f) => !generated.has(f.file));
+}
 /**
  * Build the pipeline, run it, and fold its outputs — plus the both-paths phase
  * split and derived coverage — into a single result bundle for `run`.
@@ -1396,16 +1420,7 @@ async function runPipelineStage(inputs: {
       const split = await runPhaseModelStage({
         mergedOptions, root, files, isScoped, pipelineAnalyzerConfig, analyzerResults, pipelineIndexHandle,
       });
-      phaseFindings = split.phaseFindings;
-      // A generated file's findings are not reported; dropped here, before
-      // coverage is derived, so a rule that fired only there reads `clean`.
-      if (generatedFiles.length > 0) {
-        const generated = new Set(generatedFiles);
-        phaseFindings = phaseFindings.filter((f) => !generated.has(f.file));
-        for (const ar of Object.values(analyzerResults)) {
-          if (ar.violations?.length) ar.violations = ar.violations.filter((v) => !generated.has(v.file));
-        }
-      }
+      phaseFindings = dropGeneratedFindings(split.phaseFindings, analyzerResults, generatedFiles);
       phaseIncompleteFacts = split.phaseIncompleteFacts;
       phaseReachability = split.phaseReachability;
       receiverDiagnostics = split.receiverDiagnostics;

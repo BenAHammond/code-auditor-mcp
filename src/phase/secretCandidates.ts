@@ -86,6 +86,12 @@ function pairKeyAndValue(
   return { key, value };
 }
 
+/** Where a candidate sits: its node's start, and its last line (a value may
+ *  sit below the name, `const KEY =\n  "…"`). */
+function siteOf(node: ASTNode, filePath: string): { file: string; line: number; column: number; endLine: number } {
+  const { start, end } = node.location;
+  return { file: filePath, line: start.line, column: start.column, endLine: end.line };
+}
 /** Project one node onto a candidate, or `null` when it is not a credential
  *  position (or has no string value to carry). */
 function candidateFor(
@@ -94,7 +100,7 @@ function candidateFor(
   sourceCode: string,
   filePath: string,
 ): SecretCandidate | null {
-  const loc = { file: filePath, line: node.location.start.line, column: node.location.start.column, endLine: node.location.end.line };
+  const loc = siteOf(node, filePath);
 
   // 1. `const <name> = '<value>'`
   if (node.type === 'variable_declarator') {
@@ -189,7 +195,7 @@ function goCandidateFor(
   sourceCode: string,
   filePath: string,
 ): SecretCandidate | null {
-  const loc = { file: filePath, line: node.location.start.line, column: node.location.start.column, endLine: node.location.end.line };
+  const loc = siteOf(node, filePath);
   const kids = node.children ?? [];
   if (node.type === 'const_spec' || node.type === 'var_spec') {
     const name = kids.find((c) => c.type === 'identifier');
