@@ -33,6 +33,7 @@
  * reducer enriches at reduce time (ENRICH), so they land with §8 too.
  */
 
+import { declareNeeds } from '../languageCoverage.js';
 import type { RuleDefinition, Finding, Entity } from '../types.js';
 import type { Severity } from '../../types.js';
 import { RULE_REGISTRY } from '../../analyzers/ruleRegistry.js';
@@ -49,10 +50,12 @@ import { resolveLuaModuleEdges } from '../../languages/lua/luaModules.js';
 import path from 'node:path';
 
 /** The shared declaration for the six dependency-graph rules. */
-type DependencyGraphNeeds = {
-  readonly formats: readonly ['typescript', 'tsx', 'javascript', 'go'];
-  readonly facts: readonly ['cross-language-entities'];
-};
+const DEPENDENCY_GRAPH_NEEDS = declareNeeds({
+  typescript: { reads: ['cross-language-entities'] },
+  go: { reads: ['cross-language-entities'] },
+  lua: { reads: ['cross-language-entities'] },
+});
+type DependencyGraphNeeds = typeof DEPENDENCY_GRAPH_NEEDS;
 
 /**
  * The cycle rules also read Lua: the `lua` producer emits one `module` entity per
@@ -62,10 +65,12 @@ type DependencyGraphNeeds = {
  * The orphan rules do not declare it either: a Lua module entity is exported, and
  * whether a Lua file is referenced is unreferenced-module's reading.
  */
-type CycleNeeds = {
-  readonly formats: readonly ['typescript', 'tsx', 'javascript', 'go', 'lua'];
-  readonly facts: readonly ['cross-language-entities'];
-};
+const CYCLE_NEEDS = declareNeeds({
+  typescript: { reads: ['cross-language-entities'] },
+  go: { reads: ['cross-language-entities'] },
+  lua: { reads: ['cross-language-entities'] },
+});
+type CycleNeeds = typeof CYCLE_NEEDS;
 
 /** A Lua file's module entity (see `luaModuleEntities.ts`). */
 function isLuaModule(e: Entity): boolean {
@@ -267,7 +272,7 @@ async function suggestionToFindings(
 const circularDependency: RuleDefinition<CycleNeeds> = {
   id: 'circular-dependency',
   analyzer: 'dependency-graph',
-  needs: { formats: ['typescript', 'tsx', 'javascript', 'go', 'lua'], facts: ['cross-language-entities'] },
+  needs: CYCLE_NEEDS,
   severity: 'severe',
   message: META['circular-dependency'].message,
   docs: META['circular-dependency'].docs,
@@ -283,7 +288,7 @@ const circularDependency: RuleDefinition<CycleNeeds> = {
 const tightCoupling: RuleDefinition<DependencyGraphNeeds> = {
   id: 'tight-coupling',
   analyzer: 'dependency-graph',
-  needs: { formats: ['typescript', 'tsx', 'javascript', 'go'], facts: ['cross-language-entities'] },
+  needs: DEPENDENCY_GRAPH_NEEDS,
   severity: 'high',
   message: META['tight-coupling'].message,
   docs: META['tight-coupling'].docs,
@@ -300,7 +305,7 @@ const tightCoupling: RuleDefinition<DependencyGraphNeeds> = {
 const orphanedNodes: RuleDefinition<DependencyGraphNeeds> = {
   id: 'orphaned-nodes',
   analyzer: 'dependency-graph',
-  needs: { formats: ['typescript', 'tsx', 'javascript', 'go'], facts: ['cross-language-entities'] },
+  needs: DEPENDENCY_GRAPH_NEEDS,
   severity: 'severe',
   message: META['orphaned-nodes'].message,
   docs: META['orphaned-nodes'].docs,
@@ -333,7 +338,7 @@ const orphanedNodes: RuleDefinition<DependencyGraphNeeds> = {
 const breakCycles: RuleDefinition<CycleNeeds> = {
   id: 'break-cycles',
   analyzer: 'dependency-graph',
-  needs: { formats: ['typescript', 'tsx', 'javascript', 'go', 'lua'], facts: ['cross-language-entities'] },
+  needs: CYCLE_NEEDS,
   severity: 'severe',
   message: META['break-cycles'].message,
   docs: META['break-cycles'].docs,
@@ -349,7 +354,7 @@ const breakCycles: RuleDefinition<CycleNeeds> = {
 const reduceCoupling: RuleDefinition<DependencyGraphNeeds> = {
   id: 'reduce-coupling',
   analyzer: 'dependency-graph',
-  needs: { formats: ['typescript', 'tsx', 'javascript', 'go'], facts: ['cross-language-entities'] },
+  needs: DEPENDENCY_GRAPH_NEEDS,
   severity: 'high',
   message: META['reduce-coupling'].message,
   docs: META['reduce-coupling'].docs,
@@ -365,7 +370,7 @@ const reduceCoupling: RuleDefinition<DependencyGraphNeeds> = {
 const reviewOrphans: RuleDefinition<DependencyGraphNeeds> = {
   id: 'review-orphans',
   analyzer: 'dependency-graph',
-  needs: { formats: ['typescript', 'tsx', 'javascript', 'go'], facts: ['cross-language-entities'] },
+  needs: DEPENDENCY_GRAPH_NEEDS,
   severity: 'severe',
   message: META['review-orphans'].message,
   docs: META['review-orphans'].docs,

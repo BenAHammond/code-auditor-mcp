@@ -32,6 +32,7 @@
  * the diagnostic folds into that, not into findings.
  */
 
+import { declareNeeds } from '../languageCoverage.js';
 import * as path from 'path';
 import type { RuleDefinition, Finding, FunctionIndexFact, MinedConvention, ExportFormFact, ImportFormFact } from '../types.js';
 import { RULE_REGISTRY } from '../../analyzers/ruleRegistry.js';
@@ -42,10 +43,12 @@ import {
 } from '../../conventions/conventionMiner.js';
 
 /** The shared declaration for the three function-index-servable rules. */
-type ConventionNeeds = {
-  readonly formats: readonly ['typescript', 'tsx', 'javascript'];
-  readonly facts: readonly ['function-index', 'mined-conventions'];
-};
+const CONVENTION_NEEDS = declareNeeds({
+  typescript: { reads: ['function-index', 'mined-conventions'] },
+  go: { reads: ['function-index', 'mined-conventions'] },
+  lua: { unsupported: true },
+});
+type ConventionNeeds = typeof CONVENTION_NEEDS;
 
 const META = RULE_REGISTRY;
 
@@ -363,7 +366,7 @@ function detectImportForm(
 const usagePair: RuleDefinition<ConventionNeeds> = {
   id: 'conventions/usage-pair',
   analyzer: 'conventions',
-  needs: { formats: ['typescript', 'tsx', 'javascript'], facts: ['function-index', 'mined-conventions'] },
+  needs: CONVENTION_NEEDS,
   severity: 'high',
   message: META['conventions/usage-pair'].message,
   docs: META['conventions/usage-pair'].docs,
@@ -379,7 +382,7 @@ const usagePair: RuleDefinition<ConventionNeeds> = {
 const errorHandling: RuleDefinition<ConventionNeeds> = {
   id: 'conventions/error-handling',
   analyzer: 'conventions',
-  needs: { formats: ['typescript', 'tsx', 'javascript'], facts: ['function-index', 'mined-conventions'] },
+  needs: CONVENTION_NEEDS,
   severity: 'high',
   message: META['conventions/error-handling'].message,
   docs: META['conventions/error-handling'].docs,
@@ -395,7 +398,7 @@ const errorHandling: RuleDefinition<ConventionNeeds> = {
 const naming: RuleDefinition<ConventionNeeds> = {
   id: 'conventions/naming',
   analyzer: 'conventions',
-  needs: { formats: ['typescript', 'tsx', 'javascript'], facts: ['function-index', 'mined-conventions'] },
+  needs: CONVENTION_NEEDS,
   severity: 'high',
   message: META['conventions/naming'].message,
   docs: META['conventions/naming'].docs,
@@ -417,15 +420,17 @@ export const conventionsRules: readonly RuleDefinition<ConventionNeeds>[] = [
 
 /** The export-shape rule reads one extra fact (`export-form`), so it carries a
  *  distinct `Needs` tuple and lives in its own array. */
-type ExportShapeNeeds = {
-  readonly formats: readonly ['typescript', 'tsx', 'javascript'];
-  readonly facts: readonly ['function-index', 'mined-conventions', 'export-form'];
-};
+const EXPORT_SHAPE_NEEDS = declareNeeds({
+  typescript: { reads: ['function-index', 'mined-conventions', 'export-form'] },
+  go: { inapplicable: 'es-module-syntax' },
+  lua: { inapplicable: 'es-module-syntax' },
+});
+type ExportShapeNeeds = typeof EXPORT_SHAPE_NEEDS;
 
 const exportShape: RuleDefinition<ExportShapeNeeds> = {
   id: 'conventions/export-shape',
   analyzer: 'conventions',
-  needs: { formats: ['typescript', 'tsx', 'javascript'], facts: ['function-index', 'mined-conventions', 'export-form'] },
+  needs: EXPORT_SHAPE_NEEDS,
   severity: 'high',
   message: META['conventions/export-shape'].message,
   docs: META['conventions/export-shape'].docs,
@@ -447,15 +452,17 @@ export const conventionsExportShapeRules: readonly RuleDefinition<ExportShapeNee
  *  file set (to skip imports in files with no indexed function) and the
  *  `mined-conventions` corpus fact. Its own `Needs` tuple reflects that third
  *  fact, so it lives in its own array alongside export-shape. */
-type ImportFormNeeds = {
-  readonly formats: readonly ['typescript', 'tsx', 'javascript'];
-  readonly facts: readonly ['function-index', 'import-form', 'mined-conventions'];
-};
+const IMPORT_FORM_NEEDS = declareNeeds({
+  typescript: { reads: ['function-index', 'import-form', 'mined-conventions'] },
+  go: { inapplicable: 'es-module-syntax' },
+  lua: { inapplicable: 'es-module-syntax' },
+});
+type ImportFormNeeds = typeof IMPORT_FORM_NEEDS;
 
 const importForm: RuleDefinition<ImportFormNeeds> = {
   id: 'conventions/import-form',
   analyzer: 'conventions',
-  needs: { formats: ['typescript', 'tsx', 'javascript'], facts: ['function-index', 'import-form', 'mined-conventions'] },
+  needs: IMPORT_FORM_NEEDS,
   severity: 'high',
   message: META['conventions/import-form'].message,
   docs: META['conventions/import-form'].docs,

@@ -20,6 +20,7 @@
  * default and the finding's severity is the fact's — identical on every path.
  */
 
+import { declareNeeds } from '../languageCoverage.js';
 import type { RuleDefinition, Finding, SchemaValidationFact } from '../types.js';
 import { RULE_REGISTRY } from '../../analyzers/ruleRegistry.js';
 import type { Severity } from '../../types.js';
@@ -28,10 +29,13 @@ const META = RULE_REGISTRY;
 
 /** The shared declaration for all 17 schema-json rules: they evaluate JSON
  *  files and read the one corpus fact the processor reduces from them. */
-type SchemaJsonNeeds = {
-  readonly formats: readonly ['json'];
-  readonly facts: readonly ['schema-validations'];
-};
+const SCHEMA_JSON_NEEDS = declareNeeds({
+  typescript: { inapplicable: 'reads-non-code-files' },
+  go: { inapplicable: 'reads-non-code-files' },
+  lua: { inapplicable: 'reads-non-code-files' },
+  nonCode: { formats: ['json'], reads: ['schema-validations'] },
+});
+type SchemaJsonNeeds = typeof SCHEMA_JSON_NEEDS;
 
 /** The 17 registry rule ids, in registry order, each mapped to its fixed
  *  severity (the value the legacy `emit`/`emitViolation` carried for that id). */
@@ -78,7 +82,7 @@ function schemaJsonRule(id: string, severity: Severity): RuleDefinition<SchemaJs
   return {
     id,
     analyzer: 'schema',
-    needs: { formats: ['json'], facts: ['schema-validations'] },
+    needs: SCHEMA_JSON_NEEDS,
     severity,
     message: META[id].message,
     docs: META[id].docs,

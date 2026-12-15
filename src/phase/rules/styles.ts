@@ -46,6 +46,7 @@
  * sides.
  */
 
+import { declareNeeds } from '../languageCoverage.js';
 import type {
   RuleDefinition,
   Finding,
@@ -72,18 +73,24 @@ import {
 const META = RULE_REGISTRY;
 
 /** The shared declaration for every styles rule in this slice. */
-type StylesNeeds = {
-  readonly formats: readonly ['css', 'scss', 'typescript', 'tsx', 'javascript'];
-  readonly facts: readonly ['style-declarations'];
-};
+const STYLES_NEEDS = declareNeeds({
+  typescript: { reads: ['style-declarations'] },
+  go: { inapplicable: 'stylesheet-mechanism' },
+  lua: { inapplicable: 'stylesheet-mechanism' },
+  nonCode: { formats: ['css', 'scss', 'markup'], reads: ['style-declarations'] },
+});
+type StylesNeeds = typeof STYLES_NEEDS;
 
 /** `value-drift` additionally reads the corpus-derived `color-values` fact
  *  (Spec 69 R4) — the CIELAB conversion the producer computed — so it cannot
  *  share `StylesNeeds`. Mirrors `undefinedClassRule`'s split below. */
-type ValueDriftNeeds = {
-  readonly formats: readonly ['css', 'scss', 'typescript', 'tsx', 'javascript'];
-  readonly facts: readonly ['style-declarations', 'color-values'];
-};
+const VALUE_DRIFT_NEEDS = declareNeeds({
+  typescript: { reads: ['style-declarations', 'color-values'] },
+  go: { inapplicable: 'stylesheet-mechanism' },
+  lua: { inapplicable: 'stylesheet-mechanism' },
+  nonCode: { formats: ['css', 'scss', 'markup'], reads: ['style-declarations', 'color-values'] },
+});
+type ValueDriftNeeds = typeof VALUE_DRIFT_NEEDS;
 
 // ── Config surface (re-declared from DEFAULT_STYLES_CONFIG) ─────────────────
 
@@ -825,7 +832,7 @@ function groupDeclarationsByProperty(declarations: StyleDeclRow[]): Map<string, 
 const valueDrift: RuleDefinition<ValueDriftNeeds> = {
   id: 'styles/value-drift',
   analyzer: 'styles',
-  needs: { formats: ['css', 'scss', 'typescript', 'tsx', 'javascript'], facts: ['style-declarations', 'color-values'] },
+  needs: VALUE_DRIFT_NEEDS,
   severity: 'high',
   message: META['styles/value-drift'].message,
   docs: META['styles/value-drift'].docs,
@@ -841,7 +848,7 @@ const valueDrift: RuleDefinition<ValueDriftNeeds> = {
 const offScale: RuleDefinition<StylesNeeds> = {
   id: 'styles/off-scale',
   analyzer: 'styles',
-  needs: { formats: ['css', 'scss', 'typescript', 'tsx', 'javascript'], facts: ['style-declarations'] },
+  needs: STYLES_NEEDS,
   severity: 'high',
   message: META['styles/off-scale'].message,
   docs: META['styles/off-scale'].docs,
@@ -864,7 +871,7 @@ const offScale: RuleDefinition<StylesNeeds> = {
 const tokenBypass: RuleDefinition<StylesNeeds> = {
   id: 'styles/token-bypass',
   analyzer: 'styles',
-  needs: { formats: ['css', 'scss', 'typescript', 'tsx', 'javascript'], facts: ['style-declarations'] },
+  needs: STYLES_NEEDS,
   severity: 'high',
   message: META['styles/token-bypass'].message,
   docs: META['styles/token-bypass'].docs,
@@ -882,7 +889,7 @@ const tokenBypass: RuleDefinition<StylesNeeds> = {
 const mechanismFragmentation: RuleDefinition<StylesNeeds> = {
   id: 'styles/mechanism-fragmentation',
   analyzer: 'styles',
-  needs: { formats: ['css', 'scss', 'typescript', 'tsx', 'javascript'], facts: ['style-declarations'] },
+  needs: STYLES_NEEDS,
   severity: 'high',
   message: META['styles/mechanism-fragmentation'].message,
   docs: META['styles/mechanism-fragmentation'].docs,
@@ -898,7 +905,7 @@ const mechanismFragmentation: RuleDefinition<StylesNeeds> = {
 const mechanismMixing: RuleDefinition<StylesNeeds> = {
   id: 'styles/mechanism-mixing',
   analyzer: 'styles',
-  needs: { formats: ['css', 'scss', 'typescript', 'tsx', 'javascript'], facts: ['style-declarations'] },
+  needs: STYLES_NEEDS,
   severity: 'high',
   message: META['styles/mechanism-mixing'].message,
   docs: META['styles/mechanism-mixing'].docs,
@@ -914,7 +921,7 @@ const mechanismMixing: RuleDefinition<StylesNeeds> = {
 const declarationSetSimilarity: RuleDefinition<StylesNeeds> = {
   id: 'styles/declaration-set-similarity',
   analyzer: 'styles',
-  needs: { formats: ['css', 'scss', 'typescript', 'tsx', 'javascript'], facts: ['style-declarations'] },
+  needs: STYLES_NEEDS,
   severity: 'high',
   message: META['styles/declaration-set-similarity'].message,
   docs: META['styles/declaration-set-similarity'].docs,
@@ -930,7 +937,7 @@ const declarationSetSimilarity: RuleDefinition<StylesNeeds> = {
 const zIndexSprawl: RuleDefinition<StylesNeeds> = {
   id: 'styles/z-index-sprawl',
   analyzer: 'styles',
-  needs: { formats: ['css', 'scss', 'typescript', 'tsx', 'javascript'], facts: ['style-declarations'] },
+  needs: STYLES_NEEDS,
   severity: 'high',
   message: META['styles/z-index-sprawl'].message,
   docs: META['styles/z-index-sprawl'].docs,
@@ -946,7 +953,7 @@ const zIndexSprawl: RuleDefinition<StylesNeeds> = {
 const zIndexSingleton: RuleDefinition<StylesNeeds> = {
   id: 'styles/z-index-singleton',
   analyzer: 'styles',
-  needs: { formats: ['css', 'scss', 'typescript', 'tsx', 'javascript'], facts: ['style-declarations'] },
+  needs: STYLES_NEEDS,
   severity: 'high',
   message: META['styles/z-index-singleton'].message,
   docs: META['styles/z-index-singleton'].docs,
@@ -1107,15 +1114,18 @@ function resolveUndefinedClassConfig(t: ThresholdValues): UndefinedClassConfig {
  *  list — a different fact set than the eight rules above, so it carries its
  *  own `Needs` tuple. The unread-source list is carried on each finding as
  *  `details.incompleteDefinitions` (Spec 45 R5). */
-type UndefinedClassNeeds = {
-  readonly formats: readonly ['css', 'scss', 'typescript', 'tsx', 'javascript'];
-  readonly facts: readonly ['style-declarations', 'defined-classes', 'unread-style-sources'];
-};
+const UNDEFINED_CLASS_NEEDS = declareNeeds({
+  typescript: { reads: ['style-declarations', 'defined-classes', 'unread-style-sources'] },
+  go: { inapplicable: 'stylesheet-mechanism' },
+  lua: { inapplicable: 'stylesheet-mechanism' },
+  nonCode: { formats: ['css', 'scss', 'markup'], reads: ['style-declarations', 'defined-classes', 'unread-style-sources'] },
+});
+type UndefinedClassNeeds = typeof UNDEFINED_CLASS_NEEDS;
 
 export const undefinedClassRule: RuleDefinition<UndefinedClassNeeds> = {
   id: 'styles/undefined-class',
   analyzer: 'styles',
-  needs: { formats: ['css', 'scss', 'typescript', 'tsx', 'javascript'], facts: ['style-declarations', 'defined-classes', 'unread-style-sources'] },
+  needs: UNDEFINED_CLASS_NEEDS,
   severity: 'severe',
   message: META['styles/undefined-class'].message,
   docs: META['styles/undefined-class'].docs,

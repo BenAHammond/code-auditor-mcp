@@ -18,16 +18,19 @@
  * The rule never reaches a tree, adapter, or source string.
  */
 
+import { declareNeeds } from '../languageCoverage.js';
 import type { RuleDefinition, Finding, QuerySiteFact, ThresholdValues } from '../types.js';
 import { RULE_REGISTRY } from '../../analyzers/ruleRegistry.js';
 
 const META = RULE_REGISTRY['too-many-queries'];
 
 /** The declaration for the one query-site-servable schema rule. */
-type TooManyQueriesNeeds = {
-  readonly formats: readonly ['typescript', 'tsx', 'javascript'];
-  readonly facts: readonly ['query-sites'];
-};
+const TOO_MANY_QUERIES_NEEDS = declareNeeds({
+  typescript: { reads: ['query-sites'] },
+  go: { reads: ['query-sites'] },
+  lua: { unsupported: true },
+});
+type TooManyQueriesNeeds = typeof TOO_MANY_QUERIES_NEEDS;
 
 /** Stable key for a site's enclosing function: file + start coordinate. */
 function functionKey(site: QuerySiteFact): string {
@@ -87,7 +90,7 @@ function detectTooManyQueries(facts: readonly QuerySiteFact[], thresholds: Thres
 const tooManyQueries: RuleDefinition<TooManyQueriesNeeds> = {
   id: 'too-many-queries',
   analyzer: 'schema',
-  needs: { formats: ['typescript', 'tsx', 'javascript'], facts: ['query-sites'] },
+  needs: TOO_MANY_QUERIES_NEEDS,
   severity: 'high',
   message: META.message,
   docs: META.docs,

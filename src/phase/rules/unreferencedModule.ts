@@ -17,14 +17,17 @@
  * entry point" is the rule's, matching the legacy filter order exactly.
  */
 
+import { declareNeeds } from '../languageCoverage.js';
 import type { RuleDefinition, Finding, FileImportsFact, ReachabilityFact } from '../types.js';
 import { RULE_REGISTRY } from '../../analyzers/ruleRegistry.js';
 import { isModuleEntryPoint, hasUnresolvedDynamicImports } from '../reachability.js';
 
-type UnreferencedModuleNeeds = {
-  readonly formats: readonly ['typescript', 'tsx', 'javascript', 'go', 'lua'];
-  readonly facts: readonly ['file-imports', 'reachability'];
-};
+const UNREFERENCED_MODULE_NEEDS = declareNeeds({
+  typescript: { reads: ['file-imports', 'reachability'] },
+  go: { reads: ['file-imports', 'reachability'] },
+  lua: { reads: ['file-imports', 'reachability'] },
+});
+type UnreferencedModuleNeeds = typeof UNREFERENCED_MODULE_NEEDS;
 
 const META = RULE_REGISTRY['unreferenced-module'];
 
@@ -37,7 +40,7 @@ const MESSAGE = 'Module is exported but has no importer resolved from this tree 
 export const unreferencedModuleRule: RuleDefinition<UnreferencedModuleNeeds> = {
   id: 'unreferenced-module',
   analyzer: 'dependency-graph',
-  needs: { formats: ['typescript', 'tsx', 'javascript', 'go', 'lua'], facts: ['file-imports', 'reachability'] },
+  needs: UNREFERENCED_MODULE_NEEDS,
   severity: 'high',
   message: MESSAGE,
   docs: META.docs,

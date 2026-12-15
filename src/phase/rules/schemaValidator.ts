@@ -27,6 +27,7 @@
  * `extractSchemas` works over the fact as-is — no shape enrichment is required.
  */
 
+import { declareNeeds } from '../languageCoverage.js';
 import type { RuleDefinition, Finding, Entity } from '../types.js';
 import { RULE_REGISTRY } from '../../analyzers/ruleRegistry.js';
 import {
@@ -37,10 +38,12 @@ import {
 import type { CrossLanguageEntity } from '../../types/crossLanguage.js';
 
 /** The shared declaration for the three schema-validator rules. */
-type SchemaValidatorNeeds = {
-  readonly formats: readonly ['typescript', 'tsx', 'javascript', 'go'];
-  readonly facts: readonly ['cross-language-entities'];
-};
+const SCHEMA_VALIDATOR_NEEDS = declareNeeds({
+  typescript: { reads: ['cross-language-entities'] },
+  go: { reads: ['cross-language-entities'] },
+  lua: { unsupported: true },
+});
+type SchemaValidatorNeeds = typeof SCHEMA_VALIDATOR_NEEDS;
 
 const META = RULE_REGISTRY;
 
@@ -80,7 +83,7 @@ function findingsFor(
 const schemaFieldMismatch: RuleDefinition<SchemaValidatorNeeds> = {
   id: 'schema-field-mismatch',
   analyzer: 'schema-validator',
-  needs: { formats: ['typescript', 'tsx', 'javascript', 'go'], facts: ['cross-language-entities'] },
+  needs: SCHEMA_VALIDATOR_NEEDS,
   severity: 'severe',
   message: META['schema-field-mismatch'].message,
   docs: META['schema-field-mismatch'].docs,
@@ -96,7 +99,7 @@ const schemaFieldMismatch: RuleDefinition<SchemaValidatorNeeds> = {
 const missingField: RuleDefinition<SchemaValidatorNeeds> = {
   id: 'missing-field',
   analyzer: 'schema-validator',
-  needs: { formats: ['typescript', 'tsx', 'javascript', 'go'], facts: ['cross-language-entities'] },
+  needs: SCHEMA_VALIDATOR_NEEDS,
   severity: 'severe',
   message: META['missing-field'].message,
   docs: META['missing-field'].docs,
@@ -112,7 +115,7 @@ const missingField: RuleDefinition<SchemaValidatorNeeds> = {
 const extraField: RuleDefinition<SchemaValidatorNeeds> = {
   id: 'extra-field',
   analyzer: 'schema-validator',
-  needs: { formats: ['typescript', 'tsx', 'javascript', 'go'], facts: ['cross-language-entities'] },
+  needs: SCHEMA_VALIDATOR_NEEDS,
   severity: 'severe',
   message: META['extra-field'].message,
   docs: META['extra-field'].docs,

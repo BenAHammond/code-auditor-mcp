@@ -26,6 +26,7 @@
  * registry by reference so the two cannot drift before §15 folds it in.
  */
 
+import { declareNeeds } from '../languageCoverage.js';
 import type {
   RuleDefinition,
   Finding,
@@ -41,25 +42,33 @@ const META = RULE_REGISTRY;
 
 /** The `imports`-reading rules share one needs declaration (Go only — the TS
  *  `imports` fact serves `duplicate-import`, not these). */
-type ImportNeeds = {
-  readonly formats: readonly ['go'];
-  readonly facts: readonly ['imports'];
-};
+const IMPORT_NEEDS = declareNeeds({
+  typescript: { inapplicable: 'go-toolchain-convention' },
+  go: { reads: ['imports'] },
+  lua: { inapplicable: 'go-toolchain-convention' },
+});
+type ImportNeeds = typeof IMPORT_NEEDS;
 
-type ErrorBindingsNeeds = {
-  readonly formats: readonly ['go'];
-  readonly facts: readonly ['error-bindings'];
-};
+const ERROR_BINDINGS_NEEDS = declareNeeds({
+  typescript: { inapplicable: 'error-return-values' },
+  go: { reads: ['error-bindings'] },
+  lua: { unsupported: true },
+});
+type ErrorBindingsNeeds = typeof ERROR_BINDINGS_NEEDS;
 
-type ConcurrencyNeeds = {
-  readonly formats: readonly ['go'];
-  readonly facts: readonly ['concurrency-primitives'];
-};
+const CONCURRENCY_NEEDS = declareNeeds({
+  typescript: { inapplicable: 'goroutines-and-channels' },
+  go: { reads: ['concurrency-primitives'] },
+  lua: { inapplicable: 'goroutines-and-channels' },
+});
+type ConcurrencyNeeds = typeof CONCURRENCY_NEEDS;
 
-type ChannelNeeds = {
-  readonly formats: readonly ['go'];
-  readonly facts: readonly ['channel-operations'];
-};
+const CHANNEL_NEEDS = declareNeeds({
+  typescript: { inapplicable: 'goroutines-and-channels' },
+  go: { reads: ['channel-operations'] },
+  lua: { inapplicable: 'goroutines-and-channels' },
+});
+type ChannelNeeds = typeof CHANNEL_NEEDS;
 
 /** A finding at column 0 — the Go binary never sets a column, so findings pin
  *  `(file, line, column=0, rule, severity)`. */
@@ -86,7 +95,7 @@ function importGroup(path: string): number {
 const importOrganization: RuleDefinition<ImportNeeds> = {
   id: 'import-organization',
   analyzer: 'go',
-  needs: { formats: ['go'], facts: ['imports'] },
+  needs: IMPORT_NEEDS,
   severity: 'high',
   message: META['import-organization'].message,
   docs: META['import-organization'].docs,
@@ -138,7 +147,7 @@ const importOrganization: RuleDefinition<ImportNeeds> = {
 const importStyle: RuleDefinition<ImportNeeds> = {
   id: 'import-style',
   analyzer: 'go',
-  needs: { formats: ['go'], facts: ['imports'] },
+  needs: IMPORT_NEEDS,
   severity: 'high',
   message: META['import-style'].message,
   docs: META['import-style'].docs,
@@ -166,7 +175,7 @@ const importStyle: RuleDefinition<ImportNeeds> = {
 const errorHandling: RuleDefinition<ErrorBindingsNeeds> = {
   id: 'error-handling',
   analyzer: 'go',
-  needs: { formats: ['go'], facts: ['error-bindings'] },
+  needs: ERROR_BINDINGS_NEEDS,
   severity: 'severe',
   message: META['error-handling'].message,
   docs: META['error-handling'].docs,
@@ -211,7 +220,7 @@ const errorHandling: RuleDefinition<ErrorBindingsNeeds> = {
 const concurrency: RuleDefinition<ConcurrencyNeeds> = {
   id: 'concurrency',
   analyzer: 'go',
-  needs: { formats: ['go'], facts: ['concurrency-primitives'] },
+  needs: CONCURRENCY_NEEDS,
   severity: 'severe',
   message: META['concurrency'].message,
   docs: META['concurrency'].docs,
@@ -237,7 +246,7 @@ const concurrency: RuleDefinition<ConcurrencyNeeds> = {
 const channelDeadlock: RuleDefinition<ChannelNeeds> = {
   id: 'channel-deadlock',
   analyzer: 'go',
-  needs: { formats: ['go'], facts: ['channel-operations'] },
+  needs: CHANNEL_NEEDS,
   severity: 'critical',
   message: META['channel-deadlock'].message,
   docs: META['channel-deadlock'].docs,

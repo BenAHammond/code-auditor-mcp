@@ -25,15 +25,18 @@
  * output byte-identical to the legacy visitor.
  */
 
+import { declareNeeds } from '../languageCoverage.js';
 import type { RuleDefinition, Finding, FileHeaderFact, ThresholdValues } from '../types.js';
 import { RULE_REGISTRY } from '../../analyzers/ruleRegistry.js';
 import picomatch from 'picomatch';
 
 /** The shared declaration for this rule. */
-type FileDocumentationNeeds = {
-  readonly formats: readonly ['typescript', 'tsx', 'javascript'];
-  readonly facts: readonly ['file-header'];
-};
+const FILE_DOCUMENTATION_NEEDS = declareNeeds({
+  typescript: { reads: ['file-header'] },
+  go: { reads: ['file-header'] },
+  lua: { unsupported: true },
+});
+type FileDocumentationNeeds = typeof FILE_DOCUMENTATION_NEEDS;
 
 const META = RULE_REGISTRY;
 
@@ -113,7 +116,7 @@ function matchesAnyGlob(filePath: string, globs: string[]): boolean {
 const fileDocumentation: RuleDefinition<FileDocumentationNeeds> = {
   id: 'file-documentation',
   analyzer: 'documentation',
-  needs: { formats: ['typescript', 'tsx', 'javascript'], facts: ['file-header'] },
+  needs: FILE_DOCUMENTATION_NEEDS,
   severity: 'high',
   message: META['file-documentation'].message,
   docs: META['file-documentation'].docs,

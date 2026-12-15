@@ -71,6 +71,7 @@ export const INAPPLICABLE_REASONS = {
   'go-toolchain-convention': 'the concept is a gofmt/goimports/Go toolchain convention',
   'class-inheritance': 'the concept needs class inheritance (extends, overriding), which the language does not have',
   'no-switch-statement': 'the concept is a switch statement, which the language does not have',
+  'error-return-values': 'the concept is an error returned as a value and then ignored; the language signals errors by throwing, not by returning them',
   'reads-non-code-files': 'the rule reads data or stylesheet files (JSON, CSS, SQL), not source in any language',
 } as const;
 
@@ -85,19 +86,37 @@ type FileFactsOf<L extends SourceLanguage> = {
 }[FileFactKind];
 
 type CorpusProducers = typeof CORPUS_PRODUCERS;
-type CorpusInputs<K extends keyof CorpusProducers> =
+type AllInputs<K extends keyof CorpusProducers> =
   CorpusProducers[K] extends { needs: readonly (infer N)[] } ? N : never;
 
+/** Every input named in any language's half (see CorpusProcessor.languageInputs). */
+type HalfInputs<K extends keyof CorpusProducers> =
+  CorpusProducers[K] extends { languageInputs: infer LI }
+    ? { [L in keyof LI]: LI[L] extends readonly (infer F)[] ? F : never }[keyof LI]
+    : never;
+
+/** Never produced: the requirement for a language with no half of the fact. */
+type Unavailable = '(no input for this language)';
+
+/** What language L needs for corpus fact K: the shared inputs plus L's half. */
+type CorpusInputs<K extends keyof CorpusProducers, L extends SourceLanguage> =
+  | Exclude<AllInputs<K>, HalfInputs<K>>
+  | (CorpusProducers[K] extends { languageInputs: infer LI }
+      ? L extends keyof LI
+        ? LI[L] extends readonly (infer F)[] ? F : never
+        : Unavailable
+      : never);
+
 /** One closure step: corpus facts all of whose inputs are already available. */
-type Close<A> = A | {
-  [K in keyof CorpusProducers]: [Exclude<CorpusInputs<K>, A>] extends [never] ? K : never;
+type Close<A, L extends SourceLanguage> = A | {
+  [K in keyof CorpusProducers]: [Exclude<CorpusInputs<K, L>, A>] extends [never] ? K : never;
 }[keyof CorpusProducers];
 
 /**
  * Every fact readable for language `L`: its file facts, then each corpus fact
  * whose inputs are all readable (closed to the producer graph's depth).
  */
-export type FactsFor<L extends SourceLanguage> = Close<Close<Close<Close<Close<FileFactsOf<L>>>>>>;
+export type FactsFor<L extends SourceLanguage> = Close<Close<Close<Close<Close<FileFactsOf<L>, L>, L>, L>, L>, L>;
 
 // ── Arms ──────────────────────────────────────────────────────────────────
 
@@ -124,25 +143,33 @@ export type LanguageArm<L extends SourceLanguage> = L extends ParityLanguage
  * A rule's position on every source language, plus any non-code formats it
  * reads (stylesheets, JSON, SQL) and the facts it reads from them.
  */
+/** The loose shape a declaration is inferred against: any fact kind in any
+ *  arm. `declareNeeds` then checks the inferred arms against LanguageCoverage,
+ *  so an arm naming a fact the language does not produce errors at that arm
+ *  alone, and the rule's derived facts stay intact (no cascade of errors). */
+export type LanguageCoverageShape = {
+  readonly [L in SourceLanguage]: { readonly reads: readonly FactKind[] } | Inapplicable | CoveredBy | Unsupported;
+} & { readonly nonCode?: { readonly formats: readonly NonCodeFormat[]; readonly reads: readonly FactKind[] } };
+
 export type LanguageCoverage = { readonly [L in SourceLanguage]: LanguageArm<L> } & {
   readonly nonCode?: { readonly formats: readonly NonCodeFormat[]; readonly reads: readonly FactKind[] };
 };
 
 // ── Deriving needs ────────────────────────────────────────────────────────────
 
-type ReadingLanguages<C extends LanguageCoverage> = {
+type ReadingLanguages<C extends LanguageCoverageShape> = {
   [L in SourceLanguage]: C[L] extends { reads: readonly unknown[] } ? L : never;
 }[SourceLanguage];
 
-type ReadFacts<C extends LanguageCoverage> =
+type ReadFacts<C extends LanguageCoverageShape> =
   | { [L in SourceLanguage]: C[L] extends { reads: readonly (infer F)[] } ? F : never }[SourceLanguage]
   | (C['nonCode'] extends { reads: readonly (infer F)[] } ? F : never);
 
-type NonCodeFormats<C extends LanguageCoverage> =
+type NonCodeFormats<C extends LanguageCoverageShape> =
   C['nonCode'] extends { formats: readonly (infer F)[] } ? F : never;
 
 /** The needs a coverage declaration implies: formats and facts derived from the arms. */
-export type DeclaredNeeds<C extends LanguageCoverage> = {
+export type DeclaredNeeds<C extends LanguageCoverageShape> = {
   readonly formats: readonly (FormatsOf<ReadingLanguages<C>> | NonCodeFormats<C>)[];
   readonly facts: readonly Extract<ReadFacts<C>, FactKind>[];
   readonly languages: C;
@@ -157,7 +184,7 @@ function isReads(arm: unknown): arm is { reads: readonly FactKind[] } {
  * formats of every language with a `reads` arm (plus `nonCode.formats`); the
  * facts are the union of every arm's `reads`. Both are derived, never listed.
  */
-export function declareNeeds<const C extends LanguageCoverage>(languages: C): DeclaredNeeds<C> {
+export function declareNeeds<const C extends LanguageCoverageShape>(languages: C & LanguageCoverage): DeclaredNeeds<C> {
   const formats = new Set<Format>();
   const facts = new Set<FactKind>();
   for (const lang of Object.keys(LANGUAGE_FORMATS) as SourceLanguage[]) {

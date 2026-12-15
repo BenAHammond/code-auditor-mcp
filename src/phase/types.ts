@@ -158,7 +158,7 @@ export type Format = 'typescript' | 'tsx' | 'javascript' | 'go' | 'lua' | 'css' 
 export interface Needs {
   readonly formats: readonly Format[];
   readonly facts: readonly FactKind[];
-  readonly languages: import('./languageCoverage.js').LanguageCoverage;
+  readonly languages: import('./languageCoverage.js').LanguageCoverageShape;
 }
 
 // ── Fact shape definitions ─────────────────────────────────────────────────
@@ -2470,5 +2470,11 @@ export interface CorpusProcessor<K extends CorpusFactKind, N extends readonly Fa
   readonly id: ProcessorId;
   readonly produces: K;
   readonly needs: N;
+  /** Inputs that are one language's half of this fact: a language needs the
+   *  inputs not listed here plus its own entry, and a language with no entry
+   *  does not get this fact. (receiver-provenance binds TypeScript receivers
+   *  through import-specifiers + export-symbols and Go receivers through
+   *  go-package-bindings.) Read by languageCoverage's FactsFor. */
+  readonly languageInputs?: { readonly [L in import('./languageCoverage.js').SourceLanguage]?: readonly N[number][] };
   process(facts: { readonly [J in N[number]]: FactShapes[J] }, ctx?: CorpusContext): FactShapes[K];
 }

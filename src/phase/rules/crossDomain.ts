@@ -62,37 +62,46 @@
  * `if (coverage)`).
  */
 
+import { declareNeeds } from '../languageCoverage.js';
 import * as path from 'node:path';
 import type { RuleDefinition, Finding, AnalysisContext, SchemaUsageFact, CallGraphFact, BatchFunctionFact, HotspotFact, CoverageFact } from '../types.js';
 import { RULE_REGISTRY } from '../../analyzers/ruleRegistry.js';
 import { DEFAULT_VALIDATOR_PACKAGES } from '../../config/defaults.js';
 
 /** The shared declaration for the TS cross-domain rules in this slice. */
-type CrossDomainNeeds = {
-  readonly formats: readonly ['typescript', 'tsx', 'javascript'];
-  readonly facts: readonly ['schema-usage'];
-};
+const CROSS_DOMAIN_NEEDS = declareNeeds({
+  typescript: { reads: ['schema-usage'] },
+  go: { reads: ['schema-usage'] },
+  lua: { unsupported: true },
+});
+type CrossDomainNeeds = typeof CROSS_DOMAIN_NEEDS;
 
 /** The declared inputs of `multi-table-write`: schema writes + call graph +
  *  batch-function spans. */
-type MultiTableWriteNeeds = {
-  readonly formats: readonly ['typescript', 'tsx', 'javascript'];
-  readonly facts: readonly ['schema-usage', 'call-graph', 'batch-functions'];
-};
+const MULTI_TABLE_WRITE_NEEDS = declareNeeds({
+  typescript: { reads: ['schema-usage', 'call-graph', 'batch-functions'] },
+  go: { reads: ['schema-usage', 'call-graph', 'batch-functions'] },
+  lua: { unsupported: true },
+});
+type MultiTableWriteNeeds = typeof MULTI_TABLE_WRITE_NEEDS;
 
 /** The declared inputs of `no-validator-reachable`: schema writes + the
  *  (widened) call graph for validator provenance + BFS reach. */
-type ValidatorReachNeeds = {
-  readonly formats: readonly ['typescript', 'tsx', 'javascript'];
-  readonly facts: readonly ['schema-usage', 'call-graph'];
-};
+const VALIDATOR_REACH_NEEDS = declareNeeds({
+  typescript: { reads: ['schema-usage', 'call-graph'] },
+  go: { reads: ['schema-usage', 'call-graph'] },
+  lua: { unsupported: true },
+});
+type ValidatorReachNeeds = typeof VALIDATOR_REACH_NEEDS;
 
 /** The declared inputs of `uncovered-risk`: the (widened) call graph + hotspot
  *  scores + coverage data — the ranking and both coverage paths' inputs. */
-type UncoveredRiskNeeds = {
-  readonly formats: readonly ['typescript', 'tsx', 'javascript'];
-  readonly facts: readonly ['call-graph', 'hotspot', 'coverage'];
-};
+const UNCOVERED_RISK_NEEDS = declareNeeds({
+  typescript: { reads: ['call-graph', 'hotspot', 'coverage'] },
+  go: { reads: ['call-graph', 'hotspot', 'coverage'] },
+  lua: { unsupported: true },
+});
+type UncoveredRiskNeeds = typeof UNCOVERED_RISK_NEEDS;
 
 const META = RULE_REGISTRY;
 
@@ -1066,7 +1075,7 @@ function withholdOnScopedRun(
 const writtenNeverRead: RuleDefinition<CrossDomainNeeds> = {
   id: 'cross-domain/written-never-read',
   analyzer: 'cross-domain',
-  needs: { formats: ['typescript', 'tsx', 'javascript'], facts: ['schema-usage'] },
+  needs: CROSS_DOMAIN_NEEDS,
   severity: 'high',
   message: META['cross-domain/written-never-read'].message,
   docs: META['cross-domain/written-never-read'].docs,
@@ -1080,7 +1089,7 @@ const writtenNeverRead: RuleDefinition<CrossDomainNeeds> = {
 const readNeverWritten: RuleDefinition<CrossDomainNeeds> = {
   id: 'cross-domain/read-never-written',
   analyzer: 'cross-domain',
-  needs: { formats: ['typescript', 'tsx', 'javascript'], facts: ['schema-usage'] },
+  needs: CROSS_DOMAIN_NEEDS,
   severity: 'severe',
   message: META['cross-domain/read-never-written'].message,
   docs: META['cross-domain/read-never-written'].docs,
@@ -1094,7 +1103,7 @@ const readNeverWritten: RuleDefinition<CrossDomainNeeds> = {
 const multiTableWrite: RuleDefinition<MultiTableWriteNeeds> = {
   id: 'cross-domain/multi-table-write',
   analyzer: 'cross-domain',
-  needs: { formats: ['typescript', 'tsx', 'javascript'], facts: ['schema-usage', 'call-graph', 'batch-functions'] },
+  needs: MULTI_TABLE_WRITE_NEEDS,
   severity: 'high',
   message: META['cross-domain/multi-table-write'].message,
   docs: META['cross-domain/multi-table-write'].docs,
@@ -1115,7 +1124,7 @@ const multiTableWrite: RuleDefinition<MultiTableWriteNeeds> = {
 const noValidatorReachable: RuleDefinition<ValidatorReachNeeds> = {
   id: 'cross-domain/no-validator-reachable',
   analyzer: 'cross-domain',
-  needs: { formats: ['typescript', 'tsx', 'javascript'], facts: ['schema-usage', 'call-graph'] },
+  needs: VALIDATOR_REACH_NEEDS,
   severity: 'severe',
   message: META['cross-domain/no-validator-reachable'].message,
   docs: META['cross-domain/no-validator-reachable'].docs,
@@ -1146,7 +1155,7 @@ const noValidatorReachable: RuleDefinition<ValidatorReachNeeds> = {
 const uncoveredRisk: RuleDefinition<UncoveredRiskNeeds> = {
   id: 'cross-domain/uncovered-risk',
   analyzer: 'cross-domain',
-  needs: { formats: ['typescript', 'tsx', 'javascript'], facts: ['call-graph', 'hotspot', 'coverage'] },
+  needs: UNCOVERED_RISK_NEEDS,
   severity: 'high',
   message: META['cross-domain/uncovered-risk'].message,
   docs: META['cross-domain/uncovered-risk'].docs,

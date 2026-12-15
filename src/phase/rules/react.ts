@@ -27,6 +27,7 @@
  * `analyze` are new here; the registry never carried `severity`.
  */
 
+import { declareNeeds } from '../languageCoverage.js';
 import type { RuleDefinition, Finding, ReactComponentScan, ThresholdValues } from '../types.js';
 import type { ReactViolation, ReactAnalyzerConfig, ComponentScanResult } from '../../types.js';
 import {
@@ -40,10 +41,12 @@ import { buildComponentTree } from '../../componentScanner.js';
 import { RULE_REGISTRY } from '../../analyzers/ruleRegistry.js';
 
 /** The shared declaration for every react rule in this slice. */
-type ReactNeeds = {
-  readonly formats: readonly ['typescript', 'tsx', 'javascript'];
-  readonly facts: readonly ['react-component'];
-};
+const REACT_NEEDS = declareNeeds({
+  typescript: { reads: ['react-component'] },
+  go: { inapplicable: 'react-jsx' },
+  lua: { inapplicable: 'react-jsx' },
+});
+type ReactNeeds = typeof REACT_NEEDS;
 
 const META = RULE_REGISTRY;
 
@@ -93,7 +96,7 @@ function perComponent(all: ComponentScanResult[], cfg: ReactAnalyzerConfig): Rea
 const complexity: RuleDefinition<ReactNeeds> = {
   id: 'complexity',
   analyzer: 'react',
-  needs: { formats: ['typescript', 'tsx', 'javascript'], facts: ['react-component'] },
+  needs: REACT_NEEDS,
   severity: 'high',
   message: META['complexity'].message,
   docs: META['complexity'].docs,
@@ -117,7 +120,7 @@ const complexity: RuleDefinition<ReactNeeds> = {
 const missingProps: RuleDefinition<ReactNeeds> = {
   id: 'missing-props',
   analyzer: 'react',
-  needs: { formats: ['typescript', 'tsx', 'javascript'], facts: ['react-component'] },
+  needs: REACT_NEEDS,
   severity: 'high',
   message: META['missing-props'].message,
   docs: META['missing-props'].docs,
@@ -135,7 +138,7 @@ const missingProps: RuleDefinition<ReactNeeds> = {
 const hooksNaming: RuleDefinition<ReactNeeds> = {
   id: 'hooks-naming',
   analyzer: 'react',
-  needs: { formats: ['typescript', 'tsx', 'javascript'], facts: ['react-component'] },
+  needs: REACT_NEEDS,
   severity: 'high',
   message: META['hooks-naming'].message,
   docs: META['hooks-naming'].docs,
@@ -153,7 +156,7 @@ const hooksNaming: RuleDefinition<ReactNeeds> = {
 const noErrorBoundary: RuleDefinition<ReactNeeds> = {
   id: 'no-error-boundary',
   analyzer: 'react',
-  needs: { formats: ['typescript', 'tsx', 'javascript'], facts: ['react-component'] },
+  needs: REACT_NEEDS,
   severity: 'severe',
   message: META['no-error-boundary'].message,
   docs: META['no-error-boundary'].docs,
@@ -172,7 +175,7 @@ const noErrorBoundary: RuleDefinition<ReactNeeds> = {
 const performance: RuleDefinition<ReactNeeds> = {
   id: 'performance',
   analyzer: 'react',
-  needs: { formats: ['typescript', 'tsx', 'javascript'], facts: ['react-component'] },
+  needs: REACT_NEEDS,
   severity: 'high',
   message: META['performance'].message,
   docs: META['performance'].docs,
@@ -190,7 +193,7 @@ const performance: RuleDefinition<ReactNeeds> = {
 const accessibility: RuleDefinition<ReactNeeds> = {
   id: 'accessibility',
   analyzer: 'react',
-  needs: { formats: ['typescript', 'tsx', 'javascript'], facts: ['react-component'] },
+  needs: REACT_NEEDS,
   severity: 'severe',
   message: META['accessibility'].message,
   docs: META['accessibility'].docs,
@@ -208,7 +211,7 @@ const accessibility: RuleDefinition<ReactNeeds> = {
 const rawElement: RuleDefinition<ReactNeeds> = {
   id: 'raw-element',
   analyzer: 'react',
-  needs: { formats: ['typescript', 'tsx', 'javascript'], facts: ['react-component'] },
+  needs: REACT_NEEDS,
   severity: 'high',
   message: META['raw-element'].message,
   docs: META['raw-element'].docs,

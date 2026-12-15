@@ -37,6 +37,7 @@
  * split as `loop-query` next to `data-access`.
  */
 
+import { declareNeeds } from '../languageCoverage.js';
 import type {
   RuleDefinition,
   Finding,
@@ -53,25 +54,31 @@ import {
 } from '../../analyzers/universal/schema/codeAnalysis.js';
 
 /** The shared declaration for the TS schema rules in this slice. */
-type SchemaUsageNeeds = {
-  readonly formats: readonly ['typescript', 'tsx', 'javascript'];
-  readonly facts: readonly ['schema-usage'];
-};
+const SCHEMA_USAGE_NEEDS = declareNeeds({
+  typescript: { reads: ['schema-usage'] },
+  go: { reads: ['schema-usage'] },
+  lua: { unsupported: true },
+});
+type SchemaUsageNeeds = typeof SCHEMA_USAGE_NEEDS;
 
 /** `unknown-table` additionally reads the known-table catalog (§5) and the
  *  migration-history corpus fact (§5) so it can hand dropped tables to
  *  `stale-table-reference` instead of mislabeling them as never-existed. */
-type UnknownTableNeeds = {
-  readonly formats: readonly ['typescript', 'tsx', 'javascript'];
-  readonly facts: readonly ['schema-usage', 'resolution', 'migration-history'];
-};
+const UNKNOWN_TABLE_NEEDS = declareNeeds({
+  typescript: { reads: ['schema-usage', 'resolution', 'migration-history'] },
+  go: { reads: ['schema-usage', 'resolution', 'migration-history'] },
+  lua: { unsupported: true },
+});
+type UnknownTableNeeds = typeof UNKNOWN_TABLE_NEEDS;
 
 /** `stale-table-reference` additionally reads the migration-history corpus fact
  *  (§5) to distinguish "dropped in a migration" from "never existed". */
-type StaleTableReferenceNeeds = {
-  readonly formats: readonly ['typescript', 'tsx', 'javascript'];
-  readonly facts: readonly ['schema-usage', 'resolution', 'migration-history'];
-};
+const STALE_TABLE_REFERENCE_NEEDS = declareNeeds({
+  typescript: { reads: ['schema-usage', 'resolution', 'migration-history'] },
+  go: { reads: ['schema-usage', 'resolution', 'migration-history'] },
+  lua: { unsupported: true },
+});
+type StaleTableReferenceNeeds = typeof STALE_TABLE_REFERENCE_NEEDS;
 
 /** Join a list of names as prose: "a", "a and b", "a, b and c". */
 function joinEnglish(names: readonly string[]): string {
@@ -133,7 +140,7 @@ function unknownRefs(
 const unknownTable: RuleDefinition<UnknownTableNeeds> = {
   id: 'unknown-table',
   analyzer: 'schema',
-  needs: { formats: ['typescript', 'tsx', 'javascript'], facts: ['schema-usage', 'resolution', 'migration-history'] },
+  needs: UNKNOWN_TABLE_NEEDS,
   severity: 'critical',
   message: META['unknown-table'].message,
   docs: META['unknown-table'].docs,
@@ -189,7 +196,7 @@ const unknownTable: RuleDefinition<UnknownTableNeeds> = {
 const tableNamingConvention: RuleDefinition<SchemaUsageNeeds> = {
   id: 'table-naming-convention',
   analyzer: 'schema',
-  needs: { formats: ['typescript', 'tsx', 'javascript'], facts: ['schema-usage'] },
+  needs: SCHEMA_USAGE_NEEDS,
   severity: 'high',
   message: META['table-naming-convention'].message,
   docs: META['table-naming-convention'].docs,
@@ -245,7 +252,7 @@ const tableNamingConvention: RuleDefinition<SchemaUsageNeeds> = {
 const staleTableReference: RuleDefinition<StaleTableReferenceNeeds> = {
   id: 'stale-table-reference',
   analyzer: 'schema',
-  needs: { formats: ['typescript', 'tsx', 'javascript'], facts: ['schema-usage', 'resolution', 'migration-history'] },
+  needs: STALE_TABLE_REFERENCE_NEEDS,
   severity: 'critical',
   message: META['stale-table-reference'].message,
   docs: META['stale-table-reference'].docs,
@@ -311,15 +318,17 @@ export const schemaRules: readonly RuleDefinition<
  * shared with the legacy `checkSQLInjection` — so `analyze` is a pure projection
  * of the pre-computed anchor/enclosingFn/symbol, and parity holds by construction.
  */
-type DynamicSqlNeeds = {
-  readonly formats: readonly ['typescript', 'tsx', 'javascript'];
-  readonly facts: readonly ['dynamic-sql'];
-};
+const DYNAMIC_SQL_NEEDS = declareNeeds({
+  typescript: { reads: ['dynamic-sql'] },
+  go: { reads: ['dynamic-sql'] },
+  lua: { unsupported: true },
+});
+type DynamicSqlNeeds = typeof DYNAMIC_SQL_NEEDS;
 
 const dynamicSqlConstruction: RuleDefinition<DynamicSqlNeeds> = {
   id: 'dynamic-sql-construction',
   analyzer: 'schema',
-  needs: { formats: ['typescript', 'tsx', 'javascript'], facts: ['dynamic-sql'] },
+  needs: DYNAMIC_SQL_NEEDS,
   severity: 'critical',
   message: META['dynamic-sql-construction'].message,
   docs: META['dynamic-sql-construction'].docs,

@@ -31,16 +31,19 @@
  * `securityRules` in that module so the registry and runner stay unchanged.
  */
 
+import { declareNeeds } from '../languageCoverage.js';
 import type { RuleDefinition, Finding, SecretCandidate, CandidateSite } from '../types.js';
 import { RULE_REGISTRY } from '../../analyzers/ruleRegistry.js';
 
 const META = RULE_REGISTRY['hardcoded-secret'];
 
 /** The declaration for `hardcoded-secret`: it reads `secret-candidates`. */
-type SecretNeeds = {
-  readonly formats: readonly ['typescript', 'tsx', 'javascript'];
-  readonly facts: readonly ['secret-candidates'];
-};
+const SECRET_NEEDS = declareNeeds({
+  typescript: { reads: ['secret-candidates'] },
+  go: { reads: ['secret-candidates'] },
+  lua: { unsupported: true },
+});
+type SecretNeeds = typeof SECRET_NEEDS;
 
 // ── Classification (re-homed verbatim from UniversalSecretsAnalyzer) ───────
 
@@ -208,7 +211,7 @@ function detectHardcodedSecret(
 const hardcodedSecret: RuleDefinition<SecretNeeds> = {
   id: 'hardcoded-secret',
   analyzer: 'secrets',
-  needs: { formats: ['typescript', 'tsx', 'javascript'], facts: ['secret-candidates'] },
+  needs: SECRET_NEEDS,
   severity: 'critical',
   message: META.message,
   docs: META.docs,

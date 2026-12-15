@@ -27,6 +27,7 @@
  * `hardcoded-connection` and `hardcoded-secret` carry their pre-migration text.
  */
 
+import { declareNeeds } from '../languageCoverage.js';
 import type { RuleDefinition, Finding, SecurityCandidate } from '../types.js';
 import { RULE_REGISTRY } from '../../analyzers/ruleRegistry.js';
 
@@ -35,10 +36,12 @@ const META_REQ = RULE_REGISTRY['dynamic-require-of-project-path'];
 const META_HTML = RULE_REGISTRY['unescaped-html-interpolation'];
 
 /** The declaration for the three rules: they read `security-candidates`. */
-type SecurityDefectNeeds = {
-  readonly formats: readonly ['typescript', 'tsx', 'javascript'];
-  readonly facts: readonly ['security-candidates'];
-};
+const SECURITY_DEFECT_NEEDS = declareNeeds({
+  typescript: { reads: ['security-candidates'] },
+  go: { reads: ['security-candidates'] },
+  lua: { unsupported: true },
+});
+type SecurityDefectNeeds = typeof SECURITY_DEFECT_NEEDS;
 
 // ── Classification (re-homed verbatim from UniversalSecurityAnalyzer) ───────
 
@@ -154,7 +157,7 @@ const UNESCAPED_HTML: SecurityDefectSpec<'unescaped-html'> = {
 const commandInjectionRisk: RuleDefinition<SecurityDefectNeeds> = {
   id: 'command-injection-risk',
   analyzer: 'security',
-  needs: { formats: ['typescript', 'tsx', 'javascript'], facts: ['security-candidates'] },
+  needs: SECURITY_DEFECT_NEEDS,
   severity: 'critical',
   message: META_INJ.message,
   docs: META_INJ.docs,
@@ -168,7 +171,7 @@ const commandInjectionRisk: RuleDefinition<SecurityDefectNeeds> = {
 const dynamicRequireOfProjectPath: RuleDefinition<SecurityDefectNeeds> = {
   id: 'dynamic-require-of-project-path',
   analyzer: 'security',
-  needs: { formats: ['typescript', 'tsx', 'javascript'], facts: ['security-candidates'] },
+  needs: SECURITY_DEFECT_NEEDS,
   severity: 'critical',
   message: META_REQ.message,
   docs: META_REQ.docs,
@@ -182,7 +185,7 @@ const dynamicRequireOfProjectPath: RuleDefinition<SecurityDefectNeeds> = {
 const unescapedHtmlInterpolation: RuleDefinition<SecurityDefectNeeds> = {
   id: 'unescaped-html-interpolation',
   analyzer: 'security',
-  needs: { formats: ['typescript', 'tsx', 'javascript'], facts: ['security-candidates'] },
+  needs: SECURITY_DEFECT_NEEDS,
   severity: 'severe',
   message: META_HTML.message,
   docs: META_HTML.docs,

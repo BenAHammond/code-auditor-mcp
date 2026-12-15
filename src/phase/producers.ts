@@ -958,6 +958,10 @@ export const CORPUS_PRODUCERS = {
     id: 'receiver-provenance',
     produces: 'receiver-provenance',
     needs: ['within-file-provenance', 'import-specifiers', 'export-symbols', 'go-package-bindings'],
+    languageInputs: {
+      typescript: ['import-specifiers', 'export-symbols'],
+      go: ['go-package-bindings'],
+    },
     process(facts, ctx?): ReceiverProvenanceFact {
       const { fileProvenance, unresolvedImports } = computeReceiverProvenance(
         facts['within-file-provenance'],

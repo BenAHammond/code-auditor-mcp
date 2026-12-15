@@ -42,6 +42,7 @@
  * legacy auditRunner Phase 2 divergence pass verbatim, over the grouped fact.
  */
 
+import { declareNeeds } from '../languageCoverage.js';
 import type {
   RuleDefinition,
   Finding,
@@ -65,35 +66,45 @@ const EXPR_META = RULE_REGISTRY['dry/similar-expression'];
 const DIVERGING_META = RULE_REGISTRY['dry/diverging-clone'];
 
 /** The shared declaration for the one import-servable DRY rule. */
-type DryNeeds = {
-  readonly formats: readonly ['typescript', 'tsx', 'javascript'];
-  readonly facts: readonly ['imports'];
-};
+const DRY_NEEDS = declareNeeds({
+  typescript: { reads: ['imports'] },
+  go: { inapplicable: 'compiler-rejects' },
+  lua: { unsupported: true },
+});
+type DryNeeds = typeof DRY_NEEDS;
 
 /** The declaration for the string-literal-servable DRY rule (TS per file, Lua
  *  across files). */
-type StringLiteralNeeds = {
-  readonly formats: readonly ['typescript', 'tsx', 'javascript', 'lua'];
-  readonly facts: readonly ['string-literals'];
-};
+const STRING_LITERAL_NEEDS = declareNeeds({
+  typescript: { reads: ['string-literals'] },
+  go: { reads: ['string-literals'] },
+  lua: { reads: ['string-literals'] },
+});
+type StringLiteralNeeds = typeof STRING_LITERAL_NEEDS;
 
 /** The declaration for `dry/duplicate`, which also reads Lua blocks. */
-type DuplicateBlockNeeds = {
-  readonly formats: readonly ['typescript', 'tsx', 'javascript', 'lua'];
-  readonly facts: readonly ['code-block'];
-};
+const DUPLICATE_BLOCK_NEEDS = declareNeeds({
+  typescript: { reads: ['code-block'] },
+  go: { reads: ['code-block'] },
+  lua: { reads: ['code-block'] },
+});
+type DuplicateBlockNeeds = typeof DUPLICATE_BLOCK_NEEDS;
 
 /** The declaration for the two TS-only code-block-servable DRY rules. */
-type CodeBlockNeeds = {
-  readonly formats: readonly ['typescript', 'tsx', 'javascript'];
-  readonly facts: readonly ['code-block'];
-};
+const CODE_BLOCK_NEEDS = declareNeeds({
+  typescript: { reads: ['code-block'] },
+  go: { reads: ['code-block'] },
+  lua: { reads: ['code-block'] },
+});
+type CodeBlockNeeds = typeof CODE_BLOCK_NEEDS;
 
 /** The declaration for the clone-pair-history-servable DRY rule. */
-type ClonePairNeeds = {
-  readonly formats: readonly ['typescript', 'tsx', 'javascript'];
-  readonly facts: readonly ['clone-pair-history'];
-};
+const CLONE_PAIR_NEEDS = declareNeeds({
+  typescript: { reads: ['clone-pair-history'] },
+  go: { reads: ['clone-pair-history'] },
+  lua: { unsupported: true },
+});
+type ClonePairNeeds = typeof CLONE_PAIR_NEEDS;
 
 /** Re-homes `checkDuplicateImports`, grouping per file and per import *kind*.
  *
@@ -963,7 +974,7 @@ function detectDivergingClone(facts: ClonePairHistoryFact, cfg: DivergenceCfg): 
 const duplicateImport: RuleDefinition<DryNeeds> = {
   id: 'duplicate-import',
   analyzer: 'dry',
-  needs: { formats: ['typescript', 'tsx', 'javascript'], facts: ['imports'] },
+  needs: DRY_NEEDS,
   severity: 'high',
   message: META.message,
   docs: META.docs,
@@ -977,7 +988,7 @@ const duplicateImport: RuleDefinition<DryNeeds> = {
 const duplicateStringLiteral: RuleDefinition<StringLiteralNeeds> = {
   id: 'duplicate-string-literal',
   analyzer: 'dry',
-  needs: { formats: ['typescript', 'tsx', 'javascript', 'lua'], facts: ['string-literals'] },
+  needs: STRING_LITERAL_NEEDS,
   severity: 'high',
   message: STRING_META.message,
   docs: STRING_META.docs,
@@ -993,7 +1004,7 @@ const duplicateStringLiteral: RuleDefinition<StringLiteralNeeds> = {
 const dryDuplicate: RuleDefinition<DuplicateBlockNeeds> = {
   id: 'dry/duplicate',
   analyzer: 'dry',
-  needs: { formats: ['typescript', 'tsx', 'javascript', 'lua'], facts: ['code-block'] },
+  needs: DUPLICATE_BLOCK_NEEDS,
   severity: 'high',
   message: DUP_META.message,
   docs: DUP_META.docs,
@@ -1013,7 +1024,7 @@ const dryDuplicate: RuleDefinition<DuplicateBlockNeeds> = {
 const dryStructuralSimilarity: RuleDefinition<CodeBlockNeeds> = {
   id: 'dry/structural-similarity',
   analyzer: 'dry',
-  needs: { formats: ['typescript', 'tsx', 'javascript'], facts: ['code-block'] },
+  needs: CODE_BLOCK_NEEDS,
   severity: 'high',
   message: STRUCT_META.message,
   docs: STRUCT_META.docs,
@@ -1032,7 +1043,7 @@ const dryStructuralSimilarity: RuleDefinition<CodeBlockNeeds> = {
 const drySimilarExpression: RuleDefinition<CodeBlockNeeds> = {
   id: 'dry/similar-expression',
   analyzer: 'dry',
-  needs: { formats: ['typescript', 'tsx', 'javascript'], facts: ['code-block'] },
+  needs: CODE_BLOCK_NEEDS,
   severity: 'high',
   message: EXPR_META.message,
   docs: EXPR_META.docs,
@@ -1051,7 +1062,7 @@ const drySimilarExpression: RuleDefinition<CodeBlockNeeds> = {
 const divergingClone: RuleDefinition<ClonePairNeeds> = {
   id: 'dry/diverging-clone',
   analyzer: 'dry',
-  needs: { formats: ['typescript', 'tsx', 'javascript'], facts: ['clone-pair-history'] },
+  needs: CLONE_PAIR_NEEDS,
   severity: 'severe',
   message: DIVERGING_META.message,
   docs: DIVERGING_META.docs,

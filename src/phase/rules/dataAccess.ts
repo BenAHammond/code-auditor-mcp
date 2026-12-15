@@ -25,6 +25,7 @@
  *     tree-sitter Go grammar rather than reporting a dishonest `notApplicable`.
  */
 
+import { declareNeeds } from '../languageCoverage.js';
 import type {
   RuleDefinition,
   Finding,
@@ -45,17 +46,21 @@ import {
  *  Node extraction is adapter-agnostic (`findNodes` + provenance), so the same
  *  four rules evaluate a Go AST (§9): `go` is declared alongside the
  *  TypeScript family rather than reporting a dishonest `notApplicable`. */
-type DataAccessNeeds = {
-  readonly formats: readonly ['typescript', 'tsx', 'javascript', 'go'];
-  readonly facts: readonly ['data-access-calls'];
-};
+const DATA_ACCESS_NEEDS = declareNeeds({
+  typescript: { reads: ['data-access-calls'] },
+  go: { reads: ['data-access-calls'] },
+  lua: { unsupported: true },
+});
+type DataAccessNeeds = typeof DATA_ACCESS_NEEDS;
 
 /** `missing-org-filter` additionally reads the `resolution` corpus fact for
  *  Tier 3 (DDL-discovered) tenancy. */
-type MissingOrgFilterNeeds = {
-  readonly formats: readonly ['typescript', 'tsx', 'javascript', 'go'];
-  readonly facts: readonly ['data-access-calls', 'resolution'];
-};
+const MISSING_ORG_FILTER_NEEDS = declareNeeds({
+  typescript: { reads: ['data-access-calls', 'resolution'] },
+  go: { reads: ['data-access-calls'] },
+  lua: { unsupported: true },
+});
+type MissingOrgFilterNeeds = typeof MISSING_ORG_FILTER_NEEDS;
 
 const META = RULE_REGISTRY;
 
@@ -148,7 +153,7 @@ function nextSymbol(
 const sqlInjectionRisk: RuleDefinition<DataAccessNeeds> = {
   id: 'sql-injection-risk',
   analyzer: 'data-access',
-  needs: { formats: ['typescript', 'tsx', 'javascript', 'go'], facts: ['data-access-calls'] },
+  needs: DATA_ACCESS_NEEDS,
   severity: 'critical',
   message: META['sql-injection-risk'].message,
   docs: META['sql-injection-risk'].docs,
@@ -221,7 +226,7 @@ const sqlInjectionRisk: RuleDefinition<DataAccessNeeds> = {
 const complexQuery: RuleDefinition<DataAccessNeeds> = {
   id: 'complex-query',
   analyzer: 'data-access',
-  needs: { formats: ['typescript', 'tsx', 'javascript', 'go'], facts: ['data-access-calls'] },
+  needs: DATA_ACCESS_NEEDS,
   severity: 'high',
   message: META['complex-query'].message,
   docs: META['complex-query'].docs,
@@ -256,7 +261,7 @@ const complexQuery: RuleDefinition<DataAccessNeeds> = {
 const unfilteredQuery: RuleDefinition<MissingOrgFilterNeeds> = {
   id: 'unfiltered-query',
   analyzer: 'data-access',
-  needs: { formats: ['typescript', 'tsx', 'javascript', 'go'], facts: ['data-access-calls', 'resolution'] },
+  needs: MISSING_ORG_FILTER_NEEDS,
   severity: 'high',
   message: META['unfiltered-query'].message,
   docs: META['unfiltered-query'].docs,
@@ -380,10 +385,7 @@ function uniqueColumnsForTables(tables: string[], resolution: ResolutionFact): R
 const missingOrgFilter: RuleDefinition<MissingOrgFilterNeeds> = {
   id: 'missing-org-filter',
   analyzer: 'data-access-org-filter',
-  needs: {
-    formats: ['typescript', 'tsx', 'javascript', 'go'],
-    facts: ['data-access-calls', 'resolution'],
-  },
+  needs: MISSING_ORG_FILTER_NEEDS,
   severity: 'critical',
   message: META['missing-org-filter'].message,
   docs: META['missing-org-filter'].docs,
@@ -523,15 +525,17 @@ export const dataAccessRules: readonly RuleDefinition<DataAccessNeeds | MissingO
  * shared with the legacy `checkLoopQueries` — so `analyze` is a pure projection
  * of the pre-computed anchor/symbol/depth, and parity holds by construction.
  */
-type LoopQueryNeeds = {
-  readonly formats: readonly ['typescript', 'tsx', 'javascript'];
-  readonly facts: readonly ['loop-queries'];
-};
+const LOOP_QUERY_NEEDS = declareNeeds({
+  typescript: { reads: ['loop-queries'] },
+  go: { reads: ['loop-queries'] },
+  lua: { unsupported: true },
+});
+type LoopQueryNeeds = typeof LOOP_QUERY_NEEDS;
 
 const loopQuery: RuleDefinition<LoopQueryNeeds> = {
   id: 'loop-query',
   analyzer: 'data-access',
-  needs: { formats: ['typescript', 'tsx', 'javascript'], facts: ['loop-queries'] },
+  needs: LOOP_QUERY_NEEDS,
   severity: 'severe',
   message: META['loop-query'].message,
   docs: META['loop-query'].docs,

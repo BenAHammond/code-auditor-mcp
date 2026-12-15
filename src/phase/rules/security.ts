@@ -19,6 +19,7 @@
  * call-site / expression context, another later fact kind.
  */
 
+import { declareNeeds } from '../languageCoverage.js';
 import type { RuleDefinition, Finding, StringLiteralFact } from '../types.js';
 import { RULE_REGISTRY } from '../../analyzers/ruleRegistry.js';
 import { isLuaPath } from '../../utils/fileDiscovery.js';
@@ -26,10 +27,12 @@ import { isLuaPath } from '../../utils/fileDiscovery.js';
 const META = RULE_REGISTRY['hardcoded-connection'];
 
 /** The shared declaration for the hardcoded-credential rules in this slice. */
-type SecurityNeeds = {
-  readonly formats: readonly ['typescript', 'tsx', 'javascript'];
-  readonly facts: readonly ['string-literals'];
-};
+const SECURITY_NEEDS = declareNeeds({
+  typescript: { reads: ['string-literals'] },
+  go: { reads: ['string-literals'] },
+  lua: { reads: ['string-literals'] },
+});
+type SecurityNeeds = typeof SECURITY_NEEDS;
 
 /** Re-homes `isConnectionString` from UniversalDataAccessAnalyzer. */
 function isConnectionString(text: string): boolean {
@@ -86,7 +89,7 @@ function detectHardcodedConnection(facts: readonly StringLiteralFact[]): Finding
 const hardcodedConnection: RuleDefinition<SecurityNeeds> = {
   id: 'hardcoded-connection',
   analyzer: 'data-access',
-  needs: { formats: ['typescript', 'tsx', 'javascript'], facts: ['string-literals'] },
+  needs: SECURITY_NEEDS,
   severity: 'critical',
   message: META.message,
   docs: META.docs,
