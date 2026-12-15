@@ -1,0 +1,183 @@
+/**
+ * Language coverage — every rule takes an explicit, compiler-checked position
+ * on every source language.
+ *
+ * Before this module a rule listed the formats it read (`needs.formats`), and a
+ * language was supported only if someone remembered to add it. Nothing noticed
+ * when TypeScript gained a rule and Go did not: on a 1,441-file Go backend,
+ * `function-length`, the duplication rules and the documentation rules all
+ * reported zero because they never ran, and the coverage panel called them
+ * applicable because TypeScript was present.
+ *
+ * Now a rule declares one arm per source language:
+ *
+ *   - `{ reads: [...facts] }` — the rule runs on that language. Every fact named
+ *     must actually be produced for that language (a file fact supplied by every
+ *     format of the language, or a corpus fact all of whose inputs are). Naming a
+ *     fact with no producer for the language is a type error.
+ *   - `{ inapplicable: reason }` — the concept does not exist in that language.
+ *     The reason comes from the closed {@link InapplicableReason} vocabulary, so
+ *     "not done yet" cannot be written as "not applicable".
+ *   - `{ unsupported: true }` — only for a {@link PartialLanguage}: the language
+ *     is advertised as partial, and the gap is reported as partial coverage.
+ *
+ * A {@link ParityLanguage} arm can only be `reads` or `inapplicable`, so a rule
+ * added for TypeScript without a Go position fails `tsc`.
+ *
+ * {@link declareNeeds} derives the rule's `formats` and `facts` from the arms,
+ * so the two can never disagree (there is no second list to forget).
+ */
+
+import type { CORPUS_PRODUCERS } from './producers.js';
+import type { FactKind, FileFactKind, Format, SupplyingFormats } from './types.js';
+
+// ── Languages ──────────────────────────────────────────────────────────────────
+
+/** The formats each source language spans. */
+export const LANGUAGE_FORMATS = {
+  typescript: ['typescript', 'tsx', 'javascript'],
+  go: ['go'],
+  lua: ['lua'],
+} as const satisfies Record<string, readonly Format[]>;
+
+/** A source language: a family of formats a rule is written against. */
+export type SourceLanguage = keyof typeof LANGUAGE_FORMATS;
+
+/** Languages at full parity: every rule must run on them or say why it can't. */
+export type ParityLanguage = 'typescript' | 'go';
+
+/** Languages advertised as partial: a rule may leave them `unsupported`. */
+export type PartialLanguage = Exclude<SourceLanguage, ParityLanguage>;
+
+/** Formats that are not a source language (stylesheets, data, markup). */
+export type NonCodeFormat = Exclude<Format, (typeof LANGUAGE_FORMATS)[SourceLanguage][number]>;
+
+type FormatsOf<L extends SourceLanguage> = (typeof LANGUAGE_FORMATS)[L][number];
+
+// ── Why a rule cannot apply ──────────────────────────────────────────────────────
+
+/**
+ * The closed vocabulary of reasons a rule's concept does not exist in a
+ * language. Each reason is a property of the language, never of our progress:
+ * there is deliberately no "not implemented" member.
+ */
+export const INAPPLICABLE_REASONS = {
+  'react-jsx': 'the concept is a React/JSX construct (components, hooks, props, elements)',
+  'stylesheet-mechanism': 'the concept is a styling mechanism (class names, inline styles, design tokens) the language does not have',
+  'jsdoc-tag': 'the concept is a per-parameter or per-return JSDoc tag; the language documents a symbol with one comment, not tags',
+  'es-module-syntax': 'the concept is an ECMAScript module form (export shape, import syntax, require())',
+  'compiler-rejects': "the language's compiler already rejects the defect, so it cannot reach a file",
+  'goroutines-and-channels': 'the concept is Go concurrency (goroutines, channels, sync primitives)',
+  'go-toolchain-convention': 'the concept is a gofmt/goimports/Go toolchain convention',
+  'class-inheritance': 'the concept needs class inheritance (extends, overriding), which the language does not have',
+  'reads-non-code-files': 'the rule reads data or stylesheet files (JSON, CSS, SQL), not source in any language',
+} as const;
+
+/** A reason a rule's concept does not exist in a language. */
+export type InapplicableReason = keyof typeof INAPPLICABLE_REASONS;
+
+// ── Which facts a language can read ──────────────────────────────────────────────
+
+/** File facts produced for every format of language `L`. */
+type FileFactsOf<L extends SourceLanguage> = {
+  [K in FileFactKind]: [FormatsOf<L>] extends [SupplyingFormats[K]] ? K : never;
+}[FileFactKind];
+
+type CorpusProducers = typeof CORPUS_PRODUCERS;
+type CorpusInputs<K extends keyof CorpusProducers> =
+  CorpusProducers[K] extends { needs: readonly (infer N)[] } ? N : never;
+
+/** One closure step: corpus facts all of whose inputs are already available. */
+type Close<A> = A | {
+  [K in keyof CorpusProducers]: [Exclude<CorpusInputs<K>, A>] extends [never] ? K : never;
+}[keyof CorpusProducers];
+
+/**
+ * Every fact readable for language `L`: its file facts, then each corpus fact
+ * whose inputs are all readable (closed to the producer graph's depth).
+ */
+export type FactsFor<L extends SourceLanguage> = Close<Close<Close<Close<Close<FileFactsOf<L>>>>>>;
+
+// ── Arms ──────────────────────────────────────────────────────────────────
+
+/** The rule runs on the language, reading these facts. */
+export type Reads<L extends SourceLanguage> = { readonly reads: readonly FactsFor<L>[] };
+/** The rule's concept does not exist in the language. */
+export type Inapplicable = { readonly inapplicable: InapplicableReason };
+/** A partial language the rule does not yet cover; reported as partial coverage. */
+export type Unsupported = { readonly unsupported: true };
+
+/** The position a rule takes on language `L`. */
+export type LanguageArm<L extends SourceLanguage> = L extends ParityLanguage
+  ? Reads<L> | Inapplicable
+  : Reads<L> | Inapplicable | Unsupported;
+
+/**
+ * A rule's position on every source language, plus any non-code formats it
+ * reads (stylesheets, JSON, SQL) and the facts it reads from them.
+ */
+export type LanguageCoverage = { readonly [L in SourceLanguage]: LanguageArm<L> } & {
+  readonly nonCode?: { readonly formats: readonly NonCodeFormat[]; readonly reads: readonly FactKind[] };
+};
+
+// ── Deriving needs ────────────────────────────────────────────────────────────
+
+type ReadingLanguages<C extends LanguageCoverage> = {
+  [L in SourceLanguage]: C[L] extends { reads: readonly unknown[] } ? L : never;
+}[SourceLanguage];
+
+type ReadFacts<C extends LanguageCoverage> =
+  | { [L in SourceLanguage]: C[L] extends { reads: readonly (infer F)[] } ? F : never }[SourceLanguage]
+  | (C['nonCode'] extends { reads: readonly (infer F)[] } ? F : never);
+
+type NonCodeFormats<C extends LanguageCoverage> =
+  C['nonCode'] extends { formats: readonly (infer F)[] } ? F : never;
+
+/** The needs a coverage declaration implies: formats and facts derived from the arms. */
+export type DeclaredNeeds<C extends LanguageCoverage> = {
+  readonly formats: readonly (FormatsOf<ReadingLanguages<C>> | NonCodeFormats<C>)[];
+  readonly facts: readonly Extract<ReadFacts<C>, FactKind>[];
+  readonly languages: C;
+};
+
+function isReads(arm: unknown): arm is { reads: readonly FactKind[] } {
+  return typeof arm === 'object' && arm !== null && 'reads' in arm;
+}
+
+/**
+ * Declare a rule's needs from its per-language coverage. The formats are the
+ * formats of every language with a `reads` arm (plus `nonCode.formats`); the
+ * facts are the union of every arm's `reads`. Both are derived, never listed.
+ */
+export function declareNeeds<const C extends LanguageCoverage>(languages: C): DeclaredNeeds<C> {
+  const formats = new Set<Format>();
+  const facts = new Set<FactKind>();
+  for (const lang of Object.keys(LANGUAGE_FORMATS) as SourceLanguage[]) {
+    const arm = languages[lang];
+    if (!isReads(arm)) continue;
+    for (const f of LANGUAGE_FORMATS[lang]) formats.add(f);
+    for (const fact of arm.reads) facts.add(fact);
+  }
+  if (languages.nonCode) {
+    for (const f of languages.nonCode.formats) formats.add(f);
+    for (const fact of languages.nonCode.reads) facts.add(fact);
+  }
+  return {
+    formats: [...formats],
+    facts: [...facts],
+    languages,
+  } as unknown as DeclaredNeeds<C>;
+}
+
+/** The languages a rule runs on (has a `reads` arm for). */
+export function readingLanguages(languages: LanguageCoverage): SourceLanguage[] {
+  return (Object.keys(LANGUAGE_FORMATS) as SourceLanguage[]).filter((l) => isReads(languages[l]));
+}
+
+/** The source language a format belongs to, or undefined for a non-code format. */
+export function languageOfFormat(format: Format): SourceLanguage | undefined {
+  for (const lang of Object.keys(LANGUAGE_FORMATS) as SourceLanguage[]) {
+    if ((LANGUAGE_FORMATS[lang] as readonly Format[]).includes(format)) return lang;
+  }
+  return undefined;
+}

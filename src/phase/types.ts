@@ -151,10 +151,14 @@ export type FactKind = Exclude<keyof FactShapes, 'ast'>;
  */
 export type Format = 'typescript' | 'tsx' | 'javascript' | 'go' | 'lua' | 'css' | 'scss' | 'json' | 'sql' | 'markup';
 
-/** A rule's declaration: the formats it can evaluate and the facts it reads. */
+/** A rule's declaration: the formats it can evaluate, the facts it reads, and
+ *  its position on every source language. Build it with `declareNeeds()`
+ *  (languageCoverage.ts), which derives `formats` and `facts` from `languages`
+ *  so the three cannot disagree. */
 export interface Needs {
   readonly formats: readonly Format[];
   readonly facts: readonly FactKind[];
+  readonly languages: import('./languageCoverage.js').LanguageCoverage;
 }
 
 // ── Fact shape definitions ─────────────────────────────────────────────────
