@@ -188,6 +188,10 @@ export function resolveCallExpression(
     // Method call: object.method()
     callee = resolvePropertyAccess(expr, importMap, sourceCode);
     callType = 'method';
+  } else if (expr.type === 'selector_expression') {
+    // Go: pkg.Func() or recv.Method(); the selector text is the callee.
+    callee = getNodeText(expr, sourceCode);
+    callType = 'method';
   } else if (expr.type === 'subscript_expression') {
     // Dynamic call: object[property]()
     callee = '[dynamic]';
@@ -196,7 +200,7 @@ export function resolveCallExpression(
 
   if (callee) {
     // Count arguments: find 'arguments' child in callExpr
-    const argsNode = callExpr.children?.find(c => c.type === 'arguments');
+    const argsNode = callExpr.children?.find(c => c.type === 'arguments' || c.type === 'argument_list');
     const argCount = argsNode?.children?.filter(c => c.type !== '(' && c.type !== ')').length ?? 0;
 
     return {

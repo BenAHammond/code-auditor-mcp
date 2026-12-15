@@ -19,6 +19,8 @@
 
 import type { ASTNode, LanguageAdapter } from '../languages/types.js';
 import type { GoResolutionEnv } from '../languages/go/goResolution.js';
+import { goBuiltSqlText, goSqlArgument, type GoSyntaxNode } from '../languages/go/goSqlSafety.js';
+import { getRawNode } from '../languages/tree-sitter/rawNode.js';
 import { SQL_TAG_NAMES } from './universal/schema/config.js';
 
 /**
@@ -382,7 +384,14 @@ export function extractGoStaticSql(
 ): string | null {
   const literal = extractStaticSql(node, adapter, sourceCode);
   if (literal !== null) return literal;
-  if (!goEnv || adapter.name !== 'go') return null;
+  if (adapter.name !== 'go') return null;
+  // SQL built by concatenation or fmt.Sprintf: its literal text, values as `?`.
+  if (adapter.getNodeType(node) === 'call_expression') {
+    const sqlArg = goSqlArgument(getRawNode(node) as unknown as GoSyntaxNode);
+    const built = sqlArg ? goBuiltSqlText(sqlArg) : null;
+    if (built !== null) return built;
+  }
+  if (!goEnv) return null;
   const children = adapter.getChildren(node);
   const args = children.find((c) => adapter.getNodeType(c) === 'argument_list');
   if (!args) return null;

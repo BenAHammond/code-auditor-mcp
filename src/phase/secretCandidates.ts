@@ -139,9 +139,89 @@ function candidateFor(
  */
 export function extractSecretCandidates(file: AstFile): SecretCandidate[] {
   const out: SecretCandidate[] = [];
+  const pick = file.format === 'go' ? goCandidateFor : candidateFor;
   walkAST(file.ast.root, (node) => {
-    const candidate = candidateFor(node, file.adapter, file.source, file.file);
+    const candidate = pick(node, file.adapter, file.source, file.file);
     if (candidate) out.push(candidate);
   });
   return out;
+}
+
+// ── Go ────────────────────────────────────────────────────────────────────────
+// The same four positions, in tree-sitter-go's shapes:
+//   declarator  `const apiKey = "…"`, `var x = "…"`, `token := "…"`
+//   assignment  `cfg.Password = "…"`, `m["secret"] = "…"`
+//   pair        `Config{Password: "…"}`, `map[string]string{"token": "…"}`
+//   call        `f("user", "pass")`
+
+/** The first string-literal expression in an expression_list (or the node). */
+function goStringIn(node: ASTNode | undefined, adapter: LanguageAdapter, sourceCode: string): string | null {
+  if (!node) return null;
+  if (adapter.isStringLiteral(node)) return stringValue(node, adapter, sourceCode);
+  if (node.type === 'expression_list' || node.type === 'literal_element') {
+    const first = node.children?.find((c) => c.type !== ',');
+    return first && adapter.isStringLiteral(first) ? stringValue(first, adapter, sourceCode) : null;
+  }
+  return null;
+}
+
+/** The trailing name of an assignment target: `cfg.Password` → `Password`,
+ *  `m["secret"]` → `secret`, `token` → `token`. */
+function goTargetName(node: ASTNode | undefined, adapter: LanguageAdapter, sourceCode: string): string | null {
+  if (!node) return null;
+  const target = node.type === 'expression_list' ? node.children?.find((c) => c.type !== ',') : node;
+  if (!target) return null;
+  if (target.type === 'identifier') return adapter.getNodeText(target, sourceCode);
+  if (target.type === 'selector_expression') {
+    const field = target.children?.find((c) => c.type === 'field_identifier');
+    return field ? adapter.getNodeText(field, sourceCode) : null;
+  }
+  if (target.type === 'index_expression') {
+    const key = target.children?.find((c) => adapter.isStringLiteral(c));
+    return key ? stringValue(key, adapter, sourceCode) : null;
+  }
+  return null;
+}
+
+function goCandidateFor(
+  node: ASTNode,
+  adapter: LanguageAdapter,
+  sourceCode: string,
+  filePath: string,
+): SecretCandidate | null {
+  const loc = { file: filePath, line: node.location.start.line, column: node.location.start.column };
+  const kids = node.children ?? [];
+  if (node.type === 'const_spec' || node.type === 'var_spec') {
+    const name = kids.find((c) => c.type === 'identifier');
+    const value = goStringIn(kids.find((c) => c.type === 'expression_list'), adapter, sourceCode);
+    if (name && value !== null) return { position: 'declarator', name: adapter.getNodeText(name, sourceCode), value, ...loc };
+    return null;
+  }
+  if (node.type === 'short_var_declaration' || node.type === 'assignment_statement') {
+    const lists = kids.filter((c) => c.type === 'expression_list');
+    if (lists.length < 2) return null;
+    const name = goTargetName(lists[0], adapter, sourceCode);
+    const value = goStringIn(lists[lists.length - 1], adapter, sourceCode);
+    if (!name || value === null) return null;
+    const position = node.type === 'short_var_declaration' ? 'declarator' : 'assignment';
+    return { position, name, value, ...loc };
+  }
+  if (node.type === 'keyed_element') {
+    const parts = kids.filter((c) => c.type !== ':');
+    if (parts.length < 2) return null;
+    const keyNode = parts[0].type === 'literal_element' ? parts[0].children?.[0] : parts[0];
+    const value = goStringIn(parts[parts.length - 1], adapter, sourceCode);
+    if (!keyNode || value === null) return null;
+    const key = adapter.isStringLiteral(keyNode)
+      ? stringValue(keyNode, adapter, sourceCode)
+      : adapter.getNodeText(keyNode, sourceCode);
+    return { position: 'pair', name: key, value, ...loc };
+  }
+  if (node.type === 'call_expression') {
+    const args = kids.find((c) => c.type === 'argument_list');
+    const strings = (args?.children ?? []).filter((c) => adapter.isStringLiteral(c));
+    if (strings.length < 2) return null;
+    return { position: 'call', args: strings.map((a) => stringValue(a, adapter, sourceCode)), ...loc };
+  }
+  return null;
 }

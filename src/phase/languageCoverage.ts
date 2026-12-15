@@ -81,8 +81,13 @@ export type InapplicableReason = keyof typeof INAPPLICABLE_REASONS;
 // ── Which facts a language can read ──────────────────────────────────────────────
 
 /** File facts produced for every format of language `L`. */
+/** File facts available to language L: those every one of L's formats
+ *  produces, plus those produced from non-code files (SQL migrations, JSON,
+ *  stylesheets), which belong to the project rather than to one language. */
 type FileFactsOf<L extends SourceLanguage> = {
-  [K in FileFactKind]: [FormatsOf<L>] extends [SupplyingFormats[K]] ? K : never;
+  [K in FileFactKind]: [FormatsOf<L>] extends [SupplyingFormats[K]]
+    ? K
+    : [Extract<SupplyingFormats[K], NonCodeFormat>] extends [never] ? never : K;
 }[FileFactKind];
 
 type CorpusProducers = typeof CORPUS_PRODUCERS;

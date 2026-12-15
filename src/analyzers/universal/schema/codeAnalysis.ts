@@ -962,6 +962,10 @@ const DANGEROUS_SQL_PATTERNS: RegExp[] = [
   /query\s*\(\s*`[^`]*\$\{[^}]+\}[^`]*`/g,
   /query\s*\(\s*['"][^'"]*['"]?\s*\+/g,
   /execute\s*\(\s*['"][^'"]*['"]?\s*\+/g,
+  // Go database/sql (and pgx/sqlx): the SQL argument is a literal joined with
+  // `+`, or a fmt.Sprintf, optionally after a leading context argument.
+  /\b(?:Query|QueryRow|Exec)(?:Context)?\s*\(\s*(?:[A-Za-z_][\w.]*\s*,\s*)?"[^"]*"\s*\+/g,
+  /\b(?:Query|QueryRow|Exec)(?:Context)?\s*\(\s*(?:[A-Za-z_][\w.]*\s*,\s*)?fmt\.Sprintf\s*\(/g,
 ];
 
 /**
@@ -1012,7 +1016,7 @@ function collectInjectionMatch(ctx: InjectionCheckContext, match: RegExpExecArra
   // the `,` lands several characters later and a bare `^\s*,` lookahead misses
   // it.  The data-access analyzer's checkQuerySecurity applies the same signal.
   const afterMatch = sourceCode.slice(match.index + match[0].length);
-  if (/^\s*,/.test(afterMatch) || (callNode && callHasBindParams(callNode, adapter))) {
+  if (/^\s*,/.test(afterMatch) || (callNode && callHasBindParams(callNode, adapter, sourceCode))) {
     return null;
   }
 
@@ -1119,13 +1123,21 @@ function findEnclosingCallExpression(
 /** True when the call expression carries a second argument — the bound-params
  *  argument of a parameterized `query(sql, params)` / `execute(sql, params)`.
  *  Mirrors the argument-count signal `isWrapperFunctionWithBindParams` uses. */
-function callHasBindParams(callNode: ASTNode, adapter: LanguageAdapter): boolean {
-  const args = adapter.getChildren(callNode).find(c => adapter.getNodeType(c) === 'arguments');
+function callHasBindParams(callNode: ASTNode, adapter: LanguageAdapter, sourceCode: string): boolean {
+  // TypeScript `arguments`; Go `argument_list`.
+  const args = adapter.getChildren(callNode).find(c => {
+    const t = adapter.getNodeType(c);
+    return t === 'arguments' || t === 'argument_list';
+  });
   if (!args) return false;
   const realArgs = adapter.getChildren(args).filter(
     c => !['(', ')', ','].includes(adapter.getNodeType(c)),
   );
-  return realArgs.length >= 2;
+  // Go's `…Context` variants take a context.Context before the SQL, so bound
+  // values start one argument later.
+  const callee = adapter.getChildren(callNode)[0];
+  const leadingContext = callee !== undefined && /Context$/.test(adapter.getNodeText(callee, sourceCode)) ? 1 : 0;
+  return realArgs.length - leadingContext >= 2;
 }
 
 /**

@@ -35,13 +35,23 @@ const META_INJ = RULE_REGISTRY['command-injection-risk'];
 const META_REQ = RULE_REGISTRY['dynamic-require-of-project-path'];
 const META_HTML = RULE_REGISTRY['unescaped-html-interpolation'];
 
-/** The declaration for the three rules: they read `security-candidates`. */
+/** Command injection and unescaped HTML read `security-candidates` in both
+ *  languages (Go: exec.Command via a shell, template.HTML of a value). */
 const SECURITY_DEFECT_NEEDS = declareNeeds({
   typescript: { reads: ['security-candidates'] },
   go: { reads: ['security-candidates'] },
   lua: { unsupported: true },
 });
-type SecurityDefectNeeds = typeof SECURITY_DEFECT_NEEDS;
+/** require()/import() of a computed path is ECMAScript module syntax. */
+const DYNAMIC_REQUIRE_NEEDS = declareNeeds({
+  typescript: { reads: ['security-candidates'] },
+  go: { inapplicable: 'es-module-syntax' },
+  lua: { inapplicable: 'es-module-syntax' },
+});
+type SecurityDefectNeeds = typeof SECURITY_DEFECT_NEEDS | typeof DYNAMIC_REQUIRE_NEEDS;
+
+/** Remedies name the language's own safe form. */
+const isGoFile = (file: string): boolean => file.endsWith('.go');
 
 // ── Classification (re-homed verbatim from UniversalSecurityAnalyzer) ───────
 
@@ -109,9 +119,11 @@ const COMMAND_INJECTION: SecurityDefectSpec<'command-injection'> = {
   ruleId: 'command-injection-risk',
   severity: 'critical',
   symbol: (c) => c.fnName,
-  message: (c) =>
-    `Unsafe process invocation: ${c.fnName}() is passed a command built by interpolation/concatenation, so a value can become a shell command. ` +
-    'Pass the command as a string literal and arguments as an argv array (execFileSync/spawn), never a shell string.',
+  message: (c) => isGoFile(c.file)
+    ? `Unsafe process invocation: ${c.fnName}() runs a program or shell script built from a value, so the value can become a shell command. ` +
+      'Run the program directly with a literal name and pass each argument separately; never hand a shell (sh -c) a built string.'
+    : `Unsafe process invocation: ${c.fnName}() is passed a command built by interpolation/concatenation, so a value can become a shell command. ` +
+      'Pass the command as a string literal and arguments as an argv array (execFileSync/spawn), never a shell string.',
   resolutionAction: 'use-argv-array',
   resolutionSummary: (c) =>
     `Replace ${c.fnName} with an argv-array form (execFileSync/spawn) whose command is a string literal ` +
@@ -145,16 +157,18 @@ const UNESCAPED_HTML: SecurityDefectSpec<'unescaped-html'> = {
   ruleId: 'unescaped-html-interpolation',
   severity: 'severe',
   symbol: (c) => c.prop,
-  message: (c) =>
-    `Unescaped HTML interpolation: ${c.prop} is inserted into an HTML template without an escaping call. ` +
-    'Analysis-controlled strings (file paths, messages, previews) can carry markup — wrap the interpolation in escapeHtml() to prevent stored XSS.',
+  message: (c) => isGoFile(c.file)
+    ? `Unescaped HTML interpolation: ${c.prop} is converted to a trusted html/template type, so the template will not escape it. ` +
+      'Pass the plain string and let html/template escape it; convert only constant, known-safe markup.'
+    : `Unescaped HTML interpolation: ${c.prop} is inserted into an HTML template without an escaping call. ` +
+      'Analysis-controlled strings (file paths, messages, previews) can carry markup — wrap the interpolation in escapeHtml() to prevent stored XSS.',
   resolutionAction: 'escape-html-interpolation',
   resolutionSummary: (c) =>
     `Wrap the ${c.prop} interpolation in an escaping call (e.g. \${escapeHtml(${c.prop})}) before it reaches the HTML template.`,
   resolutionSymbols: (c) => [c.prop],
 };
 
-const commandInjectionRisk: RuleDefinition<SecurityDefectNeeds> = {
+const commandInjectionRisk: RuleDefinition<typeof SECURITY_DEFECT_NEEDS> = {
   id: 'command-injection-risk',
   analyzer: 'security',
   needs: SECURITY_DEFECT_NEEDS,
@@ -168,10 +182,10 @@ const commandInjectionRisk: RuleDefinition<SecurityDefectNeeds> = {
   },
 };
 
-const dynamicRequireOfProjectPath: RuleDefinition<SecurityDefectNeeds> = {
+const dynamicRequireOfProjectPath: RuleDefinition<typeof DYNAMIC_REQUIRE_NEEDS> = {
   id: 'dynamic-require-of-project-path',
   analyzer: 'security',
-  needs: SECURITY_DEFECT_NEEDS,
+  needs: DYNAMIC_REQUIRE_NEEDS,
   severity: 'critical',
   message: META_REQ.message,
   docs: META_REQ.docs,
@@ -182,7 +196,7 @@ const dynamicRequireOfProjectPath: RuleDefinition<SecurityDefectNeeds> = {
   },
 };
 
-const unescapedHtmlInterpolation: RuleDefinition<SecurityDefectNeeds> = {
+const unescapedHtmlInterpolation: RuleDefinition<typeof SECURITY_DEFECT_NEEDS> = {
   id: 'unescaped-html-interpolation',
   analyzer: 'security',
   needs: SECURITY_DEFECT_NEEDS,

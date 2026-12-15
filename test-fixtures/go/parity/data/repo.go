@@ -1,0 +1,109 @@
+// Package data mirrors tests/fixtures/data-access-rules in Go, plus the four
+// shapes that produced false sql-injection-risk findings on a real Go backend.
+package data
+
+import (
+	"database/sql"
+	"fmt"
+	"strings"
+
+	"example.com/parity/internal/pgx"
+)
+
+// Repo wraps the database.
+type Repo struct{ db *sql.DB }
+
+const usersCols = "id, name, org_id"
+
+// RunComplexReport runs one very large reporting query.
+func (r *Repo) RunComplexReport() error {
+	// want: complex-query
+	_, err := r.db.Exec(`
+    SELECT u.name, p.title, t.amount, c.name as company,
+           (SELECT COUNT(*) FROM invoices i WHERE i.user_id = u.id) as invoice_count,
+           (SELECT SUM(o.total) FROM orders o
+            JOIN order_items oi ON o.id = oi.order_id
+            WHERE o.user_id = u.id) as total_spent
+    FROM users u
+    JOIN projects p ON u.id = p.owner_id
+    JOIN transactions t ON p.id = t.project_id
+    JOIN companies c ON u.company_id = c.id
+    LEFT JOIN memberships m ON u.id = m.user_id
+    LEFT JOIN teams tm ON m.team_id = tm.id
+    WHERE u.active = 1 AND u.org_id = $1
+    ORDER BY u.name`)
+	return err
+}
+
+// QueryUsersInLoop queries once per id: an N+1.
+func (r *Repo) QueryUsersInLoop(ids []int) error {
+	for _, id := range ids {
+		var name string
+		if err := r.db.QueryRow("SELECT name FROM users WHERE id = ?", id).Scan(&name); err != nil { // want: loop-query
+			return err
+		}
+	}
+	return nil
+}
+
+// GetAllProjects reads a tenant table with no org filter.
+func (r *Repo) GetAllProjects() (*sql.Rows, error) {
+	return r.db.Query("SELECT * FROM projects") // want: missing-org-filter
+}
+
+// GetProjectsByOrg filters by tenant.
+func (r *Repo) GetProjectsByOrg(orgID string) (*sql.Rows, error) {
+	return r.db.Query("SELECT * FROM projects WHERE org_id = ?", orgID) // want-not: missing-org-filter
+}
+
+// GetTeam reads a single-tenant table.
+func (r *Repo) GetTeam(id string) (*sql.Rows, error) {
+	return r.db.Query("SELECT * FROM teams WHERE id = ?", id) // want-not: missing-org-filter
+}
+
+// ArchiveAllLogs updates every row.
+func (r *Repo) ArchiveAllLogs() error {
+	_, err := r.db.Exec("UPDATE audit_log SET archived = 1") // want: unfiltered-query
+	return err
+}
+
+// ArchiveOneLog updates one row.
+func (r *Repo) ArchiveOneLog(id int) error {
+	_, err := r.db.Exec("UPDATE audit_log SET archived = 1 WHERE id = ?", id) // want-not: unfiltered-query
+	return err
+}
+
+// FindByName splices a caller's value into SQL: a real injection.
+func (r *Repo) FindByName(orgID, name string) (*sql.Rows, error) {
+	return r.db.Query("SELECT id FROM users WHERE org_id = '" + orgID + "' AND name = '" + name + "'") // want: sql-injection-risk, dynamic-sql-construction
+}
+
+// ListUsers joins a package constant into SQL: not an injection.
+func (r *Repo) ListUsers(orgID string) (*sql.Rows, error) {
+	return r.db.Query("SELECT "+usersCols+" FROM users WHERE org_id = $1", orgID) // want-not: sql-injection-risk, dynamic-sql-construction
+}
+
+// Search concatenates inside a bound value, not the SQL: not an injection.
+func (r *Repo) Search(orgID, term string) (*sql.Rows, error) {
+	return r.db.Query("SELECT id FROM users WHERE org_id = $1 AND name LIKE $2", orgID, "%"+term+"%") // want-not: sql-injection-risk, dynamic-sql-construction
+}
+
+// FromTable quotes a caller-chosen identifier with pgx.Identifier: not an injection.
+func (r *Repo) FromTable(orgID, table string) (*sql.Rows, error) {
+	return r.db.Query("SELECT id FROM "+pgx.Identifier{table}.Sanitize()+" WHERE org_id = $1", orgID) // want-not: sql-injection-risk, dynamic-sql-construction
+}
+
+// Filter builds a WHERE clause from numbered placeholders: not an injection.
+func (r *Repo) Filter(orgID, status, kind string) (*sql.Rows, error) {
+	where := []string{"org_id = $1"}
+	args := []any{orgID}
+	if status != "" {
+		args = append(args, status)
+		where = append(where, fmt.Sprintf("status = $%d", len(args)))
+	}
+	if kind != "" {
+		args = append(args, kind)
+		where = append(where, fmt.Sprintf("kind = $%d", len(args)))
+	}
+	return r.db.Query("SELECT id FROM users WHERE "+strings.Join(where, " AND "), args...) // want-not: sql-injection-risk, dynamic-sql-construction
+}

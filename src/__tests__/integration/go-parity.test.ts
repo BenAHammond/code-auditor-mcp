@@ -7,7 +7,7 @@
  * The fixture is valid Go (gofmt-clean, `go vet` clean).
  */
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
-import { accessSync, cpSync, mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs';
+import { accessSync, cpSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -42,6 +42,31 @@ const NOT_REPORTED: ReadonlyArray<readonly [file: string, symbol: string]> = [
   ['godoc/docs.go', 'unexportedTiny'],
   ['godoc/docs.go', 'Described'],
 ];
+
+/**
+ * `// want: rule[, rule]` / `// want-not: rule[, rule]` markers in the fixture
+ * (Go's analysistest convention): a finding of each rule must / must not be
+ * reported on that line. A marker alone on a comment line targets the next line.
+ */
+type Marker = { file: string; line: number; rule: string; want: boolean };
+function readMarkers(root: string, dir = ''): Marker[] {
+  const out: Marker[] = [];
+  for (const entry of readdirSync(path.join(root, dir), { withFileTypes: true })) {
+    const rel = path.join(dir, entry.name);
+    if (entry.isDirectory()) { out.push(...readMarkers(root, rel)); continue; }
+    if (!entry.name.endsWith('.go')) continue;
+    readFileSync(path.join(root, rel), 'utf-8').split('\n').forEach((text, i) => {
+      const m = /\/\/\s*want(-not)?:\s*(.+)$/.exec(text);
+      if (!m) return;
+      const line = text.trim().startsWith('//') ? i + 2 : i + 1;
+      for (const rule of m[2].split(',').map((r) => r.trim()).filter(Boolean)) {
+        out.push({ file: rel, line, rule, want: !m[1] });
+      }
+    });
+  }
+  return out;
+}
+const MARKERS = readMarkers(FIXTURE);
 
 function audit(cwd: string, out: string): number {
   const dist = path.join(APP, 'dist/cli.js');
@@ -106,9 +131,22 @@ describe('Go parity: every Go-reading rule reports its Go fixture', () => {
   });
 
   it('every rule that declares it reads Go has a fixture row proving it', () => {
-    const proven = new Set(EXPECTED.map(([rule]) => rule));
+    const proven = new Set([...EXPECTED.map(([rule]) => rule), ...MARKERS.filter((m) => m.want).map((m) => m.rule)]);
     expect(readingGo.filter((id) => !proven.has(id)).sort()).toEqual([]);
   });
+
+  const at = (m: Marker) => violations.filter((v) => v.rule === m.rule && path.relative(proj, v.file) === m.file && v.line === m.line);
+  const near = (m: Marker) => violations.filter((v) => v.rule === m.rule && path.relative(proj, v.file) === m.file).map((v) => v.line);
+
+  it.each(MARKERS.filter((m) => m.want).map((m) => [`${m.file}:${m.line}`, m.rule, m] as const))(
+    '%s: want %s', (_where, _rule, m) => {
+      expect(at(m).length, `${m.rule} reported on lines ${JSON.stringify(near(m))}`).toBeGreaterThan(0);
+    });
+
+  it.each(MARKERS.filter((m) => !m.want).map((m) => [`${m.file}:${m.line}`, m.rule, m] as const))(
+    '%s: want-not %s', (_where, _rule, m) => {
+      expect(at(m).map((v) => v.message)).toEqual([]);
+    });
 
   it.each(EXPECTED)('%s reports %s (%s)', (rule, file, names) => {
     const hits = violations.filter((v) => v.rule === rule && path.relative(proj, v.file) === file && v.message.includes(names));

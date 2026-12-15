@@ -12,6 +12,7 @@
  */
 
 import { baseTypeName } from '../typeName.js';
+import { goConcatOperands, goSqlArgument, isGoSafeSqlExpression, isGoStringConcatenation, isGoStringLiteral, type GoSyntaxNode } from './goSqlSafety.js';
 import type { Node as TreeSitterNode } from 'web-tree-sitter';
 import { parseWithRecovery } from '../tree-sitter/parser.js';
 import { toASTNode, toSourceLocation } from '../tree-sitter/converter.js';
@@ -593,7 +594,11 @@ class GoExtraction extends GoParserCore {
     this.walk(ast.root, (astNode) => {
       const node = getRawNode(astNode);
       if (node.type === 'import_declaration') {
-        for (const spec of node.namedChildren) {
+        // `import "fmt"` holds its import_spec directly; the grouped form
+        // `import ( ... )` (the usual one) nests them in an import_spec_list.
+        const specs = node.namedChildren.flatMap((c: TreeSitterNode) =>
+          c.type === 'import_spec_list' ? c.namedChildren : [c]);
+        for (const spec of specs) {
           if (spec.type === 'import_spec') {
             const imp = this.buildImportInfo(spec);
             if (imp) imports.push(imp);
@@ -761,32 +766,16 @@ export class TreeSitterGoAdapter extends GoOptionalCapabilities implements Langu
         return true;
       }
 
-      // Recurse into arguments: query(fmt.Sprintf(...)) where the outer
-      // call isn't itself a format function but passes a dynamic argument.
-      for (const child of node.children ?? []) {
-        if ((getRawNode(child)).type === 'argument_list') {
-          for (const arg of child.children ?? []) {
-            const argType = (getRawNode(arg)).type;
-            if (argType === '(' || argType === ')' || argType === ',') continue;
-            if (this.isDynamicStringConstruction(arg)) return true;
-          }
-        }
-      }
+      // A database call: only its SQL argument can inject. The arguments
+      // after it are bound values the driver never splices into the SQL.
+      const sqlArg = goSqlArgument(raw as unknown as GoSyntaxNode);
+      if (sqlArg) return this.isDynamicStringConstruction(toASTNode(sqlArg as unknown as TreeSitterNode, undefined, 'go'));
 
       return false;
     }
 
     if (type === 'binary_expression') {
-      // String concatenation: has + operator with a string literal operand
-      const children = node.children ?? [];
-      const hasStringLiteral = children.some(
-        c => (getRawNode(c)).type === 'interpreted_string_literal' ||
-             (getRawNode(c)).type === 'raw_string_literal'
-      );
-      const hasOperator = children.some(
-        c => (getRawNode(c)).type === '+'
-      );
-      return hasStringLiteral && hasOperator;
+      return isGoStringConcatenation(raw as unknown as GoSyntaxNode);
     }
 
     return false;
@@ -811,8 +800,8 @@ export class TreeSitterGoAdapter extends GoOptionalCapabilities implements Langu
       const funcText = raw.childForFieldName?.('function')?.text ?? '';
       const isKnownFormatter = /^(fmt\.|strings\.)(Sprintf|Fprintf|Errorf|Appendf|Sprint|Sprintln|Append|Appendln|Join|Scanf|Fprint|Fprintln|Sscanf)$/u.test(funcText);
       if (!isKnownFormatter) {
-        const arg = this.findFirstDynamicArgument(node);
-        if (arg) return this.getDynamicParts(arg, sourceCode);
+        const sqlArg = goSqlArgument(raw as unknown as GoSyntaxNode);
+        return sqlArg ? this.getDynamicParts(toASTNode(sqlArg as unknown as TreeSitterNode, undefined, 'go'), sourceCode) : [];
       }
       return this.extractCallDynamicParts(raw, sourceCode);
     }
@@ -824,21 +813,6 @@ export class TreeSitterGoAdapter extends GoOptionalCapabilities implements Langu
     return [];
   }
 
-  /**
-   * Finds the first argument of a call_expression that is itself a dynamic
-   * string construction, or null if none exists.
-   */
-  private findFirstDynamicArgument(node: ASTNode): ASTNode | null {
-    for (const child of node.children ?? []) {
-      if ((getRawNode(child)).type !== 'argument_list') continue;
-      for (const arg of child.children ?? []) {
-        const argType = (getRawNode(arg)).type;
-        if (argType === '(' || argType === ')' || argType === ',') continue;
-        if (this.isDynamicStringConstruction(arg)) return arg;
-      }
-    }
-    return null;
-  }
 
   /**
    * Extracts dynamic parts from a call_expression's argument list.
@@ -868,10 +842,18 @@ export class TreeSitterGoAdapter extends GoOptionalCapabilities implements Langu
       // throws "ASTNode is not backed by a registered tree-sitter node". It
       // also yields the canonical 1-based location rather than the raw 0-based
       // row/column the old hand-built object carried.
-      const idNode = isId ? toASTNode(arg, undefined, 'go') : undefined;
-      parts.push({ text: text.trim(), isIdentifier: isId, node: idNode });
+      parts.push({ text: text.trim(), isIdentifier: isId, node: toASTNode(arg, undefined, 'go') });
     }
     return parts;
+  }
+
+  /**
+   * Whether a dynamic part of a SQL string is value-free: a constant, a quoted
+   * identifier (`pgx.Identifier{…}.Sanitize()`), a number, or a numbered
+   * placeholder (`fmt.Sprintf("x = $%d", len(args))`). See goSqlSafety.ts.
+   */
+  isSafeInterpolation(node: ASTNode, _ast: AST, _sourceCode: string): boolean {
+    return isGoSafeSqlExpression(getRawNode(node) as unknown as GoSyntaxNode);
   }
 
   /**
@@ -1019,16 +1001,12 @@ function isDynamicFormatFunction(funcText: string): boolean {
  * (a + b + c). Non-literal operands are dynamic; literals and the `+` operator
  * are skipped.
  */
-function extractBinaryDynamicParts(node: ASTNode, sourceCode: string): DynamicPart[] {
-  const parts: DynamicPart[] = [];
-  for (const child of node.children ?? []) {
-    const childType = (getRawNode(child)).type;
-    if (childType === 'interpreted_string_literal' ||
-        childType === 'raw_string_literal' ||
-        childType === '+') continue;
-    const text = sourceCode.slice(child.range[0], child.range[1]);
-    const isId = /^[\p{L}_][\p{L}\p{N}_]*$/u.test(text.trim());
-    parts.push({ text: text.trim(), isIdentifier: isId, node: isId ? child : undefined });
-  }
-  return parts;
+function extractBinaryDynamicParts(node: ASTNode, _sourceCode: string): DynamicPart[] {
+  return goConcatOperands(getRawNode(node) as unknown as GoSyntaxNode)
+    .filter((operand) => !isGoStringLiteral(operand))
+    .map((operand) => ({
+      text: operand.text.trim(),
+      isIdentifier: operand.type === 'identifier',
+      node: toASTNode(operand as unknown as TreeSitterNode, undefined, 'go'),
+    }));
 }

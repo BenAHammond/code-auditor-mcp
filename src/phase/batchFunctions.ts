@@ -30,16 +30,13 @@
 
 import type { AstFile, BatchFunctionFact } from './types.js';
 import type { ASTNode } from '../languages/types.js';
+import { isFunctionNodeType } from '../analyzers/universal/functionConcerns.js';
 
 /** The function node types the legacy `enclosingFunctionBatches` recognized. */
-const FUNCTION_NODE_TYPES = new Set([
-  'function_declaration',
-  'method_definition',
-  'arrow_function',
-  'function_expression',
-  'generator_function_declaration',
-  'generator_function',
-]);
+/** A call that opens a batch or transaction: TypeScript's `.batch(` /
+ *  `.transaction(`; Go's database/sql `BeginTx`/`Begin`, pgx `SendBatch`, and
+ *  GORM's `Transaction`. */
+const BATCH_MARKERS = ['.batch(', '.transaction(', '.BeginTx(', '.Begin(', '.SendBatch(', '.Transaction('];
 
 /**
  * One file's batch-containing functions as `BatchFunctionFact[]`.
@@ -50,12 +47,12 @@ const FUNCTION_NODE_TYPES = new Set([
 export function extractBatchFunctions(file: AstFile): BatchFunctionFact[] {
   const out: BatchFunctionFact[] = [];
   const walk = (node: ASTNode): void => {
-    if (FUNCTION_NODE_TYPES.has(node.type)) {
+    if (isFunctionNodeType(node.type)) {
       const loc = node.location;
       const range = node.range;
       if (loc && range) {
         const span = file.source.slice(range[0], range[1]);
-        if (span.includes('.batch(') || span.includes('.transaction(')) {
+        if (BATCH_MARKERS.some((m) => span.includes(m))) {
           out.push({ file: file.file, startLine: loc.start.line, endLine: loc.end.line });
         }
       }

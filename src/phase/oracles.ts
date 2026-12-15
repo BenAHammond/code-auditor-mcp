@@ -280,7 +280,7 @@ export function countExportSymbols(file: ParsedFile): number {
  *  design (the producer legitimately skips it). Class components and
  *  `memo`/`forwardRef` wrappers that are not a function/arrow are under-counted
  *  (a safe bound, never a false shortfall). */
-export const countFunctionIndex = countNodeTypes(['function_declaration', 'arrow_function']);
+export const countFunctionIndex = countNodeTypes(['function_declaration', 'arrow_function', 'method_declaration']);
 
 /** string-literals — count `string` + `template_string` nodes; the producer
  *  emits one literal per node, so this is exact, not merely an upper bound. */
@@ -374,14 +374,10 @@ export const countJsxElements = countNodeTypes(['jsx_element', 'jsx_self_closing
 
 /** batch-functions — count the function node types the batch walk recognizes; a
  *  function whose span holds no `.batch(`/`.transaction(` is a residual. */
-export const countBatchFunctions = countNodeTypes([
-  'function_declaration',
-  'method_definition',
-  'arrow_function',
-  'function_expression',
-  'generator_function_declaration',
-  'generator_function',
-]);
+export const countBatchFunctions = (file: ParsedFile): number => {
+  const astFile = file as AstFile;
+  return astFile.adapter.findNodes(astFile.ast, { custom: (n) => isFunctionNodeType(n.type) }).length;
+};
 
 /** imports (Go) — count `import_spec` nodes. */
 export const countGoImports = countNodeTypes(['import_spec']);
@@ -546,6 +542,13 @@ export const countLoopQueries = countNodeTypes([
  *  (which match only the dangerous `${…}` / `+` template/concat forms). Every
  *  dangerous candidate is a `query(`/`execute(` call, so this upper-bounds the
  *  candidate count. Residual = safe/parameterized query/execute calls. */
+/** dynamic-sql (Go) — count database/sql-style query calls (`Query`,
+ *  `QueryRow`, `Exec`, each optionally `…Context`): every Go candidate is one. */
+const GO_DYNAMIC_SQL_CALL_RE = /\b(?:Query|QueryRow|Exec)(?:Context)?\s*\(/g;
+export function countGoDynamicSql(file: ParsedFile): number {
+  return (file.source.match(GO_DYNAMIC_SQL_CALL_RE) || []).length;
+}
+
 const DYNAMIC_SQL_CALL_RE = /\b(?:query|execute)\s*\(/g;
 
 /**

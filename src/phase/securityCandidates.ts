@@ -468,6 +468,7 @@ function unescapedHtmlCandidates(template: ASTNode, sourceCode: string, filePath
  * @returns The file's command-injection, dynamic-require, and HTML-sink candidates.
  */
 export function extractSecurityCandidates(file: AstFile): SecurityCandidate[] {
+  if (file.format === 'go') return extractGoSecurityCandidates(file);
   const out: SecurityCandidate[] = [];
   const sourceCode = file.source;
   const filePath = file.file;
@@ -487,5 +488,67 @@ export function extractSecurityCandidates(file: AstFile): SecurityCandidate[] {
     }
   });
 
+  return out;
+}
+
+// ── Go ────────────────────────────────────────────────────────────────────────
+
+/** Programs that interpret their next-after-flag argument as a shell script. */
+const GO_SHELLS = new Set(['sh', 'bash', 'zsh', '/bin/sh', '/bin/bash', '/bin/zsh', '/usr/bin/env', 'cmd', 'cmd.exe', 'powershell', 'pwsh']);
+const GO_SHELL_SCRIPT_FLAGS = new Set(['-c', '/c', '/C', '-Command']);
+
+/** html/template conversions that mark a value as already safe, so the
+ *  template does not escape it. */
+const GO_TRUSTED_TEMPLATE_TYPES = /^template\.(HTML|HTMLAttr|JS|JSStr|URL|CSS|Srcset)$/;
+
+function goArgs(call: ASTNode): ASTNode[] {
+  const list = call.children?.find((c) => c.type === 'argument_list');
+  return (list?.children ?? []).filter((c) => !['(', ')', ','].includes(c.type));
+}
+
+function goLiteralValue(node: ASTNode, file: AstFile): string | null {
+  if (!file.adapter.isStringLiteral(node)) return null;
+  return getNodeText(node, file.source).slice(1, -1);
+}
+
+/**
+ * Go's command-injection and unescaped-HTML candidates.
+ *
+ * - `exec.Command` / `exec.CommandContext` is a candidate when the program is
+ *   computed, or when a shell runs a computed script (`sh -c <expr>`). A
+ *   literal program with separate arguments runs no shell and is safe.
+ * - `template.HTML(x)` (and JS/URL/CSS/HTMLAttr/JSStr/Srcset) with a
+ *   non-literal argument tells html/template not to escape `x`.
+ */
+function extractGoSecurityCandidates(file: AstFile): SecurityCandidate[] {
+  const out: SecurityCandidate[] = [];
+  walkAST(file.ast.root, (node) => {
+    if (node.type !== 'call_expression') return;
+    const callee = node.children?.[0];
+    if (!callee || callee.type !== 'selector_expression') return;
+    const fnName = getNodeText(callee, file.source);
+    const at = { file: file.file, line: node.location.start.line, column: node.location.start.column };
+
+    if (fnName === 'exec.Command' || fnName === 'exec.CommandContext') {
+      const args = goArgs(node).slice(fnName === 'exec.CommandContext' ? 1 : 0);
+      if (args.length === 0) return;
+      const program = goLiteralValue(args[0], file);
+      let unsafe = program === null;
+      if (program !== null && GO_SHELLS.has(program)) {
+        const flag = args.findIndex((a, i) => i > 0 && GO_SHELL_SCRIPT_FLAGS.has(goLiteralValue(a, file) ?? ''));
+        const script = flag > 0 ? args[flag + 1] : undefined;
+        unsafe = script !== undefined && goLiteralValue(script, file) === null;
+      }
+      if (unsafe) out.push({ kind: 'command-injection', fnName, ...at });
+      return;
+    }
+
+    if (GO_TRUSTED_TEMPLATE_TYPES.test(fnName)) {
+      const [arg] = goArgs(node);
+      if (arg && goLiteralValue(arg, file) === null) {
+        out.push({ kind: 'unescaped-html', prop: getNodeText(arg, file.source), ...at });
+      }
+    }
+  });
   return out;
 }

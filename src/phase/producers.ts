@@ -61,6 +61,7 @@ import type { IndexHandle } from '../types.js';
 import {
   countOracle,
   countGoFileSymbols,
+  countGoDynamicSql,
   measuredFileSymbolDeclarations,
   noOracle,
   countFileSymbols,
@@ -278,6 +279,7 @@ export const PRODUCERS = {
     typescript: fileProducer('function-index', 'typescript', functionIndexProcess, countOracle(countFunctionIndex)),
     tsx: fileProducer('function-index', 'tsx', functionIndexProcess, countOracle(countFunctionIndex)),
     javascript: fileProducer('function-index', 'javascript', functionIndexProcess, countOracle(countFunctionIndex)),
+    go: fileProducer('function-index', 'go', functionIndexProcess, countOracle(countFunctionIndex)),
   },
   // Spec 70 Item 4 (step 3) — the un-gated per-file query-site candidates. The
   // `query-sites` corpus producer re-applies the file gate once the
@@ -330,11 +332,13 @@ export const PRODUCERS = {
     typescript: fileProducer('secret-candidates', 'typescript', secretCandidatesProcess, countOracle(countSecretCandidates)),
     tsx: fileProducer('secret-candidates', 'tsx', secretCandidatesProcess, countOracle(countSecretCandidates)),
     javascript: fileProducer('secret-candidates', 'javascript', secretCandidatesProcess, countOracle(countSecretCandidates)),
+    go: fileProducer('secret-candidates', 'go', secretCandidatesProcess, countOracle(countSecretCandidates)),
   },
   'security-candidates': {
     typescript: fileProducer('security-candidates', 'typescript', securityCandidatesProcess, countOracle(countSecurityCandidates)),
     tsx: fileProducer('security-candidates', 'tsx', securityCandidatesProcess, countOracle(countSecurityCandidates)),
     javascript: fileProducer('security-candidates', 'javascript', securityCandidatesProcess, countOracle(countSecurityCandidates)),
+    go: fileProducer('security-candidates', 'go', securityCandidatesProcess, countOracle(countSecurityCandidates)),
   },
   // `ddl-declarations` was `schema-code`: DDL declarations parsed from code.
   // `sql` is the text-only supplier — the whole file is DDL (a migration), so
@@ -415,6 +419,7 @@ export const PRODUCERS = {
     typescript: fileProducer('dynamic-sql', 'typescript', dynamicSqlProcess, countOracle(countDynamicSql)),
     tsx: fileProducer('dynamic-sql', 'tsx', dynamicSqlProcess, countOracle(countDynamicSql)),
     javascript: fileProducer('dynamic-sql', 'javascript', dynamicSqlProcess, countOracle(countDynamicSql)),
+    go: fileProducer('dynamic-sql', 'go', dynamicSqlProcess, countOracle(countGoDynamicSql)),
   },
   'react-component': {
     typescript: fileProducer('react-component', 'typescript', reactComponentProcess, countOracle(countJsxElements, measuredJsxElements)),
@@ -522,6 +527,7 @@ export const PRODUCERS = {
     typescript: fileProducer('batch-functions', 'typescript', batchFunctionsProcess, countOracle(countBatchFunctions)),
     tsx: fileProducer('batch-functions', 'tsx', batchFunctionsProcess, countOracle(countBatchFunctions)),
     javascript: fileProducer('batch-functions', 'javascript', batchFunctionsProcess, countOracle(countBatchFunctions)),
+    go: fileProducer('batch-functions', 'go', batchFunctionsProcess, countOracle(countBatchFunctions)),
   },
 } satisfies ProducerMap;
 
@@ -538,6 +544,9 @@ export const CORPUS_PRODUCERS = {
     id: 'resolution',
     produces: 'resolution',
     needs: ['ddl-declarations', 'schema-objects', 'file-symbols'],
+    // schema-objects are TypeScript ORM schema declarations (pgTable,
+    // defineTable, ...): TypeScript's half. Go's tables come from SQL DDL.
+    languageInputs: { typescript: ['schema-objects'], go: [] },
     process(facts, ctx?): ResolutionFact {
       // The known-table set is the *net* set after replaying DDL across files
       // in migration order — a table dropped in a later migration is a stale
@@ -667,6 +676,8 @@ export const CORPUS_PRODUCERS = {
     id: 'mined-conventions',
     produces: 'mined-conventions',
     needs: ['function-index', 'export-form', 'import-form'],
+    // export-form / import-form are ECMAScript module syntax: TypeScript's half.
+    languageInputs: { typescript: ['export-form', 'import-form'], go: [] },
     process(facts): MinedConvention[] {
       return mineConventionsFromFunctionIndex(facts['function-index'], facts['export-form'], facts['import-form']);
     },

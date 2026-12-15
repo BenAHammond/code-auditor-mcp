@@ -33,6 +33,7 @@ import { getImportsDetailed } from '../utils/astUtils.js';
 import { isReactComponent, detectComponentType, getComponentName } from '../utils/reactDetection.js';
 import { getLanguageFromPath } from '../utils/fileDiscovery.js';
 import type { ASTNode } from '../languages/types.js';
+import { findNodeOfKindByLocation } from '../languages/locationIndex.js';
 
 /** A function/method node's name — `name` field first (works for both
  *  `function_declaration` and `method_definition`, whose name is a
@@ -64,7 +65,7 @@ function row(
     importMap: ReturnType<typeof buildImportMap>;
     importNames: Set<string>;
   },
-  exportedNode: ASTNode = node,
+  exported: boolean = isExported(node),
 ): FunctionIndexFact {
   const { filePath, sourceCode, lang, importMap, importNames } = ctx;
   const { line } = getLineAndColumn(node);
@@ -84,7 +85,7 @@ function row(
     endLine: node.location.end.line,
     entityType,
     componentType,
-    isExported: isExported(exportedNode),
+    isExported: exported,
     complexity: calculateComplexity(node),
     body: body ?? null,
     functionCalls: [...new Set(calls.map((c) => c.callee))],
@@ -105,6 +106,7 @@ export function extractFunctionIndex(file: AstFile): FunctionIndexFact[] {
   const sourceCode = file.source;
 
   const lang = getLanguageFromPath(filePath);
+  if (lang === 'go') return extractGoFunctionIndex(file);
   if (lang !== 'typescript' && lang !== 'javascript') return [];
 
   const importMap = buildImportMap(root, sourceCode);
@@ -143,7 +145,7 @@ export function extractFunctionIndex(file: AstFile): FunctionIndexFact[] {
     if (!nameNode || !arrowFunc) return;
     const name = getNodeText(nameNode, sourceCode);
     if (!name) return;
-    entries.push(row(arrowFunc, name, 'function', null, scanCtx, node));
+    entries.push(row(arrowFunc, name, 'function', null, scanCtx, isExported(node)));
   });
 
   // Pass 3 — React component detection. Upgrade an existing entry (function /
@@ -173,4 +175,26 @@ export function extractFunctionIndex(file: AstFile): FunctionIndexFact[] {
   }
 
   return entries;
+}
+
+/**
+ * Go's function index: every function and method the adapter reads (Go code
+ * lives mostly in methods, so unlike the TypeScript pass, methods are rows).
+ * Export state is Go's capitalisation, from the adapter. usedImports are the
+ * imported package names the function references (`fmt` in `fmt.Println`).
+ */
+function extractGoFunctionIndex(file: AstFile): FunctionIndexFact[] {
+  const { ast, adapter, source } = file;
+  const importNames = new Set(
+    adapter.extractImports(ast).flatMap((imp) =>
+      imp.specifiers.map((s) => s.alias ?? s.name.split('/').pop() ?? s.name)),
+  );
+  const ctx = { filePath: file.file, sourceCode: source, lang: 'go', importMap: new Map(), importNames };
+  const out: FunctionIndexFact[] = [];
+  for (const fn of adapter.extractFunctions(ast)) {
+    const node = findNodeOfKindByLocation(ast.root, fn.location.start, (n) => adapter.isFunction(n));
+    if (!node) continue;
+    out.push(row(node, fn.name, fn.isMethod ? 'method' : 'function', null, ctx, fn.isExported));
+  }
+  return out;
 }

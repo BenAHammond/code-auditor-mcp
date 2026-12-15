@@ -502,8 +502,9 @@ export function getFunctionBody(node: ASTNode, sourceCode: string): string | und
   const raw = getRawNode(node);
   if (!raw) return undefined;
 
+  // TypeScript's function body is a statement_block; Go's is a block.
   const body = raw.namedChildren.find((c: TreeSitterNode) =>
-    c.type === 'statement_block'
+    c.type === 'statement_block' || c.type === 'block'
   );
   if (body) {
     return sourceCode.slice(body.startIndex, body.endIndex);

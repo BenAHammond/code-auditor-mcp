@@ -2292,7 +2292,7 @@ export type FactFragment<K extends FactKind> = FactShapes[K];
  */
 export interface SupplyingFormats {
   'file-symbols': 'typescript' | 'tsx' | 'javascript' | 'go';
-  'function-index': 'typescript' | 'tsx' | 'javascript';
+  'function-index': 'typescript' | 'tsx' | 'javascript' | 'go';
   'query-site-candidates': 'typescript' | 'tsx' | 'javascript' | 'go';
   'imports': 'typescript' | 'tsx' | 'javascript' | 'go';
   'import-specifiers': 'typescript' | 'tsx' | 'javascript';
@@ -2300,8 +2300,8 @@ export interface SupplyingFormats {
   'export-form': 'typescript' | 'tsx' | 'javascript';
   'import-form': 'typescript' | 'tsx' | 'javascript';
   'string-literals': 'typescript' | 'tsx' | 'javascript' | 'go' | 'lua';
-  'secret-candidates': 'typescript' | 'tsx' | 'javascript';
-  'security-candidates': 'typescript' | 'tsx' | 'javascript';
+  'secret-candidates': 'typescript' | 'tsx' | 'javascript' | 'go';
+  'security-candidates': 'typescript' | 'tsx' | 'javascript' | 'go';
   'ddl-declarations': 'typescript' | 'tsx' | 'javascript' | 'sql';
   'schema-usage-candidates': 'typescript' | 'tsx' | 'javascript' | 'go';
   'schema-objects': 'typescript' | 'tsx' | 'javascript';
@@ -2309,7 +2309,7 @@ export interface SupplyingFormats {
   'cross-language-entities': 'typescript' | 'tsx' | 'javascript' | 'go' | 'lua';
   'data-access-calls-candidates': 'typescript' | 'tsx' | 'javascript' | 'go';
   'loop-query-candidates': 'typescript' | 'tsx' | 'javascript' | 'go';
-  'dynamic-sql': 'typescript' | 'tsx' | 'javascript';
+  'dynamic-sql': 'typescript' | 'tsx' | 'javascript' | 'go';
   'react-component': 'typescript' | 'tsx' | 'javascript';
   'file-header': 'typescript' | 'tsx' | 'javascript' | 'go';
   'code-block': 'typescript' | 'tsx' | 'javascript' | 'go' | 'lua';
@@ -2325,7 +2325,7 @@ export interface SupplyingFormats {
   'go-package-bindings': 'go';
   'within-file-provenance': 'typescript' | 'tsx' | 'javascript' | 'go';
   'receiver-activity': 'typescript' | 'tsx' | 'javascript';
-  'batch-functions': 'typescript' | 'tsx' | 'javascript';
+  'batch-functions': 'typescript' | 'tsx' | 'javascript' | 'go';
 }
 
 /** A fact kind supplied from a file — every key of {@link SupplyingFormats}. */
