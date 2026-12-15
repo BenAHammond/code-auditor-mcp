@@ -2827,7 +2827,7 @@ the same way at `70395d3` and matches the 5.6.1 section exactly.
 | endless-guessing | 78 | 224 | identical |
 | hhra-org | 648 | 1,031 | −3 |
 | knex | 175 | 94 | identical |
-| openstatus | 2,760 | 4,404 | +102 |
+| openstatus | 2,778 | 4,393 | +91 |
 | primer-css | 131 | 18 | identical |
 | recall-protocol | 1,877 | 4,862 | identical |
 
@@ -2872,3 +2872,23 @@ SQL, written by nothing) is still reported: the skip needs evidence of ORM acces
     `a-value-served-as-a-response-body-is-not-a-secret`.
 
 Net: 4,302 − 26 − 22 + 147 + 3 = 4,404.
+
+**Review fixes (re-measured at `a41d9ac`; the six other corpora are identical to
+`da251c3`).** openstatus 4,404 → 4,393, files 2,760 → 2,778, each item checked
+finding-by-finding against a `da251c3` build on the same tree:
+
+- **files +18:** exactly the 18 files that declare `// Code generated … DO NOT EDIT.`
+  (`apps/checker/proto/private_location/v1/*.pb.go` and the like). They are now read as
+  context for the rest of the code instead of dropped, and named in the
+  `generated-excluded` diagnostic; none of their findings is reported (0 findings in
+  them).
+- **`method-documentation` −12:** exported methods on unexported types —
+  `statusCode.IsSuccessful` (×2, two packages), `jobRunner.{DNS,GRPC,HTTP,ICMP}Job`,
+  `privateLocationHandler.{IngestDNS,IngestGRPC,IngestHTTP,IngestICMP,IngestTCP,Monitors}`.
+  go/doc never shows a method of an unexported type, so it is not public API.
+- **`function-documentation` +1:** `apps/checker/handlers/handler.go:18`
+  `NewHTTPClient`. The comment above it (`// Authorization could be handle by
+  middleware`) is separated by a blank line, so it is not its doc comment (go/doc takes
+  only the adjacent comment group); before the fix it was wrongly read as one.
+
+Net: 4,404 − 12 + 1 = 4,393. No other rule moved on any corpus.
