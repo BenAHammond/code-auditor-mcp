@@ -521,10 +521,11 @@ const RENAMED_NAMESPACES: Record<string, string> = {
 /**
  * Namespaces that were removed outright, with the guidance the rejection
  * carries. `secrets` held one switch, `checkHardcodedSecrets`, which the live
- * rule never read; a rule is switched off by `severityOverrides` alone.
+ * rule never read. There is no per-rule off switch (Spec 54 R3); a false
+ * finding is dismissed by fingerprint or its file excluded.
  */
 const REMOVED_NAMESPACES: Record<string, string> = {
-  secrets: 'was removed — to turn hardcoded-secret off, set "severityOverrides": { "hardcoded-secret": "off" }',
+  secrets: 'was removed — hardcoded-secret now judges the value itself (a documented credential format, or a credential-named value that is not a placeholder), so it has no options; delete this block. To silence one false finding run `code-audit dismiss <fingerprint>`, or list the file in excludePaths',
 };
 
 /**

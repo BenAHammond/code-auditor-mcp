@@ -28,7 +28,7 @@ import type { AnalyzerResult, Violation, ValidatorBypassConfig, CoverageConfig, 
 import { UniversalAnalyzer } from '../../languages/UniversalAnalyzer.js';
 import type { AST, ASTNode } from '../../languages/types.js';
 import { parseFile } from '../../languages/adapterBridge.js';
-import { DEFAULT_VALIDATOR_PACKAGES } from '../../config/defaults.js';
+import { DEFAULT_VALIDATOR_PACKAGES, DEFAULT_TEST_GLOBS } from '../../config/defaults.js';
 import { makeVisitorStatus } from '../../pipeline.js';
 
 // ---------------------------------------------------------------------------
@@ -1205,7 +1205,7 @@ function computeTestReachableIds(
 
 /** Find test-file function IDs to use as BFS starting points. */
 function collectTestFuncIds(indexHandle: IndexHandle, coverage: CoverageConfig): Set<number> {
-  const testGlobs = coverage.testGlobs ?? ['**/*.test.*', '**/*.spec.*', '**/__tests__/**'];
+  const testGlobs = coverage.testGlobs ?? DEFAULT_TEST_GLOBS;
   const testGlobPatterns = testGlobs.map((g: string) =>
     g.replace(/\*\*/g, '%').replace(/\*/g, '%'),
   );

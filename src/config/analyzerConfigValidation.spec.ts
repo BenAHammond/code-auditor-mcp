@@ -66,11 +66,14 @@ describe('validateConfig — analyzerConfigs shape (full depth)', () => {
     }
   });
 
-  it('rejects the removed secrets namespace, pointing at severityOverrides', () => {
+  it('rejects the removed secrets namespace, pointing at dismissal (not a removed key)', () => {
     // `secrets.checkHardcodedSecrets` was never read by the live rule; a rule is
     // switched off by `severityOverrides` alone.
     const errors = validateConfig({ analyzerConfigs: { secrets: { checkHardcodedSecrets: false } } } as any);
-    expect(errors.some((e) => e.startsWith('analyzerConfigs.secrets') && e.includes('"severityOverrides"'))).toBe(true);
+    const secrets = errors.find((e) => e.startsWith('analyzerConfigs.secrets'));
+    expect(secrets).toContain('code-audit dismiss');
+    // The advice must not name a config key that is itself rejected.
+    expect(secrets).not.toContain('severityOverrides');
   });
 
   it('accepts a fully live nested config (no errors)', () => {

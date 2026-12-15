@@ -2,6 +2,77 @@
 
 All notable changes to the Code Auditor MCP project.
 
+## [Unreleased]
+
+Go now gets the same rules TypeScript does. Every rule states, for TypeScript, Go and
+Lua, whether it reads that language, is inapplicable to it (with a stated reason), is
+covered by another rule, or (Lua only) is not supported yet, and `tsc` rejects a rule
+that does not say. A test runs every rule that claims Go against a real Go fixture.
+
+**Check your results after upgrading.** A Go codebase will see many new findings
+(documentation, DRY, SOLID, conventions, data access), and a Go/TypeScript monorepo
+fewer false ones.
+
+### Changed
+
+- **Generated files are left out by default (`excludeGenerated: true`).** A file is
+  generated when a line `// Code generated <anything> DO NOT EDIT.` comes before its first
+  non-comment text: Go's documented convention (https://go.dev/s/generatedcode), which
+  protoc, sqlc, mockgen and many TypeScript generators emit. Each one is listed in file
+  accounting under the reason `generated`. Set `"excludeGenerated": false` to audit them.
+- **`analyzerConfigs.secrets` is removed and is now a config error.** `hardcoded-secret`
+  judges the value, not the variable name: a documented credential format (AWS, GitHub,
+  Stripe, Slack, Google, Anthropic, OpenAI, npm, SendGrid, Twilio, JWT, bearer, private
+  key), or a value with a credential-shaped name that is not a placeholder. Its only
+  option, `checkHardcodedSecrets`, has nothing left to switch. Delete the `secrets` block.
+  To silence one false finding, use `code-audit dismiss <fingerprint>`.
+- **`break-cycles`, `reduce-coupling` and `review-orphans` are retired.** They always
+  reported at file `(multiple)` line 0, which the hook contract drops, so they never
+  reached a user in any language. The same advice now rides on `circular-dependency`,
+  `tight-coupling` and `orphaned-nodes` as their resolution. Baselines and dismissals
+  naming the old IDs are tombstoned in `ruleAliases`.
+- **Convention-mining defaults are now stated where they apply** (`minCorpus` 20,
+  `pairConfidence` 0.9). The miner always used these values, but `print-config` listed
+  30 and 0.95, and project settings in `analyzerConfigs.conventions` never reached the
+  miner. They do now.
+- **`analyzerConfigs["cross-domain"].validatorBypass` and `.coverage` can be set.**
+  Config validation rejected both, so `no-validator-reachable` and `uncovered-risk` could
+  not be enabled. Both still need a call graph, which `code-audit audit` does not build
+  yet, so they report `incomplete` with that reason, never `clean`.
+
+### Fixed
+
+- **Go: methods are read.** tree-sitter-go emits methods as `method_declaration`, which
+  the adapter did not recognise, so every Go method was invisible to file symbols,
+  documentation, struct sizes and the call graph. A method declared in a different file
+  from its struct is kept, and reported as a method.
+- **Go: SQL injection judges the SQL argument.** Not reported any more: literal SQL
+  joined with package constants (with `+` or `fmt.Sprintf`), a concatenation in a bound
+  value, `pgx.Identifier{…}.Sanitize()` and `pq.QuoteIdentifier`, and WHERE clauses built
+  from `$%d` placeholders. Concatenating a parameter or a raw identifier still fires.
+- **Go: `too-many-queries`, `error-handling` conventions and the DRY shape rules read
+  Go.** A DB field declared in another file of the package counts, `fmt.Errorf("…%w")`
+  and `errors.Wrap` are wrap shapes, and struct literals and selector chains are compared.
+- **Go struct tags are not duplicate strings.** `json:"id"` on many fields annotates
+  each field. The same goes for JSX attribute values (unchanged).
+- **A call chain rooted at an imported package is not `similar-expression`.** For
+  example `log.Ctx(ctx).Error().Err(err).Msg(…)`: the chain uses the library's API, it
+  is not duplicated logic.
+- **Cross-language schemas: Go fields are compared by their JSON names, and only real
+  pairs are compared.** A tagged field was reported missing on one side and extra on the
+  other. TS member types carried their `: ` and never matched. A Go struct and a TS
+  interface are now compared only when they share at least half their wire field names,
+  not just a type name.
+- **Lifecycle rules (`written-never-read`, `read-never-written`) skip an ORM table that
+  something imports.** Builder reads such as Drizzle's `.from(table)` are not visible to
+  the rule. A declared table that nothing imports is still judged.
+- **PostgreSQL SQL reads its columns.** node-sql-parser's PostgreSQL column and INSERT
+  shapes were unread, so `missing-org-filter` misfired under `postgresql`.
+- **TypeScript object-literal methods are measured.** A method not on a class in the
+  same file (an RPC service implementation object) was dropped from `function-length`
+  and `method-complexity`.
+- **`coverage.testGlobs` default includes Go's `*_test.go`.**
+
 ## [5.6.1] — 2026-12-14
 
 5.6.0 was tagged but never published to npm. 5.6.1 replaces it: it carries everything
