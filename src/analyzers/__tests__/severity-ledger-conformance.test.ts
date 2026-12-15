@@ -151,6 +151,9 @@ const COVERAGE_DIAGNOSTIC_KINDS = new Set([
   // It carries no severity and never reaches the ladder; it only prevents a false
   // clean. Listed here because the scanner sees its `analyzerName:`+`kind:` pair.
   'no-baseline',
+  // Also a whole-run AuditDiagnostic: the files discovery left out because their
+  // header declares them generated, named so a skipped file never reads as clean.
+  'generated-excluded',
 ]);
 
 /** Ledger rule IDs that resolved to a diagnostic (off the ladder, no severity).
