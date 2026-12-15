@@ -42,6 +42,7 @@ import type {
   FileFactKind,
   FileImportsFact,
   Finding,
+  Format,
   ImportSpecifiersFact,
   OracleShortfall,
   ReachabilityFact,
@@ -327,8 +328,8 @@ export async function runPhaseModelOverFiles(
   infra: PhaseInfra,
   unread: readonly UnreadStyleSourceFact[] = [],
 ): Promise<PhaseModelResult> {
-  const { facts, incompleteFacts, oracleShortfalls, unprovenQueryReceivers, unresolvedImports, unresolvedQuerySites, unparseableSql, unprovenModules, receiverResolutions } = await buildFacts(files, infra, unread);
-  const { findings, diagnostics, candidates } = await analyzeAll(facts, thresholdsByRule, infra);
+  const { facts, itemFormats, incompleteFacts, oracleShortfalls, unprovenQueryReceivers, unresolvedImports, unresolvedQuerySites, unparseableSql, unprovenModules, receiverResolutions } = await buildFacts(files, infra, unread);
+  const { findings, diagnostics, candidates } = await analyzeAll(facts, itemFormats, thresholdsByRule, infra);
   return {
     findings,
     diagnostics,
@@ -382,16 +383,39 @@ function neededFactKinds(active: readonly RuleDefinition<any>[] = MIGRATED_RULES
   return needed;
 }
 
+/** The source format of each item in a merged file fact, index-aligned with
+ *  the fact array. Items appended after the merge (the synthetic Tailwind
+ *  token fragment) have no entry and are format-neutral. */
+type ItemFormats = Map<FileFactKind, Format[]>;
+
+/**
+ * A rule sees a file fact's items only from the formats it reads. A shared
+ * fact (`file-symbols` is produced for TypeScript and Go) otherwise carries
+ * every language's items into a rule whose arm for that language is
+ * `inapplicable`, `coveredBy` or `unsupported`, and the rule reports there.
+ * Corpus facts (no per-item format) and format-neutral items pass through.
+ */
+export function scopeToFormats(
+  fact: unknown,
+  formats: readonly Format[] | undefined,
+  readable: readonly Format[],
+): unknown {
+  if (!Array.isArray(fact) || !formats) return fact;
+  const allowed = new Set(readable);
+  return fact.filter((_, i) => i >= formats.length || allowed.has(formats[i]));
+}
+
 /** Process: build every needed fact kind (file facts, then corpus facts in order). */
 async function buildFacts(
   files: readonly InputFile[],
   infra?: PhaseInfra,
   unread: readonly UnreadStyleSourceFact[] = [],
-): Promise<{ facts: Map<FactKind, unknown>; incompleteFacts: Map<FactKind, Set<string>>; oracleShortfalls: OracleShortfall[]; unprovenQueryReceivers: UnprovenQueryReceiver[]; unresolvedImports: UnresolvedImportFact[]; unresolvedQuerySites: UnresolvedQuerySite[]; unparseableSql: Array<UnparseableSql & { file: string }>; unprovenModules: UnprovenModule[]; receiverResolutions: number }> {
+): Promise<{ facts: Map<FactKind, unknown>; itemFormats: ItemFormats; incompleteFacts: Map<FactKind, Set<string>>; oracleShortfalls: OracleShortfall[]; unprovenQueryReceivers: UnprovenQueryReceiver[]; unresolvedImports: UnresolvedImportFact[]; unresolvedQuerySites: UnresolvedQuerySite[]; unparseableSql: Array<UnparseableSql & { file: string }>; unprovenModules: UnprovenModule[]; receiverResolutions: number }> {
   const projectRoot = infra?.projectRoot;
   const active = activeRules(infra?.enabledRules);
   const needed = neededFactKinds(active);
   const facts = new Map<FactKind, unknown>();
+  const itemFormats: ItemFormats = new Map();
   const incompleteFacts = new Map<FactKind, Set<string>>();
   const oracleShortfalls: OracleShortfall[] = [];
 
@@ -440,10 +464,16 @@ async function buildFacts(
   // rule's input and output) never depends on completion order.
   const ordered = [...perFile].sort((a, b) => (a.file < b.file ? -1 : a.file > b.file ? 1 : 0));
   for (const r of ordered) {
+    const format = formatFor(r.file);
     for (const [kind, items] of r.fragments) {
       const acc = (facts.get(kind) as unknown[] | undefined) ?? [];
       acc.push(...items);
       facts.set(kind, acc);
+      // The source format of every merged item, index-aligned with `acc`, so a
+      // rule is handed only the items from the languages it declares.
+      const fmts = itemFormats.get(kind as FileFactKind) ?? [];
+      for (let i = 0; i < items.length; i++) fmts.push(format);
+      itemFormats.set(kind as FileFactKind, fmts);
     }
     for (const kind of r.incomplete) markIncomplete(kind, r.file);
     oracleShortfalls.push(...r.shortfalls);
@@ -549,6 +579,7 @@ async function buildFacts(
 
   return {
     facts,
+    itemFormats,
     incompleteFacts,
     oracleShortfalls,
     unprovenQueryReceivers: coverage.unprovenQueryReceivers,
@@ -759,6 +790,7 @@ async function processFile(
  *  observation point. */
 async function analyzeAll(
   facts: Map<FactKind, unknown>,
+  itemFormats: ItemFormats,
   thresholdsByRule: ReadonlyMap<string, ThresholdValues>,
   infra: PhaseInfra,
 ): Promise<{ findings: Finding[]; diagnostics: CoverageDiagnostic[]; candidates: CandidateSite[] }> {
@@ -768,7 +800,7 @@ async function analyzeAll(
   const candidates: CandidateSite[] = [];
   for (const rule of activeRules(infra?.enabledRules)) {
     const ruleFacts = Object.fromEntries(
-      rule.needs.facts.map((f: FactKind) => [f, facts.get(f)]),
+      rule.needs.facts.map((f: FactKind) => [f, scopeToFormats(facts.get(f), itemFormats.get(f as FileFactKind), rule.needs.formats)]),
     );
     const ctx = {
       facts: ruleFacts,

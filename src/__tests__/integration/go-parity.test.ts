@@ -11,6 +11,7 @@ import { accessSync, cpSync, mkdtempSync, readFileSync, realpathSync, rmSync } f
 import { execFileSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { MIGRATED_RULES } from '../../phase/rules/registry.js';
 
 const APP = path.resolve(__dirname, '../../..');
 const FIXTURE = path.join(APP, 'test-fixtures/go/parity');
@@ -24,6 +25,22 @@ const EXPECTED: ReadonlyArray<readonly [rule: string, file: string, names: strin
   ['parameter-count', 'solid/solid.go', '"ManyParams" has 7 parameters'],
   ['interface-size', 'solid/solid.go', '"Everything" has 26 members'],
   ['solid/class-size', 'solid/solid.go', '"Service" has 21 methods'],
+  ['struct-size', 'solid/more.go', '"Wide" has 16 fields'],
+  ['switch-size', 'solid/more.go', 'Switch statement has many case clauses'],
+  ['liskov-substitution', 'solid/more.go', '"MustGet" calls panic()'],
+  ['function-size', 'solid/more.go', '"Kitchen" has many parameters'],
+  ['solid/single-responsibility', 'solid/more.go', '"SaveAndNotify" mixes'],
+  ['function-documentation', 'godoc/docs.go', "exported function 'Undocumented'"],
+  ['class-documentation', 'godoc/docs.go', "Class 'Bare'"],
+  ['method-documentation', 'godoc/docs.go', "'Bare.Run'"],
+];
+
+/** Documented, unexported-and-small, or otherwise compliant Go symbols that
+ *  no rule may report: the negative half of each row above. */
+const NOT_REPORTED: ReadonlyArray<readonly [file: string, symbol: string]> = [
+  ['godoc/docs.go', 'Documented'],
+  ['godoc/docs.go', 'unexportedTiny'],
+  ['godoc/docs.go', 'Described'],
 ];
 
 function audit(cwd: string, out: string): number {
@@ -68,6 +85,29 @@ describe('Go parity: every Go-reading rule reports its Go fixture', () => {
 
   afterAll(() => {
     if (dir) rmSync(dir, { recursive: true, force: true });
+  });
+
+  it.each(NOT_REPORTED)('%s: nothing reports %s', (file, symbol) => {
+    const hits = violations.filter((v) => path.relative(proj, v.file) === file && new RegExp(`['"]${symbol}[.'"]`).test(v.message));
+    expect(hits.map((v) => `${v.rule}: ${v.message}`)).toEqual([]);
+  });
+
+  // The declarations are the contract: a rule whose Go arm is not `reads`
+  // must stay silent on Go, and a rule that claims to read Go must have a row
+  // above proving it.
+  const goArm = (rule: (typeof MIGRATED_RULES)[number]) =>
+    (rule.needs as { languages?: { go?: object } }).languages?.go;
+  const notReadingGo = MIGRATED_RULES.filter((r) => goArm(r) && !('reads' in goArm(r)!)).map((r) => r.id);
+  const readingGo = MIGRATED_RULES.filter((r) => goArm(r) && 'reads' in goArm(r)!).map((r) => r.id);
+
+  it('no rule whose Go arm is inapplicable/coveredBy reports on a Go file', () => {
+    const leaks = violations.filter((v) => v.file.endsWith('.go') && notReadingGo.includes(v.rule));
+    expect(leaks.map((v) => `${v.rule}: ${v.message}`)).toEqual([]);
+  });
+
+  it('every rule that declares it reads Go has a fixture row proving it', () => {
+    const proven = new Set(EXPECTED.map(([rule]) => rule));
+    expect(readingGo.filter((id) => !proven.has(id)).sort()).toEqual([]);
   });
 
   it.each(EXPECTED)('%s reports %s (%s)', (rule, file, names) => {

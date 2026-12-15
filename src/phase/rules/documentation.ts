@@ -26,6 +26,7 @@
  * unconditionally, so the two booleans are gone from this config surface.
  */
 
+import { declareNeeds } from '../languageCoverage.js';
 import type {
   RuleDefinition,
   Finding,
@@ -38,11 +39,25 @@ import type {
 import type { Severity } from '../../types.js';
 import { RULE_REGISTRY } from '../../analyzers/ruleRegistry.js';
 
-/** The shared declaration for every documentation rule in this slice. */
-type DocumentationNeeds = {
-  readonly formats: readonly ['typescript', 'tsx', 'javascript'];
-  readonly facts: readonly ['file-symbols'];
-};
+/** Whether a symbol is documented reads the same `file-symbols` fact in
+ *  TypeScript and Go (a Go doc comment is the `//` block above the
+ *  declaration). Lua symbols are not in `file-symbols` yet. */
+const SYMBOL_DOC_NEEDS = declareNeeds({
+  typescript: { reads: ['file-symbols'] },
+  go: { reads: ['file-symbols'] },
+  lua: { unsupported: true },
+});
+
+/** `@param` / `@returns` tags: Go documents a symbol with one comment and no
+ *  tags, so the tag rules do not apply to it. */
+const DOC_TAG_NEEDS = declareNeeds({
+  typescript: { reads: ['file-symbols'] },
+  go: { inapplicable: 'jsdoc-tag' },
+  lua: { unsupported: true },
+});
+
+/** Any documentation rule's needs (the slice's rule array is heterogeneous). */
+type DocumentationNeeds = typeof SYMBOL_DOC_NEEDS | typeof DOC_TAG_NEEDS;
 
 /** The config surface the migrated rules read (the subset of the legacy
  *  `DocumentationAnalyzerConfig` that gates or filters a *finding*). */
@@ -222,10 +237,10 @@ function tagEligibleItems(symbols: FileSymbols[], cfg: DocumentationConfig): Tag
 
 // ── function-documentation ───────────────────────────────────────────────────
 
-const functionDocumentation: RuleDefinition<DocumentationNeeds> = {
+const functionDocumentation: RuleDefinition<typeof SYMBOL_DOC_NEEDS> = {
   id: 'function-documentation',
   analyzer: 'documentation',
-  needs: { formats: ['typescript', 'tsx', 'javascript'], facts: ['file-symbols'] },
+  needs: SYMBOL_DOC_NEEDS,
   severity: 'high',
   message: META['function-documentation'].message,
   docs: META['function-documentation'].docs,
@@ -264,10 +279,10 @@ const functionDocumentation: RuleDefinition<DocumentationNeeds> = {
 
 // ── parameter-documentation ──────────────────────────────────────────────────
 
-const parameterDocumentation: RuleDefinition<DocumentationNeeds> = {
+const parameterDocumentation: RuleDefinition<typeof DOC_TAG_NEEDS> = {
   id: 'parameter-documentation',
   analyzer: 'documentation',
-  needs: { formats: ['typescript', 'tsx', 'javascript'], facts: ['file-symbols'] },
+  needs: DOC_TAG_NEEDS,
   severity: 'high',
   message: META['parameter-documentation'].message,
   docs: META['parameter-documentation'].docs,
@@ -292,10 +307,10 @@ const parameterDocumentation: RuleDefinition<DocumentationNeeds> = {
 
 // ── return-documentation ─────────────────────────────────────────────────────
 
-const returnDocumentation: RuleDefinition<DocumentationNeeds> = {
+const returnDocumentation: RuleDefinition<typeof DOC_TAG_NEEDS> = {
   id: 'return-documentation',
   analyzer: 'documentation',
-  needs: { formats: ['typescript', 'tsx', 'javascript'], facts: ['file-symbols'] },
+  needs: DOC_TAG_NEEDS,
   severity: 'high',
   message: META['return-documentation'].message,
   docs: META['return-documentation'].docs,
@@ -320,10 +335,10 @@ const returnDocumentation: RuleDefinition<DocumentationNeeds> = {
 
 // ── class-documentation ──────────────────────────────────────────────────────
 
-const classDocumentation: RuleDefinition<DocumentationNeeds> = {
+const classDocumentation: RuleDefinition<typeof SYMBOL_DOC_NEEDS> = {
   id: 'class-documentation',
   analyzer: 'documentation',
-  needs: { formats: ['typescript', 'tsx', 'javascript'], facts: ['file-symbols'] },
+  needs: SYMBOL_DOC_NEEDS,
   severity: 'high',
   message: META['class-documentation'].message,
   docs: META['class-documentation'].docs,
@@ -352,10 +367,10 @@ const classDocumentation: RuleDefinition<DocumentationNeeds> = {
 
 // ── method-documentation ─────────────────────────────────────────────────────
 
-const methodDocumentation: RuleDefinition<DocumentationNeeds> = {
+const methodDocumentation: RuleDefinition<typeof SYMBOL_DOC_NEEDS> = {
   id: 'method-documentation',
   analyzer: 'documentation',
-  needs: { formats: ['typescript', 'tsx', 'javascript'], facts: ['file-symbols'] },
+  needs: SYMBOL_DOC_NEEDS,
   severity: 'high',
   message: META['method-documentation'].message,
   docs: META['method-documentation'].docs,
