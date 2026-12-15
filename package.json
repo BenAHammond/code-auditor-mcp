@@ -68,7 +68,12 @@
     "typescript",
     "javascript",
     "invariants",
-    "linter"
+    "linter",
+    "mcp-server",
+    "model-context-protocol",
+    "lua",
+    "code-review",
+    "security"
   ],
   "author": "benahammond",
   "license": "MIT",

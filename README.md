@@ -1,5 +1,7 @@
 # Code Auditor
 
+[![npm](https://img.shields.io/npm/v/code-auditor-mcp)](https://www.npmjs.com/package/code-auditor-mcp) [![npm downloads](https://img.shields.io/npm/dm/code-auditor-mcp)](https://www.npmjs.com/package/code-auditor-mcp) [![MCP Registry](https://img.shields.io/badge/MCP_Registry-io.github.BenAHammond%2Fcode--auditor--mcp-blue)](https://registry.modelcontextprotocol.io/v0/servers?search=io.github.BenAHammond/code-auditor-mcp) [![license](https://img.shields.io/npm/l/code-auditor-mcp)](LICENSE)
+
 Architectural invariants enforced inside your AI agent's edit loop. When the agent writes code that breaks a project rule, Code Auditor catches it and blocks the edit. The agent sees the rule's message and fixes itself.
 
 ## Install
