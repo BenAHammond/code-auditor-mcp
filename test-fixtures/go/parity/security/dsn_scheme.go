@@ -9,3 +9,6 @@ func AsyncURL(configured string) string {
 
 // replicaDSN spells the scheme the other standard way, with a host.
 const replicaDSN = "postgresql://reader@replica.internal/app" // want: hardcoded-connection
+
+// usage is help text: the URL's host is elided.
+const usage = `set DATABASE_URL, e.g. DATABASE_URL="postgresql://..." make run` // want-not: hardcoded-connection

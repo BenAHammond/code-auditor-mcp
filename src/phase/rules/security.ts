@@ -38,9 +38,11 @@ type SecurityNeeds = typeof SECURITY_NEEDS;
  * A database URL with an authority — `postgres://user:pw@host/db`,
  * `mongodb+srv://cluster0.example.net` — in any of the schemes' standard
  * spellings. A bare scheme (`"postgres://"`, used to rewrite a configured
- * URL's prefix) names no host and holds no credential, so it is not one.
+ * URL's prefix) names no host and holds no credential, so it is not one;
+ * neither does an elided one (`"postgresql://..."` in help text): a host or a
+ * credential has at least one letter or digit.
  */
-const DATABASE_URL = /\b(?:mongodb(?:\+srv)?|postgres(?:ql)?|mysql):\/\/[^\s"'`/]+/i;
+const DATABASE_URL = /\b(?:mongodb(?:\+srv)?|postgres(?:ql)?|mysql):\/\/[^\s"'`/]*[A-Za-z0-9][^\s"'`/]*/i;
 
 /** ADO.NET-style connection strings, which name their server and database. */
 const KEYED_CONNECTION = [/Server=.*;Database=/i, /Data Source=.*;Initial Catalog=/i];
