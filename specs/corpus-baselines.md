@@ -2998,3 +2998,15 @@ their effect is on Go receivers reached through struct fields, locals bound in
 several functions and result-set values, shapes the pinned Go code (openstatus)
 does not exercise. Both are pinned by Go fixture rows that fail on the build before
 them.
+
+### Precision round 5 (`544cd7e`, `d1adf3b`)
+
+- **`544cd7e` (pagination and retry loops are not per-item), recall-protocol −1
+  `loop-query`** (157 → 156): `scripts/load-vectorize.ts:64`, a keyset page loop
+  (`for (;;)` running `… WHERE id > ? ORDER BY id LIMIT ?` with `lastId` advanced from
+  each page). The per-row `UPDATE` loop above it in the same file is still reported.
+  The commit's subject line was reused by mistake; its git note carries the correct
+  description.
+
+`d1adf3b` (`$n` placeholders parse when no dialect is detected) moves no count on
+these corpora.
