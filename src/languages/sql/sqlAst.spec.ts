@@ -567,6 +567,14 @@ describe('PostgreSQL CTEs and value-only branches: what a read is scoped by', ()
     expect(limited('WITH inv AS (SELECT a FROM orders WHERE t = $1) SELECT inv.a FROM inv JOIN items i ON i.a = inv.a')).toBe(false);
   });
 
+  it('a value-only branch does not stop a filtered subquery from scoping the tenant', () => {
+    const r = pg('SELECT EXISTS (SELECT 1 FROM projects p WHERE p.org_id = o.org_id) FROM (SELECT $1::text AS org_id) o');
+    expect(r.ok).toBe(true);
+    if (r.ok) expect(whereColumnRefs(r.ast).has('org_id')).toBe(true);
+    const leak = pg('SELECT EXISTS (SELECT 1 FROM projects p) FROM (SELECT $1::text AS org_id) o');
+    if (leak.ok) expect(whereColumnRefs(leak.ast).has('org_id')).toBe(false);
+  });
+
   it('a derived table of bound values reads no rows; the filtered subquery beside it scopes the read', () => {
     expect(limited('SELECT EXISTS (SELECT 1 FROM jobs q WHERE q.tenant_id = o.tenant_id) FROM (SELECT $1::text AS tenant_id) o')).toBe(true);
     expect(limited('SELECT EXISTS (SELECT 1 FROM jobs) FROM (SELECT $1::text AS tenant_id) o')).toBe(false);

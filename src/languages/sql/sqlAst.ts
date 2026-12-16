@@ -2070,8 +2070,9 @@ export function whereColumnRefs(ast: AST): Set<string> {
   // A SELECT that names no stored table of its own reads only through its
   // nested statements, so their WHERE trees scope those reads. A column counts
   // only when EVERY nested branch filters on it: one unscoped branch leaks every
-  // tenant's rows.
-  const [first, ...rest] = nestedReadBranches(ast).map(whereColumnRefs);
+  // tenant's rows. A branch that reads no rows (`(SELECT $1::text AS org) o`)
+  // leaks nothing, so it doesn't vote.
+  const [first, ...rest] = nestedReadBranches(ast).filter((b) => !readsNothing(b)).map(whereColumnRefs);
   for (const ref of first ?? []) if (rest.every((r) => r.has(ref))) refs.add(ref);
   return refs;
 }

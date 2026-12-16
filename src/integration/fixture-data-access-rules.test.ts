@@ -98,7 +98,9 @@ describe('data-access-rules fixture', () => {
 
   it('total violations match baseline', () => {
     const violations = runAndGetViolations(testDir);
-    expect(violations.length).toBe(10);
+    // 10, plus cte-reads.ts: unfiltered-query and missing-org-filter on each
+    // of its two unscoped reads.
+    expect(violations.length).toBe(14);
   });
 
   // ══════════════════════════════════════════════════════════════════
@@ -124,6 +126,18 @@ describe('data-access-rules fixture', () => {
   // ══════════════════════════════════════════════════════════════════
   // missing-org-filter rule
   // ══════════════════════════════════════════════════════════════════
+
+  describe('reads through a CTE or beside a row of bound values (cte-reads.ts)', () => {
+    it('only the unscoped CTE (line 18) and the unscoped EXISTS (line 30) are unfiltered', () => {
+      const violations = runAndGetViolations(testDir);
+      expect(ruleLines(violations, 'cte-reads.ts', 'unfiltered-query')).toEqual([18, 30]);
+    });
+
+    it('missing-org-filter agrees: the tenant-scoped CTE and EXISTS are not reported', () => {
+      const violations = runAndGetViolations(testDir);
+      expect(ruleLines(violations, 'cte-reads.ts', 'missing-org-filter')).toEqual([18, 30]);
+    });
+  });
 
   describe('missing-org-filter rule', () => {
     it('true positive: SELECT on projects without org_id triggers missing-org-filter', () => {
@@ -235,9 +249,9 @@ describe('data-access-rules fixture', () => {
       expect(poolViolations.length).toBe(0);
     });
 
-    it('baseline total is unchanged by non-db-receiver.ts (10 violations)', () => {
+    it('baseline total is unchanged by non-db-receiver.ts (14 violations)', () => {
       const violations = runAndGetViolations(testDir);
-      expect(violations.length).toBe(10);
+      expect(violations.length).toBe(14);
     });
   });
 });
