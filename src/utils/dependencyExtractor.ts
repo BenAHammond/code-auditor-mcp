@@ -216,6 +216,21 @@ export function resolveCallExpression(
   return undefined;
 }
 
+/** The receiver part of a method called on a call's result (`().run`). */
+const CALL_RESULT_RECEIVER = '()';
+
+/**
+ * Is this callee a method of a call's result (`db.prepare(sql).run()` ->
+ * `().run`)? Its receiver is a value nobody named, so it is neither a project
+ * function nor an obligation another function could meet.
+ *
+ * @param callee - A callee name as extractFunctionCalls records it.
+ * @returns True for a method of a call's result.
+ */
+export function isMethodOfCallResult(callee: string): boolean {
+  return callee.startsWith(`${CALL_RESULT_RECEIVER}.`);
+}
+
 /**
  * Resolve property access expressions to a string representation
  */
@@ -242,7 +257,7 @@ function resolvePropertyAccess(
     // A method of a call's result (`db.prepare(sql).bind(x).run()`): `()`
     // marks the receiver as a value, so `run` here is never read as a call
     // to the project's own function named `run`.
-    parts.unshift('()');
+    parts.unshift(CALL_RESULT_RECEIVER);
   } else if (current?.type === 'identifier') {
     const baseName = getNodeText(current, sourceCode);
     const importInfo = importMap.get(baseName);

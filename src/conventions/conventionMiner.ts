@@ -13,6 +13,7 @@
  *   5. naming        — dominant exported-symbol casing per directory
  */
 
+import { isMethodOfCallResult } from '../utils/dependencyExtractor.js';
 import * as fs from 'fs';
 import * as path from 'path';
 import * as crypto from 'crypto';
@@ -1197,6 +1198,8 @@ export function mineUsagePairsFromFacts(
       for (const callee of callSet) {
         if (callee === antecedent) continue;
         if (BUILT_IN_CALLEES.has(callee)) continue;
+        // `db.select().from(t)`: a method of an unnamed value is no obligation.
+        if (isMethodOfCallResult(callee)) continue;
         coOccurCounts.set(callee, (coOccurCounts.get(callee) ?? 0) + 1);
       }
     }
