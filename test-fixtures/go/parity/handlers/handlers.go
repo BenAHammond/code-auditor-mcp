@@ -22,7 +22,7 @@ func (h *H) CreateA(name string) error {
 	if err := Check(name); err != nil {
 		return err
 	}
-	_, err := h.db.Exec("INSERT INTO widgets (name) VALUES ($1)", name)
+	_, err := h.db.Exec("INSERT INTO widgets (name) VALUES ($1)", name) // want-not: cross-domain/no-validator-reachable
 	return err
 }
 
@@ -31,7 +31,7 @@ func (h *H) CreateB(name string) error {
 	if err := Check(name); err != nil {
 		return err
 	}
-	_, err := h.db.Exec("INSERT INTO widgets (name) VALUES ($1)", name)
+	_, err := h.db.Exec("INSERT INTO widgets (name) VALUES ($1)", name) // want-not: cross-domain/no-validator-reachable
 	return err
 }
 
@@ -40,7 +40,7 @@ func (h *H) CreateC(name string) error {
 	if err := Check(name); err != nil {
 		return err
 	}
-	_, err := h.db.Exec("INSERT INTO widgets (name) VALUES ($1)", name)
+	_, err := h.db.Exec("INSERT INTO widgets (name) VALUES ($1)", name) // want-not: cross-domain/no-validator-reachable
 	return err
 }
 
@@ -49,13 +49,13 @@ func (h *H) CreateD(name string) error {
 	if err := Check(name); err != nil {
 		return err
 	}
-	_, err := h.db.Exec("INSERT INTO widgets (name) VALUES ($1)", name)
+	_, err := h.db.Exec("INSERT INTO widgets (name) VALUES ($1)", name) // want-not: cross-domain/no-validator-reachable
 	return err
 }
 
 // CreateE writes what it was given.
 func (h *H) CreateE(name string) error {
-	_, err := h.db.Exec("INSERT INTO widgets (name) VALUES ($1)", name)
+	_, err := h.db.Exec("INSERT INTO widgets (name) VALUES ($1)", name) // want: cross-domain/no-validator-reachable
 	return err
 }
 

@@ -1,0 +1,16 @@
+{
+  "databaseType": "sqlite",
+  "analyzerConfigs": {
+    "cross-domain": {
+      "validatorBypass": {
+        "validators": ["validate"],
+        "minCorpus": 4,
+        "modeShare": 0.75,
+        "depth": 2
+      }
+    }
+  },
+  "rationales": {
+    "cross-domain.validatorBypass": "The fixture keeps the writer directory to five functions (four validate, one does not), so validator-bypass judges at fixture scale."
+  }
+}

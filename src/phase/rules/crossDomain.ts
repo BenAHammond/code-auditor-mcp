@@ -1043,13 +1043,14 @@ function detectStaticReachUncoveredFact(
   testGlobs: readonly string[],
   staticReachDepth: number,
 ): Finding[] {
+  // With no test function in the run (none exists, or excludePaths dropped
+  // them), reach from tests cannot be judged: every function would read as
+  // unreached.
+  const testIds = collectTestFuncIdsFact(graph, testGlobs);
+  if (testIds.size === 0) return [];
   const highRiskFns = queryHighRiskFunctionsFact(graph, hotspot, topRiskDecile);
   if (highRiskFns.length === 0) return [];
-  const reachableIds = collectReachableIdsFact(
-    graph,
-    collectTestFuncIdsFact(graph, testGlobs),
-    staticReachDepth,
-  );
+  const reachableIds = collectReachableIdsFact(graph, testIds, staticReachDepth);
   return flagUnreachedHighRiskFact(highRiskFns, reachableIds);
 }
 
@@ -1061,6 +1062,9 @@ function detectUncoveredRiskFact(
   c: CoverageThresholds,
 ): Finding[] {
   const topRiskDecile = c.topRiskDecile ?? 0.1;
+  // With no risk score, every function ties and the top decile is all of
+  // them: there is no ranking to judge (the hotspot fact says why).
+  if (!hotspot.some((h) => h.type === 'function')) return [];
   if (coverage.measuredCount > 0) {
     return detectMeasuredUncoveredFact(graph, hotspot, coverage, topRiskDecile);
   }

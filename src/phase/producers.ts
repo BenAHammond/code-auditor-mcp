@@ -24,6 +24,7 @@
  * the plan, the type holds only what runs.
  */
 
+import { buildRunCallGraph } from './runCallGraph.js';
 import type {
   FactKind,
   FileFactKind,
@@ -797,57 +798,16 @@ export const CORPUS_PRODUCERS = {
     },
   } satisfies CorpusProcessor<'reachability', readonly ['file-imports']>,
   // `call-graph` (§2.2) — the function catalog + call edges the cross-domain
-  // rules' depth-1 callee expansion reads. The functions and `callEdges` remain
-  // index reads (`functions` + `graph_cache`), per "reading the index is always
-  // fine" — re-deriving the edges here from `functionCalls` would turn on the
-  // depth-1 expansion during a plain audit (the sync-only `graph_cache` is empty
-  // there), moving `multi-table-write`. Only `usedImports` moves (Item 4 2b): it
-  // was the one field the index column could not supply without the sync path's
-  // second parse, so it now comes from the `function-index` fact, joined by the
-  // `(file, name, line)` identity the index conflictKey uses.
+  // rules read (validator reach, depth-1 callee expansion, uncovered risk),
+  // built from this run's own `function-index` fact so the rules judge the run
+  // they are in. (It was read from the code index, which `code-audit audit`
+  // never fills, so the graph was always empty there.)
   'call-graph': {
     id: 'call-graph',
     produces: 'call-graph',
     needs: ['function-index'],
-    // The graph is read from the code index, which `code-audit audit` does not
-    // fill: a run that found functions but reads none back has no call graph.
-    incomplete(output, facts) {
-      return output.functions.length === 0 && facts['function-index'].length > 0
-        ? 'the code index holds none of this run\'s functions (call graph unavailable)'
-        : null;
-    },
-    process(facts, ctx): CallGraphFact {
-      const usedImportsByFn = new Map<string, readonly string[]>();
-      for (const f of facts['function-index']) {
-        usedImportsByFn.set(`${f.file}::${f.name}::${f.line}`, f.usedImports);
-      }
-      const ih: IndexHandle | undefined = ctx?.indexHandle;
-      if (!ih) return { functions: [], callEdges: [] };
-      let funcs: Array<{ id: number; name: string; file_path: string; line_number: number | null; is_exported: number }> = [];
-      let edges: Array<{ node_key: string; neighbor_key: string }> = [];
-      try {
-        funcs = ih.query('SELECT id, name, file_path, line_number, is_exported FROM functions') as Array<{ id: number; name: string; file_path: string; line_number: number | null; is_exported: number }>;
-        edges = ih.query("SELECT node_key, neighbor_key FROM graph_cache WHERE graph_type = 'call'") as Array<{ node_key: string; neighbor_key: string }>;
-      } catch {
-        // `functions`/`graph_cache` may not exist or be unpopulated — degrade.
-      }
-      const callEdges: Array<{ fromId: number; toId: number }> = [];
-      for (const e of edges) {
-        const fromId = parseInt(e.node_key, 10);
-        const toId = parseInt(e.neighbor_key, 10);
-        if (!isNaN(fromId) && !isNaN(toId)) callEdges.push({ fromId, toId });
-      }
-      return {
-        functions: funcs.map((f) => ({
-          id: f.id,
-          name: f.name,
-          filePath: f.file_path,
-          lineNumber: f.line_number ?? null,
-          usedImports: usedImportsByFn.get(`${f.file_path}::${f.name}::${f.line_number}`) ?? [],
-          isExported: f.is_exported === 1,
-        })),
-        callEdges,
-      };
+    process(facts): CallGraphFact {
+      return buildRunCallGraph(facts['function-index']);
     },
   } satisfies CorpusProcessor<'call-graph', readonly ['function-index']>,
   // `hotspot` (R4 uncovered-risk) — the `hotspot_scores` rows the uncovered-risk
@@ -856,6 +816,12 @@ export const CORPUS_PRODUCERS = {
     id: 'hotspot',
     produces: 'hotspot',
     needs: [],
+    // uncovered-risk ranks functions by these scores; with none, it cannot.
+    incomplete(output) {
+      return output.some((h) => h.type === 'function')
+        ? null
+        : 'the code index holds no function hotspot scores (index sync computes them; audit does not)';
+    },
     process(_facts, ctx): HotspotFact[] {
       const ih: IndexHandle | undefined = ctx?.indexHandle;
       if (!ih) return [];

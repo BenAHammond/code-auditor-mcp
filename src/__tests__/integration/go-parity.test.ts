@@ -169,22 +169,26 @@ describe('Go parity: every Go-reading rule reports its Go fixture', () => {
   // state instead — the coverage panel says `incomplete` and why, never `clean`
   // — until the named board card lands and a marker replaces the entry.
   const AWAITING_CARD: Readonly<Record<string, string>> = {
-    'cross-domain/no-validator-reachable': 'call-graph-is-built-from-the-run-not-the-unsynced-index',
-    'cross-domain/uncovered-risk': 'call-graph-is-built-from-the-run-not-the-unsynced-index',
+    'cross-domain/uncovered-risk': 'uncovered-risk-cannot-rank-without-index-hotspot-scores',
+  };
+
+  /** The whole-run fact each awaiting rule is missing. */
+  const AWAITING_FACT: Readonly<Record<string, RegExp>> = {
+    'cross-domain/uncovered-risk': /fact "hotspot"/,
   };
 
   it.each(Object.entries(AWAITING_CARD))('%s reports incomplete (not clean) until %s', (rule) => {
     const entry = coverage.find((c) => c.ruleId === rule);
     expect(entry?.state).toBe('incomplete');
-    expect(entry?.reason).toMatch(/call-graph/);
+    expect(entry?.reason).toMatch(AWAITING_FACT[rule]);
   });
 
   // A producer that threw on a fixture file leaves its fact incomplete there,
   // and every row that file pins then tests the fallback, not the analysis.
   it('every fact is built for every fixture file: no rule reports a file it could not read', () => {
-    // The call graph is missing for the whole run, not a file: carded above.
+    // Hotspot scores are missing for the whole run, not a file: carded above.
     const missing = coverage
-      .filter((c) => !/fact "call-graph"/.test(c.reason ?? ''))
+      .filter((c) => !/fact "hotspot"/.test(c.reason ?? ''))
       .filter((c) => /incomplete(?::| for \d+ file)/.test(c.reason ?? ''))
       .map((c) => `${c.ruleId} (${c.state}): ${c.reason}`);
     expect(missing).toEqual([]);

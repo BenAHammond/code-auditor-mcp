@@ -696,7 +696,7 @@ export function parseSqlTables(
   // concatenation of literals and constants, piece by piece; the normalized
   // parse input does not. An absent match is a bug, not a fallback — throw
   // rather than mis-place every reference onto a wrong line.
-  const toSource = anchorSqlText(sqlText, sourceCode);
+  const toSource = anchorSqlText(sqlText, sourceCode, locationToOffset(sourceCode, baseLocation));
   if (toSource === null) {
     throw new Error(
       `parseSqlTables: SQL text not found in source — a table reference that cannot be anchored is a bug, not something to mis-place.`,
@@ -782,12 +782,21 @@ function anchorTable(
  * piece ends. Null when the text cannot be composed of source pieces — a bug in the
  * reader, not something to anchor.
  *
+ * Each piece is looked for from the call's own position first, so the same
+ * SQL written in several functions anchors to each call, not all to the first;
+ * a text declared before the call (a constant above it) is found from the top.
+ *
  * @param sqlText The SQL text as read (raw literal text, unquoted).
  * @param sourceCode The full source text.
+ * @param from The source offset of the call carrying the SQL.
  * @returns SQL-text offset to source offset, or null.
  */
-function anchorSqlText(sqlText: string, sourceCode: string): ((offset: number) => number) | null {
-  const whole = sourceCode.indexOf(sqlText);
+function anchorSqlText(sqlText: string, sourceCode: string, from: number): ((offset: number) => number) | null {
+  const find = (text: string): number => {
+    const after = sourceCode.indexOf(text, from);
+    return after >= 0 ? after : sourceCode.indexOf(text);
+  };
+  const whole = find(sqlText);
   if (whole >= 0) return (offset) => whole + offset;
   const pieces: { at: number; abs: number }[] = [];
   let at = 0;
@@ -810,7 +819,7 @@ function anchorSqlText(sqlText: string, sourceCode: string): ((offset: number) =
       at += 1;
       continue;
     }
-    pieces.push({ at, abs: sourceCode.indexOf(sqlText.slice(at, at + lo)) });
+    pieces.push({ at, abs: find(sqlText.slice(at, at + lo)) });
     at += lo;
   }
   return (offset) => {
@@ -2428,6 +2437,24 @@ export function dedupeCannotFireByReceiver(diagnostics: CoverageDiagnostic[]): C
  */
 export function getCallLocation(node: ASTNode): { line: number; column: number } {
   return node.location.start;
+}
+
+/**
+ * Convert a 1-based line/column location to a character offset (0 when the
+ * line is past the end).
+ *
+ * @param sourceCode The source text the location is in.
+ * @param location The 1-based line and column.
+ * @returns The character offset.
+ */
+export function locationToOffset(sourceCode: string, location: { line: number; column: number }): number {
+  let offset = 0;
+  for (let line = 1; line < location.line; line++) {
+    const nl = sourceCode.indexOf('\n', offset);
+    if (nl < 0) return 0;
+    offset = nl + 1;
+  }
+  return offset + Math.max(0, location.column - 1);
 }
 
 /**
