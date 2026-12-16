@@ -6,8 +6,8 @@ import "sync"
 func CountLoud(items []int) int {
 	total := 0
 	for _, v := range items {
-		go func() { // want: concurrency
-			total += v
+		go func() {
+			total += v // want: concurrency
 		}()
 	}
 	return total
@@ -18,9 +18,9 @@ func CountLocked(items []int) int {
 	var mu sync.Mutex
 	total := 0
 	for _, v := range items {
-		go func() { // want-not: concurrency
+		go func() {
 			mu.Lock()
-			total += v
+			total += v // want-not: concurrency
 			mu.Unlock()
 		}()
 	}
@@ -31,8 +31,8 @@ func CountLocked(items []int) int {
 func Compute(f func() int) int {
 	var out int
 	done := make(chan struct{})
-	go func() { // want-not: concurrency
-		out = f()
+	go func() {
+		out = f() // want-not: concurrency
 		close(done)
 	}()
 	<-done
@@ -46,9 +46,9 @@ func IndexKeys(keys []string) map[string]int {
 	seen := map[string]int{}
 	for i, k := range keys {
 		wg.Add(1)
-		go func() { // want: concurrency
+		go func() {
 			defer wg.Done()
-			seen[k] = i
+			seen[k] = i // want: concurrency
 		}()
 	}
 	wg.Wait()
@@ -61,9 +61,9 @@ func Resolve(items []int, f func(int) int) []int {
 	out := make([]int, len(items))
 	for i, v := range items {
 		wg.Add(1)
-		go func() { // want-not: concurrency
+		go func() {
 			defer wg.Done()
-			out[i] = f(v)
+			out[i] = f(v) // want-not: concurrency
 		}()
 	}
 	wg.Wait()
@@ -76,9 +76,9 @@ func Preview(ids []string, f func(string) string) []string {
 	res := make([]string, len(ids))
 	for i := range ids {
 		wg.Add(1)
-		go func(i int) { // want-not: concurrency
+		go func(i int) {
 			defer wg.Done()
-			res[i] = f(ids[i])
+			res[i] = f(ids[i]) // want-not: concurrency
 		}(i)
 	}
 	wg.Wait()

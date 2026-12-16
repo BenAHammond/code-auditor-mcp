@@ -30,7 +30,7 @@ func IncrementAll(items []int) int {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			total++
+			total++ // want: concurrency
 		}()
 	}
 	wg.Wait()

@@ -41,7 +41,7 @@ function walk(node: ASTNode, visit: (n: ASTNode, loops: number) => boolean | voi
 export interface GoroutineRace {
   /** The captured variable's name. */
   name: string;
-  /** 1-based line of the `go` statement. */
+  /** 1-based line of the write — the line to fix. */
   line: number;
 }
 
@@ -86,7 +86,7 @@ function declaredNames(unit: ASTNode, source: string, stopAt?: ASTNode): Set<str
 
 /** One write: the variable it lands in, and the index it was written
  *  through when the target is `x[k]…` with a plain-name `k`. */
-interface Write { root: string; index?: string }
+interface Write { root: string; index?: string; line?: number }
 
 /** The variable an assignment target writes: `x`, `x[k]`, `x.f`, `*x` → `x`,
  *  with the outermost plain-name index on the way (`x[i].f` → `i`). */
@@ -119,11 +119,11 @@ function writes(body: ASTNode, source: string): Write[] {
     if (n.type === 'assignment_statement') {
       for (const t of getFieldNode(n, 'left')?.children ?? []) {
         const root = writtenRoot(t, source);
-        if (root) out.push(root);
+        if (root) out.push({ ...root, line: n.location.start.line });
       }
     } else if (n.type === 'inc_statement' || n.type === 'dec_statement') {
       const root = n.children?.[0] ? writtenRoot(n.children[0], source) : null;
-      if (root) out.push(root);
+      if (root) out.push({ ...root, line: n.location.start.line });
     }
   });
   return out;
@@ -225,12 +225,12 @@ export function goroutineRaces(unit: ASTNode, body: ASTNode, source: string): Go
     maps ??= mapNames(unit, source);
     perIteration ??= loopBoundNames(unit, source);
     const seen = new Set<string>();
-    for (const { root, index } of writes(litBody, source)) {
+    for (const { root, index, line } of writes(litBody, source)) {
       if (root === '_' || own.has(root) || !outer.has(root) || seen.has(root)) continue;
       // Each goroutine's own element of a slice: disjoint, not shared.
       if (index && (own.has(index) || perIteration.has(index)) && !maps.has(root)) continue;
       seen.add(root);
-      races.push({ name: root, line: n.location.start.line });
+      races.push({ name: root, line: line ?? n.location.start.line });
     }
     return false;
   });
