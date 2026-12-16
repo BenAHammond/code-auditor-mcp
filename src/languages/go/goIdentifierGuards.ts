@@ -1,0 +1,319 @@
+/**
+ * Guards that prove a Go value is identifier text before it is used, so it can
+ * be spliced into SQL as a name:
+ *
+ * - a negated match against an identifier-only pattern, at the top level of
+ *   the function: `if !re.MatchString(x) { return … }`;
+ * - a failed call to a validator of the package, a function that returns a
+ *   non-nil error whenever an argument fails such a match:
+ *   `if err := checkNames(x); err != nil { return err }`.
+ *
+ * A validator declared in another file of the package is left to the package
+ * as a token (`checkNames()?0`), settled by {@link validatorTokenVerdict}.
+ */
+
+import { admitsOnlyIdentifierText } from '../identifierPattern.js';
+import {
+  callArguments,
+  calleeText,
+  enclosingFunction,
+  isGoStringLiteral,
+  literalText,
+  sourceFile,
+  unparen,
+  type GoSyntaxNode,
+} from './goSyntax.js';
+
+/** What the guard readers need from outside the function they read. */
+export interface GuardContext {
+  /** Every expression assigned to the name an identifier uses, or null when
+   *  they cannot be seen (see goNameValues). */
+  readonly nameValues: (use: GoSyntaxNode) => GoSyntaxNode[] | null;
+  /** When present, a validator declared in no function of this file is
+   *  assumed to check, and its token is recorded here for the package. */
+  readonly pending?: Set<string>;
+}
+
+/** A parameter of a function: its name, and whether it is variadic. */
+interface ParameterSlot {
+  readonly name: string | null;
+  readonly variadic: boolean;
+}
+
+/**
+ * Is this identifier checked, earlier in its function and at the top level of
+ * its body, by a guard that leaves the function unless the value is identifier
+ * text? The name must not be assigned or redeclared after the guard, so the
+ * checked value is the one used.
+ *
+ * @param use An `identifier` node.
+ * @param ctx Name resolution, and the package tokens to record.
+ * @returns True when a guard proves the value is identifier text.
+ */
+export function checkedAgainstIdentifierPattern(use: GoSyntaxNode, ctx: GuardContext): boolean {
+  const fn = enclosingFunction(use);
+  const body = fn?.childForFieldName('body');
+  if (!fn || !body) return false;
+  return statementsOf(body).some((guard) =>
+    guard.type === 'if_statement' && guard.startIndex + guard.text.length <= use.startIndex &&
+    !assignedIn(body, use.text, guard.startIndex + guard.text.length) && rejectsUnmatched(guard, use.text, ctx));
+}
+
+/** A block's statements, without comments. */
+function statementsOf(block: GoSyntaxNode | null): GoSyntaxNode[] {
+  const list = block?.namedChildren.find((c) => c.type === 'statement_list') ?? block;
+  return list ? list.namedChildren.filter((c) => c.type !== 'comment') : [];
+}
+
+/** Is `name` assigned or declared (`=`, `:=`, `var`, `++`, `range`) in a
+ *  body, by a statement starting at or after `from`? */
+function assignedIn(body: GoSyntaxNode, name: string, from = 0): boolean {
+  const targets = (n: GoSyntaxNode): readonly GoSyntaxNode[] => {
+    if (n.type === 'assignment_statement' || n.type === 'short_var_declaration' || n.type === 'range_clause') {
+      return n.childForFieldName('left')?.namedChildren ?? [];
+    }
+    if (n.type === 'var_spec') return n.namedChildren.filter((c) => c.type === 'identifier');
+    if (n.type === 'inc_statement' || n.type === 'dec_statement') return n.namedChildren.slice(0, 1);
+    return [];
+  };
+  const visit = (n: GoSyntaxNode): boolean =>
+    (n.startIndex >= from && targets(n).some((t) => unparen(t).text === name)) || n.namedChildren.some(visit);
+  return visit(body);
+}
+
+/** Does an `if` leave (its block ends in `return` or `panic(…)`) whenever
+ *  `name` is not identifier text? */
+function rejectsUnmatched(guard: GoSyntaxNode, name: string, ctx: GuardContext): boolean {
+  const condition = guard.childForFieldName('condition');
+  const last = statementsOf(guard.childForFieldName('consequence')).at(-1);
+  if (!condition || !last || !(last.type === 'return_statement' || isPanic(last))) return false;
+  const terms = disjuncts(condition);
+  return terms.some((t) => isNegatedIdentifierMatch(t, name, ctx)) ||
+    terms.some((t) => isFailedValidation(guard, t, name, ctx));
+}
+
+function isPanic(statement: GoSyntaxNode): boolean {
+  const call = statement.type === 'expression_statement' ? statement.namedChildren[0] : null;
+  return call?.type === 'call_expression' && calleeText(call) === 'panic';
+}
+
+/** The terms of an `a || b || c` condition. */
+function disjuncts(node: GoSyntaxNode): GoSyntaxNode[] {
+  const n = unparen(node);
+  if (n.type === 'binary_expression' && n.childForFieldName('operator')?.text === '||') {
+    return [...disjuncts(n.childForFieldName('left')!), ...disjuncts(n.childForFieldName('right')!)];
+  }
+  return [n];
+}
+
+/** `!re.MatchString(name)`, where `re` compiles an identifier-only pattern. */
+function isNegatedIdentifierMatch(term: GoSyntaxNode, name: string, ctx: GuardContext): boolean {
+  if (term.type !== 'unary_expression' || term.childForFieldName('operator')?.text !== '!') return false;
+  const call = unparen(term.childForFieldName('operand') ?? term);
+  if (call.type !== 'call_expression') return false;
+  const fn = call.childForFieldName('function');
+  if (fn?.type !== 'selector_expression' || fn.childForFieldName('field')?.text !== 'MatchString') return false;
+  const args = callArguments(call);
+  if (args.length !== 1 || unparen(args[0]).text !== name) return false;
+  const pattern = compiledPattern(fn.childForFieldName('operand'), ctx);
+  return pattern !== null && admitsOnlyIdentifierText(pattern);
+}
+
+/** The pattern a regexp value compiles: `regexp.MustCompile("…")` written
+ *  inline, or held by a name with that one value. */
+function compiledPattern(re: GoSyntaxNode | null, ctx: GuardContext): string | null {
+  if (!re) return null;
+  const values = re.type === 'identifier' ? ctx.nameValues(re) : [re];
+  if (!values || values.length !== 1) return null;
+  const call = unparen(values[0]);
+  if (call.type !== 'call_expression' || !/^regexp\.(?:MustCompile|Compile)$/.test(calleeText(call))) return null;
+  const arg = callArguments(call)[0];
+  return arg && isGoStringLiteral(arg) ? literalText(arg) : null;
+}
+
+/** `err != nil` or `check(x) != nil`, where the error is a validator's
+ *  verdict on `name`. */
+function isFailedValidation(guard: GoSyntaxNode, term: GoSyntaxNode, name: string, ctx: GuardContext): boolean {
+  if (term.type !== 'binary_expression' || term.childForFieldName('operator')?.text !== '!=') return false;
+  const left = unparen(term.childForFieldName('left') ?? term);
+  const right = unparen(term.childForFieldName('right') ?? term);
+  const tested = right.type === 'nil' ? left : left.type === 'nil' ? right : null;
+  if (!tested) return false;
+  const call = tested.type === 'call_expression' ? tested : tested.type === 'identifier' ? errorSource(guard, tested.text) : null;
+  return call !== null && validatesName(call, name, ctx);
+}
+
+/** The call whose error `err` holds where an `if` tests it: assigned by the
+ *  `if`'s own initializer, else by the statement just before the `if`. */
+function errorSource(guard: GoSyntaxNode, err: string): GoSyntaxNode | null {
+  const siblings = statementsOf(guard.parent);
+  // Nodes are fresh objects per read: find the `if` by position.
+  const previous = siblings[siblings.findIndex((st) => st.startIndex === guard.startIndex) - 1] ?? null;
+  const assigning = guard.childForFieldName('initializer') ?? previous;
+  if (assigning?.type !== 'short_var_declaration' && assigning?.type !== 'assignment_statement') return null;
+  const operator = assigning.childForFieldName('operator')?.text;
+  if (operator !== undefined && operator !== '=' && operator !== ':=') return null;
+  const left = assigning.childForFieldName('left')?.namedChildren ?? [];
+  const right = assigning.childForFieldName('right')?.namedChildren ?? [];
+  const call = right.length === 1 ? unparen(right[0]) : null;
+  return left.at(-1)?.text === err && call?.type === 'call_expression' ? call : null;
+}
+
+/** Does a call pass `name` to a validator of this package? */
+function validatesName(call: GoSyntaxNode, name: string, ctx: GuardContext): boolean {
+  const fn = call.childForFieldName('function');
+  if (fn?.type !== 'identifier') return false;
+  const index = callArguments(call).findIndex((a) => unparen(a).type === 'identifier' && unparen(a).text === name);
+  if (index < 0) return false;
+  const decl = sourceFile(call).namedChildren.find((d) =>
+    d.type === 'function_declaration' && d.childForFieldName('name')?.text === fn.text);
+  if (decl) return validatesArgument(decl, index, ctx);
+  if (!ctx.pending) return false;
+  ctx.pending.add(validatorToken(fn.text, index));
+  return true;
+}
+
+/** The token a validator call left to the package stands for: `check()?0`. */
+function validatorToken(name: string, index: number): string {
+  return `${name}()?${index}`;
+}
+
+/** A function's parameter slots, in order (one per name; one for an unnamed
+ *  parameter). */
+function parameterSlots(decl: GoSyntaxNode): ParameterSlot[] {
+  const params = decl.childForFieldName('parameters')?.namedChildren ?? [];
+  return params.flatMap((p): ParameterSlot[] => {
+    const variadic = p.type === 'variadic_parameter_declaration';
+    if (!variadic && p.type !== 'parameter_declaration') return [];
+    const names = p.namedChildren.filter((c) => c.type === 'identifier');
+    return names.length === 0 ? [{ name: null, variadic }] : names.map((n) => ({ name: n.text, variadic }));
+  });
+}
+
+/** Is a function's last result an `error`? */
+function returnsErrorLast(decl: GoSyntaxNode): boolean {
+  const result = decl.childForFieldName('result');
+  if (!result) return false;
+  if (result.type !== 'parameter_list') return result.text === 'error';
+  return result.namedChildren.at(-1)?.childForFieldName('type')?.text === 'error';
+}
+
+/** Calls whose result is always a non-nil error. */
+const ERROR_CONSTRUCTORS = new Set(['fmt.Errorf', 'errors.New']);
+
+/** Does a `return` give a non-nil error: `fmt.Errorf(…)`, `errors.New(…)`, or
+ *  an error value written as a literal (`&ValidationError{…}`)? */
+function returnsFailure(ret: GoSyntaxNode): boolean {
+  const list = ret.namedChildren[0]?.type === 'expression_list' ? ret.namedChildren[0].namedChildren : ret.namedChildren;
+  const last = list.length > 0 ? unparen(list[list.length - 1]) : null;
+  if (!last) return false;
+  if (last.type === 'call_expression') return ERROR_CONSTRUCTORS.has(calleeText(last));
+  const literal = last.type === 'unary_expression' && last.childForFieldName('operator')?.text === '&'
+    ? unparen(last.childForFieldName('operand') ?? last) : last;
+  return literal.type === 'composite_literal';
+}
+
+/** Could a statement end the function without a failure, or skip the rest of
+ *  a loop body: a `return` not proven to fail, `continue`, `break`, `goto`?
+ *  (A closure's `return` leaves only the closure.) */
+function mayPassUnchecked(statement: GoSyntaxNode): boolean {
+  if (statement.type === 'continue_statement' || statement.type === 'break_statement' || statement.type === 'goto_statement') return true;
+  if (statement.type === 'return_statement') return !returnsFailure(statement);
+  if (statement.type === 'func_literal') return false;
+  return statement.namedChildren.some(mayPassUnchecked);
+}
+
+/** Does an `if` reject `name` with a failure (or a panic) unless it matches
+ *  an identifier-only pattern? */
+function rejectsWithError(guard: GoSyntaxNode, name: string, ctx: GuardContext): boolean {
+  const last = statementsOf(guard.childForFieldName('consequence')).at(-1);
+  const condition = guard.childForFieldName('condition');
+  if (!last || !condition || !(isPanic(last) || (last.type === 'return_statement' && returnsFailure(last)))) return false;
+  return disjuncts(condition).some((t) => isNegatedIdentifierMatch(t, name, ctx));
+}
+
+/** In a statement list, is `name` checked by {@link rejectsWithError} before
+ *  any statement that could pass it unchecked? */
+function checkedFirst(statements: readonly GoSyntaxNode[], name: string, ctx: GuardContext): boolean {
+  for (const s of statements) {
+    if (s.type === 'if_statement' && rejectsWithError(s, name, ctx)) return true;
+    if (mayPassUnchecked(s)) return false;
+  }
+  return false;
+}
+
+/** The value variable of `for _, v := range <over>`, or null. */
+function rangeValueOver(statement: GoSyntaxNode, over: string): string | null {
+  if (statement.type !== 'for_statement') return null;
+  const clause = statement.namedChildren.find((c) => c.type === 'range_clause');
+  if (!clause || unparen(clause.childForFieldName('right') ?? clause).text !== over) return null;
+  const value = clause.childForFieldName('left')?.namedChildren[1];
+  return value?.type === 'identifier' && value.text !== '_' ? value.text : null;
+}
+
+/**
+ * Does a function return a non-nil error (or panic) whenever argument `index`
+ * is not identifier text? It checks the parameter at the top level of its
+ * body, or a variadic parameter's every value in a `for _, v := range` loop
+ * over it, before anything that could return success or skip the check.
+ *
+ * @param decl A `function_declaration`.
+ * @param index The argument position (past the last parameter, a variadic one).
+ * @param ctx Name resolution for the pattern.
+ * @returns True when the function is a validator of that argument.
+ */
+function validatesArgument(decl: GoSyntaxNode, index: number, ctx: GuardContext): boolean {
+  const slots = parameterSlots(decl);
+  const slot = slots[Math.min(index, slots.length - 1)];
+  const body = decl.childForFieldName('body');
+  if (!slot?.name || (index >= slots.length && !slot.variadic) || !body || !returnsErrorLast(decl) || assignedIn(body, slot.name)) return false;
+  const top = statementsOf(body);
+  if (!slot.variadic) return checkedFirst(top, slot.name, ctx);
+  const loop = top.findIndex((s) => rangeValueOver(s, slot.name!) !== null);
+  if (loop < 0 || top.slice(0, loop).some(mayPassUnchecked)) return false;
+  const value = rangeValueOver(top[loop], slot.name)!;
+  const loopBody = top[loop].childForFieldName('body');
+  return loopBody !== null && !assignedIn(loopBody, value) && checkedFirst(statementsOf(loopBody), value, ctx);
+}
+
+/**
+ * The validators a file declares, judged for the package: `name()?` → per
+ * parameter, `[]` when the function rejects a value of it that is not
+ * identifier text, else null. A function whose last parameter is variadic is
+ * keyed `name(...)?`; its last verdict stands for every argument from there on.
+ *
+ * @param root A Go file's root node.
+ * @param ctx Name resolution for the patterns.
+ * @returns The entries for the package surface.
+ */
+export function goValidatorVerdicts(root: GoSyntaxNode, ctx: GuardContext): Array<[string, Array<readonly string[] | null>]> {
+  const out: Array<[string, Array<readonly string[] | null>]> = [];
+  for (const decl of root.namedChildren) {
+    const name = decl.type === 'function_declaration' ? decl.childForFieldName('name')?.text : undefined;
+    const slots = name && returnsErrorLast(decl) ? parameterSlots(decl) : [];
+    const verdicts = slots.map((_, i) => (validatesArgument(decl, i, ctx) ? [] : null));
+    if (verdicts.some((v) => v !== null)) out.push([slots.at(-1)!.variadic ? `${name}(...)?` : `${name}()?`, verdicts]);
+  }
+  return out;
+}
+
+/**
+ * What the package says of a validator token (see {@link goValidatorVerdicts}).
+ *
+ * @param token A name a SQL site was found safe given.
+ * @param results The package's combined results.
+ * @returns `undefined` when the token is not a validator's; null when the
+ *   package has no validator of that argument; else the names it relies on.
+ */
+export function validatorTokenVerdict(
+  token: string,
+  results: ReadonlyMap<string, ReadonlyArray<readonly string[] | null>>,
+): readonly string[] | null | undefined {
+  const m = /^(.+)\(\)\?(\d+)$/.exec(token);
+  if (!m) return undefined;
+  const index = Number(m[2]);
+  const fixed = results.get(`${m[1]}()?`);
+  if (fixed) return fixed[index] ?? null;
+  const variadic = results.get(`${m[1]}(...)?`);
+  return variadic ? variadic[Math.min(index, variadic.length - 1)] ?? null : null;
+}

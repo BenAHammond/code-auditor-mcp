@@ -11,37 +11,25 @@
  * unrecognised shape keeps the finding rather than hiding it.
  */
 
-/** The subset of a web-tree-sitter node this module reads. */
-export interface GoSyntaxNode {
-  readonly type: string;
-  readonly text: string;
-  readonly startIndex: number;
-  readonly parent: GoSyntaxNode | null;
-  readonly namedChildren: readonly GoSyntaxNode[];
-  childForFieldName(name: string): GoSyntaxNode | null;
-}
+import {
+  callArguments,
+  calleeText,
+  enclosingFunction,
+  isGoStringLiteral,
+  literalText,
+  sourceFile,
+  unparen,
+  type GoSyntaxNode,
+} from './goSyntax.js';
+import { checkedAgainstIdentifierPattern, goValidatorVerdicts, type GuardContext } from './goIdentifierGuards.js';
 
-import { admitsOnlyIdentifierText } from '../identifierPattern.js';
-import { rawListedArguments } from '../callArguments.js';
+export { isGoStringLiteral, type GoSyntaxNode } from './goSyntax.js';
 
-const STRING_LITERALS = new Set(['interpreted_string_literal', 'raw_string_literal']);
+/** How the guard readers resolve a name: by this module's resolution. */
+const GUARD_NAMES: GuardContext = { nameValues: (use) => goNameValues(use) };
+
+
 const NUMBER_LITERALS = new Set(['int_literal', 'float_literal', 'imaginary_literal', 'rune_literal']);
-
-/**
- * Is this node a Go string literal (interpreted `"…"` or raw `` `…` ``)?
- *
- * @param node The tree-sitter-go node to test.
- * @returns True for either string literal form.
- */
-export function isGoStringLiteral(node: GoSyntaxNode): boolean {
-  return STRING_LITERALS.has(node.type);
-}
-
-function unparen(node: GoSyntaxNode): GoSyntaxNode {
-  let n = node;
-  while (n.type === 'parenthesized_expression' && n.namedChildren.length === 1) n = n.namedChildren[0];
-  return n;
-}
 
 function isPlus(node: GoSyntaxNode): boolean {
   return node.type === 'binary_expression' && node.childForFieldName('operator')?.text === '+';
@@ -65,14 +53,6 @@ export function goConcatOperands(node: GoSyntaxNode): GoSyntaxNode[] {
 export function isGoStringConcatenation(node: GoSyntaxNode): boolean {
   const ops = goConcatOperands(node);
   return ops.length > 1 && ops.some(isGoStringLiteral) && ops.some((o) => !isGoStringLiteral(o));
-}
-
-function callArguments(call: GoSyntaxNode): GoSyntaxNode[] {
-  return rawListedArguments(call.childForFieldName('arguments'));
-}
-
-function calleeText(call: GoSyntaxNode): string {
-  return call.childForFieldName('function')?.text ?? '';
 }
 
 /** A leading context argument: `ctx`, `r.Context()`, `context.Background()`. */
@@ -108,19 +88,6 @@ function hasOnlyNumericVerbs(format: string): boolean {
 /** Calls whose result carries no caller-chosen SQL text. */
 const QUOTING_CALLS = /(?:^|\.)(?:Sanitize|QuoteIdentifier|QuoteLiteral)$/;
 const NUMERIC_CALLS = /^(?:len|cap|strconv\.(?:Itoa|FormatInt|FormatUint|FormatFloat|FormatBool))$/;
-
-function enclosingFunction(node: GoSyntaxNode): GoSyntaxNode | null {
-  for (let n = node.parent; n; n = n.parent) {
-    if (n.type === 'function_declaration' || n.type === 'method_declaration' || n.type === 'func_literal') return n;
-  }
-  return null;
-}
-
-function sourceFile(node: GoSyntaxNode): GoSyntaxNode {
-  let n = node;
-  while (n.parent) n = n.parent;
-  return n;
-}
 
 /** One result of a multi-value call: `relation, err := d.relation(ctx)`
  *  holds result 0 of the call. */
@@ -387,7 +354,7 @@ function valueFree(node: GoSyntaxNode, scope: ValueFreeScope): boolean {
     const key = `${n.text}@${fn?.startIndex ?? -1}`;
     if (seen.has(key)) return true; // a self-reference (x = append(x, …)) adds nothing new
     seen.add(key);
-    if (checkedAgainstIdentifierPattern(n)) return true;
+    if (checkedAgainstIdentifierPattern(n, { ...GUARD_NAMES, pending })) return true;
     const local = fn ? resolveName(fn, n.text, false) : 'undeclared';
     const values = local !== 'undeclared' ? local : resolveName(sourceFile(n), n.text, true);
     if (values === 'undeclared' && pending) {
@@ -500,90 +467,6 @@ function fieldWritesValueFree(file: GoSyntaxNode, owner: string, field: string, 
   return writes.every((w) => w.type !== 'selector_expression' && valueFree(w, scope));
 }
 
-/**
- * Is this identifier checked, earlier in its function, by a guard that leaves
- * the function unless it matches a pattern admitting only identifier text
- * (`if !re.MatchString(x) { return … }`)? The name must not be assigned in the
- * function, so the checked value is the one used.
- */
-function checkedAgainstIdentifierPattern(use: GoSyntaxNode): boolean {
-  const fn = enclosingFunction(use);
-  const body = fn?.childForFieldName('body');
-  if (!fn || !body || assignedIn(body, use.text)) return false;
-  return guardStatements(body).some((guard) =>
-    guard.startIndex < use.startIndex && use.startIndex >= guard.startIndex + guard.text.length &&
-    rejectsUnmatched(guard, use.text));
-}
-
-/** The `if` statements of a body, not those of closures inside it. */
-function guardStatements(body: GoSyntaxNode): GoSyntaxNode[] {
-  const out: GoSyntaxNode[] = [];
-  const visit = (n: GoSyntaxNode): void => {
-    if (n.type === 'if_statement') out.push(n);
-    if (n.type === 'func_literal') return;
-    for (const c of n.namedChildren) visit(c);
-  };
-  visit(body);
-  return out;
-}
-
-/** Is `name` assigned (`=`, `+=`, `++`) anywhere in a body? */
-function assignedIn(body: GoSyntaxNode, name: string): boolean {
-  const visit = (n: GoSyntaxNode): boolean => {
-    if (n.type === 'assignment_statement' && (n.childForFieldName('left')?.namedChildren ?? []).some((t) => unparen(t).text === name)) return true;
-    if ((n.type === 'inc_statement' || n.type === 'dec_statement') && n.namedChildren[0]?.text === name) return true;
-    return n.namedChildren.some(visit);
-  };
-  return visit(body);
-}
-
-/** Does an `if` leave (its block ends in `return` or `panic(…)`) whenever
- *  `name` does not match an identifier-only pattern? Its condition is the
- *  negated match, alone or as one term of an `||`. */
-function rejectsUnmatched(guard: GoSyntaxNode, name: string): boolean {
-  const block = guard.childForFieldName('consequence');
-  const statements = block?.namedChildren.find((c) => c.type === 'statement_list') ?? block;
-  const last = statements?.namedChildren.filter((c) => c.type !== 'comment').at(-1);
-  const leaves = last?.type === 'return_statement' ||
-    (last?.type === 'expression_statement' && last.namedChildren[0]?.type === 'call_expression' &&
-      calleeText(last.namedChildren[0]) === 'panic');
-  const condition = guard.childForFieldName('condition');
-  return leaves && condition !== null && disjuncts(condition).some((term) => isNegatedIdentifierMatch(term, name));
-}
-
-/** The terms of an `a || b || c` condition. */
-function disjuncts(node: GoSyntaxNode): GoSyntaxNode[] {
-  const n = unparen(node);
-  if (n.type === 'binary_expression' && n.childForFieldName('operator')?.text === '||') {
-    return [...disjuncts(n.childForFieldName('left')!), ...disjuncts(n.childForFieldName('right')!)];
-  }
-  return [n];
-}
-
-/** `!re.MatchString(name)`, where `re` compiles an identifier-only pattern. */
-function isNegatedIdentifierMatch(term: GoSyntaxNode, name: string): boolean {
-  if (term.type !== 'unary_expression' || term.childForFieldName('operator')?.text !== '!') return false;
-  const call = unparen(term.childForFieldName('operand') ?? term);
-  if (call.type !== 'call_expression') return false;
-  const fn = call.childForFieldName('function');
-  if (fn?.type !== 'selector_expression' || fn.childForFieldName('field')?.text !== 'MatchString') return false;
-  const args = callArguments(call);
-  if (args.length !== 1 || unparen(args[0]).text !== name) return false;
-  const pattern = compiledPattern(fn.childForFieldName('operand'));
-  return pattern !== null && admitsOnlyIdentifierText(pattern);
-}
-
-/** The pattern a regexp value compiles: `regexp.MustCompile("…")` written
- *  inline, or held by a name with that one value. */
-function compiledPattern(re: GoSyntaxNode | null): string | null {
-  if (!re) return null;
-  const values = re.type === 'identifier' ? goNameValues(re) : [re];
-  if (!values || values.length !== 1) return null;
-  const call = unparen(values[0]);
-  if (call.type !== 'call_expression' || !/^regexp\.(?:MustCompile|Compile)$/.test(calleeText(call))) return null;
-  const arg = callArguments(call)[0];
-  return arg && isGoStringLiteral(arg) ? literalText(arg) : null;
-}
 
 /**
  * Is result `index` of a call value-free? It is when the called function or
@@ -711,6 +594,8 @@ export function goDeclarationResults(root: GoSyntaxNode): Map<string, Array<read
     const prior = out.get(name);
     out.set(name, prior ? verdicts.map((v, i) => (v && prior[i] ? [...new Set([...v, ...prior[i]!])].sort() : null)) : verdicts);
   }
+  // A validator's parameters: `check()?` (see goValidatorVerdicts).
+  for (const [key, verdicts] of goValidatorVerdicts(root, GUARD_NAMES)) out.set(key, verdicts);
   // A field's writes: one verdict, keyed by its token (`Store.stage=`).
   for (const [token, values] of fieldWrites(root)) {
     const pending = new Set<string>();
@@ -720,10 +605,6 @@ export function goDeclarationResults(root: GoSyntaxNode): Map<string, Array<read
     out.set(token, [free ? [...pending].sort() : null]);
   }
   return out;
-}
-
-function literalText(node: GoSyntaxNode): string {
-  return node.text.slice(1, -1);
 }
 
 /**

@@ -14,6 +14,7 @@ import { dirname } from 'node:path';
 import type { AstFile, GoPackageBindingFact, GoPackageBinding } from './types.js';
 import { buildGoFileBindings } from '../languages/go/goResolution.js';
 import { goDeclarationResults, type GoSyntaxNode } from '../languages/go/goSqlSafety.js';
+import { validatorTokenVerdict } from '../languages/go/goIdentifierGuards.js';
 import { getRawNode } from '../languages/tree-sitter/rawNode.js';
 
 /** What a Go package declares that SQL built in it can rely on. */
@@ -52,9 +53,10 @@ export function goPackageSurfaceByDir(facts: readonly GoPackageBindingFact[]): M
 /**
  * True when a Go SQL site's only unproven parts are sibling-file names that
  * the package proves value-free: each is a `const`, a function result
- * (`relation()#0`) every declaration of which returns only such values, or a
- * field (`Store.stage=`) every write of which is such a value (an empty list
- * never settles anything).
+ * (`relation()#0`) every declaration of which returns only such values, a
+ * field (`Store.stage=`) every write of which is such a value, or a check by a
+ * validator (`checkNames()?0`) that rejects any argument there that is not
+ * identifier text (an empty list never settles anything).
  *
  * @param file - The file of the SQL site.
  * @param names - The sibling-file names the site is safe given.
@@ -81,6 +83,8 @@ export function settledBySiblingConstants(
       const writes = [surface.results.get(name)?.[0], surface.results.get(`*.${field[2]}=`)?.[0]];
       return writes[0] !== undefined && writes.every((w) => w !== null && (w ?? []).every(settled));
     }
+    const validator = validatorTokenVerdict(name, surface.results);
+    if (validator !== undefined) return validator !== null && validator.every(settled);
     const token = /^(.+)\(\)#(\d+)$/.exec(name);
     if (!token) return false;
     const deps = surface.results.get(token[1])?.[Number(token[2])];

@@ -9,11 +9,38 @@
 const WORD = /[A-Za-z0-9_$]/;
 /** Escapes that stand for identifier characters (`\d`, `\w`, `\.`, …). */
 const IDENTIFIER_ESCAPES = new Set(['d', 'w', '.', '$', '_', '-']);
+/** Characters that delimit a quoted identifier (`"orders"`, `` `orders` ``). */
+const IDENTIFIER_QUOTES = new Set(['"', '`']);
+
+/**
+ * The end of a delimited identifier starting at `start` (`"[^"\\]+"`), or -1.
+ * Whatever matches is a quote, then text with neither that quote nor a
+ * backslash, then the quote: it cannot end the identifier early, and no
+ * dialect's backslash escape can hide its closing quote (MySQL reads `"` as
+ * a string delimiter, where a backslash escapes).
+ *
+ * @param body The pattern body.
+ * @param start The index of the opening quote.
+ * @returns The index of the closing quote, or -1 when this is not that shape.
+ */
+function delimitedIdentifierEnd(body: string, start: number): number {
+  const quote = body[start];
+  if (!body.startsWith('[^', start + 1)) return -1;
+  const close = body.indexOf(']', start + 3);
+  if (close < 0) return -1;
+  const excluded = body.slice(start + 3, close);
+  if (!excluded.includes(quote) || !excluded.includes('\\\\')) return -1;
+  let i = close + 1;
+  if (body[i] === '+' || body[i] === '*') i++;
+  else if (body[i] === '{') i = body.indexOf('}', i) + 1;
+  return i > close && body[i] === quote ? i : -1;
+}
 
 /**
  * Does an anchored pattern (`^…$`) admit only identifier text: letters,
  * digits, `_`, `$` and `.`, in classes, groups and alternations inside a
- * group, with quantifiers? A quote, a separator, whitespace, an unescaped `.`
+ * group, with quantifiers, or a delimited identifier whose body excludes its
+ * quote and the backslash (`"[^"\\]+"`)? Any other quote, a separator, whitespace, an unescaped `.`
  * (any character), a negated class, an inline flag (`(?m)` makes `^`/`$`
  * match per line) or a top-level `|` (which leaves a side unanchored) could
  * let SQL through, so any of them fails it.
@@ -49,6 +76,10 @@ export function admitsOnlyIdentifierText(pattern: string, flags = ''): boolean {
         } else if (!WORD.test(c) && c !== '.' && c !== '-') return false;
       }
       if (body[i] !== ']') return false;
+    } else if (IDENTIFIER_QUOTES.has(ch)) {
+      const end = delimitedIdentifierEnd(body, i);
+      if (end < 0) return false;
+      i = end;
     } else if (ch === '{') {
       quantifier = true;
     } else if (ch === '}') {

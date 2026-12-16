@@ -13,6 +13,8 @@ describe('admitsOnlyIdentifierText', () => {
     ['^[a-z_]+$'],
     ['^\\w+$'],
     ['^(prod|raw)_orders$'],
+    ['^(?:"[^"\\\\]+"|[A-Za-z_][A-Za-z0-9_$]*)(?:\\.(?:"[^"\\\\]+"|[A-Za-z_][A-Za-z0-9_$]*)){0,2}$'],
+    ['^`[^`\\\\]+`$'],
   ])('admits %s', (pattern) => {
     expect(admitsOnlyIdentifierText(pattern)).toBe(true);
   });
@@ -28,6 +30,10 @@ describe('admitsOnlyIdentifierText', () => {
     ['^a,b$', 'a comma separates SQL items'],
     ['^\\s+$', 'whitespace'],
     ['^(?m)[a-z]+$', 'an inline flag can make the anchors per line'],
+    ['^"[^"]+"$', 'a backslash before the closing quote escapes it where `"` delimits strings'],
+    ['^"[^\\\\]+"$', 'the body can hold the quote, ending the identifier'],
+    ['^"[a-z;]+"$', 'a quoted body must exclude, not list, its characters'],
+    ['^"[^"\\\\]+$', 'an unclosed quote'],
   ])('rejects %s (%s)', (pattern) => {
     expect(admitsOnlyIdentifierText(pattern)).toBe(false);
   });
