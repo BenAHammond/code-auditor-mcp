@@ -2,7 +2,7 @@
 
 All notable changes to the Code Auditor MCP project.
 
-## [Unreleased]
+## [5.7.0] — 2026-12-16
 
 Go now gets the same rules TypeScript does. Every rule states, for TypeScript, Go and
 Lua, whether it reads that language, is inapplicable to it (with a stated reason), is
@@ -74,6 +74,69 @@ fewer false ones.
   same file (an RPC service implementation object) was dropped from `function-length`
   and `method-complexity`.
 - **`coverage.testGlobs` default includes Go's `*_test.go`.**
+
+### Fixed: SQL injection and data access (Go and TypeScript)
+
+- **A value the code itself fixes is not caller-chosen.** These are now value-free:
+  - the result of a function whose every return is a constant;
+  - a value or field checked against a strict identifier pattern before use (Go
+    `if !re.MatchString(x) { return … }`, TS `if (!/^…$/.test(x)) throw`), and a
+    validator function that does that check;
+  - a parameter every in-package call fills with such values;
+  - a field of an element of a package-level list of literals that no code writes;
+  - a constant from a sibling file of the same Go package.
+
+  One identifier-pattern rule serves both languages.
+- **Missed injections now reported:**
+  - TypeScript accepted any regex as a guard, so `/^.+$/` or a multiline pattern
+    cleared an injectable value. Only an anchored identifier-only pattern counts now.
+  - A check nested under a condition no longer clears the value on every path
+    (TS and Go).
+  - In Go, a comment inside an argument list was taken for the query, and a
+    `.Scan` chain hid the real call.
+  - `r.db.Query(…)` is a database call by the struct field's type, whether or not
+    its SQL parses.
+- **Go names resolve in the function that binds them,** not in whichever function of
+  the file bound the name first.
+- **`loop-query` is no longer reported for:**
+  - a loop over a fixed literal list;
+  - keyset pagination (a `LIMIT`ed query whose cursor the loop advances);
+  - bounded retries.
+
+  A query built with `+` inside a loop is now a candidate.
+- **SQL reading:**
+  - `$1` placeholders parse when no dialect is detected.
+  - A CTE body's tables are read.
+  - A `FROM` of bound parameters (`(SELECT $1 AS tenant_id) p`) reads no table, so
+    it is neither `unfiltered-query` nor `missing-org-filter`.
+- **`hardcoded-connection`:** a bare scheme (`"postgres://"`) or an elided host
+  (`"postgresql://..."` in help text) is not a connection string. `postgresql://`
+  and `mongodb+srv://` are now recognised.
+
+### Fixed: conventions, DRY and concurrency
+
+- **`conventions/usage-pair`:**
+  - A call through a function's own local or parameter (`ctx, cancel :=
+    signal.NotifyContext(…); defer cancel()`) is not a call to a project function
+    named `cancel`.
+  - A method of a call's result (`db.prepare(sql).bind(x).run()`) is not a call to
+    the project's own `run`.
+  - A helper whose every caller makes the companion call (one that runs under its
+    callers' lock) is not reported.
+  - A same-directory helper may make the companion call.
+- **`duplicate-string-literal`:**
+  - URL route paths are names, not duplicated values.
+  - In Go, only the positions goconst counts are counted. Error, log and HTTP text
+    passed as call arguments is not a duplicated value. TypeScript still counts
+    call arguments, as sonarjs does.
+- **`dry/similar-expression` compares a Go struct literal's `Field=value` pairs,** not
+  its field names. **`struct-size` counts untagged fields.**
+- **`concurrency` (Go) is reported at the unguarded write** to a captured variable. It
+  is no longer reported for a goroutine that writes nothing it captured, writes its
+  own slice element, uses `atomic`, or only sends on a channel. A `WaitGroup` no
+  longer hides a race.
+- **A rule whose input facts are incomplete for some file says so** in its coverage
+  reason, and its count is a floor. Before, the gap showed only as a missing count.
 
 ## [5.6.1] — 2026-12-14
 
