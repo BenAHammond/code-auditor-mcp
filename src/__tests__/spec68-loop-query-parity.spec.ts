@@ -197,3 +197,70 @@ describe('a Go name resolves in the function that binds it', () => {
     expect(await purgeFindings(file(purge, cache))).toBe(1);
   });
 });
+
+describe('pagination and retry loops are not per-item', () => {
+  const lines = (...body: string[]) => ['const db: D1Database = getDb();', '', ...body].join('\n');
+
+  it('keyset pagination: each pass fetches a page after the last id of the one before', async () => {
+    const { nu } = await slice(lines(
+      'export async function allIds() {',
+      '  const ids = [];',
+      '  let lastId = 0;',
+      '  while (true) {',
+      "    const page = await db.query('SELECT id FROM projects WHERE id > ? ORDER BY id LIMIT ?', [lastId, 500]);",
+      '    ids.push(...page);',
+      '    if (page.length < 500) return ids;',
+      '    lastId = page[page.length - 1].id;',
+      '  }',
+      '}',
+    ));
+    expect(nu).toEqual([]);
+  });
+
+  it('bounded retry: the body returns on success and repeats only through continue', async () => {
+    const { nu } = await slice(lines(
+      'export async function withRetry(sql) {',
+      '  for (let attempt = 0; ; attempt++) {',
+      '    try {',
+      '      return await db.query(sql);',
+      '    } catch (e) {',
+      '      if (attempt < 2) continue;',
+      '    }',
+      '    throw new Error("gave up");',
+      '  }',
+      '}',
+    ));
+    expect(nu).toEqual([]);
+  });
+
+  it('a per-row statement inside a page loop is still reported', async () => {
+    const { nu } = await slice(lines(
+      'export async function touchAll() {',
+      '  let offset = 0;',
+      '  while (true) {',
+      "    const page = await db.query('SELECT id FROM projects ORDER BY id LIMIT 100 OFFSET ?', [offset]);",
+      '    for (const row of page) {',
+      "      await db.query('UPDATE projects SET touched = 1 WHERE id = ?', [row.id]);",
+      '    }',
+      '    if (page.length < 100) return;',
+      '    offset += page.length;',
+      '  }',
+      '}',
+    ));
+    expect(nu).toHaveLength(1);
+    expect(nu[0]).toMatch(/:8:/);
+  });
+
+  it('a single-row lookup in a condition loop is per-item', async () => {
+    const { nu } = await slice(lines(
+      'export async function byName(names) {',
+      '  let i = 0;',
+      '  while (i < names.length) {',
+      "    await db.query('SELECT id FROM projects WHERE name = ? LIMIT 1', [names[i]]);",
+      '    i++;',
+      '  }',
+      '}',
+    ));
+    expect(nu).toHaveLength(1);
+  });
+});

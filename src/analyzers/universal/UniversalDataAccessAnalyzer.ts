@@ -49,6 +49,7 @@ import {
 } from '../orgFilterTiers.js';
 import { resolveWhereBinding } from '../../phase/localBinding.js';
 import type { ResolvedWhere, DataAccessCallCandidate, LoopQueryRawCandidate } from '../../phase/types.js';
+import { loopPasses, repeatsPerItem, statementIsABatch } from '../loopRepetition.js';
 import type { Dialect } from '../../mcp-tools/discoveryQueries.js';
 import type { AST as SqlAst } from 'node-sql-parser';
 import {
@@ -2357,7 +2358,10 @@ function collectLoopQueryCandidates(
 
     const loopInfo = findEnclosingLoop(node, adapter, sourceCode);
     if (!loopInfo) continue;
-    if (repeatsAFixedNumberOfTimes(loopInfo.loops, adapter)) continue;
+    // The file's dialect is known here, so the batch question is answered in place.
+    const sqlArg = handleCallSiteIdentity(node, scan).sqlArg;
+    const dialect = resolveSiteDialect(node, adapter, sourceCode, scan.provenanceContext) ?? scan.config.dialect ?? DEFAULT_SQL_DIALECT;
+    if (!repeatsPerItem(loopPasses(node, loopInfo.loops, adapter, sourceCode), statementIsABatch(sqlArg, dialect))) continue;
 
     // §13.3 (for-of-iterable discriminator): a DB call in the iterable/header of
     // a `for…of` loop — `for (const c of loadCatalog())` where `loadCatalog`
@@ -3229,15 +3233,6 @@ export function isDbCallNode(
  *   - for / while / do loops via adapter.isLoop()
  *   - .forEach / .map / .filter callbacks via AST pattern matching
  */
-/**
- * True when every loop enclosing a query walks a collection literal written in
- * the code: the query runs a fixed number of times, set by the source rather
- * than by data, so it is not an N+1. One data-driven loop anywhere in the chain
- * makes it one again.
- */
-function repeatsAFixedNumberOfTimes(loops: readonly ASTNode[], adapter: LanguageAdapter): boolean {
-  return loops.length > 0 && loops.every((loop) => adapter.iteratesLiteralCollection?.(loop) ?? false);
-}
 
 function findEnclosingLoop(
   node: ASTNode,
@@ -3911,7 +3906,10 @@ export function extractLoopQueryRawCandidates(
 
     const loopInfo = findEnclosingLoop(node, adapter, sourceCode);
     if (!loopInfo) continue;
-    if (repeatsAFixedNumberOfTimes(loopInfo.loops, adapter)) continue;
+    // Literal and retry loops are settled here; whether the statement is a
+    // batch (pagination) needs the call's dialect, known at the corpus stage.
+    const loops = loopPasses(node, loopInfo.loops, adapter, sourceCode);
+    if (!repeatsPerItem(loops, false)) continue;
 
     if (isForOfIterableDbCall(node, loopInfo.loopNode, adapter)) continue;
 
@@ -3951,6 +3949,7 @@ export function extractLoopQueryRawCandidates(
       handleSiteReceiver: handle.siteReceiver,
       sqlArg: handle.sqlArg,
       handleRootScope: handle.scope,
+      loops,
     });
   }
 

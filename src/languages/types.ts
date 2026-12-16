@@ -240,12 +240,11 @@ export interface NodePredicates {
   isMethod(node: ASTNode): boolean;
   isLoop(node: ASTNode): boolean;
   /**
-   * True when a loop (or iterator call) walks a collection literal written in
-   * the code — `for _, s := range []string{"a", "b"}`, `for (const s of ['a',
-   * 'b'])`, `['a', 'b'].forEach(…)` — so its iteration count is fixed by the
-   * source, not by data.
+   * What drives a loop's (or iterator call's) repetition, and whether its body
+   * always leaves it. Required, so every language answers the N+1 question the
+   * same way.
    */
-  iteratesLiteralCollection?(loop: ASTNode): boolean;
+  describeLoop(loop: ASTNode): LoopShape;
   isVariableDeclaration(node: ASTNode): boolean;
   /** A string literal in this grammar (TypeScript `string`/`template_string`,
    *  Go `interpreted_string_literal`/`raw_string_literal`, Lua `string`).
@@ -385,6 +384,31 @@ export interface OptionalCapabilities {
    */
   isEscapedInterpolation?(node: ASTNode, ast: AST, sourceCode: string): boolean;
 }
+
+/** What drives a loop's repetition (see `describeLoop`). */
+export interface LoopShape {
+  /**
+   * What it repeats over:
+   * - `literal`: a collection written in the code (`for _, s := range
+   *   []string{"a", "b"}`, `['a', 'b'].forEach(…)`), a count fixed by the source;
+   * - `data`: a collection or a count read from data (`for (const u of users)`,
+   *   `for (let i = 0; i < n; i++)`);
+   * - `none`: nothing, only a condition or no bound at all (`while (more)`,
+   *   `for {}`, `for attempt := 0; ; attempt++`); it ends from its body.
+   */
+  walks: 'literal' | 'data' | 'none';
+  /** The body's last statement leaves the loop (`return`, `break`, `throw`):
+   *  it repeats only through `continue`, as a retry does. */
+  endsInExit: boolean;
+  /** The names the loop assigns, increments or takes the address of, in its
+   *  header or body (`offset += n`, `cursor = page.at(-1).id`, `&lastID`): the
+   *  values it advances from one pass to the next. New declarations are not
+   *  writes. */
+  writes: ReadonlySet<string>;
+}
+
+/** The shape of anything that is not a loop: data-driven, as a conservative default. */
+export const NOT_A_LOOP: LoopShape = { walks: 'data', endsInExit: false, writes: new Set() };
 
 /**
  * Language adapter interface - must be implemented for each language.

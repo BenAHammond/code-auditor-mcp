@@ -33,7 +33,9 @@ import type {
   ParseError,
   PropertyInfo,
   SourceLocation,
+  LoopShape,
 } from '../types.js';
+import { NOT_A_LOOP } from '../types.js';
 
 // ---------------------------------------------------------------------------
 // Source code storage
@@ -246,6 +248,11 @@ class CssLanguageSupport extends CssAstSupport {
 
   isLoop(_node: ASTNode): boolean {
     return false;
+  }
+
+  /** CSS has no loops. @returns The not-a-loop shape. */
+  describeLoop(_node: ASTNode): LoopShape {
+    return NOT_A_LOOP;
   }
 
   isStringLiteral(node: ASTNode): boolean {

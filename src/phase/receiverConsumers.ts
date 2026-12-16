@@ -15,6 +15,7 @@
  * `classifyBuildProvenance` folds R3 over.
  */
 
+import { repeatsPerItem, statementIsABatch } from '../analyzers/loopRepetition.js';
 import picomatch from 'picomatch';
 import { dirname } from 'node:path';
 import type {
@@ -1387,6 +1388,9 @@ export function classifyLoopQueries(
     for (const cand of fileCands) {
       const verdict = reFoldHandleVerdict(loopQueryIdentity(cand), env, file, verdictCache);
       if (!verdict || verdict.kind !== 'handle') continue;
+      // Pagination: a batch statement advanced by its loop (see repeatsPerItem).
+      const dialect = resolveSiteDialectFromReceiver(cand.handleSiteReceiver, dbProvenanced) ?? sqlDialect ?? DEFAULT_SQL_DIALECT;
+      if (!repeatsPerItem(cand.loops, statementIsABatch(cand.sqlArg, dialect))) continue;
 
       const dedupKey = String(cand.loopStartOffset);
       if (reported.has(dedupKey)) continue;

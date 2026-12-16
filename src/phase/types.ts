@@ -35,6 +35,7 @@
  * honest.
  */
 
+import type { LoopPass } from '../analyzers/loopRepetition.js';
 import type { AST, LanguageAdapter } from '../languages/types.js';
 import type { IndexHandle } from '../types.js';
 import type { DdlForeignKey } from '../analyzers/universal/schema/migrations.js';
@@ -544,6 +545,9 @@ export type LoopQueryFact = {
  * the AST lived.
  */
 export type LoopQueryRawCandidate = {
+  /** The loops around the query, innermost first: whether it repeats per item
+   *  is settled at the corpus stage, where the statement's dialect is known. */
+  readonly loops: readonly LoopPass[];
   readonly file: string;
   /** Which resolver re-folds the handle verdict: Go reads struct field types
    *  and the package's bindings, the TS family its own provenance. */

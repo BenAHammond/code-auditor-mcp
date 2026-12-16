@@ -35,7 +35,9 @@ import type {
   PropertyInfo,
   ResolvedConstant,
   SourceLocation,
+  LoopShape,
 } from '../types.js';
+import { NOT_A_LOOP } from '../types.js';
 
 // ---------------------------------------------------------------------------
 // Source code storage
@@ -687,17 +689,28 @@ class GoPredicates extends GoExtraction {
     return (getRawNode(node)).type === 'for_statement';
   }
 
-  /** `for … := range <composite literal>` iterates a slice, array or map written in the code. */
-  iteratesLiteralCollection(node: ASTNode): boolean {
+  /**
+   * A `for` statement's shape: a range over a composite literal (or a name
+   * holding only literals) walks a literal; any other range, and a three-clause
+   * loop with a condition, walks data; `for {}`, `for cond {}` and a
+   * three-clause loop with no condition walk nothing.
+   *
+   * @param node A node.
+   * @returns The loop's shape; not-a-loop for anything but a `for` statement.
+   */
+  describeLoop(node: ASTNode): LoopShape {
     const n = getRawNode(node);
-    if (n.type !== 'for_statement') return false;
-    const right = n.namedChildren.find((c) => c?.type === 'range_clause')?.childForFieldName('right');
-    if (right?.type === 'composite_literal') return true;
-    // A name assigned only literal collections (`tables := []string{…}`, a
-    // package `var`) is as fixed as the literal itself.
-    if (right?.type !== 'identifier') return false;
-    const values = goNameValues(right);
-    return values !== null && values.length > 0 && values.every((v) => v.type === 'composite_literal');
+    if (n.type !== 'for_statement') return NOT_A_LOOP;
+    // A block's statements sit in a `statement_list` in this grammar.
+    const block = n.childForFieldName('body');
+    const statements = block?.namedChildren.find((c) => c?.type === 'statement_list') ?? block;
+    const last = statements?.namedChildren.filter((c) => c && c.type !== 'comment').at(-1);
+    const endsInExit = last?.type === 'return_statement' || last?.type === 'break_statement';
+    const writes = goWrittenNames(n);
+    const range = n.namedChildren.find((c) => c?.type === 'range_clause');
+    if (range) return { walks: goRangesOverLiteral(range.childForFieldName('right')) ? 'literal' : 'data', endsInExit, writes };
+    const clause = n.namedChildren.find((c) => c?.type === 'for_clause');
+    return { walks: clause?.childForFieldName('condition') ? 'data' : 'none', endsInExit, writes };
   }
 
   isStringLiteral(node: ASTNode): boolean {
@@ -757,6 +770,35 @@ class GoOptionalCapabilities extends GoPredicates {
 // ---------------------------------------------------------------------------
 // Adapter (composes the slices above)
 // ---------------------------------------------------------------------------
+
+/** The names a node assigns (`x = …`, `x += …`), increments (`x++`) or takes
+ *  the address of (`&x`) anywhere inside it. */
+function goWrittenNames(node: TreeSitterNode): Set<string> {
+  const names = new Set<string>();
+  const visit = (n: TreeSitterNode): void => {
+    if (n.type === 'assignment_statement') {
+      for (const target of n.childForFieldName('left')?.namedChildren ?? []) if (target?.type === 'identifier') names.add(target.text);
+    } else if (n.type === 'inc_statement' || n.type === 'dec_statement') {
+      const operand = n.namedChildren[0];
+      if (operand?.type === 'identifier') names.add(operand.text);
+    } else if (n.type === 'unary_expression' && n.childForFieldName('operator')?.text === '&') {
+      const operand = n.childForFieldName('operand');
+      if (operand?.type === 'identifier') names.add(operand.text);
+    }
+    for (const child of n.namedChildren) if (child) visit(child);
+  };
+  visit(node);
+  return names;
+}
+
+/** A range operand written as a literal, or a name assigned only literal
+ *  collections (`tables := []string{…}`, a package `var`). */
+function goRangesOverLiteral(right: TreeSitterNode | null): boolean {
+  if (right?.type === 'composite_literal') return true;
+  if (right?.type !== 'identifier') return false;
+  const values = goNameValues(right);
+  return values !== null && values.length > 0 && values.every((v) => v.type === 'composite_literal');
+}
 
 /**
  * Tree sitter go adapter.

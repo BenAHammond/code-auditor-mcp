@@ -402,18 +402,23 @@ export function normalizeEscapeClause(sql: string): string {
   return out;
 }
 
+/** The count a bound `LIMIT ?` is parsed as: the caller's value is unknown, and
+ *  any count above one reads as a batch, as a bound `LIMIT $2` does. */
+export const BOUND_LIMIT = 1000;
+
 /**
  * Rewrite a bare `?` placeholder in a `LIMIT`/`OFFSET` clause to a literal
- * (`LIMIT 1` / `OFFSET 0`). node-sql-parser's sqlite grammar accepts `LIMIT 5`
+ * (`LIMIT {@link BOUND_LIMIT}` / `OFFSET 0`). node-sql-parser's sqlite grammar accepts `LIMIT 5`
  * but rejects `LIMIT ?` (a bound-parameter limit) even though sqlite itself
  * accepts it — so a parameterized `SELECT … LIMIT ? OFFSET ?` (recall-protocol's
  * paging spelling) fails to parse. The fact a rule reads from a LIMIT/OFFSET
- * clause is *presence*, not the value (see `whereFacts`), so substituting a
- * concrete literal is lossless: `LIMIT ?` still reports "has a limit". The
+ * clause is its presence (see `whereFacts`) and whether its count is a
+ * single row (`readsABatchOfRows`): a bound count stays "a limit, not one row",
+ * as `LIMIT $2` does. The
  * rewrite fires only on a bare `?` immediately after the keyword (whitespace
  * optional), and skips string literals and quoted identifiers.
  * @param sql The SQL text to rewrite.
- * @returns The SQL with `LIMIT ?` → `LIMIT 1` and `OFFSET ?` → `OFFSET 0`.
+ * @returns The SQL with `LIMIT ?` → `LIMIT {@link BOUND_LIMIT}` and `OFFSET ?` → `OFFSET 0`.
  */
 export function normalizeLimitOffsetPlaceholders(sql: string): string {
   let out = '';
@@ -434,7 +439,7 @@ export function normalizeLimitOffsetPlaceholders(sql: string): string {
     let keyword: string | null = null;
     let value: string | null = null;
     const lower6 = sql.slice(i, i + 6).toLowerCase();
-    if (lower6.startsWith('limit')) { keyword = sql.slice(i, i + 5); value = '1'; }
+    if (lower6.startsWith('limit')) { keyword = sql.slice(i, i + 5); value = String(BOUND_LIMIT); }
     else if (lower6.startsWith('offset')) { keyword = sql.slice(i, i + 6); value = '0'; }
     if (keyword !== null && value !== null) {
       const prev = i === 0 ? '' : sql[i - 1];
@@ -1879,6 +1884,23 @@ function hasLimitClause(limit: unknown): boolean {
 }
 
 // ─── Write verbs ─────────────────────────────────────────────────────────────
+
+/**
+ * Does the statement read or write a bounded batch of rows: a `LIMIT` whose
+ * count is a placeholder or a number above 1 (`LIMIT $2`, `LIMIT 500`,
+ * `LIMIT 100 OFFSET 200`, MySQL's `LIMIT 200, 100`)? `LIMIT 1` fetches a single
+ * row, as a per-item lookup does, so it is not a batch.
+ *
+ * @param ast A parsed statement.
+ * @returns True for a statement with a batch-sized row bound.
+ */
+export function readsABatchOfRows(ast: AST): boolean {
+  const limit = (ast as { limit?: { seperator?: string; value?: Array<{ type?: string; value?: unknown }> } }).limit;
+  const values = limit?.value ?? [];
+  const count = limit?.seperator === ',' ? values[1] : values[0];
+  if (!count) return false;
+  return !(count.type === 'number' && Number(count.value) <= 1);
+}
 
 /**
  * True when a statement is a write (INSERT/DELETE/UPDATE/REPLACE) — the AST

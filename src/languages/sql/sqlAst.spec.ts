@@ -18,6 +18,8 @@ import {
   normalizeSqliteTextLength,
   normalizeEscapeClause,
   normalizeLimitOffsetPlaceholders,
+  readsABatchOfRows,
+  BOUND_LIMIT,
   normalizeVirtualTable,
   stripCollateClauses,
   rewriteMatchOperator,
@@ -149,11 +151,19 @@ describe('declared input normalization (Spec 70 R1 step 2)', () => {
   });
 
   it('rewrites LIMIT ? and OFFSET ? to concrete literals', () => {
-    expect(normalizeLimitOffsetPlaceholders('SELECT * FROM t LIMIT ?')).toBe('SELECT * FROM t LIMIT 1');
+    expect(normalizeLimitOffsetPlaceholders('SELECT * FROM t LIMIT ?')).toBe(`SELECT * FROM t LIMIT ${BOUND_LIMIT}`);
     expect(normalizeLimitOffsetPlaceholders('SELECT * FROM t LIMIT ? OFFSET ?')).toBe(
-      'SELECT * FROM t LIMIT 1 OFFSET 0',
+      `SELECT * FROM t LIMIT ${BOUND_LIMIT} OFFSET 0`,
     );
     expect(normalizeLimitOffsetPlaceholders('SELECT * FROM t OFFSET ?')).toBe('SELECT * FROM t OFFSET 0');
+  });
+
+  it('reads a bound LIMIT as a batch and LIMIT 1 as a single row', () => {
+    const batch = (sql: string) => { const r = parseSql(sql, 'sqlite'); return r.ok && readsABatchOfRows(r.ast); };
+    expect(batch('SELECT id FROM t WHERE id > ? ORDER BY id LIMIT ?')).toBe(true);
+    expect(batch('SELECT id FROM t ORDER BY id LIMIT 200, 100')).toBe(true);
+    expect(batch('SELECT id FROM t WHERE name = ? LIMIT 1')).toBe(false);
+    expect(batch('SELECT id FROM t')).toBe(false);
   });
 
   it('does not rewrite a bare ? outside a LIMIT/OFFSET clause', () => {

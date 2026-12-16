@@ -39,7 +39,9 @@ import type {
   NodePattern,
   NodePredicates,
   SourceLocation,
+  LoopShape,
 } from '../types.js';
+import { NOT_A_LOOP } from '../types.js';
 
 // ---------------------------------------------------------------------------
 // Side maps (keyed by ASTNode — never serialized, never cross a phase boundary)
@@ -383,6 +385,8 @@ class JsonPredicates implements NodePredicates {
    * @returns Always false.
    */
   isLoop(_node: ASTNode): boolean { return false; }
+  /** JSON has no loops. @returns The not-a-loop shape. */
+  describeLoop(_node: ASTNode): LoopShape { return NOT_A_LOOP; }
   /**
    * A JSON string (a value or an object key).
    * @param node The node to test.

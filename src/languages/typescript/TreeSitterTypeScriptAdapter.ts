@@ -35,7 +35,9 @@ import type {
   PropertyInfo,
   ResolvedConstant,
   SourceLocation,
+  LoopShape,
 } from '../types.js';
+import { NOT_A_LOOP } from '../types.js';
 
 // ---------------------------------------------------------------------------
 // Source code storage
@@ -1027,13 +1029,36 @@ class TsPredicatesOptional extends TsPublicApi {
     return (getRawNode(node)).type === 'method_definition';
   }
 
-  /** `for (… of [a, b])` or `[a, b].forEach(…)`: iteration over an array literal. */
-  iteratesLiteralCollection(node: ASTNode): boolean {
+  /**
+   * A loop's or iterator call's shape: `for (… of [a, b])` and `[a, b].forEach(…)`
+   * walk a literal; any other `for…of`/`for…in`, iterator call, and a `for`
+   * with a condition walk data; `while`, `do…while` and `for (;;)` walk nothing.
+   *
+   * @param node A loop statement or an iterator call.
+   * @returns The loop's shape.
+   */
+  describeLoop(node: ASTNode): LoopShape {
     const n = getRawNode(node);
-    if (n.type === 'for_in_statement') return n.childForFieldName('right')?.type === 'array';
-    if (n.type !== 'call_expression') return false;
-    const callee = n.childForFieldName('function');
-    return callee?.type === 'member_expression' && callee.childForFieldName('object')?.type === 'array';
+    const body = n.childForFieldName('body');
+    const last = body?.type === 'statement_block' ? body.namedChildren.filter((c) => c && c.type !== 'comment').at(-1) : body;
+    const endsInExit = last?.type === 'return_statement' || last?.type === 'break_statement' || last?.type === 'throw_statement';
+    const writes = tsWrittenNames(n);
+    switch (n.type) {
+      case 'for_in_statement':
+        return { walks: n.childForFieldName('right')?.type === 'array' ? 'literal' : 'data', endsInExit, writes };
+      case 'for_statement':
+        return { walks: n.childForFieldName('condition')?.type === 'empty_statement' ? 'none' : 'data', endsInExit, writes };
+      case 'while_statement':
+      case 'do_statement':
+        return { walks: 'none', endsInExit, writes };
+      case 'call_expression': {
+        const callee = n.childForFieldName('function');
+        const overLiteral = callee?.type === 'member_expression' && callee.childForFieldName('object')?.type === 'array';
+        return { walks: overLiteral ? 'literal' : 'data', endsInExit: false, writes };
+      }
+      default:
+        return NOT_A_LOOP;
+    }
   }
 
   isLoop(node: ASTNode): boolean {
@@ -2593,6 +2618,21 @@ class TsSafetyAnalysis extends TsConstantResolution {
 // ---------------------------------------------------------------------------
 // Adapter (composes the slices above)
 // ---------------------------------------------------------------------------
+
+/** The names a node assigns (`x = …`, `x += …`) or increments (`x++`)
+ *  anywhere inside it. */
+function tsWrittenNames(node: TreeSitterNode): Set<string> {
+  const names = new Set<string>();
+  const visit = (n: TreeSitterNode): void => {
+    const target = n.type === 'assignment_expression' || n.type === 'augmented_assignment_expression'
+      ? n.childForFieldName('left')
+      : n.type === 'update_expression' ? n.childForFieldName('argument') : null;
+    if (target?.type === 'identifier') names.add(target.text);
+    for (const child of n.namedChildren) if (child) visit(child);
+  };
+  visit(node);
+  return names;
+}
 
 /**
  * Tree sitter type script adapter.

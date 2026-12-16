@@ -32,7 +32,9 @@ import type {
   LanguageAdapter,
   NodePattern,
   NodePredicates,
+  LoopShape,
 } from '../types.js';
+import { NOT_A_LOOP } from '../types.js';
 import {
   collectLuaFunctions,
   firstLuaSyntaxError,
@@ -66,6 +68,20 @@ export class LuaSyntaxError extends Error {
 const LUA_EXTENSIONS = ['.lua'];
 const FUNCTION_TYPES = new Set(['function_declaration', 'function_definition']);
 const LOOP_TYPES = new Set(['for_statement', 'while_statement', 'repeat_statement']);
+
+/** The names a node assigns (`x = …`, not `local x = …`) anywhere inside it. */
+function luaWrittenNames(node: TreeSitterNode): Set<string> {
+  const names = new Set<string>();
+  const visit = (n: TreeSitterNode): void => {
+    if (n.type === 'assignment_statement' && n.parent?.type !== 'variable_declaration') {
+      const targets = n.namedChildren.find((c) => c?.type === 'variable_list')?.namedChildren ?? [];
+      for (const t of targets) if (t?.type === 'identifier') names.add(t.text);
+    }
+    for (const child of n.namedChildren) if (child) visit(child);
+  };
+  visit(node);
+  return names;
+}
 
 /** The raw root of a parsed Lua AST. */
 function rawRoot(ast: AST): TreeSitterNode {
@@ -117,6 +133,30 @@ class LuaPredicates implements NodePredicates {
   /** @param node - A node. @returns True for `for`, `while` and `repeat`. */
   isLoop(node: ASTNode): boolean {
     return LOOP_TYPES.has(node.type);
+  }
+
+  /**
+   * A loop's shape: `for … in ipairs({…})` (or over a table literal) walks a
+   * literal; any other generic or numeric `for` walks data; `while` and
+   * `repeat` walk nothing.
+   *
+   * @param node A node.
+   * @returns The loop's shape; not-a-loop for anything else.
+   */
+  describeLoop(node: ASTNode): LoopShape {
+    const n = getRawNode(node);
+    if (!LOOP_TYPES.has(n.type)) return NOT_A_LOOP;
+    const body = n.namedChildren.find((c) => c?.type === 'block');
+    const last = body?.namedChildren.filter((c) => c && c.type !== 'comment').at(-1);
+    const endsInExit = last?.type === 'return_statement' || last?.type === 'break_statement';
+    const writes = luaWrittenNames(n);
+    if (n.type !== 'for_statement') return { walks: 'none', endsInExit, writes };
+    const generic = n.namedChildren.find((c) => c?.type === 'for_generic_clause');
+    const operand = generic?.namedChildren.find((c) => c?.type === 'expression_list')?.namedChildren[0];
+    const table = operand?.type === 'function_call'
+      ? operand.namedChildren.find((c) => c?.type === 'arguments')?.namedChildren[0]
+      : operand;
+    return { walks: table?.type === 'table_constructor' ? 'literal' : 'data', endsInExit, writes };
   }
 
   /** @param node - A node. @returns True for a Lua `string` literal. */
