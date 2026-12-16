@@ -31,12 +31,14 @@ import type { ExportFormFact, FunctionIndexFact, ImportFormFact, MinedConvention
 import { DEFAULT_CONVENTIONS_CONFIG } from '../analyzers/universal/UniversalConventionsAnalyzer.js';
 import {
   mineUsagePairsFromFacts,
+  mineReceiverPairsFromFacts,
   mineErrorHandlingFromFacts,
   mineNamingFromFacts,
   mineExportShapeFromFacts,
   mineImportFormFromFacts,
   capPerDomain,
   type UsagePairFuncRow,
+  type ReceiverPairFuncRow,
   type ErrorHandlingFuncRow,
   type NamingFuncRow,
   type ExportShapeFuncRow,
@@ -99,6 +101,7 @@ export function mineConventionsFromFunctionIndex(
   config: ConventionMiningConfig = DEFAULT_MINING_CONFIG,
 ): MinedConvention[] {
   const usageFuncs: UsagePairFuncRow[] = [];
+  const receiverFuncs: ReceiverPairFuncRow[] = [];
   const errFuncs: ErrorHandlingFuncRow[] = [];
   const namingFuncs: NamingFuncRow[] = [];
   const exportShapeFuncs: ExportShapeFuncRow[] = [];
@@ -108,6 +111,7 @@ export function mineConventionsFromFunctionIndex(
     // usage-pair reads every function (projectSymbols + exemplar anchor), no
     // is_exported filter — mirrors `SELECT … FROM functions`.
     usageFuncs.push({ id: i, name: f.name, file_path: f.file, line_number: f.line });
+    receiverFuncs.push({ id: i, file_path: f.file, line_number: f.line, calls: f.functionCalls, imported: f.usedImports, deferredReleases: f.deferredReleases ?? [] });
 
     // error-handling reads only functions with a body — mirrors `WHERE body IS NOT NULL`.
     if (f.body != null) {
@@ -146,6 +150,7 @@ export function mineConventionsFromFunctionIndex(
 
   const mined: Convention[] = [
     ...mineUsagePairsFromFacts(usageFuncs, calls, config),
+    ...mineReceiverPairsFromFacts(receiverFuncs, config),
     ...mineErrorHandlingFromFacts(errFuncs, config),
     ...mineNamingFromFacts(namingFuncs, config),
   ];

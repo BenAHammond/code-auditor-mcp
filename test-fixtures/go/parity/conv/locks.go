@@ -83,3 +83,24 @@ func (s *Store) bumpHeld(a, b string) { // want-not: conventions/usage-pair
 func (s *Store) Peek(a, b string) int { // want: conventions/usage-pair
 	return s.m[key(a, b)]
 }
+
+// Leak takes the lock and never releases it.
+func (s *Store) Leak(a, b string) int { // want: conventions/usage-pair
+	s.mu.Lock()
+	return s.m[key(a, b)]
+}
+
+// lock takes the lock for its caller, which releases it.
+func (s *Store) lock() { // want-not: conventions/usage-pair
+	s.mu.Lock()
+}
+
+// Swap locks through the helper and releases the lock itself.
+func (s *Store) Swap(a, b string, v int) int { // want-not: conventions/usage-pair
+	s.lock()
+	defer s.mu.Unlock()
+	k := a + "/" + b
+	old := s.m[k]
+	s.m[k] = v
+	return old
+}

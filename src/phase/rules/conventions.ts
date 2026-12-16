@@ -32,6 +32,7 @@
  * the diagnostic folds into that, not into findings.
  */
 
+import { isReceiverPairKey, unansweredReceivers } from '../../conventions/receiverPairs.js';
 import { declareNeeds } from '../languageCoverage.js';
 import * as path from 'path';
 import type { RuleDefinition, Finding, FunctionIndexFact, MinedConvention, ExportFormFact, ImportFormFact } from '../types.js';
@@ -114,6 +115,10 @@ function detectUsagePair(findings: Finding[], facts: readonly FunctionIndexFact[
 
   for (const conv of conventionsOf(conventions, 'usage-pair')) {
     if (!conv.antecedent || !conv.consequent) continue;
+    if (isReceiverPairKey(conv.antecedent) && isReceiverPairKey(conv.consequent)) {
+      detectReceiverPair(findings, facts, conv, callerCalls);
+      continue;
+    }
     const antecedent = conv.antecedent;
     const consequent = conv.consequent;
     const callerIds = antecedentCallers.get(antecedent);
@@ -149,6 +154,69 @@ function detectUsagePair(findings: Finding[], facts: readonly FunctionIndexFact[
       }
     }
   }
+}
+
+/**
+ * A receiver-bound pair (`.Lock` → `.Unlock`): report a function that calls
+ * the antecedent on a value and never the consequent on that same value, once
+ * per function. Exempt: a function named after the antecedent (`lock()` wraps
+ * `s.mu.Lock()` and leaves the lock to its caller), and one whose every
+ * in-package caller makes the consequent call itself.
+ */
+function detectReceiverPair(
+  findings: Finding[],
+  facts: readonly FunctionIndexFact[],
+  conv: MinedConvention,
+  callerCalls: ReadonlyMap<number, ReadonlySet<string>>,
+): void {
+  const antecedent = conv.antecedent!.slice(1);
+  const consequent = conv.consequent!.slice(1);
+  const pct = Math.round(conv.confidence * 100);
+  facts.forEach((func, id) => {
+    const receivers = unansweredReceivers(func.functionCalls, new Set(func.usedImports), antecedent, consequent);
+    if (receivers.length === 0) return;
+    const own = (func.name.split('.').pop() ?? func.name).toLowerCase();
+    if (own.endsWith(antecedent.toLowerCase())) return;
+    if (callersMakeMethodCall(id, consequent, facts, callerCalls)) return;
+    const site = `${receivers[0]}.${antecedent}`;
+    findings.push({
+      ruleId: 'conventions/usage-pair',
+      severity: 'high',
+      message:
+        `${pct}% of functions that call \`.${antecedent}()\` on a value release it with a deferred \`.${consequent}()\` — ` +
+        `this function calls \`${site}()\` without \`${receivers[0]}.${consequent}()\`${exemplarRef(conv)}`,
+      file: func.file,
+      line: func.line,
+      column: 1,
+      symbol: func.name,
+      resolution: {
+        action: 'call-companion',
+        summary: `Call \`${receivers[0]}.${consequent}()\` in \`${func.name}\` (usually deferred right after \`${site}()\`).`,
+        symbols: [`.${consequent}`, `.${antecedent}`],
+        files: [func.file],
+        lines: [func.line],
+      },
+    });
+  });
+}
+
+/** Does every in-package caller of function `id` call `.method()` on some value? */
+function callersMakeMethodCall(
+  id: number,
+  method: string,
+  facts: readonly FunctionIndexFact[],
+  callerCalls: ReadonlyMap<number, ReadonlySet<string>>,
+): boolean {
+  const fn = facts[id];
+  const dir = path.dirname(fn.file);
+  const name = fn.name.split('.').pop() ?? fn.name;
+  const callers: number[] = [];
+  for (const [caller, calls] of callerCalls) {
+    if (caller === id || path.dirname(facts[caller].file) !== dir) continue;
+    if ([...calls].some((c) => (c.split('.').pop() ?? c) === name)) callers.push(caller);
+  }
+  return callers.length > 0 && callers.every((caller) =>
+    [...(callerCalls.get(caller) ?? [])].some((c) => c.endsWith(`.${method}`)));
 }
 
 // ── error-handling ──────────────────────────────────────────────────────────

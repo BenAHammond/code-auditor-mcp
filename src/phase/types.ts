@@ -35,6 +35,7 @@
  * honest.
  */
 
+import type { DeferredRelease } from '../languages/go/goDeferredReleases.js';
 import type { LoopPass } from '../analyzers/loopRepetition.js';
 import type { AST, LanguageAdapter } from '../languages/types.js';
 import type { IndexHandle } from '../types.js';
@@ -308,6 +309,9 @@ export type FunctionIndexFact = {
    *  `importNames` set the functionScanner sync path built, so it reproduces the
    *  identifier-usage analysis that previously only `index.sync` produced. */
   usedImports: string[];
+  /** Go: each `defer R.m()` with the methods called on R before it (the
+   *  acquire it releases — `goDeferredReleases`). Empty for other languages. */
+  deferredReleases: DeferredRelease[];
   language: string;
 };
 

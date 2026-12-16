@@ -14,6 +14,8 @@
  */
 
 import { isMethodOfCallResult } from '../utils/dependencyExtractor.js';
+import { methodsByReceiver, receiverPairKey } from './receiverPairs.js';
+import type { DeferredRelease } from '../languages/go/goDeferredReleases.js';
 import * as fs from 'fs';
 import * as path from 'path';
 import * as crypto from 'crypto';
@@ -1240,6 +1242,87 @@ export function mineUsagePairsFromFacts(
     }
   }
 
+  return conventions;
+}
+
+/** One function as receiver-bound pair mining reads it: its calls, the local
+ *  names it imports (a call rooted at an import is not on a value), and its
+ *  deferred releases. */
+export interface ReceiverPairFuncRow {
+  id: number;
+  file_path: string;
+  line_number: number;
+  calls: readonly string[];
+  imported: readonly string[];
+  deferredReleases: readonly DeferredRelease[];
+}
+
+/**
+ * Mine receiver-bound `usage-pair` conventions (`.Lock` → `.Unlock`). A pair is
+ * evidenced only by a release: a function that calls `R.A()` and then
+ * `defer R.B()`. Among the functions that call A on some value, the share that
+ * release it that way is the confidence; same thresholds as project pairs. A
+ * method used after the release (`rows.Next` after `defer rows.Close()`) or
+ * one that is never deferred (`.Lock` as a consequent) mines nothing.
+ *
+ * @param funcs The functions with their calls, imports and deferred releases.
+ * @param config The convention mining config.
+ * @returns The mined receiver-bound pairs (antecedent/consequent keyed `.Method`).
+ */
+export function mineReceiverPairsFromFacts(
+  funcs: readonly ReceiverPairFuncRow[],
+  config: ConventionMiningConfig,
+): Convention[] {
+  const totals = new Map<string, number>();
+  const together = new Map<string, Map<string, number>>();
+  const exemplar = new Map<string, ReceiverPairFuncRow>();
+  for (const fn of funcs) {
+    const called = new Set<string>();
+    for (const methods of methodsByReceiver(fn.calls, new Set(fn.imported)).values()) {
+      for (const m of methods) called.add(m);
+    }
+    for (const a of called) totals.set(a, (totals.get(a) ?? 0) + 1);
+    const released = new Set<string>();
+    for (const r of fn.deferredReleases) {
+      for (const a of r.after) {
+        const key = `${a}\u0000${r.method}`;
+        if (a === r.method || released.has(key)) continue;
+        released.add(key);
+        let row = together.get(a);
+        if (!row) together.set(a, (row = new Map()));
+        row.set(r.method, (row.get(r.method) ?? 0) + 1);
+        if (!exemplar.has(key)) exemplar.set(key, fn);
+      }
+    }
+  }
+  const conventions: Convention[] = [];
+  for (const [a, row] of together) {
+    const total = totals.get(a) ?? 0;
+    if (total < config.minCorpus) continue;
+    for (const [b, support] of row) {
+      const confidence = support / total;
+      if (confidence < config.pairConfidence || support < config.minCorpus) continue;
+      const antecedent = receiverPairKey(a);
+      const consequent = receiverPairKey(b);
+      const ex = exemplar.get(`${a}\u0000${b}`) ?? null;
+      conventions.push({
+        domain: 'usage-pair',
+        rule_id: 'conventions/usage-pair',
+        antecedent,
+        consequent,
+        pattern: null,
+        directory: null,
+        file_path: null,
+        line: null,
+        support,
+        total_cases: total,
+        confidence: Math.round(confidence * 10000) / 10000,
+        exemplar_file: ex?.file_path ?? null,
+        exemplar_line: ex?.line_number ?? null,
+        hash: computeHash([antecedent, consequent, support, total]),
+      });
+    }
+  }
   return conventions;
 }
 
