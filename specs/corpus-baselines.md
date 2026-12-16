@@ -3016,3 +3016,13 @@ value checked against an identifier pattern is value-free) and `2eff9cc` (one
 identifier-pattern rule for both languages; TS `await` and checked fields) move no
 count on these corpora. `2eff9cc` also tightens the TypeScript guard (a `^.+$` or
 multiline check no longer clears a value); no pinned corpus had relied on one.
+
+### Precision round 6 (`f22dfd4`, `3680787`, `f1f77cd`)
+
+`f22dfd4` (a comment in an argument list, or a `.Scan` chain, hid the query),
+`3680787` (Go reads identifier validators by what they do) and `f1f77cd` (TS: a
+pattern check nested under a condition no longer clears a value) move no count on
+these corpora. `3680787` and `f1f77cd` also stop a check nested under a condition from
+clearing a value (Go and TS); no pinned corpus had relied on one. Each is pinned by
+fixture or characterization rows that fail on the build before it.
+
