@@ -1,0 +1,20 @@
+Correct description for 1265c80 (its subject line was reused by mistake from
+dd81bbf): fix(loop-query): pagination and retry loops are not per-item (TS + Go)
+
+- LanguageAdapter.describeLoop is required (Go, TypeScript, Lua; CSS/JSON have
+  no loops): what a loop walks (literal / data / nothing), whether its body
+  always ends by leaving it, and which names it advances. Replaces the
+  optional iteratesLiteralCollection.
+- analyzers/loopRepetition.ts: one rule for both loop-query paths. A query is
+  not per-item when every loop around it walks a literal, is a retry (body
+  ends in return/break/throw), or is pagination (walks nothing, the statement
+  reads a batch of rows, and an argument is a value the loop advances).
+- The batch test needs the site dialect, so raw candidates carry their loops
+  and the corpus stage decides.
+- sqlAst.readsABatchOfRows; a bound `LIMIT ?` normalizes to BOUND_LIMIT, not 1.
+- Go loop bodies are read through the grammar's statement_list.
+
+Tests failing before: TS keyset pagination + bounded retry (spec68), Go keyset
+pagination (fixture), Go retry on a struct-held pool (standalone audit).
+Still reported: per-row UPDATE inside a page loop, LIMIT 1 lookup in a loop.
+Evaluation repo (Go): loop-query 28 -> 27 (the bounded connection retry).
