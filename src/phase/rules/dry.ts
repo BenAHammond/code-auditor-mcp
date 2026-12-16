@@ -530,31 +530,36 @@ function detectStructuralDuplicates(blocks: CodeBlockBlock[], cfg: DryBlockConfi
   const large = blocks.filter((b) => b.lineCount >= minLine);
   const deduped = deduplicateBlocks(large);
 
+  // One finding per copy beyond the first: a block similar to several earlier
+  // blocks is one duplication, reported once against the earliest of them, not
+  // once per pair (N copies used to emit N(N-1)/2 findings).
   const findings: Finding[] = [];
-  for (let i = 0; i < deduped.length; i++) {
-    const original = deduped[i];
-    for (let j = i + 1; j < deduped.length; j++) {
-      const block = deduped[j];
+  for (let j = 1; j < deduped.length; j++) {
+    const block = deduped[j];
+    const earlier: { original: CodeBlockBlock; similarity: number }[] = [];
+    for (let i = 0; i < j; i++) {
+      const original = deduped[i];
       if (original.hash === block.hash) continue;
       if (spansOverlap(original, block)) continue;
-
-      const similarity = computeJaccardSimilarity(
-        original.structuralSkeleton, block.structuralSkeleton,
-      );
-      if (similarity < threshold) continue;
-
-      findings.push({
-        ruleId: 'dry/structural-similarity',
-        severity: 'high',
-        message: `Structurally similar code block detected (${Math.round(similarity * 100)}% similar). ` +
-          `First occurrence at ${original.file}:${original.start.line}`,
-        file: block.file,
-        line: block.start.line,
-        column: block.start.column,
-        symbol: block.hash,
-        fix: { oldText: block.text, newText: '// Consider extracting to a shared function' },
-      });
+      const similarity = computeJaccardSimilarity(original.structuralSkeleton, block.structuralSkeleton);
+      if (similarity >= threshold) earlier.push({ original, similarity });
     }
+    if (earlier.length === 0) continue;
+    const { original } = earlier[0];
+    const similarity = Math.max(...earlier.map((e) => e.similarity));
+    const others = earlier.length - 1;
+    findings.push({
+      ruleId: 'dry/structural-similarity',
+      severity: 'high',
+      message: `Structurally similar code block detected (${Math.round(similarity * 100)}% similar). ` +
+        `First occurrence at ${original.file}:${original.start.line}` +
+        (others > 0 ? ` (and ${others} more similar block${others === 1 ? '' : 's'})` : ''),
+      file: block.file,
+      line: block.start.line,
+      column: block.start.column,
+      symbol: block.hash,
+      fix: { oldText: block.text, newText: '// Consider extracting to a shared function' },
+    });
   }
   return findings;
 }

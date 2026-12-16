@@ -168,6 +168,15 @@ function collectBlock(
   if (block) blocks.push(block);
 }
 
+/** Node types that declare a type rather than hold code (Go `type X struct{…}`). */
+const TYPE_DECLARATION_NODES = new Set(['type_declaration', 'type_spec']);
+
+/** True when the node at `location` is a type declaration, not a code body. */
+function isTypeDeclarationAt(index: Map<string, ASTNode>, location: { line: number; column: number }): boolean {
+  const node = index.get(locationKey(location));
+  return node !== undefined && TYPE_DECLARATION_NODES.has(node.type);
+}
+
 /** Extract all code blocks from an AST: functions, classes + methods, control-flow. */
 function extractBlocks(ctx: BlockContext): CodeBlockFact[] {
   const blocks: CodeBlockFact[] = [];
@@ -181,7 +190,9 @@ function extractBlocks(ctx: BlockContext): CodeBlockFact[] {
 
   const classes = ctx.adapter.extractClasses(ctx.ast);
   for (const cls of classes) {
-    collectBlock(ctx, index, cls.location.start, blocks);
+    // A Go struct is a type declaration — a field list, not code — so it is
+    // not a block: two declarations of different fields share one shape.
+    if (!isTypeDeclarationAt(index, cls.location.start)) collectBlock(ctx, index, cls.location.start, blocks);
     for (const method of cls.methods) {
       collectBlock(ctx, index, method.location.start, blocks);
     }

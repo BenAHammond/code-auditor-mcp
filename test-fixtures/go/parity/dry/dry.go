@@ -144,3 +144,41 @@ type OrgRow struct {
 type PlanRow struct {
 	Name string `json:"name,omitempty"` // want-not: duplicate-string-literal
 }
+
+// Invoice is a billed amount; a field list, not code.
+type Invoice struct {
+	ID        string
+	Customer  string
+	Amount    int64
+	Currency  string
+	DueDate   string
+	IssuedAt  string
+	PaidAt    string
+	Status    string
+	TaxRate   float64
+	Discount  int64
+	Notes     string
+	Reference string
+	Terms     string
+	Region    string
+	Owner     string
+}
+
+// Shipment is a parcel in transit; it shares Invoice's shape, not its meaning.
+type Shipment struct { // want-not: dry/structural-similarity
+	ID          string
+	Carrier     string
+	Weight      int64
+	Origin      string
+	Arrival     string
+	ShippedAt   string
+	DeliveredAt string
+	State       string
+	Volume      float64
+	Insured     int64
+	Label       string
+	Tracking    string
+	Service     string
+	Dock        string
+	Driver      string
+}
