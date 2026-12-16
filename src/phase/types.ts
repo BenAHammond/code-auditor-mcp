@@ -1827,6 +1827,8 @@ export type GoPackageBindingDetail = {
   returnTypeText?: string;
   /** Initializer / value expression (variable / field), serializable. */
   value?: GoPackageValueDescriptor;
+  /** The declaring function's start offset (a parameter or local). */
+  scope?: number;
 };
 
 /** The `GoBindingKind` union, mirrored so the projection needs no import. */

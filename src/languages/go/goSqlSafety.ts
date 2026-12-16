@@ -135,10 +135,23 @@ type Resolution = GoSyntaxNode[] | 'unknown' | 'undeclared';
  *  declarations count — a local of the same name in another function is a
  *  different variable — while assignments anywhere still do. */
 function resolveName(scope: GoSyntaxNode, name: string, packageLevel: boolean): Resolution {
+  if (!packageLevel && scope.type === 'func_literal') return resolveCaptured(scope, name);
   const info = scopeIndex(scope, packageLevel).get(name);
   if (!info) return 'undeclared';
   if (info.unknown) return 'unknown';
   return info.declared ? info.values : 'undeclared';
+}
+
+/** A name used in a closure: the literal's own declarations, else the
+ *  enclosing functions' (a closure captures them), innermost first. */
+function resolveCaptured(literal: GoSyntaxNode, name: string): Resolution {
+  for (let fn: GoSyntaxNode | null = literal; fn; fn = fn.type === 'func_literal' ? enclosingFunction(fn) : null) {
+    const info = scopeIndex(fn, false).get(name);
+    if (!info) continue;
+    if (info.unknown) return 'unknown';
+    if (info.declared) return info.values;
+  }
+  return 'undeclared';
 }
 
 /** What one scope pass learned about a name (see {@link resolveName}). */

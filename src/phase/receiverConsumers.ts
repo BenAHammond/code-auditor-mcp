@@ -1056,7 +1056,8 @@ function foldHandleVerdict(
         bindings: new Map(),
         withinFileProvenance: new Map(),
         sqlDialect: sqlDialect ?? null,
-        resolution: { dialect: 'go', env: goEnv },
+        // Scope 0 is package level: no function's locals apply.
+        resolution: { dialect: 'go', env: id.scope > 0 ? { ...goEnv, scope: id.scope } : goEnv },
       },
     );
   }

@@ -168,3 +168,32 @@ describe('a loop over a collection literal runs a fixed number of times', () => 
     expect(nu).toHaveLength(1);
   });
 });
+
+describe('a Go name resolves in the function that binds it', () => {
+  const cache = [
+    'func clearCache(db map[string]string) {',
+    '\tfor k := range db {',
+    '\t\tdelete(db, k)',
+    '\t}',
+    '}',
+  ];
+  const purge = [
+    'func purgeTables(ctx context.Context, db *sql.DB, tables []string, id string) {',
+    '\tfor _, t := range tables {',
+    '\t\tdb.ExecContext(ctx, "DELETE FROM "+t+" WHERE id = $1", id)',
+    '\t}',
+    '}',
+  ];
+  const file = (...fns: string[][]) =>
+    ['package data', '', 'import (', '\t"context"', '\t"database/sql"', ')', '', ...fns.flatMap((f) => [...f, ''])].join('\n');
+  const purgeFindings = async (source: string) => {
+    const findings = await runLoopQueriesSlice([{ path: 'data/scope.go', content: source }], undefined, 'postgresql');
+    const purgeLine = source.split('\n').findIndex((l) => l.includes('db.ExecContext')) + 1;
+    return findings.filter((f) => f.line === purgeLine).length;
+  };
+
+  it('another function binding `db` to a map, before or after, does not hide the database', async () => {
+    expect(await purgeFindings(file(cache, purge))).toBe(1);
+    expect(await purgeFindings(file(purge, cache))).toBe(1);
+  });
+});

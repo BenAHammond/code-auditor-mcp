@@ -33,6 +33,7 @@ import {
   buildGoImportMap,
   classifyGoRootIdentifier,
   classifyGoSelector,
+  goEnclosingScope,
   isGoNonDbStdlibRoot,
   type GoResolutionEnv,
 } from '../../languages/go/goResolution.js';
@@ -623,7 +624,8 @@ function goHandleVerdictForCall(
   node: ASTNode,
   scan: DataAccessScanContext,
 ): HandleVerdict | null {
-  const { adapter, sourceCode, config, goEnv } = scan;
+  const { adapter, sourceCode, config } = scan;
+  const goEnv = goEnvAt(node, scan);
   if (!goEnv) return null;
   if (!isFunctionCall(node, adapter)) return null;
 
@@ -660,6 +662,12 @@ function goHandleVerdictForCall(
       resolution: { dialect: 'go', env: goEnv },
     },
   );
+}
+
+/** The file's Go resolution environment as seen from a node: names resolve in
+ *  the function it sits in first. */
+function goEnvAt(node: ASTNode, scan: DataAccessScanContext): GoResolutionEnv | undefined {
+  return scan.goEnv && { ...scan.goEnv, scope: goEnclosingScope(node, scan.adapter) };
 }
 
 /** Walk parents until an enclosing call/new expression, or null. */
@@ -3528,7 +3536,7 @@ function isMemberShapeCall(node: ASTNode, scan: DataAccessScanContext): boolean 
   const sqlArg = adapter.name === 'go'
     ? extractGoStaticSql(node, adapter, sourceCode, goEnv)
     : extractStaticSql(node, adapter, sourceCode);
-  if (adapter.name === 'go') return !goRootRejected(root, getMemberExpressionReceiver(callee, adapter, sourceCode) ?? root, goEnv, sqlArg);
+  if (adapter.name === 'go') return !goRootRejected(root, getMemberExpressionReceiver(callee, adapter, sourceCode) ?? root, goEnvAt(node, scan), sqlArg);
   if (sqlArg === null) {
     return !!handleEnv && isDbShapedRoot(root, handleEnv, { thisField: receiverIsThisRooted(callee, adapter) });
   }
@@ -3649,13 +3657,14 @@ function handleCallSiteIdentity(node: ASTNode, scan: DataAccessScanContext): Han
     if (root === null) return NULL_HANDLE_IDENTITY;
     const sqlArg = extractGoStaticSql(node, adapter, sourceCode, scan.goEnv);
     const receiver = getMemberExpressionReceiver(callee, adapter, sourceCode) ?? root;
-    if (goRootRejected(root, receiver, scan.goEnv, sqlArg)) return NULL_HANDLE_IDENTITY;
+    if (goRootRejected(root, receiver, goEnvAt(node, scan), sqlArg)) return NULL_HANDLE_IDENTITY;
     return {
       calleeType: 'member', name: null, root, receiver, method, thisField: false,
       thisHeritage: null,
       sqlArg,
       siteReceiver: getMemberExpressionReceiver(callee, adapter, sourceCode),
-      scope: 0,
+      // The function the call sits in: its names resolve there first.
+      scope: goEnclosingScope(node, adapter) ?? 0,
     };
   }
 

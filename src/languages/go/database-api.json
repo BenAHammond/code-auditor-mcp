@@ -1,27 +1,32 @@
 {
   "database/sql": {
     "handleTypes": ["DB", "Tx", "Conn", "Stmt"],
-    "resultMethods": ["Query", "QueryContext", "QueryRow", "QueryRowContext", "Exec", "ExecContext"],
+    "handleFunctions": ["Open", "OpenDB"],
+    "handleMethods": ["Begin", "BeginTx", "Conn", "Prepare", "PrepareContext"],
     "statementMethods": ["Query", "QueryContext", "QueryRow", "QueryRowContext", "Exec", "ExecContext", "Prepare", "PrepareContext", "Begin", "BeginTx", "Commit", "Rollback", "Ping", "PingContext", "Conn"]
   },
   "github.com/jackc/pgx/v5": {
     "handleTypes": ["Conn", "Tx"],
-    "resultMethods": ["Query", "QueryRow", "Exec", "SendBatch"],
+    "handleFunctions": ["Connect", "ConnectConfig"],
+    "handleMethods": ["Begin", "BeginTx"],
     "statementMethods": ["Query", "QueryRow", "Exec", "SendBatch", "Begin", "BeginTx", "Commit", "Rollback", "CopyFrom", "Prepare", "Ping"]
   },
   "github.com/jackc/pgx/v5/pgxpool": {
     "handleTypes": ["Pool", "Conn", "Tx"],
-    "resultMethods": ["Query", "QueryRow", "Exec", "SendBatch"],
+    "handleFunctions": ["New", "NewWithConfig"],
+    "handleMethods": ["Begin", "BeginTx", "Acquire"],
     "statementMethods": ["Query", "QueryRow", "Exec", "SendBatch", "Begin", "BeginTx", "CopyFrom", "Ping", "Acquire", "AcquireFunc"]
   },
   "github.com/jackc/pgx/v4": {
     "handleTypes": ["Conn", "Tx"],
-    "resultMethods": ["Query", "QueryRow", "Exec", "SendBatch"],
+    "handleFunctions": ["Connect", "ConnectConfig"],
+    "handleMethods": ["Begin", "BeginTx"],
     "statementMethods": ["Query", "QueryRow", "Exec", "SendBatch", "Begin", "BeginTx", "BeginFunc", "BeginTxFunc", "Commit", "Rollback", "CopyFrom", "Prepare", "Ping"]
   },
   "github.com/jackc/pgx/v4/pgxpool": {
     "handleTypes": ["Pool", "Conn", "Tx"],
-    "resultMethods": ["Query", "QueryRow", "Exec", "SendBatch"],
+    "handleFunctions": ["Connect", "ConnectConfig"],
+    "handleMethods": ["Begin", "BeginTx", "Acquire"],
     "statementMethods": ["Query", "QueryRow", "Exec", "SendBatch", "Begin", "BeginTx", "BeginFunc", "BeginTxFunc", "CopyFrom", "Ping", "Acquire", "AcquireFunc"]
   }
 }

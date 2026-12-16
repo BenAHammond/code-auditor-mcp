@@ -19,16 +19,16 @@ function goDoc(pkg: string): string | null {
   }
 }
 
-const api = databaseApi as Record<string, { handleTypes: string[]; resultMethods: string[]; statementMethods: string[] }>;
+const api = databaseApi as Record<string, { handleTypes: string[]; handleFunctions: string[]; handleMethods: string[]; statementMethods: string[] }>;
 
 describe('database-api.json matches each package\'s declarations', () => {
   for (const [pkg, surface] of Object.entries(api)) {
     const doc = goDoc(pkg);
-    it.skipIf(doc === null)(`${pkg}: every listed type and method is declared`, () => {
+    it.skipIf(doc === null)(`${pkg}: every listed type, function and method is declared`, () => {
       const declaredTypes = new Set([...doc!.matchAll(/^type (\w+)\b/gm)].map((m) => m[1]));
       const declaredMethods = new Set([...doc!.matchAll(/^func (?:\([^)]*\) )?(\w+)\(/gm)].map((m) => m[1]));
       expect(surface.handleTypes.filter((t) => !declaredTypes.has(t))).toEqual([]);
-      const methods = [...surface.resultMethods, ...surface.statementMethods];
+      const methods = [...surface.handleFunctions, ...surface.handleMethods, ...surface.statementMethods];
       expect(methods.filter((m) => !declaredMethods.has(m))).toEqual([]);
     });
   }

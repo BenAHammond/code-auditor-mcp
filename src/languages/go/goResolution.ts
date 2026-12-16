@@ -59,9 +59,12 @@ interface GoDbApi {
    *  Every other type of the package is a value (`Rows`, `NullTime`,
    *  `DBStats`): its methods read a result or a field, never a database. */
   readonly handleTypes: ReadonlySet<string>;
-  /** Handle methods whose value is a result, not another handle
-   *  (`rows, err := db.QueryContext(…)`). */
-  readonly resultMethods: ReadonlySet<string>;
+  /** Handle methods whose value is another handle (`tx, err := db.BeginTx(…)`);
+   *  every other method's value is a result or a plain value
+   *  (`rows, err := db.QueryContext(…)`, `db.Stats()`). */
+  readonly handleMethods: ReadonlySet<string>;
+  /** Package functions that return a handle (`sql.Open`, `pgxpool.New`). */
+  readonly handleFunctions: ReadonlySet<string>;
   /** Handle methods that send a statement or make a round trip; any other
    *  method (`db.Stats()`, `sql.OpenDB(…)`) issues none. */
   readonly statementMethods: ReadonlySet<string>;
@@ -76,7 +79,7 @@ interface GoDbApi {
 const GO_DB_API: ReadonlyMap<string, GoDbApi> = new Map(
   Object.entries(databaseApi as Record<string, Record<keyof GoDbApi, string[]>>).map(([pkg, api]) => [
     pkg,
-    { handleTypes: new Set(api.handleTypes), resultMethods: new Set(api.resultMethods), statementMethods: new Set(api.statementMethods) },
+    { handleTypes: new Set(api.handleTypes), handleMethods: new Set(api.handleMethods), handleFunctions: new Set(api.handleFunctions), statementMethods: new Set(api.statementMethods) },
   ]),
 );
 
@@ -176,6 +179,9 @@ export interface GoBinding {
   returnTypeText?: string;
   /** Initializer / value expression (variable / field), serializable. */
   value?: GoValueDescriptor;
+  /** The start offset of the function that declares it, for a parameter or
+   *  local; absent at package level. Its values resolve in that function. */
+  scope?: number;
 }
 
 /**
@@ -222,6 +228,32 @@ export interface GoResolutionEnv {
   sourceCode?: string;
   /** Package-scope declarations from *other* files in the same Go package. */
   packageBindings?: ReadonlyMap<string, GoBinding>;
+  /** The start offset of the function a name is used in: its parameters and
+   *  locals are looked up before the file's first binding of that name. */
+  scope?: number;
+}
+
+/** The node types that open a Go function scope. */
+const GO_SCOPE_NODES: ReadonlySet<string> = new Set(['function_declaration', 'method_declaration', 'func_literal']);
+
+/** The key a function-local binding is stored under (`rows@1234`). */
+export function goScopedKey(name: string, scope: number): string {
+  return `${name}@${scope}`;
+}
+
+/**
+ * The start offset of the innermost function enclosing a node — the scope its
+ * names resolve in.
+ *
+ * @param node Any node in a Go file.
+ * @param adapter The Go adapter, for parent links.
+ * @returns The enclosing function's start offset, or undefined at package level.
+ */
+export function goEnclosingScope(node: ASTNode, adapter: LanguageAdapter): number | undefined {
+  for (let cur: ASTNode | null = adapter.getParent(node); cur; cur = adapter.getParent(cur)) {
+    if (GO_SCOPE_NODES.has(adapter.getNodeType(cur))) return cur.range[0];
+  }
+  return undefined;
 }
 
 // ── Import resolution ────────────────────────────────────────────────────────
@@ -337,34 +369,41 @@ export function buildGoBindingEnv(
     if (!bindings.has(pkgName)) bindings.set(pkgName, { kind: 'import', source });
   }
 
-  const rawWalk = (node: ASTNode, visit: (raw: RawNode) => void): void => {
-    visit(getRawNode(node));
-    for (const child of adapter.getChildren(node)) rawWalk(child, visit);
+  // A function's parameters and locals are keyed by the function too, so two
+  // functions binding the same name (`rows`) each resolve their own; the plain
+  // name keeps the file's first binding for a use with no scope of its own.
+  const bindLocal = (name: string, binding: GoBinding, scope: number | undefined): void => {
+    if (scope !== undefined) {
+      const key = goScopedKey(name, scope);
+      if (!bindings.has(key)) bindings.set(key, { ...binding, scope });
+    }
+    if (!bindings.has(name)) bindings.set(name, binding);
+  };
+  const rawWalk = (node: ASTNode, scope: number | undefined, visit: (raw: RawNode, scope: number | undefined) => void): void => {
+    const raw = getRawNode(node);
+    const inner = GO_SCOPE_NODES.has(raw.type) ? raw.startIndex : scope;
+    visit(raw, inner);
+    for (const child of adapter.getChildren(node)) rawWalk(child, inner, visit);
   };
 
-  rawWalk(ast.root, (raw) => {
+  rawWalk(ast.root, undefined, (raw, scope) => {
     switch (raw.type) {
       case 'parameter_declaration': {
         const nameNode = raw.childForFieldName('name');
         const typeNode = raw.childForFieldName('type');
-        if (nameNode && !bindings.has(nameNode.text)) {
-          bindings.set(nameNode.text, {
-            kind: 'parameter',
-            typeText: typeNode?.text,
-          });
-        }
+        if (nameNode) bindLocal(nameNode.text, { kind: 'parameter', typeText: typeNode?.text }, scope);
         break;
       }
       case 'var_spec': {
         const nameNode = raw.childForFieldName('name');
         const typeNode = raw.childForFieldName('type');
         const valueNode = raw.childForFieldName('value');
-        if (nameNode && !bindings.has(nameNode.text)) {
-          bindings.set(nameNode.text, {
+        if (nameNode) {
+          bindLocal(nameNode.text, {
             kind: 'variable',
             typeText: typeNode?.text,
             value: valueNode ? describeGoValue(valueNode) : undefined,
-          });
+          }, scope);
         }
         break;
       }
@@ -374,11 +413,8 @@ export function buildGoBindingEnv(
         const rightExprs = right?.namedChildren ?? [];
         const singleRight = rightExprs.length === 1 ? rightExprs[0] : null;
         for (const id of left?.namedChildren ?? []) {
-          if (id.type !== 'identifier' || bindings.has(id.text)) continue;
-          bindings.set(id.text, {
-            kind: 'variable',
-            value: singleRight ? describeGoValue(singleRight) : undefined,
-          });
+          if (id.type !== 'identifier') continue;
+          bindLocal(id.text, { kind: 'variable', value: singleRight ? describeGoValue(singleRight) : undefined }, scope);
         }
         break;
       }
@@ -412,12 +448,7 @@ export function buildGoBindingEnv(
         // `stripSqlQuotes` (raw strings are literal, interpreted strings un-escape).
         const nameNode = raw.childForFieldName('name');
         const valueNode = raw.childForFieldName('value');
-        if (nameNode && !bindings.has(nameNode.text)) {
-          bindings.set(nameNode.text, {
-            kind: 'const',
-            value: valueNode ? describeGoValue(valueNode) : undefined,
-          });
-        }
+        if (nameNode) bindLocal(nameNode.text, { kind: 'const', value: valueNode ? describeGoValue(valueNode) : undefined }, scope);
         break;
       }
       case 'function_declaration':
@@ -626,7 +657,7 @@ function firstReturnType(resultText: string): string {
  * @returns True only for a non-DB standard-library package import.
  */
 export function isGoNonDbStdlibRoot(name: string, env: GoResolutionEnv): boolean {
-  const binding = env.bindings.get(name) ?? env.packageBindings?.get(name);
+  const binding = goLookup(name, env);
   if (binding?.kind !== 'import') return false;
   const source = binding.source ?? '';
   return GO_STDLIB_PACKAGES.has(source) && !GO_DB_PACKAGES.has(source);
@@ -675,9 +706,20 @@ function walkGoFields(
   return current;
 }
 
+/** Is a name provenanced as a DB handle where it is used? A function-local
+ *  binding answers for itself; otherwise the file's (or package's) name does. */
+function goProvenanced(name: string, env: GoResolutionEnv): boolean {
+  if (env.scope !== undefined) {
+    const key = goScopedKey(name, env.scope);
+    if (env.bindings.has(key)) return env.provenance.has(key);
+  }
+  return env.provenance.has(name);
+}
+
 /** A name's binding in the file, else in a sibling file of its package. */
 function goLookup(key: string, env: GoResolutionEnv): GoBinding | undefined {
-  return env.bindings.get(key) ?? env.packageBindings?.get(key);
+  const scoped = env.scope !== undefined ? env.bindings.get(goScopedKey(key, env.scope)) : undefined;
+  return scoped ?? env.bindings.get(key) ?? env.packageBindings?.get(key);
 }
 
 /** A typed value binding's declared type (parameter, variable or field). */
@@ -717,24 +759,32 @@ export function classifyGoSelector(root: string, members: readonly string[], env
  * @param root The chain's base identifier.
  * @param members The field names after it, the method excluded.
  * @param env The resolution environment (file + package bindings).
+ * @param depth The recursion guard, for values assigned from other values.
  * @returns The import path, or null when the chain's package cannot be read.
  */
-export function goReceiverPackage(root: string, members: readonly string[], env: GoResolutionEnv): string | null {
+export function goReceiverPackage(root: string, members: readonly string[], env: GoResolutionEnv, depth = 0): string | null {
   const binding = goLookup(root, env);
   if (binding?.kind === 'import') return members.length === 0 ? binding.source ?? null : null;
   const rootType = declaredTypeOf(binding);
-  if (!rootType) return members.length === 0 ? constructorPackage(binding, env) : null;
+  if (!rootType) return members.length === 0 && depth < 8 ? callValuePackage(binding, env, depth) : null;
   const last = walkGoFields(rootType, members, env);
   if (last === 'unseen') return null;
   return last.source ?? typePackage(last.typeText, env);
 }
 
-/** The package of a value built by a package function (`db := sql.Open(…)`). */
-function constructorPackage(binding: GoBinding | undefined, env: GoResolutionEnv): string | null {
+/**
+ * The package of a value assigned from a call: a package function's
+ * (`db := sql.Open(…)`), or the receiver's for a method (`tx := r.db.BeginTx(…)`
+ * is database/sql's, as `r.db` is).
+ */
+function callValuePackage(binding: GoBinding | undefined, env: GoResolutionEnv, depth: number): string | null {
   const fn = binding?.kind === 'variable' && binding.value?.type === 'call_expression' ? binding.value.function : null;
-  const pkgName = fn?.type === 'selector_expression' && fn.operand?.type === 'identifier' ? fn.operand.text : null;
-  const pkg = pkgName ? goLookup(pkgName, env) : undefined;
-  return pkg?.kind === 'import' ? pkg.source ?? null : null;
+  const receiver = fn?.type === 'selector_expression' ? fn.operand?.text : undefined;
+  if (!receiver) return null;
+  // The value resolves where the binding was declared.
+  const at = binding?.scope !== undefined ? { ...env, scope: binding.scope } : env;
+  const [root, ...members] = receiver.split('.');
+  return goReceiverPackage(root, members, at, depth + 1);
 }
 
 /** The import path of a qualified type text's package (`*sql.DB` → `database/sql`). */
@@ -744,19 +794,27 @@ function typePackage(typeText: string, env: GoResolutionEnv): string | null {
 }
 
 /**
- * Is a call's value a query result rather than another handle? True when the
- * receiver's package API lists the method as returning one (`QueryContext` →
- * `*sql.Rows`).
+ * The disposition of a call's value on a receiver chain (`r.db.BeginTx(…)`,
+ * `db.QueryContext(…)`, `sql.Open(…)`). A known package's API decides: a
+ * handle method's or constructor's value is a handle, any other call's is not. For an unlisted package, a value
+ * derived from a handle stays a handle.
  *
  * @param receiver The call's receiver text (`r.db`, `db`).
  * @param method The called method.
  * @param env The resolution environment.
- * @returns True only when the package API says the value is a result.
+ * @param depth The recursion guard.
+ * @returns The value's disposition, or null when the receiver is not a proven handle.
  */
-function returnsQueryResult(receiver: string, method: string, env: GoResolutionEnv): boolean {
+function callValueDisposition(receiver: string, method: string, env: GoResolutionEnv, depth: number): GoRootDisposition | null {
   const [root, ...members] = receiver.split('.');
-  const pkg = goReceiverPackage(root, members, env);
-  return pkg !== null && (GO_DB_API.get(pkg)?.resultMethods.has(method) ?? false);
+  const chain = members.length > 0 ? classifyGoSelector(root, members, env) : null;
+  const receiverIs = chain ?? (goProvenanced(root, env) ? 'handle' : classifyGoRootIdentifier(root, env, depth + 1));
+  if (receiverIs !== 'handle') return null;
+  const api = GO_DB_API.get(goReceiverPackage(root, members, env) ?? '');
+  if (!api) return 'handle';
+  // On a package name the call is a package function (`sql.Open`).
+  const packageFunction = members.length === 0 && goLookup(root, env)?.kind === 'import';
+  return (packageFunction ? api.handleFunctions : api.handleMethods).has(method) ? 'handle' : 'not-handle';
 }
 
 /** The type name of a qualified type text (`*sql.Rows` → `Rows`), or undefined. */
@@ -785,10 +843,10 @@ export function classifyGoRootIdentifier(
   depth = 0,
 ): GoRootDisposition {
   if (!name) return 'unproven';
-  if (env.provenance.has(name)) return 'handle';
+  if (goProvenanced(name, env)) return 'handle';
   if (depth > 8) return 'unproven';
 
-  const binding = env.bindings.get(name) ?? env.packageBindings?.get(name);
+  const binding = goLookup(name, env);
   if (!binding) return 'not-handle'; // ambient global → not-handle
 
   switch (binding.kind) {
@@ -885,8 +943,8 @@ function classifyGoValue(
     const fnNode = raw.function;
     if (fnNode?.type === 'identifier') {
       const name = fnNode.text;
-      if (env.provenance.has(name)) return 'handle';
-      const b = env.bindings.get(name) ?? env.packageBindings?.get(name);
+      if (goProvenanced(name, env)) return 'handle';
+      const b = goLookup(name, env);
       if (b && (b.kind === 'function' || b.kind === 'method') && b.returnTypeText) {
         return classifyGoTypeText(firstReturnType(b.returnTypeText), env, depth + 1);
       }
@@ -896,10 +954,12 @@ function classifyGoValue(
       const operand = fnNode.operand;
       const root = operand?.text ?? '';
       const method = fnNode.text.slice(root.length + 1);
-      // `rows, err := db.QueryContext(…)`: the value is the query's result.
-      if (root && returnsQueryResult(root, method, env)) return 'not-handle';
-      if (root && env.provenance.has(root)) return 'handle';
-      const b = env.bindings.get(root);
+      // `tx, err := r.db.BeginTx(…)` is a handle; `rows, err := db.QueryContext(…)`
+      // is the query's result.
+      const value = root ? callValueDisposition(root, method, env, depth) : null;
+      if (value) return value;
+      if (root && goProvenanced(root, env)) return 'handle';
+      const b = goLookup(root, env);
       if (b && b.kind === 'import') {
         const source = b.source ?? '';
         if (GO_DB_PACKAGES.has(source)) return 'handle';
@@ -988,7 +1048,7 @@ function unrecognizedPackageInValue(
   if (depth > 8) return null;
   if (raw.type === 'selector_expression') {
     if (raw.operand?.type === 'identifier') {
-      const b = env.bindings.get(raw.operand.text) ?? env.packageBindings?.get(raw.operand.text);
+      const b = goLookup(raw.operand.text, env);
       if (b?.kind === 'import') return b.source && !GO_DB_PACKAGES.has(b.source) ? b.source : null;
     }
     return null;
@@ -997,7 +1057,7 @@ function unrecognizedPackageInValue(
     const fn = raw.function;
     if (!fn) return null;
     if (fn.type === 'identifier') {
-      const b = env.bindings.get(fn.text) ?? env.packageBindings?.get(fn.text);
+      const b = goLookup(fn.text, env);
       if (b && (b.kind === 'function' || b.kind === 'method') && b.returnTypeText) {
         return unrecognizedPackageInType(firstReturnType(b.returnTypeText), env);
       }
@@ -1052,8 +1112,8 @@ function unrecognizedPackageOf(binding: GoBinding, env: GoResolutionEnv, depth =
  * @returns a human-readable reason the root stayed `unproven`.
  */
 export function describeGoUnprovenCause(root: string, env: GoResolutionEnv): string {
-  if (env.provenance.has(root)) return 'resolved to a DB handle (misclassified)';
-  const binding = env.bindings.get(root) ?? env.packageBindings?.get(root);
+  if (goProvenanced(root, env)) return 'resolved to a DB handle (misclassified)';
+  const binding = goLookup(root, env);
   if (!binding) return 'has no binding in the file scope chain';
 
   const pkg = unrecognizedPackageOf(binding, env);
@@ -1146,14 +1206,16 @@ export function classifyGoBindings(
     }
   }
 
-  for (const [name, binding] of bindings) {
+  for (const [key, binding] of bindings) {
+    // A local's value resolves in the function that declares it.
+    const at: GoResolutionEnv = binding.scope !== undefined ? { ...env, scope: binding.scope } : env;
     let disposition: GoRootDisposition = 'unproven';
-    if (binding.typeText) disposition = classifyGoTypeText(binding.typeText, env, 0);
-    else if (binding.value) disposition = classifyGoValue(binding.value, env, 0);
+    if (binding.typeText) disposition = classifyGoTypeText(binding.typeText, at, 0);
+    else if (binding.value) disposition = classifyGoValue(binding.value, at, 0);
 
     if (disposition === 'handle') {
-      prov.set(name, {
-        identifier: name,
+      prov.set(key, {
+        identifier: binding.scope !== undefined ? key.slice(0, key.lastIndexOf('@')) : key,
         reason: 'binding',
         source: binding.typeText
           ? `declared ${binding.typeText}`
