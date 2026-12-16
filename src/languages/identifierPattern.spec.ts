@@ -1,10 +1,11 @@
 /**
  * Which regular expressions prove a checked value is identifier text, safe to
- * splice into SQL (`if !re.MatchString(x) { return … }`).
+ * splice into SQL (Go `if !re.MatchString(x) { return … }`, TypeScript
+ * `if (!/^…$/.test(x)) throw …`).
  */
 
 import { describe, it, expect } from 'vitest';
-import { admitsOnlyIdentifierText } from './goSqlSafety.js';
+import { admitsOnlyIdentifierText } from './identifierPattern.js';
 
 describe('admitsOnlyIdentifierText', () => {
   it.each([
@@ -26,7 +27,13 @@ describe('admitsOnlyIdentifierText', () => {
     ['^[a-z]+', 'unanchored at the end'],
     ['^a,b$', 'a comma separates SQL items'],
     ['^\\s+$', 'whitespace'],
+    ['^(?m)[a-z]+$', 'an inline flag can make the anchors per line'],
   ])('rejects %s (%s)', (pattern) => {
     expect(admitsOnlyIdentifierText(pattern)).toBe(false);
+  });
+
+  it('rejects the multiline flag, which anchors per line', () => {
+    expect(admitsOnlyIdentifierText('^[a-z]+$', 'm')).toBe(false);
+    expect(admitsOnlyIdentifierText('^[a-z]+$', 'i')).toBe(true);
   });
 });

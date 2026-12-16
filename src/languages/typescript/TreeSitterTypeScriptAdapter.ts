@@ -38,6 +38,8 @@ import type {
   LoopShape,
 } from '../types.js';
 import { NOT_A_LOOP } from '../types.js';
+import { admitsOnlyIdentifierText } from '../identifierPattern.js';
+import { isFieldOnlyWrittenSafe } from './tsFieldWrites.js';
 
 // ---------------------------------------------------------------------------
 // Source code storage
@@ -2004,16 +2006,19 @@ class TsConstantResolution extends TsDynamicStringConstruction {
     return line;
   }
 
-  /** True when `ifRaw` is a validating-throw: its consequence throws, and its
-   *  condition is `!/regex/.test(x)` (or `regex.test(x) === false` /
-   *  `regex.test(x) !== true`) where `regex` is a literal and `x` is `idText`. */
+  /** True when `ifRaw` is a validating guard: its consequence leaves (it
+   *  throws, or ends in `return`), and its condition is `!re.test(x)` (or
+   *  `re.test(x) === false` / `re.test(x) !== true`) where `re` is a regex
+   *  literal, or a constant holding one, that admits only identifier text
+   *  (`admitsOnlyIdentifierText`), and `x` is `idText`. */
   protected isRegexWhitelistThrow(ifRaw: TreeSitterNode, idText: string): boolean {
     const consequence = (ifRaw as any).childForFieldName?.('consequence') as TreeSitterNode | null;
     if (!consequence) return false;
-    const throws = consequence.type === 'throw_statement'
-      || (consequence.type === 'statement_block'
-        && (consequence.namedChildren ?? []).some((c: TreeSitterNode) => c.type === 'throw_statement'));
-    if (!throws) return false;
+    const statements: TreeSitterNode[] = consequence.type === 'statement_block'
+      ? (consequence.namedChildren ?? []).filter((c: TreeSitterNode) => c.type !== 'comment')
+      : [consequence];
+    const leaves = statements.some((c) => c.type === 'throw_statement') || statements.at(-1)?.type === 'return_statement';
+    if (!leaves) return false;
 
     let cond = (ifRaw as any).childForFieldName?.('condition') as TreeSitterNode | null;
     if (!cond) return false;
@@ -2046,10 +2051,33 @@ class TsConstantResolution extends TsDynamicStringConstruction {
     if (!fn || fn.type !== 'member_expression') return false;
     const prop = (fn as any).childForFieldName?.('property') as TreeSitterNode | null;
     const obj = (fn as any).childForFieldName?.('object') as TreeSitterNode | null;
-    if (!prop || !obj || prop.text !== 'test' || obj.type !== 'regex') return false;
+    if (!prop || !obj || prop.text !== 'test') return false;
+    const regex = obj.type === 'regex' ? obj : this.constantRegex(obj);
+    if (!regex) return false;
+    const pattern = (regex as any).childForFieldName?.('pattern')?.text ?? '';
+    const flags = (regex as any).childForFieldName?.('flags')?.text ?? '';
+    if (!admitsOnlyIdentifierText(pattern, flags)) return false;
     const args = (testCall as any).childForFieldName?.('arguments') as TreeSitterNode | null;
     const first = args?.namedChildren?.[0] ?? null;
     return first != null && first.type === 'identifier' && first.text === idText;
+  }
+
+  /** The regex literal a `const` name holds (`const NAME = /^…$/`), declared
+   *  at the top level of the file. Null for anything else. */
+  private constantRegex(name: TreeSitterNode): TreeSitterNode | null {
+    if (name.type !== 'identifier') return null;
+    let root: TreeSitterNode = name;
+    while (root.parent) root = root.parent;
+    for (const stmt of root.namedChildren ?? []) {
+      const decl = stmt.type === 'export_statement' ? (stmt as any).childForFieldName?.('declaration') : stmt;
+      if (decl?.type !== 'lexical_declaration' || !decl.text.startsWith('const')) continue;
+      for (const d of decl.namedChildren ?? []) {
+        if (d.type !== 'variable_declarator' || d.childForFieldName?.('name')?.text !== name.text) continue;
+        const value = d.childForFieldName?.('value');
+        return value?.type === 'regex' ? value : null;
+      }
+    }
+    return null;
   }
 
   /** True when the identifier names the enclosing function's parameter AND a
@@ -2293,7 +2321,10 @@ class TsSafetyAnalysis extends TsConstantResolution {
       case 'member_expression':
         // A class field (`this.X`) that a whitelist guard has validated before
         // this use is safe; anything else stays conservatively flagged.
-        return this.isGuardValidatedMember(node, ctx.ast);
+        return this.isGuardValidatedMember(node, ctx.ast) || isFieldOnlyWrittenSafe(raw, {
+          isSafe: (value) => this.isSafeExpression(this.wrapRaw(value), { ...ctx, paramMap: new Map() }),
+          checks: (statement, name) => statement.type === 'if_statement' && this.isRegexWhitelistThrow(statement, name),
+        });
       // object/class literals, await/async, etc. — a value we cannot prove safe.
       // Conservative: stay flagged.
       default:
@@ -2320,7 +2351,9 @@ class TsSafetyAnalysis extends TsConstantResolution {
       case 'as_expression':
       case 'type_assertion':
       case 'satisfies_expression':
-      case 'non_null_expression': {
+      case 'non_null_expression':
+      // `await f()` settles to what `f()` resolves to: an async helper's return.
+      case 'await_expression': {
         const inner = (raw as any).namedChild?.(0) as TreeSitterNode | null;
         return this.isSafeExpression(this.wrapRaw(inner), ctx);
       }

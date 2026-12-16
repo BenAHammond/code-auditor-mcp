@@ -228,3 +228,86 @@ describe('isSafeDynamicPart — the deleted substring short-circuit must not cle
     expect(await inj(code)).toBeGreaterThanOrEqual(1);
   });
 });
+
+describe('values the code itself controls', () => {
+  const RELATIONS = `const PROD = 'prod.orders'; const RAW = 'raw.orders';\nasync function probe() { return true; }\n`;
+
+  it('an async helper whose every return is a constant', async () => {
+    const code = `${HANDLE}${RELATIONS}async function relation() { return (await probe()) ? PROD : RAW; }
+export async function q(id: string) {
+  const rel = await relation();
+  return connection.execute('SELECT a FROM ' + rel + ' WHERE id = ?', [id]);
+}
+`;
+    expect(await inj(code)).toBe(0);
+  });
+
+  it('a parameter checked against an identifier-only pattern', async () => {
+    const code = `${HANDLE}const STAGE = /^[A-Za-z_][A-Za-z0-9_]*$/;
+export function drop(stage: string) {
+  if (!STAGE.test(stage)) throw new Error('bad stage');
+  return connection.execute('DROP STAGE ' + stage);
+}
+`;
+    expect(await inj(code)).toBe(0);
+  });
+
+  it('a private field checked in the constructor, as a parameter property', async () => {
+    const code = `${HANDLE}export class Store {
+  constructor(private stage: string) { if (!/^[A-Z_]+$/.test(stage)) throw new Error('bad stage'); }
+  ensure() { return connection.execute('CREATE STAGE IF NOT EXISTS ' + this.stage); }
+}
+`;
+    expect(await inj(code)).toBe(0);
+  });
+
+  it('a private field assigned from a checked parameter', async () => {
+    const code = `${HANDLE}export class Store {
+  private stage: string;
+  constructor(stage: string) { if (!/^[A-Z_]+$/.test(stage)) throw new Error('bad stage'); this.stage = stage; }
+  ensure() { return connection.execute('CREATE STAGE IF NOT EXISTS ' + this.stage); }
+}
+`;
+    expect(await inj(code)).toBe(0);
+  });
+});
+
+describe('checks that do not settle a value', () => {
+  it('a pattern that admits any text', async () => {
+    const code = `${HANDLE}export function drop(stage: string) {
+  if (!/^.+$/.test(stage)) throw new Error('bad stage');
+  return connection.execute('DROP STAGE ' + stage);
+}
+`;
+    expect(await inj(code)).toBeGreaterThanOrEqual(1);
+  });
+
+  it('a multiline pattern, anchored per line', async () => {
+    const code = `${HANDLE}export function drop(stage: string) {
+  if (!/^[a-z]+$/m.test(stage)) throw new Error('bad stage');
+  return connection.execute('DROP STAGE ' + stage);
+}
+`;
+    expect(await inj(code)).toBeGreaterThanOrEqual(1);
+  });
+
+  it('a checked field another method sets unchecked', async () => {
+    const code = `${HANDLE}export class Store {
+  constructor(private stage: string) { if (!/^[A-Z_]+$/.test(stage)) throw new Error('bad stage'); }
+  rename(stage: string) { this.stage = stage; }
+  ensure() { return connection.execute('CREATE STAGE IF NOT EXISTS ' + this.stage); }
+}
+`;
+    expect(await inj(code)).toBeGreaterThanOrEqual(1);
+  });
+
+  it('a public field anyone can set', async () => {
+    const code = `${HANDLE}export class Store {
+  stage: string;
+  constructor(stage: string) { if (!/^[A-Z_]+$/.test(stage)) throw new Error('bad stage'); this.stage = stage; }
+  ensure() { return connection.execute('CREATE STAGE IF NOT EXISTS ' + this.stage); }
+}
+`;
+    expect(await inj(code)).toBeGreaterThanOrEqual(1);
+  });
+});

@@ -21,6 +21,8 @@ export interface GoSyntaxNode {
   childForFieldName(name: string): GoSyntaxNode | null;
 }
 
+import { admitsOnlyIdentifierText } from '../identifierPattern.js';
+
 const STRING_LITERALS = new Set(['interpreted_string_literal', 'raw_string_literal']);
 const NUMBER_LITERALS = new Set(['int_literal', 'float_literal', 'imaginary_literal', 'rune_literal']);
 
@@ -580,53 +582,6 @@ function compiledPattern(re: GoSyntaxNode | null): string | null {
   if (call.type !== 'call_expression' || !/^regexp\.(?:MustCompile|Compile)$/.test(calleeText(call))) return null;
   const arg = callArguments(call)[0];
   return arg && isGoStringLiteral(arg) ? literalText(arg) : null;
-}
-
-/**
- * Does an anchored pattern (`^…$`) admit only identifier text: letters,
- * digits, `_`, `$` and `.`, in classes, groups and alternations inside a
- * group, with quantifiers? A quote, a separator, whitespace, an unescaped `.`
- * (any character), a negated class or a top-level `|` (which leaves a side
- * unanchored) could let SQL through, so any of them fails it.
- *
- * @param pattern The regular expression's source.
- * @returns True only for an anchored, identifier-only pattern.
- */
-export function admitsOnlyIdentifierText(pattern: string): boolean {
-  if (!pattern.startsWith('^') || !pattern.endsWith('$') || pattern.endsWith('\\$')) return false;
-  const body = pattern.slice(1, -1);
-  const word = /[A-Za-z0-9_$]/;
-  const escapes = new Set(['d', 'w', '.', '$', '_', '-']);
-  let quantifier = false;
-  let depth = 0;
-  for (let i = 0; i < body.length; i++) {
-    const ch = body[i];
-    if (ch === '(') depth++;
-    else if (ch === ')') depth--;
-    // `^a|b$` anchors each side only: a top-level alternation is unanchored.
-    if (ch === '|' && depth === 0) return false;
-    if (ch === '\\') {
-      if (!escapes.has(body[++i] ?? '')) return false;
-    } else if (ch === '[') {
-      if (body[i + 1] === '^') return false;
-      for (i++; i < body.length && body[i] !== ']'; i++) {
-        const c = body[i];
-        if (c === '\\') {
-          if (!escapes.has(body[++i] ?? '')) return false;
-        } else if (!word.test(c) && c !== '.' && c !== '-') return false;
-      }
-      if (body[i] !== ']') return false;
-    } else if (ch === '{') {
-      quantifier = true;
-    } else if (ch === '}') {
-      quantifier = false;
-    } else if (ch === ',' || /\d/.test(ch)) {
-      if (ch === ',' && !quantifier) return false;
-    } else if (!word.test(ch) && !'()|*+?:'.includes(ch)) {
-      return false;
-    }
-  }
-  return true;
 }
 
 /**
