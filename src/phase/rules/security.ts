@@ -34,16 +34,20 @@ const SECURITY_NEEDS = declareNeeds({
 });
 type SecurityNeeds = typeof SECURITY_NEEDS;
 
+/**
+ * A database URL with an authority — `postgres://user:pw@host/db`,
+ * `mongodb+srv://cluster0.example.net` — in any of the schemes' standard
+ * spellings. A bare scheme (`"postgres://"`, used to rewrite a configured
+ * URL's prefix) names no host and holds no credential, so it is not one.
+ */
+const DATABASE_URL = /\b(?:mongodb(?:\+srv)?|postgres(?:ql)?|mysql):\/\/[^\s"'`/]+/i;
+
+/** ADO.NET-style connection strings, which name their server and database. */
+const KEYED_CONNECTION = [/Server=.*;Database=/i, /Data Source=.*;Initial Catalog=/i];
+
 /** Re-homes `isConnectionString` from UniversalDataAccessAnalyzer. */
 function isConnectionString(text: string): boolean {
-  const patterns = [
-    /mongodb:\/\//i,
-    /postgres:\/\//i,
-    /mysql:\/\//i,
-    /Server=.*;Database=/i,
-    /Data Source=.*;Initial Catalog=/i,
-  ];
-  return patterns.some((pattern) => pattern.test(text));
+  return DATABASE_URL.test(text) || KEYED_CONNECTION.some((pattern) => pattern.test(text));
 }
 
 /** Re-homes `checkGeneralPatterns`: flag connection-string literals, keying the

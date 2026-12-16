@@ -1077,24 +1077,27 @@ export interface MineCallRow {
 const COMPANION_DEPTH = 3;
 
 /**
- * The calls each function makes for the purposes of a usage pair: its direct
- * calls, plus those of the functions it calls that are declared in its own
- * directory (a Go package spans files; a TS helper sits beside its caller), up
- * to {@link COMPANION_DEPTH} levels down. A caller that hands the companion
- * work to `finish(tx)`, which calls `Commit`, has made the pair. Mining
- * (confidence) and the rule (the finding) both read these sets, so they agree.
+ * The calls a function makes for the purposes of a usage pair with a given
+ * antecedent: its direct calls, plus those of the functions it calls that are
+ * declared in its own directory (a Go package spans files; a TS helper sits
+ * beside its caller), up to {@link COMPANION_DEPTH} levels down — except
+ * through the antecedent itself. A caller that hands `Commit` to `finish(tx)`
+ * has made the `Begin`/`Commit` pair; every caller of `writeJSON` reaching
+ * `w.WriteHeader` *inside* `writeJSON` is not a convention its callers follow.
+ * Mining (confidence) and the rule (the finding) both read this, so they agree.
  *
  * @param funcs - The functions, by id, name and file.
  * @param direct - Each function's direct callee names, by id.
- * @returns Each function's effective callee names, by id.
+ * @returns `(id, antecedent)` → the callee names that function makes.
  */
-export function companionCallSets(
+export function companionCalls(
   funcs: ReadonlyArray<{ id: number; name: string; file_path: string }>,
   direct: ReadonlyMap<number, ReadonlySet<string>>,
-): Map<number, Set<string>> {
+): (id: number, antecedent: string) => ReadonlySet<string> {
   const fileOf = new Map<number, string>();
   const byDirName = new Map<string, number[]>();
-  const keyOf = (file: string, name: string): string => `${path.dirname(file)}\0${name.split('.').pop()}`;
+  const last = (name: string): string => name.split('.').pop() ?? name;
+  const keyOf = (file: string, name: string): string => `${path.dirname(file)}\0${last(name)}`;
   for (const f of funcs) {
     fileOf.set(f.id, f.file_path);
     const key = keyOf(f.file_path, f.name);
@@ -1102,32 +1105,50 @@ export function companionCallSets(
     if (ids) ids.push(f.id);
     else byDirName.set(key, [f.id]);
   }
-  let level = new Map<number, Set<string>>();
-  for (const [id, calls] of direct) level.set(id, new Set(calls));
-  for (let depth = 0; depth < COMPANION_DEPTH; depth++) {
+  // Each helper's own reach, COMPANION_DEPTH - 1 levels below a caller.
+  let reach = new Map<number, Set<string>>();
+  for (const [id, calls] of direct) reach.set(id, new Set(calls));
+  for (let depth = 1; depth < COMPANION_DEPTH; depth++) {
     const next = new Map<number, Set<string>>();
     for (const [id, calls] of direct) {
-      const file = fileOf.get(id);
       const out = new Set(calls);
+      const file = fileOf.get(id);
       if (file !== undefined) {
         for (const callee of calls) {
-          for (const helper of byDirName.get(keyOf(file, callee)) ?? []) {
-            if (helper === id) continue;
-            for (const c of level.get(helper) ?? []) out.add(c);
+          for (const h of byDirName.get(keyOf(file, callee)) ?? []) {
+            if (h !== id) for (const c of reach.get(h) ?? []) out.add(c);
           }
         }
       }
       next.set(id, out);
     }
-    level = next;
+    reach = next;
   }
-  return level;
+  const memo = new Map<string, ReadonlySet<string>>();
+  return (id, antecedent) => {
+    const key = `${id}\0${antecedent}`;
+    const known = memo.get(key);
+    if (known) return known;
+    const calls = direct.get(id) ?? new Set<string>();
+    const out = new Set(calls);
+    const file = fileOf.get(id);
+    if (file !== undefined) {
+      for (const callee of calls) {
+        if (last(callee) === last(antecedent)) continue;
+        for (const h of byDirName.get(keyOf(file, callee)) ?? []) {
+          if (h !== id) for (const c of reach.get(h) ?? []) out.add(c);
+        }
+      }
+    }
+    memo.set(key, out);
+    return out;
+  };
 }
 
 /**
  * The pure usage-pair miner over rows: a pair is mined when enough of an
  * antecedent's direct callers also make the consequent call, directly or
- * through a same-directory helper (see {@link companionCallSets}).
+ * through a same-directory helper (see {@link companionCalls}).
  *
  * @param funcs - The function rows.
  * @param calls - The caller→callee call rows.
@@ -1147,7 +1168,7 @@ export function mineUsagePairsFromFacts(
     directSets.get(cr.caller_id)!.add(cr.callee_name);
   }
   // A caller's antecedent call is direct; its companion may sit in a helper.
-  const callSets = companionCallSets(funcs, directSets);
+  const callsOf = companionCalls(funcs, directSets);
 
   const projectSymbols = new Set<string>();
   for (const r of funcs) {
@@ -1168,8 +1189,7 @@ export function mineUsagePairsFromFacts(
 
     const coOccurCounts = new Map<string, number>();
     for (const cid of callerIds) {
-      const callSet = callSets.get(cid);
-      if (!callSet) continue;
+      const callSet = callsOf(cid, antecedent);
       for (const callee of callSet) {
         if (callee === antecedent) continue;
         if (BUILT_IN_CALLEES.has(callee)) continue;
@@ -1183,8 +1203,7 @@ export function mineUsagePairsFromFacts(
         let exemplarFile: string | null = null;
         let exemplarLine: number | null = null;
         for (const cid of callerIds) {
-          const cs = callSets.get(cid);
-          if (cs && cs.has(consequent)) {
+          if (callsOf(cid, antecedent).has(consequent)) {
             const funcRow = funcs.find((r) => r.id === cid);
             if (funcRow) {
               exemplarFile = funcRow.file_path;

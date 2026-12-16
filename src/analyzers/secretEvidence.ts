@@ -126,9 +126,12 @@ const HARD_SYMBOL = /[^A-Za-z0-9\-_.\s]/;
 const STRUCTURAL_SYMBOL = /[^A-Za-z0-9\-_.\s/@:]/;
 
 /** Values in a recognisable non-credential format: a CSS function
- *  (`var(--brand-500)`, `rgb(0 0 0)`), a hex colour, a CSS length or duration.
+ *  (`var(--brand-500)`, `rgb(0 0 0)`), a hex colour, a CSS length or duration,
+ *  or a template placeholder — a word in a template's delimiters (`[NAME]`,
+ *  `{{ name }}`, `<name>`, `${NAME}`, `%NAME%`), the text a fill replaces.
  *  The mirror image of the credential formats: evidence of what a value is. */
 const NON_CREDENTIAL_FORMATS: readonly RegExp[] = [
+  /^(?:\[[A-Za-z][A-Za-z _.-]*\]|\{\{?\s*[A-Za-z][A-Za-z _.-]*\s*\}?\}|<[A-Za-z][A-Za-z _.-]*>|\$\{[A-Za-z_][A-Za-z_.]*\}|%[A-Za-z_][A-Za-z_]*%)$/,
   /^[a-z-]+\(.*\)$/i,
   /^#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/i,
   /^-?\d*\.?\d+(?:px|rem|em|%|vh|vw|ch|ms|s|pt)$/,

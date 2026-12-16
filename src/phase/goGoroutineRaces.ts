@@ -2,6 +2,12 @@
  * Go goroutine races: a `go func() { … }()` literal that writes a variable it
  * captured from the launching function, with nothing ordering those writes.
  *
+ * Writing a slice element indexed by a per-goroutine name (`rows[i] = …`,
+ * with `i` the range variable or a literal parameter) touches a disjoint
+ * element and is the standard fan-out, not a race. A map is the exception:
+ * concurrent map writes race even under distinct keys, so an indexed write
+ * counts when the variable is declared as a map.
+ *
  * A write is unordered when the goroutine takes no lock and makes no atomic
  * call, and either
  *   - the launch sits in a loop, so several goroutines write the variable at
@@ -78,11 +84,23 @@ function declaredNames(unit: ASTNode, source: string, stopAt?: ASTNode): Set<str
   return names;
 }
 
-/** The variable an assignment target writes: `x`, `x[k]`, `x.f`, `*x` → `x`. */
-function writtenRoot(target: ASTNode, source: string): string | null {
+/** One write: the variable it lands in, and the index it was written
+ *  through when the target is `x[k]…` with a plain-name `k`. */
+interface Write { root: string; index?: string }
+
+/** The variable an assignment target writes: `x`, `x[k]`, `x.f`, `*x` → `x`,
+ *  with the outermost plain-name index on the way (`x[i].f` → `i`). */
+function writtenRoot(target: ASTNode, source: string): Write | null {
   let n: ASTNode | undefined = target;
+  let index: string | undefined;
   while (n) {
-    if (n.type === 'identifier') return getNodeText(n, source);
+    if (n.type === 'identifier') return { root: getNodeText(n, source), index };
+    if (n.type === 'index_expression') {
+      const idx = getFieldNode(n, 'index');
+      index = idx?.type === 'identifier' ? getNodeText(idx, source) : undefined;
+      n = getFieldNode(n, 'operand');
+      continue;
+    }
     if (n.type === 'index_expression' || n.type === 'selector_expression'
       || n.type === 'parenthesized_expression' || n.type === 'unary_expression') {
       n = n.children?.find((c) => c.type !== '(' && c.type !== '*' && c.type !== '&');
@@ -93,9 +111,9 @@ function writtenRoot(target: ASTNode, source: string): string | null {
   return null;
 }
 
-/** Every variable a literal's body writes (assignment, `++`, `--`). */
-function writtenNames(body: ASTNode, source: string): string[] {
-  const out: string[] = [];
+/** Every write a literal's body makes (assignment, `++`, `--`). */
+function writes(body: ASTNode, source: string): Write[] {
+  const out: Write[] = [];
   walk(body, (n) => {
     if (n.type === 'func_literal') return false; // a nested literal is its own unit
     if (n.type === 'assignment_statement') {
@@ -109,6 +127,48 @@ function writtenNames(body: ASTNode, source: string): string[] {
     }
   });
   return out;
+}
+
+/** The names a function declares as maps: `make(map[K]V)`, `map[K]V{…}`,
+ *  or `var m map[K]V`. */
+function mapNames(unit: ASTNode, source: string): Set<string> {
+  const names = new Set<string>();
+  const isMapValue = (v: ASTNode | undefined): boolean => {
+    if (!v) return false;
+    if (v.type === 'composite_literal') return getFieldNode(v, 'type')?.type === 'map_type';
+    if (v.type !== 'call_expression') return false;
+    const fn = getFieldNode(v, 'function');
+    const first = getFieldNode(v, 'arguments')?.children?.find((c) => c.type !== '(' && c.type !== ',' && c.type !== ')');
+    return fn?.type === 'identifier' && getNodeText(fn, source) === 'make' && first?.type === 'map_type';
+  };
+  walk(unit, (n) => {
+    if (n.type === 'short_var_declaration' || n.type === 'assignment_statement') {
+      const left = getFieldNode(n, 'left')?.children?.filter((c) => c.type !== ',') ?? [];
+      const right = getFieldNode(n, 'right')?.children?.filter((c) => c.type !== ',') ?? [];
+      left.forEach((l, i) => { if (l.type === 'identifier' && isMapValue(right[i])) names.add(getNodeText(l, source)); });
+    } else if (n.type === 'var_spec') {
+      const declared = (n.children ?? []).filter((c) => c.type === 'identifier');
+      const typed = getFieldNode(n, 'type')?.type === 'map_type';
+      const values = getFieldNode(n, 'value')?.children?.filter((c) => c.type !== ',') ?? [];
+      declared.forEach((d, i) => { if (typed || isMapValue(values[i])) names.add(getNodeText(d, source)); });
+    }
+  });
+  return names;
+}
+
+/** The names bound per iteration by a `for` clause or `range` in `unit`. */
+function loopBoundNames(unit: ASTNode, source: string): Set<string> {
+  const names = new Set<string>();
+  walk(unit, (n) => {
+    if (n.type !== 'range_clause' && n.type !== 'for_clause') return;
+    const left = n.type === 'range_clause' ? getFieldNode(n, 'left') : getFieldNode(n, 'initializer');
+    walk(left ?? n, (c) => {
+      if (c.type === 'identifier') names.add(getNodeText(c, source));
+      if (c.type === 'expression_list' || c.type === 'short_var_declaration' || c === left) return;
+      return false;
+    });
+  });
+  return names;
 }
 
 /** True when a body calls a method named in `methods`, or `atomic.*`. */
@@ -147,6 +207,8 @@ function usesChannel(body: ASTNode, source: string): boolean {
 export function goroutineRaces(unit: ASTNode, body: ASTNode, source: string): GoroutineRace[] {
   const races: GoroutineRace[] = [];
   let parentWaits: boolean | undefined;
+  let maps: Set<string> | undefined;
+  let perIteration: Set<string> | undefined;
   walk(body, (n, loops) => {
     if (n.type !== 'go_statement') return;
     const call = n.children?.find((c) => c.type === 'call_expression');
@@ -160,11 +222,15 @@ export function goroutineRaces(unit: ASTNode, body: ASTNode, source: string): Go
     if (!looped && parentWaits) return false;
     const outer = declaredNames(unit, source, literal);
     const own = declaredNames(literal, source);
+    maps ??= mapNames(unit, source);
+    perIteration ??= loopBoundNames(unit, source);
     const seen = new Set<string>();
-    for (const name of writtenNames(litBody, source)) {
-      if (name === '_' || own.has(name) || !outer.has(name) || seen.has(name)) continue;
-      seen.add(name);
-      races.push({ name, line: n.location.start.line });
+    for (const { root, index } of writes(litBody, source)) {
+      if (root === '_' || own.has(root) || !outer.has(root) || seen.has(root)) continue;
+      // Each goroutine's own element of a slice: disjoint, not shared.
+      if (index && (own.has(index) || perIteration.has(index)) && !maps.has(root)) continue;
+      seen.add(root);
+      races.push({ name: root, line: n.location.start.line });
     }
     return false;
   });

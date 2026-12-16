@@ -54,3 +54,33 @@ func Index(keys []string) map[string]int {
 	wg.Wait()
 	return seen
 }
+
+// Resolve fans out one goroutine per element; each writes only its own slot.
+func Resolve(items []int, f func(int) int) []int {
+	var wg sync.WaitGroup
+	out := make([]int, len(items))
+	for i, v := range items {
+		wg.Add(1)
+		go func() { // want-not: concurrency
+			defer wg.Done()
+			out[i] = f(v)
+		}()
+	}
+	wg.Wait()
+	return out
+}
+
+// Preview passes the index in; still each goroutine's own slot.
+func Preview(ids []string, f func(string) string) []string {
+	var wg sync.WaitGroup
+	res := make([]string, len(ids))
+	for i := range ids {
+		wg.Add(1)
+		go func(i int) { // want-not: concurrency
+			defer wg.Done()
+			res[i] = f(ids[i])
+		}(i)
+	}
+	wg.Wait()
+	return res
+}

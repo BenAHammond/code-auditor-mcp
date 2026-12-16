@@ -98,6 +98,11 @@ describe('hardcoded-secret — Go', () => {
     expect(await findings(src, 'p.go')).toHaveLength(2);
   });
 
+  it('stays quiet on the placeholders a template fill replaces', async () => {
+    const src = 'package p\n\nimport "strings"\n\nfunc fill(sig, name string) *strings.Replacer {\n\treturn strings.NewReplacer("[PASSWORD]", sig, "[DATED]", name)\n}\n';
+    expect(await findings(src, 'p.go')).toEqual([]);
+  });
+
   it('stays quiet on a Go checksum and a label', async () => {
     const src = 'package p\n\nconst sum = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"\nconst passwordLabel = "Password 1"\n';
     expect(await findings(src, 'p.go')).toEqual([]);
@@ -141,6 +146,13 @@ describe('secretEvidence', () => {
     expect(classifySecret('#1a2b3c', true)).toBeNull();
     expect(classifySecret('16px', true)).toBeNull();
     expect(classifySecret('@scope/pkg', true)).toBeNull();
+  });
+
+  it('reads a template placeholder as no evidence, and a delimited secret as one', () => {
+    for (const p of ['[TOKEN]', '{{ api_key }}', '<password>', '${SECRET}', '%PASSWORD%']) {
+      expect(classifySecret(p, true)).toBeNull();
+    }
+    expect(classifySecret('[hunter2]', true)).toEqual({ kind: 'credential-context' });
   });
 
   it('does not read a kebab-case class or id as a provider key', () => {

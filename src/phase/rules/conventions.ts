@@ -37,7 +37,7 @@ import * as path from 'path';
 import type { RuleDefinition, Finding, FunctionIndexFact, MinedConvention, ExportFormFact, ImportFormFact } from '../types.js';
 import { RULE_REGISTRY } from '../../analyzers/ruleRegistry.js';
 import {
-  companionCallSets,
+  companionCalls,
   detectCase,
   detectErrorHandlingShape,
   hasNonLatinChars,
@@ -107,7 +107,7 @@ function conventionsOf(conventions: readonly MinedConvention[], domain: MinedCon
 function detectUsagePair(findings: Finding[], facts: readonly FunctionIndexFact[], conventions: readonly MinedConvention[]): void {
   const { callerCalls, antecedentCallers } = buildCallMaps(facts);
   const funcById = new Map<number, FunctionIndexFact>(facts.map((f, i) => [i, f]));
-  const effective = companionCallSets(
+  const callsOf = companionCalls(
     facts.map((f, i) => ({ id: i, name: f.name, file_path: f.file })),
     callerCalls,
   );
@@ -120,7 +120,7 @@ function detectUsagePair(findings: Finding[], facts: readonly FunctionIndexFact[
     if (!callerIds || callerIds.size === 0) continue;
 
     for (const cid of callerIds) {
-      if (!effective.get(cid)?.has(consequent)) {
+      if (!callsOf(cid, antecedent).has(consequent)) {
         const func = funcById.get(cid);
         if (!func) continue;
 
