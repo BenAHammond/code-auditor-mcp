@@ -3026,3 +3026,87 @@ these corpora. `3680787` and `f1f77cd` also stop a check nested under a conditio
 clearing a value (Go and TS); no pinned corpus had relied on one. Each is pinned by
 fixture or characterization rows that fail on the build before it.
 
+
+### Precision round 7 (`d60a2b3` … `551640a`)
+
+Measured from frozen worktree snapshots (fresh data dir per corpus, telemetry off)
+against round 6's `d682fd6`. hhra-org and recall-protocol are measured from clean
+clones at their pins: both working trees have a deleted, committed
+`.code-index/index.db` (a legacy in-project index our own notice calls safe to
+delete), and the measure script refuses a dirty corpus.
+
+| corpus | `d682fd6` | `551640a` | delta |
+| --- | --- | --- | --- |
+| blitz | 838 | 836 | −2 |
+| endless-guessing | 224 | 224 | — |
+| hhra-org | 1,016 | 1,013 | −3 |
+| knex | 92 | 92 | — |
+| openstatus | 3,790 | 3,776 | −14 |
+| primer-css | 18 | 18 | — |
+| recall-protocol | 4,840 | 4,816 | −24 |
+
+Every delta is pinned to its sites (both builds' CLIs over the corpus, findings
+diffed by rule, file and line), and to a commit by bisecting where a range was
+measured at once:
+
+- **`be31331` duplicate-string-literal: a URL route path is a name.** blitz −2
+  (`integration-tests/auth-with-rpc/src/custom-plugin/plugin.ts:16` `"/custom-plugin"`,
+  `packages/blitz/src/cli/utils/routes-manifest.ts:279` the `"/_app"` page keys),
+  openstatus −2 (`apps/web/next.config.ts:145` a redirect `source`,
+  `apps/web/src/data/content.ts:31` an `href`), hhra-org −1 (`app/stack.tsx:8`
+  `"/dashboard"`), recall-protocol −11 (API paths such as `"/api/heroes"` and
+  `"/api/uploads/"` in `scripts/extract-strategies.ts` ×4,
+  `scripts/discovery-drain-monitor.ts:39`, `scripts/reprocess-all-cached.ts:129`,
+  `scripts/verify-corroboration.ts:45`, `scripts/verify-d1-published-asset-urls.ts:79`,
+  `src/ops/verify-d1-published-asset-urls.ts:101`,
+  `src/components/admin/AdminStrategyKnowledge.tsx:226`, `workers/discovery-drain.ts:382`).
+- **`be31331` dry/similar-expression: a Go literal of a named type compares
+  `Field=value` pairs**, openstatus −5. `apps/checker/pkg/scheduler/scheduler.go:145`,
+  `:200`, `:251`, `:306` are four `tasks.Task{…}` sharing three scheduling values,
+  under the four-value floor; `apps/checker/handlers/tcp.go:307` is the same type with
+  different values. The old findings were keyed on the field names alone.
+- **`be31331` struct-size counts untagged fields**, openstatus −1:
+  `apps/checker/handlers/dns.go:21` `DNSResponse`, every field `json:`-tagged.
+- **`d16c5dc`/`be31331` concurrency reports captured writes only**, openstatus −1:
+  `apps/private-location/internal/server/status_update.go:37`, a goroutine on its own
+  detached context that writes nothing it captured.
+- **`267f215` duplicate-string-literal (Go) counts goconst's positions**, openstatus −5:
+  log messages passed as call arguments (`.Msg("failed to send event to tinybird")`
+  and similar) at `apps/checker/handlers/checker.go:257`, `grpc.go:228`, `icmp.go:210`,
+  `tcp.go:204`, `apps/checker/pkg/otel/otel.go:161`.
+- **`963cfec` a field of a safe value is safe**, hhra-org −2 sql-injection-risk:
+  `app/private/admin/sample-ownership/page.tsx:46`, `:58`, Drizzle
+  `` sql`${userOrganizations.userId} IS NULL` `` where the column comes from the
+  statically imported schema module (bisected: reported at `db6cbcf`, not at `963cfec`).
+- **conventions/usage-pair, recall-protocol 60 → 47.**
+  - 7 removed by `be31331`/`d16c5dc`/`95b72d3` (a helper in the same directory may
+    make the companion call; mining reads direct calls), measured at `286c573`:
+    `scripts/extract-stadium-builds.ts:239`, `scripts/generate-stadium-build.ts:79`,
+    `src/lib/hero-create-api.ts:58` ×2, `src/lib/hero-d1-insert-builders.ts:210`,
+    `src/lib/stadium-pipeline-v2.ts:100`, `src/ops/call-admin-llm-descriptions.ts:200`.
+  - 6 removed by `8be3a28` (a call through a local function value is no call; a
+    function whose every caller makes the companion call is exempt):
+    `src/lib/build-edit-auth.ts:29`, `src/lib/require-feature-flag.ts:37` ×2,
+    `src/pages/api/heroes/by-slug/[slug]/drafts/[draftId].ts:93` ×2,
+    `src/pages/api/heroes/by-slug/[slug]/stadium-builds.ts:227`.
+  - `8be3a28` also added 31 (53 → 78), every one mined with `run` as its antecedent:
+    `db.prepare(…).bind(…).run()` was recorded as a bare `run`, the name of the
+    project's own shell helper. `462c3e0` records a method of a call's result as
+    `().run`, and `006951e` keeps such a method from being mined as a consequent
+    (Drizzle's `db.select().from(t)`, which added 2 on hhra-org between those two
+    commits). The 31 removed are, site for site, the 31 added; hhra-org usage-pair
+    nets to zero.
+- **hardcoded-connection, hhra-org +1 then −1.** `d16c5dc` added the `postgresql://`
+  spelling, and its authority pattern accepted `...`, so help text
+  (`scripts/update-certifier-residue-levels.js:87`, `DATABASE_URL="postgresql://..."`)
+  was reported (bisected to `d16c5dc`). `551640a` requires a letter or digit in the
+  authority.
+
+`e79f457`, `b5d42a0`, `677d6ab`, `a23f69b`, `71fb5bf`, `5f8bef6`, `8a86416`, `db6cbcf`,
+`da7c4a8` and `074b380` move no count on these corpora. Each change is pinned by fixture
+or unit rows that fail on the build before it.
+
+Correction: the round-7 board comments made between the reboot and this entry said
+"all 7 corpora identical", but hhra-org and recall-protocol had not been measured in
+those runs. The measure loop now reads both from clean clones and refuses to compare
+an unmeasured output.
