@@ -1621,7 +1621,11 @@ export type UnprovenModule = {
  */
 export type TypeDeclarationsFact =
   | { kind: 'struct'; file: string; name: string; line: number; fieldCount: number }
-  | { kind: 'interface'; file: string; name: string; line: number; methodCount: number };
+  | { kind: 'interface'; file: string; name: string; line: number; methodCount: number }
+  /** A method declaration, keyed to its receiver's type name: a type's methods
+   *  can sit in any file of its package, so per-type method facts are read by
+   *  directory. */
+  | { kind: 'method'; file: string; receiver: string; line: number };
 
 /**
  * One Lua function's size and complexity readings, as the `lua-functions`

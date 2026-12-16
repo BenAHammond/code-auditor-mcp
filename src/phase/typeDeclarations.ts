@@ -46,7 +46,21 @@ function interfaceMethodCount(interfaceType: ASTNode): number {
 }
 
 /**
- * Extract every named struct/interface declaration from one parsed Go file.
+ * The receiver's type name of a method declaration (`func (s *Store) …` →
+ * `Store`, `func (l List[T]) …` → `List`), or null.
+ */
+function receiverTypeName(method: ASTNode, source: string): string | null {
+  const receiver = (method.children ?? []).find((c) => c.type === 'parameter_list');
+  let found: string | null = null;
+  walkAST(receiver ?? method, (n) => {
+    if (found === null && receiver && n.type === 'type_identifier') found = getNodeText(n, source);
+  });
+  return found;
+}
+
+/**
+ * Extract every named struct/interface declaration, and every method's
+ * receiver type, from one parsed Go file.
  *
  * @param file - The parsed Go file whose type declarations are projected.
  * @returns One `TypeDeclarationsFact` per named struct/interface (size metrics).
@@ -54,6 +68,11 @@ function interfaceMethodCount(interfaceType: ASTNode): number {
 export function extractTypeDeclarations(file: AstFile): TypeDeclarationsFact[] {
   const out: TypeDeclarationsFact[] = [];
   walkAST(file.ast.root, (node) => {
+    if (node.type === 'method_declaration') {
+      const receiver = receiverTypeName(node, file.source);
+      if (receiver) out.push({ kind: 'method', file: file.file, receiver, line: node.location.start.line });
+      return;
+    }
     if (node.type !== 'type_spec') return;
     const name = (node.children ?? []).find((c) => c.type === 'type_identifier');
     const type = (node.children ?? []).find(

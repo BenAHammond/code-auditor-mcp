@@ -20,6 +20,7 @@
  * and `analyze` are new here; the registry never carried `severity`.
  */
 
+import path from 'node:path';
 import { declareNeeds } from '../languageCoverage.js';
 import type {
   RuleDefinition,
@@ -530,11 +531,21 @@ const structSize: RuleDefinition<typeof STRUCT_SIZE_NEEDS> = {
   samples: META['struct-size'].samples,
   analyze(ctx): Finding[] {
     const out: Finding[] = [];
+    // A struct with no methods is a record — a row, a payload, a config — whose
+    // size is its data contract's, as interface-size exempts a TypeScript
+    // interface with no method members. A large struct is a god object only
+    // when it also carries behavior. Its methods may sit in any file of its
+    // package, so they are keyed by directory and receiver name.
+    const withMethods = new Set<string>();
+    for (const decl of ctx.facts['type-declarations']) {
+      if (decl.kind === 'method') withMethods.add(`${path.dirname(decl.file)}\0${decl.receiver}`);
+    }
     for (const decl of ctx.facts['type-declarations']) {
       if (decl.kind !== 'struct') continue;
       // The Go binary's hardcoded threshold (15 fields). Column 0 matches the
       // Go binary, which never sets it.
       if (decl.fieldCount <= 15) continue;
+      if (!withMethods.has(`${path.dirname(decl.file)}\0${decl.name}`)) continue;
       out.push(finding({
         ruleId: 'struct-size', severity: 'high',
         message: `Struct "${decl.name}" has ${decl.fieldCount} fields, exceeding the maximum of 15. Consider splitting this struct into smaller, more focused structs.`,
