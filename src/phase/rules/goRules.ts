@@ -218,24 +218,9 @@ const errorHandling: RuleDefinition<ErrorBindingsNeeds> = {
   analyze(ctx): Finding[] {
     const out: Finding[] = [];
     for (const fn of ctx.facts['error-bindings']) {
-      const assigns = [...fn.assignPositions].sort((a, b) => a - b);
-      const checks = [...fn.checkPositions].sort((a, b) => a - b);
-      let drops = false;
-      for (let i = 0; i < assigns.length; i++) {
-        const assign = assigns[i];
-        const upper = i + 1 < assigns.length ? assigns[i + 1] : Infinity;
-        let handled = false;
-        for (const check of checks) {
-          if (check > assign && check < upper) {
-            handled = true;
-            break;
-          }
-        }
-        if (!handled) {
-          drops = true;
-          break;
-        }
-      }
+      // A value is dropped when nothing reads `err` between its binding and the
+      // overwrite that ends it (or the end of the function).
+      const drops = fn.assigns.some((a) => !fn.uses.some((u) => u > a.at && (a.killedAt === null || u < a.killedAt)));
       if (drops) {
         out.push(finding(
           'error-handling', 'severe',

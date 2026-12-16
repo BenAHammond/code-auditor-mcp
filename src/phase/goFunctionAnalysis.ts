@@ -37,12 +37,6 @@ function listElements(list: ASTNode | undefined): ASTNode[] {
   return (list?.children ?? []).filter((c) => c.type !== ',');
 }
 
-/** True for the blank identifier `_` (identifier in expression position, or the
- *  `blank_identifier` node tree-sitter-go emits in import position). */
-function isBlank(node: ASTNode, source: string): boolean {
-  return node.type === 'blank_identifier' || (node.type === 'identifier' && getNodeText(node, source) === '_');
-}
-
 /** The parenthesised result `parameter_list` of a function/method, or undefined. */
 function resultParamList(node: ASTNode, isMethod: boolean): ASTNode | undefined {
   const children = node.children ?? [];
@@ -94,75 +88,129 @@ function forEachGoFunction(
 
 // ── error-bindings ──────────────────────────────────────────────────────────
 
+/** Assignment statements: their `err` left-hand sides bind or overwrite it. */
+const ASSIGNMENT_NODES = new Set(['short_var_declaration', 'assignment_statement']);
+
+/** Nodes whose statements run only on some paths: a block, and each case of a
+ *  switch/select (tree-sitter-go gives case bodies no `block` of their own). */
+const SCOPE_NODES = new Set(['block', 'expression_case', 'type_case', 'default_case', 'communication_case']);
+
 /**
- * Extract every function's error-binding positions from one Go file.
+ * True when a function literal declares its own `err` (a parameter or result,
+ * a `var err`, or an `err :=`). Otherwise every `err` in it is the enclosing
+ * function's, captured: a deferred `err = fmt.Errorf("…: %w", err)` rewrites
+ * the outer result, which is read after the literal returns.
+ */
+function declaresOwnErr(literal: ASTNode, source: string): boolean {
+  let found = false;
+  walkAST(literal, (n) => {
+    if (found) return;
+    const isErr = (c: ASTNode): boolean => c.type === 'identifier' && getNodeText(c, source) === 'err';
+    if (n.type === 'parameter_declaration' || n.type === 'var_spec') found = (n.children ?? []).some(isErr);
+    else if (n.type === 'short_var_declaration') found = listElements(getFieldNode(n, 'left')).some(isErr);
+  });
+  return found;
+}
+
+/** One body under analysis: a declared function or a function literal in it. */
+interface ErrorUnit {
+  name: string;
+  node: ASTNode;
+  body: ASTNode;
+  namedErr: boolean;
+  /** False for a function literal whose `err` is all captured: nothing to judge. */
+  ownsErr: boolean;
+}
+
+/**
+ * The `err` identifiers on an assignment's left-hand side, and whether the
+ * right-hand side calls something (the value can carry an error).
+ */
+function errTargets(n: ASTNode, source: string): { targets: ASTNode[]; fromCall: boolean } {
+  const lhs = listElements(getFieldNode(n, 'left'));
+  const rhs = listElements(getFieldNode(n, 'right'));
+  return {
+    targets: lhs.filter((l) => l.type === 'identifier' && getNodeText(l, source) === 'err'),
+    fromCall: rhs.some((e) => e.type === 'call_expression'),
+  };
+}
+
+/**
+ * Read one unit's `err` value flow without entering its function literals,
+ * which are queued as units of their own (Go names them `Outer.func1`, …).
+ *
+ * @returns The fact for the unit.
+ */
+function errorFlow(file: AstFile, unit: ErrorUnit, queue: ErrorUnit[]): ErrorBindingsFact {
+  const source = file.source;
+  // Positions are statement boundaries: a bound value exists from the end of
+  // its statement, and an overwrite ends the previous value at the end of its
+  // own (`err = wrap(err)` reads the old value on its right-hand side first).
+  const assigns: { at: number; blocks: number[] }[] = [];
+  const overwrites: { start: number; end: number; blocks: number[] }[] = [];
+  const uses: number[] = [];
+  const written = new Set<number>(); // start offsets of `err` assignment targets
+  let literals = 0;
+
+  const visit = (n: ASTNode, blocks: number[]): void => {
+    if (n.type === 'func_literal') {
+      const body = (n.children ?? []).find((c) => c.type === 'block');
+      literals += 1;
+      if (body) {
+        queue.push({
+          name: `${unit.name}.func${literals}`, node: n, body,
+          namedErr: hasNamedErrResult(n, false, source), ownsErr: declaresOwnErr(n, source),
+        });
+      }
+      return;
+    }
+    const inner = SCOPE_NODES.has(n.type) ? [...blocks, n.range[0]] : blocks;
+    if (ASSIGNMENT_NODES.has(n.type)) {
+      const { targets, fromCall } = errTargets(n, source);
+      for (const t of targets) {
+        written.add(t.range[0]);
+        overwrites.push({ start: n.range[0], end: n.range[1], blocks: inner });
+        if (fromCall) assigns.push({ at: n.range[1], blocks: inner });
+      }
+    } else if (n.type === 'identifier' && !written.has(n.range[0]) && getNodeText(n, source) === 'err') {
+      uses.push(n.range[0]); // any read: compare, return, pass, method call, store, send
+    } else if (n.type === 'return_statement' && unit.namedErr && listElements((n.children ?? []).find((c) => c.type === 'expression_list')).length === 0) {
+      uses.push(n.range[0]); // a bare return propagates the named `err` result
+    }
+    for (const c of n.children ?? []) visit(c, inner);
+  };
+  visit(unit.body, []);
+
+  // An overwrite kills an earlier value only when it runs whenever that value
+  // was bound: in the same block or an enclosing one, not in a nested branch.
+  const isPrefix = (outer: number[], of: number[]): boolean => outer.length <= of.length && outer.every((b, i) => of[i] === b);
+  return {
+    file: file.file,
+    name: unit.name,
+    line: unit.node.location.start.line,
+    hasNamedErr: unit.namedErr,
+    assigns: !unit.ownsErr ? [] : assigns.map((a) => ({
+      at: a.at,
+      killedAt: overwrites.find((o) => o.start >= a.at && isPrefix(o.blocks, a.blocks))?.end ?? null,
+    })),
+    uses,
+  };
+}
+
+/**
+ * Extract every function's `err` value flow from one Go file: each call-bound
+ * `err` assignment with the position of the unconditional overwrite that
+ * ends its value (if any), and every read of `err`. Function literals are
+ * separate units, so a closure's own `err` never reads as the outer one's.
  *
  * @param file - The parsed Go file whose error bindings are projected.
- * @returns One `ErrorBindingsFact` per function (assign/check byte offsets).
+ * @returns One `ErrorBindingsFact` per function and function literal.
  */
 export function extractErrorBindings(file: AstFile): ErrorBindingsFact[] {
   const out: ErrorBindingsFact[] = [];
   forEachGoFunction(file, (node, name, block, isMethod) => {
-    const namedErr = hasNamedErrResult(node, isMethod, file.source);
-    const assignPositions: number[] = [];
-    const checkPositions: number[] = [];
-
-    walkAST(block, (n) => {
-      if (n.type === 'short_var_declaration' || n.type === 'assignment_statement') {
-        const lhs = listElements(getFieldNode(n, 'left'));
-        const rhs = listElements(getFieldNode(n, 'right'));
-        // An `err` binding from a call result (`assignHasCallRHS`).
-        if (rhs.some((e) => e.type === 'call_expression')) {
-          for (const l of lhs) {
-            if (l.type === 'identifier' && getNodeText(l, file.source) === 'err') {
-              assignPositions.push(l.range[0]);
-            }
-          }
-        }
-        // Explicit ignore `_ = err`.
-        if (lhs.length === 1 && rhs.length === 1 && isBlank(lhs[0], file.source)) {
-          if (rhs[0].type === 'identifier' && getNodeText(rhs[0], file.source) === 'err') {
-            checkPositions.push(rhs[0].range[0]);
-          }
-        }
-      } else if (n.type === 'binary_expression') {
-        // `err != nil` / `err == nil`.
-        if ((n.children ?? []).some((c) => c.type === '!=' || c.type === '==')) {
-          for (const side of [getFieldNode(n, 'left'), getFieldNode(n, 'right')]) {
-            if (side && side.type === 'identifier' && getNodeText(side, file.source) === 'err') {
-              checkPositions.push(side.range[0]);
-            }
-          }
-        }
-      } else if (n.type === 'return_statement') {
-        const results = listElements((n.children ?? []).find((c) => c.type === 'expression_list'));
-        // A bare `return` propagates a named `err` result.
-        if (results.length === 0 && namedErr) {
-          checkPositions.push(n.range[0]);
-        }
-        for (const r of results) {
-          if (r.type === 'identifier' && getNodeText(r, file.source) === 'err') {
-            checkPositions.push(r.range[0]);
-          }
-        }
-      } else if (n.type === 'call_expression') {
-        const args = (n.children ?? []).find((c) => c.type === 'argument_list');
-        for (const arg of listElements(args)) {
-          if (arg.type === 'identifier' && getNodeText(arg, file.source) === 'err') {
-            checkPositions.push(arg.range[0]);
-          }
-        }
-      }
-    });
-
-    out.push({
-      file: file.file,
-      name,
-      line: node.location.start.line,
-      hasNamedErr: namedErr,
-      assignPositions,
-      checkPositions,
-    });
+    const queue: ErrorUnit[] = [{ name, node, body: block, namedErr: hasNamedErrResult(node, isMethod, file.source), ownsErr: true }];
+    while (queue.length > 0) out.push(errorFlow(file, queue.shift()!, queue));
   });
   return out;
 }

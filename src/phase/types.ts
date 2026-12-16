@@ -1702,10 +1702,13 @@ export type ErrorBindingsFact = {
   name: string;
   line: number;
   hasNamedErr: boolean;
-  /** Byte offsets of `err` identifiers bound from a call-bearing assignment. */
-  assignPositions: number[];
-  /** Byte offsets of `err` checking uses (compare / return / pass / ignore). */
-  checkPositions: number[];
+  /** Each `err` bound from a call-bearing assignment (the byte offset where its
+   *  statement ends), with the offset where the unconditional overwrite that
+   *  ends that value completes, or null. */
+  assigns: { at: number; killedAt: number | null }[];
+  /** Byte offsets of every read of `err` (and of a bare return that
+   *  propagates a named `err` result). */
+  uses: number[];
 };
 
 /**
