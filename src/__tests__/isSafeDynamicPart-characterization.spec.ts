@@ -330,3 +330,74 @@ describe('checks that do not settle a value', () => {
     expect(await inj(code)).toBeGreaterThanOrEqual(1);
   });
 });
+
+describe('a package-level table of literal entries (card sql-injection-values-from-a-package-table-of-literals)', () => {
+  const TABLES = `const TABLES = [{ name: 'orders', key: 'id' }, { name: 'invoices', key: 'id' }];\n`;
+
+  it('a field of a range element of the table', async () => {
+    const code = `${HANDLE}${TABLES}export async function counts() {
+  for (const t of TABLES) {
+    await connection.execute('SELECT count(*) FROM ' + t.name);
+  }
+}
+`;
+    expect(await inj(code)).toBe(0);
+  });
+
+  it('a parameter every caller fills from the table', async () => {
+    const code = `${HANDLE}${TABLES}async function countOf(table: string) {
+  return connection.execute(\`SELECT count(*) FROM \${table}\`);
+}
+export async function counts() {
+  for (const t of TABLES) await countOf(t.name);
+}
+`;
+    expect(await inj(code)).toBe(0);
+  });
+
+  it('an element by index, and a pushed literal, stay clean', async () => {
+    const code = `${HANDLE}${TABLES}TABLES.push({ name: 'refunds', key: 'id' });
+export async function first() {
+  return connection.execute('SELECT count(*) FROM ' + TABLES[0].name);
+}
+`;
+    expect(await inj(code)).toBe(0);
+  });
+
+  it('a table something pushes a caller\'s value onto still fires', async () => {
+    const code = `${HANDLE}${TABLES}export function register(name: string) { TABLES.push({ name, key: 'id' }); }
+export async function counts() {
+  for (const t of TABLES) await connection.execute('SELECT count(*) FROM ' + t.name);
+}
+`;
+    expect(await inj(code)).toBe(1);
+  });
+
+  it('a table entry overwritten with a caller\'s value still fires', async () => {
+    const code = `${HANDLE}${TABLES}export function rename(name: string) { TABLES[0].name = name; }
+export async function counts() {
+  for (const t of TABLES) await connection.execute('SELECT count(*) FROM ' + t.name);
+}
+`;
+    expect(await inj(code)).toBe(1);
+  });
+
+  it('a loop element written through in the loop body still fires', async () => {
+    const code = `${HANDLE}${TABLES}export async function counts(prefix: string) {
+  for (const t of TABLES) {
+    t.name = prefix + t.name;
+    await connection.execute('SELECT count(*) FROM ' + t.name);
+  }
+}
+`;
+    expect(await inj(code)).toBe(1);
+  });
+
+  it('a field of a request object still fires', async () => {
+    const code = `${HANDLE}export async function q(req: { body: { name: string } }) {
+  return connection.execute('SELECT count(*) FROM ' + req.body.name);
+}
+`;
+    expect(await inj(code)).toBe(1);
+  });
+});

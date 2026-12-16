@@ -15,6 +15,7 @@
  */
 
 import type { Node as TreeSitterNode } from 'web-tree-sitter';
+import { constOfLoopSource, contentWrites, fieldReadOperand, objectValuesSafe } from './tsLiteralTables.js';
 import { parseWithRecovery } from '../tree-sitter/parser.js';
 import { toASTNode, toSourceLocation } from '../tree-sitter/converter.js';
 import { getRawNode } from '../tree-sitter/rawNode.js';
@@ -2309,10 +2310,16 @@ class TsSafetyAnalysis extends TsConstantResolution {
         return this.isSafeArray(node, ctx);
       case 'call_expression':
         return this.isSafeCallExpression(node, ctx);
+      case 'object':
+        return this.isSafeObject(raw, ctx);
+      case 'subscript_expression':
+        // Any element of a safe list (`TABLES[i]`) is safe, whatever the index.
+        return this.isSafeExpression(this.wrapRaw((raw as any).childForFieldName?.('object') ?? null), ctx);
       case 'member_expression':
-        // A class field (`this.X`) that a whitelist guard has validated before
-        // this use is safe; anything else stays conservatively flagged.
-        return this.isGuardValidatedMember(node, ctx.ast) || isFieldOnlyWrittenSafe(raw, {
+        // `t.name` on a safe value (an element of a list of literals); a class
+        // field (`this.X`) that a whitelist guard has validated before this
+        // use; anything else stays conservatively flagged.
+        return this.isSafeMemberOfSafeValue(raw, ctx) || this.isGuardValidatedMember(node, ctx.ast) || isFieldOnlyWrittenSafe(raw, {
           isSafe: (value) => this.isSafeExpression(this.wrapRaw(value), { ...ctx, paramMap: new Map() }),
           checks: (statement, name) => statement.type === 'if_statement' && this.isRegexWhitelistThrow(statement, name),
         });
@@ -2387,10 +2394,33 @@ class TsSafetyAnalysis extends TsConstantResolution {
     if (this.isGuardValidatedLocal(node, ctx.ast)) {
       return true;
     }
+    if (this.isSafeLoopElement(node, ctx)) {
+      return true;
+    }
     if (this.isParamSafeAtAllCallSites(node, ctx)) {
       return true;
     }
     return false;
+  }
+
+  /** An object literal of safe values; `x.name` on a safe value; `t` bound
+   *  by `for (const t of xs)` over a safe list (see tsLiteralTables). */
+  private isSafeObject(raw: TreeSitterNode, ctx: SafetyContext): boolean {
+    return objectValuesSafe(raw, (n) => this.isSafeExpression(this.wrapRaw(n), ctx));
+  }
+
+  private isSafeMemberOfSafeValue(raw: TreeSitterNode, ctx: SafetyContext): boolean {
+    const object = fieldReadOperand(raw);
+    return object !== null && this.isSafeExpression(this.wrapRaw(object), ctx);
+  }
+
+  private isSafeLoopElement(node: ASTNode, ctx: SafetyContext): boolean {
+    const raw = getRawNode(node);
+    const binding = this.findVisibleBinding(raw, raw.text, ctx.ast);
+    if (binding?.kind !== 'loop') return false;
+    const source = constOfLoopSource(binding.forStatement, raw.text);
+    const judge = (n: TreeSitterNode): boolean => this.isSafeExpression(this.wrapRaw(n), ctx);
+    return source !== null && source.writes.every(judge) && judge(source.list);
   }
 
   /** A template string is safe only if every `${…}` substitution is safe. */
@@ -2635,9 +2665,15 @@ class TsSafetyAnalysis extends TsConstantResolution {
     const declRaw = getRawNode(declNode);
     const valueRaw = (declRaw as any).childForFieldName?.('value') as TreeSitterNode | null;
     if (!valueRaw) return false;
+    // A list or object is only as safe as what the file later puts in it.
+    if (valueRaw.type === 'array' || valueRaw.type === 'object') {
+      const writes = contentWrites(getRawNode(ctx.ast.root), name);
+      if (writes === null || !writes.every((w) => this.isSafeExpression(this.wrapRaw(w), ctx))) return false;
+    }
     return this.isSafeExpression(this.wrapRaw(valueRaw), ctx);
   }
 }
+
 
 // ---------------------------------------------------------------------------
 // Adapter (composes the slices above)
