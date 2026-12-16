@@ -1,6 +1,9 @@
 package style
 
-import "sync"
+import (
+	"sync"
+	"sync/atomic"
+)
 
 // CountLoud adds from many goroutines with nothing ordering the writes.
 func CountLoud(items []int) int {
@@ -83,4 +86,35 @@ func Preview(ids []string, f func(string) string) []string {
 	}
 	wg.Wait()
 	return res
+}
+
+// CountAtomic adds from many goroutines through atomic.AddInt64.
+func CountAtomic(items []int64) int64 {
+	var total int64
+	var wg sync.WaitGroup
+	for _, v := range items {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			atomic.AddInt64(&total, v) // want-not: concurrency
+		}()
+	}
+	wg.Wait()
+	return total
+}
+
+// Squares sends each goroutine's result on a channel and writes nothing it
+// captured.
+func Squares(items []int) []int {
+	ch := make(chan int, len(items))
+	for _, v := range items {
+		go func() {
+			ch <- v * v // want-not: concurrency
+		}()
+	}
+	out := make([]int, 0, len(items))
+	for range items {
+		out = append(out, <-ch)
+	}
+	return out
 }
