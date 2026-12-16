@@ -8,7 +8,7 @@ import { withRuleTiming } from '../ruleTiming.js';
 import type { Violation } from '../../types.js';
 import type { AST, LanguageAdapter, ASTNode, ClassInfo, FunctionInfo, InterfaceInfo } from '../../languages/types.js';
 import { findNodeByLocation, findNodeOfKindByLocation } from '../../languages/locationIndex.js';
-import { detectFunctionConcerns, countConcernGroups, votingConcerns, CONCERN_LABELS, isFunctionNodeType } from './functionConcerns.js';
+import { detectFunctionConcerns, countConcernGroups, votingConcerns, CONCERN_LABELS, isFunctionNodeType, packageResolverFor, type PackageResolver } from './functionConcerns.js';
 
 /**
  * Configuration for SOLID analyzer
@@ -100,6 +100,8 @@ interface SolidContext {
   adapter: LanguageAdapter;
   sourceCode: string;
   config: SOLIDAnalyzerConfig;
+  /** The file's imported package names (see packageResolverFor). */
+  packageOf: PackageResolver;
 }
 
 /**
@@ -181,7 +183,7 @@ export class UniversalSOLIDAnalyzer extends UniversalAnalyzer {
 
     // No test-file skip: which files are tests is decided by `excludePaths`
     // alone, before a file ever reaches an analyzer.
-    const ctx: SolidContext = { ast, adapter, sourceCode, config: finalConfig };
+    const ctx: SolidContext = { ast, adapter, sourceCode, config: finalConfig, packageOf: packageResolverFor(adapter.extractImports(ast)) };
 
     // Analyze classes
     const classes = adapter.extractClasses(ast);
@@ -420,12 +422,12 @@ export class UniversalSOLIDAnalyzer extends UniversalAnalyzer {
    * violation.
    */
   private checkMixedResponsibilities(func: FunctionInfo, ctx: SolidContext, violations: Violation[]): void {
-    const { ast, adapter, sourceCode } = ctx;
+    const { ast, adapter, sourceCode, packageOf } = ctx;
     const funcNode = findFunctionNode(ast.root, func.location.start);
     if (!funcNode) return;
 
     withRuleTiming('solid/single-responsibility', () => {
-      const concerns = detectFunctionConcerns(funcNode, (node) => adapter.getNodeText(node, sourceCode));
+      const concerns = detectFunctionConcerns(funcNode, (node) => adapter.getNodeText(node, sourceCode), packageOf);
       const groupCount = countConcernGroups(concerns);
       if (groupCount < MIN_MIXED_CONCERN_GROUPS) return;
 

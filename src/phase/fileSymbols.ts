@@ -21,7 +21,7 @@ import { walkAST } from '../languages/adapterBridge.js';
 import { getRawNode } from '../languages/tree-sitter/rawNode.js';
 import { baseTypeName } from '../languages/typeName.js';
 import { findNodeByLocation, findNodeOfKindByLocation } from '../languages/locationIndex.js';
-import { detectFunctionConcerns, votingConcerns, CONCERN_LABELS, isFunctionNodeType } from '../analyzers/universal/functionConcerns.js';
+import { detectFunctionConcerns, votingConcerns, CONCERN_LABELS, isFunctionNodeType, packageResolverFor, type PackageResolver } from '../analyzers/universal/functionConcerns.js';
 
 
 /**
@@ -74,10 +74,11 @@ const BUILTIN_TYPES = new Set<string>([
 export function extractFileSymbols(file: AstFile): FileSymbols[] {
   const { ast, adapter, source } = file;
   const symbols: FileSymbols[] = [];
+  const packageOf = packageResolverFor(adapter.extractImports(ast));
 
   const classes = adapter.extractClasses(ast);
   for (const cls of classes) {
-    symbols.push(extractClass(file, cls));
+    symbols.push(extractClass(file, cls, packageOf));
   }
   const classesHere = new Set(classes.map((c) => c.name));
 
@@ -102,13 +103,13 @@ export function extractFileSymbols(file: AstFile): FileSymbols[] {
     // one file and its methods in another) is kept as a function symbol that
     // carries its className, so no method is ever dropped.
     if (func.isMethod && func.className !== undefined && classesHere.has(baseTypeName(func.className))) continue;
-    symbols.push(extractFunction(file, func, ast, source));
+    symbols.push(extractFunction(file, func, ast, source, packageOf));
   }
 
   return symbols;
 }
 
-function extractClass(file: AstFile, cls: ClassInfo): FileClassSymbol {
+function extractClass(file: AstFile, cls: ClassInfo, packageOf: PackageResolver): FileClassSymbol {
   const { ast, adapter, source } = file;
   // Kind-aware: a class at line 1 col 1 shares its start with the file root,
   // which the plain location index returns — and the root's facts are the
@@ -126,7 +127,7 @@ function extractClass(file: AstFile, cls: ClassInfo): FileClassSymbol {
       complexity: methodNode ? adapter.getComplexity(methodNode) : 0,
       throws: methodNode ? nodeThrows(methodNode) : false,
       concernGroups: methodNode
-        ? votingConcerns(detectFunctionConcerns(methodNode, (n) => adapter.getNodeText(n, source))).map((c) => CONCERN_LABELS[c])
+        ? votingConcerns(detectFunctionConcerns(methodNode, (n) => adapter.getNodeText(n, source), packageOf)).map((c) => CONCERN_LABELS[c])
         : [],
       jsDoc: m.jsDoc ?? null,
       isNonPublic: m.visibility !== undefined
@@ -160,11 +161,12 @@ function extractFunction(
   func: FunctionInfo,
   ast: AstFile['ast'],
   source: string,
+  packageOf: PackageResolver,
 ): FileFunctionSymbol {
   const funcNode = findFunctionNode(ast.root, func.location.start);
   const complexity = funcNode ? file.adapter.getComplexity(funcNode) : 0;
   const concernGroups = funcNode
-    ? votingConcerns(detectFunctionConcerns(funcNode, (n) => file.adapter.getNodeText(n, source))).map((c) => CONCERN_LABELS[c])
+    ? votingConcerns(detectFunctionConcerns(funcNode, (n) => file.adapter.getNodeText(n, source), packageOf)).map((c) => CONCERN_LABELS[c])
     : [];
 
   return {

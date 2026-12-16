@@ -29,7 +29,7 @@
  *     does not register (a route handler that logs does not become "mixed").
  */
 
-import type { ASTNode } from '../../languages/types.js';
+import type { ASTNode, ImportInfo } from '../../languages/types.js';
 
 /** The concern categories a function can span. */
 export type FunctionConcern =
@@ -184,6 +184,37 @@ const RENDERING_NAMES = new Set([
   'print', 'rendercomponent', 'paint',
 ]);
 
+/** Packages whose every call is logging, by import path (Go's standard log). */
+const LOGGING_PACKAGES = new Set(['log', 'log/slog']);
+
+/** Packages whose print calls format text for any writer: no concern of their own. */
+const FORMATTING_PACKAGES = new Set(['fmt']);
+
+/**
+ * The import path a file binds to a local package name (`slog` →
+ * `log/slog`), or null when the name is no import of the file.
+ */
+export type PackageResolver = (localName: string) => string | null;
+
+/**
+ * A file's local package names, from its imports: a Go import's alias or the
+ * last element of its path, and a namespace import's local name.
+ *
+ * @param imports The file's imports (LanguageAdapter.extractImports).
+ * @returns Resolver from a local name (any case) to its import path.
+ */
+export function packageResolverFor(imports: readonly ImportInfo[]): PackageResolver {
+  const byName = new Map<string, string>();
+  for (const imp of imports) {
+    for (const spec of imp.specifiers) {
+      const goPackage = spec.name === imp.source && !spec.isDefault && !spec.isNamespace;
+      const local = spec.isNamespace ? spec.alias ?? spec.name : goPackage ? spec.alias ?? imp.source.split('/').pop() : undefined;
+      if (local && local !== '_' && local !== '.') byName.set(local.toLowerCase(), imp.source);
+    }
+  }
+  return (localName) => byName.get(localName.toLowerCase()) ?? null;
+}
+
 /** Extract the trailing identifier of a callee expression, lowercased. */
 function trailingIdentifier(calleeText: string): string {
   const match = calleeText.trim().match(/([A-Za-z_$][\w$]*)\s*$/);
@@ -202,12 +233,16 @@ function hasDataReceiver(receiver: string): boolean {
   return DATA_RECEIVERS.some((token) => receiver.includes(token));
 }
 
-/** Classify one callee expression into a concern category, or null. */
-function classifyCall(calleeText: string): FunctionConcern | null {
+/** Classify one callee expression into a concern category, or null. A call
+ *  on an imported package is judged by the package first. */
+function classifyCall(calleeText: string, packageOf?: PackageResolver): FunctionConcern | null {
   const full = calleeText.trim().toLowerCase();
   const name = trailingIdentifier(full);
   if (!name) return null;
   const receiver = receiverText(full);
+  const pkg = packageOf && /^[a-z_]\w*$/.test(receiver) ? packageOf(receiver) : null;
+  if (pkg && LOGGING_PACKAGES.has(pkg)) return 'logging';
+  if (pkg && FORMATTING_PACKAGES.has(pkg)) return null;
 
   // Specific concerns first, then the broad data-access/transform split.
   if (MESSAGING_NAMES.has(name)) return 'messaging';
@@ -225,11 +260,14 @@ function classifyCall(calleeText: string): FunctionConcern | null {
  * nested function bodies (their calls belong to them, not to this function).
  * @param functionNode The function-body AST node to walk.
  * @param getText Callback returning the source text of a node.
+ * @param packageOf Resolves a call's receiver to the package it imports, so a
+ *   call is judged by its package rather than its name (see packageResolverFor).
  * @returns The set of concern categories found in the body.
  */
 export function detectFunctionConcerns(
   functionNode: ASTNode,
   getText: (node: ASTNode) => string,
+  packageOf?: PackageResolver,
 ): Set<FunctionConcern> {
   const concerns = new Set<FunctionConcern>();
 
@@ -239,7 +277,7 @@ export function detectFunctionConcerns(
     if (node.type === 'call_expression') {
       const callee = node.children?.[0];
       if (callee) {
-        const concern = classifyCall(getText(callee));
+        const concern = classifyCall(getText(callee), packageOf);
         if (concern) concerns.add(concern);
       }
     }
