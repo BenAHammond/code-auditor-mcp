@@ -1807,6 +1807,16 @@ export type ChannelOperationsFact = {
 export type GoPackageBindingFact = {
   file: string;
   bindings: readonly GoPackageBinding[];
+  /** Each top-level function's and method's results, judged for SQL: per
+   *  result, null when it can hold a caller-chosen value, else the sibling-file
+   *  names it is value-free given (`goDeclarationResults`). */
+  results: readonly GoDeclarationResults[];
+};
+
+/** One function's (or same-named methods') per-result verdicts. */
+export type GoDeclarationResults = {
+  name: string;
+  results: ReadonlyArray<readonly string[] | null>;
 };
 
 /** One package-scope binding: the declaration name keyed to its `GoBinding`. */

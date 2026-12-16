@@ -119,9 +119,18 @@ function sourceFile(node: GoSyntaxNode): GoSyntaxNode {
   return n;
 }
 
-/** What a name resolves to in a scope: the expressions assigned to it, or
+/** One result of a multi-value call: `relation, err := d.relation(ctx)`
+ *  holds result 0 of the call. */
+class CallResult {
+  constructor(readonly call: GoSyntaxNode, readonly index: number) {}
+}
+
+/** A value assigned to a name: an expression, or one result of a call. */
+type NameValue = GoSyntaxNode | CallResult;
+
+/** What a name resolves to in a scope: the values assigned to it, or
  *  `unknown` (a value we cannot see, so unsafe), or `undeclared` here. */
-type Resolution = GoSyntaxNode[] | 'unknown' | 'undeclared';
+type Resolution = NameValue[] | 'unknown' | 'undeclared';
 
 /** Every expression assigned to `name` in `scope`: its declaration value,
  *  `name = x`, `name += x`, an element store `name[i] = x`, and the collection
@@ -156,7 +165,7 @@ function resolveCaptured(literal: GoSyntaxNode, name: string): Resolution {
 
 /** What one scope pass learned about a name (see {@link resolveName}). */
 interface NameInfo {
-  values: GoSyntaxNode[];
+  values: NameValue[];
   declared: boolean;
   unknown: boolean;
 }
@@ -196,8 +205,9 @@ function scopeIndex(scope: GoSyntaxNode, packageLevel: boolean): Map<string, Nam
         const info = at(name);
         info.declared = true;
         if (!right) continue; // no value: the zero value (a const always has one)
-        if (right.length !== names.length) info.unknown = true; // `var a, b = f()`
-        else info.values.push(right[i]);
+        if (right.length === names.length) info.values.push(right[i]);
+        else if (right.length === 1 && right[0].type === 'call_expression') info.values.push(new CallResult(right[0], i));
+        else info.unknown = true;
       }
     } else if (n.type === 'assignment_statement' || (n.type === 'short_var_declaration' && !local)) {
       const left = n.childForFieldName('left')?.namedChildren ?? [];
@@ -207,8 +217,9 @@ function scopeIndex(scope: GoSyntaxNode, packageLevel: boolean): Map<string, Nam
         if (name === null) continue;
         const info = at(name);
         if (n.type === 'short_var_declaration') info.declared = true;
-        if (right.length !== left.length) info.unknown = true; // multi-value call result
-        else info.values.push(right[i]);
+        if (right.length === left.length) info.values.push(right[i]);
+        else if (right.length === 1 && right[0].type === 'call_expression') info.values.push(new CallResult(right[0], i));
+        else info.unknown = true;
       }
     } else if (!packageLevel && n.type === 'range_clause') {
       const right = n.childForFieldName('right');
@@ -347,7 +358,7 @@ function valueFree(node: GoSyntaxNode, scope: ValueFreeScope): boolean {
   const { seen, sqlQuoting, pending } = scope;
   const recur = (x: GoSyntaxNode): boolean => valueFree(x, scope);
   const n = unparen(node);
-  if (isGoStringLiteral(n) || NUMBER_LITERALS.has(n.type) || n.type === 'true' || n.type === 'false') return true;
+  if (isGoStringLiteral(n) || NUMBER_LITERALS.has(n.type) || n.type === 'true' || n.type === 'false' || n.type === 'nil') return true;
   if (isPlus(n)) return goConcatOperands(n).every(recur);
 
   if (n.type === 'composite_literal') {
@@ -379,7 +390,7 @@ function valueFree(node: GoSyntaxNode, scope: ValueFreeScope): boolean {
       pending.add(n.text);
       return true;
     }
-    return Array.isArray(values) && values.every(recur);
+    return Array.isArray(values) && values.every((v) => (v instanceof CallResult ? resultValueFree(v.call, v.index, scope) : recur(v)));
   }
 
   if (n.type === 'call_expression') {
@@ -392,11 +403,140 @@ function valueFree(node: GoSyntaxNode, scope: ValueFreeScope): boolean {
     if (callee === 'strings.Join' || callee === 'append') {
       return args.every((a) => recur(a.type === 'variadic_argument' ? a.namedChildren[0] : a));
     }
-    return false;
+    return resultValueFree(n, 0, scope);
   }
 
   if (n.type === 'variadic_argument' && n.namedChildren[0]) return recur(n.namedChildren[0]);
   return false;
+}
+
+/**
+ * Is result `index` of a call value-free? It is when the called function or
+ * method is declared in this file and every `return` gives a value-free value
+ * in that position. A function declared elsewhere is left to the corpus side
+ * as `name()#index` when collecting (see {@link goSqlPackageNames}); otherwise
+ * it is unknown, so unsafe.
+ */
+function resultValueFree(call: GoSyntaxNode, index: number, scope: ValueFreeScope): boolean {
+  const target = calledName(call);
+  if (!target) return false;
+  const decls = declarationsNamed(sourceFile(call), target.name, target.method);
+  if (decls.length === 0) {
+    if (!scope.pending) return false;
+    scope.pending.add(goResultToken(target.name, index));
+    return true;
+  }
+  return decls.every((decl) => declarationResultValueFree(decl, index, scope));
+}
+
+/** The name a call reaches in this package: `f(…)` a function, `x.m(…)` a
+ *  method. Null for anything else: a function of an imported package
+ *  (`strconv.Quote(…)`), or a func value from an expression. */
+function calledName(call: GoSyntaxNode): { name: string; method: boolean } | null {
+  const fn = call.childForFieldName('function');
+  if (fn?.type === 'identifier') return { name: fn.text, method: false };
+  if (fn?.type !== 'selector_expression') return null;
+  const operand = fn.childForFieldName('operand');
+  if (operand?.type === 'identifier' && importedPackageNames(sourceFile(call)).has(operand.text)) return null;
+  const field = fn.childForFieldName('field');
+  return field ? { name: field.text, method: true } : null;
+}
+
+/** The names a file's imports are used by: an import's alias, else the last
+ *  segment of its path (`database/sql` → `sql`). */
+function importedPackageNames(file: GoSyntaxNode): Set<string> {
+  const names = new Set<string>();
+  const visit = (n: GoSyntaxNode): void => {
+    if (n.type === 'import_spec') {
+      const alias = n.childForFieldName('name')?.text;
+      const path = n.childForFieldName('path')?.text.replace(/^["`]|["`]$/g, '') ?? '';
+      names.add(alias ?? path.slice(path.lastIndexOf('/') + 1));
+      return;
+    }
+    if (n.type === 'import_declaration' || n.type === 'import_spec_list') for (const c of n.namedChildren) visit(c);
+  };
+  for (const decl of file.namedChildren) if (decl.type === 'import_declaration') visit(decl);
+  return names;
+}
+
+/** The file's top-level functions (or methods, of any receiver) with a name. */
+function declarationsNamed(file: GoSyntaxNode, name: string, method: boolean): GoSyntaxNode[] {
+  const type = method ? 'method_declaration' : 'function_declaration';
+  return file.namedChildren.filter((d) => d.type === type && d.childForFieldName('name')?.text === name);
+}
+
+/** Does every `return` of a declaration give a value-free value at `index`? */
+function declarationResultValueFree(decl: GoSyntaxNode, index: number, scope: ValueFreeScope): boolean {
+  const key = `return:${decl.startIndex}#${index}`;
+  if (scope.seen.has(key)) return true; // recursion adds no new value
+  scope.seen.add(key);
+  const results = resultCount(decl);
+  const returns = returnStatements(decl.childForFieldName('body'));
+  if (returns.length === 0 || index >= results) return false;
+  return returns.every((ret) => {
+    const values = ret.namedChildren[0]?.type === 'expression_list' ? ret.namedChildren[0].namedChildren : ret.namedChildren;
+    if (values.length === 0) return false; // a bare return of named results
+    if (values.length === 1 && results > 1) {
+      const inner = unparen(values[0]);
+      return inner.type === 'call_expression' && resultValueFree(inner, index, scope);
+    }
+    const value = values[index];
+    return value !== undefined && valueFree(value, scope);
+  });
+}
+
+/** How many values a function returns (its result list, or one plain type). */
+function resultCount(decl: GoSyntaxNode): number {
+  const result = decl.childForFieldName('result');
+  if (!result) return 0;
+  if (result.type !== 'parameter_list') return 1;
+  return result.namedChildren.reduce((sum, p) => {
+    const names = p.namedChildren.filter((c) => c.type === 'identifier').length;
+    return sum + Math.max(names, 1);
+  }, 0);
+}
+
+/** A body's `return` statements, not those of closures inside it. */
+function returnStatements(body: GoSyntaxNode | null): GoSyntaxNode[] {
+  const out: GoSyntaxNode[] = [];
+  const visit = (n: GoSyntaxNode): void => {
+    if (n.type === 'return_statement') out.push(n);
+    if (n.type === 'func_literal') return;
+    for (const c of n.namedChildren) visit(c);
+  };
+  if (body) visit(body);
+  return out;
+}
+
+/** The token a call result left to the package stands for: `relation()#0`. */
+export function goResultToken(name: string, index: number): string {
+  return `${name}()#${index}`;
+}
+
+/**
+ * Each top-level function's and method's results, judged for the package: per
+ * result, null when it can hold a caller-chosen value, else the sibling-file
+ * names it is value-free given (empty when none). Same-named declarations
+ * (methods of different types) are combined: a result is value-free only when
+ * it is in every one.
+ *
+ * @param root A Go file's root node.
+ * @returns Function or method name → per-result verdict.
+ */
+export function goDeclarationResults(root: GoSyntaxNode): Map<string, Array<readonly string[] | null>> {
+  const out = new Map<string, Array<readonly string[] | null>>();
+  for (const decl of root.namedChildren) {
+    if (decl.type !== 'function_declaration' && decl.type !== 'method_declaration') continue;
+    const name = decl.childForFieldName('name')?.text;
+    if (!name) continue;
+    const verdicts = Array.from({ length: resultCount(decl) }, (_, i) => {
+      const pending = new Set<string>();
+      return declarationResultValueFree(decl, i, { seen: new Set(), sqlQuoting: true, pending }) ? [...pending].sort() : null;
+    });
+    const prior = out.get(name);
+    out.set(name, prior ? verdicts.map((v, i) => (v && prior[i] ? [...new Set([...v, ...prior[i]!])].sort() : null)) : verdicts);
+  }
+  return out;
 }
 
 function literalText(node: GoSyntaxNode): string {
@@ -417,7 +557,8 @@ export function goNameValues(use: GoSyntaxNode): GoSyntaxNode[] | null {
   const fn = enclosingFunction(use);
   let values: Resolution = fn ? resolveName(fn, use.text, false) : 'undeclared';
   if (values === 'undeclared') values = resolveName(sourceFile(use), use.text, true);
-  return Array.isArray(values) ? values : null;
+  if (!Array.isArray(values) || values.some((v) => v instanceof CallResult)) return null;
+  return values as GoSyntaxNode[];
 }
 
 /** One `fmt` verb: flags, width, precision, verb letter. `%%` is matched

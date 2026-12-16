@@ -13,44 +13,72 @@
 import { dirname } from 'node:path';
 import type { AstFile, GoPackageBindingFact, GoPackageBinding } from './types.js';
 import { buildGoFileBindings } from '../languages/go/goResolution.js';
+import { goDeclarationResults, type GoSyntaxNode } from '../languages/go/goSqlSafety.js';
+import { getRawNode } from '../languages/tree-sitter/rawNode.js';
+
+/** What a Go package declares that SQL built in it can rely on. */
+export interface GoPackageSurface {
+  /** Its package-level `const` names: a Go constant holds only a compile-time value. */
+  readonly constants: ReadonlySet<string>;
+  /** Function or method name → per-result verdict (see `goDeclarationResults`),
+   *  combined across the package's files. */
+  readonly results: ReadonlyMap<string, ReadonlyArray<readonly string[] | null>>;
+}
 
 /**
- * Each Go package directory's package-level `const` names, across its files.
- * A Go constant holds only a compile-time value, so SQL built from one carries
- * nothing a caller chose — the SQL rules use this to settle a name the per-file
- * pass found declared in a sibling file.
+ * Each Go package directory's surface, across its files: the SQL rules use it
+ * to settle a name the per-file pass found declared in a sibling file.
  *
  * @param facts - The `go-package-bindings` facts (one per Go file).
- * @returns Directory → the `const` names declared in any of its files.
+ * @returns Directory → the package's constants and function results.
  */
-export function goPackageConstantsByDir(facts: readonly GoPackageBindingFact[]): Map<string, ReadonlySet<string>> {
-  const byDir = new Map<string, Set<string>>();
+export function goPackageSurfaceByDir(facts: readonly GoPackageBindingFact[]): Map<string, GoPackageSurface> {
+  const byDir = new Map<string, { constants: Set<string>; results: Map<string, Array<readonly string[] | null>> }>();
   for (const fact of facts) {
     const dir = dirname(fact.file);
-    const names = byDir.get(dir) ?? new Set<string>();
-    for (const { name, binding } of fact.bindings) if (binding.kind === 'const') names.add(name);
-    byDir.set(dir, names);
+    let surface = byDir.get(dir);
+    if (!surface) byDir.set(dir, (surface = { constants: new Set(), results: new Map() }));
+    for (const { name, binding } of fact.bindings) if (binding.kind === 'const') surface.constants.add(name);
+    for (const { name, results } of fact.results) {
+      const prior = surface.results.get(name);
+      surface.results.set(name, prior
+        ? results.map((r, i) => (r && prior[i] ? [...new Set([...r, ...prior[i]!])] : null))
+        : [...results]);
+    }
   }
   return byDir;
 }
 
 /**
- * True when a Go SQL site's only unproven parts are sibling-file names that are
- * all package constants (an empty list never settles anything).
+ * True when a Go SQL site's only unproven parts are sibling-file names that
+ * the package proves value-free: each is a `const`, or a function result
+ * (`relation()#0`) every declaration of which returns only such values (an
+ * empty list never settles anything).
  *
  * @param file - The file of the SQL site.
  * @param names - The sibling-file names the site is safe given.
- * @param constantsByDir - From {@link goPackageConstantsByDir}.
- * @returns True when every name is a `const` of the file's package.
+ * @param surfaceByDir - From {@link goPackageSurfaceByDir}.
+ * @returns True when every name is proven value-free by the file's package.
  */
 export function settledBySiblingConstants(
   file: string,
   names: readonly string[],
-  constantsByDir: ReadonlyMap<string, ReadonlySet<string>>,
+  surfaceByDir: ReadonlyMap<string, GoPackageSurface>,
 ): boolean {
   if (names.length === 0) return false;
-  const constants = constantsByDir.get(dirname(file));
-  return constants !== undefined && names.every((n) => constants.has(n));
+  const surface = surfaceByDir.get(dirname(file));
+  if (!surface) return false;
+  const settling = new Set<string>();
+  const settled = (name: string): boolean => {
+    if (surface.constants.has(name)) return true;
+    const token = /^(.+)\(\)#(\d+)$/.exec(name);
+    if (!token) return false;
+    if (settling.has(name)) return true; // a recursive result adds no new value
+    settling.add(name);
+    const deps = surface.results.get(token[1])?.[Number(token[2])];
+    return deps !== undefined && deps !== null && deps.every(settled);
+  };
+  return names.every(settled);
 }
 
 /**
@@ -67,5 +95,7 @@ export function extractGoPackageBindings(file: AstFile): GoPackageBindingFact[] 
   const bindings: GoPackageBinding[] = [...buildGoFileBindings(file.ast).entries()].map(
     ([name, binding]) => ({ name, binding }),
   );
-  return [{ file: file.file, bindings }];
+  const declared = goDeclarationResults(getRawNode(file.ast.root) as unknown as GoSyntaxNode);
+  const results = [...declared].map(([name, verdicts]) => ({ name, results: verdicts }));
+  return [{ file: file.file, bindings, results }];
 }

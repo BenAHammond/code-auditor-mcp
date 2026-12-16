@@ -38,7 +38,7 @@
  */
 
 import { declareNeeds } from '../languageCoverage.js';
-import { goPackageConstantsByDir, settledBySiblingConstants } from '../goPackageBindings.js';
+import { goPackageSurfaceByDir, settledBySiblingConstants } from '../goPackageBindings.js';
 import type {
   RuleDefinition,
   Finding,
@@ -347,9 +347,9 @@ const dynamicSqlConstruction: RuleDefinition<DynamicSqlNeeds> = {
   thresholds: META['dynamic-sql-construction'].thresholds,
   samples: META['dynamic-sql-construction'].samples,
   analyze(ctx): Finding[] {
-    const constantsByDir = goPackageConstantsByDir(ctx.facts['go-package-bindings']);
+    const surfaceByDir = goPackageSurfaceByDir(ctx.facts['go-package-bindings']);
     return ctx.facts['dynamic-sql']
-      .filter((c) => !settledBySiblingConstants(c.file, c.siblingConstants ?? [], constantsByDir))
+      .filter((c) => !settledBySiblingConstants(c.file, c.siblingConstants ?? [], surfaceByDir))
       .map((c) => ({
         ruleId: 'dynamic-sql-construction',
         severity: 'critical',
