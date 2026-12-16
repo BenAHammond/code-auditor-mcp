@@ -263,3 +263,35 @@ func (r *Repo) Tallies(ctx context.Context) ([6]int, error) { // want-not: too-m
 		(SELECT COUNT(*) FROM sessions), (SELECT COUNT(*) FROM audit_log)`).Scan(&n[0], &n[1], &n[2], &n[3], &n[4], &n[5])
 	return n, err
 }
+
+const projectScope = "org_id = $1 AND archived = false"
+
+// ScopedProjects filters by organization through a shared scope constant.
+func (r *Repo) ScopedProjects(orgID string) (*sql.Rows, error) {
+	return r.db.Query("SELECT * FROM projects WHERE "+projectScope, orgID) // want-not: missing-org-filter
+}
+
+// UnscopedProjects concatenates a caller-chosen clause: no visible predicate.
+func (r *Repo) UnscopedProjects(clause string) (*sql.Rows, error) {
+	return r.db.Query("SELECT * FROM projects WHERE " + clause) // want: missing-org-filter
+}
+
+// ProjectHeld asks whether the organization's project is held, inside EXISTS.
+func (r *Repo) ProjectHeld(orgID, id string) *sql.Row {
+	return r.db.QueryRow("SELECT EXISTS(SELECT 1 FROM projects WHERE org_id = $1 AND id = $2 AND held)", orgID, id) // want-not: missing-org-filter, unfiltered-query
+}
+
+// AnyProjectHeld asks the same across every organization.
+func (r *Repo) AnyProjectHeld() *sql.Row {
+	return r.db.QueryRow("SELECT EXISTS(SELECT 1 FROM projects WHERE held)") // want: missing-org-filter
+}
+
+// ProjectKeys lists keys from two scoped sources through a derived table.
+func (r *Repo) ProjectKeys(orgID string) (*sql.Rows, error) {
+	return r.db.Query("SELECT key FROM (SELECT name AS key FROM projects WHERE org_id = $1 UNION SELECT slug FROM projects WHERE org_id = $1 AND archived) keys", orgID) // want-not: missing-org-filter, unfiltered-query
+}
+
+// LeakyProjectKeys has one unscoped branch.
+func (r *Repo) LeakyProjectKeys(orgID string) (*sql.Rows, error) {
+	return r.db.Query("SELECT key FROM (SELECT name AS key FROM projects WHERE org_id = $1 UNION SELECT slug FROM projects WHERE archived) keys", orgID) // want: missing-org-filter
+}

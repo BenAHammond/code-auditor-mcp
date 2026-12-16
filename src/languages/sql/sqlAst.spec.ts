@@ -877,3 +877,24 @@ describe('Constraint timing carries no schema fact', () => {
     expect(normalizeConstraintTiming("note TEXT DEFAULT 'deferrable'")).toBe("note TEXT DEFAULT 'deferrable'");
   });
 });
+
+describe('a SELECT that reads only through nested statements', () => {
+  const facts = (q: string) => { const r = sql(q); if (!r.ok) throw new Error('parse'); return r.ast; };
+  const limited = (q: string) => { const f = whereFacts(facts(q)); return (f.hasWhere && !f.whereIsTautology) || f.hasHaving || f.hasLimit; };
+
+  it('takes its tenant predicate from EXISTS and from every UNION branch of a derived table', () => {
+    expect([...whereColumnRefs(facts('SELECT EXISTS(SELECT 1 FROM t WHERE org_id = ? AND id = ?)'))]).toContain('org_id');
+    expect([...whereColumnRefs(facts('SELECT k FROM (SELECT a AS k FROM t WHERE org_id = ? UNION SELECT b FROM u WHERE org_id = ?) x'))]).toContain('org_id');
+  });
+
+  it('loses it when any branch is unscoped, or when the outer statement has a table of its own', () => {
+    expect([...whereColumnRefs(facts('SELECT k FROM (SELECT a AS k FROM t WHERE org_id = ? UNION SELECT b FROM u) x'))]).not.toContain('org_id');
+    expect([...whereColumnRefs(facts('SELECT * FROM t WHERE id IN (SELECT id FROM u WHERE org_id = ?)'))]).not.toContain('org_id');
+  });
+
+  it('is limited only when every branch limits its read', () => {
+    expect(limited('SELECT EXISTS(SELECT 1 FROM t WHERE id = ?)')).toBe(true);
+    expect(limited('SELECT k FROM (SELECT a AS k FROM t WHERE id = ? UNION SELECT b FROM u) x')).toBe(false);
+    expect(limited('SELECT EXISTS(SELECT 1 FROM t)')).toBe(false);
+  });
+});

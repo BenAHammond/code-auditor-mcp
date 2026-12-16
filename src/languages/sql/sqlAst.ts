@@ -1775,6 +1775,13 @@ export function whereFacts(ast: AST): WhereFacts {
   const where = (ast as { where?: unknown }).where ?? null;
   const having = (ast as { having?: unknown }).having ?? null;
   const limit = (ast as { limit?: unknown }).limit ?? null;
+  // A SELECT reading only through nested statements is limited by them when
+  // every nested branch limits its own read (`SELECT EXISTS(SELECT 1 FROM t
+  // WHERE id = $1)`); one unlimited branch leaves the whole read unlimited.
+  const branches = nestedReadBranches(ast);
+  if (where === null && branches.length > 0 && branches.every(limitsRows)) {
+    return { hasWhere: true, hasHaving: false, hasLimit: false, whereIsTautology: false };
+  }
   return {
     hasWhere: where !== null && where !== undefined,
     hasHaving: having !== null && having !== undefined,
@@ -1787,6 +1794,12 @@ export function whereFacts(ast: AST): WhereFacts {
     hasLimit: hasLimitClause(limit),
     whereIsTautology: where !== null && where !== undefined && isTautologyExpr(where),
   };
+}
+
+/** True when a statement's own clauses limit the rows it reads. */
+function limitsRows(ast: AST): boolean {
+  const f = whereFacts(ast);
+  return (f.hasWhere && !f.whereIsTautology) || f.hasHaving || f.hasLimit;
 }
 
 /** True when a parsed statement carries a real LIMIT. node-sql-parser's
@@ -1899,8 +1912,42 @@ export function whereColumnRefs(ast: AST): Set<string> {
   const refs = new Set<string>();
   const where = (ast as { where?: unknown }).where;
   collectWhereColumnRefs(where, refs);
+  // A SELECT that names no stored table of its own reads only through its
+  // nested statements, so their WHERE trees scope those reads. A column counts
+  // only when EVERY nested branch filters on it: one unscoped branch leaks every
+  // tenant's rows.
+  const [first, ...rest] = nestedReadBranches(ast).map(whereColumnRefs);
+  for (const ref of first ?? []) if (rest.every((r) => r.has(ref))) refs.add(ref);
   return refs;
 }
+
+/**
+ * For a SELECT that names no stored table of its own (`SELECT EXISTS(…)`,
+ * `SELECT k FROM (… UNION …) x`), the nested statements that do the reading —
+ * each UNION/INTERSECT/EXCEPT branch separately. Empty for any other statement:
+ * with a stored table of its own, a nested statement scopes only its own read.
+ */
+function nestedReadBranches(ast: AST): AST[] {
+  if (ast.type !== 'select' || readsBaseTable(ast)) return [];
+  const n = ast as { columns?: unknown; from?: unknown };
+  const branches: AST[] = [];
+  for (const nested of nestedStatements([n.columns, n.from])) branches.push(...unionBranches(nested));
+  return branches;
+}
+
+/** True when a statement's FROM names a stored table (not only derived tables). */
+function readsBaseTable(ast: AST): boolean {
+  const from = (ast as { from?: unknown }).from;
+  return Array.isArray(from) && from.some((entry) => relationName(entry) !== null);
+}
+
+/** A statement and the statements UNION/INTERSECT/EXCEPT chain after it. */
+function unionBranches(ast: AST): AST[] {
+  const branches: AST[] = [];
+  for (let s: AST | undefined = ast; s && branches.length < 64; s = (s as { _next?: AST })._next) branches.push(s);
+  return branches;
+}
+
 
 function collectWhereColumnRefs(node: unknown, refs: Set<string>): void {
   if (node === null || typeof node !== 'object') return;

@@ -473,26 +473,45 @@ export function goStatementSqlText(call: GoSyntaxNode): string | null {
 }
 
 /**
- * The SQL text of a built SQL argument, with each value operand replaced by a
- * `?` placeholder: `"… id = '" + id + "'"` → `… id = '?'`, and
- * `fmt.Sprintf("… %s …", x)` → `… ? …`. It is the evidence that the call runs
- * SQL (a TypeScript template literal's text plays the same role), not the SQL
- * that executes. Null when the argument holds no string text.
+ * The SQL text of a built SQL argument: each constant operand read as its own
+ * text (`"… WHERE " + scope` with `const scope = "tenant_id=$1"`), each other
+ * value operand replaced by a `?` placeholder (`"… id = '" + id + "'"` →
+ * `… id = '?'`, `fmt.Sprintf("… %s …", x)` → `… ? …`). It is the evidence that
+ * the call runs SQL, and what the SQL says wherever the code fixes it. Null
+ * when the argument holds no string text.
  *
  * @param arg The SQL argument node.
+ * @param depth Constants followed so far (bounds a chain of constants).
  * @returns The SQL text with `?` for each value operand, or null.
  */
-export function goBuiltSqlText(arg: GoSyntaxNode): string | null {
+export function goBuiltSqlText(arg: GoSyntaxNode, depth = 0): string | null {
   const n = unparen(arg);
   if (isGoStringLiteral(n)) return literalText(n);
   if (isPlus(n)) {
     const ops = goConcatOperands(n);
     if (!ops.some(isGoStringLiteral)) return null;
-    return ops.map((o) => (isGoStringLiteral(o) ? literalText(o) : '?')).join('');
+    return ops.map((o) => (isGoStringLiteral(o) ? literalText(o) : operandSqlText(o, depth))).join('');
   }
-  if (n.type === 'call_expression' && calleeText(n) === 'fmt.Sprintf') {
-    const [format] = callArguments(n);
-    if (format && isGoStringLiteral(format)) return literalText(format).replace(/%%/g, '%').replace(/%[-+# 0]*\d*(?:\.\d+)?[a-zA-Z]/g, '?');
+  const formatted = goFormatCall(n);
+  if (formatted) {
+    return formatted.pieces.reduce((text, piece, i) =>
+      text + piece + (i < formatted.values.length ? operandSqlText(formatted.values[i], depth) : ''), '');
   }
   return null;
+}
+
+/** How deep a chain of constants built from constants is followed. */
+const MAX_CONSTANT_DEPTH = 4;
+
+/**
+ * The text a value operand contributes to built SQL: a constant's own SQL text
+ * when it names exactly one string value (`tenantScope = "tenant_id=$1 AND …"`),
+ * else the placeholder `?` for a value the caller chooses.
+ */
+function operandSqlText(operand: GoSyntaxNode, depth: number): string {
+  const n = unparen(operand);
+  if (n.type !== 'identifier' || depth >= MAX_CONSTANT_DEPTH) return '?';
+  const values = goNameValues(n);
+  if (!values || values.length !== 1) return '?';
+  return goBuiltSqlText(values[0], depth + 1) ?? '?';
 }
