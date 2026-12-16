@@ -12,7 +12,7 @@
 import type { Violation, CoverageDiagnostic } from '../../../types.js';
 import { goDynamicSqlCall, goSqlArgument, type GoSyntaxNode } from '../../../languages/go/goSqlSafety.js';
 import { getRawNode } from '../../../languages/tree-sitter/rawNode.js';
-import type { AST, LanguageAdapter, ASTNode } from '../../../languages/types.js';
+import type { AST, LanguageAdapter, ASTNode, ResolvedConstant } from '../../../languages/types.js';
 import {
   getCallExpressionCallee,
   getMemberExpressionReceiver,
@@ -31,6 +31,7 @@ import { SQL_TAG_NAMES, DEFAULT_SCHEMA_CONFIG } from './config.js';
 import type { SchemaAnalyzerConfig, TableReference } from './types.js';
 import { createSchemaViolation } from './violations.js';
 import { parseSqlProgramTolerant, collectTypedRelations, DEFAULT_SQL_DIALECT, isSqlEvidence, type TypedRelation } from '../../../languages/sql/sqlAst.js';
+import { NO_DRIVER_REASON } from '../../../languages/sql/dialectDetection.js';
 import type { Dialect } from '../../../mcp-tools/discoveryQueries.js';
 
 /**
@@ -683,7 +684,7 @@ export function parseSqlTables(
       sqlText,
       location: baseLocation,
       reason: dialect === null
-        ? `${dialectReason ?? 'dialect undetermined (no database driver in package.json or wrangler.toml)'} — and the SQL does not parse under the default ${DEFAULT_SQL_DIALECT} grammar: ${failure.reason}`
+        ? `${dialectReason ?? NO_DRIVER_REASON} — and the SQL does not parse under the default ${DEFAULT_SQL_DIALECT} grammar: ${failure.reason}`
         : failure.reason,
       kind: dialect === null ? 'dialect-undetermined' : 'parse-failure',
     });
@@ -776,7 +777,8 @@ function anchorTable(
  * that appears verbatim maps by one shift. A text joined from several source
  * pieces (a `+` concatenation of literals and constants, read whole) is split
  * greedily into the longest prefixes found verbatim, each mapped by its own
- * shift. Null when the text cannot be composed of source pieces — a bug in the
+ * shift; a spliced `?` placeholder found nowhere maps to where the previous
+ * piece ends. Null when the text cannot be composed of source pieces — a bug in the
  * reader, not something to anchor.
  *
  * @param sqlText The SQL text as read (raw literal text, unquoted).
@@ -798,7 +800,15 @@ function anchorSqlText(sqlText: string, sourceCode: string): ((offset: number) =
       if (sourceCode.includes(sqlText.slice(at, at + mid))) lo = mid;
       else hi = mid - 1;
     }
-    if (lo === 0) return null;
+    if (lo === 0) {
+      // A `?` the value reader spliced in for a host value (see joinSqlParts)
+      // has no source text of its own: it sits where the previous piece ends.
+      if (sqlText[at] !== '?' || pieces.length === 0) return null;
+      const prev = pieces[pieces.length - 1];
+      pieces.push({ at, abs: prev.abs + (at - prev.at) });
+      at += 1;
+      continue;
+    }
     pieces.push({ at, abs: sourceCode.indexOf(sqlText.slice(at, at + lo)) });
     at += lo;
   }
@@ -1375,16 +1385,18 @@ export function getFirstStringArgument(
 }
 
 /**
- * Get the first identifier argument of a call expression, or null when the
- * first argument is not a bare identifier (string/template literals, member
- * expressions, etc. are excluded — those are handled by other paths).
+ * The SQL argument when it is a bare identifier, or null when it is anything
+ * else (a literal, member expression or call is handled by other paths). Only
+ * the SQL position is considered: an identifier after it is a bound value
+ * (`db.Query(fmt.Sprintf(…), orgID)`), never the SQL.
  *
  * @param node The call_expression node.
  * @param adapter The language adapter for the file's syntax.
  * @returns The first identifier argument node, or null.
  */
 export function getFirstIdentifierArgument(node: ASTNode, adapter: LanguageAdapter): ASTNode | null {
-  return queryArguments(node, adapter).find((arg) => adapter.getNodeType(arg) === 'identifier') ?? null;
+  const [sql] = queryArguments(node, adapter);
+  return sql && adapter.getNodeType(sql) === 'identifier' ? sql : null;
 }
 
 /**
@@ -1540,7 +1552,7 @@ function concatenationOperands(node: ASTNode, adapter: LanguageAdapter): ASTNode
  */
 function isStringConcatenation(node: ASTNode, adapter: LanguageAdapter): boolean {
   const operands = concatenationOperands(node, adapter);
-  return !!operands && operands.some((o) => o.type === 'string' || o.type === 'template_string');
+  return !!operands && operands.some((o) => adapter.isStringLiteral(o));
 }
 
 /**
@@ -1550,7 +1562,8 @@ function isStringConcatenation(node: ASTNode, adapter: LanguageAdapter): boolean
  */
 function isSqlComposition(node: ASTNode, adapter: LanguageAdapter): boolean {
   const n = unwrapExpression(node, adapter);
-  return n.type === 'string' || n.type === 'template_string' || n.type === 'ternary_expression' || isStringConcatenation(n, adapter);
+  return adapter.isStringLiteral(n) || n.type === 'ternary_expression' || isStringConcatenation(n, adapter) ||
+    !!adapter.formatCall?.(n, '');
 }
 
 /**
@@ -1576,7 +1589,7 @@ function isSqlComposition(node: ASTNode, adapter: LanguageAdapter): boolean {
  */
 function readSqlValue(node: ASTNode, ast: AST, adapter: LanguageAdapter, sourceCode: string, depth = 0): SqlValueReading {
   const n = unwrapExpression(node, adapter);
-  if (n.type === 'string' || n.type === 'template_string') {
+  if (adapter.isStringLiteral(n)) {
     return { texts: [literalNodeBody(adapter.getNodeText(n, sourceCode))] };
   }
   if (n.type === 'ternary_expression') {
@@ -1593,28 +1606,58 @@ function readSqlValue(node: ASTNode, ast: AST, adapter: LanguageAdapter, sourceC
     return { texts };
   }
   const operands = concatenationOperands(n, adapter);
-  if (operands) {
-    let texts: string[] = [''];
-    for (const operand of operands) {
-      const r = readSqlValue(operand, ast, adapter, sourceCode, depth);
-      if (!('texts' in r)) return r;
-      if (texts.length * r.texts.length > MAX_SQL_TEXTS) return tooManySqlTexts();
-      const next: string[] = [];
-      for (const head of texts) for (const tail of r.texts) if (!next.includes(head + tail)) next.push(head + tail);
-      texts = next;
-    }
-    return { texts };
+  if (operands) return joinSqlParts(operands.map((o) => (adapter.isStringLiteral(o) ? { text: literalNodeBody(adapter.getNodeText(o, sourceCode)) } : { value: o })), ast, adapter, sourceCode, depth);
+  const formatted = adapter.formatCall?.(n, sourceCode);
+  if (formatted) {
+    const parts: SqlPart[] = [{ text: formatted.pieces[0] }];
+    formatted.values.forEach((v, i) => parts.push({ value: v.node, scalar: v.scalar }, { text: formatted.pieces[i + 1] }));
+    return joinSqlParts(parts, ast, adapter, sourceCode, depth);
   }
   if (n.type === 'identifier' && adapter.resolveLocalConstant && depth < MAX_SQL_VALUE_DEPTH) {
     const resolved = adapter.resolveLocalConstant(n, ast, sourceCode);
     if (!resolved || resolved.initText === '__imported_constant__') return { unreadable: true };
     // The constant's value node, not its initializer text: `"a" + x + "b"`
     // starts and ends with a quote but is not one literal.
-    const value = findDeclaratorValue(adapter.getNodeText(n, sourceCode).trim(), resolved.declLine, ast, adapter, sourceCode);
+    const value = resolved.valueNode ?? findDeclaratorValue(adapter.getNodeText(n, sourceCode).trim(), resolved.declLine, ast, adapter, sourceCode);
     if (!value || value === n) return { unreadable: true };
     return readSqlValue(value, ast, adapter, sourceCode, depth + 1);
   }
   return { unreadable: true };
+}
+
+/** One part of a composed SQL value: literal text, or a value node to read
+ *  (`scalar` when only a number or boolean can fill it, e.g. a `%d` verb). */
+type SqlPart = { text: string } | { value: ASTNode; scalar?: boolean };
+
+/**
+ * Every combination of the parts' texts, joined in order. A value that cannot
+ * be read leaves the whole text unreadable — it may be any SQL fragment — unless
+ * it is scalar: a number or boolean is a bound value whatever it holds, so it
+ * reads as the placeholder `?`.
+ */
+function joinSqlParts(
+  parts: readonly SqlPart[],
+  ast: AST,
+  adapter: LanguageAdapter,
+  sourceCode: string,
+  depth: number,
+): SqlValueReading {
+  let texts: string[] = [''];
+  for (const part of parts) {
+    let options: readonly string[];
+    if ('text' in part) options = [part.text];
+    else {
+      const r = readSqlValue(part.value, ast, adapter, sourceCode, depth);
+      if ('texts' in r) options = r.texts;
+      else if ('scalar' in part && part.scalar && !r.reason) options = ['?'];
+      else return r;
+    }
+    if (texts.length * options.length > MAX_SQL_TEXTS) return tooManySqlTexts();
+    const next: string[] = [];
+    for (const head of texts) for (const tail of options) if (!next.includes(head + tail)) next.push(head + tail);
+    texts = next;
+  }
+  return { texts };
 }
 
 function tooManySqlTexts(): SqlValueReading {
@@ -1622,8 +1665,8 @@ function tooManySqlTexts(): SqlValueReading {
 }
 
 /**
- * Read the constant the identifier `use` is bound to — the declarator of its
- * name on `declLine`, the binding the local-constant lookup resolved `use` to.
+ * Read the constant the identifier `use` is bound to — the value node the lookup
+ * named, else the declarator of its name on its declaration line.
  * `reading` is set when its value is a SQL composition ({@link isSqlComposition})
  * — read or unreadable — or another constant that reads as SQL texts
  * (`const B = A`); otherwise it is null, leaving the caller's own reading of the
@@ -1632,13 +1675,13 @@ function tooManySqlTexts(): SqlValueReading {
  */
 function readConstantSqlValue(
   use: ASTNode,
-  declLine: number,
+  resolved: ResolvedConstant,
   ast: AST,
   adapter: LanguageAdapter,
   sourceCode: string,
 ): { reading: SqlValueReading | null; hasValue: boolean } {
   const identifier = adapter.getNodeText(use, sourceCode).trim();
-  const value = findDeclaratorValue(identifier, declLine, ast, adapter, sourceCode);
+  const value = resolved.valueNode ?? findDeclaratorValue(identifier, resolved.declLine, ast, adapter, sourceCode);
   if (!value) return { reading: null, hasValue: false };
   if (isSqlComposition(value, adapter)) return { reading: readSqlValue(value, ast, adapter, sourceCode, 1), hasValue: true };
   if (unwrapExpression(value, adapter).type === 'identifier') {
@@ -1789,7 +1832,7 @@ function readCallSqlArgument(
   const first = firstCallArgument(callNode, adapter);
   if (first) {
     const inner = unwrapExpression(first, adapter);
-    if (inner.type === 'ternary_expression' || isStringConcatenation(inner, adapter)) {
+    if (inner.type === 'ternary_expression' || isStringConcatenation(inner, adapter) || adapter.formatCall?.(inner, sourceCode)) {
       const identifier = compactArgumentText(adapter.getNodeText(first, sourceCode));
       return resolvedFromReading(readSqlValue(first, ast, adapter, sourceCode), identifier, getCallLocation(callNode));
     }
@@ -1826,7 +1869,7 @@ function readCallSqlArgument(
   // A constant bound to a literal, a conditional or a concatenation is read from
   // its VALUE NODE by the one SQL value reader — never by unquoting its
   // initializer text, which mis-reads `"a" + clause + "b"` as one literal.
-  const constant = readConstantSqlValue(identNode, resolved.declLine, ast, adapter, sourceCode);
+  const constant = readConstantSqlValue(identNode, resolved, ast, adapter, sourceCode);
   if (constant.reading) return resolvedFromReading(constant.reading, identifier, location);
 
   // With no value node to read (a loop variable, an assignment), the
@@ -1932,7 +1975,7 @@ export function readSqlArguments(
 }
 
 function readSqlArgument(arg: ASTNode, ast: AST, adapter: LanguageAdapter, sourceCode: string): SqlArgReading | null {
-  if (arg.type === 'string' || arg.type === 'template_string') return { k: 'lit', r: [arg.range[0], arg.range[1]] };
+  if (adapter.isStringLiteral(arg)) return { k: 'lit', r: [arg.range[0], arg.range[1]] };
   if (NOT_SQL_ARGUMENT_TYPES.has(arg.type)) return null;
   const text = adapter.getNodeText(arg, sourceCode).trim();
   if (arg.type !== 'identifier') {
@@ -1945,7 +1988,7 @@ function readSqlArgument(arg: ASTNode, ast: AST, adapter: LanguageAdapter, sourc
   const resolved = adapter.resolveLocalConstant?.(arg, ast, sourceCode) ?? null;
   if (!resolved || resolved.initText === '__imported_constant__') return { k: 'expr', n: text };
   // The constant's value node, read as the SQL position of a direct call reads it.
-  const constant = readConstantSqlValue(arg, resolved.declLine, ast, adapter, sourceCode);
+  const constant = readConstantSqlValue(arg, resolved, ast, adapter, sourceCode);
   if (constant.reading) return argReadingFromValue(constant.reading, text);
   const sqlText = constant.hasValue ? null : unquoteLiteral(resolved.initText);
   if (sqlText !== null) return { k: 'sql', t: sqlText };
@@ -2420,11 +2463,17 @@ export function offsetToLocation(
   return { line: lineOffset + 1, column };
 }
 
+/** Name prefixes the engines reserve for their own catalogs: every PostgreSQL
+ *  system catalog and view (`pg_class`, `pg_namespace`, `pg_stat_activity`) is
+ *  `pg_`-named and always on the search path; SQLite reserves `sqlite_`. */
+const SYSTEM_TABLE_PREFIXES = ['pg_', 'sqlite_'];
+
 /**
- * True when `table` is a well-known system table/schema name.
+ * True when `table` is a well-known system table/schema name, or carries a
+ * prefix an engine reserves for its catalogs.
  *
  * @param table The candidate table name.
- * @returns True for system schemas/tables (information_schema, pg_catalog, …).
+ * @returns True for system schemas/tables (information_schema, pg_catalog, pg_class, …).
  */
 export function isSystemTable(table: string): boolean {
   const systemTables = [
@@ -2433,10 +2482,10 @@ export function isSystemTable(table: string): boolean {
     'mysql',
     'performance_schema',
     'sys',
-    'sqlite_master',
-    'sqlite_sequence',
   ];
-  return systemTables.some(st => table.toLowerCase() === st || table.toLowerCase().startsWith(st + '.'));
+  const name = table.toLowerCase();
+  return systemTables.some(st => name === st || name.startsWith(st + '.')) ||
+    SYSTEM_TABLE_PREFIXES.some((prefix) => name.startsWith(prefix));
 }
 
 const TABLE_VALUED_FUNCTIONS: ReadonlySet<string> = new Set([

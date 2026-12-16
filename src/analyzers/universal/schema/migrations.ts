@@ -137,7 +137,8 @@ export function replayDdlDeclarations(
   // Every analyzed file's DDL replays. A test file's `DROP TABLE` scaffolding is
   // kept out by excluding the test file (`excludePaths`, whose defaults cover
   // `*.spec.ts`), not by a replay-level filter.
-  const sorted = [...ddlFiles]
+  // A rollback file reverses its `up` twin; it is not a step forward.
+  const sorted = ddlFiles.filter((f) => !isDownMigrationFile(f.filePath))
     .sort((a, b) => {
       const na = numericPrefix(a.filePath);
       const nb = numericPrefix(b.filePath);
@@ -253,6 +254,35 @@ export function replayDdlDeclarations(
   return { netTables, dropProvenance };
 }
 
+/** The section markers goose (`-- +goose Down`) and dbmate (`-- migrate:down`)
+ *  put before a migration's rollback half. */
+const DOWN_SECTION_MARKER = /^\s*--\s*(?:\+goose\s+down|migrate:down)\b/im;
+
+/**
+ * The forward half of a migration file: everything before its rollback
+ * section, when it has one. A rollback undoes the migration it sits in; it is
+ * never a later step in the schema's history.
+ *
+ * @param source - The migration file's SQL text.
+ * @returns The text up to the down-section marker, or the whole text.
+ */
+export function forwardMigrationSource(source: string): string {
+  const marker = DOWN_SECTION_MARKER.exec(source);
+  return marker ? source.slice(0, marker.index) : source;
+}
+
+/**
+ * True for a rollback-only migration file — golang-migrate's and
+ * node-pg-migrate's `NNN_name.down.sql` beside `NNN_name.up.sql`. Its DDL
+ * reverses its `up` twin, so the forward replay skips it.
+ *
+ * @param filePath - The migration file's path.
+ * @returns True when the file is a down migration.
+ */
+export function isDownMigrationFile(filePath: string): boolean {
+  return /\.down\.sql$/i.test(filePath);
+}
+
 /**
  * Extract ordered DDL operations from migration SQL text — the AST replacement
  * for site #7's `DDL_RE`, which had to regex the whole create/drop/alter-rename
@@ -269,6 +299,7 @@ export function replayDdlDeclarations(
  * @returns
  */
 export function parseMigrationOps(source: string, dialect: Dialect | null): MigrationOp[] {
+  source = forwardMigrationSource(source);
   // A null dialect is not a licence to guess sqlite. Parsing DDL under a dialect
   // nothing in the manifest suggested is a wrong answer wearing a fact — the
   // same inversion as the dialect gate, one layer over. Abstain: no AST parse and

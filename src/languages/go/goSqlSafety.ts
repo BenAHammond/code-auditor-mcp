@@ -93,8 +93,11 @@ export function goSqlArgument(call: GoSyntaxNode): GoSyntaxNode | null {
   return args[skipContext ? 1 : 0] ?? null;
 }
 
+/** Verb letters that print only a number or a boolean: never SQL text. */
+const SCALAR_VERB_LETTERS = new Set(['d', 'b', 'o', 'O', 'x', 'X', 'e', 'E', 'f', 'F', 'g', 'G', 't']);
+
 /** `fmt.Sprintf` verbs that print only numbers or booleans. */
-const NUMERIC_VERBS = /%[-+# 0]*\d*(?:\.\d+)?[dboxXeEfFgGt]/g;
+const NUMERIC_VERBS = new RegExp(`%[-+# 0]*\\d*(?:\\.\\d+)?[${[...SCALAR_VERB_LETTERS].join('')}]`, 'g');
 function hasOnlyNumericVerbs(format: string): boolean {
   return !/%/.test(format.replace(/%%/g, '').replace(NUMERIC_VERBS, ''));
 }
@@ -116,13 +119,6 @@ function sourceFile(node: GoSyntaxNode): GoSyntaxNode {
   return n;
 }
 
-function* descendants(node: GoSyntaxNode): Generator<GoSyntaxNode> {
-  for (const c of node.namedChildren) {
-    yield c;
-    yield* descendants(c);
-  }
-}
-
 /** What a name resolves to in a scope: the expressions assigned to it, or
  *  `unknown` (a value we cannot see, so unsafe), or `undeclared` here. */
 type Resolution = GoSyntaxNode[] | 'unknown' | 'undeclared';
@@ -139,62 +135,107 @@ type Resolution = GoSyntaxNode[] | 'unknown' | 'undeclared';
  *  declarations count — a local of the same name in another function is a
  *  different variable — while assignments anywhere still do. */
 function resolveName(scope: GoSyntaxNode, name: string, packageLevel: boolean): Resolution {
-  const values: GoSyntaxNode[] = [];
-  let declared = false;
-  for (const n of descendants(scope)) {
-    if (n.type === 'unary_expression' && n.childForFieldName('operator')?.text === '&' &&
-        unparen(n.childForFieldName('operand') ?? n).text === name) {
-      return 'unknown';
-    }
-    const local = packageLevel && enclosingFunction(n) !== null;
-    if (n.type === 'const_spec' || n.type === 'var_spec') {
-      if (local) continue;
+  const info = scopeIndex(scope, packageLevel).get(name);
+  if (!info) return 'undeclared';
+  if (info.unknown) return 'unknown';
+  return info.declared ? info.values : 'undeclared';
+}
+
+/** What one scope pass learned about a name (see {@link resolveName}). */
+interface NameInfo {
+  values: GoSyntaxNode[];
+  declared: boolean;
+  unknown: boolean;
+}
+
+const FUNCTION_TYPES = new Set(['function_declaration', 'method_declaration', 'func_literal']);
+
+/** Per syntax tree, each scope's name index, so a file with thousands of
+ *  lookups walks each scope once instead of once per lookup. */
+const scopeIndexes = new WeakMap<object, Map<string, Map<string, NameInfo>>>();
+
+/**
+ * Every name's assignments in `scope`, in one walk: the rules of
+ * {@link resolveName} applied to all names at once. Inside a function, with
+ * `packageLevel`, only assignments count — declarations there are locals.
+ */
+function scopeIndex(scope: GoSyntaxNode, packageLevel: boolean): Map<string, NameInfo> {
+  const tree = (scope as unknown as { tree?: object }).tree;
+  const key = `${scope.startIndex}:${scope.type}:${packageLevel}`;
+  const cached = tree ? scopeIndexes.get(tree)?.get(key) : undefined;
+  if (cached) return cached;
+
+  const index = new Map<string, NameInfo>();
+  const at = (name: string): NameInfo => {
+    let info = index.get(name);
+    if (!info) index.set(name, (info = { values: [], declared: false, unknown: false }));
+    return info;
+  };
+  const visit = (n: GoSyntaxNode, inFunction: boolean): void => {
+    const local = packageLevel && inFunction;
+    if (n.type === 'unary_expression' && n.childForFieldName('operator')?.text === '&') {
+      const operand = unparen(n.childForFieldName('operand') ?? n);
+      if (operand.type === 'identifier') at(operand.text).unknown = true;
+    } else if ((n.type === 'const_spec' || n.type === 'var_spec') && !local) {
       const names = n.namedChildren.filter((c) => c.type === 'identifier').map((c) => c.text);
-      const i = names.indexOf(name);
-      if (i < 0) continue;
-      declared = true;
       const right = n.childForFieldName('value')?.namedChildren;
-      if (!right) continue; // no value: the zero value (a const always has one)
-      if (right.length !== names.length) return 'unknown'; // `var a, b = f()`
-      values.push(right[i]);
-    } else if (n.type === 'short_var_declaration' || n.type === 'assignment_statement') {
-      if (n.type === 'short_var_declaration' && local) continue;
+      for (const [i, name] of names.entries()) {
+        const info = at(name);
+        info.declared = true;
+        if (!right) continue; // no value: the zero value (a const always has one)
+        if (right.length !== names.length) info.unknown = true; // `var a, b = f()`
+        else info.values.push(right[i]);
+      }
+    } else if (n.type === 'assignment_statement' || (n.type === 'short_var_declaration' && !local)) {
       const left = n.childForFieldName('left')?.namedChildren ?? [];
-      const i = left.findIndex((c) => storesInto(c, name));
-      if (i < 0) continue;
-      if (n.type === 'short_var_declaration') declared = true;
       const right = n.childForFieldName('right')?.namedChildren ?? [];
-      if (right.length !== left.length) return 'unknown'; // multi-value call result
-      values.push(right[i]);
+      for (const [i, target] of left.entries()) {
+        const name = storedName(target);
+        if (name === null) continue;
+        const info = at(name);
+        if (n.type === 'short_var_declaration') info.declared = true;
+        if (right.length !== left.length) info.unknown = true; // multi-value call result
+        else info.values.push(right[i]);
+      }
     } else if (!packageLevel && n.type === 'range_clause') {
-      if (!n.childForFieldName('left')?.namedChildren.some((c) => c.text === name)) continue;
       const right = n.childForFieldName('right');
-      if (!right) return 'unknown';
-      declared = true;
-      values.push(right);
+      for (const c of n.childForFieldName('left')?.namedChildren ?? []) {
+        const info = at(c.text);
+        info.declared = true;
+        if (right) info.values.push(right);
+        else info.unknown = true;
+      }
     } else if (!packageLevel && (n.type === 'parameter_declaration' || n.type === 'variadic_parameter_declaration')) {
-      if (n.namedChildren.some((c) => c.type === 'identifier' && c.text === name)) return 'unknown';
+      for (const c of n.namedChildren) if (c.type === 'identifier') at(c.text).unknown = true;
     }
+    const childInFunction = inFunction || FUNCTION_TYPES.has(n.type);
+    for (const c of n.namedChildren) visit(c, childInFunction);
+  };
+  for (const c of scope.namedChildren) visit(c, false);
+
+  if (tree) {
+    let byScope = scopeIndexes.get(tree);
+    if (!byScope) scopeIndexes.set(tree, (byScope = new Map()));
+    byScope.set(key, index);
   }
-  return declared ? values : 'undeclared';
+  return index;
 }
 
 /**
- * Does this assignment target store into `name`: `name` itself, or an element
- * of it (`name[i]`)?
+ * The variable an assignment target stores into: `name` itself, or `name` for
+ * an element store `name[i]`. Null for any other target (a field, a deref).
  *
  * @param target One left-hand operand of an assignment.
- * @param name The variable being resolved.
- * @returns True when the assignment writes `name` or one of its elements.
+ * @returns The stored variable's name, or null.
  */
-function storesInto(target: GoSyntaxNode, name: string): boolean {
+function storedName(target: GoSyntaxNode): string | null {
   const t = unparen(target);
-  if (t.type === 'identifier') return t.text === name;
+  if (t.type === 'identifier') return t.text;
   if (t.type === 'index_expression') {
     const operand = t.childForFieldName('operand');
-    return operand !== null && unparen(operand).type === 'identifier' && unparen(operand).text === name;
+    if (operand !== null && unparen(operand).type === 'identifier') return unparen(operand).text;
   }
-  return false;
+  return null;
 }
 
 /** A Go database call by method name: database/sql's and pgx's `Query`,
@@ -350,6 +391,61 @@ function literalText(node: GoSyntaxNode): string {
 }
 
 /**
+ * Every expression assigned to the variable or constant an identifier names:
+ * declared in its enclosing function, else at package level of its file (see
+ * resolveName for what counts as an assignment). Null when the value cannot be
+ * seen: a parameter, a multi-value call result, an address taken, or a name
+ * declared in another file.
+ *
+ * @param use An `identifier` node.
+ * @returns The assigned expressions, or null.
+ */
+export function goNameValues(use: GoSyntaxNode): GoSyntaxNode[] | null {
+  const fn = enclosingFunction(use);
+  let values: Resolution = fn ? resolveName(fn, use.text, false) : 'undeclared';
+  if (values === 'undeclared') values = resolveName(sourceFile(use), use.text, true);
+  return Array.isArray(values) ? values : null;
+}
+
+/** One `fmt` verb: flags, width, precision, verb letter. `%%` is matched
+ *  separately; an explicit argument index (`%[2]s`) or `*` width is not a verb
+ *  this reader pairs. */
+const FORMAT_VERB = /%%|%([-+# 0]*)(\d*|\*)(?:\.(\d*|\*))?(\[\d+\])?([a-zA-Z])/g;
+
+/**
+ * A `fmt.Sprintf` call with a literal format, split at its verbs: the literal
+ * pieces between verbs (`%%` unescaped), the argument filling each verb, and
+ * whether that verb prints only a number or boolean (`%d`, `%f`, `%t`).
+ * Null when the call is not `fmt.Sprintf` with a literal format, or its verbs
+ * and arguments do not pair one to one (`%[2]s`, `%*d`, a count mismatch).
+ *
+ * @param call A `call_expression` node.
+ * @returns The pieces (one more than the values), the value nodes and their
+ *   scalar flags, or null.
+ */
+export function goFormatCall(call: GoSyntaxNode): { pieces: string[]; values: GoSyntaxNode[]; scalar: boolean[] } | null {
+  if (call.type !== 'call_expression' || calleeText(call) !== 'fmt.Sprintf') return null;
+  const [format, ...values] = callArguments(call);
+  if (!format || !isGoStringLiteral(format)) return null;
+  const text = literalText(format);
+  const pieces: string[] = [];
+  const scalar: boolean[] = [];
+  let current = '';
+  let last = 0;
+  for (const m of text.matchAll(FORMAT_VERB)) {
+    current += text.slice(last, m.index);
+    last = m.index! + m[0].length;
+    if (m[0] === '%%') { current += '%'; continue; }
+    if (m[2] === '*' || m[3] === '*' || m[4]) return null;
+    pieces.push(current);
+    scalar.push(SCALAR_VERB_LETTERS.has(m[5]));
+    current = '';
+  }
+  pieces.push(current + text.slice(last));
+  return pieces.length === values.length + 1 ? { pieces, values, scalar } : null;
+}
+
+/**
  * The SQL text a database call sends: its SQL argument read as built SQL
  * ({@link goBuiltSqlText}), or — for an identifier — the first value assigned
  * to it that reads as built SQL, looked up in the enclosing function and then
@@ -367,10 +463,8 @@ export function goStatementSqlText(call: GoSyntaxNode): string | null {
   if (direct !== null) return direct;
   const n = unparen(arg);
   if (n.type !== 'identifier') return null;
-  const fn = enclosingFunction(call);
-  let values = fn ? resolveName(fn, n.text, false) : 'undeclared';
-  if (values === 'undeclared') values = resolveName(sourceFile(call), n.text, true);
-  if (!Array.isArray(values)) return null;
+  const values = goNameValues(n);
+  if (!values) return null;
   for (const v of values) {
     const text = goBuiltSqlText(v);
     if (text !== null) return text;

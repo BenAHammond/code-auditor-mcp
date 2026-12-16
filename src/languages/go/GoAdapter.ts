@@ -12,7 +12,7 @@
  */
 
 import { baseTypeName } from '../typeName.js';
-import { goConcatOperands, goSqlArgument, goSqlPackageNames, goStatementSqlText, isGoSafeSqlExpression, isGoStringConcatenation, isGoStringLiteral, type GoSyntaxNode } from './goSqlSafety.js';
+import { goConcatOperands, goFormatCall, goNameValues, goSqlArgument, goSqlPackageNames, goStatementSqlText, isGoSafeSqlExpression, isGoStringConcatenation, isGoStringLiteral, type GoSyntaxNode } from './goSqlSafety.js';
 import { DEFAULT_SQL_DIALECT, isSqlEvidence } from '../sql/sqlAst.js';
 import type { Node as TreeSitterNode } from 'web-tree-sitter';
 import { parseWithRecovery } from '../tree-sitter/parser.js';
@@ -866,6 +866,30 @@ export class TreeSitterGoAdapter extends GoOptionalCapabilities implements Langu
   }
 
   /**
+   * `fmt.Sprintf` with a literal format, split at its verbs (see
+   * {@link goFormatCall}); the values are this adapter's nodes for the
+   * arguments filling each verb.
+   *
+   * @param node - A call node.
+   * @param _sourceCode - Unused: the syntax tree carries the text.
+   * @returns The format pieces and value nodes, or null.
+   */
+  formatCall(node: ASTNode, _sourceCode: string): { pieces: readonly string[]; values: readonly { node: ASTNode; scalar: boolean }[] } | null {
+    if (node.type !== 'call_expression') return null;
+    const split = goFormatCall(getRawNode(node) as unknown as GoSyntaxNode);
+    if (!split) return null;
+    const args = this.getChildren(node).find((c) => c.type === 'argument_list');
+    const byStart = new Map((args ? this.getChildren(args) : []).map((a) => [a.range[0], a]));
+    const values: { node: ASTNode; scalar: boolean }[] = [];
+    for (const [i, v] of split.values.entries()) {
+      const at = byStart.get(v.startIndex);
+      if (!at) return null;
+      values.push({ node: at, scalar: split.scalar[i] });
+    }
+    return { pieces: split.pieces, values };
+  }
+
+  /**
    * One round trip per method call whose SQL argument reads as a SQL statement
    * (directly, or through the variable it was built in): `db.QueryRowContext`
    * with six subqueries is one site; `rows.Scan`, `rows.Next`, `tx.Commit`
@@ -907,63 +931,28 @@ export class TreeSitterGoAdapter extends GoOptionalCapabilities implements Langu
   }
 
   /**
-   * Resolves a Go local constant declaration for an identifier node.
-   * Searches within the enclosing function scope for var/const/:=
-   * declarations. Returns null for unresolvable identifiers.
-   * @param ast
-   * @param identifierNode
-   * @param sourceCode
-   * @returns
+   * The one value a Go identifier holds: the expression assigned to it in its
+   * enclosing function, else at package level of its file (a `const` or `var`
+   * block). Null when it has no single visible value — a parameter, several
+   * assignments, a multi-value call result, or a declaration in another file.
+   *
+   * @param identifierNode - The identifier use.
+   * @param _ast - Unused: the syntax tree is reached from the identifier.
+   * @param _sourceCode - Unused: the syntax tree carries the text.
+   * @returns The value's text, its line, the value node, and whether it is a
+   *   placeholder-only literal.
    */
-  resolveLocalConstant(identifierNode: ASTNode, ast: AST, sourceCode: string): ResolvedConstant | null {
-    const idName = sourceCode.slice(identifierNode.range[0], identifierNode.range[1]).trim();
-    if (!idName) return null;
-
-    // Find enclosing function scope
-    const enclosing = this.findEnclosingScopeGo(identifierNode);
-    const scopeRoot = enclosing ?? ast.root;
-
-    // Search for declaration: var name = ..., name := ..., const name = ...
-    const declNode = this.findDeclInScopeGo(scopeRoot, idName);
-    if (!declNode) return null;
-
-    const declText = sourceCode.slice(declNode.range[0], declNode.range[1]);
-
-    // Go forms: "name := value" or "var name = value" or "const name = value"
-    // For short_var_declaration: the whole "name := value" is one node
-    // For var_spec/const_spec: "name = value" or "name type = value"
-    let initText = '';
-    const rawDecl = getRawNode(declNode);
-
-    if (rawDecl.type === 'short_var_declaration') {
-      // "name := value" — extract right side
-      const match = declText.match(/:=s*(.+?)$/);
-      if (match) initText = match[1].trim();
-    } else if (rawDecl.type === 'var_spec' || rawDecl.type === 'const_spec') {
-      // "name = value" or "name type = value"
-      const value = (rawDecl as any).childForFieldName?.('value');
-      if (value) {
-        initText = sourceCode.slice(value.startIndex, value.endIndex).trim();
-      }
-    } else if (rawDecl.type === 'assignment_statement' || rawDecl.type === 'expression_statement') {
-      // Could be ":=" parsed differently
-      const match = declText.match(/:=s*(.+?)$|=\s*(.+?)$/);
-      if (match) initText = (match[1] ?? match[2]).trim();
-    }
-
-    if (!initText) return null;
-
-    const declLine = declNode.location.start.line;
-
-    // Check for reassignment
-    const reassigned = this.hasReassignmentGo(scopeRoot, idName, declLine);
-
-    // Is it static? Check if init contains placeholder literals only
-    const isStatic = initText === '""' || initText === '""' ||
-      (/^["'\s?,\[\]\(\)\.\w]+$/.test(initText) &&
-       (initText.includes('"?"') || initText.includes("'?'")));
-
-    return { initText, isStatic: isStatic && !reassigned, declLine };
+  resolveLocalConstant(identifierNode: ASTNode, _ast: AST, _sourceCode: string): ResolvedConstant | null {
+    const raw = getRawNode(identifierNode) as unknown as GoSyntaxNode;
+    if (raw.type !== 'identifier') return null;
+    const values = goNameValues(raw);
+    if (!values || values.length !== 1) return null;
+    const [value] = values;
+    const initText = value.text.trim();
+    const isStatic = initText === '""' || initText === '``' ||
+      (/^["'\s?,\[\]\(\)\.\w]+$/.test(initText) && (initText.includes('"?"') || initText.includes("'?'")));
+    const valueNode = toASTNode(value as unknown as TreeSitterNode, undefined, 'go');
+    return { initText, isStatic, declLine: valueNode.location.start.line, valueNode };
   }
 
   /** Walk parent chain to find enclosing function scope in Go. */

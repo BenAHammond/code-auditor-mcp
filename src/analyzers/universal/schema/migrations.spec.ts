@@ -13,7 +13,8 @@
  */
 
 import { describe, it, expect } from 'vitest';
-import { replayDdlDeclarations, parseMigrationOps } from './migrations.js';
+import { replayDdlDeclarations, parseMigrationOps, forwardMigrationSource } from './migrations.js';
+import { isSystemTable } from './codeAnalysis.js';
 import type { MigrationOp } from './types.js';
 
 function file(filePath: string, ops: MigrationOp[]) {
@@ -119,5 +120,34 @@ describe('parseMigrationOps — comments must not desynchronize statement splitt
     const ops = parseMigrationOps(source, 'sqlite');
     expect(ops).toContainEqual({ op: 'DROP', table: 'a' });
     expect(ops).toContainEqual({ op: 'DROP', table: 'b' });
+  });
+});
+
+describe('Rollback halves are not forward history', () => {
+  it('a later migration\'s .down.sql DROP does not make the table stale', () => {
+    const { netTables, dropProvenance } = replayDdlDeclarations([
+      file('migrations/071_events.up.sql', [{ op: 'CREATE', table: 'events' }]),
+      file('migrations/072_more.up.sql', [{ op: 'CREATE', table: 'notes' }]),
+      file('migrations/072_more.down.sql', [{ op: 'DROP', table: 'notes' }, { op: 'DROP', table: 'events' }]),
+    ]);
+    expect(netTables.map((t) => t.name).sort()).toEqual(['events', 'notes']);
+    expect(dropProvenance.size).toBe(0);
+  });
+
+  it('a goose or dbmate file\'s down section is cut before parsing', () => {
+    const goose = '-- +goose Up\nCREATE TABLE notes (id int);\n-- +goose Down\nDROP TABLE notes;\n';
+    expect(forwardMigrationSource(goose)).toBe('-- +goose Up\nCREATE TABLE notes (id int);\n');
+    expect(parseMigrationOps(goose, 'postgresql').map((o) => o.op)).toEqual(['CREATE']);
+    const dbmate = '-- migrate:up\nCREATE TABLE tags (id int);\n\n-- migrate:down\nDROP TABLE tags;\n';
+    expect(parseMigrationOps(dbmate, 'postgresql').map((o) => o.op)).toEqual(['CREATE']);
+  });
+});
+
+describe('Engine-reserved catalog names', () => {
+  it('every pg_ and sqlite_ relation is a system table; a user table is not', () => {
+    for (const t of ['pg_class', 'pg_namespace', 'pg_stat_activity', 'sqlite_master', 'sqlite_schema', 'pg_catalog.pg_proc']) {
+      expect(isSystemTable(t)).toBe(true);
+    }
+    for (const t of ['pages', 'pgx_jobs', 'events']) expect(isSystemTable(t)).toBe(false);
   });
 });

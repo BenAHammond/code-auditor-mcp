@@ -49,7 +49,8 @@ function program(text: string): ReturnType<typeof parseSqlProgram> {
   return parseSqlProgram(text, 'sqlite');
 }
 
-import { extractDdlTableColumns } from '../../analyzers/universal/schema/migrations.js';
+import { extractDdlTableColumns, extractDdlForeignKeys, parseMigrationOps } from '../../analyzers/universal/schema/migrations.js';
+import { normalizeImplicitReferences, normalizeConstraintTiming } from './sqlAst.js';
 describe('parseSql — dialect and the parse-or-nothing contract', () => {
   it('parses a select statement', () => {
     const r = sql('SELECT * FROM users WHERE id = ?');
@@ -847,5 +848,32 @@ describe('INSERT column lists read the same in every dialect', () => {
     const r = parseSql('INSERT INTO events (org_id, kind) VALUES ($1, $2)', dialect);
     const ast = Array.isArray(r.ast) ? r.ast[0] : r.ast;
     expect(insertColumns(ast as never)).toEqual(['org_id', 'kind']);
+  });
+});
+
+describe('A column-less REFERENCES names the referenced primary key', () => {
+  it('a table whose foreign key omits the referenced columns is created, with no invented target column', () => {
+    const ddl = 'CREATE TABLE line_items (\n  tenant_id TEXT NOT NULL,\n  order_id TEXT NOT NULL,\n  FOREIGN KEY (tenant_id, order_id) REFERENCES orders\n);';
+    expect(parseMigrationOps(ddl, 'postgresql')).toEqual([{ op: 'CREATE', table: 'line_items' }]);
+    expect(extractDdlForeignKeys(ddl, 'postgresql').line_items.map((fk) => fk.refColumn)).toEqual(['', '']);
+  });
+
+  it('rewrites only column-less references, outside string literals', () => {
+    expect(normalizeImplicitReferences('x int REFERENCES bar (id), y int REFERENCES "s"."c" ON DELETE CASCADE'))
+      .toBe('x int REFERENCES bar (id), y int REFERENCES "s"."c" (__referenced_primary_key__) ON DELETE CASCADE');
+    expect(normalizeImplicitReferences("x text DEFAULT 'REFERENCES b'")).toBe("x text DEFAULT 'REFERENCES b'");
+  });
+});
+
+describe('Constraint timing carries no schema fact', () => {
+  it('a table whose foreign key is DEFERRABLE INITIALLY DEFERRED is created', () => {
+    const ddl = 'CREATE TABLE state (a TEXT, b TEXT, FOREIGN KEY (a, b) REFERENCES versions (a, b)\n    DEFERRABLE INITIALLY DEFERRED\n);';
+    expect(parseMigrationOps(ddl, 'postgresql')).toEqual([{ op: 'CREATE', table: 'state' }]);
+  });
+
+  it('strips every timing spelling, never inside a string literal', () => {
+    expect(normalizeConstraintTiming('x REFERENCES v (a) NOT DEFERRABLE, y REFERENCES w (b) INITIALLY IMMEDIATE'))
+      .toBe('x REFERENCES v (a), y REFERENCES w (b)');
+    expect(normalizeConstraintTiming("note TEXT DEFAULT 'deferrable'")).toBe("note TEXT DEFAULT 'deferrable'");
   });
 });

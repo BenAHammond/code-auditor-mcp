@@ -172,6 +172,9 @@ export interface ResolvedConstant {
   isStatic: boolean;
   /** The line of the declaration, for reassignment checking. */
   declLine: number;
+  /** The value expression itself, when the adapter can name it — the SQL value
+   *  reader reads it as a node instead of searching for a declarator. */
+  valueNode?: ASTNode;
 }
 
 /**
@@ -330,6 +333,22 @@ export interface OptionalCapabilities {
    * @param parameter - The extracted parameter.
    */
   isAmbientParameter?(parameter: ParameterInfo): boolean;
+
+  /**
+   * A string-formatting call with a literal format (Go's `fmt.Sprintf("SELECT
+   * %s FROM t WHERE id = %d", cols, id)`): the format's literal text split at
+   * each verb (`%%` unescaped), and the value filling each verb — `scalar`
+   * when its verb prints only a number or boolean. Null when the node is no
+   * such call, or its verbs and values do not pair one to one (`%[2]s`, `%*d`).
+   * The SQL value reader joins the pieces with each value's own reading; a
+   * scalar it cannot read is a bound-value placeholder, anything else it cannot
+   * read leaves the whole text unreadable.
+   *
+   * @param node - A call node.
+   * @param sourceCode - The source text.
+   * @returns The format pieces (one more than the values) and the values, or null.
+   */
+  formatCall?(node: ASTNode, sourceCode: string): { pieces: readonly string[]; values: readonly { node: ASTNode; scalar: boolean }[] } | null;
 
   /**
    * The database round trips a file issues: one per call that sends a SQL

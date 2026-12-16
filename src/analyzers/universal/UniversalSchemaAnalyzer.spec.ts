@@ -14,6 +14,7 @@ import { parseSqlTables, checkQueryPatterns, findTableReferences, checkUnresolve
 import type { ProvenanceContext } from '../../provenance.js';
 import type { TableSourceEntry, TableProvenance } from './schema/types.js';
 import type { LanguageAdapter, AST } from '../../languages/types.js';
+import { NO_DRIVER_REASON } from '../../languages/sql/dialectDetection.js';
 
 // ── Module-level setup ──────────────────────────────────────────────────────
 
@@ -732,7 +733,7 @@ describe('findTableReferences — PRAGMA/VACUUM is unreadable, not "no tables" (
 
   it('checkUnparseableSql builds a dialect-undetermined cannot-fire diagnostic naming the reason', () => {
     const v = checkUnparseableSql(
-      [{ sqlText: 'PRAGMA table_info(stadium_builds)', location: { line: 3, column: 1 }, reason: 'dialect undetermined (no database driver in package.json or wrangler.toml)', kind: 'dialect-undetermined' }],
+      [{ sqlText: 'PRAGMA table_info(stadium_builds)', location: { line: 3, column: 1 }, reason: NO_DRIVER_REASON, kind: 'dialect-undetermined' }],
       'src/a.ts',
     );
     expect(v).toHaveLength(1);
@@ -740,7 +741,7 @@ describe('findTableReferences — PRAGMA/VACUUM is unreadable, not "no tables" (
     expect(v[0].message).toContain('dialect undetermined');
     expect(v[0].details).toEqual({
       sql: 'PRAGMA table_info(stadium_builds)',
-      reason: 'dialect undetermined (no database driver in package.json or wrangler.toml)',
+      reason: NO_DRIVER_REASON,
       kind: 'dialect-undetermined',
       cause: 'dialect-undetermined',
       affectedRules: ['unknown-table', 'stale-table-reference', 'table-naming-convention'],

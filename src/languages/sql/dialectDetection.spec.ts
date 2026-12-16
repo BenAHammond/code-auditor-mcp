@@ -9,10 +9,10 @@
  */
 
 import { describe, it, expect, afterEach } from 'vitest';
-import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { detectDialect } from './dialectDetection.js';
+import { detectDialect, goDirectRequirements, NO_DRIVER_REASON } from './dialectDetection.js';
 
 const tmpDirs: string[] = [];
 
@@ -104,7 +104,50 @@ describe('detectDialect — dependency-manifest dialect detection', () => {
   it('returns undetermined when there is no package.json at all', () => {
     expect(detectDialect(project({}))).toEqual({
       dialect: null,
-      reason: 'dialect undetermined (no database driver in package.json or wrangler.toml)',
+      reason: NO_DRIVER_REASON,
     });
+  });
+});
+
+/** A project whose Go module lives in `backend/`, with one `.go` file. */
+function goProject(goMod: string): { root: string; files: string[] } {
+  const root = mkdtempSync(path.join(tmpdir(), 'dialect-detect-go-'));
+  tmpDirs.push(root);
+  mkdirSync(path.join(root, 'backend', 'store'), { recursive: true });
+  writeFileSync(path.join(root, 'backend', 'go.mod'), goMod);
+  const file = path.join(root, 'backend', 'store', 'store.go');
+  writeFileSync(file, 'package store\n');
+  return { root, files: [file] };
+}
+
+describe('detectDialect — Go module drivers', () => {
+  it('names postgresql from a nested module that requires pgx directly', () => {
+    const { root, files } = goProject([
+      'module example.com/app',
+      '',
+      'require (',
+      '\tgithub.com/jackc/pgx/v5 v5.11.0 // a trailing note',
+      '\tgithub.com/snowflakedb/gosnowflake/v2 v2.2.0',
+      '\tgithub.com/go-sql-driver/mysql v1.9.0 // indirect',
+      ')',
+      '',
+    ].join('\n'));
+    expect(detectDialect(root, files)).toEqual({ dialect: 'postgresql', reason: null });
+  });
+
+  it('ignores a driver required only indirectly', () => {
+    const { root, files } = goProject('module example.com/app\n\nrequire github.com/lib/pq v1.12.3 // indirect\n');
+    expect(detectDialect(root, files)).toEqual({ dialect: null, reason: NO_DRIVER_REASON });
+  });
+
+  it('reads single-line and block requirements, minus indirect ones', () => {
+    expect(goDirectRequirements([
+      'module m',
+      'require modernc.org/sqlite v1.30.0',
+      'require (',
+      '\tgithub.com/a/b v1.0.0',
+      '\tgithub.com/c/d v1.0.0 // indirect',
+      ')',
+    ].join('\n'))).toEqual(['modernc.org/sqlite', 'github.com/a/b']);
   });
 });

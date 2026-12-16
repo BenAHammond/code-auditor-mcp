@@ -1,5 +1,7 @@
 package data
 
+import "fmt"
+
 // RecordEvent writes events, which nothing reads.
 func (r *Repo) RecordEvent(orgID, kind string) error {
 	_, err := r.db.Exec("INSERT INTO events (org_id, kind) VALUES ($1, $2)", orgID, kind) // want: cross-domain/written-never-read
@@ -51,5 +53,31 @@ func (r *Repo) Dashboard(orgID string) error { // want: too-many-queries
 		return err
 	}
 	_, err := r.db.Exec("UPDATE users SET kind = 'x' WHERE org_id = $1", orgID)
+	return err
+}
+
+const noteCols = "id, body"
+
+// AddNote writes a note; Notes and NoteCount read them back through built SQL.
+func (r *Repo) AddNote(orgID, body string) error {
+	_, err := r.db.Exec("INSERT INTO notes (org_id, body) VALUES ($1, $2)", orgID, body) // want-not: cross-domain/written-never-read
+	return err
+}
+
+// Notes reads notes with a formatted column list.
+func (r *Repo) Notes(orgID string) error {
+	_, err := r.db.Query(fmt.Sprintf(`SELECT %s FROM notes WHERE org_id = $1`, noteCols), orgID)
+	return err
+}
+
+// AddTag writes a tag; Tags reads it back with a formatted limit.
+func (r *Repo) AddTag(orgID, name string) error {
+	_, err := r.db.Exec("INSERT INTO tags (org_id, name) VALUES ($1, $2)", orgID, name) // want-not: cross-domain/written-never-read
+	return err
+}
+
+// Tags reads tags with a formatted column list and a numeric limit.
+func (r *Repo) Tags(orgID string, limit int) error {
+	_, err := r.db.Query(fmt.Sprintf("SELECT %s FROM tags WHERE org_id = $1 LIMIT %d", noteCols, limit), orgID)
 	return err
 }

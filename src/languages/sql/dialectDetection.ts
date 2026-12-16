@@ -27,6 +27,7 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import type { Dialect } from '../../mcp-tools/discoveryQueries.js';
+import { readGoModules } from '../go/goModules.js';
 
 /** The result of dialect detection: a resolved dialect, or null + a named reason. */
 export interface DialectDetection {
@@ -64,6 +65,58 @@ const PACKAGE_DIALECTS: Readonly<Record<string, Dialect>> = {
   '@cloudflare/d1': 'sqlite',
 };
 
+/** The reason when no manifest names a database driver. */
+export const NO_DRIVER_REASON = 'dialect undetermined (no database driver in package.json, wrangler.toml or go.mod)';
+
+/**
+ * Go database drivers (module paths, any `/vN` major suffix) that imply a
+ * single dialect — drivers only, as for npm: `database/sql` itself, `sqlx`,
+ * `gorm`, `ent` and `river` target any dialect. Snowflake's driver names a
+ * dialect the parser does not support, so it is not mapped.
+ */
+const GO_MODULE_DIALECTS: Readonly<Record<string, Dialect>> = {
+  'github.com/jackc/pgx': 'postgresql',
+  'github.com/lib/pq': 'postgresql',
+  'github.com/go-sql-driver/mysql': 'mysql',
+  'github.com/mattn/go-sqlite3': 'sqlite',
+  'modernc.org/sqlite': 'sqlite',
+  'github.com/glebarez/go-sqlite': 'sqlite',
+  'github.com/ncruces/go-sqlite3': 'sqlite',
+  'zombiezen.com/go/sqlite': 'sqlite',
+};
+
+/**
+ * The module paths a `go.mod` requires directly: `require x v` lines and
+ * `require ( … )` blocks, minus `// indirect` entries (a transitive dependency
+ * is not a driver this module opens).
+ *
+ * @param text - The contents of a go.mod file.
+ * @returns The directly required module paths.
+ */
+export function goDirectRequirements(text: string): string[] {
+  const out: string[] = [];
+  let inBlock = false;
+  for (const raw of text.split('\n')) {
+    const indirect = /\/\/\s*indirect\b/.test(raw);
+    const line = raw.replace(/\/\/.*$/, '').trim();
+    if (inBlock) {
+      if (line === ')') { inBlock = false; continue; }
+      const m = /^(\S+)\s+\S+/.exec(line);
+      if (m && !indirect) out.push(m[1]);
+      continue;
+    }
+    if (/^require\s*\($/.test(line)) { inBlock = true; continue; }
+    const single = /^require\s+(\S+)\s+\S+/.exec(line);
+    if (single && !indirect) out.push(single[1]);
+  }
+  return out;
+}
+
+/** The dialect a Go module path names (its `/vN` suffix ignored), or null. */
+function dialectForGoModule(modulePath: string): Dialect | null {
+  return GO_MODULE_DIALECTS[modulePath.replace(/\/v\d+$/, '')] ?? null;
+}
+
 /**
  * The dialect a single DB-driver package names, or null when the package is not
  * a single-dialect driver — a cross-dialect ORM/query-builder (`knex`,
@@ -96,16 +149,24 @@ function wranglerDeclaresD1(projectRoot: string): boolean {
 }
 
 /**
- * Detect a project's SQL dialect from its dependency manifest. Reads
- * `package.json` `dependencies` + `devDependencies` and `wrangler.toml` (for a
- * Cloudflare D1 binding). Returns a null dialect with a named reason when the
- * manifest names no dialect or names more than one — never a guessed default.
+ * Detect a project's SQL dialect from its dependency manifests. Reads
+ * `package.json` `dependencies` + `devDependencies`, `wrangler.toml` (for a
+ * Cloudflare D1 binding), and the direct requirements of each Go module that
+ * owns a corpus `.go` file. Returns a null dialect with a named reason when the
+ * manifests name no dialect or more than one — never a guessed default.
  *
  * @param projectRoot The project directory containing package.json / wrangler.toml.
+ * @param corpusFiles The corpus files (absolute paths); their Go modules' go.mod
+ *   files are read.
  * @returns The detected dialect (or null with a reason when none or more than one is named).
  */
-export function detectDialect(projectRoot: string): DialectDetection {
+export function detectDialect(projectRoot: string, corpusFiles: readonly string[] = []): DialectDetection {
   const byDialect = new Map<Dialect, string[]>();
+  const note = (dialect: Dialect, source: string): void => {
+    const list = byDialect.get(dialect) ?? [];
+    list.push(source);
+    byDialect.set(dialect, list);
+  };
 
   const packagePath = path.join(projectRoot, 'package.json');
   let manifest: { dependencies?: Record<string, unknown>; devDependencies?: Record<string, unknown> } | null = null;
@@ -119,18 +180,23 @@ export function detectDialect(projectRoot: string): DialectDetection {
     const deps = { ...(manifest.dependencies ?? {}), ...(manifest.devDependencies ?? {}) };
     for (const name of Object.keys(deps)) {
       const dialect = PACKAGE_DIALECTS[name];
-      if (dialect) {
-        const list = byDialect.get(dialect) ?? [];
-        list.push(name);
-        byDialect.set(dialect, list);
-      }
+      if (dialect) note(dialect, name);
     }
   }
 
-  if (wranglerDeclaresD1(projectRoot)) {
-    const list = byDialect.get('sqlite') ?? [];
-    list.push('wrangler d1_databases');
-    byDialect.set('sqlite', list);
+  if (wranglerDeclaresD1(projectRoot)) note('sqlite', 'wrangler d1_databases');
+
+  for (const mod of readGoModules(projectRoot, corpusFiles)) {
+    let text: string;
+    try {
+      text = readFileSync(path.join(mod.dir, 'go.mod'), 'utf8');
+    } catch {
+      continue;
+    }
+    for (const required of goDirectRequirements(text)) {
+      const dialect = dialectForGoModule(required);
+      if (dialect && !byDialect.get(dialect)?.includes(required)) note(dialect, required);
+    }
   }
 
   const dialects = [...byDialect.keys()];
@@ -145,6 +211,6 @@ export function detectDialect(projectRoot: string): DialectDetection {
   }
   return {
     dialect: null,
-    reason: 'dialect undetermined (no database driver in package.json or wrangler.toml)',
+    reason: NO_DRIVER_REASON,
   };
 }

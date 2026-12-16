@@ -85,7 +85,7 @@ export function buildResolutionEnvironment(
           ? { dialect: explicit, reason: null as string | null }
           : { dialect: null as Dialect | null, reason: `dialect undetermined (unsupported databaseType '${options.databaseType}')` };
       })()
-    : detectDialect(projectRoot);
+    : detectDialect(projectRoot, options.corpusFiles ?? []);
 
   return {
     tsconfigAliases: readTsconfigAliases(projectRoot),

@@ -639,6 +639,54 @@ function isValuePosition(before: string): boolean {
   return word !== undefined && VALUE_POSITION_KEYWORDS.has(word.toLowerCase());
 }
 
+/** The column name {@link normalizeImplicitReferences} writes for a reference
+ *  to a table's primary key; the foreign-key reader drops it again. */
+export const IMPLICIT_REFERENCE_COLUMN = '__referenced_primary_key__';
+
+/**
+ * Give a column-less `REFERENCES t` (standard SQL: `t`'s primary key) an
+ * explicit column, which the grammar requires. The stand-in name is dropped
+ * again when foreign keys are read, so the reference keeps an unknown target
+ * column rather than an invented one. Quoted text is left untouched.
+ *
+ * @param sql The SQL text to rewrite (comments already stripped).
+ * @returns The SQL with each column-less reference given the stand-in column.
+ */
+export function normalizeImplicitReferences(sql: string): string {
+  const NAME = String.raw`(?:"[^"]+"|[A-Za-z_][\w$]*)`;
+  const reference = new RegExp(String.raw`\b(references\s+${NAME}(?:\s*\.\s*${NAME})?)(?![\w$"]|\s*[.(])`, 'gi');
+  return outsideStringLiterals(sql, (text) => text.replace(reference, `$1 (${IMPLICIT_REFERENCE_COLUMN})`));
+}
+
+/**
+ * Apply `rewrite` to the SQL outside its single-quoted string literals, which
+ * are kept verbatim.
+ *
+ * @param sql The SQL text.
+ * @param rewrite The rewrite for each stretch of unquoted text.
+ * @returns The rewritten SQL.
+ */
+function outsideStringLiterals(sql: string, rewrite: (text: string) => string): string {
+  return sql.split(/('(?:[^']|'')*')/).map((part, i) => (i % 2 === 1 ? part : rewrite(part))).join('');
+}
+
+/** A constraint's timing clause: `[NOT] DEFERRABLE [INITIALLY DEFERRED|IMMEDIATE]`
+ *  or a bare `INITIALLY …`. */
+const CONSTRAINT_TIMING = /\s*\b(?:(?:not\s+)?deferrable\b(?:\s+initially\s+(?:deferred|immediate)\b)?|initially\s+(?:deferred|immediate)\b)/gi;
+
+/**
+ * Drop constraint timing clauses (`DEFERRABLE INITIALLY DEFERRED`), which the
+ * PostgreSQL grammar rejects on a table constraint. When a constraint is checked
+ * says nothing about which tables, columns or keys exist, so removing it loses
+ * no fact the analyzers read.
+ *
+ * @param sql The SQL text to rewrite (comments already stripped).
+ * @returns The SQL without constraint timing clauses.
+ */
+export function normalizeConstraintTiming(sql: string): string {
+  return outsideStringLiterals(sql, (text) => text.replace(CONSTRAINT_TIMING, ''));
+}
+
 function applyDeclaredNormalizations(trimmed: string, dialect: Dialect): string {
   // Strip comments first. Every normalizer below tracks quoted strings to avoid
   // rewriting inside them, but none of them models `--` / `/* … */` comments. An
@@ -654,7 +702,8 @@ function applyDeclaredNormalizations(trimmed: string, dialect: Dialect): string 
   const bound = renderBarePlaceholders(limited, dialect);
   const escaped = normalizeEscapeClause(bound);
   const tabled = normalizeVirtualTable(escaped);
-  return dialect === 'sqlite' ? normalizeSqliteTextLength(tabled) : tabled;
+  const referenced = normalizeConstraintTiming(normalizeImplicitReferences(tabled));
+  return dialect === 'sqlite' ? normalizeSqliteTextLength(referenced) : referenced;
 }
 
 /**
@@ -2071,7 +2120,9 @@ function referenceColumnsOf(ref: unknown): string[] {
   const names: string[] = [];
   for (const rc of definition) {
     const name = columnRefNameOf(rc);
-    if (name !== null) names.push(name);
+    // The stand-in normalizeImplicitReferences wrote: the referenced table's
+    // primary key, whose column the statement does not name.
+    if (name !== null && name !== IMPLICIT_REFERENCE_COLUMN) names.push(name);
   }
   return names;
 }
