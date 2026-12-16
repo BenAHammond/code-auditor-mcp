@@ -2,6 +2,37 @@
 
 All notable changes to the Code Auditor MCP project.
 
+## [5.7.1] — 2026-12-16
+
+Three fixes found by auditing a real Go/TypeScript monorepo. 5.7.0 was tagged but not
+published, so this release carries everything in 5.7.0 below as well.
+
+### Fixed
+
+- **`no-validator-reachable` works in `code-audit audit`.** The call graph it (and
+  `multi-table-write`'s callee expansion, and `uncovered-risk`) reads was taken from the
+  code index, which a plain audit never fills, so the rule could not fire in any
+  language. The graph is now built from the audit's own functions: a call resolves in
+  the caller's file, then its directory, then to the one function of that name in the
+  project.
+  - **Expect new `multi-table-write` findings**: a function is now charged with the
+    writes its direct callees make (recall-protocol 11 → 22, each one a multi-table
+    write outside a single transaction).
+  - The same SQL written in several functions was attributed, for schema usage, to the
+    first of them; each call now gets its own.
+  - `uncovered-risk` cannot rank in a plain audit yet (risk scores and test files never
+    reach the run). It now reports `incomplete` and says why, instead of flagging
+    every exported function.
+- **`sql-injection-risk` never calls a query it could not judge clean.** A query whose
+  database object could not be proven a handle (for example a constructor parameter
+  typed `Pool` with no `node_modules`) was recorded as inspected-clean and listed
+  nowhere. It is now a `cannot-fire` site, and every rule it could have fired for reads
+  `incomplete`, naming the count, never `clean`.
+- **Go: SQL built from a constant in another file of the same package reads as that
+  constant's text.** `"… WHERE " + scope`, with `scope` declared in a sibling file,
+  read as an unknown value, so `missing-org-filter` reported queries that do filter by
+  tenant. Constants from other packages are not consulted.
+
 ## [5.7.0] — 2026-12-16
 
 Go now gets the same rules TypeScript does. Every rule states, for TypeScript, Go and
