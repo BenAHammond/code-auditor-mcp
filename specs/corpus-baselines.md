@@ -3010,3 +3010,9 @@ them.
 
 `d1adf3b` (`$n` placeholders parse when no dialect is detected) moves no count on
 these corpora.
+
+`993dc79` (Go: a value returned only as constants is value-free), `7e34fad` (Go: a
+value checked against an identifier pattern is value-free) and `427cc0a` (one
+identifier-pattern rule for both languages; TS `await` and checked fields) move no
+count on these corpora. `427cc0a` also tightens the TypeScript guard (a `^.+$` or
+multiline check no longer clears a value); no pinned corpus had relied on one.
