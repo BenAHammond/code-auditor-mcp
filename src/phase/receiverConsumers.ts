@@ -35,6 +35,7 @@ import type {
   StringFragmentFact,
   UnresolvedQuerySite,
   WithinFileProvenanceFact,
+  GoCallOnResult,
 } from './types.js';
 import type { ProvenanceEvidence, R3Site } from '../analyzers/provenance.js';
 import { barePackageName, type Binding, type RootResolutionEnv, type SpecifierResolution, type HeritageFieldResolver } from '../analyzers/receiverRoot.js';
@@ -63,6 +64,7 @@ import {
 } from '../languages/sql/sqlAst.js';
 import { rawInsertColumnsFromAst } from '../analyzers/universal/UniversalDataAccessAnalyzer.js';
 import type { GoResolutionEnv, GoBinding } from '../languages/go/goResolution.js';
+import { goCallValue } from '../languages/go/goResolution.js';
 import { describeUnprovenReceiver, resolveSpecifier, inRepoFileSet, makeHeritageResolver, type TsconfigPathMap, type UnprovenQueryReceiver } from '../analyzers/receiverResolution.js';
 
 // ── Specifier resolution (Spec 70 B1) ────────────────────────────────────────
@@ -600,7 +602,7 @@ function admitDbCall(
     if (call.calleeType !== 'member') return null;
     const verdict = foldHandleVerdict({
       format: 'go', calleeType: 'member', name: null, root: call.root, receiver: call.receiver,
-      method: call.method, thisField: false, thisHeritage: null, sqlArg: sqlText, siteReceiver: null, scope: 0,
+      method: call.method, thisField: false, thisHeritage: null, sqlArg: sqlText, siteReceiver: null, scope: 0, resultOf: null,
     }, env);
     const dialect = sqlDialect ?? null;
     return verdict && admitsDbCallSite(verdict, sqlText, dialect, bareCall) ? { dialect } : null;
@@ -940,6 +942,7 @@ interface HandleIdentity {
   readonly sqlArg: string | null;
   readonly siteReceiver: string | null;
   readonly scope: number;
+  readonly resultOf: GoCallOnResult | null;
 }
 
 /** The `handle*` identity fields shared by both receiver-consumer candidates.
@@ -956,6 +959,7 @@ type HandleIdentitySource = {
   readonly handleThisHeritage: string | null;
   readonly handleSiteReceiver: string | null;
   readonly handleRootScope?: number;
+  readonly handleResultOf?: GoCallOnResult | null;
 };
 
 /** Project a candidate's `handle*` fields into the corpus-side `HandleIdentity`.
@@ -975,6 +979,7 @@ function handleIdentity(source: HandleIdentitySource, format: 'typescript' | 'go
     sqlArg,
     siteReceiver: source.handleSiteReceiver,
     scope: source.handleRootScope ?? 0,
+    resultOf: source.handleResultOf ?? null,
   };
 }
 
@@ -1016,6 +1021,7 @@ function handleIdentityKey(id: HandleIdentity): string {
     id.sqlArg ?? '',
     id.siteReceiver ?? '',
     String(id.scope),
+    id.resultOf ? `${id.resultOf.receiver}.${id.resultOf.method}()` : '',
   ].join('\u0000');
 }
 
@@ -1042,6 +1048,9 @@ function foldHandleVerdict(
   const { dbProvenanced, bindings, bindingsByScope, goEnv, sqlDialect, interfaceFields, declaredTypePackages, resolveImport, resolveHeritageField } = env;
   if (id.format === 'go') {
     if (!goEnv || id.calleeType !== 'member' || !id.root || !id.method) return null;
+    // Scope 0 is package level: no function's locals apply.
+    const scoped = id.scope > 0 ? { ...goEnv, scope: id.scope } : goEnv;
+    if (id.resultOf && goCallValue(id.resultOf.receiver, id.resultOf.method, scoped) === 'not-handle') return null;
     return identifyHandle(
       {
         format: 'go',
@@ -1057,8 +1066,7 @@ function foldHandleVerdict(
         bindings: new Map(),
         withinFileProvenance: new Map(),
         sqlDialect: sqlDialect ?? null,
-        // Scope 0 is package level: no function's locals apply.
-        resolution: { dialect: 'go', env: id.scope > 0 ? { ...goEnv, scope: id.scope } : goEnv },
+        resolution: { dialect: 'go', env: scoped },
       },
     );
   }

@@ -385,6 +385,8 @@ class JsonPredicates implements NodePredicates {
    * @returns Always false.
    */
   isLoop(_node: ASTNode): boolean { return false; }
+  /** JSON has no calls. @returns Nothing. */
+  callArguments(_call: ASTNode): readonly ASTNode[] { return []; }
   /** JSON has no loops. @returns The not-a-loop shape. */
   describeLoop(_node: ASTNode): LoopShape { return NOT_A_LOOP; }
   /**

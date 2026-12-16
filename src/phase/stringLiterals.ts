@@ -22,6 +22,7 @@ import {
   functionIdentityLabel,
 } from '../analyzers/universal/schema/codeAnalysis.js';
 import { isAssertedExpectation } from '../analyzers/universal/assertionExpectation.js';
+import { listedArguments } from '../languages/callArguments.js';
 
 /** A printf verb (`%v`, `%w`, `%d`, `%-8s`, `%.2f`), not `%%`. */
 const PRINTF_VERB = /%[-+# 0]*(?:\d+|\*)?(?:\.(?:\d+|\*))?[vTtbcdoOqxXUeEfFgGspw]/g;
@@ -46,7 +47,7 @@ const ARGUMENT_LISTS = new Set(['arguments', 'argument_list']);
 function isFilledFormatTemplate(text: string, parent: ASTNode | null, node: ASTNode, file: AstFile): boolean {
   const verbs = text.replace(/%%/g, '').match(PRINTF_VERB)?.length ?? 0;
   if (verbs === 0 || parent === null || !ARGUMENT_LISTS.has(file.adapter.getNodeType(parent))) return false;
-  const args = file.adapter.getChildren(parent).filter((c) => !['(', ')', ',', 'comment'].includes(file.adapter.getNodeType(c)));
+  const args = listedArguments(parent);
   const at = args.findIndex((a) => a.range[0] === node.range[0]);
   return at >= 0 && args.length - at - 1 >= verbs;
 }

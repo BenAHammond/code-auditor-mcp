@@ -40,6 +40,7 @@ import type {
 import { NOT_A_LOOP } from '../types.js';
 import { admitsOnlyIdentifierText } from '../identifierPattern.js';
 import { isFieldOnlyWrittenSafe } from './tsFieldWrites.js';
+import { listedArguments } from '../callArguments.js';
 
 // ---------------------------------------------------------------------------
 // Source code storage
@@ -1039,6 +1040,11 @@ class TsPredicatesOptional extends TsPublicApi {
    * @param node A loop statement or an iterator call.
    * @returns The loop's shape.
    */
+  callArguments(call: ASTNode): readonly ASTNode[] {
+    if (call.type !== 'call_expression' && call.type !== 'new_expression') return [];
+    return listedArguments(this.getChildren(call).find((c) => c.type === 'arguments'));
+  }
+
   describeLoop(node: ASTNode): LoopShape {
     const n = getRawNode(node);
     const body = n.childForFieldName('body');
@@ -1610,14 +1616,8 @@ class TsDynamicStringConstruction extends TsScopeStatic {
 
       // Recurse into arguments: query(binaryExpression) where the argument
       // itself is a dynamic string construction.
-      for (const child of node.children ?? []) {
-        if ((getRawNode(child)).type === 'arguments') {
-          for (const arg of child.children ?? []) {
-            const argType = (getRawNode(arg)).type;
-            if (argType === '(' || argType === ')' || argType === ',') continue;
-            if (this.isDynamicStringConstruction(arg)) return true;
-          }
-        }
+      for (const arg of this.callArguments(node)) {
+        if (this.isDynamicStringConstruction(arg)) return true;
       }
       return false;
     }
@@ -1663,14 +1663,9 @@ class TsDynamicStringConstruction extends TsScopeStatic {
   private getNestedDynamicCallParts(node: ASTNode, sourceCode: string): DynamicPart[] | null {
     const text = (getRawNode(node)).text;
     if (text.includes('.concat(') || text.includes('?.concat(')) return null;
-    for (const child of node.children ?? []) {
-      if ((getRawNode(child)).type !== 'arguments') continue;
-      for (const arg of child.children ?? []) {
-        const argType = (getRawNode(arg)).type;
-        if (argType === '(' || argType === ')' || argType === ',') continue;
-        if (this.isDynamicStringConstruction(arg)) {
-          return this.getDynamicParts(arg, sourceCode);
-        }
+    for (const arg of this.callArguments(node)) {
+      if (this.isDynamicStringConstruction(arg)) {
+        return this.getDynamicParts(arg, sourceCode);
       }
     }
     return null;
@@ -1678,18 +1673,10 @@ class TsDynamicStringConstruction extends TsScopeStatic {
 
   /** `.concat()` (or a call with no nested dynamic arg): every argument is dynamic. */
   private getCallArgParts(node: ASTNode): DynamicPart[] {
-    const parts: DynamicPart[] = [];
-    for (const child of node.children ?? []) {
-      if ((getRawNode(child)).type !== 'arguments') continue;
-      for (const arg of child.children ?? []) {
-        const argType = (getRawNode(arg)).type;
-        if (argType === '(' || argType === ')' || argType === ',') continue;
-        const text = (getRawNode(arg)).text.trim();
-        const isId = /^[$\p{L}_][\p{L}\p{N}_$]*$/u.test(text);
-        parts.push({ text, isIdentifier: isId, node: arg });
-      }
-    }
-    return parts;
+    return this.callArguments(node).map((arg) => {
+      const text = (getRawNode(arg)).text.trim();
+      return { text, isIdentifier: /^[$\p{L}_][\p{L}\p{N}_$]*$/u.test(text), node: arg };
+    });
   }
 
   /** Dynamic parts from a template string's `${…}` substitutions. */

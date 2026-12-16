@@ -31,6 +31,7 @@ import type {
   ConcurrencyPrimitivesFact,
   ChannelOperationsFact,
 } from './types.js';
+import { listedArguments } from '../languages/callArguments.js';
 
 /** Non-comma children of an `expression_list` / `argument_list` node. */
 function listElements(list: ASTNode | undefined): ASTNode[] {
@@ -264,8 +265,7 @@ function isUnbufferedMakeChan(rhs: ASTNode, source: string): boolean {
   if (rhs.type !== 'call_expression') return false;
   const fn = (rhs.children ?? []).find((c) => c.type === 'identifier');
   if (!fn || getNodeText(fn, source) !== 'make') return false;
-  const args = (rhs.children ?? []).find((c) => c.type === 'argument_list');
-  const elements = listElements(args);
+  const elements = listedArguments((rhs.children ?? []).find((c) => c.type === 'argument_list'));
   if (elements.length !== 1) return false;
   return elements[0].type === 'channel_type';
 }

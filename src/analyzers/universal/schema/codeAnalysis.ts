@@ -1164,15 +1164,7 @@ function findEnclosingCallExpression(
  *  argument of a parameterized `query(sql, params)` / `execute(sql, params)`.
  *  Mirrors the argument-count signal `isWrapperFunctionWithBindParams` uses. */
 function callHasBindParams(callNode: ASTNode, adapter: LanguageAdapter, sourceCode: string): boolean {
-  // TypeScript `arguments`; Go `argument_list`.
-  const args = adapter.getChildren(callNode).find(c => {
-    const t = adapter.getNodeType(c);
-    return t === 'arguments' || t === 'argument_list';
-  });
-  if (!args) return false;
-  const realArgs = adapter.getChildren(args).filter(
-    c => !['(', ')', ','].includes(adapter.getNodeType(c)),
-  );
+  const realArgs = adapter.callArguments(callNode);
   // Go's `…Context` variants take a context.Context before the SQL, so bound
   // values start one argument later.
   const callee = adapter.getChildren(callNode)[0];
@@ -1358,10 +1350,8 @@ export function getTemplateText(node: ASTNode, adapter: LanguageAdapter, sourceC
  * @returns The argument nodes, punctuation and comments skipped.
  */
 function queryArguments(node: ASTNode, adapter: LanguageAdapter): ASTNode[] {
-  const list = adapter.getChildren(node).find((c) => c.type === 'arguments' || c.type === 'argument_list');
-  if (!list) return [];
-  const args = adapter.getChildren(list).filter((c) => c.type !== '(' && c.type !== ')' && c.type !== ',' && c.type !== 'comment');
-  if (list.type !== 'argument_list') return args;
+  const args = [...adapter.callArguments(node)];
+  if (node.type !== 'call_expression' || adapter.name !== 'go') return args;
   const sql = goSqlArgument(getRawNode(node) as unknown as GoSyntaxNode);
   const at = sql ? args.findIndex((a) => a.range[0] === sql.startIndex) : -1;
   return at >= 0 ? args.slice(at) : args;
@@ -1968,8 +1958,7 @@ export function readSqlArguments(
   const argsNode = adapter.getChildren(callNode).find((c) => c.type === 'arguments');
   if (!argsNode) return null;
   const readings: (SqlArgReading | null)[] = [];
-  for (const arg of adapter.getChildren(argsNode)) {
-    if (arg.type === '(' || arg.type === ')' || arg.type === ',' || arg.type === 'comment') continue;
+  for (const arg of adapter.callArguments(callNode)) {
     readings.push(readSqlArgument(arg, ast, adapter, sourceCode));
   }
   return readings.some((r) => r !== null) ? readings : null;

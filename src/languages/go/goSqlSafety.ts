@@ -22,6 +22,7 @@ export interface GoSyntaxNode {
 }
 
 import { admitsOnlyIdentifierText } from '../identifierPattern.js';
+import { rawListedArguments } from '../callArguments.js';
 
 const STRING_LITERALS = new Set(['interpreted_string_literal', 'raw_string_literal']);
 const NUMBER_LITERALS = new Set(['int_literal', 'float_literal', 'imaginary_literal', 'rune_literal']);
@@ -67,7 +68,7 @@ export function isGoStringConcatenation(node: GoSyntaxNode): boolean {
 }
 
 function callArguments(call: GoSyntaxNode): GoSyntaxNode[] {
-  return [...(call.childForFieldName('arguments')?.namedChildren ?? [])];
+  return rawListedArguments(call.childForFieldName('arguments'));
 }
 
 function calleeText(call: GoSyntaxNode): string {

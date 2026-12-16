@@ -50,6 +50,11 @@ describe('unescaped-html-interpolation — sink vocabulary', () => {
     expect(vs[0].resolution?.action).toBe('escape-html-interpolation');
   });
 
+  it('reads the second argument past a comment in the list', async () => {
+    const vs = html(await run("el.insertAdjacentHTML(/* where */ 'beforeend', `<p>${user.name}</p>`);"));
+    expect(vs).toHaveLength(1);
+  });
+
   it('flags res.send / res.write (first argument)', async () => {
     expect(html(await run("res.send(`<p>${user.name}</p>`);"))).toHaveLength(1);
     expect(html(await run("res.write(`<p>${user.name}</p>`);"))).toHaveLength(1);

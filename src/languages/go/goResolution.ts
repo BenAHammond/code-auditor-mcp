@@ -817,6 +817,20 @@ function callValueDisposition(receiver: string, method: string, env: GoResolutio
   return (packageFunction ? api.handleFunctions : api.handleMethods).has(method) ? 'handle' : 'not-handle';
 }
 
+/**
+ * Is the value a call returns a database handle? `db.BeginTx(…)` gives one;
+ * `db.QueryRowContext(…)` gives a row, so `.Scan(…)` on it is a call on the
+ * row, not on `db`.
+ *
+ * @param receiver The call's receiver text (`r.db`, `db`).
+ * @param method The called method.
+ * @param env The resolution environment.
+ * @returns `handle` or `not-handle`, or null when the receiver is not a proven handle.
+ */
+export function goCallValue(receiver: string, method: string, env: GoResolutionEnv): GoRootDisposition | null {
+  return callValueDisposition(receiver, method, env, 0);
+}
+
 /** The type name of a qualified type text (`*sql.Rows` → `Rows`), or undefined. */
 function qualifiedTypeName(typeText: string): string | undefined {
   return typeText.replace(/^[*\[\]\d\s]*/, '').match(/^[A-Za-z_]\w*\.([A-Za-z_]\w*)$/)?.[1];

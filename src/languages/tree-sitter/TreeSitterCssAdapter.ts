@@ -250,6 +250,11 @@ class CssLanguageSupport extends CssAstSupport {
     return false;
   }
 
+  /** CSS has no calls with arguments. @returns Nothing. */
+  callArguments(_call: ASTNode): readonly ASTNode[] {
+    return [];
+  }
+
   /** CSS has no loops. @returns The not-a-loop shape. */
   describeLoop(_node: ASTNode): LoopShape {
     return NOT_A_LOOP;

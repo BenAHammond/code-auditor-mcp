@@ -795,10 +795,7 @@ function tryProvenancedArgument(
     }
   }
 
-  const argsNode = adapter.getChildren(node).find((c) => c.type === 'arguments');
-  if (!argsNode) return null;
-  for (const arg of adapter.getChildren(argsNode)) {
-    if (arg.type === '(' || arg.type === ')' || arg.type === ',') continue;
+  for (const arg of adapter.callArguments(node)) {
     const evidence = tryPropagateFromExpression(arg, adapter, sourceCode, provenanceMap, localFunctions);
     if (evidence) {
       return {
@@ -2102,8 +2099,7 @@ export function forwardingCalls(fn: ASTNode, adapter: LanguageAdapter, sourceCod
         const args = adapter.getChildren(child).find((c) => c.type === 'arguments');
         if (callee?.type === 'identifier' && args) {
           const paramArgs: (number | null)[] = [];
-          for (const arg of adapter.getChildren(args)) {
-            if (arg.type === '(' || arg.type === ')' || arg.type === ',' || arg.type === 'comment') continue;
+          for (const arg of adapter.callArguments(child)) {
             const i = arg.type === 'identifier' ? visible.indexOf(adapter.getNodeText(arg, sourceCode)) : -1;
             paramArgs.push(i >= 0 ? i : null);
           }
@@ -2158,10 +2154,7 @@ export function wrapperSqlParams(fn: ASTNode, adapter: LanguageAdapter, sourceCo
   };
   for (const call of collectOwnCallExpressions(fn, adapter)) {
     if (!isD1RestCall(call, adapter, sourceCode)) continue;
-    const args = adapter.getChildren(call).find((c) => c.type === 'arguments');
-    if (!args) continue;
-    const init = adapter.getChildren(args).filter((c) => c.type !== '(' && c.type !== ')' && c.type !== ',').slice(1);
-    for (const arg of init) visit(arg);
+    for (const arg of adapter.callArguments(call).slice(1)) visit(arg);
   }
   return [...positions].sort((a, b) => a - b);
 }
@@ -2667,14 +2660,7 @@ function describeCallExpression(
 ): TsExpressionDescriptor {
   const calleeNode = getCallExpressionCallee(node, adapter);
   const callee = calleeNode ? describeTsExpression(calleeNode, adapter, sourceCode) : null;
-  const argsNode = adapter.getChildren(node).find((c) => c.type === 'arguments');
-  const args: TsExpressionDescriptor[] = [];
-  if (argsNode) {
-    for (const arg of adapter.getChildren(argsNode)) {
-      if (arg.type === '(' || arg.type === ')' || arg.type === ',') continue;
-      args.push(describeTsExpression(arg, adapter, sourceCode));
-    }
-  }
+  const args = adapter.callArguments(node).map((arg) => describeTsExpression(arg, adapter, sourceCode));
   return { kind: 'call', callee, args };
 }
 

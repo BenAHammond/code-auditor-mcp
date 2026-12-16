@@ -24,6 +24,7 @@ import { walkAST, getNodeText, getFieldNode } from '../languages/adapterBridge.j
 import type { AST, ASTNode } from '../languages/types.js';
 import { getRawNode } from '../languages/tree-sitter/rawNode.js';
 import { isGoValueFree, type GoSyntaxNode } from '../languages/go/goSqlSafety.js';
+import { listedArguments } from '../languages/callArguments.js';
 
 /** Child-process entry points whose first argument is the command string. */
 const SHELL_PROCESS_FUNCTIONS = new Set([
@@ -80,8 +81,7 @@ function firstArgument(node: ASTNode): ASTNode | undefined {
 
 /** The call's argument at `index` (0-based), or undefined. */
 function nthArgument(node: ASTNode, index: number): ASTNode | undefined {
-  const args = node.children?.find((c) => c.type === 'arguments');
-  return args?.children?.filter((c) => c.type !== ',' && c.type !== '(' && c.type !== ')')[index];
+  return listedArguments(node.children?.find((c) => c.type === 'arguments'))[index];
 }
 
 /** String methods whose second argument (the replacement) is copied into the
@@ -139,9 +139,7 @@ function htmlSinkArguments(callNode: ASTNode, sourceCode: string): ASTNode[] {
   const objName = obj ? getNodeText(obj, sourceCode) : null;
 
   if (prop === 'insertAdjacentHTML') {
-    const args = callNode.children?.find((c) => c.type === 'arguments');
-    const values = (args?.children ?? []).filter((c) => c.type !== ',');
-    const html = values[1];
+    const html = listedArguments(callNode.children?.find((c) => c.type === 'arguments'))[1];
     return html ? [html] : [];
   }
   if (prop === 'send' || prop === 'write') {
@@ -507,8 +505,7 @@ const GO_SHELL_SCRIPT_FLAG = /^(?:-[A-Za-z]*c[A-Za-z]*|\/[cC]|-Command)$/;
 const GO_TRUSTED_TEMPLATE_TYPES = /^template\.(HTML|HTMLAttr|JS|JSStr|URL|CSS|Srcset)$/;
 
 function goArgs(call: ASTNode): ASTNode[] {
-  const list = call.children?.find((c) => c.type === 'argument_list');
-  return (list?.children ?? []).filter((c) => !['(', ')', ','].includes(c.type));
+  return listedArguments(call.children?.find((c) => c.type === 'argument_list'));
 }
 
 function goLiteralValue(node: ASTNode, file: AstFile): string | null {

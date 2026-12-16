@@ -47,6 +47,12 @@ import type { Dialect } from '../mcp-tools/discoveryQueries.js';
 import type { UnresolvedQuery, SqlArgReading } from '../analyzers/universal/schema/codeAnalysis.js';
 import type { VendorSurfaces } from '../analyzers/vendorSurfaces.js';
 
+/** A Go call whose returned value receives a method: its receiver text and method. */
+export interface GoCallOnResult {
+  readonly receiver: string;
+  readonly method: string;
+}
+
 export interface FactShapes {
   /** Reserved: an AST is not a fact and cannot be declared. */
   ast: never;
@@ -585,6 +591,11 @@ export type LoopQueryRawCandidate = {
    *  corpus-side fold resolves the handle root's binding name in this scope so two
    *  same-named bindings in different functions disambiguate (Spec 70 §6). */
   readonly handleRootScope?: number;
+  /** Go: the call whose returned value receives the method
+   *  (`db.QueryRowContext(…).Scan(…)` → `{receiver: 'db', method:
+   *  'QueryRowContext'}`), or null when the receiver is not a call. A call on a
+   *  value that is no handle (a row, a result) is no database call. */
+  readonly handleResultOf?: GoCallOnResult | null;
 };
 
 /**
@@ -1217,6 +1228,11 @@ export type DataAccessCallCandidate = {
    *  corpus-side fold resolves the handle root's binding name in this scope so two
    *  same-named bindings in different functions disambiguate (Spec 70 §6). */
   readonly handleRootScope?: number;
+  /** Go: the call whose returned value receives the method
+   *  (`db.QueryRowContext(…).Scan(…)` → `{receiver: 'db', method:
+   *  'QueryRowContext'}`), or null when the receiver is not a call. A call on a
+   *  value that is no handle (a row, a result) is no database call. */
+  readonly handleResultOf?: GoCallOnResult | null;
   /** `shouldSkipCallForTemplateArg` — drop a call rediscovered via its template
    *  argument (a multi-line template starts on a later line than its call, so the
    *  line dedup does not collapse them). */

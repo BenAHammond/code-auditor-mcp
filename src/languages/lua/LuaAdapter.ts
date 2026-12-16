@@ -45,6 +45,7 @@ import {
   type LuaFunctionEntry,
 } from './luaSyntax.js';
 import { readLuaModule } from './luaModules.js';
+import { listedArguments } from '../callArguments.js';
 
 /** Thrown by {@link TreeSitterLuaAdapter.parse} for a chunk that does not compile. */
 export class LuaSyntaxError extends Error {
@@ -143,6 +144,11 @@ class LuaPredicates implements NodePredicates {
    * @param node A node.
    * @returns The loop's shape; not-a-loop for anything else.
    */
+  callArguments(call: ASTNode): readonly ASTNode[] {
+    if (call.type !== 'function_call') return [];
+    return listedArguments((call.children ?? []).find((c) => c.type === 'arguments'));
+  }
+
   describeLoop(node: ASTNode): LoopShape {
     const n = getRawNode(node);
     if (!LOOP_TYPES.has(n.type)) return NOT_A_LOOP;

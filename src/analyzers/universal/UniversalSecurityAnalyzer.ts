@@ -23,6 +23,7 @@ import { withRuleTiming } from '../ruleTiming.js';
 import { walkAST, getNodeText, getFieldNode } from '../../languages/adapterBridge.js';
 import type { Violation } from '../../types.js';
 import type { AST, LanguageAdapter, ASTNode } from '../../languages/types.js';
+import { listedArguments } from '../../languages/callArguments.js';
 
 /** Configuration for the Security analyzer. */
 export interface SecurityAnalyzerConfig {
@@ -163,9 +164,7 @@ function htmlSinkArguments(callNode: ASTNode, sourceCode: string): ASTNode[] {
     // `el.insertAdjacentHTML(pos, html)` — the HTML is the *second* argument.
     // The `arguments` children include the inter-argument `,` as a significant
     // anonymous node, so filter it out rather than assuming `children[1]`.
-    const args = callNode.children?.find((c) => c.type === 'arguments');
-    const values = (args?.children ?? []).filter((c) => c.type !== ',');
-    const html = values[1];
+    const html = listedArguments(callNode.children?.find((c) => c.type === 'arguments'))[1];
     return html ? [html] : [];
   }
   if (prop === 'send' || prop === 'write') {
@@ -576,8 +575,7 @@ export class UniversalSecurityAnalyzer extends UniversalAnalyzer {
               const out = obj ? [obj] : [];
               // replace/replaceAll copy their replacement argument into the result.
               if (prop === 'replace' || prop === 'replaceAll') {
-                const args = e.children?.find((c) => c.type === 'arguments');
-                const replacement = args?.children?.filter((c) => c.type !== ',' && c.type !== '(' && c.type !== ')')[1];
+                const replacement = listedArguments(e.children?.find((c) => c.type === 'arguments'))[1];
                 if (replacement) out.push(replacement);
               }
               return out;

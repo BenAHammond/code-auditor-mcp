@@ -33,10 +33,12 @@ import {
   buildGoImportMap,
   classifyGoRootIdentifier,
   classifyGoSelector,
+  goCallValue,
   goEnclosingScope,
   isGoNonDbStdlibRoot,
   type GoResolutionEnv,
 } from '../../languages/go/goResolution.js';
+import { getRawNode } from '../../languages/tree-sitter/rawNode.js';
 import {
   DB_BINDING_NAMES,
   DB_WRAPPER_NAMES,
@@ -48,7 +50,7 @@ import {
   hasOrganizationFilter,
 } from '../orgFilterTiers.js';
 import { resolveWhereBinding } from '../../phase/localBinding.js';
-import type { ResolvedWhere, DataAccessCallCandidate, LoopQueryRawCandidate } from '../../phase/types.js';
+import type { ResolvedWhere, DataAccessCallCandidate, LoopQueryRawCandidate, GoCallOnResult } from '../../phase/types.js';
 import { loopPasses, repeatsPerItem, statementIsABatch } from '../loopRepetition.js';
 import type { Dialect } from '../../mcp-tools/discoveryQueries.js';
 import type { AST as SqlAst } from 'node-sql-parser';
@@ -637,6 +639,8 @@ function goHandleVerdictForCall(
   if (!method) return null;
   const root = resolveReceiverRoot(callee, adapter, sourceCode);
   if (root === null) return null;
+  const resultOf = goCallOnResult(callee);
+  if (resultOf && goCallValue(resultOf.receiver, resultOf.method, goEnv) === 'not-handle') return null;
   const sqlArg = extractGoStaticSql(node, adapter, sourceCode, goEnv);
   // Candidacy is the package discriminant — the receiver root's disposition, not
   // the method name. A call is query-shaped when its receiver resolves
@@ -663,6 +667,19 @@ function goHandleVerdictForCall(
       resolution: { dialect: 'go', env: goEnv },
     },
   );
+}
+
+/** The call whose returned value a Go method is called on
+ *  (`db.QueryRowContext(…).Scan(…)`: `Scan` reads the row the call returns,
+ *  so the call is not made on `db`), or null when the receiver is no
+ *  method call. */
+function goCallOnResult(callee: ASTNode): GoCallOnResult | null {
+  const operand = getRawNode(callee).childForFieldName('operand');
+  if (operand?.type !== 'call_expression') return null;
+  const fn = operand.childForFieldName('function');
+  const receiver = fn?.type === 'selector_expression' ? fn.childForFieldName('operand')?.text : undefined;
+  const method = fn?.childForFieldName('field')?.text;
+  return receiver && method ? { receiver, method } : null;
 }
 
 /** The file's Go resolution environment as seen from a node: names resolve in
@@ -1427,15 +1444,9 @@ function hasSpreadArgument(call: ASTNode, adapter: LanguageAdapter): boolean {
   );
 }
 
-/** Count real (non-punctuation) arguments in a call. */
+/** Count a call's arguments. */
 function countArgs(call: ASTNode, adapter: LanguageAdapter): number {
-  const args = adapter.getChildren(call).find(
-    c => adapter.getNodeType(c) === 'arguments',
-  );
-  if (!args) return 0;
-  return adapter.getChildren(args).filter(
-    c => !['(', ')', ',', 'comment'].includes(adapter.getNodeType(c)),
-  ).length;
+  return adapter.callArguments(call).length;
 }
 
 /** True when a prepare() call is directly followed by a `.bind()` invocation. */
@@ -1586,10 +1597,7 @@ function isWrapperFunctionWithBindParams(
   // structural. A single-arg call (d1Query(sql) without params) has no runtime
   // parameterization, and a two-arg call whose template interpolates a value is
   // raw assembly, not parameterized (same discriminant as eager-execution).
-  const realArgs = adapter.getChildren(args).filter(
-    c => !['(', ')', ','].includes(adapter.getNodeType(c)),
-  );
-  return realArgs.length >= 2 && allInterpolationsStructural(node, scan);
+  return adapter.callArguments(call).length >= 2 && allInterpolationsStructural(node, scan);
 }
 
 /**
@@ -1785,16 +1793,6 @@ function memberObjectNode(node: ASTNode, adapter: LanguageAdapter): ASTNode | nu
   }) ?? null;
 }
 
-/** The first real (non-punctuation) argument node of an `arguments` node. */
-function firstArgumentNode(argsNode: ASTNode, adapter: LanguageAdapter): ASTNode | null {
-  for (const c of adapter.getChildren(argsNode)) {
-    const ct = adapter.getNodeType(c);
-    if (ct === '(' || ct === ')' || ct === ',') continue;
-    return c;
-  }
-  return null;
-}
-
 /** The unquoted body of a string/template literal node, or null. */
 function stringLiteralValue(
   node: ASTNode,
@@ -1864,8 +1862,7 @@ function collectOrmTableReferences(
         const receiverName = receiverNode && adapter.getNodeType(receiverNode) === 'identifier'
           ? adapter.getNodeText(receiverNode, sourceCode)
           : null;
-        const args = adapter.getChildren(node).find((c) => adapter.getNodeType(c) === 'arguments');
-        const firstArg = args ? firstArgumentNode(args, adapter) : null;
+        const firstArg = adapter.callArguments(node)[0] ?? null;
 
         if (method && firstArg) {
           const isFrom = method === 'from'
@@ -3627,11 +3624,16 @@ interface HandleCallSiteIdentity {
    *  function, `0` for top-level) — disambiguates same-named bindings in different
    *  functions when the corpus-side classifier keys bindings on scope. */
   scope: number;
+  /** Go: the call whose returned value receives the method
+   *  (`db.QueryRowContext(…).Scan(…)` → `{receiver: 'db', method:
+   *  'QueryRowContext'}`), or null when the receiver is not a call. A call on a
+   *  value that is no handle (a row, a result) is no database call. */
+  resultOf: GoCallOnResult | null;
 }
 
 const NULL_HANDLE_IDENTITY: HandleCallSiteIdentity = {
   calleeType: null, name: null, root: null, receiver: null, method: null,
-  thisField: false, thisHeritage: null, sqlArg: null, siteReceiver: null, scope: 0,
+  thisField: false, thisHeritage: null, sqlArg: null, siteReceiver: null, scope: 0, resultOf: null,
 };
 
 /** Project `handleVerdictForCall`'s structural gates (without `identifyHandle`) into
@@ -3660,6 +3662,7 @@ function handleCallSiteIdentity(node: ASTNode, scan: DataAccessScanContext): Han
       siteReceiver: getMemberExpressionReceiver(callee, adapter, sourceCode),
       // The function the call sits in: its names resolve there first.
       scope: goEnclosingScope(node, adapter) ?? 0,
+      resultOf: goCallOnResult(callee),
     };
   }
 
@@ -3679,6 +3682,7 @@ function handleCallSiteIdentity(node: ASTNode, scan: DataAccessScanContext): Han
       sqlArg: extractStaticSql(callNode, adapter, sourceCode),
       siteReceiver: null,
       scope: findEnclosingFunctionNode(callNode, adapter)?.range[0] ?? 0,
+      resultOf: null,
     };
   }
 
@@ -3710,6 +3714,7 @@ function handleCallSiteIdentity(node: ASTNode, scan: DataAccessScanContext): Han
     sqlArg,
     siteReceiver: getMemberExpressionReceiver(callee, adapter, sourceCode),
     scope: findEnclosingFunctionNode(callNode, adapter)?.range[0] ?? 0,
+    resultOf: null,
   };
 }
 
@@ -3746,10 +3751,7 @@ function wrapperCalleeNameForTemplate(node: ASTNode, adapter: LanguageAdapter, s
   if (!call || adapter.getNodeType(call) !== 'call_expression') return null;
   const callee = getCallExpressionCallee(call, adapter);
   if (!callee || adapter.getNodeType(callee) !== 'identifier') return null;
-  const realArgs = adapter.getChildren(args).filter(
-    (c) => !['(', ')', ','].includes(adapter.getNodeType(c)),
-  );
-  if (realArgs.length < 2) return null;
+  if (adapter.callArguments(call).length < 2) return null;
   return adapter.getNodeText(callee, sourceCode) || null;
 }
 
@@ -3804,6 +3806,7 @@ function buildDataAccessCallCandidate(
     handleSqlArg: handle.sqlArg,
     handleSiteReceiver: handle.siteReceiver,
     handleRootScope: handle.scope,
+    handleResultOf: handle.resultOf,
     skipCallForTemplateArg: shouldSkipCallForTemplateArg(node, adapter),
     siteCalleeType: site.calleeType,
     siteName: site.name,
@@ -3949,6 +3952,7 @@ export function extractLoopQueryRawCandidates(
       handleSiteReceiver: handle.siteReceiver,
       sqlArg: handle.sqlArg,
       handleRootScope: handle.scope,
+      handleResultOf: handle.resultOf,
       loops,
     });
   }

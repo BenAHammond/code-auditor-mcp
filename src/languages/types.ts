@@ -245,6 +245,13 @@ export interface NodePredicates {
    * same way.
    */
   describeLoop(loop: ASTNode): LoopShape;
+  /**
+   * A call's arguments in order, without punctuation or comments. Required,
+   * so no reader rebuilds the list and keeps a comment as an argument. Empty
+   * for anything that is not a call, and for a call with no argument list
+   * (a tagged template).
+   */
+  callArguments(call: ASTNode): readonly ASTNode[];
   isVariableDeclaration(node: ASTNode): boolean;
   /** A string literal in this grammar (TypeScript `string`/`template_string`,
    *  Go `interpreted_string_literal`/`raw_string_literal`, Lua `string`).

@@ -38,6 +38,7 @@ import type {
   LoopShape,
 } from '../types.js';
 import { NOT_A_LOOP } from '../types.js';
+import { listedArguments } from '../callArguments.js';
 
 // ---------------------------------------------------------------------------
 // Source code storage
@@ -698,6 +699,11 @@ class GoPredicates extends GoExtraction {
    * @param node A node.
    * @returns The loop's shape; not-a-loop for anything but a `for` statement.
    */
+  callArguments(call: ASTNode): readonly ASTNode[] {
+    if (call.type !== 'call_expression') return [];
+    return listedArguments(this.getChildren(call).find((c) => c.type === 'argument_list'));
+  }
+
   describeLoop(node: ASTNode): LoopShape {
     const n = getRawNode(node);
     if (n.type !== 'for_statement') return NOT_A_LOOP;
