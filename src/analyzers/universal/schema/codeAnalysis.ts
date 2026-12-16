@@ -1402,19 +1402,29 @@ function firstCallArgument(node: ASTNode, adapter: LanguageAdapter): ASTNode | n
 
 /**
  * Strip surrounding quotes/backticks from a string/template literal's raw text.
- * Returns null when the text is not a string literal (e.g. a call result or
- * binary expression), which is how unresolvable SQL is distinguished.
+ * Returns null when the text is not ONE string literal — a call result, or a
+ * binary expression, including a concatenation that merely starts and ends
+ * with a quote (`` `SELECT … FROM s.` + t + ` WHERE …` ``, whose "body" would
+ * read `` ` + t + ` `` as a quoted identifier). That is how unresolvable SQL is
+ * distinguished.
+ *
+ * @param text The initializer or argument source text.
+ * @returns The literal's body, or null when the text is not a single literal.
  */
 function unquoteLiteral(text: string): string | null {
   const t = text.trim();
-  if (
-    (t.startsWith("'") && t.endsWith("'")) ||
-    (t.startsWith('"') && t.endsWith('"')) ||
-    (t.startsWith('`') && t.endsWith('`'))
-  ) {
-    return t.slice(1, -1);
+  const quote = t[0];
+  if (t.length < 2 || (quote !== "'" && quote !== '"' && quote !== '`') || t[t.length - 1] !== quote) return null;
+  return closingQuoteIndex(t, quote) === t.length - 1 ? t.slice(1, -1) : null;
+}
+
+/** The index of the first unescaped `quote` after the opening one, or -1. */
+function closingQuoteIndex(text: string, quote: string): number {
+  for (let i = 1; i < text.length; i++) {
+    if (text[i] === '\\') { i++; continue; }
+    if (text[i] === quote) return i;
   }
-  return null;
+  return -1;
 }
 
 /**

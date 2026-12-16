@@ -217,7 +217,10 @@ const tableNamingConvention: RuleDefinition<SchemaUsageNeeds> = {
       // as `query-builder` origin above.
       if (ref.tableName.includes('${')) continue;
 
-      const isSnakeCase = /^[a-z][a-z0-9_]*$/.test(ref.tableName);
+      // Snake case is the word separator, not the letter case: UPPER_SNAKE is
+      // the normal form in databases that fold unquoted names to upper case
+      // (Snowflake, Oracle, Db2).
+      const isSnakeCase = /^(?:[a-z][a-z0-9_]*|[A-Z][A-Z0-9_]*)$/.test(ref.tableName);
       const isTableSuffix = ref.tableName.endsWith('Table');
       if (isSnakeCase || isTableSuffix) continue;
 

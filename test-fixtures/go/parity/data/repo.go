@@ -227,3 +227,29 @@ func (r *Repo) PurgeStates(orgID string, states []string) error {
 	}
 	return nil
 }
+
+// CountLines counts order lines in a schema whose names fold to upper case.
+func (r *Repo) CountLines() (int, error) {
+	var n int
+	err := r.db.QueryRow(`SELECT COUNT(*) FROM SALES.ORDER_LINES WHERE ID = $1`, 1).Scan(&n) // want-not: table-naming-convention
+	return n, err
+}
+
+// CountMixed counts rows in a table named in mixed case.
+func (r *Repo) CountMixed() (int, error) {
+	var n int
+	err := r.db.QueryRow(`SELECT COUNT(*) FROM OrderLines WHERE id = $1`, 1).Scan(&n) // want: table-naming-convention
+	return n, err
+}
+
+// Occupied reports whether any table of a fixed list holds rows for the org.
+func (r *Repo) Occupied(orgID string) (bool, error) {
+	var ok bool
+	for _, table := range []string{"sessions", "audit_log"} {
+		q := `SELECT EXISTS (SELECT 1 FROM app.` + table + ` WHERE org_id = $1)`
+		if err := r.db.QueryRow(q, orgID).Scan(&ok); err != nil || ok { // want-not: table-naming-convention
+			return ok, err
+		}
+	}
+	return false, nil
+}
