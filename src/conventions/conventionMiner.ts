@@ -408,10 +408,13 @@ export function errorHandlingLanguageOf(file: string): string {
 /**
  * The Go error-handling shape of a function body: what each `if err != nil { … }`
  * does with the error.
- *   - `wrap`   — returns it wrapped with context: `fmt.Errorf("…%w…", err)` or
- *                `errors.Wrap/Wrapf/WithMessage(f)(err, …)`
- *   - `return` — returns it unchanged: `return err` / `return x, err`
- *   - `panic`  — panics with it
+ *   - `propagate`   — returns it, unchanged (`return x, err`) or wrapped so
+ *                     errors.Is/As still see it (`fmt.Errorf("…%w…", err)`,
+ *                     `errors.Wrap/Wrapf/WithMessage(f)(err, …)`). Both are
+ *                     idiomatic Go; neither is a deviation from the other.
+ *   - `opaque-wrap` — returns a new error that formats it without `%w`
+ *                     (`fmt.Errorf("…%v…", err)`), which breaks errors.Is/As
+ *   - `panic`       — panics with it
  * Null when the body checks no error, or mixes shapes (same rule as TS).
  */
 function detectGoErrorHandlingShape(body: string): string | null {
@@ -455,8 +458,9 @@ function goErrorBlockShape(block: TreeSitterNode, errName: string): string | nul
   for (const stmt of statements) {
     if (stmt.type === 'return_statement') {
       const values = stmt.namedChildren.flatMap((c) => (c.type === 'expression_list' ? c.namedChildren : [c]));
-      if (values.some((v) => isGoWrapCall(v, errName))) return 'wrap';
-      if (values.some((v) => v.type === 'identifier' && v.text === errName)) return 'return';
+      if (values.some((v) => isGoWrapCall(v, errName))) return 'propagate';
+      if (values.some((v) => v.type === 'identifier' && v.text === errName)) return 'propagate';
+      if (values.some((v) => isGoOpaqueWrap(v, errName))) return 'opaque-wrap';
       continue;
     }
     if (stmt.type === 'expression_statement') {
@@ -479,6 +483,15 @@ function isGoWrapCall(node: TreeSitterNode, errName: string): boolean {
     return args[0]?.type === 'identifier' && args[0].text === errName;
   }
   return false;
+}
+
+/** `fmt.Errorf("…%v…", err)` (or `err.Error()`): the error formatted into a new
+ *  one without `%w`, so callers can no longer match it. */
+function isGoOpaqueWrap(node: TreeSitterNode, errName: string): boolean {
+  if (node.type !== 'call_expression' || node.childForFieldName?.('function')?.text !== 'fmt.Errorf') return false;
+  const args = node.childForFieldName?.('arguments')?.namedChildren ?? [];
+  const passesErr = args.some((a) => (a.type === 'identifier' && a.text === errName) || a.text === `${errName}.Error()`);
+  return passesErr && !args.some((a) => /%w/.test(a.text));
 }
 
 /** The `property` field of a `member_expression` (`a.catch` → `catch`). */

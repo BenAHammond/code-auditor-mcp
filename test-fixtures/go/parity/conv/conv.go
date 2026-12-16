@@ -50,11 +50,20 @@ func LoadPlan(id string) (string, error) {
 	return v, nil
 }
 
-// LoadSeat returns its error bare, unlike its package.
-func LoadSeat(id string) (string, error) { // want: conventions/error-handling
+// LoadSeat returns its error bare: propagating it, as its package does.
+func LoadSeat(id string) (string, error) { // want-not: conventions/error-handling
 	v, err := load(id)
 	if err != nil {
 		return "", err
+	}
+	return v, nil
+}
+
+// LoadDesk formats its error into a new one, so callers can no longer match it.
+func LoadDesk(id string) (string, error) { // want: conventions/error-handling
+	v, err := load(id)
+	if err != nil {
+		return "", fmt.Errorf("load desk %s: %v", id, err)
 	}
 	return v, nil
 }

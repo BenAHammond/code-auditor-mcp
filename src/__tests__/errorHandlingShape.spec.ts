@@ -146,29 +146,33 @@ describe('detectErrorHandlingShape — structural, not a first-match regex over 
 describe('detectErrorHandlingShape — Go', () => {
   const go = (body: string) => detectErrorHandlingShape(body, 'go');
 
-  it('wrap: returns the error wrapped with %w', () => {
-    expect(go('{\n\tif err := do(); err != nil {\n\t\treturn fmt.Errorf("load: %w", err)\n\t}\n\treturn nil\n}')).toBe('wrap');
+  it('propagate: returns the error wrapped with %w', () => {
+    expect(go('{\n\tif err := do(); err != nil {\n\t\treturn fmt.Errorf("load: %w", err)\n\t}\n\treturn nil\n}')).toBe('propagate');
   });
 
-  it('wrap: errors.Wrap from pkg/errors', () => {
-    expect(go('{\n\tx, err := do()\n\tif err != nil {\n\t\treturn nil, errors.Wrap(err, "load")\n\t}\n\treturn x, nil\n}')).toBe('wrap');
+  it('propagate: errors.Wrap from pkg/errors', () => {
+    expect(go('{\n\tx, err := do()\n\tif err != nil {\n\t\treturn nil, errors.Wrap(err, "load")\n\t}\n\treturn x, nil\n}')).toBe('propagate');
   });
 
-  it('return: hands the error back unchanged', () => {
-    expect(go('{\n\tx, err := do()\n\tif err != nil {\n\t\treturn nil, err\n\t}\n\treturn x, nil\n}')).toBe('return');
+  it('propagate: hands the error back unchanged', () => {
+    expect(go('{\n\tx, err := do()\n\tif err != nil {\n\t\treturn nil, err\n\t}\n\treturn x, nil\n}')).toBe('propagate');
+  });
+
+  it('propagate: wrapping and returning unchanged in one body are one shape', () => {
+    expect(go('{\n\tx, err := do()\n\tif err != nil {\n\t\treturn nil, err\n\t}\n\tif err := x.Close(); err != nil {\n\t\treturn nil, fmt.Errorf("close: %w", err)\n\t}\n\treturn x, nil\n}')).toBe('propagate');
+  });
+
+  it('opaque-wrap: formats the error into a new one without %w', () => {
+    expect(go('{\n\tif err := do(); err != nil {\n\t\treturn fmt.Errorf("load: %v", err)\n\t}\n\treturn nil\n}')).toBe('opaque-wrap');
   });
 
   it('panic: panics with it', () => {
     expect(go('{\n\tif err := do(); err != nil {\n\t\tpanic(err)\n\t}\n}')).toBe('panic');
   });
 
-  it('%v is not a wrap: the error chain is lost, and it is not the bare error either', () => {
-    expect(go('{\n\tif err := do(); err != nil {\n\t\treturn fmt.Errorf("load: %v", err)\n\t}\n\treturn nil\n}')).toBeNull();
-  });
-
   it('null when nothing checks an error, or when shapes mix', () => {
     expect(go('{\n\treturn nil\n}')).toBeNull();
-    expect(go('{\n\tif err := a(); err != nil {\n\t\treturn err\n\t}\n\tif err := b(); err != nil {\n\t\treturn fmt.Errorf("b: %w", err)\n\t}\n\treturn nil\n}')).toBeNull();
+    expect(go('{\n\tif err := a(); err != nil {\n\t\treturn err\n\t}\n\tif err := b(); err != nil {\n\t\treturn fmt.Errorf("b: %v", err)\n\t}\n\treturn nil\n}')).toBeNull();
   });
 
   it('a TypeScript body is not read as Go', () => {
