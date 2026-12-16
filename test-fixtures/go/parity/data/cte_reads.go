@@ -30,6 +30,6 @@ func (r *Repo) HasProject(ctx context.Context, orgID string) (bool, error) {
 // values that filters nothing.
 func (r *Repo) AnyProject(ctx context.Context, orgID string) (bool, error) {
 	var ok bool
-	err := r.db.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM projects p) FROM (SELECT $1::text AS org_id) o`, orgID).Scan(&ok) // want: unfiltered-query
+	err := r.db.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM projects p) FROM (SELECT $1::text AS org_id) o`, orgID).Scan(&ok) // want: unfiltered-query, missing-org-filter
 	return ok, err
 }
