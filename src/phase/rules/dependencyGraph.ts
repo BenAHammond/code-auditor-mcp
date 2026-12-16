@@ -326,7 +326,7 @@ const orphanedNodes: RuleDefinition<DependencyGraphNeeds> = {
         out.push({
           ruleId: 'orphaned-nodes',
           severity: issue.severity,
-          message: `Orphaned node "${orphan.name}": nothing calls or references it.`,
+          message: `Orphaned node "${orphan.name}": nothing in the analyzed code (tests excluded) calls or references it.`,
           file: orphan.file,
           line: orphan.startLine,
           symbol: orphan.name,

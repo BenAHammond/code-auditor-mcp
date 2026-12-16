@@ -1467,7 +1467,9 @@ function clExtractGoEntities(
   const fileReferences = clCollectFileReferences(root, sourceCode);
   const namespaceImports = clCollectNamespaceBindings(root, sourceCode, 'go');
   walkAST(root, (node) => {
-    if (node.type === 'function_declaration') {
+    // tree-sitter-go gives a method its own node type; a file holding only
+    // methods still calls things, and its calls are references.
+    if (node.type === 'function_declaration' || node.type === 'method_declaration') {
       const name = clNodeName(node, sourceCode);
       if (!name) return;
       const receiver = getFieldNode(node, 'receiver');
