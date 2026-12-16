@@ -398,6 +398,11 @@ class JsonPredicates implements NodePredicates {
     return node.type === 'string';
   }
 
+  /** JSON values are data; the duplicate-literal rule does not read JSON. */
+  isCountedLiteralPosition(_literal: ASTNode): boolean {
+    return true;
+  }
+
   /**
    * JSON has no variable declarations, so this always returns false.
    * @param _node The (unused) node.

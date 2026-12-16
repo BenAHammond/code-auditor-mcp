@@ -512,6 +512,9 @@ export type StringLiteralFact = {
   /** A printf template its own call fills (`fmt.Errorf("load: %w", err)`):
    *  the call shape of a wrap or log line, not a duplicated value. */
   isFormatTemplate: boolean;
+  /** At a position this language's reference duplicate-literal linter does
+   *  not count (a Go call argument or `+` operand, per goconst). */
+  isUncountedPosition: boolean;
 };
 
 /**

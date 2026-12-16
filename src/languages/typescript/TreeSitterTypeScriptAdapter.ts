@@ -1090,6 +1090,11 @@ class TsPredicatesOptional extends TsPublicApi {
     return t === 'string' || t === 'template_string';
   }
 
+  /** sonarjs no-duplicate-string counts every position the rule keeps. */
+  isCountedLiteralPosition(_literal: ASTNode): boolean {
+    return true;
+  }
+
   isVariableDeclaration(node: ASTNode): boolean {
     const type = (getRawNode(node)).type;
     return (

@@ -257,6 +257,16 @@ export interface NodePredicates {
    *  Go `interpreted_string_literal`/`raw_string_literal`, Lua `string`).
    *  Required, so every fact built on string literals reads every language. */
   isStringLiteral(node: ASTNode): boolean;
+  /**
+   * Does this language's reference duplicate-literal linter count a string
+   * literal at this position? The positions are the external tool's, not ours:
+   * Go follows goconst as golangci-lint runs it (the whole right side of an
+   * assignment, an `==`/`!=` operand, a `case` item, a `return` result, a
+   * composite-literal element; never a call argument or an operand of `+`).
+   * TypeScript follows sonarjs no-duplicate-string, which counts every
+   * position the duplicate-string rule does not already exclude.
+   */
+  isCountedLiteralPosition(literal: ASTNode): boolean;
 }
 
 /**

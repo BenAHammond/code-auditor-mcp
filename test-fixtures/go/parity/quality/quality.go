@@ -3,6 +3,8 @@ package quality // want: unreferenced-module, file-documentation
 import (
 	"errors"
 	"fmt"
+	"log"
+	"net/http"
 	"os"
 	"sync"
 )
@@ -44,10 +46,11 @@ func Send() { // want: channel-deadlock
 	fmt.Println(<-ch)
 }
 
-// Greeting repeats the same literal.
+// Greeting repeats the same literal once in a counted position (the return);
+// a call argument and a `+` operand are not counted (goconst).
 func Greeting(name string) string {
 	if name == "" {
-		return "hello, welcome to the service" // want: duplicate-string-literal
+		return "hello, welcome to the service" // want-not: duplicate-string-literal
 	}
 	fmt.Println("hello, welcome to the service")
 	return "hello, welcome to the service" + name
@@ -78,7 +81,10 @@ func Review(state string) string {
 	if state == "" {
 		state = "awaiting manual review"
 	}
-	fmt.Println("status:", "awaiting manual review")
+	switch state {
+	case "awaiting manual review":
+		fmt.Println("status: pending")
+	}
 	return state
 }
 
@@ -88,5 +94,21 @@ func Clock() []string {
 		"(strftime('%s', 'now'))", // want: duplicate-string-literal
 		"(strftime('%s', 'now'))",
 		"(strftime('%s', 'now'))",
+	}
+}
+
+// errUnavailable and Serve repeat error text only as call arguments, which
+// goconst does not count.
+func errUnavailable() error { return errors.New("config store is unavailable") } // want-not: duplicate-string-literal
+
+// Serve answers with the same error text from each branch.
+func Serve(w http.ResponseWriter, r *http.Request) {
+	switch r.Method {
+	case http.MethodGet:
+		http.Error(w, "config store is unavailable", http.StatusServiceUnavailable)
+	case http.MethodPut:
+		http.Error(w, "config store is unavailable", http.StatusServiceUnavailable)
+	default:
+		log.Println(errors.New("config store is unavailable"))
 	}
 }

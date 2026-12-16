@@ -88,6 +88,7 @@ export function extractStringLiterals(file: AstFile): StringLiteralFact[] {
       // duplicated constant (computed here, where the AST still lives).
       isAssertedExpectation: isAssertedExpectation(node, file.adapter, file.source),
       isFormatTemplate: isFilledFormatTemplate(value, parent, node, file),
+      isUncountedPosition: !file.adapter.isCountedLiteralPosition(node),
     };
   });
 }

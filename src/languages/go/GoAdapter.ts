@@ -11,6 +11,7 @@
  * method's callee lives in an ancestor class.
  */
 
+import { goconstCountsLiteral } from './goconstPositions.js';
 import { baseTypeName } from '../typeName.js';
 import { goConcatOperands, goFormatCall, goNameValues, goSqlArgument, goSqlPackageNames, goStatementSqlText, isGoSafeSqlExpression, isGoStringConcatenation, isGoStringLiteral, type GoSyntaxNode } from './goSqlSafety.js';
 import { DEFAULT_SQL_DIALECT, isSqlEvidence } from '../sql/sqlAst.js';
@@ -722,6 +723,10 @@ class GoPredicates extends GoExtraction {
   isStringLiteral(node: ASTNode): boolean {
     const t = getRawNode(node).type;
     return t === 'interpreted_string_literal' || t === 'raw_string_literal';
+  }
+
+  isCountedLiteralPosition(literal: ASTNode): boolean {
+    return goconstCountsLiteral(getRawNode(literal));
   }
 
   isVariableDeclaration(node: ASTNode): boolean {

@@ -222,6 +222,9 @@ function detectDuplicateStringLiteral(facts: readonly StringLiteralFact[]): Find
     if (isNameLiteral(lit.value)) continue; // a name (vocabulary/path), not a value
     if (lit.isFormatTemplate) continue; // a printf template its call fills, not a value
     if (lit.isDeclarationMetadata) continue; // attribute value / struct tag, not factorable code
+    // A position the language's reference linter does not count: a Go call
+    // argument or `+` operand (goconst), e.g. the text of errors.New("…").
+    if (lit.isUncountedPosition) continue;
     // An assertion's expected value is an independent claim, not a duplicated
     // constant: extracting it would let one edit satisfy every assertion at once.
     if (lit.isAssertedExpectation) continue;

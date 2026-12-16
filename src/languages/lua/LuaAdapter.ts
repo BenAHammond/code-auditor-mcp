@@ -170,6 +170,11 @@ class LuaPredicates implements NodePredicates {
     return getRawNode(node).type === 'string';
   }
 
+  /** Lua's duplicate-literal arm reads every literal (its own producer). */
+  isCountedLiteralPosition(_literal: ASTNode): boolean {
+    return true;
+  }
+
   /** @param node - A node. @returns True for a `local` variable declaration. */
   isVariableDeclaration(node: ASTNode): boolean {
     return node.type === 'variable_declaration';

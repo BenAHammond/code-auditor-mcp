@@ -264,6 +264,10 @@ class CssLanguageSupport extends CssAstSupport {
     return node.type === 'string_value';
   }
 
+  isCountedLiteralPosition(_literal: ASTNode): boolean {
+    return true;
+  }
+
   isVariableDeclaration(_node: ASTNode): boolean {
     return false;
   }
