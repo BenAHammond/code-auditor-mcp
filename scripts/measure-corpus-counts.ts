@@ -110,6 +110,13 @@ async function main() {
     if (!d.kind || d.kind === 'not-run') continue;
     byDiagnosticKind.set(d.kind, (byDiagnosticKind.get(d.kind) ?? 0) + 1);
   }
+  // MEASURE_FINDINGS_OUT=<file> writes every advisory finding (rule, file, line)
+  // as JSON lines, so a per-rule delta can be adjudicated site by site.
+  const findingsOut = process.env.MEASURE_FINDINGS_OUT;
+  if (findingsOut) {
+    const { writeFileSync } = await import('node:fs');
+    writeFileSync(findingsOut, advisory.map((v: any) => JSON.stringify({ rule: v.rule, file: v.file, line: v.line })).join('\n') + '\n');
+  }
   // MEASURE_DIAGNOSTICS_OUT=<file> writes every diagnostic (kind, file, line,
   // detail) as JSON lines, so a count delta can be diffed site by site.
   const diagnosticsOut = process.env.MEASURE_DIAGNOSTICS_OUT;

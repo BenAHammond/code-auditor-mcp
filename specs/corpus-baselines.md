@@ -2892,3 +2892,33 @@ finding-by-finding against a `da251c3` build on the same tree:
   only the adjacent comment group); before the fix it was wrongly read as one.
 
 Net: 4,404 − 12 + 1 = 4,393. No other rule moved on any corpus.
+
+**Precision round 2 (re-measured at `85aa2ee`, frozen snapshots, telemetry off).**
+
+| corpus | findings | change |
+| --- | --- | --- |
+| blitz | 838 | −2 |
+| endless-guessing | 224 | identical |
+| hhra-org | 1,021 | −10 |
+| knex | 93 | −1 |
+| openstatus | 3,802 | −591 |
+| primer-css | 18 | identical |
+| recall-protocol | 4,844 | −18 |
+
+Every delta is `dry/structural-similarity`, adjudicated site by site against `4106970`
+(findings dumped with `MEASURE_FINDINGS_OUT`); every other rule's findings are identical,
+file and line, on all seven corpora:
+
+- **One finding per copy** (`fd974bf`). The rule reported every similar *pair*, so a block
+  resembling K earlier blocks got K findings. It now reports each copy once, against the
+  earliest similar block. New count = old count of distinct sites, exactly: blitz 10 → 8,
+  knex 18 → 17, hhra-org 47 → 37, recall-protocol 90 → 72, openstatus 851 → 262 sites.
+- **Go type declarations are not code blocks** (`fd974bf`). openstatus 262 → 260: the two
+  sites that disappear are struct declarations (field lists sharing a token shape). No site
+  appeared on any corpus.
+
+The other commits in the round move nothing here: `a98df8a` (Go SQL from sibling-file
+constants, placeholder lists, fixed ranges) and `93b2db3` (UPPER_SNAKE tables;
+a concatenation is not one quoted literal) change no count on these corpora, and
+`4106970` keeps parsed literal nodes on the old unquoting, so every coverage diagnostic
+(unresolved-query, cannot-fire) is identical site for site to `c8ab9fe`.
