@@ -2922,3 +2922,60 @@ constants, placeholder lists, fixed ranges) and `93b2db3` (UPPER_SNAKE tables;
 a concatenation is not one quoted literal) change no count on these corpora, and
 `4106970` keeps parsed literal nodes on the old unquoting, so every coverage diagnostic
 (unresolved-query, cannot-fire) is identical site for site to `c8ab9fe`.
+
+**Precision round 3 (re-measured commit by commit from frozen `git archive` snapshots,
+fresh data dir per corpus, telemetry off; final at `893aeff`).**
+
+| corpus | findings | vs. round 2 |
+| --- | --- | --- |
+| blitz | 838 | identical |
+| endless-guessing | 224 | identical |
+| hhra-org | 1,016 | −5 |
+| knex | 92 | −1 |
+| openstatus | 3,790 | −12 |
+| primer-css | 18 | identical |
+| recall-protocol | 4,844 | identical |
+
+Every step was measured on its own snapshot; each delta below is pinned to its sites
+(findings dumped with `MEASURE_FINDINGS_OUT`, diagnostics with `MEASURE_DIAGNOSTICS_OUT`):
+
+- **`9c47f7c` (printf templates are not duplicated values), openstatus −9
+  `duplicate-string-literal`**: `apps/checker/pkg/job/http_job.go:174`, a `%w` error
+  format, is a template its call fills, correctly gone. The other 8 were
+  `strftime('%s', 'now')` repeated across 8 Drizzle schema files (`maintenance.ts:30`,
+  `monitor_incident.ts:44`, `monitor_tag.ts:25`, `notification.ts:24`,
+  `page_components.ts:45`, `private_locations.ts:25`, `status_reports.ts:32`,
+  `user.ts:30`): a repeated SQL value, not a template, wrongly dropped here and restored
+  by the next commit.
+- **`4efc467` (a format template is one its own call fills), openstatus +8**: the same 8
+  `strftime` sites, back.
+- **`67a7e52` (error-handling follows err's value through scopes), openstatus −2
+  `error-handling`**: `apps/checker/handlers/dns.go:60` and `:247`, where byte order
+  paired an `err` with a different closure's check.
+- **`377cd19` (struct-size judges structs that carry behavior), openstatus −8
+  `struct-size`**: data records with no methods: `handlers/checker.go:26`,
+  `handlers/grpc.go:20`, `handlers/icmp.go:20`, `pkg/job/monitors.go:3`,
+  `internal/database/models.go:17`, `server/ingest_grpc.go:12`,
+  `server/ingest_http.go:16`, `server/ingest_icmp.go:12`.
+- **`4ea0f0b` (ambient parameters are not inputs), openstatus −1 `parameter-count`**:
+  `apps/checker/pkg/otel/otel.go:99` `recordGaugeWithUnit` is `ctx` + 6.
+- **`5776b03` (Go-built SQL, Go schemas, pg_/sqlite_ catalog prefixes)**: hhra-org −1
+  `read-never-written` (`app/api/health/database/route.ts:92` reads
+  `pg_stat_user_tables`, a PostgreSQL catalog view); knex −1 `read-never-written`
+  (`scripts/stress-test/knex-stress-test.js:102`, `pg_stat_activity`). hhra-org
+  `unresolved-query` 266 → 264: `certifier-upload-processor.ts:234` and `:240` passed
+  `organizationId` (a bound value) as if it held SQL; only the SQL-position argument is
+  read now.
+- **`5444b52` (placeholder casts parse)**: hhra-org `cannot-fire` 214 → 213,
+  `queue-worker/src/processing-service.ts:99` (`jsonb_set(…, $2::jsonb)`) now parses. No
+  finding changed.
+- **`893aeff` (routine bodies are database reads and writes), hhra-org −4
+  `read-never-written`**: `"Certifier Data"."Certifier_Test_Results"`
+  (`countries/route.ts:22`), `compliance_cache_metadata`
+  (`compliance-enhanced-cached.ts:722`), the FIFRA cache metadata
+  (`fifra-inadvertent-cached.ts:660`) and `high_risk_cache_metadata`
+  (`highRisk-cached.ts:224`) are written inside `DO $$ … $$` blocks in
+  `database/scripts/*.sql` (e.g. `unified-precalculation.sql:2779`,
+  `update-certifier-residue-levels-apply.sql:34`).
+
+`b9357e2`, `4ea330f`, `a5e1cb9`, `174a7b4` and `6c3aa44` move no count on these corpora.
