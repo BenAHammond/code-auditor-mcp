@@ -239,6 +239,13 @@ export interface NodePredicates {
   isFunction(node: ASTNode): boolean;
   isMethod(node: ASTNode): boolean;
   isLoop(node: ASTNode): boolean;
+  /**
+   * True when a loop (or iterator call) walks a collection literal written in
+   * the code — `for _, s := range []string{"a", "b"}`, `for (const s of ['a',
+   * 'b'])`, `['a', 'b'].forEach(…)` — so its iteration count is fixed by the
+   * source, not by data.
+   */
+  iteratesLiteralCollection?(loop: ASTNode): boolean;
   isVariableDeclaration(node: ASTNode): boolean;
   /** A string literal in this grammar (TypeScript `string`/`template_string`,
    *  Go `interpreted_string_literal`/`raw_string_literal`, Lua `string`).

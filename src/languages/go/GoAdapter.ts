@@ -687,6 +687,14 @@ class GoPredicates extends GoExtraction {
     return (getRawNode(node)).type === 'for_statement';
   }
 
+  /** `for … := range <composite literal>` iterates a slice, array or map written in the code. */
+  iteratesLiteralCollection(node: ASTNode): boolean {
+    const n = getRawNode(node);
+    if (n.type !== 'for_statement') return false;
+    const range = n.namedChildren.find((c) => c?.type === 'range_clause');
+    return range?.childForFieldName('right')?.type === 'composite_literal';
+  }
+
   isStringLiteral(node: ASTNode): boolean {
     const t = getRawNode(node).type;
     return t === 'interpreted_string_literal' || t === 'raw_string_literal';

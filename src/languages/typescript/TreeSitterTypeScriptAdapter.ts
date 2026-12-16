@@ -1027,6 +1027,15 @@ class TsPredicatesOptional extends TsPublicApi {
     return (getRawNode(node)).type === 'method_definition';
   }
 
+  /** `for (… of [a, b])` or `[a, b].forEach(…)`: iteration over an array literal. */
+  iteratesLiteralCollection(node: ASTNode): boolean {
+    const n = getRawNode(node);
+    if (n.type === 'for_in_statement') return n.childForFieldName('right')?.type === 'array';
+    if (n.type !== 'call_expression') return false;
+    const callee = n.childForFieldName('function');
+    return callee?.type === 'member_expression' && callee.childForFieldName('object')?.type === 'array';
+  }
+
   isLoop(node: ASTNode): boolean {
     const type = (getRawNode(node)).type;
     return (

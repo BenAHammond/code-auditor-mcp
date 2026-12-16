@@ -2348,6 +2348,7 @@ function collectLoopQueryCandidates(
 
     const loopInfo = findEnclosingLoop(node, adapter, sourceCode);
     if (!loopInfo) continue;
+    if (repeatsAFixedNumberOfTimes(loopInfo.loops, adapter)) continue;
 
     // §13.3 (for-of-iterable discriminator): a DB call in the iterable/header of
     // a `for…of` loop — `for (const c of loadCatalog())` where `loadCatalog`
@@ -3219,13 +3220,22 @@ export function isDbCallNode(
  *   - for / while / do loops via adapter.isLoop()
  *   - .forEach / .map / .filter callbacks via AST pattern matching
  */
+/**
+ * True when every loop enclosing a query walks a collection literal written in
+ * the code: the query runs a fixed number of times, set by the source rather
+ * than by data, so it is not an N+1. One data-driven loop anywhere in the chain
+ * makes it one again.
+ */
+function repeatsAFixedNumberOfTimes(loops: readonly ASTNode[], adapter: LanguageAdapter): boolean {
+  return loops.length > 0 && loops.every((loop) => adapter.iteratesLiteralCollection?.(loop) ?? false);
+}
+
 function findEnclosingLoop(
   node: ASTNode,
   adapter: LanguageAdapter,
   sourceCode: string,
-): { loopNode: ASTNode; depth: number } | null {
+): { loopNode: ASTNode; depth: number; loops: ASTNode[] } | null {
   let current: ASTNode | null = node;
-  let depth = 0;
   const foundLoops: ASTNode[] = [];
 
   while (current) {
@@ -3252,6 +3262,7 @@ function findEnclosingLoop(
   return {
     loopNode: foundLoops[0],
     depth: foundLoops.length,
+    loops: foundLoops,
   };
 }
 
@@ -3882,6 +3893,7 @@ export function extractLoopQueryRawCandidates(
 
     const loopInfo = findEnclosingLoop(node, adapter, sourceCode);
     if (!loopInfo) continue;
+    if (repeatsAFixedNumberOfTimes(loopInfo.loops, adapter)) continue;
 
     if (isForOfIterableDbCall(node, loopInfo.loopNode, adapter)) continue;
 

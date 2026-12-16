@@ -139,3 +139,32 @@ describe('Spec 68 loop-query parity (migrated analyze(ctx) === golden reference)
     expect(nu).toEqual([]);
   });
 });
+
+describe('a loop over a collection literal runs a fixed number of times', () => {
+  const lines = (...body: string[]) => ['const db: D1Database = getDb();', '', ...body].join('\n');
+
+  it('for…of and .forEach over an array literal are not N+1', async () => {
+    const { nu } = await slice(lines(
+      'export function roles() {',
+      "  for (const role of ['owner', 'runtime']) {",
+      '    db.query("SELECT 1 FROM roles WHERE name = ?", [role]);',
+      '  }',
+      "  ['a', 'b'].forEach((k) => db.query('SELECT 1 FROM keys WHERE k = ?', [k]));",
+      '}',
+    ));
+    expect(nu).toEqual([]);
+  });
+
+  it('a data-driven loop around it still is', async () => {
+    const { nu } = await slice(lines(
+      'export function roles(orgs) {',
+      '  for (const org of orgs) {',
+      "    for (const role of ['owner', 'runtime']) {",
+      '      db.query("SELECT 1 FROM roles WHERE org = ? AND name = ?", [org, role]);',
+      '    }',
+      '  }',
+      '}',
+    ));
+    expect(nu).toHaveLength(1);
+  });
+});

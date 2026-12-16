@@ -339,3 +339,26 @@ func (r *Repo) QueueRefresh(orgID, id string) error {
 	_, err := r.db.Exec("INSERT INTO outbox (id, org_id, case_id, state) SELECT gen_random_uuid(), $1, $2, 'queued' WHERE EXISTS (SELECT 1 FROM projects WHERE org_id = $1 AND id = $2::uuid)", orgID, id) // want-not: missing-org-filter
 	return err
 }
+
+// RoleSafety checks two fixed database roles.
+func (r *Repo) RoleSafety() error {
+	for _, role := range []string{"app_owner", "app_runtime"} {
+		var ok bool
+		if err := r.db.QueryRow("SELECT NOT rolsuper FROM pg_roles WHERE rolname = $1", role).Scan(&ok); err != nil { // want-not: loop-query
+			return err
+		}
+	}
+	return nil
+}
+
+// RoleSafetyByOrg checks the fixed roles for every organization.
+func (r *Repo) RoleSafetyByOrg(orgs []string) error {
+	for _, org := range orgs {
+		for _, role := range []string{"owner", "runtime"} {
+			if _, err := r.db.Exec("SELECT 1 FROM projects WHERE org_id = $1 AND owner_role = $2", org, role); err != nil { // want: loop-query
+				return err
+			}
+		}
+	}
+	return nil
+}
