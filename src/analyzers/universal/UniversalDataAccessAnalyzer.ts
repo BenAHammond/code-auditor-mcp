@@ -3755,6 +3755,37 @@ function wrapperCalleeNameForTemplate(node: ASTNode, adapter: LanguageAdapter, s
   return adapter.getNodeText(callee, sourceCode) || null;
 }
 
+/** A TypeScript string expression's literal pieces, `?` for each value:
+ *  `'… id = ' + id` and `` `… id = ${id}` `` both read `… id = ?`. */
+function stringSkeleton(node: ASTNode, adapter: LanguageAdapter, sourceCode: string): string {
+  switch (node.type) {
+    case 'string':
+    case 'template_string':
+      return adapter.getChildren(node).map((c) =>
+        c.type === 'string_fragment' || c.type === 'escape_sequence' ? adapter.getNodeText(c, sourceCode)
+          : c.type === 'template_substitution' ? '?' : '').join('');
+    case 'parenthesized_expression': {
+      const inner = adapter.getChildren(node).find((c) => c.type !== '(' && c.type !== ')');
+      return inner ? stringSkeleton(inner, adapter, sourceCode) : '?';
+    }
+    case 'binary_expression': {
+      const [left, op, right] = adapter.getChildren(node);
+      return op?.type === '+' && left && right ? stringSkeleton(left, adapter, sourceCode) + stringSkeleton(right, adapter, sourceCode) : '?';
+    }
+    default:
+      return '?';
+  }
+}
+
+/** The SQL skeleton of a call's first argument (or of a template literal
+ *  candidate itself), or null when it holds no string text. */
+function interpolatedSqlSkeleton(node: ASTNode, adapter: LanguageAdapter, sourceCode: string): string | null {
+  const arg = node.type === 'call_expression' ? adapter.callArguments(node)[0] : node;
+  if (!arg) return null;
+  const text = stringSkeleton(arg, adapter, sourceCode);
+  return /[^?\s]/.test(text) ? text : null;
+}
+
 // ── The `data-access-calls-candidates` extractor ─────────────────────────────
 
 /** Project one broadened candidate into the raw, provenance-free `DataAccessCallCandidate`
@@ -3820,6 +3851,7 @@ function buildDataAccessCallCandidate(
     ormHasFilter: hasOrmFilterShape(node, adapter, sourceCode),
     staticParameterized: security.parameterized,
     staticInjectionRisk: security.injectionRisk,
+    interpolatedSqlText: security.injectionRisk && adapter.name !== 'go' ? interpolatedSqlSkeleton(node, adapter, sourceCode) : null,
     staticEscaped: security.escaped,
     staticSiblingConstants: security.siblingConstants ?? [],
     arm4CalleeName: wrapperCalleeNameForTemplate(node, adapter, sourceCode),

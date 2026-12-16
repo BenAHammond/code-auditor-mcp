@@ -1263,6 +1263,11 @@ export type DataAccessCallCandidate = {
   // learned wrappers corpus-side.
   readonly staticParameterized: boolean;
   readonly staticInjectionRisk: boolean;
+  /** TypeScript: the SQL argument's literal pieces with `?` for each value
+   *  (`'… id = ' + id` → `… id = ?`), when the static check found it built by
+   *  interpolation; the evidence that the call sends SQL. Null otherwise (Go
+   *  reads built SQL into `sqlArg` already). */
+  readonly interpolatedSqlText: string | null;
   readonly staticEscaped: boolean;
   /** Go: names from sibling files of the package that clear the injection risk
    *  if every one is a package-level `const` there; empty when none would. */

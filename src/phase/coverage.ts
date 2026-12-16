@@ -72,6 +72,9 @@ export interface CoverageInput {
   /** Fact kind → files whose fact is incomplete (parse dropped, producer threw,
    *  or a worker shard was lost). Absent = every declared fact was complete. */
   incompleteFacts?: ReadonlyMap<FactKind, ReadonlySet<string>>;
+  /** Rule id → query sites it could not judge (a receiver never proven a DB
+   *  handle), each reported as a `cannot-fire` diagnostic. */
+  unjudgedSites?: ReadonlyMap<string, number>;
   /** Resolve a rule's analyzer/group label for {@link RuleCoverage.analyzer}.
    *  Defaults to the rule id (the registry mapping is deleted in §15). */
   groupOf?: (ruleId: string) => string;
@@ -96,7 +99,8 @@ export function deriveCoverage(input: CoverageInput): RuleCoverage[] {
     if (count > 0) {
       // A rule that fired on some files but whose facts are missing for others
       // still says so: its count is a floor, not the whole answer.
-      const partial = incompleteReason(rule.needs.facts as readonly FactKind[], input.incompleteFacts);
+      const partial = incompleteReason(rule.needs.facts as readonly FactKind[], input.incompleteFacts)
+        ?? unjudgedReason(rule.id, input.unjudgedSites);
       return { ruleId: rule.id, analyzer: group, state: 'fired', count, ...(partial ? { reason: partial } : {}) } as RuleCoverage;
     }
 
@@ -149,13 +153,26 @@ export function deriveCoverage(input: CoverageInput): RuleCoverage[] {
       } as RuleCoverage;
     }
 
-    const incomplete = incompleteReason(presentArms.flatMap((arm) => arm.reads), input.incompleteFacts);
+    const incomplete = incompleteReason(presentArms.flatMap((arm) => arm.reads), input.incompleteFacts)
+      ?? unjudgedReason(rule.id, input.unjudgedSites);
     if (incomplete) {
       return { ruleId: rule.id, analyzer: group, state: 'incomplete', count: 0, reason: incomplete } as RuleCoverage;
     }
 
     return { ruleId: rule.id, analyzer: group, state: 'clean', count: 0 } as RuleCoverage;
   });
+}
+
+/**
+ * The query sites a rule could not judge, as a coverage reason; null when none.
+ *
+ * @param ruleId - The rule.
+ * @param unjudgedSites - Rule id → sites with a receiver never proven a handle.
+ * @returns The reason, or null.
+ */
+function unjudgedReason(ruleId: string, unjudgedSites: CoverageInput['unjudgedSites']): string | null {
+  const n = unjudgedSites?.get(ruleId) ?? 0;
+  return n > 0 ? `${n} query site(s) not judged: receiver not proven a database handle (see cannot-fire diagnostics)` : null;
 }
 
 /**

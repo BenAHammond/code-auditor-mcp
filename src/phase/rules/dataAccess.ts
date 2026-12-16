@@ -169,6 +169,9 @@ const sqlInjectionRisk: RuleDefinition<DataAccessNeeds> = {
     const ordinals = new Map<string, number>();
 
     for (const call of ctx.facts['data-access-calls']) {
+      // A receiver never proven a DB handle was not judged: the site is a
+      // cannot-fire receiver diagnostic, never a `clean` candidate.
+      if (call.handleVerdict?.kind === 'unproven') continue;
       // Directive H — emit the candidate with the disposition the classifier
       // assigns, including `clean` for a site that inspected clean.
       ctx.emitCandidate?.({

@@ -1440,6 +1440,7 @@ async function runPipelineStage(inputs: {
         presentFormats: presentFormatsOf(files),
         enabledRules: new Set(MIGRATED_RULES.map((r) => r.id)),
         incompleteFacts: phaseIncompleteFacts,
+        unjudgedSites: new Map([...unprovenSitesPerRule(receiverDiagnostics)].map(([rule, e]) => [rule, e.count])),
         groupOf: (ruleId) => RULE_ANALYZER.get(ruleId) ?? ruleId,
       });
 
@@ -1811,23 +1812,10 @@ function buildAuditResult(inputs: FinalizeInputs): AuditResult {
   // under-reported?" — the discriminant the raw 465-site total hid. One site
   // affects every rule in its `affectedRules` list, so the per-rule `count` is
   // the number of unproven sites that could have produced a finding under it.
-  const unprovenSitesByRule = new Map<string, { count: number; causes: Map<string, number> }>();
+  const unprovenSitesByRule = unprovenSitesPerRule(pipelineDiagnostics ?? []);
   for (const d of pipelineDiagnostics ?? []) {
     if (d.kind !== 'cannot-fire' || d.analyzerName !== 'schema') continue;
     unprovenSitesByAnalyzer.set(d.analyzerName, (unprovenSitesByAnalyzer.get(d.analyzerName) ?? 0) + 1);
-    const affectedRules = d.details?.affectedRules;
-    if (!Array.isArray(affectedRules)) continue;
-    const cause = typeof d.details?.cause === 'string' ? d.details.cause : 'unknown';
-    for (const rule of affectedRules) {
-      if (typeof rule !== 'string') continue;
-      let entry = unprovenSitesByRule.get(rule);
-      if (!entry) {
-        entry = { count: 0, causes: new Map() };
-        unprovenSitesByRule.set(rule, entry);
-      }
-      entry.count++;
-      entry.causes.set(cause, (entry.causes.get(cause) ?? 0) + 1);
-    }
   }
 
   // A bare `changed` scope that found no baseline to diff against (an empty
@@ -2595,3 +2583,32 @@ export async function runAudit(options?: AuditRunnerOptions): Promise<AuditResul
 }
 
 export type { AuditProgress, AuditRunnerOptions } from './types.js';
+
+/**
+ * The site-level `cannot-fire` diagnostics per rule each leaves unreadable
+ * (`details.affectedRules`), with the cause that produced each
+ * (`details.cause`): one unproven query site counts once under every rule it
+ * could have produced a finding for.
+ *
+ * @param diagnostics - The run's diagnostics.
+ * @returns Rule id → site count and per-cause counts.
+ */
+function unprovenSitesPerRule(
+  diagnostics: readonly AuditDiagnostic[],
+): Map<string, { count: number; causes: Map<string, number> }> {
+  const byRule = new Map<string, { count: number; causes: Map<string, number> }>();
+  for (const d of diagnostics) {
+    if (d.kind !== 'cannot-fire' || d.analyzerName !== 'schema') continue;
+    const affectedRules = d.details?.affectedRules;
+    if (!Array.isArray(affectedRules)) continue;
+    const cause = typeof d.details?.cause === 'string' ? d.details.cause : 'unknown';
+    for (const rule of affectedRules) {
+      if (typeof rule !== 'string') continue;
+      let entry = byRule.get(rule);
+      if (!entry) byRule.set(rule, (entry = { count: 0, causes: new Map() }));
+      entry.count++;
+      entry.causes.set(cause, (entry.causes.get(cause) ?? 0) + 1);
+    }
+  }
+  return byRule;
+}

@@ -1492,7 +1492,12 @@ export function classifyUnprovenQueryReceivers(
       // discriminant over the re-derived provenance, so a null-arg `not-handle`
       // root resolves to `not-handle` below.
       if (id.calleeType !== 'member') continue;
-      if (cand.handleSqlArg === null && !cand.isQueryBuilderShape) continue;
+      // SQL built by interpolation whose literal pieces read as SQL
+      // (`isSqlEvidence` over `… id = ?`) is evidence on its own, like a static
+      // SQL argument; a keyword inside prose (`Created ${path}`) is not.
+      const interpolatedSql = cand.interpolatedSqlText !== null
+        && isSqlEvidence(cand.interpolatedSqlText, sqlDialect ?? DEFAULT_SQL_DIALECT);
+      if (cand.handleSqlArg === null && !cand.isQueryBuilderShape && !interpolatedSql) continue;
       const verdict = reFoldHandleVerdict(id, env, file, verdictCache);
       if (!verdict || verdict.kind !== 'unproven') continue;
       // Fix 1 — admission requires evidence; the evidence test is on the SITE,
@@ -1509,7 +1514,7 @@ export function classifyUnprovenQueryReceivers(
       // root that does not reach a package (a local opaque type, an un-annotated
       // parameter/factory-return/field, or a relative in-repo re-export) — is
       // dropped as not-a-site.
-      if (cand.handleSqlArg === null || !isSqlEvidence(cand.handleSqlArg, sqlDialect ?? DEFAULT_SQL_DIALECT)) {
+      if (!interpolatedSql && (cand.handleSqlArg === null || !isSqlEvidence(cand.handleSqlArg, sqlDialect ?? DEFAULT_SQL_DIALECT))) {
         const rootBinding = id.root === null
           ? undefined
           : ((id.scope !== undefined ? bindingsByScope.get(id.root)?.get(id.scope) : undefined) ?? bindings.get(id.root));
