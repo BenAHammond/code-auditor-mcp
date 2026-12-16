@@ -39,3 +39,28 @@ type Engine struct { // want: struct-size
 	Part15 string
 	Part16 string
 }
+
+// Payload is a 17-field wire record with one small method: its size is the
+// API body's, set by the tags, not by the type's design.
+type Payload struct { // want-not: struct-size
+	F01 string `json:"f01"`
+	F02 string `json:"f02"`
+	F03 string `json:"f03"`
+	F04 string `json:"f04"`
+	F05 string `json:"f05"`
+	F06 string `json:"f06"`
+	F07 string `json:"f07"`
+	F08 string `json:"f08"`
+	F09 string `json:"f09"`
+	F10 string `json:"f10"`
+	F11 string `json:"f11"`
+	F12 string `json:"f12"`
+	F13 string `json:"f13"`
+	F14 string `json:"f14"`
+	F15 string `json:"f15"`
+	F16 string `json:"f16"`
+	F17 string `json:"f17"`
+}
+
+// Validate reports whether the payload names itself.
+func (p Payload) Validate() bool { return p.F01 != "" }

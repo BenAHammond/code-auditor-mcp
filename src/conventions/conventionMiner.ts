@@ -1073,7 +1073,67 @@ export interface MineCallRow {
   callee_name: string;
 }
 
-/** The pure usage-pair miner — byte-identical logic to `mineUsagePairs`, over rows. @param funcs The function rows. @param calls The caller→callee call rows. @param config The convention mining config. @returns The mined usage-pair conventions. */
+/** How many calls deep a companion call may sit and still count as made. */
+const COMPANION_DEPTH = 3;
+
+/**
+ * The calls each function makes for the purposes of a usage pair: its direct
+ * calls, plus those of the functions it calls that are declared in its own
+ * directory (a Go package spans files; a TS helper sits beside its caller), up
+ * to {@link COMPANION_DEPTH} levels down. A caller that hands the companion
+ * work to `finish(tx)`, which calls `Commit`, has made the pair. Mining
+ * (confidence) and the rule (the finding) both read these sets, so they agree.
+ *
+ * @param funcs - The functions, by id, name and file.
+ * @param direct - Each function's direct callee names, by id.
+ * @returns Each function's effective callee names, by id.
+ */
+export function companionCallSets(
+  funcs: ReadonlyArray<{ id: number; name: string; file_path: string }>,
+  direct: ReadonlyMap<number, ReadonlySet<string>>,
+): Map<number, Set<string>> {
+  const fileOf = new Map<number, string>();
+  const byDirName = new Map<string, number[]>();
+  const keyOf = (file: string, name: string): string => `${path.dirname(file)}\0${name.split('.').pop()}`;
+  for (const f of funcs) {
+    fileOf.set(f.id, f.file_path);
+    const key = keyOf(f.file_path, f.name);
+    const ids = byDirName.get(key);
+    if (ids) ids.push(f.id);
+    else byDirName.set(key, [f.id]);
+  }
+  let level = new Map<number, Set<string>>();
+  for (const [id, calls] of direct) level.set(id, new Set(calls));
+  for (let depth = 0; depth < COMPANION_DEPTH; depth++) {
+    const next = new Map<number, Set<string>>();
+    for (const [id, calls] of direct) {
+      const file = fileOf.get(id);
+      const out = new Set(calls);
+      if (file !== undefined) {
+        for (const callee of calls) {
+          for (const helper of byDirName.get(keyOf(file, callee)) ?? []) {
+            if (helper === id) continue;
+            for (const c of level.get(helper) ?? []) out.add(c);
+          }
+        }
+      }
+      next.set(id, out);
+    }
+    level = next;
+  }
+  return level;
+}
+
+/**
+ * The pure usage-pair miner over rows: a pair is mined when enough of an
+ * antecedent's direct callers also make the consequent call, directly or
+ * through a same-directory helper (see {@link companionCallSets}).
+ *
+ * @param funcs - The function rows.
+ * @param calls - The caller→callee call rows.
+ * @param config - The convention mining config.
+ * @returns The mined usage-pair conventions.
+ */
 export function mineUsagePairsFromFacts(
   funcs: UsagePairFuncRow[],
   calls: MineCallRow[],
@@ -1081,11 +1141,13 @@ export function mineUsagePairsFromFacts(
 ): Convention[] {
   const conventions: Convention[] = [];
 
-  const callSets = new Map<number, Set<string>>();
+  const directSets = new Map<number, Set<string>>();
   for (const cr of calls) {
-    if (!callSets.has(cr.caller_id)) callSets.set(cr.caller_id, new Set());
-    callSets.get(cr.caller_id)!.add(cr.callee_name);
+    if (!directSets.has(cr.caller_id)) directSets.set(cr.caller_id, new Set());
+    directSets.get(cr.caller_id)!.add(cr.callee_name);
   }
+  // A caller's antecedent call is direct; its companion may sit in a helper.
+  const callSets = companionCallSets(funcs, directSets);
 
   const projectSymbols = new Set<string>();
   for (const r of funcs) {

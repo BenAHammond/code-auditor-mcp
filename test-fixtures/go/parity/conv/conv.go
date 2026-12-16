@@ -97,3 +97,9 @@ func SaveSeat() error { // want: conventions/usage-pair
 	_, err := Begin()
 	return err
 }
+
+// SaveRoom begins and hands the commit to a helper in another file.
+func SaveRoom() error { // want-not: conventions/usage-pair
+	tx, _ := Begin()
+	return finish(tx)
+}

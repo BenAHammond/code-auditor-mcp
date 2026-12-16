@@ -293,10 +293,10 @@ export const RULE_REGISTRY: Record<string, Readonly<RuleRegistryEntry>> = {
   'struct-size': {
     input: ['files'],
     resolvable: false,
-    message: 'Struct has many fields.',
+    message: 'Struct has many fields of its own state.',
     docs: 'struct-size',
     thresholds: [],
-    thresholdRationale: 'Go analyzer: 10 flagged ordinary config/model structs; 15 fields is a god-struct. Hardcoded in the Go analyzer (not a TS config key).',
+    thresholdRationale: 'Go analyzer: 10 flagged ordinary config/model structs; 15 fields is a god-struct. Hardcoded in the Go analyzer (not a TS config key). Counts untagged fields only: a tagged field (json/db/yaml) is a serialized contract sized by its schema.',
     samples: {
       valid: [
         {
@@ -374,19 +374,20 @@ export const RULE_REGISTRY: Record<string, Readonly<RuleRegistryEntry>> = {
   'concurrency': {
     input: ['files'],
     resolvable: false,
-    message: 'Function launches a goroutine without synchronization.',
+    message: 'Goroutine writes a captured variable with nothing ordering the writes.',
     docs: 'concurrency',
     thresholds: [],
-    thresholdRationale: 'Go analyzer: unsynchronized-goroutine detection is structural (a `go` statement with no sync primitive/channel in the function), not a count. Hardcoded in the Go analyzer (not a TS config key).',
+    thresholdRationale: 'Structural, not a count: a `go func(){…}()` literal that writes a variable captured from the launching function, takes no lock and makes no atomic call, and is either launched in a loop or never waited for (no Wait, no channel operation). A fire-and-forget launch writes nothing shared and is not reported.',
     samples: {
       valid: [
         {
-          code: 'package main\n\nimport "sync"\n\nfunc safe() {\n\tvar wg sync.WaitGroup\n\twg.Add(1)\n\tgo func() {\n\t\tdefer wg.Done()\n\t}()\n\twg.Wait()\n}',
+          code: 'package main\n\nimport "sync"\n\nfunc sum(items []int) int {\n\tvar mu sync.Mutex\n\ttotal := 0\n\tfor _, v := range items {\n\t\tgo func() {\n\t\t\tmu.Lock()\n\t\t\ttotal += v\n\t\t\tmu.Unlock()\n\t\t}()\n\t}\n\treturn total\n}',
           nearMiss: true,
         },
+        { code: 'package main\n\nfunc fire() {\n\tgo background()\n}\n\nfunc background() {}' },
       ],
       invalid: [
-        { code: 'package main\n\nfunc fire() {\n\tgo background()\n}\n\nfunc background() {}' },
+        { code: 'package main\n\nfunc sum(items []int) int {\n\ttotal := 0\n\tfor _, v := range items {\n\t\tgo func() {\n\t\t\ttotal += v\n\t\t}()\n\t}\n\treturn total\n}' },
       ],
     },
   },

@@ -191,9 +191,14 @@ const SEPARATOR_ONLY = /^[^A-Za-z0-9]*$/;
  *  it. A filename or constant address is a *name*, not a duplicated value. */
 const DOTTED_NAME = /^\.?[A-Za-z0-9_$][A-Za-z0-9_$./:-]*$/;
 
+/** A URL route path (`/api/v1/items/{id}`, `/users/:id`, `/static/*`): the name
+ *  of a route, registered once per method (GET, PUT, DELETE) and repeated in
+ *  its tests and links — the same rationale as a relative module path. */
+const ROUTE_PATH = /^\/[A-Za-z0-9_\-./{}:*]*$/;
+
 /** True when a quoted literal is a *name*, not a duplicated value: a single
  *  identifier-like token (vocabulary), a relative module path, a CLI flag spec,
- *  a decorative separator, or a dotted filename/IP. */
+ *  a decorative separator, a dotted filename/IP, or a URL route path. */
 function isNameLiteral(value: string): boolean {
   return isNameText(value.replace(/^['"`]/, '').replace(/['"`]$/, ''));
 }
@@ -204,7 +209,8 @@ function isNameText(inner: string): boolean {
     || RELATIVE_MODULE.test(inner)
     || CLI_OPTION.test(inner)
     || SEPARATOR_ONLY.test(inner)
-    || DOTTED_NAME.test(inner);
+    || DOTTED_NAME.test(inner)
+    || ROUTE_PATH.test(inner);
 }
 
 /** Re-homes `checkDuplicateStrings`, grouping per `(file, value)`. */
@@ -618,6 +624,7 @@ function detectExpressionSimilarities(fragments: CodeBlockFragment[], cfg: DryBl
     for (let i = 0; i < j; i++) {
       if (deduped[i].fragmentKind !== deduped[j].fragmentKind) continue;
       if (deduped[i].target !== deduped[j].target) continue;
+      if (deduped[i].literalType !== deduped[j].literalType) continue;
       const shared = longestCommonSubsequence(deduped[i].names, deduped[j].names);
       if (shared.length < min) continue;
       findings.push(buildSimilarityViolation(deduped[j], deduped[i], shared));

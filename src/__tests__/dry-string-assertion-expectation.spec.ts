@@ -138,16 +138,16 @@ describe('criterion 2 — a repeated test literal that is not an asserted expect
 
   it('only the assertion occurrences drop: three setup uses + one assertion still report three', async () => {
     const got = await findings('f.spec.ts', `
-      const one = make('/settings/profile');
-      const two = make('/settings/profile');
-      const three = make('/settings/profile');
-      expect(route).toBe('/settings/profile');
+      const one = make('the settings profile');
+      const two = make('the settings profile');
+      const three = make('the settings profile');
+      expect(route).toBe('the settings profile');
     `);
-    expect(got).toEqual(["2:'/settings/profile'"]);
+    expect(got).toEqual(["2:'the settings profile'"]);
     expect(await findings('f.spec.ts', `
-      const one = make('/settings/profile');
-      const two = make('/settings/profile');
-      expect(route).toBe('/settings/profile');
+      const one = make('the settings profile');
+      const two = make('the settings profile');
+      expect(route).toBe('the settings profile');
     `)).toEqual([]);
   });
 

@@ -246,7 +246,7 @@ function objectFieldNames(node: ASTNode, getText: (n: ASTNode) => string): strin
  * `var cfg = Config{…}` — as its target and its `literal_value` body (whose
  * `keyed_element`s are the field names). Null for anything else.
  */
-function goAssignedStructLiteral(node: ASTNode): { target: ASTNode; body: ASTNode } | null {
+function goAssignedStructLiteral(node: ASTNode): { target: ASTNode; body: ASTNode; type?: ASTNode } | null {
   if (node.type !== 'short_var_declaration' && node.type !== 'assignment_statement' && node.type !== 'var_spec') {
     return null;
   }
@@ -261,7 +261,26 @@ function goAssignedStructLiteral(node: ASTNode): { target: ASTNode; body: ASTNod
   if (value?.type === 'unary_expression') value = value.children?.[value.children.length - 1];
   if (value?.type !== 'composite_literal') return null;
   const body = value.children?.find((c) => c.type === 'literal_value');
-  return body ? { target, body } : null;
+  if (!body) return null;
+  const type = value.children?.[0];
+  return { target, body, type: type && GO_NAMED_TYPES.has(type.type) ? type : undefined };
+}
+
+/** tree-sitter-go type nodes that name a declared type (not `map[K]V` or an
+ *  anonymous `struct{…}`, whose fields are spelled out at the literal). */
+const GO_NAMED_TYPES = new Set(['type_identifier', 'qualified_type', 'generic_type']);
+
+/** A Go literal body's `Field=value` pairs, in source order. */
+function goKeyedPairs(body: ASTNode, getText: (n: ASTNode) => string): string[] {
+  const pairs: string[] = [];
+  for (const child of body.children ?? []) {
+    if (child.type !== 'keyed_element') continue;
+    const key = child.children?.[0];
+    const value = child.children?.[child.children.length - 1];
+    if (!key || !value || value === key) continue;
+    pairs.push(`${getText(key).trim()}=${getText(value).replace(/\s+/g, ' ').trim()}`);
+  }
+  return pairs;
 }
 
 /** The name a call chain starts from (`log` in `log.Ctx(ctx).Error()`), or
@@ -324,8 +343,8 @@ function extractFragments(ctx: BlockContext): CodeBlockFact[] {
   const getText = (node: ASTNode): string => ctx.adapter.getNodeText(node, ctx.sourceCode);
   let libraries: ReadonlySet<string> | undefined;
 
-  const collectObject = (node: ASTNode, target: string): void => {
-    const names = objectFieldNames(node, getText);
+  const collectObject = (node: ASTNode, target: string, literalType?: ASTNode): void => {
+    const names = literalType ? goKeyedPairs(node, getText) : objectFieldNames(node, getText);
     fragments.push({
       kind: 'fragment',
       file: ctx.ast.filePath,
@@ -334,6 +353,7 @@ function extractFragments(ctx: BlockContext): CodeBlockFact[] {
       fragmentKind: 'object',
       target,
       names,
+      ...(literalType ? { literalType: getText(literalType).trim() } : {}),
       text: getText(node),
     });
   };
@@ -341,7 +361,7 @@ function extractFragments(ctx: BlockContext): CodeBlockFact[] {
   walkAST(ctx.ast.root, (node) => {
     const goTarget = goAssignedStructLiteral(node);
     if (goTarget) {
-      collectObject(goTarget.body, getText(goTarget.target));
+      collectObject(goTarget.body, getText(goTarget.target), goTarget.type);
       return;
     }
     if (node.type === 'variable_declarator') {

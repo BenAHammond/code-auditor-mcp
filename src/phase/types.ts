@@ -1515,8 +1515,13 @@ export type CodeBlockFragment = {
   fragmentKind: 'object' | 'chain';
   /** Object literals only: the assignment/declaration target (chains leave it undefined). */
   target?: string;
-  /** Field names (object) or method names (chain), in source order. */
+  /** Field names (object) or method names (chain), in source order. A Go
+   *  literal of a named type carries `Field=value` pairs instead: its field
+   *  list is the type's, so only repeated values are duplication. */
   names: string[];
+  /** Go literals of a named type only: the type (`Config`, `pkg.Opts`).
+   *  Literals of different types are never compared. */
+  literalType?: string;
   /** Chains only: the chain starts at a name the file imports from a package
    *  (`log.Ctx(ctx).Error()…`, `z.string().min()`), so its methods are that
    *  library's API being used, not logic this codebase wrote twice. */
@@ -1662,7 +1667,12 @@ export type UnprovenModule = {
  * extracts named `*ast.TypeSpec` declarations).
  */
 export type TypeDeclarationsFact =
-  | { kind: 'struct'; file: string; name: string; line: number; fieldCount: number }
+  | {
+      kind: 'struct'; file: string; name: string; line: number; fieldCount: number;
+      /** Fields carrying a struct tag (`json:"id"`, `db:"id"`): part of a
+       *  serialized contract whose shape the struct does not choose. */
+      taggedFieldCount: number;
+    }
   | { kind: 'interface'; file: string; name: string; line: number; methodCount: number }
   /** A method declaration, keyed to its receiver's type name: a type's methods
    *  can sit in any file of its package, so per-type method facts are read by
@@ -1766,8 +1776,8 @@ export type ErrorBindingsFact = {
  * projection of the Go binary's `analyzeConcurrency` — whether the body has a
  * `go` statement and whether it carries any synchronization signal (a
  * sync.Add/Done/Wait/Lock/Unlock/RLock/RUnlock selector call, or a channel
- * send/receive). The `concurrency` rule re-applies the `hasGo && !hasSync`
- * verdict. `line` is the `func` keyword's 1-based line; test functions are
+ * send/receive), plus the goroutine literals' unordered writes to captured
+ * variables, which are the `concurrency` rule's verdict. `line` is the `func` keyword's 1-based line; test functions are
  * excluded.
  */
 export type ConcurrencyPrimitivesFact = {
@@ -1778,6 +1788,9 @@ export type ConcurrencyPrimitivesFact = {
   hasGo: boolean;
   /** Any sync primitive or channel send/receive in the body. */
   hasSync: boolean;
+  /** Writes a goroutine literal makes to a captured variable with nothing
+   *  ordering them (see `goGoroutineRaces.ts`); the `concurrency` verdict. */
+  races: { name: string; line: number }[];
 };
 
 /**

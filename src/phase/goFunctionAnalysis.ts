@@ -32,6 +32,7 @@ import type {
   ChannelOperationsFact,
 } from './types.js';
 import { listedArguments } from '../languages/callArguments.js';
+import { goroutineRaces } from './goGoroutineRaces.js';
 
 /** Non-comma children of an `expression_list` / `argument_list` node. */
 function listElements(list: ASTNode | undefined): ASTNode[] {
@@ -253,7 +254,8 @@ export function extractConcurrencyPrimitives(file: AstFile): ConcurrencyPrimitiv
         if (field && SYNC_METHOD_NAMES.has(getNodeText(field, file.source))) hasSync = true;
       }
     });
-    out.push({ file: file.file, name, line: node.location.start.line, hasGo, hasSync });
+    const races = hasGo ? goroutineRaces(node, block, file.source) : [];
+    out.push({ file: file.file, name, line: node.location.start.line, hasGo, hasSync, races });
   });
   return out;
 }

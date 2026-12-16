@@ -10,6 +10,7 @@
  *   - a struct's `fieldCount` — the *expanded* field-name count, matching the
  *     Go binary's `len(structType.Fields.List)` expansion: `A, B, C int` is
  *     three `field_identifier`s (three fields), an embedded `Embedded` is one;
+ *     `taggedFieldCount` is how many of those carry a struct tag;
  *   - an interface's `methodCount` — its direct `method_elem` children only,
  *     matching the Go binary's `len(method.Names) > 0 && FuncType` filter:
  *     an embedded `type_elem` (`io.Reader`) is not a method.
@@ -28,16 +29,21 @@ import type { ASTNode } from '../languages/types.js';
 import { walkAST, getNodeText } from '../languages/adapterBridge.js';
 
 /** The expanded field count of a `struct_type` node (see the module header). */
-function structFieldCount(structType: ASTNode): number {
+function structFieldCounts(structType: ASTNode): { fieldCount: number; taggedFieldCount: number } {
   const list = (structType.children ?? []).find((c) => c.type === 'field_declaration_list');
-  if (!list) return 0;
-  let count = 0;
+  if (!list) return { fieldCount: 0, taggedFieldCount: 0 };
+  let fieldCount = 0;
+  let taggedFieldCount = 0;
   for (const decl of list.children ?? []) {
     if (decl.type !== 'field_declaration') continue;
     const names = (decl.children ?? []).filter((c) => c.type === 'field_identifier');
-    count += names.length > 0 ? names.length : 1;
+    const n = names.length > 0 ? names.length : 1;
+    fieldCount += n;
+    if ((decl.children ?? []).some((c) => c.type === 'raw_string_literal' || c.type === 'interpreted_string_literal')) {
+      taggedFieldCount += n;
+    }
   }
-  return count;
+  return { fieldCount, taggedFieldCount };
 }
 
 /** The method count of an `interface_type` node: direct `method_elem`s only. */
@@ -85,7 +91,7 @@ export function extractTypeDeclarations(file: AstFile): TypeDeclarationsFact[] {
     const line = name.location.start.line;
     const text = getNodeText(name, file.source);
     if (type.type === 'struct_type') {
-      out.push({ kind: 'struct', file: file.file, name: text, line, fieldCount: structFieldCount(type) });
+      out.push({ kind: 'struct', file: file.file, name: text, line, ...structFieldCounts(type) });
     } else {
       out.push({ kind: 'interface', file: file.file, name: text, line, methodCount: interfaceMethodCount(type) });
     }

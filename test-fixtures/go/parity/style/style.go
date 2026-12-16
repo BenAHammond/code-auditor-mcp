@@ -30,8 +30,8 @@ func Remove(path string) error { // want-not: error-handling
 	return errors.Join(os.Remove(path))
 }
 
-// Fire starts a goroutine with nothing to wait for it or guard it.
-func Fire(path string) { // want: concurrency
+// Fire starts a goroutine and forgets it: it shares nothing, so nothing races.
+func Fire(path string) { // want-not: concurrency
 	go os.Remove(path)
 }
 

@@ -25,7 +25,7 @@ const EXPECTED: ReadonlyArray<readonly [rule: string, file: string, names: strin
   ['parameter-count', 'solid/solid.go', '"ManyParams" has 7 parameters'],
   ['interface-size', 'solid/solid.go', '"Everything" has 26 members'],
   ['solid/class-size', 'solid/solid.go', '"Service" has 21 methods'],
-  ['struct-size', 'solid/more.go', '"Wide" has 16 fields'],
+  ['struct-size', 'solid/more.go', '"Wide" has 16 untagged fields'],
   ['switch-size', 'solid/more.go', 'Switch statement has many case clauses'],
   ['liskov-substitution', 'solid/more.go', '"MustGet" calls panic()'],
   ['function-size', 'solid/more.go', '"Kitchen" has many parameters'],

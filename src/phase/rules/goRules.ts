@@ -13,8 +13,8 @@
  *     (`alias === '.'`, one finding per dot import);
  *   - `error-handling` reads `error-bindings` and re-runs `functionDropsError`
  *     (an `err` binding whose next use is a reassignment, not a check);
- *   - `concurrency` reads `concurrency-primitives` and re-runs
- *     `analyzeConcurrency` (`hasGo && !hasSync`);
+ *   - `concurrency` reads `concurrency-primitives` and reports each
+ *     goroutine literal's unordered write to a captured variable;
  *   - `channel-deadlock` reads `channel-operations` and re-runs
  *     `deadlockChannel` (no `go` and an unbuffered channel with >= 2 ops).
  *
@@ -247,13 +247,16 @@ const concurrency: RuleDefinition<ConcurrencyNeeds> = {
   samples: META['concurrency'].samples,
   analyze(ctx): Finding[] {
     const out: Finding[] = [];
+    // A goroutine is a race when it writes a variable it captured with
+    // nothing ordering the writes; a fire-and-forget launch is not one.
     for (const fn of ctx.facts['concurrency-primitives']) {
-      if (!fn.hasGo || fn.hasSync) continue;
-      out.push(finding(
-        'concurrency', 'severe',
-        'Function launches a goroutine without synchronization',
-        fn.file, fn.line, fn.name,
-      ));
+      for (const race of fn.races ?? []) {
+        out.push(finding(
+          'concurrency', 'severe',
+          `Goroutine writes captured variable "${race.name}" without a lock, atomic, or wait ordering the writes`,
+          fn.file, race.line, fn.name,
+        ));
+      }
     }
     return out;
   },

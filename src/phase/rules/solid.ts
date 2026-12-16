@@ -542,13 +542,16 @@ const structSize: RuleDefinition<typeof STRUCT_SIZE_NEEDS> = {
     }
     for (const decl of ctx.facts['type-declarations']) {
       if (decl.kind !== 'struct') continue;
-      // The Go binary's hardcoded threshold (15 fields). Column 0 matches the
-      // Go binary, which never sets it.
-      if (decl.fieldCount <= 15) continue;
+      // The Go binary's hardcoded threshold (15 fields), over the struct's own
+      // state: a tagged field is a serialized contract's (a JSON body, a row, a
+      // config file), sized by that schema, not by the type's design. Column 0
+      // matches the Go binary, which never sets it.
+      const stateFields = decl.fieldCount - decl.taggedFieldCount;
+      if (stateFields <= 15) continue;
       if (!withMethods.has(`${path.dirname(decl.file)}\0${decl.name}`)) continue;
       out.push(finding({
         ruleId: 'struct-size', severity: 'high',
-        message: `Struct "${decl.name}" has ${decl.fieldCount} fields, exceeding the maximum of 15. Consider splitting this struct into smaller, more focused structs.`,
+        message: `Struct "${decl.name}" has ${stateFields} untagged fields, exceeding the maximum of 15. Consider splitting this struct into smaller, more focused structs.`,
         file: decl.file, line: decl.line, column: 0, symbol: decl.name,
       }));
     }
