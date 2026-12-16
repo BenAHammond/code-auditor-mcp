@@ -377,6 +377,21 @@ export function isGoValueFree(node: GoSyntaxNode): boolean {
   return valueFree(node, { seen: new Set(), sqlQuoting: false });
 }
 
+/**
+ * The sibling-file names a non-SQL expression (a program name, a shell
+ * script) is value-free given — {@link goSqlPackageNames} without SQL quoting
+ * calls, for the package to settle.
+ *
+ * @param node The expression to judge.
+ * @returns The names (non-empty), or null when unsafe for another reason or
+ *   already safe without them.
+ */
+export function goValueFreePackageNames(node: GoSyntaxNode): string[] | null {
+  const pending = new Set<string>();
+  if (!valueFree(node, { seen: new Set(), sqlQuoting: false, pending })) return null;
+  return pending.size > 0 ? [...pending].sort() : null;
+}
+
 /** How {@link valueFree} judges: the cycle guard; whether SQL quoting calls
  *  count as safe; and, when collecting, the names left to a sibling file. */
 interface ValueFreeScope {

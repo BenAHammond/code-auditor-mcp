@@ -35,7 +35,7 @@ import { conventionsRules, conventionsExportShapeRules, conventionsImportFormRul
 import { dryRules } from './rules/dry.js';
 import { securityRules } from './rules/security.js';
 import { secretsRules } from './rules/secrets.js';
-import { securityDefectRules } from './rules/securityDefects.js';
+import { commandInjectionRules, securityDefectRules } from './rules/securityDefects.js';
 import { querySiteRules } from './rules/querySites.js';
 import { reactRules } from './rules/react.js';
 import { fileDocumentationRules } from './rules/fileDocumentation.js';
@@ -1144,7 +1144,9 @@ export async function analyzeSecurityDefects(
   candidates: SecurityCandidate[],
   thresholds: ThresholdValues = {},
 ): Promise<Finding[]> {
-  return analyzeWithRules(securityDefectRules, { 'security-candidates': candidates }, ['typescript', 'tsx', 'javascript'], thresholds);
+  // TypeScript only: no Go package surface to settle a command against.
+  const facts = { 'security-candidates': candidates, 'go-package-bindings': [] };
+  return analyzeWithRules([...commandInjectionRules, ...securityDefectRules], facts, ['typescript', 'tsx', 'javascript'], thresholds);
 }
 
 /** The security-candidates slice: parse → security-candidates → defect rules → findings. */

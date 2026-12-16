@@ -27,7 +27,7 @@ import { conventionsRules, conventionsExportShapeRules, conventionsImportFormRul
 import { dryRules } from './dry.js';
 import { securityRules } from './security.js';
 import { secretsRules } from './secrets.js';
-import { securityDefectRules } from './securityDefects.js';
+import { commandInjectionRules, securityDefectRules } from './securityDefects.js';
 import { querySiteRules } from './querySites.js';
 import { reactRules } from './react.js';
 import { fileDocumentationRules } from './fileDocumentation.js';
@@ -92,6 +92,7 @@ export const MIGRATED_RULES = [
   ...dryRules,
   ...securityRules,
   ...secretsRules,
+  ...commandInjectionRules,
   ...securityDefectRules,
   ...querySiteRules,
   ...reactRules,

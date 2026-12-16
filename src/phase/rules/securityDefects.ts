@@ -30,6 +30,7 @@
 import { declareNeeds } from '../languageCoverage.js';
 import type { RuleDefinition, Finding, SecurityCandidate } from '../types.js';
 import { RULE_REGISTRY } from '../../analyzers/ruleRegistry.js';
+import { goPackageSurfaceByDir, settledBySiblingConstants } from '../goPackageBindings.js';
 
 const META_INJ = RULE_REGISTRY['command-injection-risk'];
 const META_REQ = RULE_REGISTRY['dynamic-require-of-project-path'];
@@ -40,6 +41,13 @@ const META_HTML = RULE_REGISTRY['unescaped-html-interpolation'];
 const SECURITY_DEFECT_NEEDS = declareNeeds({
   typescript: { reads: ['security-candidates'] },
   go: { reads: ['security-candidates'] },
+  lua: { unsupported: true },
+});
+/** Command injection also reads Go's package surface: a program name a
+ *  sibling file proves value-free settles there. */
+const COMMAND_INJECTION_NEEDS = declareNeeds({
+  typescript: { reads: ['security-candidates'] },
+  go: { reads: ['security-candidates', 'go-package-bindings'] },
   lua: { unsupported: true },
 });
 /** require()/import() of a computed path is ECMAScript module syntax. */
@@ -168,17 +176,20 @@ const UNESCAPED_HTML: SecurityDefectSpec<'unescaped-html'> = {
   resolutionSymbols: (c) => [c.prop],
 };
 
-const commandInjectionRisk: RuleDefinition<typeof SECURITY_DEFECT_NEEDS> = {
+const commandInjectionRisk: RuleDefinition<typeof COMMAND_INJECTION_NEEDS> = {
   id: 'command-injection-risk',
   analyzer: 'security',
-  needs: SECURITY_DEFECT_NEEDS,
+  needs: COMMAND_INJECTION_NEEDS,
   severity: 'critical',
   message: META_INJ.message,
   docs: META_INJ.docs,
   thresholds: META_INJ.thresholds,
   samples: META_INJ.samples,
   analyze(ctx): Finding[] {
-    return detectSecurityDefect(ctx.facts['security-candidates'], COMMAND_INJECTION);
+    const surfaceByDir = goPackageSurfaceByDir(ctx.facts['go-package-bindings']);
+    const unsettled = ctx.facts['security-candidates'].filter((c) =>
+      c.kind !== 'command-injection' || !settledBySiblingConstants(c.file, c.siblingConstants ?? [], surfaceByDir));
+    return detectSecurityDefect(unsettled, COMMAND_INJECTION);
   },
 };
 
@@ -210,9 +221,13 @@ const unescapedHtmlInterpolation: RuleDefinition<typeof SECURITY_DEFECT_NEEDS> =
   },
 };
 
-/** The three single-file security rules this slice migrates, in registry order. */
-export const securityDefectRules: readonly RuleDefinition<SecurityDefectNeeds>[] = [
+/** Command injection, which also reads Go's package surface. */
+export const commandInjectionRules: readonly RuleDefinition<typeof COMMAND_INJECTION_NEEDS>[] = [
   commandInjectionRisk,
+];
+
+/** The other two single-file security rules, in registry order. */
+export const securityDefectRules: readonly RuleDefinition<SecurityDefectNeeds>[] = [
   dynamicRequireOfProjectPath,
   unescapedHtmlInterpolation,
 ];

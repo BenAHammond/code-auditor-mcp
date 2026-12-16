@@ -680,6 +680,10 @@ export type SecurityCandidate =
       file: string;
       line: number;
       column: number;
+      /** Go: the command is value-free given these sibling-file names
+       *  (constants, results, parameters every call fills with constants);
+       *  the rule settles them against the package. */
+      siblingConstants?: string[];
     }
   | {
       /** A `require()`/`import()`/`createRequire(...)()` whose specifier is

@@ -23,7 +23,7 @@ import type { AstFile, SecurityCandidate } from './types.js';
 import { walkAST, getNodeText, getFieldNode } from '../languages/adapterBridge.js';
 import type { AST, ASTNode } from '../languages/types.js';
 import { getRawNode } from '../languages/tree-sitter/rawNode.js';
-import { isGoValueFree, type GoSyntaxNode } from '../languages/go/goSqlSafety.js';
+import { isGoValueFree, goValueFreePackageNames, type GoSyntaxNode } from '../languages/go/goSqlSafety.js';
 import { listedArguments } from '../languages/callArguments.js';
 
 /** Child-process entry points whose first argument is the command string. */
@@ -536,15 +536,18 @@ function extractGoSecurityCandidates(file: AstFile): SecurityCandidate[] {
       if (args.length === 0) return;
       // A program or script is safe when it is proven to carry no caller value:
       // a literal, or a constant/variable assigned only literals (`gitBin`).
-      const valueFree = (a: ASTNode): boolean => isGoValueFree(getRawNode(a) as unknown as GoSyntaxNode);
+      // A value-free-given-siblings command is emitted with those names for
+      // the rule to settle across the package.
+      const raw = (a: ASTNode): GoSyntaxNode => getRawNode(a) as unknown as GoSyntaxNode;
       const program = goLiteralValue(args[0], file);
-      let unsafe = program === null && !valueFree(args[0]);
+      let judged: ASTNode | undefined = program === null ? args[0] : undefined;
       if (program !== null && GO_SHELLS.has(program)) {
         const flag = args.findIndex((a, i) => i > 0 && GO_SHELL_SCRIPT_FLAG.test(goLiteralValue(a, file) ?? ''));
-        const script = flag > 0 ? args[flag + 1] : undefined;
-        unsafe = script !== undefined && !valueFree(script);
+        judged = flag > 0 ? args[flag + 1] : undefined;
       }
-      if (unsafe) out.push({ kind: 'command-injection', fnName, ...at });
+      if (judged === undefined || isGoValueFree(raw(judged))) return;
+      const siblingConstants = goValueFreePackageNames(raw(judged)) ?? undefined;
+      out.push({ kind: 'command-injection', fnName, ...at, ...(siblingConstants ? { siblingConstants } : {}) });
       return;
     }
 
