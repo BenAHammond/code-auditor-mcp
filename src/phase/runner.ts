@@ -477,6 +477,8 @@ export async function buildDynamicSql(files: readonly InputFile[]): Promise<Dyna
  *
  * @param facts - The assembled `dynamic-sql` fact to analyze.
  * @param thresholds - The dynamic-sql rule thresholds (defaults to `{}`).
+ * @param goPackageBindings - Go package-scope declarations, which settle SQL
+ *   built from a sibling file's constant (defaults to none).
  * @returns The dynamic-sql-construction rule's findings over the fact.
  */
 export async function analyzeDynamicSql(
@@ -492,8 +494,14 @@ export async function analyzeDynamicSql(
   );
 }
 
-/** The dynamic-sql slice: parse → dynamic-sql (+ Go package bindings, which
- *  settle SQL built from a sibling file's constant) → dynamic-sql-construction. */
+/**
+ * The dynamic-sql slice: parse → dynamic-sql (+ Go package bindings, which
+ * settle SQL built from a sibling file's constant) → dynamic-sql-construction.
+ *
+ * @param files - The input files to parse and process.
+ * @param thresholds - The dynamic-sql rule thresholds.
+ * @returns The dynamic-sql-construction rule's findings.
+ */
 export async function runDynamicSqlSlice(files: readonly InputFile[], thresholds?: ThresholdValues): Promise<Finding[]> {
   const [facts, goBindings] = await Promise.all([
     buildDynamicSql(files),

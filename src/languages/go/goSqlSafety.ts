@@ -179,7 +179,14 @@ function resolveName(scope: GoSyntaxNode, name: string, packageLevel: boolean): 
   return declared ? values : 'undeclared';
 }
 
-/** `name` itself, or an element of it (`name[i]`), as an assignment target. */
+/**
+ * Does this assignment target store into `name`: `name` itself, or an element
+ * of it (`name[i]`)?
+ *
+ * @param target One left-hand operand of an assignment.
+ * @param name The variable being resolved.
+ * @returns True when the assignment writes `name` or one of its elements.
+ */
 function storesInto(target: GoSyntaxNode, name: string): boolean {
   const t = unparen(target);
   if (t.type === 'identifier') return t.text === name;

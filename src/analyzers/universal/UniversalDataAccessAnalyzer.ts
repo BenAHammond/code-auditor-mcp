@@ -2089,8 +2089,15 @@ interface QuerySecurity {
   siblingConstants?: readonly string[];
 }
 
-/** The union of sibling-file names every unresolved part is safe given, or
- *  `[]` when some part is unsafe regardless (or the adapter cannot say). */
+/**
+ * The union of sibling-file names every unresolved part is safe given, or
+ * `[]` when some part is unsafe regardless (or the adapter cannot say).
+ *
+ * @param unresolved The dynamic parts not proven safe within the file.
+ * @param ast The file's parsed AST.
+ * @param scan The data-access scan context (adapter, source).
+ * @returns The names to check against the package's constants, sorted.
+ */
 function siblingConstantsClearing(
   unresolved: readonly DynamicPart[],
   ast: AST,
