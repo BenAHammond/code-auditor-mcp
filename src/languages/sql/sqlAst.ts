@@ -687,6 +687,28 @@ export function normalizeConstraintTiming(sql: string): string {
   return outsideStringLiterals(sql, (text) => text.replace(CONSTRAINT_TIMING, ''));
 }
 
+/** A type name after `::`: a known multi-word type, or a (schema-qualified)
+ *  identifier, with an optional `(n[, m])` modifier and any `[]` suffixes. */
+const CAST_TYPE = String.raw`(?:double\s+precision|character\s+varying|bit\s+varying|time(?:stamp)?\s+with(?:out)?\s+time\s+zone|[A-Za-z_][\w$]*(?:\.[A-Za-z_][\w$]*)?)(?:\s*\(\s*\d+(?:\s*,\s*\d+)?\s*\))?(?:\s*\[\s*\d*\s*\])*`;
+
+/** A bind placeholder (`$1`, `?`, `?1`) followed by one or more `::type` casts. */
+const PLACEHOLDER_CAST = new RegExp(String.raw`(\$\d+|\?\d*)((?:\s*::\s*${CAST_TYPE})+)`, 'gi');
+
+/**
+ * Drop `::type` casts on bind placeholders (`$1::uuid[]` → `$1`), which the
+ * PostgreSQL grammar rejects wherever an expression is expected (`a = $1::uuid`,
+ * `ANY($1::text[])`, `unnest($2::bigint[])`). The type a caller's value is cast
+ * to says nothing about which tables or columns a statement touches, so removing
+ * it loses no fact the analyzers read. Casts on columns and literals are left to
+ * the grammar, which accepts them.
+ *
+ * @param sql The SQL text to rewrite (comments already stripped).
+ * @returns The SQL with each placeholder's casts removed.
+ */
+export function normalizePlaceholderCasts(sql: string): string {
+  return outsideStringLiterals(sql, (text) => text.replace(PLACEHOLDER_CAST, '$1'));
+}
+
 function applyDeclaredNormalizations(trimmed: string, dialect: Dialect): string {
   // Strip comments first. Every normalizer below tracks quoted strings to avoid
   // rewriting inside them, but none of them models `--` / `/* … */` comments. An
@@ -696,7 +718,7 @@ function applyDeclaredNormalizations(trimmed: string, dialect: Dialect): string 
   // inert, so dropping them before the quote-tracking rewrites is lossless and
   // keeps the normalizers' quote state honest.
   const uncommented = stripComments(trimmed);
-  const positional = normalizePositionalParams(uncommented);
+  const positional = normalizePositionalParams(normalizePlaceholderCasts(uncommented));
   const templated = normalizeTemplateSubstitutions(positional);
   const limited = normalizeLimitOffsetPlaceholders(templated);
   const bound = renderBarePlaceholders(limited, dialect);
@@ -1519,9 +1541,12 @@ function collectFromEntry(entry: unknown, refs: RelationRef[]): void {
  * @returns The lowercased CTE names. */
 export function cteNames(ast: AST): Set<string> {
   const names = new Set<string>();
-  if (ast.type !== 'select' || !Array.isArray(ast.with)) return names;
-  for (const cte of ast.with) {
-    const value = cte?.name?.value;
+  // Any statement can carry WITH (PostgreSQL: `WITH landed AS (UPDATE … RETURNING …)
+  // UPDATE … FROM landed`), not only a SELECT.
+  const ctes = (ast as { with?: unknown }).with;
+  if (!Array.isArray(ctes)) return names;
+  for (const cte of ctes) {
+    const value = (cte as { name?: { value?: unknown } } | undefined)?.name?.value;
     if (typeof value === 'string' && value.length > 0) names.add(value.toLowerCase());
   }
   return names;
@@ -1626,12 +1651,7 @@ function pushTypedRelation(out: TypedRelation[], entry: unknown, type: SchemaRef
 /** Collect CTE names across a statement and its nested statements into `names`
  *  (lowercased). */
 function collectCteNamesRecursive(node: AST, names: Set<string>): void {
-  if (node.type === 'select' && Array.isArray(node.with)) {
-    for (const cte of node.with) {
-      const value = (cte as { name?: { value?: unknown } } | undefined)?.name?.value;
-      if (typeof value === 'string' && value.length > 0) names.add(value.toLowerCase());
-    }
-  }
+  for (const name of cteNames(node)) names.add(name);
   for (const nested of nestedStatements(node)) collectCteNamesRecursive(nested, names);
 }
 

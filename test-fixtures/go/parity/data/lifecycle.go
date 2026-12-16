@@ -81,3 +81,14 @@ func (r *Repo) Tags(orgID string, limit int) error {
 	_, err := r.db.Query(fmt.Sprintf("SELECT %s FROM tags WHERE org_id = $1 LIMIT %d", noteCols, limit), orgID)
 	return err
 }
+
+// AddTrial records a trial.
+func (r *Repo) AddTrial(orgID, key string, v int64) error {
+	_, err := r.db.Exec("INSERT INTO trials (org_id, k, v) VALUES ($1, $2, $3)", orgID, key, v) // want-not: written-never-read
+	return err
+}
+
+// MatchingTrials reads trials joined against caller-supplied pairs.
+func (r *Repo) MatchingTrials(orgID string, keys []string, vals []int64) (*sql.Rows, error) {
+	return r.db.Query("SELECT t.k FROM trials t JOIN unnest($2::text[], $3::bigint[]) AS wanted(k, v) ON t.k = wanted.k AND t.v = wanted.v WHERE t.org_id = $1::uuid", orgID, keys, vals)
+}

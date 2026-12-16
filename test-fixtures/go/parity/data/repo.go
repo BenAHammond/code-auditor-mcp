@@ -295,3 +295,19 @@ func (r *Repo) ProjectKeys(orgID string) (*sql.Rows, error) {
 func (r *Repo) LeakyProjectKeys(orgID string) (*sql.Rows, error) {
 	return r.db.Query("SELECT key FROM (SELECT name AS key FROM projects WHERE org_id = $1 UNION SELECT slug FROM projects WHERE archived) keys", orgID) // want: missing-org-filter
 }
+
+// ProjectsByIDs reads projects by caller-supplied ids, across every organization.
+func (r *Repo) ProjectsByIDs(ids []string) (*sql.Rows, error) {
+	return r.db.Query("SELECT name FROM projects WHERE id = ANY($1::uuid[])", ids) // want: missing-org-filter
+}
+
+// OrgProjectsByIDs reads the organization's projects by id.
+func (r *Repo) OrgProjectsByIDs(orgID string, ids []string) (*sql.Rows, error) {
+	return r.db.Query("SELECT name FROM projects WHERE org_id = $1::uuid AND id = ANY($2::uuid[])", orgID, ids) // want-not: missing-org-filter, unfiltered-query
+}
+
+// LandOutbox marks rows landed, then settles older failed rows of the same cases.
+func (r *Repo) LandOutbox(orgID string, ids []string) error {
+	_, err := r.db.Exec("WITH landed AS (UPDATE outbox SET state = 'landed' WHERE org_id = $1 AND id = ANY($2::uuid[]) RETURNING case_id) UPDATE outbox o SET state = 'settled' FROM (SELECT case_id FROM landed GROUP BY case_id) l WHERE o.org_id = $1 AND o.case_id = l.case_id", orgID, ids) // want-not: unknown-table
+	return err
+}

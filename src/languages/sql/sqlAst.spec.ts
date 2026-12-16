@@ -50,7 +50,7 @@ function program(text: string): ReturnType<typeof parseSqlProgram> {
 }
 
 import { extractDdlTableColumns, extractDdlForeignKeys, parseMigrationOps } from '../../analyzers/universal/schema/migrations.js';
-import { normalizeImplicitReferences, normalizeConstraintTiming } from './sqlAst.js';
+import { normalizeImplicitReferences, normalizeConstraintTiming, normalizePlaceholderCasts } from './sqlAst.js';
 describe('parseSql — dialect and the parse-or-nothing contract', () => {
   it('parses a select statement', () => {
     const r = sql('SELECT * FROM users WHERE id = ?');
@@ -896,5 +896,19 @@ describe('a SELECT that reads only through nested statements', () => {
     expect(limited('SELECT EXISTS(SELECT 1 FROM t WHERE id = ?)')).toBe(true);
     expect(limited('SELECT k FROM (SELECT a AS k FROM t WHERE id = ? UNION SELECT b FROM u) x')).toBe(false);
     expect(limited('SELECT EXISTS(SELECT 1 FROM t)')).toBe(false);
+  });
+});
+
+describe('normalizePlaceholderCasts — a cast on a bind placeholder', () => {
+  it('drops the cast, chained and multi-word ones included, so the statement parses', () => {
+    expect(normalizePlaceholderCasts('a = $1::uuid AND b = ANY($2::text[]) AND c = $3::numeric(10, 2)::text'))
+      .toBe('a = $1 AND b = ANY($2) AND c = $3');
+    expect(normalizePlaceholderCasts('t < $1::timestamp with time zone')).toBe('t < $1');
+    const r = parseSql('SELECT t.id FROM trials t JOIN unnest($2::text[], $3::bigint[]) AS w(k, v) ON t.k = w.k WHERE t.org = $1::uuid', 'postgresql');
+    expect(r.ok).toBe(true);
+  });
+
+  it('leaves casts on columns and text inside string literals alone', () => {
+    expect(normalizePlaceholderCasts("SELECT a::text FROM t WHERE c = '$3::uuid'")).toBe("SELECT a::text FROM t WHERE c = '$3::uuid'");
   });
 });
