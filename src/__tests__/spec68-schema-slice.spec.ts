@@ -50,3 +50,25 @@ describe('Spec 68 §3.2 schema slice (parse → schema-usage + resolution → ru
     expect(findings.map((f) => f.ruleId)).toEqual([]);
   });
 });
+
+describe('A schema-qualified reference is judged only against a schema the corpus declares', () => {
+  const source = [
+    'const migration = `CREATE TABLE app.notes (id INTEGER PRIMARY KEY); CREATE TABLE tags (id INTEGER PRIMARY KEY);`;',
+    'export function warehouse() {',
+    '  return sql`SELECT * FROM warehouse.daily_rollup`;',
+    '}',
+    'export function ghost() {',
+    '  return sql`SELECT * FROM app.ghosts`;',
+    '}',
+  ].join('\n');
+
+  it('a table in a schema no DDL creates is not reported unknown', async () => {
+    const findings = await runSchemaSlice([ts(source)], {}, 'postgresql');
+    expect(findings.filter((f) => f.ruleId === 'unknown-table').map((f) => f.message).join('\n')).not.toContain('daily_rollup');
+  });
+
+  it('a missing table in a declared schema still is', async () => {
+    const findings = await runSchemaSlice([ts(source)], {}, 'postgresql');
+    expect(findings.filter((f) => f.ruleId === 'unknown-table').map((f) => f.message).join('\n')).toContain("'ghosts'");
+  });
+});

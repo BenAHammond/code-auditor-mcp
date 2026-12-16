@@ -73,6 +73,8 @@ export interface SchemaAnalyzerConfig {
 
 export interface TableReference {
   table: string;
+  /** The schema or database qualifying the reference (`app` in `app.users`). */
+  schema?: string;
   type: 'select' | 'insert' | 'update' | 'delete' | 'create' | 'reference';
   location: { line: number; column: number };
   context: string;
@@ -159,6 +161,8 @@ export type MigrationOp = {
   op: 'CREATE' | 'DROP' | 'RENAME';
   table: string;
   newTable?: string;
+  /** For a CREATE, the schema qualifying the new table. */
+  schema?: string;
 };
 
 /** A single re-export statement from a barrel file. */

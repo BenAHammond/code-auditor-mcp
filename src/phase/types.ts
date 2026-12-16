@@ -695,6 +695,8 @@ export type MigrationOpFact = {
   op: 'CREATE' | 'DROP' | 'RENAME';
   table: string;
   newTable?: string;
+  /** For a CREATE, the schema qualifying the new table. */
+  schema?: string;
 };
 
 /**
@@ -763,6 +765,8 @@ export type SchemaObject = {
  */
 export type SchemaUsageFact = {
   tableName: string;
+  /** The schema or database qualifying the reference (`app` in `app.users`). */
+  schemaName?: string;
   filePath: string;
   functionName: string | null;
   functionStartLine?: number | null;
@@ -1269,6 +1273,10 @@ export type ResolutionInterface = {
  *  resolution — it reads this fact instead. */
 export type ResolutionFact = {
   tables: ReadonlyArray<ResolutionTable>;
+  /** The schemas the corpus's DDL creates tables in (lowercased). A reference
+   *  qualified by any other schema points into a catalog the corpus does not
+   *  describe. Absent when nothing is known about schemas. */
+  schemas?: ReadonlyArray<string>;
   aliases: Readonly<Record<string, string>>;
   classes: ReadonlyArray<ResolutionClass>;
   interfaces: ReadonlyArray<ResolutionInterface>;

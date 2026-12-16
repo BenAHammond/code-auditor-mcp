@@ -743,6 +743,7 @@ function extractSqlTables(
     const qualified = rel.db !== null ? `${rel.db}.${table}` : table;
     references.push({
       table,
+      ...(rel.db !== null ? { schema: rel.db } : {}),
       type: rel.type,
       location: anchorTable(table, lowerSql, toSource, baseLocation, sourceCode),
       context: `${rel.type} ${qualified}`,

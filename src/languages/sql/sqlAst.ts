@@ -1365,6 +1365,8 @@ export interface RelationRef {
   readonly name: string;
   /** Which clause the relation came from. */
   readonly via: 'from' | 'join' | 'into' | 'target' | 'rename' | 'drop';
+  /** The schema or database qualifying the name (`app` in `app.users`), or null. */
+  readonly db?: string | null;
 }
 
 /** The field carrying a relation name on a node-sql-parser from/table entry. */
@@ -1384,7 +1386,9 @@ function relationName(entry: unknown): string | null {
 
 function pushRelation(refs: RelationRef[], entry: unknown, via: RelationRef['via']): void {
   const name = relationName(entry);
-  if (name !== null) refs.push({ name, via });
+  if (name === null) return;
+  const db = (entry as NamedEntry).db;
+  refs.push({ name, via, db: typeof db === 'string' && db.length > 0 ? db : null });
 }
 
 /**
@@ -1998,6 +2002,8 @@ export interface DdlMigrationOp {
   readonly op: 'CREATE' | 'DROP' | 'RENAME';
   readonly table: string;
   readonly newTable?: string;
+  /** For a CREATE, the schema qualifying the new table (`app` in `app.users`). */
+  readonly schema?: string;
 }
 
 interface ColumnDefinitionLike {
@@ -2210,7 +2216,8 @@ export function ddlForeignKeys(ast: AST): DdlForeignKey[] {
 export function ddlMigrationOps(ast: AST): DdlMigrationOp[] {
   if (ast.type === 'create' && (ast as { keyword?: unknown }).keyword === 'table') {
     const tables = ddlTableNames(ast);
-    return [{ op: 'CREATE', table: tables[0] ?? '' }];
+    const schema = collectRelations(ast).find((r) => r.name === tables[0])?.db;
+    return [{ op: 'CREATE', table: tables[0] ?? '', ...(schema ? { schema } : {}) }];
   }
   if (ast.type === 'drop' && (ast as { keyword?: unknown }).keyword === 'table') {
     return ddlTableNames(ast).map((t) => ({ op: 'DROP' as const, table: t }));

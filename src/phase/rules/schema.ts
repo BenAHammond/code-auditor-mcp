@@ -48,6 +48,7 @@ import type {
   ThresholdValues,
 } from '../types.js';
 import { RULE_REGISTRY } from '../../analyzers/ruleRegistry.js';
+import { stripIdentifier } from '../../analyzers/universal/schema/migrations.js';
 import {
   isSystemTable,
   isTableValuedFunction,
@@ -128,8 +129,14 @@ function unknownRefs(
   // excluded from schema *reference*. Both directions now rest on one decision —
   // `excludePaths` — so a test file is either out of both (never read) or in
   // both (its DDL declares, its references resolve). No rule-level test filter.
+  // A reference qualified by a schema no DDL in the corpus creates tables in
+  // (`warehouse.events` beside migrations that only build `public`) points into
+  // a catalog the corpus does not describe: neither known nor unknown here.
+  const declaredSchemas = new Set(catalog.schemas ?? []);
+  const inCatalogScope = (u: SchemaUsageFact): boolean =>
+    !u.schemaName || declaredSchemas.has(stripIdentifier(u.schemaName).toLowerCase());
   const refs = usages.filter(
-    (u) => isRealTableRef(u) && !known.has(u.tableName),
+    (u) => isRealTableRef(u) && inCatalogScope(u) && !known.has(u.tableName),
   );
   const knownCount = known.size;
   const failOpen = knownCount === 0 || refs.length / Math.max(knownCount, 1) > 10;

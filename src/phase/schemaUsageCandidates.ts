@@ -88,6 +88,7 @@ function rehomeRef(ref: TableReference, file: AstFile): SchemaUsageFact {
     column: ref.location.column,
     rawQuery: ref.context,
     origin: ref.origin,
+    ...(ref.schema ? { schemaName: ref.schema } : {}),
   };
 }
 

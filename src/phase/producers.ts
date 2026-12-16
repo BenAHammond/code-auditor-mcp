@@ -132,7 +132,7 @@ import { extractSchemaObjects } from './schemaObjects.js';
 import { extractCrossLanguageEntities } from '../pipelineAdapters.js';
 import { getLanguageFromPath } from '../utils/fileDiscovery.js';
 import { mineConventionsFromFunctionIndex } from './conventionMining.js';
-import { replayDdlDeclarations } from '../analyzers/universal/schema/migrations.js';
+import { replayDdlDeclarations, stripIdentifier } from '../analyzers/universal/schema/migrations.js';
 import { extractFileImports } from './fileImports.js';
 import { extractTypeDeclarations } from './typeDeclarations.js';
 import { extractGoFunctions } from './goFunctions.js';
@@ -638,7 +638,11 @@ export const CORPUS_PRODUCERS = {
           interfaces.push({ name: sym.name, file: sym.file, extends: [...(sym.extends ?? [])] });
         }
       }
-      return { tables, aliases, classes, interfaces };
+      const schemas = new Set<string>();
+      for (const d of facts['ddl-declarations']) {
+        for (const op of d.ops) if (op.op === 'CREATE' && op.schema) schemas.add(stripIdentifier(op.schema).toLowerCase());
+      }
+      return { tables, aliases, classes, interfaces, schemas: [...schemas].sort() };
     },
   } satisfies CorpusProcessor<'resolution', readonly ['ddl-declarations', 'schema-objects', 'file-symbols']>,
   // `migration-history` reduces the DDL declarations into the cross-file drop

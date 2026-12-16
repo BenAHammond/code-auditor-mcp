@@ -540,6 +540,7 @@ function rehomeReference(
       column: loc.column,
       rawQuery: ref.context,
       origin: ref.origin,
+      ...(ref.schema ? { schemaName: ref.schema } : {}),
     };
   }
 
@@ -564,6 +565,7 @@ function rehomeReference(
     column: loc.column,
     rawQuery: ref.context,
     origin: ref.origin,
+    ...(ref.schema ? { schemaName: ref.schema } : {}),
   };
 }
 
