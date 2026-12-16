@@ -864,6 +864,11 @@ export class TreeSitterGoAdapter extends GoOptionalCapabilities implements Langu
     return isGoSafeSqlExpression(getRawNode(node) as unknown as GoSyntaxNode);
   }
 
+  /** A `context.Context` parameter is ambient request scope, not an input. */
+  isAmbientParameter(parameter: ParameterInfo): boolean {
+    return parameter.type === 'context.Context';
+  }
+
   /**
    * The package-level names from sibling files a dynamic SQL part is safe
    * given — safe if each is a `const` in the package. See goSqlPackageNames.

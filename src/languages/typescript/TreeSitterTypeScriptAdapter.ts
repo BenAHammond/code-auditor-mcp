@@ -1037,6 +1037,11 @@ class TsPredicatesOptional extends TsPublicApi {
     );
   }
 
+  /** TypeScript's `this` pseudo-parameter is a type annotation, not an argument. */
+  isAmbientParameter(parameter: ParameterInfo): boolean {
+    return parameter.name === 'this';
+  }
+
   isStringLiteral(node: ASTNode): boolean {
     const t = getRawNode(node).type;
     return t === 'string' || t === 'template_string';

@@ -321,6 +321,17 @@ export interface OptionalCapabilities {
   siblingConstantDependencies?(node: ASTNode, ast: AST, sourceCode: string): readonly string[] | null;
 
   /**
+   * True for a parameter the language passes as ambient scope rather than as
+   * an input the caller chooses: Go's `context.Context` (by convention the
+   * first parameter of nearly every call chain), TypeScript's `this`
+   * pseudo-parameter (a type annotation, not an argument). Such a parameter is
+   * not counted toward a function's parameter count and needs no `@param`.
+   *
+   * @param parameter - The extracted parameter.
+   */
+  isAmbientParameter?(parameter: ParameterInfo): boolean;
+
+  /**
    * Returns true when an interpolated expression is manually quote-escaped —
    * `x.replace(/'/g, "''")`, `x.replace(/"/g, '""')`, `x.replaceAll("'", "''")`,
    * or `x.split("'").join("''")` (and the double-quote variants).  Such input is

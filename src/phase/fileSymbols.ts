@@ -16,13 +16,30 @@
  */
 
 import type { AstFile, FileSymbols, FileFunctionSymbol, FileClassSymbol } from './types.js';
-import type { ASTNode, ClassInfo, FunctionInfo } from '../languages/types.js';
+import type { ASTNode, ClassInfo, FunctionInfo, LanguageAdapter, ParameterInfo } from '../languages/types.js';
 import { walkAST } from '../languages/adapterBridge.js';
 import { getRawNode } from '../languages/tree-sitter/rawNode.js';
 import { baseTypeName } from '../languages/typeName.js';
 import { findNodeByLocation, findNodeOfKindByLocation } from '../languages/locationIndex.js';
 import { detectFunctionConcerns, votingConcerns, CONCERN_LABELS, isFunctionNodeType } from '../analyzers/universal/functionConcerns.js';
 
+
+/**
+ * A function's counted parameters: every parameter except the ones its
+ * language passes as ambient scope (`LanguageAdapter.isAmbientParameter`:
+ * Go's `context.Context`, TypeScript's `this`).
+ *
+ * @param parameters - The extracted parameters.
+ * @param adapter - The file's language adapter.
+ * @returns The count and names the size and documentation rules read.
+ */
+function parameterReadings(
+  parameters: readonly ParameterInfo[],
+  adapter: LanguageAdapter,
+): { parameterCount: number; parameterNames: string[] } {
+  const counted = parameters.filter((p) => !adapter.isAmbientParameter?.(p));
+  return { parameterCount: counted.length, parameterNames: counted.map((p) => p.name) };
+}
 /**
  * Builtin / standard-library type names excluded from the open-closed
  * `instanceof` signal (mirrors UniversalSOLIDAnalyzer's set). Platform
@@ -104,8 +121,7 @@ function extractClass(file: AstFile, cls: ClassInfo): FileClassSymbol {
       name: m.name,
       line: m.location.start.line,
       column: m.location.start.column,
-      parameterCount: m.parameters.length,
-      parameterNames: m.parameters.map((p) => p.name),
+      ...parameterReadings(m.parameters, adapter),
       lineCount: m.location.end.line - m.location.start.line + 1,
       complexity: methodNode ? adapter.getComplexity(methodNode) : 0,
       throws: methodNode ? nodeThrows(methodNode) : false,
@@ -161,8 +177,7 @@ function extractFunction(
     endLine: func.location.end.line,
     isExported: func.isExported,
     isAsync: func.isAsync,
-    parameterCount: func.parameters.length,
-    parameterNames: func.parameters.map((p) => p.name),
+    ...parameterReadings(func.parameters, file.adapter),
     lineCount: func.location.end.line - func.location.start.line + 1,
     complexity,
     concernGroups,
