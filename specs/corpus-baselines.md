@@ -2893,7 +2893,7 @@ finding-by-finding against a `da251c3` build on the same tree:
 
 Net: 4,404 − 12 + 1 = 4,393. No other rule moved on any corpus.
 
-**Precision round 2 (re-measured at `85aa2ee`, frozen snapshots, telemetry off).**
+**Precision round 2 (re-measured at `ef35327`, frozen snapshots, telemetry off).**
 
 | corpus | findings | change |
 | --- | --- | --- |
@@ -2905,26 +2905,26 @@ Net: 4,404 − 12 + 1 = 4,393. No other rule moved on any corpus.
 | primer-css | 18 | identical |
 | recall-protocol | 4,844 | −18 |
 
-Every delta is `dry/structural-similarity`, adjudicated site by site against `4106970`
+Every delta is `dry/structural-similarity`, adjudicated site by site against `726c2a5`
 (findings dumped with `MEASURE_FINDINGS_OUT`); every other rule's findings are identical,
 file and line, on all seven corpora:
 
-- **One finding per copy** (`fd974bf`). The rule reported every similar *pair*, so a block
+- **One finding per copy** (`6d88eb3`). The rule reported every similar *pair*, so a block
   resembling K earlier blocks got K findings. It now reports each copy once, against the
   earliest similar block. New count = old count of distinct sites, exactly: blitz 10 → 8,
   knex 18 → 17, hhra-org 47 → 37, recall-protocol 90 → 72, openstatus 851 → 262 sites.
-- **Go type declarations are not code blocks** (`fd974bf`). openstatus 262 → 260: the two
+- **Go type declarations are not code blocks** (`6d88eb3`). openstatus 262 → 260: the two
   sites that disappear are struct declarations (field lists sharing a token shape). No site
   appeared on any corpus.
 
-The other commits in the round move nothing here: `a98df8a` (Go SQL from sibling-file
-constants, placeholder lists, fixed ranges) and `93b2db3` (UPPER_SNAKE tables;
+The other commits in the round move nothing here: `b27ed2d` (Go SQL from sibling-file
+constants, placeholder lists, fixed ranges) and `02ed04c` (UPPER_SNAKE tables;
 a concatenation is not one quoted literal) change no count on these corpora, and
-`4106970` keeps parsed literal nodes on the old unquoting, so every coverage diagnostic
-(unresolved-query, cannot-fire) is identical site for site to `c8ab9fe`.
+`726c2a5` keeps parsed literal nodes on the old unquoting, so every coverage diagnostic
+(unresolved-query, cannot-fire) is identical site for site to `27293e0`.
 
 **Precision round 3 (re-measured commit by commit from frozen `git archive` snapshots,
-fresh data dir per corpus, telemetry off; final at `893aeff`).**
+fresh data dir per corpus, telemetry off; final at `d257474`).**
 
 | corpus | findings | vs. round 2 |
 | --- | --- | --- |
@@ -2939,7 +2939,7 @@ fresh data dir per corpus, telemetry off; final at `893aeff`).**
 Every step was measured on its own snapshot; each delta below is pinned to its sites
 (findings dumped with `MEASURE_FINDINGS_OUT`, diagnostics with `MEASURE_DIAGNOSTICS_OUT`):
 
-- **`9c47f7c` (printf templates are not duplicated values), openstatus −9
+- **`798b2ee` (printf templates are not duplicated values), openstatus −9
   `duplicate-string-literal`**: `apps/checker/pkg/job/http_job.go:174`, a `%w` error
   format, is a template its call fills, correctly gone. The other 8 were
   `strftime('%s', 'now')` repeated across 8 Drizzle schema files (`maintenance.ts:30`,
@@ -2947,29 +2947,29 @@ Every step was measured on its own snapshot; each delta below is pinned to its s
   `page_components.ts:45`, `private_locations.ts:25`, `status_reports.ts:32`,
   `user.ts:30`): a repeated SQL value, not a template, wrongly dropped here and restored
   by the next commit.
-- **`4efc467` (a format template is one its own call fills), openstatus +8**: the same 8
+- **`12ce887` (a format template is one its own call fills), openstatus +8**: the same 8
   `strftime` sites, back.
-- **`67a7e52` (error-handling follows err's value through scopes), openstatus −2
+- **`42256c3` (error-handling follows err's value through scopes), openstatus −2
   `error-handling`**: `apps/checker/handlers/dns.go:60` and `:247`, where byte order
   paired an `err` with a different closure's check.
-- **`377cd19` (struct-size judges structs that carry behavior), openstatus −8
+- **`00cd766` (struct-size judges structs that carry behavior), openstatus −8
   `struct-size`**: data records with no methods: `handlers/checker.go:26`,
   `handlers/grpc.go:20`, `handlers/icmp.go:20`, `pkg/job/monitors.go:3`,
   `internal/database/models.go:17`, `server/ingest_grpc.go:12`,
   `server/ingest_http.go:16`, `server/ingest_icmp.go:12`.
-- **`4ea0f0b` (ambient parameters are not inputs), openstatus −1 `parameter-count`**:
+- **`a26912d` (ambient parameters are not inputs), openstatus −1 `parameter-count`**:
   `apps/checker/pkg/otel/otel.go:99` `recordGaugeWithUnit` is `ctx` + 6.
-- **`5776b03` (Go-built SQL, Go schemas, pg_/sqlite_ catalog prefixes)**: hhra-org −1
+- **`174e203` (Go-built SQL, Go schemas, pg_/sqlite_ catalog prefixes)**: hhra-org −1
   `read-never-written` (`app/api/health/database/route.ts:92` reads
   `pg_stat_user_tables`, a PostgreSQL catalog view); knex −1 `read-never-written`
   (`scripts/stress-test/knex-stress-test.js:102`, `pg_stat_activity`). hhra-org
   `unresolved-query` 266 → 264: `certifier-upload-processor.ts:234` and `:240` passed
   `organizationId` (a bound value) as if it held SQL; only the SQL-position argument is
   read now.
-- **`5444b52` (placeholder casts parse)**: hhra-org `cannot-fire` 214 → 213,
+- **`d0a09e2` (placeholder casts parse)**: hhra-org `cannot-fire` 214 → 213,
   `queue-worker/src/processing-service.ts:99` (`jsonb_set(…, $2::jsonb)`) now parses. No
   finding changed.
-- **`893aeff` (routine bodies are database reads and writes), hhra-org −4
+- **`d257474` (routine bodies are database reads and writes), hhra-org −4
   `read-never-written`**: `"Certifier Data"."Certifier_Test_Results"`
   (`countries/route.ts:22`), `compliance_cache_metadata`
   (`compliance-enhanced-cached.ts:722`), the FIFRA cache metadata
@@ -2978,41 +2978,41 @@ Every step was measured on its own snapshot; each delta below is pinned to its s
   `database/scripts/*.sql` (e.g. `unified-precalculation.sql:2779`,
   `update-certifier-residue-levels-apply.sql:34`).
 
-`b9357e2`, `4ea330f`, `a5e1cb9`, `174a7b4` and `6c3aa44` move no count on these corpora.
+`359636e`, `c8afacb`, `c2c43ec`, `6e7b153` and `b592ed9` move no count on these corpora.
 
-### Precision round 4 (`32c10bd` → `9fce11d`)
+### Precision round 4 (`dd81bbf` → `5213dc6`)
 
 Measured on the pinned trees from a frozen archive of each commit. Totals at
-`9fce11d`: blitz 838, endless-guessing 224, hhra-org 1016, knex 92, openstatus 3790,
+`5213dc6`: blitz 838, endless-guessing 224, hhra-org 1016, knex 92, openstatus 3790,
 primer-css 18, recall-protocol 4841.
 
-- **`32c10bd` (a loop over a collection literal is not an N+1), recall-protocol −3
+- **`dd81bbf` (a loop over a collection literal is not an N+1), recall-protocol −3
   `loop-query`**: each loop walks a fixed list of table names written in the code:
   `scripts/audit-claim-corpus.ts:55` (three synergy tables),
   `scripts/inspect-claims-table.ts:30` (three strategist tables) and
   `scripts/verify-0165.ts:26` (five duo-article tables).
 
-`de7e85b` (Go struct fields, Go loop re-fold, the DB package API surface) and
-`9fce11d` (Go names resolve in their own function) move no count on these corpora:
+`48b6b08` (Go struct fields, Go loop re-fold, the DB package API surface) and
+`5213dc6` (Go names resolve in their own function) move no count on these corpora:
 their effect is on Go receivers reached through struct fields, locals bound in
 several functions and result-set values, shapes the pinned Go code (openstatus)
 does not exercise. Both are pinned by Go fixture rows that fail on the build before
 them.
 
-### Precision round 5 (`544cd7e`, `d1adf3b`)
+### Precision round 5 (`1265c80`, `a9161cd`)
 
-- **`544cd7e` (pagination and retry loops are not per-item), recall-protocol −1
+- **`1265c80` (pagination and retry loops are not per-item), recall-protocol −1
   `loop-query`** (157 → 156): `scripts/load-vectorize.ts:64`, a keyset page loop
   (`for (;;)` running `… WHERE id > ? ORDER BY id LIMIT ?` with `lastId` advanced from
   each page). The per-row `UPDATE` loop above it in the same file is still reported.
   The commit's subject line was reused by mistake; its git note carries the correct
   description.
 
-`d1adf3b` (`$n` placeholders parse when no dialect is detected) moves no count on
+`a9161cd` (`$n` placeholders parse when no dialect is detected) moves no count on
 these corpora.
 
-`993dc79` (Go: a value returned only as constants is value-free), `7e34fad` (Go: a
-value checked against an identifier pattern is value-free) and `427cc0a` (one
+`c2e9958` (Go: a value returned only as constants is value-free), `7dbf20c` (Go: a
+value checked against an identifier pattern is value-free) and `2eff9cc` (one
 identifier-pattern rule for both languages; TS `await` and checked fields) move no
-count on these corpora. `427cc0a` also tightens the TypeScript guard (a `^.+$` or
+count on these corpora. `2eff9cc` also tightens the TypeScript guard (a `^.+$` or
 multiline check no longer clears a value); no pinned corpus had relied on one.
