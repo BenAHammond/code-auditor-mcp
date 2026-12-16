@@ -3110,3 +3110,48 @@ Correction: the round-7 board comments made between the reboot and this entry sa
 "all 7 corpora identical", but hhra-org and recall-protocol had not been measured in
 those runs. The measure loop now reads both from clean clones and refuses to compare
 an unmeasured output.
+
+### Precision round 8 (`baf1840`, `5d4ac57`)
+
+Measured as round 7 (frozen snapshots, fresh data dir, telemetry off; hhra-org and
+recall-protocol from clean clones), against the round-7 run at `551640a` (the
+`5.7.0` release content).
+
+| corpus | `551640a` | `5d4ac57` | delta |
+| --- | --- | --- | --- |
+| blitz | 836 | 836 | — |
+| endless-guessing | 224 | 224 | — |
+| hhra-org | 1,013 | 1,013 | — |
+| knex | 92 | 92 | — |
+| openstatus | 3,776 | 3,776 | — |
+| primer-css | 18 | 18 | — |
+| recall-protocol | 4,816 | 4,827 | +11 |
+
+- **`baf1840` (Go: a query reads a sibling file's package constant as its SQL
+  text)** moves no count here (no Go SQL built from a sibling-file constant in
+  these corpora; `baf1840` alone measured identical on all seven).
+- **`5d4ac57` multi-table-write, recall-protocol +11 (11 → 22), 0 removed.** The
+  call graph is now built from the run, so the rule's depth-1 callee expansion
+  (dead while the graph was read from the never-filled index) charges a function
+  with its direct callees' writes. Added:
+  `scripts/test-stage0-idempotency.ts:84` `main`,
+  `src/lib/build-review-store.ts:479` `upsertDraftReview`,
+  `src/lib/corpus-prune-drain.ts:36` `drainCorpusPruneJobs`,
+  `src/lib/stage0/ingest-foundational-kit.ts:215` `removeStaleDuplicate`,
+  `src/pages/api/admin/ability/extract-knowledge.ts:506` `POST`,
+  `src/pages/api/admin/ability/promote-knowledge.ts:713` `POST`,
+  `src/pages/api/admin/scrape-pile/icon-fix.ts:163` `POST`,
+  `src/pages/api/admin/scrape-pile/power-icon-fix.ts:151` `POST`,
+  `src/pages/api/admin/stage0/ingest-foundational-kit.ts:49` `POST`,
+  `src/pages/api/auth/verify-otp.ts:80` `POST`,
+  `src/pages/api/heroes/[id]/index.ts:808` `DELETE`.
+  Read against source: `verify-otp` `POST` writes `otp_challenges` and `users`
+  itself and `entitlement_usage`, `entitlements`, `user_sessions` through two
+  callees, five sequential statements with no batch; `upsertDraftReview` writes the
+  review row, then its callee runs two separate batches (delete children, insert
+  children); `drainCorpusPruneJobs` updates job state around a prune and an FTS
+  reconcile. Each is a multi-table write outside one transaction, which is what the
+  rule reports. The same commit's schema-usage anchor fix (identical SQL in several
+  functions attributed to each call, not all to the first) and the uncovered-risk
+  guard move no other count: uncovered-risk is opt-in and none of these corpora
+  enables it.
