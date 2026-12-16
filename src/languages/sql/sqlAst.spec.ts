@@ -18,6 +18,7 @@ import {
   normalizeSqliteTextLength,
   normalizeEscapeClause,
   normalizeLimitOffsetPlaceholders,
+  normalizeNumberedDollarParams,
   readsABatchOfRows,
   BOUND_LIMIT,
   normalizeVirtualTable,
@@ -156,6 +157,20 @@ describe('declared input normalization (Spec 70 R1 step 2)', () => {
       `SELECT * FROM t LIMIT ${BOUND_LIMIT} OFFSET 0`,
     );
     expect(normalizeLimitOffsetPlaceholders('SELECT * FROM t OFFSET ?')).toBe('SELECT * FROM t OFFSET 0');
+  });
+
+  it('rewrites $n placeholders for a dialect with no numbered form', () => {
+    expect(normalizeNumberedDollarParams('SELECT id FROM t WHERE id > $1 LIMIT $2', 'sqlite')).toBe('SELECT id FROM t WHERE id > ? LIMIT ?');
+    expect(normalizeNumberedDollarParams('SELECT id FROM t WHERE id > $1', 'postgresql')).toBe('SELECT id FROM t WHERE id > $1');
+    expect(normalizeNumberedDollarParams("SELECT '$1' FROM t WHERE a = $1", 'sqlite')).toBe("SELECT '$1' FROM t WHERE a = ?");
+    const body = 'CREATE FUNCTION f(int) RETURNS int AS $$ SELECT $1 + 1 $$ LANGUAGE sql';
+    expect(normalizeNumberedDollarParams(body, 'sqlite')).toBe(body);
+    expect(normalizeNumberedDollarParams('DO $fn$ BEGIN PERFORM $1; END $fn$', 'mysql')).toBe('DO $fn$ BEGIN PERFORM $1; END $fn$');
+  });
+
+  it('parses a PostgreSQL page query when no dialect is detected', () => {
+    const r = parseSql('SELECT id FROM t WHERE id > $1 ORDER BY id LIMIT $2', 'sqlite');
+    expect(r.ok && readsABatchOfRows(r.ast)).toBe(true);
   });
 
   it('reads a bound LIMIT as a batch and LIMIT 1 as a single row', () => {

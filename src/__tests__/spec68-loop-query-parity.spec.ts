@@ -264,3 +264,28 @@ describe('pagination and retry loops are not per-item', () => {
     expect(nu).toHaveLength(1);
   });
 });
+
+describe('a Go page query with no detected dialect', () => {
+  it('parses its numbered placeholders and is not per-item', async () => {
+    const source = [
+      'package data',
+      '',
+      'import (',
+      '\t"context"',
+      '\t"database/sql"',
+      ')',
+      '',
+      'func allIDs(ctx context.Context, db *sql.DB) {',
+      '\tvar lastID int64',
+      '\tfor {',
+      '\t\trows, _ := db.QueryContext(ctx, "SELECT id FROM projects WHERE id > $1 ORDER BY id LIMIT $2", lastID, 500)',
+      '\t\tfor rows.Next() {',
+      '\t\t\t_ = rows.Scan(&lastID)',
+      '\t\t}',
+      '\t}',
+      '}',
+    ].join('\n');
+    const findings = await runLoopQueriesSlice([{ path: 'data/page.go', content: source }], undefined, null);
+    expect(findings.filter((f) => f.ruleId === 'loop-query')).toEqual([]);
+  });
+});

@@ -588,6 +588,63 @@ function extractFtsColumnNames(args: string): string[] {
 /** Dialects whose grammar accepts a bare `?` placeholder (node-sql-parser). */
 const BARE_PLACEHOLDER_DIALECTS: ReadonlySet<Dialect> = new Set<Dialect>(['sqlite', 'mysql']);
 
+/**
+ * Rewrite PostgreSQL's numbered placeholders (`$1`) to a bare `?` for a dialect
+ * whose grammar has no numbered form (sqlite, mysql). A statement written for
+ * PostgreSQL is parsed under such a dialect when the project's dialect is not
+ * detected; numbering is an ordering hint and changes no fact. Quoted text and
+ * dollar-quoted bodies (`$$ … $$`, `$fn$ … $fn$`) are copied unchanged.
+ *
+ * @param sql The SQL text.
+ * @param dialect The dialect it is parsed in.
+ * @returns The SQL with `$n` → `?` for a bare-placeholder dialect, else unchanged.
+ */
+export function normalizeNumberedDollarParams(sql: string, dialect: Dialect): string {
+  if (!BARE_PLACEHOLDER_DIALECTS.has(dialect) || !sql.includes('$')) return sql;
+  let out = '';
+  let i = 0;
+  while (i < sql.length) {
+    const ch = sql[i];
+    if (ch === '"' || ch === "'" || ch === '`') {
+      const end = closingQuote(sql, i);
+      out += sql.slice(i, end);
+      i = end;
+      continue;
+    }
+    if (ch === '$') {
+      const tag = /^\$[A-Za-z_]*\$/.exec(sql.slice(i))?.[0];
+      if (tag) {
+        const close = sql.indexOf(tag, i + tag.length);
+        const end = close === -1 ? sql.length : close + tag.length;
+        out += sql.slice(i, end);
+        i = end;
+        continue;
+      }
+      const digits = /^\$\d+/.exec(sql.slice(i))?.[0];
+      if (digits) {
+        out += '?';
+        i += digits.length;
+        continue;
+      }
+    }
+    out += ch;
+    i++;
+  }
+  return out;
+}
+
+/** The index just past the quote that closes the one opening at `start`
+ *  (a doubled quote stays inside), or the end of the text. */
+function closingQuote(sql: string, start: number): number {
+  const quote = sql[start];
+  for (let j = start + 1; j < sql.length; j++) {
+    if (sql[j] !== quote) continue;
+    if (sql[j + 1] === quote) { j++; continue; }
+    return j + 1;
+  }
+  return sql.length;
+}
+
 /** Words after which a `?` is a value, not a PostgreSQL JSONB `?` operator. */
 const VALUE_POSITION_KEYWORDS = new Set([
   'select', 'where', 'and', 'or', 'not', 'by', 'limit', 'offset', 'values', 'set', 'in', 'like', 'ilike',
@@ -755,7 +812,7 @@ function applyDeclaredNormalizations(trimmed: string, dialect: Dialect): string 
   // keeps the normalizers' quote state honest.
   const uncommented = stripComments(trimmed);
   const positional = normalizePositionalParams(normalizeInsertTargetAlias(normalizePlaceholderCasts(uncommented)));
-  const templated = normalizeTemplateSubstitutions(positional);
+  const templated = normalizeTemplateSubstitutions(normalizeNumberedDollarParams(positional, dialect));
   const limited = normalizeLimitOffsetPlaceholders(templated);
   const bound = renderBarePlaceholders(limited, dialect);
   const escaped = normalizeEscapeClause(bound);
