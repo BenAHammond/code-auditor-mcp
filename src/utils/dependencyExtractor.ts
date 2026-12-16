@@ -238,7 +238,12 @@ function resolvePropertyAccess(
     current = cc[0];
   }
 
-  if (current?.type === 'identifier') {
+  if (current?.type === 'call_expression') {
+    // A method of a call's result (`db.prepare(sql).bind(x).run()`): `()`
+    // marks the receiver as a value, so `run` here is never read as a call
+    // to the project's own function named `run`.
+    parts.unshift('()');
+  } else if (current?.type === 'identifier') {
     const baseName = getNodeText(current, sourceCode);
     const importInfo = importMap.get(baseName);
 
