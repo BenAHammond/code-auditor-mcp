@@ -32,6 +32,9 @@ export function extractLuaStringLiterals(file: AstFile): StringLiteralFact[] {
     enclosingFunction: lit.enclosingFunction,
     isDeclarationMetadata: false,
     isAssertedExpectation: false,
+    // The Lua arm (detectLuaDuplicateStringLiteral) does not read this flag;
+    // string.format templates are left to it unchanged.
+    isFormatTemplate: false,
   }));
 }
 

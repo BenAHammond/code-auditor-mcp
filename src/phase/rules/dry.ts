@@ -198,26 +198,6 @@ function isNameLiteral(value: string): boolean {
   return isNameText(value.replace(/^['"`]/, '').replace(/['"`]$/, ''));
 }
 
-/**
- * A printf verb (`%v`, `%w`, `%d`, `%-8s`, `%.2f`, `%q`) not followed by a letter,
- * so SQL `LIKE '%smith%'` and prose `50%` are not read as one.
- */
-const PRINTF_VERB = /%[-+# 0]*(?:\d+|\*)?(?:\.(?:\d+|\*))?[vTtbcdoOqxXUeEfFgGspw](?![A-Za-z])/;
-
-/**
- * True when a literal is a printf format template (`"load widget: %w"`,
- * `"error: %v\n"`). A repeated template is the call shape of an error wrap or a
- * log line, written at each site with that site's values — not a duplicated
- * value to hoist into a constant (Go code does not; goconst skips them too).
- * Decided by the value's own verbs, not by which function receives it.
- *
- * @param value - The literal's raw text, delimiters included.
- * @returns True for a format template.
- */
-function isFormatTemplate(value: string): boolean {
-  return PRINTF_VERB.test(value);
-}
-
 /** {@link isNameLiteral} over a literal's text without its delimiters. */
 function isNameText(inner: string): boolean {
   return VOCABULARY_TOKEN.test(inner)
@@ -234,7 +214,7 @@ function detectDuplicateStringLiteral(facts: readonly StringLiteralFact[]): Find
     if (isLuaPath(lit.file)) continue; // Lua is the cross-file arm's
     if (lit.value.length <= 10) continue; // non-trivial strings only
     if (isNameLiteral(lit.value)) continue; // a name (vocabulary/path), not a value
-    if (isFormatTemplate(lit.value)) continue; // a printf template, not a value
+    if (lit.isFormatTemplate) continue; // a printf template its call fills, not a value
     if (lit.isDeclarationMetadata) continue; // attribute value / struct tag, not factorable code
     // An assertion's expected value is an independent claim, not a duplicated
     // constant: extracting it would let one edit satisfy every assertion at once.

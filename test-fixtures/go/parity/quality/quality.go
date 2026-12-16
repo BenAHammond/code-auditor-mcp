@@ -81,3 +81,12 @@ func Review(state string) string {
 	fmt.Println("status:", "awaiting manual review")
 	return state
 }
+
+// Clock repeats a SQL default expression whose %s is strftime's, not printf's.
+func Clock() []string {
+	return []string{
+		"(strftime('%s', 'now'))", // want: duplicate-string-literal
+		"(strftime('%s', 'now'))",
+		"(strftime('%s', 'now'))",
+	}
+}

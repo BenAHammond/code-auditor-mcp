@@ -15,12 +15,41 @@
  */
 
 import type { AstFile, StringLiteralFact } from './types.js';
+import type { ASTNode } from '../languages/types.js';
 import { getRawNode } from '../languages/tree-sitter/rawNode.js';
 import {
   findEnclosingFunctionIdentity,
   functionIdentityLabel,
 } from '../analyzers/universal/schema/codeAnalysis.js';
 import { isAssertedExpectation } from '../analyzers/universal/assertionExpectation.js';
+
+/** A printf verb (`%v`, `%w`, `%d`, `%-8s`, `%.2f`), not `%%`. */
+const PRINTF_VERB = /%[-+# 0]*(?:\d+|\*)?(?:\.(?:\d+|\*))?[vTtbcdoOqxXUeEfFgGspw]/g;
+
+/** Argument-list node types: TypeScript's `arguments`, Go's `argument_list`. */
+const ARGUMENT_LISTS = new Set(['arguments', 'argument_list']);
+
+/**
+ * True when a literal is a format template its own call fills: it carries
+ * printf verbs and is a call argument followed by at least as many arguments
+ * as it has verbs (`fmt.Errorf("load %s: %w", name, err)`). Decided by the
+ * value and the call's shape, not the callee's name. A verb-like sequence the
+ * call does not fill (SQL `strftime('%s', 'now')` in a tagged template, a
+ * LIKE pattern) is a value.
+ *
+ * @param text - The literal's raw text.
+ * @param parent - The literal's parent node, or null.
+ * @param node - The literal node.
+ * @param file - The parsed file (adapter access).
+ * @returns True for a template filled by its call's later arguments.
+ */
+function isFilledFormatTemplate(text: string, parent: ASTNode | null, node: ASTNode, file: AstFile): boolean {
+  const verbs = text.replace(/%%/g, '').match(PRINTF_VERB)?.length ?? 0;
+  if (verbs === 0 || parent === null || !ARGUMENT_LISTS.has(file.adapter.getNodeType(parent))) return false;
+  const args = file.adapter.getChildren(parent).filter((c) => !['(', ')', ',', 'comment'].includes(file.adapter.getNodeType(c)));
+  const at = args.findIndex((a) => a.range[0] === node.range[0]);
+  return at >= 0 && args.length - at - 1 >= verbs;
+}
 
 /**
  * One file's string/template-string literals as `StringLiteralFact[]`.
@@ -44,9 +73,10 @@ export function extractStringLiterals(file: AstFile): StringLiteralFact[] {
     const isGoStructTag = parentType === 'field_declaration'
       && getRawNode(parent!).childForFieldName('tag')?.startIndex === getRawNode(node).startIndex;
     const isDeclarationMetadata = parentType === 'jsx_attribute' || isGoStructTag;
+    const value = file.adapter.getNodeText(node, file.source);
     return {
       file: file.file,
-      value: file.adapter.getNodeText(node, file.source),
+      value,
       line: node.location.start.line,
       column: node.location.start.column,
       enclosingFunction: functionIdentityLabel(
@@ -56,6 +86,7 @@ export function extractStringLiterals(file: AstFile): StringLiteralFact[] {
       // The expected value of a test assertion — an independent claim, not a
       // duplicated constant (computed here, where the AST still lives).
       isAssertedExpectation: isAssertedExpectation(node, file.adapter, file.source),
+      isFormatTemplate: isFilledFormatTemplate(value, parent, node, file),
     };
   });
 }

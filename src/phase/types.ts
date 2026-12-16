@@ -502,6 +502,9 @@ export type StringLiteralFact = {
   enclosingFunction: string;
   isDeclarationMetadata: boolean;
   isAssertedExpectation: boolean;
+  /** A printf template its own call fills (`fmt.Errorf("load: %w", err)`):
+   *  the call shape of a wrap or log line, not a duplicated value. */
+  isFormatTemplate: boolean;
 };
 
 /**
