@@ -57,9 +57,17 @@ function startsAtOrAfter(
 export function extractQuerySiteCandidates(file: AstFile): QuerySiteCandidatesFact[] {
   const functions = file.adapter.extractFunctions(file.ast);
 
+  // A language that reads its round trips from the tree (Go) supplies them; the
+  // TypeScript family is located by the text scan.
+  const located = file.adapter.querySites
+    ? file.adapter.querySites(file.ast, file.source)
+    : extractQuerySiteOffsets(file.source).map((site) => ({
+      ...offsetToLocation(file.source, site.offset, { line: 1, column: 1 }),
+      method: site.method,
+    }));
   const sites: QuerySiteFact[] = [];
-  for (const site of extractQuerySiteOffsets(file.source)) {
-    const loc = offsetToLocation(file.source, site.offset, { line: 1, column: 1 });
+  for (const site of located) {
+    const loc = { line: site.line, column: site.column };
     // Innermost enclosing function: the containing function with the latest start.
     let enclosing: { name: string; start: { line: number; column: number } } | null = null;
     for (const fn of functions) {

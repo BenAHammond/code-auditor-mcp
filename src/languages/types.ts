@@ -332,6 +332,18 @@ export interface OptionalCapabilities {
   isAmbientParameter?(parameter: ParameterInfo): boolean;
 
   /**
+   * The database round trips a file issues: one per call that sends a SQL
+   * statement, read from the syntax tree (a statement's subqueries, UNION
+   * branches or CTEs are one round trip). Absent for a language whose query
+   * sites are located by the text scan.
+   *
+   * @param ast - The parsed file.
+   * @param sourceCode - The source text.
+   * @returns Each site's 1-based position and the called method's name.
+   */
+  querySites?(ast: AST, sourceCode: string): readonly { line: number; column: number; method: string }[];
+
+  /**
    * Returns true when an interpolated expression is manually quote-escaped —
    * `x.replace(/'/g, "''")`, `x.replace(/"/g, '""')`, `x.replaceAll("'", "''")`,
    * or `x.split("'").join("''")` (and the double-quote variants).  Such input is

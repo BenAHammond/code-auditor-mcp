@@ -350,6 +350,35 @@ function literalText(node: GoSyntaxNode): string {
 }
 
 /**
+ * The SQL text a database call sends: its SQL argument read as built SQL
+ * ({@link goBuiltSqlText}), or — for an identifier — the first value assigned
+ * to it that reads as built SQL, looked up in the enclosing function and then
+ * at package level of the file (`q := \`SELECT … FROM s.\` + t` then
+ * `db.QueryContext(ctx, q)`). Null when no SQL text can be read: a parameter,
+ * a value from another file, or no string at all (`rows.Scan(&x)`).
+ *
+ * @param call A `call_expression` node.
+ * @returns The SQL text with `?` for value operands, or null.
+ */
+export function goStatementSqlText(call: GoSyntaxNode): string | null {
+  const arg = goSqlArgument(call);
+  if (!arg) return null;
+  const direct = goBuiltSqlText(arg);
+  if (direct !== null) return direct;
+  const n = unparen(arg);
+  if (n.type !== 'identifier') return null;
+  const fn = enclosingFunction(call);
+  let values = fn ? resolveName(fn, n.text, false) : 'undeclared';
+  if (values === 'undeclared') values = resolveName(sourceFile(call), n.text, true);
+  if (!Array.isArray(values)) return null;
+  for (const v of values) {
+    const text = goBuiltSqlText(v);
+    if (text !== null) return text;
+  }
+  return null;
+}
+
+/**
  * The SQL text of a built SQL argument, with each value operand replaced by a
  * `?` placeholder: `"… id = '" + id + "'"` → `… id = '?'`, and
  * `fmt.Sprintf("… %s …", x)` → `… ? …`. It is the evidence that the call runs

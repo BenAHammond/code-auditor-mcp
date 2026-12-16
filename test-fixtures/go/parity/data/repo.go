@@ -253,3 +253,13 @@ func (r *Repo) Occupied(orgID string) (bool, error) {
 	}
 	return false, nil
 }
+
+// Tallies reads six counts in one statement: one round trip.
+func (r *Repo) Tallies(ctx context.Context) ([6]int, error) { // want-not: too-many-queries
+	var n [6]int
+	err := r.db.QueryRowContext(ctx, `SELECT
+		(SELECT COUNT(*) FROM users), (SELECT COUNT(*) FROM projects),
+		(SELECT COUNT(*) FROM orders), (SELECT COUNT(*) FROM invoices),
+		(SELECT COUNT(*) FROM sessions), (SELECT COUNT(*) FROM audit_log)`).Scan(&n[0], &n[1], &n[2], &n[3], &n[4], &n[5])
+	return n, err
+}

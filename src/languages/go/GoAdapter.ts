@@ -12,7 +12,8 @@
  */
 
 import { baseTypeName } from '../typeName.js';
-import { goConcatOperands, goSqlArgument, goSqlPackageNames, isGoSafeSqlExpression, isGoStringConcatenation, isGoStringLiteral, type GoSyntaxNode } from './goSqlSafety.js';
+import { goConcatOperands, goSqlArgument, goSqlPackageNames, goStatementSqlText, isGoSafeSqlExpression, isGoStringConcatenation, isGoStringLiteral, type GoSyntaxNode } from './goSqlSafety.js';
+import { DEFAULT_SQL_DIALECT, isSqlEvidence } from '../sql/sqlAst.js';
 import type { Node as TreeSitterNode } from 'web-tree-sitter';
 import { parseWithRecovery } from '../tree-sitter/parser.js';
 import { toASTNode, toSourceLocation } from '../tree-sitter/converter.js';
@@ -862,6 +863,34 @@ export class TreeSitterGoAdapter extends GoOptionalCapabilities implements Langu
    */
   isSafeInterpolation(node: ASTNode, _ast: AST, _sourceCode: string): boolean {
     return isGoSafeSqlExpression(getRawNode(node) as unknown as GoSyntaxNode);
+  }
+
+  /**
+   * One round trip per method call whose SQL argument reads as a SQL statement
+   * (directly, or through the variable it was built in): `db.QueryRowContext`
+   * with six subqueries is one site; `rows.Scan`, `rows.Next`, `tx.Commit`
+   * send no statement.
+   *
+   * @param ast - The parsed Go file.
+   * @param _sourceCode - Unused: the syntax tree carries the text.
+   * @returns Each site's 1-based call position and the method name.
+   */
+  querySites(ast: AST, _sourceCode: string): readonly { line: number; column: number; method: string }[] {
+    const out: { line: number; column: number; method: string }[] = [];
+    const visit = (node: ASTNode): void => {
+      if (node.type === 'call_expression') {
+        const raw = getRawNode(node) as unknown as GoSyntaxNode;
+        const callee = raw.childForFieldName('function');
+        const method = callee?.type === 'selector_expression' ? callee.childForFieldName('field') : null;
+        const sql = method ? goStatementSqlText(raw) : null;
+        if (method && sql !== null && isSqlEvidence(sql, DEFAULT_SQL_DIALECT)) {
+          out.push({ line: node.location.start.line, column: node.location.start.column, method: method.text });
+        }
+      }
+      for (const c of node.children ?? []) visit(c);
+    };
+    visit(ast.root);
+    return out;
   }
 
   /** A `context.Context` parameter is ambient request scope, not an input. */
