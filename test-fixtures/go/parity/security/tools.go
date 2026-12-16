@@ -7,8 +7,8 @@ import (
 
 // pdfText and ocrTool name the code-owned programs this package runs.
 const (
-	pdfText = "pdftotext"
-	ocrTool = "tesseract"
+	pdfText = "pdf-text"
+	ocrTool = "ocr-cli"
 )
 
 // runTool runs a program every caller names with a constant.

@@ -156,11 +156,12 @@ function markUnknown(info: NameInfo): void {
 /**
  * The argument positions of `decl`'s parameters, by identifier start, when
  * `decl` is the scope's own parameter list and the scope is a top-level
- * unexported function — every call of which is in its package. Undefined for
- * anything else (a method, an exported function, a closure's parameters).
+ * unexported function or method — every call of which is in its package.
+ * Undefined for anything else (an exported one, a closure's parameters, a
+ * receiver).
  */
 function callerSlots(scope: GoSyntaxNode, decl: GoSyntaxNode): Map<number, number> | undefined {
-  if (scope.type !== 'function_declaration') return undefined;
+  if (scope.type !== 'function_declaration' && scope.type !== 'method_declaration') return undefined;
   const name = scope.childForFieldName('name')?.text ?? '';
   if (!/^[a-z_]/.test(name)) return undefined;
   const params = scope.childForFieldName('parameters');
@@ -685,6 +686,8 @@ export function goDeclarationResults(root: GoSyntaxNode): Map<string, Array<read
   for (const [key, verdicts] of goValidatorVerdicts(root, GUARD_NAMES)) out.set(key, verdicts);
   // What this file's calls pass each parameter: `quote(#0)`, `quote(#*)`.
   for (const [key, verdicts] of goCallSiteVerdicts(root)) out.set(key, verdicts);
+  // What this file writes to package-level variables: `tables=`.
+  for (const [key, verdicts] of packageVarWrites(root)) out.set(key, verdicts);
   // A field's writes: one verdict, keyed by its token (`Store.stage=`).
   for (const [token, values] of fieldWrites(root)) {
     const pending = new Set<string>();
@@ -715,20 +718,61 @@ function goCallSiteVerdicts(root: GoSyntaxNode): Map<string, Array<readonly stri
   const visit = (n: GoSyntaxNode): void => {
     if (n.type === 'call_expression') {
       const callee = n.childForFieldName('function');
-      if (callee?.type === 'identifier' && /^[a-z_]/.test(callee.text)) {
+      // `helper(x)`, or `s.helper(x)` for an unexported method (same-named
+      // methods of different types pool their calls: stricter, not looser).
+      const name = callee?.type === 'identifier' ? callee.text
+        : callee?.type === 'selector_expression' ? callee.childForFieldName('field')?.text : undefined;
+      if (name && /^[a-z_]/.test(name)) {
         callArguments(n).forEach((arg, i) => {
           if (arg.type === 'variadic_argument') return;
           const pending = new Set<string>();
-          merge(goParameterToken(callee.text, i), valueFree(arg, { seen: new Set(), sqlQuoting: true, pending }) ? [...pending].sort() : null);
+          merge(goParameterToken(name, i), valueFree(arg, { seen: new Set(), sqlQuoting: true, pending }) ? [...pending].sort() : null);
         });
       }
-      for (const c of n.namedChildren) if (c.startIndex !== callee?.startIndex) visit(c);
+      for (const c of n.namedChildren) {
+        if (c.startIndex !== callee?.startIndex) visit(c);
+        else if (callee.type === 'selector_expression') visit(callee.childForFieldName('operand') ?? callee);
+      }
       return;
     }
     if (n.type === 'identifier' && /^[a-z_]/.test(n.text) && isValueUse(n)) merge(`${n.text}(#*)`, null);
+    // A method value (`f := s.helper`) is called out of sight.
+    if (n.type === 'selector_expression') {
+      const field = n.childForFieldName('field')?.text;
+      if (field && /^[a-z_]/.test(field)) merge(`${field}(#*)`, null);
+      visit(n.childForFieldName('operand') ?? n);
+      return;
+    }
     for (const c of n.namedChildren) visit(c);
   };
   visit(root);
+  return out;
+}
+
+/**
+ * What this file writes to each package-level name — its declaration value
+ * and any assignment or element store, in any function — judged for the
+ * package: `name=` → [the sibling names those values are value-free given,
+ * or null when any is not, or the name's address is taken]. A variable
+ * declared in one file and read in another settles on every file's writes.
+ *
+ * @param root A Go file's root node.
+ * @returns Token → one-element verdict list.
+ */
+function packageVarWrites(root: GoSyntaxNode): Map<string, Array<readonly string[] | null>> {
+  const out = new Map<string, Array<readonly string[] | null>>();
+  for (const [name, info] of scopeIndex(root, true)) {
+    if (info.unknown) {
+      out.set(`${name}=`, [null]);
+      continue;
+    }
+    if (info.values.length === 0) continue;
+    const pending = new Set<string>();
+    const scope: ValueFreeScope = { seen: new Set(), sqlQuoting: true, pending };
+    const free = info.values.every((v) => (v instanceof CallResult ? resultValueFree(v.call, v.index, scope) : valueFree(v, scope)));
+    pending.delete(name);
+    out.set(`${name}=`, [free ? [...pending].sort() : null]);
+  }
   return out;
 }
 

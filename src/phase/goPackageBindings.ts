@@ -56,9 +56,10 @@ export function goPackageSurfaceByDir(facts: readonly GoPackageBindingFact[]): M
  * (`relation()#0`) every declaration of which returns only such values, a
  * field (`Store.stage=`) every write of which is such a value, a check by a
  * validator (`checkNames()?0`) that rejects any argument there that is not
- * identifier text, or a parameter of an unexported function (`quote(#0)`)
- * that every call in the package passes such a value (an empty list never
- * settles anything).
+ * identifier text, a parameter of an unexported function or method
+ * (`quote(#0)`) that every call in the package passes such a value, or a
+ * package-level variable (`tables`) every write of which, in any file, is
+ * such a value (an empty list never settles anything).
  *
  * @param file - The file of the SQL site.
  * @param names - The sibling-file names the site is safe given.
@@ -87,6 +88,12 @@ export function settledBySiblingConstants(
     }
     const validator = validatorTokenVerdict(name, surface.results);
     if (validator !== undefined) return validator !== null && validator.every(settled);
+    if (/^[A-Za-z_][A-Za-z0-9_]*$/.test(name)) {
+      // A package-level variable declared in a sibling file: every file's
+      // writes of it (declaration, assignments, element stores) value-free.
+      const writes = surface.results.get(`${name}=`)?.[0];
+      return writes !== undefined && writes !== null && writes.every(settled);
+    }
     const param = /^(.+)\(#(\d+)\)$/.exec(name);
     if (param) {
       // A caller-chosen parameter of an unexported function: every call of it
