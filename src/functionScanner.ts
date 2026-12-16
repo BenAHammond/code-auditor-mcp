@@ -9,6 +9,7 @@
  */
 
 import { FunctionMetadata, EnhancedFunctionMetadata, AuditOptions } from './types.js';
+import { declaredFunctionCalls } from './phase/localCallees.js';
 import { discoverFiles, getLanguageFromPath } from './utils/fileDiscovery.js';
 import { parseTypeScriptFile } from './utils/astParser.js';
 import { errorMessage } from './utils/errorMessage.js';
@@ -193,7 +194,7 @@ function extractTreeFunctionsFromSource(
   // and the same record push; only the label and kind-specific metadata vary.
   const deriveFunctionData = (node: ASTNode) => {
     const body = findChildOfType(node, 'statement_block');
-    const functionCalls = body ? extractFunctionCalls(body, content, importMap) : [];
+    const functionCalls = body ? declaredFunctionCalls(body, content, importMap, node) : [];
     const normalizedCalls = functionCalls.map(call =>
       normalizeCallTarget(call.callee, filePath, localFunctions)
     );

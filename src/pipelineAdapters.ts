@@ -14,6 +14,7 @@
  *   - Invariants: Stage 3 reducer — receives full file list, runs rule engine
  */
 
+import { declaredFunctionCalls } from './phase/localCallees.js';
 import { createHash } from 'crypto';
 import path from 'path';
 import { MIGRATED_RULES } from './phase/rules/registry.js';
@@ -48,7 +49,6 @@ import {
 } from './languages/adapterBridge.js';
 import {
   buildImportMap,
-  extractFunctionCalls,
 } from './utils/dependencyExtractor.js';
 import { classifyImportSpecifier, DEFAULT_VIRTUAL_MODULES } from './graph/importClassification.js';
 import {
@@ -137,7 +137,7 @@ function collectFunctionEntries(
       const { line } = getLineAndColumn(node);
       const endLine = node.location.end.line;
       const body = getFunctionBody(node, sourceCode);
-      const calls = extractFunctionCalls(node, sourceCode, importMap);
+      const calls = declaredFunctionCalls(node, sourceCode, importMap);
       const callNames = [...new Set(calls.map((c) => c.callee))];
 
       fnEntries.push({
@@ -175,7 +175,7 @@ function collectFunctionEntries(
       const { line } = getLineAndColumn(node);
       const endLine = node.location.end.line;
       const body = getFunctionBody(node, sourceCode);
-      const calls = extractFunctionCalls(node, sourceCode, importMap);
+      const calls = declaredFunctionCalls(node, sourceCode, importMap);
       const callNames = [...new Set(calls.map((c) => c.callee))];
 
       fnEntries.push({
@@ -206,7 +206,7 @@ function collectFunctionEntries(
     const { line } = getLineAndColumn(arrowFunc);
     const endLine = arrowFunc.location.end.line;
     const body = getFunctionBody(arrowFunc, sourceCode);
-    const calls = extractFunctionCalls(arrowFunc, sourceCode, importMap);
+    const calls = declaredFunctionCalls(arrowFunc, sourceCode, importMap);
     const callNames = [...new Set(calls.map((c) => c.callee))];
 
     fnEntries.push({

@@ -28,12 +28,13 @@ import {
   calculateComplexity,
   getFunctionBody,
 } from '../languages/adapterBridge.js';
-import { buildImportMap, extractFunctionCalls, extractIdentifierUsage } from '../utils/dependencyExtractor.js';
+import { buildImportMap, extractIdentifierUsage } from '../utils/dependencyExtractor.js';
 import { getImportsDetailed } from '../utils/astUtils.js';
 import { isReactComponent, detectComponentType, getComponentName } from '../utils/reactDetection.js';
 import { getLanguageFromPath } from '../utils/fileDiscovery.js';
 import type { ASTNode } from '../languages/types.js';
 import { findNodeOfKindByLocation } from '../languages/locationIndex.js';
+import { declaredFunctionCalls } from './localCallees.js';
 import { buildGoImportMap } from '../languages/go/goResolution.js';
 
 /** A function/method node's name — `name` field first (works for both
@@ -71,7 +72,9 @@ function row(
   const { filePath, sourceCode, lang, importMap, importNames } = ctx;
   const { line } = getLineAndColumn(node);
   const body = getFunctionBody(node, sourceCode);
-  const calls = extractFunctionCalls(node, sourceCode, importMap);
+  // A bare call of a parameter or local (`cancel()`) calls a function value,
+  // not the declared function that happens to share its name.
+  const calls = declaredFunctionCalls(node, sourceCode, importMap);
   // Item 4 2b — the phase-parse equivalent of `functions.used_imports`. Same
   // derivation as `functionScanner.ts` (the sync path that used to be the only
   // writer of that column): the identifier-usage walk over the function's full
