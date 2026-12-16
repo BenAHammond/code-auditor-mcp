@@ -234,7 +234,8 @@ export interface RuleCoverage {
   count: number;
   /** For notApplicable: what input was missing. For cannot-fire: why the rule is
    *  broken in the tool (a declared fact has no producer for its format). For
-   *  incomplete: which declared fact was missing for which files. */
+   *  incomplete, and for fired when some files' facts were missing (the count
+   *  is then a floor): which declared fact was missing for which files. */
   reason?: string;
 }
 

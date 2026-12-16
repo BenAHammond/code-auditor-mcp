@@ -179,6 +179,17 @@ describe('Go parity: every Go-reading rule reports its Go fixture', () => {
     expect(entry?.reason).toMatch(/call-graph/);
   });
 
+  // A producer that threw on a fixture file leaves its fact incomplete there,
+  // and every row that file pins then tests the fallback, not the analysis.
+  it('every fact is built for every fixture file: no rule reports a file it could not read', () => {
+    // The call graph is missing for the whole run, not a file: carded above.
+    const missing = coverage
+      .filter((c) => !/fact "call-graph"/.test(c.reason ?? ''))
+      .filter((c) => /incomplete(?::| for \d+ file)/.test(c.reason ?? ''))
+      .map((c) => `${c.ruleId} (${c.state}): ${c.reason}`);
+    expect(missing).toEqual([]);
+  });
+
   it('names the generated file it left out, rather than reporting it clean', () => {
     const gen = diagnostics.find((d) => d.kind === 'generated-excluded');
     expect(gen?.message).toContain('internal/pb/thing.pb.go');

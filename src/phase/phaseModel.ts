@@ -567,6 +567,12 @@ async function buildFacts(
     const judge = (producer as { incomplete?: (o: unknown, f: unknown) => string | null }).incomplete;
     const reason = judge?.call(producer, output, upstream) ?? null;
     if (reason) markIncomplete(kind, reason);
+    // A fact built from an incomplete fact is incomplete for the same files: a
+    // rule reading `data-access-calls` must not read "judged clean" where the
+    // `go-package-bindings` it was settled against never got built.
+    for (const need of producer.needs) {
+      for (const file of incompleteFacts.get(need) ?? []) markIncomplete(kind, file);
+    }
   }
 
   // Spec 70 — merge the traverse phase's walk-level unread reasons ahead of the

@@ -148,6 +148,18 @@ describe('Spec 68 §8 — deriveCoverage (guard 9)', () => {
     expect(cov[0].reason).toContain('file-symbols');
   });
 
+  it('fired with a file missing: still fired, and the reason says the count is a floor', () => {
+    const r = rule('floor', ['typescript'], ['file-symbols']);
+    const cov = deriveCoverage({
+      rules: [r],
+      findings: [finding('floor')],
+      presentFormats: new Set<Format>(['typescript']),
+      incompleteFacts: new Map([['file-symbols', new Set(['/a.ts'])]]),
+    });
+    expect(cov[0].state).toBe('fired');
+    expect(cov[0].reason).toBe('fact "file-symbols" incomplete: /a.ts');
+  });
+
   it('clean: complete input, every fact servable, no findings → could have fired', () => {
     const r = rule('clean', ['typescript'], ['file-symbols']);
     const cov = deriveCoverage({

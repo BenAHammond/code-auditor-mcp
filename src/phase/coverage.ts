@@ -93,7 +93,12 @@ export function deriveCoverage(input: CoverageInput): RuleCoverage[] {
     const group = input.groupOf?.(rule.id) ?? rule.id;
 
     const count = countByRule.get(rule.id) ?? 0;
-    if (count > 0) return { ruleId: rule.id, analyzer: group, state: 'fired', count } as RuleCoverage;
+    if (count > 0) {
+      // A rule that fired on some files but whose facts are missing for others
+      // still says so: its count is a floor, not the whole answer.
+      const partial = incompleteReason(rule.needs.facts as readonly FactKind[], input.incompleteFacts);
+      return { ruleId: rule.id, analyzer: group, state: 'fired', count, ...(partial ? { reason: partial } : {}) } as RuleCoverage;
+    }
 
     if (input.enabledRules && !input.enabledRules.has(rule.id)) {
       return {
@@ -144,24 +149,35 @@ export function deriveCoverage(input: CoverageInput): RuleCoverage[] {
       } as RuleCoverage;
     }
 
-    const facts = presentArms.flatMap((arm) => arm.reads);
-    for (const fact of new Set(facts)) {
-      const files = input.incompleteFacts?.get(fact);
-      if (files && files.size > 0) {
-        return {
-          ruleId: rule.id,
-          analyzer: group,
-          state: 'incomplete',
-          count: 0,
-          reason: files.size === 1
-            ? `fact "${fact}" incomplete: ${[...files][0]}`
-            : `fact "${fact}" incomplete for ${files.size} file(s)`,
-        } as RuleCoverage;
-      }
+    const incomplete = incompleteReason(presentArms.flatMap((arm) => arm.reads), input.incompleteFacts);
+    if (incomplete) {
+      return { ruleId: rule.id, analyzer: group, state: 'incomplete', count: 0, reason: incomplete } as RuleCoverage;
     }
 
     return { ruleId: rule.id, analyzer: group, state: 'clean', count: 0 } as RuleCoverage;
   });
+}
+
+/**
+ * The first of `facts` missing for some file, as a coverage reason; null when
+ * every one is complete.
+ *
+ * @param facts - The facts a rule reads.
+ * @param incompleteFacts - Fact kind → files whose fact is incomplete.
+ * @returns The reason, or null.
+ */
+function incompleteReason(
+  facts: readonly FactKind[],
+  incompleteFacts: CoverageInput['incompleteFacts'],
+): string | null {
+  for (const fact of new Set(facts)) {
+    const files = incompleteFacts?.get(fact);
+    if (!files || files.size === 0) continue;
+    return files.size === 1
+      ? `fact "${fact}" incomplete: ${[...files][0]}`
+      : `fact "${fact}" incomplete for ${files.size} file(s)`;
+  }
+  return null;
 }
 
 /**

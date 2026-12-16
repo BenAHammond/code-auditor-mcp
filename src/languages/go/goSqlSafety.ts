@@ -510,6 +510,9 @@ export function goAnyFieldToken(field: string): string {
 
 /** Are all of a file's writes of `field`, under any owner, value-free? */
 function anyFieldWritesValueFree(file: GoSyntaxNode, field: string, scope: ValueFreeScope): boolean {
+  const key = `${goAnyFieldToken(field)}@${file.startIndex}`;
+  if (scope.seen.has(key)) return true;
+  scope.seen.add(key);
   for (const [token, writes] of fieldWrites(file)) {
     if (!token.endsWith(`.${field}=`)) continue;
     if (!writes.every((w) => w.type !== 'selector_expression' && valueFree(w, scope))) return false;
@@ -544,6 +547,9 @@ function namedType(type: GoSyntaxNode | null): string | null {
   return t?.type === 'type_identifier' ? t.text : null;
 }
 
+/** {@link fieldWrites} per file root: one walk per tree, not one per read. */
+const fieldWritesCache = new WeakMap<object, Map<string, GoSyntaxNode[]>>();
+
 /**
  * The writes of a field in a file: `T{field: v}` and `&T{field: v}`, and
  * `x.field = v`, owned by `T` when `x` is a `T` method's receiver, else by an
@@ -553,7 +559,12 @@ function namedType(type: GoSyntaxNode | null): string | null {
  * @returns Field token (see {@link goFieldToken}) → the values written.
  */
 function fieldWrites(file: GoSyntaxNode): Map<string, GoSyntaxNode[]> {
+  // Node wrappers are not stable identities; the tree is (as for scopeIndexes).
+  const tree = (file as unknown as { tree?: object }).tree;
+  const cached = tree ? fieldWritesCache.get(tree) : undefined;
+  if (cached) return cached;
   const out = new Map<string, GoSyntaxNode[]>();
+  if (tree) fieldWritesCache.set(tree, out);
   const add = (token: string, value: GoSyntaxNode): void => {
     const list = out.get(token);
     if (list) list.push(value);
@@ -589,6 +600,11 @@ function fieldWrites(file: GoSyntaxNode): Map<string, GoSyntaxNode[]> {
 
 /** Are the file's writes of `owner.field` all value-free? Null when it writes none. */
 function fieldWritesValueFree(file: GoSyntaxNode, owner: string, field: string, scope: ValueFreeScope): boolean | null {
+  // A write whose value reads the same field adds no new value: the cycle is
+  // judged by the field's other writes.
+  const key = `${goFieldToken(owner, field)}@${file.startIndex}`;
+  if (scope.seen.has(key)) return true;
+  scope.seen.add(key);
   const writes = [...(fieldWrites(file).get(goFieldToken(owner, field)) ?? []), ...(fieldWrites(file).get(goFieldToken('*', field)) ?? [])];
   if (writes.length === 0) return null;
   return writes.every((w) => w.type !== 'selector_expression' && valueFree(w, scope));

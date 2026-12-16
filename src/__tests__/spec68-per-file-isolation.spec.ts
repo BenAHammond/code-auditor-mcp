@@ -72,6 +72,25 @@ describe('Spec 68 §16.8 — per-file failure isolation', () => {
     expect(calls).toBeGreaterThan(0);
   });
 
+  it('a corpus fact built from an incomplete file fact is incomplete for the same file', async () => {
+    // `data-access-calls` settles Go SQL against `go-package-bindings`; a file
+    // whose bindings were never built must not leave the calls fact "complete".
+    const GO = 'package p\n\nfunc f() {}\n';
+    const result = await runPhaseModelOverFiles(
+      [{ path: 'a.go', content: GO }, { path: 'b.go', content: GO }],
+      thresholds,
+      {
+        projectRoot: FIXTURE_ROOT,
+        enabledRules: new Set(['sql-injection-risk']),
+        beforeProcess: (kind, file) => {
+          if (kind === 'go-package-bindings' && file === 'a.go') throw new Error('seeded producer failure');
+        },
+      },
+    );
+    expect([...(result.incompleteFacts.get('go-package-bindings') ?? [])]).toEqual(['a.go']);
+    expect([...(result.incompleteFacts.get('data-access-calls') ?? [])]).toEqual(['a.go']);
+  });
+
   it('a file that fails to parse is recorded incomplete for every fact kind its format supplies', async () => {
     // `x.xyz` resolves to no adapter, so `parseOne` returns null. `formatFor`
     // defaults it to `typescript`, whose `file-symbols` producer would otherwise
