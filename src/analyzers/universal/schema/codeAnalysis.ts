@@ -1371,8 +1371,7 @@ export function getFirstStringArgument(
 ): string | null {
   const literal = queryArguments(node, adapter).find((arg) => adapter.isStringLiteral(arg));
   if (!literal) return null;
-  const text = adapter.getNodeText(literal, sourceCode).trim();
-  return unquoteLiteral(text) ?? text;
+  return literalNodeBody(adapter.getNodeText(literal, sourceCode));
 }
 
 /**
@@ -1401,14 +1400,27 @@ function firstCallArgument(node: ASTNode, adapter: LanguageAdapter): ASTNode | n
 }
 
 /**
- * Strip surrounding quotes/backticks from a string/template literal's raw text.
- * Returns null when the text is not ONE string literal — a call result, or a
- * binary expression, including a concatenation that merely starts and ends
- * with a quote (`` `SELECT … FROM s.` + t + ` WHERE …` ``, whose "body" would
- * read `` ` + t + ` `` as a quoted identifier). That is how unresolvable SQL is
- * distinguished.
+ * The body of a node the parser already identified as ONE string/template
+ * literal: its raw text with the surrounding quotes/backticks stripped. The
+ * node type is the evidence; nothing in the text is re-examined.
  *
- * @param text The initializer or argument source text.
+ * @param text The literal node's raw text.
+ * @returns The literal's body.
+ */
+function literalNodeBody(text: string): string {
+  const t = text.trim();
+  return /^(['"`]).*\1$/s.test(t) ? t.slice(1, -1) : t;
+}
+
+/**
+ * The body of an initializer known only as source TEXT (no value node), or null
+ * when that text is not ONE string literal — a call result, or a binary
+ * expression, including a concatenation that merely starts and ends with a
+ * quote (`` `SELECT … FROM s.` + t + ` WHERE …` ``, whose "body" would read
+ * `` ` + t + ` `` as a quoted identifier). That is how unresolvable SQL is
+ * distinguished. Text from a parsed literal node uses {@link literalNodeBody}.
+ *
+ * @param text The initializer source text.
  * @returns The literal's body, or null when the text is not a single literal.
  */
 function unquoteLiteral(text: string): string | null {
@@ -1565,8 +1577,7 @@ function isSqlComposition(node: ASTNode, adapter: LanguageAdapter): boolean {
 function readSqlValue(node: ASTNode, ast: AST, adapter: LanguageAdapter, sourceCode: string, depth = 0): SqlValueReading {
   const n = unwrapExpression(node, adapter);
   if (n.type === 'string' || n.type === 'template_string') {
-    const text = unquoteLiteral(adapter.getNodeText(n, sourceCode));
-    return text === null ? { unreadable: true } : { texts: [text] };
+    return { texts: [literalNodeBody(adapter.getNodeText(n, sourceCode))] };
   }
   if (n.type === 'ternary_expression') {
     // [condition, '?', consequence, ':', alternative]
@@ -1968,7 +1979,7 @@ export function sqlAtPositions(
     if (!r) continue;
     if (r.k === 'lit') {
       const raw = sourceCode.slice(r.r[0], r.r[1]).trim();
-      texts.push(unquoteLiteral(raw) ?? raw);
+      texts.push(literalNodeBody(raw));
     } else if (r.k === 'sql') {
       texts.push(r.t);
     } else if (r.k === 'sqls') {
