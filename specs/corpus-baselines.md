@@ -3111,7 +3111,7 @@ Correction: the round-7 board comments made between the reboot and this entry sa
 those runs. The measure loop now reads both from clean clones and refuses to compare
 an unmeasured output.
 
-### Precision round 8 (`baf1840`, `5d4ac57`)
+### Precision round 8 (`baf1840`, `5d4ac57`, `14530ad`)
 
 Measured as round 7 (frozen snapshots, fresh data dir, telemetry off; hhra-org and
 recall-protocol from clean clones), against the round-7 run at `551640a` (the
@@ -3155,3 +3155,15 @@ recall-protocol from clean clones), against the round-7 run at `551640a` (the
   functions attributed to each call, not all to the first) and the uncovered-risk
   guard move no other count: uncovered-risk is opt-in and none of these corpora
   enables it.
+- **`14530ad` (an unproven receiver is not a clean sql-injection-risk
+  candidate)** moves no finding count on any corpus. knex's `cannot-fire`
+  diagnostics rise 95 → 206: TypeScript sites whose SQL is built by
+  interpolation and whose literal pieces read as SQL are now nominated as
+  unproven receivers. They are knex's own dialect compilers handing
+  interpolated DDL/DML to `this.pushQuery(…)` / `this.unshiftQuery(…)` (e.g.
+  `lib/dialects/cockroachdb/crdb-tablecompiler.js:33`,
+  `lib/dialects/mysql/schema/mysql-tablecompiler.js:66`) and
+  `wrapSqlWithCatch`, plus a few keyword-led prose strings to commander's
+  `.description(…)` in `bin/cli.js`, the same evidence standard a static string
+  argument already meets. Before, those sites were invisible to every list: the
+  rule could not judge them and said nothing.
