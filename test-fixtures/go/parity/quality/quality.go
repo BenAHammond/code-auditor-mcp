@@ -52,3 +52,32 @@ func Greeting(name string) string {
 	fmt.Println("hello, welcome to the service")
 	return "hello, welcome to the service" + name
 }
+
+// LoadAll wraps each failure with the same context: a format template, not a
+// duplicated value.
+func LoadAll(paths []string) error {
+	for _, p := range paths {
+		if _, err := os.Stat(p); err != nil {
+			return fmt.Errorf("load widget config: %w", err) // want-not: duplicate-string-literal
+		}
+		if _, err := os.ReadFile(p); err != nil {
+			return fmt.Errorf("load widget config: %w", err)
+		}
+		if err := os.Chmod(p, 0o600); err != nil {
+			return fmt.Errorf("load widget config: %w", err)
+		}
+	}
+	return nil
+}
+
+// Review moves an item through the same status text three times.
+func Review(state string) string {
+	if state == "awaiting manual review" { // want: duplicate-string-literal
+		return "approved"
+	}
+	if state == "" {
+		state = "awaiting manual review"
+	}
+	fmt.Println("status:", "awaiting manual review")
+	return state
+}
