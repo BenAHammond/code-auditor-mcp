@@ -17,7 +17,7 @@ import {
   type ProvenanceEvidence,
   type DetectionMode,
 } from '../provenance.js';
-import { extractStaticSql, extractGoStaticSql, isTemplateLiteral, isTaggedTemplateSqlCall, stripSqlQuotes } from '../sqlLiteral.js';
+import { extractStaticSql, extractGoSqlTemplate, extractGoStaticSql, isTemplateLiteral, isTaggedTemplateSqlCall, stripSqlQuotes } from '../sqlLiteral.js';
 import { isOrmMethod, handleTypesForPackage } from '../tsEcosystem.js';
 import { identifyHandle, type HandleVerdict } from '../handleIdentification.js';
 import {
@@ -3791,6 +3791,7 @@ function buildDataAccessCallCandidate(
     nodeText,
     method: extractMethodName(node, adapter, sourceCode),
     sqlArg,
+    sqlTemplate: adapter.name === 'go' ? extractGoSqlTemplate(node, adapter) : null,
     isOrmCall,
     isTaggedSqlCall,
     isQueryBuilderShape: isQueryBuilder,

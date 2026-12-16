@@ -937,20 +937,22 @@ export function goStatementSqlText(call: GoSyntaxNode): string | null {
  *
  * @param arg The SQL argument node.
  * @param depth Constants followed so far (bounds a chain of constants).
+ * @param named Keep each name a sibling file declares as a mark instead of `?`
+ *   (see {@link goBuiltSqlTemplate}).
  * @returns The SQL text with `?` for each value operand, or null.
  */
-export function goBuiltSqlText(arg: GoSyntaxNode, depth = 0): string | null {
+export function goBuiltSqlText(arg: GoSyntaxNode, depth = 0, named = false): string | null {
   const n = unparen(arg);
   if (isGoStringLiteral(n)) return literalText(n);
   if (isPlus(n)) {
     const ops = goConcatOperands(n);
     if (!ops.some(isGoStringLiteral)) return null;
-    return ops.map((o) => (isGoStringLiteral(o) ? literalText(o) : operandSqlText(o, depth))).join('');
+    return ops.map((o) => (isGoStringLiteral(o) ? literalText(o) : operandSqlText(o, depth, named))).join('');
   }
   const formatted = goFormatCall(n);
   if (formatted) {
     return formatted.pieces.reduce((text, piece, i) =>
-      text + piece + (i < formatted.values.length ? operandSqlText(formatted.values[i], depth) : ''), '');
+      text + piece + (i < formatted.values.length ? operandSqlText(formatted.values[i], depth, named) : ''), '');
   }
   return null;
 }
@@ -963,10 +965,60 @@ const MAX_CONSTANT_DEPTH = 4;
  * when it names exactly one string value (`tenantScope = "tenant_id=$1 AND …"`),
  * else the placeholder `?` for a value the caller chooses.
  */
-function operandSqlText(operand: GoSyntaxNode, depth: number): string {
+function operandSqlText(operand: GoSyntaxNode, depth: number, named: boolean): string {
   const n = unparen(operand);
   if (n.type !== 'identifier' || depth >= MAX_CONSTANT_DEPTH) return '?';
+  if (named && undeclaredInFile(n)) return goPackageNameMark(n.text);
   const values = goNameValues(n);
   if (!values || values.length !== 1) return '?';
-  return goBuiltSqlText(values[0], depth + 1) ?? '?';
+  return goBuiltSqlText(values[0], depth + 1, named) ?? '?';
+}
+
+/** Neither the enclosing function nor the file declares the name: it is a
+ *  package-level name of a sibling file (or a builtin). */
+function undeclaredInFile(use: GoSyntaxNode): boolean {
+  const fn = enclosingFunction(use);
+  if (fn && resolveName(fn, use.text, false) !== 'undeclared') return false;
+  return resolveName(sourceFile(use), use.text, true) === 'undeclared';
+}
+
+/** Delimits a sibling-file name in a SQL template (never valid SQL text). */
+const PACKAGE_NAME_MARK = '\u0000';
+const PACKAGE_NAME_MARKS = /\u0000([^\u0000]+)\u0000/g;
+
+/** A sibling-file name as it stands in a SQL template. */
+function goPackageNameMark(name: string): string {
+  return `${PACKAGE_NAME_MARK}${name}${PACKAGE_NAME_MARK}`;
+}
+
+/**
+ * The SQL text of a built argument with each name declared in a sibling file of
+ * the package kept as a mark, for the corpus stage to fill from the package's
+ * constants ({@link fillGoPackageNames}). Null when the argument holds no
+ * string text or names nothing from a sibling file.
+ *
+ * @param arg The SQL argument node (or a constant's value).
+ * @returns The template, or null.
+ */
+export function goBuiltSqlTemplate(arg: GoSyntaxNode): string | null {
+  const text = goBuiltSqlText(arg, 0, true);
+  return text !== null && text.includes(PACKAGE_NAME_MARK) ? text : null;
+}
+
+/**
+ * A SQL template with each sibling-file name replaced by that package
+ * constant's SQL text (followed through constants built from constants, to a
+ * bound), or by `?` when the package has no such string constant.
+ *
+ * @param template A template from {@link goBuiltSqlTemplate}.
+ * @param constantSql The package's constant name → SQL text (itself a template
+ *   where it names another sibling-file constant).
+ * @param depth Constants followed so far (bounds a chain of constants).
+ * @returns The SQL text.
+ */
+export function fillGoPackageNames(template: string, constantSql: ReadonlyMap<string, string>, depth = 0): string {
+  return template.replace(PACKAGE_NAME_MARKS, (_m, name: string) => {
+    const text = constantSql.get(name);
+    return text === undefined || depth >= MAX_CONSTANT_DEPTH ? '?' : fillGoPackageNames(text, constantSql, depth + 1);
+  });
 }

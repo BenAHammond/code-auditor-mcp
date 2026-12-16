@@ -17,6 +17,7 @@
 
 import { repeatsPerItem, statementIsABatch } from '../analyzers/loopRepetition.js';
 import { dirname } from 'node:path';
+import { fillGoPackageNames } from '../languages/go/goSqlSafety.js';
 import type {
   DataAccessCallCandidate,
   DbCallCandidate,
@@ -1166,7 +1167,10 @@ function buildDataAccessCall(
   // of the template (path 2).
   if (cand.skipCallForTemplateArg) return null;
 
-  const sqlArg = cand.sqlArg;
+  // Go: a name a sibling file declares reads as that package constant's text.
+  const sqlArg = cand.sqlTemplate
+    ? fillGoPackageNames(cand.sqlTemplate, surfaceByDir.get(dirname(cand.file))?.constantSql ?? new Map())
+    : cand.sqlArg;
   // `resolveSiteDialect` reads the node's *own* callee — the `site*` identity —
   // distinct from the handle verdict's enclosing-call identity.
   const siteDialect =

@@ -13,7 +13,7 @@
 import { dirname } from 'node:path';
 import type { AstFile, GoPackageBindingFact, GoPackageBinding } from './types.js';
 import { buildGoFileBindings } from '../languages/go/goResolution.js';
-import { goDeclarationResults, type GoSyntaxNode } from '../languages/go/goSqlSafety.js';
+import { goBuiltSqlText, goDeclarationResults, type GoSyntaxNode } from '../languages/go/goSqlSafety.js';
 import { validatorTokenVerdict } from '../languages/go/goIdentifierGuards.js';
 import { getRawNode } from '../languages/tree-sitter/rawNode.js';
 
@@ -24,6 +24,8 @@ export interface GoPackageSurface {
   /** Function or method name → per-result verdict (see `goDeclarationResults`),
    *  combined across the package's files. */
   readonly results: ReadonlyMap<string, ReadonlyArray<readonly string[] | null>>;
+  /** Package-level constant name → its SQL text (see `goConstantSql`). */
+  readonly constantSql: ReadonlyMap<string, string>;
 }
 
 /**
@@ -34,12 +36,13 @@ export interface GoPackageSurface {
  * @returns Directory → the package's constants and function results.
  */
 export function goPackageSurfaceByDir(facts: readonly GoPackageBindingFact[]): Map<string, GoPackageSurface> {
-  const byDir = new Map<string, { constants: Set<string>; results: Map<string, Array<readonly string[] | null>> }>();
+  const byDir = new Map<string, { constants: Set<string>; results: Map<string, Array<readonly string[] | null>>; constantSql: Map<string, string> }>();
   for (const fact of facts) {
     const dir = dirname(fact.file);
     let surface = byDir.get(dir);
-    if (!surface) byDir.set(dir, (surface = { constants: new Set(), results: new Map() }));
+    if (!surface) byDir.set(dir, (surface = { constants: new Set(), results: new Map(), constantSql: new Map() }));
     for (const { name, binding } of fact.bindings) if (binding.kind === 'const') surface.constants.add(name);
+    for (const { name, text } of fact.constantSql ?? []) if (!surface.constantSql.has(name)) surface.constantSql.set(name, text);
     for (const { name, results } of fact.results) {
       const prior = surface.results.get(name);
       surface.results.set(name, prior
@@ -132,7 +135,32 @@ export function extractGoPackageBindings(file: AstFile): GoPackageBindingFact[] 
   const bindings: GoPackageBinding[] = [...buildGoFileBindings(file.ast).entries()].map(
     ([name, binding]) => ({ name, binding }),
   );
-  const declared = goDeclarationResults(getRawNode(file.ast.root) as unknown as GoSyntaxNode);
+  const root = getRawNode(file.ast.root) as unknown as GoSyntaxNode;
+  const declared = goDeclarationResults(root);
   const results = [...declared].map(([name, verdicts]) => ({ name, results: verdicts }));
-  return [{ file: file.file, bindings, results }];
+  return [{ file: file.file, bindings, results, constantSql: goConstantSql(root) }];
+}
+
+/**
+ * The SQL text of each package-level constant declared one name to one value
+ * (`const scope = "org_id = $1"`, or built from other constants with `+`), so
+ * a query in a sibling file reads it as its own text.
+ *
+ * @param root The file's `source_file` node.
+ * @returns Name and SQL text per such constant.
+ */
+function goConstantSql(root: GoSyntaxNode): { name: string; text: string }[] {
+  const out: { name: string; text: string }[] = [];
+  for (const decl of root.namedChildren) {
+    if (decl?.type !== 'const_declaration') continue;
+    for (const spec of decl.namedChildren) {
+      if (spec?.type !== 'const_spec') continue;
+      const names = spec.namedChildren.filter((c) => c?.type === 'identifier');
+      const values = spec.childForFieldName('value')?.namedChildren ?? [];
+      if (names.length !== 1 || values.length !== 1 || !names[0] || !values[0]) continue;
+      const text = goBuiltSqlText(values[0], 0, true);
+      if (text !== null) out.push({ name: names[0].text, text });
+    }
+  }
+  return out;
 }

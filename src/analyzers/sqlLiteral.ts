@@ -19,7 +19,7 @@
 
 import type { ASTNode, LanguageAdapter } from '../languages/types.js';
 import type { GoResolutionEnv } from '../languages/go/goResolution.js';
-import { goBuiltSqlText, goSqlArgument, type GoSyntaxNode } from '../languages/go/goSqlSafety.js';
+import { goBuiltSqlTemplate, goBuiltSqlText, goSqlArgument, type GoSyntaxNode } from '../languages/go/goSqlSafety.js';
 import { getRawNode } from '../languages/tree-sitter/rawNode.js';
 import { SQL_TAG_NAMES } from './universal/schema/config.js';
 
@@ -359,6 +359,20 @@ export function extractStaticSql(
     return null;
   }
   return null;
+}
+
+/** A Go call's SQL argument as a template whose sibling-file names are kept
+ *  as marks (`goBuiltSqlTemplate`), for the corpus stage to fill from the
+ *  package's constants. Null when it names nothing from a sibling file.
+ *
+ * @param node - the Go call node carrying the SQL argument
+ * @param adapter - the language adapter used to read the node type
+ * @returns the template, or null
+ */
+export function extractGoSqlTemplate(node: ASTNode, adapter: LanguageAdapter): string | null {
+  if (adapter.getNodeType(node) !== 'call_expression') return null;
+  const sqlArg = goSqlArgument(getRawNode(node) as unknown as GoSyntaxNode);
+  return sqlArg ? goBuiltSqlTemplate(sqlArg) : null;
 }
 
 /** The static SQL argument of a Go call, resolving a sqlc-generated package-level

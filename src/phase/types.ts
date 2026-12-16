@@ -1200,6 +1200,10 @@ export type DataAccessCallCandidate = {
   readonly method: string | null;
   /** The static SQL argument (unquoted), or null when absent/interpolated. */
   readonly sqlArg: string | null;
+  /** Go: the SQL argument with each name a sibling file declares kept as a
+   *  mark, for the corpus stage to fill from the package's constants; null
+   *  when it names none (`goBuiltSqlTemplate`). */
+  readonly sqlTemplate: string | null;
   /** `isOrmPattern(nodeText)` — an ORM-shaped text, not necessarily SQL. */
   readonly isOrmCall: boolean;
   /** `isTaggedTemplateSqlCall` — a tagged-template SQL call (discovery path c). */
@@ -1847,6 +1851,9 @@ export type GoPackageBindingFact = {
    *  result, null when it can hold a caller-chosen value, else the sibling-file
    *  names it is value-free given (`goDeclarationResults`). */
   results: readonly GoDeclarationResults[];
+  /** Each package-level constant holding SQL text: its text, with any name
+   *  declared in a sibling file kept as a mark (`goBuiltSqlTemplate`). */
+  constantSql: readonly { name: string; text: string }[];
 };
 
 /** One function's (or same-named methods') per-result verdicts. */
