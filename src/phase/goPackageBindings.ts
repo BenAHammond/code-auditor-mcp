@@ -79,6 +79,13 @@ export function settledBySiblingConstants(
     if (surface.constants.has(name)) return true;
     if (settling.has(name)) return true; // a recursive dependency adds no new value
     settling.add(name);
+    const anyField = /^\?\.([^.]+)=$/.exec(name);
+    if (anyField) {
+      // Every write of a field of this name, under any owner, in the package.
+      const suffix = `.${anyField[1]}=`;
+      return [...surface.results].every(([key, verdicts]) =>
+        !key.endsWith(suffix) || key === name || (verdicts[0] !== null && (verdicts[0] ?? []).every(settled)));
+    }
     const field = /^(.+)\.([^.]+)=$/.exec(name);
     if (field) {
       // A field: its writes in every file of the package, including those

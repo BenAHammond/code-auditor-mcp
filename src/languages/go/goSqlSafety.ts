@@ -413,24 +413,7 @@ function valueFree(node: GoSyntaxNode, scope: ValueFreeScope): boolean {
   const n = unparen(node);
   if (isGoStringLiteral(n) || NUMBER_LITERALS.has(n.type) || n.type === 'true' || n.type === 'false' || n.type === 'nil') return true;
   if (isPlus(n)) return goConcatOperands(n).every(recur);
-
-  if (n.type === 'composite_literal') {
-    // A map's keys are values too (a range variable can hold them); a struct's
-    // keys are field names, and a slice's are constant indexes.
-    const keysAreValues = n.childForFieldName('type')?.type === 'map_type';
-    const unwrap = (el: GoSyntaxNode | undefined): GoSyntaxNode | undefined =>
-      el?.type === 'literal_element' ? el.namedChildren[0] : el;
-    const body = n.childForFieldName('body');
-    return (body?.namedChildren ?? []).every((el) => {
-      const parts = el.type === 'keyed_element'
-        ? (keysAreValues ? el.namedChildren : [el.namedChildren[el.namedChildren.length - 1]])
-        : [el];
-      return parts.every((part) => {
-        const inner = unwrap(part);
-        return inner !== undefined && recur(inner);
-      });
-    });
-  }
+  if (n.type === 'composite_literal' || n.type === 'literal_value') return literalValueFree(n, recur);
 
   if (n.type === 'identifier') {
     const fn = enclosingFunction(n);
@@ -466,16 +449,72 @@ function valueFree(node: GoSyntaxNode, scope: ValueFreeScope): boolean {
   }
 
   if (n.type === 'variadic_argument' && n.namedChildren[0]) return recur(n.namedChildren[0]);
-  if (n.type === 'selector_expression' && pending) {
-    // `s.stage` on a method's receiver: every write of the field, here and
-    // in the package's other files, must be value-free.
-    const owner = receiverTypeOf(n.childForFieldName('operand'));
-    const field = n.childForFieldName('field')?.text;
-    if (!owner || !field) return false;
+  if (n.type === 'selector_expression' && pending) return selectorValueFree(n, scope, pending);
+  return false;
+}
+
+/**
+ * A composite literal (`T{…}`) or an elided element literal (`{…}` inside
+ * `[]T{…}`, whose type is the outer one's element type) is value-free when its
+ * values are. A map's keys are values too (a range variable can hold them); a
+ * struct's keys are field names, a slice's constant indexes. In an elided
+ * literal a bare-identifier key is a field name and any other key a value.
+ */
+function literalValueFree(n: GoSyntaxNode, recur: (x: GoSyntaxNode) => boolean): boolean {
+  const unwrap = (el: GoSyntaxNode | undefined): GoSyntaxNode | undefined =>
+    el?.type === 'literal_element' ? el.namedChildren[0] : el;
+  const elided = n.type === 'literal_value';
+  const keysAreValues = !elided && n.childForFieldName('type')?.type === 'map_type';
+  const body = elided ? n : n.childForFieldName('body');
+  return (body?.namedChildren ?? []).every((el) => {
+    if (el.type !== 'keyed_element') {
+      const inner = unwrap(el);
+      return inner !== undefined && recur(inner);
+    }
+    return el.namedChildren.every((part, i) => {
+      const inner = unwrap(part);
+      if (!inner) return false;
+      const isKey = i === 0 && el.namedChildren.length > 1;
+      if (isKey && !keysAreValues && (!elided || inner.type === 'identifier' || inner.type === 'field_identifier')) return true;
+      return recur(inner);
+    });
+  });
+}
+
+/**
+ * `x.field`: on a method's receiver, every write of the field, here and in the
+ * package's other files, must be value-free (`Store.stage=`). On any other
+ * value, a field of a value-free value (a range element of a list of
+ * literals) is value-free — unless some write puts a caller's value in a field
+ * of that name through an alias, so every write of `.field`, under any owner,
+ * in every file must be value-free too (`?.field=`).
+ */
+function selectorValueFree(n: GoSyntaxNode, scope: ValueFreeScope, pending: Set<string>): boolean {
+  const operand = n.childForFieldName('operand');
+  const owner = receiverTypeOf(operand);
+  const field = n.childForFieldName('field')?.text;
+  if (!field) return false;
+  if (owner) {
     pending.add(goFieldToken(owner, field));
     return fieldWritesValueFree(sourceFile(n), owner, field, scope) !== false;
   }
-  return false;
+  if (operand?.type !== 'identifier' || !valueFree(operand, scope)) return false;
+  pending.add(goAnyFieldToken(field));
+  return anyFieldWritesValueFree(sourceFile(n), field, scope);
+}
+
+/** The token for every write of a field name under any owner: `?.name=`. */
+export function goAnyFieldToken(field: string): string {
+  return `?.${field}=`;
+}
+
+/** Are all of a file's writes of `field`, under any owner, value-free? */
+function anyFieldWritesValueFree(file: GoSyntaxNode, field: string, scope: ValueFreeScope): boolean {
+  for (const [token, writes] of fieldWrites(file)) {
+    if (!token.endsWith(`.${field}=`)) continue;
+    if (!writes.every((w) => w.type !== 'selector_expression' && valueFree(w, scope))) return false;
+  }
+  return true;
 }
 
 /** The token a field's writes left to the package stand for: `Store.stage=`;
