@@ -110,6 +110,13 @@ async function main() {
     if (!d.kind || d.kind === 'not-run') continue;
     byDiagnosticKind.set(d.kind, (byDiagnosticKind.get(d.kind) ?? 0) + 1);
   }
+  // MEASURE_DIAGNOSTICS_OUT=<file> writes every diagnostic (kind, file, line,
+  // detail) as JSON lines, so a count delta can be diffed site by site.
+  const diagnosticsOut = process.env.MEASURE_DIAGNOSTICS_OUT;
+  if (diagnosticsOut) {
+    const { writeFileSync } = await import('node:fs');
+    writeFileSync(diagnosticsOut, diagnostics.map((d) => JSON.stringify(d)).join('\n') + '\n');
+  }
   if (byDiagnosticKind.size > 0) {
     const sortedKinds = [...byDiagnosticKind.entries()].sort((a, b) => b[1] - a[1]);
     console.log('\n--- coverage diagnostics (kind) ---');
