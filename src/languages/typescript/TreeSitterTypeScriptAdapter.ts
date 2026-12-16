@@ -1968,10 +1968,11 @@ class TsConstantResolution extends TsDynamicStringConstruction {
     return guardLine;
   }
 
-  /** Walk `scopeRoot` for the first `if (!/regex/.test(x)) throw` (or the
-   *  `=== false` / `!== true` variants) that validates `idText` against a
-   *  literal regex whitelist and precedes the use at `idRaw`; return that
-   *  statement's line, or -1.  The negative-test-then-throw is the inline
+  /** Find the first `if (!/regex/.test(x)) throw` (or the `=== false` /
+   *  `!== true` variants) among the top-level statements of `scopeRoot`'s
+   *  body that validates `idText` against a literal regex whitelist and
+   *  precedes the use at `idRaw`; return that statement's line, or -1. A check
+   *  nested in another statement may not run, so it proves nothing.  The negative-test-then-throw is the inline
    *  analogue of a `validateX(x)` guard call: execution past the throw proves
    *  `x` matched the whitelist, so `x` cannot carry attacker data into a
    *  `${…}` substitution.  This is exactly what `findGuardLine` misses — it
@@ -1982,10 +1983,13 @@ class TsConstantResolution extends TsDynamicStringConstruction {
     idText: string,
   ): number {
     let line = -1;
+    const scopeRaw = getRawNode(scopeRoot);
+    const body = scopeRaw.type === 'program' ? scopeRaw : (scopeRaw as any).childForFieldName?.('body') as TreeSitterNode | null;
+    if (!body) return -1;
     this.walk(scopeRoot, (node) => {
       if (line !== -1) return;
       const raw = getRawNode(node);
-      if (raw.type !== 'if_statement') return;
+      if (raw.type !== 'if_statement' || raw.parent?.id !== body.id) return;
       if (raw.startIndex >= idRaw.startIndex) return;
       if (!this.isRegexWhitelistThrow(raw, idText)) return;
       line = node.location.start.line;

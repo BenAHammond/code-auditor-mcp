@@ -291,6 +291,25 @@ describe('checks that do not settle a value', () => {
     expect(await inj(code)).toBeGreaterThanOrEqual(1);
   });
 
+  it('a check that runs on only one branch', async () => {
+    const code = `${HANDLE}export function drop(stage: string, strict: boolean) {
+  if (strict) { if (!/^[a-z_]+$/.test(stage)) throw new Error('bad stage'); }
+  return connection.execute('DROP STAGE ' + stage);
+}
+`;
+    expect(await inj(code)).toBeGreaterThanOrEqual(1);
+  });
+
+  it('a check on a local that runs on only one branch', async () => {
+    const code = `${HANDLE}export function drop(names: string[], strict: boolean) {
+  const stage = names[0];
+  if (strict) { if (!/^[a-z_]+$/.test(stage)) throw new Error('bad stage'); }
+  return connection.execute('DROP STAGE ' + stage);
+}
+`;
+    expect(await inj(code)).toBeGreaterThanOrEqual(1);
+  });
+
   it('a checked field another method sets unchecked', async () => {
     const code = `${HANDLE}export class Store {
   constructor(private stage: string) { if (!/^[A-Z_]+$/.test(stage)) throw new Error('bad stage'); }
