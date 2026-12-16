@@ -37,6 +37,7 @@ import type {
 } from '../types.js';
 import type { Severity } from '../../types.js';
 import { RULE_REGISTRY } from '../../analyzers/ruleRegistry.js';
+import { readGoModules } from '../../languages/go/goModules.js';
 
 const META = RULE_REGISTRY;
 
@@ -83,14 +84,54 @@ function finding(
   return { ruleId, severity, message, file, line, column: 0, symbol };
 }
 
-/** The Go binary's `importGroup`: 0 stdlib, 1 third-party, 2 local. */
-function importGroup(path: string): number {
-  if (path.startsWith('.')) return 2;
-  const first = path.includes('/') ? path.slice(0, path.indexOf('/')) : path;
+/**
+ * An import's goimports group: 0 standard library, 1 third-party, 2 local. A
+ * path inside one of the project's own modules is local, whatever its shape:
+ * a module path need not contain a dot (`example-backend/internal/x`), so "no
+ * dot in the first element" identifies the standard library only after the
+ * project's modules are ruled out — the same order goimports applies.
+ *
+ * @param importPath - The import path.
+ * @param modulePaths - The `module` paths of the project's go.mod files.
+ * @returns The group number.
+ */
+function importGroup(importPath: string, modulePaths: readonly string[]): number {
+  if (importPath.startsWith('.')) return 2;
+  if (modulePaths.some((m) => importPath === m || importPath.startsWith(m + '/'))) return 2;
+  const first = importPath.includes('/') ? importPath.slice(0, importPath.indexOf('/')) : importPath;
   return first.includes('.') ? 1 : 0;
 }
 
 // ── import-organization ─────────────────────────────────────────────────────
+
+/**
+ * The first import that breaks goimports' one grouping rule: the standard
+ * library comes first, in a group (blank-line-separated run) of its own. An
+ * import is reported when it sits in a group that also holds the other kind,
+ * or when it is a standard-library import after a non-standard one. The order
+ * of third-party against local groups is a team choice (goimports imposes it
+ * only under `-local`), so it is not judged.
+ *
+ * @param imports - One file's Go imports, in source order.
+ * @param modulePaths - The project's module paths (see {@link importGroup}).
+ * @returns The first offending import, or undefined.
+ */
+function firstUngroupedStdlibImport(imports: readonly ImportFact[], modulePaths: readonly string[]): ImportFact | undefined {
+  const isStdlib = imports.map((imp) => importGroup(imp.source, modulePaths) === 0);
+  // A standard-library import after a non-standard one is the import to move.
+  const firstNonStdlib = isStdlib.indexOf(false);
+  if (firstNonStdlib >= 0) {
+    const late = isStdlib.findIndex((std, i) => std && i > firstNonStdlib);
+    if (late >= 0) return imports[late];
+  }
+  // Otherwise the standard library leads; report a group that runs on into the
+  // other kind without a blank line.
+  for (let i = 1; i < imports.length; i++) {
+    const sameGroup = imports[i].line === imports[i - 1].line + 1;
+    if (sameGroup && isStdlib[i] !== isStdlib[i - 1]) return imports[i];
+  }
+  return undefined;
+}
 
 const importOrganization: RuleDefinition<ImportNeeds> = {
   id: 'import-organization',
@@ -119,17 +160,9 @@ const importOrganization: RuleDefinition<ImportNeeds> = {
       list.push(imp);
       byFile.set(imp.file, list);
     }
+    const modulePaths = readGoModules(ctx.projectRoot, byFile.keys()).map((m) => m.path);
     for (const [, imports] of byFile) {
-      let maxGroup = -1;
-      let firstViolation: ImportFact | undefined;
-      for (const imp of imports) {
-        const g = importGroup(imp.source);
-        if (g > maxGroup) {
-          maxGroup = g;
-        } else if (g < maxGroup) {
-          if (!firstViolation) firstViolation = imp;
-        }
-      }
+      const firstViolation = firstUngroupedStdlibImport(imports, modulePaths);
       if (firstViolation) {
         out.push(finding(
           'import-organization', 'high',
