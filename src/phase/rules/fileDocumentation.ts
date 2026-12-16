@@ -28,7 +28,7 @@
 import { declareNeeds } from '../languageCoverage.js';
 import type { RuleDefinition, Finding, FileHeaderFact, ThresholdValues } from '../types.js';
 import { RULE_REGISTRY } from '../../analyzers/ruleRegistry.js';
-import picomatch from 'picomatch';
+import { matchesAnyGlob } from '../../utils/globMatch.js';
 import { basename, dirname } from 'node:path';
 
 /** The shared declaration for this rule. */
@@ -102,14 +102,6 @@ function isExempt(name: string, patterns: string[]): boolean {
     const regex = new RegExp(pattern, 'i');
     return regex.test(name);
   });
-}
-
-/** True when a file path matches any picomatch glob (re-homed `matchesAnyGlob`). */
-function matchesAnyGlob(filePath: string, globs: string[]): boolean {
-  for (const glob of globs) {
-    if (picomatch.isMatch(filePath, glob)) return true;
-  }
-  return false;
 }
 
 // ── The rule ─────────────────────────────────────────────────────────────────

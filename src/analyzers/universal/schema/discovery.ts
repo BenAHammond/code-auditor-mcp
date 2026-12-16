@@ -10,7 +10,6 @@
 import fs from 'fs/promises';
 import type { Dirent } from 'node:fs';
 import path from 'path';
-import picomatch from 'picomatch';
 import { DEFAULT_EXCLUDED_ANY_DEPTH_DIRS } from '../../../utils/fileDiscovery.js';
 import type { AST, LanguageAdapter, ASTNode, ImportInfo } from '../../../languages/types.js';
 import type { ProvenanceContext } from '../../provenance.js';
@@ -33,6 +32,7 @@ import {
 } from './migrations.js';
 import type { Dialect } from '../../../mcp-tools/discoveryQueries.js';
 import { getCallee } from './codeAnalysis.js';
+import { matchesAnyGlob } from '../../../utils/globMatch.js';
 
 /**
  * Walk project root recursively, returning files matching any of the given
@@ -74,7 +74,7 @@ export async function walkFiles(root: string, globs: string[]): Promise<string[]
       } else if (entry.isFile()) {
         const fullPath = path.join(dir, name);
         const relative = path.relative(root, fullPath);
-        if (globs.some(g => picomatch.isMatch(relative, g))) {
+        if (matchesAnyGlob(relative, globs)) {
           results.push(fullPath);
         }
       }
@@ -387,7 +387,7 @@ export function passesFileGate(
 ): boolean {
   // Always pass .sql files and migration directories
   const gateGlobs = config.fileGateGlobs ?? ['**/*.sql', '**/migrations/**'];
-  if (gateGlobs.some(glob => picomatch.isMatch(filePath, glob))) {
+  if (matchesAnyGlob(filePath, gateGlobs)) {
     return true;
   }
 

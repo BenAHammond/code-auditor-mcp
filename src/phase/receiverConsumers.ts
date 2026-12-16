@@ -16,7 +16,6 @@
  */
 
 import { repeatsPerItem, statementIsABatch } from '../analyzers/loopRepetition.js';
-import picomatch from 'picomatch';
 import { dirname } from 'node:path';
 import type {
   DataAccessCallCandidate,
@@ -66,6 +65,7 @@ import { rawInsertColumnsFromAst } from '../analyzers/universal/UniversalDataAcc
 import type { GoResolutionEnv, GoBinding } from '../languages/go/goResolution.js';
 import { goCallValue } from '../languages/go/goResolution.js';
 import { describeUnprovenReceiver, resolveSpecifier, inRepoFileSet, makeHeritageResolver, type TsconfigPathMap, type UnprovenQueryReceiver } from '../analyzers/receiverResolution.js';
+import { matchesAnyGlob } from '../utils/globMatch.js';
 
 // ── Specifier resolution (Spec 70 B1) ────────────────────────────────────────
 
@@ -416,7 +416,7 @@ function passesFileGateRehydrated(
   dbActivity: ReadonlySet<string>,
 ): boolean {
   const gateGlobs = DEFAULT_SCHEMA_CONFIG.fileGateGlobs ?? ['**/*.sql', '**/migrations/**'];
-  if (gateGlobs.some((glob) => picomatch.isMatch(filePath, glob))) return true;
+  if (matchesAnyGlob(filePath, gateGlobs)) return true;
   if (dbProvenanced.size > 0) return true;
   if (dbActivity.size > 0) return true;
   return hasSqlTag;

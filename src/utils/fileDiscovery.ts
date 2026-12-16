@@ -12,6 +12,7 @@ import path from 'path';
 import picomatch from 'picomatch';
 import type { FileAccounting } from '../services/fileAccounting.js';
 import { LanguageRegistry } from '../languages/LanguageRegistry.js';
+import { GLOB_OPTIONS, toPosixPath } from './globMatch.js';
 
 /**
  * Spec 44 — the excluded-directory split. The two halves of the default
@@ -723,7 +724,7 @@ export function filterFiles(
   return filtered;
 }
 
-const toPosix = (p: string): string => p.split(path.sep).join('/');
+const toPosix = toPosixPath;
 
 /**
  * Compile a list of configured globs into one file-path predicate with the
@@ -755,7 +756,7 @@ export function compileGlobList(
  * @returns A predicate over (absolute or root-relative) file paths.
  */
 function globMatcher(pattern: string, root: string | undefined): (file: string) => boolean {
-  const opts = { dot: true };
+  const opts = GLOB_OPTIONS;
   if (root === undefined) {
     const m = picomatch(toPosix(pattern), opts);
     return file => m(toPosix(file));

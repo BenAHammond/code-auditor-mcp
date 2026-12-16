@@ -10,8 +10,8 @@
  * selects nothing because there is nothing to select.
  */
 
-import picomatch from 'picomatch';
 import path from 'path';
+import { matchesAnyGlob } from '../utils/globMatch.js';
 
 export interface PathProfile {
   /** Unique name for this profile. */
@@ -64,7 +64,7 @@ export function resolvePathProfile(
   const relativePath = path.relative(projectRoot, filePath);
 
   for (const profile of profiles) {
-    const matches = profile.paths.some((glob) => picomatch.isMatch(relativePath, glob));
+    const matches = matchesAnyGlob(relativePath, profile.paths);
     if (!matches) continue;
 
     matchedProfileNames.push(profile.name);
