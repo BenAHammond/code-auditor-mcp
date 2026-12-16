@@ -51,9 +51,10 @@ export function goPackageSurfaceByDir(facts: readonly GoPackageBindingFact[]): M
 
 /**
  * True when a Go SQL site's only unproven parts are sibling-file names that
- * the package proves value-free: each is a `const`, or a function result
- * (`relation()#0`) every declaration of which returns only such values (an
- * empty list never settles anything).
+ * the package proves value-free: each is a `const`, a function result
+ * (`relation()#0`) every declaration of which returns only such values, or a
+ * field (`Store.stage=`) every write of which is such a value (an empty list
+ * never settles anything).
  *
  * @param file - The file of the SQL site.
  * @param names - The sibling-file names the site is safe given.
@@ -71,10 +72,17 @@ export function settledBySiblingConstants(
   const settling = new Set<string>();
   const settled = (name: string): boolean => {
     if (surface.constants.has(name)) return true;
+    if (settling.has(name)) return true; // a recursive dependency adds no new value
+    settling.add(name);
+    const field = /^(.+)\.([^.]+)=$/.exec(name);
+    if (field) {
+      // A field: its writes in every file of the package, including those
+      // whose owner type is unknown (`*.field=`), are value-free.
+      const writes = [surface.results.get(name)?.[0], surface.results.get(`*.${field[2]}=`)?.[0]];
+      return writes[0] !== undefined && writes.every((w) => w !== null && (w ?? []).every(settled));
+    }
     const token = /^(.+)\(\)#(\d+)$/.exec(name);
     if (!token) return false;
-    if (settling.has(name)) return true; // a recursive result adds no new value
-    settling.add(name);
     const deps = surface.results.get(token[1])?.[Number(token[2])];
     return deps !== undefined && deps !== null && deps.every(settled);
   };

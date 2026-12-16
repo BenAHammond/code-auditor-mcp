@@ -384,6 +384,7 @@ function valueFree(node: GoSyntaxNode, scope: ValueFreeScope): boolean {
     const key = `${n.text}@${fn?.startIndex ?? -1}`;
     if (seen.has(key)) return true; // a self-reference (x = append(x, …)) adds nothing new
     seen.add(key);
+    if (checkedAgainstIdentifierPattern(n)) return true;
     const local = fn ? resolveName(fn, n.text, false) : 'undeclared';
     const values = local !== 'undeclared' ? local : resolveName(sourceFile(n), n.text, true);
     if (values === 'undeclared' && pending) {
@@ -407,7 +408,225 @@ function valueFree(node: GoSyntaxNode, scope: ValueFreeScope): boolean {
   }
 
   if (n.type === 'variadic_argument' && n.namedChildren[0]) return recur(n.namedChildren[0]);
+  if (n.type === 'selector_expression' && pending) {
+    // `s.stage` on a method's receiver: every write of the field, here and
+    // in the package's other files, must be value-free.
+    const owner = receiverTypeOf(n.childForFieldName('operand'));
+    const field = n.childForFieldName('field')?.text;
+    if (!owner || !field) return false;
+    pending.add(goFieldToken(owner, field));
+    return fieldWritesValueFree(sourceFile(n), owner, field, scope) !== false;
+  }
   return false;
+}
+
+/** The token a field's writes left to the package stand for: `Store.stage=`;
+ *  `*.stage=` collects writes whose owner type is not known. */
+export function goFieldToken(owner: string, field: string): string {
+  return `${owner}.${field}=`;
+}
+
+/** The named type of a method's receiver when `operand` is that receiver. */
+function receiverTypeOf(operand: GoSyntaxNode | null): string | null {
+  if (operand?.type !== 'identifier') return null;
+  for (let fn = enclosingFunction(operand); fn; fn = enclosingFunction(fn)) {
+    if (fn.type !== 'method_declaration') continue;
+    const param = fn.childForFieldName('receiver')?.namedChildren.find((c) => c.type === 'parameter_declaration');
+    if (param?.childForFieldName('name')?.text !== operand.text) return null;
+    return namedType(param.childForFieldName('type'));
+  }
+  return null;
+}
+
+/** `T`, `*T` or `T[…]` → `T`; anything else null. */
+function namedType(type: GoSyntaxNode | null): string | null {
+  let t = type;
+  while (t && (t.type === 'pointer_type' || t.type === 'generic_type')) {
+    t = t.type === 'pointer_type' ? t.namedChildren[0] ?? null : t.childForFieldName('type');
+  }
+  return t?.type === 'type_identifier' ? t.text : null;
+}
+
+/**
+ * The writes of a field in a file: `T{field: v}` and `&T{field: v}`, and
+ * `x.field = v`, owned by `T` when `x` is a `T` method's receiver, else by an
+ * unknown type (`*`).
+ *
+ * @param file A Go file's root.
+ * @returns Field token (see {@link goFieldToken}) → the values written.
+ */
+function fieldWrites(file: GoSyntaxNode): Map<string, GoSyntaxNode[]> {
+  const out = new Map<string, GoSyntaxNode[]>();
+  const add = (token: string, value: GoSyntaxNode): void => {
+    const list = out.get(token);
+    if (list) list.push(value);
+    else out.set(token, [value]);
+  };
+  const visit = (n: GoSyntaxNode): void => {
+    if (n.type === 'composite_literal') {
+      const owner = namedType(n.childForFieldName('type'));
+      for (const el of owner ? n.childForFieldName('body')?.namedChildren ?? [] : []) {
+        if (el.type !== 'keyed_element' || el.namedChildren.length < 2) continue;
+        const key = el.namedChildren[0].namedChildren[0] ?? el.namedChildren[0];
+        const value = el.namedChildren[1].type === 'literal_element' ? el.namedChildren[1].namedChildren[0] : el.namedChildren[1];
+        if (key?.type === 'identifier' || key?.type === 'field_identifier') add(goFieldToken(owner!, key.text), value);
+      }
+    } else if (n.type === 'assignment_statement') {
+      const left = n.childForFieldName('left')?.namedChildren ?? [];
+      const right = n.childForFieldName('right')?.namedChildren ?? [];
+      for (const [i, target] of left.entries()) {
+        const t = unparen(target);
+        if (t.type !== 'selector_expression') continue;
+        const field = t.childForFieldName('field')?.text;
+        if (!field) continue;
+        const owner = receiverTypeOf(t.childForFieldName('operand')) ?? '*';
+        // `a.x, a.y = f()` holds call results this reader does not pair: unknown.
+        add(goFieldToken(owner, field), right.length === left.length ? right[i] : target);
+      }
+    }
+    for (const c of n.namedChildren) visit(c);
+  };
+  visit(file);
+  return out;
+}
+
+/** Are the file's writes of `owner.field` all value-free? Null when it writes none. */
+function fieldWritesValueFree(file: GoSyntaxNode, owner: string, field: string, scope: ValueFreeScope): boolean | null {
+  const writes = [...(fieldWrites(file).get(goFieldToken(owner, field)) ?? []), ...(fieldWrites(file).get(goFieldToken('*', field)) ?? [])];
+  if (writes.length === 0) return null;
+  return writes.every((w) => w.type !== 'selector_expression' && valueFree(w, scope));
+}
+
+/**
+ * Is this identifier checked, earlier in its function, by a guard that leaves
+ * the function unless it matches a pattern admitting only identifier text
+ * (`if !re.MatchString(x) { return … }`)? The name must not be assigned in the
+ * function, so the checked value is the one used.
+ */
+function checkedAgainstIdentifierPattern(use: GoSyntaxNode): boolean {
+  const fn = enclosingFunction(use);
+  const body = fn?.childForFieldName('body');
+  if (!fn || !body || assignedIn(body, use.text)) return false;
+  return guardStatements(body).some((guard) =>
+    guard.startIndex < use.startIndex && use.startIndex >= guard.startIndex + guard.text.length &&
+    rejectsUnmatched(guard, use.text));
+}
+
+/** The `if` statements of a body, not those of closures inside it. */
+function guardStatements(body: GoSyntaxNode): GoSyntaxNode[] {
+  const out: GoSyntaxNode[] = [];
+  const visit = (n: GoSyntaxNode): void => {
+    if (n.type === 'if_statement') out.push(n);
+    if (n.type === 'func_literal') return;
+    for (const c of n.namedChildren) visit(c);
+  };
+  visit(body);
+  return out;
+}
+
+/** Is `name` assigned (`=`, `+=`, `++`) anywhere in a body? */
+function assignedIn(body: GoSyntaxNode, name: string): boolean {
+  const visit = (n: GoSyntaxNode): boolean => {
+    if (n.type === 'assignment_statement' && (n.childForFieldName('left')?.namedChildren ?? []).some((t) => unparen(t).text === name)) return true;
+    if ((n.type === 'inc_statement' || n.type === 'dec_statement') && n.namedChildren[0]?.text === name) return true;
+    return n.namedChildren.some(visit);
+  };
+  return visit(body);
+}
+
+/** Does an `if` leave (its block ends in `return` or `panic(…)`) whenever
+ *  `name` does not match an identifier-only pattern? Its condition is the
+ *  negated match, alone or as one term of an `||`. */
+function rejectsUnmatched(guard: GoSyntaxNode, name: string): boolean {
+  const block = guard.childForFieldName('consequence');
+  const statements = block?.namedChildren.find((c) => c.type === 'statement_list') ?? block;
+  const last = statements?.namedChildren.filter((c) => c.type !== 'comment').at(-1);
+  const leaves = last?.type === 'return_statement' ||
+    (last?.type === 'expression_statement' && last.namedChildren[0]?.type === 'call_expression' &&
+      calleeText(last.namedChildren[0]) === 'panic');
+  const condition = guard.childForFieldName('condition');
+  return leaves && condition !== null && disjuncts(condition).some((term) => isNegatedIdentifierMatch(term, name));
+}
+
+/** The terms of an `a || b || c` condition. */
+function disjuncts(node: GoSyntaxNode): GoSyntaxNode[] {
+  const n = unparen(node);
+  if (n.type === 'binary_expression' && n.childForFieldName('operator')?.text === '||') {
+    return [...disjuncts(n.childForFieldName('left')!), ...disjuncts(n.childForFieldName('right')!)];
+  }
+  return [n];
+}
+
+/** `!re.MatchString(name)`, where `re` compiles an identifier-only pattern. */
+function isNegatedIdentifierMatch(term: GoSyntaxNode, name: string): boolean {
+  if (term.type !== 'unary_expression' || term.childForFieldName('operator')?.text !== '!') return false;
+  const call = unparen(term.childForFieldName('operand') ?? term);
+  if (call.type !== 'call_expression') return false;
+  const fn = call.childForFieldName('function');
+  if (fn?.type !== 'selector_expression' || fn.childForFieldName('field')?.text !== 'MatchString') return false;
+  const args = callArguments(call);
+  if (args.length !== 1 || unparen(args[0]).text !== name) return false;
+  const pattern = compiledPattern(fn.childForFieldName('operand'));
+  return pattern !== null && admitsOnlyIdentifierText(pattern);
+}
+
+/** The pattern a regexp value compiles: `regexp.MustCompile("…")` written
+ *  inline, or held by a name with that one value. */
+function compiledPattern(re: GoSyntaxNode | null): string | null {
+  if (!re) return null;
+  const values = re.type === 'identifier' ? goNameValues(re) : [re];
+  if (!values || values.length !== 1) return null;
+  const call = unparen(values[0]);
+  if (call.type !== 'call_expression' || !/^regexp\.(?:MustCompile|Compile)$/.test(calleeText(call))) return null;
+  const arg = callArguments(call)[0];
+  return arg && isGoStringLiteral(arg) ? literalText(arg) : null;
+}
+
+/**
+ * Does an anchored pattern (`^…$`) admit only identifier text: letters,
+ * digits, `_`, `$` and `.`, in classes, groups and alternations inside a
+ * group, with quantifiers? A quote, a separator, whitespace, an unescaped `.`
+ * (any character), a negated class or a top-level `|` (which leaves a side
+ * unanchored) could let SQL through, so any of them fails it.
+ *
+ * @param pattern The regular expression's source.
+ * @returns True only for an anchored, identifier-only pattern.
+ */
+export function admitsOnlyIdentifierText(pattern: string): boolean {
+  if (!pattern.startsWith('^') || !pattern.endsWith('$') || pattern.endsWith('\\$')) return false;
+  const body = pattern.slice(1, -1);
+  const word = /[A-Za-z0-9_$]/;
+  const escapes = new Set(['d', 'w', '.', '$', '_', '-']);
+  let quantifier = false;
+  let depth = 0;
+  for (let i = 0; i < body.length; i++) {
+    const ch = body[i];
+    if (ch === '(') depth++;
+    else if (ch === ')') depth--;
+    // `^a|b$` anchors each side only: a top-level alternation is unanchored.
+    if (ch === '|' && depth === 0) return false;
+    if (ch === '\\') {
+      if (!escapes.has(body[++i] ?? '')) return false;
+    } else if (ch === '[') {
+      if (body[i + 1] === '^') return false;
+      for (i++; i < body.length && body[i] !== ']'; i++) {
+        const c = body[i];
+        if (c === '\\') {
+          if (!escapes.has(body[++i] ?? '')) return false;
+        } else if (!word.test(c) && c !== '.' && c !== '-') return false;
+      }
+      if (body[i] !== ']') return false;
+    } else if (ch === '{') {
+      quantifier = true;
+    } else if (ch === '}') {
+      quantifier = false;
+    } else if (ch === ',' || /\d/.test(ch)) {
+      if (ch === ',' && !quantifier) return false;
+    } else if (!word.test(ch) && !'()|*+?:'.includes(ch)) {
+      return false;
+    }
+  }
+  return true;
 }
 
 /**
@@ -535,6 +754,14 @@ export function goDeclarationResults(root: GoSyntaxNode): Map<string, Array<read
     });
     const prior = out.get(name);
     out.set(name, prior ? verdicts.map((v, i) => (v && prior[i] ? [...new Set([...v, ...prior[i]!])].sort() : null)) : verdicts);
+  }
+  // A field's writes: one verdict, keyed by its token (`Store.stage=`).
+  for (const [token, values] of fieldWrites(root)) {
+    const pending = new Set<string>();
+    const scope: ValueFreeScope = { seen: new Set(), sqlQuoting: true, pending };
+    const free = values.every((v) => v.type !== 'selector_expression' && valueFree(v, scope));
+    pending.delete(token);
+    out.set(token, [free ? [...pending].sort() : null]);
   }
   return out;
 }
