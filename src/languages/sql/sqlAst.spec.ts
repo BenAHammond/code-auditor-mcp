@@ -546,6 +546,34 @@ describe('whereFacts — filter presence and tautology (site #2)', () => {
   });
 });
 
+describe('PostgreSQL CTEs and value-only branches: what a read is scoped by', () => {
+  const pg = (text: string) => parseSql(text, 'postgresql');
+  const limited = (text: string): boolean => {
+    const r = pg(text);
+    if (!r.ok) throw new Error(`unparsed: ${text}`);
+    const f = whereFacts(r.ast);
+    return (f.hasWhere && !f.whereIsTautology) || f.hasHaving || f.hasLimit;
+  };
+
+  it('a table read only in a CTE body is collected (PostgreSQL puts the body at `stmt`)', () => {
+    const r = pg('WITH inv AS (SELECT c.a FROM app.orders c WHERE c.t = $1) SELECT count(*) FROM inv');
+    expect(r.ok).toBe(true);
+    if (r.ok) expect(extractTableNames(r.ast)).toEqual(['orders']);
+  });
+
+  it('a SELECT over a filtered CTE is filtered; over an unfiltered one, not', () => {
+    expect(limited('WITH inv AS (SELECT a FROM orders WHERE t = $1) SELECT count(*), count(*) FILTER (WHERE a IS NULL) FROM inv')).toBe(true);
+    expect(limited('WITH inv AS (SELECT a FROM orders) SELECT count(*) FROM inv')).toBe(false);
+    expect(limited('WITH inv AS (SELECT a FROM orders WHERE t = $1) SELECT inv.a FROM inv JOIN items i ON i.a = inv.a')).toBe(false);
+  });
+
+  it('a derived table of bound values reads no rows; the filtered subquery beside it scopes the read', () => {
+    expect(limited('SELECT EXISTS (SELECT 1 FROM jobs q WHERE q.tenant_id = o.tenant_id) FROM (SELECT $1::text AS tenant_id) o')).toBe(true);
+    expect(limited('SELECT EXISTS (SELECT 1 FROM jobs) FROM (SELECT $1::text AS tenant_id) o')).toBe(false);
+    expect(limited('SELECT a FROM (SELECT a FROM orders) s')).toBe(false);
+  });
+});
+
 describe('hasTenantPredicate — projection is not a filter (site #5 defect)', () => {
   it('a projected tenant column is not a filter', () => {
     const r = sql('SELECT org_id FROM users');

@@ -1544,8 +1544,8 @@ function collectRelationsInto(ast: AST, refs: RelationRef[]): void {
       // CTE bodies reference real tables; walk them before the outer FROM.
       if (Array.isArray(ast.with)) {
         for (const cte of ast.with) {
-          const inner = cte?.stmt?.ast;
-          if (inner && typeof inner === 'object') collectRelationsInto(inner as AST, refs);
+          const inner = cteBody(cte);
+          if (inner) collectRelationsInto(inner, refs);
         }
       }
       const from = ast.from;
@@ -1920,8 +1920,10 @@ export function whereFacts(ast: AST): WhereFacts {
   };
 }
 
-/** True when a statement's own clauses limit the rows it reads. */
+/** True when a statement's own clauses limit the rows it reads — or it reads
+ *  none: a FROM-less SELECT of values (`SELECT $1::text AS id`). */
 function limitsRows(ast: AST): boolean {
+  if (readsNothing(ast)) return true;
   const f = whereFacts(ast);
   return (f.hasWhere && !f.whereIsTautology) || f.hasHaving || f.hasLimit;
 }
@@ -2088,17 +2090,58 @@ function nestedReadBranches(ast: AST): AST[] {
     const source = (ast as { values?: unknown }).values;
     return isStatementNode(source) ? unionBranches(source) : [];
   }
-  if (ast.type !== 'select' || readsBaseTable(ast)) return [];
+  if (ast.type !== 'select') return [];
+  const ctes = cteStatements(ast);
+  if (readsBaseTable(ast, ctes)) return [];
   const n = ast as { columns?: unknown; from?: unknown; where?: unknown };
   const branches: AST[] = [];
   for (const nested of nestedStatements([n.columns, n.from, n.where])) branches.push(...unionBranches(nested));
+  // `WITH c AS (…) SELECT … FROM c`: the rows come from the CTE's statement,
+  // so its clauses scope what is read.
+  for (const entry of Array.isArray(n.from) ? n.from : []) {
+    const cte = ctes.get(relationName(entry)?.toLowerCase() ?? '');
+    if (cte) branches.push(...unionBranches(cte));
+  }
   return branches;
 }
 
-/** True when a statement's FROM names a stored table (not only derived tables). */
-function readsBaseTable(ast: AST): boolean {
+/** True when a statement's FROM names a stored table (not only derived
+ *  tables and the statement's own CTEs). */
+function readsBaseTable(ast: AST, ctes: ReadonlyMap<string, AST>): boolean {
   const from = (ast as { from?: unknown }).from;
-  return Array.isArray(from) && from.some((entry) => relationName(entry) !== null);
+  return Array.isArray(from) && from.some((entry) => {
+    const name = relationName(entry);
+    return name !== null && !ctes.has(name.toLowerCase());
+  });
+}
+
+/** A statement's own CTEs: lowercased name → the CTE's statement. */
+function cteStatements(ast: AST): Map<string, AST> {
+  const out = new Map<string, AST>();
+  const ctes = (ast as { with?: unknown }).with;
+  for (const cte of Array.isArray(ctes) ? ctes : []) {
+    const name = (cte as { name?: { value?: unknown } } | undefined)?.name?.value;
+    const body = cteBody(cte);
+    if (typeof name === 'string' && body) out.set(name.toLowerCase(), body);
+  }
+  return out;
+}
+
+/** A CTE entry's statement. node-sql-parser puts it at `stmt` (PostgreSQL)
+ *  or wraps it as `stmt.ast`; reading only the second dropped every table a
+ *  CTE body reads. */
+function cteBody(cte: unknown): AST | null {
+  const stmt = (cte as { stmt?: unknown } | undefined)?.stmt;
+  if (isStatementNode(stmt)) return stmt;
+  const inner = (stmt as { ast?: unknown } | undefined)?.ast;
+  return isStatementNode(inner) ? inner : null;
+}
+
+/** True when a SELECT has no FROM and no nested read: it yields values, not rows. */
+function readsNothing(ast: AST): boolean {
+  if (ast.type !== 'select') return false;
+  const from = (ast as { from?: unknown }).from;
+  return !(Array.isArray(from) && from.length > 0) && nestedReadBranches(ast).length === 0;
 }
 
 /** A statement and the statements UNION/INTERSECT/EXCEPT chain after it. */
