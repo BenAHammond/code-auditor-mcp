@@ -36,6 +36,7 @@ import type { AST, LanguageAdapter, ASTNode } from '../types.js';
 import { getRawNode } from '../tree-sitter/rawNode.js';
 import type { ProvenanceEvidence } from '../../analyzers/provenance.js';
 import databasePackages from './database-packages.json' with { type: 'json' };
+import databaseApi from './database-api.json' with { type: 'json' };
 import stdlibPackages from './stdlib-packages.json' with { type: 'json' };
 
 /** The live tree-sitter node behind an `ASTNode` (adapter-internal only). */
@@ -51,6 +52,46 @@ type RawNode = ReturnType<typeof getRawNode>;
  * `classifyGoTypeText`), never a guessed `not-handle`.
  */
 export const GO_DB_PACKAGES: ReadonlySet<string> = new Set(databasePackages);
+
+/** What one DB package's API says about its values and methods. */
+interface GoDbApi {
+  /** The types that issue statements (`database/sql`: DB, Tx, Conn, Stmt).
+   *  Every other type of the package is a value (`Rows`, `NullTime`,
+   *  `DBStats`): its methods read a result or a field, never a database. */
+  readonly handleTypes: ReadonlySet<string>;
+  /** Handle methods whose value is a result, not another handle
+   *  (`rows, err := db.QueryContext(…)`). */
+  readonly resultMethods: ReadonlySet<string>;
+  /** Handle methods that send a statement or make a round trip; any other
+   *  method (`db.Stats()`, `sql.OpenDB(…)`) issues none. */
+  readonly statementMethods: ReadonlySet<string>;
+}
+
+/**
+ * Per DB package, its API surface from the package's own declarations
+ * (`database-api.json`, beside the adapter; each name is checked against
+ * `go doc` where the package is installed). A package not listed here keeps
+ * the package-level verdict: every value of it is a handle.
+ */
+const GO_DB_API: ReadonlyMap<string, GoDbApi> = new Map(
+  Object.entries(databaseApi as Record<string, Record<keyof GoDbApi, string[]>>).map(([pkg, api]) => [
+    pkg,
+    { handleTypes: new Set(api.handleTypes), resultMethods: new Set(api.resultMethods), statementMethods: new Set(api.statementMethods) },
+  ]),
+);
+
+/**
+ * Does calling `method` on a value of `pkg` send a statement? True unless the
+ * package's API is known and the method is not one of its statement methods.
+ *
+ * @param pkg The receiver's package import path, or null when unknown.
+ * @param method The called method or package function.
+ * @returns False only when the package API proves no statement is sent.
+ */
+export function goDbCallSendsStatement(pkg: string | null, method: string): boolean {
+  const api = pkg ? GO_DB_API.get(pkg) : undefined;
+  return !api || api.statementMethods.has(method);
+}
 
 /**
  * Go standard-library import paths — the authoritative `go list std` snapshot
@@ -229,22 +270,46 @@ export function buildGoImportMap(ast: AST, adapter: LanguageAdapter): Map<string
   const imports = new Map<string, string>();
   const specs = adapter.findNodes(ast, { custom: (n: ASTNode) => n.type === 'import_spec' });
   for (const spec of specs) {
-    const raw = getRawNode(spec);
-    const pathNode = raw.childForFieldName('path');
-    if (!pathNode) continue;
-    const source = unquote(pathNode.text);
-    if (!source) continue;
+    const entry = importSpecEntry(getRawNode(spec));
+    if (entry) imports.set(entry[0], entry[1]);
+  }
+  return imports;
+}
 
-    const nameNode = raw.childForFieldName('name');
-    let pkgName: string | undefined;
-    if (!nameNode) {
-      pkgName = defaultPackageName(source);
-    } else if (nameNode.type === 'package_identifier' || nameNode.type === 'identifier') {
-      pkgName = nameNode.text;
-    } else {
-      continue; // dot or blank import — no package name to resolve
+/**
+ * One `import_spec` as `[package name, import path]`.
+ *
+ * @param raw An `import_spec` node.
+ * @returns The pair, or null for a dot/blank import or a spec with no path.
+ */
+function importSpecEntry(raw: RawNode): [string, string] | null {
+  const pathNode = raw.childForFieldName('path');
+  const source = pathNode ? unquote(pathNode.text) : null;
+  if (!source) return null;
+  const nameNode = raw.childForFieldName('name');
+  if (!nameNode) return [defaultPackageName(source), source];
+  if (nameNode.type === 'package_identifier' || nameNode.type === 'identifier') return [nameNode.text, source];
+  return null; // dot or blank import — no package name to resolve
+}
+
+/**
+ * A file's imports read from its top-level declarations, for the extractors
+ * that hold only the tree (no adapter).
+ *
+ * @param root The file's root node.
+ * @returns Package name → import path.
+ */
+function rawImportMap(root: RawNode): Map<string, string> {
+  const imports = new Map<string, string>();
+  for (const decl of root.namedChildren) {
+    if (decl.type !== 'import_declaration') continue;
+    for (const child of decl.namedChildren) {
+      const specs = child.type === 'import_spec_list' ? child.namedChildren : [child];
+      for (const spec of specs) {
+        const entry = spec.type === 'import_spec' ? importSpecEntry(spec) : null;
+        if (entry) imports.set(entry[0], entry[1]);
+      }
     }
-    if (pkgName) imports.set(pkgName, source);
   }
   return imports;
 }
@@ -335,6 +400,7 @@ export function buildGoBindingEnv(
         if (nameNode && !bindings.has(nameNode.text)) {
           bindings.set(nameNode.text, { kind: 'type' });
         }
+        for (const [key, binding] of structFieldBindings(raw, imports)) if (!bindings.has(key)) bindings.set(key, binding);
         break;
       }
       case 'const_spec': {
@@ -402,6 +468,35 @@ export function buildGoPackageBindings(
 }
 
 /**
+ * The named fields of a struct type declaration, keyed `Type.field` so a
+ * selector chain (`r.db` with `r *Repo`) can find the field's declared type.
+ * Embedded fields carry no name and are skipped.
+ *
+ * @param typeSpec A `type_spec` node.
+ * @param imports The declaring file's imports, to record a field's package.
+ * @returns `[Type.field, field binding]` pairs; empty for a non-struct type.
+ */
+function structFieldBindings(typeSpec: RawNode, imports: ReadonlyMap<string, string>): Array<[string, GoBinding]> {
+  const typeName = typeSpec.childForFieldName('name')?.text;
+  const struct = typeSpec.childForFieldName('type');
+  if (!typeName || struct?.type !== 'struct_type') return [];
+  const out: Array<[string, GoBinding]> = [];
+  const list = struct.namedChildren.find((c) => c.type === 'field_declaration_list');
+  for (const field of list?.namedChildren ?? []) {
+    if (field.type !== 'field_declaration') continue;
+    const typeText = field.childForFieldName('type')?.text;
+    // A sibling file may import the package under another name, or not at all,
+    // so the field carries its qualifier's import path from the declaring file.
+    const qualifier = typeText?.replace(/^[*\[\]\d\s]*/, '').match(/^([A-Za-z_]\w*)\./)?.[1];
+    const source = qualifier ? imports.get(qualifier) : undefined;
+    for (const name of field.namedChildren.filter((c) => c.type === 'field_identifier')) {
+      out.push([`${typeName}.${name.text}`, source ? { kind: 'field', typeText, source } : { kind: 'field', typeText }]);
+    }
+  }
+  return out;
+}
+
+/**
  * Extract one Go file's *package-scope* declarations — the per-file half of
  * {@link buildGoPackageBindings}. Spec 70 Item 4 (2a): the phase model lifts
  * this per-file extraction into the `go-package-bindings` file fact so the
@@ -416,6 +511,7 @@ export function buildGoPackageBindings(
 export function buildGoFileBindings(ast: AST): Map<string, GoBinding> {
   const bindings = new Map<string, GoBinding>();
   const root = getRawNode(ast.root);
+  const imports = rawImportMap(root);
   for (const decl of root.namedChildren) {
     switch (decl.type) {
       case 'function_declaration':
@@ -437,6 +533,7 @@ export function buildGoFileBindings(ast: AST): Map<string, GoBinding> {
           if (nameNode && !bindings.has(nameNode.text)) {
             bindings.set(nameNode.text, { kind: 'type' });
           }
+          for (const [key, binding] of structFieldBindings(spec, imports)) if (!bindings.has(key)) bindings.set(key, binding);
         }
         break;
       }
@@ -536,6 +633,145 @@ export function isGoNonDbStdlibRoot(name: string, env: GoResolutionEnv): boolean
 }
 
 /**
+ * A package's disposition: a DB package proves handle, a stdlib package
+ * not-handle (it cannot be a DB client), and any other package is unrecognized
+ * or an unlisted client — `unproven` (cannot-fire), never a guessed
+ * `not-handle` (Spec 70 R4).
+ *
+ * @param source The import path.
+ * @param typeName The type within it, when a value's type is known: only a
+ *   DB package's handle types are handles.
+ * @returns The disposition its values carry.
+ */
+function classifyGoPackage(source: string, typeName?: string): GoRootDisposition {
+  const api = GO_DB_API.get(source);
+  if (api && typeName !== undefined && !api.handleTypes.has(typeName)) return 'not-handle';
+  if (GO_DB_PACKAGES.has(source)) return 'handle';
+  return GO_STDLIB_PACKAGES.has(source) ? 'not-handle' : 'unproven';
+}
+
+/**
+ * Follow struct fields from a type: `Repo` then `.db` gives the declared type
+ * of `Repo.db` and, when the declaring file imported its package, that path.
+ *
+ * @param typeText The starting type (`*Repo`).
+ * @param members The field names to follow.
+ * @param env The resolution environment (file + package bindings).
+ * @returns The last field's type and package, or `unseen` when a hop's struct
+ *   or field is not declared anywhere visible.
+ */
+function walkGoFields(
+  typeText: string,
+  members: readonly string[],
+  env: GoResolutionEnv,
+): { typeText: string; source?: string } | 'unseen' {
+  let current: { typeText: string; source?: string } = { typeText };
+  for (const member of members) {
+    const typeName = localTypeName(current.typeText);
+    const field = typeName ? goLookup(`${typeName}.${member}`, env) : undefined;
+    if (field?.kind !== 'field' || !field.typeText) return 'unseen';
+    current = { typeText: field.typeText, source: field.source };
+  }
+  return current;
+}
+
+/** A name's binding in the file, else in a sibling file of its package. */
+function goLookup(key: string, env: GoResolutionEnv): GoBinding | undefined {
+  return env.bindings.get(key) ?? env.packageBindings?.get(key);
+}
+
+/** A typed value binding's declared type (parameter, variable or field). */
+function declaredTypeOf(binding: GoBinding | undefined): string | undefined {
+  const typed = binding && (binding.kind === 'parameter' || binding.kind === 'variable' || binding.kind === 'field');
+  return typed ? binding.typeText : undefined;
+}
+
+/**
+ * Classify a selector chain through declared struct field types: `r.db` with
+ * `r *Repo` and `type Repo struct { db *sql.DB }` is a handle by declaration,
+ * whatever SQL the call carries. A field's package comes from the file that
+ * declares it.
+ *
+ * @param root The chain's base identifier (`r`).
+ * @param members The field names after it (`['db']`), the method excluded.
+ * @param env The resolution environment (file + package bindings).
+ * @returns null when the root is not a typed value of a local named type (the
+ *   chain says nothing); `unproven` when a hop's struct is not visible here;
+ *   else the last field's disposition.
+ */
+export function classifyGoSelector(root: string, members: readonly string[], env: GoResolutionEnv): GoRootDisposition | null {
+  const rootType = declaredTypeOf(goLookup(root, env));
+  if (members.length === 0 || !rootType || !localTypeName(rootType)) return null;
+  const last = walkGoFields(rootType, members, env);
+  if (last === 'unseen') return 'unproven';
+  return last.source
+    ? classifyGoPackage(last.source, qualifiedTypeName(last.typeText))
+    : classifyGoTypeText(last.typeText, env, 0);
+}
+
+/**
+ * The package a receiver chain's value belongs to: `db` declared `*sql.DB`,
+ * `r.db` through Repo's field, `db` assigned from `sql.Open(…)`, or a package
+ * name itself (`sql` in `sql.OpenDB(…)`).
+ *
+ * @param root The chain's base identifier.
+ * @param members The field names after it, the method excluded.
+ * @param env The resolution environment (file + package bindings).
+ * @returns The import path, or null when the chain's package cannot be read.
+ */
+export function goReceiverPackage(root: string, members: readonly string[], env: GoResolutionEnv): string | null {
+  const binding = goLookup(root, env);
+  if (binding?.kind === 'import') return members.length === 0 ? binding.source ?? null : null;
+  const rootType = declaredTypeOf(binding);
+  if (!rootType) return members.length === 0 ? constructorPackage(binding, env) : null;
+  const last = walkGoFields(rootType, members, env);
+  if (last === 'unseen') return null;
+  return last.source ?? typePackage(last.typeText, env);
+}
+
+/** The package of a value built by a package function (`db := sql.Open(…)`). */
+function constructorPackage(binding: GoBinding | undefined, env: GoResolutionEnv): string | null {
+  const fn = binding?.kind === 'variable' && binding.value?.type === 'call_expression' ? binding.value.function : null;
+  const pkgName = fn?.type === 'selector_expression' && fn.operand?.type === 'identifier' ? fn.operand.text : null;
+  const pkg = pkgName ? goLookup(pkgName, env) : undefined;
+  return pkg?.kind === 'import' ? pkg.source ?? null : null;
+}
+
+/** The import path of a qualified type text's package (`*sql.DB` → `database/sql`). */
+function typePackage(typeText: string, env: GoResolutionEnv): string | null {
+  const qualifier = typeText.replace(/^[*\[\]\d\s]*/, '').match(/^([A-Za-z_]\w*)\./)?.[1];
+  return qualifier ? resolvePackage(qualifier, env) : null;
+}
+
+/**
+ * Is a call's value a query result rather than another handle? True when the
+ * receiver's package API lists the method as returning one (`QueryContext` →
+ * `*sql.Rows`).
+ *
+ * @param receiver The call's receiver text (`r.db`, `db`).
+ * @param method The called method.
+ * @param env The resolution environment.
+ * @returns True only when the package API says the value is a result.
+ */
+function returnsQueryResult(receiver: string, method: string, env: GoResolutionEnv): boolean {
+  const [root, ...members] = receiver.split('.');
+  const pkg = goReceiverPackage(root, members, env);
+  return pkg !== null && (GO_DB_API.get(pkg)?.resultMethods.has(method) ?? false);
+}
+
+/** The type name of a qualified type text (`*sql.Rows` → `Rows`), or undefined. */
+function qualifiedTypeName(typeText: string): string | undefined {
+  return typeText.replace(/^[*\[\]\d\s]*/, '').match(/^[A-Za-z_]\w*\.([A-Za-z_]\w*)$/)?.[1];
+}
+
+/** The local named type a type text refers to (`*Repo` → `Repo`), or null for
+ *  a qualified, composite or builtin type. */
+function localTypeName(typeText: string | undefined): string | null {
+  const name = typeText?.replace(/^\*/, '').trim();
+  return name && /^[A-Za-z_]\w*$/.test(name) && !GO_NON_HANDLE_TYPES.has(name) ? name : null;
+}
+
+/**
  * Classify a bare Go root identifier's disposition under the file's env.
  *
  * @param name the bare root identifier to classify
@@ -556,18 +792,8 @@ export function classifyGoRootIdentifier(
   if (!binding) return 'not-handle'; // ambient global → not-handle
 
   switch (binding.kind) {
-    case 'import': {
-      const source = binding.source ?? '';
-      // A DB package proves handle; a stdlib package proves not-handle (it cannot
-      // be a DB client); any other package is unrecognized, not a DB client, or a
-      // DB client we do not list — all `unproven` (cannot-fire), never a guessed
-      // `not-handle` (Spec 70 R4).
-      return GO_DB_PACKAGES.has(source)
-        ? 'handle'
-        : GO_STDLIB_PACKAGES.has(source)
-          ? 'not-handle'
-          : 'unproven';
-    }
+    case 'import':
+      return classifyGoPackage(binding.source ?? '');
     case 'variable':
     case 'field':
       if (binding.typeText) return classifyGoTypeText(binding.typeText, env, depth);
@@ -632,12 +858,8 @@ export function classifyGoTypeText(
     // Qualified type: `pkg.Type`. Handle-ness follows the *package* (the
     // `database/sql` import path), never the type name — the parsed SQL argument
     // is the handle proof; the package is the resolution fallback.
-    const pkgName = t.slice(0, dot);
-    const source = resolvePackage(pkgName, env);
-    if (source === null) return 'unproven'; // package not imported → unknown
-    if (GO_DB_PACKAGES.has(source)) return 'handle';
-    if (GO_STDLIB_PACKAGES.has(source)) return 'not-handle'; // stdlib → not a DB client
-    return 'unproven'; // unrecognized package → cannot-fire (Spec 70 R4)
+    const source = resolvePackage(t.slice(0, dot), env);
+    return source === null ? 'unproven' : classifyGoPackage(source, t.slice(dot + 1)); // not imported → unknown
   }
 
   // Unqualified: a builtin or a local named type.
@@ -673,6 +895,9 @@ function classifyGoValue(
     if (fnNode?.type === 'selector_expression') {
       const operand = fnNode.operand;
       const root = operand?.text ?? '';
+      const method = fnNode.text.slice(root.length + 1);
+      // `rows, err := db.QueryContext(…)`: the value is the query's result.
+      if (root && returnsQueryResult(root, method, env)) return 'not-handle';
       if (root && env.provenance.has(root)) return 'handle';
       const b = env.bindings.get(root);
       if (b && b.kind === 'import') {

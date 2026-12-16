@@ -691,8 +691,13 @@ class GoPredicates extends GoExtraction {
   iteratesLiteralCollection(node: ASTNode): boolean {
     const n = getRawNode(node);
     if (n.type !== 'for_statement') return false;
-    const range = n.namedChildren.find((c) => c?.type === 'range_clause');
-    return range?.childForFieldName('right')?.type === 'composite_literal';
+    const right = n.namedChildren.find((c) => c?.type === 'range_clause')?.childForFieldName('right');
+    if (right?.type === 'composite_literal') return true;
+    // A name assigned only literal collections (`tables := []string{…}`, a
+    // package `var`) is as fixed as the literal itself.
+    if (right?.type !== 'identifier') return false;
+    const values = goNameValues(right);
+    return values !== null && values.length > 0 && values.every((v) => v.type === 'composite_literal');
   }
 
   isStringLiteral(node: ASTNode): boolean {

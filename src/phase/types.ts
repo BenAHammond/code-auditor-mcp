@@ -545,6 +545,9 @@ export type LoopQueryFact = {
  */
 export type LoopQueryRawCandidate = {
   readonly file: string;
+  /** Which resolver re-folds the handle verdict: Go reads struct field types
+   *  and the package's bindings, the TS family its own provenance. */
+  readonly format: 'typescript' | 'go';
   /** 1-based line/column of the resolved query-call anchor (`getCallExpressionCallee`). */
   readonly line: number;
   readonly column: number;

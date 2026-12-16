@@ -132,6 +132,7 @@ describe('unresolved-import on a scoped run resolves against the repository, not
       const { facts, fact } = provenance([file], scoped);
       const unproven = classifyUnprovenQueryReceivers(extractDataAccessCallCandidates(file), {
         withinFacts: facts['within-file-provenance'],
+        goPackageFacts: [],
         provenance: fact,
         activityFacts: extractReceiverActivity(file),
         sqlDialect: null,

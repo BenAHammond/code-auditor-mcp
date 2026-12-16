@@ -362,3 +362,45 @@ func (r *Repo) RoleSafetyByOrg(orgs []string) error {
 	}
 	return nil
 }
+
+// PurgeArchives deletes each id from every archive table.
+func (r *Repo) PurgeArchives(ids []string) error {
+	for _, id := range ids {
+		for _, t := range []string{"a", "b"} {
+			if _, err := r.db.Exec("DELETE FROM archive_"+t+" WHERE id = $1", id); err != nil { // want: loop-query
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// PurgeTable empties a caller-named table for one org.
+func (r *Repo) PurgeTable(orgID, table string) error {
+	_, err := r.db.Exec("DELETE FROM "+table+" WHERE org_id = $1", orgID) // want: sql-injection-risk
+	return err
+}
+
+// scanNames reads one name per row of a result set.
+func scanNames(rows *sql.Rows) ([]string, error) {
+	var out []string
+	for rows.Next() { // want-not: loop-query
+		var n string
+		if err := rows.Scan(&n); err != nil { // want-not: loop-query
+			return nil, err
+		}
+		out = append(out, n)
+	}
+	return out, rows.Err()
+}
+
+// PeakInUse samples how many pooled connections are busy.
+func (r *Repo) PeakInUse(samples int) int {
+	peak := 0
+	for i := 0; i < samples; i++ {
+		if n := r.db.Stats().InUse; n > peak { // want-not: loop-query
+			peak = n
+		}
+	}
+	return peak
+}

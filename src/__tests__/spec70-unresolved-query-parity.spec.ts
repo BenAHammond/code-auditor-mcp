@@ -126,6 +126,7 @@ function both(src: string, dialect: Dialect | null): { expected: string; actual:
     };
     const phaseUnresolved = classifyUnresolvedQuerySites(candidates, {
       withinFacts,
+      goPackageFacts: [],
       provenance: provenanceFact,
       activityFacts,
       sqlDialect: dialect,

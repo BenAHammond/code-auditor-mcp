@@ -142,10 +142,15 @@ export function rehydrateWithinFileProvenance(fact: WithinFileProvenanceFact): W
   return { kind: 'ts', projection: tsExtractFromFact(fact.ts) };
 }
 
-/** Group the per-file `go-package-bindings` facts by directory and merge
- *  first-wins — the exact `buildGoPackageBindingsByDir` + `buildGoPackageBindings`
- *  composition the legacy Go arm fed its classify call, rebuilt with no AST. */
-function goPackageBindingsByDir(
+/**
+ * Group the per-file `go-package-bindings` facts by directory and merge
+ * first-wins — the exact `buildGoPackageBindingsByDir` + `buildGoPackageBindings`
+ * composition the legacy Go arm fed its classify call, rebuilt with no AST.
+ *
+ * @param goPackageFacts The per-file package-scope binding facts.
+ * @returns Package directory → its merged name → binding table.
+ */
+export function goPackageBindingsByDir(
   goPackageFacts: readonly GoPackageBindingFact[],
 ): Map<string, ReadonlyMap<string, GoBinding>> {
   const byDir = new Map<string, Map<string, GoBinding>>();

@@ -43,6 +43,9 @@ import type { AST, LanguageAdapter } from '../languages/types.js';
 import { classifyRootIdentifier, deriveMemberPath, deriveThisMemberPath, type RootResolutionEnv } from './receiverRoot.js';
 import {
   classifyGoRootIdentifier,
+  classifyGoSelector,
+  goReceiverPackage,
+  goDbCallSendsStatement,
   buildGoImportMap,
   buildGoBindingEnv,
   classifyGoBindings,
@@ -504,10 +507,21 @@ const goResolution: ResolutionImplementation = {
     }
     const env = facts.resolution.env;
     const classified = classifyGoRootIdentifier(site.root, env);
+    // A chain through struct fields (`r.db.Exec` with `r *Repo`, `Repo.db
+    // *sql.DB`) is proven by the field's declared type, whatever SQL it carries.
+    const members = site.receiver.split('.').slice(1);
+    const throughFields = classified === 'handle' ? null : classifyGoSelector(site.root, members, env);
     // The package discriminant (not the method name) decides the disposition: an
     // unrecognized root is `unproven` (cannot-fire), never downgraded by method
     // shape — `join` is `Array.prototype.join` and also `SQL JOIN`.
-    const disposition = classified;
+    const handle = throughFields === 'handle' || classified === 'handle';
+    // A proven handle's call is a query only if its package's API says the
+    // method sends a statement: `db.Stats()` and `sql.OpenDB(…)` send none.
+    const pkg = handle ? goReceiverPackage(site.root, members, env) : null;
+    if (handle && !goDbCallSendsStatement(pkg, site.method)) {
+      return { root: site.root, disposition: 'not-handle', reason: `${site.method} on a ${pkg} value sends no statement` };
+    }
+    const disposition = handle ? 'handle' : classified;
     return {
       root: site.root,
       disposition,

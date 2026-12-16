@@ -32,6 +32,7 @@ import {
   buildGoBindingEnv,
   buildGoImportMap,
   classifyGoRootIdentifier,
+  classifyGoSelector,
   isGoNonDbStdlibRoot,
   type GoResolutionEnv,
 } from '../../languages/go/goResolution.js';
@@ -638,8 +639,8 @@ function goHandleVerdictForCall(
   // the method name. A call is query-shaped when its receiver resolves
   // handle/unproven, OR its argument is SQL (which `identifyHandle`'s
   // sql-argument arm can prove). A provably non-DB receiver is rejected even so.
-  if (goRootRejected(root, goEnv, sqlArg)) return null;
   const receiver = getMemberExpressionReceiver(callee, adapter, sourceCode) ?? root;
+  if (goRootRejected(root, receiver, goEnv, sqlArg)) return null;
 
   return identifyHandle(
     {
@@ -3527,7 +3528,7 @@ function isMemberShapeCall(node: ASTNode, scan: DataAccessScanContext): boolean 
   const sqlArg = adapter.name === 'go'
     ? extractGoStaticSql(node, adapter, sourceCode, goEnv)
     : extractStaticSql(node, adapter, sourceCode);
-  if (adapter.name === 'go') return !goRootRejected(root, goEnv, sqlArg);
+  if (adapter.name === 'go') return !goRootRejected(root, getMemberExpressionReceiver(callee, adapter, sourceCode) ?? root, goEnv, sqlArg);
   if (sqlArg === null) {
     return !!handleEnv && isDbShapedRoot(root, handleEnv, { thisField: receiverIsThisRooted(callee, adapter) });
   }
@@ -3542,8 +3543,16 @@ function isMemberShapeCall(node: ASTNode, scan: DataAccessScanContext): boolean 
  * through a field — except a non-DB standard-library package, which runs no
  * SQL whatever its argument says (`log.Printf("DELETE … " + id)`).
  */
-function goRootRejected(root: string, goEnv: GoResolutionEnv | undefined, sqlArg: string | null): boolean {
-  if (sqlArg === null) return !goEnv || classifyGoRootIdentifier(root, goEnv) === 'not-handle';
+function goRootRejected(root: string, receiver: string, goEnv: GoResolutionEnv | undefined, sqlArg: string | null): boolean {
+  if (sqlArg === null) {
+    if (!goEnv) return true;
+    // `r.db.Exec(…)` with `r *Repo`: the chain through Repo's declared fields
+    // decides, whatever the SQL text. A struct declared in a sibling file is not
+    // visible to this per-file pass, so its chain stays a candidate for the
+    // corpus pass, which sees the whole package.
+    const chain = classifyGoSelector(root, receiver.split('.').slice(1), goEnv);
+    return (chain ?? classifyGoRootIdentifier(root, goEnv)) === 'not-handle';
+  }
   return !!goEnv && isGoNonDbStdlibRoot(root, goEnv);
 }
 
@@ -3639,8 +3648,8 @@ function handleCallSiteIdentity(node: ASTNode, scan: DataAccessScanContext): Han
     const root = resolveReceiverRoot(callee, adapter, sourceCode);
     if (root === null) return NULL_HANDLE_IDENTITY;
     const sqlArg = extractGoStaticSql(node, adapter, sourceCode, scan.goEnv);
-    if (goRootRejected(root, scan.goEnv, sqlArg)) return NULL_HANDLE_IDENTITY;
     const receiver = getMemberExpressionReceiver(callee, adapter, sourceCode) ?? root;
+    if (goRootRejected(root, receiver, scan.goEnv, sqlArg)) return NULL_HANDLE_IDENTITY;
     return {
       calleeType: 'member', name: null, root, receiver, method, thisField: false,
       thisHeritage: null,
@@ -3916,6 +3925,7 @@ export function extractLoopQueryRawCandidates(
 
     candidates.push({
       file: ast.filePath,
+      format: adapter.name === 'go' ? 'go' : 'typescript',
       line: anchor.location.start.line,
       column: anchor.location.start.column,
       enclosingFunction: enclosingIdentity(node, adapter, ast.filePath),

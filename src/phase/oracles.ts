@@ -405,7 +405,8 @@ export const countTypeDeclarations = countNodeTypes(['type_spec']);
 /** go-package-bindings — count the *pre-dedup* package-scope binding
  *  declarations: top-level `function_declaration`/`method_declaration` with a
  *  name, plus the named `type_spec`/`var_spec` children of a top-level
- *  `type_declaration`/`var_declaration`. This is the number of bindings
+ *  `type_declaration`/`var_declaration`, plus each named field of a struct
+ *  `type_spec`. This is the number of bindings
  *  `buildGoFileBindings` emits *before* its first-wins dedup — which is a no-op
  *  within a single valid Go file (package-scope names are unique per file), so it
  *  bounds the deduped `bindings.length` exactly. A raw node-type count would
@@ -426,7 +427,17 @@ export function countGoPackageBindings(file: ParsedFile): number {
         break;
       case 'type_declaration':
         for (const spec of decl.namedChildren) {
-          if (spec.type === 'type_spec' && spec.childForFieldName('name')) n++;
+          if (spec.type !== 'type_spec' || !spec.childForFieldName('name')) continue;
+          n++;
+          // A struct's named fields are bound too (`Type.field`).
+          const struct = spec.childForFieldName('type');
+          if (struct?.type !== 'struct_type') continue;
+          for (const list of struct.namedChildren) {
+            if (list.type !== 'field_declaration_list') continue;
+            for (const field of list.namedChildren) {
+              if (field.type === 'field_declaration') n += field.namedChildren.filter((c) => c.type === 'field_identifier').length;
+            }
+          }
         }
         break;
       case 'var_declaration':

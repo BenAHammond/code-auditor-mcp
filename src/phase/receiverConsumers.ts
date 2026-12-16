@@ -38,7 +38,7 @@ import type {
 import type { ProvenanceEvidence, R3Site } from '../analyzers/provenance.js';
 import { barePackageName, type Binding, type RootResolutionEnv, type SpecifierResolution, type HeritageFieldResolver } from '../analyzers/receiverRoot.js';
 import type { TsWithinFileProvenanceExtract } from '../analyzers/tsExpressionDescriptor.js';
-import { classifyBuildProvenance, evidenceFromFact, rehydrateWithinFileProvenance, bindingFromFact } from './receiverProvenance.js';
+import { classifyBuildProvenance, evidenceFromFact, rehydrateWithinFileProvenance, bindingFromFact, goPackageBindingsByDir } from './receiverProvenance.js';
 import { goPackageConstantsByDir, settledBySiblingConstants } from './goPackageBindings.js';
 import { DEFAULT_SCHEMA_CONFIG } from '../analyzers/universal/schema/config.js';
 import type { Dialect } from '../mcp-tools/discoveryQueries.js';
@@ -78,11 +78,12 @@ type SpecifierResolver = (source: string) => SpecifierResolution | null;
  * `parameter-count` smell is the resolution environment spread into positional
  * params, and the remedy is one context object, not a suppression.
  */
-interface ReceiverResolution {
+export interface ReceiverResolution {
   withinFacts: readonly WithinFileProvenanceFact[];
-  /** Go package-scope declarations, one fact per file (data-access-calls only:
-   *  a SQL argument built from a sibling file's constant is value-free). */
-  goPackageFacts?: readonly GoPackageBindingFact[];
+  /** Go package-scope declarations, one fact per file: a receiver's struct
+   *  declared in a sibling file, and a SQL argument built from a sibling file's
+   *  constant, are read through them. */
+  goPackageFacts: readonly GoPackageBindingFact[];
   provenance: ReceiverProvenanceFact;
   activityFacts: readonly ReceiverActivityFact[];
   sqlDialect: Dialect | null;
@@ -322,6 +323,8 @@ function foldReceiverEnvironment(opts: {
   isGo: boolean;
   tsExtracts: ReadonlyMap<string, TsWithinFileProvenanceExtract>;
   goExtracts: ReadonlyMap<string, GoWithinFileProvenanceExtract>;
+  /** Package-scope bindings by package directory (sibling-file declarations). */
+  goPackages: ReadonlyMap<string, ReadonlyMap<string, GoBinding>>;
   seeds: ReadonlyMap<string, Map<string, ProvenanceEvidence>>;
   activityByFile: ReadonlyMap<string, ReceiverActivityFact>;
   sqlDialect: Dialect | null;
@@ -332,7 +335,7 @@ function foldReceiverEnvironment(opts: {
   goEnv: GoResolutionEnv | undefined;
   interfaceFields: ReadonlyMap<string, ReadonlyMap<string, string>> | undefined;
 } {
-  const { file, isGo, tsExtracts, goExtracts, seeds, activityByFile, sqlDialect } = opts;
+  const { file, isGo, tsExtracts, goExtracts, goPackages, seeds, activityByFile, sqlDialect } = opts;
   if (isGo) {
     const seed = seeds.get(file) ?? new Map<string, ProvenanceEvidence>();
     const goExtract = goExtracts.get(file);
@@ -344,6 +347,7 @@ function foldReceiverEnvironment(opts: {
         provenance: seed,
         bindings: goExtract?.bindings ?? new Map<string, GoBinding>(),
         imports: goExtract?.imports ?? new Map<string, string>(),
+        packageBindings: goPackages.get(packageDirOf(file)),
       },
       interfaceFields: undefined,
     };
@@ -432,6 +436,7 @@ function passesFileGateRehydrated(
  * @param withinFacts the `within-file-provenance` facts (TS-family)
  * @param provenance the `receiver-provenance` fixed point
  * @param activityFacts the `receiver-activity` facts
+ * @param goPackageFacts the `go-package-bindings` facts (sibling-file declarations)
  * @param sqlDialect the corpus's named dialect, or null to skip R3
  * @returns the classified query-site facts (one per admitted TS-family site)
  */
@@ -440,10 +445,12 @@ export function classifyQuerySites(
   withinFacts: readonly WithinFileProvenanceFact[],
   provenance: ReceiverProvenanceFact,
   activityFacts: readonly ReceiverActivityFact[],
+  goPackageFacts: readonly GoPackageBindingFact[],
   sqlDialect: Dialect | null,
 ): QuerySiteFact[] {
   const tsExtracts = rehydrateWithinTsExtracts(withinFacts);
   const goExtracts = rehydrateWithinGoExtracts(withinFacts);
+  const goPackages = goPackageBindingsByDir(goPackageFacts);
   const seeds = rehydrateReceiverProvenance(provenance);
   const dbPackages = goDbPackages(seeds);
   const activityByFile = new Map(activityFacts.map((f) => [f.file, f]));
@@ -452,7 +459,7 @@ export function classifyQuerySites(
   for (const cand of candidates) {
     const isGo = cand.file.endsWith('.go');
     const { dbProvenanced } = foldReceiverEnvironment({
-      file: cand.file, isGo, tsExtracts, goExtracts, seeds, activityByFile, sqlDialect,
+      file: cand.file, isGo, tsExtracts, goExtracts, goPackages, seeds, activityByFile, sqlDialect,
     });
     if (passesDbContextGate(cand.file, isGo, cand.hasSqlTag, dbProvenanced, activityByFile, dbPackages)) {
       out.push(...cand.sites);
@@ -720,6 +727,7 @@ export function classifySchemaUsage(
   const { withinFacts, provenance, activityFacts, sqlDialect, declaredTypePackages, ambientInterfaceFields, projectRoot, tsconfig } = resolution;
   const extracts = rehydrateWithinTsExtracts(withinFacts);
   const goExtracts = rehydrateWithinGoExtracts(withinFacts);
+  const goPackages = goPackageBindingsByDir(resolution.goPackageFacts);
   const seeds = rehydrateReceiverProvenance(provenance);
   const dbPackages = goDbPackages(seeds);
   const activityByFile = new Map(activityFacts.map((f) => [f.file, f]));
@@ -730,7 +738,7 @@ export function classifySchemaUsage(
   for (const cand of candidates) {
     const isGo = cand.format === 'go';
     const { dbProvenanced, bindings, bindingsByScope, goEnv, interfaceFields } = foldReceiverEnvironment({
-      file: cand.file, isGo, tsExtracts: extracts, goExtracts, seeds, activityByFile, sqlDialect,
+      file: cand.file, isGo, tsExtracts: extracts, goExtracts, goPackages, seeds, activityByFile, sqlDialect,
     });
     if (!passesDbContextGate(cand.file, isGo, cand.hasSqlTag, dbProvenanced, activityByFile, dbPackages)) {
       continue;
@@ -793,6 +801,7 @@ export function classifyUnresolvedQuerySites(
   const { withinFacts, provenance, activityFacts, sqlDialect, declaredTypePackages, ambientInterfaceFields, projectRoot, tsconfig } = resolution;
   const extracts = rehydrateWithinTsExtracts(withinFacts);
   const goExtracts = rehydrateWithinGoExtracts(withinFacts);
+  const goPackages = goPackageBindingsByDir(resolution.goPackageFacts);
   const seeds = rehydrateReceiverProvenance(provenance);
   const dbPackages = goDbPackages(seeds);
   const activityByFile = new Map(activityFacts.map((f) => [f.file, f]));
@@ -803,7 +812,7 @@ export function classifyUnresolvedQuerySites(
   for (const cand of candidates) {
     const isGo = cand.format === 'go';
     const { dbProvenanced, bindings, bindingsByScope, goEnv, interfaceFields } = foldReceiverEnvironment({
-      file: cand.file, isGo, tsExtracts: extracts, goExtracts, seeds, activityByFile, sqlDialect,
+      file: cand.file, isGo, tsExtracts: extracts, goExtracts, goPackages, seeds, activityByFile, sqlDialect,
     });
     if (!passesDbContextGate(cand.file, isGo, cand.hasSqlTag, dbProvenanced, activityByFile, dbPackages)) {
       continue;
@@ -867,6 +876,7 @@ export function classifyUnparseableSql(
   const { withinFacts, provenance, activityFacts, sqlDialect, sqlDialectReason, declaredTypePackages, ambientInterfaceFields, projectRoot, tsconfig } = resolution;
   const extracts = rehydrateWithinTsExtracts(withinFacts);
   const goExtracts = rehydrateWithinGoExtracts(withinFacts);
+  const goPackages = goPackageBindingsByDir(resolution.goPackageFacts);
   const seeds = rehydrateReceiverProvenance(provenance);
   const dbPackages = goDbPackages(seeds);
   const activityByFile = new Map(activityFacts.map((f) => [f.file, f]));
@@ -877,7 +887,7 @@ export function classifyUnparseableSql(
   for (const cand of candidates) {
     const isGo = cand.format === 'go';
     const { dbProvenanced, bindings, bindingsByScope, goEnv, interfaceFields } = foldReceiverEnvironment({
-      file: cand.file, isGo, tsExtracts: extracts, goExtracts, seeds, activityByFile, sqlDialect,
+      file: cand.file, isGo, tsExtracts: extracts, goExtracts, goPackages, seeds, activityByFile, sqlDialect,
     });
     if (!passesDbContextGate(cand.file, isGo, cand.hasSqlTag, dbProvenanced, activityByFile, dbPackages)) {
       continue;
@@ -972,10 +982,10 @@ function dataAccessIdentity(cand: DataAccessCallCandidate): HandleIdentity {
   return handleIdentity(cand, cand.format, cand.handleSqlArg);
 }
 
-/** The identity of one loop-query candidate (TS-only; `sqlArg` is the handle
+/** The identity of one loop-query candidate (`sqlArg` is the handle
  *  SQL-argument source, `handleSiteReceiver` the site-dialect receiver). */
 function loopQueryIdentity(cand: LoopQueryRawCandidate): HandleIdentity {
-  return handleIdentity(cand, 'typescript', cand.sqlArg);
+  return handleIdentity(cand, cand.format, cand.sqlArg);
 }
 
 /**
@@ -1254,6 +1264,7 @@ export function classifyDataAccessCalls(
   const { withinFacts, provenance, activityFacts, sqlDialect, declaredTypePackages, ambientInterfaceFields, projectRoot, tsconfig, verdictCache } = resolution;
   const tsExtracts = rehydrateWithinTsExtracts(withinFacts);
   const goExtracts = rehydrateWithinGoExtracts(withinFacts);
+  const goPackages = goPackageBindingsByDir(resolution.goPackageFacts);
   const seeds = rehydrateReceiverProvenance(provenance);
   const activityByFile = new Map(activityFacts.map((f) => [f.file, f]));
   const constantsByDir = goPackageConstantsByDir(resolution.goPackageFacts ?? []);
@@ -1275,7 +1286,7 @@ export function classifyDataAccessCalls(
   for (const [file, fileCands] of byFile) {
     const isGo = fileCands[0].format === 'go';
     const { dbProvenanced, bindings, bindingsByScope, goEnv, interfaceFields } = foldReceiverEnvironment({
-      file, isGo, tsExtracts, goExtracts, seeds, activityByFile, sqlDialect,
+      file, isGo, tsExtracts, goExtracts, goPackages, seeds, activityByFile, sqlDialect,
     });
 
     const learnedWrappers = new Set(
@@ -1341,6 +1352,8 @@ export function classifyLoopQueries(
 ): LoopQueryFact[] {
   const { withinFacts, provenance, activityFacts, sqlDialect, declaredTypePackages, ambientInterfaceFields, projectRoot, tsconfig, verdictCache } = resolution;
   const tsExtracts = rehydrateWithinTsExtracts(withinFacts);
+  const goExtracts = rehydrateWithinGoExtracts(withinFacts);
+  const goPackages = goPackageBindingsByDir(resolution.goPackageFacts);
   const seeds = rehydrateReceiverProvenance(provenance);
   const activityByFile = new Map(activityFacts.map((f) => [f.file, f]));
   const resolver = makeSpecifierResolver(withinFacts, projectRoot, tsconfig, resolution.scoped);
@@ -1358,17 +1371,16 @@ export function classifyLoopQueries(
 
   const out: LoopQueryFact[] = [];
   for (const [file, fileCands] of byFile) {
-    const extract = tsExtracts.get(file);
-    const activity = rehydrateReceiverActivity(activityByFile.get(file));
-    const dbProvenanced = extract
-      ? classifyBuildProvenance(extract, seeds.get(file) ?? new Map(), activity.bindings, activity.r3Sites, sqlDialect)
-      : new Map<string, ProvenanceEvidence>();
+    const isGo = fileCands[0].format === 'go';
+    const { dbProvenanced, bindings, bindingsByScope, goEnv, interfaceFields } = foldReceiverEnvironment({
+      file, isGo, tsExtracts, goExtracts, goPackages, seeds, activityByFile, sqlDialect,
+    });
 
     const reported = new Set<string>();
     const loopOrdinals = new Map<string, number>();
     const resolveImport = resolver ? (source: string) => resolver(source, file) : undefined;
     const env = fileReceiverEnv(
-      { dbProvenanced, bindings: activity.bindings, bindingsByScope: activity.bindingsByScope, goEnv: undefined, interfaceFields: extract?.interfaceFields },
+      { dbProvenanced, bindings, bindingsByScope, goEnv, interfaceFields },
       { sqlDialect, declaredTypePackages, ambientInterfaceFields, resolveImport, resolveHeritageField: heritageResolver },
     );
     for (const cand of fileCands) {
@@ -1418,6 +1430,7 @@ export function classifyUnprovenQueryReceivers(
   const { withinFacts, provenance, activityFacts, sqlDialect, declaredTypePackages, ambientInterfaceFields, projectRoot, tsconfig, verdictCache } = resolution;
   const tsExtracts = rehydrateWithinTsExtracts(withinFacts);
   const goExtracts = rehydrateWithinGoExtracts(withinFacts);
+  const goPackages = goPackageBindingsByDir(resolution.goPackageFacts);
   const seeds = rehydrateReceiverProvenance(provenance);
   const activityByFile = new Map(activityFacts.map((f) => [f.file, f]));
   const resolver = makeSpecifierResolver(withinFacts, projectRoot, tsconfig, resolution.scoped);
@@ -1437,7 +1450,7 @@ export function classifyUnprovenQueryReceivers(
   for (const [file, fileCands] of byFile) {
     const isGo = fileCands[0].format === 'go';
     const { dbProvenanced, bindings, bindingsByScope, goEnv, interfaceFields } = foldReceiverEnvironment({
-      file, isGo, tsExtracts, goExtracts, seeds, activityByFile, sqlDialect,
+      file, isGo, tsExtracts, goExtracts, goPackages, seeds, activityByFile, sqlDialect,
     });
 
     // Re-fold each member candidate to its unproven verdict, then line-dedup —

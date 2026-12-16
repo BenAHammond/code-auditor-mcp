@@ -345,6 +345,7 @@ async function buildReceiverConsumer<PK extends 'data-access-calls' | 'loop-quer
       'within-file-provenance': within,
       'receiver-provenance': provenance,
       'receiver-activity': activity,
+      'go-package-bindings': goBindings,
     },
     { sqlDialect },
   );
@@ -1191,6 +1192,7 @@ export async function buildQuerySites(files: readonly InputFile[], sqlDialect?: 
       'within-file-provenance': within,
       'receiver-provenance': provenance,
       'receiver-activity': activity,
+      'go-package-bindings': goBindings,
     },
     { sqlDialect: sqlDialect ?? null },
   );

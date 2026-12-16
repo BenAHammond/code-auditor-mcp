@@ -56,6 +56,8 @@ import type {
   SchemaUsageFact,
   ResolvedQuery,
   LoopQueryFact,
+  FactShapes,
+  CorpusContext,
 } from './types.js';
 import type { IndexHandle } from '../types.js';
 import {
@@ -144,7 +146,36 @@ import { extractGoPackageBindings } from './goPackageBindings.js';
 import { extractWithinFileProvenance, evidenceToFact } from './withinFileProvenance.js';
 import { extractReceiverActivity } from './receiverActivity.js';
 import { computeReceiverProvenance } from './receiverProvenance.js';
-import { classifyQuerySites, classifySchemaUsage, classifyDataAccessCalls, classifyLoopQueries } from './receiverConsumers.js';
+import { classifyQuerySites, classifySchemaUsage, classifyDataAccessCalls, classifyLoopQueries, type ReceiverResolution } from './receiverConsumers.js';
+
+/** The facts every receiver producer re-folds a handle verdict from. */
+type ReceiverInputFacts = Pick<FactShapes, 'within-file-provenance' | 'go-package-bindings' | 'receiver-provenance' | 'receiver-activity'>;
+
+/**
+ * The resolution inputs a receiver producer hands its classifier: the
+ * within-file extracts, the package's sibling-file bindings (Go), the
+ * cross-file provenance and the TypeScript receiver activity, plus the
+ * corpus context.
+ *
+ * @param facts The producer's input facts.
+ * @param ctx The corpus context, when the run has one.
+ * @returns The classifier's resolution argument.
+ */
+function receiverResolution(facts: ReceiverInputFacts, ctx: CorpusContext | undefined): ReceiverResolution {
+  return {
+    withinFacts: facts['within-file-provenance'],
+    goPackageFacts: facts['go-package-bindings'],
+    provenance: facts['receiver-provenance'],
+    activityFacts: facts['receiver-activity'],
+    sqlDialect: ctx?.sqlDialect ?? null,
+    declaredTypePackages: ctx?.declaredTypePackages,
+    ambientInterfaceFields: ctx?.ambientInterfaceFields,
+    projectRoot: ctx?.projectRoot,
+    tsconfig: ctx?.tsconfigAliases,
+    scoped: ctx?.scoped === true,
+    verdictCache: ctx?.handleVerdictCache,
+  };
+}
 import { extractErrorBindings, extractConcurrencyPrimitives, extractChannelOperations } from './goFunctionAnalysis.js';
 import { computeReachability } from './reachability.js';
 import { DEFAULT_VIRTUAL_MODULES } from '../graph/importClassification.js';
@@ -1030,21 +1061,22 @@ export const CORPUS_PRODUCERS = {
   'query-sites': {
     id: 'query-sites',
     produces: 'query-sites',
-    needs: ['query-site-candidates', 'within-file-provenance', 'receiver-provenance', 'receiver-activity'],
+    needs: ['query-site-candidates', 'within-file-provenance', 'receiver-provenance', 'receiver-activity', 'go-package-bindings'],
     // receiver-activity carries TypeScript's receiver bindings (`this.db`
-    // heritage, TS binding scopes); Go binds receivers in receiver-provenance
-    // through go-package-bindings, so it has no half here.
-    languageInputs: { typescript: ['receiver-activity'], go: [] },
+    // heritage, TS binding scopes). Go's half is go-package-bindings: a
+    // receiver's struct declared in a sibling file of the package.
+    languageInputs: { typescript: ['receiver-activity'], go: ['go-package-bindings'] },
     process(facts, ctx): QuerySiteFact[] {
       return classifyQuerySites(
         facts['query-site-candidates'],
         facts['within-file-provenance'],
         facts['receiver-provenance'],
         facts['receiver-activity'],
+        facts['go-package-bindings'],
         ctx?.sqlDialect ?? null,
       );
     },
-  } satisfies CorpusProcessor<'query-sites', readonly ['query-site-candidates', 'within-file-provenance', 'receiver-provenance', 'receiver-activity']>,
+  } satisfies CorpusProcessor<'query-sites', readonly ['query-site-candidates', 'within-file-provenance', 'receiver-provenance', 'receiver-activity', 'go-package-bindings']>,
   // Spec 70 Item 4 (step 3) — the second of the four receiver consumers. The
   // legacy `schema-usage` producer ran `findTableReferences` (six strategies) and
   // re-homed each reference. The collapse splits it: `schema-usage-candidates`
@@ -1060,25 +1092,15 @@ export const CORPUS_PRODUCERS = {
   'schema-usage': {
     id: 'schema-usage',
     produces: 'schema-usage',
-    needs: ['schema-usage-candidates', 'within-file-provenance', 'receiver-provenance', 'receiver-activity'],
+    needs: ['schema-usage-candidates', 'within-file-provenance', 'receiver-provenance', 'receiver-activity', 'go-package-bindings'],
     // receiver-activity carries TypeScript's receiver bindings (`this.db`
-    // heritage, TS binding scopes); Go binds receivers in receiver-provenance
-    // through go-package-bindings, so it has no half here.
-    languageInputs: { typescript: ['receiver-activity'], go: [] },
+    // heritage, TS binding scopes). Go's half is go-package-bindings: a
+    // receiver's struct declared in a sibling file of the package.
+    languageInputs: { typescript: ['receiver-activity'], go: ['go-package-bindings'] },
     process(facts, ctx): SchemaUsageFact[] {
-      return classifySchemaUsage(facts['schema-usage-candidates'], {
-        withinFacts: facts['within-file-provenance'],
-        provenance: facts['receiver-provenance'],
-        activityFacts: facts['receiver-activity'],
-        sqlDialect: ctx?.sqlDialect ?? null,
-        declaredTypePackages: ctx?.declaredTypePackages,
-        ambientInterfaceFields: ctx?.ambientInterfaceFields,
-        projectRoot: ctx?.projectRoot,
-        tsconfig: ctx?.tsconfigAliases,
-        scoped: ctx?.scoped === true,
-      });
+      return classifySchemaUsage(facts['schema-usage-candidates'], receiverResolution(facts, ctx));
     },
-  } satisfies CorpusProcessor<'schema-usage', readonly ['schema-usage-candidates', 'within-file-provenance', 'receiver-provenance', 'receiver-activity']>,
+  } satisfies CorpusProcessor<'schema-usage', readonly ['schema-usage-candidates', 'within-file-provenance', 'receiver-provenance', 'receiver-activity', 'go-package-bindings']>,
   // Spec 70 Item 4 (step 3) — the third of the four receiver consumers. The
   // legacy `data-access-calls` producer did two jobs: extract the resolved DB
   // calls (an AST scan) and fold the provenance-dependent half of
@@ -1101,19 +1123,7 @@ export const CORPUS_PRODUCERS = {
     // from a constant declared in a sibling file of the package.
     languageInputs: { typescript: ['receiver-activity'], go: ['go-package-bindings'] },
     process(facts, ctx): ResolvedQuery[] {
-      return classifyDataAccessCalls(facts['data-access-calls-candidates'], {
-        withinFacts: facts['within-file-provenance'],
-        goPackageFacts: facts['go-package-bindings'],
-        provenance: facts['receiver-provenance'],
-        activityFacts: facts['receiver-activity'],
-        sqlDialect: ctx?.sqlDialect ?? null,
-        declaredTypePackages: ctx?.declaredTypePackages,
-        ambientInterfaceFields: ctx?.ambientInterfaceFields,
-        projectRoot: ctx?.projectRoot,
-        tsconfig: ctx?.tsconfigAliases,
-        scoped: ctx?.scoped === true,
-        verdictCache: ctx?.handleVerdictCache,
-      });
+      return classifyDataAccessCalls(facts['data-access-calls-candidates'], receiverResolution(facts, ctx));
     },
   } satisfies CorpusProcessor<'data-access-calls', readonly ['data-access-calls-candidates', 'within-file-provenance', 'receiver-provenance', 'receiver-activity', 'go-package-bindings']>,
   // Spec 70 Item 4 (step 3) — the fourth of the four receiver consumers. The
@@ -1126,26 +1136,15 @@ export const CORPUS_PRODUCERS = {
   'loop-queries': {
     id: 'loop-queries',
     produces: 'loop-queries',
-    needs: ['loop-query-candidates', 'within-file-provenance', 'receiver-provenance', 'receiver-activity'],
+    needs: ['loop-query-candidates', 'within-file-provenance', 'receiver-provenance', 'receiver-activity', 'go-package-bindings'],
     // receiver-activity carries TypeScript's receiver bindings (`this.db`
-    // heritage, TS binding scopes); Go binds receivers in receiver-provenance
-    // through go-package-bindings, so it has no half here.
-    languageInputs: { typescript: ['receiver-activity'], go: [] },
+    // heritage, TS binding scopes). Go's half is go-package-bindings: a
+    // receiver's struct declared in a sibling file of the package.
+    languageInputs: { typescript: ['receiver-activity'], go: ['go-package-bindings'] },
     process(facts, ctx): LoopQueryFact[] {
-      return classifyLoopQueries(facts['loop-query-candidates'], {
-        withinFacts: facts['within-file-provenance'],
-        provenance: facts['receiver-provenance'],
-        activityFacts: facts['receiver-activity'],
-        sqlDialect: ctx?.sqlDialect ?? null,
-        declaredTypePackages: ctx?.declaredTypePackages,
-        ambientInterfaceFields: ctx?.ambientInterfaceFields,
-        projectRoot: ctx?.projectRoot,
-        tsconfig: ctx?.tsconfigAliases,
-        scoped: ctx?.scoped === true,
-        verdictCache: ctx?.handleVerdictCache,
-      });
+      return classifyLoopQueries(facts['loop-query-candidates'], receiverResolution(facts, ctx));
     },
-  } satisfies CorpusProcessor<'loop-queries', readonly ['loop-query-candidates', 'within-file-provenance', 'receiver-provenance', 'receiver-activity']>,
+  } satisfies CorpusProcessor<'loop-queries', readonly ['loop-query-candidates', 'within-file-provenance', 'receiver-provenance', 'receiver-activity', 'go-package-bindings']>,
 } satisfies CorpusProducerMap;
 
 /**

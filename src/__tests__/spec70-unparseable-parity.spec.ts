@@ -121,6 +121,7 @@ function both(src: string, dialect: Dialect | null): { expected: string; actual:
     // `UnparseableSql[]`.
     const phaseUnparseable = classifyUnparseableSql(candidates, {
       withinFacts,
+      goPackageFacts: [],
       provenance: provenanceFact,
       activityFacts,
       sqlDialect: dialect,
