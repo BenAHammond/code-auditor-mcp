@@ -92,3 +92,19 @@ func (r *Repo) AddTrial(orgID, key string, v int64) error {
 func (r *Repo) MatchingTrials(orgID string, keys []string, vals []int64) (*sql.Rows, error) {
 	return r.db.Query("SELECT t.k FROM trials t JOIN unnest($2::text[], $3::bigint[]) AS wanted(k, v) ON t.k = wanted.k AND t.v = wanted.v WHERE t.org_id = $1::uuid", orgID, keys, vals)
 }
+
+// ProjectAudit reads the audit rows the database's trigger writes.
+func (r *Repo) ProjectAudit(orgID string) (*sql.Rows, error) {
+	return r.db.Query("SELECT project_id FROM project_audit WHERE org_id = $1", orgID) // want-not: cross-domain/read-never-written
+}
+
+// CountProject bumps the organization's tally through an aliased upsert.
+func (r *Repo) CountProject(orgID string) error {
+	_, err := r.db.Exec("INSERT INTO project_tallies AS existing (org_id, n) VALUES ($1, 1) ON CONFLICT (org_id) DO UPDATE SET n = existing.n + 1", orgID)
+	return err
+}
+
+// ProjectTally reads the organization's tally.
+func (r *Repo) ProjectTally(orgID string) *sql.Row {
+	return r.db.QueryRow("SELECT n FROM project_tallies WHERE org_id = $1", orgID) // want-not: cross-domain/read-never-written
+}

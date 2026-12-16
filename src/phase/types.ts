@@ -728,6 +728,10 @@ export type SchemaDeclaration = {
   /** Per-table foreign-key references (declaring column → referenced table +
    *  column), all lowercased. */
   foreignKeys: Readonly<Record<string, readonly DdlForeignKey[]>>;
+  /** Tables the database itself reads / writes: the DML inside routine bodies
+   *  (trigger functions, procedures, `DO` blocks) the file defines. */
+  routineReads?: readonly string[];
+  routineWrites?: readonly string[];
 };
 
 /**
@@ -1115,6 +1119,9 @@ export type ResolvedQuery = {
   /** The lowercased explicit column list of a raw-SQL INSERT/REPLACE, or `null`
    *  for a positional INSERT (`INSERT INTO t VALUES (…)`, no column list). */
   insertColumns: string[] | null;
+  /** The table a raw-SQL INSERT/REPLACE writes (its source tables are read),
+   *  or `null` for any other statement. */
+  insertTable?: string | null;
   /** Lowercased column refs appearing as predicate operands in the WHERE tree;
    *  `null` when no SQL was parsed (the tenant-predicate signal `cannot-fire`). */
   sqlWhereColumns: string[] | null;
@@ -1273,6 +1280,10 @@ export type ResolutionInterface = {
  *  resolution — it reads this fact instead. */
 export type ResolutionFact = {
   tables: ReadonlyArray<ResolutionTable>;
+  /** Tables read / written by database-side routines the migrations define
+   *  (trigger functions, procedures). A table only a trigger writes is written. */
+  routineReads?: ReadonlyArray<string>;
+  routineWrites?: ReadonlyArray<string>;
   /** The schemas the corpus's DDL creates tables in (lowercased). A reference
    *  qualified by any other schema points into a catalog the corpus does not
    *  describe. Absent when nothing is known about schemas. */

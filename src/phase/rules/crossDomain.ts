@@ -304,6 +304,7 @@ function detectWrittenNeverRead(
 ): TableFinding[] {
   const nonQb = lifecycleObservableTables(usages, resolution, imports);
   const selects = selectTables(usages);
+  for (const t of resolution?.routineReads ?? []) selects.add(t);
   const dataWritten = dataWrittenTables(usages);
 
   const candidates = usages
@@ -341,6 +342,7 @@ function detectReadNeverWritten(
 ): TableFinding[] {
   const nonQb = lifecycleObservableTables(usages, resolution, imports);
   const writes = writeTables(usages);
+  for (const t of resolution?.routineWrites ?? []) writes.add(t);
 
   const candidates = usages
     .filter((u) => u.usageType === 'select' && nonQb.has(u.tableName) && !writes.has(u.tableName))

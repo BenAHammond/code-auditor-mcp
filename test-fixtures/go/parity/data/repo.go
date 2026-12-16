@@ -321,3 +321,21 @@ func (r *Repo) MigrationVersion() *sql.Row {
 func (r *Repo) JobsByState(orgID string) (*sql.Rows, error) {
 	return r.db.Query("SELECT id FROM prediction_jobs WHERE org_id = $1", orgID) // want: unknown-table
 }
+
+// LinkProject adds a link to one of the organization's projects.
+func (r *Repo) LinkProject(orgID, id, url string) error {
+	_, err := r.db.Exec("INSERT INTO project_links (project_id, url) SELECT id, $3 FROM projects WHERE org_id = $1 AND id = $2", orgID, id, url) // want-not: missing-org-filter
+	return err
+}
+
+// LinkAnyProject adds a link to any organization's project.
+func (r *Repo) LinkAnyProject(id, url string) error {
+	_, err := r.db.Exec("INSERT INTO project_links (project_id, url) SELECT id, $2 FROM projects WHERE id = $1", id, url) // want: missing-org-filter
+	return err
+}
+
+// QueueRefresh queues a refresh when the organization's project has links.
+func (r *Repo) QueueRefresh(orgID, id string) error {
+	_, err := r.db.Exec("INSERT INTO outbox (id, org_id, case_id, state) SELECT gen_random_uuid(), $1, $2, 'queued' WHERE EXISTS (SELECT 1 FROM projects WHERE org_id = $1 AND id = $2::uuid)", orgID, id) // want-not: missing-org-filter
+	return err
+}

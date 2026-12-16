@@ -50,7 +50,7 @@ function program(text: string): ReturnType<typeof parseSqlProgram> {
 }
 
 import { extractDdlTableColumns, extractDdlForeignKeys, parseMigrationOps } from '../../analyzers/universal/schema/migrations.js';
-import { normalizeImplicitReferences, normalizeConstraintTiming, normalizePlaceholderCasts } from './sqlAst.js';
+import { normalizeImplicitReferences, normalizeConstraintTiming, normalizePlaceholderCasts, normalizeInsertTargetAlias, routineBodyRelations } from './sqlAst.js';
 describe('parseSql — dialect and the parse-or-nothing contract', () => {
   it('parses a select statement', () => {
     const r = sql('SELECT * FROM users WHERE id = ?');
@@ -887,6 +887,12 @@ describe('a SELECT that reads only through nested statements', () => {
     expect([...whereColumnRefs(facts('SELECT k FROM (SELECT a AS k FROM t WHERE org_id = ? UNION SELECT b FROM u WHERE org_id = ?) x'))]).toContain('org_id');
   });
 
+  it('reads an INSERT … SELECT source, and WHERE subqueries of a table-less SELECT', () => {
+    expect([...whereColumnRefs(facts('INSERT INTO links (a) SELECT id FROM t WHERE org_id = ?'))]).toContain('org_id');
+    expect([...whereColumnRefs(facts('INSERT INTO q (a) SELECT ? WHERE EXISTS (SELECT 1 FROM t WHERE org_id = ?) OR EXISTS (SELECT 1 FROM u WHERE org_id = ?)'))]).toContain('org_id');
+    expect([...whereColumnRefs(facts('INSERT INTO q (a) SELECT ? WHERE EXISTS (SELECT 1 FROM t WHERE org_id = ?) OR EXISTS (SELECT 1 FROM u)'))]).not.toContain('org_id');
+  });
+
   it('loses it when any branch is unscoped, or when the outer statement has a table of its own', () => {
     expect([...whereColumnRefs(facts('SELECT k FROM (SELECT a AS k FROM t WHERE org_id = ? UNION SELECT b FROM u) x'))]).not.toContain('org_id');
     expect([...whereColumnRefs(facts('SELECT * FROM t WHERE id IN (SELECT id FROM u WHERE org_id = ?)'))]).not.toContain('org_id');
@@ -910,5 +916,35 @@ describe('normalizePlaceholderCasts — a cast on a bind placeholder', () => {
 
   it('leaves casts on columns and text inside string literals alone', () => {
     expect(normalizePlaceholderCasts("SELECT a::text FROM t WHERE c = '$3::uuid'")).toBe("SELECT a::text FROM t WHERE c = '$3::uuid'");
+  });
+});
+
+describe('normalizeInsertTargetAlias', () => {
+  it('resolves an insert-target alias to its table within the statement', () => {
+    expect(normalizeInsertTargetAlias('INSERT INTO t AS e (a) VALUES (1) ON CONFLICT (a) DO UPDATE SET a = e.a + 1; SELECT e.a FROM e'))
+      .toBe('INSERT INTO t (a) VALUES (1) ON CONFLICT (a) DO UPDATE SET a = t.a + 1; SELECT e.a FROM e');
+  });
+});
+
+describe('routineBodyRelations — what the database itself reads and writes', () => {
+  const rel = (sql: string) => routineBodyRelations(sql, 'postgresql').map((r) => `${r.type}:${r.table}`).sort();
+
+  it('reads DML in trigger functions, procedures and DO blocks, plpgsql forms included', () => {
+    const sql = `CREATE OR REPLACE FUNCTION f() RETURNS trigger LANGUAGE plpgsql AS $fn$
+DECLARE n int;
+BEGIN
+  IF EXISTS (SELECT 1 FROM locks WHERE id = NEW.id) THEN RAISE EXCEPTION 'cannot update locked row'; END IF;
+  SELECT count(*) INTO n FROM items WHERE owner = NEW.id;
+  PERFORM 1 FROM owners WHERE id = NEW.id;
+  INSERT INTO audit (id) VALUES (NEW.id) RETURNING id INTO n;
+  RETURN NEW;
+END;
+$fn$;
+DO $$ BEGIN DELETE FROM stale WHERE true; END $$;`;
+    expect(rel(sql)).toEqual(['delete:stale', 'insert:audit', 'select:items', 'select:locks', 'select:owners']);
+  });
+
+  it('finds nothing outside routine bodies or in message strings', () => {
+    expect(rel("INSERT INTO seeds VALUES (1); CREATE FUNCTION g() RETURNS void LANGUAGE plpgsql AS $$ BEGIN RAISE NOTICE 'update everything'; END $$;")).toEqual([]);
   });
 });

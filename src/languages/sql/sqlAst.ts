@@ -709,6 +709,37 @@ export function normalizePlaceholderCasts(sql: string): string {
   return outsideStringLiterals(sql, (text) => text.replace(PLACEHOLDER_CAST, '$1'));
 }
 
+/** `INSERT INTO <table> AS <alias>`: PostgreSQL's alias on the insert target. */
+const INSERT_TARGET_ALIAS = /\b(insert\s+into\s+((?:"[^"]+"|[A-Za-z_][\w$]*)(?:\s*\.\s*(?:"[^"]+"|[A-Za-z_][\w$]*))*))\s+as\s+([A-Za-z_][\w$]*)\b/gi;
+
+/**
+ * Drop PostgreSQL's alias on an INSERT target (`INSERT INTO t AS existing (…)
+ * … ON CONFLICT … SET a = existing.a`), which the grammar rejects, and point the
+ * alias's column references at the table itself (`existing.a` → `t.a`) up to
+ * the end of the statement. Which table is written and which columns are named
+ * are unchanged.
+ *
+ * @param sql The SQL text to rewrite (comments already stripped).
+ * @returns The SQL with insert-target aliases resolved to their table.
+ */
+export function normalizeInsertTargetAlias(sql: string): string {
+  return outsideStringLiterals(sql, (text) => {
+    let out = '';
+    let last = 0;
+    for (const m of text.matchAll(INSERT_TARGET_ALIAS)) {
+      const start = m.index ?? 0;
+      if (start < last) continue;
+      const end = text.indexOf(';', start);
+      const stop = end === -1 ? text.length : end;
+      const rest = text.slice(start + m[0].length, stop);
+      const aliasRef = new RegExp(String.raw`\b${m[3]}\s*\.`, 'g');
+      out += text.slice(last, start) + m[1] + rest.replace(aliasRef, `${m[2]}.`);
+      last = stop;
+    }
+    return out + text.slice(last);
+  });
+}
+
 function applyDeclaredNormalizations(trimmed: string, dialect: Dialect): string {
   // Strip comments first. Every normalizer below tracks quoted strings to avoid
   // rewriting inside them, but none of them models `--` / `/* … */` comments. An
@@ -718,7 +749,7 @@ function applyDeclaredNormalizations(trimmed: string, dialect: Dialect): string 
   // inert, so dropping them before the quote-tracking rewrites is lossless and
   // keeps the normalizers' quote state honest.
   const uncommented = stripComments(trimmed);
-  const positional = normalizePositionalParams(normalizePlaceholderCasts(uncommented));
+  const positional = normalizePositionalParams(normalizeInsertTargetAlias(normalizePlaceholderCasts(uncommented)));
   const templated = normalizeTemplateSubstitutions(positional);
   const limited = normalizeLimitOffsetPlaceholders(templated);
   const bound = renderBarePlaceholders(limited, dialect);
@@ -1892,6 +1923,18 @@ export function isUpsertStatement(ast: AST): boolean {
 // ─── Insert columns ──────────────────────────────────────────────────────────
 
 /**
+ * The table a raw-SQL INSERT/REPLACE writes (`x` in `INSERT INTO x … SELECT …
+ * FROM y`); the source tables are read, not written.
+ * @param ast The parsed statement.
+ * @returns The target table name, or null for any other statement.
+ */
+export function insertTargetTable(ast: AST): string | null {
+  if (ast.type !== 'insert' && ast.type !== 'replace') return null;
+  const table = (ast as { table?: unknown }).table;
+  return relationName(Array.isArray(table) ? table[0] : table);
+}
+
+/**
  * The column list of an INSERT/REPLACE — the AST replacement for site #6's
  * `rawInsertColumnList`. `null` columns (an `INSERT … VALUES` with no column
  * list) yields an empty array, which is a distinct, honest result.
@@ -1954,15 +1997,22 @@ export function whereColumnRefs(ast: AST): Set<string> {
 
 /**
  * For a SELECT that names no stored table of its own (`SELECT EXISTS(…)`,
- * `SELECT k FROM (… UNION …) x`), the nested statements that do the reading —
+ * `SELECT k FROM (… UNION …) x`, `SELECT $1 WHERE EXISTS (…)`), the nested
+ * statements that do the reading, in its select list, FROM or WHERE —
  * each UNION/INTERSECT/EXCEPT branch separately. Empty for any other statement:
  * with a stored table of its own, a nested statement scopes only its own read.
  */
 function nestedReadBranches(ast: AST): AST[] {
+  // `INSERT … SELECT`: the rows come from the source SELECT, so its WHERE
+  // scopes what is read (the target is written, not read).
+  if (ast.type === 'insert' || ast.type === 'replace') {
+    const source = (ast as { values?: unknown }).values;
+    return isStatementNode(source) ? unionBranches(source) : [];
+  }
   if (ast.type !== 'select' || readsBaseTable(ast)) return [];
-  const n = ast as { columns?: unknown; from?: unknown };
+  const n = ast as { columns?: unknown; from?: unknown; where?: unknown };
   const branches: AST[] = [];
-  for (const nested of nestedStatements([n.columns, n.from])) branches.push(...unionBranches(nested));
+  for (const nested of nestedStatements([n.columns, n.from, n.where])) branches.push(...unionBranches(nested));
   return branches;
 }
 
@@ -2358,4 +2408,76 @@ export function ddlConstraintColumns(ast: AST, constraintType: 'unique' | 'prima
 /** The {@link SqlStatementKind} of a parsed statement. */
 export function kindOf(ast: AST): SqlStatementKind {
   return statementKind(ast.type);
+}
+
+// ─── Routine bodies (database-side reads and writes) ─────────────────────────
+
+/** A dollar-quoted routine body: `CREATE [OR REPLACE] FUNCTION|PROCEDURE … AS
+ *  $tag$ … $tag$`, or an anonymous `DO $tag$ … $tag$` block. */
+const ROUTINE_BODY = /\b(?:create\s+(?:or\s+replace\s+)?(?:function|procedure)\b[\s\S]*?\bas|\bdo)\s+(\$[A-Za-z_]*\$)([\s\S]*?)\1/gi;
+
+/** Where a DML statement starts inside a procedural statement. */
+const DML_START = /\b(?:insert\s+into|update|delete\s+from|select|with|perform)\b/i;
+
+/** Text with each single-quoted literal's contents blanked (same length), so a
+ *  keyword search cannot match inside a message string. */
+function maskStringLiterals(text: string): string {
+  return text.replace(/'(?:[^']|'')*'/g, (lit) => `'${' '.repeat(lit.length - 2)}'`);
+}
+
+/** The prefix of `text` before the first `)` that closes a paren it did not open. */
+function balancedPrefix(text: string): string {
+  let depth = 0;
+  const masked = maskStringLiterals(text);
+  for (let i = 0; i < masked.length; i++) {
+    if (masked[i] === '(') depth++;
+    else if (masked[i] === ')' && --depth < 0) return text.slice(0, i);
+  }
+  return text;
+}
+
+/**
+ * The plain SQL of one procedural statement, or null when it runs none: the
+ * text from its first DML keyword, with plpgsql's own forms rewritten to SQL —
+ * `PERFORM …` → `SELECT …`, `SELECT a INTO v FROM t` → `SELECT a FROM t`, and a
+ * trailing `RETURNING … INTO v` dropped.
+ */
+function procedureStatementSql(statement: string): string | null {
+  const masked = maskStringLiterals(statement);
+  const start = masked.search(DML_START);
+  if (start === -1) return null;
+  let sql = balancedPrefix(statement.slice(start)).trim();
+  sql = sql.replace(/^perform\b/i, 'SELECT');
+  sql = sql.replace(/\binto\s+(?:strict\s+)?[A-Za-z_][\w.]*(?:\s*,\s*[A-Za-z_][\w.]*)*\s+(?=from\b)/i, '');
+  sql = sql.replace(/\breturning\b([\s\S]*?)\binto\s+(?:strict\s+)?[A-Za-z_][\w.]*(?:\s*,\s*[A-Za-z_][\w.]*)*\s*$/i, 'RETURNING$1');
+  return sql.length > 0 ? sql : null;
+}
+
+/**
+ * The tables the database itself reads and writes: the DML inside routine
+ * bodies a migration defines (trigger functions, procedures, `DO` blocks). A
+ * table written only by a trigger is written; one read only by a procedure is
+ * read. Dynamic SQL (`EXECUTE`) is not read, and a statement that does not
+ * parse contributes nothing.
+ *
+ * @param sql The migration's SQL text.
+ * @param dialect The SQL dialect to parse the extracted statements as.
+ * @returns The relations each routine's DML statements name, with their verb.
+ */
+export function routineBodyRelations(sql: string, dialect: Dialect): TypedRelation[] {
+  const out: TypedRelation[] = [];
+  for (const m of stripComments(sql).matchAll(ROUTINE_BODY)) {
+    const body = m[2];
+    const masked = maskStringLiterals(body);
+    let from = 0;
+    for (let i = 0; i <= masked.length; i++) {
+      if (i < masked.length && masked[i] !== ';') continue;
+      const statementSql = procedureStatementSql(body.slice(from, i));
+      from = i + 1;
+      if (statementSql === null) continue;
+      const program = parseSqlProgramTolerant(statementSql, dialect, false);
+      out.push(...collectTypedRelations(program.statements));
+    }
+  }
+  return out;
 }

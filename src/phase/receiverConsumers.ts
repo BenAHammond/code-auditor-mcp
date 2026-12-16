@@ -57,6 +57,7 @@ import {
   isMassWriteStatement,
   isUpsertStatement,
   whereColumnRefs,
+  insertTargetTable,
   isDdlStatementKind,
 } from '../languages/sql/sqlAst.js';
 import { rawInsertColumnsFromAst } from '../analyzers/universal/UniversalDataAccessAnalyzer.js';
@@ -1221,6 +1222,7 @@ function buildDataAccessCall(
       : false,
     isRawInsert: sqlAstNode ? (sqlAstNode.type === 'insert' || sqlAstNode.type === 'replace') : false,
     insertColumns: sqlAstNode ? rawInsertColumnsFromAst(sqlAstNode) : null,
+    insertTable: sqlAstNode ? insertTargetTable(sqlAstNode) : null,
     sqlWhereColumns: sqlAstNode ? [...whereColumnRefs(sqlAstNode)] : null,
     hasParameterizedQuery: security.parameterized,
     hasSqlInjectionRisk: injectionRisk,

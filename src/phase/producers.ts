@@ -642,7 +642,16 @@ export const CORPUS_PRODUCERS = {
       for (const d of facts['ddl-declarations']) {
         for (const op of d.ops) if (op.op === 'CREATE' && op.schema) schemas.add(stripIdentifier(op.schema).toLowerCase());
       }
-      return { tables, aliases, classes, interfaces, schemas: [...schemas].sort() };
+      const routineReads = new Set<string>();
+      const routineWrites = new Set<string>();
+      for (const d of facts['ddl-declarations']) {
+        for (const t of d.routineReads ?? []) routineReads.add(t);
+        for (const t of d.routineWrites ?? []) routineWrites.add(t);
+      }
+      return {
+        tables, aliases, classes, interfaces, schemas: [...schemas].sort(),
+        routineReads: [...routineReads].sort(), routineWrites: [...routineWrites].sort(),
+      };
     },
   } satisfies CorpusProcessor<'resolution', readonly ['ddl-declarations', 'schema-objects', 'file-symbols']>,
   // `migration-history` reduces the DDL declarations into the cross-file drop

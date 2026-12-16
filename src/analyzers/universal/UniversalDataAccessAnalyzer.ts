@@ -224,6 +224,7 @@ export interface DatabaseCall {
   isUpsert: boolean;
   isRawInsert: boolean;
   insertColumns: string[] | null;
+  insertTable?: string | null;
   sqlWhereColumns: string[] | null;
   hasParameterizedQuery: boolean;
   hasSqlInjectionRisk: boolean;

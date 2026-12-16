@@ -33,6 +33,7 @@ import {
   extractDdlForeignKeys,
   extractDdlSqlFromSource,
 } from '../analyzers/universal/schema/migrations.js';
+import { routineBodyRelations } from '../languages/sql/sqlAst.js';
 
 /** Extract the per-file DDL declaration from one parsed file. Returns a single
  *  entry whenever the file contains any DDL — even a migration whose only
@@ -56,6 +57,15 @@ export function extractSchemaCode(file: ParsedFile): SchemaDeclaration[] {
   const primaryKeyColumns = extractDdlPrimaryKeyColumns(sql, dialect);
   const notNullColumns = extractDdlNotNullColumns(sql, dialect);
   const foreignKeys = extractDdlForeignKeys(sql, dialect);
-  if (ops.length === 0 && Object.keys(tableColumns).length === 0) return [];
-  return [{ file: file.file, ops, tableColumns, uniqueColumns, primaryKeyColumns, notNullColumns, foreignKeys }];
+  // A dollar-quoted routine body is PostgreSQL syntax whatever the project's
+  // detected dialect, so its statements parse as PostgreSQL.
+  const routine = routineBodyRelations(sql, dialect ?? 'postgresql');
+  const routineReads = [...new Set(routine.filter((r) => r.type === 'select').map((r) => r.table))];
+  const routineWrites = [...new Set(routine.filter((r) => r.type !== 'select').map((r) => r.table))];
+  if (ops.length === 0 && Object.keys(tableColumns).length === 0 && routine.length === 0) return [];
+  return [{
+    file: file.file, ops, tableColumns, uniqueColumns, primaryKeyColumns, notNullColumns, foreignKeys,
+    ...(routineReads.length > 0 ? { routineReads } : {}),
+    ...(routineWrites.length > 0 ? { routineWrites } : {}),
+  }];
 }

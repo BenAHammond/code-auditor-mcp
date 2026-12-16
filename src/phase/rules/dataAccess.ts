@@ -451,13 +451,21 @@ const missingOrgFilter: RuleDefinition<MissingOrgFilterNeeds> = {
       // and TypeScript alike (Spec 68 §9). The ORM builder verb `.insert(t).values(...)`
       // is not raw SQL, so it stays on the predicate path, where
       // `hasOrganizationFilter` already detects `org_id:` value keys.
+      // An INSERT answers two questions: does the target row carry its tenant
+      // (only when the target table is tenant-scoped), and — for `INSERT …
+      // SELECT` — are the rows it copies read under a tenant predicate (only
+      // when a source table is tenant-scoped)? A target tenanted through a
+      // foreign key has no tenant column to set.
+      const target = call.insertTable ? (resolution.aliases[call.insertTable] ?? call.insertTable) : null;
+      const sources = target === null ? [] : tables.filter((t) => t !== target);
+      const targetFails = isInsert && (target === null || tableRequiresOrgFilter([target], tierSet))
+        && !(call.insertColumns === null || call.insertColumns.some((c) => tenantColumnSet.has(c)));
       if (isInsert) {
-        const columns = call.insertColumns;
-        // `null` = positional INSERT (`INSERT INTO t VALUES (…)`, no column list)
-        // — every column is set, tenant included.
-        const setsTenant = columns === null
-          || columns.some((c) => tenantColumnSet.has(c));
-        if (setsTenant) continue;
+        // `null` columns = positional INSERT (`INSERT INTO t VALUES (…)`): every
+        // column is set, tenant included.
+        const sourcesScoped = sources.length === 0 || !tableRequiresOrgFilter(sources, tierSet)
+          || hasSqlTenantPredicate(call, tenantColumnSet);
+        if (!targetFails && sourcesScoped) continue;
       } else if (hasSqlTenantPredicate(call, tenantColumnSet)
         || hasOrganizationFilter(call.queryText, predicateConfig)) {
         continue;
@@ -480,7 +488,7 @@ const missingOrgFilter: RuleDefinition<MissingOrgFilterNeeds> = {
       out.push({
         ruleId: 'missing-org-filter',
         severity: 'critical',
-        message: isInsert
+        message: targetFails
           ? `INSERT into ${tables.join(', ')} does not set the organization/tenant column`
           : conditionalBranch
             ? `Query on ${tables.join(', ')} has no organization/tenant predicate when ${conditionalBranch} is absent`
@@ -490,8 +498,8 @@ const missingOrgFilter: RuleDefinition<MissingOrgFilterNeeds> = {
         column: call.column,
         symbol,
         resolution: {
-          action: isInsert ? 'add-tenant-column' : 'add-tenant-predicate',
-          summary: isInsert
+          action: targetFails ? 'add-tenant-column' : 'add-tenant-predicate',
+          summary: targetFails
             ? `Add the tenant column (organization_id / org_id) to the INSERT column list on ${tables.join(', ')} so the row is scoped to the current organization.`
             : conditionalBranch
               ? `Add the tenant column (organization_id / org_id) to the WHERE predicate unconditionally on ${tables.join(', ')} — it is currently applied only when ${conditionalBranch} is present, so the query runs unscoped otherwise.`
