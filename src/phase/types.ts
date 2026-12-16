@@ -598,6 +598,9 @@ export type DynamicSqlFact = {
   enclosingFn: string;
   /** The stable per-file symbol key the legacy finding carried as `functionName`. */
   symbol: string;
+  /** Go: names from sibling files of the package the site is safe given, if
+   *  every one is a package-level `const` there (settled by the rule). */
+  siblingConstants?: readonly string[];
 };
 
 /**
@@ -1213,6 +1216,9 @@ export type DataAccessCallCandidate = {
   readonly staticParameterized: boolean;
   readonly staticInjectionRisk: boolean;
   readonly staticEscaped: boolean;
+  /** Go: names from sibling files of the package that clear the injection risk
+   *  if every one is a package-level `const` there; empty when none would. */
+  readonly staticSiblingConstants: readonly string[];
   readonly arm4CalleeName: string | null;
 };
 
@@ -1776,7 +1782,7 @@ export type GoPackageBinding = {
 /**
  * The serializable projection of `GoBinding` (`goResolution.ts`). `kind` mirrors
  * the full `GoBindingKind` union — package scope only ever produces
- * `function`/`method`/`type`/`variable`, but keeping the wider union makes the
+ * `function`/`method`/`type`/`variable`/`const`, but keeping the wider union makes the
  * projection assignable from any `GoBinding` with no narrowing.
  */
 export type GoPackageBindingDetail = {

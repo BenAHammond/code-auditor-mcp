@@ -128,8 +128,10 @@ function* descendants(node: GoSyntaxNode): Generator<GoSyntaxNode> {
 type Resolution = GoSyntaxNode[] | 'unknown' | 'undeclared';
 
 /** Every expression assigned to `name` in `scope`: its declaration value,
- *  `name = x`, `name += x`. `unknown` when `name` is a parameter or a range
- *  variable (a value the caller chooses), is assigned from a multi-value call
+ *  `name = x`, `name += x`, an element store `name[i] = x`, and the collection
+ *  a range variable iterates (`for _, name := range xs` holds xs's elements and
+ *  integer indexes). `unknown` when `name` is a parameter (a value the caller
+ *  chooses), is assigned from a multi-value call
  *  (`_, w := split(q)`: which result lands in `w` is not an expression here),
  *  or has its address taken (`fmt.Sscanf(s, "%s", &x)` fills it out of sight).
  *  A `var x string` with no value holds the zero value, which is safe.
@@ -158,18 +160,34 @@ function resolveName(scope: GoSyntaxNode, name: string, packageLevel: boolean): 
     } else if (n.type === 'short_var_declaration' || n.type === 'assignment_statement') {
       if (n.type === 'short_var_declaration' && local) continue;
       const left = n.childForFieldName('left')?.namedChildren ?? [];
-      const i = left.findIndex((c) => c.type === 'identifier' && c.text === name);
+      const i = left.findIndex((c) => storesInto(c, name));
       if (i < 0) continue;
       if (n.type === 'short_var_declaration') declared = true;
       const right = n.childForFieldName('right')?.namedChildren ?? [];
       if (right.length !== left.length) return 'unknown'; // multi-value call result
       values.push(right[i]);
-    } else if (!packageLevel && (n.type === 'range_clause' || n.type === 'parameter_declaration' || n.type === 'variadic_parameter_declaration')) {
-      if (n.namedChildren.some((c) => c.type === 'identifier' && c.text === name) ||
-          n.childForFieldName('left')?.namedChildren.some((c) => c.text === name)) return 'unknown';
+    } else if (!packageLevel && n.type === 'range_clause') {
+      if (!n.childForFieldName('left')?.namedChildren.some((c) => c.text === name)) continue;
+      const right = n.childForFieldName('right');
+      if (!right) return 'unknown';
+      declared = true;
+      values.push(right);
+    } else if (!packageLevel && (n.type === 'parameter_declaration' || n.type === 'variadic_parameter_declaration')) {
+      if (n.namedChildren.some((c) => c.type === 'identifier' && c.text === name)) return 'unknown';
     }
   }
   return declared ? values : 'undeclared';
+}
+
+/** `name` itself, or an element of it (`name[i]`), as an assignment target. */
+function storesInto(target: GoSyntaxNode, name: string): boolean {
+  const t = unparen(target);
+  if (t.type === 'identifier') return t.text === name;
+  if (t.type === 'index_expression') {
+    const operand = t.childForFieldName('operand');
+    return operand !== null && unparen(operand).type === 'identifier' && unparen(operand).text === name;
+  }
+  return false;
 }
 
 /** A Go database call by method name: database/sql's and pgx's `Query`,
@@ -185,9 +203,11 @@ const GO_DB_CALL = /(?:^|\.)(?:Query|QueryRow|Exec)(?:Context)?$/;
  * matter: a value spliced into the SQL text is the problem either way.
  *
  * @param call A `call_expression` node.
- * @returns The callee's method-name node when the call builds SQL unsafely, else null.
+ * @returns The callee's method-name node when the call builds SQL unsafely, with
+ *   the sibling-file names it would be safe given (see {@link goSqlPackageNames};
+ *   empty when none would), else null.
  */
-export function goDynamicSqlCall(call: GoSyntaxNode): GoSyntaxNode | null {
+export function goDynamicSqlCall(call: GoSyntaxNode): { method: GoSyntaxNode; siblingConstants: readonly string[] } | null {
   if (call.type !== 'call_expression') return null;
   const callee = call.childForFieldName('function');
   if (!callee || callee.type !== 'selector_expression' || !GO_DB_CALL.test(callee.text)) return null;
@@ -198,7 +218,8 @@ export function goDynamicSqlCall(call: GoSyntaxNode): GoSyntaxNode | null {
     (n.type === 'call_expression' && calleeText(n) === 'fmt.Sprintf' && callArguments(n).length > 1 &&
       isGoStringLiteral(callArguments(n)[0]));
   if (!built || isGoSafeSqlExpression(n)) return null;
-  return callee.childForFieldName('field');
+  const method = callee.childForFieldName('field');
+  return method ? { method, siblingConstants: goSqlPackageNames(n) ?? [] } : null;
 }
 
 /**
@@ -212,7 +233,25 @@ export function goDynamicSqlCall(call: GoSyntaxNode): GoSyntaxNode | null {
  * @returns True only when the expression is proven safe to splice into SQL.
  */
 export function isGoSafeSqlExpression(node: GoSyntaxNode, seen: Set<string> = new Set()): boolean {
-  return valueFree(node, seen, true);
+  return valueFree(node, { seen, sqlQuoting: true });
+}
+
+/**
+ * The names an unsafe-looking SQL expression depends on that are declared in
+ * neither its function nor its file — package-level names from a sibling file
+ * of the same Go package. If every one of them is a `const` there, the
+ * expression is value-free: a Go constant can only hold a compile-time value.
+ * The per-file pass cannot see sibling files, so the corpus side settles it.
+ *
+ * @param node The expression spliced into SQL text.
+ * @returns The sibling-file names the expression is safe given (non-empty), or
+ *   null when it is unsafe for a reason no package constant can fix — or is
+ *   already safe without one.
+ */
+export function goSqlPackageNames(node: GoSyntaxNode): string[] | null {
+  const pending = new Set<string>();
+  if (!valueFree(node, { seen: new Set(), sqlQuoting: true, pending })) return null;
+  return pending.size > 0 ? [...pending].sort() : null;
 }
 
 /**
@@ -226,21 +265,45 @@ export function isGoSafeSqlExpression(node: GoSyntaxNode, seen: Set<string> = ne
  * @returns True only when the expression is proven value-free.
  */
 export function isGoValueFree(node: GoSyntaxNode): boolean {
-  return valueFree(node, new Set(), false);
+  return valueFree(node, { seen: new Set(), sqlQuoting: false });
 }
 
-function valueFree(node: GoSyntaxNode, seen: Set<string>, sqlQuoting: boolean): boolean {
-  const recur = (x: GoSyntaxNode): boolean => valueFree(x, seen, sqlQuoting);
+/** How {@link valueFree} judges: the cycle guard; whether SQL quoting calls
+ *  count as safe; and, when collecting, the names left to a sibling file. */
+interface ValueFreeScope {
+  readonly seen: Set<string>;
+  readonly sqlQuoting: boolean;
+  /** When present, a name declared nowhere in the file is assumed safe and
+   *  recorded here, for the corpus side to check against the package. */
+  readonly pending?: Set<string>;
+}
+
+/** Builtins whose result holds no caller-chosen text: `make` allocates zero
+ *  values (its arguments are a type and sizes). */
+const ZERO_VALUE_CALLS = new Set(['make', 'new']);
+
+function valueFree(node: GoSyntaxNode, scope: ValueFreeScope): boolean {
+  const { seen, sqlQuoting, pending } = scope;
+  const recur = (x: GoSyntaxNode): boolean => valueFree(x, scope);
   const n = unparen(node);
   if (isGoStringLiteral(n) || NUMBER_LITERALS.has(n.type) || n.type === 'true' || n.type === 'false') return true;
   if (isPlus(n)) return goConcatOperands(n).every(recur);
 
   if (n.type === 'composite_literal') {
+    // A map's keys are values too (a range variable can hold them); a struct's
+    // keys are field names, and a slice's are constant indexes.
+    const keysAreValues = n.childForFieldName('type')?.type === 'map_type';
+    const unwrap = (el: GoSyntaxNode | undefined): GoSyntaxNode | undefined =>
+      el?.type === 'literal_element' ? el.namedChildren[0] : el;
     const body = n.childForFieldName('body');
     return (body?.namedChildren ?? []).every((el) => {
-      const value = el.type === 'keyed_element' ? el.namedChildren[el.namedChildren.length - 1] : el;
-      const inner = value?.type === 'literal_element' ? value.namedChildren[0] : value;
-      return inner !== undefined && recur(inner);
+      const parts = el.type === 'keyed_element'
+        ? (keysAreValues ? el.namedChildren : [el.namedChildren[el.namedChildren.length - 1]])
+        : [el];
+      return parts.every((part) => {
+        const inner = unwrap(part);
+        return inner !== undefined && recur(inner);
+      });
     });
   }
 
@@ -251,13 +314,17 @@ function valueFree(node: GoSyntaxNode, seen: Set<string>, sqlQuoting: boolean): 
     seen.add(key);
     const local = fn ? resolveName(fn, n.text, false) : 'undeclared';
     const values = local !== 'undeclared' ? local : resolveName(sourceFile(n), n.text, true);
+    if (values === 'undeclared' && pending) {
+      pending.add(n.text);
+      return true;
+    }
     return Array.isArray(values) && values.every(recur);
   }
 
   if (n.type === 'call_expression') {
     const callee = calleeText(n);
     const args = callArguments(n);
-    if ((sqlQuoting && QUOTING_CALLS.test(callee)) || NUMERIC_CALLS.test(callee)) return true;
+    if ((sqlQuoting && QUOTING_CALLS.test(callee)) || NUMERIC_CALLS.test(callee) || ZERO_VALUE_CALLS.has(callee)) return true;
     if (callee === 'fmt.Sprintf' && args.length > 0 && isGoStringLiteral(args[0])) {
       return hasOnlyNumericVerbs(args[0].text) || args.slice(1).every(recur);
     }

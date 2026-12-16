@@ -38,6 +38,7 @@
  */
 
 import { declareNeeds } from '../languageCoverage.js';
+import { goPackageConstantsByDir, settledBySiblingConstants } from '../goPackageBindings.js';
 import type {
   RuleDefinition,
   Finding,
@@ -320,7 +321,8 @@ export const schemaRules: readonly RuleDefinition<
  */
 const DYNAMIC_SQL_NEEDS = declareNeeds({
   typescript: { reads: ['dynamic-sql'] },
-  go: { reads: ['dynamic-sql'] },
+  // go-package-bindings settles SQL built from a sibling file's constant.
+  go: { reads: ['dynamic-sql', 'go-package-bindings'] },
   lua: { unsupported: true },
 });
 type DynamicSqlNeeds = typeof DYNAMIC_SQL_NEEDS;
@@ -335,15 +337,18 @@ const dynamicSqlConstruction: RuleDefinition<DynamicSqlNeeds> = {
   thresholds: META['dynamic-sql-construction'].thresholds,
   samples: META['dynamic-sql-construction'].samples,
   analyze(ctx): Finding[] {
-    return ctx.facts['dynamic-sql'].map((c) => ({
-      ruleId: 'dynamic-sql-construction',
-      severity: 'critical',
-      message: `SQL query built via string interpolation or concatenation in ${c.enclosingFn}; use parameterized queries.`,
-      file: c.file,
-      line: c.line,
-      column: c.column,
-      symbol: c.symbol,
-    }));
+    const constantsByDir = goPackageConstantsByDir(ctx.facts['go-package-bindings']);
+    return ctx.facts['dynamic-sql']
+      .filter((c) => !settledBySiblingConstants(c.file, c.siblingConstants ?? [], constantsByDir))
+      .map((c) => ({
+        ruleId: 'dynamic-sql-construction',
+        severity: 'critical',
+        message: `SQL query built via string interpolation or concatenation in ${c.enclosingFn}; use parameterized queries.`,
+        file: c.file,
+        line: c.line,
+        column: c.column,
+        symbol: c.symbol,
+      }));
   },
 };
 

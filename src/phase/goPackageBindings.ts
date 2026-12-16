@@ -10,8 +10,48 @@
  * of the extraction.
  */
 
+import { dirname } from 'node:path';
 import type { AstFile, GoPackageBindingFact, GoPackageBinding } from './types.js';
 import { buildGoFileBindings } from '../languages/go/goResolution.js';
+
+/**
+ * Each Go package directory's package-level `const` names, across its files.
+ * A Go constant holds only a compile-time value, so SQL built from one carries
+ * nothing a caller chose — the SQL rules use this to settle a name the per-file
+ * pass found declared in a sibling file.
+ *
+ * @param facts - The `go-package-bindings` facts (one per Go file).
+ * @returns Directory → the `const` names declared in any of its files.
+ */
+export function goPackageConstantsByDir(facts: readonly GoPackageBindingFact[]): Map<string, ReadonlySet<string>> {
+  const byDir = new Map<string, Set<string>>();
+  for (const fact of facts) {
+    const dir = dirname(fact.file);
+    const names = byDir.get(dir) ?? new Set<string>();
+    for (const { name, binding } of fact.bindings) if (binding.kind === 'const') names.add(name);
+    byDir.set(dir, names);
+  }
+  return byDir;
+}
+
+/**
+ * True when a Go SQL site's only unproven parts are sibling-file names that are
+ * all package constants (an empty list never settles anything).
+ *
+ * @param file - The file of the SQL site.
+ * @param names - The sibling-file names the site is safe given.
+ * @param constantsByDir - From {@link goPackageConstantsByDir}.
+ * @returns True when every name is a `const` of the file's package.
+ */
+export function settledBySiblingConstants(
+  file: string,
+  names: readonly string[],
+  constantsByDir: ReadonlyMap<string, ReadonlySet<string>>,
+): boolean {
+  if (names.length === 0) return false;
+  const constants = constantsByDir.get(dirname(file));
+  return constants !== undefined && names.every((n) => constants.has(n));
+}
 
 /**
  * One Go file's package-scope declarations as a single `GoPackageBindingFact`.

@@ -175,3 +175,55 @@ func (r *Repo) ByNameRaw(name string) (*sql.Rows, error) {
 func ByNamePool(ctx context.Context, pool *pgx.Pool, name string) (int, error) {
 	return pool.Query(ctx, "SELECT id FROM users WHERE name = '"+name+"'") // want: dynamic-sql-construction
 }
+
+// AuditFor builds SQL from a column-list constant declared in a sibling file.
+func (r *Repo) AuditFor(orgID string) (*sql.Rows, error) {
+	return r.db.Query("SELECT "+auditCols+" FROM audit_log WHERE org_id = $1", orgID) // want-not: sql-injection-risk, dynamic-sql-construction
+}
+
+// AuditFromConfigured builds SQL from a sibling file's runtime variable.
+func (r *Repo) AuditFromConfigured(orgID string) (*sql.Rows, error) {
+	return r.db.Query("SELECT id FROM audit_log WHERE kind = '"+auditKind+"' AND org_id = $1", orgID) // want: sql-injection-risk, dynamic-sql-construction
+}
+
+// DeleteMany binds an IN list whose placeholders are numbered into a sized slice.
+func (r *Repo) DeleteMany(ids []string) error {
+	placeholders := make([]string, len(ids))
+	args := make([]any, len(ids))
+	for i, id := range ids {
+		placeholders[i] = fmt.Sprintf("$%d", i+1)
+		args[i] = id
+	}
+	_, err := r.db.Exec(fmt.Sprintf("DELETE FROM sessions WHERE id IN (%s)", strings.Join(placeholders, ",")), args...) // want-not: sql-injection-risk, dynamic-sql-construction
+	return err
+}
+
+// DeleteNamed splices caller-chosen names into an IN list through a sized slice.
+func (r *Repo) DeleteNamed(names []string) error {
+	quoted := make([]string, len(names))
+	for i, n := range names {
+		quoted[i] = "'" + n + "'"
+	}
+	_, err := r.db.Exec("DELETE FROM sessions WHERE name IN (" + strings.Join(quoted, ",") + ")") // want: sql-injection-risk, dynamic-sql-construction
+	return err
+}
+
+// PurgeStale deletes sessions in each state of a fixed list.
+func (r *Repo) PurgeStale(orgID string) error {
+	for _, state := range []string{"expired", "revoked"} {
+		if _, err := r.db.Exec("DELETE FROM sessions WHERE state = '"+state+"' AND org_id = $1", orgID); err != nil { // want-not: sql-injection-risk, dynamic-sql-construction
+			return err
+		}
+	}
+	return nil
+}
+
+// PurgeStates deletes sessions in each caller-named state.
+func (r *Repo) PurgeStates(orgID string, states []string) error {
+	for _, state := range states {
+		if _, err := r.db.Exec("DELETE FROM sessions WHERE state = '"+state+"' AND org_id = $1", orgID); err != nil { // want: sql-injection-risk, dynamic-sql-construction
+			return err
+		}
+	}
+	return nil
+}

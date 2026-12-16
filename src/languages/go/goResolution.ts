@@ -440,6 +440,17 @@ export function buildGoFileBindings(ast: AST): Map<string, GoBinding> {
         }
         break;
       }
+      case 'const_declaration': {
+        // A package-level `const` in a sibling file: in Go it can only hold a
+        // compile-time constant, so a SQL argument built from it is value-free.
+        for (const spec of decl.namedChildren) {
+          if (spec.type !== 'const_spec') continue;
+          for (const nameNode of spec.namedChildren.filter((c) => c.type === 'identifier')) {
+            if (!bindings.has(nameNode.text)) bindings.set(nameNode.text, { kind: 'const' });
+          }
+        }
+        break;
+      }
       case 'var_declaration': {
         for (const spec of decl.namedChildren) {
           if (spec.type !== 'var_spec') continue;

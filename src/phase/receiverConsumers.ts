@@ -21,6 +21,7 @@ import type {
   DataAccessCallCandidate,
   DbCallCandidate,
   FunctionSpanFact,
+  GoPackageBindingFact,
   LoopQueryFact,
   LoopQueryRawCandidate,
   QuerySiteCandidatesFact,
@@ -38,6 +39,7 @@ import type { ProvenanceEvidence, R3Site } from '../analyzers/provenance.js';
 import { barePackageName, type Binding, type RootResolutionEnv, type SpecifierResolution, type HeritageFieldResolver } from '../analyzers/receiverRoot.js';
 import type { TsWithinFileProvenanceExtract } from '../analyzers/tsExpressionDescriptor.js';
 import { classifyBuildProvenance, evidenceFromFact, rehydrateWithinFileProvenance, bindingFromFact } from './receiverProvenance.js';
+import { goPackageConstantsByDir, settledBySiblingConstants } from './goPackageBindings.js';
 import { DEFAULT_SCHEMA_CONFIG } from '../analyzers/universal/schema/config.js';
 import type { Dialect } from '../mcp-tools/discoveryQueries.js';
 import { identifyHandle, admitsDbCallSite, type HandleVerdict, type GoWithinFileProvenanceExtract } from '../analyzers/handleIdentification.js';
@@ -77,6 +79,9 @@ type SpecifierResolver = (source: string) => SpecifierResolution | null;
  */
 interface ReceiverResolution {
   withinFacts: readonly WithinFileProvenanceFact[];
+  /** Go package-scope declarations, one fact per file (data-access-calls only:
+   *  a SQL argument built from a sibling file's constant is value-free). */
+  goPackageFacts?: readonly GoPackageBindingFact[];
   provenance: ReceiverProvenanceFact;
   activityFacts: readonly ReceiverActivityFact[];
   sqlDialect: Dialect | null;
@@ -1132,6 +1137,7 @@ function buildDataAccessCall(
   dbProvenanced: ReadonlyMap<string, ProvenanceEvidence>,
   sqlDialect: Dialect | null,
   learnedWrappers: ReadonlySet<string>,
+  constantsByDir: ReadonlyMap<string, ReadonlySet<string>>,
 ): ResolvedQuery | null {
   // A call_expression rediscovered via its template argument is dropped in favour
   // of the template (path 2).
@@ -1189,6 +1195,11 @@ function buildDataAccessCall(
   if (cand.arm4CalleeName && learnedWrappers.has(cand.arm4CalleeName)) {
     security = { parameterized: true, injectionRisk: false, escaped: false };
   }
+  // Go: the only unproven parts are names a sibling file of the package declares
+  // `const` — compile-time values, so nothing a caller chooses reaches the SQL.
+  if (security.injectionRisk && settledBySiblingConstants(cand.file, cand.staticSiblingConstants, constantsByDir)) {
+    security = { ...security, injectionRisk: false, escaped: false };
+  }
   const injectionRisk = security.injectionRisk && verdict?.kind === 'handle';
 
   return {
@@ -1241,6 +1252,7 @@ export function classifyDataAccessCalls(
   const goExtracts = rehydrateWithinGoExtracts(withinFacts);
   const seeds = rehydrateReceiverProvenance(provenance);
   const activityByFile = new Map(activityFacts.map((f) => [f.file, f]));
+  const constantsByDir = goPackageConstantsByDir(resolution.goPackageFacts ?? []);
   const resolver = makeSpecifierResolver(withinFacts, projectRoot, tsconfig, resolution.scoped);
   const heritageResolver = makeHeritageResolver(projectRoot, declaredTypePackages) ?? undefined;
 
@@ -1300,7 +1312,7 @@ export function classifyDataAccessCalls(
 
     // 3. Build — `buildDatabaseCall` over the deduped set.
     for (const { cand, verdict } of unique) {
-      const built = buildDataAccessCall(cand, verdict, dbProvenanced, sqlDialect, learnedWrappers);
+      const built = buildDataAccessCall(cand, verdict, dbProvenanced, sqlDialect, learnedWrappers, constantsByDir);
       if (built) out.push(built);
     }
   }

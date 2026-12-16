@@ -2077,12 +2077,42 @@ function isParameterizedTaggedTemplate(
   return true;
 }
 
+/** The static security verdict on one query. */
+interface QuerySecurity {
+  parameterized: boolean;
+  injectionRisk: boolean;
+  escaped: boolean;
+  message?: string;
+  /** Names from sibling files of the package that would clear the risk if every
+   *  one is a constant there (see `siblingConstantDependencies`); empty when no
+   *  such names would. */
+  siblingConstants?: readonly string[];
+}
+
+/** The union of sibling-file names every unresolved part is safe given, or
+ *  `[]` when some part is unsafe regardless (or the adapter cannot say). */
+function siblingConstantsClearing(
+  unresolved: readonly DynamicPart[],
+  ast: AST,
+  scan: DataAccessScanContext,
+): readonly string[] {
+  const { adapter, sourceCode } = scan;
+  if (!adapter.siblingConstantDependencies) return [];
+  const names = new Set<string>();
+  for (const part of unresolved) {
+    const deps = part.node ? adapter.siblingConstantDependencies(part.node, ast, sourceCode) : null;
+    if (!deps) return [];
+    for (const d of deps) names.add(d);
+  }
+  return [...names].sort();
+}
+
 function checkQuerySecurity(
   node: ASTNode,
   text: string,
   ast: AST,
   scan: DataAccessScanContext,
-): { parameterized: boolean; injectionRisk: boolean; escaped: boolean; message?: string } {
+): QuerySecurity {
   const { adapter, sourceCode, config, vendor } = scan;
 
   // Parameterized chains (.prepare().bind(), .exec() spread, eager-execution
@@ -2130,6 +2160,7 @@ function checkQuerySecurity(
     parameterized: false,
     injectionRisk: true,
     escaped,
+    siblingConstants: siblingConstantsClearing(unresolved, ast, scan),
     message: `Cannot protect interpolated content: ${unresolved.map(part => '${' + part.text + '}').join(', ')}`,
   };
 }
@@ -3754,6 +3785,7 @@ function buildDataAccessCallCandidate(
     staticParameterized: security.parameterized,
     staticInjectionRisk: security.injectionRisk,
     staticEscaped: security.escaped,
+    staticSiblingConstants: security.siblingConstants ?? [],
     arm4CalleeName: wrapperCalleeNameForTemplate(node, adapter, sourceCode),
   };
 }

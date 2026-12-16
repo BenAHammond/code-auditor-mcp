@@ -1081,14 +1081,16 @@ export const CORPUS_PRODUCERS = {
   'data-access-calls': {
     id: 'data-access-calls',
     produces: 'data-access-calls',
-    needs: ['data-access-calls-candidates', 'within-file-provenance', 'receiver-provenance', 'receiver-activity'],
+    needs: ['data-access-calls-candidates', 'within-file-provenance', 'receiver-provenance', 'receiver-activity', 'go-package-bindings'],
     // receiver-activity carries TypeScript's receiver bindings (`this.db`
-    // heritage, TS binding scopes); Go binds receivers in receiver-provenance
-    // through go-package-bindings, so it has no half here.
-    languageInputs: { typescript: ['receiver-activity'], go: [] },
+    // heritage, TS binding scopes). Go binds receivers in receiver-provenance;
+    // its half here is go-package-bindings, which settles a SQL argument built
+    // from a constant declared in a sibling file of the package.
+    languageInputs: { typescript: ['receiver-activity'], go: ['go-package-bindings'] },
     process(facts, ctx): ResolvedQuery[] {
       return classifyDataAccessCalls(facts['data-access-calls-candidates'], {
         withinFacts: facts['within-file-provenance'],
+        goPackageFacts: facts['go-package-bindings'],
         provenance: facts['receiver-provenance'],
         activityFacts: facts['receiver-activity'],
         sqlDialect: ctx?.sqlDialect ?? null,
@@ -1100,7 +1102,7 @@ export const CORPUS_PRODUCERS = {
         verdictCache: ctx?.handleVerdictCache,
       });
     },
-  } satisfies CorpusProcessor<'data-access-calls', readonly ['data-access-calls-candidates', 'within-file-provenance', 'receiver-provenance', 'receiver-activity']>,
+  } satisfies CorpusProcessor<'data-access-calls', readonly ['data-access-calls-candidates', 'within-file-provenance', 'receiver-provenance', 'receiver-activity', 'go-package-bindings']>,
   // Spec 70 Item 4 (step 3) — the fourth of the four receiver consumers. The
   // legacy `loop-queries` producer ran `collectLoopQueryCandidates` (discovery +
   // provenance-free discriminators + strict-handle filter + loop dedup + symbol)

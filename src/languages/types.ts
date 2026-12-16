@@ -308,6 +308,19 @@ export interface OptionalCapabilities {
   isSafeInterpolation?(node: ASTNode, ast: AST, sourceCode: string): boolean;
 
   /**
+   * The names declared in another file of the same package that a dynamic SQL
+   * part is safe given: if every one is a constant there, the part is
+   * value-free. Null when the part does not hinge on such names (it is safe
+   * already, or unsafe regardless). A per-file pass cannot see sibling files, so
+   * the corpus side checks the names against the package's declarations.
+   *
+   * @param node - The expression node inside a dynamic SQL string.
+   * @param ast - The full AST for scope traversal.
+   * @param sourceCode - The source text.
+   */
+  siblingConstantDependencies?(node: ASTNode, ast: AST, sourceCode: string): readonly string[] | null;
+
+  /**
    * Returns true when an interpolated expression is manually quote-escaped —
    * `x.replace(/'/g, "''")`, `x.replace(/"/g, '""')`, `x.replaceAll("'", "''")`,
    * or `x.split("'").join("''")` (and the double-quote variants).  Such input is

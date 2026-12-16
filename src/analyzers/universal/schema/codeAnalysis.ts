@@ -981,6 +981,9 @@ export interface DynamicSqlCandidate {
   column: number;
   enclosingFn: string;
   symbol: string;
+  /** Go: names from sibling files of the package the site is safe given, if
+   *  every one is a package-level `const` there (settled corpus-side). */
+  siblingConstants?: readonly string[];
 }
 
 /** Bundled inputs for the per-match injection check. */
@@ -1055,11 +1058,12 @@ function collectGoDynamicSqlCandidates(ctx: InjectionCheckContext): DynamicSqlCa
   const { ast, adapter } = ctx;
   const out: DynamicSqlCandidate[] = [];
   for (const call of adapter.findNodes(ast, { custom: (n) => n.type === 'call_expression' })) {
-    const method = goDynamicSqlCall(getRawNode(call) as unknown as GoSyntaxNode);
-    if (!method) continue;
+    const site = goDynamicSqlCall(getRawNode(call) as unknown as GoSyntaxNode);
+    if (!site) continue;
     // tree-sitter positions are 0-based; findings are 1-based.
-    const at = (method as unknown as { startPosition: { row: number; column: number } }).startPosition;
-    out.push(dynamicSqlCandidate(ctx, call, { line: at.row + 1, column: at.column + 1 }));
+    const at = (site.method as unknown as { startPosition: { row: number; column: number } }).startPosition;
+    const candidate = dynamicSqlCandidate(ctx, call, { line: at.row + 1, column: at.column + 1 });
+    out.push(site.siblingConstants.length > 0 ? { ...candidate, siblingConstants: site.siblingConstants } : candidate);
   }
   return out;
 }

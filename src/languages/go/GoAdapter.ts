@@ -12,7 +12,7 @@
  */
 
 import { baseTypeName } from '../typeName.js';
-import { goConcatOperands, goSqlArgument, isGoSafeSqlExpression, isGoStringConcatenation, isGoStringLiteral, type GoSyntaxNode } from './goSqlSafety.js';
+import { goConcatOperands, goSqlArgument, goSqlPackageNames, isGoSafeSqlExpression, isGoStringConcatenation, isGoStringLiteral, type GoSyntaxNode } from './goSqlSafety.js';
 import type { Node as TreeSitterNode } from 'web-tree-sitter';
 import { parseWithRecovery } from '../tree-sitter/parser.js';
 import { toASTNode, toSourceLocation } from '../tree-sitter/converter.js';
@@ -862,6 +862,14 @@ export class TreeSitterGoAdapter extends GoOptionalCapabilities implements Langu
    */
   isSafeInterpolation(node: ASTNode, _ast: AST, _sourceCode: string): boolean {
     return isGoSafeSqlExpression(getRawNode(node) as unknown as GoSyntaxNode);
+  }
+
+  /**
+   * The package-level names from sibling files a dynamic SQL part is safe
+   * given — safe if each is a `const` in the package. See goSqlPackageNames.
+   */
+  siblingConstantDependencies(node: ASTNode, _ast: AST, _sourceCode: string): readonly string[] | null {
+    return goSqlPackageNames(getRawNode(node) as unknown as GoSyntaxNode);
   }
 
   /**
