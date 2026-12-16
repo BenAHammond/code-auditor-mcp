@@ -2979,3 +2979,22 @@ Every step was measured on its own snapshot; each delta below is pinned to its s
   `update-certifier-residue-levels-apply.sql:34`).
 
 `b9357e2`, `4ea330f`, `a5e1cb9`, `174a7b4` and `6c3aa44` move no count on these corpora.
+
+### Precision round 4 (`32c10bd` → `9fce11d`)
+
+Measured on the pinned trees from a frozen archive of each commit. Totals at
+`9fce11d`: blitz 838, endless-guessing 224, hhra-org 1016, knex 92, openstatus 3790,
+primer-css 18, recall-protocol 4841.
+
+- **`32c10bd` (a loop over a collection literal is not an N+1), recall-protocol −3
+  `loop-query`**: each loop walks a fixed list of table names written in the code:
+  `scripts/audit-claim-corpus.ts:55` (three synergy tables),
+  `scripts/inspect-claims-table.ts:30` (three strategist tables) and
+  `scripts/verify-0165.ts:26` (five duo-article tables).
+
+`de7e85b` (Go struct fields, Go loop re-fold, the DB package API surface) and
+`9fce11d` (Go names resolve in their own function) move no count on these corpora:
+their effect is on Go receivers reached through struct fields, locals bound in
+several functions and result-set values, shapes the pinned Go code (openstatus)
+does not exercise. Both are pinned by Go fixture rows that fail on the build before
+them.
