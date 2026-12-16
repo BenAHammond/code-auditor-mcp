@@ -148,6 +148,45 @@ function wranglerDeclaresD1(projectRoot: string): boolean {
   }
 }
 
+/** The packages a project depends on directly, per ecosystem. */
+export interface ManifestDependencies {
+  /** `package.json` dependencies + devDependencies at the project root. */
+  readonly npm: readonly string[];
+  /** Direct requirements of each Go module owning a corpus `.go` file. */
+  readonly go: readonly string[];
+}
+
+/**
+ * The direct dependencies the project's manifests declare: the root
+ * `package.json` (dependencies + devDependencies) and the go.mod of each Go
+ * module that owns a corpus file. A missing or unreadable manifest declares
+ * nothing.
+ *
+ * @param projectRoot The project directory containing package.json.
+ * @param corpusFiles The corpus files (absolute paths); their Go modules' go.mod files are read.
+ * @returns The npm package names and Go module paths, each listed once.
+ */
+export function manifestDependencies(projectRoot: string, corpusFiles: readonly string[] = []): ManifestDependencies {
+  const npm = new Set<string>();
+  try {
+    const manifest = JSON.parse(readFileSync(path.join(projectRoot, 'package.json'), 'utf8')) as {
+      dependencies?: Record<string, unknown>; devDependencies?: Record<string, unknown>;
+    };
+    for (const name of Object.keys({ ...(manifest.dependencies ?? {}), ...(manifest.devDependencies ?? {}) })) npm.add(name);
+  } catch {
+    // No readable package.json: no npm dependencies.
+  }
+  const go = new Set<string>();
+  for (const mod of readGoModules(projectRoot, corpusFiles)) {
+    try {
+      for (const required of goDirectRequirements(readFileSync(path.join(mod.dir, 'go.mod'), 'utf8'))) go.add(required);
+    } catch {
+      // Unreadable go.mod: no Go requirements from this module.
+    }
+  }
+  return { npm: [...npm], go: [...go] };
+}
+
 /**
  * Detect a project's SQL dialect from its dependency manifests. Reads
  * `package.json` `dependencies` + `devDependencies`, `wrangler.toml` (for a
@@ -164,39 +203,18 @@ export function detectDialect(projectRoot: string, corpusFiles: readonly string[
   const byDialect = new Map<Dialect, string[]>();
   const note = (dialect: Dialect, source: string): void => {
     const list = byDialect.get(dialect) ?? [];
-    list.push(source);
+    if (!list.includes(source)) list.push(source);
     byDialect.set(dialect, list);
   };
-
-  const packagePath = path.join(projectRoot, 'package.json');
-  let manifest: { dependencies?: Record<string, unknown>; devDependencies?: Record<string, unknown> } | null = null;
-  try {
-    manifest = JSON.parse(readFileSync(packagePath, 'utf8'));
-  } catch {
-    manifest = null;
+  const deps = manifestDependencies(projectRoot, corpusFiles);
+  for (const name of deps.npm) {
+    const dialect = PACKAGE_DIALECTS[name];
+    if (dialect) note(dialect, name);
   }
-
-  if (manifest) {
-    const deps = { ...(manifest.dependencies ?? {}), ...(manifest.devDependencies ?? {}) };
-    for (const name of Object.keys(deps)) {
-      const dialect = PACKAGE_DIALECTS[name];
-      if (dialect) note(dialect, name);
-    }
-  }
-
   if (wranglerDeclaresD1(projectRoot)) note('sqlite', 'wrangler d1_databases');
-
-  for (const mod of readGoModules(projectRoot, corpusFiles)) {
-    let text: string;
-    try {
-      text = readFileSync(path.join(mod.dir, 'go.mod'), 'utf8');
-    } catch {
-      continue;
-    }
-    for (const required of goDirectRequirements(text)) {
-      const dialect = dialectForGoModule(required);
-      if (dialect && !byDialect.get(dialect)?.includes(required)) note(dialect, required);
-    }
+  for (const required of deps.go) {
+    const dialect = dialectForGoModule(required);
+    if (dialect) note(dialect, required);
   }
 
   const dialects = [...byDialect.keys()];

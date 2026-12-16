@@ -311,3 +311,13 @@ func (r *Repo) LandOutbox(orgID string, ids []string) error {
 	_, err := r.db.Exec("WITH landed AS (UPDATE outbox SET state = 'landed' WHERE org_id = $1 AND id = ANY($2::uuid[]) RETURNING case_id) UPDATE outbox o SET state = 'settled' FROM (SELECT case_id FROM landed GROUP BY case_id) l WHERE o.org_id = $1 AND o.case_id = l.case_id", orgID, ids) // want-not: unknown-table
 	return err
 }
+
+// MigrationVersion reads the migration runner's own bookkeeping table.
+func (r *Repo) MigrationVersion() *sql.Row {
+	return r.db.QueryRow("SELECT version, dirty FROM schema_migrations LIMIT 1") // want-not: unknown-table
+}
+
+// JobsByState reads a table nothing declares.
+func (r *Repo) JobsByState(orgID string) (*sql.Rows, error) {
+	return r.db.Query("SELECT id FROM prediction_jobs WHERE org_id = $1", orgID) // want: unknown-table
+}

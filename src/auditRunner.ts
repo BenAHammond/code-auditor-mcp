@@ -3,6 +3,7 @@
  * Main orchestrator for running code audits
  */
 
+import { toolOwnedTables } from './languages/sql/toolTables.js';
 import { promises as fs } from 'fs';
 import path from 'path';
 import { execFileSync } from 'child_process';
@@ -1040,6 +1041,10 @@ async function runPhaseModelStage(inputs: {
       for (const t of s.tables) {
         externalTables.push({ name: t.name, source: `Schema: ${s.name}`, columns: t.columns.map((c) => c.name) });
       }
+    }
+    // Tables the project's migration runner / job queue creates for itself.
+    for (const t of toolOwnedTables(root, (infraConfig.corpusFiles as string[] | undefined) ?? [])) {
+      externalTables.push({ name: t.name, source: t.source, columns: [] });
     }
     const phaseResult = await runPhaseModel(phaseFiles, thresholds, {
       projectRoot: root,

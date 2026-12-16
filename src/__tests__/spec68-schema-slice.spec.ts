@@ -72,3 +72,21 @@ describe('A schema-qualified reference is judged only against a schema the corpu
     expect(findings.filter((f) => f.ruleId === 'unknown-table').map((f) => f.message).join('\n')).toContain("'ghosts'");
   });
 });
+
+describe('A three-part name is qualified by its database AND schema', () => {
+  it('a table in another schema of a declared database is not reported unknown', async () => {
+    const source = [
+      'const migration = `CREATE TABLE wh.prod.rollups (id INTEGER PRIMARY KEY);`;',
+      'export function dev() {',
+      '  return sql`SELECT * FROM wh.dev.prompts`;',
+      '}',
+      'export function ghost() {',
+      '  return sql`SELECT * FROM wh.prod.ghosts`;',
+      '}',
+    ].join('\n');
+    const messages = (await runSchemaSlice([ts(source)], {}, 'postgresql'))
+      .filter((f) => f.ruleId === 'unknown-table').map((f) => f.message).join('\n');
+    expect(messages).not.toContain('prompts');
+    expect(messages).toContain("'ghosts'");
+  });
+});

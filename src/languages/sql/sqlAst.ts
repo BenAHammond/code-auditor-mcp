@@ -1387,7 +1387,8 @@ export interface RelationRef {
   readonly name: string;
   /** Which clause the relation came from. */
   readonly via: 'from' | 'join' | 'into' | 'target' | 'rename' | 'drop';
-  /** The schema or database qualifying the name (`app` in `app.users`), or null. */
+  /** The qualifier in front of the name (`app` in `app.users`, `wh.sales` in
+   *  `wh.sales.orders`), or null. */
   readonly db?: string | null;
 }
 
@@ -1395,6 +1396,7 @@ export interface RelationRef {
 interface NamedEntry {
   readonly table?: unknown;
   readonly db?: unknown;
+  readonly schema?: unknown;
   readonly join?: unknown;
   readonly addition?: unknown;
 }
@@ -1406,11 +1408,21 @@ function relationName(entry: unknown): string | null {
   return table;
 }
 
+/**
+ * The qualifier in front of a relation's table name: `app` in `app.users`, and
+ * `warehouse.sales` in the three-part `warehouse.sales.orders` (the parser puts
+ * the first part in `db` and the middle one in `schema`). Null when unqualified.
+ */
+function relationQualifier(entry: unknown): string | null {
+  const { db, schema } = entry as NamedEntry;
+  const parts = [db, schema].filter((p): p is string => typeof p === 'string' && p.length > 0);
+  return parts.length > 0 ? parts.join('.') : null;
+}
+
 function pushRelation(refs: RelationRef[], entry: unknown, via: RelationRef['via']): void {
   const name = relationName(entry);
   if (name === null) return;
-  const db = (entry as NamedEntry).db;
-  refs.push({ name, via, db: typeof db === 'string' && db.length > 0 ? db : null });
+  refs.push({ name, via, db: relationQualifier(entry) });
 }
 
 /**
@@ -1637,8 +1649,7 @@ function relationParts(entry: unknown): { table: string; db: string | null } | n
   if (entry === null || typeof entry !== 'object') return null;
   const table = (entry as NamedEntry).table;
   if (typeof table !== 'string' || table.length === 0) return null;
-  const db = (entry as NamedEntry).db;
-  return { table, db: typeof db === 'string' && db.length > 0 ? db : null };
+  return { table, db: relationQualifier(entry) };
 }
 
 function pushTypedRelation(out: TypedRelation[], entry: unknown, type: SchemaRefType, conflictClauseTruncated = false): void {
