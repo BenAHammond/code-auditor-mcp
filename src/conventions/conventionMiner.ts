@@ -1084,7 +1084,8 @@ const COMPANION_DEPTH = 3;
  * through the antecedent itself. A caller that hands `Commit` to `finish(tx)`
  * has made the `Begin`/`Commit` pair; every caller of `writeJSON` reaching
  * `w.WriteHeader` *inside* `writeJSON` is not a convention its callers follow.
- * Mining (confidence) and the rule (the finding) both read this, so they agree.
+ * The rule reads this to decide whether a caller made a mined pair; mining
+ * itself counts direct calls only.
  *
  * @param funcs - The functions, by id, name and file.
  * @param direct - Each function's direct callee names, by id.
@@ -1147,8 +1148,7 @@ export function companionCalls(
 
 /**
  * The pure usage-pair miner over rows: a pair is mined when enough of an
- * antecedent's direct callers also make the consequent call, directly or
- * through a same-directory helper (see {@link companionCalls}).
+ * antecedent's direct callers also call the consequent directly.
  *
  * @param funcs - The function rows.
  * @param calls - The caller→callee call rows.
@@ -1167,8 +1167,11 @@ export function mineUsagePairsFromFacts(
     if (!directSets.has(cr.caller_id)) directSets.set(cr.caller_id, new Set());
     directSets.get(cr.caller_id)!.add(cr.callee_name);
   }
-  // A caller's antecedent call is direct; its companion may sit in a helper.
-  const callsOf = companionCalls(funcs, directSets);
+  // Mining reads direct calls only: folding helpers' bodies in mines their
+  // internals as conventions (every `writeDetailJSON` caller "calls"
+  // `w.WriteHeader` through a sibling `writeJSON`). A helper may still
+  // *satisfy* a mined pair — that is the rule's (companionCalls).
+  const callSets = directSets;
 
   const projectSymbols = new Set<string>();
   for (const r of funcs) {
@@ -1189,7 +1192,8 @@ export function mineUsagePairsFromFacts(
 
     const coOccurCounts = new Map<string, number>();
     for (const cid of callerIds) {
-      const callSet = callsOf(cid, antecedent);
+      const callSet = callSets.get(cid);
+      if (!callSet) continue;
       for (const callee of callSet) {
         if (callee === antecedent) continue;
         if (BUILT_IN_CALLEES.has(callee)) continue;
@@ -1203,7 +1207,7 @@ export function mineUsagePairsFromFacts(
         let exemplarFile: string | null = null;
         let exemplarLine: number | null = null;
         for (const cid of callerIds) {
-          if (callsOf(cid, antecedent).has(consequent)) {
+          if (callSets.get(cid)?.has(consequent)) {
             const funcRow = funcs.find((r) => r.id === cid);
             if (funcRow) {
               exemplarFile = funcRow.file_path;

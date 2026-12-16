@@ -1,6 +1,9 @@
 package data
 
-import "fmt"
+import (
+	"database/sql"
+	"fmt"
+)
 
 // RecordEvent writes events, which nothing reads.
 func (r *Repo) RecordEvent(orgID, kind string) error {

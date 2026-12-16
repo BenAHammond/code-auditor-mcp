@@ -92,6 +92,18 @@ func SavePlan() error {
 	return tx.Commit()
 }
 
+// SaveDesk begins and commits.
+func SaveDesk() error {
+	tx, _ := Begin()
+	return tx.Commit()
+}
+
+// SaveHall begins and commits.
+func SaveHall() error {
+	tx, _ := Begin()
+	return tx.Commit()
+}
+
 // SaveSeat begins and never commits.
 func SaveSeat() error { // want: conventions/usage-pair
 	_, err := Begin()

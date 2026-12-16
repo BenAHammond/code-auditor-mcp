@@ -138,9 +138,68 @@ interface NameInfo {
   values: NameValue[];
   declared: boolean;
   unknown: boolean;
+  /** A direct parameter of a top-level unexported function: its position.
+   *  Its value is the callers' (see {@link goParameterToken}). */
+  param?: number;
+  /** Unknown for a reason other than being that parameter. */
+  otherUnknown?: boolean;
 }
 
 const FUNCTION_TYPES = new Set(['function_declaration', 'method_declaration', 'func_literal']);
+
+/** Mark a name unknown for a reason other than being a caller's parameter. */
+function markUnknown(info: NameInfo): void {
+  info.unknown = true;
+  info.otherUnknown = true;
+}
+
+/**
+ * The argument positions of `decl`'s parameters, by identifier start, when
+ * `decl` is the scope's own parameter list and the scope is a top-level
+ * unexported function — every call of which is in its package. Undefined for
+ * anything else (a method, an exported function, a closure's parameters).
+ */
+function callerSlots(scope: GoSyntaxNode, decl: GoSyntaxNode): Map<number, number> | undefined {
+  if (scope.type !== 'function_declaration') return undefined;
+  const name = scope.childForFieldName('name')?.text ?? '';
+  if (!/^[a-z_]/.test(name)) return undefined;
+  const params = scope.childForFieldName('parameters');
+  if (!params || decl.parent?.startIndex !== params.startIndex) return undefined;
+  const slots = new Map<number, number>();
+  let position = 0;
+  for (const p of params.namedChildren) {
+    if (p.type !== 'parameter_declaration') break; // a variadic tail ends the fixed slots
+    const ids = p.namedChildren.filter((c) => c.type === 'identifier');
+    if (ids.length === 0) position += 1;
+    for (const id of ids) slots.set(id.startIndex, position++);
+  }
+  return slots;
+}
+
+/**
+ * The token for a caller-chosen parameter (`quote(#0)`), settled by the
+ * package when every call of the function passes a value-free argument there
+ * (see {@link goCallSiteVerdicts}).
+ *
+ * @param fn The function declaring the parameter.
+ * @param position Its argument position.
+ * @returns The pending token.
+ */
+export function goParameterToken(fn: string, position: number): string {
+  return `${fn}(#${position})`;
+}
+
+/**
+ * The parameter slot a name holds in its function, with the values it is
+ * reassigned, or null when it is not such a parameter (or is unknown for
+ * another reason too).
+ */
+function parameterSlot(fn: GoSyntaxNode, name: string): { token: string; values: NameValue[] } | null {
+  const info = scopeIndex(fn, false).get(name);
+  if (!info || info.param === undefined || info.otherUnknown) return null;
+  const fnName = fn.childForFieldName('name')?.text;
+  return fnName ? { token: goParameterToken(fnName, info.param), values: info.values } : null;
+}
 
 /** Per syntax tree, each scope's name index, so a file with thousands of
  *  lookups walks each scope once instead of once per lookup. */
@@ -167,7 +226,7 @@ function scopeIndex(scope: GoSyntaxNode, packageLevel: boolean): Map<string, Nam
     const local = packageLevel && inFunction;
     if (n.type === 'unary_expression' && n.childForFieldName('operator')?.text === '&') {
       const operand = unparen(n.childForFieldName('operand') ?? n);
-      if (operand.type === 'identifier') at(operand.text).unknown = true;
+      if (operand.type === 'identifier') markUnknown(at(operand.text));
     } else if ((n.type === 'const_spec' || n.type === 'var_spec') && !local) {
       const names = n.namedChildren.filter((c) => c.type === 'identifier').map((c) => c.text);
       const right = n.childForFieldName('value')?.namedChildren;
@@ -177,7 +236,7 @@ function scopeIndex(scope: GoSyntaxNode, packageLevel: boolean): Map<string, Nam
         if (!right) continue; // no value: the zero value (a const always has one)
         if (right.length === names.length) info.values.push(right[i]);
         else if (right.length === 1 && right[0].type === 'call_expression') info.values.push(new CallResult(right[0], i));
-        else info.unknown = true;
+        else markUnknown(info);
       }
     } else if (n.type === 'assignment_statement' || (n.type === 'short_var_declaration' && !local)) {
       const left = n.childForFieldName('left')?.namedChildren ?? [];
@@ -189,7 +248,7 @@ function scopeIndex(scope: GoSyntaxNode, packageLevel: boolean): Map<string, Nam
         if (n.type === 'short_var_declaration') info.declared = true;
         if (right.length === left.length) info.values.push(right[i]);
         else if (right.length === 1 && right[0].type === 'call_expression') info.values.push(new CallResult(right[0], i));
-        else info.unknown = true;
+        else markUnknown(info);
       }
     } else if (!packageLevel && n.type === 'range_clause') {
       const right = n.childForFieldName('right');
@@ -197,10 +256,18 @@ function scopeIndex(scope: GoSyntaxNode, packageLevel: boolean): Map<string, Nam
         const info = at(c.text);
         info.declared = true;
         if (right) info.values.push(right);
-        else info.unknown = true;
+        else markUnknown(info);
       }
     } else if (!packageLevel && (n.type === 'parameter_declaration' || n.type === 'variadic_parameter_declaration')) {
-      for (const c of n.namedChildren) if (c.type === 'identifier') at(c.text).unknown = true;
+      const slots = n.type === 'parameter_declaration' ? callerSlots(scope, n) : undefined;
+      for (const c of n.namedChildren) {
+        if (c.type !== 'identifier') continue;
+        const info = at(c.text);
+        info.unknown = true;
+        const slot = slots?.get(c.startIndex);
+        if (slot !== undefined) info.param = slot;
+        else info.otherUnknown = true;
+      }
     }
     const childInFunction = inFunction || FUNCTION_TYPES.has(n.type);
     for (const c of n.namedChildren) visit(c, childInFunction);
@@ -360,6 +427,11 @@ function valueFree(node: GoSyntaxNode, scope: ValueFreeScope): boolean {
     if (values === 'undeclared' && pending) {
       pending.add(n.text);
       return true;
+    }
+    const slot = values === 'unknown' && pending && fn ? parameterSlot(fn, n.text) : null;
+    if (slot) {
+      pending!.add(slot.token);
+      return slot.values.every((v) => (v instanceof CallResult ? resultValueFree(v.call, v.index, scope) : recur(v)));
     }
     return Array.isArray(values) && values.every((v) => (v instanceof CallResult ? resultValueFree(v.call, v.index, scope) : recur(v)));
   }
@@ -596,6 +668,8 @@ export function goDeclarationResults(root: GoSyntaxNode): Map<string, Array<read
   }
   // A validator's parameters: `check()?` (see goValidatorVerdicts).
   for (const [key, verdicts] of goValidatorVerdicts(root, GUARD_NAMES)) out.set(key, verdicts);
+  // What this file's calls pass each parameter: `quote(#0)`, `quote(#*)`.
+  for (const [key, verdicts] of goCallSiteVerdicts(root)) out.set(key, verdicts);
   // A field's writes: one verdict, keyed by its token (`Store.stage=`).
   for (const [token, values] of fieldWrites(root)) {
     const pending = new Set<string>();
@@ -605,6 +679,55 @@ export function goDeclarationResults(root: GoSyntaxNode): Map<string, Array<read
     out.set(token, [free ? [...pending].sort() : null]);
   }
   return out;
+}
+
+/**
+ * What this file's calls of plain-named functions pass at each argument
+ * position: `fn(#i)` → [the sibling names the arguments are value-free given,
+ * or null when any call passes a caller-chosen value]. A function named as a
+ * value anywhere (`sort.Slice(xs, less)`, `h := handle`) is called out of
+ * sight, so `fn(#*)` → [null] poisons every slot of it.
+ *
+ * @param root A Go file's root node.
+ * @returns Token → one-element verdict list, combined across the file's calls.
+ */
+function goCallSiteVerdicts(root: GoSyntaxNode): Map<string, Array<readonly string[] | null>> {
+  const out = new Map<string, Array<readonly string[] | null>>();
+  const merge = (key: string, verdict: readonly string[] | null): void => {
+    const prior = out.get(key);
+    out.set(key, [prior ? (prior[0] && verdict ? [...new Set([...prior[0], ...verdict])].sort() : null) : verdict]);
+  };
+  const visit = (n: GoSyntaxNode): void => {
+    if (n.type === 'call_expression') {
+      const callee = n.childForFieldName('function');
+      if (callee?.type === 'identifier' && /^[a-z_]/.test(callee.text)) {
+        callArguments(n).forEach((arg, i) => {
+          if (arg.type === 'variadic_argument') return;
+          const pending = new Set<string>();
+          merge(goParameterToken(callee.text, i), valueFree(arg, { seen: new Set(), sqlQuoting: true, pending }) ? [...pending].sort() : null);
+        });
+      }
+      for (const c of n.namedChildren) if (c.startIndex !== callee?.startIndex) visit(c);
+      return;
+    }
+    if (n.type === 'identifier' && /^[a-z_]/.test(n.text) && isValueUse(n)) merge(`${n.text}(#*)`, null);
+    for (const c of n.namedChildren) visit(c);
+  };
+  visit(root);
+  return out;
+}
+
+/** True when an identifier names a package-level thing read as a value —
+ *  not declared, not called, not one of its function's own locals. */
+function isValueUse(id: GoSyntaxNode): boolean {
+  const parent = id.parent;
+  if (!parent) return false;
+  const fn = enclosingFunction(id);
+  if (fn && scopeIndex(fn, false).has(id.text)) return false;
+  if (parent.type === 'function_declaration' || parent.type === 'parameter_declaration'
+    || parent.type === 'const_spec' || parent.type === 'var_spec' || parent.type === 'type_spec'
+    || parent.type === 'labeled_statement' || parent.type === 'keyed_element' && parent.namedChildren[0]?.startIndex === id.startIndex) return false;
+  return true;
 }
 
 /**

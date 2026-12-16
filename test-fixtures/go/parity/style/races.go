@@ -39,9 +39,9 @@ func Compute(f func() int) int {
 	return out
 }
 
-// Index fills a map from goroutines that only the WaitGroup orders: they
+// IndexKeys fills a map from goroutines that only the WaitGroup orders: they
 // race with each other.
-func Index(keys []string) map[string]int {
+func IndexKeys(keys []string) map[string]int {
 	var wg sync.WaitGroup
 	seen := map[string]int{}
 	for i, k := range keys {

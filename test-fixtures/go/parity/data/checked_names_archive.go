@@ -5,23 +5,23 @@ import (
 	"database/sql"
 )
 
-// Archive counts rows of a table checked when the archive is made, by a
+// CheckedArchive counts rows of a table checked when the archive is made, by a
 // validator declared in another file of the package.
-type Archive struct {
+type CheckedArchive struct {
 	db    *sql.DB
 	table string
 }
 
-// NewArchive rejects a table name that is not an identifier.
-func NewArchive(db *sql.DB, table string) (*Archive, error) {
+// NewCheckedArchive rejects a table name that is not an identifier.
+func NewCheckedArchive(db *sql.DB, table string) (*CheckedArchive, error) {
 	if err := checkTables(table); err != nil {
 		return nil, err
 	}
-	return &Archive{db: db, table: table}, nil
+	return &CheckedArchive{db: db, table: table}, nil
 }
 
 // Count counts the archive's rows.
-func (a *Archive) Count(ctx context.Context) (int, error) {
+func (a *CheckedArchive) Count(ctx context.Context) (int, error) {
 	var n int
 	err := a.db.QueryRowContext(ctx, "SELECT COUNT(*) FROM "+a.table).Scan(&n) // want-not: sql-injection-risk
 	return n, err

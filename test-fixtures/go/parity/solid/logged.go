@@ -13,7 +13,9 @@ type Ticket struct{ ID string }
 // TicketRepo reads tickets.
 type TicketRepo struct{}
 
-func (r *TicketRepo) fetch(ctx context.Context, id string) (*Ticket, error) { return &Ticket{ID: id}, nil }
+func (r *TicketRepo) fetch(ctx context.Context, id string) (*Ticket, error) {
+	return &Ticket{ID: id}, nil
+}
 
 // Get reads one ticket, logging a failed lookup.
 func (r *TicketRepo) Get(ctx context.Context, id string) (*Ticket, error) { // want-not: solid/single-responsibility
@@ -36,7 +38,9 @@ func (r *TicketRepo) Find(ctx context.Context, id string) (*Ticket, error) { // 
 }
 
 // TicketView draws a ticket.
-type TicketView interface{ Render(w io.Writer, t *Ticket) error }
+type TicketView interface {
+	Render(w io.Writer, t *Ticket) error
+}
 
 // Show reads one ticket and renders it.
 func (r *TicketRepo) Show(ctx context.Context, w io.Writer, view TicketView, id string) error { // want: solid/single-responsibility

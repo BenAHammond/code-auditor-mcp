@@ -20,6 +20,6 @@ func countRows(ctx context.Context, db *sql.DB, table string) (int, error) {
 
 // deleteNamed splices a caller value after a block comment.
 func deleteNamed(ctx context.Context, db *sql.DB, name string) error {
-	_, err := db.ExecContext(ctx, /* by name */ "DELETE FROM items WHERE name = '"+name+"'") // want: sql-injection-risk
+	_, err := db.ExecContext(ctx /* by name */, "DELETE FROM items WHERE name = '"+name+"'") // want: sql-injection-risk
 	return err
 }

@@ -54,9 +54,11 @@ export function goPackageSurfaceByDir(facts: readonly GoPackageBindingFact[]): M
  * True when a Go SQL site's only unproven parts are sibling-file names that
  * the package proves value-free: each is a `const`, a function result
  * (`relation()#0`) every declaration of which returns only such values, a
- * field (`Store.stage=`) every write of which is such a value, or a check by a
+ * field (`Store.stage=`) every write of which is such a value, a check by a
  * validator (`checkNames()?0`) that rejects any argument there that is not
- * identifier text (an empty list never settles anything).
+ * identifier text, or a parameter of an unexported function (`quote(#0)`)
+ * that every call in the package passes such a value (an empty list never
+ * settles anything).
  *
  * @param file - The file of the SQL site.
  * @param names - The sibling-file names the site is safe given.
@@ -85,6 +87,15 @@ export function settledBySiblingConstants(
     }
     const validator = validatorTokenVerdict(name, surface.results);
     if (validator !== undefined) return validator !== null && validator.every(settled);
+    const param = /^(.+)\(#(\d+)\)$/.exec(name);
+    if (param) {
+      // A caller-chosen parameter of an unexported function: every call of it
+      // in the package passes a value-free argument there, and it is never
+      // named as a value (called out of sight).
+      if (!surface.results.has(param[1]) || surface.results.has(`${param[1]}(#*)`)) return false;
+      const passed = surface.results.get(name)?.[0];
+      return passed !== undefined && passed !== null && passed.every(settled);
+    }
     const token = /^(.+)\(\)#(\d+)$/.exec(name);
     if (!token) return false;
     const deps = surface.results.get(token[1])?.[Number(token[2])];

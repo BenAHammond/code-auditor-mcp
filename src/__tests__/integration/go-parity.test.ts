@@ -14,6 +14,17 @@ import path from 'node:path';
 import { MIGRATED_RULES } from '../../phase/rules/registry.js';
 
 const APP = path.resolve(__dirname, '../../..');
+
+/** True when a Go toolchain (`go` and `gofmt`) is on the PATH. */
+function hasGo(): boolean {
+  try {
+    execFileSync('go', ['version'], { stdio: 'pipe' });
+    execFileSync('gofmt', ['-l', FIXTURE], { stdio: 'pipe' });
+    return true;
+  } catch {
+    return false;
+  }
+}
 const FIXTURE = path.join(APP, 'test-fixtures/go/parity');
 
 type Violation = { rule: string; file: string; line?: number; message: string };
@@ -171,6 +182,16 @@ describe('Go parity: every Go-reading rule reports its Go fixture', () => {
   it('names the generated file it left out, rather than reporting it clean', () => {
     const gen = diagnostics.find((d) => d.kind === 'generated-excluded');
     expect(gen?.message).toContain('internal/pb/thing.pb.go');
+  });
+
+  // A fixture that is not valid Go (a redeclared type, a missing import)
+  // tests nothing real: which declaration wins is then the analyzer's guess.
+  // Checked when a Go toolchain is installed; skipped otherwise.
+  it.skipIf(!hasGo())('the fixture is valid Go: it builds, vets, and is gofmt-clean', () => {
+    const env = { ...process.env, GOTOOLCHAIN: 'local', GOFLAGS: '-mod=mod' };
+    execFileSync('go', ['vet', './...'], { cwd: FIXTURE, env, stdio: 'pipe' });
+    const unformatted = execFileSync('gofmt', ['-l', '.'], { cwd: FIXTURE, env, encoding: 'utf8' }).trim();
+    expect(unformatted).toBe('');
   });
 
   it('every rule that declares it reads Go has a fixture row proving it', () => {
