@@ -3226,3 +3226,24 @@ recall-protocol from clean clones), against the round-7 run at `551640a` (the
   existing ones re-counted (e.g. 41 → 242 methods across 39 files). Every
   reported count was checked against a grep of the type's receivers over its
   package's non-test files: 13 types, all exact.
+- **`e22c424` (Go doc rules: every exported type, and the comment's form)**:
+  openstatus 3799 → 3818 (`class-documentation` 82 → 99,
+  `function-documentation` 851 → 853), every other corpus identical. All 19
+  read against the source; each is what golint/revive `exported` reports:
+  - 13 undocumented exported interfaces and named types: `checker/grpc.go:22`
+    `GRPCTLSMode`, `pkg/job/job.go:30` `JobRunner`, the three `Client`
+    interfaces (checker `pkg/tinybird`, private-location `internal/tinybird`,
+    `internal/workflows`), and the `AssertionType` / `StringComparator` /
+    `NumberComparator` / `RecordComparator` (/ `Record`) string types in
+    checker `request/request.go` and private-location `internal/models`;
+  - 3 type comments that do not open with the name: `// Only used for
+    Tinybird.` above `GRPCData`, `ICMPData`, `TCPData` (checker `handlers/`);
+  - 2 function comments: `// Helper to parse assertions` above
+    `ParseAssertions` (`internal/server/monitors.go:89`) and `ParseRecordAssertions`
+    (`:146`).
+
+  Evaluation repo: +44 (`class-documentation` 97 → 138, `function-documentation`
+  26 → 27, `method-documentation` 135 → 137), nothing removed. 24 undocumented
+  exported types (20 interfaces + 4 named types, as the card counted) and 20
+  comments not opening with the name; each of the 20 read: a rationale comment
+  directly above the declaration, which go/doc shows as its documentation.
