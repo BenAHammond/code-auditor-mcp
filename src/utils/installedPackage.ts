@@ -1,0 +1,58 @@
+/**
+ * Node's lookup for an installed package, in one place: from a directory up to
+ * the filesystem root, the first `node_modules/<specifier>` directory wins
+ * (with or without a `package.json`: Node and TypeScript load a bare directory
+ * through its index file). An audit rooted at a subdirectory, or at one package of
+ * a workspace whose `node_modules` is hoisted to the workspace root, resolves a
+ * bare import exactly as Node would.
+ */
+
+import { existsSync, statSync } from 'node:fs';
+import path from 'node:path';
+
+/**
+ * The installed package directory for a bare specifier, or null when no
+ * ancestor holds one.
+ *
+ * @param specifier A bare specifier (`chalk`, `@scope/pkg`, `lodash/fp`).
+ * @param fromDir The directory to start from (the importing file's, or the project root).
+ * @returns The package directory, or null.
+ */
+export function findInstalledPackage(specifier: string, fromDir: string): string | null {
+  const segments = specifier.split('/');
+  let dir = path.resolve(fromDir);
+  for (;;) {
+    const candidate = path.join(dir, 'node_modules', ...segments);
+    if (isDirectory(candidate)) return candidate;
+    const parent = path.dirname(dir);
+    if (parent === dir) return null;
+    dir = parent;
+  }
+}
+
+function isDirectory(p: string): boolean {
+  try {
+    return statSync(p).isDirectory();
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * The `package.json` whose package scope a directory belongs to: the nearest
+ * one from `fromDir` up to the filesystem root (Node's package scope). An
+ * audit of `src/` belongs to the project's `package.json` one level up.
+ *
+ * @param fromDir The directory to start from.
+ * @returns The path of the nearest `package.json`, or null when none exists.
+ */
+export function nearestPackageJson(fromDir: string): string | null {
+  let dir = path.resolve(fromDir);
+  for (;;) {
+    const candidate = path.join(dir, 'package.json');
+    if (existsSync(candidate)) return candidate;
+    const parent = path.dirname(dir);
+    if (parent === dir) return null;
+    dir = parent;
+  }
+}

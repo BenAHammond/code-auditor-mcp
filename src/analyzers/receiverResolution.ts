@@ -25,6 +25,7 @@
  * `clean` (§10 coverage parity).
  */
 
+import { findInstalledPackage } from '../utils/installedPackage.js';
 import type { AST, LanguageAdapter, ASTNode } from '../languages/types.js';
 import {
   extractDBProvenancedImports,
@@ -263,7 +264,7 @@ export function resolveSpecifier(
     if (viaTsconfig) return { kind: 'in-repo', path: viaTsconfig };
   }
   if (projectRoot) {
-    const vendor = resolveVendorSpecifier(specifier, importerPath, projectRoot);
+    const vendor = resolveVendorSpecifier(specifier, importerPath);
     if (vendor) return { kind: 'vendor', path: vendor };
   }
   return { kind: 'unresolved' };
@@ -302,20 +303,13 @@ function resolveViaTsconfigPaths(
   return null;
 }
 
-/** Resolve a bare specifier to a node_modules vendor declaration, if one exists. */
-function resolveVendorSpecifier(specifier: string, importerPath: string, projectRoot: string): string | null {
+/** Resolve a bare specifier to a node_modules vendor declaration, if one
+ *  exists: the package Node would load from the importer (up past the audit
+ *  root, as Node does), then its declaration entry. */
+function resolveVendorSpecifier(specifier: string, importerPath: string): string | null {
   if (specifier.startsWith('node:')) return null; // Node builtins have no vendor `.d.ts`
-  const root = path.resolve(projectRoot);
-  const segments = specifier.split('/');
-  let dir = path.dirname(importerPath);
-  for (;;) {
-    const pkgRoot = path.join(dir, 'node_modules', ...segments);
-    const decl = resolveVendorDeclaration(pkgRoot);
-    if (decl) return decl;
-    if (dir === root || path.dirname(dir) === dir) break;
-    dir = path.dirname(dir);
-  }
-  return null;
+  const pkgRoot = findInstalledPackage(specifier, path.dirname(importerPath));
+  return pkgRoot ? resolveVendorDeclaration(pkgRoot) : null;
 }
 
 /** The `.d.ts` entry for a node_modules package root: `types` field, else `index.d.ts`. */
@@ -487,7 +481,7 @@ export function makeHeritageResolver(
     if (decl === undefined) {
       decl = null;
       for (const pkg of declaredTypePackages) {
-        const dts = resolveVendorSpecifier(pkg, importer, projectRoot);
+        const dts = resolveVendorSpecifier(pkg, importer);
         if (!dts) continue;
         const found = readClassFieldTypes(dts, base);
         if (found) {

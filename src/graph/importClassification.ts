@@ -25,6 +25,7 @@
  * which the spec forbids reimplementing.
  */
 
+import { nearestPackageJson } from '../utils/installedPackage.js';
 import fs from 'node:fs';
 import path from 'path';
 import { normalizePath } from './importGraph.js';
@@ -491,7 +492,11 @@ export function readDeclaredTypePackages(projectRoot: string): ReadonlySet<strin
   const declared = new Set<string>();
 
   try {
-    const pkg = JSON.parse(stripJsonComments(fs.readFileSync(path.resolve(projectRoot, 'package.json'), 'utf-8')));
+    // Node's package scope: the nearest package.json at or above the root, so
+    // an audit of `src/` reads the project's declarations one level up.
+    const pkgPath = nearestPackageJson(projectRoot);
+    if (pkgPath === null) throw new Error('no package.json in scope');
+    const pkg = JSON.parse(stripJsonComments(fs.readFileSync(pkgPath, 'utf-8')));
     for (const key of ['dependencies', 'devDependencies'] as const) {
       const obj = pkg[key];
       if (obj && typeof obj === 'object' && !Array.isArray(obj)) {

@@ -26,6 +26,7 @@
  * silent.
  */
 
+import { findInstalledPackage } from '../utils/installedPackage.js';
 import { readFileSync, existsSync, readdirSync } from 'node:fs';
 import path from 'node:path';
 import { parseFile, getNodeText } from '../languages/adapterBridge.js';
@@ -151,15 +152,7 @@ const VENDOR_TYPE_SPECS: readonly VendorTypeSpec[] = [
  * up the tree.
  */
 function resolvePackageRoot(pkg: string, projectRoot: string): string | null {
-  const segments = pkg.split('/');
-  let dir = path.resolve(projectRoot);
-  for (;;) {
-    const candidate = path.join(dir, 'node_modules', ...segments);
-    if (existsSync(path.join(candidate, 'package.json'))) return candidate;
-    const parent = path.dirname(dir);
-    if (parent === dir) return null;
-    dir = parent;
-  }
+  return findInstalledPackage(pkg, projectRoot);
 }
 
 /** Read a package's `version` field, or null when the package.json is absent or
