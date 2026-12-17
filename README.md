@@ -39,6 +39,23 @@ The hook auto-installs the auditor on first use via npx.
   `npm install-scripts approve better-sqlite3 && npm rebuild better-sqlite3`
   (with pnpm: `pnpm approve-builds`, then select `better-sqlite3`).
 
+## Languages
+
+Every language below is parsed (tree-sitter grammars shipped as WASM, so nothing compiles on install). The list is the set of adapters `initializeLanguages()` registers in [`src/languages/index.ts`](src/languages/index.ts), plus the SQL reader.
+
+| Language | Files | What reads it |
+|----------|-------|---------------|
+| TypeScript / JavaScript | `.ts` `.tsx` `.js` `.jsx` `.mts` `.cts` `.mjs` `.cjs` | Every code rule |
+| Go | `.go` | The code rules except open-closed, Liskov substitution, tight coupling, parameter/return documentation, the naming/export/import conventions, the JS-only duplicate-import and dynamic-`require` rules, and the React rules |
+| Lua | `.lua` (WoW `.toc` / `.xml` loader files are read for the module graph) | Method complexity, function length, parameter count, circular dependencies, unreferenced modules, and the duplication rules |
+| CSS / SCSS | `.css` `.scss` (plus class names and inline styles in markup) | Style rules |
+| SQL | `.sql` | Migrations build the table catalog (`unknown-table`, `stale-table-reference`); DDL inside TS/JS and Go string literals counts too |
+| JSON | `.json` | JSON Schema validation (`invalid-json`, `missing-required-field`, `type-mismatch`, …) |
+
+Each rule declares per language whether it reads it (`needs` in [`src/phase/rules/`](src/phase/rules/)); that declaration, not this table, is what runs.
+
+A file with no adapter is counted in the report's file accounting as *not analyzed*, never silently skipped; each rule's coverage reports `clean`, `fired`, `incomplete`, or `notApplicable`, so a language a rule cannot read shows up as `notApplicable`, not as a clean result.
+
 ## Configuration
 
 Project-level settings live in `.codeauditor.json` (invariant rules, analyzer settings, and thresholds). Eleven environment variables additionally tune process-scoped behavior — worker pool size, daemon and job-queue timeouts, the index location, the SQLite backend, and the UI port.
@@ -56,6 +73,15 @@ Project-level settings live in `.codeauditor.json` (invariant rules, analyzer se
 | `CODE_AUDITOR_MAX_RUNNING_JOBS` | Max concurrently running queued audit jobs. | Integer ≥ 1; invalid → default | `1` |
 | `CODE_AUDITOR_SQLITE_BACKEND` | Forces a SQLite backend. An invalid value is reported as invalid and rejected — never silently probed past. | `node-sqlite` \| `better-sqlite3` | Auto (probe) |
 | `MCP_UI_PORT` | HTTP UI server port (`--ui`). | Port number; invalid → default | `3001` |
+
+### Excluded paths and test files
+
+`excludePaths` in `.codeauditor.json` decides which files are audited; it is the only place the tool decides a file is a test. Setting it **replaces** the default list ([`src/config/defaults.ts`](src/config/defaults.ts)), which excludes dependencies and build output (`**/node_modules/**`, `**/.next/**`, `**/_next/**`, `**/dist/**`, `build/**`, `**/coverage/**`) and test code:
+
+- each test runner's own discovery pattern: `**/*.test.{ts,tsx,js,jsx,mts,cts,mjs,cjs}`, `**/*.spec.{…same}`, `**/__tests__/**`, `**/*.test-d.{ts,tsx}`, `**/*_test.go`, `**/*_spec.lua`;
+- the conventional test directories `**/test/**`, `**/tests/**`, `**/spec/**`.
+
+To audit your tests, set `excludePaths` to a list without those entries. `code-audit print-config <file>` shows the effective list. Files with a generated-code header (`// Code generated … DO NOT EDIT.`) are excluded too; set `excludeGenerated: false` to audit them.
 
 When `CODE_AUDITOR_DATA_DIR` is set, the index is scoped per project (`<dir>/projects/<sha256(root)[:16]>/index.db`) so projects can't leak data into each other. When unset, the index lives in a user-level OS cache (`<os_cache>/code-auditor/projects/<hash>/index.db`) so it never lands inside the audited repo.
 
@@ -107,52 +133,37 @@ One skill, one CLI, one MCP server. Every agent gets the same audit engine — t
 
 Hook behavior: **Blocking** means the diff-scoped `changed` gate is tripped — an invariant rule that declares `gating: true` (a binary, per-rule flag, independent of severity) blocks the edit from landing (the agent sees the violation and fixes inline). **Advisory** means violations are reported through the strongest available feedback channel but the edit has already occurred. Cursor's `afterFileEdit` hook is fire-and-forget with no output consumption. MCP is available everywhere for shell-less use.
 
-## Findings: Deterministic vs Advisory
+## Findings and severity
 
-Code Auditor's built-in rules fall into two categories:
+Every built-in rule runs by default; none ships `off`. Each finding carries a severity (`critical`, `severe`, `high`, …); the report's coverage section lists every rule's state, so a rule that could not read part of the code says `incomplete` rather than reporting clean.
 
-| Category | Meaning | Examples |
-|----------|---------|----------|
-| **Deterministic** | Structural fact — an engineer would act on every finding | `single-responsibility` (300-line functions), `solid/method-complexity` (cyclomatic complexity > 20), `solid/class-size` (40+ method classes), `dependency-inversion` (concrete imports where an interface exists) |
-| **Advisory** | Heuristic signal — may be wrong depending on domain | `sql-injection-risk` (AST-level string-pattern matching without type info), `missing-org-filter` (domain-specific — assumes SaaS tenant isolation), `unknown-table` (requires user-provided schema), `dry/duplicate` (token-identical blocks) |
+Rules split into two kinds of evidence:
 
-Deterministic rules ship at `critical` or `severe`. Advisory rules ship at `severe` or `high`. Rules proven near-zero precision on a real corpus are **disabled by default** (`off`) — users opt in when the rule matches their domain.
+| Kind | Meaning | Examples |
+|------|---------|----------|
+| **Structural** | A measured fact about the code | `single-responsibility` (function length), `solid/method-complexity` (cyclomatic complexity), `solid/class-size` (methods per type), `dry/duplicate` (identical blocks) |
+| **Inferred** | Reasoned from code it may not fully see — read the message before acting | `sql-injection-risk` (taint from a request value into SQL), `missing-org-filter` (assumes tenant isolation), `unknown-table` (judged against the tables your migrations declare), `loop-query` (a query inside a loop) |
 
-### Recalibration
+Precision is measured, not assumed: every analyzer change is checked against seven pinned reference corpora ([`specs/corpus-pins.json`](specs/corpus-pins.json)), and any change in finding counts is traced to named causes before the counts are re-pinned ([`specs/corpus-baselines.md`](specs/corpus-baselines.md)).
 
-Built-in severity defaults are recalibrated from real-corpus triage. The current defaults reflect measurement on three corpora: this tool's own codebase, [Gin](https://github.com/gin-gonic/gin), and [Excalidraw](https://github.com/excalidraw/excalidraw). Six data-access rules that produced near-zero precision across all three corpora are disabled by default.
+### Changing a rule's severity
 
-Every disabled rule documents what corpus it *would* be useful on. Users can restore any rule via `severityOverrides` in `.codeauditor.json`:
-
-```json
-{
-  "severityOverrides": {
-    "sql-injection-risk": "critical",
-    "missing-org-filter": "severe",
-    "loop-query": "severe"
-  }
-}
-```
-
-Severity overrides apply globally (before per-directory path profile caps). Setting a rule to `"off"` removes it from the output entirely.
-
-### SQL Injection Detection
-
-The `sql-injection-risk` rule is **disabled by default** (`off`) after recalibration. On the self-audit corpus, it produced 0% precision — the rule misinterpreted TypeScript pattern-matching code (string constants like `'SELECT'`, `'FROM'`, `'WHERE'` used for the tool's own SQL detection) as database queries. On the Gin and Excalidraw corpora, precision was also near zero.
-
-**When to re-enable it**: your project's SQL is constructed via string concatenation or template literals in functions whose sole purpose is query assembly. The rule detects those patterns. For codebases using ORMs or parameterized queries exclusively, the rule produces noise.
-
-**To re-enable and block on SQL injection**:
+`severityOverrides` in `.codeauditor.json` sets any rule's severity, or turns it `off` to drop it from the output entirely:
 
 ```json
 {
   "severityOverrides": {
-    "sql-injection-risk": "critical"
+    "missing-org-filter": "off",
+    "loop-query": "high"
   }
 }
 ```
 
-With `sql-injection-risk: critical` (and the rule marked `gating`), your agent's hook will block edits that introduce AST-level SQL injection patterns.
+Overrides apply project-wide. Path profiles can exclude files from the edit gate but never lower a finding's severity.
+
+### SQL
+
+SQL is parsed, not pattern-matched: query strings in TS/JS and Go, and `.sql` files, go through a SQL parser in the project's dialect. `sql-injection-risk` reports a query built from a value that reaches it from outside (a request parameter, an argument) without a bound parameter; a value checked against an identifier pattern or drawn from a constant is not reported. `dynamic-sql-construction` reports SQL text assembled by interpolation or concatenation at all. A query in a dialect the parser cannot read is reported as `incomplete` coverage for the rules that needed it.
 
 ## Dismissals
 

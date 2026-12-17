@@ -1,7 +1,7 @@
 {
   "version": "5.6.1",
   "files": {
-    ".claude-plugin/plugin.json": "f7da52f020a340448f6a8cba857e6cd2a74f9fdbb72f721544cadfb3b39ec349",
+    ".claude-plugin/plugin.json": "75228be19f122cc583459f5038e54d499840a4024d2a75a3e5a0dc9b4a752c47",
     "README.md": "6e51516ead6c7d0b4e77629e071e139b899d30a47838e8721c0d534eb733ad45",
     "hooks/hooks.json": "ad0f827dbfb8ff4b633d2138d8ff2ed60bec85fa7b48ad1235dfaefb20a01187",
     "scripts/hook-audit.sh": "e2b86c2ed7deba053011b6ab3f9137f48999075dc5681510da9df11718d16df0",

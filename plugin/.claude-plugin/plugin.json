@@ -9,5 +9,17 @@
   "homepage": "https://github.com/BenAHammond/code-auditor-mcp",
   "repository": "https://github.com/BenAHammond/code-auditor-mcp",
   "license": "MIT",
-  "keywords": ["code-quality", "audit", "solid", "linting", "invariants"]
+  "keywords": [
+    "code-quality",
+    "audit",
+    "solid",
+    "linting",
+    "invariants",
+    "static-analysis",
+    "typescript",
+    "javascript",
+    "go",
+    "lua",
+    "sql"
+  ]
 }
