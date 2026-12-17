@@ -19,6 +19,7 @@ import type { Node as TreeSitterNode } from 'web-tree-sitter';
 import { parseWithRecovery } from '../tree-sitter/parser.js';
 import { toASTNode, toSourceLocation } from '../tree-sitter/converter.js';
 import { getRawNode } from '../tree-sitter/rawNode.js';
+import { cyclomaticComplexity } from '../complexity.js';
 import type {
   AST,
   ASTNode,
@@ -298,33 +299,9 @@ class GoAnalysis extends GoTraversalHelpers {
     return this.cleanCommentText(comments.join('\n').trim());
   }
 
+  /** gocyclo's rule, from the one shared counter the code index also reads. */
   protected calculateComplexity(node: TreeSitterNode): number {
-    let complexity = 1;
-
-    this.walkRaw(node, (child) => {
-      if (child === node) return;
-
-      switch (child.type) {
-        case 'if_statement':
-        case 'for_statement':
-        case 'expression_switch_statement':
-        case 'type_switch_statement':
-        case 'select_statement':
-        case 'type_case':
-        case 'expression_case':
-        case 'default_case':
-        case 'communication_case':
-          complexity++;
-          break;
-        case 'binary_expression': {
-          const op = this.getOperator(child);
-          if (op === '&&' || op === '||') complexity++;
-          break;
-        }
-      }
-    });
-
-    return complexity;
+    return cyclomaticComplexity(node);
   }
 
   // -- Build helpers ---------------------------------------------------------

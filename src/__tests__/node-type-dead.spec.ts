@@ -72,7 +72,9 @@ describe('node-type audit — dead literals (red)', () => {
     ].join('\n');
     const { adapter } = parseSrc('/f.go', src);
     const sw = firstOfType('/f.go', src, 'expression_switch_statement');
-    expect(adapter.getComplexity(sw)).toBe(4);
+    // gocyclo: 1 + the two cases; `default` (a separate default_case) is not a
+    // decision point.
+    expect(adapter.getComplexity(sw)).toBe(3);
   });
 
   it('Go type-switch case clauses count toward complexity', () => {

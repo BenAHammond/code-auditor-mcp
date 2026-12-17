@@ -15,6 +15,7 @@ import type { AST, ASTNode, SourceLocation } from './types.js';
 import { LanguageRegistry } from './LanguageRegistry.js';
 import { toASTNode, isFunctionType, isClassType, isLoopType, isConditionalType } from './tree-sitter/converter.js';
 import { getRawNode } from './tree-sitter/rawNode.js';
+import { cyclomaticComplexity } from './complexity.js';
 import { getParser, isInitialized } from './tree-sitter/parser.js';
 import { parseJsonSource } from './json/JsonAdapter.js';
 
@@ -433,64 +434,13 @@ export function getParameterCount(node: ASTNode): number {
 // ---------------------------------------------------------------------------
 
 /**
- * Node types that contribute one decision point each to cyclomatic complexity.
- * This set is deliberately distinct from `LOOP_TYPES`/`CONDITIONAL_TYPES` (the
- * "is this node a loop/conditional" predicates): a `switch_statement` is a
- * conditional *shape*, but its decision points are its `switch_case` children —
- * counting both the `switch_statement` and each `switch_case` double-counts the
- * switch. It matches the TypeScript adapter's `calculateCyclomaticComplexity`
- * (the `getComplexity` path `solid/method-complexity` reads), so the code-index
- * and rule paths agree on the same function.
- */
-const COMPLEXITY_TYPES = new Set([
-  'if_statement',
-  'for_statement',
-  'for_in_statement',
-  'while_statement',
-  'do_statement',
-  'switch_case',
-  'ternary_expression',
-  'catch_clause',
-  // Go's case clauses (expression, type and select switches): each is a
-  // branch, as TypeScript's `switch_case` is.
-  'expression_case',
-  'type_case',
-  'communication_case',
-]);
-
-/**
- * Calculate cyclomatic complexity by counting decision points.
- * @param node
- * @returns
+ * Calculate cyclomatic complexity by counting decision points (the shared
+ * `cyclomaticComplexity`, which the Go adapter's `getComplexity` also reads).
+ * @param node - The function-like node.
+ * @returns 1 plus its decision points.
  */
 export function calculateComplexity(node: ASTNode): number {
-  let complexity = 1;
-
-  // Walk the tree-sitter subtree
-  const raw = getRawNode(node);
-
-  function count(node: TreeSitterNode): void {
-    if (COMPLEXITY_TYPES.has(node.type)) {
-      complexity++;
-    }
-    // Logical operators (&&, ||) add complexity
-    if (node.type === '&&' || node.type === '||') {
-      complexity++;
-    }
-    for (const child of node.children) {
-      count(child);
-    }
-  }
-
-  // Start from the function body if possible
-  const body = raw.namedChildren.find((c: TreeSitterNode) => c.type === 'statement_block');
-  if (body) {
-    count(body);
-  } else {
-    count(raw);
-  }
-
-  return complexity;
+  return cyclomaticComplexity(getRawNode(node));
 }
 
 // ---------------------------------------------------------------------------
