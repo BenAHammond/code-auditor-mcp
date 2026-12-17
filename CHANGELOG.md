@@ -47,6 +47,10 @@ Batched on `feat/language-parity`; the version is chosen when the batch is relea
     honored as the team's reviewed suppression.
 
 ### Fixed
+- **loop-query no longer follows a TypeScript call that runs once or inside a transaction.** A call under
+  `case 'x':` (or `if (k === 'x')`) on a key the loop binds runs for one element, and a loop inside a
+  database transaction is one unit of work, as the direct rule already treats it.
+- **The style index writes a sync in one transaction**, not one commit per changed file.
 - **A stream's `'end'` event no longer proves its receiver a database.** `res.on('end', …)` was read as
   Postgres's `END` (COMMIT), so every call on that stream counted as a query. A one-word transaction
   marker now counts as SQL only in upper case (`END`, `BEGIN`).

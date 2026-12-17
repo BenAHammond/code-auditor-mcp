@@ -175,6 +175,28 @@ describe('TypeScript loops that do not repeat a call per item', () => {
     )).toEqual([]);
   });
 
+  it('is clean for a call on a branch for one named key, and for a loop inside a transaction', async () => {
+    expect(await withStore(
+        "import { load } from './store';",
+        'export async function byKind(kinds: Map<string, number>, db: { transaction(f: () => void): () => void }) {',
+        '  for (const [kind, id] of kinds) {',
+        "    switch (kind) { case 'user': await load(id); break; }",
+        "    if (kind === 'admin') await load(id);",
+        '  }',
+        '  db.transaction(() => { for (const id of kinds.values()) load(id); })();',
+        '}',
+    )).toEqual([]);
+  });
+
+  it('still reports a call on a branch the loop takes for many items', async () => {
+    expect((await withStore(
+        "import { load } from './store';",
+        'export async function active(ids: number[], on: Set<number>) {',
+        '  for (const id of ids) if (on.has(id)) await load(id);',
+        '}',
+    )).map((f) => f.line)).toEqual([3]);
+  });
+
   it('still reports a query written in a loop stepping by one', async () => {
     expect((await findings({
       '/p/src/each.ts': [STORE,

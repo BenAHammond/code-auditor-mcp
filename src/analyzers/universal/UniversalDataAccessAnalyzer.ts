@@ -52,6 +52,7 @@ import {
 import { resolveWhereBinding } from '../../phase/localBinding.js';
 import type { ResolvedWhere, DataAccessCallCandidate, LoopQueryRawCandidate, GoCallOnResult } from '../../phase/types.js';
 import { loopPasses, repeatsPerItem, statementIsABatch } from '../loopRepetition.js';
+import { branchesOnOneElement } from '../elementLiteralBranch.js';
 import { buildImportMap, resolveCallExpression } from '../../utils/dependencyExtractor.js';
 import type { Dialect } from '../../mcp-tools/discoveryQueries.js';
 import type { AST as SqlAst } from 'node-sql-parser';
@@ -4036,6 +4037,7 @@ export interface LoopCallSite {
  */
 export function extractLoopCallSites(ast: AST, adapter: LanguageAdapter, sourceCode: string): LoopCallSite[] {
   const importMap = buildImportMap(ast.root, sourceCode);
+  const transactionWrapped = collectTransactionWrappedFunctions(ast, adapter, sourceCode);
   const out: LoopCallSite[] = [];
   for (const node of adapter.findNodes(ast, { custom: (n) => n.type === 'call_expression' })) {
     const callee = node.children?.[0];
@@ -4047,6 +4049,10 @@ export function extractLoopCallSites(ast: AST, adapter: LanguageAdapter, sourceC
     // A loop that walks no data (`while (running)`, a polling worker claiming
     // its next job) repeats a call per pass, not per item of anything.
     if (!passes.some((pass) => pass.walks === 'data')) continue;
+    if (branchesOnOneElement(node, enclosing.loopNode)) continue;
+    // A loop the caller runs inside a database transaction is one unit of work,
+    // as it is for a query written in the loop (unless the loop prepares).
+    if (loopIsOneTransaction(enclosing.loopNode, transactionWrapped, adapter, ast.filePath, sourceCode)) continue;
     const call = resolveCallExpression(node, importMap, sourceCode)?.callee;
     if (!call) continue;
     out.push({
@@ -4058,4 +4064,19 @@ export function extractLoopCallSites(ast: AST, adapter: LanguageAdapter, sourceC
     });
   }
   return out;
+}
+
+/** A loop inside a database transaction (the caller's or one wrapping its
+ *  function) that prepares no statement of its own. */
+function loopIsOneTransaction(
+  loopNode: ASTNode,
+  transactionWrapped: ReadonlySet<string>,
+  adapter: LanguageAdapter,
+  filePath: string,
+  sourceCode: string,
+): boolean {
+  const fnName = findEnclosingFunctionIdentity(loopNode, adapter, filePath).name;
+  const inTransaction =
+    isInsideDbTransaction(loopNode, adapter, sourceCode) || (fnName !== null && transactionWrapped.has(fnName));
+  return inTransaction && !loopBodyContainsPrepare(loopNode, adapter, sourceCode);
 }

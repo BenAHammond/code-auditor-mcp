@@ -151,77 +151,80 @@ export async function syncStyleIndex(
     tailwindResult = loadTailwindConfig(projectRoot);
   }
 
-  // Process each file
-  for (const filePath of files) {
-    // Skip .css and .scss files — handled by styles-css pipeline visitor (Spec 26 Phase 2).
-    // .scss is parsed by tree-sitter-scss which extends the CSS grammar.
-    if (filePath.endsWith('.css') || filePath.endsWith('.scss')) continue;
+  // Process each file in one transaction: a commit per changed file was a disk
+  // sync per file on a full run. A file that fails is counted and skipped.
+  rawDb.transaction(() => {
+    for (const filePath of files) {
+      // Skip .css and .scss files — handled by styles-css pipeline visitor (Spec 26 Phase 2).
+      // .scss is parsed by tree-sitter-scss which extends the CSS grammar.
+      if (filePath.endsWith('.css') || filePath.endsWith('.scss')) continue;
 
-    // Skip TS/JS source — handled by the styles-source stage-2 visitor, which
-    // reuses the AST stage 1 already parsed (no re-parse here).
-    const ext = filePath.includes('.') ? filePath.slice(filePath.lastIndexOf('.')) : '';
-    if (PIPELINE_SOURCE_EXTENSIONS.has(ext)) continue;
+      // Skip TS/JS source — handled by the styles-source stage-2 visitor, which
+      // reuses the AST stage 1 already parsed (no re-parse here).
+      const ext = filePath.includes('.') ? filePath.slice(filePath.lastIndexOf('.')) : '';
+      if (PIPELINE_SOURCE_EXTENSIONS.has(ext)) continue;
 
-    let content: string;
-    try {
-      content = readFileSync(filePath, 'utf-8');
-      // Reading the file is itself consumption (Spec 44) — record it regardless
-      // of whether extraction later finds declarations. A finding-free file the
-      // indexer read is still "partially analyzed", not "not analyzed".
-      result.consumedFiles.push(filePath);
-    } catch {
-      // Read failure is now recorded by the traverse phase's own read attempt
-      // (`runPhaseModel`); here it is only a sync error count.
-      result.errors++;
-      continue;
-    }
+      let content: string;
+      try {
+        content = readFileSync(filePath, 'utf-8');
+        // Reading the file is itself consumption (Spec 44) — record it regardless
+        // of whether extraction later finds declarations. A finding-free file the
+        // indexer read is still "partially analyzed", not "not analyzed".
+        result.consumedFiles.push(filePath);
+      } catch {
+        // Read failure is now recorded by the traverse phase's own read attempt
+        // (`runPhaseModel`); here it is only a sync error count.
+        result.errors++;
+        continue;
+      }
 
-    try {
-      const contentHash = computeFileHash(content);
+      try {
+        const contentHash = computeFileHash(content);
 
-      // Check if file is already indexed and unchanged
-      if (!scoped) {
-        const existingHash = storedHashes?.get(filePath) ?? null;
-        if (existingHash === contentHash) {
-          result.skipped++;
-          continue;
+        // Check if file is already indexed and unchanged
+        if (!scoped) {
+          const existingHash = storedHashes?.get(filePath) ?? null;
+          if (existingHash === contentHash) {
+            result.skipped++;
+            continue;
+          }
         }
+
+        // Delete old entries for this file (both scoped and full)
+        deleteFileEntries(stmts, filePath);
+
+        // Extract declarations. Only reachable for an extractable file, so
+        // `tailwindResult` is non-null here (loaded above when hasExtractableFile).
+        const declarations = extractForFile(filePath, content, tailwindResult!.tokens);
+
+        // Whether this file contributed any style data (declaration, token, or
+        // class usage). Feeds `contributingFiles`, the scoped short-circuit signal
+        // for the styles reducer.
+        let contributed = false;
+
+        // Insert declarations
+        if (declarations.length > 0) {
+          insertDeclarations(stmts, filePath, declarations, contentHash, harvestMarkupStyleClasses(filePath, content));
+          contributed = true;
+        }
+
+        // Extract and insert class usage
+        const classUsage = extractClassUsage(filePath, content);
+        if (classUsage.length > 0) {
+          upsertClassUsage(stmts, filePath, classUsage);
+          contributed = true;
+        }
+
+        if (contributed) {
+          result.contributingFiles.push(filePath);
+        }
+
+        result.changed++;
+      } catch {
+        result.errors++;
       }
-
-      // Delete old entries for this file (both scoped and full)
-      deleteFileEntries(stmts, filePath);
-
-      // Extract declarations. Only reachable for an extractable file, so
-      // `tailwindResult` is non-null here (loaded above when hasExtractableFile).
-      const declarations = extractForFile(filePath, content, tailwindResult!.tokens);
-
-      // Whether this file contributed any style data (declaration, token, or
-      // class usage). Feeds `contributingFiles`, the scoped short-circuit signal
-      // for the styles reducer.
-      let contributed = false;
-
-      // Insert declarations
-      if (declarations.length > 0) {
-        insertDeclarations(rawDb, stmts, filePath, declarations, contentHash, harvestMarkupStyleClasses(filePath, content));
-        contributed = true;
-      }
-
-      // Extract and insert class usage
-      const classUsage = extractClassUsage(filePath, content);
-      if (classUsage.length > 0) {
-        upsertClassUsage(rawDb, stmts, filePath, classUsage);
-        contributed = true;
-      }
-
-      if (contributed) {
-        result.contributingFiles.push(filePath);
-      }
-
-      result.changed++;
-    } catch {
-      result.errors++;
     }
-  }
+  })();
 
   // The `.less`/`.styl`/`.sass` dialect walk now lives in the traverse phase
   // (`runPhaseModel`) — it produces those walk-level unread reasons directly
@@ -450,40 +453,35 @@ function removeStaleEntries(
 }
 
 function insertDeclarations(
-  rawDb: SqliteDatabase,
   stmts: StyleStatements,
   filePath: string,
   declarations: NormalizedDeclaration[],
   contentHash: string,
   definedClasses: DefinedClassRef[],
 ): void {
-  const txn = rawDb.transaction(() => {
-    for (const d of declarations) {
-      stmts.insertDecl.run({
-        property: d.property,
-        rawValue: d.rawValue,
-        normalizedValue: d.normalizedValue ? JSON.stringify(d.normalizedValue) : null,
-        mechanism: d.mechanism,
-        filePath: d.filePath,
-        line: d.line,
-        context: d.context ?? null,
-        variantContext: d.variantContext ?? null,
-        tokenRef: d.tokenRef ?? null,
-        contentHash,
-      });
-    }
+  for (const d of declarations) {
+    stmts.insertDecl.run({
+      property: d.property,
+      rawValue: d.rawValue,
+      normalizedValue: d.normalizedValue ? JSON.stringify(d.normalizedValue) : null,
+      mechanism: d.mechanism,
+      filePath: d.filePath,
+      line: d.line,
+      context: d.context ?? null,
+      variantContext: d.variantContext ?? null,
+      tokenRef: d.tokenRef ?? null,
+      contentHash,
+    });
+  }
 
-    // Populate the defined-class catalog (Spec 45) from the CSS-parser harvest
-    // of the file's embedded `<style>` blocks, so styles/undefined-class can
-    // resolve names via an indexed `class_name IN (...)` lookup instead of a
-    // full-corpus scan. The parser (not a selector pattern) is the source, so a
-    // keyframe percentage like `15.8%` is never mistaken for a class selector.
-    for (const ref of definedClasses) {
-      stmts.insertClass.run(ref.className, ref.filePath);
-    }
-  });
-
-  txn();
+  // Populate the defined-class catalog (Spec 45) from the CSS-parser harvest
+  // of the file's embedded `<style>` blocks, so styles/undefined-class can
+  // resolve names via an indexed `class_name IN (...)` lookup instead of a
+  // full-corpus scan. The parser (not a selector pattern) is the source, so a
+  // keyframe percentage like `15.8%` is never mistaken for a class selector.
+  for (const ref of definedClasses) {
+    stmts.insertClass.run(ref.className, ref.filePath);
+  }
 }
 
 function upsertTokens(
@@ -510,7 +508,6 @@ function upsertTokens(
 }
 
 function upsertClassUsage(
-  rawDb: SqliteDatabase,
   stmts: StyleStatements,
   filePath: string,
   usage: StyleClassUsage[],
@@ -518,17 +515,13 @@ function upsertClassUsage(
   // Delete existing class usage for this file first
   stmts.usage.run(filePath);
 
-  const txn = rawDb.transaction(() => {
-    for (const u of usage) {
-      stmts.insertUsage.run({
-        className: u.className,
-        filePath: u.filePath,
-        line: u.line,
-        mechanism: u.mechanism,
-        unresolvable: u.unresolvable ? 1 : 0,
-      });
-    }
-  });
-
-  txn();
+  for (const u of usage) {
+    stmts.insertUsage.run({
+      className: u.className,
+      filePath: u.filePath,
+      line: u.line,
+      mechanism: u.mechanism,
+      unresolvable: u.unresolvable ? 1 : 0,
+    });
+  }
 }
