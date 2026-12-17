@@ -93,7 +93,7 @@ func (r *Repo) TagsBy(orgID, column string, limit int) error {
 
 // AddTrial records a trial.
 func (r *Repo) AddTrial(orgID, key string, v int64) error {
-	_, err := r.db.Exec("INSERT INTO trials (org_id, k, v) VALUES ($1, $2, $3)", orgID, key, v) // want-not: written-never-read
+	_, err := r.db.Exec("INSERT INTO trials (org_id, k, v) VALUES ($1, $2, $3)", orgID, key, v) // want-not: cross-domain/written-never-read
 	return err
 }
 

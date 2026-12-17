@@ -87,6 +87,26 @@ function readMarkers(root: string, dir = ''): Marker[] {
 }
 const MARKERS = readMarkers(FIXTURE);
 
+/**
+ * The Go lines a finding can never land on: inside a raw string, or continuing
+ * an expression the line before left open. A Go finding is reported on the line
+ * where its call or statement starts, so a `want-not` marker on such a line
+ * passes whatever the rule does and checks nothing.
+ */
+function continuationLines(source: string): Set<number> {
+  const out = new Set<number>();
+  let inRaw = false;
+  let previous = '';
+  source.split('\n').forEach((text, i) => {
+    const code = inRaw ? text : text.replace(/\/\/.*$/, '');
+    const opensGroup = /^\s*(var|const|type|import)\s*\($/.test(previous);
+    if (inRaw || (!opensGroup && /(\(|,|\+|&&|\|\||=)\s*$/.test(previous))) out.add(i + 1);
+    if (((code.match(/`/g) ?? []).length % 2) === 1) inRaw = !inRaw;
+    if (!inRaw && code.trim() !== '') previous = code.trimEnd();
+  });
+  return out;
+}
+
 function audit(cwd: string, out: string): number {
   const dist = path.join(APP, 'dist/cli.js');
   let cmd = process.execPath;
@@ -216,9 +236,21 @@ describe('Go parity: every Go-reading rule reports its Go fixture', () => {
   const at = (m: Marker) => violations.filter((v) => v.rule === m.rule && path.relative(proj, v.file) === m.file && v.line === m.line);
   const near = (m: Marker) => violations.filter((v) => v.rule === m.rule && path.relative(proj, v.file) === m.file).map((v) => v.line);
 
+  it('every marker names a rule the registry declares', () => {
+    const known = new Set(MIGRATED_RULES.map((r) => r.id));
+    expect(MARKERS.filter((m) => !known.has(m.rule)).map((m) => `${m.file}:${m.line} ${m.rule}`)).toEqual([]);
+  });
+
+  it('every want-not marker sits on a line a Go finding can land on', () => {
+    const misplaced = MARKERS.filter((m) => !m.want && m.file.endsWith('.go')).filter((m) =>
+      continuationLines(readFileSync(path.join(FIXTURE, m.file), 'utf-8')).has(m.line));
+    expect(misplaced.map((m) => `${m.file}:${m.line} ${m.rule}`)).toEqual([]);
+  });
+
   it.each(MARKERS.filter((m) => m.want).map((m) => [`${m.file}:${m.line}`, m.rule, m] as const))(
     '%s: want %s', (_where, _rule, m) => {
-      expect(at(m).length, `${m.rule} reported on lines ${JSON.stringify(near(m))}`).toBeGreaterThan(0);
+      // Exactly one: a rule that repeats a finding on one line is a defect too.
+      expect(at(m).length, `${m.rule} reported on lines ${JSON.stringify(near(m))}`).toBe(1);
     });
 
   it.each(MARKERS.filter((m) => !m.want).map((m) => [`${m.file}:${m.line}`, m.rule, m] as const))(

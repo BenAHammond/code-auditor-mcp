@@ -5,8 +5,9 @@ import "context"
 // OpenCount counts one tenant's open projects through a filtered CTE.
 func (r *Repo) OpenCount(ctx context.Context, orgID string) (int, error) {
 	var total, open int
+	// want-not: unfiltered-query, missing-org-filter
 	err := r.db.QueryRowContext(ctx, `WITH recent AS (SELECT id, closed_at FROM projects WHERE org_id = $1)
-SELECT count(*), count(*) FILTER (WHERE closed_at IS NULL) FROM recent`, orgID).Scan(&total, &open) // want-not: unfiltered-query, missing-org-filter
+SELECT count(*), count(*) FILTER (WHERE closed_at IS NULL) FROM recent`, orgID).Scan(&total, &open)
 	_ = open
 	return total, err
 }
