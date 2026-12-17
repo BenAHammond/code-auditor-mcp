@@ -258,6 +258,7 @@ const RUNNERS: Record<string, Runner> = {
   'return-documentation': runDocumentation,
   'class-documentation': runDocumentation,
   'method-documentation': runDocumentation,
+  'value-documentation': runDocumentation,
   // schema — code path only (JSON path classified below)
   'dynamic-sql-construction': runSchemaCode,
   'table-naming-convention': runSchemaCode,

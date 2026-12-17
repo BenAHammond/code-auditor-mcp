@@ -138,8 +138,8 @@ describe('registry ↔ ledger membership', () => {
     return [...ledger].filter((id) => !registry.has(toRegistryId(id))).sort();
   }
 
-  it('parses the full registry (94) and both ledgers', () => {
-    expect(registry.size).toBe(94);
+  it('parses the full registry (95) and both ledgers', () => {
+    expect(registry.size).toBe(95);
     expect(auth.size).toBeGreaterThanOrEqual(87);
     expect(severity.size).toBeGreaterThanOrEqual(97);
   });

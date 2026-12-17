@@ -447,6 +447,96 @@ const classDocumentation: RuleDefinition<typeof SYMBOL_DOC_NEEDS> = {
   },
 };
 
+// ── value-documentation ──────────────────────────────────────────────────────
+
+/** Exported values: TypeScript reads its exported non-function values; Go reads
+ *  its var/const specs with go/doc's comment attachment. */
+const VALUE_DOC_NEEDS = declareNeeds({
+  typescript: { reads: ['exported-values'] },
+  go: { reads: ['go-declaration-docs'] },
+  lua: { unsupported: true },
+});
+
+/**
+ * The exported Go var/const specs with no doc comment, as golint's `exported`
+ * check reports them: a spec with neither its own comment nor its block's, and
+ * in a parenthesized block with no comments at all, only the block's first
+ * such spec.
+ *
+ * @param facts - The run's `go-declaration-docs` fact.
+ * @param cfg - The documentation config (its exempt patterns apply).
+ * @returns Each undocumented spec, with whether it stands in for its block.
+ */
+function undocumentedGoValues(
+  facts: readonly GoDeclarationDocFact[],
+  cfg: DocumentationConfig,
+): Array<{ d: GoDeclarationDocFact; block: boolean }> {
+  const specsPerBlock = new Map<string, number>();
+  const blockKey = (d: GoDeclarationDocFact): string => `${d.file}\0${d.declLine}`;
+  for (const d of facts) {
+    if (d.kind === 'var' || d.kind === 'const') specsPerBlock.set(blockKey(d), (specsPerBlock.get(blockKey(d)) ?? 0) + 1);
+  }
+  const reportedBlocks = new Set<string>();
+  const out: Array<{ d: GoDeclarationDocFact; block: boolean }> = [];
+  for (const d of facts) {
+    if ((d.kind !== 'var' && d.kind !== 'const') || !d.exported) continue;
+    if (d.doc !== null && isSubstantiveDoc(d.doc)) continue;
+    if (isExempt(d.file, cfg.exemptPatterns)) continue;
+    // Several specs on one declaration line form a parenthesized block.
+    const block = (specsPerBlock.get(blockKey(d)) ?? 0) > 1 || d.line !== d.declLine;
+    if (block) {
+      if (reportedBlocks.has(blockKey(d))) continue;
+      reportedBlocks.add(blockKey(d));
+    }
+    out.push({ d, block });
+  }
+  return out;
+}
+
+const valueDocumentation: RuleDefinition<typeof VALUE_DOC_NEEDS> = {
+  id: 'value-documentation',
+  analyzer: 'documentation',
+  needs: VALUE_DOC_NEEDS,
+  severity: 'high',
+  message: META['value-documentation'].message,
+  docs: META['value-documentation'].docs,
+  thresholds: META['value-documentation'].thresholds,
+  samples: META['value-documentation'].samples,
+  analyze(ctx): Finding[] {
+    const cfg = resolveConfig(ctx.thresholds);
+    const severity = 'high';
+    const out: Finding[] = [];
+    for (const v of ctx.facts['exported-values'] ?? []) {
+      if (isExempt(v.file, cfg.exemptPatterns)) continue;
+      if (isSubstantiveDoc(v.jsDoc || '')) continue;
+      out.push(finding({
+        ruleId: 'value-documentation', severity,
+        message: `exported value '${v.name}' lacks a documentation comment`,
+        file: v.file, line: v.line, column: v.column, symbol: v.name,
+      }));
+    }
+    const docs = ctx.facts['go-declaration-docs'] ?? [];
+    for (const { d, block } of undocumentedGoValues(docs, cfg)) {
+      out.push(finding({
+        ruleId: 'value-documentation', severity,
+        message: `exported ${d.kind} '${d.name}' lacks a documentation comment${block ? ' (or a comment on its block)' : ''}`,
+        file: d.file, line: d.line, column: d.column, symbol: d.name,
+      }));
+    }
+    for (const kind of ['var', 'const'] as const) {
+      // A parenthesized block with its own comment is not form-checked (golint).
+      for (const d of misformedGoDocs(docs, kind, cfg).filter((x) => !x.groupDoc)) {
+        out.push(finding({
+          ruleId: 'value-documentation', severity,
+          message: `doc comment for exported ${kind} '${d.name}' should start with '${d.name}'`,
+          file: d.file, line: d.line, column: d.column, symbol: d.name,
+        }));
+      }
+    }
+    return out;
+  },
+};
+
 // ── method-documentation ─────────────────────────────────────────────────────
 
 const methodDocumentation: RuleDefinition<typeof SYMBOL_DOC_NEEDS> = {
@@ -528,4 +618,5 @@ export const documentationRules = [
   returnDocumentation,
   classDocumentation,
   methodDocumentation,
+  valueDocumentation,
 ] as const;

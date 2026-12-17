@@ -66,6 +66,7 @@ export interface FactShapes {
   'imports': ImportFact[];
   'import-specifiers': ImportSpecifiersFact[];
   'export-symbols': ExportSymbolFact[];
+  'exported-values': ExportedValueFact[];
   'export-form': ExportFormFact[];
   'import-form': ImportFormFact[];
   'string-literals': StringLiteralFact[];
@@ -470,6 +471,20 @@ export type ExportFormFact = {
  * the legacy `resolveCorpusReceivers` used, so the export set is byte-identical
  * by construction, not re-implemented.
  */
+/**
+ * One value a TypeScript/JavaScript module exports under its own name that is
+ * not a function (an exported `const`/`let`/`var`, or a local one listed in
+ * `export { … }`), with its declaration's JSDoc. `value-documentation` reads it.
+ */
+export type ExportedValueFact = {
+  file: string;
+  name: string;
+  line: number;
+  column: number;
+  /** The declaration's JSDoc text, or null when it has none. */
+  jsDoc: string | null;
+};
+
 export type ExportSymbolFact = {
   file: string;
   name: string;
@@ -2493,6 +2508,7 @@ export interface SupplyingFormats {
   'imports': 'typescript' | 'tsx' | 'javascript' | 'go';
   'import-specifiers': 'typescript' | 'tsx' | 'javascript';
   'export-symbols': 'typescript' | 'tsx' | 'javascript';
+  'exported-values': 'typescript' | 'tsx' | 'javascript';
   'export-form': 'typescript' | 'tsx' | 'javascript';
   'import-form': 'typescript' | 'tsx' | 'javascript';
   'string-literals': 'typescript' | 'tsx' | 'javascript' | 'go' | 'lua';

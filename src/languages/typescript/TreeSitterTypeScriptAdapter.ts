@@ -20,6 +20,7 @@ import {
   fileFunction, importedCallee, memberCheckedByValidator, tsGuardToken, validatesArgument,
   type ImportedGuardCall,
 } from './tsValidators.js';
+import { tsExportedValues } from './tsExportedValues.js';
 import { parseWithRecovery } from '../tree-sitter/parser.js';
 import { toASTNode, toSourceLocation } from '../tree-sitter/converter.js';
 import { getRawNode } from '../tree-sitter/rawNode.js';
@@ -29,6 +30,7 @@ import type {
   ClassInfo,
   DynamicPart,
   ExportInfo,
+  ExportedValueInfo,
   FunctionInfo,
   ImportInfo,
   ImportSpecifier,
@@ -2745,5 +2747,16 @@ export class TreeSitterTypeScriptAdapter extends TsSafetyAnalysis implements Lan
       this.importedGuards = null;
     }
     return safe && tokens.length > 0 ? [...new Set(tokens)].sort() : null;
+  }
+
+  /**
+   * The values the module exports under their own names that are not
+   * functions, each with its declaration's JSDoc (see tsExportedValues).
+   *
+   * @param ast - The parsed file.
+   * @returns One entry per exported value name, in source order.
+   */
+  extractExportedValues(ast: AST): ExportedValueInfo[] {
+    return tsExportedValues(getRawNode(ast.root), (declaration) => this.extractDocumentation(declaration));
   }
 }

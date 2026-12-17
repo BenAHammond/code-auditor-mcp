@@ -15,7 +15,7 @@ import { describe, it, expect } from 'vitest';
 import { MIGRATED_RULES } from '../phase/rules/registry.js';
 
 describe('Spec 68 §2.1 — the migrated-rules registry', () => {
-  it('holds all 94 rules once migration is complete (97 less the three retired dependency-graph suggestions)', () => {
-    expect(MIGRATED_RULES.length).toBe(94);
+  it('holds all 95 rules once migration is complete (97 less the three retired dependency-graph suggestions, plus value-documentation)', () => {
+    expect(MIGRATED_RULES.length).toBe(95);
   });
 });

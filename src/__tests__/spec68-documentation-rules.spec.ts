@@ -37,13 +37,14 @@ async function run(source: string): Promise<Finding[]> {
 }
 
 describe('Spec 68 documentation rules (live phase slice)', () => {
-  it('registers exactly the five migrated documentation rules', () => {
+  it('registers the five migrated documentation rules and value-documentation', () => {
     expect(documentationRules.map((r) => r.id)).toEqual([
       'function-documentation',
       'parameter-documentation',
       'return-documentation',
       'class-documentation',
       'method-documentation',
+      'value-documentation',
     ]);
   });
 
@@ -134,5 +135,32 @@ describe('Spec 68 documentation rules (live phase slice)', () => {
     );
     const rule = of(fs, 'function-documentation');
     expect(rule.map((f) => f.symbol)).toEqual(['exported']);
+  });
+});
+
+describe('value-documentation (TypeScript exported values)', () => {
+  it('reports an exported constant with no JSDoc', async () => {
+    const fs = await run('export const DEFAULT_TIMEOUT_MS = 5000;\n');
+    expect(of(fs, 'value-documentation').map((f) => f.symbol)).toEqual(['DEFAULT_TIMEOUT_MS']);
+  });
+
+  it('a JSDoc comment documents it', async () => {
+    const fs = await run('/** How long a request may wait, in milliseconds. */\nexport const DEFAULT_TIMEOUT_MS = 5000;\n');
+    expect(of(fs, 'value-documentation')).toEqual([]);
+  });
+
+  it('an exported arrow or function expression is a function, not a value', async () => {
+    const fs = await run('export const f = () => 1;\nexport const g = function () { return 2; };\n');
+    expect(of(fs, 'value-documentation')).toEqual([]);
+  });
+
+  it('a name listed in export { } is judged by its declaration', async () => {
+    const fs = await run('/** Documented where declared. */\nconst A = 1;\nconst B = 2;\nconst h = () => 3;\nexport { A, B, h };\n');
+    expect(of(fs, 'value-documentation').map((f) => f.symbol)).toEqual(['B']);
+  });
+
+  it('an unexported constant is not judged', async () => {
+    const fs = await run('const internal = 1;\nexport function use() { return internal; }\n');
+    expect(of(fs, 'value-documentation')).toEqual([]);
   });
 });

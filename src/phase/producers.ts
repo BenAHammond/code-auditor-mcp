@@ -72,6 +72,7 @@ import {
   countImports,
   countExportForm,
   countExportSymbols,
+  countExportedValues,
   countFunctionIndex,
   countStringLiterals,
   countCrossLanguageEntities,
@@ -117,6 +118,7 @@ import { buildSchemaValidations } from './schemaValidations.js';
 import { extractImports } from './imports.js';
 import { extractImportSpecifiers } from './importSpecifiers.js';
 import { extractExportSymbols } from './exportSymbols.js';
+import { extractExportedValueFacts } from './exportedValues.js';
 import { extractExportForm } from './exportForm.js';
 import { extractImportForm } from './importForm.js';
 import { extractStringLiterals } from './stringLiterals.js';
@@ -228,6 +230,7 @@ const querySiteCandidatesProcess = (file: ParsedFile): FactFragment<'query-site-
 const importsProcess = (file: ParsedFile): FactFragment<'imports'> => extractImports(file as AstFile);
 const importSpecifiersProcess = (file: ParsedFile): FactFragment<'import-specifiers'> => extractImportSpecifiers(file as AstFile);
 const exportSymbolsProcess = (file: ParsedFile): FactFragment<'export-symbols'> => extractExportSymbols(file as AstFile);
+const exportedValuesProcess = (file: ParsedFile): FactFragment<'exported-values'> => extractExportedValueFacts(file as AstFile);
 const exportFormProcess = (file: ParsedFile): FactFragment<'export-form'> => extractExportForm(file as AstFile);
 const importFormProcess = (file: ParsedFile): FactFragment<'import-form'> => extractImportForm(file);
 const stringLiteralsProcess = (file: ParsedFile): FactFragment<'string-literals'> => extractStringLiterals(file as AstFile);
@@ -345,6 +348,11 @@ export const PRODUCERS = {
     typescript: fileProducer('export-symbols', 'typescript', exportSymbolsProcess, countOracle(countExportSymbols)),
     tsx: fileProducer('export-symbols', 'tsx', exportSymbolsProcess, countOracle(countExportSymbols)),
     javascript: fileProducer('export-symbols', 'javascript', exportSymbolsProcess, countOracle(countExportSymbols)),
+  },
+  'exported-values': {
+    typescript: fileProducer('exported-values', 'typescript', exportedValuesProcess, countOracle(countExportedValues)),
+    tsx: fileProducer('exported-values', 'tsx', exportedValuesProcess, countOracle(countExportedValues)),
+    javascript: fileProducer('exported-values', 'javascript', exportedValuesProcess, countOracle(countExportedValues)),
   },
   'export-form': {
     typescript: fileProducer('export-form', 'typescript', exportFormProcess, countOracle(countExportForm)),
@@ -1199,6 +1207,7 @@ export const FACT_KINDS = {
   'imports': true,
   'import-specifiers': true,
   'export-symbols': true,
+  'exported-values': true,
   'export-form': true,
   'import-form': true,
   'string-literals': true,

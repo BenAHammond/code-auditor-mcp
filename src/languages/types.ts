@@ -146,6 +146,19 @@ export interface ExportInfo {
 }
 
 /**
+ * A value a module exports under its own name that is not a function: an
+ * exported `const`/`let`/`var` whose initializer is not a function, or a local
+ * one listed in an `export { … }` clause. Functions are excluded because the
+ * function rules judge them.
+ */
+export interface ExportedValueInfo {
+  name: string;
+  location: SourceLocation;
+  /** The declaration's doc comment text, or null when it has none. */
+  doc: string | null;
+}
+
+/**
  * A sub-part of a string construction node.
  *
  * - For template literals: the expressions inside \${...}
@@ -345,6 +358,16 @@ export interface OptionalCapabilities {
    * @param sourceCode - The source text.
    */
   siblingConstantDependencies?(node: ASTNode, ast: AST, sourceCode: string): readonly string[] | null;
+
+  /**
+   * The values the module exports under their own names that are not
+   * functions, each with its declaration's doc comment. Absent for a language
+   * whose exported values another fact describes (Go: `go-declaration-docs`).
+   *
+   * @param ast - The parsed file.
+   * @returns One entry per exported value name.
+   */
+  extractExportedValues?(ast: AST): ExportedValueInfo[];
 
   /**
    * True for a parameter the language passes as ambient scope rather than as

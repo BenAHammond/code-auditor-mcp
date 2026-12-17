@@ -749,6 +749,21 @@ export const RULE_REGISTRY: Record<string, Readonly<RuleRegistryEntry>> = {
       ],
     },
   },
+  'value-documentation': {
+    input: ['files'],
+    resolvable: false,
+    message: 'Exported value "{name}" is missing a doc comment.',
+    docs: 'value-documentation',
+    thresholds: ['minDescriptionLength'],
+    samples: {
+      valid: [
+        { code: '/** How long a request may wait, in milliseconds. */\nexport const DEFAULT_TIMEOUT_MS = 5000;', nearMiss: true },
+      ],
+      invalid: [
+        { code: 'export const DEFAULT_TIMEOUT_MS = 5000;' },
+      ],
+    },
+  },
   'parameter-documentation': {
     input: ['files'],
     resolvable: false,

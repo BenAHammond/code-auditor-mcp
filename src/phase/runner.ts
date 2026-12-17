@@ -49,6 +49,7 @@ import type {
   LoopQueryFact,
   DynamicSqlFact,
   ExportSymbolFact,
+  ExportedValueFact,
   GoPackageBindingFact,
   SchemaUsageFact,
   SchemaDeclaration,
@@ -296,14 +297,21 @@ export async function runFileSymbolsSlice(files: readonly InputFile[], threshold
  * @param thresholds - The documentation rule thresholds (defaults to `{}`).
  * @returns The documentation rules' findings over the fact.
  */
-export async function analyzeDocumentation(symbols: FileSymbols[], thresholds: ThresholdValues = {}): Promise<Finding[]> {
-  return analyzeWithRules(documentationRules, { 'file-symbols': symbols }, ['typescript', 'tsx', 'javascript'], thresholds);
+export async function analyzeDocumentation(
+  symbols: FileSymbols[],
+  thresholds: ThresholdValues = {},
+  exportedValues: ExportedValueFact[] = [],
+): Promise<Finding[]> {
+  return analyzeWithRules(documentationRules, { 'file-symbols': symbols, 'exported-values': exportedValues }, ['typescript', 'tsx', 'javascript'], thresholds);
 }
 
 /** The documentation slice: parse → file-symbols → documentation rules → findings. */
 export async function runDocumentationSlice(files: readonly InputFile[], thresholds?: ThresholdValues): Promise<Finding[]> {
-  const symbols = await buildFileSymbols(files);
-  return analyzeDocumentation(symbols, thresholds);
+  const [symbols, exportedValues] = await Promise.all([
+    buildFileSymbols(files),
+    buildFileFact(files, 'exported-values'),
+  ]);
+  return analyzeDocumentation(symbols, thresholds, exportedValues);
 }
 
 // ── data-access-calls slice (the "repeat" for a second fact kind) ──────────

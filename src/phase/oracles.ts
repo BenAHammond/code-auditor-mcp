@@ -216,6 +216,43 @@ function walkMatching(root: ASTNode, adapter: LanguageAdapter, pred: (n: ASTNode
   return out;
 }
 
+/**
+ * The exported non-function values `extractExportedValues` should report,
+ * counted from the other direction: every `variable_declarator` of a top-level
+ * `const`/`let`/`var` that binds a plain identifier to a non-function value,
+ * counted once when its declaration is wrapped by `export`, or when its name is
+ * listed un-aliased in a local `export { … }` clause.
+ *
+ * @param file The parsed file to count over.
+ * @returns The number of distinct exported value names.
+ */
+export function countExportedValues(file: ParsedFile): number {
+  const root = getRawNode((file as AstFile).ast.root);
+  const listed = new Set<string>();
+  for (const stmt of root.namedChildren) {
+    if (stmt.type !== 'export_statement' || stmt.childForFieldName('source')) continue;
+    for (const spec of stmt.descendantsOfType('export_specifier')) {
+      const local = spec?.childForFieldName('name');
+      const alias = spec?.childForFieldName('alias');
+      if (local && (!alias || alias.text === local.text)) listed.add(local.text);
+    }
+  }
+  const names = new Set<string>();
+  for (const declarator of root.descendantsOfType('variable_declarator')) {
+    const name = declarator?.childForFieldName('name');
+    if (name?.type !== 'identifier') continue;
+    const value = declarator.childForFieldName('value');
+    if (value && (isFunctionNodeType(value.type) || value.type === 'function')) continue;
+    const declaration = declarator.parent;
+    const owner = declaration?.parent;
+    if (!declaration || !owner) continue;
+    const wrapped = owner.type === 'export_statement' && owner.parent?.type === 'program';
+    const topLevel = owner.type === 'program';
+    if (wrapped || (topLevel && listed.has(name.text))) names.add(name.text);
+  }
+  return names.size;
+}
+
 /** Strip surrounding quotes from a string-literal node text. */
 function unquoteText(text: string): string {
   if (text.length >= 2 && (text[0] === '"' || text[0] === "'" || text[0] === '`')) {

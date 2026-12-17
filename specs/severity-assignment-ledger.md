@@ -33,7 +33,7 @@ accounted for with a note and **no** severity — there is nothing to gate until
 emission site exists, or the finding is off-ladder by design.
 
 Per-analyzer counts (live / cannot-fire): solid 13/0, secrets 1/0, data-access 6/0,
-dry 6/0, documentation 6/0, react 7/0, schema 24/0, schema-validator 3/0,
+dry 6/0, documentation 7/0, react 7/0, schema 24/0, schema-validator 3/0,
 security 3/0, dependency-graph 9/0, invariants 0/0 (+2 diagnostics),
 styles 9/0 (+2 diagnostics), conventions 5/0, cross-domain 5/0, go-subprocess 5/0.
 
@@ -134,7 +134,7 @@ Emit sites: `UniversalDRYAnalyzer.ts` (5 registered) and `auditRunner.ts`
 
 ---
 
-## Session 5 — documentation (6 rules)
+## Session 5 — documentation (7 rules)
 
 Emit sites: `UniversalDocumentationAnalyzer.ts`. The whole family is a
 maintainability/readability gap — anchored high in the spec.
@@ -147,6 +147,7 @@ maintainability/readability gap — anchored high in the spec.
 | `return-documentation` | warning | high | A missing @returns tag is a readability gap. | yes |
 | `class-documentation` | warning | high | A missing class doc comment is a readability gap. | yes |
 | `method-documentation` | warning | high | A missing method doc comment is a readability gap. | yes |
+| `value-documentation` | (new) | high | A missing doc comment on an exported value is the same readability gap as on an exported function; added with the family's level. | no |
 
 ---
 
