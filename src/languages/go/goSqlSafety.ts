@@ -478,12 +478,12 @@ function nestedReceiverFieldValueFree(n: GoSyntaxNode, pending: Set<string> | un
   const inner = n.childForFieldName('operand');
   const field = n.childForFieldName('field')?.text;
   if (!pending || inner?.type !== 'selector_expression' || !field) return false;
-  const owner = receiverTypeOf(inner.childForFieldName('operand'));
+  const owner = ownerTypeOf(inner.childForFieldName('operand'));
   const stored = inner.childForFieldName('field')?.text;
-  if (!owner || !stored) return false;
+  if (!owner || !stored || fieldWrites(sourceFile(n)).has(goOpaqueWritesToken(owner))) return false;
   pending.add(goNestedFieldToken(owner, stored, field));
   const writes = fieldWrites(sourceFile(n)).get(goFieldToken(owner, stored)) ?? [];
-  return writes.every((w) => checkedSubfields(w, pending)?.has(field) ?? false);
+  return writes.every((w) => checkedSubfields(w, pending, field)?.has(field) ?? false);
 }
 
 /** The token a nested receiver field stands for: `Repo.opts.Schema=`. */
@@ -501,20 +501,37 @@ export function goNestedWritesKey(owner: string, stored: string): string {
  * write of `opts`, each `X` such that `opts.X` is checked before it. Null when
  * the value is not a name or field path (nothing can be said of its fields).
  */
-function checkedSubfields(write: GoSyntaxNode, pending: Set<string> | undefined): Set<string> | null {
+function checkedSubfields(write: GoSyntaxNode, pending: Set<string> | undefined, only?: string): Set<string> | null {
   const base = fieldPath(write);
   const fn = enclosingFunction(write);
   if (!base || !fn) return null;
-  const candidates = new Set<string>();
-  const visit = (x: GoSyntaxNode): void => {
-    if (x.type === 'selector_expression') {
-      const p = fieldPath(x);
-      const rest = p?.startsWith(`${base}.`) ? p.slice(base.length + 1) : null;
-      if (rest && !rest.includes('.')) candidates.add(rest);
-    }
-    for (const c of x.namedChildren) visit(c);
+  const candidates = new Set<string>(only ? [only] : []);
+  // The sub-fields the function reads, and those a validator of this file it
+  // passes the value to reads of its parameter (`validate(t)` checking `t.Key`).
+  const collect = (root: GoSyntaxNode, name: string): void => {
+    const visit = (x: GoSyntaxNode): void => {
+      if (x.type === 'selector_expression') {
+        const p = fieldPath(x);
+        const rest = p?.startsWith(`${name}.`) ? p.slice(name.length + 1) : null;
+        if (rest && !rest.includes('.')) candidates.add(rest);
+      }
+      for (const c of x.namedChildren) visit(c);
+    };
+    visit(root);
   };
-  visit(fn);
+  if (!only) {
+    collect(fn, base);
+    const visitCalls = (x: GoSyntaxNode): void => {
+      const callee = x.type === 'call_expression' ? x.childForFieldName('function') : null;
+      const index = callee?.type === 'identifier' ? callArguments(x).findIndex((a) => fieldPath(a) === base) : -1;
+      const decl = index >= 0 ? declarationsNamed(sourceFile(x), callee!.text, false)[0] : undefined;
+      const param = decl?.childForFieldName('parameters')?.namedChildren
+        .flatMap((p) => p.namedChildren.filter((c) => c.type === 'identifier'))[index];
+      if (decl && param) collect(decl, param.text);
+      for (const c of x.namedChildren) visitCalls(c);
+    };
+    visitCalls(fn);
+  }
   return new Set([...candidates].filter((x) => checkedAgainstIdentifierPattern(write, { ...GUARD_NAMES, pending }, `${base}.${x}`)));
 }
 
@@ -530,7 +547,7 @@ function goNestedFieldVerdicts(root: GoSyntaxNode): Map<string, Array<readonly s
   const out = new Map<string, Array<readonly string[] | null>>();
   const id = `@${fileId(root)}`;
   for (const [token, values] of fieldWrites(root)) {
-    const m = /^([^.*]+)\.([^.]+)=$/.exec(token);
+    const m = /^([^.*]+)\.([^.#]+)=$/.exec(token);
     if (!m) continue;
     const pending = new Set<string>();
     const sets = values.map((v) => checkedSubfields(v, pending));
@@ -589,16 +606,37 @@ function literalValueFree(n: GoSyntaxNode, recur: (x: GoSyntaxNode) => boolean):
  */
 function selectorValueFree(n: GoSyntaxNode, scope: ValueFreeScope, pending: Set<string>): boolean {
   const operand = n.childForFieldName('operand');
-  const owner = receiverTypeOf(operand);
   const field = n.childForFieldName('field')?.text;
   if (!field) return false;
-  if (owner) {
-    pending.add(goFieldToken(owner, field));
-    return fieldWritesValueFree(sourceFile(n), owner, field, scope) !== false;
+  const receiver = receiverTypeOf(operand);
+  if (receiver) {
+    pending.add(goFieldToken(receiver, field));
+    return fieldWritesValueFree(sourceFile(n), receiver, field, scope) !== false;
   }
-  if (operand?.type !== 'identifier' || !valueFree(operand, scope)) return false;
-  pending.add(goAnyFieldToken(field));
-  return anyFieldWritesValueFree(sourceFile(n), field, scope);
+  // Two readings, either enough: the operand's own values (a parameter traced
+  // to its callers), or — for a typed parameter — every write of its type's
+  // field. When both hold here, the package decides which settles.
+  const routes: string[][] = [];
+  if (operand?.type === 'identifier') {
+    const tried = new Set<string>([goAnyFieldToken(field)]);
+    const inner: ValueFreeScope = { ...scope, seen: new Set(scope.seen), pending: tried };
+    if (valueFree(operand, inner) && anyFieldWritesValueFree(sourceFile(n), field, inner)) routes.push([...tried]);
+  }
+  const owner = ownerTypeOf(operand);
+  if (owner) {
+    const tried = new Set<string>([goFieldToken(owner, field)]);
+    if (fieldWritesValueFree(sourceFile(n), owner, field, { ...scope, seen: new Set(scope.seen), pending: tried }) !== false) routes.push([...tried]);
+  }
+  if (routes.length === 0) return false;
+  if (routes.length === 1) for (const t of routes[0]) pending.add(t);
+  else pending.add(goEitherToken(routes));
+  return true;
+}
+
+/** A name that settles when every name of any one of `routes` does:
+ *  `either:[["a","b"],["c"]]`. */
+export function goEitherToken(routes: readonly (readonly string[])[]): string {
+  return `either:${JSON.stringify(routes.map((r) => [...r].sort()))}`;
 }
 
 /** The token for every write of a field name under any owner: `?.name=`. */
@@ -636,6 +674,76 @@ function receiverTypeOf(operand: GoSyntaxNode | null): string | null {
   return null;
 }
 
+/**
+ * The named struct type whose fields `operand.f` reads: a method's receiver,
+ * or a parameter of the nearest enclosing function declared `p T` / `p *T`
+ * and never redeclared in its body. Every value of `T` is built by a write
+ * the package can see (a keyed literal, a field assignment) unless a pointer
+ * to one escapes into a call (see {@link fieldWrites}).
+ */
+function ownerTypeOf(operand: GoSyntaxNode | null): string | null {
+  const receiver = receiverTypeOf(operand);
+  if (receiver || operand?.type !== 'identifier') return receiver;
+  const fn = enclosingFunction(operand);
+  const decl = fn?.childForFieldName('parameters')?.namedChildren.find((p) =>
+    p.type === 'parameter_declaration' && p.namedChildren.some((c) => c.type === 'identifier' && c.text === operand.text));
+  if (!fn || !decl || scopeIndex(fn, false).get(operand.text)?.declared) return null;
+  return namedType(decl.childForFieldName('type'));
+}
+
+/** The token for writes of a type's values this reader cannot see (a
+ *  positional literal, a pointer handed to a call): `T.#=`. */
+export function goOpaqueWritesToken(owner: string): string {
+  return `${owner}.#=`;
+}
+
+/**
+ * `T` when `arg` hands a call a pointer to a value of `T`: `&x` or `p` where
+ * `x` is declared `T` and `p` `*T` (a parameter, `var x T`, `x := T{…}`,
+ * `x := &T{…}`). The callee — a decoder, a scanner — can write any field.
+ */
+function escapingPointerType(arg: GoSyntaxNode): string | null {
+  const a = unparen(arg);
+  const addressed = a.type === 'unary_expression' && a.childForFieldName('operator')?.text === '&';
+  const target = addressed ? unparen(a.childForFieldName('operand') ?? a) : a;
+  if (target.type !== 'identifier') return null;
+  const declared = declaredTypeOf(target);
+  return declared && (addressed || declared.pointer) ? declared.name : null;
+}
+
+/** A local name's declared named type, with whether it is a pointer to it. */
+function declaredTypeOf(id: GoSyntaxNode): { name: string; pointer: boolean } | null {
+  const of = (type: GoSyntaxNode | null): { name: string; pointer: boolean } | null => {
+    const name = namedType(type);
+    return name ? { name, pointer: type?.type === 'pointer_type' } : null;
+  };
+  for (let fn = enclosingFunction(id); fn; fn = enclosingFunction(fn)) {
+    const params = [...(fn.childForFieldName('parameters')?.namedChildren ?? []), ...(fn.childForFieldName('receiver')?.namedChildren ?? [])];
+    const param = params.find((p) => p.namedChildren.some((c) => c.type === 'identifier' && c.text === id.text));
+    if (param) return of(param.childForFieldName('type'));
+    let found: { name: string; pointer: boolean } | null = null;
+    const visit = (n: GoSyntaxNode): void => {
+      if (found) return;
+      if (n.type === 'var_spec' && n.namedChildren.some((c) => c.type === 'identifier' && c.text === id.text)) {
+        found = of(n.childForFieldName('type'));
+      } else if (n.type === 'short_var_declaration') {
+        const left = n.childForFieldName('left')?.namedChildren ?? [];
+        const right = n.childForFieldName('right')?.namedChildren ?? [];
+        const i = left.findIndex((l) => l.text === id.text);
+        const v = i >= 0 && right.length === left.length ? unparen(right[i]) : null;
+        const addressed = v?.type === 'unary_expression' && v.childForFieldName('operator')?.text === '&';
+        const lit = addressed ? unparen(v!.childForFieldName('operand') ?? v!) : v;
+        const name = lit?.type === 'composite_literal' ? namedType(lit.childForFieldName('type')) : null;
+        if (name) found = { name, pointer: addressed };
+      }
+      for (const c of n.namedChildren) visit(c);
+    };
+    visit(fn);
+    if (found) return found;
+  }
+  return null;
+}
+
 /** `T`, `*T` or `T[…]` → `T`; anything else null. */
 function namedType(type: GoSyntaxNode | null): string | null {
   let t = type;
@@ -669,8 +777,21 @@ function fieldWrites(file: GoSyntaxNode): Map<string, GoSyntaxNode[]> {
     else out.set(token, [value]);
   };
   const visit = (n: GoSyntaxNode): void => {
+    if (n.type === 'call_expression') {
+      for (const a of callArguments(n)) {
+        const escaped = escapingPointerType(a);
+        if (escaped) add(goOpaqueWritesToken(escaped), a);
+        // `&x.f` handed to a call (`rows.Scan(&x.f)`): a write of f it cannot see.
+        const u = unparen(a);
+        const target = u.type === 'unary_expression' && u.childForFieldName('operator')?.text === '&' ? unparen(u.childForFieldName('operand') ?? u) : null;
+        const field = target?.type === 'selector_expression' ? target.childForFieldName('field')?.text : undefined;
+        if (field) add(goFieldToken(ownerTypeOf(target!.childForFieldName('operand')) ?? '*', field), a);
+      }
+    }
     if (n.type === 'composite_literal') {
       const owner = namedType(n.childForFieldName('type'));
+      const elements = n.childForFieldName('body')?.namedChildren.filter((el) => el.type !== 'comment') ?? [];
+      if (owner && elements.some((el) => el.type !== 'keyed_element')) add(goOpaqueWritesToken(owner), n);
       for (const el of owner ? n.childForFieldName('body')?.namedChildren ?? [] : []) {
         if (el.type !== 'keyed_element' || el.namedChildren.length < 2) continue;
         const key = el.namedChildren[0].namedChildren[0] ?? el.namedChildren[0];
@@ -685,7 +806,7 @@ function fieldWrites(file: GoSyntaxNode): Map<string, GoSyntaxNode[]> {
         if (t.type !== 'selector_expression') continue;
         const field = t.childForFieldName('field')?.text;
         if (!field) continue;
-        const owner = receiverTypeOf(t.childForFieldName('operand')) ?? '*';
+        const owner = ownerTypeOf(t.childForFieldName('operand')) ?? '*';
         // `a.x, a.y = f()` holds call results this reader does not pair: unknown.
         add(goFieldToken(owner, field), right.length === left.length ? right[i] : target);
       }
@@ -703,6 +824,7 @@ function fieldWritesValueFree(file: GoSyntaxNode, owner: string, field: string, 
   const key = `${goFieldToken(owner, field)}@${file.startIndex}`;
   if (scope.seen.has(key)) return true;
   scope.seen.add(key);
+  if (fieldWrites(file).has(goOpaqueWritesToken(owner))) return false;
   const writes = [...(fieldWrites(file).get(goFieldToken(owner, field)) ?? []), ...(fieldWrites(file).get(goFieldToken('*', field)) ?? [])];
   if (writes.length === 0) return null;
   return writes.every((w) => w.type !== 'selector_expression' && valueFree(w, scope));
@@ -908,6 +1030,10 @@ export function goDeclarationResults(root: GoSyntaxNode): Map<string, Array<read
   for (const [key, verdicts] of goNestedFieldVerdicts(root)) out.set(key, verdicts);
   // A field's writes: one verdict, keyed by its token (`Store.stage=`).
   for (const [token, values] of fieldWrites(root)) {
+    if (token.endsWith('.#=')) {
+      out.set(token, [null]);
+      continue;
+    }
     const pending = new Set<string>();
     const scope: ValueFreeScope = { seen: new Set(), sqlQuoting: true, pending };
     const free = values.every((v) => v.type !== 'selector_expression' && valueFree(v, scope));

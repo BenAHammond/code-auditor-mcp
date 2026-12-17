@@ -58,9 +58,23 @@ export function checkedAgainstIdentifierPattern(use: GoSyntaxNode, ctx: GuardCon
   const body = fn?.childForFieldName('body');
   if (!fn || !body || !path) return false;
   const prefixes = path.split('.').map((_, i, parts) => parts.slice(0, i + 1).join('.'));
-  return guardsOf(statementsOf(body), path).some((guard) =>
+  return enclosingBlocks(use, body).flatMap((block) => guardsOf(statementsOf(block), path)).some((guard) =>
     guard.type === 'if_statement' && guard.startIndex + guard.text.length <= use.startIndex &&
     !prefixes.some((p) => assignedIn(body, p, guard.startIndex + guard.text.length)) && rejectsUnmatched(guard, path, ctx));
+}
+
+/**
+ * The blocks a use sits in, innermost first, up to and including a function
+ * body: a guard in any of them that ends before the use runs before it (a
+ * check at the top of a loop body guards the rest of that iteration).
+ */
+function enclosingBlocks(use: GoSyntaxNode, body: GoSyntaxNode): GoSyntaxNode[] {
+  const out: GoSyntaxNode[] = [];
+  for (let n = use.parent; n; n = n.parent) {
+    if (n.type === 'block') out.push(n);
+    if (n.startIndex === body.startIndex && n.type === body.type) break;
+  }
+  return out;
 }
 
 /**
@@ -132,7 +146,7 @@ function rejectsUnmatched(guard: GoSyntaxNode, name: string, ctx: GuardContext):
   const last = statementsOf(guard.childForFieldName('consequence')).at(-1);
   if (!condition || !last || !(last.type === 'return_statement' || isPanic(last))) return false;
   const terms = disjuncts(condition);
-  return terms.some((t) => isNegatedIdentifierMatch(t, name, ctx)) ||
+  return terms.some((t) => rejectsUnlessIdentifier(t, name, ctx)) ||
     terms.some((t) => isFailedValidation(guard, t, name, ctx));
 }
 
@@ -153,7 +167,11 @@ function disjuncts(node: GoSyntaxNode): GoSyntaxNode[] {
 /** `!re.MatchString(name)`, where `re` compiles an identifier-only pattern. */
 function isNegatedIdentifierMatch(term: GoSyntaxNode, name: string, ctx: GuardContext): boolean {
   if (term.type !== 'unary_expression' || term.childForFieldName('operator')?.text !== '!') return false;
-  const call = unparen(term.childForFieldName('operand') ?? term);
+  return isIdentifierMatch(unparen(term.childForFieldName('operand') ?? term), name, ctx);
+}
+
+/** `re.MatchString(name)`, where `re` compiles an identifier-only pattern. */
+function isIdentifierMatch(call: GoSyntaxNode, name: string, ctx: GuardContext): boolean {
   if (call.type !== 'call_expression') return false;
   const fn = call.childForFieldName('function');
   if (fn?.type !== 'selector_expression' || fn.childForFieldName('field')?.text !== 'MatchString') return false;
@@ -243,12 +261,22 @@ function errorSource(guard: GoSyntaxNode, err: string): GoSyntaxNode | null {
 function validatesName(call: GoSyntaxNode, name: string, ctx: GuardContext): boolean {
   const fn = call.childForFieldName('function');
   if (fn?.type !== 'identifier') return false;
-  const index = callArguments(call).findIndex((a) => fieldPath(a) === name);
+  // The argument is the checked value itself, or a struct holding it
+  // (`validate(t)` checks `t.Name` when the validator checks its `.Name`).
+  let rest = '';
+  const index = callArguments(call).findIndex((a) => {
+    const path = fieldPath(a);
+    if (path === name) return true;
+    if (!path || !name.startsWith(`${path}.`)) return false;
+    rest = name.slice(path.length);
+    return true;
+  });
   if (index < 0) return false;
   const decl = sourceFile(call).namedChildren.find((d) =>
     d.type === 'function_declaration' && d.childForFieldName('name')?.text === fn.text);
-  if (decl) return validatesArgument(decl, index, ctx);
-  if (!ctx.pending) return false;
+  if (decl) return validatesArgument(decl, index, ctx, rest);
+  // A sibling-file validator's verdict is per argument, not per field.
+  if (!ctx.pending || rest) return false;
   ctx.pending.add(validatorToken(fn.text, index));
   return true;
 }
@@ -309,7 +337,61 @@ function rejectsWithError(guard: GoSyntaxNode, name: string, ctx: GuardContext):
   const last = statementsOf(guard.childForFieldName('consequence')).at(-1);
   const condition = guard.childForFieldName('condition');
   if (!last || !condition || !(isPanic(last) || (last.type === 'return_statement' && returnsFailure(last)))) return false;
-  return disjuncts(condition).some((t) => isNegatedIdentifierMatch(t, name, ctx));
+  return disjuncts(condition).some((t) => rejectsUnlessIdentifier(t, name, ctx));
+}
+
+/**
+ * Is a condition term true whenever `name` is not identifier text? A negated
+ * identifier-only match (`!re.MatchString(name)`, or a boolean helper of this
+ * file that returns one: `!safeIdent(name)`), or an allowlist of identifier
+ * literals (`name != "A" && name != "B"`).
+ */
+function rejectsUnlessIdentifier(term: GoSyntaxNode, name: string, ctx: GuardContext): boolean {
+  return isNegatedIdentifierMatch(term, name, ctx) || isNegatedPredicate(term, name, ctx) || isAllowlist(term, name);
+}
+
+/** `name != "A" && name != "B"` (one or more), every literal identifier text. */
+function isAllowlist(term: GoSyntaxNode, name: string): boolean {
+  const n = unparen(term);
+  if (n.type !== 'binary_expression') return false;
+  const op = n.childForFieldName('operator')?.text;
+  const left = n.childForFieldName('left');
+  const right = n.childForFieldName('right');
+  if (!left || !right) return false;
+  if (op === '&&') return isAllowlist(left, name) && isAllowlist(right, name);
+  if (op !== '!=') return false;
+  const [tested, literal] = isGoStringLiteral(unparen(right)) ? [left, unparen(right)] : [right, unparen(left)];
+  return fieldPath(tested) === name && isGoStringLiteral(literal) && /^[A-Za-z_][A-Za-z0-9_]*$/.test(literalText(literal));
+}
+
+/**
+ * `!check(name)`, where `check` is a function of this file whose body is one
+ * `return` of a conjunction holding an identifier-only match of the parameter
+ * (`return re.MatchString(s)`, `return s != "" && re.MatchString(s)`).
+ */
+function isNegatedPredicate(term: GoSyntaxNode, name: string, ctx: GuardContext): boolean {
+  if (term.type !== 'unary_expression' || term.childForFieldName('operator')?.text !== '!') return false;
+  const call = unparen(term.childForFieldName('operand') ?? term);
+  const fn = call.type === 'call_expression' ? call.childForFieldName('function') : null;
+  if (fn?.type !== 'identifier') return false;
+  const index = callArguments(call).findIndex((a) => fieldPath(a) === name);
+  if (index < 0) return false;
+  const decl = sourceFile(call).namedChildren.find((d) =>
+    d.type === 'function_declaration' && d.childForFieldName('name')?.text === fn.text);
+  const param = decl ? parameterSlots(decl)[index] : undefined;
+  const body = statementsOf(decl?.childForFieldName('body') ?? null);
+  if (!param?.name || param.variadic || body.length !== 1 || body[0].type !== 'return_statement') return false;
+  if (assignedIn(decl!.childForFieldName('body')!, param.name)) return false;
+  const returned = body[0].namedChildren[0];
+  const value = returned?.type === 'expression_list' ? (returned.namedChildren.length === 1 ? returned.namedChildren[0] : null) : returned;
+  if (!value) return false;
+  const conjuncts = (x: GoSyntaxNode): GoSyntaxNode[] => {
+    const u = unparen(x);
+    return u.type === 'binary_expression' && u.childForFieldName('operator')?.text === '&&'
+      ? [...conjuncts(u.childForFieldName('left')!), ...conjuncts(u.childForFieldName('right')!)] : [u];
+  };
+  // `!(a && match)` is `!a || !match`: true whenever the match fails.
+  return conjuncts(value).some((c) => isIdentifierMatch(c, param.name!, ctx));
 }
 
 /** In a statement list, is `name` checked by {@link rejectsWithError} before
@@ -342,13 +424,14 @@ function rangeValueOver(statement: GoSyntaxNode, over: string): string | null {
  * @param ctx Name resolution for the pattern.
  * @returns True when the function is a validator of that argument.
  */
-function validatesArgument(decl: GoSyntaxNode, index: number, ctx: GuardContext): boolean {
+function validatesArgument(decl: GoSyntaxNode, index: number, ctx: GuardContext, rest = ''): boolean {
   const slots = parameterSlots(decl);
   const slot = slots[Math.min(index, slots.length - 1)];
   const body = decl.childForFieldName('body');
   if (!slot?.name || (index >= slots.length && !slot.variadic) || !body || !returnsErrorLast(decl) || assignedIn(body, slot.name)) return false;
   const top = statementsOf(body);
-  if (!slot.variadic) return checkedFirst(top, slot.name, ctx);
+  if (!slot.variadic) return checkedFirst(top, `${slot.name}${rest}`, ctx);
+  if (rest) return false;
   const loop = top.findIndex((s) => rangeValueOver(s, slot.name!) !== null);
   if (loop < 0 || top.slice(0, loop).some(mayPassUnchecked)) return false;
   const value = rangeValueOver(top[loop], slot.name)!;

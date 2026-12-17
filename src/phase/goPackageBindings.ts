@@ -67,8 +67,9 @@ export function goPackageSurfaceByDir(facts: readonly GoPackageBindingFact[]): M
  * package-level variable (`tables`) every write of which, in any file, is
  * such a value, a package-level regexp (`re:ident=`) every file compiles from
  * an identifier-only literal, or a nested receiver field (`Repo.opts.Schema=`)
- * every file that writes `Repo.opts` checks at each write (an empty list never
- * settles anything).
+ * every file that writes `Repo.opts` checks at each write, or a choice of
+ * such readings (`either:[…]`, see goEitherToken) one of which settles (an
+ * empty list never settles anything).
  *
  * @param file - The file of the SQL site.
  * @param names - The sibling-file names the site is safe given.
@@ -88,6 +89,17 @@ export function settledBySiblingConstants(
     if (surface.constants.has(name)) return true;
     if (settling.has(name)) return true; // a recursive dependency adds no new value
     settling.add(name);
+    if (name.startsWith('either:')) {
+      // Alternative readings of one value (see goEitherToken): any one settling.
+      // A route that fails leaves no name marked as settling for the next.
+      const routes = JSON.parse(name.slice('either:'.length)) as string[][];
+      return routes.some((route) => {
+        const before = new Set(settling);
+        if (route.every(settled)) return true;
+        for (const n of [...settling]) if (!before.has(n)) settling.delete(n);
+        return false;
+      });
+    }
     const call = /^(.+)\(\)~(\d+)@([\d,]*)$/.exec(name);
     if (call) {
       // A sibling-file function's result at one call: value-free when every
@@ -111,7 +123,7 @@ export function settledBySiblingConstants(
       // `Repo.opts.Schema=`: every file that writes Repo.opts checks .Schema
       // at each write (see goNestedFieldVerdicts). A write whose owner type is
       // unknown (`*.opts=`) could be any type's, so it is not settled.
-      if (surface.results.has(`*.${nested[2]}=`)) return false;
+      if (surface.results.has(`*.${nested[2]}=`) || surface.results.has(`${nested[1]}.#=`)) return false;
       const deps = surface.results.get(`${nested[1]}.${nested[2]}.{}=`)?.[0];
       if (!deps) return false;
       const files = deps.filter((d) => /^@[0-9a-f]+$/.test(d));
@@ -130,6 +142,8 @@ export function settledBySiblingConstants(
     if (field) {
       // A field: its writes in every file of the package, including those
       // whose owner type is unknown (`*.field=`), are value-free.
+      // A value of the type written out of sight (`T.#=`) could hold anything.
+      if (surface.results.has(`${field[1]}.#=`)) return false;
       const writes = [surface.results.get(name)?.[0], surface.results.get(`*.${field[2]}=`)?.[0]];
       return writes[0] !== undefined && writes.every((w) => w !== null && (w ?? []).every(settled));
     }

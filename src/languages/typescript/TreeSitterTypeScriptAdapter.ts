@@ -16,6 +16,7 @@
 
 import type { Node as TreeSitterNode } from 'web-tree-sitter';
 import { constOfLoopSource, contentWrites, fieldReadOperand, objectValuesSafe } from './tsLiteralTables.js';
+import { fileFunction, memberCheckedByValidator, validatesArgument } from './tsValidators.js';
 import { parseWithRecovery } from '../tree-sitter/parser.js';
 import { toASTNode, toSourceLocation } from '../tree-sitter/converter.js';
 import { getRawNode } from '../tree-sitter/rawNode.js';
@@ -1969,6 +1970,10 @@ class TsConstantResolution extends TsDynamicStringConstruction {
       const first = argsNode?.namedChildren[0] ?? null;
       if (!first) return;
       if (raw.startIndex >= idRaw.startIndex) return;
+      // A guard this file declares is read, not trusted by its name; only an
+      // imported one, whose body is out of sight, is taken at its word.
+      const local = fn.type === 'identifier' ? fileFunction(raw, fn.text) : null;
+      if (local && !validatesArgument(local, 0)) return;
       if (firstArgMatches(first)) guardLine = node.location.start.line;
     });
     return guardLine;
@@ -2202,6 +2207,8 @@ interface SafetyContext {
   seen: Set<number>;
   seenFns: Set<string>;
   paramMap: Map<string, ASTNode | null>;
+  /** Judging an object whose field is read: a guard call on it does not count. */
+  wholeValueOnly?: boolean;
 }
 
 /** Scope-resolution inputs shared by the constant-tracing helpers: the local
@@ -2324,7 +2331,8 @@ class TsSafetyAnalysis extends TsConstantResolution {
         // `t.name` on a safe value (an element of a list of literals); a class
         // field (`this.X`) that a whitelist guard has validated before this
         // use; anything else stays conservatively flagged.
-        return this.isSafeMemberOfSafeValue(raw, ctx) || this.isGuardValidatedMember(node, ctx.ast) || isFieldOnlyWrittenSafe(raw, {
+        return this.isSafeMemberOfSafeValue(raw, ctx) || this.isGuardValidatedMember(node, ctx.ast)
+          || memberCheckedByValidator(raw) || isFieldOnlyWrittenSafe(raw, {
           isSafe: (value) => this.isSafeExpression(this.wrapRaw(value), { ...ctx, paramMap: new Map() }),
           checks: (statement, name) => statement.type === 'if_statement' && this.isRegexWhitelistThrow(statement, name),
         });
@@ -2393,10 +2401,7 @@ class TsSafetyAnalysis extends TsConstantResolution {
     if (this.isDeclarationValueSafe(node, ctx)) {
       return true;
     }
-    if (this.isGuardValidatedParameter(node, ctx.ast)) {
-      return true;
-    }
-    if (this.isGuardValidatedLocal(node, ctx.ast)) {
+    if (!ctx.wholeValueOnly && (this.isGuardValidatedParameter(node, ctx.ast) || this.isGuardValidatedLocal(node, ctx.ast))) {
       return true;
     }
     if (this.isSafeLoopElement(node, ctx)) {
@@ -2416,8 +2421,11 @@ class TsSafetyAnalysis extends TsConstantResolution {
 
   private isSafeMemberOfSafeValue(raw: TreeSitterNode, ctx: SafetyContext): boolean {
     const object = fieldReadOperand(raw);
-    return object !== null && this.isSafeExpression(this.wrapRaw(object), ctx);
+    // A guard on the object checks the object, not each field: `validate(t)`
+    // vouches for `t.name` only when it checks `.name` (memberCheckedByValidator).
+    return object !== null && this.isSafeExpression(this.wrapRaw(object), { ...ctx, wholeValueOnly: true });
   }
+
 
   private isSafeLoopElement(node: ASTNode, ctx: SafetyContext): boolean {
     const raw = getRawNode(node);
