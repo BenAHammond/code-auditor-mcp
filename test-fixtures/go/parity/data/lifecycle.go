@@ -118,13 +118,26 @@ func (r *Repo) ProjectTally(orgID string) *sql.Row {
 	return r.db.QueryRow("SELECT n FROM project_tallies WHERE org_id = $1", orgID) // want-not: cross-domain/read-never-written
 }
 
-// LogGizmo writes gizmo_log through a Postgres cast.
+// LogGizmo writes gizmo_log through a Postgres cast, into a column named by
+// a non-reserved keyword (`at`).
 func (r *Repo) LogGizmo(orgID string, id int64, loggedAt string) error {
-	_, err := r.db.Exec(`INSERT INTO gizmo_log (org_id, gizmo_id, logged_at) VALUES ($1, $2, $3::timestamptz)`, orgID, id, loggedAt)
+	_, err := r.db.Exec(`INSERT INTO gizmo_log (org_id, gizmo_id, at) VALUES ($1, $2, $3::timestamptz)`, orgID, id, loggedAt)
 	return err
 }
 
 // GizmoLog reads what LogGizmo writes.
 func (r *Repo) GizmoLog(orgID string) (*sql.Rows, error) {
-	return r.db.Query("SELECT gizmo_id, logged_at FROM gizmo_log WHERE org_id = $1", orgID) // want-not: cross-domain/read-never-written
+	return r.db.Query("SELECT gizmo_id, at FROM gizmo_log WHERE org_id = $1", orgID) // want-not: cross-domain/read-never-written
+}
+
+// GizmoCount reads gizmo_log, which only a migration with an `at` column
+// declares.
+func (r *Repo) GizmoCount(orgID string) *sql.Row {
+	return r.db.QueryRow("SELECT count(*) FROM gizmo_log WHERE org_id = $1", orgID) // want-not: unknown-table
+}
+
+// MarkGizmo writes gizmo_marks through an `at` column; nothing reads it.
+func (r *Repo) MarkGizmo(orgID string, id int64, at string) error {
+	_, err := r.db.Exec(`INSERT INTO gizmo_marks (org_id, gizmo_id, at) VALUES ($1, $2, $3)`, orgID, id, at) // want: cross-domain/written-never-read
+	return err
 }

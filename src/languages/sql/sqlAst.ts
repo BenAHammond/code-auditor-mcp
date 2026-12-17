@@ -22,6 +22,7 @@
  * `node-sql-parser` is a CommonJS module; the default import is required in ESM.
  */
 import pkg, { type AST } from 'node-sql-parser';
+import { quoteKeywordIdentifiers } from './keywordIdentifiers.js';
 import type { Dialect } from '../../mcp-tools/discoveryQueries.js';
 
 const { Parser } = pkg;
@@ -1123,7 +1124,9 @@ function astifyWithRetry(text: string, dialect: Dialect): AstifyResult {
     return parser.astify(text, { database: dialect });
   } catch (error) {
     const stripped = stripCollateClauses(text);
-    const rewrite = dialect === 'sqlite' ? rewriteMatchOperator : (t: string) => t;
+    const rewrite = dialect === 'sqlite' ? rewriteMatchOperator
+      : dialect === 'postgresql' ? quoteKeywordIdentifiers
+        : (t: string) => t;
     const candidates = [stripped, rewrite(text), rewrite(stripped)].filter(
       (c, i, all) => c !== text && all.indexOf(c) === i,
     );
@@ -1179,7 +1182,9 @@ function parseSingleStatement(text: string, dialect: Dialect): SqlParseResult {
  * recognized as SQL with no facts; (d) a statement the grammar rejects is
  * retried once with its `COLLATE <name>` clauses removed (see
  * {@link stripCollateClauses}) and, under sqlite, its FTS `MATCH` operators
- * read as `LIKE` (see {@link rewriteMatchOperator}), alone and together, keeping
+ * read as `LIKE` (see {@link rewriteMatchOperator}) or, under postgresql, its
+ * non-reserved keywords standing as identifiers quoted (`SELECT id, at FROM t`;
+ * see {@link quoteKeywordIdentifiers}), alone and together, keeping
  * the original error if every retry fails.
  * Anything still failing after those is a genuine `cannot-fire` (e.g. a Postgres
  * `::` cast).
