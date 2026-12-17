@@ -2674,6 +2674,7 @@ function startsWord(text: string, index: number): boolean {
 function beginsStatement(keyword: string, text: string, start: number, end: number): boolean {
   const shape = STATEMENT_SHAPE[keyword];
   if (!shape) return true;
+  if (keyword === 'SELECT' && NESTED_SELECT_BEFORE.test(text.slice(Math.max(0, start - 40), start))) return false;
   const rest = statementWindow(text, start, end);
   if (shape.test(rest)) return true;
   if (keyword !== 'SELECT') return false;
@@ -2685,6 +2686,13 @@ function beginsStatement(keyword: string, text: string, start: number, end: numb
   for (let i = 0; i < rest.length && cuts.length < 4; i++) if (QUOTES.has(rest[i])) cuts.push(i);
   return cuts.some((cut) => parseSql(`${word} ${rest.slice(0, cut)}`.trim(), DEFAULT_SQL_DIALECT).ok);
 }
+
+/**
+ * What precedes a SELECT that belongs to an enclosing statement: a
+ * parenthesized subquery or CTE body (`AS (SELECT …`, `FROM (SELECT 1)`) or a
+ * set operation's next arm (`UNION ALL SELECT`). One statement is one query.
+ */
+const NESTED_SELECT_BEFORE = /(?:\(|\b(?:UNION|INTERSECT|EXCEPT|ALL|DISTINCT))\s*$/i;
 
 /**
  * What must follow a keyword for it to begin a statement. A bare keyword is
@@ -2706,7 +2714,8 @@ const QUOTES = new Set(["'", '"', '`']);
  * statement runs to that quote's next occurrence, so a quoted identifier of
  * another kind (`SELECT "id" FROM t` in a template) stays inside; an escaped
  * character never ends it. Otherwise (the keyword is mid-literal, as in
- * `UNION (select \`name\` from …`) it stops at markup, a brace or a semicolon.
+ * `; select \`name\` from …`) it stops at markup (`<`), a brace or a
+ * semicolon, never at `>`, which SQL compares with.
  */
 function statementWindow(text: string, start: number, end: number): string {
   let i = start - 1;
@@ -2722,7 +2731,7 @@ function statementWindow(text: string, start: number, end: number): string {
       j = close === -1 ? limit : close + 1;
       continue;
     }
-    if (opener ? c === opener : c === '<' || c === '>' || c === '{' || c === '}' || c === ';') break;
+    if (opener ? c === opener : c === '<' || c === '{' || c === '}' || c === ';') break;
     j++;
   }
   return text.slice(end, Math.min(j, limit));
