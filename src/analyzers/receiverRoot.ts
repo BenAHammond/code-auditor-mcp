@@ -119,6 +119,9 @@ export interface Binding {
   /** How an import was written (kind === 'import'): default / named / namespace.
    *  Absent on older/foreign bindings, read as `named` by the classifier. */
   importKind?: ImportKind;
+  /** The name the module exports, when a named import renames it
+   *  (`import { a as b }` → `a`). Absent when the local name is the export. */
+  importedName?: string;
   /** Type-annotation text (variable / parameter / field / function return). */
   typeText?: string;
   /** For a name destructured from a typed parameter (`{ form }: Props`), the
@@ -329,7 +332,8 @@ function collectBindings(
       const name = spec.alias ?? spec.name;
       if (!name || name === '*') continue;
       const importKind: ImportKind = spec.isDefault ? 'default' : spec.isNamespace ? 'namespace' : 'named';
-      out.push({ name, binding: { kind: 'import', source: imp.source, importKind, scope: 0 } });
+      const importedName = importKind === 'named' && spec.alias && spec.alias !== spec.name ? spec.name : undefined;
+      out.push({ name, binding: { kind: 'import', source: imp.source, importKind, ...(importedName ? { importedName } : {}), scope: 0 } });
     }
   }
 

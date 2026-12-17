@@ -415,8 +415,20 @@ export interface FileRootEnv {
 interface NonDbProof {
   /** The run's specifier resolver, or null when there is no project root. */
   readonly resolve: RunSpecifierResolver | null;
-  /** The files this run analyzed (their provenance is computed). */
-  readonly analyzedFiles: ReadonlySet<string>;
+  /** Each TS-family file this run analyzed, with the functions it declares.
+   *  Only a declared function can be judged by the wrapper provenance: an
+   *  exported value (`export const db = getDB()`) may be a handle the
+   *  provenance could not establish, so its absence there proves nothing. */
+  readonly analyzedFunctions: ReadonlyMap<string, ReadonlySet<string>>;
+}
+
+/** The analyzed TS-family files and the functions each declares. */
+function analyzedFunctionsOf(withinFacts: readonly WithinFileProvenanceFact[]): Map<string, ReadonlySet<string>> {
+  const out = new Map<string, ReadonlySet<string>>();
+  for (const fact of withinFacts) {
+    if (fact.format !== 'go') out.set(fact.file, new Set(fact.ts.localFunctions));
+  }
+  return out;
 }
 
 /**
@@ -457,10 +469,11 @@ export function provenDbActivity(
   };
   const uncreditedInRepoImport = (name: string): boolean => {
     if (dbProvenanced.has(name) || proof.resolve === null) return false;
-    const binding = bindings.get(name) as { kind?: string; source?: string } | undefined;
-    if (binding?.kind !== 'import' || !binding.source) return false;
+    const binding = bindings.get(name) as { kind?: string; source?: string; importKind?: string; importedName?: string } | undefined;
+    if (binding?.kind !== 'import' || !binding.source || (binding.importKind ?? 'named') !== 'named') return false;
     const target = proof.resolve(binding.source, file);
-    return target?.kind === 'in-repo' && proof.analyzedFiles.has(target.path);
+    if (target?.kind !== 'in-repo') return false;
+    return proof.analyzedFunctions.get(target.path)?.has(binding.importedName ?? name) === true;
   };
   const assignedFromUncredited = (name: string): boolean => {
     if (dbProvenanced.has(name)) return false;
@@ -548,7 +561,7 @@ export function classifyQuerySites(
   const activityByFile = new Map(activityFacts.map((f) => [f.file, f]));
 
   const out: QuerySiteFact[] = [];
-  const proof: NonDbProof = { resolve: makeSpecifierResolver(withinFacts, projectRoot, tsconfig, resolution.scoped), analyzedFiles: new Set(withinFacts.map((f) => f.file)) };
+  const proof: NonDbProof = { resolve: makeSpecifierResolver(withinFacts, projectRoot, tsconfig, resolution.scoped), analyzedFunctions: analyzedFunctionsOf(withinFacts) };
   for (const cand of candidates) {
     const isGo = cand.file.endsWith('.go');
     const { dbProvenanced, interfaceFields } = foldReceiverEnvironment({
@@ -828,7 +841,7 @@ export function classifySchemaUsage(
   const heritageResolver = makeHeritageResolver(projectRoot, declaredTypePackages) ?? undefined;
 
   const out: SchemaUsageFact[] = [];
-  const proof: NonDbProof = { resolve: resolver, analyzedFiles: new Set(withinFacts.map((f) => f.file)) };
+  const proof: NonDbProof = { resolve: resolver, analyzedFunctions: analyzedFunctionsOf(withinFacts) };
   for (const cand of candidates) {
     const isGo = cand.format === 'go';
     const { dbProvenanced, bindings, bindingsByScope, goEnv, interfaceFields } = foldReceiverEnvironment({
@@ -903,7 +916,7 @@ export function classifyUnresolvedQuerySites(
   const heritageResolver = makeHeritageResolver(projectRoot, declaredTypePackages) ?? undefined;
 
   const out: UnresolvedQuerySite[] = [];
-  const proof: NonDbProof = { resolve: resolver, analyzedFiles: new Set(withinFacts.map((f) => f.file)) };
+  const proof: NonDbProof = { resolve: resolver, analyzedFunctions: analyzedFunctionsOf(withinFacts) };
   for (const cand of candidates) {
     const isGo = cand.format === 'go';
     const { dbProvenanced, bindings, bindingsByScope, goEnv, interfaceFields } = foldReceiverEnvironment({
@@ -979,7 +992,7 @@ export function classifyUnparseableSql(
   const heritageResolver = makeHeritageResolver(projectRoot, declaredTypePackages) ?? undefined;
 
   const out: Array<UnparseableSql & { file: string }> = [];
-  const proof: NonDbProof = { resolve: resolver, analyzedFiles: new Set(withinFacts.map((f) => f.file)) };
+  const proof: NonDbProof = { resolve: resolver, analyzedFunctions: analyzedFunctionsOf(withinFacts) };
   for (const cand of candidates) {
     const isGo = cand.format === 'go';
     const { dbProvenanced, bindings, bindingsByScope, goEnv, interfaceFields } = foldReceiverEnvironment({

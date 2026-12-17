@@ -65,6 +65,7 @@ export function bindingToFact(name: string, b: Binding): TsBindingFact {
     kind: b.kind,
     ...(b.source !== undefined ? { source: b.source } : {}),
     ...(b.importKind !== undefined ? { importKind: b.importKind } : {}),
+    ...(b.importedName !== undefined ? { importedName: b.importedName } : {}),
     ...(b.typeText !== undefined ? { typeText: b.typeText } : {}),
     ...(b.typePath !== undefined ? { typePath: b.typePath } : {}),
     ...(b.value !== undefined ? { value: b.value } : {}),
