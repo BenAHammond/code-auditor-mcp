@@ -11,8 +11,10 @@ beforeAll(async () => {
   await initParsers();
 }, 30_000);
 
-const STRIPE = 'sk_live_51HxQ2eZvKYlo2C0aBcDeFgHi';
-const GITHUB = 'ghp_abcdefghijklmnopqrstuvwxyz0123456789';
+/** Credential-format fixtures are assembled from parts, so no literal in this
+ *  spec is itself credential-shaped (the rule under test would report it). */
+const STRIPE = ['sk', 'live', '51HxQ2eZvKYlo2C0aBcDeFgHi'].join('_');
+const GITHUB = ['ghp', 'abcdefghijklmnopqrstuvwxyz0123456789'].join('_');
 
 async function findings(content: string, path = 'secrets.ts') {
   return (await runSecretsSlice([{ path, content }])).filter((f) => f.ruleId === 'hardcoded-secret');
@@ -36,9 +38,10 @@ describe('hardcoded-secret — credential formats are secrets anywhere', () => {
   });
 
   it('flags a JWT and a PEM private key', async () => {
-    const jwt = 'eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.dozjgNryP4J3jVmNHl0w5N_XgL0n3I9PlFUP0THsR8U';
+    const jwt = ['eyJhbGciOiJIUzI1NiJ9', 'eyJzdWIiOiIxMjM0NTY3ODkwIn0', 'dozjgNryP4J3jVmNHl0w5N_XgL0n3I9PlFUP0THsR8U'].join('.');
     expect(await findings(`const x = '${jwt}';`)).toHaveLength(1);
-    expect(await findings('const k = `-----BEGIN RSA PRIVATE KEY-----\nMIIEow\n-----END RSA PRIVATE KEY-----`;')).toHaveLength(1);
+    const pem = ['-----BEGIN RSA PRIVATE', 'KEY-----\nMIIEow\n-----END RSA PRIVATE', 'KEY-----'].join(' ');
+    expect(await findings(`const k = \`${pem}\`;`)).toHaveLength(1);
   });
 });
 
@@ -113,7 +116,7 @@ describe('secretEvidence', () => {
   it('recognises documented formats', () => {
     expect(credentialFormat(STRIPE)).toBe('Stripe key');
     expect(credentialFormat(GITHUB)).toBe('GitHub token');
-    expect(credentialFormat('AKIAIOSFODNN7EXAMPLE')).toBe('AWS access key ID');
+    expect(credentialFormat(['AK', 'IAIOSFODNN7EXAMPLE'].join(''))).toBe('AWS access key ID');
     expect(credentialFormat('hello world')).toBeNull();
   });
 
