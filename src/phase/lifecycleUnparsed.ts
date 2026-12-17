@@ -6,9 +6,14 @@
  * a `cannot-fire` diagnostic naming the unparsed statement as the cause, which
  * the rule's coverage reads as a site it could not judge.
  *
- * Which tables an unparsed statement touches is read from its text: any word
- * equal to the table's name. That over-approximates, which is the safe side
- * here — it can only withhold a verdict, never produce one.
+ * Only a statement that supplies the missing half withholds: a table read but
+ * never written is withheld only by an unparsed statement that writes it (the
+ * table is the target of INSERT INTO / UPDATE / DELETE FROM / MERGE INTO /
+ * UPSERT INTO / REPLACE INTO / COPY), and one written but never read only by
+ * one that reads it (the table follows FROM / JOIN / USING). An unparsed SELECT
+ * is no evidence that anything is written. Targets are read lexically, with
+ * comments and string literals removed first, so a keyword in prose or a
+ * `REPLACE(…)` call is not a write.
  */
 import type { Finding } from './types.js';
 import type { UnparseableSql } from '../analyzers/universal/schema/codeAnalysis.js';
@@ -23,9 +28,38 @@ export const LIFECYCLE_RULES: ReadonlySet<string> = new Set([
 /** The coverage cause an unparsed statement records against a lifecycle rule. */
 export const UNPARSED_STATEMENT_CAUSE = 'unparsed-statement';
 
-/** The words of a SQL text, lowercased (identifier characters only). */
-function wordsOf(sql: string): Set<string> {
-  return new Set(sql.toLowerCase().match(/[a-z_][a-z0-9_$]*/g) ?? []);
+/** A table name, possibly schema-qualified and quoted. */
+const NAME = String.raw`((?:"[^"]+"|[a-z_][a-z0-9_$]*)(?:\s*\.\s*(?:"[^"]+"|[a-z_][a-z0-9_$]*))*)`;
+const WRITE_TARGET = new RegExp(String.raw`\b(?:insert\s+into|delete\s+from|merge\s+into|upsert\s+into|replace\s+into|update(?:\s+only)?|copy)\s+` + NAME, 'g');
+const READ_SOURCE = new RegExp(String.raw`\b(?:from|join|using)\s+(?:only\s+)?` + NAME, 'g');
+
+/** The statement's text, lowercased, without comments or string literals. */
+function codeOf(sql: string): string {
+  return sql
+    .replace(/--[^\n]*/g, ' ')
+    .replace(/\/\*[\s\S]*?\*\//g, ' ')
+    .replace(/'(?:[^']|'')*'/g, "''")
+    .toLowerCase();
+}
+
+/** The unqualified, unquoted names a pattern captures. */
+function namesMatching(code: string, pattern: RegExp): Set<string> {
+  const out = new Set<string>();
+  for (const m of code.matchAll(pattern)) {
+    const last = m[1].split('.').pop()!.trim();
+    out.add(last.replace(/^"|"$/g, ''));
+  }
+  return out;
+}
+
+/** The tables an unparsed statement writes and reads, as far as its text shows. */
+function touches(sql: string): { writes: Set<string>; reads: Set<string> } {
+  const code = codeOf(sql);
+  // `DELETE FROM t` names its target after FROM: a write, not a read.
+  return {
+    writes: namesMatching(code, WRITE_TARGET),
+    reads: namesMatching(code.replace(/\bdelete\s+from\b/g, 'delete_from'), READ_SOURCE),
+  };
 }
 
 /** The table a lifecycle finding judged (the rule records it in `details`). */
@@ -46,12 +80,14 @@ export function withholdLifecycleOverUnparsed(
   unparseable: readonly (UnparseableSql & { file: string })[],
 ): { findings: Finding[]; diagnostics: CoverageDiagnostic[] } {
   if (unparseable.length === 0) return { findings: [...findings], diagnostics: [] };
-  const statements = unparseable.map((u) => ({ u, words: wordsOf(u.sqlText) }));
+  const statements = unparseable.map((u) => ({ u, ...touches(u.sqlText) }));
   const kept: Finding[] = [];
   const diagnostics: CoverageDiagnostic[] = [];
   for (const f of findings) {
     const table = LIFECYCLE_RULES.has(f.ruleId) ? tableOf(f) : null;
-    const unparsed = table ? statements.find((s) => s.words.has(table.toLowerCase())) : undefined;
+    // read-never-written lacks a write; written-never-read lacks a read.
+    const missing = f.ruleId === 'cross-domain/read-never-written' ? 'writes' : 'reads';
+    const unparsed = table ? statements.find((s) => s[missing].has(table.toLowerCase())) : undefined;
     if (!unparsed) {
       kept.push(f);
       continue;
