@@ -21,7 +21,13 @@ import path from 'node:path';
 
 const REGISTRY = 'https://registry.modelcontextprotocol.io/v0/servers';
 
-/** Compare dotted numeric versions: negative when a < b. */
+/**
+ * Compare dotted numeric versions.
+ *
+ * @param {string} a The first version.
+ * @param {string} b The second version.
+ * @returns {number} Negative when a < b, positive when a > b, 0 when equal.
+ */
 export function compareVersions(a, b) {
   const pa = String(a).split(/[.-]/).map((x) => Number.parseInt(x, 10) || 0);
   const pb = String(b).split(/[.-]/).map((x) => Number.parseInt(x, 10) || 0);
@@ -54,7 +60,13 @@ export function registryAdvisory(local, registry) {
   return { level: 'ok', message: `MCP registry latest ${registry.version} matches server.json ${local}.` };
 }
 
-/** Fetch the registry's latest entry for a server name. */
+/**
+ * Fetch the registry's latest entry for a server name.
+ *
+ * @param {string} name The server's registry name (server.json `name`).
+ * @param {{ timeoutMs?: number, fetchImpl?: typeof fetch }} [options] Timeout and fetch override (tests).
+ * @returns {Promise<{ version: string } | { error: string }>} The latest entry, or why it could not be read.
+ */
 export async function fetchRegistryLatest(name, { timeoutMs = 10_000, fetchImpl = fetch } = {}) {
   try {
     const res = await fetchImpl(`${REGISTRY}/${encodeURIComponent(name)}/versions/latest`, { signal: AbortSignal.timeout(timeoutMs) });

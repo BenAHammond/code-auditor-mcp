@@ -77,4 +77,20 @@ describe('dynamic-sql-construction (renamed from sql-injection)', () => {
     expect(violations[0].rule).toBe('dynamic-sql-construction');
     expect(violations[0].message).toContain('interpolation');
   });
+
+  it('near-miss — query() written inside a string literal or comment is text, not a call', () => {
+    const source = `
+// db.query("SELECT * FROM t WHERE id = " + id) is what not to write.
+export const SAMPLES = [
+  { code: 'db.query("SELECT * FROM users WHERE id = " + userId)' },
+  { code: \`db.execute("DELETE FROM t WHERE id = " + id)\` },
+];
+`;
+    expect(run(source)).toEqual([]);
+  });
+
+  it('positive — a call inside a template substitution is still code', () => {
+    const source = 'async function f(id: string) {\n  return `${await db.query("SELECT * FROM t WHERE id = " + id)}`;\n}\n';
+    expect(run(source).map((v) => v.rule)).toEqual(['dynamic-sql-construction']);
+  });
 });

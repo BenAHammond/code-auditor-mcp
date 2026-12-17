@@ -987,6 +987,21 @@ const DANGEROUS_SQL_PATTERNS: RegExp[] = [
 ];
 // Go reads its candidates from the AST (goDynamicSqlCall), not these patterns.
 
+/** Node types whose text is data, not code: a match starting in one is not a call. */
+const TEXT_NODE_TYPES = new Set(['string', 'string_fragment', 'template_string', 'comment']);
+
+/**
+ * True when `node` lies in a string literal or comment rather than in code. A
+ * template substitution (`${…}`) is code again, so the walk stops there.
+ */
+function isInsideText(node: ASTNode | null): boolean {
+  for (let n: ASTNode | undefined = node ?? undefined; n; n = n.parent) {
+    if (n.type === 'template_substitution') return false;
+    if (TEXT_NODE_TYPES.has(n.type)) return true;
+  }
+  return false;
+}
+
 /**
  * One dynamic-SQL-construction candidate: a dangerous query/execute call site
  * that survived the parameterized-query and taint-safety filters. The
@@ -1025,6 +1040,9 @@ function collectInjectionMatch(ctx: InjectionCheckContext, match: RegExpExecArra
 
   // Find enclosing function from the AST at this position
   const node = findClosestNodeAt(ast.root, location, adapter);
+  // `query(` written inside a string or comment (a doc sample, a help text) is
+  // text, not a call: nothing is concatenated at run time.
+  if (isInsideText(node)) return null;
   const callNode = findEnclosingCallExpression(node, adapter);
 
   // Parameterized queries pass a bound-params argument (`query(sql, params)`).

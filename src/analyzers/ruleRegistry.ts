@@ -112,6 +112,9 @@ export interface RuleSamples {
   invalid: RuleSample[];
 }
 
+/** A clean D1 read: the near-miss sample several schema rules share. */
+const D1_SELECT_USERS = 'const db: D1Database = getDb();\ndb.query("SELECT * FROM users")';
+
 /**
  * Every known rule/violation-type ID → analyzer.
  *
@@ -645,7 +648,7 @@ export const RULE_REGISTRY: Record<string, Readonly<RuleRegistryEntry>> = {
     thresholds: [],
     samples: {
       valid: [
-        { code: 'const db: D1Database = getDb();\ndb.query("SELECT * FROM users")', nearMiss: true },
+        { code: D1_SELECT_USERS, nearMiss: true },
         { code: 'const db: D1Database = getDb();\ndb.query("UPDATE users SET active = 0 WHERE id = ?")', nearMiss: true },
       ],
       invalid: [
@@ -1135,7 +1138,7 @@ export const RULE_REGISTRY: Record<string, Readonly<RuleRegistryEntry>> = {
     thresholds: [],
     samples: {
       valid: [
-        { code: 'const db: D1Database = getDb();\ndb.query("SELECT * FROM users")', nearMiss: true },
+        { code: D1_SELECT_USERS, nearMiss: true },
       ],
       invalid: [
         {
@@ -1158,7 +1161,7 @@ export const RULE_REGISTRY: Record<string, Readonly<RuleRegistryEntry>> = {
     thresholds: [],
     samples: {
       valid: [
-        { code: 'const db: D1Database = getDb();\ndb.query("SELECT * FROM users")', nearMiss: true },
+        { code: D1_SELECT_USERS, nearMiss: true },
       ],
       invalid: [
         {

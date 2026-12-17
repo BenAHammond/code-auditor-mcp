@@ -182,17 +182,37 @@ function isPlainIdentifierName(name: string): boolean {
   return /^[A-Za-z_$][A-Za-z0-9_$]*$/.test(name);
 }
 
+/**
+ * The parameter names a doc comment's `@param` tags document. A tag's type is
+ * read with balanced braces (`{{ id: string }[]}`), and the optional forms
+ * `[name]` and `[name=default]` name `name`.
+ *
+ * @param doc - The doc comment text.
+ * @returns The documented names, lower-cased.
+ */
+export function documentedParamNames(doc: string): Set<string> {
+  const names = new Set<string>();
+  const tag = /@param\b/gi;
+  for (let m = tag.exec(doc); m; m = tag.exec(doc)) {
+    let i = m.index + m[0].length;
+    while (/\s/.test(doc[i] ?? '')) i++;
+    if (doc[i] === '{') {
+      for (let depth = 0; i < doc.length; i++) {
+        if (doc[i] === '{') depth++;
+        else if (doc[i] === '}' && --depth === 0) { i++; break; }
+      }
+      while (/\s/.test(doc[i] ?? '')) i++;
+    }
+    const name = /^\[?\s*([A-Za-z_$][A-Za-z0-9_$]*)/.exec(doc.slice(i));
+    if (name) names.add(name[1].toLowerCase());
+  }
+  return names;
+}
+
 /** Which parameters are missing documentation. */
 function checkParameterDocumentation(doc: string, paramNames: string[]): string[] {
-  const missingParams: string[] = [];
-  for (const param of paramNames) {
-    if (!isPlainIdentifierName(param)) continue;
-    const paramRegex = new RegExp(`@param\\s+(?:\\{[^}]+\\}\\s+)?${param}\\b`, 'i');
-    if (!paramRegex.test(doc)) {
-      missingParams.push(param);
-    }
-  }
-  return missingParams;
+  const documented = documentedParamNames(doc);
+  return paramNames.filter((param) => isPlainIdentifierName(param) && !documented.has(param.toLowerCase()));
 }
 
 /** True when the doc comment carries a @returns/@return tag. */
