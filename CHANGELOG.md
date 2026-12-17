@@ -2,9 +2,10 @@
 
 All notable changes to the Code Auditor MCP project.
 
-## [5.7.2] — 2026-12-16
+## [Unreleased]
 
-Neither 5.7.0 nor 5.7.1 was published, so this release carries both (below).
+Batched on `feat/language-parity`; the version is chosen when the batch is released. (These entries were briefly drafted as 5.7.0–5.7.2, which were never published.)
+
 
 ### Added
 
@@ -36,10 +37,8 @@ Neither 5.7.0 nor 5.7.1 was published, so this release carries both (below).
   run itself found no SQL that touches a table, and says which rules that leaves with
   nothing to judge.
 
-## [5.7.1] — 2026-12-16
 
-Three fixes found by auditing a real Go/TypeScript monorepo. 5.7.0 was tagged but not
-published, so this release carries everything in 5.7.0 below as well.
+Three fixes found by auditing a real Go/TypeScript monorepo.
 
 ### Fixed
 
@@ -67,7 +66,6 @@ published, so this release carries everything in 5.7.0 below as well.
   read as an unknown value, so `missing-org-filter` reported queries that do filter by
   tenant. Constants from other packages are not consulted.
 
-## [5.7.0] — 2026-12-16
 
 Go now gets the same rules TypeScript does. Every rule states, for TypeScript, Go and
 Lua, whether it reads that language, is inapplicable to it (with a stated reason), is
