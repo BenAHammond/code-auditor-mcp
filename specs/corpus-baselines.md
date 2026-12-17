@@ -3167,3 +3167,26 @@ recall-protocol from clean clones), against the round-7 run at `551640a` (the
   `.description(…)` in `bin/cli.js`, the same evidence standard a static string
   argument already meets. Before, those sites were invisible to every list: the
   rule could not judge them and said nothing.
+
+### Precision round 9 (`de7d7d6`, `6807d83`)
+
+- **`de7d7d6` (receiver-bound usage pairs: a lock taken and never released)**
+  moves no count on any corpus or on the evaluation repo. No measured code takes
+  a lock without its deferred unlock in a package where the pair is the norm.
+- **`6807d83` (Go error-handling: an error discarded with `_`)**: openstatus
+  3776 → 3778 (`go::error-handling` +2), every other corpus identical. Both
+  sites are real discards:
+  - `apps/checker/handlers/checker.go:99`: `jsonBytes, _ := json.Marshal(i)` of
+    an `interface{}`, which fails on an unsupported type; the empty result then
+    reads as "no assertions".
+  - `apps/checker/handlers/dns.go:287`: `workspaceId, _ := strconv.Atoi(...)`,
+    where a malformed id silently becomes workspace 0.
+
+  On the evaluation repo the first version reported 57 discards. 46 of them
+  carried a golangci `//nolint:errcheck` with a written reason, and 2 were
+  `crypto/rand.Read`, which go doc says never returns an error. The shipped
+  version honors the directive and generates never-fail functions out of the
+  table, which leaves 9 (6 `fmt.Fprintf` to a CLI writer, 2 `os.RemoveAll` in
+  cleanup, 1 `strconv.ParseInt` in a mock): plain `_` discards with no recorded
+  reason, the set `errcheck -blank` reports.
+
