@@ -969,6 +969,43 @@ function likelyBuildOutputDiagnostic(file: string, root: string): CoverageDiagno
 }
 
 /**
+ * The tables the project declares outside its own SQL, which the schema rules
+ * treat as existing: `knownTables` and `schemas` from the schema config, plus
+ * the tables the project's migration runner or job queue creates for itself.
+ *
+ * @param root The project root.
+ * @param schemaConfig The `schema` analyzer config namespace.
+ * @param infraConfig The `_infra` config namespace (its `corpusFiles`).
+ * @returns Name, where it came from, and its columns (empty when unknown).
+ */
+function phaseExternalTables(
+  root: string,
+  schemaConfig: Record<string, unknown> | undefined,
+  infraConfig: Record<string, unknown>,
+): Array<{ name: string; source: string; columns: readonly string[] }> {
+  const config = (schemaConfig ?? {}) as {
+    knownTables?: readonly string[];
+    schemas?: ReadonlyArray<{
+      name: string;
+      tables: ReadonlyArray<{ name: string; columns: ReadonlyArray<{ name: string; type: string }> }>;
+    }>;
+  };
+  const externalTables: Array<{ name: string; source: string; columns: readonly string[] }> = [];
+  for (const t of config.knownTables ?? []) {
+    externalTables.push({ name: t, source: 'external-config', columns: [] });
+  }
+  for (const sch of config.schemas ?? []) {
+    for (const t of sch.tables) {
+      externalTables.push({ name: t.name, source: `Schema: ${sch.name}`, columns: t.columns.map((c) => c.name) });
+    }
+  }
+  for (const t of toolOwnedTables(root, (infraConfig.corpusFiles as string[] | undefined) ?? [])) {
+    externalTables.push({ name: t.name, source: t.source, columns: [] });
+  }
+  return externalTables;
+}
+
+/**
  * Run the phase model — the single analysis path (Spec 68 §15) — and re-emit its
  * findings into the correct analyzer buckets. The legacy analyzer path is
  * deleted; there is no route split to choose between. Mutates `analyzerResults`
@@ -996,6 +1033,9 @@ async function runPhaseModelStage(inputs: {
   /** Directive J — distinct receiver resolutions folded this pass (the
    *  deterministic-work metric the gate-budget check asserts on). */
   receiverResolutions: number;
+  /** Rows of the run's own `schema-usage` fact: the code-to-table references
+   *  the cross-domain rules read. */
+  schemaUsageCount: number;
 }> {
   const { mergedOptions, root, files, isScoped, pipelineAnalyzerConfig, analyzerResults, pipelineIndexHandle } = inputs;
   let phaseFindings: Finding[] = [];
@@ -1004,6 +1044,7 @@ async function runPhaseModelStage(inputs: {
   let receiverDiagnostics: CoverageDiagnostic[] = [];
   let phaseCandidates: CandidateSite[] = [];
   let receiverResolutions = 0;
+  let schemaUsageCount = 0;
 
   if (MIGRATED_RULES.length > 0) {
     // The `dry/diverging-clone` rule reads its knobs from `dry.divergence`.
@@ -1026,26 +1067,7 @@ async function runPhaseModelStage(inputs: {
     };
     const phaseFiles = files.filter((f) => !resolveFileProfile(f).excludeFromAnalysis);
     const infraConfig = (pipelineAnalyzerConfig['_infra'] ?? {}) as Record<string, unknown>;
-    const schemaPhaseConfig = (pipelineAnalyzerConfig['schema'] ?? {}) as {
-      knownTables?: readonly string[];
-      schemas?: ReadonlyArray<{
-        name: string;
-        tables: ReadonlyArray<{ name: string; columns: ReadonlyArray<{ name: string; type: string }> }>;
-      }>;
-    };
-    const externalTables: Array<{ name: string; source: string; columns: readonly string[] }> = [];
-    for (const t of schemaPhaseConfig.knownTables ?? []) {
-      externalTables.push({ name: t, source: 'external-config', columns: [] });
-    }
-    for (const s of schemaPhaseConfig.schemas ?? []) {
-      for (const t of s.tables) {
-        externalTables.push({ name: t.name, source: `Schema: ${s.name}`, columns: t.columns.map((c) => c.name) });
-      }
-    }
-    // Tables the project's migration runner / job queue creates for itself.
-    for (const t of toolOwnedTables(root, (infraConfig.corpusFiles as string[] | undefined) ?? [])) {
-      externalTables.push({ name: t.name, source: t.source, columns: [] });
-    }
+    const externalTables = phaseExternalTables(root, pipelineAnalyzerConfig['schema'], infraConfig);
     const phaseResult = await runPhaseModel(phaseFiles, thresholds, {
       projectRoot: root,
       scoped: isScoped,
@@ -1080,6 +1102,7 @@ async function runPhaseModelStage(inputs: {
     phaseIncompleteFacts = phaseResult.incompleteFacts;
     phaseCandidates = [...phaseResult.candidates];
     receiverResolutions = phaseResult.receiverResolutions;
+    schemaUsageCount = ((phaseResult.facts.get('schema-usage') as unknown[] | undefined) ?? []).length;
     const reachabilityFact = phaseResult.facts.get('reachability') as ReachabilityFact | undefined;
     const fileImports = phaseResult.facts.get('file-imports') as FileImportsFact[] | undefined;
     phaseReachability = reachabilityFact && fileImports
@@ -1169,7 +1192,7 @@ async function runPhaseModelStage(inputs: {
     }
   }
 
-  return { phaseFindings, phaseIncompleteFacts, phaseReachability, receiverDiagnostics, phaseCandidates, receiverResolutions };
+  return { phaseFindings, phaseIncompleteFacts, phaseReachability, receiverDiagnostics, phaseCandidates, receiverResolutions, schemaUsageCount };
 }
 
 /**
@@ -1359,16 +1382,6 @@ async function runPipelineStage(inputs: {
     pipelineVisitors, pipelineReducers, pipelineDerivedReducers,
   } = buildPipelineAdapters(analyzers);
 
-  // ── Safeguard warnings ────────────────────────────────────────────────
-  if (auditIndex && analyzers.includes('cross-domain')) {
-    const suCount = auditIndex.rawSql.count('schema_usage');
-    if (suCount === 0) {
-      console.warn('[code-audit] ⚠ cross-domain analyzer requires schema_usage data. '
-        + 'This is populated during a full audit run by the schema analyzer. '
-        + 'If this warning persists, run a full "code-audit audit --path ." first.');
-    }
-  }
-
   const hasPipelineAnalyzers = pipelineVisitors.length > 0
     || pipelineReducers.length > 0
     || pipelineDerivedReducers.length > 0;
@@ -1431,6 +1444,13 @@ async function runPipelineStage(inputs: {
       receiverDiagnostics = split.receiverDiagnostics;
       phaseCandidates = split.phaseCandidates;
       receiverResolutions = split.receiverResolutions;
+      // Decided from this run's own facts, not the index (which a fresh run
+      // has not written yet when the check used to run).
+      if (analyzers.includes('cross-domain') && split.schemaUsageCount === 0) {
+        console.warn('[code-audit] ⚠ cross-domain: this run found no SQL that reads or writes a table, '
+          + 'so its table-level rules (read-never-written, written-never-read, multi-table-write, '
+          + 'no-validator-reachable) had nothing to judge.');
+      }
 
       // Spec 68 §8 — derived coverage, computed AFTER the split so phaseFindings
       // holds the migrated rules' re-emitted findings.
