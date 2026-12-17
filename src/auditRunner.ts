@@ -406,12 +406,13 @@ async function resolveDiscoveryScope(
     skippedExtensions = discovered.skippedExtensions;
   }
 
-  // Generated files (header `// Code generated … DO NOT EDIT.`) stay in the
-  // run as context — a generated `wire_gen.go` imports every provider package,
-  // sqlc's `db.go` declares the DB handle hand-written queries use — but with
+  // Generated files (header `// Code generated … DO NOT EDIT.`, or the repo's
+  // own `linguist-generated` attribute) stay in the run as context — a
+  // generated `wire_gen.go` imports every provider package, sqlc's `db.go`
+  // declares the DB handle hand-written queries use — but with
   // `excludeGenerated` on (the default) their own findings are not reported.
   if (mergedOptions.excludeGenerated !== false && files.length > 0) {
-    generatedFiles = (await partitionGenerated(files)).generated;
+    generatedFiles = (await partitionGenerated(files, path.resolve(mergedOptions.projectRoot || process.cwd()))).generated;
   }
 
   return { files, skippedExtensions, changedScopeNoBaseline, generatedFiles };
@@ -1340,7 +1341,7 @@ export async function persistDryPairs(dryPairs: DryPairSeed[], root: string): Pr
  *
  * @param phaseFindings The phase model's findings.
  * @param analyzerResults Legacy analyzer results, filtered in place.
- * @param generatedFiles Paths whose header declares them generated.
+ * @param generatedFiles Paths declared generated (header or `linguist-generated`).
  * @returns The phase findings outside generated files.
  */
 function dropGeneratedFindings<F extends { file: string }>(
@@ -1857,7 +1858,7 @@ function buildAuditResult(inputs: FinalizeInputs): AuditResult {
         analyzerName: 'discovery',
         kind: 'generated-excluded',
         message:
-          `${generatedFiles.length} file(s) declare themselves generated (\`// Code generated … DO NOT EDIT.\`): ` +
+          `${generatedFiles.length} file(s) are declared generated (a \`// Code generated … DO NOT EDIT.\` header, or \`linguist-generated\` in .gitattributes): ` +
           'read as context for the rest of the code, their own findings not reported: ' +
           `${generatedFiles.slice(0, 5).map((f) => path.relative(mergedOptions.projectRoot || process.cwd(), f)).join(', ')}` +
           `${generatedFiles.length > 5 ? `, and ${generatedFiles.length - 5} more` : ''}. ` +
