@@ -30,3 +30,16 @@ func (s *Sweep) All(ctx context.Context) error {
 	}
 	return nil
 }
+
+// AllDirect counts every entry's table, splicing the element's name itself.
+func (s *Sweep) AllDirect(ctx context.Context) (int, error) {
+	total := 0
+	for _, t := range sweepTables {
+		var n int
+		if err := s.db.QueryRowContext(ctx, fmt.Sprintf("SELECT count(*) FROM %s", t.name)).Scan(&n); err != nil { // want-not: sql-injection-risk
+			return 0, err
+		}
+		total += n
+	}
+	return total, nil
+}
