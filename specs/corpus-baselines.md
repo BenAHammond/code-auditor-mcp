@@ -3190,3 +3190,26 @@ recall-protocol from clean clones), against the round-7 run at `551640a` (the
   cleanup, 1 `strconv.ParseInt` in a mock): plain `_` discards with no recorded
   reason, the set `errcheck -blank` reports.
 
+
+### Precision round 10 (`d08941f`, `366e57f`, `0f479a2`)
+
+- **`d08941f` (schema-usage warning from the run's facts)** and **`366e57f`
+  (Node package resolution past the audit root)** move no count: every corpus and
+  the evaluation repo has its `package.json` at the audited root, and the warning
+  is not a finding. `366e57f` shows only on subdirectory audits: this project's
+  own `src/` (verify-self) goes from 413 cannot-fire sites to 72 (`chalk` 333 → 0).
+- **`0f479a2` (Go package comments checked by default)**: openstatus 3778 → 3798
+  (`documentation::file-documentation` +20), every other corpus identical.
+  Adjudicated both ways against the source. openstatus has 22 Go packages
+  (directories with a non-test `.go` file). None has a `// Package` comment. 20
+  hand-written packages are all reported: checker's `checker`, `cmd/private`,
+  `cmd/server`, `handlers`, `pkg/{assertions,job,logger,otel,scheduler,tinybird}`,
+  `request`; private-location's `cmd/server`,
+  `internal/{database,logs,models,server,tinybird,workflows}`; `railway-proxy`;
+  `ssh-server`. The 2 not reported are the two `proto/private_location/v1`
+  packages, every file of which is `// Code generated … DO NOT EDIT.` (read as
+  context, never reported). No documented package is reported.
+
+  Evaluation repo: 4660 → 4721 (`go::file-documentation` 0 → 61). 96 Go
+  packages, 63 without a package comment, 2 of those entirely generated: 61
+  expected, 61 reported, no difference in either direction.
