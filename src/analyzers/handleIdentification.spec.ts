@@ -107,6 +107,14 @@ describe('sql-argument source', () => {
   it('stays silent (empty reason) without a SQL argument', () => {
     expect(EVIDENCE_SOURCES['sql-argument'].evaluate(site(null), facts)).toEqual(unproven(''));
   });
+  it('reads a transaction marker as SQL only in SQL case: `end` is a stream event', () => {
+    const evaluate = (sql: string) => EVIDENCE_SOURCES['sql-argument'].evaluate(site(sql), facts).kind;
+    expect(evaluate('end')).toBe('unproven');
+    expect(evaluate('begin;')).toBe('unproven');
+    expect(evaluate('END')).toBe('handle');
+    expect(evaluate('BEGIN;')).toBe('handle');
+    expect(evaluate('select 1')).toBe('handle');
+  });
 });
 
 describe('resolution implementations', () => {

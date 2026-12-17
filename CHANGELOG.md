@@ -47,6 +47,9 @@ Batched on `feat/language-parity`; the version is chosen when the batch is relea
     honored as the team's reviewed suppression.
 
 ### Fixed
+- **A stream's `'end'` event no longer proves its receiver a database.** `res.on('end', …)` was read as
+  Postgres's `END` (COMMIT), so every call on that stream counted as a query. A one-word transaction
+  marker now counts as SQL only in upper case (`END`, `BEGIN`).
 - **TypeScript class methods are in the run's function index.** Every class method was
   left out, so the call graph and the rules that read it saw no TypeScript method. A method
   is now indexed with its class, and a call through `this` reaches the method of that class

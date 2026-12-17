@@ -594,6 +594,12 @@ export const RESOLUTION_IMPLEMENTATIONS: ResolutionImplementations = {
 
 // ─── Evidence sources ────────────────────────────────────────────────────────
 
+/** One word, not in upper case (`end`, `Begin`), with an optional `;`. */
+function isLoneLowercaseWord(sql: string): boolean {
+  const word = sql.trim().replace(/;$/, '');
+  return /^[A-Za-z]+$/.test(word) && word !== word.toUpperCase();
+}
+
 /**
  * `sql-argument`: the call's argument parses as a SQL statement, so the receiver
  * must be a DB handle. It can only prove `handle`; on an absent argument it
@@ -638,6 +644,12 @@ const sqlArgumentSource: EvidenceSource<'sql-argument'> = {
       // (`kind === 'other'`, e.g. `TRUNCATE`/`GRANT`) is SQL but not data access:
       // it stays unproven so declaration-resolution decides.
       const astType = (parsed.ast as { type?: unknown }).type;
+      // A lone lowercase word is an event or a label before it is a statement:
+      // `res.on('end', …)` subscribes to a stream's end, though `end` parses as
+      // Postgres's COMMIT. Written in SQL case (`END`, `BEGIN`), it is SQL.
+      if (astType === 'transaction' && isLoneLowercaseWord(site.sqlArgument)) {
+        return { kind: 'unproven', reason: 'the SQL argument is one lowercase word, as an event name is' };
+      }
       const isDataAccess = parsed.kind !== 'other' || astType === 'transaction';
       if (isDataAccess) return { kind: 'handle', via: 'sql-argument' };
       return {
