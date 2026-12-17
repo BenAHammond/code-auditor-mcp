@@ -3247,3 +3247,8 @@ recall-protocol from clean clones), against the round-7 run at `551640a` (the
   exported types (20 interfaces + 4 named types, as the card counted) and 20
   comments not opening with the name; each of the 20 read: a rationale comment
   directly above the declaration, which go/doc shows as its documentation.
+- **`5b402f4` (usage-pair requires the consequent to act on the antecedent's result; guarded-by for receiver fields):** openstatus −55, recall-protocol −47, hhra-org −5 `conventions/usage-pair`; blitz, endless-guessing, knex, primer-css identical. Every removed finding was listed on the previous build (3ab5422) and read against source; all are co-occurrence, none an undischarged result:
+  - openstatus: `onSubmit` → `startTransition` / `toast.promise` / `console.error` (12 each, UI form handlers); `withTransaction` ↔ `requireScope` (17: token-addressed self-service subscriber endpoints with no scope by design, scope-checked functions that write nothing so need no transaction, and a handler authorizing via the user actor); `createJsonLDGraph` → `getJsonLDBreadcrumbList` (2).
+  - recall-protocol: response-helper co-occurrence (`jsonOk`/`jsonFail`/`jsonDbUnavailable`/`getDb`, 34), cookie/header parsing (10), and `isAdminAuthorized` → `jsonOk`/`jsonFail` (9) — every flagged caller returns an inline `Response` 404/500 on the unauthorized branch.
+  - hhra-org: `buildBaseDRIQuery` → `queryLogger.log`/`.error` (4), `requireAdminAPI` → `getDb` (1).
+  - Evaluation repo (Go): usage-pair 3 → 0, exactly the card's three sites (`errors.Is` beside a decode; a lock beside a pure helper). No new `concurrency` finding: its one multi-field locking type holds the lock in every method touching a field, directly or through a helper called only under it.
