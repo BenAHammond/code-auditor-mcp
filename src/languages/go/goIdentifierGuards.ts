@@ -41,22 +41,44 @@ interface ParameterSlot {
 }
 
 /**
- * Is this identifier checked, earlier in its function and at the top level of
- * its body, by a guard that leaves the function unless the value is identifier
- * text? The name must not be assigned or redeclared after the guard, so the
- * checked value is the one used.
+ * Is this value checked, earlier in its function and at the top level of its
+ * body, by a guard that leaves the function unless the value is identifier
+ * text? The value is a name (`table`) or a field path (`t.Name`,
+ * `opts.Schema`). Neither the path nor any prefix of it (`t`) may be assigned
+ * or redeclared after the guard, so the checked value is the one used.
  *
- * @param use An `identifier` node.
+ * @param use An `identifier` or `selector_expression` node: where the value is used.
  * @param ctx Name resolution, and the package tokens to record.
+ * @param path The value's path when it is not `use`'s own (a write of `opts`
+ *   whose `.Schema` is the value asked about); defaults to `use`'s path.
  * @returns True when a guard proves the value is identifier text.
  */
-export function checkedAgainstIdentifierPattern(use: GoSyntaxNode, ctx: GuardContext): boolean {
+export function checkedAgainstIdentifierPattern(use: GoSyntaxNode, ctx: GuardContext, path: string | null = fieldPath(use)): boolean {
   const fn = enclosingFunction(use);
   const body = fn?.childForFieldName('body');
-  if (!fn || !body) return false;
+  if (!fn || !body || !path) return false;
+  const prefixes = path.split('.').map((_, i, parts) => parts.slice(0, i + 1).join('.'));
   return statementsOf(body).some((guard) =>
     guard.type === 'if_statement' && guard.startIndex + guard.text.length <= use.startIndex &&
-    !assignedIn(body, use.text, guard.startIndex + guard.text.length) && rejectsUnmatched(guard, use.text, ctx));
+    !prefixes.some((p) => assignedIn(body, p, guard.startIndex + guard.text.length)) && rejectsUnmatched(guard, path, ctx));
+}
+
+/**
+ * The dotted path a value is read by: `t` for an identifier, `t.Name` or
+ * `opts.Inner.Key` for a selector chain rooted at one. Null for anything else
+ * (a call result, an index).
+ *
+ * @param n The expression.
+ * @returns The path, or null.
+ */
+export function fieldPath(n: GoSyntaxNode): string | null {
+  const x = unparen(n);
+  if (x.type === 'identifier') return x.text;
+  if (x.type !== 'selector_expression') return null;
+  const operand = x.childForFieldName('operand');
+  const field = x.childForFieldName('field')?.text;
+  const base = operand ? fieldPath(operand) : null;
+  return base && field ? `${base}.${field}` : null;
 }
 
 /** A block's statements, without comments. */
@@ -114,7 +136,7 @@ function isNegatedIdentifierMatch(term: GoSyntaxNode, name: string, ctx: GuardCo
   const fn = call.childForFieldName('function');
   if (fn?.type !== 'selector_expression' || fn.childForFieldName('field')?.text !== 'MatchString') return false;
   const args = callArguments(call);
-  if (args.length !== 1 || unparen(args[0]).text !== name) return false;
+  if (args.length !== 1 || fieldPath(args[0]) !== name) return false;
   const pattern = compiledPattern(fn.childForFieldName('operand'), ctx);
   return pattern !== null && admitsOnlyIdentifierText(pattern);
 }
@@ -163,7 +185,7 @@ function errorSource(guard: GoSyntaxNode, err: string): GoSyntaxNode | null {
 function validatesName(call: GoSyntaxNode, name: string, ctx: GuardContext): boolean {
   const fn = call.childForFieldName('function');
   if (fn?.type !== 'identifier') return false;
-  const index = callArguments(call).findIndex((a) => unparen(a).type === 'identifier' && unparen(a).text === name);
+  const index = callArguments(call).findIndex((a) => fieldPath(a) === name);
   if (index < 0) return false;
   const decl = sourceFile(call).namedChildren.find((d) =>
     d.type === 'function_declaration' && d.childForFieldName('name')?.text === fn.text);

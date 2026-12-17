@@ -21,7 +21,7 @@ import {
   unparen,
   type GoSyntaxNode,
 } from './goSyntax.js';
-import { checkedAgainstIdentifierPattern, goValidatorVerdicts, type GuardContext } from './goIdentifierGuards.js';
+import { checkedAgainstIdentifierPattern, fieldPath, goValidatorVerdicts, type GuardContext } from './goIdentifierGuards.js';
 
 export { isGoStringLiteral, type GoSyntaxNode } from './goSyntax.js';
 
@@ -449,8 +449,35 @@ function valueFree(node: GoSyntaxNode, scope: ValueFreeScope): boolean {
   }
 
   if (n.type === 'variadic_argument' && n.namedChildren[0]) return recur(n.namedChildren[0]);
-  if (n.type === 'selector_expression' && pending) return selectorValueFree(n, scope, pending);
+  if (n.type === 'selector_expression') {
+    // A field path a guard checked (`if !re.MatchString(t.Name) { return }`).
+    if (checkedAgainstIdentifierPattern(n, { ...GUARD_NAMES, pending })) return true;
+    if (nestedReceiverFieldValueFree(n, pending)) return true;
+    if (pending) return selectorValueFree(n, scope, pending);
+  }
   return false;
+}
+
+/**
+ * `r.opts.Schema` in a method of `R`: value-free when this file writes
+ * `R.opts`, every such write stores a name (`&R{opts: opts}`), and at each
+ * write that name's `.Schema` was checked by a guard (`if err :=
+ * validateIDs(opts.Schema, opts.Table); err != nil { return … }`). A field
+ * written in another file is not judged here; a validator declared in one is
+ * left to the package as its token (`pending`), as for a plain name.
+ */
+function nestedReceiverFieldValueFree(n: GoSyntaxNode, pending: Set<string> | undefined): boolean {
+  const inner = n.childForFieldName('operand');
+  const field = n.childForFieldName('field')?.text;
+  if (inner?.type !== 'selector_expression' || !field) return false;
+  const owner = receiverTypeOf(inner.childForFieldName('operand'));
+  const stored = inner.childForFieldName('field')?.text;
+  if (!owner || !stored) return false;
+  const writes = fieldWrites(sourceFile(n)).get(goFieldToken(owner, stored)) ?? [];
+  return writes.length > 0 && writes.every((w) => {
+    const base = fieldPath(w);
+    return base !== null && checkedAgainstIdentifierPattern(w, { ...GUARD_NAMES, pending }, `${base}.${field}`);
+  });
 }
 
 /**
