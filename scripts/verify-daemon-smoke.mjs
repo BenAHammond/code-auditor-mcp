@@ -41,6 +41,7 @@
  *   npm run build && node scripts/verify-daemon-smoke.mjs
  */
 
+import { smokeEnv } from './smokeEnv.mjs';
 import { spawn, spawnSync } from 'node:child_process';
 import { existsSync, mkdtempSync, cpSync, rmSync, readFileSync, symlinkSync } from 'node:fs';
 import { join, resolve } from 'node:path';
@@ -80,25 +81,8 @@ const cacheRoot = mkdtempSync(join(TMP_BASE, 'ca-smoke-cache-'));
 const genConfigDir = mkdtempSync(join(TMP_BASE, 'ca-smoke-gen-'));
 cpSync(FIXTURE, projectRoot, { recursive: true });
 
-const env = {
-  ...process.env,
-  // The single knob getFallbackCacheRoot honours — moves the daemon socket, the
-  // index DB, the detached log, and the Go-analyzer cache into the throwaway
-  // cache dir so this run cannot collide with (or litter) the user's cache.
-  XDG_CACHE_HOME: cacheRoot,
-  // chalk disables colour on a non-TTY anyway; belt-and-suspenders for the
-  // summary-header substring assertions below.
-  NO_COLOR: '1',
-  FORCE_COLOR: '0',
-  // Spec 51 / release directive 5 — the daemon (and every command below) must
-  // run on Node's built-in node:sqlite, never on better-sqlite3. Forcing the
-  // backend proves no runtime path silently requires the optional native module:
-  // if any path hard-depended on better-sqlite3 it would fail here rather than
-  // quietly fall back. `--version` reports the forced backend, so the assertion
-  // below also documents which backend the run exercised.
-  CODE_AUDITOR_SQLITE_BACKEND: 'node-sqlite',
-};
-delete env.CODE_AUDITOR_DATA_DIR;
+// Every child runs with telemetry forced off (see smokeEnv).
+const env = smokeEnv(process.env, cacheRoot);
 
 // ── helpers ───────────────────────────────────────────────────────────────────
 const failures = [];

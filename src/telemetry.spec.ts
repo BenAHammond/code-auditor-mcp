@@ -10,7 +10,7 @@
  *     and never throws; a missing endpoint is an immediate no-op.
  *   - **near-miss** — the language hint is coarse (extension class), never a path.
  */
-import { describe, it, expect, beforeAll } from 'vitest';
+import { describe, it, expect, beforeAll, beforeEach, afterEach } from 'vitest';
 import { initializeLanguages, initParsers } from './languages/index.js';
 import { parseFile } from './languages/adapterBridge.js';
 import { signatureForLocation } from './structuralSignature.js';
@@ -123,6 +123,19 @@ describe('formatTelemetryPreview', () => {
 });
 
 describe('resolveTelemetryConfig', () => {
+  // CODE_AUDITOR_TELEMETRY outranks the persisted opt-in, so a value in the
+  // developer's environment (a gate run sets 0) would decide every test here.
+  // Each test starts without it; the ones that need it set it themselves.
+  let saved: string | undefined;
+  beforeEach(() => {
+    saved = process.env.CODE_AUDITOR_TELEMETRY;
+    delete process.env.CODE_AUDITOR_TELEMETRY;
+  });
+  afterEach(() => {
+    if (saved === undefined) delete process.env.CODE_AUDITOR_TELEMETRY;
+    else process.env.CODE_AUDITOR_TELEMETRY = saved;
+  });
+
   it('absence — disabled by default (no user config)', () => {
     const dir = mkdtempSync(join(tmpdir(), 'ca-tele-'));
     const config = resolveTelemetryConfig({ dir });
