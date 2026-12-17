@@ -110,7 +110,9 @@ export function deriveCoverage(input: CoverageInput): RuleCoverage[] {
         analyzer: group,
         state: 'notApplicable',
         count: 0,
-        reason: `rule "${rule.id}" not enabled`,
+        reason: rule.enabledBy
+          ? `rule "${rule.id}" is opt-in: set analyzerConfigs["${rule.analyzer}"].${rule.enabledBy} in .codeauditor.json to run it`
+          : `rule "${rule.id}" not enabled`,
       } as RuleCoverage;
     }
 

@@ -28,7 +28,7 @@ import { CrossDomainAnalyzer } from '../analyzers/crossDomain/CrossDomainAnalyze
 import { CodeIndexDB } from '../codeIndexDB.js';
 import { analyzeCrossDomain } from '../phase/runner.js';
 import { multiTableWriteRule, noValidatorReachableRule, uncoveredRiskRule } from '../phase/rules/crossDomain.js';
-import type { SchemaUsageFact, CallGraphFact, BatchFunctionFact, HotspotFact, CoverageFact, Finding } from '../phase/types.js';
+import type { SchemaUsageFact, CallGraphFact, BatchFunctionFact, HotspotFact, CoverageFact, Finding, FunctionIndexFact, TestFunctionsFact } from '../phase/types.js';
 import type { Violation } from '../types.js';
 
 let db: CodeIndexDB;
@@ -734,6 +734,26 @@ function insertCoverage(
   );
 }
 
+/** The seeded `functions` rows as the run's `function-index` fact the rule
+ *  now reads: each call edge becomes a call by the callee's name (names are
+ *  unique in these seeds, so the rule's name-resolved graph is the seeded one).
+ *  Functions in a test file go to `test-functions` instead (`isTest`). */
+function readFunctionFacts(isTest: (file: string) => boolean): { run: FunctionIndexFact[]; tests: TestFunctionsFact } {
+  const graph = readCallGraph();
+  const byId = new Map(graph.functions.map((f) => [f.id, f]));
+  const facts = graph.functions.map((f): FunctionIndexFact => ({
+    file: f.filePath, name: f.name, line: f.lineNumber ?? 1, endLine: f.lineNumber ?? 1,
+    entityType: 'function', componentType: null, isExported: f.isExported, complexity: 1, body: null,
+    functionCalls: graph.callEdges.filter((e) => e.fromId === f.id).map((e) => byId.get(e.toId)!.name),
+    usedImports: [], deferredReleases: [], callDischarges: [], language: 'typescript',
+  }));
+  const tests = facts.filter((f) => isTest(f.file));
+  return {
+    run: facts.filter((f) => !isTest(f.file)),
+    tests: { testGlobs: [], files: [...new Set(tests.map((f) => f.file))], functions: tests },
+  };
+}
+
 /** Re-read the `hotspot_scores` rows into the `hotspot` fact the rule reads. */
 function readHotspot(): HotspotFact[] {
   const rows = db.rawSql.query('SELECT target, type, score FROM hotspot_scores') as Array<{ target: string; type: string; score: number }>;
@@ -773,9 +793,10 @@ async function parityUncoveredRisk(
     coverage,
   });
 
+  const { run, tests } = readFunctionFacts((f) => /\.(test|spec)\./.test(f));
   const fresh = uncoveredRiskRule.analyze({
     projectRoot: '/tmp/codeauditor-fixture',
-    facts: { 'call-graph': readCallGraph(), 'hotspot': readHotspot(), 'coverage': readCoverage() },
+    facts: { 'function-index': run, 'test-functions': tests, 'hotspot': readHotspot(), 'coverage': readCoverage() },
     formats: ['typescript', 'tsx', 'javascript'],
     thresholds: { coverage },
   }) as Finding[];
@@ -853,8 +874,9 @@ describe('Spec 68 cross-domain parity — uncovered-risk', () => {
   it('returns nothing when the opt-in coverage key is absent', () => {
     // The opt-in gate: with no `coverage` threshold the rule short-circuits,
     // matching the legacy `if (coverage)` in `runDetectors`.
+    const { run, tests } = readFunctionFacts(() => false);
     const fresh = uncoveredRiskRule.analyze({
-      facts: { 'call-graph': readCallGraph(), 'hotspot': readHotspot(), 'coverage': readCoverage() },
+      facts: { 'function-index': run, 'test-functions': tests, 'hotspot': readHotspot(), 'coverage': readCoverage() },
       formats: ['typescript', 'tsx', 'javascript'],
       thresholds: {},
     }) as Finding[];

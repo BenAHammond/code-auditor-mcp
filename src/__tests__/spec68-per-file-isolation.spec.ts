@@ -91,10 +91,11 @@ describe('Spec 68 §16.8 — per-file failure isolation', () => {
     expect([...(result.incompleteFacts.get('data-access-calls') ?? [])]).toEqual(['a.go']);
   });
 
-  it('a file that fails to parse is recorded incomplete for every fact kind its format supplies', async () => {
-    // `x.xyz` resolves to no adapter, so `parseOne` returns null. `formatFor`
-    // defaults it to `typescript`, whose `file-symbols` producer would otherwise
-    // have served it — the parse-drop branch must mark that (kind, file) pair.
+  it('a file of no known format leaves no fact incomplete', async () => {
+    // `x.xyz` resolves to no adapter, so `parseOne` returns null. It names no
+    // format, so it could supply no fact: marking a TypeScript fact incomplete
+    // for it (the `formatFor` fallback) would withhold every rule reading that
+    // fact on any project holding, say, a `pyproject.toml`.
     const result = await runPhaseModelOverFiles(
       [
         { path: 'good.ts', content: THREE_PARAM_FN },
@@ -104,8 +105,7 @@ describe('Spec 68 §16.8 — per-file failure isolation', () => {
       { projectRoot: FIXTURE_ROOT, enabledRules: new Set(['parameter-count']) },
     );
 
-    const incomplete = result.incompleteFacts.get('file-symbols');
-    expect([...(incomplete ?? [])]).toEqual(['x.xyz']);
+    expect(result.incompleteFacts.get('file-symbols')).toBeUndefined();
 
     // The surviving file still produced its finding.
     const fired = result.findings.filter((f) => f.ruleId === 'parameter-count');

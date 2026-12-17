@@ -78,7 +78,7 @@ import {
 } from './pipelineAdapters.js';
 import { runPhaseModel, type PhaseInfra } from './phase/phaseModel.js';
 import { resolveVendorSurfaces } from './analyzers/vendorSurfaces.js';
-import { resolvePhaseThresholds } from './phase/config.js';
+import { enabledPhaseRules, resolvePhaseThresholds } from './phase/config.js';
 import { deriveCoverage, presentFormatsOf } from './phase/coverage.js';
 import { MIGRATED_RULES, RULE_ANALYZER } from './phase/rules/registry.js';
 import type { Finding, FactKind, CodeBlockFact, FileImportsFact, ReachabilityFact, CandidateSite, UnprovenModule } from './phase/types.js';
@@ -1022,6 +1022,8 @@ async function runPhaseModelStage(inputs: {
 }): Promise<{
   phaseFindings: Finding[];
   phaseIncompleteFacts: ReadonlyMap<FactKind, ReadonlySet<string>>;
+  /** The rules this run enabled (an opt-in rule only where configured). */
+  phaseEnabledRules: ReadonlySet<string>;
   phaseReachability: Map<string, number> | undefined;
   /** Spec 69 §10 + Part 2b — the `cannot-fire` (unproven receivers + unresolved
    *  imports) and `manifest-stale` diagnostics, re-homed here from the deleted
@@ -1040,6 +1042,7 @@ async function runPhaseModelStage(inputs: {
   const { mergedOptions, root, files, isScoped, pipelineAnalyzerConfig, analyzerResults, pipelineIndexHandle } = inputs;
   let phaseFindings: Finding[] = [];
   let phaseIncompleteFacts: ReadonlyMap<FactKind, ReadonlySet<string>> = new Map();
+  let phaseEnabledRules: ReadonlySet<string> = new Set(MIGRATED_RULES.map((r) => r.id));
   let phaseReachability: Map<string, number> | undefined;
   let receiverDiagnostics: CoverageDiagnostic[] = [];
   let phaseCandidates: CandidateSite[] = [];
@@ -1053,6 +1056,7 @@ async function runPhaseModelStage(inputs: {
       pipelineAnalyzerConfig['dry'] = { ...(pipelineAnalyzerConfig['dry'] ?? {}), divergence: topLevelDivergence };
     }
     const thresholds = resolvePhaseThresholds(pipelineAnalyzerConfig);
+    phaseEnabledRules = enabledPhaseRules(thresholds);
     const profiles = mergedOptions.pathProfiles;
     const profileByFile = new Map<string, ReturnType<typeof resolvePathProfile>>();
     const resolveFileProfile = (file: string) => {
@@ -1072,11 +1076,13 @@ async function runPhaseModelStage(inputs: {
       projectRoot: root,
       scoped: isScoped,
       corpusFiles: infraConfig.corpusFiles as string[] | undefined,
+      // uncovered-risk reads the test files these match for reach (never reports them).
+      testGlobs: (pipelineAnalyzerConfig['cross-domain'] as { coverage?: { testGlobs?: string[] } } | undefined)?.coverage?.testGlobs,
       importVirtualModules: infraConfig.importVirtualModules as string[] | undefined,
       tsconfigAliases: infraConfig.tsconfigAliases as PhaseInfra['tsconfigAliases'],
       packageEntryPoints: infraConfig.packageEntryPoints as string[] | undefined,
       indexHandle: pipelineIndexHandle,
-      enabledRules: new Set(MIGRATED_RULES.map((r) => r.id)),
+      enabledRules: phaseEnabledRules,
       externalTables,
       workerCount: resolveWorkerCount(),
       sqlDialect: infraConfig.sqlDialect as Dialect | null | undefined,
@@ -1192,7 +1198,7 @@ async function runPhaseModelStage(inputs: {
     }
   }
 
-  return { phaseFindings, phaseIncompleteFacts, phaseReachability, receiverDiagnostics, phaseCandidates, receiverResolutions, schemaUsageCount };
+  return { phaseFindings, phaseIncompleteFacts, phaseEnabledRules, phaseReachability, receiverDiagnostics, phaseCandidates, receiverResolutions, schemaUsageCount };
 }
 
 /**
@@ -1389,6 +1395,7 @@ async function runPipelineStage(inputs: {
   // Outputs hoisted so derived coverage (after the split) can read them.
   let phaseFindings: Finding[] = [];
   let phaseIncompleteFacts: ReadonlyMap<FactKind, ReadonlySet<string>> = new Map();
+  let phaseEnabledRules: ReadonlySet<string> = new Set(MIGRATED_RULES.map((r) => r.id));
   let phaseReachability: Map<string, number> | undefined;
   let phaseCandidates: CandidateSite[] = [];
   let receiverResolutions = 0;
@@ -1440,6 +1447,7 @@ async function runPipelineStage(inputs: {
       });
       phaseFindings = dropGeneratedFindings(split.phaseFindings, analyzerResults, generatedFiles);
       phaseIncompleteFacts = split.phaseIncompleteFacts;
+      phaseEnabledRules = split.phaseEnabledRules;
       phaseReachability = split.phaseReachability;
       receiverDiagnostics = split.receiverDiagnostics;
       phaseCandidates = split.phaseCandidates;
@@ -1458,7 +1466,7 @@ async function runPipelineStage(inputs: {
         rules: MIGRATED_RULES,
         findings: phaseFindings,
         presentFormats: presentFormatsOf(files),
-        enabledRules: new Set(MIGRATED_RULES.map((r) => r.id)),
+        enabledRules: phaseEnabledRules,
         incompleteFacts: phaseIncompleteFacts,
         unjudgedSites: new Map([...unprovenSitesPerRule(receiverDiagnostics)].map(([rule, e]) => [rule, e.count])),
         groupOf: (ruleId) => RULE_ANALYZER.get(ruleId) ?? ruleId,

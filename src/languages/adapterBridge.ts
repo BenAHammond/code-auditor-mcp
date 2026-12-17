@@ -451,6 +451,11 @@ const COMPLEXITY_TYPES = new Set([
   'switch_case',
   'ternary_expression',
   'catch_clause',
+  // Go's case clauses (expression, type and select switches): each is a
+  // branch, as TypeScript's `switch_case` is.
+  'expression_case',
+  'type_case',
+  'communication_case',
 ]);
 
 /**

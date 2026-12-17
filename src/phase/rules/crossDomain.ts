@@ -64,7 +64,8 @@
 
 import { declareNeeds } from '../languageCoverage.js';
 import * as path from 'node:path';
-import type { RuleDefinition, Finding, AnalysisContext, SchemaUsageFact, CallGraphFact, BatchFunctionFact, HotspotFact, CoverageFact, ResolutionFact, ImportSpecifiersFact } from '../types.js';
+import type { RuleDefinition, Finding, AnalysisContext, SchemaUsageFact, CallGraphFact, BatchFunctionFact, HotspotFact, CoverageFact, ResolutionFact, ImportSpecifiersFact, FunctionIndexFact, TestFunctionsFact } from '../types.js';
+import { buildRunCallGraph } from '../runCallGraph.js';
 import { RULE_REGISTRY } from '../../analyzers/ruleRegistry.js';
 import { DEFAULT_VALIDATOR_PACKAGES, DEFAULT_TEST_GLOBS } from '../../config/defaults.js';
 
@@ -96,11 +97,12 @@ const VALIDATOR_REACH_NEEDS = declareNeeds({
 });
 type ValidatorReachNeeds = typeof VALIDATOR_REACH_NEEDS;
 
-/** The declared inputs of `uncovered-risk`: the (widened) call graph + hotspot
- *  scores + coverage data — the ranking and both coverage paths' inputs. */
+/** The declared inputs of `uncovered-risk`: the run's functions and the test
+ *  functions read for reach (one call graph over both), risk scores, and
+ *  coverage data — the ranking and both coverage paths' inputs. */
 const UNCOVERED_RISK_NEEDS = declareNeeds({
-  typescript: { reads: ['call-graph', 'hotspot', 'coverage'] },
-  go: { reads: ['call-graph', 'hotspot', 'coverage'] },
+  typescript: { reads: ['function-index', 'test-functions', 'hotspot', 'coverage'] },
+  go: { reads: ['function-index', 'test-functions', 'hotspot', 'coverage'] },
   lua: { unsupported: true },
 });
 type UncoveredRiskNeeds = typeof UNCOVERED_RISK_NEEDS;
@@ -827,15 +829,12 @@ interface UntestedFn {
  *  result is independent of tie order; `pct = (rank-1)/(n-1)` for n > 1, else 0. */
 function percentRanks(scores: readonly number[]): number[] {
   const n = scores.length;
-  const pcts = new Array<number>(n);
-  for (let i = 0; i < n; i++) {
-    let rank = 1;
-    for (let j = 0; j < n; j++) {
-      if (scores[j] > scores[i]) rank++;
-    }
-    pcts[i] = n <= 1 ? 0 : (rank - 1) / (n - 1);
-  }
-  return pcts;
+  if (n <= 1) return scores.map(() => 0);
+  // rank = 1 + count of strictly greater scores, from one descending sort.
+  const sorted = [...scores].sort((a, b) => b - a);
+  const firstIndex = new Map<number, number>();
+  sorted.forEach((v, i) => { if (!firstIndex.has(v)) firstIndex.set(v, i); });
+  return scores.map((v) => firstIndex.get(v)! / (n - 1));
 }
 
 /** The `COALESCE(hs.score, 0.0)` risk-score map over the `call-graph` identity,
@@ -855,9 +854,10 @@ function queryHighRiskFunctionsFact(
   graph: CallGraphFact,
   hotspot: readonly HotspotFact[],
   topRiskDecile: number,
+  testIds: ReadonlySet<number>,
 ): HighRiskFn[] {
   const byTarget = functionRiskScores(graph, hotspot);
-  const exported = graph.functions.filter((f) => f.isExported);
+  const exported = graph.functions.filter((f) => f.isExported && !testIds.has(f.id));
   const riskScores = exported.map((f) => byTarget.get(`${f.filePath}:${f.name}`) ?? 0.0);
   const pcts = percentRanks(riskScores);
   const ranked: HighRiskFn[] = [];
@@ -885,9 +885,10 @@ function getUntestedTopDecileFact(
   hotspot: readonly HotspotFact[],
   coverage: CoverageFact,
   topRiskDecile: number,
+  testIds: ReadonlySet<number>,
 ): UntestedFn[] {
   const byTarget = functionRiskScores(graph, hotspot);
-  const exported = graph.functions.filter((f) => f.isExported);
+  const exported = graph.functions.filter((f) => f.isExported && !testIds.has(f.id));
   const riskScores = exported.map((f) => byTarget.get(`${f.filePath}:${f.name}`) ?? 0.0);
   const pcts = percentRanks(riskScores);
   const covered = new Set<string>();
@@ -910,32 +911,18 @@ function getUntestedTopDecileFact(
   return out;
 }
 
-/** SQLite `LIKE` matcher (default case-insensitive, `%`/`_` wildcards) — the test
- *  globs are translated to `%`-patterns and matched with `LIKE` in the legacy. */
-function sqlLike(value: string, pattern: string): boolean {
-  let re = '';
-  for (const ch of pattern) {
-    if (ch === '%') re += '.*';
-    else if (ch === '_') re += '.';
-    else re += ch.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  }
-  return new RegExp(`^${re}$`, 'i').test(value);
+/** Function IDs in test files: those the run read for reach, and any test
+ *  file the run itself analyses (both are listed in `test-functions.files`). */
+function collectTestFuncIdsFact(graph: CallGraphFact, testFiles: ReadonlySet<string>): Set<number> {
+  return new Set(graph.functions.filter((f) => testFiles.has(f.filePath)).map((f) => f.id));
 }
 
-/** Function IDs in test files (re-homes `collectTestFuncIds`). */
-function collectTestFuncIdsFact(graph: CallGraphFact, testGlobs: readonly string[]): Set<number> {
-  const patterns = testGlobs.map((g) => g.replace(/\*\*/g, '%').replace(/\*/g, '%'));
-  if (patterns.length === 0) return new Set<number>();
-  const ids = new Set<number>();
-  for (const f of graph.functions) {
-    for (const p of patterns) {
-      if (sqlLike(f.filePath, p)) {
-        ids.add(f.id);
-        break;
-      }
-    }
-  }
-  return ids;
+/** What a risk score is, for the finding: the index's churn-weighted hotspot
+ *  score, or — in a plain audit — the function's cyclomatic complexity. */
+function riskLabel(score: number, hotspot: readonly HotspotFact[]): string {
+  return hotspot.some((h) => h.basis === 'complexity')
+    ? `complexity ${score}, ranked by complexity alone: this run has no churn-weighted hotspot scores`
+    : `risk ${score.toFixed(3)}`;
 }
 
 /** BFS outward from test-file function IDs through the call graph (re-homes
@@ -976,7 +963,7 @@ function collectReachableIdsFact(
 
 /** Flag high-risk functions not in the reachable set (re-homes
  *  `flagUnreachedHighRisk`). */
-function flagUnreachedHighRiskFact(highRiskFns: readonly HighRiskFn[], reachableIds: Set<number>): Finding[] {
+function flagUnreachedHighRiskFact(highRiskFns: readonly HighRiskFn[], reachableIds: Set<number>, hotspot: readonly HotspotFact[]): Finding[] {
   const findings: Finding[] = [];
   for (const fn of highRiskFns) {
     if (reachableIds.has(fn.id)) continue;
@@ -986,7 +973,7 @@ function flagUnreachedHighRiskFact(highRiskFns: readonly HighRiskFn[], reachable
       column: 0,
       severity: 'high',
       message:
-        `Exported function '${fn.name}' (risk ${fn.risk_score.toFixed(3)}) is not reachable from known test files. ` +
+        `Exported function '${fn.name}' (${riskLabel(fn.risk_score, hotspot)}) is not reachable from known test files. ` +
         `Add test coverage or import measured coverage with 'code-audit coverage --import <path>'.`,
       ruleId: 'cross-domain/uncovered-risk',
       symbol: fn.name,
@@ -1002,8 +989,9 @@ function detectMeasuredUncoveredFact(
   hotspot: readonly HotspotFact[],
   coverage: CoverageFact,
   topRiskDecile: number,
+  testIds: ReadonlySet<number>,
 ): Finding[] {
-  const untested = getUntestedTopDecileFact(graph, hotspot, coverage, topRiskDecile);
+  const untested = getUntestedTopDecileFact(graph, hotspot, coverage, topRiskDecile, testIds);
   const sourceFormat = coverage.source ?? 'unknown';
   const importedAt = coverage.importedAt;
   let staleWarning: string | null = null;
@@ -1024,7 +1012,7 @@ function detectMeasuredUncoveredFact(
       column: 0,
       severity: 'high',
       message:
-        `Exported function '${fn.functionName}' (risk ${fn.riskScore.toFixed(3)}) has no measured test coverage. ` +
+        `Exported function '${fn.functionName}' (${riskLabel(fn.riskScore, hotspot)}) has no measured test coverage. ` +
         `Top imported functions should have test coverage. Import coverage data with 'code-audit coverage --import <path>'.` +
         (staleWarning ?? ''),
       ruleId: 'cross-domain/uncovered-risk',
@@ -1038,25 +1026,23 @@ function detectMeasuredUncoveredFact(
 function detectStaticReachUncoveredFact(
   graph: CallGraphFact,
   hotspot: readonly HotspotFact[],
-  coverage: CoverageFact,
   topRiskDecile: number,
-  testGlobs: readonly string[],
+  testIds: ReadonlySet<number>,
   staticReachDepth: number,
 ): Finding[] {
-  // With no test function in the run (none exists, or excludePaths dropped
-  // them), reach from tests cannot be judged: every function would read as
-  // unreached.
-  const testIds = collectTestFuncIdsFact(graph, testGlobs);
+  // With no test function (the `test-functions` fact is then incomplete),
+  // reach from tests cannot be judged: every function would read as unreached.
   if (testIds.size === 0) return [];
-  const highRiskFns = queryHighRiskFunctionsFact(graph, hotspot, topRiskDecile);
+  const highRiskFns = queryHighRiskFunctionsFact(graph, hotspot, topRiskDecile, testIds);
   if (highRiskFns.length === 0) return [];
-  const reachableIds = collectReachableIdsFact(graph, testIds, staticReachDepth);
-  return flagUnreachedHighRiskFact(highRiskFns, reachableIds);
+  const reachableIds = collectReachableIdsFact(graph, new Set(testIds), staticReachDepth);
+  return flagUnreachedHighRiskFact(highRiskFns, reachableIds, hotspot);
 }
 
 /** The fact-based uncovered-risk detector (re-homes `detectUncoveredRisk`). */
 function detectUncoveredRiskFact(
-  graph: CallGraphFact,
+  functions: readonly FunctionIndexFact[],
+  tests: TestFunctionsFact,
   hotspot: readonly HotspotFact[],
   coverage: CoverageFact,
   c: CoverageThresholds,
@@ -1065,12 +1051,14 @@ function detectUncoveredRiskFact(
   // With no risk score, every function ties and the top decile is all of
   // them: there is no ranking to judge (the hotspot fact says why).
   if (!hotspot.some((h) => h.type === 'function')) return [];
+  // One graph over the run's functions and the test functions read for reach;
+  // test functions are walk roots only, never ranked or reported.
+  const graph = buildRunCallGraph([...functions, ...tests.functions]);
+  const testIds = collectTestFuncIdsFact(graph, new Set(tests.files));
   if (coverage.measuredCount > 0) {
-    return detectMeasuredUncoveredFact(graph, hotspot, coverage, topRiskDecile);
+    return detectMeasuredUncoveredFact(graph, hotspot, coverage, topRiskDecile, testIds);
   }
-  const testGlobs = c.testGlobs ?? DEFAULT_TEST_GLOBS;
-  const staticReachDepth = c.staticReachDepth ?? 2;
-  return detectStaticReachUncoveredFact(graph, hotspot, coverage, topRiskDecile, testGlobs, staticReachDepth);
+  return detectStaticReachUncoveredFact(graph, hotspot, topRiskDecile, testIds, c.staticReachDepth ?? 2);
 }
 
 // ── Scoped runs: the lifecycle absence is not established ──────────────────
@@ -1177,6 +1165,7 @@ const noValidatorReachable: RuleDefinition<ValidatorReachNeeds> = {
   message: META['cross-domain/no-validator-reachable'].message,
   docs: META['cross-domain/no-validator-reachable'].docs,
   thresholds: META['cross-domain/no-validator-reachable'].thresholds,
+  enabledBy: 'validatorBypass',
   samples: META['cross-domain/no-validator-reachable'].samples,
   analyze(ctx): Finding[] {
     const vb = ctx.thresholds['validatorBypass'] as
@@ -1208,12 +1197,14 @@ const uncoveredRisk: RuleDefinition<UncoveredRiskNeeds> = {
   message: META['cross-domain/uncovered-risk'].message,
   docs: META['cross-domain/uncovered-risk'].docs,
   thresholds: META['cross-domain/uncovered-risk'].thresholds,
+  enabledBy: 'coverage',
   samples: META['cross-domain/uncovered-risk'].samples,
   analyze(ctx): Finding[] {
     const c = ctx.thresholds['coverage'] as CoverageThresholds | undefined;
     if (!c) return [];
     return detectUncoveredRiskFact(
-      ctx.facts['call-graph'],
+      ctx.facts['function-index'],
+      ctx.facts['test-functions'],
       ctx.facts['hotspot'],
       ctx.facts['coverage'],
       c,

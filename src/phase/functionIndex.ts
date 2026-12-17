@@ -102,6 +102,20 @@ function row(
   };
 }
 
+/** The per-file context `row` reads. The import local-name set is the one
+ *  `extractIdentifierUsage` keys on (Item 4 2b), built once per file from
+ *  `getImportsDetailed` exactly as `functionScanner.ts` builds it. */
+function scanContext(file: AstFile, lang: string): Parameters<typeof row>[4] {
+  const root = file.ast.root;
+  return {
+    filePath: file.file,
+    sourceCode: file.source,
+    lang,
+    importMap: buildImportMap(root, file.source),
+    importNames: new Set(getImportsDetailed(root, file.source).map((imp) => imp.localName)),
+  };
+}
+
 /**
  * Extract every function/method/component from one parsed file.
  *
@@ -117,12 +131,7 @@ export function extractFunctionIndex(file: AstFile): FunctionIndexFact[] {
   if (lang === 'go') return extractGoFunctionIndex(file);
   if (lang !== 'typescript' && lang !== 'javascript') return [];
 
-  const importMap = buildImportMap(root, sourceCode);
-  // Item 4 2b — the import local-name set `extractIdentifierUsage` keys on,
-  // built once per file from `getImportsDetailed` exactly as `functionScanner.ts`
-  // builds it (`new Set(detailedImports.map(imp => imp.localName))`).
-  const importNames = new Set(getImportsDetailed(root, sourceCode).map((imp) => imp.localName));
-  const scanCtx = { filePath, sourceCode, lang, importMap, importNames };
+  const scanCtx = scanContext(file, lang);
   const entries: FunctionIndexFact[] = [];
 
   // Pass 1 — named function declarations and class methods.
@@ -159,7 +168,7 @@ export function extractFunctionIndex(file: AstFile): FunctionIndexFact[] {
   // Pass 3 — React component detection. Upgrade an existing entry (function /
   // arrow declared with the component's name) or append a new one (class
   // component, function_expression, memo/forwardRef wrapper).
-  const hasReactImport = [...importMap.values()].some((v) => v.modulePath === 'react');
+  const hasReactImport = [...scanCtx.importMap.values()].some((v) => v.modulePath === 'react');
   if (
     filePath.endsWith('.tsx') ||
     filePath.endsWith('.jsx') ||
@@ -183,6 +192,39 @@ export function extractFunctionIndex(file: AstFile): FunctionIndexFact[] {
   }
 
   return entries;
+}
+
+/**
+ * The reach roots of one TypeScript/JavaScript test file: a single file-level
+ * entry carrying every call the file makes. A jest/vitest/mocha test body is an
+ * anonymous callback (`it('…', () => priceOf(2))`), which the function index
+ * never rows, so without this a test file supplies no root and every function
+ * it calls reads as unreached. The entry is named after no declared function
+ * (`<test file>`), so no call resolves to it; it is a walk root only.
+ *
+ * @param file - The parsed test file.
+ * @returns The file-level root, or nothing for a language without one.
+ */
+export function extractTestFileRoot(file: AstFile): FunctionIndexFact[] {
+  const lang = getLanguageFromPath(file.file);
+  if (lang !== 'typescript' && lang !== 'javascript') return [];
+  const root = file.ast.root;
+  const entry = row(root, '<test file>', 'function', null, scanContext(file, lang), false);
+  // A rendered component is used, not called: `render(<Price n={2} />)` reaches
+  // `Price` the way `priceOf(2)` reaches `priceOf`.
+  return [{ ...entry, functionCalls: [...new Set([...entry.functionCalls, ...renderedComponents(root, file.source)])] }];
+}
+
+/** The capitalised JSX element names a tree renders (`<Price/>`, `<Price>`). */
+function renderedComponents(root: ASTNode, sourceCode: string): string[] {
+  const names: string[] = [];
+  walkAST(root, (node) => {
+    if (node.type !== 'jsx_self_closing_element' && node.type !== 'jsx_opening_element') return;
+    const tag = node.children?.find((c) => c.type === 'identifier' || c.type === 'member_expression');
+    const name = tag ? getNodeText(tag, sourceCode).split('.').pop() : undefined;
+    if (name && /^[A-Z]/.test(name)) names.push(name);
+  });
+  return names;
 }
 
 /**

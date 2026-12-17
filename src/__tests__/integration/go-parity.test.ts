@@ -168,14 +168,10 @@ describe('Go parity: every Go-reading rule reports its Go fixture', () => {
   // A rule whose input this audit cannot supply yet is held to the honest
   // state instead — the coverage panel says `incomplete` and why, never `clean`
   // — until the named board card lands and a marker replaces the entry.
-  const AWAITING_CARD: Readonly<Record<string, string>> = {
-    'cross-domain/uncovered-risk': 'uncovered-risk-cannot-rank-without-index-hotspot-scores',
-  };
+  const AWAITING_CARD: Readonly<Record<string, string>> = {};
 
   /** The whole-run fact each awaiting rule is missing. */
-  const AWAITING_FACT: Readonly<Record<string, RegExp>> = {
-    'cross-domain/uncovered-risk': /fact "hotspot"/,
-  };
+  const AWAITING_FACT: Readonly<Record<string, RegExp>> = {};
 
   it.each(Object.entries(AWAITING_CARD))('%s reports incomplete (not clean) until %s', (rule) => {
     const entry = coverage.find((c) => c.ruleId === rule);
@@ -186,9 +182,7 @@ describe('Go parity: every Go-reading rule reports its Go fixture', () => {
   // A producer that threw on a fixture file leaves its fact incomplete there,
   // and every row that file pins then tests the fallback, not the analysis.
   it('every fact is built for every fixture file: no rule reports a file it could not read', () => {
-    // Hotspot scores are missing for the whole run, not a file: carded above.
     const missing = coverage
-      .filter((c) => !/fact "hotspot"/.test(c.reason ?? ''))
       .filter((c) => /incomplete(?::| for \d+ file)/.test(c.reason ?? ''))
       .map((c) => `${c.ruleId} (${c.state}): ${c.reason}`);
     expect(missing).toEqual([]);

@@ -138,6 +138,7 @@ const OBJECT_FACTS: ReadonlySet<FactKind> = new Set<FactKind>([
   'reachability',
   'call-graph',
   'coverage',
+  'test-functions',
   'receiver-provenance',
 ]);
 
@@ -202,6 +203,10 @@ function assertShape(kind: FactKind, value: unknown): void {
       const coverage = value as FactShapes['coverage'];
       expect(typeof coverage.measuredCount, `producer for ${kind} must expose a numeric .measuredCount`).toBe('number');
       expect(Array.isArray(coverage.entries), `producer for ${kind} must expose .entries array`).toBe(true);
+    } else if (kind === 'test-functions') {
+      const tf = value as FactShapes['test-functions'];
+      expect(Array.isArray(tf.files), `producer for ${kind} must expose .files array`).toBe(true);
+      expect(Array.isArray(tf.functions), `producer for ${kind} must expose .functions array`).toBe(true);
     } else if (kind === 'receiver-provenance') {
       const rp = value as FactShapes['receiver-provenance'];
       expect(Array.isArray(rp.files), `producer for ${kind} must expose .files array`).toBe(true);

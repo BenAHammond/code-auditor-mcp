@@ -29,7 +29,10 @@ import { promises as fs } from 'fs';
 import { MIGRATED_RULES } from './rules/registry.js';
 import { fileProducerFor, PRODUCERS, CORPUS_PRODUCERS } from './producers.js';
 import { oracleShortfall } from './oracles.js';
-import { formatFor, parseOne, type InputFile } from './runner.js';
+import { coverageFormatFor, formatFor, parseOne, type InputFile } from './runner.js';
+import { collectTestFunctions } from './testFunctions.js';
+import { logMcp } from '../mcpDiagnostics.js';
+import { DEFAULT_TEST_GLOBS } from '../config/defaults.js';
 import { loadTailwindConfig, tokensToStyleTokens } from '../styles/tailwindConfigLoader.js';
 import { findFiles, UNREAD_STYLE_EXTENSIONS, getSourceExtensions } from '../utils/fileDiscovery.js';
 import type {
@@ -58,6 +61,7 @@ import type {
   UnresolvedImportFact,
   UnresolvedQuerySite,
   WithinFileProvenanceFact,
+  TestFunctionsFact,
 } from './types.js';
 import type { CoverageDiagnostic, IndexHandle } from '../types.js';
 import type { UnprovenQueryReceiver } from '../analyzers/receiverResolution.js';
@@ -163,6 +167,8 @@ export interface PhaseInfra {
   scoped?: boolean;
   /** Full corpus discovery list (unfiltered) for alias resolution. */
   corpusFiles?: readonly string[];
+  /** The coverage `testGlobs`: the files `test-functions` reads for reach. */
+  testGlobs?: readonly string[];
   /** Virtual-module specifiers (config, default DEFAULT_VIRTUAL_MODULES). */
   importVirtualModules?: readonly string[];
   /** tsconfig `paths` + `baseUrl` for alias classification + resolution. */
@@ -476,7 +482,7 @@ async function buildFacts(
     const format = formatFor(r.file);
     for (const [kind, items] of r.fragments) {
       const acc = (facts.get(kind) as unknown[] | undefined) ?? [];
-      acc.push(...items);
+      appendAll(acc, items);
       facts.set(kind, acc);
       // The source format of every merged item, index-aligned with `acc`, so a
       // rule is handed only the items from the languages it declares.
@@ -536,10 +542,12 @@ async function buildFacts(
     (facts.get('export-symbols') as ExportSymbolFact[] | undefined) ?? [],
   );
 
+  const testFunctions = needed.has('test-functions') ? await readTestRoots(files, infra) : undefined;
   const corpusCtx: CorpusContext = {
     projectRoot: infra?.projectRoot,
     scoped: infra?.scoped,
     corpusFiles: infra?.corpusFiles,
+    testFunctions,
     virtualModules: infra?.importVirtualModules,
     tsconfigAliases: infra?.tsconfigAliases,
     packageEntryPoints: infra?.packageEntryPoints,
@@ -724,6 +732,36 @@ function topoSortCorpusKinds(
  *  in-flight tasks, so a huge repository does not materialize a wall of
  *  concurrent parses. Input order is preserved in the result array, so the
  *  caller's file-sorted merge is the single determinism anchor. */
+/**
+ * The project's test files, read for reach only (`collectTestFunctions`). They
+ * are parsed here, once, because parsing is async and corpus producers are not.
+ *
+ * @param files - The run's files (a Go test among them is already indexed).
+ * @param infra - The run's infrastructure: corpus files, test globs, root.
+ * @returns The `test-functions` fact.
+ */
+function readTestRoots(files: readonly InputFile[], infra: PhaseInfra | undefined): Promise<TestFunctionsFact> {
+  return collectTestFunctions(
+    infra?.corpusFiles ?? [],
+    new Set(files.map((f) => f.path)),
+    infra?.testGlobs ?? DEFAULT_TEST_GLOBS,
+    infra?.projectRoot,
+  );
+}
+
+/**
+ * Append `items` to `target` one by one. `target.push(...items)` passes every
+ * item as a call argument, and a large generated file (tens of thousands of
+ * string literals) overflows the call stack that way: the producer then reads
+ * as having thrown, and its fact goes incomplete for the file.
+ *
+ * @param target - The array appended to.
+ * @param items - The items to append, in order.
+ */
+function appendAll<T>(target: T[], items: readonly T[]): void {
+  for (const item of items) target.push(item);
+}
+
 async function mapWithConcurrency<T, R>(
   items: readonly T[],
   fn: (item: T) => Promise<R>,
@@ -770,10 +808,14 @@ async function processFile(
   const shortfalls: OracleShortfall[] = [];
 
   if (!parsed) {
-    const format = formatFor(input.path);
+    // A file whose extension names no format (`.toml`) supplies no fact, so it
+    // leaves none incomplete; `formatFor`'s `typescript` fallback would mark
+    // every TypeScript fact incomplete for it.
+    const format = coverageFormatFor(input.path);
     for (const kind of fileKinds) {
-      if (fileProducerFor(kind, format)) incomplete.push(kind);
+      if (format && fileProducerFor(kind, format)) incomplete.push(kind);
     }
+    if (incomplete.length > 0) logMcp('warn', 'phase', 'file did not parse; its facts are incomplete', { file: input.path });
     return { file: input.path, fragments, incomplete, shortfalls };
   }
 
@@ -791,12 +833,20 @@ async function processFile(
         // fact-build cost in the same slowest-first breakdown as the rules.
         const emitted = withRuleTiming(`producer:${producer.id}`, () => producer.process(parsed)) as unknown[];
         const acc = fragments.get(kind) ?? [];
-        acc.push(...emitted);
+        appendAll(acc, emitted);
         fragments.set(kind, acc);
         const sf = oracleShortfall(producer.oracle, parsed, emitted, producer.id);
         if (sf) shortfalls.push(sf);
-      } catch {
+      } catch (error) {
+        // The fact is marked incomplete for this file (rules reading it say so);
+        // which producer failed, where and why is logged, not swallowed.
         incomplete.push(kind);
+        logMcp('warn', 'phase', 'producer threw; its fact is incomplete for this file', {
+          producer: producer.id,
+          file: input.path,
+          error: error instanceof Error ? error.message : String(error),
+          at: error instanceof Error ? error.stack?.split('\n').slice(1, 6).map((l) => l.trim()) : undefined,
+        });
       }
     }
   } finally {
@@ -847,7 +897,7 @@ async function analyzeAll(
     // wrappers no longer run for migrated rules). Records the full async analyze
     // under the rule's ID so the gate's per-rule breakdown reports the dominant
     // rule again, not `(no rules recorded)`.
-    findings.push(...(await withRuleTimingAsync(rule.id, () => rule.analyze(ctx as never)) as readonly Finding[]));
+    appendAll(findings, await withRuleTimingAsync(rule.id, () => rule.analyze(ctx as never)) as readonly Finding[]);
   }
   return { findings, diagnostics, candidates };
 }

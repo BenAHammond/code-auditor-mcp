@@ -61,12 +61,14 @@ describe('validator-bypass fixture', () => {
     expect(cov?.reason).toBeUndefined();
   });
 
-  it('uncovered-risk says why it could not rank, instead of flagging every function', () => {
+  // The fixture has no test file: reach from tests cannot be judged, so the
+  // rule reports nothing and says why, rather than flagging every function.
+  it('uncovered-risk says why it could not judge reach, instead of flagging every function', () => {
     expect(sites('cross-domain/uncovered-risk')).toEqual([]);
     const cov = coverageOf('cross-domain/uncovered-risk');
     if (cov) {
       expect(cov.state).not.toBe('clean');
-      if (cov.state === 'incomplete') expect(cov.reason).toMatch(/hotspot/);
+      if (cov.state === 'incomplete') expect(cov.reason).toMatch(/test-functions/);
     }
   });
 });

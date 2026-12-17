@@ -116,6 +116,7 @@ export interface FactShapes {
   'call-graph': CallGraphFact;
   'batch-functions': BatchFunctionFact[];
   'hotspot': HotspotFact[];
+  'test-functions': TestFunctionsFact;
   'coverage': CoverageFact;
   'clone-pair-history': ClonePairHistoryFact;
   'defined-classes': DefinedClassesFact[];
@@ -2205,6 +2206,22 @@ export type HotspotFact = {
   target: string;
   type: string;
   score: number;
+  /** Where the score came from: the index's churn-weighted `hotspot_scores`,
+   *  or — when the index holds none, as in a plain audit — the function's own
+   *  cyclomatic complexity. Absent means `index`. */
+  basis?: 'index' | 'complexity';
+};
+
+/**
+ * The project's test files and, for those the run left out (the default
+ * `excludePaths` drop them), their functions — read for reach only, never
+ * reported (see `testFunctions.ts`). `files` lists every file matching the
+ * coverage `testGlobs`, in the run or not.
+ */
+export type TestFunctionsFact = {
+  testGlobs: string[];
+  files: string[];
+  functions: FunctionIndexFact[];
 };
 
 /**
@@ -2375,6 +2392,12 @@ export interface RuleDefinition<N extends Needs> {
   readonly docs: string;
   readonly thresholds: readonly ThresholdKey[];
   readonly thresholdRationale?: string;
+  /** An opt-in rule's switch: the threshold key that must be set in the
+   *  project's own config for the rule to run. Its section is deliberately
+   *  absent from the runtime defaults, so a rule carrying this is enabled only
+   *  where a project asks for it, and reports `notApplicable` (naming the key)
+   *  everywhere else — and the facts only it reads are not built. */
+  readonly enabledBy?: ThresholdKey;
   readonly samples: RuleSamples;
   /** Directive H item 5 — the rule's disposition vocabulary, the labels it can
    *  assign a candidate site. The audit reads this from the rule (via the
@@ -2583,6 +2606,9 @@ export interface CorpusContext {
   scoped?: boolean;
   /** Full corpus discovery list (unfiltered) for alias resolution. */
   corpusFiles?: readonly string[];
+  /** The project's test functions, read before the corpus producers run
+   *  (parsing is async; producers are not). Absent when no rule needs them. */
+  testFunctions?: TestFunctionsFact;
   /** Virtual-module specifiers (exact match), default DEFAULT_VIRTUAL_MODULES. */
   virtualModules?: readonly string[];
   /** tsconfig `paths` + `baseUrl` for alias classification + resolution. */

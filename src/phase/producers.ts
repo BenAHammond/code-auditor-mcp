@@ -47,6 +47,7 @@ import type {
   ReachabilityFact,
   CallGraphFact,
   HotspotFact,
+  TestFunctionsFact,
   CoverageFact,
   ClonePairHistoryFact,
   DefinedClassesFact,
@@ -817,28 +818,48 @@ export const CORPUS_PRODUCERS = {
   } satisfies CorpusProcessor<'call-graph', readonly ['function-index']>,
   // `hotspot` (R4 uncovered-risk) — the `hotspot_scores` rows the uncovered-risk
   // ranking LEFT-JOINs on (target = file_path || ':' || name, type = 'function').
+  // A plain audit has no index scores (index sync computes them from churn);
+  // it then ranks by each function's own cyclomatic complexity, and says so.
   'hotspot': {
     id: 'hotspot',
     produces: 'hotspot',
-    needs: [],
+    needs: ['function-index'],
     // uncovered-risk ranks functions by these scores; with none, it cannot.
     incomplete(output) {
       return output.some((h) => h.type === 'function')
         ? null
-        : 'the code index holds no function hotspot scores (index sync computes them; audit does not)';
+        : 'no function in the run has a risk score (no index hotspot scores, and no function with a complexity reading)';
     },
-    process(_facts, ctx): HotspotFact[] {
+    process(facts, ctx): HotspotFact[] {
       const ih: IndexHandle | undefined = ctx?.indexHandle;
-      if (!ih) return [];
       let rows: Array<{ target: string; type: string; score: number }> = [];
       try {
-        rows = ih.query('SELECT target, type, score FROM hotspot_scores') as Array<{ target: string; type: string; score: number }>;
+        rows = ih ? ih.query('SELECT target, type, score FROM hotspot_scores') as Array<{ target: string; type: string; score: number }> : [];
       } catch {
-        // `hotspot_scores` may not exist — degrade to an empty fact.
+        // `hotspot_scores` may not exist — fall through to complexity.
       }
-      return rows.map((r) => ({ target: r.target, type: r.type, score: r.score }));
+      if (rows.some((r) => r.type === 'function')) {
+        return rows.map((r) => ({ target: r.target, type: r.type, score: r.score, basis: 'index' as const }));
+      }
+      return facts['function-index'].map((f) => ({ target: `${f.file}:${f.name}`, type: 'function', score: f.complexity, basis: 'complexity' as const }));
     },
-  } satisfies CorpusProcessor<'hotspot', readonly []>,
+  } satisfies CorpusProcessor<'hotspot', readonly ['function-index']>,
+  // `test-functions` (uncovered-risk) — the project's test functions, parsed
+  // before the corpus producers run (see testFunctions.ts). No test file means
+  // reach from tests cannot be judged: incomplete, never a clean reading.
+  'test-functions': {
+    id: 'test-functions',
+    produces: 'test-functions',
+    needs: [],
+    incomplete(output) {
+      return output.files.length > 0
+        ? null
+        : `no file in the project matches the coverage testGlobs (${output.testGlobs.join(', ') || 'none configured'}), so reach from tests cannot be judged`;
+    },
+    process(_facts, ctx): TestFunctionsFact {
+      return ctx?.testFunctions ?? { testGlobs: [], files: [], functions: [] };
+    },
+  } satisfies CorpusProcessor<'test-functions', readonly []>,
   // `coverage` (R4 uncovered-risk) — the `coverage_data` identity projection plus
   // the two measured-path metadata reads the legacy `detectMeasuredUncovered`
   // made (source/imported_at LIMIT 1, and `last_full_sync_timestamp` for stale
@@ -1215,6 +1236,7 @@ export const FACT_KINDS = {
   'call-graph': true,
   'batch-functions': true,
   'hotspot': true,
+  'test-functions': true,
   'coverage': true,
   'clone-pair-history': true,
   'defined-classes': true,

@@ -46,6 +46,21 @@ export function resolvePhaseThresholds(
 }
 
 /**
+ * The rules this run enables: every migrated rule, less each opt-in rule
+ * (`enabledBy`) whose switch the resolved thresholds do not carry.
+ *
+ * @param thresholds - The per-rule thresholds from {@link resolvePhaseThresholds}.
+ * @returns The enabled rule ids.
+ */
+export function enabledPhaseRules(thresholds: ReadonlyMap<string, ThresholdValues>): Set<string> {
+  return new Set(
+    MIGRATED_RULES
+      .filter((rule) => !rule.enabledBy || thresholds.get(rule.id)?.[rule.enabledBy] != null)
+      .map((rule) => rule.id),
+  );
+}
+
+/**
  * Project the analyzer's (default-merged) config onto the flat keys the migrated
  * rules read. Only `data-access` carries a nested knob the rules read flat today.
  */
