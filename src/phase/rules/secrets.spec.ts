@@ -220,3 +220,17 @@ describe('hardcoded-secret — a value served as a response body is published, n
     expect(await findings(goHandler(body), 'web.go')).toHaveLength(1);
   });
 });
+
+describe('hardcoded-secret — a masked display value is a redaction, not a key', () => {
+  it.each([
+    ['bullets with a visible suffix', '••••••••••••••••7f2a'],
+    ['a provider prefix, asterisks and a suffix', 'sk_live_****1234'],
+    ['x-masking with a suffix', 'xxxxxxxx-4242'],
+  ])('%s is not reported under a credential name', async (_label, value) => {
+    expect(await findings(`const apiKey = '${value}';`)).toEqual([]);
+  });
+
+  it('a value with only a few mask characters is still judged', async () => {
+    expect(await findings(`const apiKey = 'ab**9f3kq7zz';`)).toHaveLength(1);
+  });
+});

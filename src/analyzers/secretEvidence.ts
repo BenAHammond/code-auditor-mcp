@@ -128,13 +128,17 @@ const STRUCTURAL_SYMBOL = /[^A-Za-z0-9\-_.\s/@:]/;
 /** Values in a recognisable non-credential format: a CSS function
  *  (`var(--brand-500)`, `rgb(0 0 0)`), a hex colour, a CSS length or duration,
  *  or a template placeholder — a word in a template's delimiters (`[NAME]`,
- *  `{{ name }}`, `<name>`, `${NAME}`, `%NAME%`), the text a fill replaces.
+ *  `{{ name }}`, `<name>`, `${NAME}`, `%NAME%`), the text a fill replaces,
+ *  or a masked display value — a run of mask characters with at most a short
+ *  visible prefix and suffix (`••••••••7f2a`, `sk_live_****1234`,
+ *  `xxxxxxxx-4242`), the redacted form a UI shows instead of the key.
  *  The mirror image of the credential formats: evidence of what a value is. */
 const NON_CREDENTIAL_FORMATS: readonly RegExp[] = [
   /^(?:\[[A-Za-z][A-Za-z _.-]*\]|\{\{?\s*[A-Za-z][A-Za-z _.-]*\s*\}?\}|<[A-Za-z][A-Za-z _.-]*>|\$\{[A-Za-z_][A-Za-z_.]*\}|%[A-Za-z_][A-Za-z_]*%)$/,
   /^[a-z-]+\(.*\)$/i,
   /^#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/i,
   /^-?\d*\.?\d+(?:px|rem|em|%|vh|vw|ch|ms|s|pt)$/,
+  /^[A-Za-z0-9_-]{0,12}(?:[•●∙·*]{4,}|[xX]{6,})-?[A-Za-z0-9]{0,6}$/,
 ];
 
 /** Value evidence for a credential context: a digit or a hard symbol, no
