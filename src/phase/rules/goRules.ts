@@ -42,6 +42,7 @@ import { goPackageSurfaceByDir, type GoPackageSurface } from '../goPackageBindin
 import stdlibErrorResults from '../../languages/go/stdlib-error-results.json' with { type: 'json' };
 import { readGoModules } from '../../languages/go/goModules.js';
 import { unguardedAccesses } from '../goGuardedBy.js';
+import { goroutineMapWrites } from '../goGoroutineMapWrites.js';
 
 /** Import path → function → result count, for stdlib functions whose last result is `error`. */
 const STDLIB_ERROR_RESULTS: Readonly<Record<string, Readonly<Record<string, number>>>> = stdlibErrorResults.functions;
@@ -302,6 +303,15 @@ const concurrency: RuleDefinition<ConcurrencyNeeds> = {
         'concurrency', 'severe',
         `Method "${u.method.name}" touches ${u.receiver}.${u.field} without holding ${u.receiver}.${u.lock}, which guards it in ${u.held} of the ${u.total} methods that touch it`,
         u.method.file, u.method.line, u.method.name,
+      ));
+    }
+    // A map field a goroutine writes with no lock held while other code of the
+    // type writes it too (see goGoroutineMapWrites.ts).
+    for (const w of goroutineMapWrites(ctx.facts['concurrency-primitives'])) {
+      out.push(finding(
+        'concurrency', 'severe',
+        `Goroutine started in "${w.method.name}" writes map ${w.receiver}.${w.field} (in ${w.receiver}.${w.via}) with no lock held, while "${w.otherWriter}" also writes it; concurrent map writes abort the process`,
+        w.method.file, w.goLine, w.method.name,
       ));
     }
     return out;

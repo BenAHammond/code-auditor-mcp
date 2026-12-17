@@ -14,6 +14,7 @@
 import type { ASTNode } from '../types.js';
 import { walkAST, getNodeText } from '../adapterBridge.js';
 import { baseTypeName } from '../typeName.js';
+import { goMapWriteSummary, type GoMapWrite, type GoGoroutineRun } from './goMapWrites.js';
 
 /** The receiver-use summary of one Go method (empty for a plain function). */
 export interface GoReceiverAccess {
@@ -27,12 +28,16 @@ export interface GoReceiverAccess {
   unlocks: string[];
   /** Methods called on the receiver (`s.helper()` → `helper`). */
   selfCalls: string[];
+  /** Writes to receiver map fields outside any goroutine, with the lock state at each (see goMapWrites.ts). */
+  mapWrites: GoMapWrite[];
+  /** What each `go` statement in the body runs. */
+  goroutines: GoGoroutineRun[];
 }
 
 const LOCK_METHODS = new Set(['Lock', 'RLock']);
 const UNLOCK_METHODS = new Set(['Unlock', 'RUnlock']);
 
-const NONE: GoReceiverAccess = { receiver: null, fields: [], locks: [], unlocks: [], selfCalls: [] };
+const NONE: GoReceiverAccess = { receiver: null, fields: [], locks: [], unlocks: [], selfCalls: [], mapWrites: [], goroutines: [] };
 
 /** The receiver's name and base type of a method declaration. */
 function receiverOf(method: ASTNode, source: string): GoReceiverAccess['receiver'] {
@@ -66,7 +71,8 @@ function isCallee(node: ASTNode): boolean {
  * @param method - The `method_declaration` (a function yields the empty summary).
  * @param body - Its body block.
  * @param source - The file source.
- * @returns The receiver, the fields touched, the locks taken and released, and the self-calls.
+ * @returns The receiver, the fields touched, the locks taken and released, the self-calls,
+ *   the map writes and what each goroutine runs.
  */
 export function goReceiverAccess(method: ASTNode, body: ASTNode, source: string): GoReceiverAccess {
   const receiver = receiverOf(method, source);
@@ -88,5 +94,6 @@ export function goReceiverAccess(method: ASTNode, body: ASTNode, source: string)
     }
     fields.add(field);
   });
-  return { receiver, fields: [...fields], locks: [...locks], unlocks: [...unlocks], selfCalls: [...selfCalls] };
+  const { mapWrites, goroutines } = goMapWriteSummary(body, receiver.name, source);
+  return { receiver, fields: [...fields], locks: [...locks], unlocks: [...unlocks], selfCalls: [...selfCalls], mapWrites, goroutines };
 }
