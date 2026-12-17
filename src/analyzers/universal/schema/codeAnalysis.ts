@@ -2651,10 +2651,53 @@ function findSqlKeywordOffsets(text: string): QuerySiteOffset[] {
     pattern.lastIndex = 0;
     let m: RegExpExecArray | null;
     while ((m = pattern.exec(text)) !== null) {
+      if (!startsWord(text, m.index)) continue;
+      const shape = STATEMENT_SHAPE[keyword];
+      if (shape && !shape.test(statementWindow(text, m.index, m.index + m[0].length))) continue;
       sites.push({ offset: m.index, method: keyword });
     }
   }
   return sites;
+}
+
+/** True when the match at `index` begins a word: `FilterSelect` and `onUpdate` hold no keyword. */
+function startsWord(text: string, index: number): boolean {
+  return index === 0 || !/[\w$]/.test(text[index - 1]);
+}
+
+/**
+ * What must follow a keyword for it to begin a statement. A bare keyword is
+ * English as often as SQL: "Select a role", "Update User" and a JSX `<Select>`
+ * are not queries, and "Select status" even parses as one. A query names its
+ * table: SELECT reads FROM one, UPDATE names one then SET. INSERT and DELETE
+ * patterns already carry their INTO / FROM.
+ */
+const STATEMENT_SHAPE: Readonly<Record<string, RegExp>> = {
+  SELECT: /\bFROM\b/i,
+  UPDATE: /^\s*[\w."`[\]]+\s+SET\b/i,
+};
+
+const QUOTES = new Set(["'", '"', '`']);
+
+/**
+ * The text after a keyword that can still belong to its statement. When the
+ * keyword opens a string literal (only whitespace between it and a quote), the
+ * statement runs to that quote's next occurrence, so a quoted identifier of
+ * another kind (`SELECT "id" FROM t` in a template) stays inside. Otherwise it
+ * stops at the first quote, markup or brace, or semicolon.
+ */
+function statementWindow(text: string, start: number, end: number): string {
+  let i = start - 1;
+  while (i >= 0 && /\s/.test(text[i])) i--;
+  const opener = i >= 0 && QUOTES.has(text[i]) ? text[i] : null;
+  const limit = Math.min(text.length, end + 4000);
+  let j = end;
+  while (j < limit) {
+    const c = text[j];
+    if (opener ? c === opener : QUOTES.has(c) || c === '<' || c === '>' || c === '{' || c === '}' || c === ';') break;
+    j++;
+  }
+  return text.slice(end, j);
 }
 
 /** A located query site: the character offset of the site's method name plus a
