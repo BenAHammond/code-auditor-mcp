@@ -66,6 +66,7 @@ import { declareNeeds } from '../languageCoverage.js';
 import * as path from 'node:path';
 import type { RuleDefinition, Finding, AnalysisContext, SchemaUsageFact, CallGraphFact, BatchFunctionFact, HotspotFact, CoverageFact, ResolutionFact, ImportSpecifiersFact, FunctionIndexFact, TestFunctionsFact } from '../types.js';
 import { buildRunCallGraph } from '../runCallGraph.js';
+import { isToolOwnedSource } from '../../languages/sql/toolTables.js';
 import { RULE_REGISTRY } from '../../analyzers/ruleRegistry.js';
 import { DEFAULT_VALIDATOR_PACKAGES, DEFAULT_TEST_GLOBS } from '../../config/defaults.js';
 
@@ -259,7 +260,10 @@ function lifecycleObservableTables(
   imports?: readonly ImportSpecifiersFact[],
 ): Set<string> {
   const orm = ormDeclaredTables(resolution, imports);
-  return new Set([...nonFacadeTables(usages)].filter((t) => !orm.has(t.toLowerCase())));
+  // A migration runner's or job queue's own table: the tool writes and reads
+  // it, so the application's one-sided use is the expected shape.
+  const tool = new Set((resolution?.tables ?? []).filter((t) => isToolOwnedSource(t.source)).map((t) => t.name.toLowerCase()));
+  return new Set([...nonFacadeTables(usages)].filter((t) => !orm.has(t.toLowerCase()) && !tool.has(t.toLowerCase())));
 }
 
 /** The tables referenced by at least one `select` usage (origin-agnostic). */

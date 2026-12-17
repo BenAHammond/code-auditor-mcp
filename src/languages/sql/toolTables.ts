@@ -27,8 +27,16 @@ const NPM_TOOL_TABLES: Readonly<Record<string, readonly string[]>> = {
 /** One tool-owned table and the dependency that declares it. */
 export interface ToolTable {
   readonly name: string;
-  /** Provenance label: `tool: <package>`. */
+  /** Provenance label: `tool: <package>` (see {@link isToolOwnedSource}). */
   readonly source: string;
+}
+
+const TOOL_SOURCE_PREFIX = 'tool: ';
+
+/** True when a catalog table's provenance label says a tool creates and
+ *  maintains it, so the application neither owns its writes nor its reads. */
+export function isToolOwnedSource(source: string | undefined): boolean {
+  return source?.startsWith(TOOL_SOURCE_PREFIX) ?? false;
 }
 
 /**
@@ -42,7 +50,7 @@ export function toolOwnedTables(projectRoot: string, corpusFiles: readonly strin
   const deps = manifestDependencies(projectRoot, corpusFiles);
   const out = new Map<string, ToolTable>();
   const add = (pkg: string, tables: readonly string[] | undefined): void => {
-    for (const name of tables ?? []) if (!out.has(name)) out.set(name, { name, source: `tool: ${pkg}` });
+    for (const name of tables ?? []) if (!out.has(name)) out.set(name, { name, source: `${TOOL_SOURCE_PREFIX}${pkg}` });
   };
   for (const mod of deps.go) add(mod, GO_TOOL_TABLES[mod.replace(/\/v\d+$/, '')]);
   for (const pkg of deps.npm) add(pkg, NPM_TOOL_TABLES[pkg]);

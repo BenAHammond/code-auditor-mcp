@@ -314,12 +314,12 @@ func (r *Repo) LandOutbox(orgID string, ids []string) error {
 
 // MigrationVersion reads the migration runner's own bookkeeping table.
 func (r *Repo) MigrationVersion() *sql.Row {
-	return r.db.QueryRow("SELECT version, dirty FROM schema_migrations LIMIT 1") // want-not: unknown-table
+	return r.db.QueryRow("SELECT version, dirty FROM schema_migrations LIMIT 1") // want-not: unknown-table, cross-domain/read-never-written
 }
 
 // JobsByState reads a table nothing declares.
 func (r *Repo) JobsByState(orgID string) (*sql.Rows, error) {
-	return r.db.Query("SELECT id FROM prediction_jobs WHERE org_id = $1", orgID) // want: unknown-table
+	return r.db.Query("SELECT id FROM prediction_jobs WHERE org_id = $1", orgID) // want: unknown-table, cross-domain/read-never-written
 }
 
 // LinkProject adds a link to one of the organization's projects.
