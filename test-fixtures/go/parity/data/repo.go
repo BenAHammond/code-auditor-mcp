@@ -344,7 +344,7 @@ func (r *Repo) QueueRefresh(orgID, id string) error {
 func (r *Repo) RoleSafety() error {
 	for _, role := range []string{"app_owner", "app_runtime"} {
 		var ok bool
-		if err := r.db.QueryRow("SELECT NOT rolsuper FROM pg_roles WHERE rolname = $1", role).Scan(&ok); err != nil { // want-not: loop-query
+		if err := r.db.QueryRow("SELECT NOT rolsuper FROM pg_roles WHERE rolname = $1", role).Scan(&ok); err != nil { // want-not: loop-query, cross-domain/read-never-written
 			return err
 		}
 	}

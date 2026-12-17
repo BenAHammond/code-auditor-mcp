@@ -117,3 +117,14 @@ func (r *Repo) CountProject(orgID string) error {
 func (r *Repo) ProjectTally(orgID string) *sql.Row {
 	return r.db.QueryRow("SELECT n FROM project_tallies WHERE org_id = $1", orgID) // want-not: cross-domain/read-never-written
 }
+
+// LogGizmo writes gizmo_log through a Postgres cast.
+func (r *Repo) LogGizmo(orgID string, id int64, loggedAt string) error {
+	_, err := r.db.Exec(`INSERT INTO gizmo_log (org_id, gizmo_id, logged_at) VALUES ($1, $2, $3::timestamptz)`, orgID, id, loggedAt)
+	return err
+}
+
+// GizmoLog reads what LogGizmo writes.
+func (r *Repo) GizmoLog(orgID string) (*sql.Rows, error) {
+	return r.db.Query("SELECT gizmo_id, logged_at FROM gizmo_log WHERE org_id = $1", orgID) // want-not: cross-domain/read-never-written
+}
