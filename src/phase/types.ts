@@ -687,6 +687,9 @@ export type SecretCandidate =
       column: number;
       /** The last line of the candidate's node (its value may sit below `line`). */
       endLine: number;
+      /** A top-level, unexported binding whose every use writes it as an HTTP
+       *  response body (`publishedValues.ts`): public data, not a credential. */
+      published?: boolean;
     }
   | {
       position: 'call';

@@ -162,3 +162,61 @@ describe('secretEvidence', () => {
     expect(credentialFormat('sk-ant-design-system-button-primary-large')).toBeNull();
   });
 });
+
+describe('hardcoded-secret — a value served as a response body is published, not a secret', () => {
+  // An obviously fake value that still carries evidence (digits, hyphens), so
+  // each case is judged by where the value goes, not by its shape.
+  const PROOF = 'fixture-proof-0123-4567-89ab';
+  const declare = `const CHALLENGE_TOKEN = '${PROOF}';\n`;
+
+  it('is not reported when its only use is c.text() in a route callback', async () => {
+    const src = `${declare}app.get('/.well-known/challenge', (c) => c.text(CHALLENGE_TOKEN));\n`;
+    expect(await findings(src)).toEqual([]);
+  });
+
+  it('is not reported when its only use is res.send() in an Express handler', async () => {
+    const src = `${declare}router.get('/proof', (req, res) => { res.send(CHALLENGE_TOKEN); });\n`;
+    expect(await findings(src)).toEqual([]);
+  });
+
+  it('is reported when it is also passed to an outbound call', async () => {
+    const src = `${declare}app.get('/p', (c) => c.text(CHALLENGE_TOKEN));\n`
+      + `fetch(url, { headers: { authorization: CHALLENGE_TOKEN } });\n`;
+    expect(await findings(src)).toHaveLength(1);
+  });
+
+  it('is reported when the receiver is not a route callback parameter', async () => {
+    const src = `${declare}items.map((c) => c.text(CHALLENGE_TOKEN));\n`;
+    expect(await findings(src)).toHaveLength(1);
+  });
+
+  it('is reported when the binding is exported (its other uses are unseen)', async () => {
+    const src = `export ${declare}app.get('/p', (c) => c.text(CHALLENGE_TOKEN));\n`;
+    expect(await findings(src)).toHaveLength(1);
+  });
+
+  it('is reported when it is never used', async () => {
+    expect(await findings(declare)).toHaveLength(1);
+  });
+
+  it('a documented credential format is reported even when served', async () => {
+    const src = `const CHALLENGE_TOKEN = '${STRIPE}';\napp.get('/p', (c) => c.text(CHALLENGE_TOKEN));\n`;
+    expect(await findings(src)).toHaveLength(1);
+  });
+
+  const goHandler = (body: string) => `package web\n\nimport (\n\t"fmt"\n\t"net/http"\n)\n\nconst challengeToken = "${PROOF}"\n\n`
+    + `func proof(w http.ResponseWriter, r *http.Request) {\n${body}\n}\n\nvar _ = fmt.Sprint\n`;
+
+  it('Go: is not reported when its only use is w.Write([]byte(…)) to an http.ResponseWriter', async () => {
+    expect(await findings(goHandler('\tw.Write([]byte(challengeToken))'), 'web.go')).toEqual([]);
+  });
+
+  it('Go: is not reported when written with fmt.Fprint(w, …)', async () => {
+    expect(await findings(goHandler('\tfmt.Fprint(w, challengeToken)'), 'web.go')).toEqual([]);
+  });
+
+  it('Go: is reported when it is also set as an outbound request header', async () => {
+    const body = '\tw.Write([]byte(challengeToken))\n\treq, _ := http.NewRequest("GET", "https://example.com", nil)\n\treq.Header.Set("Authorization", challengeToken)\n\t_ = req';
+    expect(await findings(goHandler(body), 'web.go')).toHaveLength(1);
+  });
+});

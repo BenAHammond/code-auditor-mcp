@@ -19,6 +19,7 @@
 
 import type { AstFile, SecretCandidate } from './types.js';
 import { walkAST } from '../languages/adapterBridge.js';
+import { publishedBindings } from './publishedValues.js';
 import type { ASTNode, LanguageAdapter } from '../languages/types.js';
 
 /** Extract the raw text of a `string` literal, preferring the `string_fragment`
@@ -146,9 +147,15 @@ function candidateFor(
 export function extractSecretCandidates(file: AstFile): SecretCandidate[] {
   const out: SecretCandidate[] = [];
   const pick = file.format === 'go' ? goCandidateFor : candidateFor;
+  const published = publishedBindings(file.ast.root, file.format, file.adapter, file.source);
   walkAST(file.ast.root, (node) => {
     const candidate = pick(node, file.adapter, file.source, file.file);
-    if (candidate) out.push(candidate);
+    if (!candidate) return;
+    if (candidate.position !== 'call' && published.size > 0
+      && node.children?.some((c) => c.type === 'identifier' && published.has(c))) {
+      candidate.published = true;
+    }
+    out.push(candidate);
   });
   return out;
 }

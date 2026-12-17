@@ -107,6 +107,11 @@ function detectHardcodedSecret(
         const evidence = classifySecret(value, besideSelector);
         if (evidence) { report(c, undefined, value, evidence); secret = true; }
       }
+    } else if (c.published && !credentialFormat(c.value)) {
+      // Served as a response body and nothing else: public data. A documented
+      // credential format is still reported below, served or not.
+      emit(c, 'published');
+      continue;
     } else {
       const evidence = classifySecret(c.value, isCredentialName(c.name));
       if (evidence) { report(c, c.name, c.value, evidence); secret = true; }
@@ -134,6 +139,7 @@ const hardcodedSecret: RuleDefinition<SecretNeeds> = {
   samples: META.samples,
   dispositions: [
     { key: 'clean', description: 'Not a hardcoded credential: no documented credential format, and no credential context with value evidence.' },
+    { key: 'published', description: 'Not judged by its name: a top-level, unexported binding whose every use writes it as an HTTP response body, so the value is served publicly. A documented credential format is still reported.' },
     { key: 'secret', description: 'A hardcoded credential: a documented credential format (provider token, JWT, private key) anywhere, or a credential-named binding or selector-adjacent argument whose value carries a digit or a hard symbol.' },
   ],
   analyze(ctx): Finding[] {
