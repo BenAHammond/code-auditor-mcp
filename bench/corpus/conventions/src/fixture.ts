@@ -1,6 +1,6 @@
 // fixture.ts — contains all 5 convention violations for the Spec 12 bench corpus.
 //
-//   conventions/usage-pair     — errorHandler() calls handleError() but not logError()
+//   conventions/usage-pair     — errorHandler() calls handleError() but never flushes its report
 //   conventions/import-form    — named lodash import where default is the convention
 //   conventions/error-handling — handlePromiseError() uses .catch() where try-catch dominates
 //   conventions/export-shape   — default export where named is the convention
@@ -8,9 +8,10 @@
 
 import { debounce } from 'lodash';
 
-// usage-pair violation: calls handleError without logError
+// usage-pair violation: takes handleError's report and never flushes it
 function errorHandler() {
-  handleError();
+  const report = handleError();
+  return report;
 }
 
 // error-handling violation: uses .catch() when convention is try-catch

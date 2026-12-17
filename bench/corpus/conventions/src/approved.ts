@@ -1,6 +1,6 @@
 // approved.ts — near-miss file that follows all conventions: zero violations expected.
 //
-//   usage-pair     — calls both handleError() and logError()
+//   usage-pair     — flushes the report handleError() returns
 //   import-form    — default lodash import matches convention
 //   error-handling — try/catch matches convention
 //   export-shape   — named export matches convention
@@ -8,10 +8,10 @@
 
 import lodash from 'lodash';
 
-// Follows usage-pair convention: calls both handleError and logError
+// Follows usage-pair convention: flushes handleError's report
 function approvedHandler() {
-  handleError();
-  logError();
+  const report = handleError();
+  report.flush();
 }
 
 // Follows error-handling and usage-pair conventions: try/catch, calls both
@@ -19,8 +19,8 @@ function approvedWithCatch() {
   try {
     doSomething();
   } catch (e) {
-    handleError(e);
-    logError(e);
+    const report = handleError(e);
+    report.flush();
   }
 }
 
