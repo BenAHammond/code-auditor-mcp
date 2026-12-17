@@ -50,6 +50,22 @@ describe('Spec 68 hardcoded-connection parity (migrated analyze(ctx) === golden 
     expect(nu.length).toBeGreaterThan(0);
   });
 
+  it('does not fire on code held as text that quotes a connection URL', async () => {
+    const nu = await slice(
+      "export const sample = { code: 'const conn = connect(\"postgres://user:pass@localhost:5432/db\")' };\n",
+    );
+    expect(nu).toEqual([]);
+  });
+
+  it('still fires on a connection URL passed as the literal itself', async () => {
+    const nu = await slice(
+      'export function open() {\n' +
+      '  return connect("postgres://app:s3cret@db.internal:5432/app");\n' +
+      '}\n',
+    );
+    expect(nu.length).toBe(1);
+  });
+
   it('fires on a postgres:// template literal', async () => {
     const nu = await slice(
       'export function connect() {\n' +

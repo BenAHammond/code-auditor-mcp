@@ -47,9 +47,34 @@ const DATABASE_URL = /\b(?:mongodb(?:\+srv)?|postgres(?:ql)?|mysql):\/\/[^\s"'`/
 /** ADO.NET-style connection strings, which name their server and database. */
 const KEYED_CONNECTION = [/Server=.*;Database=/i, /Data Source=.*;Initial Catalog=/i];
 
+/** The quote characters that open a string in the languages this rule reads. */
+const QUOTES = new Set(['"', "'", '`']);
+
+/**
+ * Whether the literal's text holds a database URL as a value. A URL that is
+ * itself quoted inside the text (`'const conn = connect("postgres://…")'`) is
+ * code or documentation held as a string, not a connection the program opens:
+ * the literal's value is the code, and the URL is a string inside it.
+ *
+ * @param value - The literal as written, delimiters included.
+ * @returns true when some URL match is not opened by a quote inside the text.
+ */
+function holdsDatabaseUrl(value: string): boolean {
+  // The fact's `value` keeps the literal's own delimiters; only a quote inside
+  // them opens a nested string.
+  const delimited = value.length >= 2 && QUOTES.has(value[0]) && value[value.length - 1] === value[0];
+  const text = delimited ? value.slice(1, -1) : value;
+  const global = new RegExp(DATABASE_URL.source, 'gi');
+  for (const match of text.matchAll(global)) {
+    const before = match.index > 0 ? text[match.index - 1] : '';
+    if (!QUOTES.has(before)) return true;
+  }
+  return false;
+}
+
 /** Re-homes `isConnectionString` from UniversalDataAccessAnalyzer. */
 function isConnectionString(text: string): boolean {
-  return DATABASE_URL.test(text) || KEYED_CONNECTION.some((pattern) => pattern.test(text));
+  return holdsDatabaseUrl(text) || KEYED_CONNECTION.some((pattern) => pattern.test(text));
 }
 
 /** Re-homes `checkGeneralPatterns`: flag connection-string literals, keying the
