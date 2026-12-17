@@ -375,6 +375,37 @@ export function extractGoSqlTemplate(node: ASTNode, adapter: LanguageAdapter): s
   return sqlArg ? goBuiltSqlTemplate(sqlArg) : null;
 }
 
+/**
+ * The source span of the one statement a Go database call runs through a
+ * variable (`q := "SELECT …"` then `db.QueryRowContext(ctx, q, id)`): the
+ * assigned value the call's SQL argument resolves to. Null when the call's SQL
+ * is written in the call, or the variable is not assigned exactly once.
+ *
+ * The call reads that statement as its own (`extractGoStaticSql`), so the
+ * assignment holding it is the same statement, not a second site.
+ * @param node - a candidate node
+ * @param adapter - the file's language adapter
+ * @returns the held value's `[start, end)` source offsets, or null
+ */
+export function goHeldSqlSpan(node: ASTNode, adapter: LanguageAdapter): readonly [number, number] | null {
+  if (adapter.name !== 'go' || adapter.getNodeType(node) !== 'call_expression') return null;
+  const sqlArg = goSqlArgument(getRawNode(node) as unknown as GoSyntaxNode);
+  const values = sqlArg?.type === 'identifier' ? goNameValues(sqlArg) : null;
+  if (values?.length !== 1 || goBuiltSqlText(values[0]) === null) return null;
+  return [values[0].startIndex, values[0].startIndex + values[0].text.length];
+}
+
+/**
+ * Does this node's source span contain `span`?
+ * @param node - a candidate node
+ * @param span - `[start, end)` source offsets
+ * @returns true when the node encloses the span
+ */
+export function nodeEnclosesSpan(node: ASTNode, span: readonly [number, number]): boolean {
+  const raw = getRawNode(node) as unknown as GoSyntaxNode;
+  return raw.startIndex <= span[0] && span[1] <= raw.startIndex + raw.text.length;
+}
+
 /** The static SQL argument of a Go call, resolving a sqlc-generated package-level
  *  const identifier (`q.db.QueryContext(ctx, getAllUsers)` where `getAllUsers` is
  *  `const getAllUsers = `-- name: GetAllUsers :many\nSELECT …``) to its literal.

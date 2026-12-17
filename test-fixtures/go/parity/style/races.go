@@ -118,3 +118,14 @@ func Squares(items []int) []int {
 	}
 	return out
 }
+
+// Spin starts goroutines that write only their own locals.
+func Spin(items []int) {
+	for _, v := range items {
+		go func() {
+			x := v
+			x++ // want-not: concurrency
+			_ = x
+		}()
+	}
+}

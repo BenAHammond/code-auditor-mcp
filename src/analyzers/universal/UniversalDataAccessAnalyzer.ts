@@ -17,7 +17,7 @@ import {
   type ProvenanceEvidence,
   type DetectionMode,
 } from '../provenance.js';
-import { extractStaticSql, extractGoSqlTemplate, extractGoStaticSql, isTemplateLiteral, isTaggedTemplateSqlCall, stripSqlQuotes } from '../sqlLiteral.js';
+import { extractStaticSql, extractGoSqlTemplate, extractGoStaticSql, goHeldSqlSpan, nodeEnclosesSpan, isTemplateLiteral, isTaggedTemplateSqlCall, stripSqlQuotes } from '../sqlLiteral.js';
 import { isOrmMethod, handleTypesForPackage } from '../tsEcosystem.js';
 import { identifyHandle, type HandleVerdict } from '../handleIdentification.js';
 import {
@@ -771,6 +771,21 @@ function isDbCallCandidate(
 }
 
 /**
+ * A statement held in a variable and run by a call is one site: the call, which
+ * reads the held statement as its own. The assignment holding it is dropped, so
+ * the statement is not reported twice (once where it is written, once where it
+ * runs).
+ * @param nodes - the discovered candidate nodes, in pre-order
+ * @param adapter - the file's language adapter
+ * @returns the nodes less each assignment whose value a call runs
+ */
+function withoutHeldStatementAssignments(nodes: ASTNode[], adapter: LanguageAdapter): ASTNode[] {
+  const held = nodes.map((n) => goHeldSqlSpan(n, adapter)).filter((s): s is readonly [number, number] => s !== null);
+  if (held.length === 0) return nodes;
+  return nodes.filter((n) => !(isVariableAssignment(n, adapter) && held.some((s) => nodeEnclosesSpan(n, s))));
+}
+
+/**
  * Deduplicate discovered candidate nodes by line, preferring the most specific
  * node (a template literal over a variable declaration) when several share a line.
  */
@@ -1036,7 +1051,7 @@ function extractDatabaseCalls(
     custom: (node) => isDbCallCandidate(node, scan, tagNames),
   });
 
-  const uniqueNodes = dedupeCandidateNodes(allNodes, adapter);
+  const uniqueNodes = dedupeCandidateNodes(withoutHeldStatementAssignments(allNodes, adapter), adapter);
 
   const calls: DatabaseCall[] = [];
   for (const node of uniqueNodes) {
@@ -3883,9 +3898,9 @@ export function extractDataAccessCallCandidates(
 ): DataAccessCallCandidate[] {
   const scan = buildCandidateScan(ast, adapter, sourceCode, config, vendorSurfaces);
   const tagNames = scan.config.sqlTagNames ?? SQL_TAG_NAMES;
-  const nodes = adapter.findNodes(ast, {
+  const nodes = withoutHeldStatementAssignments(adapter.findNodes(ast, {
     custom: (node) => isBroadenedDataAccessCandidate(node, scan, tagNames),
-  });
+  }), adapter);
   const out: DataAccessCallCandidate[] = [];
   for (const node of nodes) {
     const cand = buildDataAccessCallCandidate(node, ast, scan);

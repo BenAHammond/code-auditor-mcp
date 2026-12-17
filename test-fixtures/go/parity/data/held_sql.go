@@ -14,7 +14,7 @@ func pagedColumns(ctx context.Context, db *sql.DB, cols string) ([]int64, error)
 	var ids []int64
 	var lastID int64
 	for {
-		rows, err := db.QueryContext(ctx, query, lastID, 500) // want-not: loop-query
+		rows, err := db.QueryContext(ctx, query, lastID, 500) // want-not: loop-query; want: missing-org-filter
 		if err != nil {
 			return nil, err
 		}
@@ -36,11 +36,11 @@ func pagedColumns(ctx context.Context, db *sql.DB, cols string) ([]int64, error)
 // ownersOf looks each project up with a single-row statement held in a
 // variable: a per-item lookup.
 func ownersOf(ctx context.Context, db *sql.DB, ids []int64) ([]string, error) {
-	q := "SELECT owner FROM projects WHERE id = $1"
+	q := "SELECT owner FROM projects WHERE id = $1" // want-not: missing-org-filter
 	var owners []string
 	for _, id := range ids {
 		var owner string
-		if err := db.QueryRowContext(ctx, q, id).Scan(&owner); err != nil { // want: loop-query
+		if err := db.QueryRowContext(ctx, q, id).Scan(&owner); err != nil { // want: loop-query, missing-org-filter
 			return nil, err
 		}
 		owners = append(owners, owner)

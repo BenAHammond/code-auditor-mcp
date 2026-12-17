@@ -168,7 +168,7 @@ func LogDelete(id string) {
 
 // ByNameRaw splices a caller value into a raw-string query after a call-form context.
 func (r *Repo) ByNameRaw(name string) (*sql.Rows, error) {
-	return r.db.QueryContext(context.Background(), `SELECT id FROM users WHERE name = '`+name+`'`) // want: dynamic-sql-construction
+	return r.db.QueryContext(context.Background(), `SELECT id FROM users WHERE name = '`+name+`'`) // want: sql-injection-risk, dynamic-sql-construction
 }
 
 // ByNamePool splices a caller value into SQL passed after pgx's leading context.
@@ -403,4 +403,45 @@ func (r *Repo) PeakInUse(samples int) int {
 		}
 	}
 	return peak
+}
+
+// CountByOrgCtx joins a package constant into a query passed after the context.
+func (r *Repo) CountByOrgCtx(ctx context.Context, orgID string) *sql.Row {
+	return r.db.QueryRowContext(ctx, "SELECT "+usersCols+" FROM users WHERE org_id = $1", orgID) // want-not: sql-injection-risk, dynamic-sql-construction
+}
+
+// SearchCtx binds a concatenated LIKE value; only the bind arguments carry it.
+func (r *Repo) SearchCtx(ctx context.Context, orgID, term string) (*sql.Rows, error) {
+	return r.db.QueryContext(ctx, "SELECT id FROM users WHERE org_id = $1 AND name LIKE $2", orgID, "%"+term+"%") // want-not: sql-injection-risk, dynamic-sql-construction
+}
+
+// TouchCtx binds a Sprintf-built value after the context and the statement.
+func (r *Repo) TouchCtx(ctx context.Context, orgID, id string) error {
+	_, err := r.db.ExecContext(ctx, "UPDATE users SET note = $1 WHERE org_id = $2", fmt.Sprintf("touched %s", id), orgID) // want-not: sql-injection-risk, dynamic-sql-construction
+	return err
+}
+
+// FilterCtx builds its WHERE clause from placeholder fragments.
+func (r *Repo) FilterCtx(ctx context.Context, orgID string, names []string) (*sql.Rows, error) {
+	where := []string{"org_id = $1"}
+	args := []any{orgID}
+	for i, n := range names {
+		args = append(args, n)
+		where = append(where, fmt.Sprintf("name = $%d", i+2))
+	}
+	return r.db.QueryContext(ctx, "SELECT id FROM users WHERE "+strings.Join(where, " AND "), args...) // want-not: sql-injection-risk, dynamic-sql-construction
+}
+
+// FilterByValues builds its WHERE clause from the caller's values themselves.
+func (r *Repo) FilterByValues(ctx context.Context, names []string) (*sql.Rows, error) {
+	var where []string
+	for _, n := range names {
+		where = append(where, "name = '"+n+"'")
+	}
+	return r.db.QueryContext(ctx, "SELECT id FROM users WHERE "+strings.Join(where, " OR ")) // want: sql-injection-risk
+}
+
+// Latest prints only an integer into its SQL.
+func (r *Repo) Latest(ctx context.Context, limit int) (*sql.Rows, error) {
+	return r.db.QueryContext(ctx, fmt.Sprintf("SELECT id FROM audit_log ORDER BY id DESC LIMIT %d", limit)) // want-not: sql-injection-risk
 }
