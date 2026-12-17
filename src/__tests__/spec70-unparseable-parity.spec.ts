@@ -136,11 +136,6 @@ function both(src: string, dialect: Dialect | null): { expected: string; actual:
   }
 }
 
-function expectParity(src: string, dialect: Dialect | null = 'sqlite'): void {
-  const { expected, actual } = both(src, dialect);
-  expect(actual).toBe(expected);
-}
-
 describe('Spec 70 R2 — classifyUnparseableSql ≡ findTableReferences().unparseable', () => {
   it('a provenanced handle with a PRAGMA argument emits one parse-failure record', () => {
     const { expected, actual } = both(

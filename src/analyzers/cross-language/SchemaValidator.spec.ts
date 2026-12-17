@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { SchemaValidator, countCrossLanguagePairs, isGoValueType } from './SchemaValidator.js';
+import { SchemaValidator, countCrossLanguagePairs, isGoValueType, goJsonWireField, crossLanguagePairs } from './SchemaValidator.js';
 import type { SchemaDefinition } from './SchemaValidator.js';
 
 function tsInterface(overrides: Partial<SchemaDefinition> = {}): SchemaDefinition {
@@ -34,7 +34,6 @@ function goStruct(overrides: Partial<SchemaDefinition> = {}): SchemaDefinition {
   };
 }
 
-import { goJsonWireField, crossLanguagePairs } from './SchemaValidator.js';
 describe('SchemaValidator (cross-language pairs)', () => {
   it('flags missing/extra fields across a TS interface and Go struct', async () => {
     const validator = new SchemaValidator();

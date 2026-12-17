@@ -141,11 +141,6 @@ function both(src: string, dialect: Dialect | null): { expected: string; actual:
   }
 }
 
-function expectParity(src: string, dialect: Dialect | null = 'sqlite'): void {
-  const { expected, actual } = both(src, dialect);
-  expect(actual).toBe(expected);
-}
-
 describe('Spec 70 1b — classifyUnresolvedQuerySites ≡ findTableReferences().unresolved', () => {
   it('a provenanced handle with an imported SQL constant emits one unresolved record', () => {
     const { expected, actual } = both(

@@ -38,6 +38,11 @@ import {
   ddlTableNames,
   ddlColumnDefinitions,
   ddlForeignKeys,
+  normalizeImplicitReferences,
+  normalizeConstraintTiming,
+  normalizePlaceholderCasts,
+  normalizeInsertTargetAlias,
+  routineBodyRelations,
 } from './sqlAst.js';
 
 const TENANT = new Set(['org_id', 'organization_id', 'tenant_id', 'workspace_id']);
@@ -53,7 +58,6 @@ function program(text: string): ReturnType<typeof parseSqlProgram> {
 }
 
 import { extractDdlTableColumns, extractDdlForeignKeys, parseMigrationOps } from '../../analyzers/universal/schema/migrations.js';
-import { normalizeImplicitReferences, normalizeConstraintTiming, normalizePlaceholderCasts, normalizeInsertTargetAlias, routineBodyRelations } from './sqlAst.js';
 describe('parseSql — dialect and the parse-or-nothing contract', () => {
   it('parses a select statement', () => {
     const r = sql('SELECT * FROM users WHERE id = ?');

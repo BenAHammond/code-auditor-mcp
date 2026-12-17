@@ -24,9 +24,8 @@ import { initializeLanguages, initParsers } from '../languages/index.js';
 import { CodeIndexDB } from '../codeIndexDB.js';
 import { persistDryPairs } from '../auditRunner.js';
 import { buildCodeBlocks } from '../phase/runner.js';
-import { seedDryPairs, resolveBlockConfig, type DryPairSeed } from '../phase/rules/dry.js';
+import { seedDryPairs, resolveBlockConfig, dryRules, type DryPairSeed } from '../phase/rules/dry.js';
 import { CORPUS_PRODUCERS } from '../phase/producers.js';
-import { dryRules } from '../phase/rules/dry.js';
 import type { Finding } from '../phase/types.js';
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));

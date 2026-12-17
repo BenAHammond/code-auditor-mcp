@@ -30,7 +30,6 @@
  * registry is neither wired nor classified — the registry and this harness
  * cannot drift apart without a test failure.
  */
-import { runSecretsSlice } from '../phase/runner.js';
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { RULE_REGISTRY } from '../analyzers/ruleRegistry.js';
 import { RULE_ANALYZER } from '../phase/rules/registry.js';
@@ -40,7 +39,7 @@ import type { LanguageAdapter } from '../languages/types.js';
 import type { ThresholdValues } from '../phase/types.js';
 import { UniversalSOLIDAnalyzer, DEFAULT_SOLID_CONFIG } from '../analyzers/universal/UniversalSOLIDAnalyzer.js';
 import { UniversalDRYAnalyzer, DEFAULT_DRY_CONFIG } from '../analyzers/universal/UniversalDRYAnalyzer.js';
-import { runDataAccessSlice, runLoopQueriesSlice, runSecuritySlice, runDocumentationSlice, runFileHeadersSlice } from '../phase/runner.js';
+import { runSecretsSlice, runDataAccessSlice, runLoopQueriesSlice, runSecuritySlice, runDocumentationSlice, runFileHeadersSlice } from '../phase/runner.js';
 import { UniversalSecurityAnalyzer, DEFAULT_SECURITY_CONFIG } from '../analyzers/universal/UniversalSecurityAnalyzer.js';
 import { UniversalSchemaAnalyzer, DEFAULT_SCHEMA_CONFIG } from '../analyzers/universal/UniversalSchemaAnalyzer.js';
 import { scanFile } from '../componentScanner.js';
