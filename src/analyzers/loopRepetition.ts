@@ -73,8 +73,18 @@ export function repeatsPerItem(passes: readonly LoopPass[], batch: boolean): boo
 export function statementIsABatch(sqlArg: string | null, dialect: Dialect): boolean {
   if (sqlArg === null) return false;
   const parsed = parseSql(sqlArg, dialect);
-  return parsed.ok && readsABatchOfRows(parsed.ast);
+  if (parsed.ok) return readsABatchOfRows(parsed.ast);
+  // A value spliced where a table is named (`FROM %s` → `FROM ?`) leaves no
+  // parseable statement. Whether it reads a batch does not depend on which
+  // table, so read it again with a stand-in name there.
+  const named = sqlArg.replace(SPLICED_RELATION, '$1$2spliced_relation');
+  if (named === sqlArg) return false;
+  const retried = parseSql(named, dialect);
+  return retried.ok && readsABatchOfRows(retried.ast);
 }
+
+/** A `?` value standing where a statement names a table. */
+const SPLICED_RELATION = /\b(FROM|JOIN|INTO|UPDATE|TABLE)(\s+)\?(?=\s|$|;|\))/gi;
 
 /** The identifiers in a call's arguments (everything but its callee). */
 function callArgumentNames(call: ASTNode, adapter: LanguageAdapter, sourceCode: string): Set<string> {
