@@ -56,10 +56,15 @@ function holdersOf(methods: readonly Method[], lock: string): Set<Method> {
   const holdsItself = (m: Method) => m.access.locks.includes(lock)
     || m.access.selfCalls.some((c) => lockHelpers.has(c));
   const holders = new Set(methods.filter(holdsItself));
-  for (const m of methods) {
-    if (holders.has(m)) continue;
-    const callers = methods.filter((c) => c.access.selfCalls.includes(m.name));
-    if (callers.length > 0 && callers.every(holdsItself)) holders.add(m);
+  // A helper called only from methods that hold the lock holds it too, through
+  // any depth of such helpers: grow the set until no method joins.
+  for (let grew = true; grew;) {
+    grew = false;
+    for (const m of methods) {
+      if (holders.has(m)) continue;
+      const callers = methods.filter((c) => c.access.selfCalls.includes(m.name));
+      if (callers.length > 0 && callers.every((c) => holders.has(c))) { holders.add(m); grew = true; }
+    }
   }
   return holders;
 }

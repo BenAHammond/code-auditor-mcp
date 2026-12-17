@@ -37,6 +37,7 @@ import { findNodeOfKindByLocation } from '../languages/locationIndex.js';
 import { declaredFunctionCalls } from './localCallees.js';
 import { buildGoImportMap } from '../languages/go/goResolution.js';
 import { goDeferredReleases } from '../languages/go/goDeferredReleases.js';
+import { callDischarges } from './callDischarges.js';
 
 /** A function/method node's name — `name` field first (works for both
  *  `function_declaration` and `method_definition`, whose name is a
@@ -96,6 +97,7 @@ function row(
     functionCalls: [...new Set(calls.map((c) => c.callee))],
     usedImports,
     deferredReleases: lang === 'go' ? goDeferredReleases(node, importNames) : [],
+    callDischarges: callDischarges(node, sourceCode, calls, importNames),
     language: lang,
   };
 }

@@ -79,8 +79,21 @@ func (s *Store) bumpHeld(a, b string) { // want-not: conventions/usage-pair; wan
 	s.m[key(a, b)]++
 }
 
+// Touch bumps through two helpers, under this lock.
+func (s *Store) Touch(a, b string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.touchHeld(a, b)
+}
+
+// touchHeld runs only under Touch's lock.
+func (s *Store) touchHeld(a, b string) { s.touchDeep(a, b) }
+
+// touchDeep runs only under touchHeld's caller's lock, two calls down.
+func (s *Store) touchDeep(a, b string) { s.m[key(a, b)]++ } // want-not: concurrency
+
 // Peek reads a counter without the lock.
-func (s *Store) Peek(a, b string) int { // want: conventions/usage-pair; want: concurrency
+func (s *Store) Peek(a, b string) int { // want-not: conventions/usage-pair; want: concurrency
 	return s.m[key(a, b)]
 }
 

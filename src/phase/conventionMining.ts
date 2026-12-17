@@ -28,6 +28,7 @@
 
 import type { Convention, ConventionMiningConfig } from '../types.js';
 import type { ExportFormFact, FunctionIndexFact, ImportFormFact, MinedConvention } from './types.js';
+import { dischargeKey } from './callDischarges.js';
 import { DEFAULT_CONVENTIONS_CONFIG } from '../analyzers/universal/UniversalConventionsAnalyzer.js';
 import {
   mineUsagePairsFromFacts,
@@ -106,6 +107,7 @@ export function mineConventionsFromFunctionIndex(
   const namingFuncs: NamingFuncRow[] = [];
   const exportShapeFuncs: ExportShapeFuncRow[] = [];
   const calls: MineCallRow[] = [];
+  const discharges = new Map<number, Set<string>>();
 
   facts.forEach((f, i) => {
     // usage-pair reads every function (projectSymbols + exemplar anchor), no
@@ -137,6 +139,7 @@ export function mineConventionsFromFunctionIndex(
     for (const callee of f.functionCalls) {
       calls.push({ caller_id: i, callee_name: callee });
     }
+    discharges.set(i, new Set((f.callDischarges ?? []).map(dischargeKey)));
   });
 
   // file → exports (the export-form fact projected to the lookup `getExportForm`
@@ -149,7 +152,7 @@ export function mineConventionsFromFunctionIndex(
   }
 
   const mined: Convention[] = [
-    ...mineUsagePairsFromFacts(usageFuncs, calls, config),
+    ...mineUsagePairsFromFacts(usageFuncs, calls, discharges, config),
     ...mineReceiverPairsFromFacts(receiverFuncs, config),
     ...mineErrorHandlingFromFacts(errFuncs, config),
     ...mineNamingFromFacts(namingFuncs, config),

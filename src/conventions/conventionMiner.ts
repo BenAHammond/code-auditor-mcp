@@ -23,6 +23,7 @@ import type { SqliteDatabase } from '../sqlite/types.js';
 import type { Node as TreeSitterNode } from 'web-tree-sitter';
 import type { Convention, ConventionMiningConfig } from '../types.js';
 import type { ExportInfo } from '../languages/types.js';
+import { dischargeKey } from '../phase/callDischarges.js';
 import { getParser, isInitialized } from '../languages/tree-sitter/parser.js';
 
 // ─── Built-in / stdlib exclusion ──────────────────────────────────────────────
@@ -606,7 +607,10 @@ function mineUsagePairs(db: SqliteDatabase, config: ConventionMiningConfig): Con
   const calls = db
     .prepare(`SELECT caller_id, callee_name FROM function_calls`)
     .all() as MineCallRow[];
-  return mineUsagePairsFromFacts(funcs, calls, config);
+  // The index's `function_calls` rows say who calls whom, not which call acts
+  // on which value, so they evidence no obligation: this path mines no call
+  // pairs. The audit mines them from the function-index fact's discharges.
+  return mineUsagePairsFromFacts(funcs, calls, new Map(), config);
 }
 
 /** The import form a parsed import statement was classified as (regex, not AST). */
@@ -1151,16 +1155,21 @@ export function companionCalls(
 
 /**
  * The pure usage-pair miner over rows: a pair is mined when enough of an
- * antecedent's direct callers also call the consequent directly.
+ * antecedent's direct callers also call the consequent directly, on the value
+ * the antecedent's call returned.
  *
  * @param funcs - The function rows.
  * @param calls - The caller→callee call rows.
+ * @param discharges - Per caller id, its `dischargeKey`s: the (antecedent, consequent)
+ *   pairs where the consequent is called on the antecedent's result. A pair
+ *   co-occurring without one is not counted.
  * @param config - The convention mining config.
  * @returns The mined usage-pair conventions.
  */
 export function mineUsagePairsFromFacts(
   funcs: UsagePairFuncRow[],
   calls: MineCallRow[],
+  discharges: ReadonlyMap<number, ReadonlySet<string>>,
   config: ConventionMiningConfig,
 ): Convention[] {
   const conventions: Convention[] = [];
@@ -1202,6 +1211,10 @@ export function mineUsagePairsFromFacts(
         if (BUILT_IN_CALLEES.has(callee)) continue;
         // `db.select().from(t)`: a method of an unnamed value is no obligation.
         if (isMethodOfCallResult(callee)) continue;
+        // Co-occurring is not owing: the consequent must be called on the value
+        // the antecedent produced (`tx.Commit` on Begin's `tx`), not merely read
+        // it (`errors.Is(err, …)`) or sit beside it (a lock near a pure helper).
+        if (!discharges.get(cid)?.has(dischargeKey([antecedent, callee]))) continue;
         coOccurCounts.set(callee, (coOccurCounts.get(callee) ?? 0) + 1);
       }
     }

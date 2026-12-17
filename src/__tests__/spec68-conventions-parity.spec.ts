@@ -178,7 +178,10 @@ function exportInfo(name: string, isDefault: boolean): ExportInfo {
 
 /** Seed the four isolated domains and return the expected per-rule anchors. */
 function seed(): SeedResult {
-  // usage-pair: openDb → closeDb is the dominant pair; f3 deviates.
+  // usage-pair: openDb → closeDb co-occur, f3 deviates. Index rows say who
+  // calls whom, not which call acts on which value, so neither miner may treat
+  // the pair as an obligation: both report nothing (callDischarges.spec.ts and
+  // conventionMiner.spec.ts cover the pair that is one).
   const f1 = insertFunction({ name: 'f1', filePath: '/p/pairs/f1.ts', line: 10 });
   const f2 = insertFunction({ name: 'f2', filePath: '/p/pairs/f2.ts', line: 20 });
   const f3 = insertFunction({ name: 'f3', filePath: '/p/pairs/f3.ts', line: 30 });
@@ -219,7 +222,7 @@ function seed(): SeedResult {
 
   return {
     expected: {
-      'conventions/usage-pair': ['/p/pairs/f3.ts:30:1:conventions/usage-pair:high'],
+      'conventions/usage-pair': [],
       'conventions/error-handling': ['/p/errors/e3.ts:30:1:conventions/error-handling:high'],
       'conventions/naming': ['/p/names/GetThing.ts:30:1:conventions/naming:high'],
       'conventions/export-shape': ['/p/shapes/s3.ts:30:1:conventions/export-shape:high'],
@@ -271,6 +274,8 @@ async function parity(result: SeedResult): Promise<void> {
     body: r.body,
     functionCalls: [],
     usedImports: [],
+    deferredReleases: [],
+    callDischarges: [],
     language: r.language,
   }));
   const callRows = db.rawSql.query('SELECT caller_id, callee_name FROM function_calls') as Array<{

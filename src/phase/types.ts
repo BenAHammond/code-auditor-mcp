@@ -37,6 +37,7 @@
 
 import type { DeferredRelease } from '../languages/go/goDeferredReleases.js';
 import type { GoReceiverAccess } from '../languages/go/goReceiverAccess.js';
+import type { CallDischarge } from './callDischarges.js';
 import type { LoopPass } from '../analyzers/loopRepetition.js';
 import type { AST, LanguageAdapter } from '../languages/types.js';
 import type { IndexHandle } from '../types.js';
@@ -314,6 +315,10 @@ export type FunctionIndexFact = {
   /** Go: each `defer R.m()` with the methods called on R before it (the
    *  acquire it releases — `goDeferredReleases`). Empty for other languages. */
   deferredReleases: DeferredRelease[];
+  /** (antecedent, consequent) callee pairs where the consequent is called on
+   *  the value the antecedent's call bound (`tx, _ := Begin()` … `tx.Commit()`)
+   *  — the evidence that makes a usage pair an obligation (`callDischarges`). */
+  callDischarges: CallDischarge[];
   language: string;
 };
 
