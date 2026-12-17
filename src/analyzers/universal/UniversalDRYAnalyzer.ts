@@ -68,6 +68,7 @@ export interface DRYAnalyzerConfig {
   ignoreWhitespace?: boolean;
 }
 
+/** The DRY analyzer's defaults, used for every option a config leaves unset. */
 export const DEFAULT_DRY_CONFIG: DRYAnalyzerConfig = {
   // R3.2: floor raised from 5 → 15
   minLineThreshold: 15,

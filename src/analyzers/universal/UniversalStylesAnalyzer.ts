@@ -39,6 +39,7 @@ import { DEFAULT_COLOR_DELTA_E } from '../../config/defaults.js';
 // Default configuration
 // ---------------------------------------------------------------------------
 
+/** The styles analyzer's defaults, used for every option a config leaves unset. */
 export const DEFAULT_STYLES_CONFIG: StylesAnalyzerConfig = {
   colorDeltaE: DEFAULT_COLOR_DELTA_E,
   scaleProperties: [

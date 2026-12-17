@@ -205,6 +205,7 @@ export const DEFAULT_COLOR_DELTA_E = 1.0;
  *  (static reach): TypeScript/JavaScript naming, plus Go's `*_test.go`. */
 export const DEFAULT_TEST_GLOBS: readonly string[] = ['**/*.test.*', '**/*.spec.*', '**/__tests__/**', '**/*_test.go'];
 
+/** Packages whose schema validators count as input validation unless a config says otherwise. */
 export const DEFAULT_VALIDATOR_PACKAGES: readonly string[] = [
   'zod',
   'joi',

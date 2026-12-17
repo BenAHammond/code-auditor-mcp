@@ -233,7 +233,7 @@ export function generatePivotCSVReport(result: AuditResult): string {
   return lines.join('\n');
 }
 
-// Backwards compatibility export
+/** The CSV report generator's functions as one object, for callers of the former class API. */
 export const CSVReportGenerator = {
   generate: generateCSVReport
 };

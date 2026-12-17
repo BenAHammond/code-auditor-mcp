@@ -328,7 +328,7 @@ function computeViolationFingerprint(violation: Violation): string {
   return fingerprint(buildFingerprintInput(violation));
 }
 
-// Re-export for convenience
+/** The baseline functions as one object, for callers of the former class API. */
 export const BaselineManager = {
   load: loadBaseline,
   save: saveBaseline,

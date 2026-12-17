@@ -106,6 +106,7 @@ interface StylesConfig {
   categoricalPropertyExclusions?: string[];
 }
 
+/** The styles rules' defaults, used for every threshold a config leaves unset. */
 export const STYLES_DEFAULTS: StylesConfig = {
   colorDeltaE: DEFAULT_COLOR_DELTA_E,
   scaleProperties: [
@@ -1122,6 +1123,7 @@ const UNDEFINED_CLASS_NEEDS = declareNeeds({
 });
 type UndefinedClassNeeds = typeof UNDEFINED_CLASS_NEEDS;
 
+/** `styles/undefined-class`: a class name used in markup that no stylesheet in the tree defines. */
 export const undefinedClassRule: RuleDefinition<UndefinedClassNeeds> = {
   id: 'styles/undefined-class',
   analyzer: 'styles',

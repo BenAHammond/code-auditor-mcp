@@ -16,6 +16,7 @@ import { tools, uiTools, ToolHandlers } from './mcp-tools-shared.js';
 import { formatMcpToolErrorPayload } from './mcpToolErrors.js';
 import chalk from 'chalk';
 
+/** The Express app that serves the simple UI. */
 const app: express.Application = express();
 
 /** Default MCP-UI bind port — the single source of the `3001`. */

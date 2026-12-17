@@ -291,10 +291,12 @@ export async function runFileSymbolsSlice(files: readonly InputFile[], threshold
 // ── documentation slice (same fact, different rules) ─────────────────────────
 
 /**
- * Analyze the assembled `file-symbols` fact with the documentation rules.
+ * Analyze the assembled `file-symbols` and `exported-values` facts with the
+ * documentation rules.
  *
  * @param symbols - The assembled `file-symbols` fact to analyze.
  * @param thresholds - The documentation rule thresholds (defaults to `{}`).
+ * @param exportedValues - The assembled `exported-values` fact (defaults to none).
  * @returns The documentation rules' findings over the fact.
  */
 export async function analyzeDocumentation(
@@ -305,7 +307,14 @@ export async function analyzeDocumentation(
   return analyzeWithRules(documentationRules, { 'file-symbols': symbols, 'exported-values': exportedValues }, ['typescript', 'tsx', 'javascript'], thresholds);
 }
 
-/** The documentation slice: parse → file-symbols → documentation rules → findings. */
+/**
+ * The documentation slice: parse → file-symbols + exported-values →
+ * documentation rules → findings.
+ *
+ * @param files - The files to parse and analyze.
+ * @param thresholds - The documentation rule thresholds.
+ * @returns The documentation rules' findings over the files.
+ */
 export async function runDocumentationSlice(files: readonly InputFile[], thresholds?: ThresholdValues): Promise<Finding[]> {
   const [symbols, exportedValues] = await Promise.all([
     buildFileSymbols(files),

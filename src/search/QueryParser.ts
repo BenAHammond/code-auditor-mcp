@@ -567,7 +567,7 @@ export class QueryParser {
   }
 }
 
-// Export a singleton instance for convenience
+/** The shared QueryParser instance. */
 export const queryParser = new QueryParser();
 
 // ─── SQL Compilation ──────────────────────────────────────────────────────────

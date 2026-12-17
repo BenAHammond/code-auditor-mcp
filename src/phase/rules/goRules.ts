@@ -341,6 +341,7 @@ const channelDeadlock: RuleDefinition<ChannelNeeds> = {
   },
 };
 
+/** The Go-specific rules, in registry order. */
 export const goRules = [
   importOrganization,
   importStyle,

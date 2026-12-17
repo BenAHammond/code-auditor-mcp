@@ -18,6 +18,7 @@ export interface WorkflowStep {
   condition?: string;
 }
 
+/** The workflow guides `guide.get` returns, by scenario. */
 export const WORKFLOW_SCENARIOS: Record<string, WorkflowScenario> = {
   'initial-setup': {
     name: 'Initial Project Setup',

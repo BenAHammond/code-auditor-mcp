@@ -384,7 +384,7 @@ function escapeHtml(str: string): string {
   return str.replace(/[&<>"']/g, char => htmlEscapes[char]);
 }
 
-// Backwards compatibility export
+/** The HTML report generator's functions as one object, for callers of the former class API. */
 export const HTMLReportGenerator = {
   generate: generateHTMLReport
 };

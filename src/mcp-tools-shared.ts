@@ -44,6 +44,7 @@ export interface Tool {
   parameters: ToolParameter[];
 }
 
+/** The MCP tools the server registers. */
 export const tools: Tool[] = [
   // Core Audit Tools
   {
@@ -409,7 +410,7 @@ export const tools: Tool[] = [
   },
 ];
 
-// UI-specific tools (only available in UI mode)
+/** UI-specific tools (only available in UI mode) */
 export const uiTools: Tool[] = [
   {
     name: 'audit_dashboard',

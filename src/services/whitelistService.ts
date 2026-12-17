@@ -284,7 +284,7 @@ function matchesLibrary(dep: string, libs: readonly string[]): boolean {
   );
 }
 
-// Export singleton instance methods for convenience
+/** The shared WhitelistService instance. */
 export const whitelistService = WhitelistService.getInstance();
 
 /**

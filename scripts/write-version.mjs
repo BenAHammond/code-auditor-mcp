@@ -56,6 +56,7 @@ const body =
   '// The build stamps the package.json version here so a compiled binary reports\n' +
   '// the version it was built as, not whatever package.json is on disk at runtime.\n' +
   '// Regenerate with `npm run build:version` (or any full build).\n' +
+  '/** The package version this build was stamped with. */\n' +
   `export const VERSION = '${version}';\n`;
 
 mkdirSync(path.dirname(out), { recursive: true });

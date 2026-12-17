@@ -164,6 +164,7 @@ export interface DataAccessAnalyzerConfig {
   sanitizerNames?: string[];
 }
 
+/** The data-access analyzer's defaults, used for every option a config leaves unset. */
 export const DEFAULT_DATA_ACCESS_CONFIG: DataAccessAnalyzerConfig = {
   checkSQLInjection: true,
 

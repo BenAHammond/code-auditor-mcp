@@ -49,15 +49,17 @@ import type { Violation } from './types.js';
 
 const SNAPSHOT_KEY = 'next-file:snapshot';
 
-// Bump when a snapshot's cached fields change meaning and a stale cache can no
-// longer be trusted. Two severity renames have each bumped this: Spec-54 renamed
-// the third tier `high` → `advisory` (v1 → v2), and the advisory→high rename
-// undid that (v2 → v3). In both cases a stale snapshot cached severity values the
-// current SEVERITY_RANK no longer recognizes (they sort to `undefined` and are
-// invisible to the high bucket), so the snapshot must be re-seeded rather than
-// reused. Any future change that re-tiers a rule, renames a severity, or alters
-// a cached field's semantics bumps this — a stale cache reused silently is
-// exactly the split-brain this guard closes.
+/**
+ * Bump when a snapshot's cached fields change meaning and a stale cache can no
+ * longer be trusted. Two severity renames have each bumped this: Spec-54 renamed
+ * the third tier `high` → `advisory` (v1 → v2), and the advisory→high rename
+ * undid that (v2 → v3). In both cases a stale snapshot cached severity values the
+ * current SEVERITY_RANK no longer recognizes (they sort to `undefined` and are
+ * invisible to the high bucket), so the snapshot must be re-seeded rather than
+ * reused. Any future change that re-tiers a rule, renames a severity, or alters
+ * a cached field's semantics bumps this — a stale cache reused silently is
+ * exactly the split-brain this guard closes.
+ */
 export const SNAPSHOT_VERSION = 3;
 
 /** Extensions that carry table/DDL definitions — a changed one can shift the catalog. */

@@ -14,6 +14,7 @@ import type { SqliteDatabase } from '../sqlite/types.js';
 import type { BlastRadiusImpact } from '../types.js';
 
 const MAX_DEPTH = 10;
+/** How long, in milliseconds, one blast-radius computation may take before the audit reports it as slow. */
 const LATENCY_BUDGET_MS = 100;
 
 /**

@@ -651,4 +651,5 @@ export async function getAuditResultsPage(args: any): Promise<Record<string, unk
   };
 }
 
+/** Internals exposed to tests (none at present). */
 export const __testables = {};

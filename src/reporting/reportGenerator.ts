@@ -65,7 +65,7 @@ export function createReportGenerator(customFormatters?: Record<string, (result:
   };
 }
 
-// For backwards compatibility - will be used by auditRunner
+/** The report generators' shared functions as one object, for callers of the former class API. */
 export const ReportGenerator = {
   generate: generateReport
 };

@@ -20,9 +20,12 @@ import type { SchemaAnalyzerConfig } from './types.js';
  * wrapper, or cross-file import resolution), never by their English name.
  */
 export const DB_BINDING_NAMES = ['env.DB'] as const;
+/** Function names that wrap a D1 query or exec, read as database calls. */
 export const DB_WRAPPER_NAMES = ['d1Query', 'd1Exec'] as const;
+/** Template-tag names whose tagged templates are read as SQL. */
 export const SQL_TAG_NAMES = ['sql', 'db'] as const;
 
+/** The schema analyzer's defaults, used for every option a config leaves unset. */
 export const DEFAULT_SCHEMA_CONFIG: SchemaAnalyzerConfig = {
   enableTableUsageTracking: true,
   checkMissingReferences: true,

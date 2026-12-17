@@ -159,7 +159,7 @@ export function generateCompactJSONReport(result: AuditResult): string {
   return JSON.stringify(compactReport);
 }
 
-// Backwards compatibility export
+/** The JSON report generator's functions as one object, for callers of the former class API. */
 export const JSONReportGenerator = {
   generate: generateJSONReport
 };

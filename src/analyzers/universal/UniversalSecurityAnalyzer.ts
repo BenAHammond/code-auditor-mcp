@@ -32,6 +32,7 @@ export interface SecurityAnalyzerConfig {
   checkUnescapedHtml?: boolean;
 }
 
+/** The security analyzer's defaults, used for every option a config leaves unset. */
 export const DEFAULT_SECURITY_CONFIG: SecurityAnalyzerConfig = {
   checkCommandInjection: true,
   checkDynamicRequire: true,

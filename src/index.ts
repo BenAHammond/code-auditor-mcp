@@ -9,6 +9,7 @@
 export { createAuditRunner, runAudit, AuditProgress } from './auditRunner.js';
 
 // Import for default export
+import { VERSION } from './version.generated.js';
 import { createAuditRunner as _createAuditRunner, runAudit as _runAudit } from './auditRunner.js';
 
 // Configuration
@@ -118,8 +119,8 @@ export {
   ALL_EXTENSIONS
 } from './utils/fileDiscovery.js';
 
-// Version
-export const version = '0.1.0';
+/** The package version this build was stamped with (package.json at build time). */
+export const version = VERSION;
 
 /**
  * Create a pre-configured audit runner for specific project types

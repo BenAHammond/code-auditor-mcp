@@ -306,6 +306,7 @@ const WITHIN_FILE_PROVENANCE = noOracle(
   'projects several distinct node families (imports, six function-node types, three class-node types, four propagation-rule node shapes) into six heterogeneous lists, and one named function node contributes to three of them at once (wrapper, returning, local-function) — so no cheap node-type count upper-bounds the total unit count without a weighted per-family multiplier, and any unweighted count either under-bounds (a dead oracle) or counts a different unit (total nodes) than the R1 "same unit" rule allows; the fact is an intermediate projection whose completeness is pinned byte-for-byte by the corpus-level parity assertion against resolveCorpusReceivers, which is the stronger guard',
 );
 
+/** Every file-fact producer, by fact kind and format. */
 export const PRODUCERS = {
   'file-symbols': {
     typescript: fileProducer('file-symbols', 'typescript', fileSymbolsProcess, countOracle(countFileSymbols)),
@@ -585,6 +586,7 @@ export const PRODUCERS = {
 // migration-history}. Corpus producers are a separate map because the
 // (kind, format) key cannot express a derived fact.
 
+/** Every corpus-fact producer, by fact kind. */
 export const CORPUS_PRODUCERS = {
   'resolution': {
     id: 'resolution',

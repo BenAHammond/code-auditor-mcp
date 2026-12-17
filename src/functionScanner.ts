@@ -652,7 +652,7 @@ function luaFunctionMetadata(ast: AST, filePath: string): EnhancedFunctionMetada
   }));
 }
 
-// Aliases for MCP server compatibility
+/** `extractFunctionsFromFile` under the name the MCP server used before. */
 export const scanFunctionsInFile = extractFunctionsFromFile;
 
 /**

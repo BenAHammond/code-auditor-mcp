@@ -44,8 +44,10 @@ export const DEFAULT_EXCLUDED_INFRA_DIRS = [
   '.code-index',
 ];
 
-// Documentation, specs, and backups — rarely contain production source code,
-// but enumerated per-file under accounting so they are reported, not silent.
+/**
+ * Documentation, specs, and backups — rarely contain production source code,
+ * but enumerated per-file under accounting so they are reported, not silent.
+ */
 export const DEFAULT_EXCLUDED_CONTENT_DIRS = [
   'tmp',
   'temp',
@@ -55,7 +57,7 @@ export const DEFAULT_EXCLUDED_CONTENT_DIRS = [
   'backups',
 ];
 
-// Backward-compatible union — still the default `excludeDirs` for discovery.
+/** Backward-compatible union — still the default `excludeDirs` for discovery. */
 export const DEFAULT_EXCLUDED_DIRS = [
   ...DEFAULT_EXCLUDED_INFRA_DIRS,
   ...DEFAULT_EXCLUDED_CONTENT_DIRS,
@@ -128,10 +130,15 @@ export const DEFAULT_EXCLUDED_FILES = new Set([
 ]);
 
 // Supported file extensions
+/** TypeScript source extensions. */
 export const TYPESCRIPT_EXTENSIONS = ['.ts', '.tsx', '.mts', '.cts'];
+/** JavaScript source extensions. */
 export const JAVASCRIPT_EXTENSIONS = ['.js', '.jsx', '.mjs', '.cjs'];
+/** JSON data extensions. */
 export const JSON_EXTENSIONS = ['.json'];
+/** Go source extensions. */
 export const GO_EXTENSIONS = ['.go'];
+/** Lua source extensions. */
 export const LUA_EXTENSIONS = ['.lua'];
 
 /** True when `filePath` is a Lua source file (by extension). */
@@ -139,34 +146,48 @@ export function isLuaPath(filePath: string): boolean {
   return LUA_EXTENSIONS.some((ext) => filePath.endsWith(ext));
 }
 
+/** Stylesheet extensions the styles extractors read. */
 export const CSS_EXTENSIONS = ['.css', '.scss'];
-// Markup extensions that carry `<style>` blocks (Spec 42 R1). Discovered so the
-// style indexer can extract their embedded stylesheets; the pipeline itself has
-// no language adapter for them, so they are consumed only by syncStyleIndex.
+/**
+ * Markup extensions that carry `<style>` blocks (Spec 42 R1). Discovered so the
+ * style indexer can extract their embedded stylesheets; the pipeline itself has
+ * no language adapter for them, so they are consumed only by syncStyleIndex.
+ */
 export const MARKUP_EXTENSIONS = ['.astro', '.vue', '.svelte'];
-// Markup/component extensions the style extractor reads (embedded <style> blocks
-// and class attributes). This is the single source of truth for the extractor's
-// markup dispatch — the gates in styleIndexer.ts and the dispatch in
-// styleExtractor.ts derive from it so a newly supported dialect is handled
-// everywhere at once instead of silently dropped from one list. `.html` is
-// included because scoped runs may pass HTML files, even though `.html` is NOT
-// discovered by default (recall-protocol's ~11,928 spec-dump `.html` files would
-// blow up a full audit).
+/**
+ * Markup/component extensions the style extractor reads (embedded <style> blocks
+ * and class attributes). This is the single source of truth for the extractor's
+ * markup dispatch — the gates in styleIndexer.ts and the dispatch in
+ * styleExtractor.ts derive from it so a newly supported dialect is handled
+ * everywhere at once instead of silently dropped from one list. `.html` is
+ * included because scoped runs may pass HTML files, even though `.html` is NOT
+ * discovered by default (recall-protocol's ~11,928 spec-dump `.html` files would
+ * blow up a full audit).
+ */
 export const STYLE_MARKUP_EXTENSIONS = ['.html', ...MARKUP_EXTENSIONS];
-// Dialects the style indexer cannot yet read (Sass/SCSS indented syntax, Less,
-// Stylus). Not discovered as source — the indexer records them as *unread*
-// stylesheet sources (Spec 42 R2) so undefined-class never asserts on a class
-// that could be defined in one of these.
+/**
+ * Dialects the style indexer cannot yet read (Sass/SCSS indented syntax, Less,
+ * Stylus). Not discovered as source — the indexer records them as *unread*
+ * stylesheet sources (Spec 42 R2) so undefined-class never asserts on a class
+ * that could be defined in one of these.
+ */
 export const UNREAD_STYLE_EXTENSIONS = ['.less', '.styl', '.sass'];
-// Raw-source extensions — no tree-sitter grammar, included for visitors that
-// read sourceCode directly (e.g. SQL migrations, TOML config, Prisma schemas)
+/**
+ * Raw-source extensions — no tree-sitter grammar, included for visitors that
+ * read sourceCode directly (e.g. SQL migrations, TOML config, Prisma schemas)
+ */
 export const SQL_EXTENSIONS = ['.sql'];
+/** TOML config extensions, read as raw text. */
 export const TOML_EXTENSIONS = ['.toml'];
+/** Prisma schema extensions, read as raw text. */
 export const PRISMA_EXTENSIONS = ['.prisma'];
+/** Every extension read as raw text with no language adapter: SQL, TOML and Prisma. */
 export const RAW_EXTENSIONS = [...SQL_EXTENSIONS, ...TOML_EXTENSIONS, ...PRISMA_EXTENSIONS];
-// NOTE: .html is deliberately NOT here — recall-protocol has ~11,928 .html
-// files (spec dumps) and reading them all would blow up the audit. Markup
-// extensions are added because they are real component files with styles.
+/**
+ * NOTE: .html is deliberately NOT here — recall-protocol has ~11,928 .html
+ * files (spec dumps) and reading them all would blow up the audit. Markup
+ * extensions are added because they are real component files with styles.
+ */
 export const ALL_EXTENSIONS = [...TYPESCRIPT_EXTENSIONS, ...JAVASCRIPT_EXTENSIONS, ...JSON_EXTENSIONS, ...GO_EXTENSIONS, ...LUA_EXTENSIONS, ...CSS_EXTENSIONS, ...RAW_EXTENSIONS, ...MARKUP_EXTENSIONS];
 /**
  * Every extension the analysis layer understands as source — the language

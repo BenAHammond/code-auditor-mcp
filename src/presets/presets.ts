@@ -49,6 +49,7 @@ const TYPEORM_TABLE_SOURCES: TableSourceEntry[] = [
   { kind: 'decorator', name: 'ViewEntity', arg: 0, description: 'TypeORM @ViewEntity()' },
 ];
 
+/** The built-in configuration presets, by id. */
 export const PRESETS: Record<string, Preset> = {
   d1: {
     id: 'd1',
@@ -143,6 +144,7 @@ export const PRESETS: Record<string, Preset> = {
   },
 };
 
+/** The ids of the built-in presets. */
 export const PRESET_IDS: readonly string[] = Object.keys(PRESETS);
 
 /** Look up a preset by id; `undefined` for unknown ids. */

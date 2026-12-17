@@ -39,6 +39,7 @@ export interface RuleAlias {
 const SOLID_PREFIX_RENAME_REASON =
   'Prefixed with solid/ to match the namespace used by solid/class-size and solid/method-complexity.';
 
+/** Retired rule ids, each mapped to the rule that replaced it. */
 export const RULE_ALIASES: Record<string, RuleAlias> = {
   // Rename: naming-convention → table-naming-convention (schema analyzer).
   // Disambiguates the schema table-naming check from conventions/naming.

@@ -4,8 +4,11 @@
  * without forming an import cycle back into the facade.
  */
 
+/** A plain SQL identifier: a letter or underscore, then letters, digits or underscores. */
 export const SQL_IDENTIFIER_RE = /^[A-Za-z_][A-Za-z0-9_]*$/;
+/** What an identifier assertion calls a table name in its error. */
 export const ASSERT_TABLE_NAME = 'table name';
+/** What an identifier assertion calls a column name in its error. */
 export const ASSERT_COLUMN_NAME = 'column name';
 
 /** Reject a value that is not a plain SQL identifier. Table and column names are

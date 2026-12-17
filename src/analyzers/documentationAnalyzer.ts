@@ -80,6 +80,7 @@ export interface DocumentationAnalyzerConfig {
   exemptPatterns: string[]; // Regex patterns for files/functions to skip
 }
 
+/** The documentation analyzer's defaults, used for every option a config leaves unset. */
 export const DEFAULT_DOCUMENTATION_CONFIG: DocumentationAnalyzerConfig = {
   requireFunctionDocs: true,
   requireComponentDocs: true,

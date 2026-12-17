@@ -377,6 +377,7 @@ export function readVersionControlProvenance(rootDir: string): { repositoryUri?:
 
 // ── Backward-compatible object export ────────────────────────────────────────
 
+/** The SARIF report generator's functions as one object, for callers of the former class API. */
 export const SARIFReportGenerator = {
   generate: generateSARIFReport,
 };

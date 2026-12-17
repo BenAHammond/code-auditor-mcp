@@ -9,6 +9,7 @@
 
 import path from 'node:path';
 
+/** The daemon's command-line usage text. */
 export const USAGE = `code-auditor-daemon — code-auditor daemon process
 
 Usage:

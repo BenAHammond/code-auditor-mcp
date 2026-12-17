@@ -12,6 +12,7 @@ import type {
   UpdateProjectTaskPatch
 } from '../types/projectTask.js';
 
+/** Every status a project task can have. */
 export const PROJECT_TASK_STATUSES: readonly ProjectTaskStatus[] = [
   'pending',
   'in_progress',
@@ -20,6 +21,7 @@ export const PROJECT_TASK_STATUSES: readonly ProjectTaskStatus[] = [
   'cancelled'
 ] as const;
 
+/** Every source a project task can come from. */
 export const PROJECT_TASK_SOURCES: readonly ProjectTaskSource[] = [
   'manual',
   'audit',

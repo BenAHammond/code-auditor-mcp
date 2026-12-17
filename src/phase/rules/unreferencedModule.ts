@@ -37,6 +37,7 @@ const META = RULE_REGISTRY['unreferenced-module'];
  *  it is merely unresolved. */
 const MESSAGE = 'Module is exported but has no importer resolved from this tree and is not a framework entry point — unreferenced within this tree.';
 
+/** `unreferenced-module`: a module nothing in the tree imports and no framework loads. */
 export const unreferencedModuleRule: RuleDefinition<UnreferencedModuleNeeds> = {
   id: 'unreferenced-module',
   analyzer: 'dependency-graph',

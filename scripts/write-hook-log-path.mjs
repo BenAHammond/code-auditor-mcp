@@ -68,7 +68,9 @@ const tsBody =
   '// Single source of truth for the hook-log path, shared by the TS reader\n' +
   '// (src/hookLog.ts) and the bash writer (plugin/scripts/hook-common.sh via\n' +
   '// plugin/scripts/hook-log-path.sh). Regenerate with `npm run build:hooklog`.\n' +
+  '/** The hook log\'s directory, relative to the XDG cache home. */\n' +
   `export const HOOK_LOG_DIR_TAIL = '${HOOK_LOG_DIR_TAIL}' as const;\n` +
+  '/** The hook log\'s file name inside that directory. */\n' +
   `export const HOOK_LOG_FILE = '${HOOK_LOG_FILE}' as const;\n`;
 
 const shOut = path.join(outRoot, 'plugin', 'scripts', 'hook-log-path.sh');

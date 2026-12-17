@@ -31,6 +31,7 @@ export interface SOLIDAnalyzerConfig {
   checkLiskovSubstitution?: boolean;
 }
 
+/** The SOLID analyzer's defaults, used for every option a config leaves unset. */
 export const DEFAULT_SOLID_CONFIG: SOLIDAnalyzerConfig = {
   // Size thresholds re-calibrated 2026-09-12 (Spec — "size thresholds fire on
   // idiomatic code"). Old numbers (15/50/4/20/15/100) were never chosen

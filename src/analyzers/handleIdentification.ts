@@ -555,6 +555,7 @@ const goResolution: ResolutionImplementation = {
   },
 };
 
+/** Each language's handle resolution: how a call's receiver is proven to be a database handle. */
 export const RESOLUTION_IMPLEMENTATIONS: ResolutionImplementations = {
   typescript: typescriptResolution,
   tsx: typescriptResolution,
@@ -651,6 +652,7 @@ const declarationResolutionSource: EvidenceSource<'declaration-resolution'> = {
   },
 };
 
+/** The evidence source behind each walk-time evidence id, exactly one per id. */
 export const EVIDENCE_SOURCES: EvidenceSources = {
   'sql-argument': sqlArgumentSource,
   'declaration-resolution': declarationResolutionSource,

@@ -164,6 +164,7 @@ export function formatResult(value: number): string {
  *  find JSDoc on `export function` (JSDoc is a sibling of the export statement,
  *  not of the inner function_declaration node). */
 const NO_FUNCTIONS = `// Fixed: no exported functions — violations are resolved
+/** The library version. */
 export const VERSION = "1.0.0";
 `;
 
