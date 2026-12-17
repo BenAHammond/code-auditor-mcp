@@ -32,6 +32,7 @@ import { isRuleTimingEnabled } from './analyzers/ruleTiming.js';
 import { gateBudgetResolutions } from './config/defaults.js';
 import { buildCandidatesArtifact } from './phase/candidates.js';
 import { formatCoveragePanelLine } from './reporting/coveragePanel.js';
+import { zeroFilesFailure } from './zeroFilesGate.js';
 
 const program = new Command();
 
@@ -578,12 +579,10 @@ function applyFailOnGates(
   // Zero-files gate — any enabled analyzer matching zero source files is a
   // dark-analyzer failure; fail the run so the bug can't hide.
   {
-    const diagnostics = result.metadata?.diagnostics ?? [];
-    const zeroFileWarnings = diagnostics.filter((d: any) => d.kind === 'zero-files');
-    if (zeroFileWarnings.length > 0) {
-      const names = zeroFileWarnings.map((d: any) => d.analyzerName ?? d.analyzer).join(', ');
-      console.error(`Zero-files failure: ${zeroFileWarnings.length} analyzer(s) matched zero source files (${names})`);
-      process.exit(2);
+    const dark = zeroFilesFailure(result.metadata?.diagnostics ?? []);
+    if (dark) {
+      console.error(dark.message);
+      process.exit(dark.exitCode);
     }
   }
 
@@ -916,12 +915,10 @@ program
       // Any enabled analyzer matching zero source files is a failure — a >50%
       // threshold lets the exact bug (3/9 analyzers dark) pass silently.
       if (options.failOnZeroFiles !== false) {
-        const diagnostics = result.metadata?.diagnostics ?? [];
-        const zeroFileWarnings = diagnostics.filter((d: any) => d.kind === 'zero-files');
-        if (zeroFileWarnings.length > 0) {
-          const names = zeroFileWarnings.map((d: any) => d.analyzer).join(', ');
-          console.error(`Zero-files failure: ${zeroFileWarnings.length} analyzer(s) matched zero source files (${names})`);
-          process.exit(2);
+        const dark = zeroFilesFailure(result.metadata?.diagnostics ?? []);
+        if (dark) {
+          console.error(dark.message);
+          process.exit(dark.exitCode);
         }
       }
     } catch (error) {

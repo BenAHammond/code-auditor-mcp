@@ -2080,7 +2080,10 @@ export function createAuditRunner(options: AuditRunnerOptions = {}) {
     // raw analyzerResults before truthiness filtering so the "no result" pass
     // catches analyzers skipped by the registry, abort, or handoff exceptions.
     const hasGoFiles = files.some((f) => f.endsWith('.go'));
-    const zeroFilesDiagnostics = runZeroFilesDiagnostics(analyzers, analyzerResults, files.length, hasGoFiles);
+    // Only files that parsed can be matched: a run whose every file failed to
+    // parse reports the parse failure, not a dark analyzer.
+    const parsedFileCount = files.length - (pipelineUnparsedFiles?.length ?? 0);
+    const zeroFilesDiagnostics = runZeroFilesDiagnostics(analyzers, analyzerResults, parsedFileCount, hasGoFiles);
     for (const w of zeroFilesDiagnostics) {
       console.warn(w.message);
     }
@@ -2540,7 +2543,7 @@ export interface DiagnosticWarning {
  *
  * @param analyzers - Names of the enabled analyzers to check against the results.
  * @param analyzerResults - Map of analyzer name to its audit result.
- * @param totalFiles - Total files processed; a zero total suppresses the warning as expected.
+ * @param totalFiles - Files that parsed and could be matched; zero (none, or every one failed to parse) suppresses the warning.
  * @param hasGoFiles - Whether the corpus contained `.go` files (false excuses a skipped `go` analyzer).
  * @returns Diagnostic warnings for analyzers that produced no result or matched zero files.
  */
