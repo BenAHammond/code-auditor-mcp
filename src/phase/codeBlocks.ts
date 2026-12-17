@@ -26,6 +26,8 @@ import { buildLocationIndex, locationKey } from '../languages/locationIndex.js';
 import type { AstFile, CodeBlockFact } from './types.js';
 import { buildGoImportMap } from '../languages/go/goResolution.js';
 import { isPackageSpecifier } from '../languages/typescript/moduleSpecifier.js';
+import path from 'node:path';
+import { nearestTsconfigAliases, isTsconfigPathsAlias } from '../graph/importClassification.js';
 
 // ── Normalization (re-homed verbatim; the default ignore flags are fixed) ──
 // `ignoreComments` / `ignoreWhitespace` are internal normalization knobs, not
@@ -127,6 +129,8 @@ function isSignificantBlockType(type: string): boolean {
 
 /** Bundle of inputs threaded through the block/fragment extraction. */
 interface BlockContext {
+  /** The file's path (its tsconfig decides which bare specifiers are aliases). */
+  file: string;
   ast: AST;
   adapter: LanguageAdapter;
   sourceCode: string;
@@ -301,8 +305,11 @@ function callChainRoot(node: ASTNode, getText: (n: ASTNode) => string): string |
 function libraryBindings(ctx: BlockContext): ReadonlySet<string> {
   if (ctx.adapter.name === 'go') return new Set(buildGoImportMap(ctx.ast, ctx.adapter).keys());
   const names = new Set<string>();
+  const aliases = nearestTsconfigAliases(path.dirname(ctx.file));
   for (const imp of ctx.adapter.extractImports(ctx.ast)) {
-    if (!isPackageSpecifier(imp.source)) continue;
+    // A tsconfig `paths` alias can be a valid package name (`components/store`);
+    // the project's tsconfig, not the name's shape, says it is project code.
+    if (!isPackageSpecifier(imp.source) || isTsconfigPathsAlias(imp.source, aliases)) continue;
     for (const s of imp.specifiers) names.add(s.alias ?? s.name);
   }
   return names;
@@ -398,6 +405,6 @@ function extractFragments(ctx: BlockContext): CodeBlockFact[] {
 
 /** One file's code blocks + shape fragments, as a single `code-block` fact. */
 export function extractCodeBlocks(file: AstFile): CodeBlockFact[] {
-  const ctx: BlockContext = { ast: file.ast, adapter: file.adapter, sourceCode: file.source };
+  const ctx: BlockContext = { file: file.file, ast: file.ast, adapter: file.adapter, sourceCode: file.source };
   return [...extractBlocks(ctx), ...extractFragments(ctx)];
 }

@@ -273,6 +273,49 @@ export function readTsconfigAliases(projectRoot: string): TsconfigAliases {
   return readTsconfigAt(path.resolve(projectRoot, 'tsconfig.json'), visited);
 }
 
+/** The nearest tsconfig.json at or above a directory, cached by directory and
+ *  re-read when the file's mtime changes (the daemon outlives edits). */
+const nearestTsconfigCache = new Map<string, { configPath: string | null; mtimeMs: number; aliases: TsconfigAliases }>();
+
+const NO_TSCONFIG: TsconfigAliases = { pathPatterns: [], hasTsconfig: false, paths: {} };
+
+/**
+ * The `paths`/`baseUrl` of the tsconfig.json that governs a file: the nearest
+ * one at or above its directory, as tsc finds it for a file it is given. For a
+ * caller that judges one file at a time and holds no project root.
+ *
+ * @param fromDir - The directory of the file being judged.
+ * @returns That tsconfig's aliases, or empty aliases when there is none.
+ */
+export function nearestTsconfigAliases(fromDir: string): TsconfigAliases {
+  let configPath: string | null = null;
+  for (let dir = path.resolve(fromDir); ; dir = path.dirname(dir)) {
+    const candidate = path.join(dir, 'tsconfig.json');
+    if (fs.existsSync(candidate)) { configPath = candidate; break; }
+    if (path.dirname(dir) === dir) break;
+  }
+  if (!configPath) return NO_TSCONFIG;
+  const mtimeMs = fs.statSync(configPath).mtimeMs;
+  const cached = nearestTsconfigCache.get(configPath);
+  if (cached && cached.mtimeMs === mtimeMs) return cached.aliases;
+  const aliases = readTsconfigAliases(path.dirname(configPath));
+  nearestTsconfigCache.set(configPath, { configPath, mtimeMs, aliases });
+  return aliases;
+}
+
+/**
+ * True when a specifier names the project's own code by a tsconfig `paths`
+ * alias (`components/*` → `src/components/*`), which a package-name shape check
+ * cannot tell apart from an installed package.
+ *
+ * @param specifier - The module specifier as written.
+ * @param aliases - The governing tsconfig's aliases.
+ * @returns Whether any `paths` pattern matches the specifier.
+ */
+export function isTsconfigPathsAlias(specifier: string, aliases: TsconfigAliases): boolean {
+  return aliases.pathPatterns.some((pattern) => matchesPathsPattern(specifier, pattern));
+}
+
 function readTsconfigAt(configPath: string, visited: Set<string>): TsconfigAliases {
   if (visited.has(configPath)) return { pathPatterns: [], hasTsconfig: false, paths: {} };
   visited.add(configPath);
