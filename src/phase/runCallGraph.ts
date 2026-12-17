@@ -17,6 +17,14 @@ function lastName(qualified: string): string {
   return qualified.slice(qualified.lastIndexOf('.') + 1);
 }
 
+/** A TypeScript class method is reached only through `this` from its own
+ *  class: the call names no type, so a method of any other class sharing the
+ *  name is not what it calls. */
+function reachable(callee: FunctionIndexFact, caller: FunctionIndexFact): boolean {
+  if (callee.language === 'go' || !callee.receiver) return true;
+  return caller.receiver?.type === callee.receiver.type && caller.file === callee.file;
+}
+
 /** The functions a call names, nearest first: same file, same directory, or the
  *  one function in the project with that name. */
 function resolveCallee(
@@ -24,7 +32,7 @@ function resolveCallee(
   caller: FunctionIndexFact,
   byName: ReadonlyMap<string, ReadonlyArray<{ id: number; fn: FunctionIndexFact }>>,
 ): number[] {
-  const named = byName.get(lastName(call)) ?? [];
+  const named = (byName.get(lastName(call)) ?? []).filter((c) => reachable(c.fn, caller));
   const sameFile = named.filter((c) => c.fn.file === caller.file);
   if (sameFile.length > 0) return sameFile.map((c) => c.id);
   const dir = dirname(caller.file);

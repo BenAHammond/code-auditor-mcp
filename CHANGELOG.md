@@ -40,6 +40,10 @@ Batched on `feat/language-parity`; the version is chosen when the batch is relea
     honored as the team's reviewed suppression.
 
 ### Fixed
+- **TypeScript class methods are in the run's function index.** Every class method was
+  left out, so the call graph and the rules that read it saw no TypeScript method. A method
+  is now indexed with its class, and a call through `this` reaches the method of that class
+  only. A call into a method from outside its class is not linked: it names no type.
 
 - **Auditing a subdirectory resolves packages the way Node does.** An audit rooted below
   its `package.json` (`code-audit audit --path src`, or one package of a workspace) read

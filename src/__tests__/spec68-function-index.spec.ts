@@ -49,21 +49,19 @@ describe('Spec 68 function-index producer', () => {
     expect(fn.language).toBe('typescript');
   });
 
-  it('omits class methods (the legacy functions table never indexed them)', () => {
-    // The legacy `createFunctionIndexVisitor` resolved a method's name with
-    // `node.children.find(c => c.type === 'identifier')`, but a
-    // `method_definition`'s name field is a `property_identifier` — the match
-    // always failed, so methods never reached the DB `functions` table. The
-    // producer re-homes that behavior: a method that reached the phase fact but
-    // not the DB index would over-fire the function-index-servable conventions
-    // rules (§13 error-handling divergence).
+  it('rows a class method with its class as the receiver, not as a module export', () => {
+    // The legacy visitor never indexed a method (its name lookup never matched
+    // a `property_identifier`), so the run's call graph and conventions saw no
+    // TypeScript method. A method is a row now; the module exports its class,
+    // not the method, so it is never counted as an export.
     const out = rows('/fixture/b.ts', [
       'class Service {',
       '  run() { this.go(); }',
       '}',
     ].join('\n'));
 
-    expect(out).toEqual([]);
+    expect(out.map((r) => [r.name, r.entityType, r.receiver, r.isExported, r.functionCalls]))
+      .toEqual([['run', 'method', { name: 'this', type: 'Service' }, false, ['go']]]);
   });
 
   it('classifies a JSX function as a component and records its component type', () => {

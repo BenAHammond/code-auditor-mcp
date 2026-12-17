@@ -323,8 +323,9 @@ export type FunctionIndexFact = {
    *  the value the antecedent's call bound (`tx, _ := Begin()` … `tx.Commit()`)
    *  — the evidence that makes a usage pair an obligation (`callDischarges`). */
   callDischarges: CallDischarge[];
-  /** Go methods only: the receiver (`goReceiver`), so a call through it
-   *  (`s.Store.Get`) can be followed to the type it names. */
+  /** Methods only: the receiver, so a call through it can be followed to the
+   *  type it names — a Go method's (`goReceiver`; `s.Store.Get`), or a
+   *  TypeScript class method's, as `this` and its class (`tsClassMethod`). */
   receiver?: GoReceiver;
   /** Go only, when the function first returns a value it already holds
    *  (`goHeldValueLine`): the line that check ends on, and the calls made only

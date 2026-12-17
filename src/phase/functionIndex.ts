@@ -40,6 +40,7 @@ import { goDeferredReleases } from '../languages/go/goDeferredReleases.js';
 import { callDischarges } from './callDischarges.js';
 import { goReceiver } from '../languages/go/goReceiver.js';
 import { goHeldValueLine } from '../languages/go/goHeldValue.js';
+import { tsClassMethod } from '../languages/typescript/tsClassMethod.js';
 
 /** A function/method node's name — `name` field first (works for both
  *  `function_declaration` and `method_definition`, whose name is a
@@ -153,15 +154,14 @@ export function extractFunctionIndex(file: AstFile): FunctionIndexFact[] {
       if (!name) return;
       entries.push(row(node, name, 'function', null, scanCtx));
     } else if (node.type === 'method_definition') {
-      // Methods are NOT in the legacy `functions` table. The legacy
-      // `createFunctionIndexVisitor` resolved a method's name with
-      // `node.children.find(c => c.type === 'identifier')`, but a
-      // `method_definition`'s name field is a `property_identifier`, so the
-      // match always failed and the method was skipped. Re-homing that behavior
-      // means the `function-index` fact omits methods too — a method that reached
-      // the phase fact but not the DB index would over-fire the function-index-
-      // servable conventions rules (see §13 error-handling divergence).
-      return;
+      // A class method is a row, named by the method and carrying its class as
+      // the receiver, so a call through `this` follows it (as a Go method does).
+      // It is not a module export — the module exports the class — so the
+      // export-reading rules (naming, export-shape) never count it.
+      const method = tsClassMethod(node);
+      if (!method) return;
+      const entry = row(node, method.name, 'method', null, scanCtx, false);
+      entries.push({ ...entry, receiver: { name: 'this', type: method.owner } });
     }
   });
 
