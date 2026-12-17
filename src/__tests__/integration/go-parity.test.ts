@@ -254,6 +254,18 @@ describe('Go parity: every Go-reading rule reports its Go fixture', () => {
   const at = (m: Marker) => violations.filter((v) => v.rule === m.rule && path.relative(proj, v.file) === m.file && v.line === m.line);
   const near = (m: Marker) => violations.filter((v) => v.rule === m.rule && path.relative(proj, v.file) === m.file).map((v) => v.line);
 
+  // A table whose only write is a statement the grammar rejects (lifecycle.go
+  // QueueGizmo's MERGE) is not judged one-sided: the read is withheld, and the
+  // unparsed statement is named as the cause in a diagnostic and in coverage.
+  it('a table an unparsed statement names has no lifecycle verdict, and says why', () => {
+    const withheld = (diagnostics as Array<{ kind?: string; file?: string; line?: number; details?: any }>)
+      .filter((d) => d.kind === 'cannot-fire' && d.details?.cause === 'unparsed-statement')
+      .map((d) => `${path.relative(proj, d.file ?? '')}:${d.line} ${d.details.table} ${d.details.affectedRules.join(',')}`);
+    expect(withheld).toEqual(['data/lifecycle.go:161 gizmo_queue cross-domain/read-never-written']);
+    const lifecycle = coverage.find((c) => c.ruleId === 'cross-domain/read-never-written');
+    expect(lifecycle?.reason).toMatch(/1 query site\(s\) not judged: a statement naming the table could not be parsed/);
+  });
+
   // A Go `+` operand is a value, not SQL: `FROM app.` + table + ` WHERE`
   // (repo.go Occupied) must never surface as a table named by source text.
   it('no finding names a table taken from Go source text', () => {

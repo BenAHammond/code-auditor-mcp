@@ -445,3 +445,11 @@ func (r *Repo) FilterByValues(ctx context.Context, names []string) (*sql.Rows, e
 func (r *Repo) Latest(ctx context.Context, limit int) (*sql.Rows, error) {
 	return r.db.QueryContext(ctx, fmt.Sprintf("SELECT id FROM audit_log ORDER BY id DESC LIMIT %d", limit)) // want-not: sql-injection-risk
 }
+
+// FilterByValue appends to its WHERE clause with `+=`, splicing the caller's
+// value itself.
+func (r *Repo) FilterByValue(ctx context.Context, orgID, v string) (*sql.Rows, error) {
+	where := "org_id = $1"
+	where += " AND name = '" + v + "'"
+	return r.db.QueryContext(ctx, "SELECT id FROM users WHERE "+where, orgID) // want: sql-injection-risk
+}

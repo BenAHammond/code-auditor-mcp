@@ -141,3 +141,28 @@ func (r *Repo) MarkGizmo(orgID string, id int64, at string) error {
 	_, err := r.db.Exec(`INSERT INTO gizmo_marks (org_id, gizmo_id, at) VALUES ($1, $2, $3)`, orgID, id, at) // want: cross-domain/written-never-read
 	return err
 }
+
+// gadgetCols is the column list every gadget_log read selects.
+const gadgetCols = "gizmo_id, note"
+
+// LogGadget writes gadget_log, which only a `+`-joined statement reads.
+func (r *Repo) LogGadget(orgID string, id int64, note string) error {
+	_, err := r.db.Exec("INSERT INTO gadget_log (org_id, gizmo_id, note) VALUES ($1, $2, $3)", orgID, id, note) // want-not: cross-domain/written-never-read
+	return err
+}
+
+// GadgetLog reads gadget_log through a statement joined with a constant.
+func (r *Repo) GadgetLog(orgID string) (*sql.Rows, error) {
+	return r.db.Query("SELECT "+gadgetCols+" FROM gadget_log WHERE org_id = $1", orgID)
+}
+
+// QueueGizmo writes gizmo_queue only through a MERGE the SQL grammar rejects.
+func (r *Repo) QueueGizmo(orgID string) error {
+	_, err := r.db.Exec("MERGE INTO gizmo_queue q USING (SELECT $1::uuid AS org_id) s ON q.org_id = s.org_id WHEN NOT MATCHED THEN INSERT (org_id) VALUES (s.org_id)", orgID)
+	return err
+}
+
+// QueuedGizmos reads gizmo_queue, whose only write did not parse: no verdict.
+func (r *Repo) QueuedGizmos(orgID string) (*sql.Rows, error) {
+	return r.db.Query("SELECT org_id FROM gizmo_queue WHERE org_id = $1", orgID) // want-not: cross-domain/read-never-written
+}
