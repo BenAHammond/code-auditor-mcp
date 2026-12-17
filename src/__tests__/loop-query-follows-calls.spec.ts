@@ -21,6 +21,8 @@ async function findings(...body: string[]) {
   return found.map((f) => ({ line: f.line, message: f.message, symbol: f.symbol }));
 }
 
+const IF_NEGATIVE = '    if id < 0 {';
+const RETURN_NIL = '      return nil';
 const LOAD_IN_BRANCH = '      s.load(ctx, id)';
 /** A method whose loop body is `lines`; the loop is on line 8. */
 const loop = (...lines: string[]) => [
@@ -39,7 +41,7 @@ describe('a Go query written in the loop itself', () => {
     expect(await findings(
       'func (s *S) All(ctx context.Context, ids []int, size int) {',
       '  for i := 0; i < len(ids); i += size { s.db.ExecContext(ctx, "DELETE FROM users WHERE id = ANY($1)", ids[i:i+size]) }', '}')).toEqual([]);
-    expect(await findings(...loop('    if id < 0 {', `      ${EXEC}`, '      return nil', '    }'))).toEqual([]);
+    expect(await findings(...loop(IF_NEGATIVE, `      ${EXEC}`, RETURN_NIL, '    }'))).toEqual([]);
   });
 
   it('is reported per item, and in a loop that never ends', async () => {
@@ -73,14 +75,14 @@ describe('loop-query follows a call out of the loop', () => {
     const once = [
       ['func (s *S) All(ctx context.Context, ids []int) {', '  s.load(ctx, 1)', '  for range ids { work() }', '}', 'func work() {}'],
       ['func (s *S) All(ctx context.Context) {', '  for _, id := range s.list(ctx) { work(id) }', '}', 'func work(id int) {}', list],
-      loop('    if id < 0 {', LOAD_IN_BRANCH, '      return nil', '    }'),
-      loop('    if id < 0 {', LOAD_IN_BRANCH, '      break', '    }'),
+      loop(IF_NEGATIVE, LOAD_IN_BRANCH, RETURN_NIL, '    }'),
+      loop(IF_NEGATIVE, LOAD_IN_BRANCH, '      break', '    }'),
     ];
     for (const body of once) expect(await findings(...body), body.join('\n')).toEqual([]);
   });
 
   it('still reports when only a function literal returns, or only a switch breaks', async () => {
-    expect(await findings(...loop('    func() error {', LOAD_IN_BRANCH, '      return nil', '    }()'))).toHaveLength(1);
+    expect(await findings(...loop('    func() error {', LOAD_IN_BRANCH, RETURN_NIL, '    }()'))).toHaveLength(1);
     expect(await findings(...loop('    switch {', '    case id > 1:', LOAD_IN_BRANCH, '      break', '    }'))).toHaveLength(1);
   });
 
