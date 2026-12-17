@@ -19,7 +19,7 @@
 
 import type { ASTNode, LanguageAdapter } from '../languages/types.js';
 import type { GoResolutionEnv } from '../languages/go/goResolution.js';
-import { goBuiltSqlTemplate, goBuiltSqlText, goSqlArgument, type GoSyntaxNode } from '../languages/go/goSqlSafety.js';
+import { goBuiltSqlTemplate, goBuiltSqlText, goSqlArgument, type GoSyntaxNode, goNameValues } from '../languages/go/goSqlSafety.js';
 import { getRawNode } from '../languages/tree-sitter/rawNode.js';
 import { SQL_TAG_NAMES } from './universal/schema/config.js';
 
@@ -404,6 +404,11 @@ export function extractGoStaticSql(
     const sqlArg = goSqlArgument(getRawNode(node) as unknown as GoSyntaxNode);
     const built = sqlArg ? goBuiltSqlText(sqlArg) : null;
     if (built !== null) return built;
+    // A variable holding one statement (`query := fmt.Sprintf(…)`, `q := "…"`)
+    // is read as that statement, as if it were written in the call.
+    const values = sqlArg?.type === 'identifier' ? goNameValues(sqlArg) : null;
+    const held = values?.length === 1 ? goBuiltSqlText(values[0]) : null;
+    if (held !== null) return held;
   }
   if (!goEnv) return null;
   const children = adapter.getChildren(node);
