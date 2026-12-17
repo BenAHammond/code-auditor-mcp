@@ -2698,12 +2698,13 @@ const NESTED_SELECT_BEFORE = /(?:\(|\b(?:UNION|INTERSECT|EXCEPT|ALL|DISTINCT))\s
  * What must follow a keyword for it to begin a statement. A bare keyword is
  * English as often as SQL: "Select a role", "Update User" and a JSX `<Select>`
  * are not queries, and "Select status" even parses as one. A query names its
- * table: SELECT reads FROM one, UPDATE names one then SET. INSERT and DELETE
+ * table: SELECT reads FROM one, UPDATE names one (possibly interpolated,
+ * `UPDATE ${table} SET`) then SET. INSERT and DELETE
  * patterns already carry their INTO / FROM.
  */
 const STATEMENT_SHAPE: Readonly<Record<string, RegExp>> = {
   SELECT: /\bFROM\b/i,
-  UPDATE: /^\s*[\w."`[\]]+\s+SET\b/i,
+  UPDATE: /^\s*(?:\$\{[^}]*\}|[\w."`[\]])+\s+SET\b/i,
 };
 
 const QUOTES = new Set(["'", '"', '`']);

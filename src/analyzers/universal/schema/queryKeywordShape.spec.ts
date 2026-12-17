@@ -28,6 +28,7 @@ describe('standalone SQL keywords', () => {
     ['a quoted identifier inside a template', 'const q = `SELECT "id" FROM "users"`;', 1],
     ['an interpolated column list', 'const q = `SELECT ${cols} FROM users`;', 1],
     ['UPDATE … SET', "const q = 'UPDATE users SET name = ? WHERE id = ?';", 1],
+    ['UPDATE with an interpolated table', 'const q = `UPDATE ${table} SET icon_url = ? WHERE id = ?`;', 1],
     ['INSERT INTO and DELETE FROM', "const a = 'INSERT INTO t (a) VALUES (1)'; const b = 'DELETE FROM t';", 2],
     ['a statement mid-literal with backtick identifiers', "const q = 'delete from t; select `last_name` from `accounts` where `n` > 1';", 2],
     ['a union is one statement', "const q = 'select * from t union all select * from u union (select * from v)';", 1],
