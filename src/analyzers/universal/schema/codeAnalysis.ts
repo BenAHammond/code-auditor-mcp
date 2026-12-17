@@ -30,7 +30,7 @@ import { OrmAdapterRegistry } from '../../orm/index.js';
 import { SQL_TAG_NAMES, DEFAULT_SCHEMA_CONFIG } from './config.js';
 import type { SchemaAnalyzerConfig, TableReference } from './types.js';
 import { createSchemaViolation } from './violations.js';
-import { parseSqlProgramTolerant, collectTypedRelations, DEFAULT_SQL_DIALECT, isSqlEvidence, type TypedRelation } from '../../../languages/sql/sqlAst.js';
+import { parseSqlProgramTolerant, collectTypedRelations, DEFAULT_SQL_DIALECT, isSqlEvidence, parseSql, type TypedRelation } from '../../../languages/sql/sqlAst.js';
 import { NO_DRIVER_REASON } from '../../../languages/sql/dialectDetection.js';
 import type { Dialect } from '../../../mcp-tools/discoveryQueries.js';
 
@@ -2652,8 +2652,7 @@ function findSqlKeywordOffsets(text: string): QuerySiteOffset[] {
     let m: RegExpExecArray | null;
     while ((m = pattern.exec(text)) !== null) {
       if (!startsWord(text, m.index)) continue;
-      const shape = STATEMENT_SHAPE[keyword];
-      if (shape && !shape.test(statementWindow(text, m.index, m.index + m[0].length))) continue;
+      if (!beginsStatement(keyword, text, m.index, m.index + m[0].length)) continue;
       sites.push({ offset: m.index, method: keyword });
     }
   }
@@ -2663,6 +2662,28 @@ function findSqlKeywordOffsets(text: string): QuerySiteOffset[] {
 /** True when the match at `index` begins a word: `FilterSelect` and `onUpdate` hold no keyword. */
 function startsWord(text: string, index: number): boolean {
   return index === 0 || !/[\w$]/.test(text[index - 1]);
+}
+
+/**
+ * Whether the keyword at [start, end) begins a statement. Its statement shape
+ * (below) settles it. A SELECT with no table (`select 1`, `select @@rowcount`)
+ * still counts when the keyword is written as SQL is written, all upper or all
+ * lower case, and the statement parses: a title-case "Select status" begins a
+ * sentence, though it parses too.
+ */
+function beginsStatement(keyword: string, text: string, start: number, end: number): boolean {
+  const shape = STATEMENT_SHAPE[keyword];
+  if (!shape) return true;
+  const rest = statementWindow(text, start, end);
+  if (shape.test(rest)) return true;
+  if (keyword !== 'SELECT') return false;
+  const word = text.slice(start, start + keyword.length);
+  if (word !== word.toUpperCase() && word !== word.toLowerCase()) return false;
+  // When the literal's opener was not seen, its end is one of the window's
+  // first quotes: try the statement cut at each.
+  const cuts = [rest.length];
+  for (let i = 0; i < rest.length && cuts.length < 4; i++) if (QUOTES.has(rest[i])) cuts.push(i);
+  return cuts.some((cut) => parseSql(`${word} ${rest.slice(0, cut)}`.trim(), DEFAULT_SQL_DIALECT).ok);
 }
 
 /**
@@ -2683,8 +2704,9 @@ const QUOTES = new Set(["'", '"', '`']);
  * The text after a keyword that can still belong to its statement. When the
  * keyword opens a string literal (only whitespace between it and a quote), the
  * statement runs to that quote's next occurrence, so a quoted identifier of
- * another kind (`SELECT "id" FROM t` in a template) stays inside. Otherwise it
- * stops at the first quote, markup or brace, or semicolon.
+ * another kind (`SELECT "id" FROM t` in a template) stays inside; an escaped
+ * character never ends it. Otherwise (the keyword is mid-literal, as in
+ * `UNION (select \`name\` from …`) it stops at markup, a brace or a semicolon.
  */
 function statementWindow(text: string, start: number, end: number): string {
   let i = start - 1;
@@ -2694,10 +2716,16 @@ function statementWindow(text: string, start: number, end: number): string {
   let j = end;
   while (j < limit) {
     const c = text[j];
-    if (opener ? c === opener : QUOTES.has(c) || c === '<' || c === '>' || c === '{' || c === '}' || c === ';') break;
+    if (c === '\\') { j += 2; continue; }
+    if (c === '$' && text[j + 1] === '{') {
+      const close = text.indexOf('}', j + 2);
+      j = close === -1 ? limit : close + 1;
+      continue;
+    }
+    if (opener ? c === opener : c === '<' || c === '>' || c === '{' || c === '}' || c === ';') break;
     j++;
   }
-  return text.slice(end, j);
+  return text.slice(end, Math.min(j, limit));
 }
 
 /** A located query site: the character offset of the site's method name plus a
