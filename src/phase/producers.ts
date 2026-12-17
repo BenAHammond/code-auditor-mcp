@@ -1076,6 +1076,7 @@ export const CORPUS_PRODUCERS = {
         facts['receiver-activity'],
         facts['go-package-bindings'],
         ctx?.sqlDialect ?? null,
+        ctx?.declaredTypePackages,
       );
     },
   } satisfies CorpusProcessor<'query-sites', readonly ['query-site-candidates', 'within-file-provenance', 'receiver-provenance', 'receiver-activity', 'go-package-bindings']>,

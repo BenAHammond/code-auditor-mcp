@@ -271,37 +271,41 @@ export type ResolutionImplementations = {
 
 /**
  * Fold the evidence sources' verdicts into one, exhaustive over `HandleVerdict`
- * with no `default` arm. The precedence is `handle` > `not-handle` > `unproven`:
+ * with no `default` arm. The precedence:
  *
- *   - any `handle` wins and records which source proved it;
- *   - else any `not-handle` wins (only `declaration-resolution` can produce it,
- *     so this arm is decided by that one source);
+ *   - a `handle` proved by the declaration wins;
+ *   - a `not-handle` (only `declaration-resolution` produces it) beats a
+ *     `handle` proved by the SQL argument: SQL text handed to an array, a Map,
+ *     a primitive or an in-repo function that is not a DB wrapper is text, not
+ *     a query (`normalize('SELECT * FROM t')`, `parts.push('SELECT x')`);
+ *   - else a `handle` proved by the SQL argument wins;
  *   - else `unproven` carrying the union of reasons.
  *
  * @param verdicts — the verdicts from the walk-time evidence sources, in
  *                   registration order.
- * @returns the folded verdict: any `handle` (with its `via`), else `not-handle`,
- *          else `unproven` carrying the union of non-empty reasons.
+ * @returns the folded verdict: a declared `handle`, else a declared
+ *          `not-handle`, else a SQL-argument `handle`, else `unproven`
+ *          carrying the union of non-empty reasons.
  */
 export function combineVerdicts(verdicts: readonly HandleVerdict[]): HandleVerdict {
   const unprovenReasons: string[] = [];
+  let handle: HandleVerdict | null = null;
   let notHandle: HandleVerdict | null = null;
 
   for (const verdict of verdicts) {
     if (verdict.kind === 'handle') {
-      return verdict; // handle wins immediately, records `via`
+      if (handle === null || verdict.via === 'declaration-resolution') handle = verdict;
+      continue;
     }
     if (verdict.kind === 'not-handle') {
       notHandle = verdict;
       continue;
     }
-    // unproven
     unprovenReasons.push(verdict.reason);
   }
 
-  if (notHandle !== null) {
-    return notHandle; // not-handle beats unproven
-  }
+  if (handle !== null && (notHandle === null || handle.via !== 'sql-argument')) return handle;
+  if (notHandle !== null) return notHandle;
 
   // An empty reason is a source *staying silent* rather than asserting an
   // unproven cause (`sql-argument` sees no SQL argument). Drop those so the

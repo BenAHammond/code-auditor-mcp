@@ -423,6 +423,8 @@ export function computeAmbientInterfaceFields(
  * @param bindings the file's rehydrated binding environment
  * @param r3Sites the file's R3 sites (from the `receiver-activity` fact)
  * @param sqlDialect the corpus's named dialect, or null to parse under the default
+ * @param declaredTypePackages the project's declared dependency packages, so an
+ *   import from a declared non-DB package is not seeded as a handle by its SQL argument
  * @returns the file's DB-provenanced name map after the within-file fixed point
  */
 export function classifyBuildProvenance(
@@ -431,6 +433,7 @@ export function classifyBuildProvenance(
   bindings: ReadonlyMap<string, Binding>,
   r3Sites: readonly R3Site[],
   sqlDialect: Dialect | null,
+  declaredTypePackages: ReadonlySet<string> | undefined,
 ): Map<string, ProvenanceEvidence> {
   // 1 + 1a. Within-file seeds ∪ cross-file seed.
   let prov = new Map(extract.seeds);
@@ -443,7 +446,7 @@ export function classifyBuildProvenance(
 
   // 3. R3 — runs even without a named dialect: `identifyHandle` parses the
   //    literal under DEFAULT_SQL_DIALECT when the dialect is null (Spec 70 R2).
-  prov = applyR3FromSites(r3Sites, bindings, prov, sqlDialect, extract.interfaceFields);
+  prov = applyR3FromSites(r3Sites, bindings, prov, sqlDialect, extract.interfaceFields, declaredTypePackages);
 
   // 4. Function wrappers only (mirror of `detectDbWrappers` without classes).
   prov = detectDbWrapperFunctionsFromExtract(extract, prov);
@@ -468,8 +471,9 @@ function applyR3FromSites(
   dbProvenanced: Map<string, ProvenanceEvidence>,
   sqlDialect: Dialect | null,
   interfaceFields: ReadonlyMap<string, ReadonlyMap<string, string>> | undefined,
+  declaredTypePackages: ReadonlySet<string> | undefined,
 ): Map<string, ProvenanceEvidence> {
-  const env = { provenance: dbProvenanced, bindings, interfaceFields, adapter: undefined, sourceCode: '' } as unknown as RootResolutionEnv;
+  const env = { provenance: dbProvenanced, bindings, interfaceFields, declaredTypePackages, adapter: undefined, sourceCode: '' } as unknown as RootResolutionEnv;
 
   for (const site of r3Sites) {
     const verdict = identifyHandle(

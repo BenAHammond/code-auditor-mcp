@@ -44,8 +44,16 @@ describe('combineVerdicts', () => {
     );
   });
 
-  it('a handle wins even over a conflicting not-handle', () => {
-    expect(combineVerdicts([handle('sql-argument'), notHandle()])).toEqual(handle('sql-argument'));
+  it('a declaration-proven not-handle beats SQL-argument evidence: SQL handed to an array or an in-repo function is text', () => {
+    expect(combineVerdicts([handle('sql-argument'), notHandle()])).toEqual(notHandle());
+  });
+
+  it('SQL-argument evidence still proves a handle the declaration cannot decide', () => {
+    expect(combineVerdicts([handle('sql-argument'), unproven('parameter has no type')])).toEqual(handle('sql-argument'));
+  });
+
+  it('a declaration-proven handle wins', () => {
+    expect(combineVerdicts([unproven(''), handle('declaration-resolution')])).toEqual(handle('declaration-resolution'));
   });
 
   it('not-handle beats unproven — decided by declaration-resolution alone', () => {

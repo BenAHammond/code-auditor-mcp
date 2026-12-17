@@ -1203,7 +1203,7 @@ export function buildProvenanceContext(
   //    `detectDbWrappers`. Runs even without a named dialect: `identifyHandle`
   //    parses the literal under DEFAULT_SQL_DIALECT when the dialect is null
   //    (Spec 70 R2), so a sibling's parseable literal still proves the receiver.
-  dbProvenanced = applySqlArgumentInference(ast, adapter, sourceCode, dbProvenanced, options.sqlDialect ?? null);
+  dbProvenanced = applySqlArgumentInference(ast, adapter, sourceCode, dbProvenanced, options.sqlDialect ?? null, options.declaredTypePackages);
 
   // 4. Wrapper detection (structural, not name-based): learn DB-wrapper function
   //    names from function bodies — a body that constructs/calls a DB driver.
@@ -1336,6 +1336,7 @@ export function applySqlArgumentInference(
   sourceCode: string,
   dbProvenanced: Map<string, ProvenanceEvidence>,
   sqlDialect: Dialect | null,
+  declaredTypePackages: ReadonlySet<string> | undefined,
 ): Map<string, ProvenanceEvidence> {
   if (adapter.name === 'go') return dbProvenanced; // Go resolves cross-file; no TS env here.
 
@@ -1346,6 +1347,9 @@ export function applySqlArgumentInference(
     buildBindingEnv(ast, adapter, sourceCode),
     extractInterfaceFields(ast, adapter, sourceCode),
   );
+  // An import from a declared non-DB package (`vitest`'s `expect`) resolves to
+  // not-handle, so its SQL-text argument cannot seed it as a handle.
+  env.declaredTypePackages = declaredTypePackages;
 
   walkAST(ast.root, (node) => {
     if (node.type !== 'call_expression') return;
