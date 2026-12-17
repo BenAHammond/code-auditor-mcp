@@ -7,9 +7,6 @@
         "users"
       ]
     },
-    "documentation": {
-      "fileHeaders": true
-    },
     "conventions": {
       "minCorpus": 4,
       "modeShare": 0.75,

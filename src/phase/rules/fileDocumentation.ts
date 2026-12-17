@@ -14,8 +14,10 @@
  * `checkFileHeader` applied them, in order: the `exemptPatterns` name-based
  * skip (`.d.ts`/`.tsx`/`mock`/`fixture`/…), then the
  * `headerSkipGlobs` glob skip (index files, migrations, pages, configs, …),
- * then the `fileHeaders` on/off gate (default off — `fileHeaders` falls back to
- * the deprecated `requireFileDocs`). Only after all three pass does a header
+ * then the per-language gate (`headerCheckFor`: an explicit `fileHeaders`, or
+ * the deprecated `requireFileDocs`, decides for every language; unset, Go
+ * package comments are checked and TypeScript headers are not). Only after all
+ * three pass does a header
  * that is absent or lacks a header marker fire.
  *
  * The finding message is the legacy `checkFileHeader` text re-homed verbatim
@@ -59,8 +61,8 @@ interface FileDocConfig {
  * before the header check is ever reached).
  */
 const FILE_DOC_DEFAULTS: FileDocConfig = {
-  fileHeaders: false,
-  requireFileDocs: true,
+  // `fileHeaders` (and its legacy alias `requireFileDocs`) has no default: unset
+  // means each language's own convention (see `headerCheckFor`).
   headerSkipGlobs: [
     '**/index.{ts,tsx,js}',
     '**/migrations/**',
@@ -96,6 +98,19 @@ function isFileHeaderDoc(doc: string): boolean {
   return FILE_HEADER_PATTERN.test(doc);
 }
 
+/**
+ * Whether a language's file/package documentation is checked. An explicit
+ * `fileHeaders` (or the legacy `requireFileDocs`) decides for every language.
+ * Unset, each language follows its own convention: a Go package comment is
+ * standard (go/doc, revive's default `package-comments`), so Go is checked; an
+ * `@fileoverview` header is not a TypeScript convention, so TypeScript is not.
+ */
+function headerCheckFor(language: 'go' | 'typescript', cfg: FileDocConfig): boolean {
+  const explicit = cfg.fileHeaders ?? cfg.requireFileDocs;
+  if (typeof explicit === 'boolean') return explicit;
+  return language === 'go';
+}
+
 /** True when a file path matches any exempt regex pattern (case-insensitive). */
 function isExempt(name: string, patterns: string[]): boolean {
   return patterns.some((pattern) => {
@@ -117,9 +132,9 @@ const fileDocumentation: RuleDefinition<FileDocumentationNeeds> = {
   samples: META['file-documentation'].samples,
   analyze(ctx): Finding[] {
     const cfg = resolveConfig(ctx.thresholds);
-    // The legacy analyzer resolved the gate as `fileHeaders ?? requireFileDocs ?? false`.
-    const fileHeaders = cfg.fileHeaders ?? cfg.requireFileDocs ?? false;
-    if (!fileHeaders) return [];
+    const checkGo = headerCheckFor('go', cfg);
+    const checkTs = headerCheckFor('typescript', cfg);
+    if (!checkGo && !checkTs) return [];
 
     const skipGlobs = cfg.headerSkipGlobs ?? FILE_DOC_DEFAULTS.headerSkipGlobs!;
     const out: Finding[] = [];
@@ -127,9 +142,9 @@ const fileDocumentation: RuleDefinition<FileDocumentationNeeds> = {
     const judged = ctx.facts['file-header'].filter(
       (fact) => !isExempt(fact.file, cfg.exemptPatterns) && !matchesAnyGlob(fact.file, skipGlobs),
     );
-    out.push(...undocumentedGoPackages(judged.filter((f) => f.file.endsWith('.go'))));
+    if (checkGo) out.push(...undocumentedGoPackages(judged.filter((f) => f.file.endsWith('.go'))));
     for (const fact of judged) {
-      if (fact.file.endsWith('.go')) continue;
+      if (fact.file.endsWith('.go') || !checkTs) continue;
       if (!fact.headerDoc || !isFileHeaderDoc(fact.headerDoc)) {
         out.push({
           ruleId: 'file-documentation',

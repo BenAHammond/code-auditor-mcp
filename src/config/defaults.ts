@@ -386,7 +386,8 @@ export const DEFAULT_ANALYZER_CONFIGS = {
     ],
     scope: 'public',
     docsMinLines: 5,
-    fileHeaders: false,
+    // fileHeaders: unset on purpose: Go package comments are checked, TypeScript
+    // @fileoverview headers are not, unless a project sets it either way.
     headerSkipGlobs: [
       '**/index.{ts,tsx,js}',
       '**/migrations/**',
