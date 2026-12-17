@@ -2,6 +2,40 @@
 
 All notable changes to the Code Auditor MCP project.
 
+## [5.7.2] — 2026-12-16
+
+Neither 5.7.0 nor 5.7.1 was published, so this release carries both (below).
+
+### Added
+
+- **Go: a lock taken and never released is reported** (`conventions/usage-pair`). Go
+  marks a release itself: the call a `defer` runs. Where a package's functions call
+  `R.Lock()` and then `defer R.Unlock()`, a function that calls `R.Lock()` with no
+  `R.Unlock()` on the same value is reported once. Only a deferred call can be the
+  release, so reverse pairs and methods that merely co-occur are never learned.
+- **Go: an error discarded with `_` is reported** (`error-handling`):
+  `data, _ := os.ReadFile(p)`. It fires only when the callee is known to return an
+  `error` last: standard-library functions come from a table generated from the Go
+  toolchain itself, same-package functions from their declarations. Unknown callees and
+  method calls stay quiet. Exempt:
+  - functions the Go docs say cannot fail (`crypto/rand.Read`);
+  - `fmt.Fprint*` into a `bytes.Buffer` or `strings.Builder`;
+  - any line under a golangci-lint `//nolint` naming `errcheck` (or a bare `//nolint`),
+    honored as the team's reviewed suppression.
+
+### Fixed
+
+- **Auditing a subdirectory resolves packages the way Node does.** An audit rooted below
+  its `package.json` (`code-audit audit --path src`, or one package of a workspace) read
+  no declared dependencies, so calls on ordinary libraries were listed as database calls
+  it could not judge (333 such `chalk` calls in this project's own `src/`). Declared
+  dependencies now come from the nearest `package.json` up the tree, and bare imports
+  resolve from the importing file up to the filesystem root.
+- **The "cross-domain requires schema_usage data" warning no longer prints on every fresh
+  audit.** It read the index before the run had written it. It now prints only when the
+  run itself found no SQL that touches a table, and says which rules that leaves with
+  nothing to judge.
+
 ## [5.7.1] — 2026-12-16
 
 Three fixes found by auditing a real Go/TypeScript monorepo. 5.7.0 was tagged but not
