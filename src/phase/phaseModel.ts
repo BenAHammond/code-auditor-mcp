@@ -70,6 +70,7 @@ import type { HandleVerdict } from '../analyzers/handleIdentification.js';
 import type { Dialect } from '../mcp-tools/discoveryQueries.js';
 import type { VendorSurfaces } from '../analyzers/vendorSurfaces.js';
 import { classifyUnprovenQueryReceivers, classifyUnresolvedQuerySites, classifyUnparseableSql } from './receiverConsumers.js';
+import { withholdLifecycleOverUnparsed } from './lifecycleUnparsed.js';
 import { computeAmbientInterfaceFields } from './receiverProvenance.js';
 import { computeUnprovenModules } from './reachability.js';
 import { withRuleTiming, withRuleTimingAsync } from '../analyzers/ruleTiming.js';
@@ -339,7 +340,12 @@ export async function runPhaseModelOverFiles(
   unread: readonly UnreadStyleSourceFact[] = [],
 ): Promise<PhaseModelResult> {
   const { facts, itemFormats, incompleteFacts, oracleShortfalls, unprovenQueryReceivers, unresolvedImports, unresolvedQuerySites, unparseableSql, unprovenModules, receiverResolutions } = await buildFacts(files, infra, unread);
-  const { findings, diagnostics, candidates } = await analyzeAll(facts, itemFormats, thresholdsByRule, infra);
+  const analyzed = await analyzeAll(facts, itemFormats, thresholdsByRule, infra);
+  const { candidates } = analyzed;
+  // A table an unparsed statement may touch has no lifecycle verdict.
+  const withheld = withholdLifecycleOverUnparsed(analyzed.findings, unparseableSql);
+  const findings = withheld.findings;
+  const diagnostics = [...analyzed.diagnostics, ...withheld.diagnostics];
   return {
     findings,
     diagnostics,

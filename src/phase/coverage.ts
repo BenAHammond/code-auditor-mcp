@@ -35,6 +35,7 @@
  * fact is partially absent cannot honestly assert "could have fired".
  */
 
+import { UNPARSED_STATEMENT_CAUSE } from './lifecycleUnparsed.js';
 import { PRODUCERS, CORPUS_PRODUCERS } from './producers.js';
 import { coverageFormatFor } from './runner.js';
 import { readingArms } from './languageCoverage.js';
@@ -74,7 +75,7 @@ export interface CoverageInput {
   incompleteFacts?: ReadonlyMap<FactKind, ReadonlySet<string>>;
   /** Rule id → query sites it could not judge (a receiver never proven a DB
    *  handle), each reported as a `cannot-fire` diagnostic. */
-  unjudgedSites?: ReadonlyMap<string, number>;
+  unjudgedSites?: ReadonlyMap<string, { count: number; causes: ReadonlyMap<string, number> }>;
   /** Resolve a rule's analyzer/group label for {@link RuleCoverage.analyzer}.
    *  Defaults to the rule id (the registry mapping is deleted in §15). */
   groupOf?: (ruleId: string) => string;
@@ -173,8 +174,23 @@ export function deriveCoverage(input: CoverageInput): RuleCoverage[] {
  * @returns The reason, or null.
  */
 function unjudgedReason(ruleId: string, unjudgedSites: CoverageInput['unjudgedSites']): string | null {
-  const n = unjudgedSites?.get(ruleId) ?? 0;
-  return n > 0 ? `${n} query site(s) not judged: receiver not proven a database handle (see cannot-fire diagnostics)` : null;
+  const entry = unjudgedSites?.get(ruleId);
+  if (!entry || entry.count === 0) return null;
+  const why = [...entry.causes].map(([cause, n]) => (entry.causes.size > 1 ? `${n} ${causeText(cause)}` : causeText(cause)));
+  return `${entry.count} query site(s) not judged: ${why.join('; ')} (see cannot-fire diagnostics)`;
+}
+
+/** What each cannot-fire cause means for the site it left unjudged. */
+const CAUSE_TEXT: Readonly<Record<string, string>> = {
+  'unproven-receiver': 'receiver not proven a database handle',
+  'unresolved-import': 'database import not resolved',
+  'parse-failure': 'SQL statement could not be parsed',
+  'dialect-undetermined': 'SQL dialect undetermined and the statement did not parse under the default grammar',
+  [UNPARSED_STATEMENT_CAUSE]: 'a statement naming the table could not be parsed',
+};
+
+function causeText(cause: string): string {
+  return CAUSE_TEXT[cause] ?? cause;
 }
 
 /**

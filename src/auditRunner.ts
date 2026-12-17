@@ -1469,7 +1469,7 @@ async function runPipelineStage(inputs: {
         presentFormats: presentFormatsOf(files),
         enabledRules: phaseEnabledRules,
         incompleteFacts: phaseIncompleteFacts,
-        unjudgedSites: new Map([...unprovenSitesPerRule(receiverDiagnostics)].map(([rule, e]) => [rule, e.count])),
+        unjudgedSites: unprovenSitesPerRule(receiverDiagnostics),
         groupOf: (ruleId) => RULE_ANALYZER.get(ruleId) ?? ruleId,
       });
 

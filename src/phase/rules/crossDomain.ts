@@ -337,6 +337,7 @@ function detectWrittenNeverRead(
       line: u.line,
       column: 0,
       symbol: usageIdentityLabel(u.functionName, u.functionStartLine, u.functionStartColumn),
+      details: { table: u.tableName },
     } });
   }
   return out;
@@ -367,6 +368,7 @@ function detectReadNeverWritten(
       line: u.line,
       column: 0,
       symbol: usageIdentityLabel(u.functionName, u.functionStartLine, u.functionStartColumn),
+      details: { table: u.tableName },
     } });
   }
   return out;
