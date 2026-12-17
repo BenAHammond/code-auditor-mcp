@@ -100,6 +100,7 @@ export interface FactShapes {
   'file-imports': FileImportsFact[];
   'reachability': ReachabilityFact;
   'type-declarations': TypeDeclarationsFact[];
+  'go-declaration-docs': GoDeclarationDocFact[];
   'go-functions': GoFunctionFact[];
   'lua-functions': LuaFunctionFact[];
   'go-switches': GoSwitchFact[];
@@ -1700,6 +1701,33 @@ export type TypeDeclarationsFact =
   | { kind: 'method'; file: string; receiver: string; line: number };
 
 /**
+ * One top-level Go declaration go/doc would list (func, method, type spec,
+ * var/const spec), exported or not, with the text of the doc comment that
+ * documents it (see goDeclarationDocs.ts for go/doc's attachment rules).
+ */
+export type GoDeclarationDocFact = {
+  file: string;
+  kind: 'func' | 'method' | 'type' | 'var' | 'const';
+  /** The declared name (a value spec with several names: its first). */
+  name: string;
+  line: number;
+  column: number;
+  exported: boolean;
+  /** A method's receiver base type name (`*Store` → `Store`). */
+  receiver?: string;
+  /** A type spec's underlying kind. */
+  typeKind?: 'struct' | 'interface' | 'other';
+  /** `ast.CommentGroup.Text()` of the documenting comment (its own, else its
+   *  declaration group's for a type/value spec), or null when there is none. */
+  doc: string | null;
+  /** The line of the enclosing declaration: specs sharing it form one block. */
+  declLine: number;
+  /** True for a spec of a parenthesized declaration that carries its own doc
+   *  comment (golint does not judge the form of such a group's comment). */
+  groupDoc: boolean;
+};
+
+/**
  * One Lua function's size and complexity readings, as the `lua-functions`
  * producer projects them from `luaSyntax.collectLuaFunctions` (anonymous
  * functions included, named `<anonymous>`). `complexity` is luacheck's
@@ -2446,6 +2474,7 @@ export interface SupplyingFormats {
   'json-document': 'json';
   'file-imports': 'typescript' | 'tsx' | 'javascript' | 'go' | 'lua';
   'type-declarations': 'go';
+  'go-declaration-docs': 'go';
   'go-functions': 'go';
   'lua-functions': 'lua';
   'go-switches': 'go';

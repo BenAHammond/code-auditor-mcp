@@ -33,6 +33,7 @@ import type {
   RuleDefinition,
   Finding,
   FileSymbols,
+  GoDeclarationDocFact,
   FileFunctionSymbol,
   FileClassSymbol,
   FileMethodSymbol,
@@ -53,7 +54,9 @@ function declaredTypeNoun(file: string): string {
 
 const SYMBOL_DOC_NEEDS = declareNeeds({
   typescript: { reads: ['file-symbols'] },
-  go: { reads: ['file-symbols'] },
+  // Go also reads every top-level declaration with its go/doc comment text:
+  // types of any kind (interfaces, named types), and the comment's form.
+  go: { reads: ['file-symbols', 'go-declaration-docs'] },
   lua: { unsupported: true },
 });
 
@@ -244,6 +247,44 @@ function tagEligibleItems(symbols: FileSymbols[], cfg: DocumentationConfig): Tag
   return out;
 }
 
+// ── Go doc comment form (golint/revive `exported`) ───────────────────────────
+
+/** Articles golint lets a type's doc comment open with ("A Store …"). */
+const LEADING_ARTICLE = /^(?:A|An|The) /;
+
+/** True when a go/doc comment text starts with the declared name, as go/doc's
+ *  convention asks ("Lookup returns …"). A type's comment may open with an
+ *  article first. */
+function startsWithName(doc: string, name: string, allowArticle: boolean): boolean {
+  const text = allowArticle ? doc.replace(LEADING_ARTICLE, '') : doc;
+  return text.startsWith(name) && (text.length === name.length || /\s/.test(text[name.length]));
+}
+
+/**
+ * The exported Go declarations of one kind whose doc comment exists but does
+ * not start with the name (the missing-comment case is judged separately).
+ *
+ * @param facts - The run's `go-declaration-docs` fact.
+ * @param kind - Which declarations to judge (a method also needs an exported receiver).
+ * @param cfg - The documentation config (its exempt patterns apply).
+ * @returns The declarations whose comment does not open with their name.
+ */
+function misformedGoDocs(
+  facts: readonly GoDeclarationDocFact[],
+  kind: GoDeclarationDocFact['kind'],
+  cfg: DocumentationConfig,
+): GoDeclarationDocFact[] {
+  return facts.filter((d) => d.kind === kind && d.exported && d.doc !== null
+    && isSubstantiveDoc(d.doc) && !isExempt(d.file, cfg.exemptPatterns)
+    && !(kind === 'method' && !isExportedGoName(d.receiver ?? ''))
+    && !startsWithName(d.doc, d.name, kind === 'type'));
+}
+
+/** Go's export rule: an identifier is exported when it starts upper-case. */
+function isExportedGoName(name: string): boolean {
+  return /^\p{Lu}/u.test(name);
+}
+
 // ── function-documentation ───────────────────────────────────────────────────
 
 const functionDocumentation: RuleDefinition<typeof SYMBOL_DOC_NEEDS> = {
@@ -284,6 +325,13 @@ const functionDocumentation: RuleDefinition<typeof SYMBOL_DOC_NEEDS> = {
         ? `exported function '${f.name}' lacks a documentation comment`
         : `function '${f.name}' lacks a documentation comment`;
       out.push(finding({ ruleId: 'function-documentation', severity: 'high', message: reason, file: f.file, line: f.line, column: f.column, symbol: f.name }));
+    }
+    for (const d of misformedGoDocs(ctx.facts['go-declaration-docs'] ?? [], 'func', cfg)) {
+      out.push(finding({
+        ruleId: 'function-documentation', severity: 'high',
+        message: `doc comment for exported function '${d.name}' should start with '${d.name}'`,
+        file: d.file, line: d.line, column: d.column, symbol: d.name,
+      }));
     }
     return out;
   },
@@ -363,6 +411,9 @@ const classDocumentation: RuleDefinition<typeof SYMBOL_DOC_NEEDS> = {
     for (const s of ctx.facts['file-symbols']) {
       if (s.kind !== 'class') continue;
       const cls = s as FileClassSymbol;
+      // Go types of every kind (struct, interface, named) are judged below from
+      // the declaration fact, which carries go/doc's comment attachment.
+      if (cls.file.endsWith('.go')) continue;
       if (isExempt(cls.file, cfg.exemptPatterns)) continue;
       if (cfg.scope === 'public' && !cls.isExported) continue;
       if (isSubstantiveDoc(cls.jsDoc || '')) continue;
@@ -371,6 +422,25 @@ const classDocumentation: RuleDefinition<typeof SYMBOL_DOC_NEEDS> = {
         severity: 'high',
         message: `${declaredTypeNoun(cls.file)} '${cls.name}' lacks a documentation comment`,
         file: cls.file, line: cls.line, column: cls.column, symbol: cls.name,
+      }));
+    }
+    for (const d of ctx.facts['go-declaration-docs'] ?? []) {
+      if (d.kind !== 'type') continue;
+      if (isExempt(d.file, cfg.exemptPatterns)) continue;
+      if (cfg.scope === 'public' && !d.exported) continue;
+      if (d.doc !== null && isSubstantiveDoc(d.doc)) continue;
+      out.push(finding({
+        ruleId: 'class-documentation',
+        severity: 'high',
+        message: `Type '${d.name}' lacks a documentation comment`,
+        file: d.file, line: d.line, column: d.column, symbol: d.name,
+      }));
+    }
+    for (const d of misformedGoDocs(ctx.facts['go-declaration-docs'] ?? [], 'type', cfg)) {
+      out.push(finding({
+        ruleId: 'class-documentation', severity: 'high',
+        message: `doc comment for exported type '${d.name}' should start with '${d.name}' (an optional leading article is allowed)`,
+        file: d.file, line: d.line, column: d.column, symbol: d.name,
       }));
     }
     return out;
@@ -440,15 +510,22 @@ const methodDocumentation: RuleDefinition<typeof SYMBOL_DOC_NEEDS> = {
         file: f.file, line: f.line, column: f.column, symbol: `${owner}.${f.name}`,
       }));
     }
+    for (const d of misformedGoDocs(ctx.facts['go-declaration-docs'] ?? [], 'method', cfg)) {
+      out.push(finding({
+        ruleId: 'method-documentation', severity: 'high',
+        message: `doc comment for exported method '${d.receiver}.${d.name}' should start with '${d.name}'`,
+        file: d.file, line: d.line, column: d.column, symbol: `${d.receiver}.${d.name}`,
+      }));
+    }
     return out;
   },
 };
 
 /** The five documentation rules this slice migrates, in registry order. */
-export const documentationRules: readonly RuleDefinition<DocumentationNeeds>[] = [
+export const documentationRules = [
   functionDocumentation,
   parameterDocumentation,
   returnDocumentation,
   classDocumentation,
   methodDocumentation,
-];
+] as const;

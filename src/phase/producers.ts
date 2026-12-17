@@ -138,6 +138,7 @@ import { mineConventionsFromFunctionIndex } from './conventionMining.js';
 import { replayDdlDeclarations, stripIdentifier } from '../analyzers/universal/schema/migrations.js';
 import { extractFileImports } from './fileImports.js';
 import { extractTypeDeclarations } from './typeDeclarations.js';
+import { extractGoDeclarationDocs, countGoDeclarations } from './goDeclarationDocs.js';
 import { extractGoFunctions } from './goFunctions.js';
 import { extractLuaFunctions } from './luaFunctions.js';
 import { extractLuaModuleEntities } from './luaModuleEntities.js';
@@ -254,6 +255,7 @@ const jsonDocumentProcess = (file: ParsedFile): FactFragment<'json-document'> =>
 const fileImportsProcess = (file: ParsedFile): FactFragment<'file-imports'> =>
   [extractFileImports((file as AstFile).ast, file.file, file.source, getLanguageFromPath(file.file))];
 const typeDeclarationsProcess = (file: ParsedFile): FactFragment<'type-declarations'> => extractTypeDeclarations(file as AstFile);
+const goDeclarationDocsProcess = (file: ParsedFile): FactFragment<'go-declaration-docs'> => extractGoDeclarationDocs(file as AstFile);
 const goFunctionsProcess = (file: ParsedFile): FactFragment<'go-functions'> => extractGoFunctions(file as AstFile);
 const luaModuleEntitiesProcess = (file: ParsedFile): FactFragment<'cross-language-entities'> => extractLuaModuleEntities(file as AstFile);
 const luaFunctionsProcess = (file: ParsedFile): FactFragment<'lua-functions'> => extractLuaFunctions(file as AstFile);
@@ -492,6 +494,9 @@ export const PRODUCERS = {
   // of `interface-size` read it.
   'type-declarations': {
     go: fileProducer('type-declarations', 'go', typeDeclarationsProcess, countOracle(countTypeDeclarations)),
+  },
+  'go-declaration-docs': {
+    go: fileProducer('go-declaration-docs', 'go', goDeclarationDocsProcess, countOracle((f) => countGoDeclarations(f as AstFile))),
   },
   // §9 — Go function metrics + switch case counts, served only for the `go`
   // format. `function-size` + `liskov-substitution` read `go-functions`;
@@ -1196,6 +1201,7 @@ export const FACT_KINDS = {
   'file-imports': true,
   'reachability': true,
   'type-declarations': true,
+  'go-declaration-docs': true,
   'go-functions': true,
   'lua-functions': true,
   'go-package-bindings': true,

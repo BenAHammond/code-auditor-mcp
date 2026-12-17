@@ -1,0 +1,176 @@
+/**
+ * The `go-declaration-docs` producer: every top-level Go declaration go/doc
+ * would list, with the text of the doc comment that documents it.
+ *
+ * go/doc (and golint/revive's `exported` rule, which the documentation rules
+ * follow) attaches a doc comment to a declaration as follows:
+ *   - a func or method: the comment group directly above it;
+ *   - a type spec: its own comment group, or else its declaration's
+ *     (`// G` above `type ( … )` documents every spec without its own);
+ *   - a var/const spec: likewise its own, or else its declaration's.
+ * A comment group is the run of comment lines directly above the declaration,
+ * each on the line before the next, never a trailing comment that ends a line
+ * of code. Its text is `ast.CommentGroup.Text()`: markers and the first space of
+ * a line comment removed, directive lines (`//go:generate`, `//nolint:errcheck`)
+ * dropped.
+ *
+ * One fact per declaration (a value spec with several names is one fact, named
+ * by its first name, as golint judges it), exported or not, so the count oracle
+ * can bound the fact exactly. The tree dies with the file.
+ */
+
+import type { AstFile, GoDeclarationDocFact } from './types.js';
+import type { ASTNode } from '../languages/types.js';
+import { getNodeText } from '../languages/adapterBridge.js';
+import { baseTypeName } from '../languages/typeName.js';
+
+/** go/doc's directive lines, dropped from a comment's text: `//line`, `//extern`,
+ *  `//export`, and any `//word:word` (`//go:embed`, `//nolint:errcheck`). */
+const DIRECTIVE = /^\/\/(?:line |extern |export |[a-z0-9]+:[a-z0-9])/;
+
+/**
+ * `ast.CommentGroup.Text()` for the raw comment texts of one group.
+ *
+ * @param comments - The group's comments, as written (`// …` or `/* … *\/`).
+ * @returns The comment text go/doc shows, without markers or directives.
+ */
+export function goCommentText(comments: readonly string[]): string {
+  const lines: string[] = [];
+  for (const raw of comments) {
+    if (raw.startsWith('//')) {
+      if (DIRECTIVE.test(raw)) continue;
+      lines.push(raw.slice(2).replace(/^ /, ''));
+    } else {
+      lines.push(...raw.replace(/^\/\*/, '').replace(/\*\/$/, '').split('\n'));
+    }
+  }
+  const trimmed = lines.map((l) => l.replace(/\s+$/, ''));
+  while (trimmed.length && trimmed[0] === '') trimmed.shift();
+  while (trimmed.length && trimmed[trimmed.length - 1] === '') trimmed.pop();
+  return trimmed.join('\n');
+}
+
+/** The comment group directly above `node` among its parent's named children,
+ *  or null when there is none. */
+function docCommentAbove(node: ASTNode, source: string): string[] | null {
+  const siblings = node.parent?.children ?? [];
+  const index = siblings.indexOf(node);
+  if (index <= 0) return null;
+  const comments: string[] = [];
+  let nextLine = node.location.start.line;
+  for (let i = index - 1; i >= 0; i--) {
+    const sibling = siblings[i];
+    if (sibling.type !== 'comment' || sibling.location.end.line !== nextLine - 1) break;
+    const before = siblings[i - 1];
+    if (before && before.type !== 'comment' && before.location.end.line === sibling.location.start.line) break;
+    comments.unshift(getNodeText(sibling, source));
+    nextLine = sibling.location.start.line;
+  }
+  return comments.length > 0 ? comments : null;
+}
+
+/** True when a `type`/`var`/`const` declaration is a parenthesized group. */
+function isParenthesized(decl: ASTNode, source: string): boolean {
+  return /^\w+\s*\(/.test(getNodeText(decl, source));
+}
+
+function isExportedName(name: string): boolean {
+  return /^\p{Lu}/u.test(name);
+}
+
+function child(node: ASTNode, ...types: string[]): ASTNode | undefined {
+  return (node.children ?? []).find((c) => types.includes(c.type));
+}
+
+/** The specs of a `type`/`var`/`const` declaration (a `var ( … )` wraps its
+ *  specs in a `var_spec_list`). */
+function specsOf(decl: ASTNode): ASTNode[] {
+  const specTypes = ['type_spec', 'type_alias', 'var_spec', 'const_spec'];
+  const direct = (decl.children ?? []).filter((c) => specTypes.includes(c.type));
+  const list = child(decl, 'var_spec_list', 'const_spec_list');
+  return list ? (list.children ?? []).filter((c) => specTypes.includes(c.type)) : direct;
+}
+
+function typeKindOf(spec: ASTNode): GoDeclarationDocFact['typeKind'] {
+  if (child(spec, 'struct_type')) return 'struct';
+  if (child(spec, 'interface_type')) return 'interface';
+  return 'other';
+}
+
+/** The receiver's base type name of a method declaration, or undefined. */
+function receiverOf(method: ASTNode, source: string): string | undefined {
+  const receiver = child(method, 'parameter_list');
+  const param = receiver && child(receiver, 'parameter_declaration');
+  const type = param && [...(param.children ?? [])].reverse().find((c) => c.type !== 'identifier');
+  return type ? baseTypeName(getNodeText(type, source)) : undefined;
+}
+
+/**
+ * Every top-level declaration of one parsed Go file, with its doc text.
+ *
+ * @param file - The parsed Go file.
+ * @returns One fact per func, method, type spec and value spec at package scope.
+ */
+export function extractGoDeclarationDocs(file: AstFile): GoDeclarationDocFact[] {
+  const out: GoDeclarationDocFact[] = [];
+  const { source } = file;
+  const at = (n: ASTNode) => ({ line: n.location.start.line, column: n.location.start.column });
+  const textOf = (comments: string[] | null) => (comments ? goCommentText(comments) : null);
+
+  for (const decl of file.ast.root.children ?? []) {
+    if (decl.type === 'function_declaration' || decl.type === 'method_declaration') {
+      const nameNode = child(decl, 'identifier', 'field_identifier');
+      if (!nameNode) continue;
+      const name = getNodeText(nameNode, source);
+      const method = decl.type === 'method_declaration';
+      out.push({
+        file: file.file, kind: method ? 'method' : 'func', name, ...at(nameNode),
+        exported: isExportedName(name),
+        ...(method ? { receiver: receiverOf(decl, source) } : {}),
+        doc: textOf(docCommentAbove(decl, source)),
+        declLine: decl.location.start.line, groupDoc: false,
+      });
+      continue;
+    }
+    const kind = decl.type === 'type_declaration' ? 'type' : decl.type === 'var_declaration' ? 'var' : decl.type === 'const_declaration' ? 'const' : null;
+    if (!kind) continue;
+    const declDoc = textOf(docCommentAbove(decl, source));
+    const grouped = isParenthesized(decl, source);
+    for (const spec of specsOf(decl)) {
+      const nameNode = child(spec, 'type_identifier', 'identifier');
+      if (!nameNode) continue;
+      const name = getNodeText(nameNode, source);
+      // A spec inside `( … )` may carry its own comment; a lone spec's comment
+      // sits above its declaration.
+      const own = grouped ? textOf(docCommentAbove(spec, source)) : null;
+      out.push({
+        file: file.file, kind, name, ...at(nameNode),
+        exported: isExportedName(name),
+        ...(kind === 'type' ? { typeKind: typeKindOf(spec) } : {}),
+        doc: own ?? declDoc,
+        declLine: decl.location.start.line,
+        groupDoc: grouped && declDoc !== null,
+      });
+    }
+  }
+  return out;
+}
+
+/**
+ * The oracle's count: the same top-level funcs, methods and specs the producer
+ * walks, counted without reading any comment.
+ *
+ * @param file - The parsed Go file.
+ * @returns How many facts the producer must emit.
+ */
+export function countGoDeclarations(file: AstFile): number {
+  let n = 0;
+  for (const decl of file.ast.root.children ?? []) {
+    if (decl.type === 'function_declaration' || decl.type === 'method_declaration') {
+      if (child(decl, 'identifier', 'field_identifier')) n++;
+    } else if (decl.type === 'type_declaration' || decl.type === 'var_declaration' || decl.type === 'const_declaration') {
+      n += specsOf(decl).filter((s) => child(s, 'type_identifier', 'identifier')).length;
+    }
+  }
+  return n;
+}
