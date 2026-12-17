@@ -392,6 +392,10 @@ export const PRODUCERS = {
     tsx: fileProducer('ddl-declarations', 'tsx', ddlProcess, countOracle(countDdlOps, measuredDdlOps)),
     javascript: fileProducer('ddl-declarations', 'javascript', ddlProcess, countOracle(countDdlOps, measuredDdlOps)),
     sql: fileProducer('ddl-declarations', 'sql', ddlProcess, countOracle(countDdlOps, measuredDdlOps)),
+    // Go migrations (goose Go migrations, `db.Exec(\`CREATE TABLE …\`)` at
+    // startup) carry DDL in raw (backtick) or interpreted string literals —
+    // the same literal shapes the TS/JS extraction reads.
+    go: fileProducer('ddl-declarations', 'go', ddlProcess, countOracle(countDdlOps, measuredDdlOps)),
   },
   // Spec 70 Item 4 (step 3) — the un-gated per-file schema-usage candidates. The
   // `schema-usage` corpus producer re-applies the file gate and re-admits the

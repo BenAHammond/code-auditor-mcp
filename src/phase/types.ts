@@ -2524,7 +2524,7 @@ export interface SupplyingFormats {
   'string-literals': 'typescript' | 'tsx' | 'javascript' | 'go' | 'lua';
   'secret-candidates': 'typescript' | 'tsx' | 'javascript' | 'go';
   'security-candidates': 'typescript' | 'tsx' | 'javascript' | 'go';
-  'ddl-declarations': 'typescript' | 'tsx' | 'javascript' | 'sql';
+  'ddl-declarations': 'typescript' | 'tsx' | 'javascript' | 'sql' | 'go';
   'schema-usage-candidates': 'typescript' | 'tsx' | 'javascript' | 'go';
   'schema-objects': 'typescript' | 'tsx' | 'javascript';
   'style-declarations': 'css' | 'scss' | 'typescript' | 'tsx' | 'javascript' | 'markup';
