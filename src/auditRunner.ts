@@ -1417,11 +1417,7 @@ async function runPipelineStage(inputs: {
 
   if (hasPipelineAnalyzers) {
     const pipelineAnalyzerConfig = buildPipelineAnalyzerConfig(analyzers, mergedOptions, root, files, corpusFiles, provenanceTiming);
-    // Loader files the module graph read (a WoW addon's `.toc`/`.xml`) were
-    // consumed, though no adapter reads them.
-    for (const manifest of (pipelineAnalyzerConfig._infra.loaderManifests as string[] | undefined) ?? []) {
-      fileAccounting.reclassifyConsumedLoaderManifest(manifest);
-    }
+    fileAccounting.reclassifyConsumedLoaderManifests((pipelineAnalyzerConfig._infra.loaderManifests as string[] | undefined) ?? []);
     const pipelineConfig = buildPipelineConfig({
       mergedOptions, root, files, isScoped, fileAccounting,
       styleConsumedFiles, styleContributingFiles, analyzers,

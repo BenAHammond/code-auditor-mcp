@@ -139,7 +139,7 @@ export class FileAccounting {
   }
 
   /**
-   * Reclassify a loader manifest as "partially analyzed": a file with no
+   * Reclassify loader manifests as "partially analyzed": a file with no
    * adapter (a WoW addon's `.toc`, or an `.xml` it lists) whose contents the
    * module graph read to find entry points. Discovery dropped it as
    * `extension not known`; it was still consumed, and accounting is keyed on
@@ -147,12 +147,14 @@ export class FileAccounting {
    * files it actually read, so nothing pruned or excluded can come back.
    * No-ops for a path discovery never touched.
    *
-   * @param filePath - The loader file that was read.
+   * @param filePaths - The loader files that were read.
    */
-  reclassifyConsumedLoaderManifest(filePath: string): void {
-    const entry = this.entries.get(filePath);
-    if (!entry || entry.state !== 'dropped' || entry.reason !== 'extension not known') return;
-    entry.state = PARTIALLY_ANALYZED;
+  reclassifyConsumedLoaderManifests(filePaths: Iterable<string>): void {
+    for (const filePath of filePaths) {
+      const entry = this.entries.get(filePath);
+      if (!entry || entry.state !== 'dropped' || entry.reason !== 'extension not known') continue;
+      entry.state = PARTIALLY_ANALYZED;
+    }
   }
 
   /**
