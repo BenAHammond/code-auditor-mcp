@@ -288,6 +288,10 @@ export type FileInterfaceSymbol = {
   hasMethodMembers: boolean;
 };
 
+/** Resolve a call a function makes to the functions it reaches (by declared
+ *  types and imports, per language: `buildGoCallResolver`, `buildTsCallResolver`). */
+export type CallResolver = (call: string, caller: FunctionIndexFact) => readonly FunctionIndexFact[];
+
 /**
  * One function/method/component row, as the `function-index` producer extracts
  * it (§3.2 re-homes `createFunctionIndexVisitor`). This is the serializable
@@ -327,9 +331,9 @@ export type FunctionIndexFact = {
    *  type it names — a Go method's (`goReceiver`; `s.Store.Get`), or a
    *  TypeScript class method's, as `this` and its class (`tsClassMethod`). */
   receiver?: GoReceiver;
-  /** Go only, when the function first returns a value it already holds
-   *  (`goHeldValueLine`): the line that check ends on, and the calls made only
-   *  after it, so only on a miss. */
+  /** When the function first returns a value it already holds — a cache hit
+   *  (`goHeldValueLine`, `tsHeldValueLine`): the line that check ends on, and
+   *  the calls made only after it, so only on a miss. */
   onMiss?: { after: number; calls: string[] };
   language: string;
 };
@@ -2570,7 +2574,7 @@ export interface SupplyingFormats {
   'cross-language-entities': 'typescript' | 'tsx' | 'javascript' | 'go' | 'lua';
   'data-access-calls-candidates': 'typescript' | 'tsx' | 'javascript' | 'go';
   'loop-query-candidates': 'typescript' | 'tsx' | 'javascript' | 'go';
-  'loop-calls': 'go';
+  'loop-calls': 'typescript' | 'tsx' | 'javascript' | 'go';
   'dynamic-sql': 'typescript' | 'tsx' | 'javascript' | 'go';
   'react-component': 'typescript' | 'tsx' | 'javascript';
   'file-header': 'typescript' | 'tsx' | 'javascript' | 'go';

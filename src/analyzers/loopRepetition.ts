@@ -46,6 +46,7 @@ export function loopPasses(call: ASTNode, loops: readonly ASTNode[], adapter: La
  * Does the query repeat once per data item? Not when every loop around it is
  * one of these:
  * - it walks a collection written in the code: a count fixed by the source;
+ * - it steps through data a batch at a time (`i += size`): once per batch;
  * - it is a retry: its body always ends by leaving the loop, so it repeats only
  *   through `continue`;
  * - it is pagination or batched work: it walks no collection, the statement
@@ -59,7 +60,8 @@ export function loopPasses(call: ASTNode, loops: readonly ASTNode[], adapter: La
  */
 export function repeatsPerItem(passes: readonly LoopPass[], batch: boolean): boolean {
   return !passes.every((pass) =>
-    pass.walks === 'literal' || pass.endsInExit || (pass.walks === 'none' && batch && pass.advancesArgument));
+    pass.walks === 'literal' || pass.walks === 'batch' || pass.endsInExit
+    || (pass.walks === 'none' && batch && pass.advancesArgument));
 }
 
 /**

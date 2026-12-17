@@ -41,6 +41,7 @@ import { callDischarges } from './callDischarges.js';
 import { goReceiver } from '../languages/go/goReceiver.js';
 import { goHeldValueLine } from '../languages/go/goHeldValue.js';
 import { tsClassMethod } from '../languages/typescript/tsClassMethod.js';
+import { tsHeldValueLine } from '../languages/typescript/tsHeldValue.js';
 
 /** A function/method node's name — `name` field first (works for both
  *  `function_declaration` and `method_definition`, whose name is a
@@ -93,7 +94,7 @@ function row(
   // its map on the imported local name, so `.keys()` is the used-import list in
   // first-use order.
   const receiver = lang === 'go' ? goReceiver(node) : null;
-  const missAfter = lang === 'go' ? goHeldValueLine(node) : null;
+  const missAfter = lang === 'go' ? goHeldValueLine(node) : tsHeldValueLine(node);
   const usedImports = Array.from(extractIdentifierUsage(node, sourceCode, importNames).keys());
   return {
     file: filePath,

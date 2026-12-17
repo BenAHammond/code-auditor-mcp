@@ -14,10 +14,10 @@
 
 import { dirname } from 'node:path';
 import { resolveGoImport, type GoModule } from '../languages/go/goModules.js';
-import type { FunctionIndexFact, GoInterfaceMethods, GoPackageBindingFact } from './types.js';
+import type { CallResolver, FunctionIndexFact, GoInterfaceMethods, GoPackageBindingFact } from './types.js';
 
 /** The project functions one call, made inside `caller`, can run. */
-export type GoCallResolver = (call: string, caller: FunctionIndexFact) => readonly FunctionIndexFact[];
+export type GoCallResolver = CallResolver;
 
 /** A named type, by the directory of the package declaring it. */
 interface TypeRef {

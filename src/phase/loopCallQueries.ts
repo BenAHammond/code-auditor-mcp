@@ -5,8 +5,7 @@
  * it holds is missing (a cache) does not count: the loop does not pay per item.
  */
 
-import type { FunctionIndexFact, LoopCallFact, LoopQueryFact, ResolvedQuery } from './types.js';
-import type { GoCallResolver } from './goCallResolution.js';
+import type { CallResolver, FunctionIndexFact, LoopCallFact, LoopQueryFact, ResolvedQuery } from './types.js';
 
 /** The next step from a function toward the nearest query it reaches. */
 interface Step {
@@ -41,7 +40,7 @@ function stepsToQuery(
   functions: readonly FunctionIndexFact[],
   queries: readonly ResolvedQuery[],
   functionAt: (file: string, line: number) => FunctionIndexFact | null,
-  resolve: GoCallResolver,
+  resolve: CallResolver,
 ): Map<FunctionIndexFact, Step> {
   const callers = new Map<FunctionIndexFact, FunctionIndexFact[]>();
   for (const caller of functions) {
@@ -77,41 +76,45 @@ function stepsToQuery(
  * @param queries - The run's proven query calls.
  * @param resolve - The call resolver over the same functions.
  * @param direct - Loops already reported for a query in their own body.
- * @returns One fact per loop not in `direct`, at the first call that reaches a query.
+ * @returns `direct`, each finding whose call reaches a query in another function
+ *   naming it (`reaches`), then one fact per other loop, at the first call that
+ *   reaches a query.
  */
 export function loopCallQueries(
   loopCalls: readonly LoopCallFact[],
   functions: readonly FunctionIndexFact[],
   queries: readonly ResolvedQuery[],
-  resolve: GoCallResolver,
+  resolve: CallResolver,
   direct: readonly LoopQueryFact[],
 ): LoopQueryFact[] {
-  if (loopCalls.length === 0) return [];
-  const go = functions.filter((f) => f.language === 'go');
-  const functionAt = functionFinder(go);
-  const proven = queries.filter((q) => q.file.endsWith('.go') && q.handleVerdict?.kind === 'handle');
-  const steps = stepsToQuery(go, proven, functionAt, resolve);
+  if (loopCalls.length === 0) return [...direct];
+  const functionAt = functionFinder(functions);
+  const proven = queries.filter((q) => q.handleVerdict?.kind === 'handle');
+  const steps = stepsToQuery(functions, proven, functionAt, resolve);
 
+  // A direct finding on a call that reaches a query elsewhere (the TypeScript
+  // provenance reads a call to an imported query function as a query) names
+  // where that query is, like a finding this adds.
+  const directAt = new Map(direct.map((d, i) => [`${d.file}\0${d.line}`, i]));
+  const merged = [...direct];
   const reported = new Set(direct.map((d) => `${d.file}\0${d.loopLine}`));
   const ordinals = new Map<string, number>();
   const out: LoopQueryFact[] = [];
   for (const site of loopCalls) {
     const loop = `${site.file}\0${site.loopLine}`;
-    const caller = reported.has(loop) ? null : functionAt(site.file, site.line);
+    const at = directAt.get(`${site.file}\0${site.line}`);
+    if (reported.has(loop) && at === undefined) continue;
+    const caller = functionAt(site.file, site.line);
     // The index leaves out calls of the function's own parameters and locals.
     if (!caller?.functionCalls.includes(site.call)) continue;
     const callee = resolve(site.call, caller).find((fn) => fn !== caller && steps.has(fn));
     if (!callee) continue;
-    reported.add(loop);
-
-    const through: string[] = [];
-    let query: ResolvedQuery | null = null;
-    for (let fn: FunctionIndexFact | null = callee; fn; ) {
-      const step: Step = steps.get(fn)!;
-      through.push(label(fn));
-      query = step.query;
-      fn = step.next;
+    const reaches = path(callee, steps);
+    if (at !== undefined) {
+      if (!merged[at].reaches) merged[at] = { ...merged[at], reaches };
+      continue;
     }
+    reported.add(loop);
     const base = `${label(caller)}:loop-call`;
     const ordinal = ordinals.get(`${site.file}\0${base}`) ?? 0;
     ordinals.set(`${site.file}\0${base}`, ordinal + 1);
@@ -122,8 +125,21 @@ export function loopCallQueries(
       symbol: ordinal === 0 ? base : `${base}#${ordinal}`,
       loopLine: site.loopLine,
       depth: site.depth,
-      reaches: { through, file: query!.file, line: query!.line },
+      reaches,
     });
   }
-  return out;
+  return [...merged, ...out];
+}
+
+/** The functions from `callee` to the query it reaches, and that query. */
+function path(callee: FunctionIndexFact, steps: ReadonlyMap<FunctionIndexFact, Step>): NonNullable<LoopQueryFact['reaches']> {
+  const through: string[] = [];
+  let query: ResolvedQuery | null = null;
+  for (let fn: FunctionIndexFact | null = callee; fn; ) {
+    const step: Step = steps.get(fn)!;
+    through.push(label(fn));
+    query = step.query;
+    fn = step.next;
+  }
+  return { through, file: query!.file, line: query!.line };
 }

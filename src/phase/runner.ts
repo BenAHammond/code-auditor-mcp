@@ -370,14 +370,19 @@ async function buildReceiverConsumer<PK extends 'data-access-calls' | 'loop-quer
   );
 }
 
-/** The facts `loop-queries` follows a Go loop's calls through. */
+/** The facts `loop-queries` follows a loop's calls through (Go and TypeScript). */
 async function loopCallFacts(files: readonly InputFile[], sqlDialect: Dialect | null, vendorSurfaces?: VendorSurfaces) {
-  const [loopCalls, functions, queries] = await Promise.all([
+  const [loopCalls, functions, queries, imports, exports] = await Promise.all([
     buildFileFact(files, 'loop-calls'),
     buildFileFact(files, 'function-index'),
     buildDataAccessCalls(files, sqlDialect, vendorSurfaces),
+    buildFileFact(files, 'import-specifiers'),
+    buildFileFact(files, 'export-symbols'),
   ]);
-  return { 'loop-calls': loopCalls, 'function-index': functions, 'data-access-calls': queries };
+  return {
+    'loop-calls': loopCalls, 'function-index': functions, 'data-access-calls': queries,
+    'import-specifiers': imports, 'export-symbols': exports,
+  };
 }
 
 /**

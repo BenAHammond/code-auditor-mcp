@@ -1041,8 +1041,9 @@ class TsPredicatesOptional extends TsPublicApi {
 
   /**
    * A loop's or iterator call's shape: `for (… of [a, b])` and `[a, b].forEach(…)`
-   * walk a literal; any other `for…of`/`for…in`, iterator call, and a `for`
-   * with a condition walk data; `while`, `do…while` and `for (;;)` walk nothing.
+   * walk a literal; a `for` stepping `i += size` (anything but 1) walks a batch;
+   * any other `for…of`/`for…in`, iterator call, and a `for` with a condition
+   * walk data; `while`, `do…while` and `for (;;)` walk nothing.
    *
    * @param node A loop statement or an iterator call.
    * @returns The loop's shape.
@@ -1062,7 +1063,8 @@ class TsPredicatesOptional extends TsPublicApi {
       case 'for_in_statement':
         return { walks: n.childForFieldName('right')?.type === 'array' ? 'literal' : 'data', endsInExit, writes };
       case 'for_statement':
-        return { walks: n.childForFieldName('condition')?.type === 'empty_statement' ? 'none' : 'data', endsInExit, writes };
+        if (n.childForFieldName('condition')?.type === 'empty_statement') return { walks: 'none', endsInExit, writes };
+        return { walks: stepsByBatch(n.childForFieldName('increment')) ? 'batch' : 'data', endsInExit, writes };
       case 'while_statement':
       case 'do_statement':
         return { walks: 'none', endsInExit, writes };
@@ -2759,4 +2761,13 @@ export class TreeSitterTypeScriptAdapter extends TsSafetyAnalysis implements Lan
   extractExportedValues(ast: AST): ExportedValueInfo[] {
     return tsExportedValues(getRawNode(ast.root), (declaration) => this.extractDocumentation(declaration));
   }
+}
+
+/** A `for` increment that advances by more than one: `i += size`, `i += 100`
+ *  (not `i += 1`, `i++`). Only an additive step is a batch. */
+function stepsByBatch(increment: ReturnType<typeof getRawNode> | null | undefined): boolean {
+  if (increment?.type !== 'augmented_assignment_expression') return false;
+  if (increment.childForFieldName('operator')?.text !== '+=') return false;
+  const by = increment.childForFieldName('right');
+  return !!by && by.text.trim() !== '1';
 }

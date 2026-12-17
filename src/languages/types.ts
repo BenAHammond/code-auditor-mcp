@@ -440,9 +440,11 @@ export interface LoopShape {
    * - `data`: a collection or a count read from data (`for (const u of users)`,
    *   `for (let i = 0; i < n; i++)`);
    * - `none`: nothing, only a condition or no bound at all (`while (more)`,
-   *   `for {}`, `for attempt := 0; ; attempt++`); it ends from its body.
+   *   `for {}`, `for attempt := 0; ; attempt++`); it ends from its body;
+   * - `batch`: a count read from data, stepped by more than one item a pass
+   *   (`for (let i = 0; i < n; i += size)`): it repeats per batch, not per item.
    */
-  walks: 'literal' | 'data' | 'none';
+  walks: 'literal' | 'data' | 'none' | 'batch';
   /** The body's last statement leaves the loop (`return`, `break`, `throw`):
    *  it repeats only through `continue`, as a retry does. */
   endsInExit: boolean;

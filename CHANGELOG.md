@@ -9,7 +9,7 @@ Batched on `feat/language-parity`; the version is chosen when the batch is relea
 
 ### Added
 
-- **Go: `loop-query` follows a call out of the loop.** A loop that calls a function which
+- **`loop-query` follows a call out of the loop (Go and TypeScript).** A loop that calls a function which
   runs a query, itself or through the functions it calls, is reported at the call, with the
   calls on the way and the query's file and line. Calls are followed by declared types: a
   method's receiver, its fields across packages, imports, and an interface to the types
@@ -20,7 +20,14 @@ Batched on `feat/language-parity`; the version is chosen when the batch is relea
     out of the loop, a branch for one named element (`if path == "title"`), a fixed count
     (`range 25`), a batch step (`i += size`), a worker that polls, and a function literal
     the loop only stores.
-  - TypeScript still reports only a query in the loop itself.
+  - TypeScript follows the call too: to a function the file declares, an imported function
+    (named, aliased, default or namespace import), or a method of the caller's class through
+    `this`. A call on any other value (`svc.load(id)`) names no type, so it is not followed.
+    A TypeScript helper that first returns a value it holds (`const hit = cache.get(id); if (hit)
+    return hit`, or `if (cache.has(id))`) queries only on a miss, so a loop calling it is clean.
+    As in Go, a TypeScript loop stepping by a batch (`i += size`) runs once per batch, not per item,
+    for a query written in it too; and a call counts only in a loop that walks data, so a polling
+    loop (`while (running)`) is clean.
 - **Go: a query written in the loop itself gets the same checks** (`loop-query`). A loop that
   steps by a batch (`for i := 0; i < n; i += 1000`), and a query on the way out of the loop
   or in a branch for one named element, are no longer reported as an N+1.

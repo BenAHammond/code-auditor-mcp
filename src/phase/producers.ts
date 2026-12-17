@@ -60,6 +60,7 @@ import type {
   LoopQueryFact,
   FactShapes,
   CorpusContext,
+  CallResolver,
 } from './types.js';
 import type { IndexHandle } from '../types.js';
 import {
@@ -132,6 +133,8 @@ import { harvestDefinedClasses } from '../styles/definedClasses.js';
 import { extractDataAccessCallCandidates } from './dataAccessCallsCandidates.js';
 import { extractLoopQueryRawCandidates } from './loopQueryCandidates.js';
 import { extractGoLoopCalls } from './goLoopCalls.js';
+import { extractTsLoopCalls } from './tsLoopCalls.js';
+import { buildTsCallResolver } from './tsCallResolution.js';
 import { loopCallQueries } from './loopCallQueries.js';
 import { buildGoCallResolver } from './goCallResolution.js';
 import { readGoModules } from '../languages/go/goModules.js';
@@ -254,7 +257,9 @@ const dataAccessCandidatesProcess = (file: ParsedFile): FactFragment<'data-acces
   extractDataAccessCallCandidates(file as AstFile);
 const loopQueryCandidatesProcess = (file: ParsedFile): FactFragment<'loop-query-candidates'> =>
   extractLoopQueryRawCandidates(file as AstFile);
-const loopCallsProcess = (file: ParsedFile): FactFragment<'loop-calls'> => extractGoLoopCalls(file as AstFile);
+const loopCallsProcess = (file: ParsedFile): FactFragment<'loop-calls'> =>
+  file.format === 'go' ? extractGoLoopCalls(file as AstFile) : extractTsLoopCalls(file as AstFile);
+const LOOP_CALLS_ORACLE = { status: 'none', reason: 'no independent count says which loop calls repeat per item' } as const;
 const dynamicSqlProcess = (file: ParsedFile): FactFragment<'dynamic-sql'> => extractDynamicSql(file as AstFile);
 const reactComponentProcess = (file: ParsedFile): FactFragment<'react-component'> => [extractReactComponents(file as AstFile)];
 const fileHeaderProcess = (file: ParsedFile): FactFragment<'file-header'> => extractFileHeader(file as AstFile);
@@ -469,7 +474,10 @@ export const PRODUCERS = {
     go: fileProducer('loop-query-candidates', 'go', loopQueryCandidatesProcess, countOracle(countLoopQueries)),
   },
   'loop-calls': {
-    go: fileProducer('loop-calls', 'go', loopCallsProcess, { status: 'none', reason: 'no independent count says which loop calls repeat per item' }),
+    typescript: fileProducer('loop-calls', 'typescript', loopCallsProcess, LOOP_CALLS_ORACLE),
+    tsx: fileProducer('loop-calls', 'tsx', loopCallsProcess, LOOP_CALLS_ORACLE),
+    javascript: fileProducer('loop-calls', 'javascript', loopCallsProcess, LOOP_CALLS_ORACLE),
+    go: fileProducer('loop-calls', 'go', loopCallsProcess, LOOP_CALLS_ORACLE),
   },
   'dynamic-sql': {
     typescript: fileProducer('dynamic-sql', 'typescript', dynamicSqlProcess, countOracle(countDynamicSql)),
@@ -1148,21 +1156,27 @@ export const CORPUS_PRODUCERS = {
   'loop-queries': {
     id: 'loop-queries',
     produces: 'loop-queries',
-    needs: ['loop-query-candidates', 'within-file-provenance', 'receiver-provenance', 'receiver-activity', 'go-package-bindings', 'loop-calls', 'function-index', 'data-access-calls'],
+    needs: ['loop-query-candidates', 'within-file-provenance', 'receiver-provenance', 'receiver-activity', 'go-package-bindings', 'loop-calls', 'function-index', 'data-access-calls', 'import-specifiers', 'export-symbols'],
     // receiver-activity carries TypeScript's receiver bindings (`this.db`
     // heritage, TS binding scopes). Go's half is go-package-bindings: a
-    // receiver's struct declared in a sibling file of the package. Go also
-    // follows a loop's calls to the queries they reach (loopCallQueries.ts).
-    languageInputs: { typescript: ['receiver-activity'], go: ['go-package-bindings', 'loop-calls', 'function-index', 'data-access-calls'] },
+    // receiver's struct declared in a sibling file of the package. Both follow
+    // a loop's calls to the queries they reach (loopCallQueries.ts): Go by
+    // declared types, TypeScript by its imports and `this`.
+    languageInputs: {
+      typescript: ['receiver-activity', 'loop-calls', 'function-index', 'data-access-calls', 'import-specifiers', 'export-symbols'],
+      go: ['go-package-bindings', 'loop-calls', 'function-index', 'data-access-calls'],
+    },
     process(facts, ctx): LoopQueryFact[] {
       const direct = classifyLoopQueries(facts['loop-query-candidates'], receiverResolution(facts, ctx));
       const functions = facts['function-index'];
       const bindings = facts['go-package-bindings'];
       const modules = readGoModules(ctx?.projectRoot ?? '', bindings.map((b) => b.file));
-      const resolve = buildGoCallResolver(functions, bindings, modules);
-      return [...direct, ...loopCallQueries(facts['loop-calls'], functions, facts['data-access-calls'], resolve, direct)];
+      const goResolve = buildGoCallResolver(functions, bindings, modules);
+      const tsResolve = buildTsCallResolver(functions, facts['import-specifiers'], facts['export-symbols'], ctx?.projectRoot ?? '');
+      const resolve: CallResolver = (call, caller) => (caller.language === 'go' ? goResolve : tsResolve)(call, caller);
+      return loopCallQueries(facts['loop-calls'], functions, facts['data-access-calls'], resolve, direct);
     },
-  } satisfies CorpusProcessor<'loop-queries', readonly ['loop-query-candidates', 'within-file-provenance', 'receiver-provenance', 'receiver-activity', 'go-package-bindings', 'loop-calls', 'function-index', 'data-access-calls']>,
+  } satisfies CorpusProcessor<'loop-queries', readonly ['loop-query-candidates', 'within-file-provenance', 'receiver-provenance', 'receiver-activity', 'go-package-bindings', 'loop-calls', 'function-index', 'data-access-calls', 'import-specifiers', 'export-symbols']>,
 } satisfies CorpusProducerMap;
 
 /**
