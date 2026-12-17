@@ -196,6 +196,40 @@ describe('a Go name resolves in the function that binds it', () => {
     expect(await purgeFindings(file(cache, purge))).toBe(1);
     expect(await purgeFindings(file(purge, cache))).toBe(1);
   });
+
+  // The card's shape: `rows` is a *sql.Rows parameter in one function and a
+  // local holding the *sql.DB in the other. Each function's `rows` takes its
+  // own binding, so the per-id delete is reported once in either order.
+  const scan = [
+    'func scanNames(rows *sql.Rows) {',
+    '	for rows.Next() {',
+    '	}',
+    '}',
+  ];
+  const deleteEach = [
+    'func deleteEach(ctx context.Context, db *sql.DB, ids []string) {',
+    '	rows := db',
+    '	for _, id := range ids {',
+    '		rows.ExecContext(ctx, "DELETE FROM projects WHERE id = $1", id)',
+    '	}',
+    '}',
+  ];
+  /** Every finding, named by the function it falls in, so the two orders compare. */
+  const findingsByFunction = async (source: string) => {
+    const lines = source.split('\n');
+    const findings = await runLoopQueriesSlice([{ path: 'data/scope.go', content: source }], undefined, 'postgresql');
+    return findings.map((f) => {
+      const fn = lines.slice(0, f.line).reverse().find((l) => l.startsWith('func '));
+      return `${f.ruleId} in ${fn?.slice(5, fn.indexOf('('))}`;
+    }).sort();
+  };
+
+  it('a *sql.Rows parameter in one function and a local `rows` in another: each takes its own binding, in either order', async () => {
+    const first = await findingsByFunction(file(scan, deleteEach));
+    const second = await findingsByFunction(file(deleteEach, scan));
+    expect(first).toEqual(['loop-query in deleteEach']);
+    expect(second).toEqual(first);
+  });
 });
 
 describe('pagination and retry loops are not per-item', () => {
