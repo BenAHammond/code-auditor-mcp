@@ -285,6 +285,37 @@ export function drop(stage: string) {
     expect(await inj(code)).toBe(0);
   });
 
+  it('a lookup in a constant table keyed by identifiers, missing keys thrown', async () => {
+    const code = `${HANDLE}const STAGES = { raw: { days: 1 }, 'clean': { days: 7 } };
+function stageConfig(stage: string) {
+  const cfg = STAGES[stage];
+  if (!cfg) throw new Error('unknown stage');
+  return cfg;
+}
+function assertStage(stage: string): void {
+  stageConfig(stage);
+}
+export function drop(stage: string) {
+  assertStage(stage);
+  return connection.execute('DROP STAGE ' + stage);
+}
+`;
+    expect(await inj(code)).toBe(0);
+  });
+
+  it('a constant table with a key that is not identifier text', async () => {
+    const code = `${HANDLE}const STAGES = { raw: 1, 'raw; DROP TABLE x': 2 };
+function assertStage(stage: string): void {
+  if (!STAGES[stage]) throw new Error('unknown stage');
+}
+export function drop(stage: string) {
+  assertStage(stage);
+  return connection.execute('DROP STAGE ' + stage);
+}
+`;
+    expect(await inj(code)).toBeGreaterThanOrEqual(1);
+  });
+
   it('a function of the file named like a guard that checks nothing', async () => {
     const code = `${HANDLE}function ensureTable(t: string): boolean { return t.length > 0; }
 export function drop(stage: string) {

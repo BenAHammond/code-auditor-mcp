@@ -59,10 +59,28 @@ export function ensureTable(t: string): boolean {
 
 const REEXPORT = `export { assertTable } from './guards';\n`;
 
+const REGISTRY = `const TABLES: Record<string, { ttl: number }> = {
+  jobs: { ttl: 60 },
+  'events': { ttl: 30 },
+};
+
+export function getConfig(table: string): { ttl: number } {
+  const cfg = TABLES[table];
+  if (!cfg) throw new Error('table is not registered');
+  return cfg;
+}
+
+/** Throws unless the table is registered. */
+export function assertRegistered(table: string): void {
+  getConfig(table);
+}
+`;
+
 const REPO = `import mysql from 'mysql2/promise';
 import { assertTable, ensureTable } from './guards';
 import * as g from './guards';
 import { assertTable as viaReexport } from './reexport';
+import { assertRegistered } from './registry';
 
 const pool = await mysql.createPool({ host: 'localhost', user: 'u', password: 'p', database: 'd' });
 
@@ -81,6 +99,12 @@ export async function purgeNamespace(table: string) {
 /** The same validator, through a re-exporting module. */
 export async function purgeReexported(table: string) {
   viaReexport(table);
+  await pool.query('DELETE FROM ' + table);
+}
+
+/** Checked against a registry of constant table names. */
+export async function purgeRegistered(table: string) {
+  assertRegistered(table);
   await pool.query('DELETE FROM ' + table);
 }
 
@@ -120,6 +144,7 @@ describe('SQL values checked by an imported validator', () => {
     writeFileSync(path.join(proj, 'package.json'), JSON.stringify({ name: 'p', type: 'module', dependencies: { mysql2: '*' } }));
     writeFileSync(path.join(proj, 'src/guards.ts'), GUARDS);
     writeFileSync(path.join(proj, 'src/reexport.ts'), REEXPORT);
+    writeFileSync(path.join(proj, 'src/registry.ts'), REGISTRY);
     writeFileSync(path.join(proj, 'src/repo.ts'), REPO);
     const out = path.join(dir, 'full');
     run(proj, ['audit', '--path', '.', '--format', 'json', '--output', out]);
@@ -154,6 +179,10 @@ describe('SQL values checked by an imported validator', () => {
 
   it('through a re-exporting module', () => {
     expect(rulesFor(full, 'purgeReexported')).toEqual([]);
+  });
+
+  it('an imported check against a registry of constant names clears both', () => {
+    expect(rulesFor(full, 'purgeRegistered')).toEqual([]);
   });
 
   it('a run scoped to the query file agrees with the full run', () => {

@@ -159,9 +159,64 @@ function isAllowlist(term: TreeSitterNode, path: string): boolean {
   });
 }
 
-/** Is a condition term true whenever `path` is not identifier text? */
-function rejectsUnlessIdentifier(term: TreeSitterNode, path: string): boolean {
+/** A top-level `const` holding an object literal whose every key is
+ *  identifier text (`{ users: …, 'orders': … }`), with no spread or computed
+ *  key. A value read from it by a key exists only for such a key — or for an
+ *  inherited one (`constructor`), which is identifier text too. */
+function isIdentifierKeyedTable(n: TreeSitterNode): boolean {
+  const x = unparen(n);
+  if (x.type !== 'identifier') return false;
+  for (const decl of topLevel(rootOf(x))) {
+    if (decl.type !== 'lexical_declaration' || !decl.text.startsWith('const')) continue;
+    for (const d of decl.namedChildren) {
+      if (d.type !== 'variable_declarator' || d.childForFieldName('name')?.text !== x.text) continue;
+      let value = d.childForFieldName('value');
+      while (value && (value.type === 'satisfies_expression' || value.type === 'as_expression')) value = value.namedChildren[0] ?? null;
+      if (value?.type !== 'object') return false;
+      const entries = value.namedChildren.filter((c) => c.type !== 'comment');
+      return entries.length > 0 && entries.every((e) => {
+        if (e.type === 'shorthand_property_identifier') return true;
+        if (e.type !== 'pair') return false;
+        const key = e.childForFieldName('key');
+        if (key?.type === 'property_identifier') return true;
+        const text = key?.type === 'string' ? key.namedChildren.map((c) => c.text).join('') : null;
+        return text !== null && IDENTIFIER_TEXT.test(text);
+      });
+    }
+  }
+  return false;
+}
+
+/** `TABLE[path]`, `TABLE` an identifier-keyed table. */
+function isTableLookup(n: TreeSitterNode, path: string): boolean {
+  const x = unparen(n);
+  if (x.type !== 'subscript_expression') return false;
+  const index = x.childForFieldName('index');
+  return index !== null && memberPath(index) === path && isIdentifierKeyedTable(x.childForFieldName('object')!);
+}
+
+/** Is a term true whenever a value read from a table is missing: `!v`,
+ *  `v === undefined`, `v == null` (and `!TABLE[path]` itself)? */
+function rejectsMissing(term: TreeSitterNode, path: string, lookups: ReadonlySet<string>): boolean {
   const x = unparen(term);
+  const isRead = (n: TreeSitterNode) => {
+    const y = unparen(n);
+    return (y.type === 'identifier' && lookups.has(y.text)) || isTableLookup(y, path);
+  };
+  if (x.type === 'unary_expression' && x.childForFieldName('operator')?.text === '!') return isRead(x.childForFieldName('argument')!);
+  if (x.type !== 'binary_expression') return false;
+  const op = x.childForFieldName('operator')?.text;
+  const left = x.childForFieldName('left')!;
+  const right = x.childForFieldName('right')!;
+  const missing = (n: TreeSitterNode) =>
+    (op === '===' && unparen(n).type === 'undefined') || (op === '==' && ['undefined', 'null'].includes(unparen(n).type));
+  return (isRead(left) && missing(right)) || (isRead(right) && missing(left));
+}
+
+/** Is a condition term true whenever `path` is not identifier text? */
+function rejectsUnlessIdentifier(term: TreeSitterNode, path: string, lookups: ReadonlySet<string> = new Set()): boolean {
+  const x = unparen(term);
+  if (rejectsMissing(x, path, lookups)) return true;
   if (x.type === 'unary_expression' && x.childForFieldName('operator')?.text === '!') {
     const operand = unparen(x.childForFieldName('argument')!);
     return isIdentifierTest(operand, path) || isIdentifierPredicate(operand, path);
@@ -187,15 +242,42 @@ function throwsUnlessEachIdentifier(statement: TreeSitterNode, list: string): bo
   return body.length === 1 && throwsUnlessIdentifier(body[0], left.text);
 }
 
-/** Does an `if` throw whenever `path` is not identifier text? */
-function throwsUnlessIdentifier(statement: TreeSitterNode, path: string): boolean {
+/** Does an `if` throw whenever `path` is not identifier text? `lookups`
+ *  are the `const`s holding `TABLE[path]` (see {@link isTableLookup}). */
+function throwsUnlessIdentifier(statement: TreeSitterNode, path: string, lookups: ReadonlySet<string> = new Set()): boolean {
   if (statement.type !== 'if_statement' || statement.childForFieldName('alternative')) return false;
   const consequence = statement.childForFieldName('consequence');
   const inner = consequence?.type === 'statement_block' ? consequence.namedChildren.filter((c) => c.type !== 'comment') : consequence ? [consequence] : [];
   const condition = statement.childForFieldName('condition');
   if (!condition || inner.at(-1)?.type !== 'throw_statement') return false;
-  return split(condition, '||').some((t) => rejectsUnlessIdentifier(t, path));
+  return split(condition, '||').some((t) => rejectsUnlessIdentifier(t, path, lookups));
 }
+
+/** A call a statement makes for its effect or binds to a `const`: `g(x);`,
+ *  `const c = g(x);`, `await g(x);`. */
+function statementCall(statement: TreeSitterNode): TreeSitterNode | null {
+  let value: TreeSitterNode | null = null;
+  if (statement.type === 'expression_statement') value = statement.namedChildren[0] ?? null;
+  if (statement.type === 'lexical_declaration') {
+    const decls = statement.namedChildren.filter((c) => c.type === 'variable_declarator');
+    value = decls.length === 1 ? decls[0].childForFieldName('value') : null;
+  }
+  let x = value ? unparen(value) : null;
+  if (x?.type === 'await_expression') x = x.namedChildren[0] ? unparen(x.namedChildren[0]) : null;
+  return x?.type === 'call_expression' ? x : null;
+}
+
+/** The `const` a statement binds to `TABLE[path]`, or null. */
+function boundLookup(statement: TreeSitterNode, path: string): string | null {
+  if (statement.type !== 'lexical_declaration' || !statement.text.startsWith('const')) return null;
+  const decls = statement.namedChildren.filter((c) => c.type === 'variable_declarator');
+  const name = decls.length === 1 ? decls[0].childForFieldName('name') : null;
+  const value = decls.length === 1 ? decls[0].childForFieldName('value') : null;
+  return name?.type === 'identifier' && value && isTableLookup(value, path) ? name.text : null;
+}
+
+/** A validator call to depth beyond this is not followed. */
+const MAX_DELEGATION = 4;
 
 const NESTED_FUNCTIONS = new Set(['function_declaration', 'function_expression', 'arrow_function', 'method_definition', 'class_declaration']);
 
@@ -217,17 +299,39 @@ function mayReturn(n: TreeSitterNode): boolean {
  * @returns True when the function is a validator of that value.
  */
 export function validatesArgument(fn: FileFunction, index: number, rest = ''): boolean {
+  return validates(fn, index, rest, 0);
+}
+
+function validates(fn: FileFunction, index: number, rest: string, depth: number): boolean {
   // An argument at or past the rest parameter is one element of its array.
   const spread = fn.rest !== null && index >= fn.params.length - 1 && rest === '' ? fn.rest : null;
   const param = spread ?? fn.params[index];
   if (!param || fn.body.type !== 'statement_block') return false;
   if (assigns(fn.body, param)) return false;
+  const path = `${param}${rest}`;
+  const lookups = new Set<string>();
   for (const statement of fn.body.namedChildren) {
     if (statement.type === 'comment') continue;
-    if (spread ? throwsUnlessEachIdentifier(statement, spread) : throwsUnlessIdentifier(statement, `${param}${rest}`)) return true;
+    if (spread ? throwsUnlessEachIdentifier(statement, spread) : throwsUnlessIdentifier(statement, path, lookups)) return true;
+    if (!spread) {
+      const bound = boundLookup(statement, path);
+      if (bound) lookups.add(bound);
+      if (depth < MAX_DELEGATION && delegatesTo(statement, path, depth)) return true;
+    }
     if (mayReturn(statement)) return false;
   }
   return false;
+}
+
+/** Is the statement a call `g(…, path, …)` to a function of the file that
+ *  validates its argument at that position? */
+function delegatesTo(statement: TreeSitterNode, path: string, depth: number): boolean {
+  const call = statementCall(statement);
+  const callee = call?.childForFieldName('function');
+  if (!call || callee?.type !== 'identifier') return false;
+  const index = (call.childForFieldName('arguments')?.namedChildren ?? []).findIndex((a) => memberPath(a) === path);
+  const fn = index >= 0 ? fileFunction(call, callee.text) : null;
+  return fn !== null && validates(fn, index, '', depth + 1);
 }
 
 /** The body of the nearest function enclosing `n`, or the program. */
