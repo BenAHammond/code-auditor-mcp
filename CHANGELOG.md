@@ -47,6 +47,11 @@ Batched on `feat/language-parity`; the version is chosen when the batch is relea
     honored as the team's reviewed suppression.
 
 ### Fixed
+- **Drizzle reads and writes count as table usage.** The Drizzle adapter never ran in an audit (Prisma claimed
+  every `.ts`/`.js` file). `db.insert(t)`, `db.update(t)`, `db.delete(t)`, `.from(t)`, `db.query.t.findFirst()` and
+  relation reads through `with: { … }` now record usage of the table `t` declares, so the cross-domain lifecycle
+  rules, `multi-table-write` and `too-many-queries` judge Drizzle tables instead of skipping them. A table object
+  handed to a library (`DrizzleAdapter(db, { usersTable: viewer })`) is left out of the lifecycle rules.
 - **loop-query no longer follows a TypeScript call that runs once or inside a transaction.** A call under
   `case 'x':` (or `if (k === 'x')`) on a key the loop binds runs for one element, and a loop inside a
   database transaction is one unit of work, as the direct rule already treats it.

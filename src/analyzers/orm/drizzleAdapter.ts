@@ -65,42 +65,43 @@ export class DrizzleAdapter implements OrmAdapter {
     adapter: LanguageAdapter,
     sourceCode: string,
   ): OrmTableReference[] {
-    // Spec 22 R4.2: File-level gate — only scan files that import drizzle-orm.
-    // Prevents false positives from generic .from()/.insert()/.delete() calls
-    // in non-Drizzle files (e.g. Array.from(map) → map flagged as a table).
-    if (!this.fileImportsDrizzleOrm(ast, adapter, sourceCode)) {
-      return [];
+    // Every Drizzle reference names a table *object*; it counts only once the
+    // run's ORM schema declares that object (`objectOnly`). That, not a
+    // per-file import check, keeps `Array.from(map)` and a library's own table
+    // object (`usersSync` from `drizzle-orm/neon`) out.
+    const references: OrmTableReference[] = [];
+    const renames = this.importRenames(ast, adapter, sourceCode);
+
+    for (const call of adapter.findNodes(ast, { type: 'call_expression' })) {
+      const ref = this.extractQueryTable(call, adapter, sourceCode, renames);
+      if (ref) references.push({ ...ref, objectOnly: true });
     }
 
-    const references: OrmTableReference[] = [];
-
-    // Find all call_expression nodes
-    const calls = adapter.findNodes(ast, { type: 'call_expression' });
-    for (const call of calls) {
-      const ref = this.extractQueryTable(call, adapter, sourceCode);
-      if (ref) references.push(ref);
+    // A table object handed to a call as a property value
+    // (`DrizzleAdapter(db, { usersTable: viewer })`) is read and written by
+    // the code it is handed to: a facade, as a collection adapter is.
+    for (const pair of adapter.findNodes(ast, { type: 'pair' })) {
+      if (pair.type !== 'pair') continue;
+      const relational = this.relationalPair(pair, adapter, sourceCode, renames);
+      if (relational) {
+        references.push(...relational);
+        continue;
+      }
+      const value = pair.children?.at(-1);
+      const args = pair.parent?.type === 'object' ? pair.parent.parent : undefined;
+      if (value?.type !== 'identifier' || args?.type !== 'arguments') continue;
+      const name = adapter.getNodeText(value, sourceCode);
+      references.push({
+        table: renames.get(name) ?? name,
+        type: 'reference',
+        context: adapter.getNodeText(pair, sourceCode),
+        location: value.location.start,
+        objectOnly: true,
+        origin: 'collection-adapter',
+      });
     }
 
     return references;
-  }
-
-  /**
-   * Spec 22 R4.2: Check whether the file imports from drizzle-orm.
-   *
-   * Scans import statement text for "drizzle-orm" — faster and more
-   * reliable than AST traversal across language adapters.
-   */
-  private fileImportsDrizzleOrm(
-    ast: AST,
-    adapter: LanguageAdapter,
-    sourceCode: string,
-  ): boolean {
-    const importNodes = adapter.findNodes(ast, { type: 'import_statement' });
-    for (const node of importNodes) {
-      const text = adapter.getNodeText(node, sourceCode);
-      if (text.includes('drizzle-orm')) return true;
-    }
-    return false;
   }
 
   /**
@@ -122,25 +123,101 @@ export class DrizzleAdapter implements OrmAdapter {
     node: ASTNode,
     adapter: LanguageAdapter,
     sourceCode: string,
+    renames: ReadonlyMap<string, string>,
   ): OrmTableReference | null {
     const text = adapter.getNodeText(node, sourceCode);
-    const location = node.location.start;
+    // Where the method sits, not where the call starts: an enclosing call
+    // (`retry(() => db.insert(t).values(v))`) contains the same text, and
+    // the two must be one reference.
+    const at = (index: number): { line: number; column: number } => {
+      const before = text.slice(0, index).split('\n');
+      const start = node.location.start;
+      return before.length === 1
+        ? { line: start.line, column: start.column + index }
+        : { line: start.line + before.length - 1, column: before[before.length - 1].length + 1 };
+    };
+    const local = (ref: { table: string; context: string; index: number }, type: OrmTableReference['type']): OrmTableReference => ({
+      table: renames.get(ref.table) ?? ref.table,
+      context: ref.context,
+      type,
+      location: at(ref.index),
+    });
 
     // Spec 22 R4.2: each method requires a companion in the expression to
     // avoid matching generic .from()/.insert()/.delete() calls.
+    // The relational query API: `db.query.monitor.findFirst(…)` reads `monitor`.
+    const relational = text.match(/^[\w$.]*\.query\.(\w+)\.(?:findFirst|findMany)\s*\(/);
+    if (relational) return { table: renames.get(relational[1]) ?? relational[1], context: relational[0], type: 'select', location: node.location.start };
+
     const from = this.matchTable(text, 'from', 'select');
-    if (from) return { ...from, type: 'select', location };
+    if (from) return local(from, 'select');
 
     const insert = this.matchTable(text, 'insert', 'values');
-    if (insert) return { ...insert, type: 'insert', location };
+    if (insert) return local(insert, 'insert');
 
     const update = this.matchTable(text, 'update', 'set');
-    if (update) return { ...update, type: 'update', location };
+    if (update) return local(update, 'update');
 
     const del = this.matchTable(text, 'delete', 'where');
-    if (del) return { ...del, type: 'delete', location };
+    if (del) return local(del, 'delete');
 
     return null;
+  }
+
+  /**
+   * The relational API's two halves. In `relations(t, ({ many, one }) => ({
+   * components: many(target) }))` the pair declares that `target` is read when
+   * a query asks for `components`; in `db.query.t.findMany({ with: {
+   * components: true } })` the `with` pair asks for it.
+   */
+  private relationalPair(
+    pair: ASTNode,
+    adapter: LanguageAdapter,
+    sourceCode: string,
+    renames: ReadonlyMap<string, string>,
+  ): OrmTableReference[] | null {
+    const [keyNode] = pair.children ?? [];
+    const value = pair.children?.at(-1);
+    if (!keyNode || !value) return null;
+    const key = adapter.getNodeText(keyNode, sourceCode);
+    if (key === 'with' && value.type === 'object') {
+      return (value.children ?? [])
+        .filter((c) => c.type === 'pair' || c.type === 'shorthand_property_identifier')
+        .map((c) => ({
+          table: adapter.getNodeText(c.type === 'pair' ? c.children![0] : c, sourceCode),
+          type: 'reference' as const,
+          context: 'with',
+          location: c.location.start,
+          objectOnly: true,
+          withKey: true,
+        }));
+    }
+    if (value.type !== 'call_expression') return null;
+    const [callee, args] = value.children ?? [];
+    const kind = callee ? adapter.getNodeText(callee, sourceCode) : '';
+    const target = args?.children?.find((c) => c.type === 'identifier');
+    if ((kind !== 'many' && kind !== 'one') || !target) return null;
+    const name = adapter.getNodeText(target, sourceCode);
+    return [{
+      table: renames.get(name) ?? name,
+      type: 'select',
+      context: adapter.getNodeText(pair, sourceCode),
+      location: target.location.start,
+      objectOnly: true,
+      relation: key,
+    }];
+  }
+
+  /** The file's renamed imports, local name → exported name
+   *  (`import { organizations as organizationsTable }`). */
+  private importRenames(ast: AST, adapter: LanguageAdapter, sourceCode: string): Map<string, string> {
+    const renames = new Map<string, string>();
+    for (const node of adapter.findNodes(ast, { type: 'import_statement' })) {
+      for (const m of adapter.getNodeText(node, sourceCode).matchAll(/\b(\w+)\s+as\s+(\w+)\b/g)) {
+        if (m[1] !== '*') renames.set(m[2], m[1]);
+      }
+    }
+    return renames;
   }
 
   /** Match `.method(table)` only when the companion method also appears. */
@@ -148,10 +225,10 @@ export class DrizzleAdapter implements OrmAdapter {
     text: string,
     method: string,
     companion: string,
-  ): { table: string; context: string } | null {
+  ): { table: string; context: string; index: number } | null {
     const m = text.match(new RegExp(`\\.${method}\\s*\\(\\s*(\\w+)\\s*\\)`));
-    if (!m || !new RegExp(`\\.${companion}\\s*\\(`).test(text)) return null;
-    return { table: m[1], context: m[0] };
+    if (!m || m.index === undefined || !new RegExp(`\\.${companion}\\s*\\(`).test(text)) return null;
+    return { table: m[1], context: m[0], index: m.index };
   }
 
   // ── Schema definitions from table builders ──────────────────────────────

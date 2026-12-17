@@ -73,6 +73,12 @@ export interface SchemaAnalyzerConfig {
 
 export interface TableReference {
   table: string;
+  /** An ORM reference that counts only when `table` names a declared ORM table object. */
+  objectOnly?: boolean;
+  /** A relation target, read when a query asks for this relation key. */
+  relation?: string;
+  /** A relational query's request for the relation `table` names. */
+  withKey?: boolean;
   /** The schema or database qualifying the reference (`app` in `app.users`). */
   schema?: string;
   type: 'select' | 'insert' | 'update' | 'delete' | 'create' | 'reference';

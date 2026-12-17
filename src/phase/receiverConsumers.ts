@@ -824,11 +824,14 @@ function admittedSqlTexts(
  *
  * @param candidates the raw `schema-usage-candidates` facts (one per TS-family file)
  * @param resolution the per-corpus resolution inputs (facts + dialect/project tail)
+ * @param tableOf the table an ORM table object names (`monitorTable` → `monitor`),
+ *   from the run's ORM schema declarations; a binding it does not know is kept
  * @returns the classified schema-usage facts (strategies 1/2/4/5/6, in order)
  */
 export function classifySchemaUsage(
   candidates: readonly SchemaUsageCandidatesFact[],
   resolution: ReceiverResolution,
+  tableOf: Readonly<Record<string, string>> = {},
 ): SchemaUsageFact[] {
   const { withinFacts, provenance, activityFacts, sqlDialect, declaredTypePackages, ambientInterfaceFields, projectRoot, tsconfig } = resolution;
   const extracts = rehydrateWithinTsExtracts(withinFacts);
@@ -842,12 +845,24 @@ export function classifySchemaUsage(
 
   const out: SchemaUsageFact[] = [];
   const proof: NonDbProof = { resolve: resolver, analyzedFunctions: analyzedFunctionsOf(withinFacts) };
+  const named = (u: SchemaUsageFact) => (u.tableName in tableOf ? { ...u, tableName: tableOf[u.tableName] } : u);
+  // A relation's target is read when any relational query asks for its key.
+  const askedFor = new Set(candidates.flatMap((c) => c.ormWithKeys ?? []));
+  for (const cand of candidates) {
+    for (const r of cand.ormRelations ?? []) {
+      if (askedFor.has(r.key) && r.read.tableName in tableOf) out.push(named(r.read));
+    }
+  }
   for (const cand of candidates) {
     const isGo = cand.format === 'go';
     const { dbProvenanced, bindings, bindingsByScope, goEnv, interfaceFields } = foldReceiverEnvironment({
       file: cand.file, isGo, tsExtracts: extracts, goExtracts, goPackages, seeds, activityByFile, sqlDialect, declaredTypePackages,
     });
+    // A builder call on a table object the run's ORM schema declares proves its
+    // own access (`db.insert(monitorTable)`), whatever the file's receivers show.
+    const declared = [...cand.ormRefs, ...cand.ormObjectRefs].filter((u) => u.tableName in tableOf).map(named);
     if (!passesDbContextGate(cand.file, isGo, cand.hasSqlTag, { dbProvenanced, interfaceFields, activityByFile, dbPackages, declaredTypePackages, proof })) {
+      out.push(...declared);
       continue;
     }
 
@@ -882,7 +897,8 @@ export function classifySchemaUsage(
     }
 
     // (4)(5)(6) ORM / query-builder / collection-adapter — re-homed raw-side.
-    out.push(...cand.ormRefs, ...cand.queryBuilderRefs, ...cand.collectionAdapterRefs);
+    const orm = [...cand.ormRefs.filter((u) => !(u.tableName in tableOf)), ...declared];
+    out.push(...orm, ...cand.queryBuilderRefs, ...cand.collectionAdapterRefs);
   }
   return out;
 }

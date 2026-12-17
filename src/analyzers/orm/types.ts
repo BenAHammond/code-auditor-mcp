@@ -19,6 +19,16 @@ export interface OrmTableReference {
   type: 'select' | 'insert' | 'update' | 'delete' | 'create' | 'reference';
   location: { line: number; column: number };
   context: string;
+  /** `table` is a table object's binding: the reference counts only when the
+   *  run's ORM schema declares that object. */
+  objectOnly?: boolean;
+  /** `collection-adapter`: a table object handed to code that reads and writes it. */
+  origin?: 'collection-adapter';
+  /** A relation's target (`components: many(t)` in `relations(…)`): `table` is
+   *  read when a relational query asks for this key (`with: { components }`). */
+  relation?: string;
+  /** A relational query asks for the relation `table` names (`with: { components }`). */
+  withKey?: boolean;
 }
 
 // ---------------------------------------------------------------------------

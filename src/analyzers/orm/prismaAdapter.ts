@@ -106,8 +106,10 @@ export class PrismaAdapter implements OrmAdapter {
   ): OrmTableReference | null {
     const text = adapter.getNodeText(node, sourceCode);
 
-    // Match prisma.modelName.operation(...)
-    const match = text.match(/prisma\s*\.\s*(\w+)\s*\.\s*(\w+)\s*\(/);
+    // Match prisma.modelName.operation(...) as this call's own callee
+    // (`ctx.prisma.user.findMany(…)` too): not a `prisma.user…` inside a
+    // string argument, and not again in each call that encloses it.
+    const match = text.match(/^(?:[\w$]+\s*\.\s*)*prisma\s*\.\s*(\w+)\s*\.\s*(\w+)\s*\(/);
     if (!match) return null;
 
     const modelName = match[1]; // e.g. "user"

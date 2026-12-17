@@ -145,8 +145,9 @@ export function findTableReferences(
     unparseable.push(...fileRefs.unparseable);
   }
 
-  // (4) Spec 15 R2 — ORM-aware extraction (Drizzle + Prisma)
-  references.push(...extractOrmRefs(ast, adapter, sourceCode));
+  // (4) Spec 15 R2 — ORM-aware extraction (Drizzle + Prisma). A reference that
+  // needs the run's ORM declarations to confirm it is left to the phase model.
+  references.push(...extractOrmRefs(ast, adapter, sourceCode).filter((r) => !r.objectOnly));
 
   // (5) knex-style query-builder reads — db('table').select(...) / .where(...) / .first(...)
   references.push(...extractQueryBuilderRefs(ast, adapter, sourceCode, ctx));
@@ -454,22 +455,19 @@ export function extractOrmRefs(
   sourceCode: string,
 ): TableReference[] {
   const references: TableReference[] = [];
-  const ormRegistry = OrmAdapterRegistry.getInstance();
-  const ormAdapter = ormRegistry.getAdapterForFile(ast.filePath);
-  if (!ormAdapter) return references;
-
-  try {
-    const ormRefs = ormAdapter.extractTableReferences(ast, adapter, sourceCode);
-    for (const ormRef of ormRefs) {
-      references.push({
-        table: ormRef.table,
-        type: ormRef.type,
-        location: ormRef.location,
-        context: ormRef.context,
-      });
+  const seen = new Set<string>();
+  for (const ormAdapter of OrmAdapterRegistry.getInstance().getAdaptersForFile(ast.filePath)) {
+    try {
+      for (const ormRef of ormAdapter.extractTableReferences(ast, adapter, sourceCode)) {
+        // A chain's outer calls contain its `.from(t)` too; one reference per site.
+        const at = `${ormRef.table}\0${ormRef.type}\0${ormRef.location.line}\0${ormRef.location.column}`;
+        if (seen.has(at)) continue;
+        seen.add(at);
+        references.push({ table: ormRef.table, type: ormRef.type, location: ormRef.location, context: ormRef.context, objectOnly: ormRef.objectOnly, origin: ormRef.origin, relation: ormRef.relation, withKey: ormRef.withKey });
+      }
+    } catch {
+      // ORM extraction is best-effort — failures don't block raw-SQL extraction.
     }
-  } catch {
-    // ORM extraction is best-effort — failures don't block raw-SQL extraction.
   }
 
   return references;

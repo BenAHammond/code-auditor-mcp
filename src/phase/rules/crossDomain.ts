@@ -64,17 +64,16 @@
 
 import { declareNeeds } from '../languageCoverage.js';
 import * as path from 'node:path';
-import type { RuleDefinition, Finding, AnalysisContext, SchemaUsageFact, CallGraphFact, BatchFunctionFact, HotspotFact, CoverageFact, ResolutionFact, ImportSpecifiersFact, FunctionIndexFact, TestFunctionsFact } from '../types.js';
+import type { RuleDefinition, Finding, AnalysisContext, SchemaUsageFact, CallGraphFact, BatchFunctionFact, HotspotFact, CoverageFact, ResolutionFact, FunctionIndexFact, TestFunctionsFact } from '../types.js';
 import { buildRunCallGraph } from '../runCallGraph.js';
 import { isToolOwnedSource } from '../../languages/sql/toolTables.js';
 import { RULE_REGISTRY } from '../../analyzers/ruleRegistry.js';
 import { DEFAULT_VALIDATOR_PACKAGES, DEFAULT_TEST_GLOBS } from '../../config/defaults.js';
 
 /** The shared declaration for the cross-domain lifecycle rules. `resolution`
- *  names the ORM-declared tables, whose access the usage extractor does not
- *  record (see `ormDeclaredTables`). */
+ *  names the tables a migration runner or job queue owns. */
 const CROSS_DOMAIN_NEEDS = declareNeeds({
-  typescript: { reads: ['schema-usage', 'resolution', 'import-specifiers'] },
+  typescript: { reads: ['schema-usage', 'resolution'] },
   go: { reads: ['schema-usage', 'resolution'] },
   lua: { unsupported: true },
 });
@@ -214,42 +213,22 @@ function usageIdentityLabel(
 
 // ── Detectors (re-homed from CrossDomainAnalyzer, SQL → fact-array) ─────────
 
-/** The tables with at least one non-facade row. A facade row is a `query-builder`
- *  fluent selector or a `collection-adapter` constructor binding — both are
- *  facade accesses whose read/write methods the extractor does not record, so a
- *  table that is *only* facade rows has no trustworthy lifecycle signal and is
- *  skipped by the one-sided detectors (the `whitelist` read-never-written
- *  false positive). A table with even one raw-SQL/ORM/tagged/.sql row still
- *  participates. */
+/** The tables with at least one non-facade row and no `collection-adapter` row.
+ *  A facade row is a `query-builder` fluent selector or a `collection-adapter`
+ *  binding — both are facade accesses whose read/write methods the extractor
+ *  does not record, so a table that is *only* facade rows has no trustworthy
+ *  lifecycle signal and is skipped by the one-sided detectors (the `whitelist`
+ *  read-never-written false positive). A table handed to a collection adapter
+ *  is read and written by it, so one such row is enough to skip the table; a
+ *  query-builder read alongside raw-SQL rows still participates. */
 function nonFacadeTables(usages: SchemaUsageFact[]): Set<string> {
   const tables = new Set<string>();
   for (const u of usages) {
     if (u.origin !== 'query-builder' && u.origin !== 'collection-adapter') tables.add(u.tableName);
   }
-  return tables;
-}
-
-/**
- * The tables declared as ORM schema objects (`const monitor = sqliteTable('monitor', …)`).
- * The same reasoning as the facade exclusion: their reads and writes go through
- * the ORM's builder (`db.insert(monitor)`), which the usage extractor does not
- * record, so a raw-SQL read of one is not evidence that nothing writes it.
- * Lowercased, matching how usages name tables case-insensitively.
- */
-function ormDeclaredTables(
-  resolution: ResolutionFact | undefined,
-  imports: readonly ImportSpecifiersFact[] | undefined,
-): Set<string> {
-  // An ORM table object (`export const fileStorage = pgTable('file_storage', …)`)
-  // is used through builder calls this fact cannot classify as read or write.
-  // Only a table whose object some file imports is used that way; one nobody
-  // imports is not, so its raw-SQL lifecycle stays observable.
-  const imported = new Set<string>();
-  for (const f of imports ?? []) for (const s of f.specifiers) imported.add(s.name);
-  const tables = new Set<string>();
-  for (const [binding, table] of Object.entries(resolution?.aliases ?? {})) {
-    if (imported.has(binding)) tables.add(table.toLowerCase());
-  }
+  // A table handed to a facade (`DrizzleAdapter(db, { usersTable: viewer })`)
+  // is read and written where this fact cannot see, whatever else touches it.
+  for (const u of usages) if (u.origin === 'collection-adapter') tables.delete(u.tableName);
   return tables;
 }
 
@@ -257,13 +236,11 @@ function ormDeclaredTables(
 function lifecycleObservableTables(
   usages: SchemaUsageFact[],
   resolution: ResolutionFact | undefined,
-  imports?: readonly ImportSpecifiersFact[],
 ): Set<string> {
-  const orm = ormDeclaredTables(resolution, imports);
   // A migration runner's or job queue's own table: the tool writes and reads
   // it, so the application's one-sided use is the expected shape.
   const tool = new Set((resolution?.tables ?? []).filter((t) => isToolOwnedSource(t.source)).map((t) => t.name.toLowerCase()));
-  return new Set([...nonFacadeTables(usages)].filter((t) => !orm.has(t.toLowerCase()) && !tool.has(t.toLowerCase())));
+  return new Set([...nonFacadeTables(usages)].filter((t) => !tool.has(t.toLowerCase())));
 }
 
 /** The tables referenced by at least one `select` usage (origin-agnostic). */
@@ -306,9 +283,9 @@ interface TableFinding {
 
 /** Tables written (INSERT/UPDATE/DELETE) but never read (SELECT). */
 function detectWrittenNeverRead(
-  usages: SchemaUsageFact[], resolution?: ResolutionFact, imports?: readonly ImportSpecifiersFact[],
+  usages: SchemaUsageFact[], resolution?: ResolutionFact,
 ): TableFinding[] {
-  const nonQb = lifecycleObservableTables(usages, resolution, imports);
+  const nonQb = lifecycleObservableTables(usages, resolution);
   const selects = selectTables(usages);
   for (const t of resolution?.routineReads ?? []) selects.add(t);
   const dataWritten = dataWrittenTables(usages);
@@ -345,9 +322,9 @@ function detectWrittenNeverRead(
 
 /** Tables read (SELECT) but never written (INSERT/UPDATE/DELETE/CREATE). */
 function detectReadNeverWritten(
-  usages: SchemaUsageFact[], resolution?: ResolutionFact, imports?: readonly ImportSpecifiersFact[],
+  usages: SchemaUsageFact[], resolution?: ResolutionFact,
 ): TableFinding[] {
-  const nonQb = lifecycleObservableTables(usages, resolution, imports);
+  const nonQb = lifecycleObservableTables(usages, resolution);
   const writes = writeTables(usages);
   for (const t of resolution?.routineWrites ?? []) writes.add(t);
 
@@ -1124,7 +1101,7 @@ const writtenNeverRead: RuleDefinition<CrossDomainNeeds> = {
   thresholds: META['cross-domain/written-never-read'].thresholds,
   samples: META['cross-domain/written-never-read'].samples,
   analyze(ctx): Finding[] {
-    return withholdOnScopedRun(detectWrittenNeverRead(ctx.facts['schema-usage'], ctx.facts['resolution'], ctx.facts['import-specifiers']), ctx, 'reader');
+    return withholdOnScopedRun(detectWrittenNeverRead(ctx.facts['schema-usage'], ctx.facts['resolution']), ctx, 'reader');
   },
 };
 
@@ -1138,7 +1115,7 @@ const readNeverWritten: RuleDefinition<CrossDomainNeeds> = {
   thresholds: META['cross-domain/read-never-written'].thresholds,
   samples: META['cross-domain/read-never-written'].samples,
   analyze(ctx): Finding[] {
-    return withholdOnScopedRun(detectReadNeverWritten(ctx.facts['schema-usage'], ctx.facts['resolution'], ctx.facts['import-specifiers']), ctx, 'writer');
+    return withholdOnScopedRun(detectReadNeverWritten(ctx.facts['schema-usage'], ctx.facts['resolution']), ctx, 'writer');
   },
 };
 

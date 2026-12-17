@@ -991,6 +991,14 @@ export type SchemaUsageCandidatesFact = {
   readonly tagged: readonly TaggedTemplateCandidate[];
   readonly dbCalls: readonly DbCallCandidate[];
   readonly ormRefs: readonly SchemaUsageFact[];
+  /** ORM references naming a table object (Drizzle): each counts only when the
+   *  run's ORM schema declares that object. */
+  readonly ormObjectRefs: readonly SchemaUsageFact[];
+  /** Relation targets this file declares (`components: many(t)`): each `read`
+   *  counts when some file's relational query asks for its `key`. */
+  readonly ormRelations: readonly { readonly key: string; readonly read: SchemaUsageFact }[];
+  /** The relation keys this file's relational queries ask for (`with: { components }`). */
+  readonly ormWithKeys: readonly string[];
   readonly queryBuilderRefs: readonly SchemaUsageFact[];
   readonly collectionAdapterRefs: readonly SchemaUsageFact[];
 };

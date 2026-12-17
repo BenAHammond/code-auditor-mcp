@@ -1107,15 +1107,17 @@ export const CORPUS_PRODUCERS = {
   'schema-usage': {
     id: 'schema-usage',
     produces: 'schema-usage',
-    needs: ['schema-usage-candidates', 'within-file-provenance', 'receiver-provenance', 'receiver-activity', 'go-package-bindings'],
+    needs: ['schema-usage-candidates', 'within-file-provenance', 'receiver-provenance', 'receiver-activity', 'go-package-bindings', 'resolution'],
     // receiver-activity carries TypeScript's receiver bindings (`this.db`
     // heritage, TS binding scopes). Go's half is go-package-bindings: a
     // receiver's struct declared in a sibling file of the package.
     languageInputs: { typescript: ['receiver-activity'], go: ['go-package-bindings'] },
     process(facts, ctx): SchemaUsageFact[] {
-      return classifySchemaUsage(facts['schema-usage-candidates'], receiverResolution(facts, ctx));
+      // A Drizzle call names the table object (`db.insert(monitorTable)`); the
+      // run's ORM declarations say which table it is.
+      return classifySchemaUsage(facts['schema-usage-candidates'], receiverResolution(facts, ctx), facts['resolution']?.aliases);
     },
-  } satisfies CorpusProcessor<'schema-usage', readonly ['schema-usage-candidates', 'within-file-provenance', 'receiver-provenance', 'receiver-activity', 'go-package-bindings']>,
+  } satisfies CorpusProcessor<'schema-usage', readonly ['schema-usage-candidates', 'within-file-provenance', 'receiver-provenance', 'receiver-activity', 'go-package-bindings', 'resolution']>,
   // Spec 70 Item 4 (step 3) — the third of the four receiver consumers. The
   // legacy `data-access-calls` producer did two jobs: extract the resolved DB
   // calls (an AST scan) and fold the provenance-dependent half of

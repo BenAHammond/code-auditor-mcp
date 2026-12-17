@@ -102,7 +102,14 @@ export function extractSchemaUsageCandidates(file: AstFile): SchemaUsageCandidat
   const { ast, adapter, source } = file;
 
   // The provenance-free references, extracted + re-homed now.
-  const ormRefs = extractOrmRefs(ast, adapter, source).map((ref) => rehomeRef(ref, file));
+  const allOrmRefs = extractOrmRefs(ast, adapter, source);
+  const direct = allOrmRefs.filter((ref) => ref.relation === undefined && !ref.withKey);
+  const ormRefs = direct.filter((ref) => !ref.objectOnly).map((ref) => rehomeRef(ref, file));
+  const ormObjectRefs = direct.filter((ref) => ref.objectOnly).map((ref) => rehomeRef(ref, file));
+  const ormRelations = allOrmRefs
+    .filter((ref) => ref.relation !== undefined)
+    .map((ref) => ({ key: ref.relation!, read: rehomeRef(ref, file) }));
+  const ormWithKeys = [...new Set(allOrmRefs.filter((ref) => ref.withKey).map((ref) => ref.table))];
   const queryBuilderRefs = extractQueryBuilderRefs(ast, adapter, source, {
     config: DEFAULT_SCHEMA_CONFIG,
   } satisfies FindTableReferencesContext).map((ref) => rehomeRef(ref, file));
@@ -215,6 +222,9 @@ export function extractSchemaUsageCandidates(file: AstFile): SchemaUsageCandidat
       tagged,
       dbCalls,
       ormRefs,
+      ormObjectRefs,
+      ormRelations,
+      ormWithKeys,
       queryBuilderRefs,
       collectionAdapterRefs,
     },

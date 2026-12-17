@@ -119,6 +119,25 @@ function makeAdapter(
 // Drizzle Adapter
 // ---------------------------------------------------------------------------
 
+const SELECT_USERS = 'db.select().from(users)';
+
+/** An AST holding one call node at 10:4, whose text the mock adapter serves. */
+function textAst(make: (file: string, nodes: ASTNode[]) => AST, file: string): AST {
+  const node = makeNode('call_expression', 10, 4);
+  const ast = make(file, [node]);
+  (ast as any).__nodes = [node];
+  return ast;
+}
+
+/** The definitions the Prisma adapter reads from a `schema.prisma` source. */
+function prismaDefs(adapter: PrismaAdapter, source: string) {
+  return adapter.extractSchemaDefinitions(
+    { ...makeAST('schema.prisma', [makeNode('model', 0, 0)]), filePath: 'schema.prisma' },
+    makeAdapter(new Map()),
+    source,
+  );
+}
+
 describe('DrizzleAdapter', () => {
   let adapter: DrizzleAdapter;
 
@@ -146,74 +165,16 @@ describe('DrizzleAdapter', () => {
   // ── extractTableReferences ──────────────────────────────────────────────
 
   describe('extractTableReferences', () => {
-    it('extracts select + from pattern: db.select().from(users)', () => {
-      const node = makeNode('call_expression', 10, 4);
-      const ast = makeDrizzleAST('src/queries.ts', [node]);
-      (ast as any).__nodes = [node];
-
-      const texts = new Map([
-        ['10:4', 'db.select().from(users)'],
-      ]);
-
-      const refs = adapter.extractTableReferences(ast, makeAdapter(texts), '');
+    it.each([
+      ['extracts select + from pattern: db.select().from(users)', SELECT_USERS, 'users', 'select'],
+      ['extracts select from with chained .where(): db.select().from(posts).where(...)', 'db.select().from(posts).where(eq(posts.id, 1))', 'posts', 'select'],
+      ['extracts insert pattern: db.insert(users).values(...)', 'db.insert(users).values({ name: "alice" })', 'users', 'insert'],
+      ['extracts update pattern: db.update(users).set(...)', 'db.update(users).set({ name: "bob" }).where(...)', 'users', 'update'],
+      ['extracts delete pattern: db.delete(users).where(...)', 'db.delete(users).where(eq(users.id, 1))', 'users', 'delete'],
+    ])('%s', (_name, text, table, type) => {
+      const refs = adapter.extractTableReferences(textAst(makeDrizzleAST, 'src/queries.ts'), makeAdapter(new Map([['10:4', text]])), '');
       expect(refs).toHaveLength(1);
-      expect(refs[0]).toMatchObject({ table: 'users', type: 'select' });
-    });
-
-    it('extracts select from with chained .where(): db.select().from(posts).where(...)', () => {
-      const node = makeNode('call_expression', 12, 2);
-      const ast = makeDrizzleAST('src/queries.ts', [node]);
-      (ast as any).__nodes = [node];
-
-      const texts = new Map([
-        ['12:2', 'db.select().from(posts).where(eq(posts.id, 1))'],
-      ]);
-
-      const refs = adapter.extractTableReferences(ast, makeAdapter(texts), '');
-      expect(refs).toHaveLength(1);
-      expect(refs[0]).toMatchObject({ table: 'posts', type: 'select' });
-    });
-
-    it('extracts insert pattern: db.insert(users).values(...)', () => {
-      const node = makeNode('call_expression', 20, 4);
-      const ast = makeDrizzleAST('src/queries.ts', [node]);
-      (ast as any).__nodes = [node];
-
-      const texts = new Map([
-        ['20:4', 'db.insert(users).values({ name: "alice" })'],
-      ]);
-
-      const refs = adapter.extractTableReferences(ast, makeAdapter(texts), '');
-      expect(refs).toHaveLength(1);
-      expect(refs[0]).toMatchObject({ table: 'users', type: 'insert' });
-    });
-
-    it('extracts update pattern: db.update(users).set(...)', () => {
-      const node = makeNode('call_expression', 25, 4);
-      const ast = makeDrizzleAST('src/queries.ts', [node]);
-      (ast as any).__nodes = [node];
-
-      const texts = new Map([
-        ['25:4', 'db.update(users).set({ name: "bob" }).where(...)'],
-      ]);
-
-      const refs = adapter.extractTableReferences(ast, makeAdapter(texts), '');
-      expect(refs).toHaveLength(1);
-      expect(refs[0]).toMatchObject({ table: 'users', type: 'update' });
-    });
-
-    it('extracts delete pattern: db.delete(users).where(...)', () => {
-      const node = makeNode('call_expression', 30, 4);
-      const ast = makeDrizzleAST('src/queries.ts', [node]);
-      (ast as any).__nodes = [node];
-
-      const texts = new Map([
-        ['30:4', 'db.delete(users).where(eq(users.id, 1))'],
-      ]);
-
-      const refs = adapter.extractTableReferences(ast, makeAdapter(texts), '');
-      expect(refs).toHaveLength(1);
-      expect(refs[0]).toMatchObject({ table: 'users', type: 'delete' });
+      expect(refs[0]).toMatchObject({ table, type });
     });
 
     it('returns empty for non-Drizzle query calls', () => {
@@ -236,7 +197,7 @@ describe('DrizzleAdapter', () => {
       (ast as any).__nodes = [node1, node2];
 
       const texts = new Map([
-        ['5:2', 'db.select().from(users)'],
+        ['5:2', SELECT_USERS],
         ['15:2', 'db.insert(profiles).values({})'],
       ]);
 
@@ -247,18 +208,18 @@ describe('DrizzleAdapter', () => {
     });
 
     // Spec 22 R4.2: File-level gate — no drizzle-orm import → empty
-    it('returns empty when file does not import drizzle-orm', () => {
+    it('marks a reference from a file that does not import drizzle-orm as counting only for a declared table object', () => {
       const node = makeNode('call_expression', 10, 4);
       // Use makeAST (NOT makeDrizzleAST) — no import statement provided
       const ast = makeAST('src/utils.ts', [node]);
       (ast as any).__nodes = [node];
 
       const texts = new Map([
-        ['10:4', 'db.select().from(users)'],
+        ['10:4', SELECT_USERS],
       ]);
 
       const refs = adapter.extractTableReferences(ast, makeAdapter(texts), '');
-      expect(refs).toHaveLength(0);
+      expect(refs.map((r) => [r.table, r.objectOnly])).toEqual([['users', true]]);
     });
 
     // Spec 22 R4.2: Array.from(map) is NOT a SQL query — no .select() companion
@@ -390,158 +351,22 @@ describe('PrismaAdapter', () => {
   // ── extractTableReferences ──────────────────────────────────────────────
 
   describe('extractTableReferences', () => {
-    it('extracts findMany → select', () => {
-      const node = makeNode('call_expression', 10, 4);
-      const ast = makeAST('src/user.service.ts', [node]);
-      (ast as any).__nodes = [node];
-
-      const texts = new Map([
-        ['10:4', 'prisma.user.findMany({ where: { active: true } })'],
-      ]);
-
-      const refs = adapter.extractTableReferences(ast, makeAdapter(texts), '');
+    it.each([
+      ['extracts findMany → select', 'prisma.user.findMany({ where: { active: true } })', 'user', 'select'],
+      ['extracts findUnique → select', 'prisma.user.findUnique({ where: { id: 1 } })', 'user', 'select'],
+      ['extracts create → insert', 'prisma.user.create({ data: { name: "alice" } })', 'user', 'insert'],
+      ['extracts createMany → insert', 'prisma.user.createMany({ data: [{ name: "a" }, { name: "b" }] })', 'user', 'insert'],
+      ['extracts upsert → insert', 'prisma.user.upsert({ where: { id: 1 }, update: {}, create: {} })', 'user', 'insert'],
+      ['extracts update → update', 'prisma.user.update({ where: { id: 1 }, data: { name: "new" } })', 'user', 'update'],
+      ['extracts updateMany → update', 'prisma.user.updateMany({ where: {}, data: { active: false } })', 'user', 'update'],
+      ['extracts delete → delete', 'prisma.user.delete({ where: { id: 1 } })', 'user', 'delete'],
+      ['extracts deleteMany → delete', 'prisma.user.deleteMany({ where: { active: false } })', 'user', 'delete'],
+      ['extracts count → select', 'prisma.user.count({ where: { active: true } })', 'user', 'select'],
+      ['extracts aggregate → select', 'prisma.user.aggregate({ _count: { id: true } })', 'user', 'select'],
+    ])('%s', (_name, text, table, type) => {
+      const refs = adapter.extractTableReferences(textAst(makeAST, 'src/user.service.ts'), makeAdapter(new Map([['10:4', text]])), '');
       expect(refs).toHaveLength(1);
-      expect(refs[0]).toMatchObject({ table: 'user', type: 'select' });
-    });
-
-    it('extracts findUnique → select', () => {
-      const node = makeNode('call_expression', 12, 4);
-      const ast = makeAST('src/user.service.ts', [node]);
-      (ast as any).__nodes = [node];
-
-      const texts = new Map([
-        ['12:4', 'prisma.user.findUnique({ where: { id: 1 } })'],
-      ]);
-
-      const refs = adapter.extractTableReferences(ast, makeAdapter(texts), '');
-      expect(refs).toHaveLength(1);
-      expect(refs[0].type).toBe('select');
-    });
-
-    it('extracts create → insert', () => {
-      const node = makeNode('call_expression', 20, 4);
-      const ast = makeAST('src/user.service.ts', [node]);
-      (ast as any).__nodes = [node];
-
-      const texts = new Map([
-        ['20:4', 'prisma.user.create({ data: { name: "alice" } })'],
-      ]);
-
-      const refs = adapter.extractTableReferences(ast, makeAdapter(texts), '');
-      expect(refs).toHaveLength(1);
-      expect(refs[0]).toMatchObject({ table: 'user', type: 'insert' });
-    });
-
-    it('extracts createMany → insert', () => {
-      const node = makeNode('call_expression', 22, 4);
-      const ast = makeAST('src/user.service.ts', [node]);
-      (ast as any).__nodes = [node];
-
-      const texts = new Map([
-        ['22:4', 'prisma.user.createMany({ data: [{ name: "a" }, { name: "b" }] })'],
-      ]);
-
-      const refs = adapter.extractTableReferences(ast, makeAdapter(texts), '');
-      expect(refs).toHaveLength(1);
-      expect(refs[0].type).toBe('insert');
-    });
-
-    it('extracts upsert → insert', () => {
-      const node = makeNode('call_expression', 24, 4);
-      const ast = makeAST('src/user.service.ts', [node]);
-      (ast as any).__nodes = [node];
-
-      const texts = new Map([
-        ['24:4', 'prisma.user.upsert({ where: { id: 1 }, update: {}, create: {} })'],
-      ]);
-
-      const refs = adapter.extractTableReferences(ast, makeAdapter(texts), '');
-      expect(refs).toHaveLength(1);
-      expect(refs[0].type).toBe('insert');
-    });
-
-    it('extracts update → update', () => {
-      const node = makeNode('call_expression', 30, 4);
-      const ast = makeAST('src/user.service.ts', [node]);
-      (ast as any).__nodes = [node];
-
-      const texts = new Map([
-        ['30:4', 'prisma.user.update({ where: { id: 1 }, data: { name: "new" } })'],
-      ]);
-
-      const refs = adapter.extractTableReferences(ast, makeAdapter(texts), '');
-      expect(refs).toHaveLength(1);
-      expect(refs[0]).toMatchObject({ table: 'user', type: 'update' });
-    });
-
-    it('extracts updateMany → update', () => {
-      const node = makeNode('call_expression', 32, 4);
-      const ast = makeAST('src/user.service.ts', [node]);
-      (ast as any).__nodes = [node];
-
-      const texts = new Map([
-        ['32:4', 'prisma.user.updateMany({ where: {}, data: { active: false } })'],
-      ]);
-
-      const refs = adapter.extractTableReferences(ast, makeAdapter(texts), '');
-      expect(refs).toHaveLength(1);
-      expect(refs[0].type).toBe('update');
-    });
-
-    it('extracts delete → delete', () => {
-      const node = makeNode('call_expression', 40, 4);
-      const ast = makeAST('src/user.service.ts', [node]);
-      (ast as any).__nodes = [node];
-
-      const texts = new Map([
-        ['40:4', 'prisma.user.delete({ where: { id: 1 } })'],
-      ]);
-
-      const refs = adapter.extractTableReferences(ast, makeAdapter(texts), '');
-      expect(refs).toHaveLength(1);
-      expect(refs[0]).toMatchObject({ table: 'user', type: 'delete' });
-    });
-
-    it('extracts deleteMany → delete', () => {
-      const node = makeNode('call_expression', 42, 4);
-      const ast = makeAST('src/user.service.ts', [node]);
-      (ast as any).__nodes = [node];
-
-      const texts = new Map([
-        ['42:4', 'prisma.user.deleteMany({ where: { active: false } })'],
-      ]);
-
-      const refs = adapter.extractTableReferences(ast, makeAdapter(texts), '');
-      expect(refs).toHaveLength(1);
-      expect(refs[0].type).toBe('delete');
-    });
-
-    it('extracts count → select', () => {
-      const node = makeNode('call_expression', 50, 4);
-      const ast = makeAST('src/user.service.ts', [node]);
-      (ast as any).__nodes = [node];
-
-      const texts = new Map([
-        ['50:4', 'prisma.user.count({ where: { active: true } })'],
-      ]);
-
-      const refs = adapter.extractTableReferences(ast, makeAdapter(texts), '');
-      expect(refs).toHaveLength(1);
-      expect(refs[0]).toMatchObject({ table: 'user', type: 'select' });
-    });
-
-    it('extracts aggregate → select', () => {
-      const node = makeNode('call_expression', 52, 4);
-      const ast = makeAST('src/user.service.ts', [node]);
-      (ast as any).__nodes = [node];
-
-      const texts = new Map([
-        ['52:4', 'prisma.user.aggregate({ _count: { id: true } })'],
-      ]);
-
-      const refs = adapter.extractTableReferences(ast, makeAdapter(texts), '');
-      expect(refs).toHaveLength(1);
-      expect(refs[0]).toMatchObject({ table: 'user', type: 'select' });
+      expect(refs[0]).toMatchObject({ table, type });
     });
 
     it('skips .prisma schema files (no query calls)', () => {
@@ -570,6 +395,15 @@ describe('PrismaAdapter', () => {
       expect(refs).toHaveLength(0);
     });
 
+    it('skips a model call written inside a string argument', () => {
+      const refs = adapter.extractTableReferences(
+        textAst(makeAST, 'src/user.service.ts'),
+        makeAdapter(new Map([['10:4', "expect(run('prisma.user.findMany()')).toBe(1)"]])),
+        '',
+      );
+      expect(refs).toEqual([]);
+    });
+
     it('skips non-prisma calls', () => {
       const node = makeNode('call_expression', 70, 4);
       const ast = makeAST('src/service.ts', [node]);
@@ -586,7 +420,20 @@ describe('PrismaAdapter', () => {
 
   // ── extractSchemaDefinitions ────────────────────────────────────────────
 
-  describe('extractSchemaDefinitions', () => {
+});
+
+// ---------------------------------------------------------------------------
+// OrmAdapterRegistry
+// ---------------------------------------------------------------------------
+
+
+describe('PrismaAdapter extractSchemaDefinitions', () => {
+  let adapter: PrismaAdapter;
+
+  beforeEach(() => {
+    adapter = new PrismaAdapter();
+  });
+
     it('skips non-prisma files for schema extraction', () => {
       const node = makeNode('call_expression', 1, 0);
       const ast = makeAST('src/service.ts', [node]);
@@ -648,11 +495,7 @@ model Post {
   avatar String?
 }`;
 
-      const defs = adapter.extractSchemaDefinitions(
-        { ...makeAST('schema.prisma', [makeNode('model', 0, 0)]), filePath: 'schema.prisma' },
-        makeAdapter(new Map()),
-        source,
-      );
+      const defs = prismaDefs(adapter, source);
 
       expect(defs).toHaveLength(1);
       const types = defs[0].columns.map(c => c.type);
@@ -668,11 +511,7 @@ model Post {
   value String
 }`;
 
-      const defs = adapter.extractSchemaDefinitions(
-        { ...makeAST('schema.prisma', [makeNode('model', 0, 0)]), filePath: 'schema.prisma' },
-        makeAdapter(new Map()),
-        source,
-      );
+      const defs = prismaDefs(adapter, source);
 
       expect(defs).toHaveLength(1);
       // Should only have id, key, value — no @@unique or comment
@@ -694,22 +533,13 @@ model Post {
         '}',
       ].join('\n');
 
-      const defs = adapter.extractSchemaDefinitions(
-        { ...makeAST('schema.prisma', [makeNode('model', 0, 0)]), filePath: 'schema.prisma' },
-        makeAdapter(new Map()),
-        source,
-      );
+      const defs = prismaDefs(adapter, source);
 
       expect(defs).toHaveLength(2);
       expect(defs[0].location.line).toBe(4); // "model Alpha" is on line 4 (1-indexed)
       expect(defs[1].location.line).toBe(8); // "model Beta" is on line 8
     });
-  });
 });
-
-// ---------------------------------------------------------------------------
-// OrmAdapterRegistry
-// ---------------------------------------------------------------------------
 
 describe('OrmAdapterRegistry', () => {
   let registry: OrmAdapterRegistry;

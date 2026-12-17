@@ -696,8 +696,8 @@ export function measuredQuerySites(fragments: readonly unknown[]): number {
 }
 
 /** schema-usage-candidates — the candidate count across the file's candidate
- *  fragments. One fragment per TS-family file carries the five candidate arrays
- *  (`ormRefs`, `queryBuilderRefs`, `collectionAdapterRefs`, `tagged`, `dbCalls`);
+ *  fragments. One fragment per TS-family file carries the seven candidate arrays
+ *  (`ormRefs`, `ormObjectRefs`, `ormRelations`, `queryBuilderRefs`, `collectionAdapterRefs`, `tagged`, `dbCalls`);
  *  this sums their lengths (the unit `countSchemaUsage` upper-bounds), not the
  *  fragment count.
  * @param fragments - The schema-usage-candidates fragments to sum candidate counts across.
@@ -707,6 +707,8 @@ export function measuredSchemaUsageCandidates(fragments: readonly unknown[]): nu
     (n, f) =>
       n +
       f.ormRefs.length +
+      f.ormObjectRefs.length +
+      f.ormRelations.length +
       f.queryBuilderRefs.length +
       f.collectionAdapterRefs.length +
       f.tagged.length +

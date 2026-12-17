@@ -49,6 +49,17 @@ export class OrmAdapterRegistry {
   }
 
   /**
+   * Every adapter that supports the file. Several ORMs share an extension
+   * (Drizzle and Prisma both read `.ts`), and each gates on its own import, so
+   * the extension alone cannot choose one.
+   * @param filePath - The file's path.
+   * @returns The adapters whose `supportsFile` accepts it, in registration order.
+   */
+  getAdaptersForFile(filePath: string): OrmAdapter[] {
+    return [...this.adapters.values()].filter((a) => a.supportsFile(filePath));
+  }
+
+  /**
    * Get adapter for a file based on its extension.
    * Falls back to content-based detection via supportsFile.
    * @param filePath
