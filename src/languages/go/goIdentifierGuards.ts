@@ -137,8 +137,44 @@ function isNegatedIdentifierMatch(term: GoSyntaxNode, name: string, ctx: GuardCo
   if (fn?.type !== 'selector_expression' || fn.childForFieldName('field')?.text !== 'MatchString') return false;
   const args = callArguments(call);
   if (args.length !== 1 || fieldPath(args[0]) !== name) return false;
-  const pattern = compiledPattern(fn.childForFieldName('operand'), ctx);
+  const re = fn.childForFieldName('operand');
+  // A regexp this file does not declare: the package says what it compiles.
+  if (re?.type === 'identifier' && ctx.pending && ctx.nameValues(re) === null) {
+    ctx.pending.add(goPatternToken(re.text));
+    return true;
+  }
+  const pattern = compiledPattern(re, ctx);
   return pattern !== null && admitsOnlyIdentifierText(pattern);
+}
+
+/** The token a package-level regexp a guard reads stands for: `re:ident=`.
+ *  It settles when every file that writes the variable writes it once, with
+ *  `regexp.MustCompile`/`Compile` of an identifier-only literal. */
+export function goPatternToken(name: string): string {
+  return `re:${name}=`;
+}
+
+/**
+ * This file's verdict on each package-level regexp it writes: one write of
+ * `regexp.MustCompile`/`Compile` with a literal admitting only identifier text
+ * gives `re:name=` → [[]]; any other write, or more than one, gives [null].
+ *
+ * @param writes Package-level name → the values this file writes to it (null
+ *   when a write cannot be seen).
+ * @returns Token → one-element verdict list.
+ */
+export function goPatternVerdicts(writes: ReadonlyMap<string, readonly GoSyntaxNode[] | null>): Map<string, Array<readonly string[] | null>> {
+  const out = new Map<string, Array<readonly string[] | null>>();
+  for (const [name, values] of writes) {
+    const compiles = values?.some((v) => {
+      const call = unparen(v);
+      return call.type === 'call_expression' && /^regexp\.(?:MustCompile|Compile)$/.test(calleeText(call));
+    });
+    if (!compiles && values !== null) continue;
+    const pattern = values?.length === 1 ? compiledPattern(values[0], { nameValues: () => null }) : null;
+    out.set(goPatternToken(name), [pattern !== null && admitsOnlyIdentifierText(pattern) ? [] : null]);
+  }
+  return out;
 }
 
 /** The pattern a regexp value compiles: `regexp.MustCompile("…")` written

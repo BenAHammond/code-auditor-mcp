@@ -65,7 +65,10 @@ export function goPackageSurfaceByDir(facts: readonly GoPackageBindingFact[]): M
  * identifier text, a parameter of an unexported function or method
  * (`quote(#0)`) that every call in the package passes such a value, or a
  * package-level variable (`tables`) every write of which, in any file, is
- * such a value (an empty list never settles anything).
+ * such a value, a package-level regexp (`re:ident=`) every file compiles from
+ * an identifier-only literal, or a nested receiver field (`Repo.opts.Schema=`)
+ * every file that writes `Repo.opts` checks at each write (an empty list never
+ * settles anything).
  *
  * @param file - The file of the SQL site.
  * @param names - The sibling-file names the site is safe given.
@@ -85,6 +88,26 @@ export function settledBySiblingConstants(
     if (surface.constants.has(name)) return true;
     if (settling.has(name)) return true; // a recursive dependency adds no new value
     settling.add(name);
+    const pattern = /^re:(.+)=$/.exec(name);
+    if (pattern) {
+      // A package-level regexp a guard reads: every file that writes it
+      // compiles one identifier-only literal (see goPatternVerdicts).
+      const verdict = surface.results.get(name)?.[0];
+      return verdict !== undefined && verdict !== null;
+    }
+    const nested = /^([^.]+)\.([^.]+)\.([^.]+)=$/.exec(name);
+    if (nested) {
+      // `Repo.opts.Schema=`: every file that writes Repo.opts checks .Schema
+      // at each write (see goNestedFieldVerdicts). A write whose owner type is
+      // unknown (`*.opts=`) could be any type's, so it is not settled.
+      if (surface.results.has(`*.${nested[2]}=`)) return false;
+      const deps = surface.results.get(`${nested[1]}.${nested[2]}.{}=`)?.[0];
+      if (!deps) return false;
+      const files = deps.filter((d) => /^@[0-9a-f]+$/.test(d));
+      const checked = new Set(deps.filter((d) => d.startsWith('@')));
+      return files.length > 0 && files.every((f) => checked.has(`${f}.${nested[3]}`))
+        && deps.filter((d) => !d.startsWith('@')).every(settled);
+    }
     const anyField = /^\?\.([^.]+)=$/.exec(name);
     if (anyField) {
       // Every write of a field of this name, under any owner, in the package.

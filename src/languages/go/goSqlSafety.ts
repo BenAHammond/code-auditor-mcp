@@ -21,7 +21,7 @@ import {
   unparen,
   type GoSyntaxNode,
 } from './goSyntax.js';
-import { checkedAgainstIdentifierPattern, fieldPath, goValidatorVerdicts, type GuardContext } from './goIdentifierGuards.js';
+import { checkedAgainstIdentifierPattern, fieldPath, goPatternVerdicts, goValidatorVerdicts, type GuardContext } from './goIdentifierGuards.js';
 
 export { isGoStringLiteral, type GoSyntaxNode } from './goSyntax.js';
 
@@ -459,25 +459,87 @@ function valueFree(node: GoSyntaxNode, scope: ValueFreeScope): boolean {
 }
 
 /**
- * `r.opts.Schema` in a method of `R`: value-free when this file writes
- * `R.opts`, every such write stores a name (`&R{opts: opts}`), and at each
- * write that name's `.Schema` was checked by a guard (`if err :=
- * validateIDs(opts.Schema, opts.Table); err != nil { return … }`). A field
- * written in another file is not judged here; a validator declared in one is
- * left to the package as its token (`pending`), as for a plain name.
+ * `r.opts.Schema` in a method of `R`: value-free when every write of `R.opts`
+ * stores a name (`&R{opts: opts}`) whose `.Schema` was checked at that write
+ * by a guard (`if err := validateIDs(opts.Schema, opts.Table); err != nil {
+ * return … }`). This file's writes are judged here; every file's, through the
+ * package token `R.opts.Schema=` (see {@link goNestedFieldVerdicts}).
  */
 function nestedReceiverFieldValueFree(n: GoSyntaxNode, pending: Set<string> | undefined): boolean {
   const inner = n.childForFieldName('operand');
   const field = n.childForFieldName('field')?.text;
-  if (inner?.type !== 'selector_expression' || !field) return false;
+  if (!pending || inner?.type !== 'selector_expression' || !field) return false;
   const owner = receiverTypeOf(inner.childForFieldName('operand'));
   const stored = inner.childForFieldName('field')?.text;
   if (!owner || !stored) return false;
+  pending.add(goNestedFieldToken(owner, stored, field));
   const writes = fieldWrites(sourceFile(n)).get(goFieldToken(owner, stored)) ?? [];
-  return writes.length > 0 && writes.every((w) => {
-    const base = fieldPath(w);
-    return base !== null && checkedAgainstIdentifierPattern(w, { ...GUARD_NAMES, pending }, `${base}.${field}`);
-  });
+  return writes.every((w) => checkedSubfields(w, pending)?.has(field) ?? false);
+}
+
+/** The token a nested receiver field stands for: `Repo.opts.Schema=`. */
+export function goNestedFieldToken(owner: string, stored: string, field: string): string {
+  return `${owner}.${stored}.${field}=`;
+}
+
+/** The key under which each file reports its writes of `R.opts`: `Repo.opts.{}=`. */
+export function goNestedWritesKey(owner: string, stored: string): string {
+  return `${owner}.${stored}.{}=`;
+}
+
+/**
+ * The sub-fields of a written value that a guard checked at the write: for a
+ * write of `opts`, each `X` such that `opts.X` is checked before it. Null when
+ * the value is not a name or field path (nothing can be said of its fields).
+ */
+function checkedSubfields(write: GoSyntaxNode, pending: Set<string> | undefined): Set<string> | null {
+  const base = fieldPath(write);
+  const fn = enclosingFunction(write);
+  if (!base || !fn) return null;
+  const candidates = new Set<string>();
+  const visit = (x: GoSyntaxNode): void => {
+    if (x.type === 'selector_expression') {
+      const p = fieldPath(x);
+      const rest = p?.startsWith(`${base}.`) ? p.slice(base.length + 1) : null;
+      if (rest && !rest.includes('.')) candidates.add(rest);
+    }
+    for (const c of x.namedChildren) visit(c);
+  };
+  visit(fn);
+  return new Set([...candidates].filter((x) => checkedAgainstIdentifierPattern(write, { ...GUARD_NAMES, pending }, `${base}.${x}`)));
+}
+
+/**
+ * This file's writes of each receiver field, for nested-field tokens: per
+ * `R.f`, under `R.f.{}=`, one verdict naming this file (`@<id>`), each
+ * sub-field checked at every write here (`@<id>.X`), and the package names
+ * those checks rest on. Null when a write stores anything but a name. Every
+ * writing file reports, so the package can tell an unchecked writer from a
+ * missing one.
+ */
+function goNestedFieldVerdicts(root: GoSyntaxNode): Map<string, Array<readonly string[] | null>> {
+  const out = new Map<string, Array<readonly string[] | null>>();
+  const id = `@${fileId(root)}`;
+  for (const [token, values] of fieldWrites(root)) {
+    const m = /^([^.*]+)\.([^.]+)=$/.exec(token);
+    if (!m) continue;
+    const pending = new Set<string>();
+    const sets = values.map((v) => checkedSubfields(v, pending));
+    if (sets.some((x) => x === null)) {
+      out.set(goNestedWritesKey(m[1], m[2]), [null]);
+      continue;
+    }
+    const common = [...sets[0]!].filter((x) => sets.every((set) => set!.has(x)));
+    out.set(goNestedWritesKey(m[1], m[2]), [[id, ...common.map((x) => `${id}.${x}`), ...pending].sort()]);
+  }
+  return out;
+}
+
+/** A stable identity for one file's syntax tree (FNV-1a of its text). */
+function fileId(root: GoSyntaxNode): string {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < root.text.length; i++) h = Math.imul(h ^ root.text.charCodeAt(i), 0x01000193) >>> 0;
+  return h.toString(16);
 }
 
 /**
@@ -770,6 +832,10 @@ export function goDeclarationResults(root: GoSyntaxNode): Map<string, Array<read
   for (const [key, verdicts] of goCallSiteVerdicts(root)) out.set(key, verdicts);
   // What this file writes to package-level variables: `tables=`.
   for (const [key, verdicts] of packageVarWrites(root)) out.set(key, verdicts);
+  // Which package-level regexps it compiles, and to what: `re:ident=`.
+  for (const [key, verdicts] of goPatternVerdicts(packageVarValues(root))) out.set(key, verdicts);
+  // Its writes of receiver fields, for nested-field tokens: `Repo.opts.{}=`.
+  for (const [key, verdicts] of goNestedFieldVerdicts(root)) out.set(key, verdicts);
   // A field's writes: one verdict, keyed by its token (`Store.stage=`).
   for (const [token, values] of fieldWrites(root)) {
     const pending = new Set<string>();
@@ -841,6 +907,17 @@ function goCallSiteVerdicts(root: GoSyntaxNode): Map<string, Array<readonly stri
  * @param root A Go file's root node.
  * @returns Token → one-element verdict list.
  */
+/** Each package-level name this file writes → the expressions written, or
+ *  null when a write cannot be seen. */
+function packageVarValues(root: GoSyntaxNode): Map<string, GoSyntaxNode[] | null> {
+  const out = new Map<string, GoSyntaxNode[] | null>();
+  for (const [name, info] of scopeIndex(root, true)) {
+    if (info.unknown) out.set(name, null);
+    else if (info.values.length > 0) out.set(name, info.values.map((v) => (v instanceof CallResult ? v.call : v)));
+  }
+  return out;
+}
+
 function packageVarWrites(root: GoSyntaxNode): Map<string, Array<readonly string[] | null>> {
   const out = new Map<string, Array<readonly string[] | null>>();
   for (const [name, info] of scopeIndex(root, true)) {
