@@ -1,0 +1,753 @@
+{
+  "goVersion": "go1.25.3",
+  "functions": {
+    "archive/tar": {
+      "FileInfoHeader": 2
+    },
+    "archive/zip": {
+      "FileInfoHeader": 2,
+      "NewReader": 2,
+      "OpenReader": 2
+    },
+    "bufio": {
+      "ScanBytes": 3,
+      "ScanLines": 3,
+      "ScanRunes": 3,
+      "ScanWords": 3
+    },
+    "compress/flate": {
+      "NewWriter": 2,
+      "NewWriterDict": 2
+    },
+    "compress/gzip": {
+      "NewReader": 2,
+      "NewWriterLevel": 2
+    },
+    "compress/zlib": {
+      "NewReader": 2,
+      "NewReaderDict": 2,
+      "NewWriterLevel": 2,
+      "NewWriterLevelDict": 2
+    },
+    "context": {
+      "Cause": 1
+    },
+    "crypto": {
+      "SignMessage": 2
+    },
+    "crypto/aes": {
+      "NewCipher": 2
+    },
+    "crypto/cipher": {
+      "NewGCM": 2,
+      "NewGCMWithNonceSize": 2,
+      "NewGCMWithRandomNonce": 2,
+      "NewGCMWithTagSize": 2
+    },
+    "crypto/des": {
+      "NewCipher": 2,
+      "NewTripleDESCipher": 2
+    },
+    "crypto/dsa": {
+      "GenerateKey": 1,
+      "GenerateParameters": 1,
+      "Sign": 3
+    },
+    "crypto/ecdsa": {
+      "GenerateKey": 2,
+      "ParseRawPrivateKey": 2,
+      "ParseUncompressedPublicKey": 2,
+      "Sign": 3,
+      "SignASN1": 2
+    },
+    "crypto/ed25519": {
+      "GenerateKey": 3,
+      "VerifyWithOptions": 1
+    },
+    "crypto/elliptic": {
+      "GenerateKey": 4
+    },
+    "crypto/hkdf": {
+      "Expand": 2,
+      "Extract": 2,
+      "Key": 2
+    },
+    "crypto/mlkem": {
+      "GenerateKey1024": 2,
+      "GenerateKey768": 2,
+      "NewDecapsulationKey1024": 2,
+      "NewDecapsulationKey768": 2,
+      "NewEncapsulationKey1024": 2,
+      "NewEncapsulationKey768": 2
+    },
+    "crypto/pbkdf2": {
+      "Key": 2
+    },
+    "crypto/rand": {
+      "Int": 2,
+      "Prime": 2
+    },
+    "crypto/rc4": {
+      "NewCipher": 2
+    },
+    "crypto/rsa": {
+      "DecryptOAEP": 2,
+      "DecryptPKCS1v15": 2,
+      "DecryptPKCS1v15SessionKey": 1,
+      "EncryptOAEP": 2,
+      "EncryptPKCS1v15": 2,
+      "GenerateKey": 2,
+      "GenerateMultiPrimeKey": 2,
+      "SignPKCS1v15": 2,
+      "SignPSS": 2,
+      "VerifyPKCS1v15": 1,
+      "VerifyPSS": 1
+    },
+    "crypto/tls": {
+      "Dial": 2,
+      "DialWithDialer": 2,
+      "Listen": 2,
+      "LoadX509KeyPair": 2,
+      "NewResumptionState": 2,
+      "ParseSessionState": 2,
+      "X509KeyPair": 2
+    },
+    "crypto/x509": {
+      "CreateCertificate": 2,
+      "CreateCertificateRequest": 2,
+      "CreateRevocationList": 2,
+      "DecryptPEMBlock": 2,
+      "EncryptPEMBlock": 2,
+      "MarshalECPrivateKey": 2,
+      "MarshalPKCS8PrivateKey": 2,
+      "MarshalPKIXPublicKey": 2,
+      "OIDFromInts": 2,
+      "ParseCRL": 2,
+      "ParseCertificate": 2,
+      "ParseCertificateRequest": 2,
+      "ParseCertificates": 2,
+      "ParseDERCRL": 2,
+      "ParseECPrivateKey": 2,
+      "ParseOID": 2,
+      "ParsePKCS1PrivateKey": 2,
+      "ParsePKCS1PublicKey": 2,
+      "ParsePKCS8PrivateKey": 2,
+      "ParsePKIXPublicKey": 2,
+      "ParseRevocationList": 2,
+      "SystemCertPool": 2
+    },
+    "database/sql": {
+      "Open": 2
+    },
+    "debug/buildinfo": {
+      "Read": 2,
+      "ReadFile": 2
+    },
+    "debug/dwarf": {
+      "New": 2
+    },
+    "debug/elf": {
+      "NewFile": 2,
+      "Open": 2
+    },
+    "debug/gosym": {
+      "NewTable": 2
+    },
+    "debug/macho": {
+      "NewFatFile": 2,
+      "NewFile": 2,
+      "Open": 2,
+      "OpenFat": 2
+    },
+    "debug/pe": {
+      "NewFile": 2,
+      "Open": 2
+    },
+    "debug/plan9obj": {
+      "NewFile": 2,
+      "Open": 2
+    },
+    "encoding/ascii85": {
+      "Decode": 3
+    },
+    "encoding/asn1": {
+      "Marshal": 2,
+      "MarshalWithParams": 2,
+      "Unmarshal": 2,
+      "UnmarshalWithParams": 2
+    },
+    "encoding/binary": {
+      "Append": 2,
+      "Decode": 2,
+      "Encode": 2,
+      "Read": 1,
+      "ReadUvarint": 2,
+      "ReadVarint": 2,
+      "Write": 1
+    },
+    "encoding/hex": {
+      "AppendDecode": 2,
+      "Decode": 2,
+      "DecodeString": 2
+    },
+    "encoding/json": {
+      "Compact": 1,
+      "Indent": 1,
+      "Marshal": 2,
+      "MarshalIndent": 2,
+      "Unmarshal": 1
+    },
+    "encoding/pem": {
+      "Encode": 1
+    },
+    "encoding/xml": {
+      "EscapeText": 1,
+      "Marshal": 2,
+      "MarshalIndent": 2,
+      "Unmarshal": 1
+    },
+    "errors": {
+      "Join": 1,
+      "New": 1,
+      "Unwrap": 1
+    },
+    "flag": {
+      "Set": 1
+    },
+    "fmt": {
+      "Errorf": 1,
+      "Fprint": 2,
+      "Fprintf": 2,
+      "Fprintln": 2,
+      "Fscan": 2,
+      "Fscanf": 2,
+      "Fscanln": 2,
+      "Print": 2,
+      "Printf": 2,
+      "Println": 2,
+      "Scan": 2,
+      "Scanf": 2,
+      "Scanln": 2,
+      "Sscan": 2,
+      "Sscanf": 2,
+      "Sscanln": 2
+    },
+    "go/ast": {
+      "Fprint": 1,
+      "NewPackage": 2,
+      "Print": 1
+    },
+    "go/build": {
+      "ArchChar": 2,
+      "Import": 2,
+      "ImportDir": 2
+    },
+    "go/build/constraint": {
+      "Parse": 2,
+      "PlusBuildLines": 2
+    },
+    "go/doc": {
+      "NewFromFiles": 2
+    },
+    "go/format": {
+      "Node": 1,
+      "Source": 2
+    },
+    "go/parser": {
+      "ParseDir": 2,
+      "ParseExpr": 2,
+      "ParseExprFrom": 2,
+      "ParseFile": 2
+    },
+    "go/printer": {
+      "Fprint": 1
+    },
+    "go/types": {
+      "CheckExpr": 1,
+      "Eval": 2,
+      "Instantiate": 2
+    },
+    "html/template": {
+      "ParseFS": 2,
+      "ParseFiles": 2,
+      "ParseGlob": 2
+    },
+    "image": {
+      "Decode": 3,
+      "DecodeConfig": 3
+    },
+    "image/gif": {
+      "Decode": 2,
+      "DecodeAll": 2,
+      "DecodeConfig": 2,
+      "Encode": 1,
+      "EncodeAll": 1
+    },
+    "image/jpeg": {
+      "Decode": 2,
+      "DecodeConfig": 2,
+      "Encode": 1
+    },
+    "image/png": {
+      "Decode": 2,
+      "DecodeConfig": 2,
+      "Encode": 1
+    },
+    "io": {
+      "Copy": 2,
+      "CopyBuffer": 2,
+      "CopyN": 2,
+      "ReadAll": 2,
+      "ReadAtLeast": 2,
+      "ReadFull": 2,
+      "WriteString": 2
+    },
+    "io/fs": {
+      "Glob": 2,
+      "Lstat": 2,
+      "ReadDir": 2,
+      "ReadFile": 2,
+      "ReadLink": 2,
+      "Stat": 2,
+      "Sub": 2,
+      "WalkDir": 1
+    },
+    "io/ioutil": {
+      "ReadAll": 2,
+      "ReadDir": 2,
+      "ReadFile": 2,
+      "TempDir": 2,
+      "TempFile": 2,
+      "WriteFile": 1
+    },
+    "log": {
+      "Output": 1
+    },
+    "log/syslog": {
+      "Dial": 2,
+      "New": 2,
+      "NewLogger": 2
+    },
+    "math/big": {
+      "ParseFloat": 3
+    },
+    "mime": {
+      "AddExtensionType": 1,
+      "ExtensionsByType": 2,
+      "ParseMediaType": 3
+    },
+    "net": {
+      "Dial": 2,
+      "DialIP": 2,
+      "DialTCP": 2,
+      "DialTimeout": 2,
+      "DialUDP": 2,
+      "DialUnix": 2,
+      "FileConn": 2,
+      "FileListener": 2,
+      "FilePacketConn": 2,
+      "InterfaceAddrs": 2,
+      "InterfaceByIndex": 2,
+      "InterfaceByName": 2,
+      "Interfaces": 2,
+      "Listen": 2,
+      "ListenIP": 2,
+      "ListenMulticastUDP": 2,
+      "ListenPacket": 2,
+      "ListenTCP": 2,
+      "ListenUDP": 2,
+      "ListenUnix": 2,
+      "ListenUnixgram": 2,
+      "LookupAddr": 2,
+      "LookupCNAME": 2,
+      "LookupHost": 2,
+      "LookupIP": 2,
+      "LookupMX": 2,
+      "LookupNS": 2,
+      "LookupPort": 2,
+      "LookupSRV": 3,
+      "LookupTXT": 2,
+      "ParseCIDR": 3,
+      "ParseMAC": 2,
+      "ResolveIPAddr": 2,
+      "ResolveTCPAddr": 2,
+      "ResolveUDPAddr": 2,
+      "ResolveUnixAddr": 2,
+      "SplitHostPort": 3
+    },
+    "net/http": {
+      "Get": 2,
+      "Head": 2,
+      "ListenAndServe": 1,
+      "ListenAndServeTLS": 1,
+      "NewRequest": 2,
+      "NewRequestWithContext": 2,
+      "ParseCookie": 2,
+      "ParseSetCookie": 2,
+      "ParseTime": 2,
+      "Post": 2,
+      "PostForm": 2,
+      "ProxyFromEnvironment": 2,
+      "ReadRequest": 2,
+      "ReadResponse": 2,
+      "Serve": 1,
+      "ServeTLS": 1
+    },
+    "net/http/cgi": {
+      "Request": 2,
+      "RequestFromMap": 2,
+      "Serve": 1
+    },
+    "net/http/cookiejar": {
+      "New": 2
+    },
+    "net/http/fcgi": {
+      "Serve": 1
+    },
+    "net/http/httputil": {
+      "DumpRequest": 2,
+      "DumpRequestOut": 2,
+      "DumpResponse": 2
+    },
+    "net/mail": {
+      "ParseAddress": 2,
+      "ParseAddressList": 2,
+      "ParseDate": 2,
+      "ReadMessage": 2
+    },
+    "net/netip": {
+      "ParseAddr": 2,
+      "ParseAddrPort": 2,
+      "ParsePrefix": 2
+    },
+    "net/rpc": {
+      "Dial": 2,
+      "DialHTTP": 2,
+      "DialHTTPPath": 2,
+      "Register": 1,
+      "RegisterName": 1,
+      "ServeRequest": 1
+    },
+    "net/rpc/jsonrpc": {
+      "Dial": 2
+    },
+    "net/smtp": {
+      "Dial": 2,
+      "NewClient": 2,
+      "SendMail": 1
+    },
+    "net/textproto": {
+      "Dial": 2
+    },
+    "net/url": {
+      "JoinPath": 2,
+      "Parse": 2,
+      "ParseQuery": 2,
+      "ParseRequestURI": 2,
+      "PathUnescape": 2,
+      "QueryUnescape": 2
+    },
+    "os": {
+      "Chdir": 1,
+      "Chmod": 1,
+      "Chown": 1,
+      "Chtimes": 1,
+      "CopyFS": 1,
+      "Create": 2,
+      "CreateTemp": 2,
+      "Executable": 2,
+      "FindProcess": 2,
+      "Getgroups": 2,
+      "Getwd": 2,
+      "Hostname": 2,
+      "Lchown": 1,
+      "Link": 1,
+      "Lstat": 2,
+      "Mkdir": 1,
+      "MkdirAll": 1,
+      "MkdirTemp": 2,
+      "NewSyscallError": 1,
+      "Open": 2,
+      "OpenFile": 2,
+      "OpenInRoot": 2,
+      "OpenRoot": 2,
+      "Pipe": 3,
+      "ReadDir": 2,
+      "ReadFile": 2,
+      "Readlink": 2,
+      "Remove": 1,
+      "RemoveAll": 1,
+      "Rename": 1,
+      "Setenv": 1,
+      "StartProcess": 2,
+      "Stat": 2,
+      "Symlink": 1,
+      "Truncate": 1,
+      "Unsetenv": 1,
+      "UserCacheDir": 2,
+      "UserConfigDir": 2,
+      "UserHomeDir": 2,
+      "WriteFile": 1
+    },
+    "os/exec": {
+      "LookPath": 2
+    },
+    "os/user": {
+      "Current": 2,
+      "Lookup": 2,
+      "LookupGroup": 2,
+      "LookupGroupId": 2,
+      "LookupId": 2
+    },
+    "path": {
+      "Match": 2
+    },
+    "path/filepath": {
+      "Abs": 2,
+      "EvalSymlinks": 2,
+      "Glob": 2,
+      "Localize": 2,
+      "Match": 2,
+      "Rel": 2,
+      "Walk": 1,
+      "WalkDir": 1
+    },
+    "plugin": {
+      "Open": 2
+    },
+    "regexp": {
+      "Compile": 2,
+      "CompilePOSIX": 2,
+      "Match": 2,
+      "MatchReader": 2,
+      "MatchString": 2
+    },
+    "regexp/syntax": {
+      "Compile": 2,
+      "Parse": 2
+    },
+    "runtime": {
+      "StartTrace": 1
+    },
+    "runtime/coverage": {
+      "ClearCounters": 1,
+      "WriteCounters": 1,
+      "WriteCountersDir": 1,
+      "WriteMeta": 1,
+      "WriteMetaDir": 1
+    },
+    "runtime/debug": {
+      "ParseBuildInfo": 2,
+      "SetCrashOutput": 1
+    },
+    "runtime/pprof": {
+      "StartCPUProfile": 1,
+      "WriteHeapProfile": 1
+    },
+    "runtime/trace": {
+      "Start": 1
+    },
+    "strconv": {
+      "Atoi": 2,
+      "ParseBool": 2,
+      "ParseComplex": 2,
+      "ParseFloat": 2,
+      "ParseInt": 2,
+      "ParseUint": 2,
+      "QuotedPrefix": 2,
+      "Unquote": 2,
+      "UnquoteChar": 4
+    },
+    "syscall": {
+      "Accept": 3,
+      "Access": 1,
+      "Adjtime": 1,
+      "Bind": 1,
+      "BpfBuflen": 2,
+      "BpfDatalink": 2,
+      "BpfHeadercmpl": 2,
+      "BpfInterface": 2,
+      "BpfStats": 2,
+      "BpfTimeout": 2,
+      "BytePtrFromString": 2,
+      "ByteSliceFromString": 2,
+      "Chdir": 1,
+      "CheckBpfVersion": 1,
+      "Chflags": 1,
+      "Chmod": 1,
+      "Chown": 1,
+      "Chroot": 1,
+      "Close": 1,
+      "Connect": 1,
+      "Dup": 2,
+      "Dup2": 1,
+      "Exchangedata": 1,
+      "Exec": 1,
+      "Fchdir": 1,
+      "Fchflags": 1,
+      "Fchmod": 1,
+      "Fchown": 1,
+      "FcntlFlock": 1,
+      "Flock": 1,
+      "FlushBpf": 1,
+      "ForkExec": 2,
+      "Fpathconf": 2,
+      "Fstat": 1,
+      "Fstatfs": 1,
+      "Fsync": 1,
+      "Ftruncate": 1,
+      "Futimes": 1,
+      "Getdirentries": 2,
+      "Getfsstat": 2,
+      "Getgroups": 2,
+      "Getpeername": 2,
+      "Getpgid": 2,
+      "Getpriority": 2,
+      "Getrlimit": 1,
+      "Getrusage": 1,
+      "Getsid": 2,
+      "Getsockname": 2,
+      "GetsockoptByte": 2,
+      "GetsockoptICMPv6Filter": 2,
+      "GetsockoptIPMreq": 2,
+      "GetsockoptIPv6MTUInfo": 2,
+      "GetsockoptIPv6Mreq": 2,
+      "GetsockoptInet4Addr": 2,
+      "GetsockoptInt": 2,
+      "Gettimeofday": 1,
+      "Getwd": 2,
+      "Kevent": 2,
+      "Kill": 1,
+      "Kqueue": 2,
+      "Lchown": 1,
+      "Link": 1,
+      "Listen": 1,
+      "Lstat": 1,
+      "Mkdir": 1,
+      "Mkfifo": 1,
+      "Mknod": 1,
+      "Mlock": 1,
+      "Mlockall": 1,
+      "Mmap": 2,
+      "Mprotect": 1,
+      "Munlock": 1,
+      "Munlockall": 1,
+      "Munmap": 1,
+      "Open": 2,
+      "ParseRoutingMessage": 2,
+      "ParseRoutingSockaddr": 2,
+      "ParseSocketControlMessage": 2,
+      "ParseUnixRights": 2,
+      "Pathconf": 2,
+      "Pipe": 1,
+      "Pread": 2,
+      "PtraceAttach": 1,
+      "PtraceDetach": 1,
+      "Pwrite": 2,
+      "Read": 2,
+      "ReadDirent": 2,
+      "Readlink": 2,
+      "Recvfrom": 3,
+      "Recvmsg": 5,
+      "Rename": 1,
+      "Revoke": 1,
+      "Rmdir": 1,
+      "RouteRIB": 2,
+      "Seek": 2,
+      "Select": 1,
+      "Sendfile": 2,
+      "Sendmsg": 1,
+      "SendmsgN": 2,
+      "Sendto": 1,
+      "SetBpf": 1,
+      "SetBpfBuflen": 2,
+      "SetBpfDatalink": 2,
+      "SetBpfHeadercmpl": 1,
+      "SetBpfImmediate": 1,
+      "SetBpfInterface": 1,
+      "SetBpfPromisc": 1,
+      "SetBpfTimeout": 1,
+      "SetNonblock": 1,
+      "Setegid": 1,
+      "Setenv": 1,
+      "Seteuid": 1,
+      "Setgid": 1,
+      "Setgroups": 1,
+      "Setlogin": 1,
+      "Setpgid": 1,
+      "Setpriority": 1,
+      "Setprivexec": 1,
+      "Setregid": 1,
+      "Setreuid": 1,
+      "Setrlimit": 1,
+      "Setsid": 2,
+      "SetsockoptByte": 1,
+      "SetsockoptICMPv6Filter": 1,
+      "SetsockoptIPMreq": 1,
+      "SetsockoptIPv6Mreq": 1,
+      "SetsockoptInet4Addr": 1,
+      "SetsockoptInt": 1,
+      "SetsockoptLinger": 1,
+      "SetsockoptString": 1,
+      "SetsockoptTimeval": 1,
+      "Settimeofday": 1,
+      "Setuid": 1,
+      "Shutdown": 1,
+      "SlicePtrFromStrings": 2,
+      "Socket": 2,
+      "Socketpair": 2,
+      "StartProcess": 3,
+      "Stat": 1,
+      "Statfs": 1,
+      "Symlink": 1,
+      "Sync": 1,
+      "Sysctl": 2,
+      "SysctlUint32": 2,
+      "Truncate": 1,
+      "Undelete": 1,
+      "Unlink": 1,
+      "Unmount": 1,
+      "Unsetenv": 1,
+      "Utimes": 1,
+      "UtimesNano": 1,
+      "Wait4": 2,
+      "Write": 2
+    },
+    "testing/fstest": {
+      "TestFS": 1
+    },
+    "testing/iotest": {
+      "TestReader": 1
+    },
+    "testing/quick": {
+      "Check": 1,
+      "CheckEqual": 1
+    },
+    "testing/slogtest": {
+      "TestHandler": 1
+    },
+    "text/template": {
+      "ParseFS": 2,
+      "ParseFiles": 2,
+      "ParseGlob": 2
+    },
+    "text/template/parse": {
+      "Parse": 2
+    },
+    "time": {
+      "LoadLocation": 2,
+      "LoadLocationFromTZData": 2,
+      "Parse": 2,
+      "ParseDuration": 2,
+      "ParseInLocation": 2
+    }
+  },
+  "neverFail": {
+    "crypto/rand": [
+      "Read"
+    ],
+    "math/rand": [
+      "Read"
+    ]
+  }
+}

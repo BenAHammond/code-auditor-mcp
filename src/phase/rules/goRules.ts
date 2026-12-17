@@ -37,7 +37,13 @@ import type {
 } from '../types.js';
 import type { Severity } from '../../types.js';
 import { RULE_REGISTRY } from '../../analyzers/ruleRegistry.js';
+import * as path from 'path';
+import { goPackageSurfaceByDir, type GoPackageSurface } from '../goPackageBindings.js';
+import stdlibErrorResults from '../../languages/go/stdlib-error-results.json' with { type: 'json' };
 import { readGoModules } from '../../languages/go/goModules.js';
+
+/** Import path → function → result count, for stdlib functions whose last result is `error`. */
+const STDLIB_ERROR_RESULTS: Readonly<Record<string, Readonly<Record<string, number>>>> = stdlibErrorResults.functions;
 
 const META = RULE_REGISTRY;
 
@@ -52,7 +58,7 @@ type ImportNeeds = typeof IMPORT_NEEDS;
 
 const ERROR_BINDINGS_NEEDS = declareNeeds({
   typescript: { inapplicable: 'error-return-values' },
-  go: { reads: ['error-bindings'] },
+  go: { reads: ['error-bindings', 'go-package-bindings'] },
   lua: { unsupported: true },
 });
 type ErrorBindingsNeeds = typeof ERROR_BINDINGS_NEEDS;
@@ -205,6 +211,25 @@ const importStyle: RuleDefinition<ImportNeeds> = {
 
 // ── error-handling ──────────────────────────────────────────────────────────
 
+/**
+ * How many results `callee` returns when its last is `error`, or null when it
+ * does not or is unknown: a stdlib function from the toolchain-generated table
+ * (`scripts/generate-go-stdlib-errors.mjs`), a bare name from its package's
+ * declarations.
+ */
+function errorResultCount(callee: string, surface: GoPackageSurface | undefined): number | null {
+  const dot = callee.lastIndexOf('.');
+  if (dot < 0) return surface?.errorResults.get(callee) ?? null;
+  // A function go doc says cannot fail (crypto/rand.Read) is not in the table.
+  return STDLIB_ERROR_RESULTS[callee.slice(0, dot)]?.[callee.slice(dot + 1)] ?? null;
+}
+
+/** `path/filepath.Abs` → `filepath.Abs`, as the call site reads. */
+function displayCallee(callee: string): string {
+  const slash = callee.lastIndexOf('/');
+  return slash < 0 ? callee : callee.slice(slash + 1);
+}
+
 const errorHandling: RuleDefinition<ErrorBindingsNeeds> = {
   id: 'error-handling',
   analyzer: 'go',
@@ -217,7 +242,18 @@ const errorHandling: RuleDefinition<ErrorBindingsNeeds> = {
   samples: META['error-handling'].samples,
   analyze(ctx): Finding[] {
     const out: Finding[] = [];
+    const surfaceByDir = goPackageSurfaceByDir(ctx.facts['go-package-bindings']);
     for (const fn of ctx.facts['error-bindings']) {
+      for (const d of fn.discards ?? []) {
+        if (d.neverFails) continue;
+        const count = errorResultCount(d.callee, surfaceByDir.get(path.dirname(fn.file)));
+        if (count !== d.results) continue;
+        out.push(finding(
+          'error-handling', 'severe',
+          `The error returned by \`${displayCallee(d.callee)}\` is discarded with \`_\``,
+          fn.file, d.line, fn.name,
+        ));
+      }
       // A value is dropped when nothing reads `err` between its binding and the
       // overwrite that ends it (or the end of the function).
       const drops = fn.assigns.some((a) => !fn.uses.some((u) => u > a.at && (a.killedAt === null || u < a.killedAt)));

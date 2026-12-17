@@ -1788,6 +1788,15 @@ export type ErrorBindingsFact = {
   /** Byte offsets of every read of `err` (and of a bare return that
    *  propagates a named `err` result). */
   uses: number[];
+  /** Each call whose last left-hand-side slot is the blank identifier
+   *  (`data, _ := os.ReadFile(p)`, `_ = f()`). `callee` is `importpath.Name`
+   *  for a package-qualified call, the bare name for a same-package call; a
+   *  method call is not recorded (its receiver's type is unknown here).
+   *  `results` is the left-hand side's length; `neverFails` marks a write that
+   *  cannot fail (`fmt.Fprint*` into a local `bytes.Buffer`/`strings.Builder`).
+   *  A discard under a golangci `//nolint` covering `errcheck` (the author's
+   *  reviewed suppression) is not recorded. */
+  discards: { callee: string; results: number; line: number; neverFails: boolean }[];
 };
 
 /**
@@ -1863,6 +1872,9 @@ export type GoPackageBindingFact = {
   /** Each package-level constant holding SQL text: its text, with any name
    *  declared in a sibling file kept as a mark (`goBuiltSqlTemplate`). */
   constantSql: readonly { name: string; text: string }[];
+  /** Each top-level function (not method) whose last result is `error`, with
+   *  its result count (`goErrorResultFunctions`). */
+  errorResults: readonly { name: string; count: number }[];
 };
 
 /** One function's (or same-named methods') per-result verdicts. */

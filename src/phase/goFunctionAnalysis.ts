@@ -24,6 +24,8 @@
  */
 
 import type { ASTNode } from '../languages/types.js';
+import { buildGoImportMap } from '../languages/go/goResolution.js';
+import { goNolintCovers } from '../languages/go/goNolint.js';
 import { walkAST, getNodeText, getFieldNode } from '../languages/adapterBridge.js';
 import type {
   AstFile,
@@ -137,14 +139,88 @@ function errTargets(n: ASTNode, source: string): { targets: ASTNode[]; fromCall:
   };
 }
 
+/** `fmt` writers whose only error is the destination's: into a
+ *  `bytes.Buffer` or `strings.Builder` they cannot fail (go doc: Buffer.Write
+ *  and Builder.Write "always return a nil error"). */
+const FMT_WRITERS = new Set(['Fprint', 'Fprintf', 'Fprintln']);
+const NEVER_FAILING_WRITERS = /^(?:\*?bytes\.Buffer|\*?strings\.Builder)$|^(?:&?(?:bytes\.Buffer|strings\.Builder)\{\}|new\((?:bytes\.Buffer|strings\.Builder)\))$/;
+
+/** Is `name` declared in `body` as a bytes.Buffer / strings.Builder value? */
+function isLocalNeverFailingWriter(name: string, body: ASTNode, source: string): boolean {
+  let found = false;
+  walkAST(body, (n) => {
+    if (found) return;
+    if (n.type === 'var_spec') {
+      const names = (n.children ?? []).filter((c) => c.type === 'identifier').map((c) => getNodeText(c, source));
+      const type = getFieldNode(n, 'type');
+      found = names.includes(name) && type !== undefined && NEVER_FAILING_WRITERS.test(getNodeText(type, source).replace(/\s+/g, ''));
+    } else if (n.type === 'short_var_declaration') {
+      const lhs = listElements(getFieldNode(n, 'left')).map((l) => getNodeText(l, source));
+      const rhs = listElements(getFieldNode(n, 'right'));
+      const i = lhs.indexOf(name);
+      found = i >= 0 && rhs[i] !== undefined && NEVER_FAILING_WRITERS.test(getNodeText(rhs[i], source).replace(/\s+/g, ''));
+    }
+  });
+  return found;
+}
+
+/**
+ * A call whose last left-hand-side slot is `_`, or null. Only a lone call on
+ * the right counts, and only a function call (package-qualified or bare): a
+ * method's receiver type is unknown here.
+ */
+function blankDiscard(
+  n: ASTNode,
+  source: string,
+  imports: ReadonlyMap<string, string>,
+  body: ASTNode,
+): ErrorBindingsFact['discards'][number] | null {
+  const lhs = listElements(getFieldNode(n, 'left'));
+  const rhs = listElements(getFieldNode(n, 'right'));
+  const last = lhs[lhs.length - 1];
+  if (rhs.length !== 1 || rhs[0].type !== 'call_expression' || !last || getNodeText(last, source) !== '_') return null;
+  const fn = getFieldNode(rhs[0], 'function');
+  if (!fn) return null;
+  let callee: string;
+  let pkg: string | null = null;
+  let name: string;
+  if (fn.type === 'identifier') {
+    callee = name = getNodeText(fn, source);
+  } else if (fn.type === 'selector_expression') {
+    const operand = getFieldNode(fn, 'operand');
+    const field = getFieldNode(fn, 'field');
+    if (operand?.type !== 'identifier' || !field) return null;
+    pkg = imports.get(getNodeText(operand, source)) ?? null;
+    if (pkg === null) return null;
+    name = getNodeText(field, source);
+    callee = `${pkg}.${name}`;
+  } else {
+    return null;
+  }
+  let neverFails = false;
+  if (pkg === 'fmt' && FMT_WRITERS.has(name)) {
+    const first = listElements(getFieldNode(rhs[0], 'arguments')).find((c) => c.type !== '(' && c.type !== ')');
+    const dest = first ? getNodeText(first, source).replace(/^&/, '') : '';
+    neverFails = /^[A-Za-z_]\w*$/.test(dest) && isLocalNeverFailingWriter(dest, body, source);
+  }
+  return { callee, results: lhs.length, line: n.location.start.line, neverFails };
+}
+
 /**
  * Read one unit's `err` value flow without entering its function literals,
  * which are queued as units of their own (Go names them `Outer.func1`, …).
  *
  * @returns The fact for the unit.
  */
-function errorFlow(file: AstFile, unit: ErrorUnit, queue: ErrorUnit[]): ErrorBindingsFact {
+function errorFlow(
+  file: AstFile,
+  unit: ErrorUnit,
+  queue: ErrorUnit[],
+  imports: ReadonlyMap<string, string>,
+  lines: readonly string[],
+): ErrorBindingsFact {
   const source = file.source;
+  const discards: ErrorBindingsFact['discards'] = [];
   // Positions are statement boundaries: a bound value exists from the end of
   // its statement, and an overwrite ends the previous value at the end of its
   // own (`err = wrap(err)` reads the old value on its right-hand side first).
@@ -168,6 +244,9 @@ function errorFlow(file: AstFile, unit: ErrorUnit, queue: ErrorUnit[]): ErrorBin
     }
     const inner = SCOPE_NODES.has(n.type) ? [...blocks, n.range[0]] : blocks;
     if (ASSIGNMENT_NODES.has(n.type)) {
+      const discard = blankDiscard(n, source, imports, unit.body);
+      // A reviewed `//nolint:errcheck` suppression is the author's verdict.
+      if (discard && !goNolintCovers(lines, discard.line, 'errcheck')) discards.push(discard);
       const { targets, fromCall } = errTargets(n, source);
       for (const t of targets) {
         written.add(t.range[0]);
@@ -196,6 +275,7 @@ function errorFlow(file: AstFile, unit: ErrorUnit, queue: ErrorUnit[]): ErrorBin
       killedAt: overwrites.find((o) => o.start >= a.at && isPrefix(o.blocks, a.blocks))?.end ?? null,
     })),
     uses,
+    discards,
   };
 }
 
@@ -210,9 +290,11 @@ function errorFlow(file: AstFile, unit: ErrorUnit, queue: ErrorUnit[]): ErrorBin
  */
 export function extractErrorBindings(file: AstFile): ErrorBindingsFact[] {
   const out: ErrorBindingsFact[] = [];
+  const imports = buildGoImportMap(file.ast, file.adapter);
+  const lines = file.source.split('\n');
   forEachGoFunction(file, (node, name, block, isMethod) => {
     const queue: ErrorUnit[] = [{ name, node, body: block, namedErr: hasNamedErrResult(node, isMethod, file.source), ownsErr: true }];
-    while (queue.length > 0) out.push(errorFlow(file, queue.shift()!, queue));
+    while (queue.length > 0) out.push(errorFlow(file, queue.shift()!, queue, imports, lines));
   });
   return out;
 }

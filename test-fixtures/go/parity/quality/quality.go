@@ -14,7 +14,7 @@ var ErrEmpty = errors.New("empty")
 
 // Load reads a file and ignores the error.
 func Load(path string) []byte {
-	data, _ := os.ReadFile(path)
+	data, _ := os.ReadFile(path) // want: error-handling
 	return data
 }
 

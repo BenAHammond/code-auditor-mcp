@@ -26,6 +26,8 @@ export interface GoPackageSurface {
   readonly results: ReadonlyMap<string, ReadonlyArray<readonly string[] | null>>;
   /** Package-level constant name → its SQL text (see `goConstantSql`). */
   readonly constantSql: ReadonlyMap<string, string>;
+  /** Function name → result count, for each function whose last result is `error`. */
+  readonly errorResults: ReadonlyMap<string, number>;
 }
 
 /**
@@ -36,13 +38,14 @@ export interface GoPackageSurface {
  * @returns Directory → the package's constants and function results.
  */
 export function goPackageSurfaceByDir(facts: readonly GoPackageBindingFact[]): Map<string, GoPackageSurface> {
-  const byDir = new Map<string, { constants: Set<string>; results: Map<string, Array<readonly string[] | null>>; constantSql: Map<string, string> }>();
+  const byDir = new Map<string, { constants: Set<string>; results: Map<string, Array<readonly string[] | null>>; constantSql: Map<string, string>; errorResults: Map<string, number> }>();
   for (const fact of facts) {
     const dir = dirname(fact.file);
     let surface = byDir.get(dir);
-    if (!surface) byDir.set(dir, (surface = { constants: new Set(), results: new Map(), constantSql: new Map() }));
+    if (!surface) byDir.set(dir, (surface = { constants: new Set(), results: new Map(), constantSql: new Map(), errorResults: new Map() }));
     for (const { name, binding } of fact.bindings) if (binding.kind === 'const') surface.constants.add(name);
     for (const { name, text } of fact.constantSql ?? []) if (!surface.constantSql.has(name)) surface.constantSql.set(name, text);
+    for (const { name, count } of fact.errorResults ?? []) surface.errorResults.set(name, count);
     for (const { name, results } of fact.results) {
       const prior = surface.results.get(name);
       surface.results.set(name, prior
@@ -138,7 +141,38 @@ export function extractGoPackageBindings(file: AstFile): GoPackageBindingFact[] 
   const root = getRawNode(file.ast.root) as unknown as GoSyntaxNode;
   const declared = goDeclarationResults(root);
   const results = [...declared].map(([name, verdicts]) => ({ name, results: verdicts }));
-  return [{ file: file.file, bindings, results, constantSql: goConstantSql(root) }];
+  return [{ file: file.file, bindings, results, constantSql: goConstantSql(root), errorResults: goErrorResultFunctions(root) }];
+}
+
+/**
+ * The file's top-level functions whose last result is `error`, with their
+ * result count: `func load(p string) (Item, error)` → `{load, 2}`. Methods are
+ * left out (a call site does not know its receiver's type).
+ *
+ * @param root The file's `source_file` node.
+ * @returns Name and result count per such function.
+ */
+function goErrorResultFunctions(root: GoSyntaxNode): { name: string; count: number }[] {
+  const out: { name: string; count: number }[] = [];
+  for (const decl of root.namedChildren) {
+    if (decl?.type !== 'function_declaration') continue;
+    const name = decl.childForFieldName('name')?.text;
+    const result = decl.childForFieldName('result');
+    if (!name || !result) continue;
+    if (result.type !== 'parameter_list') {
+      if (result.text === 'error') out.push({ name, count: 1 });
+      continue;
+    }
+    let count = 0;
+    let lastType = '';
+    for (const p of result.namedChildren) {
+      if (p?.type !== 'parameter_declaration') continue;
+      count += Math.max(1, p.namedChildren.filter((c) => c?.type === 'identifier').length);
+      lastType = p.childForFieldName('type')?.text ?? '';
+    }
+    if (lastType === 'error') out.push({ name, count });
+  }
+  return out;
 }
 
 /**
