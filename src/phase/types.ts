@@ -36,6 +36,7 @@
  */
 
 import type { DeferredRelease } from '../languages/go/goDeferredReleases.js';
+import type { GoReceiverAccess } from '../languages/go/goReceiverAccess.js';
 import type { LoopPass } from '../analyzers/loopRepetition.js';
 import type { AST, LanguageAdapter } from '../languages/types.js';
 import type { IndexHandle } from '../types.js';
@@ -1848,6 +1849,10 @@ export type ConcurrencyPrimitivesFact = {
   /** Writes a goroutine literal makes to a captured variable with nothing
    *  ordering them (see `goGoroutineRaces.ts`); the `concurrency` verdict. */
   races: { name: string; line: number }[];
+  /** How a method uses its receiver (fields touched, receiver mutexes locked
+   *  and unlocked, receiver methods called); the empty summary for a function.
+   *  The guarded-by check reads it across a type's methods. */
+  access: GoReceiverAccess;
 };
 
 /**

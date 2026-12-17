@@ -75,12 +75,12 @@ func (s *Store) Reset(a, b string) {
 }
 
 // bumpHeld runs only under its callers' lock.
-func (s *Store) bumpHeld(a, b string) { // want-not: conventions/usage-pair
+func (s *Store) bumpHeld(a, b string) { // want-not: conventions/usage-pair; want-not: concurrency
 	s.m[key(a, b)]++
 }
 
 // Peek reads a counter without the lock.
-func (s *Store) Peek(a, b string) int { // want: conventions/usage-pair
+func (s *Store) Peek(a, b string) int { // want: conventions/usage-pair; want: concurrency
 	return s.m[key(a, b)]
 }
 
@@ -96,7 +96,7 @@ func (s *Store) lock() { // want-not: conventions/usage-pair
 }
 
 // Swap locks through the helper and releases the lock itself.
-func (s *Store) Swap(a, b string, v int) int { // want-not: conventions/usage-pair
+func (s *Store) Swap(a, b string, v int) int { // want-not: conventions/usage-pair; want-not: concurrency
 	s.lock()
 	defer s.mu.Unlock()
 	k := a + "/" + b
@@ -104,3 +104,27 @@ func (s *Store) Swap(a, b string, v int) int { // want-not: conventions/usage-pa
 	s.m[k] = v
 	return old
 }
+
+// Meter reads its limit without a lock everywhere: nothing guards limit.
+type Meter struct {
+	mu    sync.Mutex
+	limit int
+	used  int
+}
+
+// Add counts under the lock.
+func (m *Meter) Add(n int) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.used += n
+	return m.used <= m.limit
+}
+
+// Limit reports the limit.
+func (m *Meter) Limit() int { return m.limit } // want-not: concurrency
+
+// Over reports whether n exceeds the limit.
+func (m *Meter) Over(n int) bool { return n > m.limit } // want-not: concurrency
+
+// Half reports half the limit.
+func (m *Meter) Half() int { return m.limit / 2 } // want-not: concurrency

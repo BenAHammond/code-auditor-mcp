@@ -41,6 +41,7 @@ import * as path from 'path';
 import { goPackageSurfaceByDir, type GoPackageSurface } from '../goPackageBindings.js';
 import stdlibErrorResults from '../../languages/go/stdlib-error-results.json' with { type: 'json' };
 import { readGoModules } from '../../languages/go/goModules.js';
+import { unguardedAccesses } from '../goGuardedBy.js';
 
 /** Import path → function → result count, for stdlib functions whose last result is `error`. */
 const STDLIB_ERROR_RESULTS: Readonly<Record<string, Readonly<Record<string, number>>>> = stdlibErrorResults.functions;
@@ -293,6 +294,15 @@ const concurrency: RuleDefinition<ConcurrencyNeeds> = {
           fn.file, race.line, fn.name,
         ));
       }
+    }
+    // A field most of its type's methods touch only under a receiver mutex,
+    // touched here without it (see goGuardedBy.ts).
+    for (const u of unguardedAccesses(ctx.facts['concurrency-primitives'])) {
+      out.push(finding(
+        'concurrency', 'severe',
+        `Method "${u.method.name}" touches ${u.receiver}.${u.field} without holding ${u.receiver}.${u.lock}, which guards it in ${u.held} of the ${u.total} methods that touch it`,
+        u.method.file, u.method.line, u.method.name,
+      ));
     }
     return out;
   },

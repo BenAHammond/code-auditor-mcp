@@ -35,6 +35,7 @@ import type {
 } from './types.js';
 import { listedArguments } from '../languages/callArguments.js';
 import { goroutineRaces } from './goGoroutineRaces.js';
+import { goReceiverAccess } from '../languages/go/goReceiverAccess.js';
 
 /** Non-comma children of an `expression_list` / `argument_list` node. */
 function listElements(list: ASTNode | undefined): ASTNode[] {
@@ -337,7 +338,8 @@ export function extractConcurrencyPrimitives(file: AstFile): ConcurrencyPrimitiv
       }
     });
     const races = hasGo ? goroutineRaces(node, block, file.source) : [];
-    out.push({ file: file.file, name, line: node.location.start.line, hasGo, hasSync, races });
+    const access = goReceiverAccess(node, block, file.source);
+    out.push({ file: file.file, name, line: node.location.start.line, hasGo, hasSync, races, access });
   });
   return out;
 }
