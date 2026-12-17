@@ -529,6 +529,8 @@ const valueDocumentation: RuleDefinition<typeof VALUE_DOC_NEEDS> = {
     for (const v of ctx.facts['exported-values'] ?? []) {
       if (isExempt(v.file, cfg.exemptPatterns)) continue;
       if (isSubstantiveDoc(v.jsDoc || '')) continue;
+      // The framework that loads the export by name documents what it means.
+      if (v.frameworkDefined) continue;
       out.push(finding({
         ruleId: 'value-documentation', severity,
         message: `exported value '${v.name}' lacks a documentation comment`,

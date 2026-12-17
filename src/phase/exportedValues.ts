@@ -5,6 +5,7 @@
  */
 
 import type { AstFile, ExportedValueFact } from './types.js';
+import { isFrameworkDefinedExport } from './frameworkExports.js';
 
 /**
  * The exported non-function values of one file.
@@ -21,5 +22,6 @@ export function extractExportedValueFacts(file: AstFile): ExportedValueFact[] {
     line: v.location.start.line,
     column: v.location.start.column,
     jsDoc: v.doc,
+    frameworkDefined: isFrameworkDefinedExport(file.file, v.name),
   }));
 }

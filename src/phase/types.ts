@@ -483,6 +483,9 @@ export type ExportedValueFact = {
   column: number;
   /** The declaration's JSDoc text, or null when it has none. */
   jsDoc: string | null;
+  /** A framework the file's package depends on loads this export by name and
+   *  defines its meaning (Next's `onRequestError`, a page's `dynamic`). */
+  frameworkDefined: boolean;
 };
 
 export type ExportSymbolFact = {

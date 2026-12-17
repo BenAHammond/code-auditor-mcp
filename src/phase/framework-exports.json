@@ -1,0 +1,84 @@
+{
+  "next": {
+    "source": "next@16.5.1",
+    "package": "next",
+    "files": [
+      {
+        "stems": [
+          "instrumentation"
+        ],
+        "appDir": false,
+        "exports": [
+          "onRequestError",
+          "register"
+        ]
+      },
+      {
+        "stems": [
+          "middleware",
+          "proxy"
+        ],
+        "appDir": false,
+        "exports": [
+          "config",
+          "middleware",
+          "proxy"
+        ]
+      },
+      {
+        "stems": [
+          "layout",
+          "page"
+        ],
+        "appDir": true,
+        "exports": [
+          "config",
+          "dynamic",
+          "dynamicParams",
+          "ensureStatic",
+          "fetchCache",
+          "generateMetadata",
+          "generateStaticParams",
+          "generateViewport",
+          "instant",
+          "maxDuration",
+          "metadata",
+          "preferredRegion",
+          "prefetch",
+          "revalidate",
+          "runtime",
+          "unstable_dynamicStaleTime",
+          "unstable_generateParamMatching",
+          "unstable_paramMatching",
+          "viewport"
+        ]
+      },
+      {
+        "stems": [
+          "route"
+        ],
+        "appDir": true,
+        "exports": [
+          "DELETE",
+          "GET",
+          "HEAD",
+          "OPTIONS",
+          "PATCH",
+          "POST",
+          "PUT",
+          "dynamic",
+          "dynamicParams",
+          "ensureStatic",
+          "fetchCache",
+          "instant",
+          "maxDuration",
+          "preferredRegion",
+          "prefetch",
+          "revalidate",
+          "runtime",
+          "unstable_dynamicStaleTime"
+        ]
+      }
+    ]
+  }
+}
