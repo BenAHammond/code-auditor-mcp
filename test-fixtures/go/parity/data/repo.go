@@ -163,7 +163,7 @@ func (r *Repo) ByDefault(active bool) (*sql.Rows, error) {
 
 // LogDelete logs SQL-shaped text; the standard log package runs no SQL.
 func LogDelete(id string) {
-	log.Printf("DELETE FROM sessions WHERE user_id = " + id) // want-not: sql-injection-risk
+	log.Printf("DELETE FROM sessions WHERE user_id = " + id) // no-candidate: sql-injection-risk
 }
 
 // ByNameRaw splices a caller value into a raw-string query after a call-form context.

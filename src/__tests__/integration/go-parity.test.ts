@@ -44,6 +44,11 @@ const EXPECTED: ReadonlyArray<readonly [rule: string, file: string, names: strin
   ['function-documentation', 'godoc/docs.go', "exported function 'Undocumented'"],
   ['class-documentation', 'godoc/docs.go', "Type 'Bare'"],
   ['method-documentation', 'godoc/docs.go', "'Bare.Run'"],
+  // The "lacks a comment" and "should start with" paths share a rule id: the
+  // message names which one fired.
+  ['function-documentation', 'godoc/exported.go', "'Lookup' should start with 'Lookup'"],
+  // Methods counted across the package's files, not the declaring file.
+  ['solid/class-size', 'solid/ledger.go', '"Ledger" has 21 methods across 3 files'],
 ];
 
 /** Documented, unexported-and-small, or otherwise compliant Go symbols that
@@ -60,7 +65,7 @@ const NOT_REPORTED: ReadonlyArray<readonly [file: string, symbol: string]> = [
  * (Go's analysistest convention): a finding of each rule must / must not be
  * reported on that line. A marker alone on a comment line targets the next line.
  */
-type Marker = { file: string; line: number; rule: string; want: boolean };
+type Marker = { file: string; line: number; rule: string; want: boolean; noCandidate?: boolean };
 function readMarkers(root: string, dir = ''): Marker[] {
   const out: Marker[] = [];
   for (const entry of readdirSync(path.join(root, dir), { withFileTypes: true })) {
@@ -71,14 +76,16 @@ function readMarkers(root: string, dir = ''): Marker[] {
     if (!entry.name.endsWith('.go') && !entry.name.endsWith('.ts')) continue;
     readFileSync(path.join(root, rel), 'utf-8').split('\n').forEach((text, i) => {
       // `// want: a, b; want-not: c` — clauses separated by `;`.
-      const at = text.search(/\/\/\s*want(-not)?:/);
+      const at = text.search(/\/\/\s*(want(-not)?|no-candidate):/);
       if (at < 0) return;
       const line = text.trim().startsWith('//') ? i + 2 : i + 1;
       for (const clause of text.slice(at + 2).split(';')) {
-        const m = /^\s*want(-not)?:\s*(.+)$/.exec(clause);
+        // `no-candidate: rule` — a want-not on a line that is deliberately
+        // not a site of the rule at all (a log line, not SQL).
+        const m = /^\s*(want|want-not|no-candidate):\s*(.+)$/.exec(clause);
         if (!m) continue;
         for (const rule of m[2].split(',').map((r) => r.trim()).filter(Boolean)) {
-          out.push({ file: rel, line, rule, want: !m[1] });
+          out.push({ file: rel, line, rule, want: m[1] === 'want', ...(m[1] === 'no-candidate' ? { noCandidate: true } : {}) });
         }
       }
     });
@@ -137,6 +144,8 @@ describe('Go parity: every Go-reading rule reports its Go fixture', () => {
   let violations: Violation[];
   let coverage: Array<{ ruleId: string; state: string; reason?: string }> = [];
   let diagnostics: Array<{ kind?: string; message?: string }> = [];
+  /** Every rule candidate the report records with its disposition. */
+  let candidates: Array<{ ruleId: string; file: string; line: number; disposition: string }> = [];
 
   beforeAll(() => {
     dir = realpathSync(mkdtempSync(path.join(tmpdir(), 'ca-go-parity-')));
@@ -149,6 +158,15 @@ describe('Go parity: every Go-reading rule reports its Go fixture', () => {
       .flatMap((r) => r.violations ?? []);
     coverage = (report.metadata?.coverage ?? []) as typeof coverage;
     diagnostics = (report.diagnostics ?? report.metadata?.diagnostics ?? []) as typeof diagnostics;
+    const walk = (node: unknown): void => {
+      if (!node || typeof node !== 'object') return;
+      const n = node as { ruleId?: string; file?: string; span?: { line?: number }; disposition?: string };
+      if (n.ruleId && n.disposition && n.file && n.span?.line) {
+        candidates.push({ ruleId: n.ruleId, file: n.file, line: n.span.line, disposition: n.disposition });
+      }
+      for (const v of Object.values(node)) walk(v);
+    };
+    walk(report);
   }, 180_000);
 
   afterAll(() => {
@@ -246,6 +264,18 @@ describe('Go parity: every Go-reading rule reports its Go fixture', () => {
       continuationLines(readFileSync(path.join(FIXTURE, m.file), 'utf-8')).has(m.line));
     expect(misplaced.map((m) => `${m.file}:${m.line} ${m.rule}`)).toEqual([]);
   });
+
+  // A want-not on a rule that records candidates passes vacuously when the
+  // line is never recognised as a site. Such a marker must be a candidate the
+  // rule judged clean; a line that is deliberately not a site says
+  // `no-candidate:` and must have none.
+  const judged = (m: Marker) => candidates.filter((c) => c.ruleId === m.rule && path.relative(proj, c.file) === m.file && c.line === m.line);
+  it.each(MARKERS.filter((m) => !m.want && m.rule === 'sql-injection-risk').map((m) => [`${m.file}:${m.line}`, m.rule, m] as const))(
+    '%s: %s judged the site', (_where, _rule, m) => {
+      const dispositions = judged(m).map((c) => c.disposition);
+      if (m.noCandidate) expect(dispositions).toEqual([]);
+      else expect(dispositions).toContain('clean');
+    });
 
   it.each(MARKERS.filter((m) => m.want).map((m) => [`${m.file}:${m.line}`, m.rule, m] as const))(
     '%s: want %s', (_where, _rule, m) => {

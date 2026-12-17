@@ -4,7 +4,7 @@ package solid
 import "fmt"
 
 // LongFunction is over the 200-line default.
-func LongFunction() int {
+func LongFunction() int { // want: function-length
 	total := 0
 	total += 0
 	total += 1
@@ -215,7 +215,7 @@ func LongFunction() int {
 }
 
 // Branchy is over the complexity-50 default.
-func Branchy(x int) string {
+func Branchy(x int) string { // want: solid/method-complexity
 	if x == 0 {
 		return "0"
 	}
