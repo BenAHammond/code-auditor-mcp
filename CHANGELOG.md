@@ -9,6 +9,11 @@ Batched on `feat/language-parity`; the version is chosen when the batch is relea
 
 ### Added
 
+- **Go cover profiles import as measured coverage.** `code-audit coverage import cover.out` reads
+  `go test -coverprofile` output alongside LCOV and Istanbul. Module-qualified paths map to the
+  repository through `go.mod`'s module path; a function whose opening block never ran is imported
+  as uncovered, so `uncovered-risk` reports it. A malformed line fails the import with its line
+  number, and nothing from that profile is stored.
 - **`loop-query` follows a call out of the loop (Go and TypeScript).** A loop that calls a function which
   runs a query, itself or through the functions it calls, is reported at the call, with the
   calls on the way and the query's file and line. Calls are followed by declared types: a

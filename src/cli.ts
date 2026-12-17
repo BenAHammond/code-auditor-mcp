@@ -3737,7 +3737,7 @@ const coverageCmd = program
 
 coverageCmd
   .command('import')
-  .description('Import a coverage file (lcov .info or Istanbul JSON)')
+  .description('Import a coverage file (lcov .info, Istanbul JSON, or a Go cover profile)')
   .argument('<path>', 'Path to the coverage file')
   .option('--project-root <path>', 'Project root for resolving relative paths', process.cwd())
   .action(async (filePath: string, options: { projectRoot: string }) => {

@@ -12,8 +12,9 @@ import type { CoverageEntry } from '../types.js';
 import { CodeIndexDB } from '../codeIndexDB.js';
 import { parseLcov, lcovToLineCoverage } from './lcovParser.js';
 import { parseIstanbul, istanbulToLineCoverage } from './istanbulParser.js';
+import { isGoCoverProfile, parseGoCover, goCoverToLineCoverage, goModulePath } from './goCoverParser.js';
 
-export type CoverageFormat = 'lcov' | 'istanbul';
+export type CoverageFormat = 'lcov' | 'istanbul' | 'go';
 
 export interface ImportResult {
   format: CoverageFormat;
@@ -25,10 +26,14 @@ export interface ImportResult {
 
 /**
  * Detect the coverage format from file content.
- * LCOV files start with "TN:" — Istanbul files are JSON.
+ * LCOV files start with "TN:", Go cover profiles with "mode:", and Istanbul
+ * files are JSON.
+ * @param content - The coverage file's text.
+ * @returns The format to parse it with.
  */
 export function detectFormat(content: string): CoverageFormat {
   const trimmed = content.trim();
+  if (isGoCoverProfile(trimmed)) return 'go';
   if (trimmed.startsWith('TN:') || trimmed.startsWith('SF:')) {
     return 'lcov';
   }
@@ -52,7 +57,11 @@ export async function importCoverageFile(
   let lineCoverage: Map<string, Set<number>>;
   let filesImported: number;
 
-  if (format === 'lcov') {
+  if (format === 'go') {
+    const blocks = parseGoCover(raw);
+    lineCoverage = goCoverToLineCoverage(blocks, await readGoModulePath(projectRoot));
+    filesImported = lineCoverage.size;
+  } else if (format === 'lcov') {
     const entries = parseLcov(raw);
     lineCoverage = lcovToLineCoverage(entries);
     filesImported = new Set(entries.map((e) => e.sourceFile).filter(Boolean)).size;
@@ -79,40 +88,7 @@ export async function importCoverageFile(
     is_exported: number;
   }>;
 
-  const entries: Array<{
-    functionName: string;
-    filePath: string;
-    lineNumber: number;
-    basis: 'measured';
-    covered: boolean;
-    source: string;
-  }> = [];
-
-  const absoluteProjectRoot = path.resolve(projectRoot);
-
-  for (const fn of allFunctions) {
-    let covered = false;
-
-    // Try matching by absolute path and relative-path variants
-    for (const [covFilePath, coveredLines] of lineCoverage) {
-      const absPath = normalizePath(path.resolve(absoluteProjectRoot, covFilePath));
-      const fnAbsPath = normalizePath(path.resolve(absoluteProjectRoot, fn.file_path));
-
-      if (absPath === fnAbsPath || covFilePath === fn.file_path) {
-        covered = coveredLines.has(fn.line_number);
-        break;
-      }
-    }
-
-    entries.push({
-      functionName: fn.name,
-      filePath: fn.file_path,
-      lineNumber: fn.line_number,
-      basis: 'measured',
-      covered,
-      source: filePath,
-    });
-  }
+  const entries = matchFunctionsToCoverage(allFunctions, lineCoverage, projectRoot, filePath);
 
   const entriesImported = entries.filter((e) => e.covered).length;
 
@@ -127,8 +103,58 @@ export async function importCoverageFile(
   };
 }
 
+/** One indexed function as the coverage match reads it. */
+export interface IndexedFunctionRow {
+  name: string;
+  file_path: string;
+  line_number: number;
+}
+
+/** One measured coverage row ready for `coverage_data`. */
+export interface MeasuredCoverageEntry {
+  functionName: string;
+  filePath: string;
+  lineNumber: number;
+  basis: 'measured';
+  covered: boolean;
+  source: string;
+}
+
+/**
+ * Judge each indexed function covered when the line it starts on was executed.
+ * A coverage path matches a function's file by absolute path (resolved against
+ * the project root) or verbatim.
+ * @param functions - The indexed functions to judge.
+ * @param lineCoverage - Coverage path → executed line numbers.
+ * @param projectRoot - The root coverage paths are resolved against.
+ * @param source - The coverage file's path, stored on each row.
+ * @returns One measured row per function.
+ */
+export function matchFunctionsToCoverage(
+  functions: readonly IndexedFunctionRow[],
+  lineCoverage: Map<string, Set<number>>,
+  projectRoot: string,
+  source: string,
+): MeasuredCoverageEntry[] {
+  const absoluteProjectRoot = path.resolve(projectRoot);
+  return functions.map((fn) => {
+    const fnAbsPath = normalizePath(path.resolve(absoluteProjectRoot, fn.file_path));
+    let covered = false;
+    for (const [covFilePath, coveredLines] of lineCoverage) {
+      const absPath = normalizePath(path.resolve(absoluteProjectRoot, covFilePath));
+      if (absPath === fnAbsPath || covFilePath === fn.file_path) {
+        covered = coveredLines.has(fn.line_number);
+        break;
+      }
+    }
+    return { functionName: fn.name, filePath: fn.file_path, lineNumber: fn.line_number, basis: 'measured', covered, source };
+  });
+}
+
 /**
  * Generate a coverage report from the DB.
+ * @returns Function totals, the covered rate, coverage by risk decile, the
+ *   untested top-decile functions, and whether the import is stale.
  */
 export async function generateCoverageReport(): Promise<{
   totalFunctions: number;
@@ -176,6 +202,15 @@ export async function generateCoverageReport(): Promise<{
 }
 
 // ── Helpers ──────────────────────────────────────────────────────────────
+
+/** The module path from the project root's go.mod, or null when there is none. */
+async function readGoModulePath(projectRoot: string): Promise<string | null> {
+  try {
+    return goModulePath(await fs.readFile(path.join(projectRoot, 'go.mod'), 'utf-8'));
+  } catch {
+    return null;
+  }
+}
 
 function normalizePath(p: string): string {
   return p.replace(/\\/g, '/').replace(/\/+$/, '');
