@@ -5,7 +5,7 @@
  * exactly one terminal state — `analyzed` (reached >= 1 stage-2 visitor),
  * `partially analyzed` (dropped at stage 2 as `no adapter` / `no visitor
  * matched` yet still consumed/read by a later layer — the style indexer or a
- * stage-3 `readSource`), or `dropped` (with one of eight named reasons) — and
+ * stage-3 `readSource` — or a loader manifest the module graph read), or `dropped` (with one of eight named reasons) — and
  * the accounting must balance
  * (`analyzed + partiallyAnalyzed + dropped === touched`), asserted at the end
  * of the run.
@@ -136,6 +136,23 @@ export class FileAccounting {
     entry.state = 'dropped';
     entry.reason = reason;
     entry.detail = detail;
+  }
+
+  /**
+   * Reclassify a loader manifest as "partially analyzed": a file with no
+   * adapter (a WoW addon's `.toc`, or an `.xml` it lists) whose contents the
+   * module graph read to find entry points. Discovery dropped it as
+   * `extension not known`; it was still consumed, and accounting is keyed on
+   * consumption. Only that reason is reclassified here — the caller names
+   * files it actually read, so nothing pruned or excluded can come back.
+   * No-ops for a path discovery never touched.
+   *
+   * @param filePath - The loader file that was read.
+   */
+  reclassifyConsumedLoaderManifest(filePath: string): void {
+    const entry = this.entries.get(filePath);
+    if (!entry || entry.state !== 'dropped' || entry.reason !== 'extension not known') return;
+    entry.state = PARTIALLY_ANALYZED;
   }
 
   /**

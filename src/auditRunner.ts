@@ -863,6 +863,7 @@ function buildPipelineAnalyzerConfig(
     tsconfigAliases: resolution.tsconfigAliases,
     packageEntryPoints: resolution.packageEntryPoints,
     declaredTypePackages: resolution.declaredTypePackages,
+    loaderManifests: resolution.loaderManifests,
     // Spec 70 R1 — surfaced under `_infra` so `runPipeline` can hand the named
     // dialect to the phase model's data-access producer without reading the
     // data-access namespace.
@@ -1416,6 +1417,11 @@ async function runPipelineStage(inputs: {
 
   if (hasPipelineAnalyzers) {
     const pipelineAnalyzerConfig = buildPipelineAnalyzerConfig(analyzers, mergedOptions, root, files, corpusFiles, provenanceTiming);
+    // Loader files the module graph read (a WoW addon's `.toc`/`.xml`) were
+    // consumed, though no adapter reads them.
+    for (const manifest of (pipelineAnalyzerConfig._infra.loaderManifests as string[] | undefined) ?? []) {
+      fileAccounting.reclassifyConsumedLoaderManifest(manifest);
+    }
     const pipelineConfig = buildPipelineConfig({
       mergedOptions, root, files, isScoped, fileAccounting,
       styleConsumedFiles, styleContributingFiles, analyzers,

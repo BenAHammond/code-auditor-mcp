@@ -60,6 +60,23 @@ describe('coverage panel — unread share', () => {
     expect(unreadShareSegment(fa)).toBe('');
   });
 
+  it('does not count a consumed (partial) unknown-extension file as not analyzed', () => {
+    const fa = accounting({
+      touched: 10, analyzed: 7, partiallyAnalyzed: 2, dropped: 1,
+      reasons: {
+        'extension not known': {
+          count: 3,
+          files: [
+            { filePath: '/p/Graph.toc', partial: true },
+            { filePath: '/p/Embeds.xml', partial: true },
+            { filePath: '/p/Docs/notes.toc' },
+          ],
+        },
+      } as FileAccountingSummary['reasons'],
+    });
+    expect(unreadShareSegment(fa)).toBe(' · 1 of 10 files not analyzed (extension not known)');
+  });
+
   it('returns null when the run has no coverage', () => {
     expect(formatCoveragePanelLine({ metadata: {} } as unknown as AuditResult)).toBeNull();
   });

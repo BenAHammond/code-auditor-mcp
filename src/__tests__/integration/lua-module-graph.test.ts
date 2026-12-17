@@ -13,7 +13,7 @@
  * Integration suite — spawns the CLI (dist/cli.js when built, else tsx).
  */
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
-import { accessSync, cpSync, mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs';
+import { accessSync, cpSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -59,8 +59,9 @@ function cli(args: string[], cwd: string): { stdout: string; stderr: string; exi
 interface Accounting {
   touched: number;
   analyzed: number;
+  partiallyAnalyzed: number;
   dropped: number;
-  reasons: Record<string, { count: number; files: Array<{ filePath: string; reason?: string; ext?: string }> }>;
+  reasons: Record<string, { count: number; files: Array<{ filePath: string; reason?: string; ext?: string; partial?: boolean }> }>;
 }
 
 function auditJson(dir: string): { run: ReturnType<typeof cli>; report: any; accounting: Accounting } {
@@ -99,6 +100,25 @@ describe('Lua module graph — CLI end to end', () => {
 
   afterEach(() => {
     rmSync(dir, { recursive: true, force: true });
+  });
+
+  it('loader files the module graph reads count as partially analyzed; an unread one stays dropped', () => {
+    cpSync(path.join(FIXTURES, 'graph'), dir, { recursive: true });
+    // A .toc in a directory holding no Lua file: no addon loader reads it.
+    mkdirSync(path.join(dir, 'Docs'));
+    writeFileSync(path.join(dir, 'Docs/notes.toc'), '## Title: notes\n');
+    const { run, accounting } = auditJson(dir);
+    expect(run.exitCode, run.stderr).toBe(0);
+    const unknown = accounting.reasons['extension not known']?.files ?? [];
+    const state = (f: { partial?: boolean }) => (f.partial ? 'partial' : 'dropped');
+    expect(Object.fromEntries(unknown.map((f) => [path.relative(dir, f.filePath), state(f)]))).toEqual({
+      'Embeds.xml': 'partial',
+      'Graph.toc': 'partial',
+      'Docs/notes.toc': 'dropped',
+    });
+    expect(run.stdout + run.stderr).toContain('1 of 10 files not analyzed (extension not known)');
+    expect(accounting.partiallyAnalyzed).toBe(2);
+    expect(accounting.analyzed + accounting.partiallyAnalyzed + accounting.dropped).toBe(accounting.touched);
   });
 
   it('TOC-listed file is referenced / Orphan file reported: the .toc and its .xml decide, not require', () => {

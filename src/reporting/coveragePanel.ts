@@ -22,7 +22,10 @@ const UNKNOWN_EXTENSION_REASON = 'extension not known';
  * @returns ` · N of T files not analyzed (extension not known)`, or `''`.
  */
 export function unreadShareSegment(fa: FileAccountingSummary | undefined): string {
-  const unknown = fa?.reasons?.[UNKNOWN_EXTENSION_REASON]?.count ?? 0;
+  // A partial entry was consumed by a later layer (a loader manifest the
+  // module graph read), so it is not "not analyzed".
+  const reason = fa?.reasons?.[UNKNOWN_EXTENSION_REASON];
+  const unknown = (reason?.count ?? 0) - (reason?.files ?? []).filter((f) => f.partial).length;
   if (!fa || unknown <= 0) return '';
   const total = fa.touched;
   return ` · ${unknown.toLocaleString()} of ${total.toLocaleString()} files not analyzed (${UNKNOWN_EXTENSION_REASON})`;

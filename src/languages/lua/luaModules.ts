@@ -543,9 +543,29 @@ function findListed(target: string, corpusFiles: ReadonlySet<string>, lowerIndex
  * @returns The absolute paths of the loaded Lua files, sorted.
  */
 export function readTocLoadedFiles(projectRoot: string, corpusFiles: readonly string[]): string[] {
+  return readTocLoads(projectRoot, corpusFiles).loaded;
+}
+
+/** What reading a tree's addon loader files found. */
+export interface TocLoads {
+  /** The Lua files the loaders list (absolute, sorted). */
+  loaded: string[];
+  /** The `.toc` and `.xml` loader files that were read (absolute, sorted) —
+   *  consumed by the module graph, so file accounting can say so. */
+  manifests: string[];
+}
+
+/**
+ * {@link readTocLoadedFiles}, also naming the loader files it read.
+ *
+ * @param projectRoot - The project root.
+ * @param corpusFiles - Every file of the tree (absolute paths).
+ * @returns The loaded Lua files and the loader files read.
+ */
+export function readTocLoads(projectRoot: string, corpusFiles: readonly string[]): TocLoads {
   const corpus = new Set(corpusFiles);
   const luaFiles = corpusFiles.filter((f) => f.toLowerCase().endsWith('.lua'));
-  if (luaFiles.length === 0) return [];
+  if (luaFiles.length === 0) return { loaded: [], manifests: [] };
   const root = path.resolve(projectRoot);
 
   const dirs = new Set<string>();
@@ -562,13 +582,17 @@ export function readTocLoadedFiles(projectRoot: string, corpusFiles: readonly st
   }
 
   const loaded = new Set<string>();
+  const manifests = new Set<string>();
   const seenXml = new Set<string>();
   const loadXml = (xmlPath: string): void => {
     const key = xmlPath.toLowerCase();
     if (seenXml.has(key)) return;
     seenXml.add(key);
-    const text = readText(xmlPath) ?? readText(caseInsensitive(xmlPath));
+    let read = xmlPath;
+    let text = readText(read);
+    if (text === null) text = readText((read = caseInsensitive(xmlPath)));
     if (text === null) return;
+    manifests.add(read);
     const base = path.dirname(xmlPath);
     const { scripts, includes } = parseXmlLoads(text);
     for (const s of scripts) for (const f of findListed(path.join(base, s), corpus, lowerIndex)) loaded.add(f);
@@ -584,8 +608,10 @@ export function readTocLoadedFiles(projectRoot: string, corpusFiles: readonly st
     }
     for (const name of names) {
       if (!name.toLowerCase().endsWith('.toc')) continue;
-      const text = readText(path.join(dir, name));
+      const tocPath = path.join(dir, name);
+      const text = readText(tocPath);
       if (text === null) continue;
+      manifests.add(tocPath);
       for (const entry of parseTocFileList(text)) {
         const target = path.join(dir, entry);
         if (entry.toLowerCase().endsWith('.xml')) loadXml(target);
@@ -593,7 +619,7 @@ export function readTocLoadedFiles(projectRoot: string, corpusFiles: readonly st
       }
     }
   }
-  return [...loaded].sort();
+  return { loaded: [...loaded].sort(), manifests: [...manifests].sort() };
 }
 
 /** The on-disk spelling of a path whose last segment differs only in case. */

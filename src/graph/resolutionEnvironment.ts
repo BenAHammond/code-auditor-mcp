@@ -30,7 +30,7 @@ import {
   DEFAULT_VIRTUAL_MODULES,
   type TsconfigAliases,
 } from './importClassification.js';
-import { readTocLoadedFiles } from '../languages/lua/luaModules.js';
+import { readTocLoads } from '../languages/lua/luaModules.js';
 
 /** The complete project-resolution environment, derived from one project root. */
 export interface ResolutionEnvironment {
@@ -47,6 +47,9 @@ export interface ResolutionEnvironment {
   sqlDialectReason: string | null;
   /** Virtual-module specifiers (config, default `DEFAULT_VIRTUAL_MODULES`). */
   importVirtualModules: readonly string[];
+  /** Loader files read to find entry points (a WoW addon's `.toc`/`.xml`),
+   *  absolute. No adapter reads them, but they are consumed. */
+  loaderManifests: string[];
 }
 
 /** Config-level overrides that layer over the root-derived resolution inputs. */
@@ -87,15 +90,17 @@ export function buildResolutionEnvironment(
       })()
     : detectDialect(projectRoot, options.corpusFiles ?? []);
 
+  const toc = readTocLoads(projectRoot, options.corpusFiles ?? []);
   return {
     tsconfigAliases: readTsconfigAliases(projectRoot),
     packageEntryPoints: [
       ...readPackageEntryPoints(projectRoot).entryPaths,
-      ...readTocLoadedFiles(projectRoot, options.corpusFiles ?? []),
+      ...toc.loaded,
     ],
     declaredTypePackages: readDeclaredTypePackages(projectRoot),
     sqlDialect: detection.dialect,
     sqlDialectReason: detection.reason,
     importVirtualModules: options.importVirtualModules ?? DEFAULT_VIRTUAL_MODULES,
+    loaderManifests: toc.manifests,
   };
 }
