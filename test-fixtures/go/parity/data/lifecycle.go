@@ -121,7 +121,7 @@ func (r *Repo) ProjectTally(orgID string) *sql.Row {
 // LogGizmo writes gizmo_log through a Postgres cast, into a column named by
 // a non-reserved keyword (`at`).
 func (r *Repo) LogGizmo(orgID string, id int64, loggedAt string) error {
-	_, err := r.db.Exec(`INSERT INTO gizmo_log (org_id, gizmo_id, at) VALUES ($1, $2, $3::timestamptz)`, orgID, id, loggedAt)
+	_, err := r.db.Exec(`INSERT INTO gizmo_log (org_id, gizmo_id, at) VALUES ($1, $2, $3::timestamptz)`, orgID, id, loggedAt) // want-not: cross-domain/written-never-read
 	return err
 }
 
