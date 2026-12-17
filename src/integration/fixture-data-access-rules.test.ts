@@ -36,7 +36,7 @@ import { mkdtemp } from 'node:fs/promises';
 import { cpSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { runCli } from '../cli-integration.spec';
+import { runCli } from '../__tests__/runCli.js';
 
 /**
  * Run audit and return violations keyed by `src/<file>` for easy lookup.

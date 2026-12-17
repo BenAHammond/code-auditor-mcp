@@ -18,46 +18,11 @@ import { rmSync, accessSync, existsSync, readFileSync, mkdirSync, writeFileSync 
 import { join } from 'path';
 import { tmpdir } from 'os';
 import { execSync } from 'child_process';
-
-const CLI_SCRIPT = join(__dirname, 'cli.ts');
-
-/**
- * Build the right command for invoking the CLI.
- * Prefer `node dist/cli.js` (built); fall back to `npx tsx src/cli.ts` (dev).
- */
-function cliCommand(args: string): string {
-  const distCli = join(__dirname, '..', 'dist', 'cli.js');
-  try {
-    accessSync(distCli);
-    return `node "${distCli}" ${args}`;
-  } catch {
-    return `npx tsx "${CLI_SCRIPT}" ${args}`;
-  }
-}
+import { cliCommand, runCli } from './__tests__/runCli.js';
 
 /** The `index sync --json` argument string for one path (a setup input, built in one place). */
 function indexSyncArgs(path: string): string {
   return `index sync --path "${path}" --json`;
-}
-
-export function runCli(args: string, cwd: string): { stdout: string; stderr: string; exitCode: number } {
-  const cmd = cliCommand(args);
-  try {
-    const stdout = execSync(cmd, {
-      cwd,
-      encoding: 'utf-8',
-      stdio: ['pipe', 'pipe', 'pipe'],
-      timeout: 30_000,
-      env: { ...process.env, CODE_AUDITOR_DATA_DIR: cwd },
-    });
-    return { stdout, stderr: '', exitCode: 0 };
-  } catch (err: any) {
-    return {
-      stdout: err.stdout || '',
-      stderr: err.stderr || '',
-      exitCode: err.status || 1,
-    };
-  }
 }
 
 describe('CLI integration — index sync', () => {

@@ -13,7 +13,7 @@ import { rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { execSync } from 'node:child_process';
-import { runCli } from '../cli-integration.spec';
+import { runCli } from '../__tests__/runCli.js';
 
 /** Audit one fixture directory and return its JSON report. */
 async function audit(name: string, dirs: string[]): Promise<any> {

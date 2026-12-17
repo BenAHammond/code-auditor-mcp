@@ -10,7 +10,7 @@ import { mkdtemp, writeFile } from 'node:fs/promises';
 import { rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { runCli } from '../cli-integration.spec';
+import { runCli } from '../__tests__/runCli.js';
 
 /** Audit `dir` through the real CLI (JSON report to `dir/out`); returns the CLI result. */
 function auditDir(dir: string): ReturnType<typeof runCli> {

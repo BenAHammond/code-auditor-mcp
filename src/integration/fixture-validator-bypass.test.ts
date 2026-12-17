@@ -14,7 +14,7 @@ import { rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { execSync } from 'node:child_process';
-import { runCli } from '../cli-integration.spec';
+import { runCli } from '../__tests__/runCli.js';
 
 describe('validator-bypass fixture', () => {
   let testDir: string;
