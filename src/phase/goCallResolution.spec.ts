@@ -1,0 +1,92 @@
+/** buildGoCallResolver: a Go call followed by declared types, not by name. */
+import { describe, it, expect, beforeAll } from 'vitest';
+import { initializeLanguages, initParsers } from '../languages/index.js';
+import { parseOne } from './runner.js';
+import { fileProducerFor } from './producers.js';
+import { buildGoCallResolver } from './goCallResolution.js';
+import type { FunctionIndexFact, GoPackageBindingFact } from './types.js';
+
+beforeAll(async () => {
+  initializeLanguages();
+  await initParsers();
+});
+
+const MODULES = [{ dir: '/app', path: 'example.com/app' }];
+
+/** Resolve `call` inside the function `from` (`file.go:Name`). */
+async function resolve(sources: Record<string, string[]>, from: string, call: string): Promise<string[]> {
+  const functions: FunctionIndexFact[] = [];
+  const bindings: GoPackageBindingFact[] = [];
+  for (const [file, lines] of Object.entries(sources)) {
+    const parsed = (await parseOne({ path: `/app/${file}`, content: lines.join('\n') }))!;
+    functions.push(...(fileProducerFor('function-index', 'go')!.process(parsed) as FunctionIndexFact[]));
+    bindings.push(...(fileProducerFor('go-package-bindings', 'go')!.process(parsed) as GoPackageBindingFact[]));
+  }
+  const [file, name] = from.split(':');
+  const caller = functions.find((f) => f.file === `/app/${file}` && f.name === name)!;
+  return buildGoCallResolver(functions, bindings, MODULES)(call, caller)
+    .map((f) => `${f.file.slice('/app/'.length)}:${f.receiver ? `${f.receiver.type}.` : ''}${f.name}`)
+    .sort();
+}
+
+const APP = {
+  'api/service.go': [
+    'package api',
+    'import "example.com/app/store"',
+    'type Service struct { Store *store.Store; hooks []func() }',
+    'func (s *Service) List() { s.load() }',
+    'func (s *Service) load() {}',
+    'func (s *Service) Relations() {}',
+    'func (o *Other) load() {}',
+    'type Other struct{}',
+    'func helper() {}',
+  ],
+  'store/store.go': [
+    'package store',
+    'type Driver interface { Relations(); Close() }',
+    'type Store struct { driver Driver }',
+    'func New() {}',
+    'func (s *Store) Relations() { s.driver.Relations() }',
+  ],
+  'store/sqlite/db.go': ['package sqlite', 'type DB struct{}', 'func (d *DB) Relations() {}', 'func (d *DB) Close() {}'],
+  'store/pg/db.go': ['package pg', 'type DB struct{}', 'func (d *DB) Relations() {}', 'func (d *DB) Close() {}'],
+  'cache/cache.go': ['package cache', 'type Cache struct{}', 'func (c *Cache) Relations() {}'],
+};
+
+describe('buildGoCallResolver', () => {
+  it("follows the receiver to its own type's method, not a namesake on another type", async () => {
+    expect(await resolve(APP, 'api/service.go:List', 's.load')).toEqual(['api/service.go:Service.load']);
+  });
+
+  it("follows a receiver field's declared type into its package, past a same-named method nearby", async () => {
+    expect(await resolve(APP, 'api/service.go:List', 's.Store.Relations')).toEqual(['store/store.go:Store.Relations']);
+  });
+
+  it('reaches every type that implements the whole interface, and no type with only that method', async () => {
+    expect(await resolve(APP, 'store/store.go:Relations', 's.driver.Relations')).toEqual([
+      'store/pg/db.go:DB.Relations',
+      'store/sqlite/db.go:DB.Relations',
+    ]);
+  });
+
+  it('follows a package function through the import, and a bare call within the package', async () => {
+    expect(await resolve(APP, 'api/service.go:List', 'store.New')).toEqual(['store/store.go:New']);
+    expect(await resolve(APP, 'api/service.go:List', 'helper')).toEqual(['api/service.go:helper']);
+  });
+
+  it('follows an aliased import', async () => {
+    const aliased = { ...APP, 'api/alias.go': ['package api', 'import st "example.com/app/store"', 'func Boot() { st.New() }'] };
+    expect(await resolve(aliased, 'api/alias.go:Boot', 'st.New')).toEqual(['store/store.go:New']);
+  });
+
+  it('resolves nothing it cannot prove: a local, a call result, an unknown field, a slice field', async () => {
+    for (const call of ['x.Relations', 's.Store.Conn().Relations', 's.missing.Relations', 's.hooks.Relations']) {
+      expect(await resolve(APP, 'api/service.go:List', call), call).toEqual([]);
+    }
+  });
+
+  it('does not guess the implementations of an interface that embeds an undeclared one', async () => {
+    const embedded = { ...APP, 'store/store.go': APP['store/store.go'].map((l) => l.replace('Relations(); Close()', 'Relations(); io.Closer')) };
+    expect(await resolve(embedded, 'store/store.go:Relations', 's.driver.Relations')).toEqual([]);
+  });
+});

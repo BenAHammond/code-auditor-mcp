@@ -35,6 +35,7 @@
  * honest.
  */
 
+import type { GoReceiver } from '../languages/go/goReceiver.js';
 import type { DeferredRelease } from '../languages/go/goDeferredReleases.js';
 import type { GoReceiverAccess } from '../languages/go/goReceiverAccess.js';
 import type { CallDischarge } from './callDischarges.js';
@@ -321,6 +322,9 @@ export type FunctionIndexFact = {
    *  the value the antecedent's call bound (`tx, _ := Begin()` … `tx.Commit()`)
    *  — the evidence that makes a usage pair an obligation (`callDischarges`). */
   callDischarges: CallDischarge[];
+  /** Go methods only: the receiver (`goReceiver`), so a call through it
+   *  (`s.Store.Get`) can be followed to the type it names. */
+  receiver?: GoReceiver;
   language: string;
 };
 
@@ -1940,6 +1944,18 @@ export type GoPackageBindingFact = {
   /** Each top-level function (not method) whose last result is `error`, with
    *  its result count (`goErrorResultFunctions`). */
   errorResults: readonly { name: string; count: number }[];
+  /** The file's imports: the name it uses for each package, and its path. */
+  imports: readonly { name: string; source: string }[];
+  /** Each interface type the file declares. */
+  interfaces: readonly GoInterfaceMethods[];
+};
+
+/** What one Go interface type requires. */
+export type GoInterfaceMethods = {
+  name: string;
+  methods: readonly string[];
+  /** The types it embeds, as written (`Reader`, `io.Closer`). */
+  embeds: readonly string[];
 };
 
 /** One function's (or same-named methods') per-result verdicts. */

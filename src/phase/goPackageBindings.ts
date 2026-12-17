@@ -11,8 +11,8 @@
  */
 
 import { dirname } from 'node:path';
-import type { AstFile, GoPackageBindingFact, GoPackageBinding } from './types.js';
-import { buildGoFileBindings } from '../languages/go/goResolution.js';
+import type { AstFile, GoInterfaceMethods, GoPackageBindingFact, GoPackageBinding } from './types.js';
+import { buildGoFileBindings, rawImportMap } from '../languages/go/goResolution.js';
 import { goBuiltSqlText, goDeclarationResults, type GoSyntaxNode } from '../languages/go/goSqlSafety.js';
 import { validatorTokenVerdict } from '../languages/go/goIdentifierGuards.js';
 import { getRawNode } from '../languages/tree-sitter/rawNode.js';
@@ -172,6 +172,27 @@ export function settledBySiblingConstants(
   return names.every(settled);
 }
 
+/** Each top-level interface type, with the methods and types it lists. */
+function goInterfaces(root: ReturnType<typeof getRawNode>): GoInterfaceMethods[] {
+  const out: GoInterfaceMethods[] = [];
+  for (const declaration of root.namedChildren) {
+    if (declaration?.type !== 'type_declaration') continue;
+    for (const spec of declaration.namedChildren) {
+      const body = spec?.childForFieldName('type');
+      const name = spec?.childForFieldName('name')?.text;
+      if (!name || body?.type !== 'interface_type') continue;
+      const methods: string[] = [];
+      const embeds: string[] = [];
+      for (const member of body.namedChildren) {
+        if (member?.type === 'method_elem') methods.push(member.childForFieldName('name')?.text ?? '');
+        else if (member?.type === 'type_elem') embeds.push(member.text);
+      }
+      out.push({ name, methods, embeds });
+    }
+  }
+  return out;
+}
+
 /**
  * One Go file's package-scope declarations as a single `GoPackageBindingFact`.
  *
@@ -189,7 +210,16 @@ export function extractGoPackageBindings(file: AstFile): GoPackageBindingFact[] 
   const root = getRawNode(file.ast.root) as unknown as GoSyntaxNode;
   const declared = goDeclarationResults(root);
   const results = [...declared].map(([name, verdicts]) => ({ name, results: verdicts }));
-  return [{ file: file.file, bindings, results, constantSql: goConstantSql(root), errorResults: goErrorResultFunctions(root) }];
+  const rawRoot = getRawNode(file.ast.root);
+  return [{
+    file: file.file,
+    bindings,
+    results,
+    constantSql: goConstantSql(root),
+    errorResults: goErrorResultFunctions(root),
+    imports: [...rawImportMap(rawRoot)].map(([name, source]) => ({ name, source })),
+    interfaces: goInterfaces(rawRoot),
+  }];
 }
 
 /**

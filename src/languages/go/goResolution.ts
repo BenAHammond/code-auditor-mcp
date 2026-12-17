@@ -331,7 +331,7 @@ function importSpecEntry(raw: RawNode): [string, string] | null {
  * @param root The file's root node.
  * @returns Package name → import path.
  */
-function rawImportMap(root: RawNode): Map<string, string> {
+export function rawImportMap(root: RawNode): Map<string, string> {
   const imports = new Map<string, string>();
   for (const decl of root.namedChildren) {
     if (decl.type !== 'import_declaration') continue;
