@@ -32,6 +32,9 @@
  */
 
 import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import path from 'node:path';
+import { checkMcpRegistry } from './check-mcp-registry.mjs';
 
 /**
  * The ordered gate list. `verify:gate-budget` asserts a deterministic-work count
@@ -123,7 +126,7 @@ function resolveGates() {
   return { gates: wanted, omitted: GATES.length - wanted.length };
 }
 
-function main() {
+async function main() {
   const { gates, omitted } = resolveGates();
   const subset = omitted > 0;
   const results = [];
@@ -148,6 +151,13 @@ function main() {
   }
   console.log('════════════════════════════════════════════');
 
+  // Advisory, never a gate: the registry entry is updated by hand after npm
+  // publishes, so being behind here is expected until then and never fails the run.
+  if (!subset) {
+    const advisory = await checkMcpRegistry(path.join(path.dirname(fileURLToPath(import.meta.url)), '..'));
+    console.log(`advisory: ${advisory.level === 'warn' ? '⚠ ' : ''}${advisory.message}`);
+  }
+
   if (verdict === 'fail') {
     const omittedNote = subset ? `; ${omitted} of ${GATES.length} gates omitted` : '';
     console.error(
@@ -167,5 +177,5 @@ function main() {
 }
 
 if (process.argv[1] && import.meta.url.endsWith(process.argv[1].replace(/\\/g, '/'))) {
-  main();
+  await main();
 }
