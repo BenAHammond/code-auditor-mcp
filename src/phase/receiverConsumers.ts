@@ -398,32 +398,67 @@ function goDbPackages(seeds: ReadonlyMap<string, ReadonlyMap<string, ProvenanceE
  * TypeScript: the per-file provenance/activity mirror of `passesFileGate`.
  * Go: its package holds a DB-provenanced name (see `goDbPackages`), or an SQL tag.
  */
+/** Resolve an import specifier from an importing file, or null when unresolvable. */
+type RunSpecifierResolver = (source: string, importerPath: string) => SpecifierResolution | null;
+
+/** What proves a root is not a database receiver, beyond its own binding. */
+interface NonDbProof {
+  /** The run's specifier resolver, or null when there is no project root. */
+  readonly resolve: RunSpecifierResolver | null;
+  /** The files this run analyzed (their provenance is computed). */
+  readonly analyzedFiles: ReadonlySet<string>;
+}
+
 /**
- * A file's DB-activity roots, less those imported from a declared package that
- * is not a database client. The per-file activity set counts any receiver handed
- * a SQL literal, because the per-file producer cannot see the project's declared
- * packages; here they are known. `expect` from a declared `vitest` handed SQL
- * text is a test assertion, not DB activity. Only that proof removes a root: one
- * this environment merely cannot bind (`trxClient` reached through `this`, an
- * ambient name) keeps its activity.
+ * A file's DB-activity roots, less those proven not to be database receivers.
+ * The per-file activity set counts any receiver handed a SQL literal, because
+ * the per-file producer cannot see the project's packages or the cross-file
+ * provenance; here both are known. A root is removed only on proof:
+ *   - it is imported from a declared package that is not a database client
+ *     (`expect` from `vitest`), or
+ *   - it is imported from an in-repo module this run analyzed and the
+ *     cross-file provenance did not credit it (a parser such as
+ *     `extractTableNames` from `./sqlAst.js` runs no statement), or
+ *   - it is a local assigned from a call to such a function.
+ * A root the environment merely cannot bind (`trxClient` reached through
+ * `this`, an ambient name), or an import that does not resolve to an analyzed
+ * file, keeps its activity.
  *
+ * @param file - The file whose roots these are.
  * @param roots - The file's DB-activity roots.
  * @param bindings - The file's receiver bindings.
- * @param dbProvenanced - The file's DB-provenanced names.
+ * @param dbProvenanced - The file's DB-provenanced names, cross-file seeds included.
  * @param declaredTypePackages - The project's declared packages.
+ * @param proof - The run's import resolver and analyzed files.
  * @returns The roots that remain evidence of DB activity.
  */
-export function withoutNonDbPackageRoots(
+export function provenDbActivity(
+  file: string,
   roots: ReadonlySet<string>,
   bindings: RootResolutionEnv['bindings'],
   dbProvenanced: ReadonlyMap<string, ProvenanceEvidence>,
   declaredTypePackages: ReadonlySet<string> | undefined,
+  proof: NonDbProof,
 ): Set<string> {
   const env = { provenance: dbProvenanced, bindings, declaredTypePackages, adapter: undefined, sourceCode: '' } as unknown as RootResolutionEnv;
-  return new Set([...roots].filter((root) => {
+  const fromNonDbPackage = (root: string): boolean => {
     env.importNotHandleReason = undefined;
-    return !(classifyRootIdentifier(root, env) === 'not-handle' && env.importNotHandleReason !== undefined);
-  }));
+    return classifyRootIdentifier(root, env) === 'not-handle' && env.importNotHandleReason !== undefined;
+  };
+  const uncreditedInRepoImport = (name: string): boolean => {
+    if (dbProvenanced.has(name) || proof.resolve === null) return false;
+    const binding = bindings.get(name) as { kind?: string; source?: string } | undefined;
+    if (binding?.kind !== 'import' || !binding.source) return false;
+    const target = proof.resolve(binding.source, file);
+    return target?.kind === 'in-repo' && proof.analyzedFiles.has(target.path);
+  };
+  const assignedFromUncredited = (name: string): boolean => {
+    if (dbProvenanced.has(name)) return false;
+    const binding = bindings.get(name) as { kind?: string; value?: { kind?: string; calleeKind?: string; calleeName?: string } } | undefined;
+    const value = binding?.kind === 'variable' ? binding.value : undefined;
+    return value?.kind === 'call' && value.calleeKind === 'identifier' && !!value.calleeName && uncreditedInRepoImport(value.calleeName);
+  };
+  return new Set([...roots].filter((root) => !fromNonDbPackage(root) && !uncreditedInRepoImport(root) && !assignedFromUncredited(root)));
 }
 
 interface DbContextEvidence {
@@ -435,13 +470,15 @@ interface DbContextEvidence {
   readonly dbPackages: ReadonlySet<string>;
   /** The project's declared packages (dependencies and tsconfig types). */
   readonly declaredTypePackages: ReadonlySet<string> | undefined;
+  /** What proves an in-repo import runs no statement. */
+  readonly proof: NonDbProof;
 }
 
 function passesDbContextGate(file: string, isGo: boolean, hasSqlTag: boolean, evidence: DbContextEvidence): boolean {
-  const { dbProvenanced, activityByFile, dbPackages, declaredTypePackages } = evidence;
+  const { dbProvenanced, activityByFile, dbPackages, declaredTypePackages, proof } = evidence;
   if (isGo) return hasSqlTag || dbPackages.has(packageDirOf(file));
   const activity = rehydrateReceiverActivity(activityByFile.get(file));
-  const dbActivity = withoutNonDbPackageRoots(activity.dbActivity, activity.bindings, dbProvenanced, declaredTypePackages);
+  const dbActivity = provenDbActivity(file, activity.dbActivity, activity.bindings, dbProvenanced, declaredTypePackages, proof);
   return passesFileGateRehydrated(file, hasSqlTag, dbProvenanced as Map<string, ProvenanceEvidence>, dbActivity);
 }
 
@@ -490,7 +527,7 @@ export function classifyQuerySites(
   candidates: readonly QuerySiteCandidatesFact[],
   resolution: ReceiverResolution,
 ): QuerySiteFact[] {
-  const { withinFacts, provenance, activityFacts, goPackageFacts, sqlDialect, declaredTypePackages } = resolution;
+  const { withinFacts, provenance, activityFacts, goPackageFacts, sqlDialect, declaredTypePackages, projectRoot, tsconfig } = resolution;
   const tsExtracts = rehydrateWithinTsExtracts(withinFacts);
   const goExtracts = rehydrateWithinGoExtracts(withinFacts);
   const goPackages = goPackageBindingsByDir(goPackageFacts);
@@ -499,12 +536,13 @@ export function classifyQuerySites(
   const activityByFile = new Map(activityFacts.map((f) => [f.file, f]));
 
   const out: QuerySiteFact[] = [];
+  const proof: NonDbProof = { resolve: makeSpecifierResolver(withinFacts, projectRoot, tsconfig, resolution.scoped), analyzedFiles: new Set(withinFacts.map((f) => f.file)) };
   for (const cand of candidates) {
     const isGo = cand.file.endsWith('.go');
     const { dbProvenanced } = foldReceiverEnvironment({
       file: cand.file, isGo, tsExtracts, goExtracts, goPackages, seeds, activityByFile, sqlDialect, declaredTypePackages,
     });
-    if (passesDbContextGate(cand.file, isGo, cand.hasSqlTag, { dbProvenanced, activityByFile, dbPackages, declaredTypePackages })) {
+    if (passesDbContextGate(cand.file, isGo, cand.hasSqlTag, { dbProvenanced, activityByFile, dbPackages, declaredTypePackages, proof })) {
       out.push(...cand.sites);
     }
   }
@@ -778,12 +816,13 @@ export function classifySchemaUsage(
   const heritageResolver = makeHeritageResolver(projectRoot, declaredTypePackages) ?? undefined;
 
   const out: SchemaUsageFact[] = [];
+  const proof: NonDbProof = { resolve: resolver, analyzedFiles: new Set(withinFacts.map((f) => f.file)) };
   for (const cand of candidates) {
     const isGo = cand.format === 'go';
     const { dbProvenanced, bindings, bindingsByScope, goEnv, interfaceFields } = foldReceiverEnvironment({
       file: cand.file, isGo, tsExtracts: extracts, goExtracts, goPackages, seeds, activityByFile, sqlDialect, declaredTypePackages,
     });
-    if (!passesDbContextGate(cand.file, isGo, cand.hasSqlTag, { dbProvenanced, activityByFile, dbPackages, declaredTypePackages })) {
+    if (!passesDbContextGate(cand.file, isGo, cand.hasSqlTag, { dbProvenanced, activityByFile, dbPackages, declaredTypePackages, proof })) {
       continue;
     }
 
@@ -852,12 +891,13 @@ export function classifyUnresolvedQuerySites(
   const heritageResolver = makeHeritageResolver(projectRoot, declaredTypePackages) ?? undefined;
 
   const out: UnresolvedQuerySite[] = [];
+  const proof: NonDbProof = { resolve: resolver, analyzedFiles: new Set(withinFacts.map((f) => f.file)) };
   for (const cand of candidates) {
     const isGo = cand.format === 'go';
     const { dbProvenanced, bindings, bindingsByScope, goEnv, interfaceFields } = foldReceiverEnvironment({
       file: cand.file, isGo, tsExtracts: extracts, goExtracts, goPackages, seeds, activityByFile, sqlDialect, declaredTypePackages,
     });
-    if (!passesDbContextGate(cand.file, isGo, cand.hasSqlTag, { dbProvenanced, activityByFile, dbPackages, declaredTypePackages })) {
+    if (!passesDbContextGate(cand.file, isGo, cand.hasSqlTag, { dbProvenanced, activityByFile, dbPackages, declaredTypePackages, proof })) {
       continue;
     }
 
@@ -927,12 +967,13 @@ export function classifyUnparseableSql(
   const heritageResolver = makeHeritageResolver(projectRoot, declaredTypePackages) ?? undefined;
 
   const out: Array<UnparseableSql & { file: string }> = [];
+  const proof: NonDbProof = { resolve: resolver, analyzedFiles: new Set(withinFacts.map((f) => f.file)) };
   for (const cand of candidates) {
     const isGo = cand.format === 'go';
     const { dbProvenanced, bindings, bindingsByScope, goEnv, interfaceFields } = foldReceiverEnvironment({
       file: cand.file, isGo, tsExtracts: extracts, goExtracts, goPackages, seeds, activityByFile, sqlDialect, declaredTypePackages,
     });
-    if (!passesDbContextGate(cand.file, isGo, cand.hasSqlTag, { dbProvenanced, activityByFile, dbPackages, declaredTypePackages })) {
+    if (!passesDbContextGate(cand.file, isGo, cand.hasSqlTag, { dbProvenanced, activityByFile, dbPackages, declaredTypePackages, proof })) {
       continue;
     }
 

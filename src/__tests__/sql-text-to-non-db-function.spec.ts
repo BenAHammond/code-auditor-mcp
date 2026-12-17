@@ -62,6 +62,37 @@ const FILES: Record<string, string> = {
     `}`,
     ``,
   ].join('\n'),
+  // The card's own shape: bare calls handing SQL to an in-repo parser.
+  'src/tables.ts': [
+    `import { normalize } from './normalize.js';`,
+    ``,
+    `export function tables(): string[] {`,
+    ...SIX.map((i) => `  const n${i} = normalize('SELECT * FROM t${i} WHERE id = ${i}').trim();`),
+    `  return [${SIX.map((i) => `n${i}`).join(', ')}];`,
+    `}`,
+    ``,
+  ].join('\n'),
+  // An in-repo wrapper that does run the SQL it is handed.
+  'src/run.ts': [
+    `import Database from 'better-sqlite3';`,
+    ``,
+    `const db = new Database(':memory:');`,
+    ``,
+    `/** Run one statement. */`,
+    `export function run(sql: string): unknown[] {`,
+    `  return db.prepare(sql).all();`,
+    `}`,
+    ``,
+  ].join('\n'),
+  'src/report.ts': [
+    `import { run } from './run.js';`,
+    ``,
+    `export function report(): unknown[] {`,
+    ...SIX.map((i) => `  const r${i} = run('SELECT * FROM t${i} WHERE id = ${i}');`),
+    `  return [${SIX.map((i) => `r${i}`).join(', ')}];`,
+    `}`,
+    ``,
+  ].join('\n'),
 };
 
 type Row = { rule: string; file: string; line: number; message: string };
@@ -103,5 +134,15 @@ describe('real round trips still counted', () => {
     const found = rows.filter((r) => r.file === 'src/store.ts' && r.rule === 'too-many-queries');
     expect(found).toHaveLength(1);
     expect(found[0].message).toContain('6 queries');
+  });
+});
+
+describe('SQL handed to an in-repo function', () => {
+  it('six normalize(SQL).trim() calls raise no too-many-queries or table-naming finding', () => {
+    expect(rows.filter((r) => r.file === 'src/tables.ts' && QUERY_RULES.includes(r.rule))).toEqual([]);
+  });
+
+  it('six calls of an in-repo wrapper that runs the SQL raise one too-many-queries finding', () => {
+    expect(rows.filter((r) => r.file === 'src/report.ts' && r.rule === 'too-many-queries')).toHaveLength(1);
   });
 });
