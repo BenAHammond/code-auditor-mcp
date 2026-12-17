@@ -39,6 +39,7 @@ import type {
 } from '../types.js';
 import type { Severity, Resolution } from '../../types.js';
 import { RULE_REGISTRY } from '../../analyzers/ruleRegistry.js';
+import { baseTypeName } from '../../languages/typeName.js';
 
 /** The shared declaration for every TS SOLID rule in this slice. */
 function qualifiedMethod(clsName: string, methodName: string): string {
@@ -245,6 +246,29 @@ const META = RULE_REGISTRY;
 
 // ── solid/class-size ────────────────────────────────────────────────────────
 
+/** A method as class-size weighs it, wherever it is declared. */
+type SizedMethod = { name: string; line: number; complexity: number; file: string };
+
+/**
+ * Go attaches a method to its type anywhere in the type's package, so a
+ * method declared in a sibling file rides on no class symbol (it stays a
+ * function symbol carrying `className`). Index those by package directory and
+ * owner type, so class-size counts a Go type's whole method set.
+ */
+function goSiblingMethods(symbols: readonly FileSymbols[]): Map<string, SizedMethod[]> {
+  const byOwner = new Map<string, SizedMethod[]>();
+  for (const s of symbols) {
+    if (s.kind !== 'function' || !s.file.endsWith('.go')) continue;
+    const f = s as FileFunctionSymbol;
+    if (!f.className) continue;
+    const key = `${path.dirname(f.file)}\0${baseTypeName(f.className)}`;
+    const list = byOwner.get(key) ?? [];
+    list.push({ name: f.name, line: f.line, complexity: f.complexity, file: f.file });
+    byOwner.set(key, list);
+  }
+  return byOwner;
+}
+
 const classSize: RuleDefinition<SymbolNeeds> = {
   id: 'solid/class-size',
   analyzer: 'solid',
@@ -259,39 +283,49 @@ const classSize: RuleDefinition<SymbolNeeds> = {
     const out: Finding[] = [];
     const methodsThreshold = num(ctx.thresholds, 'classMethodsThreshold', num(ctx.thresholds, 'maxMethodsPerClass', 20));
     const maxAggregate = num(ctx.thresholds, 'classAggregateComplexity', 150);
+    const siblings = goSiblingMethods(ctx.facts['file-symbols']);
 
     for (const s of ctx.facts['file-symbols']) {
       if (s.kind !== 'class') continue;
       const cls = s as FileClassSymbol;
       const line = cls.line;
       const column = cls.column;
+      const methods: SizedMethod[] = [
+        ...cls.methods.map((m) => ({ name: m.name, line: m.line, complexity: m.complexity, file: cls.file })),
+        ...(cls.file.endsWith('.go') ? siblings.get(`${path.dirname(cls.file)}\0${cls.name}`) ?? [] : []),
+      ];
+      const methodCount = methods.length;
+      const aggregateComplexity = methods.reduce((sum, m) => sum + m.complexity, 0);
+      const files = [...new Set(methods.map((m) => m.file).concat(cls.file))];
+      const acrossFiles = files.length > 1 ? ` across ${files.length} files` : '';
+      const split = {
+        symbols: methods.map((m) => qualifiedMethod(cls.name, m.name)),
+        files,
+        lines: methods.map((m) => m.line),
+      };
 
-      if (cls.methodCount > methodsThreshold) {
+      if (methodCount > methodsThreshold) {
         out.push(finding({
           ruleId: 'solid/class-size', severity: 'high',
-          message: `Class "${cls.name}" has ${cls.methodCount} methods, exceeding the maximum of ${methodsThreshold}. Consider splitting into smaller classes.`,
+          message: `Class "${cls.name}" has ${methodCount} methods${acrossFiles}, exceeding the maximum of ${methodsThreshold}. Consider splitting into smaller classes.`,
           file: cls.file, line, column, symbol: cls.name,
           resolution: {
             action: 'split-class',
-            summary: `Split class "${cls.name}" (${cls.methodCount} methods) into smaller classes by extracting a cohesive subset of its methods.`,
-            symbols: cls.methods.map((m) => qualifiedMethod(cls.name, m.name)),
-            files: [cls.file],
-            lines: cls.methods.map((m) => m.line),
+            summary: `Split class "${cls.name}" (${methodCount} methods) into smaller classes by extracting a cohesive subset of its methods.`,
+            ...split,
           },
         }));
       }
 
-      if (cls.aggregateComplexity > maxAggregate) {
+      if (aggregateComplexity > maxAggregate) {
         out.push(finding({
           ruleId: 'solid/class-size', severity: 'high',
-          message: `Class "${cls.name}" has aggregate cyclomatic complexity ${cls.aggregateComplexity}, exceeding the maximum of ${maxAggregate}. Consider splitting the class.`,
+          message: `Class "${cls.name}" has aggregate cyclomatic complexity ${aggregateComplexity}${acrossFiles}, exceeding the maximum of ${maxAggregate}. Consider splitting the class.`,
           file: cls.file, line, column, symbol: cls.name,
           resolution: {
             action: 'split-class',
-            summary: `Split class "${cls.name}" (aggregate complexity ${cls.aggregateComplexity}) to move its most-complex methods into a separate class.`,
-            symbols: cls.methods.map((m) => qualifiedMethod(cls.name, m.name)),
-            files: [cls.file],
-            lines: cls.methods.map((m) => m.line),
+            summary: `Split class "${cls.name}" (aggregate complexity ${aggregateComplexity}) to move its most-complex methods into a separate class.`,
+            ...split,
           },
         }));
       }
