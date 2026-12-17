@@ -3956,8 +3956,10 @@ export function extractLoopQueryRawCandidates(
     if (isStatementConstructionOnly(node, adapter, sourceCode, scan.vendor)) continue;
     if (isSqlStringConstruction(node, adapter, sourceCode, scan.vendor)) continue;
 
-    const loopInfo = findEnclosingLoop(node, adapter, sourceCode);
-    if (!loopInfo) continue;
+    const enclosing = findEnclosingLoop(node, adapter, sourceCode);
+    const repeating = enclosing && (adapter.repeatingLoops?.(node) ?? enclosing.loops);
+    if (!repeating || repeating.length === 0) continue;
+    const loopInfo = { loopNode: repeating[0], depth: repeating.length, loops: repeating };
     // Literal and retry loops are settled here; whether the statement is a
     // batch (pagination) needs the call's dialect, known at the corpus stage.
     const loops = loopPasses(node, loopInfo.loops, adapter, sourceCode);

@@ -11,6 +11,7 @@
  * method's callee lives in an ancestor class.
  */
 
+import { goRepeatingLoops } from './goLoopRepeats.js';
 import { goconstCountsLiteral } from './goconstPositions.js';
 import { baseTypeName } from '../typeName.js';
 import { goConcatOperands, goFormatCall, goNameValues, goSqlArgument, goSqlPackageNames, goStatementSqlText, isGoSafeSqlExpression, isGoStringConcatenation, isGoStringLiteral, type GoSyntaxNode } from './goSqlSafety.js';
@@ -680,6 +681,10 @@ class GoPredicates extends GoExtraction {
   callArguments(call: ASTNode): readonly ASTNode[] {
     if (call.type !== 'call_expression') return [];
     return listedArguments(this.getChildren(call).find((c) => c.type === 'argument_list'));
+  }
+
+  repeatingLoops(node: ASTNode): ASTNode[] {
+    return goRepeatingLoops(node);
   }
 
   describeLoop(node: ASTNode): LoopShape {

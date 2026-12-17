@@ -32,6 +32,22 @@ const loop = (...lines: string[]) => [
   '}',
 ];
 
+describe('a Go query written in the loop itself', () => {
+  const EXEC = 's.db.ExecContext(ctx, "DELETE FROM users WHERE id = $1", id)';
+
+  it('is clean when the loop steps by a batch or the query is on the way out', async () => {
+    expect(await findings(
+      'func (s *S) All(ctx context.Context, ids []int, size int) {',
+      '  for i := 0; i < len(ids); i += size { s.db.ExecContext(ctx, "DELETE FROM users WHERE id = ANY($1)", ids[i:i+size]) }', '}')).toEqual([]);
+    expect(await findings(...loop('    if id < 0 {', `      ${EXEC}`, '      return nil', '    }'))).toEqual([]);
+  });
+
+  it('is reported per item, and in a loop that never ends', async () => {
+    expect((await findings(...loop(`    ${EXEC}`))).map((f) => f.line)).toEqual([9]);
+    expect(await findings('func (s *S) Run(ctx context.Context, id int) {', '  for {', `    ${EXEC}`, '  }', '}')).toHaveLength(1);
+  });
+});
+
 describe('loop-query follows a call out of the loop', () => {
   it('names the call and the query it reaches', async () => {
     const found = await findings(...loop('    s.load(ctx, id)'));

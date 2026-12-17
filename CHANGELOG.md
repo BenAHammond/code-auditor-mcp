@@ -21,6 +21,9 @@ Batched on `feat/language-parity`; the version is chosen when the batch is relea
     (`range 25`), a batch step (`i += size`), a worker that polls, and a function literal
     the loop only stores.
   - TypeScript still reports only a query in the loop itself.
+- **Go: a query written in the loop itself gets the same checks** (`loop-query`). A loop that
+  steps by a batch (`for i := 0; i < n; i += 1000`), and a query on the way out of the loop
+  or in a branch for one named element, are no longer reported as an N+1.
 - **Go: a lock taken and never released is reported** (`conventions/usage-pair`). Go
   marks a release itself: the call a `defer` runs. Where a package's functions call
   `R.Lock()` and then `defer R.Unlock()`, a function that calls `R.Lock()` with no

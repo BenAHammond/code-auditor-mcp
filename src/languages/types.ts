@@ -259,6 +259,12 @@ export interface NodePredicates {
    */
   describeLoop(loop: ASTNode): LoopShape;
   /**
+   * The loops that run a node again for each item, innermost first: the loops
+   * around it, less those that run it at most once or per batch. Absent for a
+   * language that does not tell them apart.
+   */
+  repeatingLoops?(node: ASTNode): ASTNode[];
+  /**
    * A call's arguments in order, without punctuation or comments. Required,
    * so no reader rebuilds the list and keeps a comment as an argument. Empty
    * for anything that is not a call, and for a call with no argument list
