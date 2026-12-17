@@ -449,7 +449,12 @@ function valueFree(node: GoSyntaxNode, scope: ValueFreeScope): boolean {
     const args = callArguments(n);
     if ((sqlQuoting && QUOTING_CALLS.test(callee)) || NUMERIC_CALLS.test(callee) || ZERO_VALUE_CALLS.has(callee)) return true;
     if (callee === 'fmt.Sprintf' && args.length > 0 && isGoStringLiteral(args[0])) {
-      return hasOnlyNumericVerbs(args[0].text) || args.slice(1).every(recur);
+      if (hasOnlyNumericVerbs(args[0].text)) return true;
+      // Judge each argument by the verb it fills: `%d` prints only digits
+      // whatever the value, so only the text verbs' arguments must be value-free.
+      const paired = goFormatCall(n);
+      if (paired) return paired.values.every((v, i) => paired.scalar[i] || recur(v));
+      return args.slice(1).every(recur);
     }
     if (callee === 'strings.Join' || callee === 'append') {
       return args.every((a) => recur(a.type === 'variadic_argument' ? a.namedChildren[0] : a));

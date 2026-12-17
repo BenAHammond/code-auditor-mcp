@@ -81,7 +81,13 @@ func (r *Repo) AddTag(orgID, name string) error {
 
 // Tags reads tags with a formatted column list and a numeric limit.
 func (r *Repo) Tags(orgID string, limit int) error {
-	_, err := r.db.Query(fmt.Sprintf("SELECT %s FROM tags WHERE org_id = $1 LIMIT %d", noteCols, limit), orgID)
+	_, err := r.db.Query(fmt.Sprintf("SELECT %s FROM tags WHERE org_id = $1 LIMIT %d", noteCols, limit), orgID) // want-not: sql-injection-risk, dynamic-sql-construction
+	return err
+}
+
+// TagsBy orders by a caller-chosen column: the %d is safe, the %s is not.
+func (r *Repo) TagsBy(orgID, column string, limit int) error {
+	_, err := r.db.Query(fmt.Sprintf("SELECT id FROM tags WHERE org_id = $1 ORDER BY %s LIMIT %d", column, limit), orgID) // want: sql-injection-risk
 	return err
 }
 

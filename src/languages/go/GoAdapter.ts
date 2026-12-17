@@ -880,8 +880,12 @@ export class TreeSitterGoAdapter extends GoOptionalCapabilities implements Langu
     const funcText = raw.childForFieldName?.('function')?.text ?? '';
     const isFormatFunc = /^fmt\.(Sprintf|Fprintf|Errorf|Appendf)$/u.test(funcText);
     const startIdx = isFormatFunc ? 1 : 0;
+    // An argument filling a numeric verb (`%d`, `%f`, `%t`) prints only digits
+    // or a boolean, whatever its value: it carries no SQL text.
+    const scalar = goFormatCall(raw as unknown as GoSyntaxNode)?.scalar;
 
     for (let i = startIdx; i < namedChildren.length; i++) {
+      if (scalar?.[i - startIdx]) continue;
       const arg = namedChildren[i];
       const argType = arg.type;
       // Skip string literals (they're the separator or static parts)
