@@ -122,7 +122,7 @@ import { extractExportedValueFacts } from './exportedValues.js';
 import { extractExportForm } from './exportForm.js';
 import { extractImportForm } from './importForm.js';
 import { extractStringLiterals } from './stringLiterals.js';
-import { extractLuaStringLiterals, extractLuaCodeBlocks } from './luaDuplication.js';
+import { extractLuaStringLiterals, extractLuaCodeFacts } from './luaDuplication.js';
 import { extractSecretCandidates } from './secretCandidates.js';
 import { extractSecurityCandidates } from './securityCandidates.js';
 import { extractStylesCss } from './stylesCss.js';
@@ -254,7 +254,7 @@ const dynamicSqlProcess = (file: ParsedFile): FactFragment<'dynamic-sql'> => ext
 const reactComponentProcess = (file: ParsedFile): FactFragment<'react-component'> => [extractReactComponents(file as AstFile)];
 const fileHeaderProcess = (file: ParsedFile): FactFragment<'file-header'> => extractFileHeader(file as AstFile);
 const codeBlockProcess = (file: ParsedFile): FactFragment<'code-block'> => extractCodeBlocks(file as AstFile);
-const luaCodeBlockProcess = (file: ParsedFile): FactFragment<'code-block'> => extractLuaCodeBlocks(file as AstFile);
+const luaCodeBlockProcess = (file: ParsedFile): FactFragment<'code-block'> => extractLuaCodeFacts(file as AstFile);
 const jsonDocumentProcess = (file: ParsedFile): FactFragment<'json-document'> => extractJsonDocument(file);
 const fileImportsProcess = (file: ParsedFile): FactFragment<'file-imports'> =>
   [extractFileImports((file as AstFile).ast, file.file, file.source, getLanguageFromPath(file.file))];

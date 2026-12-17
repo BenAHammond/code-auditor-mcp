@@ -193,3 +193,57 @@ export function luaCloneBlocks(ast: AST): LuaCloneBlock[] {
   visit(root);
   return out;
 }
+
+/** One Lua table constructor assigned to a single target, read as a shape. */
+export interface LuaTableFragment {
+  /** The assignment target's text (`opts`, `M.defaults`, `self.cfg`). */
+  target: string;
+  /** The keyed fields' names, in source order (`a = …` → `a`, `["b"] = …` →
+   *  `b`); positional fields carry no name and are not listed. */
+  names: string[];
+  /** The constructor's source text. */
+  text: string;
+  start: { line: number; column: number };
+  end: { line: number; column: number };
+}
+
+/** A keyed field's name, or null for a positional field. */
+function fieldName(field: TreeSitterNode): string | null {
+  const name = field.childForFieldName('name');
+  if (!name) return null;
+  if (name.type === 'identifier') return name.text;
+  if (name.type === 'string') return name.childForFieldName('content')?.text ?? null;
+  return null;
+}
+
+/**
+ * Every table constructor that is the whole value of a single-target
+ * assignment (`local opts = {…}`, `M.opts = {…}`): the Lua counterpart of an
+ * object literal assigned to a declaration or assignment target. A
+ * multi-target assignment (`a, b = {…}, {…}`) has no single target and is
+ * skipped, as for Go.
+ *
+ * @param ast - The parsed Lua file.
+ * @returns One entry per such constructor, in source order.
+ */
+export function luaTableFragments(ast: AST): LuaTableFragment[] {
+  const out: LuaTableFragment[] = [];
+  const visit = (n: TreeSitterNode): void => {
+    if (n.type === 'assignment_statement') {
+      const vars = n.namedChildren.find((c) => c?.type === 'variable_list');
+      const values = n.namedChildren.find((c) => c?.type === 'expression_list');
+      const target = vars?.namedChildren.length === 1 ? vars.namedChildren[0] : null;
+      const value = values?.namedChildren.length === 1 ? values.namedChildren[0] : null;
+      if (target && value?.type === 'table_constructor') {
+        const names = value.namedChildren
+          .filter((c): c is TreeSitterNode => c?.type === 'field')
+          .map(fieldName)
+          .filter((x): x is string => x !== null);
+        out.push({ target: target.text, names, text: value.text, ...span(value) });
+      }
+    }
+    for (const c of n.namedChildren) if (c) visit(c);
+  };
+  visit(getRawNode(ast.root));
+  return out;
+}

@@ -11,8 +11,8 @@
  */
 
 import * as crypto from 'crypto';
-import type { AstFile, CodeBlockBlock, StringLiteralFact } from './types.js';
-import { luaCloneBlocks, luaStringLiterals } from '../languages/lua/luaClones.js';
+import type { AstFile, CodeBlockBlock, CodeBlockFact, CodeBlockFragment, StringLiteralFact } from './types.js';
+import { luaCloneBlocks, luaStringLiterals, luaTableFragments } from '../languages/lua/luaClones.js';
 
 /**
  * One Lua file's string literals as `StringLiteralFact[]`. `value` is the
@@ -36,6 +36,39 @@ export function extractLuaStringLiterals(file: AstFile): StringLiteralFact[] {
     // string.format templates are left to it unchanged.
     isFormatTemplate: false,
     isUncountedPosition: false,
+  }));
+}
+
+/**
+ * One Lua file's `code-block` facts: its clone candidates as blocks, and its
+ * assigned table constructors as object fragments (the shape
+ * `dry/similar-expression` compares).
+ *
+ * @param file - The parsed Lua file.
+ * @returns The blocks, then the fragments.
+ */
+export function extractLuaCodeFacts(file: AstFile): CodeBlockFact[] {
+  return [...extractLuaCodeBlocks(file), ...extractLuaTableFragments(file)];
+}
+
+/**
+ * One Lua file's assigned table constructors as `object` fragments: the
+ * target is the assignment's left-hand side, the names its keyed fields. No
+ * call-chain fragments are emitted for Lua.
+ *
+ * @param file - The parsed Lua file.
+ * @returns One fragment per single-target table assignment.
+ */
+export function extractLuaTableFragments(file: AstFile): CodeBlockFragment[] {
+  return luaTableFragments(file.ast).map((t) => ({
+    kind: 'fragment',
+    file: file.file,
+    fragmentKind: 'object',
+    target: t.target,
+    names: t.names,
+    text: t.text,
+    start: t.start,
+    end: t.end,
   }));
 }
 

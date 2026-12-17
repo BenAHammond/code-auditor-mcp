@@ -90,29 +90,22 @@ const DUPLICATE_BLOCK_NEEDS = declareNeeds({
 });
 type DuplicateBlockNeeds = typeof DUPLICATE_BLOCK_NEEDS;
 
-/** The declaration for `dry/similar-expression`: object/call-chain fragments,
- *  which the Lua producer does not emit. */
+/** The declaration for the near-clone rules (`dry/structural-similarity`,
+ *  `dry/similar-expression`): every language whose producer emits block
+ *  skeletons and object fragments. Lua emits table constructors as object
+ *  fragments, but no call chains. */
 const CODE_BLOCK_NEEDS = declareNeeds({
-  typescript: { reads: ['code-block'] },
-  go: { reads: ['code-block'] },
-  lua: { unsupported: true },
-});
-type CodeBlockNeeds = typeof CODE_BLOCK_NEEDS;
-
-/** The declaration for `dry/structural-similarity`: every language whose
- *  blocks carry a structural skeleton. */
-const STRUCTURAL_BLOCK_NEEDS = declareNeeds({
   typescript: { reads: ['code-block'] },
   go: { reads: ['code-block'] },
   lua: { reads: ['code-block'] },
 });
-type StructuralBlockNeeds = typeof STRUCTURAL_BLOCK_NEEDS;
+type CodeBlockNeeds = typeof CODE_BLOCK_NEEDS;
 
 /** The declaration for the clone-pair-history-servable DRY rule. */
 const CLONE_PAIR_NEEDS = declareNeeds({
   typescript: { reads: ['clone-pair-history'] },
   go: { reads: ['clone-pair-history'] },
-  lua: { unsupported: true },
+  lua: { reads: ['clone-pair-history'] },
 });
 type ClonePairNeeds = typeof CLONE_PAIR_NEEDS;
 
@@ -491,7 +484,7 @@ function perFileGroups(
   const byFile = new Map<string, { blocks: CodeBlockBlock[]; fragments: CodeBlockFragment[] }>();
   for (const fact of facts) {
     // Lua blocks are read by the cross-file Lua arm of `dry/duplicate`, and
-    // per file only by a rule that asks (structural similarity).
+    // per file only by a rule that asks (the near-clone rules).
     if (!includeLua && isLuaPath(fact.file)) continue;
     if (excluded(fact.file)) continue;
     const group = byFile.get(fact.file) ?? { blocks: [], fragments: [] };
@@ -900,7 +893,9 @@ export function seedDryPairs(codeBlocks: readonly CodeBlockFact[], config: DryBl
     });
   };
 
-  for (const { blocks } of perFileGroups(codeBlocks, excludeMatcher(config, projectRoot)).values()) {
+  // Lua is seeded per file like every language: its blocks carry skeletons,
+  // and the near-clone rules read its pairs per file.
+  for (const { blocks } of perFileGroups(codeBlocks, excludeMatcher(config, projectRoot), true).values()) {
     const large = blocks.filter((b) => b.lineCount >= minLine);
     const deduped = deduplicateBlocks(large);
 
@@ -1049,10 +1044,10 @@ const dryDuplicate: RuleDefinition<DuplicateBlockNeeds> = {
   },
 };
 
-const dryStructuralSimilarity: RuleDefinition<StructuralBlockNeeds> = {
+const dryStructuralSimilarity: RuleDefinition<CodeBlockNeeds> = {
   id: 'dry/structural-similarity',
   analyzer: 'dry',
-  needs: STRUCTURAL_BLOCK_NEEDS,
+  needs: CODE_BLOCK_NEEDS,
   severity: 'high',
   message: STRUCT_META.message,
   docs: STRUCT_META.docs,
@@ -1080,7 +1075,7 @@ const drySimilarExpression: RuleDefinition<CodeBlockNeeds> = {
   analyze(ctx): Finding[] {
     const cfg = resolveBlockConfig(ctx.thresholds);
     const findings: Finding[] = [];
-    for (const { fragments } of perFileGroups(ctx.facts['code-block'], excludeMatcher(cfg, ctx.projectRoot)).values()) {
+    for (const { fragments } of perFileGroups(ctx.facts['code-block'], excludeMatcher(cfg, ctx.projectRoot), true).values()) {
       findings.push(...detectExpressionSimilarities(fragments, cfg));
     }
     return findings;

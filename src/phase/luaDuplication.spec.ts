@@ -16,8 +16,8 @@ import { initializeLanguages, initParsers } from '../languages/index.js';
 import { parseOne, runDrySlice, runSecuritySlice, type InputFile } from './runner.js';
 import { fileProducerFor } from './producers.js';
 import { deriveCoverage, presentFormatsOf } from './coverage.js';
-import { dryRules } from './rules/dry.js';
-import type { Finding } from './types.js';
+import { dryRules, seedDryPairs } from './rules/dry.js';
+import type { CodeBlockFact, Finding } from './types.js';
 
 const FIXTURES = path.resolve(__dirname, '../../test-fixtures/lua');
 
@@ -130,24 +130,43 @@ describe('only the rules that declare lua read Lua facts', () => {
     expect(of(await runDrySlice(DISTINCT), 'dry/structural-similarity')).toEqual([]);
   });
 
-  it('similar-expression / hardcoded-connection never fire on Lua', async () => {
+  it('repeated table constructor: similar-expression reports a second table with the same keys for the same target', async () => {
+    const found = of(await runDrySlice([input('tables/Frames.lua')]), 'dry/similar-expression');
+    // makeMailFrame's `opts` (line 9) repeats makeBagFrame's (line 4); `layout`
+    // (line 14) is another target and shares only two keys.
+    expect(found.map((f) => [f.line, f.message.match(/First occurrence at \S+:(\d+)/)?.[1]])).toEqual([[9, '4']]);
+    expect(found[0].message).toContain('5 shared fields: width, height, anchor, strata, movable');
+  });
+
+  it('distinct tables clean: no similar-expression reading on the distinct fixture', async () => {
+    expect(of(await runDrySlice(DISTINCT), 'dry/similar-expression')).toEqual([]);
+  });
+
+  it('hardcoded-connection never fires on Lua', async () => {
     const files = [input('undeclared/Shapes.lua')];
     // The Lua literal does reach the shared fact — the rule's own Lua skip is
     // what keeps hardcoded-connection off it.
     const parsed = await parseOne(files[0]);
     const literals = fileProducerFor('string-literals', 'lua')!.process(parsed!) as Array<{ value: string }>;
     expect(literals.some((l) => l.value.startsWith('"postgres:'))).toBe(true);
-    expect(of(await runDrySlice(files), 'dry/similar-expression')).toEqual([]);
     expect(await runSecuritySlice(files)).toEqual([]);
   });
 
-  it('coverage: on a Lua-only tree the three Lua-reading rules are clean, the others not applicable', () => {
+  it('clone-pair history: a Lua renamed copy is seeded as a structural pair, for diverging-clone to track', async () => {
+    const parsed = (await parseOne(input('undeclared/Shapes.lua')))!;
+    const facts = fileProducerFor('code-block', 'lua')!.process(parsed) as CodeBlockFact[];
+    const pairs = seedDryPairs(facts, {} as Parameters<typeof seedDryPairs>[1]);
+    expect(pairs.map((p) => [p.rule, p.line1, p.line2])).toEqual([['dry/structural-similarity', 5, 29]]);
+  });
+
+  it('coverage: on a Lua-only tree the five Lua-reading rules are clean, the others not applicable', () => {
     const coverage = deriveCoverage({ rules: dryRules, findings: [], presentFormats: presentFormatsOf(['/p/A.lua']) });
     const state = Object.fromEntries(coverage.map((c) => [c.ruleId, c.state]));
     expect(state['duplicate-string-literal']).toBe('clean');
     expect(state['dry/duplicate']).toBe('clean');
     expect(state['dry/structural-similarity']).toBe('clean');
-    expect(state['dry/similar-expression']).toBe('notApplicable');
+    expect(state['dry/similar-expression']).toBe('clean');
+    expect(state['dry/diverging-clone']).toBe('clean');
     expect(state['duplicate-import']).toBe('notApplicable');
   });
 });
