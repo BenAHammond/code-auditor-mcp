@@ -57,8 +57,7 @@ export function extractLuaCodeBlocks(file: AstFile): CodeBlockBlock[] {
     end: b.end,
     text: b.text,
     hash: crypto.createHash('sha256').update(b.key).digest('hex'),
-    // The structural rules do not read Lua; no skeleton is computed for it.
-    structuralSkeleton: '',
+    structuralSkeleton: b.skeleton,
     lineCount: b.text.split('\n').filter((line) => line.trim().length > 0).length,
     tokenCount: b.bodyTokenCount,
     ...(b.name ? { name: b.name } : {}),

@@ -49,6 +49,9 @@ export interface LuaCloneBlock {
    *  tokens (the name and `local` keyword are not part of it, so a copy stored
    *  under another name compares equal); for a statement, its own tokens. */
   key: string;
+  /** The same tokens as `key`, with names read as `ID` and literals as `LIT`
+   *  (space-separated): what the structural-similarity rule compares. */
+  skeleton: string;
   /** Tokens in the compared body: the function body, or the whole statement. */
   bodyTokenCount: number;
 }
@@ -77,6 +80,24 @@ function collectTokens(node: TreeSitterNode | null, out: string[]): string[] {
     return out;
   }
   for (const c of node.children) collectTokens(c, out);
+  return out;
+}
+
+/** Leaf types read as a literal in a structural skeleton. */
+const LITERAL_LEAVES = new Set(['string', 'number', 'true', 'false', 'nil']);
+
+/**
+ * A node's structural skeleton: its tokens with every name read as `ID` and
+ * every literal as `LIT`, keywords and punctuation kept. Two copies that differ
+ * only in names and literal values have the same skeleton.
+ */
+function collectShape(node: TreeSitterNode | null, out: string[]): string[] {
+  if (!node || node.type === 'comment') return out;
+  if (node.type === 'string' || node.childCount === 0) {
+    out.push(node.type === 'identifier' ? 'ID' : LITERAL_LEAVES.has(node.type) ? 'LIT' : node.text);
+    return out;
+  }
+  for (const c of node.children) collectShape(c, out);
   return out;
 }
 
@@ -142,12 +163,17 @@ export function luaCloneBlocks(ast: AST): LuaCloneBlock[] {
     if (isFunctionNode(n)) {
       const body = collectTokens(n.childForFieldName('body'), []);
       const params = collectTokens(n.childForFieldName('parameters'), []);
+      const shape = [
+        ...collectShape(n.childForFieldName('parameters'), []),
+        ...collectShape(n.childForFieldName('body'), []),
+      ];
       out.push({
         nodeType: n.type,
         name: names.get(n.startIndex) ?? null,
         ...span(n),
         text: n.text,
         key: `${params.join(' ')}\n${body.join(' ')}`,
+        skeleton: shape.join(' '),
         bodyTokenCount: body.length,
       });
     } else if (CLONE_STATEMENT_TYPES.has(n.type)) {
@@ -158,6 +184,7 @@ export function luaCloneBlocks(ast: AST): LuaCloneBlock[] {
         ...span(n),
         text: n.text,
         key: tokens.join(' '),
+        skeleton: collectShape(n, []).join(' '),
         bodyTokenCount: tokens.length,
       });
     }

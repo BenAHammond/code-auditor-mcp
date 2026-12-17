@@ -90,13 +90,23 @@ const DUPLICATE_BLOCK_NEEDS = declareNeeds({
 });
 type DuplicateBlockNeeds = typeof DUPLICATE_BLOCK_NEEDS;
 
-/** The declaration for the two TS-only code-block-servable DRY rules. */
+/** The declaration for `dry/similar-expression`: object/call-chain fragments,
+ *  which the Lua producer does not emit. */
 const CODE_BLOCK_NEEDS = declareNeeds({
   typescript: { reads: ['code-block'] },
   go: { reads: ['code-block'] },
   lua: { unsupported: true },
 });
 type CodeBlockNeeds = typeof CODE_BLOCK_NEEDS;
+
+/** The declaration for `dry/structural-similarity`: every language whose
+ *  blocks carry a structural skeleton. */
+const STRUCTURAL_BLOCK_NEEDS = declareNeeds({
+  typescript: { reads: ['code-block'] },
+  go: { reads: ['code-block'] },
+  lua: { reads: ['code-block'] },
+});
+type StructuralBlockNeeds = typeof STRUCTURAL_BLOCK_NEEDS;
 
 /** The declaration for the clone-pair-history-servable DRY rule. */
 const CLONE_PAIR_NEEDS = declareNeeds({
@@ -476,11 +486,13 @@ function isFluentChain(names: string[]): boolean {
 function perFileGroups(
   facts: readonly CodeBlockFact[],
   excluded: ExcludeMatcher,
+  includeLua = false,
 ): Map<string, { blocks: CodeBlockBlock[]; fragments: CodeBlockFragment[] }> {
   const byFile = new Map<string, { blocks: CodeBlockBlock[]; fragments: CodeBlockFragment[] }>();
   for (const fact of facts) {
-    // Lua blocks are read only by the cross-file Lua arm of `dry/duplicate`.
-    if (isLuaPath(fact.file)) continue;
+    // Lua blocks are read by the cross-file Lua arm of `dry/duplicate`, and
+    // per file only by a rule that asks (structural similarity).
+    if (!includeLua && isLuaPath(fact.file)) continue;
     if (excluded(fact.file)) continue;
     const group = byFile.get(fact.file) ?? { blocks: [], fragments: [] };
     if (fact.kind === 'block') group.blocks.push(fact);
@@ -1037,10 +1049,10 @@ const dryDuplicate: RuleDefinition<DuplicateBlockNeeds> = {
   },
 };
 
-const dryStructuralSimilarity: RuleDefinition<CodeBlockNeeds> = {
+const dryStructuralSimilarity: RuleDefinition<StructuralBlockNeeds> = {
   id: 'dry/structural-similarity',
   analyzer: 'dry',
-  needs: CODE_BLOCK_NEEDS,
+  needs: STRUCTURAL_BLOCK_NEEDS,
   severity: 'high',
   message: STRUCT_META.message,
   docs: STRUCT_META.docs,
@@ -1049,7 +1061,7 @@ const dryStructuralSimilarity: RuleDefinition<CodeBlockNeeds> = {
   analyze(ctx): Finding[] {
     const cfg = resolveBlockConfig(ctx.thresholds);
     const findings: Finding[] = [];
-    for (const { blocks } of perFileGroups(ctx.facts['code-block'], excludeMatcher(cfg, ctx.projectRoot)).values()) {
+    for (const { blocks } of perFileGroups(ctx.facts['code-block'], excludeMatcher(cfg, ctx.projectRoot), true).values()) {
       findings.push(...detectStructuralDuplicates(blocks, cfg));
     }
     return findings;

@@ -119,24 +119,35 @@ describe('only the rules that declare lua read Lua facts', () => {
     expect(fileProducerFor('code-block', 'lua')).toBeDefined();
   });
 
-  it('structural-similarity / similar-expression / hardcoded-connection never fire on Lua', async () => {
+  it('renamed copy found: structural-similarity reports two Lua functions that differ only in names and values', async () => {
+    const files = [input('undeclared/Shapes.lua')];
+    const found = of(await runDrySlice(files), 'dry/structural-similarity');
+    // b (line 29) is a copy of a (line 5) with every local and string renamed.
+    expect(found.map((f) => [f.line, f.message.match(/First occurrence at \S+:(\d+)/)?.[1]])).toEqual([[29, '5']]);
+  });
+
+  it('distinct functions clean: no structural-similarity reading on functions of different shapes', async () => {
+    expect(of(await runDrySlice(DISTINCT), 'dry/structural-similarity')).toEqual([]);
+  });
+
+  it('similar-expression / hardcoded-connection never fire on Lua', async () => {
     const files = [input('undeclared/Shapes.lua')];
     // The Lua literal does reach the shared fact — the rule's own Lua skip is
     // what keeps hardcoded-connection off it.
     const parsed = await parseOne(files[0]);
     const literals = fileProducerFor('string-literals', 'lua')!.process(parsed!) as Array<{ value: string }>;
     expect(literals.some((l) => l.value.startsWith('"postgres:'))).toBe(true);
-    expect(of(await runDrySlice(files), 'dry/structural-similarity')).toEqual([]);
     expect(of(await runDrySlice(files), 'dry/similar-expression')).toEqual([]);
     expect(await runSecuritySlice(files)).toEqual([]);
   });
 
-  it('coverage: on a Lua-only tree the two Lua-reading rules are clean, the TS-only ones not applicable', () => {
+  it('coverage: on a Lua-only tree the three Lua-reading rules are clean, the others not applicable', () => {
     const coverage = deriveCoverage({ rules: dryRules, findings: [], presentFormats: presentFormatsOf(['/p/A.lua']) });
     const state = Object.fromEntries(coverage.map((c) => [c.ruleId, c.state]));
     expect(state['duplicate-string-literal']).toBe('clean');
     expect(state['dry/duplicate']).toBe('clean');
-    expect(state['dry/structural-similarity']).toBe('notApplicable');
+    expect(state['dry/structural-similarity']).toBe('clean');
+    expect(state['dry/similar-expression']).toBe('notApplicable');
     expect(state['duplicate-import']).toBe('notApplicable');
   });
 });

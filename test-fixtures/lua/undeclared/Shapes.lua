@@ -1,6 +1,7 @@
--- Read by rules that do NOT declare lua: two structurally identical 22-line
--- functions (dry/structural-similarity's shape) and a connection-string literal
--- (hardcoded-connection's shape). Neither rule may fire on a .lua file.
+-- Two structurally identical 22-line functions, the second a renamed copy of
+-- the first (dry/structural-similarity reports it), and a connection-string
+-- literal (hardcoded-connection's shape: that rule does not declare lua and
+-- may not fire on a .lua file).
 local function a(t)
     local v0 = t.k0 or "default value 0"
     local v1 = t.k1 or "default value 1"
