@@ -22,7 +22,7 @@ const resolve = (source: string) =>
 const proof = { resolve, analyzedFiles: new Set(['/p/src/parse.ts', '/p/src/run.ts', FILE]) };
 // run.ts's `run` executes the SQL it is handed: the cross-file provenance credits it.
 const credited = new Map<string, any>([['run', { reason: 'wrapper', source: 'cross-file' }]]);
-const keep = (roots: string[]) => [...provenDbActivity(FILE, new Set(roots), bindings as any, credited, new Set(['vitest', 'better-sqlite3']), proof)];
+const keep = (roots: string[]) => [...provenDbActivity(FILE, new Set(roots), { bindings: bindings as any, dbProvenanced: credited }, new Set(['vitest', 'better-sqlite3']), proof)];
 
 describe('provenDbActivity', () => {
   it('drops a root imported from a declared non-database package', () => {

@@ -94,6 +94,7 @@ export function bindingFromFact(b: TsBindingFact): Binding {
     ...(b.source !== undefined ? { source: b.source } : {}),
     ...(b.importKind !== undefined ? { importKind: b.importKind } : {}),
     ...(b.typeText !== undefined ? { typeText: b.typeText } : {}),
+    ...(b.typePath !== undefined ? { typePath: b.typePath } : {}),
     ...(b.value !== undefined ? { value: b.value } : {}),
     ...(b.returnTypeText !== undefined ? { returnTypeText: b.returnTypeText } : {}),
     ...(b.scope !== undefined ? { scope: b.scope } : {}),

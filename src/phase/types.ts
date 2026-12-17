@@ -2117,6 +2117,8 @@ export type TsBindingFact = {
   readonly source?: string;
   readonly importKind?: ImportKind;
   readonly typeText?: string;
+  /** A destructured parameter's member path inside `typeText` (`Binding.typePath`). */
+  readonly typePath?: readonly string[];
   readonly value?: ValueDescriptor;
   /** A function binding's declared return type (`Binding.returnTypeText`). */
   readonly returnTypeText?: string;

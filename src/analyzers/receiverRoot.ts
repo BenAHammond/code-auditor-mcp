@@ -121,6 +121,10 @@ export interface Binding {
   importKind?: ImportKind;
   /** Type-annotation text (variable / parameter / field / function return). */
   typeText?: string;
+  /** For a name destructured from a typed parameter (`{ form }: Props`), the
+   *  member path inside `typeText` that the name holds (`['form']`). The name's
+   *  type is `typeText`'s member at this path, not `typeText` itself. */
+  typePath?: readonly string[];
   /** Initializer / value expression, as a serializable descriptor (variable /
    *  field). Never a live AST node — the binding may outlive its file's tree. */
   value?: ValueDescriptor;
@@ -344,12 +348,17 @@ function collectBindings(
     }
 
     if (node.type === 'required_parameter' || node.type === 'optional_parameter') {
+      const typeText = childTypeAnnotationText(node, adapter, sourceCode);
       const name = parameterName(node, adapter, sourceCode);
       if (name) {
-        out.push({
-          name,
-          binding: { kind: 'parameter', typeText: childTypeAnnotationText(node, adapter, sourceCode), scope },
-        });
+        out.push({ name, binding: { kind: 'parameter', typeText, scope } });
+        continue;
+      }
+      const pattern = adapter.getChildren(node).find((c) => c.type === 'object_pattern');
+      if (pattern && typeText) {
+        for (const { name: member, path } of objectPatternMembers(pattern, adapter, sourceCode, [])) {
+          out.push({ name: member, binding: { kind: 'parameter', typeText, typePath: path, scope } });
+        }
       }
       continue;
     }
@@ -471,6 +480,48 @@ function collectPatternNames(node: ASTNode, adapter: LanguageAdapter, sourceCode
     if ([':', '=', '{', '}', '[', ']', ','].includes(child.type)) continue;
     collectPatternNames(child, adapter, sourceCode, out);
   }
+}
+
+/**
+ * The names an object pattern binds, each with the member path it reads
+ * (`{ form, db: { pool: p } }` → `form` at `['form']`, `p` at `['db', 'pool']`).
+ * A rest element (`...rest`) holds no single member and is skipped.
+ */
+function objectPatternMembers(
+  pattern: ASTNode,
+  adapter: LanguageAdapter,
+  sourceCode: string,
+  prefix: readonly string[],
+): { name: string; path: string[] }[] {
+  const out: { name: string; path: string[] }[] = [];
+  for (const child of adapter.getChildren(pattern)) {
+    if (child.type === 'shorthand_property_identifier_pattern') {
+      const name = adapter.getNodeText(child, sourceCode);
+      if (name) out.push({ name, path: [...prefix, name] });
+    } else if (child.type === 'object_assignment_pattern') {
+      const left = adapter.getChildren(child)[0];
+      const name = left ? adapter.getNodeText(left, sourceCode) : null;
+      if (left?.type === 'shorthand_property_identifier_pattern' && name) out.push({ name, path: [...prefix, name] });
+    } else if (child.type === 'pair_pattern') {
+      const [key, , value] = adapter.getChildren(child).filter((c) => c.type !== 'comment');
+      const keyText = key && (key.type === 'property_identifier' || key.type === 'shorthand_property_identifier') ? adapter.getNodeText(key, sourceCode) : null;
+      if (!keyText || !value) continue;
+      const target = value.type === 'assignment_pattern' ? adapter.getChildren(value)[0] : value;
+      if (target?.type === 'identifier') {
+        const name = adapter.getNodeText(target, sourceCode);
+        if (name) out.push({ name, path: [...prefix, keyText] });
+      } else if (target?.type === 'object_pattern') {
+        out.push(...objectPatternMembers(target, adapter, sourceCode, [...prefix, keyText]));
+      }
+    }
+  }
+  return out;
+}
+
+/** The member path to classify for a binding: its own destructured path, then the receiver's. */
+function bindingMemberPath(binding: Binding, memberPath: readonly string[] | undefined): readonly string[] | undefined {
+  if (!binding.typePath) return memberPath;
+  return [...binding.typePath, ...(memberPath ?? [])];
 }
 
 function parameterName(node: ASTNode, adapter: LanguageAdapter, sourceCode: string): string | null {
@@ -784,7 +835,7 @@ export function classifyRootIdentifier(
       if (binding.value) return classifyValue(binding.value, env, depth);
       return 'unproven';
     case 'parameter':
-      if (binding.typeText) return classifyTypeOrMember(binding.typeText, opts?.memberPath, env, depth);
+      if (binding.typeText) return classifyTypeOrMember(binding.typeText, bindingMemberPath(binding, opts?.memberPath), env, depth);
       return 'unproven';
     case 'function':
     case 'class':
@@ -832,7 +883,7 @@ function declaredTypeDisproves(
   if (opts?.thisField && binding.kind !== 'field') return false;
   const typeText = binding.typeText ?? (binding.value ? declaredReturnTypeOf(binding.value, env) : undefined);
   if (!typeText) return false;
-  return classifyTypeOrMember(typeText, opts?.memberPath, env, depth + 1) === 'not-handle';
+  return classifyTypeOrMember(typeText, bindingMemberPath(binding, opts?.memberPath), env, depth + 1) === 'not-handle';
 }
 
 /**
@@ -1098,9 +1149,18 @@ function classifyTypeText(typeText: string, env: RootResolutionEnv, depth: numbe
     if (binding.kind === 'import') {
       const handles = handleTypesForPackage(binding.source ?? '');
       if (handles?.has(base)) return 'handle';
-      // Imported from a non-manifest package, or a non-handle name from a DB
-      // package (`KVNamespace` from `@cloudflare/workers-types`) — cannot-fire,
-      // never a guessed clean.
+      // A type from a *declared* package the database manifest does not list
+      // (`UseFormReturn` from `react-hook-form`) is disproved the same way a value
+      // import from one is (classifyImportSource, Fix 2): the declaration names an
+      // ordinary library, not a DB client.
+      const pkg = barePackageName(binding.source ?? '');
+      if (!handles && pkg !== null && env.declaredTypePackages?.has(pkg)) {
+        env.importNotHandleReason = `type \`${base}\` resolves to \`${pkg}\`, a declared non-database package`;
+        return 'not-handle';
+      }
+      // Imported from an undeclared non-manifest package, or a non-handle name
+      // from a DB package (`KVNamespace` from `@cloudflare/workers-types`) —
+      // cannot-fire, never a guessed clean.
       return 'unproven';
     }
     if (binding.kind === 'class' || binding.kind === 'type') {
