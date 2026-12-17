@@ -18,10 +18,12 @@
 import { repeatsPerItem, statementIsABatch } from '../analyzers/loopRepetition.js';
 import { dirname } from 'node:path';
 import { fillGoPackageNames } from '../languages/go/goSqlSafety.js';
+import { tsGuardSurface, type TsGuardSurface } from './tsImportedGuards.js';
 import type {
   DataAccessCallCandidate,
   DbCallCandidate,
   FunctionSpanFact,
+  ExportSymbolFact,
   GoPackageBindingFact,
   LoopQueryFact,
   LoopQueryRawCandidate,
@@ -88,6 +90,9 @@ export interface ReceiverResolution {
    *  declared in a sibling file, and a SQL argument built from a sibling file's
    *  constant, are read through them. */
   goPackageFacts: readonly GoPackageBindingFact[];
+  /** TypeScript's export-symbols, when the consumer settles SQL values checked
+   *  by an imported validator (data-access-calls); absent elsewhere. */
+  exportFacts?: readonly ExportSymbolFact[];
   provenance: ReceiverProvenanceFact;
   activityFacts: readonly ReceiverActivityFact[];
   sqlDialect: Dialect | null;
@@ -1152,6 +1157,14 @@ function nextSymbol(fnName: string, method: string, ordinals: Map<string, number
   return ordinal > 1 ? `${base}:${ordinal}` : base;
 }
 
+/** What other files prove about a SQL site's unproven values: the Go
+ *  package surfaces, and TypeScript's imported validators (null without a
+ *  project root to resolve imports from). */
+interface SiblingSurfaces {
+  readonly go: ReadonlyMap<string, GoPackageSurface>;
+  readonly ts: TsGuardSurface | null;
+}
+
 /** Re-fold one candidate into a resolved query, mirroring `buildDatabaseCall`
  *  byte-identically over the pre-extracted provenance-free fields plus the
  *  already-re-folded handle verdict. */
@@ -1161,8 +1174,9 @@ function buildDataAccessCall(
   dbProvenanced: ReadonlyMap<string, ProvenanceEvidence>,
   sqlDialect: Dialect | null,
   learnedWrappers: ReadonlySet<string>,
-  surfaceByDir: ReadonlyMap<string, GoPackageSurface>,
+  siblings: SiblingSurfaces,
 ): ResolvedQuery | null {
+  const surfaceByDir = siblings.go;
   // A call_expression rediscovered via its template argument is dropped in favour
   // of the template (path 2).
   if (cand.skipCallForTemplateArg) return null;
@@ -1222,9 +1236,11 @@ function buildDataAccessCall(
   if (cand.arm4CalleeName && learnedWrappers.has(cand.arm4CalleeName)) {
     security = { parameterized: true, injectionRisk: false, escaped: false };
   }
-  // Go: the only unproven parts are names a sibling file of the package declares
-  // `const` — compile-time values, so nothing a caller chooses reaches the SQL.
-  if (security.injectionRisk && settledBySiblingConstants(cand.file, cand.staticSiblingConstants, surfaceByDir)) {
+  // The only unproven parts are settled by another file: in Go, names a sibling
+  // file of the package proves value-free; in TypeScript, values an imported
+  // validator checks.
+  if (security.injectionRisk && (settledBySiblingConstants(cand.file, cand.staticSiblingConstants, surfaceByDir)
+    || siblings.ts?.settles(cand.file, cand.staticSiblingConstants) === true)) {
     security = { ...security, injectionRisk: false, escaped: false };
   }
   const injectionRisk = security.injectionRisk && verdict?.kind === 'handle';
@@ -1282,6 +1298,7 @@ export function classifyDataAccessCalls(
   const seeds = rehydrateReceiverProvenance(provenance);
   const activityByFile = new Map(activityFacts.map((f) => [f.file, f]));
   const surfaceByDir = goPackageSurfaceByDir(resolution.goPackageFacts ?? []);
+  const tsGuards = projectRoot ? tsGuardSurface(resolution.exportFacts ?? [], projectRoot, resolution.scoped) : null;
   const resolver = makeSpecifierResolver(withinFacts, projectRoot, tsconfig, resolution.scoped);
   const heritageResolver = makeHeritageResolver(projectRoot, declaredTypePackages) ?? undefined;
 
@@ -1341,7 +1358,7 @@ export function classifyDataAccessCalls(
 
     // 3. Build — `buildDatabaseCall` over the deduped set.
     for (const { cand, verdict } of unique) {
-      const built = buildDataAccessCall(cand, verdict, dbProvenanced, sqlDialect, learnedWrappers, surfaceByDir);
+      const built = buildDataAccessCall(cand, verdict, dbProvenanced, sqlDialect, learnedWrappers, { go: surfaceByDir, ts: tsGuards });
       if (built) out.push(built);
     }
   }

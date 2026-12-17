@@ -1108,16 +1108,21 @@ export const CORPUS_PRODUCERS = {
   'data-access-calls': {
     id: 'data-access-calls',
     produces: 'data-access-calls',
-    needs: ['data-access-calls-candidates', 'within-file-provenance', 'receiver-provenance', 'receiver-activity', 'go-package-bindings'],
+    needs: ['data-access-calls-candidates', 'within-file-provenance', 'receiver-provenance', 'receiver-activity', 'go-package-bindings', 'export-symbols'],
     // receiver-activity carries TypeScript's receiver bindings (`this.db`
     // heritage, TS binding scopes). Go binds receivers in receiver-provenance;
     // its half here is go-package-bindings, which settles a SQL argument built
-    // from a constant declared in a sibling file of the package.
-    languageInputs: { typescript: ['receiver-activity'], go: ['go-package-bindings'] },
+    // from a constant declared in a sibling file of the package. TypeScript's
+    // export-symbols settles a value checked by a validator another module
+    // exports (src/phase/tsImportedGuards.ts).
+    languageInputs: { typescript: ['receiver-activity', 'export-symbols'], go: ['go-package-bindings'] },
     process(facts, ctx): ResolvedQuery[] {
-      return classifyDataAccessCalls(facts['data-access-calls-candidates'], receiverResolution(facts, ctx));
+      return classifyDataAccessCalls(facts['data-access-calls-candidates'], {
+        ...receiverResolution(facts, ctx),
+        exportFacts: facts['export-symbols'],
+      });
     },
-  } satisfies CorpusProcessor<'data-access-calls', readonly ['data-access-calls-candidates', 'within-file-provenance', 'receiver-provenance', 'receiver-activity', 'go-package-bindings']>,
+  } satisfies CorpusProcessor<'data-access-calls', readonly ['data-access-calls-candidates', 'within-file-provenance', 'receiver-provenance', 'receiver-activity', 'go-package-bindings', 'export-symbols']>,
   // Spec 70 Item 4 (step 3) — the fourth of the four receiver consumers. The
   // legacy `loop-queries` producer ran `collectLoopQueryCandidates` (discovery +
   // provenance-free discriminators + strict-handle filter + loop dedup + symbol)

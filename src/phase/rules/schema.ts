@@ -39,6 +39,7 @@
 
 import { declareNeeds } from '../languageCoverage.js';
 import { goPackageSurfaceByDir, settledBySiblingConstants } from '../goPackageBindings.js';
+import { tsGuardSurface } from '../tsImportedGuards.js';
 import type {
   RuleDefinition,
   Finding,
@@ -330,7 +331,8 @@ export const schemaRules: readonly RuleDefinition<
  * of the pre-computed anchor/enclosingFn/symbol, and parity holds by construction.
  */
 const DYNAMIC_SQL_NEEDS = declareNeeds({
-  typescript: { reads: ['dynamic-sql'] },
+  // export-symbols settles a value an imported validator checks.
+  typescript: { reads: ['dynamic-sql', 'export-symbols'] },
   // go-package-bindings settles SQL built from a sibling file's constant.
   go: { reads: ['dynamic-sql', 'go-package-bindings'] },
   lua: { unsupported: true },
@@ -348,8 +350,11 @@ const dynamicSqlConstruction: RuleDefinition<DynamicSqlNeeds> = {
   samples: META['dynamic-sql-construction'].samples,
   analyze(ctx): Finding[] {
     const surfaceByDir = goPackageSurfaceByDir(ctx.facts['go-package-bindings']);
+    const tsGuards = tsGuardSurface(ctx.facts['export-symbols'], ctx.projectRoot, ctx.scoped);
+    const settled = (file: string, names: readonly string[]) =>
+      settledBySiblingConstants(file, names, surfaceByDir) || tsGuards.settles(file, names);
     return ctx.facts['dynamic-sql']
-      .filter((c) => !settledBySiblingConstants(c.file, c.siblingConstants ?? [], surfaceByDir))
+      .filter((c) => !settled(c.file, c.siblingConstants ?? []))
       .map((c) => ({
         ruleId: 'dynamic-sql-construction',
         severity: 'critical',

@@ -18,9 +18,11 @@
 import type { Node as TreeSitterNode } from 'web-tree-sitter';
 import { admitsOnlyIdentifierText } from '../identifierPattern.js';
 
-/** A function of the file: its parameter names (null for a pattern) and body. */
-interface FileFunction {
+/** A function of the file: its parameter names (null for a pattern), the
+ *  name of its rest parameter if its last one is `...name`, and its body. */
+export interface FileFunction {
   readonly params: ReadonlyArray<string | null>;
+  readonly rest: string | null;
   readonly body: TreeSitterNode;
 }
 
@@ -80,9 +82,16 @@ export function fileFunction(anyNode: TreeSitterNode, name: string): FileFunctio
       const pattern = p.type === 'identifier' ? p : p.childForFieldName('pattern');
       return pattern?.type === 'identifier' ? pattern.text : null;
     });
-    return { params, body };
+    return { params, rest: restName(list.at(-1)), body };
   }
   return null;
+}
+
+/** `...name` (JS `rest_pattern`, or TS's parameter wrapping one): `name`. */
+function restName(p: TreeSitterNode | undefined): string | null {
+  const pattern = p?.type === 'rest_pattern' ? p : p?.childForFieldName('pattern');
+  const id = pattern?.type === 'rest_pattern' ? pattern.namedChildren.find((c) => c.type === 'identifier') : null;
+  return id?.text ?? null;
 }
 
 /** The regex literal `n` is, or a top-level `const` holding one. */
@@ -160,6 +169,24 @@ function rejectsUnlessIdentifier(term: TreeSitterNode, path: string): boolean {
   return isAllowlist(x, path);
 }
 
+/** The statements of a block, or the one statement that stands for it. */
+function statementsOf(n: TreeSitterNode | null): TreeSitterNode[] {
+  if (!n) return [];
+  return n.type === 'statement_block' ? n.namedChildren.filter((c) => c.type !== 'comment') : [n];
+}
+
+/** `for (const v of list) if (<rejects v>) throw …`: every element of `list`
+ *  is checked. The loop body must be that one `if`, so no element is skipped
+ *  (`continue`) or stops the loop early (`break`). */
+function throwsUnlessEachIdentifier(statement: TreeSitterNode, list: string): boolean {
+  if (statement.type !== 'for_in_statement' || statement.childForFieldName('operator')?.text !== 'of') return false;
+  const right = statement.childForFieldName('right');
+  const left = statement.childForFieldName('left');
+  if (!right || unparen(right).type !== 'identifier' || unparen(right).text !== list || left?.type !== 'identifier') return false;
+  const body = statementsOf(statement.childForFieldName('body'));
+  return body.length === 1 && throwsUnlessIdentifier(body[0], left.text);
+}
+
 /** Does an `if` throw whenever `path` is not identifier text? */
 function throwsUnlessIdentifier(statement: TreeSitterNode, path: string): boolean {
   if (statement.type !== 'if_statement' || statement.childForFieldName('alternative')) return false;
@@ -190,12 +217,14 @@ function mayReturn(n: TreeSitterNode): boolean {
  * @returns True when the function is a validator of that value.
  */
 export function validatesArgument(fn: FileFunction, index: number, rest = ''): boolean {
-  const param = fn.params[index];
+  // An argument at or past the rest parameter is one element of its array.
+  const spread = fn.rest !== null && index >= fn.params.length - 1 && rest === '' ? fn.rest : null;
+  const param = spread ?? fn.params[index];
   if (!param || fn.body.type !== 'statement_block') return false;
   if (assigns(fn.body, param)) return false;
   for (const statement of fn.body.namedChildren) {
     if (statement.type === 'comment') continue;
-    if (throwsUnlessIdentifier(statement, `${param}${rest}`)) return true;
+    if (spread ? throwsUnlessEachIdentifier(statement, spread) : throwsUnlessIdentifier(statement, `${param}${rest}`)) return true;
     if (mayReturn(statement)) return false;
   }
   return false;
@@ -255,4 +284,109 @@ export function memberCheckedByValidator(member: TreeSitterNode): boolean {
     if (block.startIndex === scope.startIndex && block.type === scope.type) break;
   }
   return false;
+}
+
+/** Where an imported name comes from: the module specifier and the name that
+ *  module exports (`default` for a default import, `*` for a namespace). */
+export interface ImportedName {
+  readonly specifier: string;
+  readonly name: string;
+}
+
+/**
+ * The value import that binds `localName` in the file: `import { a as b }
+ * from './x'` binds `b` to ('./x', 'a'); `import d from './x'` binds `d` to
+ * ('./x', 'default'); `import * as ns from './x'` binds `ns` to ('./x', '*').
+ * Type-only imports bind no value.
+ *
+ * @param anyNode Any node of the file.
+ * @param localName The name used in the file.
+ * @returns The import, or null when no value import binds the name.
+ */
+export function importedName(anyNode: TreeSitterNode, localName: string): ImportedName | null {
+  for (const statement of rootOf(anyNode).namedChildren) {
+    if (statement.type !== 'import_statement' || /^import\s+type\b/.test(statement.text)) continue;
+    const source = statement.childForFieldName('source');
+    const specifier = source?.namedChildren.find((c) => c.type === 'string_fragment')?.text;
+    const clause = statement.namedChildren.find((c) => c.type === 'import_clause');
+    if (!specifier || !clause) continue;
+    for (const part of clause.namedChildren) {
+      if (part.type === 'identifier' && part.text === localName) return { specifier, name: 'default' };
+      if (part.type === 'namespace_import' && part.namedChildren.some((c) => c.type === 'identifier' && c.text === localName)) {
+        return { specifier, name: '*' };
+      }
+      if (part.type !== 'named_imports') continue;
+      for (const spec of part.namedChildren) {
+        if (spec.type !== 'import_specifier' || /^type\s/.test(spec.text)) continue;
+        const name = spec.childForFieldName('name')?.text;
+        const alias = spec.childForFieldName('alias')?.text;
+        if ((alias ?? name) === localName && name) return { specifier, name };
+      }
+    }
+  }
+  return null;
+}
+
+/**
+ * The import a callee names: `f` bound by an import, or `ns.f` on a
+ * namespace import (which names that module's export `f`).
+ *
+ * @param fn The callee of a call.
+ * @returns The import, or null for anything else (a function of the file, a
+ *   method of an object, a global).
+ */
+export function importedCallee(fn: TreeSitterNode): ImportedName | null {
+  if (fn.type === 'identifier') {
+    const from = importedName(fn, fn.text);
+    return from && from.name !== '*' ? from : null;
+  }
+  if (fn.type !== 'member_expression') return null;
+  const object = fn.childForFieldName('object');
+  const property = fn.childForFieldName('property');
+  if (object?.type !== 'identifier' || property?.type !== 'property_identifier') return null;
+  const ns = importedName(fn, object.text);
+  return ns?.name === '*' ? { specifier: ns.specifier, name: property.text } : null;
+}
+
+/**
+ * The argument positions an exported function of the file checks: those at
+ * which {@link validatesArgument} holds. A rest parameter's position stands
+ * for every argument from it on.
+ *
+ * @param anyNode Any node of the file.
+ * @param name The exported function's local name.
+ * @returns The positions, ascending; empty when it checks none or is not a function of the file.
+ */
+export function validatedPositions(anyNode: TreeSitterNode, name: string): number[] {
+  const fn = fileFunction(anyNode, name);
+  if (!fn) return [];
+  return fn.params.map((_, i) => i).filter((i) => validatesArgument(fn, i));
+}
+
+const PREFIX = 'tsguard:';
+
+/** One imported call that may check the value: the module specifier, the
+ *  name that module exports, and the argument position the value is at. */
+export type ImportedGuardCall = readonly [specifier: string, exportName: string, position: number];
+
+/**
+ * The token for a value checked only by imported calls: settled when any one
+ * of them is a validator of its position.
+ *
+ * @param calls - The imported calls made on the value before its use.
+ * @returns The token, carried in a candidate's `siblingConstants` and
+ *   settled in src/phase/tsImportedGuards.ts.
+ */
+export function tsGuardToken(calls: readonly ImportedGuardCall[]): string {
+  return PREFIX + JSON.stringify(calls);
+}
+
+/** True for a token made by {@link tsGuardToken}. */
+export function isTsGuardToken(name: string): boolean {
+  return name.startsWith(PREFIX);
+}
+
+/** The calls a {@link tsGuardToken} names. */
+export function parseTsGuardToken(name: string): ImportedGuardCall[] {
+  return JSON.parse(name.slice(PREFIX.length)) as ImportedGuardCall[];
 }

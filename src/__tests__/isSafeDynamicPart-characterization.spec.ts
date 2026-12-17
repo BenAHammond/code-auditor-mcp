@@ -272,6 +272,50 @@ export function drop(stage: string) {
   });
 });
 
+describe('a guard is judged by its body, never its name', () => {
+  it('a rest parameter checked per element by a validator of the file', async () => {
+    const code = `${HANDLE}function assertTable(...names: string[]): void {
+  for (const n of names) if (!/^[a-z_]+$/.test(n)) throw new Error(n);
+}
+export function drop(stage: string) {
+  assertTable(stage);
+  return connection.execute('DROP STAGE ' + stage);
+}
+`;
+    expect(await inj(code)).toBe(0);
+  });
+
+  it('a function of the file named like a guard that checks nothing', async () => {
+    const code = `${HANDLE}function ensureTable(t: string): boolean { return t.length > 0; }
+export function drop(stage: string) {
+  ensureTable(stage);
+  return connection.execute('DROP STAGE ' + stage);
+}
+`;
+    expect(await inj(code)).toBeGreaterThanOrEqual(1);
+  });
+
+  it('a guard-named method on an object that is not a module import', async () => {
+    const code = `${HANDLE}const Validators = { assertTable(t: string) { return t; } };
+export function drop(stage: string) {
+  Validators.assertTable(stage);
+  return connection.execute('DROP STAGE ' + stage);
+}
+`;
+    expect(await inj(code)).toBeGreaterThanOrEqual(1);
+  });
+
+  it('an imported guard whose module is not in the run', async () => {
+    const code = `${HANDLE}import { assertTable } from './not-in-this-run';
+export function drop(stage: string) {
+  assertTable(stage);
+  return connection.execute('DROP STAGE ' + stage);
+}
+`;
+    expect(await inj(code)).toBeGreaterThanOrEqual(1);
+  });
+});
+
 describe('checks that do not settle a value', () => {
   it('a pattern that admits any text', async () => {
     const code = `${HANDLE}export function drop(stage: string) {

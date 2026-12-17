@@ -476,6 +476,11 @@ export type ExportSymbolFact = {
   /** The re-export source (`export … from '…'`); absent for a local export. */
   source?: string;
   isDefault: boolean;
+  /** For a function the file declares and exports under its own name: the
+   *  argument positions it throws for unless they are identifier text
+   *  (`validatedPositions`). A SQL site in another file that passes a value
+   *  through it before use is settled by this. Absent when there are none. */
+  validates?: number[];
 };
 
 /**

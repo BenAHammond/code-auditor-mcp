@@ -48,6 +48,7 @@ import type {
   ResolvedQuery,
   LoopQueryFact,
   DynamicSqlFact,
+  ExportSymbolFact,
   GoPackageBindingFact,
   SchemaUsageFact,
   SchemaDeclaration,
@@ -480,16 +481,19 @@ export async function buildDynamicSql(files: readonly InputFile[]): Promise<Dyna
  * @param thresholds - The dynamic-sql rule thresholds (defaults to `{}`).
  * @param goPackageBindings - Go package-scope declarations, which settle SQL
  *   built from a sibling file's constant (defaults to none).
+ * @param exportSymbols - TypeScript exports, which settle a value an imported
+ *   validator checks (defaults to none).
  * @returns The dynamic-sql-construction rule's findings over the fact.
  */
 export async function analyzeDynamicSql(
   facts: DynamicSqlFact[],
   thresholds: ThresholdValues = {},
   goPackageBindings: GoPackageBindingFact[] = [],
+  exportSymbols: ExportSymbolFact[] = [],
 ): Promise<Finding[]> {
   return analyzeWithRules(
     dynamicSqlRules,
-    { 'dynamic-sql': facts, 'go-package-bindings': goPackageBindings },
+    { 'dynamic-sql': facts, 'go-package-bindings': goPackageBindings, 'export-symbols': exportSymbols },
     ['typescript', 'tsx', 'javascript', 'go'],
     thresholds,
   );
@@ -504,11 +508,12 @@ export async function analyzeDynamicSql(
  * @returns The dynamic-sql-construction rule's findings.
  */
 export async function runDynamicSqlSlice(files: readonly InputFile[], thresholds?: ThresholdValues): Promise<Finding[]> {
-  const [facts, goBindings] = await Promise.all([
+  const [facts, goBindings, exportSymbols] = await Promise.all([
     buildDynamicSql(files),
     buildFileFact(files, 'go-package-bindings'),
+    buildFileFact(files, 'export-symbols'),
   ]);
-  return analyzeDynamicSql(facts, thresholds, goBindings);
+  return analyzeDynamicSql(facts, thresholds, goBindings, exportSymbols);
 }
 
 // ── schema slice (the "repeat" for a corpus-consuming fact kind) ────────────

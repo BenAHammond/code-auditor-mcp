@@ -13,18 +13,26 @@
 
 import type { AstFile, ExportSymbolFact } from './types.js';
 import { collectExports } from '../analyzers/receiverResolution.js';
+import { validatedPositions } from '../languages/typescript/tsValidators.js';
+import { getRawNode } from '../languages/tree-sitter/rawNode.js';
 
 /**
  * One file's exported symbols as `ExportSymbolFact[]`.
  *
  * @param file - The parsed file whose exports are projected.
- * @returns The file's full export set (named, default, and star re-exports).
+ * @returns The file's full export set (named, default, and star re-exports),
+ *   each function export carrying the argument positions it validates.
  */
 export function extractExportSymbols(file: AstFile): ExportSymbolFact[] {
-  return collectExports(file.ast, file.adapter, file.source).map((ex) => ({
-    file: file.file,
-    name: ex.name,
-    source: ex.source,
-    isDefault: ex.isDefault,
-  }));
+  const root = getRawNode(file.ast.root);
+  return collectExports(file.ast, file.adapter, file.source).map((ex) => {
+    const validates = ex.source || ex.isDefault ? [] : validatedPositions(root, ex.name);
+    return {
+      file: file.file,
+      name: ex.name,
+      source: ex.source,
+      isDefault: ex.isDefault,
+      ...(validates.length > 0 ? { validates } : {}),
+    };
+  });
 }

@@ -16,7 +16,10 @@
 
 import type { Node as TreeSitterNode } from 'web-tree-sitter';
 import { constOfLoopSource, contentWrites, fieldReadOperand, objectValuesSafe } from './tsLiteralTables.js';
-import { fileFunction, memberCheckedByValidator, validatesArgument } from './tsValidators.js';
+import {
+  fileFunction, importedCallee, memberCheckedByValidator, tsGuardToken, validatesArgument,
+  type ImportedGuardCall,
+} from './tsValidators.js';
 import { parseWithRecovery } from '../tree-sitter/parser.js';
 import { toASTNode, toSourceLocation } from '../tree-sitter/converter.js';
 import { getRawNode } from '../tree-sitter/rawNode.js';
@@ -1724,6 +1727,11 @@ class TsDynamicStringConstruction extends TsScopeStatic {
 }
 
 class TsConstantResolution extends TsDynamicStringConstruction {
+  /** While {@link TsSafetyAnalysis.siblingConstantDependencies} runs: the
+   *  tokens of the imported guards a value was taken to pass (see
+   *  `findGuardLine`). Null otherwise, when no imported guard counts. */
+  protected importedGuards: string[] | null = null;
+
   /**
    * Resolves a local const/let/var declaration for an identifier node.
    * Searches within the enclosing function scope for the declaration site.
@@ -1942,41 +1950,46 @@ class TsConstantResolution extends TsDynamicStringConstruction {
       : '';
   }
 
-  /** Walk `scopeRoot` for the first guard call (assert/validate/check/ensure/
-   *  guard-prefixed) whose first argument satisfies `firstArgMatches` and which
-   *  precedes the use at `idRaw`; return that call's start line, or -1 when no
-   *  such guard exists.  Early-exits on the first match so `guardLine` is the
-   *  FIRST guard's line — the reassignment check in `isGuardValidatedLocal`
-   *  depends on that, not the last. */
+  /** Walk `scopeRoot` for the first call, before the use at `idRaw`, that
+   *  checks its first argument (which `firstArgMatches` accepts) is
+   *  identifier text, and return that call's line, or -1. A function the file
+   *  declares is read (`validatesArgument`); its name plays no part. An
+   *  imported one cannot be read here: it counts only while
+   *  `importedGuards` collects, which records the imported calls made on the
+   *  value as one token for stage 3 to settle against the exporting module
+   *  (src/phase/tsImportedGuards.ts). Returns the FIRST guard's line — the
+   *  reassignment check in `isGuardValidatedLocal` depends on that. */
   protected findGuardLine(
     scopeRoot: ASTNode,
     idRaw: TreeSitterNode,
     firstArgMatches: (first: TreeSitterNode) => boolean,
   ): number {
     let guardLine = -1;
+    let importedLine = -1;
+    const imported: ImportedGuardCall[] = [];
     this.walk(scopeRoot, (node) => {
       if (guardLine !== -1) return;
       const raw = getRawNode(node);
-      if (raw.type !== 'call_expression') return;
+      if (raw.type !== 'call_expression' || raw.startIndex >= idRaw.startIndex) return;
       const fn = (raw as any).childForFieldName?.('function') as TreeSitterNode | null;
-      if (!fn) return;
-      let calleeName: string | null = null;
-      if (fn.type === 'identifier') calleeName = fn.text;
-      else if (fn.type === 'member_expression') {
-        calleeName = (fn as any).childForFieldName?.('property')?.text ?? null;
-      }
-      if (!calleeName || !/^(assert|validate|check|ensure|guard)([A-Z_]|$)/i.test(calleeName)) return;
       const argsNode = (raw as any).childForFieldName?.('arguments') as TreeSitterNode | null;
       const first = argsNode?.namedChildren[0] ?? null;
-      if (!first) return;
-      if (raw.startIndex >= idRaw.startIndex) return;
-      // A guard this file declares is read, not trusted by its name; only an
-      // imported one, whose body is out of sight, is taken at its word.
+      if (!fn || !first || !firstArgMatches(first)) return;
+      const line = node.location.start.line;
       const local = fn.type === 'identifier' ? fileFunction(raw, fn.text) : null;
-      if (local && !validatesArgument(local, 0)) return;
-      if (firstArgMatches(first)) guardLine = node.location.start.line;
+      if (local) {
+        if (validatesArgument(local, 0)) guardLine = line;
+        return;
+      }
+      const from = importedCallee(fn);
+      if (from && this.importedGuards) {
+        imported.push([from.specifier, from.name, 0]);
+        if (importedLine === -1) importedLine = line;
+      }
     });
-    return guardLine;
+    if (guardLine !== -1) return guardLine;
+    if (importedLine !== -1) this.importedGuards!.push(tsGuardToken(imported));
+    return importedLine;
   }
 
   /** Find the first `if (!/regex/.test(x)) throw` (or the `=== false` /
@@ -2221,6 +2234,7 @@ interface ScopeContext {
 }
 
 class TsSafetyAnalysis extends TsConstantResolution {
+
   /** Public entry point (LanguageAdapter.isSafeInterpolation). */
   isSafeInterpolation(node: ASTNode, ast: AST, sourceCode: string): boolean {
     return this.isSafeExpression(node, {
@@ -2710,4 +2724,26 @@ function tsWrittenNames(node: TreeSitterNode): Set<string> {
 /**
  * Tree sitter type script adapter.
  */
-export class TreeSitterTypeScriptAdapter extends TsSafetyAnalysis implements LanguageAdapter {}
+export class TreeSitterTypeScriptAdapter extends TsSafetyAnalysis implements LanguageAdapter {
+  /**
+   * The tokens under which an unproven interpolation is safe: it is when the
+   * imported guards it passes before use are validators of it (settled in
+   * src/phase/tsImportedGuards.ts). Null when it is unsafe whatever they do.
+   *
+   * @param node - The unproven interpolated expression.
+   * @param ast - The file's syntax tree.
+   * @param sourceCode - The file's text.
+   * @returns The tokens, sorted, or null.
+   */
+  siblingConstantDependencies(node: ASTNode, ast: AST, sourceCode: string): readonly string[] | null {
+    const tokens: string[] = [];
+    this.importedGuards = tokens;
+    let safe: boolean;
+    try {
+      safe = this.isSafeInterpolation(node, ast, sourceCode);
+    } finally {
+      this.importedGuards = null;
+    }
+    return safe && tokens.length > 0 ? [...new Set(tokens)].sort() : null;
+  }
+}

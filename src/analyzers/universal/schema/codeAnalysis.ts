@@ -1053,7 +1053,38 @@ function collectInjectionMatch(ctx: InjectionCheckContext, match: RegExpExecArra
     return null;
   }
 
-  return dynamicSqlCandidate(ctx, node, location);
+  // Safe given other files (an imported validator): the rule settles it.
+  const candidate = dynamicSqlCandidate(ctx, node, location);
+  const siblingConstants = callNode ? unsafePartsDependencies(callNode, ast, adapter, sourceCode) : [];
+  return siblingConstants.length > 0 ? { ...candidate, siblingConstants } : candidate;
+}
+
+/**
+ * The names under which a dynamic query argument's unproven parts are safe,
+ * as the adapter's `siblingConstantDependencies` reports them, or `[]` when
+ * some part is unsafe whatever other files hold.
+ *
+ * @param callNode The query call.
+ * @param ast The parsed file AST.
+ * @param adapter The language adapter.
+ * @param sourceCode The raw source text.
+ * @returns The names, sorted, or `[]`.
+ */
+function unsafePartsDependencies(
+  callNode: ASTNode,
+  ast: AST,
+  adapter: LanguageAdapter,
+  sourceCode: string,
+): readonly string[] {
+  if (!adapter.siblingConstantDependencies || !adapter.getDynamicParts || !adapter.isSafeInterpolation) return [];
+  const names = new Set<string>();
+  for (const part of adapter.getDynamicParts(callNode, sourceCode)) {
+    if (!part.node || adapter.isSafeInterpolation(part.node, ast, sourceCode)) continue;
+    const deps = adapter.siblingConstantDependencies(part.node, ast, sourceCode);
+    if (!deps) return [];
+    for (const d of deps) names.add(d);
+  }
+  return [...names].sort();
 }
 
 /** A dynamic-SQL candidate at `location`, labelled by its enclosing function
