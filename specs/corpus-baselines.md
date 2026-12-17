@@ -3213,3 +3213,16 @@ recall-protocol from clean clones), against the round-7 run at `551640a` (the
   Evaluation repo: 4660 → 4721 (`go::file-documentation` 0 → 61). 96 Go
   packages, 63 without a package comment, 2 of those entirely generated: 61
   expected, 61 reported, no difference in either direction.
+- **`b81b477` (Go class-size counts a type's methods across its package)**:
+  openstatus 3798 → 3799 (`solid/class-size` 2 → 3), every other corpus
+  identical. The new finding is `apps/checker/handlers/handler.go:9` `Handler`,
+  aggregate complexity 263 across 7 files: 10 methods (grep of
+  `func (h *Handler)` over the package's non-test files: 10 in 6 files, plus the
+  declaring file). The old count saw none of them, since `handler.go` declares
+  only the struct. Its method count (10) is under the limit, so complexity is
+  the only threshold it crosses.
+
+  Evaluation repo: `go::solid/class-size` 18 → 30. 6 newly reported types and 6
+  existing ones re-counted (e.g. 41 → 242 methods across 39 files). Every
+  reported count was checked against a grep of the type's receivers over its
+  package's non-test files: 13 types, all exact.
