@@ -28,6 +28,13 @@ import { seedDryPairs, resolveBlockConfig, dryRules, type DryPairSeed } from '..
 import { CORPUS_PRODUCERS } from '../phase/producers.js';
 import type { Finding } from '../phase/types.js';
 
+/** The opening line of the TypeScript clone. */
+const TS_BETA_OPEN = 'function beta() {';
+/** The opening line of the Go clone. */
+const GO_BETA_OPEN = 'func beta() int {';
+/** The Go clone's package clause. */
+const GO_PACKAGE = 'package drift';
+
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /** alpha is constant across runs; beta drifts. Both stay function_declaration,
@@ -36,11 +43,11 @@ const ALPHA = ['function alpha() {', '  return 1;', '}'].join('\n');
 
 const RUNS = [
   // Run 1 — beta is an exact duplicate of alpha → `dry/duplicate`, similarity 1.0.
-  ALPHA + '\n' + ['function beta() {', '  return 1;', '}'].join('\n'),
+  ALPHA + '\n' + [TS_BETA_OPEN, '  return 1;', '}'].join('\n'),
   // Run 2 — beta's body adds a `+` operator and a second literal.
-  ALPHA + '\n' + ['function beta() {', '  return 1 + 2;', '}'].join('\n'),
+  ALPHA + '\n' + [TS_BETA_OPEN, '  return 1 + 2;', '}'].join('\n'),
   // Run 3 — beta's body swaps the expression for a `const` + call + return.
-  ALPHA + '\n' + ['function beta() {', '  const result = work();', '  return result;', '}'].join('\n'),
+  ALPHA + '\n' + [TS_BETA_OPEN, '  const result = work();', '  return result;', '}'].join('\n'),
 ];
 
 const ROOT = '/tmp/code-auditor-drift-test';
@@ -72,9 +79,9 @@ async function seedFor(source: string, path = 'drift.ts'): Promise<DryPairSeed[]
 /** The same drift in Go: beta starts as alpha's copy and grows away from it. */
 const GO_ALPHA = ['func alpha() int {', '\treturn 1', '}'].join('\n');
 const GO_RUNS = [
-  ['package drift', GO_ALPHA, ['func beta() int {', '\treturn 1', '}'].join('\n')].join('\n\n'),
-  ['package drift', GO_ALPHA, ['func beta() int {', '\treturn 1 + 2', '}'].join('\n')].join('\n\n'),
-  ['package drift', GO_ALPHA, ['func beta() int {', '\tresult := work()', '\treturn result', '}'].join('\n')].join('\n\n'),
+  [GO_PACKAGE, GO_ALPHA, [GO_BETA_OPEN, '\treturn 1', '}'].join('\n')].join('\n\n'),
+  [GO_PACKAGE, GO_ALPHA, [GO_BETA_OPEN, '\treturn 1 + 2', '}'].join('\n')].join('\n\n'),
+  [GO_PACKAGE, GO_ALPHA, [GO_BETA_OPEN, '\tresult := work()', '\treturn result', '}'].join('\n')].join('\n\n'),
 ];
 
 describe('Spec 70 dry-pair persist (seed → persist → producer → diverging-clone)', () => {

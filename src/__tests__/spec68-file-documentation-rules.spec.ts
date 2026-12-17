@@ -17,6 +17,13 @@ import { runFileHeadersSlice } from '../phase/runner.js';
 import { fileDocumentationRules } from '../phase/rules/fileDocumentation.js';
 import type { Finding } from '../phase/types.js';
 
+/** A one-line module with no leading comment. */
+const BARE_EXPORT = 'export const x = 1;\n';
+/** A Go file of package store with one undocumented function. */
+const STORE_FUNC_A = 'package store\n\nfunc A() {}\n';
+/** A Go file that is only package store's clause. */
+const STORE_PACKAGE_ONLY = 'package store\n';
+
 beforeAll(async () => {
   initializeLanguages();
   await initParsers();
@@ -45,7 +52,7 @@ describe('Spec 68 file-documentation rule (live phase slice)', () => {
   });
 
   it('a file with no leading comment fires', async () => {
-    const fs = await run('export const x = 1;\n');
+    const fs = await run(BARE_EXPORT);
     const rule = of(fs, 'file-documentation');
     expect(rule.length).toBeGreaterThan(0);
     for (const f of rule) {
@@ -67,12 +74,12 @@ describe('Spec 68 file-documentation rule (live phase slice)', () => {
   it('headerSkipGlobs skips an index file before the header check', async () => {
     // `**/index.{ts,tsx,js}` is in the default headerSkipGlobs; a headerless
     // index file must fire nothing.
-    const fs = await run('export const x = 1;\n', 'src/index.ts');
+    const fs = await run(BARE_EXPORT, 'src/index.ts');
     expect(of(fs, 'file-documentation')).toHaveLength(0);
   });
 
   it('the fileHeaders gate is OFF by default for TypeScript', async () => {
-    const fs = await runFileHeadersSlice([{ path: 'parity.ts', content: 'export const x = 1;\n' }], {
+    const fs = await runFileHeadersSlice([{ path: 'parity.ts', content: BARE_EXPORT }], {
       exemptPatterns: [],
     });
     expect(of(fs, 'file-documentation')).toHaveLength(0);
@@ -99,13 +106,13 @@ describe('file-documentation in Go is judged per package', () => {
   it('treats one package comment as documenting every file of the package', async () => {
     const found = await go({
       '/r/store/doc.go': '// Package store persists widgets.\npackage store\n',
-      '/r/store/a.go': 'package store\n\nfunc A() {}\n',
+      '/r/store/a.go': STORE_FUNC_A,
     });
     expect(found).toEqual([]);
   });
 
   it('ignores _test.go files when choosing and judging', async () => {
-    const found = await go({ '/r/store/a_test.go': 'package store\n' });
+    const found = await go({ '/r/store/a_test.go': STORE_PACKAGE_ONLY });
     expect(found).toEqual([]);
   });
 });
@@ -120,8 +127,8 @@ describe('file-documentation defaults per language (fileHeaders unset)', () => {
   it('undocumented package: a Go package with no package comment is reported once, at its first non-test file', async () => {
     const found = await audit({
       '/r/store/b.go': 'package store\n\nfunc B() {}\n',
-      '/r/store/a.go': 'package store\n\nfunc A() {}\n',
-      '/r/store/a_test.go': 'package store\n',
+      '/r/store/a.go': STORE_FUNC_A,
+      '/r/store/a_test.go': STORE_PACKAGE_ONLY,
     });
     expect(found.map((f) => f.file)).toEqual(['/r/store/a.go']);
   });
@@ -129,20 +136,20 @@ describe('file-documentation defaults per language (fileHeaders unset)', () => {
   it('documented package: one `// Package name` comment documents every file', async () => {
     const found = await audit({
       '/r/store/doc.go': '// Package store persists widgets.\npackage store\n',
-      '/r/store/a.go': 'package store\n\nfunc A() {}\n',
+      '/r/store/a.go': STORE_FUNC_A,
     });
     expect(found).toEqual([]);
   });
 
   it('TypeScript unchanged: a .ts file with no @fileoverview header is not reported', async () => {
-    expect(await audit({ '/r/src/util.ts': 'export const x = 1;\n' })).toEqual([]);
+    expect(await audit({ '/r/src/util.ts': BARE_EXPORT })).toEqual([]);
   });
 
   it('an explicit fileHeaders: false switches Go off too', async () => {
-    expect(await audit({ '/r/store/a.go': 'package store\n' }, { fileHeaders: false })).toEqual([]);
+    expect(await audit({ '/r/store/a.go': STORE_PACKAGE_ONLY }, { fileHeaders: false })).toEqual([]);
   });
 
   it('an explicit fileHeaders: true switches TypeScript on', async () => {
-    expect((await audit({ '/r/src/util.ts': 'export const x = 1;\n' }, { fileHeaders: true })).length).toBe(1);
+    expect((await audit({ '/r/src/util.ts': BARE_EXPORT }, { fileHeaders: true })).length).toBe(1);
   });
 });

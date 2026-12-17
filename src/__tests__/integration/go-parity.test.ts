@@ -289,20 +289,23 @@ describe('Go parity: every Go-reading rule reports its Go fixture', () => {
   // rule judged clean; a line that is deliberately not a site says
   // `no-candidate:` and must have none.
   const judged = (m: Marker) => candidates.filter((c) => c.ruleId === m.rule && path.relative(proj, c.file) === m.file && c.line === m.line);
-  it.each(MARKERS.filter((m) => !m.want && m.rule === 'sql-injection-risk').map((m) => [`${m.file}:${m.line}`, m.rule, m] as const))(
+  /** A marker's test label (`file:line`, the rule and the marker), for it.each. */
+  const asCase = (m: Marker) => [`${m.file}:${m.line}`, m.rule, m] as const;
+
+  it.each(MARKERS.filter((m) => !m.want && m.rule === 'sql-injection-risk').map(asCase))(
     '%s: %s judged the site', (_where, _rule, m) => {
       const dispositions = judged(m).map((c) => c.disposition);
       if (m.noCandidate) expect(dispositions).toEqual([]);
       else expect(dispositions).toContain('clean');
     });
 
-  it.each(MARKERS.filter((m) => m.want).map((m) => [`${m.file}:${m.line}`, m.rule, m] as const))(
+  it.each(MARKERS.filter((m) => m.want).map(asCase))(
     '%s: want %s', (_where, _rule, m) => {
       // Exactly one: a rule that repeats a finding on one line is a defect too.
       expect(at(m).length, `${m.rule} reported on lines ${JSON.stringify(near(m))}`).toBe(1);
     });
 
-  it.each(MARKERS.filter((m) => !m.want).map((m) => [`${m.file}:${m.line}`, m.rule, m] as const))(
+  it.each(MARKERS.filter((m) => !m.want).map(asCase))(
     '%s: want-not %s', (_where, _rule, m) => {
       expect(at(m).map((v) => v.message)).toEqual([]);
     });
