@@ -58,9 +58,31 @@ export function checkedAgainstIdentifierPattern(use: GoSyntaxNode, ctx: GuardCon
   const body = fn?.childForFieldName('body');
   if (!fn || !body || !path) return false;
   const prefixes = path.split('.').map((_, i, parts) => parts.slice(0, i + 1).join('.'));
-  return statementsOf(body).some((guard) =>
+  return guardsOf(statementsOf(body), path).some((guard) =>
     guard.type === 'if_statement' && guard.startIndex + guard.text.length <= use.startIndex &&
     !prefixes.some((p) => assignedIn(body, p, guard.startIndex + guard.text.length)) && rejectsUnmatched(guard, path, ctx));
+}
+
+/**
+ * The statements that may guard `path`: a body's top-level statements, and
+ * those inside a top-level `if path != "" { … }` with no `else`. An optional
+ * identifier checked only when set is either empty — which splices no text —
+ * or checked.
+ */
+function guardsOf(statements: readonly GoSyntaxNode[], path: string): GoSyntaxNode[] {
+  const out: GoSyntaxNode[] = [];
+  for (const st of statements) {
+    out.push(st);
+    if (st.type !== 'if_statement' || st.childForFieldName('alternative') || st.childForFieldName('initializer')) continue;
+    const cond = unparen(st.childForFieldName('condition') ?? st);
+    if (cond.type !== 'binary_expression' || cond.childForFieldName('operator')?.text !== '!=') continue;
+    const left = cond.childForFieldName('left');
+    const right = cond.childForFieldName('right');
+    const empty = (x: GoSyntaxNode | null) => x !== null && isGoStringLiteral(x) && literalText(x) === '';
+    const tested = empty(right) ? left : empty(left) ? right : null;
+    if (tested && fieldPath(tested) === path) out.push(...statementsOf(st.childForFieldName('consequence')));
+  }
+  return out;
 }
 
 /**

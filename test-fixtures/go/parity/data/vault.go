@@ -7,8 +7,10 @@ import (
 
 // vaultOpts names the table a vault writes.
 type vaultOpts struct {
-	Schema string
-	Table  string
+	Schema  string
+	Table   string
+	Archive string // optional: checked only when set
+	Label   string // checked only in a debug build
 }
 
 // vault writes to a table its constructor (vault_new.go) checked.
@@ -23,6 +25,21 @@ func (v *vault) Clear(ctx context.Context) error {
 	return err
 }
 
+// ClearArchive deletes the optional archive table, checked when set.
+func (v *vault) ClearArchive(ctx context.Context) error {
+	if v.opts.Archive == "" {
+		return nil
+	}
+	_, err := v.db.ExecContext(ctx, "DELETE FROM "+qualify(v.opts.Schema, v.opts.Archive)) // want-not: sql-injection-risk
+	return err
+}
+
+// ClearLabel deletes a table named by the label, checked only in debug builds.
+func (v *vault) ClearLabel(ctx context.Context) error {
+	_, err := v.db.ExecContext(ctx, "DELETE FROM "+qualify(v.opts.Schema, v.opts.Label)) // want: sql-injection-risk
+	return err
+}
+
 // ledger writes to a table one constructor checks and another does not.
 type ledger struct {
 	db   *sql.DB
@@ -31,7 +48,7 @@ type ledger struct {
 
 // Clear deletes every row of the ledger's table.
 func (l *ledger) Clear(ctx context.Context) error {
-	_, err := l.db.ExecContext(ctx, "DELETE FROM "+l.opts.Schema+"."+l.opts.Table) // want: sql-injection-risk
+	_, err := l.db.ExecContext(ctx, "DELETE FROM "+qualify(l.opts.Schema, l.opts.Table)) // want: sql-injection-risk
 	return err
 }
 

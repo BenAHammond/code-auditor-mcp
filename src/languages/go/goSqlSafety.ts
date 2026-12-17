@@ -401,6 +401,9 @@ interface ValueFreeScope {
   /** When present, a name declared nowhere in the file is assumed safe and
    *  recorded here, for the corpus side to check against the package. */
   readonly pending?: Set<string>;
+  /** When judging a helper's result for its call sites: the helper, whose own
+   *  parameters are recorded as `#i` instead of judged by every caller. */
+  readonly symbolicParams?: GoSyntaxNode;
 }
 
 /** Builtins whose result holds no caller-chosen text: `make` allocates zero
@@ -425,6 +428,12 @@ function valueFree(node: GoSyntaxNode, scope: ValueFreeScope): boolean {
     const values = local !== 'undeclared' ? local : resolveName(sourceFile(n), n.text, true);
     if (values === 'undeclared' && pending) {
       pending.add(n.text);
+      return true;
+    }
+    const param = values === 'unknown' && pending && fn && fn.startIndex === scope.symbolicParams?.startIndex
+      ? scopeIndex(fn, false).get(n.text)?.param : undefined;
+    if (param !== undefined) {
+      pending!.add(`#${param}`);
       return true;
     }
     const slot = values === 'unknown' && pending && fn ? parameterSlot(fn, n.text) : null;
@@ -711,12 +720,64 @@ function resultValueFree(call: GoSyntaxNode, index: number, scope: ValueFreeScop
   const target = calledName(call);
   if (!target) return false;
   const decls = declarationsNamed(sourceFile(call), target.name, target.method);
+  // Which of this call's arguments are value-free here, with what they rest on:
+  // a helper that only joins its parameters is judged at each call, not by
+  // its worst caller.
+  const args = callArguments(call);
+  const judged = new Map<number, Set<string> | null>();
+  const freeArg = (i: number): Set<string> | null => {
+    if (!judged.has(i)) {
+      const rests = new Set<string>();
+      const a = args[i];
+      judged.set(i, a && valueFree(a, { ...scope, seen: new Set(scope.seen), pending: rests }) ? rests : null);
+    }
+    return judged.get(i)!;
+  };
+  const atThisCall = (deps: Iterable<string>): boolean => [...deps].every((d) => {
+    const param = /^#(\d+)$/.exec(d);
+    if (!param) {
+      if (!scope.pending) return false;
+      scope.pending.add(d);
+      return true;
+    }
+    const rests = freeArg(Number(param[1]));
+    if (!rests) return false;
+    if (rests.size > 0 && !scope.pending) return false;
+    for (const x of rests) scope.pending!.add(x);
+    return true;
+  });
   if (decls.length === 0) {
     if (!scope.pending) return false;
-    scope.pending.add(goResultToken(target.name, index));
+    const free = args.map((_, i) => i).filter((i) => freeArg(i) !== null);
+    for (const i of free) for (const x of freeArg(i)!) scope.pending.add(x);
+    scope.pending.add(goCallResultToken(target.name, index, free));
     return true;
   }
-  return decls.every((decl) => declarationResultValueFree(decl, index, scope));
+  return decls.every((decl) => {
+    // Judged per call once per helper and result: a recursive helper re-entering
+    // here is judged the package-wide way instead.
+    const key = `call:${decl.startIndex}#${index}`;
+    if (!scope.seen.has(key)) {
+      scope.seen.add(key);
+      const deps = new Set<string>();
+      const symbolic = declarationResultValueFree(decl, index, { seen: new Set(scope.seen), sqlQuoting: scope.sqlQuoting, pending: deps, symbolicParams: decl });
+      scope.seen.delete(key);
+      if (symbolic) return atThisCall(deps);
+    }
+    return declarationResultValueFree(decl, index, scope);
+  });
+}
+
+/** The token a sibling-file call's result stands for, with the arguments
+ *  value-free at this call: `qualify()~0@0,1` (see goSymbolicResults). */
+export function goCallResultToken(name: string, index: number, freeArgs: readonly number[]): string {
+  return `${name}()~${index}@${freeArgs.join(',')}`;
+}
+
+/** The key under which a file reports a function's results in terms of its
+ *  own parameters (`#i`): `qualify()~`. */
+export function goSymbolicResultsKey(name: string): string {
+  return `${name}()~`;
 }
 
 /** The name a call reaches in this package: `f(…)` a function, `x.m(…)` a
@@ -825,6 +886,15 @@ export function goDeclarationResults(root: GoSyntaxNode): Map<string, Array<read
     });
     const prior = out.get(name);
     out.set(name, prior ? verdicts.map((v, i) => (v && prior[i] ? [...new Set([...v, ...prior[i]!])].sort() : null)) : verdicts);
+    // The same results with the function's own parameters left as `#i`, for
+    // call sites that know their arguments (goCallResultToken).
+    const symbolic = Array.from({ length: resultCount(decl) }, (_, i) => {
+      const pending = new Set<string>();
+      return declarationResultValueFree(decl, i, { seen: new Set(), sqlQuoting: true, pending, symbolicParams: decl }) ? [...pending].sort() : null;
+    });
+    const key = goSymbolicResultsKey(name);
+    const priorSymbolic = out.get(key);
+    out.set(key, priorSymbolic ? symbolic.map((v, i) => (v && priorSymbolic[i] ? [...new Set([...v, ...priorSymbolic[i]!])].sort() : null)) : symbolic);
   }
   // A validator's parameters: `check()?` (see goValidatorVerdicts).
   for (const [key, verdicts] of goValidatorVerdicts(root, GUARD_NAMES)) out.set(key, verdicts);

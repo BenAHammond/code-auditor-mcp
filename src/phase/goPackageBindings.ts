@@ -88,6 +88,17 @@ export function settledBySiblingConstants(
     if (surface.constants.has(name)) return true;
     if (settling.has(name)) return true; // a recursive dependency adds no new value
     settling.add(name);
+    const call = /^(.+)\(\)~(\d+)@([\d,]*)$/.exec(name);
+    if (call) {
+      // A sibling-file function's result at one call: value-free when every
+      // parameter it rests on (`#i`) is value-free at that call, and every
+      // other name it rests on settles. A function with no such report (not
+      // in the package) settles nothing.
+      const deps = surface.results.get(`${call[1]}()~`)?.[Number(call[2])];
+      if (!deps) return false;
+      const free = new Set(call[3] ? call[3].split(',') : []);
+      return deps.every((d) => (d.startsWith('#') ? free.has(d.slice(1)) : settled(d)));
+    }
     const pattern = /^re:(.+)=$/.exec(name);
     if (pattern) {
       // A package-level regexp a guard reads: every file that writes it

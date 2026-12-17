@@ -40,6 +40,14 @@ func newSink(db *sql.DB, opts sinkOpts) (*sink, error) {
 // qualify joins a schema and a table name.
 func qualify(schema, table string) string { return schema + "." + table }
 
+// DropRaw drops a table named by its caller through the same helper Clear
+// uses: the helper's result is judged at each call, so this call fires and
+// Clear's does not.
+func DropRaw(ctx context.Context, db *sql.DB, schema, table string) error {
+	_, err := db.ExecContext(ctx, "DROP TABLE "+qualify(schema, table)) // want: sql-injection-risk
+	return err
+}
+
 // Clear deletes every row of the sink's checked table.
 func (s *sink) Clear(ctx context.Context) error {
 	_, err := s.db.ExecContext(ctx, "DELETE FROM "+qualify(s.opts.Schema, s.opts.Table)) // want-not: sql-injection-risk
