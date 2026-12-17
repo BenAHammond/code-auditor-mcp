@@ -26,6 +26,9 @@ beforeAll(async () => {
   await initParsers();
 }, 30_000);
 
+/** The opening line every single-function sample shares. */
+const CONNECT_OPEN = 'export function connect() {\n';
+
 /** The identity tuple a parity test pins — file, line, column, severity. */
 function key(f: { file: string; line?: number; column?: number; severity: string }): string {
   return `${f.file}:${f.line ?? 0}:${f.column ?? 0}:${f.severity}`;
@@ -43,7 +46,7 @@ async function slice(source: string) {
 describe('Spec 68 hardcoded-connection parity (migrated analyze(ctx) === golden reference)', () => {
   it('fires on a mongodb:// connection string inside a function', async () => {
     const nu = await slice(
-      'export function connect() {\n' +
+      CONNECT_OPEN +
       '  return "mongodb://localhost:27017/mydb";\n' +
       '}\n',
     );
@@ -68,7 +71,7 @@ describe('Spec 68 hardcoded-connection parity (migrated analyze(ctx) === golden 
 
   it('fires on a postgres:// template literal', async () => {
     const nu = await slice(
-      'export function connect() {\n' +
+      CONNECT_OPEN +
       '  return `postgres://user:pass@localhost:5432/app`;\n' +
       '}\n',
     );
@@ -77,7 +80,7 @@ describe('Spec 68 hardcoded-connection parity (migrated analyze(ctx) === golden 
 
   it('fires on ADO.NET-style Server=…;Database= strings', async () => {
     const nu = await slice(
-      'export function connect() {\n' +
+      CONNECT_OPEN +
       '  return "Server=localhost;Database=app;User Id=sa;";\n' +
       '}\n',
     );
@@ -94,7 +97,7 @@ describe('Spec 68 hardcoded-connection parity (migrated analyze(ctx) === golden 
 
   it('fires once per literal when a function holds two connection strings', async () => {
     const nu = await slice(
-      'export function connect() {\n' +
+      CONNECT_OPEN +
       '  const a = "postgres://a/app";\n' +
       '  const b = "postgres://b/app";\n' +
       '  return a + b;\n' +

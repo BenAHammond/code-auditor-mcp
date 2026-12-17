@@ -398,15 +398,19 @@ function goDbPackages(seeds: ReadonlyMap<string, ReadonlyMap<string, ProvenanceE
  * TypeScript: the per-file provenance/activity mirror of `passesFileGate`.
  * Go: its package holds a DB-provenanced name (see `goDbPackages`), or an SQL tag.
  */
-function passesDbContextGate(
-  file: string,
-  isGo: boolean,
-  hasSqlTag: boolean,
-  dbProvenanced: ReadonlyMap<string, ProvenanceEvidence>,
-  activityByFile: ReadonlyMap<string, ReceiverActivityFact>,
-  dbPackages: ReadonlySet<string>,
-  declaredTypePackages: ReadonlySet<string> | undefined,
-): boolean {
+interface DbContextEvidence {
+  /** The corpus's DB-provenanced names. */
+  readonly dbProvenanced: ReadonlyMap<string, ProvenanceEvidence>;
+  /** Each TypeScript file's receiver-activity fact. */
+  readonly activityByFile: ReadonlyMap<string, ReceiverActivityFact>;
+  /** The Go package directories holding a DB-provenanced name. */
+  readonly dbPackages: ReadonlySet<string>;
+  /** The project's declared packages (dependencies and tsconfig types). */
+  readonly declaredTypePackages: ReadonlySet<string> | undefined;
+}
+
+function passesDbContextGate(file: string, isGo: boolean, hasSqlTag: boolean, evidence: DbContextEvidence): boolean {
+  const { dbProvenanced, activityByFile, dbPackages, declaredTypePackages } = evidence;
   if (isGo) return hasSqlTag || dbPackages.has(packageDirOf(file));
   const activity = rehydrateReceiverActivity(activityByFile.get(file));
   // The per-file activity set counts any receiver handed a SQL literal, because
@@ -454,22 +458,16 @@ function passesFileGateRehydrated(
  * byte-identical to the legacy gated extraction.
  *
  * @param candidates the raw `query-site-candidates` facts (one per TS-family file)
- * @param withinFacts the `within-file-provenance` facts (TS-family)
- * @param provenance the `receiver-provenance` fixed point
- * @param activityFacts the `receiver-activity` facts
- * @param goPackageFacts the `go-package-bindings` facts (sibling-file declarations)
- * @param sqlDialect the corpus's named dialect, or null to skip R3
+ * @param resolution the receiver-resolution inputs: within-file provenance, the
+ *   `receiver-provenance` fixed point, receiver activity, Go package bindings,
+ *   the SQL dialect (null skips R3) and the declared packages
  * @returns the classified query-site facts (one per admitted TS-family site)
  */
 export function classifyQuerySites(
   candidates: readonly QuerySiteCandidatesFact[],
-  withinFacts: readonly WithinFileProvenanceFact[],
-  provenance: ReceiverProvenanceFact,
-  activityFacts: readonly ReceiverActivityFact[],
-  goPackageFacts: readonly GoPackageBindingFact[],
-  sqlDialect: Dialect | null,
-  declaredTypePackages: ReadonlySet<string> | undefined,
+  resolution: ReceiverResolution,
 ): QuerySiteFact[] {
+  const { withinFacts, provenance, activityFacts, goPackageFacts, sqlDialect, declaredTypePackages } = resolution;
   const tsExtracts = rehydrateWithinTsExtracts(withinFacts);
   const goExtracts = rehydrateWithinGoExtracts(withinFacts);
   const goPackages = goPackageBindingsByDir(goPackageFacts);
@@ -483,7 +481,7 @@ export function classifyQuerySites(
     const { dbProvenanced } = foldReceiverEnvironment({
       file: cand.file, isGo, tsExtracts, goExtracts, goPackages, seeds, activityByFile, sqlDialect, declaredTypePackages,
     });
-    if (passesDbContextGate(cand.file, isGo, cand.hasSqlTag, dbProvenanced, activityByFile, dbPackages, declaredTypePackages)) {
+    if (passesDbContextGate(cand.file, isGo, cand.hasSqlTag, { dbProvenanced, activityByFile, dbPackages, declaredTypePackages })) {
       out.push(...cand.sites);
     }
   }
@@ -762,7 +760,7 @@ export function classifySchemaUsage(
     const { dbProvenanced, bindings, bindingsByScope, goEnv, interfaceFields } = foldReceiverEnvironment({
       file: cand.file, isGo, tsExtracts: extracts, goExtracts, goPackages, seeds, activityByFile, sqlDialect, declaredTypePackages,
     });
-    if (!passesDbContextGate(cand.file, isGo, cand.hasSqlTag, dbProvenanced, activityByFile, dbPackages, declaredTypePackages)) {
+    if (!passesDbContextGate(cand.file, isGo, cand.hasSqlTag, { dbProvenanced, activityByFile, dbPackages, declaredTypePackages })) {
       continue;
     }
 
@@ -836,7 +834,7 @@ export function classifyUnresolvedQuerySites(
     const { dbProvenanced, bindings, bindingsByScope, goEnv, interfaceFields } = foldReceiverEnvironment({
       file: cand.file, isGo, tsExtracts: extracts, goExtracts, goPackages, seeds, activityByFile, sqlDialect, declaredTypePackages,
     });
-    if (!passesDbContextGate(cand.file, isGo, cand.hasSqlTag, dbProvenanced, activityByFile, dbPackages, declaredTypePackages)) {
+    if (!passesDbContextGate(cand.file, isGo, cand.hasSqlTag, { dbProvenanced, activityByFile, dbPackages, declaredTypePackages })) {
       continue;
     }
 
@@ -911,7 +909,7 @@ export function classifyUnparseableSql(
     const { dbProvenanced, bindings, bindingsByScope, goEnv, interfaceFields } = foldReceiverEnvironment({
       file: cand.file, isGo, tsExtracts: extracts, goExtracts, goPackages, seeds, activityByFile, sqlDialect, declaredTypePackages,
     });
-    if (!passesDbContextGate(cand.file, isGo, cand.hasSqlTag, dbProvenanced, activityByFile, dbPackages, declaredTypePackages)) {
+    if (!passesDbContextGate(cand.file, isGo, cand.hasSqlTag, { dbProvenanced, activityByFile, dbPackages, declaredTypePackages })) {
       continue;
     }
 

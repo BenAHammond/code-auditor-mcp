@@ -1328,6 +1328,8 @@ export function collectDbActivity(
  * @param sourceCode - the raw file source, for callee/method text extraction.
  * @param dbProvenanced - the running receiver→evidence map to extend in place.
  * @param sqlDialect - the corpus's named SQL dialect (or null), threaded to the SQL parser.
+ * @param declaredTypePackages - the project's declared packages, so a receiver
+ *   imported from a non-database package is not credited as a handle.
  * @returns the same `dbProvenanced` map, now also carrying every receiver R3 proved.
  */
 export function applySqlArgumentInference(

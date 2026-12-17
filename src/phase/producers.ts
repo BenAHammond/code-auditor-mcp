@@ -1069,15 +1069,7 @@ export const CORPUS_PRODUCERS = {
     // receiver's struct declared in a sibling file of the package.
     languageInputs: { typescript: ['receiver-activity'], go: ['go-package-bindings'] },
     process(facts, ctx): QuerySiteFact[] {
-      return classifyQuerySites(
-        facts['query-site-candidates'],
-        facts['within-file-provenance'],
-        facts['receiver-provenance'],
-        facts['receiver-activity'],
-        facts['go-package-bindings'],
-        ctx?.sqlDialect ?? null,
-        ctx?.declaredTypePackages,
-      );
+      return classifyQuerySites(facts['query-site-candidates'], receiverResolution(facts, ctx));
     },
   } satisfies CorpusProcessor<'query-sites', readonly ['query-site-candidates', 'within-file-provenance', 'receiver-provenance', 'receiver-activity', 'go-package-bindings']>,
   // Spec 70 Item 4 (step 3) — the second of the four receiver consumers. The
