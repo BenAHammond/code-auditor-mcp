@@ -152,7 +152,7 @@ describe('Real SQL the parser rejects', () => {
       expect(isSqlEvidence(s, 'sqlite'), s).toBe(true);
     }
     expect(admitsDbCallSite({ kind: 'unproven', reason: 'x' }, upsert, null)).toBe(true);
-    expect(admitsDbCallSite({ kind: 'not-handle', via: 'declaration-resolution' }, upsert, null)).toBe(false);
+    expect(admitsDbCallSite({ kind: 'not-handle', via: 'declaration-resolution', conclusive: true }, upsert, null)).toBe(false);
   });
 });
 

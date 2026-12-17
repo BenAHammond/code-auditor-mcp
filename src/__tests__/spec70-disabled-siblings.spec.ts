@@ -109,7 +109,7 @@ describe('Spec 70 R1.2 — evidence sources are independent siblings', () => {
       bindings: new Map([['expect', { kind: 'import', source: 'vitest', importKind: 'named' }]]),
       declaredTypePackages: new Set(['vitest']),
     });
-    expect(v).toEqual({ kind: 'not-handle', via: 'declaration-resolution' });
+    expect(v).toEqual({ kind: 'not-handle', via: 'declaration-resolution', conclusive: true });
   });
 
   it('`declaration-resolution` proves `not-handle` with a present SQL argument (non-gating guard)', () => {
@@ -126,6 +126,6 @@ describe('Spec 70 R1.2 — evidence sources are independent siblings', () => {
       bindings: new Map([['expect', { kind: 'import', source: 'vitest', importKind: 'named' }]]),
       declaredTypePackages: new Set(['vitest']),
     });
-    expect(v).toEqual({ kind: 'not-handle', via: 'declaration-resolution' });
+    expect(v).toEqual({ kind: 'not-handle', via: 'declaration-resolution', conclusive: true });
   });
 });

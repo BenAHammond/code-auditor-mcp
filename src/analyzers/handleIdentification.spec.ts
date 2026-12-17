@@ -14,7 +14,7 @@ import {
 import type { Format } from '../phase/types.js';
 
 const handle = (via: 'sql-argument' | 'declaration-resolution'): HandleVerdict => ({ kind: 'handle', via });
-const notHandle = (): HandleVerdict => ({ kind: 'not-handle', via: 'declaration-resolution' });
+const notHandle = (conclusive = true): HandleVerdict => ({ kind: 'not-handle', via: 'declaration-resolution', conclusive });
 const unproven = (reason: string): HandleVerdict => ({ kind: 'unproven', reason });
 
 const site = (sqlArgument: string | null, format: Format = 'typescript'): CallSite => ({
@@ -44,12 +44,18 @@ describe('combineVerdicts', () => {
     );
   });
 
-  it('a declaration-proven not-handle beats SQL-argument evidence: SQL handed to an array or an in-repo function is text', () => {
+  it('a package-proven not-handle beats SQL-argument evidence: SQL handed to `expect` from vitest is text', () => {
     expect(combineVerdicts([handle('sql-argument'), notHandle()])).toEqual(notHandle());
   });
 
   it('SQL-argument evidence still proves a handle the declaration cannot decide', () => {
     expect(combineVerdicts([handle('sql-argument'), unproven('parameter has no type')])).toEqual(handle('sql-argument'));
+  });
+
+  it('an inferred not-handle (a local type) does not outweigh SQL-argument evidence', () => {
+    // `q.QueryContext(ctx, "SELECT …")` with `q` typed by a local interface: the
+    // type is not a package's word, and the SQL argument proves the query.
+    expect(combineVerdicts([handle('sql-argument'), notHandle(false)])).toEqual(handle('sql-argument'));
   });
 
   it('a declaration-proven handle wins', () => {

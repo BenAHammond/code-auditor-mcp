@@ -717,6 +717,18 @@ function goProvenanced(name: string, env: GoResolutionEnv): boolean {
 }
 
 /** A name's binding in the file, else in a sibling file of its package. */
+/**
+ * Whether a Go root name is bound to an import (`strings`, `sql`), so its
+ * disposition is the package's word rather than an inference from a local type.
+ *
+ * @param name - The bare root identifier.
+ * @param env - The file's Go resolution environment.
+ * @returns true when the name resolves to an import binding.
+ */
+export function goRootIsImport(name: string, env: GoResolutionEnv): boolean {
+  return goLookup(name, env)?.kind === 'import';
+}
+
 function goLookup(key: string, env: GoResolutionEnv): GoBinding | undefined {
   const scoped = env.scope !== undefined ? env.bindings.get(goScopedKey(key, env.scope)) : undefined;
   return scoped ?? env.bindings.get(key) ?? env.packageBindings?.get(key);

@@ -80,7 +80,7 @@ describe('Identifier argument on a non-DB call', () => {
 
   it('a site with no SQL text on an unproven receiver is not admitted', () => {
     expect(admitsDbCallSite({ kind: 'unproven', reason: 'local Map' }, null, null)).toBe(false);
-    expect(admitsDbCallSite({ kind: 'not-handle', via: 'declaration-resolution' }, null, null)).toBe(false);
+    expect(admitsDbCallSite({ kind: 'not-handle', via: 'declaration-resolution', conclusive: true }, null, null)).toBe(false);
   });
 });
 

@@ -50,6 +50,7 @@ import {
   buildGoBindingEnv,
   classifyGoBindings,
   describeGoUnprovenCause,
+  goRootIsImport,
   type GoResolutionEnv,
   type GoBinding,
 } from '../languages/go/goResolution.js';
@@ -97,7 +98,16 @@ export type HandleVerdict =
       /** Opaque provider provenance — stored, never interpreted. */
       readonly provenance: unknown;
     }
-  | { readonly kind: 'not-handle'; readonly via: 'declaration-resolution' }
+  | {
+      readonly kind: 'not-handle';
+      readonly via: 'declaration-resolution';
+      /** Proven, not inferred: the receiver is bound to an import of a package
+       *  that is not a database client (a declared `vitest`, Go's `strings`),
+       *  that package's API says the method sends no statement, or the file's
+       *  format runs no code. Only such a proof outweighs a SQL argument; a
+       *  local type or an unbound name is an inference. */
+      readonly conclusive: boolean;
+    }
   | { readonly kind: 'unproven'; readonly reason: string };
 
 /**
@@ -207,6 +217,8 @@ export interface ResolvedRoot {
   readonly root: string;
   readonly disposition: RootDisposition;
   readonly reason: string;
+  /** For `not-handle`: proven by a package or the file's format, not inferred. */
+  readonly conclusive?: boolean;
 }
 
 /**
@@ -274,17 +286,21 @@ export type ResolutionImplementations = {
  * with no `default` arm. The precedence:
  *
  *   - a `handle` proved by the declaration wins;
- *   - a `not-handle` (only `declaration-resolution` produces it) beats a
- *     `handle` proved by the SQL argument: SQL text handed to an array, a Map,
- *     a primitive or an in-repo function that is not a DB wrapper is text, not
- *     a query (`normalize('SELECT * FROM t')`, `parts.push('SELECT x')`);
- *   - else a `handle` proved by the SQL argument wins;
+ *   - a `not-handle` proved by a package (the root is imported from a package
+ *     that is not a database client, or its API says the method sends no
+ *     statement) beats a `handle` proved by the SQL argument: SQL text handed
+ *     to `expect` from a declared `vitest`, or to Go's `strings`, is text, not a
+ *     query;
+ *   - else a `handle` proved by the SQL argument wins, over a `not-handle` that
+ *     is only inferred (a local type, an unbound name): a parameter typed by a
+ *     local interface `q.QueryContext(ctx, "SELECT …")` is a query;
  *   - else `unproven` carrying the union of reasons.
  *
  * @param verdicts — the verdicts from the walk-time evidence sources, in
  *                   registration order.
- * @returns the folded verdict: a declared `handle`, else a declared
- *          `not-handle`, else a SQL-argument `handle`, else `unproven`
+ * @returns the folded verdict: a declared `handle`, else a package-proven
+ *          `not-handle`, else a SQL-argument `handle`, else an inferred
+ *          `not-handle`, else `unproven`
  *          carrying the union of non-empty reasons.
  */
 export function combineVerdicts(verdicts: readonly HandleVerdict[]): HandleVerdict {
@@ -304,7 +320,7 @@ export function combineVerdicts(verdicts: readonly HandleVerdict[]): HandleVerdi
     unprovenReasons.push(verdict.reason);
   }
 
-  if (handle !== null && (notHandle === null || handle.via !== 'sql-argument')) return handle;
+  if (handle !== null && (notHandle === null || handle.via !== 'sql-argument' || !notHandle.conclusive)) return handle;
   if (notHandle !== null) return notHandle;
 
   // An empty reason is a source *staying silent* rather than asserting an
@@ -406,6 +422,7 @@ function nonCodeResolution(format: (typeof NON_CODE_FORMATS)[number]): Resolutio
         root: site.root,
         disposition: 'not-handle',
         reason: `a ${format} file carries no executable receiver, so \`${site.root}\` is not a DB handle`,
+        conclusive: true,
       };
     },
     extract() {
@@ -482,6 +499,7 @@ const typescriptResolution: ResolutionImplementation = {
           : disposition === 'not-handle'
             ? env.importNotHandleReason ?? disposition
             : disposition,
+      conclusive: disposition === 'not-handle' && env.importNotHandleReason !== undefined,
     };
   },
   extract(ast, adapter, sourceCode) {
@@ -523,12 +541,13 @@ const goResolution: ResolutionImplementation = {
     // method sends a statement: `db.Stats()` and `sql.OpenDB(…)` send none.
     const pkg = handle ? goReceiverPackage(site.root, members, env) : null;
     if (handle && !goDbCallSendsStatement(pkg, site.method)) {
-      return { root: site.root, disposition: 'not-handle', reason: `${site.method} on a ${pkg} value sends no statement` };
+      return { root: site.root, disposition: 'not-handle', reason: `${site.method} on a ${pkg} value sends no statement`, conclusive: true };
     }
     const disposition = handle ? 'handle' : classified;
     return {
       root: site.root,
       disposition,
+      conclusive: disposition === 'not-handle' && goRootIsImport(site.root, env),
       reason:
         disposition === 'unproven'
           ? describeGoUnprovenCause(site.root, env)
@@ -649,7 +668,7 @@ const declarationResolutionSource: EvidenceSource<'declaration-resolution'> = {
       case 'handle':
         return { kind: 'handle', via: 'declaration-resolution' };
       case 'not-handle':
-        return { kind: 'not-handle', via: 'declaration-resolution' };
+        return { kind: 'not-handle', via: 'declaration-resolution', conclusive: resolved.conclusive === true };
       case 'unproven':
         return { kind: 'unproven', reason: resolved.reason };
     }
@@ -841,7 +860,7 @@ const _missingEvidenceSource: Exclude<WalkTimeEvidenceSourceId, keyof typeof EVI
 const _missingFormat: Exclude<Format, keyof typeof RESOLUTION_IMPLEMENTATIONS> = 'go';
 
 // @ts-expect-error — a prove-or-abstain source cannot disprove handle-ness (narrowing liveness)
-const _proveOrAbstainCannotDisprove: ProveOrAbstainVerdict = { kind: 'not-handle', via: 'declaration-resolution' };
+const _proveOrAbstainCannotDisprove: ProveOrAbstainVerdict = { kind: 'not-handle', via: 'declaration-resolution', conclusive: true };
 
 void _allEvidenceSourcesRegistered;
 void _allFormatsImplemented;
