@@ -39,6 +39,7 @@ import { buildGoImportMap } from '../languages/go/goResolution.js';
 import { goDeferredReleases } from '../languages/go/goDeferredReleases.js';
 import { callDischarges } from './callDischarges.js';
 import { goReceiver } from '../languages/go/goReceiver.js';
+import { goHeldValueLine } from '../languages/go/goHeldValue.js';
 
 /** A function/method node's name — `name` field first (works for both
  *  `function_declaration` and `method_definition`, whose name is a
@@ -53,6 +54,12 @@ function nodeName(node: ASTNode, sourceCode: string): string | undefined {
   const id = node.children?.find((c) => c.type === 'identifier')
     ?? node.children?.find((c) => c.type === 'property_identifier');
   return id ? getNodeText(id, sourceCode) : undefined;
+}
+
+/** The callees named only by calls after `line`. */
+function onlyAfter(calls: ReadonlyArray<{ callee: string; line: number }>, line: number): string[] {
+  const before = new Set(calls.filter((c) => c.line <= line).map((c) => c.callee));
+  return [...new Set(calls.map((c) => c.callee))].filter((callee) => !before.has(callee));
 }
 
 /** Build one function-row fact from a function-like node. `exportedNode` is the
@@ -85,6 +92,7 @@ function row(
   // its map on the imported local name, so `.keys()` is the used-import list in
   // first-use order.
   const receiver = lang === 'go' ? goReceiver(node) : null;
+  const missAfter = lang === 'go' ? goHeldValueLine(node) : null;
   const usedImports = Array.from(extractIdentifierUsage(node, sourceCode, importNames).keys());
   return {
     file: filePath,
@@ -101,6 +109,7 @@ function row(
     deferredReleases: lang === 'go' ? goDeferredReleases(node, importNames) : [],
     callDischarges: callDischarges(node, sourceCode, calls, importNames),
     ...(receiver ? { receiver } : {}),
+    ...(missAfter ? { onMiss: { after: missAfter, calls: onlyAfter(calls, missAfter) } } : {}),
     language: lang,
   };
 }

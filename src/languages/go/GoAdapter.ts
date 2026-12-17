@@ -779,13 +779,15 @@ function goWrittenNames(node: TreeSitterNode): Set<string> {
   return names;
 }
 
-/** A range operand written as a literal, or a name assigned only literal
- *  collections (`tables := []string{…}`, a package `var`). */
+/** A range operand written as a literal (a collection, or a count: `range 25`),
+ *  or a name assigned only literals (`tables := []string{…}`, a package `var`). */
 function goRangesOverLiteral(right: TreeSitterNode | null): boolean {
-  if (right?.type === 'composite_literal') return true;
-  if (right?.type !== 'identifier') return false;
+  const isLiteral = (node: { readonly type: string }): boolean => node.type === 'composite_literal' || node.type === 'int_literal';
+  if (!right) return false;
+  if (isLiteral(right)) return true;
+  if (right.type !== 'identifier') return false;
   const values = goNameValues(right);
-  return values !== null && values.length > 0 && values.every((v) => v.type === 'composite_literal');
+  return values !== null && values.length > 0 && values.every(isLiteral);
 }
 
 /**

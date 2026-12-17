@@ -3,8 +3,10 @@
  *
  * `s.Store.Get(…)` inside `func (s *Service) …` is followed through the type
  * `Service` declares for `Store` to the package that type lives in; a call on
- * an interface-typed field reaches that method on every project type that
- * implements the whole interface; `store.Get(…)` follows the file's import.
+ * an interface-typed field reaches that method on the types that implement the
+ * whole interface, in the interface's own package if any do, else anywhere in
+ * the project (a generated RPC client's interface is also satisfied by the
+ * server's handler, which the client does not call in-process); `store.Get(…)` follows the file's import.
  * A call whose root is none of these (a local variable, a call's result) names
  * nothing provable here and resolves to no function — never to a function that
  * merely shares its name.
@@ -39,6 +41,11 @@ const IDENTIFIER = /^[A-Za-z_]\w*$/;
 /** A named type, optionally a pointer, package-qualified or instantiated:
  *  `*store.Store`, `Driver`, `List[T]`. Slices, maps and funcs do not match. */
 const NAMED_TYPE = /^\**(?:([A-Za-z_]\w*)\.)?([A-Za-z_]\w*)(?:\[.*\])?$/;
+
+/** A file the go tool compiles only for tests. */
+function isGoTestFile(file: string): boolean {
+  return file.endsWith('_test.go');
+}
 
 /** Append to a list held in a map. */
 function push<K, V>(map: Map<K, V[]>, key: K, value: V): void {
@@ -129,18 +136,23 @@ export function buildGoCallResolver(
   };
 
   const implementations = new Map<string, readonly FunctionIndexFact[]>();
-  const implementedBy = (iface: TypeRef, method: string): readonly FunctionIndexFact[] => {
-    const key = `${iface.dir}\0${iface.type}\0${method}`;
+  // Go builds a `_test.go` file only into its package's tests, so a type
+  // declared there can't stand behind an interface anywhere else.
+  const implementedBy = (iface: TypeRef, method: string, inTest: boolean): readonly FunctionIndexFact[] => {
+    const key = `${iface.dir}\0${iface.type}\0${method}\0${inTest}`;
     const known = implementations.get(key);
     if (known) return known;
     const required = requiredMethods(iface);
     const found: FunctionIndexFact[] = [];
     if (required?.has(method)) {
-      for (const pkg of packages.values()) {
+      const from = (pkg: PackageTypes): void => {
         for (const methods of pkg.methods.values()) {
-          if ([...required].every((m) => methods.has(m))) found.push(...methods.get(method)!);
+          if (![...required].every((m) => methods.has(m))) continue;
+          found.push(...methods.get(method)!.filter((fn) => inTest || !isGoTestFile(fn.file)));
         }
-      }
+      };
+      from(packages.get(iface.dir)!);
+      if (found.length === 0) for (const pkg of packages.values()) from(pkg);
     }
     implementations.set(key, found);
     return found;
@@ -157,7 +169,7 @@ export function buildGoCallResolver(
       let owner: TypeRef | null = { dir, type: caller.receiver.type };
       for (const field of path.slice(1, -1)) owner = owner && fieldType(owner, field);
       if (!owner) return [];
-      return packages.get(owner.dir)?.methods.get(owner.type)?.get(name) ?? implementedBy(owner, name);
+      return packages.get(owner.dir)?.methods.get(owner.type)?.get(name) ?? implementedBy(owner, name, isGoTestFile(caller.file));
     }
 
     const source = path.length === 2 ? importsByFile.get(caller.file)?.get(path[0]) : undefined;

@@ -92,6 +92,7 @@ export interface FactShapes {
   'data-access-calls-candidates': DataAccessCallCandidate[];
   'loop-queries': LoopQueryFact[];
   'loop-query-candidates': LoopQueryRawCandidate[];
+  'loop-calls': LoopCallFact[];
   'dynamic-sql': DynamicSqlFact[];
   'resolution': ResolutionFact;
   'migration-history': MigrationHistory;
@@ -325,6 +326,10 @@ export type FunctionIndexFact = {
   /** Go methods only: the receiver (`goReceiver`), so a call through it
    *  (`s.Store.Get`) can be followed to the type it names. */
   receiver?: GoReceiver;
+  /** Go only, when the function first returns a value it already holds
+   *  (`goHeldValueLine`): the line that check ends on, and the calls made only
+   *  after it, so only on a miss. */
+  onMiss?: { after: number; calls: string[] };
   language: string;
 };
 
@@ -578,6 +583,23 @@ export type LoopQueryFact = {
   /** 1-based line of the enclosing loop's opening token. */
   loopLine: number;
   /** Nesting depth of the enclosing loop (1 = top-level, 2 = nested once, …). */
+  depth: number;
+  /** Set when the query is not in the loop itself but reached by the call at
+   *  `line`: the functions on the way, first called first, and the query. */
+  reaches?: { through: readonly string[]; file: string; line: number };
+};
+
+/** One call a loop makes once per item of some data (Go; see goLoopCalls.ts). */
+export type LoopCallFact = {
+  file: string;
+  /** 1-based position of the callee. */
+  line: number;
+  column: number;
+  /** The callee as written, without whitespace: `s.Store.Get`, `load`. */
+  call: string;
+  /** 1-based line of the innermost loop repeating the call. */
+  loopLine: number;
+  /** How many loops repeat it. */
   depth: number;
 };
 
@@ -2547,6 +2569,7 @@ export interface SupplyingFormats {
   'cross-language-entities': 'typescript' | 'tsx' | 'javascript' | 'go' | 'lua';
   'data-access-calls-candidates': 'typescript' | 'tsx' | 'javascript' | 'go';
   'loop-query-candidates': 'typescript' | 'tsx' | 'javascript' | 'go';
+  'loop-calls': 'go';
   'dynamic-sql': 'typescript' | 'tsx' | 'javascript' | 'go';
   'react-component': 'typescript' | 'tsx' | 'javascript';
   'file-header': 'typescript' | 'tsx' | 'javascript' | 'go';

@@ -25,6 +25,7 @@
  *     tree-sitter Go grammar rather than reporting a dishonest `notApplicable`.
  */
 
+import { basename, dirname } from 'node:path';
 import { declareNeeds } from '../languageCoverage.js';
 import type {
   RuleDefinition,
@@ -556,11 +557,14 @@ const loopQuery: RuleDefinition<LoopQueryNeeds> = {
     const out: Finding[] = [];
     for (const q of ctx.facts['loop-queries']) {
       const depthMsg = q.depth > 1 ? ` (nested ${q.depth} levels deep)` : '';
+      const problem = q.reaches
+        ? `Call inside loop${depthMsg} (loop at line ${q.loopLine}) runs a database query each pass: ` +
+          `${q.reaches.through.join(' → ')}, query at ${basename(dirname(q.reaches.file))}/${basename(q.reaches.file)}:${q.reaches.line}. `
+        : `Database query inside loop${depthMsg} (loop at line ${q.loopLine}). `;
       out.push({
         ruleId: 'loop-query',
         severity: 'severe',
-        message: `Database query inside loop${depthMsg} ` +
-          `(loop at line ${q.loopLine}). ` +
+        message: problem +
           `This may cause N+1 performance issues. Consider batching queries or using a join.`,
         file: q.file,
         line: q.line,

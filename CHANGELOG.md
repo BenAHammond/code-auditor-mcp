@@ -9,6 +9,18 @@ Batched on `feat/language-parity`; the version is chosen when the batch is relea
 
 ### Added
 
+- **Go: `loop-query` follows a call out of the loop.** A loop that calls a function which
+  runs a query, itself or through the functions it calls, is reported at the call, with the
+  calls on the way and the query's file and line. Calls are followed by declared types: a
+  method's receiver, its fields across packages, imports, and an interface to the types
+  that implement all of it. A call that can't be resolved that way is not guessed by name.
+  - **Expect new `loop-query` findings in Go code that keeps its SQL behind a store.**
+  - Not reported, because a pass is not a query per item: a function that first returns a
+    value it already holds (`if v, ok := cache.Get(id); ok { return v }`), a call on the way
+    out of the loop, a branch for one named element (`if path == "title"`), a fixed count
+    (`range 25`), a batch step (`i += size`), a worker that polls, and a function literal
+    the loop only stores.
+  - TypeScript still reports only a query in the loop itself.
 - **Go: a lock taken and never released is reported** (`conventions/usage-pair`). Go
   marks a release itself: the call a `defer` runs. Where a package's functions call
   `R.Lock()` and then `defer R.Unlock()`, a function that calls `R.Lock()` with no

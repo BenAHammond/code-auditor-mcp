@@ -29,6 +29,7 @@ async function resolve(sources: Record<string, string[]>, from: string, call: st
     .sort();
 }
 
+const STORE_PKG = 'package store';
 const APP = {
   'api/service.go': [
     'package api',
@@ -42,7 +43,7 @@ const APP = {
     'func helper() {}',
   ],
   'store/store.go': [
-    'package store',
+    STORE_PKG,
     'type Driver interface { Relations(); Close() }',
     'type Store struct { driver Driver }',
     'func New() {}',
@@ -67,6 +68,23 @@ describe('buildGoCallResolver', () => {
       'store/pg/db.go:DB.Relations',
       'store/sqlite/db.go:DB.Relations',
     ]);
+  });
+
+  it("prefers an implementation in the interface's own package", async () => {
+    const own = { ...APP, 'store/mem.go': [STORE_PKG, 'type mem struct{}', 'func (m *mem) Relations() {}', 'func (m *mem) Close() {}'] };
+    expect(await resolve(own, 'store/store.go:Relations', 's.driver.Relations')).toEqual(['store/mem.go:mem.Relations']);
+  });
+
+  it('does not reach a type declared in a _test.go file, except from a test', async () => {
+    const fake = {
+      ...APP,
+      'store/fake_test.go': [STORE_PKG, 'type fake struct{}', 'func (f *fake) Relations() {}', 'func (f *fake) Close() {}', 'func (s *Store) probe() {}'],
+    };
+    expect(await resolve(fake, 'store/store.go:Relations', 's.driver.Relations')).toEqual([
+      'store/pg/db.go:DB.Relations',
+      'store/sqlite/db.go:DB.Relations',
+    ]);
+    expect(await resolve(fake, 'store/fake_test.go:probe', 's.driver.Relations')).toEqual(['store/fake_test.go:fake.Relations']);
   });
 
   it('follows a package function through the import, and a bare call within the package', async () => {

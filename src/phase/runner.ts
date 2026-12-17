@@ -364,9 +364,20 @@ async function buildReceiverConsumer<PK extends 'data-access-calls' | 'loop-quer
       'receiver-provenance': provenance,
       'receiver-activity': activity,
       'go-package-bindings': goBindings,
+      ...(producerKey === 'loop-queries' ? await loopCallFacts(files, sqlDialect, vendorSurfaces) : {}),
     },
     { sqlDialect },
   );
+}
+
+/** The facts `loop-queries` follows a Go loop's calls through. */
+async function loopCallFacts(files: readonly InputFile[], sqlDialect: Dialect | null, vendorSurfaces?: VendorSurfaces) {
+  const [loopCalls, functions, queries] = await Promise.all([
+    buildFileFact(files, 'loop-calls'),
+    buildFileFact(files, 'function-index'),
+    buildDataAccessCalls(files, sqlDialect, vendorSurfaces),
+  ]);
+  return { 'loop-calls': loopCalls, 'function-index': functions, 'data-access-calls': queries };
 }
 
 /**

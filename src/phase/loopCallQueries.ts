@@ -1,0 +1,129 @@
+/**
+ * The half of `loop-queries` that follows a call out of its loop: a loop that
+ * calls a function which runs a query, itself or through the functions it
+ * calls, runs that query once per item. A query a function runs only when a value
+ * it holds is missing (a cache) does not count: the loop does not pay per item.
+ */
+
+import type { FunctionIndexFact, LoopCallFact, LoopQueryFact, ResolvedQuery } from './types.js';
+import type { GoCallResolver } from './goCallResolution.js';
+
+/** The next step from a function toward the nearest query it reaches. */
+interface Step {
+  readonly query: ResolvedQuery;
+  readonly next: FunctionIndexFact | null;
+}
+
+/** A function as a reader names it: `Store.Get`, or `load`. */
+function label(fn: FunctionIndexFact): string {
+  return fn.receiver ? `${fn.receiver.type}.${fn.name}` : fn.name;
+}
+
+/** Finds the innermost indexed function around a line of a file. */
+function functionFinder(functions: readonly FunctionIndexFact[]): (file: string, line: number) => FunctionIndexFact | null {
+  const byFile = new Map<string, FunctionIndexFact[]>();
+  for (const fn of functions) {
+    const list = byFile.get(fn.file);
+    if (list) list.push(fn);
+    else byFile.set(fn.file, [fn]);
+  }
+  return (file, line) => {
+    let best: FunctionIndexFact | null = null;
+    for (const fn of byFile.get(file) ?? []) {
+      if (fn.line <= line && line <= fn.endLine && (!best || fn.line >= best.line)) best = fn;
+    }
+    return best;
+  };
+}
+
+/** Every function that reaches a query, with its first step on a shortest path. */
+function stepsToQuery(
+  functions: readonly FunctionIndexFact[],
+  queries: readonly ResolvedQuery[],
+  functionAt: (file: string, line: number) => FunctionIndexFact | null,
+  resolve: GoCallResolver,
+): Map<FunctionIndexFact, Step> {
+  const callers = new Map<FunctionIndexFact, FunctionIndexFact[]>();
+  for (const caller of functions) {
+    const onMiss = new Set(caller.onMiss?.calls);
+    for (const call of new Set(caller.functionCalls)) {
+      if (onMiss.has(call)) continue;
+      for (const callee of resolve(call, caller)) {
+        const list = callers.get(callee);
+        if (list) list.push(caller);
+        else callers.set(callee, [caller]);
+      }
+    }
+  }
+  const steps = new Map<FunctionIndexFact, Step>();
+  for (const query of queries) {
+    const fn = functionAt(query.file, query.line);
+    if (fn && !steps.has(fn) && !(fn.onMiss && query.line > fn.onMiss.after)) steps.set(fn, { query, next: null });
+  }
+  // Breadth first from the querying functions; the Map yields what is added.
+  for (const [fn, step] of steps) {
+    for (const caller of callers.get(fn) ?? []) {
+      if (!steps.has(caller)) steps.set(caller, { query: step.query, next: fn });
+    }
+  }
+  return steps;
+}
+
+/**
+ * The loops that reach a query through a call.
+ *
+ * @param loopCalls - The run's `loop-calls` fact.
+ * @param functions - The run's `function-index` fact.
+ * @param queries - The run's proven query calls.
+ * @param resolve - The call resolver over the same functions.
+ * @param direct - Loops already reported for a query in their own body.
+ * @returns One fact per loop not in `direct`, at the first call that reaches a query.
+ */
+export function loopCallQueries(
+  loopCalls: readonly LoopCallFact[],
+  functions: readonly FunctionIndexFact[],
+  queries: readonly ResolvedQuery[],
+  resolve: GoCallResolver,
+  direct: readonly LoopQueryFact[],
+): LoopQueryFact[] {
+  if (loopCalls.length === 0) return [];
+  const go = functions.filter((f) => f.language === 'go');
+  const functionAt = functionFinder(go);
+  const proven = queries.filter((q) => q.file.endsWith('.go') && q.handleVerdict?.kind === 'handle');
+  const steps = stepsToQuery(go, proven, functionAt, resolve);
+
+  const reported = new Set(direct.map((d) => `${d.file}\0${d.loopLine}`));
+  const ordinals = new Map<string, number>();
+  const out: LoopQueryFact[] = [];
+  for (const site of loopCalls) {
+    const loop = `${site.file}\0${site.loopLine}`;
+    const caller = reported.has(loop) ? null : functionAt(site.file, site.line);
+    // The index leaves out calls of the function's own parameters and locals.
+    if (!caller?.functionCalls.includes(site.call)) continue;
+    const callee = resolve(site.call, caller).find((fn) => fn !== caller && steps.has(fn));
+    if (!callee) continue;
+    reported.add(loop);
+
+    const through: string[] = [];
+    let query: ResolvedQuery | null = null;
+    for (let fn: FunctionIndexFact | null = callee; fn; ) {
+      const step: Step = steps.get(fn)!;
+      through.push(label(fn));
+      query = step.query;
+      fn = step.next;
+    }
+    const base = `${label(caller)}:loop-call`;
+    const ordinal = ordinals.get(`${site.file}\0${base}`) ?? 0;
+    ordinals.set(`${site.file}\0${base}`, ordinal + 1);
+    out.push({
+      file: site.file,
+      line: site.line,
+      column: site.column,
+      symbol: ordinal === 0 ? base : `${base}#${ordinal}`,
+      loopLine: site.loopLine,
+      depth: site.depth,
+      reaches: { through, file: query!.file, line: query!.line },
+    });
+  }
+  return out;
+}
