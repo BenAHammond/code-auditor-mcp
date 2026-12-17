@@ -398,6 +398,34 @@ function goDbPackages(seeds: ReadonlyMap<string, ReadonlyMap<string, ProvenanceE
  * TypeScript: the per-file provenance/activity mirror of `passesFileGate`.
  * Go: its package holds a DB-provenanced name (see `goDbPackages`), or an SQL tag.
  */
+/**
+ * A file's DB-activity roots, less those imported from a declared package that
+ * is not a database client. The per-file activity set counts any receiver handed
+ * a SQL literal, because the per-file producer cannot see the project's declared
+ * packages; here they are known. `expect` from a declared `vitest` handed SQL
+ * text is a test assertion, not DB activity. Only that proof removes a root: one
+ * this environment merely cannot bind (`trxClient` reached through `this`, an
+ * ambient name) keeps its activity.
+ *
+ * @param roots - The file's DB-activity roots.
+ * @param bindings - The file's receiver bindings.
+ * @param dbProvenanced - The file's DB-provenanced names.
+ * @param declaredTypePackages - The project's declared packages.
+ * @returns The roots that remain evidence of DB activity.
+ */
+export function withoutNonDbPackageRoots(
+  roots: ReadonlySet<string>,
+  bindings: RootResolutionEnv['bindings'],
+  dbProvenanced: ReadonlyMap<string, ProvenanceEvidence>,
+  declaredTypePackages: ReadonlySet<string> | undefined,
+): Set<string> {
+  const env = { provenance: dbProvenanced, bindings, declaredTypePackages, adapter: undefined, sourceCode: '' } as unknown as RootResolutionEnv;
+  return new Set([...roots].filter((root) => {
+    env.importNotHandleReason = undefined;
+    return !(classifyRootIdentifier(root, env) === 'not-handle' && env.importNotHandleReason !== undefined);
+  }));
+}
+
 interface DbContextEvidence {
   /** The corpus's DB-provenanced names. */
   readonly dbProvenanced: ReadonlyMap<string, ProvenanceEvidence>;
@@ -413,12 +441,7 @@ function passesDbContextGate(file: string, isGo: boolean, hasSqlTag: boolean, ev
   const { dbProvenanced, activityByFile, dbPackages, declaredTypePackages } = evidence;
   if (isGo) return hasSqlTag || dbPackages.has(packageDirOf(file));
   const activity = rehydrateReceiverActivity(activityByFile.get(file));
-  // The per-file activity set counts any receiver handed a SQL literal, because
-  // the per-file producer cannot see the project's declared packages. Here it
-  // can: a receiver the declaration proves not a handle (`expect` imported from
-  // a declared `vitest`) is SQL text handed to a test assertion, not DB activity.
-  const env = { provenance: dbProvenanced, bindings: activity.bindings, declaredTypePackages, adapter: undefined, sourceCode: '' } as unknown as RootResolutionEnv;
-  const dbActivity = new Set([...activity.dbActivity].filter((root) => classifyRootIdentifier(root, env) !== 'not-handle'));
+  const dbActivity = withoutNonDbPackageRoots(activity.dbActivity, activity.bindings, dbProvenanced, declaredTypePackages);
   return passesFileGateRehydrated(file, hasSqlTag, dbProvenanced as Map<string, ProvenanceEvidence>, dbActivity);
 }
 
