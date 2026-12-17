@@ -44,8 +44,15 @@ type SecurityNeeds = typeof SECURITY_NEEDS;
  */
 const DATABASE_URL = /\b(?:mongodb(?:\+srv)?|postgres(?:ql)?|mysql):\/\/[^\s"'`/]*[A-Za-z0-9][^\s"'`/]*/i;
 
-/** ADO.NET-style connection strings, which name their server and database. */
-const KEYED_CONNECTION = [/Server=.*;Database=/i, /Data Source=.*;Initial Catalog=/i];
+/**
+ * ADO.NET-style connection strings, which name their server and database. As
+ * for a URL, an elided one (`Server=…;Database=` in prose) names neither: each
+ * value has at least one letter or digit.
+ */
+const KEYED_CONNECTION = [
+  /Server=[^;]*[A-Za-z0-9][^;]*;\s*Database=[^;\s]*[A-Za-z0-9]/i,
+  /Data Source=[^;]*[A-Za-z0-9][^;]*;\s*Initial Catalog=[^;\s]*[A-Za-z0-9]/i,
+];
 
 /** The quote characters that open a string in the languages this rule reads. */
 const QUOTES = new Set(['"', "'", '`']);

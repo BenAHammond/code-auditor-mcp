@@ -87,6 +87,11 @@ describe('Spec 68 hardcoded-connection parity (migrated analyze(ctx) === golden 
     expect(nu.length).toBeGreaterThan(0);
   });
 
+  it('does not fire on prose naming the keyed form with its values elided', async () => {
+    const nu = await slice("export const help = 'pass an ADO.NET Server=…;Database= string';\n");
+    expect(nu).toEqual([]);
+  });
+
   it('fires on a top-level connection string (enclosing identity = top-level)', async () => {
     const nu = await slice(
       'const url = "mysql://root@localhost:3306/app";\n' +
