@@ -254,6 +254,13 @@ describe('Go parity: every Go-reading rule reports its Go fixture', () => {
   const at = (m: Marker) => violations.filter((v) => v.rule === m.rule && path.relative(proj, v.file) === m.file && v.line === m.line);
   const near = (m: Marker) => violations.filter((v) => v.rule === m.rule && path.relative(proj, v.file) === m.file).map((v) => v.line);
 
+  // A Go `+` operand is a value, not SQL: `FROM app.` + table + ` WHERE`
+  // (repo.go Occupied) must never surface as a table named by source text.
+  it('no finding names a table taken from Go source text', () => {
+    const fragment = /Table '[^']*\+|'\s*\+\s*\w+\s*\+\s*'/;
+    expect(violations.filter((v) => fragment.test(v.message)).map((v) => `${path.relative(proj, v.file)}:${v.line} ${v.rule}: ${v.message}`)).toEqual([]);
+  });
+
   it('every marker names a rule the registry declares', () => {
     const known = new Set(MIGRATED_RULES.map((r) => r.id));
     expect(MARKERS.filter((m) => !known.has(m.rule)).map((m) => `${m.file}:${m.line} ${m.rule}`)).toEqual([]);
