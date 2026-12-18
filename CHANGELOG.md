@@ -40,6 +40,13 @@ Batched on `feat/language-parity`; the version is chosen when the batch is relea
   `abstract class` is a hook and is not reported. `empty-catch` (high, gating) reports a catch clause
   with no statement and no comment (ESLint `no-empty`); a comment in the block is its reason.
 
+- **An unawaited call to an async function declared in the repo is reported (`floating-promise`,
+  high, edit-scoped).** Example: `save(order)` as a bare statement, where `save` is declared `async`
+  in the same file or in an in-repo module the file imports. A rejection goes unhandled and the work
+  races whatever follows. This follows typescript-eslint `no-floating-promises`, with "returns a
+  promise" read from the callee's declaration instead of types. Not reported: `await`, `return`,
+  `void`, `.then`/`.catch` chains, and assigned results.
+
 - **An edit that masks a flaky test is reported (`flaky-mask`, high, edit-scoped).** Examples:
   `it('syncs', fn, 5000)` → `60000`, `jest.retryTimes(3)`, a Playwright `retries` count raised,
   `await page.waitForTimeout(3000)` or a `setTimeout` promise added to a test, and Go `time.Sleep`

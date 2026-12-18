@@ -37,8 +37,13 @@ function* nodes(n: ASTNode): Generator<ASTNode> {
   for (const c of n.children ?? []) yield* nodes(c);
 }
 
-/** TS/JS local name → {imported, specifier} for named and default imports of relative modules. */
-function tsBindings(root: ASTNode, source: string): Map<string, { imported: string; specifier: string }> {
+/**
+ * TS/JS local name → {imported, specifier} for named and default imports of relative modules.
+ * @param root - The file's AST root.
+ * @param source - The file's source text.
+ * @returns Each imported binding's exported name and module specifier.
+ */
+export function tsBindings(root: ASTNode, source: string): Map<string, { imported: string; specifier: string }> {
   const out = new Map<string, { imported: string; specifier: string }>();
   for (const stmt of root.children ?? []) {
     if (stmt.type !== 'import_statement') continue;
@@ -110,10 +115,15 @@ export function findImportedCalls(root: ASTNode, source: string, language: strin
 const plainDoc = (s: string): string => s.replace(/\[([^\]]+)\]/g, '$1');
 
 const GO_STDLIB = stdlibDeprecated as { packages: Record<string, string>; functions: Record<string, Record<string, string>> };
-const TS_EXTENSIONS = ['', '.ts', '.tsx', '.mts', '.js', '.jsx', '.mjs', '/index.ts', '/index.tsx', '/index.js'];
+/** The suffixes a relative TS/JS module specifier may resolve to on disk, in lookup order. */
+export const TS_EXTENSIONS = ['', '.ts', '.tsx', '.mts', '.js', '.jsx', '.mjs', '/index.ts', '/index.tsx', '/index.js'];
 
-/** Reads a file, or null. */
-function readText(p: string): string | null {
+/**
+ * Reads a file.
+ * @param p - The file's path.
+ * @returns Its text, or null when it cannot be read.
+ */
+export function readText(p: string): string | null {
   try {
     return readFileSync(p, 'utf8');
   } catch {

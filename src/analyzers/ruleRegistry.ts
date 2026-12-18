@@ -821,6 +821,21 @@ export const RULE_REGISTRY: Record<string, Readonly<RuleRegistryEntry>> = {
       ],
     },
   },
+  'floating-promise': {
+    input: ['files'],
+    resolvable: false,
+    message: 'Floating promise: a bare call statement of a function declared async (or `: Promise<…>`) in the repo, with no await, return, void or .then/.catch, so a rejection goes unhandled and the work races what follows (no-floating-promises).',
+    docs: 'floating-promise',
+    thresholds: [],
+    samples: {
+      valid: [
+        { code: 'async function save(o: unknown): Promise<void> {}\nexport function onSubmit(order: unknown): void {\n  void save(order);\n}', nearMiss: true },
+      ],
+      invalid: [
+        { code: 'async function save(o: unknown): Promise<void> {}\nexport function onSubmit(order: unknown): void {\n  save(order);\n}' },
+      ],
+    },
+  },
   'flaky-mask': {
     input: ['files'],
     resolvable: false,

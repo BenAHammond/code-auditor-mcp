@@ -107,6 +107,7 @@ export interface FactShapes {
   'special-cases': SpecialCaseFact[];
   'conditional-assertions': ConditionalAssertionFact[];
   'mocked-subjects': MockedSubjectFact[];
+  'floating-calls': FloatingCallFact[];
   'type-escapes': TypeEscapeFact[];
   leftovers: LeftoverFact[];
   'stub-bodies': StubBodyFact[];
@@ -1923,6 +1924,9 @@ export type GoSwitchFact = {
 /** An `if (x === A) return B` with non-trivial literals (see `phase/fixtureSpecialCases.ts`). */
 /** An assertion that runs only on some paths of a test (see `phase/conditionalAssertions.ts`). */
 /** A test's mock of the module it is named after (see `phase/mockedSubjects.ts`). */
+/** A bare call statement of a possibly promise-returning callee (see `phase/floatingPromises.ts`). */
+export type FloatingCallFact = import('./floatingPromises.js').FloatingCall & { file: string };
+
 export type MockedSubjectFact = import('./mockedSubjects.js').MockedSubject & { file: string };
 
 export type ConditionalAssertionFact = import('./conditionalAssertions.js').ConditionalAssertion & { file: string };
@@ -2670,6 +2674,7 @@ export interface SupplyingFormats {
   'special-cases': 'typescript' | 'tsx' | 'javascript' | 'go';
   'conditional-assertions': 'typescript' | 'tsx' | 'javascript';
   'mocked-subjects': 'typescript' | 'tsx' | 'javascript';
+  'floating-calls': 'typescript' | 'tsx' | 'javascript';
   'type-escapes': 'typescript' | 'tsx' | 'javascript' | 'go';
   leftovers: 'typescript' | 'tsx' | 'javascript' | 'go';
   'stub-bodies': 'typescript' | 'tsx' | 'javascript' | 'go';

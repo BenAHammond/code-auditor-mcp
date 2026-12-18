@@ -71,6 +71,7 @@ import type {
   StringLiteralFact, SilencedCheckFact, TypeEscapeFact, LeftoverFact, StubBodyFact, TestEnvironmentFact, ShortCircuitFact,
   DroppedErrorFact,
   ConditionalAssertionFact,
+  FloatingCallFact,
   SecretCandidate,
   SecurityCandidate,
   QuerySiteFact,
@@ -1166,6 +1167,7 @@ export async function runShortcutsSlice(files: readonly InputFile[], thresholds:
   const circuits: ShortCircuitFact[] = [];
   const dropped: DroppedErrorFact[] = [];
   const conditional: ConditionalAssertionFact[] = [];
+  const floating: FloatingCallFact[] = [];
   for (const input of files) {
     const parsed = await parseOne(input);
     if (!parsed) continue;
@@ -1180,6 +1182,8 @@ export async function runShortcutsSlice(files: readonly InputFile[], thresholds:
       if (stubProducer) stubs.push(...stubProducer.process(parsed) as StubBodyFact[]);
       const testEnvProducer = fileProducerFor('test-environment', parsed.format);
       if (testEnvProducer) testEnv.push(...testEnvProducer.process(parsed) as TestEnvironmentFact[]);
+      const floatingProducer = fileProducerFor('floating-calls', parsed.format);
+      if (floatingProducer) floating.push(...floatingProducer.process(parsed) as FloatingCallFact[]);
       const conditionalProducer = fileProducerFor('conditional-assertions', parsed.format);
       if (conditionalProducer) conditional.push(...conditionalProducer.process(parsed) as ConditionalAssertionFact[]);
       const droppedProducer = fileProducerFor('dropped-errors', parsed.format);
@@ -1202,7 +1206,8 @@ export async function runShortcutsSlice(files: readonly InputFile[], thresholds:
     'special-cases': [],
     'conditional-assertions': conditional,
     // mocked-subject names its subject from the test file's path; a sample snippet has none.
-    'mocked-subjects': [] }, ['typescript', 'tsx', 'javascript', 'go'], thresholds);
+    'mocked-subjects': [],
+    'floating-calls': floating }, ['typescript', 'tsx', 'javascript', 'go'], thresholds);
 }
 
 // ── security-candidates slice (security-candidates → 3 defect rules) ────────

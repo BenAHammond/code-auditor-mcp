@@ -77,6 +77,7 @@ export const INAPPLICABLE_REASONS = {
   'no-catch-clause': 'the language has no try/catch; an error is a returned value (Go) or a pcall result (Lua), not a caught exception',
   'branch-is-the-assertion': "the language's test idiom asserts by branching (`if got != want { t.Fatalf(...) }`); it has no assertion call that could sit under a guard",
   'no-module-mocking': 'the language cannot replace an imported package at run time; a test double is passed in through an interface, so a test cannot swap out the module it tests',
+  'no-promise-values': 'the language has no promise value; concurrent work is started explicitly (`go f()`), so no call can leave a promise unhandled',
   'case-is-visibility': "the language makes an identifier's case its visibility (exported vs unexported), so casing is not a style choice",
 } as const;
 

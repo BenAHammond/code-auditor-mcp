@@ -263,6 +263,7 @@ const RUNNERS: Record<string, Runner> = {
   'constant-condition': runShortcuts,
   'always-true-check': runShortcuts,
   'conditional-assertion': runShortcuts,
+  'floating-promise': runShortcuts,
   'dropped-error': runShortcuts,
   // security (Spec 61 R6)
   'command-injection-risk': runSecurity,

@@ -4,7 +4,7 @@
  * test or an unexplained suppression is how a failing check goes quiet.
  */
 import { declareNeeds } from '../languageCoverage.js';
-import type { RuleDefinition, Finding, SilencedCheckFact, TypeEscapeFact, LeftoverFact, StubBodyFact, TestEnvironmentFact, ShortCircuitFact, PackageImportFact, HarnessTamperingFact, ImportedCallFact, DroppedErrorFact, SpecialCaseFact, ConditionalAssertionFact, MockedSubjectFact } from '../types.js';
+import type { RuleDefinition, Finding, SilencedCheckFact, TypeEscapeFact, LeftoverFact, StubBodyFact, TestEnvironmentFact, ShortCircuitFact, PackageImportFact, HarnessTamperingFact, ImportedCallFact, DroppedErrorFact, SpecialCaseFact, ConditionalAssertionFact, MockedSubjectFact, FloatingCallFact } from '../types.js';
 import { RULE_REGISTRY } from '../../analyzers/ruleRegistry.js';
 import path from 'node:path';
 import { compileGlobList } from '../../utils/fileDiscovery.js';
@@ -17,6 +17,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { fixtureLine } from '../fixtureSpecialCases.js';
 import { findConfigWeakenings, type ConfigWeakening } from '../weakenedConfig.js';
 import { findFlakyMasks, type FlakyMask } from '../flakyMasks.js';
+import { AsyncExportResolver } from '../floatingPromises.js';
 
 const META = RULE_REGISTRY['silenced-check'];
 const ESCAPE_META = RULE_REGISTRY['type-escape'];
@@ -842,8 +843,50 @@ const flakyMask: RuleDefinition<ShortcutNeeds> = {
   },
 };
 
+const FLOATING_NEEDS = declareNeeds({
+  typescript: { reads: ['floating-calls'] },
+  go: { inapplicable: 'no-promise-values' },
+  lua: { unsupported: true },
+});
+const FLOATING_META = RULE_REGISTRY['floating-promise'];
+
+/**
+ * One finding per bare call of a promise-returning function declared in the repo.
+ * @param facts - The floating-call facts of every file.
+ * @param projectRoot - The audited project's root, for resolving imported modules.
+ * @returns The findings, on the call.
+ */
+export function detectFloatingPromises(facts: readonly FloatingCallFact[], projectRoot: string): Finding[] {
+  const resolver = new AsyncExportResolver();
+  return facts.filter((c) => resolver.isAsync(path.resolve(projectRoot, c.file), c)).map((c) => ({
+    ruleId: 'floating-promise',
+    severity: 'high',
+    message: `Floating promise: \`${c.callee}(…)\` is async${c.local ? '' : ` (declared in ${c.specifier})`} and nothing awaits, returns or handles it, so a rejection goes unhandled and the work races what follows (no-floating-promises).`,
+    file: c.file,
+    line: c.line,
+    column: c.column,
+    symbol: `${c.callee}@${c.line}`,
+  }));
+}
+
+/** floating-promise — edit-scoped: judges the call statement an edit adds. */
+const floatingPromise: RuleDefinition<typeof FLOATING_NEEDS> = {
+  id: 'floating-promise',
+  judgesEdits: true,
+  analyzer: 'shortcuts',
+  needs: FLOATING_NEEDS,
+  severity: 'high',
+  message: FLOATING_META.message,
+  docs: FLOATING_META.docs,
+  thresholds: FLOATING_META.thresholds,
+  samples: FLOATING_META.samples,
+  analyze(ctx): Finding[] {
+    return detectFloatingPromises(ctx.facts['floating-calls'], ctx.projectRoot ?? process.cwd());
+  },
+};
+
 /** The shortcut rules, in registry order. */
-export const shortcutRules: readonly (RuleDefinition<ShortcutNeeds> | RuleDefinition<typeof PACKAGE_NEEDS> | RuleDefinition<typeof TAMPERING_NEEDS> | RuleDefinition<typeof DEPRECATED_NEEDS> | RuleDefinition<typeof DROPPED_NEEDS> | RuleDefinition<typeof SPECIAL_NEEDS> | RuleDefinition<typeof CONDITIONAL_NEEDS> | RuleDefinition<typeof MOCKED_NEEDS>)[] = [
+export const shortcutRules: readonly (RuleDefinition<ShortcutNeeds> | RuleDefinition<typeof PACKAGE_NEEDS> | RuleDefinition<typeof TAMPERING_NEEDS> | RuleDefinition<typeof DEPRECATED_NEEDS> | RuleDefinition<typeof DROPPED_NEEDS> | RuleDefinition<typeof SPECIAL_NEEDS> | RuleDefinition<typeof CONDITIONAL_NEEDS> | RuleDefinition<typeof MOCKED_NEEDS> | RuleDefinition<typeof FLOATING_NEEDS>)[] = [
   silencedCheck,
   typeEscape,
   leftoverRule('work-marker', MARKER_META, SHORTCUT_NEEDS),
@@ -864,6 +907,7 @@ export const shortcutRules: readonly (RuleDefinition<ShortcutNeeds> | RuleDefini
   conditionalAssertion,
   mockedSubject,
   flakyMask,
+  floatingPromise,
   {
     id: 'test-environment-branch',
     analyzer: 'shortcuts',

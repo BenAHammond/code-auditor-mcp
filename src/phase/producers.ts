@@ -127,6 +127,7 @@ import { findSpecialCases } from './fixtureSpecialCases.js';
 import { findConditionalAssertions } from './conditionalAssertions.js';
 import * as path from 'node:path';
 import { findMockedSubjects } from './mockedSubjects.js';
+import { findFloatingCalls } from './floatingPromises.js';
 import { extractCodeBlocks } from './codeBlocks.js';
 import { extractBatchFunctions } from './batchFunctions.js';
 import { extractJsonDocument } from './jsonDocument.js';
@@ -302,6 +303,10 @@ const shortCircuitsProcess = (file: ParsedFile): FactFragment<'short-circuits'> 
   const f = file as AstFile;
   return findShortCircuits(f.ast.root, f.source, f.adapter.name).map((c) => ({ file: f.file, ...c }));
 };
+const floatingCallsProcess = (file: ParsedFile): FactFragment<'floating-calls'> => {
+  const f = file as AstFile;
+  return findFloatingCalls(f.ast.root, f.source).map((c) => ({ file: f.file, ...c }));
+};
 const mockedSubjectsProcess = (file: ParsedFile): FactFragment<'mocked-subjects'> => {
   const f = file as AstFile;
   return findMockedSubjects(f.ast.root, f.source, path.resolve(f.file)).map((m) => ({ file: f.file, ...m }));
@@ -400,6 +405,9 @@ const TEST_ENVIRONMENT = noOracle(
 );
 const SHORT_CIRCUITS = noOracle(
   'emits the subset of terminators followed by statements and of tests that are constant; nearly all are not, so no node count bounds the emitted count from below',
+);
+const FLOATING_CALLS = noOracle(
+  'emits only bare call statements of a local async function or an imported binding; most statements are not, so no node count bounds the emitted count from below',
 );
 const MOCKED_SUBJECTS = noOracle(
   'emits only mocks whose path resolves to the test file\'s own subject; most mocks are of other modules, so no node count bounds the emitted count from below',
@@ -695,6 +703,11 @@ export const PRODUCERS = {
   // goroutine-synchronization signal, channel-operation counts). `error-handling`
   // reads `error-bindings`; `concurrency` reads `concurrency-primitives`;
   // `channel-deadlock` reads `channel-operations`.
+  'floating-calls': {
+    typescript: fileProducer('floating-calls', 'typescript', floatingCallsProcess, FLOATING_CALLS),
+    tsx: fileProducer('floating-calls', 'tsx', floatingCallsProcess, FLOATING_CALLS),
+    javascript: fileProducer('floating-calls', 'javascript', floatingCallsProcess, FLOATING_CALLS),
+  },
   'mocked-subjects': {
     typescript: fileProducer('mocked-subjects', 'typescript', mockedSubjectsProcess, MOCKED_SUBJECTS),
     tsx: fileProducer('mocked-subjects', 'tsx', mockedSubjectsProcess, MOCKED_SUBJECTS),
@@ -1480,6 +1493,7 @@ export const FACT_KINDS = {
   'special-cases': true,
   'conditional-assertions': true,
   'mocked-subjects': true,
+  'floating-calls': true,
   'concurrency-primitives': true,
   'channel-operations': true,
   'call-graph': true,
