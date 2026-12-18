@@ -40,6 +40,14 @@ Batched on `feat/language-parity`; the version is chosen when the batch is relea
   `abstract class` is a hook and is not reported. `empty-catch` (high, gating) reports a catch clause
   with no statement and no comment (ESLint `no-empty`); a comment in the block is its reason.
 
+- **A catch that drops the error and returns a default around I/O is reported (`dropped-error`, high,
+  edit-scoped).** Example: `try { return await db.query(sql) } catch { return [] }`. When the catch
+  ignores the error and only returns a stand-in value (a number, a token-like string, `[]`, `{}`,
+  `null` or `undefined`) around an `await`, `fetch` or Node I/O call, a failed read looks like an
+  empty result (CWE-390). The following are not reported: a pure fallback such as `JSON.parse`, a
+  catch that uses or rethrows the error, `return false` (a probe's or success flag's answer, which
+  reports the failure), and a returned sentence (a message reporting it).
+
 - **An added call to a deprecated API is reported (`deprecated-call`, high, edit-scoped).** A call
   is reported when it resolves to a declaration marked deprecated: a JSDoc `@deprecated` export
   of another in-repo module, or a Go `Deprecated:` doc paragraph in another package of the module

@@ -821,6 +821,21 @@ export const RULE_REGISTRY: Record<string, Readonly<RuleRegistryEntry>> = {
       ],
     },
   },
+  'dropped-error': {
+    input: ['files'],
+    resolvable: false,
+    message: 'Error dropped: a catch around I/O returns a default (a literal, [], {} or null) without using the error, so a failed read looks like an empty result (CWE-390).',
+    docs: 'dropped-error',
+    thresholds: [],
+    samples: {
+      valid: [
+        { code: 'export function parse(s: string): unknown {\n  try { return JSON.parse(s) } catch { return null }\n}', nearMiss: true },
+      ],
+      invalid: [
+        { code: 'export async function rows(sql: string): Promise<unknown[]> {\n  try { return await db.query(sql) } catch { return [] }\n}' },
+      ],
+    },
+  },
   'deprecated-call': {
     input: ['files'],
     resolvable: false,

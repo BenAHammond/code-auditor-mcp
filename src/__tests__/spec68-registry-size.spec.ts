@@ -15,7 +15,7 @@ import { describe, it, expect } from 'vitest';
 import { MIGRATED_RULES } from '../phase/rules/registry.js';
 
 describe('Spec 68 §2.1 — the migrated-rules registry', () => {
-  it('holds all 110 rules once migration is complete (97 less the three retired dependency-graph suggestions, plus value-documentation, silenced-check, type-escape, work-marker, debugger-statement, debug-print, stub-body, empty-catch, test-environment-branch, unreachable-code, constant-condition, weakened-test, nil-error-return, undeclared-import, harness-tampering and deprecated-call)', () => {
-    expect(MIGRATED_RULES.length).toBe(110);
+  it('holds all 111 rules once migration is complete (97 less the three retired dependency-graph suggestions, plus value-documentation, silenced-check, type-escape, work-marker, debugger-statement, debug-print, stub-body, empty-catch, test-environment-branch, unreachable-code, constant-condition, weakened-test, nil-error-return, undeclared-import, harness-tampering, deprecated-call and dropped-error)', () => {
+    expect(MIGRATED_RULES.length).toBe(111);
   });
 });

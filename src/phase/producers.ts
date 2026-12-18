@@ -122,6 +122,7 @@ import { findNilErrReturns } from './goNilErrReturns.js';
 import { findPackageImports } from './undeclaredImports.js';
 import { findTampering } from './harnessTampering.js';
 import { findImportedCalls } from './deprecatedCalls.js';
+import { findDroppedErrors } from './droppedErrors.js';
 import { extractCodeBlocks } from './codeBlocks.js';
 import { extractBatchFunctions } from './batchFunctions.js';
 import { extractJsonDocument } from './jsonDocument.js';
@@ -297,6 +298,10 @@ const shortCircuitsProcess = (file: ParsedFile): FactFragment<'short-circuits'> 
   const f = file as AstFile;
   return findShortCircuits(f.ast.root, f.source, f.adapter.name).map((c) => ({ file: f.file, ...c }));
 };
+const droppedErrorsProcess = (file: ParsedFile): FactFragment<'dropped-errors'> => {
+  const f = file as AstFile;
+  return findDroppedErrors(f.ast.root, f.source).map((d) => ({ file: f.file, ...d }));
+};
 const importedCallsProcess = (file: ParsedFile): FactFragment<'imported-calls'> => {
   const f = file as AstFile;
   return findImportedCalls(f.ast.root, f.source, f.adapter.name).map((c) => ({ file: f.file, language: f.adapter.name, ...c }));
@@ -379,6 +384,9 @@ const TEST_ENVIRONMENT = noOracle(
 );
 const SHORT_CIRCUITS = noOracle(
   'emits the subset of terminators followed by statements and of tests that are constant; nearly all are not, so no node count bounds the emitted count from below',
+);
+const DROPPED_ERRORS = noOracle(
+  'emits only catches whose whole body returns a default around I/O; most catches are not, so no node count bounds the emitted count from below',
 );
 const IMPORTED_CALLS = noOracle(
   'emits only calls whose callee is bound by an import of another module (TS relative imports, Go import paths); most calls are local, so no node count bounds the emitted count from below',
@@ -662,6 +670,11 @@ export const PRODUCERS = {
   // goroutine-synchronization signal, channel-operation counts). `error-handling`
   // reads `error-bindings`; `concurrency` reads `concurrency-primitives`;
   // `channel-deadlock` reads `channel-operations`.
+  'dropped-errors': {
+    typescript: fileProducer('dropped-errors', 'typescript', droppedErrorsProcess, DROPPED_ERRORS),
+    tsx: fileProducer('dropped-errors', 'tsx', droppedErrorsProcess, DROPPED_ERRORS),
+    javascript: fileProducer('dropped-errors', 'javascript', droppedErrorsProcess, DROPPED_ERRORS),
+  },
   'imported-calls': {
     typescript: fileProducer('imported-calls', 'typescript', importedCallsProcess, IMPORTED_CALLS),
     tsx: fileProducer('imported-calls', 'tsx', importedCallsProcess, IMPORTED_CALLS),
@@ -1422,6 +1435,7 @@ export const FACT_KINDS = {
   'package-imports': true,
   'harness-tampering': true,
   'imported-calls': true,
+  'dropped-errors': true,
   'concurrency-primitives': true,
   'channel-operations': true,
   'call-graph': true,

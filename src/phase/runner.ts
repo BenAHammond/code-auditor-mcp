@@ -69,6 +69,7 @@ import type {
   ImportFormFact,
   ImportFact,
   StringLiteralFact, SilencedCheckFact, TypeEscapeFact, LeftoverFact, StubBodyFact, TestEnvironmentFact, ShortCircuitFact,
+  DroppedErrorFact,
   SecretCandidate,
   SecurityCandidate,
   QuerySiteFact,
@@ -1162,6 +1163,7 @@ export async function runShortcutsSlice(files: readonly InputFile[], thresholds:
   const stubs: StubBodyFact[] = [];
   const testEnv: TestEnvironmentFact[] = [];
   const circuits: ShortCircuitFact[] = [];
+  const dropped: DroppedErrorFact[] = [];
   for (const input of files) {
     const parsed = await parseOne(input);
     if (!parsed) continue;
@@ -1176,6 +1178,8 @@ export async function runShortcutsSlice(files: readonly InputFile[], thresholds:
       if (stubProducer) stubs.push(...stubProducer.process(parsed) as StubBodyFact[]);
       const testEnvProducer = fileProducerFor('test-environment', parsed.format);
       if (testEnvProducer) testEnv.push(...testEnvProducer.process(parsed) as TestEnvironmentFact[]);
+      const droppedProducer = fileProducerFor('dropped-errors', parsed.format);
+      if (droppedProducer) dropped.push(...droppedProducer.process(parsed) as DroppedErrorFact[]);
       const circuitProducer = fileProducerFor('short-circuits', parsed.format);
       if (circuitProducer) circuits.push(...circuitProducer.process(parsed) as ShortCircuitFact[]);
     } finally {
@@ -1188,7 +1192,8 @@ export async function runShortcutsSlice(files: readonly InputFile[], thresholds:
     // harness-tampering skips test files by the configured testGlobs and reads package.json bin targets.
     'harness-tampering': [],
     // deprecated-call reads the declaring module from disk; a single-file slice has none.
-    'imported-calls': [] }, ['typescript', 'tsx', 'javascript', 'go'], thresholds);
+    'imported-calls': [],
+    'dropped-errors': dropped }, ['typescript', 'tsx', 'javascript', 'go'], thresholds);
 }
 
 // ── security-candidates slice (security-candidates → 3 defect rules) ────────

@@ -4,7 +4,7 @@
  * test or an unexplained suppression is how a failing check goes quiet.
  */
 import { declareNeeds } from '../languageCoverage.js';
-import type { RuleDefinition, Finding, SilencedCheckFact, TypeEscapeFact, LeftoverFact, StubBodyFact, TestEnvironmentFact, ShortCircuitFact, PackageImportFact, HarnessTamperingFact, ImportedCallFact } from '../types.js';
+import type { RuleDefinition, Finding, SilencedCheckFact, TypeEscapeFact, LeftoverFact, StubBodyFact, TestEnvironmentFact, ShortCircuitFact, PackageImportFact, HarnessTamperingFact, ImportedCallFact, DroppedErrorFact } from '../types.js';
 import { RULE_REGISTRY } from '../../analyzers/ruleRegistry.js';
 import path from 'node:path';
 import { compileGlobList } from '../../utils/fileDiscovery.js';
@@ -506,8 +506,48 @@ const deprecatedCall: RuleDefinition<typeof DEPRECATED_NEEDS> = {
   },
 };
 
+const DROPPED_NEEDS = declareNeeds({
+  typescript: { reads: ['dropped-errors'] },
+  go: { inapplicable: 'no-catch-clause' },
+  lua: { inapplicable: 'no-catch-clause' },
+});
+const DROPPED_META = RULE_REGISTRY['dropped-error'];
+
+/**
+ * One finding per catch that drops the error and returns a default around I/O.
+ * @param facts - The dropped-error facts of every file.
+ * @returns The findings.
+ */
+export function detectDroppedErrors(facts: readonly DroppedErrorFact[]): Finding[] {
+  return facts.map((d) => ({
+    ruleId: 'dropped-error',
+    severity: 'high',
+    message: `Error dropped: this catch returns \`${d.value}\` without using the error from \`${d.io}\`, so a failed read looks like an empty result (CWE-390).`,
+    file: d.file,
+    line: d.line,
+    column: d.column,
+    symbol: `${d.io}:${d.value}@${d.line}`,
+  }));
+}
+
+/** dropped-error — edit-scoped: judges the default `return` an edit adds. */
+const droppedError: RuleDefinition<typeof DROPPED_NEEDS> = {
+  id: 'dropped-error',
+  judgesEdits: true,
+  analyzer: 'shortcuts',
+  needs: DROPPED_NEEDS,
+  severity: 'high',
+  message: DROPPED_META.message,
+  docs: DROPPED_META.docs,
+  thresholds: DROPPED_META.thresholds,
+  samples: DROPPED_META.samples,
+  analyze(ctx): Finding[] {
+    return detectDroppedErrors(ctx.facts['dropped-errors']);
+  },
+};
+
 /** The shortcut rules, in registry order. */
-export const shortcutRules: readonly (RuleDefinition<ShortcutNeeds> | RuleDefinition<typeof PACKAGE_NEEDS> | RuleDefinition<typeof TAMPERING_NEEDS> | RuleDefinition<typeof DEPRECATED_NEEDS>)[] = [
+export const shortcutRules: readonly (RuleDefinition<ShortcutNeeds> | RuleDefinition<typeof PACKAGE_NEEDS> | RuleDefinition<typeof TAMPERING_NEEDS> | RuleDefinition<typeof DEPRECATED_NEEDS> | RuleDefinition<typeof DROPPED_NEEDS>)[] = [
   silencedCheck,
   typeEscape,
   leftoverRule('work-marker', MARKER_META, SHORTCUT_NEEDS),
@@ -521,6 +561,7 @@ export const shortcutRules: readonly (RuleDefinition<ShortcutNeeds> | RuleDefini
   undeclaredImport,
   harnessTampering,
   deprecatedCall,
+  droppedError,
   {
     id: 'test-environment-branch',
     analyzer: 'shortcuts',
