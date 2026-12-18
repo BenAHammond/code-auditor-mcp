@@ -9,10 +9,9 @@
 
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { mkdtemp, readFile } from 'node:fs/promises';
-import { rmSync } from 'node:fs';
+import { rmSync, cpSync } from 'fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { execSync } from 'node:child_process';
 import { runCli } from '../__tests__/runCli.js';
 
 /** Audit one fixture directory and return its JSON report. */
@@ -20,8 +19,8 @@ async function audit(name: string, dirs: string[]): Promise<any> {
   const testDir = await mkdtemp(join(tmpdir(), `ca-unproven-${name}-`));
   dirs.push(testDir);
   const fixtureDir = join(__dirname, '..', '..', 'tests', 'fixtures', 'unproven-receiver', name);
-  execSync(`cp -r "${fixtureDir}/." "${testDir}/"`, { encoding: 'utf-8' });
-  const run = runCli(`audit --path "${testDir}" -f json -o "${testDir}"`, testDir);
+  cpSync(fixtureDir, testDir, { recursive: true });
+  const run = await runCli(`audit --path "${testDir}" -f json -o "${testDir}"`, testDir);
   expect(run.exitCode).toBe(0);
   return JSON.parse(await readFile(join(testDir, 'audit-report.json'), 'utf-8'));
 }
@@ -48,11 +47,11 @@ describe('unproven-receiver fixtures', () => {
     proven = await audit('proven', dirs);
   });
 
-  afterAll(() => {
+  afterAll(async () => {
     for (const d of dirs) try { rmSync(d, { recursive: true, force: true }); } catch { /* ignore */ }
   });
 
-  it('an unproven receiver is not a clean candidate, and the rule says it could not judge it', () => {
+  it('an unproven receiver is not a clean candidate, and the rule says it could not judge it', async () => {
     const all = entries(unproven, 'sql-injection-risk');
     expect(all.filter((e) => e.disposition === 'clean')).toEqual([]);
     const coverage = all.find((e) => typeof e.state === 'string');
@@ -63,7 +62,7 @@ describe('unproven-receiver fixtures', () => {
     expect(byRule?.[1]).toBe('1');
   });
 
-  it('a proven receiver is reported as injected', () => {
+  it('a proven receiver is reported as injected', async () => {
     const violations: any[] = proven?.analyzerResults?.['data-access']?.violations ?? [];
     expect(violations.filter((v) => v.rule === 'sql-injection-risk').map((v) => v.line)).toEqual([4]);
     const candidates = entries(proven, 'sql-injection-risk').filter((e) => e.disposition);

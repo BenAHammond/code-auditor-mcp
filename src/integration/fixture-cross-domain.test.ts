@@ -33,10 +33,9 @@
 
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { mkdtemp } from 'node:fs/promises';
-import { rmSync } from 'node:fs';
+import { rmSync, cpSync, readFileSync } from 'fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { execSync } from 'node:child_process';
 import { runCli } from '../__tests__/runCli.js';
 
 describe('cross-domain fixture', () => {
@@ -45,24 +44,24 @@ describe('cross-domain fixture', () => {
   beforeEach(async () => {
     testDir = await mkdtemp(join(tmpdir(), 'ca-xdomain-'));
     const fixtureDir = join(__dirname, '..', '..', 'tests', 'fixtures', 'cross-domain');
-    execSync(`cp -r "${fixtureDir}/." "${testDir}/"`, { encoding: 'utf-8' });
+    cpSync(fixtureDir, testDir, { recursive: true });
   });
 
-  afterEach(() => {
+  afterEach(async () => {
     try { rmSync(testDir, { recursive: true, force: true }); } catch { /* ignore */ }
   });
 
   /**
    * Run audit and return cross-domain violations normalized to relative paths.
    */
-  function runAndGetViolations(testDir: string): any[] {
-    const runResult = runCli(
+  async function runAndGetViolations(testDir: string): Promise<any[]> {
+    const runResult = await runCli(
       `audit --path "${testDir}" -f json -o "${testDir}"`,
       testDir,
     );
     expect(runResult.exitCode).toBe(0);
     const reportPath = join(testDir, 'audit-report.json');
-    const reportRaw = execSync(`cat "${reportPath}"`, { encoding: 'utf-8' });
+    const reportRaw = readFileSync(reportPath, 'utf-8');
     const report = JSON.parse(reportRaw);
     const violations = report?.analyzerResults?.['cross-domain']?.violations ?? [];
     // Normalize absolute paths to be relative to testDir
@@ -72,14 +71,14 @@ describe('cross-domain fixture', () => {
     }));
   }
 
-  it('total cross-domain violations match baseline', () => {
-    const violations = runAndGetViolations(testDir);
+  it('total cross-domain violations match baseline', async () => {
+    const violations = await runAndGetViolations(testDir);
     expect(violations.length).toBe(2);
   });
 
   describe('written-never-read', () => {
-    it('true positive: INSERT-only audit_log table triggers written-never-read', () => {
-      const violations = runAndGetViolations(testDir);
+    it('true positive: INSERT-only audit_log table triggers written-never-read', async () => {
+      const violations = await runAndGetViolations(testDir);
       const wnr = violations.filter(
         (v: any) => v.rule === 'cross-domain/written-never-read',
       );
@@ -92,8 +91,8 @@ describe('cross-domain fixture', () => {
       expect(wnr[0].message).toContain('audit_log');
     });
 
-    it('near-miss negative: events table has both write and read — no written-never-read', () => {
-      const violations = runAndGetViolations(testDir);
+    it('near-miss negative: events table has both write and read — no written-never-read', async () => {
+      const violations = await runAndGetViolations(testDir);
       const wnr = violations.filter(
         (v: any) =>
           v.rule === 'cross-domain/written-never-read' &&
@@ -102,8 +101,8 @@ describe('cross-domain fixture', () => {
       expect(wnr.length).toBe(0);
     });
 
-    it('near-miss negative: users table has both write and read — no written-never-read', () => {
-      const violations = runAndGetViolations(testDir);
+    it('near-miss negative: users table has both write and read — no written-never-read', async () => {
+      const violations = await runAndGetViolations(testDir);
       const wnr = violations.filter(
         (v: any) =>
           v.rule === 'cross-domain/written-never-read' &&
@@ -114,8 +113,8 @@ describe('cross-domain fixture', () => {
   });
 
   describe('transaction-boundary', () => {
-    it('true positive: transferCredits writes to 2 tables triggers transaction-boundary', () => {
-      const violations = runAndGetViolations(testDir);
+    it('true positive: transferCredits writes to 2 tables triggers transaction-boundary', async () => {
+      const violations = await runAndGetViolations(testDir);
       const txn = violations.filter(
         (v: any) => v.rule === 'cross-domain/multi-table-write',
       );
@@ -129,8 +128,8 @@ describe('cross-domain fixture', () => {
       expect(txn[0].message).toContain('users');
     });
 
-    it('near-miss negative: logEvent writes to only 1 table — no transaction-boundary', () => {
-      const violations = runAndGetViolations(testDir);
+    it('near-miss negative: logEvent writes to only 1 table — no transaction-boundary', async () => {
+      const violations = await runAndGetViolations(testDir);
       const txn = violations.filter(
         (v: any) =>
           v.rule === 'cross-domain/multi-table-write' &&
@@ -141,13 +140,13 @@ describe('cross-domain fixture', () => {
   });
 
   describe('audit_log INSERT-write assertion', () => {
-    it('schema_usage registers INSERT into audit_log from prepare-bind pattern', () => {
+    it('schema_usage registers INSERT into audit_log from prepare-bind pattern', async () => {
       // This test validates that the schema analyzer's table extraction (used
       // by cross-domain, different from data-access tablePatterns) properly
       // registers writes from db.prepare().bind().run() patterns. The
       // written-never-read violation above is the proof — if schema_usage
       // didn't register the INSERT, this detector wouldn't fire.
-      const violations = runAndGetViolations(testDir);
+      const violations = await runAndGetViolations(testDir);
       const wnr = violations.filter(
         (v: any) => v.rule === 'cross-domain/written-never-read',
       );
@@ -159,8 +158,8 @@ describe('cross-domain fixture', () => {
   });
 
   describe('violations carry ledger severity', () => {
-    it('cross-domain severity matches the severity ledger', () => {
-      const violations = runAndGetViolations(testDir);
+    it('cross-domain severity matches the severity ledger', async () => {
+      const violations = await runAndGetViolations(testDir);
       expect(violations.length).toBeGreaterThan(0);
       // Spec 54 re-tier: written-never-read / multi-table-write / uncovered-risk
       // are `high` (smells that "have not bitten"); read-never-written and

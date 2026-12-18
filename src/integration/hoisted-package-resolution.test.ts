@@ -10,13 +10,12 @@ import { describe, it, expect, afterAll } from 'vitest';
 import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { spawnSync } from 'node:child_process';
+import { runCliInProcess } from '../../test/hermetic/cli.js';
 
-const DIST_CLI = join(__dirname, '..', '..', 'dist', 'cli.js');
 const dirs: string[] = [];
 
 /** Write files under a fresh workspace, audit its `app/` subdirectory, return the report. */
-function auditApp(files: Record<string, string>): any {
+async function auditApp(files: Record<string, string>): Promise<any> {
   const root = mkdtempSync(join(tmpdir(), 'ca-hoisted-'));
   dirs.push(root);
   for (const [rel, text] of Object.entries(files)) {
@@ -24,13 +23,11 @@ function auditApp(files: Record<string, string>): any {
     writeFileSync(join(root, rel), text);
   }
   const app = join(root, 'app');
-  const run = spawnSync('node', [DIST_CLI, 'audit', '--path', app, '-f', 'json', '-o', app], {
+  const run = await runCliInProcess(['audit', '--path', app, '-f', 'json', '-o', app], {
     cwd: app,
-    encoding: 'utf-8',
-    timeout: 60_000,
-    env: { ...process.env, CODE_AUDITOR_DATA_DIR: join(root, '.data'), CODE_AUDITOR_TELEMETRY: '0' },
+    env: { CODE_AUDITOR_DATA_DIR: join(root, '.data'), CODE_AUDITOR_TELEMETRY: '0' },
   });
-  expect(run.status).toBe(0);
+  expect(run.exitCode).toBe(0);
   return JSON.parse(readFileSync(join(app, 'audit-report.json'), 'utf-8'));
 }
 
@@ -57,8 +54,8 @@ afterAll(() => {
 });
 
 describe('bare import resolution above the audit root', () => {
-  it('a package declared and installed above the audited directory is not a DB receiver', () => {
-    const report = auditApp({
+  it('a package declared and installed above the audited directory is not a DB receiver', async () => {
+    const report = await auditApp({
       ...APP,
       'package.json': JSON.stringify({ name: 'workspace', dependencies: { chalk: '^5.0.0' } }),
       'node_modules/chalk/package.json': JSON.stringify({ name: 'chalk', version: '5.0.0', types: 'index.d.ts' }),
@@ -67,7 +64,7 @@ describe('bare import resolution above the audit root', () => {
     expect(chalkSites(report)).toEqual([]);
   });
 
-  it('a package declared and installed nowhere up the tree is still an unproven site', () => {
-    expect(chalkSites(auditApp(APP)).length).toBe(1);
+  it('a package declared and installed nowhere up the tree is still an unproven site', async () => {
+    expect(chalkSites(await auditApp(APP)).length).toBe(1);
   });
 });

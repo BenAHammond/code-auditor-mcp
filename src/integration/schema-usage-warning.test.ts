@@ -8,27 +8,24 @@ import { describe, it, expect, afterAll } from 'vitest';
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { spawnSync } from 'node:child_process';
+import { runCliInProcess } from '../../test/hermetic/cli.js';
 
-const DIST_CLI = join(__dirname, '..', '..', 'dist', 'cli.js');
 const WARNING = 'cross-domain: this run found no SQL';
 const dirs: string[] = [];
 
 /** Audit a fresh project (its own empty data dir); return stderr. */
-function auditStderr(files: Record<string, string>): string {
+async function auditStderr(files: Record<string, string>): Promise<string> {
   const dir = mkdtempSync(join(tmpdir(), 'ca-su-warn-'));
   dirs.push(dir);
   for (const [rel, text] of Object.entries(files)) {
     mkdirSync(join(dir, rel, '..'), { recursive: true });
     writeFileSync(join(dir, rel), text);
   }
-  const run = spawnSync('node', [DIST_CLI, 'audit', '--path', dir, '-f', 'json', '-o', dir], {
+  const run = await runCliInProcess(['audit', '--path', dir, '-f', 'json', '-o', dir], {
     cwd: dir,
-    encoding: 'utf-8',
-    timeout: 60_000,
-    env: { ...process.env, CODE_AUDITOR_DATA_DIR: join(dir, '.data'), CODE_AUDITOR_TELEMETRY: '0' },
+    env: { CODE_AUDITOR_DATA_DIR: join(dir, '.data'), CODE_AUDITOR_TELEMETRY: '0' },
   });
-  expect(run.status).toBe(0);
+  expect(run.exitCode).toBe(0);
   return run.stderr;
 }
 
@@ -37,8 +34,8 @@ afterAll(() => {
 });
 
 describe('cross-domain schema-usage warning', () => {
-  it('a fresh audit of code that queries its tables does not warn', () => {
-    const stderr = auditStderr({
+  it('a fresh audit of code that queries its tables does not warn', async () => {
+    const stderr = await auditStderr({
       'package.json': JSON.stringify({ name: 'p', dependencies: { pg: '^8.11.0' } }),
       'schema.sql': 'CREATE TABLE widgets (id TEXT PRIMARY KEY, name TEXT);\n',
       'src/db.ts': "import { Pool } from 'pg';\nexport const pool = new Pool();\n",
@@ -55,8 +52,8 @@ describe('cross-domain schema-usage warning', () => {
     expect(stderr).not.toContain('requires schema_usage');
   });
 
-  it('a project with no SQL says why the table-level rules had nothing to judge', () => {
-    const stderr = auditStderr({
+  it('a project with no SQL says why the table-level rules had nothing to judge', async () => {
+    const stderr = await auditStderr({
       'package.json': JSON.stringify({ name: 'p' }),
       'src/math.ts': 'export function add(a: number, b: number): number { return a + b; }\n',
     });

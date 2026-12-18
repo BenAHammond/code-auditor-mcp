@@ -20,10 +20,9 @@
 
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { mkdtemp } from 'node:fs/promises';
-import { rmSync } from 'node:fs';
+import { rmSync, cpSync, readFileSync } from 'fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { execSync } from 'node:child_process';
 import { runCli } from '../__tests__/runCli.js';
 
 describe('conventions fixture', () => {
@@ -32,24 +31,24 @@ describe('conventions fixture', () => {
   beforeEach(async () => {
     testDir = await mkdtemp(join(tmpdir(), 'ca-conv-'));
     const fixtureDir = join(__dirname, '..', '..', 'tests', 'fixtures', 'conventions');
-    execSync(`cp -r "${fixtureDir}/." "${testDir}/"`, { encoding: 'utf-8' });
+    cpSync(fixtureDir, testDir, { recursive: true });
   });
 
-  afterEach(() => {
+  afterEach(async () => {
     try { rmSync(testDir, { recursive: true, force: true }); } catch { /* ignore */ }
   });
 
   /**
    * Run audit and return conventions violations normalized to relative paths.
    */
-  function runAndGetViolations(testDir: string): any[] {
-    const runResult = runCli(
+  async function runAndGetViolations(testDir: string): Promise<any[]> {
+    const runResult = await runCli(
       `audit --path "${testDir}" -f json -o "${testDir}"`,
       testDir
     );
     expect(runResult.exitCode).toBe(0);
     const reportPath = join(testDir, 'audit-report.json');
-    const reportRaw = execSync(`cat "${reportPath}"`, { encoding: 'utf-8' });
+    const reportRaw = readFileSync(reportPath, 'utf-8');
     const report = JSON.parse(reportRaw);
     const violations = report?.analyzerResults?.conventions?.violations ?? [];
     // Normalize absolute paths to be relative to testDir
@@ -59,14 +58,14 @@ describe('conventions fixture', () => {
     }));
   }
 
-  it('total conventions violations match baseline', () => {
-    const violations = runAndGetViolations(testDir);
+  it('total conventions violations match baseline', async () => {
+    const violations = await runAndGetViolations(testDir);
     expect(violations.length).toBe(2);
   });
 
   describe('export-shape convention', () => {
-    it('true positive: default export in named-majority directory triggers conventions/export-shape', () => {
-      const violations = runAndGetViolations(testDir);
+    it('true positive: default export in named-majority directory triggers conventions/export-shape', async () => {
+      const violations = await runAndGetViolations(testDir);
       const exportShape = violations.filter(
         (v: any) => v.rule === 'conventions/export-shape',
       );
@@ -77,8 +76,8 @@ describe('conventions fixture', () => {
       expect(exportShape[0].symbol).toBe('OutlierComponent');
     });
 
-    it('near-miss negative: all-named directory has no export-shape violations', () => {
-      const violations = runAndGetViolations(testDir);
+    it('near-miss negative: all-named directory has no export-shape violations', async () => {
+      const violations = await runAndGetViolations(testDir);
       const exportShape = violations.filter(
         (v: any) =>
           v.rule === 'conventions/export-shape' &&
@@ -89,8 +88,8 @@ describe('conventions fixture', () => {
   });
 
   describe('naming convention', () => {
-    it('true positive: PascalCase function in camelCase directory triggers conventions/naming', () => {
-      const violations = runAndGetViolations(testDir);
+    it('true positive: PascalCase function in camelCase directory triggers conventions/naming', async () => {
+      const violations = await runAndGetViolations(testDir);
       const naming = violations.filter(
         (v: any) => v.rule === 'conventions/naming',
       );
@@ -101,8 +100,8 @@ describe('conventions fixture', () => {
       expect(naming[0].symbol).toBe('OutlierComponent');
     });
 
-    it('near-miss negative: all-named directory has no naming violations', () => {
-      const violations = runAndGetViolations(testDir);
+    it('near-miss negative: all-named directory has no naming violations', async () => {
+      const violations = await runAndGetViolations(testDir);
       const naming = violations.filter(
         (v: any) =>
           v.rule === 'conventions/naming' &&
@@ -113,8 +112,8 @@ describe('conventions fixture', () => {
   });
 
   describe('violations are high severity', () => {
-    it('all conventions violations are high', () => {
-      const violations = runAndGetViolations(testDir);
+    it('all conventions violations are high', async () => {
+      const violations = await runAndGetViolations(testDir);
       for (const v of violations) {
         expect(v.severity).toBe('high');
       }

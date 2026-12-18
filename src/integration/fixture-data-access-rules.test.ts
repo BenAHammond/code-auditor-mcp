@@ -33,7 +33,7 @@
 
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { mkdtemp } from 'node:fs/promises';
-import { cpSync, readFileSync, rmSync } from 'node:fs';
+import { cpSync, readFileSync, rmSync } from 'fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { runCli } from '../__tests__/runCli.js';
@@ -41,8 +41,8 @@ import { runCli } from '../__tests__/runCli.js';
 /**
  * Run audit and return violations keyed by `src/<file>` for easy lookup.
  */
-function runAndGetViolations(testDir: string): any[] {
-  const runResult = runCli(
+async function runAndGetViolations(testDir: string): Promise<any[]> {
+  const runResult = await runCli(
     `audit --path "${testDir}" -f json -o "${testDir}"`,
     testDir
   );
@@ -92,12 +92,12 @@ describe('data-access-rules fixture', () => {
     cpSync(fixtureDir, testDir, { recursive: true });
   });
 
-  afterEach(() => {
+  afterEach(async () => {
     try { rmSync(testDir, { recursive: true, force: true }); } catch { /* ignore */ }
   });
 
-  it('total violations match baseline', () => {
-    const violations = runAndGetViolations(testDir);
+  it('total violations match baseline', async () => {
+    const violations = await runAndGetViolations(testDir);
     // 10, plus cte-reads.ts: unfiltered-query and missing-org-filter on each
     // of its two unscoped reads.
     expect(violations.length).toBe(14);
@@ -108,13 +108,13 @@ describe('data-access-rules fixture', () => {
   // ══════════════════════════════════════════════════════════════════
 
   describe('unfiltered-query rule', () => {
-    it('true positive: unfiltered UPDATE (no WHERE/HAVING/LIMIT) triggers unfiltered-query', () => {
-      const violations = runAndGetViolations(testDir);
+    it('true positive: unfiltered UPDATE (no WHERE/HAVING/LIMIT) triggers unfiltered-query', async () => {
+      const violations = await runAndGetViolations(testDir);
       expect(ruleCount(violations, 'unfiltered-query.ts', 'unfiltered-query')).toBe(1);
     });
 
-    it('near-miss negative: filtered UPDATE (WHERE id = ?) does NOT trigger unfiltered-query', () => {
-      const violations = runAndGetViolations(testDir);
+    it('near-miss negative: filtered UPDATE (WHERE id = ?) does NOT trigger unfiltered-query', async () => {
+      const violations = await runAndGetViolations(testDir);
       // The near-miss function at line 22 uses `UPDATE audit_log SET archived = 1 WHERE id = ?`.
       // The WHERE clause is a real row-limiting predicate, so it is not "unfiltered".
       // The only unfiltered-query in this file is the true-positive UPDATE at line 16.
@@ -128,45 +128,45 @@ describe('data-access-rules fixture', () => {
   // ══════════════════════════════════════════════════════════════════
 
   describe('reads through a CTE or beside a row of bound values (cte-reads.ts)', () => {
-    it('only the unscoped CTE (line 18) and the unscoped EXISTS (line 30) are unfiltered', () => {
-      const violations = runAndGetViolations(testDir);
+    it('only the unscoped CTE (line 18) and the unscoped EXISTS (line 30) are unfiltered', async () => {
+      const violations = await runAndGetViolations(testDir);
       expect(ruleLines(violations, 'cte-reads.ts', 'unfiltered-query')).toEqual([18, 30]);
     });
 
-    it('missing-org-filter agrees: the tenant-scoped CTE and EXISTS are not reported', () => {
-      const violations = runAndGetViolations(testDir);
+    it('missing-org-filter agrees: the tenant-scoped CTE and EXISTS are not reported', async () => {
+      const violations = await runAndGetViolations(testDir);
       expect(ruleLines(violations, 'cte-reads.ts', 'missing-org-filter')).toEqual([18, 30]);
     });
   });
 
   describe('missing-org-filter rule', () => {
-    it('true positive: SELECT on projects without org_id triggers missing-org-filter', () => {
-      const violations = runAndGetViolations(testDir);
+    it('true positive: SELECT on projects without org_id triggers missing-org-filter', async () => {
+      const violations = await runAndGetViolations(testDir);
       expect(ruleCount(violations, 'missing-org-filter.ts', 'missing-org-filter')).toBe(1);
     });
 
-    it('near-miss negative: SELECT on projects WITH org_id filter does NOT trigger missing-org-filter', () => {
-      const violations = runAndGetViolations(testDir);
+    it('near-miss negative: SELECT on projects WITH org_id filter does NOT trigger missing-org-filter', async () => {
+      const violations = await runAndGetViolations(testDir);
       // Only 1 missing-org-filter violation — from the true positive (line 12);
       // neither near-miss (org_id = ? at line 18, organization_id = $1 at line 26) fires.
       expect(ruleLines(violations, 'missing-org-filter.ts', 'missing-org-filter')).toEqual([12]);
     });
 
-    it('near-miss negative: organization_id = $n (exact hhra-org shape) does NOT trigger missing-org-filter', () => {
+    it('near-miss negative: organization_id = $n (exact hhra-org shape) does NOT trigger missing-org-filter', async () => {
       // The spelling that fooled the old 2-tier predicate: `organization_id`
       // (long form) with a `$n` positional operand. The Stage-4 tenant predicate
       // must count this as "has a tenant predicate" and stay quiet.
-      const violations = runAndGetViolations(testDir);
+      const violations = await runAndGetViolations(testDir);
       // Still exactly one finding (the true positive at line 12); the exact-shape
       // near-miss at line 26 does not fire.
       expect(ruleLines(violations, 'missing-org-filter.ts', 'missing-org-filter')).toEqual([12]);
     });
 
-    it('near-miss negative: fallback-named but un-tenanted table (teams) does NOT trigger missing-org-filter', () => {
+    it('near-miss negative: fallback-named but un-tenanted table (teams) does NOT trigger missing-org-filter', async () => {
       // `teams` was in the old dishonest English fallback list but is not
       // tenant-scoped (no org/tenant column, not in orgFilterTables). The old
       // proxy would have fired on its name alone; the honest predicate must not.
-      const violations = runAndGetViolations(testDir);
+      const violations = await runAndGetViolations(testDir);
       expect(ruleCount(violations, 'untenanted-table.ts', 'missing-org-filter')).toBe(0);
     });
   });
@@ -176,13 +176,13 @@ describe('data-access-rules fixture', () => {
   // ══════════════════════════════════════════════════════════════════
 
   describe('loop-query rule', () => {
-    it('true positive: db.prepare() inside for loop triggers loop-query', () => {
-      const violations = runAndGetViolations(testDir);
+    it('true positive: db.prepare() inside for loop triggers loop-query', async () => {
+      const violations = await runAndGetViolations(testDir);
       expect(ruleCount(violations, 'loop-query.ts', 'loop-query')).toBe(2);
     });
 
-    it('true positive: loop calling a local helper that queries per iteration triggers loop-query', () => {
-      const violations = runAndGetViolations(testDir);
+    it('true positive: loop calling a local helper that queries per iteration triggers loop-query', async () => {
+      const violations = await runAndGetViolations(testDir);
       const fileV = fileViolations(violations, 'loop-query.ts');
       const loopViolations = fileV.filter((v: any) => v.rule === 'loop-query');
       expect(loopViolations.length).toBe(2);
@@ -193,8 +193,8 @@ describe('data-access-rules fixture', () => {
         .toEqual([18, 30]);
     });
 
-    it('near-miss negative: batched query outside the loop does NOT trigger loop-query', () => {
-      const violations = runAndGetViolations(testDir);
+    it('near-miss negative: batched query outside the loop does NOT trigger loop-query', async () => {
+      const violations = await runAndGetViolations(testDir);
       // findMissingIds issues one query OUTSIDE the loop and only accumulates in
       // the loop body, so there is no per-iteration query to flag. The two
       // loop-query findings are both from the true-positive functions.
@@ -209,13 +209,13 @@ describe('data-access-rules fixture', () => {
   // ══════════════════════════════════════════════════════════════════
 
   describe('complex-query rule', () => {
-    it('true positive: query referencing 9 tables triggers complex-query', () => {
-      const violations = runAndGetViolations(testDir);
+    it('true positive: query referencing 9 tables triggers complex-query', async () => {
+      const violations = await runAndGetViolations(testDir);
       expect(ruleCount(violations, 'complex-query.ts', 'complex-query')).toBe(1);
     });
 
-    it('near-miss negative: simple COUNT(*) query does NOT trigger complex-query', () => {
-      const violations = runAndGetViolations(testDir);
+    it('near-miss negative: simple COUNT(*) query does NOT trigger complex-query', async () => {
+      const violations = await runAndGetViolations(testDir);
       // Only 1 complex-query violation — from true positive (line 12), not near-miss (line 32)
       expect(ruleLines(violations, 'complex-query.ts', 'complex-query')).toEqual([12]);
     });
@@ -231,26 +231,26 @@ describe('data-access-rules fixture', () => {
   // on `const pool: number[] = [1, 2, 3]` — not DB calls.
 
   describe('non-db-receiver guard', () => {
-    it('pool.length array property access is NOT flagged as a data-access violation', () => {
-      const violations = runAndGetViolations(testDir);
+    it('pool.length array property access is NOT flagged as a data-access violation', async () => {
+      const violations = await runAndGetViolations(testDir);
       const poolViolations = fileViolations(violations, 'non-db-receiver.ts');
       expect(poolViolations.length).toBe(0);
     });
 
-    it('pool.push() array method is NOT flagged as a data-access violation', () => {
-      const violations = runAndGetViolations(testDir);
+    it('pool.push() array method is NOT flagged as a data-access violation', async () => {
+      const violations = await runAndGetViolations(testDir);
       const poolViolations = fileViolations(violations, 'non-db-receiver.ts');
       expect(poolViolations.length).toBe(0);
     });
 
-    it('pool.length = 0 array truncation is NOT flagged as a data-access violation', () => {
-      const violations = runAndGetViolations(testDir);
+    it('pool.length = 0 array truncation is NOT flagged as a data-access violation', async () => {
+      const violations = await runAndGetViolations(testDir);
       const poolViolations = fileViolations(violations, 'non-db-receiver.ts');
       expect(poolViolations.length).toBe(0);
     });
 
-    it('baseline total is unchanged by non-db-receiver.ts (14 violations)', () => {
-      const violations = runAndGetViolations(testDir);
+    it('baseline total is unchanged by non-db-receiver.ts (14 violations)', async () => {
+      const violations = await runAndGetViolations(testDir);
       expect(violations.length).toBe(14);
     });
   });

@@ -12,10 +12,9 @@
 
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { mkdtemp } from 'node:fs/promises';
-import { rmSync } from 'node:fs';
+import { rmSync, cpSync, readFileSync } from 'fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { execSync } from 'node:child_process';
 import { runCli } from '../__tests__/runCli.js';
 
 describe('invariant-rules fixture', () => {
@@ -24,22 +23,22 @@ describe('invariant-rules fixture', () => {
   beforeEach(async () => {
     testDir = await mkdtemp(join(tmpdir(), 'ca-inv-'));
     const fixtureDir = join(__dirname, '..', '..', 'tests', 'fixtures', 'invariant-rules');
-    execSync(`cp -r "${fixtureDir}/." "${testDir}/"`, { encoding: 'utf-8' });
+    cpSync(fixtureDir, testDir, { recursive: true });
   });
 
-  afterEach(() => {
+  afterEach(async () => {
     try { rmSync(testDir, { recursive: true, force: true }); } catch { /* ignore */ }
   });
 
-  it('produces expected violations on cold audit', () => {
-    const runResult = runCli(
+  it('produces expected violations on cold audit', async () => {
+    const runResult = await runCli(
       `audit --path "${testDir}" -f json -o "${testDir}"`,
       testDir
     );
     expect(runResult.exitCode).toBe(0);
 
     const reportPath = join(testDir, 'audit-report.json');
-    const reportRaw = execSync(`cat "${reportPath}"`, { encoding: 'utf-8' });
+    const reportRaw = readFileSync(reportPath, 'utf-8');
     const report = JSON.parse(reportRaw);
 
     const invariants = report?.analyzerResults?.invariants;

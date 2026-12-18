@@ -10,10 +10,9 @@
 
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { mkdtemp, readFile } from 'node:fs/promises';
-import { rmSync } from 'node:fs';
+import { rmSync, cpSync } from 'fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { execSync } from 'node:child_process';
 import { runCli } from '../__tests__/runCli.js';
 
 describe('validator-bypass fixture', () => {
@@ -23,13 +22,13 @@ describe('validator-bypass fixture', () => {
   beforeAll(async () => {
     testDir = await mkdtemp(join(tmpdir(), 'ca-vbypass-'));
     const fixtureDir = join(__dirname, '..', '..', 'tests', 'fixtures', 'validator-bypass');
-    execSync(`cp -r "${fixtureDir}/." "${testDir}/"`, { encoding: 'utf-8' });
-    const run = runCli(`audit --path "${testDir}" -f json -o "${testDir}"`, testDir);
+    cpSync(fixtureDir, testDir, { recursive: true });
+    const run = await runCli(`audit --path "${testDir}" -f json -o "${testDir}"`, testDir);
     expect(run.exitCode).toBe(0);
     report = JSON.parse(await readFile(join(testDir, 'audit-report.json'), 'utf-8'));
   });
 
-  afterAll(() => {
+  afterAll(async () => {
     try { rmSync(testDir, { recursive: true, force: true }); } catch { /* ignore */ }
   });
 
@@ -51,11 +50,11 @@ describe('validator-bypass fixture', () => {
     return found[0];
   }
 
-  it('reports the one writer that does not reach the validator', () => {
+  it('reports the one writer that does not reach the validator', async () => {
     expect(sites('cross-domain/no-validator-reachable')).toEqual(['createE@31']);
   });
 
-  it('the rule fired on a complete call graph', () => {
+  it('the rule fired on a complete call graph', async () => {
     const cov = coverageOf('cross-domain/no-validator-reachable');
     expect(cov?.state).toBe('fired');
     expect(cov?.reason).toBeUndefined();
@@ -63,7 +62,7 @@ describe('validator-bypass fixture', () => {
 
   // The fixture has no test file: reach from tests cannot be judged, so the
   // rule reports nothing and says why, rather than flagging every function.
-  it('uncovered-risk says why it could not judge reach, instead of flagging every function', () => {
+  it('uncovered-risk says why it could not judge reach, instead of flagging every function', async () => {
     expect(sites('cross-domain/uncovered-risk')).toEqual([]);
     const cov = coverageOf('cross-domain/uncovered-risk');
     if (cov) {

@@ -18,10 +18,9 @@
 
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { mkdtemp } from 'node:fs/promises';
-import { rmSync } from 'node:fs';
+import { rmSync, cpSync, readFileSync } from 'fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { execSync } from 'node:child_process';
 import { runCli } from '../__tests__/runCli.js';
 
 describe('sql-cte fixture', () => {
@@ -30,22 +29,22 @@ describe('sql-cte fixture', () => {
   beforeEach(async () => {
     testDir = await mkdtemp(join(tmpdir(), 'ca-cte-'));
     const fixtureDir = join(__dirname, '..', '..', 'tests', 'fixtures', 'sql-cte');
-    execSync(`cp -r "${fixtureDir}/." "${testDir}/"`, { encoding: 'utf-8' });
+    cpSync(fixtureDir, testDir, { recursive: true });
   });
 
-  afterEach(() => {
+  afterEach(async () => {
     try { rmSync(testDir, { recursive: true, force: true }); } catch { /* ignore */ }
   });
 
-  it('detects real tables (orders, customers) referenced inside and outside CTE', () => {
-    const runResult = runCli(
+  it('detects real tables (orders, customers) referenced inside and outside CTE', async () => {
+    const runResult = await runCli(
       `audit --path "${testDir}" -f json -o "${testDir}"`,
       testDir
     );
     expect(runResult.exitCode).toBe(0);
 
     const reportPath = join(testDir, 'audit-report.json');
-    const reportRaw = execSync(`cat "${reportPath}"`, { encoding: 'utf-8' });
+    const reportRaw = readFileSync(reportPath, 'utf-8');
     const report = JSON.parse(reportRaw);
 
     const schemaResult = report?.analyzerResults?.schema;
@@ -60,15 +59,15 @@ describe('sql-cte fixture', () => {
     expect(tableNames).toContain('customers');
   });
 
-  it('CTE name RecentOrders is NOT in any violation', () => {
-    const runResult = runCli(
+  it('CTE name RecentOrders is NOT in any violation', async () => {
+    const runResult = await runCli(
       `audit --path "${testDir}" -f json -o "${testDir}"`,
       testDir
     );
     expect(runResult.exitCode).toBe(0);
 
     const reportPath = join(testDir, 'audit-report.json');
-    const reportRaw = execSync(`cat "${reportPath}"`, { encoding: 'utf-8' });
+    const reportRaw = readFileSync(reportPath, 'utf-8');
     const report = JSON.parse(reportRaw);
 
     const violations = report?.analyzerResults?.schema?.violations ?? [];
@@ -76,15 +75,15 @@ describe('sql-cte fixture', () => {
     expect(tableNames).not.toContain('recentorders');
   });
 
-  it('table alias "ro" is NOT in any violation', () => {
-    const runResult = runCli(
+  it('table alias "ro" is NOT in any violation', async () => {
+    const runResult = await runCli(
       `audit --path "${testDir}" -f json -o "${testDir}"`,
       testDir
     );
     expect(runResult.exitCode).toBe(0);
 
     const reportPath = join(testDir, 'audit-report.json');
-    const reportRaw = execSync(`cat "${reportPath}"`, { encoding: 'utf-8' });
+    const reportRaw = readFileSync(reportPath, 'utf-8');
     const report = JSON.parse(reportRaw);
 
     const violations = report?.analyzerResults?.schema?.violations ?? [];

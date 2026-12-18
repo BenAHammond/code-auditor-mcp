@@ -20,10 +20,9 @@
 
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { mkdtemp } from 'node:fs/promises';
-import { rmSync } from 'node:fs';
+import { rmSync, cpSync, readFileSync } from 'fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { execSync } from 'node:child_process';
 import { runCli } from '../__tests__/runCli.js';
 
 describe('sql-subquery-alias fixture', () => {
@@ -32,22 +31,22 @@ describe('sql-subquery-alias fixture', () => {
   beforeEach(async () => {
     testDir = await mkdtemp(join(tmpdir(), 'ca-subq-'));
     const fixtureDir = join(__dirname, '..', '..', 'tests', 'fixtures', 'sql-subquery-alias');
-    execSync(`cp -r "${fixtureDir}/." "${testDir}/"`, { encoding: 'utf-8' });
+    cpSync(fixtureDir, testDir, { recursive: true });
   });
 
-  afterEach(() => {
+  afterEach(async () => {
     try { rmSync(testDir, { recursive: true, force: true }); } catch { /* ignore */ }
   });
 
-  it('detects real tables (users, orders) referenced inside and outside subquery', () => {
-    const runResult = runCli(
+  it('detects real tables (users, orders) referenced inside and outside subquery', async () => {
+    const runResult = await runCli(
       `audit --path "${testDir}" -f json -o "${testDir}"`,
       testDir
     );
     expect(runResult.exitCode).toBe(0);
 
     const reportPath = join(testDir, 'audit-report.json');
-    const reportRaw = execSync(`cat "${reportPath}"`, { encoding: 'utf-8' });
+    const reportRaw = readFileSync(reportPath, 'utf-8');
     const report = JSON.parse(reportRaw);
 
     const schemaResult = report?.analyzerResults?.schema;
@@ -61,15 +60,15 @@ describe('sql-subquery-alias fixture', () => {
     expect(tableNames).toContain('orders');
   });
 
-  it('subquery alias "stats" is NOT in any violation', () => {
-    const runResult = runCli(
+  it('subquery alias "stats" is NOT in any violation', async () => {
+    const runResult = await runCli(
       `audit --path "${testDir}" -f json -o "${testDir}"`,
       testDir
     );
     expect(runResult.exitCode).toBe(0);
 
     const reportPath = join(testDir, 'audit-report.json');
-    const reportRaw = execSync(`cat "${reportPath}"`, { encoding: 'utf-8' });
+    const reportRaw = readFileSync(reportPath, 'utf-8');
     const report = JSON.parse(reportRaw);
 
     const violations = report?.analyzerResults?.schema?.violations ?? [];
@@ -77,15 +76,15 @@ describe('sql-subquery-alias fixture', () => {
     expect(tableNames).not.toContain('stats');
   });
 
-  it('table alias "u" is NOT in any violation', () => {
-    const runResult = runCli(
+  it('table alias "u" is NOT in any violation', async () => {
+    const runResult = await runCli(
       `audit --path "${testDir}" -f json -o "${testDir}"`,
       testDir
     );
     expect(runResult.exitCode).toBe(0);
 
     const reportPath = join(testDir, 'audit-report.json');
-    const reportRaw = execSync(`cat "${reportPath}"`, { encoding: 'utf-8' });
+    const reportRaw = readFileSync(reportPath, 'utf-8');
     const report = JSON.parse(reportRaw);
 
     const violations = report?.analyzerResults?.schema?.violations ?? [];
@@ -93,15 +92,15 @@ describe('sql-subquery-alias fixture', () => {
     expect(tableNames).not.toContain('u');
   });
 
-  it('column alias "cnt" is NOT in any violation (3-char near-miss guard)', () => {
-    const runResult = runCli(
+  it('column alias "cnt" is NOT in any violation (3-char near-miss guard)', async () => {
+    const runResult = await runCli(
       `audit --path "${testDir}" -f json -o "${testDir}"`,
       testDir
     );
     expect(runResult.exitCode).toBe(0);
 
     const reportPath = join(testDir, 'audit-report.json');
-    const reportRaw = execSync(`cat "${reportPath}"`, { encoding: 'utf-8' });
+    const reportRaw = readFileSync(reportPath, 'utf-8');
     const report = JSON.parse(reportRaw);
 
     const violations = report?.analyzerResults?.schema?.violations ?? [];

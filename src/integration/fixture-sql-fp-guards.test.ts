@@ -18,10 +18,9 @@
 
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { mkdtemp } from 'node:fs/promises';
-import { rmSync } from 'node:fs';
+import { rmSync, cpSync, readFileSync } from 'fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { execSync } from 'node:child_process';
 import { runCli } from '../__tests__/runCli.js';
 
 describe('sql-fp-guards fixture', () => {
@@ -30,10 +29,10 @@ describe('sql-fp-guards fixture', () => {
   beforeEach(async () => {
     testDir = await mkdtemp(join(tmpdir(), 'ca-sql-'));
     const fixtureDir = join(__dirname, '..', '..', 'tests', 'fixtures', 'sql-fp-guards');
-    execSync(`cp -r "${fixtureDir}/." "${testDir}/"`, { encoding: 'utf-8' });
+    cpSync(fixtureDir, testDir, { recursive: true });
   });
 
-  afterEach(() => {
+  afterEach(async () => {
     try { rmSync(testDir, { recursive: true, force: true }); } catch { /* ignore */ }
   });
 
@@ -50,15 +49,15 @@ describe('sql-fp-guards fixture', () => {
     return counts;
   }
 
-  it('produces exactly 1 sql-injection-risk violation total (cold audit)', () => {
-    const runResult = runCli(
+  it('produces exactly 1 sql-injection-risk violation total (cold audit)', async () => {
+    const runResult = await runCli(
       `audit --path "${testDir}" -f json -o "${testDir}"`,
       testDir
     );
     expect(runResult.exitCode).toBe(0);
 
     const reportPath = join(testDir, 'audit-report.json');
-    const reportRaw = execSync(`cat "${reportPath}"`, { encoding: 'utf-8' });
+    const reportRaw = readFileSync(reportPath, 'utf-8');
     const report = JSON.parse(reportRaw);
 
     const counts = getSqlInjectionCounts(report);
@@ -69,47 +68,47 @@ describe('sql-fp-guards fixture', () => {
   describe('safe patterns — guard is working', () => {
     let counts: Map<string, number>;
 
-    beforeEach(() => {
-      const runResult = runCli(
+    beforeEach(async () => {
+      const runResult = await runCli(
         `audit --path "${testDir}" -f json -o "${testDir}"`,
         testDir
       );
       expect(runResult.exitCode).toBe(0);
       const reportPath = join(testDir, 'audit-report.json');
-      const reportRaw = execSync(`cat "${reportPath}"`, { encoding: 'utf-8' });
+      const reportRaw = readFileSync(reportPath, 'utf-8');
       const report = JSON.parse(reportRaw);
       counts = getSqlInjectionCounts(report);
     });
 
     // ── prepare-bind chain guards ──────────────────────────────────────
 
-    it('prepare-bind-direct.ts: isInPrepareBindChain guard (direct chain)', () => {
+    it('prepare-bind-direct.ts: isInPrepareBindChain guard (direct chain)', async () => {
       // db.prepare(sql).bind(val).all() — direct chain on one statement
       expect(counts.get('src/prepare-bind-direct.ts') || 0).toBe(0);
     });
 
-    it('prepare-bind-twostmt.ts: isPrepareAssignedToVariable guard (two-statement)', () => {
+    it('prepare-bind-twostmt.ts: isPrepareAssignedToVariable guard (two-statement)', async () => {
       // const stmt = db.prepare(sql); stmt.bind(val).all() — two statements
       expect(counts.get('src/prepare-bind-twostmt.ts') || 0).toBe(0);
     });
 
     // ── sanitizer guard ────────────────────────────────────────────────
 
-    it('escapeSql-sanitizer.ts: sanitizerNames guard (escapeSql wrapping)', () => {
+    it('escapeSql-sanitizer.ts: sanitizerNames guard (escapeSql wrapping)', async () => {
       // escapeSql(x) in template literal — sanitizerNames excludes it
       expect(counts.get('src/escapeSql-sanitizer.ts') || 0).toBe(0);
     });
 
     // ── wrapper bind-params guard ──────────────────────────────────────
 
-    it('wrapper-bind-params.ts: isWrapperFunctionWithBindParams guard (d1Query with 2+ args)', () => {
+    it('wrapper-bind-params.ts: isWrapperFunctionWithBindParams guard (d1Query with 2+ args)', async () => {
       // d1Query(sql, param1, param2) — wrapper with bind params
       expect(counts.get('src/wrapper-bind-params.ts') || 0).toBe(0);
     });
 
     // ── resolveLocalConstant for-of guard ──────────────────────────────
 
-    it('for-of-resolved.ts: resolveLocalConstant for-of fix', () => {
+    it('for-of-resolved.ts: resolveLocalConstant for-of fix', async () => {
       // for (const table of TABLES) — loop variable resolved as constant
       expect(counts.get('src/for-of-resolved.ts') || 0).toBe(0);
     });
@@ -121,22 +120,22 @@ describe('sql-fp-guards fixture', () => {
       expect(counts.get('src/placeholder-list.ts') || 0).toBe(0);
     });
 
-    it('clause-template.ts: literal .join(\' AND \') clause template', () => {
+    it('clause-template.ts: literal .join(\' AND \') clause template', async () => {
       // where.join(' AND ') over literal 'col = ?' fragments, values bound out-of-band
       expect(counts.get('src/clause-template.ts') || 0).toBe(0);
     });
   });
 
   describe('true positive — must detect real injection', () => {
-    it('real-injection.ts: unsanitized user input in SQL template', () => {
-      const runResult = runCli(
+    it('real-injection.ts: unsanitized user input in SQL template', async () => {
+      const runResult = await runCli(
         `audit --path "${testDir}" -f json -o "${testDir}"`,
         testDir
       );
       expect(runResult.exitCode).toBe(0);
 
       const reportPath = join(testDir, 'audit-report.json');
-      const reportRaw = execSync(`cat "${reportPath}"`, { encoding: 'utf-8' });
+      const reportRaw = readFileSync(reportPath, 'utf-8');
       const report = JSON.parse(reportRaw);
       const counts = getSqlInjectionCounts(report);
 
@@ -152,40 +151,40 @@ describe('sql-fp-guards fixture', () => {
 
     let counts: Map<string, number>;
 
-    beforeEach(() => {
-      const runResult = runCli(
+    beforeEach(async () => {
+      const runResult = await runCli(
         `audit --path "${testDir}" -f json -o "${testDir}"`,
         testDir
       );
       expect(runResult.exitCode).toBe(0);
       const reportPath = join(testDir, 'audit-report.json');
-      const reportRaw = execSync(`cat "${reportPath}"`, { encoding: 'utf-8' });
+      const reportRaw = readFileSync(reportPath, 'utf-8');
       const report = JSON.parse(reportRaw);
       counts = getSqlInjectionCounts(report);
     });
 
     // @see docs/sql-injection-fp-defect.md mechanism #1
-    it('string-concat.ts: mechanism #1 — string concatenation via +', () => {
+    it('string-concat.ts: mechanism #1 — string concatenation via +', async () => {
       expect(counts.get('src/string-concat.ts') || 0).toBeLessThanOrEqual(0);
     });
 
     // @see docs/sql-injection-fp-defect.md mechanism #2
-    it('cli-input-escape.ts: mechanism #2 — .replace() SQL escaping', () => {
+    it('cli-input-escape.ts: mechanism #2 — .replace() SQL escaping', async () => {
       expect(counts.get('src/cli-input-escape.ts') || 0).toBeLessThanOrEqual(0);
     });
 
     // @see docs/sql-injection-fp-defect.md mechanism #3
-    it('conditional-literal.ts: mechanism #3 — ternary of static string constants', () => {
+    it('conditional-literal.ts: mechanism #3 — ternary of static string constants', async () => {
       expect(counts.get('src/conditional-literal.ts') || 0).toBeLessThanOrEqual(0);
     });
 
     // @see docs/sql-injection-fp-defect.md mechanism #5
-    it('fn-param-template.ts: mechanism #5 — function parameter in SQL template', () => {
+    it('fn-param-template.ts: mechanism #5 — function parameter in SQL template', async () => {
       expect(counts.get('src/fn-param-template.ts') || 0).toBeLessThanOrEqual(0);
     });
 
     // @see docs/sql-injection-fp-defect.md mechanism #6
-    it('static-array-method.ts: mechanism #6 — static array .map().join() in template', () => {
+    it('static-array-method.ts: mechanism #6 — static array .map().join() in template', async () => {
       expect(counts.get('src/static-array-method.ts') || 0).toBeLessThanOrEqual(0);
     });
   });
