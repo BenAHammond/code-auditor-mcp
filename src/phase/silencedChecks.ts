@@ -18,7 +18,7 @@
 import type { ASTNode } from '../languages/types.js';
 
 /** What kind of silencing a construct is. */
-export type SilencedCheckKind = 'focused-test' | 'skipped-test' | 'suppression';
+export type SilencedCheckKind = 'focused-test' | 'skipped-test' | 'inverted-test' | 'suppression';
 
 /** One silencing construct in a file. */
 export interface SilencedCheck {
@@ -92,7 +92,7 @@ const SKIP_ALIASES = new Set(['xit', 'xdescribe', 'xtest', 'xcontext']);
  * @param callee - The callee as written (`it.only`, `xit`, `describe.skip.each`).
  * @returns The kind, or null for any other call.
  */
-export function testFocusKind(callee: string): 'focused-test' | 'skipped-test' | null {
+export function testFocusKind(callee: string): 'focused-test' | 'skipped-test' | 'inverted-test' | null {
   const parts = callee.replace(/\s+/g, '').split('.');
   if (parts.length === 1) {
     if (FOCUS_ALIASES.has(parts[0])) return 'focused-test';
@@ -102,7 +102,39 @@ export function testFocusKind(callee: string): 'focused-test' | 'skipped-test' |
   if (!TEST_FUNCTIONS.has(parts[0])) return null;
   if (parts[1] === 'only') return 'focused-test';
   if (parts[1] === 'skip') return 'skipped-test';
+  // Vitest `test.fails`: the test passes only while its assertion fails.
+  if (parts[1] === 'fails') return 'inverted-test';
   return null;
+}
+
+/** Go `testing.T` / `testing.B` methods that skip the running test. */
+const GO_SKIPS = new Set(['Skip', 'Skipf', 'SkipNow']);
+
+/**
+ * Go skips added to a `_test.go` file: `t.Skip(...)`, `t.Skipf(...)`,
+ * `t.SkipNow()` that run unconditionally. A skip under an `if` (the documented
+ * `testing.Short()` idiom) or with a comment saying why is not reported.
+ * @param root - The file's AST root.
+ * @param source - The file's source text.
+ * @param commentLines - The lines comments sit on.
+ * @returns The unconditional skips.
+ */
+function goSkips(root: ASTNode, source: string, commentLines: ReadonlySet<number>): SilencedCheck[] {
+  const out: SilencedCheck[] = [];
+  const text = (n: ASTNode): string => source.slice(n.range[0], n.range[1]);
+  const visit = (node: ASTNode, conditional: boolean): void => {
+    if (node.type === 'call_expression' && !conditional) {
+      const callee = node.children?.[0];
+      const method = callee?.type === 'selector_expression' ? callee.children?.[callee.children.length - 1] : undefined;
+      const line = node.location.start.line;
+      if (callee && method && GO_SKIPS.has(text(method)) && !commentLines.has(line) && !commentLines.has(line - 1)) {
+        out.push({ line, column: node.location.start.column + 1, kind: 'skipped-test', construct: text(callee), missing: 'it skips the test unconditionally with no comment saying why' });
+      }
+    }
+    for (const child of node.children ?? []) visit(child, conditional || node.type === 'if_statement');
+  };
+  visit(root, false);
+  return out;
 }
 
 /** Walk the tree depth-first. */
@@ -116,9 +148,10 @@ function walk(node: ASTNode, visit: (node: ASTNode) => void): void {
  * @param root - The file's AST root.
  * @param source - The file's source text.
  * @param language - The file's language.
+ * @param file - The file's path; Go skips are read in `_test.go` files.
  * @returns The constructs, in source order.
  */
-export function findSilencedChecks(root: ASTNode, source: string, language: string): SilencedCheck[] {
+export function findSilencedChecks(root: ASTNode, source: string, language: string, file = ''): SilencedCheck[] {
   const out: SilencedCheck[] = [];
   const commentLines = new Set<number>();
   const calls: ASTNode[] = [];
@@ -135,6 +168,7 @@ export function findSilencedChecks(root: ASTNode, source: string, language: stri
     }
   });
 
+  if (language === 'go' && file.endsWith('_test.go')) out.push(...goSkips(root, source, commentLines));
   for (const call of calls) {
     const callee = call.children?.[0];
     if (!callee) continue;
@@ -142,7 +176,7 @@ export function findSilencedChecks(root: ASTNode, source: string, language: stri
     if (!kind) continue;
     const line = call.location.start.line;
     // A skip with a comment on its line or the line above says why.
-    if (kind === 'skipped-test' && (commentLines.has(line) || commentLines.has(line - 1))) continue;
+    if (kind !== 'focused-test' && (commentLines.has(line) || commentLines.has(line - 1))) continue;
     out.push({
       line,
       column: call.location.start.column + 1,
@@ -150,7 +184,9 @@ export function findSilencedChecks(root: ASTNode, source: string, language: stri
       construct: text(callee).replace(/\s+/g, ''),
       missing: kind === 'focused-test'
         ? 'it runs only this test, so every other test in the file is silently skipped'
-        : 'it disables the test with no comment saying why',
+        : kind === 'inverted-test'
+          ? 'it passes only while the code under test fails, with no comment saying why'
+          : 'it disables the test with no comment saying why',
     });
   }
   return out.sort((a, b) => a.line - b.line || a.column - b.column);

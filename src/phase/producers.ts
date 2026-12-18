@@ -271,7 +271,7 @@ const reactComponentProcess = (file: ParsedFile): FactFragment<'react-component'
 const fileHeaderProcess = (file: ParsedFile): FactFragment<'file-header'> => extractFileHeader(file as AstFile);
 const silencedChecksProcess = (file: ParsedFile): FactFragment<'silenced-checks'> => {
   const f = file as AstFile;
-  return findSilencedChecks(f.ast.root, f.source, f.adapter.name).map((c) => ({ file: f.file, ...c }));
+  return findSilencedChecks(f.ast.root, f.source, f.adapter.name, f.file).map((c) => ({ file: f.file, ...c }));
 };
 const typeEscapesProcess = (file: ParsedFile): FactFragment<'type-escapes'> => {
   const f = file as AstFile;

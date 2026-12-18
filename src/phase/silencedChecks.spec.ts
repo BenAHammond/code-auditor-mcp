@@ -23,7 +23,7 @@ beforeAll(async () => {
 async function silenced(file: string, source: string): Promise<string[]> {
   const adapter = LanguageRegistry.getInstance().getAdapterForFile(file)!;
   const ast = await adapter.parse(file, source);
-  return findSilencedChecks(ast.root, source, adapter.name).map((c) => `${c.line}:${c.construct}`);
+  return findSilencedChecks(ast.root, source, adapter.name, file).map((c) => `${c.line}:${c.construct}`);
 }
 
 describe('silenced-check — tests', () => {
@@ -53,6 +53,42 @@ describe('silenced-check — tests', () => {
     expect(testFocusKind('it.each')).toBeNull();
     expect(testFocusKind('list.only')).toBeNull();
     expect(testFocusKind('skip')).toBeNull();
+  });
+});
+
+describe('silenced-check — Go skips and inverted tests', () => {
+  it('reports an unconditional Go t.Skip / t.SkipNow in a _test.go file, not a conditional or explained one', async () => {
+    const src = [
+      'package svc',
+      '',
+      'import "testing"',
+      '',
+      'func TestFee(t *testing.T) {',
+      '\tt.Skip("flaky")',
+      '}',
+      '',
+      'func TestSlow(t *testing.T) {',
+      '\tif testing.Short() {',
+      '\t\tt.Skip("slow")',
+      '\t}',
+      '\t// needs a live database',
+      '\tt.SkipNow()',
+      '}',
+      '',
+      'func TestGone(t *testing.T) {',
+      '\tt.SkipNow()',
+      '}',
+    ].join('\n');
+    expect(await silenced('fee_test.go', src)).toEqual(['6:t.Skip', '18:t.SkipNow']);
+    expect(await silenced('fee.go', src)).toEqual([]);
+  });
+
+  it('reports a Vitest test.fails / it.fails unless a comment says why', async () => {
+    expect(await silenced('a.spec.ts', [
+      "it.fails('totals', () => { expect(total()).toBe(3); });",
+      '// known bug #12: rounding',
+      "test.fails('rounds', () => { expect(round(1.5)).toBe(2); });",
+    ].join('\n'))).toEqual(['1:it.fails']);
   });
 });
 

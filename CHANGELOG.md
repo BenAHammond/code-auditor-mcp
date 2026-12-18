@@ -40,6 +40,11 @@ Batched on `feat/language-parity`; the version is chosen when the batch is relea
   `abstract class` is a hook and is not reported. `empty-catch` (high, gating) reports a catch clause
   with no statement and no comment (ESLint `no-empty`); a comment in the block is its reason.
 
+- **`silenced-check` reads Go skips and Vitest `.fails`.** An added unconditional `t.Skip`,
+  `t.Skipf` or `t.SkipNow` in a `_test.go` file, and an added `it.fails`/`test.fails` (which passes
+  only while the code fails), are reported unless a comment says why. A skip under an `if` (the
+  documented `testing.Short()` idiom) is not reported.
+
 - **A test weakened in the same edit as its code is reported.** `weakened-test` (high, gating,
   edit-scoped) reads the edit's test-file diffs (files matching the coverage `testGlobs`, whether or
   not the audit judges them) and reports removed assertions not replaced by others, a value matcher
