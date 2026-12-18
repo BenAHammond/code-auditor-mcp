@@ -3037,16 +3037,9 @@ function spec41RenderStaleness(staleness: { stale: boolean; changedFiles: string
 async function runDetachedAudit(options: {
   path?: string;
 }): Promise<void> {
-  // `spawn` + no IPC channel: `fork()` establishes an IPC channel, and `unref()`
-  // does NOT let the parent exit while that channel is open (Node: "unless there
-  // is an established IPC channel"). The runner talks to the ledger through the
-  // DB, never back to the parent, so there is no channel to keep — and without
-  // one the parent exits immediately, keeping `--detach` sub-second.
-  const { spawn } = await import('node:child_process');
   const { openSync } = await import('node:fs');
   const { createAuditJob } = await import('./services/auditJobService.js');
   const { patchLedgerRun } = await import('./ledger.js');
-  const { resolveJobRunnerEntrypoint } = await import('./mcpAuditJobs.js');
   const { assertAuditPathExists } = await import('./mcpToolErrors.js');
   const { getPersistedStorageRoot } = await import('./dataPaths.js');
 
@@ -3076,12 +3069,8 @@ async function runDetachedAudit(options: {
 
   patchLedgerRun(db.rawDb, job.jobId, { stderrLog: logPath });
 
-  const child = spawn(process.execPath, [resolveJobRunnerEntrypoint(), job.jobId, argsJson, defaultsJson], {
-    detached: true,
-    stdio: ['ignore', 'ignore', logFd],
-    env: process.env,
-  });
-  child.unref();
+  const { launchDetachedAudit } = await import('./detachedAudit.js');
+  await launchDetachedAudit({ jobId: job.jobId, argsJson, defaultsJson, logFd });
 
   console.log(chalk.green(`✓ Audit detached (job ${job.jobId})`));
   console.log(chalk.gray(`  Monitor: code-auditor status ${job.jobId}`));

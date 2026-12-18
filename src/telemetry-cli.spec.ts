@@ -10,39 +10,15 @@
  */
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { mkdtemp } from 'fs/promises';
-import { rmSync, accessSync } from 'fs';
+import { rmSync } from 'fs';
 import { join } from 'path';
 import { tmpdir } from 'os';
-import { execSync } from 'child_process';
+import { runCliInProcess } from '../test/hermetic/cli.js';
 import { DEFAULT_TELEMETRY_ENDPOINT } from './installConfig.js';
 
-const CLI_SCRIPT = join(__dirname, 'cli.ts');
-
-/** Prefer the built CLI; fall back to tsx (dev) so tests run pre-build too. */
-function cliCommand(args: string): string {
-  const distCli = join(__dirname, '..', 'dist', 'cli.js');
-  try {
-    accessSync(distCli);
-    return `node "${distCli}" ${args}`;
-  } catch {
-    return `npx tsx "${CLI_SCRIPT}" ${args}`;
-  }
-}
-
-/** Run the CLI with the opt-in config scoped to a temp dir. */
-function run(args: string, configHome: string): { stdout: string; stderr: string; exitCode: number } {
-  const cmd = cliCommand(args);
-  try {
-    const stdout = execSync(cmd, {
-      encoding: 'utf-8',
-      stdio: ['pipe', 'pipe', 'pipe'],
-      timeout: 60_000,
-      env: { ...process.env, XDG_CONFIG_HOME: configHome },
-    });
-    return { stdout, stderr: '', exitCode: 0 };
-  } catch (err: any) {
-    return { stdout: err.stdout || '', stderr: err.stderr || '', exitCode: err.status || 1 };
-  }
+/** Run the CLI in-process with the opt-in config scoped to a temp dir. */
+async function run(args: string, configHome: string): Promise<{ stdout: string; stderr: string; exitCode: number }> {
+  return runCliInProcess(args, { cwd: process.cwd(), env: { XDG_CONFIG_HOME: configHome } });
 }
 
 function jsonOf(res: { stdout: string }): any {
@@ -60,43 +36,43 @@ describe('code-audit telemetry subcommand', () => {
     try { rmSync(configHome, { recursive: true, force: true }); } catch { /* ignore */ }
   });
 
-  it('status is disabled by default (off, no install ID)', () => {
-    const res = run('telemetry status --json', configHome);
+  it('status is disabled by default (off, no install ID)', async () => {
+    const res = await run('telemetry status --json', configHome);
     expect(res.exitCode).toBe(0);
     const s = jsonOf(res);
     expect(s.enabled).toBe(false);
     expect(s.installId).toBeNull();
   });
 
-  it('enable → status enabled with default endpoint → disable → status disabled', () => {
-    const en = run('telemetry enable --json', configHome);
+  it('enable → status enabled with default endpoint → disable → status disabled', async () => {
+    const en = await run('telemetry enable --json', configHome);
     expect(en.exitCode).toBe(0);
     const enabled = jsonOf(en);
     expect(enabled.enabled).toBe(true);
     expect(enabled.endpoint).toBe(DEFAULT_TELEMETRY_ENDPOINT);
     expect(enabled.installId).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i);
 
-    const st = run('telemetry status --json', configHome);
+    const st = await run('telemetry status --json', configHome);
     expect(st.exitCode).toBe(0);
     expect(jsonOf(st).enabled).toBe(true);
 
-    const di = run('telemetry disable --json', configHome);
+    const di = await run('telemetry disable --json', configHome);
     expect(di.exitCode).toBe(0);
     expect(jsonOf(di).enabled).toBe(false);
 
-    const st2 = run('telemetry status --json', configHome);
+    const st2 = await run('telemetry status --json', configHome);
     expect(st2.exitCode).toBe(0);
     expect(jsonOf(st2).enabled).toBe(false);
   });
 
-  it('enable --endpoint rejects a non-https URL and exits non-zero', () => {
-    const res = run('telemetry enable --endpoint http://localhost:8787/ingest --json', configHome);
+  it('enable --endpoint rejects a non-https URL and exits non-zero', async () => {
+    const res = await run('telemetry enable --endpoint http://localhost:8787/ingest --json', configHome);
     expect(res.exitCode).not.toBe(0);
     expect(res.stderr).toMatch(/https/);
   });
 
-  it('dismiss advertises the tri-state --telemetry/--no-telemetry flag (regression: commander does not auto-negate)', () => {
-    const res = run('dismiss --help', configHome);
+  it('dismiss advertises the tri-state --telemetry/--no-telemetry flag (regression: commander does not auto-negate)', async () => {
+    const res = await run('dismiss --help', configHome);
     expect(res.exitCode).toBe(0);
     expect(res.stdout).toContain('--telemetry');
     expect(res.stdout).toContain('--no-telemetry');

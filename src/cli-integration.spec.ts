@@ -14,11 +14,12 @@
 
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { mkdtemp, writeFile, mkdir } from 'fs/promises';
-import { rmSync, accessSync, existsSync, readFileSync, mkdirSync, writeFileSync } from 'fs';
-import { join } from 'path';
+import { rmSync, accessSync, existsSync, readFileSync, mkdirSync, writeFileSync, cpSync } from 'fs';
+import { join, resolve, dirname } from 'path';
+import { fileURLToPath } from 'url';
 import { tmpdir } from 'os';
-import { execSync } from 'child_process';
-import { cliCommand, runCli } from './__tests__/runCli.js';
+import { runCli } from './__tests__/runCli.js';
+import { runCliInProcess } from '../test/hermetic/cli.js';
 
 /** The `index sync --json` argument string for one path (a setup input, built in one place). */
 function indexSyncArgs(path: string): string {
@@ -32,7 +33,7 @@ describe('CLI integration — index sync', () => {
     testDir = await mkdtemp(join(tmpdir(), 'ca-cli-sync-'));
   });
 
-  afterEach(() => {
+  afterEach(async () => {
     try { rmSync(testDir, { recursive: true, force: true }); } catch { /* ignore */ }
   });
 
@@ -51,7 +52,7 @@ describe('CLI integration — index sync', () => {
       '}',
     ].join('\n'));
 
-    const result = runCli(indexSyncArgs(filePath), testDir);
+    const result = await runCli(indexSyncArgs(filePath), testDir);
 
     expect(result.exitCode).toBe(0);
     // JSON output has pretty-print spacing
@@ -70,7 +71,7 @@ describe('CLI integration — index sync', () => {
 
     // deepSync discovers files from the filesystem when projectRoot is provided.
     // The file has no functions (only a const), so added=0 but syncedFiles=1.
-    const result = runCli(indexSyncArgs(testDir), testDir);
+    const result = await runCli(indexSyncArgs(testDir), testDir);
 
     expect(result.exitCode).toBe(0);
     const parsed = JSON.parse(result.stdout);
@@ -87,7 +88,7 @@ describe('CLI integration — index sync', () => {
     await mkdir(dataDir, { recursive: true });
     await mkdir(join(testDir, 'emptydir'), { recursive: true });
 
-    const result = runCli(indexSyncArgs(`${testDir}/emptydir`), testDir);
+    const result = await runCli(indexSyncArgs(`${testDir}/emptydir`), testDir);
 
     expect(result.exitCode).toBe(0);
     const parsed = JSON.parse(result.stdout);
@@ -105,7 +106,7 @@ describe('CLI integration — index sync', () => {
     const badPath = join(testDir, 'broken', 'bad.ts');
     await writeFile(badPath, 'not valid typescript @@@@');
 
-    const result = runCli(indexSyncArgs(badPath), testDir);
+    const result = await runCli(indexSyncArgs(badPath), testDir);
 
     // tree-sitter is error-tolerant — produces AST with ERROR nodes,
     // Scanner finds zero functions in garbled input. Clean termination.
@@ -131,7 +132,7 @@ describe('CLI integration — foreign CWD with -p', () => {
     await mkdir(join(projectDir, 'src'), { recursive: true });
   });
 
-  afterEach(() => {
+  afterEach(async () => {
     try { rmSync(projectDir, { recursive: true, force: true }); } catch { /* ignore */ }
     try { rmSync(foreignCwd, { recursive: true, force: true }); } catch { /* ignore */ }
   });
@@ -154,24 +155,7 @@ describe('CLI integration — foreign CWD with -p', () => {
     // The undocumented `doStuff` is an high-severity finding, which Spec 45 R2
     // blocks (exit 2) — but the command must still resolve the project via -p
     // (not the foreign CWD) and emit parseable JSON on stdout.
-    let stdout = '';
-    let exitCode = 0;
-    try {
-      stdout = execSync(
-        cliCommand(`changed --stdin --json -p "${projectDir}"`),
-        {
-          cwd: foreignCwd,
-          encoding: 'utf-8',
-          input: `${srcFile}\n`,
-          stdio: ['pipe', 'pipe', 'pipe'],
-          timeout: 30_000,
-          env: { ...process.env, CODE_AUDITOR_DATA_DIR: projectDir },
-        }
-      );
-    } catch (err: any) {
-      stdout = err.stdout || '';
-      exitCode = err.status ?? 1;
-    }
+    const { stdout, exitCode } = await runCli(`changed --stdin --json -p "${projectDir}"`, foreignCwd, { stdin: `${srcFile}\n`, dataDir: projectDir });
 
     // The finding path is project-relative, not resolved from the CWD — the audit
     // ran against the project -p named. §15 deleted GLOBAL_ONLY_ANALYZERS, so the
@@ -222,24 +206,7 @@ describe('CLI integration — foreign CWD with -p', () => {
     // in-scope importer, but a changed-scope graph is partial, so
     // `unreferenced-module` withholds its finding and reports a
     // `partial-import-graph` coverage diagnostic instead — the command exits 0.
-    let stdout = '';
-    let exitCode = 0;
-    try {
-      stdout = execSync(
-        cliCommand(`changed --stdin --json -p "${projectDir}"`),
-        {
-          cwd: foreignCwd,
-          encoding: 'utf-8',
-          input: `${srcFile}\n`,
-          stdio: ['pipe', 'pipe', 'pipe'],
-          timeout: 30_000,
-          env: { ...process.env, CODE_AUDITOR_DATA_DIR: projectDir },
-        }
-      );
-    } catch (err: any) {
-      stdout = err.stdout || '';
-      exitCode = err.status ?? 1;
-    }
+    const { stdout, exitCode } = await runCli(`changed --stdin --json -p "${projectDir}"`, foreignCwd, { stdin: `${srcFile}\n`, dataDir: projectDir });
 
     expect(exitCode).toBe(0);
     const parsed = JSON.parse(stdout.trim());
@@ -267,20 +234,10 @@ describe('CLI integration — search reads the index audit wrote (CODE_AUDITOR_D
   let dataDir: string;
 
   /** Run the CLI with the data dir set; never throws (returns stdout + exit code). */
-  function runWithDataDir(args: string, cwd: string): { stdout: string; exitCode: number } {
-    try {
-      const stdout = execSync(cliCommand(args), {
-        cwd,
-        encoding: 'utf-8',
-        stdio: ['pipe', 'pipe', 'pipe'],
-        timeout: 60_000,
-        env: { ...process.env, CODE_AUDITOR_DATA_DIR: dataDir },
-      });
-      return { stdout, exitCode: 0 };
-    } catch (err: any) {
-      return { stdout: err.stdout || '', exitCode: err.status ?? 1 };
-    }
+  async function runWithDataDir(args: string, cwd: string): Promise<{ stdout: string; exitCode: number }> {
+    return await runCli(args, cwd, { dataDir });
   }
+
 
   beforeEach(async () => {
     projectDir = await mkdtemp(join(tmpdir(), 'ca-search-project-'));
@@ -296,17 +253,17 @@ describe('CLI integration — search reads the index audit wrote (CODE_AUDITOR_D
     ].join('\n'));
     // The audit indexes the project into the data dir (exit code is the gate's
     // business, not this test's — only the index it leaves behind matters).
-    runWithDataDir('audit --path . --format json', projectDir);
+    await runWithDataDir('audit --path . --format json', projectDir);
   });
 
-  afterEach(() => {
+  afterEach(async () => {
     for (const d of [projectDir, foreignCwd, dataDir]) {
       try { rmSync(d, { recursive: true, force: true }); } catch { /* ignore */ }
     }
   });
 
-  it('search from the project directory returns the functions the audit indexed', () => {
-    const { stdout, exitCode } = runWithDataDir('search "lang:typescript" --json', projectDir);
+  it('search from the project directory returns the functions the audit indexed', async () => {
+    const { stdout, exitCode } = await runWithDataDir('search "lang:typescript" --json', projectDir);
     expect(exitCode).toBe(0);
     const parsed = JSON.parse(stdout.trim());
     expect(parsed.totalCount).toBeGreaterThan(0);
@@ -315,15 +272,15 @@ describe('CLI integration — search reads the index audit wrote (CODE_AUDITOR_D
     expect(existsSync(join(dataDir, 'index.db'))).toBe(false);
   });
 
-  it('search -p <project> from another directory returns that project\'s functions', () => {
-    const { stdout, exitCode } = runWithDataDir(`search "lang:typescript" --json -p "${projectDir}"`, foreignCwd);
+  it('search -p <project> from another directory returns that project\'s functions', async () => {
+    const { stdout, exitCode } = await runWithDataDir(`search "lang:typescript" --json -p "${projectDir}"`, foreignCwd);
     expect(exitCode).toBe(0);
     const parsed = JSON.parse(stdout.trim());
     expect(parsed.functions.map((f: any) => f.name)).toContain('greetSomeone');
   });
 
-  it('search from another directory without -p does not read the project\'s index', () => {
-    const { stdout, exitCode } = runWithDataDir('search "lang:typescript" --json', foreignCwd);
+  it('search from another directory without -p does not read the project\'s index', async () => {
+    const { stdout, exitCode } = await runWithDataDir('search "lang:typescript" --json', foreignCwd);
     expect(exitCode).toBe(0);
     expect(JSON.parse(stdout.trim()).totalCount).toBe(0);
   });
@@ -347,7 +304,7 @@ describe('CSS discovery at installed surface (Gap 4)', () => {
     testDir = await mkdtemp(join(tmpdir(), 'ca-css-discovery-'));
   });
 
-  afterEach(() => {
+  afterEach(async () => {
     try { rmSync(testDir, { recursive: true, force: true }); } catch { /* ignore */ }
   });
 
@@ -365,7 +322,7 @@ describe('CSS discovery at installed surface (Gap 4)', () => {
       '}',
     ].join('\n'));
 
-    const result = runCli(indexSyncArgs(testDir), testDir);
+    const result = await runCli(indexSyncArgs(testDir), testDir);
 
     expect(result.exitCode).toBe(0);
     const parsed = JSON.parse(result.stdout);
@@ -387,7 +344,7 @@ describe('CSS discovery at installed surface (Gap 4)', () => {
       '}',
     ].join('\n'));
 
-    const result = runCli(indexSyncArgs(testDir), testDir);
+    const result = await runCli(indexSyncArgs(testDir), testDir);
 
     expect(result.exitCode).toBe(0);
     const parsed = JSON.parse(result.stdout);
@@ -398,7 +355,7 @@ describe('CSS discovery at installed surface (Gap 4)', () => {
   it('returns syncedFiles=0 for empty directory (sanity — no false discovery)', async () => {
     await mkdir(join(testDir, 'empty'), { recursive: true });
 
-    const result = runCli(indexSyncArgs(`${testDir}/empty`), testDir);
+    const result = await runCli(indexSyncArgs(`${testDir}/empty`), testDir);
 
     expect(result.exitCode).toBe(0);
     const parsed = JSON.parse(result.stdout);
@@ -426,13 +383,8 @@ describe('CSS discovery at installed surface (Gap 4)', () => {
  *      `from-audit`, `sync`) appears as a recognized subcommand in the
  *      base command's --help, or as a nested subcommand.
  *
- * Non-breaking: if the CLI binary is unavailable, tests skip cleanly.
  */
 describe('A2 gate — SKILL.md doc-CLI parity', () => {
-  const { readFileSync, existsSync } = require('fs');
-  const { resolve, dirname } = require('path');
-  const { fileURLToPath } = require('url');
-  const { execSync } = require('child_process');
 
   const __dirname2 = dirname(fileURLToPath(import.meta.url));
   const SKILL_PATH = resolve(__dirname2, '..', 'plugin', 'skills', 'code-auditor', 'SKILL.md');
@@ -520,23 +472,14 @@ describe('A2 gate — SKILL.md doc-CLI parity', () => {
   /** Cached help outputs — spawn the CLI once per target. */
   const helpCache = new Map<string, string>();
 
-  function getHelpOutput(helpCmd: string): string {
+  async function getHelpOutput(helpCmd: string): Promise<string> {
     if (helpCache.has(helpCmd)) return helpCache.get(helpCmd)!;
-    const cmd = cliCommand(helpCmd);
-    try {
-      const out = execSync(cmd, {
-        encoding: 'utf-8',
-        stdio: 'pipe',
-        timeout: 15_000,
-      });
-      helpCache.set(helpCmd, out);
-      return out;
-    } catch (err: any) {
-      const fallback = (err.stdout || '') + (err.stderr || '');
-      helpCache.set(helpCmd, fallback);
-      return fallback;
-    }
+    const res = await runCliInProcess(helpCmd, { cwd: process.cwd() });
+    const out = res.exitCode === 0 ? res.stdout : res.stdout + res.stderr;
+    helpCache.set(helpCmd, out);
+    return out;
   }
+
 
   // ── parse SKILL.md ───────────────────────────────────────────────────
 
@@ -602,17 +545,8 @@ describe('A2 gate — SKILL.md doc-CLI parity', () => {
 
   // ── tests ────────────────────────────────────────────────────────────
 
-  // Guard: CLI must be available (either built dist/ or npx tsx fallback).
-  const cliAvailable = (() => {
-    try {
-      getHelpOutput('--help');
-      return true;
-    } catch {
-      return false;
-    }
-  })();
-
-  const itIfCli = cliAvailable ? it : it.skip;
+  // The CLI runs in-process, so it is always available.
+  const itIfCli = it;
 
   // Check each help target
   for (const [target, entry] of byTarget) {
@@ -622,8 +556,8 @@ describe('A2 gate — SKILL.md doc-CLI parity', () => {
 
     describe(`"code-audit ${target}"`, () => {
       let helpText: string;
-      beforeAll(() => {
-        helpText = getHelpOutput(target);
+      beforeAll(async () => {
+        helpText = await getHelpOutput(target);
       });
 
       if (flags.size > 0) {
@@ -677,16 +611,16 @@ describe('INSERT/DELETE table patterns + provenance fixture', () => {
     testDir = await mkdtemp(join(tmpdir(), 'ca-insert-delete-'));
     // Copy fixture tree into temp dir
     const fixtureDir = join(__dirname, '..', 'tests', 'fixtures', 'insert-delete-tables');
-    execSync(`cp -r "${fixtureDir}/." "${testDir}/"`, { encoding: 'utf-8' });
+    cpSync(fixtureDir, testDir, { recursive: true });
   });
 
-  afterEach(() => {
+  afterEach(async () => {
     try { rmSync(testDir, { recursive: true, force: true }); } catch { /* ignore */ }
   });
 
-  it('surfaces INSERT-only and DELETE-only tables in data-access violations', () => {
+  it('surfaces INSERT-only and DELETE-only tables in data-access violations', async () => {
     // Run full audit against the fixture project
-    const runResult = runCli(
+    const runResult = await runCli(
       `audit --path "${testDir}" -f json -o "${testDir}"`,
       testDir
     );
@@ -695,7 +629,7 @@ describe('INSERT/DELETE table patterns + provenance fixture', () => {
 
     // Read the JSON report
     const reportPath = join(testDir, 'audit-report.json');
-    const reportRaw = execSync(`cat "${reportPath}"`, { encoding: 'utf-8' });
+    const reportRaw = readFileSync(reportPath, 'utf-8');
     const report = JSON.parse(reportRaw);
 
     // Collect all violation messages from the data-access analyzer family.
@@ -719,8 +653,8 @@ describe('INSERT/DELETE table patterns + provenance fixture', () => {
     expect(allText).toContain('migration_log');
   });
 
-  it('sanity: d1Exec provenance fix — locally-defined wrapper appears in violation symbol', () => {
-    const runResult = runCli(
+  it('sanity: d1Exec provenance fix — locally-defined wrapper appears in violation symbol', async () => {
+    const runResult = await runCli(
       `audit --path "${testDir}" -f json -o "${testDir}"`,
       testDir
     );
@@ -728,7 +662,7 @@ describe('INSERT/DELETE table patterns + provenance fixture', () => {
     expect(runResult.exitCode).toBe(0);
 
     const reportPath = join(testDir, 'audit-report.json');
-    const reportRaw = execSync(`cat "${reportPath}"`, { encoding: 'utf-8' });
+    const reportRaw = readFileSync(reportPath, 'utf-8');
     const report = JSON.parse(reportRaw);
 
     const violations: any[] = [
@@ -770,37 +704,37 @@ describe('report-write safety', () => {
     await writeFile(join(testDir, 'src', 'widget.tsx'), 'export const Widget = () => <div className="card">hi</div>;\n', 'utf-8');
   });
 
-  afterEach(() => {
+  afterEach(async () => {
     try { rmSync(testDir, { recursive: true, force: true }); } catch { /* ignore */ }
   });
 
-  it('--format json without --output writes nothing to disk and emits the report on stdout', () => {
-    const { stdout } = runCli(`audit --path "${testDir}" -f json`, testDir);
+  it('--format json without --output writes nothing to disk and emits the report on stdout', async () => {
+    const { stdout } = await runCli(`audit --path "${testDir}" -f json`, testDir);
 
     expect(existsSync(join(testDir, 'audit-report.json'))).toBe(false);
     expect(stdout).toContain('analyzerResults');
   });
 
-  it('--format json --output onto an existing report fails rather than clobbering it', () => {
+  it('--format json --output onto an existing report fails rather than clobbering it', async () => {
     const outDir = join(testDir, 'reports');
     mkdirSync(outDir, { recursive: true });
     const reportPath = join(outDir, 'audit-report.json');
     writeFileSync(reportPath, '{"sentinel": true}\n', 'utf-8');
 
-    const { exitCode, stderr } = runCli(`audit --path "${testDir}" -f json -o "${outDir}"`, testDir);
+    const { exitCode, stderr } = await runCli(`audit --path "${testDir}" -f json -o "${outDir}"`, testDir);
 
     expect(exitCode).toBe(1);
     expect(readFileSync(reportPath, 'utf-8')).toBe('{"sentinel": true}\n');
     expect(stderr).toContain('Refusing to overwrite');
   });
 
-  it('--format json --output --overwrite replaces an existing report', () => {
+  it('--format json --output --overwrite replaces an existing report', async () => {
     const outDir = join(testDir, 'reports');
     mkdirSync(outDir, { recursive: true });
     const reportPath = join(outDir, 'audit-report.json');
     writeFileSync(reportPath, '{"sentinel": true}\n', 'utf-8');
 
-    runCli(`audit --path "${testDir}" -f json -o "${outDir}" --overwrite`, testDir);
+    await runCli(`audit --path "${testDir}" -f json -o "${outDir}" --overwrite`, testDir);
 
     const after = readFileSync(reportPath, 'utf-8');
     expect(after).not.toBe('{"sentinel": true}\n');
@@ -818,26 +752,26 @@ describe('map output safety', () => {
     testDir = await mkdtemp(join(tmpdir(), 'ca-map-write-'));
   });
 
-  afterEach(() => {
+  afterEach(async () => {
     try { rmSync(testDir, { recursive: true, force: true }); } catch { /* ignore */ }
   });
 
-  it('map -o onto an existing file fails rather than clobbering it', () => {
+  it('map -o onto an existing file fails rather than clobbering it', async () => {
     const outPath = join(testDir, 'map.txt');
     writeFileSync(outPath, 'sentinel\n', 'utf-8');
 
-    const { exitCode, stderr } = runCli(`map -p "${testDir}" -o "${outPath}"`, testDir);
+    const { exitCode, stderr } = await runCli(`map -p "${testDir}" -o "${outPath}"`, testDir);
 
     expect(exitCode).toBe(1);
     expect(readFileSync(outPath, 'utf-8')).toBe('sentinel\n');
     expect(stderr).toContain('Refusing to overwrite');
   });
 
-  it('map -o --overwrite replaces an existing file', () => {
+  it('map -o --overwrite replaces an existing file', async () => {
     const outPath = join(testDir, 'map.txt');
     writeFileSync(outPath, 'sentinel\n', 'utf-8');
 
-    const { exitCode } = runCli(`map -p "${testDir}" -o "${outPath}" --overwrite`, testDir);
+    const { exitCode } = await runCli(`map -p "${testDir}" -o "${outPath}" --overwrite`, testDir);
 
     expect(exitCode).toBe(0);
     expect(readFileSync(outPath, 'utf-8')).not.toBe('sentinel\n');
@@ -868,25 +802,25 @@ describe('CLI integration — Spec 41 detached runs', () => {
     ].join('\n'));
   });
 
-  afterEach(() => {
+  afterEach(async () => {
     try { rmSync(testDir, { recursive: true, force: true }); } catch { /* ignore */ }
   });
 
-  function pollStatus(jobId: string, timeoutMs = 45_000): any {
+  async function pollStatus(jobId: string, timeoutMs = 45_000): Promise<any> {
     const deadline = Date.now() + timeoutMs;
     let last: any = null;
     while (Date.now() < deadline) {
-      const res = runCli(`status "${jobId}" -p "${fixtureDir}" --json`, testDir);
+      const res = await runCli(`status "${jobId}" -p "${fixtureDir}" --json`, testDir);
       expect(res.exitCode).toBe(0);
       last = JSON.parse(res.stdout);
       if (last.status === 'completed' || last.status === 'failed') return last;
-      execSync(`sleep 0.5`);
+      await new Promise((r) => setTimeout(r, 500));
     }
     return last;
   }
 
   it('audit --detach → status → result → jobs round-trips a completed run', async () => {
-    const detach = runCli(`audit --detach -p "${fixtureDir}"`, testDir);
+    const detach = await runCli(`audit --detach -p "${fixtureDir}"`, testDir);
     expect(detach.exitCode).toBe(0);
 
     const jobId = detach.stdout.match(/job ([0-9a-f-]{36})/)?.[1];
@@ -894,28 +828,28 @@ describe('CLI integration — Spec 41 detached runs', () => {
     expect(detach.stdout).toContain('Audit detached');
 
     // status reaches a terminal state (completed, not failed)
-    const final = pollStatus(jobId!);
+    const final = await pollStatus(jobId!);
     expect(final.status).toBe('completed');
     expect(final.projectRoot).toBe(fixtureDir);
     expect(final.staleness).toBeTruthy();
     expect(final.staleness.stale).toBe(false);
 
     // jobs lists the run (newest first) with a staleness badge
-    const jobs = runCli(`jobs -p "${fixtureDir}" --json`, testDir);
+    const jobs = await runCli(`jobs -p "${fixtureDir}" --json`, testDir);
     expect(jobs.exitCode).toBe(0);
     const jobsArr = JSON.parse(jobs.stdout);
     expect(Array.isArray(jobsArr)).toBe(true);
     expect(jobsArr.map((j: any) => j.runId)).toContain(jobId);
 
     // result --count returns grouped findings keyed by run id
-    const counts = runCli(`result "${jobId}" -p "${fixtureDir}" --count --json`, testDir);
+    const counts = await runCli(`result "${jobId}" -p "${fixtureDir}" --count --json`, testDir);
     expect(counts.exitCode).toBe(0);
     const countJson = JSON.parse(counts.stdout);
     expect(countJson.runId).toBe(jobId);
     expect(Array.isArray(countJson.groups)).toBe(true);
 
     // result --state returns coverage rows keyed by run id
-    const coverage = runCli(`result "${jobId}" -p "${fixtureDir}" --state --json`, testDir);
+    const coverage = await runCli(`result "${jobId}" -p "${fixtureDir}" --state --json`, testDir);
     expect(coverage.exitCode).toBe(0);
     const covJson = JSON.parse(coverage.stdout);
     expect(covJson.runId).toBe(jobId);
@@ -923,8 +857,8 @@ describe('CLI integration — Spec 41 detached runs', () => {
     expect(covJson.coverage.length).toBeGreaterThan(0);
   }, 90_000);
 
-  it('status exits non-zero for an unknown job id', () => {
-    const res = runCli(`status "00000000-0000-0000-0000-000000000000" -p "${fixtureDir}" --json`, testDir);
+  it('status exits non-zero for an unknown job id', async () => {
+    const res = await runCli(`status "00000000-0000-0000-0000-000000000000" -p "${fixtureDir}" --json`, testDir);
     expect(res.exitCode).not.toBe(0);
     expect(res.stderr).toContain('Job not found');
   });

@@ -141,3 +141,15 @@ afterEach(async () => {
   const { resetGit } = await import('./git.js');
   resetGit();
 });
+
+// `audit --detach`: the job runs to completion in this process (the CLI awaits
+// the launch), instead of spawning workers/auditJobRunner.
+vi.mock('../../src/detachedAudit.js', () => ({
+  launchDetachedAudit: async (launch: { jobId: string; argsJson: string; defaultsJson: string }) => {
+    const { initializeLanguages, initParsers } = await import('../../src/languages/index.js');
+    const { runAuditJob } = await import('../../src/mcpAuditJobs.js');
+    initializeLanguages();
+    await initParsers();
+    await runAuditJob(launch.jobId, JSON.parse(launch.argsJson), JSON.parse(launch.defaultsJson));
+  },
+}));
