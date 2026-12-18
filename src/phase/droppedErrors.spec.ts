@@ -63,6 +63,28 @@ describe('dropped-error', () => {
     ].join('\n'))).toEqual([]);
   });
 
+  it('reports a promise .catch handler that ignores the error and yields a default', async () => {
+    expect(await dropped([
+      'export const a = () => load().catch(() => []);',
+      'export const b = () => fetch(u).then((r) => r.json()).catch((err) => null);',
+      'export const c = () => api.get(u).catch(function () { return {}; });',
+    ].join('\n'))).toEqual(['1:[]:load(…)', '2:null:fetch(…)', '3:{}:api.get(…)']);
+  });
+
+  it('does not report a .catch that uses the error, yields a non-default or undefined, or falls back from a body parse', async () => {
+    expect(await dropped([
+      'export const a = () => load().catch((e) => fallback(e));',
+      'export const b = () => load().catch((e) => { log(e); return []; });',
+      'export const c = () => load().catch(() => cached);',
+      'export const d = () => load().catch(() => false);',
+      'export const f = () => load().catch(() => {});',
+      'export const g = () => load().catch(handle);',
+      'export const h = () => db.delete(t).catch(() => undefined);',
+      'export const i = () => res.json().catch(() => ({}));',
+      'export const j = () => res.text().catch(() => null);',
+    ].join('\n'))).toEqual([]);
+  });
+
   it('the rule reports each as a dropped-error finding on the return line', () => {
     const findings = detectDroppedErrors([{ file: 'a.ts', line: 2, column: 33, value: '[]', io: 'await' }]);
     expect(findings.map((f) => f.ruleId)).toEqual(['dropped-error']);

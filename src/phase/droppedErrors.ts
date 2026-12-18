@@ -8,7 +8,9 @@
  *
  * I/O in the try is an `await`, a `fetch(…)` call, or a call through a binding
  * imported from a Node I/O module (`fs`, `fs/promises`, `child_process`, `net`,
- * `http`, `https`, `dns`). Go has no catch: its counterpart,
+ * `http`, `https`, `dns`). The promise form, `load().catch(() => [])`, is the
+ * same drop: a `.catch` handler that ignores its error and only yields a
+ * default; the promise is the I/O. Go has no catch: its counterpart,
  * `if err != nil { return nil }`, is `nil-error-return`.
  */
 import type { ASTNode } from '../languages/types.js';
@@ -27,6 +29,12 @@ export interface DroppedError {
 const IO_MODULES = new Set(['fs', 'fs/promises', 'child_process', 'net', 'http', 'https', 'dns', 'dns/promises']);
 const FUNCTIONS = new Set(['function_declaration', 'function_expression', 'arrow_function', 'method_definition', 'generator_function_declaration']);
 const DEFAULT_LEAVES = new Set(['null', 'undefined', 'number']);
+
+/**
+ * The Fetch Standard's Body mixin readers (fetch.spec.whatwg.org, "Body mixin"):
+ * `res.json().catch(() => null)` is a parse fallback, like `JSON.parse` in a try.
+ */
+const BODY_READERS = new Set(['arrayBuffer', 'blob', 'bytes', 'formData', 'json', 'text']);
 
 const textOf = (source: string, n: ASTNode): string => source.slice(n.range[0], n.range[1]);
 
@@ -89,6 +97,44 @@ function isDefault(n: ASTNode, source: string): boolean {
 }
 
 /**
+ * The default a `.catch(handler)` call yields while ignoring the error, or
+ * undefined: the handler's sole parameter is absent or unused, and its body is
+ * a default expression or a block that only returns one. `undefined` is not a
+ * default here: `() => undefined` is `() => {}`, a best-effort side effect whose
+ * value nobody reads, not a failed read passed off as an empty result.
+ * @param call - A call_expression.
+ * @param source - The file's source text.
+ * @returns The default node and the promise's call text, or undefined.
+ */
+function promiseCatch(call: ASTNode, source: string): { value: ASTNode; io: string } | undefined {
+  const callee = call.children?.[0];
+  const prop = callee?.type === 'member_expression' ? callee.children?.[callee.children.length - 1] : undefined;
+  if (!callee || !prop || textOf(source, prop) !== 'catch') return undefined;
+  const args = (call.children?.find((c) => c.type === 'arguments')?.children ?? []).filter((c) => !['(', ')', ','].includes(c.type));
+  const handler = args[0];
+  if (args.length !== 1 || (handler.type !== 'arrow_function' && handler.type !== 'function_expression')) return undefined;
+  const fnBody = handler.children?.[handler.children.length - 1];
+  if (!fnBody) return undefined;
+  let value: ASTNode | undefined = fnBody;
+  if (fnBody.type === 'statement_block') {
+    const statements = (fnBody.children ?? []).filter((c) => c.type !== '{' && c.type !== '}');
+    value = statements.length === 1 && statements[0].type === 'return_statement' ? (statements[0].children ?? []).find((c) => c.type !== 'return' && c.type !== ';') : undefined;
+  } else if (fnBody.type === 'parenthesized_expression') {
+    value = fnBody.children?.find((c) => c.type !== '(' && c.type !== ')');
+  }
+  if (!value || !isDefault(value, source) || textOf(source, value) === 'undefined') return undefined;
+  const receiver = callee.children?.[0];
+  const reader = receiver?.type === 'call_expression' ? receiver.children?.[0] : undefined;
+  const method = reader?.type === 'member_expression' ? reader.children?.[reader.children.length - 1] : undefined;
+  if (method && BODY_READERS.has(textOf(source, method))) return undefined;
+  const params = handler.children?.find((c) => c.type === 'formal_parameters');
+  const param = handler.children?.find((c) => c.type === 'identifier') ?? params?.children?.find((c) => c.type !== '(' && c.type !== ')' && c.type !== ',');
+  if (param && [...body(fnBody)].some((n) => n.type === 'identifier' && textOf(source, n) === textOf(source, param).replace(/:.*$/s, '').trim())) return undefined;
+  const io = receiver ? textOf(source, receiver).replace(/\s+/g, '').split('(')[0] + '(…)' : 'promise';
+  return { value, io };
+}
+
+/**
  * Every catch in one parsed TS/JS file that drops the error and returns a
  * default around I/O.
  * @param root - The file's AST root.
@@ -100,6 +146,10 @@ export function findDroppedErrors(root: ASTNode, source: string): DroppedError[]
   const out: DroppedError[] = [];
   const visit = (n: ASTNode): void => {
     if (n.type === 'try_statement') check(n);
+    if (n.type === 'call_expression') {
+      const dropped = promiseCatch(n, source);
+      if (dropped) out.push({ line: dropped.value.location.start.line, column: dropped.value.location.start.column + 1, value: textOf(source, dropped.value), io: dropped.io });
+    }
     for (const c of n.children ?? []) visit(c);
   };
   const check = (tryNode: ASTNode): void => {
