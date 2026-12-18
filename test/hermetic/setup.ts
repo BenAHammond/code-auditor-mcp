@@ -153,3 +153,13 @@ vi.mock('../../src/detachedAudit.js', () => ({
     await runAuditJob(launch.jobId, JSON.parse(launch.argsJson), JSON.parse(launch.defaultsJson));
   },
 }));
+
+// Unix-domain sockets in memory (test/hermetic/net.ts); TCP stays real.
+const memNet = vi.hoisted(() => async () => {
+  const real = await vi.importActual<typeof import('node:net')>('node:net');
+  const { createMemNet } = await import('./net.js');
+  const net = createMemNet(real);
+  return { ...net, default: net };
+});
+vi.mock('node:net', memNet);
+vi.mock('net', memNet);
