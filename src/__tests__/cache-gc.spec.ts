@@ -155,9 +155,10 @@ describe('Directive K10 — production entry boundaries', () => {
     expect(roots.cacheRoot).toBe(path.join(process.env.XDG_CACHE_HOME!, 'code-auditor'));
   });
 
-  it('is a no-op under a test harness (never deletes operator cache during tests)', () => {
-    // Under vitest, `isTestRun()` is true, so the production entry returns empty
-    // before resolving or touching any real root.
+  it('is a no-op when CODE_AUDITOR_CACHE_GC=off (the test configs set it, so tests never delete operator cache)', () => {
+    // The test configs set CODE_AUDITOR_CACHE_GC=off, so the production entry
+    // returns empty before resolving or touching any real root.
+    expect(process.env.CODE_AUDITOR_CACHE_GC).toBe('off');
     const result = gcStaleCacheDirsOnce();
     expect(result).toEqual({ removedCliVersions: [], removedProjects: [] });
   });

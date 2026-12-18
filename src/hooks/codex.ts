@@ -168,8 +168,3 @@ export async function main(): Promise<void> {
   process.exit(result.exitCode);
 }
 
-// Auto-run when executed as an entry point (not imported by tests)
-// vitest sets process.env.VITEST; when set, tests call processCodexEvent directly
-if (!process.env.VITEST) {
-  main();
-}

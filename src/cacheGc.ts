@@ -25,8 +25,9 @@
  *     caller that passes nothing deletes nothing. This is what the unit tests
  *     exercise against a temp dir.
  *   - `gcStaleCacheDirsOnce` is the production entry: process-scoped (an MCP server
- *     auditing many projects reaps once, not per audit), suppressed under a test
- *     harness (a delete of real operator cache must never leak into a test run),
+ *     auditing many projects reaps once, not per audit), switched off by
+ *     `CODE_AUDITOR_CACHE_GC=off`, which the test configs set (a delete of real
+ *     operator cache must never leak into a test run),
  *     and never a user `CODE_AUDITOR_DATA_DIR` (the project index only lives in the
  *     fallback cache when no data dir is configured — when one is, `projects/` is
  *     left alone and only superseded CLI copies are reaped).
@@ -166,11 +167,16 @@ export function gcStaleCacheDirs(opts: CacheGcOptions = {}): CacheGcResult {
   return result;
 }
 
-function isTestRun(): boolean {
-  // Vitest sets both; NODE_ENV is the conventional signal, VITEST the runner-specific
-  // one. A destructive side-effect (deleting cache dirs) must never leak into a test
-  // run — the subprocess-spawning tests inherit these through `{ ...process.env }`.
-  return process.env.VITEST === 'true' || process.env.NODE_ENV === 'test';
+/**
+ * Whether cache GC is switched off for this process. The test configs set
+ * `CODE_AUDITOR_CACHE_GC=off` so a destructive side-effect (deleting cache dirs)
+ * never runs in a test, including the subprocesses tests spawn with
+ * `{ ...process.env }`; the switch names the behaviour rather than sniffing for
+ * a test runner.
+ * @returns True when `CODE_AUDITOR_CACHE_GC` is `off`.
+ */
+function cacheGcDisabled(): boolean {
+  return process.env.CODE_AUDITOR_CACHE_GC === 'off';
 }
 
 /**
@@ -194,16 +200,16 @@ export function resolveCacheGcRoots(): { cliRoot: string; cacheRoot?: string } {
 let ranThisProcess = false;
 
 /**
- * Production entry: process-scoped, suppressed under a test harness, and never a
+ * Production entry: process-scoped, switched off by `CODE_AUDITOR_CACHE_GC=off` (set by the test configs), and never a
  * user `CODE_AUDITOR_DATA_DIR`. Reaps superseded CLI copies and abandoned project
  * indexes from the tool's own fallback cache. Idempotent and non-fatal.
  *
  * @returns What was removed, or an empty result when already run this process or
- *          suppressed by the test harness.
+ *          switched off.
  */
 export function gcStaleCacheDirsOnce(): CacheGcResult {
   const empty: CacheGcResult = { removedCliVersions: [], removedProjects: [] };
-  if (ranThisProcess || isTestRun()) return empty;
+  if (ranThisProcess || cacheGcDisabled()) return empty;
   ranThisProcess = true;
 
   const { cliRoot, cacheRoot } = resolveCacheGcRoots();

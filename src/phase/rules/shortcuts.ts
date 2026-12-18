@@ -75,8 +75,7 @@ export function detectTypeEscapes(facts: readonly TypeEscapeFact[]): Finding[] {
  * @returns The findings.
  */
 export function detectLeftovers(facts: readonly LeftoverFact[]): Finding[] {
-  return withSymbols(facts.map((f) => ({ ...f, construct: `${f.kind}:${f.construct}` }))).map(([f, at]): Finding => {
-    const construct = f.construct.slice(f.kind.length + 1);
+  return withKindSymbols(facts).map(([f, at, construct]): Finding => {
     if (f.kind === 'work-marker') {
       return { ruleId: 'work-marker', severity: 'high', message: `Work marker: \`${construct}\` — temporary code named in a comment; finish it or track it outside the code.`, ...at };
     }
@@ -94,7 +93,7 @@ export function detectLeftovers(facts: readonly LeftoverFact[]): Finding[] {
  * @returns The findings.
  */
 export function detectStubBodies(facts: readonly StubBodyFact[]): Finding[] {
-  return withSymbols(facts.map((f) => ({ ...f, construct: `${f.kind}:${f.construct}` }))).map(([f, at]): Finding => {
+  return withKindSymbols(facts).map(([f, at, construct]): Finding => {
     if (f.kind === 'stub-body') {
       return { ruleId: 'stub-body', severity: 'high', message: `Stub body: \`${f.construct.slice(f.kind.length + 1)}\` only throws "not implemented"; a caller reaches a placeholder at run time.`, ...at };
     }
@@ -123,8 +122,7 @@ export function detectTestEnvironmentReads(facts: readonly TestEnvironmentFact[]
  * @returns The findings.
  */
 export function detectShortCircuits(facts: readonly ShortCircuitFact[]): Finding[] {
-  return withSymbols(facts.map((f) => ({ ...f, construct: `${f.kind}:${f.construct}` }))).map(([f, at]): Finding => {
-    const construct = f.construct.slice(f.kind.length + 1);
+  return withKindSymbols(facts).map(([f, at, construct]): Finding => {
     const dead = f.unreachable;
     if (f.kind === 'unreachable-code' && dead) {
       const span = dead.from === dead.to ? `line ${dead.from}` : `lines ${dead.from}-${dead.to}`;
@@ -146,6 +144,19 @@ function withSymbols<F extends { file: string; line: number; column: number; con
     ordinals.set(base, n);
     return [f, { file: f.file, line: f.line, column: f.column, symbol: n > 1 ? `${f.construct}:${n}` : f.construct }];
   });
+}
+
+/**
+ * `withSymbols` for facts of several kinds: the symbol is keyed by kind and
+ * construct, and the construct is handed back without the kind.
+ * @param facts - The facts, each with a `kind`.
+ * @returns Each fact, its location, and its construct as written.
+ */
+function withKindSymbols<F extends { file: string; line: number; column: number; construct: string; kind: string }>(
+  facts: readonly F[],
+): Array<[F, Pick<Finding, 'file' | 'line' | 'column' | 'symbol'>, string]> {
+  return withSymbols(facts.map((f) => ({ ...f, construct: `${f.kind}:${f.construct}` })))
+    .map(([f, at]) => [f, at, f.construct.slice(f.kind.length + 1)]);
 }
 
 const silencedCheck: RuleDefinition<ShortcutNeeds> = {

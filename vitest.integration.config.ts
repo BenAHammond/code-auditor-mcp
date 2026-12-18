@@ -2,6 +2,8 @@ import { defineConfig } from 'vitest/config';
 
 export default defineConfig({
   test: {
+    /** Cache GC deletes cache dirs; never in a test or a subprocess a test spawns. */
+    env: { CODE_AUDITOR_CACHE_GC: 'off' },
     globals: true,
     include: ['src/**/integration/**/*.test.ts'],
     exclude: ['**/node_modules/**', '**/dist/**'],

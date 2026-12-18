@@ -3709,7 +3709,8 @@ program
   .description('Internal: Cursor postToolUse hook adapter (blocks edits with critical violations via additional_context)')
   .action(async () => {
     try {
-      await import('./hooks/cursor.js');
+      const { main } = await import('./hooks/cursor.js');
+      await main();
     } catch (error) {
       console.error(chalk.red('Error:'), error);
       process.exit(1);
@@ -3722,7 +3723,8 @@ program
   .description('Internal: Codex PostToolUse hook adapter (reads stdin JSON, runs audit, exits 2 on critical violations)')
   .action(async () => {
     try {
-      await import('./hooks/codex.js');
+      const { main } = await import('./hooks/codex.js');
+      await main();
     } catch (error) {
       console.error(chalk.red('Error:'), error);
       process.exit(1);
