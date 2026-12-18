@@ -731,6 +731,36 @@ export const RULE_REGISTRY: Record<string, Readonly<RuleRegistryEntry>> = {
       ],
     },
   },
+  'stub-body': {
+    input: ['files'],
+    resolvable: false,
+    message: 'Stub body: a function whose only statement throws or panics "not implemented".',
+    docs: 'stub-body',
+    thresholds: [],
+    samples: {
+      valid: [
+        { code: "export abstract class Store {\n  load(): void { throw new Error('not implemented'); }\n}", nearMiss: true },
+      ],
+      invalid: [
+        { code: "export function refund() { throw new Error('not implemented'); }" },
+      ],
+    },
+  },
+  'empty-catch': {
+    input: ['files'],
+    resolvable: false,
+    message: 'Empty catch: an exception is caught and dropped with no statement and no comment saying why.',
+    docs: 'empty-catch',
+    thresholds: [],
+    samples: {
+      valid: [
+        { code: 'export function f() {\n  try { save(); } catch {\n    // best effort: rebuilt on the next read\n  }\n}\ndeclare function save(): void;', nearMiss: true },
+      ],
+      invalid: [
+        { code: 'export function f() {\n  try { save(); } catch {}\n}\ndeclare function save(): void;' },
+      ],
+    },
+  },
   'hardcoded-connection': {
     input: ['files'],
     resolvable: false,

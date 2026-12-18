@@ -102,6 +102,7 @@ export interface FactShapes {
   'silenced-checks': SilencedCheckFact[];
   'type-escapes': TypeEscapeFact[];
   leftovers: LeftoverFact[];
+  'stub-bodies': StubBodyFact[];
   'code-block': CodeBlockFact[];
   'json-document': JsonDocumentFact[];
   'schema-validations': SchemaValidationFact[];
@@ -1562,6 +1563,10 @@ export type TypeEscapeFact = import('./typeEscapes.js').TypeEscape & { file: str
  *  print (see `phase/leftovers.ts`). */
 export type LeftoverFact = import('./leftovers.js').Leftover & { file: string };
 
+/** A placeholder that ships as if it were done: a not-implemented stub body or
+ *  an empty catch (see `phase/stubBodies.ts`). */
+export type StubBodyFact = import('./stubBodies.js').StubBody & { file: string };
+
 /**
  * The per-file `file-header` fact — the leading documentation comment a file
  * carries (or `null` when there is none). The producer runs the legacy
@@ -2609,6 +2614,7 @@ export interface SupplyingFormats {
   'silenced-checks': 'typescript' | 'tsx' | 'javascript' | 'go';
   'type-escapes': 'typescript' | 'tsx' | 'javascript' | 'go';
   leftovers: 'typescript' | 'tsx' | 'javascript' | 'go';
+  'stub-bodies': 'typescript' | 'tsx' | 'javascript' | 'go';
   'code-block': 'typescript' | 'tsx' | 'javascript' | 'go' | 'lua';
   'json-document': 'json';
   'file-imports': 'typescript' | 'tsx' | 'javascript' | 'go' | 'lua';

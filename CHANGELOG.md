@@ -34,6 +34,12 @@ Batched on `feat/language-parity`; the version is chosen when the batch is relea
   Prints in a file that opens with `#!` or in a Go `package main` are a program's output and are not
   reported.
 
+- **A placeholder that ships is reported.** `stub-body` (high, gating, whole-file) reports a
+  function whose only statement throws or panics "not implemented" / "unimplemented" / "TODO" — the
+  text the TypeScript "Implement interface" fix and gopls's stub generator write. A method of an
+  `abstract class` is a hook and is not reported. `empty-catch` (high, gating) reports a catch clause
+  with no statement and no comment (ESLint `no-empty`); a comment in the block is its reason.
+
 - **Duplication rules compare code across files.** `dry/duplicate` and `dry/structural-similarity`
   now report a copy whose original is in another file of the project (a helper copied into a
   sibling module, a component shared by two apps, a script copied into a second directory), in

@@ -201,6 +201,7 @@ describe('Go parity: every Go-reading rule reports its Go fixture', () => {
     'type-escape': 'src/phase/typeEscapes.spec.ts',
     'work-marker': 'src/phase/leftovers.spec.ts',
     'debug-print': 'src/phase/leftovers.spec.ts',
+    'stub-body': 'src/phase/stubBodies.spec.ts',
   };
 
   it.each(Object.entries(PROVEN_BY_SPEC))('%s is proven on Go by %s', (rule, spec) => {

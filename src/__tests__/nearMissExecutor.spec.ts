@@ -256,6 +256,8 @@ const RUNNERS: Record<string, Runner> = {
   'work-marker': runShortcuts,
   'debugger-statement': runShortcuts,
   'debug-print': runShortcuts,
+  'stub-body': runShortcuts,
+  'empty-catch': runShortcuts,
   // security (Spec 61 R6)
   'command-injection-risk': runSecurity,
   'dynamic-require-of-project-path': runSecurity,

@@ -153,6 +153,8 @@ maintainability/readability gap — anchored high in the spec.
 | `work-marker` | (new) | high | A TODO/FIXME/XXX/HACK/BUG comment added by an edit names temporary code at the moment it is introduced; edit-scoped, so existing markers are never a backlog. Every severity gates (Spec 45 R1), so an intended marker is dismissed once. Authorities: ESLint no-warning-comments (start of comment), golangci godox. | no |
 | `debugger-statement` | (new) | high | A `debugger` is never meant to ship. Edit-scoped. Authority: ESLint no-debugger. | no |
 | `debug-print` | (new) | high | A stdout print added outside a program entry point (a `#!` file, Go `package main`) is usually a debug leftover; console.warn/error are diagnostics and not reported. Edit-scoped; an intended print is dismissed once. Authorities: ESLint no-console (allow warn, error), golangci forbidigo default pattern. | no |
+| `stub-body` | (new) | high | A function whose only statement throws or panics "not implemented" (the text the TS "Implement interface" fix and gopls's stub generator write) is a placeholder that fails at run time when reached. Whole-file: a shipped stub is a defect whenever it was written. Abstract-class methods are hooks and exempt. | no |
+| `empty-catch` | (new) | high | A catch clause with no statement and no comment drops the exception silently. Whole-file. Authority: ESLint no-empty (allowEmptyCatch false by default); a comment in the block is its stated reason. | no |
 
 ---
 

@@ -68,7 +68,7 @@ import type {
   ExportFormFact,
   ImportFormFact,
   ImportFact,
-  StringLiteralFact, SilencedCheckFact, TypeEscapeFact, LeftoverFact,
+  StringLiteralFact, SilencedCheckFact, TypeEscapeFact, LeftoverFact, StubBodyFact,
   SecretCandidate,
   SecurityCandidate,
   QuerySiteFact,
@@ -1159,6 +1159,7 @@ export async function runShortcutsSlice(files: readonly InputFile[], thresholds:
   const facts: SilencedCheckFact[] = [];
   const escapes: TypeEscapeFact[] = [];
   const leftovers: LeftoverFact[] = [];
+  const stubs: StubBodyFact[] = [];
   for (const input of files) {
     const parsed = await parseOne(input);
     if (!parsed) continue;
@@ -1169,11 +1170,13 @@ export async function runShortcutsSlice(files: readonly InputFile[], thresholds:
       if (escapeProducer) escapes.push(...escapeProducer.process(parsed) as TypeEscapeFact[]);
       const leftoverProducer = fileProducerFor('leftovers', parsed.format);
       if (leftoverProducer) leftovers.push(...leftoverProducer.process(parsed) as LeftoverFact[]);
+      const stubProducer = fileProducerFor('stub-bodies', parsed.format);
+      if (stubProducer) stubs.push(...stubProducer.process(parsed) as StubBodyFact[]);
     } finally {
       parsed.ast?.dispose?.();
     }
   }
-  return analyzeWithRules(shortcutRules, { 'silenced-checks': facts, 'type-escapes': escapes, leftovers }, ['typescript', 'tsx', 'javascript', 'go'], thresholds);
+  return analyzeWithRules(shortcutRules, { 'silenced-checks': facts, 'type-escapes': escapes, leftovers, 'stub-bodies': stubs }, ['typescript', 'tsx', 'javascript', 'go'], thresholds);
 }
 
 // ── security-candidates slice (security-candidates → 3 defect rules) ────────

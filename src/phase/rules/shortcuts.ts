@@ -4,7 +4,7 @@
  * test or an unexplained suppression is how a failing check goes quiet.
  */
 import { declareNeeds } from '../languageCoverage.js';
-import type { RuleDefinition, Finding, SilencedCheckFact, TypeEscapeFact, LeftoverFact } from '../types.js';
+import type { RuleDefinition, Finding, SilencedCheckFact, TypeEscapeFact, LeftoverFact, StubBodyFact } from '../types.js';
 import { RULE_REGISTRY } from '../../analyzers/ruleRegistry.js';
 
 const META = RULE_REGISTRY['silenced-check'];
@@ -12,10 +12,12 @@ const ESCAPE_META = RULE_REGISTRY['type-escape'];
 const MARKER_META = RULE_REGISTRY['work-marker'];
 const DEBUGGER_META = RULE_REGISTRY['debugger-statement'];
 const PRINT_META = RULE_REGISTRY['debug-print'];
+const STUB_META = RULE_REGISTRY['stub-body'];
+const EMPTY_CATCH_META = RULE_REGISTRY['empty-catch'];
 
 const SHORTCUT_NEEDS = declareNeeds({
-  typescript: { reads: ['silenced-checks', 'type-escapes', 'leftovers'] },
-  go: { reads: ['silenced-checks', 'type-escapes', 'leftovers'] },
+  typescript: { reads: ['silenced-checks', 'type-escapes', 'leftovers', 'stub-bodies'] },
+  go: { reads: ['silenced-checks', 'type-escapes', 'leftovers', 'stub-bodies'] },
   lua: { unsupported: true },
 });
 type ShortcutNeeds = typeof SHORTCUT_NEEDS;
@@ -27,6 +29,13 @@ const DEBUGGER_NEEDS = declareNeeds({
   lua: { inapplicable: 'no-debugger-statement' },
 });
 
+/** A catch clause exists only in JavaScript/TypeScript. */
+const CATCH_NEEDS = declareNeeds({
+  typescript: { reads: ['stub-bodies'] },
+  go: { inapplicable: 'no-catch-clause' },
+  lua: { inapplicable: 'no-catch-clause' },
+});
+
 /**
  * One finding per silencing construct, numbered per file and construct so two
  * `@ts-ignore`s in one file keep distinct identities.
@@ -34,14 +43,11 @@ const DEBUGGER_NEEDS = declareNeeds({
  * @returns The findings.
  */
 export function detectSilencedChecks(facts: readonly SilencedCheckFact[]): Finding[] {
-  return withSymbols(facts).map(([f, symbol]) => ({
+  return withSymbols(facts).map(([f, at]) => ({
     ruleId: 'silenced-check',
     severity: 'high',
     message: `Silenced check: \`${f.construct}\` — ${f.missing}.`,
-    file: f.file,
-    line: f.line,
-    column: f.column,
-    symbol,
+    ...at,
   }));
 }
 
@@ -51,14 +57,11 @@ export function detectSilencedChecks(facts: readonly SilencedCheckFact[]): Findi
  * @returns The findings.
  */
 export function detectTypeEscapes(facts: readonly TypeEscapeFact[]): Finding[] {
-  return withSymbols(facts).map(([f, symbol]) => ({
+  return withSymbols(facts).map(([f, at]) => ({
     ruleId: 'type-escape',
     severity: 'high',
     message: `Type escape: \`${f.construct}\` — ${f.missing}.`,
-    file: f.file,
-    line: f.line,
-    column: f.column,
-    symbol,
+    ...at,
   }));
 }
 
@@ -69,8 +72,7 @@ export function detectTypeEscapes(facts: readonly TypeEscapeFact[]): Finding[] {
  * @returns The findings.
  */
 export function detectLeftovers(facts: readonly LeftoverFact[]): Finding[] {
-  return withSymbols(facts.map((f) => ({ ...f, construct: `${f.kind}:${f.construct}` }))).map(([f, symbol]): Finding => {
-    const at = { file: f.file, line: f.line, column: f.column, symbol };
+  return withSymbols(facts.map((f) => ({ ...f, construct: `${f.kind}:${f.construct}` }))).map(([f, at]): Finding => {
     const construct = f.construct.slice(f.kind.length + 1);
     if (f.kind === 'work-marker') {
       return { ruleId: 'work-marker', severity: 'high', message: `Work marker: \`${construct}\` — temporary code named in a comment; finish it or track it outside the code.`, ...at };
@@ -82,15 +84,32 @@ export function detectLeftovers(facts: readonly LeftoverFact[]): Finding[] {
   });
 }
 
+/**
+ * One finding per placeholder: a stub body (named by its function) or an
+ * empty catch.
+ * @param facts - The stub-body facts of every file.
+ * @returns The findings.
+ */
+export function detectStubBodies(facts: readonly StubBodyFact[]): Finding[] {
+  return withSymbols(facts.map((f) => ({ ...f, construct: `${f.kind}:${f.construct}` }))).map(([f, at]): Finding => {
+    if (f.kind === 'stub-body') {
+      return { ruleId: 'stub-body', severity: 'high', message: `Stub body: \`${f.construct.slice(f.kind.length + 1)}\` only throws "not implemented"; a caller reaches a placeholder at run time.`, ...at };
+    }
+    return { ruleId: 'empty-catch', severity: 'high', message: 'Empty catch: the exception is dropped with no statement and no comment saying why.', ...at };
+  });
+}
+
 /** Pair each fact with its symbol: the construct, plus an ordinal from the
  *  second occurrence in a file, so each repeat keeps its own identity. */
-function withSymbols<F extends { file: string; construct: string }>(facts: readonly F[]): Array<[F, string]> {
+function withSymbols<F extends { file: string; line: number; column: number; construct: string }>(
+  facts: readonly F[],
+): Array<[F, Pick<Finding, 'file' | 'line' | 'column' | 'symbol'>]> {
   const ordinals = new Map<string, number>();
   return facts.map((f) => {
     const base = `${f.file}:${f.construct}`;
     const n = (ordinals.get(base) ?? 0) + 1;
     ordinals.set(base, n);
-    return [f, n > 1 ? `${f.construct}:${n}` : f.construct];
+    return [f, { file: f.file, line: f.line, column: f.column, symbol: n > 1 ? `${f.construct}:${n}` : f.construct }];
   });
 }
 
@@ -144,6 +163,23 @@ function leftoverRule(
   };
 }
 
+/** A placeholder rule: whole-file, since a stub that ships is a defect whenever it was written. */
+function stubRule(id: 'stub-body' | 'empty-catch', meta: typeof STUB_META, needs: ShortcutNeeds | typeof CATCH_NEEDS): RuleDefinition<ShortcutNeeds> {
+  return {
+    id,
+    analyzer: 'shortcuts',
+    needs: needs as ShortcutNeeds,
+    severity: 'high',
+    message: meta.message,
+    docs: meta.docs,
+    thresholds: meta.thresholds,
+    samples: meta.samples,
+    analyze(ctx): Finding[] {
+      return detectStubBodies(ctx.facts['stub-bodies']).filter((f) => f.ruleId === id);
+    },
+  };
+}
+
 /** The shortcut rules, in registry order. */
 export const shortcutRules: readonly RuleDefinition<ShortcutNeeds>[] = [
   silencedCheck,
@@ -151,4 +187,6 @@ export const shortcutRules: readonly RuleDefinition<ShortcutNeeds>[] = [
   leftoverRule('work-marker', MARKER_META, SHORTCUT_NEEDS),
   leftoverRule('debugger-statement', DEBUGGER_META, DEBUGGER_NEEDS),
   leftoverRule('debug-print', PRINT_META, SHORTCUT_NEEDS),
+  stubRule('stub-body', STUB_META, SHORTCUT_NEEDS),
+  stubRule('empty-catch', EMPTY_CATCH_META, CATCH_NEEDS),
 ];

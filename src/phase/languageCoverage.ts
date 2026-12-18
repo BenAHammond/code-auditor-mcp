@@ -74,6 +74,7 @@ export const INAPPLICABLE_REASONS = {
   'error-return-values': 'the concept is an error returned as a value and then ignored; the language signals errors by throwing, not by returning them',
   'reads-non-code-files': 'the rule reads data or stylesheet files (JSON, CSS, SQL), not source in any language',
   'no-debugger-statement': 'the language has no debugger statement; a breakpoint is set in the debugger, not written in the source',
+  'no-catch-clause': 'the language has no try/catch; an error is a returned value (Go) or a pcall result (Lua), not a caught exception',
   'case-is-visibility': "the language makes an identifier's case its visibility (exported vs unexported), so casing is not a style choice",
 } as const;
 
