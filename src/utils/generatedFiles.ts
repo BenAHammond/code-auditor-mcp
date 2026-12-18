@@ -18,7 +18,7 @@
  * resolves the attribute (`git check-attr`), so nested files, macros and
  * precedence are git's, not a replica of them.
  */
-import { execFileSync } from 'node:child_process';
+import { runGit } from '../git.js';
 import { open } from 'node:fs/promises';
 import { relative } from 'node:path';
 
@@ -76,10 +76,9 @@ export function declaredGenerated(root: string, files: readonly string[]): Map<s
   const relativeOf = new Map(files.map((f) => [relative(root, f), f]));
   let out: string;
   try {
-    out = execFileSync('git', ['-C', root, 'check-attr', '-z', '--stdin', 'linguist-generated'], {
+    out = runGit(['-C', root, 'check-attr', '-z', '--stdin', 'linguist-generated'], {
+      cwd: root,
       input: [...relativeOf.keys()].join('\0') + '\0',
-      encoding: 'utf-8',
-      stdio: ['pipe', 'pipe', 'pipe'],
       maxBuffer: 256 * 1024 * 1024,
     });
   } catch {

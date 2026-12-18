@@ -7,7 +7,7 @@
  * not track yet is added whole. Outside a git work tree there is no base, and
  * the answer says so rather than reading every line as added.
  */
-import { execFileSync } from 'node:child_process';
+import { runGit } from './git.js';
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -38,7 +38,7 @@ function realPath(file: string): string {
 }
 
 function git(args: readonly string[], cwd: string): string {
-  return execFileSync('git', args as string[], { cwd, stdio: 'pipe', encoding: 'utf-8', maxBuffer: 64 * 1024 * 1024 });
+  return runGit(args, { cwd });
 }
 
 /**

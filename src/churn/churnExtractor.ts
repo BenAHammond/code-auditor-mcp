@@ -13,7 +13,7 @@
  * its line range.
  */
 
-import { execFileSync } from 'child_process';
+import { runGit } from '../git.js';
 import * as path from 'path';
 import type { ChurnConfig } from '../types.js';
 import { DEFAULT_CHURN_CONFIG } from '../config/defaults.js';
@@ -53,9 +53,7 @@ export function extractChurn(
   // ── Meta-hash: skip if HEAD + window haven't changed ────────────────
   let headSha: string;
   try {
-    headSha = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: targetPath, stdio: 'pipe', timeout: 5000 })
-      .toString()
-      .trim();
+    headSha = runGit(['rev-parse', 'HEAD'], { cwd: targetPath, timeoutMs: 5000 }).trim();
   } catch {
     headSha = '';
   }
@@ -102,7 +100,7 @@ export function extractChurn(
 
 function hasGitRepo(targetPath: string): boolean {
   try {
-    execFileSync('git', ['rev-parse', '--git-dir'], { cwd: targetPath, stdio: 'pipe', timeout: 3000 });
+    runGit(['rev-parse', '--git-dir'], { cwd: targetPath, timeoutMs: 3000 });
     return true;
   } catch {
     return false;
@@ -131,10 +129,7 @@ function extractFileChurn(targetPath: string, windowMonths: number): Map<string,
   try {
     // --numstat gives: <added>\t<deleted>\t<file>
     // Separator between commits is the commit header line
-    const output = execFileSync(
-      'git', ['log', '--numstat', '--format=%H|%an|%at', `--since=${sinceStr}`],
-      { cwd: targetPath, stdio: 'pipe', timeout: 30000, maxBuffer: 50 * 1024 * 1024 },
-    ).toString();
+    const output = runGit(['log', '--numstat', '--format=%H|%an|%at', `--since=${sinceStr}`], { cwd: targetPath, timeoutMs: 30000, maxBuffer: 50 * 1024 * 1024 });
 
     let currentAuthor = '';
     let currentDate = '';
@@ -274,10 +269,7 @@ function extractAndWriteFunctionChurn(
   // Only process files that have functions AND changed in the window
   for (const [filePath, fileFuncs] of funcsByFile) {
     try {
-      const output = execFileSync(
-        'git', ['log', '-p', `--since=${sinceStr}`, '--', filePath],
-        { cwd: targetPath, stdio: 'pipe', timeout: 15000, maxBuffer: 10 * 1024 * 1024 },
-      ).toString();
+      const output = runGit(['log', '-p', `--since=${sinceStr}`, '--', filePath], { cwd: targetPath, timeoutMs: 15000, maxBuffer: 10 * 1024 * 1024 });
 
       // Parse commits: @@ -a,b +c,d @@ marks a hunk
       let currentAuthor = '';

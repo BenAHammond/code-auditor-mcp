@@ -6,7 +6,7 @@
 import { toolOwnedTables } from './languages/sql/toolTables.js';
 import { promises as fs, realpathSync } from 'fs';
 import path from 'path';
-import { execFileSync } from 'child_process';
+import { runGit } from './git.js';
 import { randomUUID } from 'node:crypto';
 import os from 'node:os';
 import {
@@ -2292,7 +2292,7 @@ function resolveGitScopeFiles(options: AuditRunnerOptions, ref: string): string[
 
   // Verify git worktree
   try {
-    execFileSync('git', ['rev-parse', '--git-dir'], { cwd: rootDir, stdio: 'pipe' });
+    runGit(['rev-parse', '--git-dir'], { cwd: rootDir });
   } catch {
     throw new Error(
       `git:<ref> scope requires a git worktree. "${rootDir}" is not a git repository.`
@@ -2303,12 +2303,7 @@ function resolveGitScopeFiles(options: AuditRunnerOptions, ref: string): string[
 
   // git diff --name-only <ref>
   try {
-    const diffOutput = execFileSync('git', ['diff', '--name-only', '--end-of-options', ref], {
-      cwd: rootDir,
-      stdio: 'pipe',
-      encoding: 'utf-8',
-      maxBuffer: 10 * 1024 * 1024
-    });
+    const diffOutput = runGit(['diff', '--name-only', '--end-of-options', ref], { cwd: rootDir, maxBuffer: 10 * 1024 * 1024 });
     for (const line of diffOutput.trim().split('\n')) {
       const trimmed = line.trim();
       if (trimmed) files.add(path.resolve(rootDir, trimmed));
@@ -2321,11 +2316,7 @@ function resolveGitScopeFiles(options: AuditRunnerOptions, ref: string): string[
 
   // Untracked files
   try {
-    const untrackedOutput = execFileSync('git', ['ls-files', '--others', '--exclude-standard'], {
-      cwd: rootDir,
-      stdio: 'pipe',
-      encoding: 'utf-8'
-    });
+    const untrackedOutput = runGit(['ls-files', '--others', '--exclude-standard'], { cwd: rootDir });
     for (const line of untrackedOutput.trim().split('\n')) {
       const trimmed = line.trim();
       if (trimmed) files.add(path.resolve(rootDir, trimmed));

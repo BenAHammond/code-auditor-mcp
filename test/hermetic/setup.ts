@@ -7,7 +7,7 @@
  * addons, subprocesses) still sees the real disk; tests must not rely on those
  * for writes — see hermetic-guard.spec.ts.
  */
-import { vi } from 'vitest';
+import { vi, afterEach } from 'vitest';
 import { createOverlayFs, VIRTUAL_TMP } from './overlayFs.js';
 
 const shared = vi.hoisted(() => ({ fs: undefined as Record<string, unknown> | undefined, dbs: new Map<string, unknown>() }));
@@ -75,7 +75,7 @@ vi.mock('../../src/sqlite/driver.js', async () => {
 
 // No subprocesses: a child process sees the real disk, not the overlay. Run the
 // CLI with test/hermetic/cli.ts; mock git with test/hermetic/git.ts.
-vi.mock('node:child_process', async () => {
+const refusingChildProcess = vi.hoisted(() => async () => {
   const real = await vi.importActual<typeof import('node:child_process')>('node:child_process');
   const refuse = (name: string) => (cmd: unknown, args?: unknown) => {
     const line = [cmd, ...(Array.isArray(args) ? args : [])].map(String).join(' ');
@@ -87,7 +87,8 @@ vi.mock('node:child_process', async () => {
   }
   return { ...cp, default: cp };
 });
-vi.mock('child_process', async () => import('node:child_process'));
+vi.mock('node:child_process', refusingChildProcess);
+vi.mock('child_process', refusingChildProcess);
 
 // No network: only loopback is reachable.
 const realFetch = globalThis.fetch;
@@ -98,3 +99,13 @@ globalThis.fetch = (async (input: Parameters<typeof fetch>[0], init?: Parameters
   }
   return realFetch(input, init);
 }) as typeof fetch;
+
+// git: canned answers (test/hermetic/git.ts); default is "not a git repository".
+vi.mock('../../src/git.js', async () => {
+  const { fakeRunGit } = await import('./git.js');
+  return { runGit: fakeRunGit };
+});
+afterEach(async () => {
+  const { resetGit } = await import('./git.js');
+  resetGit();
+});

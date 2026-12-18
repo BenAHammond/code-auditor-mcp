@@ -7,7 +7,7 @@
  */
 
 import { promises as fs } from 'fs';
-import { execFileSync } from 'node:child_process';
+import { runGit } from '../git.js';
 import path from 'path';
 import picomatch from 'picomatch';
 import type { FileAccounting } from '../services/fileAccounting.js';
@@ -349,11 +349,7 @@ interface GitIgnoreIndex {
 
 function loadGitIgnoreIndex(scanRoot: string): GitIgnoreIndex | null {
   try {
-    const stdout = execFileSync(
-      'git',
-      ['ls-files', '--others', '--ignored', '--exclude-standard', '--directory', '-z'],
-      { cwd: scanRoot, encoding: 'utf-8', stdio: ['ignore', 'pipe', 'ignore'] },
-    );
+    const stdout = runGit(['ls-files', '--others', '--ignored', '--exclude-standard', '--directory', '-z'], { cwd: scanRoot });
     const dirs: string[] = [];
     const files = new Set<string>();
     // `-z` NUL-separates; `--directory` emits a wholly-ignored dir with a

@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
-import { execFileSync } from 'node:child_process';
+import { fakeGit } from '../test/hermetic/git.js';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -10,8 +10,20 @@ import { MIGRATED_RULES } from './phase/rules/registry.js';
 
 const ESCAPE = 'const a = x as any;\n';
 
-function git(dir: string, ...args: string[]): void {
-  execFileSync('git', ['-c', 'user.email=t@example.invalid', '-c', 'user.name=t', ...args], { cwd: dir, stdio: 'pipe' });
+/** A repository at `dir` whose working tree differs from HEAD by `diff`; `untracked` are new files (repo-relative). */
+function repo(dir: string, diff: string, untracked: string[] = []): void {
+  fakeGit(({ args }) => {
+    if (args[0] === 'rev-parse' && args[1] === '--show-toplevel') return `${dir}\n`;
+    if (args[0] === 'rev-parse' && args[1] === '--verify') return '0123456789abcdef0123456789abcdef01234567\n';
+    if (args[0] === 'diff') return diff;
+    if (args[0] === 'ls-files') return untracked.map((f) => `${f}\n`).join('');
+    return undefined;
+  });
+}
+
+/** A zero-context diff of a.ts with one hunk. */
+function hunk(header: string, ...lines: string[]): string {
+  return ['diff --git a/a.ts b/a.ts', '--- a/a.ts', '+++ b/a.ts', header, ...lines, ''].join('\n');
 }
 
 describe('parseAddedLines', () => {
@@ -36,15 +48,13 @@ describe('editLines', () => {
   let dir: string;
   beforeEach(() => {
     dir = fs.mkdtempSync(path.join(os.tmpdir(), 'edit-lines-'));
-    git(dir, 'init', '-q');
     fs.writeFileSync(path.join(dir, 'a.ts'), ESCAPE + 'const keep = 1;\n');
-    git(dir, 'add', '.');
-    git(dir, 'commit', '-qm', 'base');
   });
   afterEach(() => fs.rmSync(dir, { recursive: true, force: true }));
 
   it('reports an added line and not the committed one', () => {
     fs.writeFileSync(path.join(dir, 'a.ts'), ESCAPE + 'const b = y as any;\nconst keep = 1;\n');
+    repo(dir, hunk('@@ -1,0 +2 @@', '+const b = y as any;'));
     const edit = editLines(dir, [path.join(dir, 'a.ts')]);
     expect(edit.kind).toBe('known');
     if (edit.kind !== 'known') return;
@@ -54,6 +64,7 @@ describe('editLines', () => {
 
   it('leaves an untouched construct unjudged when another line changes', () => {
     fs.writeFileSync(path.join(dir, 'a.ts'), ESCAPE + 'const keep = 2;\n');
+    repo(dir, hunk('@@ -2 +2 @@', '-const keep = 1;', '+const keep = 2;'));
     const edit = editLines(dir, [path.join(dir, 'a.ts')]);
     if (edit.kind !== 'known') throw new Error(edit.reason);
     expect(onAddedLine(edit.byFile, path.join(dir, 'a.ts'), 1)).toBe(false);
@@ -62,6 +73,7 @@ describe('editLines', () => {
 
   it('reads a file git does not track yet as added whole', () => {
     fs.writeFileSync(path.join(dir, 'new.ts'), ESCAPE);
+    repo(dir, '', ['new.ts']);
     const edit = editLines(dir, [path.join(dir, 'new.ts')]);
     if (edit.kind !== 'known') throw new Error(edit.reason);
     expect(edit.byFile.get(path.join(dir, 'new.ts'))).toBe('whole');

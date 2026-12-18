@@ -7,7 +7,8 @@
  */
 
 import { randomUUID, createHash } from 'node:crypto';
-import { execSync, execFileSync } from 'node:child_process';
+import { execFileSync } from 'node:child_process';
+import { runGit } from './git.js';
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { join, dirname, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -166,11 +167,8 @@ export interface StalenessResult {
 
 function getGitInfo(target: string): { sha?: string; dirty: boolean } {
   try {
-    const sha = execSync('git rev-parse HEAD', { cwd: target, stdio: 'pipe', timeout: 5000 })
-      .toString()
-      .trim();
-    const status = execSync('git status --porcelain', { cwd: target, stdio: 'pipe', timeout: 5000 })
-      .toString();
+    const sha = runGit(['rev-parse', 'HEAD'], { cwd: target, timeoutMs: 5000 }).trim();
+    const status = runGit(['status', '--porcelain'], { cwd: target, timeoutMs: 5000 });
     const dirty = status.length > 0;
     return { sha: sha || undefined, dirty };
   } catch {
@@ -192,9 +190,7 @@ function getToolGitSha(): string | null {
     let dir = moduleDir;
     for (let i = 0; i < 8; i++) {
       if (existsSync(join(dir, 'package.json'))) {
-        const sha = execSync('git rev-parse HEAD', { cwd: dir, stdio: 'pipe', timeout: 5000 })
-          .toString()
-          .trim();
+        const sha = runGit(['rev-parse', 'HEAD'], { cwd: dir, timeoutMs: 5000 }).trim();
         return sha || null;
       }
       const parent = dirname(dir);

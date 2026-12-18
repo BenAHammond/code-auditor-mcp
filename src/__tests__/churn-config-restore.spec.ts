@@ -21,7 +21,7 @@ import { describe, it, expect, afterEach } from 'vitest';
 import { mkdtemp, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { execFileSync } from 'node:child_process';
+import { fakeGit } from '../../test/hermetic/git.js';
 
 import { loadConfig } from '../config/configLoader.js';
 import { getDefaultConfig, DEFAULT_CHURN_CONFIG } from '../config/defaults.js';
@@ -55,12 +55,15 @@ describe('churn config-key restore', () => {
   it('the configured window flows into extraction (churn_hash changes with churnWindowMonths)', async () => {
     const dir = tempDir('ca-churn-repo-');
 
-    execFileSync('git', ['init', '-q'], { cwd: dir });
-    execFileSync('git', ['config', 'user.email', 't@example.com'], { cwd: dir });
-    execFileSync('git', ['config', 'user.name', 't'], { cwd: dir });
     await writeFile(join(dir, 'seed.ts'), 'export const x = 1;\n');
-    execFileSync('git', ['add', 'seed.ts'], { cwd: dir });
-    execFileSync('git', ['commit', '-qm', 'init'], { cwd: dir });
+    // One commit touching seed.ts; HEAD is that commit.
+    const head = '0123456789abcdef0123456789abcdef01234567';
+    fakeGit(({ args }) => {
+      if (args[0] === 'rev-parse') return args[1] === 'HEAD' ? `${head}\n` : '.git\n';
+      if (args[0] === 'log' && args.includes('--numstat')) return `${head}|t|1700000000\n\n1\t0\tseed.ts\n`;
+      if (args[0] === 'log') return '';
+      return undefined;
+    });
 
     const db = CodeIndexDB.getInstance(':memory:');
     await db.initialize();

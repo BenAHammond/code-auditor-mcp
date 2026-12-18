@@ -11,7 +11,7 @@ import type { AuditResult, Violation } from '../types.js';
 import { getFilesProcessed } from '../pipeline.js';
 import { PACKAGE_VERSION } from '../constants.js';
 import { fingerprint, buildFingerprintInput } from '../fingerprint.js';
-import { execSync } from 'node:child_process';
+import { runGit } from '../git.js';
 
 // ── Constants ───────────────────────────────────────────────────────────────
 
@@ -357,17 +357,13 @@ function buildPartialFingerprints(_analyzerName: string, violation: Violation, r
 export function readVersionControlProvenance(rootDir: string): { repositoryUri?: string; revisionId?: string } {
   const result: { repositoryUri?: string; revisionId?: string } = {};
   try {
-    const rev = execSync('git rev-parse HEAD', { cwd: rootDir, stdio: 'pipe', timeout: 5000 })
-      .toString()
-      .trim();
+    const rev = runGit(['rev-parse', 'HEAD'], { cwd: rootDir, timeoutMs: 5000 }).trim();
     if (rev) result.revisionId = rev;
   } catch {
     // not a git repo, or no commits yet
   }
   try {
-    const uri = execSync('git config --get remote.origin.url', { cwd: rootDir, stdio: 'pipe', timeout: 5000 })
-      .toString()
-      .trim();
+    const uri = runGit(['config', '--get', 'remote.origin.url'], { cwd: rootDir, timeoutMs: 5000 }).trim();
     if (uri) result.repositoryUri = uri;
   } catch {
     // no origin remote

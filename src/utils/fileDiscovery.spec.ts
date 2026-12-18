@@ -12,18 +12,18 @@ import {
 } from './fileDiscovery.js';
 import { FileAccounting } from '../services/fileAccounting.js';
 import { initializeLanguages } from '../languages/index.js';
-import { execFileSync } from 'node:child_process';
+import { fakeGit } from '../../test/hermetic/git.js';
 import path from 'path';
 import { promises as fs } from 'fs';
 import os from 'os';
 
-function gitAvailable(): boolean {
-  try {
-    execFileSync('git', ['--version'], { stdio: 'ignore' });
-    return true;
-  } catch {
-    return false;
-  }
+/**
+ * A git repository at `repo` (a `.git` dir on disk, as discovery looks for it)
+ * whose `ls-files --others --ignored --directory -z` answer is `ignored`.
+ */
+async function ignoringRepo(repo: string, ignored: string[]): Promise<void> {
+  await fs.mkdir(path.join(repo, '.git'), { recursive: true });
+  fakeGit(({ args, cwd }) => (args[0] === 'ls-files' && args.includes('--ignored') && path.resolve(cwd) === path.resolve(repo) ? ignored.join('\0') + (ignored.length ? '\0' : '') : undefined));
 }
 
 describe('registry-derived language + source-extension helpers', () => {
@@ -383,11 +383,11 @@ describe('fileDiscovery', () => {
   });
 
   describe('Spec 58 — .gitignore-aware discovery', () => {
-    it.skipIf(!gitAvailable())('does not discover files inside a gitignored directory', async () => {
+    it('does not discover files inside a gitignored directory', async () => {
       const baseDir = path.join(os.tmpdir(), `ca-fd-gitignore-${Date.now()}`);
       await fs.mkdir(baseDir, { recursive: true });
       try {
-        execFileSync('git', ['init', '-q'], { cwd: baseDir, stdio: 'ignore' });
+        await ignoringRepo(baseDir, ['corpus/', 'ignored.ts']);
         // A gitignored directory and a gitignored file — both are disowned and
         // must be absent from discovery; `kept.ts` is the only source.
         await fs.writeFile(path.join(baseDir, '.gitignore'), 'corpus/\nignored.ts\n');
@@ -404,11 +404,11 @@ describe('fileDiscovery', () => {
       }
     });
 
-    it.skipIf(!gitAvailable())('still discovers untracked-but-not-ignored source', async () => {
+    it('still discovers untracked-but-not-ignored source', async () => {
       const baseDir = path.join(os.tmpdir(), `ca-fd-gitignore-untracked-${Date.now()}`);
       await fs.mkdir(baseDir, { recursive: true });
       try {
-        execFileSync('git', ['init', '-q'], { cwd: baseDir, stdio: 'ignore' });
+        await ignoringRepo(baseDir, []);
         await fs.writeFile(path.join(baseDir, '.gitignore'), 'corpus/\n');
         // Untracked and not ignored — must be discovered (a new source file that
         // hasn't been committed yet is still source).
@@ -422,7 +422,7 @@ describe('fileDiscovery', () => {
       }
     });
 
-    it.skipIf(!gitAvailable())('prunes a gitignored directory inside a nested git repository', async () => {
+    it('prunes a gitignored directory inside a nested git repository', async () => {
       // The scan root (baseDir) is NOT a git repo; `nested/` is. Without the
       // nested-repo boundary recompute, discovery computes gitignore for baseDir
       // only (no work tree → null) and descends into the gitignored clone.
@@ -431,7 +431,7 @@ describe('fileDiscovery', () => {
       try {
         const nested = path.join(baseDir, 'nested');
         await fs.mkdir(nested, { recursive: true });
-        execFileSync('git', ['init', '-q'], { cwd: nested, stdio: 'ignore' });
+        await ignoringRepo(nested, ['corpus/']);
         await fs.writeFile(path.join(nested, '.gitignore'), 'corpus/\n');
         await fs.mkdir(path.join(nested, 'corpus'), { recursive: true });
         await fs.writeFile(path.join(nested, 'corpus', 'expanded.ts'), 'export const a = 1;');
