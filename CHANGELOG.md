@@ -40,6 +40,12 @@ Batched on `feat/language-parity`; the version is chosen when the batch is relea
   `abstract class` is a hook and is not reported. `empty-catch` (high, gating) reports a catch clause
   with no statement and no comment (ESLint `no-empty`); a comment in the block is its reason.
 
+- **Go: an error checked and then replaced by nil is reported (`nil-error-return`, high,
+  edit-scoped).** Inside `if err != nil`, a `return` whose error result is the literal `nil`
+  while the block never uses `err` hands the caller success for a failure. This is golangci-lint's
+  `nilerr`. Logging, wrapping, `errors.Is`, or any other use of the error exempts the block, as
+  does `//nolint:nilerr` or `//lint:ignore nilerr`.
+
 - **`silenced-check` reads Go skips and Vitest `.fails`.** An added unconditional `t.Skip`,
   `t.Skipf` or `t.SkipNow` in a `_test.go` file, and an added `it.fails`/`test.fails` (which passes
   only while the code fails), are reported unless a comment says why. A skip under an `if` (the

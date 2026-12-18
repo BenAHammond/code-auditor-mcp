@@ -118,6 +118,7 @@ import { findLeftovers } from './leftovers.js';
 import { findStubBodies } from './stubBodies.js';
 import { findTestEnvironmentReads } from './testEnvironment.js';
 import { findShortCircuits } from './shortCircuits.js';
+import { findNilErrReturns } from './goNilErrReturns.js';
 import { extractCodeBlocks } from './codeBlocks.js';
 import { extractBatchFunctions } from './batchFunctions.js';
 import { extractJsonDocument } from './jsonDocument.js';
@@ -293,6 +294,10 @@ const shortCircuitsProcess = (file: ParsedFile): FactFragment<'short-circuits'> 
   const f = file as AstFile;
   return findShortCircuits(f.ast.root, f.source, f.adapter.name).map((c) => ({ file: f.file, ...c }));
 };
+const nilErrReturnsProcess = (file: ParsedFile): FactFragment<'nil-error-returns'> => {
+  const f = file as AstFile;
+  return findNilErrReturns(f.ast.root, f.source).map((r) => ({ file: f.file, ...r }));
+};
 const codeBlockProcess = (file: ParsedFile): FactFragment<'code-block'> => extractCodeBlocks(file as AstFile);
 const luaCodeBlockProcess = (file: ParsedFile): FactFragment<'code-block'> => extractLuaCodeFacts(file as AstFile);
 const jsonDocumentProcess = (file: ParsedFile): FactFragment<'json-document'> => extractJsonDocument(file);
@@ -359,6 +364,9 @@ const TEST_ENVIRONMENT = noOracle(
 );
 const SHORT_CIRCUITS = noOracle(
   'emits the subset of terminators followed by statements and of tests that are constant; nearly all are not, so no node count bounds the emitted count from below',
+);
+const NIL_ERR_RETURNS = noOracle(
+  'emits the subset of `if err != nil` blocks that return nil without using the error; nearly all do not, so no node count bounds the emitted count from below',
 );
 const WITHIN_FILE_PROVENANCE = noOracle(
   'projects several distinct node families (imports, six function-node types, three class-node types, four propagation-rule node shapes) into six heterogeneous lists, and one named function node contributes to three of them at once (wrapper, returning, local-function) — so no cheap node-type count upper-bounds the total unit count without a weighted per-family multiplier, and any unweighted count either under-bounds (a dead oracle) or counts a different unit (total nodes) than the R1 "same unit" rule allows; the fact is an intermediate projection whose completeness is pinned byte-for-byte by the corpus-level parity assertion against resolveCorpusReceivers, which is the stronger guard',
@@ -630,6 +638,9 @@ export const PRODUCERS = {
   // goroutine-synchronization signal, channel-operation counts). `error-handling`
   // reads `error-bindings`; `concurrency` reads `concurrency-primitives`;
   // `channel-deadlock` reads `channel-operations`.
+  'nil-error-returns': {
+    go: fileProducer('nil-error-returns', 'go', nilErrReturnsProcess, NIL_ERR_RETURNS),
+  },
   'error-bindings': {
     go: fileProducer('error-bindings', 'go', errorBindingsProcess, countOracle(countGoFunctions)),
   },
@@ -1365,6 +1376,7 @@ export const FACT_KINDS = {
   'receiver-provenance': true,
   'go-switches': true,
   'error-bindings': true,
+  'nil-error-returns': true,
   'concurrency-primitives': true,
   'channel-operations': true,
   'call-graph': true,

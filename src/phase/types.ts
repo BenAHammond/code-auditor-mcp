@@ -116,6 +116,7 @@ export interface FactShapes {
   'lua-functions': LuaFunctionFact[];
   'go-switches': GoSwitchFact[];
   'error-bindings': ErrorBindingsFact[];
+  'nil-error-returns': NilErrReturnFact[];
   'concurrency-primitives': ConcurrencyPrimitivesFact[];
   'channel-operations': ChannelOperationsFact[];
   'go-package-bindings': GoPackageBindingFact[];
@@ -1906,6 +1907,10 @@ export type GoSwitchFact = {
  * skips them. `hasNamedErr` is the `funcDeclHasNamedErr` result: the function
  * names an `err` result, so a bare `return` counts as a check.
  */
+/** A Go `if err != nil` block returning nil for the error without using it
+ *  (see `phase/goNilErrReturns.ts`). */
+export type NilErrReturnFact = import('./goNilErrReturns.js').NilErrReturn & { file: string };
+
 export type ErrorBindingsFact = {
   file: string;
   name: string;
@@ -2642,6 +2647,7 @@ export interface SupplyingFormats {
   'lua-functions': 'lua';
   'go-switches': 'go';
   'error-bindings': 'go';
+  'nil-error-returns': 'go';
   'concurrency-primitives': 'go';
   'channel-operations': 'go';
   'go-package-bindings': 'go';

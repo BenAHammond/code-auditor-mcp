@@ -32,6 +32,7 @@ import type {
   Finding,
   ImportFact,
   ErrorBindingsFact,
+  NilErrReturnFact,
   ConcurrencyPrimitivesFact,
   ChannelOperationsFact,
 } from '../types.js';
@@ -351,6 +352,45 @@ const channelDeadlock: RuleDefinition<ChannelNeeds> = {
   },
 };
 
+const NIL_ERR_NEEDS = declareNeeds({
+  typescript: { inapplicable: 'error-return-values' },
+  go: { reads: ['nil-error-returns'] },
+  lua: { unsupported: true },
+});
+
+/**
+ * One finding per `return` that replaces a checked error with nil (nilerr).
+ * @param facts - The nil-error-return facts of every Go file.
+ * @returns The findings.
+ */
+export function detectNilErrReturns(facts: readonly NilErrReturnFact[]): Finding[] {
+  return facts.map((r) => ({
+    ruleId: 'nil-error-return',
+    severity: 'high',
+    message: `Error dropped: this \`if ${r.err} != nil\` block returns nil for the error without using \`${r.err}\`, so the caller sees success (nilerr).`,
+    file: r.file,
+    line: r.line,
+    column: r.column,
+    symbol: `${r.fn}:${r.err}`,
+  }));
+}
+
+/** nil-error-return — edit-scoped: judges the `return nil` lines an edit adds. */
+const nilErrorReturn: RuleDefinition<typeof NIL_ERR_NEEDS> = {
+  id: 'nil-error-return',
+  judgesEdits: true,
+  analyzer: 'go',
+  needs: NIL_ERR_NEEDS,
+  severity: 'high',
+  message: META['nil-error-return'].message,
+  docs: META['nil-error-return'].docs,
+  thresholds: META['nil-error-return'].thresholds,
+  samples: META['nil-error-return'].samples,
+  analyze(ctx): Finding[] {
+    return detectNilErrReturns(ctx.facts['nil-error-returns']);
+  },
+};
+
 /** The Go-specific rules, in registry order. */
 export const goRules = [
   importOrganization,
@@ -358,4 +398,5 @@ export const goRules = [
   errorHandling,
   concurrency,
   channelDeadlock,
+  nilErrorReturn,
 ];

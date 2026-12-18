@@ -821,6 +821,21 @@ export const RULE_REGISTRY: Record<string, Readonly<RuleRegistryEntry>> = {
       ],
     },
   },
+  'nil-error-return': {
+    input: ['files'],
+    resolvable: false,
+    message: 'Error dropped: an `if err != nil` block returns nil for the error without using it, so the caller sees success (nilerr).',
+    docs: 'nil-error-return',
+    thresholds: [],
+    samples: {
+      valid: [
+        { code: 'package svc\n\nfunc Ping() error {\n\tif err := db.Ping(); err != nil {\n\t\treturn fmt.Errorf("ping: %w", err)\n\t}\n\treturn nil\n}', nearMiss: true },
+      ],
+      invalid: [
+        { code: 'package svc\n\nfunc Ping() error {\n\tif err := db.Ping(); err != nil {\n\t\treturn nil\n\t}\n\treturn nil\n}' },
+      ],
+    },
+  },
   'hardcoded-connection': {
     input: ['files'],
     resolvable: false,
