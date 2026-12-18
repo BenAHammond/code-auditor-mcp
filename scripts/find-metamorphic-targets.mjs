@@ -1,7 +1,7 @@
 // Spec 53 R2 — find real corpus files (recall-protocol) that carry findings for
 // the per-file rules a metamorphic transform could disturb. Runs against the
 // PRE-BUILT dist/ (not src/, which Stryker mutates in place during R1).
-// @ts-nocheck
+// @ts-nocheck -- an investigation script run with node, never type-checked
 import { initializeLanguages } from '../dist/languages/index.js';
 import { initParsers } from '../dist/languages/tree-sitter/parser.js';
 import { runAudit } from '../dist/auditRunner.js';

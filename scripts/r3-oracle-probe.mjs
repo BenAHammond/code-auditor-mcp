@@ -2,7 +2,7 @@
 // up fast-check. Each construct below/at/above threshold is audited in isolation
 // (dist/ build; never src/ during R1) and the observed rule counts are printed
 // next to the oracle expectation. A mismatch here is a *wrong oracle*, not a bug.
-// @ts-nocheck
+// @ts-nocheck -- an investigation script run with node, never type-checked
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';

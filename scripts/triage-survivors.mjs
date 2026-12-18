@@ -8,7 +8,7 @@
 //   1. a per-mutator survival summary,
 //   2. the full survivor list (file:line  mutator  "orig" -> "replacement"),
 //   3. a JSON blob of survivors under --json for further processing.
-// @ts-nocheck
+// @ts-nocheck -- an investigation script run with node, never type-checked
 import fs from 'node:fs';
 
 const path = process.argv[2] ?? 'reports/mutation/mutation.json';

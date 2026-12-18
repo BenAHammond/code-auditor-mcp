@@ -99,6 +99,7 @@ export interface FactShapes {
   'mined-conventions': MinedConvention[];
   'react-component': ReactComponentScan[];
   'file-header': FileHeaderFact[];
+  'silenced-checks': SilencedCheckFact[];
   'code-block': CodeBlockFact[];
   'json-document': JsonDocumentFact[];
   'schema-validations': SchemaValidationFact[];
@@ -1547,6 +1548,10 @@ export type ReactJsxElementDetail = {
   attributes: ReactJsxAttributeDetail[];
 };
 
+/** A construct that silences a check without the reason its authority requires
+ *  (see `phase/silencedChecks.ts`). */
+export type SilencedCheckFact = import('./silencedChecks.js').SilencedCheck & { file: string };
+
 /**
  * The per-file `file-header` fact — the leading documentation comment a file
  * carries (or `null` when there is none). The producer runs the legacy
@@ -2586,6 +2591,7 @@ export interface SupplyingFormats {
   'dynamic-sql': 'typescript' | 'tsx' | 'javascript' | 'go';
   'react-component': 'typescript' | 'tsx' | 'javascript';
   'file-header': 'typescript' | 'tsx' | 'javascript' | 'go';
+  'silenced-checks': 'typescript' | 'tsx' | 'javascript' | 'go';
   'code-block': 'typescript' | 'tsx' | 'javascript' | 'go' | 'lua';
   'json-document': 'json';
   'file-imports': 'typescript' | 'tsx' | 'javascript' | 'go' | 'lua';

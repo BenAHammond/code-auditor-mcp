@@ -112,6 +112,7 @@ import { extractFunctionIndex } from './functionIndex.js';
 import { extractQuerySiteCandidates } from './querySiteCandidates.js';
 import { extractReactComponents } from './reactComponents.js';
 import { extractFileHeader } from './fileHeader.js';
+import { findSilencedChecks } from './silencedChecks.js';
 import { extractCodeBlocks } from './codeBlocks.js';
 import { extractBatchFunctions } from './batchFunctions.js';
 import { extractJsonDocument } from './jsonDocument.js';
@@ -263,6 +264,10 @@ const LOOP_CALLS_ORACLE = { status: 'none', reason: 'no independent count says w
 const dynamicSqlProcess = (file: ParsedFile): FactFragment<'dynamic-sql'> => extractDynamicSql(file as AstFile);
 const reactComponentProcess = (file: ParsedFile): FactFragment<'react-component'> => [extractReactComponents(file as AstFile)];
 const fileHeaderProcess = (file: ParsedFile): FactFragment<'file-header'> => extractFileHeader(file as AstFile);
+const silencedChecksProcess = (file: ParsedFile): FactFragment<'silenced-checks'> => {
+  const f = file as AstFile;
+  return findSilencedChecks(f.ast.root, f.source, f.adapter.name).map((c) => ({ file: f.file, ...c }));
+};
 const codeBlockProcess = (file: ParsedFile): FactFragment<'code-block'> => extractCodeBlocks(file as AstFile);
 const luaCodeBlockProcess = (file: ParsedFile): FactFragment<'code-block'> => extractLuaCodeFacts(file as AstFile);
 const jsonDocumentProcess = (file: ParsedFile): FactFragment<'json-document'> => extractJsonDocument(file);
@@ -311,6 +316,9 @@ const STYLE_MARKUP = noOracle(
 );
 const SINGLE_OBJECT = noOracle(
   'emits exactly one fragment per file (null-or-value); there is no partial-extraction failure mode to guard, so a count of 1 against 1 is the empty oracle',
+);
+const SILENCED_CHECKS = noOracle(
+  'emits the subset of a file\'s comments and test calls that silence a check without a reason; most files hold none, so the emitted count has no cheap lower bound and any count of comments or calls over-bounds it',
 );
 const WITHIN_FILE_PROVENANCE = noOracle(
   'projects several distinct node families (imports, six function-node types, three class-node types, four propagation-rule node shapes) into six heterogeneous lists, and one named function node contributes to three of them at once (wrapper, returning, local-function) — so no cheap node-type count upper-bounds the total unit count without a weighted per-family multiplier, and any unweighted count either under-bounds (a dead oracle) or counts a different unit (total nodes) than the R1 "same unit" rule allows; the fact is an intermediate projection whose completeness is pinned byte-for-byte by the corpus-level parity assertion against resolveCorpusReceivers, which is the stronger guard',
@@ -495,6 +503,12 @@ export const PRODUCERS = {
     tsx: fileProducer('file-header', 'tsx', fileHeaderProcess, SINGLE_OBJECT),
     javascript: fileProducer('file-header', 'javascript', fileHeaderProcess, SINGLE_OBJECT),
     go: fileProducer('file-header', 'go', fileHeaderProcess, SINGLE_OBJECT),
+  },
+  'silenced-checks': {
+    typescript: fileProducer('silenced-checks', 'typescript', silencedChecksProcess, SILENCED_CHECKS),
+    tsx: fileProducer('silenced-checks', 'tsx', silencedChecksProcess, SILENCED_CHECKS),
+    javascript: fileProducer('silenced-checks', 'javascript', silencedChecksProcess, SILENCED_CHECKS),
+    go: fileProducer('silenced-checks', 'go', silencedChecksProcess, SILENCED_CHECKS),
   },
   'code-block': {
     typescript: fileProducer('code-block', 'typescript', codeBlockProcess, countOracle(countCodeBlocks)),
@@ -1260,6 +1274,7 @@ export const FACT_KINDS = {
   'mined-conventions': true,
   'react-component': true,
   'file-header': true,
+  'silenced-checks': true,
   'code-block': true,
   'json-document': true,
   'schema-validations': true,

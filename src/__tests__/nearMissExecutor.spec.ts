@@ -39,7 +39,7 @@ import type { LanguageAdapter } from '../languages/types.js';
 import type { ThresholdValues } from '../phase/types.js';
 import { UniversalSOLIDAnalyzer, DEFAULT_SOLID_CONFIG } from '../analyzers/universal/UniversalSOLIDAnalyzer.js';
 import { UniversalDRYAnalyzer, DEFAULT_DRY_CONFIG } from '../analyzers/universal/UniversalDRYAnalyzer.js';
-import { runSecretsSlice, runDataAccessSlice, runLoopQueriesSlice, runSecuritySlice, runDocumentationSlice, runFileHeadersSlice } from '../phase/runner.js';
+import { runShortcutsSlice, runSecretsSlice, runDataAccessSlice, runLoopQueriesSlice, runSecuritySlice, runDocumentationSlice, runFileHeadersSlice } from '../phase/runner.js';
 import { UniversalSecurityAnalyzer, DEFAULT_SECURITY_CONFIG } from '../analyzers/universal/UniversalSecurityAnalyzer.js';
 import { UniversalSchemaAnalyzer, DEFAULT_SCHEMA_CONFIG } from '../analyzers/universal/UniversalSchemaAnalyzer.js';
 import { scanFile } from '../componentScanner.js';
@@ -131,6 +131,10 @@ const runDataAccess: Runner = async (code) => {
  *  self-contained single-file source. */
 const runSecrets: Runner = async (code) =>
   (await runSecretsSlice([{ path: 'secrets-nearmiss.ts', content: code }])).map((f) => f.ruleId);
+
+/** Shortcuts — silenced-check: a single-file test or source. */
+const runShortcuts: Runner = async (code) =>
+  (await runShortcutsSlice([{ path: 'shortcuts-nearmiss.spec.ts', content: code }])).map((f) => f.ruleId);
 
 /** Security — command-injection / dynamic-require / unescaped-HTML guards. */
 const runSecurity: Runner = async (code) => {
@@ -246,6 +250,8 @@ const RUNNERS: Record<string, Runner> = {
   'loop-query': runDataAccess,
   // secrets
   'hardcoded-secret': runSecrets,
+  // shortcuts
+  'silenced-check': runShortcuts,
   // security (Spec 61 R6)
   'command-injection-risk': runSecurity,
   'dynamic-require-of-project-path': runSecurity,

@@ -35,6 +35,7 @@ import { conventionsRules, conventionsExportShapeRules, conventionsImportFormRul
 import { dryRules } from './rules/dry.js';
 import { securityRules } from './rules/security.js';
 import { secretsRules } from './rules/secrets.js';
+import { shortcutRules } from './rules/shortcuts.js';
 import { commandInjectionRules, securityDefectRules } from './rules/securityDefects.js';
 import { querySiteRules } from './rules/querySites.js';
 import { reactRules } from './rules/react.js';
@@ -67,7 +68,7 @@ import type {
   ExportFormFact,
   ImportFormFact,
   ImportFact,
-  StringLiteralFact,
+  StringLiteralFact, SilencedCheckFact,
   SecretCandidate,
   SecurityCandidate,
   QuerySiteFact,
@@ -1144,6 +1145,29 @@ export async function analyzeSecrets(
 export async function runSecretsSlice(files: readonly InputFile[], thresholds?: ThresholdValues, projectRoot?: string): Promise<Finding[]> {
   const [candidates, literals] = await Promise.all([buildSecretCandidates(files), buildStringLiterals(files)]);
   return analyzeSecrets(candidates, literals, thresholds, projectRoot);
+}
+
+// ── silenced-checks slice (silenced-checks → silenced-check) ──────────────
+
+/**
+ * Parse → Process → Analyze for the shortcut rules over the given files.
+ * @param files - The input files to parse and process.
+ * @param thresholds - Threshold overrides.
+ * @returns The findings.
+ */
+export async function runShortcutsSlice(files: readonly InputFile[], thresholds: ThresholdValues = {}): Promise<Finding[]> {
+  const facts: SilencedCheckFact[] = [];
+  for (const input of files) {
+    const parsed = await parseOne(input);
+    if (!parsed) continue;
+    try {
+      const producer = fileProducerFor('silenced-checks', parsed.format);
+      if (producer) facts.push(...producer.process(parsed) as SilencedCheckFact[]);
+    } finally {
+      parsed.ast?.dispose?.();
+    }
+  }
+  return analyzeWithRules(shortcutRules, { 'silenced-checks': facts }, ['typescript', 'tsx', 'javascript', 'go'], thresholds);
 }
 
 // ── security-candidates slice (security-candidates → 3 defect rules) ────────

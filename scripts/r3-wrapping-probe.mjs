@@ -2,7 +2,7 @@
 // before fast-check is wired in. For each already-oracle-validated construct, the
 // firing answer (≥1 finding) must hold under every wrapping context. A drop to 0
 // under a wrap is an invariance violation (a real finding), not an oracle error.
-// @ts-nocheck
+// @ts-nocheck -- an investigation script run with node, never type-checked
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';

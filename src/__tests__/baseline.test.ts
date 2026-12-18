@@ -1524,7 +1524,7 @@ describe('Rule Registry', () => {
       // CLI pipeline (auditRunner analyzerRegistry)
       'solid', 'dry', 'data-access', 'react', 'documentation',
       'invariants', 'schema', 'styles', 'conventions', 'cross-domain', 'secrets',
-      'security',
+      'security', 'shortcuts',
       // Spec 62 Amendment B — Stage-4 derived reducer auto-registered alongside
       // data-access (never user-selectable, but it does have a production run
       // path via pipelineDerivedReducers).

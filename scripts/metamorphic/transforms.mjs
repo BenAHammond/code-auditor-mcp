@@ -2,7 +2,7 @@
 // the project's own tree-sitter parser (dist build — never src/, which R1 mutates
 // in place). Each transform is semantics-preserving; if a file has no applicable
 // target, apply() returns null and the harness records it as "not applicable".
-// @ts-nocheck
+// @ts-nocheck -- an investigation script run with node, never type-checked
 import { parseWithRecovery } from '../../dist/languages/tree-sitter/parser.js';
 
 // A transform returns { source, detail } on success, null when inapplicable.

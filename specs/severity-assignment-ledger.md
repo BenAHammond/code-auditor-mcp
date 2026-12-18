@@ -148,6 +148,7 @@ maintainability/readability gap — anchored high in the spec.
 | `class-documentation` | warning | high | A missing class doc comment is a readability gap. | yes |
 | `method-documentation` | warning | high | A missing method doc comment is a readability gap. | yes |
 | `value-documentation` | (new) | high | A missing doc comment on an exported value is the same readability gap as on an exported function; added with the family's level. | no |
+| `silenced-check` | (new) | high | A focused test, a skipped test with no reason, or an unexplained type/lint suppression is how a failing check goes quiet in an agent's edit; it gates so the silencing is reviewed in the same edit. The authorities (ESLint no-only-tests, ban-ts-comment, require-description, golangci nolintlint) treat these as errors. | no |
 
 ---
 

@@ -1,7 +1,7 @@
 // Spec 53 R2 harness — audit each candidate corpus file in isolation, apply each
 // metamorphic transform, re-audit, and report per-rule finding deltas in full.
 // Runs against dist/ (never src/, which R1 Stryker mutates in place).
-// @ts-nocheck
+// @ts-nocheck -- an investigation script run with node, never type-checked
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';

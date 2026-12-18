@@ -656,6 +656,21 @@ export const RULE_REGISTRY: Record<string, Readonly<RuleRegistryEntry>> = {
       ],
     },
   },
+  'silenced-check': {
+    input: ['files'],
+    resolvable: false,
+    message: 'Silenced check: a focused or skipped test, or a type or lint suppression without the reason its authority requires.',
+    docs: 'silenced-check',
+    thresholds: [],
+    samples: {
+      valid: [
+        { code: '// @ts-expect-error -- upstream types omit this field\nconst id = row.legacyId;', nearMiss: true },
+      ],
+      invalid: [
+        { code: "it.only('charges the card', () => {});" },
+      ],
+    },
+  },
   'hardcoded-connection': {
     input: ['files'],
     resolvable: false,
