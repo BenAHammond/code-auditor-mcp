@@ -89,6 +89,10 @@ export function enclosingFunction(node: GoSyntaxNode): GoSyntaxNode | null {
  * @returns The file's `source_file` node.
  */
 export function sourceFile(node: GoSyntaxNode): GoSyntaxNode {
+  // A web-tree-sitter node reaches its root in one step; climbing `parent`
+  // crosses into WASM once per level, for every call judged.
+  const root = (node as unknown as { tree?: { rootNode?: GoSyntaxNode } }).tree?.rootNode;
+  if (root) return root;
   let n = node;
   while (n.parent) n = n.parent;
   return n;

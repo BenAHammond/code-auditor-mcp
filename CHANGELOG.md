@@ -221,6 +221,15 @@ Batched on `feat/language-parity`; the version is chosen when the batch is relea
 
 ### Fixed
 
+- **An audit of a project with generated protobuf Go no longer hangs.** The Go SQL-safety reader
+  judged each helper's return values afresh at every call: on a generated `*.pb.go` file (thousands
+  of same-named accessor methods across types) that re-judging, plus a whole-file scan for every
+  callee and a parent-chain climb to the file root, took one file past a minute and a whole project
+  past ten. Each file's declarations and imports are now indexed once, the root is read directly,
+  and a helper's verdict is judged once per file and reused wherever the path it would take is
+  unchanged. Verdicts are identical to before on 2,024 real Go files; the slowest generated file
+  went from 63 s to under 1 s.
+
 - **Ledger staleness no longer misses an edit made in the same filesystem tick as the snapshot.**
   The cheap check trusted an unchanged newest mtime; on a filesystem with coarse timestamps (1-2 s),
   an edit right after the run was recorded kept the mtime and read as "not stale". A snapshot whose

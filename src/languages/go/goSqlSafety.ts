@@ -421,7 +421,7 @@ function valueFree(node: GoSyntaxNode, scope: ValueFreeScope): boolean {
   if (n.type === 'identifier') {
     const fn = enclosingFunction(n);
     const key = `${n.text}@${fn?.startIndex ?? -1}`;
-    if (seen.has(key)) return true; // a self-reference (x = append(x, …)) adds nothing new
+    if (seenBefore(seen, key)) return true; // a self-reference (x = append(x, …)) adds nothing new
     seen.add(key);
     if (checkedAgainstIdentifierPattern(n, { ...GUARD_NAMES, pending })) return true;
     const local = fn ? resolveName(fn, n.text, false) : 'undeclared';
@@ -652,7 +652,7 @@ export function goAnyFieldToken(field: string): string {
 /** Are all of a file's writes of `field`, under any owner, value-free? */
 function anyFieldWritesValueFree(file: GoSyntaxNode, field: string, scope: ValueFreeScope): boolean {
   const key = `${goAnyFieldToken(field)}@${file.startIndex}`;
-  if (scope.seen.has(key)) return true;
+  if (seenBefore(scope.seen, key)) return true;
   scope.seen.add(key);
   for (const [token, writes] of fieldWrites(file)) {
     if (!token.endsWith(`.${field}=`)) continue;
@@ -827,7 +827,7 @@ function fieldWritesValueFree(file: GoSyntaxNode, owner: string, field: string, 
   // A write whose value reads the same field adds no new value: the cycle is
   // judged by the field's other writes.
   const key = `${goFieldToken(owner, field)}@${file.startIndex}`;
-  if (scope.seen.has(key)) return true;
+  if (seenBefore(scope.seen, key)) return true;
   scope.seen.add(key);
   if (fieldWrites(file).has(goOpaqueWritesToken(owner))) return false;
   const writes = [...(fieldWrites(file).get(goFieldToken(owner, field)) ?? []), ...(fieldWrites(file).get(goFieldToken('*', field)) ?? [])];
@@ -884,7 +884,7 @@ function resultValueFree(call: GoSyntaxNode, index: number, scope: ValueFreeScop
     // Judged per call once per helper and result: a recursive helper re-entering
     // here is judged the package-wide way instead.
     const key = `call:${decl.startIndex}#${index}`;
-    if (!scope.seen.has(key)) {
+    if (!seenBefore(scope.seen, key)) {
       scope.seen.add(key);
       const deps = new Set<string>();
       const symbolic = declarationResultValueFree(decl, index, { seen: new Set(scope.seen), sqlQuoting: scope.sqlQuoting, pending: deps, symbolicParams: decl });
@@ -923,7 +923,13 @@ function calledName(call: GoSyntaxNode): { name: string; method: boolean } | nul
 /** The names a file's imports are used by: an import's alias, else the last
  *  segment of its path (`database/sql` → `sql`). */
 function importedPackageNames(file: GoSyntaxNode): Set<string> {
+  // Asked once per call judged: read once per tree (node wrappers are not
+  // stable identities; the tree is, as for fieldWrites).
+  const tree = (file as unknown as { tree?: object }).tree;
+  const cached = tree ? importedNamesCache.get(tree) : undefined;
+  if (cached) return cached;
   const names = new Set<string>();
+  if (tree) importedNamesCache.set(tree, names);
   const visit = (n: GoSyntaxNode): void => {
     if (n.type === 'import_spec') {
       const alias = n.childForFieldName('name')?.text;
@@ -937,17 +943,92 @@ function importedPackageNames(file: GoSyntaxNode): Set<string> {
   return names;
 }
 
-/** The file's top-level functions (or methods, of any receiver) with a name. */
+const importedNamesCache = new WeakMap<object, Set<string>>();
+const declarationsCache = new WeakMap<object, Map<string, GoSyntaxNode[]>>();
+
+/** The file's top-level functions (or methods, of any receiver) with a name.
+ *  Indexed once per tree: a generated file has thousands of declarations, and
+ *  every call judged looks its callee up here. */
 function declarationsNamed(file: GoSyntaxNode, name: string, method: boolean): GoSyntaxNode[] {
-  const type = method ? 'method_declaration' : 'function_declaration';
-  return file.namedChildren.filter((d) => d.type === type && d.childForFieldName('name')?.text === name);
+  const tree = (file as unknown as { tree?: object }).tree;
+  let index = tree ? declarationsCache.get(tree) : undefined;
+  if (!index) {
+    index = new Map();
+    for (const d of file.namedChildren) {
+      if (d.type !== 'method_declaration' && d.type !== 'function_declaration') continue;
+      const declName = d.childForFieldName('name')?.text;
+      if (!declName) continue;
+      const key = `${d.type === 'method_declaration' ? 'm' : 'f'}:${declName}`;
+      const list = index.get(key);
+      if (list) list.push(d); else index.set(key, [d]);
+    }
+    if (tree) declarationsCache.set(tree, index);
+  }
+  return index.get(`${method ? 'm' : 'f'}:${name}`) ?? [];
 }
+
+/**
+ * Judgments in progress whose verdict may be cached: each with the `seen` keys
+ * it started under. A recursion guard that fires on one of those keys leans on
+ * the caller's path, so that judgment's verdict is not cached.
+ */
+const memoFrames: Array<{ outer: ReadonlySet<string>; leaned: boolean; looked: Set<string> }> = [];
+
+/**
+ * A recursion guard's lookup: has `key` been seen on this path? Every
+ * judgment in progress records the key it looked up (a cached verdict is
+ * reused only where none of them is seen yet), and one that started with the
+ * key already seen leans on its caller's path and is not cached.
+ */
+function seenBefore(seen: ReadonlySet<string>, key: string): boolean {
+  for (const frame of memoFrames) frame.looked.add(key);
+  if (!seen.has(key)) return false;
+  for (const frame of memoFrames) if (frame.outer.has(key)) frame.leaned = true;
+  return true;
+}
+
+/** Per tree: a declaration's result verdict and the names it rests on, keyed by
+ *  declaration, result, and judging mode. A generated file calls the same
+ *  accessor methods thousands of times; each is judged once. */
+const resultVerdicts = new WeakMap<object, Map<string, { free: boolean; rests: readonly string[]; looked: readonly string[]; added: readonly string[] }>>();
 
 /** Does every `return` of a declaration give a value-free value at `index`? */
 function declarationResultValueFree(decl: GoSyntaxNode, index: number, scope: ValueFreeScope): boolean {
   const key = `return:${decl.startIndex}#${index}`;
-  if (scope.seen.has(key)) return true; // recursion adds no new value
-  scope.seen.add(key);
+  if (seenBefore(scope.seen, key)) return true; // recursion adds no new value
+  const tree = (decl as unknown as { tree?: object }).tree;
+  let verdicts = tree ? resultVerdicts.get(tree) : undefined;
+  if (tree && !verdicts) resultVerdicts.set(tree, (verdicts = new Map()));
+  const memoKey = `${decl.startIndex}#${index}|${scope.sqlQuoting ? 'q' : ''}|${scope.symbolicParams?.startIndex ?? ''}|${scope.pending ? 'p' : ''}`;
+  const known = verdicts?.get(memoKey);
+  if (known && !known.looked.some((k) => scope.seen.has(k))) {
+    // As the judgment would have: its lookups, its marks on the path, its names.
+    for (const frame of memoFrames) for (const k of known.looked) frame.looked.add(k);
+    for (const k of known.added) scope.seen.add(k);
+    if (known.free && scope.pending) for (const r of known.rests) scope.pending.add(r);
+    return known.free;
+  }
+  const frame = { outer: new Set(scope.seen), leaned: false, looked: new Set<string>() };
+  memoFrames.push(frame);
+  const rests = new Set<string>();
+  let free: boolean;
+  try {
+    free = returnsValueFree(decl, index, { ...scope, pending: scope.pending ? rests : undefined });
+  } finally {
+    memoFrames.pop();
+  }
+  if (free && scope.pending) for (const r of rests) scope.pending.add(r);
+  for (const k of frame.looked) for (const outer of memoFrames) outer.looked.add(k);
+  if (!frame.leaned) {
+    const added = [...scope.seen].filter((k) => !frame.outer.has(k));
+    verdicts?.set(memoKey, { free, rests: [...rests], looked: [...frame.looked], added });
+  }
+  return free;
+}
+
+/** The body of {@link declarationResultValueFree}, uncached. */
+function returnsValueFree(decl: GoSyntaxNode, index: number, scope: ValueFreeScope): boolean {
+  scope.seen.add(`return:${decl.startIndex}#${index}`);
   const results = resultCount(decl);
   const returns = returnStatements(decl.childForFieldName('body'));
   if (returns.length === 0 || index >= results) return false;
