@@ -19,6 +19,7 @@ export interface DetachedAuditLaunch {
 /**
  * Spawn the detached job runner and let the CLI exit without waiting for it.
  * @param launch - The job id, its arguments, and the log descriptor.
+ * @returns Nothing once spawned; tests replace it with an in-process run they can await.
  */
 export function launchDetachedAudit(launch: DetachedAuditLaunch): void | Promise<void> {
   // `spawn` + no IPC channel: `fork()` establishes an IPC channel, and `unref()`

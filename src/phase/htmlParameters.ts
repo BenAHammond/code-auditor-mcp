@@ -22,7 +22,13 @@ import type { ASTNode } from '../languages/types.js';
 const FUNCTIONS = new Set(['function_declaration', 'function_expression', 'arrow_function', 'method_definition', 'generator_function_declaration']);
 const PARAMETER_WRAPPERS = new Set(['required_parameter', 'optional_parameter']);
 
-/** Whether `call` is an escaping call: a bare escape function, or a method whose name is one (`DOMPurify.sanitize`). */
+/**
+ * Whether `call` is an escaping call: a bare escape function, or a method whose name is one (`DOMPurify.sanitize`).
+ * @param call - The node to test; anything but a call expression is not one.
+ * @param sourceCode - The file's source text.
+ * @param escapeFns - The configured escape function names.
+ * @returns True when the call escapes its argument.
+ */
 export function isEscapeCall(call: ASTNode | undefined, sourceCode: string, escapeFns: ReadonlySet<string>): boolean {
   if (call?.type !== 'call_expression') return false;
   const fn = call.children?.[0];
