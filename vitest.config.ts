@@ -4,6 +4,8 @@ export default defineConfig({
   test: {
     /** Cache GC deletes cache dirs; never in a test or a subprocess a test spawns. */
     env: { CODE_AUDITOR_CACHE_GC: 'off' },
+    /** Each run's project indexes live in a per-run temp cache, never the user's real one. */
+    globalSetup: ['./scripts/vitest-temp-cache.ts'],
     globals: true,
     include: ['src/**/*.test.ts', 'src/**/*.spec.ts'],
     /** Legacy vs universal parity: brittle to TS/analyzer drift; run `pnpm run test:parity` manually. */
