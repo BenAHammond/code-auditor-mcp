@@ -104,6 +104,7 @@ export interface FactShapes {
   leftovers: LeftoverFact[];
   'stub-bodies': StubBodyFact[];
   'test-environment': TestEnvironmentFact[];
+  'short-circuits': ShortCircuitFact[];
   'code-block': CodeBlockFact[];
   'json-document': JsonDocumentFact[];
   'schema-validations': SchemaValidationFact[];
@@ -1572,6 +1573,10 @@ export type StubBodyFact = import('./stubBodies.js').StubBody & { file: string }
  *  `phase/testEnvironment.ts`). */
 export type TestEnvironmentFact = import('./testEnvironment.js').TestEnvironmentRead & { file: string };
 
+/** Code short-circuited by an unconditional terminator or a constant condition
+ *  (see `phase/shortCircuits.ts`). */
+export type ShortCircuitFact = import('./shortCircuits.js').ShortCircuit & { file: string };
+
 /**
  * The per-file `file-header` fact — the leading documentation comment a file
  * carries (or `null` when there is none). The producer runs the legacy
@@ -2621,6 +2626,7 @@ export interface SupplyingFormats {
   leftovers: 'typescript' | 'tsx' | 'javascript' | 'go';
   'stub-bodies': 'typescript' | 'tsx' | 'javascript' | 'go';
   'test-environment': 'typescript' | 'tsx' | 'javascript' | 'go';
+  'short-circuits': 'typescript' | 'tsx' | 'javascript' | 'go';
   'code-block': 'typescript' | 'tsx' | 'javascript' | 'go' | 'lua';
   'json-document': 'json';
   'file-imports': 'typescript' | 'tsx' | 'javascript' | 'go' | 'lua';

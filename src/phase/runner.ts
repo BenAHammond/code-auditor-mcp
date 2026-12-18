@@ -68,7 +68,7 @@ import type {
   ExportFormFact,
   ImportFormFact,
   ImportFact,
-  StringLiteralFact, SilencedCheckFact, TypeEscapeFact, LeftoverFact, StubBodyFact, TestEnvironmentFact,
+  StringLiteralFact, SilencedCheckFact, TypeEscapeFact, LeftoverFact, StubBodyFact, TestEnvironmentFact, ShortCircuitFact,
   SecretCandidate,
   SecurityCandidate,
   QuerySiteFact,
@@ -1161,6 +1161,7 @@ export async function runShortcutsSlice(files: readonly InputFile[], thresholds:
   const leftovers: LeftoverFact[] = [];
   const stubs: StubBodyFact[] = [];
   const testEnv: TestEnvironmentFact[] = [];
+  const circuits: ShortCircuitFact[] = [];
   for (const input of files) {
     const parsed = await parseOne(input);
     if (!parsed) continue;
@@ -1175,11 +1176,13 @@ export async function runShortcutsSlice(files: readonly InputFile[], thresholds:
       if (stubProducer) stubs.push(...stubProducer.process(parsed) as StubBodyFact[]);
       const testEnvProducer = fileProducerFor('test-environment', parsed.format);
       if (testEnvProducer) testEnv.push(...testEnvProducer.process(parsed) as TestEnvironmentFact[]);
+      const circuitProducer = fileProducerFor('short-circuits', parsed.format);
+      if (circuitProducer) circuits.push(...circuitProducer.process(parsed) as ShortCircuitFact[]);
     } finally {
       parsed.ast?.dispose?.();
     }
   }
-  return analyzeWithRules(shortcutRules, { 'silenced-checks': facts, 'type-escapes': escapes, leftovers, 'stub-bodies': stubs, 'test-environment': testEnv }, ['typescript', 'tsx', 'javascript', 'go'], thresholds);
+  return analyzeWithRules(shortcutRules, { 'silenced-checks': facts, 'type-escapes': escapes, leftovers, 'stub-bodies': stubs, 'test-environment': testEnv, 'short-circuits': circuits }, ['typescript', 'tsx', 'javascript', 'go'], thresholds);
 }
 
 // ── security-candidates slice (security-candidates → 3 defect rules) ────────

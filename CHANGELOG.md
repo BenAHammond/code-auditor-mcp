@@ -40,6 +40,13 @@ Batched on `feat/language-parity`; the version is chosen when the batch is relea
   `abstract class` is a hook and is not reported. `empty-catch` (high, gating) reports a catch clause
   with no statement and no comment (ESLint `no-empty`); a comment in the block is its reason.
 
+- **An edit that short-circuits code is reported.** `unreachable-code` (an unconditional return,
+  throw, break, continue, goto or panic with statements after it; ESLint no-unreachable, go vet
+  unreachable) and `constant-condition` (a literal test, or one made constant by `|| true` /
+  `&& false`; ESLint no-constant-condition) are high, gating and edit-scoped: they judge only lines
+  the edit adds and name the lines that can no longer run. A guard clause and `while (true)` are
+  not reported.
+
 - **Production code that behaves differently under test is reported.** `test-environment-branch`
   (high, gating, whole-file) reports a comparison of `NODE_ENV` (or Vite's `MODE`) with `"test"`, a
   read of Jest's `JEST_WORKER_ID` or Vitest's `VITEST*` markers, and Go `testing.Testing()` outside a

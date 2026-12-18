@@ -117,6 +117,7 @@ import { findTypeEscapes } from './typeEscapes.js';
 import { findLeftovers } from './leftovers.js';
 import { findStubBodies } from './stubBodies.js';
 import { findTestEnvironmentReads } from './testEnvironment.js';
+import { findShortCircuits } from './shortCircuits.js';
 import { extractCodeBlocks } from './codeBlocks.js';
 import { extractBatchFunctions } from './batchFunctions.js';
 import { extractJsonDocument } from './jsonDocument.js';
@@ -288,6 +289,10 @@ const testEnvironmentProcess = (file: ParsedFile): FactFragment<'test-environmen
   const f = file as AstFile;
   return findTestEnvironmentReads(f.ast.root, f.source, f.adapter.name, f.file).map((r) => ({ file: f.file, ...r }));
 };
+const shortCircuitsProcess = (file: ParsedFile): FactFragment<'short-circuits'> => {
+  const f = file as AstFile;
+  return findShortCircuits(f.ast.root, f.source, f.adapter.name).map((c) => ({ file: f.file, ...c }));
+};
 const codeBlockProcess = (file: ParsedFile): FactFragment<'code-block'> => extractCodeBlocks(file as AstFile);
 const luaCodeBlockProcess = (file: ParsedFile): FactFragment<'code-block'> => extractLuaCodeFacts(file as AstFile);
 const jsonDocumentProcess = (file: ParsedFile): FactFragment<'json-document'> => extractJsonDocument(file);
@@ -351,6 +356,9 @@ const STUB_BODIES = noOracle(
 );
 const TEST_ENVIRONMENT = noOracle(
   'emits the subset of a file\'s comparisons, member reads and calls that read a test runner\'s marker; nearly all are not, so no node count bounds the emitted count from below',
+);
+const SHORT_CIRCUITS = noOracle(
+  'emits the subset of terminators followed by statements and of tests that are constant; nearly all are not, so no node count bounds the emitted count from below',
 );
 const WITHIN_FILE_PROVENANCE = noOracle(
   'projects several distinct node families (imports, six function-node types, three class-node types, four propagation-rule node shapes) into six heterogeneous lists, and one named function node contributes to three of them at once (wrapper, returning, local-function) — so no cheap node-type count upper-bounds the total unit count without a weighted per-family multiplier, and any unweighted count either under-bounds (a dead oracle) or counts a different unit (total nodes) than the R1 "same unit" rule allows; the fact is an intermediate projection whose completeness is pinned byte-for-byte by the corpus-level parity assertion against resolveCorpusReceivers, which is the stronger guard',
@@ -565,6 +573,12 @@ export const PRODUCERS = {
     tsx: fileProducer('test-environment', 'tsx', testEnvironmentProcess, TEST_ENVIRONMENT),
     javascript: fileProducer('test-environment', 'javascript', testEnvironmentProcess, TEST_ENVIRONMENT),
     go: fileProducer('test-environment', 'go', testEnvironmentProcess, TEST_ENVIRONMENT),
+  },
+  'short-circuits': {
+    typescript: fileProducer('short-circuits', 'typescript', shortCircuitsProcess, SHORT_CIRCUITS),
+    tsx: fileProducer('short-circuits', 'tsx', shortCircuitsProcess, SHORT_CIRCUITS),
+    javascript: fileProducer('short-circuits', 'javascript', shortCircuitsProcess, SHORT_CIRCUITS),
+    go: fileProducer('short-circuits', 'go', shortCircuitsProcess, SHORT_CIRCUITS),
   },
   'code-block': {
     typescript: fileProducer('code-block', 'typescript', codeBlockProcess, countOracle(countCodeBlocks)),
@@ -1335,6 +1349,7 @@ export const FACT_KINDS = {
   leftovers: true,
   'stub-bodies': true,
   'test-environment': true,
+  'short-circuits': true,
   'code-block': true,
   'json-document': true,
   'schema-validations': true,

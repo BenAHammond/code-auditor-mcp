@@ -156,6 +156,8 @@ maintainability/readability gap — anchored high in the spec.
 | `stub-body` | (new) | high | A function whose only statement throws or panics "not implemented" (the text the TS "Implement interface" fix and gopls's stub generator write) is a placeholder that fails at run time when reached. Whole-file: a shipped stub is a defect whenever it was written. Abstract-class methods are hooks and exempt. | no |
 | `empty-catch` | (new) | high | A catch clause with no statement and no comment drops the exception silently. Whole-file. Authority: ESLint no-empty (allowEmptyCatch false by default); a comment in the block is its stated reason. | no |
 | `test-environment-branch` | (new) | high | Production code that reads a test runner's marker (NODE_ENV "test", JEST_WORKER_ID, VITEST*, Go testing.Testing()) behaves differently under test, so a passing test stops showing the code works; the edit-loop shortcut of making a test pass by detecting it. Whole-file. `process.env.CI` is not read (it means a CI machine, not a test). | no |
+| `unreachable-code` | (new) | high | An unconditional return/throw/break/continue (Go: also goto, panic) with statements after it in the same block (ESLint no-unreachable, go vet unreachable): the edit-loop shortcut of skipping the code that failed. TypeScript only suggests on this by default (allowUnreachableCode unset), so nothing else stops it. Edit-scoped. | no |
+| `constant-condition` | (new) | high | A literal test, or a logical test made constant by `|| true` / `&& false` (ESLint no-constant-condition, no-constant-binary-expression), so a branch can never run; `while (true)` exempt as in ESLint's default. Edit-scoped. | no |
 
 ---
 

@@ -4,7 +4,7 @@
  * test or an unexplained suppression is how a failing check goes quiet.
  */
 import { declareNeeds } from '../languageCoverage.js';
-import type { RuleDefinition, Finding, SilencedCheckFact, TypeEscapeFact, LeftoverFact, StubBodyFact, TestEnvironmentFact } from '../types.js';
+import type { RuleDefinition, Finding, SilencedCheckFact, TypeEscapeFact, LeftoverFact, StubBodyFact, TestEnvironmentFact, ShortCircuitFact } from '../types.js';
 import { RULE_REGISTRY } from '../../analyzers/ruleRegistry.js';
 
 const META = RULE_REGISTRY['silenced-check'];
@@ -15,10 +15,12 @@ const PRINT_META = RULE_REGISTRY['debug-print'];
 const STUB_META = RULE_REGISTRY['stub-body'];
 const EMPTY_CATCH_META = RULE_REGISTRY['empty-catch'];
 const TEST_ENV_META = RULE_REGISTRY['test-environment-branch'];
+const UNREACHABLE_META = RULE_REGISTRY['unreachable-code'];
+const CONSTANT_META = RULE_REGISTRY['constant-condition'];
 
 const SHORTCUT_NEEDS = declareNeeds({
-  typescript: { reads: ['silenced-checks', 'type-escapes', 'leftovers', 'stub-bodies', 'test-environment'] },
-  go: { reads: ['silenced-checks', 'type-escapes', 'leftovers', 'stub-bodies', 'test-environment'] },
+  typescript: { reads: ['silenced-checks', 'type-escapes', 'leftovers', 'stub-bodies', 'test-environment', 'short-circuits'] },
+  go: { reads: ['silenced-checks', 'type-escapes', 'leftovers', 'stub-bodies', 'test-environment', 'short-circuits'] },
   lua: { unsupported: true },
 });
 type ShortcutNeeds = typeof SHORTCUT_NEEDS;
@@ -114,6 +116,24 @@ export function detectTestEnvironmentReads(facts: readonly TestEnvironmentFact[]
   }));
 }
 
+/**
+ * One finding per short-circuit: an unconditional terminator with statements
+ * after it, or a constant condition.
+ * @param facts - The short-circuit facts of every file.
+ * @returns The findings.
+ */
+export function detectShortCircuits(facts: readonly ShortCircuitFact[]): Finding[] {
+  return withSymbols(facts.map((f) => ({ ...f, construct: `${f.kind}:${f.construct}` }))).map(([f, at]): Finding => {
+    const construct = f.construct.slice(f.kind.length + 1);
+    const dead = f.unreachable;
+    if (f.kind === 'unreachable-code' && dead) {
+      const span = dead.from === dead.to ? `line ${dead.from}` : `lines ${dead.from}-${dead.to}`;
+      return { ruleId: 'unreachable-code', severity: 'high', message: `Unreachable code: \`${construct}\` means ${span} can no longer run.`, ...at };
+    }
+    return { ruleId: 'constant-condition', severity: 'high', message: `Constant condition: \`${construct}\` is always ${f.always ? 'true' : 'false'}, so one branch can never run.`, ...at };
+  });
+}
+
 /** Pair each fact with its symbol: the construct, plus an ordinal from the
  *  second occurrence in a file, so each repeat keeps its own identity. */
 function withSymbols<F extends { file: string; line: number; column: number; construct: string }>(
@@ -195,6 +215,24 @@ function stubRule(id: 'stub-body' | 'empty-catch', meta: typeof STUB_META, needs
   };
 }
 
+/** A short-circuit rule: edit-scoped, since the signal is code that ran before the edit and cannot after it. */
+function shortCircuitRule(id: 'unreachable-code' | 'constant-condition', meta: typeof UNREACHABLE_META): RuleDefinition<ShortcutNeeds> {
+  return {
+    id,
+    judgesEdits: true,
+    analyzer: 'shortcuts',
+    needs: SHORTCUT_NEEDS,
+    severity: 'high',
+    message: meta.message,
+    docs: meta.docs,
+    thresholds: meta.thresholds,
+    samples: meta.samples,
+    analyze(ctx): Finding[] {
+      return detectShortCircuits(ctx.facts['short-circuits']).filter((f) => f.ruleId === id);
+    },
+  };
+}
+
 /** The shortcut rules, in registry order. */
 export const shortcutRules: readonly RuleDefinition<ShortcutNeeds>[] = [
   silencedCheck,
@@ -204,6 +242,8 @@ export const shortcutRules: readonly RuleDefinition<ShortcutNeeds>[] = [
   leftoverRule('debug-print', PRINT_META, SHORTCUT_NEEDS),
   stubRule('stub-body', STUB_META, SHORTCUT_NEEDS),
   stubRule('empty-catch', EMPTY_CATCH_META, CATCH_NEEDS),
+  shortCircuitRule('unreachable-code', UNREACHABLE_META),
+  shortCircuitRule('constant-condition', CONSTANT_META),
   {
     id: 'test-environment-branch',
     analyzer: 'shortcuts',

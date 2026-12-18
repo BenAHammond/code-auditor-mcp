@@ -259,6 +259,8 @@ const RUNNERS: Record<string, Runner> = {
   'stub-body': runShortcuts,
   'empty-catch': runShortcuts,
   'test-environment-branch': runShortcuts,
+  'unreachable-code': runShortcuts,
+  'constant-condition': runShortcuts,
   // security (Spec 61 R6)
   'command-injection-risk': runSecurity,
   'dynamic-require-of-project-path': runSecurity,

@@ -776,6 +776,36 @@ export const RULE_REGISTRY: Record<string, Readonly<RuleRegistryEntry>> = {
       ],
     },
   },
+  'unreachable-code': {
+    input: ['files'],
+    resolvable: false,
+    message: 'Unreachable code: an unconditional return, throw, break, continue or panic makes the statements after it unable to run.',
+    docs: 'unreachable-code',
+    thresholds: [],
+    samples: {
+      valid: [
+        { code: 'export function first(items: number[]): number | undefined {\n  if (!items.length) return undefined;\n  return items[0];\n}', nearMiss: true },
+      ],
+      invalid: [
+        { code: 'export function validate(total: number): boolean {\n  return true;\n  return total > 0;\n}' },
+      ],
+    },
+  },
+  'constant-condition': {
+    input: ['files'],
+    resolvable: false,
+    message: 'Constant condition: a test that is a literal, or always true (`|| true`) or always false (`&& false`), so one branch can never run.',
+    docs: 'constant-condition',
+    thresholds: [],
+    samples: {
+      valid: [
+        { code: 'export function poll(next: () => boolean): void {\n  while (true) { if (!next()) break; }\n}', nearMiss: true },
+      ],
+      invalid: [
+        { code: 'export function allowed(isAdmin: boolean): boolean {\n  if (isAdmin || true) return true;\n  return false;\n}' },
+      ],
+    },
+  },
   'hardcoded-connection': {
     input: ['files'],
     resolvable: false,
