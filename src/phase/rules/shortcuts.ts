@@ -44,6 +44,7 @@ export function detectSilencedChecks(facts: readonly SilencedCheckFact[]): Findi
 
 const silencedCheck: RuleDefinition<ShortcutNeeds> = {
   id: 'silenced-check',
+  judgesEdits: true,
   analyzer: 'shortcuts',
   needs: SHORTCUT_NEEDS,
   severity: 'high',

@@ -79,6 +79,7 @@ import {
 import { runPhaseModel, type PhaseInfra } from './phase/phaseModel.js';
 import { resolveVendorSurfaces } from './analyzers/vendorSurfaces.js';
 import { enabledPhaseRules, resolvePhaseThresholds } from './phase/config.js';
+import { editLines } from './editLines.js';
 import { deriveCoverage, presentFormatsOf } from './phase/coverage.js';
 import { MIGRATED_RULES, RULE_ANALYZER } from './phase/rules/registry.js';
 import type { Finding, FactKind, CodeBlockFact, FileImportsFact, ReachabilityFact, CandidateSite, UnprovenModule } from './phase/types.js';
@@ -1026,6 +1027,8 @@ async function runPhaseModelStage(inputs: {
   phaseIncompleteFacts: ReadonlyMap<FactKind, ReadonlySet<string>>;
   /** The rules this run enabled (an opt-in rule only where configured). */
   phaseEnabledRules: ReadonlySet<string>;
+  /** Why a changed audit could not measure its edit, when so. */
+  editUnavailableReason: string | undefined;
   phaseReachability: Map<string, number> | undefined;
   /** Spec 69 §10 + Part 2b — the `cannot-fire` (unproven receivers + unresolved
    *  imports) and `manifest-stale` diagnostics, re-homed here from the deleted
@@ -1045,6 +1048,7 @@ async function runPhaseModelStage(inputs: {
   let phaseFindings: Finding[] = [];
   let phaseIncompleteFacts: ReadonlyMap<FactKind, ReadonlySet<string>> = new Map();
   let phaseEnabledRules: ReadonlySet<string> = new Set(MIGRATED_RULES.map((r) => r.id));
+  let editUnavailableReason: string | undefined;
   let phaseReachability: Map<string, number> | undefined;
   let receiverDiagnostics: CoverageDiagnostic[] = [];
   let phaseCandidates: CandidateSite[] = [];
@@ -1058,7 +1062,11 @@ async function runPhaseModelStage(inputs: {
       pipelineAnalyzerConfig['dry'] = { ...(pipelineAnalyzerConfig['dry'] ?? {}), divergence: topLevelDivergence };
     }
     const thresholds = resolvePhaseThresholds(pipelineAnalyzerConfig);
-    phaseEnabledRules = enabledPhaseRules(thresholds);
+    // Edit-scoped rules judge the lines this run's edit adds: measured against
+    // the scope's ref (`git:<ref>`) or HEAD; a full audit has no edit.
+    const edit = isScoped ? editLines(root, files, gitScopeRef(mergedOptions.scope)) : undefined;
+    if (edit?.kind === 'unavailable') editUnavailableReason = edit.reason;
+    phaseEnabledRules = enabledPhaseRules(thresholds, edit?.kind === 'known');
     const profiles = mergedOptions.pathProfiles;
     const profileByFile = new Map<string, ReturnType<typeof resolvePathProfile>>();
     const resolveFileProfile = (file: string) => {
@@ -1085,6 +1093,7 @@ async function runPhaseModelStage(inputs: {
       packageEntryPoints: infraConfig.packageEntryPoints as string[] | undefined,
       indexHandle: pipelineIndexHandle,
       enabledRules: phaseEnabledRules,
+      editLines: edit?.kind === 'known' ? edit.byFile : undefined,
       externalTables,
       workerCount: resolveWorkerCount(),
       sqlDialect: infraConfig.sqlDialect as Dialect | null | undefined,
@@ -1200,7 +1209,7 @@ async function runPhaseModelStage(inputs: {
     }
   }
 
-  return { phaseFindings, phaseIncompleteFacts, phaseEnabledRules, phaseReachability, receiverDiagnostics, phaseCandidates, receiverResolutions, schemaUsageCount };
+  return { phaseFindings, phaseIncompleteFacts, phaseEnabledRules, editUnavailableReason, phaseReachability, receiverDiagnostics, phaseCandidates, receiverResolutions, schemaUsageCount };
 }
 
 /**
@@ -1398,6 +1407,7 @@ async function runPipelineStage(inputs: {
   let phaseFindings: Finding[] = [];
   let phaseIncompleteFacts: ReadonlyMap<FactKind, ReadonlySet<string>> = new Map();
   let phaseEnabledRules: ReadonlySet<string> = new Set(MIGRATED_RULES.map((r) => r.id));
+  let editUnavailableReason: string | undefined;
   let phaseReachability: Map<string, number> | undefined;
   let phaseCandidates: CandidateSite[] = [];
   let receiverResolutions = 0;
@@ -1451,6 +1461,7 @@ async function runPipelineStage(inputs: {
       phaseFindings = dropGeneratedFindings(split.phaseFindings, analyzerResults, generatedFiles);
       phaseIncompleteFacts = split.phaseIncompleteFacts;
       phaseEnabledRules = split.phaseEnabledRules;
+      editUnavailableReason = split.editUnavailableReason;
       phaseReachability = split.phaseReachability;
       receiverDiagnostics = split.receiverDiagnostics;
       phaseCandidates = split.phaseCandidates;
@@ -1470,6 +1481,7 @@ async function runPipelineStage(inputs: {
         findings: phaseFindings,
         presentFormats: presentFormatsOf(files),
         enabledRules: phaseEnabledRules,
+        editUnavailableReason,
         incompleteFacts: phaseIncompleteFacts,
         unjudgedSites: unprovenSitesPerRule(receiverDiagnostics),
         groupOf: (ruleId) => RULE_ANALYZER.get(ruleId) ?? ruleId,
@@ -2220,6 +2232,11 @@ async function discoverProjectFiles(
     excludeDirs: undefined, // This will use DEFAULT_EXCLUDED_DIRS which includes node_modules
     ...(fileAccounting ? { fileAccounting } : {})
   });
+}
+
+/** The ref of a `git:<ref>` scope, else undefined (the edit is measured from HEAD). */
+function gitScopeRef(scope: AuditRunnerOptions['scope']): string | undefined {
+  return typeof scope === 'string' && scope.startsWith('git:') ? scope.slice(4) : undefined;
 }
 
 /**

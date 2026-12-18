@@ -74,6 +74,7 @@ import { withholdLifecycleOverUnparsed } from './lifecycleUnparsed.js';
 import { computeAmbientInterfaceFields } from './receiverProvenance.js';
 import { computeUnprovenModules } from './reachability.js';
 import { withRuleTiming, withRuleTimingAsync } from '../analyzers/ruleTiming.js';
+import { onAddedLine } from '../editLines.js';
 
 /**
  * The result of a phase-model run: the migrated rules' findings plus the
@@ -187,6 +188,9 @@ export interface PhaseInfra {
    *  facts (e.g. cross-domain's `call-graph` whole-table `functions` read) are
    *  never built. */
   enabledRules?: ReadonlySet<string>;
+  /** The lines the audited edit adds, per absolute file path: an edit-scoped
+   *  rule's (`judgesEdits`) findings are kept only on these lines. */
+  editLines?: ReadonlyMap<string, import('../editLines.js').AddedLines>;
   /** §16.8 fault injection — a hook invoked (and awaited) before each (kind,
    *  file) producer runs. If it throws, the run treats it as that producer
    *  throwing: the file is recorded `incomplete` for `kind` and the run
@@ -363,6 +367,12 @@ export async function runPhaseModelOverFiles(
 }
 
 /** The migrated rules this run should serve: all, or the enabled subset. */
+/** An edit-scoped rule's findings on the lines the edit added (none without an edit). */
+function onEditLines(found: readonly Finding[], lines: PhaseInfra['editLines']): readonly Finding[] {
+  if (!lines) return [];
+  return found.filter((f) => onAddedLine(lines, f.file, f.line));
+}
+
 function activeRules(enabledRules?: ReadonlySet<string>): readonly RuleDefinition<any>[] {
   if (!enabledRules) return MIGRATED_RULES;
   return MIGRATED_RULES.filter((r) => enabledRules.has(r.id));
@@ -903,7 +913,8 @@ async function analyzeAll(
     // wrappers no longer run for migrated rules). Records the full async analyze
     // under the rule's ID so the gate's per-rule breakdown reports the dominant
     // rule again, not `(no rules recorded)`.
-    appendAll(findings, await withRuleTimingAsync(rule.id, () => rule.analyze(ctx as never)) as readonly Finding[]);
+    const ruleFindings = await withRuleTimingAsync(rule.id, () => rule.analyze(ctx as never)) as readonly Finding[];
+    appendAll(findings, rule.judgesEdits ? onEditLines(ruleFindings, infra?.editLines) : ruleFindings);
   }
   return { findings, diagnostics, candidates };
 }

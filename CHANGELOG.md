@@ -9,6 +9,15 @@ Batched on `feat/language-parity`; the version is chosen when the batch is relea
 
 ### Added
 
+- **A check silenced without a reason is reported in the edit that silences it.** `silenced-check`
+  (high, gating) reports a line an edit adds that turns a check off with no reason: `@ts-ignore`,
+  `@ts-nocheck` or `@ts-expect-error` with no description, `eslint-disable` with no ` -- ` reason,
+  a Go `//nolint` naming no linter, and a focused or skipped test (`.only`, `fit`, `.skip`, `xit`)
+  with no comment saying why. It judges edits, not files: in `code-audit changed` only lines the
+  edit added against `HEAD` (or the `git:<ref>` scope's ref) are reported, so suppressions already
+  in a file do not block an edit to it. A full audit lists the rule as not applicable, with that
+  reason. Rules can declare `judgesEdits` to be judged the same way.
+
 - **Duplication rules compare code across files.** `dry/duplicate` and `dry/structural-similarity`
   now report a copy whose original is in another file of the project (a helper copied into a
   sibling module, a component shared by two apps, a script copied into a second directory), in

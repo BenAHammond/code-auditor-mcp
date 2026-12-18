@@ -70,6 +70,8 @@ export interface CoverageInput {
   /** The enabled rule subset; undefined runs every rule. Disabled rules read
    *  `notApplicable` — a stated skip, not silence (Spec 66 R6). */
   enabledRules?: ReadonlySet<string>;
+  /** Why a changed audit could not measure its edit (no git base), when so. */
+  editUnavailableReason?: string;
   /** Fact kind → files whose fact is incomplete (parse dropped, producer threw,
    *  or a worker shard was lost). Absent = every declared fact was complete. */
   incompleteFacts?: ReadonlyMap<FactKind, ReadonlySet<string>>;
@@ -111,7 +113,11 @@ export function deriveCoverage(input: CoverageInput): RuleCoverage[] {
         analyzer: group,
         state: 'notApplicable',
         count: 0,
-        reason: rule.enabledBy
+        reason: rule.judgesEdits
+          ? (input.editUnavailableReason
+            ? `rule "${rule.id}" judges the lines an edit adds and this run has none to judge: ${input.editUnavailableReason}`
+            : `rule "${rule.id}" judges the lines an edit adds, not whole files: it runs in a changed audit, not a full audit`)
+          : rule.enabledBy
           ? `rule "${rule.id}" is opt-in: set analyzerConfigs["${rule.analyzer}"].${rule.enabledBy} in .codeauditor.json to run it`
           : `rule "${rule.id}" not enabled`,
       } as RuleCoverage;

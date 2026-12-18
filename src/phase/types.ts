@@ -2484,6 +2484,11 @@ export interface RuleDefinition<N extends Needs> {
    *  where a project asks for it, and reports `notApplicable` (naming the key)
    *  everywhere else — and the facts only it reads are not built. */
   readonly enabledBy?: ThresholdKey;
+  /** An edit-scoped rule judges the lines an edit adds, not the file: in a
+   *  `changed` audit its findings are kept only on lines the edit added against
+   *  the base commit, and where there is no edit to measure (a full audit, or no
+   *  git base) it does not run and reports `notApplicable` saying so. */
+  readonly judgesEdits?: true;
   readonly samples: RuleSamples;
   /** Directive H item 5 — the rule's disposition vocabulary, the labels it can
    *  assign a candidate site. The audit reads this from the rule (via the
