@@ -761,6 +761,21 @@ export const RULE_REGISTRY: Record<string, Readonly<RuleRegistryEntry>> = {
       ],
     },
   },
+  'test-environment-branch': {
+    input: ['files'],
+    resolvable: false,
+    message: 'Test-environment branch: production code reads whether it runs under a test, so it behaves differently there.',
+    docs: 'test-environment-branch',
+    thresholds: [],
+    samples: {
+      valid: [
+        { code: "export const minify = process.env.NODE_ENV === 'production';", nearMiss: true },
+      ],
+      invalid: [
+        { code: "export function fee(): number {\n  if (process.env.NODE_ENV === 'test') return 0;\n  return 5;\n}" },
+      ],
+    },
+  },
   'hardcoded-connection': {
     input: ['files'],
     resolvable: false,

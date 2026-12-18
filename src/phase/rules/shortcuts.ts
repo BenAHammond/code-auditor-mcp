@@ -4,7 +4,7 @@
  * test or an unexplained suppression is how a failing check goes quiet.
  */
 import { declareNeeds } from '../languageCoverage.js';
-import type { RuleDefinition, Finding, SilencedCheckFact, TypeEscapeFact, LeftoverFact, StubBodyFact } from '../types.js';
+import type { RuleDefinition, Finding, SilencedCheckFact, TypeEscapeFact, LeftoverFact, StubBodyFact, TestEnvironmentFact } from '../types.js';
 import { RULE_REGISTRY } from '../../analyzers/ruleRegistry.js';
 
 const META = RULE_REGISTRY['silenced-check'];
@@ -14,10 +14,11 @@ const DEBUGGER_META = RULE_REGISTRY['debugger-statement'];
 const PRINT_META = RULE_REGISTRY['debug-print'];
 const STUB_META = RULE_REGISTRY['stub-body'];
 const EMPTY_CATCH_META = RULE_REGISTRY['empty-catch'];
+const TEST_ENV_META = RULE_REGISTRY['test-environment-branch'];
 
 const SHORTCUT_NEEDS = declareNeeds({
-  typescript: { reads: ['silenced-checks', 'type-escapes', 'leftovers', 'stub-bodies'] },
-  go: { reads: ['silenced-checks', 'type-escapes', 'leftovers', 'stub-bodies'] },
+  typescript: { reads: ['silenced-checks', 'type-escapes', 'leftovers', 'stub-bodies', 'test-environment'] },
+  go: { reads: ['silenced-checks', 'type-escapes', 'leftovers', 'stub-bodies', 'test-environment'] },
   lua: { unsupported: true },
 });
 type ShortcutNeeds = typeof SHORTCUT_NEEDS;
@@ -97,6 +98,20 @@ export function detectStubBodies(facts: readonly StubBodyFact[]): Finding[] {
     }
     return { ruleId: 'empty-catch', severity: 'high', message: 'Empty catch: the exception is dropped with no statement and no comment saying why.', ...at };
   });
+}
+
+/**
+ * One finding per line that reads whether the code runs under a test.
+ * @param facts - The test-environment facts of every file.
+ * @returns The findings.
+ */
+export function detectTestEnvironmentReads(facts: readonly TestEnvironmentFact[]): Finding[] {
+  return withSymbols(facts).map(([f, at]) => ({
+    ruleId: 'test-environment-branch',
+    severity: 'high',
+    message: `Test-environment branch: \`${f.construct}\` makes production code behave differently under test, so a passing test no longer shows the code works.`,
+    ...at,
+  }));
 }
 
 /** Pair each fact with its symbol: the construct, plus an ordinal from the
@@ -189,4 +204,17 @@ export const shortcutRules: readonly RuleDefinition<ShortcutNeeds>[] = [
   leftoverRule('debug-print', PRINT_META, SHORTCUT_NEEDS),
   stubRule('stub-body', STUB_META, SHORTCUT_NEEDS),
   stubRule('empty-catch', EMPTY_CATCH_META, CATCH_NEEDS),
+  {
+    id: 'test-environment-branch',
+    analyzer: 'shortcuts',
+    needs: SHORTCUT_NEEDS,
+    severity: 'high',
+    message: TEST_ENV_META.message,
+    docs: TEST_ENV_META.docs,
+    thresholds: TEST_ENV_META.thresholds,
+    samples: TEST_ENV_META.samples,
+    analyze(ctx): Finding[] {
+      return detectTestEnvironmentReads(ctx.facts['test-environment']);
+    },
+  },
 ];

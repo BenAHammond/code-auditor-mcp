@@ -103,6 +103,7 @@ export interface FactShapes {
   'type-escapes': TypeEscapeFact[];
   leftovers: LeftoverFact[];
   'stub-bodies': StubBodyFact[];
+  'test-environment': TestEnvironmentFact[];
   'code-block': CodeBlockFact[];
   'json-document': JsonDocumentFact[];
   'schema-validations': SchemaValidationFact[];
@@ -1567,6 +1568,10 @@ export type LeftoverFact = import('./leftovers.js').Leftover & { file: string };
  *  an empty catch (see `phase/stubBodies.ts`). */
 export type StubBodyFact = import('./stubBodies.js').StubBody & { file: string };
 
+/** Production code asking whether it runs under a test (see
+ *  `phase/testEnvironment.ts`). */
+export type TestEnvironmentFact = import('./testEnvironment.js').TestEnvironmentRead & { file: string };
+
 /**
  * The per-file `file-header` fact — the leading documentation comment a file
  * carries (or `null` when there is none). The producer runs the legacy
@@ -2615,6 +2620,7 @@ export interface SupplyingFormats {
   'type-escapes': 'typescript' | 'tsx' | 'javascript' | 'go';
   leftovers: 'typescript' | 'tsx' | 'javascript' | 'go';
   'stub-bodies': 'typescript' | 'tsx' | 'javascript' | 'go';
+  'test-environment': 'typescript' | 'tsx' | 'javascript' | 'go';
   'code-block': 'typescript' | 'tsx' | 'javascript' | 'go' | 'lua';
   'json-document': 'json';
   'file-imports': 'typescript' | 'tsx' | 'javascript' | 'go' | 'lua';

@@ -40,6 +40,12 @@ Batched on `feat/language-parity`; the version is chosen when the batch is relea
   `abstract class` is a hook and is not reported. `empty-catch` (high, gating) reports a catch clause
   with no statement and no comment (ESLint `no-empty`); a comment in the block is its reason.
 
+- **Production code that behaves differently under test is reported.** `test-environment-branch`
+  (high, gating, whole-file) reports a comparison of `NODE_ENV` (or Vite's `MODE`) with `"test"`, a
+  read of Jest's `JEST_WORKER_ID` or Vitest's `VITEST*` markers, and Go `testing.Testing()` outside a
+  `_test.go` file. `process.env.CI` is not read: it means a CI machine, not a test. Test files are
+  excluded by the project's configured paths.
+
 - **Duplication rules compare code across files.** `dry/duplicate` and `dry/structural-similarity`
   now report a copy whose original is in another file of the project (a helper copied into a
   sibling module, a component shared by two apps, a script copied into a second directory), in
