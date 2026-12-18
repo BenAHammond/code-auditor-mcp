@@ -221,6 +221,10 @@ Batched on `feat/language-parity`; the version is chosen when the batch is relea
 
 ### Fixed
 
+- **Martin abstractness is measured again.** The scan for exported types and interfaces called
+  `require('fs')` in an ES module, where `require` is undefined; the error was swallowed, so every
+  directory reported abstractness 0 (and distance from the main sequence was skewed). It now reads
+  files with an ES import.
 - **`unknown-table` reads warehouse DDL and stops judging schemas the repo does not own.** A
   `CREATE TABLE` using warehouse column types (`NUMBER`, `TIMESTAMP_NTZ`, `VARIANT`, …) used to fail
   to parse, so its table read as unknown; those types now read as standard types. A schema-qualified

@@ -13,6 +13,7 @@
  * All advisory — zero violations. Reports and annotations only.
  */
 
+import { readFileSync } from 'node:fs';
 import type { SqliteDatabase } from '../sqlite/types.js';
 import type { DirectoryPurity, MartinEntry } from '../types.js';
 
@@ -741,7 +742,7 @@ export function computeMartinMetrics(
     let abstractCount = 0;
     for (const fp of files) {
       try {
-        const content = require('fs').readFileSync(fp, 'utf-8');
+        const content = readFileSync(fp, 'utf-8');
         // Count exported type/interface declarations
         const typeMatches = content.match(/export\s+(type|interface)\s+\w+/g);
         if (typeMatches) {
