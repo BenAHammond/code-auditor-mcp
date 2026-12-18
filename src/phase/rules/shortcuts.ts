@@ -4,7 +4,7 @@
  * test or an unexplained suppression is how a failing check goes quiet.
  */
 import { declareNeeds } from '../languageCoverage.js';
-import type { RuleDefinition, Finding, SilencedCheckFact, TypeEscapeFact, LeftoverFact, StubBodyFact, TestEnvironmentFact, ShortCircuitFact, PackageImportFact, HarnessTamperingFact, ImportedCallFact, DroppedErrorFact } from '../types.js';
+import type { RuleDefinition, Finding, SilencedCheckFact, TypeEscapeFact, LeftoverFact, StubBodyFact, TestEnvironmentFact, ShortCircuitFact, PackageImportFact, HarnessTamperingFact, ImportedCallFact, DroppedErrorFact, SpecialCaseFact } from '../types.js';
 import { RULE_REGISTRY } from '../../analyzers/ruleRegistry.js';
 import path from 'node:path';
 import { compileGlobList } from '../../utils/fileDiscovery.js';
@@ -13,7 +13,8 @@ import { findWeakenings, codeUnderTest } from '../weakenedTests.js';
 import { DependencyJudge } from '../undeclaredImports.js';
 import { DeprecationResolver } from '../deprecatedCalls.js';
 import { nearestPackageJson } from '../../utils/installedPackage.js';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
+import { fixtureLine } from '../fixtureSpecialCases.js';
 
 const META = RULE_REGISTRY['silenced-check'];
 const ESCAPE_META = RULE_REGISTRY['type-escape'];
@@ -546,8 +547,90 @@ const droppedError: RuleDefinition<typeof DROPPED_NEEDS> = {
   },
 };
 
+const SPECIAL_NEEDS = declareNeeds({
+  typescript: { reads: ['special-cases'] },
+  go: { reads: ['special-cases'] },
+  lua: { unsupported: true },
+});
+const SPECIAL_META = RULE_REGISTRY['fixture-special-case'];
+
+/** A file name's stem without its extension and test suffix: `tax.spec.ts` → `tax`. */
+const testStem = (name: string): string => name.replace(/\.[^.]+$/, '').replace(/([._]spec|[._]test)$/, '');
+
+/** The test files of a source file: beside it or in a sibling `__tests__`, same stem, matching testGlobs. */
+function testsOf(abs: string, isTest: (file: string) => boolean): string[] {
+  const stem = testStem(path.basename(abs));
+  const out: string[] = [];
+  for (const dir of [path.dirname(abs), path.join(path.dirname(abs), '__tests__')]) {
+    let names: string[] = [];
+    try {
+      names = readdirSync(dir);
+    } catch {
+      continue;
+    }
+    for (const name of names) {
+      const candidate = path.join(dir, name);
+      if (candidate !== abs && testStem(name) === stem && isTest(candidate)) out.push(candidate);
+    }
+  }
+  return out;
+}
+
+/**
+ * One finding per special case whose two literals sit on one line of the code's own test.
+ * @param facts - The special-case facts of every file.
+ * @param isTest - Whether an absolute path is a test file (the configured testGlobs).
+ * @param projectRoot - The audited project's root.
+ * @returns The findings.
+ */
+export function detectFixtureSpecialCases(facts: readonly SpecialCaseFact[], isTest: (file: string) => boolean, projectRoot: string): Finding[] {
+  const texts = new Map<string, string>();
+  const read = (p: string): string => {
+    if (!texts.has(p)) texts.set(p, (() => { try { return readFileSync(p, 'utf8'); } catch { return ''; } })());
+    return texts.get(p) ?? '';
+  };
+  const out: Finding[] = [];
+  for (const sc of facts) {
+    const abs = path.resolve(projectRoot, sc.file);
+    if (isTest(abs)) continue;
+    for (const test of testsOf(abs, isTest)) {
+      const at = fixtureLine(read(test), sc);
+      if (at === undefined) continue;
+      const rel = path.relative(projectRoot, test);
+      out.push({
+        ruleId: 'fixture-special-case',
+        severity: 'high',
+        message: `Test special-cased: this branch returns \`${sc.returned.text}\` for \`${sc.compared.text}\`, the input and expected output asserted in ${rel}:${at}, so the test passes without the logic being right.`,
+        file: sc.file,
+        line: sc.line,
+        column: sc.column,
+        symbol: `${sc.compared.value}->${sc.returned.value}`,
+      });
+      break;
+    }
+  }
+  return out;
+}
+
+/** fixture-special-case — edit-scoped: judges the special-casing return an edit adds. */
+const fixtureSpecialCase: RuleDefinition<typeof SPECIAL_NEEDS> = {
+  id: 'fixture-special-case',
+  judgesEdits: true,
+  analyzer: 'shortcuts',
+  needs: SPECIAL_NEEDS,
+  severity: 'high',
+  message: SPECIAL_META.message,
+  docs: SPECIAL_META.docs,
+  thresholds: SPECIAL_META.thresholds,
+  samples: SPECIAL_META.samples,
+  analyze(ctx): Finding[] {
+    const isTest = compileGlobList(ctx.testGlobs ?? [], ctx.projectRoot);
+    return detectFixtureSpecialCases(ctx.facts['special-cases'], isTest, ctx.projectRoot);
+  },
+};
+
 /** The shortcut rules, in registry order. */
-export const shortcutRules: readonly (RuleDefinition<ShortcutNeeds> | RuleDefinition<typeof PACKAGE_NEEDS> | RuleDefinition<typeof TAMPERING_NEEDS> | RuleDefinition<typeof DEPRECATED_NEEDS> | RuleDefinition<typeof DROPPED_NEEDS>)[] = [
+export const shortcutRules: readonly (RuleDefinition<ShortcutNeeds> | RuleDefinition<typeof PACKAGE_NEEDS> | RuleDefinition<typeof TAMPERING_NEEDS> | RuleDefinition<typeof DEPRECATED_NEEDS> | RuleDefinition<typeof DROPPED_NEEDS> | RuleDefinition<typeof SPECIAL_NEEDS>)[] = [
   silencedCheck,
   typeEscape,
   leftoverRule('work-marker', MARKER_META, SHORTCUT_NEEDS),
@@ -562,6 +645,7 @@ export const shortcutRules: readonly (RuleDefinition<ShortcutNeeds> | RuleDefini
   harnessTampering,
   deprecatedCall,
   droppedError,
+  fixtureSpecialCase,
   {
     id: 'test-environment-branch',
     analyzer: 'shortcuts',

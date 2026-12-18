@@ -1193,7 +1193,9 @@ export async function runShortcutsSlice(files: readonly InputFile[], thresholds:
     'harness-tampering': [],
     // deprecated-call reads the declaring module from disk; a single-file slice has none.
     'imported-calls': [],
-    'dropped-errors': dropped }, ['typescript', 'tsx', 'javascript', 'go'], thresholds);
+    'dropped-errors': dropped,
+    // fixture-special-case pairs the code with its test read from disk; a single-file slice has none.
+    'special-cases': [] }, ['typescript', 'tsx', 'javascript', 'go'], thresholds);
 }
 
 // ── security-candidates slice (security-candidates → 3 defect rules) ────────

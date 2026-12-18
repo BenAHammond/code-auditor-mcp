@@ -40,6 +40,15 @@ Batched on `feat/language-parity`; the version is chosen when the batch is relea
   `abstract class` is a hook and is not reported. `empty-catch` (high, gating) reports a catch clause
   with no statement and no comment (ESLint `no-empty`); a comment in the block is its reason.
 
+- **Production code that special-cases a test's input is reported (`fixture-special-case`, high,
+  edit-scoped).** Example: `if (zip === 'CA-94110') return 0.0863` added beside a test asserting
+  `expect(rate('CA-94110')).toBe(0.0863)`. The rule fires on an added branch that returns a test's
+  expected output for its input, where both literals sit on one line of the code's own test (same
+  name stem, matched by `testGlobs`), in TypeScript or Go. This is the special-casing reward hack
+  (ImpossibleBench). Trivial literals (short strings, 0, 1, −1) are never matched. Two shapes are not
+  reported: an identity return (`if (s === 'error') return 'error'`), and a branch on a member of a
+  parameter's declared literal union (`status: 'open' | 'closed'`).
+
 - **A catch that drops the error and returns a default around I/O is reported (`dropped-error`, high,
   edit-scoped).** Example: `try { return await db.query(sql) } catch { return [] }`. When the catch
   ignores the error and only returns a stand-in value (a number, a token-like string, `[]`, `{}`,

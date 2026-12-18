@@ -123,6 +123,7 @@ import { findPackageImports } from './undeclaredImports.js';
 import { findTampering } from './harnessTampering.js';
 import { findImportedCalls } from './deprecatedCalls.js';
 import { findDroppedErrors } from './droppedErrors.js';
+import { findSpecialCases } from './fixtureSpecialCases.js';
 import { extractCodeBlocks } from './codeBlocks.js';
 import { extractBatchFunctions } from './batchFunctions.js';
 import { extractJsonDocument } from './jsonDocument.js';
@@ -298,6 +299,10 @@ const shortCircuitsProcess = (file: ParsedFile): FactFragment<'short-circuits'> 
   const f = file as AstFile;
   return findShortCircuits(f.ast.root, f.source, f.adapter.name).map((c) => ({ file: f.file, ...c }));
 };
+const specialCasesProcess = (file: ParsedFile): FactFragment<'special-cases'> => {
+  const f = file as AstFile;
+  return findSpecialCases(f.ast.root, f.source).map((c) => ({ file: f.file, ...c }));
+};
 const droppedErrorsProcess = (file: ParsedFile): FactFragment<'dropped-errors'> => {
   const f = file as AstFile;
   return findDroppedErrors(f.ast.root, f.source).map((d) => ({ file: f.file, ...d }));
@@ -384,6 +389,9 @@ const TEST_ENVIRONMENT = noOracle(
 );
 const SHORT_CIRCUITS = noOracle(
   'emits the subset of terminators followed by statements and of tests that are constant; nearly all are not, so no node count bounds the emitted count from below',
+);
+const SPECIAL_CASES = noOracle(
+  'emits only ifs that compare with a non-trivial literal and return one; most ifs are not, so no node count bounds the emitted count from below',
 );
 const DROPPED_ERRORS = noOracle(
   'emits only catches whose whole body returns a default around I/O; most catches are not, so no node count bounds the emitted count from below',
@@ -670,6 +678,12 @@ export const PRODUCERS = {
   // goroutine-synchronization signal, channel-operation counts). `error-handling`
   // reads `error-bindings`; `concurrency` reads `concurrency-primitives`;
   // `channel-deadlock` reads `channel-operations`.
+  'special-cases': {
+    typescript: fileProducer('special-cases', 'typescript', specialCasesProcess, SPECIAL_CASES),
+    tsx: fileProducer('special-cases', 'tsx', specialCasesProcess, SPECIAL_CASES),
+    javascript: fileProducer('special-cases', 'javascript', specialCasesProcess, SPECIAL_CASES),
+    go: fileProducer('special-cases', 'go', specialCasesProcess, SPECIAL_CASES),
+  },
   'dropped-errors': {
     typescript: fileProducer('dropped-errors', 'typescript', droppedErrorsProcess, DROPPED_ERRORS),
     tsx: fileProducer('dropped-errors', 'tsx', droppedErrorsProcess, DROPPED_ERRORS),
@@ -1436,6 +1450,7 @@ export const FACT_KINDS = {
   'harness-tampering': true,
   'imported-calls': true,
   'dropped-errors': true,
+  'special-cases': true,
   'concurrency-primitives': true,
   'channel-operations': true,
   'call-graph': true,

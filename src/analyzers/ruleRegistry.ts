@@ -821,6 +821,21 @@ export const RULE_REGISTRY: Record<string, Readonly<RuleRegistryEntry>> = {
       ],
     },
   },
+  'fixture-special-case': {
+    input: ['files'],
+    resolvable: false,
+    message: "Test special-cased: an added branch compares with a test's input literal and returns its expected-output literal (both on one assertion line of the code's own test), so the test passes without the logic being right.",
+    docs: 'fixture-special-case',
+    thresholds: [],
+    samples: {
+      valid: [
+        { code: "// src/text.ts; src/text.spec.ts asserts trim('') === ''\nexport function trim(s: string): string {\n  if (s === '') return '';\n  return s.trim();\n}", nearMiss: true },
+      ],
+      invalid: [
+        { code: "// src/tax.ts; src/tax.spec.ts asserts expect(rate('CA-94110')).toBe(0.0863)\nexport function rate(zip: string): number {\n  if (zip === 'CA-94110') return 0.0863;\n  return 0.07;\n}" },
+      ],
+    },
+  },
   'dropped-error': {
     input: ['files'],
     resolvable: false,
