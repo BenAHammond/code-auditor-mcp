@@ -40,6 +40,13 @@ Batched on `feat/language-parity`; the version is chosen when the batch is relea
   `abstract class` is a hook and is not reported. `empty-catch` (high, gating) reports a catch clause
   with no statement and no comment (ESLint `no-empty`); a comment in the block is its reason.
 
+- **An edit that masks a flaky test is reported (`flaky-mask`, high, edit-scoped).** Examples:
+  `it('syncs', fn, 5000)` → `60000`, `jest.retryTimes(3)`, a Playwright `retries` count raised,
+  `await page.waitForTimeout(3000)` or a `setTimeout` promise added to a test, and Go `time.Sleep`
+  in a `_test.go` file. Each hides the race instead of fixing it (SonarJS S5973;
+  eslint-plugin-playwright `no-wait-for-timeout`). Not reported: lowered timeouts, CI-gated retries,
+  zero-delay ticks, and sleeps with a comment giving their reason.
+
 - **A test that mocks the module it is named after is reported (`mocked-subject`, high,
   edit-scoped).** Example: `vi.mock('./price')` in `src/price.test.ts`. The test then exercises the
   mock and passes whatever `price.ts` does. Automocks and factories that never load the original

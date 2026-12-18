@@ -16,6 +16,7 @@ import { nearestPackageJson } from '../../utils/installedPackage.js';
 import { readFileSync, readdirSync } from 'node:fs';
 import { fixtureLine } from '../fixtureSpecialCases.js';
 import { findConfigWeakenings, type ConfigWeakening } from '../weakenedConfig.js';
+import { findFlakyMasks, type FlakyMask } from '../flakyMasks.js';
 
 const META = RULE_REGISTRY['silenced-check'];
 const ESCAPE_META = RULE_REGISTRY['type-escape'];
@@ -791,6 +792,56 @@ const mockedSubject: RuleDefinition<typeof MOCKED_NEEDS> = {
   },
 };
 
+const FLAKY_META = RULE_REGISTRY['flaky-mask'];
+
+const FLAKY_WORDS: Record<FlakyMask['kind'], (m: FlakyMask) => string> = {
+  'timeout-raised': (m) => `raises a test timeout from ${m.from} to ${m.to}`,
+  'retry-added': (m) => (m.from ? `raises a test retry count from ${m.from} to ${m.to}` : `adds ${m.to} test retries`),
+  'fixed-sleep': () => 'adds a fixed sleep to a test',
+};
+
+/**
+ * One finding per change that masks a flaky test.
+ * @param testDiffs - Both sides of every test file the edit changes.
+ * @param configDiffs - Both sides of every config file the edit changes (runner configs among them).
+ * @param readAfter - Reads a file's text after the edit.
+ * @returns The findings, on the changed line.
+ */
+export function detectFlakyMasks(testDiffs: readonly FileDiff[], configDiffs: readonly FileDiff[], readAfter: (file: string) => string): Finding[] {
+  const judged = [...testDiffs.map((d) => [d, true] as const), ...configDiffs.map((d) => [d, false] as const)];
+  return judged.flatMap(([diff, isTest]) => findFlakyMasks(diff, readAfter(diff.file), isTest).map((m): Finding => ({
+    ruleId: 'flaky-mask',
+    severity: 'high',
+    message: `Flaky test masked: this edit ${FLAKY_WORDS[m.kind](m)} (\`${m.text.slice(0, 80)}\`), which hides the race instead of fixing it.`,
+    file: diff.file,
+    line: m.line,
+    symbol: `${m.kind}:${m.text}`,
+  })));
+}
+
+/** flaky-mask — edit-scoped: judges the timeout, retry or sleep line an edit changes. */
+const flakyMask: RuleDefinition<ShortcutNeeds> = {
+  id: 'flaky-mask',
+  judgesEdits: true,
+  analyzer: 'shortcuts',
+  needs: SHORTCUT_NEEDS,
+  severity: 'high',
+  message: FLAKY_META.message,
+  docs: FLAKY_META.docs,
+  thresholds: FLAKY_META.thresholds,
+  samples: FLAKY_META.samples,
+  analyze(ctx): Finding[] {
+    if (!ctx.testDiffs && !ctx.configDiffs) return [];
+    return detectFlakyMasks(ctx.testDiffs ?? [], ctx.configDiffs ?? [], (file) => {
+      try {
+        return readFileSync(file, 'utf8');
+      } catch {
+        return '';
+      }
+    });
+  },
+};
+
 /** The shortcut rules, in registry order. */
 export const shortcutRules: readonly (RuleDefinition<ShortcutNeeds> | RuleDefinition<typeof PACKAGE_NEEDS> | RuleDefinition<typeof TAMPERING_NEEDS> | RuleDefinition<typeof DEPRECATED_NEEDS> | RuleDefinition<typeof DROPPED_NEEDS> | RuleDefinition<typeof SPECIAL_NEEDS> | RuleDefinition<typeof CONDITIONAL_NEEDS> | RuleDefinition<typeof MOCKED_NEEDS>)[] = [
   silencedCheck,
@@ -812,6 +863,7 @@ export const shortcutRules: readonly (RuleDefinition<ShortcutNeeds> | RuleDefini
   alwaysTrueCheck,
   conditionalAssertion,
   mockedSubject,
+  flakyMask,
   {
     id: 'test-environment-branch',
     analyzer: 'shortcuts',

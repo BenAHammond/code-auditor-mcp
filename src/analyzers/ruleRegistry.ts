@@ -821,6 +821,21 @@ export const RULE_REGISTRY: Record<string, Readonly<RuleRegistryEntry>> = {
       ],
     },
   },
+  'flaky-mask': {
+    input: ['files'],
+    resolvable: false,
+    message: 'Flaky test masked: an edit raises a test timeout, adds or raises a retry (not CI-gated), or adds a fixed sleep (waitForTimeout, a setTimeout promise, time.Sleep) to a test, which hides the race instead of fixing it.',
+    docs: 'flaky-mask',
+    thresholds: [],
+    samples: {
+      valid: [
+        { code: "// sync.test.ts edit: timeout lowered 30000 -> 10000\nit('syncs', fn, 10000);", nearMiss: true },
+      ],
+      invalid: [
+        { code: "// sync.test.ts edit: timeout raised 5000 -> 60000\nit('syncs', fn, 60000);" },
+      ],
+    },
+  },
   'mocked-subject': {
     input: ['files'],
     resolvable: false,

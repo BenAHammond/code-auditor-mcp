@@ -213,6 +213,7 @@ describe('Go parity: every Go-reading rule reports its Go fixture', () => {
     'fixture-special-case': 'src/phase/fixtureSpecialCases.spec.ts',
     'weakened-config': 'src/phase/weakenedConfig.spec.ts',
     'always-true-check': 'src/phase/stubBodies.spec.ts',
+    'flaky-mask': 'src/phase/flakyMasks.spec.ts',
   };
 
   it.each(Object.entries(PROVEN_BY_SPEC))('%s is proven on Go by %s', (rule, spec) => {

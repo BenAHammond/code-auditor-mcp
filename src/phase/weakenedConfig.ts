@@ -15,7 +15,7 @@ import * as path from 'node:path';
 import type { DiffLine, FileDiff } from '../editLines.js';
 
 /** Which checker a config file configures. */
-export type ConfigKind = 'tsconfig' | 'eslint' | 'biome' | 'golangci' | 'coverage' | 'package';
+export type ConfigKind = 'tsconfig' | 'eslint' | 'biome' | 'golangci' | 'coverage' | 'package' | 'runner';
 
 /** One weakening in a config file's diff. */
 export interface ConfigWeakening {
@@ -43,6 +43,8 @@ export function configKind(file: string): ConfigKind | undefined {
   if (/^\.golangci\.(json|toml)$/.test(name)) return 'golangci';
   if (/^(vitest|vite|jest)\.config\.[cm]?[jt]s$|^vitest\.workspace\.[cm]?[jt]s$|^\.nycrc(\.json)?$|^\.c8rc(\.json)?$/.test(name)) return 'coverage';
   if (name === 'package.json') return 'package';
+  // A runner config read for its timeouts and retries (flaky-mask), not for a checker.
+  if (/^playwright\.config\.[cm]?[jt]s$|^\.mocharc(\.(json|js|cjs|ya?ml))?$/.test(name)) return 'runner';
   return undefined;
 }
 
