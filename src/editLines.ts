@@ -126,3 +126,84 @@ export function onAddedLine(lines: ReadonlyMap<string, AddedLines>, file: string
   if (added === undefined || line === undefined) return false;
   return added === 'whole' || added.has(line);
 }
+
+/** One line of a diff: its line number on its own side and its text. */
+export interface DiffLine {
+  line: number;
+  text: string;
+}
+
+/** A file's removed (old side) and added (new side) lines in an edit. */
+export interface FileDiff {
+  file: string;
+  removed: DiffLine[];
+  added: DiffLine[];
+}
+
+const HUNK_SIDES = /^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@/;
+
+/**
+ * Read both sides of a zero-context unified diff, with each line's text.
+ *
+ * @param diff - Output of `git diff -U0`.
+ * @param topLevel - The repository's top-level directory, which diff paths are relative to.
+ * @returns One entry per file the diff touches, keyed by absolute path (the
+ *   old path for a deleted file).
+ */
+export function parseDiffSides(diff: string, topLevel: string): Map<string, FileDiff> {
+  const byFile = new Map<string, FileDiff>();
+  let oldPath: string | undefined;
+  let current: FileDiff | undefined;
+  let oldLine = 0;
+  let newLine = 0;
+  const open = (rel: string): FileDiff => {
+    const file = path.resolve(topLevel, rel);
+    const entry = byFile.get(file) ?? { file, removed: [], added: [] };
+    byFile.set(file, entry);
+    return entry;
+  };
+  for (const line of diff.split('\n')) {
+    if (line.startsWith('--- ')) {
+      oldPath = line.slice(4) === '/dev/null' ? undefined : line.slice(4).replace(/^a\//, '');
+      continue;
+    }
+    if (line.startsWith('+++ ')) {
+      const target = line.slice(4);
+      const rel = target === '/dev/null' ? oldPath : target.replace(/^b\//, '');
+      current = rel ? open(rel) : undefined;
+      continue;
+    }
+    const hunk = HUNK_SIDES.exec(line);
+    if (hunk) {
+      oldLine = Number(hunk[1]);
+      newLine = Number(hunk[2]);
+      continue;
+    }
+    if (!current) continue;
+    if (line.startsWith('-')) current.removed.push({ line: oldLine++, text: line.slice(1) });
+    else if (line.startsWith('+')) current.added.push({ line: newLine++, text: line.slice(1) });
+  }
+  return byFile;
+}
+
+/**
+ * Both sides of every file an edit changes that `include` accepts, across the
+ * whole work tree, measured against `base`. A file the audit does not judge (a
+ * test excluded by config) is still part of the edit: a rule that reads it as
+ * evidence reports on files the audit does judge.
+ *
+ * @param projectRoot - Directory the audit runs in.
+ * @param include - Which absolute paths to keep.
+ * @param base - The commit the edit is measured from; `HEAD` when omitted.
+ * @returns The kept files' diffs; empty outside a git work tree.
+ */
+export function editedFileDiffs(projectRoot: string, include: (file: string) => boolean, base?: string): FileDiff[] {
+  const cwd = path.resolve(projectRoot);
+  try {
+    const topLevel = git(['rev-parse', '--show-toplevel'], cwd).trim();
+    const diff = git(['diff', '-U0', '--no-color', '--no-ext-diff', '--no-renames', '--end-of-options', base ?? 'HEAD', '--', '.'], cwd);
+    return [...parseDiffSides(diff, topLevel).values()].filter((d) => include(d.file));
+  } catch {
+    return [];
+  }
+}

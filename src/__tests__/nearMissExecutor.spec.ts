@@ -299,6 +299,10 @@ const SKIP_RULES: Record<string, string> = {
   // emits it, so a single snippet cannot exercise the guard here. The near-miss
   // (org_id predicate present → no fire) and the true-positive (no org_id → fire)
   // are exercised end-to-end in integration/fixture-data-access-rules.test.ts.
+  // shortcuts — weakened-test judges an edit's diff across two files (the changed
+  // code and its test); a single snippet has no diff. Both the firing and the
+  // test-only near-miss are exercised in src/phase/weakenedTests.spec.ts.
+  'weakened-test': 'shortcuts — needs an edit diff spanning a test and its code; firing and test-only near-miss exercised in src/phase/weakenedTests.spec.ts',
   'missing-org-filter': 'data-access — emitted by the Stage-4 reducer, not the per-file analyzer; near-miss guard exercised in integration/fixture-data-access-rules.test.ts',
   // schema JSON path — the samples are data *instances* (or bare schema
   // fragments) validated against a separate schema file; the analyzer pairs
@@ -391,6 +395,7 @@ const LIVENESS_POINTERS: Record<string, string> = {
   'dry/diverging-clone': 'spec70-dry-pair-seed-persist.spec.ts — seeds three declining-similarity runs under one fingerprint and asserts the cross-run pass fires',
 
   // ── data-access (1) ────────────────────────────────────────────────────────
+  'weakened-test': 'src/phase/weakenedTests.spec.ts — a removed assertion fires on the changed code; a test-only edit stays quiet',
   'missing-org-filter': 'integration/fixture-data-access-rules.test.ts — true positive fires (line 12), near-misses stay quiet',
 
   // ── schema JSON path (17) — data instances validated against a schema↔data

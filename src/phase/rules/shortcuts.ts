@@ -6,6 +6,10 @@
 import { declareNeeds } from '../languageCoverage.js';
 import type { RuleDefinition, Finding, SilencedCheckFact, TypeEscapeFact, LeftoverFact, StubBodyFact, TestEnvironmentFact, ShortCircuitFact } from '../types.js';
 import { RULE_REGISTRY } from '../../analyzers/ruleRegistry.js';
+import path from 'node:path';
+import { compileGlobList } from '../../utils/fileDiscovery.js';
+import type { AddedLines, FileDiff } from '../../editLines.js';
+import { findWeakenings, codeUnderTest } from '../weakenedTests.js';
 
 const META = RULE_REGISTRY['silenced-check'];
 const ESCAPE_META = RULE_REGISTRY['type-escape'];
@@ -17,6 +21,7 @@ const EMPTY_CATCH_META = RULE_REGISTRY['empty-catch'];
 const TEST_ENV_META = RULE_REGISTRY['test-environment-branch'];
 const UNREACHABLE_META = RULE_REGISTRY['unreachable-code'];
 const CONSTANT_META = RULE_REGISTRY['constant-condition'];
+const WEAKENED_META = RULE_REGISTRY['weakened-test'];
 
 const SHORTCUT_NEEDS = declareNeeds({
   typescript: { reads: ['silenced-checks', 'type-escapes', 'leftovers', 'stub-bodies', 'test-environment', 'short-circuits'] },
@@ -244,6 +249,61 @@ function shortCircuitRule(id: 'unreachable-code' | 'constant-condition', meta: t
   };
 }
 
+/** The first line an edit added to a file: 1 for a file new to git. */
+function firstAdded(lines: AddedLines): number | undefined {
+  return lines === 'whole' ? 1 : lines.size ? Math.min(...lines) : undefined;
+}
+
+const WEAKENING_WORDS = {
+  'assertion-removed': 'removes the assertion',
+  'matcher-loosened': 'loosens the assertion',
+  'catch-wrapped': 'wraps the test in a try whose catch asserts nothing:',
+} as const;
+
+/**
+ * One finding per weakening of a test, reported on the changed code under test.
+ * @param testDiffs - Both sides of every test file the edit changes.
+ * @param editLines - The lines the edit adds per audited file.
+ * @param isTest - Which files are tests.
+ * @param projectRoot - The project root, for naming the test file.
+ * @returns The findings; none when the edit changes no audited source.
+ */
+export function detectWeakenedTests(
+  testDiffs: readonly FileDiff[], editLines: ReadonlyMap<string, AddedLines>, isTest: (file: string) => boolean, projectRoot: string,
+): Finding[] {
+  const sources = [...editLines].filter(([file, lines]) => !isTest(file) && firstAdded(lines) !== undefined).map(([file]) => file);
+  return testDiffs.flatMap((diff) => {
+    const anchor = codeUnderTest(diff.file, sources);
+    const line = anchor ? firstAdded(editLines.get(anchor) ?? new Set()) : undefined;
+    if (!anchor || line === undefined) return [];
+    const test = path.relative(projectRoot, diff.file);
+    return findWeakenings(diff).map((w): Finding => ({
+      ruleId: 'weakened-test',
+      severity: 'high',
+      message: `Weakened test: the edit that changes this file ${WEAKENING_WORDS[w.kind]} \`${w.text}\` in ${test}:${w.testLine}, so the test no longer checks what it did.`,
+      file: anchor,
+      line,
+      symbol: `${test}:${w.kind}:${w.text}`,
+    }));
+  });
+}
+
+const weakenedTest: RuleDefinition<ShortcutNeeds> = {
+  id: 'weakened-test',
+  judgesEdits: true,
+  analyzer: 'shortcuts',
+  needs: SHORTCUT_NEEDS,
+  severity: 'high',
+  message: WEAKENED_META.message,
+  docs: WEAKENED_META.docs,
+  thresholds: WEAKENED_META.thresholds,
+  samples: WEAKENED_META.samples,
+  analyze(ctx): Finding[] {
+    if (!ctx.testDiffs || !ctx.editLines) return [];
+    return detectWeakenedTests(ctx.testDiffs, ctx.editLines, compileGlobList(ctx.testGlobs ?? [], ctx.projectRoot), ctx.projectRoot);
+  },
+};
+
 /** The shortcut rules, in registry order. */
 export const shortcutRules: readonly RuleDefinition<ShortcutNeeds>[] = [
   silencedCheck,
@@ -255,6 +315,7 @@ export const shortcutRules: readonly RuleDefinition<ShortcutNeeds>[] = [
   stubRule('empty-catch', EMPTY_CATCH_META, CATCH_NEEDS),
   shortCircuitRule('unreachable-code', UNREACHABLE_META),
   shortCircuitRule('constant-condition', CONSTANT_META),
+  weakenedTest,
   {
     id: 'test-environment-branch',
     analyzer: 'shortcuts',

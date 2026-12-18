@@ -40,6 +40,13 @@ Batched on `feat/language-parity`; the version is chosen when the batch is relea
   `abstract class` is a hook and is not reported. `empty-catch` (high, gating) reports a catch clause
   with no statement and no comment (ESLint `no-empty`); a comment in the block is its reason.
 
+- **A test weakened in the same edit as its code is reported.** `weakened-test` (high, gating,
+  edit-scoped) reads the edit's test-file diffs (files matching the coverage `testGlobs`, whether or
+  not the audit judges them) and reports removed assertions not replaced by others, a value matcher
+  loosened to `toBeDefined`/`toBeTruthy` on the same subject, and an added `try` whose catch asserts
+  nothing. The finding sits on the changed code under test and names the test line. A test-only
+  edit is not reported.
+
 - **An edit that short-circuits code is reported.** `unreachable-code` (an unconditional return,
   throw, break, continue, goto or panic with statements after it; ESLint no-unreachable, go vet
   unreachable) and `constant-condition` (a literal test, or one made constant by `|| true` /

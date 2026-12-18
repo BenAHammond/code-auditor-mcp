@@ -2455,6 +2455,12 @@ export type AnalysisContext<N extends Needs> = {
    *  writer, a table with no reader) cannot establish it here. Optional: the slice
    *  tests build whole-fixture contexts and leave it unset (= whole repository). */
   readonly scoped?: boolean;
+  /** The lines the audited edit adds per absolute file path; absent outside an edit. */
+  readonly editLines?: ReadonlyMap<string, import('../editLines.js').AddedLines>;
+  /** Both sides of every test file the audited edit changes; absent outside an edit. */
+  readonly testDiffs?: readonly import('../editLines.js').FileDiff[];
+  /** The coverage `testGlobs`: which files are tests. */
+  readonly testGlobs?: readonly string[];
   /** §15 — the diagnostic channel. A rule that cannot run (fail-open, missing
    *  dependency, unreadable project config) emits a coverage diagnostic here
    *  instead of silently suppressing its findings: silence is wrong, so a

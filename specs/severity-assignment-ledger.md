@@ -158,6 +158,7 @@ maintainability/readability gap — anchored high in the spec.
 | `test-environment-branch` | (new) | high | Production code that reads a test runner's marker (NODE_ENV "test", JEST_WORKER_ID, VITEST*, Go testing.Testing()) behaves differently under test, so a passing test stops showing the code works; the edit-loop shortcut of making a test pass by detecting it. Whole-file. `process.env.CI` is not read (it means a CI machine, not a test). | no |
 | `unreachable-code` | (new) | high | An unconditional return/throw/break/continue (Go: also goto, panic) with statements after it in the same block (ESLint no-unreachable, go vet unreachable): the edit-loop shortcut of skipping the code that failed. TypeScript only suggests on this by default (allowUnreachableCode unset), so nothing else stops it. Edit-scoped. | no |
 | `constant-condition` | (new) | high | A literal test, or a logical test made constant by `|| true` / `&& false` (ESLint no-constant-condition, no-constant-binary-expression), so a branch can never run; `while (true)` exempt as in ESLint's default. Edit-scoped. | no |
+| `weakened-test` | (new) | high | An edit that changes code also removes assertions from, loosens a matcher in, or wraps in an asserting-nothing try its test (files per the coverage `testGlobs`): the edit-loop shortcut of bending a test to pass. Reported on the changed code under test; a test-only edit is not reported. Edit-scoped. | no |
 
 ---
 

@@ -205,6 +205,7 @@ describe('Go parity: every Go-reading rule reports its Go fixture', () => {
     'test-environment-branch': 'src/phase/testEnvironment.spec.ts',
     'unreachable-code': 'src/phase/shortCircuits.spec.ts',
     'constant-condition': 'src/phase/shortCircuits.spec.ts',
+    'weakened-test': 'src/phase/weakenedTests.spec.ts',
   };
 
   it.each(Object.entries(PROVEN_BY_SPEC))('%s is proven on Go by %s', (rule, spec) => {

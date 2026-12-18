@@ -4,7 +4,7 @@
  */
 
 import { toolOwnedTables } from './languages/sql/toolTables.js';
-import { promises as fs } from 'fs';
+import { promises as fs, realpathSync } from 'fs';
 import path from 'path';
 import { execFileSync } from 'child_process';
 import { randomUUID } from 'node:crypto';
@@ -34,12 +34,12 @@ import {
   type CoverageDiagnostic,
   type ConventionMiningConfig,
 } from './types.js';
-import { discoverFiles, discoverFilesDetailed, getSourceExtensions } from './utils/fileDiscovery.js';
+import { discoverFiles, discoverFilesDetailed, getSourceExtensions, compileGlobList } from './utils/fileDiscovery.js';
 import { FileAccounting } from './services/fileAccounting.js';
 import { findLikelyBuildOutput } from './utils/likelyBuildOutput.js';
 import { partitionGenerated } from './utils/generatedFiles.js';
 import { loadConfig, resolveProjectConfig, type RejectedConfigEntry } from './config/configLoader.js';
-import { mergePathProfiles } from './config/defaults.js';
+import { mergePathProfiles, DEFAULT_TEST_GLOBS } from './config/defaults.js';
 import { resolvePathProfile } from './config/pathProfiles.js';
 import { checkThresholdRationales } from './config/thresholdRationales.js';
 import { readProjectLintThresholds, thresholdsToAnalyzerConfig } from './config/lintConfigReader.js';
@@ -79,7 +79,7 @@ import {
 import { runPhaseModel, type PhaseInfra } from './phase/phaseModel.js';
 import { resolveVendorSurfaces } from './analyzers/vendorSurfaces.js';
 import { enabledPhaseRules, resolvePhaseThresholds } from './phase/config.js';
-import { editLines } from './editLines.js';
+import { editLines, editedFileDiffs } from './editLines.js';
 import { deriveCoverage, presentFormatsOf } from './phase/coverage.js';
 import { MIGRATED_RULES, RULE_ANALYZER } from './phase/rules/registry.js';
 import type { Finding, FactKind, CodeBlockFact, FileImportsFact, ReachabilityFact, CandidateSite, UnprovenModule } from './phase/types.js';
@@ -1082,18 +1082,20 @@ async function runPhaseModelStage(inputs: {
     const phaseFiles = files.filter((f) => !resolveFileProfile(f).excludeFromAnalysis);
     const infraConfig = (pipelineAnalyzerConfig['_infra'] ?? {}) as Record<string, unknown>;
     const externalTables = phaseExternalTables(root, pipelineAnalyzerConfig['schema'], infraConfig);
+    const phaseTestGlobs = (pipelineAnalyzerConfig['cross-domain'] as { coverage?: { testGlobs?: string[] } } | undefined)?.coverage?.testGlobs ?? DEFAULT_TEST_GLOBS;
     const phaseResult = await runPhaseModel(phaseFiles, thresholds, {
       projectRoot: root,
       scoped: isScoped,
       corpusFiles: infraConfig.corpusFiles as string[] | undefined,
       // uncovered-risk reads the test files these match for reach (never reports them).
-      testGlobs: (pipelineAnalyzerConfig['cross-domain'] as { coverage?: { testGlobs?: string[] } } | undefined)?.coverage?.testGlobs,
+      testGlobs: phaseTestGlobs,
       importVirtualModules: infraConfig.importVirtualModules as string[] | undefined,
       tsconfigAliases: infraConfig.tsconfigAliases as PhaseInfra['tsconfigAliases'],
       packageEntryPoints: infraConfig.packageEntryPoints as string[] | undefined,
       indexHandle: pipelineIndexHandle,
       enabledRules: phaseEnabledRules,
       editLines: edit?.kind === 'known' ? edit.byFile : undefined,
+      testDiffs: edit?.kind === 'known' ? editedFileDiffs(root, compileGlobList(phaseTestGlobs, realRoot(root)), gitScopeRef(mergedOptions.scope)) : undefined,
       externalTables,
       workerCount: resolveWorkerCount(),
       sqlDialect: infraConfig.sqlDialect as Dialect | null | undefined,
@@ -1312,6 +1314,15 @@ async function buildReceiverDiagnostics(
  * @param root The project root used to open the code-index database handle.
  * @returns Resolves when the advisory write completes (never rejects).
  */
+/** A directory's real path (git names files by it), or the path itself. */
+function realRoot(dir: string): string {
+  try {
+    return realpathSync.native(dir);
+  } catch {
+    return dir;
+  }
+}
+
 export async function persistDryPairs(dryPairs: DryPairSeed[], root: string): Promise<void> {
   try {
     if (dryPairs.length > 0) {

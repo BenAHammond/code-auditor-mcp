@@ -191,6 +191,9 @@ export interface PhaseInfra {
   /** The lines the audited edit adds, per absolute file path: an edit-scoped
    *  rule's (`judgesEdits`) findings are kept only on these lines. */
   editLines?: ReadonlyMap<string, import('../editLines.js').AddedLines>;
+  /** Both sides of every test file the audited edit changes (matched by the
+   *  coverage `testGlobs`), read whether or not the audit judges the test. */
+  testDiffs?: readonly import('../editLines.js').FileDiff[];
   /** §16.8 fault injection — a hook invoked (and awaited) before each (kind,
    *  file) producer runs. If it throws, the run treats it as that producer
    *  throwing: the file is recorded `incomplete` for `kind` and the run
@@ -895,6 +898,9 @@ async function analyzeAll(
       thresholds: thresholdsByRule.get(rule.id) ?? {},
       projectRoot: infra.projectRoot,
       scoped: infra?.scoped === true,
+      editLines: infra?.editLines,
+      testDiffs: infra?.testDiffs,
+      testGlobs: infra?.testGlobs ?? DEFAULT_TEST_GLOBS,
       // §15 — a rule that cannot run pushes its coverage diagnostic onto the
       // run's single diagnostic channel; collected here and carried out on the
       // result rather than left to each rule's private return shape.

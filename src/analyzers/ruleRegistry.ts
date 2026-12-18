@@ -806,6 +806,21 @@ export const RULE_REGISTRY: Record<string, Readonly<RuleRegistryEntry>> = {
       ],
     },
   },
+  'weakened-test': {
+    input: ['files'],
+    resolvable: false,
+    message: 'Weakened test: an edit that changes code also removes or loosens an assertion in its test, so the test no longer checks what it did.',
+    docs: 'weakened-test',
+    thresholds: [],
+    samples: {
+      valid: [
+        { code: 'export const price = (n: number): number => n * 2;', nearMiss: true },
+      ],
+      invalid: [
+        { code: "// price.spec.ts after an edit that also changed price.ts; it read `expect(price(2)).toBe(4)`\nit('doubles', () => {\n  expect(price(2)).toBeDefined();\n});" },
+      ],
+    },
+  },
   'hardcoded-connection': {
     input: ['files'],
     resolvable: false,
