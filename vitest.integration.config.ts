@@ -14,7 +14,9 @@ export default defineConfig({
     // Same rationale as vitest.config.ts: these tests each run a real
     // runAudit() (WASM + tree-sitter + Go subprocess) and can exceed 5000ms
     // under parallel load, flaking the `verify:close` gate.
-    maxWorkers: 4,
+    // Tests hold their files and indexes in memory (test/hermetic); two workers keep
+    // peak RSS near ~1.3 GB on a 16 GB machine (heaviest file: ~650 MB alone).
+    maxWorkers: 2,
     minWorkers: 1,
     testTimeout: 30000,
   },

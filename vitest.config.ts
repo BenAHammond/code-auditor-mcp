@@ -19,7 +19,9 @@ export default defineConfig({
     // each run, all passing in isolation). Cap workers to reduce load contention
     // and raise the timeout so a legitimately slow test under load does not
     // trip — the default invocation is the one that must pass. (Spec 55 release.)
-    maxWorkers: 4,
+    // Tests hold their files and indexes in memory (test/hermetic); two workers keep
+    // peak RSS near ~1.3 GB on a 16 GB machine (heaviest file: ~650 MB alone).
+    maxWorkers: 2,
     minWorkers: 1,
     testTimeout: 15000,
   },
