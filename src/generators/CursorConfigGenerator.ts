@@ -9,56 +9,14 @@
  *   Hooks: advisory (afterFileEdit is fire-and-forget).
  */
 
-import { BaseConfigGenerator, ConfigOutput } from './BaseConfigGenerator.js';
-import { resolve } from 'path';
+import { SpecConfigGenerator, type ToolSpec } from './BaseConfigGenerator.js';
 
-/**
- * MCP config generator for Cursor.
- */
-export class CursorConfigGenerator extends BaseConfigGenerator {
-  /**
-   * Return the display name of the tool.
-   * @returns The tool display name.
-   */
-  getToolName(): string {
-    return 'Cursor';
-  }
-
-  /**
-   * Return the default config file path for the tool.
-   * @returns The default config file path.
-   */
-  getFilename(): string {
-    return '.cursor/mcp.json';
-  }
-
-  /**
-   * Generate the tool's MCP configuration.
-   * @returns The generated config output.
-   */
-  generateConfig(): ConfigOutput {
-    const config = {
-      mcpServers: {
-        'code-auditor': {
-          command: 'npx',
-          args: ['-y', 'code-auditor-mcp', '--stdio'],
-        },
-      },
-    };
-
-    return {
-      filename: this.getFilename(),
-      content: this.formatJson(config),
-      instructions: this.getInstructions(),
-    };
-  }
-
-  /**
-   * Return setup instructions for the tool.
-   * @returns The setup instructions.
-   */
-  getInstructions(): string {
-    return `
+/** Cursor's config file, setup instructions and auth requirement. */
+const CURSOR_TOOL: ToolSpec = {
+  toolName: 'Cursor',
+  filename: '.cursor/mcp.json',
+  requiresAuth: false,
+  instructions: `
 Cursor MCP Configuration Instructions:
 
 1. Place this file at .cursor/mcp.json in your project root
@@ -73,14 +31,13 @@ Note: Cursor skills are project-only. The afterFileEdit hook is advisory
 integration for interactive auditing.
 
 For blocking hooks, use Claude Code or Codex.
-`;
-  }
+`,
+};
 
-  /**
-   * Return whether the tool requires authentication.
-   * @returns True when the tool requires authentication.
-   */
-  requiresAuth(): boolean {
-    return false;
+/** MCP config generator for Cursor. */
+export class CursorConfigGenerator extends SpecConfigGenerator {
+  /** @param serverUrl - The MCP server URL the generated config should reference. */
+  constructor(serverUrl?: string) {
+    super(CURSOR_TOOL, serverUrl);
   }
 }

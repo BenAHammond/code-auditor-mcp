@@ -12,55 +12,14 @@
  *   Also confirmed via VS Code command "MCP: Open Workspace Folder MCP Configuration".
  */
 
-import { BaseConfigGenerator, ConfigOutput } from './BaseConfigGenerator.js';
+import { SpecConfigGenerator, type ToolSpec } from './BaseConfigGenerator.js';
 
-/**
- * MCP config generator for standalone VS Code.
- */
-export class VSCodeConfigGenerator extends BaseConfigGenerator {
-  /**
-   * Return the display name of the tool.
-   * @returns The tool display name.
-   */
-  getToolName(): string {
-    return 'VS Code MCP';
-  }
-
-  /**
-   * Return the default config file path for the tool.
-   * @returns The default config file path.
-   */
-  getFilename(): string {
-    return '.vscode/mcp.json';
-  }
-
-  /**
-   * Generate the tool's MCP configuration.
-   * @returns The generated config output.
-   */
-  generateConfig(): ConfigOutput {
-    const config = {
-      mcpServers: {
-        'code-auditor': {
-          command: 'npx',
-          args: ['-y', 'code-auditor-mcp', '--stdio'],
-        },
-      },
-    };
-
-    return {
-      filename: this.getFilename(),
-      content: this.formatJson(config),
-      instructions: this.getInstructions(),
-    };
-  }
-
-  /**
-   * Return setup instructions for the tool.
-   * @returns The setup instructions.
-   */
-  getInstructions(): string {
-    return `
+/** VS Code MCP's config file, setup instructions and auth requirement. */
+const VSCODE_TOOL: ToolSpec = {
+  toolName: 'VS Code MCP',
+  filename: '.vscode/mcp.json',
+  requiresAuth: false,
+  instructions: `
 VS Code MCP Configuration Instructions:
 
 1. Install the "MCP" extension for VS Code
@@ -73,14 +32,13 @@ Skill install (separate step):
 
 Note: VS Code/Copilot has no edit hooks. Use MCP tools interactively for
 auditing. For blocking hooks, use Claude Code or Codex.
-`;
-  }
+`,
+};
 
-  /**
-   * Return whether the tool requires authentication.
-   * @returns True when the tool requires authentication.
-   */
-  requiresAuth(): boolean {
-    return false;
+/** MCP config generator for VS Code MCP. */
+export class VSCodeConfigGenerator extends SpecConfigGenerator {
+  /** @param serverUrl - The MCP server URL the generated config should reference. */
+  constructor(serverUrl?: string) {
+    super(VSCODE_TOOL, serverUrl);
   }
 }

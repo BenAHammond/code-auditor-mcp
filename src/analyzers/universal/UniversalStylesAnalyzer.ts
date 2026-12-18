@@ -32,7 +32,14 @@ import {
   tokenScaleCategory,
   type DeclaredScale,
 } from './styleScale.js';
-import { rgbToLab, ciede2000 } from '../../phase/colorMath.js';
+import {
+  buildDeclarationBlocks, clusterDistinctColors, flagFileMechanismMixing, flagSimilarBlockPairs,
+  levenshteinDistance, matchBypassToken, normalizeForTokenMatch, parseNormalizedValueType,
+  type DeclarationBlock, type StyleDeclRow, type StyleViolationClassification,
+  type StylesViolationReporter as SharedStylesReporter,
+  isUncheckableClassName, nearMissClassFinding,
+} from '../../phase/rules/styles.js';
+import { rgbToLab, ciede2000, parseColorToRGB } from '../../phase/colorMath.js';
 import { DEFAULT_COLOR_DELTA_E } from '../../config/defaults.js';
 
 // ---------------------------------------------------------------------------
@@ -74,16 +81,6 @@ function nearestScaleValues(px: number, values: readonly number[]): [number, num
 // DB row shapes
 // ---------------------------------------------------------------------------
 
-interface StyleDeclRow {
-  property: string;
-  raw_value: string;
-  normalized_value: string | null;
-  mechanism: string;
-  file_path: string;
-  line: number;
-  context: string | null;
-  token_ref: string | null;
-}
 
 interface StyleTokenRow {
   name: string;
@@ -131,30 +128,8 @@ function declValueKey(d: StyleDeclRow): string {
 // `protected` because `private` is class-scoped.
 // ---------------------------------------------------------------------------
 
-/**
- * Bundled classification for a style violation — `severity`, `rule`, and an
- * optional `symbol` travel together so the reporter stays a 4-arg call rather
- * than a 6-arg one (Spec 34 param-count bundling).
- */
-interface StyleViolationClassification {
-  severity: 'critical' | 'severe' | 'high';
-  rule: string;
-  symbol?: string;
-  /** Spec 37 R1 — structured next action carried on gating findings. */
-  resolution?: Resolution;
-}
 
-/**
- * Shared signature for the violation reporter the structure detectors reuse.
- * The helper receives the analyzer's own `makeViolation` bound to the instance,
- * so it reports through the same path without duplicating the method.
- */
-type StylesViolationReporter = (
-  filePath: string,
-  line: number,
-  message: string,
-  classification: StyleViolationClassification,
-) => Violation;
+type StylesViolationReporter = SharedStylesReporter<Violation>;
 
 /**
  * Values so common that coincidental token-name matches are always noise.
@@ -164,15 +139,6 @@ const TRIVIAL_VALUES = new Set([
   '0', '0px', '0rem', '0em', '0%', 'none', 'transparent',
   'inherit', 'initial', 'unset', 'currentcolor', 'auto',
   '100%', '50%',
-]);
-
-/**
- * CSS-wide color keywords that name a *concept*, not a color. They must never
- * enter color clustering — `transparent` is not "near black", `currentColor`
- * is not a specific hue. (Spec 67 R4: `parseColorToRGB` returns null for these.)
- */
-const COLOR_KEYWORDS = new Set([
-  'transparent', 'currentcolor', 'inherit', 'initial', 'unset', 'none',
 ]);
 
 /**
@@ -212,60 +178,9 @@ abstract class UniversalStylesAnalyzerBase extends UniversalAnalyzer {
 
   /** Parse a CSS color string to [R, G, B] or null. */
   protected parseColorToRGB(raw: string): [number, number, number] | null {
-    try {
-      let v = raw.toLowerCase().trim();
-
-      // Keywords are not colors (Spec 67 R4): `transparent`, `currentColor`,
-      // `inherit`, `initial`, `unset`, `none` name a concept, not a hue. Return
-      // null so they never enter clustering (the old `transparent → [0,0,0]`
-      // mapping made a keyword the dominant color and flagged every real color
-      // against it).
-      if (COLOR_KEYWORDS.has(v)) return null;
-
-      // Hex
-      if (v.startsWith('#')) {
-        if (v.length === 4) {
-          // #rgb → #rrggbb
-          v = '#' + v[1] + v[1] + v[2] + v[2] + v[3] + v[3];
-        }
-        if (v.length === 7) {
-          return [
-            parseInt(v.slice(1, 3), 16),
-            parseInt(v.slice(3, 5), 16),
-            parseInt(v.slice(5, 7), 16),
-          ];
-        }
-        if (v.length === 9) {
-          return [
-            parseInt(v.slice(1, 3), 16),
-            parseInt(v.slice(3, 5), 16),
-            parseInt(v.slice(5, 7), 16),
-          ];
-        }
-      }
-
-      // rgb(r, g, b) or rgb(r g b)
-      const rgbMatch = v.match(/rgb\(\s*(\d+)\s*,?\s*(\d+)\s*,?\s*(\d+)\s*\)/);
-      if (rgbMatch) {
-        return [
-          parseInt(rgbMatch[1]),
-          parseInt(rgbMatch[2]),
-          parseInt(rgbMatch[3]),
-        ];
-      }
-
-      // Named colors — minimal set for common use
-      const named: Record<string, [number, number, number]> = {
-        'white': [255, 255, 255], 'black': [0, 0, 0],
-        'red': [255, 0, 0], 'blue': [0, 0, 255], 'green': [0, 128, 0],
-      };
-      if (named[v]) return named[v];
-
-      return null;
-    } catch {
-      return null;
-    }
+    return parseColorToRGB(raw);
   }
+
 }
 
 // ---------------------------------------------------------------------------
@@ -383,7 +298,7 @@ abstract class UniversalStylesAnalyzerDetectors extends UniversalStylesAnalyzerB
     const values = [...byRgb.values()];
 
     const distance = (a: [number, number, number], b: [number, number, number]) => ciede2000(rgbToLab(a), rgbToLab(b));
-    const clusters = clusterDistinctColors(values, cfg.colorDeltaE, distance);
+    const clusters = clusterDistinctColors(values, cfg.colorDeltaE, (a, b) => distance(a.rgb, b.rgb));
     const drift = clusters.filter((c) => c.length >= 2);
     if (drift.length === 0) return [];
 
@@ -498,21 +413,7 @@ function collectUndefinedClassCandidates(
     // Skip known classes from CSS declarations
     if (definedClasses.has(u.class_name)) continue;
 
-    // Skip PascalCase — likely a component
-    if (/^[A-Z]/.test(u.class_name)) continue;
-
-    // Skip function-like
-    if (u.class_name.includes('(')) continue;
-
-    // Skip numeric
-    if (/^\d/.test(u.class_name)) continue;
-
-    // Skip classes that start/end with [] — not valid CSS class names
-    if (u.class_name.startsWith('[') || u.class_name.startsWith(']')) continue;
-    if (u.class_name.endsWith('[') || u.class_name.endsWith(']')) continue;
-
-    // Skip extraction artifacts
-    if (/['`"${}?;!@#%^&*+=<>|\\,~]/.test(u.class_name)) continue;
+    if (isUncheckableClassName(u.class_name)) continue;
 
     usageEntries.push(u);
     candidates.push(u.class_name);
@@ -544,14 +445,6 @@ interface StylesResultSpec {
   name: string;
 }
 
-interface DeclarationBlock {
-  key: string;
-  filePath: string;
-  context: string;
-  line: number;
-  declCount: number;
-  valueSet: Set<string>;
-}
 
 /** One distinct color value within a property's declaration set. */
 interface ColorValue {
@@ -565,47 +458,6 @@ interface ColorValue {
   count: number;
 }
 
-/**
- * Single-linkage clustering of distinct color values (Spec 67 R2): an edge joins
- * two values iff they are perceptually near-identical (ΔE00 < `threshold`), and
- * connected components become clusters. Union-find over O(n²) pairwise
- * distances — n is the number of *distinct* values for one property, small in
- * practice. Unlike the old greedy centroid loop (first-item anchor), a chain of
- * pairwise-near values lands in one component rather than being mis-partitioned.
- */
-function clusterDistinctColors(
-  values: ColorValue[],
-  threshold: number,
-  distance: (a: [number, number, number], b: [number, number, number]) => number,
-): ColorValue[][] {
-  const n = values.length;
-  const parent = new Array<number>(n);
-  for (let i = 0; i < n; i++) parent[i] = i;
-  const find = (i: number): number => {
-    while (parent[i] !== i) {
-      parent[i] = parent[parent[i]];
-      i = parent[i];
-    }
-    return i;
-  };
-  for (let i = 0; i < n; i++) {
-    for (let j = i + 1; j < n; j++) {
-      if (distance(values[i].rgb, values[j].rgb) < threshold) {
-        const ri = find(i);
-        const rj = find(j);
-        if (ri !== rj) parent[ri] = rj;
-      }
-    }
-  }
-  const clusters = new Map<number, ColorValue[]>();
-  for (let i = 0; i < n; i++) {
-    const root = find(i);
-    const list = clusters.get(root) ?? [];
-    list.push(values[i]);
-    clusters.set(root, list);
-  }
-  return [...clusters.values()];
-}
 
 /**
  * One finding per non-canonical distinct value in a drift cluster (Spec 67 R3).
@@ -707,27 +559,6 @@ function createDefinedClassLookup(indexHandle: IndexHandle): DefinedClassLookup 
   };
 }
 
-/**
- * Levenshtein edit distance between two class names, capping the DP width so a
- * large stylesheet catalog stays cheap. Returns Infinity when the length gap
- * alone exceeds the match ceiling (mirrors schema/codeAnalysis.ts).
- */
-function levenshteinDistance(a: string, b: string, maxDist: number): number {
-  if (Math.abs(a.length - b.length) > maxDist) return Infinity;
-  const m = a.length;
-  const n = b.length;
-  const dp: number[][] = Array.from({ length: m + 1 }, () => Array(n + 1).fill(0));
-  for (let i = 0; i <= m; i++) dp[i][0] = i;
-  for (let j = 0; j <= n; j++) dp[0][j] = j;
-  for (let i = 1; i <= m; i++) {
-    for (let j = 1; j <= n; j++) {
-      dp[i][j] = a[i - 1] === b[j - 1]
-        ? dp[i - 1][j - 1]
-        : 1 + Math.min(dp[i - 1][j - 1], dp[i - 1][j], dp[i][j - 1]);
-    }
-  }
-  return dp[m][n];
-}
 
 /**
  * Build a suggestion lookup that finds the nearest defined class within edit
@@ -839,25 +670,7 @@ function flagUnresolvedClasses(
         // A near-miss of a defined class is a typo, not a coverage gap: the
         // class is one edit from something real, so "not found" upgrades to a
         // defect with a rename resolution.
-        violations.push(report(
-          u.file_path,
-          u.line,
-          `Class "${u.class_name}" was not found in any read stylesheet or ` +
-          `utility set — did you mean "${nearest.name}"` +
-          `${nearest.filePath ? ` (defined in ${nearest.filePath})` : ''}?`,
-          {
-            severity: 'severe',
-            rule: 'styles/undefined-class',
-            symbol: u.class_name,
-            resolution: {
-              action: 'use-defined-class',
-              summary: `Rename "${u.class_name}" to the defined class "${nearest.name}"${nearest.filePath ? ` (defined in ${nearest.filePath})` : ''}.`,
-              symbols: [nearest.name],
-              files: [u.file_path, nearest.filePath],
-              lines: [u.line],
-            },
-          },
-        ));
+        violations.push(nearMissClassFinding(report, { filePath: u.file_path, line: u.line, className: u.class_name }, nearest));
         continue;
       }
 
@@ -882,49 +695,7 @@ function flagUnresolvedClasses(
   });
 }
 
-function normalizeForTokenMatch(raw: string): string {
-  let v = raw.toLowerCase().trim();
-  v = v.replace(/,\s+/g, ',');
-  if (/^#[0-9a-f]{3}$/.test(v)) {
-    v = '#' + v[1] + v[1] + v[2] + v[2] + v[3] + v[3];
-  }
-  return v;
-}
 
-function parseNormalizedValueType(normalizedValue: string | null): string | null {
-  if (!normalizedValue) return null;
-  try {
-    const nv = JSON.parse(normalizedValue) as NormalizedValue;
-    return nv.type;
-  } catch {
-    return null;
-  }
-}
-
-function matchBypassToken(
-  d: StyleDeclRow,
-  tokenValueMap: Map<string, { name: string; valueType: string | null }>,
-  categoricalExclusions: Set<string>,
-  scaleProps: Set<string>,
-): { name: string; valueType: string | null } | null {
-  if (d.token_ref) return null;
-  if (d.property.startsWith('--') || d.property.startsWith('$')) return null;
-  if (categoricalExclusions.has(d.property)) return null;
-  if (scaleProps.has(d.property)) return null;
-
-  const normalized = normalizeForTokenMatch(d.raw_value);
-  if (TRIVIAL_VALUES.has(normalized)) return null;
-
-  const tokenInfo = tokenValueMap.get(normalized);
-  if (!tokenInfo) return null;
-
-  if (tokenInfo.valueType !== null) {
-    const declType = parseNormalizedValueType(d.normalized_value);
-    if (declType !== null && declType !== tokenInfo.valueType) return null;
-  }
-
-  return tokenInfo;
-}
 
 function flagPropertyValueFragmentation(
   declarations: StyleDeclRow[],
@@ -964,192 +735,6 @@ function flagPropertyValueFragmentation(
   return violations;
 }
 
-function flagFileMechanismMixing(
-  declarations: StyleDeclRow[],
-  minMechanisms: number,
-  report: StylesViolationReporter,
-): Violation[] {
-  const violations: Violation[] = [];
-  const fileMechs = new Map<string, Set<string>>();
-  for (const d of declarations) {
-    const mechs = fileMechs.get(d.file_path) || new Set();
-    mechs.add(d.mechanism);
-    fileMechs.set(d.file_path, mechs);
-  }
-
-  for (const [file, mechs] of fileMechs) {
-    if (mechs.size < minMechanisms) continue;
-    violations.push(report(
-      file,
-      1,
-      `Mechanism mixing: ${file} uses ${mechs.size} different style ` +
-      `mechanisms (${[...mechs].sort().join(', ')}). ` +
-      `Consolidate to fewer mechanisms for maintainability.`,
-      { severity: 'high', rule: 'styles/mechanism-mixing' },
-    ));
-  }
-
-  return violations;
-}
-
-function buildDeclarationBlocks(
-  declarations: StyleDeclRow[],
-  minDeclarations: number,
-): DeclarationBlock[] {
-  const blocks = new Map<string, StyleDeclRow[]>();
-  for (const d of declarations) {
-    if (!d.context) continue;
-    const key = `${d.file_path}::${d.context}`;
-    const list = blocks.get(key) || [];
-    list.push(d);
-    blocks.set(key, list);
-  }
-
-  return [...blocks.entries()]
-    .map(([key, decls]) => {
-      const valueSet = new Set(decls.map(d => `${d.property}:${d.normalized_value ?? d.raw_value}`));
-      return {
-        key,
-        filePath: decls[0].file_path,
-        context: decls[0].context!,
-        line: decls[0].line,
-        declCount: decls.length,
-        valueSet,
-      };
-    })
-    .filter(b => b.declCount >= minDeclarations);
-}
-
-/** A declaration block ordered rarest-first, ready for prefix indexing. */
-type OrderedBlock = DeclarationBlock & { values: string[]; size: number };
-
-/** Prefix length for the Xiao et al. set-similarity join (see flagSimilarBlockPairs). */
-const prefixLen = (threshold: number, s: number) => s - Math.ceil(threshold * s) + 1;
-
-function flagSimilarBlockPairs(
-  blockEntries: DeclarationBlock[],
-  threshold: number,
-  report: StylesViolationReporter,
-): Violation[] {
-  const n = blockEntries.length;
-  if (n < 2) return [];
-
-  // Count filter (Xiao et al. "Efficient Exact Set-Similarity Joins"): with a
-  // size filter (Jaccard >= t implies min/max >= t) and a rarest-first global
-  // value ordering, two sets with Jaccard >= t must overlap on their prefixes of
-  // length |S| - ceil(t·|S|) + 1. Indexing only those prefixes turns the O(b²)
-  // all-pairs Jaccard scan into a candidate generation step over rare values —
-  // high-fan-out values (e.g. a shared `display:block`) sort into the suffix and
-  // never generate a pair. Verified on the 16k-row corpus: 705k pairs -> ~2.6k
-  // candidates with zero false negatives.
-
-  // 1. Global value frequency drives the rarest-first ordering.
-  const freq = new Map<string, number>();
-  for (const b of blockEntries) {
-    for (const v of b.valueSet) freq.set(v, (freq.get(v) ?? 0) + 1);
-  }
-
-  // 2. Order each block's values rarest-first (tie-broken for determinism).
-  const ordered: OrderedBlock[] = blockEntries.map((b) => ({
-    ...b,
-    values: [...b.valueSet].sort(
-      (x, y) => (freq.get(x)! - freq.get(y)!) || (x < y ? -1 : 1),
-    ),
-    size: b.valueSet.size,
-  }));
-
-  // 3–5. Inverted prefix index → candidate generation → exact Jaccard verify.
-  const inverted = buildInvertedIndex(ordered, threshold);
-  const candidates = generateCandidates(ordered, inverted, threshold, n);
-  return verifyCandidates(ordered, candidates, threshold, report);
-}
-
-/** Phase 3: inverted index over prefix elements only. */
-function buildInvertedIndex(ordered: OrderedBlock[], threshold: number): Map<string, number[]> {
-  const inverted = new Map<string, number[]>();
-  ordered.forEach((b, i) => {
-    const p = Math.max(1, Math.min(prefixLen(threshold, b.size), b.size));
-    for (let k = 0; k < p; k++) {
-      const v = b.values[k];
-      const list = inverted.get(v);
-      if (list) list.push(i);
-      else inverted.set(v, [i]);
-    }
-  });
-  return inverted;
-}
-
-/** Phase 4: candidate generation + size filter. */
-function generateCandidates(
-  ordered: OrderedBlock[],
-  inverted: Map<string, number[]>,
-  threshold: number,
-  n: number,
-): Set<number> {
-  // The epsilon guards against a FP rounding edge dropping a borderline pair
-  // (a false positive is harmless — it is re-verified by the exact Jaccard
-  // below — a false negative is not).
-  const E = 1e-6;
-  const candidates = new Set<number>();
-  for (const [, idxs] of inverted) {
-    for (let a = 0; a < idxs.length; a++) {
-      for (let b = a + 1; b < idxs.length; b++) {
-        const i = idxs[a];
-        const j = idxs[b];
-        const si = ordered[i].size;
-        const sj = ordered[j].size;
-        if (Math.min(si, sj) < threshold * Math.max(si, sj) - E) continue;
-        candidates.add(i < j ? i * n + j : j * n + i);
-      }
-    }
-  }
-  return candidates;
-}
-
-/**
- * Phase 5: verify the exact Jaccard for each candidate and report, in the same
- * (i, j) ascending order as the naive all-pairs loop so the output is
- * byte-identical.
- */
-function verifyCandidates(
-  ordered: OrderedBlock[],
-  candidates: Set<number>,
-  threshold: number,
-  report: StylesViolationReporter,
-): Violation[] {
-  const n = ordered.length;
-  const violations: Violation[] = [];
-  const reported = new Set<string>();
-  const sortedCandidates = [...candidates].sort((x, y) => x - y);
-  for (const enc of sortedCandidates) {
-    const i = Math.floor(enc / n);
-    const j = enc % n;
-    const a = ordered[i];
-    const b = ordered[j];
-    if (a.key === b.key) continue;
-
-    const pairKey = [a.key, b.key].sort().join('::');
-    if (reported.has(pairKey)) continue;
-    reported.add(pairKey);
-
-    const intersection = new Set([...a.valueSet].filter(x => b.valueSet.has(x)));
-    const union = new Set([...a.valueSet, ...b.valueSet]);
-    const similarity = intersection.size / union.size;
-
-    if (similarity >= threshold) {
-      violations.push(report(
-        a.filePath,
-        a.line,
-        `Declaration-set similarity: "${a.context}" and "${b.context}" ` +
-        `in ${b.filePath} share ${intersection.size} of ${union.size} ` +
-        `declarations (${(similarity * 100).toFixed(0)}%). ` +
-        `Consider consolidating these rules or extracting a shared mixin.`,
-        { severity: 'high', rule: 'styles/declaration-set-similarity', symbol: `${a.context} & ${b.context}` },
-      ));
-    }
-  }
-  return violations;
-}
 
 function buildTokenValueMap(
   tokens: StyleTokenRow[],

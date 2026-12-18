@@ -341,11 +341,17 @@ function propagateSinkFlow(
   return sinkTemplates;
 }
 
-/** The templates whose value reaches an HTML sink, per file. */
-function computeHtmlSinkTemplates(ast: AST, sourceCode: string): Set<ASTNode> {
+/**
+ * The templates whose value reaches an HTML sink in one file.
+ * @param ast - The file's parsed AST.
+ * @param sourceCode - The file's source text.
+ * @returns The sink-reaching templates, and whether the file has any HTML sink
+ *   (the rule's input is present even when nothing unescaped reaches it).
+ */
+export function htmlSinkFlow(ast: AST, sourceCode: string): { templates: Set<ASTNode>; sawSink: boolean } {
   const { bindings, returnsByName } = collectLocalFlow(ast, sourceCode);
   const sinkRoots = collectSinkRoots(ast, sourceCode);
-  return propagateSinkFlow(sinkRoots, bindings, returnsByName, sourceCode);
+  return { templates: propagateSinkFlow(sinkRoots, bindings, returnsByName, sourceCode), sawSink: sinkRoots.length > 0 };
 }
 
 /** The `command-injection` candidate for a shell call whose command is unsafe. */
@@ -436,11 +442,16 @@ function interpolationCandidate(sub: ASTNode, sourceCode: string, filePath: stri
   };
 }
 
-/** The `unescaped-html` candidates for one sink-reaching template, honoring the
- *  script/style context so a substitution inside `<script>`/`<style>` is not
- *  misread as an HTML interpolation. */
-function unescapedHtmlCandidates(template: ASTNode, sourceCode: string, filePath: string): SecurityCandidate[] {
-  const out: SecurityCandidate[] = [];
+/**
+ * A sink-reaching template's substitutions outside `<script>`/`<style>`: a
+ * substitution there (JSON serialization, CSS variables) is not an HTML
+ * interpolation.
+ * @param template - A `template_string` node.
+ * @param sourceCode - The file's source text.
+ * @returns The substitutions in HTML context, in order.
+ */
+export function htmlSubstitutions(template: ASTNode, sourceCode: string): ASTNode[] {
+  const out: ASTNode[] = [];
   let scriptDepth = 0;
   let styleDepth = 0;
   for (const child of template.children ?? []) {
@@ -452,10 +463,8 @@ function unescapedHtmlCandidates(template: ASTNode, sourceCode: string, filePath
       const closeStyle = (text.match(/<\/style\s*>/gi) ?? []).length;
       scriptDepth = Math.max(0, scriptDepth + openScript - closeScript);
       styleDepth = Math.max(0, styleDepth + openStyle - closeStyle);
-    } else if (child.type === 'template_substitution') {
-      if (scriptDepth > 0 || styleDepth > 0) continue;
-      const c = interpolationCandidate(child, sourceCode, filePath);
-      if (c) out.push(c);
+    } else if (child.type === 'template_substitution' && scriptDepth === 0 && styleDepth === 0) {
+      out.push(child);
     }
   }
   return out;
@@ -481,10 +490,12 @@ export function extractSecurityCandidates(file: AstFile): SecurityCandidate[] {
     if (req) out.push(req);
   });
 
-  const sinkTemplates = computeHtmlSinkTemplates(file.ast, sourceCode);
+  const { templates } = htmlSinkFlow(file.ast, sourceCode);
   walkAST(file.ast.root, (node) => {
-    if (node.type === 'template_string' && sinkTemplates.has(node)) {
-      out.push(...unescapedHtmlCandidates(node, sourceCode, filePath));
+    if (node.type !== 'template_string' || !templates.has(node)) return;
+    for (const sub of htmlSubstitutions(node, sourceCode)) {
+      const c = interpolationCandidate(sub, sourceCode, filePath);
+      if (c) out.push(c);
     }
   });
 

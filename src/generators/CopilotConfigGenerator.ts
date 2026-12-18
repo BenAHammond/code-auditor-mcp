@@ -13,55 +13,14 @@
  *   Both workspace (.vscode/mcp.json) and user profile mcp.json are supported.
  */
 
-import { BaseConfigGenerator, ConfigOutput } from './BaseConfigGenerator.js';
+import { SpecConfigGenerator, type ToolSpec } from './BaseConfigGenerator.js';
 
-/**
- * MCP config generator for GitHub Copilot in VS Code.
- */
-export class CopilotConfigGenerator extends BaseConfigGenerator {
-  /**
-   * Return the display name of the tool.
-   * @returns The tool display name.
-   */
-  getToolName(): string {
-    return 'GitHub Copilot / VS Code';
-  }
-
-  /**
-   * Return the default config file path for the tool.
-   * @returns The default config file path.
-   */
-  getFilename(): string {
-    return '.vscode/mcp.json';
-  }
-
-  /**
-   * Generate the tool's MCP configuration.
-   * @returns The generated config output.
-   */
-  generateConfig(): ConfigOutput {
-    const config = {
-      mcpServers: {
-        'code-auditor': {
-          command: 'npx',
-          args: ['-y', 'code-auditor-mcp', '--stdio'],
-        },
-      },
-    };
-
-    return {
-      filename: this.getFilename(),
-      content: this.formatJson(config),
-      instructions: this.getInstructions(),
-    };
-  }
-
-  /**
-   * Return setup instructions for the tool.
-   * @returns The setup instructions.
-   */
-  getInstructions(): string {
-    return `
+/** GitHub Copilot / VS Code's config file, setup instructions and auth requirement. */
+const COPILOT_TOOL: ToolSpec = {
+  toolName: 'GitHub Copilot / VS Code',
+  filename: '.vscode/mcp.json',
+  requiresAuth: false,
+  instructions: `
 GitHub Copilot / VS Code MCP Configuration Instructions:
 
 1. Place this file at .vscode/mcp.json in your project root (or merge into existing)
@@ -73,14 +32,13 @@ Skill install (separate step):
 
 Note: Copilot/VS Code has no edit hooks. Use MCP tools interactively for
 auditing. For blocking hooks, use Claude Code or Codex.
-`;
-  }
+`,
+};
 
-  /**
-   * Return whether the tool requires authentication.
-   * @returns True when the tool requires authentication.
-   */
-  requiresAuth(): boolean {
-    return false;
+/** MCP config generator for GitHub Copilot / VS Code. */
+export class CopilotConfigGenerator extends SpecConfigGenerator {
+  /** @param serverUrl - The MCP server URL the generated config should reference. */
+  constructor(serverUrl?: string) {
+    super(COPILOT_TOOL, serverUrl);
   }
 }

@@ -33,9 +33,11 @@ import {
   deriveMemberPath,
   deriveThisMemberPath,
   type Binding,
+  getCallExpressionCallee,
 } from './receiverRoot.js';
 import { identifyHandle } from './handleIdentification.js';
 import { stripSqlQuotes } from './sqlLiteral.js';
+export { getCallExpressionCallee } from './receiverRoot.js';
 import { DEFAULT_VALIDATOR_PACKAGES } from '../config/defaults.js';
 import type {
   TsExpressionDescriptor,
@@ -1011,41 +1013,6 @@ export function getMemberExpressionReceiver(
       return resolveReceiverText(firstChild, adapter, sourceCode, null);
     }
     break;
-  }
-  return null;
-}
-
-/**
- * Get the callee of a call expression (everything before arguments).
- *
- * Handles the two tree-sitter shapes the data-access analyzer and wrapper FP
- * guards must agree on: a bare `identifier`, a `member_expression`/`selector`,
- * and — for `await fn<T>(...)` — an `await_expression` wrapping the callee plus
- * a `type_arguments` child (skipped, not mistaken for the callee).
- * @param node The call-expression node whose callee to extract.
- * @param adapter The language adapter for child traversal.
- * @returns The callee node, or null when none is found.
- */
-export function getCallExpressionCallee(
-  node: ASTNode,
-  adapter: LanguageAdapter,
-): ASTNode | null {
-  for (const child of adapter.getChildren(node)) {
-    if (child.type === 'arguments') break;
-    // await_expression wraps the actual callee — recurse into it
-    if (child.type === 'await_expression') {
-      const inner = getCallExpressionCallee(child, adapter);
-      if (inner) return inner;
-      continue;
-    }
-    if (
-      child.type === 'identifier' ||
-      child.type === 'member_expression' ||
-      child.type === 'selector_expression' ||
-      child.type === 'call_expression'
-    ) {
-      return child;
-    }
   }
   return null;
 }
@@ -2863,4 +2830,31 @@ export function extractTsWithinFileProvenance(
   }
 
   return { seeds, bindings, localFunctions, propagationRules, wrapperFunctions, wrapperClasses, returningFunctions, interfaceFields };
+}
+
+/**
+ * Build the TypeScript binding environment `identifyHandle` reads for declaration
+ * resolution, keyed to the file's own imports/declarations plus the within-file
+ * provenance set.
+ * @param ast - The parsed file.
+ * @param adapter - Its language adapter.
+ * @param sourceCode - The file source.
+ * @param provenanceContext - The file's provenance context.
+ * @returns The environment, or undefined for Go, which resolves cross-file and
+ *          has no `RootResolutionEnv`.
+ */
+export function buildHandleEnv(
+  ast: AST,
+  adapter: LanguageAdapter,
+  sourceCode: string,
+  provenanceContext: ProvenanceContext,
+): RootResolutionEnv | undefined {
+  if (adapter.name === 'go') return undefined;
+  return {
+    provenance: provenanceContext.dbProvenanced,
+    bindings: buildBindingEnv(ast, adapter, sourceCode),
+    interfaceFields: extractInterfaceFields(ast, adapter, sourceCode),
+    adapter,
+    sourceCode,
+  };
 }

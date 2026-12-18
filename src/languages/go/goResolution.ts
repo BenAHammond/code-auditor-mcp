@@ -34,6 +34,7 @@
 
 import type { AST, LanguageAdapter, ASTNode } from '../types.js';
 import { getRawNode } from '../tree-sitter/rawNode.js';
+import { describeUnprovenBinding, GO_FIELD_WORDING } from '../unprovenBinding.js';
 import type { ProvenanceEvidence } from '../../analyzers/provenance.js';
 import databasePackages from './database-packages.json' with { type: 'json' };
 import databaseApi from './database-api.json' with { type: 'json' };
@@ -1147,25 +1148,7 @@ export function describeGoUnprovenCause(root: string, env: GoResolutionEnv): str
     return `resolves to \`${pkg}\` — an unrecognized package (not in the database-packages manifest)`;
   }
 
-  switch (binding.kind) {
-    case 'import':
-      return `imports from '${binding.source ?? '?'}' — an unrecognized package (not in the database-packages manifest)`;
-    case 'parameter':
-      return binding.typeText ? `parameter type \`${binding.typeText}\` is indeterminate` : 'is an un-annotated parameter';
-    case 'variable':
-      if (binding.typeText) return `declared type \`${binding.typeText}\` is indeterminate`;
-      return binding.value ? 'is an un-annotated factory return' : 'is an un-annotated declaration';
-    case 'field':
-      if (binding.typeText) return `field type \`${binding.typeText}\` is indeterminate`;
-      return binding.value ? 'is an un-annotated field initializer' : 'is an un-annotated struct field';
-    case 'function':
-    case 'method':
-      return 'is a function reference without a DB return type';
-    case 'type':
-      return 'is a local type name';
-    default:
-      return 'is indeterminate';
-  }
+  return describeUnprovenBinding(binding, GO_FIELD_WORDING);
 }
 
 // ── Within-file provenance ───────────────────────────────────────────────────

@@ -307,9 +307,12 @@ function extractComponentContext(node: ASTNode, sourceText: string): string {
 }
 
 /**
- * Check if component is exported
+ * Check if component is exported: an export modifier on the node, or an
+ * enclosing export statement.
+ * @param node - The component's declaration node.
+ * @returns True when the component is exported.
  */
-function isComponentExported(node: ASTNode): boolean {
+export function isComponentExported(node: ASTNode): boolean {
   // Check for export modifier on the node itself
   if (isExported(node)) {
     return true;
@@ -328,9 +331,12 @@ function isComponentExported(node: ASTNode): boolean {
 }
 
 /**
- * Extract JSX elements used within a component
+ * Extract JSX elements used within a component.
+ * @param node - The component's node.
+ * @param content - The file's source text.
+ * @returns The distinct tag names (identifiers and member expressions) it renders.
  */
-function extractJSXElements(node: ASTNode, content: string): string[] {
+export function extractJSXElements(node: ASTNode, content: string): string[] {
   const elements = new Set<string>();
 
   walkAST(node, (child) => {

@@ -43,6 +43,7 @@ import {
 } from './utils/dependencyExtractor.js';
 import { readFile } from 'fs/promises';
 import path from 'path';
+import { extractJSXElements, isComponentExported } from './componentScanner.js';
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -543,61 +544,6 @@ function scanFileLevelUnusedImports(
       }
     });
   }
-}
-
-// ---------------------------------------------------------------------------
-// Helper functions for React component extraction
-// ---------------------------------------------------------------------------
-
-function extractJSXElements(node: ASTNode, content: string): string[] {
-  const elements = new Set<string>();
-
-  walkAST(node, (child) => {
-    if (child.type === 'jsx_element') {
-      const openTag = findChildOfType(child, 'jsx_opening_element');
-      if (openTag) {
-        const tagNameNode = openTag.children?.find(c =>
-          c.type === 'identifier' || c.type === 'member_expression');
-        if (tagNameNode) {
-          if (tagNameNode.type === 'identifier') {
-            elements.add(getNodeText(tagNameNode, content));
-          } else if (tagNameNode.type === 'member_expression') {
-            elements.add(getNodeText(tagNameNode, content));
-          }
-        }
-      }
-    } else if (child.type === 'jsx_self_closing_element') {
-      const tagNameNode = child.children?.find(c =>
-        c.type === 'identifier' || c.type === 'member_expression');
-      if (tagNameNode) {
-        if (tagNameNode.type === 'identifier') {
-          elements.add(getNodeText(tagNameNode, content));
-        } else if (tagNameNode.type === 'member_expression') {
-          elements.add(getNodeText(tagNameNode, content));
-        }
-      }
-    }
-  });
-
-  return Array.from(elements);
-}
-
-function isComponentExported(node: ASTNode): boolean {
-  // Check for export modifier on the node itself
-  if (isExported(node)) {
-    return true;
-  }
-
-  // Check if parent is an export statement
-  let parent = node.parent;
-  while (parent) {
-    if (parent.type === 'export_statement') {
-      return true;
-    }
-    parent = parent.parent;
-  }
-
-  return false;
 }
 
 /** The `context` text every scanned function carries. */

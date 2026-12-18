@@ -45,6 +45,33 @@ beforeAll(async () => {
   analyzer = new UniversalDRYAnalyzer();
 }, 30_000);
 
+/**
+ * A six-line loop over `coll` that copies three fields of each `item` into `sink`.
+ * @param item - The loop variable.
+ * @param coll - The collection.
+ * @param sink - The function the fields are passed to.
+ * @returns The loop's source lines.
+ */
+function rowLoop(item: string, coll: string, sink: string): string[] {
+  return [
+    `  for (const ${item} of ${coll}) {`,
+    `    const id = ${item}.id;`,
+    `    const name = ${item}.name;`,
+    `    const value = ${item}.value;`,
+    `    ${sink}({ id, name, value });`,
+    '  }',
+  ];
+}
+
+/**
+ * The loops wrapped in one `process(rows)` function, starting on line 1.
+ * @param loops - Each loop's source lines.
+ * @returns The function's source lines.
+ */
+function processRows(...loops: string[][]): string[] {
+  return ['function process(rows) {', ...loops.flat(), '}'];
+}
+
 /** The identity tuple a parity test pins — file, line, column, rule, severity. */
 function key(f: { file: string; line?: number; column?: number; rule: string; severity: string }): string {
   return `${f.file}:${f.line ?? 0}:${f.column ?? 0}:${f.rule}:${f.severity}`;
@@ -74,20 +101,7 @@ async function parity(source: string, config: Record<string, unknown>) {
 describe('Spec 68 code-block DRY parity (new analyze(ctx) === old UniversalDRYAnalyzer)', () => {
   it('two identical for-loops fire dry/duplicate once, anchored at the later block', async () => {
     const source = [
-      'function process(rows) {',
-      '  for (const row of rows) {',
-      '    const id = row.id;',
-      '    const name = row.name;',
-      '    const value = row.value;',
-      '    push({ id, name, value });',
-      '  }',
-      '  for (const row of rows) {',
-      '    const id = row.id;',
-      '    const name = row.name;',
-      '    const value = row.value;',
-      '    push({ id, name, value });',
-      '  }',
-      '}',
+      ...processRows(rowLoop('row', 'rows', 'push'), rowLoop('row', 'rows', 'push')),
     ].join('\n');
     const { old, nu, fresh } = await parity(source, {
       minLineThreshold: 5,
@@ -106,20 +120,7 @@ describe('Spec 68 code-block DRY parity (new analyze(ctx) === old UniversalDRYAn
 
   it('structurally-identical for-loops with different identifiers fire dry/structural-similarity', async () => {
     const source = [
-      'function process(rows) {',
-      '  for (const row of rows) {',
-      '    const id = row.id;',
-      '    const name = row.name;',
-      '    const value = row.value;',
-      '    pushA({ id, name, value });',
-      '  }',
-      '  for (const item of items) {',
-      '    const id = item.id;',
-      '    const name = item.name;',
-      '    const value = item.value;',
-      '    pushB({ id, name, value });',
-      '  }',
-      '}',
+      ...processRows(rowLoop('row', 'rows', 'pushA'), rowLoop('item', 'items', 'pushB')),
     ].join('\n');
     const { old, nu, fresh } = await parity(source, {
       minLineThreshold: 5,
@@ -153,18 +154,11 @@ describe('Spec 68 code-block DRY parity (new analyze(ctx) === old UniversalDRYAn
     });
   });
 
-  it('does not compare blocks across different files (per-file grouping)', async () => {
-    // One for-loop in each file — no duplicate within either file, so the
-    // corpus-wide `code-block` fact must not collapse them into a false pair.
+  it('compares blocks across files: a copy in another file is reported once, against the first', async () => {
+    // One for-loop in each file — no duplicate within either file; the
+    // cross-file arm reports b.ts's copy against a.ts, once, as an exact copy.
     const block = [
-      'function process(rows) {',
-      '  for (const row of rows) {',
-      '    const id = row.id;',
-      '    const name = row.name;',
-      '    const value = row.value;',
-      '    push({ id, name, value });',
-      '  }',
-      '}',
+      ...processRows(rowLoop('row', 'rows', 'push')),
     ].join('\n');
     const fresh = await runDrySlice(
       [
@@ -173,6 +167,8 @@ describe('Spec 68 code-block DRY parity (new analyze(ctx) === old UniversalDRYAn
       ],
       { minLineThreshold: 5, checkExpressionSimilarity: false },
     );
-    expect(fresh.filter((f) => BLOCK_RULES.has(f.ruleId))).toEqual([]);
+    const blocks = fresh.filter((f) => BLOCK_RULES.has(f.ruleId));
+    expect(blocks.map((f) => [f.ruleId, f.file])).toEqual([['dry/duplicate', 'b.ts']]);
+    expect(blocks[0].message).toMatch(/First occurrence at a\.ts:\d+/);
   });
 });

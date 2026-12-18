@@ -51,8 +51,10 @@ const STRUCTURE_KEYWORDS = new Set([
 /**
  * Normalize code to its token-kind sequence.
  * Identifiers → ID, string/number/regex literals → LIT.
+ * @param code - The (whitespace/comment-normalized) code text.
+ * @returns Its structural skeleton.
  */
-function normalizeStructure(code: string): string {
+export function normalizeStructure(code: string): string {
   let normalized = code;
 
   // Template expressions: strip dynamic parts for structural matching

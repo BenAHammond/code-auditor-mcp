@@ -9,6 +9,7 @@ import { withRuleTiming } from '../ruleTiming.js';
 import type { AST, LanguageAdapter, ASTNode, DynamicPart } from '../../languages/types.js';
 import {
   buildProvenanceContext,
+  buildHandleEnv,
   getCallExpressionCallee,
   getMemberExpressionReceiver,
   extractMemberExpressionProperty,
@@ -1326,26 +1327,29 @@ function dbCallMethodName(node: ASTNode, adapter: LanguageAdapter, sourceCode: s
  */
 
 /**
- * True when `node` (a `.prepare()`/`.bind()` call) is chained into an eager
- * method — e.g. `db.prepare(sql).bind(x).run()`. The `.run()` at the end of the
- * chain executes I/O on every loop iteration, so the whole chain is a genuine
- * N+1, not an accumulate-then-batch false positive. Walks up the enclosing
- * expression and stops at the statement boundary; a chain never crosses one.
+ * The nearest enclosing call of an eager method (`.run()` / `.all()` / …), from
+ * `start` up to the first statement boundary; a `Promise.all` member is not one.
+ * @param start - The node to start from (the db call's parent).
+ * @param adapter - The language adapter.
+ * @param sourceCode - The file source.
+ * @param vendor - The vendor method sets.
+ * @returns The eager call, or null when the statement holds none.
  */
-function hasEagerMethodInCallChain(
-  node: ASTNode,
+function findEagerAncestor(
+  start: ASTNode | null,
   adapter: LanguageAdapter,
   sourceCode: string,
   vendor: DerivedVendorSets,
-): boolean {
-  const call = resolveDbCallNode(node, adapter);
-  let cur = call ? adapter.getParent(call) : adapter.getParent(node);
+): ASTNode | null {
+  let cur = start;
   while (cur) {
     const type = adapter.getNodeType(cur);
     if (type === 'call_expression') {
       const memberExpr = findMemberCallee(cur, adapter);
       const name = memberExpr ? memberPropertyName(memberExpr, adapter, sourceCode) : null;
-      if (name && vendor.eagerMethods.has(name) && !isPromiseAllMember(memberExpr!, adapter, sourceCode)) return true;
+      if (name && vendor.eagerMethods.has(name) && !isPromiseAllMember(memberExpr!, adapter, sourceCode)) {
+        return cur;
+      }
     }
     if (
       type === 'expression_statement' ||
@@ -1362,7 +1366,25 @@ function hasEagerMethodInCallChain(
     }
     cur = adapter.getParent(cur);
   }
-  return false;
+  return null;
+}
+
+/**
+ * True when `node` (a `.prepare()`/`.bind()` call) is chained into an eager
+ * method — e.g. `db.prepare(sql).bind(x).run()`. The `.run()` at the end of the
+ * chain executes I/O on every loop iteration, so the whole chain is a genuine
+ * N+1, not an accumulate-then-batch false positive. Walks up the enclosing
+ * expression and stops at the statement boundary; a chain never crosses one.
+ */
+function hasEagerMethodInCallChain(
+  node: ASTNode,
+  adapter: LanguageAdapter,
+  sourceCode: string,
+  vendor: DerivedVendorSets,
+): boolean {
+  const call = resolveDbCallNode(node, adapter);
+  const start = call ? adapter.getParent(call) : adapter.getParent(node);
+  return findEagerAncestor(start, adapter, sourceCode, vendor) !== null;
 }
 
 /**
@@ -3135,32 +3157,7 @@ function findEagerExecutionCall(
     const memberExpr = findMemberCallee(call, adapter);
     if (!(memberExpr && isPromiseAllMember(memberExpr, adapter, sourceCode))) return call;
   }
-  let cur = adapter.getParent(call);
-  while (cur) {
-    const type = adapter.getNodeType(cur);
-    if (type === 'call_expression') {
-      const memberExpr = findMemberCallee(cur, adapter);
-      const name = memberExpr ? memberPropertyName(memberExpr, adapter, sourceCode) : null;
-      if (name && vendor.eagerMethods.has(name) && !isPromiseAllMember(memberExpr!, adapter, sourceCode)) {
-        return cur;
-      }
-    }
-    if (
-      type === 'expression_statement' ||
-      type === 'variable_declarator' ||
-      type === 'return_statement' ||
-      type === 'lexical_declaration' ||
-      type === 'for_statement' ||
-      type === 'for_in_statement' ||
-      type === 'while_statement' ||
-      type === 'statement_block' ||
-      type === 'block'
-    ) {
-      break;
-    }
-    cur = adapter.getParent(cur);
-  }
-  return null;
+  return findEagerAncestor(adapter.getParent(call), adapter, sourceCode, vendor);
 }
 
 /**
@@ -3349,28 +3346,6 @@ const enclosingIdentity = (node: ASTNode, adapter: LanguageAdapter, filePath: st
   functionIdentityLabel(findEnclosingFunctionIdentity(node, adapter, filePath));
 
 /** Build the shared data-access scan context (config + provenance + imports). */
-/**
- * Build the TypeScript binding environment `identifyHandle` reads for declaration
- * resolution, keyed to the file's own imports/declarations plus the within-file
- * provenance set. Absent (undefined) for Go, which resolves cross-file and has no
- * `RootResolutionEnv`.
- */
-function buildHandleEnv(
-  ast: AST,
-  adapter: LanguageAdapter,
-  sourceCode: string,
-  provenanceContext: ProvenanceContext,
-): RootResolutionEnv | undefined {
-  if (adapter.name === 'go') return undefined;
-  return {
-    provenance: provenanceContext.dbProvenanced,
-    bindings: buildBindingEnv(ast, adapter, sourceCode),
-    interfaceFields: extractInterfaceFields(ast, adapter, sourceCode),
-    adapter,
-    sourceCode,
-  };
-}
-
 /** Build the Go binding environment `identifyHandle` reads for Go declaration
  *  resolution. The provenance seed (cross-file `db *sql.DB` resolution) is what
  *  proves `handle`; bindings + imports let `classifyGoRootIdentifier` dispose a

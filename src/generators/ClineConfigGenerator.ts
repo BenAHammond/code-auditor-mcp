@@ -12,55 +12,14 @@
  *   Verified against: docs.cline.bot/mcp/mcp-overview (2026-07-20).
  */
 
-import { BaseConfigGenerator, ConfigOutput } from './BaseConfigGenerator.js';
+import { SpecConfigGenerator, type ToolSpec } from './BaseConfigGenerator.js';
 
-/**
- * MCP config generator for Cline.
- */
-export class ClineConfigGenerator extends BaseConfigGenerator {
-  /**
-   * Return the display name of the tool.
-   * @returns The tool display name.
-   */
-  getToolName(): string {
-    return 'Cline';
-  }
-
-  /**
-   * Return the default config file path for the tool.
-   * @returns The default config file path.
-   */
-  getFilename(): string {
-    return '.cline/mcp.json';
-  }
-
-  /**
-   * Generate the tool's MCP configuration.
-   * @returns The generated config output.
-   */
-  generateConfig(): ConfigOutput {
-    const config = {
-      mcpServers: {
-        'code-auditor': {
-          command: 'npx',
-          args: ['-y', 'code-auditor-mcp', '--stdio'],
-        },
-      },
-    };
-
-    return {
-      filename: this.getFilename(),
-      content: this.formatJson(config),
-      instructions: this.getInstructions(),
-    };
-  }
-
-  /**
-   * Return setup instructions for the tool.
-   * @returns The setup instructions.
-   */
-  getInstructions(): string {
-    return `
+/** Cline's config file, setup instructions and auth requirement. */
+const CLINE_TOOL: ToolSpec = {
+  toolName: 'Cline',
+  filename: '.cline/mcp.json',
+  requiresAuth: false,
+  instructions: `
 Cline MCP Configuration Instructions:
 
 1. Place this file at .cline/mcp.json in your project root
@@ -75,14 +34,13 @@ Skill install (separate step):
 
 Note: Cline supports SKILL.md via the agents standard.
 For blocking hooks, use Claude Code or Codex.
-`;
-  }
+`,
+};
 
-  /**
-   * Return whether the tool requires authentication.
-   * @returns True when the tool requires authentication.
-   */
-  requiresAuth(): boolean {
-    return false;
+/** MCP config generator for Cline. */
+export class ClineConfigGenerator extends SpecConfigGenerator {
+  /** @param serverUrl - The MCP server URL the generated config should reference. */
+  constructor(serverUrl?: string) {
+    super(CLINE_TOOL, serverUrl);
   }
 }

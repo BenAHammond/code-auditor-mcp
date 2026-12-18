@@ -16,6 +16,7 @@ import type { Violation, Violation as BaseViolation, AnalyzerResult, SchemaUsage
 import type { AST, LanguageAdapter, ASTNode } from '../../languages/types.js';
 import {
   buildProvenanceContext,
+  buildHandleEnv,
   type ProvenanceContext,
   type DetectionMode,
 } from '../provenance.js';
@@ -157,7 +158,7 @@ export class UniversalSchemaAnalyzer extends UniversalAnalyzer {
     const violations: Violation[] = [];
     const finalConfig = { ...DEFAULT_SCHEMA_CONFIG, ...config };
     const provenanceContext = buildSchemaProvenanceContext(ast, adapter, sourceCode, finalConfig);
-    const handleEnv = buildSchemaHandleEnv(ast, adapter, sourceCode, provenanceContext);
+    const handleEnv = buildHandleEnv(ast, adapter, sourceCode, provenanceContext);
 
     // R2.2 — File gate: only analyze files with DB context (Spec 21: provenance-based)
     if (!passesFileGate(ast.filePath, sourceCode, finalConfig, provenanceContext)) {
@@ -363,28 +364,6 @@ function buildSchemaProvenanceContext(
     // parsed SQL argument (R3), not dropped.
     sqlDialect: config.sqlDialect ?? null,
   });
-}
-
-/**
- * Build the TypeScript binding environment `identifyHandle` reads for
- * declaration-resolution, keyed to the file's own declarations plus the
- * within-file provenance set. Absent (undefined) for Go / non-code, which have
- * no `RootResolutionEnv` and resolve cross-file.
- */
-function buildSchemaHandleEnv(
-  ast: AST,
-  adapter: LanguageAdapter,
-  sourceCode: string,
-  provenanceContext: ProvenanceContext,
-): RootResolutionEnv | undefined {
-  if (adapter.name === 'go') return undefined;
-  return {
-    provenance: provenanceContext.dbProvenanced,
-    bindings: buildBindingEnv(ast, adapter, sourceCode),
-    interfaceFields: extractInterfaceFields(ast, adapter, sourceCode),
-    adapter,
-    sourceCode,
-  };
 }
 
 function collectAllTableNames(schemas: SchemaAnalyzerConfig['schemas']): Set<string> {

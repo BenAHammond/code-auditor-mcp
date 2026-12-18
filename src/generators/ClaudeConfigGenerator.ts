@@ -10,55 +10,14 @@
  *   Hooks: blocking (PostToolUse, exit 2 replaces tool result with feedback).
  */
 
-import { BaseConfigGenerator, ConfigOutput } from './BaseConfigGenerator.js';
+import { SpecConfigGenerator, type ToolSpec } from './BaseConfigGenerator.js';
 
-/**
- * MCP config generator for Claude Code.
- */
-export class ClaudeConfigGenerator extends BaseConfigGenerator {
-  /**
-   * Return the display name of the tool.
-   * @returns The tool display name.
-   */
-  getToolName(): string {
-    return 'Claude Code';
-  }
-
-  /**
-   * Return the default config file path for the tool.
-   * @returns The default config file path.
-   */
-  getFilename(): string {
-    return '.mcp.json';
-  }
-
-  /**
-   * Generate the tool's MCP configuration.
-   * @returns The generated config output.
-   */
-  generateConfig(): ConfigOutput {
-    const config = {
-      mcpServers: {
-        'code-auditor': {
-          command: 'npx',
-          args: ['-y', 'code-auditor-mcp', '--stdio'],
-        },
-      },
-    };
-
-    return {
-      filename: this.getFilename(),
-      content: this.formatJson(config),
-      instructions: this.getInstructions(),
-    };
-  }
-
-  /**
-   * Return setup instructions for the tool.
-   * @returns The setup instructions.
-   */
-  getInstructions(): string {
-    return `
+/** Claude Code's config file, setup instructions and auth requirement. */
+const CLAUDE_TOOL: ToolSpec = {
+  toolName: 'Claude Code',
+  filename: '.mcp.json',
+  requiresAuth: false,
+  instructions: `
 Claude Code MCP Configuration Instructions:
 
 1. Place this file at .mcp.json in your project root
@@ -74,14 +33,13 @@ Hook wiring (separate step):
 
 Note: Claude Code has full blocking hooks via PostToolUse (exit 2 replaces
 tool result with violation feedback). This is the most complete integration.
-`;
-  }
+`,
+};
 
-  /**
-   * Return whether the tool requires authentication.
-   * @returns True when the tool requires authentication.
-   */
-  requiresAuth(): boolean {
-    return false;
+/** MCP config generator for Claude Code. */
+export class ClaudeConfigGenerator extends SpecConfigGenerator {
+  /** @param serverUrl - The MCP server URL the generated config should reference. */
+  constructor(serverUrl?: string) {
+    super(CLAUDE_TOOL, serverUrl);
   }
 }

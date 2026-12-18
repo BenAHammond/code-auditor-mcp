@@ -1311,7 +1311,18 @@ function extractIdentifierName(node: ASTNode, adapter: LanguageAdapter, sourceCo
   return null;
 }
 
-function getCallExpressionCallee(node: ASTNode, adapter: LanguageAdapter): ASTNode | null {
+/**
+ * Get the callee of a call expression (everything before arguments).
+ *
+ * Handles the two tree-sitter shapes the data-access analyzer and wrapper FP
+ * guards must agree on: a bare `identifier`, a `member_expression`/`selector`,
+ * and — for `await fn<T>(...)` — an `await_expression` wrapping the callee plus
+ * a `type_arguments` child (skipped, not mistaken for the callee).
+ * @param node The call-expression node whose callee to extract.
+ * @param adapter The language adapter for child traversal.
+ * @returns The callee node, or null when none is found.
+ */
+export function getCallExpressionCallee(node: ASTNode, adapter: LanguageAdapter): ASTNode | null {
   for (const child of adapter.getChildren(node)) {
     if (child.type === 'arguments') break;
     if (child.type === 'await_expression') {

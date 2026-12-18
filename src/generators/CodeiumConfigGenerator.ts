@@ -13,55 +13,14 @@
  *   Verified against: docs.devin.ai/desktop/cascade/mcp (2026-07-20).
  */
 
-import { BaseConfigGenerator, ConfigOutput } from './BaseConfigGenerator.js';
+import { SpecConfigGenerator, type ToolSpec } from './BaseConfigGenerator.js';
 
-/**
- * MCP config generator for Codeium / Windsurf.
- */
-export class CodeiumConfigGenerator extends BaseConfigGenerator {
-  /**
-   * Return the display name of the tool.
-   * @returns The tool display name.
-   */
-  getToolName(): string {
-    return 'Codeium/Windsurf';
-  }
-
-  /**
-   * Return the default config file path for the tool.
-   * @returns The default config file path.
-   */
-  getFilename(): string {
-    return '~/.codeium/windsurf/mcp_config.json';
-  }
-
-  /**
-   * Generate the tool's MCP configuration.
-   * @returns The generated config output.
-   */
-  generateConfig(): ConfigOutput {
-    const config = {
-      mcpServers: {
-        'code-auditor': {
-          command: 'npx',
-          args: ['-y', 'code-auditor-mcp', '--stdio'],
-        },
-      },
-    };
-
-    return {
-      filename: this.getFilename(),
-      content: this.formatJson(config),
-      instructions: this.getInstructions(),
-    };
-  }
-
-  /**
-   * Return setup instructions for the tool.
-   * @returns The setup instructions.
-   */
-  getInstructions(): string {
-    return `
+/** Codeium/Windsurf's config file, setup instructions and auth requirement. */
+const CODEIUM_TOOL: ToolSpec = {
+  toolName: 'Codeium/Windsurf',
+  filename: '~/.codeium/windsurf/mcp_config.json',
+  requiresAuth: false,
+  instructions: `
 Codeium/Windsurf MCP Configuration Instructions:
 
 1. Place this file at ~/.codeium/windsurf/mcp_config.json
@@ -76,14 +35,13 @@ Skill install (separate step):
 
 Note: Codeium/Windsurf supports SKILL.md via the agents standard.
 For blocking hooks, use Claude Code or Codex.
-`;
-  }
+`,
+};
 
-  /**
-   * Return whether the tool requires authentication.
-   * @returns True when the tool requires authentication.
-   */
-  requiresAuth(): boolean {
-    return false;
+/** MCP config generator for Codeium/Windsurf. */
+export class CodeiumConfigGenerator extends SpecConfigGenerator {
+  /** @param serverUrl - The MCP server URL the generated config should reference. */
+  constructor(serverUrl?: string) {
+    super(CODEIUM_TOOL, serverUrl);
   }
 }
