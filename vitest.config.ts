@@ -6,6 +6,8 @@ export default defineConfig({
     env: { CODE_AUDITOR_CACHE_GC: 'off' },
     /** Each run's project indexes live in a per-run temp cache, never the user's real one. */
     globalSetup: ['./scripts/vitest-temp-cache.ts'],
+    /** Every test runs on an in-memory overlay filesystem: reads fall through, writes never reach disk. */
+    setupFiles: ['./test/hermetic/setup.ts'],
     globals: true,
     include: ['src/**/*.test.ts', 'src/**/*.spec.ts'],
     /** Legacy vs universal parity: brittle to TS/analyzer drift; run `pnpm run test:parity` manually. */

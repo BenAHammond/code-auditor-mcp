@@ -19,7 +19,7 @@ import { mkdtemp, writeFile, mkdir, readFile } from 'fs/promises';
 import { rmSync, existsSync } from 'fs';
 import { join } from 'path';
 import { tmpdir } from 'os';
-import { execSync } from 'child_process';
+import { runCliInProcess } from '../../test/hermetic/cli.js';
 
 import { initParsers, initializeLanguages } from '../languages/index.js';
 import { runAudit } from '../auditRunner.js';
@@ -48,32 +48,8 @@ import { DEFAULT_ANALYZER_CONFIGS } from '../config/defaults.js';
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
 
-const CLI_SCRIPT = join(__dirname, '..', 'cli.ts');
-
-function distCli(): string {
-  const distPath = join(__dirname, '..', '..', 'dist', 'cli.js');
-  if (existsSync(distPath)) return `node "${distPath}"`;
-  return `npx tsx "${CLI_SCRIPT}"`;
-}
-
-function runCli(args: string, cwd: string): { stdout: string; stderr: string; exitCode: number } {
-  const cmd = `${distCli()} ${args}`;
-  try {
-    const result = execSync(cmd, {
-      cwd,
-      encoding: 'utf-8',
-      stdio: ['pipe', 'pipe', 'pipe'],
-      timeout: 60_000,
-      env: { ...process.env, CODE_AUDITOR_DATA_DIR: cwd, NODE_ENV: 'test' },
-    });
-    return { stdout: result, stderr: '', exitCode: 0 };
-  } catch (err: any) {
-    return {
-      stdout: err.stdout || '',
-      stderr: err.stderr || '',
-      exitCode: err.status || 1,
-    };
-  }
+async function runCli(args: string, cwd: string, stdin?: string): Promise<{ stdout: string; stderr: string; exitCode: number }> {
+  return runCliInProcess(args, { cwd, stdin, env: { CODE_AUDITOR_DATA_DIR: cwd, NODE_ENV: 'test' } });
 }
 
 /** `baseline --json` argument string for one project (a setup input, built in one place). */
@@ -188,14 +164,14 @@ describe('Spec-18 — Baseline module', () => {
     configDir = await mkdtemp(join(tmpdir(), 'ca-baseline-config-'));
   });
 
-  afterEach(() => {
+  afterEach(async () => {
     try { rmSync(testDir, { recursive: true, force: true }); } catch { /* ignore */ }
     try { rmSync(configDir, { recursive: true, force: true }); } catch { /* ignore */ }
   });
 
   // ── Load / save round-trip ──────────────────────────────────────────────
 
-  it('loadBaseline returns null when no file exists', () => {
+  it('loadBaseline returns null when no file exists', async () => {
     expect(loadBaseline(testDir)).toBeNull();
   });
 
@@ -286,7 +262,7 @@ describe('Spec-18 — Baseline module', () => {
 
   // ── createBaselineFromFindings — invariant exclusion + dedup ────────────
 
-  it('createBaselineFromFindings excludes invariant violations', () => {
+  it('createBaselineFromFindings excludes invariant violations', async () => {
     const violations: Violation[] = [
       { file: 'src/a.ts', line: 1, column: 1, severity: 'high', message: 'doc', rule: 'function-documentation', analyzer: 'documentation', symbol: 'myFn' },
       { file: 'src/b.ts', line: 1, column: 1, severity: 'critical', message: 'ban', rule: 'import-ban', analyzer: 'invariants' },
@@ -301,7 +277,7 @@ describe('Spec-18 — Baseline module', () => {
     expect(baseline.entries[0].file).toBe('src/a.ts');
   });
 
-  it('createBaselineFromFindings deduplicates by fingerprint', () => {
+  it('createBaselineFromFindings deduplicates by fingerprint', async () => {
     const v: Violation = { file: 'src/a.ts', line: 1, column: 1, severity: 'high', message: 'undocumented', rule: 'function-documentation', analyzer: 'documentation', symbol: 'myFn' };
     const violations: Violation[] = [
       { ...v, line: 1 },
@@ -318,7 +294,7 @@ describe('Spec-18 — Baseline module', () => {
 
   // ── Test 6: Fingerprint stability ──────────────────────────────────────
 
-  it('R6.6 — fingerprint unchanged by line drift (same inputs → same output)', () => {
+  it('R6.6 — fingerprint unchanged by line drift (same inputs → same output)', async () => {
     const fp1 = fingerprint({ analyzer: 'doc', rule: 'r1', file: 'f.ts', symbol: 'myFn' });
     const fp2 = fingerprint({ analyzer: 'doc', rule: 'r1', file: 'f.ts', symbol: 'myFn' });
     expect(fp1).toBe(fp2);
@@ -327,7 +303,7 @@ describe('Spec-18 — Baseline module', () => {
     expect(fp1).not.toBe(fp3);
   });
 
-  it('R6.6 — extractSymbol reads the single `symbol` field (§7)', () => {
+  it('R6.6 — extractSymbol reads the single `symbol` field (§7)', async () => {
     expect(extractSymbol({ symbol: 's' } as any)).toBe('s');
     // The pre-§7 symbol-bearing fields are gone — none is a fallback.
     expect(extractSymbol({ functionName: 'f', className: 'c' } as any)).toBe('');
@@ -339,7 +315,7 @@ describe('Spec-18 — Baseline module', () => {
 
   // ── Test 1a: Known finding classifies correctly ────────────────────────
 
-  it('R6.1 — matchFindings classifies a known violation as "known"', () => {
+  it('R6.1 — matchFindings classifies a known violation as "known"', async () => {
     const entry: BaselineEntry = {
       fingerprint: fp({ analyzer: 'documentation', rule: 'function-documentation', file: 'src/a.ts', symbol: 'myFn' }),
       file: 'src/a.ts',
@@ -363,7 +339,7 @@ describe('Spec-18 — Baseline module', () => {
 
   // ── Test 2a: New finding classifies correctly ──────────────────────────
 
-  it('R6.2 — matchFindings classifies an unknown violation as "new"', () => {
+  it('R6.2 — matchFindings classifies an unknown violation as "new"', async () => {
     const entry: BaselineEntry = {
       fingerprint: fp({ analyzer: 'documentation', rule: 'function-documentation', file: 'src/a.ts', symbol: 'myFn' }),
       file: 'src/a.ts',
@@ -387,7 +363,7 @@ describe('Spec-18 — Baseline module', () => {
 
   // ── Test 3a: Invariant violation always "new" ──────────────────────────
 
-  it('R6.3 — invariant violations are always "new" regardless of baseline', () => {
+  it('R6.3 — invariant violations are always "new" regardless of baseline', async () => {
     const fpInvariant = fingerprint({ analyzer: 'invariants', rule: 'import-ban', file: 'src/a.ts', symbol: '' });
     const entry: BaselineEntry = { fingerprint: fpInvariant, file: 'src/a.ts' };
     const baseline: Baseline = {
@@ -408,7 +384,7 @@ describe('Spec-18 — Baseline module', () => {
 
   // ── Test 4a: Fixed finding from diffBaselines ──────────────────────────
 
-  it('R6.4 — diffBaselines reports findings that were fixed (removed)', () => {
+  it('R6.4 — diffBaselines reports findings that were fixed (removed)', async () => {
     const e1: BaselineEntry = { fingerprint: 'aaa', file: 'src/a.ts' };
     const e2: BaselineEntry = { fingerprint: 'bbb', file: 'src/b.ts' };
     const previous: Baseline = {
@@ -428,7 +404,7 @@ describe('Spec-18 — Baseline module', () => {
     expect(diff.total).toBe(1);
   });
 
-  it('R6.4 — diffBaselines reports absorbed findings', () => {
+  it('R6.4 — diffBaselines reports absorbed findings', async () => {
     const e1: BaselineEntry = { fingerprint: 'aaa', file: 'src/a.ts' };
     const previous: Baseline = {
       schemaVersion: 4, created: '2020-01-01T00:00:00Z',
@@ -450,7 +426,7 @@ describe('Spec-18 — Baseline module', () => {
 
   // ── Test 5a: Scoped matchFindings — known + new ────────────────────────
 
-  it('R6.5 — matchFindings with scopedFiles correctly limits "fixed"', () => {
+  it('R6.5 — matchFindings with scopedFiles correctly limits "fixed"', async () => {
     const entry: BaselineEntry = {
       fingerprint: fp({ analyzer: 'documentation', rule: 'function-documentation', file: 'src/touched.ts', symbol: 'touchedFn' }),
       file: 'src/touched.ts',
@@ -478,7 +454,7 @@ describe('Spec-18 — Baseline module', () => {
     expect(classified.fixed).toHaveLength(0); // untouched.ts not in scope → not counted as fixed
   });
 
-  it('R6.5 — full audit (no scopedFiles) includes all baseline entries in fixed', () => {
+  it('R6.5 — full audit (no scopedFiles) includes all baseline entries in fixed', async () => {
     const entry: BaselineEntry = {
       fingerprint: fp({ analyzer: 'documentation', rule: 'function-documentation', file: 'src/a.ts', symbol: 'myFn' }),
       file: 'src/a.ts',
@@ -520,7 +496,7 @@ describe('Spec-18 — Baseline module', () => {
 
   // ── Test 8a: fail-on-regression logic ──────────────────────────────────
 
-  it('R6.8 — total debt (new + known) exceeding baseline.totalFindings is regression', () => {
+  it('R6.8 — total debt (new + known) exceeding baseline.totalFindings is regression', async () => {
     const previousKnownCount = 100;
     const newCount = 5;
     const knownCount = 98; // 2 were fixed
@@ -530,7 +506,7 @@ describe('Spec-18 — Baseline module', () => {
     expect(currentDebt > snapshotDebt).toBe(true); // regression!
   });
 
-  it('R6.8 — total debt not exceeding baseline is not regression', () => {
+  it('R6.8 — total debt not exceeding baseline is not regression', async () => {
     const previousKnownCount = 100;
     const newCount = 1;
     const knownCount = 98; // 2 fixed + 1 new = net -1
@@ -571,7 +547,7 @@ describe('Spec-18 — Baseline module', () => {
   // Each analyzer uses a different symbol scheme but all must be line-number-free
   // so that adding/removing lines above a finding doesn't change its identity.
 
-  it('R6.6 — DRY fingerprint uses content hash (stable under line drift)', () => {
+  it('R6.6 — DRY fingerprint uses content hash (stable under line drift)', async () => {
     // DRY uses block.hash (SHA-256 of normalized code) as symbol
     const contentHash = 'a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6a7b8c9d0e1f2a3b4c5d6a7b8c9d0e1f2';
     const fp1 = fingerprint({ analyzer: 'dry', rule: 'dry/duplicate', file: 'src/lib.ts', symbol: contentHash });
@@ -580,7 +556,7 @@ describe('Spec-18 — Baseline module', () => {
     // Same code hash, regardless of where in the file it appears
   });
 
-  it('R6.6 — data-access fingerprint uses enclosing-function:method (stable under line drift)', () => {
+  it('R6.6 — data-access fingerprint uses enclosing-function:method (stable under line drift)', async () => {
     // data-access uses enclosingFunction:method (with ordinal for genuine repeats)
     const symbol = 'fetchUsers:query';
     const fp1 = fingerprint({ analyzer: 'data-access', rule: 'sql-injection-risk', file: 'src/db.ts', symbol });
@@ -589,7 +565,7 @@ describe('Spec-18 — Baseline module', () => {
     // Same function + method combo, regardless of line position
   });
 
-  it('R6.6 — data-access fingerprint with ordinal disambiguates repeated calls', () => {
+  it('R6.6 — data-access fingerprint with ordinal disambiguates repeated calls', async () => {
     const firstCall  = 'fetchUsers:query';
     const secondCall = 'fetchUsers:query:2';
     const fp1 = fingerprint({ analyzer: 'data-access', rule: 'sql-injection-risk', file: 'src/db.ts', symbol: firstCall });
@@ -597,7 +573,7 @@ describe('Spec-18 — Baseline module', () => {
     expect(fp1).not.toBe(fp2); // Different calls → different fingerprints
   });
 
-  it('R6.6 — schema fingerprint uses enclosing-function:rule symbol (stable under line drift)', () => {
+  it('R6.6 — schema fingerprint uses enclosing-function:rule symbol (stable under line drift)', async () => {
     // Schema analyzer uses enclosing-function:rule symbols with ordinals
     for (const rule of ['missing-schemas', 'dynamic-sql-construction']) {
       const symbol = `fetchUsers:${rule}`;
@@ -607,7 +583,7 @@ describe('Spec-18 — Baseline module', () => {
     }
   });
 
-  it('R6.6 — SOLID fingerprint uses function/class name (stable under line drift)', () => {
+  it('R6.6 — SOLID fingerprint uses function/class name (stable under line drift)', async () => {
     // SOLID uses function/class names — line numbers excluded by design
     const symbol = 'UserService.createUser';
     const fp1 = fingerprint({ analyzer: 'solid', rule: 'solid/method-complexity', file: 'src/services.ts', symbol });
@@ -615,7 +591,7 @@ describe('Spec-18 — Baseline module', () => {
     expect(fp1).toBe(fp2);
   });
 
-  it('R6.6 — per-analyzer symbols are all line-number-free', () => {
+  it('R6.6 — per-analyzer symbols are all line-number-free', async () => {
     // Verify that ALL analyzer symbol formats exclude line numbers.
     // If any fingerprint contains a line number, it will change when lines
     // are added above the finding — breaking the Spec-02 contract.
@@ -637,7 +613,7 @@ describe('Spec-18 — Baseline module', () => {
     }
   });
 
-  it('hashBaseline produces stable, deterministic output', () => {
+  it('hashBaseline produces stable, deterministic output', async () => {
     const baseline: Baseline = {
       schemaVersion: 4, created: '2020-01-01T00:00:00Z',
       entries: [
@@ -671,7 +647,7 @@ describe('Spec-18 — Audit pipeline integration', () => {
     testDir = await mkdtemp(join(tmpdir(), 'ca-unit-'));
   });
 
-  afterEach(() => {
+  afterEach(async () => {
     try { rmSync(testDir, { recursive: true, force: true }); } catch { /* ignore */ }
   });
 
@@ -692,7 +668,7 @@ describe('Spec-18 — Audit pipeline integration', () => {
 
   // ── R6.1: Known finding in baseline → matchFindings classifies as known ─
 
-  it('R6.1 — known finding in baseline is not reported as new', () => {
+  it('R6.1 — known finding in baseline is not reported as new', async () => {
     const v = makeViolation();
     const violations: Violation[] = [v];
 
@@ -716,7 +692,7 @@ describe('Spec-18 — Audit pipeline integration', () => {
 
   // ── R6.2: Different file → different fingerprint → new finding ─
 
-  it('R6.2 — new finding not in baseline is reported as new', () => {
+  it('R6.2 — new finding not in baseline is reported as new', async () => {
     const fakeEntry: BaselineEntry = {
       fingerprint: fp({ analyzer: 'documentation', rule: 'function-documentation', file: 'src/other.ts', symbol: 'otherFn' }),
       file: 'src/other.ts',
@@ -744,7 +720,7 @@ describe('Spec-18 — Audit pipeline integration', () => {
 
   // ── R6.4: No violations → all baseline entries become "fixed" ─
 
-  it('R6.4 — fixed finding is removed from baseline on re-snapshot', () => {
+  it('R6.4 — fixed finding is removed from baseline on re-snapshot', async () => {
     const v = makeViolation();
     const violations: Violation[] = [v];
 
@@ -783,14 +759,14 @@ describe('Spec-18 — Audit pipeline integration', () => {
 
   // ── No-baseline: loadBaseline returns null for missing file ─
 
-  it('when no baseline exists, loadBaseline returns null', () => {
+  it('when no baseline exists, loadBaseline returns null', async () => {
     const loaded = loadBaseline(testDir);
     expect(loaded).toBeNull();
   });
 
   // ── R6.6: Fingerprint is stable under line drift ─
 
-  it('R6.6 — fingerprint unchanged when only line numbers differ', () => {
+  it('R6.6 — fingerprint unchanged when only line numbers differ', async () => {
     const v1 = makeViolation({ line: 10 });
     const v2 = makeViolation({ line: 100 });
 
@@ -823,7 +799,7 @@ describe('Spec-18 — Audit pipeline integration', () => {
   // the chain is consistent and will catch divergence if any surface
   // changes its symbol-resolution path.
 
-  it('cross-surface: same violation fingerprints identically through baseline, from_audit, and SARIF pathways', () => {
+  it('cross-surface: same violation fingerprints identically through baseline, from_audit, and SARIF pathways', async () => {
     // Spec 68 §7 — one finding identity: every surface resolves the symbol
     // through the single `symbol` field (extractSymbol). The pre-§7 nine-field
     // chain is gone; a violation with no `symbol` resolves to ''.
@@ -907,7 +883,7 @@ describe('Spec-18 — Audit pipeline integration', () => {
   // type, details.rule — and their precedence. If a new analyzer stores
   // its rule id in a novel field not in the chain, this test will catch it.
 
-  it('adversarial: buildFingerprintInput resolves rule-id from every analyzer field path', () => {
+  it('adversarial: buildFingerprintInput resolves rule-id from every analyzer field path', async () => {
     // Coverage matrix — one case per analyzer field convention:
     // (GROUND-TRUTH.md §1.2 documents which analyzer uses which field.)
     const cases: Array<{
@@ -1069,7 +1045,7 @@ describe('Spec-18 — CLI end-to-end', () => {
     await mkdir(join(testDir, 'src'), { recursive: true });
   });
 
-  afterEach(() => {
+  afterEach(async () => {
     try { rmSync(testDir, { recursive: true, force: true }); } catch { /* ignore */ }
   });
 
@@ -1079,19 +1055,19 @@ describe('Spec-18 — CLI end-to-end', () => {
     await writeConfig(testDir);
 
     // Finding is new → --fail-on high should exit 2
-    const r1 = runCli(auditArgs(testDir, FAIL_ON_HIGH), testDir);
+    const r1 = await runCli(auditArgs(testDir, FAIL_ON_HIGH), testDir);
     expect(r1.exitCode).toBe(2);
 
     // Step 2: Run baseline to snapshot
-    const rBaseline = runCli(baselineArgs(testDir), testDir);
+    const rBaseline = await runCli(baselineArgs(testDir), testDir);
     expect(rBaseline.exitCode).toBe(0);
 
     // Step 3: Re-audit → findings are known → --fail-on high exits 0
-    const r2 = runCli(auditArgs(testDir, FAIL_ON_HIGH), testDir);
+    const r2 = await runCli(auditArgs(testDir, FAIL_ON_HIGH), testDir);
     expect(r2.exitCode).toBe(0);
 
     // Step 4: --include-baseline restores full evaluation → exits 2
-    const r3 = runCli(auditArgs(testDir, `${FAIL_ON_HIGH} --include-baseline`), testDir);
+    const r3 = await runCli(auditArgs(testDir, `${FAIL_ON_HIGH} --include-baseline`), testDir);
     expect(r3.exitCode).toBe(2);
   });
 
@@ -1100,7 +1076,7 @@ describe('Spec-18 — CLI end-to-end', () => {
     await writeFile(join(testDir, 'src', 'lib.ts'), UNDOCUMENTED);
     await writeConfig(testDir);
 
-    runCli(baselineArgs(testDir), testDir);
+    await runCli(baselineArgs(testDir), testDir);
     const baselineBefore = JSON.parse(await readFile(join(testDir, '.codeauditor.baseline.json'), 'utf-8'));
     const countBefore = baselineBefore.entries.length;
     expect(countBefore).toBeGreaterThanOrEqual(1);
@@ -1109,7 +1085,7 @@ describe('Spec-18 — CLI end-to-end', () => {
     await writeFile(join(testDir, 'src', 'lib.ts'), NO_FUNCTIONS);
 
     // Re-baseline
-    runCli(baselineArgs(testDir), testDir);
+    await runCli(baselineArgs(testDir), testDir);
     const baselineAfter = JSON.parse(await readFile(join(testDir, '.codeauditor.baseline.json'), 'utf-8'));
     const countAfter = baselineAfter.entries.length;
 
@@ -1120,7 +1096,7 @@ describe('Spec-18 — CLI end-to-end', () => {
     await writeFile(join(testDir, 'src', 'lib.ts'), UNDOCUMENTED);
     await writeConfig(testDir);
 
-    const r = runCli(baselineArgs(testDir), testDir);
+    const r = await runCli(baselineArgs(testDir), testDir);
     expect(r.exitCode).toBe(0);
 
     // stdout should be pure JSON — verify it parses
@@ -1138,7 +1114,7 @@ describe('Spec-18 — CLI end-to-end', () => {
     await writeConfig(testDir);
 
     // Run baseline first to snapshot known findings
-    runCli(baselineArgs(testDir), testDir);
+    await runCli(baselineArgs(testDir), testDir);
 
     // Make a cosmetic change (not a new function) so 'changed' has something to scan
     await writeFile(join(testDir, 'src', 'lib.ts'), UNDOCUMENTED + '\n// dummy change\n');
@@ -1147,7 +1123,7 @@ describe('Spec-18 — CLI end-to-end', () => {
     // so changed uses it directly rather than relying on code-index change detection.
     // The known finding still blocks (every severity gates, exit 2);
     // baseline resolution is asserted below via new: false rather than exit 0.
-    const r = runCli(changedFileArgs(join(testDir, 'src', 'lib.ts'), testDir), '/tmp');
+    const r = await runCli(changedFileArgs(join(testDir, 'src', 'lib.ts'), testDir), '/tmp');
     expect(r.exitCode).toBe(2);
 
     // changed --json outputs an object carrying violations + diagnostics
@@ -1183,9 +1159,9 @@ describe('Spec-18 — CLI end-to-end', () => {
     await writeConfig(testDir, {});
 
     // Seed a baseline so `changed` resolves the project (mirrors R6.7).
-    runCli(baselineArgs(testDir), testDir);
+    await runCli(baselineArgs(testDir), testDir);
 
-    const r = runCli(changedFileArgs(join(testDir, 'src', 'lib.ts'), testDir), testDir);
+    const r = await runCli(changedFileArgs(join(testDir, 'src', 'lib.ts'), testDir), testDir);
 
     const parsed = JSON.parse(r.stdout);
     expect(Array.isArray(parsed.violations)).toBe(true);
@@ -1239,9 +1215,9 @@ describe('Spec-18 — CLI end-to-end', () => {
     await writeConfig(testDir, {});
 
     // Seed a baseline so `changed` resolves the project (mirrors R6.7b).
-    runCli(baselineArgs(testDir), testDir);
+    await runCli(baselineArgs(testDir), testDir);
 
-    const r = runCli(changedFileArgs(join(testDir, 'src', 'lib.ts'), testDir), testDir);
+    const r = await runCli(changedFileArgs(join(testDir, 'src', 'lib.ts'), testDir), testDir);
 
     const parsed = JSON.parse(r.stdout);
     expect(Array.isArray(parsed.violations)).toBe(true);
@@ -1271,13 +1247,13 @@ describe('Spec-18 — CLI end-to-end', () => {
     // Step 1: Write an undocumented file, then baseline it
     await writeFile(join(testDir, 'src', 'lib.ts'), UNDOCUMENTED);
     await writeConfig(testDir);
-    runCli(baselineArgs(testDir), testDir);
+    await runCli(baselineArgs(testDir), testDir);
 
     // Step 2: Replace with TWO undocumented functions (increases debt)
     await writeFile(join(testDir, 'src', 'lib.ts'), TWO_UNDOCUMENTED);
 
     // Step 3: --fail-on-regression should detect debt increase
-    const r = runCli(auditArgs(testDir, '--fail-on-regression'), testDir);
+    const r = await runCli(auditArgs(testDir, '--fail-on-regression'), testDir);
     expect(r.exitCode).toBe(2);
   });
 
@@ -1285,10 +1261,10 @@ describe('Spec-18 — CLI end-to-end', () => {
     // Baseline with findings
     await writeFile(join(testDir, 'src', 'lib.ts'), UNDOCUMENTED);
     await writeConfig(testDir);
-    runCli(baselineArgs(testDir), testDir);
+    await runCli(baselineArgs(testDir), testDir);
 
     // No change → same debt
-    const r = runCli(auditArgs(testDir, '--fail-on-regression'), testDir);
+    const r = await runCli(auditArgs(testDir, '--fail-on-regression'), testDir);
     expect(r.exitCode).toBe(0);
   });
 
@@ -1296,7 +1272,7 @@ describe('Spec-18 — CLI end-to-end', () => {
     await writeFile(join(testDir, 'src', 'lib.ts'), UNDOCUMENTED);
     await writeConfig(testDir);
 
-    const r = runCli(auditArgs(testDir), testDir);
+    const r = await runCli(auditArgs(testDir), testDir);
     expect(r.exitCode).toBe(0);
     // Should hint about running baseline
     expect(r.stdout).toMatch(/baseline/i);
@@ -1306,10 +1282,10 @@ describe('Spec-18 — CLI end-to-end', () => {
     // Create + baseline
     await writeFile(join(testDir, 'src', 'lib.ts'), UNDOCUMENTED);
     await writeConfig(testDir);
-    runCli(baselineArgs(testDir), testDir);
+    await runCli(baselineArgs(testDir), testDir);
 
     // --full should show all findings
-    const r = runCli(auditArgs(testDir, '--full'), testDir);
+    const r = await runCli(auditArgs(testDir, '--full'), testDir);
     expect(r.exitCode).toBe(0);
     // Should NOT contain the delta hint (that only shows in delta mode)
     expect(r.stdout).not.toMatch(/Run code-audit --full/i);
@@ -1332,14 +1308,14 @@ describe('Spec-18 — CLI end-to-end', () => {
     });
 
     // First audit — documentation violation + no invariant violation = exits 2 on high
-    const r1 = runCli(auditArgs(testDir, FAIL_ON_HIGH), testDir);
+    const r1 = await runCli(auditArgs(testDir, FAIL_ON_HIGH), testDir);
     expect(r1.exitCode).toBe(2);
 
     // Baseline the documentation findings
-    runCli(baselineArgs(testDir), testDir);
+    await runCli(baselineArgs(testDir), testDir);
 
     // After baseline, documentation findings are known → --fail-on high exits 0
-    const r2 = runCli(auditArgs(testDir, FAIL_ON_HIGH), testDir);
+    const r2 = await runCli(auditArgs(testDir, FAIL_ON_HIGH), testDir);
     expect(r2.exitCode).toBe(0);
 
     // But invariant violations are always "new" — --fail-on critical should NOT
@@ -1348,7 +1324,7 @@ describe('Spec-18 — CLI end-to-end', () => {
 
     // Now add a file that triggers both: documentation (known from baseline) + invariant
     await writeFile(join(testDir, 'src', 'bad.ts'), UNDOCUMENTED + '\nimport * as _ from "lodash";\n');
-    const r3 = runCli(auditArgs(testDir, '--fail-on critical'), testDir);
+    const r3 = await runCli(auditArgs(testDir, '--fail-on critical'), testDir);
     // The invariant violation (import-ban) is critical and always "new" → must exit 2
     expect(r3.exitCode).toBe(2);
     expect(r3.stdout).toMatch(/Do not import lodash/i);
@@ -1367,7 +1343,7 @@ describe('Spec-18 — Report formats include baseline data', () => {
     await mkdir(join(testDir, 'src'), { recursive: true });
   });
 
-  afterEach(() => {
+  afterEach(async () => {
     try { rmSync(testDir, { recursive: true, force: true }); } catch { /* ignore */ }
   });
 
@@ -1427,7 +1403,7 @@ describe('Spec-18 — Report formats include baseline data', () => {
 // ── Rule Registry Enforcement ────────────────────────────────────────────────
 
 describe('Rule Registry', () => {
-  it('enforces one emitter per rule ID — no duplicate entries', () => {
+  it('enforces one emitter per rule ID — no duplicate entries', async () => {
     // Every entry in the registry is already keyed by rule ID.
     // JavaScript object keys are inherently unique — a duplicate literal
     // would be a parse-time collision. This test guards against the case
@@ -1488,7 +1464,7 @@ describe('Rule Registry', () => {
     }
   });
 
-  it('has entries for every known analyzer', () => {
+  it('has entries for every known analyzer', async () => {
     const analyzers = new Set(RULE_ANALYZER.values());
 
     // CLI pipeline analyzers (auditRunner analyzerRegistry). `invariants` is
@@ -1513,7 +1489,7 @@ describe('Rule Registry', () => {
     expect(analyzers.has('api-contract'), 'api-contract must have zero rules').toBe(false);
   });
 
-  it('maps every rule ID to a reachable analyzer — no dead registry entries', () => {
+  it('maps every rule ID to a reachable analyzer — no dead registry entries', async () => {
     // The canonical set of analyzer namespaces a migrated rule may declare.
     // Every value in RULE_ANALYZER must be one of these, or its rule IDs are
     // *claimed* but never *emitted* — the "files handed to nobody" class of loss
@@ -1547,7 +1523,7 @@ describe('Rule Registry', () => {
     }
   });
 
-  it('has no empty or whitespace-only rule IDs', () => {
+  it('has no empty or whitespace-only rule IDs', async () => {
     for (const id of Object.keys(RULE_REGISTRY)) {
       expect(id.trim(), 'Rule ID must not be empty or whitespace-only').not.toBe('');
       expect(id, 'Rule ID must not contain leading/trailing whitespace').toBe(id.trim());
@@ -1559,7 +1535,7 @@ describe('Rule Registry', () => {
   // threshold keys. A threshold that does not resolve to a key the analyzer
   // actually reads is a lie in the config surface (Spec 38 R1). There is no
   // `gating` field to assert: Spec 45 R1 makes every rule gate.
-  it('Spec 37 R2 — every entry carries the contract; thresholds name real config keys', () => {
+  it('Spec 37 R2 — every entry carries the contract; thresholds name real config keys', async () => {
     // Authoritative config-key source is each analyzer's own DEFAULT_*_CONFIG —
     // the shape the analyzer actually reads at runtime — NOT the flat
     // DEFAULT_ANALYZER_CONFIGS blob in defaults.ts, which has historically
@@ -1640,7 +1616,7 @@ describe('Rule Registry', () => {
   // both arrays, or without a near-miss, fails here. Every invalid sample on a
   // resolvable rule must assert the resolution it must produce (keeps R1 honest
   // as rules change); a non-resolvable rule must not claim one it cannot emit.
-  it('Spec 37 R3 — every rule declares valid+invalid samples with a near-miss; resolvable⇒resolution on invalid samples', () => {
+  it('Spec 37 R3 — every rule declares valid+invalid samples with a near-miss; resolvable⇒resolution on invalid samples', async () => {
     for (const [id, entry] of Object.entries(RULE_REGISTRY)) {
       expect(entry.samples, `Registry entry "${id}" must declare samples (Spec 37 R3)`).toBeDefined();
       const { valid, invalid } = entry.samples;
@@ -1698,7 +1674,7 @@ describe('Rule Registry', () => {
   // must canonicalize through it, so an existing baseline survives a rename
   // (known vs new is not reshuffled). A rule ID that existed in a prior
   // release and is absent from both the registry and the alias map fails here.
-  it('Spec 38 R5 — prior-release rule IDs resolve to the registry or the alias map', () => {
+  it('Spec 38 R5 — prior-release rule IDs resolve to the registry or the alias map', async () => {
     // Prior-release IDs = every current registry key (they existed before) plus
     // every retired ID recorded in the alias map. Each must be reachable:
     // either still in the registry, or mapped by an alias to a registry entry.
@@ -1736,7 +1712,7 @@ describe('Rule Registry', () => {
     expect(describeRuleId('table-naming-convention')).toEqual({ status: 'unknown' });
   });
 
-  it('Spec 38 R5 — a baseline written before the rename still matches after', () => {
+  it('Spec 38 R5 — a baseline written before the rename still matches after', async () => {
     // Old baseline fingerprint recorded the pre-rename ID.
     const oldFp = fingerprint({ analyzer: 'schema', rule: 'naming-convention', file: 'a.ts', symbol: 'UserProfiles' });
     // New violation now emits the post-rename ID; buildFingerprintInput
@@ -1781,12 +1757,12 @@ describe('JSON output purity', () => {
     await writeConfig(testDir);
   });
 
-  afterEach(() => {
+  afterEach(async () => {
     try { rmSync(testDir, { recursive: true, force: true }); } catch { /* ignore */ }
   });
 
-  it('changed --json produces parseable JSON on stdout with zero non-JSON text', () => {
-    const r = runCli(`changed src/lib.ts --json -p "${testDir}"`, testDir);
+  it('changed --json produces parseable JSON on stdout with zero non-JSON text', async () => {
+    const r = await runCli(`changed src/lib.ts --json -p "${testDir}"`, testDir);
     // stdout must be valid JSON — no interstitial banners, progress bars, or
     // migration notices. JSON.parse throws on any preamble/postamble text.
     let parsed: any;
@@ -1795,26 +1771,11 @@ describe('JSON output purity', () => {
     expect(Array.isArray(parsed.diagnostics)).toBe(true);
   });
 
-  it('changed --stdin --json produces parseable JSON (hook invocation path)', () => {
+  it('changed --stdin --json produces parseable JSON (hook invocation path)', async () => {
     // The hook pipes file paths via stdin — this is the exact invocation path
     // used by hook-audit.sh. The undocumented fixture is a finding that blocks
     // (exit 2), but stdout must still be pure JSON.
-    const cmd = `${distCli()} changed --stdin --json -p "${testDir}"`;
-    let stdout = '';
-    let exitCode = 0;
-    try {
-      stdout = execSync(cmd, {
-        cwd: testDir,
-        encoding: 'utf-8',
-        input: 'src/lib.ts\n',
-        stdio: ['pipe', 'pipe', 'pipe'],
-        timeout: 60_000,
-        env: { ...process.env, CODE_AUDITOR_DATA_DIR: testDir, NODE_ENV: 'test' },
-      });
-    } catch (err: any) {
-      stdout = err.stdout || '';
-      exitCode = err.status ?? 1;
-    }
+    const { stdout, exitCode } = await runCli(`changed --stdin --json -p "${testDir}"`, testDir, 'src/lib.ts\n');
     expect(exitCode).toBe(2);
     let parsed: any;
     expect(() => { parsed = JSON.parse(stdout.trim()); }).not.toThrow();
@@ -1822,17 +1783,9 @@ describe('JSON output purity', () => {
     expect(Array.isArray(parsed.diagnostics)).toBe(true);
   });
 
-  it('changed --stdin --json with zero matches produces empty array, not empty string', () => {
+  it('changed --stdin --json with zero matches produces empty array, not empty string', async () => {
     // Edge case: no files match any analyzer → stdout must still be valid JSON
-    const cmd = `${distCli()} changed --stdin --json -p "${testDir}"`;
-    const result = execSync(cmd, {
-      cwd: testDir,
-      encoding: 'utf-8',
-      input: 'src/nonexistent.ts\n',
-      stdio: ['pipe', 'pipe', 'pipe'],
-      timeout: 60_000,
-      env: { ...process.env, CODE_AUDITOR_DATA_DIR: testDir, NODE_ENV: 'test' },
-    });
+    const { stdout: result } = await runCli(`changed --stdin --json -p "${testDir}"`, testDir, 'src/nonexistent.ts\n');
     let parsed: any;
     expect(() => { parsed = JSON.parse(result.trim()); }).not.toThrow();
     expect(parsed.violations).toEqual([]);
@@ -1851,122 +1804,122 @@ describe('JSON output purity', () => {
   // `-f json`, not `--json`, and is tested separately in the audit report tests.
   // `map` does not support --json. `coverage import` has no --json option.
 
-  it('index status --json produces parseable JSON', () => {
-    const r = runCli(`index status --json`, testDir);
+  it('index status --json produces parseable JSON', async () => {
+    const r = await runCli(`index status --json`, testDir);
     let parsed: any;
     expect(() => { parsed = JSON.parse(r.stdout.trim()); }).not.toThrow();
     expect(parsed && typeof parsed === 'object').toBe(true);
     expect(typeof parsed.totalFiles).toBe('number');
   });
 
-  it('config rules-list --json produces parseable JSON', () => {
-    const r = runCli(`config rules-list --json`, testDir);
+  it('config rules-list --json produces parseable JSON', async () => {
+    const r = await runCli(`config rules-list --json`, testDir);
     let parsed: any;
     expect(() => { parsed = JSON.parse(r.stdout.trim()); }).not.toThrow();
     expect(parsed && typeof parsed === 'object').toBe(true);
     expect(Array.isArray(parsed.rules)).toBe(true);
   });
 
-  it('config profiles --json produces parseable JSON', () => {
-    const r = runCli(`config profiles --json`, testDir);
+  it('config profiles --json produces parseable JSON', async () => {
+    const r = await runCli(`config profiles --json`, testDir);
     let parsed: any;
     expect(() => { parsed = JSON.parse(r.stdout.trim()); }).not.toThrow();
     expect(parsed && typeof parsed === 'object').toBe(true);
     expect(Array.isArray(parsed.profiles)).toBe(true);
   });
 
-  it('config detection --json produces parseable JSON', () => {
-    const r = runCli(`config detection --json`, testDir);
+  it('config detection --json produces parseable JSON', async () => {
+    const r = await runCli(`config detection --json`, testDir);
     let parsed: any;
     expect(() => { parsed = JSON.parse(r.stdout.trim()); }).not.toThrow();
     expect(parsed && typeof parsed === 'object').toBe(true);
   });
 
-  it('search --json produces parseable JSON', () => {
+  it('search --json produces parseable JSON', async () => {
     // Must sync first so the search index is populated
-    runCli(syncArgs(testDir), testDir);
-    const r = runCli(`search "calculateTotal" --json`, testDir);
+    await runCli(syncArgs(testDir), testDir);
+    const r = await runCli(`search "calculateTotal" --json`, testDir);
     let parsed: any;
     expect(() => { parsed = JSON.parse(r.stdout.trim()); }).not.toThrow();
     expect(parsed && typeof parsed === 'object').toBe(true);
     expect(Array.isArray(parsed.functions)).toBe(true);
   });
 
-  it('tasks list --json produces parseable JSON', () => {
-    const r = runCli(`tasks list --json`, testDir);
+  it('tasks list --json produces parseable JSON', async () => {
+    const r = await runCli(`tasks list --json`, testDir);
     let parsed: any;
     expect(() => { parsed = JSON.parse(r.stdout.trim()); }).not.toThrow();
     expect(parsed && typeof parsed === 'object').toBe(true);
     expect(typeof parsed.success).toBe('boolean');
   });
 
-  it('tasks from-audit --json produces parseable JSON', () => {
+  it('tasks from-audit --json produces parseable JSON', async () => {
     // Must sync + audit first so from-audit has violations to process
-    runCli(syncArgs(testDir), testDir);
-    runCli(auditJsonArgs(testDir), testDir);
-    const r = runCli(`tasks from-audit --json`, testDir);
+    await runCli(syncArgs(testDir), testDir);
+    await runCli(auditJsonArgs(testDir), testDir);
+    const r = await runCli(`tasks from-audit --json`, testDir);
     let parsed: any;
     expect(() => { parsed = JSON.parse(r.stdout.trim()); }).not.toThrow();
     expect(parsed && typeof parsed === 'object').toBe(true);
   });
 
-  it('hotspots --json produces parseable JSON (after audit)', () => {
+  it('hotspots --json produces parseable JSON (after audit)', async () => {
     // Hotspots needs prior audit data in the ledger
-    runCli(syncArgs(testDir), testDir);
-    runCli(auditJsonArgs(testDir), testDir);
-    const r = runCli(`hotspots --json`, testDir);
+    await runCli(syncArgs(testDir), testDir);
+    await runCli(auditJsonArgs(testDir), testDir);
+    const r = await runCli(`hotspots --json`, testDir);
     let parsed: any;
     expect(() => { parsed = JSON.parse(r.stdout.trim()); }).not.toThrow();
     expect(Array.isArray(parsed)).toBe(true);
   });
 
-  it('ledger stats --json produces parseable JSON (after audit)', () => {
-    runCli(syncArgs(testDir), testDir);
-    runCli(auditJsonArgs(testDir), testDir);
-    const r = runCli(`ledger stats --json`, testDir);
+  it('ledger stats --json produces parseable JSON (after audit)', async () => {
+    await runCli(syncArgs(testDir), testDir);
+    await runCli(auditJsonArgs(testDir), testDir);
+    const r = await runCli(`ledger stats --json`, testDir);
     let parsed: any;
     expect(() => { parsed = JSON.parse(r.stdout.trim()); }).not.toThrow();
     expect(parsed && typeof parsed === 'object').toBe(true);
     expect(typeof parsed.totalRuns).toBe('number');
   });
 
-  it('ledger list --json produces parseable JSON (after audit)', () => {
-    runCli(syncArgs(testDir), testDir);
-    runCli(auditJsonArgs(testDir), testDir);
-    const r = runCli(`ledger list --json`, testDir);
+  it('ledger list --json produces parseable JSON (after audit)', async () => {
+    await runCli(syncArgs(testDir), testDir);
+    await runCli(auditJsonArgs(testDir), testDir);
+    const r = await runCli(`ledger list --json`, testDir);
     let parsed: any;
     expect(() => { parsed = JSON.parse(r.stdout.trim()); }).not.toThrow();
     expect(Array.isArray(parsed)).toBe(true);
   });
 
-  it('risk --json produces parseable JSON', () => {
-    const r = runCli(`risk --json`, testDir);
+  it('risk --json produces parseable JSON', async () => {
+    const r = await runCli(`risk --json`, testDir);
     let parsed: any;
     expect(() => { parsed = JSON.parse(r.stdout.trim()); }).not.toThrow();
     expect(Array.isArray(parsed)).toBe(true);
   });
 
-  it('baseline --json produces parseable JSON (after audit)', () => {
+  it('baseline --json produces parseable JSON (after audit)', async () => {
     // Baseline snapshots current findings — needs audit first
-    runCli(syncArgs(testDir), testDir);
-    runCli(auditJsonArgs(testDir), testDir);
-    const r = runCli(`baseline --json -p "${testDir}"`, testDir);
+    await runCli(syncArgs(testDir), testDir);
+    await runCli(auditJsonArgs(testDir), testDir);
+    const r = await runCli(`baseline --json -p "${testDir}"`, testDir);
     let parsed: any;
     expect(() => { parsed = JSON.parse(r.stdout.trim()); }).not.toThrow();
     expect(parsed && typeof parsed === 'object').toBe(true);
   });
 
-  it('conventions list --json produces parseable JSON', () => {
+  it('conventions list --json produces parseable JSON', async () => {
     // Conventions needs sync + conventions mining
-    runCli(syncArgs(testDir), testDir);
-    const r = runCli(`conventions list --json`, testDir);
+    await runCli(syncArgs(testDir), testDir);
+    const r = await runCli(`conventions list --json`, testDir);
     let parsed: any;
     expect(() => { parsed = JSON.parse(r.stdout.trim()); }).not.toThrow();
     expect(Array.isArray(parsed)).toBe(true);
   });
 
-  it('architecture --json produces parseable JSON', () => {
-    const r = runCli(`architecture --json`, testDir);
+  it('architecture --json produces parseable JSON', async () => {
+    const r = await runCli(`architecture --json`, testDir);
     let parsed: any;
     expect(() => { parsed = JSON.parse(r.stdout.trim()); }).not.toThrow();
     expect(parsed && typeof parsed === 'object').toBe(true);

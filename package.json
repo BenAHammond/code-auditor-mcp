@@ -123,6 +123,7 @@
     "@types/picomatch": "^4.0.3",
     "@vitest/coverage-v8": "1.6.1",
     "fast-check": "^4.10.0",
+    "memfs": "^4.80.1",
     "tree-sitter-cli": "^0.26.12",
     "tree-sitter-css": "^0.25.0",
     "tree-sitter-go": "^0.25.0",

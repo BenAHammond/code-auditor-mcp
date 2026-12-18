@@ -9,6 +9,8 @@ import chalk from 'chalk';
 import { createAuditRunner } from './auditRunner.js';
 import { readHookNotice } from './hookLog.js';
 import { promises as fs } from 'fs';
+import { realpathSync } from 'fs';
+import { fileURLToPath } from 'url';
 import { createInterface } from 'readline';
 import { dirname, isAbsolute, join, relative, resolve } from 'path';
 import { PACKAGE_VERSION, DEFAULT_RULE_REQUEST_BASE_URL } from './constants.js';
@@ -4166,12 +4168,36 @@ daemonCmd
     }
   });
 
-// Parse command line arguments
-program.parse(process.argv);
+/**
+ * Run the CLI on `argv` (process.argv shape: node, script, ...args) and
+ * resolve once the command's action has finished.
+ * @param argv - The full argument vector.
+ * @returns A promise that settles when the command completes.
+ */
+export async function main(argv: string[]): Promise<void> {
+  if (!argv.slice(2).length) {
+    program.outputHelp();
+    return;
+  }
+  await program.parseAsync(argv);
+}
 
-// If no command was provided, show help
-if (!process.argv.slice(2).length) {
-  program.outputHelp();
+/** Whether this module is the process's entry script (not imported by a test). */
+function isEntryScript(): boolean {
+  const script = process.argv[1];
+  if (!script) return false;
+  try {
+    return realpathSync(script) === realpathSync(fileURLToPath(import.meta.url));
+  } catch {
+    return false;
+  }
+}
+
+if (isEntryScript()) {
+  main(process.argv).catch((error) => {
+    console.error(chalk.red('Error:'), error);
+    process.exit(1);
+  });
 }
 
 /**
