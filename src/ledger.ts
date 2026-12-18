@@ -145,7 +145,14 @@ export interface LedgerCoverageRow {
 export interface FileSetManifest {
   files: Record<string, string>; // relPath -> sha256 hex
   newestMtime: number | null;
+  /** Epoch ms just before the files were read. An mtime this recent cannot
+   *  prove a file unchanged ("racily clean", as git calls it): an edit in the
+   *  same filesystem tick keeps the mtime. Absent on older manifests. */
+  hashedAt?: number;
 }
+
+/** The coarsest mtime resolution in common use (FAT: 2 s; HFS+: 1 s). */
+const MTIME_GRANULARITY_MS = 2000;
 
 export interface FileSetHash {
   contentHash: string;
@@ -638,6 +645,7 @@ export function queryLedgerCoverage(
  * @returns The aggregate hash, file count, manifest, and newest mtime.
  */
 export function hashFileSet(files: string[], projectRoot?: string): FileSetHash {
+  const hashedAt = Date.now();
   const hashes: Array<[string, string]> = [];
   let newestMtime: number | null = null;
   for (const file of files) {
@@ -654,7 +662,7 @@ export function hashFileSet(files: string[], projectRoot?: string): FileSetHash 
   }
   hashes.sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0));
 
-  const manifest: FileSetManifest = { files: {}, newestMtime };
+  const manifest: FileSetManifest = { files: {}, newestMtime, hashedAt };
   const aggregate = createHash('sha256');
   for (const [rel, sha] of hashes) {
     manifest.files[rel] = sha;
@@ -716,8 +724,15 @@ export function computeStaleness(
     }
   }
 
+  // A recorded mtime within one filesystem tick of hashing cannot vouch for
+  // the content (an edit in the same tick keeps it): re-hash instead.
+  const racilyClean =
+    manifest.hashedAt !== undefined &&
+    recordedNewestMtime !== null &&
+    recordedNewestMtime >= manifest.hashedAt - MTIME_GRANULARITY_MS;
   if (
     !opts.full &&
+    !racilyClean &&
     missing.length === 0 &&
     currentCount === recordedFilesCount &&
     currentNewestMtime === recordedNewestMtime
@@ -803,6 +818,8 @@ function parseEtimeSeconds(etime: string): number | null {
 
 /** Unix-ms start time of the live process at `pid`, or null if undeterminable. */
 function getProcessStartTimeMs(pid: number): number | null {
+  // This process knows its own start time; no need to ask `ps`.
+  if (pid === process.pid) return Date.now() - process.uptime() * 1000;
   try {
     // `etime` is portable across BSD (macOS) and GNU (Linux) `ps`.
     const out = execFileSync('ps', ['-o', 'etime=', '-p', String(pid)], {

@@ -12,7 +12,6 @@ import { mkdtemp, writeFile, unlink } from 'fs/promises';
 import { rmSync, utimesSync } from 'fs';
 import { join } from 'path';
 import { tmpdir, hostname } from 'os';
-import { spawnSync } from 'node:child_process';
 import { CodeIndexDB } from '../codeIndexDB.js';
 import {
   createLedgerRun,
@@ -310,6 +309,17 @@ describe('Spec 41 — provenance & staleness', () => {
   });
 });
 
+/** A PID that no live process holds: probe upward from a high value until signal 0 reports ESRCH. */
+function deadPid(): number {
+  for (let pid = 4_000_000; ; pid++) {
+    try {
+      process.kill(pid, 0);
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code === 'ESRCH') return pid;
+    }
+  }
+}
+
 describe('Spec 41 — lease reclaim & retention', () => {
   let dir: string;
   let db: CodeIndexDB;
@@ -375,8 +385,8 @@ describe('Spec 41 — lease reclaim & retention', () => {
   });
 
   it('reclaims a stale-heartbeat run whose PID is dead, naming the pid', () => {
-    // A process that has already exited yields a deterministically-dead PID.
-    const dead = spawnSync(process.execPath, ['-e', ''], { timeout: 5000 });
+    // A PID no process holds (signal 0 reports ESRCH): deterministically dead.
+    const dead = { pid: deadPid() };
     const runId = createLedgerRun(db.rawDb, makeRunInput(), { projectRoot: dir, status: 'running' });
     patchLedgerRun(db.rawDb, runId, {
       startedAt: OLD_TS,

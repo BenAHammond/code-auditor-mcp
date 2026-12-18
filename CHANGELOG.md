@@ -221,6 +221,11 @@ Batched on `feat/language-parity`; the version is chosen when the batch is relea
 
 ### Fixed
 
+- **Ledger staleness no longer misses an edit made in the same filesystem tick as the snapshot.**
+  The cheap check trusted an unchanged newest mtime; on a filesystem with coarse timestamps (1-2 s),
+  an edit right after the run was recorded kept the mtime and read as "not stale". A snapshot whose
+  newest mtime is within 2 s of when it was hashed is now re-hashed instead ("racily clean", as git
+  calls it).
 - **Martin abstractness is measured again.** The scan for exported types and interfaces called
   `require('fs')` in an ES module, where `require` is undefined; the error was swallowed, so every
   directory reported abstractness 0 (and distance from the main sequence was skewed). It now reads
