@@ -341,19 +341,33 @@ function deduplicateBlocks(blocks: CodeBlockBlock[]): CodeBlockBlock[] {
 function tokenBigrams(tokens: string[]): string[] {
   const out: string[] = [];
   for (let i = 0; i + 1 < tokens.length; i++) {
-    out.push(tokens[i] + ' ' + tokens[i + 1]);
+    out.push(tokens[i] + ' ' + tokens[i + 1]);
+  }
+  return out;
+}
+
+/** A skeleton's bigrams with each repeat numbered (`ID : ID#1`, `ID : ID#2`), so
+ *  a set of them counts how often each bigram occurs: set Jaccard over these
+ *  is multiset Jaccard over the bigrams. Two field-by-field literals setting 17
+ *  and 11 fields share 11 of 17, not every distinct bigram. */
+function countedBigrams(skeleton: string): Set<string> {
+  const seen = new Map<string, number>();
+  const out = new Set<string>();
+  for (const g of tokenBigrams(skeleton.split(/\s+/).filter(Boolean))) {
+    const n = (seen.get(g) ?? 0) + 1;
+    seen.set(g, n);
+    out.add(`${g}#${n}`);
   }
   return out;
 }
 
 /** Jaccard similarity over the token *bigrams* of two whitespace-tokenized
- *  strings, [0, 1].  Bigrams are order- and frequency-aware where a bare token
- *  SET is not: two blocks sharing the same token vocabulary but in a different
- *  order (or a large block whose vocabulary subsumes a smaller block's) no
- *  longer compare as ~100% structurally similar. */
+ *  skeletons, [0, 1], counting repeats (`countedBigrams`). Bigrams are order-
+ *  aware where a bare token SET is not, and counting them keeps a long run of
+ *  one shape (a field list) from matching a short run of the same shape. */
 function computeJaccardSimilarity(text1: string, text2: string): number {
-  const grams1 = new Set(tokenBigrams(text1.split(/\s+/).filter(Boolean)));
-  const grams2 = new Set(tokenBigrams(text2.split(/\s+/).filter(Boolean)));
+  const grams1 = countedBigrams(text1);
+  const grams2 = countedBigrams(text2);
 
   let intersection = 0;
   for (const g of grams1) {
@@ -405,8 +419,14 @@ function dedupeShapeFragments(fragments: CodeBlockFragment[]): CodeBlockFragment
   return kept;
 }
 
-/** Longest common subsequence of two string arrays, as the actual shared sequence. */
-function longestCommonSubsequence(a: string[], b: string[]): string[] {
+/**
+ * Longest common subsequence of two string arrays, returned as the shared
+ * sequence itself (so a message can name the shared fields/methods).
+ * @param a - The first sequence.
+ * @param b - The second sequence.
+ * @returns The longest sequence both contain in order.
+ */
+export function longestCommonSubsequence(a: string[], b: string[]): string[] {
   const m = a.length;
   const n = b.length;
   const dp: number[][] = Array.from({ length: m + 1 }, () => new Array(n + 1).fill(0));
@@ -563,11 +583,24 @@ function detectExactDuplicates(blocks: CodeBlockBlock[], cfg: DryBlockConfig): F
   return findings;
 }
 
+/**
+ * A block's lines of code for the structural floor: its non-blank lines with
+ * each backtick literal (a TS/JS template, a Go raw string) collapsed to one
+ * token. A method that only returns a 20-line template holds one line of code,
+ * and two such methods share a skeleton (`return LIT`) whatever their text.
+ * `dry/duplicate` keeps raw lines: the same 20-line text pasted twice is a copy.
+ * @param block - The block.
+ * @returns Its non-blank lines outside multi-line literals.
+ */
+function codeLineCount(block: CodeBlockBlock): number {
+  return block.text.replace(/`[^`]*`/g, '``').split('\n').filter((line) => line.trim().length > 0).length;
+}
+
 /** Re-homes `reportStructuralDuplicates` (per file): Jaccard over token-kind skeletons. */
 function detectStructuralDuplicates(blocks: CodeBlockBlock[], cfg: DryBlockConfig): Finding[] {
   const minLine = cfg.minLineThreshold || 5;
   const threshold = cfg.similarityThreshold ?? 0.85;
-  const large = blocks.filter((b) => b.lineCount >= minLine);
+  const large = blocks.filter((b) => b.lineCount >= minLine && codeLineCount(b) >= minLine);
   const deduped = deduplicateBlocks(large);
 
   // One finding per copy beyond the first: a block similar to several earlier
@@ -606,11 +639,12 @@ function comparableBlocks(
   excluded: ExcludeMatcher,
   cfg: DryBlockConfig,
   includeLua: boolean,
+  lines: (block: CodeBlockBlock) => number = (b) => b.lineCount,
 ): CodeBlockBlock[] {
   const minLine = cfg.minLineThreshold || 5;
   const out: CodeBlockBlock[] = [];
   for (const { blocks } of perFileGroups(facts, excluded, includeLua).values()) {
-    out.push(...deduplicateBlocks(blocks.filter((b) => b.lineCount >= minLine)));
+    out.push(...deduplicateBlocks(blocks.filter((b) => b.lineCount >= minLine && lines(b) >= minLine)));
   }
   return out.sort(byFileAndLine);
 }
@@ -648,7 +682,7 @@ function detectCrossFileExactDuplicates(blocks: readonly CodeBlockBlock[], alrea
 
 /** A block's skeleton bigram set, computed once for the cross-file pass. */
 function skeletonGrams(block: CodeBlockBlock): Set<string> {
-  return new Set(tokenBigrams(block.structuralSkeleton.split(/\s+/).filter(Boolean)));
+  return countedBigrams(block.structuralSkeleton);
 }
 
 /**
@@ -1226,7 +1260,7 @@ const dryStructuralSimilarity: RuleDefinition<CodeBlockNeeds> = {
     for (const { blocks } of perFileGroups(ctx.facts['code-block'], excluded, true).values()) {
       findings.push(...detectStructuralDuplicates(blocks, cfg));
     }
-    const across = comparableBlocks(ctx.facts['code-block'], excluded, cfg, true);
+    const across = comparableBlocks(ctx.facts['code-block'], excluded, cfg, true, codeLineCount);
     findings.push(...detectCrossFileStructuralDuplicates(across, cfg, reportedAt(findings)));
     return findings;
   },
