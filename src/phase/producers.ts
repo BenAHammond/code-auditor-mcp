@@ -113,6 +113,7 @@ import { extractQuerySiteCandidates } from './querySiteCandidates.js';
 import { extractReactComponents } from './reactComponents.js';
 import { extractFileHeader } from './fileHeader.js';
 import { findSilencedChecks } from './silencedChecks.js';
+import { findTypeEscapes } from './typeEscapes.js';
 import { extractCodeBlocks } from './codeBlocks.js';
 import { extractBatchFunctions } from './batchFunctions.js';
 import { extractJsonDocument } from './jsonDocument.js';
@@ -268,6 +269,10 @@ const silencedChecksProcess = (file: ParsedFile): FactFragment<'silenced-checks'
   const f = file as AstFile;
   return findSilencedChecks(f.ast.root, f.source, f.adapter.name).map((c) => ({ file: f.file, ...c }));
 };
+const typeEscapesProcess = (file: ParsedFile): FactFragment<'type-escapes'> => {
+  const f = file as AstFile;
+  return findTypeEscapes(f.ast.root, f.source, f.adapter.name).map((e) => ({ file: f.file, ...e }));
+};
 const codeBlockProcess = (file: ParsedFile): FactFragment<'code-block'> => extractCodeBlocks(file as AstFile);
 const luaCodeBlockProcess = (file: ParsedFile): FactFragment<'code-block'> => extractLuaCodeFacts(file as AstFile);
 const jsonDocumentProcess = (file: ParsedFile): FactFragment<'json-document'> => extractJsonDocument(file);
@@ -319,6 +324,9 @@ const SINGLE_OBJECT = noOracle(
 );
 const SILENCED_CHECKS = noOracle(
   'emits the subset of a file\'s comments and test calls that silence a check without a reason; most files hold none, so the emitted count has no cheap lower bound and any count of comments or calls over-bounds it',
+);
+const TYPE_ESCAPES = noOracle(
+  'emits the subset of a file\'s casts, `any` types, non-null assertions and Go type assertions that escape the type checker; most of each kind are checked, so no node count bounds the emitted count from below',
 );
 const WITHIN_FILE_PROVENANCE = noOracle(
   'projects several distinct node families (imports, six function-node types, three class-node types, four propagation-rule node shapes) into six heterogeneous lists, and one named function node contributes to three of them at once (wrapper, returning, local-function) — so no cheap node-type count upper-bounds the total unit count without a weighted per-family multiplier, and any unweighted count either under-bounds (a dead oracle) or counts a different unit (total nodes) than the R1 "same unit" rule allows; the fact is an intermediate projection whose completeness is pinned byte-for-byte by the corpus-level parity assertion against resolveCorpusReceivers, which is the stronger guard',
@@ -509,6 +517,12 @@ export const PRODUCERS = {
     tsx: fileProducer('silenced-checks', 'tsx', silencedChecksProcess, SILENCED_CHECKS),
     javascript: fileProducer('silenced-checks', 'javascript', silencedChecksProcess, SILENCED_CHECKS),
     go: fileProducer('silenced-checks', 'go', silencedChecksProcess, SILENCED_CHECKS),
+  },
+  'type-escapes': {
+    typescript: fileProducer('type-escapes', 'typescript', typeEscapesProcess, TYPE_ESCAPES),
+    tsx: fileProducer('type-escapes', 'tsx', typeEscapesProcess, TYPE_ESCAPES),
+    javascript: fileProducer('type-escapes', 'javascript', typeEscapesProcess, TYPE_ESCAPES),
+    go: fileProducer('type-escapes', 'go', typeEscapesProcess, TYPE_ESCAPES),
   },
   'code-block': {
     typescript: fileProducer('code-block', 'typescript', codeBlockProcess, countOracle(countCodeBlocks)),
@@ -1275,6 +1289,7 @@ export const FACT_KINDS = {
   'react-component': true,
   'file-header': true,
   'silenced-checks': true,
+  'type-escapes': true,
   'code-block': true,
   'json-document': true,
   'schema-validations': true,

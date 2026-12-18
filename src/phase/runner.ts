@@ -68,7 +68,7 @@ import type {
   ExportFormFact,
   ImportFormFact,
   ImportFact,
-  StringLiteralFact, SilencedCheckFact,
+  StringLiteralFact, SilencedCheckFact, TypeEscapeFact,
   SecretCandidate,
   SecurityCandidate,
   QuerySiteFact,
@@ -1157,17 +1157,20 @@ export async function runSecretsSlice(files: readonly InputFile[], thresholds?: 
  */
 export async function runShortcutsSlice(files: readonly InputFile[], thresholds: ThresholdValues = {}): Promise<Finding[]> {
   const facts: SilencedCheckFact[] = [];
+  const escapes: TypeEscapeFact[] = [];
   for (const input of files) {
     const parsed = await parseOne(input);
     if (!parsed) continue;
     try {
       const producer = fileProducerFor('silenced-checks', parsed.format);
       if (producer) facts.push(...producer.process(parsed) as SilencedCheckFact[]);
+      const escapeProducer = fileProducerFor('type-escapes', parsed.format);
+      if (escapeProducer) escapes.push(...escapeProducer.process(parsed) as TypeEscapeFact[]);
     } finally {
       parsed.ast?.dispose?.();
     }
   }
-  return analyzeWithRules(shortcutRules, { 'silenced-checks': facts }, ['typescript', 'tsx', 'javascript', 'go'], thresholds);
+  return analyzeWithRules(shortcutRules, { 'silenced-checks': facts, 'type-escapes': escapes }, ['typescript', 'tsx', 'javascript', 'go'], thresholds);
 }
 
 // ── security-candidates slice (security-candidates → 3 defect rules) ────────

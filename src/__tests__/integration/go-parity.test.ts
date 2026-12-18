@@ -198,6 +198,7 @@ describe('Go parity: every Go-reading rule reports its Go fixture', () => {
     // Edit-scoped: it judges the lines an edit adds, so this fixture's full audit
     // reports it notApplicable; its Go reading is proven through the rule there.
     'silenced-check': 'src/phase/silencedChecks.spec.ts',
+    'type-escape': 'src/phase/typeEscapes.spec.ts',
   };
 
   it.each(Object.entries(PROVEN_BY_SPEC))('%s is proven on Go by %s', (rule, spec) => {

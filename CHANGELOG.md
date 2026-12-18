@@ -18,6 +18,14 @@ Batched on `feat/language-parity`; the version is chosen when the batch is relea
   in a file do not block an edit to it. A full audit lists the rule as not applicable, with that
   reason. Rules can declare `judgesEdits` to be judged the same way.
 
+- **A type error made to disappear is reported in the edit that does it.** `type-escape` (high,
+  gating, edit-scoped like `silenced-check`) reports a line an edit adds with an explicit `any`
+  (annotation, generic argument, `as any`, `<any>`), a double cast (`as unknown as T`, reported
+  once), a non-null assertion `x!`, or a Go type assertion `x.(T)` whose `ok` result is not taken.
+  A checked cast, `unknown`, `satisfies`, `v, ok := x.(T)` and a type switch are not reported.
+  Definitions follow typescript-eslint `no-explicit-any` / `no-non-null-assertion` and golangci
+  `forcetypeassert`.
+
 - **Duplication rules compare code across files.** `dry/duplicate` and `dry/structural-similarity`
   now report a copy whose original is in another file of the project (a helper copied into a
   sibling module, a component shared by two apps, a script copied into a second directory), in

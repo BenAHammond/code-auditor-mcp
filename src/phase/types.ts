@@ -100,6 +100,7 @@ export interface FactShapes {
   'react-component': ReactComponentScan[];
   'file-header': FileHeaderFact[];
   'silenced-checks': SilencedCheckFact[];
+  'type-escapes': TypeEscapeFact[];
   'code-block': CodeBlockFact[];
   'json-document': JsonDocumentFact[];
   'schema-validations': SchemaValidationFact[];
@@ -1552,6 +1553,10 @@ export type ReactJsxElementDetail = {
  *  (see `phase/silencedChecks.ts`). */
 export type SilencedCheckFact = import('./silencedChecks.js').SilencedCheck & { file: string };
 
+/** A construct that escapes the type checker instead of satisfying it
+ *  (see `phase/typeEscapes.ts`). */
+export type TypeEscapeFact = import('./typeEscapes.js').TypeEscape & { file: string };
+
 /**
  * The per-file `file-header` fact — the leading documentation comment a file
  * carries (or `null` when there is none). The producer runs the legacy
@@ -2597,6 +2602,7 @@ export interface SupplyingFormats {
   'react-component': 'typescript' | 'tsx' | 'javascript';
   'file-header': 'typescript' | 'tsx' | 'javascript' | 'go';
   'silenced-checks': 'typescript' | 'tsx' | 'javascript' | 'go';
+  'type-escapes': 'typescript' | 'tsx' | 'javascript' | 'go';
   'code-block': 'typescript' | 'tsx' | 'javascript' | 'go' | 'lua';
   'json-document': 'json';
   'file-imports': 'typescript' | 'tsx' | 'javascript' | 'go' | 'lua';

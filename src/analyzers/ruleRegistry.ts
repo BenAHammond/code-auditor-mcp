@@ -671,6 +671,21 @@ export const RULE_REGISTRY: Record<string, Readonly<RuleRegistryEntry>> = {
       ],
     },
   },
+  'type-escape': {
+    input: ['files'],
+    resolvable: false,
+    message: 'Type escape: an explicit `any`, a double cast, a non-null assertion, or a Go type assertion without its `ok` check.',
+    docs: 'type-escape',
+    thresholds: [],
+    samples: {
+      valid: [
+        { code: 'const order = parseOrder(row as unknown);', nearMiss: true },
+      ],
+      invalid: [
+        { code: 'const user = payload as any;' },
+      ],
+    },
+  },
   'hardcoded-connection': {
     input: ['files'],
     resolvable: false,

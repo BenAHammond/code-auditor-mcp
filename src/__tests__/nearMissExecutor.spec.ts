@@ -252,6 +252,7 @@ const RUNNERS: Record<string, Runner> = {
   'hardcoded-secret': runSecrets,
   // shortcuts
   'silenced-check': runShortcuts,
+  'type-escape': runShortcuts,
   // security (Spec 61 R6)
   'command-injection-risk': runSecurity,
   'dynamic-require-of-project-path': runSecurity,

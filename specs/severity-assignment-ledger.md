@@ -149,6 +149,7 @@ maintainability/readability gap — anchored high in the spec.
 | `method-documentation` | warning | high | A missing method doc comment is a readability gap. | yes |
 | `value-documentation` | (new) | high | A missing doc comment on an exported value is the same readability gap as on an exported function; added with the family's level. | no |
 | `silenced-check` | (new) | high | A focused test, a skipped test with no reason, or an unexplained type/lint suppression is how a failing check goes quiet in an agent's edit; it gates so the silencing is reviewed in the same edit. The authorities (ESLint no-only-tests, ban-ts-comment, require-description, golangci nolintlint) treat these as errors. | no |
+| `type-escape` | (new) | high | An explicit `any`, a double cast, a non-null assertion or an unchecked Go type assertion is how an agent quiets a type error instead of fixing it; it gates so the escape is reviewed in the same edit. Edit-scoped: only lines an edit adds are judged. The authorities (typescript-eslint no-explicit-any, no-non-null-assertion; golangci forcetypeassert) treat these as errors. | no |
 
 ---
 
