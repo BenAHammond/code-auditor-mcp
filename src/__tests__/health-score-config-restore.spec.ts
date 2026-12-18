@@ -20,6 +20,7 @@
  *   4. The severity-gate siblings are now a *visible error*, not a silent drop —
  *      a stale `maxSevere` in the restored `thresholds` object is rejected.
  */
+import { tempDir } from './helpers/tempDir.js';
 import { describe, it, expect } from 'vitest';
 import { mkdtemp, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -42,7 +43,7 @@ describe('health-score config-key restore', () => {
   });
 
   it('thresholds survives sanitization (key back in PROJECT_FILE_CONFIG_KEYS)', async () => {
-    const dir = await mkdtemp(join(tmpdir(), 'ca-health-config-'));
+    const dir = tempDir('ca-health-config-');
     scratchDirs.push(dir);
     const configPath = await writeConfig(dir, { thresholds: { minHealthScore: 82 } });
 
@@ -53,26 +54,26 @@ describe('health-score config-key restore', () => {
   });
 
   it('loadMinHealthScore reads the configured floor, or the default, or undefined with no config', async () => {
-    const withConfig = await mkdtemp(join(tmpdir(), 'ca-health-set-'));
+    const withConfig = tempDir('ca-health-set-');
     scratchDirs.push(withConfig);
     await writeConfig(withConfig, { thresholds: { minHealthScore: 80 } });
     expect(await loadMinHealthScore(withConfig)).toBe(80);
 
-    const noConfig = await mkdtemp(join(tmpdir(), 'ca-health-unset-'));
+    const noConfig = tempDir('ca-health-unset-');
     scratchDirs.push(noConfig);
     expect(await loadMinHealthScore(noConfig)).toBeUndefined();
 
     // A config file that does not set `minHealthScore` yields the config default
     // (the loader merges `getDefaultConfig()`), which is the same constant the
     // final `resolveHealthThreshold` fallback would reach — so both paths agree.
-    const absentKey = await mkdtemp(join(tmpdir(), 'ca-health-absent-'));
+    const absentKey = tempDir('ca-health-absent-');
     scratchDirs.push(absentKey);
     await writeConfig(absentKey, { minSeverity: 'high' });
     expect(await loadMinHealthScore(absentKey)).toBe(DEFAULT_HEALTH_SCORE_THRESHOLD);
   });
 
   it('a stale severity-gate sibling inside thresholds is rejected, not silently ignored', async () => {
-    const dir = await mkdtemp(join(tmpdir(), 'ca-health-stale-'));
+    const dir = tempDir('ca-health-stale-');
     scratchDirs.push(dir);
     const configPath = await writeConfig(dir, { thresholds: { maxSevere: 100, minHealthScore: 80 } });
 
@@ -80,7 +81,7 @@ describe('health-score config-key restore', () => {
   });
 
   it('an out-of-range minHealthScore is rejected', async () => {
-    const dir = await mkdtemp(join(tmpdir(), 'ca-health-range-'));
+    const dir = tempDir('ca-health-range-');
     scratchDirs.push(dir);
     const configPath = await writeConfig(dir, { thresholds: { minHealthScore: 101 } });
 

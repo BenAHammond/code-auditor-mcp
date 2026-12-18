@@ -16,7 +16,8 @@
  *   5. `escapeSql(x)` treated as raw interpolation → `sanitizerNames` gate
  *   6. a class defined in a CSS comment            → CSS AST comment-node filtering
  */
-import { describe, it, expect, beforeAll } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import { rmSync } from 'node:fs';
 import { initParsers, initializeLanguages, LanguageRegistry } from '../languages/index.js';
 import type { LanguageAdapter } from '../languages/types.js';
 import { runDataAccessSlice } from '../phase/runner.js';
@@ -69,6 +70,10 @@ export function clearPool(): void {
     const violations = await analyzeDataAccess(code, 'pool-length');
     expect(violations).toHaveLength(0);
   });
+});
+
+afterAll(() => {
+  rmSync(tmpDir, { recursive: true, force: true });
 });
 
 // ══════════════════════════════════════════════════════════════════

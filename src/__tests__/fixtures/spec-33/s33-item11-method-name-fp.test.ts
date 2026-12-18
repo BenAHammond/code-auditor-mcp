@@ -15,7 +15,8 @@
  * raw-SQL entry point (`db.raw(...)`) must still be flagged.
  */
 
-import { describe, it, expect, beforeAll } from 'vitest';
+import { rmSync } from 'node:fs';
+import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { initParsers, initializeLanguages } from '../../../languages/index.js';
 import { runDataAccessSlice } from '../../../phase/runner.js';
 import { mkdir } from 'fs/promises';
@@ -23,6 +24,10 @@ import { join } from 'path';
 import { tmpdir } from 'os';
 
 const fixtureDir = join(tmpdir(), 'spec33-item11-' + Date.now());
+
+afterAll(() => {
+  rmSync(fixtureDir, { recursive: true, force: true });
+});
 
 /**
  * The Directus FP shape: a lodash-style object-path accessor whose interpolated

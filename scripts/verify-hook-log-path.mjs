@@ -45,6 +45,8 @@ function fail(msg) {
 }
 
 const tmp = mkdtempSync(join(tmpdir(), 'ca-hook-log-path-'));
+// `fail()` calls process.exit, which skips `finally`; the exit hook removes it either way.
+process.on('exit', () => rmSync(tmp, { recursive: true, force: true }));
 try {
   const regen = spawnSync(process.execPath, [GENERATOR, '--out-dir', tmp], {
     encoding: 'utf-8',

@@ -8,7 +8,8 @@
  * simple shapes, which is the Spec-19 R1 defect).
  */
 
-import { describe, it, expect, beforeAll } from 'vitest';
+import { rmSync } from 'node:fs';
+import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { initParsers, initializeLanguages, LanguageRegistry } from '../../../languages/index.js';
 import { parseFile } from '../../../languages/adapterBridge.js';
 import type { LanguageAdapter } from '../../../languages/types.js';
@@ -17,6 +18,10 @@ import { join } from 'path';
 import { tmpdir } from 'os';
 
 const fixtureDir = join(tmpdir(), 'spec19-complexity-' + Date.now());
+
+afterAll(() => {
+  rmSync(fixtureDir, { recursive: true, force: true });
+});
 
 // All the test shapes — each is a complete TypeScript module with one
 // function/component of known cyclomatic complexity.

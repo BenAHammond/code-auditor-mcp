@@ -18,6 +18,7 @@
  *      paths for manifests that are absent.
  */
 
+import { tempDir } from '../__tests__/helpers/tempDir.js';
 import { describe, it, expect } from 'vitest';
 import { mkdtemp, writeFile, mkdir } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -88,7 +89,7 @@ describe('computeManifestStaleness', () => {
 
 describe('readProjectManifest', () => {
   it('reads package.json dependencies, devDependencies, and peerDependencies', async () => {
-    const dir = await mkdtemp(path.join(tmpdir(), 'ca-manifest-'));
+    const dir = tempDir('ca-manifest-');
     await writeFile(
       path.join(dir, 'package.json'),
       JSON.stringify({
@@ -106,7 +107,7 @@ describe('readProjectManifest', () => {
   });
 
   it('reads go.mod require lines, both single-line and block form', async () => {
-    const dir = await mkdtemp(path.join(tmpdir(), 'ca-gomod-'));
+    const dir = tempDir('ca-gomod-');
     await writeFile(
       path.join(dir, 'go.mod'),
       [
@@ -134,7 +135,7 @@ describe('readProjectManifest', () => {
   });
 
   it('returns empty names and null paths when neither manifest exists', async () => {
-    const dir = await mkdtemp(path.join(tmpdir(), 'ca-nomanifest-'));
+    const dir = tempDir('ca-nomanifest-');
     await mkdir(path.join(dir, 'src')); // a non-manifest file — still nothing to read
 
     const manifest = await readProjectManifest(dir);

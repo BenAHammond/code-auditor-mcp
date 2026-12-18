@@ -13,7 +13,8 @@
  * and `checkQueryPatterns` directly.
  */
 
-import { describe, it, expect, beforeAll } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import { rmSync } from 'node:fs';
 import { initParsers, initializeLanguages, LanguageRegistry } from '../languages/index.js';
 import { parseFile } from '../languages/adapterBridge.js';
 import type { LanguageAdapter } from '../languages/types.js';
@@ -100,4 +101,8 @@ describe('query-shape rules carry no test-file predicate — configuration alone
     const violations = checkQueryPatterns(ast, tsAdapter, source, {} as any);
     expect(violations.filter((v) => v.rule === 'too-many-queries')).toHaveLength(1);
   });
+});
+
+afterAll(() => {
+  rmSync(tmpDir, { recursive: true, force: true });
 });

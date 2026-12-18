@@ -55,6 +55,8 @@ if (!existsSync(DIST_CLI)) {
 const committed = readFileSync(DIST_CLI);
 
 const tmp = mkdtempSync(join(tmpdir(), 'ca-dist-fresh-'));
+// `fail()` calls process.exit, which skips `finally`; the exit hook removes it either way.
+process.on('exit', () => rmSync(tmp, { recursive: true, force: true }));
 try {
   // Compile the current source into a scratch dir. Only `cli.js` is compared, so
   // the declaration/sourcemap artifacts land in the scratch dir and are discarded.

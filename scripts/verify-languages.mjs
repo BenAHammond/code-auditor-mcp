@@ -146,6 +146,8 @@ const fixtureDir = mkdtempSync(join(tmpdir(), 'ca-verify-langs-src-'));
 // copies and abandoned project indexes there. Point XDG_CACHE_HOME at a throwaway
 // dir so the audit never touches the operator's real cache.
 const cacheDir = mkdtempSync(join(tmpdir(), 'ca-verify-langs-cache-'));
+// Early `process.exit` calls skip the `finally` blocks below; remove every scratch dir on exit.
+process.on('exit', () => { for (const d of [outDir, fixtureDir, cacheDir]) rmSync(d, { recursive: true, force: true }); });
 writeFileSync(join(fixtureDir, 'main.go'), GO_SOURCE);
 writeFileSync(join(fixtureDir, 'sample_test.go'), GO_TEST_SOURCE);
 writeFileSync(join(fixtureDir, 'index.ts'), TS_SOURCE);
@@ -221,6 +223,7 @@ console.log('  [audit] addon.lua      →', luaAnalyzed ? 'analyzed,' : 'DROPPED
 // carry its own `getLanguageFromPath` returning `unknown` for `.go`. Re-run it
 // against a fresh data dir and assert the indexed `language` column.
 const dataDir = mkdtempSync(join(tmpdir(), 'ca-verify-langs-data-'));
+process.on('exit', () => rmSync(dataDir, { recursive: true, force: true }));
 let syncOk = true;
 try {
   execFileSync('node', ['--expose-gc', CLI, 'index', 'sync', '--path', fixtureDir, '--json'], {

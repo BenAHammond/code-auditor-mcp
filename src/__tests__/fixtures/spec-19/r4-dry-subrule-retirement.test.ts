@@ -12,7 +12,8 @@
  * - Positive control: dry/duplicate still fires for token-identical blocks
  */
 
-import { describe, it, expect, beforeAll } from 'vitest';
+import { rmSync } from 'node:fs';
+import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { initParsers, initializeLanguages, LanguageRegistry } from '../../../languages/index.js';
 import { parseFile } from '../../../languages/adapterBridge.js';
 import type { LanguageAdapter } from '../../../languages/types.js';
@@ -22,6 +23,10 @@ import { join } from 'path';
 import { tmpdir } from 'os';
 
 const fixtureDir = join(tmpdir(), 'spec19-r4-' + Date.now());
+
+afterAll(() => {
+  rmSync(fixtureDir, { recursive: true, force: true });
+});
 
 // ── Fixture sources ──────────────────────────────────────────────────
 

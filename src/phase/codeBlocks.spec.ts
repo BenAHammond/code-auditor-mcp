@@ -3,6 +3,7 @@
  * repeated logic): a chain rooted at a binding imported from a package is; one
  * rooted at an alias import (`@/lib/db`, `~/lib/db`) is the project's code.
  */
+import { tempDir } from '../__tests__/helpers/tempDir.js';
 import { describe, it, expect, beforeAll } from 'vitest';
 import { initializeLanguages, initParsers } from '../languages/index.js';
 import { TreeSitterTypeScriptAdapter } from '../languages/typescript/TreeSitterTypeScriptAdapter.js';
@@ -47,7 +48,7 @@ describe('extractCodeBlocks — chains rooted at a package', () => {
 describe('extractCodeBlocks — a bare tsconfig `paths` alias', () => {
   /** A project whose tsconfig maps `components/*` to `src/components/*`. */
   function aliasedProject(): string {
-    const root = mkdtempSync(path.join(tmpdir(), 'ca-paths-'));
+    const root = tempDir('ca-paths-');
     writeFileSync(path.join(root, 'tsconfig.json'), JSON.stringify({
       compilerOptions: { baseUrl: '.', paths: { 'components/*': ['src/components/*'] } },
     }));

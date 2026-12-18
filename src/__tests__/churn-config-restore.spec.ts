@@ -16,6 +16,7 @@
  *   3. The window actually flows into extraction — `churn_hash` changes when the
  *      configured `churnWindowMonths` changes.
  */
+import { tempDir } from './helpers/tempDir.js';
 import { describe, it, expect, afterEach } from 'vitest';
 import { mkdtemp, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -26,8 +27,6 @@ import { loadConfig } from '../config/configLoader.js';
 import { getDefaultConfig, DEFAULT_CHURN_CONFIG } from '../config/defaults.js';
 import { extractChurn } from '../churn/churnExtractor.js';
 import { CodeIndexDB } from '../codeIndexDB.js';
-
-const scratchDirs: string[] = [];
 
 afterEach(() => {
   CodeIndexDB.resetInstance();
@@ -43,8 +42,7 @@ describe('churn config-key restore', () => {
   });
 
   it('churn survives .codeauditor.json sanitization (key back in PROJECT_FILE_CONFIG_KEYS)', async () => {
-    const dir = await mkdtemp(join(tmpdir(), 'ca-churn-config-'));
-    scratchDirs.push(dir);
+    const dir = tempDir('ca-churn-config-');
     const configPath = join(dir, '.codeauditor.json');
     await writeFile(configPath, JSON.stringify({ churn: { churnWindowMonths: 24 } }));
 
@@ -55,8 +53,7 @@ describe('churn config-key restore', () => {
   });
 
   it('the configured window flows into extraction (churn_hash changes with churnWindowMonths)', async () => {
-    const dir = await mkdtemp(join(tmpdir(), 'ca-churn-repo-'));
-    scratchDirs.push(dir);
+    const dir = tempDir('ca-churn-repo-');
 
     execFileSync('git', ['init', '-q'], { cwd: dir });
     execFileSync('git', ['config', 'user.email', 't@example.com'], { cwd: dir });
