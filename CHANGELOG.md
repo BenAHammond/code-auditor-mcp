@@ -9,14 +9,6 @@ Batched on `feat/language-parity`; the version is chosen when the batch is relea
 
 ### Added
 
-- **Duplication rules compare code across files.** `dry/duplicate` and `dry/structural-similarity`
-  now report a copy whose original is in another file of the project (a helper copied into a
-  sibling module, a component shared by two apps, a script copied into a second directory), in
-  TypeScript, JavaScript, Go and Lua. A file's first copy is reported against the earliest
-  occurrence; repeats within one file are reported as before, and no existing finding changes. A
-  block copied verbatim from another file is reported once, as `dry/duplicate`. The structural
-  pass compares only candidate pairs that can reach the similarity threshold (prefix filtering on
-  the rarest skeleton bigrams), about 1.8× the per-file pass's time on recall-protocol.
 - **Go cover profiles import as measured coverage.** `code-audit coverage import cover.out` reads
   `go test -coverprofile` output alongside LCOV and Istanbul. Module-qualified paths map to the
   repository through `go.mod`'s module path; a function whose opening block never ran is imported

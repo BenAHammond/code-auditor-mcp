@@ -495,47 +495,6 @@ function perFileGroups(
   return byFile;
 }
 
-/** The fix both duplication rules suggest: replace the copy with a call. */
-const EXTRACT_FIX_TEXT = '// Consider extracting to a shared function';
-
-/** The `dry/duplicate` finding for `block`, an exact copy of `original`. */
-function exactDuplicateFinding(block: CodeBlockBlock, original: CodeBlockBlock): Finding {
-  return {
-    ruleId: 'dry/duplicate',
-    severity: 'high',
-    message: `Duplicate code block detected (${block.lineCount} lines). ` +
-      `First occurrence at ${original.file}:${original.start.line}`,
-    file: block.file,
-    line: block.start.line,
-    column: block.start.column,
-    symbol: block.hash,
-    resolution: {
-      action: 'extract-duplicate',
-      summary: `Extract the ${block.lineCount}-line block duplicated at ${original.file}:${original.start.line} into a shared function both sites call.`,
-      files: [block.file, original.file],
-      lines: [block.start.line, original.start.line],
-    },
-    fix: { oldText: block.text, newText: EXTRACT_FIX_TEXT },
-  };
-}
-
-/** The `dry/structural-similarity` finding for `block`, similar to `original`
- *  and to `others` more earlier blocks. */
-function structuralFinding(block: CodeBlockBlock, original: CodeBlockBlock, similarity: number, others: number): Finding {
-  return {
-    ruleId: 'dry/structural-similarity',
-    severity: 'high',
-    message: `Structurally similar code block detected (${Math.round(similarity * 100)}% similar). ` +
-      `First occurrence at ${original.file}:${original.start.line}` +
-      (others > 0 ? ` (and ${others} more similar block${others === 1 ? '' : 's'})` : ''),
-    file: block.file,
-    line: block.start.line,
-    column: block.start.column,
-    symbol: block.hash,
-    fix: { oldText: block.text, newText: EXTRACT_FIX_TEXT },
-  };
-}
-
 /** Re-homes `reportExactDuplicates` (per file): group by hash, flag repeats. */
 function detectExactDuplicates(blocks: CodeBlockBlock[], cfg: DryBlockConfig): Finding[] {
   const minLine = cfg.minLineThreshold || 5;
@@ -557,7 +516,23 @@ function detectExactDuplicates(blocks: CodeBlockBlock[], cfg: DryBlockConfig): F
     for (let i = 1; i < sorted.length; i++) {
       const block = sorted[i];
       if (spansOverlap(original, block)) continue;
-      findings.push(exactDuplicateFinding(block, original));
+      findings.push({
+        ruleId: 'dry/duplicate',
+        severity: 'high',
+        message: `Duplicate code block detected (${block.lineCount} lines). ` +
+          `First occurrence at ${original.file}:${original.start.line}`,
+        file: block.file,
+        line: block.start.line,
+        column: block.start.column,
+        symbol: block.hash,
+        resolution: {
+          action: 'extract-duplicate',
+          summary: `Extract the ${block.lineCount}-line block duplicated at ${original.file}:${original.start.line} into a shared function both sites call.`,
+          files: [block.file, original.file],
+          lines: [block.start.line, original.start.line],
+        },
+        fix: { oldText: block.text, newText: '// Consider extracting to a shared function' },
+      });
     }
   }
   return findings;
@@ -588,156 +563,18 @@ function detectStructuralDuplicates(blocks: CodeBlockBlock[], cfg: DryBlockConfi
     const { original } = earlier[0];
     const similarity = Math.max(...earlier.map((e) => e.similarity));
     const others = earlier.length - 1;
-    findings.push(structuralFinding(block, original, similarity, others));
-  }
-  return findings;
-}
-
-// ── Cross-file arms ─────────────────────────────────────────────────────────
-//
-// The per-file passes above stay as they are; these add only what they cannot
-// see: a copy whose earliest match is in another file. A block the per-file pass
-// already reported is not reported again, so every existing finding (and its
-// fingerprint) is unchanged.
-
-/** The blocks the per-file pass of a rule compares, across every file. */
-function comparableBlocks(
-  facts: readonly CodeBlockFact[],
-  excluded: ExcludeMatcher,
-  cfg: DryBlockConfig,
-  includeLua: boolean,
-): CodeBlockBlock[] {
-  const minLine = cfg.minLineThreshold || 5;
-  const out: CodeBlockBlock[] = [];
-  for (const { blocks } of perFileGroups(facts, excluded, includeLua).values()) {
-    out.push(...deduplicateBlocks(blocks.filter((b) => b.lineCount >= minLine)));
-  }
-  return out.sort(byFileAndLine);
-}
-
-/** `${file}:${line}` of every block a per-file pass reported. */
-function reportedAt(findings: readonly Finding[]): Set<string> {
-  return new Set(findings.map((f) => `${f.file}:${f.line}`));
-}
-
-/**
- * `dry/duplicate` across files: for an exact copy in several files, each file's
- * first copy (after the first file) is reported against the earliest occurrence.
- * Later copies in the same file are the per-file pass's.
- */
-function detectCrossFileExactDuplicates(blocks: readonly CodeBlockBlock[], already: Set<string>): Finding[] {
-  const byHash = new Map<string, CodeBlockBlock[]>();
-  for (const block of blocks) {
-    const group = byHash.get(block.hash) ?? [];
-    group.push(block);
-    byHash.set(block.hash, group);
-  }
-  const findings: Finding[] = [];
-  for (const group of byHash.values()) {
-    const original = group[0];
-    const seenFiles = new Set([original.file]);
-    for (const block of group) {
-      if (seenFiles.has(block.file)) continue;
-      seenFiles.add(block.file);
-      if (already.has(`${block.file}:${block.start.line}`)) continue;
-      findings.push(exactDuplicateFinding(block, original));
-    }
-  }
-  return findings;
-}
-
-/** A block's skeleton bigram set, computed once for the cross-file pass. */
-function skeletonGrams(block: CodeBlockBlock): Set<string> {
-  return new Set(tokenBigrams(block.structuralSkeleton.split(/\s+/).filter(Boolean)));
-}
-
-/**
- * Each block's skeleton bigrams as integer ranks, rarest first (ranked by how
- * many blocks hold them), the order prefix filtering needs: two sets with
- * Jaccard ≥ t share a gram within each one's first `n − ⌈t·n⌉ + 1` grams.
- */
-function rarestFirstGrams(blocks: readonly CodeBlockBlock[]): Int32Array[] {
-  const sets = blocks.map(skeletonGrams);
-  const frequency = new Map<string, number>();
-  for (const set of sets) for (const g of set) frequency.set(g, (frequency.get(g) ?? 0) + 1);
-  const rank = new Map<string, number>();
-  [...frequency.keys()]
-    .sort((x, y) => (frequency.get(x)! - frequency.get(y)!) || (x < y ? -1 : x > y ? 1 : 0))
-    .forEach((g, r) => rank.set(g, r));
-  return sets.map((set) => Int32Array.from(set, (g) => rank.get(g)!).sort());
-}
-
-/** Jaccard similarity of two ascending, duplicate-free rank arrays. */
-function jaccardOfSorted(a: Int32Array, b: Int32Array): number {
-  let i = 0;
-  let k = 0;
-  let intersection = 0;
-  while (i < a.length && k < b.length) {
-    if (a[i] === b[k]) { intersection++; i++; k++; } else if (a[i] < b[k]) i++; else k++;
-  }
-  const union = a.length + b.length - intersection;
-  return union === 0 ? 0 : intersection / union;
-}
-
-/** The prefix length that guarantees two sets at Jaccard ≥ t share a prefix gram. */
-function prefixLength(size: number, threshold: number): number {
-  return size - Math.ceil(threshold * size - 1e-9) + 1;
-}
-
-/**
- * `dry/structural-similarity` across files: a block the per-file pass did not
- * report, structurally similar to a block in an earlier file, is reported once
- * against the earliest such block. A block with an exact copy in an earlier
- * file, and exact copies generally, are `dry/duplicate`'s. Candidates come from
- * an index of each earlier block's rarest grams (prefix filtering), which finds
- * every pair at or above the threshold without comparing every pair.
- */
-function detectCrossFileStructuralDuplicates(
-  blocks: readonly CodeBlockBlock[],
-  cfg: DryBlockConfig,
-  already: Set<string>,
-): Finding[] {
-  const threshold = cfg.similarityThreshold ?? 0.85;
-  const grams = rarestFirstGrams(blocks);
-  // A block with an exact copy in an earlier file is `dry/duplicate`'s.
-  const firstFileOfHash = new Map<string, string>();
-  for (const b of blocks) if (!firstFileOfHash.has(b.hash)) firstFileOfHash.set(b.hash, b.file);
-
-  const index = new Map<number, number[]>();
-  const findings: Finding[] = [];
-  for (let j = 0; j < blocks.length; j++) {
-    const block = blocks[j];
-    const prefix = grams[j].subarray(0, prefixLength(grams[j].length, threshold));
-    const reportable = grams[j].length > 0
-      && !already.has(`${block.file}:${block.start.line}`)
-      && firstFileOfHash.get(block.hash) === block.file;
-    if (reportable) {
-      const candidates = new Set<number>();
-      for (const g of prefix) for (const i of index.get(g) ?? []) candidates.add(i);
-      // The earliest similar block is the original; the message shows the highest similarity.
-      let earliest = -1;
-      let highest = 0;
-      let matches = 0;
-      for (const i of candidates) {
-        const original = blocks[i];
-        if (original.file === block.file || original.hash === block.hash) continue;
-        const similarity = jaccardOfSorted(grams[i], grams[j]);
-        if (similarity < threshold) continue;
-        matches++;
-        if (earliest < 0 || i < earliest) earliest = i;
-        highest = Math.max(highest, similarity);
-      }
-      if (earliest >= 0) {
-        const original = blocks[earliest];
-        const others = matches - 1;
-        findings.push(structuralFinding(block, original, highest, others));
-      }
-    }
-    for (const g of prefix) {
-      const list = index.get(g);
-      if (list) list.push(j);
-      else index.set(g, [j]);
-    }
+    findings.push({
+      ruleId: 'dry/structural-similarity',
+      severity: 'high',
+      message: `Structurally similar code block detected (${Math.round(similarity * 100)}% similar). ` +
+        `First occurrence at ${original.file}:${original.start.line}` +
+        (others > 0 ? ` (and ${others} more similar block${others === 1 ? '' : 's'})` : ''),
+      file: block.file,
+      line: block.start.line,
+      column: block.start.column,
+      symbol: block.hash,
+      fix: { oldText: block.text, newText: '// Consider extracting to a shared function' },
+    });
   }
   return findings;
 }
@@ -1199,12 +1036,9 @@ const dryDuplicate: RuleDefinition<DuplicateBlockNeeds> = {
   analyze(ctx): Finding[] {
     const cfg = resolveBlockConfig(ctx.thresholds);
     const findings: Finding[] = [];
-    const excluded = excludeMatcher(cfg, ctx.projectRoot);
-    for (const { blocks } of perFileGroups(ctx.facts['code-block'], excluded).values()) {
+    for (const { blocks } of perFileGroups(ctx.facts['code-block'], excludeMatcher(cfg, ctx.projectRoot)).values()) {
       findings.push(...detectExactDuplicates(blocks, cfg));
     }
-    const across = comparableBlocks(ctx.facts['code-block'], excluded, cfg, false);
-    findings.push(...detectCrossFileExactDuplicates(across, reportedAt(findings)));
     findings.push(...detectLuaExactDuplicates(ctx.facts['code-block'], excludeMatcher(cfg, ctx.projectRoot)));
     return findings;
   },
@@ -1222,12 +1056,9 @@ const dryStructuralSimilarity: RuleDefinition<CodeBlockNeeds> = {
   analyze(ctx): Finding[] {
     const cfg = resolveBlockConfig(ctx.thresholds);
     const findings: Finding[] = [];
-    const excluded = excludeMatcher(cfg, ctx.projectRoot);
-    for (const { blocks } of perFileGroups(ctx.facts['code-block'], excluded, true).values()) {
+    for (const { blocks } of perFileGroups(ctx.facts['code-block'], excludeMatcher(cfg, ctx.projectRoot), true).values()) {
       findings.push(...detectStructuralDuplicates(blocks, cfg));
     }
-    const across = comparableBlocks(ctx.facts['code-block'], excluded, cfg, true);
-    findings.push(...detectCrossFileStructuralDuplicates(across, cfg, reportedAt(findings)));
     return findings;
   },
 };
