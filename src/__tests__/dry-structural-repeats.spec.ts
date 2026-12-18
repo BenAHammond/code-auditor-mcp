@@ -71,4 +71,27 @@ ${Array.from({ length: 18 }, (_, i) => `${word} step ${i + 1}: do the ${word} th
     ]);
     expect(findings.filter((f) => f.ruleId === 'dry/structural-similarity')).toEqual([]);
   });
+
+  it('still pairs two methods whose code sits inside template interpolations', async () => {
+    const call = (fn: string, word: string): string => `  ${fn}(params) {
+    return \`fn(\${columnize(
+      params.column,
+      this.builder,
+      this.client,
+      this.bindings
+    )}, ${word} \${this.client.parameter(
+      params.path,
+      this.builder,
+      this.bindings
+    )} = \${this.client.parameter(
+      params.value,
+      this.builder,
+      this.bindings
+    )})\`;
+  }`;
+    const findings = await runDrySlice([
+      { path: 'src/compiler.ts', content: `export class Compiler {\n${call('jsonSet', 'set')}\n\n${call('jsonInsert', 'insert')}\n}\n` },
+    ]);
+    expect(findings.filter((f) => f.ruleId === 'dry/structural-similarity' || f.ruleId === 'dry/duplicate')).toHaveLength(1);
+  });
 });

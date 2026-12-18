@@ -584,16 +584,65 @@ function detectExactDuplicates(blocks: CodeBlockBlock[], cfg: DryBlockConfig): F
 }
 
 /**
- * A block's lines of code for the structural floor: its non-blank lines with
- * each backtick literal (a TS/JS template, a Go raw string) collapsed to one
- * token. A method that only returns a 20-line template holds one line of code,
- * and two such methods share a skeleton (`return LIT`) whatever their text.
+ * A block's lines of code for the structural floor: lines holding anything
+ * outside a backtick literal's text. A template's `${…}` interpolations are
+ * code; its literal text is not. A method that only returns a 20-line template
+ * holds a few lines of code, and two such methods share a skeleton
+ * (`return LIT`) whatever their text — while two templates built from the same
+ * interpolated calls still count every line those calls span.
  * `dry/duplicate` keeps raw lines: the same 20-line text pasted twice is a copy.
  * @param block - The block.
- * @returns Its non-blank lines outside multi-line literals.
+ * @returns Its lines with code outside template text.
  */
 function codeLineCount(block: CodeBlockBlock): number {
-  return block.text.replace(/`[^`]*`/g, '``').split('\n').filter((line) => line.trim().length > 0).length;
+  const text = block.text;
+  const codeLines = new Set<number>();
+  // Each entry is an open template; its number is the brace depth of the
+  // interpolation in progress (-1 while in the template's own text).
+  const templates: number[] = [];
+  let line = 0;
+  let quote: string | null = null;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (c === '\n') { line++; continue; }
+    const top = templates.length > 0 ? templates[templates.length - 1] : null;
+    if (top === -1) {
+      // Template text: only an escape, the closing backtick or `${` matters.
+      if (c === '\\') { if (text[i + 1] !== '\n') i++; continue; }
+      if (c === '`') { templates.pop(); codeLines.add(line); continue; }
+      if (c === '$' && text[i + 1] === '{') { templates[templates.length - 1] = 0; codeLines.add(line); i++; }
+      continue;
+    }
+    if (quote) {
+      if (c === '\\') { if (text[i + 1] !== '\n') i++; continue; }
+      if (c === quote) quote = null;
+      codeLines.add(line);
+      continue;
+    }
+    if (c.trim() === '') continue;
+    codeLines.add(line);
+    if (c === '/' && text[i + 1] === '/') {
+      // A line comment: code for counting, but its quotes and backticks are text.
+      while (i + 1 < text.length && text[i + 1] !== '\n') i++;
+      continue;
+    }
+    if (c === '/' && text[i + 1] === '*') {
+      const close = text.indexOf('*/', i + 2);
+      const end = close === -1 ? text.length : close + 2;
+      for (let j = i; j < end; j++) {
+        if (text[j] === '\n') { line++; codeLines.add(line); }
+      }
+      i = end - 1;
+      continue;
+    }
+    if (c === '"' || c === "'") { quote = c; continue; }
+    if (c === '`') { templates.push(-1); continue; }
+    if (top !== null) {
+      if (c === '{') templates[templates.length - 1] = top + 1;
+      else if (c === '}') templates[templates.length - 1] = top === 0 ? -1 : top - 1;
+    }
+  }
+  return codeLines.size;
 }
 
 /** Re-homes `reportStructuralDuplicates` (per file): Jaccard over token-kind skeletons. */
