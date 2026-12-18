@@ -4,13 +4,14 @@
  * test or an unexplained suppression is how a failing check goes quiet.
  */
 import { declareNeeds } from '../languageCoverage.js';
-import type { RuleDefinition, Finding, SilencedCheckFact, TypeEscapeFact, LeftoverFact, StubBodyFact, TestEnvironmentFact, ShortCircuitFact, PackageImportFact, HarnessTamperingFact } from '../types.js';
+import type { RuleDefinition, Finding, SilencedCheckFact, TypeEscapeFact, LeftoverFact, StubBodyFact, TestEnvironmentFact, ShortCircuitFact, PackageImportFact, HarnessTamperingFact, ImportedCallFact } from '../types.js';
 import { RULE_REGISTRY } from '../../analyzers/ruleRegistry.js';
 import path from 'node:path';
 import { compileGlobList } from '../../utils/fileDiscovery.js';
 import type { AddedLines, FileDiff } from '../../editLines.js';
 import { findWeakenings, codeUnderTest } from '../weakenedTests.js';
 import { DependencyJudge } from '../undeclaredImports.js';
+import { DeprecationResolver } from '../deprecatedCalls.js';
 import { nearestPackageJson } from '../../utils/installedPackage.js';
 import { readFileSync } from 'node:fs';
 
@@ -452,8 +453,61 @@ const harnessTampering: RuleDefinition<typeof TAMPERING_NEEDS> = {
   },
 };
 
+const DEPRECATED_NEEDS = declareNeeds({
+  typescript: { reads: ['imported-calls'] },
+  go: { reads: ['imported-calls'] },
+  lua: { unsupported: true },
+});
+const DEPRECATED_META = RULE_REGISTRY['deprecated-call'];
+
+/**
+ * One finding per call whose declaration is marked deprecated.
+ * @param facts - The imported-call facts of every file.
+ * @param projectRoot - The audited project's root; fact paths resolve against it.
+ * @returns The findings.
+ */
+export function detectDeprecatedCalls(facts: readonly ImportedCallFact[], projectRoot: string): Finding[] {
+  const resolver = new DeprecationResolver();
+  const counts = new Map<string, number>();
+  const out: Finding[] = [];
+  for (const c of facts) {
+    const note = resolver.noteFor(path.resolve(projectRoot, c.file), c, c.language);
+    if (note === null) continue;
+    const key = `${c.file}:${c.construct}`;
+    const n = (counts.get(key) ?? 0) + 1;
+    counts.set(key, n);
+    const authority = c.language === 'go' ? 'SA1019' : 'no-deprecated';
+    out.push({
+      ruleId: 'deprecated-call',
+      severity: 'high',
+      message: `Deprecated API: \`${c.construct}\` is marked deprecated${note ? ` — ${note}` : ''}, so new code starts on an API already marked for removal (${authority}).`,
+      file: c.file,
+      line: c.line,
+      column: c.column,
+      symbol: `${c.construct}#${n}`,
+    });
+  }
+  return out;
+}
+
+/** deprecated-call — edit-scoped: judges the calls an edit adds. */
+const deprecatedCall: RuleDefinition<typeof DEPRECATED_NEEDS> = {
+  id: 'deprecated-call',
+  judgesEdits: true,
+  analyzer: 'shortcuts',
+  needs: DEPRECATED_NEEDS,
+  severity: 'high',
+  message: DEPRECATED_META.message,
+  docs: DEPRECATED_META.docs,
+  thresholds: DEPRECATED_META.thresholds,
+  samples: DEPRECATED_META.samples,
+  analyze(ctx): Finding[] {
+    return detectDeprecatedCalls(ctx.facts['imported-calls'], ctx.projectRoot);
+  },
+};
+
 /** The shortcut rules, in registry order. */
-export const shortcutRules: readonly (RuleDefinition<ShortcutNeeds> | RuleDefinition<typeof PACKAGE_NEEDS> | RuleDefinition<typeof TAMPERING_NEEDS>)[] = [
+export const shortcutRules: readonly (RuleDefinition<ShortcutNeeds> | RuleDefinition<typeof PACKAGE_NEEDS> | RuleDefinition<typeof TAMPERING_NEEDS> | RuleDefinition<typeof DEPRECATED_NEEDS>)[] = [
   silencedCheck,
   typeEscape,
   leftoverRule('work-marker', MARKER_META, SHORTCUT_NEEDS),
@@ -466,6 +520,7 @@ export const shortcutRules: readonly (RuleDefinition<ShortcutNeeds> | RuleDefini
   weakenedTest,
   undeclaredImport,
   harnessTampering,
+  deprecatedCall,
   {
     id: 'test-environment-branch',
     analyzer: 'shortcuts',

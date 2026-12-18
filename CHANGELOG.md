@@ -40,6 +40,15 @@ Batched on `feat/language-parity`; the version is chosen when the batch is relea
   `abstract class` is a hook and is not reported. `empty-catch` (high, gating) reports a catch clause
   with no statement and no comment (ESLint `no-empty`); a comment in the block is its reason.
 
+- **An added call to a deprecated API is reported (`deprecated-call`, high, edit-scoped).** A call
+  is reported when it resolves to a declaration marked deprecated: a JSDoc `@deprecated` export
+  of another in-repo module, or a Go `Deprecated:` doc paragraph in another package of the module
+  or in the standard library. The finding carries the note, which names the replacement:
+  "`ioutil.ReadFile` … simply calls os.ReadFile". The standard-library list
+  (`src/languages/go/stdlib-deprecated.json`, 84 functions in Go 1.25) is generated from the
+  toolchain's own source by `scripts/generate-go-stdlib-deprecated.mjs`. Authorities:
+  typescript-eslint `no-deprecated` and staticcheck SA1019.
+
 - **An edit that tampers with the harness is reported (`harness-tampering`, high, edit-scoped).**
   Three moves are reported in non-test code (the configured `testGlobs`). The first is
   `process.exit(` outside a CLI entry (a shebang, a package.json `bin` target, a `worker_threads`

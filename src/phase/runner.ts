@@ -1186,7 +1186,9 @@ export async function runShortcutsSlice(files: readonly InputFile[], thresholds:
     // undeclared-import judges against the manifests beside a real file; a single-file slice has none.
     'package-imports': [],
     // harness-tampering skips test files by the configured testGlobs and reads package.json bin targets.
-    'harness-tampering': [] }, ['typescript', 'tsx', 'javascript', 'go'], thresholds);
+    'harness-tampering': [],
+    // deprecated-call reads the declaring module from disk; a single-file slice has none.
+    'imported-calls': [] }, ['typescript', 'tsx', 'javascript', 'go'], thresholds);
 }
 
 // ── security-candidates slice (security-candidates → 3 defect rules) ────────

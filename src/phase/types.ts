@@ -102,6 +102,7 @@ export interface FactShapes {
   'silenced-checks': SilencedCheckFact[];
   'package-imports': PackageImportFact[];
   'harness-tampering': HarnessTamperingFact[];
+  'imported-calls': ImportedCallFact[];
   'type-escapes': TypeEscapeFact[];
   leftovers: LeftoverFact[];
   'stub-bodies': StubBodyFact[];
@@ -1913,6 +1914,9 @@ export type GoSwitchFact = {
  *  (see `phase/goNilErrReturns.ts`). */
 /** One module specifier a file imports, in every import form (see `phase/undeclaredImports.ts`). */
 /** A process exit, builtin rewrite or imported-binding write (see `phase/harnessTampering.ts`). */
+/** A call of a binding imported from another module (see `phase/deprecatedCalls.ts`). */
+export type ImportedCallFact = import('./deprecatedCalls.js').ImportedCall & { file: string; language: string };
+
 export type HarnessTamperingFact = import('./harnessTampering.js').Tampering & { file: string; language: string };
 
 export type PackageImportFact = import('./undeclaredImports.js').PackageImport & { file: string; language: string };
@@ -2643,6 +2647,7 @@ export interface SupplyingFormats {
   'silenced-checks': 'typescript' | 'tsx' | 'javascript' | 'go';
   'package-imports': 'typescript' | 'tsx' | 'javascript' | 'go';
   'harness-tampering': 'typescript' | 'tsx' | 'javascript' | 'go';
+  'imported-calls': 'typescript' | 'tsx' | 'javascript' | 'go';
   'type-escapes': 'typescript' | 'tsx' | 'javascript' | 'go';
   leftovers: 'typescript' | 'tsx' | 'javascript' | 'go';
   'stub-bodies': 'typescript' | 'tsx' | 'javascript' | 'go';

@@ -1,0 +1,131 @@
+{
+  "goVersion": "go1.25.3",
+  "packages": {
+    "crypto/dsa": "DSA is a legacy algorithm, and modern alternatives such as Ed25519 (implemented by package crypto/ed25519) should be used instead. Keys with 1024-bit moduli (L1024N160 parameters) are cryptographically weak, while bigger keys are not widely supported. Note that FIPS 186-5 no longer approves DSA for signature generation.",
+    "io/ioutil": "As of Go 1.16, the same functionality is now provided by package [io] or package [os], and those implementations should be preferred in new code. See the specific function documentation for details."
+  },
+  "functions": {
+    "bytes": {
+      "Title": "The rule Title uses for word boundaries does not handle Unicode punctuation properly. Use golang.org/x/text/cases instead."
+    },
+    "crypto/cipher": {
+      "NewCFBDecrypter": "CFB mode is not authenticated, which generally enables active attacks to manipulate and recover the plaintext. It is recommended that applications use [AEAD] modes instead. The standard library implementation of CFB is also unoptimized and not validated as part of the FIPS 140-3 module. If an unauthenticated [Stream] mode is required, use [NewCTR] instead.",
+      "NewCFBEncrypter": "CFB mode is not authenticated, which generally enables active attacks to manipulate and recover the plaintext. It is recommended that applications use [AEAD] modes instead. The standard library implementation of CFB is also unoptimized and not validated as part of the FIPS 140-3 module. If an unauthenticated [Stream] mode is required, use [NewCTR] instead.",
+      "NewOFB": "OFB mode is not authenticated, which generally enables active attacks to manipulate and recover the plaintext. It is recommended that applications use [AEAD] modes instead. The standard library implementation of OFB is also unoptimized and not validated as part of the FIPS 140-3 module. If an unauthenticated [Stream] mode is required, use [NewCTR] instead."
+    },
+    "crypto/elliptic": {
+      "GenerateKey": "for ECDH, use the GenerateKey methods of the [crypto/ecdh] package; for ECDSA, use the GenerateKey function of the crypto/ecdsa package.",
+      "Marshal": "for ECDH, use the crypto/ecdh package. This function returns an encoding equivalent to that of PublicKey.Bytes in crypto/ecdh.",
+      "Unmarshal": "for ECDH, use the crypto/ecdh package. This function accepts an encoding equivalent to that of the NewPublicKey methods in crypto/ecdh."
+    },
+    "crypto/rsa": {
+      "GenerateMultiPrimeKey": "The use of this function with a number of primes different from two is not recommended for the above security, compatibility, and performance reasons. Use [GenerateKey] instead."
+    },
+    "crypto/x509": {
+      "DecryptPEMBlock": "Legacy PEM encryption as specified in RFC 1423 is insecure by design. Since it does not authenticate the ciphertext, it is vulnerable to padding oracle attacks that can let an attacker recover the plaintext.",
+      "EncryptPEMBlock": "Legacy PEM encryption as specified in RFC 1423 is insecure by design. Since it does not authenticate the ciphertext, it is vulnerable to padding oracle attacks that can let an attacker recover the plaintext.",
+      "IsEncryptedPEMBlock": "Legacy PEM encryption as specified in RFC 1423 is insecure by design. Since it does not authenticate the ciphertext, it is vulnerable to padding oracle attacks that can let an attacker recover the plaintext.",
+      "ParseCRL": "Use [ParseRevocationList] instead.",
+      "ParseDERCRL": "Use [ParseRevocationList] instead."
+    },
+    "go/ast": {
+      "FilterPackage": "use the type checker [go/types] instead of [Package]; see [Object]. Alternatively, use [FilterFile].",
+      "MergePackageFiles": "this function is poorly specified and has unfixable bugs; also [Package] is deprecated.",
+      "NewPackage": "use the type checker [go/types] instead; see [Object].",
+      "PackageExports": "use the type checker [go/types] instead of [Package]; see [Object]. Alternatively, use [FileExports]."
+    },
+    "go/doc": {
+      "Synopsis": "New programs should use [Package.Synopsis] instead, which handles links in text properly.",
+      "ToHTML": "ToHTML cannot identify documentation links in the doc comment, because they depend on knowing what package the text came from, which is not included in this API.",
+      "ToText": "ToText cannot identify documentation links in the doc comment, because they depend on knowing what package the text came from, which is not included in this API."
+    },
+    "go/importer": {
+      "For": "Use [ForCompiler], which populates a FileSet with the positions of objects created by the importer."
+    },
+    "go/parser": {
+      "ParseDir": "ParseDir does not consider build tags when associating files with packages. For precise information about the relationship between packages and files, use golang.org/x/tools/go/packages, which can also optionally parse and type-check the files too."
+    },
+    "go/types": {
+      "NewInterface": "Use NewInterfaceType instead which allows arbitrary embedded types.",
+      "NewSignature": "Use [NewSignatureType] instead which allows for type parameters."
+    },
+    "io/ioutil": {
+      "NopCloser": "As of Go 1.16, this function simply calls [io.NopCloser].",
+      "ReadAll": "As of Go 1.16, this function simply calls [io.ReadAll].",
+      "ReadDir": "As of Go 1.16, [os.ReadDir] is a more efficient and correct choice: it returns a list of [fs.DirEntry] instead of [fs.FileInfo], and it returns partial results in the case of an error midway through reading a directory.",
+      "ReadFile": "As of Go 1.16, this function simply calls [os.ReadFile].",
+      "TempDir": "As of Go 1.17, this function simply calls [os.MkdirTemp].",
+      "TempFile": "As of Go 1.17, this function simply calls [os.CreateTemp].",
+      "WriteFile": "As of Go 1.16, this function simply calls [os.WriteFile]."
+    },
+    "math/rand": {
+      "Read": "For almost all use cases, [crypto/rand.Read] is more appropriate. If a deterministic source is required, use [math/rand/v2.ChaCha8.Read].",
+      "Seed": "As of Go 1.20 there is no reason to call Seed with a random value. Programs that call Seed with a known value to get a specific sequence of results should use New(NewSource(seed)) to obtain a local random generator."
+    },
+    "net/http/httputil": {
+      "NewClientConn": "Use the Client or Transport in package [net/http] instead.",
+      "NewProxyClientConn": "Use the Client or Transport in package [net/http] instead.",
+      "NewServerConn": "Use the Server in package [net/http] instead."
+    },
+    "path/filepath": {
+      "HasPrefix": "HasPrefix does not respect path boundaries and does not ignore case when required."
+    },
+    "reflect": {
+      "PtrTo": "Superseded by [PointerTo]."
+    },
+    "runtime": {
+      "CPUProfile": "Use the [runtime/pprof] package, or the handlers in the [net/http/pprof] package, or the [testing] package's -test.cpuprofile flag instead.",
+      "GOROOT": "The root used during the Go build will not be meaningful if the binary is copied to another machine. Use the system path to locate the “go” binary, and use “go env GOROOT” to find its GOROOT."
+    },
+    "strings": {
+      "Title": "The rule Title uses for word boundaries does not handle Unicode punctuation properly. Use golang.org/x/text/cases instead."
+    },
+    "syscall": {
+      "AttachLsf": "Use golang.org/x/net/bpf instead.",
+      "BpfBuflen": "Use golang.org/x/net/bpf instead.",
+      "BpfDatalink": "Use golang.org/x/net/bpf instead.",
+      "BpfHeadercmpl": "Use golang.org/x/net/bpf instead.",
+      "BpfInterface": "Use golang.org/x/net/bpf instead.",
+      "BpfJump": "Use golang.org/x/net/bpf instead.",
+      "BpfStats": "Use golang.org/x/net/bpf instead.",
+      "BpfStmt": "Use golang.org/x/net/bpf instead.",
+      "BpfTimeout": "Use golang.org/x/net/bpf instead.",
+      "CheckBpfVersion": "Use golang.org/x/net/bpf instead.",
+      "CreateIoCompletionPort": "CreateIoCompletionPort has the wrong function signature. Use x/sys/windows.CreateIoCompletionPort.",
+      "DetachLsf": "Use golang.org/x/net/bpf instead.",
+      "FlushBpf": "Use golang.org/x/net/bpf instead.",
+      "FormatMessage": "Use FormatMessage from golang.org/x/sys/windows instead.",
+      "GetQueuedCompletionStatus": "GetQueuedCompletionStatus has the wrong function signature. Use x/sys/windows.GetQueuedCompletionStatus.",
+      "LsfJump": "Use golang.org/x/net/bpf instead.",
+      "LsfSocket": "Use golang.org/x/net/bpf instead.",
+      "LsfStmt": "Use golang.org/x/net/bpf instead.",
+      "ParseRoutingMessage": "Use golang.org/x/net/route instead.",
+      "ParseRoutingSockaddr": "Use golang.org/x/net/route instead.",
+      "PostQueuedCompletionStatus": "PostQueuedCompletionStatus has the wrong function signature. Use x/sys/windows.PostQueuedCompletionStatus.",
+      "RouteRIB": "Use golang.org/x/net/route instead.",
+      "SetBpf": "Use golang.org/x/net/bpf instead.",
+      "SetBpfBuflen": "Use golang.org/x/net/bpf instead.",
+      "SetBpfDatalink": "Use golang.org/x/net/bpf instead.",
+      "SetBpfHeadercmpl": "Use golang.org/x/net/bpf instead.",
+      "SetBpfImmediate": "Use golang.org/x/net/bpf instead.",
+      "SetBpfInterface": "Use golang.org/x/net/bpf instead.",
+      "SetBpfPromisc": "Use golang.org/x/net/bpf instead.",
+      "SetBpfTimeout": "Use golang.org/x/net/bpf instead.",
+      "SetLsfPromisc": "Use golang.org/x/net/bpf instead.",
+      "StringBytePtr": "Use [BytePtrFromString] instead.",
+      "StringByteSlice": "Use ByteSliceFromString instead.",
+      "StringSlicePtr": "Use [SlicePtrFromStrings] instead.",
+      "StringToUTF16": "Use [UTF16FromString] instead.",
+      "StringToUTF16Ptr": "Use [UTF16PtrFromString] instead.",
+      "Syscall": "Use [SyscallN] instead.",
+      "Syscall12": "Use [SyscallN] instead.",
+      "Syscall15": "Use [SyscallN] instead.",
+      "Syscall18": "Use [SyscallN] instead.",
+      "Syscall6": "Use [SyscallN] instead.",
+      "Syscall9": "Use [SyscallN] instead."
+    },
+    "testing/synctest": {
+      "Run": "Use Test instead. Run will be removed in Go 1.26."
+    }
+  }
+}
