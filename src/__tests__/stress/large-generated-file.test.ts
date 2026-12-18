@@ -4,7 +4,9 @@
  * overflows the call stack: the producer read as having thrown, the file's
  * `string-literals` fact went incomplete, and a secret in it went unreported.
  *
- * Integration suite: the file is big enough to take ~10 s to parse and read.
+ * Stress suite (`pnpm run test:stress`, opt-in): parsing this file takes ~2.6 GB
+ * of memory, so it is not in the default suites. appendAll.spec.ts guards the
+ * same regression cheaply.
  */
 
 import { beforeAll, describe, expect, it } from 'vitest';

@@ -12,7 +12,7 @@ export default defineConfig({
     include: ['src/**/*.test.ts', 'src/**/*.spec.ts'],
     /** Legacy vs universal parity: brittle to TS/analyzer drift; run `pnpm run test:parity` manually. */
     /** Integration tests use real runAudit() and WASM — run with `npm run test:integration` */
-    exclude: ['**/node_modules/**', '**/dist/**', '**/*Parity.test.ts', '**/integration/**'],
+    exclude: ['**/node_modules/**', '**/dist/**', '**/*Parity.test.ts', '**/integration/**', '**/stress/**'],
     // The subprocess-spawning tests (Go analyzer, CLI, WASM pipeline) exceed
     // vitest's 5000ms default timeout under the default 10-core parallelism and
     // flake nondeterministically in `npm run verify:close` (a different test

@@ -783,7 +783,7 @@ function readTestRoots(files: readonly InputFile[], infra: PhaseInfra | undefine
  * @param target - The array appended to.
  * @param items - The items to append, in order.
  */
-function appendAll<T>(target: T[], items: readonly T[]): void {
+export function appendAll<T>(target: T[], items: readonly T[]): void {
   for (const item of items) target.push(item);
 }
 
