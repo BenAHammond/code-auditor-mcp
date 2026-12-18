@@ -25,6 +25,7 @@ import type { AST, ASTNode } from '../languages/types.js';
 import { getRawNode } from '../languages/tree-sitter/rawNode.js';
 import { isGoValueFree, goValueFreePackageNames, type GoSyntaxNode } from '../languages/go/goSqlSafety.js';
 import { listedArguments } from '../languages/callArguments.js';
+import { indexParameters, isEscapeCall, isUnescapedParameter, type ParameterIndex } from './htmlParameters.js';
 
 /** Child-process entry points whose first argument is the command string. */
 const SHELL_PROCESS_FUNCTIONS = new Set([
@@ -412,13 +413,10 @@ function dynamicRequireCandidate(node: ASTNode, sourceCode: string, filePath: st
 }
 
 /** Resolve one template substitution to a `prop`-carrying candidate, or null. */
-function interpolationCandidate(sub: ASTNode, sourceCode: string, filePath: string): SecurityCandidate | null {
+function interpolationCandidate(sub: ASTNode, sourceCode: string, filePath: string, template: ASTNode, params: ParameterIndex): SecurityCandidate | null {
   const expr = sub.children?.[0];
   if (!expr) return null;
-  if (expr.type === 'call_expression') {
-    const fn = expr.children?.[0];
-    if (fn?.type === 'identifier' && ESCAPE_FNS.has(getNodeText(fn, sourceCode))) return null;
-  }
+  if (isEscapeCall(expr, sourceCode, ESCAPE_FNS)) return null;
   let value: ASTNode = expr;
   while (value.type === 'binary_expression') {
     const opNode = getFieldNode(value, 'operator');
@@ -429,6 +427,11 @@ function interpolationCandidate(sub: ASTNode, sourceCode: string, filePath: stri
     if (!left || !right) return null;
     if (!isStringConstant(right)) return null;
     value = left;
+  }
+  if (value.type === 'identifier') {
+    const name = getNodeText(value, sourceCode);
+    if (!isUnescapedParameter(template, name, params, sourceCode, ESCAPE_FNS)) return null;
+    return { kind: 'unescaped-html', prop: name, file: filePath, line: sub.location.start.line, column: sub.location.start.column };
   }
   if (value.type !== 'member_expression') return null;
   const prop = memberPropertyName(value, sourceCode);
@@ -491,10 +494,11 @@ export function extractSecurityCandidates(file: AstFile): SecurityCandidate[] {
   });
 
   const { templates } = htmlSinkFlow(file.ast, sourceCode);
+  const params = templates.size > 0 ? indexParameters(file.ast.root, sourceCode) : undefined;
   walkAST(file.ast.root, (node) => {
-    if (node.type !== 'template_string' || !templates.has(node)) return;
+    if (node.type !== 'template_string' || !templates.has(node) || !params) return;
     for (const sub of htmlSubstitutions(node, sourceCode)) {
-      const c = interpolationCandidate(sub, sourceCode, filePath);
+      const c = interpolationCandidate(sub, sourceCode, filePath, node, params);
       if (c) out.push(c);
     }
   });

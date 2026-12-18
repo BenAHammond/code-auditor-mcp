@@ -24,6 +24,7 @@ import { walkAST, getNodeText, getFieldNode } from '../../languages/adapterBridg
 import type { Violation } from '../../types.js';
 import type { AST, LanguageAdapter, ASTNode } from '../../languages/types.js';
 import { htmlSinkFlow, htmlSubstitutions } from '../../phase/securityCandidates.js';
+import { indexParameters, isEscapeCall, isUnescapedParameter, type ParameterIndex } from '../../phase/htmlParameters.js';
 
 /** Configuration for the Security analyzer. */
 export interface SecurityAnalyzerConfig {
@@ -177,9 +178,10 @@ export class UniversalSecurityAnalyzer extends UniversalAnalyzer {
         // An HTML sink exists in the corpus: the rule's input is present whether
         // or not any interpolation reaches it unescaped.
         if (sawSink) this.lastSawInput.htmlSink = true;
+        const params = sinkTemplates.size > 0 ? indexParameters(ast.root, sourceCode) : undefined;
         walkAST(ast.root, (node) => {
-          if (node.type === 'template_string' && sinkTemplates.has(node)) {
-            violations.push(...this.checkUnescapedHtml(node, adapter, sourceCode, ast.filePath));
+          if (node.type === 'template_string' && sinkTemplates.has(node) && params) {
+            violations.push(...this.checkUnescapedHtml(node, adapter, sourceCode, ast.filePath, params));
           }
         });
       });
@@ -301,12 +303,13 @@ export class UniversalSecurityAnalyzer extends UniversalAnalyzer {
     adapter: LanguageAdapter,
     sourceCode: string,
     filePath: string,
+    params: ParameterIndex,
   ): Violation[] {
     // Reached only for templates whose value flows to an HTML sink (see
     // htmlSinkFlow), so no markup check is needed here.
     const violations: Violation[] = [];
     for (const sub of htmlSubstitutions(node, sourceCode)) {
-      const v = this.checkInterpolation(sub, adapter, sourceCode, filePath);
+      const v = this.checkInterpolation(sub, adapter, sourceCode, filePath, node, params);
       if (v) violations.push(v);
     }
     return violations;
@@ -317,14 +320,13 @@ export class UniversalSecurityAnalyzer extends UniversalAnalyzer {
     adapter: LanguageAdapter,
     sourceCode: string,
     filePath: string,
+    template: ASTNode,
+    params: ParameterIndex,
   ): Violation | null {
     const expr = sub.children?.[0];
     if (!expr) return null;
     // Escape-wrapped (`${escapeHtml(x)}`) is the fix, not the finding.
-    if (expr.type === 'call_expression') {
-      const fn = expr.children?.[0];
-      if (fn?.type === 'identifier' && ESCAPE_FNS.has(getNodeText(fn, sourceCode))) return null;
-    }
+    if (isEscapeCall(expr, sourceCode, ESCAPE_FNS)) return null;
     // Resolve the interpolated value. `x || 'default'` / `x ?? d` interpolate the
     // *value* operand `x` — the default is a fallback, not a second sink, so the
     // rule looks at `x` (the left operand) and ignores the default.
@@ -346,8 +348,11 @@ export class UniversalSecurityAnalyzer extends UniversalAnalyzer {
     // string sink; bare identifiers (loop vars, pre-built HTML fragments), calls
     // (`.map()`, `JSON.stringify`, `new Date().toX()`), ternaries, and literals
     // are not. See the authenticity ledger for the gap this leaves.
-    if (value.type !== 'member_expression') return null;
-    const prop = memberPropertyName(value, sourceCode);
+    // A plain parameter is a string sink too, unless every same-file caller
+    // passes an escaped value (see phase/htmlParameters.ts).
+    const prop = value.type === 'identifier' && isUnescapedParameter(template, getNodeText(value, sourceCode), params, sourceCode, ESCAPE_FNS)
+      ? getNodeText(value, sourceCode)
+      : value.type === 'member_expression' ? memberPropertyName(value, sourceCode) : null;
     if (!prop) return null;
 
     return this.createViolation(
