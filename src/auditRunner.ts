@@ -1318,10 +1318,13 @@ async function buildReceiverDiagnostics(
  * @returns The config diffs, and the lines the edit adds to the audited files and those configs.
  */
 function editScope(root: string, files: readonly string[], scope: AuditRunnerOptions['scope']): { configDiffs: FileDiff[]; edit: EditLines } {
+  const edit = editLines(root, files, gitScopeRef(scope));
+  // Diffing configs costs a git spawn: only when the edit is known (the hook's latency budget).
+  if (edit.kind !== 'known') return { configDiffs: [], edit };
   const configDiffs = editedFileDiffs(root, (f) => configKind(f) !== undefined, gitScopeRef(scope));
   const named = Array.isArray(scope) ? new Set((scope as string[]).map((f) => path.resolve(root, f))) : undefined;
   const editedConfigs = configDiffs.map((d) => d.file).filter((f) => !files.includes(f) && (!named || named.has(f) || named.has(realRoot(f))));
-  return { configDiffs, edit: editLines(root, [...files, ...editedConfigs], gitScopeRef(scope)) };
+  return { configDiffs, edit: editedConfigs.length > 0 ? editLines(root, [...files, ...editedConfigs], gitScopeRef(scope)) : edit };
 }
 
 /** A directory's real path (git names files by it), or the path itself. */
