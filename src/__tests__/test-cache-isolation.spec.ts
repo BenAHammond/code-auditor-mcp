@@ -1,6 +1,6 @@
 /**
- * A test run keeps its project indexes in the per-run temp cache that
- * scripts/vitest-temp-cache.ts sets up, never in the user's real cache.
+ * A test run keeps its project indexes in the in-memory temp cache that
+ * test/hermetic/setup.ts sets up, never in the user's real cache.
  */
 import { describe, it, expect } from 'vitest';
 import { tmpdir } from 'node:os';

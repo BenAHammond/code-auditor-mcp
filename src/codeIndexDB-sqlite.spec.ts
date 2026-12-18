@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { mkdtemp, writeFile, mkdir } from 'fs/promises';
-import { rmSync } from 'fs';
+import { rmSync, statSync } from 'fs';
 import { join } from 'path';
 import { tmpdir } from 'os';
 import { CodeIndexDB } from './codeIndexDB.js';
@@ -796,7 +796,6 @@ describe('CodeIndexDB SQLite — LokiJS migration', () => {
     expect(ignoreConsole!.patterns).toEqual(['*.test.ts', '*.spec.ts']);
 
     // Backup exists
-    const { statSync } = require('fs');
     expect(statSync(dbPath + '.loki.bak').isFile()).toBe(true);
 
     await db.close();

@@ -22,6 +22,9 @@ type AnyFn = (...args: unknown[]) => unknown;
 /** The in-memory temp dir every test's `os.tmpdir()` returns. */
 export const VIRTUAL_TMP = '/hermetic-tmp';
 
+/** The in-memory cache root every test's XDG_CACHE_HOME points at. */
+export const VIRTUAL_CACHE = `${VIRTUAL_TMP}/ca-test-cache-run`;
+
 const WRITE_FLAGS = /[wa+]/;
 
 /**
@@ -32,7 +35,7 @@ const WRITE_FLAGS = /[wa+]/;
 export function createOverlayFs(real: typeof NodeFs): Record<string, unknown> {
   const vol = new Volume();
   const mem = createFsFromVolume(vol) as unknown as typeof NodeFs;
-  vol.mkdirSync(VIRTUAL_TMP, { recursive: true });
+  vol.mkdirSync(VIRTUAL_CACHE, { recursive: true });
   const whiteouts = new Set<string>();
   const memFds = new Set<number>();
 
