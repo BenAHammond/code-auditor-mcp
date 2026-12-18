@@ -9,6 +9,7 @@ import * as path from 'path';
 import { initializeLanguages, initParsers, LanguageRegistry } from '../languages/index.js';
 import { findPackageImports, DependencyJudge, packageName } from './undeclaredImports.js';
 import { parseGoRequires } from '../languages/go/goModules.js';
+import { detectUndeclaredImports } from './rules/shortcuts.js';
 
 let root: string;
 
@@ -101,6 +102,17 @@ describe('undeclared-import — Go', () => {
       '\t"github.com/acme/ghost/client"',
       ')',
     ].join('\n'))).toEqual(['9:github.com/acme/ghost/client']);
+  });
+
+  it('the rule reports a Go import of an undeclared module as an undeclared-import finding', async () => {
+    const source = 'package main\n\nimport "github.com/acme/ghost"\n';
+    const adapter = LanguageRegistry.getInstance().getAdapterForFile('main.go');
+    if (!adapter) throw new Error('no Go adapter');
+    const ast = await adapter.parse('main.go', source);
+    const facts = findPackageImports(ast.root, source, 'go').map((i) => ({ ...i, file: 'svc/main.go', language: 'go' }));
+    const findings = detectUndeclaredImports(facts, root);
+    expect(findings.map((f) => f.ruleId)).toEqual(['undeclared-import']);
+    expect(findings.map((f) => `${f.line}:${f.symbol}`)).toEqual(['3:github.com/acme/ghost']);
   });
 
   it('reads single-line and block requires, indirect ones included', () => {
