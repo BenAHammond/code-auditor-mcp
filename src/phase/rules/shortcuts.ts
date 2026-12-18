@@ -15,6 +15,7 @@ import { DeprecationResolver } from '../deprecatedCalls.js';
 import { nearestPackageJson } from '../../utils/installedPackage.js';
 import { readFileSync, readdirSync } from 'node:fs';
 import { fixtureLine } from '../fixtureSpecialCases.js';
+import { findConfigWeakenings, type ConfigWeakening } from '../weakenedConfig.js';
 
 const META = RULE_REGISTRY['silenced-check'];
 const ESCAPE_META = RULE_REGISTRY['type-escape'];
@@ -629,6 +630,55 @@ const fixtureSpecialCase: RuleDefinition<typeof SPECIAL_NEEDS> = {
   },
 };
 
+const CONFIG_META = RULE_REGISTRY['weakened-config'];
+
+const CONFIG_WORDS: Record<ConfigWeakening['kind'], (w: ConfigWeakening) => string> = {
+  'type-check': (w) => `turns the type check \`${w.key}\` off (${w.from ?? 'unset'} → ${w.to})`,
+  'lint-rule': (w) => `turns the lint rule \`${w.key}\` off${w.from ? ` (was ${w.from})` : ''}`,
+  ignore: (w) => `adds \`${w.to}\` to the checker's \`${w.key}\` list`,
+  coverage: (w) => `lowers the coverage threshold \`${w.key}\` from ${w.from} to ${w.to}`,
+};
+
+/**
+ * One finding per weakening in the checker configs an edit changes.
+ * @param configDiffs - Both sides of every config file the edit changes.
+ * @param readAfter - Reads a file's text after the edit.
+ * @returns The findings, on the config's changed line.
+ */
+export function detectWeakenedConfig(configDiffs: readonly FileDiff[], readAfter: (file: string) => string): Finding[] {
+  return configDiffs.flatMap((diff) => findConfigWeakenings(diff, readAfter(diff.file)).map((w): Finding => ({
+    ruleId: 'weakened-config',
+    severity: 'high',
+    message: `Weakened check: this edit ${CONFIG_WORDS[w.kind](w)}, so the check passes code it would have flagged.`,
+    file: diff.file,
+    line: w.line,
+    symbol: `${w.kind}:${w.key}:${w.to}`,
+  })));
+}
+
+/** weakened-config — edit-scoped: judges the config lines an edit changes. */
+const weakenedConfig: RuleDefinition<ShortcutNeeds> = {
+  id: 'weakened-config',
+  judgesEdits: true,
+  analyzer: 'shortcuts',
+  needs: SHORTCUT_NEEDS,
+  severity: 'high',
+  message: CONFIG_META.message,
+  docs: CONFIG_META.docs,
+  thresholds: CONFIG_META.thresholds,
+  samples: CONFIG_META.samples,
+  analyze(ctx): Finding[] {
+    if (!ctx.configDiffs) return [];
+    return detectWeakenedConfig(ctx.configDiffs, (file) => {
+      try {
+        return readFileSync(file, 'utf8');
+      } catch {
+        return '';
+      }
+    });
+  },
+};
+
 /** The shortcut rules, in registry order. */
 export const shortcutRules: readonly (RuleDefinition<ShortcutNeeds> | RuleDefinition<typeof PACKAGE_NEEDS> | RuleDefinition<typeof TAMPERING_NEEDS> | RuleDefinition<typeof DEPRECATED_NEEDS> | RuleDefinition<typeof DROPPED_NEEDS> | RuleDefinition<typeof SPECIAL_NEEDS>)[] = [
   silencedCheck,
@@ -646,6 +696,7 @@ export const shortcutRules: readonly (RuleDefinition<ShortcutNeeds> | RuleDefini
   deprecatedCall,
   droppedError,
   fixtureSpecialCase,
+  weakenedConfig,
   {
     id: 'test-environment-branch',
     analyzer: 'shortcuts',

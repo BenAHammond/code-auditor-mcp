@@ -211,6 +211,7 @@ describe('Go parity: every Go-reading rule reports its Go fixture', () => {
     'harness-tampering': 'src/phase/harnessTampering.spec.ts',
     'deprecated-call': 'src/phase/deprecatedCalls.spec.ts',
     'fixture-special-case': 'src/phase/fixtureSpecialCases.spec.ts',
+    'weakened-config': 'src/phase/weakenedConfig.spec.ts',
   };
 
   it.each(Object.entries(PROVEN_BY_SPEC))('%s is proven on Go by %s', (rule, spec) => {

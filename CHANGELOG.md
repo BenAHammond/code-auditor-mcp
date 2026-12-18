@@ -40,6 +40,14 @@ Batched on `feat/language-parity`; the version is chosen when the batch is relea
   `abstract class` is a hook and is not reported. `empty-catch` (high, gating) reports a catch clause
   with no statement and no comment (ESLint `no-empty`); a comment in the block is its reason.
 
+- **An edit that weakens a checker's own configuration is reported (`weakened-config`, high,
+  edit-scoped).** Examples: `"strict": true` → `false` in tsconfig, `"no-unused-vars": "off"` in an
+  ESLint or Biome config, a source path added to `ignores`/`exclude`, a linter added to the golangci
+  `disable` list (JSON/TOML), or a Vitest/Jest/nyc coverage threshold lowered (`lines: 80` → `60`).
+  The rule reads the edit's diff, so it needs no config parser. Not reported: a rule set to error, a
+  raised threshold, a moved line, an ignored build or dependency directory, a tsconfig `exclude`, and
+  a config file the edit creates.
+
 - **Production code that special-cases a test's input is reported (`fixture-special-case`, high,
   edit-scoped).** Example: `if (zip === 'CA-94110') return 0.0863` added beside a test asserting
   `expect(rate('CA-94110')).toBe(0.0863)`. The rule fires on an added branch that returns a test's

@@ -80,6 +80,7 @@ import { runPhaseModel, type PhaseInfra } from './phase/phaseModel.js';
 import { resolveVendorSurfaces } from './analyzers/vendorSurfaces.js';
 import { enabledPhaseRules, resolvePhaseThresholds } from './phase/config.js';
 import { editLines, editedFileDiffs } from './editLines.js';
+import { configKind } from './phase/weakenedConfig.js';
 import { deriveCoverage, presentFormatsOf } from './phase/coverage.js';
 import { MIGRATED_RULES, RULE_ANALYZER } from './phase/rules/registry.js';
 import type { Finding, FactKind, CodeBlockFact, FileImportsFact, ReachabilityFact, CandidateSite, UnprovenModule } from './phase/types.js';
@@ -1096,6 +1097,7 @@ async function runPhaseModelStage(inputs: {
       enabledRules: phaseEnabledRules,
       editLines: edit?.kind === 'known' ? edit.byFile : undefined,
       testDiffs: edit?.kind === 'known' ? editedFileDiffs(root, compileGlobList(phaseTestGlobs, realRoot(root)), gitScopeRef(mergedOptions.scope)) : undefined,
+      configDiffs: edit?.kind === 'known' ? editedFileDiffs(root, (f) => configKind(f) !== undefined, gitScopeRef(mergedOptions.scope)) : undefined,
       externalTables,
       workerCount: resolveWorkerCount(),
       sqlDialect: infraConfig.sqlDialect as Dialect | null | undefined,

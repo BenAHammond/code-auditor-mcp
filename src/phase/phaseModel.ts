@@ -194,6 +194,9 @@ export interface PhaseInfra {
   /** Both sides of every test file the audited edit changes (matched by the
    *  coverage `testGlobs`), read whether or not the audit judges the test. */
   testDiffs?: readonly import('../editLines.js').FileDiff[];
+  /** Both sides of every checker config file (tsconfig, ESLint, Biome, golangci,
+   *  Vitest/Jest/nyc) the audited edit changes. */
+  configDiffs?: readonly import('../editLines.js').FileDiff[];
   /** §16.8 fault injection — a hook invoked (and awaited) before each (kind,
    *  file) producer runs. If it throws, the run treats it as that producer
    *  throwing: the file is recorded `incomplete` for `kind` and the run
@@ -900,6 +903,7 @@ async function analyzeAll(
       scoped: infra?.scoped === true,
       editLines: infra?.editLines,
       testDiffs: infra?.testDiffs,
+      configDiffs: infra?.configDiffs,
       testGlobs: infra?.testGlobs ?? DEFAULT_TEST_GLOBS,
       // §15 — a rule that cannot run pushes its coverage diagnostic onto the
       // run's single diagnostic channel; collected here and carried out on the

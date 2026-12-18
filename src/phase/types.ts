@@ -2484,6 +2484,8 @@ export type AnalysisContext<N extends Needs> = {
   readonly editLines?: ReadonlyMap<string, import('../editLines.js').AddedLines>;
   /** Both sides of every test file the audited edit changes; absent outside an edit. */
   readonly testDiffs?: readonly import('../editLines.js').FileDiff[];
+  /** Both sides of every checker config file the audited edit changes; absent outside an edit. */
+  readonly configDiffs?: readonly import('../editLines.js').FileDiff[];
   /** The coverage `testGlobs`: which files are tests. */
   readonly testGlobs?: readonly string[];
   /** §15 — the diagnostic channel. A rule that cannot run (fail-open, missing

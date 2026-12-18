@@ -821,6 +821,21 @@ export const RULE_REGISTRY: Record<string, Readonly<RuleRegistryEntry>> = {
       ],
     },
   },
+  'weakened-config': {
+    input: ['files'],
+    resolvable: false,
+    message: "Weakened check: an edit turns a checker's own configuration down (a tsconfig strictness flag off, an ESLint/Biome rule off, a source path or linter added to an ignore list, a coverage threshold lowered), so the check passes code it would have flagged.",
+    docs: 'weakened-config',
+    thresholds: [],
+    samples: {
+      valid: [
+        { code: "// eslint.config.js edit: a rule set to error\nexport default [{ rules: { 'no-unused-vars': 'error' } }];", nearMiss: true },
+      ],
+      invalid: [
+        { code: "// eslint.config.js edit: a rule set to off\nexport default [{ rules: { 'no-unused-vars': 'off' } }];" },
+      ],
+    },
+  },
   'fixture-special-case': {
     input: ['files'],
     resolvable: false,
