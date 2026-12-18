@@ -49,6 +49,15 @@ describe('weakened-config', () => {
     expect(weakenings('.golangci.toml', '[linters]\ndisable = []', '[linters]\ndisable = ["errcheck"]')).toEqual(['2:ignore:disable:>errcheck']);
   });
 
+  it('reports a golangci YAML linter disabled, disable-all and default none, not one enabled', () => {
+    const v1 = 'linters:\n  enable:\n    - govet\n  disable:\n    - gosec';
+    expect(weakenings('.golangci.yml', v1, v1 + '\n    - errcheck')).toEqual(['6:ignore:disable:>errcheck']);
+    expect(weakenings('.golangci.yml', v1, v1.replace('    - govet', '    - govet\n    - errcheck'))).toEqual([]);
+    expect(weakenings('.golangci.yaml', 'linters:\n  disable: [gosec]', 'linters:\n  disable: [gosec, errcheck]')).toEqual(['2:ignore:disable:>errcheck']);
+    expect(weakenings('.golangci.yml', 'version: "2"\nlinters:\n  default: standard', 'version: "2"\nlinters:\n  default: none')).toEqual(['3:lint-rule:linters.default:standard>none']);
+    expect(weakenings('.golangci.yml', 'linters:\n  disable-all: false', 'linters:\n  disable-all: true')).toEqual(['2:lint-rule:linters.disable-all:false>true']);
+  });
+
   it('does not report a config the edit creates, or a tsconfig exclude', () => {
     expect(findConfigWeakenings({ file: '/p/tsconfig.json', removed: [], added: [{ line: 1, text: '{ "strict": false }' }] }, '{ "strict": false }\n')).toEqual([]);
     expect(weakenings('tsconfig.json', '{\n  "exclude": [\n    "dist"\n  ]\n}', '{\n  "exclude": [\n    "src/legacy"\n  ]\n}')).toEqual([]);

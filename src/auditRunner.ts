@@ -79,7 +79,7 @@ import {
 import { runPhaseModel, type PhaseInfra } from './phase/phaseModel.js';
 import { resolveVendorSurfaces } from './analyzers/vendorSurfaces.js';
 import { enabledPhaseRules, resolvePhaseThresholds } from './phase/config.js';
-import { editLines, editedFileDiffs } from './editLines.js';
+import { editLines, editedFileDiffs, type EditLines, type FileDiff } from './editLines.js';
 import { configKind } from './phase/weakenedConfig.js';
 import { deriveCoverage, presentFormatsOf } from './phase/coverage.js';
 import { MIGRATED_RULES, RULE_ANALYZER } from './phase/rules/registry.js';
@@ -1065,7 +1065,7 @@ async function runPhaseModelStage(inputs: {
     const thresholds = resolvePhaseThresholds(pipelineAnalyzerConfig);
     // Edit-scoped rules judge the lines this run's edit adds: measured against
     // the scope's ref (`git:<ref>`) or HEAD; a full audit has no edit.
-    const edit = isScoped ? editLines(root, files, gitScopeRef(mergedOptions.scope)) : undefined;
+    const { configDiffs, edit } = isScoped ? editScope(root, files, mergedOptions.scope) : { configDiffs: [], edit: undefined };
     if (edit?.kind === 'unavailable') editUnavailableReason = edit.reason;
     phaseEnabledRules = enabledPhaseRules(thresholds, edit?.kind === 'known');
     const profiles = mergedOptions.pathProfiles;
@@ -1097,7 +1097,7 @@ async function runPhaseModelStage(inputs: {
       enabledRules: phaseEnabledRules,
       editLines: edit?.kind === 'known' ? edit.byFile : undefined,
       testDiffs: edit?.kind === 'known' ? editedFileDiffs(root, compileGlobList(phaseTestGlobs, realRoot(root)), gitScopeRef(mergedOptions.scope)) : undefined,
-      configDiffs: edit?.kind === 'known' ? editedFileDiffs(root, (f) => configKind(f) !== undefined, gitScopeRef(mergedOptions.scope)) : undefined,
+      configDiffs: edit?.kind === 'known' ? configDiffs : undefined,
       externalTables,
       workerCount: resolveWorkerCount(),
       sqlDialect: infraConfig.sqlDialect as Dialect | null | undefined,
@@ -1304,6 +1304,24 @@ async function buildReceiverDiagnostics(
   }
 
   return diagnostics;
+}
+
+/**
+ * The edit a scoped audit judges. Checker configs it changes (tsconfig, ESLint, golangci, runner configs) are
+ * read as diffs, never parsed. One the scope names, or any a `changed`/`git:`
+ * scope covers, joins the edit's lines so a finding on it survives edit
+ * scoping; it does not join `files`, so a config-only edit never enters the
+ * parse stage.
+ * @param root - The project root.
+ * @param files - The audited files.
+ * @param scope - The audit's scope.
+ * @returns The config diffs, and the lines the edit adds to the audited files and those configs.
+ */
+function editScope(root: string, files: readonly string[], scope: AuditRunnerOptions['scope']): { configDiffs: FileDiff[]; edit: EditLines } {
+  const configDiffs = editedFileDiffs(root, (f) => configKind(f) !== undefined, gitScopeRef(scope));
+  const named = Array.isArray(scope) ? new Set((scope as string[]).map((f) => path.resolve(root, f))) : undefined;
+  const editedConfigs = configDiffs.map((d) => d.file).filter((f) => !files.includes(f) && (!named || named.has(f) || named.has(realRoot(f))));
+  return { configDiffs, edit: editLines(root, [...files, ...editedConfigs], gitScopeRef(scope)) };
 }
 
 /** A directory's real path (git names files by it), or the path itself. */

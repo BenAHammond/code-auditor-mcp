@@ -79,7 +79,10 @@ Batched on `feat/language-parity`; the version is chosen when the batch is relea
 - **An edit that weakens a checker's own configuration is reported (`weakened-config`, high,
   edit-scoped).** Examples: `"strict": true` → `false` in tsconfig, `"no-unused-vars": "off"` in an
   ESLint or Biome config, a source path added to `ignores`/`exclude`, a linter added to the golangci
-  `disable` list (JSON/TOML), or a Vitest/Jest/nyc coverage threshold lowered (`lines: 80` → `60`).
+  `disable` list (YAML, TOML or JSON; also `disable-all: true` and v2 `default: none`), or a
+  Vitest/Jest/nyc coverage threshold lowered (`lines: 80` → `60`). An edit to a config file alone is
+  judged too: the file is read as a diff and never enters the parse stage, so an unrelated YAML
+  edit stays out of scope.
   The rule reads the edit's diff, so it needs no config parser. Not reported: a rule set to error, a
   raised threshold, a moved line, an ignored build or dependency directory, a tsconfig `exclude`, and
   a config file the edit creates.
