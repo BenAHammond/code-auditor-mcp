@@ -7,50 +7,26 @@
  * and test-fixtures/lua/broken, copied to a temp dir per test so the audit's
  * own output and index never land in the repository.
  *
- * Integration suite — spawns the CLI (dist/cli.js when built, else tsx).
+ * Integration suite — runs the CLI in-process (test/hermetic/cli.ts).
  */
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
-import { accessSync, cpSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
-import { execFileSync } from 'node:child_process';
+import { cpSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { runCliInProcess, type CliResult } from '../../../test/hermetic/cli.js';
 
 const APP = path.resolve(__dirname, '../../..');
 const FIXTURES = path.join(APP, 'test-fixtures/lua');
 
-function withoutDataDir(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
-  const { CODE_AUDITOR_DATA_DIR: _drop, ...rest } = env;
-  return rest;
-}
-
-function cli(args: string[], cwd: string): { stdout: string; stderr: string; exitCode: number } {
-  const dist = path.join(APP, 'dist/cli.js');
-  let cmd: string;
-  let argv: string[];
-  try {
-    accessSync(dist);
-    cmd = process.execPath;
-    argv = [dist, ...args];
-  } catch {
-    cmd = 'npx';
-    argv = ['tsx', path.join(APP, 'src/cli.ts'), ...args];
-  }
-  try {
-    const stdout = execFileSync(cmd, argv, {
-      cwd,
-      encoding: 'utf-8',
-      stdio: ['pipe', 'pipe', 'pipe'],
-      timeout: 60_000,
-      // The index goes under the temp dir. XDG_CACHE_HOME, not
-      // CODE_AUDITOR_DATA_DIR: with the latter, `audit` writes the per-project
-      // `projects/<hash>/index.db` while `search` (no project root) reads the
-      // top-level `index.db`, so a search would read an empty index.
-      env: { ...withoutDataDir(process.env), XDG_CACHE_HOME: path.join(cwd, '.ca-cache'), NO_COLOR: '1', FORCE_COLOR: '0' },
-    });
-    return { stdout, stderr: '', exitCode: 0 };
-  } catch (err: any) {
-    return { stdout: err.stdout ?? '', stderr: err.stderr ?? '', exitCode: err.status ?? 1 };
-  }
+async function cli(args: string[], cwd: string): Promise<CliResult> {
+  // The index goes under the temp dir. XDG_CACHE_HOME, not
+  // CODE_AUDITOR_DATA_DIR: with the latter, `audit` writes the per-project
+  // `projects/<hash>/index.db` while `search` (no project root) reads the
+  // top-level `index.db`, so a search would read an empty index.
+  return runCliInProcess(args, {
+    cwd,
+    env: { CODE_AUDITOR_DATA_DIR: undefined, XDG_CACHE_HOME: path.join(cwd, '.ca-cache'), NO_COLOR: '1', FORCE_COLOR: '0' },
+  });
 }
 
 interface Accounting {
@@ -60,9 +36,9 @@ interface Accounting {
   reasons: Record<string, { count: number; files: Array<{ filePath: string; reason?: string; ext?: string }> }>;
 }
 
-function auditJson(dir: string): { run: ReturnType<typeof cli>; report: any; accounting: Accounting } {
+async function auditJson(dir: string): Promise<{ run: CliResult; report: any; accounting: Accounting }> {
   const out = path.join(dir, '.ca-out');
-  const run = cli(['audit', '--path', '.', '--format', 'json', '--output', out, '--explain-skipped'], dir);
+  const run = await cli(['audit', '--path', '.', '--format', 'json', '--output', out, '--explain-skipped'], dir);
   const report = JSON.parse(readFileSync(path.join(out, 'audit-report.json'), 'utf8'));
   return { run, report, accounting: report.metadata.fileAccounting as Accounting };
 }
@@ -78,9 +54,9 @@ describe('Lua language support — CLI end to end', () => {
     rmSync(dir, { recursive: true, force: true });
   });
 
-  it('Lua is audited: no .lua file is skipped and every .lua file counts as analyzed', () => {
+  it('Lua is audited: no .lua file is skipped and every .lua file counts as analyzed', async () => {
     cpSync(path.join(FIXTURES, 'addon'), dir, { recursive: true });
-    const { run, accounting } = auditJson(dir);
+    const { run, accounting } = await auditJson(dir);
     expect(run.exitCode, run.stderr).toBe(0);
 
     const skipped = accounting.reasons['extension not known']?.files ?? [];
@@ -99,10 +75,10 @@ describe('Lua language support — CLI end to end', () => {
     expect(run.stdout).not.toMatch(/\.lua \(\d+\)/);
   });
 
-  it('Functions indexed: search "lang:lua" returns dotted and colon names', () => {
+  it('Functions indexed: search "lang:lua" returns dotted and colon names', async () => {
     cpSync(path.join(FIXTURES, 'addon'), dir, { recursive: true });
-    expect(auditJson(dir).run.exitCode).toBe(0);
-    const search = cli(['search', 'lang:lua', '--json', '--limit', '50'], dir);
+    expect((await auditJson(dir)).run.exitCode).toBe(0);
+    const search = await cli(['search', 'lang:lua', '--json', '--limit', '50'], dir);
     expect(search.exitCode, search.stderr).toBe(0);
     const res = JSON.parse(search.stdout);
     const names = (res.functions as Array<{ name: string; language: string }>).map((f) => f.name).sort();
@@ -118,9 +94,9 @@ describe('Lua language support — CLI end to end', () => {
     expect(res.functions.find((f: any) => f.name === 'Store:reset').jsDoc.description).toBe('');
   });
 
-  it('Broken file isolated: the broken file is reported at its line, the rest analyzed', () => {
+  it('Broken file isolated: the broken file is reported at its line, the rest analyzed', async () => {
     cpSync(path.join(FIXTURES, 'broken'), dir, { recursive: true });
-    const { run, report, accounting } = auditJson(dir);
+    const { run, report, accounting } = await auditJson(dir);
     // Spec 32: a run with an unparsed file is incomplete and exits non-zero.
     expect(run.exitCode).toBe(2);
     expect(run.stderr).toMatch(/Broken\.lua — Lua syntax error at line 10:\d+/);

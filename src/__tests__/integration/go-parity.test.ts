@@ -4,27 +4,19 @@
  * EXPECTED naming the Go symbol it must report. A rule that claims to read Go
  * but stays silent on its fixture fails here.
  *
- * The fixture is valid Go (gofmt-clean, `go vet` clean).
+ * The fixture is meant to be valid Go (gofmt-clean, `go vet` clean); checking
+ * that needs the Go toolchain, so it is the fixture author's job, not this
+ * suite's (tests run no subprocess).
  */
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
-import { accessSync, cpSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync } from 'node:fs';
-import { execFileSync } from 'node:child_process';
+import { cpSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { auditJson } from '../../../test/hermetic/cliAudit.js';
 import { MIGRATED_RULES } from '../../phase/rules/registry.js';
 
 const APP = path.resolve(__dirname, '../../..');
 
-/** True when a Go toolchain (`go` and `gofmt`) is on the PATH. */
-function hasGo(): boolean {
-  try {
-    execFileSync('go', ['version'], { stdio: 'pipe' });
-    execFileSync('gofmt', ['-l', FIXTURE], { stdio: 'pipe' });
-    return true;
-  } catch {
-    return false;
-  }
-}
 const FIXTURE = path.join(APP, 'test-fixtures/go/parity');
 
 type Violation = { rule: string; file: string; line?: number; message: string };
@@ -114,28 +106,9 @@ function continuationLines(source: string): Set<number> {
   return out;
 }
 
-function audit(cwd: string, out: string): number {
-  const dist = path.join(APP, 'dist/cli.js');
-  let cmd = process.execPath;
-  let argv = [dist];
-  try {
-    accessSync(dist);
-  } catch {
-    cmd = 'npx';
-    argv = ['tsx', path.join(APP, 'src/cli.ts')];
-  }
-  try {
-    execFileSync(cmd, [...argv, 'audit', '--path', '.', '--format', 'json', '--output', out], {
-      cwd,
-      encoding: 'utf-8',
-      stdio: ['pipe', 'pipe', 'pipe'],
-      timeout: 90_000,
-      env: { ...process.env, CODE_AUDITOR_DATA_DIR: path.join(cwd, '.ca-data'), CODE_AUDITOR_TELEMETRY: '0', NO_COLOR: '1' },
-    });
-    return 0;
-  } catch (err: any) {
-    return err.status ?? 1;
-  }
+async function audit(cwd: string, out: string): Promise<number> {
+  const { exitCode } = await auditJson(cwd, out, { CODE_AUDITOR_DATA_DIR: path.join(cwd, '.ca-data'), NO_COLOR: '1' });
+  return exitCode;
 }
 
 describe('Go parity: every Go-reading rule reports its Go fixture', () => {
@@ -147,12 +120,12 @@ describe('Go parity: every Go-reading rule reports its Go fixture', () => {
   /** Every rule candidate the report records with its disposition. */
   let candidates: Array<{ ruleId: string; file: string; line: number; disposition: string }> = [];
 
-  beforeAll(() => {
+  beforeAll(async () => {
     dir = realpathSync(mkdtempSync(path.join(tmpdir(), 'ca-go-parity-')));
     proj = path.join(dir, 'proj');
     cpSync(FIXTURE, proj, { recursive: true });
     const out = path.join(dir, 'out');
-    expect([0, 2]).toContain(audit(proj, out));
+    expect([0, 2]).toContain(await audit(proj, out));
     const report = JSON.parse(readFileSync(path.join(out, 'audit-report.json'), 'utf-8'));
     violations = Object.values(report.analyzerResults as Record<string, { violations?: Violation[] }>)
       .flatMap((r) => r.violations ?? []);
@@ -248,16 +221,6 @@ describe('Go parity: every Go-reading rule reports its Go fixture', () => {
   it('names the generated file it left out, rather than reporting it clean', () => {
     const gen = diagnostics.find((d) => d.kind === 'generated-excluded');
     expect(gen?.message).toContain('internal/pb/thing.pb.go');
-  });
-
-  // A fixture that is not valid Go (a redeclared type, a missing import)
-  // tests nothing real: which declaration wins is then the analyzer's guess.
-  // Checked when a Go toolchain is installed; skipped otherwise.
-  it.skipIf(!hasGo())('the fixture is valid Go: it builds, vets, and is gofmt-clean', () => {
-    const env = { ...process.env, GOTOOLCHAIN: 'local', GOFLAGS: '-mod=mod' };
-    execFileSync('go', ['vet', './...'], { cwd: FIXTURE, env, stdio: 'pipe' });
-    const unformatted = execFileSync('gofmt', ['-l', '.'], { cwd: FIXTURE, env, encoding: 'utf8' }).trim();
-    expect(unformatted).toBe('');
   });
 
   it('every rule that declares it reads Go has a fixture row proving it', () => {

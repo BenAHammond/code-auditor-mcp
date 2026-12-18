@@ -10,50 +10,26 @@
  * Value.lua and Prices.lua copied unchanged from BenAHammond/mobster@017f25b) and
  * test-fixtures/lua/require, copied to a temp dir per test.
  *
- * Integration suite — spawns the CLI (dist/cli.js when built, else tsx).
+ * Integration suite — runs the CLI in-process (test/hermetic/cli.ts).
  */
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
-import { accessSync, cpSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
-import { execFileSync } from 'node:child_process';
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { runCliInProcess, type CliResult } from '../../../test/hermetic/cli.js';
 
 const APP = path.resolve(__dirname, '../../..');
 const FIXTURES = path.join(APP, 'test-fixtures/lua');
 
-function withoutDataDir(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
-  const { CODE_AUDITOR_DATA_DIR: _drop, ...rest } = env;
-  return rest;
-}
-
-function cli(args: string[], cwd: string): { stdout: string; stderr: string; exitCode: number } {
-  const dist = path.join(APP, 'dist/cli.js');
-  let cmd: string;
-  let argv: string[];
-  try {
-    accessSync(dist);
-    cmd = process.execPath;
-    argv = [dist, ...args];
-  } catch {
-    cmd = 'npx';
-    argv = ['tsx', path.join(APP, 'src/cli.ts'), ...args];
-  }
-  try {
-    const stdout = execFileSync(cmd, argv, {
-      cwd,
-      encoding: 'utf-8',
-      stdio: ['pipe', 'pipe', 'pipe'],
-      timeout: 60_000,
-      // The index goes under the temp dir. XDG_CACHE_HOME, not
-      // CODE_AUDITOR_DATA_DIR: with the latter, `audit` writes the per-project
-      // `projects/<hash>/index.db` while `search` (no project root) reads the
-      // top-level `index.db`, so a search would read an empty index.
-      env: { ...withoutDataDir(process.env), XDG_CACHE_HOME: path.join(cwd, '.ca-cache'), NO_COLOR: '1', FORCE_COLOR: '0' },
-    });
-    return { stdout, stderr: '', exitCode: 0 };
-  } catch (err: any) {
-    return { stdout: err.stdout ?? '', stderr: err.stderr ?? '', exitCode: err.status ?? 1 };
-  }
+async function cli(args: string[], cwd: string): Promise<CliResult> {
+  // The index goes under the temp dir. XDG_CACHE_HOME, not
+  // CODE_AUDITOR_DATA_DIR: with the latter, `audit` writes the per-project
+  // `projects/<hash>/index.db` while `search` (no project root) reads the
+  // top-level `index.db`, so a search would read an empty index.
+  return runCliInProcess(args, {
+    cwd,
+    env: { CODE_AUDITOR_DATA_DIR: undefined, XDG_CACHE_HOME: path.join(cwd, '.ca-cache'), NO_COLOR: '1', FORCE_COLOR: '0' },
+  });
 }
 
 interface Accounting {
@@ -64,9 +40,9 @@ interface Accounting {
   reasons: Record<string, { count: number; files: Array<{ filePath: string; reason?: string; ext?: string; partial?: boolean }> }>;
 }
 
-function auditJson(dir: string): { run: ReturnType<typeof cli>; report: any; accounting: Accounting } {
+async function auditJson(dir: string): Promise<{ run: CliResult; report: any; accounting: Accounting }> {
   const out = path.join(dir, '.ca-out');
-  const run = cli(['audit', '--path', '.', '--format', 'json', '--output', out, '--explain-skipped'], dir);
+  const run = await cli(['audit', '--path', '.', '--format', 'json', '--output', out, '--explain-skipped'], dir);
   const report = JSON.parse(readFileSync(path.join(out, 'audit-report.json'), 'utf8'));
   return { run, report, accounting: report.metadata.fileAccounting as Accounting };
 }
@@ -85,8 +61,8 @@ function cycles(report: any): string[] {
   return (dg?.violations ?? []).filter((v: any) => v.rule === 'circular-dependency').map((v: any) => v.message);
 }
 
-function search(query: string, dir: string): any {
-  const run = cli(['search', query, '--json', '--limit', '50'], dir);
+async function search(query: string, dir: string): Promise<any> {
+  const run = await cli(['search', query, '--json', '--limit', '50'], dir);
   expect(run.exitCode, run.stderr).toBe(0);
   return JSON.parse(run.stdout);
 }
@@ -102,12 +78,12 @@ describe('Lua module graph — CLI end to end', () => {
     rmSync(dir, { recursive: true, force: true });
   });
 
-  it('loader files the module graph reads count as partially analyzed; an unread one stays dropped', () => {
+  it('loader files the module graph reads count as partially analyzed; an unread one stays dropped', async () => {
     cpSync(path.join(FIXTURES, 'graph'), dir, { recursive: true });
     // A .toc in a directory holding no Lua file: no addon loader reads it.
     mkdirSync(path.join(dir, 'Docs'));
     writeFileSync(path.join(dir, 'Docs/notes.toc'), '## Title: notes\n');
-    const { run, accounting } = auditJson(dir);
+    const { run, accounting } = await auditJson(dir);
     expect(run.exitCode, run.stderr).toBe(0);
     const unknown = accounting.reasons['extension not known']?.files ?? [];
     const state = (f: { partial?: boolean }) => (f.partial ? 'partial' : 'dropped');
@@ -121,30 +97,30 @@ describe('Lua module graph — CLI end to end', () => {
     expect(accounting.analyzed + accounting.partiallyAnalyzed + accounting.dropped).toBe(accounting.touched);
   });
 
-  it('TOC-listed file is referenced / Orphan file reported: the .toc and its .xml decide, not require', () => {
+  it('TOC-listed file is referenced / Orphan file reported: the .toc and its .xml decide, not require', async () => {
     cpSync(path.join(FIXTURES, 'graph'), dir, { recursive: true });
-    const { run, report } = auditJson(dir);
+    const { run, report } = await auditJson(dir);
     expect(run.exitCode, run.stderr).toBe(0);
     // Logic/Wire.lua is listed and required by nobody; Libs/Lib.lua is loaded by
     // Embeds.xml, which the .toc lists. Only the file no manifest names is reported.
     expect(unreferenced(report, dir)).toEqual(['Extra/Orphan.lua']);
   });
 
-  it('require resolved: search "dep:lib.b" returns a.lua, and a required module is referenced', () => {
+  it('require resolved: search "dep:lib.b" returns a.lua, and a required module is referenced', async () => {
     cpSync(path.join(FIXTURES, 'require'), dir, { recursive: true });
-    const { run, report } = auditJson(dir);
+    const { run, report } = await auditJson(dir);
     expect(run.exitCode, run.stderr).toBe(0);
     expect(unreferenced(report, dir)).toEqual(['lib/unused.lua']);
 
-    const res = search('dep:lib.b', dir);
+    const res = await search('dep:lib.b', dir);
     expect(res.functions.map((f: any) => [path.relative(dir, f.filePath), f.name])).toEqual([['a.lua', 'main']]);
   });
 
-  it('Callers through the namespace: search "calls:Method.perKill" returns the Value.lua:89 call site', () => {
+  it('Callers through the namespace: search "calls:Method.perKill" returns the Value.lua:89 call site', async () => {
     cpSync(path.join(FIXTURES, 'graph'), dir, { recursive: true });
-    expect(auditJson(dir).run.exitCode).toBe(0);
+    expect((await auditJson(dir)).run.exitCode).toBe(0);
 
-    const res = search('calls:Method.perKill', dir);
+    const res = await search('calls:Method.perKill', dir);
     const callers = res.functions.map((f: any) => [path.relative(dir, f.filePath), f.name]).sort();
     // Value.lua writes `Method.perKill` after `local Method = ns.Method`; Report.lua
     // reaches it as `addon.Method.perKill` and through `local Calc = addon.Method`.
@@ -156,28 +132,28 @@ describe('Lua module graph — CLI end to end', () => {
     expect(readFileSync(path.join(dir, 'Value.lua'), 'utf8').split('\n')[88]).toContain('Method.perKill(');
   });
 
-  it('index sync reads the same edges: calls:Method.perKill finds both callers', () => {
+  it('index sync reads the same edges: calls:Method.perKill finds both callers', async () => {
     cpSync(path.join(FIXTURES, 'graph'), dir, { recursive: true });
-    const sync = cli(['index', 'sync', '--path', dir], dir);
+    const sync = await cli(['index', 'sync', '--path', dir], dir);
     expect(sync.exitCode, sync.stderr).toBe(0);
-    const res = search('calls:Method.perKill', dir);
+    const res = await search('calls:Method.perKill', dir);
     expect(res.functions.map((f: any) => f.name).sort()).toEqual(['Value.mob', 'report']);
   });
 
-  it('Namespace cycle reported: Prices.lua ↔ Value.lua through the addon namespace', () => {
+  it('Namespace cycle reported: Prices.lua ↔ Value.lua through the addon namespace', async () => {
     cpSync(path.join(FIXTURES, 'graph'), dir, { recursive: true });
-    const { run, report } = auditJson(dir);
+    const { run, report } = await auditJson(dir);
     expect(run.exitCode, run.stderr).toBe(0);
     // Prices.lua:101 calls ns.Value.invalidate(); Value.lua:37 hands out ns.Prices.value
     // as the method's price function. Method.lua is used by both and uses neither.
     expect(cycles(report)).toEqual(['Prices.lua → Value.lua']);
   });
 
-  it('Acyclic addon clean: namespace and require edges with no loop report no cycle', () => {
+  it('Acyclic addon clean: namespace and require edges with no loop report no cycle', async () => {
     cpSync(path.join(FIXTURES, 'graph'), dir, { recursive: true });
     rmSync(path.join(dir, 'Prices.lua'));
     cpSync(path.join(FIXTURES, 'require'), path.join(dir, 'req'), { recursive: true });
-    const { run, report } = auditJson(dir);
+    const { run, report } = await auditJson(dir);
     expect(run.exitCode, run.stderr).toBe(0);
     expect(cycles(report)).toEqual([]);
   });

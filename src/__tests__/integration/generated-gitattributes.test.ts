@@ -4,39 +4,21 @@
  * and the run's diagnostics name it as generated — the same as a file with
  * Go's `// Code generated … DO NOT EDIT.` header.
  *
- * Integration suite — runs the built CLI on a temporary git repository.
+ * Integration suite — runs the CLI in-process on a temporary project; git's
+ * `check-attr` answers as it would for the project's `.gitattributes`.
  */
 
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
-import { accessSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
-import { execFileSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-
-const APP = path.resolve(__dirname, '../../..');
+import { auditJson } from '../../../test/hermetic/cliAudit.js';
+import { fakeGit } from '../../../test/hermetic/git.js';
 
 /** Run `code-audit audit` on `cwd`, writing JSON to `out`; returns the exit code. */
-function audit(cwd: string, out: string): number {
-  const dist = path.join(APP, 'dist/cli.js');
-  let cmd = process.execPath;
-  let argv = [dist];
-  try {
-    accessSync(dist);
-  } catch {
-    cmd = 'npx';
-    argv = ['tsx', path.join(APP, 'src/cli.ts')];
-  }
-  try {
-    execFileSync(cmd, [...argv, 'audit', '--path', '.', '--format', 'json', '--output', out], {
-      cwd,
-      encoding: 'utf-8',
-      stdio: ['pipe', 'pipe', 'pipe'],
-      env: { ...process.env, CODE_AUDITOR_TELEMETRY: '0', XDG_CACHE_HOME: path.join(cwd, '..', 'cache'), CODE_AUDITOR_DATA_DIR: path.join(cwd, '..', 'data') },
-    });
-    return 0;
-  } catch (e) {
-    return (e as { status?: number }).status ?? 1;
-  }
+async function audit(cwd: string, out: string): Promise<number> {
+  const { exitCode } = await auditJson(cwd, out, { CODE_AUDITOR_DATA_DIR: path.join(cwd, '..', 'data') });
+  return exitCode;
 }
 
 /** An undocumented eight-parameter function — fires parameter-count (and
@@ -49,16 +31,21 @@ describe('linguist-generated in .gitattributes', () => {
   let filesWithFindings: Set<string>;
   let generatedMessage: string;
 
-  beforeAll(() => {
+  beforeAll(async () => {
     dir = realpathSync(mkdtempSync(path.join(tmpdir(), 'ca-gitattr-')));
     const proj = path.join(dir, 'proj');
     mkdirSync(path.join(proj, 'src'), { recursive: true });
-    execFileSync('git', ['init', '-q'], { cwd: proj });
+    // git resolves .gitattributes: src/client.ts is linguist-generated, every other path unspecified.
+    fakeGit(({ args, input }) => {
+      if (!args.includes('check-attr')) return undefined;
+      const paths = (input ?? '').split('\0').filter(Boolean);
+      return paths.map((p) => `${p}\0linguist-generated\0${p === 'src/client.ts' ? 'set' : 'unspecified'}\0`).join('');
+    });
     writeFileSync(path.join(proj, '.gitattributes'), 'src/client.ts linguist-generated\n');
     writeFileSync(path.join(proj, 'src/client.ts'), eightParams('clientSum'));
     writeFileSync(path.join(proj, 'src/hand.ts'), eightParams('handSum'));
     const out = path.join(dir, 'out');
-    expect([0, 2]).toContain(audit(proj, out));
+    expect([0, 2]).toContain(await audit(proj, out));
     const report = JSON.parse(readFileSync(path.join(out, 'audit-report.json'), 'utf-8'));
     filesWithFindings = new Set(
       Object.values(report.analyzerResults as Record<string, { violations?: Array<{ file: string }> }>)

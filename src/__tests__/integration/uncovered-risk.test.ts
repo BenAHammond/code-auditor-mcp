@@ -7,39 +7,20 @@
  *  - a jest/vitest test body is an anonymous `it` callback, and the calls in it
  *    still reach the code under test.
  *
- * Integration suite — runs the built CLI on a temporary project.
+ * Integration suite — runs the CLI in-process on a temporary project.
  */
 
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
-import { accessSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
-import { execFileSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { auditJson } from '../../../test/hermetic/cliAudit.js';
 
-const APP = path.resolve(__dirname, '../../..');
 
 /** Run `code-audit audit` on `cwd`, writing JSON to `out`; returns the exit code. */
-function audit(cwd: string, out: string): number {
-  const dist = path.join(APP, 'dist/cli.js');
-  let cmd = process.execPath;
-  let argv = [dist];
-  try {
-    accessSync(dist);
-  } catch {
-    cmd = 'npx';
-    argv = ['tsx', path.join(APP, 'src/cli.ts')];
-  }
-  try {
-    execFileSync(cmd, [...argv, 'audit', '--path', '.', '--format', 'json', '--output', out], {
-      cwd,
-      encoding: 'utf-8',
-      stdio: ['pipe', 'pipe', 'pipe'],
-      env: { ...process.env, CODE_AUDITOR_TELEMETRY: '0', XDG_CACHE_HOME: path.join(cwd, '..', 'cache'), CODE_AUDITOR_DATA_DIR: path.join(cwd, '..', 'data') },
-    });
-    return 0;
-  } catch (e) {
-    return (e as { status?: number }).status ?? 1;
-  }
+async function audit(cwd: string, out: string): Promise<number> {
+  const { exitCode } = await auditJson(cwd, out, { CODE_AUDITOR_DATA_DIR: path.join(cwd, '..', 'data') });
+  return exitCode;
 }
 
 const OPT_IN = JSON.stringify({ analyzerConfigs: { 'cross-domain': { coverage: {} } } });
@@ -55,16 +36,16 @@ interface Run {
 }
 
 /** Write `files` into a fresh project, audit it, and read the rule's result. */
-function runOn(files: Record<string, string>): Run {
+async function runOn(files: Record<string, string>): Promise<Run> {
   const dir = realpathSync(mkdtempSync(path.join(tmpdir(), 'ca-uncovered-')));
   dirs.push(dir);
   const proj = path.join(dir, 'proj');
   for (const [name, content] of Object.entries(files)) {
-    execFileSync('mkdir', ['-p', path.dirname(path.join(proj, name))]);
+    mkdirSync(path.dirname(path.join(proj, name)), { recursive: true });
     writeFileSync(path.join(proj, name), content);
   }
   const out = path.join(dir, 'out');
-  expect([0, 2]).toContain(audit(proj, out));
+  expect([0, 2]).toContain(await audit(proj, out));
   const report = JSON.parse(readFileSync(path.join(out, 'audit-report.json'), 'utf-8'));
   const entry = (report.metadata?.coverage ?? []).find((c: { ruleId: string }) => c.ruleId === 'cross-domain/uncovered-risk');
   const flagged = Object.values(report.analyzerResults as Record<string, { violations?: Array<{ rule: string; symbol?: string; message: string }> }>)
@@ -95,8 +76,8 @@ func Band(n int) string {
 
 describe('uncovered-risk is opt-in', () => {
   let run: Run;
-  beforeAll(() => {
-    run = runOn({ 'go.mod': 'module example.com/bands\n\ngo 1.22\n', 'bands.go': BANDS_GO, 'bands_test.go': 'package bands\n' });
+  beforeAll(async () => {
+    run = await runOn({ 'go.mod': 'module example.com/bands\n\ngo 1.22\n', 'bands.go': BANDS_GO, 'bands_test.go': 'package bands\n' });
   }, 180_000);
 
   it('does not run without the coverage config, and says which key enables it', () => {
@@ -109,8 +90,8 @@ describe('uncovered-risk is opt-in', () => {
 
 describe('uncovered-risk with no test file', () => {
   let run: Run;
-  beforeAll(() => {
-    run = runOn({ '.codeauditor.json': OPT_IN, 'go.mod': 'module example.com/bands\n\ngo 1.22\n', 'bands.go': BANDS_GO });
+  beforeAll(async () => {
+    run = await runOn({ '.codeauditor.json': OPT_IN, 'go.mod': 'module example.com/bands\n\ngo 1.22\n', 'bands.go': BANDS_GO });
   }, 180_000);
 
   it('reports no finding', () => {
@@ -126,9 +107,9 @@ describe('uncovered-risk with no test file', () => {
 
 describe('uncovered-risk with jest-style tests', () => {
   let run: Run;
-  beforeAll(() => {
+  beforeAll(async () => {
     const trivial = Array.from({ length: 18 }, (_, i) => `export function plain${i}(): number { return ${i}; }`).join('\n');
-    run = runOn({
+    run = await runOn({
       '.codeauditor.json': OPT_IN,
       'src/price.ts': `export function priceOf(n: number): string {\n  switch (n) {\n${cases(30, '    ')}\n  }\n  return '';\n}\n\nexport function rankOf(n: number): string {\n  switch (n) {\n${cases(30, '    ')}\n  }\n  return '';\n}\n\n${trivial}\n`,
       'src/price.test.ts': `import { priceOf } from './price';\n\ndescribe('price', () => {\n  it('prices', () => {\n    expect(priceOf(2)).toBe('2');\n  });\n});\n`,
@@ -146,10 +127,10 @@ describe('uncovered-risk with jest-style tests', () => {
 
 describe('uncovered-risk with a rendered component', () => {
   let run: Run;
-  beforeAll(() => {
+  beforeAll(async () => {
     const trivial = Array.from({ length: 18 }, (_, i) => `export function plain${i}(): number { return ${i}; }`).join('\n');
     const component = (name: string) => `export function ${name}({ n }: { n: number }) {\n  switch (n) {\n${cases(30, '    ').replace(/return '(\d+)';/g, "return <b>$1</b>;")}\n  }\n  return null;\n}\n`;
-    run = runOn({
+    run = await runOn({
       '.codeauditor.json': OPT_IN,
       'src/Price.tsx': `${component('PriceTag')}\n${component('RankTag')}\n${trivial}\n`,
       'src/Price.test.tsx': `import { PriceTag } from './Price';\n\nit('renders', () => {\n  render(<PriceTag n={2} />);\n});\n`,

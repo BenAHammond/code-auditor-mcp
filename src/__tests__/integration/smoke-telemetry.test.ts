@@ -9,31 +9,30 @@
  * service. A control run of the same dismissal without the smoke environment
  * reaches the listener, so the test would catch the override being removed.
  *
- * Integration suite — runs the built CLI on a temporary project.
+ * Integration suite — runs the CLI in-process (test/hermetic/cli.ts) on a
+ * temporary project; the listener is real loopback HTTP.
  */
 
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
-import { accessSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
-import { spawn } from 'node:child_process';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { setTelemetryOptIn } from '../../installConfig.js';
+import { runCliInProcess } from '../../../test/hermetic/cli.js';
 // @ts-expect-error — a plain ESM script with no type declarations.
 import { smokeEnv } from '../../../scripts/smokeEnv.mjs';
 
-const APP = path.resolve(__dirname, '../../..');
-const CLI = path.join(APP, 'dist/cli.js');
-
-/** Run the built CLI asynchronously (the listener shares this event loop). */
-function run(args: string[], cwd: string, env: NodeJS.ProcessEnv): Promise<{ status: number; stdout: string }> {
-  return new Promise((resolve) => {
-    const child = spawn(process.execPath, [CLI, ...args], { cwd, env, stdio: ['ignore', 'pipe', 'pipe'] });
-    let stdout = '';
-    child.stdout.on('data', (c) => { stdout += c; });
-    child.on('close', (status) => resolve({ status: status ?? 1, stdout }));
-  });
+/**
+ * Run the CLI in-process with exactly `env` as its environment: a variable
+ * `env` leaves out is unset for the run.
+ */
+async function run(args: string[], cwd: string, env: NodeJS.ProcessEnv): Promise<{ status: number; stdout: string }> {
+  const overrides: Record<string, string | undefined> = { ...env };
+  for (const key of Object.keys(process.env)) if (!(key in env)) overrides[key] = undefined;
+  const { exitCode, stdout } = await runCliInProcess(args, { cwd, env: overrides });
+  return { status: exitCode, stdout };
 }
 
 /** An undocumented eight-parameter function: one parameter-count finding. */
@@ -48,7 +47,6 @@ describe('the daemon smoke never sends telemetry', () => {
   let project: string;
 
   beforeAll(async () => {
-    accessSync(CLI);
     dir = realpathSync(mkdtempSync(path.join(tmpdir(), 'ca-smoke-tele-')));
     server = createServer((req, res) => {
       received++;

@@ -15,45 +15,22 @@
  * discovery's `globToRegex` today, and with no `.codeauditor.json` at all the
  * defaults are not applied — both tracked separately, outside this card.
  *
- * Integration suite — spawns the CLI (dist/cli.js when built, else tsx).
+ * Integration suite — runs the CLI in-process (test/hermetic/cli.ts).
  */
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
-import { accessSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
-import { execFileSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { runCliInProcess } from '../../../test/hermetic/cli.js';
 
-const APP = path.resolve(__dirname, '../../..');
 
-function withoutDataDir(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
-  const { CODE_AUDITOR_DATA_DIR: _drop, ...rest } = env;
-  return rest;
-}
-
-function audit(dir: string): any {
-  const dist = path.join(APP, 'dist/cli.js');
-  let cmd: string;
-  let argv: string[];
-  try {
-    accessSync(dist);
-    cmd = process.execPath;
-    argv = [dist];
-  } catch {
-    cmd = 'npx';
-    argv = ['tsx', path.join(APP, 'src/cli.ts')];
-  }
+async function audit(dir: string): Promise<any> {
   const out = path.join(dir, '.ca-out');
-  try {
-    execFileSync(cmd, [...argv, 'audit', '--path', '.', '--format', 'json', '--output', out], {
-      cwd: dir,
-      encoding: 'utf-8',
-      stdio: ['pipe', 'pipe', 'pipe'],
-      timeout: 60_000,
-      env: { ...withoutDataDir(process.env), XDG_CACHE_HOME: path.join(dir, '.ca-cache'), NO_COLOR: '1', FORCE_COLOR: '0' },
-    });
-  } catch {
-    // A non-zero exit (findings) still writes the report; reading it decides.
-  }
+  // A non-zero exit (findings) still writes the report; reading it decides.
+  await runCliInProcess(['audit', '--path', '.', '--format', 'json', '--output', out], {
+    cwd: dir,
+    env: { CODE_AUDITOR_DATA_DIR: undefined, XDG_CACHE_HOME: path.join(dir, '.ca-cache'), NO_COLOR: '1', FORCE_COLOR: '0' },
+  });
   return JSON.parse(readFileSync(path.join(out, 'audit-report.json'), 'utf8'));
 }
 
@@ -99,9 +76,9 @@ describe('dependency graph — configuration alone decides which files it reads 
     rmSync(base, { recursive: true, force: true });
   });
 
-  it('with excludePaths: [], inspect.ts and a.spec.ts importing each other produce a circular-dependency reading', () => {
+  it('with excludePaths: [], inspect.ts and a.spec.ts importing each other produce a circular-dependency reading', async () => {
     write(dir, '.codeauditor.json', JSON.stringify({ excludePaths: [] }) + '\n');
-    const cycles = graphViolations(audit(dir), dir).filter(v => v.rule === 'circular-dependency');
+    const cycles = graphViolations(await audit(dir), dir).filter(v => v.rule === 'circular-dependency');
     expect(cycles).toHaveLength(1);
     // The cycle path names both modules' functions, anchored in one of the two files.
     expect(cycles[0].message).toMatch(/\binspect\b/);
@@ -109,9 +86,9 @@ describe('dependency graph — configuration alone decides which files it reads 
     expect(['src/inspect.ts', 'src/a.spec.ts']).toContain(cycles[0].file);
   });
 
-  it('with excludePaths listing the spec glob, the spec file is never discovered, so it is not in the graph', () => {
+  it('with excludePaths listing the spec glob, the spec file is never discovered, so it is not in the graph', async () => {
     write(dir, '.codeauditor.json', JSON.stringify({ excludePaths: ['**/*.spec.ts'] }) + '\n');
-    const report = audit(dir);
+    const report = await audit(dir);
     const violations = graphViolations(report, dir);
     expect(violations.filter(v => v.rule === 'circular-dependency')).toEqual([]);
     expect(violations.filter(v => v.file === 'src/a.spec.ts' || /\balpha\b/.test(v.message))).toEqual([]);

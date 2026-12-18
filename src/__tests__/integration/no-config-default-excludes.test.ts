@@ -24,13 +24,10 @@ import { mkdtemp, writeFile, mkdir } from 'fs/promises';
 import { rmSync } from 'fs';
 import { join, resolve } from 'path';
 import { tmpdir } from 'os';
-import { execFileSync } from 'child_process';
-import { fileURLToPath } from 'url';
 
 import { initParsers, initializeLanguages } from '../../languages/index.js';
 import { runAudit } from '../../auditRunner.js';
-
-const APP_ROOT = resolve(fileURLToPath(new URL('../../..', import.meta.url)));
+import { runCliInProcess } from '../../../test/hermetic/cli.js';
 
 let projectRoot: string;
 let dataDir: string;
@@ -103,12 +100,11 @@ describe('no config file — the audit applies the defaults print-config reports
 
     // print-config — run from a DIFFERENT cwd — reports the glob that excluded it,
     // and the root-anchored build glob rather than an any-depth one.
-    const out = execFileSync(
-      process.execPath,
-      [join(APP_ROOT, 'node_modules', 'tsx', 'dist', 'cli.mjs'), join(APP_ROOT, 'src', 'cli.ts'),
-        'print-config', appFile, '--path', projectRoot, '--json'],
-      { cwd: tmpdir(), encoding: 'utf-8', env: { ...process.env, CODE_AUDITOR_DATA_DIR: dataDir } },
-    );
+    const { stdout: out, exitCode, stderr } = await runCliInProcess(['print-config', appFile, '--path', projectRoot, '--json'], {
+      cwd: tmpdir(),
+      env: { CODE_AUDITOR_DATA_DIR: dataDir },
+    });
+    expect(exitCode, stderr).toBe(0);
     const printed = JSON.parse(out.slice(out.indexOf('{')));
     expect(printed.configPath).toBeNull();
     const excludeKey = printed.topLevel.find((k: { key: string }) => k.key === 'excludePaths');

@@ -6,42 +6,23 @@
  * check, however it is named, leaves the finding. A full run and a run scoped
  * to the query file alone agree.
  *
- * Integration suite — runs the built CLI on a temporary project.
+ * Integration suite — runs the CLI in-process on a temporary project.
  */
 
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
-import { accessSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
-import { execFileSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-
-const APP = path.resolve(__dirname, '../../..');
+import { runCliInProcess } from '../../../test/hermetic/cli.js';
 
 /** Run the CLI with `args` in `cwd`; returns its exit code and stdout. The
  *  fixture has critical findings on purpose, so a nonzero exit is expected. */
-function run(cwd: string, args: string[]): { status: number; stdout: string } {
-  const dist = path.join(APP, 'dist/cli.js');
-  let cmd = process.execPath;
-  let argv = [dist];
-  try {
-    accessSync(dist);
-  } catch {
-    cmd = 'npx';
-    argv = ['tsx', path.join(APP, 'src/cli.ts')];
-  }
-  try {
-    const stdout = execFileSync(cmd, [...argv, ...args], {
-      cwd,
-      encoding: 'utf-8',
-      stdio: ['pipe', 'pipe', 'pipe'],
-      maxBuffer: 64 * 1024 * 1024,
-      env: { ...process.env, CODE_AUDITOR_TELEMETRY: '0', XDG_CACHE_HOME: path.join(cwd, '..', 'cache'), CODE_AUDITOR_DATA_DIR: path.join(cwd, '..', 'data') },
-    });
-    return { status: 0, stdout };
-  } catch (e) {
-    const err = e as { status?: number; stdout?: string };
-    return { status: err.status ?? 1, stdout: err.stdout ?? '' };
-  }
+async function run(cwd: string, args: string[]): Promise<{ status: number; stdout: string }> {
+  const { exitCode, stdout } = await runCliInProcess(args, {
+    cwd,
+    env: { CODE_AUDITOR_TELEMETRY: '0', XDG_CACHE_HOME: path.join(cwd, '..', 'cache'), CODE_AUDITOR_DATA_DIR: path.join(cwd, '..', 'data') },
+  });
+  return { status: exitCode, stdout };
 }
 
 type Violation = { file: string; rule?: string; line: number };
@@ -137,7 +118,7 @@ describe('SQL values checked by an imported validator', () => {
   let full: Hit[];
   let scoped: Hit[];
 
-  beforeAll(() => {
+  beforeAll(async () => {
     dir = realpathSync(mkdtempSync(path.join(tmpdir(), 'ca-imported-guard-')));
     const proj = path.join(dir, 'proj');
     mkdirSync(path.join(proj, 'src'), { recursive: true });
@@ -147,14 +128,14 @@ describe('SQL values checked by an imported validator', () => {
     writeFileSync(path.join(proj, 'src/registry.ts'), REGISTRY);
     writeFileSync(path.join(proj, 'src/repo.ts'), REPO);
     const out = path.join(dir, 'full');
-    run(proj, ['audit', '--path', '.', '--format', 'json', '--output', out]);
+    await run(proj, ['audit', '--path', '.', '--format', 'json', '--output', out]);
     const report = JSON.parse(readFileSync(path.join(out, 'audit-report.json'), 'utf-8'));
     full = sqlHits(
       Object.values(report.analyzerResults as Record<string, { violations?: Violation[] }>).flatMap((r) => r.violations ?? []),
       REPO,
     );
     // The scoped run parses repo.ts alone; guards.ts and reexport.ts are outside it.
-    const changed = run(proj, ['changed', '--json', '-p', '.', 'src/repo.ts']);
+    const changed = await run(proj, ['changed', '--json', '-p', '.', 'src/repo.ts']);
     expect(changed.status).toBe(2);
     scoped = sqlHits((JSON.parse(changed.stdout) as { violations: Violation[] }).violations, REPO);
   }, 240_000);

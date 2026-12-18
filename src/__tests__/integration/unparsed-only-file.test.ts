@@ -14,9 +14,9 @@ const dir = mkdtempSync(join(tmpdir(), 'ca-unparsed-'));
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
 
 describe('an audit whose only file fails to parse', () => {
-  it('reports the parse failure, not a dark analyzer, and exits non-zero', () => {
+  it('reports the parse failure, not a dark analyzer, and exits non-zero', async () => {
     writeFileSync(join(dir, 'Broken.lua'), 'local function broken(\n  return 1\nend end end\n');
-    const { stderr, exitCode } = runCli(`audit --path "${dir}" -f json -o "${join(dir, 'out')}"`, dir);
+    const { stderr, exitCode } = await runCli(`audit --path "${dir}" -f json -o "${join(dir, 'out')}"`, dir);
     expect(stderr).toContain('Broken.lua');
     expect(stderr).toMatch(/Parse-failure: 1 file/);
     expect(stderr).not.toContain('Zero-files failure');

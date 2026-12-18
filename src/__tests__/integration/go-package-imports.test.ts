@@ -5,51 +5,32 @@
  * package nothing imports is still reported unreferenced.
  *
  * Fixture: test-fixtures/go/modules (module example.com/app), copied to a temp dir.
- * Integration suite — spawns the CLI (dist/cli.js when built, else tsx).
+ * Integration suite — runs the CLI in-process (test/hermetic/cliAudit.ts).
  */
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
-import { accessSync, cpSync, mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs';
-import { execFileSync } from 'node:child_process';
+import { cpSync, mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { auditJson } from '../../../test/hermetic/cliAudit.js';
 
 const APP = path.resolve(__dirname, '../../..');
 const FIXTURE = path.join(APP, 'test-fixtures/go/modules');
 
-function audit(cwd: string, out: string): number {
-  const dist = path.join(APP, 'dist/cli.js');
-  let cmd = process.execPath;
-  let argv = [dist];
-  try {
-    accessSync(dist);
-  } catch {
-    cmd = 'npx';
-    argv = ['tsx', path.join(APP, 'src/cli.ts')];
-  }
-  try {
-    execFileSync(cmd, [...argv, 'audit', '--path', '.', '--format', 'json', '--output', out], {
-      cwd,
-      encoding: 'utf-8',
-      stdio: ['pipe', 'pipe', 'pipe'],
-      timeout: 60_000,
-      env: { ...process.env, CODE_AUDITOR_DATA_DIR: path.join(cwd, '.ca-data'), CODE_AUDITOR_TELEMETRY: '0', NO_COLOR: '1' },
-    });
-    return 0;
-  } catch (err: any) {
-    return err.status ?? 1;
-  }
+async function audit(cwd: string, out: string): Promise<number> {
+  const { exitCode } = await auditJson(cwd, out, { CODE_AUDITOR_DATA_DIR: path.join(cwd, '.ca-data'), NO_COLOR: '1' });
+  return exitCode;
 }
 
 describe('Go package imports resolve through go.mod', () => {
   let dir: string;
   let unreferenced: string[];
 
-  beforeAll(() => {
+  beforeAll(async () => {
     dir = realpathSync(mkdtempSync(path.join(tmpdir(), 'ca-go-modules-')));
     const proj = path.join(dir, 'proj');
     cpSync(FIXTURE, proj, { recursive: true });
     const out = path.join(dir, 'out');
-    const exit = audit(proj, out);
+    const exit = await audit(proj, out);
     expect([0, 2]).toContain(exit);
     const report = JSON.parse(readFileSync(path.join(out, 'audit-report.json'), 'utf-8'));
     unreferenced = Object.values(report.analyzerResults as Record<string, { violations?: Array<{ rule: string; file: string }> }>)

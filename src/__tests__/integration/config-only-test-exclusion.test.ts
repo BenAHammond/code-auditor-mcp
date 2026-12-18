@@ -28,47 +28,25 @@
  *   (ordinary source) is still reported — which also proves the `tests/` segment
  *   above the project root prunes nothing: globs match root-relative paths.
  *
- * Integration suite — spawns the CLI (dist/cli.js when built, else tsx).
+ * Integration suite — runs the CLI in-process (test/hermetic/cli.ts).
  */
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
-import { accessSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
-import { execFileSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { runCliInProcess } from '../../../test/hermetic/cli.js';
 
 const APP = path.resolve(__dirname, '../../..');
 const WIRE_LUA = readFileSync(path.join(APP, 'test-fixtures/lua/complexity/Logic/Wire.lua'), 'utf8');
 
-function withoutDataDir(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
-  const { CODE_AUDITOR_DATA_DIR: _drop, ...rest } = env;
-  return rest;
-}
-
-function audit(dir: string): any {
-  const dist = path.join(APP, 'dist/cli.js');
-  let cmd: string;
-  let argv: string[];
-  try {
-    accessSync(dist);
-    cmd = process.execPath;
-    argv = [dist];
-  } catch {
-    cmd = 'npx';
-    argv = ['tsx', path.join(APP, 'src/cli.ts')];
-  }
+async function audit(dir: string): Promise<any> {
   const out = path.join(dir, '.ca-out');
   rmSync(out, { recursive: true, force: true });
-  try {
-    execFileSync(cmd, [...argv, 'audit', '--path', '.', '--format', 'json', '--output', out], {
-      cwd: dir,
-      encoding: 'utf-8',
-      stdio: ['pipe', 'pipe', 'pipe'],
-      timeout: 120_000,
-      env: { ...withoutDataDir(process.env), XDG_CACHE_HOME: path.join(dir, '.ca-cache'), NO_COLOR: '1', FORCE_COLOR: '0' },
-    });
-  } catch {
-    // A non-zero exit (findings) still writes the report; reading it decides.
-  }
+  // A non-zero exit (findings) still writes the report; reading it decides.
+  await runCliInProcess(['audit', '--path', '.', '--format', 'json', '--output', out], {
+    cwd: dir,
+    env: { CODE_AUDITOR_DATA_DIR: undefined, XDG_CACHE_HOME: path.join(dir, '.ca-cache'), NO_COLOR: '1', FORCE_COLOR: '0' },
+  });
   return JSON.parse(readFileSync(path.join(out, 'audit-report.json'), 'utf8'));
 }
 
@@ -193,15 +171,15 @@ describe('test files — configuration alone decides (CLI end to end)', () => {
     'schema.maxQueriesPerFunction': 'fixture: six queries must fire',
   };
 
-  it('with excludePaths: [], every test-shaped file is analyzed and its reading reported', () => {
+  it('with excludePaths: [], every test-shaped file is analyzed and its reading reported', async () => {
     write(dir, '.codeauditor.json', JSON.stringify({ excludePaths: [], analyzerConfigs, rationales }) + '\n');
-    const got = readings(audit(dir), dir);
+    const got = readings(await audit(dir), dir);
     for (const key of Object.keys(EXPECTED)) expect(got, key).toContain(key);
   }, 180_000);
 
-  it('with the default excludePaths, test-shaped files are pruned at discovery; ordinary source is reported', () => {
+  it('with the default excludePaths, test-shaped files are pruned at discovery; ordinary source is reported', async () => {
     write(dir, '.codeauditor.json', JSON.stringify({ analyzerConfigs, rationales }) + '\n');
-    const report = audit(dir);
+    const report = await audit(dir);
     const got = readings(report, dir);
     for (const [key, kind] of Object.entries(EXPECTED)) {
       if (kind === 'kept') expect(got, key).toContain(key);

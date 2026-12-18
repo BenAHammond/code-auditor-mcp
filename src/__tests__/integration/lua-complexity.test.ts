@@ -9,52 +9,36 @@
  * Each test copies them to a temp dir so the audit's output and index never
  * land in the repository.
  *
- * Integration suite — spawns the CLI (dist/cli.js when built, else tsx).
+ * Integration suite — runs the CLI in-process (test/hermetic/cli.ts).
  */
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
-import { accessSync, cpSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
-import { execFileSync } from 'node:child_process';
+import { cpSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { runCliInProcess, type CliResult } from '../../../test/hermetic/cli.js';
 
 const APP = path.resolve(__dirname, '../../..');
 const FIXTURES = path.join(APP, 'test-fixtures/lua');
 
-function cli(args: string[], cwd: string): { stdout: string; stderr: string; exitCode: number } {
-  const dist = path.join(APP, 'dist/cli.js');
-  let cmd = process.execPath;
-  let argv = [dist, ...args];
-  try {
-    accessSync(dist);
-  } catch {
-    cmd = 'npx';
-    argv = ['tsx', path.join(APP, 'src/cli.ts'), ...args];
-  }
-  const { CODE_AUDITOR_DATA_DIR: _drop, ...env } = process.env;
-  try {
-    const stdout = execFileSync(cmd, argv, {
-      cwd,
-      encoding: 'utf-8',
-      stdio: ['pipe', 'pipe', 'pipe'],
-      timeout: 90_000,
-      // XDG_CACHE_HOME (not CODE_AUDITOR_DATA_DIR) so `audit` and `search`
-      // read and write the same per-project index under the temp dir.
-      env: { ...env, XDG_CACHE_HOME: path.join(cwd, '.ca-cache'), NO_COLOR: '1', FORCE_COLOR: '0' },
-    });
-    return { stdout, stderr: '', exitCode: 0 };
-  } catch (err: any) {
-    return { stdout: err.stdout ?? '', stderr: err.stderr ?? '', exitCode: err.status ?? 1 };
-  }
+async function cli(args: string[], cwd: string): Promise<CliResult> {
+  // The index goes under the temp dir. XDG_CACHE_HOME, not
+  // CODE_AUDITOR_DATA_DIR: with the latter, `audit` writes the per-project
+  // `projects/<hash>/index.db` while `search` (no project root) reads the
+  // top-level `index.db`, so a search would read an empty index.
+  return runCliInProcess(args, {
+    cwd,
+    env: { CODE_AUDITOR_DATA_DIR: undefined, XDG_CACHE_HOME: path.join(cwd, '.ca-cache'), NO_COLOR: '1', FORCE_COLOR: '0' },
+  });
 }
 
-function audit(dir: string): { exitCode: number; stderr: string; report: any } {
+async function audit(dir: string): Promise<{ exitCode: number; stderr: string; report: any }> {
   const out = path.join(dir, '.ca-out');
-  const run = cli(['audit', '--path', '.', '--format', 'json', '--output', out], dir);
+  const run = await cli(['audit', '--path', '.', '--format', 'json', '--output', out], dir);
   return { ...run, report: JSON.parse(readFileSync(path.join(out, 'audit-report.json'), 'utf8')) };
 }
 
-function search(dir: string, query: string): Array<{ name: string; filePath: string; startLine: number; complexity: number }> {
-  const run = cli(['search', query, '--json', '--limit', '500'], dir);
+async function search(dir: string, query: string): Promise<Array<{ name: string; filePath: string; startLine: number; complexity: number }>> {
+  const run = await cli(['search', query, '--json', '--limit', '500'], dir);
   expect(run.exitCode, run.stderr).toBe(0);
   return JSON.parse(run.stdout).functions;
 }
@@ -94,29 +78,29 @@ describe('Lua complexity and size readings — CLI end to end', () => {
     rmSync(dir, { recursive: true, force: true });
   });
 
-  it('Complexity matches luacheck: search "lang:lua complexity:>10" returns luacheck\'s 16, Wire.deserialize at 17', () => {
+  it('Complexity matches luacheck: search "lang:lua complexity:>10" returns luacheck\'s 16, Wire.deserialize at 17', async () => {
     cpSync(path.join(FIXTURES, 'complexity'), dir, { recursive: true });
-    expect(audit(dir).exitCode).toBe(0);
+    expect((await audit(dir)).exitCode).toBe(0);
     const rel = (f: { filePath: string; startLine: number }) => `${path.relative(dir, f.filePath)}:${f.startLine}`;
 
     const luacheck = luacheckReadings();
     const overTen = [...luacheck].filter(([, c]) => c > 10).map(([at, c]) => `${at} ${c}`).sort();
     expect(overTen).toHaveLength(16);
-    const hits = search(dir, 'lang:lua complexity:>10');
+    const hits = await search(dir, 'lang:lua complexity:>10');
     expect(hits.map((f) => `${rel(f)} ${f.complexity}`).sort()).toEqual(overTen);
     expect(hits.find((f) => f.name === 'Wire.deserialize')!.complexity).toBe(17);
     // The anonymous callback luacheck counts is returned too.
     expect(hits.find((f) => rel(f) === 'Store.lua:188')!.name).toBe('<anonymous>');
 
     // Not only the tail: every function luacheck measures above 1 reads the same.
-    const all = search(dir, 'lang:lua complexity:>1');
+    const all = await search(dir, 'lang:lua complexity:>1');
     expect(new Map(all.map((f) => [rel(f), f.complexity]))).toEqual(luacheck);
   });
 
-  it('Size and complexity rules fire: a reading names the function and its measured value', () => {
+  it('Size and complexity rules fire: a reading names the function and its measured value', async () => {
     cpSync(path.join(FIXTURES, 'complexity'), dir, { recursive: true });
     writeFileSync(path.join(dir, '.codeauditor.json'), JSON.stringify(LIMITS));
-    const run = audit(dir);
+    const run = await audit(dir);
     expect(run.exitCode, run.stderr).toBe(0);
     const all = findings(run.report);
 
@@ -133,17 +117,17 @@ describe('Lua complexity and size readings — CLI end to end', () => {
     ]);
   });
 
-  it('Short functions clean: no complexity or size reading names a file whose functions are under the limits', () => {
+  it('Short functions clean: no complexity or size reading names a file whose functions are under the limits', async () => {
     cpSync(path.join(FIXTURES, 'complexity'), dir, { recursive: true });
     cpSync(path.join(FIXTURES, 'short'), path.join(dir, 'short'), { recursive: true });
     writeFileSync(path.join(dir, '.codeauditor.json'), JSON.stringify(LIMITS));
-    const run = audit(dir);
+    const run = await audit(dir);
     expect(run.exitCode, run.stderr).toBe(0);
     const readings = findings(run.report).filter((v) => v.rule === 'solid/method-complexity' || v.rule === 'function-length');
     expect(readings.length).toBeGreaterThan(0); // the limits are live in this run
     expect(readings.filter((v) => v.file.endsWith('Short.lua'))).toEqual([]);
     // Short.lua was read, not skipped: its functions are in the index.
-    expect(search(dir, 'lang:lua').filter((f) => f.filePath.endsWith('Short.lua')).map((f) => f.name).sort()).toEqual([
+    expect((await search(dir, 'lang:lua')).filter((f) => f.filePath.endsWith('Short.lua')).map((f) => f.name).sort()).toEqual([
       '<anonymous>', 'Short.label', 'Short:reset', 'clamp',
     ]);
   });

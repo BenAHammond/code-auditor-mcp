@@ -14,7 +14,7 @@
 
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { join, extname } from 'node:path';
-import { execFileSync } from 'node:child_process';
+import { runGit } from '../git.js';
 import type { StyleToken } from './types.js';
 import type { CoverageDiagnostic } from '../types.js';
 import { extractModuleExport } from '../config/staticObjectExtract.js';
@@ -279,11 +279,7 @@ function containsThemeDirective(filePath: string): boolean {
  */
 function listCssFilesViaGit(projectRoot: string): string[] | null {
   try {
-    const stdout = execFileSync(
-      'git',
-      ['ls-files', '--cached', '--others', '--exclude-standard', '--', '*.css'],
-      { cwd: projectRoot, encoding: 'utf-8', stdio: ['ignore', 'pipe', 'ignore'] },
-    );
+    const stdout = runGit(['ls-files', '--cached', '--others', '--exclude-standard', '--', '*.css'], { cwd: projectRoot });
     return stdout
       .split('\n')
       .map((line) => line.trim())

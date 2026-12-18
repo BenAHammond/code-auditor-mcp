@@ -2,15 +2,13 @@
  * loop-query across Go packages, end to end through the CLI: a loop in package
  * api reaches the query package store runs, resolved through go.mod and the
  * import; a loop that only collects ids for one batched call is clean.
- * Integration suite: spawns the CLI (dist/cli.js).
+ * Integration suite: runs the CLI in-process (test/hermetic/cliAudit.ts).
  */
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
-import { spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-
-const CLI = path.resolve(__dirname, '../../../dist/cli.js');
+import { auditJson } from '../../../test/hermetic/cliAudit.js';
 
 const FILES: Record<string, string[]> = {
   'go.mod': ['module example.com/app', '', 'go 1.22'],
@@ -53,7 +51,7 @@ describe('loop-query across Go packages', () => {
   let dir: string;
   let findings: Array<{ file: string; line: number; message: string }>;
 
-  beforeAll(() => {
+  beforeAll(async () => {
     dir = realpathSync(mkdtempSync(path.join(tmpdir(), 'ca-loop-calls-')));
     const project = path.join(dir, 'project');
     for (const [file, lines] of Object.entries(FILES)) {
@@ -61,11 +59,7 @@ describe('loop-query across Go packages', () => {
       writeFileSync(path.join(project, file), lines.join('\n'));
     }
     const out = path.join(dir, 'out');
-    spawnSync(process.execPath, [CLI, 'audit', '-p', '.', '-f', 'json', '-o', out], {
-      cwd: project,
-      timeout: 60_000,
-      env: { ...process.env, CODE_AUDITOR_DATA_DIR: path.join(dir, 'data'), CODE_AUDITOR_TELEMETRY: '0' },
-    });
+    await auditJson(project, out, { CODE_AUDITOR_DATA_DIR: path.join(dir, 'data') });
     const report = JSON.parse(readFileSync(path.join(out, 'audit-report.json'), 'utf8'));
     findings = (Object.values(report.analyzerResults) as Array<{ violations?: any[] }>)
       .flatMap((r) => r.violations ?? [])
