@@ -195,6 +195,9 @@ describe('Go parity: every Go-reading rule reports its Go fixture', () => {
   // the named spec instead, which must name the rule and exercise a .go file.
   const PROVEN_BY_SPEC: Readonly<Record<string, string>> = {
     'dry/diverging-clone': 'src/__tests__/spec70-dry-pair-seed-persist.spec.ts',
+    // Edit-scoped: it judges the lines an edit adds, so this fixture's full audit
+    // reports it notApplicable; its Go reading is proven through the rule there.
+    'silenced-check': 'src/phase/silencedChecks.spec.ts',
   };
 
   it.each(Object.entries(PROVEN_BY_SPEC))('%s is proven on Go by %s', (rule, spec) => {

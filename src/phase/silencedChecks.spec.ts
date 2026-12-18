@@ -7,6 +7,7 @@
 import { describe, it, expect, beforeAll } from 'vitest';
 import { initializeLanguages, initParsers, LanguageRegistry } from '../languages/index.js';
 import { findSilencedChecks, testFocusKind, unexplainedSuppression } from './silencedChecks.js';
+import { detectSilencedChecks } from './rules/shortcuts.js';
 
 beforeAll(async () => {
   initializeLanguages();
@@ -87,5 +88,16 @@ describe('silenced-check — suppression comments', () => {
       '\th() //nolint:errcheck // best-effort cleanup',
       '}',
     ].join('\n'))).toEqual(['4://nolint']);
+  });
+
+  it('the rule reports the Go //nolint as a silenced-check finding on its line', async () => {
+    const file = 'svc.go';
+    const source = ['package svc', '', 'func f() {', '\tg() //nolint', '}'].join('\n');
+    const adapter = LanguageRegistry.getInstance().getAdapterForFile(file)!;
+    const ast = await adapter.parse(file, source);
+    const facts = findSilencedChecks(ast.root, source, adapter.name).map((c) => ({ ...c, file }));
+    const findings = detectSilencedChecks(facts);
+    expect(findings.map((f) => f.ruleId)).toEqual(['silenced-check']);
+    expect(findings.map((f) => `${f.file}:${f.line}`)).toEqual(['svc.go:4']);
   });
 });
