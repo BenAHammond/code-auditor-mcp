@@ -13,55 +13,14 @@
  *   Verified against: github.com/google-gemini/gemini-cli (2026-07-20).
  */
 
-import { BaseConfigGenerator, ConfigOutput } from './BaseConfigGenerator.js';
+import { SpecConfigGenerator, type ToolSpec } from './BaseConfigGenerator.js';
 
-/**
- * MCP config generator for the Google Gemini CLI.
- */
-export class GeminiConfigGenerator extends BaseConfigGenerator {
-  /**
-   * Return the display name of the tool.
-   * @returns The tool display name.
-   */
-  getToolName(): string {
-    return 'Gemini CLI';
-  }
-
-  /**
-   * Return the default config file path for the tool.
-   * @returns The default config file path.
-   */
-  getFilename(): string {
-    return '.gemini/settings.json';
-  }
-
-  /**
-   * Generate the tool's MCP configuration.
-   * @returns The generated config output.
-   */
-  generateConfig(): ConfigOutput {
-    const config = {
-      mcpServers: {
-        'code-auditor': {
-          command: 'npx',
-          args: ['-y', 'code-auditor-mcp', '--stdio'],
-        },
-      },
-    };
-
-    return {
-      filename: this.getFilename(),
-      content: this.formatJson(config),
-      instructions: this.getInstructions(),
-    };
-  }
-
-  /**
-   * Return setup instructions for the tool.
-   * @returns The setup instructions.
-   */
-  getInstructions(): string {
-    return `
+/** Gemini CLI's config file, setup instructions and auth requirement. */
+const GEMINI_TOOL: ToolSpec = {
+  toolName: 'Gemini CLI',
+  filename: '.gemini/settings.json',
+  requiresAuth: false,
+  instructions: `
 Gemini CLI MCP Configuration Instructions:
 
 1. Place this file at .gemini/settings.json in your project root
@@ -75,14 +34,13 @@ Skill install (separate step):
 
 Note: Gemini CLI has no edit hooks as of 2026-07-20. Use MCP tools
 interactively for auditing. For blocking hooks, use Claude Code or Codex.
-`;
-  }
+`,
+};
 
-  /**
-   * Return whether the tool requires authentication.
-   * @returns True when the tool requires authentication.
-   */
-  requiresAuth(): boolean {
-    return false;
+/** MCP config generator for Gemini CLI. */
+export class GeminiConfigGenerator extends SpecConfigGenerator {
+  /** @param serverUrl - The MCP server URL the generated config should reference. */
+  constructor(serverUrl?: string) {
+    super(GEMINI_TOOL, serverUrl);
   }
 }

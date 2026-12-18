@@ -30,6 +30,7 @@ import type { AST, ASTNode } from '../../languages/types.js';
 import { parseFile } from '../../languages/adapterBridge.js';
 import { DEFAULT_VALIDATOR_PACKAGES, DEFAULT_TEST_GLOBS } from '../../config/defaults.js';
 import { makeVisitorStatus } from '../../pipeline.js';
+import { groupWritersByDirectoryFact, flagUnvalidatedWritersFact } from '../../phase/rules/crossDomain.js';
 
 // ---------------------------------------------------------------------------
 // DB row shapes
@@ -164,15 +165,6 @@ interface FuncWriteEntry {
   filePath: string;
   line: number;
   tables: Set<string>;
-}
-
-/** A writer bucketed into a directory group. */
-interface DirWriter {
-  key: string;
-  covered: boolean;
-  line: number;
-  funcName: string;
-  filePath: string;
 }
 
 /** A high-risk function from the ranked hotspot query. */
@@ -960,76 +952,17 @@ function flagUncoveredWriters(
   opts: { minCorpus: number; modeShare: number; depth: number },
 ): Violation[] {
   const { minCorpus, modeShare, depth } = opts;
-  const dirWriters = groupWritersByDirectory(writers, writerCoverage);
-  return flagUnvalidatedWriters(dirWriters, minCorpus, modeShare, depth);
-}
-
-/** Group writers by directory, deduplicating multi-row schema_usage entries. */
-function groupWritersByDirectory(
-  writers: WriterRow[],
-  writerCoverage: Map<string, WriterCoverage>,
-): Map<string, DirWriter[]> {
-  const dirWriters = new Map<string, DirWriter[]>();
-  const dirSeen = new Set<string>();
-
-  for (const w of writers) {
-    const dir = path.dirname(w.file_path);
-    const key = funcTableKey(w.file_path, w.function_name);
-    const dirKey = `${dir}::${key}`;
-    if (dirSeen.has(dirKey)) continue;
-    dirSeen.add(dirKey);
-
-    const cov = writerCoverage.get(key);
-    if (!cov) continue;
-    if (!dirWriters.has(dir)) dirWriters.set(dir, []);
-    dirWriters.get(dir)!.push({
-      key,
-      covered: cov.covered,
-      line: cov.line,
-      funcName: cov.funcName,
-      filePath: w.file_path,
-    });
-  }
-
-  return dirWriters;
-}
-
-/** Flag uncovered writers in validator-dense directories. */
-function flagUnvalidatedWriters(
-  dirWriters: Map<string, DirWriter[]>,
-  minCorpus: number,
-  modeShare: number,
-  depth: number,
-): Violation[] {
-  const violations: Violation[] = [];
-
-  for (const [dir, dirWriterList] of dirWriters) {
-    if (dirWriterList.length < minCorpus) continue;
-
-    const coveredCount = dirWriterList.filter((w) => w.covered).length;
-    const ratio = coveredCount / dirWriterList.length;
-
-    if (ratio >= modeShare) {
-      for (const w of dirWriterList) {
-        if (w.covered) continue;
-        violations.push({
-          file: w.filePath,
-          line: w.line,
-          column: 0,
-          severity: 'severe',
-          message:
-            `Function '${w.funcName}' does not reach a validator within BFS depth ≤ ${depth}. ` +
-            `${coveredCount}/${dirWriterList.length} peer writers in '${dir}' do. ` +
-            `Consider adding input validation.`,
-          rule: 'cross-domain/no-validator-reachable',
-          analyzer: ANALYZER_NAME,
-          symbol: w.funcName,
-        });
-      }
-    }
-  }
-
-  return violations;
+  const dirWriters = groupWritersByDirectoryFact(writers, writerCoverage);
+  return flagUnvalidatedWritersFact(dirWriters, minCorpus, modeShare, depth).map((f) => ({
+    file: f.file,
+    line: f.line,
+    column: f.column,
+    severity: f.severity,
+    message: f.message,
+    rule: f.ruleId,
+    analyzer: ANALYZER_NAME,
+    symbol: f.symbol,
+  }));
 }
 
 // ── R4: Coverage by Importance ──────────────────────────────────────────

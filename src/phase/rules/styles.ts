@@ -128,7 +128,7 @@ function resolveStylesConfig(t: ThresholdValues): StylesConfig {
 
 // ── Legacy DB-row shapes (snake_case — the re-home's internal form) ─────────
 
-interface StyleDeclRow {
+export interface StyleDeclRow {
   property: string;
   raw_value: string;
   normalized_value: string | null;
@@ -186,19 +186,19 @@ function flattenClassUsage(files: readonly StyleDeclarationsFile[]): StylesClass
 
 // ── Violation reporter (the legacy makeViolation, on the Finding shape) ─────
 
-interface StyleViolationClassification {
+export interface StyleViolationClassification {
   severity: 'critical' | 'severe' | 'high';
   rule: string;
   symbol?: string;
   resolution?: Resolution;
 }
 
-type StylesViolationReporter = (
+export type StylesViolationReporter<R = Finding> = (
   filePath: string,
   line: number,
   message: string,
   classification: StyleViolationClassification,
-) => Finding;
+) => R;
 
 /** The legacy `makeViolation` always pinned `column: 1`. */
 const makeFinding: StylesViolationReporter = (filePath, line, message, classification) => {
@@ -276,11 +276,19 @@ interface ColorValue {
   count: number;
 }
 
-function clusterDistinctColors(
-  values: ColorValue[],
+/**
+ * Group values whose pairwise distance is under `threshold`, transitively
+ * (connected components, not centroids).
+ * @param values - The distinct values.
+ * @param threshold - The distance below which two values join one cluster.
+ * @param distance - The distance between two values.
+ * @returns The clusters, singletons included.
+ */
+export function clusterDistinctColors<T>(
+  values: T[],
   threshold: number,
-  distance: (a: [number, number, number], b: [number, number, number]) => number,
-): ColorValue[][] {
+  distance: (a: T, b: T) => number,
+): T[][] {
   const n = values.length;
   const parent = new Array<number>(n);
   for (let i = 0; i < n; i++) parent[i] = i;
@@ -293,14 +301,14 @@ function clusterDistinctColors(
   };
   for (let i = 0; i < n; i++) {
     for (let j = i + 1; j < n; j++) {
-      if (distance(values[i].lab, values[j].lab) < threshold) {
+      if (distance(values[i], values[j]) < threshold) {
         const ri = find(i);
         const rj = find(j);
         if (ri !== rj) parent[ri] = rj;
       }
     }
   }
-  const clusters = new Map<number, ColorValue[]>();
+  const clusters = new Map<number, T[]>();
   for (let i = 0; i < n; i++) {
     const root = find(i);
     const list = clusters.get(root) ?? [];
@@ -364,7 +372,7 @@ function detectColorDrift(
     }
   }
   const values = [...byRgb.values()];
-  const clusters = clusterDistinctColors(values, cfg.colorDeltaE, ciede2000);
+  const clusters = clusterDistinctColors(values, cfg.colorDeltaE, (a, b) => ciede2000(a.lab, b.lab));
   const drift = clusters.filter((c) => c.length >= 2);
   if (drift.length === 0) return [];
   return flagColorDriftMembers(drift, property, report, ciede2000);
@@ -445,7 +453,13 @@ function detectOffScaleValues(
 
 // ── Detector 4: Token Bypass ────────────────────────────────────────────────
 
-function normalizeForTokenMatch(raw: string): string {
+/**
+ * A raw value in the form token values are keyed by: lowercase, trimmed,
+ * comma spacing removed, 3-digit hex expanded.
+ * @param raw - The raw declaration value.
+ * @returns The normalized value.
+ */
+export function normalizeForTokenMatch(raw: string): string {
   let v = raw.toLowerCase().trim();
   v = v.replace(/,\s+/g, ',');
   if (/^#[0-9a-f]{3}$/.test(v)) {
@@ -454,7 +468,12 @@ function normalizeForTokenMatch(raw: string): string {
   return v;
 }
 
-function parseNormalizedValueType(normalizedValue: string | null): string | null {
+/**
+ * The value type recorded in a declaration's normalized-value JSON.
+ * @param normalizedValue - The normalized-value JSON, or null.
+ * @returns Its `type`, or null when absent or unparseable.
+ */
+export function parseNormalizedValueType(normalizedValue: string | null): string | null {
   if (!normalizedValue) return null;
   try {
     const nv = JSON.parse(normalizedValue) as { type: string };
@@ -464,7 +483,16 @@ function parseNormalizedValueType(normalizedValue: string | null): string | null
   }
 }
 
-function matchBypassToken(
+/**
+ * The design token a raw declaration value duplicates, when the declaration
+ * should have referenced it.
+ * @param d - The declaration.
+ * @param tokenValueMap - Normalized token values to their token.
+ * @param categoricalExclusions - Properties never compared to tokens.
+ * @param scaleProps - Properties judged by the scale rule instead.
+ * @returns The bypassed token, or null.
+ */
+export function matchBypassToken(
   d: StyleDeclRow,
   tokenValueMap: Map<string, { name: string; valueType: string | null }>,
   categoricalExclusions: Set<string>,
@@ -568,12 +596,19 @@ function flagPropertyValueFragmentation(
   return out;
 }
 
-function flagFileMechanismMixing(
+/**
+ * Report each file that mixes at least `minMechanisms` style mechanisms.
+ * @param declarations - All style declarations.
+ * @param minMechanisms - The mechanism count that reports a file.
+ * @param report - Builds a finding in the caller's shape.
+ * @returns The findings.
+ */
+export function flagFileMechanismMixing<R>(
   declarations: StyleDeclRow[],
   minMechanisms: number,
-  report: StylesViolationReporter,
-): Finding[] {
-  const out: Finding[] = [];
+  report: StylesViolationReporter<R>,
+): R[] {
+  const out: R[] = [];
   const fileMechs = new Map<string, Set<string>>();
   for (const d of declarations) {
     const mechs = fileMechs.get(d.file_path) || new Set();
@@ -598,7 +633,7 @@ function flagFileMechanismMixing(
 
 // ── Detector 6: Declaration-Set Similarity ──────────────────────────────────
 
-interface DeclarationBlock {
+export interface DeclarationBlock {
   key: string;
   filePath: string;
   context: string;
@@ -607,7 +642,14 @@ interface DeclarationBlock {
   valueSet: Set<string>;
 }
 
-function buildDeclarationBlocks(
+/**
+ * Group declarations into blocks by file and selector context, keeping blocks
+ * of at least `minDeclarations`.
+ * @param declarations - All style declarations.
+ * @param minDeclarations - The smallest block compared.
+ * @returns The blocks with their property:value sets.
+ */
+export function buildDeclarationBlocks(
   declarations: StyleDeclRow[],
   minDeclarations: number,
 ): DeclarationBlock[] {
@@ -635,15 +677,23 @@ function buildDeclarationBlocks(
     .filter(b => b.declCount >= minDeclarations);
 }
 
-type OrderedBlock = DeclarationBlock & { values: string[]; size: number };
+export type OrderedBlock = DeclarationBlock & { values: string[]; size: number };
 
-const prefixLen = (threshold: number, s: number) => s - Math.ceil(threshold * s) + 1;
+export const prefixLen = (threshold: number, s: number) => s - Math.ceil(threshold * s) + 1;
 
-function flagSimilarBlockPairs(
+/**
+ * Report pairs of declaration blocks whose property:value sets have Jaccard
+ * similarity of at least `threshold`, via a prefix-filtered set join.
+ * @param blockEntries - The blocks.
+ * @param threshold - The Jaccard threshold.
+ * @param report - Builds a finding in the caller's shape.
+ * @returns The findings.
+ */
+export function flagSimilarBlockPairs<R>(
   blockEntries: DeclarationBlock[],
   threshold: number,
-  report: StylesViolationReporter,
-): Finding[] {
+  report: StylesViolationReporter<R>,
+): R[] {
   const n = blockEntries.length;
   if (n < 2) return [];
 
@@ -665,7 +715,13 @@ function flagSimilarBlockPairs(
   return verifyCandidates(ordered, candidates, threshold, report);
 }
 
-function buildInvertedIndex(ordered: OrderedBlock[], threshold: number): Map<string, number[]> {
+/**
+ * Index each block by the values in its rarest-first prefix.
+ * @param ordered - Blocks with values sorted rarest-first.
+ * @param threshold - The Jaccard threshold that sets prefix length.
+ * @returns Value to the indices of blocks whose prefix holds it.
+ */
+export function buildInvertedIndex(ordered: OrderedBlock[], threshold: number): Map<string, number[]> {
   const inverted = new Map<string, number[]>();
   ordered.forEach((b, i) => {
     const p = Math.max(1, Math.min(prefixLen(threshold, b.size), b.size));
@@ -679,7 +735,15 @@ function buildInvertedIndex(ordered: OrderedBlock[], threshold: number): Map<str
   return inverted;
 }
 
-function generateCandidates(
+/**
+ * Candidate block pairs that share a prefix value and pass the size filter.
+ * @param ordered - Blocks with values sorted rarest-first.
+ * @param inverted - The prefix index.
+ * @param threshold - The Jaccard threshold.
+ * @param n - The block count, for pair keys.
+ * @returns Pair keys (`i * n + j`).
+ */
+export function generateCandidates(
   ordered: OrderedBlock[],
   inverted: Map<string, number[]>,
   threshold: number,
@@ -702,14 +766,22 @@ function generateCandidates(
   return candidates;
 }
 
-function verifyCandidates(
+/**
+ * Report the candidate pairs whose exact Jaccard similarity meets `threshold`.
+ * @param ordered - Blocks with values sorted rarest-first.
+ * @param candidates - Pair keys from {@link generateCandidates}.
+ * @param threshold - The Jaccard threshold.
+ * @param report - Builds a finding in the caller's shape.
+ * @returns The findings.
+ */
+export function verifyCandidates<R>(
   ordered: OrderedBlock[],
   candidates: Set<number>,
   threshold: number,
-  report: StylesViolationReporter,
-): Finding[] {
+  report: StylesViolationReporter<R>,
+): R[] {
   const n = ordered.length;
-  const out: Finding[] = [];
+  const out: R[] = [];
   const reported = new Set<string>();
   const sortedCandidates = [...candidates].sort((x, y) => x - y);
   for (const enc of sortedCandidates) {
@@ -986,9 +1058,14 @@ const zIndexSingleton: RuleDefinition<StylesNeeds> = {
 /** Suggests the nearest defined class (within edit distance 2) for one name. */
 type DefinedClassSuggester = (name: string) => { name: string; filePath: string } | null;
 
-/** Levenshtein edit distance, capped by the length gap (mirrors
- *  `UniversalStylesAnalyzer.levenshteinDistance` / schema `codeAnalysis.ts`). */
-function levenshteinDistance(a: string, b: string, maxDist: number): number {
+/**
+ * Edit distance between two strings, cut off above `maxDist`.
+ * @param a - The first string.
+ * @param b - The second string.
+ * @param maxDist - The largest distance worth computing.
+ * @returns The distance, or Infinity when it exceeds `maxDist`.
+ */
+export function levenshteinDistance(a: string, b: string, maxDist: number): number {
   if (Math.abs(a.length - b.length) > maxDist) return Infinity;
   const m = a.length;
   const n = b.length;
@@ -1022,6 +1099,56 @@ function suggestDefinedClass(definedClasses: readonly DefinedClassesFact[]): Def
   };
 }
 
+/**
+ * True when a class-usage name is not a class to resolve: a component name
+ * (PascalCase), a call, a number, a bracket fragment or punctuation left by
+ * extraction.
+ * @param name - The class name as used.
+ * @returns True when the name should not be checked against defined classes.
+ */
+export function isUncheckableClassName(name: string): boolean {
+  return /^[A-Z]/.test(name)
+    || name.includes('(')
+    || /^\d/.test(name)
+    || name.startsWith('[') || name.startsWith(']')
+    || name.endsWith('[') || name.endsWith(']')
+    || /['`"${}?;!@#%^&*+=<>|\\,~]/.test(name);
+}
+
+/**
+ * The near-miss finding for an undefined class one edit from a defined one: a
+ * typo rather than a coverage gap, with a rename resolution.
+ * @param report - Builds the finding in the caller's shape.
+ * @param at - The usage's file, line and class name.
+ * @param nearest - The defined class it nearly matches.
+ * @returns The finding.
+ */
+export function nearMissClassFinding<R>(
+  report: StylesViolationReporter<R>,
+  at: { filePath: string; line: number; className: string },
+  nearest: { name: string; filePath: string },
+): R {
+  const where = nearest.filePath ? ` (defined in ${nearest.filePath})` : '';
+  return report(
+    at.filePath,
+    at.line,
+    `Class "${at.className}" was not found in any read stylesheet or ` +
+    `utility set — did you mean "${nearest.name}"${where}?`,
+    {
+      severity: 'severe',
+      rule: 'styles/undefined-class',
+      symbol: at.className,
+      resolution: {
+        action: 'use-defined-class',
+        summary: `Rename "${at.className}" to the defined class "${nearest.name}"${where}.`,
+        symbols: [nearest.name],
+        files: [at.filePath, nearest.filePath],
+        lines: [at.line],
+      },
+    },
+  );
+}
+
 /** Filter class-usage rows down to candidates worth resolving — the static skip
  *  filters distinguishing definitions, known classes, and extraction artifacts
  *  from genuine consumptions of an unknown class. The `definedClasses` argument is
@@ -1043,12 +1170,7 @@ function collectUndefinedClassCandidates(
     if (u.unresolvable) continue;
     if (u.mechanism === 'class' && /\.(css|scss)$/i.test(u.filePath)) continue;
     if (definedClasses.has(u.className)) continue;
-    if (/^[A-Z]/.test(u.className)) continue;
-    if (u.className.includes('(')) continue;
-    if (/^\d/.test(u.className)) continue;
-    if (u.className.startsWith('[') || u.className.startsWith(']')) continue;
-    if (u.className.endsWith('[') || u.className.endsWith(']')) continue;
-    if (/['`"${}?;!@#%^&*+=<>|\\,~]/.test(u.className)) continue;
+    if (isUncheckableClassName(u.className)) continue;
 
     usageEntries.push(u);
     candidates.push(u.className);
@@ -1075,25 +1197,7 @@ function flagUnresolvedClasses(
 
     const nearest = suggest(expander.stripVariantPrefix(u.className));
     if (nearest) {
-      findings.push(report(
-        u.filePath,
-        u.line,
-        `Class "${u.className}" was not found in any read stylesheet or ` +
-        `utility set — did you mean "${nearest.name}"` +
-        `${nearest.filePath ? ` (defined in ${nearest.filePath})` : ''}?`,
-        {
-          severity: 'severe',
-          rule: 'styles/undefined-class',
-          symbol: u.className,
-          resolution: {
-            action: 'use-defined-class',
-            summary: `Rename "${u.className}" to the defined class "${nearest.name}"${nearest.filePath ? ` (defined in ${nearest.filePath})` : ''}.`,
-            symbols: [nearest.name],
-            files: [u.filePath, nearest.filePath],
-            lines: [u.line],
-          },
-        },
-      ));
+      findings.push(nearMissClassFinding(report, { filePath: u.filePath, line: u.line, className: u.className }, nearest));
     }
   }
   return findings;

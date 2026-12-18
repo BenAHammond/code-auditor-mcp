@@ -38,24 +38,9 @@ export class ZCodeConfigGenerator extends BaseConfigGenerator {
    * @returns The generated config output.
    */
   generateConfig(): ConfigOutput {
-    const config = {
-      mcp: {
-        servers: {
-          'code-auditor': {
-            command: 'npx',
-            args: ['-y', 'code-auditor-mcp', '--stdio'],
-            env: {},
-          },
-        },
-      },
-    };
-
-    return {
-      filename: this.getFilename(),
-      content: this.formatJson(config),
-      instructions: this.getInstructions(),
-    };
+    return this.jsonOutput({ mcp: { servers: { 'code-auditor': { ...this.stdioServer(), env: {} } } } });
   }
+
 
   /**
    * Return setup instructions for the tool.

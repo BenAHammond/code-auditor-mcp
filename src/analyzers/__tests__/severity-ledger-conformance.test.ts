@@ -88,6 +88,9 @@ const EMIT_FILES = [
   'src/phase/rules/solid.ts',
   'src/phase/rules/dataAccess.ts',
   'src/phase/rules/schema.ts',
+  // The styles mechanism-mixing and declaration-set-similarity emit sites are
+  // shared with the legacy styles analyzer from here.
+  'src/phase/rules/styles.ts',
   // Spec 68 §15 — the six documentation rules' emit sites moved here when the
   // legacy `UniversalDocumentationAnalyzer` was deleted; the still-live
   // `documentationAnalyzer.ts` (MCP path) keeps emitting four of them, so these

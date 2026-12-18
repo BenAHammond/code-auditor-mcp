@@ -1,6 +1,38 @@
 import { ParsedQuery } from '../types';
 
 /**
+ * Read a quoted string whose opening quote ends just before `start`: `\\` and an
+ * escaped quote unescape, any other escape keeps its backslash.
+ * @param query - The query text.
+ * @param start - The index just past the opening quote.
+ * @param quoteChar - The opening quote character.
+ * @returns The unescaped value, the index past the closing quote (or the end
+ *          of the query), and whether a closing quote was found.
+ */
+function readQuoted(query: string, start: number, quoteChar: string): { value: string; end: number; closed: boolean } {
+  let value = '';
+  let i = start;
+  while (i < query.length) {
+    if (query[i] === '\\' && i + 1 < query.length) {
+      const next = query[i + 1];
+      if (next === quoteChar || next === '\\') {
+        value += next;
+        i += 2;
+      } else {
+        value += query[i];
+        i++;
+      }
+    } else if (query[i] === quoteChar) {
+      return { value, end: i + 1, closed: true };
+    } else {
+      value += query[i];
+      i++;
+    }
+  }
+  return { value, end: i, closed: false };
+}
+
+/**
  * QueryParser - Parses search queries into structured format with tokenization and synonym expansion
  * 
  * Supports:
@@ -231,33 +263,11 @@ export class QueryParser {
         const startIndex = i;
         i++; // Move past opening quote
         
-        let value = '';
-        let closed = false;
-        
-        while (i < query.length) {
-          if (query[i] === '\\' && i + 1 < query.length) {
-            // Handle escape sequences
-            if (query[i + 1] === quoteChar || query[i + 1] === '\\') {
-              // Escaped quote or backslash
-              value += query[i + 1];
-              i += 2;
-            } else {
-              // Other escape sequences - keep the backslash
-              value += query[i];
-              i++;
-            }
-          } else if (query[i] === quoteChar) {
-            // Found closing quote
-            closed = true;
-            i++; // Move past closing quote
-            break;
-          } else {
-            // Regular character
-            value += query[i];
-            i++;
-          }
-        }
-        
+        const read = readQuoted(query, i, quoteChar);
+        const value = read.value;
+        const closed = read.closed;
+        i = read.end;
+
         if (closed) {
           phrases.push({
             original: query.substring(startIndex, i),
@@ -313,30 +323,11 @@ export class QueryParser {
               // Quoted value - extract using quote handling logic
               const quoteChar = nextChar;
               valueStartIndex++; // Move past opening quote
-              let j = valueStartIndex;
-              
-              while (j < query.length) {
-                if (query[j] === '\\' && j + 1 < query.length) {
-                  // Handle escape sequences
-                  if (query[j + 1] === quoteChar || query[j + 1] === '\\') {
-                    value += query[j + 1];
-                    j += 2;
-                  } else {
-                    value += query[j];
-                    j++;
-                  }
-                } else if (query[j] === quoteChar) {
-                  // Found closing quote
-                  j++; // Move past closing quote
-                  valueEndIndex = j;
-                  break;
-                } else {
-                  value += query[j];
-                  j++;
-                }
-              }
-              
-              if (valueEndIndex === valueStartIndex) {
+              const read = readQuoted(query, valueStartIndex, quoteChar);
+              if (read.closed) {
+                value = read.value;
+                valueEndIndex = read.end;
+              } else {
                 // Unclosed quote - take rest of query
                 value = query.substring(valueStartIndex);
                 valueEndIndex = query.length;

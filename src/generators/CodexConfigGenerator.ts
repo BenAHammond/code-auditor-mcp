@@ -41,12 +41,7 @@ export class CodexConfigGenerator extends BaseConfigGenerator {
    * @returns The generated config output.
    */
   generateConfig(): ConfigOutput {
-    const mcpSection = {
-      'code-auditor': {
-        command: 'npx',
-        args: ['-y', 'code-auditor-mcp', '--stdio'],
-      },
-    };
+    const mcpSection = { 'code-auditor': this.stdioServer() };
 
     const content = this.formatTomlMcpServers(mcpSection);
 

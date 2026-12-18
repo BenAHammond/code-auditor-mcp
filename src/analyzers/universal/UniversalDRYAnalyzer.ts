@@ -19,6 +19,8 @@ import type { AST, LanguageAdapter, ASTNode } from '../../languages/types.js';
 import { findNodeByLocation } from '../../languages/locationIndex.js';
 import { isAssertedExpectation } from './assertionExpectation.js';
 import * as crypto from 'crypto';
+import { normalizeStructure } from '../../phase/codeBlocks.js';
+import { longestCommonSubsequence } from '../../phase/rules/dry.js';
 
 /**
  * Pair seed emitted during DRY analysis for diverging-clone tracking.
@@ -420,36 +422,6 @@ function extractShapeFragments(ctx: BlockContext, minShapeNames: number): ShapeF
   return dedupeShapeFragments(fragments);
 }
 
-/**
- * Longest common subsequence of two string arrays, returned as the actual
- * shared sequence (so the violation message can name the shared fields/methods).
- */
-function longestCommonSubsequence(a: string[], b: string[]): string[] {
-  const m = a.length;
-  const n = b.length;
-  const dp: number[][] = Array.from({ length: m + 1 }, () => new Array(n + 1).fill(0));
-  for (let i = 1; i <= m; i++) {
-    for (let j = 1; j <= n; j++) {
-      dp[i][j] = a[i - 1] === b[j - 1] ? dp[i - 1][j - 1] + 1 : Math.max(dp[i - 1][j], dp[i][j - 1]);
-    }
-  }
-  const seq: string[] = [];
-  let i = m;
-  let j = n;
-  while (i > 0 && j > 0) {
-    if (a[i - 1] === b[j - 1]) {
-      seq.push(a[i - 1]);
-      i--;
-      j--;
-    } else if (dp[i - 1][j] >= dp[i][j - 1]) {
-      i--;
-    } else {
-      j--;
-    }
-  }
-  return seq.reverse();
-}
-
 // ── R3.3: Structural similarity helpers ──────────────────────────────
 
 /**
@@ -467,59 +439,6 @@ function groupByHash(
     map.set(hash, existing);
   }
   return map;
-}
-
-/**
- * Reserved words left intact by `normalizeStructure` — hoisted so the replace
- * callback does not re-allocate a 70-entry Set for every identifier match.
- * Mirrors the phase path's `STRUCTURE_KEYWORDS` (`phase/codeBlocks.ts:35`); the
- * two lists must stay in sync or structural-similarity drifts between the legacy
- * DRY visitor and the phase `code-block` producer.
- */
-const STRUCTURE_KEYWORDS = new Set([
-  'if', 'else', 'for', 'while', 'do', 'switch', 'case', 'break', 'continue',
-  'return', 'throw', 'try', 'catch', 'finally', 'new', 'delete', 'typeof',
-  'instanceof', 'in', 'of', 'class', 'extends', 'super', 'this', 'function',
-  'const', 'let', 'var', 'async', 'await', 'yield', 'import', 'export',
-  'default', 'from', 'as', 'static', 'get', 'set', 'enum', 'type', 'interface',
-  'implements', 'abstract', 'public', 'private', 'protected', 'readonly',
-  'ID', 'LIT',
-]);
-
-/**
- * R3.3: Normalize code to its token-kind sequence.
- * Identifiers → ID, string/number/regex literals → LIT.
- */
-function normalizeStructure(code: string): string {
-  let normalized = code;
-
-  // Template expressions: strip dynamic parts for structural matching
-  normalized = normalized.replace(/\$\{[^}]*\}/g, 'ID');
-
-  // String literals (single, double, backtick) → LIT
-  normalized = normalized.replace(/(['"`])\1/g, 'LIT'); // empty strings
-  normalized = normalized.replace(/`[^`]*`/g, 'LIT');
-  normalized = normalized.replace(/'[^']*'/g, 'LIT');
-  normalized = normalized.replace(/"[^"]*"/g, 'LIT');
-
-  // Numeric literals → LIT
-  normalized = normalized.replace(/\b\d+\.?\d*\b/g, 'LIT');
-
-  // Regex literals → LIT (approximate — /pattern/flags)
-  normalized = normalized.replace(/\/[^/*][^/]*\/[gimsuy]*/g, 'LIT');
-
-  // Boolean/null literals
-  normalized = normalized.replace(/\b(true|false|null|undefined)\b/g, 'LIT');
-
-  // Identifiers → ID (after literals so we don't replace inside strings)
-  // Match camelCase, PascalCase, snake_case, dollar-prefixed, underscore-prefixed
-  normalized = normalized.replace(/\b[a-zA-Z_$][a-zA-Z0-9_$]*\b/g, (match) => {
-    // Keep keywords intact (Set hoisted to module scope above).
-    if (STRUCTURE_KEYWORDS.has(match)) return match;
-    return 'ID';
-  });
-
-  return normalized;
 }
 
 /**

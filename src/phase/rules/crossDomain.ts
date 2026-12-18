@@ -691,8 +691,13 @@ function computeWriterCoverageFact(
   return writerCoverage;
 }
 
-/** Group writers by directory, deduplicating multi-row schema_usage entries. */
-function groupWritersByDirectoryFact(
+/**
+ * Group writers by directory, deduplicating multi-row schema_usage entries.
+ * @param writers - The writer rows.
+ * @param writerCoverage - Each writer's validator coverage, keyed `file::function`.
+ * @returns Directory → its distinct covered-or-not writers.
+ */
+export function groupWritersByDirectoryFact(
   writers: WriterRow[],
   writerCoverage: Map<string, { covered: boolean; line: number; funcName: string }>,
 ): Map<string, DirWriter[]> {
@@ -718,8 +723,15 @@ function groupWritersByDirectoryFact(
   return dirWriters;
 }
 
-/** Flag uncovered writers in validator-dense directories (re-homed verbatim). */
-function flagUnvalidatedWritersFact(
+/**
+ * Flag uncovered writers in validator-dense directories.
+ * @param dirWriters - Directory → its writers.
+ * @param minCorpus - The fewest writers a directory needs to be judged.
+ * @param modeShare - The covered share that makes validation the directory's norm.
+ * @param depth - The call depth searched for a validator (for the message).
+ * @returns One finding per uncovered writer in such a directory.
+ */
+export function flagUnvalidatedWritersFact(
   dirWriters: Map<string, DirWriter[]>,
   minCorpus: number,
   modeShare: number,

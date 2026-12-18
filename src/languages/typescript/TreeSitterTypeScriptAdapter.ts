@@ -14,6 +14,7 @@
  * subclass method, so those must live in one class).
  */
 
+import { matchesNodePattern } from '../nodePattern.js';
 import type { Node as TreeSitterNode } from 'web-tree-sitter';
 import { constOfLoopSource, contentWrites, fieldReadOperand, objectValuesSafe } from './tsLiteralTables.js';
 import {
@@ -483,46 +484,7 @@ class TsNameDocumentation extends TsTraversalHelpers {
 
   /** Match an ASTNode against a NodePattern. */
   protected matchesPattern(node: ASTNode, pattern: NodePattern): boolean {
-    const syntaxNode = getRawNode(node);
-
-    // type matching
-    if (pattern.type !== undefined) {
-      const types = Array.isArray(pattern.type) ? pattern.type : [pattern.type];
-      if (!types.includes(syntaxNode.type)) return false;
-    }
-
-    // name matching
-    if (pattern.name !== undefined) {
-      const nodeName = this.extractName(syntaxNode);
-      if (nodeName === null) return false;
-      if (typeof pattern.name === 'string') {
-        if (nodeName !== pattern.name) return false;
-      } else if (pattern.name instanceof RegExp) {
-        if (!pattern.name.test(nodeName)) return false;
-      }
-    }
-
-    // hasChild matching
-    if (pattern.hasChild !== undefined) {
-      const childNodes = node.children ?? [];
-      const hasMatch = childNodes.some((c) =>
-        this.matchesPattern(c, pattern.hasChild!)
-      );
-      if (!hasMatch) return false;
-    }
-
-    // hasParent matching
-    if (pattern.hasParent !== undefined) {
-      if (!node.parent) return false;
-      if (!this.matchesPattern(node.parent, pattern.hasParent)) return false;
-    }
-
-    // custom predicate
-    if (pattern.custom !== undefined) {
-      if (!pattern.custom(node)) return false;
-    }
-
-    return true;
+    return matchesNodePattern(node, pattern, (n) => this.extractName(getRawNode(n)));
   }
 }
 

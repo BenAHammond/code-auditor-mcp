@@ -15,6 +15,7 @@
  * adapter so no single class exceeds the SOLID class-size threshold.
  */
 
+import { matchesNodePattern } from '../nodePattern.js';
 import type { Node as TreeSitterNode } from 'web-tree-sitter';
 import { getParser, parseWithRecovery } from './parser.js';
 import { toASTNode, toSourceLocation } from './converter.js';
@@ -170,40 +171,7 @@ class CssAstSupport extends CssParserCore {
   }
 
   private matchesPattern(node: ASTNode, pattern: NodePattern): boolean {
-    const syntaxNode = getRawNode(node);
-
-    if (pattern.type !== undefined) {
-      const types = Array.isArray(pattern.type) ? pattern.type : [pattern.type];
-      if (!types.includes(syntaxNode.type)) return false;
-    }
-
-    if (pattern.name !== undefined) {
-      const nodeName = this.getNodeName(node);
-      if (nodeName === null) return false;
-      if (typeof pattern.name === 'string') {
-        if (nodeName !== pattern.name) return false;
-      } else if (pattern.name instanceof RegExp) {
-        if (!pattern.name.test(nodeName)) return false;
-      }
-    }
-
-    if (pattern.hasChild !== undefined) {
-      const childNodes = node.children ?? [];
-      if (!childNodes.some((c) => this.matchesPattern(c, pattern.hasChild!))) {
-        return false;
-      }
-    }
-
-    if (pattern.hasParent !== undefined) {
-      if (!node.parent) return false;
-      if (!this.matchesPattern(node.parent, pattern.hasParent)) return false;
-    }
-
-    if (pattern.custom !== undefined) {
-      if (!pattern.custom(node)) return false;
-    }
-
-    return true;
+    return matchesNodePattern(node, pattern, (n) => this.getNodeName(n));
   }
 }
 
