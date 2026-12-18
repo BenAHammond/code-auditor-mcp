@@ -200,6 +200,7 @@ export function classifyImportSpecifier(
 
   // 1. Bare (non-relative) specifier → alias resolution, then package vs alias.
   if (!clean.startsWith('.') && !clean.startsWith('/')) {
+    options = governingOptions(sourceFile, options);
     // A tsconfig `paths` alias that resolves to a corpus file is a live internal
     // edge, not a coverage gap — resolve it before falling back to classification.
     const aliasTarget = resolveAliasTarget(clean, options, corpusFiles);
@@ -244,6 +245,71 @@ export function classifyImportSpecifier(
   return { classification: 'internal-broken' };
 }
 
+/**
+ * The options a file's bare specifiers resolve under. A file governed by a
+ * nested tsconfig.json (a monorepo app's `apps/web/tsconfig.json`) resolves
+ * against that config's `paths`/`baseUrl`, as tsc does for a file it is given;
+ * a file governed by the root config (or none below it) keeps the caller's.
+ *
+ * @param sourceFile - The importing file.
+ * @param options - The caller's options, built from the project-root tsconfig.
+ * @returns Options whose alias fields come from the governing tsconfig.
+ */
+function governingOptions(sourceFile: string, options: ClassifyOptions): ClassifyOptions {
+  if (!options.projectRoot) return options;
+  const root = path.resolve(options.projectRoot);
+  const governing = governingTsconfig(path.dirname(path.resolve(sourceFile)), root);
+  if (!governing || governing.configDir === root) return options;
+  const { aliases } = governing;
+  const base = aliases.pathsBase ?? governing.configDir;
+  return {
+    ...options,
+    aliasPatterns: aliases.pathPatterns,
+    pathMappings: aliases.paths,
+    baseUrl: aliases.baseUrl !== undefined ? '.' : undefined,
+    projectRoot: base,
+  };
+}
+
+/**
+ * The `paths` of the tsconfig.json governing a file, with the directory its
+ * targets resolve from: the nearest config at or above the file, no higher than
+ * the project root, as tsc finds it.
+ *
+ * @param sourceFile - The importing file.
+ * @param projectRoot - The audited project's root.
+ * @returns The mapping and its base directory, or null when no config governs the file.
+ */
+export function governingTsconfigPaths(
+  sourceFile: string,
+  projectRoot: string,
+): { paths: Readonly<Record<string, readonly string[]>>; base: string } | null {
+  const governing = governingTsconfig(path.dirname(path.resolve(sourceFile)), path.resolve(projectRoot));
+  if (!governing) return null;
+  return { paths: governing.aliases.paths, base: governing.aliases.pathsBase ?? governing.configDir };
+}
+
+/** The nearest tsconfig.json at or above a directory, no higher than the
+ *  project root; cached by directory and re-read when the config's mtime changes. */
+const governingTsconfigCache = new Map<string, { configDir: string; mtimeMs: number; aliases: TsconfigAliases } | null>();
+
+function governingTsconfig(fromDir: string, root: string): { configDir: string; aliases: TsconfigAliases } | null {
+  if (fromDir !== root && !fromDir.startsWith(root + path.sep)) return null;
+  for (let dir = fromDir; ; dir = path.dirname(dir)) {
+    const candidate = path.join(dir, 'tsconfig.json');
+    let mtimeMs: number | null = null;
+    try { mtimeMs = fs.statSync(candidate).mtimeMs; } catch { /* no config here */ }
+    if (mtimeMs !== null) {
+      const cached = governingTsconfigCache.get(candidate);
+      if (cached && cached.mtimeMs === mtimeMs) return cached;
+      const entry = { configDir: dir, mtimeMs, aliases: readTsconfigAliases(dir) };
+      governingTsconfigCache.set(candidate, entry);
+      return entry;
+    }
+    if (dir === root || path.dirname(dir) === dir) return null;
+  }
+}
+
 // ── tsconfig alias reading ──────────────────────────────────────────────────
 
 export interface TsconfigAliases {
@@ -255,6 +321,10 @@ export interface TsconfigAliases {
   hasTsconfig: boolean;
   /** Full `compilerOptions.paths` mapping: pattern → target patterns. */
   paths: Record<string, string[]>;
+  /** Absolute directory `paths` targets resolve from, as tsc resolves them:
+   *  `baseUrl` against the config that declares it, else the directory of the
+   *  config that declares `paths`. */
+  pathsBase?: string;
 }
 
 /**
@@ -347,8 +417,12 @@ function readTsconfigAt(configPath: string, visited: Set<string>): TsconfigAlias
       ? (co.paths as Record<string, string[]>)
       : base.paths;
   const pathPatterns: string[] = Object.keys(paths);
+  const pathsBase =
+    typeof co.baseUrl === 'string' ? path.resolve(path.dirname(configPath), co.baseUrl)
+      : co.paths && typeof co.paths === 'object' && !Array.isArray(co.paths) ? path.dirname(configPath)
+        : base.pathsBase;
 
-  return { pathPatterns, baseUrl, paths, hasTsconfig: true };
+  return { pathPatterns, baseUrl, paths, pathsBase, hasTsconfig: true };
 }
 
 /** Strip `//` and `/* *‍/` comments, respecting double-quoted strings (JSON). */

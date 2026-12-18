@@ -11,6 +11,9 @@
  */
 
 import { describe, it, expect } from 'vitest';
+import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import {
   classifyImportSpecifier,
   expandEntryPointFacades,
@@ -342,5 +345,27 @@ describe('expandEntryPointFacades', () => {
   it('keeps the exact declared path even when it has no facade extension', () => {
     const got = expandEntryPointFacades(['lib/entry'], '/pkg');
     expect(got.has('/pkg/lib/entry')).toBe(true);
+  });
+});
+
+describe('classifyImportSpecifier — a nested tsconfig governs its own files', () => {
+  it('resolves an app file\'s `@/x` through the app\'s tsconfig, from the app\'s directory', () => {
+    const root = mkdtempSync(join(tmpdir(), 'ca-classify-nested-'));
+    try {
+      mkdirSync(join(root, 'apps/web'), { recursive: true });
+      writeFileSync(join(root, 'tsconfig.json'), '{ "compilerOptions": { "paths": { "@/*": ["./lib/*"] } } }');
+      writeFileSync(join(root, 'apps/web/tsconfig.json'), '{ "compilerOptions": { "paths": { "@/*": ["./src/*"] } } }');
+      const appTarget = join(root, 'apps/web/src/ui.ts');
+      const rootTarget = join(root, 'lib/ui.ts');
+      const corpus = new Set([appTarget, rootTarget]);
+      // The caller passes the root config's options; the app's config wins for the app's files.
+      const options = { pathMappings: { '@/*': ['./lib/*'] }, aliasPatterns: ['@/*'], projectRoot: root };
+      expect(classifyImportSpecifier('@/ui', join(root, 'apps/web/src/page.ts'), corpus, options))
+        .toEqual({ classification: 'internal-resolved', resolvedPath: appTarget });
+      expect(classifyImportSpecifier('@/ui', join(root, 'src/page.ts'), corpus, options))
+        .toEqual({ classification: 'internal-resolved', resolvedPath: rootTarget });
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
   });
 });

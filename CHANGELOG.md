@@ -221,6 +221,14 @@ Batched on `feat/language-parity`; the version is chosen when the batch is relea
 
 ### Fixed
 
+- **A monorepo app's own tsconfig now resolves its imports.** `@/components/db` in
+  `apps/dashboard/src/...` resolves through `apps/dashboard/tsconfig.json` (`"@/*": ["./src/*"]`,
+  targets from that config's directory or its `baseUrl`), as tsc does: the nearest tsconfig at or
+  above the importing file governs it. Before, only the project root's config was read and `@/`
+  was guessed as root, `src/` or `app/`, so a nested app's receiver imports read as unresolved and
+  their DB calls as unobservable. On openstatus the unproven DB-access sites fall from 2,348 to 922
+  with every rule's finding count unchanged; no `@/` import remains unresolved.
+
 - **An audit of a project with generated protobuf Go no longer hangs.** The Go SQL-safety reader
   judged each helper's return values afresh at every call: on a generated `*.pb.go` file (thousands
   of same-named accessor methods across types) that re-judging, plus a whole-file scan for every

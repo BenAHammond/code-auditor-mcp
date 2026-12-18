@@ -234,3 +234,27 @@ describe('Spec 70 B1 — classifyImportSource arm (resolved in-repo import → u
     expect(env.importResolutionReason).toContain('names no module in this tree');
   });
 });
+
+// ── a monorepo app's own tsconfig governs its imports ────────────────────────
+
+describe('resolveSpecifier: the tsconfig nearest the importer governs its aliases', () => {
+  it('resolves `@/x` through apps/dash/tsconfig.json (paths from its own directory), not the root', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'ca-nested-tsconfig-'));
+    try {
+      await mkdir(join(root, 'apps/dash/src/components'), { recursive: true });
+      await writeFile(
+        join(root, 'apps/dash/tsconfig.json'),
+        '{\n  "compilerOptions": {\n    // JSONC, as tsc reads it\n    "paths": { "@/*": ["./src/*"] }\n  }\n}\n',
+      );
+      const target = join(root, 'apps/dash/src/components/db.ts');
+      const importer = join(root, 'apps/dash/src/app/page.ts');
+      const filesByPath = new Set([target, importer]);
+      expect(resolveSpecifier('@/components/db', importer, filesByPath, root)).toEqual({ kind: 'in-repo', path: target });
+      // A file outside that app is not governed by its config.
+      const outside = join(root, 'packages/api/src/x.ts');
+      expect(resolveSpecifier('@/components/db', outside, filesByPath, root)).toEqual({ kind: 'unresolved' });
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+});

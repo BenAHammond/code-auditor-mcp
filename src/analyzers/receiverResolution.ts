@@ -43,6 +43,7 @@ import {
 } from './receiverRoot.js';
 import { parseFile, getNodeText } from '../languages/adapterBridge.js';
 import path from 'node:path';
+import { governingTsconfigPaths } from '../graph/importClassification.js';
 import { existsSync, readFileSync, statSync } from 'node:fs';
 
 /** Per-file DB-provenanced identifiers, keyed by absolute file path. */
@@ -245,6 +246,17 @@ export function resolveSpecifier(
     const base = path.resolve(path.dirname(importerPath), specifier);
     const rel = resolveFile(base, filesByPath);
     return rel ? { kind: 'in-repo', path: rel } : { kind: 'unresolved' };
+  }
+
+  // The tsconfig governing the importer first: a monorepo app's own config
+  // (`apps/web/tsconfig.json` mapping `@/*` to `./src/*`) resolves its aliases
+  // from its own directory, as tsc does.
+  if (projectRoot) {
+    const governing = governingTsconfigPaths(importerPath, projectRoot);
+    if (governing) {
+      const viaGoverning = resolveViaTsconfigPaths(specifier, governing.base, governing.paths, undefined, filesByPath);
+      if (viaGoverning) return { kind: 'in-repo', path: viaGoverning };
+    }
   }
 
   // Alias specifiers (`@/x`, `~/x`) map to the project root, then its src/app.
