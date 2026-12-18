@@ -20,7 +20,7 @@ import type * as NodeFs from 'node:fs';
 type AnyFn = (...args: unknown[]) => unknown;
 
 /** The in-memory temp dir every test's `os.tmpdir()` returns. */
-export const VIRTUAL_TMP = '/__hermetic_tmp';
+export const VIRTUAL_TMP = '/hermetic-tmp';
 
 const WRITE_FLAGS = /[wa+]/;
 
@@ -213,6 +213,18 @@ export function createOverlayFs(real: typeof NodeFs): Record<string, unknown> {
     };
   }
   promises.rm = async (p, opts) => sync.rmSync(p, opts);
+  // A FileHandle from the backend that owns the path (writes: the volume).
+  promises.open = async (p, flags, mode) => {
+    const a = abs(p);
+    const writing = isWriteFlag(flags ?? 'r');
+    if (writing) {
+      copyUp(a);
+      ensureParent(a);
+      whiteouts.delete(a);
+    }
+    const backend = writing ? mem : reader(a);
+    return backend.promises.open(a, flags as never, mode as never);
+  };
 
   const streams = {
     createReadStream: (p: unknown, opts: unknown) => {

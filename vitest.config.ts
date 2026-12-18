@@ -8,6 +8,8 @@ export default defineConfig({
     globalSetup: ['./scripts/vitest-temp-cache.ts'],
     /** Every test runs on an in-memory overlay filesystem: reads fall through, writes never reach disk. */
     setupFiles: ['./test/hermetic/setup.ts'],
+    /** Hooks run in declaration order: init (parsers) before the fixture audit that needs it. */
+    sequence: { hooks: 'list' },
     globals: true,
     include: ['src/**/*.test.ts', 'src/**/*.spec.ts'],
     /** Legacy vs universal parity: brittle to TS/analyzer drift; run `pnpm run test:parity` manually. */

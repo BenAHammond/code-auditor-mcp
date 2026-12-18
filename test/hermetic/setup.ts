@@ -62,7 +62,39 @@ vi.mock('../../src/sqlite/driver.js', async () => {
       db = real.openSqlite(':memory:', opts);
       byPath.set(dbPath, db);
     }
-    return new Proxy(db, { get: (target, key) => (key === 'close' ? () => undefined : Reflect.get(target, key, target)) });
+    return new Proxy(db, {
+      get: (target, key) => {
+        if (key === 'close') return () => undefined;
+        const value = Reflect.get(target, key, target);
+        return typeof value === 'function' ? value.bind(target) : value;
+      },
+    });
   };
   return { ...real, openSqlite };
 });
+
+// No subprocesses: a child process sees the real disk, not the overlay. Run the
+// CLI with test/hermetic/cli.ts; mock git with test/hermetic/git.ts.
+vi.mock('node:child_process', async () => {
+  const real = await vi.importActual<typeof import('node:child_process')>('node:child_process');
+  const refuse = (name: string) => (cmd: unknown, args?: unknown) => {
+    const line = [cmd, ...(Array.isArray(args) ? args : [])].map(String).join(' ');
+    throw new Error(`hermetic test: ${name}(${line}) — subprocesses are not allowed in tests (see test/hermetic/)`);
+  };
+  const cp = { ...real };
+  for (const name of ['spawn', 'spawnSync', 'exec', 'execSync', 'execFile', 'execFileSync', 'fork']) {
+    (cp as Record<string, unknown>)[name] = refuse(name);
+  }
+  return { ...cp, default: cp };
+});
+vi.mock('child_process', async () => import('node:child_process'));
+
+// No network: only loopback is reachable.
+const realFetch = globalThis.fetch;
+globalThis.fetch = (async (input: Parameters<typeof fetch>[0], init?: Parameters<typeof fetch>[1]) => {
+  const url = new URL(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url);
+  if (!['localhost', '127.0.0.1', '[::1]'].includes(url.hostname)) {
+    throw new Error(`hermetic test: fetch(${url.origin}) — network is not allowed in tests`);
+  }
+  return realFetch(input, init);
+}) as typeof fetch;
