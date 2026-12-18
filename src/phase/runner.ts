@@ -1200,7 +1200,9 @@ export async function runShortcutsSlice(files: readonly InputFile[], thresholds:
     'dropped-errors': dropped,
     // fixture-special-case pairs the code with its test read from disk; a single-file slice has none.
     'special-cases': [],
-    'conditional-assertions': conditional }, ['typescript', 'tsx', 'javascript', 'go'], thresholds);
+    'conditional-assertions': conditional,
+    // mocked-subject names its subject from the test file's path; a sample snippet has none.
+    'mocked-subjects': [] }, ['typescript', 'tsx', 'javascript', 'go'], thresholds);
 }
 
 // ── security-candidates slice (security-candidates → 3 defect rules) ────────

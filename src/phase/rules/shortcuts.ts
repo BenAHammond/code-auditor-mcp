@@ -4,7 +4,7 @@
  * test or an unexplained suppression is how a failing check goes quiet.
  */
 import { declareNeeds } from '../languageCoverage.js';
-import type { RuleDefinition, Finding, SilencedCheckFact, TypeEscapeFact, LeftoverFact, StubBodyFact, TestEnvironmentFact, ShortCircuitFact, PackageImportFact, HarnessTamperingFact, ImportedCallFact, DroppedErrorFact, SpecialCaseFact, ConditionalAssertionFact } from '../types.js';
+import type { RuleDefinition, Finding, SilencedCheckFact, TypeEscapeFact, LeftoverFact, StubBodyFact, TestEnvironmentFact, ShortCircuitFact, PackageImportFact, HarnessTamperingFact, ImportedCallFact, DroppedErrorFact, SpecialCaseFact, ConditionalAssertionFact, MockedSubjectFact } from '../types.js';
 import { RULE_REGISTRY } from '../../analyzers/ruleRegistry.js';
 import path from 'node:path';
 import { compileGlobList } from '../../utils/fileDiscovery.js';
@@ -751,8 +751,48 @@ const conditionalAssertion: RuleDefinition<typeof CONDITIONAL_NEEDS> = {
   },
 };
 
+const MOCKED_NEEDS = declareNeeds({
+  typescript: { reads: ['mocked-subjects'] },
+  go: { inapplicable: 'no-module-mocking' },
+  lua: { unsupported: true },
+});
+const MOCKED_META = RULE_REGISTRY['mocked-subject'];
+
+/**
+ * One finding per test mock that replaces the module the test is named after.
+ * @param facts - The mocked-subject facts of every file.
+ * @returns The findings, on the mock call.
+ */
+export function detectMockedSubjects(facts: readonly MockedSubjectFact[]): Finding[] {
+  return facts.map((m) => ({
+    ruleId: 'mocked-subject',
+    severity: 'high',
+    message: `Mocked subject: \`${m.call}('${m.specifier}')\` replaces the module this test is named after, so the test exercises the mock and passes whatever the real code does.`,
+    file: m.file,
+    line: m.line,
+    column: m.column,
+    symbol: `${m.call}:${m.specifier}@${m.line}`,
+  }));
+}
+
+/** mocked-subject — edit-scoped: judges the mock call an edit adds. */
+const mockedSubject: RuleDefinition<typeof MOCKED_NEEDS> = {
+  id: 'mocked-subject',
+  judgesEdits: true,
+  analyzer: 'shortcuts',
+  needs: MOCKED_NEEDS,
+  severity: 'high',
+  message: MOCKED_META.message,
+  docs: MOCKED_META.docs,
+  thresholds: MOCKED_META.thresholds,
+  samples: MOCKED_META.samples,
+  analyze(ctx): Finding[] {
+    return detectMockedSubjects(ctx.facts['mocked-subjects']);
+  },
+};
+
 /** The shortcut rules, in registry order. */
-export const shortcutRules: readonly (RuleDefinition<ShortcutNeeds> | RuleDefinition<typeof PACKAGE_NEEDS> | RuleDefinition<typeof TAMPERING_NEEDS> | RuleDefinition<typeof DEPRECATED_NEEDS> | RuleDefinition<typeof DROPPED_NEEDS> | RuleDefinition<typeof SPECIAL_NEEDS> | RuleDefinition<typeof CONDITIONAL_NEEDS>)[] = [
+export const shortcutRules: readonly (RuleDefinition<ShortcutNeeds> | RuleDefinition<typeof PACKAGE_NEEDS> | RuleDefinition<typeof TAMPERING_NEEDS> | RuleDefinition<typeof DEPRECATED_NEEDS> | RuleDefinition<typeof DROPPED_NEEDS> | RuleDefinition<typeof SPECIAL_NEEDS> | RuleDefinition<typeof CONDITIONAL_NEEDS> | RuleDefinition<typeof MOCKED_NEEDS>)[] = [
   silencedCheck,
   typeEscape,
   leftoverRule('work-marker', MARKER_META, SHORTCUT_NEEDS),
@@ -771,6 +811,7 @@ export const shortcutRules: readonly (RuleDefinition<ShortcutNeeds> | RuleDefini
   weakenedConfig,
   alwaysTrueCheck,
   conditionalAssertion,
+  mockedSubject,
   {
     id: 'test-environment-branch',
     analyzer: 'shortcuts',

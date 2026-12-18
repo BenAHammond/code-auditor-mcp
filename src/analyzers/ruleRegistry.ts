@@ -821,6 +821,21 @@ export const RULE_REGISTRY: Record<string, Readonly<RuleRegistryEntry>> = {
       ],
     },
   },
+  'mocked-subject': {
+    input: ['files'],
+    resolvable: false,
+    message: "Mocked subject: a test's vi.mock/jest.mock replaces the module the test is named after (automock or a factory that never loads the original), so the test exercises the mock and passes whatever the real code does.",
+    docs: 'mocked-subject',
+    thresholds: [],
+    samples: {
+      valid: [
+        { code: "// src/price.test.ts\nvi.mock('./price', async (importActual) => ({ ...(await importActual()), now: () => 0 }));", nearMiss: true },
+      ],
+      invalid: [
+        { code: "// src/price.test.ts\nvi.mock('./price');" },
+      ],
+    },
+  },
   'conditional-assertion': {
     input: ['files'],
     resolvable: false,

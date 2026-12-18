@@ -106,6 +106,7 @@ export interface FactShapes {
   'dropped-errors': DroppedErrorFact[];
   'special-cases': SpecialCaseFact[];
   'conditional-assertions': ConditionalAssertionFact[];
+  'mocked-subjects': MockedSubjectFact[];
   'type-escapes': TypeEscapeFact[];
   leftovers: LeftoverFact[];
   'stub-bodies': StubBodyFact[];
@@ -1921,6 +1922,9 @@ export type GoSwitchFact = {
 /** A catch that drops the error and returns a default around I/O (see `phase/droppedErrors.ts`). */
 /** An `if (x === A) return B` with non-trivial literals (see `phase/fixtureSpecialCases.ts`). */
 /** An assertion that runs only on some paths of a test (see `phase/conditionalAssertions.ts`). */
+/** A test's mock of the module it is named after (see `phase/mockedSubjects.ts`). */
+export type MockedSubjectFact = import('./mockedSubjects.js').MockedSubject & { file: string };
+
 export type ConditionalAssertionFact = import('./conditionalAssertions.js').ConditionalAssertion & { file: string };
 
 export type SpecialCaseFact = import('./fixtureSpecialCases.js').SpecialCase & { file: string };
@@ -2665,6 +2669,7 @@ export interface SupplyingFormats {
   'dropped-errors': 'typescript' | 'tsx' | 'javascript';
   'special-cases': 'typescript' | 'tsx' | 'javascript' | 'go';
   'conditional-assertions': 'typescript' | 'tsx' | 'javascript';
+  'mocked-subjects': 'typescript' | 'tsx' | 'javascript';
   'type-escapes': 'typescript' | 'tsx' | 'javascript' | 'go';
   leftovers: 'typescript' | 'tsx' | 'javascript' | 'go';
   'stub-bodies': 'typescript' | 'tsx' | 'javascript' | 'go';

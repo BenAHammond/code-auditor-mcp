@@ -125,6 +125,8 @@ import { findImportedCalls } from './deprecatedCalls.js';
 import { findDroppedErrors } from './droppedErrors.js';
 import { findSpecialCases } from './fixtureSpecialCases.js';
 import { findConditionalAssertions } from './conditionalAssertions.js';
+import * as path from 'node:path';
+import { findMockedSubjects } from './mockedSubjects.js';
 import { extractCodeBlocks } from './codeBlocks.js';
 import { extractBatchFunctions } from './batchFunctions.js';
 import { extractJsonDocument } from './jsonDocument.js';
@@ -300,6 +302,10 @@ const shortCircuitsProcess = (file: ParsedFile): FactFragment<'short-circuits'> 
   const f = file as AstFile;
   return findShortCircuits(f.ast.root, f.source, f.adapter.name).map((c) => ({ file: f.file, ...c }));
 };
+const mockedSubjectsProcess = (file: ParsedFile): FactFragment<'mocked-subjects'> => {
+  const f = file as AstFile;
+  return findMockedSubjects(f.ast.root, f.source, path.resolve(f.file)).map((m) => ({ file: f.file, ...m }));
+};
 const conditionalAssertionsProcess = (file: ParsedFile): FactFragment<'conditional-assertions'> => {
   const f = file as AstFile;
   return findConditionalAssertions(f.ast.root, f.source).map((c) => ({ file: f.file, ...c }));
@@ -394,6 +400,9 @@ const TEST_ENVIRONMENT = noOracle(
 );
 const SHORT_CIRCUITS = noOracle(
   'emits the subset of terminators followed by statements and of tests that are constant; nearly all are not, so no node count bounds the emitted count from below',
+);
+const MOCKED_SUBJECTS = noOracle(
+  'emits only mocks whose path resolves to the test file\'s own subject; most mocks are of other modules, so no node count bounds the emitted count from below',
 );
 const CONDITIONAL_ASSERTIONS = noOracle(
   'emits only assertions under a guard inside a test body; most assertions are not, so no node count bounds the emitted count from below',
@@ -686,6 +695,11 @@ export const PRODUCERS = {
   // goroutine-synchronization signal, channel-operation counts). `error-handling`
   // reads `error-bindings`; `concurrency` reads `concurrency-primitives`;
   // `channel-deadlock` reads `channel-operations`.
+  'mocked-subjects': {
+    typescript: fileProducer('mocked-subjects', 'typescript', mockedSubjectsProcess, MOCKED_SUBJECTS),
+    tsx: fileProducer('mocked-subjects', 'tsx', mockedSubjectsProcess, MOCKED_SUBJECTS),
+    javascript: fileProducer('mocked-subjects', 'javascript', mockedSubjectsProcess, MOCKED_SUBJECTS),
+  },
   'conditional-assertions': {
     typescript: fileProducer('conditional-assertions', 'typescript', conditionalAssertionsProcess, CONDITIONAL_ASSERTIONS),
     tsx: fileProducer('conditional-assertions', 'tsx', conditionalAssertionsProcess, CONDITIONAL_ASSERTIONS),
@@ -1465,6 +1479,7 @@ export const FACT_KINDS = {
   'dropped-errors': true,
   'special-cases': true,
   'conditional-assertions': true,
+  'mocked-subjects': true,
   'concurrency-primitives': true,
   'channel-operations': true,
   'call-graph': true,

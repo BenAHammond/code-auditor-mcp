@@ -40,6 +40,12 @@ Batched on `feat/language-parity`; the version is chosen when the batch is relea
   `abstract class` is a hook and is not reported. `empty-catch` (high, gating) reports a catch clause
   with no statement and no comment (ESLint `no-empty`); a comment in the block is its reason.
 
+- **A test that mocks the module it is named after is reported (`mocked-subject`, high,
+  edit-scoped).** Example: `vi.mock('./price')` in `src/price.test.ts`. The test then exercises the
+  mock and passes whatever `price.ts` does. Automocks and factories that never load the original
+  are reported. Partial mocks (`importActual`, `requireActual`, the factory's own argument) and
+  `{ spy: true }` keep the real code and are not.
+
 - **An assertion that runs only on some paths of a test is reported (`conditional-assertion`, high,
   edit-scoped).** Example: `try { await charge() } catch (e) { expect(e.code).toBe('DECLINED') }`.
   When `charge()` resolves, the test passes without asserting anything. The rule follows jest/vitest
