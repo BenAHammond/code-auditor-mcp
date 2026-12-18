@@ -124,6 +124,7 @@ import { findTampering } from './harnessTampering.js';
 import { findImportedCalls } from './deprecatedCalls.js';
 import { findDroppedErrors } from './droppedErrors.js';
 import { findSpecialCases } from './fixtureSpecialCases.js';
+import { findConditionalAssertions } from './conditionalAssertions.js';
 import { extractCodeBlocks } from './codeBlocks.js';
 import { extractBatchFunctions } from './batchFunctions.js';
 import { extractJsonDocument } from './jsonDocument.js';
@@ -299,6 +300,10 @@ const shortCircuitsProcess = (file: ParsedFile): FactFragment<'short-circuits'> 
   const f = file as AstFile;
   return findShortCircuits(f.ast.root, f.source, f.adapter.name).map((c) => ({ file: f.file, ...c }));
 };
+const conditionalAssertionsProcess = (file: ParsedFile): FactFragment<'conditional-assertions'> => {
+  const f = file as AstFile;
+  return findConditionalAssertions(f.ast.root, f.source).map((c) => ({ file: f.file, ...c }));
+};
 const specialCasesProcess = (file: ParsedFile): FactFragment<'special-cases'> => {
   const f = file as AstFile;
   return findSpecialCases(f.ast.root, f.source).map((c) => ({ file: f.file, ...c }));
@@ -389,6 +394,9 @@ const TEST_ENVIRONMENT = noOracle(
 );
 const SHORT_CIRCUITS = noOracle(
   'emits the subset of terminators followed by statements and of tests that are constant; nearly all are not, so no node count bounds the emitted count from below',
+);
+const CONDITIONAL_ASSERTIONS = noOracle(
+  'emits only assertions under a guard inside a test body; most assertions are not, so no node count bounds the emitted count from below',
 );
 const SPECIAL_CASES = noOracle(
   'emits only ifs that compare with a non-trivial literal and return one; most ifs are not, so no node count bounds the emitted count from below',
@@ -678,6 +686,11 @@ export const PRODUCERS = {
   // goroutine-synchronization signal, channel-operation counts). `error-handling`
   // reads `error-bindings`; `concurrency` reads `concurrency-primitives`;
   // `channel-deadlock` reads `channel-operations`.
+  'conditional-assertions': {
+    typescript: fileProducer('conditional-assertions', 'typescript', conditionalAssertionsProcess, CONDITIONAL_ASSERTIONS),
+    tsx: fileProducer('conditional-assertions', 'tsx', conditionalAssertionsProcess, CONDITIONAL_ASSERTIONS),
+    javascript: fileProducer('conditional-assertions', 'javascript', conditionalAssertionsProcess, CONDITIONAL_ASSERTIONS),
+  },
   'special-cases': {
     typescript: fileProducer('special-cases', 'typescript', specialCasesProcess, SPECIAL_CASES),
     tsx: fileProducer('special-cases', 'tsx', specialCasesProcess, SPECIAL_CASES),
@@ -1451,6 +1464,7 @@ export const FACT_KINDS = {
   'imported-calls': true,
   'dropped-errors': true,
   'special-cases': true,
+  'conditional-assertions': true,
   'concurrency-primitives': true,
   'channel-operations': true,
   'call-graph': true,

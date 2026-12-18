@@ -40,6 +40,15 @@ Batched on `feat/language-parity`; the version is chosen when the batch is relea
   `abstract class` is a hook and is not reported. `empty-catch` (high, gating) reports a catch clause
   with no statement and no comment (ESLint `no-empty`); a comment in the block is its reason.
 
+- **An assertion that runs only on some paths of a test is reported (`conditional-assertion`, high,
+  edit-scoped).** Example: `try { await charge() } catch (e) { expect(e.code).toBe('DECLINED') }`.
+  When `charge()` resolves, the test passes without asserting anything. The rule follows jest/vitest
+  `no-conditional-expect`: an expect or assert under an if, a ternary, `&&`/`||`/`??`, a catch, or a
+  `.catch()` callback in a test body. Not reported: `.rejects`/`.resolves`, finally, loops, helpers,
+  and any shape where some assertion still runs on every path: an if/else that asserts in both
+  branches, a branch on a value the test already asserted, and a catch after a try that ends in
+  `throw` or `expect.fail()`. TypeScript/JavaScript only; Go's `if got != want { t.Fatalf }` is the idiom.
+
 - **An equality or validation function whose whole body is `return true` is reported
   (`always-true-check`, high, edit-scoped).** Example: `equals(other) { return true }`, or Go
   `func (o Order) Validate() bool { return true }`. Such a body makes every comparison or check pass:

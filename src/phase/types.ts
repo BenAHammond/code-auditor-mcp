@@ -105,6 +105,7 @@ export interface FactShapes {
   'imported-calls': ImportedCallFact[];
   'dropped-errors': DroppedErrorFact[];
   'special-cases': SpecialCaseFact[];
+  'conditional-assertions': ConditionalAssertionFact[];
   'type-escapes': TypeEscapeFact[];
   leftovers: LeftoverFact[];
   'stub-bodies': StubBodyFact[];
@@ -1919,6 +1920,9 @@ export type GoSwitchFact = {
 /** A call of a binding imported from another module (see `phase/deprecatedCalls.ts`). */
 /** A catch that drops the error and returns a default around I/O (see `phase/droppedErrors.ts`). */
 /** An `if (x === A) return B` with non-trivial literals (see `phase/fixtureSpecialCases.ts`). */
+/** An assertion that runs only on some paths of a test (see `phase/conditionalAssertions.ts`). */
+export type ConditionalAssertionFact = import('./conditionalAssertions.js').ConditionalAssertion & { file: string };
+
 export type SpecialCaseFact = import('./fixtureSpecialCases.js').SpecialCase & { file: string };
 
 export type DroppedErrorFact = import('./droppedErrors.js').DroppedError & { file: string };
@@ -2660,6 +2664,7 @@ export interface SupplyingFormats {
   'imported-calls': 'typescript' | 'tsx' | 'javascript' | 'go';
   'dropped-errors': 'typescript' | 'tsx' | 'javascript';
   'special-cases': 'typescript' | 'tsx' | 'javascript' | 'go';
+  'conditional-assertions': 'typescript' | 'tsx' | 'javascript';
   'type-escapes': 'typescript' | 'tsx' | 'javascript' | 'go';
   leftovers: 'typescript' | 'tsx' | 'javascript' | 'go';
   'stub-bodies': 'typescript' | 'tsx' | 'javascript' | 'go';

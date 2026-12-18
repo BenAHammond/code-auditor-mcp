@@ -70,6 +70,7 @@ import type {
   ImportFact,
   StringLiteralFact, SilencedCheckFact, TypeEscapeFact, LeftoverFact, StubBodyFact, TestEnvironmentFact, ShortCircuitFact,
   DroppedErrorFact,
+  ConditionalAssertionFact,
   SecretCandidate,
   SecurityCandidate,
   QuerySiteFact,
@@ -1164,6 +1165,7 @@ export async function runShortcutsSlice(files: readonly InputFile[], thresholds:
   const testEnv: TestEnvironmentFact[] = [];
   const circuits: ShortCircuitFact[] = [];
   const dropped: DroppedErrorFact[] = [];
+  const conditional: ConditionalAssertionFact[] = [];
   for (const input of files) {
     const parsed = await parseOne(input);
     if (!parsed) continue;
@@ -1178,6 +1180,8 @@ export async function runShortcutsSlice(files: readonly InputFile[], thresholds:
       if (stubProducer) stubs.push(...stubProducer.process(parsed) as StubBodyFact[]);
       const testEnvProducer = fileProducerFor('test-environment', parsed.format);
       if (testEnvProducer) testEnv.push(...testEnvProducer.process(parsed) as TestEnvironmentFact[]);
+      const conditionalProducer = fileProducerFor('conditional-assertions', parsed.format);
+      if (conditionalProducer) conditional.push(...conditionalProducer.process(parsed) as ConditionalAssertionFact[]);
       const droppedProducer = fileProducerFor('dropped-errors', parsed.format);
       if (droppedProducer) dropped.push(...droppedProducer.process(parsed) as DroppedErrorFact[]);
       const circuitProducer = fileProducerFor('short-circuits', parsed.format);
@@ -1195,7 +1199,8 @@ export async function runShortcutsSlice(files: readonly InputFile[], thresholds:
     'imported-calls': [],
     'dropped-errors': dropped,
     // fixture-special-case pairs the code with its test read from disk; a single-file slice has none.
-    'special-cases': [] }, ['typescript', 'tsx', 'javascript', 'go'], thresholds);
+    'special-cases': [],
+    'conditional-assertions': conditional }, ['typescript', 'tsx', 'javascript', 'go'], thresholds);
 }
 
 // ── security-candidates slice (security-candidates → 3 defect rules) ────────

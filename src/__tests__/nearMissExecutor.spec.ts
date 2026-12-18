@@ -262,6 +262,7 @@ const RUNNERS: Record<string, Runner> = {
   'unreachable-code': runShortcuts,
   'constant-condition': runShortcuts,
   'always-true-check': runShortcuts,
+  'conditional-assertion': runShortcuts,
   'dropped-error': runShortcuts,
   // security (Spec 61 R6)
   'command-injection-risk': runSecurity,

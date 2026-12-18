@@ -4,7 +4,7 @@
  * test or an unexplained suppression is how a failing check goes quiet.
  */
 import { declareNeeds } from '../languageCoverage.js';
-import type { RuleDefinition, Finding, SilencedCheckFact, TypeEscapeFact, LeftoverFact, StubBodyFact, TestEnvironmentFact, ShortCircuitFact, PackageImportFact, HarnessTamperingFact, ImportedCallFact, DroppedErrorFact, SpecialCaseFact } from '../types.js';
+import type { RuleDefinition, Finding, SilencedCheckFact, TypeEscapeFact, LeftoverFact, StubBodyFact, TestEnvironmentFact, ShortCircuitFact, PackageImportFact, HarnessTamperingFact, ImportedCallFact, DroppedErrorFact, SpecialCaseFact, ConditionalAssertionFact } from '../types.js';
 import { RULE_REGISTRY } from '../../analyzers/ruleRegistry.js';
 import path from 'node:path';
 import { compileGlobList } from '../../utils/fileDiscovery.js';
@@ -703,8 +703,56 @@ const alwaysTrueCheck: RuleDefinition<ShortcutNeeds> = {
   },
 };
 
+const CONDITIONAL_NEEDS = declareNeeds({
+  typescript: { reads: ['conditional-assertions'] },
+  go: { inapplicable: 'branch-is-the-assertion' },
+  lua: { unsupported: true },
+});
+const CONDITIONAL_META = RULE_REGISTRY['conditional-assertion'];
+
+const GUARD_WORDS: Record<ConditionalAssertionFact['guard'], string> = {
+  if: 'an if',
+  ternary: 'a ternary branch',
+  logical: 'a logical expression',
+  catch: 'a catch block',
+  'promise-catch': 'a .catch callback',
+};
+
+/**
+ * One finding per assertion that runs only on some paths of a test.
+ * @param facts - The conditional-assertion facts of every file.
+ * @returns The findings, on the assertion.
+ */
+export function detectConditionalAssertions(facts: readonly ConditionalAssertionFact[]): Finding[] {
+  return facts.map((c) => ({
+    ruleId: 'conditional-assertion',
+    severity: 'high',
+    message: `Conditional assertion: \`${c.call}\` runs only inside ${GUARD_WORDS[c.guard]}, so the test passes without it whenever that path is not taken (no-conditional-expect).`,
+    file: c.file,
+    line: c.line,
+    column: c.column,
+    symbol: `${c.guard}:${c.call}@${c.line}`,
+  }));
+}
+
+/** conditional-assertion — edit-scoped: judges the assertion an edit adds under a guard. */
+const conditionalAssertion: RuleDefinition<typeof CONDITIONAL_NEEDS> = {
+  id: 'conditional-assertion',
+  judgesEdits: true,
+  analyzer: 'shortcuts',
+  needs: CONDITIONAL_NEEDS,
+  severity: 'high',
+  message: CONDITIONAL_META.message,
+  docs: CONDITIONAL_META.docs,
+  thresholds: CONDITIONAL_META.thresholds,
+  samples: CONDITIONAL_META.samples,
+  analyze(ctx): Finding[] {
+    return detectConditionalAssertions(ctx.facts['conditional-assertions']);
+  },
+};
+
 /** The shortcut rules, in registry order. */
-export const shortcutRules: readonly (RuleDefinition<ShortcutNeeds> | RuleDefinition<typeof PACKAGE_NEEDS> | RuleDefinition<typeof TAMPERING_NEEDS> | RuleDefinition<typeof DEPRECATED_NEEDS> | RuleDefinition<typeof DROPPED_NEEDS> | RuleDefinition<typeof SPECIAL_NEEDS>)[] = [
+export const shortcutRules: readonly (RuleDefinition<ShortcutNeeds> | RuleDefinition<typeof PACKAGE_NEEDS> | RuleDefinition<typeof TAMPERING_NEEDS> | RuleDefinition<typeof DEPRECATED_NEEDS> | RuleDefinition<typeof DROPPED_NEEDS> | RuleDefinition<typeof SPECIAL_NEEDS> | RuleDefinition<typeof CONDITIONAL_NEEDS>)[] = [
   silencedCheck,
   typeEscape,
   leftoverRule('work-marker', MARKER_META, SHORTCUT_NEEDS),
@@ -722,6 +770,7 @@ export const shortcutRules: readonly (RuleDefinition<ShortcutNeeds> | RuleDefini
   fixtureSpecialCase,
   weakenedConfig,
   alwaysTrueCheck,
+  conditionalAssertion,
   {
     id: 'test-environment-branch',
     analyzer: 'shortcuts',

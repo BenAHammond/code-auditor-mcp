@@ -821,6 +821,21 @@ export const RULE_REGISTRY: Record<string, Readonly<RuleRegistryEntry>> = {
       ],
     },
   },
+  'conditional-assertion': {
+    input: ['files'],
+    resolvable: false,
+    message: 'Conditional assertion: an expect/assert inside an if, ternary, logical expression, catch block or .catch callback of a test body runs only on that path, so the test passes without it otherwise (no-conditional-expect).',
+    docs: 'conditional-assertion',
+    thresholds: [],
+    samples: {
+      valid: [
+        { code: "it('charges', async () => {\n  await expect(charge()).rejects.toThrow('DECLINED');\n});", nearMiss: true },
+      ],
+      invalid: [
+        { code: "it('charges', async () => {\n  try { await charge() } catch (e) { expect(e.code).toBe('DECLINED') }\n});" },
+      ],
+    },
+  },
   'always-true-check': {
     input: ['files'],
     resolvable: false,
