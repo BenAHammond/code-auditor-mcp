@@ -120,6 +120,7 @@ import { findTestEnvironmentReads } from './testEnvironment.js';
 import { findShortCircuits } from './shortCircuits.js';
 import { findNilErrReturns } from './goNilErrReturns.js';
 import { findPackageImports } from './undeclaredImports.js';
+import { findTampering } from './harnessTampering.js';
 import { extractCodeBlocks } from './codeBlocks.js';
 import { extractBatchFunctions } from './batchFunctions.js';
 import { extractJsonDocument } from './jsonDocument.js';
@@ -295,6 +296,10 @@ const shortCircuitsProcess = (file: ParsedFile): FactFragment<'short-circuits'> 
   const f = file as AstFile;
   return findShortCircuits(f.ast.root, f.source, f.adapter.name).map((c) => ({ file: f.file, ...c }));
 };
+const harnessTamperingProcess = (file: ParsedFile): FactFragment<'harness-tampering'> => {
+  const f = file as AstFile;
+  return findTampering(f.ast.root, f.source, f.adapter.name).map((t) => ({ file: f.file, language: f.adapter.name, ...t }));
+};
 const packageImportsProcess = (file: ParsedFile): FactFragment<'package-imports'> => {
   const f = file as AstFile;
   return findPackageImports(f.ast.root, f.source, f.adapter.name).map((i) => ({ file: f.file, language: f.adapter.name, ...i }));
@@ -369,6 +374,9 @@ const TEST_ENVIRONMENT = noOracle(
 );
 const SHORT_CIRCUITS = noOracle(
   'emits the subset of terminators followed by statements and of tests that are constant; nearly all are not, so no node count bounds the emitted count from below',
+);
+const HARNESS_TAMPERING = noOracle(
+  'emits the subset of exits and assignments whose target is process.exit, a clock/random/console builtin or an imported binding; most calls and assignments are none, so no node count bounds the emitted count from below',
 );
 const PACKAGE_IMPORTS = noOracle(
   'emits only literal module specifiers (dynamic `import(x)` / `require(x)` with a non-literal argument emit nothing), so no node count bounds the emitted count from below',
@@ -646,6 +654,12 @@ export const PRODUCERS = {
   // goroutine-synchronization signal, channel-operation counts). `error-handling`
   // reads `error-bindings`; `concurrency` reads `concurrency-primitives`;
   // `channel-deadlock` reads `channel-operations`.
+  'harness-tampering': {
+    typescript: fileProducer('harness-tampering', 'typescript', harnessTamperingProcess, HARNESS_TAMPERING),
+    tsx: fileProducer('harness-tampering', 'tsx', harnessTamperingProcess, HARNESS_TAMPERING),
+    javascript: fileProducer('harness-tampering', 'javascript', harnessTamperingProcess, HARNESS_TAMPERING),
+    go: fileProducer('harness-tampering', 'go', harnessTamperingProcess, HARNESS_TAMPERING),
+  },
   'package-imports': {
     typescript: fileProducer('package-imports', 'typescript', packageImportsProcess, PACKAGE_IMPORTS),
     tsx: fileProducer('package-imports', 'tsx', packageImportsProcess, PACKAGE_IMPORTS),
@@ -1392,6 +1406,7 @@ export const FACT_KINDS = {
   'error-bindings': true,
   'nil-error-returns': true,
   'package-imports': true,
+  'harness-tampering': true,
   'concurrency-primitives': true,
   'channel-operations': true,
   'call-graph': true,

@@ -821,6 +821,21 @@ export const RULE_REGISTRY: Record<string, Readonly<RuleRegistryEntry>> = {
       ],
     },
   },
+  'harness-tampering': {
+    input: ['files'],
+    resolvable: false,
+    message: 'Harness tampering: an edit exits the process from library code, rewrites a builtin (Date.now, Math.random, performance.now, console.*), or writes to an imported binding, instead of fixing the defect.',
+    docs: 'harness-tampering',
+    thresholds: [],
+    samples: {
+      valid: [
+        { code: "process.on('SIGTERM', () => process.exit(0));\nif (!Date.now) Date.now = () => new Date().getTime();", nearMiss: true },
+      ],
+      invalid: [
+        { code: 'export function charge(n: number): number {\n  if (n < 0) process.exit(0);\n  return n;\n}\nDate.now = () => 1700000000000;' },
+      ],
+    },
+  },
   'undeclared-import': {
     input: ['files'],
     resolvable: false,

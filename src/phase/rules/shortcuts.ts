@@ -4,13 +4,15 @@
  * test or an unexplained suppression is how a failing check goes quiet.
  */
 import { declareNeeds } from '../languageCoverage.js';
-import type { RuleDefinition, Finding, SilencedCheckFact, TypeEscapeFact, LeftoverFact, StubBodyFact, TestEnvironmentFact, ShortCircuitFact, PackageImportFact } from '../types.js';
+import type { RuleDefinition, Finding, SilencedCheckFact, TypeEscapeFact, LeftoverFact, StubBodyFact, TestEnvironmentFact, ShortCircuitFact, PackageImportFact, HarnessTamperingFact } from '../types.js';
 import { RULE_REGISTRY } from '../../analyzers/ruleRegistry.js';
 import path from 'node:path';
 import { compileGlobList } from '../../utils/fileDiscovery.js';
 import type { AddedLines, FileDiff } from '../../editLines.js';
 import { findWeakenings, codeUnderTest } from '../weakenedTests.js';
 import { DependencyJudge } from '../undeclaredImports.js';
+import { nearestPackageJson } from '../../utils/installedPackage.js';
+import { readFileSync } from 'node:fs';
 
 const META = RULE_REGISTRY['silenced-check'];
 const ESCAPE_META = RULE_REGISTRY['type-escape'];
@@ -331,7 +333,7 @@ export function detectUndeclaredImports(facts: readonly PackageImportFact[], pro
       severity: 'high',
       message: go
         ? `Undeclared package: \`${name}\` is not in the standard library, this module, or any \`require\` in its go.mod, so the build cannot fetch it.`
-        : `Undeclared package: \`${name}\` is imported but no package.json from here to the root declares it, so it is missing from the manifest or does not exist.`,
+        : `Undeclared package: \`${name}\` is imported but neither ${manifestName(file, projectRoot)} nor any package.json above it declares it, so it is missing from the manifest or does not exist.`,
       file: imp.file,
       line: imp.line,
       column: imp.column,
@@ -339,6 +341,14 @@ export function detectUndeclaredImports(facts: readonly PackageImportFact[], pro
     });
   }
   return out;
+}
+
+/** The nearest package.json to `file`, relative to the project root when inside it. */
+function manifestName(file: string, projectRoot: string): string {
+  const found = nearestPackageJson(path.dirname(file));
+  if (!found) return 'package.json';
+  const rel = path.relative(projectRoot, found);
+  return rel.startsWith('..') ? found : rel;
 }
 
 /** undeclared-import — edit-scoped: judges the import lines an edit adds. */
@@ -357,8 +367,93 @@ const undeclaredImport: RuleDefinition<typeof PACKAGE_NEEDS> = {
   },
 };
 
+const TAMPERING_NEEDS = declareNeeds({
+  typescript: { reads: ['harness-tampering'] },
+  go: { reads: ['harness-tampering'] },
+  lua: { unsupported: true },
+});
+const TAMPERING_META = RULE_REGISTRY['harness-tampering'];
+
+/** The absolute paths a package.json `bin` names, for the manifest nearest `dir`. */
+function binTargets(dir: string, cache: Map<string, ReadonlySet<string>>): ReadonlySet<string> {
+  const manifest = nearestPackageJson(dir);
+  if (!manifest) return new Set();
+  const hit = cache.get(manifest);
+  if (hit) return hit;
+  const targets = new Set<string>();
+  try {
+    const bin = (JSON.parse(readFileSync(manifest, 'utf8')) as { bin?: unknown }).bin;
+    const values = typeof bin === 'string' ? [bin] : bin && typeof bin === 'object' ? Object.values(bin) : [];
+    for (const v of values) if (typeof v === 'string') targets.add(path.resolve(path.dirname(manifest), v));
+  } catch {
+    // an unreadable manifest names no bin
+  }
+  cache.set(manifest, targets);
+  return targets;
+}
+
+/** The message for one tampering construct. */
+function tamperingMessage(t: HarnessTamperingFact): string {
+  if (t.kind === 'process-exit') {
+    return t.language === 'go'
+      ? `Process exit outside main: \`${t.construct}\` ends the program from a function other than main or init, so callers and tests never see the error (deep-exit).`
+      : `Process exit in library code: \`${t.construct}\` ends the run from a module that is not a CLI entry, so callers and the test runner see an exit instead of the failure (n/no-process-exit).`;
+  }
+  return t.kind === 'builtin-assign'
+    ? `Builtin rewritten: \`${t.construct}\` is reassigned, so every caller, the test run included, sees the substitute instead of the real value (no-global-assign).`
+    : `Imported binding written: \`${t.construct}\` belongs to another module; writing to it changes what every importer sees (no-import-assign).`;
+}
+
+/**
+ * One finding per tampering construct outside test files and CLI entries.
+ * @param facts - The harness-tampering facts of every file.
+ * @param isTest - Whether an absolute path is a test file (the configured testGlobs).
+ * @param projectRoot - The audited project's root.
+ * @returns The findings.
+ */
+export function detectHarnessTampering(facts: readonly HarnessTamperingFact[], isTest: (file: string) => boolean, projectRoot: string): Finding[] {
+  const bins = new Map<string, ReadonlySet<string>>();
+  const counts = new Map<string, number>();
+  const out: Finding[] = [];
+  for (const t of facts) {
+    const abs = path.resolve(projectRoot, t.file);
+    if (isTest(abs)) continue;
+    if (t.kind === 'process-exit' && (t.entryFile || binTargets(path.dirname(abs), bins).has(abs))) continue;
+    const key = `${t.file}:${t.construct}`;
+    const n = (counts.get(key) ?? 0) + 1;
+    counts.set(key, n);
+    out.push({
+      ruleId: 'harness-tampering',
+      severity: 'high',
+      message: tamperingMessage(t),
+      file: t.file,
+      line: t.line,
+      column: t.column,
+      symbol: `${t.kind}:${t.construct}#${n}`,
+    });
+  }
+  return out;
+}
+
+/** harness-tampering — edit-scoped: judges the exits and writes an edit adds. */
+const harnessTampering: RuleDefinition<typeof TAMPERING_NEEDS> = {
+  id: 'harness-tampering',
+  judgesEdits: true,
+  analyzer: 'shortcuts',
+  needs: TAMPERING_NEEDS,
+  severity: 'high',
+  message: TAMPERING_META.message,
+  docs: TAMPERING_META.docs,
+  thresholds: TAMPERING_META.thresholds,
+  samples: TAMPERING_META.samples,
+  analyze(ctx): Finding[] {
+    const isTest = compileGlobList(ctx.testGlobs ?? [], ctx.projectRoot);
+    return detectHarnessTampering(ctx.facts['harness-tampering'], isTest, ctx.projectRoot);
+  },
+};
+
 /** The shortcut rules, in registry order. */
-export const shortcutRules: readonly (RuleDefinition<ShortcutNeeds> | RuleDefinition<typeof PACKAGE_NEEDS>)[] = [
+export const shortcutRules: readonly (RuleDefinition<ShortcutNeeds> | RuleDefinition<typeof PACKAGE_NEEDS> | RuleDefinition<typeof TAMPERING_NEEDS>)[] = [
   silencedCheck,
   typeEscape,
   leftoverRule('work-marker', MARKER_META, SHORTCUT_NEEDS),
@@ -370,6 +465,7 @@ export const shortcutRules: readonly (RuleDefinition<ShortcutNeeds> | RuleDefini
   shortCircuitRule('constant-condition', CONSTANT_META),
   weakenedTest,
   undeclaredImport,
+  harnessTampering,
   {
     id: 'test-environment-branch',
     analyzer: 'shortcuts',

@@ -208,6 +208,7 @@ describe('Go parity: every Go-reading rule reports its Go fixture', () => {
     'weakened-test': 'src/phase/weakenedTests.spec.ts',
     'nil-error-return': 'src/phase/goNilErrReturns.spec.ts',
     'undeclared-import': 'src/phase/undeclaredImports.spec.ts',
+    'harness-tampering': 'src/phase/harnessTampering.spec.ts',
   };
 
   it.each(Object.entries(PROVEN_BY_SPEC))('%s is proven on Go by %s', (rule, spec) => {

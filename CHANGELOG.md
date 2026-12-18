@@ -40,6 +40,17 @@ Batched on `feat/language-parity`; the version is chosen when the batch is relea
   `abstract class` is a hook and is not reported. `empty-catch` (high, gating) reports a catch clause
   with no statement and no comment (ESLint `no-empty`); a comment in the block is its reason.
 
+- **An edit that tampers with the harness is reported (`harness-tampering`, high, edit-scoped).**
+  Three moves are reported in non-test code (the configured `testGlobs`). The first is
+  `process.exit(` outside a CLI entry (a shebang, a package.json `bin` target, a `worker_threads`
+  user, or a script whose top level runs its own `main()`), not at module top level and outside
+  `process.on` handlers, or in Go `os.Exit` / `log.Fatal*`
+  outside `main` / `init`. The second is rewriting `Date.now`, `Math.random`, `performance.now`,
+  `console.*`, or reassigning `Date` / `Math` / `setTimeout` themselves. The third is writing to
+  an imported binding. Authorities: eslint-plugin-n `no-process-exit`, ESLint `no-global-assign`
+  and `no-import-assign`, and revive `deep-exit`. Shadowed names and polyfills are not reported.
+- `undeclared-import` now names the nearest package.json it was checked against.
+
 - **An import of a package no manifest declares is reported (`undeclared-import`, high,
   edit-scoped).** This is the hallucinated dependency: TS/JS `import`, `export … from`,
   `require()` and `import()` of a package that no package.json declares (any from the file up to
