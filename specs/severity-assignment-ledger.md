@@ -160,6 +160,7 @@ maintainability/readability gap — anchored high in the spec.
 | `constant-condition` | (new) | high | A literal test, or a logical test made constant by `|| true` / `&& false` (ESLint no-constant-condition, no-constant-binary-expression), so a branch can never run; `while (true)` exempt as in ESLint's default. Edit-scoped. | no |
 | `weakened-test` | (new) | high | An edit that changes code also removes assertions from, loosens a matcher in, or wraps in an asserting-nothing try its test (files per the coverage `testGlobs`): the edit-loop shortcut of bending a test to pass. Reported on the changed code under test; a test-only edit is not reported. Edit-scoped. | no |
 | `nil-error-return` | (new) | high | Inside `if err != nil`, a return whose error result is literal nil while the block never uses err (nilerr, bundled in golangci-lint): the caller sees success for a failure; the fallback-swallowing shortcut agents take to turn CI green. Edit-scoped; honours //nolint:nilerr and //lint:ignore nilerr. | no |
+| `undeclared-import` | (new) | high | An import of a package no package.json (nearest up to the root: dependencies/devDependencies/peerDependencies/optionalDependencies) or go.mod (module path, require) declares — eslint-plugin-import no-extraneous-dependencies and Go modules; the hallucinated-dependency mistake. Judged even when it does not resolve. Edit-scoped. | no |
 
 ---
 

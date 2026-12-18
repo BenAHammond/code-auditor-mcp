@@ -40,6 +40,17 @@ Batched on `feat/language-parity`; the version is chosen when the batch is relea
   `abstract class` is a hook and is not reported. `empty-catch` (high, gating) reports a catch clause
   with no statement and no comment (ESLint `no-empty`); a comment in the block is its reason.
 
+- **An import of a package no manifest declares is reported (`undeclared-import`, high,
+  edit-scoped).** This is the hallucinated dependency: TS/JS `import`, `export … from`,
+  `require()` and `import()` of a package that no package.json declares (any from the file up to
+  the root, so hoisted workspace dependencies count), and Go import paths that neither the
+  standard library, the module, nor a go.mod `require` provides. Unlike
+  eslint-plugin-import, a package that does not resolve is still judged. Node builtins, scheme
+  imports (`node:`, `cloudflare:`…), `#` subpath imports, tsconfig aliases, workspace members
+  (from `workspaces` / pnpm-workspace.yaml, installed or not), import-map keys (`*importmap*.json`,
+  `deno.json`), and `@types/x` for a type-only import are accepted. The go.mod `require` parser now
+  lives in one place (`parseGoRequires`).
+
 - **Go: an error checked and then replaced by nil is reported (`nil-error-return`, high,
   edit-scoped).** Inside `if err != nil`, a `return` whose error result is the literal `nil`
   while the block never uses `err` hands the caller success for a failure. This is golangci-lint's

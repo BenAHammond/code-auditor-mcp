@@ -100,6 +100,7 @@ export interface FactShapes {
   'react-component': ReactComponentScan[];
   'file-header': FileHeaderFact[];
   'silenced-checks': SilencedCheckFact[];
+  'package-imports': PackageImportFact[];
   'type-escapes': TypeEscapeFact[];
   leftovers: LeftoverFact[];
   'stub-bodies': StubBodyFact[];
@@ -1909,6 +1910,9 @@ export type GoSwitchFact = {
  */
 /** A Go `if err != nil` block returning nil for the error without using it
  *  (see `phase/goNilErrReturns.ts`). */
+/** One module specifier a file imports, in every import form (see `phase/undeclaredImports.ts`). */
+export type PackageImportFact = import('./undeclaredImports.js').PackageImport & { file: string; language: string };
+
 export type NilErrReturnFact = import('./goNilErrReturns.js').NilErrReturn & { file: string };
 
 export type ErrorBindingsFact = {
@@ -2633,6 +2637,7 @@ export interface SupplyingFormats {
   'react-component': 'typescript' | 'tsx' | 'javascript';
   'file-header': 'typescript' | 'tsx' | 'javascript' | 'go';
   'silenced-checks': 'typescript' | 'tsx' | 'javascript' | 'go';
+  'package-imports': 'typescript' | 'tsx' | 'javascript' | 'go';
   'type-escapes': 'typescript' | 'tsx' | 'javascript' | 'go';
   leftovers: 'typescript' | 'tsx' | 'javascript' | 'go';
   'stub-bodies': 'typescript' | 'tsx' | 'javascript' | 'go';

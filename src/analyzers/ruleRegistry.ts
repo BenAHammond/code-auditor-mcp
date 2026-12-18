@@ -821,6 +821,21 @@ export const RULE_REGISTRY: Record<string, Readonly<RuleRegistryEntry>> = {
       ],
     },
   },
+  'undeclared-import': {
+    input: ['files'],
+    resolvable: false,
+    message: 'Undeclared package: an import names a package no manifest declares (package.json dependencies, or go.mod module/require), so it is missing from the manifest or does not exist.',
+    docs: 'undeclared-import',
+    thresholds: [],
+    samples: {
+      valid: [
+        { code: "// package.json declares zod\nimport { z } from 'zod';\nimport fs from 'node:fs';", nearMiss: true },
+      ],
+      invalid: [
+        { code: "// package.json declares zod only\nimport { z } from 'zod';\nimport express from 'express';" },
+      ],
+    },
+  },
   'nil-error-return': {
     input: ['files'],
     resolvable: false,

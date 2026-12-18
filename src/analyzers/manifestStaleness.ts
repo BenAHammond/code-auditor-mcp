@@ -22,6 +22,7 @@
  * the sets.
  */
 
+import { parseGoRequires } from '../languages/go/goModules.js';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { DB_PACKAGES } from './tsEcosystem.js';
@@ -80,27 +81,7 @@ export async function readProjectManifest(projectRoot: string): Promise<ProjectM
   const goModPath = path.join(projectRoot, 'go.mod');
   try {
     const raw = await readFile(goModPath, 'utf-8');
-    let inRequireBlock = false;
-    for (const line of raw.split('\n')) {
-      const t = line.trim();
-      if (t.startsWith('require (')) {
-        inRequireBlock = true;
-        continue;
-      }
-      if (inRequireBlock) {
-        if (t === ')') {
-          inRequireBlock = false;
-          continue;
-        }
-        const mod = t.split(/\s+/)[0];
-        if (mod) names.add(mod);
-        continue;
-      }
-      if (t.startsWith('require ')) {
-        const mod = t.slice('require '.length).trim().split(/\s+/)[0];
-        if (mod) names.add(mod);
-      }
-    }
+    for (const mod of parseGoRequires(raw)) names.add(mod);
     goManifestPath = goModPath;
   } catch {
     // no go.mod (or unreadable) — nothing to compare the Go list against

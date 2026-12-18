@@ -119,6 +119,7 @@ import { findStubBodies } from './stubBodies.js';
 import { findTestEnvironmentReads } from './testEnvironment.js';
 import { findShortCircuits } from './shortCircuits.js';
 import { findNilErrReturns } from './goNilErrReturns.js';
+import { findPackageImports } from './undeclaredImports.js';
 import { extractCodeBlocks } from './codeBlocks.js';
 import { extractBatchFunctions } from './batchFunctions.js';
 import { extractJsonDocument } from './jsonDocument.js';
@@ -294,6 +295,10 @@ const shortCircuitsProcess = (file: ParsedFile): FactFragment<'short-circuits'> 
   const f = file as AstFile;
   return findShortCircuits(f.ast.root, f.source, f.adapter.name).map((c) => ({ file: f.file, ...c }));
 };
+const packageImportsProcess = (file: ParsedFile): FactFragment<'package-imports'> => {
+  const f = file as AstFile;
+  return findPackageImports(f.ast.root, f.source, f.adapter.name).map((i) => ({ file: f.file, language: f.adapter.name, ...i }));
+};
 const nilErrReturnsProcess = (file: ParsedFile): FactFragment<'nil-error-returns'> => {
   const f = file as AstFile;
   return findNilErrReturns(f.ast.root, f.source).map((r) => ({ file: f.file, ...r }));
@@ -364,6 +369,9 @@ const TEST_ENVIRONMENT = noOracle(
 );
 const SHORT_CIRCUITS = noOracle(
   'emits the subset of terminators followed by statements and of tests that are constant; nearly all are not, so no node count bounds the emitted count from below',
+);
+const PACKAGE_IMPORTS = noOracle(
+  'emits only literal module specifiers (dynamic `import(x)` / `require(x)` with a non-literal argument emit nothing), so no node count bounds the emitted count from below',
 );
 const NIL_ERR_RETURNS = noOracle(
   'emits the subset of `if err != nil` blocks that return nil without using the error; nearly all do not, so no node count bounds the emitted count from below',
@@ -638,6 +646,12 @@ export const PRODUCERS = {
   // goroutine-synchronization signal, channel-operation counts). `error-handling`
   // reads `error-bindings`; `concurrency` reads `concurrency-primitives`;
   // `channel-deadlock` reads `channel-operations`.
+  'package-imports': {
+    typescript: fileProducer('package-imports', 'typescript', packageImportsProcess, PACKAGE_IMPORTS),
+    tsx: fileProducer('package-imports', 'tsx', packageImportsProcess, PACKAGE_IMPORTS),
+    javascript: fileProducer('package-imports', 'javascript', packageImportsProcess, PACKAGE_IMPORTS),
+    go: fileProducer('package-imports', 'go', packageImportsProcess, PACKAGE_IMPORTS),
+  },
   'nil-error-returns': {
     go: fileProducer('nil-error-returns', 'go', nilErrReturnsProcess, NIL_ERR_RETURNS),
   },
@@ -1377,6 +1391,7 @@ export const FACT_KINDS = {
   'go-switches': true,
   'error-bindings': true,
   'nil-error-returns': true,
+  'package-imports': true,
   'concurrency-primitives': true,
   'channel-operations': true,
   'call-graph': true,

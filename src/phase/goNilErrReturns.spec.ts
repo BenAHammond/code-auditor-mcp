@@ -46,7 +46,7 @@ describe('nil-error-return', () => {
     ))).toEqual(['6:err:Load', '13:err:Ping']);
   });
 
-  it('does not report a block that uses the error, a pointer check, a non-error function, or a nolint', async () => {
+  it('does not report a block that uses the error, a pointer check, a non-error function, a nolint, or an os.IsNotExist check', async () => {
     expect(await nilErrs(go(
       'func A() error {',
       '\terr := run()',
@@ -79,6 +79,14 @@ describe('nil-error-return', () => {
       '\t\treturn nil //nolint:nilerr // best effort cleanup',
       '\t}',
       '\treturn nil',
+      '}',
+      '',
+      'func F(p string) error {',
+      '\t_, err := os.Stat(p)',
+      '\tif os.IsNotExist(err) {',
+      '\t\treturn nil',
+      '\t}',
+      '\treturn err',
       '}',
       '',
       'func E() error {',

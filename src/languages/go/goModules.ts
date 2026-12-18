@@ -37,6 +37,31 @@ export function parseGoModulePath(text: string): string | null {
 }
 
 /**
+ * The module paths a go.mod `require`s, in both the single-line and the block
+ * form; `// indirect` requires included (they are still in the build list).
+ *
+ * @param text - The contents of a go.mod file.
+ * @returns The required module paths, in file order.
+ */
+export function parseGoRequires(text: string): string[] {
+  const out: string[] = [];
+  let inBlock = false;
+  for (const raw of text.split('\n')) {
+    const line = raw.replace(/\/\/.*$/, '').trim();
+    if (inBlock) {
+      if (line === ')') inBlock = false;
+      else if (line) out.push(line.split(/\s+/)[0]);
+    } else if (/^require\s*\($/.test(line)) {
+      inBlock = true;
+    } else if (line.startsWith('require ')) {
+      const mod = line.slice('require '.length).trim().split(/\s+/)[0];
+      if (mod) out.push(mod);
+    }
+  }
+  return out;
+}
+
+/**
  * Find the Go modules that own the corpus's `.go` files: for each directory
  * holding a `.go` file, walk up (not past `projectRoot`) to the nearest
  * `go.mod`. Unreadable or module-less go.mod files are skipped, so their files

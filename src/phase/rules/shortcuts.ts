@@ -4,12 +4,13 @@
  * test or an unexplained suppression is how a failing check goes quiet.
  */
 import { declareNeeds } from '../languageCoverage.js';
-import type { RuleDefinition, Finding, SilencedCheckFact, TypeEscapeFact, LeftoverFact, StubBodyFact, TestEnvironmentFact, ShortCircuitFact } from '../types.js';
+import type { RuleDefinition, Finding, SilencedCheckFact, TypeEscapeFact, LeftoverFact, StubBodyFact, TestEnvironmentFact, ShortCircuitFact, PackageImportFact } from '../types.js';
 import { RULE_REGISTRY } from '../../analyzers/ruleRegistry.js';
 import path from 'node:path';
 import { compileGlobList } from '../../utils/fileDiscovery.js';
 import type { AddedLines, FileDiff } from '../../editLines.js';
 import { findWeakenings, codeUnderTest } from '../weakenedTests.js';
+import { DependencyJudge } from '../undeclaredImports.js';
 
 const META = RULE_REGISTRY['silenced-check'];
 const ESCAPE_META = RULE_REGISTRY['type-escape'];
@@ -304,8 +305,60 @@ const weakenedTest: RuleDefinition<ShortcutNeeds> = {
   },
 };
 
+const PACKAGE_NEEDS = declareNeeds({
+  typescript: { reads: ['package-imports'] },
+  go: { reads: ['package-imports'] },
+  lua: { unsupported: true },
+});
+const UNDECLARED_META = RULE_REGISTRY['undeclared-import'];
+
+/**
+ * One finding per import of a package no manifest declares.
+ * @param facts - The package-import facts of every file.
+ * @param projectRoot - The audited project's root; fact paths resolve against it.
+ * @returns The findings.
+ */
+export function detectUndeclaredImports(facts: readonly PackageImportFact[], projectRoot: string): Finding[] {
+  const judge = new DependencyJudge();
+  const out: Finding[] = [];
+  for (const imp of facts) {
+    const file = path.resolve(projectRoot, imp.file);
+    const go = imp.language === 'go';
+    const name = go ? judge.undeclaredGo(file, imp) : judge.undeclaredTs(file, imp);
+    if (!name) continue;
+    out.push({
+      ruleId: 'undeclared-import',
+      severity: 'high',
+      message: go
+        ? `Undeclared package: \`${name}\` is not in the standard library, this module, or any \`require\` in its go.mod, so the build cannot fetch it.`
+        : `Undeclared package: \`${name}\` is imported but no package.json from here to the root declares it, so it is missing from the manifest or does not exist.`,
+      file: imp.file,
+      line: imp.line,
+      column: imp.column,
+      symbol: name,
+    });
+  }
+  return out;
+}
+
+/** undeclared-import — edit-scoped: judges the import lines an edit adds. */
+const undeclaredImport: RuleDefinition<typeof PACKAGE_NEEDS> = {
+  id: 'undeclared-import',
+  judgesEdits: true,
+  analyzer: 'shortcuts',
+  needs: PACKAGE_NEEDS,
+  severity: 'high',
+  message: UNDECLARED_META.message,
+  docs: UNDECLARED_META.docs,
+  thresholds: UNDECLARED_META.thresholds,
+  samples: UNDECLARED_META.samples,
+  analyze(ctx): Finding[] {
+    return detectUndeclaredImports(ctx.facts['package-imports'], ctx.projectRoot);
+  },
+};
+
 /** The shortcut rules, in registry order. */
-export const shortcutRules: readonly RuleDefinition<ShortcutNeeds>[] = [
+export const shortcutRules: readonly (RuleDefinition<ShortcutNeeds> | RuleDefinition<typeof PACKAGE_NEEDS>)[] = [
   silencedCheck,
   typeEscape,
   leftoverRule('work-marker', MARKER_META, SHORTCUT_NEEDS),
@@ -316,6 +369,7 @@ export const shortcutRules: readonly RuleDefinition<ShortcutNeeds>[] = [
   shortCircuitRule('unreachable-code', UNREACHABLE_META),
   shortCircuitRule('constant-condition', CONSTANT_META),
   weakenedTest,
+  undeclaredImport,
   {
     id: 'test-environment-branch',
     analyzer: 'shortcuts',
@@ -325,7 +379,7 @@ export const shortcutRules: readonly RuleDefinition<ShortcutNeeds>[] = [
     docs: TEST_ENV_META.docs,
     thresholds: TEST_ENV_META.thresholds,
     samples: TEST_ENV_META.samples,
-    analyze(ctx): Finding[] {
+    analyze(ctx: Parameters<RuleDefinition<ShortcutNeeds>["analyze"]>[0]): Finding[] {
       return detectTestEnvironmentReads(ctx.facts['test-environment']);
     },
   },
