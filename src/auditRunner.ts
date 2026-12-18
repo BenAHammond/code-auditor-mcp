@@ -1304,6 +1304,15 @@ async function buildReceiverDiagnostics(
   return diagnostics;
 }
 
+/** A directory's real path (git names files by it), or the path itself. */
+function realRoot(dir: string): string {
+  try {
+    return realpathSync.native(dir);
+  } catch {
+    return dir;
+  }
+}
+
 /**
  * Persist seeded DRY pairs into `dry_pair_history` (Spec 13 R5 Phase 1) so the
  * migrated `dry/diverging-clone` rule can read them through the index handle.
@@ -1314,15 +1323,6 @@ async function buildReceiverDiagnostics(
  * @param root The project root used to open the code-index database handle.
  * @returns Resolves when the advisory write completes (never rejects).
  */
-/** A directory's real path (git names files by it), or the path itself. */
-function realRoot(dir: string): string {
-  try {
-    return realpathSync.native(dir);
-  } catch {
-    return dir;
-  }
-}
-
 export async function persistDryPairs(dryPairs: DryPairSeed[], root: string): Promise<void> {
   try {
     if (dryPairs.length > 0) {
