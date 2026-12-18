@@ -97,7 +97,7 @@ function isDefault(n: ASTNode, source: string): boolean {
 }
 
 /**
- * The default a `.catch(handler)` call yields while ignoring the error, or
+ * The default a `.catch(handler)` or `.then(ok, handler)` call yields while ignoring the error, or
  * undefined: the handler's sole parameter is absent or unused, and its body is
  * a default expression or a block that only returns one. `undefined` is not a
  * default here: `() => undefined` is `() => {}`, a best-effort side effect whose
@@ -109,10 +109,13 @@ function isDefault(n: ASTNode, source: string): boolean {
 function promiseCatch(call: ASTNode, source: string): { value: ASTNode; io: string } | undefined {
   const callee = call.children?.[0];
   const prop = callee?.type === 'member_expression' ? callee.children?.[callee.children.length - 1] : undefined;
-  if (!callee || !prop || textOf(source, prop) !== 'catch') return undefined;
+  const name = prop ? textOf(source, prop) : '';
+  if (!callee || (name !== 'catch' && name !== 'then')) return undefined;
   const args = (call.children?.find((c) => c.type === 'arguments')?.children ?? []).filter((c) => !['(', ')', ','].includes(c.type));
-  const handler = args[0];
-  if (args.length !== 1 || (handler.type !== 'arrow_function' && handler.type !== 'function_expression')) return undefined;
+  // `.catch(onRejected)` or `.then(onFulfilled, onRejected)`: the rejection handler.
+  if (args.length !== (name === 'catch' ? 1 : 2)) return undefined;
+  const handler = args[args.length - 1];
+  if (handler.type !== 'arrow_function' && handler.type !== 'function_expression') return undefined;
   const fnBody = handler.children?.[handler.children.length - 1];
   if (!fnBody) return undefined;
   let value: ASTNode | undefined = fnBody;

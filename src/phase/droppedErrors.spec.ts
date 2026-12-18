@@ -68,7 +68,8 @@ describe('dropped-error', () => {
       'export const a = () => load().catch(() => []);',
       'export const b = () => fetch(u).then((r) => r.json()).catch((err) => null);',
       'export const c = () => api.get(u).catch(function () { return {}; });',
-    ].join('\n'))).toEqual(['1:[]:load(…)', '2:null:fetch(…)', '3:{}:api.get(…)']);
+      'export const d = () => load().then((r) => r.rows, () => []);',
+    ].join('\n'))).toEqual(['1:[]:load(…)', '2:null:fetch(…)', '3:{}:api.get(…)', '4:[]:load(…)']);
   });
 
   it('does not report a .catch that uses the error, yields a non-default or undefined, or falls back from a body parse', async () => {
@@ -82,6 +83,8 @@ describe('dropped-error', () => {
       'export const h = () => db.delete(t).catch(() => undefined);',
       'export const i = () => res.json().catch(() => ({}));',
       'export const j = () => res.text().catch(() => null);',
+      'export const k = () => load().then(() => []);',
+      'export const l = () => load().then(ok, (e) => report(e));',
     ].join('\n'))).toEqual([]);
   });
 
