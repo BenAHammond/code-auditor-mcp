@@ -21,13 +21,17 @@
  *     via its own env knob (`VERIFY_MIN_FREE_BYTES`), no build required.
  *   - `verify:gate-budget` — the `work >= budget` branch (deterministic receiver
  *     resolution count, Directive J), triggered via the
- *     `CODE_AUDITOR_GATE_BUDGET_RESOLUTIONS=0` knob.
- *   - `assert_compatible` — the plugin↔CLI version pin in `hook-common.sh`,
+ *     `CODE_AUDITOR_GATE_BUDGET_RESOLUTIONS=0` knob on an in-process CLI run.
+ *   - `assertCompatible` — the plugin↔CLI version pin in `plugin/scripts/hook.mjs`,
  *     exercised against a fake bin reporting a wrong / missing / matching
  *     version.
  *   - `verify:hook-log-path` — the stale-generated-file branch, triggered by
- *     corrupting a committed generated path file (regeneration into a temp tree
- *     means the test never touches the single source).
+ *     corrupting a committed generated path file (in the overlay filesystem, so
+ *     the real file is never touched).
+ *
+ * Every gate runs in this process: each verify script exports its decision as a
+ * function (the script's own `main` only adds the real I/O around it), and the
+ * corrupted files live in the in-memory overlay filesystem (test/hermetic/).
  *
  * The remaining gates named in R9 — `verify:dist`, `verify:clean-install`,
  * `verify:languages`, `bench` — are packaging/install/integration operations
@@ -36,10 +40,9 @@
  * `verify:close`, not by a unit trigger here.
  */
 
-import { spawnSync } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { join } from 'node:path';
 
 import {
   inScope,
@@ -49,14 +52,35 @@ import {
   scopedPath,
   staleExemptions,
 } from '../../scripts/verify-self-core.mjs';
-import { summarizeResults, GATES } from '../../scripts/verify-close.mjs';
+import { summarizeResults, GATES, runVerifyClose } from '../../scripts/verify-close.mjs';
+import { checkDiskSpace, minFreeBytesFrom } from '../../scripts/verify-disk-space.mjs';
+import { evaluateGateBudget, parseGateOutput, REPRESENTATIVE_FILE } from '../../scripts/verify-gate-budget.mjs';
+import { verifyDistFresh } from '../../scripts/verify-dist-fresh.mjs';
+import { verifyHookLogPath } from '../../scripts/verify-hook-log-path.mjs';
+import { verifyVersionFresh } from '../../scripts/verify-version-fresh.mjs';
+import { createHook } from '../../plugin/scripts/hook.mjs';
+import { fakeHookDeps, reportsVersion } from '../../test/hermetic/hook.js';
+import { runCliInProcess } from '../../test/hermetic/cli.js';
 import { checkValueDriftInvariant } from '../../scripts/verify-recall-value-drift-core.mjs';
 import { checkExtractionCompleteness } from '../../scripts/verify-extraction-completeness-core.mjs';
 import { checkRecallCases } from '../../scripts/verify-recall-cases-core.mjs';
 
 const APP_ROOT = process.cwd();
-const DIST_CLI = join(APP_ROOT, 'dist', 'cli.js');
-const HOOK_COMMON = join(APP_ROOT, 'plugin', 'scripts', 'hook-common.sh');
+
+/**
+ * A scratch app root (overlay fs) with a `dist/cli.js`, and a `compile` that
+ * returns the bytes a fresh compile of the current source would produce — so
+ * `verify:dist-fresh` runs its real comparison without a build or `tsc`.
+ */
+function scratchDist() {
+  const root = mkdtempSync(join(tmpdir(), 'ca-dist-fresh-root-'));
+  mkdirSync(join(root, 'dist'), { recursive: true });
+  const fresh = Buffer.from('export const fresh = 1;\n//# sourceMappingURL=cli.js.map\n');
+  const distCli = join(root, 'dist', 'cli.js');
+  writeFileSync(distCli, fresh);
+  const compile = () => ({ ok: true as const, bytes: fresh });
+  return { root, distCli, fresh, compile };
+}
 
 describe('verify:self — blocking-severity predicate', () => {
   it('blocks every severity on the ladder (critical, severe, high) and nothing below', () => {
@@ -125,166 +149,170 @@ describe('verify:self — scope filter and exemptions', () => {
 
 describe('verify:disk-space — liveness', () => {
   it('exits 1 when free space is below the threshold', () => {
-    const res = spawnSync('node', [join(APP_ROOT, 'scripts', 'verify-disk-space.mjs')], {
-      encoding: 'utf-8',
-      env: { ...process.env, VERIFY_MIN_FREE_BYTES: '1' + '0'.repeat(30) },
-    });
-    expect(res.status).toBe(1);
-    expect(res.stderr).toContain('insufficient disk');
+    const minFreeBytes = minFreeBytesFrom({ VERIFY_MIN_FREE_BYTES: '1' + '0'.repeat(30) });
+    const res = checkDiskSpace({ freeBytes: 500 * 1024 ** 3, minFreeBytes });
+    expect(res.ok).toBe(false);
+    expect(res.message).toContain('insufficient disk');
+  });
+
+  it('passes at/above the threshold, and defaults to 1 GiB', () => {
+    expect(minFreeBytesFrom({})).toBe(1024 ** 3);
+    expect(checkDiskSpace({ freeBytes: 1024 ** 3, minFreeBytes: minFreeBytesFrom({}) }).ok).toBe(true);
   });
 });
 
 describe('verify:gate-budget — liveness', () => {
-  // Requires the compiled CLI; skip in a bare test run without a build. In the
-  // release path `verify:dist-fresh` has already asserted dist is fresh.
-  // Directive J: the budget is now a deterministic-work count (receiver
-  // resolutions), so the liveness knob is CODE_AUDITOR_GATE_BUDGET_RESOLUTIONS=0
-  // (any work ≥ 0 is at/over a zero budget). The knob is read by the CLI and
-  // surfaced in its `gate work: … (budget 0)` line; the verifier parses it.
-  it.skipIf(!existsSync(DIST_CLI))('exits 1 when the gate work is at/over the budget', () => {
-    const res = spawnSync('node', [join(APP_ROOT, 'scripts', 'verify-gate-budget.mjs')], {
-      encoding: 'utf-8',
-      env: { ...process.env, CODE_AUDITOR_GATE_BUDGET_RESOLUTIONS: '0' },
+  // Directive J: the budget is a deterministic-work count (receiver resolutions),
+  // so the liveness knob is CODE_AUDITOR_GATE_BUDGET_RESOLUTIONS=0 (any work ≥ 0
+  // is at/over a zero budget). The knob is read by the CLI and surfaced in its
+  // `gate work: … (budget 0)` line; the verifier parses it. The CLI runs in this
+  // process (test/hermetic/cli.ts) on the representative file.
+  it('exits 1 when the gate work is at/over the budget', async () => {
+    const cli = await runCliInProcess(['changed', REPRESENTATIVE_FILE, '--json'], {
+      cwd: APP_ROOT,
+      env: { CODE_AUDITOR_RULE_TIMING: '1', CODE_AUDITOR_GATE_BUDGET_RESOLUTIONS: '0' },
     });
-    expect(res.status).toBe(1);
-    expect(res.stderr).toContain('at or over budget');
-  }, 30_000);
+    const run = parseGateOutput(cli.stderr);
+    expect(run.budget).toBe(0);
+    const res = evaluateGateBudget(run);
+    expect(res.code).toBe(1);
+    expect(res.stderr.join('\n')).toContain('at or over budget');
+  }, 60_000);
+
+  it('passes under budget, and fails loudly when the work line is missing', () => {
+    expect(evaluateGateBudget(parseGateOutput('⏱  gate work: 3 receiver resolutions (budget 100)')).code).toBe(0);
+    const missing = evaluateGateBudget(parseGateOutput('no timing line'));
+    expect(missing.code).toBe(1);
+    expect(missing.stderr.join('\n')).toContain('could not parse');
+    expect(evaluateGateBudget({ error: 'spawn ENOENT' }).code).toBe(1);
+  });
 });
 
 describe('verify:dist-fresh — liveness', () => {
-  // A stale dist/cli.js must fail the gate through its own exit 1, never pass by
-  // accident. This is the antidote to "the gate happened to be fresh when I ran
-  // it": it proves the failure branch is live by making dist stale on purpose —
-  // corrupting the compiled bytes — then asserts the real gate exits non-zero.
-  // Requires the compiled CLI; skip in a bare test run without a build — in the
-  // release path `verify:dist-fresh` has already asserted dist is fresh before
-  // any test runs.
-  it.skipIf(!existsSync(DIST_CLI))('exits 1 when dist/cli.js content differs from a fresh compile', () => {
-    const before = readFileSync(DIST_CLI);
-    // A content difference, not an old mtime, is what now makes the gate stale:
-    // append a byte so dist/cli.js can no longer match a fresh compile.
-    writeFileSync(DIST_CLI, Buffer.concat([before, Buffer.from('\n// stale\n')]));
-    try {
-      const res = spawnSync('node', [join(APP_ROOT, 'scripts', 'verify-dist-fresh.mjs')], {
-        encoding: 'utf-8',
-      });
-      expect(res.status).toBe(1);
-      expect(res.stderr).toContain('does not match a fresh compile');
-    } finally {
-      writeFileSync(DIST_CLI, before);
-    }
-  }, 60_000);
+  // A stale dist/cli.js must fail the gate, never pass by accident. This proves
+  // the failure branch is live by making dist stale on purpose — corrupting the
+  // compiled bytes — then asserting the gate fails. The "fresh compile" is
+  // injected; the comparison is the gate's own.
+  it('exits 1 when dist/cli.js content differs from a fresh compile', () => {
+    const { root, distCli, fresh, compile } = scratchDist();
+    // A content difference, not an old mtime, is what makes the gate stale.
+    writeFileSync(distCli, Buffer.concat([fresh, Buffer.from('\n// stale\n')]));
+    const res = verifyDistFresh({ root, compile });
+    expect(res.ok).toBe(false);
+    expect(res.message).toContain('does not match a fresh compile');
+  });
 
-  it.skipIf(!existsSync(DIST_CLI))('passes when content matches even though mtime is backdated', () => {
-    // Freshness is a content property now, so an old mtime must not read as
-    // stale. Backdate dist/cli.js to epoch (every source input is "newer"), and
-    // the gate still exits 0 because the bytes match a fresh compile.
-    const before = statSync(DIST_CLI);
-    utimesSync(DIST_CLI, 0, 0);
-    try {
-      const res = spawnSync('node', [join(APP_ROOT, 'scripts', 'verify-dist-fresh.mjs')], {
-        encoding: 'utf-8',
-      });
-      expect(res.status).toBe(0);
-      expect(res.stdout).toContain('matches a fresh compile');
-    } finally {
-      utimesSync(DIST_CLI, before.atimeMs / 1000, before.mtimeMs / 1000);
-    }
-  }, 60_000);
+  it('passes when content matches even though mtime is backdated', () => {
+    // Freshness is a content property, so an old mtime must not read as stale.
+    const { root, distCli, compile } = scratchDist();
+    utimesSync(distCli, 0, 0);
+    const res = verifyDistFresh({ root, compile });
+    expect(res.ok).toBe(true);
+    expect(res.message).toContain('matches a fresh compile');
+  });
+
+  it('exits 1 when there is no dist/cli.js or the source does not compile', () => {
+    const empty = mkdtempSync(join(tmpdir(), 'ca-dist-fresh-empty-'));
+    expect(verifyDistFresh({ root: empty, compile: scratchDist().compile }).message).toContain('dist/cli.js not found');
+    const { root } = scratchDist();
+    const broken = verifyDistFresh({ root, compile: () => ({ ok: false as const, message: 'the current source does not compile (tsc exited 2)' }) });
+    expect(broken.ok).toBe(false);
+    expect(broken.message).toContain('does not compile');
+  });
 });
 
 describe('verify:hook-log-path — liveness', () => {
-  // A hand-edited generated hook-log path file must fail the gate through its
-  // own exit 1, never pass by accident — the same antidote the dist-fresh test
-  // applies to `dist/cli.js`. Make the committed file stale on purpose (one
-  // character), assert the real gate exits non-zero, then restore. The gate
-  // regenerates into a temp tree, so the test never rewrites the single source.
-  const HOOK_LOG_PATH_SH = join(APP_ROOT, 'plugin', 'scripts', 'hook-log-path.sh');
+  // A hand-edited generated hook-log path file must fail the gate, never pass by
+  // accident — the same antidote the dist-fresh test applies to `dist/cli.js`.
+  // Make the committed file stale on purpose (one character, in the overlay
+  // filesystem) and assert the gate fails.
+  const HOOK_LOG_PATH_MJS = join(APP_ROOT, 'plugin', 'scripts', 'hook-log-path.mjs');
+  it('passes on the committed files', () => {
+    expect(verifyHookLogPath(APP_ROOT).ok).toBe(true);
+  });
+
   it('exits 1 when a generated file drifts from its single source', () => {
-    const before = readFileSync(HOOK_LOG_PATH_SH, 'utf8');
+    const before = readFileSync(HOOK_LOG_PATH_MJS, 'utf8');
     // Corrupt one character: flip the leading `h` of the file name to `x`.
-    writeFileSync(HOOK_LOG_PATH_SH, before.replace("HOOK_LOG_FILE='", "HOOK_LOG_FILE='x"));
+    writeFileSync(HOOK_LOG_PATH_MJS, before.replace("HOOK_LOG_FILE = '", "HOOK_LOG_FILE = 'x"));
     try {
-      const res = spawnSync('node', [join(APP_ROOT, 'scripts', 'verify-hook-log-path.mjs')], {
-        encoding: 'utf-8',
-      });
-      expect(res.status).toBe(1);
-      expect(res.stderr).toContain('stale generated file');
+      const res = verifyHookLogPath(APP_ROOT);
+      expect(res.ok).toBe(false);
+      expect(res.message).toContain('stale generated file');
+      expect(res.message).toContain('plugin/scripts/hook-log-path.mjs');
     } finally {
-      writeFileSync(HOOK_LOG_PATH_SH, before);
+      writeFileSync(HOOK_LOG_PATH_MJS, before);
     }
   });
 });
 
 describe('verify:version-fresh — liveness', () => {
-  // A hand-edited generated version stamp must fail the gate through its own
-  // exit 1, never pass by accident — the same antidote the hook-log-path and
-  // dist-fresh tests apply to their generated/compiled artifacts. Make the
-  // committed file stale on purpose (one character), assert the real gate exits
-  // non-zero, then restore. The gate regenerates into a temp tree, so the test
-  // never rewrites the single source (package.json).
+  // A hand-edited generated version stamp must fail the gate, never pass by
+  // accident. Make the committed file stale on purpose (one character, in the
+  // overlay filesystem) and assert the gate fails.
   const VERSION_GEN = join(APP_ROOT, 'src', 'version.generated.ts');
+  it('passes on the committed files', () => {
+    expect(verifyVersionFresh(APP_ROOT).ok).toBe(true);
+  });
+
   it('exits 1 when the version stamp drifts from its single source', () => {
     const before = readFileSync(VERSION_GEN, 'utf8');
-    // Corrupt one character: bump the stamped patch to a version package.json
-    // does not carry, so the regenerated file cannot match.
+    // Corrupt one character: bump the stamped version to one package.json does
+    // not carry, so the regenerated file cannot match.
     writeFileSync(VERSION_GEN, before.replace("VERSION = '", "VERSION = '9"));
     try {
-      const res = spawnSync('node', [join(APP_ROOT, 'scripts', 'verify-version-fresh.mjs')], {
-        encoding: 'utf-8',
-      });
-      expect(res.status).toBe(1);
-      expect(res.stderr).toContain('stale generated file');
+      const res = verifyVersionFresh(APP_ROOT);
+      expect(res.ok).toBe(false);
+      expect(res.messages.join('\n')).toContain('stale generated file');
     } finally {
       writeFileSync(VERSION_GEN, before);
     }
   });
 });
 
-describe('assert_compatible — liveness', () => {
-  /** Source hook-common.sh, call `assert_compatible` against a fake `--version` bin, return the result. */
-  function runAssertCompatible(fakeVersion: string | null): { status: number; stdout: string; stderr: string } {
+describe('assertCompatible — liveness', () => {
+  /** Call hook.mjs's `assertCompatible` against a fake `--version` bin. */
+  function runAssertCompatible(fakeVersion: string | null): { status: number; log: string } {
     const dir = mkdtempSync(join(tmpdir(), 'ca-assert-compat-'));
+    // pluginRoot() honors CLAUDE_PLUGIN_ROOT only when it points at a real
+    // plugin (it must contain scripts/hook.mjs); give the temp dir that file so
+    // the override takes and pluginVersion reads this dir's plugin.json (9.9.9),
+    // not the source tree's.
+    mkdirSync(join(dir, 'scripts'), { recursive: true });
+    writeFileSync(join(dir, 'scripts', 'hook.mjs'), '');
+    writeFileSync(join(dir, 'plugin.json'), '{"version":"9.9.9"}');
+    const bin = join(dir, 'fakebin');
+    const cache = join(dir, 'cache');
+    const fake = fakeHookDeps({
+      env: { CLAUDE_PLUGIN_ROOT: dir, XDG_CACHE_HOME: cache },
+      programs: { [bin]: reportsVersion(fakeVersion) },
+    });
+    const ok = createHook(fake.deps).assertCompatible([bin]);
+    let log = '';
     try {
-      // plugin_root() honors CLAUDE_PLUGIN_ROOT only when it points at a real
-      // plugin (it must contain scripts/hook-common.sh); give the temp dir that
-      // file so the override takes and plugin_version reads this dir's
-      // plugin.json (9.9.9), not the source tree's.
-      mkdirSync(join(dir, 'scripts'), { recursive: true });
-      writeFileSync(join(dir, 'scripts', 'hook-common.sh'), '');
-      writeFileSync(join(dir, 'plugin.json'), '{"version":"9.9.9"}');
-      const bin = join(dir, 'fakebin');
-      if (fakeVersion === null) {
-        writeFileSync(bin, '#!/usr/bin/env bash\nexit 0\n');
-      } else {
-        writeFileSync(bin, `#!/usr/bin/env bash\n[ "$1" = "--version" ] && echo "${fakeVersion}"\nexit 0\n`);
-      }
-      chmodSync(bin, 0o755);
-      const script = `source "${HOOK_COMMON}"\nassert_compatible "${bin}"\necho "RESULT=$?"\n`;
-      const res = spawnSync('bash', ['-c', script], {
-        encoding: 'utf-8',
-        env: { ...process.env, CLAUDE_PLUGIN_ROOT: dir },
-      });
-      const match = /RESULT=(\d+)/.exec(res.stdout ?? '');
-      return { status: match ? Number(match[1]) : -1, stdout: res.stdout ?? '', stderr: res.stderr ?? '' };
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
+      log = readFileSync(join(cache, 'code-auditor', 'logs', 'hook.log'), 'utf8');
+    } catch {
+      /* no log written */
     }
+    return { status: ok ? 0 : 1, log };
   }
 
   it('rejects a CLI whose version mismatches the plugin (non-zero)', () => {
-    const { status } = runAssertCompatible('1.0.0');
+    const { status, log } = runAssertCompatible('1.0.0');
     expect(status).toBe(1);
+    expect(log).toContain('version mismatch');
   });
 
   it('rejects an unidentified binary (empty --version) (non-zero)', () => {
-    const { status } = runAssertCompatible(null);
+    const { status, log } = runAssertCompatible(null);
     expect(status).toBe(1);
+    expect(log).toContain('cannot verify CLI version');
   });
 
   it('accepts a CLI whose version matches the plugin (zero)', () => {
-    const { status } = runAssertCompatible('9.9.9');
+    const { status, log } = runAssertCompatible('9.9.9');
     expect(status).toBe(0);
+    expect(log).toBe('');
   });
 });
 
@@ -400,29 +428,46 @@ describe('verify:close — run-all (no gate skips another)', () => {
   });
 });
 
+/** Run verify:close in this process, capturing its output. */
+async function verifyClose(env: Record<string, string>, runGate: (name: string) => number | null) {
+  const out: string[] = [];
+  const err: string[] = [];
+  const code = await runVerifyClose({
+    env,
+    runGate,
+    log: (line: string) => out.push(line),
+    error: (line: string) => err.push(line),
+    checkRegistry: async () => ({ level: 'ok', message: 'registry check skipped in test' }),
+  });
+  return { status: code, stdout: out.join('\n'), stderr: err.join('\n') };
+}
+
 describe('verify:close — a stale dist fails the chain', () => {
   // Directive 5's other half. "run-all, no skips" (above) proves no gate is ever
   // skipped; this proves the *failure* half end to end — a stale dist/cli.js makes
   // `verify:close` exit non-zero through the real runner, not a report that dist
   // happened to be fresh. `VERIFY_CLOSE_GATES` narrows the run to the single
-  // `verify:dist-fresh` gate so the test stays fast, but that gate is the real one:
-  // it runs against the backdated dist, exits 1, and the runner propagates it.
-  it.skipIf(!existsSync(DIST_CLI))('exits non-zero when verify:dist-fresh fails on a stale dist', () => {
-    const before = readFileSync(DIST_CLI);
-    // Corrupt the compiled bytes (a content difference, not an old mtime).
-    writeFileSync(DIST_CLI, Buffer.concat([before, Buffer.from('\n// stale\n')]));
-    try {
-      const res = spawnSync('node', [join(APP_ROOT, 'scripts', 'verify-close.mjs')], {
-        encoding: 'utf-8',
-        env: { ...process.env, VERIFY_CLOSE_GATES: 'verify:dist-fresh' },
-      });
-      expect(res.status).not.toBe(0);
-      expect(res.stdout).toContain('FAIL');
-      expect(res.stdout).toContain('verify:dist-fresh');
-    } finally {
-      writeFileSync(DIST_CLI, before);
-    }
-  }, 60_000);
+  // `verify:dist-fresh` gate, whose real check runs against a corrupted dist.
+  it('exits non-zero when verify:dist-fresh fails on a stale dist', async () => {
+    const { root, distCli, fresh, compile } = scratchDist();
+    writeFileSync(distCli, Buffer.concat([fresh, Buffer.from('\n// stale\n')]));
+    const ran: string[] = [];
+    const res = await verifyClose({ VERIFY_CLOSE_GATES: 'verify:dist-fresh' }, (name) => {
+      ran.push(name);
+      return verifyDistFresh({ root, compile }).ok ? 0 : 1;
+    });
+    expect(ran).toEqual(['verify:dist-fresh']);
+    expect(res.status).not.toBe(0);
+    expect(res.stdout).toContain('FAIL');
+    expect(res.stdout).toContain('verify:dist-fresh');
+    expect(res.stderr).toContain('verify:close FAILED (subset)');
+  });
+
+  it('reports a crashed gate (null status) as CRASH and fails', async () => {
+    const res = await verifyClose({ VERIFY_CLOSE_GATES: 'verify:types' }, () => null);
+    expect(res.status).toBe(1);
+    expect(res.stdout).toContain('CRASH');
+  });
 });
 
 describe('verify:close — a subset run never reads as a full pass', () => {
@@ -431,23 +476,31 @@ describe('verify:close — a subset run never reads as a full pass', () => {
   // reserved for the full 17: a reader or a script seeing that banner must be
   // able to trust it means seventeen. A subset run instead names the gates it ran,
   // states the number omitted, and ends with a clearly-different subset line.
-  // This proves the *pass* path — a single always-green gate, forced to pass via
-  // `VERIFY_MIN_FREE_BYTES=0` — must not produce the banner.
-  it('prints a subset summary and omits the release banner', () => {
-    const res = spawnSync('node', [join(APP_ROOT, 'scripts', 'verify-close.mjs')], {
-      encoding: 'utf-8',
-      env: {
-        ...process.env,
-        VERIFY_CLOSE_GATES: 'verify:disk-space',
-        VERIFY_MIN_FREE_BYTES: '0',
-      },
+  // This proves the *pass* path — a single always-green gate (verify:disk-space's
+  // real decision at a zero threshold) — must not produce the banner.
+  it('prints a subset summary and omits the release banner', async () => {
+    const res = await verifyClose({ VERIFY_CLOSE_GATES: 'verify:disk-space' }, (name) => {
+      expect(name).toBe('verify:disk-space');
+      return checkDiskSpace({ freeBytes: 0, minFreeBytes: minFreeBytesFrom({ VERIFY_MIN_FREE_BYTES: '0' }) }).ok ? 0 : 1;
     });
     expect(res.status).toBe(0);
     expect(res.stdout).toContain('SUBSET');
     expect(res.stdout).toContain('1 of 17');
     expect(res.stdout).toContain('16 omitted');
     expect(res.stdout).not.toContain('every gate ran and passed');
-  }, 30_000);
+  });
+
+  it('the full run prints the release banner only when all 17 gates pass', async () => {
+    const ran: string[] = [];
+    const res = await verifyClose({}, (name) => (ran.push(name), 0));
+    expect(ran).toEqual(GATES);
+    expect(res.status).toBe(0);
+    expect(res.stdout).toContain('verify:close PASSED — every gate ran and passed.');
+  });
+
+  it('rejects an unknown gate name rather than silently dropping it', async () => {
+    await expect(verifyClose({ VERIFY_CLOSE_GATES: 'verify:nope' }, () => 0)).rejects.toThrow('unknown gates');
+  });
 });
 
 describe('verify:close — run-all verdict (a failed gate fails the chain)', () => {

@@ -324,7 +324,7 @@ cd "$SCRATCH"
 # global shim, or a volta shim) shadows, routing the "fallback" back to the stale
 # binary it was meant to replace. A marketplace install copies only `plugin/` (no
 # sibling `../dist/`), so on a machine with no project-local or global code-audit
-# this is the ONLY path to a CLI. Prove two things: (a) resolve_code_audit — in the
+# this is the ONLY path to a CLI. Prove two things: (a) hook.mjs resolveCodeAudit — in the
 # environment the hook actually reaches it in, i.e. no other code-audit on PATH —
 # emits the pinned install's absolute bin path at the exact version (never a `^`
 # range), and (b) that path is a running CLI reporting that exact version.
@@ -351,12 +351,13 @@ IFS="$OLDIFS"
 PLUGIN_SRC="node_modules/code-auditor-mcp/plugin"
 FAKE_PLUGIN="$SCRATCH/marketplace-plugin"
 mkdir -p "$FAKE_PLUGIN/.claude-plugin" "$FAKE_PLUGIN/scripts"
-cp "$PLUGIN_SRC/scripts/hook-common.sh" "$FAKE_PLUGIN/scripts/hook-common.sh"
+cp "$PLUGIN_SRC/scripts/hook.mjs" "$FAKE_PLUGIN/scripts/hook.mjs"
+cp "$PLUGIN_SRC/scripts/hook-log-path.mjs" "$FAKE_PLUGIN/scripts/hook-log-path.mjs"
 
 # Pin to the latest PUBLISHED version (the to-be-released manifest version is not
 # on the registry yet at verify time); the mechanism is identical, only the
-# version string differs. Write it into the fake manifest so plugin_version feeds
-# resolve_pinned_bin the exact spec.
+# version string differs. Write it into the fake manifest so pluginVersion feeds
+# resolvePinnedBin the exact spec.
 PUBLISHED_VERSION="$(npm view code-auditor-mcp version 2>/dev/null || true)"
 if [ -z "$PUBLISHED_VERSION" ]; then
   warn "npm registry unreachable — skipping pinned-install fallback check"
@@ -367,23 +368,20 @@ else
   # user's real ~/.cache/code-auditor.
   PIN_CACHE="$SCRATCH/pin-cache"
 
-  # (a) Static — resolve_code_audit installs the exact version and emits the
+  # (a) Static — `hook.mjs resolve` (resolveCodeAudit) installs the exact version and emits the
   # absolute bin path. Run from a neutral dir (the hook runs from the user's
   # project, not the packed tarball whose package.json is named code-auditor-mcp).
   PIN_CHECK_DIR="$(mktemp -d -t ca-pin-check-XXXXX)"
-  RESOLVED="$(cd "$PIN_CHECK_DIR" && CLAUDE_PLUGIN_ROOT="$FAKE_PLUGIN" XDG_CACHE_HOME="$PIN_CACHE" PATH="$CLEAN_PATH" bash -c '
-    unset CLAUDE_PROJECT_DIR
-    . "$CLAUDE_PLUGIN_ROOT/scripts/hook-common.sh"
-    resolve_code_audit
-  ' 2>/dev/null || true)"
+  RESOLVED="$(cd "$PIN_CHECK_DIR" && CLAUDE_PLUGIN_ROOT="$FAKE_PLUGIN" XDG_CACHE_HOME="$PIN_CACHE" PATH="$CLEAN_PATH" env -u CLAUDE_PROJECT_DIR \
+    node "$FAKE_PLUGIN/scripts/hook.mjs" resolve 2>/dev/null || true)"
   cd "$SCRATCH"
   rm -rf "$PIN_CHECK_DIR"
 
   EXPECTED_BIN="$PIN_CACHE/code-auditor/cli/$PUBLISHED_VERSION/node_modules/.bin/code-audit"
   if [ "$RESOLVED" = "$EXPECTED_BIN" ]; then
-    pass "resolve_code_audit emits the pinned install's absolute bin path at $PUBLISHED_VERSION"
+    pass "hook.mjs resolve emits the pinned install's absolute bin path at $PUBLISHED_VERSION"
   else
-    fail "resolve_code_audit emitted '$RESOLVED' — expected absolute bin '$EXPECTED_BIN' (an npx or ^range form resolves against a PATH the hook does not control)"
+    fail "hook.mjs resolve emitted '$RESOLVED' — expected absolute bin '$EXPECTED_BIN' (an npx or ^range form resolves against a PATH the hook does not control)"
   fi
 
   # (b) Runtime — the emitted path is a running CLI at the exact version.

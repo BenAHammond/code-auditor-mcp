@@ -11,8 +11,9 @@
  * (or a stale one after a partial build) silently ships a version string that no
  * longer matches package.json, which is the stale-binary defect in a new costume.
  *
- * This gate regenerates `src/version.generated.ts` into a temp tree and fails
- * when the committed file differs from the regenerated output — the same shape
+ * This gate renders `src/version.generated.ts` in memory (the generator's
+ * exported `renderVersionFile()`) and fails when the committed file differs from
+ * that output — the same shape
  * as `verify-hook-log-path.mjs`: it never rewrites the committed file (that would
  * mask a bad edit), it fails with exit 1 and names the stale file, and the fix
  * is a loud `npm run build:version`.
@@ -24,53 +25,16 @@
  * generator's current output; 1 otherwise (stale file named).
  */
 
-import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-
-const ROOT = process.cwd();
-const GENERATOR = join(ROOT, 'scripts', 'write-version.mjs');
-const COMMITTED = 'src/version.generated.ts';
-
-function fail(msg) {
-  console.error(`verify:version-fresh: ${msg}`);
-  process.exit(1);
-}
-
-const tmp = mkdtempSync(join(tmpdir(), 'ca-version-fresh-'));
-// `fail()` calls process.exit, which skips `finally`; the exit hook removes it either way.
-process.on('exit', () => rmSync(tmp, { recursive: true, force: true }));
-try {
-  const regen = spawnSync(process.execPath, [GENERATOR, '--out-dir', tmp], {
-    encoding: 'utf-8',
-  });
-  if (regen.status !== 0) {
-    fail(`generator exited ${regen.status}: ${(regen.stderr || regen.stdout).trim()}`);
-  }
-
-  const committed = readFileSync(join(ROOT, COMMITTED), 'utf8');
-  const regenerated = readFileSync(join(tmp, COMMITTED), 'utf8');
-  if (committed !== regenerated) {
-    fail(
-      `stale generated file — ${COMMITTED} differs from the single source ` +
-        `(scripts/write-version.mjs). Run \`npm run build:version\` and re-run verify:close.`,
-    );
-  }
-
-  console.log(`verify:version-fresh: ${COMMITTED} matches the single source.`);
-} finally {
-  rmSync(tmp, { recursive: true, force: true });
-}
+import { readFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { renderVersionFile, VERSION_FILE } from './write-version.mjs';
 
 // The shipped JSON manifests also carry the version (as published data the
 // plugin's resolution path and the MCP install read). They are stamped by
 // scripts/write-manifest-version.mjs at build time; a hand-bump of package.json
 // without a rebuild leaves them stale — the exact Directive I defect. Assert
 // each one still equals package.json, naming the file on mismatch.
-const pkg = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf-8'));
-const pkgVersion = String(pkg.version || '0.0.0');
-
 const MANIFEST_CHECKS = [
   {
     file: 'plugin/.claude-plugin/plugin.json',
@@ -94,21 +58,60 @@ const MANIFEST_CHECKS = [
   },
 ];
 
-for (const check of MANIFEST_CHECKS) {
-  let declared;
+/**
+ * Check the committed version stamp and the shipped manifests under `root`.
+ * @param {string} root - The app root.
+ * @returns {{ ok: boolean, messages: string[] }} `messages` are stdout lines when
+ *   ok, otherwise the single failure line (stderr).
+ */
+export function verifyVersionFresh(root) {
+  const fail = (msg) => ({ ok: false, messages: [`verify:version-fresh: ${msg}`] });
+  let rendered;
   try {
-    declared = check.get(JSON.parse(readFileSync(join(ROOT, check.file), 'utf-8')));
-  } catch (err) {
-    fail(`cannot read ${check.file}: ${err.message}`);
+    rendered = renderVersionFile(root);
+  } catch (e) {
+    return fail(`generator failed: ${e.message}`);
   }
-  if (declared !== pkgVersion) {
-    fail(
-      `version mismatch — ${check.label} declares ${declared ?? '(missing)'} but ` +
-        `package.json declares ${pkgVersion}. Run \`npm run build\` to re-stamp the shipped manifests.`,
+  let committed = null;
+  try {
+    committed = readFileSync(join(root, VERSION_FILE), 'utf8');
+  } catch {
+    /* missing counts as stale */
+  }
+  if (committed !== rendered.body) {
+    return fail(
+      `stale generated file — ${VERSION_FILE} differs from the single source ` +
+        `(scripts/write-version.mjs). Run \`npm run build:version\` and re-run verify:close.`,
     );
   }
+  const messages = [`verify:version-fresh: ${VERSION_FILE} matches the single source.`];
+
+  const pkgVersion = rendered.version;
+  for (const check of MANIFEST_CHECKS) {
+    let declared;
+    try {
+      declared = check.get(JSON.parse(readFileSync(join(root, check.file), 'utf-8')));
+    } catch (err) {
+      return fail(`cannot read ${check.file}: ${err.message}`);
+    }
+    if (declared !== pkgVersion) {
+      return fail(
+        `version mismatch — ${check.label} declares ${declared ?? '(missing)'} but ` +
+          `package.json declares ${pkgVersion}. Run \`npm run build\` to re-stamp the shipped manifests.`,
+      );
+    }
+  }
+  messages.push(
+    `verify:version-fresh: shipped manifests (plugin.json, server.json, marketplace.json) match package.json ${pkgVersion}.`,
+  );
+  return { ok: true, messages };
 }
 
-console.log(
-  `verify:version-fresh: shipped manifests (plugin.json, server.json, marketplace.json) match package.json ${pkgVersion}.`,
-);
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  const { ok, messages } = verifyVersionFresh(process.cwd());
+  if (!ok) {
+    console.error(messages.join('\n'));
+    process.exit(1);
+  }
+  for (const m of messages) console.log(m);
+}

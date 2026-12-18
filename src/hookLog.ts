@@ -1,9 +1,9 @@
 /**
  * Hook-log reader — the read half of the hook's write-only diagnostic log.
  *
- * The PostToolUse/SessionStart hooks (`plugin/scripts/hook-*.sh`) and the
+ * The PostToolUse/SessionStart hooks (`plugin/scripts/hook.mjs`, via the `hook-*.sh` wrappers) and the
  * bootstrap guard in `plugin/hooks/hooks.json` write status records to the hook
- * log that `hook_log_dir()`/`hook_log_file()` in hook-common.sh compute. Until
+ * log that `hookLogDir()`/`hookLogFile()` in hook.mjs compute. Until
  * this module existed, nothing read that log — a hook that stopped enqueueing
  * (e.g. `CLAUDE_PLUGIN_ROOT` unset) was invisible to the explicit audit, the
  * exact silent-disable the 4.1.0 guard was removed to escape. This module is
@@ -12,13 +12,13 @@
  * vanishing into a write-only log.
  *
  * The path here is deliberately NOT `getFallbackCacheRoot()`: that resolves to
- * `~/Library/Caches/code-auditor` on macOS, while the bash hooks always use the
+ * `~/Library/Caches/code-auditor` on macOS, while the plugin hooks always use the
  * Linux-style `${XDG_CACHE_HOME:-$HOME/.cache}` convention regardless of
  * platform. The writer and reader must agree, so the tail and file name are
  * single-sourced: `HOOK_LOG_DIR_TAIL`/`HOOK_LOG_FILE` are imported from
  * `hookLogPath.generated.ts`, which `scripts/write-hook-log-path.mjs` generates
- * from the same source as `plugin/scripts/hook-log-path.sh` (the file the bash
- * writer sources) — the two languages can never drift.
+ * from the same source as `plugin/scripts/hook-log-path.mjs` (the file the hook
+ * writer imports) — the two halves can never drift.
  *
  * Contract (fail-open): an absent, unreadable, or malformed log yields no
  * notice and never throws — the reader must not change the audit exit code.
@@ -30,8 +30,8 @@ import path from 'node:path';
 import { HOOK_LOG_DIR_TAIL, HOOK_LOG_FILE } from './hookLogPath.generated.js';
 
 /**
- * One record's leading timestamp: `[YYYY-MM-DDTHH:MM:SSZ]`, written by the bash
- * hooks via `date -u +%Y-%m-%dT%H:%M:%SZ`. Equal-width fields make the strings
+ * One record's leading timestamp: `[YYYY-MM-DDTHH:MM:SSZ]`, written by the plugin
+ * hooks (and the hooks.json guard's `date -u +%Y-%m-%dT%H:%M:%SZ`). Equal-width fields make the strings
  * lexicographically comparable, so "newer" is a plain string `>`.
  */
 const RECORD_RE = /^\[(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z)\]\s*(.*)$/;
@@ -40,18 +40,18 @@ const RECORD_RE = /^\[(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z)\]\s*(.*)$/;
  *  unset) — the condition the reader reports. */
 const CONDITION_MARKER = 'HOOK NOT RUNNING';
 /** Every hook script writes this on a completed run — the positive "the hook is
- *  alive and running" signal that resolves a condition. hook-audit.sh and
- *  hook-self-audit.sh write it on exit 0 or 2 (the CLI actually ran); hook-warm.sh
- *  and hook-drift-check.sh write it on every path (they never exit non-zero). */
+ *  alive and running" signal that resolves a condition. The audit and
+ *  self-audit hooks write it on exit 0 or 2 (the CLI actually ran); the warm
+ *  and drift-check hooks write it on every path (they never exit non-zero). */
 const SUCCESS_MARKER = 'HOOK RAN';
 
-/** The hook-log directory, mirroring hook-common.sh's `hook_log_dir()`. */
+/** The hook-log directory, mirroring hook.mjs's `hookLogDir()`. */
 export function resolveHookLogDir(): string {
   const base = process.env.XDG_CACHE_HOME?.trim() || path.join(homedir(), '.cache');
   return path.join(base, HOOK_LOG_DIR_TAIL);
 }
 
-/** The hook-log file path, mirroring hook-common.sh's `hook_log_file()`. */
+/** The hook-log file path, mirroring hook.mjs's `hookLogFile()`. */
 export function resolveHookLogPath(): string {
   return path.join(resolveHookLogDir(), HOOK_LOG_FILE);
 }

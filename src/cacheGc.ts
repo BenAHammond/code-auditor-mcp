@@ -4,7 +4,7 @@
  * Two unbounded growth sources accumulate under the user cache:
  *
  *   1. `cli/<version>/` — pinned-CLI runtime copies. `warmPinnedCli` and the
- *      marketplace hook's last-resort install (`hook-common.sh`) each write a full
+ *      marketplace hook's last-resort install (`plugin/scripts/hook.mjs`) each write a full
  *      `node_modules` for the version they pin, and a version bump leaves the
  *      superseded copies behind forever.
  *

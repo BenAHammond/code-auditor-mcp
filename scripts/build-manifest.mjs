@@ -10,7 +10,7 @@
  * The manifest is generated from the source tree at build time and committed
  * (like `build:version`'s `src/version.generated.ts` and `build:skills`'s
  * stamped SKILL.md), so the npm `files` glob `plugin/...` ships a manifest that
- * records the source-tree checksums. At SessionStart, `hook-drift-check.sh`
+ * records the source-tree checksums. At SessionStart, `hook.mjs drift-check`
  * re-hashes the *installed* files and compares them against this manifest — the
  * check that would have caught the two-way silent drift in board row 7 (the
  * installed hook-audit.sh gaining a scoping block the source lacked, while the
@@ -38,17 +38,18 @@ const manifestPath = path.join(pluginRoot, '.claude-plugin', 'manifest.json');
 
 /**
  * Assert the layout the hooks depend on. Every hook self-locates the plugin root
- * as the grand-parent of its own directory: `plugin_root()` in hook-common.sh
- * resolves `<root>` from `<root>/scripts/hook-common.sh`, and hooks.json launches
- * the sibling scripts in that same `scripts/` dir. That derivation is only correct
- * while `scripts/hook-common.sh` sits exactly one level below the plugin root, so a
+ * as the grand-parent of its own directory: `pluginRoot()` in hook.mjs resolves
+ * `<root>` from `<root>/scripts/hook.mjs`, and hooks.json launches the sibling
+ * wrapper scripts in that same `scripts/` dir. That derivation is only correct
+ * while `scripts/hook.mjs` sits exactly one level below the plugin root, so a
  * reorganization that moves, renames, or nests `scripts/` — or that relocates the
  * hook scripts out of it — must fail the build here rather than silently ship a
  * hook that can no longer find itself.
  */
 function assertLayout(root) {
   const required = [
-    'scripts/hook-common.sh',
+    'scripts/hook.mjs',
+    'scripts/hook-log-path.mjs',
     'scripts/hook-audit.sh',
     'scripts/hook-self-audit.sh',
     'scripts/hook-warm.sh',
@@ -61,7 +62,7 @@ function assertLayout(root) {
       process.stderr.write(
         `build:manifest FAILED: plugin layout invariant broken — expected "${rel}" at ` +
         `"<plugin-root>/${rel}", but it is not a regular file there. The hooks self-locate ` +
-        `the plugin root from <plugin-root>/scripts/hook-common.sh; move or rename scripts/ ` +
+        `the plugin root from <plugin-root>/scripts/hook.mjs; move or rename scripts/ ` +
         `and the derivation breaks.\n`
       );
       process.exit(1);

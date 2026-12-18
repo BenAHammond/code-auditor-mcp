@@ -34,68 +34,80 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-
-const ROOT = process.cwd();
-const DIST_CLI = join(ROOT, 'dist', 'cli.js');
-const TSC = resolve(ROOT, 'node_modules', '.bin', process.platform === 'win32' ? 'tsc.cmd' : 'tsc');
-
-function fail(msg) {
-  console.error(`verify:dist-fresh: ${msg}`);
-  process.exit(1);
-}
+import { fileURLToPath } from 'node:url';
 
 function sha256(buf) {
   return createHash('sha256').update(buf).digest('hex');
 }
 
-if (!existsSync(DIST_CLI)) {
-  fail('dist/cli.js not found — run `npm run build` first.');
+/**
+ * Compile the current source into a scratch dir with the project's `tsc` and
+ * return the fresh `cli.js` bytes.
+ *
+ * The flags MUST mirror `npm run build`'s plain `tsc` (which reads the project
+ * tsconfig: sourceMap/declaration/declarationMap are all on) — overriding them
+ * off here would strip the `//# sourceMappingURL=cli.js.map` trailer the real
+ * build emits, so a *matching* build would still hash differently. The only
+ * override is `--outDir`, which relocates output without changing any bytes.
+ *
+ * @param {string} root - The app root.
+ * @returns {{ ok: true, bytes: Buffer } | { ok: false, message: string }}
+ */
+export function compileFreshCli(root) {
+  const tsc = resolve(root, 'node_modules', '.bin', process.platform === 'win32' ? 'tsc.cmd' : 'tsc');
+  const tmp = mkdtempSync(join(tmpdir(), 'ca-dist-fresh-'));
+  try {
+    const build = spawnSync(tsc, ['--outDir', tmp], { encoding: 'utf-8', cwd: root });
+    if (build.status !== 0) {
+      return {
+        ok: false,
+        message:
+          `the current source does not compile (tsc exited ${build.status}) — ` +
+          `the committed dist cannot be trusted. Run \`npm run build\` and re-run verify:close.\n` +
+          `${(build.stderr || build.stdout || '').trim()}`,
+      };
+    }
+    const freshPath = join(tmp, 'cli.js');
+    if (!existsSync(freshPath)) {
+      return { ok: false, message: 'the scratch compile produced no cli.js — the build layout changed unexpectedly.' };
+    }
+    return { ok: true, bytes: readFileSync(freshPath) };
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
 }
 
-const committed = readFileSync(DIST_CLI);
-
-const tmp = mkdtempSync(join(tmpdir(), 'ca-dist-fresh-'));
-// `fail()` calls process.exit, which skips `finally`; the exit hook removes it either way.
-process.on('exit', () => rmSync(tmp, { recursive: true, force: true }));
-try {
-  // Compile the current source into a scratch dir. Only `cli.js` is compared, so
-  // the declaration/sourcemap artifacts land in the scratch dir and are discarded.
-  // The flags MUST mirror `npm run build`'s plain `tsc` (which reads the project
-  // tsconfig: sourceMap/declaration/declarationMap are all on) — overriding them
-  // off here would strip the `//# sourceMappingURL=cli.js.map` trailer the real
-  // build emits, so a *matching* build would still hash differently. The only
-  // override is `--outDir`, which relocates output without changing any bytes.
-  const build = spawnSync(
-    TSC,
-    ['--outDir', tmp],
-    { encoding: 'utf-8', cwd: ROOT },
-  );
-  if (build.status !== 0) {
-    fail(
-      `the current source does not compile (tsc exited ${build.status}) — ` +
-        `the committed dist cannot be trusted. Run \`npm run build\` and re-run verify:close.\n` +
-        `${(build.stderr || build.stdout || '').trim()}`,
-    );
-  }
-
-  const freshPath = join(tmp, 'cli.js');
-  if (!existsSync(freshPath)) {
-    fail('the scratch compile produced no cli.js — the build layout changed unexpectedly.');
-  }
-  const fresh = readFileSync(freshPath);
-
+/**
+ * Compare `<root>/dist/cli.js` with a fresh compile.
+ * @param {{ root: string, compile?: (root: string) => ReturnType<typeof compileFreshCli> }} opts
+ *   `compile` defaults to the real `tsc` scratch build.
+ * @returns {{ ok: boolean, message: string }}
+ */
+export function verifyDistFresh({ root, compile = compileFreshCli }) {
+  const fail = (msg) => ({ ok: false, message: `verify:dist-fresh: ${msg}` });
+  const distCli = join(root, 'dist', 'cli.js');
+  if (!existsSync(distCli)) return fail('dist/cli.js not found — run `npm run build` first.');
+  const committed = readFileSync(distCli);
+  const fresh = compile(root);
+  if (!fresh.ok) return fail(fresh.message);
   const committedHash = sha256(committed);
-  const freshHash = sha256(fresh);
+  const freshHash = sha256(fresh.bytes);
   if (committedHash !== freshHash) {
-    fail(
+    return fail(
       `dist/cli.js does not match a fresh compile of the current source ` +
         `(dist ${committedHash.slice(0, 12)}… vs fresh ${freshHash.slice(0, 12)}…). ` +
         `The compiled CLI is stale and would validate code that is not what shipped. ` +
         `Run \`npm run build\` and re-run verify:close.`,
     );
   }
+  return { ok: true, message: `verify:dist-fresh: dist/cli.js matches a fresh compile (sha256 ${freshHash.slice(0, 12)}…).` };
+}
 
-  console.log(`verify:dist-fresh: dist/cli.js matches a fresh compile (sha256 ${freshHash.slice(0, 12)}…).`);
-} finally {
-  rmSync(tmp, { recursive: true, force: true });
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  const { ok, message } = verifyDistFresh({ root: process.cwd() });
+  if (!ok) {
+    console.error(message);
+    process.exit(1);
+  }
+  console.log(message);
 }

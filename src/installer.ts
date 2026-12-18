@@ -172,7 +172,7 @@ export async function runInstall(options: InstallOptions): Promise<void> {
  * the kind of apparent hang people disable hooks over. Pre-install it here so the
  * first edit is warm.
  *
- * The dir must match `pin_dir()` in plugin/scripts/hook-common.sh exactly, so the
+ * The dir must match `pinDir()` in plugin/scripts/hook.mjs exactly, so the
  * hook's resolver and this warm target the same location.
  *
  * Non-fatal by design: a failed warm (offline, registry error) leaves the hook to

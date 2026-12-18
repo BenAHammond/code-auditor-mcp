@@ -64,8 +64,7 @@ export const GATES = [
 ];
 
 /** Run one gate via `npm run <name>`, streaming its output, returning its status. */
-function runGate(name) {
-  console.log(`\n═══ ${name} ═══`);
+function runGateViaNpm(name) {
   const res = spawnSync('npm', ['run', name], {
     stdio: 'inherit',
     shell: process.platform === 'win32',
@@ -111,8 +110,8 @@ export function summarizeResults(results) {
  * is *loud* about being a subset — the summary and verdict name the omitted count
  * and never print the release banner, so a subset can never read as a full pass.
  */
-function resolveGates() {
-  const override = process.env.VERIFY_CLOSE_GATES;
+export function resolveGates(env = process.env) {
+  const override = env.VERIFY_CLOSE_GATES;
   if (!override) return { gates: GATES, omitted: 0 };
   const wanted = override
     .split(',')
@@ -126,56 +125,69 @@ function resolveGates() {
   return { gates: wanted, omitted: GATES.length - wanted.length };
 }
 
-async function main() {
-  const { gates, omitted } = resolveGates();
+/**
+ * Run the gates and report. Every effect is injectable so the liveness tests run
+ * this in their own process:
+ *   - `runGate(name)` → exit status (`null` = crash); default `npm run <name>`.
+ *   - `log` / `error` → stdout / stderr lines; default console.
+ *   - `checkRegistry` → the advisory; default the MCP-registry check.
+ * @returns {Promise<0 | 1>} the exit code.
+ */
+export async function runVerifyClose({
+  env = process.env,
+  runGate = runGateViaNpm,
+  log = (line) => console.log(line),
+  error = (line) => console.error(line),
+  checkRegistry = () => checkMcpRegistry(path.join(path.dirname(fileURLToPath(import.meta.url)), '..')),
+} = {}) {
+  const { gates, omitted } = resolveGates(env);
   const subset = omitted > 0;
   const results = [];
   for (const name of gates) {
+    log(`\n═══ ${name} ═══`);
     results.push({ name, status: runGate(name) });
   }
 
   const { failed, crashed, verdict } = summarizeResults(results);
 
-  console.log('\n════════════════════════════════════════════');
+  log('\n════════════════════════════════════════════');
   if (subset) {
-    console.log(
+    log(
       `verify:close — SUBSET run: ${gates.length} of ${GATES.length} gates ` +
         `(${omitted} omitted via VERIFY_CLOSE_GATES) — test seam, not a release check`,
     );
   } else {
-    console.log('verify:close — full run summary (run-all, no skips)');
+    log('verify:close — full run summary (run-all, no skips)');
   }
   for (const r of results) {
     const mark = r.status === null ? 'CRASH' : r.status === 0 ? 'PASS' : 'FAIL';
-    console.log(`  ${mark.padEnd(16)} ${r.name}`);
+    log(`  ${mark.padEnd(16)} ${r.name}`);
   }
-  console.log('════════════════════════════════════════════');
+  log('════════════════════════════════════════════');
 
   // Advisory, never a gate: the registry entry is updated by hand after npm
   // publishes, so being behind here is expected until then and never fails the run.
   if (!subset) {
-    const advisory = await checkMcpRegistry(path.join(path.dirname(fileURLToPath(import.meta.url)), '..'));
-    console.log(`advisory: ${advisory.level === 'warn' ? '⚠ ' : ''}${advisory.message}`);
+    const advisory = await checkRegistry();
+    log(`advisory: ${advisory.level === 'warn' ? '⚠ ' : ''}${advisory.message}`);
   }
 
   if (verdict === 'fail') {
     const omittedNote = subset ? `; ${omitted} of ${GATES.length} gates omitted` : '';
-    console.error(
+    error(
       `verify:close FAILED${subset ? ' (subset)' : ''} — ${failed.length} failed, ${crashed.length} crashed${omittedNote}.`,
     );
-    process.exit(1);
+    return 1;
   }
 
   if (subset) {
-    console.log(
-      `verify:close PASSED (subset) — ${gates.length} of ${GATES.length} gates ran and passed; ${omitted} omitted.`,
-    );
+    log(`verify:close PASSED (subset) — ${gates.length} of ${GATES.length} gates ran and passed; ${omitted} omitted.`);
   } else {
-    console.log('verify:close PASSED — every gate ran and passed.');
+    log('verify:close PASSED — every gate ran and passed.');
   }
-  process.exit(0);
+  return 0;
 }
 
 if (process.argv[1] && import.meta.url.endsWith(process.argv[1].replace(/\\/g, '/'))) {
-  await main();
+  process.exit(await runVerifyClose());
 }

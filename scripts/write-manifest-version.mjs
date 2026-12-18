@@ -8,7 +8,7 @@
  * `plugin_version()`, reads it at runtime, so it cannot be a runtime
  * `package.json` read):
  *
- *   1. plugin/.claude-plugin/plugin.json  — `version` (read by hook-common.sh
+ *   1. plugin/.claude-plugin/plugin.json  — `version` (read by hook.mjs
  *      `plugin_version()`, which `resolve_pinned_bin` installs against).
  *   2. server.json                         — `version` + `packages[0].version`
  *      (the MCP-server manifest; the package a clean install resolves).

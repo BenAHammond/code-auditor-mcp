@@ -15,7 +15,7 @@ const traceEnabled =
   process.env.CODE_AUDITOR_TRACE === 'true';
 
 /**
- * Hook mode — set by `hook-audit.sh` before it invokes the CLI. A PostToolUse
+ * Hook mode — set by the audit hook (`plugin/scripts/hook.mjs`) before it invokes the CLI. A PostToolUse
  * hook's stderr is surfaced by the host as a blocking error, so a *successful*
  * audit must never write to stderr. In hook mode, `info`/`debug` lines are
  * written to the log file only (`CODE_AUDITOR_LOG_FILE`); `warn` — a real

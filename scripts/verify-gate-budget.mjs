@@ -27,40 +27,25 @@
  *   npm run build && npm run verify:gate-budget
  *
  * Exit code: 0 iff the reported work is under budget; 1 otherwise.
+ *
+ * `parseGateOutput()` / `evaluateGateBudget()` are exported so the liveness test
+ * can drive the decision from a CLI run in its own process.
  */
 
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
-const CLI = resolve(process.cwd(), 'dist/cli.js');
-const REPRESENTATIVE_FILE = 'src/analyzers/universal/UniversalSOLIDAnalyzer.ts';
+/** The representative gating file the budget is measured on. */
+export const REPRESENTATIVE_FILE = 'src/analyzers/universal/UniversalSOLIDAnalyzer.ts';
 
-if (!existsSync(CLI)) {
-  console.error('verify:gate-budget: dist/cli.js not found — run `npm run build` first.');
-  process.exit(1);
-}
-
-function runGate() {
-  // The `changed` command runs the real audit path, whose K10 cache GC would reap
-  // superseded pinned-CLI copies and abandoned project indexes from the fallback
-  // OS cache. Point XDG_CACHE_HOME at a throwaway dir so this gate never touches
-  // the operator's real cache.
-  const cacheDir = mkdtempSync(join(tmpdir(), 'ca-gate-budget-cache-'));
-  const result = spawnSync(
-    'node',
-    [CLI, 'changed', REPRESENTATIVE_FILE, '--json'],
-    {
-      encoding: 'utf-8',
-      env: { ...process.env, CODE_AUDITOR_RULE_TIMING: '1', XDG_CACHE_HOME: cacheDir },
-    },
-  );
-  rmSync(cacheDir, { recursive: true, force: true });
-  if (result.error) {
-    return { work: null, budget: null, stderr: '', error: result.error.message };
-  }
-  const stderr = result.stderr ?? '';
+/**
+ * Parse the CLI's stderr for the work/budget line and the advisory timings.
+ * @param {string} stderr
+ */
+export function parseGateOutput(stderr) {
   const workMatch = stderr.match(/gate work:\s*(\d+)\s+receiver resolutions\s*\(budget\s*(\d+)\)/);
   const wallMatch = stderr.match(/gate wall-clock:\s*([\d.]+)\s*ms/);
   const cpuMatch = stderr.match(/gate cpu-time:\s*([\d.]+)\s*ms/);
@@ -74,36 +59,68 @@ function runGate() {
   };
 }
 
-const run = runGate();
-if (run.error) {
-  console.error(`verify:gate-budget: failed to launch CLI: ${run.error}`);
-  process.exit(1);
-}
-if (run.work === null || run.budget === null) {
-  console.error('verify:gate-budget: could not parse "gate work: … (budget N)" from CLI output.');
-  console.error('--- captured stderr ---');
-  console.error(run.stderr);
-  process.exit(1);
-}
-
-console.log(
-  `gate work: ${run.work} receiver resolutions (budget ${run.budget})` +
-    (run.wallMs !== null ? `, wall-clock: ${run.wallMs.toFixed(1)} ms` : '') +
-    (run.cpuMs !== null ? `, cpu-time: ${run.cpuMs.toFixed(1)} ms` : ''),
-);
-
-if (!Number.isInteger(run.work) || !Number.isInteger(run.budget)) {
-  console.error('verify:gate-budget: unparseable gate work count or budget.');
-  process.exit(1);
-}
-
-if (run.work >= run.budget) {
-  console.error(
-    `FAIL: gate work ${run.work} receiver resolutions is at or over budget ${run.budget}. ` +
-      'Do not quietly widen the budget — see src/config/defaults.ts.',
+/**
+ * Decide the gate from a parsed run.
+ * @param {ReturnType<typeof parseGateOutput> | { error: string }} run
+ * @returns {{ code: 0 | 1, stdout: string[], stderr: string[] }}
+ */
+export function evaluateGateBudget(run) {
+  const stdout = [];
+  const stderr = [];
+  if (run.error) {
+    stderr.push(`verify:gate-budget: failed to launch CLI: ${run.error}`);
+    return { code: 1, stdout, stderr };
+  }
+  if (run.work === null || run.budget === null) {
+    stderr.push('verify:gate-budget: could not parse "gate work: … (budget N)" from CLI output.');
+    stderr.push('--- captured stderr ---');
+    stderr.push(run.stderr);
+    return { code: 1, stdout, stderr };
+  }
+  stdout.push(
+    `gate work: ${run.work} receiver resolutions (budget ${run.budget})` +
+      (run.wallMs !== null ? `, wall-clock: ${run.wallMs.toFixed(1)} ms` : '') +
+      (run.cpuMs !== null ? `, cpu-time: ${run.cpuMs.toFixed(1)} ms` : ''),
   );
-  process.exit(1);
+  if (!Number.isInteger(run.work) || !Number.isInteger(run.budget)) {
+    stderr.push('verify:gate-budget: unparseable gate work count or budget.');
+    return { code: 1, stdout, stderr };
+  }
+  if (run.work >= run.budget) {
+    stderr.push(
+      `FAIL: gate work ${run.work} receiver resolutions is at or over budget ${run.budget}. ` +
+        'Do not quietly widen the budget — see src/config/defaults.ts.',
+    );
+    return { code: 1, stdout, stderr };
+  }
+  stdout.push(`PASS: gate work ${run.work} receiver resolutions is under budget ${run.budget}.`);
+  return { code: 0, stdout, stderr };
 }
 
-console.log(`PASS: gate work ${run.work} receiver resolutions is under budget ${run.budget}.`);
-process.exit(0);
+/** Run the compiled CLI's `changed` on the representative file. */
+function runGate(cli) {
+  // The `changed` command runs the real audit path, whose K10 cache GC would reap
+  // superseded pinned-CLI copies and abandoned project indexes from the fallback
+  // OS cache. Point XDG_CACHE_HOME at a throwaway dir so this gate never touches
+  // the operator's real cache.
+  const cacheDir = mkdtempSync(join(tmpdir(), 'ca-gate-budget-cache-'));
+  const result = spawnSync('node', [cli, 'changed', REPRESENTATIVE_FILE, '--json'], {
+    encoding: 'utf-8',
+    env: { ...process.env, CODE_AUDITOR_RULE_TIMING: '1', XDG_CACHE_HOME: cacheDir },
+  });
+  rmSync(cacheDir, { recursive: true, force: true });
+  if (result.error) return { error: result.error.message };
+  return parseGateOutput(result.stderr ?? '');
+}
+
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  const CLI = resolve(process.cwd(), 'dist/cli.js');
+  if (!existsSync(CLI)) {
+    console.error('verify:gate-budget: dist/cli.js not found — run `npm run build` first.');
+    process.exit(1);
+  }
+  const { code, stdout, stderr } = evaluateGateBudget(runGate(CLI));
+  for (const line of stdout) console.log(line);
+  for (const line of stderr) console.error(line);
+  process.exit(code);
+}

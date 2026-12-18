@@ -9,24 +9,48 @@
 
 import { statfsSync } from 'node:fs';
 import os from 'node:os';
-
-const MIN_FREE_BYTES = Number(
-  process.env.VERIFY_MIN_FREE_BYTES ?? 1 * 1024 * 1024 * 1024, // 1 GiB
-);
+import { resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 const gib = (n) => `${(n / 1024 ** 3).toFixed(2)} GiB`;
 
-// statfsSync on the temp root; bavail is free blocks available to an
-// unprivileged user (what npm/test actually get).
-const stat = statfsSync(os.tmpdir());
-const freeBytes = stat.bavail * stat.bsize;
-
-if (freeBytes < MIN_FREE_BYTES) {
-  console.error(
-    `insufficient disk: ${gib(freeBytes)} free, need at least ${gib(MIN_FREE_BYTES)}. ` +
-      'verify:close aborted before running — free up space (e.g. pruned ~/.fcc/logs) and retry.',
-  );
-  process.exit(1);
+/**
+ * The threshold, from `VERIFY_MIN_FREE_BYTES` (default 1 GiB).
+ * @param {Record<string, string | undefined>} env
+ * @returns {number}
+ */
+export function minFreeBytesFrom(env) {
+  return Number(env.VERIFY_MIN_FREE_BYTES ?? 1 * 1024 * 1024 * 1024);
 }
 
-console.log(`disk ok: ${gib(freeBytes)} free (need ≥ ${gib(MIN_FREE_BYTES)})`);
+/**
+ * Decide the gate from a free-space reading.
+ * @param {{ freeBytes: number, minFreeBytes: number }} reading
+ * @returns {{ ok: boolean, message: string }}
+ */
+export function checkDiskSpace({ freeBytes, minFreeBytes }) {
+  if (freeBytes < minFreeBytes) {
+    return {
+      ok: false,
+      message:
+        `insufficient disk: ${gib(freeBytes)} free, need at least ${gib(minFreeBytes)}. ` +
+        'verify:close aborted before running — free up space (e.g. pruned ~/.fcc/logs) and retry.',
+    };
+  }
+  return { ok: true, message: `disk ok: ${gib(freeBytes)} free (need ≥ ${gib(minFreeBytes)})` };
+}
+
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  // statfsSync on the temp root; bavail is free blocks available to an
+  // unprivileged user (what npm/test actually get).
+  const stat = statfsSync(os.tmpdir());
+  const { ok, message } = checkDiskSpace({
+    freeBytes: stat.bavail * stat.bsize,
+    minFreeBytes: minFreeBytesFrom(process.env),
+  });
+  if (!ok) {
+    console.error(message);
+    process.exit(1);
+  }
+  console.log(message);
+}

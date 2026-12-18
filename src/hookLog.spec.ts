@@ -22,7 +22,6 @@
  */
 
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
-import { execFileSync } from 'node:child_process';
 import {
   readdirSync,
   mkdirSync,
@@ -37,13 +36,15 @@ import {
 import { dirname, join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
 import { resolveHookLogPath, readHookNotice } from './hookLog.js';
+import { createHook } from '../plugin/scripts/hook.mjs';
+import { fakeHookDeps } from '../test/hermetic/hook.js';
 
-/** A fixed-format record, matching the bash writer's `date -u +%Y-%m-%dT%H:%M:%SZ`. */
+/** A fixed-format record, matching the hook writer's `[YYYY-MM-DDTHH:MM:SSZ]` stamp. */
 function record(ts: string, message: string): string {
   return `[${ts}] ${message}`;
 }
 
-// The real markers must match hook-common.sh / hooks.json exactly.
+// The real markers must match hook.mjs / hooks.json exactly.
 const NOT_RUNNING =
   '[code-auditor] HOOK NOT RUNNING: CLAUDE_PLUGIN_ROOT is unset — could not locate the plugin; the audit is not running.';
 const RAN = '[code-auditor] HOOK RAN';
@@ -161,30 +162,43 @@ describe('single shared reader + residue', () => {
 
 describe('end-to-end channel + single source', () => {
   const pluginScripts = resolve(__dirname, '..', 'plugin', 'scripts');
-  const hookCommon = join(pluginScripts, 'hook-common.sh');
+  const hookModule = join(pluginScripts, 'hook.mjs');
 
-  /** Run the REAL writer — hook-common.sh's hook_log — in a sandboxed
-   *  XDG_CACHE_HOME with CLAUDE_PLUGIN_ROOT unset, the exact broken state the
-   *  condition describes. No path passes in either direction: the writer
-   *  computes its own, and the reader must independently resolve the same file. */
+  /** Run the REAL writer — hook.mjs's hookLog — with the test's XDG_CACHE_HOME and
+   *  CLAUDE_PLUGIN_ROOT unset, the exact broken state the condition describes. No
+   *  path passes in either direction: the writer computes its own, and the reader
+   *  must independently resolve the same file. */
   function runRealWriter(message: string): void {
-    const env: Record<string, string | undefined> = { ...process.env };
-    delete env.CLAUDE_PLUGIN_ROOT;
-    execFileSync('bash', ['-c', `set -euo pipefail; . "${hookCommon}"; hook_log "$HOOK_LOG_MSG"`], {
-      env: { ...env, HOOK_LOG_MSG: message },
-      stdio: 'pipe',
-    });
+    const { deps } = fakeHookDeps({ env: { XDG_CACHE_HOME: process.env.XDG_CACHE_HOME } });
+    createHook(deps).hookLog(message);
   }
 
   it('the reader resolves the exact file the real writer created and reads its condition', () => {
     runRealWriter(NOT_RUNNING);
     // No fixture log and no path handed to the reader: resolveHookLogPath() must
-    // land on the file hook_log just wrote, and readHookNotice() must surface the
+    // land on the file hookLog just wrote, and readHookNotice() must surface the
     // condition that went into it.
     const p = resolveHookLogPath();
     expect(existsSync(p)).toBe(true);
     expect(readFileSync(p, 'utf8')).toContain(NOT_RUNNING);
     expect(readHookNotice()?.condition).toBe(NOT_RUNNING);
+  });
+
+  it('the writer stamps the record format the reader parses (a later HOOK RAN resolves it)', () => {
+    const { deps } = fakeHookDeps({ env: { XDG_CACHE_HOME: process.env.XDG_CACHE_HOME }, now: new Date('2026-10-11T10:00:00.123Z') });
+    createHook(deps).hookLog(NOT_RUNNING);
+    expect(readFileSync(resolveHookLogPath(), 'utf8')).toBe(`${record('2026-10-11T10:00:00Z', NOT_RUNNING)}\n`);
+    const later = fakeHookDeps({ env: { XDG_CACHE_HOME: process.env.XDG_CACHE_HOME }, now: new Date('2026-10-11T10:00:01Z') });
+    createHook(later.deps).hookLog(RAN);
+    expect(readHookNotice()).toBeNull();
+  });
+
+  it('the writer falls back to $HOME/.cache when XDG_CACHE_HOME is unset or empty', () => {
+    const home = mkdtempSync(join(tmpdir(), 'hooklog-home-'));
+    for (const xdg of [undefined, '']) {
+      const { deps } = fakeHookDeps({ env: { XDG_CACHE_HOME: xdg, HOME: home } });
+      expect(createHook(deps).hookLogFile()).toBe(join(home, '.cache', 'code-auditor', 'logs', 'hook.log'));
+    }
   });
 
   it('the reader derives the tail from one generated source, not its own literal', () => {
@@ -193,9 +207,11 @@ describe('end-to-end channel + single source', () => {
     expect(readFileSync(resolve(__dirname, 'hookLog.ts'), 'utf8')).not.toContain('code-auditor/logs');
   });
 
-  it('the bash writer sources the same generated tail, not its own literal', () => {
-    // RED before the fix: hook-common.sh hardcodes `code-auditor/logs` itself.
-    expect(readFileSync(join(pluginScripts, 'hook-log-path.sh'), 'utf8')).toContain('code-auditor/logs');
-    expect(readFileSync(hookCommon, 'utf8')).not.toContain('code-auditor/logs');
+  it('the hook writer imports the same generated tail, not its own literal', () => {
+    // RED before the fix: the writer hardcoded `code-auditor/logs` itself.
+    expect(readFileSync(join(pluginScripts, 'hook-log-path.mjs'), 'utf8')).toContain('code-auditor/logs');
+    const writer = readFileSync(hookModule, 'utf8');
+    expect(writer).not.toContain('code-auditor/logs');
+    expect(writer).toContain("from './hook-log-path.mjs'");
   });
 });

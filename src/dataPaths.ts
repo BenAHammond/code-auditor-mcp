@@ -124,7 +124,7 @@ export function getFallbackCacheRoot(): string {
 /**
  * Parent directory of the pinned-CLI runtime copies (`cli/<version>/`).
  *
- * Deliberately NOT `getFallbackCacheRoot()`: the marketplace hook (`hook-common.sh`)
+ * Deliberately NOT `getFallbackCacheRoot()`: the marketplace hook (`plugin/scripts/hook.mjs`)
  * computes this path as `${XDG_CACHE_HOME:-$HOME/.cache}/code-auditor/cli`, so the
  * warm target in `installer.ts` and the hook's last-resort install must agree on
  * the *same* root or they would write to two different caches. Kept as the single
