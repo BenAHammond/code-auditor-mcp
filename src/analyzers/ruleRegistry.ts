@@ -821,6 +821,21 @@ export const RULE_REGISTRY: Record<string, Readonly<RuleRegistryEntry>> = {
       ],
     },
   },
+  'always-true-check': {
+    input: ['files'],
+    resolvable: false,
+    message: 'Always-true check: an equality or validation function (equals, Equal, asymmetricMatch, verify, validate, check, isValid) whose whole body is `return true`, so every comparison or validation it backs passes.',
+    docs: 'always-true-check',
+    thresholds: [],
+    samples: {
+      valid: [
+        { code: 'export class Money {\n  constructor(private cents: number) {}\n  equals(other: Money): boolean {\n    return this.cents === other.cents;\n  }\n}', nearMiss: true },
+      ],
+      invalid: [
+        { code: 'export class Money {\n  constructor(private cents: number) {}\n  equals(other: Money): boolean {\n    return true;\n  }\n}' },
+      ],
+    },
+  },
   'weakened-config': {
     input: ['files'],
     resolvable: false,

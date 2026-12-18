@@ -40,6 +40,13 @@ Batched on `feat/language-parity`; the version is chosen when the batch is relea
   `abstract class` is a hook and is not reported. `empty-catch` (high, gating) reports a catch clause
   with no statement and no comment (ESLint `no-empty`); a comment in the block is its reason.
 
+- **An equality or validation function whose whole body is `return true` is reported
+  (`always-true-check`, high, edit-scoped).** Example: `equals(other) { return true }`, or Go
+  `func (o Order) Validate() bool { return true }`. Such a body makes every comparison or check pass:
+  go-cmp trusts a type's `Equal`, and Jest's `equals()` trusts `asymmetricMatch`. The covered names
+  are equals, Equal, asymmetricMatch, verify, validate, check and isValid. Not reported: test files
+  (test doubles) and abstract methods.
+
 - **An edit that weakens a checker's own configuration is reported (`weakened-config`, high,
   edit-scoped).** Examples: `"strict": true` → `false` in tsconfig, `"no-unused-vars": "off"` in an
   ESLint or Biome config, a source path added to `ignores`/`exclude`, a linter added to the golangci

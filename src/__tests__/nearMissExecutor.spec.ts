@@ -261,6 +261,7 @@ const RUNNERS: Record<string, Runner> = {
   'test-environment-branch': runShortcuts,
   'unreachable-code': runShortcuts,
   'constant-condition': runShortcuts,
+  'always-true-check': runShortcuts,
   'dropped-error': runShortcuts,
   // security (Spec 61 R6)
   'command-injection-risk': runSecurity,

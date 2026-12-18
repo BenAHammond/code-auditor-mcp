@@ -12,11 +12,18 @@
  * - An empty catch: ESLint `no-empty` (`allowEmptyCatch: false`, its default),
  *   limited to catch clauses. A comment in the block is its stated reason, so
  *   a block holding only a comment is not empty.
+ * - An always-true check: a function or method named equals / Equal /
+ *   asymmetricMatch / verify / validate / check / isValid (either first-letter
+ *   case, so Go's exported `Validate` counts) whose whole body is `return true`.
+ *   go-cmp trusts a type's `Equal` method and Jest's `equals()` trusts
+ *   `asymmetricMatch`, so such a body makes every comparison or validation
+ *   pass. No linter names it: SonarJS S3516 skips single-return functions.
+ *   Anchored on the `return`, so an edit that only empties the body is judged.
  */
 import type { ASTNode } from '../languages/types.js';
 
 /** What kind of placeholder a construct is. */
-export type StubKind = 'stub-body' | 'empty-catch';
+export type StubKind = 'stub-body' | 'empty-catch' | 'always-true';
 
 /** One placeholder in a file. */
 export interface StubBody {
@@ -31,6 +38,10 @@ const STUB_MESSAGE = /not[\s_-]*implemented|unimplemented|^\W*todo\b/i;
 const TS_FUNCTIONS = new Set(['function_declaration', 'method_definition', 'function_expression', 'arrow_function', 'generator_function_declaration']);
 const GO_FUNCTIONS = new Set(['function_declaration', 'method_declaration', 'func_literal']);
 const BRACES = new Set(['{', '}']);
+const CHECK_NAMES = new Set(['equals', 'equal', 'asymmetricMatch', 'verify', 'validate', 'check', 'isValid']);
+
+/** Whether a function name is a check's: `Validate` and `validate` alike. */
+const isCheckName = (name: string): boolean => CHECK_NAMES.has(name.charAt(0).toLowerCase() + name.slice(1));
 
 /**
  * Every placeholder in one parsed file.
@@ -92,6 +103,14 @@ export function findStubBodies(root: ASTNode, source: string, language: string):
       const inAbstractClass = parents.some((p) => p.type === 'abstract_class_declaration');
       if (statement && isStubStatement(statement) && !(node.type === 'method_definition' && inAbstractClass)) {
         out.push({ line: node.location.start.line, column: node.location.start.column + 1, kind: 'stub-body', construct: nameOf(node, parents[parents.length - 1]) });
+      }
+      const name = nameOf(node, parents[parents.length - 1]);
+      if (statement?.type === 'return_statement' && isCheckName(name) && !(node.type === 'method_definition' && inAbstractClass)) {
+        const value = named(statement).filter((c) => c.type !== 'return');
+        const only = value.length === 1 && value[0].type === 'expression_list' ? named(value[0]) : value;
+        if (only.length === 1 && text(only[0]) === 'true') {
+          out.push({ line: statement.location.start.line, column: statement.location.start.column + 1, kind: 'always-true', construct: name });
+        }
       }
     } else if (!go && node.type === 'catch_clause') {
       const block = node.children?.find((c) => c.type === 'statement_block');

@@ -98,3 +98,41 @@ describe('stub bodies — Go', () => {
     expect(findings.map((f) => `${f.file}:${f.line}`)).toEqual(['svc.go:3']);
   });
 });
+
+describe('always-true check', () => {
+  it('reports an equals or Go Validate whose whole body is return true, on the return line', async () => {
+    expect(await stubs('money.ts', [
+      'export class Money {',
+      '  constructor(private cents: number) {}',
+      '  equals(other: Money): boolean {',
+      '    return true;',
+      '  }',
+      '}',
+      'export const isValid = (s: string): boolean => { return true };',
+    ].join('\n'))).toEqual(['4:always-true:equals', '7:always-true:isValid']);
+    expect(await stubs('order.go', 'package order\n\ntype Order struct{}\n\nfunc (o Order) Validate() bool {\n\treturn true\n}\n'))
+      .toEqual(['6:always-true:Validate']);
+  });
+
+  it('does not report a real comparison, another name, false, or an abstract hook', async () => {
+    expect(await stubs('money.ts', [
+      'export class Money {',
+      '  constructor(private cents: number) {}',
+      '  equals(other: Money): boolean { return this.cents === other.cents; }',
+      '  isEnabled(): boolean { return true; }',
+      '  verify(): boolean { return false; }',
+      '}',
+      'export abstract class Rule { check(): boolean { return true; } }',
+    ].join('\n'))).toEqual([]);
+  });
+
+  it('the rule reports a Go Validate as an always-true-check finding', async () => {
+    const file = 'order.go';
+    const source = 'package order\n\ntype Order struct{}\n\nfunc (o Order) Validate() bool {\n\treturn true\n}\n';
+    const adapter = adapterFor(file);
+    const ast = await adapter.parse(file, source);
+    const findings = detectStubBodies(findStubBodies(ast.root, source, adapter.name).map((s) => ({ ...s, file })));
+    expect(findings.map((f) => f.ruleId)).toEqual(['always-true-check']);
+    expect(findings.map((f) => `${f.file}:${f.line}`)).toEqual(['order.go:6']);
+  });
+});

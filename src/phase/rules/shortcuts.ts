@@ -108,6 +108,9 @@ export function detectStubBodies(facts: readonly StubBodyFact[]): Finding[] {
     if (f.kind === 'stub-body') {
       return { ruleId: 'stub-body', severity: 'high', message: `Stub body: \`${f.construct.slice(f.kind.length + 1)}\` only throws "not implemented"; a caller reaches a placeholder at run time.`, ...at };
     }
+    if (f.kind === 'always-true') {
+      return { ruleId: 'always-true-check', severity: 'high', message: `Always-true check: \`${f.construct.slice(f.kind.length + 1)}\` returns true for every input, so every comparison or validation it backs passes.`, ...at };
+    }
     return { ruleId: 'empty-catch', severity: 'high', message: 'Empty catch: the exception is dropped with no statement and no comment saying why.', ...at };
   });
 }
@@ -679,6 +682,27 @@ const weakenedConfig: RuleDefinition<ShortcutNeeds> = {
   },
 };
 
+const ALWAYS_TRUE_META = RULE_REGISTRY['always-true-check'];
+
+/** always-true-check — edit-scoped: judges the `return true` an edit adds, outside test files (where a test double may answer true). */
+const alwaysTrueCheck: RuleDefinition<ShortcutNeeds> = {
+  id: 'always-true-check',
+  judgesEdits: true,
+  analyzer: 'shortcuts',
+  needs: SHORTCUT_NEEDS,
+  severity: 'high',
+  message: ALWAYS_TRUE_META.message,
+  docs: ALWAYS_TRUE_META.docs,
+  thresholds: ALWAYS_TRUE_META.thresholds,
+  samples: ALWAYS_TRUE_META.samples,
+  analyze(ctx): Finding[] {
+    const root = ctx.projectRoot ?? process.cwd();
+    const isTest = compileGlobList(ctx.testGlobs ?? [], root);
+    return detectStubBodies(ctx.facts['stub-bodies'])
+      .filter((f) => f.ruleId === 'always-true-check' && !isTest(path.resolve(root, f.file)));
+  },
+};
+
 /** The shortcut rules, in registry order. */
 export const shortcutRules: readonly (RuleDefinition<ShortcutNeeds> | RuleDefinition<typeof PACKAGE_NEEDS> | RuleDefinition<typeof TAMPERING_NEEDS> | RuleDefinition<typeof DEPRECATED_NEEDS> | RuleDefinition<typeof DROPPED_NEEDS> | RuleDefinition<typeof SPECIAL_NEEDS>)[] = [
   silencedCheck,
@@ -697,6 +721,7 @@ export const shortcutRules: readonly (RuleDefinition<ShortcutNeeds> | RuleDefini
   droppedError,
   fixtureSpecialCase,
   weakenedConfig,
+  alwaysTrueCheck,
   {
     id: 'test-environment-branch',
     analyzer: 'shortcuts',
