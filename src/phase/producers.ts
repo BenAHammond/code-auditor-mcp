@@ -114,6 +114,7 @@ import { extractReactComponents } from './reactComponents.js';
 import { extractFileHeader } from './fileHeader.js';
 import { findSilencedChecks } from './silencedChecks.js';
 import { findTypeEscapes } from './typeEscapes.js';
+import { findLeftovers } from './leftovers.js';
 import { extractCodeBlocks } from './codeBlocks.js';
 import { extractBatchFunctions } from './batchFunctions.js';
 import { extractJsonDocument } from './jsonDocument.js';
@@ -273,6 +274,10 @@ const typeEscapesProcess = (file: ParsedFile): FactFragment<'type-escapes'> => {
   const f = file as AstFile;
   return findTypeEscapes(f.ast.root, f.source, f.adapter.name).map((e) => ({ file: f.file, ...e }));
 };
+const leftoversProcess = (file: ParsedFile): FactFragment<'leftovers'> => {
+  const f = file as AstFile;
+  return findLeftovers(f.ast.root, f.source, f.adapter.name).map((l) => ({ file: f.file, ...l }));
+};
 const codeBlockProcess = (file: ParsedFile): FactFragment<'code-block'> => extractCodeBlocks(file as AstFile);
 const luaCodeBlockProcess = (file: ParsedFile): FactFragment<'code-block'> => extractLuaCodeFacts(file as AstFile);
 const jsonDocumentProcess = (file: ParsedFile): FactFragment<'json-document'> => extractJsonDocument(file);
@@ -327,6 +332,9 @@ const SILENCED_CHECKS = noOracle(
 );
 const TYPE_ESCAPES = noOracle(
   'emits the subset of a file\'s casts, `any` types, non-null assertions and Go type assertions that escape the type checker; most of each kind are checked, so no node count bounds the emitted count from below',
+);
+const LEFTOVERS = noOracle(
+  'emits the subset of a file\'s comments and calls that are work markers or debug output; most comments and calls are neither, so no node count bounds the emitted count from below',
 );
 const WITHIN_FILE_PROVENANCE = noOracle(
   'projects several distinct node families (imports, six function-node types, three class-node types, four propagation-rule node shapes) into six heterogeneous lists, and one named function node contributes to three of them at once (wrapper, returning, local-function) — so no cheap node-type count upper-bounds the total unit count without a weighted per-family multiplier, and any unweighted count either under-bounds (a dead oracle) or counts a different unit (total nodes) than the R1 "same unit" rule allows; the fact is an intermediate projection whose completeness is pinned byte-for-byte by the corpus-level parity assertion against resolveCorpusReceivers, which is the stronger guard',
@@ -523,6 +531,12 @@ export const PRODUCERS = {
     tsx: fileProducer('type-escapes', 'tsx', typeEscapesProcess, TYPE_ESCAPES),
     javascript: fileProducer('type-escapes', 'javascript', typeEscapesProcess, TYPE_ESCAPES),
     go: fileProducer('type-escapes', 'go', typeEscapesProcess, TYPE_ESCAPES),
+  },
+  leftovers: {
+    typescript: fileProducer('leftovers', 'typescript', leftoversProcess, LEFTOVERS),
+    tsx: fileProducer('leftovers', 'tsx', leftoversProcess, LEFTOVERS),
+    javascript: fileProducer('leftovers', 'javascript', leftoversProcess, LEFTOVERS),
+    go: fileProducer('leftovers', 'go', leftoversProcess, LEFTOVERS),
   },
   'code-block': {
     typescript: fileProducer('code-block', 'typescript', codeBlockProcess, countOracle(countCodeBlocks)),
@@ -1290,6 +1304,7 @@ export const FACT_KINDS = {
   'file-header': true,
   'silenced-checks': true,
   'type-escapes': true,
+  leftovers: true,
   'code-block': true,
   'json-document': true,
   'schema-validations': true,

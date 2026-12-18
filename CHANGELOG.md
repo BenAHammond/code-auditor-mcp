@@ -26,6 +26,14 @@ Batched on `feat/language-parity`; the version is chosen when the batch is relea
   Definitions follow typescript-eslint `no-explicit-any` / `no-non-null-assertion` and golangci
   `forcetypeassert`.
 
+- **Temporary code is named in the edit that adds it.** Three edit-scoped rules (high, gating; only
+  lines an edit adds are judged): `work-marker` for a comment opening with TODO, FIXME, XXX, HACK or
+  BUG (ESLint `no-warning-comments`, golangci `godox`); `debugger-statement` for `debugger` (ESLint
+  `no-debugger`); `debug-print` for `console.log`/`info`/`debug`/`trace`/`dir`/`table` and Go
+  `fmt.Print*`/`print`/`println` (ESLint `no-console` allowing warn/error, golangci `forbidigo`).
+  Prints in a file that opens with `#!` or in a Go `package main` are a program's output and are not
+  reported.
+
 - **Duplication rules compare code across files.** `dry/duplicate` and `dry/structural-similarity`
   now report a copy whose original is in another file of the project (a helper copied into a
   sibling module, a component shared by two apps, a script copied into a second directory), in

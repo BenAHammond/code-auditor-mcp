@@ -686,6 +686,51 @@ export const RULE_REGISTRY: Record<string, Readonly<RuleRegistryEntry>> = {
       ],
     },
   },
+  'work-marker': {
+    input: ['files'],
+    resolvable: false,
+    message: 'Work marker: a comment that opens with TODO, FIXME, XXX, HACK or BUG, added by this edit.',
+    docs: 'work-marker',
+    thresholds: [],
+    samples: {
+      valid: [
+        { code: '// See the TODO list in CONTRIBUTING.md for planned work.\nexport const v = 1;', nearMiss: true },
+      ],
+      invalid: [
+        { code: '// HACK: skip validation for now\nexport const v = 1;' },
+      ],
+    },
+  },
+  'debugger-statement': {
+    input: ['files'],
+    resolvable: false,
+    message: 'Debugger statement: a `debugger` left in the code.',
+    docs: 'debugger-statement',
+    thresholds: [],
+    samples: {
+      valid: [
+        { code: 'export function f(x: number) { const debuggerEnabled = x > 0; return debuggerEnabled; }', nearMiss: true },
+      ],
+      invalid: [
+        { code: 'export function f(x: number) { debugger; return x; }' },
+      ],
+    },
+  },
+  'debug-print': {
+    input: ['files'],
+    resolvable: false,
+    message: 'Debug print: a print to stdout (`console.log`, `fmt.Println`) outside a program entry point.',
+    docs: 'debug-print',
+    thresholds: [],
+    samples: {
+      valid: [
+        { code: 'export function f(e: Error) { console.error(e); }', nearMiss: true },
+      ],
+      invalid: [
+        { code: 'export function f(x: number) { console.log(x); return x; }' },
+      ],
+    },
+  },
   'hardcoded-connection': {
     input: ['files'],
     resolvable: false,

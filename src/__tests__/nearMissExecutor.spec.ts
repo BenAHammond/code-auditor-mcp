@@ -253,6 +253,9 @@ const RUNNERS: Record<string, Runner> = {
   // shortcuts
   'silenced-check': runShortcuts,
   'type-escape': runShortcuts,
+  'work-marker': runShortcuts,
+  'debugger-statement': runShortcuts,
+  'debug-print': runShortcuts,
   // security (Spec 61 R6)
   'command-injection-risk': runSecurity,
   'dynamic-require-of-project-path': runSecurity,

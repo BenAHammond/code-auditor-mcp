@@ -1,0 +1,80 @@
+/**
+ * Temporary code an edit leaves behind: a work marker, a `debugger`, a debug
+ * print. Each is read as the authority that defines it reads it:
+ *
+ * - ESLint `no-warning-comments` (terms at the `start` of a comment,
+ *   case-insensitive) and golangci `godox`: a comment that opens with TODO,
+ *   FIXME, XXX or HACK, or with an upper-case BUG.
+ * - ESLint `no-debugger`: a `debugger` statement.
+ * - ESLint `no-console` with `allow: ["warn", "error"]`, and golangci
+ *   `forbidigo`'s default `^(fmt\.Print(|f|ln)|print|println)$`: a print to
+ *   stdout. A program whose stdout is its output prints on purpose, so a file
+ *   that opens with a `#!` line and a Go `package main` are not read for prints.
+ */
+import type { ASTNode } from '../languages/types.js';
+
+/** What kind of leftover a construct is. */
+export type LeftoverKind = 'work-marker' | 'debugger' | 'debug-print';
+
+/** One leftover in a file. */
+export interface Leftover {
+  line: number;
+  column: number;
+  kind: LeftoverKind;
+  /** The construct as written, e.g. `TODO`, `debugger`, `console.log`. */
+  construct: string;
+}
+
+const MARKER = /^(?:\/\/+|\/\*+|#)\s*\**\s*(?:(TODO|FIXME|XXX|HACK)\b|(BUG)\b)/i;
+const CONSOLE_PRINTS = new Set(['log', 'info', 'debug', 'trace', 'dir', 'dirxml', 'table']);
+const GO_PRINTS = new Set(['fmt.Print', 'fmt.Printf', 'fmt.Println', 'print', 'println']);
+
+/**
+ * The marker a comment opens with, if any.
+ * @param comment - The comment's text, delimiters included.
+ * @returns The marker as written, upper-cased; null when the comment opens with none.
+ */
+export function openingMarker(comment: string): string | null {
+  const m = MARKER.exec(comment);
+  if (!m) return null;
+  if (m[1]) return m[1].toUpperCase();
+  // godox's BUG is a keyword only upper-case; "bug" opens ordinary prose.
+  return m[2] === 'BUG' ? 'BUG' : null;
+}
+
+/**
+ * Every leftover in one parsed file.
+ * @param root - The file's AST root.
+ * @param source - The file's source text.
+ * @param language - The file's language.
+ * @returns The leftovers, in source order.
+ */
+export function findLeftovers(root: ASTNode, source: string, language: string): Leftover[] {
+  const out: Leftover[] = [];
+  const text = (n: ASTNode): string => source.slice(n.range[0], n.range[1]);
+  const at = (n: ASTNode, kind: LeftoverKind, construct: string): void => {
+    out.push({ line: n.location.start.line, column: n.location.start.column + 1, kind, construct });
+  };
+  const printsAreOutput = source.startsWith('#!') || (language === 'go' && /^\s*package\s+main\b/m.test(source));
+
+  const visit = (node: ASTNode): void => {
+    if (node.type === 'comment') {
+      const marker = openingMarker(text(node));
+      if (marker) at(node, 'work-marker', marker);
+    } else if (node.type === 'debugger_statement') {
+      at(node, 'debugger', 'debugger');
+    } else if (node.type === 'call_expression' && !printsAreOutput) {
+      const callee = text(node.children?.[0] ?? node).replace(/\s+/g, '');
+      if (language === 'go' ? GO_PRINTS.has(callee) : isConsolePrint(callee)) at(node, 'debug-print', callee);
+    }
+    for (const child of node.children ?? []) visit(child);
+  };
+  visit(root);
+  return out.sort((a, b) => a.line - b.line || a.column - b.column);
+}
+
+/** `console.log(...)` and its stdout siblings; `console.warn`/`error` are diagnostics. */
+function isConsolePrint(callee: string): boolean {
+  const [object, method, ...rest] = callee.split('.');
+  return object === 'console' && rest.length === 0 && CONSOLE_PRINTS.has(method);
+}

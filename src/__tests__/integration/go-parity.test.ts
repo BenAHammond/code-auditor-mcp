@@ -199,6 +199,8 @@ describe('Go parity: every Go-reading rule reports its Go fixture', () => {
     // reports it notApplicable; its Go reading is proven through the rule there.
     'silenced-check': 'src/phase/silencedChecks.spec.ts',
     'type-escape': 'src/phase/typeEscapes.spec.ts',
+    'work-marker': 'src/phase/leftovers.spec.ts',
+    'debug-print': 'src/phase/leftovers.spec.ts',
   };
 
   it.each(Object.entries(PROVEN_BY_SPEC))('%s is proven on Go by %s', (rule, spec) => {
