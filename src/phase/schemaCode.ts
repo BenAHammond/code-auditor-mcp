@@ -26,6 +26,7 @@
 import type { ParsedFile, SchemaDeclaration } from './types.js';
 import {
   parseMigrationOps,
+  unparsedCreateTables,
   extractDdlTableColumns,
   extractDdlUniqueColumns,
   extractDdlPrimaryKeyColumns,
@@ -62,9 +63,11 @@ export function extractSchemaCode(file: ParsedFile): SchemaDeclaration[] {
   const routine = routineBodyRelations(sql, dialect ?? 'postgresql');
   const routineReads = [...new Set(routine.filter((r) => r.type === 'select').map((r) => r.table))];
   const routineWrites = [...new Set(routine.filter((r) => r.type !== 'select').map((r) => r.table))];
-  if (ops.length === 0 && Object.keys(tableColumns).length === 0 && routine.length === 0) return [];
+  const unparsedCreates = file.format === 'sql' ? unparsedCreateTables(sql, dialect) : [];
+  if (ops.length === 0 && Object.keys(tableColumns).length === 0 && routine.length === 0 && unparsedCreates.length === 0) return [];
   return [{
     file: file.file, ops, tableColumns, uniqueColumns, primaryKeyColumns, notNullColumns, foreignKeys,
+    ...(unparsedCreates.length > 0 ? { unparsedCreates } : {}),
     ...(routineReads.length > 0 ? { routineReads } : {}),
     ...(routineWrites.length > 0 ? { routineWrites } : {}),
   }];

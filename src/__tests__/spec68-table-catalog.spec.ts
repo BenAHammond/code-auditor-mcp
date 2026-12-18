@@ -30,6 +30,18 @@ function uniqueNames(name: string, tables: ReturnType<typeof catalog>['tables'])
 }
 
 describe('Spec 68 resolution corpus processor', () => {
+  it('puts a schema in the catalog scope only when a migration creates a table in it', () => {
+    const empty = { tableColumns: {}, uniqueColumns: {}, primaryKeyColumns: {}, notNullColumns: {}, foreignKeys: {} };
+    const decls: SchemaDeclaration[] = [
+      { file: 'db/migrations/001_app.sql', ops: [{ op: 'CREATE', table: 'orders', schema: 'app' }], ...empty },
+      { file: 'warehouse/setup/create_events.sql', ops: [{ op: 'CREATE', table: 'events', schema: 'analytics' }], ...empty },
+    ];
+    const result = catalog(decls);
+    expect(result.schemas).toEqual(['app']);
+    // A script's tables are still known: only its schema's other references go unjudged.
+    expect(result.tables.map((t) => t.name).sort()).toEqual(['events', 'orders']);
+  });
+
   it('reduces per-file DDL to the net table set in migration order', () => {
     const decls: SchemaDeclaration[] = [
       { file: 'migrations/001_orders.ts', ops: [{ op: 'CREATE', table: 'orders' }], tableColumns: {}, uniqueColumns: {}, primaryKeyColumns: {}, notNullColumns: {}, foreignKeys: {} },

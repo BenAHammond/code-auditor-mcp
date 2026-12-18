@@ -328,6 +328,44 @@ export function parseMigrationOps(source: string, dialect: Dialect | null): Migr
   return ops;
 }
 
+/** One `CREATE TABLE` the parser rejected: its table is declared but unread. */
+export interface UnparsedCreateTable {
+  /** The created table, unqualified and unquoted, lowercased. */
+  table: string;
+  /** 1-based line of the statement's `CREATE` in the source. */
+  line: number;
+  /** The parser's reason. */
+  reason: string;
+}
+
+const CREATE_TABLE_NAME_RE = /^\s*create\s+(?:or\s+replace\s+)?(?:(?:global|local|transient|temporary|temp|unlogged)\s+)*table\s+(?:if\s+not\s+exists\s+)?((?:"[^"]+"|`[^`]+`|\[[^\]]+\]|[\w$]+)(?:\s*\.\s*(?:"[^"]+"|`[^`]+`|\[[^\]]+\]|[\w$]+))*)/i;
+
+/**
+ * The `CREATE TABLE` statements in `source` that do not parse under `dialect`:
+ * each declares a table the catalog cannot read, so a reference to it would read
+ * as unknown. The table name is read lexically from the statement's head.
+ * @param source - The SQL source.
+ * @param dialect - The corpus's dialect; null abstains (no parse, no result).
+ * @returns One entry per rejected `CREATE TABLE`, in source order.
+ */
+export function unparsedCreateTables(source: string, dialect: Dialect | null): UnparsedCreateTable[] {
+  if (dialect === null) return [];
+  const forward = forwardMigrationSource(source);
+  const lower = forward.toLowerCase();
+  const out: UnparsedCreateTable[] = [];
+  let from = 0;
+  for (const failure of parseSqlProgramTolerant(forward, dialect).failures) {
+    const m = failure.sql ? CREATE_TABLE_NAME_RE.exec(failure.sql) : null;
+    if (!m) continue;
+    const table = m[1].split('.').pop()!.trim().replace(/^["`[]|["`\]]$/g, '').toLowerCase();
+    const at = lower.indexOf(table, from);
+    const head = at < 0 ? -1 : lower.lastIndexOf('create', at);
+    if (at >= 0) from = at + table.length;
+    out.push({ table, line: head < 0 ? 1 : forward.slice(0, head).split('\n').length, reason: failure.reason });
+  }
+  return out;
+}
+
 /** Regex-scan `source` for `CREATE VIRTUAL TABLE [IF NOT EXISTS] <name>` headers
  *  and emit a CREATE op per name. This is the recovery path for FTS5 virtual
  *  tables, which node-sql-parser cannot parse; a bare identifier (optionally

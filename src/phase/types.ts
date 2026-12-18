@@ -837,6 +837,9 @@ export type SchemaDeclaration = {
   /** Per-table foreign-key references (declaring column → referenced table +
    *  column), all lowercased. */
   foreignKeys: Readonly<Record<string, readonly DdlForeignKey[]>>;
+  /** `CREATE TABLE` statements the parser rejected: declared tables the catalog
+   *  cannot read (the `unknown-table` verdict on them is withheld, loudly). */
+  unparsedCreates?: readonly import('../analyzers/universal/schema/migrations.js').UnparsedCreateTable[];
   /** Tables the database itself reads / writes: the DML inside routine bodies
    *  (trigger functions, procedures, `DO` blocks) the file defines. */
   routineReads?: readonly string[];

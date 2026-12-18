@@ -62,6 +62,7 @@ import type {
   UnresolvedQuerySite,
   WithinFileProvenanceFact,
   TestFunctionsFact,
+  SchemaDeclaration,
 } from './types.js';
 import type { CoverageDiagnostic, IndexHandle } from '../types.js';
 import type { UnprovenQueryReceiver } from '../analyzers/receiverResolution.js';
@@ -70,7 +71,7 @@ import type { HandleVerdict } from '../analyzers/handleIdentification.js';
 import type { Dialect } from '../mcp-tools/discoveryQueries.js';
 import type { VendorSurfaces } from '../analyzers/vendorSurfaces.js';
 import { classifyUnprovenQueryReceivers, classifyUnresolvedQuerySites, classifyUnparseableSql } from './receiverConsumers.js';
-import { withholdLifecycleOverUnparsed } from './lifecycleUnparsed.js';
+import { withholdLifecycleOverUnparsed, withholdUnknownOverUnparsedDdl } from './lifecycleUnparsed.js';
 import { computeAmbientInterfaceFields } from './receiverProvenance.js';
 import { computeUnprovenModules } from './reachability.js';
 import { withRuleTiming, withRuleTimingAsync } from '../analyzers/ruleTiming.js';
@@ -354,8 +355,10 @@ export async function runPhaseModelOverFiles(
   const { candidates } = analyzed;
   // A table an unparsed statement may touch has no lifecycle verdict.
   const withheld = withholdLifecycleOverUnparsed(analyzed.findings, unparseableSql);
-  const findings = withheld.findings;
-  const diagnostics = [...analyzed.diagnostics, ...withheld.diagnostics];
+  // A table a rejected CREATE TABLE declares has no unknown-table verdict.
+  const ddl = withholdUnknownOverUnparsedDdl(withheld.findings, (facts.get('ddl-declarations') as SchemaDeclaration[] | undefined) ?? []);
+  const findings = ddl.findings;
+  const diagnostics = [...analyzed.diagnostics, ...withheld.diagnostics, ...ddl.diagnostics];
   return {
     findings,
     diagnostics,

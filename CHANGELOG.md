@@ -220,6 +220,14 @@ Batched on `feat/language-parity`; the version is chosen when the batch is relea
     honored as the team's reviewed suppression.
 
 ### Fixed
+
+- **`unknown-table` reads warehouse DDL and stops judging schemas the repo does not own.** A
+  `CREATE TABLE` using warehouse column types (`NUMBER`, `TIMESTAMP_NTZ`, `VARIANT`, …) used to fail
+  to parse, so its table read as unknown; those types now read as standard types. A schema-qualified
+  reference is judged only when a migration creates a table in that schema: a schema whose DDL comes
+  only from setup or load scripts may hold tables loaded from outside the repo, so its other
+  references are no longer reported. A `CREATE TABLE` the parser still rejects is now reported as a
+  `cannot-fire` diagnostic (it used to vanish silently), and references to its table are not judged.
 - **Drizzle reads and writes count as table usage.** The Drizzle adapter never ran in an audit (Prisma claimed
   every `.ts`/`.js` file). `db.insert(t)`, `db.update(t)`, `db.delete(t)`, `.from(t)`, `db.query.t.findFirst()` and
   relation reads through `with: { … }` now record usage of the table `t` declares, so the cross-domain lifecycle

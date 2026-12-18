@@ -803,6 +803,50 @@ export function normalizeInsertTargetAlias(sql: string): string {
   });
 }
 
+/** A statement that creates a table (any dialect's table-kind modifiers). */
+const CREATE_TABLE_HEAD = /^\s*CREATE\s+(?:OR\s+REPLACE\s+)?(?:(?:GLOBAL|LOCAL|TRANSIENT|TEMPORARY|TEMP|VOLATILE)\s+)*TABLE\b/i;
+
+/**
+ * A warehouse column type in column-definition position — right after `(` or
+ * `,` and the column's name — that the parser's grammars reject: cloud-warehouse
+ * zoned timestamps (`TIMESTAMP_NTZ`, `TIMESTAMP_LTZ(9)`), semi-structured
+ * `VARIANT` / `OBJECT`, and `NUMBER` / `NUMBER(p, s)`.
+ */
+const WAREHOUSE_COLUMN_TYPE =
+  /([(,]\s*(?:"[^"]*"|[A-Za-z_][\w$]*)\s+)(TIMESTAMP_(?:NTZ|LTZ|TZ)(?:\s*\(\s*\d+\s*\))?|VARIANT|OBJECT|NUMBER)(?![\w$])/gi;
+
+/** The standard type each warehouse type is read as. */
+function standardColumnType(type: string): string {
+  const upper = type.toUpperCase();
+  if (upper.startsWith('TIMESTAMP_')) return 'TIMESTAMP';
+  if (upper === 'NUMBER') return 'DECIMAL';
+  return 'JSON';
+}
+
+/**
+ * Rewrite warehouse column types in a `CREATE TABLE` statement to standard
+ * types every supported grammar parses. A repo can mix Postgres migrations with
+ * cloud-warehouse scripts while the corpus has one dialect, and one
+ * `TIMESTAMP_NTZ` column made the whole statement unparsed — its table never
+ * reached the catalog, so queries on it read as unknown tables. The catalog
+ * reads table and column names, keys and nullability, never the type, so the
+ * rewrite loses nothing it uses. Only `CREATE TABLE` statements are rewritten
+ * (`number` can be a column or alias name in a query); single-quoted strings
+ * are left intact.
+ *
+ * @param statement - One SQL statement.
+ * @returns The statement with warehouse column types read as standard types.
+ */
+export function normalizeWarehouseColumnTypes(statement: string): string {
+  if (!CREATE_TABLE_HEAD.test(statement)) return statement;
+  return statement
+    .split(/('(?:[^']|'')*')/)
+    .map((chunk, i) =>
+      i % 2 === 1 ? chunk : chunk.replace(WAREHOUSE_COLUMN_TYPE, (_m, head: string, type: string) => head + standardColumnType(type)),
+    )
+    .join('');
+}
+
 function applyDeclaredNormalizations(trimmed: string, dialect: Dialect): string {
   // Strip comments first. Every normalizer below tracks quoted strings to avoid
   // rewriting inside them, but none of them models `--` / `/* … */` comments. An
@@ -1411,6 +1455,8 @@ export function parseSqlProgram(text: string, dialect: Dialect): SqlProgramResul
 export interface SqlStatementFailure {
   readonly index: number;
   readonly reason: string;
+  /** The statement's text as split (comments stripped), when one was split out. */
+  readonly sql?: string;
 }
 
 /** A tolerant program parse: every statement that parsed, plus the ones that
@@ -1463,7 +1509,7 @@ export function parseSqlProgramTolerant(text: string, dialect: Dialect, recogniz
       statements.push(NO_FACTS_MARKER);
       return;
     }
-    const result = parseSingleStatement(part, dialect);
+    const result = parseSingleStatement(normalizeWarehouseColumnTypes(part), dialect);
     if (result.ok) {
       if (result.conflictClauseTruncated) truncatedConflictIndices.push(statements.length);
       // A part can still parse to several statements (a `;` the splitter missed,
@@ -1472,7 +1518,7 @@ export function parseSqlProgramTolerant(text: string, dialect: Dialect, recogniz
       // producer silently drops every statement after the first.
       statements.push(...(result.statements ?? [result.ast]));
     } else {
-      failures.push({ index, reason: result.reason });
+      failures.push({ index, reason: result.reason, sql: part });
     }
   });
   return { statements, failures, truncatedConflictIndices };

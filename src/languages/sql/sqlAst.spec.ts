@@ -16,6 +16,7 @@ import {
   truncateConflictClause,
   normalizePositionalParams,
   normalizeSqliteTextLength,
+  normalizeWarehouseColumnTypes,
   normalizeEscapeClause,
   normalizeLimitOffsetPlaceholders,
   normalizeNumberedDollarParams,
@@ -1013,3 +1014,31 @@ DO $$ BEGIN DELETE FROM stale WHERE true; END $$;`;
     expect(rel("INSERT INTO seeds VALUES (1); CREATE FUNCTION g() RETURNS void LANGUAGE plpgsql AS $$ BEGIN RAISE NOTICE 'update everything'; END $$;")).toEqual([]);
   });
 });
+
+describe('normalizeWarehouseColumnTypes: warehouse column types read as standard types in CREATE TABLE', () => {
+  it('rewrites zoned timestamps, VARIANT/OBJECT and NUMBER in column-definition position', () => {
+    expect(
+      normalizeWarehouseColumnTypes(
+        'CREATE OR REPLACE TRANSIENT TABLE wh.prod.events (id NUMBER(38,0), seen TIMESTAMP_NTZ, at TIMESTAMP_LTZ(9), body VARIANT, meta OBJECT, n NUMBER NOT NULL)',
+      ),
+    ).toBe('CREATE OR REPLACE TRANSIENT TABLE wh.prod.events (id DECIMAL(38,0), seen TIMESTAMP, at TIMESTAMP, body JSON, meta JSON, n DECIMAL NOT NULL)');
+  });
+
+  it('leaves names, quoted identifiers and string literals alone', () => {
+    expect(normalizeWarehouseColumnTypes(`CREATE TABLE t (number INT, "Variant" VARIANT, note VARCHAR DEFAULT 'a, b NUMBER')`)).toBe(
+      `CREATE TABLE t (number INT, "Variant" JSON, note VARCHAR DEFAULT 'a, b NUMBER')`,
+    );
+  });
+
+  it('leaves a statement that is not CREATE TABLE alone', () => {
+    const query = 'SELECT a, b number FROM t WHERE x = 1';
+    expect(normalizeWarehouseColumnTypes(query)).toBe(query);
+  });
+
+  it('a Postgres-dialect corpus reads the tables and columns of a warehouse CREATE TABLE', () => {
+    const sql = 'CREATE TABLE IF NOT EXISTS wh.prod.events (id NUMBER(38,0) NOT NULL, seen TIMESTAMP_NTZ, body VARIANT);';
+    expect(parseMigrationOps(sql, 'postgresql').map((op) => [op.op, op.table, op.schema])).toEqual([['CREATE', 'events', 'wh.prod']]);
+    expect(extractDdlTableColumns(sql, 'postgresql').events).toEqual(['id', 'seen', 'body']);
+  });
+});
+

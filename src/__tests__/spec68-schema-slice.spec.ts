@@ -20,9 +20,12 @@ beforeAll(async () => {
   await initParsers();
 });
 
-function ts(source: string): InputFile {
-  return { path: '/fixture/sample.ts', content: source };
+function ts(source: string, path = '/fixture/sample.ts'): InputFile {
+  return { path, content: source };
 }
+
+/** A schema enters the catalog scope through a migration, so scope fixtures keep their DDL in one. */
+const MIGRATION = '/fixture/db/migrations/001_init.ts';
 
 describe('Spec 68 §3.2 schema slice (parse → schema-usage + resolution → rules)', () => {
   it('fires unknown-table for a reference absent from the declared catalog', async () => {
@@ -51,7 +54,7 @@ describe('Spec 68 §3.2 schema slice (parse → schema-usage + resolution → ru
   });
 });
 
-describe('A schema-qualified reference is judged only against a schema the corpus declares', () => {
+describe('A schema-qualified reference is judged only against a schema a migration declares', () => {
   const source = [
     'const migration = `CREATE TABLE app.notes (id INTEGER PRIMARY KEY); CREATE TABLE tags (id INTEGER PRIMARY KEY);`;',
     'export function warehouse() {',
@@ -62,13 +65,18 @@ describe('A schema-qualified reference is judged only against a schema the corpu
     '}',
   ].join('\n');
 
+  it('a missing table in a schema only a script creates is not judged', async () => {
+    const findings = await runSchemaSlice([ts(source, '/fixture/warehouse/setup.ts')], {}, 'postgresql');
+    expect(findings.filter((f) => f.ruleId === 'unknown-table').map((f) => f.message).join('\n')).not.toContain('ghosts');
+  });
+
   it('a table in a schema no DDL creates is not reported unknown', async () => {
     const findings = await runSchemaSlice([ts(source)], {}, 'postgresql');
     expect(findings.filter((f) => f.ruleId === 'unknown-table').map((f) => f.message).join('\n')).not.toContain('daily_rollup');
   });
 
   it('a missing table in a declared schema still is', async () => {
-    const findings = await runSchemaSlice([ts(source)], {}, 'postgresql');
+    const findings = await runSchemaSlice([ts(source, MIGRATION)], {}, 'postgresql');
     expect(findings.filter((f) => f.ruleId === 'unknown-table').map((f) => f.message).join('\n')).toContain("'ghosts'");
   });
 });
@@ -84,7 +92,7 @@ describe('A three-part name is qualified by its database AND schema', () => {
       '  return sql`SELECT * FROM wh.prod.ghosts`;',
       '}',
     ].join('\n');
-    const messages = (await runSchemaSlice([ts(source)], {}, 'postgresql'))
+    const messages = (await runSchemaSlice([ts(source, MIGRATION)], {}, 'postgresql'))
       .filter((f) => f.ruleId === 'unknown-table').map((f) => f.message).join('\n');
     expect(messages).not.toContain('prompts');
     expect(messages).toContain("'ghosts'");

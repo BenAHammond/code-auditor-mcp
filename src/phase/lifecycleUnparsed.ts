@@ -15,7 +15,7 @@
  * comments and string literals removed first, so a keyword in prose or a
  * `REPLACE(…)` call is not a write.
  */
-import type { Finding } from './types.js';
+import type { Finding, SchemaDeclaration } from './types.js';
 import type { UnparseableSql } from '../analyzers/universal/schema/codeAnalysis.js';
 import type { CoverageDiagnostic } from '../types.js';
 
@@ -27,6 +27,9 @@ export const LIFECYCLE_RULES: ReadonlySet<string> = new Set([
 
 /** The coverage cause an unparsed statement records against a lifecycle rule. */
 export const UNPARSED_STATEMENT_CAUSE = 'unparsed-statement';
+
+/** The coverage cause an unparsed `CREATE TABLE` records against `unknown-table`. */
+export const UNPARSED_DDL_CAUSE = 'unparsed-ddl';
 
 /** A table name, possibly schema-qualified and quoted. */
 const NAME = String.raw`((?:"[^"]+"|[a-z_][a-z0-9_$]*)(?:\s*\.\s*(?:"[^"]+"|[a-z_][a-z0-9_$]*))*)`;
@@ -109,5 +112,50 @@ export function withholdLifecycleOverUnparsed(
       },
     });
   }
+  return { findings: kept, diagnostics };
+}
+
+/**
+ * Make every rejected `CREATE TABLE` loud, and withhold the `unknown-table`
+ * verdict on the table it declares: the table exists in the repo's DDL, the
+ * catalog just could not read it. One `cannot-fire` diagnostic per rejected
+ * statement, naming the table, the parser's reason and, when a finding was
+ * withheld, where.
+ *
+ * @param findings - The phase model's findings.
+ * @param declarations - The corpus's per-file DDL facts.
+ * @returns The findings kept, and one diagnostic per rejected `CREATE TABLE`.
+ */
+export function withholdUnknownOverUnparsedDdl(
+  findings: readonly Finding[],
+  declarations: readonly SchemaDeclaration[],
+): { findings: Finding[]; diagnostics: CoverageDiagnostic[] } {
+  const unparsed = declarations.flatMap((d) => (d.unparsedCreates ?? []).map((u) => ({ ...u, file: d.file })));
+  if (unparsed.length === 0) return { findings: [...findings], diagnostics: [] };
+  const byTable = new Map(unparsed.map((u) => [u.table, u]));
+  const withheldAt = new Map<string, { file: string; line?: number }[]>();
+  const kept: Finding[] = [];
+  for (const f of findings) {
+    const table = f.ruleId === 'unknown-table' && typeof f.symbol === 'string' ? f.symbol.split('.').pop()!.toLowerCase() : undefined;
+    if (!table || !byTable.has(table)) {
+      kept.push(f);
+      continue;
+    }
+    withheldAt.set(table, [...(withheldAt.get(table) ?? []), { file: f.file, line: f.line }]);
+  }
+  const diagnostics: CoverageDiagnostic[] = unparsed.map((u) => ({
+    analyzerName: 'schema',
+    kind: 'cannot-fire',
+    message: `CREATE TABLE '${u.table}' could not be parsed ('${u.reason}'), so the table is not in the catalog; references to it are not judged by unknown-table.`,
+    file: u.file,
+    line: u.line,
+    details: {
+      table: u.table,
+      reason: u.reason,
+      cause: UNPARSED_DDL_CAUSE,
+      affectedRules: ['unknown-table'],
+      ...(withheldAt.has(u.table) ? { withheldAt: withheldAt.get(u.table) } : {}),
+    },
+  }));
   return { findings: kept, diagnostics };
 }

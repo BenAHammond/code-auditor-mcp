@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
-import { withholdLifecycleOverUnparsed, UNPARSED_STATEMENT_CAUSE } from './lifecycleUnparsed.js';
-import type { Finding } from './types.js';
+import { withholdLifecycleOverUnparsed, withholdUnknownOverUnparsedDdl, UNPARSED_STATEMENT_CAUSE, UNPARSED_DDL_CAUSE } from './lifecycleUnparsed.js';
+import { unparsedCreateTables } from '../analyzers/universal/schema/migrations.js';
+import type { Finding, SchemaDeclaration } from './types.js';
 
 const finding = (ruleId: string, table: string): Finding => ({
   ruleId: ruleId as Finding['ruleId'],
@@ -79,5 +80,26 @@ describe('withholdLifecycleOverUnparsed', () => {
     const other: Finding = { ...finding('unknown-table', 'gizmo_queue') };
     const { findings } = withholdLifecycleOverUnparsed([other], [unparsed('MERGE INTO gizmo_queue …')]);
     expect(findings).toEqual([other]);
+  });
+});
+
+describe('unparsed CREATE TABLE', () => {
+  it('lists a CREATE TABLE the dialect rejects, with its table and line, and not one that parses', () => {
+    const sql = 'CREATE TABLE ok_table (id INT);\n\nCREATE TABLE wh.raw.bad_table (id INT) CLUSTER BY ??? WEIRD;\n';
+    expect(unparsedCreateTables(sql, 'postgresql').map((u) => [u.table, u.line])).toEqual([['bad_table', 3]]);
+    expect(unparsedCreateTables(sql, null)).toEqual([]);
+  });
+
+  it('withholds unknown-table on a table a rejected CREATE declares, and is loud either way', () => {
+    const empty = { ops: [], tableColumns: {}, uniqueColumns: {}, primaryKeyColumns: {}, notNullColumns: {}, foreignKeys: {} };
+    const decls: SchemaDeclaration[] = [
+      { file: 'wh/a.sql', ...empty, unparsedCreates: [{ table: 'bad_table', line: 3, reason: 'syntax' }] },
+      { file: 'wh/b.sql', ...empty, unparsedCreates: [{ table: 'lonely', line: 1, reason: 'syntax' }] },
+    ];
+    const f = (symbol: string): Finding => ({ ruleId: 'unknown-table', severity: 'critical', message: 'm', file: 'q.go', line: 9, symbol } as Finding);
+    const { findings, diagnostics } = withholdUnknownOverUnparsedDdl([f('BAD_TABLE'), f('other')], decls);
+    expect(findings.map((x) => x.symbol)).toEqual(['other']);
+    expect(diagnostics.map((d) => [d.file, d.line, d.details?.cause, (d.details?.withheldAt as unknown[] | undefined)?.length ?? 0]))
+      .toEqual([['wh/a.sql', 3, UNPARSED_DDL_CAUSE, 1], ['wh/b.sql', 1, UNPARSED_DDL_CAUSE, 0]]);
   });
 });

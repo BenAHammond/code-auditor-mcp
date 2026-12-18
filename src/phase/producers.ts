@@ -260,6 +260,14 @@ const stringLiteralsProcess = (file: ParsedFile): FactFragment<'string-literals'
 const luaStringLiteralsProcess = (file: ParsedFile): FactFragment<'string-literals'> => extractLuaStringLiterals(file as AstFile);
 const secretCandidatesProcess = (file: ParsedFile): FactFragment<'secret-candidates'> => extractSecretCandidates(file as AstFile);
 const securityCandidatesProcess = (file: ParsedFile): FactFragment<'security-candidates'> => extractSecurityCandidates(file as AstFile);
+
+/**
+ * A file under a migration directory: `migrations/` (knex, golang-migrate,
+ * Prisma, Supabase, the migration gate's default glob), `migration/` (Flyway)
+ * or `migrate/` (Rails). A numbered or dated file name is not enough: setup and
+ * one-off scripts are numbered for ordering too.
+ */
+const MIGRATION_PATH = /(^|\/)(migrations?|migrate)\//i;
 const ddlProcess = (file: ParsedFile): FactFragment<'ddl-declarations'> => extractSchemaCode(file);
 const schemaUsageCandidatesProcess = (file: ParsedFile): FactFragment<'schema-usage-candidates'> =>
   extractSchemaUsageCandidates(file as AstFile);
@@ -910,8 +918,17 @@ export const CORPUS_PRODUCERS = {
           interfaces.push({ name: sym.name, file: sym.file, extends: [...(sym.extends ?? [])] });
         }
       }
+      // A schema is in the catalog's scope (its unknown references are judged)
+      // only when a migration creates a table in it: migrations evolve the
+      // schema's whole table set, so the repo owns it. Tables a script creates
+      // (a warehouse setup or load script) are known, but the script may create
+      // only some of the schema's tables, the rest loaded from outside the repo,
+      // so the schema's other references are not judged. A `CREATE SCHEMA` in a
+      // setup script is no such evidence: it creates the container, not its
+      // table set.
       const schemas = new Set<string>();
       for (const d of facts['ddl-declarations']) {
+        if (!MIGRATION_PATH.test(d.file.replace(/\\/g, '/'))) continue;
         for (const op of d.ops) if (op.op === 'CREATE' && op.schema) schemas.add(stripIdentifier(op.schema).toLowerCase());
       }
       const routineReads = new Set<string>();

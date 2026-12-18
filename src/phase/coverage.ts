@@ -35,7 +35,7 @@
  * fact is partially absent cannot honestly assert "could have fired".
  */
 
-import { UNPARSED_STATEMENT_CAUSE } from './lifecycleUnparsed.js';
+import { UNPARSED_STATEMENT_CAUSE, UNPARSED_DDL_CAUSE } from './lifecycleUnparsed.js';
 import { PRODUCERS, CORPUS_PRODUCERS } from './producers.js';
 import { coverageFormatFor } from './runner.js';
 import { readingArms } from './languageCoverage.js';
@@ -193,6 +193,7 @@ const CAUSE_TEXT: Readonly<Record<string, string>> = {
   'parse-failure': 'SQL statement could not be parsed',
   'dialect-undetermined': 'SQL dialect undetermined and the statement did not parse under the default grammar',
   [UNPARSED_STATEMENT_CAUSE]: 'a statement naming the table could not be parsed',
+  [UNPARSED_DDL_CAUSE]: 'the CREATE TABLE declaring the table could not be parsed',
 };
 
 function causeText(cause: string): string {
