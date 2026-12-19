@@ -28,8 +28,42 @@ import { resolveDaemonSocketPath } from '../dataPaths.js';
 import { resolveProjectConfig } from '../config/configLoader.js';
 import { PACKAGE_VERSION } from '../constants.js';
 import { parseArgs, USAGE } from './args.js';
+import { startStallWatchdog } from './stallWatchdog.js';
 
 const DEFAULT_IDLE_TIMEOUT_MS = 5 * 60 * 1000;
+
+/** Statuses during which an audit runs on the main thread. */
+const AUDITING: ReadonlySet<string> = new Set(['starting', 'indexing', 'reindexing']);
+
+/**
+ * Install graceful SIGINT/SIGTERM handlers only while no audit is running.
+ *
+ * A JavaScript signal handler runs on the event loop, which an audit occupies
+ * (and a stuck one never frees), so a handler installed during an audit turns
+ * `kill` into a no-op. Without a listener the signal keeps its OS default and
+ * terminates at once; the existing crash recovery (stale socket removal, lease
+ * reclaim, client fallback) covers that exit.
+ * @param core - Emits `state` events carrying the daemon status.
+ * @param handlers - The graceful handler per signal.
+ * @param proc - The process to install on (a stand-in in tests).
+ */
+export function followAuditsWithExitSignals(
+  core: Pick<NodeJS.EventEmitter, 'on'>,
+  handlers: Record<'SIGINT' | 'SIGTERM', () => void>,
+  proc: Pick<NodeJS.Process, 'on' | 'off'> = process,
+): void {
+  let installed = false;
+  const apply = (auditing: boolean): void => {
+    if (auditing === !installed) return;
+    for (const [signal, handler] of Object.entries(handlers)) {
+      if (auditing) proc.off(signal, handler);
+      else proc.on(signal, handler);
+    }
+    installed = !auditing;
+  };
+  apply(true);
+  core.on('state', (state: { status: string }) => apply(AUDITING.has(state.status)));
+}
 
 /**
  * The `CODE_AUDITOR_DAEMON_IDLE_MS` override, or `undefined` when unset/invalid.
@@ -109,17 +143,24 @@ export async function runDaemonForeground(options: DaemonRunOptions): Promise<vo
   // timeout, a `shutdown` socket request, or an LSP `exit`) runs through
   // `core.shutdown`, which emits `shutdown`; that listener stops both faces and
   // exits.
+  // An analysis that never returns blocks this thread, and with it the idle
+  // timer and the signal handlers. The watchdog runs on its own thread and
+  // kills a daemon whose event loop stays blocked past the stall limit.
+  const watchdog = startStallWatchdog();
   let finished = false;
   const finish = async (): Promise<void> => {
     if (finished) return;
     finished = true;
+    await watchdog.stop();
     if (!(socketOwned && lsp)) await face.stop();
     if (lspFace) lspFace.stop();
     process.exit(0);
   };
   core.on('shutdown', () => void finish());
-  process.on('SIGINT', () => void core.shutdown('SIGINT'));
-  process.on('SIGTERM', () => void core.shutdown('SIGTERM'));
+  followAuditsWithExitSignals(core, {
+    SIGINT: () => void core.shutdown('SIGINT'),
+    SIGTERM: () => void core.shutdown('SIGTERM'),
+  });
 
   // Bind the socket first so an early client gets a truthful `indexing` status
   // (R3) rather than a connection refused. In `--lsp` mode with a socket already

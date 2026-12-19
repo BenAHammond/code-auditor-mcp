@@ -221,6 +221,14 @@ Batched on `feat/language-parity`; the version is chosen when the batch is relea
 
 ### Fixed
 
+- **A daemon stuck in an audit no longer spins forever.** An analysis that never returned blocked the
+  daemon's event loop, and with it the idle timer and the SIGTERM handler: one daemon ran at 100% CPU
+  for over a day and ignored `kill`. A watchdog thread now kills a daemon whose event loop stays
+  blocked past `CODE_AUDITOR_DAEMON_STALL_MS` (default 2 minutes) and logs why; the next request
+  starts a fresh daemon and the existing crash recovery cleans up. While an audit runs, SIGINT and
+  SIGTERM keep their OS default and end the process at once; the graceful handlers return when it
+  finishes.
+
 - **A monorepo app's own tsconfig now resolves its imports.** `@/components/db` in
   `apps/dashboard/src/...` resolves through `apps/dashboard/tsconfig.json` (`"@/*": ["./src/*"]`,
   targets from that config's directory or its `baseUrl`), as tsc does: the nearest tsconfig at or
