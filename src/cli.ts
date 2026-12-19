@@ -21,11 +21,12 @@ import { CodeIndexDB } from './codeIndexDB.js';
 import { getFilesProcessed, getFactsConsumed, isVisitorStatus, isReducerStatus } from './pipeline.js';
 import { createBaselineFromFindings, saveBaseline, loadBaseline, diffBaselines } from './baseline.js';
 import { fingerprint, buildFingerprintInput } from './fingerprint.js';
-import { buildDismissalEntry, upsertDismissal } from './dismissals.js';
+import { buildDismissalEntry, loadDismissals, upsertDismissal } from './dismissals.js';
+import { askDismissalConsent, falsePositiveIssueUrl, shouldAskConsent } from './feedbackConsent.js';
 import { resolveTelemetryConfig, signatureForFinding, buildTelemetryPayload, formatTelemetryPreview, sendTelemetry, languageHint, telemetryStatus, telemetryEnable, telemetryDisable, postJson } from './telemetry.js';
 import { getInstallId } from './installConfig.js';
 import { computeGatingDecision } from './enforcement/gate.js';
-import { BLOCKING_SEVERITIES, SEVERITIES, type Severity, type AuditScope, type SearchOptions, type AuditResult } from './types.js';
+import { BLOCKING_SEVERITIES, SEVERITIES, type Severity, type AuditScope, type SearchOptions, type AuditResult, type Violation } from './types.js';
 import { rankFilesByPriority, orderFindingsWithinFile } from './nextFile.js';
 import { runNextFile } from './nextFileIncremental.js';
 import { describeSqliteBackend } from './sqlite/driver.js';
@@ -1496,6 +1497,42 @@ program
     }
   });
 
+/**
+ * Re-audit `projectRoot` and return the live finding whose fingerprint is
+ * `fingerprintArg`, or exit 1 explaining where fingerprints come from.
+ */
+async function findingByFingerprint(projectRoot: string, fingerprintArg: string): Promise<Violation> {
+  await initParsers();
+  // The fingerprint is a content hash of rule+file+symbol, so it is stable
+  // across runs on the same machine (same tuple the baseline uses).
+  const runner = createAuditRunner({ projectRoot });
+  const result = await runner.run();
+  const violations: Violation[] = Object.values(result.analyzerResults).flatMap((r) => r?.violations ?? []);
+  const match = violations.find((v) => fingerprint(buildFingerprintInput(v)) === fingerprintArg);
+  if (!match) {
+    console.error(chalk.red(`Error: no finding matches fingerprint "${fingerprintArg}".`));
+    console.error(chalk.gray(`The fingerprint is a content hash of rule+file+symbol. Get the exact value from `));
+    console.error(chalk.gray(`the JSON report: run ${chalk.cyan('code-audit audit --format json')} (or ${chalk.cyan('code-audit changed --json')}) `));
+    console.error(chalk.gray(`and copy the "fingerprint" field of the finding you want to dismiss.`));
+    process.exit(1);
+  }
+  return match;
+}
+
+/** The telemetry payload for one finding: rule, severity, reason, structural signature, language — no paths or source. */
+function payloadForFinding(match: Violation, rule: string, reason: string) {
+  const signature = signatureForFinding(match.file, match.line ?? 1, match.column ?? 1) ?? 'unknown';
+  return buildTelemetryPayload({
+    install_id: getInstallId(),
+    toolVersion: PACKAGE_VERSION,
+    rule,
+    level: match.severity,
+    reason,
+    signature,
+    lang: languageHint(match.file),
+  });
+}
+
 // Dismiss command (Spec 57)
 program
   .command('dismiss <fingerprint>')
@@ -1515,28 +1552,8 @@ program
       }
 
       const projectRoot = resolve(options.path || process.cwd());
-      await initParsers();
-
-      // Re-audit so the fingerprint resolves against the live finding. The
-      // fingerprint is a content hash of rule+file+symbol, so it is stable
-      // across runs on the same machine (same tuple the baseline uses).
-      const runner = createAuditRunner({ projectRoot });
-      const result = await runner.run();
-      const violations = Object.values(result.analyzerResults).flatMap(
-        (r: any) => r.violations || []
-      );
-
-      const match = violations.find(
-        (v: any) => fingerprint(buildFingerprintInput(v)) === fingerprintArg
-      );
-
-      if (!match) {
-        console.error(chalk.red(`Error: no finding matches fingerprint "${fingerprintArg}".`));
-        console.error(chalk.gray(`The fingerprint is a content hash of rule+file+symbol. Get the exact value from `));
-        console.error(chalk.gray(`the JSON report: run ${chalk.cyan('code-audit audit --format json')} (or ${chalk.cyan('code-audit changed --json')}) `));
-        console.error(chalk.gray(`and copy the "fingerprint" field of the finding you want to dismiss.`));
-        process.exit(1);
-      }
+      // Re-audit so the fingerprint resolves against the live finding.
+      const match = await findingByFingerprint(projectRoot, fingerprintArg);
 
       const entry = buildDismissalEntry(match, reason, PACKAGE_VERSION);
       const dismissals = upsertDismissal(projectRoot, entry);
@@ -1546,22 +1563,13 @@ program
       // `CODE_AUDITOR_TELEMETRY` env var, or `code-audit telemetry enable`) AND an
       // endpoint is configured. The payload is printed for review before sending;
       // any send failure is silent and never affects the dismissal or the exit code.
+      //
+      // The first dismissal at an interactive terminal with no recorded choice
+      // asks once (feedbackConsent.ts); hooks, CI and flagged runs never do.
+      if (shouldAskConsent({ force: options.telemetry })) await askDismissalConsent();
       const telemetry = resolveTelemetryConfig({ endpoint: options.telemetryEndpoint, force: options.telemetry });
       if (telemetry.enabled && telemetry.endpoint) {
-        const signature = signatureForFinding(
-          match.file,
-          match.line ?? match.start?.line ?? 1,
-          match.column ?? match.start?.column ?? 1,
-        ) ?? 'unknown';
-        const payload = buildTelemetryPayload({
-          install_id: getInstallId(),
-          toolVersion: PACKAGE_VERSION,
-          rule: entry.rule,
-          level: match.severity,
-          reason: entry.reason,
-          signature,
-          lang: languageHint(match.file),
-        });
+        const payload = payloadForFinding(match, entry.rule, entry.reason);
         process.stderr.write(formatTelemetryPreview(payload));
         const sendResult = await sendTelemetry(payload, telemetry.endpoint);
         if (options.json) {
@@ -1589,6 +1597,27 @@ program
         console.log(chalk.gray(`  ${dismissals.entries.length} dismissal(s) recorded in .codeauditor.dismissals.json.`));
         console.log(chalk.gray(`  The finding is still counted in every report, but excluded from the gate.`));
       }
+    } catch (error) {
+      console.error(chalk.red('Error:'), error);
+      process.exit(1);
+    }
+  });
+
+// Report a false positive as a pre-filled GitHub issue — no network, no source.
+program
+  .command('report-fp <fingerprint>')
+  .description('Print a pre-filled GitHub issue URL reporting a finding as a false positive (rule, version, structural signature and reason only — no paths or source)')
+  .option('--reason <reason>', 'Why the finding is a false positive (defaults to the reason recorded when it was dismissed)')
+  .option('-p, --path <path>', OPTION_PROJECT_PATH, process.cwd())
+  .action(async (fingerprintArg: string, options: { reason?: string; path?: string }) => {
+    try {
+      const projectRoot = resolve(options.path || process.cwd());
+      const match = await findingByFingerprint(projectRoot, fingerprintArg);
+      const recorded = loadDismissals(projectRoot)?.entries.find((e) => e.fingerprint === fingerprintArg)?.reason;
+      const reason = (options.reason ?? recorded ?? '').trim();
+      const payload = payloadForFinding(match, match.rule, reason);
+      process.stdout.write(falsePositiveIssueUrl(payload) + '\n');
+      process.stderr.write(chalk.gray('Open the URL to file the issue; review it first. It carries the rule, version, language, structural signature and reason — no file paths, identifiers, literals or source text.\n'));
     } catch (error) {
       console.error(chalk.red('Error:'), error);
       process.exit(1);

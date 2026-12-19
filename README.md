@@ -175,6 +175,8 @@ code-audit dismiss <fingerprint> --reason "generated code, not hand-written"
 
 The `<fingerprint>` comes from the JSON report (every violation carries a `fingerprint` field). A **written `--reason` is required**, and the dismissal clears exactly one finding — rule + file + symbol — so the same rule still fires everywhere else. Dismissals live in a committed `.codeauditor.dismissals.json`, reviewable in a diff.
 
+To tell the maintainers a rule got it wrong, `code-audit report-fp <fingerprint>` prints a pre-filled GitHub issue URL carrying the rule ID, version, language, structural signature and your reason (`--reason`, or the one recorded when you dismissed it) — no file paths, identifiers, literals or source text. It makes no network call; you open and review the URL yourself.
+
 ## Anonymous dismissal feedback (opt-in)
 
 The reason an agent gives for dismissing a finding is the most useful signal for improving the rules. Code Auditor can send dismissed findings to an anonymous feedback service that collects them.
@@ -184,6 +186,8 @@ It is **off by default** and turned on only by an explicit opt-in, via any of th
 1. **per-invocation** — `code-audit dismiss --telemetry …` sends just that one dismissal; `--no-telemetry` suppresses one.
 2. **environment** — `CODE_AUDITOR_TELEMETRY=1` (or `0`) as a machine-level default for headless/CI runs.
 3. **persisted** — `code-audit telemetry status|enable|disable` (or the `telemetry` MCP tool), which records the choice in your user config dir.
+
+The first time you run `code-audit dismiss` at an interactive terminal with no choice recorded, it asks once — default no — and records the answer, so it never asks again. It never asks when stdin or stderr is not a terminal (agent hooks, gates, CI), when `CODE_AUDITOR_TELEMETRY` is set, or when you pass `--telemetry`/`--no-telemetry`.
 
 `telemetry enable` needs no arguments: it opts in against the built-in service endpoint (overridable for self-hosting). Opting in generates an **anonymous install ID**: a random value generated locally, never derived from your machine, user, or project, used only to group submissions by source.
 
