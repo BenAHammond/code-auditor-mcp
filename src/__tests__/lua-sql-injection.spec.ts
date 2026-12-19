@@ -13,6 +13,10 @@ import { isSqlEvidence } from '../languages/sql/sqlAst.js';
 
 const dirs: string[] = [];
 
+/** Fixture lines several cases share. */
+const CONCAT_ALIAS = 'local concat = table.concat';
+const RETURN_FIND = 'return find';
+
 beforeAll(async () => {
   initializeLanguages();
   await initParsers();
@@ -42,7 +46,7 @@ describe('sql-injection-risk on Lua', () => {
       'local function find(db, name)',
       '  return db:query("SELECT * FROM t WHERE name = \'" .. name .. "\'")',
       'end',
-      'return find',
+      RETURN_FIND,
       '',
     ].join('\n'))).toEqual([2]);
   });
@@ -52,7 +56,7 @@ describe('sql-injection-risk on Lua', () => {
       'local function find(db, name)',
       '  return db:query("SELECT * FROM t WHERE name = " .. db:escape_literal(name))',
       'end',
-      'return find',
+      RETURN_FIND,
       '',
     ].join('\n'))).toEqual([]);
   });
@@ -104,7 +108,7 @@ describe('sql-injection-risk on Lua', () => {
 describe('sql-injection-risk on Lua: concat over an inline table, and string.format', () => {
   it('reports a quoted value in concat { } and keeps an escaped local clean', async () => {
     expect(await injectionLines([
-      'local concat = table.concat',
+      CONCAT_ALIAS,
       'local function reset(conn, name, schema_name)',
       '  local schema = conn:escape_identifier(schema_name)',
       '  conn:query(concat { "DROP SCHEMA IF EXISTS ", schema, " CASCADE;" })',
@@ -158,6 +162,66 @@ describe('sql-injection-risk on Lua: reassigned parameters and escaping encoders
       '  conn:query("INSERT INTO schema_meta (executed) VALUES (" .. name_array .. ")")',
       'end',
       'return record',
+      '',
+    ].join('\n'))).toEqual([]);
+  });
+});
+
+describe('sql-injection-risk on Lua: aliased builders, index-filled tables and batches', () => {
+  it('reads an aliased string.format and an aliased escape', async () => {
+    expect(await injectionLines([
+      'local string_format = string.format',
+      'local quote = ngx.quote_sql_str',
+      'local function find(conn, id)',
+      '  conn:query(string_format("SELECT * FROM t WHERE id = \'%s\'", id))',
+      '  conn:query(string_format("SELECT * FROM t WHERE id = %s", quote(id)))',
+      'end',
+      RETURN_FIND,
+      '',
+    ].join('\n'))).toEqual([4]);
+  });
+
+  it('reads an escaped BEGIN…COMMIT batch as clean, and the same batch with a quoted parameter as injected', async () => {
+    expect(await injectionLines([
+      CONCAT_ALIAS,
+      'local function lock(conn, key)',
+      '  conn:query(concat { "BEGIN;\\n", "INSERT INTO locks (key) VALUES (", conn:escape_literal(key), ");\\n", "COMMIT;" })',
+      '  conn:query(concat { "BEGIN;\\n", "INSERT INTO locks (key) VALUES (\'", key, "\');\\n", "COMMIT;" })',
+      'end',
+      'return lock',
+      '',
+    ].join('\n'))).toEqual([4]);
+  });
+
+  it('reads a table filled by index assignment, and keeps escaped parameters untainted', async () => {
+    expect(await injectionLines([
+      CONCAT_ALIAS,
+      'local function update(conn, v, w)',
+      '  local buf = { "BEGIN" }',
+      '  buf[#buf + 1] = "UPDATE t SET w = " .. conn:escape_literal(w)',
+      '  buf[#buf + 1] = "UPDATE t SET v = \'" .. v .. "\'"',
+      '  conn:query(concat(buf, ";\\n"))',
+      'end',
+      'return update',
+      '',
+    ].join('\n'))).toEqual([5]);
+  });
+});
+
+describe('sql-injection-risk on Lua: whole statements handed in', () => {
+  it('does not report a parameter that is a whole statement wrapped in BEGIN…COMMIT', async () => {
+    expect(await injectionLines([
+      CONCAT_ALIAS,
+      'local M = {}',
+      'function M:run_up_migration(name, up_sql)',
+      '  local sql = up_sql',
+      '  if sql:sub(-1) ~= ";" then',
+      '    sql = sql .. ";"',
+      '  end',
+      '  local sql = concat { "BEGIN;\\n", sql, "\\n", "COMMIT;\\n" }',
+      '  return self:query(sql)',
+      'end',
+      'return M',
       '',
     ].join('\n'))).toEqual([]);
   });

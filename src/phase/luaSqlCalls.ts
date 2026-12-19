@@ -66,10 +66,45 @@ function calleeText(call: ASTNode, source: string): string {
   return callee ? getNodeText(callee, source) : '';
 }
 
+/** The library functions the reader understands, by what they do. */
+type LibraryCall = 'format' | 'concat' | 'insert' | 'escape';
+
+const LIBRARY: Record<string, LibraryCall> = {
+  'string.format': 'format', fmt: 'format', format: 'format',
+  'table.concat': 'concat', concat: 'concat',
+  'table.insert': 'insert', insert: 'insert',
+};
+
+/**
+ * What a call does, if it is a library builder or an escape: the callee itself
+ * (`string.format`, `self:escape_literal`), or a chunk-level alias of one
+ * (`local string_format = string.format`, `local quote = ngx.quote_sql_str`).
+ */
+function libraryCall(call: ASTNode, scope: Scope): LibraryCall | null {
+  const src = scope.source;
+  const name = calleeName(call, src);
+  if (name && ESCAPE_CALLS.has(name)) return 'escape';
+  const text = calleeText(call, src);
+  if (LIBRARY[text]) return LIBRARY[text];
+  const callee = call.children?.[0];
+  if (callee?.type !== 'identifier') return null;
+  for (const def of assignmentsOf(text, scope.chunk, Number.MAX_SAFE_INTEGER, src)) {
+    const target = getNodeText(def, src);
+    if (LIBRARY[target] && target.includes('.')) return LIBRARY[target];
+    const last = target.split(/[.:]/).pop() ?? '';
+    if (def.type !== 'function_call' && ESCAPE_CALLS.has(last)) return 'escape';
+  }
+  return null;
+}
+
 /** A string literal's contents, without its delimiters. */
 function stringText(node: ASTNode, source: string): string {
   const content = node.children?.find((c) => c.type === 'string_content');
-  return content ? getNodeText(content, source) : '';
+  if (!content) return '';
+  const text = getNodeText(content, source);
+  // A long string `[[…]]` has no escapes; a quoted one decodes its common ones.
+  if (getNodeText(node, source).startsWith('[')) return text;
+  return text.replace(/\\([ntr\\"'])/g, (_, c: string) => ({ n: '\n', t: '\t', r: '\r' } as Record<string, string>)[c] ?? c);
 }
 
 /** The assignments to `name` inside `scope` that end before `before`, in source order. */
@@ -96,15 +131,25 @@ function tablePieces(name: string, scope: Scope, before: number, depth: number, 
       if (v) items.push(read(v, scope, before, depth + 1, seen));
     }
   }
+  // Appends, in source order: `insert(t, x)` (or an alias of table.insert) and
+  // index assignments `t[i] = x`.
+  const appends: ASTNode[] = [];
   walkAST(scope.body, (n) => {
-    if (n.type !== 'function_call' || n.range[1] > before) return;
-    const callee = calleeText(n, scope.source);
-    if (callee !== 'insert' && callee !== 'table.insert') return;
-    const args = values(n.children?.find((c) => c.type === 'arguments'));
-    if (args.length === 2 && args[0].type === 'identifier' && getNodeText(args[0], scope.source) === name) {
-      items.push(read(args[1], scope, before, depth + 1, seen));
+    if (n.range[1] > before) return;
+    if (n.type === 'function_call' && libraryCall(n, scope) === 'insert') {
+      const args = values(n.children?.find((c) => c.type === 'arguments'));
+      if (args.length === 2 && args[0].type === 'identifier' && getNodeText(args[0], scope.source) === name) appends.push(args[1]);
+    } else if (n.type === 'assignment_statement') {
+      const targets = values(n.children?.find((c) => c.type === 'variable_list'));
+      const exprs = values(n.children?.find((c) => c.type === 'expression_list'));
+      targets.forEach((t, i) => {
+        const base = t.type === 'bracket_index_expression' ? t.children?.[0] : undefined;
+        if (base?.type === 'identifier' && getNodeText(base, scope.source) === name && exprs[i]) appends.push(exprs[i]);
+      });
     }
   });
+  appends.sort((a, b) => a.range[0] - b.range[0]);
+  for (const value of appends) items.push(read(value, scope, before, depth + 1, seen));
   return items;
 }
 
@@ -215,11 +260,10 @@ function read(node: ASTNode, scope: Scope, before: number, depth: number, seen: 
     case 'unary_expression':
       return [{ kind: 'safe' }];
     case 'function_call': {
-      const name = calleeName(node, src);
-      if (name && ESCAPE_CALLS.has(name)) return [{ kind: 'safe' }];
-      const callee = calleeText(node, src);
+      const library = libraryCall(node, scope);
+      if (library === 'escape') return [{ kind: 'safe' }];
       const args = values(node.children?.find((c) => c.type === 'arguments'));
-      if (callee === 'table.concat' || callee === 'concat') {
+      if (library === 'concat') {
         const sep = args[1] ? read(args[1], scope, before, depth + 1, seen) : [];
         let items: Piece[][];
         if (args[0]?.type === 'identifier') {
@@ -235,21 +279,24 @@ function read(node: ASTNode, scope: Scope, before: number, depth: number, seen: 
         }
         return items.flatMap((item, i) => (i === 0 ? item : [...sep, ...item]));
       }
-      if (callee === 'string.format' || callee === 'fmt' || callee === 'format') return formatPieces(args, scope, before, depth, seen, node);
+      if (library === 'format') return formatPieces(args, scope, before, depth, seen, node);
       return [{ kind: 'raw', node }];
     }
     case 'identifier': {
       const name = getNodeText(node, src);
       const param = scope.params.has(name);
-      const local = assignmentsOf(name, scope.body, before, src);
-      const defs = local.length > 0 || param ? local : assignmentsOf(name, scope.chunk, before, src);
+      // Only assignments that end before this use: `local sql = concat { …, sql, … }`
+      // reads the earlier `sql`, not its own definition.
+      const cut = Math.min(before, node.range[0]);
+      const local = assignmentsOf(name, scope.body, cut, src);
+      const defs = local.length > 0 || param ? local : assignmentsOf(name, scope.chunk, cut, src);
       if (defs.length === 0) return [{ kind: 'raw', node }];
       const next = new Set([...seen, node]);
       // Several assignments (branches): the SQL is the last one's shape, but any
       // raw piece in any of them stands. A parameter keeps its caller's value on
       // any path that does not reassign it.
-      const readings = defs.map((d) => read(d, scope, before, depth + 1, next));
-      if (param && !assignedOnEveryPath(bodyBlock(scope), name, before, src)) readings.unshift([{ kind: 'raw', node }]);
+      const readings = defs.map((d) => read(d, scope, cut, depth + 1, next));
+      if (param && !assignedOnEveryPath(bodyBlock(scope), name, cut, src)) readings.unshift([{ kind: 'raw', node }]);
       const raw = readings.flat().filter((p) => p.kind === 'raw');
       const pieces = raw.length > 0 && readings[readings.length - 1].every((p) => p.kind !== 'raw')
         ? [...readings[readings.length - 1], ...raw]
@@ -264,19 +311,22 @@ function read(node: ASTNode, scope: Scope, before: number, depth: number, seen: 
 /** Whether `node` reads a non-`self` parameter of the scope, directly or through its locals. */
 function tainted(node: ASTNode, scope: Scope, before: number, depth: number, seen: Set<ASTNode>): boolean {
   if (depth > MAX_DEPTH) return false;
-  let found = false;
-  walkAST(node, (n) => {
-    if (found || n.type !== 'identifier') return;
-    const name = getNodeText(n, scope.source);
-    if (name === 'self') return;
-    if (scope.params.has(name)) { found = true; return; }
-    if (seen.has(n)) return;
-    const next = new Set([...seen, n]);
-    for (const def of assignmentsOf(name, scope.body, before, scope.source)) {
-      if (tainted(def, scope, before, depth + 1, next)) { found = true; return; }
-    }
-  });
-  return found;
+  // An escaping call's result is safe whatever it was given.
+  if (node.type === 'function_call' && libraryCall(node, scope) === 'escape') return false;
+  if (node.type === 'identifier') {
+    const name = getNodeText(node, scope.source);
+    if (name === 'self') return false;
+    if (scope.params.has(name)) return true;
+    if (seen.has(node)) return false;
+    const next = new Set([...seen, node]);
+    const cut = Math.min(before, node.range[0]);
+    return assignmentsOf(name, scope.body, cut, scope.source).some((def) => tainted(def, scope, cut, depth + 1, next));
+  }
+  // A field read (`opts.id`, `row[1]`) derives from its base, never its key name.
+  if (node.type === 'dot_index_expression' || node.type === 'method_index_expression') {
+    return node.children?.[0] ? tainted(node.children[0], scope, before, depth + 1, seen) : false;
+  }
+  return (node.children ?? []).some((c) => tainted(c, scope, before, depth + 1, seen));
 }
 
 /** Whether each raw piece sits inside a quote the literal text opened (`'` or `"`). */
@@ -292,6 +342,29 @@ function quotedRaw(pieces: Piece[]): boolean[] {
     }
     return p.kind === 'raw' && quote !== null;
   });
+}
+
+/**
+ * Whether each raw piece starts a statement: nothing but `;`-ended text before
+ * it. Such a piece is SQL handed in whole (a migration's `up_sql` wrapped in
+ * BEGIN…COMMIT), not a value spliced into a statement, so it is judged where
+ * that SQL is built, not here.
+ */
+function statementStarts(pieces: Piece[]): boolean[] {
+  let prefix = '';
+  return pieces.map((p) => {
+    const starts = p.kind === 'raw' && (prefix.trim() === '' || prefix.trimEnd().endsWith(';'));
+    prefix += p.kind === 'lit' ? p.text : '?';
+    return starts;
+  });
+}
+
+/** SQL evidence for a whole text, or for any statement of a `;`-separated batch
+ *  (`BEGIN; INSERT …; COMMIT;`), whose lead word alone is not evidence. */
+function isSqlText(text: string): boolean {
+  if (isSqlEvidence(text, DEFAULT_SQL_DIALECT)) return true;
+  const statements = text.split(';').map((s) => s.trim()).filter(Boolean);
+  return statements.length > 1 && statements.some((s) => isSqlEvidence(s, DEFAULT_SQL_DIALECT));
 }
 
 /** The innermost function containing `node`, else the chunk. */
@@ -337,10 +410,11 @@ export function extractLuaSqlCalls(file: AstFile): LuaSqlCallFact[] {
     const scope = scopeOf(call, functions, chunk, source);
     const pieces = read(sql, scope, call.range[0], 0, new Set());
     const text = pieces.map((p) => (p.kind === 'lit' ? p.text : '?')).join('');
-    if (!pieces.some((p) => p.kind === 'lit') || !isSqlEvidence(text, DEFAULT_SQL_DIALECT)) return;
+    if (!pieces.some((p) => p.kind === 'lit') || !isSqlText(text)) return;
     const quoted = quotedRaw(pieces);
+    const starts = statementStarts(pieces);
     const valueLines = [...new Set(pieces.flatMap((p, i) =>
-      p.kind === 'raw' && (quoted[i] || tainted(p.node, scope, call.range[0], 0, new Set())) ? [p.node.location.start.line] : []))].sort((a, b) => a - b);
+      p.kind === 'raw' && (quoted[i] || (!starts[i] && tainted(p.node, scope, call.range[0], 0, new Set()))) ? [p.node.location.start.line] : []))].sort((a, b) => a - b);
     const receiverNode = callee.children?.[0];
     out.push({
       file: file.file,
