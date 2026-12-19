@@ -1883,10 +1883,15 @@ export type GoDeclarationDocFact = {
  * node, first line to last. `line`/`column` are 1-based.
  */
 /**
- * One Lua `<receiver>:query(sql)` / `:execute(sql)` call whose SQL argument
- * reads as SQL, as the `lua-sql-calls` producer reads it (luaSqlCalls.ts).
+ * What the `lua-sql-calls` producer reads in one Lua file (luaSqlCalls.ts):
+ * query calls, wrappers that hand a parameter to a query call as its SQL, and
+ * other calls whose argument reads as SQL (joined to wrappers by the rule).
  */
-export type LuaSqlCallFact = {
+export type LuaSqlCallFact = LuaQueryCallFact | LuaSqlWrapperFact | LuaSqlWrapperCallFact;
+
+/** A `<receiver>:query(sql)` / `:execute(sql)` call whose SQL argument reads as SQL. */
+export type LuaQueryCallFact = {
+  kind: 'query';
   file: string;
   line: number;
   column: number;
@@ -1901,6 +1906,34 @@ export type LuaSqlCallFact = {
   /** A raw value sits inside a hand-written quote, or derives from a non-`self` parameter. */
   injected: boolean;
   /** The lines where those raw values enter the SQL text, ascending (the fix sites). */
+  valueLines: number[];
+};
+
+/** A function that hands its parameter to a query call as the SQL (whole, or as a statement of a batch). */
+export type LuaSqlWrapperFact = {
+  kind: 'wrapper';
+  file: string;
+  /** The query call's line. */
+  line: number;
+  /** The name callers use (`run`, `iterate`). */
+  name: string;
+  /** The parameter's index among the explicit parameters (a `:` method's `self` not counted). */
+  paramIndex: number;
+};
+
+/** A call (not a query call) passing an argument that reads as SQL, judged like a query call's. */
+export type LuaSqlWrapperCallFact = {
+  kind: 'wrapper-call';
+  file: string;
+  line: number;
+  column: number;
+  /** The called name (`run` for `run(...)`, `iterate` for `c:iterate(...)`). */
+  callee: string;
+  /** Which argument carries the SQL. */
+  argIndex: number;
+  enclosingFunction: string;
+  sqlText: string;
+  injected: boolean;
   valueLines: number[];
 };
 

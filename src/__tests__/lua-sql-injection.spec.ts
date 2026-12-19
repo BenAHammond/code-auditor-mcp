@@ -4,6 +4,7 @@
  * `<receiver>:query` / `:execute`.
  */
 import { describe, it, expect, beforeAll, afterEach } from 'vitest';
+import type { AstFile } from '../phase/types.js';
 import { mkdtemp, writeFile, mkdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -15,6 +16,7 @@ const dirs: string[] = [];
 
 /** Fixture lines several cases share. */
 const CONCAT_ALIAS = 'local concat = table.concat';
+const FIND_FN = 'local function find(db, name)';
 const RETURN_FIND = 'return find';
 
 beforeAll(async () => {
@@ -28,22 +30,29 @@ afterEach(async () => {
 
 /** The lines of a one-file Lua project's sql-injection-risk findings. */
 async function injectionLines(source: string): Promise<number[]> {
+  return (await injectionSites({ 'store.lua': source })).map((s) => s.line);
+}
+
+/** The sql-injection-risk findings of a Lua project of several files under src/. */
+async function injectionSites(files: Record<string, string>): Promise<{ file: string; line: number; message: string }[]> {
   const dir = await mkdtemp(join(tmpdir(), 'ca-lua-sqli-'));
   dirs.push(dir);
   await mkdir(join(dir, 'src'), { recursive: true });
-  await writeFile(join(dir, 'src', 'store.lua'), source, 'utf-8');
+  for (const [name, source] of Object.entries(files)) await writeFile(join(dir, 'src', name), source, 'utf-8');
   const result = await runAudit({ projectRoot: dir, writeToLedger: false });
-  const out: number[] = [];
+  const out: { file: string; line: number; message: string }[] = [];
   for (const r of Object.values(result.analyzerResults ?? {})) {
-    for (const v of r?.violations ?? []) if (v.rule === 'sql-injection-risk' && v.line !== undefined) out.push(v.line);
+    for (const v of r?.violations ?? []) {
+      if (v.rule === 'sql-injection-risk' && v.line !== undefined) out.push({ file: v.file.split('/').pop() ?? v.file, line: v.line, message: v.message });
+    }
   }
-  return out.sort((a, b) => a - b);
+  return out.sort((a, b) => a.file.localeCompare(b.file) || a.line - b.line);
 }
 
 describe('sql-injection-risk on Lua', () => {
   it('reports a value concatenated inside a hand-written quote', async () => {
     expect(await injectionLines([
-      'local function find(db, name)',
+      FIND_FN,
       '  return db:query("SELECT * FROM t WHERE name = \'" .. name .. "\'")',
       'end',
       RETURN_FIND,
@@ -53,7 +62,7 @@ describe('sql-injection-risk on Lua', () => {
 
   it('stays clean when the value is escaped', async () => {
     expect(await injectionLines([
-      'local function find(db, name)',
+      FIND_FN,
       '  return db:query("SELECT * FROM t WHERE name = " .. db:escape_literal(name))',
       'end',
       RETURN_FIND,
@@ -224,6 +233,70 @@ describe('sql-injection-risk on Lua: whole statements handed in', () => {
       'return M',
       '',
     ].join('\n'))).toEqual([]);
+  });
+});
+
+describe('sql-injection-risk on Lua: SQL handed to a wrapper', () => {
+  it('reports the caller that builds the SQL for a local wrapper, naming the wrapper, and keeps the escaped caller clean', async () => {
+    const sites = await injectionSites({
+      'store.lua': [
+        'local function run(db, sql)',
+        '  return db:query(sql)',
+        'end',
+        FIND_FN,
+        '  return run(db, "SELECT * FROM t WHERE name = \'" .. name .. "\'")',
+        'end',
+        'local function find_safe(db, name)',
+        '  return run(db, "SELECT * FROM t WHERE name = " .. db:escape_literal(name))',
+        'end',
+        'return { find = find, find_safe = find_safe }',
+        '',
+      ].join('\n'),
+    });
+    expect(sites.map((s) => s.line)).toEqual([5]);
+    expect(sites[0].message).toContain('in run');
+  });
+
+  it('joins a method wrapper defined in another file to its callers', async () => {
+    const sites = await injectionSites({
+      'connector.lua': [
+        'local C = {}',
+        'function C:iterate(sql)',
+        '  return self.conn:query(sql)',
+        'end',
+        'return C',
+        '',
+      ].join('\n'),
+      'migration.lua': [
+        'local function up(connector, table_name)',
+        '  for row in connector:iterate("SELECT id FROM routes WHERE name = \'" .. table_name .. "\'") do end',
+        '  for row in connector:iterate("SELECT id FROM routes") do end',
+        'end',
+        'return up',
+        '',
+      ].join('\n'),
+    });
+    expect(sites.map((s) => `${s.file}:${s.line}`)).toEqual(['migration.lua:2']);
+  });
+});
+
+describe('lua-sql-calls stays linear in the number of calls', () => {
+  it('reads a file of 4,000 calls without judging each one against the whole file', async () => {
+    const { extractLuaSqlCalls } = await import('../phase/luaSqlCalls.js');
+    const { LanguageRegistry } = await import('../languages/index.js');
+    const lines = ['local log = print', 'local function f(conn, a)'];
+    for (let i = 0; i < 4000; i++) lines.push(`  log("step", a, ${i})`);
+    lines.push('  return conn:query("SELECT * FROM t WHERE id = \'" .. a .. "\'")', 'end', 'return f', '');
+    const source = lines.join('\n');
+    const adapter = LanguageRegistry.getInstance().getAdapterForFile('big.lua');
+    if (!adapter) throw new Error('no Lua adapter registered');
+    const ast = await adapter.parse('big.lua', source);
+    const file: AstFile = { file: 'big.lua', format: 'lua', source, ast, adapter };
+    const started = performance.now();
+    const facts = extractLuaSqlCalls(file);
+    const elapsed = performance.now() - started;
+    expect(facts.filter((f) => f.kind === 'query')).toHaveLength(1);
+    expect(elapsed).toBeLessThan(1000);
   });
 });
 

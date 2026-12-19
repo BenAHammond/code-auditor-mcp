@@ -179,8 +179,24 @@ const sqlInjectionRisk: RuleDefinition<SqlInjectionNeeds> = {
     const ordinals = new Map<string, number>();
 
     // Lua: the call's SQL argument reads as SQL (its receiver proof); a raw
-    // value inside a hand-written quote, or from a non-`self` parameter, is injected.
-    for (const call of ctx.facts['lua-sql-calls'] ?? []) {
+    // value inside a hand-written quote, or from a non-`self` parameter, is
+    // injected. A call to a wrapper (a function that hands that argument to a
+    // query call as its SQL) is judged where its caller builds the SQL.
+    const luaFacts = ctx.facts['lua-sql-calls'] ?? [];
+    const wrappers = new Map<string, { file: string; line: number }>();
+    for (const f of luaFacts) {
+      if (f.kind === 'wrapper' && !wrappers.has(`${f.name}#${f.paramIndex}`)) wrappers.set(`${f.name}#${f.paramIndex}`, f);
+    }
+    const luaSites: { file: string; line: number; column: number; name: string; enclosingFunction: string; injected: boolean; valueLines: number[]; runs: string }[] = [];
+    for (const f of luaFacts) {
+      if (f.kind === 'query') {
+        luaSites.push({ ...f, name: f.method, runs: `${f.receiver}:${f.method}` });
+      } else if (f.kind === 'wrapper-call') {
+        const wrapper = wrappers.get(`${f.callee}#${f.argIndex}`);
+        if (wrapper) luaSites.push({ ...f, name: f.callee, runs: `${f.callee} (which runs it at ${wrapper.file}:${wrapper.line})` });
+      }
+    }
+    for (const call of luaSites) {
       ctx.emitCandidate?.({
         ruleId: 'sql-injection-risk',
         file: call.file,
@@ -189,22 +205,22 @@ const sqlInjectionRisk: RuleDefinition<SqlInjectionNeeds> = {
       });
       if (!call.injected) continue;
       // Reported where the value is spliced into the SQL (where the fix goes),
-      // naming the query call that runs it.
+      // naming the call that runs it.
       const line = call.valueLines[0] ?? call.line;
       out.push({
         ruleId: 'sql-injection-risk',
         severity: 'critical',
         message: line === call.line
-          ? `Potential SQL injection risk in ${call.method}. Use parameterized queries.`
-          : `Potential SQL injection risk in ${call.method} (the SQL built here runs at line ${call.line}). Use parameterized queries.`,
+          ? `Potential SQL injection risk in ${call.name}. Use parameterized queries.`
+          : `Potential SQL injection risk in ${call.name} (the SQL built here runs at line ${call.line}). Use parameterized queries.`,
         file: call.file,
         line,
         column: line === call.line ? call.column : 1,
-        symbol: nextSymbol(call.enclosingFunction, call.method, ordinals),
+        symbol: nextSymbol(call.enclosingFunction, call.name, ordinals),
         resolution: {
           action: 'parameterize',
-          summary: `The SQL passed to ${call.receiver}:${call.method} concatenates a value with \`..\`. Bind it through the driver's placeholders, or wrap it in the connector's escape (escape_literal for a value, escape_identifier for a name) instead of quoting it by hand.`,
-          symbols: [call.method],
+          summary: `The SQL passed to ${call.runs} concatenates a value with \`..\`. Bind it through the driver's placeholders, or wrap it in the connector's escape (escape_literal for a value, escape_identifier for a name) instead of quoting it by hand.`,
+          symbols: [call.name],
           files: [call.file],
           lines: [...new Set([...call.valueLines, call.line])],
         },

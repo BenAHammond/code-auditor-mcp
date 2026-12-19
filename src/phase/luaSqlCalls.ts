@@ -44,7 +44,7 @@ const MAX_DEPTH = 8;
 type Piece = { kind: 'lit'; text: string } | { kind: 'safe' } | { kind: 'raw'; node: ASTNode };
 
 /** The scope a SQL argument is read in: its function (or the chunk) and that function's parameters. */
-type Scope = { body: ASTNode; chunk: ASTNode; params: Set<string>; source: string };
+type Scope = { body: ASTNode; chunk: ASTNode; params: Set<string>; paramList: string[]; source: string; aliases: Map<string, LibraryCall> };
 
 /** The value children of a node, punctuation dropped. */
 function values(node: ASTNode | undefined): ASTNode[] {
@@ -88,13 +88,42 @@ function libraryCall(call: ASTNode, scope: Scope): LibraryCall | null {
   if (LIBRARY[text]) return LIBRARY[text];
   const callee = call.children?.[0];
   if (callee?.type !== 'identifier') return null;
-  for (const def of assignmentsOf(text, scope.chunk, Number.MAX_SAFE_INTEGER, src)) {
-    const target = getNodeText(def, src);
-    if (LIBRARY[target] && target.includes('.')) return LIBRARY[target];
-    const last = target.split(/[.:]/).pop() ?? '';
-    if (def.type !== 'function_call' && ESCAPE_CALLS.has(last)) return 'escape';
-  }
-  return null;
+  return scope.aliases.get(text) ?? null;
+}
+
+/** Every alias the file binds to a library builder or an escape, read once per file. */
+function fileAliases(chunk: ASTNode, source: string): Map<string, LibraryCall> {
+  const aliases = new Map<string, LibraryCall>();
+  walkAST(chunk, (n) => {
+    if (n.type !== 'assignment_statement') return;
+    const targets = values(n.children?.find((c) => c.type === 'variable_list'));
+    const exprs = values(n.children?.find((c) => c.type === 'expression_list'));
+    targets.forEach((t, i) => {
+      const def = exprs[i];
+      if (t.type !== 'identifier' || !def) return;
+      const name = getNodeText(t, source);
+      if (aliases.has(name)) return;
+      const target = getNodeText(def, source);
+      const last = target.split(/[.:]/).pop() ?? '';
+      if (LIBRARY[target] && target.includes('.')) aliases.set(name, LIBRARY[target]);
+      else if (def.type !== 'function_call' && ESCAPE_CALLS.has(last)) aliases.set(name, 'escape');
+    });
+  });
+  return aliases;
+}
+
+/** The names the file assigns text that names a SQL keyword: the locals worth reading as SQL. */
+function sqlishNames(chunk: ASTNode, source: string): Set<string> {
+  const names = new Set<string>();
+  walkAST(chunk, (n) => {
+    if (n.type !== 'assignment_statement') return;
+    const targets = values(n.children?.find((c) => c.type === 'variable_list'));
+    const exprs = values(n.children?.find((c) => c.type === 'expression_list'));
+    targets.forEach((t, i) => {
+      if (t.type === 'identifier' && exprs[i] && SQL_WORD.test(getNodeText(exprs[i], source))) names.add(getNodeText(t, source));
+    });
+  });
+  return names;
 }
 
 /** A string literal's contents, without its delimiters. */
@@ -329,6 +358,34 @@ function tainted(node: ASTNode, scope: Scope, before: number, depth: number, see
   return (node.children ?? []).some((c) => tainted(c, scope, before, depth + 1, seen));
 }
 
+/**
+ * The parameter handed in whole as `node`: the parameter itself, a local bound
+ * to it, or a call's first argument (`strip(up_sql)`). Never a value inside a
+ * table, an index or a later argument (`render(tpl, { T = name })`), which is
+ * spliced into SQL rather than being the SQL.
+ */
+function wholeParam(node: ASTNode, scope: Scope, before: number, depth: number, seen: Set<ASTNode>): string | null {
+  if (depth > MAX_DEPTH) return null;
+  if (node.type === 'parenthesized_expression') return values(node)[0] ? wholeParam(values(node)[0], scope, before, depth + 1, seen) : null;
+  if (node.type === 'function_call') {
+    if (libraryCall(node, scope) !== null) return null;
+    const first = values(node.children?.find((c) => c.type === 'arguments'))[0];
+    return first ? wholeParam(first, scope, before, depth + 1, seen) : null;
+  }
+  if (node.type !== 'identifier') return null;
+  const name = getNodeText(node, scope.source);
+  if (name === 'self') return null;
+  if (scope.params.has(name)) return name;
+  if (seen.has(node)) return null;
+  const next = new Set([...seen, node]);
+  const cut = Math.min(before, node.range[0]);
+  for (const def of assignmentsOf(name, scope.body, cut, scope.source)) {
+    const found = wholeParam(def, scope, cut, depth + 1, next);
+    if (found) return found;
+  }
+  return null;
+}
+
 /** Whether each raw piece sits inside a quote the literal text opened (`'` or `"`). */
 function quotedRaw(pieces: Piece[]): boolean[] {
   let quote: string | null = null;
@@ -368,17 +425,19 @@ function isSqlText(text: string): boolean {
 }
 
 /** The innermost function containing `node`, else the chunk. */
-function scopeOf(node: ASTNode, functions: ASTNode[], chunk: ASTNode, source: string): Scope {
+function scopeOf(node: ASTNode, functions: ASTNode[], chunk: ASTNode, source: string, aliases: Map<string, LibraryCall>): Scope {
   let fn: ASTNode | undefined;
   for (const f of functions) {
     if (f.range[0] <= node.range[0] && node.range[1] <= f.range[1] && (!fn || f.range[0] >= fn.range[0])) fn = f;
   }
   const params = new Set<string>();
   const list = fn?.children?.find((c) => c.type === 'parameters');
-  for (const p of values(list)) if (p.type === 'identifier') params.add(getNodeText(p, source));
+  // The explicit parameters, in order: what a caller's argument index names.
+  const paramList = values(list).map((p) => (p.type === 'identifier' ? getNodeText(p, source) : ''));
+  for (const p of paramList) if (p) params.add(p);
   // A `function T:m(...)` method has an implicit `self`.
   if (fn && fn.children?.some((c) => c.type === 'method_index_expression')) params.add('self');
-  return { body: fn ?? chunk, chunk, params, source };
+  return { body: fn ?? chunk, chunk, params, paramList, source, aliases };
 }
 
 /** The enclosing function's name, as the rule's finding symbol. */
@@ -388,44 +447,110 @@ function functionName(scope: Scope, source: string): string {
   return name ? getNodeText(name, source) : '<anonymous>';
 }
 
+/** A cheap gate before the SQL parse: the text names a statement keyword. */
+const SQL_WORD = /\b(select|insert|update|delete|with|create|alter|drop|begin|listen|unlisten|replace|upsert|merge|truncate|grant|revoke)\b/i;
+
+/** The verdict on one SQL argument: its literal text and the lines where values are spliced in unsafely. */
+type Judged = { text: string; valueLines: number[]; pieces: Piece[]; starts: boolean[] };
+
+/** Read and judge one argument as SQL; null when it does not read as SQL. */
+function judge(arg: ASTNode, scope: Scope, before: number): Judged | null {
+  const pieces = read(arg, scope, before, 0, new Set());
+  const text = pieces.map((p) => (p.kind === 'lit' ? p.text : '?')).join('');
+  if (!pieces.some((p) => p.kind === 'lit') || !SQL_WORD.test(text) || !isSqlText(text)) return null;
+  const quoted = quotedRaw(pieces);
+  const starts = statementStarts(pieces);
+  const valueLines = [...new Set(pieces.flatMap((p, i) =>
+    p.kind === 'raw' && (quoted[i] || (!starts[i] && tainted(p.node, scope, before, 0, new Set()))) ? [p.node.location.start.line] : []))].sort((a, b) => a - b);
+  return { text, valueLines, pieces, starts };
+}
+
+/** The called name of the enclosing function (`find` for `function M.find`, `iterate` for `function _mt:iterate`). */
+function shortName(scope: Scope, source: string): string {
+  return functionName(scope, source).split(/[.:]/).pop() ?? '';
+}
+
 /**
- * Project one parsed Lua file's query calls.
+ * Project one parsed Lua file's SQL calls: each query call whose SQL argument
+ * reads as SQL; each function that hands a parameter to a query call as the
+ * SQL (a wrapper); and each other call passing an argument that reads as SQL,
+ * judged the same way so the rule can join it to a wrapper of that name.
+ *
  * @param file - The parsed `.lua` file.
- * @returns One fact per query call whose SQL argument reads as SQL.
+ * @returns The file's query calls, wrappers and SQL-carrying calls.
  */
 export function extractLuaSqlCalls(file: AstFile): LuaSqlCallFact[] {
   const source = file.source;
   const chunk = file.ast.root;
   const functions: ASTNode[] = [];
   walkAST(chunk, (n) => { if (FUNCTIONS.has(n.type)) functions.push(n); });
+  const aliases = fileAliases(chunk, source);
+  const sqlish = sqlishNames(chunk, source);
   const out: LuaSqlCallFact[] = [];
   walkAST(chunk, (call) => {
     if (call.type !== 'function_call') return;
     const callee = call.children?.[0];
-    if (callee?.type !== 'method_index_expression') return;
-    const method = calleeName(call, source);
-    if (!method || !QUERY_METHODS.has(method)) return;
-    const sql = values(call.children?.find((c) => c.type === 'arguments'))[0];
-    if (!sql) return;
-    const scope = scopeOf(call, functions, chunk, source);
-    const pieces = read(sql, scope, call.range[0], 0, new Set());
-    const text = pieces.map((p) => (p.kind === 'lit' ? p.text : '?')).join('');
-    if (!pieces.some((p) => p.kind === 'lit') || !isSqlText(text)) return;
-    const quoted = quotedRaw(pieces);
-    const starts = statementStarts(pieces);
-    const valueLines = [...new Set(pieces.flatMap((p, i) =>
-      p.kind === 'raw' && (quoted[i] || (!starts[i] && tainted(p.node, scope, call.range[0], 0, new Set()))) ? [p.node.location.start.line] : []))].sort((a, b) => a - b);
-    const receiverNode = callee.children?.[0];
-    out.push({
-      file: file.file,
-      line: call.location.start.line,
-      column: call.location.start.column,
-      method,
-      receiver: receiverNode ? getNodeText(receiverNode, source) : '',
-      enclosingFunction: functionName(scope, source),
-      sqlText: text,
-      injected: valueLines.length > 0,
-      valueLines,
+    const name = calleeName(call, source);
+    if (!callee || !name) return;
+    const args = values(call.children?.find((c) => c.type === 'arguments'));
+    const isQuery = callee.type === 'method_index_expression' && QUERY_METHODS.has(name);
+    // Only an argument that names a SQL keyword itself, or a local assigned such
+    // text, is worth reading for a non-query call.
+    const candidates = isQuery ? [] : args.map((arg, i) => ({ arg, i })).filter(({ arg }) =>
+      SQL_WORD.test(getNodeText(arg, source)) || (arg.type === 'identifier' && sqlish.has(getNodeText(arg, source))));
+    if (!isQuery && candidates.length === 0) return;
+    const scope = scopeOf(call, functions, chunk, source, aliases);
+    if (isQuery) {
+      const sql = args[0];
+      if (!sql) return;
+      const pieces = read(sql, scope, call.range[0], 0, new Set());
+      // A parameter handed to the query whole, or as a statement of a batch,
+      // makes this function a wrapper: its callers supply the SQL.
+      const starts = statementStarts(pieces);
+      const wrapperName = scope.body !== chunk ? shortName(scope, source) : '';
+      if (wrapperName && wrapperName !== '<anonymous>') {
+        for (const [i, p] of pieces.entries()) {
+          if (p.kind !== 'raw' || !(pieces.length === 1 || starts[i])) continue;
+          const param = wholeParam(p.node, scope, call.range[0], 0, new Set());
+          const index = param ? scope.paramList.indexOf(param) : -1;
+          if (index >= 0) {
+            out.push({ kind: 'wrapper', file: file.file, line: call.location.start.line, name: wrapperName, paramIndex: index });
+          }
+        }
+      }
+      const judged = judge(sql, scope, call.range[0]);
+      if (!judged) return;
+      const receiverNode = callee.children?.[0];
+      out.push({
+        kind: 'query',
+        file: file.file,
+        line: call.location.start.line,
+        column: call.location.start.column,
+        method: name,
+        receiver: receiverNode ? getNodeText(receiverNode, source) : '',
+        enclosingFunction: functionName(scope, source),
+        sqlText: judged.text,
+        injected: judged.valueLines.length > 0,
+        valueLines: judged.valueLines,
+      });
+      return;
+    }
+    if (libraryCall(call, scope) !== null) return;
+    candidates.forEach(({ arg, i: argIndex }) => {
+      const judged = judge(arg, scope, call.range[0]);
+      if (!judged) return;
+      out.push({
+        kind: 'wrapper-call',
+        file: file.file,
+        line: call.location.start.line,
+        column: call.location.start.column,
+        callee: name,
+        argIndex,
+        enclosingFunction: functionName(scope, source),
+        sqlText: judged.text,
+        injected: judged.valueLines.length > 0,
+        valueLines: judged.valueLines,
+      });
     });
   });
   return out;
