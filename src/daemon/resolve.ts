@@ -9,6 +9,10 @@
  *      status *is* the answer (never an empty findings list).
  *   3. **absent** — no daemon; run in-process, exactly as before (R2: the
  *      daemon is an optimisation, never a dependency).
+ *   4. **stalled** — no daemon, because the last one's audit never returned and
+ *      its watchdog killed it (a recent stall marker). A hook reports this as a
+ *      broken run naming the deadline; nothing restarts a daemon automatically
+ *      until the marker ages out or a seed completes.
  *
  * The socket is the only discovery mechanism: probe it, then ask for status.
  * A daemon that died between the probe and the status request (or left a stale
@@ -19,9 +23,9 @@
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
-import { openSync, mkdirSync } from 'node:fs';
+import { openSync, mkdirSync, readFileSync } from 'node:fs';
 
-import { resolveDaemonSocketPath, resolveDaemonLogPath } from '../dataPaths.js';
+import { resolveDaemonSocketPath, resolveDaemonLogPath, resolveDaemonStallPath } from '../dataPaths.js';
 import { isDaemonListening, sendSocketRequest } from './socketClient.js';
 import type {
   DaemonState,
@@ -29,12 +33,60 @@ import type {
   DaemonDiagnosticsResult,
 } from './types.js';
 
-export type ResolutionMode = 'ready' | 'not-ready' | 'absent';
+export type ResolutionMode = 'ready' | 'not-ready' | 'absent' | 'stalled';
+
+/** A stall the daemon's watchdog recorded before killing it. */
+export interface DaemonStall {
+  /** When the watchdog fired (epoch ms). */
+  at: number;
+  /** The deadline the audit exceeded (ms). */
+  stallMs: number;
+  /** The daemon log holding the FATAL line. */
+  logPath: string | null;
+}
 
 export interface ResolvedDaemon {
   mode: ResolutionMode;
   socketPath: string;
   state?: DaemonState;
+  /** Present when `mode` is `stalled`. */
+  stall?: DaemonStall;
+}
+
+/** How long a stall keeps the daemon from being started automatically again. */
+export const STALL_COOLDOWN_MS = 60 * 60 * 1000;
+
+/**
+ * The recent stall recorded for this project, or null when there is none.
+ * @param projectRoot - The project root the daemon serves.
+ * @param now - The current time (epoch ms).
+ * @returns The stall when its marker is younger than {@link STALL_COOLDOWN_MS}.
+ */
+export function readDaemonStall(projectRoot: string, now = Date.now()): DaemonStall | null {
+  let parsed: Partial<DaemonStall>;
+  try {
+    parsed = JSON.parse(readFileSync(resolveDaemonStallPath(projectRoot), 'utf8'));
+  } catch {
+    return null;
+  }
+  if (typeof parsed.at !== 'number' || typeof parsed.stallMs !== 'number') return null;
+  if (now - parsed.at >= STALL_COOLDOWN_MS) return null;
+  return { at: parsed.at, stallMs: parsed.stallMs, logPath: parsed.logPath ?? null };
+}
+
+/**
+ * The one-line report a hook prints for a stalled daemon.
+ * @param stall - The recorded stall.
+ * @returns A message naming the deadline, the time, the log, and how to retry.
+ */
+export function describeDaemonStall(stall: DaemonStall): string {
+  const limit = stall.stallMs < 10_000 ? `${stall.stallMs}ms` : `${Math.round(stall.stallMs / 1000)}s`;
+  return (
+    `code-auditor: broken run. The background audit for this project exceeded its ${limit} deadline ` +
+    `at ${new Date(stall.at).toISOString()} and was stopped, so no findings are available. ` +
+    (stall.logPath ? `See ${stall.logPath}. ` : '') +
+    'Retry with `code-audit daemon start`.'
+  );
 }
 
 /** Entrypoint for the detached daemon process (mirrors `resolveJobRunnerEntrypoint`). */
@@ -54,7 +106,10 @@ function resolveDaemonEntrypoint(): string {
 export async function resolveDaemon(projectRoot: string): Promise<ResolvedDaemon> {
   const socketPath = resolveDaemonSocketPath(projectRoot);
   const listening = await isDaemonListening(socketPath);
-  if (!listening) return { mode: 'absent', socketPath };
+  if (!listening) {
+    const stall = readDaemonStall(projectRoot);
+    return stall ? { mode: 'stalled', socketPath, stall } : { mode: 'absent', socketPath };
+  }
 
   const resp = await sendSocketRequest(socketPath, { id: 1, method: 'status', params: {} });
   if (!resp || !resp.ok) return { mode: 'absent', socketPath };

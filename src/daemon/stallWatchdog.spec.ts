@@ -14,6 +14,7 @@ describe('stall watchdog', () => {
   it('detects a blocked event loop from its own thread', async () => {
     const dog = startStallWatchdog({ stallMs: 600, action: 'flag' });
     try {
+      await dog.ready();
       blockFor(2_500);
       expect(dog.stalled()).toBe(true);
     } finally {
@@ -24,6 +25,7 @@ describe('stall watchdog', () => {
   it('stays quiet while the event loop keeps turning', async () => {
     const dog = startStallWatchdog({ stallMs: 1_500, action: 'flag' });
     try {
+      await dog.ready();
       await sleep(3_000);
       expect(dog.stalled()).toBe(false);
     } finally {

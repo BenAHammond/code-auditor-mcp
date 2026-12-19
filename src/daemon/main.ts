@@ -24,7 +24,7 @@ import { DaemonCore } from './core.js';
 import { SocketFace } from './socketServer.js';
 import { LspFace } from './lspServer.js';
 import { isDaemonListening } from './socketClient.js';
-import { resolveDaemonSocketPath } from '../dataPaths.js';
+import { resolveDaemonSocketPath, resolveDaemonStallPath, resolveDaemonLogPath } from '../dataPaths.js';
 import { resolveProjectConfig } from '../config/configLoader.js';
 import { PACKAGE_VERSION } from '../constants.js';
 import { parseArgs, USAGE } from './args.js';
@@ -128,12 +128,16 @@ export async function runDaemonForeground(options: DaemonRunOptions): Promise<vo
     idleTimeoutMs = DEFAULT_IDLE_TIMEOUT_MS;
   }
 
+  let lastStatus: string | undefined;
   const core = new DaemonCore({
     projectRoot,
     configName: options.configName,
     idleTimeoutMs,
     onState: (state) => {
-      if (foreground) console.error(`[code-auditor-daemon] ${state.status}`);
+      // `state` fires on every progress tick; log status transitions only.
+      if (!foreground || state.status === lastStatus) return;
+      lastStatus = state.status;
+      console.error(`[code-auditor-daemon] ${state.status}`);
     },
   });
   const face = new SocketFace({ core, socketPath });
@@ -146,7 +150,10 @@ export async function runDaemonForeground(options: DaemonRunOptions): Promise<vo
   // An analysis that never returns blocks this thread, and with it the idle
   // timer and the signal handlers. The watchdog runs on its own thread and
   // kills a daemon whose event loop stays blocked past the stall limit.
-  const watchdog = startStallWatchdog();
+  const watchdog = startStallWatchdog({
+    markerPath: resolveDaemonStallPath(projectRoot),
+    logPath: resolveDaemonLogPath(projectRoot),
+  });
   let finished = false;
   const finish = async (): Promise<void> => {
     if (finished) return;

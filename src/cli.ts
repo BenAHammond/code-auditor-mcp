@@ -784,6 +784,15 @@ program
       if (resolvedPaths.length > 0 && options.format !== 'sarif') {
         const { resolveDaemon, readDaemonDiagnostics, startDaemonDetached } = await import('./daemon/resolve.js');
         const daemon = await resolveDaemon(projectRoot);
+        if (daemon.mode === 'stalled') {
+          // The last daemon's audit never returned and its watchdog killed it.
+          // A hook must not pass silently on a project nothing can audit: exit
+          // 1, the contract's "broken hook", naming the deadline. A direct
+          // caller is told and falls through to the scoped in-process audit.
+          const { describeDaemonStall } = await import('./daemon/resolve.js');
+          console.error(describeDaemonStall(daemon.stall!));
+          if (hookMode) process.exit(1);
+        }
         if (daemon.mode === 'not-ready') {
           // Hook mode (Spec 68 §hook-contract): never block the edit on an audit the
           // daemon can't serve yet — it is still indexing, and the finding arrives on

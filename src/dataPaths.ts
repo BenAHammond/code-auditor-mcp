@@ -88,6 +88,18 @@ export function resolveDaemonLogPath(projectRoot: string): string {
 }
 
 /**
+ * Marker the daemon's stall watchdog writes before it kills a daemon whose
+ * audit never returned. While it is recent, hooks report a broken run instead
+ * of silently passing, and the daemon is not respawned into the same stall.
+ * @param projectRoot - The project root the daemon serves.
+ * @returns Absolute path of the stall marker (beside the daemon log).
+ */
+export function resolveDaemonStallPath(projectRoot: string): string {
+  const dir = path.join(getFallbackCacheRoot(), 'logs');
+  return path.join(dir, `code-auditor-${projectHash(projectRoot)}.stalled.json`);
+}
+
+/**
  * Log file for the MCP server in development mode (explicit `--dev` only).
  *
  * Routed to the OS cache `logs/` dir rather than `process.cwd()`: dev mode is a

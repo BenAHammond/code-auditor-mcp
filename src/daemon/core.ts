@@ -15,7 +15,7 @@
  */
 
 import { EventEmitter } from 'node:events';
-import { watch, statSync, existsSync, readFileSync } from 'node:fs';
+import { watch, statSync, existsSync, readFileSync, rmSync } from 'node:fs';
 import { hostname } from 'node:os';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
@@ -23,6 +23,7 @@ import { createHash } from 'node:crypto';
 import { createAuditRunner } from '../auditRunner.js';
 import { CodeIndexDB } from '../codeIndexDB.js';
 import { PACKAGE_VERSION } from '../constants.js';
+import { resolveDaemonStallPath } from '../dataPaths.js';
 import {
   createLedgerRun,
   writeAuditToLedger,
@@ -130,6 +131,7 @@ export class DaemonCore extends EventEmitter {
     this.projectRoot = path.resolve(options.projectRoot);
     this.configName = options.configName;
     this.idleTimeoutMs = options.idleTimeoutMs;
+    if (options.onState) this.on('state', options.onState);
   }
 
   /** Called by each face when a client connects/disconnects (idle tracking). */
@@ -365,6 +367,9 @@ export class DaemonCore extends EventEmitter {
     this.idleTimer = startIdleTimer(() => this.checkIdle());
 
     await this.seed();
+    // A seed that finished proves the project audits again: drop any stall a
+    // previous daemon's watchdog recorded, so hooks stop reporting it.
+    rmSync(resolveDaemonStallPath(this.projectRoot), { force: true });
 
     this.status = 'ready';
     this.markActivity();

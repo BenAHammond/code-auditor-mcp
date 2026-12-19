@@ -13,10 +13,12 @@
  * stderr (fd 2 directly: a worker's `console` output is relayed through the
  * blocked main thread and would never appear) and then acts:
  *
- * - `kill` (production): SIGKILL the process. The existing crash recovery
- *   applies: the next daemon removes the stale socket and reclaims the lease,
- *   and a client whose daemon vanished gets no answer and runs the audit
- *   itself. A stuck run never reports as clean.
+ * - `kill` (production): record the stall in a marker file beside the daemon
+ *   log (see `resolveDaemonStallPath`), then SIGKILL the process. While the
+ *   marker is recent, a hook reports a broken run naming the deadline rather
+ *   than passing silently, and no new daemon is started into the same stall.
+ *   The existing crash recovery cleans up after the kill: the next daemon
+ *   removes the stale socket and reclaims the lease.
  * - `flag` (tests): set a shared flag instead, so a test can block its own main
  *   thread and observe the detection without being killed.
  */
@@ -32,8 +34,9 @@ const BEAT_MS = 1_000;
 /** Plain JavaScript, evaluated in the worker (no TS loader needed there). */
 const WORKER_SOURCE = `
 const { workerData } = require('node:worker_threads');
-const { writeSync } = require('node:fs');
-const { beat, flag, stallMs, beatMs, action, pid } = workerData;
+const { writeSync, writeFileSync, mkdirSync } = require('node:fs');
+const { dirname } = require('node:path');
+const { beat, flag, stallMs, beatMs, action, pid, markerPath, logPath } = workerData;
 const beats = new BigInt64Array(beat);
 const flags = new Int32Array(flag);
 for (;;) {
@@ -47,6 +50,14 @@ for (;;) {
     ' (limit ' + fmt(stallMs) + '); an analysis never returned. ' +
     (action === 'kill' ? 'Killing daemon pid ' + pid + '; the next request starts a fresh one.' : 'Stall flagged.') + '\\n';
   try { writeSync(2, line); } catch {}
+  if (markerPath) {
+    try {
+      mkdirSync(dirname(markerPath), { recursive: true });
+      writeFileSync(markerPath, JSON.stringify({ at: Date.now(), stallMs, pid, logPath }) + '\\n');
+    } catch (err) {
+      try { writeSync(2, '[code-auditor-daemon] could not record the stall at ' + markerPath + ': ' + err.message + '\\n'); } catch {}
+    }
+  }
   if (action === 'kill') process.kill(pid, 'SIGKILL');
   Atomics.store(flags, 0, 1);
   break;
@@ -59,10 +70,16 @@ export interface StallWatchdogOptions {
   stallMs?: number;
   /** `kill` the process (production) or only set the stall flag (tests). */
   action?: 'kill' | 'flag';
+  /** Where to record the stall before acting, so clients report it (production only). */
+  markerPath?: string;
+  /** The daemon log the marker points readers to. */
+  logPath?: string;
 }
 
 /** A running watchdog. */
 export interface StallWatchdog {
+  /** Resolves once the checker thread is running (it boots asynchronously). */
+  ready(): Promise<void>;
   /** True once a stall was detected (only observable with `action: 'flag'`). */
   stalled(): boolean;
   /** Stop the heartbeat and the worker. */
@@ -99,12 +116,27 @@ export function startStallWatchdog(options: StallWatchdogOptions = {}): StallWat
 
   const worker = new Worker(WORKER_SOURCE, {
     eval: true,
-    workerData: { beat, flag, stallMs, beatMs: BEAT_MS, action, pid: process.pid },
+    workerData: {
+      beat,
+      flag,
+      stallMs,
+      beatMs: BEAT_MS,
+      action,
+      pid: process.pid,
+      markerPath: options.markerPath ?? null,
+      logPath: options.logPath ?? null,
+    },
   });
   // The watchdog must never keep a finished daemon alive.
   worker.unref();
+  const online = new Promise<void>((resolve) => worker.once('online', () => resolve()));
+  // A watchdog that failed to run protects nothing; say so rather than fail quietly.
+  worker.on('error', (err: Error) => {
+    process.stderr.write(`[code-auditor-daemon] stall watchdog failed: ${err?.message ?? err}\n`);
+  });
 
   return {
+    ready: () => online,
     stalled: () => Atomics.load(flags, 0) === 1,
     stop: async () => {
       clearInterval(timer);
