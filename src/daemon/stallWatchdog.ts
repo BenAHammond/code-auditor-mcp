@@ -48,7 +48,7 @@ for (;;) {
   const fmt = (ms) => (ms < 10000 ? ms + 'ms' : Math.round(ms / 1000) + 's');
   const line = '[code-auditor-daemon] FATAL: event loop blocked for ' + fmt(age) +
     ' (limit ' + fmt(stallMs) + '); an analysis never returned. ' +
-    (action === 'kill' ? 'Killing daemon pid ' + pid + '; the next request starts a fresh one.' : 'Stall flagged.') + '\\n';
+    (action === 'kill' ? 'Killing daemon pid ' + pid + '; hooks report a broken run until code-audit daemon start runs or an hour passes.' : 'Stall flagged.') + '\\n';
   try { writeSync(2, line); } catch {}
   if (markerPath) {
     try {
