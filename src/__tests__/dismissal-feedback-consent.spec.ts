@@ -12,7 +12,8 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync,
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { runCliInProcess } from '../../test/hermetic/cli.js';
-import { ISSUES_URL, setConsentTerminal } from '../feedbackConsent.js';
+import { ISSUES_URL, askOn, falsePositiveIssueUrl, setConsentTerminal } from '../feedbackConsent.js';
+import { PassThrough, Readable } from 'node:stream';
 
 /** An undocumented eight-parameter function: one parameter-count finding. */
 const SOURCE = 'export function wide(alpha: number, beta: number, c: number, d: number, e: number, f: number, g: number, h: number): number {\n  return alpha + beta + c + d + e + f + g + h;\n}\n';
@@ -160,6 +161,28 @@ describe('report-fp carries no code', () => {
     expect(result.exitCode).toBe(0);
     expect(new URL(result.stdout.trim()).searchParams.get('body')).toContain('intentional wide API');
   }, 120_000);
+});
+
+describe('falsePositiveIssueUrl', () => {
+  it('keeps the link under 8 KB for a very large function', () => {
+    const url = falsePositiveIssueUrl({
+      schema: 1, install_id: 'x', v: '1.2.3', rule: 'function-length', level: 'high',
+      reason: 'generated', signature: 'statement_block ( '.repeat(2000), lang: 'typescript', ts: '2026-12-19T00:00:00Z',
+    });
+    expect(url.length).toBeLessThan(8000);
+    expect(new URL(url).searchParams.get('body')).toContain(' …`');
+  });
+});
+
+describe('the terminal question', () => {
+  it('resolves with an empty answer (a no) when input closes before a line is typed', async () => {
+    const answer = await askOn(Readable.from([]), new PassThrough(), 'Share? [y/N] ');
+    expect(answer).toBe('');
+  });
+
+  it('resolves with the typed line', async () => {
+    expect(await askOn(Readable.from(['y\n']), new PassThrough(), 'Share? [y/N] ')).toBe('y');
+  });
 });
 
 describe('ISSUES_URL', () => {
