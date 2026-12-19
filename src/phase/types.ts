@@ -794,6 +794,9 @@ export type SecurityCandidate =
       column: number;
       /** For a template another file's sink reaches: that sink's `file:line`. */
       via?: string;
+      /** `prop` is a node's decoded text (`nodeValue`, `textContent`, `innerText`)
+       *  read straight into the sink: decoding undoes any escaping done before. */
+      decoded?: true;
     }
   | {
       /** A sink-reaching call whose callee this file does not define (an import):

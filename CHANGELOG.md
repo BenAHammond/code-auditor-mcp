@@ -9,6 +9,14 @@ Batched on `feat/language-parity`; the version is chosen when the batch is relea
 
 ### Added
 
+- **Decoded DOM text written back into an HTML sink is reported.** `node.nodeValue`, `textContent` and
+  `innerText` return text with its entities decoded, so `span.innerHTML = node.nodeValue.replace(…)`
+  turns `&lt;script&gt;` back into `<script>` and undoes any escaping done when the HTML was inserted.
+  This round trip is what made usememos/memos's escaped search highlighter exploitable (reported at
+  491859bb, gone at the fix 0f8ce3dd). Escaping the decoded text again (`escapeHtml(node.nodeValue)`),
+  or writing it to `textContent`, stays clean. A Text node's `data` is not covered: the name is too
+  common to read as decoded text.
+
 - **`unescaped-html-interpolation` follows a template into another file's HTML sink.** A render
   helper in one module (`export const bold = (s) => `<b>${s}</b>``) and the sink in another
   (`dangerouslySetInnerHTML={{ __html: bold(text) }}`) were invisible: the sink flow stopped at any

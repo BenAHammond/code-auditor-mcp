@@ -177,12 +177,18 @@ const UNESCAPED_HTML: SecurityDefectSpec<'unescaped-html'> = {
   message: (c) => isGoFile(c.file)
     ? `Unescaped HTML interpolation: ${c.prop} is converted to a trusted html/template type, so the template will not escape it. ` +
       'Pass the plain string and let html/template escape it; convert only constant, known-safe markup.'
+    : c.decoded
+    ? `Unescaped HTML interpolation: ${c.prop} is a node's decoded text, written into an HTML sink. ` +
+      'Reading the text decodes entities (&lt; becomes <), so any escaping done before is undone and the text is parsed as markup. ' +
+      'Escape the decoded text again before the sink, or build the result with DOM nodes (textContent, createElement).'
     : `Unescaped HTML interpolation: ${c.prop} is inserted into an HTML template without an escaping call` +
       (c.via ? ` (the template is returned to the HTML sink at ${c.via})` : '') + '. ' +
       'Analysis-controlled strings (file paths, messages, previews) can carry markup — wrap the interpolation in escapeHtml() to prevent stored XSS.',
   resolutionAction: 'escape-html-interpolation',
   resolutionSummary: (c) =>
-    `Wrap the ${c.prop} interpolation in an escaping call (e.g. \${escapeHtml(${c.prop})}) before it reaches the HTML template.`,
+    c.decoded
+      ? `Escape the decoded ${c.prop} again (escapeHtml(node.${c.prop})) before it reaches the HTML sink.`
+      : `Wrap the ${c.prop} interpolation in an escaping call (e.g. \${escapeHtml(${c.prop})}) before it reaches the HTML template.`,
   resolutionSymbols: (c) => [c.prop],
 };
 

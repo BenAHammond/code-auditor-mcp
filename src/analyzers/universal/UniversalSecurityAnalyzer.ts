@@ -174,7 +174,7 @@ export class UniversalSecurityAnalyzer extends UniversalAnalyzer {
 
     if (finalConfig.checkUnescapedHtml !== false) {
       withRuleTiming('unescaped-html-interpolation', () => {
-        const { templates: sinkTemplates, sawSink } = htmlSinkFlow(ast, sourceCode);
+        const { templates: sinkTemplates, sawSink, decodedReads } = htmlSinkFlow(ast, sourceCode);
         // An HTML sink exists in the corpus: the rule's input is present whether
         // or not any interpolation reaches it unescaped.
         if (sawSink) this.lastSawInput.htmlSink = true;
@@ -184,10 +184,35 @@ export class UniversalSecurityAnalyzer extends UniversalAnalyzer {
             violations.push(...this.checkUnescapedHtml(node, adapter, sourceCode, ast.filePath, params));
           }
         });
+        for (const read of decodedReads) violations.push(this.decodedTextViolation(read, sourceCode, ast.filePath));
       });
     }
 
     return violations;
+  }
+
+  /** A node's decoded text (`nodeValue`/`textContent`/`innerText`) reaching an HTML sink. */
+  private decodedTextViolation(read: ASTNode, sourceCode: string, filePath: string): Violation {
+    const prop = memberPropertyName(read, sourceCode) ?? 'textContent';
+    return this.createViolation(
+      filePath,
+      read.location.start,
+      `Unescaped HTML interpolation: ${prop} is a node's decoded text, written into an HTML sink. ` +
+        'Reading the text decodes entities (&lt; becomes <), so any escaping done before is undone and the text is parsed as markup. ' +
+        'Escape the decoded text again before the sink, or build the result with DOM nodes (textContent, createElement).',
+      {
+        severity: 'severe',
+        rule: 'unescaped-html-interpolation',
+        symbol: prop,
+        resolution: {
+          action: 'escape-html-interpolation',
+          summary: `Escape the decoded ${prop} again (escapeHtml(node.${prop})) before it reaches the HTML sink.`,
+          symbols: [prop],
+          files: [filePath],
+          lines: [read.location.start.line],
+        },
+      },
+    );
   }
 
   // ── command-injection-risk ────────────────────────────────────────────────

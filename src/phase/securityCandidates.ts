@@ -264,6 +264,10 @@ function collectSinkRoots(ast: AST, sourceCode: string): ASTNode[] {
   return sinkRoots;
 }
 
+/** Properties that read a DOM node's text with its entities decoded. (`data`
+ *  also does on a Text node, but the name is too common to read as one.) */
+const DECODED_TEXT_PROPS = new Set(['nodeValue', 'textContent', 'innerText']);
+
 /** Phase 3 — backward propagation from sink roots to the templates that reach them. */
 function propagateSinkFlow(
   sinkRoots: ASTNode[],
@@ -271,6 +275,7 @@ function propagateSinkFlow(
   returnsByName: Map<string, ASTNode[]>,
   sourceCode: string,
   external?: ASTNode[],
+  decoded?: ASTNode[],
 ): Set<ASTNode> {
   const producers = (e: ASTNode): ASTNode[] => {
     switch (e.type) {
@@ -301,7 +306,7 @@ function propagateSinkFlow(
           const rets = returnsByName.get(getNodeText(fn, sourceCode));
           // A callee this file does not define (an import): the flow continues in
           // its module, which the rule joins to (see `html-sink-call`).
-          if (!rets) external?.push(e);
+          if (!rets && !isEscapeCall(e, sourceCode, ESCAPE_FNS)) external?.push(e);
           return rets ?? [];
         }
         if (fn?.type === 'member_expression') {
@@ -340,6 +345,9 @@ function propagateSinkFlow(
     if (seen.has(e)) continue;
     seen.add(e);
     if (e.type === 'template_string') sinkTemplates.add(e);
+    // A node's decoded text reaching the sink: entities it held come back as
+    // markup, whatever escaped them before it was inserted.
+    if (e.type === 'member_expression' && DECODED_TEXT_PROPS.has(memberPropertyName(e, sourceCode) ?? '')) decoded?.push(e);
     for (const p of producers(e)) {
       if (!seen.has(p)) queue.push(p);
     }
@@ -354,12 +362,13 @@ function propagateSinkFlow(
  * @returns The sink-reaching templates, and whether the file has any HTML sink
  *   (the rule's input is present even when nothing unescaped reaches it).
  */
-export function htmlSinkFlow(ast: AST, sourceCode: string): { templates: Set<ASTNode>; sawSink: boolean; externalCalls: ASTNode[] } {
+export function htmlSinkFlow(ast: AST, sourceCode: string): { templates: Set<ASTNode>; sawSink: boolean; externalCalls: ASTNode[]; decodedReads: ASTNode[] } {
   const { bindings, returnsByName } = collectLocalFlow(ast, sourceCode);
   const sinkRoots = collectSinkRoots(ast, sourceCode);
   const externalCalls: ASTNode[] = [];
-  const templates = propagateSinkFlow(sinkRoots, bindings, returnsByName, sourceCode, externalCalls);
-  return { templates, sawSink: sinkRoots.length > 0, externalCalls };
+  const decodedReads: ASTNode[] = [];
+  const templates = propagateSinkFlow(sinkRoots, bindings, returnsByName, sourceCode, externalCalls, decodedReads);
+  return { templates, sawSink: sinkRoots.length > 0, externalCalls, decodedReads };
 }
 
 const FUNCTION_NODES = new Set(['function_declaration', 'function_expression', 'arrow_function', 'method_definition', 'generator_function_declaration']);
@@ -580,7 +589,17 @@ export function extractSecurityCandidates(file: AstFile): SecurityCandidate[] {
     if (req) out.push(req);
   });
 
-  const { templates, externalCalls } = htmlSinkFlow(file.ast, sourceCode);
+  const { templates, externalCalls, decodedReads } = htmlSinkFlow(file.ast, sourceCode);
+  for (const read of decodedReads) {
+    out.push({
+      kind: 'unescaped-html',
+      prop: memberPropertyName(read, sourceCode)!,
+      decoded: true,
+      file: filePath,
+      line: read.location.start.line,
+      column: read.location.start.column,
+    });
+  }
   const params = templates.size > 0 || externalCalls.length > 0 ? indexParameters(file.ast.root, sourceCode) : undefined;
   walkAST(file.ast.root, (node) => {
     if (node.type !== 'template_string' || !templates.has(node) || !params) return;
