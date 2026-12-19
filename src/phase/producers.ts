@@ -167,6 +167,7 @@ import { extractTypeDeclarations } from './typeDeclarations.js';
 import { extractGoDeclarationDocs, countGoDeclarations } from './goDeclarationDocs.js';
 import { extractGoFunctions } from './goFunctions.js';
 import { extractLuaFunctions } from './luaFunctions.js';
+import { extractLuaSqlCalls } from './luaSqlCalls.js';
 import { extractLuaModuleEntities } from './luaModuleEntities.js';
 import { extractGoSwitches } from './goSwitches.js';
 import { extractGoImports } from './goImports.js';
@@ -357,6 +358,7 @@ const goDeclarationDocsProcess = (file: ParsedFile): FactFragment<'go-declaratio
 const goFunctionsProcess = (file: ParsedFile): FactFragment<'go-functions'> => extractGoFunctions(file as AstFile);
 const luaModuleEntitiesProcess = (file: ParsedFile): FactFragment<'cross-language-entities'> => extractLuaModuleEntities(file as AstFile);
 const luaFunctionsProcess = (file: ParsedFile): FactFragment<'lua-functions'> => extractLuaFunctions(file as AstFile);
+const luaSqlCallsProcess = (file: ParsedFile): FactFragment<'lua-sql-calls'> => extractLuaSqlCalls(file as AstFile);
 const goSwitchesProcess = (file: ParsedFile): FactFragment<'go-switches'> => extractGoSwitches(file as AstFile);
 const goImportsProcess = (file: ParsedFile): FactFragment<'imports'> => extractGoImports(file as AstFile);
 const goPackageBindingsProcess = (file: ParsedFile): FactFragment<'go-package-bindings'> => extractGoPackageBindings(file as AstFile);
@@ -703,6 +705,11 @@ export const PRODUCERS = {
   // read them alongside `file-symbols`.
   'lua-functions': {
     lua: fileProducer('lua-functions', 'lua', luaFunctionsProcess, countOracle(countLuaFunctions)),
+  },
+  // A Lua query call is kept only when its SQL argument reads as SQL; no
+  // independent count states which `:query` calls carry SQL.
+  'lua-sql-calls': {
+    lua: fileProducer('lua-sql-calls', 'lua', luaSqlCallsProcess, noOracle('a :query/:execute call is kept only when its argument reads as SQL, which no independent count states')),
   },
   'go-switches': {
     go: fileProducer('go-switches', 'go', goSwitchesProcess, countOracle(countGoSwitches)),
@@ -1496,6 +1503,7 @@ export const FACT_KINDS = {
   'go-declaration-docs': true,
   'go-functions': true,
   'lua-functions': true,
+  'lua-sql-calls': true,
   'go-package-bindings': true,
   'within-file-provenance': true,
   'receiver-activity': true,

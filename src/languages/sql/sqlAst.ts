@@ -1297,6 +1297,12 @@ const SQL_STATEMENT_KEYWORDS: ReadonlySet<string> = new Set([
  *  `"update"` or `"delete"` (an event name) is not SQL. */
 const STANDALONE_SQL_STATEMENTS: ReadonlySet<string> = new Set(['vacuum', 'analyze', 'reindex']);
 
+/** PostgreSQL's `LISTEN channel` / `UNLISTEN channel|*`, matched as the whole
+ *  statement (its complete grammar), not as a lead word: `listen` leads prose
+ *  ("Listen on port 3000") far more often than SQL. The channel is a plain or
+ *  double-quoted identifier, or `*` for UNLISTEN. */
+const LISTEN_STATEMENT = /^(?:listen\s+(?:"[^"]*"|[A-Za-z_][\w$]*)|unlisten\s+(?:"[^"]*"|[A-Za-z_][\w$]*|\*))\s*;?$/i;
+
 /** A leading statement keyword: a word followed by whitespace, `(` or `;`, so an
  *  identifier such as `update-card` or `create_task` is not a keyword lead. */
 const LEADING_WORD = /^([A-Za-z]+)(?=[\s(;])/;
@@ -1313,6 +1319,7 @@ const LEADING_WORD = /^([A-Za-z]+)(?=[\s(;])/;
 export function leadsWithSqlStatementKeyword(text: string): boolean {
   const body = stripComments(text).trim();
   if (STANDALONE_SQL_STATEMENTS.has(body.replace(/;$/, '').trimEnd().toLowerCase())) return true;
+  if (LISTEN_STATEMENT.test(body)) return true;
   const lead = LEADING_WORD.exec(body);
   return lead !== null && SQL_STATEMENT_KEYWORDS.has(lead[1].toLowerCase());
 }

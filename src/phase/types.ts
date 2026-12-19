@@ -122,6 +122,7 @@ export interface FactShapes {
   'go-declaration-docs': GoDeclarationDocFact[];
   'go-functions': GoFunctionFact[];
   'lua-functions': LuaFunctionFact[];
+  'lua-sql-calls': LuaSqlCallFact[];
   'go-switches': GoSwitchFact[];
   'error-bindings': ErrorBindingsFact[];
   'nil-error-returns': NilErrReturnFact[];
@@ -1881,6 +1882,28 @@ export type GoDeclarationDocFact = {
  * cyclomatic complexity (see `luaComplexity`); `lineCount` spans the function's
  * node, first line to last. `line`/`column` are 1-based.
  */
+/**
+ * One Lua `<receiver>:query(sql)` / `:execute(sql)` call whose SQL argument
+ * reads as SQL, as the `lua-sql-calls` producer reads it (luaSqlCalls.ts).
+ */
+export type LuaSqlCallFact = {
+  file: string;
+  line: number;
+  column: number;
+  /** `query` or `execute`. */
+  method: string;
+  /** The receiver expression's text (`self.connector`, `lconn`). */
+  receiver: string;
+  /** The enclosing function's name, or `top-level`. */
+  enclosingFunction: string;
+  /** The argument's literal text, each non-literal piece as `?`. */
+  sqlText: string;
+  /** A raw value sits inside a hand-written quote, or derives from a non-`self` parameter. */
+  injected: boolean;
+  /** The lines where those raw values enter the SQL text, ascending (the fix sites). */
+  valueLines: number[];
+};
+
 export type LuaFunctionFact = {
   file: string;
   name: string;
@@ -2723,6 +2746,7 @@ export interface SupplyingFormats {
   'go-declaration-docs': 'go';
   'go-functions': 'go';
   'lua-functions': 'lua';
+  'lua-sql-calls': 'lua';
   'go-switches': 'go';
   'error-bindings': 'go';
   'nil-error-returns': 'go';

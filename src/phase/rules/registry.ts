@@ -15,7 +15,7 @@
  */
 
 import { solidRules } from './solid.js';
-import { dataAccessRules, loopQueryRules } from './dataAccess.js';
+import { dataAccessRules, loopQueryRules, sqlInjectionRules } from './dataAccess.js';
 import { dependencyGraphRules } from './dependencyGraph.js';
 import { schemaValidatorRules } from './schemaValidator.js';
 import { documentationRules } from './documentation.js';
@@ -73,6 +73,7 @@ import { goRules } from './goRules.js';
  */
 export const MIGRATED_RULES = [
   ...solidRules,
+  ...sqlInjectionRules,
   ...dataAccessRules,
   ...loopQueryRules,
   ...dependencyGraphRules,

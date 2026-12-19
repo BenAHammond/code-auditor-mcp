@@ -24,7 +24,7 @@ import { STYLE_MARKUP_EXTENSIONS, TYPESCRIPT_EXTENSIONS, JAVASCRIPT_EXTENSIONS }
 import type { Dialect } from '../mcp-tools/discoveryQueries.js';
 import { fileProducerFor, CORPUS_PRODUCERS } from './producers.js';
 import { solidRules } from './rules/solid.js';
-import { dataAccessRules, loopQueryRules } from './rules/dataAccess.js';
+import { dataAccessRules, loopQueryRules, sqlInjectionRules } from './rules/dataAccess.js';
 import { schemaRules, dynamicSqlRules } from './rules/schema.js';
 import { dependencyGraphRules } from './rules/dependencyGraph.js';
 import { schemaValidatorRules } from './rules/schemaValidator.js';
@@ -421,7 +421,7 @@ export async function analyzeDataAccessCalls(
   resolution: ResolutionFact,
   thresholds: ThresholdValues = {},
 ): Promise<Finding[]> {
-  return analyzeWithRules(dataAccessRules, { 'data-access-calls': calls, 'resolution': resolution }, ['typescript', 'tsx', 'javascript', 'go'], thresholds);
+  return analyzeWithRules([...sqlInjectionRules, ...dataAccessRules], { 'data-access-calls': calls, 'resolution': resolution, 'lua-sql-calls': [] }, ['typescript', 'tsx', 'javascript', 'go'], thresholds);
 }
 
 /**

@@ -15,7 +15,10 @@
 
 import { describe, it, expect } from 'vitest';
 import type { ResolvedQuery, ThresholdValues, Finding, ResolutionFact } from '../phase/types.js';
-import { dataAccessRules } from '../phase/rules/dataAccess.js';
+import { dataAccessRules as otherDataAccessRules, sqlInjectionRules } from '../phase/rules/dataAccess.js';
+
+/** The migrated data-access rules: sql-injection-risk (its own array, as it also reads Lua) and the rest. */
+const dataAccessRules = [...sqlInjectionRules, ...otherDataAccessRules] as const;
 
 /** A minimal ResolvedQuery with the irrelevant fields defaulted. */
 function q(overrides: Partial<ResolvedQuery> = {}): ResolvedQuery {

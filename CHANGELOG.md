@@ -9,6 +9,7 @@ Batched on `feat/language-parity`; the version is chosen when the batch is relea
 
 ### Added
 
+- **`sql-injection-risk` reads Lua.** A `<receiver>:query(sql)` / `:execute(sql)` call whose argument reads as SQL is judged: the SQL is read through `..`, locals, `table.concat` over a table built with `insert`, `concat { ... }` and `string.format`. A value quoted by hand inside the SQL text (`name = '" .. v .. "'`), or taken unquoted from a parameter, is reported at the line where it is spliced in, naming the query call. `escape_literal`, `escape_identifier`, `ngx.quote_sql_str`, `tonumber` and pgmoon's `encode_array`/`encode_json` count as escaping. Known answers from Kong: `plugins.lua` (fixed in 170b292a) and `concentrator.lua:186` (fixed in 7e727db0) are reported before their fixes and not after. PostgreSQL `LISTEN`/`UNLISTEN` statements now count as SQL evidence in every language.
 - **Decoded DOM text written back into an HTML sink is reported.** `node.nodeValue`, `textContent` and
   `innerText` return text with its entities decoded, so `span.innerHTML = node.nodeValue.replace(…)`
   turns `&lt;script&gt;` back into `<script>` and undoes any escaping done when the HTML was inserted.

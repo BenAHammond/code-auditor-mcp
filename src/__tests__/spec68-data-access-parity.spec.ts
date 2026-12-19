@@ -23,7 +23,10 @@
 import { describe, it, expect, beforeAll } from 'vitest';
 import { initializeLanguages, initParsers } from '../languages/index.js';
 import { runDataAccessSlice } from '../phase/runner.js';
-import { dataAccessRules } from '../phase/rules/dataAccess.js';
+import { dataAccessRules as otherDataAccessRules, sqlInjectionRules } from '../phase/rules/dataAccess.js';
+
+/** The migrated data-access rules: sql-injection-risk (its own array, as it also reads Lua) and the rest. */
+const dataAccessRules = [...sqlInjectionRules, ...otherDataAccessRules] as const;
 
 beforeAll(async () => {
   initializeLanguages();

@@ -54,6 +54,15 @@ const DATA_ACCESS_NEEDS = declareNeeds({
 });
 type DataAccessNeeds = typeof DATA_ACCESS_NEEDS;
 
+/** `sql-injection-risk` reads Lua through its own fact: a query call whose SQL
+ *  argument is read into literal, escaped and raw pieces (luaSqlCalls.ts). */
+const SQL_INJECTION_NEEDS = declareNeeds({
+  typescript: { reads: ['data-access-calls'] },
+  go: { reads: ['data-access-calls'] },
+  lua: { reads: ['lua-sql-calls'] },
+});
+type SqlInjectionNeeds = typeof SQL_INJECTION_NEEDS;
+
 /** `missing-org-filter` additionally reads the `resolution` corpus fact for
  *  Tier 3 (DDL-discovered) tenancy. */
 const MISSING_ORG_FILTER_NEEDS = declareNeeds({
@@ -151,10 +160,10 @@ function nextSymbol(
 
 // ── sql-injection-risk ──────────────────────────────────────────────────────
 
-const sqlInjectionRisk: RuleDefinition<DataAccessNeeds> = {
+const sqlInjectionRisk: RuleDefinition<SqlInjectionNeeds> = {
   id: 'sql-injection-risk',
   analyzer: 'data-access',
-  needs: DATA_ACCESS_NEEDS,
+  needs: SQL_INJECTION_NEEDS,
   severity: 'critical',
   message: META['sql-injection-risk'].message,
   docs: META['sql-injection-risk'].docs,
@@ -169,7 +178,40 @@ const sqlInjectionRisk: RuleDefinition<DataAccessNeeds> = {
     const out: Finding[] = [];
     const ordinals = new Map<string, number>();
 
-    for (const call of ctx.facts['data-access-calls']) {
+    // Lua: the call's SQL argument reads as SQL (its receiver proof); a raw
+    // value inside a hand-written quote, or from a non-`self` parameter, is injected.
+    for (const call of ctx.facts['lua-sql-calls'] ?? []) {
+      ctx.emitCandidate?.({
+        ruleId: 'sql-injection-risk',
+        file: call.file,
+        span: { line: call.line, column: call.column },
+        disposition: call.injected ? 'injected' : 'clean',
+      });
+      if (!call.injected) continue;
+      // Reported where the value is spliced into the SQL (where the fix goes),
+      // naming the query call that runs it.
+      const line = call.valueLines[0] ?? call.line;
+      out.push({
+        ruleId: 'sql-injection-risk',
+        severity: 'critical',
+        message: line === call.line
+          ? `Potential SQL injection risk in ${call.method}. Use parameterized queries.`
+          : `Potential SQL injection risk in ${call.method} (the SQL built here runs at line ${call.line}). Use parameterized queries.`,
+        file: call.file,
+        line,
+        column: line === call.line ? call.column : 1,
+        symbol: nextSymbol(call.enclosingFunction, call.method, ordinals),
+        resolution: {
+          action: 'parameterize',
+          summary: `The SQL passed to ${call.receiver}:${call.method} concatenates a value with \`..\`. Bind it through the driver's placeholders, or wrap it in the connector's escape (escape_literal for a value, escape_identifier for a name) instead of quoting it by hand.`,
+          symbols: [call.method],
+          files: [call.file],
+          lines: [...new Set([...call.valueLines, call.line])],
+        },
+      });
+    }
+
+    for (const call of ctx.facts['data-access-calls'] ?? []) {
       // A receiver never proven a DB handle was not judged: the site is a
       // cannot-fire receiver diagnostic, never a `clean` candidate.
       if (call.handleVerdict?.kind === 'unproven') continue;
@@ -518,11 +560,14 @@ const missingOrgFilter: RuleDefinition<MissingOrgFilterNeeds> = {
 
 /** The TypeScript data-access rules this slice migrates, in registry order. */
 export const dataAccessRules: readonly RuleDefinition<DataAccessNeeds | MissingOrgFilterNeeds>[] = [
-  sqlInjectionRisk,
   complexQuery,
   unfilteredQuery,
   missingOrgFilter,
 ];
+
+/** `sql-injection-risk`, which also reads Lua: its own array because its needs
+ *  differ from `dataAccessRules`' (registry order: before them). */
+export const sqlInjectionRules: readonly RuleDefinition<SqlInjectionNeeds>[] = [sqlInjectionRisk];
 
 // ── loop-query ──────────────────────────────────────────────────────────────
 
