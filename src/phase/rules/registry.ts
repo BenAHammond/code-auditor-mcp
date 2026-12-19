@@ -28,7 +28,7 @@ import { dryRules } from './dry.js';
 import { securityRules } from './security.js';
 import { secretsRules } from './secrets.js';
 import { shortcutRules } from './shortcuts.js';
-import { commandInjectionRules, securityDefectRules } from './securityDefects.js';
+import { commandInjectionRules, securityDefectRules, unescapedHtmlRules } from './securityDefects.js';
 import { querySiteRules } from './querySites.js';
 import { reactRules } from './react.js';
 import { fileDocumentationRules } from './fileDocumentation.js';
@@ -96,6 +96,7 @@ export const MIGRATED_RULES = [
   ...shortcutRules,
   ...commandInjectionRules,
   ...securityDefectRules,
+  ...unescapedHtmlRules,
   ...querySiteRules,
   ...reactRules,
   ...fileDocumentationRules,

@@ -25,7 +25,7 @@ import type { AST, ASTNode } from '../languages/types.js';
 import { getRawNode } from '../languages/tree-sitter/rawNode.js';
 import { isGoValueFree, goValueFreePackageNames, type GoSyntaxNode } from '../languages/go/goSqlSafety.js';
 import { listedArguments } from '../languages/callArguments.js';
-import { indexParameters, isEscapeCall, isUnescapedParameter, type ParameterIndex } from './htmlParameters.js';
+import { argumentSafety, indexParameters, isEscapeCall, isUnescapedParameter, markupParameterIndex, type ParameterIndex } from './htmlParameters.js';
 
 /** Child-process entry points whose first argument is the command string. */
 const SHELL_PROCESS_FUNCTIONS = new Set([
@@ -270,6 +270,7 @@ function propagateSinkFlow(
   bindings: Map<string, ASTNode[]>,
   returnsByName: Map<string, ASTNode[]>,
   sourceCode: string,
+  external?: ASTNode[],
 ): Set<ASTNode> {
   const producers = (e: ASTNode): ASTNode[] => {
     switch (e.type) {
@@ -297,7 +298,11 @@ function propagateSinkFlow(
       case 'call_expression': {
         const fn = e.children?.[0];
         if (fn?.type === 'identifier') {
-          return returnsByName.get(getNodeText(fn, sourceCode)) ?? [];
+          const rets = returnsByName.get(getNodeText(fn, sourceCode));
+          // A callee this file does not define (an import): the flow continues in
+          // its module, which the rule joins to (see `html-sink-call`).
+          if (!rets) external?.push(e);
+          return rets ?? [];
         }
         if (fn?.type === 'member_expression') {
           const prop = memberPropertyName(fn, sourceCode);
@@ -349,10 +354,81 @@ function propagateSinkFlow(
  * @returns The sink-reaching templates, and whether the file has any HTML sink
  *   (the rule's input is present even when nothing unescaped reaches it).
  */
-export function htmlSinkFlow(ast: AST, sourceCode: string): { templates: Set<ASTNode>; sawSink: boolean } {
+export function htmlSinkFlow(ast: AST, sourceCode: string): { templates: Set<ASTNode>; sawSink: boolean; externalCalls: ASTNode[] } {
   const { bindings, returnsByName } = collectLocalFlow(ast, sourceCode);
   const sinkRoots = collectSinkRoots(ast, sourceCode);
-  return { templates: propagateSinkFlow(sinkRoots, bindings, returnsByName, sourceCode), sawSink: sinkRoots.length > 0 };
+  const externalCalls: ASTNode[] = [];
+  const templates = propagateSinkFlow(sinkRoots, bindings, returnsByName, sourceCode, externalCalls);
+  return { templates, sawSink: sinkRoots.length > 0, externalCalls };
+}
+
+const FUNCTION_NODES = new Set(['function_declaration', 'function_expression', 'arrow_function', 'method_definition', 'generator_function_declaration']);
+
+/** The innermost function under (or equal to) `fn` whose range contains `node`; `undefined` when `node` lies outside `fn`. */
+function innermostFunction(fn: ASTNode, node: ASTNode): ASTNode | undefined {
+  if (node.range[0] < fn.range[0] || fn.range[1] < node.range[1]) return undefined;
+  let best = fn;
+  walkAST(fn, (n) => {
+    if (n !== fn && FUNCTION_NODES.has(n.type) && n.range[0] <= node.range[0] && node.range[1] <= n.range[1] && n.range[0] >= best.range[0]) best = n;
+  });
+  return best;
+}
+
+/** Exported functions by declared name: `export function f`, `export default function f`, `export const f = (…) => …`. */
+function exportedFunctions(ast: AST, sourceCode: string): { name: string; fn: ASTNode }[] {
+  const out: { name: string; fn: ASTNode }[] = [];
+  walkAST(ast.root, (node) => {
+    if (node.type !== 'export_statement') return;
+    for (const c of node.children ?? []) {
+      if (c.type === 'function_declaration' || c.type === 'generator_function_declaration') {
+        const name = getFieldNode(c, 'name');
+        if (name) out.push({ name: getNodeText(name, sourceCode), fn: c });
+      } else if (c.type === 'lexical_declaration' || c.type === 'variable_declaration') {
+        for (const d of c.children ?? []) {
+          if (d.type !== 'variable_declarator') continue;
+          const name = getFieldNode(d, 'name');
+          const value = getFieldNode(d, 'value');
+          if (name?.type === 'identifier' && (value?.type === 'arrow_function' || value?.type === 'function_expression')) {
+            out.push({ name: getNodeText(name, sourceCode), fn: value });
+          }
+        }
+      }
+    }
+  });
+  return out;
+}
+
+/**
+ * The `html-export-template` candidates of one file: each HTML substitution in
+ * a template an exported function returns (through the same local flow a sink
+ * uses), classified as a member access (unescaped whatever the caller passes)
+ * or the function's own parameter (the caller's argument decides).
+ */
+function exportTemplateCandidates(ast: AST, sourceCode: string, filePath: string): SecurityCandidate[] {
+  const exported = exportedFunctions(ast, sourceCode);
+  if (exported.length === 0) return [];
+  const { bindings, returnsByName } = collectLocalFlow(ast, sourceCode);
+  const out: SecurityCandidate[] = [];
+  for (const { name, fn } of exported) {
+    const templates = propagateSinkFlow(returnsOf(fn), bindings, returnsByName, sourceCode);
+    for (const template of templates) {
+      for (const sub of htmlSubstitutions(template, sourceCode)) {
+        const value = substitutedValue(sub, sourceCode);
+        if (!value) continue;
+        const at = { file: filePath, line: sub.location.start.line, column: sub.location.start.column };
+        if (value.type === 'member_expression') {
+          const prop = memberPropertyName(value, sourceCode);
+          if (prop) out.push({ kind: 'html-export-template', fn: name, prop, ...at });
+        } else if (value.type === 'identifier') {
+          // Only the exported function's own parameter maps to a caller argument;
+          // a nested helper's parameter is judged where the helper is called.
+          const param = innermostFunction(fn, template) === fn ? markupParameterIndex(fn, getNodeText(value, sourceCode), sourceCode, ESCAPE_FNS) : -1;
+          if (param >= 0) out.push({ kind: 'html-export-template', fn: name, prop: getNodeText(value, sourceCode), param, ...at });
+        }
+      }
+    }
+  }
+  return out;
 }
 
 /** The `command-injection` candidate for a shell call whose command is unsafe. */
@@ -412,8 +488,12 @@ function dynamicRequireCandidate(node: ASTNode, sourceCode: string, filePath: st
   };
 }
 
-/** Resolve one template substitution to a `prop`-carrying candidate, or null. */
-function interpolationCandidate(sub: ASTNode, sourceCode: string, filePath: string, template: ASTNode, params: ParameterIndex): SecurityCandidate | null {
+/**
+ * The value a template substitution interpolates, or null when it cannot carry
+ * markup: an escaping call, or anything but a `||`/`??` chain whose fallbacks
+ * are string constants around the value.
+ */
+function substitutedValue(sub: ASTNode, sourceCode: string): ASTNode | null {
   const expr = sub.children?.[0];
   if (!expr) return null;
   if (isEscapeCall(expr, sourceCode, ESCAPE_FNS)) return null;
@@ -428,6 +508,13 @@ function interpolationCandidate(sub: ASTNode, sourceCode: string, filePath: stri
     if (!isStringConstant(right)) return null;
     value = left;
   }
+  return value;
+}
+
+/** Resolve one template substitution to a `prop`-carrying candidate, or null. */
+function interpolationCandidate(sub: ASTNode, sourceCode: string, filePath: string, template: ASTNode, params: ParameterIndex): SecurityCandidate | null {
+  const value = substitutedValue(sub, sourceCode);
+  if (!value) return null;
   if (value.type === 'identifier') {
     const name = getNodeText(value, sourceCode);
     if (!isUnescapedParameter(template, name, params, sourceCode, ESCAPE_FNS)) return null;
@@ -493,8 +580,8 @@ export function extractSecurityCandidates(file: AstFile): SecurityCandidate[] {
     if (req) out.push(req);
   });
 
-  const { templates } = htmlSinkFlow(file.ast, sourceCode);
-  const params = templates.size > 0 ? indexParameters(file.ast.root, sourceCode) : undefined;
+  const { templates, externalCalls } = htmlSinkFlow(file.ast, sourceCode);
+  const params = templates.size > 0 || externalCalls.length > 0 ? indexParameters(file.ast.root, sourceCode) : undefined;
   walkAST(file.ast.root, (node) => {
     if (node.type !== 'template_string' || !templates.has(node) || !params) return;
     for (const sub of htmlSubstitutions(node, sourceCode)) {
@@ -502,6 +589,19 @@ export function extractSecurityCandidates(file: AstFile): SecurityCandidate[] {
       if (c) out.push(c);
     }
   });
+  for (const call of externalCalls) {
+    const callee = call.children?.[0];
+    if (!callee || !params) continue;
+    out.push({
+      kind: 'html-sink-call',
+      callee: getNodeText(callee, sourceCode),
+      argSafe: argumentSafety(call, params, sourceCode, ESCAPE_FNS),
+      file: filePath,
+      line: call.location.start.line,
+      column: call.location.start.column,
+    });
+  }
+  out.push(...exportTemplateCandidates(file.ast, sourceCode, filePath));
 
   return out;
 }

@@ -129,6 +129,40 @@ function safeArgument(arg: ASTNode | undefined, call: ASTNode, index: ParameterI
 }
 
 /**
+ * Whether each argument of `call` is safe to interpolate into HTML: an escaping
+ * call, a literal, or a name the call's scope assigns from an escaping call.
+ * @param call - A call_expression.
+ * @param index - The call's file's parameter index.
+ * @param sourceCode - The file's source text.
+ * @param escapeFns - The recognized escape function names.
+ * @returns One flag per argument, in order.
+ */
+export function argumentSafety(call: ASTNode, index: ParameterIndex, sourceCode: string, escapeFns: ReadonlySet<string>): boolean[] {
+  const args = (call.children?.find((c) => c.type === 'arguments')?.children ?? []).filter((c) => !['(', ')', ','].includes(c.type));
+  return args.map((arg) => safeArgument(arg, call, index, sourceCode, escapeFns));
+}
+
+/**
+ * The position of `name` among `fn`'s plain parameters, or -1. A destructured,
+ * `number`/`boolean`/`bigint`-typed, or body-escaped parameter is -1: its value
+ * cannot carry markup into the template.
+ * @param fn - A function node.
+ * @param name - The interpolated identifier.
+ * @param sourceCode - The file's source text.
+ * @param escapeFns - The recognized escape function names.
+ * @returns The parameter index, or -1.
+ */
+export function markupParameterIndex(fn: ASTNode, name: string, sourceCode: string, escapeFns: ReadonlySet<string>): number {
+  const params = parametersOf(fn);
+  const at = params.findIndex((p) => plainName(p, sourceCode) === name);
+  if (at < 0) return -1;
+  if (/:\s*(number|boolean|bigint)\b/.test(getNodeText(params[at], sourceCode))) return -1;
+  const body = getFieldNode(fn, 'body');
+  if (body && escapedIn(body, name, sourceCode, escapeFns)) return -1;
+  return at;
+}
+
+/**
  * Whether the identifier substitution `name` in a sink-reaching template is an
  * unescaped parameter to report.
  * @param template - The sink-reaching template.

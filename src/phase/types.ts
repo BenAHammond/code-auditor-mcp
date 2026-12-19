@@ -792,6 +792,36 @@ export type SecurityCandidate =
       file: string;
       line: number;
       column: number;
+      /** For a template another file's sink reaches: that sink's `file:line`. */
+      via?: string;
+    }
+  | {
+      /** A sink-reaching call whose callee this file does not define (an import):
+       *  the sink flow stops here, so the rule joins it to the callee's module. */
+      kind: 'html-sink-call';
+      /** The callee's local name. */
+      callee: string;
+      /** Per argument, whether it is safe (escaped, a literal, or a name its
+       *  scope assigns from an escape call). */
+      argSafe: boolean[];
+      file: string;
+      line: number;
+      column: number;
+    }
+  | {
+      /** A substitution in a template an exported function returns: unescaped
+       *  HTML for any file whose sink calls the function. `param` is set when the
+       *  substitution is that function's parameter, so the caller's argument
+       *  decides; otherwise it is unescaped whatever the caller passes. */
+      kind: 'html-export-template';
+      /** The exported function's declared name. */
+      fn: string;
+      /** The interpolated member property or parameter name. */
+      prop: string;
+      param?: number;
+      file: string;
+      line: number;
+      column: number;
     };
 
 /**

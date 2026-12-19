@@ -9,6 +9,16 @@ Batched on `feat/language-parity`; the version is chosen when the batch is relea
 
 ### Added
 
+- **`unescaped-html-interpolation` follows a template into another file's HTML sink.** A render
+  helper in one module (`export const bold = (s) => `<b>${s}</b>``) and the sink in another
+  (`dangerouslySetInnerHTML={{ __html: bold(text) }}`) were invisible: the sink flow stopped at any
+  call the sink's file did not define. The call is now resolved through the file's imports (named,
+  aliased and default imports, relative and tsconfig-alias paths) to the exported function, and the
+  finding sits on its template, naming the sink it reaches. A member access (`${s.text}`) is reported
+  whatever the caller passes; the function's own parameter only when some sink's caller passes an
+  unescaped value, so `bold(escapeHtml(text))` stays clean. Not followed yet: re-exports through a
+  barrel file, and renderers dispatched through objects.
+
 - **A check silenced without a reason is reported in the edit that silences it.** `silenced-check`
   (high, gating) reports a line an edit adds that turns a check off with no reason: `@ts-ignore`,
   `@ts-nocheck` or `@ts-expect-error` with no description, `eslint-disable` with no ` -- ` reason,
