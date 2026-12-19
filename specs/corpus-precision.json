@@ -1,0 +1,760 @@
+{
+  "source": "specs/corpus-baselines.md",
+  "publicCorpora": [
+    "blitz",
+    "knex",
+    "openstatus",
+    "primer-css"
+  ],
+  "sections": [
+    {
+      "title": "Release 5.5.0 — re-measure at read-only clones",
+      "date": "2026-12-08",
+      "kind": "release",
+      "tables": [
+        {
+          "caption": "Totals (5.4.1 → 5.5.0 head)",
+          "headers": [
+            "corpus",
+            "files",
+            "5.4.1 (`0c013ae`)",
+            "head (`b231593`)",
+            "Δ"
+          ],
+          "rows": [
+            [
+              "openstatus",
+              "3,241",
+              "4,738",
+              "4,550 → **4,529** after `4f0ff84`",
+              "−188 / **−209**"
+            ],
+            [
+              "blitz",
+              "788",
+              "911",
+              "868",
+              "−43"
+            ],
+            [
+              "knex",
+              "474",
+              "635",
+              "565",
+              "−70"
+            ],
+            [
+              "primer-css",
+              "137",
+              "18",
+              "18",
+              "0"
+            ]
+          ]
+        },
+        {
+          "caption": "Per-rule deltas, attributed",
+          "headers": [
+            "corpus",
+            "analyzer::rule",
+            "5.4.1",
+            "head",
+            "Δ",
+            "cause"
+          ],
+          "rows": [
+            [
+              "openstatus",
+              "dependency-graph::orphaned-nodes",
+              "138",
+              "25 → **4**",
+              "−113 / **−134**",
+              "`ef713d5` −134; `6305d25` +21; `4f0ff84` −21 (Go runtime entry points)"
+            ],
+            [
+              "openstatus",
+              "dry::duplicate-string-literal",
+              "499",
+              "424",
+              "−75",
+              "`a34e0d4`"
+            ],
+            [
+              "blitz",
+              "dependency-graph::orphaned-nodes",
+              "33",
+              "0",
+              "−33",
+              "`ef713d5`"
+            ],
+            [
+              "blitz",
+              "dry::duplicate-string-literal",
+              "49",
+              "39",
+              "−10",
+              "`a34e0d4`"
+            ],
+            [
+              "knex",
+              "dry::duplicate-string-literal",
+              "517",
+              "449",
+              "−68",
+              "`a34e0d4`"
+            ],
+            [
+              "knex",
+              "dependency-graph::orphaned-nodes",
+              "2",
+              "0",
+              "−2",
+              "`ef713d5`"
+            ],
+            [
+              "knex",
+              "solid::solid/open-closed",
+              "11",
+              "10",
+              "−1",
+              "`c86e975`"
+            ],
+            [
+              "knex",
+              "schema-code::table-naming-convention",
+              "6",
+              "7",
+              "+1",
+              "`999d375` −2; `9f1d5e2` +3"
+            ]
+          ]
+        },
+        {
+          "caption": "Coverage diagnostics (not findings)",
+          "headers": [
+            "corpus",
+            "`cannot-fire`",
+            "`unresolved-query`"
+          ],
+          "rows": [
+            [
+              "openstatus",
+              "15,314 → 7,382",
+              "4,383 → 28"
+            ],
+            [
+              "blitz",
+              "1,326 → 279",
+              "352 → 0"
+            ],
+            [
+              "knex",
+              "14,353 → 632",
+              "1,509 → 82"
+            ],
+            [
+              "primer-css",
+              "18 → 0",
+              "3 → 0"
+            ]
+          ]
+        }
+      ],
+      "causes": [
+        {
+          "key": "`a34e0d4`",
+          "title": "`duplicate-string-literal` skips a test assertion's expected value"
+        },
+        {
+          "key": "`ef713d5` + `6305d25`",
+          "title": "`orphaned-nodes` is inbound-only, and every value-position identifier counts as a reference"
+        },
+        {
+          "key": "`c86e975`",
+          "title": "open-closed exempts caught-value `instanceof` narrowing"
+        },
+        {
+          "key": "`9266dc1`",
+          "title": "a Map field and a `DurableObjectNamespace` are not DB handles"
+        },
+        {
+          "key": "`8a14f0e`",
+          "title": "the rows a DB wrapper returns are not a DB handle"
+        },
+        {
+          "key": "`999d375`",
+          "title": "a bind value / chained call carries no SQL position"
+        },
+        {
+          "key": "`9f1d5e2`",
+          "title": "a concatenation of literal SQL at a handle call is read"
+        },
+        {
+          "key": "`9d332f4`",
+          "title": "a local-constant lookup reads the binding its use sees"
+        },
+        {
+          "key": "`8956546`",
+          "title": "a constant bound to a conditional of literal SQL is read"
+        }
+      ]
+    },
+    {
+      "title": "Config-exclusion fixes — re-measure",
+      "date": "2026-12-08",
+      "kind": "change",
+      "tables": [
+        {
+          "caption": "Totals (5.5.0 `9d8a558` → branch `aecae6b`)",
+          "headers": [
+            "corpus",
+            "files analyzed",
+            "5.5.0",
+            "branch",
+            "Δ",
+            "test files now excluded (by default glob)"
+          ],
+          "rows": [
+            [
+              "openstatus",
+              "3,241 → 2,843",
+              "4,529",
+              "4,304",
+              "−225",
+              "398 (`*.test.*` 398)"
+            ],
+            [
+              "blitz",
+              "788 → 736",
+              "868",
+              "838",
+              "−30",
+              "52 (`*.test.*` 52)"
+            ],
+            [
+              "knex",
+              "474 → 419",
+              "565",
+              "443",
+              "−122",
+              "55 (`*.spec.*` 55)"
+            ],
+            [
+              "primer-css",
+              "137 → 134",
+              "18",
+              "18",
+              "0",
+              "3 (`*.test.*` 3)"
+            ]
+          ]
+        },
+        {
+          "caption": "Per-rule deltas, attributed",
+          "headers": [
+            "corpus",
+            "analyzer::rule",
+            "5.5.0",
+            "branch",
+            "Δ",
+            "cause"
+          ],
+          "rows": [
+            [
+              "openstatus",
+              "dry::duplicate-string-literal",
+              "424",
+              "204",
+              "−220",
+              "A"
+            ],
+            [
+              "openstatus",
+              "dry::duplicate-import",
+              "63",
+              "61",
+              "−2",
+              "A"
+            ],
+            [
+              "openstatus",
+              "react::performance",
+              "314",
+              "313",
+              "−1",
+              "A"
+            ],
+            [
+              "openstatus",
+              "cross-domain::cross-domain/written-never-read",
+              "1",
+              "0",
+              "−1",
+              "A"
+            ],
+            [
+              "openstatus",
+              "dependency-graph::orphaned-nodes",
+              "4",
+              "3",
+              "−1",
+              "C (name-resolution false negative)"
+            ],
+            [
+              "blitz",
+              "dry::duplicate-string-literal",
+              "39",
+              "18",
+              "−21",
+              "A"
+            ],
+            [
+              "blitz",
+              "react::raw-element",
+              "54",
+              "47",
+              "−7",
+              "A"
+            ],
+            [
+              "blitz",
+              "react::performance",
+              "62",
+              "61",
+              "−1",
+              "A"
+            ],
+            [
+              "blitz",
+              "dry::duplicate-import",
+              "37",
+              "36",
+              "−1",
+              "A"
+            ],
+            [
+              "knex",
+              "dry::duplicate-string-literal",
+              "449",
+              "328",
+              "−121",
+              "A"
+            ],
+            [
+              "knex",
+              "data-access::sql-injection-risk",
+              "7",
+              "0",
+              "−7",
+              "A"
+            ],
+            [
+              "knex",
+              "schema-code::table-naming-convention",
+              "7",
+              "2",
+              "−5",
+              "A"
+            ],
+            [
+              "knex",
+              "cross-domain::cross-domain/read-never-written",
+              "14",
+              "11",
+              "−3",
+              "A −5, D +2 (re-anchor)"
+            ],
+            [
+              "knex",
+              "dependency-graph::orphaned-nodes",
+              "0",
+              "14",
+              "+14",
+              "E (`00ecab4`, tsd type tests)"
+            ]
+          ]
+        }
+      ],
+      "causes": [
+        {
+          "key": "A",
+          "title": "test files excluded by the default globs"
+        },
+        {
+          "key": "B",
+          "title": "modules whose only importers were test files are now unreferenced"
+        },
+        {
+          "key": "C",
+          "title": "openstatus `orphaned-nodes` `history` (`packages/tinybird/src/audit-log/examples.ts:36`) disappears."
+        },
+        {
+          "key": "D",
+          "title": "knex `read-never-written` re-anchors"
+        },
+        {
+          "key": "E",
+          "title": "knex `orphaned-nodes` +14: tsd type tests enter the graph"
+        }
+      ]
+    },
+    {
+      "title": "Member call never resolves to a free function in another file — re-measure",
+      "date": "2026-12-08",
+      "kind": "change",
+      "tables": [
+        {
+          "caption": null,
+          "headers": [
+            "corpus",
+            "files analyzed",
+            "`d4b1a76`",
+            "`d9c2062`",
+            "Δ",
+            "cause"
+          ],
+          "rows": [
+            [
+              "openstatus",
+              "2,843",
+              "4,304",
+              "4,305",
+              "+1",
+              "F"
+            ],
+            [
+              "blitz",
+              "736",
+              "838",
+              "838",
+              "0 (1 message changed)",
+              "G"
+            ],
+            [
+              "knex",
+              "402",
+              "411",
+              "411",
+              "0",
+              "—"
+            ],
+            [
+              "primer-css",
+              "134",
+              "18",
+              "18",
+              "0",
+              "—"
+            ]
+          ]
+        }
+      ],
+      "causes": [
+        {
+          "key": "F",
+          "title": "openstatus `orphaned-nodes` `history` (`packages/tinybird/src/audit-log/examples.ts:36`) is reported again."
+        },
+        {
+          "key": "G",
+          "title": "blitz: two fabricated cycles drop out of the single `circular-dependency` finding"
+        }
+      ]
+    },
+    {
+      "title": "Config-only test exclusion (debt card `built-in-test-file-exclusions-are-replaced-by-configuration`)",
+      "date": "2026-12-08",
+      "kind": "change",
+      "tables": [
+        {
+          "caption": null,
+          "headers": [
+            "corpus",
+            "files",
+            "findings",
+            "delta"
+          ],
+          "rows": [
+            [
+              "blitz",
+              "736 → 736",
+              "838 → 845",
+              "+7"
+            ],
+            [
+              "knex",
+              "402 → 402",
+              "411 → 899",
+              "+488"
+            ],
+            [
+              "openstatus",
+              "2,843 → 2,806",
+              "4,305 → 4,355",
+              "+50"
+            ],
+            [
+              "primer-css",
+              "134 → 131",
+              "18 → 18",
+              "0"
+            ]
+          ]
+        },
+        {
+          "caption": "Deltas by removed site",
+          "headers": [
+            "corpus",
+            "rule",
+            "Δ",
+            "removed site"
+          ],
+          "rows": [
+            [
+              "blitz",
+              "solid/class-size",
+              "+4",
+              "SOLID `isTestFile` (`/tests\\//` *substring*): `integration-tests/utils/{browsers/base,browsers/playwright,browsers/selenium,wd-chain}.ts`"
+            ],
+            [
+              "blitz",
+              "function-documentation",
+              "+2",
+              "documentation `exemptPatterns` `/tests?/`: `packages/blitz-rpc/test/blitz-test-utils.ts`"
+            ],
+            [
+              "blitz",
+              "dry/structural-similarity",
+              "+1",
+              "DRY default `excludePatterns` `**/test/**`: `packages/generator/templates/pages/test/utils.tsx`"
+            ],
+            [
+              "knex",
+              "dry/structural-similarity, dry/similar-expression, dry/duplicate",
+              "+191, +132, +8",
+              "DRY `**/test/**`: `test/unit` 315, `test/jake` 9, `test/integration` 5, `test/tape` 2, `test/cli` 1 (the 132 similar-expression are the fixture objects the old DRY comment named)"
+            ],
+            [
+              "knex",
+              "too-many-queries",
+              "+120",
+              "querySites `isTestOrSpecPath` (`test/`): `test/unit` 118, `test/integration` 2"
+            ],
+            [
+              "knex",
+              "function-documentation",
+              "+12",
+              "documentation `/tests?/`: `test/jake-util`"
+            ],
+            [
+              "knex",
+              "function-length",
+              "+11",
+              "SOLID `isTestFile` (`test/`): `test/unit` 10, `test/integration` 1"
+            ],
+            [
+              "knex",
+              "hardcoded-secret",
+              "+9",
+              "secrets test-program skip (mocha → `test/`): `test/unit` 4, `test/knexfile.js` 2, `test/integration2` 2, `test/tape` 1"
+            ],
+            [
+              "knex",
+              "loop-query",
+              "+5",
+              "data-access `isTestOrSpecPath` (`test/`): `test/unit`"
+            ],
+            [
+              "openstatus",
+              "function / parameter / return-documentation",
+              "+17 / +12 / +8",
+              "documentation `/tests?/`"
+            ],
+            [
+              "openstatus",
+              "dry/structural-similarity",
+              "+15",
+              "DRY `**/test/**`: `packages/db/src/test/factories.ts` 14, `packages/services/test/helpers.ts` 1"
+            ],
+            [
+              "openstatus",
+              "duplicate-string-literal",
+              "−2",
+              "new default glob `**/__tests__/**`: `packages/status-fetcher/__tests__/helpers.ts` (files −37 = that file + 36 `*_test.go`)"
+            ],
+            [
+              "primer-css",
+              "—",
+              "0",
+              "new default glob `**/__tests__/**`: files −3 (`__tests__/.eslintrc.json`, `__tests__/utils/{css,docs}.js`), none carried a finding"
+            ]
+          ]
+        }
+      ],
+      "causes": []
+    },
+    {
+      "title": "Release 5.6.0 — cold re-measure at read-only clones",
+      "date": "2026-12-13",
+      "kind": "release",
+      "tables": [
+        {
+          "caption": null,
+          "headers": [
+            "corpus",
+            "files",
+            "findings",
+            "vs. \"Config-only test exclusion\" ledger"
+          ],
+          "rows": [
+            [
+              "blitz",
+              "736",
+              "845",
+              "identical"
+            ],
+            [
+              "knex",
+              "402",
+              "899",
+              "identical"
+            ],
+            [
+              "openstatus",
+              "2,806",
+              "4,355",
+              "identical"
+            ],
+            [
+              "primer-css",
+              "131",
+              "18",
+              "identical"
+            ]
+          ]
+        }
+      ],
+      "causes": []
+    },
+    {
+      "title": "Go package imports resolve through go.mod — re-measure",
+      "date": "2026-12-13",
+      "kind": "change",
+      "tables": [
+        {
+          "caption": null,
+          "headers": [
+            "corpus",
+            "files",
+            "findings",
+            "diagnostics moved"
+          ],
+          "rows": [
+            [
+              "openstatus",
+              "2,806 → 2,806",
+              "4,355 → 4,355",
+              "`unresolved-dynamic-import` 504 → 449"
+            ]
+          ]
+        }
+      ],
+      "causes": []
+    },
+    {
+      "title": "Default excludes name `test/`, `tests/`, `spec/` and `_next/` — re-measure",
+      "date": "2026-12-14",
+      "kind": "change",
+      "tables": [
+        {
+          "caption": null,
+          "headers": [
+            "corpus",
+            "files",
+            "findings",
+            "Δ vs 5.6.0",
+            "5.6.0 findings in excluded dirs",
+            "residual"
+          ],
+          "rows": [
+            [
+              "blitz",
+              "736 → 730",
+              "845 → 840",
+              "−5",
+              "5",
+              "0"
+            ],
+            [
+              "knex",
+              "402 → 175",
+              "899 → 94",
+              "−805",
+              "805",
+              "0"
+            ],
+            [
+              "openstatus",
+              "2,806 → 2,778",
+              "4,355 → 4,302",
+              "−53",
+              "53",
+              "0"
+            ],
+            [
+              "primer-css",
+              "131 → 131",
+              "18 → 18",
+              "0",
+              "0",
+              "0"
+            ]
+          ]
+        }
+      ],
+      "causes": []
+    },
+    {
+      "title": "Release 5.6.1 — cold re-measure of the merged tree",
+      "date": "2026-12-14",
+      "kind": "release",
+      "tables": [
+        {
+          "caption": null,
+          "headers": [
+            "corpus",
+            "files",
+            "findings",
+            "vs. \"Default excludes name `test/` …\" section"
+          ],
+          "rows": [
+            [
+              "blitz",
+              "730",
+              "840",
+              "identical"
+            ],
+            [
+              "knex",
+              "175",
+              "94",
+              "identical"
+            ],
+            [
+              "openstatus",
+              "2,778",
+              "4,302",
+              "identical"
+            ],
+            [
+              "primer-css",
+              "131",
+              "18",
+              "identical"
+            ]
+          ]
+        }
+      ],
+      "causes": []
+    }
+  ]
+}
