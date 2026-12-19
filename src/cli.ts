@@ -35,6 +35,7 @@ import { gateBudgetResolutions } from './config/defaults.js';
 import { buildCandidatesArtifact } from './phase/candidates.js';
 import { formatCoveragePanelLine } from './reporting/coveragePanel.js';
 import { zeroFilesFailure } from './zeroFilesGate.js';
+import { configErrorFailure } from './configErrorGate.js';
 
 const program = new Command();
 
@@ -578,6 +579,16 @@ function applyFailOnGates(
     }
   }
 
+  // Config-error gate — an invalid .codeauditor.json means the project's own
+  // rules did not run; fail the run (exit 1) rather than report it clean.
+  {
+    const badConfig = configErrorFailure(result.metadata?.diagnostics ?? []);
+    if (badConfig) {
+      console.error(badConfig.message);
+      process.exit(badConfig.exitCode);
+    }
+  }
+
   // Zero-files gate — any enabled analyzer matching zero source files is a
   // dark-analyzer failure; fail the run so the bug can't hide.
   {
@@ -905,9 +916,7 @@ program
           process.stderr.write(lines.join('\n') + '\n');
         }
 
-        if (blocking.length > 0) {
-          process.exit(2);
-        }
+        exitForChangedGate(result.metadata?.diagnostics ?? [], blocking.length);
       }
 
       // Pipeline-failure gate — the audit pipeline itself threw. One error,
@@ -1531,6 +1540,22 @@ function payloadForFinding(match: Violation, rule: string, reason: string) {
     signature,
     lang: languageHint(match.file),
   });
+}
+
+/**
+ * The `changed` exit decision. An invalid .codeauditor.json means the
+ * project's own rules did not run: a broken setup (exit 1), reported ahead of
+ * any gating finding; otherwise a blocking finding exits 2.
+ * @param diagnostics - The run's `metadata.diagnostics`.
+ * @param blockingCount - How many new findings block the gate.
+ */
+function exitForChangedGate(diagnostics: ReadonlyArray<{ kind?: string; message?: string }>, blockingCount: number): void {
+  const badConfig = configErrorFailure(diagnostics);
+  if (badConfig) {
+    console.error(badConfig.message);
+    process.exit(badConfig.exitCode);
+  }
+  if (blockingCount > 0) process.exit(2);
 }
 
 // Dismiss command (Spec 57)

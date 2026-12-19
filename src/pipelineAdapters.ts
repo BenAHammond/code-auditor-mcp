@@ -1655,11 +1655,19 @@ export function createInvariantsReducer(): Stage3Reducer {
         );
         return {
           violations: result.violations ?? [],
+          // Config-validation and rule-engine errors travel on the diagnostic
+          // channel; dropping them here made an invalid config look clean.
+          ...(result.diagnostics && result.diagnostics.length > 0 && { diagnostics: result.diagnostics }),
           facts: {},
           factsConsumed: files.length,
         };
-      } catch {
-        return { violations: [], facts: {} };
+      } catch (error) {
+        // A crash is a run that did not happen, never a clean zero.
+        return {
+          violations: [],
+          facts: {},
+          notRunReason: `invariants failed: ${error instanceof Error ? error.message : String(error)}`,
+        };
       }
     },
     defaultConfig: {},
