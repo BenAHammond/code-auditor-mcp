@@ -24,7 +24,7 @@ import { walkAST, getNodeText, getFieldNode } from '../../languages/adapterBridg
 import type { Violation } from '../../types.js';
 import type { AST, LanguageAdapter, ASTNode } from '../../languages/types.js';
 import { htmlSinkFlow, htmlSubstitutions } from '../../phase/securityCandidates.js';
-import { indexParameters, isEscapeCall, isUnescapedParameter, type ParameterIndex } from '../../phase/htmlParameters.js';
+import { indexParameters, isEscapeCall, isNonMarkupMember, isUnescapedParameter, type ParameterIndex } from '../../phase/htmlParameters.js';
 
 /** Configuration for the Security analyzer. */
 export interface SecurityAnalyzerConfig {
@@ -377,7 +377,7 @@ export class UniversalSecurityAnalyzer extends UniversalAnalyzer {
     // passes an escaped value (see phase/htmlParameters.ts).
     const prop = value.type === 'identifier' && isUnescapedParameter(template, getNodeText(value, sourceCode), params, sourceCode, ESCAPE_FNS)
       ? getNodeText(value, sourceCode)
-      : value.type === 'member_expression' ? memberPropertyName(value, sourceCode) : null;
+      : value.type === 'member_expression' && !isNonMarkupMember(value, params, sourceCode) ? memberPropertyName(value, sourceCode) : null;
     if (!prop) return null;
 
     return this.createViolation(

@@ -51,6 +51,8 @@ export interface ParameterIndex {
   calls: Map<string, ASTNode[]>;
   /** Every function node, for enclosing-function lookups. */
   functions: ASTNode[];
+  /** The file's object-shaped types by name: an interface's body, or a type alias's object type. */
+  types: Map<string, ASTNode>;
 }
 
 /**
@@ -60,8 +62,13 @@ export interface ParameterIndex {
  * @returns The index.
  */
 export function indexParameters(root: ASTNode, sourceCode: string): ParameterIndex {
-  const index: ParameterIndex = { callbacks: new Set(), boundName: new Map(), calls: new Map(), functions: [] };
+  const index: ParameterIndex = { callbacks: new Set(), boundName: new Map(), calls: new Map(), functions: [], types: new Map() };
   walkAST(root, (n) => {
+    if (n.type === 'interface_declaration' || n.type === 'type_alias_declaration') {
+      const name = n.children?.find((c) => c.type === 'type_identifier');
+      const body = n.children?.find((c) => c.type === 'interface_body' || c.type === 'object_type');
+      if (name && body) index.types.set(getNodeText(name, sourceCode), body);
+    }
     if (FUNCTIONS.has(n.type)) index.functions.push(n);
     if (n.type === 'arguments') for (const c of n.children ?? []) if (FUNCTIONS.has(c.type)) index.callbacks.add(c);
     if (n.type === 'variable_declarator') {
@@ -78,6 +85,43 @@ export function indexParameters(root: ASTNode, sourceCode: string): ParameterInd
     }
   });
   return index;
+}
+
+/** A declared type no string can be: number, boolean or bigint, optionally with null/undefined or literals of those. */
+const NON_MARKUP_TYPE = /^(?:number|boolean|bigint|true|false|-?\d[\d_.]*n?)(?:\s*\|\s*(?:number|boolean|bigint|null|undefined|true|false|-?\d[\d_.]*n?))*$/;
+
+/**
+ * Whether `${obj.prop}` cannot carry markup because `obj` is a parameter
+ * annotated with a type this file declares (interface, or object type alias,
+ * or an inline object type) whose `prop` is number, boolean or bigint. A type
+ * the file does not declare, or an undeclared property, is not known safe.
+ * @param member - The interpolated member_expression.
+ * @param index - The file's parameter index.
+ * @param sourceCode - The file's source text.
+ * @returns True when the property's declared type is non-markup.
+ */
+export function isNonMarkupMember(member: ASTNode, index: ParameterIndex, sourceCode: string): boolean {
+  const obj = member.children?.[0];
+  const prop = member.children?.find((c) => c.type === 'property_identifier');
+  if (obj?.type !== 'identifier' || !prop) return false;
+  const name = getNodeText(obj, sourceCode);
+  let fn = enclosingFunction(index, member);
+  while (fn) {
+    const param = parametersOf(fn).find((p) => plainName(p, sourceCode) === name);
+    if (param) {
+      const annotation = param.children?.find((c) => c.type === 'type_annotation')?.children?.find((c) => c.type !== ':');
+      const body = annotation?.type === 'type_identifier'
+        ? index.types.get(getNodeText(annotation, sourceCode))
+        : annotation?.type === 'object_type' ? annotation : undefined;
+      if (!body) return false;
+      const field = body.children?.find((c) => c.type === 'property_signature'
+        && getNodeText(c.children?.find((x) => x.type === 'property_identifier') ?? c, sourceCode) === getNodeText(prop, sourceCode));
+      const type = field?.children?.find((c) => c.type === 'type_annotation')?.children?.find((c) => c.type !== ':');
+      return !!type && NON_MARKUP_TYPE.test(getNodeText(type, sourceCode).trim());
+    }
+    fn = enclosingFunction(index, fn);
+  }
+  return false;
 }
 
 /** The innermost function whose range contains `node`. */

@@ -240,6 +240,12 @@ Batched on `feat/language-parity`; the version is chosen when the batch is relea
 
 ### Fixed
 
+- **`unescaped-html-interpolation` no longer reports a number or boolean member.** `${item.count}`
+  was reported though the same file declares `count: number` on item's type (usememos/memos
+  UsageHeatMap.tsx). A member is skipped when its object is a parameter annotated with a type the
+  file declares (interface, object type alias, or inline object type) and the property is number,
+  boolean or bigint (optionally `| null`/`| undefined`). A type declared elsewhere is still reported.
+
 - **A daemon stuck in an audit no longer spins forever.** An analysis that never returned blocked the
   daemon's event loop, and with it the idle timer and the SIGTERM handler: one daemon ran at 100% CPU
   for over a day and ignored `kill`. A watchdog thread now kills a daemon whose event loop stays

@@ -25,7 +25,7 @@ import type { AST, ASTNode } from '../languages/types.js';
 import { getRawNode } from '../languages/tree-sitter/rawNode.js';
 import { isGoValueFree, goValueFreePackageNames, type GoSyntaxNode } from '../languages/go/goSqlSafety.js';
 import { listedArguments } from '../languages/callArguments.js';
-import { argumentSafety, indexParameters, isEscapeCall, isUnescapedParameter, markupParameterIndex, type ParameterIndex } from './htmlParameters.js';
+import { argumentSafety, indexParameters, isEscapeCall, isNonMarkupMember, isUnescapedParameter, markupParameterIndex, type ParameterIndex } from './htmlParameters.js';
 
 /** Child-process entry points whose first argument is the command string. */
 const SHELL_PROCESS_FUNCTIONS = new Set([
@@ -418,6 +418,7 @@ function exportTemplateCandidates(ast: AST, sourceCode: string, filePath: string
   if (exported.length === 0) return [];
   const { bindings, returnsByName } = collectLocalFlow(ast, sourceCode);
   const out: SecurityCandidate[] = [];
+  let params: ParameterIndex | undefined;
   for (const { name, fn } of exported) {
     const templates = propagateSinkFlow(returnsOf(fn), bindings, returnsByName, sourceCode);
     for (const template of templates) {
@@ -427,7 +428,7 @@ function exportTemplateCandidates(ast: AST, sourceCode: string, filePath: string
         const at = { file: filePath, line: sub.location.start.line, column: sub.location.start.column };
         if (value.type === 'member_expression') {
           const prop = memberPropertyName(value, sourceCode);
-          if (prop) out.push({ kind: 'html-export-template', fn: name, prop, ...at });
+          if (prop && !isNonMarkupMember(value, (params ??= indexParameters(ast.root, sourceCode)), sourceCode)) out.push({ kind: 'html-export-template', fn: name, prop, ...at });
         } else if (value.type === 'identifier') {
           // Only the exported function's own parameter maps to a caller argument;
           // a nested helper's parameter is judged where the helper is called.
@@ -531,7 +532,7 @@ function interpolationCandidate(sub: ASTNode, sourceCode: string, filePath: stri
   }
   if (value.type !== 'member_expression') return null;
   const prop = memberPropertyName(value, sourceCode);
-  if (!prop) return null;
+  if (!prop || isNonMarkupMember(value, params, sourceCode)) return null;
   return {
     kind: 'unescaped-html',
     prop,
