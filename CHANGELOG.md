@@ -101,9 +101,10 @@ Batched on `feat/language-parity`; the version is chosen when the batch is relea
   ignores the error and only returns a stand-in value (a number, a token-like string, `[]`, `{}`,
   `null` or `undefined`) around an `await`, `fetch` or Node I/O call, a failed read looks like an
   empty result (CWE-390). The promise form is reported too: `getUser(id).catch(() => null)`, or the same handler as the
-  second argument of `.then(ok, () => null)`. Not
-  `.catch(() => undefined)` (a best-effort side effect) or a body-parse fallback such as
-  `res.json().catch(() => ({}))`. The following are not reported: a pure fallback such as `JSON.parse`, a
+  second argument of `.then(ok, () => null)`, including `.catch(() => undefined)` when the result is
+  read (`const bound = await lookup().catch(() => undefined)`). Not when the result is discarded: a bare
+  `await notify().catch(() => null);` (a best-effort side effect) or a promise kept only to be awaited
+  later for ordering. Not a body-parse fallback such as `res.json().catch(() => ({}))`. The following are not reported: a pure fallback such as `JSON.parse`, a
   catch that uses or rethrows the error, `return false` (a probe's or success flag's answer, which
   reports the failure), and a returned sentence (a message reporting it).
 

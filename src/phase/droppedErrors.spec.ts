@@ -72,7 +72,15 @@ describe('dropped-error', () => {
     ].join('\n'))).toEqual(['1:[]:load(…)', '2:null:fetch(…)', '3:{}:api.get(…)', '4:[]:load(…)']);
   });
 
-  it('does not report a .catch that uses the error, yields a non-default or undefined, or falls back from a body parse', async () => {
+  it('reports `undefined` as a default when the result is read', async () => {
+    expect(await dropped([
+      'export async function a() { const bound = await lookup(id).catch(() => undefined); return bound?.title; }',
+      'export async function b() { return Promise.all([link().catch(() => undefined), other()]); }',
+      'export async function c() { const old = load().catch(() => undefined); await old; return old; }',
+    ].join('\n'))).toEqual(['1:undefined:lookup(…)', '2:undefined:link(…)', '3:undefined:load(…)']);
+  });
+
+  it('does not report a .catch that uses the error, yields a non-default, falls back from a body parse, or whose result is discarded', async () => {
     expect(await dropped([
       'export const a = () => load().catch((e) => fallback(e));',
       'export const b = () => load().catch((e) => { log(e); return []; });',
@@ -80,7 +88,11 @@ describe('dropped-error', () => {
       'export const d = () => load().catch(() => false);',
       'export const f = () => load().catch(() => {});',
       'export const g = () => load().catch(handle);',
-      'export const h = () => db.delete(t).catch(() => undefined);',
+      'export async function h() { await db.delete(t).catch(() => undefined); }',
+      'export async function h2() { await notify(u).catch(() => null); }',
+      'export function h3() { void track(e).catch(() => []); }',
+      'export function h4() { (sync().catch(() => undefined)); }',
+      'export async function h5() { const old = load().catch(() => undefined); go(); await old; }',
       'export const i = () => res.json().catch(() => ({}));',
       'export const j = () => res.text().catch(() => null);',
       'export const k = () => load().then(() => []);',

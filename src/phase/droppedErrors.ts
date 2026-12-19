@@ -99,9 +99,10 @@ function isDefault(n: ASTNode, source: string): boolean {
 /**
  * The default a `.catch(handler)` or `.then(ok, handler)` call yields while ignoring the error, or
  * undefined: the handler's sole parameter is absent or unused, and its body is
- * a default expression or a block that only returns one. `undefined` is not a
- * default here: `() => undefined` is `() => {}`, a best-effort side effect whose
- * value nobody reads, not a failed read passed off as an empty result.
+ * a default expression or a block that only returns one. Whether anything reads
+ * the result is the caller's question (see `discardedExpression`): `undefined` is a
+ * default like `null` when it is read, as in `const bound = await
+ * lookup().catch(() => undefined)`, where a failed lookup reads as "none".
  * @param call - A call_expression.
  * @param source - The file's source text.
  * @returns The default node and the promise's call text, or undefined.
@@ -125,7 +126,7 @@ function promiseCatch(call: ASTNode, source: string): { value: ASTNode; io: stri
   } else if (fnBody.type === 'parenthesized_expression') {
     value = fnBody.children?.find((c) => c.type !== '(' && c.type !== ')');
   }
-  if (!value || !isDefault(value, source) || textOf(source, value) === 'undefined') return undefined;
+  if (!value || !isDefault(value, source)) return undefined;
   const receiver = callee.children?.[0];
   const reader = receiver?.type === 'call_expression' ? receiver.children?.[0] : undefined;
   const method = reader?.type === 'member_expression' ? reader.children?.[reader.children.length - 1] : undefined;
@@ -138,6 +139,42 @@ function promiseCatch(call: ASTNode, source: string): { value: ASTNode; io: stri
 }
 
 /**
+ * What a statement evaluates only for its effect, or undefined: its expression,
+ * under any `await`, `void` or parentheses, when that is a call or a bare name.
+ * `await notify().catch(() => null);` discards the default, so no failed read is
+ * passed off as a result; best-effort side effects look like this. A bare name
+ * (`await pending;`) discards a promise kept earlier only for sequencing.
+ * @param statement - An expression_statement.
+ * @param source - The file's source text.
+ * @returns The discarded call_expression or identifier, if any.
+ */
+function discardedExpression(statement: ASTNode, source: string): ASTNode | undefined {
+  let n = statement.children?.find((c) => c.type !== ';');
+  while (n) {
+    if (n.type === 'call_expression' || n.type === 'identifier') return n;
+    if (n.type === 'await_expression' || n.type === 'parenthesized_expression') {
+      n = n.children?.find((c) => !['await', '(', ')'].includes(c.type));
+    } else if (n.type === 'unary_expression' && textOf(source, n).startsWith('void')) {
+      n = n.children?.[n.children.length - 1];
+    } else {
+      return undefined;
+    }
+  }
+  return undefined;
+}
+
+/** The call a `const x = [await] call(…)` declarator binds, with the bound name. */
+function boundCall(declarator: ASTNode, source: string): { name: ASTNode; call: ASTNode } | undefined {
+  const name = declarator.children?.[0];
+  let value = declarator.children?.[declarator.children.length - 1];
+  if (!name || name.type !== 'identifier' || !value || value === name) return undefined;
+  while (value && (value.type === 'await_expression' || value.type === 'parenthesized_expression')) {
+    value = value.children?.find((c) => !['await', '(', ')'].includes(c.type));
+  }
+  return value?.type === 'call_expression' ? { name, call: value } : undefined;
+}
+
+/**
  * Every catch in one parsed TS/JS file that drops the error and returns a
  * default around I/O.
  * @param root - The file's AST root.
@@ -147,11 +184,33 @@ function promiseCatch(call: ASTNode, source: string): { value: ASTNode; io: stri
 export function findDroppedErrors(root: ASTNode, source: string): DroppedError[] {
   const io = ioBindings(root, source);
   const out: DroppedError[] = [];
+  // Promise-form candidates keep their call so a discarded result can be
+  // filtered once the whole file is walked (a later `await pending;` decides).
+  const promiseCalls = new Map<DroppedError, ASTNode>();
+  const discarded = new Set<ASTNode>();
+  const bindings: { name: ASTNode; call: ASTNode }[] = [];
+  const names = new Map<string, ASTNode[]>();
   const visit = (n: ASTNode): void => {
     if (n.type === 'try_statement') check(n);
+    if (n.type === 'expression_statement') {
+      const e = discardedExpression(n, source);
+      if (e) discarded.add(e);
+    }
+    if (n.type === 'variable_declarator') {
+      const b = boundCall(n, source);
+      if (b) bindings.push(b);
+    }
+    if (n.type === 'identifier') {
+      const key = textOf(source, n);
+      names.set(key, [...(names.get(key) ?? []), n]);
+    }
     if (n.type === 'call_expression') {
       const dropped = promiseCatch(n, source);
-      if (dropped) out.push({ line: dropped.value.location.start.line, column: dropped.value.location.start.column + 1, value: textOf(source, dropped.value), io: dropped.io });
+      if (dropped) {
+        const entry = { line: dropped.value.location.start.line, column: dropped.value.location.start.column + 1, value: textOf(source, dropped.value), io: dropped.io };
+        out.push(entry);
+        promiseCalls.set(entry, n);
+      }
     }
     for (const c of n.children ?? []) visit(c);
   };
@@ -172,5 +231,15 @@ export function findDroppedErrors(root: ASTNode, source: string): DroppedError[]
     out.push({ line: ret.location.start.line, column: ret.location.start.column + 1, value: textOf(source, value), io: construct });
   };
   visit(root);
-  return out;
+  // A promise kept in a name that is only ever awaited or voided as a bare
+  // statement is held for sequencing; its value is never read. Any other use of
+  // the name (including one in another scope that shares it) counts as a read.
+  for (const { name, call } of bindings) {
+    const uses = (names.get(textOf(source, name)) ?? []).filter((id) => id !== name);
+    if (uses.length > 0 && uses.every((id) => discarded.has(id))) discarded.add(call);
+  }
+  return out.filter((entry) => {
+    const call = promiseCalls.get(entry);
+    return !call || !discarded.has(call);
+  });
 }
