@@ -172,8 +172,7 @@ Code Auditor learns your codebase's unwritten conventions from the function inde
 code-audit conventions list                          # See what conventions were mined
 code-audit conventions list --domain naming          # Filter to naming conventions only
 code-audit conventions list --json                   # Machine-readable output
-code-audit conventions propose                       # Emit ready-to-paste .codeauditor.json rules
-code-audit conventions propose --domain naming       # Propose only naming rules
+code-audit conventions propose                       # Emit ready-to-paste rules that hold for all of today's code
 code-audit conventions propose --json                # JSON proposal array
 ```
 
@@ -184,9 +183,9 @@ code-audit conventions propose --json                # JSON proposal array
 - **export-shape** — dominant export style (`default` vs `named`)
 - **naming** — dominant casing convention (`PascalCase`, `camelCase`, `UPPER_SNAKE`, etc.)
 
-**Which domains produce rules?** Only `naming` and `import-form` map to existing rule kinds (`naming` and `import-ban` rules). The other three domains are detector-only — conventions are checked at audit time but cannot be converted to `.codeauditor.json` rules.
+**Which domains produce rules?** Only `naming` maps to a rule kind. `propose` offers a naming rule only for a convention with no exception and at least 20 cases, and only after running the rule on today's code and seeing it report nothing — the miner counts one export kind at a time, while a naming rule judges every export in its directory. The text output lists each candidate it dropped and an export that would have broken it. `import-form` is not proposed (no rule kind means "use this import form here"; an `import-ban` would ban the module), and the other three domains are detector-only.
 
-**Usage:** Run a full audit or `code-audit index sync` to mine conventions from the codebase index. Then `code-audit conventions list` to see what was found, and `code-audit conventions propose` to get the rules. Paste the proposals into the `rules` array in `.codeauditor.json`.
+**Usage:** Run `code-audit index sync` to mine conventions from the codebase index. Then `code-audit conventions list` to see what was found, and `code-audit conventions propose` to get the rules. Paste the proposals into the `rules` array in `.codeauditor.json`; each is a complete rule (id, kind, severity, message, project-relative `path`, `exports` regex) that passes validation as written.
 
 Convention readings ship at `high` severity by default. Severity is urgency — how fast a reading bites, not whether it matters. `high` is a convention reading, not a defect, but it still blocks the edit gate by default — resolve it or edit the rule, never ignore it.
 

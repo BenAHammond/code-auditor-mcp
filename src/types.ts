@@ -1202,6 +1202,9 @@ export interface AuditRunnerOptions extends AuditOptions {
   outputDirectory?: string;
   configName?: string;
   projectRoot?: string;
+  /** Invariant rules to run in place of the `rules` in .codeauditor.json
+   *  (`conventions propose` checks its candidates this way). */
+  rules?: unknown[];
   /**
    * Spec 70 R1 — the corpus's named SQL dialect, as a free-form string
    * (`postgresql` | `mysql` | `sqlite`). Normalized to {@link Dialect} (or null)

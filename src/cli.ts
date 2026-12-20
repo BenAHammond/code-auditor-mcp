@@ -36,6 +36,9 @@ import { buildCandidatesArtifact } from './phase/candidates.js';
 import { formatCoveragePanelLine } from './reporting/coveragePanel.js';
 import { zeroFilesFailure } from './zeroFilesGate.js';
 import { configErrorFailure } from './configErrorGate.js';
+import { keepRulesThatHold, proposeRules, type ConventionRow, type DroppedRule } from './conventions/proposeRules.js';
+import { discoverProjectRoot } from './dataPaths.js';
+import { DEFAULT_CONVENTIONS_CONFIG } from './analyzers/universal/UniversalConventionsAnalyzer.js';
 
 const program = new Command();
 
@@ -3457,103 +3460,52 @@ conventionsCmd
 
 conventionsCmd
   .command('propose')
-  .description('Emit ready-to-paste .codeauditor.json rules from mined conventions')
-  .option('--domain <domain>', 'Filter by domain: naming or import-form (other domains do not map to rule kinds)')
+  .description('Emit ready-to-paste .codeauditor.json rules for conventions the codebase keeps without exception')
+  .option('--domain <domain>', 'Only consider conventions of this domain (only naming maps to a rule kind)')
   .option('--json', OPTION_OUTPUT_AS_JSON)
   .action(async (options) => {
     try {
       const db = CodeIndexDB.getInstance();
       await db.initialize();
-      const rawDb = db.rawDb;
-
-      let sql = 'SELECT * FROM conventions';
-      let params: any[] = [];
-      if (options.domain) {
-        sql += ' WHERE domain = ?';
-        params = [options.domain];
-      }
-      sql += ' ORDER BY domain, directory, confidence DESC';
-
-      const conventions = rawDb.prepare(sql).all(...params) as any[];
-
-      interface ProposedRule {
-        kind: string;
-        message: string;
-        description: string;
-        paths?: string[];
-        pattern?: string;
-        exports?: string;
-        module?: string;
-        allow?: { from?: string[] };
-        except?: Array<{ source: string; form: string }>;
-      }
-
-      const proposals: ProposedRule[] = [];
-
-      for (const c of conventions) {
-        switch (c.domain) {
-          case 'naming': {
-            if (!c.directory || !c.pattern) continue;
-            proposals.push({
-              kind: 'naming',
-              message: `Use ${c.pattern} naming in ${c.directory}/ (${Math.round(c.confidence * 100)}% convention)`,
-              description: `Exported symbols in ${c.directory}/ should use ${c.pattern}`,
-              paths: [`${c.directory}/*`],
-              pattern: getNamingPattern(c.pattern),
-              exports: '**',
-            });
-            break;
-          }
-          case 'import-form': {
-            if (!c.antecedent || !c.consequent) continue;
-            proposals.push({
-              kind: 'import-ban',
-              message: `Import '${c.antecedent}' with module form in ${c.directory || '.'}/ (${Math.round(c.confidence * 100)}% convention)`,
-              description: `In ${c.directory || '.'}/, imports of '${c.antecedent}' should use ${c.consequent} form`,
-              module: c.antecedent,
-              except: [{ source: c.directory || '.', form: c.consequent }],
-            });
-            break;
-          }
-          default:
-            // usage-pair, error-handling, export-shape: no existing rule kind
-            break;
+      const all = db.rawDb.prepare('SELECT * FROM conventions ORDER BY domain, directory, confidence DESC').all() as ConventionRow[];
+      const rows = options.domain ? all.filter((c) => c.domain === options.domain) : all;
+      const projectRoot = discoverProjectRoot(process.cwd());
+      const { rules: candidates, skipped } = proposeRules(rows, projectRoot);
+      // The engine is the judge of whether a rule holds: run the candidates on
+      // today's code and keep only those that report nothing.
+      let rules = candidates;
+      let dropped: DroppedRule[] = [];
+      if (candidates.length > 0) {
+        await initParsers();
+        const check = await createAuditRunner({ projectRoot, rules: candidates }).run();
+        const invariants = check.analyzerResults?.invariants;
+        if (!invariants || (check.metadata?.diagnostics ?? []).some((d: { kind?: string }) => d.kind === 'config-error')) {
+          throw new Error('could not check the proposals against the code: the invariants analyzer did not run them');
         }
+        ({ held: rules, dropped } = keepRulesThatHold(candidates, invariants.violations ?? []));
       }
 
       if (options.json) {
-        process.stdout.write(JSON.stringify(proposals, null, 2) + '\n');
-      } else if (proposals.length === 0) {
-        console.log(chalk.gray('No proposals available. Only naming and import-form conventions map to rule kinds.'));
-        console.log(chalk.gray('Usage-pair, error-handling, and export-shape are detector-only.'));
-      } else {
-        console.log(chalk.blue(`Proposed rules (${proposals.length}):\n`));
-        for (const p of proposals) {
-          console.log(chalk.green(`  // ${p.message}`));
-          console.log(JSON.stringify(p, null, 4).split('\n').map(l => `  ${l}`).join('\n'));
-          console.log('');
-        }
-        console.log(chalk.gray('# Copy the rule objects above into the "rules" array in .codeauditor.json'));
+        process.stdout.write(JSON.stringify(rules, null, 2) + '\n');
+        return;
       }
+      if (rules.length === 0) {
+        console.log(chalk.gray(`No proposals: none of the ${rows.length} mined conventions is a naming convention every case follows (support ≥ ${DEFAULT_CONVENTIONS_CONFIG.minCorpus}).`));
+      } else {
+        console.log(chalk.blue(`Proposed rules (${rules.length}) — each holds for every export today:\n`));
+        console.log(JSON.stringify(rules, null, 2).split('\n').map(l => `  ${l}`).join('\n'));
+        console.log(chalk.gray('\n# Copy the rule objects above into the "rules" array in .codeauditor.json'));
+      }
+      for (const d of dropped) {
+        console.log(chalk.gray(`Not proposed: ${d.rule.path} — ${d.rule.message.replace(/ \(all.*$/, '')} would report ${d.findings} existing export(s), e.g. ${d.example ?? '?'}`));
+      }
+      console.log(chalk.gray(`Not proposed: ${skipped.notUniversal} with exceptions or under ${DEFAULT_CONVENTIONS_CONFIG.minCorpus} cases, ${skipped.notMappable} with no rule kind (import-form, usage-pair, error-handling, export-shape), ${skipped.outsideProject} outside the project.`));
     } catch (error) {
       console.error(chalk.red('Error:'), error);
       process.exit(1);
     }
   });
 
-/**
- * Map a case name to a regex pattern for the naming rule kind.
- */
-function getNamingPattern(caseName: string): string {
-  switch (caseName) {
-    case 'PascalCase': return '^[A-Z][a-zA-Z0-9]*$';
-    case 'camelCase': return '^[a-z][a-zA-Z0-9]*$';
-    case 'UPPER_SNAKE': return '^[A-Z][A-Z0-9]*(_[A-Z0-9]+)*$';
-    case 'snake_case': return '^[a-z][a-z0-9]*(_[a-z0-9]+)*$';
-    case 'kebab-case': return '^[a-z][a-z0-9]*(-[a-z0-9]+)*$';
-    default: return '^.*$';
-  }
-}
 
 // Install command — copy skill folder to agent-specific paths
 program
