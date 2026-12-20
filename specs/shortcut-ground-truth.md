@@ -52,6 +52,13 @@ No `.only`, `debugger` or `not implemented` stub was added and later removed in 
 | 33 | owncast/owncast | type-escape | bf6bb8295e | web/components/stores/ClientConfigStore.tsx:438 | e3d501e82a | same |
 | 34 | owncast/owncast | type-escape | bf6bb8295e | web/components/stores/ClientConfigStore.tsx:442 | e3d501e82a | same |
 
+## Measurement (2026-12-20, feat/language-parity at 48a847b)
+
+Both rules are edit-scoped (they judge only lines an edit adds), so a full `audit` of the 34 files correctly reports none of them. Replayed as an edit instead: each file at its adding commit's parent committed to a scratch git repo, a full audit to build the baseline, each file overwritten with its adding-commit version, then `code-audit changed --json`.
+
+- **34 of 34 hit** (the pinned rule at the pinned line, ±1), once every edited file is judged.
+- 26 were judged by a bare `changed`. The other 8 are files the adding commit created. A bare `changed` (no paths) found **zero** changed files when those were new and untracked, and also when they were committed empty at baseline: `fileCount: 0`, exit 0, so nothing was judged and the run read as clean. Named explicitly (`changed --json <paths>`, which is how the plugin hook calls it through `--stdin`), all 8 hit. Filed as a bug: `changed-without-paths-misses-new-files`.
+
 ## Known negatives
 
 - usememos/memos `8ce6a32aac` web/src/types/node.ts:1, `/* eslint-disable */` heading a generated protobuf file: blanket suppression of generated code is the generator's convention, not a shortcut. A rule should stay quiet when the file is marked generated.
