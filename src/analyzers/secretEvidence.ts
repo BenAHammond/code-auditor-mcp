@@ -46,6 +46,29 @@ const CREDENTIAL_FORMATS: ReadonlyArray<readonly [format: string, pattern: RegEx
 ];
 
 /**
+ * Values their issuing vendor publishes as examples. The vendors' documentation
+ * is the authority: no account can be protected by a value printed in it, so
+ * none is reported. A closed list, each entry citing its source; anything else
+ * is judged as usual.
+ */
+const DOCUMENTED_EXAMPLES = new Set([
+  // Google Authenticator key-URI format documentation, the example TOTP secret.
+  'JBSWY3DPEHPK3PXP',
+  // AWS IAM documentation: the example access key id and secret access key.
+  'AKIAIOSFODNN7EXAMPLE',
+  'wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY',
+]);
+
+/**
+ * Whether the value is a vendor's published example credential.
+ * @param value The literal value.
+ * @returns True when it is on the documented-example list.
+ */
+export function isDocumentedExample(value: string): boolean {
+  return DOCUMENTED_EXAMPLES.has(value.trim());
+}
+
+/**
  * The documented format this value is in, if any.
  *
  * @param value The literal value.
@@ -181,6 +204,7 @@ function carriesSecretValue(value: string): boolean {
  * @returns The evidence that it is a secret, or null.
  */
 export function classifySecret(value: string, credentialContext: boolean): SecretEvidence | null {
+  if (isDocumentedExample(value)) return null;
   const format = credentialFormat(value);
   if (format) return { kind: 'credential-format', format };
   if (credentialContext && carriesSecretValue(value)) return { kind: 'credential-context' };

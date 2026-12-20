@@ -45,6 +45,17 @@ describe('hardcoded-secret — credential formats are secrets anywhere', () => {
   });
 });
 
+describe('hardcoded-secret — vendor-published example credentials', () => {
+  it('does not report the authenticator documentation TOTP secret, and reports a near copy', async () => {
+    expect(await findings("const setup = { secret: 'JBSWY3DPEHPK3PXP' };")).toEqual([]);
+    expect(await findings("const setup = { secret: 'JBSWY3DPEHPK3PXQ' };")).toHaveLength(1);
+  });
+
+  it('does not report AWS documentation example keys in any literal', async () => {
+    expect(await findings(`const id = '${['AK', 'IAIOSFODNN7EXAMPLE'].join('')}';`)).toEqual([]);
+  });
+});
+
 describe('hardcoded-secret — credential context needs value evidence', () => {
   it('flags a credential-named binding with a real-looking value', async () => {
     expect(await findings("const password = 'hunter2Secret9';")).toHaveLength(1);

@@ -21,7 +21,7 @@
 import { declareNeeds } from '../languageCoverage.js';
 import type { RuleDefinition, Finding, SecretCandidate, CandidateSite, StringLiteralFact } from '../types.js';
 import { RULE_REGISTRY } from '../../analyzers/ruleRegistry.js';
-import { classifySecret, credentialFormat, isCredentialName, isCredentialSelector, type SecretEvidence } from '../../analyzers/secretEvidence.js';
+import { classifySecret, credentialFormat, isCredentialName, isCredentialSelector, isDocumentedExample, type SecretEvidence } from '../../analyzers/secretEvidence.js';
 import { isEnvFileName } from '../../utils/fileDiscovery.js';
 
 const META = RULE_REGISTRY['hardcoded-secret'];
@@ -150,7 +150,7 @@ function detectHardcodedSecret(
   for (const lit of literals) {
     const value = unquote(lit.value);
     const format = credentialFormat(value);
-    if (format) report(lit, undefined, value, { kind: 'credential-format', format });
+    if (format && !isDocumentedExample(value)) report(lit, undefined, value, { kind: 'credential-format', format });
   }
   return findings;
 }

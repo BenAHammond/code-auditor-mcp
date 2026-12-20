@@ -86,6 +86,10 @@ describe('env files: hardcoded-secret', () => {
     expect(await secrets('.env.example', 'GRAPH_PASSWORD=your-neo4j-password\nJWT_SECRET_KEY=CHANGE_ME_USE_OPENSSL_RAND_BASE64_32\n')).toEqual([]);
   });
 
+  it('never reports a vendor-published example credential', async () => {
+    expect(await secrets('.env', 'AWS_SECRET_ACCESS_KEY=wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY\n')).toEqual([]);
+  });
+
   it('reads a private-key header around no key material as a template, and a real block as a key', async () => {
     expect(await secrets('.env.example', 'SIGNING_PRIVATE_KEY="-----BEGIN PRIVATE KEY-----\\n...\\n-----END PRIVATE KEY-----"\n')).toEqual([]);
     const body = ['MIIEvQ', 'IBADANBgkq'].join('');
