@@ -708,6 +708,8 @@ export type DynamicSqlFact = {
   /** Go: names from sibling files of the package the site is safe given, if
    *  every one is a package-level `const` there (settled by the rule). */
   siblingConstants?: readonly string[];
+  /** Go: the spliced values not proven safe, as source text (named in the message). */
+  unproven?: readonly string[];
 };
 
 /**
@@ -1739,6 +1741,9 @@ export type JsonDocumentFact = {
   file: string;
   /** The parsed JSON value, or null when the file is invalid or a non-object. */
   json: JsonValue | null;
+  /** Where and why the file failed to parse; absent when it parsed (a valid
+   *  array or number document has `json` set and no error). */
+  parseError?: { reason: string; line: number; column: number; jsonc: boolean };
 };
 
 /**

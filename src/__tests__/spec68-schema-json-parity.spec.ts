@@ -154,10 +154,38 @@ describe('Spec 68 schema-json parity (new analyze(ctx) === old analyzeJsonSchema
     ]);
   });
 
-  it('reproduces the legacy multiset exactly and non-empty', async () => {
+  it('reproduces the legacy multiset exactly and non-empty, except invalid-json', async () => {
+    // invalid-json deliberately diverges: the legacy path anchored it at 1:1
+    // with "Parse error"; it now carries the parser's own line and column.
     const { old, fresh } = await parity();
-    expect(fresh).toEqual(old);
+    const notInvalid = (k: string) => !k.includes('invalid-json');
+    expect(fresh.filter(notInvalid)).toEqual(old.filter(notInvalid));
     expect(old.length).toBeGreaterThan(0);
+    expect(fresh.filter((k) => !notInvalid(k))).toHaveLength(old.filter((k) => !notInvalid(k)).length);
+  });
+
+  it('anchors invalid-json at the parse error and says why', async () => {
+    const [doc] = extractJsonDocument({ file: '/parity/broken.schema.json', format: 'json', source: '{\n  "a": 1\n  "b": 2\n}' });
+    const [v] = buildSchemaValidations([doc], DEFAULT_SCHEMA_CONFIG).filter((x) => x.rule === 'invalid-json');
+    expect(v).toMatchObject({ line: 3, column: 3 });
+    expect(v.message).toContain('does not parse at line 3, column 3');
+    expect(v.message).toContain('missing comma');
+  });
+
+  it('names an empty file as empty', () => {
+    const docs = extractJsonDocument({ file: '/p/results.json', format: 'json', source: '' });
+    const [v] = buildSchemaValidations(docs, DEFAULT_SCHEMA_CONFIG).filter((x) => x.rule === 'invalid-json');
+    expect(v.message).toBe('Invalid JSON: results.json is empty, so every tool that reads it fails. Write the JSON it should hold, or delete it if nothing reads it.');
+  });
+
+  it('does not call a valid non-object document invalid', () => {
+    const docs = extractJsonDocument({ file: '/parity/list.json', format: 'json', source: '[1, 2, 3]' });
+    expect(buildSchemaValidations(docs, DEFAULT_SCHEMA_CONFIG).filter((x) => x.rule === 'invalid-json')).toEqual([]);
+  });
+
+  it('reads tsconfig comments as legal', () => {
+    const docs = extractJsonDocument({ file: '/p/tsconfig.node.json', format: 'json', source: '{\n  /* why */\n  "compilerOptions": { "strict": true, },\n}' });
+    expect(buildSchemaValidations(docs, DEFAULT_SCHEMA_CONFIG).filter((x) => x.rule === 'invalid-json')).toEqual([]);
   });
 
   it('fires every one of the 17 rules (no rule reads clean on this fixture)', async () => {

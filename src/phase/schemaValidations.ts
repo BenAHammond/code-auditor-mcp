@@ -27,6 +27,20 @@ import { DEFAULT_SCHEMA_CONFIG } from '../analyzers/universal/schema/config.js';
 import type { SchemaAnalyzerConfig } from '../analyzers/universal/schema/types.js';
 import type { JsonDocumentFact, SchemaValidationFact } from './types.js';
 
+/** The invalid-json message: where, why, and what to do, including the one
+ *  case that is not a typo (a comment in a file whose tool reads strict JSON). */
+function invalidJsonMessage(file: string, e: NonNullable<JsonDocumentFact['parseError']>): string {
+  const base = file.slice(file.lastIndexOf('/') + 1);
+  if (e.reason === 'the file is empty') {
+    return `Invalid JSON: ${base} is empty, so every tool that reads it fails. Write the JSON it should hold, or delete it if nothing reads it.`;
+  }
+  const hint = e.jsonc
+    ? 'This file allows comments and trailing commas, so the error is something else: a missing comma, quote or bracket.'
+    : 'If the error is at a comment or a trailing comma, this file is read as strict JSON, which allows neither: remove it. Otherwise look for a missing comma, quote or bracket.';
+  return `Invalid JSON: ${base} does not parse at line ${e.line}, column ${e.column} (${e.reason}). ` +
+    `Every tool that reads it will fail the same way. ${hint}`;
+}
+
 /**
  * Reduce the `json-document` fact through the legacy validation free functions.
  *
@@ -50,7 +64,18 @@ export function buildSchemaValidations(
   };
 
   const result = analyzeJsonSchemas(files, readJson, config);
-  return result.violations.map((v) => ({
+  // The legacy reader cannot tell a parse error from a valid non-object
+  // document (`[1, 2]` read back null and was called invalid). invalid-json is
+  // decided here from the parse itself, with where and why it failed.
+  const errors = new Map(documents.flatMap((d) => (d.parseError ? [[d.file, d.parseError] as const] : [])));
+  const violations = result.violations.filter((v) => v.rule !== 'invalid-json');
+  for (const [file, e] of errors) {
+    violations.push({
+      rule: 'invalid-json', file, line: e.line, column: e.column, severity: 'critical',
+      message: invalidJsonMessage(file, e),
+    } as (typeof violations)[number]);
+  }
+  return violations.map((v) => ({
     rule: v.rule,
     file: v.file,
     line: v.line ?? 1,

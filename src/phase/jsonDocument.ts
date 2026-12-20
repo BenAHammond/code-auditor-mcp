@@ -17,6 +17,7 @@
  */
 
 import type { ParsedFile, JsonDocumentFact, JsonValue } from './types.js';
+import { isJsoncFile, parseJsonText } from '../utils/jsonc.js';
 
 /**
  * Parse one `.json` file into its `json-document` fact (one element).
@@ -25,13 +26,10 @@ import type { ParsedFile, JsonDocumentFact, JsonValue } from './types.js';
  * @returns A single-element fact holding the `JSON.parse` value (or `null`).
  */
 export function extractJsonDocument(file: ParsedFile): JsonDocumentFact[] {
-  let json: JsonValue | null = null;
-  try {
-    json = JSON.parse(file.source) as JsonValue;
-  } catch {
-    // Invalid JSON — the legacy `readJson` returned null here too, and the
-    // corpus processor surfaces it as an `invalid-json` finding.
-    json = null;
-  }
-  return [{ file: file.file, json }];
+  // tsconfig.json and friends are JSONC by their tool's own definition: a
+  // comment there is legal, not a parse error.
+  const jsonc = isJsoncFile(file.file);
+  const parsed = parseJsonText(file.source, jsonc);
+  if ('value' in parsed) return [{ file: file.file, json: parsed.value as JsonValue }];
+  return [{ file: file.file, json: null, parseError: { ...parsed.error, jsonc } }];
 }
