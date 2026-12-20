@@ -13,7 +13,8 @@
  * that its tasks and ledger are not carried over (the rows carry no project key,
  * so they cannot be split back out per project), and that it is safe to delete.
  * The tool never deletes, opens, or modifies the file. The "once" is recorded in
- * the user config dir keyed by the data dir's hash — mirroring
+ * the user config dir keyed by the data dir's hash, and only when stderr is a
+ * terminal: a hook or MCP server prints it without spending it — mirroring
  * `legacyIndexNotice.ts`, which does the same for in-repo legacy locations.
  */
 
@@ -73,6 +74,8 @@ export interface FlatIndexNoticeOptions {
   configDir?: string;
   /** Override the notification sink (tests). Defaults to `console.error` (stderr — never stdout, which carries MCP JSON-RPC). */
   notify?: (message: string) => void;
+  /** Whether a person reads stderr (tests). Defaults to `process.stderr.isTTY`. */
+  interactive?: boolean;
 }
 
 /**
@@ -98,7 +101,10 @@ export function notifyFlatDataDirIndex(opts: FlatIndexNoticeOptions = {}): strin
 
   notifiedThisProcess.add(key);
   (opts.notify ?? ((m: string) => console.error(m)))(formatFlatIndexMessage(flatPath, dataDir));
-  recordNotified(dataDir, configDir);
+  // Spend the "once" only where a person reads it: a hook or an MCP server over
+  // stdio prints to a stderr nobody sees, and marking it there would silence
+  // every later run, including the user's own terminal.
+  if (opts.interactive ?? process.stderr.isTTY === true) recordNotified(dataDir, configDir);
   return flatPath;
 }
 

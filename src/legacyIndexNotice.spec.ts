@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach } from 'vitest';
 import { mkdtempSync, mkdirSync, existsSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { notifyLegacyIndexLocation } from './legacyIndexNotice.js';
+import { notifyLegacyIndexLocation, resetLegacyIndexNoticeForTests } from './legacyIndexNotice.js';
 
 /**
  * One-time legacy-index notice — the write-path fix moved the index out of the
@@ -43,6 +43,20 @@ describe('notifyLegacyIndexLocation', () => {
     });
     expect(paths).toEqual([]);
     expect(messages).toEqual([]);
+  });
+
+  it('an audit whose stderr is not a terminal prints the notice without spending it', () => {
+    mkdirSync(join(root, '.code-index'), { recursive: true });
+    resetLegacyIndexNoticeForTests();
+    const run = (interactive: boolean): string[] => {
+      const messages: string[] = [];
+      notifyLegacyIndexLocation(root, { configDir, notify: (m) => messages.push(m), interactive });
+      resetLegacyIndexNoticeForTests(); // each run is its own process
+      return messages;
+    };
+    expect(run(false)).toHaveLength(1);
+    expect(run(true)).toHaveLength(1);
+    expect(run(true)).toEqual([]);
   });
 
   it('reports a legacy .code-index dir once and names it safe to delete', () => {

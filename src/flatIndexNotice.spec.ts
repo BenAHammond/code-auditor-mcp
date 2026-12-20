@@ -29,9 +29,10 @@ describe('notifyFlatDataDirIndex', () => {
     rmSync(configDir, { recursive: true, force: true });
   });
 
-  function run(dir: string | undefined = dataDir): string[] {
+  /** One run; `interactive` says whether a person reads its stderr (a terminal). */
+  function run(dir: string | undefined = dataDir, interactive = true): string[] {
     const messages: string[] = [];
-    notifyFlatDataDirIndex({ dataDir: dir, configDir, notify: (m) => messages.push(m) });
+    notifyFlatDataDirIndex({ dataDir: dir, configDir, notify: (m) => messages.push(m), interactive });
     return messages;
   }
 
@@ -57,6 +58,16 @@ describe('notifyFlatDataDirIndex', () => {
       expect(run()).toHaveLength(1);
       resetFlatIndexNoticeForTests(); // simulate a fresh process
       expect(run()).toEqual([]);
+    });
+
+    it('a run whose stderr is not a terminal prints the notice without spending it', () => {
+      writeFileSync(join(dataDir, 'index.db'), 'legacy');
+      expect(run(dataDir, false)).toHaveLength(1);
+      expect(existsSync(join(configDir, 'flat-index-notified'))).toBe(false);
+      resetFlatIndexNoticeForTests(); // a later process, now at a terminal
+      expect(run(dataDir, true)).toHaveLength(1);
+      resetFlatIndexNoticeForTests();
+      expect(run(dataDir, true)).toEqual([]);
     });
 
     it('keys the record per data dir: another data dir with a flat file still reports', () => {
@@ -88,7 +99,8 @@ describe('notifyFlatDataDirIndex', () => {
         const notices = err.mock.calls.filter((c) => String(c[0]).includes(flat));
         expect(notices).toHaveLength(1);
         expect(log.mock.calls.some((c) => String(c[0]).includes(flat))).toBe(false);
-        expect(existsSync(join(configDir, 'code-auditor', 'flat-index-notified'))).toBe(true);
+        // The test runner's stderr is not a terminal, so the notice is not spent.
+        expect(process.stderr.isTTY === true).toBe(existsSync(join(configDir, 'code-auditor', 'flat-index-notified')));
       } finally {
         err.mockRestore();
         log.mockRestore();

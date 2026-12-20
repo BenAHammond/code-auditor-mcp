@@ -75,6 +75,8 @@ export interface LegacyIndexNoticeOptions {
   configDir?: string;
   /** Override the notification sink (tests). Defaults to `console.error`. */
   notify?: (message: string) => void;
+  /** Whether a person reads stderr (tests). Defaults to `process.stderr.isTTY`. */
+  interactive?: boolean;
 }
 
 /**
@@ -106,7 +108,14 @@ export function notifyLegacyIndexLocation(
 
   notifiedThisProcess.add(hash);
   (opts.notify ?? ((m: string) => console.error(m)))(formatMessage(legacyPaths));
-  recordNotified(root, configDir);
+  // Spend the "once" only where a person reads it (see flatIndexNotice.ts):
+  // a hook or MCP server prints it to a stderr nobody sees.
+  if (opts.interactive ?? process.stderr.isTTY === true) recordNotified(root, configDir);
 
   return legacyPaths;
+}
+
+/** Reset the process-scoped guard (tests only). */
+export function resetLegacyIndexNoticeForTests(): void {
+  notifiedThisProcess.clear();
 }
