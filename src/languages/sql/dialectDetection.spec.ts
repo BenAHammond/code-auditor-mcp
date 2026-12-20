@@ -67,6 +67,35 @@ describe('detectDialect — dependency-manifest dialect detection', () => {
     expect(detectDialect(dir)).toEqual({ dialect: 'sqlite', reason: null });
   });
 
+  it('detects sqlite from a D1 binding in wrangler.jsonc (comments, trailing commas)', () => {
+    const dir = project({ devDependencies: { '@cloudflare/workers-types': '^4.0.0' } });
+    writeFileSync(path.join(dir, 'wrangler.jsonc'), [
+      '{',
+      '  // Worker config, as the generator writes it',
+      '  "name": "w", "compatibility_date": "2026-01-01", /* url-like string: */ "route": "https://x.example/*",',
+      '  "d1_databases": [{ "binding": "DB", "database_name": "db", "database_id": "x", },],',
+      '}',
+    ].join('\n'));
+    expect(detectDialect(dir)).toEqual({ dialect: 'sqlite', reason: null });
+  });
+
+  it('detects sqlite from a D1 binding under an env section of wrangler.json', () => {
+    const dir = project({});
+    writeFileSync(path.join(dir, 'wrangler.json'), JSON.stringify({ name: 'w', env: { production: { d1_databases: [{ binding: 'DB' }] } } }));
+    expect(detectDialect(dir)).toEqual({ dialect: 'sqlite', reason: null });
+  });
+
+  it('detects sqlite from an env-scoped `[[env.<name>.d1_databases]]` in wrangler.toml', () => {
+    const dir = project({}, '[[env.production.d1_databases]]\nbinding = "DB"\n');
+    expect(detectDialect(dir)).toEqual({ dialect: 'sqlite', reason: null });
+  });
+
+  it('names no dialect for a Wrangler config without a D1 binding', () => {
+    const dir = project({ devDependencies: { '@cloudflare/workers-types': '^4.0.0' } });
+    writeFileSync(path.join(dir, 'wrangler.jsonc'), '{\n  // KV only\n  "kv_namespaces": [{ "binding": "CACHE", "id": "k" }],\n}\n');
+    expect(detectDialect(dir)).toEqual({ dialect: null, reason: NO_DRIVER_REASON });
+  });
+
   it('reads devDependencies (e.g. `postgres` as a dev driver)', () => {
     expect(detectDialect(project({ devDependencies: { postgres: '^3.4.4' } }))).toEqual({
       dialect: 'postgresql',

@@ -28,6 +28,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import type { Dialect } from '../../mcp-tools/discoveryQueries.js';
 import { readGoModules } from '../go/goModules.js';
+import { parseJsonc } from '../../utils/jsonc.js';
 
 /** The result of dialect detection: a resolved dialect, or null + a named reason. */
 export interface DialectDetection {
@@ -66,7 +67,7 @@ const PACKAGE_DIALECTS: Readonly<Record<string, Dialect>> = {
 };
 
 /** The reason when no manifest names a database driver. */
-export const NO_DRIVER_REASON = 'dialect undetermined (no database driver in package.json, wrangler.toml or go.mod)';
+export const NO_DRIVER_REASON = 'dialect undetermined (no database driver in package.json, wrangler config or go.mod)';
 
 /**
  * Go database drivers (module paths, any `/vN` major suffix) that imply a
@@ -133,19 +134,39 @@ export function dialectForPackage(packageName: string): Dialect | null {
   return PACKAGE_DIALECTS[packageName] ?? null;
 }
 
+/** Whether a Wrangler JSON config object binds at least one D1 database, at the top level or in an `env.<name>` section. */
+function jsonConfigBindsD1(config: unknown): boolean {
+  if (!config || typeof config !== 'object') return false;
+  const bindsD1 = (section: unknown): boolean =>
+    !!section && typeof section === 'object' && Array.isArray((section as { d1_databases?: unknown }).d1_databases)
+    && ((section as { d1_databases: unknown[] }).d1_databases.length > 0);
+  if (bindsD1(config)) return true;
+  const envs = (config as { env?: unknown }).env;
+  return !!envs && typeof envs === 'object' && Object.values(envs).some(bindsD1);
+}
+
 /**
- * True when `wrangler.toml` declares a D1 binding (`[[d1_databases]]`). A D1
- * binding is SQLite; the binding table is the definitive signal (Workers types
- * alone do not imply D1 — a Worker may use only KV/R2).
+ * True when the project's Wrangler config declares a D1 binding: `[[d1_databases]]`
+ * (or `[[env.<name>.d1_databases]]`) in wrangler.toml, or a non-empty
+ * `d1_databases` (top level or under `env.<name>`) in wrangler.jsonc /
+ * wrangler.json. A D1 binding is SQLite; the binding table is the definitive
+ * signal (Workers types alone do not imply D1 — a Worker may use only KV/R2).
+ * An unreadable or unparseable config declares nothing.
  */
 function wranglerDeclaresD1(projectRoot: string): boolean {
-  const tomlPath = path.join(projectRoot, 'wrangler.toml');
   try {
-    const content = readFileSync(tomlPath, 'utf8');
-    return /^\[\[d1_databases\]\]/im.test(content);
+    if (/^\[\[(env\.[^\]]+\.)?d1_databases\]\]/im.test(readFileSync(path.join(projectRoot, 'wrangler.toml'), 'utf8'))) return true;
   } catch {
-    return false;
+    // No wrangler.toml.
   }
+  for (const name of ['wrangler.jsonc', 'wrangler.json']) {
+    try {
+      if (jsonConfigBindsD1(parseJsonc(readFileSync(path.join(projectRoot, name), 'utf8')))) return true;
+    } catch {
+      // Missing or unparseable: no binding from this file.
+    }
+  }
+  return false;
 }
 
 /** The packages a project depends on directly, per ecosystem. */
@@ -189,8 +210,8 @@ export function manifestDependencies(projectRoot: string, corpusFiles: readonly 
 
 /**
  * Detect a project's SQL dialect from its dependency manifests. Reads
- * `package.json` `dependencies` + `devDependencies`, `wrangler.toml` (for a
- * Cloudflare D1 binding), and the direct requirements of each Go module that
+ * `package.json` `dependencies` + `devDependencies`, the Wrangler config
+ * (wrangler.toml / wrangler.jsonc / wrangler.json, for a Cloudflare D1 binding), and the direct requirements of each Go module that
  * owns a corpus `.go` file. Returns a null dialect with a named reason when the
  * manifests name no dialect or more than one — never a guessed default.
  *

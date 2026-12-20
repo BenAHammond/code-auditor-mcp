@@ -30,6 +30,7 @@ import fs from 'node:fs';
 import path from 'path';
 import { normalizePath } from './importGraph.js';
 import { isPackageSpecifier } from '../languages/typescript/moduleSpecifier.js';
+import { stripJsonc } from '../utils/jsonc.js';
 
 export type SpecifierClassification =
   | 'package'
@@ -399,7 +400,7 @@ function readTsconfigAt(configPath: string, visited: Set<string>): TsconfigAlias
 
   let parsed: any;
   try {
-    parsed = JSON.parse(stripJsonComments(raw));
+    parsed = JSON.parse(stripJsonc(raw));
   } catch {
     return { pathPatterns: [], hasTsconfig: false, paths: {} };
   }
@@ -423,40 +424,6 @@ function readTsconfigAt(configPath: string, visited: Set<string>): TsconfigAlias
         : base.pathsBase;
 
   return { pathPatterns, baseUrl, paths, pathsBase, hasTsconfig: true };
-}
-
-/** Strip `//` and `/* *‍/` comments, respecting double-quoted strings (JSON). */
-function stripJsonComments(text: string): string {
-  if (!text) return text;
-  let out = '';
-  let i = 0;
-  const n = text.length;
-  let inString = false;
-  while (i < n) {
-    const ch = text[i];
-    const next = text[i + 1];
-    if (inString) {
-      out += ch;
-      if (ch === '\\' && i + 1 < n) { out += next; i += 2; continue; }
-      if (ch === '"') inString = false;
-      i += 1;
-      continue;
-    }
-    if (ch === '"') { inString = true; out += ch; i += 1; continue; }
-    if (ch === '/' && next === '/') {
-      while (i < n && text[i] !== '\n') i += 1;
-      continue;
-    }
-    if (ch === '/' && next === '*') {
-      i += 2;
-      while (i < n && !(text[i] === '*' && text[i + 1] === '/')) i += 1;
-      i += 2;
-      continue;
-    }
-    out += ch;
-    i += 1;
-  }
-  return out;
 }
 
 // ── package.json entry-point reading ─────────────────────────────────────────
@@ -562,7 +529,7 @@ export function readPackageEntryPoints(projectRoot: string): PackageEntryPoints 
 
   let parsed: any;
   try {
-    parsed = JSON.parse(stripJsonComments(raw));
+    parsed = JSON.parse(stripJsonc(raw));
   } catch {
     return { entryPaths: [], hasPackageJson: false };
   }
@@ -613,7 +580,7 @@ export function readDeclaredTypePackages(projectRoot: string): ReadonlySet<strin
     // an audit of `src/` reads the project's declarations one level up.
     const pkgPath = nearestPackageJson(projectRoot);
     if (pkgPath === null) throw new Error('no package.json in scope');
-    const pkg = JSON.parse(stripJsonComments(fs.readFileSync(pkgPath, 'utf-8')));
+    const pkg = JSON.parse(stripJsonc(fs.readFileSync(pkgPath, 'utf-8')));
     for (const key of ['dependencies', 'devDependencies'] as const) {
       const obj = pkg[key];
       if (obj && typeof obj === 'object' && !Array.isArray(obj)) {
@@ -625,7 +592,7 @@ export function readDeclaredTypePackages(projectRoot: string): ReadonlySet<strin
   }
 
   try {
-    const ts = JSON.parse(stripJsonComments(fs.readFileSync(path.resolve(projectRoot, 'tsconfig.json'), 'utf-8')));
+    const ts = JSON.parse(stripJsonc(fs.readFileSync(path.resolve(projectRoot, 'tsconfig.json'), 'utf-8')));
     const types = ts?.compilerOptions?.types;
     if (Array.isArray(types)) {
       for (const t of types) if (typeof t === 'string') declared.add(t);
