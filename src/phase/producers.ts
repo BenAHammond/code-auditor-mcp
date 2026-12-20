@@ -168,6 +168,7 @@ import { extractGoDeclarationDocs, countGoDeclarations } from './goDeclarationDo
 import { extractGoFunctions } from './goFunctions.js';
 import { extractLuaFunctions } from './luaFunctions.js';
 import { extractLuaSqlCalls } from './luaSqlCalls.js';
+import { extractGoSqlWrappers } from './goSqlWrappers.js';
 import { extractLuaModuleEntities } from './luaModuleEntities.js';
 import { extractGoSwitches } from './goSwitches.js';
 import { extractGoImports } from './goImports.js';
@@ -359,6 +360,7 @@ const goFunctionsProcess = (file: ParsedFile): FactFragment<'go-functions'> => e
 const luaModuleEntitiesProcess = (file: ParsedFile): FactFragment<'cross-language-entities'> => extractLuaModuleEntities(file as AstFile);
 const luaFunctionsProcess = (file: ParsedFile): FactFragment<'lua-functions'> => extractLuaFunctions(file as AstFile);
 const luaSqlCallsProcess = (file: ParsedFile): FactFragment<'lua-sql-calls'> => extractLuaSqlCalls(file as AstFile);
+const goSqlWrappersProcess = (file: ParsedFile): FactFragment<'go-sql-wrappers'> => extractGoSqlWrappers(file as AstFile);
 const goSwitchesProcess = (file: ParsedFile): FactFragment<'go-switches'> => extractGoSwitches(file as AstFile);
 const goImportsProcess = (file: ParsedFile): FactFragment<'imports'> => extractGoImports(file as AstFile);
 const goPackageBindingsProcess = (file: ParsedFile): FactFragment<'go-package-bindings'> => extractGoPackageBindings(file as AstFile);
@@ -710,6 +712,11 @@ export const PRODUCERS = {
   // independent count states which `:query` calls carry SQL.
   'lua-sql-calls': {
     lua: fileProducer('lua-sql-calls', 'lua', luaSqlCallsProcess, noOracle('a :query/:execute call is kept only when its argument reads as SQL, which no independent count states')),
+  },
+  // A Go wrapper is kept only when its parameter is a database call's SQL
+  // argument, and a wrapper call only when an argument reads as built SQL.
+  'go-sql-wrappers': {
+    go: fileProducer('go-sql-wrappers', 'go', goSqlWrappersProcess, noOracle('a call is kept only when an argument reads as built SQL, which no independent count states')),
   },
   'go-switches': {
     go: fileProducer('go-switches', 'go', goSwitchesProcess, countOracle(countGoSwitches)),
@@ -1504,6 +1511,7 @@ export const FACT_KINDS = {
   'go-functions': true,
   'lua-functions': true,
   'lua-sql-calls': true,
+  'go-sql-wrappers': true,
   'go-package-bindings': true,
   'within-file-provenance': true,
   'receiver-activity': true,

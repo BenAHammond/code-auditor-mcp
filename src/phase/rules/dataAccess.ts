@@ -55,10 +55,11 @@ const DATA_ACCESS_NEEDS = declareNeeds({
 type DataAccessNeeds = typeof DATA_ACCESS_NEEDS;
 
 /** `sql-injection-risk` reads Lua through its own fact: a query call whose SQL
- *  argument is read into literal, escaped and raw pieces (luaSqlCalls.ts). */
+ *  argument is read into literal, escaped and raw pieces (luaSqlCalls.ts). Go
+ *  adds the SQL a caller hands to a wrapper that runs it (goSqlWrappers.ts). */
 const SQL_INJECTION_NEEDS = declareNeeds({
   typescript: { reads: ['data-access-calls'] },
-  go: { reads: ['data-access-calls'] },
+  go: { reads: ['data-access-calls', 'go-sql-wrappers'] },
   lua: { reads: ['lua-sql-calls'] },
 });
 type SqlInjectionNeeds = typeof SQL_INJECTION_NEEDS;
@@ -187,7 +188,23 @@ const sqlInjectionRisk: RuleDefinition<SqlInjectionNeeds> = {
     for (const f of luaFacts) {
       if (f.kind === 'wrapper' && !wrappers.has(`${f.name}#${f.paramIndex}`)) wrappers.set(`${f.name}#${f.paramIndex}`, f);
     }
-    const luaSites: { file: string; line: number; column: number; name: string; enclosingFunction: string; injected: boolean; valueLines: number[]; runs: string }[] = [];
+    const luaSites: { file: string; line: number; column: number; name: string; enclosingFunction: string; injected: boolean; valueLines: number[]; runs: string; through?: string }[] = [];
+    // Go: a wrapper call is judged on the SQL it passes when a function of
+    // that name in the same package hands that parameter to a database call.
+    const goFacts = ctx.facts['go-sql-wrappers'] ?? [];
+    const goWrappers = new Map<string, { file: string; line: number }>();
+    for (const f of goFacts) {
+      if (f.kind !== 'wrapper') continue;
+      const key = `${dirname(f.file)}#${f.name}#${f.paramIndex}`;
+      if (!goWrappers.has(key)) goWrappers.set(key, f);
+    }
+    for (const f of goFacts) {
+      if (f.kind !== 'wrapper-call') continue;
+      const wrapper = goWrappers.get(`${dirname(f.file)}#${f.callee}#${f.argIndex}`);
+      if (!wrapper) continue;
+      const through = `${basename(wrapper.file)}:${wrapper.line}`;
+      luaSites.push({ ...f, name: f.callee, runs: `${f.callee} (which runs it at ${through})`, through });
+    }
     for (const f of luaFacts) {
       if (f.kind === 'query') {
         luaSites.push({ ...f, name: f.method, runs: `${f.receiver}:${f.method}` });
@@ -210,16 +227,20 @@ const sqlInjectionRisk: RuleDefinition<SqlInjectionNeeds> = {
       out.push({
         ruleId: 'sql-injection-risk',
         severity: 'critical',
-        message: line === call.line
-          ? `Potential SQL injection risk in ${call.name}. Use parameterized queries.`
-          : `Potential SQL injection risk in ${call.name} (the SQL built here runs at line ${call.line}). Use parameterized queries.`,
+        message: call.through
+          ? `Potential SQL injection risk in ${call.name} (the SQL built here is passed at line ${call.line} and runs at ${call.through}). Use parameterized queries.`
+          : line === call.line
+            ? `Potential SQL injection risk in ${call.name}. Use parameterized queries.`
+            : `Potential SQL injection risk in ${call.name} (the SQL built here runs at line ${call.line}). Use parameterized queries.`,
         file: call.file,
         line,
         column: line === call.line ? call.column : 1,
         symbol: nextSymbol(call.enclosingFunction, call.name, ordinals),
         resolution: {
           action: 'parameterize',
-          summary: `The SQL passed to ${call.runs} concatenates a value with \`..\`. Bind it through the driver's placeholders, or wrap it in the connector's escape (escape_literal for a value, escape_identifier for a name) instead of quoting it by hand.`,
+          summary: call.file.endsWith('.go')
+            ? `The SQL passed to ${call.runs} splices in a value not proven safe (\`+\` or \`fmt.Sprintf\` with \`%s\`). Pass the value as a bind argument through the wrapper (\`$1\` / \`?\` placeholders) instead of building it into the SQL text.`
+            : `The SQL passed to ${call.runs} concatenates a value with \`..\`. Bind it through the driver's placeholders, or wrap it in the connector's escape (escape_literal for a value, escape_identifier for a name) instead of quoting it by hand.`,
           symbols: [call.name],
           files: [call.file],
           lines: [...new Set([...call.valueLines, call.line])],

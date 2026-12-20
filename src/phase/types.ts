@@ -123,6 +123,7 @@ export interface FactShapes {
   'go-functions': GoFunctionFact[];
   'lua-functions': LuaFunctionFact[];
   'lua-sql-calls': LuaSqlCallFact[];
+  'go-sql-wrappers': GoSqlWrapperFact[];
   'go-switches': GoSwitchFact[];
   'error-bindings': ErrorBindingsFact[];
   'nil-error-returns': NilErrReturnFact[];
@@ -1937,6 +1938,38 @@ export type LuaSqlWrapperCallFact = {
   valueLines: number[];
 };
 
+/**
+ * What the `go-sql-wrappers` producer reads in one Go file (goSqlWrappers.ts):
+ * functions that hand a parameter to a database call as its SQL, and calls
+ * passing built SQL as an argument (joined to wrappers by the rule).
+ */
+export type GoSqlWrapperFact =
+  | {
+      kind: 'wrapper';
+      file: string;
+      /** The database call's line. */
+      line: number;
+      /** The function's name (a method's name without its receiver). */
+      name: string;
+      /** The parameter's position among the function's parameters. */
+      paramIndex: number;
+    }
+  | {
+      kind: 'wrapper-call';
+      file: string;
+      line: number;
+      column: number;
+      /** The called name (`getChat` for `getChat(…)` and `r.getChat(…)`). */
+      callee: string;
+      /** Which argument carries the SQL. */
+      argIndex: number;
+      enclosingFunction: string;
+      /** A value in the SQL is not proven value-free. */
+      injected: boolean;
+      /** The lines where the unproven SQL is built, ascending (the fix sites). */
+      valueLines: number[];
+    };
+
 export type LuaFunctionFact = {
   file: string;
   name: string;
@@ -2780,6 +2813,7 @@ export interface SupplyingFormats {
   'go-functions': 'go';
   'lua-functions': 'lua';
   'lua-sql-calls': 'lua';
+  'go-sql-wrappers': 'go';
   'go-switches': 'go';
   'error-bindings': 'go';
   'nil-error-returns': 'go';
