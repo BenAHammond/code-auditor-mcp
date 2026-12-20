@@ -1017,6 +1017,8 @@ export interface DynamicSqlCandidate {
   /** Go: names from sibling files of the package the site is safe given, if
    *  every one is a package-level `const` there (settled corpus-side). */
   siblingConstants?: readonly string[];
+  /** Go: the spliced values not proven safe, as source text (for the message). */
+  unproven?: readonly string[];
 }
 
 /** Bundled inputs for the per-match injection check. */
@@ -1130,9 +1132,28 @@ function collectGoDynamicSqlCandidates(ctx: InjectionCheckContext): DynamicSqlCa
     // tree-sitter positions are 0-based; findings are 1-based.
     const at = (site.method as unknown as { startPosition: { row: number; column: number } }).startPosition;
     const candidate = dynamicSqlCandidate(ctx, call, { line: at.row + 1, column: at.column + 1 });
-    out.push(site.siblingConstants.length > 0 ? { ...candidate, siblingConstants: site.siblingConstants } : candidate);
+    const withUnproven = site.unproven.length > 0 ? { ...candidate, unproven: site.unproven } : candidate;
+    out.push(site.siblingConstants.length > 0 ? { ...withUnproven, siblingConstants: site.siblingConstants } : withUnproven);
   }
   return out;
+}
+
+/**
+ * The dynamic-sql-construction message: which spliced value could not be
+ * proven safe, why that matters, and the two fixes (a parameter for a value; an
+ * allowlist or quoting call for an identifier, which cannot be a parameter).
+ *
+ * @param c The candidate.
+ * @returns The message.
+ */
+export function dynamicSqlMessage(c: { enclosingFn: string; unproven?: readonly string[] }): string {
+  const named = c.unproven && c.unproven.length > 0 ? c.unproven.map((v) => `\`${v}\``).join(', ') : null;
+  const what = named
+    ? `SQL text in ${c.enclosingFn} is built from ${named}, which could not be proven to carry no caller value`
+    : `SQL text in ${c.enclosingFn} is built by interpolation or concatenation from a value not proven safe`;
+  return `${what}. A spliced value is not escaped, so a value containing a quote can change the statement. ` +
+    'If it is a value, pass it as a query parameter instead. If it is an identifier (a table or column name, which cannot be a parameter), ' +
+    'check it against a fixed list of allowed names, or quote it with the driver\'s identifier quoting, before building the query.';
 }
 
 /**
@@ -1192,7 +1213,7 @@ export function checkSQLInjection(
     createSchemaViolation(
       c.file,
       { line: c.line, column: c.column },
-      `SQL query built via string interpolation or concatenation in ${c.enclosingFn}; use parameterized queries.`,
+      dynamicSqlMessage(c),
       // User-controlled SQL built by interpolation is injectable now — critical.
       { severity: 'critical', rule: 'dynamic-sql-construction', symbol: c.symbol }
     )

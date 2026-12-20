@@ -81,7 +81,10 @@ describe('Spec 68 dynamic-sql-construction parity (new analyze(ctx) === old chec
       line: 4,
       column: 13, // `query` in `db.query(`, 1-based
       severity: 'critical',
-      message: 'SQL query built via string interpolation or concatenation in search; use parameterized queries.',
+      message: 'SQL text in search is built by interpolation or concatenation from a value not proven safe. ' +
+        'A spliced value is not escaped, so a value containing a quote can change the statement. ' +
+        'If it is a value, pass it as a query parameter instead. If it is an identifier (a table or column name, which cannot be a parameter), ' +
+        "check it against a fixed list of allowed names, or quote it with the driver's identifier quoting, before building the query.",
     });
     expect(f.symbol).toBe('search:dynamic-sql-construction');
   });

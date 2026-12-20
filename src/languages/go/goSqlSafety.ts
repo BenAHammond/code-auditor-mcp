@@ -388,7 +388,7 @@ const GO_DB_CALL = /(?:^|\.)(?:Query|QueryRow|Exec)(?:Context)?$/;
  *   the sibling-file names it would be safe given (see {@link goSqlPackageNames};
  *   empty when none would), else null.
  */
-export function goDynamicSqlCall(call: GoSyntaxNode): { method: GoSyntaxNode; siblingConstants: readonly string[] } | null {
+export function goDynamicSqlCall(call: GoSyntaxNode): { method: GoSyntaxNode; siblingConstants: readonly string[]; unproven: readonly string[] } | null {
   if (call.type !== 'call_expression') return null;
   const callee = call.childForFieldName('function');
   if (!callee || callee.type !== 'selector_expression' || !GO_DB_CALL.test(callee.text)) return null;
@@ -400,7 +400,29 @@ export function goDynamicSqlCall(call: GoSyntaxNode): { method: GoSyntaxNode; si
       isGoStringLiteral(callArguments(n)[0]));
   if (!built || isGoSafeSqlExpression(n)) return null;
   const method = callee.childForFieldName('field');
-  return method ? { method, siblingConstants: goSqlPackageNames(n) ?? [] } : null;
+  return method ? { method, siblingConstants: goSqlPackageNames(n) ?? [], unproven: goUnprovenSqlValues(n) } : null;
+}
+
+/** The longest operand text a message quotes before eliding it. */
+const MAX_OPERAND_TEXT = 60;
+
+/**
+ * The spliced values a built SQL expression could not be proven safe for, as
+ * source text, so a finding can name them: the non-literal operands of a `+`
+ * chain, or the non-numeric `fmt.Sprintf` values (a `%d` value is a number).
+ *
+ * @param n The built SQL expression (a concatenation or a Sprintf call).
+ * @returns Each unproven value's source text, in order, de-duplicated.
+ */
+function goUnprovenSqlValues(n: GoSyntaxNode): string[] {
+  const format = n.type === 'call_expression' ? goFormatCall(n) : null;
+  const values = format
+    ? format.values.filter((_, i) => !format.scalar[i])
+    : goConcatOperands(n).filter((o) => !isGoStringLiteral(o));
+  const texts = values
+    .filter((v) => !isGoSafeSqlExpression(v))
+    .map((v) => (v.text.length > MAX_OPERAND_TEXT ? `${v.text.slice(0, MAX_OPERAND_TEXT - 1)}…` : v.text).replace(/\s+/g, ' '));
+  return [...new Set(texts)];
 }
 
 /**

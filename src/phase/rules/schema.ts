@@ -51,6 +51,7 @@ import type {
 import { RULE_REGISTRY } from '../../analyzers/ruleRegistry.js';
 import { stripIdentifier } from '../../analyzers/universal/schema/migrations.js';
 import {
+  dynamicSqlMessage,
   isSystemTable,
   isTableValuedFunction,
   getNearestTableSuggestions,
@@ -358,7 +359,7 @@ const dynamicSqlConstruction: RuleDefinition<DynamicSqlNeeds> = {
       .map((c) => ({
         ruleId: 'dynamic-sql-construction',
         severity: 'critical',
-        message: `SQL query built via string interpolation or concatenation in ${c.enclosingFn}; use parameterized queries.`,
+        message: dynamicSqlMessage(c),
         file: c.file,
         line: c.line,
         column: c.column,
