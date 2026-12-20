@@ -237,3 +237,41 @@ describe('hardcoded-secret — a masked display value is a redaction, not a key'
     expect(await findings(`const apiKey = 'ab**9f3kq7zz';`)).toHaveLength(1);
   });
 });
+
+describe('hardcoded-secret — a selector names only the argument after it', () => {
+  it('does not report a call whose credential word is unrelated data in another slot', async () => {
+    // A demo row: an order number, a customer, a vendor and a status that
+    // happens to be the word "Authorization".
+    const fs = await findings(`sample('81000417', 'Jo Rivera', 'Acme Supplies', 'Authorization', 2950);`);
+    expect(fs).toEqual([]);
+  });
+
+  it('reports the value directly after a credential selector, and says so', async () => {
+    const fs = await findings(`await page.fill('#password', 'Hunter2!x9');`);
+    expect(fs).toHaveLength(1);
+    expect(fs[0].message).toContain('directly after the credential selector "#password"');
+    expect(fs[0].message).toContain('If it is test input');
+  });
+
+  it('counts argument positions across non-string arguments', async () => {
+    // 'Hunter2!x9' is not next to the selector: a number sits between them.
+    expect(await findings(`setField('password', 3, 'Hunter2!x9');`)).toEqual([]);
+  });
+});
+
+describe('hardcoded-secret — the message says why, what to do, and what if it is wrong', () => {
+  it('names the credential name, the environment reference and rotation', async () => {
+    const fs = await findings(`const dbPassword = 'Hunter2!x9';`);
+    expect(fs).toHaveLength(1);
+    expect(fs[0].message).toContain('assigned to "dbPassword", a credential name');
+    expect(fs[0].message).toContain('process.env.DB_PASSWORD');
+    expect(fs[0].message).toContain('rotate it');
+    expect(fs[0].message).toContain('rename the binding');
+  });
+
+  it('tells a provider-format token to be revoked', async () => {
+    const fs = await findings(`const client = '${GITHUB}';`);
+    expect(fs[0].message).toContain('matches the GitHub token format');
+    expect(fs[0].message).toContain('revoke it at the provider');
+  });
+});

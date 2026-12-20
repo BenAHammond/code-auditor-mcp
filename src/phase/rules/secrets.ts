@@ -48,19 +48,28 @@ function makeFinding(
   name: string | undefined,
   value: string,
   evidence: SecretEvidence,
+  selector?: string,
 ): Finding {
   const label = name ? ` "${name}"` : '';
-  const what = evidence.kind === 'credential-format'
-    ? `a ${evidence.format} (${value.length} characters)`
-    : `a ${value.length}-character credential`;
   const variable = environmentName(name);
   const reference = site.file.endsWith('.go') ? `os.Getenv("${variable}")` : `process.env.${variable}`;
+  // Say why this is judged a credential, so a reader can tell whether the judgement is wrong.
+  const why = evidence.kind === 'credential-format'
+    ? `it matches the ${evidence.format} format (${value.length} characters)`
+    : selector !== undefined
+      ? `it is passed directly after the credential selector "${selector}" (${value.length} characters)`
+      : `it is assigned to${label}, a credential name, and is not a placeholder (${value.length} characters)`;
+  const ifWrong = evidence.kind === 'credential-format'
+    ? 'Treat it as exposed: revoke it at the provider even after removing it.'
+    : selector !== undefined
+      ? 'If it is test input, read it from a fixture or an environment variable all the same.'
+      : 'If it is not a credential, rename the binding so its name does not say it holds one.';
   return {
     ruleId: 'hardcoded-secret',
     severity: 'critical',
     message:
-      `Hardcoded secret${label} detected: ${what} is embedded in source. ` +
-      'Move it to an environment variable or secret store.',
+      `Hardcoded secret${label}: ${why}. Anyone who can read the repository can read it, and it stays in git history. ` +
+      `Read it from ${reference} or a secret store instead, and rotate it if it was ever real. ${ifWrong}`,
     file: site.file,
     line: site.line,
     column: site.column,
@@ -87,11 +96,11 @@ function detectHardcodedSecret(
   const reported = new Map<string, Array<readonly [number, number]>>();
   const reportedWithin = (file: string, value: string, line: number): boolean =>
     (reported.get(`${file}\0${value}`) ?? []).some(([from, to]) => line >= from && line <= to);
-  const report = (site: { file: string; line: number; column: number; endLine?: number }, name: string | undefined, value: string, evidence: SecretEvidence): void => {
+  const report = (site: { file: string; line: number; column: number; endLine?: number }, name: string | undefined, value: string, evidence: SecretEvidence, selector?: string): void => {
     if (reportedWithin(site.file, value, site.line)) return;
     const key = `${site.file}\0${value}`;
     reported.set(key, [...(reported.get(key) ?? []), [site.line, site.endLine ?? site.line] as const]);
-    findings.push(makeFinding(site, name, value, evidence));
+    findings.push(makeFinding(site, name, value, evidence, selector));
   };
   const emit = (c: { file: string; line: number; column: number }, disposition: string): void => {
     emitCandidate?.({ ruleId: 'hardcoded-secret', file: c.file, span: { line: c.line, column: c.column }, disposition });
@@ -101,12 +110,18 @@ function detectHardcodedSecret(
   for (const c of candidates) {
     let secret = false;
     if (c.position === 'call') {
-      const besideSelector = c.args.some(isCredentialSelector);
-      for (const value of c.args) {
-        if (isCredentialSelector(value)) continue;
-        const evidence = classifySecret(value, besideSelector);
-        if (evidence) { report(c, undefined, value, evidence); secret = true; }
-      }
+      // `fill('#password', v)`, `set('Authorization', v)`, `setItem('token', v)`:
+      // a selector names the argument directly after it, and only that one. A
+      // credential word elsewhere in a call (`sample(id, name, 'Authorization')`)
+      // says nothing about the call's other strings.
+      const position = (i: number): number => c.argIndex?.[i] ?? i;
+      const selectorAt = new Map(c.args.flatMap((v, i) => (isCredentialSelector(v) ? [[position(i), v] as const] : [])));
+      c.args.forEach((value, i) => {
+        if (isCredentialSelector(value)) return;
+        const selector = selectorAt.get(position(i) - 1);
+        const evidence = classifySecret(value, selector !== undefined);
+        if (evidence) { report(c, undefined, value, evidence, selector); secret = true; }
+      });
     } else if (c.published && !credentialFormat(c.value)) {
       // Served as a response body and nothing else: public data. A documented
       // credential format is still reported below, served or not.

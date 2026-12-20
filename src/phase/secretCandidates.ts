@@ -22,6 +22,9 @@ import { walkAST } from '../languages/adapterBridge.js';
 import { publishedBindings } from './publishedValues.js';
 import type { ASTNode, LanguageAdapter } from '../languages/types.js';
 
+/** Argument-list children that are not arguments. */
+const ARGUMENT_PUNCTUATION = new Set(['(', ')', ',', 'comment']);
+
 /** Extract the raw text of a `string` literal, preferring the `string_fragment`
  *  child (content without quotes) and falling back to stripping delimiters. */
 function stringValue(node: ASTNode, adapter: LanguageAdapter, sourceCode: string): string {
@@ -130,9 +133,10 @@ function candidateFor(
   if (node.type === 'call_expression') {
     const argsNode = node.children?.find((c) => c.type === 'arguments');
     if (!argsNode) return null;
-    const stringArgs = (argsNode.children ?? []).filter((c) => c.type === 'string');
+    const allArgs = (argsNode.children ?? []).filter((c) => !ARGUMENT_PUNCTUATION.has(c.type));
+    const stringArgs = allArgs.filter((c) => c.type === 'string');
     if (stringArgs.length < 2) return null;
-    return { position: 'call', args: stringArgs.map((a) => stringValue(a, adapter, sourceCode)), ...loc };
+    return { position: 'call', args: stringArgs.map((a) => stringValue(a, adapter, sourceCode)), argIndex: stringArgs.map((a) => allArgs.indexOf(a)), ...loc };
   }
 
   return null;
@@ -232,9 +236,10 @@ function goCandidateFor(
   }
   if (node.type === 'call_expression') {
     const args = kids.find((c) => c.type === 'argument_list');
-    const strings = (args?.children ?? []).filter((c) => adapter.isStringLiteral(c));
+    const allArgs = (args?.children ?? []).filter((c) => !ARGUMENT_PUNCTUATION.has(c.type));
+    const strings = allArgs.filter((c) => adapter.isStringLiteral(c));
     if (strings.length < 2) return null;
-    return { position: 'call', args: strings.map((a) => stringValue(a, adapter, sourceCode)), ...loc };
+    return { position: 'call', args: strings.map((a) => stringValue(a, adapter, sourceCode)), argIndex: strings.map((a) => allArgs.indexOf(a)), ...loc };
   }
   return null;
 }

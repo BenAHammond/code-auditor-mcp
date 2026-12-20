@@ -743,6 +743,10 @@ export type SecretCandidate =
       position: 'call';
       /** The call's sibling string-argument values (selector + secret), in order. */
       args: readonly string[];
+      /** Each string argument's position among all the call's arguments, parallel
+       *  to `args` (`f('#pw', 1, 'x')` → [0, 2]). A selector gives credential
+       *  context only to the argument directly after it. */
+      argIndex?: readonly number[];
       file: string;
       line: number;
       column: number;
