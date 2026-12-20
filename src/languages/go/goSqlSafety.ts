@@ -196,6 +196,59 @@ function callerSlots(scope: GoSyntaxNode, decl: GoSyntaxNode): Map<number, numbe
 }
 
 /**
+ * The arguments a closure's parameter receives: for `add := func(cond string,
+ * v any) { … }` bound once and only ever called (`add("a = $%d", x)`) in its
+ * function, every call's argument at the parameter's position. Null when the
+ * closure is bound any other way, rebinds the parameter, is used as anything
+ * but a callee (passed, stored, returned: its callers are then unknown), or
+ * is never called.
+ *
+ * @param fn The function the parameter belongs to.
+ * @param name The parameter's name.
+ * @returns The arguments, or null.
+ */
+function closureArguments(fn: GoSyntaxNode, name: string): GoSyntaxNode[] | null {
+  if (fn.type !== 'func_literal') return null;
+  let position = -1;
+  let at = 0;
+  for (const p of fn.childForFieldName('parameters')?.namedChildren ?? []) {
+    if (p.type !== 'parameter_declaration') break;
+    const ids = p.namedChildren.filter((c) => c.type === 'identifier');
+    if (ids.length === 0) at += 1;
+    for (const id of ids) {
+      if (id.text === name) position = at;
+      at += 1;
+    }
+  }
+  if (position < 0 || (scopeIndex(fn, false).get(name)?.values.length ?? 0) > 0) return null;
+  const binding = fn.parent?.parent;
+  const bound = binding?.childForFieldName('left')?.namedChildren ?? [];
+  if (binding?.type !== 'short_var_declaration' || bound.length !== 1 || bound[0].type !== 'identifier'
+    || binding.childForFieldName('right')?.namedChildren.length !== 1) return null;
+  const closure = bound[0].text;
+  const outer = enclosingFunction(binding);
+  const info = outer ? scopeIndex(outer, false).get(closure) : undefined;
+  if (!outer || !info || info.values.length !== 1 || info.unknown) return null;
+  const args: GoSyntaxNode[] = [];
+  let ok = true;
+  const visit = (n: GoSyntaxNode): void => {
+    if (!ok) return;
+    if (n.type === 'identifier' && n.text === closure && n.startIndex !== bound[0].startIndex) {
+      const call = n.parent;
+      const given = call?.type === 'call_expression' && call.childForFieldName('function')?.startIndex === n.startIndex
+        ? callArguments(call) : null;
+      const arg = given?.[position];
+      if (!arg || arg.type === 'variadic_argument') ok = false;
+      else args.push(arg);
+      return;
+    }
+    for (const c of n.namedChildren) visit(c);
+  };
+  visit(outer);
+  return ok && args.length > 0 ? args : null;
+}
+
+/**
  * The token for a caller-chosen parameter (`quote(#0)`), settled by the
  * package when every call of the function passes a value-free argument there
  * (see {@link goCallSiteVerdicts}).
@@ -448,8 +501,41 @@ function scalarTyped(id: GoSyntaxNode): boolean {
  *  values (its arguments are a type and sizes). */
 const ZERO_VALUE_CALLS = new Set(['make', 'new']);
 
+/**
+ * {@link valueFree} for a call: quoting, numeric and zero-value builtins;
+ * `fmt.Sprintf` judged verb by verb (or, with a non-literal format, format
+ * and arguments alike); `strings.Join`, `append` and `fmt.Sprint` by their
+ * arguments; any other call by the values its declaration can return.
+ *
+ * @param n The call.
+ * @param scope How valueFree is judging.
+ * @param recur valueFree under the same scope.
+ * @returns Whether the call's result holds no caller-chosen text.
+ */
+function callValueFree(n: GoSyntaxNode, scope: ValueFreeScope, recur: (x: GoSyntaxNode) => boolean): boolean {
+  const { sqlQuoting } = scope;
+  const callee = calleeText(n);
+  const args = callArguments(n);
+  if ((sqlQuoting && QUOTING_CALLS.test(callee)) || NUMERIC_CALLS.test(callee) || ZERO_VALUE_CALLS.has(callee)) return true;
+  if (callee === 'fmt.Sprintf' && args.length > 0 && isGoStringLiteral(args[0])) {
+    if (hasOnlyNumericVerbs(args[0].text)) return true;
+    // Judge each argument by the verb it fills: `%d` prints only digits
+    // whatever the value, so only the text verbs' arguments must be value-free.
+    const paired = goFormatCall(n);
+    if (paired) return paired.values.every((v, i) => paired.scalar[i] || recur(v));
+    return args.slice(1).every(recur);
+  }
+  // A format that is itself value-free (a closure's literal-only argument),
+  // filled with value-free arguments, prints nothing caller-chosen.
+  if (callee === 'fmt.Sprintf' && args.length > 0) return args.every(recur);
+  if (callee === 'strings.Join' || callee === 'append' || DEFAULT_FORMAT_CALLS.has(callee)) {
+    return args.every((a) => recur(a.type === 'variadic_argument' ? a.namedChildren[0] : a));
+  }
+  return resultValueFree(n, 0, scope);
+}
+
 function valueFree(node: GoSyntaxNode, scope: ValueFreeScope): boolean {
-  const { seen, sqlQuoting, pending } = scope;
+  const { seen, pending } = scope;
   const recur = (x: GoSyntaxNode): boolean => valueFree(x, scope);
   const n = unparen(node);
   if (isGoStringLiteral(n) || NUMBER_LITERALS.has(n.type) || n.type === 'true' || n.type === 'false' || n.type === 'nil') return true;
@@ -475,6 +561,8 @@ function valueFree(node: GoSyntaxNode, scope: ValueFreeScope): boolean {
       pending!.add(`#${param}`);
       return true;
     }
+    const given = values === 'unknown' && fn ? closureArguments(fn, n.text) : null;
+    if (given) return given.every(recur);
     const slot = values === 'unknown' && pending && fn ? parameterSlot(fn, n.text) : null;
     if (slot) {
       pending!.add(slot.token);
@@ -483,23 +571,7 @@ function valueFree(node: GoSyntaxNode, scope: ValueFreeScope): boolean {
     return Array.isArray(values) && values.every((v) => (v instanceof CallResult ? resultValueFree(v.call, v.index, scope) : recur(v)));
   }
 
-  if (n.type === 'call_expression') {
-    const callee = calleeText(n);
-    const args = callArguments(n);
-    if ((sqlQuoting && QUOTING_CALLS.test(callee)) || NUMERIC_CALLS.test(callee) || ZERO_VALUE_CALLS.has(callee)) return true;
-    if (callee === 'fmt.Sprintf' && args.length > 0 && isGoStringLiteral(args[0])) {
-      if (hasOnlyNumericVerbs(args[0].text)) return true;
-      // Judge each argument by the verb it fills: `%d` prints only digits
-      // whatever the value, so only the text verbs' arguments must be value-free.
-      const paired = goFormatCall(n);
-      if (paired) return paired.values.every((v, i) => paired.scalar[i] || recur(v));
-      return args.slice(1).every(recur);
-    }
-    if (callee === 'strings.Join' || callee === 'append' || DEFAULT_FORMAT_CALLS.has(callee)) {
-      return args.every((a) => recur(a.type === 'variadic_argument' ? a.namedChildren[0] : a));
-    }
-    return resultValueFree(n, 0, scope);
-  }
+  if (n.type === 'call_expression') return callValueFree(n, scope, recur);
 
   if (n.type === 'variadic_argument' && n.namedChildren[0]) return recur(n.namedChildren[0]);
   if (n.type === 'selector_expression') {
