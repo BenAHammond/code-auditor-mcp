@@ -3470,18 +3470,19 @@ conventionsCmd
     try {
       const db = CodeIndexDB.getInstance();
       await db.initialize();
+      const projectRoot = discoverProjectRoot(process.cwd());
+      // Module boundaries are mined from the import graph, which an audit
+      // writes and `index sync` does not: build it (and re-mine) when missing,
+      // so a boundary is never left out just because only `index sync` ran.
+      if (!hasImportGraph(db.rawDb)) {
+        await initParsers();
+        await createAuditRunner({ projectRoot }).run();
+      }
       const all = db.rawDb.prepare('SELECT * FROM conventions ORDER BY domain, directory, confidence DESC').all() as ConventionRow[];
       const rows = options.domain ? all.filter((c) => c.domain === options.domain) : all;
-      const projectRoot = discoverProjectRoot(process.cwd());
       // The engine is the judge of whether a rule holds: the candidates run on
       // today's code and only those that report nothing are kept.
-      // Read before the hold-check, whose own audit writes the import graph.
-      const boundariesMined = hasImportGraph(db.rawDb);
       const { rules, dropped, skipped } = await heldProposals(rows, projectRoot);
-      if (!boundariesMined) {
-        // Not mined is not "none kept": say which, on stderr so --json stays parseable.
-        console.error(chalk.yellow('Module boundaries were not mined: the index has no import graph. Run `code-audit audit` to build it, then propose again.'));
-      }
 
       if (options.json) {
         process.stdout.write(JSON.stringify(rules, null, 2) + '\n');

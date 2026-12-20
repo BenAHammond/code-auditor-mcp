@@ -104,13 +104,14 @@ describe('conventions propose: module boundaries', () => {
     expect(await boundaries(layered(19))).toEqual([]);
   }, 90_000);
 
-  it('says boundaries were not mined when the index has no import graph (index sync only)', async () => {
+  it('after only `index sync`, propose builds the import graph and still proposes the boundary', async () => {
     const dir = layered(20);
     const sync = await runCliInProcess(['index', 'sync'], { cwd: dir, env });
     expect(sync.exitCode, sync.stderr).toBe(0);
     const result = await runCliInProcess(['conventions', 'propose', '--json'], { cwd: dir, env });
     CodeIndexDB.resetInstance();
     expect(result.exitCode, result.stderr).toBe(0);
-    expect(result.stderr).toContain('Module boundaries were not mined');
+    const rules = (JSON.parse(result.stdout) as Array<{ id: string; kind: string }>).filter((r) => r.kind === 'module-boundary');
+    expect(rules.map((r) => r.id)).toEqual(['boundary-src-lib-not-src-ui']);
   }, 90_000);
 });
