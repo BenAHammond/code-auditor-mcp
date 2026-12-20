@@ -211,6 +211,17 @@ const sqlInjectionRisk: RuleDefinition<SqlInjectionNeeds> = {
       } else if (f.kind === 'wrapper-call') {
         const wrapper = wrappers.get(`${f.callee}#${f.argIndex}`);
         if (wrapper) luaSites.push({ ...f, name: f.callee, runs: `${f.callee} (which runs it at ${wrapper.file}:${wrapper.line})` });
+      } else if (f.kind === 'unread') {
+        // A query on a driver's handle whose SQL could not be read: not judged,
+        // so an unproven site of this rule, never a silent clean.
+        ctx.emitDiagnostic?.({
+          analyzerName: 'schema',
+          kind: 'cannot-fire',
+          message: `${f.receiver}:${f.method} runs on a ${f.driver} handle, but its argument could not be read as SQL (built elsewhere, or a statement the SQL reader does not recognise): sql-injection-risk could not judge this query.`,
+          file: f.file,
+          line: f.line,
+          details: { affectedRules: ['sql-injection-risk'], cause: 'unread-sql', receiver: f.receiver, driver: f.driver },
+        });
       }
     }
     for (const call of luaSites) {

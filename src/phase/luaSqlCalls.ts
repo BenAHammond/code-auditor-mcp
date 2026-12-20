@@ -112,6 +112,48 @@ function fileAliases(chunk: ASTNode, source: string): Map<string, LibraryCall> {
   return aliases;
 }
 
+/** Lua database drivers whose `new` returns a connection handle. */
+const DRIVER_MODULES = new Set(['pgmoon', 'resty.mysql', 'resty.postgres']);
+
+/** `require("pgmoon")` / `require 'resty.mysql'`: the module a require names, else null. */
+function requiredModule(text: string): string | null {
+  return /^require\s*\(?\s*["']([\w.]+)["']\s*\)?$/.exec(text.trim())?.[1] ?? null;
+}
+
+/** Every name the file binds to a database driver module, and the module. */
+function driverModules(chunk: ASTNode, source: string): Map<string, string> {
+  const out = new Map<string, string>();
+  walkAST(chunk, (n) => {
+    if (n.type !== 'assignment_statement') return;
+    const targets = values(n.children?.find((c) => c.type === 'variable_list'));
+    const exprs = values(n.children?.find((c) => c.type === 'expression_list'));
+    targets.forEach((t, i) => {
+      const mod = exprs[i] ? requiredModule(getNodeText(exprs[i], source)) : null;
+      if (t.type === 'identifier' && mod && DRIVER_MODULES.has(mod)) out.set(getNodeText(t, source), mod);
+    });
+  });
+  return out;
+}
+
+/**
+ * The driver that built a query's receiver: the receiver is a local whose
+ * every assignment in scope before the call is a driver's constructor
+ * (`pgmoon.new(cfg)`, `mysql:new()`, `require("pgmoon").new(cfg)`). Null for
+ * any other receiver, so a cache's or router's `:query` is never counted.
+ */
+function receiverDriver(receiver: ASTNode | undefined, scope: Scope, before: number, drivers: Map<string, string>): string | null {
+  if (receiver?.type !== 'identifier') return null;
+  const assigned = assignmentsOf(getNodeText(receiver, scope.source), scope.body, before, scope.source);
+  let driver: string | null = null;
+  for (const value of assigned) {
+    const m = /^(.+?)\s*[.:]\s*new\s*\(/s.exec(getNodeText(value, scope.source));
+    const mod = value.type === 'function_call' && m ? drivers.get(m[1]) ?? requiredModule(m[1]) : null;
+    if (!mod || !DRIVER_MODULES.has(mod) || (driver !== null && driver !== mod)) return null;
+    driver = mod;
+  }
+  return driver;
+}
+
 /** The names the file assigns text that names a SQL keyword: the locals worth reading as SQL. */
 function sqlishNames(chunk: ASTNode, source: string): Set<string> {
   const names = new Set<string>();
@@ -486,6 +528,7 @@ export function extractLuaSqlCalls(file: AstFile): LuaSqlCallFact[] {
   walkAST(chunk, (n) => { if (FUNCTIONS.has(n.type)) functions.push(n); });
   const aliases = fileAliases(chunk, source);
   const sqlish = sqlishNames(chunk, source);
+  const drivers = driverModules(chunk, source);
   const out: LuaSqlCallFact[] = [];
   walkAST(chunk, (call) => {
     if (call.type !== 'function_call') return;
@@ -508,6 +551,7 @@ export function extractLuaSqlCalls(file: AstFile): LuaSqlCallFact[] {
       // makes this function a wrapper: its callers supply the SQL.
       const starts = statementStarts(pieces);
       const wrapperName = scope.body !== chunk ? shortName(scope, source) : '';
+      let wrapped = false;
       if (wrapperName && wrapperName !== '<anonymous>') {
         for (const [i, p] of pieces.entries()) {
           if (p.kind !== 'raw' || !(pieces.length === 1 || starts[i])) continue;
@@ -515,12 +559,24 @@ export function extractLuaSqlCalls(file: AstFile): LuaSqlCallFact[] {
           const index = param ? scope.paramList.indexOf(param) : -1;
           if (index >= 0) {
             out.push({ kind: 'wrapper', file: file.file, line: call.location.start.line, name: wrapperName, paramIndex: index });
+            wrapped = true;
           }
         }
       }
       const judged = judge(sql, scope, call.range[0]);
-      if (!judged) return;
       const receiverNode = callee.children?.[0];
+      if (!judged) {
+        // SQL the reader cannot follow, on a handle a driver built: a query
+        // the rule could not judge (its callers are judged when it is a wrapper).
+        const driver = wrapped ? null : receiverDriver(receiverNode, scope, call.range[0], drivers);
+        if (driver) {
+          out.push({
+            kind: 'unread', file: file.file, line: call.location.start.line, column: call.location.start.column,
+            method: name, receiver: receiverNode ? getNodeText(receiverNode, source) : '', driver,
+          });
+        }
+        return;
+      }
       out.push({
         kind: 'query',
         file: file.file,

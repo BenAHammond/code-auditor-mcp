@@ -18,6 +18,7 @@ const dirs: string[] = [];
 const CONCAT_ALIAS = 'local concat = table.concat';
 const FIND_FN = 'local function find(db, name)';
 const RETURN_FIND = 'return find';
+const MODULE_TABLE = 'local M = {}';
 
 beforeAll(async () => {
   initializeLanguages();
@@ -90,7 +91,7 @@ describe('sql-injection-risk on Lua', () => {
 
   it('reports a quoted LISTEN channel and keeps the escaped and object-state forms clean', async () => {
     expect(await injectionLines([
-      'local M = {}',
+      MODULE_TABLE,
       'function M:loop(lconn)',
       '  local channel = "resp_" .. self.worker_id',
       '  lconn:query(\'LISTEN "\' .. channel .. \'";\')',
@@ -221,7 +222,7 @@ describe('sql-injection-risk on Lua: whole statements handed in', () => {
   it('does not report a parameter that is a whole statement wrapped in BEGIN…COMMIT', async () => {
     expect(await injectionLines([
       CONCAT_ALIAS,
-      'local M = {}',
+      MODULE_TABLE,
       'function M:run_up_migration(name, up_sql)',
       '  local sql = up_sql',
       '  if sql:sub(-1) ~= ";" then',
@@ -306,5 +307,53 @@ describe('LISTEN / UNLISTEN as SQL evidence', () => {
     expect(isSqlEvidence('UNLISTEN *', 'postgresql')).toBe(true);
     expect(isSqlEvidence('Listen on port 3000', 'postgresql')).toBe(false);
     expect(isSqlEvidence('listen', 'postgresql')).toBe(false);
+  });
+});
+
+describe('sql-injection-risk on a Lua driver handle whose SQL cannot be read', () => {
+  /** A one-file project's audit: its sql-injection-risk lines and unproven-site counts. */
+  async function audit(source: string) {
+    const dir = await mkdtemp(join(tmpdir(), 'ca-lua-unread-'));
+    dirs.push(dir);
+    await mkdir(join(dir, 'src'), { recursive: true });
+    await writeFile(join(dir, 'src', 'store.lua'), source, 'utf-8');
+    const result = await runAudit({ projectRoot: dir, writeToLedger: false });
+    const lines = Object.values(result.analyzerResults ?? {}).flatMap((r) => r?.violations ?? [])
+      .filter((v) => v.rule === 'sql-injection-risk').map((v) => v.line);
+    return { lines, unproven: result.summary?.unprovenSitesByRule?.['sql-injection-risk'] };
+  }
+  const HEAD = ["local pgmoon = require('pgmoon')", "local queries = require('app.queries')", MODULE_TABLE];
+
+  it('counts a pgmoon handle running unreadable SQL as an unproven site, not a finding', async () => {
+    const r = await audit([...HEAD,
+      'function M.cleanup(cfg)',
+      '  local pg = pgmoon.new(cfg)',
+      '  return pg:query(queries.cleanup())',
+      'end',
+      'return M', ''].join('\n'));
+    expect(r.lines).toEqual([]);
+    expect(r.unproven).toMatchObject({ count: 1, causes: { 'unread-sql': 1 } });
+  });
+
+  it('does not count a :query on a receiver no driver built', async () => {
+    const r = await audit([...HEAD,
+      'function M.cached(ns)',
+      '  local c = cache_for(ns)',
+      '  return c:query(queries.cleanup())',
+      'end',
+      'return M', ''].join('\n'));
+    expect(r.lines).toEqual([]);
+    expect(r.unproven).toBeUndefined();
+  });
+
+  it('still judges readable SQL on the driver handle', async () => {
+    const r = await audit([...HEAD,
+      'function M.find(cfg, name)',
+      '  local pg = pgmoon.new(cfg)',
+      '  return pg:query("SELECT * FROM users WHERE name = \'" .. name .. "\'")',
+      'end',
+      'return M', ''].join('\n'));
+    expect(r.lines).toEqual([6]);
+    expect(r.unproven).toBeUndefined();
   });
 });

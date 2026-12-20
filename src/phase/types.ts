@@ -1888,7 +1888,23 @@ export type GoDeclarationDocFact = {
  * query calls, wrappers that hand a parameter to a query call as its SQL, and
  * other calls whose argument reads as SQL (joined to wrappers by the rule).
  */
-export type LuaSqlCallFact = LuaQueryCallFact | LuaSqlWrapperFact | LuaSqlWrapperCallFact;
+export type LuaSqlCallFact = LuaQueryCallFact | LuaSqlWrapperFact | LuaSqlWrapperCallFact | LuaUnreadQueryFact;
+
+/** A query call on a handle a known driver built (`pgmoon.new(cfg)`) whose
+ *  argument could not be read as SQL (built where the reader cannot follow, or
+ *  a statement it does not recognise): a site sql-injection-risk could not judge. */
+export type LuaUnreadQueryFact = {
+  kind: 'unread';
+  file: string;
+  line: number;
+  column: number;
+  /** `query` or `execute`. */
+  method: string;
+  /** The receiver's text (`pg`). */
+  receiver: string;
+  /** The driver module that built it (`pgmoon`). */
+  driver: string;
+};
 
 /** A `<receiver>:query(sql)` / `:execute(sql)` call whose SQL argument reads as SQL. */
 export type LuaQueryCallFact = {
