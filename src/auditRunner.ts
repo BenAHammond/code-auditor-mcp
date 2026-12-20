@@ -79,7 +79,7 @@ import {
 import { runPhaseModel, type PhaseInfra } from './phase/phaseModel.js';
 import { resolveVendorSurfaces } from './analyzers/vendorSurfaces.js';
 import { enabledPhaseRules, resolvePhaseThresholds } from './phase/config.js';
-import { editLines, editedFileDiffs, type EditLines, type FileDiff } from './editLines.js';
+import { editLines, editedFileDiffs, workTreeChangedFiles, type EditLines, type FileDiff } from './editLines.js';
 import { configKind } from './phase/weakenedConfig.js';
 import { deriveCoverage, presentFormatsOf } from './phase/coverage.js';
 import { MIGRATED_RULES, RULE_ANALYZER } from './phase/rules/registry.js';
@@ -278,7 +278,7 @@ async function discoverAuditFiles(
     message: `Discovering files... (scope: ${scopeResultType})`
   });
 
-  const { files, skippedExtensions, changedScopeNoBaseline, generatedFiles } = await resolveDiscoveryScope(mergedOptions, scope, fileAccounting);
+  const { files, skippedExtensions, changedScopeNoBaseline, changedScopeNoGit, generatedFiles } = await resolveDiscoveryScope(mergedOptions, scope, fileAccounting);
 
   throwIfAborted(mergedOptions.abortSignal);
 
@@ -313,6 +313,7 @@ async function discoverAuditFiles(
     isScoped,
     scopeResultType,
     changedScopeNoBaseline,
+    changedScopeNoGit,
     generatedFiles,
   };
 }
@@ -331,6 +332,8 @@ async function resolveDiscoveryScope(
   files: string[];
   skippedExtensions: Array<{ ext: string; count: number }> | undefined;
   changedScopeNoBaseline: boolean;
+  /** A bare `changed` outside a git work tree: new files could not be told apart. */
+  changedScopeNoGit: boolean;
   /** Files whose header declares them generated: read as context, their
    *  findings not reported (`excludeGenerated`). */
   generatedFiles: string[];
@@ -342,6 +345,7 @@ async function resolveDiscoveryScope(
   // not "nothing changed" — surfaced as a diagnostic so the run never reports a
   // false clean. Explicit-files and all/other scopes leave this false.
   let changedScopeNoBaseline = false;
+  let changedScopeNoGit = false;
   // Extensions present on disk that discovery skipped (Spec 43 R5 follow-up).
   // Populated only for the `all` scope — scoped runs are explicitly scoped by
   // the user, so "what wasn't analyzed" there is the scope itself, not the
@@ -382,9 +386,18 @@ async function resolveDiscoveryScope(
       // `db`-unavailable case (init threw, e.g. a future schema version) keeps
       // its existing fail-open zero-file path and the later engine-error
       // diagnostic.
-      const detected = await db.detectModifiedFiles(
-        path.resolve(mergedOptions.projectRoot || process.cwd())
-      );
+      const root = path.resolve(mergedOptions.projectRoot || process.cwd());
+      // Files git sees as new or changed, kept to the project's own scope
+      // (include/exclude paths, analyzable extensions): the ones the index never
+      // recorded are changed too, or a file the edit created is never judged.
+      const fromGit = workTreeChangedFiles(root);
+      if (fromGit === null) changedScopeNoGit = true;
+      let candidates: string[] = [];
+      if (fromGit && fromGit.length > 0) {
+        const inScope = new Set((await discoverProjectFiles({ ...mergedOptions, explicitFiles: undefined })).files);
+        candidates = fromGit.filter((f) => inScope.has(f));
+      }
+      const detected = await db.detectModifiedFiles(root, candidates);
       if (detected === undefined) changedScopeNoBaseline = true;
       modifiedFiles = detected ?? [];
     } else {
@@ -417,7 +430,7 @@ async function resolveDiscoveryScope(
     generatedFiles = (await partitionGenerated(files, path.resolve(mergedOptions.projectRoot || process.cwd()))).generated;
   }
 
-  return { files, skippedExtensions, changedScopeNoBaseline, generatedFiles };
+  return { files, skippedExtensions, changedScopeNoBaseline, changedScopeNoGit, generatedFiles };
 }
 
 /**
@@ -1837,6 +1850,7 @@ interface FinalizeInputs {
   provenanceTiming: { totalMs: number };
   blastRadius: import('./types.js').BlastRadiusImpact | undefined;
   changedScopeNoBaseline: boolean;
+  changedScopeNoGit: boolean;
   generatedFiles: string[];
   zeroFilesDiagnostics: DiagnosticWarning[];
   pipelineDiagnostics: AuditDiagnostic[] | undefined;
@@ -1874,7 +1888,7 @@ function buildAuditResult(inputs: FinalizeInputs): AuditResult {
   const {
     ordered, files, analyzers, mergedOptions, isScoped, scopeResultType,
     indexFactsWritten, writeIndexFactsMs, startTime, startCpu, provenanceTiming,
-    blastRadius, changedScopeNoBaseline, generatedFiles, zeroFilesDiagnostics, pipelineDiagnostics, rejected,
+    blastRadius, changedScopeNoBaseline, changedScopeNoGit, generatedFiles, zeroFilesDiagnostics, pipelineDiagnostics, rejected,
     lintConfigDiagnostics, configPath, baselineMetadata, pipelineCoverage,
     pipelineTableCatalog, pipelineStageTiming, thresholdChanges,
     thresholdSources, pipelineSkippedFiles, pipelineUnparsedFiles, skippedExtensions,
@@ -1920,7 +1934,16 @@ function buildAuditResult(inputs: FinalizeInputs): AuditResult {
           'Set "excludeGenerated": false in .codeauditor.json to audit them.',
       }]
     : [];
-  const noBaselineDiagnostics: AuditDiagnostic[] = changedScopeNoBaseline
+  const noBaselineDiagnostics: AuditDiagnostic[] = changedScopeNoGit && !changedScopeNoBaseline
+    ? [{
+        analyzerName: 'code-index',
+        kind: 'new-files-unknown',
+        message:
+          'Files created since the last audit are not judged: this project is not a git work tree, ' +
+          'so a new file cannot be told from an unchanged one. Name the files (`changed <paths>`) ' +
+          'or run a full audit.',
+      }]
+    : changedScopeNoBaseline
     ? [{
         analyzerName: 'code-index',
         kind: 'no-baseline',
@@ -2096,6 +2119,7 @@ export function createAuditRunner(options: AuditRunnerOptions = {}) {
       isScoped,
       scopeResultType,
       changedScopeNoBaseline,
+      changedScopeNoGit,
       generatedFiles,
     } = await discoverAuditFiles(mergedOptions, root, fileAccounting);
 
@@ -2182,6 +2206,7 @@ export function createAuditRunner(options: AuditRunnerOptions = {}) {
       provenanceTiming,
       blastRadius,
       changedScopeNoBaseline,
+      changedScopeNoGit,
       generatedFiles,
       zeroFilesDiagnostics,
       pipelineDiagnostics,

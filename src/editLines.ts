@@ -114,6 +114,36 @@ export function editLines(projectRoot: string, files: readonly string[], base?: 
 }
 
 /**
+ * The files git sees as new or changed in the work tree: changed since HEAD
+ * (deletions left out) or untracked and not ignored. A bare `changed` adds the
+ * ones the code index never recorded, which its own mtime check cannot see.
+ *
+ * @param projectRoot - The project root; git runs there and paths resolve against it.
+ * @returns Absolute paths, or null outside a git work tree (new files then cannot be told apart).
+ */
+export function workTreeChangedFiles(projectRoot: string): string[] | null {
+  const cwd = path.resolve(projectRoot);
+  try {
+    git(['rev-parse', '--show-toplevel'], cwd);
+  } catch {
+    return null;
+  }
+  let changed = '';
+  try {
+    git(['rev-parse', '--verify', '--quiet', 'HEAD'], cwd);
+    changed = git(['diff', '--name-only', '--relative', '--no-renames', '--diff-filter=d', 'HEAD', '--', '.'], cwd);
+  } catch {
+    // No commit yet: every file is untracked, which ls-files reports below.
+  }
+  try {
+    const untracked = git(['ls-files', '--others', '--exclude-standard', '--', '.'], cwd);
+    return [...new Set([...changed.split('\n'), ...untracked.split('\n')].filter(Boolean).map((p) => path.resolve(cwd, p)))];
+  } catch {
+    return null;
+  }
+}
+
+/**
  * Whether a finding sits on a line the edit added.
  *
  * @param lines - The edit's added lines, from {@link editLines}.

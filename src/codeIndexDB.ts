@@ -992,10 +992,12 @@ export class CodeIndexDB {
    * "cannot determine what changed" into "nothing changed", a false clean.
    *
    * @param projectRoot - The project root to scan.
+   * @param candidates - Files known new or changed by other means (git); any the
+   *   index never recorded counts as modified, since it has no mtime to compare.
    * @returns The modified file paths, or `undefined` when there is no baseline
    *   to diff against (an empty `functions` table).
    */
-  async detectModifiedFiles(projectRoot: string): Promise<string[] | undefined> {
+  async detectModifiedFiles(projectRoot: string, candidates: readonly string[] = []): Promise<string[] | undefined> {
     this.ensureInitialized();
 
     const files = this.db.prepare(
@@ -1026,6 +1028,11 @@ export class CodeIndexDB {
         // File doesn't exist — it will be handled as a deletion
         modifiedFiles.push(filePath);
       }
+    }
+    // A candidate the index never recorded (a new file, or one with no
+    // functions at baseline) has no mtime to compare: it is changed.
+    for (const file of candidates) {
+      if (!uniqueFiles.has(file)) modifiedFiles.push(file);
     }
 
     return modifiedFiles;

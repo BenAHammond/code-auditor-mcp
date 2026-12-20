@@ -158,6 +158,9 @@ const COVERAGE_DIAGNOSTIC_KINDS = new Set([
   // Also a whole-run AuditDiagnostic: the files discovery left out because their
   // header declares them generated, named so a skipped file never reads as clean.
   'generated-excluded',
+  // Also whole-run: a bare `changed` outside a git work tree cannot tell a new
+  // file from an unchanged one, so files the edit created are not judged.
+  'new-files-unknown',
 ]);
 
 /** Ledger rule IDs that resolved to a diagnostic (off the ladder, no severity).
