@@ -232,8 +232,42 @@ export function editedFileDiffs(projectRoot: string, include: (file: string) => 
   try {
     const topLevel = git(['rev-parse', '--show-toplevel'], cwd).trim();
     const diff = git(['diff', '-U0', '--no-color', '--no-ext-diff', '--no-renames', '--end-of-options', base ?? 'HEAD', '--', '.'], cwd);
-    return [...parseDiffSides(diff, topLevel).values()].filter((d) => include(d.file));
+    const tracked = [...parseDiffSides(diff, topLevel).values()].filter((d) => include(d.file));
+    // A file the edit creates is not in `git diff`: every line of it is added.
+    // (A test moved into a new file lands here; without it the move reads as a removal.)
+    const seen = new Set(tracked.map((d) => d.file));
+    return [...tracked, ...untrackedFileDiffs(cwd).filter((d) => !seen.has(d.file) && include(d.file))];
   } catch {
     return [];
   }
+}
+
+/**
+ * Untracked, not-ignored files under `cwd`, each as a diff that adds every line.
+ * @param cwd - The directory git runs in.
+ * @returns One all-added diff per readable untracked file; none when git cannot list them.
+ */
+function untrackedFileDiffs(cwd: string): FileDiff[] {
+  let listed: string;
+  try {
+    listed = git(['ls-files', '--others', '--exclude-standard', '--', '.'], cwd);
+  } catch {
+    return [];
+  }
+  return listed.split('\n').filter(Boolean).flatMap((rel): FileDiff[] => {
+    const file = path.resolve(cwd, rel);
+    let text: string;
+    try {
+      text = fs.readFileSync(file, 'utf8');
+    } catch (err) {
+      // Gone since git listed it, or an untracked directory (a nested repo):
+      // nothing the edit added to read. Any other failure is not "no lines".
+      const code = (err as NodeJS.ErrnoException).code;
+      if (code === 'ENOENT' || code === 'EISDIR') return [];
+      throw err;
+    }
+    const lines = text.split('\n');
+    if (lines[lines.length - 1] === '') lines.pop();
+    return [{ file, removed: [], added: lines.map((t, i) => ({ line: i + 1, text: t })) }];
+  });
 }

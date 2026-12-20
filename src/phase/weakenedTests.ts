@@ -38,6 +38,16 @@ function subject(text: string): string | undefined {
 
 const isAssertion = (l: DiffLine): boolean => ASSERTION.test(l.text);
 
+/**
+ * The assertion lines a diff adds, trimmed: what another file's removed
+ * assertion is matched against to tell a move from a removal.
+ * @param diff - One file's edit.
+ * @returns The added assertions' text.
+ */
+export function addedAssertionTexts(diff: FileDiff): string[] {
+  return diff.added.filter(isAssertion).map((l) => l.text.trim());
+}
+
 /** Loosened matchers: a removed value check and an added loose check on the same subject. */
 function loosened(diff: FileDiff): WeakenedTest[] {
   const added = diff.added.filter((l) => LOOSE_MATCHER.test(l.text) && !VALUE_MATCHER.test(l.text));

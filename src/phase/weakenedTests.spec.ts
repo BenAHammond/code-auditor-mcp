@@ -89,13 +89,31 @@ describe('codeUnderTest', () => {
 });
 
 describe('detectWeakenedTests', () => {
-  const removed = diffOf('/repo/src/price.spec.ts', ['  expect(price(2)).toBe(4);'], []);
+  const PRICE_ASSERTION = '  expect(price(2)).toBe(4);';
+  const removed = diffOf('/repo/src/price.spec.ts', [PRICE_ASSERTION], []);
 
   it('reports on the changed code under test, naming the test file and the removed assertion', () => {
     const findings = detectWeakenedTests([removed], new Map([['/repo/src/price.ts', new Set([3, 4])]]), isTest, ROOT);
     expect(findings.map((f) => [f.ruleId, f.file, f.line])).toEqual([['weakened-test', '/repo/src/price.ts', 3]]);
     expect(findings[0].message).toContain('src/price.spec.ts:10');
-    expect(findings[0].message).toContain('expect(price(2)).toBe(4);');
+    expect(findings[0].message).toContain(PRICE_ASSERTION.trim());
+  });
+
+  it('does not report an assertion the same edit moves, verbatim, into another test file', () => {
+    const moved = diffOf('/repo/src/other.spec.ts', [], [PRICE_ASSERTION]);
+    expect(detectWeakenedTests([removed, moved], new Map([['/repo/src/price.ts', new Set([3])]]), isTest, ROOT)).toEqual([]);
+  });
+
+  it('still reports a removed assertion that no other test file adds', () => {
+    const unrelated = diffOf('/repo/src/other.spec.ts', [], ['  expect(price(3)).toBe(6);']);
+    const findings = detectWeakenedTests([removed, unrelated], new Map([['/repo/src/price.ts', new Set([3])]]), isTest, ROOT);
+    expect(findings.map((f) => f.message.includes(PRICE_ASSERTION.trim()))).toEqual([true]);
+  });
+
+  it('counts a moved copy once: two removals, one addition elsewhere, leaves one reported', () => {
+    const twice = diffOf('/repo/src/price.spec.ts', [PRICE_ASSERTION, PRICE_ASSERTION], []);
+    const once = diffOf('/repo/src/other.spec.ts', [], [PRICE_ASSERTION]);
+    expect(detectWeakenedTests([twice, once], new Map([['/repo/src/price.ts', new Set([3])]]), isTest, ROOT)).toHaveLength(1);
   });
 
   it('reports nothing for a test-only edit', () => {

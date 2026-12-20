@@ -9,7 +9,7 @@ import { RULE_REGISTRY } from '../../analyzers/ruleRegistry.js';
 import path from 'node:path';
 import { compileGlobList } from '../../utils/fileDiscovery.js';
 import type { AddedLines, FileDiff } from '../../editLines.js';
-import { findWeakenings, codeUnderTest } from '../weakenedTests.js';
+import { findWeakenings, codeUnderTest, addedAssertionTexts } from '../weakenedTests.js';
 import { DependencyJudge } from '../undeclaredImports.js';
 import { DeprecationResolver } from '../deprecatedCalls.js';
 import { nearestPackageJson } from '../../utils/installedPackage.js';
@@ -283,12 +283,26 @@ export function detectWeakenedTests(
   testDiffs: readonly FileDiff[], editLines: ReadonlyMap<string, AddedLines>, isTest: (file: string) => boolean, projectRoot: string,
 ): Finding[] {
   const sources = [...editLines].filter(([file, lines]) => !isTest(file) && firstAdded(lines) !== undefined).map(([file]) => file);
+  // Assertions the edit adds to each test file: a removed assertion that the
+  // same edit adds, verbatim, to another test file was moved, not removed.
+  const addedElsewhere = new Map<string, number>();
+  const addedHere = new Map(testDiffs.map((d) => [d.file, addedAssertionTexts(d)]));
+  for (const texts of addedHere.values()) for (const t of texts) addedElsewhere.set(t, (addedElsewhere.get(t) ?? 0) + 1);
   return testDiffs.flatMap((diff) => {
     const anchor = codeUnderTest(diff.file, sources);
     const line = anchor ? firstAdded(editLines.get(anchor) ?? new Set()) : undefined;
     if (!anchor || line === undefined) return [];
     const test = path.relative(projectRoot, diff.file);
-    return findWeakenings(diff).map((w): Finding => ({
+    const own = new Map<string, number>();
+    for (const t of addedHere.get(diff.file) ?? []) own.set(t, (own.get(t) ?? 0) + 1);
+    const moved = (w: { kind: string; text: string }): boolean => {
+      if (w.kind !== 'assertion-removed') return false;
+      const elsewhere = (addedElsewhere.get(w.text) ?? 0) - (own.get(w.text) ?? 0);
+      if (elsewhere <= 0) return false;
+      addedElsewhere.set(w.text, (addedElsewhere.get(w.text) ?? 0) - 1);
+      return true;
+    };
+    return findWeakenings(diff).filter((w) => !moved(w)).map((w): Finding => ({
       ruleId: 'weakened-test',
       severity: 'high',
       message: `Weakened test: the edit that changes this file ${WEAKENING_WORDS[w.kind]} \`${w.text}\` in ${test}:${w.testLine}, so the test no longer checks what it did.`,
