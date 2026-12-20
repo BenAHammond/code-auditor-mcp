@@ -174,6 +174,7 @@ code-audit conventions list --domain naming          # Filter to naming conventi
 code-audit conventions list --json                   # Machine-readable output
 code-audit conventions propose                       # Emit ready-to-paste rules that hold for all of today's code
 code-audit conventions propose --json                # JSON proposal array
+code-audit init                                      # Offer up to 10 of those rules and write the ones the person accepts (needs a terminal)
 ```
 
 **Five convention domains:**
@@ -261,6 +262,7 @@ The hook auto-installs the package to a cache dir on first use — no manual npm
 | Codebase map | `code-audit map -p .` |
 | Mine conventions | `code-audit conventions list` |
 | Propose convention rules | `code-audit conventions propose` |
+| Set up rules interactively | `code-audit init` (a person at a terminal confirms each rule; headless it lists them and writes nothing) |
 | Identify hotspots | `code-audit hotspots` |
 | Architectural risk | `code-audit risk` |
 | Rule reference | See `SKILL-RULE-KINDS.md` |

@@ -39,6 +39,8 @@ export interface ProposalResult {
   rules: ProposedNamingRule[];
   /** Conventions mined but not proposed, by reason. */
   skipped: { notMappable: number; notUniversal: number; outsideProject: number };
+  /** Each rule's support (the cases it rests on), by rule id: kept off the rule, which the schema closes. */
+  support: Record<string, number>;
 }
 
 /** Regexes for the casings the naming miner reports. */
@@ -85,6 +87,7 @@ export function proposeRules(rows: readonly ConventionRow[], projectRoot: string
   const rules: ProposedNamingRule[] = [];
   const skipped = { notMappable: 0, notUniversal: 0, outsideProject: 0 };
   const taken = new Set<string>();
+  const supportById: Record<string, number> = {};
   for (const row of rows) {
     const regex = row.domain === 'naming' && row.pattern ? CASING_REGEX[row.pattern] : undefined;
     if (!regex || !row.directory) { skipped.notMappable++; continue; }
@@ -93,8 +96,10 @@ export function proposeRules(rows: readonly ConventionRow[], projectRoot: string
     const rel = path.isAbsolute(row.directory) ? path.relative(projectRoot, row.directory) : row.directory;
     const relDir = (rel || '.').split(path.sep).join('/');
     if (relDir === '..' || relDir.startsWith('../') || path.isAbsolute(relDir)) { skipped.outsideProject++; continue; }
+    const id = ruleId(relDir, taken);
+    supportById[id] = support;
     rules.push({
-      id: ruleId(relDir, taken),
+      id,
       kind: 'naming',
       severity: 'high',
       message: `Exports in ${relDir}/ use ${row.pattern} (all ${support} today do).`,
@@ -102,7 +107,7 @@ export function proposeRules(rows: readonly ConventionRow[], projectRoot: string
       exports: regex,
     });
   }
-  return { rules, skipped };
+  return { rules, skipped, support: supportById };
 }
 
 /** A candidate the engine rejected, with how many existing exports it reported. */

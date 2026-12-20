@@ -36,7 +36,9 @@ import { buildCandidatesArtifact } from './phase/candidates.js';
 import { formatCoveragePanelLine } from './reporting/coveragePanel.js';
 import { zeroFilesFailure } from './zeroFilesGate.js';
 import { configErrorFailure } from './configErrorGate.js';
-import { keepRulesThatHold, proposeRules, type ConventionRow, type DroppedRule } from './conventions/proposeRules.js';
+import { type ConventionRow } from './conventions/proposeRules.js';
+import { heldProposals } from './conventions/heldProposals.js';
+import { runInit } from './conventions/init.js';
 import { discoverProjectRoot } from './dataPaths.js';
 import { DEFAULT_CONVENTIONS_CONFIG } from './analyzers/universal/UniversalConventionsAnalyzer.js';
 
@@ -3470,20 +3472,9 @@ conventionsCmd
       const all = db.rawDb.prepare('SELECT * FROM conventions ORDER BY domain, directory, confidence DESC').all() as ConventionRow[];
       const rows = options.domain ? all.filter((c) => c.domain === options.domain) : all;
       const projectRoot = discoverProjectRoot(process.cwd());
-      const { rules: candidates, skipped } = proposeRules(rows, projectRoot);
-      // The engine is the judge of whether a rule holds: run the candidates on
-      // today's code and keep only those that report nothing.
-      let rules = candidates;
-      let dropped: DroppedRule[] = [];
-      if (candidates.length > 0) {
-        await initParsers();
-        const check = await createAuditRunner({ projectRoot, rules: candidates }).run();
-        const invariants = check.analyzerResults?.invariants;
-        if (!invariants || (check.metadata?.diagnostics ?? []).some((d: { kind?: string }) => d.kind === 'config-error')) {
-          throw new Error('could not check the proposals against the code: the invariants analyzer did not run them');
-        }
-        ({ held: rules, dropped } = keepRulesThatHold(candidates, invariants.violations ?? []));
-      }
+      // The engine is the judge of whether a rule holds: the candidates run on
+      // today's code and only those that report nothing are kept.
+      const { rules, dropped, skipped } = await heldProposals(rows, projectRoot);
 
       if (options.json) {
         process.stdout.write(JSON.stringify(rules, null, 2) + '\n');
@@ -3506,6 +3497,29 @@ conventionsCmd
     }
   });
 
+
+// Init command — offer the rules the code already keeps, write the accepted ones
+program
+  .command('init')
+  .description('Offer up to 10 rules your code already follows without exception, and write the ones you accept to .codeauditor.json as gating invariants')
+  .option('--limit <n>', 'Most rules to offer', '10')
+  .action(async (options) => {
+    try {
+      const projectRoot = discoverProjectRoot(process.cwd());
+      const limit = Math.max(1, Number.parseInt(String(options.limit), 10) || 10);
+      await runInit(projectRoot, {
+        interactive: Boolean(process.stdin.isTTY && process.stdout.isTTY),
+        confirm: async (message) => {
+          const { ok } = await inquirer.prompt({ ok: { type: 'confirm', message, default: false } } as never) as { ok: boolean };
+          return ok;
+        },
+        log: (line) => console.log(line),
+      }, { limit, newConfig: () => ({ $schema: 'https://unpkg.com/code-auditor-mcp/dist/invariant-rules.schema.json', rules: [] }) });
+    } catch (error) {
+      console.error(chalk.red('Error:'), error instanceof Error ? error.message : error);
+      process.exit(1);
+    }
+  });
 
 // Install command — copy skill folder to agent-specific paths
 program
