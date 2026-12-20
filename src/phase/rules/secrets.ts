@@ -51,7 +51,8 @@ function makeFinding(
   selector?: string,
 ): Finding {
   const label = name ? ` "${name}"` : '';
-  const variable = environmentName(name);
+  // A selector names the field (`#password`, `input[name=api_token]`): its last word names the variable.
+  const variable = environmentName(name ?? selector?.match(/[A-Za-z][\w-]*(?=[^A-Za-z]*$)/)?.[0]);
   const reference = site.file.endsWith('.go') ? `os.Getenv("${variable}")` : `process.env.${variable}`;
   // Say why this is judged a credential, so a reader can tell whether the judgement is wrong.
   const why = evidence.kind === 'credential-format'

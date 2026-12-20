@@ -251,6 +251,7 @@ describe('hardcoded-secret — a selector names only the argument after it', () 
     expect(fs).toHaveLength(1);
     expect(fs[0].message).toContain('directly after the credential selector "#password"');
     expect(fs[0].message).toContain('If it is test input');
+    expect(fs[0].message).toContain('process.env.PASSWORD');
   });
 
   it('counts argument positions across non-string arguments', async () => {
