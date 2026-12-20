@@ -1147,7 +1147,10 @@ function collectGoDynamicSqlCandidates(ctx: InjectionCheckContext): DynamicSqlCa
  * @returns The message.
  */
 export function dynamicSqlMessage(c: { enclosingFn: string; unproven?: readonly string[] }): string {
-  const named = c.unproven && c.unproven.length > 0 ? c.unproven.map((v) => `\`${v}\``).join(', ') : null;
+  const quoted = (c.unproven ?? []).map((v) => `\`${v}\``);
+  const named = quoted.length === 0 ? null
+    : quoted.length === 1 ? quoted[0]
+    : `${quoted.slice(0, -1).join(', ')} and ${quoted[quoted.length - 1]}`;
   const what = named
     ? `SQL text in ${c.enclosingFn} is built from ${named}, which could not be proven to carry no caller value`
     : `SQL text in ${c.enclosingFn} is built by interpolation or concatenation from a value not proven safe`;

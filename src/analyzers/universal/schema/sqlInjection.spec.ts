@@ -125,7 +125,7 @@ describe('dynamic-sql-construction — the message names the unproven value (Go)
       '\treturn err',
       '}',
     ].join('\n'));
-    expect(v.message).toContain('is built from `stage`, `key`,');
+    expect(v.message).toContain('is built from `stage` and `key`, which');
     expect(v.message).not.toContain('`n`');
   });
 });
