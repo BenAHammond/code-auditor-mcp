@@ -404,6 +404,23 @@ describe('fileDiscovery', () => {
       }
     });
 
+    it('discovers a committed env file by name and never a gitignored one', async () => {
+      const baseDir = path.join(os.tmpdir(), `ca-fd-gitignore-env-${Date.now()}`);
+      await fs.mkdir(baseDir, { recursive: true });
+      try {
+        await ignoringRepo(baseDir, ['.env']);
+        await fs.writeFile(path.join(baseDir, '.gitignore'), '.env\n');
+        await fs.writeFile(path.join(baseDir, '.env'), 'DB_PASSWORD=Zr8kQw2mXp5vLt9n\n');
+        await fs.writeFile(path.join(baseDir, '.env.test'), 'LOG_LEVEL=debug\n');
+
+        const files = await findFiles(baseDir);
+
+        expect(files.map((f) => path.basename(f))).toEqual(['.env.test']);
+      } finally {
+        await fs.rm(baseDir, { recursive: true, force: true });
+      }
+    });
+
     it('still discovers untracked-but-not-ignored source', async () => {
       const baseDir = path.join(os.tmpdir(), `ca-fd-gitignore-untracked-${Date.now()}`);
       await fs.mkdir(baseDir, { recursive: true });
