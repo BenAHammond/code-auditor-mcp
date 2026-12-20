@@ -930,6 +930,13 @@ function buildPipelineConfig(inputs: {
           });
         }
       }
+      // A full run persists the conventions it mined, so `conventions list`
+      // and `conventions propose` see them without a separate `index sync`.
+      // Scoped (edit-hook) runs skip it: the functions table changes on every
+      // edit, so the content-hash skip would not save the re-mine.
+      if (auditIndex && !isScoped && analyzers.includes('conventions')) {
+        auditIndex.conventions.mineAllConventions(root);
+      }
     },
   };
 }

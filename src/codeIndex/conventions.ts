@@ -26,8 +26,9 @@ export class ConventionsIndex {
    * conventions table. Content-hash-based skip: stored hash avoids re-mining
    * when the function corpus hasn't changed since the last mine.
    *
-   * Called both by deepSync() (after indexing) and by audit runs (so the
-   * conventions analyzer has data to query even without an explicit sync).
+   * Called both by deepSync() (after indexing) and by full (unscoped) audit
+   * runs after stage 2 (auditRunner's onStage2Complete), so `conventions list`
+   * and `conventions propose` have data without an explicit sync.
    *
    * @param projectRoot - Optional project root passed to the mining logic.
    * @param getSource - Optional callback to read a file's source content.
