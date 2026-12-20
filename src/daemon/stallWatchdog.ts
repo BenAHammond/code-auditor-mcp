@@ -8,8 +8,12 @@
  * `kill`.
  *
  * The watchdog is a worker thread with its own event loop. The main thread
- * stamps a shared heartbeat every second; the worker checks it every second.
- * When the heartbeat is older than `stallMs`, the worker writes a loud line to
+ * bumps a shared heartbeat counter every second; the worker checks it four
+ * times a second and counts the consecutive checks that saw no bump. Time is counted
+ * in the worker's own checks, never the wall clock: a machine that sleeps for
+ * an hour costs one missed check on wake, not an hour of silence (a wall-clock
+ * age once killed a healthy daemon after a laptop sleep). When the missed
+ * checks cover `stallMs`, the worker writes a loud line to
  * stderr (fd 2 directly: a worker's `console` output is relayed through the
  * blocked main thread and would never appear) and then acts:
  *
@@ -28,22 +32,30 @@ import { Worker } from 'node:worker_threads';
 /** Default: two minutes with no heartbeat. No healthy synchronous stretch comes close. */
 export const DEFAULT_STALL_MS = 120_000;
 
-/** How often the main thread stamps the heartbeat and the worker checks it. */
+/** How often the main thread bumps the heartbeat and the worker checks it. */
 const BEAT_MS = 1_000;
+
+/** How often the worker checks: several checks per beat, so a late beat is not a whole missed second. */
+const CHECK_MS = 250;
 
 /** Plain JavaScript, evaluated in the worker (no TS loader needed there). */
 const WORKER_SOURCE = `
 const { workerData } = require('node:worker_threads');
 const { writeSync, writeFileSync, mkdirSync } = require('node:fs');
 const { dirname } = require('node:path');
-const { beat, flag, stallMs, beatMs, action, pid, markerPath, logPath } = workerData;
+const { beat, flag, stallMs, checkMs, action, pid, markerPath, logPath } = workerData;
 const beats = new BigInt64Array(beat);
 const flags = new Int32Array(flag);
+let last = Atomics.load(beats, 0);
+let missed = 0;
 for (;;) {
   // Wakes early when the main thread asks the watchdog to stop.
-  Atomics.wait(flags, 1, 0, beatMs);
+  Atomics.wait(flags, 1, 0, checkMs);
   if (Atomics.load(flags, 1) === 1) break;
-  const age = Date.now() - Number(Atomics.load(beats, 0));
+  const now = Atomics.load(beats, 0);
+  if (now !== last) { last = now; missed = 0; continue; }
+  missed++;
+  const age = missed * checkMs;
   if (age <= stallMs) continue;
   const fmt = (ms) => (ms < 10000 ? ms + 'ms' : Math.round(ms / 1000) + 's');
   const line = '[code-auditor-daemon] FATAL: event loop blocked for ' + fmt(age) +
@@ -108,7 +120,7 @@ export function startStallWatchdog(options: StallWatchdogOptions = {}): StallWat
   const beats = new BigInt64Array(beat);
   const flags = new Int32Array(flag);
   const stamp = (): void => {
-    Atomics.store(beats, 0, BigInt(Date.now()));
+    Atomics.add(beats, 0, 1n);
   };
   stamp();
   const timer = setInterval(stamp, BEAT_MS);
@@ -120,7 +132,7 @@ export function startStallWatchdog(options: StallWatchdogOptions = {}): StallWat
       beat,
       flag,
       stallMs,
-      beatMs: BEAT_MS,
+      checkMs: CHECK_MS,
       action,
       pid: process.pid,
       markerPath: options.markerPath ?? null,
