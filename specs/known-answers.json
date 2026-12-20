@@ -1,0 +1,80 @@
+{
+  "$comment": "Known answers replayed by verify:known-answers (scripts/verify-known-answers.mjs). Each is a real defect from a project's history: the rule must report `line` of `file` before the fix (preSha), and must not report the statement the fix changed at fixSha. Vendored files: test-fixtures/known-answers/<id>/{pre,fix}/, with each project's license in test-fixtures/known-answers/LICENSES/. `message` picks the defect when the rule reports the line for more than one reason.",
+  "answers": [
+    {
+      "id": "owncast-chat-sql-injection",
+      "repo": "owncast/owncast",
+      "preSha": "875a3e56",
+      "fixSha": "18886ae7",
+      "file": "core/chat/persistence.go",
+      "line": 312,
+      "rule": "sql-injection-risk",
+      "statement": "WHERE user_id IS '%s'"
+    },
+    {
+      "id": "owncast-parted-timers-race",
+      "repo": "owncast/owncast",
+      "preSha": "a8125903",
+      "fixSha": "a9d579ee",
+      "file": "services/chat/server.go",
+      "line": 228,
+      "rule": "concurrency",
+      "statement": "go func() {",
+      "message": "writes map s.userPartedTimers"
+    },
+    {
+      "id": "memos-highlight-keyword-xss",
+      "repo": "usememos/memos",
+      "preSha": "c07b4a57",
+      "fixSha": "65cc19c1",
+      "file": "web/src/labs/highlighter/index.ts",
+      "line": 8,
+      "rule": "unescaped-html-interpolation",
+      "statement": "span.innerHTML = node.nodeValue?.replace(",
+      "message": "keyword is inserted"
+    },
+    {
+      "id": "memos-highlight-decoded-text-xss",
+      "repo": "usememos/memos",
+      "preSha": "491859bb",
+      "fixSha": "0f8ce3dd",
+      "file": "web/src/labs/highlighter/index.ts",
+      "line": 6,
+      "rule": "unescaped-html-interpolation",
+      "statement": "span.innerHTML = node.nodeValue?.replace(",
+      "message": "nodeValue is a node's decoded text",
+      "fixRemovesFile": true
+    },
+    {
+      "id": "memos-list-memo-relations-n-plus-one",
+      "repo": "usememos/memos",
+      "preSha": "3d4f793f",
+      "fixSha": "1e82714a",
+      "file": "server/router/api/v1/memo_service.go",
+      "line": 274,
+      "rule": "loop-query",
+      "statement": "s.convertMemoFromStore(ctx, memo, reactions, attachments",
+      "message": "ListMemoRelations"
+    },
+    {
+      "id": "kong-plugins-name-sql-injection",
+      "repo": "Kong/kong",
+      "preSha": "f8ffc275",
+      "fixSha": "170b292a",
+      "file": "kong/db/strategies/postgres/plugins.lua",
+      "line": 20,
+      "rule": "sql-injection-risk",
+      "statement": "\"SELECT * FROM plugins WHERE name = '\" .. parts[2] .. \"'\""
+    },
+    {
+      "id": "kong-rpc-listen-channel-sql-injection",
+      "repo": "Kong/kong",
+      "preSha": "94b6c295",
+      "fixSha": "7e727db0",
+      "file": "kong/clustering/rpc/concentrator.lua",
+      "line": 186,
+      "rule": "sql-injection-risk",
+      "statement": "lconn:query('LISTEN \"' .. rpc_resp_channel_name .. '\";')"
+    }
+  ]
+}

@@ -50,6 +50,7 @@
     "verify:recall-value-drift": "tsx scripts/verify-recall-value-drift.ts",
     "verify:extraction-completeness": "tsx scripts/verify-extraction-completeness.ts",
     "verify:recall-cases": "tsx scripts/verify-recall-cases.ts",
+    "verify:known-answers": "node scripts/verify-known-answers.mjs",
     "verify:close": "node scripts/verify-close.mjs",
     "test:stress": "vitest run --config vitest.stress.config.ts"
   },

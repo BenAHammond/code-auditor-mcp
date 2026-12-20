@@ -221,6 +221,25 @@ describe('verify:dist-fresh — liveness', () => {
   });
 });
 
+/**
+ * Run `check` with one generated file made stale on purpose (in the overlay
+ * filesystem), restoring the file afterwards.
+ *
+ * @param file The generated file to corrupt.
+ * @param from The text to replace once.
+ * @param to Its stale replacement.
+ * @param check The assertions to run against the stale file.
+ */
+function withStaleFile(file: string, from: string, to: string, check: () => void): void {
+  const before = readFileSync(file, 'utf8');
+  writeFileSync(file, before.replace(from, to));
+  try {
+    check();
+  } finally {
+    writeFileSync(file, before);
+  }
+}
+
 describe('verify:hook-log-path — liveness', () => {
   // A hand-edited generated hook-log path file must fail the gate, never pass by
   // accident — the same antidote the dist-fresh test applies to `dist/cli.js`.
@@ -232,17 +251,13 @@ describe('verify:hook-log-path — liveness', () => {
   });
 
   it('exits 1 when a generated file drifts from its single source', () => {
-    const before = readFileSync(HOOK_LOG_PATH_MJS, 'utf8');
     // Corrupt one character: flip the leading `h` of the file name to `x`.
-    writeFileSync(HOOK_LOG_PATH_MJS, before.replace("HOOK_LOG_FILE = '", "HOOK_LOG_FILE = 'x"));
-    try {
+    withStaleFile(HOOK_LOG_PATH_MJS, "HOOK_LOG_FILE = '", "HOOK_LOG_FILE = 'x", () => {
       const res = verifyHookLogPath(APP_ROOT);
       expect(res.ok).toBe(false);
       expect(res.message).toContain('stale generated file');
       expect(res.message).toContain('plugin/scripts/hook-log-path.mjs');
-    } finally {
-      writeFileSync(HOOK_LOG_PATH_MJS, before);
-    }
+    });
   });
 });
 
@@ -256,17 +271,13 @@ describe('verify:version-fresh — liveness', () => {
   });
 
   it('exits 1 when the version stamp drifts from its single source', () => {
-    const before = readFileSync(VERSION_GEN, 'utf8');
     // Corrupt one character: bump the stamped version to one package.json does
     // not carry, so the regenerated file cannot match.
-    writeFileSync(VERSION_GEN, before.replace("VERSION = '", "VERSION = '9"));
-    try {
+    withStaleFile(VERSION_GEN, "VERSION = '", "VERSION = '9", () => {
       const res = verifyVersionFresh(APP_ROOT);
       expect(res.ok).toBe(false);
       expect(res.messages.join('\n')).toContain('stale generated file');
-    } finally {
-      writeFileSync(VERSION_GEN, before);
-    }
+    });
   });
 });
 
@@ -377,22 +388,23 @@ describe('verify:extraction-completeness — liveness', () => {
 });
 
 describe('verify:recall-cases — liveness', () => {
+  const SITE = 'corpus path:1';
   // Per pinned site: the producer must emit a fact, and the verdict must match
   // the recorded disposition. Either arm failing is a drift line.
   it('flags a pinned site that emits no fact', () => {
-    const drift = checkRecallCases({ sites: [{ id: 'corpus path:1', emitted: false, verdictMatches: true }] });
+    const drift = checkRecallCases({ sites: [{ id: SITE, emitted: false, verdictMatches: true }] });
     expect(drift).toHaveLength(1);
     expect(drift[0]).toContain('no fact');
   });
 
   it('flags a pinned site whose verdict does not match its disposition', () => {
-    const drift = checkRecallCases({ sites: [{ id: 'corpus path:1', emitted: true, verdictMatches: false }] });
+    const drift = checkRecallCases({ sites: [{ id: SITE, emitted: true, verdictMatches: false }] });
     expect(drift).toHaveLength(1);
     expect(drift[0]).toContain('does not match');
   });
 
   it('is empty when every site emits and matches disposition', () => {
-    expect(checkRecallCases({ sites: [{ id: 'corpus path:1', emitted: true, verdictMatches: true }] })).toEqual([]);
+    expect(checkRecallCases({ sites: [{ id: SITE, emitted: true, verdictMatches: true }] })).toEqual([]);
   });
 });
 
@@ -408,7 +420,7 @@ describe('verify:close — run-all (no gate skips another)', () => {
   // runs and every result is reported, under any condition.
 
   it('lists every gate exactly once — none can be dropped by an earlier failure', () => {
-    expect(GATES).toHaveLength(17);
+    expect(GATES).toHaveLength(18);
     expect(new Set(GATES).size).toBe(GATES.length);
   });
 
@@ -422,6 +434,7 @@ describe('verify:close — run-all (no gate skips another)', () => {
       'verify:dist',
       'verify:self',
       'verify:daemon-smoke',
+      'verify:known-answers',
     ]) {
       expect(GATES.indexOf(name)).toBeGreaterThan(distFresh);
     }
@@ -473,8 +486,8 @@ describe('verify:close — a stale dist fails the chain', () => {
 describe('verify:close — a subset run never reads as a full pass', () => {
   // `VERIFY_CLOSE_GATES` is a test seam, but it must never let a subset run print
   // the release banner. "verify:close PASSED — every gate ran and passed" is
-  // reserved for the full 17: a reader or a script seeing that banner must be
-  // able to trust it means seventeen. A subset run instead names the gates it ran,
+  // reserved for the full list: a reader or a script seeing that banner must be
+  // able to trust it means every gate. A subset run instead names the gates it ran,
   // states the number omitted, and ends with a clearly-different subset line.
   // This proves the *pass* path — a single always-green gate (verify:disk-space's
   // real decision at a zero threshold) — must not produce the banner.
@@ -485,12 +498,12 @@ describe('verify:close — a subset run never reads as a full pass', () => {
     });
     expect(res.status).toBe(0);
     expect(res.stdout).toContain('SUBSET');
-    expect(res.stdout).toContain('1 of 17');
-    expect(res.stdout).toContain('16 omitted');
+    expect(res.stdout).toContain(`1 of ${GATES.length}`);
+    expect(res.stdout).toContain(`${GATES.length - 1} omitted`);
     expect(res.stdout).not.toContain('every gate ran and passed');
   });
 
-  it('the full run prints the release banner only when all 17 gates pass', async () => {
+  it('the full run prints the release banner only when every gate passes', async () => {
     const ran: string[] = [];
     const res = await verifyClose({}, (name) => (ran.push(name), 0));
     expect(ran).toEqual(GATES);
