@@ -40,7 +40,7 @@ describe('hardcoded-secret — credential formats are secrets anywhere', () => {
   it('flags a JWT and a PEM private key', async () => {
     const jwt = ['eyJhbGciOiJIUzI1NiJ9', 'eyJzdWIiOiIxMjM0NTY3ODkwIn0', 'dozjgNryP4J3jVmNHl0w5N_XgL0n3I9PlFUP0THsR8U'].join('.');
     expect(await findings(`const x = '${jwt}';`)).toHaveLength(1);
-    const pem = ['-----BEGIN RSA PRIVATE', 'KEY-----\nMIIEow\n-----END RSA PRIVATE', 'KEY-----'].join(' ');
+    const pem = ['-----BEGIN RSA PRIVATE', `KEY-----\n${['MIIEow', 'IBAAKCAQEA'].join('')}\n-----END RSA PRIVATE`, 'KEY-----'].join(' ');
     expect(await findings(`const k = \`${pem}\`;`)).toHaveLength(1);
   });
 });

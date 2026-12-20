@@ -81,4 +81,14 @@ describe('env files: hardcoded-secret', () => {
     expect(await secrets('.env', 'DB_PASSWORD=app-secret-2024\n')).toHaveLength(1);
     expect(await secrets('.env', 'DB_PASSWORD=hsdeY7kQ2mXp5vLt9nPaQ\n')).toHaveLength(1);
   });
+
+  it('reads fill-in words that carry digits (neo4j, base64) as placeholders', async () => {
+    expect(await secrets('.env.example', 'GRAPH_PASSWORD=your-neo4j-password\nJWT_SECRET_KEY=CHANGE_ME_USE_OPENSSL_RAND_BASE64_32\n')).toEqual([]);
+  });
+
+  it('reads a private-key header around no key material as a template, and a real block as a key', async () => {
+    expect(await secrets('.env.example', 'SIGNING_PRIVATE_KEY="-----BEGIN PRIVATE KEY-----\\n...\\n-----END PRIVATE KEY-----"\n')).toEqual([]);
+    const body = ['MIIEvQ', 'IBADANBgkq'].join('');
+    expect(await secrets('.env', `SIGNING_PRIVATE_KEY="-----BEGIN PRIVATE KEY-----\\n${body}\\n-----END PRIVATE KEY-----"\n`)).toHaveLength(1);
+  });
 });

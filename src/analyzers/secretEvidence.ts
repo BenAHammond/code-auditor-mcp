@@ -40,7 +40,9 @@ const CREDENTIAL_FORMATS: ReadonlyArray<readonly [format: string, pattern: RegEx
   ['Twilio API key', /^SK[0-9a-f]{32}$/],
   ['JSON Web Token', /^eyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}$/],
   ['bearer credential', /^Bearer\s+[A-Za-z0-9._~+/-]{16,}=*$/],
-  ['private key', /-----BEGIN (?:[A-Z]+ )?PRIVATE KEY-----/],
+  // The header alone is a template (`-----BEGIN PRIVATE KEY-----\n...\n-----END…`):
+  // a key carries base64 material after it, raw newlines or `\n` escapes between.
+  ['private key', /-----BEGIN (?:[A-Z]+ )?PRIVATE KEY-----(?:\s|\\n)*[A-Za-z0-9+/=]{16}/],
 ];
 
 /**
@@ -146,13 +148,14 @@ const NON_CREDENTIAL_FORMATS: readonly RegExp[] = [
 const FILL_IN_WORDS = new Set(['your', 'here', 'replace', 'changeme', 'change', 'insert', 'enter', 'example', 'sample', 'placeholder', 'dummy', 'fake', 'todo', 'xxx']);
 
 /** A fill-in instruction rather than a value: two or more separated plain
- *  words (numbers of at most three digits allowed, as in `min-32-chars`), one
- *  of them a fill-in word. A generated secret never reads as words, and a
- *  longer number (`app-secret-2024`) keeps a hand-picked password reported. */
+ *  words (a word may carry up to three digits, as in `neo4j` or `base64`, and
+ *  a number of at most three digits stands alone, as in `min-32-chars`), one of
+ *  them a fill-in word. A generated secret never reads as words, and a longer
+ *  number (`app-secret-2024`) keeps a hand-picked password reported. */
 function isFillInInstruction(value: string): boolean {
   const words = value.toLowerCase().split(/[-_.]+/).filter(Boolean);
   return words.length >= 2
-    && words.every((w) => /^[a-z]+$/.test(w) || /^\d{1,3}$/.test(w))
+    && words.every((w) => (/^[a-z][a-z\d]*$/.test(w) && (w.match(/\d/g) ?? []).length <= 3) || /^\d{1,3}$/.test(w))
     && words.some((w) => FILL_IN_WORDS.has(w));
 }
 
