@@ -424,6 +424,26 @@ interface ValueFreeScope {
   readonly symbolicParams?: GoSyntaxNode;
 }
 
+/** Go's numeric and bool basic types: a value of one prints only digits, a
+ *  sign, a point, an exponent or true/false, whatever the caller passed. */
+const SCALAR_TYPES = new Set([
+  'int', 'int8', 'int16', 'int32', 'int64', 'uint', 'uint8', 'uint16', 'uint32', 'uint64', 'uintptr',
+  'float32', 'float64', 'byte', 'rune', 'bool',
+]);
+
+/** `fmt` calls that print their arguments' default formats and nothing else. */
+const DEFAULT_FORMAT_CALLS = new Set(['fmt.Sprint', 'fmt.Sprintln']);
+
+/**
+ * Is this identifier a parameter or local declared with a numeric or bool
+ * basic type (`func placeholder(n int)`, `var i int64`)? Such a value cannot
+ * carry SQL text. Pointers are not counted.
+ */
+function scalarTyped(id: GoSyntaxNode): boolean {
+  const declared = declaredTypeOf(id);
+  return declared !== null && !declared.pointer && SCALAR_TYPES.has(declared.name);
+}
+
 /** Builtins whose result holds no caller-chosen text: `make` allocates zero
  *  values (its arguments are a type and sizes). */
 const ZERO_VALUE_CALLS = new Set(['make', 'new']);
@@ -437,6 +457,7 @@ function valueFree(node: GoSyntaxNode, scope: ValueFreeScope): boolean {
   if (n.type === 'composite_literal' || n.type === 'literal_value') return literalValueFree(n, recur);
 
   if (n.type === 'identifier') {
+    if (scalarTyped(n)) return true;
     const fn = enclosingFunction(n);
     const key = `${n.text}@${fn?.startIndex ?? -1}`;
     if (seenBefore(seen, key)) return true; // a self-reference (x = append(x, …)) adds nothing new
@@ -474,7 +495,7 @@ function valueFree(node: GoSyntaxNode, scope: ValueFreeScope): boolean {
       if (paired) return paired.values.every((v, i) => paired.scalar[i] || recur(v));
       return args.slice(1).every(recur);
     }
-    if (callee === 'strings.Join' || callee === 'append') {
+    if (callee === 'strings.Join' || callee === 'append' || DEFAULT_FORMAT_CALLS.has(callee)) {
       return args.every((a) => recur(a.type === 'variadic_argument' ? a.namedChildren[0] : a));
     }
     return resultValueFree(n, 0, scope);

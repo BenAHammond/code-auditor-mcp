@@ -251,6 +251,7 @@ Batched on `feat/language-parity`; the version is chosen when the batch is relea
 
 ### Fixed
 
+- **Go SQL checks no longer report numbered placeholders as injectable.** A parameter or local declared with a numeric or bool type (`func placeholder(n int)`) can print only digits or true/false, and `fmt.Sprint`/`fmt.Sprintln` of such values print nothing else, so `"WHERE id = " + placeholder(1)` with `placeholder` returning `"$" + fmt.Sprint(n)` is value-free. memos head: sql-injection-risk 57 → 22 and dynamic-sql-construction −25, every removed site a WHERE or IN list of `$n` placeholders (read by hand); the site splicing filter-engine SQL (`memo_relation.go:131`) is still reported. openstatus, owncast and the evaluation repo are unchanged.
 - **`unescaped-html-interpolation` no longer reports a number or boolean member.** `${item.count}`
   was reported though the same file declares `count: number` on item's type (usememos/memos
   UsageHeatMap.tsx). A member is skipped when its object is a parameter annotated with a type the
