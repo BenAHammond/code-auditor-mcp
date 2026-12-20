@@ -131,12 +131,19 @@ export function settledBySiblingConstants(
       return files.length > 0 && files.every((f) => checked.has(`${f}.${nested[3]}`))
         && deps.filter((d) => !d.startsWith('@')).every(settled);
     }
-    const anyField = /^\?\.([^.]+)=$/.exec(name);
+    const anyField = /^\?([^.]*)\.([^.]+)=$/.exec(name);
     if (anyField) {
-      // Every write of a field of this name, under any owner, in the package.
-      const suffix = `.${anyField[1]}=`;
+      // Every write of a field of this name, under any owner, in the package
+      // (`?.f=`). With the reading value's element type known (`?{}.f=` for an
+      // anonymous struct, `?T.f=`), a write owned by another named type cannot
+      // reach it, so only that type's writes and those of unknown owner count.
+      const [, element, fieldName] = anyField;
+      const suffix = `.${fieldName}=`;
+      const counts = (key: string): boolean => element === ''
+        || key === `*${suffix}` || (element !== '{}' && key === `${element}${suffix}`);
       return [...surface.results].every(([key, verdicts]) =>
-        !key.endsWith(suffix) || key === name || (verdicts[0] !== null && (verdicts[0] ?? []).every(settled)));
+        !key.endsWith(suffix) || key === name || !counts(key)
+        || (verdicts[0] !== null && (verdicts[0] ?? []).every(settled)));
     }
     const field = /^(.+)\.([^.]+)=$/.exec(name);
     if (field) {

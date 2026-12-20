@@ -15,7 +15,7 @@ import { matchesNodePattern } from '../nodePattern.js';
 import { goRepeatingLoops } from './goLoopRepeats.js';
 import { goconstCountsLiteral } from './goconstPositions.js';
 import { baseTypeName } from '../typeName.js';
-import { goConcatOperands, goFormatCall, goNameValues, goSqlArgument, goSqlPackageNames, goStatementSqlText, isGoSafeSqlExpression, isGoStringConcatenation, isGoStringLiteral, type GoSyntaxNode } from './goSqlSafety.js';
+import { goConcatOperands, goFormatCall, goNameValues, goSqlArgumentValues, goSqlPackageNames, goStatementSqlText, isGoSafeSqlExpression, isGoStringConcatenation, isGoStringLiteral, type GoSyntaxNode } from './goSqlSafety.js';
 import { DEFAULT_SQL_DIALECT, isSqlEvidence } from '../sql/sqlAst.js';
 import type { Node as TreeSitterNode } from 'web-tree-sitter';
 import { parseWithRecovery } from '../tree-sitter/parser.js';
@@ -764,6 +764,34 @@ function goRangesOverLiteral(right: TreeSitterNode | null): boolean {
 }
 
 /**
+ * The syntax-tree node a Go reader's node stands for, found again in its own
+ * tree by position and type: the readers' {@link GoSyntaxNode} view is a
+ * subset, and the analyzers need the full node.
+ */
+function treeNodeOf(root: TreeSitterNode, n: GoSyntaxNode): TreeSitterNode | null {
+  const end = n.startIndex + n.text.length;
+  for (let t: TreeSitterNode | null = root.descendantForIndex(n.startIndex, end); t; t = t.parent) {
+    if (t.startIndex < n.startIndex || t.endIndex > end) return null;
+    if (t.type === n.type && t.startIndex === n.startIndex && t.endIndex === end) return t;
+  }
+  return null;
+}
+
+/**
+ * A database call's SQL argument as analyzer nodes: the argument, or every
+ * value assigned to the variable it names (see {@link goSqlArgumentValues}),
+ * with that variable's name.
+ */
+function sqlValueNodes(call: TreeSitterNode): { nodes: ASTNode[]; name: string | null } {
+  const { values, name } = goSqlArgumentValues(call);
+  const nodes = values
+    .map((v) => treeNodeOf(call.tree.rootNode, v))
+    .filter((t): t is TreeSitterNode => t !== null)
+    .map((t) => toASTNode(t, undefined, 'go'));
+  return { nodes, name };
+}
+
+/**
  * Tree sitter go adapter.
  */
 export class TreeSitterGoAdapter extends GoOptionalCapabilities implements LanguageAdapter {
@@ -794,11 +822,9 @@ export class TreeSitterGoAdapter extends GoOptionalCapabilities implements Langu
       }
 
       // A database call: only its SQL argument can inject. The arguments
-      // after it are bound values the driver never splices into the SQL.
-      const sqlArg = goSqlArgument(raw as unknown as GoSyntaxNode);
-      if (sqlArg) return this.isDynamicStringConstruction(toASTNode(sqlArg as unknown as TreeSitterNode, undefined, 'go'));
-
-      return false;
+      // after it are bound values the driver never splices into the SQL. A
+      // variable argument stands for every value assigned to it.
+      return sqlValueNodes(raw).nodes.some((v) => this.isDynamicStringConstruction(v));
     }
 
     if (type === 'binary_expression') {
@@ -827,8 +853,12 @@ export class TreeSitterGoAdapter extends GoOptionalCapabilities implements Langu
       const funcText = raw.childForFieldName?.('function')?.text ?? '';
       const isKnownFormatter = /^(fmt\.|strings\.)(Sprintf|Fprintf|Errorf|Appendf|Sprint|Sprintln|Append|Appendln|Join|Scanf|Fprint|Fprintln|Sscanf)$/u.test(funcText);
       if (!isKnownFormatter) {
-        const sqlArg = goSqlArgument(raw as unknown as GoSyntaxNode);
-        return sqlArg ? this.getDynamicParts(toASTNode(sqlArg as unknown as TreeSitterNode, undefined, 'go'), sourceCode) : [];
+        // A variable argument: the parts of every value assigned to it, less
+        // the variable itself (`q = q + " AND b = ?"` extends what q held).
+        const { nodes, name } = sqlValueNodes(raw);
+        return nodes
+          .flatMap((v) => this.getDynamicParts(v, sourceCode))
+          .filter((part) => name === null || part.text.trim() !== name);
       }
       return this.extractCallDynamicParts(raw, sourceCode);
     }

@@ -19,7 +19,7 @@
 
 import type { ASTNode, LanguageAdapter } from '../languages/types.js';
 import type { GoResolutionEnv } from '../languages/go/goResolution.js';
-import { goBuiltSqlTemplate, goBuiltSqlText, goSqlArgument, type GoSyntaxNode, goNameValues } from '../languages/go/goSqlSafety.js';
+import { goBuiltSqlTemplate, goBuiltSqlText, goSqlArgument, goSqlArgumentValues, type GoSyntaxNode, goNameValues } from '../languages/go/goSqlSafety.js';
 import { getRawNode } from '../languages/tree-sitter/rawNode.js';
 import { SQL_TAG_NAMES } from './universal/schema/config.js';
 
@@ -404,6 +404,22 @@ export function goHeldSqlSpan(node: ASTNode, adapter: LanguageAdapter): readonly
 export function nodeEnclosesSpan(node: ASTNode, span: readonly [number, number]): boolean {
   const raw = getRawNode(node) as unknown as GoSyntaxNode;
   return raw.startIndex <= span[0] && span[1] <= raw.startIndex + raw.text.length;
+}
+
+/** Every SQL text a Go database call may send through a variable it names
+ *  (`q := "SELECT … ?"` then `q = q + " AND b = '" + b + "'"`), joined: the
+ *  evidence that the call carries SQL when the variable holds more than one
+ *  value, so {@link extractGoStaticSql} reads no single statement. Null for a
+ *  call that does not pass a variable, or a non-Go node.
+ *
+ * @param node - the Go call node
+ * @param adapter - the language adapter
+ * @returns the joined texts of the variable's values, or null
+ */
+export function extractGoSentSqlText(node: ASTNode, adapter: LanguageAdapter): string | null {
+  if (adapter.name !== 'go' || adapter.getNodeType(node) !== 'call_expression') return null;
+  const { values, name } = goSqlArgumentValues(getRawNode(node));
+  return name !== null && values.length > 0 ? values.map((v) => v.text).join(' ') : null;
 }
 
 /** The static SQL argument of a Go call, resolving a sqlc-generated package-level

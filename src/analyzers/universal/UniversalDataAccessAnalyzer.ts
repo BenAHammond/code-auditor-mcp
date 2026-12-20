@@ -18,7 +18,7 @@ import {
   type ProvenanceEvidence,
   type DetectionMode,
 } from '../provenance.js';
-import { extractStaticSql, extractGoSqlTemplate, extractGoStaticSql, goHeldSqlSpan, nodeEnclosesSpan, isTemplateLiteral, isTaggedTemplateSqlCall, stripSqlQuotes } from '../sqlLiteral.js';
+import { extractStaticSql, extractGoSqlTemplate, extractGoSentSqlText, extractGoStaticSql, goHeldSqlSpan, nodeEnclosesSpan, isTemplateLiteral, isTaggedTemplateSqlCall, stripSqlQuotes } from '../sqlLiteral.js';
 import { isOrmMethod, handleTypesForPackage } from '../tsEcosystem.js';
 import { identifyHandle, type HandleVerdict } from '../handleIdentification.js';
 import {
@@ -976,7 +976,7 @@ function buildDatabaseCall(
   const hasOrgFilter = hasOrganizationFilter(nodeText, config);
 
   const security = withRuleTiming('sql-injection-risk', () =>
-    checkQuerySecurity(node, nodeText, ast, scan));
+    checkQuerySecurity(node, nodeText, ast, scan, sqlArg ?? extractGoSentSqlText(node, adapter)));
 
   // Spec 70 R4 — a sql-injection finding asserts the receiver is actually a DB
   // handle. `unproven` (resolution reached a declaration whose origin it cannot
@@ -2167,6 +2167,10 @@ function checkQuerySecurity(
   text: string,
   ast: AST,
   scan: DataAccessScanContext,
+  /** The SQL the call sends, when read from a variable it names (Go:
+   *  `query := fmt.Sprintf(…)` then `db.Query(query)`): the call's own text
+   *  then carries no SQL keyword. */
+  sentSql: string | null = null,
 ): QuerySecurity {
   const { adapter, sourceCode, config, vendor } = scan;
 
@@ -2195,7 +2199,7 @@ function checkQuerySecurity(
     return { parameterized: false, injectionRisk: false, escaped: false };
   }
   // Only a dynamically-constructed string carrying SQL keywords can inject.
-  if (!adapter.isDynamicStringConstruction(node) || !containsSQLKeywords(text)) {
+  if (!adapter.isDynamicStringConstruction(node) || !(containsSQLKeywords(text) || (sentSql !== null && containsSQLKeywords(sentSql)))) {
     return { parameterized: false, injectionRisk: false, escaped: false };
   }
 
@@ -3805,7 +3809,7 @@ function buildDataAccessCallCandidate(
 
   const handle = handleCallSiteIdentity(node, scan);
   const site = siteDialectIdentity(node, scan);
-  const security = checkQuerySecurity(node, nodeText, ast, scan);
+  const security = checkQuerySecurity(node, nodeText, ast, scan, sqlArg ?? extractGoSentSqlText(node, adapter));
 
   return {
     file: ast.filePath,

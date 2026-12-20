@@ -76,6 +76,24 @@ export function goSqlArgument(call: GoSyntaxNode): GoSyntaxNode | null {
   return args[skipContext ? 1 : 0] ?? null;
 }
 
+/**
+ * The expressions a database call's SQL argument stands for: the argument
+ * itself, or, when it is a variable (`query := fmt.Sprintf(…)` then
+ * `db.Query(query)`), every value assigned to it in its function or file
+ * (see {@link goNameValues}). Empty when the variable's value cannot be seen
+ * (a parameter, a multi-value call result): that SQL is not judged here.
+ *
+ * @param call The `call_expression` of the database method.
+ * @returns The SQL expressions, and the variable's name when one was followed.
+ */
+export function goSqlArgumentValues(call: GoSyntaxNode): { values: GoSyntaxNode[]; name: string | null } {
+  const arg = goSqlArgument(call);
+  if (!arg) return { values: [], name: null };
+  const n = unparen(arg);
+  if (n.type !== 'identifier') return { values: [arg], name: null };
+  return { values: goNameValues(n) ?? [], name: n.text };
+}
+
 /** Verb letters that print only a number or a boolean: never SQL text. */
 const SCALAR_VERB_LETTERS = new Set(['d', 'b', 'o', 'O', 'x', 'X', 'e', 'E', 'f', 'F', 'g', 'G', 't']);
 
@@ -623,9 +641,10 @@ function selectorValueFree(n: GoSyntaxNode, scope: ValueFreeScope, pending: Set<
   // field. When both hold here, the package decides which settles.
   const routes: string[][] = [];
   if (operand?.type === 'identifier') {
-    const tried = new Set<string>([goAnyFieldToken(field)]);
+    const element = rangeElementType(operand);
+    const tried = new Set<string>([goAnyFieldToken(field, element)]);
     const inner: ValueFreeScope = { ...scope, seen: new Set(scope.seen), pending: tried };
-    if (valueFree(operand, inner) && anyFieldWritesValueFree(sourceFile(n), field, inner)) routes.push([...tried]);
+    if (valueFree(operand, inner) && anyFieldWritesValueFree(sourceFile(n), field, inner, element)) routes.push([...tried]);
   }
   const owner = ownerTypeOf(operand);
   if (owner) {
@@ -644,18 +663,48 @@ export function goEitherToken(routes: readonly (readonly string[])[]): string {
   return `either:${JSON.stringify(routes.map((r) => [...r].sort()))}`;
 }
 
-/** The token for every write of a field name under any owner: `?.name=`. */
-export function goAnyFieldToken(field: string): string {
-  return `?.${field}=`;
+/** The token for every write of a field name under any owner: `?.name=`.
+ *  With the reading value's element type known, only that type's writes and
+ *  those of unknown owner count: `?{}.name=` (an anonymous struct), `?T.name=`. */
+export function goAnyFieldToken(field: string, element: { name: string | null } | null = null): string {
+  return `?${element ? element.name ?? '{}' : ''}.${field}=`;
 }
 
-/** Are all of a file's writes of `field`, under any owner, value-free? */
-function anyFieldWritesValueFree(file: GoSyntaxNode, field: string, scope: ValueFreeScope): boolean {
-  const key = `${goAnyFieldToken(field)}@${file.startIndex}`;
+/**
+ * The element type of the literal list a range variable iterates
+ * (`for _, f := range []struct{…}{…}` → an anonymous struct; `range []T{…}`
+ * → `T`): `{ name: null }` for an anonymous struct, `{ name: 'T' }` for a named
+ * type, null when the variable is not a range over a literal list.
+ */
+function rangeElementType(id: GoSyntaxNode): { name: string | null } | null {
+  for (let p = id.parent; p; p = p.parent) {
+    if (FUNCTION_TYPES.has(p.type)) return null;
+    if (p.type !== 'for_statement') continue;
+    const clause = p.namedChildren.find((c) => c.type === 'range_clause');
+    if (!clause?.childForFieldName('left')?.namedChildren.some((c) => c.text === id.text)) continue;
+    const list = unparen(clause.childForFieldName('right') ?? clause);
+    if (list.type !== 'composite_literal') return null;
+    const listType = list.childForFieldName('type');
+    if (listType?.type !== 'slice_type' && listType?.type !== 'array_type') return null;
+    const element = listType.childForFieldName('element');
+    if (element?.type === 'struct_type') return { name: null };
+    const name = namedType(element);
+    return name ? { name } : null;
+  }
+  return null;
+}
+
+/** Are all of a file's writes of `field`, under any owner, value-free? With
+ *  the reading value's element type known, a write owned by another named
+ *  type cannot reach it (Go's types are nominal), so only that type's writes
+ *  and those of unknown owner (`*`) count. */
+function anyFieldWritesValueFree(file: GoSyntaxNode, field: string, scope: ValueFreeScope, element: { name: string | null } | null = null): boolean {
+  const key = `${goAnyFieldToken(field, element)}@${file.startIndex}`;
   if (seenBefore(scope.seen, key)) return true;
   scope.seen.add(key);
   for (const [token, writes] of fieldWrites(file)) {
     if (!token.endsWith(`.${field}=`)) continue;
+    if (element && token !== goFieldToken('*', field) && token !== goFieldToken(element.name ?? '*', field)) continue;
     if (!writes.every((w) => w.type !== 'selector_expression' && valueFree(w, scope))) return false;
   }
   return true;
@@ -694,6 +743,20 @@ function ownerTypeOf(operand: GoSyntaxNode | null): string | null {
     p.type === 'parameter_declaration' && p.namedChildren.some((c) => c.type === 'identifier' && c.text === operand.text));
   if (!fn || !decl || scopeIndex(fn, false).get(operand.text)?.declared) return null;
   return namedType(decl.childForFieldName('type'));
+}
+
+/**
+ * The type a field write `x.f` belongs to: the method receiver's or
+ * parameter's type ({@link ownerTypeOf}), else a local variable's declared
+ * named type (`var p payload`, `p := payload{…}`), else unknown (`*`, a write
+ * every type's `f` must assume). Without the local case, `rows.Scan(&p.purpose)`
+ * would make every `.purpose` in the file unprovable.
+ *
+ * @param operand The selector's operand.
+ * @returns The owning type's name, or `*`.
+ */
+function writeOwner(operand: GoSyntaxNode | null): string {
+  return ownerTypeOf(operand) ?? (operand?.type === 'identifier' ? declaredTypeOf(operand)?.name : undefined) ?? '*';
 }
 
 /** The token for writes of a type's values this reader cannot see (a
@@ -790,7 +853,7 @@ function fieldWrites(file: GoSyntaxNode): Map<string, GoSyntaxNode[]> {
         const u = unparen(a);
         const target = u.type === 'unary_expression' && u.childForFieldName('operator')?.text === '&' ? unparen(u.childForFieldName('operand') ?? u) : null;
         const field = target?.type === 'selector_expression' ? target.childForFieldName('field')?.text : undefined;
-        if (field) add(goFieldToken(ownerTypeOf(target!.childForFieldName('operand')) ?? '*', field), a);
+        if (field && target) add(goFieldToken(writeOwner(target.childForFieldName('operand')), field), a);
       }
     }
     if (n.type === 'composite_literal') {
@@ -811,7 +874,7 @@ function fieldWrites(file: GoSyntaxNode): Map<string, GoSyntaxNode[]> {
         if (t.type !== 'selector_expression') continue;
         const field = t.childForFieldName('field')?.text;
         if (!field) continue;
-        const owner = ownerTypeOf(t.childForFieldName('operand')) ?? '*';
+        const owner = writeOwner(t.childForFieldName('operand'));
         // `a.x, a.y = f()` holds call results this reader does not pair: unknown.
         add(goFieldToken(owner, field), right.length === left.length ? right[i] : target);
       }
