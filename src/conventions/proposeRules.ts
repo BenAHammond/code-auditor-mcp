@@ -13,6 +13,7 @@
  */
 import path from 'node:path';
 import { EXPORT_KINDS, type ExportKind } from '../invariants/types.js';
+import { DEFAULT_BOUNDARY_THRESHOLDS } from './boundaryMiner.js';
 import { DEFAULT_CONVENTIONS_CONFIG } from '../analyzers/universal/UniversalConventionsAnalyzer.js';
 
 /** A mined convention row, as stored in the `conventions` table. */
@@ -25,6 +26,10 @@ export interface ConventionRow {
   confidence?: number | null;
   /** The export kind the convention was mined over (Spec 22 R5.1); null on rows from before kinds. */
   export_kind?: string | null;
+  /** module-boundary: the directory that does not import `consequent`. */
+  antecedent?: string | null;
+  /** module-boundary: the directory `antecedent` does not import. */
+  consequent?: string | null;
 }
 
 /** A naming invariant rule in the shape the engine and schema accept. */
@@ -39,9 +44,28 @@ export interface ProposedNamingRule {
   exportKinds?: ExportKind[];
 }
 
+/** A module-boundary invariant rule in the shape the engine and schema accept. */
+export interface ProposedBoundaryRule {
+  id: string;
+  kind: 'module-boundary';
+  severity: 'high';
+  message: string;
+  from: string;
+  to: string;
+}
+
+/** Any rule `proposeRules` emits. */
+export type ProposedRule = ProposedNamingRule | ProposedBoundaryRule;
+
+/** The directory a proposed rule covers, project-relative (`.` for the root). */
+export function ruleDirectory(rule: ProposedRule): string {
+  const glob = rule.kind === 'naming' ? rule.path : rule.from;
+  return glob.replace(/\/\*\*?$/, '').replace(/^\*\*?$/, '.');
+}
+
 /** What `proposeRules` returns: the rules, and why other conventions were left out. */
 export interface ProposalResult {
-  rules: ProposedNamingRule[];
+  rules: ProposedRule[];
   /** Conventions mined but not proposed, by reason. */
   skipped: { notMappable: number; notUniversal: number; outsideProject: number };
   /** Each rule's support (the cases it rests on), by rule id: kept off the rule, which the schema closes. */
@@ -85,6 +109,25 @@ function ruleId(relDir: string, taken: Set<string>, kind?: ExportKind): string {
   return id;
 }
 
+/** Least importing files a mined boundary rests on (the miner's own threshold). */
+const BOUNDARY_MIN_IMPORTERS = DEFAULT_BOUNDARY_THRESHOLDS.minImporters;
+
+/**
+ * A stable, unique id for a boundary between two project-relative directories.
+ * @param guarded - The directory that must not import.
+ * @param forbidden - The directory it must not import.
+ * @param taken - Ids already used; the new id is added.
+ * @returns The id.
+ */
+function boundaryId(guarded: string, forbidden: string, taken: Set<string>): string {
+  const slug = (d: string): string => d.replace(/[^A-Za-z0-9]+/g, '-').replace(/^-+|-+$/g, '').toLowerCase() || 'root';
+  const base = `boundary-${slug(guarded)}-not-${slug(forbidden)}`;
+  let id = base;
+  for (let n = 2; taken.has(id); n++) id = `${base}-${n}`;
+  taken.add(id);
+  return id;
+}
+
 /**
  * Propose engine-runnable invariant rules from mined conventions.
  * @param rows - Rows of the `conventions` table.
@@ -93,11 +136,36 @@ function ruleId(relDir: string, taken: Set<string>, kind?: ExportKind): string {
  * @returns The proposed rules and the counts of conventions left out.
  */
 export function proposeRules(rows: readonly ConventionRow[], projectRoot: string, minSupport = DEFAULT_CONVENTIONS_CONFIG.minCorpus): ProposalResult {
-  const rules: ProposedNamingRule[] = [];
+  const rules: ProposedRule[] = [];
   const skipped = { notMappable: 0, notUniversal: 0, outsideProject: 0 };
   const taken = new Set<string>();
   const supportById: Record<string, number> = {};
+  /** A directory as a project-relative path, or null when it lies outside the project. */
+  const relative = (dir: string): string | null => {
+    const rel = path.isAbsolute(dir) ? path.relative(projectRoot, dir) : dir;
+    const relDir = (rel || '.').split(path.sep).join('/');
+    return relDir === '..' || relDir.startsWith('../') || path.isAbsolute(relDir) ? null : relDir;
+  };
   for (const row of rows) {
+    if (row.domain === 'module-boundary') {
+      const support = row.support ?? 0;
+      if (!row.antecedent || !row.consequent) { skipped.notMappable++; continue; }
+      if (support < BOUNDARY_MIN_IMPORTERS) { skipped.notUniversal++; continue; }
+      const guarded = relative(row.antecedent);
+      const forbidden = relative(row.consequent);
+      if (!guarded || !forbidden || guarded === '.' || forbidden === '.') { skipped.outsideProject++; continue; }
+      const id = boundaryId(guarded, forbidden, taken);
+      supportById[id] = support;
+      rules.push({
+        id,
+        kind: 'module-boundary',
+        severity: 'high',
+        message: `${guarded}/ does not import ${forbidden}/ (${support} files in ${forbidden}/ import ${guarded}/; none import the other way).`,
+        from: `${escapeGlob(guarded)}/**`,
+        to: `${escapeGlob(forbidden)}/**`,
+      });
+      continue;
+    }
     const regex = row.domain === 'naming' && row.pattern ? CASING_REGEX[row.pattern] : undefined;
     if (!regex || !row.directory) { skipped.notMappable++; continue; }
     const support = row.support ?? 0;
@@ -123,7 +191,7 @@ export function proposeRules(rows: readonly ConventionRow[], projectRoot: string
 
 /** A candidate the engine rejected, with how many existing exports it reported. */
 export interface DroppedRule {
-  rule: ProposedNamingRule;
+  rule: ProposedRule;
   findings: number;
   /** One reported location, so the person can see why. */
   example?: string;
@@ -136,9 +204,9 @@ export interface DroppedRule {
  * @returns The rules that hold, and those that would report existing code.
  */
 export function keepRulesThatHold(
-  candidates: readonly ProposedNamingRule[],
+  candidates: readonly ProposedRule[],
   findings: ReadonlyArray<{ rule?: string; file?: string; line?: number }>,
-): { held: ProposedNamingRule[]; dropped: DroppedRule[] } {
+): { held: ProposedRule[]; dropped: DroppedRule[] } {
   const byRule = new Map<string, Array<{ file?: string; line?: number }>>();
   for (const f of findings) {
     if (!f.rule) continue;
@@ -146,7 +214,7 @@ export function keepRulesThatHold(
     list.push(f);
     byRule.set(f.rule, list);
   }
-  const held: ProposedNamingRule[] = [];
+  const held: ProposedRule[] = [];
   const dropped: DroppedRule[] = [];
   for (const rule of candidates) {
     const hits = byRule.get(rule.id);

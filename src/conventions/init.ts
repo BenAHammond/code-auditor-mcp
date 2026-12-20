@@ -16,7 +16,9 @@ import { CodeIndexDB } from '../codeIndexDB.js';
 import { initParsers } from '../languages/index.js';
 import { validateRulesConfig } from '../invariants/ruleValidator.js';
 import { heldProposals } from './heldProposals.js';
-import type { ConventionRow, ProposedNamingRule } from './proposeRules.js';
+import { hasImportGraph } from './boundaryMiner.js';
+import { createAuditRunner } from '../auditRunner.js';
+import { ruleDirectory, type ConventionRow, type ProposedRule } from './proposeRules.js';
 
 /** How init talks to the person: whether a terminal is there, one yes/no at a time, and output. */
 export interface InitIO {
@@ -27,7 +29,7 @@ export interface InitIO {
 
 /** One offer: the rule as it would be written, and the cases it rests on. */
 export interface InitOffer {
-  rule: ProposedNamingRule;
+  rule: ProposedRule;
   support: number;
   /** The directory it covers, project-relative. */
   directory: string;
@@ -53,7 +55,9 @@ export interface InitOptions {
 const CONFIG_FILE = '.codeauditor.json';
 
 /**
- * The conventions table, mined first when the index holds none.
+ * The conventions table. When nothing is mined yet, or the index has no import
+ * graph (an `index sync` builds functions only), a full audit builds both and
+ * mines, so module boundaries can be offered alongside naming.
  * @param projectRoot - The project.
  * @returns Every mined convention row.
  */
@@ -62,9 +66,9 @@ async function conventionRows(projectRoot: string): Promise<ConventionRow[]> {
   await db.initialize();
   const read = () => db.rawDb.prepare('SELECT * FROM conventions ORDER BY domain, directory, confidence DESC').all() as ConventionRow[];
   let rows = read();
-  if (rows.length === 0) {
+  if (rows.length === 0 || !hasImportGraph(db.rawDb)) {
     await initParsers();
-    await db.deepSync(projectRoot);
+    await createAuditRunner({ projectRoot }).run();
     rows = read();
   }
   return rows;
@@ -79,7 +83,7 @@ async function conventionRows(projectRoot: string): Promise<ConventionRow[]> {
 export async function initOffers(projectRoot: string, limit: number): Promise<InitOffer[]> {
   const held = await heldProposals(await conventionRows(projectRoot), projectRoot);
   return held.rules
-    .map((rule) => ({ rule, support: held.support[rule.id] ?? 0, directory: rule.path.replace(/\/\*$/, '').replace(/^\*$/, '.') }))
+    .map((rule) => ({ rule, support: held.support[rule.id] ?? 0, directory: ruleDirectory(rule) }))
     .sort((a, b) => b.support - a.support || a.rule.id.localeCompare(b.rule.id))
     .slice(0, limit);
 }
@@ -90,7 +94,14 @@ export async function initOffers(projectRoot: string, limit: number): Promise<In
  * @param offer - An accepted offer.
  * @returns The rule to write.
  */
-function ruleToWrite(offer: InitOffer): ProposedNamingRule {
+function ruleToWrite(offer: InitOffer): ProposedRule {
+  if (offer.rule.kind === 'module-boundary') {
+    const base = offer.rule.message.replace(/ \(\d+ files in .*\)\.$/, '.');
+    return {
+      ...offer.rule,
+      message: `${base} Rule "${offer.rule.id}" in ${CONFIG_FILE}, written by code-audit init when no such import existed and ${offer.support} files imported the other way.`,
+    };
+  }
   const base = offer.rule.message.replace(/ \(all \d+ today do\)\.$/, '.');
   return {
     ...offer.rule,

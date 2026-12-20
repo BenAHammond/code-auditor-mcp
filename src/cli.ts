@@ -38,6 +38,7 @@ import { zeroFilesFailure } from './zeroFilesGate.js';
 import { configErrorFailure } from './configErrorGate.js';
 import { type ConventionRow } from './conventions/proposeRules.js';
 import { heldProposals } from './conventions/heldProposals.js';
+import { hasImportGraph } from './conventions/boundaryMiner.js';
 import { runInit } from './conventions/init.js';
 import { discoverProjectRoot } from './dataPaths.js';
 import { DEFAULT_CONVENTIONS_CONFIG } from './analyzers/universal/UniversalConventionsAnalyzer.js';
@@ -3474,7 +3475,13 @@ conventionsCmd
       const projectRoot = discoverProjectRoot(process.cwd());
       // The engine is the judge of whether a rule holds: the candidates run on
       // today's code and only those that report nothing are kept.
+      // Read before the hold-check, whose own audit writes the import graph.
+      const boundariesMined = hasImportGraph(db.rawDb);
       const { rules, dropped, skipped } = await heldProposals(rows, projectRoot);
+      if (!boundariesMined) {
+        // Not mined is not "none kept": say which, on stderr so --json stays parseable.
+        console.error(chalk.yellow('Module boundaries were not mined: the index has no import graph. Run `code-audit audit` to build it, then propose again.'));
+      }
 
       if (options.json) {
         process.stdout.write(JSON.stringify(rules, null, 2) + '\n');
@@ -3488,7 +3495,7 @@ conventionsCmd
         console.log(chalk.gray('\n# Copy the rule objects above into the "rules" array in .codeauditor.json'));
       }
       for (const d of dropped) {
-        console.log(chalk.gray(`Not proposed: ${d.rule.path} — ${d.rule.message.replace(/ \(all.*$/, '')} would report ${d.findings} existing export(s), e.g. ${d.example ?? '?'}`));
+        console.log(chalk.gray(`Not proposed: ${d.rule.kind === 'naming' ? d.rule.path : d.rule.from} — ${d.rule.message.replace(/ \(all.*$/, '')} would report ${d.findings} existing finding(s), e.g. ${d.example ?? '?'}`));
       }
       console.log(chalk.gray(`Not proposed: ${skipped.notUniversal} with exceptions or under ${DEFAULT_CONVENTIONS_CONFIG.minCorpus} cases, ${skipped.notMappable} with no rule kind (import-form, usage-pair, error-handling, export-shape), ${skipped.outsideProject} outside the project.`));
     } catch (error) {

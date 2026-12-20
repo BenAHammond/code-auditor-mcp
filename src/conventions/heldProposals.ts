@@ -6,11 +6,11 @@
  */
 import { createAuditRunner } from '../auditRunner.js';
 import { initParsers } from '../languages/index.js';
-import { keepRulesThatHold, proposeRules, type ConventionRow, type DroppedRule, type ProposalResult, type ProposedNamingRule } from './proposeRules.js';
+import { keepRulesThatHold, proposeRules, type ConventionRow, type DroppedRule, type ProposalResult, type ProposedRule } from './proposeRules.js';
 
 /** The held rules, the dropped ones with why, and what the miner left out. */
 export interface HeldProposals {
-  rules: ProposedNamingRule[];
+  rules: ProposedRule[];
   dropped: DroppedRule[];
   skipped: ProposalResult['skipped'];
   support: Record<string, number>;

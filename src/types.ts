@@ -1820,7 +1820,7 @@ export interface StylesAnalyzerConfig {
 /** A mined convention stored in the conventions table. */
 export interface Convention {
   id?: number;
-  domain: 'usage-pair' | 'import-form' | 'error-handling' | 'export-shape' | 'naming';
+  domain: 'usage-pair' | 'import-form' | 'error-handling' | 'export-shape' | 'naming' | 'module-boundary';
   rule_id: string;
   antecedent: string | null;
   consequent: string | null;

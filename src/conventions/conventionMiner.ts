@@ -14,6 +14,7 @@
  */
 
 import type { ExportKind } from '../invariants/types.js';
+import { mineModuleBoundariesFromDb } from './boundaryMiner.js';
 import { isMethodOfCallResult } from '../utils/dependencyExtractor.js';
 import { methodsByReceiver, receiverPairKey } from './receiverPairs.js';
 import type { DeferredRelease } from '../languages/go/goDeferredReleases.js';
@@ -1510,11 +1511,17 @@ export function computeMinerInputHash(
   const callRows = db.prepare(
     'SELECT fc.callee_name FROM function_calls fc ORDER BY fc.callee_name'
   ).all() as Array<{ callee_name: string }>;
+  // Module boundaries are mined from resolved imports: an edit that changes
+  // only imports must re-mine them.
+  const importRows = db.prepare(
+    "SELECT file_path, resolved_path FROM import_specifiers WHERE classification = 'internal-resolved' ORDER BY file_path, resolved_path"
+  ).all() as Array<{ file_path: string; resolved_path: string | null }>;
 
   return computeHash([
     MINER_VERSION,
     rows.map(r => [r.name, r.content_hash, r.body_len]),
     callRows.map(r => r.callee_name),
+    importRows.map(r => [r.file_path, r.resolved_path]),
     config,
   ]);
 }
@@ -1554,6 +1561,9 @@ export function mineConventions(
 
   // 5. Naming
   conventions.push(...mineNaming(db, config));
+
+  // 6. Module boundaries (directory A never imports B; B imports A)
+  conventions.push(...mineModuleBoundariesFromDb(db, config, projectRoot));
 
   // Cap per domain
   return capPerDomain(conventions, config.maxConventionsPerDomain);

@@ -1505,7 +1505,7 @@ export type MigrationHistory = {
  * arm holds.
  */
 export type MinedConvention = {
-  domain: 'usage-pair' | 'import-form' | 'error-handling' | 'export-shape' | 'naming';
+  domain: 'usage-pair' | 'import-form' | 'error-handling' | 'export-shape' | 'naming' | 'module-boundary';
   rule_id: string;
   antecedent: string | null;
   consequent: string | null;
