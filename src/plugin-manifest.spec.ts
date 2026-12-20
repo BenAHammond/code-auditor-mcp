@@ -15,9 +15,9 @@ import { tmpdir } from 'node:os';
 import { resolve, dirname, join, relative } from 'path';
 import { fileURLToPath } from 'url';
 import { initializeLanguages } from './languages/index.js';
-import { getSourceExtensions } from './utils/fileDiscovery.js';
+import { getSourceExtensions, isEnvFileName } from './utils/fileDiscovery.js';
 import { HOOK_LOG_DIR_TAIL, HOOK_LOG_FILE } from './hookLogPath.generated.js';
-import { createHook, semverOf, SOURCE_EXTENSIONS, PLUGIN_SENTINEL } from '../plugin/scripts/hook.mjs';
+import { createHook, semverOf, SOURCE_EXTENSIONS, PLUGIN_SENTINEL, isAuditedSourceFile } from '../plugin/scripts/hook.mjs';
 import { fakeHookDeps, exits, reportsVersion, type FakeProgram } from '../test/hermetic/hook.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -778,6 +778,14 @@ describe('Source-file extension scope (hook.mjs SOURCE_EXTENSIONS)', () => {
     initializeLanguages();
     const expected = [...getSourceExtensions()].sort();
     expect([...SOURCE_EXTENSIONS].sort()).toEqual(expected);
+  });
+
+  it('audits dotenv files by name, as the CLI discovers them (isEnvFileName)', () => {
+    for (const f of ['/p/.env', '/p/backend/.env.test', '/p/infra/prod/configmap.env', 'C:\\p\\.env.local']) {
+      expect(isAuditedSourceFile(f), f).toBe(isEnvFileName(f.split(/[\\/]/).pop() ?? ''));
+      expect(isAuditedSourceFile(f), f).toBe(true);
+    }
+    for (const f of ['/p/.envrc', '/p/environment.md', '/p/README.md']) expect(isAuditedSourceFile(f), f).toBe(false);
   });
 
   it('exits 0 (a no-op), never the loud exit-1, on a non-source file — the CLI never starts', () => {

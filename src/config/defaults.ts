@@ -3,7 +3,7 @@
  */
 
 import { AuditConfig, ChurnConfig, PathProfile } from '../types.js';
-import { ALL_EXTENSIONS } from '../utils/fileDiscovery.js';
+import { ALL_EXTENSIONS, ENV_FILE_GLOBS } from '../utils/fileDiscovery.js';
 
 /**
  * Get default configuration
@@ -29,7 +29,8 @@ export function getDefaultConfig(): AuditConfig {
     // invalid-json) and `.toml` (wrangler config) on every corpus. So the list
     // is derived from discovery's own extension set: an extension discovery
     // knows can no longer be forgotten here.
-    includePaths: ALL_EXTENSIONS.map((ext) => `**/*${ext}`),
+    // Dotenv files are named, not extended, so they get their own globs.
+    includePaths: ALL_EXTENSIONS.flatMap((ext) => (ext === '.env' ? ENV_FILE_GLOBS : [`**/*${ext}`])),
     // Directory globs agree with discovery's Spec 45 anchoring
     // (fileDiscovery.ts DEFAULT_EXCLUDED_ANY_DEPTH_DIRS): `node_modules`,
     // `.next`, `dist` and `coverage` are unambiguous toolchain output at any

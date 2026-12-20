@@ -141,6 +141,21 @@ const NON_CREDENTIAL_FORMATS: readonly RegExp[] = [
   /^[A-Za-z0-9_-]{0,12}(?:[•●∙·*]{4,}|[xX]{6,})-?[A-Za-z0-9]{0,6}$/,
 ];
 
+/** Words that ask a reader to fill the value in (`your-api-key-here`,
+ *  `replace_me`, `example-token`). */
+const FILL_IN_WORDS = new Set(['your', 'here', 'replace', 'changeme', 'change', 'insert', 'enter', 'example', 'sample', 'placeholder', 'dummy', 'fake', 'todo', 'xxx']);
+
+/** A fill-in instruction rather than a value: two or more separated plain
+ *  words (numbers of at most three digits allowed, as in `min-32-chars`), one
+ *  of them a fill-in word. A generated secret never reads as words, and a
+ *  longer number (`app-secret-2024`) keeps a hand-picked password reported. */
+function isFillInInstruction(value: string): boolean {
+  const words = value.toLowerCase().split(/[-_.]+/).filter(Boolean);
+  return words.length >= 2
+    && words.every((w) => /^[a-z]+$/.test(w) || /^\d{1,3}$/.test(w))
+    && words.some((w) => FILL_IN_WORDS.has(w));
+}
+
 /** Value evidence for a credential context: a digit or a hard symbol, no
  *  whitespace-separated words (a sentence is a message, not a key), and not a
  *  recognisable non-credential format. No length floor: `password = "abc123"`
@@ -149,7 +164,7 @@ const NON_CREDENTIAL_FORMATS: readonly RegExp[] = [
 function carriesSecretValue(value: string): boolean {
   const t = value.trim();
   if (t.length < 4 || /\s/.test(t)) return false;
-  if (NON_CREDENTIAL_FORMATS.some((f) => f.test(t))) return false;
+  if (NON_CREDENTIAL_FORMATS.some((f) => f.test(t)) || isFillInInstruction(t)) return false;
   const symbols = t.includes('/') ? STRUCTURAL_SYMBOL : HARD_SYMBOL;
   return /\d/.test(t) || symbols.test(t);
 }

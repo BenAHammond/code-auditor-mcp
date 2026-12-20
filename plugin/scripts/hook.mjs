@@ -57,8 +57,22 @@ export const PLUGIN_SENTINEL = 'scripts/hook.mjs';
  */
 export const SOURCE_EXTENSIONS = [
   '.ts', '.tsx', '.mts', '.cts', '.js', '.jsx', '.mjs', '.cjs', '.go', '.lua',
-  '.json', '.css', '.scss', '.sql', '.toml', '.prisma', '.astro', '.vue', '.svelte', '.html',
+  '.json', '.css', '.scss', '.sql', '.toml', '.prisma', '.env', '.astro', '.vue', '.svelte', '.html',
 ];
+
+/**
+ * Is this path a file the CLI audits? By extension, except dotenv files, which
+ * are named rather than extended (`.env`, `.env.test`, `prod.env`) — the same
+ * rule as the CLI's `isEnvFileName` (src/utils/fileDiscovery.ts).
+ *
+ * @param {string} file
+ * @returns {boolean}
+ */
+export function isAuditedSourceFile(file) {
+  const base = file.slice(Math.max(file.lastIndexOf('/'), file.lastIndexOf('\\')) + 1);
+  if (base === '.env' || base.startsWith('.env.') || (base.endsWith('.env') && base.length > 4)) return true;
+  return SOURCE_EXTENSIONS.some((ext) => file.endsWith(ext));
+}
 
 /**
  * The real effects.
@@ -443,7 +457,7 @@ export function createHook(overrides = {}) {
     // Out-of-repo edit no-op (Spec 35 item 9).
     if (env.CLAUDE_PROJECT_DIR && !insideProject(absoluteFile(file))) return 0;
     // Source-file extension scope (Spec 35 item 10).
-    if (!SOURCE_EXTENSIONS.some((ext) => file.endsWith(ext))) return 0;
+    if (!isAuditedSourceFile(file)) return 0;
     const cli = resolveCodeAudit();
     if (!assertCompatible(cli)) return 0;
     return runCli(cli, 'changed', file, 'code-audit');

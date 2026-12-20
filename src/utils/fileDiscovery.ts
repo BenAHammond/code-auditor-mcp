@@ -181,8 +181,38 @@ export const SQL_EXTENSIONS = ['.sql'];
 export const TOML_EXTENSIONS = ['.toml'];
 /** Prisma schema extensions, read as raw text. */
 export const PRISMA_EXTENSIONS = ['.prisma'];
-/** Every extension read as raw text with no language adapter: SQL, TOML and Prisma. */
-export const RAW_EXTENSIONS = [...SQL_EXTENSIONS, ...TOML_EXTENSIONS, ...PRISMA_EXTENSIONS];
+/** Dotenv files, read as raw text. They are named, not extended (`.env`,
+ *  `.env.test`, `prod.env`), so `sourceExtensionOf` maps those names here. */
+export const ENV_EXTENSIONS = ['.env'];
+/** Every extension read as raw text with no language adapter: SQL, TOML, Prisma and dotenv. */
+export const RAW_EXTENSIONS = [...SQL_EXTENSIONS, ...TOML_EXTENSIONS, ...PRISMA_EXTENSIONS, ...ENV_EXTENSIONS];
+
+/** Include globs for the dotenv names `isEnvFileName` accepts, which a
+ *  `**\/*<ext>` glob cannot express (`.env.test` does not end in `.env`). */
+export const ENV_FILE_GLOBS = ['**/.env', '**/.env.*', '**/*.env'];
+
+/**
+ * Is this file name a dotenv file: `.env`, `.env.<anything>`, or `<name>.env`?
+ *
+ * @param fileName A base name, not a path.
+ * @returns True for a dotenv file name.
+ */
+export function isEnvFileName(fileName: string): boolean {
+  return fileName === '.env' || fileName.startsWith('.env.') || (fileName.endsWith('.env') && fileName.length > 4);
+}
+
+/**
+ * The extension a file is discovered and dispatched by. Its `path.extname`,
+ * except that a dotenv file is `.env` whatever its suffix: `.env.test` would
+ * otherwise read as `.test`, and `.env` as no extension at all.
+ *
+ * @param filePath A path or base name.
+ * @returns The source extension, or '' when there is none.
+ */
+export function sourceExtensionOf(filePath: string): string {
+  const base = path.basename(filePath);
+  return isEnvFileName(base) ? '.env' : path.extname(base);
+}
 /**
  * NOTE: .html is deliberately NOT here — recall-protocol has ~11,928 .html
  * files (spec dumps) and reading them all would blow up the audit. Markup
@@ -487,7 +517,7 @@ async function findFilesRecursive(
       } else if (entry.isFile()) {
         // Skip the tool's own report output by basename (Bug #3).
         if (DEFAULT_EXCLUDED_FILES.has(entry.name)) continue;
-        const ext = path.extname(entry.name);
+        const ext = sourceExtensionOf(entry.name);
         if (options.extensions.includes(ext)) {
           if (!options.pattern || options.pattern.test(entry.name)) {
             results.push(fullPath);

@@ -366,7 +366,7 @@ export function describeUnprovenCause(
 
 // ─── Resolution implementations (nested seam) ────────────────────────────────
 
-const NON_CODE_FORMATS = ['css', 'scss', 'json', 'sql', 'markup'] as const;
+const NON_CODE_FORMATS = ['css', 'scss', 'json', 'sql', 'markup', 'env'] as const;
 
 /** A non-code file has no executable receiver, so its root is `not-handle` and
  *  its within-file provenance is the empty map. */
@@ -546,6 +546,7 @@ export const RESOLUTION_IMPLEMENTATIONS: ResolutionImplementations = {
   json: nonCodeResolution('json'),
   sql: nonCodeResolution('sql'),
   markup: nonCodeResolution('markup'),
+  env: nonCodeResolution('env'),
 };
 
 // ─── Evidence sources ────────────────────────────────────────────────────────

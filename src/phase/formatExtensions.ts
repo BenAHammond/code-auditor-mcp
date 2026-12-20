@@ -8,7 +8,7 @@
  * was silent on Go. `extensionsSupplying` makes that a type error instead.
  */
 import {
-  GO_EXTENSIONS, JSON_EXTENSIONS, LUA_EXTENSIONS, SQL_EXTENSIONS, STYLE_MARKUP_EXTENSIONS,
+  ENV_EXTENSIONS, GO_EXTENSIONS, JSON_EXTENSIONS, LUA_EXTENSIONS, SQL_EXTENSIONS, STYLE_MARKUP_EXTENSIONS,
 } from '../utils/fileDiscovery.js';
 import type { Format, SupplyingFormats } from './types.js';
 
@@ -24,6 +24,7 @@ export const FORMAT_EXTENSIONS: { readonly [F in Format]: readonly string[] } = 
   json: JSON_EXTENSIONS,
   sql: SQL_EXTENSIONS,
   markup: STYLE_MARKUP_EXTENSIONS,
+  env: ENV_EXTENSIONS,
 };
 
 /** `Listed` unchanged when it names every member of `All`; otherwise a type

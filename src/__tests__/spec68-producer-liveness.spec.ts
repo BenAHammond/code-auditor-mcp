@@ -29,6 +29,7 @@ import { LanguageRegistry } from '../languages/LanguageRegistry.js';
 import { parseFile } from '../languages/adapterBridge.js';
 import { PRODUCERS, CORPUS_PRODUCERS, FACT_KINDS } from '../phase/producers.js';
 import type { FactKind, FactShapes, ParsedFile, Format } from '../phase/types.js';
+import { formatFor } from '../phase/runner.js';
 
 /** One fixture: a file path and its source. Path extension drives the adapter. */
 type Fixture = { readonly path: string; readonly source: string };
@@ -108,6 +109,10 @@ const FIXTURES: Record<Format, Fixture> = {
       '    "properties": { "id": { "type": "integer" } }',
       '  }', '}', ''].join('\n'),
   },
+  env: {
+    path: '/fixture/.env.test',
+    source: ['DATABASE_HOST=localhost', 'DB_PASSWORD=Qx7pLm2vNw9rTb4k', ''].join('\n'),
+  },
   sql: {
     path: '/fixture/sample.sql',
     source: ['CREATE TABLE users (id INTEGER PRIMARY KEY);', ''].join('\n'),
@@ -153,7 +158,7 @@ function parsedFileFor(fixture: Fixture): ParsedFile {
   // AST. Their producers (`ddl-declarations.sql`, `style-declarations.markup`)
   // read `.source`/`.file` alone.
   const format = formatFor(fixture.path);
-  if (format === 'sql' || format === 'markup') {
+  if (format === 'sql' || format === 'markup' || format === 'env') {
     return { file: fixture.path, format, source: fixture.source };
   }
   const adapter = LanguageRegistry.getInstance().getAdapterForFile(fixture.path);
@@ -169,19 +174,6 @@ function parsedFileFor(fixture: Fixture): ParsedFile {
   };
 }
 
-/** The format a fixture path declares (inverse of the FIXTURES key). */
-function formatFor(path: string): Format {
-  if (path.endsWith('.tsx')) return 'tsx';
-  if (path.endsWith('.js')) return 'javascript';
-  if (path.endsWith('.go')) return 'go';
-  if (path.endsWith('.lua')) return 'lua';
-  if (path.endsWith('.css')) return 'css';
-  if (path.endsWith('.scss')) return 'scss';
-  if (path.endsWith('.json')) return 'json';
-  if (path.endsWith('.sql')) return 'sql';
-  if (path.endsWith('.astro')) return 'markup';
-  return 'typescript';
-}
 
 /** Assert a returned value matches the declared top-level shape and is serializable. */
 function assertShape(kind: FactKind, value: unknown): void {

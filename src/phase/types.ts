@@ -181,7 +181,7 @@ export type FactKind = Exclude<keyof FactShapes, 'ast'>;
  * component files survive the phase-model migration — otherwise `undefined-class`
  * would lose every markup finding.
  */
-export type Format = 'typescript' | 'tsx' | 'javascript' | 'go' | 'lua' | 'css' | 'scss' | 'json' | 'sql' | 'markup';
+export type Format = 'typescript' | 'tsx' | 'javascript' | 'go' | 'lua' | 'css' | 'scss' | 'json' | 'sql' | 'markup' | 'env';
 
 /** A rule's declaration: the formats it can evaluate, the facts it reads, and
  *  its position on every source language. Build it with `declareNeeds()`
@@ -2816,7 +2816,7 @@ export interface SupplyingFormats {
   'export-form': 'typescript' | 'tsx' | 'javascript';
   'import-form': 'typescript' | 'tsx' | 'javascript';
   'string-literals': 'typescript' | 'tsx' | 'javascript' | 'go' | 'lua';
-  'secret-candidates': 'typescript' | 'tsx' | 'javascript' | 'go';
+  'secret-candidates': 'typescript' | 'tsx' | 'javascript' | 'go' | 'env';
   'security-candidates': 'typescript' | 'tsx' | 'javascript' | 'go';
   'ddl-declarations': 'typescript' | 'tsx' | 'javascript' | 'sql' | 'go';
   'schema-usage-candidates': 'typescript' | 'tsx' | 'javascript' | 'go';

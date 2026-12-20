@@ -160,6 +160,7 @@ import { extractSchemaCode } from './schemaCode.js';
 import { extractSchemaObjects } from './schemaObjects.js';
 import { extractCrossLanguageEntities } from '../pipelineAdapters.js';
 import { getLanguageFromPath } from '../utils/fileDiscovery.js';
+import { extractEnvSecretCandidates, countEnvAssignments } from './envCandidates.js';
 import { mineConventionsFromFunctionIndex } from './conventionMining.js';
 import { replayDdlDeclarations, stripIdentifier } from '../analyzers/universal/schema/migrations.js';
 import { extractFileImports } from './fileImports.js';
@@ -520,6 +521,7 @@ export const PRODUCERS = {
     tsx: fileProducer('secret-candidates', 'tsx', secretCandidatesProcess, countOracle(countSecretCandidates)),
     javascript: fileProducer('secret-candidates', 'javascript', secretCandidatesProcess, countOracle(countSecretCandidates)),
     go: fileProducer('secret-candidates', 'go', secretCandidatesProcess, countOracle(countSecretCandidates)),
+    env: fileProducer('secret-candidates', 'env', extractEnvSecretCandidates, countOracle(countEnvAssignments)),
   },
   'security-candidates': {
     typescript: fileProducer('security-candidates', 'typescript', securityCandidatesProcess, countOracle(countSecurityCandidates)),

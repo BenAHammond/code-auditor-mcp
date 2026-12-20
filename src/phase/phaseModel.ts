@@ -34,7 +34,7 @@ import { collectTestFunctions } from './testFunctions.js';
 import { logMcp } from '../mcpDiagnostics.js';
 import { DEFAULT_TEST_GLOBS } from '../config/defaults.js';
 import { loadTailwindConfig, tokensToStyleTokens } from '../styles/tailwindConfigLoader.js';
-import { findFiles, UNREAD_STYLE_EXTENSIONS, getSourceExtensions } from '../utils/fileDiscovery.js';
+import { findFiles, UNREAD_STYLE_EXTENSIONS, getSourceExtensions, sourceExtensionOf } from '../utils/fileDiscovery.js';
 import type {
   CandidateSite,
   CorpusContext,
@@ -315,7 +315,7 @@ export async function runPhaseModel(
     // Unknown source extension → unread (the legacy `extractForFile` backstop),
     // and skip the parse — `formatFor` would map it to `typescript` and mis-parse
     // it as TS rather than leaving it unhandled.
-    const ext = p.includes('.') ? p.slice(p.lastIndexOf('.')) : '';
+    const ext = sourceExtensionOf(p);
     if (ext && !getSourceExtensions().has(ext)) {
       unread.push({ filePath: p, reason: `unsupported source extension: ${ext}` });
       continue;

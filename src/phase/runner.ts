@@ -20,7 +20,7 @@
  */
 
 import { LanguageRegistry } from '../languages/LanguageRegistry.js';
-import { STYLE_MARKUP_EXTENSIONS, TYPESCRIPT_EXTENSIONS, JAVASCRIPT_EXTENSIONS } from '../utils/fileDiscovery.js';
+import { STYLE_MARKUP_EXTENSIONS, TYPESCRIPT_EXTENSIONS, JAVASCRIPT_EXTENSIONS, isEnvFileName } from '../utils/fileDiscovery.js';
 import type { Dialect } from '../mcp-tools/discoveryQueries.js';
 import { fileProducerFor, CORPUS_PRODUCERS } from './producers.js';
 import { solidRules } from './rules/solid.js';
@@ -99,6 +99,7 @@ export type InputFile = { readonly path: string; readonly content: string };
  * @returns The `Format` the path declares.
  */
 export function formatFor(path: string): Format {
+  if (isEnvFileName(path.slice(path.lastIndexOf('/') + 1))) return 'env';
   if (path.endsWith('.tsx') || path.endsWith('.jsx')) return 'tsx';
   if (path.endsWith('.js')) return 'javascript';
   if (path.endsWith('.go')) return 'go';
@@ -159,7 +160,7 @@ export async function parseOne(
   const format = formatFor(input.path);
   const sqlDialectSpread = sqlDialect === undefined ? {} : { sqlDialect };
   const vendorSpread = vendorSurfaces ? { vendorSurfaces } : {};
-  if (format === 'sql' || format === 'markup') {
+  if (format === 'sql' || format === 'markup' || format === 'env') {
     return { file: input.path, format, source: input.content, ...(projectRoot ? { projectRoot } : {}), ...sqlDialectSpread, ...vendorSpread };
   }
   const adapter = LanguageRegistry.getInstance().getAdapterForFile(input.path);

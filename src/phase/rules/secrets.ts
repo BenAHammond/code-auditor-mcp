@@ -22,6 +22,7 @@ import { declareNeeds } from '../languageCoverage.js';
 import type { RuleDefinition, Finding, SecretCandidate, CandidateSite, StringLiteralFact } from '../types.js';
 import { RULE_REGISTRY } from '../../analyzers/ruleRegistry.js';
 import { classifySecret, credentialFormat, isCredentialName, isCredentialSelector, type SecretEvidence } from '../../analyzers/secretEvidence.js';
+import { isEnvFileName } from '../../utils/fileDiscovery.js';
 
 const META = RULE_REGISTRY['hardcoded-secret'];
 
@@ -29,6 +30,8 @@ const SECRET_NEEDS = declareNeeds({
   typescript: { reads: ['secret-candidates', 'string-literals'] },
   go: { reads: ['secret-candidates', 'string-literals'] },
   lua: { unsupported: true },
+  // Committed dotenv files (`.env.test`): each `KEY=value` line is an assignment candidate.
+  nonCode: { formats: ['env'], reads: ['secret-candidates'] },
 });
 type SecretNeeds = typeof SECRET_NEEDS;
 
@@ -65,12 +68,20 @@ function makeFinding(
     : selector !== undefined
       ? 'If it is test input, read it from a fixture or an environment variable all the same.'
       : 'If it is not a credential, rename the binding so its name does not say it holds one.';
+  const base = site.file.slice(site.file.lastIndexOf('/') + 1);
+  // A committed env file already is the environment: the fix is to stop committing it, not to read it from env.
+  const message = isEnvFileName(base)
+    ? `Hardcoded secret${label}: ${base} is committed and sets ${name ?? 'a credential'} to a value that is not a placeholder (${value.length} characters). ` +
+      'Anyone who can read the repository can read it, and it stays in git history. ' +
+      `Stop tracking ${base} (git rm --cached, then add it to .gitignore), commit a ${base.startsWith('.env') ? '.env.example' : 'example file'} with a placeholder instead, ` +
+      'and rotate the credential, since removing it does not take it out of history. ' +
+      'If the value is a deliberate non-secret test value, replace it with an obvious placeholder so it does not read as a credential.'
+    : `Hardcoded secret${label}: ${why}. Anyone who can read the repository can read it, and it stays in git history. ` +
+      `Read it from ${reference} or a secret store instead, and rotate it if it was ever real. ${ifWrong}`;
   return {
     ruleId: 'hardcoded-secret',
     severity: 'critical',
-    message:
-      `Hardcoded secret${label}: ${why}. Anyone who can read the repository can read it, and it stays in git history. ` +
-      `Read it from ${reference} or a secret store instead, and rotate it if it was ever real. ${ifWrong}`,
+    message,
     file: site.file,
     line: site.line,
     column: site.column,
