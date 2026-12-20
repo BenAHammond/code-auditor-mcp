@@ -1204,6 +1204,8 @@ export type Entity = {
     isMethod?: boolean;
     isExported?: boolean;
     isNested?: boolean;
+    /** Go only: the file's package name (`package lib` → `lib`). */
+    goPackage?: string;
     fileReferences?: string[];
     /** Identifiers the file binds to a whole module (`import * as ns`,
      *  `const ns = require(…)`, Go package names): a member call through one

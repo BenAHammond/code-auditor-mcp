@@ -1481,6 +1481,9 @@ function clExtractGoEntities(
 ): void {
   const fileReferences = clCollectFileReferences(root, sourceCode);
   const namespaceImports = clCollectNamespaceBindings(root, sourceCode, 'go');
+  const packageClause = (root.children ?? []).find((c) => c.type === 'package_clause');
+  const packageId = packageClause?.children?.find((c) => c.type === 'package_identifier');
+  const goPackage = packageId ? getNodeText(packageId, sourceCode) : undefined;
   walkAST(root, (node) => {
     // tree-sitter-go gives a method its own node type; a file holding only
     // methods still calls things, and its calls are references.
@@ -1502,6 +1505,7 @@ function clExtractGoEntities(
       });
       entity.metadata!.fileReferences = fileReferences;
       entity.metadata!.namespaceImports = namespaceImports;
+      if (goPackage && entity.metadata) entity.metadata.goPackage = goPackage;
       out.push(entity);
       return;
     }

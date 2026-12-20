@@ -20,6 +20,13 @@ function entity(id: string, name: string, opts: Partial<CrossLanguageEntity> = {
   };
 }
 
+/** The tight-coupling issue a default builder reports for this graph, if any. */
+async function tightCoupling(entities: CrossLanguageEntity[], references: CrossReference[]) {
+  const builder = new DependencyGraphBuilder();
+  const health = await builder.analyzeDependencyHealth(await builder.buildGraph(entities, references));
+  return health.issues.find(i => i.type === 'tight-coupling');
+}
+
 function ref(sourceId: string, targetId: string): CrossReference {
   return {
     sourceId,
@@ -80,19 +87,23 @@ describe('DependencyGraphBuilder orphan detection', () => {
     expect(orphaned!.affectedNodes).toEqual(['d']);
   });
 
-  it('does not flag Go runtime entry points (func main, func init) as orphaned — the runtime calls them', async () => {
-    const go = (id: string, name: string) =>
-      entity(id, name, { language: 'go', file: `cmd/app/${name}.go`, visibility: 'private' });
-    const entities = [go('m', 'main'), go('i', 'init'), go('d', 'deadcode'), entity('t', 'main', { visibility: 'private' })];
+  it('does not flag Go runtime entry points (main in package main, init anywhere) as orphaned — the runtime calls them', async () => {
+    const go = (id: string, name: string, goPackage = 'main') =>
+      entity(id, name, { language: 'go', file: `${goPackage}/${name}.go`, visibility: 'private', metadata: { goPackage } });
+    const entities = [
+      go('m', 'main'), go('i', 'init'), go('d', 'deadcode'), entity('t', 'main', { visibility: 'private' }),
+      go('lm', 'main', 'lib'), go('li', 'init', 'lib'),
+    ];
 
     const builder = new DependencyGraphBuilder({ includeTestFiles: false });
     const graph = await builder.buildGraph(entities, []);
     const health = await builder.analyzeDependencyHealth(graph);
 
     const orphaned = health.issues.find(i => i.type === 'orphaned-nodes');
-    // Go main/init are reached by the runtime; an uncalled Go function and a
+    // Go main (in package main) and init (in any package) are reached by the
+    // runtime; an uncalled Go function, a `main` in a library package and a
     // TypeScript function that merely happens to be named `main` are still orphans.
-    expect([...(orphaned?.affectedNodes ?? [])].sort()).toEqual(['d', 't']);
+    expect([...(orphaned?.affectedNodes ?? [])].sort()).toEqual(['d', 'lm', 't']);
   });
 
   it('does not flag type declarations (interfaces/structs) as orphaned — they are never call targets', async () => {
@@ -301,11 +312,7 @@ describe('DependencyGraphBuilder tight-coupling', () => {
     ];
     const references = [ref('a', 'b'), ref('b', 'c'), ref('c', 'a')];
 
-    const builder = new DependencyGraphBuilder();
-    const graph = await builder.buildGraph(entities, references);
-    const health = await builder.analyzeDependencyHealth(graph);
-
-    expect(health.issues.find(i => i.type === 'tight-coupling')).toBeUndefined();
+    expect(await tightCoupling(entities, references)).toBeUndefined();
   });
 
   it('does not flag a pair with fewer than 3 cross edges (a lone dependency)', async () => {
@@ -319,11 +326,7 @@ describe('DependencyGraphBuilder tight-coupling', () => {
     ];
     const references = [ref('a', 'c'), ref('c', 'a')];
 
-    const builder = new DependencyGraphBuilder();
-    const graph = await builder.buildGraph(entities, references);
-    const health = await builder.analyzeDependencyHealth(graph);
-
-    expect(health.issues.find(i => i.type === 'tight-coupling')).toBeUndefined();
+    expect(await tightCoupling(entities, references)).toBeUndefined();
   });
 
   it('does not flag a one-directional dependency (shared utility, not coupling)', async () => {
@@ -338,11 +341,7 @@ describe('DependencyGraphBuilder tight-coupling', () => {
     ];
     const references = [ref('a1', 'db'), ref('a2', 'db'), ref('a3', 'db')];
 
-    const builder = new DependencyGraphBuilder();
-    const graph = await builder.buildGraph(entities, references);
-    const health = await builder.analyzeDependencyHealth(graph);
-
-    expect(health.issues.find(i => i.type === 'tight-coupling')).toBeUndefined();
+    expect(await tightCoupling(entities, references)).toBeUndefined();
   });
 });
 

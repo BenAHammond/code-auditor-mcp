@@ -364,11 +364,14 @@ class DependencyGraphBuilderCore {
       // evidence of dead code. "Defined and used inside its enclosing function"
       // must never read as "orphaned".
       if (node.isNested) return false;
-      // Go's runtime is the caller of `func main()` (program start) and of every
-      // `func init()` (package initialisation) — the language defines them as
-      // invoked by the runtime, so an in-repo caller never exists. This is Go's
-      // calling convention, not a project-configurable exclusion.
-      if (node.language === 'go' && node.type === 'function' && (node.name === 'main' || node.name === 'init')) return false;
+      // Go's runtime is the caller of `func main()` in package main (program start)
+      // and of every `func init()` in any package (package initialisation) — the
+      // language defines them as invoked by the runtime, so an in-repo caller never
+      // exists. This is Go's calling convention, not a project-configurable
+      // exclusion. A `main` in any other package is an ordinary function. With no
+      // package clause read (`goPackage` absent) there is no evidence either way,
+      // so `main` keeps the exemption.
+      if (node.language === 'go' && node.type === 'function' && (node.name === 'init' || (node.name === 'main' && (node.goPackage ?? 'main') === 'main'))) return false;
       if (reachedNodes.has(node.id)) return false;
       if (node.exported) return false;
       if (isNameReferenced(node.name, node.file, index)) return false;
@@ -463,7 +466,8 @@ class DependencyGraphBuilderTraversal extends DependencyGraphBuilderCore {
       cluster: this.determineCluster(entity),
       exported: entity.visibility === 'public' || entity.metadata?.isExported === true,
       isMethod: entity.metadata?.isMethod === true,
-      isNested: entity.metadata?.isNested === true
+      isNested: entity.metadata?.isNested === true,
+      ...(typeof entity.metadata?.goPackage === 'string' ? { goPackage: entity.metadata.goPackage } : {}),
     }));
   }
 
