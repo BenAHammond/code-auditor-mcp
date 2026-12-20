@@ -417,6 +417,10 @@ function scanReactComponents(
     if (!componentType) return;
 
     const componentName = getComponentName(node, content);
+    // An unnamed JSX-returning callback (a render prop, a `.map` item) is not a
+    // component of its own; the audit's function index and componentScanner
+    // skip it too, so both indexers store the same rows.
+    if (componentName === 'AnonymousComponent') return;
     const { line } = getLineAndColumn(node);
     const endLine = node.location?.end?.line ?? line;
 

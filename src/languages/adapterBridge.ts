@@ -319,25 +319,23 @@ export function hasModifier(node: ASTNode, modifier: string): boolean {
 }
 
 /**
- * Check if a node is exported.
- * @param node
- * @returns
+ * Check if a node is exported: it carries an `export` modifier, or sits under
+ * an `export_statement` (`export function f`, `export const f = () => …`,
+ * `export default …`, methods of `export class`). A declaration inside a
+ * function body is local even when that function is exported, so the climb
+ * stops at the first `statement_block` — otherwise every helper nested in an
+ * exported component counted as an export.
+ * @param node - The declaration node.
+ * @returns Whether the node is part of the module's exports.
  */
 export function isExported(node: ASTNode): boolean {
-  // Check for `export` keyword among the node's own modifiers
   if (hasModifier(node, 'export')) return true;
-
-  // Check if the parent is an export_statement
-  const raw = getRawNode(node);
-  if (raw?.parent?.type === 'export_statement') return true;
-
-  // Walk up to check for export_statement ancestor
-  let p = raw?.parent;
+  let p = getRawNode(node)?.parent;
   while (p) {
     if (p.type === 'export_statement') return true;
+    if (p.type === 'statement_block') return false;
     p = p.parent;
   }
-
   return false;
 }
 

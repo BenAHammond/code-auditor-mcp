@@ -307,27 +307,14 @@ function extractComponentContext(node: ASTNode, sourceText: string): string {
 }
 
 /**
- * Check if component is exported: an export modifier on the node, or an
- * enclosing export statement.
+ * Check if component is exported. Delegates to `isExported`, which stops at
+ * the enclosing function body, so a component declared inside another
+ * exported component is not an export.
  * @param node - The component's declaration node.
  * @returns True when the component is exported.
  */
 export function isComponentExported(node: ASTNode): boolean {
-  // Check for export modifier on the node itself
-  if (isExported(node)) {
-    return true;
-  }
-
-  // Check if parent is an export statement
-  let parent = node.parent;
-  while (parent) {
-    if (parent.type === 'export_statement') {
-      return true;
-    }
-    parent = parent.parent;
-  }
-
-  return false;
+  return isExported(node);
 }
 
 /**
