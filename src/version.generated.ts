@@ -4,4 +4,4 @@
 // the version it was built as, not whatever package.json is on disk at runtime.
 // Regenerate with `npm run build:version` (or any full build).
 /** The package version this build was stamped with. */
-export const VERSION = '5.6.1';
+export const VERSION = '5.7.0';

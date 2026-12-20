@@ -4,7 +4,9 @@ All notable changes to the Code Auditor MCP project.
 
 ## [Unreleased]
 
-Batched on `feat/language-parity`; the version is chosen when the batch is released. (These entries were briefly drafted as 5.7.0–5.7.2, which were never published.)
+## [5.7.0] - 2026-12-20
+
+The `feat/language-parity` batch. (These entries were briefly drafted as 5.7.0–5.7.2 before batching; none of those were published or tagged.)
 
 
 ### Added
