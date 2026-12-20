@@ -162,7 +162,7 @@ import { extractCrossLanguageEntities } from '../pipelineAdapters.js';
 import { getLanguageFromPath } from '../utils/fileDiscovery.js';
 import { extractEnvSecretCandidates, countEnvAssignments } from './envCandidates.js';
 import { mineConventionsFromFunctionIndex } from './conventionMining.js';
-import { replayDdlDeclarations, stripIdentifier } from '../analyzers/universal/schema/migrations.js';
+import { isMigrationPath, replayDdlDeclarations, stripIdentifier } from '../analyzers/universal/schema/migrations.js';
 import { extractFileImports } from './fileImports.js';
 import { extractTypeDeclarations } from './typeDeclarations.js';
 import { extractGoDeclarationDocs, countGoDeclarations } from './goDeclarationDocs.js';
@@ -264,13 +264,6 @@ const luaStringLiteralsProcess = (file: ParsedFile): FactFragment<'string-litera
 const secretCandidatesProcess = (file: ParsedFile): FactFragment<'secret-candidates'> => extractSecretCandidates(file as AstFile);
 const securityCandidatesProcess = (file: ParsedFile): FactFragment<'security-candidates'> => extractSecurityCandidates(file as AstFile);
 
-/**
- * A file under a migration directory: `migrations/` (knex, golang-migrate,
- * Prisma, Supabase, the migration gate's default glob), `migration/` (Flyway)
- * or `migrate/` (Rails). A numbered or dated file name is not enough: setup and
- * one-off scripts are numbered for ordering too.
- */
-const MIGRATION_PATH = /(^|\/)(migrations?|migrate)\//i;
 const ddlProcess = (file: ParsedFile): FactFragment<'ddl-declarations'> => extractSchemaCode(file);
 const schemaUsageCandidatesProcess = (file: ParsedFile): FactFragment<'schema-usage-candidates'> =>
   extractSchemaUsageCandidates(file as AstFile);
@@ -944,7 +937,7 @@ export const CORPUS_PRODUCERS = {
       // table set.
       const schemas = new Set<string>();
       for (const d of facts['ddl-declarations']) {
-        if (!MIGRATION_PATH.test(d.file.replace(/\\/g, '/'))) continue;
+        if (!isMigrationPath(d.file)) continue;
         for (const op of d.ops) if (op.op === 'CREATE' && op.schema) schemas.add(stripIdentifier(op.schema).toLowerCase());
       }
       const routineReads = new Set<string>();

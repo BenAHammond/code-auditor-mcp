@@ -151,3 +151,54 @@ describe('Engine-reserved catalog names', () => {
     for (const t of ['pages', 'pgx_jobs', 'events']) expect(isSystemTable(t)).toBe(false);
   });
 });
+
+describe('replayDdlDeclarations — a script outside the migration history never replaces a migration table', () => {
+  const create = (filePath: string, table: string, columns: string[]) => ({
+    filePath,
+    ops: [{ op: 'CREATE', table } as MigrationOp],
+    tableColumns: { [table]: columns },
+  });
+
+  it('keeps the migration columns when a later-sorting script creates the same name', () => {
+    const { netTables } = replayDdlDeclarations([
+      create('backend/migrations/044_exposures.up.sql', 'exposures', ['id', 'event_id', 'user_id']),
+      create('backend/scripts/sql/2026-10-21_warehouse.sql', 'exposures', ['id', 'tenant_id']),
+    ]);
+    const t = netTables.find((x) => x.name === 'exposures')!;
+    expect(t.columns).toEqual(['id', 'event_id', 'user_id']);
+    expect(t.source).toBe('backend/migrations/044_exposures.up.sql');
+  });
+
+  it('treats an upper-case script name as the same unquoted name', () => {
+    const { netTables } = replayDdlDeclarations([
+      create('backend/migrations/044_exposures.up.sql', 'exposures', ['id', 'event_id']),
+      create('backend/scripts/sql/2026-10-21_warehouse.sql', 'EXPOSURES', ['ID', 'TENANT_ID']),
+    ]);
+    expect(netTables.map((x) => x.name)).toEqual(['exposures']);
+    expect(netTables[0].columns).toEqual(['id', 'event_id']);
+  });
+
+  it('still lets a later migration replace an earlier one', () => {
+    const { netTables } = replayDdlDeclarations([
+      create('migrations/001_a.sql', 'items', ['id']),
+      create('migrations/002_b.sql', 'items', ['id', 'tenant_id']),
+    ]);
+    expect(netTables.find((x) => x.name === 'items')!.columns).toEqual(['id', 'tenant_id']);
+  });
+
+  it('declares a table a script creates after a migration dropped it', () => {
+    const { netTables } = replayDdlDeclarations([
+      create('migrations/001_a.sql', 'items', ['id']),
+      { filePath: 'migrations/002_drop.sql', ops: [{ op: 'DROP', table: 'items' } as MigrationOp] },
+      create('scripts/9999_rebuild.sql', 'items', ['id', 'label']),
+    ]);
+    expect(netTables.find((x) => x.name === 'items')!.columns).toEqual(['id', 'label']);
+  });
+
+  it('uses the script definition when no migration declares the table', () => {
+    const { netTables } = replayDdlDeclarations([
+      create('scripts/2026-10-21_warehouse.sql', 'events', ['id', 'tenant_id']),
+    ]);
+    expect(netTables.find((x) => x.name === 'events')!.columns).toEqual(['id', 'tenant_id']);
+  });
+});

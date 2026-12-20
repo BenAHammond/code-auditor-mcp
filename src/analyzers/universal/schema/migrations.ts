@@ -101,6 +101,18 @@ export interface ReplayedDdl {
 }
 
 /**
+ * A file under a migration directory: `migrations/` (knex, golang-migrate,
+ * Prisma, Supabase, the migration gate's default glob), `migration/` (Flyway)
+ * or `migrate/` (Rails). A numbered or dated file name is not enough: setup and
+ * one-off scripts are numbered for ordering too.
+ * @param filePath The file's path (either separator).
+ * @returns Whether the file is part of an ordered migration history.
+ */
+export function isMigrationPath(filePath: string): boolean {
+  return /(^|\/)(migrations?|migrate)\//i.test(filePath.replace(/\\/g, '/'));
+}
+
+/**
  * Replay per-file DDL declarations in migration order to compute, in one pass,
  * both the net known-table set (a table dropped in a migration and not
  * recreated is *not* known) and the drop provenance (dropped-table name → which
@@ -156,6 +168,17 @@ export function replayDdlDeclarations(
   const notNullColumnsByTable = new Map<string, string[]>();
   const foreignKeysByTable = new Map<string, DdlForeignKey[]>();
   const dropProvenance = new Map<string, DropProvenanceEntry>();
+  /** Whether a live table of this name (compared case-insensitively) was last
+   *  declared by a migration. */
+  const migrationDeclares = (name: string): boolean => {
+    const folded = name.toLowerCase();
+    for (const known of knownTables) {
+      if (known.toLowerCase() !== folded) continue;
+      const source = sourceFile.get(known);
+      if (source && isMigrationPath(source)) return true;
+    }
+    return false;
+  };
 
   for (const ddlFile of sorted) {
     const before = new Set(knownTables);
@@ -166,6 +189,13 @@ export function replayDdlDeclarations(
     for (const op of ddlFile.ops) {
       const t = stripIdentifier(op.table);
       if (op.op === 'CREATE') {
+        // A script outside the migration history is not a step in it (its
+        // numeric or dated prefix orders it against nothing, and it often
+        // targets another database, e.g. a warehouse copy of the table), so it
+        // never replaces the definition a live migration gave the same name.
+        // Unquoted SQL names are case-insensitive, so a warehouse script's
+        // `MODEL_EVENTS` is the same name as a migration's `model_events`.
+        if (!isMigrationPath(ddlFile.filePath) && migrationDeclares(t)) continue;
         knownTables.add(t);
         sourceFile.set(t, ddlFile.filePath);
         columnsByTable.set(t, [...(ddlFile.tableColumns?.[t] ?? [])]);
