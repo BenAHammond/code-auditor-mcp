@@ -128,6 +128,64 @@ function resolveImport(dep: string, sourceFile: string, options: ReachabilityOpt
   return [];
 }
 
+/**
+ * The forward graph of value imports between in-repo TS/JS files. An import
+ * whose every name the target exports only as a type is dropped: TypeScript
+ * erases it, so it cannot take part in a runtime cycle.
+ *
+ * @param fileImports - The per-file import facts.
+ * @param options - The corpus and alias resolution inputs.
+ * @param go - Go resolution state (unused for TS/JS, passed to the shared resolver).
+ * @returns Source file → its value-import targets with the importing line.
+ */
+function valueImportGraph(
+  fileImports: readonly FileImportsFact[],
+  options: ReachabilityOptions,
+  go: GoResolution,
+): Record<string, Array<{ target: string; line: number }>> {
+  const byFile = new Map(fileImports.map((info) => [info.file, info] as const));
+  const resolved = new Map<string, string[]>();
+  const targetsOf = (spec: string, from: string): string[] => {
+    const key = `${from}\0${spec}`;
+    let t = resolved.get(key);
+    if (!t) { t = resolveImport(spec, from, options, go); resolved.set(key, t); }
+    return t;
+  };
+  // Whether `file` publishes `name` as a type only: declared or re-exported as a
+  // type there, or re-exported (named or `export *`) from a file that does.
+  const memo = new Map<string, boolean>();
+  const isTypeName = (file: string, name: string, seen: Set<string>): boolean => {
+    const key = `${file}\0${name}`;
+    const known = memo.get(key);
+    if (known !== undefined) return known;
+    if (seen.has(key)) return false;
+    seen.add(key);
+    const info = byFile.get(file);
+    let result = Boolean(info?.typeExports?.includes(name));
+    for (const re of info?.valueImports ?? []) {
+      if (result) break;
+      if (!re.reexport || (re.names && !re.names.includes(name))) continue;
+      result = targetsOf(re.specifier, file).some((t) => isTypeName(t, name, seen));
+    }
+    memo.set(key, result);
+    return result;
+  };
+  const graph: Record<string, Array<{ target: string; line: number }>> = {};
+  for (const info of fileImports) {
+    if (!info.valueImports?.length) continue;
+    const edges = new Map<string, number>();
+    for (const imp of info.valueImports) {
+      for (const target of targetsOf(imp.specifier, info.file)) {
+        if (target === info.file || edges.has(target)) continue;
+        if (imp.names && imp.names.length > 0 && imp.names.every((n) => isTypeName(target, n, new Set()))) continue;
+        edges.set(target, imp.line);
+      }
+    }
+    if (edges.size > 0) graph[info.file] = [...edges].map(([target, line]) => ({ target, line })).sort((a, b) => a.target.localeCompare(b.target));
+  }
+  return graph;
+}
+
 /** The import graph alone — the `reachability` fact minus its `scoped` flag, which
  *  is the run's declaration (set by the corpus processor), not something the graph
  *  computation can know. */
@@ -166,7 +224,7 @@ export function computeReachability(
   for (const [fp, importers] of importersOf) {
     plain[fp] = [...importers].sort();
   }
-  return { importersOf: plain, packageEntryPoints: [...packageEntries] };
+  return { importersOf: plain, packageEntryPoints: [...packageEntries], valueImportsOf: valueImportGraph(fileImports, options, go) };
 }
 
 /**

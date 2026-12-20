@@ -34,7 +34,7 @@
  */
 
 import { declareNeeds } from '../languageCoverage.js';
-import type { RuleDefinition, Finding, Entity } from '../types.js';
+import type { RuleDefinition, Finding, Entity, ReachabilityFact } from '../types.js';
 import type { Resolution } from '../../types.js';
 import { RULE_REGISTRY } from '../../analyzers/ruleRegistry.js';
 import {
@@ -76,7 +76,7 @@ type TightCouplingNeeds = typeof TIGHT_COUPLING_NEEDS;
  * whether a Lua file is referenced is unreferenced-module's reading.
  */
 const CYCLE_NEEDS = declareNeeds({
-  typescript: { reads: ['cross-language-entities'] },
+  typescript: { reads: ['cross-language-entities', 'reachability'] },
   go: { reads: ['cross-language-entities'] },
   lua: { reads: ['cross-language-entities'] },
 });
@@ -250,8 +250,9 @@ async function issueToFindings(
   type: DependencyIssue['type'],
   id: string,
   projectRoot = '',
+  built?: GraphResult,
 ): Promise<Finding[]> {
-  const { issues, idToEntity } = await computeGraph(entities, projectRoot);
+  const { issues, idToEntity } = built ?? await computeGraph(entities, projectRoot);
   const out: Finding[] = [];
   for (const issue of issues) {
     if (issue.type !== type) continue;
@@ -273,6 +274,124 @@ async function issueToFindings(
 
 // ── circular-dependency ──────────────────────────────────────────────────────
 
+type ValueImportGraph = NonNullable<ReachabilityFact['valueImportsOf']>;
+
+/**
+ * The strongly connected groups of two or more files in the value-import graph
+ * (Tarjan, iterative so a deep import chain cannot overflow the stack).
+ *
+ * @param graph - Source file → value-import targets.
+ * @returns Each cycle group's files, sorted, groups in order of their first file.
+ */
+export function importCycleGroups(graph: ValueImportGraph): string[][] {
+  const index = new Map<string, number>();
+  const low = new Map<string, number>();
+  const onStack = new Set<string>();
+  const stack: string[] = [];
+  const groups: string[][] = [];
+  const lowOf = (n: string): number => low.get(n) ?? Number.MAX_SAFE_INTEGER;
+  const indexOf = (n: string): number => index.get(n) ?? Number.MAX_SAFE_INTEGER;
+  let next = 0;
+  for (const start of Object.keys(graph).sort()) {
+    if (index.has(start)) continue;
+    const work: Array<{ node: string; edge: number }> = [{ node: start, edge: 0 }];
+    index.set(start, next); low.set(start, next); next++;
+    stack.push(start); onStack.add(start);
+    while (work.length > 0) {
+      const frame = work[work.length - 1];
+      const edges = graph[frame.node] ?? [];
+      if (frame.edge < edges.length) {
+        const target = edges[frame.edge++].target;
+        if (!index.has(target)) {
+          index.set(target, next); low.set(target, next); next++;
+          stack.push(target); onStack.add(target);
+          work.push({ node: target, edge: 0 });
+        } else if (onStack.has(target)) {
+          low.set(frame.node, Math.min(lowOf(frame.node), indexOf(target)));
+        }
+        continue;
+      }
+      work.pop();
+      if (work.length > 0) {
+        const parent = work[work.length - 1].node;
+        low.set(parent, Math.min(lowOf(parent), lowOf(frame.node)));
+      }
+      if (low.get(frame.node) === index.get(frame.node)) {
+        const group: string[] = [];
+        for (let member = stack.pop(); member !== undefined; member = stack.pop()) {
+          onStack.delete(member);
+          group.push(member);
+          if (member === frame.node) break;
+        }
+        if (group.length > 1) groups.push(group.sort());
+      }
+    }
+  }
+  return groups.sort((a, b) => a[0].localeCompare(b[0]));
+}
+
+/**
+ * One concrete cycle through a group's first file: the shortest import path
+ * from it back to itself, staying inside the group.
+ */
+function cycleThrough(group: string[], graph: ValueImportGraph): Array<{ file: string; line: number }> {
+  const members = new Set(group);
+  const start = group[0];
+  const via = new Map<string, { from: string; line: number }>();
+  const queue = [start];
+  for (let head = 0; head < queue.length; head++) {
+    const file = queue[head];
+    for (const { target, line } of graph[file] ?? []) {
+      if (!members.has(target)) continue;
+      if (target === start) {
+        const path: Array<{ file: string; line: number }> = [{ file, line }];
+        for (let step = via.get(file); step; step = via.get(step.from)) path.unshift({ file: step.from, line: step.line });
+        return path;
+      }
+      if (via.has(target)) continue;
+      via.set(target, { from: file, line });
+      queue.push(target);
+    }
+  }
+  return [];
+}
+
+/**
+ * circular-dependency over module imports: one finding per group of TS/JS files
+ * that import values from each other in a cycle, anchored at the group's first
+ * file on the import that starts the cycle.
+ *
+ * @param reachability - The run's reachability fact (its value-import graph).
+ * @param projectRoot - Project root, for the files named in the message.
+ * @param callCycleFiles - Files holding a function in a reported call cycle.
+ * @returns The import-cycle findings.
+ */
+function importCycleFindings(reachability: ReachabilityFact | undefined, projectRoot: string, callCycleFiles: ReadonlySet<string>): Finding[] {
+  const graph = reachability?.valueImportsOf;
+  if (!graph) return [];
+  const rel = (f: string): string => (projectRoot ? path.relative(projectRoot, f).split(path.sep).join('/') : f);
+  const out: Finding[] = [];
+  for (const group of importCycleGroups(graph)) {
+    // Functions in every one of these files already call round in a cycle, and
+    // that finding names them: the import cycle under it adds nothing.
+    if (group.every((f) => callCycleFiles.has(f))) continue;
+    const cycle = cycleThrough(group, graph);
+    if (cycle.length === 0) continue;
+    const chain = [...cycle.map((s) => rel(s.file)), rel(cycle[0].file)].join(' → ');
+    const extra = group.length > cycle.length ? ` (${group.length} files import each other in this group)` : '';
+    out.push({
+      ruleId: 'circular-dependency',
+      severity: 'severe',
+      message: `Circular import: ${chain}${extra}.`,
+      file: cycle[0].file,
+      line: cycle[0].line,
+      resolution: { ...ISSUE_REMEDY['circular-dependency'], symbols: group.map(rel) },
+      symbol: chain,
+    });
+  }
+  return out;
+}
+
 const circularDependency: RuleDefinition<CycleNeeds> = {
   id: 'circular-dependency',
   analyzer: 'dependency-graph',
@@ -283,7 +402,16 @@ const circularDependency: RuleDefinition<CycleNeeds> = {
   thresholds: META['circular-dependency'].thresholds,
   samples: META['circular-dependency'].samples,
   async analyze(ctx): Promise<Finding[]> {
-    return issueToFindings(ctx.facts['cross-language-entities'], 'circular-dependency', 'circular-dependency', ctx.projectRoot ?? '');
+    const entities = ctx.facts['cross-language-entities'];
+    const root = ctx.projectRoot ?? '';
+    const built = await computeGraph(entities, root);
+    const calls = await issueToFindings(entities, 'circular-dependency', 'circular-dependency', root, built);
+    const callCycleFiles = new Set(
+      built.issues.filter((i) => i.type === 'circular-dependency')
+        .flatMap((i) => i.affectedNodes.map((id) => built.idToEntity.get(id)?.file))
+        .filter((f): f is string => Boolean(f)),
+    );
+    return [...calls, ...importCycleFindings(ctx.facts['reachability'], root, callCycleFiles)];
   },
 };
 

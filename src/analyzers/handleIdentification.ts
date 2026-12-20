@@ -56,7 +56,8 @@ import {
   type GoBinding,
 } from '../languages/go/goResolution.js';
 import { classifySqlEvidence, isSqlEvidence, DEFAULT_SQL_DIALECT } from '../languages/sql/sqlAst.js';
-import { extractTsWithinFileProvenance, type ProvenanceEvidence } from './provenance.js';
+import { extractTsWithinFileProvenance } from './tsProvenanceExtract.js';
+import type { ProvenanceEvidence } from '../languages/provenanceEvidence.js';
 import { classifyTsWithinFileProvenance, type TsWithinFileProvenanceExtract, type HandleTypeEnv } from './tsExpressionDescriptor.js';
 
 // ─── Verdict ─────────────────────────────────────────────────────────────────

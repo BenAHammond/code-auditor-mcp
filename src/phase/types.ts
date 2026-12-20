@@ -1774,6 +1774,17 @@ export type FileImportsFact = {
   /** Go only: the file's package clause name. `main` marks an executable, which
    *  nothing can import, so it is an entry point rather than a dead module. */
   goPackage?: string;
+  /** TS/JS only: the static imports and re-exports that survive compilation, the
+   *  edges a runtime import cycle runs over. `import type` / all-`type` specifier
+   *  lists are left out (erased), as are dynamic `import()` (lazy). `names` are the
+   *  imported names, or null when the whole module is taken (default, namespace,
+   *  side-effect, `export *`). */
+  valueImports?: Array<{ specifier: string; names: string[] | null; line: number; reexport?: boolean }>;
+  /** TS/JS only: names this file exports only as types (`export interface`,
+   *  `export type X =`, `export type { X } from …`). Together with the re-exports
+   *  in `valueImports`, this decides whether an import is of types alone, which
+   *  TypeScript erases. */
+  typeExports?: string[];
 };
 
 /**
@@ -1788,6 +1799,11 @@ export type FileImportsFact = {
 export type ReachabilityFact = {
   /** Absolute target path → the absolute paths that import it (sorted, deduped). */
   importersOf: Record<string, string[]>;
+  /** TS/JS: absolute source path → the in-repo files it imports as values, with
+   *  the line of each import. Type-only imports, dynamic imports, and imports of
+   *  names the target exports only as types are not edges: TypeScript erases
+   *  them, so they cannot form a runtime import cycle (circular-dependency). */
+  valueImportsOf?: Record<string, Array<{ target: string; line: number }>>;
   /** package.json entry points (facade-expanded) and the Lua files a WoW addon's
    *  `.toc` loads, absolute — entry points, not dead. */
   packageEntryPoints: string[];
