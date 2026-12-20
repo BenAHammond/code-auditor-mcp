@@ -293,6 +293,7 @@ function collectImportExportFacts(opts: {
     isDynamic: boolean;
     isRequire: boolean;
     line: number;
+    resolvedPath?: string | null;
   }>;
   exports: any[];
 } {
@@ -308,6 +309,7 @@ function collectImportExportFacts(opts: {
     isDynamic: boolean;
     isRequire: boolean;
     line: number;
+    resolvedPath?: string | null;
   }> = staticImportInfos.map((imp) => ({
     moduleSpecifier: imp.source,
     isStatic: true,
@@ -342,7 +344,7 @@ function collectImportExportFacts(opts: {
         baseUrl?: string;
       };
     }).tsconfigAliases;
-    for (const imp of staticImportInfos) {
+    for (const [i, imp] of staticImportInfos.entries()) {
       const { classification, resolvedPath } = classifyImportSpecifier(
         imp.source,
         filePath,
@@ -355,6 +357,8 @@ function collectImportExportFacts(opts: {
           projectRoot: context.projectRoot,
         },
       );
+      // The invariant engine judges module boundaries by this same resolution.
+      staticImports[i].resolvedPath = resolvedPath ?? null;
       indexFacts.push({
         table: 'import_specifiers',
         data: {
@@ -1626,10 +1630,10 @@ export function createInvariantsReducer(): Stage3Reducer {
         // B1: Build fileData from the function-index visitor's AST-extracted
         // imports/exports — replaces regex-based extractImports/extractExportedSymbols
         const functionIndexFacts = _allFacts['function-index'] as
-          Record<string, { imports?: Array<{ moduleSpecifier: string; isStatic: boolean; isDynamic: boolean; isRequire: boolean; line: number }>; exports?: Array<{ name: string; location?: { start: { line: number } }; isDefault: boolean; kind?: string | null }> }> | undefined;
+          Record<string, { imports?: Array<{ moduleSpecifier: string; isStatic: boolean; isDynamic: boolean; isRequire: boolean; line: number; resolvedPath?: string | null }>; exports?: Array<{ name: string; location?: { start: { line: number } }; isDefault: boolean; kind?: string | null }> }> | undefined;
 
         let fileData: Map<string, {
-          imports: Array<{ moduleSpecifier: string; isStatic: boolean; isDynamic: boolean; isRequire: boolean; line: number }>;
+          imports: Array<{ moduleSpecifier: string; isStatic: boolean; isDynamic: boolean; isRequire: boolean; line: number; resolvedPath?: string | null }>;
           exports: Array<{ name: string; line: number; kind?: string | null }>;
         }> | undefined;
 
@@ -1649,6 +1653,10 @@ export function createInvariantsReducer(): Stage3Reducer {
                   isDynamic: imp.isDynamic,
                   isRequire: imp.isRequire,
                   line: imp.line,
+                  // Absolute from the graph → project-relative, as the rule globs are.
+                  ...(imp.resolvedPath !== undefined && {
+                    resolvedPath: imp.resolvedPath === null ? null : (path.isAbsolute(imp.resolvedPath) ? path.relative(projectRoot, imp.resolvedPath) : imp.resolvedPath).split(path.sep).join('/'),
+                  }),
                 })),
                 exports: (data.exports || []).map((exp) => ({
                   name: exp.name,

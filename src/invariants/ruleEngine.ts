@@ -86,6 +86,14 @@ export interface FileImport {
   isRequire: boolean;
   /** Source line number */
   line: number;
+  /**
+   * Where the import graph resolved this specifier (project-relative), using
+   * the project's own resolution: ESM `.js` specifiers of .ts files, tsconfig
+   * paths/baseUrl, index files. `null`: resolved to no project file (a
+   * package, an unresolved alias). Absent: not resolved by the graph (a
+   * dynamic import or require), so the engine resolves it itself.
+   */
+  resolvedPath?: string | null;
 }
 
 
@@ -140,8 +148,9 @@ function checkModuleBoundary(
   }
 
   for (const imp of imports) {
-    // Only check relative imports (inter-module) and internal absolute imports
-    const resolved = resolveImportPath(filePath, imp.moduleSpecifier);
+    // The graph's resolution when it has one; the engine's own only for
+    // imports the graph never resolved (dynamic import, require).
+    const resolved = imp.resolvedPath !== undefined ? imp.resolvedPath : resolveImportPath(filePath, imp.moduleSpecifier);
     if (resolved && matchesPattern(rule.to, resolved)) {
       violations.push({
         ruleId: rule.id,

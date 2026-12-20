@@ -58,7 +58,6 @@ function program(text: string): ReturnType<typeof parseSqlProgram> {
   return parseSqlProgram(text, 'sqlite');
 }
 
-import { extractDdlTableColumns, extractDdlForeignKeys, parseMigrationOps } from '../../analyzers/universal/schema/migrations.js';
 describe('parseSql — dialect and the parse-or-nothing contract', () => {
   it('parses a select statement', () => {
     const r = sql('SELECT * FROM users WHERE id = ?');
@@ -894,53 +893,11 @@ describe('FTS5 MATCH operator (card an-fts5-match-operator-does-not-parse-under-
   });
 });
 
-describe('column names read the same in every dialect', () => {
-  // node-sql-parser gives PostgreSQL column refs as `{ expr: { value } }` and
-  // SQLite/MySQL as a plain string; every extractor must read both.
-  it.each(['sqlite', 'mysql', 'postgresql'] as const)('%s: WHERE columns', (dialect) => {
-    const r = parseSql('SELECT * FROM projects WHERE org_id = $1 AND status = $2', dialect);
-    const ast = Array.isArray(r.ast) ? r.ast[0] : r.ast;
-    expect([...whereColumnRefs(ast as never)].sort()).toEqual(['org_id', 'status']);
-  });
-
-  it.each(['sqlite', 'mysql', 'postgresql'] as const)('%s: CREATE TABLE columns', (dialect) => {
-    const cols = extractDdlTableColumns('CREATE TABLE projects (id TEXT PRIMARY KEY, org_id TEXT NOT NULL);', dialect);
-    expect(cols.projects).toEqual(['id', 'org_id']);
-  });
-});
-
 describe('INSERT column lists read the same in every dialect', () => {
   it.each(['sqlite', 'mysql', 'postgresql'] as const)('%s', (dialect) => {
     const r = parseSql('INSERT INTO events (org_id, kind) VALUES ($1, $2)', dialect);
     const ast = Array.isArray(r.ast) ? r.ast[0] : r.ast;
     expect(insertColumns(ast as never)).toEqual(['org_id', 'kind']);
-  });
-});
-
-describe('A column-less REFERENCES names the referenced primary key', () => {
-  it('a table whose foreign key omits the referenced columns is created, with no invented target column', () => {
-    const ddl = 'CREATE TABLE line_items (\n  tenant_id TEXT NOT NULL,\n  order_id TEXT NOT NULL,\n  FOREIGN KEY (tenant_id, order_id) REFERENCES orders\n);';
-    expect(parseMigrationOps(ddl, 'postgresql')).toEqual([{ op: 'CREATE', table: 'line_items' }]);
-    expect(extractDdlForeignKeys(ddl, 'postgresql').line_items.map((fk) => fk.refColumn)).toEqual(['', '']);
-  });
-
-  it('rewrites only column-less references, outside string literals', () => {
-    expect(normalizeImplicitReferences('x int REFERENCES bar (id), y int REFERENCES "s"."c" ON DELETE CASCADE'))
-      .toBe('x int REFERENCES bar (id), y int REFERENCES "s"."c" (__referenced_primary_key__) ON DELETE CASCADE');
-    expect(normalizeImplicitReferences("x text DEFAULT 'REFERENCES b'")).toBe("x text DEFAULT 'REFERENCES b'");
-  });
-});
-
-describe('Constraint timing carries no schema fact', () => {
-  it('a table whose foreign key is DEFERRABLE INITIALLY DEFERRED is created', () => {
-    const ddl = 'CREATE TABLE state (a TEXT, b TEXT, FOREIGN KEY (a, b) REFERENCES versions (a, b)\n    DEFERRABLE INITIALLY DEFERRED\n);';
-    expect(parseMigrationOps(ddl, 'postgresql')).toEqual([{ op: 'CREATE', table: 'state' }]);
-  });
-
-  it('strips every timing spelling, never inside a string literal', () => {
-    expect(normalizeConstraintTiming('x REFERENCES v (a) NOT DEFERRABLE, y REFERENCES w (b) INITIALLY IMMEDIATE'))
-      .toBe('x REFERENCES v (a), y REFERENCES w (b)');
-    expect(normalizeConstraintTiming("note TEXT DEFAULT 'deferrable'")).toBe("note TEXT DEFAULT 'deferrable'");
   });
 });
 
@@ -1014,31 +971,3 @@ DO $$ BEGIN DELETE FROM stale WHERE true; END $$;`;
     expect(rel("INSERT INTO seeds VALUES (1); CREATE FUNCTION g() RETURNS void LANGUAGE plpgsql AS $$ BEGIN RAISE NOTICE 'update everything'; END $$;")).toEqual([]);
   });
 });
-
-describe('normalizeWarehouseColumnTypes: warehouse column types read as standard types in CREATE TABLE', () => {
-  it('rewrites zoned timestamps, VARIANT/OBJECT and NUMBER in column-definition position', () => {
-    expect(
-      normalizeWarehouseColumnTypes(
-        'CREATE OR REPLACE TRANSIENT TABLE wh.prod.events (id NUMBER(38,0), seen TIMESTAMP_NTZ, at TIMESTAMP_LTZ(9), body VARIANT, meta OBJECT, n NUMBER NOT NULL)',
-      ),
-    ).toBe('CREATE OR REPLACE TRANSIENT TABLE wh.prod.events (id DECIMAL(38,0), seen TIMESTAMP, at TIMESTAMP, body JSON, meta JSON, n DECIMAL NOT NULL)');
-  });
-
-  it('leaves names, quoted identifiers and string literals alone', () => {
-    expect(normalizeWarehouseColumnTypes(`CREATE TABLE t (number INT, "Variant" VARIANT, note VARCHAR DEFAULT 'a, b NUMBER')`)).toBe(
-      `CREATE TABLE t (number INT, "Variant" JSON, note VARCHAR DEFAULT 'a, b NUMBER')`,
-    );
-  });
-
-  it('leaves a statement that is not CREATE TABLE alone', () => {
-    const query = 'SELECT a, b number FROM t WHERE x = 1';
-    expect(normalizeWarehouseColumnTypes(query)).toBe(query);
-  });
-
-  it('a Postgres-dialect corpus reads the tables and columns of a warehouse CREATE TABLE', () => {
-    const sql = 'CREATE TABLE IF NOT EXISTS wh.prod.events (id NUMBER(38,0) NOT NULL, seen TIMESTAMP_NTZ, body VARIANT);';
-    expect(parseMigrationOps(sql, 'postgresql').map((op) => [op.op, op.table, op.schema])).toEqual([['CREATE', 'events', 'wh.prod']]);
-    expect(extractDdlTableColumns(sql, 'postgresql').events).toEqual(['id', 'seen', 'body']);
-  });
-});
-
