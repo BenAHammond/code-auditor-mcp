@@ -8,3 +8,10 @@ type User struct {
 	Age   int    `json:"age"`
 	Admin bool   `json:"admin"`
 }
+
+// CreateUserRequest is the body the API decodes to create a user.
+type CreateUserRequest struct {
+	Email string  `json:"email"`
+	Role  string  `json:"role"`
+	Note  *string `json:"note"`
+}

@@ -33,6 +33,7 @@ import { RULE_REGISTRY } from '../../analyzers/ruleRegistry.js';
 import {
   SchemaValidator,
   extractSchemas,
+  extractPropertyNames,
   type SchemaViolation,
 } from '../../analyzers/cross-language/SchemaValidator.js';
 import type { CrossLanguageEntity } from '../../types/crossLanguage.js';
@@ -55,7 +56,7 @@ const META = RULE_REGISTRY;
  */
 async function validate(entities: Entity[]): Promise<SchemaViolation[]> {
   const schemas = extractSchemas(entities as unknown as CrossLanguageEntity[]);
-  return new SchemaValidator().validateSchemas(schemas);
+  return new SchemaValidator().withPropertyNames(extractPropertyNames(entities)).validateSchemas(schemas);
 }
 
 /** Emit one finding per violation of the given type, re-homed from the reducer. */

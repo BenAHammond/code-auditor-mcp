@@ -64,9 +64,10 @@ function tsInterface(name: string): CrossLanguageEntity {
   } as CrossLanguageEntity;
 }
 
-/** Field names that `missing-field` reports for a Go-reference/TS-current pair. */
-async function missingFields(goFields: Array<{ name: string; type: string }>): Promise<string[]> {
-  const schemas = extractSchemas([goStruct('Thing', [{ name: 'Label', type: 'string' }, ...goFields]), tsInterface('Thing')]);
+/** Field names that `missing-field` reports for a Go/TS pair. Requiredness
+ *  matters where Go reads the JSON, so the pair is a request body by default. */
+async function missingFields(goFields: Array<{ name: string; type: string }>, name = 'ThingRequest'): Promise<string[]> {
+  const schemas = extractSchemas([goStruct(name, [{ name: 'Label', type: 'string' }, ...goFields]), tsInterface(name)]);
   const violations = await new SchemaValidator().validateSchemas(schemas);
   return violations.filter(v => v.rule === 'missing-field').map(v => v.fieldName!);
 }
@@ -82,6 +83,12 @@ describe('missing-field (Go required = non-nilable value type)', () => {
 
   it('inverse near-miss — an exported value-type field absent DOES fire (is required)', async () => {
     expect(await missingFields([{ name: 'Count', type: 'int' }])).toContain('Count');
+  });
+
+  it('a response Go sends may carry fields the reader leaves out: no finding', async () => {
+    // TS cannot read an undeclared field, so a reader that lists only what it
+    // uses is not a defect; only a request body loses a required field.
+    expect(await missingFields([{ name: 'Count', type: 'int' }], 'Thing')).toEqual([]);
   });
 
   it('an unexported field never reaches the wire, so its absence does not fire', async () => {

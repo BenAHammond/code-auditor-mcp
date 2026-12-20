@@ -6,8 +6,12 @@ import (
 	"os/exec"
 )
 
-// AWS's documented example key ID: a real credential format, published as an example.
-const awsKeyID = "AKIAIOSFODNN7EXAMPLE" // want: hardcoded-secret
+// A random password assigned to a credential name.
+const dbPassword = "Rk4v9QzL2xT7mWp3" // want: hardcoded-secret
+
+// AWS's documented example key ID: a real credential format, but published as
+// an example, so it is not a secret.
+const awsKeyID = "AKIAIOSFODNN7EXAMPLE" // want-not: hardcoded-secret
 
 const dsn = "postgres://admin:s3cret@db.internal:5432/app" // want: hardcoded-connection
 
@@ -36,6 +40,9 @@ func Connect() string { return dsn }
 
 // Key returns the key.
 func Key() string { return awsKeyID }
+
+// Password returns the password.
+func Password() string { return dbPassword }
 
 const gitBin = "git"
 

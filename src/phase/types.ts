@@ -1217,7 +1217,14 @@ export type Entity = {
      *  `const ns = require(…)`, Go package names): a member call through one
      *  may resolve to that module's free function; any other may not. */
     namespaceImports?: string[];
-    fields?: ReadonlyArray<{ name: string; type?: string; isExported?: boolean; tag?: string }>;
+    /** Go struct fields; an embedded field (`Base`, `*pkg.Base`) has no
+     *  `name` and carries its type in `embedded`. */
+    fields?: ReadonlyArray<{ name?: string; embedded?: string; type?: string; isExported?: boolean; tag?: string }>;
+    /** A `type-alias` entity: the wire primitive the named type stands for. */
+    aliasOf?: string;
+    /** A `property-names` entity: every property name the file declares or
+     *  reads (TS), or writes as a map key (Go). */
+    names?: string[];
     /** A Lua file's module links (the `lua` producer's one `module` entity per
      *  file; see `luaModuleEntities.ts`), resolved file → file by the
      *  dependency-graph rules. */

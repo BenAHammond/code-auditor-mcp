@@ -42,10 +42,23 @@ describe('SchemaValidator (cross-language pairs)', () => {
     const missing = violations.filter(v => v.rule === 'missing-field');
     const extra = violations.filter(v => v.rule === 'extra-field');
 
-    // `email` is required in the TS reference but absent from the Go struct.
-    expect(missing.some(v => v.fieldName === 'email')).toBe(true);
-    // `username` exists only in the Go struct.
-    expect(extra.some(v => v.fieldName === 'username')).toBe(true);
+    // Go sends `User`: TS requires `email`, which Go never sends, so it is
+    // always undefined when read.
+    expect(extra.map(v => v.fieldName)).toEqual(['email']);
+    expect(extra[0].message).toMatch(/never sends it, so it is always undefined/);
+    // `username` exists only in the Go struct: a reader that leaves it out is fine.
+    expect(missing).toEqual([]);
+  });
+
+  it('a request body Go reads: a required Go field the client never sends is missing', async () => {
+    const violations = await new SchemaValidator().validateSchemas([
+      tsInterface({ name: 'CreateUserRequest' }),
+      goStruct({ name: 'CreateUserRequest' }),
+    ]);
+    expect(violations.filter(v => v.rule === 'missing-field').map(v => v.fieldName)).toEqual(['username']);
+    expect(violations.filter(v => v.rule === 'missing-field')[0].message).toMatch(/server sees the zero value/);
+    // The client sending `email`, which Go ignores, is not a defect.
+    expect(violations.filter(v => v.rule === 'extra-field')).toEqual([]);
   });
 
   it('emits nothing when a cross-language pair aligns', async () => {
@@ -159,6 +172,9 @@ describe('crossLanguagePairs — same name is not enough', () => {
     const row = schema('go', 'db/models.go', ['ID', 'Name', 'URL']);
     expect(crossLanguagePairs([api, row])).toEqual([[api, row]]);
     const violations = await new SchemaValidator().validateSchemas([api, row]);
-    expect(violations.filter((v) => v.rule === 'missing-field').map((v) => v.fieldName).sort()).toEqual(['id', 'name', 'url']);
+    const missing = violations.filter((v) => v.rule === 'missing-field');
+    // The finding names the spelling Go sends; TS reads another, always undefined.
+    expect(missing.map((v) => v.fieldName).sort()).toEqual(['ID', 'Name', 'URL']);
+    expect(missing[0].message).toMatch(/always undefined/);
   });
 });

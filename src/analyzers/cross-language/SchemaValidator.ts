@@ -14,6 +14,9 @@ export interface SchemaDefinition {
   file: string;
   line: number;
   fields: SchemaField[];
+  /** True when some fields could not be read (a Go struct embeds a type the
+   *  corpus does not define), so a field absent here may still be sent. */
+  open?: boolean;
   version?: string;
   deprecated?: boolean;
 }
@@ -47,7 +50,6 @@ export interface SchemaViolation extends Violation {
 }
 
 export interface SchemaValidationOptions {
-  strictTypeChecking?: boolean;
   allowAdditionalFields?: boolean;
   checkDeprecated?: boolean;
   versionTolerance?: 'strict' | 'minor' | 'major';
@@ -80,7 +82,6 @@ export class SchemaValidator {
    */
   constructor(options: SchemaValidationOptions = {}) {
     this.options = {
-      strictTypeChecking: true,
       allowAdditionalFields: false,
       checkDeprecated: true,
       versionTolerance: 'minor',
@@ -93,6 +94,22 @@ export class SchemaValidator {
    * Validate schema consistency across multiple languages
    * @param schemas
    * @returns
+   */
+  /** Property names each language's code declares or reads, from
+   *  {@link extractPropertyNames}; empty when the caller supplies none. */
+  private propertyNames = new Map<string, Set<string>>();
+
+  /** Supply the property names a language's code names, for spelling pairs.
+   *  @param names Per language, every property name its code declares or reads. */
+  withPropertyNames(names: Map<string, Set<string>>): this {
+    this.propertyNames = names;
+    return this;
+  }
+
+  /**
+   * Compare every cross-language pair of schemas.
+   * @param schemas Every extracted schema, all languages.
+   * @returns The violations of all three schema rules.
    */
   async validateSchemas(schemas: SchemaDefinition[]): Promise<SchemaViolation[]> {
     const violations: SchemaViolation[] = [];
@@ -123,10 +140,117 @@ export class SchemaValidator {
     const refFields = new Map(reference.fields.map(f => [f.name, f]));
     const curFields = new Map(current.fields.map(f => [f.name, f]));
 
-    violations.push(...this.checkMissingFields(refFields, curFields, reference, current));
-    violations.push(...this.checkExtraFields(refFields, curFields, reference, current));
+    // Spelling pairs: the same field in another case style on each side
+    // (`signature_unknown` / `signatureUnknown`). Taken out of the missing and
+    // extra checks; reported only when no code reads the wire spelling.
+    violations.push(...this.checkSpellingPairs(refFields, curFields, reference, current));
+
+    const go = reference.language === 'go' ? reference : current.language === 'go' ? current : null;
+    if (go) {
+      violations.push(...this.checkWireDirection(go, go === reference ? current : reference, go === reference ? refFields : curFields, go === reference ? curFields : refFields));
+    } else {
+      violations.push(...this.checkMissingFields(refFields, curFields, reference, current));
+      if (!reference.open && !current.open) {
+        violations.push(...this.checkExtraFields(refFields, curFields, reference, current));
+      }
+    }
     violations.push(...this.checkFieldTypes(refFields, curFields, reference, current));
 
+    return violations;
+  }
+
+  /**
+   * Missing and extra fields between a Go struct and its counterpart, judged by
+   * which way the JSON travels. Go reads a request body: a required Go field
+   * the other side never sends arrives as its zero value. Go sends everything
+   * else: a field the reader requires that Go never sends is always undefined.
+   * A reader that leaves out fields it does not use, a sender that adds fields
+   * Go ignores, and an optional declared field are not defects.
+   */
+  private checkWireDirection(
+    go: SchemaDefinition,
+    other: SchemaDefinition,
+    goFields: Map<string, SchemaField>,
+    otherFields: Map<string, SchemaField>,
+  ): SchemaViolation[] {
+    const violations: SchemaViolation[] = [];
+    const base = { file: other.file, line: other.line, severity: 'severe' as const, schemas: [go, other], analyzer: 'schema-validator', category: 'cross-language-schema' };
+    if (goReadsSchema(go, other)) {
+      for (const [name, field] of goFields) {
+        if (!field.required || otherFields.has(name)) continue;
+        violations.push({
+          ...base,
+          rule: 'missing-field', violationType: 'missing-field', fieldName: name,
+          message: `${go.name} (${where(go)}) reads required '${name}' (${field.type}), but ${other.name} does not send it, so the server sees the zero value.`,
+          suggestion: `Add '${name}' to ${other.name} and set it where the request is built, or make it optional in ${go.name} (a pointer or \`omitempty\`).`,
+        });
+      }
+      return violations;
+    }
+    if (go.open) return violations;
+    const goMapKeys = this.propertyNames.get('go');
+    for (const [name, field] of otherFields) {
+      if (!field.required || goFields.has(name)) continue;
+      // Go writes this name into a map somewhere: a hand-built response
+      // (`map[string]any{"status": …}`) may send it, whatever the struct says.
+      if (goMapKeys?.has(name)) continue;
+      violations.push({
+        ...base,
+        rule: 'extra-field', violationType: 'extra-field', fieldName: name,
+        message: `${other.name} requires '${name}', but ${go.name} (${where(go)}) never sends it, so it is always undefined when read.`,
+        suggestion: `Send '${name}' from ${go.name} (a field with a json tag), or mark it optional (\`${name}?:\`) in ${other.name} and handle its absence.`,
+      });
+    }
+    return violations;
+  }
+
+  /**
+   * Pair fields spelled in different case styles across the two sides, remove
+   * them from both maps, and report each pair whose wire spelling no code in
+   * the reading language ever names: those are read as sent, so the declared
+   * spelling is always undefined. A pair whose wire spelling is named somewhere
+   * is a converted view (`raw.signature_unknown` → `signatureUnknown`).
+   */
+  private checkSpellingPairs(
+    refFields: Map<string, SchemaField>,
+    curFields: Map<string, SchemaField>,
+    reference: SchemaDefinition,
+    current: SchemaDefinition,
+  ): SchemaViolation[] {
+    const violations: SchemaViolation[] = [];
+    const fold = (n: string) => n.toLowerCase().replace(/[-_]/g, '');
+    const curByFold = new Map<string, string>();
+    for (const name of curFields.keys()) if (!refFields.has(name)) curByFold.set(fold(name), name);
+    const wire = reference.language === 'go' ? reference : current.language === 'go' ? current : null;
+    const reader = wire === reference ? current : reference;
+    for (const [refName] of [...refFields]) {
+      if (curFields.has(refName)) continue;
+      const curName = curByFold.get(fold(refName));
+      if (!curName) continue;
+      refFields.delete(refName);
+      curFields.delete(curName);
+      if (!wire) continue;
+      const wireName = wire === reference ? refName : curName;
+      const readName = wire === reference ? curName : refName;
+      // Without property names for the reading language there is no evidence
+      // of a conversion, so the pair is reported. Go writing the reader's
+      // spelling as a map key means a hand-built response sends it.
+      if (this.propertyNames.get(reader.language)?.has(wireName)) continue;
+      if (this.propertyNames.get('go')?.has(readName)) continue;
+      violations.push({
+        file: reader.file,
+        line: reader.line,
+        severity: 'severe',
+        message: `${wire.name} (${where(wire)}) sends '${wireName}', but ${reader.name} declares '${readName}' and no ${reader.language} code reads '${wireName}'. Read from the response as sent, '${readName}' is always undefined.`,
+        rule: 'missing-field',
+        violationType: 'missing-field',
+        schemas: [reference, current],
+        fieldName: wireName,
+        suggestion: `Rename '${readName}' to '${wireName}' in ${reader.name}, or convert the response's keys to '${readName}' where it is read.`,
+        analyzer: 'schema-validator',
+        category: 'cross-language-schema',
+      });
+    }
     return violations;
   }
 
@@ -147,7 +271,7 @@ export class SchemaValidator {
         file: current.file,
         line: current.line,
         severity: 'severe',
-        message: `Missing required field '${fieldName}' in ${current.type} ${current.name}`,
+        message: `${reference.name} (${where(reference)}) always has '${fieldName}' (${refField.type}), but ${current.name} does not declare it, so code using ${current.name} cannot see it.`,
         rule: "missing-field",
         violationType: 'missing-field',
         schemas: [reference, current],
@@ -180,7 +304,7 @@ export class SchemaValidator {
         file: current.file,
         line: current.line,
         severity: 'severe',
-        message: `Extra field '${fieldName}' in ${current.type} ${current.name}`,
+        message: `${current.name} declares '${fieldName}', but ${reference.name} (${where(reference)}) has no such field, so it is never sent and always undefined when read.`,
         rule: 'extra-field',
         violationType: 'extra-field',
         schemas: [reference, current],
@@ -222,49 +346,25 @@ export class SchemaValidator {
    */
   private compareFieldTypes(cmp: FieldComparison): SchemaViolation | null {
     const { fieldName, refField, curField, reference: refSchema, current: curSchema } = cmp;
-    const normalizedRefType = normalizeType(refField.type, refSchema.language);
-    const normalizedCurType = normalizeType(curField.type, curSchema.language);
+    const normalizedRefType = wireType(normalizeType(refField.type, refSchema.language));
+    const normalizedCurType = wireType(normalizeType(curField.type, curSchema.language));
 
-    if (this.options.strictTypeChecking) {
-      if (normalizedRefType !== normalizedCurType) {
-        return {
-          file: curSchema.file,
-          line: curSchema.line,
-          severity: 'severe',
-          message: `Type-name strings differ for field '${fieldName}': expected ${normalizedRefType}, got ${normalizedCurType}`,
-          rule: "schema-field-mismatch",
-          violationType: 'schema-field-mismatch',
-          schemas: [refSchema, curSchema],
-          fieldName,
-          expectedType: normalizedRefType,
-          actualType: normalizedCurType,
-          suggestion: `Change field type to ${normalizedRefType} or update the reference schema`,
-          analyzer: 'schema-validator',
-          category: 'cross-language-schema'
-        };
-      }
-    } else {
-      // Loose type checking - check for compatibility
-      if (!areTypesCompatible(normalizedRefType, normalizedCurType)) {
-        return {
-          file: curSchema.file,
-          line: curSchema.line,
-          severity: 'severe',
-          message: `Potentially incompatible types for field '${fieldName}': ${normalizedRefType} vs ${normalizedCurType}`,
-          rule: "schema-field-mismatch",
-          violationType: 'schema-field-mismatch',
-          schemas: [refSchema, curSchema],
-          fieldName,
-          expectedType: normalizedRefType,
-          actualType: normalizedCurType,
-          suggestion: 'Verify type compatibility across language boundaries',
-          analyzer: 'schema-validator',
-          category: 'cross-language-schema'
-        };
-      }
-    }
-
-    return null;
+    if (wireShapesMatch(normalizedRefType, normalizedCurType)) return null;
+    return {
+      file: curSchema.file,
+      line: curSchema.line,
+      severity: 'severe',
+      message: `'${fieldName}' is ${normalizedRefType} in ${refSchema.name} (${where(refSchema)}) but ${normalizedCurType} in ${curSchema.name}, so code using ${curSchema.name} treats the value as the wrong kind.`,
+      rule: "schema-field-mismatch",
+      violationType: 'schema-field-mismatch',
+      schemas: [refSchema, curSchema],
+      fieldName,
+      expectedType: normalizedRefType,
+      actualType: normalizedCurType,
+      suggestion: `Make '${fieldName}' ${normalizedRefType} in ${curSchema.name}, or change ${refSchema.name} if it is the side that is wrong.`,
+      analyzer: 'schema-validator',
+      category: 'cross-language-schema'
+    };
   }
 
 }
@@ -288,6 +388,40 @@ function groupSchemasByName(schemas: SchemaDefinition[]): Map<string, SchemaDefi
   }
 
   return groups;
+}
+
+/** A Go struct named as something Go decodes from the client. */
+const GO_REQUEST_NAME = /(Request|Req|Body|Input|Params|Payload|Command|Form)$/;
+
+/** Whether Go reads this pair's JSON (a request body) rather than sends it. */
+function goReadsSchema(go: SchemaDefinition, other: SchemaDefinition): boolean {
+  return GO_REQUEST_NAME.test(go.name) || GO_REQUEST_NAME.test(other.name);
+}
+
+/** `file.go:12`: where a schema is declared, for messages. */
+function where(schema: SchemaDefinition): string {
+  return `${schema.file.split('/').pop()}:${schema.line}`;
+}
+
+/**
+ * Per language, every property name its code declares or reads, from the
+ * `property-names` entities.
+ * @param entities The cross-language entities.
+ * @returns The names by language (`javascript` folded into `typescript`).
+ */
+export function extractPropertyNames(
+  entities: ReadonlyArray<{ type: string; language: string; metadata?: { names?: unknown } }>,
+): Map<string, Set<string>> {
+  const out = new Map<string, Set<string>>();
+  for (const e of entities) {
+    const names = e.metadata?.names;
+    if (e.type !== 'property-names' || !Array.isArray(names)) continue;
+    const lang = e.language === 'javascript' ? 'typescript' : e.language;
+    const set = out.get(lang) ?? new Set<string>();
+    for (const n of names) if (typeof n === 'string') set.add(n);
+    out.set(lang, set);
+  }
+  return out;
 }
 
 /**
@@ -365,10 +499,58 @@ export function crossLanguagePairs(schemas: SchemaDefinition[]): Array<[SchemaDe
           if (share > bestShare) { best = [ref, cur]; bestShare = share; }
         }
       }
-      if (best && bestShare >= MIN_SHARED_FIELD_SHARE) pairs.push(best);
+      if (best && bestShare >= MIN_SHARED_FIELD_SHARE) pairs.push(closerCounterpart(best, schemas));
     }
   }
   return pairs;
+}
+
+/** Folded field names: `signature_unknown`, `signatureUnknown` and
+ *  `SIGNATURE_UNKNOWN` are one name. */
+function foldedNames(schema: SchemaDefinition): Set<string> {
+  return new Set(schema.fields.map((f) => f.name.toLowerCase().replace(/[-_]/g, '')));
+}
+
+function jaccard(a: Set<string>, b: Set<string>): number {
+  let shared = 0;
+  for (const n of a) if (b.has(n)) shared++;
+  const union = a.size + b.size - shared;
+  return union === 0 ? 0 : shared / union;
+}
+
+/** A pair this much closer in shape than the same-named one replaces it. */
+const CLOSER_MARGIN = 0.15;
+/** ...and only when it is itself this close. */
+const CLOSER_MIN = 0.6;
+
+/**
+ * Replace a same-named pair with a differently named counterpart when that one
+ * is plainly the same shape and the same-named one is not: a TS admin
+ * `SessionInfo` that mirrors Go's `InternalSessionAdminInfo` field for field,
+ * not Go's public `SessionInfo`.
+ *
+ * @param pair The same-named [reference, current] pair.
+ * @param schemas Every schema, for the alternatives.
+ * @returns The pair to compare.
+ */
+function closerCounterpart(pair: [SchemaDefinition, SchemaDefinition], schemas: SchemaDefinition[]): [SchemaDefinition, SchemaDefinition] {
+  const [ref, cur] = pair;
+  const refNames = foldedNames(ref);
+  const curNames = foldedNames(cur);
+  let best = pair;
+  let bestScore = jaccard(refNames, curNames);
+  const floor = bestScore + CLOSER_MARGIN;
+  for (const s of schemas) {
+    if (s === ref || s === cur) continue;
+    if (s.language === cur.language) {
+      const j = jaccard(refNames, foldedNames(s));
+      if (j >= floor && j >= CLOSER_MIN && j > bestScore) { best = [ref, s]; bestScore = j; }
+    } else if (s.language === ref.language) {
+      const j = jaccard(foldedNames(s), curNames);
+      if (j >= floor && j >= CLOSER_MIN && j > bestScore) { best = [s, cur]; bestScore = j; }
+    }
+  }
+  return best;
 }
 
 /**
@@ -405,6 +587,8 @@ const PRIMITIVE_ALIASES: Record<string, Record<string, string>> = {
     'float32': 'number', 'float64': 'number',
     'bool': 'boolean',
     'time.Time': 'datetime',
+    // Already-encoded JSON, passed through as whatever value it holds.
+    'json.RawMessage': 'any',
     'any': 'any', 'interface{}': 'any', 'interface': 'any',
   },
   'python': {
@@ -461,7 +645,9 @@ function listType(inner: string, language: string): string {
 }
 
 function normalizeType(type: string, language: string): string {
-  const t = stripNullability(type);
+  // One line, no comments: a multi-line inline type (`Array<{\n  id: …\n}>`)
+  // reads the same as its one-line spelling.
+  const t = stripNullability(type.replace(/\/\/[^\n]*|\/\*[\s\S]*?\*\//g, ' ').replace(/\s+/g, ' '));
   if (!t) return 'any';
 
   // Map: `map[K]V` (Go) / `Record<K,V>` / `Map<K,V>` (TS).
@@ -473,7 +659,7 @@ function normalizeType(type: string, language: string): string {
   // Slice / array: `[]T` and `[N]T` (Go) / `T[]` (TS) / `Array<T>` / `List<T>`.
   m = t.match(/^\[\](.+)$/) || t.match(/^\[[0-9]*\](.+)$/);
   if (m) return listType(m[1], language);
-  m = t.match(/^(.+)\[\]$/);
+  m = t.match(/^\((.+)\)\[\]$/) || t.match(/^(.+)\[\]$/);
   if (m) return listType(m[1], language);
   m = t.match(/^(?:Array|List|ArrayList)<(.+)>$/);
   if (m) return listType(m[1], language);
@@ -482,26 +668,52 @@ function normalizeType(type: string, language: string): string {
 }
 
 /**
- * Check if two normalized types are compatible (loose mode).
- *
- * After normalization, most cross-language equivalences are already equal, so
- * loose compatibility reduces to: equality, `any` as a wildcard, and recursive
- * comparison of container elements.
+ * The type as it travels in JSON, the wire these contracts describe. JSON has no
+ * date type: Go's encoding/json writes `time.Time` as an RFC 3339 string, so a
+ * `datetime` is a `string` on the wire. A TS union of string literals
+ * (`'raw' | 'assembled'`) is a string the reader narrows, so it is `string` too.
+ * Applied inside lists and maps.
+ * @param type A normalized type (`datetime`, `list<'a'|'b'>`).
+ * @returns The type as JSON carries it (`string`, `list<string>`).
  */
-function areTypesCompatible(type1: string, type2: string): boolean {
-  if (type1 === type2) return true;
-  if (type1 === 'any' || type2 === 'any') return true;
-
-  const l1 = type1.match(/^list<(.+)>$/);
-  const l2 = type2.match(/^list<(.+)>$/);
-  if (l1 && l2) return areTypesCompatible(l1[1], l2[1]);
-
-  const m1 = type1.match(/^map<(.+),(.+)>$/);
-  const m2 = type2.match(/^map<(.+),(.+)>$/);
-  if (m1 && m2) return areTypesCompatible(m1[1], m2[1]) && areTypesCompatible(m1[2], m2[2]);
-
-  return false;
+export function wireType(type: string): string {
+  const literalUnion = /^'[^']*'(?:\|'[^']*')*$|^"[^"]*"(?:\|"[^"]*")*$/;
+  return type
+    .replace(/\bdatetime\b/g, 'string')
+    .replace(/(^|[<,])([^<>,]+)(?=$|[>,])/g, (_m, pre: string, t: string) => pre + (literalUnion.test(t.trim()) ? 'string' : t));
 }
+
+/** Canonical primitive categories after normalization. */
+const WIRE_PRIMITIVES = new Set(['string', 'number', 'boolean', 'any', 'null']);
+
+/** A JSON object on the wire: an inline object type, a map, or a named type
+ *  that is not a primitive (a struct / interface). Two object shapes are not
+ *  judged by their type names, which differ across languages by convention
+ *  (`userInfo` / `UserInfo`, `pkg.Profile` / `UserProfile`); their members are compared where the nested types
+ *  are themselves paired. */
+function isObjectShape(type: string): boolean {
+  const t = type.trim();
+  if (t.startsWith('{') || t.startsWith('map<')) return true;
+  // An intersection of object shapes (`Layout & { text: string }`).
+  if (t.includes('&')) return t.split('&').every((part) => isObjectShape(part));
+  return /^[A-Za-z_][\w.]*$/.test(t) && !WIRE_PRIMITIVES.has(t);
+}
+
+/**
+ * Whether two normalized field types describe the same JSON shape: equal, a
+ * wildcard on either side, two object shapes, or lists of matching shapes.
+ * @param a The reference type.
+ * @param b The current type.
+ * @returns True when the JSON shapes match.
+ */
+export function wireShapesMatch(a: string, b: string): boolean {
+  if (a === b || a === 'any' || b === 'any') return true;
+  const la = a.match(/^list<([\s\S]+)>$/);
+  const lb = b.match(/^list<([\s\S]+)>$/);
+  if (la && lb) return wireShapesMatch(la[1], lb[1]);
+  return isObjectShape(a) && isObjectShape(b);
+}
+
 
 // ---------------------------------------------------------------------------
 // Schema extraction (pure functions — no validator state)
@@ -514,6 +726,17 @@ function areTypesCompatible(type1: string, type2: string): boolean {
  */
 export function extractSchemas(entities: CrossLanguageEntity[]): SchemaDefinition[] {
   const schemas: SchemaDefinition[] = [];
+  // Named types that are a primitive on the wire (Go `type Kind string`, TS
+  // `type Kind = 'a' | 'b'`), per language, so a field typed by the alias is
+  // compared as the primitive it marshals to.
+  const aliases = new Map<string, Map<string, string>>();
+  for (const entity of entities) {
+    if (entity.type !== 'type-alias' || typeof entity.metadata?.aliasOf !== 'string') continue;
+    const lang = entity.language === 'javascript' ? 'typescript' : entity.language;
+    const table = aliases.get(lang) ?? new Map<string, string>();
+    table.set(entity.name, entity.metadata.aliasOf);
+    aliases.set(lang, table);
+  }
 
   for (const entity of entities) {
     // TypeScript interfaces
@@ -535,7 +758,62 @@ export function extractSchemas(entities: CrossLanguageEntity[]): SchemaDefinitio
     // notApplicable reason ("protobuf extraction not implemented") instead.
   }
 
+  flattenEmbeddedGoFields(schemas, entities);
+  for (const schema of schemas) {
+    const table = aliases.get(schema.language);
+    if (!table) continue;
+    for (const field of schema.fields) field.type = resolveAliases(field.type, table);
+  }
   return schemas;
+}
+
+/**
+ * Lift embedded Go struct fields into the embedding struct, as encoding/json
+ * marshals them: an untagged embedded `Base` or `*Base` contributes Base's wire
+ * fields (recursively). An embedded type the corpus does not define marks the
+ * schema open: its fields are sent but unknown here.
+ */
+function flattenEmbeddedGoFields(schemas: SchemaDefinition[], entities: CrossLanguageEntity[]): void {
+  const structs = new Map<string, CrossLanguageEntity>();
+  for (const e of entities) if (e.language === 'go' && e.type === 'struct' && !structs.has(e.name)) structs.set(e.name, e);
+  const wireFields = (entity: CrossLanguageEntity, seen: Set<string>): { fields: SchemaField[]; open: boolean } => {
+    const fields: SchemaField[] = [];
+    let open = false;
+    for (const field of entity.metadata?.fields ?? []) {
+      if (!field.embedded) continue;
+      const tagged = /json:"([^",]+)/.exec(field.tag ?? '');
+      if (tagged && tagged[1] !== '-') {
+        fields.push({ name: tagged[1], type: field.type, required: !/omitempty/.test(field.tag) && !String(field.type).startsWith('*') });
+        continue;
+      }
+      if (tagged) continue; // json:"-"
+      const base = String(field.embedded).replace(/^\*/, '').replace(/^.*\./, '');
+      const target = structs.get(base);
+      if (!target || seen.has(base)) { open = open || !target; continue; }
+      const own = extractGoStruct(target);
+      fields.push(...(own?.fields ?? []));
+      const deeper = wireFields(target, new Set([...seen, base]));
+      fields.push(...deeper.fields);
+      open = open || deeper.open;
+    }
+    return { fields, open };
+  };
+  for (const schema of schemas) {
+    if (schema.type !== 'go-struct') continue;
+    const entity = entities.find((e) => e.id === schema.id);
+    if (!entity) continue;
+    const lifted = wireFields(entity, new Set([entity.name]));
+    const present = new Set(schema.fields.map((f) => f.name));
+    // A field declared on the struct itself wins over a lifted one.
+    for (const f of lifted.fields) if (!present.has(f.name)) { schema.fields.push(f); present.add(f.name); }
+    if (lifted.open) schema.open = true;
+  }
+}
+
+/** Replace each alias name in a type expression (a Go `pkg.Name` qualifier
+ *  included) with the primitive it stands for. */
+function resolveAliases(type: string, table: ReadonlyMap<string, string>): string {
+  return type.replace(/\b(?:[A-Za-z_]\w*\.)?([A-Za-z_]\w*)\b/g, (whole, name: string) => table.get(name) ?? whole);
 }
 
 function extractTypeScriptInterface(entity: CrossLanguageEntity): SchemaDefinition | null {
@@ -585,6 +863,7 @@ function extractGoStruct(entity: CrossLanguageEntity): SchemaDefinition | null {
   if (entity.type !== 'struct') return null;
 
   const fields = (entity.metadata?.fields ?? []).flatMap((field: any) => {
+    if (field.embedded) return []; // lifted by flattenEmbeddedGoFields
     const wire = goJsonWireField(field.name, field.tag);
     if (!wire) return [];
     return [{
