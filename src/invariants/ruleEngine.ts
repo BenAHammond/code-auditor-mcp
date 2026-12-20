@@ -331,7 +331,7 @@ function parseCallee(callee: string): CalleeParts {
 function checkNaming(
   rule: NamingRule,
   filePath: string,
-  exportedSymbols: Array<{ name: string; line: number }>
+  exportedSymbols: Array<{ name: string; line: number; kind?: string | null }>
 ): RuleViolation[] {
   const violations: RuleViolation[] = [];
 
@@ -346,7 +346,14 @@ function checkNaming(
     return violations; // invalid regex should have been caught by validation
   }
 
+  const kinds = rule.exportKinds && rule.exportKinds.length > 0 ? new Set<string>(rule.exportKinds) : null;
   for (const sym of exportedSymbols) {
+    // A kind-scoped rule skips exports of another kind; `null` is "not a
+    // function export" (a constant, type, class). An export whose kind was
+    // never computed (`undefined`) is still judged: unknown is not "other".
+    if (kinds && sym.kind !== undefined && (sym.kind === null || !kinds.has(sym.kind))) {
+      continue;
+    }
     // Non-Latin identifiers are unclassifiable by Latin casing conventions — skip
     if (/[^\p{Script=Latin}\p{N}_$]/u.test(sym.name)) {
       continue;
@@ -599,7 +606,7 @@ export interface RuleEngineOptions {
    * Pre-extracted file data from AST (replaces regex extractImports/extractExportedSymbols).
    * Keys are repo-relative file paths. When provided, regex extraction is skipped.
    */
-  fileData?: Map<string, { imports: FileImport[]; exports: Array<{ name: string; line: number }> }>;
+  fileData?: Map<string, { imports: FileImport[]; exports: Array<{ name: string; line: number; kind?: string | null }> }>;
   /**
    * True when this is a diff-scoped audit (`code-audit changed`). When set, the
    * in-scope file set is pushed into the call-graph query as a `file_path IN (...)`
@@ -639,7 +646,7 @@ export function checkRules(options: RuleEngineOptions): RuleCheckResult {
   // Pre-extract imports and exports for all files
   interface FileData {
     imports: FileImport[];
-    exports: Array<{ name: string; line: number }>;
+    exports: Array<{ name: string; line: number; kind?: string | null }>;
   }
 
   const fileDataMap = new Map<string, FileData>();

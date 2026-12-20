@@ -12,6 +12,7 @@
  * import-ban would ban the module instead.
  */
 import path from 'node:path';
+import { EXPORT_KINDS, type ExportKind } from '../invariants/types.js';
 import { DEFAULT_CONVENTIONS_CONFIG } from '../analyzers/universal/UniversalConventionsAnalyzer.js';
 
 /** A mined convention row, as stored in the `conventions` table. */
@@ -22,6 +23,8 @@ export interface ConventionRow {
   support?: number | null;
   total_cases?: number | null;
   confidence?: number | null;
+  /** The export kind the convention was mined over (Spec 22 R5.1); null on rows from before kinds. */
+  export_kind?: string | null;
 }
 
 /** A naming invariant rule in the shape the engine and schema accept. */
@@ -32,6 +35,8 @@ export interface ProposedNamingRule {
   message: string;
   path: string;
   exports: string;
+  /** The one export kind the convention was mined over: the rule judges only that population. */
+  exportKinds?: ExportKind[];
 }
 
 /** What `proposeRules` returns: the rules, and why other conventions were left out. */
@@ -42,6 +47,9 @@ export interface ProposalResult {
   /** Each rule's support (the cases it rests on), by rule id: kept off the rule, which the schema closes. */
   support: Record<string, number>;
 }
+
+/** How a message names each export kind's population. */
+const KIND_NOUN: Record<ExportKind, string> = { 'react-component': 'components', hook: 'hooks', function: 'functions' };
 
 /** Regexes for the casings the naming miner reports. */
 const CASING_REGEX: Record<string, string> = {
@@ -68,8 +76,9 @@ export function escapeGlob(segment: string): string {
  * @param taken - Ids already used, to keep ids unique.
  * @returns A unique, readable id.
  */
-function ruleId(relDir: string, taken: Set<string>): string {
-  const slug = relDir === '.' ? 'root' : relDir.replace(/[^A-Za-z0-9]+/g, '-').replace(/^-+|-+$/g, '').toLowerCase();
+function ruleId(relDir: string, taken: Set<string>, kind?: ExportKind): string {
+  const dirSlug = relDir === '.' ? 'root' : relDir.replace(/[^A-Za-z0-9]+/g, '-').replace(/^-+|-+$/g, '').toLowerCase();
+  const slug = kind ? `${dirSlug || 'root'}-${KIND_NOUN[kind].replace(/ /g, '-')}` : dirSlug;
   let id = `naming-${slug || 'root'}`;
   for (let n = 2; taken.has(id); n++) id = `naming-${slug}-${n}`;
   taken.add(id);
@@ -96,15 +105,17 @@ export function proposeRules(rows: readonly ConventionRow[], projectRoot: string
     const rel = path.isAbsolute(row.directory) ? path.relative(projectRoot, row.directory) : row.directory;
     const relDir = (rel || '.').split(path.sep).join('/');
     if (relDir === '..' || relDir.startsWith('../') || path.isAbsolute(relDir)) { skipped.outsideProject++; continue; }
-    const id = ruleId(relDir, taken);
+    const kind = (EXPORT_KINDS as readonly string[]).includes(row.export_kind ?? '') ? row.export_kind as ExportKind : undefined;
+    const id = ruleId(relDir, taken, kind);
     supportById[id] = support;
     rules.push({
       id,
       kind: 'naming',
       severity: 'high',
-      message: `Exports in ${relDir}/ use ${row.pattern} (all ${support} today do).`,
+      message: `${kind ? `Exported ${KIND_NOUN[kind]}` : 'Exports'} in ${relDir}/ use ${row.pattern} (all ${support} today do).`,
       path: relDir === '.' ? '*' : `${escapeGlob(relDir)}/*`,
       exports: regex,
+      ...(kind && { exportKinds: [kind] }),
     });
   }
   return { rules, skipped, support: supportById };

@@ -70,6 +70,7 @@ import { buildBindingEnv, type RootResolutionEnv } from './analyzers/receiverRoo
 import type { CrossLanguageEntity } from './types/crossLanguage.js';
 import type { Dialect } from './mcp-tools/discoveryQueries.js';
 import { harvestDefinedClasses } from './styles/definedClasses.js';
+import { classifyExportKind } from './conventions/conventionMiner.js';
 
 // ── Rule ID helpers ──────────────────────────────────────────────────────────
 
@@ -583,12 +584,22 @@ export function createFunctionIndexVisitor(): Stage2Visitor {
         indexFacts,
       });
 
+      // Each export's kind, as the naming miner partitions them, so a naming
+      // rule scoped to a kind judges the same population the miner counted.
+      // `null`: not an exported function (a constant, type, class).
+      const exportedFns = new Map<string, FunctionIndexEntry>();
+      for (const fn of fnEntries) if (fn.isExported && !exportedFns.has(fn.name)) exportedFns.set(fn.name, fn);
+      const kindedExports = exportInfos.map((exp) => {
+        const fn = exportedFns.get(exp.name);
+        return { ...exp, kind: fn ? classifyExportKind({ name: fn.name, entity_type: fn.entityType, component_type: fn.componentType }) : null };
+      });
+
       return {
         violations: [],
         facts: {
           [filePath]: {
             imports: importFacts,
-            exports: exportInfos,
+            exports: kindedExports,
           },
         },
         indexFacts,
@@ -1615,11 +1626,11 @@ export function createInvariantsReducer(): Stage3Reducer {
         // B1: Build fileData from the function-index visitor's AST-extracted
         // imports/exports — replaces regex-based extractImports/extractExportedSymbols
         const functionIndexFacts = _allFacts['function-index'] as
-          Record<string, { imports?: Array<{ moduleSpecifier: string; isStatic: boolean; isDynamic: boolean; isRequire: boolean; line: number }>; exports?: Array<{ name: string; location?: { start: { line: number } }; isDefault: boolean }> }> | undefined;
+          Record<string, { imports?: Array<{ moduleSpecifier: string; isStatic: boolean; isDynamic: boolean; isRequire: boolean; line: number }>; exports?: Array<{ name: string; location?: { start: { line: number } }; isDefault: boolean; kind?: string | null }> }> | undefined;
 
         let fileData: Map<string, {
           imports: Array<{ moduleSpecifier: string; isStatic: boolean; isDynamic: boolean; isRequire: boolean; line: number }>;
-          exports: Array<{ name: string; line: number }>;
+          exports: Array<{ name: string; line: number; kind?: string | null }>;
         }> | undefined;
 
         if (functionIndexFacts) {
@@ -1642,6 +1653,7 @@ export function createInvariantsReducer(): Stage3Reducer {
                 exports: (data.exports || []).map((exp) => ({
                   name: exp.name,
                   line: exp.location?.start?.line ?? 0,
+                  kind: exp.kind,
                 })),
               });
             }

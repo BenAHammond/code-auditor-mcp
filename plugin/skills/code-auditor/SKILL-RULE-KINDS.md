@@ -110,6 +110,20 @@ Exported symbols in files matching the `path` glob must match the `exports` rege
 }
 ```
 
+Optional `exportKinds` limits the rule to exports of those kinds: `react-component`, `hook`, `function` (the kinds `conventions propose` and `init` mine per). Exports outside the list, including constants, types and classes, are not judged:
+
+```json
+{
+  "id": "components-pascal",
+  "kind": "naming",
+  "severity": "high",
+  "path": "src/components/*",
+  "exports": "^[A-Z][a-zA-Z0-9]*$",
+  "exportKinds": ["react-component"],
+  "message": "Exported components are PascalCase; hooks and constants beside them are not judged."
+}
+```
+
 ### `ast-pattern`
 
 Match AST nodes using [ast-grep](https://ast-grep.github.io/) pattern syntax. Uses `@ast-grep/napi` to parse source per-file and find pattern matches. Optionally restrict to files matching `path` and/or a specific `language`.

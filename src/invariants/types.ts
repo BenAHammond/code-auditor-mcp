@@ -38,10 +38,17 @@ export interface ModuleBoundaryRule extends RuleBase {
 }
 
 /** naming: exported symbols in files matching `path` must match the `exports` regex. */
+/** The export kinds naming conventions are mined per, and naming rules can be scoped to. */
+export const EXPORT_KINDS = ['react-component', 'hook', 'function'] as const;
+/** One of {@link EXPORT_KINDS}. */
+export type ExportKind = typeof EXPORT_KINDS[number];
+
 export interface NamingRule extends RuleBase {
   kind: 'naming';
   path: string;
   exports: string;  // regex pattern
+  /** Judge only exports of these kinds (the miner's: react-component, hook, function); absent = every export. */
+  exportKinds?: ExportKind[];
 }
 
 /** ast-pattern: match AST nodes using @ast-grep/napi pattern syntax.

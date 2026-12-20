@@ -104,6 +104,12 @@
                 "exports": {
                   "type": "string",
                   "description": "RegExp pattern. Exported symbols in matching files must match this."
+                },
+                "exportKinds": {
+                  "type": "array",
+                  "minItems": 1,
+                  "items": { "enum": ["react-component", "hook", "function"] },
+                  "description": "Judge only exports of these kinds. Omit to judge every export."
                 }
               }
             }

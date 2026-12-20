@@ -1329,3 +1329,33 @@ describe('scoped audit behavior', async () => {
     expect(result.violations).toHaveLength(2);
   });
 });
+
+describe('naming rules scoped to an export kind', () => {
+  const rule = (extra: Record<string, unknown> = {}) => ({
+    id: 'components-pascal', kind: 'naming', severity: 'high', path: 'src/components/*', exports: '^[A-Z][a-zA-Z0-9]*$', exportKinds: ['function'], ...extra,
+  });
+  const data = (exports: Array<{ name: string; line: number; kind?: string | null }>) => new Map([['src/components/a.ts', { imports: [], exports }]]);
+
+  it('judges only its kind: a constant beside the functions is outside it', () => {
+    const result = checkRules({ rules: [rule()] as never, files: ['src/components/a.ts'], projectDir: '/p', fileData: data([
+      { name: 'Card', line: 1, kind: 'function' },
+      { name: 'PAGE_SIZE', line: 4, kind: null },
+    ]) } as RuleEngineOptions);
+    expect(result.violations).toEqual([]);
+  });
+
+  it('still fires on its kind', () => {
+    const result = checkRules({ rules: [rule()] as never, files: ['src/components/a.ts'], projectDir: '/p', fileData: data([{ name: 'card', line: 2, kind: 'function' }]) } as RuleEngineOptions);
+    expect(result.violations.map((v) => [v.symbol, v.line])).toEqual([['card', 2]]);
+  });
+
+  it('judges an export whose kind was never computed (unknown is not "another kind")', () => {
+    const result = checkRules({ rules: [rule()] as never, files: ['src/components/a.ts'], projectDir: '/p', fileData: data([{ name: 'card', line: 3 }]) } as RuleEngineOptions);
+    expect(result.violations).toHaveLength(1);
+  });
+
+  it('rejects an unknown kind, naming the rule and exportKinds', () => {
+    const errors = validateRulesConfig({ rules: [rule({ exportKinds: ['widget'] })] });
+    expect(errors.some((e) => e.ruleId === 'components-pascal' && /exportKinds/.test(e.message))).toBe(true);
+  });
+});

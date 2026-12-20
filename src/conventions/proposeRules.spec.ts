@@ -12,6 +12,7 @@ import path from 'node:path';
 import { runCliInProcess } from '../../test/hermetic/cli.js';
 import { validateRulesConfig } from '../invariants/ruleValidator.js';
 import { escapeGlob, keepRulesThatHold, proposeRules } from './proposeRules.js';
+import { createAuditRunner } from '../auditRunner.js';
 
 const env = { CODE_AUDITOR_TELEMETRY: '0' };
 const dirs: string[] = [];
@@ -84,15 +85,21 @@ describe('conventions propose', () => {
     expect(changed.stdout).toContain('lowerName');
   }, 90_000);
 
-  it('does not offer a rule the engine would fire on today\'s code', async () => {
-    // 24 PascalCase functions make a convention; the miner never counts the
-    // const export, but a naming rule judges it, so the rule would not hold.
-    const dir = project({ ...pascalExports('src/common', 24), 'src/common/cols.ts': 'export const columns = [1];\n' });
+  it('scopes a proposal to the export kind it was mined over, so a constant beside the functions does not break it', async () => {
+    // 24 PascalCase functions make a function convention; the miner never
+    // counts constants, and a function-scoped rule does not judge them.
+    const dir = project({
+      ...pascalExports('src/common', 24),
+      'src/common/cols.ts': 'export const COLUMNS = [1];\nexport const PAGE_SIZE = 20;\nexport const MAX_ROWS = 50;\n',
+    });
     const rules = await propose(dir);
-    expect(rules.map((r) => r.path)).not.toContain('src/common/*');
-    const text = await runCliInProcess(['conventions', 'propose'], { cwd: dir, env });
-    expect(text.stdout).toContain('src/common/*');
-    expect(text.stdout).toMatch(/would report 1 existing export\(s\), e\.g\. .*cols\.ts:1/);
+    const rule = rules.find((r) => r.path === 'src/common/*');
+    expect(rule, JSON.stringify(rules)).toBeDefined();
+    expect(rule.exportKinds).toEqual(['function']);
+    expect(rule.message).toMatch(/^Exported functions in src\/common\/ use PascalCase/);
+    // The engine is the judge: the proposed rule reports nothing today.
+    const check = await createAuditRunner({ projectRoot: dir, rules: [rule] }).run();
+    expect(check.analyzerResults?.invariants?.violations ?? []).toEqual([]);
   }, 90_000);
 
   it('no ban for a form convention', async () => {

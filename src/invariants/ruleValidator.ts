@@ -17,6 +17,7 @@ import type {
   NoRawValuesRule,
 } from './types.js';
 import schema from './invariant-rules.schema.json' with { type: 'json' };
+import { EXPORT_KINDS } from './types.js';
 
 function invalidGlobMessage(kind: string, value: string): string {
   return `Invalid glob pattern in "${kind}": "${value}"`;
@@ -230,6 +231,17 @@ function validateNaming(rule: NamingRule, errors: RuleValidationError[]): void {
       });
     }
   }
+
+  if (rule.exportKinds !== undefined) {
+    const known = new Set<string>(EXPORT_KINDS);
+    const bad = Array.isArray(rule.exportKinds) ? rule.exportKinds.filter((k) => !known.has(k)) : [String(rule.exportKinds)];
+    if (!Array.isArray(rule.exportKinds) || rule.exportKinds.length === 0 || bad.length > 0) {
+      errors.push({
+        ruleId: rule.id,
+        message: `"exportKinds" must be a non-empty list of ${EXPORT_KINDS.join(', ')}${bad.length > 0 ? `; unknown: ${bad.join(', ')}` : ''}`,
+      });
+    }
+  }
 }
 
 /** Validate kind-specific fields for an `ast-pattern` rule. */
@@ -324,7 +336,7 @@ function validateRule(rule: InvariantRule): RuleValidationError[] {
     'import-ban': new Set(['id', 'kind', 'severity', 'message', 'module', 'except']),
     'call-constraint': new Set(['id', 'kind', 'severity', 'message', 'callee', 'allowFrom', 'denyFrom']),
     'module-boundary': new Set(['id', 'kind', 'severity', 'message', 'from', 'to']),
-    'naming': new Set(['id', 'kind', 'severity', 'message', 'path', 'exports']),
+    'naming': new Set(['id', 'kind', 'severity', 'message', 'path', 'exports', 'exportKinds']),
     'ast-pattern': new Set(['id', 'kind', 'severity', 'message', 'pattern', 'language', 'path']),
     'style-mechanism': new Set(['id', 'kind', 'severity', 'message', 'allow', 'path']),
     'no-raw-values': new Set(['id', 'kind', 'severity', 'message', 'properties', 'allowValues', 'path']),

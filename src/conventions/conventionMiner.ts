@@ -13,6 +13,7 @@
  *   5. naming        — dominant exported-symbol casing per directory
  */
 
+import type { ExportKind } from '../invariants/types.js';
 import { isMethodOfCallResult } from '../utils/dependencyExtractor.js';
 import { methodsByReceiver, receiverPairKey } from './receiverPairs.js';
 import type { DeferredRelease } from '../languages/go/goDeferredReleases.js';
@@ -1001,12 +1002,17 @@ function mineExportShape(
  *
  * Constants (top-level literal-initialized) are not stored in the functions table
  * and therefore produce no population — permitted per Spec 22 R5.1.
+ *
+ * Also labels each export the rule engine sees, so a naming rule scoped to a
+ * kind judges exactly the population the miner counted.
+ * @param row - The function's name, entity type and component type.
+ * @returns The export kind it is counted under.
  */
-function classifyExportKind(row: {
+export function classifyExportKind(row: {
   name: string;
   entity_type: string;
   component_type: string | null;
-}): 'react-component' | 'hook' | 'function' {
+}): ExportKind {
   if (row.entity_type === 'component' || row.component_type !== null) {
     return 'react-component';
   }
