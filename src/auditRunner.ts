@@ -974,19 +974,42 @@ function unprovenModuleDiagnostic(m: UnprovenModule): CoverageDiagnostic {
 }
 
 /**
+ * The excludePaths list to write so a build-output file is left out without
+ * losing anything: a project's `excludePaths` REPLACES the defaults, so "add
+ * the directory" alone would silently drop the default test, `node_modules`
+ * and `_next` excludes. Entries the config made absolute are written back
+ * project-relative.
+ *
+ * @param rel - The build-output file, project-relative.
+ * @param root - Project root.
+ * @param excludePaths - The run's effective excludePaths.
+ * @returns The list: every effective entry, then the file's directory.
+ */
+export function buildOutputExcludeList(rel: string, root: string, excludePaths: readonly string[] | undefined): string[] {
+  const prefix = root.endsWith(path.sep) ? root : root + path.sep;
+  const relative = (glob: string): string => (glob.startsWith(prefix) ? glob.slice(prefix.length) : glob).split(path.sep).join('/');
+  const dir = path.posix.dirname(rel.split(path.sep).join('/'));
+  const added = dir === '.' ? rel.split(path.sep).join('/') : `${dir}/**`;
+  const list = (excludePaths ?? []).map(relative);
+  return list.includes(added) ? list : [...list, added];
+}
+
+/**
  * A discovered file that looks like minified build output, as a coverage hint.
  * The file is still analyzed; only `excludePaths` can take it out.
  *
  * @param file - Absolute path of the file.
  * @param root - Project root, for the message's relative path.
+ * @param excludePaths - The run's effective excludePaths, for the list to write.
  * @returns The coverage diagnostic that names it.
  */
-function likelyBuildOutputDiagnostic(file: string, root: string): CoverageDiagnostic {
+function likelyBuildOutputDiagnostic(file: string, root: string, excludePaths: readonly string[] | undefined): CoverageDiagnostic {
   const rel = path.relative(root, file) || file;
+  const list = buildOutputExcludeList(rel, root, excludePaths);
   return {
     analyzerName: 'discovery',
     kind: 'likely-build-output',
-    message: `${rel} looks minified (generated build output). It was analyzed; if it is build output, add its directory to excludePaths in .codeauditor.json.`,
+    message: `${rel} looks minified (generated build output). It was analyzed; if it is build output, set excludePaths in .codeauditor.json to ${JSON.stringify(list)}. A project's excludePaths replaces the defaults, so this list keeps them and adds ${list[list.length - 1]}.`,
     file,
     line: 1,
   };
@@ -1163,7 +1186,7 @@ async function runPhaseModelStage(inputs: {
 
     // Analyzed files that look like minified build output: a hint pointing at
     // `excludePaths`, never an exclusion (the files were analyzed above).
-    receiverDiagnostics.push(...(await findLikelyBuildOutput(files)).map((f) => likelyBuildOutputDiagnostic(f, root)));
+    receiverDiagnostics.push(...(await findLikelyBuildOutput(files)).map((f) => likelyBuildOutputDiagnostic(f, root, inputs.mergedOptions.excludePaths)));
 
     // §15 — a rule that could not run (fail-open, missing dependency) reported
     // itself on the phase result's diagnostic channel. Merge those alongside the

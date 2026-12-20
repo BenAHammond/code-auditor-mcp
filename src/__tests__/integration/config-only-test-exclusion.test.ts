@@ -55,6 +55,14 @@ function write(dir: string, rel: string, text: string): void {
   writeFileSync(path.join(dir, rel), text);
 }
 
+/** The parts of an audit report the build-output hint test reads. */
+interface AuditReportView {
+  metadata: {
+    diagnostics?: Array<{ kind: string; message: string; file: string }>;
+    fileAccounting: { reasons: Record<string, { files: Array<{ filePath: string }> } | undefined> };
+  };
+}
+
 /** `rule@relative-file` for every finding in the report. */
 function readings(report: any, dir: string): string[] {
   return Object.values(report.analyzerResults as Record<string, any>)
@@ -198,5 +206,27 @@ describe('test files — configuration alone decides (CLI end to end)', () => {
       .filter((d: any) => d.kind === 'likely-build-output')
       .map((d: any) => path.relative(dir, d.file));
     expect(hints).toEqual(['vendor/lib.min.js']);
+  }, 180_000);
+
+  it('following the build-output hint excludes the file and keeps every default exclude', async () => {
+    write(dir, '.codeauditor.json', JSON.stringify({ analyzerConfigs, rationales }) + '\n');
+    const first: AuditReportView = await audit(dir);
+    const hint = (first.metadata.diagnostics ?? []).find((d) => d.kind === 'likely-build-output');
+    expect(hint?.message).toContain("A project's excludePaths replaces the defaults");
+    const match = /set excludePaths in \.codeauditor\.json to (\[.*?\])\./.exec(hint?.message ?? '');
+    expect(match, 'the hint names a list to write').not.toBeNull();
+    const list = JSON.parse(match?.[1] ?? '[]') as string[];
+    expect(list).toContain('vendor/**');
+    expect(list).toContain('**/_next/**');
+
+    write(dir, '.codeauditor.json', JSON.stringify({ excludePaths: list, analyzerConfigs, rationales }) + '\n');
+    const report: AuditReportView = await audit(dir);
+    const pruned = (report.metadata.fileAccounting.reasons['directory pruned']?.files ?? [])
+      .map((f) => path.relative(dir, f.filePath));
+    expect(pruned).toContain('vendor/lib.min.js');
+    for (const [key, kind] of Object.entries(EXPECTED)) {
+      if (kind === 'pruned') expect(pruned).toContain(key.slice(key.indexOf('@') + 1));
+    }
+    expect(pruned).toContain('static/admin/_next/static/chunks/app-3f9a.js');
   }, 180_000);
 });
