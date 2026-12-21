@@ -14,7 +14,7 @@
  * in the parent of a `__tests__` directory.
  */
 import * as path from 'node:path';
-import type { ASTNode } from '../languages/types.js';
+import type { ASTNode } from '../types.js';
 
 /** One mock of the test's own subject. */
 export interface MockedSubject {

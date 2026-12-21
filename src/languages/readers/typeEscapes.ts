@@ -12,7 +12,7 @@
  *   (a failed assertion panics). `v, ok := x.(T)` and a type switch are not
  *   reported.
  */
-import type { ASTNode } from '../languages/types.js';
+import type { ASTNode } from '../types.js';
 
 /** One type escape in a file. */
 export interface TypeEscape {

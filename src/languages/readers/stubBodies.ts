@@ -20,7 +20,7 @@
  *   pass. No linter names it: SonarJS S3516 skips single-return functions.
  *   Anchored on the `return`, so an edit that only empties the body is judged.
  */
-import type { ASTNode } from '../languages/types.js';
+import type { ASTNode } from '../types.js';
 
 /** What kind of placeholder a construct is. */
 export type StubKind = 'stub-body' | 'empty-catch' | 'always-true';

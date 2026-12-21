@@ -11,7 +11,7 @@
  *   stdout. A program whose stdout is its output prints on purpose, so a file
  *   that opens with a `#!` line and a Go `package main` are not read for prints.
  */
-import type { ASTNode } from '../languages/types.js';
+import type { ASTNode } from '../types.js';
 
 /** What kind of leftover a construct is. */
 export type LeftoverKind = 'work-marker' | 'debugger' | 'debug-print';

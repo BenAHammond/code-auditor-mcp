@@ -3,9 +3,9 @@
  * (TypeScript "Implement interface" and gopls stub text; ESLint no-empty).
  */
 import { describe, it, expect, beforeAll } from 'vitest';
-import { initializeLanguages, initParsers, LanguageRegistry } from '../languages/index.js';
+import { initializeLanguages, initParsers, LanguageRegistry } from '../index.js';
 import { findStubBodies } from './stubBodies.js';
-import { detectStubBodies } from './rules/shortcuts.js';
+import { detectStubBodies } from '../../phase/rules/shortcuts.js';
 
 beforeAll(async () => {
   initializeLanguages();

@@ -2,9 +2,9 @@
  * mocked-subject: a test that replaces the module it is named after.
  */
 import { describe, it, expect, beforeAll } from 'vitest';
-import { initializeLanguages, initParsers, LanguageRegistry } from '../languages/index.js';
+import { initializeLanguages, initParsers, LanguageRegistry } from '../index.js';
 import { findMockedSubjects, subjectOf } from './mockedSubjects.js';
-import { detectMockedSubjects } from './rules/shortcuts.js';
+import { detectMockedSubjects } from '../../phase/rules/shortcuts.js';
 
 beforeAll(async () => {
   initializeLanguages();

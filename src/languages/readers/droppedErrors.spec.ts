@@ -3,9 +3,9 @@
  * (CWE-390; SonarJS S2486's unreferenced catch, narrowed).
  */
 import { describe, it, expect, beforeAll } from 'vitest';
-import { initializeLanguages, initParsers, LanguageRegistry } from '../languages/index.js';
+import { initializeLanguages, initParsers, LanguageRegistry } from '../index.js';
 import { findDroppedErrors } from './droppedErrors.js';
-import { detectDroppedErrors } from './rules/shortcuts.js';
+import { detectDroppedErrors } from '../../phase/rules/shortcuts.js';
 
 beforeAll(async () => {
   initializeLanguages();

@@ -18,7 +18,7 @@
  * `fail()` / `expect.fail()` / `assert.fail()` / `expect.unreachable()`): the
  * catch is then the only passing path. None can let the test pass unasserted.
  */
-import type { ASTNode } from '../languages/types.js';
+import type { ASTNode } from '../types.js';
 
 /** The construct an assertion is conditional on. */
 export type AssertionGuard = 'if' | 'ternary' | 'logical' | 'catch' | 'promise-catch';

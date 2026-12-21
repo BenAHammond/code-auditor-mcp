@@ -4,9 +4,9 @@
  * no-global-assign, no-import-assign; Go revive deep-exit).
  */
 import { describe, it, expect, beforeAll } from 'vitest';
-import { initializeLanguages, initParsers, LanguageRegistry } from '../languages/index.js';
+import { initializeLanguages, initParsers, LanguageRegistry } from '../index.js';
 import { findTampering } from './harnessTampering.js';
-import { detectHarnessTampering } from './rules/shortcuts.js';
+import { detectHarnessTampering } from '../../phase/rules/shortcuts.js';
 
 beforeAll(async () => {
   initializeLanguages();

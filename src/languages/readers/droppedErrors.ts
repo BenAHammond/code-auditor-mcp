@@ -13,7 +13,7 @@
  * default; the promise is the I/O. Go has no catch: its counterpart,
  * `if err != nil { return nil }`, is `nil-error-return`.
  */
-import type { ASTNode } from '../languages/types.js';
+import type { ASTNode } from '../types.js';
 
 /** One catch that returns a default and drops the error. */
 export interface DroppedError {

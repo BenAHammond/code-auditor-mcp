@@ -15,7 +15,7 @@
  * - golangci `nolintlint` (`require-specific`): `//nolint` must name the
  *   linters it silences.
  */
-import type { ASTNode } from '../languages/types.js';
+import type { ASTNode } from '../types.js';
 
 /** What kind of silencing a construct is. */
 export type SilencedCheckKind = 'focused-test' | 'skipped-test' | 'inverted-test' | 'suppression';

@@ -16,7 +16,7 @@
  * A conditional early return (`if (!items.length) return []`) leaves the code
  * after it reachable and is not reported.
  */
-import type { ASTNode } from '../languages/types.js';
+import type { ASTNode } from '../types.js';
 
 /** One short-circuit in a file. */
 export interface ShortCircuit {

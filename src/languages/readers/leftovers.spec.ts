@@ -4,9 +4,9 @@
  * golangci godox / forbidigo).
  */
 import { describe, it, expect, beforeAll } from 'vitest';
-import { initializeLanguages, initParsers, LanguageRegistry } from '../languages/index.js';
+import { initializeLanguages, initParsers, LanguageRegistry } from '../index.js';
 import { findLeftovers, openingMarker } from './leftovers.js';
-import { detectLeftovers } from './rules/shortcuts.js';
+import { detectLeftovers } from '../../phase/rules/shortcuts.js';
 
 beforeAll(async () => {
   initializeLanguages();

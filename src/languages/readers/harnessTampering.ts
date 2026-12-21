@@ -20,7 +20,7 @@
  * - ESLint `no-import-assign`: assigning to an imported binding; a member write
  *   only through a namespace import.
  */
-import type { ASTNode } from '../languages/types.js';
+import type { ASTNode } from '../types.js';
 
 /** One tampering construct. */
 export interface Tampering {

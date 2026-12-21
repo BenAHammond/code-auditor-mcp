@@ -5,9 +5,9 @@
  * golangci nolintlint require-specific).
  */
 import { describe, it, expect, beforeAll } from 'vitest';
-import { initializeLanguages, initParsers, LanguageRegistry } from '../languages/index.js';
+import { initializeLanguages, initParsers, LanguageRegistry } from '../index.js';
 import { findSilencedChecks, testFocusKind, unexplainedSuppression } from './silencedChecks.js';
-import { detectSilencedChecks } from './rules/shortcuts.js';
+import { detectSilencedChecks } from '../../phase/rules/shortcuts.js';
 
 beforeAll(async () => {
   initializeLanguages();

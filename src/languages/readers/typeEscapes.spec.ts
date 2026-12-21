@@ -4,9 +4,9 @@
  * golangci forcetypeassert).
  */
 import { describe, it, expect, beforeAll } from 'vitest';
-import { initializeLanguages, initParsers, LanguageRegistry } from '../languages/index.js';
+import { initializeLanguages, initParsers, LanguageRegistry } from '../index.js';
 import { findTypeEscapes } from './typeEscapes.js';
-import { detectTypeEscapes } from './rules/shortcuts.js';
+import { detectTypeEscapes } from '../../phase/rules/shortcuts.js';
 
 beforeAll(async () => {
   initializeLanguages();

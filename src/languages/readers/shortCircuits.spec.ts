@@ -2,9 +2,9 @@
  * unreachable-code and constant-condition: an edit that short-circuits code.
  */
 import { describe, it, expect, beforeAll } from 'vitest';
-import { initializeLanguages, initParsers, LanguageRegistry } from '../languages/index.js';
+import { initializeLanguages, initParsers, LanguageRegistry } from '../index.js';
 import { findShortCircuits } from './shortCircuits.js';
-import { detectShortCircuits } from './rules/shortcuts.js';
+import { detectShortCircuits } from '../../phase/rules/shortcuts.js';
 
 beforeAll(async () => {
   initializeLanguages();

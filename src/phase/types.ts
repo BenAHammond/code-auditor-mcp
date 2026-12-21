@@ -1460,19 +1460,19 @@ export type ReactJsxElementDetail = {
 
 /** A construct that silences a check without the reason its authority requires
  *  (see `phase/silencedChecks.ts`). */
-export type SilencedCheckFact = import('./silencedChecks.js').SilencedCheck & { file: string };
+export type SilencedCheckFact = import('../languages/readers/silencedChecks.js').SilencedCheck & { file: string };
 
 /** A construct that escapes the type checker instead of satisfying it
  *  (see `phase/typeEscapes.ts`). */
-export type TypeEscapeFact = import('./typeEscapes.js').TypeEscape & { file: string };
+export type TypeEscapeFact = import('../languages/readers/typeEscapes.js').TypeEscape & { file: string };
 
 /** Temporary code an edit leaves behind: a work marker, a `debugger`, a debug
  *  print (see `phase/leftovers.ts`). */
-export type LeftoverFact = import('./leftovers.js').Leftover & { file: string };
+export type LeftoverFact = import('../languages/readers/leftovers.js').Leftover & { file: string };
 
 /** A placeholder that ships as if it were done: a not-implemented stub body or
  *  an empty catch (see `phase/stubBodies.ts`). */
-export type StubBodyFact = import('./stubBodies.js').StubBody & { file: string };
+export type StubBodyFact = import('../languages/readers/stubBodies.js').StubBody & { file: string };
 
 /** Production code asking whether it runs under a test (see
  *  `phase/testEnvironment.ts`). */
@@ -1480,7 +1480,7 @@ export type TestEnvironmentFact = import('./testEnvironment.js').TestEnvironment
 
 /** Code short-circuited by an unconditional terminator or a constant condition
  *  (see `phase/shortCircuits.ts`). */
-export type ShortCircuitFact = import('./shortCircuits.js').ShortCircuit & { file: string };
+export type ShortCircuitFact = import('../languages/readers/shortCircuits.js').ShortCircuit & { file: string };
 
 
 /**
@@ -1719,17 +1719,17 @@ export type UnprovenModule = {
 /** A bare call statement of a possibly promise-returning callee (see `phase/floatingPromises.ts`). */
 export type FloatingCallFact = import('./floatingPromises.js').FloatingCall & { file: string };
 
-export type MockedSubjectFact = import('./mockedSubjects.js').MockedSubject & { file: string };
+export type MockedSubjectFact = import('../languages/readers/mockedSubjects.js').MockedSubject & { file: string };
 
-export type ConditionalAssertionFact = import('./conditionalAssertions.js').ConditionalAssertion & { file: string };
+export type ConditionalAssertionFact = import('../languages/readers/conditionalAssertions.js').ConditionalAssertion & { file: string };
 
 export type SpecialCaseFact = import('./fixtureSpecialCases.js').SpecialCase & { file: string };
 
-export type DroppedErrorFact = import('./droppedErrors.js').DroppedError & { file: string };
+export type DroppedErrorFact = import('../languages/readers/droppedErrors.js').DroppedError & { file: string };
 
 export type ImportedCallFact = import('./deprecatedCalls.js').ImportedCall & { file: string; language: string };
 
-export type HarnessTamperingFact = import('./harnessTampering.js').Tampering & { file: string; language: string };
+export type HarnessTamperingFact = import('../languages/readers/harnessTampering.js').Tampering & { file: string; language: string };
 
 export type PackageImportFact = import('./undeclaredImports.js').PackageImport & { file: string; language: string };
 
