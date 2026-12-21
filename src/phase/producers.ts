@@ -227,6 +227,23 @@ function fileProducer<K extends FileFactKind, F extends SupplyingFormats[K]>(
   return { id: `${kind}.${format}`, produces: kind, format, process, oracle };
 }
 
+/**
+ * One reader registered for the whole TypeScript family (`typescript`, `tsx`,
+ * `javascript`): the three formats share one adapter, so a fact they all supply
+ * is read the same way in each.
+ */
+function tsFamily<K extends FileFactKind>(
+  kind: K,
+  process: (file: ParsedFile) => FactFragment<K>,
+  oracle: CompletenessOracle,
+) {
+  return {
+    typescript: fileProducer(kind, 'typescript' as Extract<SupplyingFormats[K], 'typescript'>, process, oracle),
+    tsx: fileProducer(kind, 'tsx' as Extract<SupplyingFormats[K], 'tsx'>, process, oracle),
+    javascript: fileProducer(kind, 'javascript' as Extract<SupplyingFormats[K], 'javascript'>, process, oracle),
+  };
+}
+
 // The seven per-file extractors, hoisted so each (kind, format) entry reuses the
 // one format-agnostic `process` for the formats that share an adapter. Every
 // AST-reading extractor narrows `ParsedFile` to `AstFile`: the ProducerMap type
@@ -445,16 +462,12 @@ const WITHIN_FILE_PROVENANCE = noOracle(
 /** Every file-fact producer, by fact kind and format. */
 export const PRODUCERS = {
   'file-symbols': {
-    typescript: fileProducer('file-symbols', 'typescript', fileSymbolsProcess, countOracle(countFileSymbols)),
-    tsx: fileProducer('file-symbols', 'tsx', fileSymbolsProcess, countOracle(countFileSymbols)),
-    javascript: fileProducer('file-symbols', 'javascript', fileSymbolsProcess, countOracle(countFileSymbols)),
+    ...tsFamily('file-symbols', fileSymbolsProcess, countOracle(countFileSymbols)),
     go: fileProducer('file-symbols', 'go', fileSymbolsProcess, countOracle(countGoFileSymbols, measuredFileSymbolDeclarations)),
     lua: fileProducer('file-symbols', 'lua', luaFileSymbolsProcess, countOracle(countLuaFunctions)),
   },
   'function-index': {
-    typescript: fileProducer('function-index', 'typescript', functionIndexProcess, countOracle(countFunctionIndex)),
-    tsx: fileProducer('function-index', 'tsx', functionIndexProcess, countOracle(countFunctionIndex)),
-    javascript: fileProducer('function-index', 'javascript', functionIndexProcess, countOracle(countFunctionIndex)),
+    ...tsFamily('function-index', functionIndexProcess, countOracle(countFunctionIndex)),
     go: fileProducer('function-index', 'go', functionIndexProcess, countOracle(countFunctionIndex)),
   },
   // Spec 70 Item 4 (step 3) — the un-gated per-file query-site candidates. The
@@ -466,69 +479,47 @@ export const PRODUCERS = {
   // producer used, measured as the summed `sites.length` — not the fragment
   // count (which would be a 1-against-1 empty oracle).
   'query-site-candidates': {
-    typescript: fileProducer('query-site-candidates', 'typescript', querySiteCandidatesProcess, countOracle(countQuerySites, measuredQuerySites)),
-    tsx: fileProducer('query-site-candidates', 'tsx', querySiteCandidatesProcess, countOracle(countQuerySites, measuredQuerySites)),
-    javascript: fileProducer('query-site-candidates', 'javascript', querySiteCandidatesProcess, countOracle(countQuerySites, measuredQuerySites)),
+    ...tsFamily('query-site-candidates', querySiteCandidatesProcess, countOracle(countQuerySites, measuredQuerySites)),
     go: fileProducer('query-site-candidates', 'go', querySiteCandidatesProcess, countOracle(countQuerySites, measuredQuerySites)),
   },
   'imports': {
-    typescript: fileProducer('imports', 'typescript', importsProcess, countOracle(countImports)),
-    tsx: fileProducer('imports', 'tsx', importsProcess, countOracle(countImports)),
-    javascript: fileProducer('imports', 'javascript', importsProcess, countOracle(countImports)),
+    ...tsFamily('imports', importsProcess, countOracle(countImports)),
     go: fileProducer('imports', 'go', goImportsProcess, countOracle(countGoImports)),
   },
   'import-specifiers': {
-    typescript: fileProducer('import-specifiers', 'typescript', importSpecifiersProcess, countOracle(countImports)),
-    tsx: fileProducer('import-specifiers', 'tsx', importSpecifiersProcess, countOracle(countImports)),
-    javascript: fileProducer('import-specifiers', 'javascript', importSpecifiersProcess, countOracle(countImports)),
+    ...tsFamily('import-specifiers', importSpecifiersProcess, countOracle(countImports)),
   },
   'export-symbols': {
-    typescript: fileProducer('export-symbols', 'typescript', exportSymbolsProcess, countOracle(countExportSymbols)),
-    tsx: fileProducer('export-symbols', 'tsx', exportSymbolsProcess, countOracle(countExportSymbols)),
-    javascript: fileProducer('export-symbols', 'javascript', exportSymbolsProcess, countOracle(countExportSymbols)),
+    ...tsFamily('export-symbols', exportSymbolsProcess, countOracle(countExportSymbols)),
   },
   'exported-values': {
-    typescript: fileProducer('exported-values', 'typescript', exportedValuesProcess, countOracle(countExportedValues)),
-    tsx: fileProducer('exported-values', 'tsx', exportedValuesProcess, countOracle(countExportedValues)),
-    javascript: fileProducer('exported-values', 'javascript', exportedValuesProcess, countOracle(countExportedValues)),
+    ...tsFamily('exported-values', exportedValuesProcess, countOracle(countExportedValues)),
   },
   'export-form': {
-    typescript: fileProducer('export-form', 'typescript', exportFormProcess, countOracle(countExportForm)),
-    tsx: fileProducer('export-form', 'tsx', exportFormProcess, countOracle(countExportForm)),
-    javascript: fileProducer('export-form', 'javascript', exportFormProcess, countOracle(countExportForm)),
+    ...tsFamily('export-form', exportFormProcess, countOracle(countExportForm)),
   },
   'import-form': {
-    typescript: fileProducer('import-form', 'typescript', importFormProcess, countOracle(countImports)),
-    tsx: fileProducer('import-form', 'tsx', importFormProcess, countOracle(countImports)),
-    javascript: fileProducer('import-form', 'javascript', importFormProcess, countOracle(countImports)),
+    ...tsFamily('import-form', importFormProcess, countOracle(countImports)),
   },
   'string-literals': {
-    typescript: fileProducer('string-literals', 'typescript', stringLiteralsProcess, countOracle(countStringLiterals)),
-    tsx: fileProducer('string-literals', 'tsx', stringLiteralsProcess, countOracle(countStringLiterals)),
-    javascript: fileProducer('string-literals', 'javascript', stringLiteralsProcess, countOracle(countStringLiterals)),
+    ...tsFamily('string-literals', stringLiteralsProcess, countOracle(countStringLiterals)),
     go: fileProducer('string-literals', 'go', stringLiteralsProcess, countOracle(countStringLiterals)),
     lua: fileProducer('string-literals', 'lua', luaStringLiteralsProcess, countOracle(countStringLiterals)),
   },
   'secret-candidates': {
-    typescript: fileProducer('secret-candidates', 'typescript', secretCandidatesProcess, countOracle(countSecretCandidates)),
-    tsx: fileProducer('secret-candidates', 'tsx', secretCandidatesProcess, countOracle(countSecretCandidates)),
-    javascript: fileProducer('secret-candidates', 'javascript', secretCandidatesProcess, countOracle(countSecretCandidates)),
+    ...tsFamily('secret-candidates', secretCandidatesProcess, countOracle(countSecretCandidates)),
     go: fileProducer('secret-candidates', 'go', secretCandidatesProcess, countOracle(countSecretCandidates)),
     env: fileProducer('secret-candidates', 'env', extractEnvSecretCandidates, countOracle(countEnvAssignments)),
   },
   'security-candidates': {
-    typescript: fileProducer('security-candidates', 'typescript', securityCandidatesProcess, countOracle(countSecurityCandidates)),
-    tsx: fileProducer('security-candidates', 'tsx', securityCandidatesProcess, countOracle(countSecurityCandidates)),
-    javascript: fileProducer('security-candidates', 'javascript', securityCandidatesProcess, countOracle(countSecurityCandidates)),
+    ...tsFamily('security-candidates', securityCandidatesProcess, countOracle(countSecurityCandidates)),
     go: fileProducer('security-candidates', 'go', securityCandidatesProcess, countOracle(countSecurityCandidates)),
   },
   // `ddl-declarations` was `schema-code`: DDL declarations parsed from code.
   // `sql` is the text-only supplier — the whole file is DDL (a migration), so
   // the same extractor runs over `.source` (it never reads the AST).
   'ddl-declarations': {
-    typescript: fileProducer('ddl-declarations', 'typescript', ddlProcess, countOracle(countDdlOps, measuredDdlOps)),
-    tsx: fileProducer('ddl-declarations', 'tsx', ddlProcess, countOracle(countDdlOps, measuredDdlOps)),
-    javascript: fileProducer('ddl-declarations', 'javascript', ddlProcess, countOracle(countDdlOps, measuredDdlOps)),
+    ...tsFamily('ddl-declarations', ddlProcess, countOracle(countDdlOps, measuredDdlOps)),
     sql: fileProducer('ddl-declarations', 'sql', ddlProcess, countOracle(countDdlOps, measuredDdlOps)),
     // Go migrations (goose Go migrations, `db.Exec(\`CREATE TABLE …\`)` at
     // startup) carry DDL in raw (backtick) or interpreted string literals —
@@ -545,32 +536,24 @@ export const PRODUCERS = {
   // candidate lengths — not the fragment count (which would be a 1-against-1
   // empty oracle).
   'schema-usage-candidates': {
-    typescript: fileProducer('schema-usage-candidates', 'typescript', schemaUsageCandidatesProcess, countOracle(countSchemaUsage, measuredSchemaUsageCandidates)),
-    tsx: fileProducer('schema-usage-candidates', 'tsx', schemaUsageCandidatesProcess, countOracle(countSchemaUsage, measuredSchemaUsageCandidates)),
-    javascript: fileProducer('schema-usage-candidates', 'javascript', schemaUsageCandidatesProcess, countOracle(countSchemaUsage, measuredSchemaUsageCandidates)),
+    ...tsFamily('schema-usage-candidates', schemaUsageCandidatesProcess, countOracle(countSchemaUsage, measuredSchemaUsageCandidates)),
     go: fileProducer('schema-usage-candidates', 'go', schemaUsageCandidatesProcess, countOracle(countSchemaUsage, measuredSchemaUsageCandidates)),
   },
   // `schema-objects` — ORM `const <id> = pgTable('name', …)` bindings, the
   // identifier → SQL-name half of the known-table catalog's alias map. Text-only
   // projection (no AST), like `ddl-declarations`, so it reads `ParsedFile`.
   'schema-objects': {
-    typescript: fileProducer('schema-objects', 'typescript', schemaObjectsProcess, countOracle(countSchemaObjects)),
-    tsx: fileProducer('schema-objects', 'tsx', schemaObjectsProcess, countOracle(countSchemaObjects)),
-    javascript: fileProducer('schema-objects', 'javascript', schemaObjectsProcess, countOracle(countSchemaObjects)),
+    ...tsFamily('schema-objects', schemaObjectsProcess, countOracle(countSchemaObjects)),
   },
   // `style-declarations` was `styles-css` (named for the declaration, not the format).
   'style-declarations': {
     css: fileProducer('style-declarations', 'css', styleProcess, countOracle(countCssDeclarations, measuredStyleDeclarations)),
     scss: fileProducer('style-declarations', 'scss', styleProcess, countOracle(countCssDeclarations, measuredStyleDeclarations)),
-    typescript: fileProducer('style-declarations', 'typescript', styleSourceProcess, STYLE_SOURCE),
-    tsx: fileProducer('style-declarations', 'tsx', styleSourceProcess, STYLE_SOURCE),
-    javascript: fileProducer('style-declarations', 'javascript', styleSourceProcess, STYLE_SOURCE),
+    ...tsFamily('style-declarations', styleSourceProcess, STYLE_SOURCE),
     markup: fileProducer('style-declarations', 'markup', styleMarkupProcess, STYLE_MARKUP),
   },
   'cross-language-entities': {
-    typescript: fileProducer('cross-language-entities', 'typescript', tsCrossLangProcess, countOracle(countCrossLanguageEntities)),
-    tsx: fileProducer('cross-language-entities', 'tsx', tsCrossLangProcess, countOracle(countCrossLanguageEntities)),
-    javascript: fileProducer('cross-language-entities', 'javascript', tsCrossLangProcess, countOracle(countCrossLanguageEntities)),
+    ...tsFamily('cross-language-entities', tsCrossLangProcess, countOracle(countCrossLanguageEntities)),
     go: fileProducer('cross-language-entities', 'go', goCrossLangProcess, countOracle(countCrossLanguageEntities)),
     // One `module` entity per Lua file (its namespace and require links), read
     // only by circular-dependency / break-cycles; see luaModuleEntities.ts.
@@ -578,9 +561,7 @@ export const PRODUCERS = {
   },
   // One record per file from each language's wire-schema reader.
   'wire-schemas': {
-    typescript: fileProducer('wire-schemas', 'typescript', tsWireProcess, SINGLE_OBJECT),
-    tsx: fileProducer('wire-schemas', 'tsx', tsWireProcess, SINGLE_OBJECT),
-    javascript: fileProducer('wire-schemas', 'javascript', tsWireProcess, SINGLE_OBJECT),
+    ...tsFamily('wire-schemas', tsWireProcess, SINGLE_OBJECT),
     go: fileProducer('wire-schemas', 'go', goWireProcess, SINGLE_OBJECT),
   },
   // Spec 70 Item 4 (step 3) — the raw, provenance-free candidate half of the
@@ -593,9 +574,7 @@ export const PRODUCERS = {
   // template (a variable-assignment candidate is a `variable_declaration`, the same
   // residual the old producer carried).
   'data-access-calls-candidates': {
-    typescript: fileProducer('data-access-calls-candidates', 'typescript', dataAccessCandidatesProcess, countOracle(countDataAccessCalls)),
-    tsx: fileProducer('data-access-calls-candidates', 'tsx', dataAccessCandidatesProcess, countOracle(countDataAccessCalls)),
-    javascript: fileProducer('data-access-calls-candidates', 'javascript', dataAccessCandidatesProcess, countOracle(countDataAccessCalls)),
+    ...tsFamily('data-access-calls-candidates', dataAccessCandidatesProcess, countOracle(countDataAccessCalls)),
     go: fileProducer('data-access-calls-candidates', 'go', dataAccessCandidatesProcess, countOracle(countDataAccessCalls)),
   },
   // Spec 70 Item 4 (step 3) — the raw, provenance-free candidate half of the
@@ -603,74 +582,50 @@ export const PRODUCERS = {
   // the re-folded handle set); the corpus `loop-queries` producer re-folds the
   // strict-handle filter, dedups by loop byte-offset, and assigns the symbol.
   'loop-query-candidates': {
-    typescript: fileProducer('loop-query-candidates', 'typescript', loopQueryCandidatesProcess, countOracle(countLoopQueries)),
-    tsx: fileProducer('loop-query-candidates', 'tsx', loopQueryCandidatesProcess, countOracle(countLoopQueries)),
-    javascript: fileProducer('loop-query-candidates', 'javascript', loopQueryCandidatesProcess, countOracle(countLoopQueries)),
+    ...tsFamily('loop-query-candidates', loopQueryCandidatesProcess, countOracle(countLoopQueries)),
     go: fileProducer('loop-query-candidates', 'go', loopQueryCandidatesProcess, countOracle(countLoopQueries)),
   },
   'loop-calls': {
-    typescript: fileProducer('loop-calls', 'typescript', tsLoopCallsProcess, LOOP_CALLS_ORACLE),
-    tsx: fileProducer('loop-calls', 'tsx', tsLoopCallsProcess, LOOP_CALLS_ORACLE),
-    javascript: fileProducer('loop-calls', 'javascript', tsLoopCallsProcess, LOOP_CALLS_ORACLE),
+    ...tsFamily('loop-calls', tsLoopCallsProcess, LOOP_CALLS_ORACLE),
     go: fileProducer('loop-calls', 'go', goLoopCallsProcess, LOOP_CALLS_ORACLE),
   },
   'dynamic-sql': {
-    typescript: fileProducer('dynamic-sql', 'typescript', dynamicSqlProcess, countOracle(countDynamicSql)),
-    tsx: fileProducer('dynamic-sql', 'tsx', dynamicSqlProcess, countOracle(countDynamicSql)),
-    javascript: fileProducer('dynamic-sql', 'javascript', dynamicSqlProcess, countOracle(countDynamicSql)),
+    ...tsFamily('dynamic-sql', dynamicSqlProcess, countOracle(countDynamicSql)),
     go: fileProducer('dynamic-sql', 'go', dynamicSqlProcess, countOracle(countGoDynamicSql)),
   },
   'react-component': {
-    typescript: fileProducer('react-component', 'typescript', reactComponentProcess, countOracle(countJsxElements, measuredJsxElements)),
-    tsx: fileProducer('react-component', 'tsx', reactComponentProcess, countOracle(countJsxElements, measuredJsxElements)),
-    javascript: fileProducer('react-component', 'javascript', reactComponentProcess, countOracle(countJsxElements, measuredJsxElements)),
+    ...tsFamily('react-component', reactComponentProcess, countOracle(countJsxElements, measuredJsxElements)),
   },
   'file-header': {
-    typescript: fileProducer('file-header', 'typescript', tsFileHeaderProcess, SINGLE_OBJECT),
-    tsx: fileProducer('file-header', 'tsx', tsFileHeaderProcess, SINGLE_OBJECT),
-    javascript: fileProducer('file-header', 'javascript', tsFileHeaderProcess, SINGLE_OBJECT),
+    ...tsFamily('file-header', tsFileHeaderProcess, SINGLE_OBJECT),
     go: fileProducer('file-header', 'go', goFileHeaderProcess, SINGLE_OBJECT),
   },
   'silenced-checks': {
-    typescript: fileProducer('silenced-checks', 'typescript', silencedChecksProcess, SILENCED_CHECKS),
-    tsx: fileProducer('silenced-checks', 'tsx', silencedChecksProcess, SILENCED_CHECKS),
-    javascript: fileProducer('silenced-checks', 'javascript', silencedChecksProcess, SILENCED_CHECKS),
+    ...tsFamily('silenced-checks', silencedChecksProcess, SILENCED_CHECKS),
     go: fileProducer('silenced-checks', 'go', silencedChecksProcess, SILENCED_CHECKS),
   },
   'type-escapes': {
-    typescript: fileProducer('type-escapes', 'typescript', typeEscapesProcess, TYPE_ESCAPES),
-    tsx: fileProducer('type-escapes', 'tsx', typeEscapesProcess, TYPE_ESCAPES),
-    javascript: fileProducer('type-escapes', 'javascript', typeEscapesProcess, TYPE_ESCAPES),
+    ...tsFamily('type-escapes', typeEscapesProcess, TYPE_ESCAPES),
     go: fileProducer('type-escapes', 'go', typeEscapesProcess, TYPE_ESCAPES),
   },
   leftovers: {
-    typescript: fileProducer('leftovers', 'typescript', leftoversProcess, LEFTOVERS),
-    tsx: fileProducer('leftovers', 'tsx', leftoversProcess, LEFTOVERS),
-    javascript: fileProducer('leftovers', 'javascript', leftoversProcess, LEFTOVERS),
+    ...tsFamily('leftovers', leftoversProcess, LEFTOVERS),
     go: fileProducer('leftovers', 'go', leftoversProcess, LEFTOVERS),
   },
   'stub-bodies': {
-    typescript: fileProducer('stub-bodies', 'typescript', stubBodiesProcess, STUB_BODIES),
-    tsx: fileProducer('stub-bodies', 'tsx', stubBodiesProcess, STUB_BODIES),
-    javascript: fileProducer('stub-bodies', 'javascript', stubBodiesProcess, STUB_BODIES),
+    ...tsFamily('stub-bodies', stubBodiesProcess, STUB_BODIES),
     go: fileProducer('stub-bodies', 'go', stubBodiesProcess, STUB_BODIES),
   },
   'test-environment': {
-    typescript: fileProducer('test-environment', 'typescript', testEnvironmentProcess, TEST_ENVIRONMENT),
-    tsx: fileProducer('test-environment', 'tsx', testEnvironmentProcess, TEST_ENVIRONMENT),
-    javascript: fileProducer('test-environment', 'javascript', testEnvironmentProcess, TEST_ENVIRONMENT),
+    ...tsFamily('test-environment', testEnvironmentProcess, TEST_ENVIRONMENT),
     go: fileProducer('test-environment', 'go', testEnvironmentProcess, TEST_ENVIRONMENT),
   },
   'short-circuits': {
-    typescript: fileProducer('short-circuits', 'typescript', shortCircuitsProcess, SHORT_CIRCUITS),
-    tsx: fileProducer('short-circuits', 'tsx', shortCircuitsProcess, SHORT_CIRCUITS),
-    javascript: fileProducer('short-circuits', 'javascript', shortCircuitsProcess, SHORT_CIRCUITS),
+    ...tsFamily('short-circuits', shortCircuitsProcess, SHORT_CIRCUITS),
     go: fileProducer('short-circuits', 'go', shortCircuitsProcess, SHORT_CIRCUITS),
   },
   'code-block': {
-    typescript: fileProducer('code-block', 'typescript', codeBlockProcess, countOracle(countCodeBlocks)),
-    tsx: fileProducer('code-block', 'tsx', codeBlockProcess, countOracle(countCodeBlocks)),
-    javascript: fileProducer('code-block', 'javascript', codeBlockProcess, countOracle(countCodeBlocks)),
+    ...tsFamily('code-block', codeBlockProcess, countOracle(countCodeBlocks)),
     go: fileProducer('code-block', 'go', codeBlockProcess, countOracle(countCodeBlocks)),
     // Read only by the Lua arm of `dry/duplicate`; the structural/expression rules
     // and the clone-pair seed do not declare `lua` and skip these.
@@ -684,9 +639,7 @@ export const PRODUCERS = {
     json: fileProducer('json-document', 'json', jsonDocumentProcess, SINGLE_OBJECT),
   },
   'file-imports': {
-    typescript: fileProducer('file-imports', 'typescript', fileImportsProcess, countOracle(countFileImports, measuredFileImports)),
-    tsx: fileProducer('file-imports', 'tsx', fileImportsProcess, countOracle(countFileImports, measuredFileImports)),
-    javascript: fileProducer('file-imports', 'javascript', fileImportsProcess, countOracle(countFileImports, measuredFileImports)),
+    ...tsFamily('file-imports', fileImportsProcess, countOracle(countFileImports, measuredFileImports)),
     go: fileProducer('file-imports', 'go', fileImportsProcess, countOracle(countFileImports, measuredFileImports)),
     lua: fileProducer('file-imports', 'lua', fileImportsProcess, countOracle(countLuaRequires, measuredFileImports)),
   },
@@ -725,47 +678,31 @@ export const PRODUCERS = {
   // reads `error-bindings`; `concurrency` reads `concurrency-primitives`;
   // `channel-deadlock` reads `channel-operations`.
   'floating-calls': {
-    typescript: fileProducer('floating-calls', 'typescript', floatingCallsProcess, FLOATING_CALLS),
-    tsx: fileProducer('floating-calls', 'tsx', floatingCallsProcess, FLOATING_CALLS),
-    javascript: fileProducer('floating-calls', 'javascript', floatingCallsProcess, FLOATING_CALLS),
+    ...tsFamily('floating-calls', floatingCallsProcess, FLOATING_CALLS),
   },
   'mocked-subjects': {
-    typescript: fileProducer('mocked-subjects', 'typescript', mockedSubjectsProcess, MOCKED_SUBJECTS),
-    tsx: fileProducer('mocked-subjects', 'tsx', mockedSubjectsProcess, MOCKED_SUBJECTS),
-    javascript: fileProducer('mocked-subjects', 'javascript', mockedSubjectsProcess, MOCKED_SUBJECTS),
+    ...tsFamily('mocked-subjects', mockedSubjectsProcess, MOCKED_SUBJECTS),
   },
   'conditional-assertions': {
-    typescript: fileProducer('conditional-assertions', 'typescript', conditionalAssertionsProcess, CONDITIONAL_ASSERTIONS),
-    tsx: fileProducer('conditional-assertions', 'tsx', conditionalAssertionsProcess, CONDITIONAL_ASSERTIONS),
-    javascript: fileProducer('conditional-assertions', 'javascript', conditionalAssertionsProcess, CONDITIONAL_ASSERTIONS),
+    ...tsFamily('conditional-assertions', conditionalAssertionsProcess, CONDITIONAL_ASSERTIONS),
   },
   'special-cases': {
-    typescript: fileProducer('special-cases', 'typescript', specialCasesProcess, SPECIAL_CASES),
-    tsx: fileProducer('special-cases', 'tsx', specialCasesProcess, SPECIAL_CASES),
-    javascript: fileProducer('special-cases', 'javascript', specialCasesProcess, SPECIAL_CASES),
+    ...tsFamily('special-cases', specialCasesProcess, SPECIAL_CASES),
     go: fileProducer('special-cases', 'go', specialCasesProcess, SPECIAL_CASES),
   },
   'dropped-errors': {
-    typescript: fileProducer('dropped-errors', 'typescript', droppedErrorsProcess, DROPPED_ERRORS),
-    tsx: fileProducer('dropped-errors', 'tsx', droppedErrorsProcess, DROPPED_ERRORS),
-    javascript: fileProducer('dropped-errors', 'javascript', droppedErrorsProcess, DROPPED_ERRORS),
+    ...tsFamily('dropped-errors', droppedErrorsProcess, DROPPED_ERRORS),
   },
   'imported-calls': {
-    typescript: fileProducer('imported-calls', 'typescript', importedCallsProcess, IMPORTED_CALLS),
-    tsx: fileProducer('imported-calls', 'tsx', importedCallsProcess, IMPORTED_CALLS),
-    javascript: fileProducer('imported-calls', 'javascript', importedCallsProcess, IMPORTED_CALLS),
+    ...tsFamily('imported-calls', importedCallsProcess, IMPORTED_CALLS),
     go: fileProducer('imported-calls', 'go', importedCallsProcess, IMPORTED_CALLS),
   },
   'harness-tampering': {
-    typescript: fileProducer('harness-tampering', 'typescript', harnessTamperingProcess, HARNESS_TAMPERING),
-    tsx: fileProducer('harness-tampering', 'tsx', harnessTamperingProcess, HARNESS_TAMPERING),
-    javascript: fileProducer('harness-tampering', 'javascript', harnessTamperingProcess, HARNESS_TAMPERING),
+    ...tsFamily('harness-tampering', harnessTamperingProcess, HARNESS_TAMPERING),
     go: fileProducer('harness-tampering', 'go', harnessTamperingProcess, HARNESS_TAMPERING),
   },
   'package-imports': {
-    typescript: fileProducer('package-imports', 'typescript', packageImportsProcess, PACKAGE_IMPORTS),
-    tsx: fileProducer('package-imports', 'tsx', packageImportsProcess, PACKAGE_IMPORTS),
-    javascript: fileProducer('package-imports', 'javascript', packageImportsProcess, PACKAGE_IMPORTS),
+    ...tsFamily('package-imports', packageImportsProcess, PACKAGE_IMPORTS),
     go: fileProducer('package-imports', 'go', packageImportsProcess, PACKAGE_IMPORTS),
   },
   'nil-error-returns': {
@@ -796,9 +733,7 @@ export const PRODUCERS = {
   // assertion (classify(extract) ≡ compute), not by a per-file node count, so
   // the oracle is a `none` (see WITHIN_FILE_PROVENANCE).
   'within-file-provenance': {
-    typescript: fileProducer('within-file-provenance', 'typescript', withinFileProvenanceProcess, WITHIN_FILE_PROVENANCE),
-    tsx: fileProducer('within-file-provenance', 'tsx', withinFileProvenanceProcess, WITHIN_FILE_PROVENANCE),
-    javascript: fileProducer('within-file-provenance', 'javascript', withinFileProvenanceProcess, WITHIN_FILE_PROVENANCE),
+    ...tsFamily('within-file-provenance', withinFileProvenanceProcess, WITHIN_FILE_PROVENANCE),
     go: fileProducer('within-file-provenance', 'go', withinFileProvenanceProcess, WITHIN_FILE_PROVENANCE),
   },
   // Spec 70 Item 4 (step 3) — the per-file receiver-resolution inputs (bindings +
@@ -807,18 +742,14 @@ export const PRODUCERS = {
   // is the single-object one; completeness is pinned by the corpus parity assertion
   // against `buildProvenanceContext`, not by a per-file count.
   'receiver-activity': {
-    typescript: fileProducer('receiver-activity', 'typescript', receiverActivityProcess, SINGLE_OBJECT),
-    tsx: fileProducer('receiver-activity', 'tsx', receiverActivityProcess, SINGLE_OBJECT),
-    javascript: fileProducer('receiver-activity', 'javascript', receiverActivityProcess, SINGLE_OBJECT),
+    ...tsFamily('receiver-activity', receiverActivityProcess, SINGLE_OBJECT),
   },
   // `batch-functions` — the functions whose full span contains `.batch(` (a
   // Cloudflare D1 / SQLite transaction-batching commit). `multi-table-write`
   // reads it to skip the transaction-boundary flag for batched commits; the
   // producer re-homes the legacy `enclosingFunctionBatches` re-parse.
   'batch-functions': {
-    typescript: fileProducer('batch-functions', 'typescript', batchFunctionsProcess, countOracle(countBatchFunctions)),
-    tsx: fileProducer('batch-functions', 'tsx', batchFunctionsProcess, countOracle(countBatchFunctions)),
-    javascript: fileProducer('batch-functions', 'javascript', batchFunctionsProcess, countOracle(countBatchFunctions)),
+    ...tsFamily('batch-functions', batchFunctionsProcess, countOracle(countBatchFunctions)),
     go: fileProducer('batch-functions', 'go', batchFunctionsProcess, countOracle(countBatchFunctions)),
   },
 } satisfies ProducerMap;
