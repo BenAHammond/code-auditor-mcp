@@ -9,6 +9,8 @@ import { describe, it, expect, beforeAll } from 'vitest';
 import { initializeLanguages, initParsers } from '../languages/index.js';
 import { runDocumentationSlice } from '../phase/runner.js';
 import type { Finding } from '../phase/types.js';
+import { fingerprint, buildFingerprintInput } from '../fingerprint.js';
+import type { Violation } from '../types.js';
 
 beforeAll(async () => {
   initializeLanguages();
@@ -103,5 +105,63 @@ describe('a comment shared by a run of values', () => {
     expect(msg).toContain("'ErrClosed'");
     expect(msg).not.toContain('The comment above `ErrFull`');
     expect(msg).toContain('Add a comment above the `var (` block saying what the group is');
+  });
+});
+
+/** Every finding of `ruleId` for `path`. */
+async function all(path: string, content: string, ruleId: string): Promise<Finding[]> {
+  const findings: Finding[] = await runDocumentationSlice([{ path, content }], { exemptPatterns: [], docsMinLines: 1 });
+  return findings.filter((f) => f.ruleId === ruleId);
+}
+
+describe('parameter and return tags', () => {
+  const THREE = '/** Moves an item between lists. */\nexport function move(item: string, from: string[], to: string[]): void {\n  to.push(item);\n}\n';
+
+  it('a function with three untagged parameters gets one finding naming all three, with the tag for each', async () => {
+    const hits = await all('a.ts', THREE, 'parameter-documentation');
+    expect(hits).toHaveLength(1);
+    expect(hits[0].message).toContain("missing documentation for parameters 'item', 'from', 'to'");
+    expect(hits[0].message).toContain('Add `@param item - …`, `@param from - …`, `@param to - …` to its JSDoc block: what each is for');
+  });
+
+  it('a parameter the prose mentions is still reported, and the message asks to move that explanation into its tag', async () => {
+    const src = '/**\n * Saves the account. The server refuses if it changed after expectedUpdatedAt was read.\n */\nexport function save(expectedUpdatedAt: string): void {\n  void expectedUpdatedAt;\n}\n';
+    const hits = await all('a.ts', src, 'parameter-documentation');
+    expect(hits).toHaveLength(1);
+    expect(hits[0].message).toContain("parameter 'expectedUpdatedAt'");
+    expect(hits[0].message).toContain('Its prose already names `expectedUpdatedAt`: if it explains it there, move that explanation into the tag rather than writing a second one.');
+    expect(hits[0].message).not.toContain('what it is for');
+    const ticked = (await all('a.ts', src.replace('after expectedUpdatedAt was', 'after `expectedUpdatedAt` was'), 'parameter-documentation'))[0];
+    expect(ticked.message).toContain('Its prose already names `expectedUpdatedAt`');
+  });
+
+  it('a plain-word parameter name in prose is not taken as a mention', async () => {
+    const src = '/** Filter navigation items by user role. */\nexport function filterByRole(items: string[], role: string): string[] {\n  return items.filter((i) => i === role);\n}\n';
+    const msg = (await all('a.ts', src, 'parameter-documentation'))[0].message;
+    expect(msg).toContain(': what each is for and any value it must not take.');
+    expect(msg).not.toContain('already names');
+  });
+
+  it('an annotated return with no @returns gets the tag to add, naming the return type', async () => {
+    const src = '/** The pill tooltip. */\nexport function meaning(code: string): string | undefined {\n  return code;\n}\n';
+    const msg = (await all('a.ts', src, 'return-documentation'))[0]?.message;
+    expect(msg).toContain('Add `@returns …` to its JSDoc block: what the `string | undefined` it returns holds');
+    const prose = '/** Returns the pill tooltip, or undefined. */\nexport function meaning(code: string): string | undefined {\n  return code;\n}\n';
+    expect((await all('a.ts', prose, 'return-documentation'))[0]?.message).toContain('turn that sentence into an `@returns …` tag');
+  });
+
+  it('a function annotated Promise<void> gets no return finding', async () => {
+    const src = '/** Saves the draft. */\nexport async function save(id: string): Promise<void> {\n  await Promise.resolve(id);\n}\n';
+    expect(await all('a.ts', src, 'return-documentation')).toHaveLength(0);
+    const value = src.replace('Promise<void>', 'Promise<number>').replace('await Promise.resolve(id);', 'return id.length;');
+    expect(await all('a.ts', value, 'return-documentation')).toHaveLength(1);
+  });
+
+  it('the merged finding has the fingerprint each per-parameter finding had', async () => {
+    const [merged] = await all('a.ts', THREE, 'parameter-documentation');
+    const asViolation = (message: string): Violation => ({ analyzer: 'documentation', rule: 'parameter-documentation', file: 'a.ts', line: merged.line, severity: 'high', message, symbol: merged.symbol } as Violation);
+    const before = ['item', 'from', 'to'].map((p) => fingerprint(buildFingerprintInput(asViolation(`Function 'move' missing documentation for parameter '${p}'`))));
+    expect(new Set(before).size).toBe(1);
+    expect(fingerprint(buildFingerprintInput(asViolation(merged.message)))).toBe(before[0]);
   });
 });

@@ -116,7 +116,6 @@ describe('corpus-derived fixtures — full analyzer set, complete finding set by
         'documentation::parameter-documentation@src/statements.ts:40',
         'documentation::return-documentation@src/db.ts:22',
         'documentation::return-documentation@src/escapes.ts:40',
-        'documentation::return-documentation@src/statements.ts:32',
       ]);
     });
   });

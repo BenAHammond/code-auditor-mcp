@@ -24,6 +24,16 @@ export interface InterfaceMethod {
   readonly parameters: number;
 }
 
+/** What the remedy for missing doc tags needs to know. */
+export interface MissingTags {
+  readonly parameters?: readonly string[];
+  /** Of the parameters, those the doc's prose already mentions. */
+  readonly mentioned?: readonly string[];
+  readonly returnType?: string;
+  /** The prose already has a sentence saying what it returns. */
+  readonly returnInProse?: boolean;
+}
+
 /** What the remedy for a missing doc comment needs to know. */
 export interface MissingDoc {
   readonly name: string;
@@ -57,6 +67,8 @@ export interface LanguageIdioms {
    *  plain line comment already sits above it; the keyword of the grouped
    *  declaration it sits in, when it does. */
   missingDoc?: (missing: MissingDoc) => string;
+  /** The remedy for a doc comment that lacks parameter or return tags. */
+  missingTags?: (missing: MissingTags) => string;
   /** Methods the language leaves undocumented because the interface they
    *  implement documents them: any method in `alone`, and a method of a
    *  `together` set when its type has every method of that set. A method
@@ -95,6 +107,20 @@ const TYPESCRIPT: LanguageIdioms = {
     : lineCommentAbove
       ? 'A `//` comment sits directly above it, but editors, hovers and doc tools only show `/** … */`: turn that comment into a JSDoc block.'
       : 'Add a `/** … */` JSDoc block directly above it: a sentence saying what it is for and what a caller must know to use it.',
+  missingTags: ({ parameters, mentioned, returnType, returnInProse }) => {
+    if (returnType) {
+      return returnInProse
+        ? `Its doc already says what it returns in prose: turn that sentence into an \`@returns …\` tag, so editors show it on the ${'`'}${returnType}${'`'} result.`
+        : `Add \`@returns …\` to its JSDoc block: what the ${'`'}${returnType}${'`'} it returns holds, including the empty or failure case.`;
+    }
+    const tags = (parameters ?? []).map((p) => `\`@param ${p} - …\``).join(', ');
+    const fresh = (parameters ?? []).filter((p) => !mentioned?.includes(p));
+    const moved = mentioned?.length
+      ? ` Its prose already names ${mentioned.map((p) => `\`${p}\``).join(', ')}: if it explains ${mentioned.length === 1 ? 'it' : 'them'} there, move that explanation into the tag rather than writing a second one.`
+      : '';
+    const what = fresh.length === 0 ? '' : (parameters ?? []).length === 1 ? ': what it is for and any value it must not take' : ': what each is for and any value it must not take';
+    return `Add ${tags} to its JSDoc block${what}.${moved}`;
+  },
   undeclaredPackage: (name, manifest) => `Undeclared package: \`${name}\` is imported but neither ${manifest ?? 'package.json'} nor any package.json above it declares it, so it is missing from the manifest or does not exist.`,
 };
 

@@ -23,6 +23,18 @@ export interface DocumentationConfig {
 }
 
 /** One documentation problem, located at a symbol. */
+/** The tags a substantive doc comment lacks. */
+export interface MissingTags {
+  /** Parameters with no tag, in declaration order. */
+  readonly parameters?: readonly string[];
+  /** Of those, the ones the doc's prose already mentions by name. */
+  readonly mentioned?: readonly string[];
+  /** The annotated return type, when the return has no tag. */
+  readonly returnType?: string;
+  /** The doc's prose already has a sentence saying what it returns. */
+  readonly returnInProse?: boolean;
+}
+
 export interface DocIssue {
   readonly message: string;
   readonly file: string;
@@ -33,6 +45,8 @@ export interface DocIssue {
    *  open with, and whether a plain line comment already sits above it. The
    *  rule appends the language's instruction from these. */
   readonly missing?: { readonly name: string; readonly lineCommentAbove: boolean; readonly block?: string; readonly sharedDocOn?: string };
+  /** The tags a doc comment lacks, for the language's tag remedy. */
+  readonly missingTags?: MissingTags;
 }
 
 /**
@@ -201,26 +215,51 @@ function tagEligibleItems(symbols: readonly FileSymbols[], cfg: DocumentationCon
   return out;
 }
 
+/** A doc comment's prose: its text before the first tag line. */
+function docProse(doc: string): string {
+  const tag = /(^|\n)\s*\*?\s*@\w/.exec(doc);
+  return tag ? doc.slice(0, tag.index) : doc;
+}
+
+/** Whether prose names an identifier unambiguously: in backticks, or as a
+ *  word no sentence would hold by chance (camelCase, `_`, `$` or a digit).
+ *  A plain-word name (`role`, `items`) in prose is usually just the word. */
+function proseNames(prose: string, name: string): boolean {
+  const escaped = name.replace(/\$/g, '\\$');
+  if (new RegExp('`' + escaped + '`').test(prose)) return true;
+  if (!/[A-Z_$0-9]/.test(name.slice(1))) return false;
+  return new RegExp(`(^|[^\\w$])${escaped}($|[^\\w$])`).test(prose);
+}
+
 /**
- * Parameters a substantive doc comment's tags leave undocumented.
+ * Functions whose substantive doc comment leaves parameters without a tag.
  *
  * @param symbols - The symbols of every language whose convention uses tags.
  * @param cfg - The documentation settings.
- * @returns One issue per undocumented parameter.
+ * @returns One issue per function, naming every untagged parameter (its
+ *   findings share one fingerprint, so one finding is the unit to fix).
  */
 export function missingParameterDocs(symbols: readonly FileSymbols[], cfg: DocumentationConfig): DocIssue[] {
   const out: DocIssue[] = [];
   for (const item of tagEligibleItems(symbols, cfg)) {
     const documented = documentedParamNames(item.jsDoc);
-    for (const param of item.parameterNames) {
-      if (!isPlainIdentifierName(param) || documented.has(param.toLowerCase())) continue;
-      out.push({
-        message: `Function '${item.name}' missing documentation for parameter '${param}'`,
-        file: item.file, line: item.line, column: item.column, symbol: item.name,
-      });
-    }
+    const parameters = item.parameterNames.filter((p) => isPlainIdentifierName(p) && !documented.has(p.toLowerCase()));
+    if (parameters.length === 0) continue;
+    const prose = docProse(item.jsDoc);
+    const mentioned = parameters.filter((p) => proseNames(prose, p));
+    const listed = parameters.map((p) => `'${p}'`).join(', ');
+    out.push({
+      message: `Function '${item.name}' missing documentation for ${parameters.length === 1 ? 'parameter' : 'parameters'} ${listed}`,
+      file: item.file, line: item.line, column: item.column, symbol: item.name,
+      missingTags: { parameters, ...(mentioned.length ? { mentioned } : {}) },
+    });
   }
   return out;
+}
+
+/** Return types that hand the caller no value to document. */
+function returnsNoValue(type: string): boolean {
+  return /^(void|Promise\s*<\s*void\s*>)$/.test(type.replace(/\s+/g, ' ').trim());
 }
 
 /**
@@ -232,10 +271,14 @@ export function missingParameterDocs(symbols: readonly FileSymbols[], cfg: Docum
  */
 export function missingReturnDocs(symbols: readonly FileSymbols[], cfg: DocumentationConfig): DocIssue[] {
   return tagEligibleItems(symbols, cfg)
-    .filter((item) => item.returnType && item.returnType !== 'void' && !/@returns?\b/i.test(item.jsDoc))
+    .filter((item) => item.returnType && !returnsNoValue(item.returnType) && !/@returns?\b/i.test(item.jsDoc))
     .map((item) => ({
       message: `Function '${item.name}' missing return value documentation`,
       file: item.file, line: item.line, column: item.column, symbol: item.name,
+      missingTags: {
+        returnType: (item.returnType ?? '').replace(/\s+/g, ' ').trim(),
+        ...(/(^|[.:]\s+|\n\s*\*?\s*|\/\*\*\s*)(Returns|Resolves)\b/.test(docProse(item.jsDoc)) ? { returnInProse: true } : {}),
+      },
     }));
 }
 

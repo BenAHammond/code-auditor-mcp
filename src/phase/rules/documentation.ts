@@ -138,11 +138,15 @@ const DOC_RULES = {
  * @returns One finding per issue.
  */
 function findings(rule: (typeof DOC_RULES)[keyof typeof DOC_RULES], issues: readonly DocIssue[]): Finding[] {
-  return issues.map(({ missing, ...i }) => ({
+  return issues.map(({ missing, missingTags, ...i }) => ({
     ruleId: rule.ruleId,
     severity: rule.severity,
     ...i,
-    message: missing ? `${i.message}. ${idiomFor(i.file, 'missingDoc')(missing)}` : i.message,
+    message: missing
+      ? `${i.message}. ${idiomFor(i.file, 'missingDoc')(missing)}`
+      : missingTags
+        ? `${i.message}. ${idiomFor(i.file, 'missingTags')(missingTags)}`
+        : i.message,
   }));
 }
 
