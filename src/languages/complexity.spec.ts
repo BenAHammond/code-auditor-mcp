@@ -7,7 +7,7 @@
 import { describe, it, expect, beforeAll } from 'vitest';
 import { initializeLanguages, initParsers } from './index.js';
 import { parseOne } from '../phase/runner.js';
-import { extractFunctionIndex } from '../phase/functionIndex.js';
+import { extractFunctionIndex } from './readers/functionIndex.js';
 import type { AstFile } from '../phase/types.js';
 
 beforeAll(async () => {

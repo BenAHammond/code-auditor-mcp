@@ -28,7 +28,7 @@
 
 import type { Convention, ConventionMiningConfig } from '../types.js';
 import type { ExportFormFact, FunctionIndexFact, ImportFormFact, MinedConvention } from './types.js';
-import { dischargeKey } from './callDischarges.js';
+import { dischargeKey } from '../languages/readers/callDischarges.js';
 import { DEFAULT_CONVENTIONS_CONFIG } from '../analyzers/universal/UniversalConventionsAnalyzer.js';
 import {
   mineUsagePairsFromFacts,

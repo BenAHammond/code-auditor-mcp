@@ -7,10 +7,10 @@
  */
 
 import type { Node as TreeSitterNode } from 'web-tree-sitter';
-import type { ASTNode } from '../languages/types.js';
-import { getRawNode } from '../languages/tree-sitter/rawNode.js';
-import { extractFunctionCalls } from '../utils/dependencyExtractor.js';
-import type { FunctionCall, ImportMapping } from '../types.js';
+import type { ASTNode } from '../types.js';
+import { getRawNode } from '../tree-sitter/rawNode.js';
+import { extractFunctionCalls } from '../../utils/dependencyExtractor.js';
+import type { FunctionCall, ImportMapping } from '../../types.js';
 
 /** Node types whose `name`-ish children bind a value in the enclosing function. */
 const BINDING_LISTS: Readonly<Record<string, (n: TreeSitterNode) => Array<TreeSitterNode | null>>> = {

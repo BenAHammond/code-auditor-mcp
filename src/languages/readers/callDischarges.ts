@@ -20,12 +20,12 @@
  *   tx.Commit()                call(selector_expression | member_expression)
  */
 
-import type { FunctionCall } from '../types.js';
-import type { ASTNode } from '../languages/types.js';
-import { walkAST, getNodeText, getLineAndColumn } from '../languages/adapterBridge.js';
+import type { FunctionCall } from '../../types.js';
+import type { ASTNode } from '../types.js';
+import { walkAST, getNodeText, getLineAndColumn } from '../adapterBridge.js';
 
-/** One discharge: `consequent` is called on the value `antecedent` produced. */
-export type CallDischarge = readonly [antecedent: string, consequent: string];
+export type { CallDischarge } from '../../facts/calls.js';
+import type { CallDischarge } from '../../facts/calls.js';
 
 const WRAPPERS = new Set(['await_expression', 'parenthesized_expression', 'non_null_expression', 'as_expression']);
 const MEMBER = new Set(['selector_expression', 'member_expression']);

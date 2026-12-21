@@ -18,7 +18,8 @@
  * components).
  */
 
-import type { AstFile, FunctionIndexFact } from './types.js';
+import type { ReaderFile } from '../readerFile.js';
+import type { FunctionIndexFact } from '../../facts/functionIndex.js';
 import {
   walkAST,
   isExported,
@@ -27,21 +28,21 @@ import {
   getLineAndColumn,
   calculateComplexity,
   getFunctionBody,
-} from '../languages/adapterBridge.js';
-import { buildImportMap, extractIdentifierUsage } from '../utils/dependencyExtractor.js';
-import { getImportsDetailed } from '../utils/astUtils.js';
-import { isReactComponent, detectComponentType, getComponentName } from '../utils/reactDetection.js';
-import { getLanguageFromPath } from '../utils/fileDiscovery.js';
-import type { ASTNode } from '../languages/types.js';
-import { findNodeOfKindByLocation } from '../languages/locationIndex.js';
+} from '../adapterBridge.js';
+import { buildImportMap, extractIdentifierUsage } from '../../utils/dependencyExtractor.js';
+import { getImportsDetailed } from '../../utils/astUtils.js';
+import { isReactComponent, detectComponentType, getComponentName } from '../../utils/reactDetection.js';
+import { getLanguageFromPath } from '../../utils/fileDiscovery.js';
+import type { ASTNode } from '../types.js';
+import { findNodeOfKindByLocation } from '../locationIndex.js';
 import { declaredFunctionCalls } from './localCallees.js';
-import { buildGoImportMap } from '../languages/go/goResolution.js';
-import { goDeferredReleases } from '../languages/go/goDeferredReleases.js';
+import { buildGoImportMap } from '../go/goResolution.js';
+import { goDeferredReleases } from '../go/goDeferredReleases.js';
 import { callDischarges } from './callDischarges.js';
-import { goReceiver } from '../languages/go/goReceiver.js';
-import { goHeldValueLine } from '../languages/go/goHeldValue.js';
-import { tsClassMethod } from '../languages/typescript/tsClassMethod.js';
-import { tsHeldValueLine } from '../languages/typescript/tsHeldValue.js';
+import { goReceiver } from '../go/goReceiver.js';
+import { goHeldValueLine } from '../go/goHeldValue.js';
+import { tsClassMethod } from '../typescript/tsClassMethod.js';
+import { tsHeldValueLine } from '../typescript/tsHeldValue.js';
 
 /** A function/method node's name — `name` field first (works for both
  *  `function_declaration` and `method_definition`, whose name is a
@@ -119,7 +120,7 @@ function row(
 /** The per-file context `row` reads. The import local-name set is the one
  *  `extractIdentifierUsage` keys on (Item 4 2b), built once per file from
  *  `getImportsDetailed` exactly as `functionScanner.ts` builds it. */
-function scanContext(file: AstFile, lang: string): Parameters<typeof row>[4] {
+function scanContext(file: ReaderFile, lang: string): Parameters<typeof row>[4] {
   const root = file.ast.root;
   return {
     filePath: file.file,
@@ -136,7 +137,7 @@ function scanContext(file: AstFile, lang: string): Parameters<typeof row>[4] {
  * @param file - The parsed file whose functions are indexed.
  * @returns One `FunctionIndexFact` per function, arrow, or React component.
  */
-export function extractFunctionIndex(file: AstFile): FunctionIndexFact[] {
+export function extractFunctionIndex(file: ReaderFile): FunctionIndexFact[] {
   const root = file.ast.root;
   const filePath = file.file;
   const sourceCode = file.source;
@@ -218,7 +219,7 @@ export function extractFunctionIndex(file: AstFile): FunctionIndexFact[] {
  * @param file - The parsed test file.
  * @returns The file-level root, or nothing for a language without one.
  */
-export function extractTestFileRoot(file: AstFile): FunctionIndexFact[] {
+export function extractTestFileRoot(file: ReaderFile): FunctionIndexFact[] {
   const lang = getLanguageFromPath(file.file);
   if (lang !== 'typescript' && lang !== 'javascript') return [];
   const root = file.ast.root;
@@ -246,7 +247,7 @@ function renderedComponents(root: ASTNode, sourceCode: string): string[] {
  * Export state is Go's capitalisation, from the adapter. usedImports are the
  * imported package names the function references (`fmt` in `fmt.Println`).
  */
-function extractGoFunctionIndex(file: AstFile): FunctionIndexFact[] {
+function extractGoFunctionIndex(file: ReaderFile): FunctionIndexFact[] {
   const { ast, adapter, source } = file;
   const importNames = new Set(buildGoImportMap(ast, adapter).keys());
   const ctx = { filePath: file.file, sourceCode: source, lang: 'go', importMap: new Map(), importNames };

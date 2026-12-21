@@ -3,12 +3,13 @@
  * repeated logic): a chain rooted at a binding imported from a package is; one
  * rooted at an alias import (`@/lib/db`, `~/lib/db`) is the project's code.
  */
-import { tempDir } from '../__tests__/helpers/tempDir.js';
+import type { ReaderFile } from '../readerFile.js';
+import { tempDir } from '../../__tests__/helpers/tempDir.js';
 import { describe, it, expect, beforeAll } from 'vitest';
-import { initializeLanguages, initParsers } from '../languages/index.js';
-import { TreeSitterTypeScriptAdapter } from '../languages/typescript/TreeSitterTypeScriptAdapter.js';
+import { initializeLanguages, initParsers } from '../index.js';
+import { TreeSitterTypeScriptAdapter } from '../typescript/TreeSitterTypeScriptAdapter.js';
 import { extractCodeBlocks } from './codeBlocks.js';
-import type { AstFile } from './types.js';
+
 import { mkdtempSync, writeFileSync, mkdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -21,7 +22,7 @@ beforeAll(async () => {
 async function chainsOf(source: string, file = '/p/src/report.ts'): Promise<Map<string, boolean>> {
   const adapter = new TreeSitterTypeScriptAdapter();
   const ast = await adapter.parse(file, source);
-  const blocks = extractCodeBlocks({ file, source, ast, adapter, format: 'typescript' } as unknown as AstFile);
+  const blocks = extractCodeBlocks({ file, source, ast, adapter, format: 'typescript' } as unknown as ReaderFile);
   const out = new Map<string, boolean>();
   for (const b of blocks) {
     if (b.kind === 'fragment' && b.fragmentKind === 'chain') out.set(b.text.split('.')[0], b.rootsAtLibrary === true);

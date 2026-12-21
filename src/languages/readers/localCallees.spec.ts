@@ -4,11 +4,11 @@
  * through its own values.
  */
 import { describe, it, expect, beforeAll } from 'vitest';
-import { initializeLanguages, initParsers } from '../languages/index.js';
-import { parseOne } from './runner.js';
-import { buildImportMap } from '../utils/dependencyExtractor.js';
+import { initializeLanguages, initParsers } from '../index.js';
+import { parseOne } from '../../phase/runner.js';
+import { buildImportMap } from '../../utils/dependencyExtractor.js';
 import { declaredFunctionCalls } from './localCallees.js';
-import type { ASTNode } from '../languages/types.js';
+import type { ASTNode } from '../types.js';
 
 /** The callees of the named top-level function in `content`. */
 async function calleesOf(path: string, content: string, fn: string): Promise<string[]> {

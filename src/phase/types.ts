@@ -39,9 +39,7 @@ import type { WireSchemaFact } from '../facts/wireSchema.js';
 import type { DeclarationDocFact, ExportedValueFact, FileHeaderFact } from '../facts/documentation.js';
 import type { FileSymbols } from '../facts/symbols.js';
 export type { DeclarationDocFact, ExportedValueFact, FileHeaderFact } from '../facts/documentation.js';
-import type { GoReceiver } from '../languages/go/goReceiver.js';
-import type { DeferredRelease } from '../languages/go/goDeferredReleases.js';
-import type { CallDischarge } from './callDischarges.js';
+import type { CallDischarge } from '../facts/calls.js';
 import type { LoopPass } from '../analyzers/loopRepetition.js';
 import type { AST, LanguageAdapter } from '../languages/types.js';
 import type { IndexHandle } from '../types.js';
@@ -209,51 +207,6 @@ export type { FileSymbols, FileMethodSymbol, FileFunctionSymbol, FileClassSymbol
  *  types and imports, per language: `buildGoCallResolver`, `buildTsCallResolver`). */
 export type CallResolver = (call: string, caller: FunctionIndexFact) => readonly FunctionIndexFact[];
 
-/**
- * One function/method/component row, as the `function-index` producer extracts
- * it (§3.2 re-homes `createFunctionIndexVisitor`). This is the serializable
- * projection of the visitor's `FunctionIndexEntry`, widened with the fields the
- * conventions rules read that were previously fetched from the DB:
- * `entityType`/`componentType` (naming's `NamingFunctionRow`) and
- * `functionCalls` (usage-pair's `FunctionCallRow`). The DB-assigned `id` is
- * dropped — a function's identity is `(file, name, line)`, which is what the
- * diff-scoped content hash keys on. `is_exported` is a boolean here, not the
- * DB's 0/1.
- */
-export type FunctionIndexFact = {
-  file: string;
-  name: string;
-  line: number;
-  endLine: number;
-  entityType: 'function' | 'method' | 'component';
-  componentType: string | null;
-  isExported: boolean;
-  complexity: number;
-  body: string | null;
-  functionCalls: string[];
-  /** The imported local names this function's body uses, in first-use order —
-   *  the phase-parse equivalent of `functions.used_imports` (Item 4 2b). Computed
-   *  by `extractIdentifierUsage(node, source, importNames)` over the same
-   *  `importNames` set the functionScanner sync path built, so it reproduces the
-   *  identifier-usage analysis that previously only `index.sync` produced. */
-  usedImports: string[];
-  /** Go: each `defer R.m()` with the methods called on R before it (the
-   *  acquire it releases — `goDeferredReleases`). Empty for other languages. */
-  deferredReleases: DeferredRelease[];
-  /** (antecedent, consequent) callee pairs where the consequent is called on
-   *  the value the antecedent's call bound (`tx, _ := Begin()` … `tx.Commit()`)
-   *  — the evidence that makes a usage pair an obligation (`callDischarges`). */
-  callDischarges: CallDischarge[];
-  /** Methods only: the receiver, so a call through it can be followed to the
-   *  type it names — a Go method's (`goReceiver`; `s.Store.Get`), or a
-   *  TypeScript class method's, as `this` and its class (`tsClassMethod`). */
-  receiver?: GoReceiver;
-  /** When the function first returns a value it already holds — a cache hit
-   *  (`goHeldValueLine`, `tsHeldValueLine`): the line that check ends on, and
-   *  the calls made only after it, so only on a miss. */
-  onMiss?: { after: number; calls: string[] };
-  language: string;
-};
 
 /**
  * One DB-query site, the serializable projection of the located query-site scan
@@ -1312,68 +1265,8 @@ export type TestEnvironmentFact = import('./testEnvironment.js').TestEnvironment
 export type ShortCircuitFact = import('../languages/readers/shortCircuits.js').ShortCircuit & { file: string };
 
 
-/**
- * The per-file `code-block` fact — the serializable projection of the two things
- * `UniversalDRYAnalyzer` extracted from an AST: *blocks* (function/class/method/
- * control-flow spans, with the normalized hash and structural skeleton the
- * duplicate rules compare) and *shape fragments* (an object literal's field
- * names or a call chain's method names, which `similar-expression` compares).
- *
- * One fact kind carries both because the three DRY rules share the one walk; the
- * `kind` discriminator is the split the rule reads. The producer computes `hash`
- * and `structuralSkeleton` with the default normalization (comments/whitespace
- * ignored) but applies no threshold and no dedup — `minLineThreshold`,
- * `similarityThreshold`, `minShapeNames`, `excludePatterns`, the check-gates and
- * both dedup passes are the rules', re-applied over this plain data in the
- * legacy order (filter → dedupe → compare).
- */
-export type CodeBlockFact = CodeBlockBlock | CodeBlockFragment;
 
-/** A code block: an extractable span, with the duplicate rules' comparison keys. */
-export type CodeBlockBlock = {
-  kind: 'block';
-  file: string;
-  nodeType: string;
-  start: { line: number; column: number };
-  end: { line: number; column: number };
-  text: string;
-  /** SHA-256 of the normalized text (exact-duplicate grouping key). */
-  hash: string;
-  /** Token-kind skeleton (identifiers→ID, literals→LIT) for Jaccard similarity. */
-  structuralSkeleton: string;
-  lineCount: number;
-  /** `lua` producer only: the compared body's token count (comments dropped),
-   *  the floor the Lua arm of `dry/duplicate` applies instead of a line count. */
-  tokenCount?: number;
-  /** `lua` producer only: the function's qualified name (`ns.util.isSecret`),
-   *  absent for an anonymous function or a control-flow statement. */
-  name?: string;
-};
 
-/** A shape fragment: an object literal's fields or a call chain's methods. */
-export type CodeBlockFragment = {
-  kind: 'fragment';
-  file: string;
-  /** `'object'` for an object literal, `'chain'` for a call chain. */
-  fragmentKind: 'object' | 'chain';
-  /** Object literals only: the assignment/declaration target (chains leave it undefined). */
-  target?: string;
-  /** Field names (object) or method names (chain), in source order. A Go
-   *  literal of a named type carries `Field=value` pairs instead: its field
-   *  list is the type's, so only repeated values are duplication. */
-  names: string[];
-  /** Go literals of a named type only: the type (`Config`, `pkg.Opts`).
-   *  Literals of different types are never compared. */
-  literalType?: string;
-  /** Chains only: the chain starts at a name the file imports from a package
-   *  (`log.Ctx(ctx).Error()…`, `z.string().min()`), so its methods are that
-   *  library's API being used, not logic this codebase wrote twice. */
-  rootsAtLibrary?: boolean;
-  /** Raw source text, used for the fix patch. */
-  text: string;
-  start: { line: number; column: number };
-  end: { line: number; column: number };
-};
 
 /**
  * The recursive JSON value universe — exactly what `JSON.parse` can produce.
@@ -2184,6 +2077,12 @@ import type { SecretCandidate, SecurityCandidate } from '../facts/security.js';
 
 export type { StringLiteralFact, BatchFunctionFact } from '../facts/literals.js';
 import type { StringLiteralFact, BatchFunctionFact } from '../facts/literals.js';
+
+export type { FunctionIndexFact } from '../facts/functionIndex.js';
+import type { FunctionIndexFact, GoReceiver, DeferredRelease } from '../facts/functionIndex.js';
+
+export type { CodeBlockFact, CodeBlockBlock, CodeBlockFragment } from '../facts/codeBlocks.js';
+import type { CodeBlockFact, CodeBlockBlock, CodeBlockFragment } from '../facts/codeBlocks.js';
 
 export type AstFile = ParsedFile & { readonly ast: AST; readonly adapter: LanguageAdapter };
 

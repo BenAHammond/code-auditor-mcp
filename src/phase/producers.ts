@@ -111,7 +111,7 @@ import {
   measuredSchemaUsageCandidates,
 } from './oracles.js';
 import { extractFileSymbols } from '../languages/readers/fileSymbols.js';
-import { extractFunctionIndex } from './functionIndex.js';
+import { extractFunctionIndex } from '../languages/readers/functionIndex.js';
 import { extractQuerySiteCandidates } from './querySiteCandidates.js';
 import { extractReactComponents } from './reactComponents.js';
 import { readTypeScriptFileHeader } from '../languages/typescript/fileHeader.js';
@@ -136,7 +136,7 @@ import { findConditionalAssertions } from '../languages/readers/conditionalAsser
 import * as path from 'node:path';
 import { findMockedSubjects } from '../languages/readers/mockedSubjects.js';
 import { findFloatingCalls } from './floatingPromises.js';
-import { extractCodeBlocks } from './codeBlocks.js';
+import { extractCodeBlocks } from '../languages/readers/codeBlocks.js';
 import { extractBatchFunctions } from '../languages/readers/batchFunctions.js';
 import { extractJsonDocument } from './jsonDocument.js';
 import { buildSchemaValidations } from './schemaValidations.js';

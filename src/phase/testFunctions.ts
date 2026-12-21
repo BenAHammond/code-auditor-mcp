@@ -17,7 +17,7 @@
 
 import { readFile } from 'node:fs/promises';
 import { compileGlobList } from '../utils/fileDiscovery.js';
-import { extractFunctionIndex, extractTestFileRoot } from './functionIndex.js';
+import { extractFunctionIndex, extractTestFileRoot } from '../languages/readers/functionIndex.js';
 import { parseOne } from './runner.js';
 import type { AstFile, TestFunctionsFact, FunctionIndexFact } from './types.js';
 

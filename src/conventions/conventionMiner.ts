@@ -25,7 +25,7 @@ import type { SqliteDatabase } from '../sqlite/types.js';
 import type { Node as TreeSitterNode } from 'web-tree-sitter';
 import type { Convention, ConventionMiningConfig } from '../types.js';
 import type { ExportInfo } from '../languages/types.js';
-import { dischargeKey } from '../phase/callDischarges.js';
+import { dischargeKey } from '../languages/readers/callDischarges.js';
 import { getParser, isInitialized } from '../languages/tree-sitter/parser.js';
 
 // ─── Built-in / stdlib exclusion ──────────────────────────────────────────────

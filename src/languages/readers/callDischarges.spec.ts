@@ -3,13 +3,13 @@
  * antecedent's call bound — in Go and in TypeScript.
  */
 import { describe, it, expect, beforeAll } from 'vitest';
-import { initializeLanguages, initParsers } from '../languages/index.js';
-import { TreeSitterGoAdapter } from '../languages/go/GoAdapter.js';
-import { TreeSitterTypeScriptAdapter } from '../languages/typescript/TreeSitterTypeScriptAdapter.js';
-import { walkAST } from '../languages/adapterBridge.js';
-import { extractFunctionCalls } from '../utils/dependencyExtractor.js';
+import { initializeLanguages, initParsers } from '../index.js';
+import { TreeSitterGoAdapter } from '../go/GoAdapter.js';
+import { TreeSitterTypeScriptAdapter } from '../typescript/TreeSitterTypeScriptAdapter.js';
+import { walkAST } from '../adapterBridge.js';
+import { extractFunctionCalls } from '../../utils/dependencyExtractor.js';
 import { callDischarges } from './callDischarges.js';
-import type { ASTNode } from '../languages/types.js';
+import type { ASTNode } from '../types.js';
 
 beforeAll(async () => { initializeLanguages(); await initParsers(); });
 

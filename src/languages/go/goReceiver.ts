@@ -6,15 +6,8 @@
 import type { ASTNode } from '../types.js';
 import { getRawNode } from '../tree-sitter/rawNode.js';
 
-/** The receiver of one method declaration. */
-export interface GoReceiver {
-  /** The receiver variable (`s` in `func (s *Service) …`), or null when the
-   *  declaration leaves it out (`func (Service) …`) or blank (`_`). */
-  name: string | null;
-  /** The declared type's name, without pointer or type parameters
-   *  (`*Service` and `Service[T]` are both `Service`). */
-  type: string;
-}
+export type { GoReceiver } from '../../facts/functionIndex.js';
+import type { GoReceiver } from '../../facts/functionIndex.js';
 
 /**
  * Read a method declaration's receiver.

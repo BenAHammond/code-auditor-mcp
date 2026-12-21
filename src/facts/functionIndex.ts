@@ -1,0 +1,69 @@
+/**
+ * Plain facts about every function a file declares (its index row: location, size, calls, discharges), as each language's reader projects them.
+ */
+
+import type { CallDischarge } from './calls.js';
+
+/** The receiver of one method declaration. */
+export interface GoReceiver {
+  /** The receiver variable (`s` in `func (s *Service) …`), or null when the
+   *  declaration leaves it out (`func (Service) …`) or blank (`_`). */
+  name: string | null;
+  /** The declared type's name, without pointer or type parameters
+   *  (`*Service` and `Service[T]` are both `Service`). */
+  type: string;
+}
+
+/** One deferred release: `defer R.method()` and the methods called on R before it. */
+export interface DeferredRelease {
+  receiver: string;
+  method: string;
+  after: string[];
+}
+
+
+/**
+ * One function/method/component row, as the `function-index` producer extracts
+ * it (§3.2 re-homes `createFunctionIndexVisitor`). This is the serializable
+ * projection of the visitor's `FunctionIndexEntry`, widened with the fields the
+ * conventions rules read that were previously fetched from the DB:
+ * `entityType`/`componentType` (naming's `NamingFunctionRow`) and
+ * `functionCalls` (usage-pair's `FunctionCallRow`). The DB-assigned `id` is
+ * dropped — a function's identity is `(file, name, line)`, which is what the
+ * diff-scoped content hash keys on. `is_exported` is a boolean here, not the
+ * DB's 0/1.
+ */
+export type FunctionIndexFact = {
+  file: string;
+  name: string;
+  line: number;
+  endLine: number;
+  entityType: 'function' | 'method' | 'component';
+  componentType: string | null;
+  isExported: boolean;
+  complexity: number;
+  body: string | null;
+  functionCalls: string[];
+  /** The imported local names this function's body uses, in first-use order —
+   *  the phase-parse equivalent of `functions.used_imports` (Item 4 2b). Computed
+   *  by `extractIdentifierUsage(node, source, importNames)` over the same
+   *  `importNames` set the functionScanner sync path built, so it reproduces the
+   *  identifier-usage analysis that previously only `index.sync` produced. */
+  usedImports: string[];
+  /** Go: each `defer R.m()` with the methods called on R before it (the
+   *  acquire it releases — `goDeferredReleases`). Empty for other languages. */
+  deferredReleases: DeferredRelease[];
+  /** (antecedent, consequent) callee pairs where the consequent is called on
+   *  the value the antecedent's call bound (`tx, _ := Begin()` … `tx.Commit()`)
+   *  — the evidence that makes a usage pair an obligation (`callDischarges`). */
+  callDischarges: CallDischarge[];
+  /** Methods only: the receiver, so a call through it can be followed to the
+   *  type it names — a Go method's (`goReceiver`; `s.Store.Get`), or a
+   *  TypeScript class method's, as `this` and its class (`tsClassMethod`). */
+  receiver?: GoReceiver;
+  /** When the function first returns a value it already holds — a cache hit
+   *  (`goHeldValueLine`, `tsHeldValueLine`): the line that check ends on, and
+   *  the calls made only after it, so only on a miss. */
+  onMiss?: { after: number; calls: string[] };
+  language: string;
+};

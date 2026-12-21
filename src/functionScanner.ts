@@ -9,7 +9,7 @@
  */
 
 import { FunctionMetadata, EnhancedFunctionMetadata, AuditOptions } from './types.js';
-import { declaredFunctionCalls } from './phase/localCallees.js';
+import { declaredFunctionCalls } from './languages/readers/localCallees.js';
 import { discoverFiles, getLanguageFromPath } from './utils/fileDiscovery.js';
 import { parseTypeScriptFile } from './utils/astParser.js';
 import { errorMessage } from './utils/errorMessage.js';

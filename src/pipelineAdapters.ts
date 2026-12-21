@@ -14,7 +14,7 @@
  *   - Invariants: Stage 3 reducer — receives full file list, runs rule engine
  */
 
-import { declaredFunctionCalls } from './phase/localCallees.js';
+import { declaredFunctionCalls } from './languages/readers/localCallees.js';
 import { createHash } from 'crypto';
 import path from 'path';
 import { MIGRATED_RULES } from './phase/rules/registry.js';

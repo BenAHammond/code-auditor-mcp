@@ -20,14 +20,15 @@
  * pure-data decision the rule can reproduce.
  */
 
+import type { ReaderFile } from '../readerFile.js';
 import * as crypto from 'crypto';
-import type { AST, LanguageAdapter, ASTNode } from '../languages/types.js';
-import { buildLocationIndex, locationKey } from '../languages/locationIndex.js';
-import type { AstFile, CodeBlockFact } from './types.js';
-import { buildGoImportMap } from '../languages/go/goResolution.js';
-import { isPackageSpecifier } from '../languages/typescript/moduleSpecifier.js';
+import type { AST, LanguageAdapter, ASTNode } from '../types.js';
+import { buildLocationIndex, locationKey } from '../locationIndex.js';
+import type { CodeBlockFact } from '../../facts/codeBlocks.js';
+import { buildGoImportMap } from '../go/goResolution.js';
+import { isPackageSpecifier } from '../typescript/moduleSpecifier.js';
 import path from 'node:path';
-import { nearestTsconfigAliases, isTsconfigPathsAlias } from '../graph/importClassification.js';
+import { nearestTsconfigAliases, isTsconfigPathsAlias } from '../../graph/importClassification.js';
 
 // ── Normalization (re-homed verbatim; the default ignore flags are fixed) ──
 // `ignoreComments` / `ignoreWhitespace` are internal normalization knobs, not
@@ -406,7 +407,7 @@ function extractFragments(ctx: BlockContext): CodeBlockFact[] {
 // ── Entry point ───────────────────────────────────────────────────────────────
 
 /** One file's code blocks + shape fragments, as a single `code-block` fact. */
-export function extractCodeBlocks(file: AstFile): CodeBlockFact[] {
+export function extractCodeBlocks(file: ReaderFile): CodeBlockFact[] {
   const ctx: BlockContext = { file: file.file, ast: file.ast, adapter: file.adapter, sourceCode: file.source };
   return [...extractBlocks(ctx), ...extractFragments(ctx)];
 }

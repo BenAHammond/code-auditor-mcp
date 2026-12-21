@@ -15,12 +15,8 @@ import type { ASTNode } from '../types.js';
 import { getRawNode } from '../tree-sitter/rawNode.js';
 import type { Node as TreeSitterNode } from 'web-tree-sitter';
 
-/** One deferred release: `defer R.method()` and the methods called on R before it. */
-export interface DeferredRelease {
-  receiver: string;
-  method: string;
-  after: string[];
-}
+export type { DeferredRelease } from '../../facts/functionIndex.js';
+import type { DeferredRelease } from '../../facts/functionIndex.js';
 
 interface MethodCall {
   receiver: string;

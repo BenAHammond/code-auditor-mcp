@@ -4,7 +4,7 @@
 import { describe, it, expect } from 'vitest';
 import { mineUsagePairsFromFacts, type MineCallRow, type UsagePairFuncRow } from './conventionMiner.js';
 import { DEFAULT_MINING_CONFIG } from '../phase/conventionMining.js';
-import { dischargeKey } from '../phase/callDischarges.js';
+import { dischargeKey } from '../languages/readers/callDischarges.js';
 
 /** Twenty-five functions (above the default 20-caller floor) that all call
  *  `begin`; each also calls `extra`, on begin's result when `onResult`. */
