@@ -25,9 +25,9 @@ import { describe, it, expect, beforeAll } from 'vitest';
 import { initializeLanguages, initParsers } from '../languages/index.js';
 import { LanguageRegistry } from '../languages/LanguageRegistry.js';
 import { parseFile } from '../languages/adapterBridge.js';
-import { buildBindingEnv, classifyRootIdentifier } from '../analyzers/receiverRoot.js';
-import type { RootResolutionEnv } from '../analyzers/receiverRoot.js';
-import type { ProvenanceEvidence } from '../analyzers/provenance.js';
+import { buildBindingEnv, classifyRootIdentifier } from '../languages/provenance/receiverRoot.js';
+import type { RootResolutionEnv } from '../languages/provenance/receiverRoot.js';
+import type { ProvenanceEvidence } from '../languages/provenance/provenance.js';
 
 beforeAll(async () => {
   initializeLanguages();

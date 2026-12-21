@@ -18,7 +18,7 @@ import { describe, it, expect, beforeAll } from 'vitest';
 import { initParsers, initializeLanguages, LanguageRegistry } from '../../../languages/index.js';
 import { parseFile } from '../../../languages/adapterBridge.js';
 import type { LanguageAdapter } from '../../../languages/types.js';
-import { buildProvenanceContext } from '../../provenance.js';
+import { buildProvenanceContext } from '../../../languages/provenance/provenance.js';
 import { findTableReferences } from './codeAnalysis.js';
 import { DEFAULT_SCHEMA_CONFIG } from './config.js';
 

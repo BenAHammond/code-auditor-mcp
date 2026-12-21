@@ -34,20 +34,20 @@ import type {
   ProvenanceEvidenceFact,
   TsBindingFact,
 } from './types.js';
-import { creditSqlArgumentRoot, type ProvenanceEvidence, type R3Site } from '../analyzers/provenance.js';
+import { creditSqlArgumentRoot, type ProvenanceEvidence, type R3Site } from '../languages/provenance/provenance.js';
 import { isPackageSpecifier } from '../languages/typescript/moduleSpecifier.js';
 import {
   RESOLUTION_IMPLEMENTATIONS,
   identifyHandle,
   type WithinFileProvenanceExtract,
   type GoWithinFileProvenanceExtract,
-} from '../analyzers/handleIdentification.js';
+} from '../languages/provenance/handleIdentification.js';
 import {
   propagateProvenanceFromExtract,
   detectDbWrapperFunctionsFromExtract,
   type TsWithinFileProvenanceExtract,
-} from '../analyzers/tsExpressionDescriptor.js';
-import type { RootResolutionEnv, Binding } from '../analyzers/receiverRoot.js';
+} from '../languages/provenance/tsExpressionDescriptor.js';
+import type { RootResolutionEnv, Binding } from '../languages/provenance/receiverRoot.js';
 import type { Dialect } from '../mcp-tools/discoveryQueries.js';
 import {
   resolveSpecifier,

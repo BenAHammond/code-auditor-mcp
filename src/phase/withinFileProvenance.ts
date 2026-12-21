@@ -20,10 +20,10 @@
  */
 
 import type { AstFile, WithinFileProvenanceFact, ProvenanceEvidenceFact, WithinFileOwnCall, TsBindingFact } from './types.js';
-import type { ProvenanceEvidence } from '../analyzers/provenance.js';
-import type { OwnCall } from '../analyzers/tsExpressionDescriptor.js';
-import type { Binding } from '../analyzers/receiverRoot.js';
-import { RESOLUTION_IMPLEMENTATIONS } from '../analyzers/handleIdentification.js';
+import type { ProvenanceEvidence } from '../languages/provenance/provenance.js';
+import type { OwnCall } from '../languages/provenance/tsExpressionDescriptor.js';
+import type { Binding } from '../languages/provenance/receiverRoot.js';
+import { RESOLUTION_IMPLEMENTATIONS } from '../languages/provenance/handleIdentification.js';
 
 /** Project a `ProvenanceEvidence` (interface) into its §4-serializable `type`.
  *  Exported so the `receiver-provenance` corpus producer projects the fixed

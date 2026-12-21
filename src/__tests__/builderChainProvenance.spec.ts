@@ -19,8 +19,8 @@ import { describe, it, expect, beforeAll } from 'vitest';
 import { initParsers, initializeLanguages, LanguageRegistry } from '../languages/index.js';
 import { parseFile } from '../languages/adapterBridge.js';
 import type { LanguageAdapter, ASTNode } from '../languages/types.js';
-import { resolveReceiverRoot } from '../analyzers/receiverRoot.js';
-import { getCallExpressionCallee } from '../analyzers/provenance.js';
+import { resolveReceiverRoot } from '../languages/provenance/receiverRoot.js';
+import { getCallExpressionCallee } from '../languages/provenance/provenance.js';
 
 let tsAdapter: LanguageAdapter;
 

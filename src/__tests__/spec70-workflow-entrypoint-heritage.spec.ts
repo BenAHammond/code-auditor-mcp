@@ -40,11 +40,11 @@ import {
   type RootResolutionEnv,
   type Binding,
   type HeritageFieldResolver,
-} from '../analyzers/receiverRoot.js';
+} from '../languages/provenance/receiverRoot.js';
 import { makeHeritageResolver } from '../analyzers/receiverResolution.js';
-import { extractR3Sites } from '../analyzers/provenance.js';
+import { extractR3Sites } from '../languages/provenance/provenance.js';
 import { extractDataAccessCallCandidates } from '../analyzers/universal/UniversalDataAccessAnalyzer.js';
-import { identifyHandle, type HandleVerdict } from '../analyzers/handleIdentification.js';
+import { identifyHandle, type HandleVerdict } from '../languages/provenance/handleIdentification.js';
 
 let tsAdapter: LanguageAdapter;
 let projectRoot: string;

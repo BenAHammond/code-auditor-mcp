@@ -12,7 +12,7 @@ import type { Dirent } from 'node:fs';
 import path from 'path';
 import { DEFAULT_EXCLUDED_ANY_DEPTH_DIRS } from '../../../utils/fileDiscovery.js';
 import type { AST, LanguageAdapter, ASTNode, ImportInfo } from '../../../languages/types.js';
-import type { ProvenanceContext } from '../../provenance.js';
+import type { ProvenanceContext } from '../../../languages/provenance/provenance.js';
 import type {
   SchemaAnalyzerConfig,
   TableSourceEntry,

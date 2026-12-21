@@ -66,7 +66,7 @@ import {
   passesFileGate,
   extractTablesFromRegistry,
 } from './analyzers/universal/schema/discovery.js';
-import { buildBindingEnv, type RootResolutionEnv } from './analyzers/receiverRoot.js';
+import { buildBindingEnv, type RootResolutionEnv } from './languages/provenance/receiverRoot.js';
 import type { CrossLanguageEntity } from './types/crossLanguage.js';
 import type { Dialect } from './mcp-tools/discoveryQueries.js';
 import { harvestDefinedClasses } from './styles/definedClasses.js';
@@ -1155,7 +1155,7 @@ export function createInvariantsReducer(): Stage3Reducer {
 let _provenanceModule: any = null;
 async function _getProvenanceModule() {
   if (!_provenanceModule) {
-    _provenanceModule = await import('./analyzers/provenance.js');
+    _provenanceModule = await import('./languages/provenance/provenance.js');
   }
   return _provenanceModule;
 }

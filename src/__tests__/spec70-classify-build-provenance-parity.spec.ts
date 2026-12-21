@@ -22,13 +22,13 @@ import { describe, it, expect, beforeAll } from 'vitest';
 import { initializeLanguages, initParsers, LanguageRegistry } from '../languages/index.js';
 import { parseFile } from '../languages/adapterBridge.js';
 import type { LanguageAdapter } from '../languages/types.js';
-import type { ProvenanceEvidence } from '../analyzers/provenance.js';
+import type { ProvenanceEvidence } from '../languages/provenance/provenance.js';
 import {
   buildProvenanceContext,
   extractR3Sites,
   extractTsWithinFileProvenance,
-} from '../analyzers/provenance.js';
-import { buildBindingEnv } from '../analyzers/receiverRoot.js';
+} from '../languages/provenance/provenance.js';
+import { buildBindingEnv } from '../languages/provenance/receiverRoot.js';
 import { classifyBuildProvenance } from '../phase/receiverProvenance.js';
 import { DEFAULT_SCHEMA_CONFIG } from '../analyzers/universal/schema/config.js';
 import type { Dialect } from '../mcp-tools/discoveryQueries.js';

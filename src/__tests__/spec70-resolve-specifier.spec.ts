@@ -27,7 +27,7 @@ import {
   classifyRootIdentifier,
   type RootResolutionEnv,
   type Binding,
-} from '../analyzers/receiverRoot.js';
+} from '../languages/provenance/receiverRoot.js';
 
 // ── tsconfig-`paths` bare resolution (no filesystem) ─────────────────────────
 

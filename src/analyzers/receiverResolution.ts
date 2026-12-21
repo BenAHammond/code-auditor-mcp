@@ -33,14 +33,14 @@ import {
   detectDbWrappers,
   detectDbReturningFunctions,
   type ProvenanceEvidence,
-} from './provenance.js';
+} from '../languages/provenance/provenance.js';
 import {
   buildBindingEnv,
   classifyRootIdentifier,
   type RootResolutionEnv,
   type SpecifierResolution,
   type HeritageFieldResolver,
-} from './receiverRoot.js';
+} from '../languages/provenance/receiverRoot.js';
 import { parseFile, getNodeText } from '../languages/adapterBridge.js';
 import path from 'node:path';
 import { governingTsconfigPaths } from '../graph/importClassification.js';

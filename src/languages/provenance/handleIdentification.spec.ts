@@ -11,7 +11,7 @@ import {
   type CallSite,
   type ResolutionFacts,
 } from './handleIdentification.js';
-import type { Format } from '../phase/types.js';
+import type { Format } from '../../phase/types.js';
 
 const handle = (via: 'sql-argument' | 'declaration-resolution'): HandleVerdict => ({ kind: 'handle', via });
 const notHandle = (conclusive = true): HandleVerdict => ({ kind: 'not-handle', via: 'declaration-resolution', conclusive });

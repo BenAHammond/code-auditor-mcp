@@ -28,8 +28,8 @@ import type { AST, LanguageAdapter } from '../languages/types.js';
 import {
   propagateProvenance,
   extractDBProvenancedImports,
-} from '../analyzers/provenance.js';
-import type { ProvenanceEvidence } from '../analyzers/provenance.js';
+} from '../languages/provenance/provenance.js';
+import type { ProvenanceEvidence } from '../languages/provenance/provenance.js';
 
 beforeAll(async () => {
   initializeLanguages();

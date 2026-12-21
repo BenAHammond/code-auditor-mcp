@@ -8,7 +8,7 @@
 import type { ASTNode, LanguageAdapter, LoopShape } from '../languages/types.js';
 import type { Dialect } from '../mcp-tools/discoveryQueries.js';
 import { parseSql, readsABatchOfRows } from '../languages/sql/sqlAst.js';
-import { getCallExpressionCallee } from './provenance.js';
+import { getCallExpressionCallee } from '../languages/provenance/provenance.js';
 
 /** One loop around a query, as far as repetition goes. Serializable: the raw
  *  loop-query fact carries it to the corpus stage, where the SQL dialect is known. */

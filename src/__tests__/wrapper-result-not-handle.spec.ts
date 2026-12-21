@@ -19,8 +19,8 @@ import { tmpdir } from 'node:os';
 import { initializeLanguages } from '../languages/index.js';
 import { initParsers } from '../languages/tree-sitter/parser.js';
 import { createAuditRunner } from '../auditRunner.js';
-import { returnsDbConstruction, type TsExpressionDescriptor } from '../analyzers/tsExpressionDescriptor.js';
-import type { ProvenanceEvidence } from '../analyzers/provenance.js';
+import { returnsDbConstruction, type TsExpressionDescriptor } from '../languages/provenance/tsExpressionDescriptor.js';
+import type { ProvenanceEvidence } from '../languages/provenance/provenance.js';
 
 beforeAll(async () => {
   initializeLanguages();

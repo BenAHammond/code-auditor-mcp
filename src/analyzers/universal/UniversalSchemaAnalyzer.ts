@@ -19,8 +19,8 @@ import {
   buildHandleEnv,
   type ProvenanceContext,
   type DetectionMode,
-} from '../provenance.js';
-import { buildBindingEnv, extractInterfaceFields, type RootResolutionEnv } from '../receiverRoot.js';
+} from '../../languages/provenance/provenance.js';
+import { buildBindingEnv, extractInterfaceFields, type RootResolutionEnv } from '../../languages/provenance/receiverRoot.js';
 import { makeVisitorStatus, getFilesProcessed } from '../../pipeline.js';
 
 // Spec 34 — schema analyzer split (Step 0 reconciliation): shared types,

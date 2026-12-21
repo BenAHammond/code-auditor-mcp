@@ -2214,7 +2214,7 @@ configCmd
       const { initializeLanguages } = await import('./languages/index.js');
       const { LanguageRegistry } = await import('./languages/LanguageRegistry.js');
       const { resolveProjectConfig } = await import('./config/configLoader.js');
-      const provenanceMod = await import('./analyzers/provenance.js');
+      const provenanceMod = await import('./languages/provenance/provenance.js');
       const {
         buildProvenanceContext,
         inferReceivers,

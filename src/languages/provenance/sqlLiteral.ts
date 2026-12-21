@@ -17,11 +17,11 @@
  * `template_string` is escape-bearing.
  */
 
-import type { ASTNode, LanguageAdapter } from '../languages/types.js';
-import type { GoResolutionEnv } from '../languages/go/goResolution.js';
-import { goBuiltSqlTemplate, goBuiltSqlText, goSqlArgument, goSqlArgumentValues, type GoSyntaxNode, goNameValues } from '../languages/go/goSqlSafety.js';
-import { getRawNode } from '../languages/tree-sitter/rawNode.js';
-import { SQL_TAG_NAMES } from './universal/schema/config.js';
+import type { ASTNode, LanguageAdapter } from '../types.js';
+import type { GoResolutionEnv } from '../go/goResolution.js';
+import { goBuiltSqlTemplate, goBuiltSqlText, goSqlArgument, goSqlArgumentValues, type GoSyntaxNode, goNameValues } from '../go/goSqlSafety.js';
+import { getRawNode } from '../tree-sitter/rawNode.js';
+import { SQL_TAG_NAMES } from '../sql/sqlTags.js';
 
 /**
  * Strip the surrounding quote delimiters of a string/template literal and

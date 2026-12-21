@@ -25,8 +25,8 @@
  */
 
 import type { AstFile, ReceiverActivityFact, TsBindingFact } from './types.js';
-import { buildBindingScopeIndex } from '../analyzers/receiverRoot.js';
-import { collectDbActivity, extractR3Sites } from '../analyzers/provenance.js';
+import { buildBindingScopeIndex } from '../languages/provenance/receiverRoot.js';
+import { collectDbActivity, extractR3Sites } from '../languages/provenance/provenance.js';
 import { bindingToFact } from './withinFileProvenance.js';
 
 /**

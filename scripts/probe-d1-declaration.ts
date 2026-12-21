@@ -13,11 +13,11 @@ import { initializeLanguages } from '../src/languages/index.js';
 import { initParsers } from '../src/languages/tree-sitter/parser.js';
 import { LanguageRegistry } from '../src/languages/LanguageRegistry.js';
 import { parseFile } from '../src/languages/adapterBridge.js';
-import { buildBindingEnv, classifyRootIdentifier, type RootResolutionEnv } from '../src/analyzers/receiverRoot.js';
-import { extractR3Sites, extractTsWithinFileProvenance } from '../src/analyzers/provenance.js';
-import { identifyHandle } from '../src/analyzers/handleIdentification.js';
+import { buildBindingEnv, classifyRootIdentifier, type RootResolutionEnv } from '../src/languages/provenance/receiverRoot.js';
+import { extractR3Sites, extractTsWithinFileProvenance } from '../src/languages/provenance/provenance.js';
+import { identifyHandle } from '../src/languages/provenance/handleIdentification.js';
 import { classifyBuildProvenance } from '../src/phase/receiverProvenance.js';
-import { DB_PACKAGES } from '../src/analyzers/tsEcosystem.js';
+import { DB_PACKAGES } from '../src/languages/provenance/tsEcosystem.js';
 import { readFile, readdir } from 'node:fs/promises';
 import path from 'node:path';
 

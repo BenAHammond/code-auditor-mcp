@@ -17,7 +17,7 @@
 import * as path from 'path';
 import { readFileSync, readdirSync, realpathSync } from 'fs';
 import type { ASTNode } from '../languages/types.js';
-import { isNodeBuiltin } from '../analyzers/tsEcosystem.js';
+import { isNodeBuiltin } from '../languages/provenance/tsEcosystem.js';
 import { findInstalledPackage, nearestPackageJson } from '../utils/installedPackage.js';
 import { nearestTsconfigAliases, isTsconfigPathsAlias } from '../graph/importClassification.js';
 import { parseGoModulePath, parseGoRequires } from '../languages/go/goModules.js';

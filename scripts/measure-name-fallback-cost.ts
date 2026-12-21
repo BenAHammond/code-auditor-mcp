@@ -17,7 +17,7 @@
 import { initializeLanguages } from '../src/languages/index.js';
 import { initParsers } from '../src/languages/tree-sitter/parser.js';
 import { LanguageRegistry } from '../src/languages/LanguageRegistry.js';
-import { buildProvenanceContext } from '../src/analyzers/provenance.js';
+import { buildProvenanceContext } from '../src/languages/provenance/provenance.js';
 import { DEFAULT_SCHEMA_CONFIG } from '../src/analyzers/universal/schema/config.js';
 import { findFiles } from '../src/utils/fileDiscovery.js';
 import fs from 'node:fs/promises';

@@ -2,7 +2,7 @@
  * Go receiver resolution — Spec 69 §10 S5e (#369).
  *
  * The Go half of the three-way receiver disposition. It answers the same
- * question the TypeScript processor (`analyzers/receiverRoot.ts`) answers —
+ * question the TypeScript processor (`languages/provenance/receiverRoot.ts`) answers —
  * "does this identifier resolve to a DB handle, a definitively non-DB value, or
  * something undetermined?" — using Go's own declaration grammar:
  *

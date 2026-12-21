@@ -19,9 +19,9 @@
  *   names                 — legacy English-only name matching (opt-in escape hatch)
  */
 
-import type { AST, LanguageAdapter, ASTNode } from '../languages/types.js';
-import type { Dialect } from '../mcp-tools/discoveryQueries.js';
-import { dialectForPackage } from '../languages/sql/dialectDetection.js';
+import type { AST, LanguageAdapter, ASTNode } from '../types.js';
+import type { Dialect } from '../../mcp-tools/discoveryQueries.js';
+import { dialectForPackage } from '../sql/dialectDetection.js';
 import { DB_PACKAGES, handleTypesForPackage } from './tsEcosystem.js';
 import {
   buildBindingEnv,
@@ -38,7 +38,7 @@ import {
 import { identifyHandle } from './handleIdentification.js';
 import { stripSqlQuotes } from './sqlLiteral.js';
 export { getCallExpressionCallee } from './receiverRoot.js';
-import { DEFAULT_VALIDATOR_PACKAGES } from '../config/defaults.js';
+import { DEFAULT_VALIDATOR_PACKAGES } from '../../config/defaults.js';
 import type {
   TsExpressionDescriptor,
   TsWithinFileProvenanceExtract,
@@ -62,8 +62,8 @@ import {
 
 // The evidence types live under languages/ so a language module (Go
 // resolution) can carry provenance without importing the analyzers layer.
-export type { ProvenanceReason, ProvenanceEvidence } from '../languages/provenanceEvidence.js';
-import type { ProvenanceEvidence } from '../languages/provenanceEvidence.js';
+export type { ProvenanceReason, ProvenanceEvidence } from '../provenanceEvidence.js';
+import type { ProvenanceEvidence } from '../provenanceEvidence.js';
 import { extractProvenancedImports, extractDBProvenancedImports, collectLocalFunctionNames, splitVariableDeclarator, extractPatternNames, findChildOfType, extractIdentifierName, walkAST, FUNCTION_NODE_TYPES, describeReturnExpressions, WRAPPER_CLASS_TYPES, collectClassCallExpressions, collectOwnCallExpressions, describeOwnCalls, isD1RestCall, forwardingCalls, wrapperSqlParams, extractMemberExpressionProperty } from './tsProvenanceExtract.js';
 export { extractDBProvenancedImports, collectLocalFunctionNames, describeOwnCalls, isBareCallableFunction, isReceiverRootArgument, handleSinkParam, isD1RestCall, functionParameterNames, forwardingCalls, wrapperSqlParams, extractMemberExpressionProperty, extractTsWithinFileProvenance } from './tsProvenanceExtract.js';
 

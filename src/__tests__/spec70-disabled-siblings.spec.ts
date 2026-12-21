@@ -19,9 +19,9 @@
  */
 import { describe, it, expect, beforeAll } from 'vitest';
 import { initializeLanguages, initParsers } from '../languages/index.js';
-import { identifyHandle, type HandleVerdict } from '../analyzers/handleIdentification.js';
-import type { RootResolutionEnv, Binding } from '../analyzers/receiverRoot.js';
-import type { ProvenanceEvidence } from '../analyzers/provenance.js';
+import { identifyHandle, type HandleVerdict } from '../languages/provenance/handleIdentification.js';
+import type { RootResolutionEnv, Binding } from '../languages/provenance/receiverRoot.js';
+import type { ProvenanceEvidence } from '../languages/provenance/provenance.js';
 
 beforeAll(async () => {
   initializeLanguages();

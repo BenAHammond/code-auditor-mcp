@@ -6,7 +6,7 @@ import { describe, it, expect, beforeAll } from 'vitest';
 import { initializeLanguages, initParsers } from '../languages/index.js';
 import { parseOne } from './runner.js';
 import { extractGoPackageBindings, goPackageSurfaceByFile } from './goPackageBindings.js';
-import { extractGoSqlTemplate } from '../analyzers/sqlLiteral.js';
+import { extractGoSqlTemplate } from '../languages/provenance/sqlLiteral.js';
 import { fillGoPackageNames } from '../languages/go/goSqlSafety.js';
 
 /** The package's constant name -> SQL text table, from its files. */

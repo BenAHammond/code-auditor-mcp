@@ -23,7 +23,7 @@ import {
   resolveSiteDialect,
   type ProvenanceContext,
   type ProvenanceEvidence,
-} from '../analyzers/provenance.js';
+} from '../languages/provenance/provenance.js';
 
 beforeAll(async () => {
   initializeLanguages();

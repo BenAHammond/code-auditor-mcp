@@ -1,5 +1,5 @@
 import { builtinModules } from 'node:module';
-import databasePackages from '../languages/typescript/database-packages.json' with { type: 'json' };
+import databasePackages from '../typescript/database-packages.json' with { type: 'json' };
 
 /**
  * The TypeScript resolution implementation's ecosystem data.

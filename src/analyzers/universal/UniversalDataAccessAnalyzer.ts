@@ -17,10 +17,10 @@ import {
   type ProvenanceContext,
   type ProvenanceEvidence,
   type DetectionMode,
-} from '../provenance.js';
-import { extractStaticSql, extractGoSqlTemplate, extractGoSentSqlText, extractGoStaticSql, goHeldSqlSpan, nodeEnclosesSpan, isTemplateLiteral, isTaggedTemplateSqlCall, stripSqlQuotes } from '../sqlLiteral.js';
-import { isOrmMethod, handleTypesForPackage } from '../tsEcosystem.js';
-import { identifyHandle, type HandleVerdict } from '../handleIdentification.js';
+} from '../../languages/provenance/provenance.js';
+import { extractStaticSql, extractGoSqlTemplate, extractGoSentSqlText, extractGoStaticSql, goHeldSqlSpan, nodeEnclosesSpan, isTemplateLiteral, isTaggedTemplateSqlCall, stripSqlQuotes } from '../../languages/provenance/sqlLiteral.js';
+import { isOrmMethod, handleTypesForPackage } from '../../languages/provenance/tsEcosystem.js';
+import { identifyHandle, type HandleVerdict } from '../../languages/provenance/handleIdentification.js';
 import {
   buildBindingEnv,
   extractInterfaceFields,
@@ -28,7 +28,7 @@ import {
   isDbShapedRoot,
   findEnclosingClassHeritage,
   type RootResolutionEnv,
-} from '../receiverRoot.js';
+} from '../../languages/provenance/receiverRoot.js';
 import {
   buildGoBindingEnv,
   buildGoImportMap,

@@ -35,11 +35,11 @@ import {
   buildBindingEnv,
   extractInterfaceFields,
   type RootResolutionEnv,
-} from '../src/analyzers/receiverRoot.js';
-import { extractR3Sites, extractTsWithinFileProvenance } from '../src/analyzers/provenance.js';
+} from '../src/languages/provenance/receiverRoot.js';
+import { extractR3Sites, extractTsWithinFileProvenance } from '../src/languages/provenance/provenance.js';
 import { classifyBuildProvenance } from '../src/phase/receiverProvenance.js';
 import { extractDataAccessCallCandidates } from '../src/analyzers/universal/UniversalDataAccessAnalyzer.js';
-import { identifyHandle, type HandleVerdict } from '../src/analyzers/handleIdentification.js';
+import { identifyHandle, type HandleVerdict } from '../src/languages/provenance/handleIdentification.js';
 import type { Dialect } from '../src/mcp-tools/discoveryQueries.js';
 import { assertCorpusPinned } from './corpus-pins.js';
 import { readFile } from 'node:fs/promises';

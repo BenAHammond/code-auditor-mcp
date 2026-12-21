@@ -55,8 +55,8 @@ import {
   getMemberExpressionReceiver,
   extractMemberExpressionProperty,
   collectLocalFunctionNames,
-} from '../analyzers/provenance.js';
-import { resolveReceiverRoot } from '../analyzers/receiverRoot.js';
+} from '../languages/provenance/provenance.js';
+import { resolveReceiverRoot } from '../languages/provenance/receiverRoot.js';
 import { extractImportSpecifiers } from '../languages/readers/importSpecifiers.js';
 import { DEFAULT_SCHEMA_CONFIG, SQL_TAG_NAMES } from '../analyzers/universal/schema/config.js';
 import { hasSqlTag } from '../analyzers/universal/schema/discovery.js';

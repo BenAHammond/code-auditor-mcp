@@ -37,10 +37,10 @@
  * format, and no format name appears above an implementation's own module.
  */
 
-import type { Format } from '../phase/types.js';
-import type { Dialect } from '../mcp-tools/discoveryQueries.js';
-import type { AST, LanguageAdapter } from '../languages/types.js';
-import { describeUnprovenBinding, TYPESCRIPT_FIELD_WORDING, type UnprovenBinding, type UnprovenFieldWording } from '../languages/unprovenBinding.js';
+import type { Format } from '../../facts/format.js';
+import type { Dialect } from '../../mcp-tools/discoveryQueries.js';
+import type { AST, LanguageAdapter } from '../types.js';
+import { describeUnprovenBinding, TYPESCRIPT_FIELD_WORDING, type UnprovenBinding, type UnprovenFieldWording } from '../unprovenBinding.js';
 import { classifyRootIdentifier, deriveMemberPath, deriveThisMemberPath, type RootResolutionEnv } from './receiverRoot.js';
 import {
   classifyGoRootIdentifier,
@@ -54,10 +54,10 @@ import {
   goRootIsImport,
   type GoResolutionEnv,
   type GoBinding,
-} from '../languages/go/goResolution.js';
-import { classifySqlEvidence, isSqlEvidence, DEFAULT_SQL_DIALECT } from '../languages/sql/sqlAst.js';
+} from '../go/goResolution.js';
+import { classifySqlEvidence, isSqlEvidence, DEFAULT_SQL_DIALECT } from '../sql/sqlAst.js';
 import { extractTsWithinFileProvenance } from './tsProvenanceExtract.js';
-import type { ProvenanceEvidence } from '../languages/provenanceEvidence.js';
+import type { ProvenanceEvidence } from '../provenanceEvidence.js';
 import { classifyTsWithinFileProvenance, type TsWithinFileProvenanceExtract, type HandleTypeEnv } from './tsExpressionDescriptor.js';
 
 // ─── Verdict ─────────────────────────────────────────────────────────────────
@@ -337,7 +337,7 @@ export function combineVerdicts(verdicts: readonly HandleVerdict[]): HandleVerdi
 
 // ─── Unproven-cause description (the TS/Go pair collapsed into one) ─────────
 
-export { TYPESCRIPT_FIELD_WORDING, GO_FIELD_WORDING, describeUnprovenBinding, type UnprovenBinding, type UnprovenFieldWording } from '../languages/unprovenBinding.js';
+export { TYPESCRIPT_FIELD_WORDING, GO_FIELD_WORDING, describeUnprovenBinding, type UnprovenBinding, type UnprovenFieldWording } from '../unprovenBinding.js';
 
 /**
  * Why a root classified `unproven` could not be resolved to handle or

@@ -20,7 +20,7 @@ import { tmpdir } from 'node:os';
 import { initializeLanguages, initParsers, LanguageRegistry } from '../languages/index.js';
 import { parseFile } from '../languages/adapterBridge.js';
 import type { LanguageAdapter, ASTNode } from '../languages/types.js';
-import { buildProvenanceContext } from '../analyzers/provenance.js';
+import { buildProvenanceContext } from '../languages/provenance/provenance.js';
 import { findTableReferences } from '../analyzers/universal/schema/codeAnalysis.js';
 import { DEFAULT_SCHEMA_CONFIG } from '../analyzers/universal/schema/config.js';
 import { createAuditRunner } from '../auditRunner.js';

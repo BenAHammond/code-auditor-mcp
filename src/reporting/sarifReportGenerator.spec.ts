@@ -11,7 +11,7 @@ import Ajv from 'ajv';
 import { readFileSync, writeFileSync, mkdirSync } from 'fs';
 import { join, dirname } from 'path';
 import { fileURLToPath } from 'url';
-import { generateSARIFReport, resolveRuleId, buildFullRuleId } from '../reporting/sarifReportGenerator.js';
+import { generateSARIFReport, resolveRuleId, buildFullRuleId } from './sarifReportGenerator.js';
 import type { AuditResult, Violation } from '../types.js';
 import { makeVisitorStatus } from '../pipeline.js';
 

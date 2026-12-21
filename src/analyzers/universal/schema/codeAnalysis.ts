@@ -25,9 +25,9 @@ import {
   isBareCallableFunction,
   isReceiverRootArgument,
   type ProvenanceContext,
-} from '../../provenance.js';
-import { identifyHandle, admitsDbCallSite, type HandleVerdict } from '../../handleIdentification.js';
-import { resolveReceiverRoot, buildBindingEnv, extractInterfaceFields, type RootResolutionEnv } from '../../receiverRoot.js';
+} from '../../../languages/provenance/provenance.js';
+import { identifyHandle, admitsDbCallSite, type HandleVerdict } from '../../../languages/provenance/handleIdentification.js';
+import { resolveReceiverRoot, buildBindingEnv, extractInterfaceFields, type RootResolutionEnv } from '../../../languages/provenance/receiverRoot.js';
 import { OrmAdapterRegistry } from '../../orm/index.js';
 import { SQL_TAG_NAMES, DEFAULT_SCHEMA_CONFIG } from './config.js';
 import type { SchemaAnalyzerConfig, TableReference } from './types.js';

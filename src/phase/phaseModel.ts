@@ -67,7 +67,7 @@ import type {
 import type { CoverageDiagnostic, IndexHandle } from '../types.js';
 import type { UnprovenQueryReceiver } from '../analyzers/receiverResolution.js';
 import type { UnparseableSql } from '../analyzers/universal/schema/codeAnalysis.js';
-import type { HandleVerdict } from '../analyzers/handleIdentification.js';
+import type { HandleVerdict } from '../languages/provenance/handleIdentification.js';
 import type { Dialect } from '../mcp-tools/discoveryQueries.js';
 import type { VendorSurfaces } from '../analyzers/vendorSurfaces.js';
 import { classifyUnprovenQueryReceivers, classifyUnresolvedQuerySites, classifyUnparseableSql } from './receiverConsumers.js';

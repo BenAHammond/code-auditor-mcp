@@ -19,10 +19,10 @@ import { describe, it, expect, beforeAll } from 'vitest';
 import { initializeLanguages, initParsers, LanguageRegistry } from '../languages/index.js';
 import { parseFile } from '../languages/adapterBridge.js';
 import type { LanguageAdapter } from '../languages/types.js';
-import type { ProvenanceEvidence } from '../analyzers/provenance.js';
-import { extractTsWithinFileProvenance } from '../analyzers/provenance.js';
+import type { ProvenanceEvidence } from '../languages/provenance/provenance.js';
+import { extractTsWithinFileProvenance } from '../languages/provenance/provenance.js';
 import { computeTsWithinFileProvenance } from '../analyzers/receiverResolution.js';
-import { classifyTsWithinFileProvenance } from '../analyzers/tsExpressionDescriptor.js';
+import { classifyTsWithinFileProvenance } from '../languages/provenance/tsExpressionDescriptor.js';
 
 let tsAdapter: LanguageAdapter;
 

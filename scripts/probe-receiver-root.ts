@@ -1,8 +1,8 @@
 import { initializeLanguages, initParsers } from '../src/languages/index.js';
 import { LanguageRegistry } from '../src/languages/LanguageRegistry.js';
 import { parseFile } from '../src/languages/adapterBridge.js';
-import { resolveReceiverRoot } from '../src/analyzers/receiverRoot.js';
-import { getCallExpressionCallee, getMemberExpressionReceiver } from '../src/analyzers/provenance.js';
+import { resolveReceiverRoot } from '../src/languages/provenance/receiverRoot.js';
+import { getCallExpressionCallee, getMemberExpressionReceiver } from '../src/languages/provenance/provenance.js';
 import type { AST, LanguageAdapter, ASTNode } from '../src/languages/types.js';
 
 const exprs = [

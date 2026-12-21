@@ -27,7 +27,7 @@
  * it *looks* like `db`.
  */
 
-import type { AST, LanguageAdapter, ASTNode } from '../languages/types.js';
+import type { AST, LanguageAdapter, ASTNode } from '../types.js';
 import type { ProvenanceEvidence } from './provenance.js';
 import { isNodeBuiltin, isDbHandleTypeName, dbHandlePackagesForName, handleTypesForPackage, JS_GLOBALS } from './tsEcosystem.js';
 

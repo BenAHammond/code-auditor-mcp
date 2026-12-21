@@ -9,7 +9,7 @@ import { initParsers } from '../src/languages/tree-sitter/parser.js';
 import { LanguageRegistry } from '../src/languages/LanguageRegistry.js';
 import { parseFile } from '../src/languages/adapterBridge.js';
 import { computeTsWithinFileProvenance } from '../src/analyzers/receiverResolution.js';
-import { buildBindingEnv, classifyRootIdentifier, type RootResolutionEnv } from '../src/analyzers/receiverRoot.js';
+import { buildBindingEnv, classifyRootIdentifier, type RootResolutionEnv } from '../src/languages/provenance/receiverRoot.js';
 import fs from 'node:fs';
 
 const file = process.argv[2];

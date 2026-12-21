@@ -39,15 +39,15 @@ import type {
   WithinFileProvenanceFact,
   GoCallOnResult,
 } from './types.js';
-import type { ProvenanceEvidence, R3Site } from '../analyzers/provenance.js';
-import { barePackageName, classifyRootIdentifier, type Binding, type RootResolutionEnv, type SpecifierResolution, type HeritageFieldResolver } from '../analyzers/receiverRoot.js';
-import type { TsWithinFileProvenanceExtract } from '../analyzers/tsExpressionDescriptor.js';
+import type { ProvenanceEvidence, R3Site } from '../languages/provenance/provenance.js';
+import { barePackageName, classifyRootIdentifier, type Binding, type RootResolutionEnv, type SpecifierResolution, type HeritageFieldResolver } from '../languages/provenance/receiverRoot.js';
+import type { TsWithinFileProvenanceExtract } from '../languages/provenance/tsExpressionDescriptor.js';
 import { classifyBuildProvenance, evidenceFromFact, rehydrateWithinFileProvenance, bindingFromFact, goPackageBindingsByDir } from './receiverProvenance.js';
 import { goPackageSurfaceByFile, settledBySiblingConstants, type GoPackageSurface } from './goPackageBindings.js';
 import { DEFAULT_SCHEMA_CONFIG } from '../analyzers/universal/schema/config.js';
 import type { Dialect } from '../mcp-tools/discoveryQueries.js';
-import { identifyHandle, admitsDbCallSite, type HandleVerdict, type GoWithinFileProvenanceExtract } from '../analyzers/handleIdentification.js';
-import { handleTypesForPackage } from '../analyzers/tsEcosystem.js';
+import { identifyHandle, admitsDbCallSite, type HandleVerdict, type GoWithinFileProvenanceExtract } from '../languages/provenance/handleIdentification.js';
+import { handleTypesForPackage } from '../languages/provenance/tsEcosystem.js';
 import { parseSqlTables, sqlAtPositions, querySqlTexts, isLearnedSqlParameter, mergeTextReadings, type UnparseableSql, type UnresolvedQuery } from '../analyzers/universal/schema/codeAnalysis.js';
 import type { TableReference } from '../analyzers/universal/schema/types.js';
 import { dialectForPackage } from '../languages/sql/dialectDetection.js';

@@ -7,12 +7,12 @@
  * `provenance.ts` folds — so this module must not import `handleIdentification`
  * (that import made the two modules a cycle).
  */
-import type { AST, LanguageAdapter, ASTNode } from '../languages/types.js';
+import type { AST, LanguageAdapter, ASTNode } from '../types.js';
 import { DB_PACKAGES, handleTypesForPackage } from './tsEcosystem.js';
 import { buildBindingEnv, extractInterfaceFields, getCallExpressionCallee } from './receiverRoot.js';
 import { stripSqlQuotes } from './sqlLiteral.js';
 import type { TsExpressionDescriptor, TsWithinFileProvenanceExtract, PropagationRule, OwnCall, ClassCall, ForwardingCall } from './tsExpressionDescriptor.js';
-import type { ProvenanceEvidence } from '../languages/provenanceEvidence.js';
+import type { ProvenanceEvidence } from '../provenanceEvidence.js';
 
 /** Check if a module specifier matches a DB package (exact or subpath). */
 function matchesDBPackage(specifier: string): boolean {

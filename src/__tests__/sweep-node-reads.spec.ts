@@ -20,7 +20,7 @@ import { LanguageRegistry } from '../languages/LanguageRegistry.js';
 import type { AST, ASTNode, DynamicPart } from '../languages/types.js';
 import { buildDataAccessCalls } from '../phase/runner.js';
 import type { ResolvedQuery } from '../phase/types.js';
-import { extractStaticSql } from '../analyzers/sqlLiteral.js';
+import { extractStaticSql } from '../languages/provenance/sqlLiteral.js';
 import {
   isQueryBuilderShape,
   extractOrmTables,
@@ -33,7 +33,7 @@ import {
   isDbCallNode,
   DEFAULT_DATA_ACCESS_CONFIG,
 } from '../analyzers/universal/UniversalDataAccessAnalyzer.js';
-import { isD1RestCall, extractTopLevelIdentifiers } from '../analyzers/provenance.js';
+import { isD1RestCall, extractTopLevelIdentifiers } from '../languages/provenance/provenance.js';
 import { deriveVendorSets, EMPTY_VENDOR_SURFACES } from '../analyzers/vendorSurfaces.js';
 
 beforeAll(async () => {

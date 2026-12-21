@@ -20,8 +20,8 @@ import { describe, it, expect, beforeAll } from 'vitest';
 import { initializeLanguages, initParsers } from '../languages/index.js';
 import { LanguageRegistry } from '../languages/LanguageRegistry.js';
 import { parseFile } from '../languages/adapterBridge.js';
-import { resolveReceiverRoot } from '../analyzers/receiverRoot.js';
-import { getCallExpressionCallee } from '../analyzers/provenance.js';
+import { resolveReceiverRoot } from '../languages/provenance/receiverRoot.js';
+import { getCallExpressionCallee } from '../languages/provenance/provenance.js';
 import type { ASTNode } from '../languages/types.js';
 
 beforeAll(async () => {

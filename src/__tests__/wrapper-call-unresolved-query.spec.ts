@@ -17,7 +17,7 @@ import { tmpdir } from 'node:os';
 import { initializeLanguages } from '../languages/index.js';
 import { initParsers } from '../languages/tree-sitter/parser.js';
 import { createAuditRunner } from '../auditRunner.js';
-import { admitsDbCallSite } from '../analyzers/handleIdentification.js';
+import { admitsDbCallSite } from '../languages/provenance/handleIdentification.js';
 
 beforeAll(async () => {
   initializeLanguages();

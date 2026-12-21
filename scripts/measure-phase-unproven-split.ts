@@ -19,9 +19,9 @@ import { initParsers } from '../src/languages/tree-sitter/parser.js';
 import { runPhaseModel } from '../src/phase/phaseModel.js';
 import { discoverFiles, ALL_EXTENSIONS } from '../src/utils/fileDiscovery.js';
 import { buildResolutionEnvironment } from '../src/graph/resolutionEnvironment.js';
-import { identifyHandle } from '../src/analyzers/handleIdentification.js';
-import { buildBindingEnv, type RootResolutionEnv } from '../src/analyzers/receiverRoot.js';
-import { extractR3Sites } from '../src/analyzers/provenance.js';
+import { identifyHandle } from '../src/languages/provenance/handleIdentification.js';
+import { buildBindingEnv, type RootResolutionEnv } from '../src/languages/provenance/receiverRoot.js';
+import { extractR3Sites } from '../src/languages/provenance/provenance.js';
 import { LanguageRegistry } from '../src/languages/LanguageRegistry.js';
 import { readFile } from 'node:fs/promises';
 

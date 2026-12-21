@@ -12,9 +12,9 @@
 import { describe, it, expect, beforeAll } from 'vitest';
 import { initializeLanguages, initParsers, LanguageRegistry } from '../languages/index.js';
 import { parseFile } from '../languages/adapterBridge.js';
-import { extractDBProvenancedImports } from '../analyzers/provenance.js';
-import { classifyRootIdentifier, type RootResolutionEnv, type Binding } from '../analyzers/receiverRoot.js';
-import { handleTypesForPackage, isDbHandleTypeName, DB_HANDLE_TYPES, DB_PACKAGES } from '../analyzers/tsEcosystem.js';
+import { extractDBProvenancedImports } from '../languages/provenance/provenance.js';
+import { classifyRootIdentifier, type RootResolutionEnv, type Binding } from '../languages/provenance/receiverRoot.js';
+import { handleTypesForPackage, isDbHandleTypeName, DB_HANDLE_TYPES, DB_PACKAGES } from '../languages/provenance/tsEcosystem.js';
 
 beforeAll(async () => {
   initializeLanguages();

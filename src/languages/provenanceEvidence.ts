@@ -1,7 +1,7 @@
 /**
  * Why an identifier is believed to hold a database handle, and how that belief
  * was reached. Shared by the TypeScript provenance analyzer
- * (src/analyzers/provenance.ts, which re-exports these) and the Go resolver
+ * (src/languages/provenance/provenance.ts, which re-exports these) and the Go resolver
  * (src/languages/go/goResolution.ts); kept in the languages layer because the
  * languages layer must not import the analyzers.
  */

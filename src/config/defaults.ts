@@ -190,7 +190,7 @@ export const DEFAULT_COLOR_DELTA_E = 1.0;
  * The validator-package vocabulary — the single source of truth for which npm
  * packages mark an imported identifier as validator-provenanced. Consumed by
  * three sites (Spec 21 R4 / R3 cross-domain validator-bypass):
- *   - `buildProvenanceContext` (`src/analyzers/provenance.ts`) — the
+ *   - `buildProvenanceContext` (`src/languages/provenance/provenance.ts`) — the
  *     `validatorProvenanced` map the schema/data-access analyzers and the
  *     CLI `map` command read;
  *   - the migrated `cross-domain/no-validator-reachable` rule

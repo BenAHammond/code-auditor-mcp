@@ -28,7 +28,7 @@ import {
   computeManifestStaleness,
   type ProjectManifest,
 } from './manifestStaleness.js';
-import { DB_PACKAGES } from './tsEcosystem.js';
+import { DB_PACKAGES } from '../languages/provenance/tsEcosystem.js';
 import { GO_DB_PACKAGES } from '../languages/go/goResolution.js';
 
 describe('computeManifestStaleness', () => {

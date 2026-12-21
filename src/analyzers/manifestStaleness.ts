@@ -25,7 +25,7 @@
 import { parseGoRequires } from '../languages/go/goModules.js';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
-import { DB_PACKAGES } from './tsEcosystem.js';
+import { DB_PACKAGES } from '../languages/provenance/tsEcosystem.js';
 import { GO_DB_PACKAGES } from '../languages/go/goResolution.js';
 
 /** One stale entry: a package our ecosystem list names that the project doesn't. */
