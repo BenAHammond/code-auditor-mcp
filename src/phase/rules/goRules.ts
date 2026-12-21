@@ -33,7 +33,7 @@ import type { ErrorBindingsFact } from '../../facts/errors.js';
 import type { ConcurrencyPrimitivesFact, ChannelOperationsFact } from '../../facts/concurrency.js';
 import type { Severity } from '../../types.js';
 import { RULE_REGISTRY } from '../../analyzers/ruleRegistry.js';
-import { goPackageSurfaceByFile } from '../packageSurface.js';
+import { scopeSurfaceByFile } from '../../core/scopeSurface.js';
 import { unguardedAccesses } from '../../core/guardedFields.js';
 import { goroutineMapWrites } from '../../core/concurrentMapWrites.js';
 
@@ -221,7 +221,7 @@ const errorHandling: RuleDefinition<ErrorBindingsNeeds> = {
   samples: META['error-handling'].samples,
   analyze(ctx): Finding[] {
     const out: Finding[] = [];
-    const surfaceByFile = goPackageSurfaceByFile(ctx.facts['go-package-bindings']);
+    const surfaceByFile = scopeSurfaceByFile(ctx.facts['go-package-bindings']);
     for (const fn of ctx.facts['error-bindings']) {
       for (const d of fn.discards ?? []) {
         if (d.neverFails) continue;

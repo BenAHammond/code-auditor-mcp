@@ -25,7 +25,7 @@ import type { SecretCandidate } from '../../facts/security.js';
 import type { StringLiteralFact } from '../../facts/literals.js';
 import { RULE_REGISTRY } from '../../analyzers/ruleRegistry.js';
 import { classifySecret, credentialFormat, isCredentialName, isCredentialSelector, isDocumentedExample, type SecretEvidence } from '../../analyzers/secretEvidence.js';
-import { isEnvFileName } from '../../utils/fileDiscovery.js';
+import { isEnvFileName } from '../../utils/globLists.js';
 
 const META = RULE_REGISTRY['hardcoded-secret'];
 

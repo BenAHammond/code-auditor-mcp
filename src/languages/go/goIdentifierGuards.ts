@@ -460,23 +460,3 @@ export function goValidatorVerdicts(root: GoSyntaxNode, ctx: GuardContext): Arra
   return out;
 }
 
-/**
- * What the package says of a validator token (see {@link goValidatorVerdicts}).
- *
- * @param token A name a SQL site was found safe given.
- * @param results The package's combined results.
- * @returns `undefined` when the token is not a validator's; null when the
- *   package has no validator of that argument; else the names it relies on.
- */
-export function validatorTokenVerdict(
-  token: string,
-  results: ReadonlyMap<string, ReadonlyArray<readonly string[] | null>>,
-): readonly string[] | null | undefined {
-  const m = /^(.+)\(\)\?(\d+)$/.exec(token);
-  if (!m) return undefined;
-  const index = Number(m[2]);
-  const fixed = results.get(`${m[1]}()?`);
-  if (fixed) return fixed[index] ?? null;
-  const variadic = results.get(`${m[1]}(...)?`);
-  return variadic ? variadic[Math.min(index, variadic.length - 1)] ?? null : null;
-}

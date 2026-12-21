@@ -3,7 +3,8 @@
  * loosens an assertion in its test.
  */
 import { describe, it, expect } from 'vitest';
-import { parseDiffSides, type FileDiff } from '../editLines.js';
+import { parseDiffSides } from '../editLines.js';
+import type { FileDiff } from '../facts/edits.js';
 import { findWeakenings, codeUnderTest } from './weakenedTests.js';
 import { detectWeakenedTests } from './rules/shortcuts.js';
 

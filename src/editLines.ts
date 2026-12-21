@@ -11,13 +11,9 @@ import { runGit } from './git.js';
 import fs from 'node:fs';
 import path from 'node:path';
 
-/** A file's added lines; `'whole'` when the file is new to git. */
-export type AddedLines = ReadonlySet<number> | 'whole';
+import type { AddedLines, EditLines, FileDiff, DiffLine } from './facts/edits.js';
 
-/** The edit's added lines per absolute file path, or why there are none to judge. */
-export type EditLines =
-  | { readonly kind: 'known'; readonly base: string; readonly byFile: ReadonlyMap<string, AddedLines> }
-  | { readonly kind: 'unavailable'; readonly reason: string };
+
 
 /** git's well-known empty tree: the base of a repository with no commit yet. */
 const EMPTY_TREE = '4b825dc642cb6eb9a060e54bf8d69288fbee4904';
@@ -157,18 +153,7 @@ export function onAddedLine(lines: ReadonlyMap<string, AddedLines>, file: string
   return added === 'whole' || added.has(line);
 }
 
-/** One line of a diff: its line number on its own side and its text. */
-export interface DiffLine {
-  line: number;
-  text: string;
-}
 
-/** A file's removed (old side) and added (new side) lines in an edit. */
-export interface FileDiff {
-  file: string;
-  removed: DiffLine[];
-  added: DiffLine[];
-}
 
 const HUNK_SIDES = /^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@/;
 

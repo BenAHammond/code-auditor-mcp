@@ -19,8 +19,10 @@
  * ASTs" property are already fixed here.
  */
 
+import { tailwindClassesFor } from './tailwindClasses.js';
 import { LanguageRegistry } from '../languages/LanguageRegistry.js';
-import { STYLE_MARKUP_EXTENSIONS, TYPESCRIPT_EXTENSIONS, JAVASCRIPT_EXTENSIONS, isEnvFileName } from '../utils/fileDiscovery.js';
+import { STYLE_MARKUP_EXTENSIONS, TYPESCRIPT_EXTENSIONS, JAVASCRIPT_EXTENSIONS } from '../utils/fileDiscovery.js';
+import { isEnvFileName } from '../utils/globLists.js';
 import type { Dialect, DynamicSqlFact, QuerySiteFact } from '../facts/sql.js';
 import { fileProducerFor, CORPUS_PRODUCERS, PRODUCERS } from './producers.js';
 import { formatsReading, type LanguageCoverageShape } from './languageCoverage.js';
@@ -222,7 +224,7 @@ async function analyzeWithRules(
 ): Promise<Finding[]> {
   const findings: Finding[] = [];
   for (const rule of rules) {
-    findings.push(...(await rule.analyze({ facts: scopedToRule(rule, facts), formats, thresholds, projectRoot } as never)));
+    findings.push(...(await rule.analyze({ facts: scopedToRule(rule, facts), formats, thresholds, projectRoot, tailwindClasses: tailwindClassesFor(projectRoot) } as never)));
   }
   return findings;
 }

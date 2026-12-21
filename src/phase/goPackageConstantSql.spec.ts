@@ -6,7 +6,7 @@ import { describe, it, expect, beforeAll } from 'vitest';
 import { initializeLanguages, initParsers } from '../languages/index.js';
 import { parseOne } from './runner.js';
 import { extractGoPackageBindings } from '../languages/go/packageBindings.js';
-import { goPackageSurfaceByFile } from './packageSurface.js';
+import { scopeSurfaceByFile } from '../core/scopeSurface.js';
 import { extractGoSqlTemplate } from '../languages/provenance/sqlLiteral.js';
 import { fillGoPackageNames } from '../languages/go/goSqlSafety.js';
 
@@ -16,7 +16,9 @@ async function constantSql(files: Record<string, string>): Promise<ReadonlyMap<s
   for (const [path, content] of Object.entries(files)) {
     facts.push(...extractGoPackageBindings((await parseOne({ path, content }))!));
   }
-  return goPackageSurfaceByFile(facts).get(Object.keys(files)[0])!.constantSql;
+  const surface = scopeSurfaceByFile(facts).get(Object.keys(files)[0]);
+  if (!surface) throw new Error('no package surface for the first file');
+  return surface.constantSql;
 }
 
 /** The SQL template of the first `db.Query` call in a file. */

@@ -21,6 +21,8 @@ import { join } from 'node:path';
 import { TailwindProbe, type ProbeInitResult } from './tailwindProbe.js';
 import { findThemeCssFiles, type TailwindConfigResult } from './tailwindConfigLoader.js';
 
+import type { UtilityClassResolution } from '../facts/styles.js';
+
 // ---------------------------------------------------------------------------
 // Static bare utilities
 // ---------------------------------------------------------------------------
@@ -81,20 +83,6 @@ const NEGATIVE_UTILITY_RE = /^-(.+)$/;
 // Types
 // ---------------------------------------------------------------------------
 
-/**
- * Result of resolving a Tailwind utility class against the validation pipeline.
- */
-export interface UtilityClassResolution {
-  /** Is this a known/valid utility class? */
-  valid: boolean;
-  /**
-   * Which tier resolved it:
-   *   'probe' — validated by compile-probe (v4) or config generation (v3)
-   *   'arbitrary-value' — matches `prefix-[...]` grammar
-   *   'none' — no match found
-   */
-  tier: 'probe' | 'arbitrary-value' | 'none';
-}
 
 /**
  * Configuration for the Tailwind utility class expander.

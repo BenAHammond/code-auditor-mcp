@@ -112,6 +112,15 @@ Done since the list was first written:
   phase's `DependencyJudge` resolves them against manifests and installed
   packages. `tsImportedGuards` was already only a resolver over the
   `export-symbols` facts (it parses an out-of-run file through the same reader).
+- Rules reach no language or disk code indirectly either: the error-handling
+  shape is a function-index fact field; Lua's cross-file duplicate grouping is
+  a per-language policy (`languages/policies.ts`); program entries are a
+  neutral `programEntry` fact field; the package surface, schema-name,
+  identifier, convention-signal and component-tree helpers live in src/core;
+  the styles rule gets its Tailwind resolver from the context
+  (`ctx.tailwindClasses`, bound by the phase). `rules-read-facts:indirect`
+  bans rules from the modules that parse, read disk or reach languages. Pure
+  per-language data tables (idioms, policies) are the one sanctioned route.
 - No re-export shims: every import names the module that defines the symbol,
   so the import-boundary invariants see the real dependency.
 
@@ -121,4 +130,5 @@ Remaining:
   on the rules path.
 - The data-access family: `receiverConsumers.ts` package grouping, and the
   syntax-node literals now in `readers/dataAccessCandidates.ts`.
-- The SOLID/documentation thresholds as pure src/core functions.
+- Rule bodies are pure over their context but still live in src/phase/rules;
+  porting one means porting its analyze() plus the core helpers it calls.

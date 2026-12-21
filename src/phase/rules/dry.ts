@@ -48,7 +48,7 @@ import type { ImportFact } from '../../facts/imports.js';
 import type { StringLiteralFact } from '../../facts/literals.js';
 import type { CodeBlockFact, CodeBlockBlock, CodeBlockFragment } from '../../facts/codeBlocks.js';
 import { RULE_REGISTRY } from '../../analyzers/ruleRegistry.js';
-import { compileGlobList } from '../../utils/fileDiscovery.js';
+import { compileGlobList } from '../../utils/globLists.js';
 import { groupsDuplicatesAcrossFiles } from '../languagePolicy.js';
 import * as crypto from 'crypto';
 

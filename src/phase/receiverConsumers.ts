@@ -31,7 +31,7 @@ import type { ProvenanceEvidence, R3Site } from '../languages/provenance/provena
 import { barePackageName, classifyRootIdentifier, type Binding, type RootResolutionEnv, type SpecifierResolution, type HeritageFieldResolver } from '../languages/provenance/receiverRoot.js';
 import type { TsWithinFileProvenanceExtract } from '../languages/provenance/tsExpressionDescriptor.js';
 import { classifyBuildProvenance, evidenceFromFact, rehydrateWithinFileProvenance, bindingFromFact, goPackageBindingsByDir } from './receiverProvenance.js';
-import { goPackageSurfaceByFile, settledBySiblingConstants, type GoPackageSurface } from './packageSurface.js';
+import { scopeSurfaceByFile, settledBySiblingConstants, type ScopeSurface } from '../core/scopeSurface.js';
 import { DEFAULT_SCHEMA_CONFIG } from '../analyzers/universal/schema/config.js';
 import { identifyHandle, admitsDbCallSite, type HandleVerdict, type GoWithinFileProvenanceExtract } from '../languages/provenance/handleIdentification.js';
 import { handleTypesForPackage } from '../languages/provenance/tsEcosystem.js';
@@ -1301,7 +1301,7 @@ function nextSymbol(fnName: string, method: string, ordinals: Map<string, number
  *  package surfaces, and TypeScript's imported validators (null without a
  *  project root to resolve imports from). */
 interface SiblingSurfaces {
-  readonly go: ReadonlyMap<string, GoPackageSurface>;
+  readonly go: ReadonlyMap<string, ScopeSurface>;
   readonly ts: TsGuardSurface | null;
 }
 
@@ -1429,7 +1429,7 @@ export function classifyDataAccessCalls(
   const goPackages = goPackageBindingsByDir(resolution.goPackageFacts);
   const seeds = rehydrateReceiverProvenance(provenance);
   const activityByFile = new Map(activityFacts.map((f) => [f.file, f]));
-  const surfaceByFile = goPackageSurfaceByFile(resolution.goPackageFacts ?? []);
+  const surfaceByFile = scopeSurfaceByFile(resolution.goPackageFacts ?? []);
   const tsGuards = projectRoot ? tsGuardSurface(resolution.exportFacts ?? [], projectRoot, resolution.scoped) : null;
   const resolver = makeSpecifierResolver(withinFacts, projectRoot, tsconfig, resolution.scoped);
   const heritageResolver = makeHeritageResolver(projectRoot, declaredTypePackages) ?? undefined;

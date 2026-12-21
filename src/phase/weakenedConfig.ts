@@ -12,7 +12,7 @@
  * `ignores`) is read from the file's text after the edit by bracket depth.
  */
 import * as path from 'node:path';
-import type { DiffLine, FileDiff } from '../editLines.js';
+import type { DiffLine, FileDiff } from '../facts/edits.js';
 
 /** Which checker a config file configures. */
 export type ConfigKind = 'tsconfig' | 'eslint' | 'biome' | 'golangci' | 'coverage' | 'package' | 'runner';

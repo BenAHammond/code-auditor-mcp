@@ -9,7 +9,8 @@ import picomatch from 'picomatch';
 import { initializeLanguages, initParsers } from '../languages/index.js';
 import { runSecretsSlice, formatFor } from '../phase/runner.js';
 import { extractEnvSecretCandidates, countEnvAssignments } from '../phase/envCandidates.js';
-import { isEnvFileName, sourceExtensionOf, ENV_FILE_GLOBS } from '../utils/fileDiscovery.js';
+import { sourceExtensionOf, ENV_FILE_GLOBS } from '../utils/fileDiscovery.js';
+import { isEnvFileName } from '../utils/globLists.js';
 import { getDefaultConfig } from '../config/defaults.js';
 
 beforeAll(async () => {

@@ -20,12 +20,8 @@ import {
   DB_BINDING_NAMES,
   SQL_TAG_NAMES,
 } from './config.js';
-import {
-  processMigrationSource,
-  stripIdentifier,
-  readModuleFromDisk,
-  extractReExports,
-} from './migrations.js';
+import { processMigrationSource, readModuleFromDisk, extractReExports } from './migrations.js';
+import { stripIdentifier } from '../../../core/sqlIdentifiers.js';
 import type { Dialect } from '../../../facts/sql.js';
 import { getCallee } from '../../../languages/readers/tableReferences.js';
 import { matchesAnyGlob } from '../../../utils/globMatch.js';

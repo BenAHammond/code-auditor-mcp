@@ -34,7 +34,8 @@ import {
   type CoverageDiagnostic,
   type ConventionMiningConfig,
 } from './types.js';
-import { discoverFiles, discoverFilesDetailed, getSourceExtensions, compileGlobList } from './utils/fileDiscovery.js';
+import { discoverFiles, discoverFilesDetailed, getSourceExtensions } from './utils/fileDiscovery.js';
+import { compileGlobList } from './utils/globLists.js';
 import { FileAccounting } from './services/fileAccounting.js';
 import { findLikelyBuildOutput } from './utils/likelyBuildOutput.js';
 import { partitionGenerated } from './utils/generatedFiles.js';
@@ -79,7 +80,8 @@ import {
 import { runPhaseModel, type PhaseInfra } from './phase/phaseModel.js';
 import { resolveVendorSurfaces } from './analyzers/vendorSurfaces.js';
 import { enabledPhaseRules, resolvePhaseThresholds } from './phase/config.js';
-import { editLines, editedFileDiffs, workTreeChangedFiles, type EditLines, type FileDiff } from './editLines.js';
+import { editLines, editedFileDiffs, workTreeChangedFiles } from './editLines.js';
+import type { EditLines, FileDiff } from './facts/edits.js';
 import { configKind } from './phase/weakenedConfig.js';
 import { deriveCoverage, presentFormatsOf } from './phase/coverage.js';
 import { MIGRATED_RULES, RULE_ANALYZER } from './phase/rules/registry.js';

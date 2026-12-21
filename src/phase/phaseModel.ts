@@ -25,6 +25,7 @@
  * own `analyze` never reaches a tree, an adapter, or a source string.
  */
 
+import { tailwindClassesFor } from './tailwindClasses.js';
 import { promises as fs, readFileSync } from 'fs';
 import { MIGRATED_RULES } from './rules/registry.js';
 import { fileProducerFor, PRODUCERS, CORPUS_PRODUCERS } from './producers.js';
@@ -182,13 +183,13 @@ export interface PhaseInfra {
   enabledRules?: ReadonlySet<string>;
   /** The lines the audited edit adds, per absolute file path: an edit-scoped
    *  rule's (`judgesEdits`) findings are kept only on these lines. */
-  editLines?: ReadonlyMap<string, import('../editLines.js').AddedLines>;
+  editLines?: ReadonlyMap<string, import('../facts/edits.js').AddedLines>;
   /** Both sides of every test file the audited edit changes (matched by the
    *  coverage `testGlobs`), read whether or not the audit judges the test. */
-  testDiffs?: readonly import('../editLines.js').FileDiff[];
+  testDiffs?: readonly import('../facts/edits.js').FileDiff[];
   /** Both sides of every checker config file (tsconfig, ESLint, Biome, golangci,
    *  Vitest/Jest/nyc) the audited edit changes. */
-  configDiffs?: readonly import('../editLines.js').FileDiff[];
+  configDiffs?: readonly import('../facts/edits.js').FileDiff[];
   /** §16.8 fault injection — a hook invoked (and awaited) before each (kind,
    *  file) producer runs. If it throws, the run treats it as that producer
    *  throwing: the file is recorded `incomplete` for `kind` and the run
@@ -900,6 +901,7 @@ async function analyzeAll(
       configDiffs: infra?.configDiffs,
       readAfter: readAfterEdit,
       testGlobs: infra?.testGlobs ?? DEFAULT_TEST_GLOBS,
+      tailwindClasses: tailwindClassesFor(infra.projectRoot),
       // §15 — a rule that cannot run pushes its coverage diagnostic onto the
       // run's single diagnostic channel; collected here and carried out on the
       // result rather than left to each rule's private return shape.

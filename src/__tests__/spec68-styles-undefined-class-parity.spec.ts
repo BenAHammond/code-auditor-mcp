@@ -21,6 +21,7 @@
  * diagnostic is asserted elsewhere).
  */
 
+import { tailwindClassesFor } from '../phase/tailwindClasses.js';
 import { describe, it, expect, beforeAll, beforeEach, afterAll } from 'vitest';
 import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -169,6 +170,7 @@ async function parity(usages: UsageSeed[], defined: Array<{ className: string; f
     formats: ['css', 'scss', 'typescript', 'tsx', 'javascript'],
     thresholds: tailwindClasses ? { tailwindClasses } : {},
     projectRoot: PARITY_ROOT,
+    tailwindClasses: tailwindClassesFor(PARITY_ROOT),
   })) as readonly Finding[];
 
   const nu = fresh
@@ -285,6 +287,7 @@ describe('Spec 68 styles parity (new undefined-class analyze(ctx) === old detect
         formats: ['css', 'scss', 'typescript', 'tsx', 'javascript'],
         thresholds: {},
         projectRoot: dir,
+        tailwindClasses: tailwindClassesFor(dir),
         emitDiagnostic: (d) => { diagnostics.push(d); },
       });
 

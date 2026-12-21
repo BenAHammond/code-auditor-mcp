@@ -13,7 +13,7 @@
  * excluded from the audit by config is still read as evidence.
  */
 import path from 'node:path';
-import type { DiffLine, FileDiff } from '../editLines.js';
+import type { DiffLine, FileDiff } from '../facts/edits.js';
 
 /** One weakening of a test file. */
 export interface WeakenedTest {

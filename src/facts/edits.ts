@@ -1,0 +1,24 @@
+/**
+ * The lines an edit adds and removes, per file: the diff facts the edit-scoped rules judge.
+ */
+
+/** A file's added lines; `'whole'` when the file is new to git. */
+export type AddedLines = ReadonlySet<number> | 'whole';
+
+/** The edit's added lines per absolute file path, or why there are none to judge. */
+export type EditLines =
+  | { readonly kind: 'known'; readonly base: string; readonly byFile: ReadonlyMap<string, AddedLines> }
+  | { readonly kind: 'unavailable'; readonly reason: string };
+
+/** A file's removed (old side) and added (new side) lines in an edit. */
+export interface FileDiff {
+  file: string;
+  removed: DiffLine[];
+  added: DiffLine[];
+}
+
+/** One line of a diff: its line number on its own side and its text. */
+export interface DiffLine {
+  line: number;
+  text: string;
+}

@@ -15,7 +15,7 @@
  * fact (the `style_defined_classes` catalog) alongside `style-declarations`, so
  * it cannot share the eight rules' `StylesNeeds` tuple. It reads the fact's
  * `classUsage` against that catalog in memory (membership + Levenshtein ≤2
- * near-miss) and resolves candidates through the shared `getTailwindExpander()`
+ * near-miss) and resolves candidates through the context's Tailwind class resolver (`ctx.tailwindClasses`)
  * singleton, seeded with the threaded `ctx.projectRoot` so the compile-probe
  * initializes on the phase path exactly as it did under the legacy reducer.
  * §15 re-homes the fail-open diagnostic here: when the probe cannot validate but
@@ -46,15 +46,14 @@
  * sides.
  */
 
+import type { TailwindClassResolver, StyleDeclarationsFile, StylesDeclaration, StylesClassUsage, DefinedClassesFact } from '../../facts/styles.js';
 import { declareNeeds } from '../languageCoverage.js';
 import type { RuleDefinition, Finding, ColorValuesFact, ThresholdValues } from '../types.js';
-import type { StyleDeclarationsFile, StylesDeclaration, StylesClassUsage, DefinedClassesFact } from '../../facts/styles.js';
 import { ciede2000 } from '../colorMath.js';
 import { DEFAULT_COLOR_DELTA_E } from '../../config/defaults.js';
 import { join } from 'node:path';
 import type { Severity, Resolution } from '../../types.js';
 import { RULE_REGISTRY } from '../../analyzers/ruleRegistry.js';
-import { getTailwindExpander, type TailwindUtilityExpander } from '../../styles/tailwindUtilityExpander.js';
 import { normalizeValue } from '../../core/cssValues.js';
 import {
   buildDeclaredScale,
@@ -1178,7 +1177,7 @@ function collectUndefinedClassCandidates(
  *  legacy path until §15). */
 function flagUnresolvedClasses(
   usageEntries: readonly StylesClassUsage[],
-  expander: TailwindUtilityExpander,
+  expander: TailwindClassResolver,
   report: StylesViolationReporter,
   suggest: DefinedClassSuggester,
 ): Finding[] {
@@ -1255,11 +1254,9 @@ export const undefinedClassRule: RuleDefinition<UndefinedClassNeeds> = {
       });
     }
 
-    const expander = getTailwindExpander();
     const cfg = resolveUndefinedClassConfig(ctx.thresholds);
-    await expander.init({
-      projectRoot: ctx.projectRoot,
-      useProjectConfig: true,
+    if (!ctx.tailwindClasses) throw new Error('styles/undefined-class: no Tailwind class resolver in the analysis context');
+    const expander = await ctx.tailwindClasses({
       customClasses: cfg.tailwindClasses ? new Set(cfg.tailwindClasses) : undefined,
     });
 

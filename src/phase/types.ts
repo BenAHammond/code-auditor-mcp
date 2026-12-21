@@ -963,11 +963,11 @@ export type AnalysisContext<N extends Needs> = {
    *  tests build whole-fixture contexts and leave it unset (= whole repository). */
   readonly scoped?: boolean;
   /** The lines the audited edit adds per absolute file path; absent outside an edit. */
-  readonly editLines?: ReadonlyMap<string, import('../editLines.js').AddedLines>;
+  readonly editLines?: ReadonlyMap<string, import('../facts/edits.js').AddedLines>;
   /** Both sides of every test file the audited edit changes; absent outside an edit. */
-  readonly testDiffs?: readonly import('../editLines.js').FileDiff[];
+  readonly testDiffs?: readonly import('../facts/edits.js').FileDiff[];
   /** Both sides of every checker config file the audited edit changes; absent outside an edit. */
-  readonly configDiffs?: readonly import('../editLines.js').FileDiff[];
+  readonly configDiffs?: readonly import('../facts/edits.js').FileDiff[];
   /** A file's text after the audited edit ('' when the edit deleted it). Supplied by the
    *  orchestrator so rules judging edits read files without touching the disk
    *  themselves; absent in slice tests that pass no edit. */
@@ -987,6 +987,9 @@ export type AnalysisContext<N extends Needs> = {
    *  artifact. Optional, parallel to {@link emitDiagnostic}: a rule that never
    *  declares {@link RuleDefinition.dispositions} never calls it. */
   readonly emitCandidate?: (candidate: CandidateSite) => void;
+  /** The project's Tailwind class resolver, bound by the phase (a rule that
+   *  validates class names asks here instead of reading the project). */
+  readonly tailwindClasses?: (options: import('../facts/styles.js').TailwindClassOptions) => Promise<import('../facts/styles.js').TailwindClassResolver>;
 };
 
 /** One finding, in the unified shape §7 converges on (one `ruleId` field). */

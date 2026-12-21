@@ -12,7 +12,7 @@
  */
 
 import { UniversalAnalyzer } from '../../languages/UniversalAnalyzer.js';
-import { compileGlobList } from '../../utils/fileDiscovery.js';
+import { compileGlobList } from '../../utils/globLists.js';
 import { withRuleTiming } from '../ruleTiming.js';
 import type { Violation } from '../../types.js';
 import type { AST, LanguageAdapter, ASTNode } from '../../languages/types.js';

@@ -80,6 +80,14 @@
       "to": "src/phase/{cliEntries,deprecatedCalls,fixtureSpecialCases,floatingPromises,tsImportedGuards,undeclaredImports}.ts"
     },
     {
+      "id": "rules-read-facts:indirect",
+      "kind": "module-boundary",
+      "severity": "critical",
+      "message": "These modules parse source, read the project from disk, or reach the language layer, so a rule importing them would do the same one hop away. A rule reads facts, pure src/core functions, and what the phase hands it on the analysis context (e.g. ctx.tailwindClasses); move a pure helper it needs into src/core.",
+      "from": "src/phase/rules/**/!(*.spec|*.test).ts",
+      "to": "src/{conventions/conventionMiner,styles/tailwindUtilityExpander,phase/tailwindClasses,utils/fileDiscovery,editLines,componentScanner,phase/reachability,analyzers/universal/schema/*}.ts"
+    },
+    {
       "id": "core-reads-facts-only:phase",
       "kind": "module-boundary",
       "severity": "critical",

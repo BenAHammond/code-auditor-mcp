@@ -6,10 +6,9 @@
  */
 
 import type { GoPackageBindingFact } from '../facts/packageBindings.js';
-import { validatorTokenVerdict } from '../languages/go/goIdentifierGuards.js';
 
-/** What a Go package declares that SQL built in it can rely on. */
-export interface GoPackageSurface {
+/** What a scope (Go: a package directory) declares that SQL built in it can rely on. */
+export interface ScopeSurface {
   /** Its package-level `const` names: a Go constant holds only a compile-time value. */
   readonly constants: ReadonlySet<string>;
   /** Function or method name → per-result verdict (see `goDeclarationResults`),
@@ -29,7 +28,7 @@ export interface GoPackageSurface {
  * @param facts - The `go-package-bindings` facts (one per Go file).
  * @returns File → its package's constants and function results.
  */
-export function goPackageSurfaceByFile(facts: readonly GoPackageBindingFact[]): Map<string, GoPackageSurface> {
+export function scopeSurfaceByFile(facts: readonly GoPackageBindingFact[]): Map<string, ScopeSurface> {
   const byDir = new Map<string, { constants: Set<string>; results: Map<string, Array<readonly string[] | null>>; constantSql: Map<string, string>; errorResults: Map<string, number> }>();
   for (const fact of facts) {
     let surface = byDir.get(fact.scope);
@@ -44,7 +43,7 @@ export function goPackageSurfaceByFile(facts: readonly GoPackageBindingFact[]): 
         : [...results]);
     }
   }
-  const byFile = new Map<string, GoPackageSurface>();
+  const byFile = new Map<string, ScopeSurface>();
   for (const fact of facts) {
     const surface = byDir.get(fact.scope);
     if (surface) byFile.set(fact.file, surface);
@@ -69,13 +68,13 @@ export function goPackageSurfaceByFile(facts: readonly GoPackageBindingFact[]): 
  *
  * @param file - The file of the SQL site.
  * @param names - The sibling-file names the site is safe given.
- * @param surfaceByFile - From {@link goPackageSurfaceByFile}.
+ * @param surfaceByFile - From {@link scopeSurfaceByFile}.
  * @returns True when every name is proven value-free by the file's package.
  */
 export function settledBySiblingConstants(
   file: string,
   names: readonly string[],
-  surfaceByFile: ReadonlyMap<string, GoPackageSurface>,
+  surfaceByFile: ReadonlyMap<string, ScopeSurface>,
 ): boolean {
   if (names.length === 0) return false;
   const surface = surfaceByFile.get(file);
@@ -173,4 +172,25 @@ export function settledBySiblingConstants(
     return deps !== undefined && deps !== null && deps.every(settled);
   };
   return names.every(settled);
+}
+
+/**
+ * What the package says of a validator token (see {@link goValidatorVerdicts}).
+ *
+ * @param token A name a SQL site was found safe given.
+ * @param results The package's combined results.
+ * @returns `undefined` when the token is not a validator's; null when the
+ *   package has no validator of that argument; else the names it relies on.
+ */
+function validatorTokenVerdict(
+  token: string,
+  results: ReadonlyMap<string, ReadonlyArray<readonly string[] | null>>,
+): readonly string[] | null | undefined {
+  const m = /^(.+)\(\)\?(\d+)$/.exec(token);
+  if (!m) return undefined;
+  const index = Number(m[2]);
+  const fixed = results.get(`${m[1]}()?`);
+  if (fixed) return fixed[index] ?? null;
+  const variadic = results.get(`${m[1]}(...)?`);
+  return variadic ? variadic[Math.min(index, variadic.length - 1)] ?? null : null;
 }

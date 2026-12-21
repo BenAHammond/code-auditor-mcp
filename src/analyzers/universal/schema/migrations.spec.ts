@@ -14,7 +14,7 @@
 
 import { describe, it, expect } from 'vitest';
 import { replayDdlDeclarations, parseMigrationOps, forwardMigrationSource } from './migrations.js';
-import { isSystemTable } from './codeAnalysis.js';
+import { isSystemTable } from '../../../core/schemaNames.js';
 import type { MigrationOp } from './types.js';
 
 function file(filePath: string, ops: MigrationOp[]) {

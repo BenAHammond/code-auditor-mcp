@@ -39,7 +39,7 @@ import type { RuleDefinition, Finding, MinedConvention } from '../types.js';
 import type { FunctionIndexFact } from '../../facts/functionIndex.js';
 import type { ExportFormFact, ImportFormFact } from '../../facts/imports.js';
 import { RULE_REGISTRY } from '../../analyzers/ruleRegistry.js';
-import { companionCalls, detectCase, hasNonLatinChars } from '../../conventions/conventionMiner.js';
+import { companionCalls, detectCase, hasNonLatinChars } from '../../core/conventionSignals.js';
 
 /** The shared declaration for the three function-index-servable rules. */
 const CONVENTION_NEEDS = declareNeeds({

@@ -19,7 +19,7 @@
  * removed line of the same text once its numbers are masked.
  */
 import * as path from 'node:path';
-import type { FileDiff } from '../editLines.js';
+import type { FileDiff } from '../facts/edits.js';
 
 /** One masking change. */
 export interface FlakyMask {

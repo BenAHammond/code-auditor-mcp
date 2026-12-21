@@ -83,49 +83,6 @@ export async function scanFiles(
 // ---------------------------------------------------------------------------
 
 /**
- * Create a component dependency tree from scan results
- *
- * @param scanResults - Scan results whose component JSX usage defines the edges.
- * @returns Map of component name to the set of imported component names it uses.
- */
-export function buildComponentTree(scanResults: ComponentScanResult[]): Map<string, Set<string>> {
-  const tree = new Map<string, Set<string>>();
-
-  // Build a map of component name to file path
-  const componentToFile = new Map<string, string>();
-  for (const result of scanResults) {
-    for (const component of result.components) {
-      componentToFile.set(component.name, result.filePath);
-    }
-  }
-
-  // Build dependency relationships
-  for (const result of scanResults) {
-    for (const component of result.components) {
-      const dependencies = new Set<string>();
-
-      // Find components used in JSX
-      if (component.jsxElements) {
-        for (const element of component.jsxElements) {
-          // Skip HTML elements
-          if (element[0] === element[0].toLowerCase()) continue;
-
-          // Check if it's an imported component
-          const importedComponent = result.imports.find(imp => imp.name === element);
-          if (importedComponent) {
-            dependencies.add(element);
-          }
-        }
-      }
-
-      tree.set(component.name, dependencies);
-    }
-  }
-
-  return tree;
-}
-
-/**
  * Convert component metadata to function metadata for indexing
  *
  * @param component - Component metadata to convert.

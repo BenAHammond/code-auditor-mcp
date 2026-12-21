@@ -20,7 +20,7 @@
 import { describe, it, expect, beforeAll } from 'vitest';
 import { initializeLanguages, initParsers } from '../languages/index.js';
 import { parseFile } from '../languages/adapterBridge.js';
-import { buildComponentTree } from '../componentScanner.js';
+import { buildComponentTree } from '../core/componentTree.js';
 import { scanParsedFile } from '../languages/readers/reactComponentScan.js';
 import {
   analyzeComponent,

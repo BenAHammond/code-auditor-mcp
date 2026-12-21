@@ -38,17 +38,12 @@
  */
 
 import { declareNeeds } from '../languageCoverage.js';
-import { goPackageSurfaceByFile, settledBySiblingConstants } from '../packageSurface.js';
+import { scopeSurfaceByFile, settledBySiblingConstants } from '../../core/scopeSurface.js';
 import type { RuleDefinition, Finding, ResolutionFact, MigrationHistory, ThresholdValues } from '../types.js';
 import type { SchemaUsageFact } from '../../facts/schema.js';
 import { RULE_REGISTRY } from '../../analyzers/ruleRegistry.js';
-import { stripIdentifier } from '../../analyzers/universal/schema/migrations.js';
-import {
-  dynamicSqlMessage,
-  isSystemTable,
-  isTableValuedFunction,
-  getNearestTableSuggestions,
-} from '../../analyzers/universal/schema/codeAnalysis.js';
+import { stripIdentifier } from '../../core/sqlIdentifiers.js';
+import { dynamicSqlMessage, isSystemTable, isTableValuedFunction, getNearestTableSuggestions } from '../../core/schemaNames.js';
 
 /** The shared declaration for the TS schema rules in this slice. */
 const SCHEMA_USAGE_NEEDS = declareNeeds({
@@ -343,7 +338,7 @@ const dynamicSqlConstruction: RuleDefinition<DynamicSqlNeeds> = {
   thresholds: META['dynamic-sql-construction'].thresholds,
   samples: META['dynamic-sql-construction'].samples,
   analyze(ctx): Finding[] {
-    const surfaceByFile = goPackageSurfaceByFile(ctx.facts['go-package-bindings']);
+    const surfaceByFile = scopeSurfaceByFile(ctx.facts['go-package-bindings']);
     const byGuard = new Set(ctx.facts['ts-guard-settled-sql'].map((s) => `${s.file}:${s.line}:${s.column}`));
     return ctx.facts['dynamic-sql']
       .filter((c) => !settledBySiblingConstants(c.file, c.siblingConstants ?? [], surfaceByFile)

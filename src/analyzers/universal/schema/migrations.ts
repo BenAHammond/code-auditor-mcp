@@ -22,21 +22,7 @@ import {
   isDdlStatement,
 } from '../../../languages/sql/sqlAst.js';
 import type { AST } from 'node-sql-parser';
-
-/**
- * Strip SQL identifier delimiters: backticks or double-quotes.
- * @param name
- * @returns
- */
-export function stripIdentifier(name: string): string {
-  if (
-    (name.startsWith('`') && name.endsWith('`')) ||
-    (name.startsWith('"') && name.endsWith('"'))
-  ) {
-    return name.slice(1, -1);
-  }
-  return name;
-}
+import { stripIdentifier } from '../../../core/sqlIdentifiers.js';
 
 /**
  * Apply pre-extracted DDL operations to a table set in migration order.

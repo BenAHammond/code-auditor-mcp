@@ -38,7 +38,7 @@ import {
   checkRawElements,
   DEFAULT_REACT_CONFIG,
 } from '../../analyzers/reactAnalyzer.js';
-import { buildComponentTree } from '../../componentScanner.js';
+import { buildComponentTree } from '../../core/componentTree.js';
 import { RULE_REGISTRY } from '../../analyzers/ruleRegistry.js';
 
 /** The shared declaration for every react rule in this slice. */
