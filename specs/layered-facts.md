@@ -69,13 +69,23 @@ with identical findings (any change adjudicated by reading the source).
 
 ### Still to move
 
-- Readers still in `src/phase/` (`fileSymbols.ts`, `exportedValues.ts`, the
-  data-access, provenance and receiver extractors, `oracles.ts` node counts).
-- Language-named facts whose rules exist only for that language (`go-functions`,
-  `go-switches`, `go-sql-wrappers`, `go-package-bindings`, `lua-sql-calls`,
-  `type-declarations`): rename to concepts as their families move.
-- `DependencyGraphBuilder` and the SOLID judgments into `src/core/` (needs the
-  entity types in `src/facts/`).
-- `undeclared-import`'s manifest resolution (go.mod vs package.json) as a
-  per-language manifest reader.
+Done since the list was first written: rules import nothing from
+src/languages (enforced by `rules-read-facts:languages`); every Go/Lua-only
+reader lives in src/languages/<lang>/ and imports nothing from src/phase;
+`function-signals`, `switches`, `module-paths`, `undeclared-packages` are
+concept-named facts; method, type, package and wrapper grouping uses a
+reader-supplied `scope` instead of `dirname`; the concurrency judgments are
+in src/core.
 
+- Multi-language readers still in src/phase (`fileSymbols`, `codeBlocks`,
+  `securityCandidates`, `secretCandidates`, `droppedErrors`, shortcuts
+  readers, `oracles.ts` node counts): move to src/languages with
+  per-language arms.
+- The data-access family (`receiverConsumers.ts` package grouping,
+  `UniversalDataAccessAnalyzer`), `goPackageBindings` (reader + surface
+  helpers), `luaModuleEntities` (needs the entity types in src/facts).
+- `DependencyGraphBuilder` and the SOLID/documentation thresholds as pure
+  src/core functions.
+- Rules that still read the disk (`harness-tampering` bin targets,
+  `fixture-special-case` test lookup, `deprecated-call`): move the reads
+  into producers, as `undeclared-packages` did.
