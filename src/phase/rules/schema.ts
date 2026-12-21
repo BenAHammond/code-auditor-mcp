@@ -38,7 +38,7 @@
  */
 
 import { declareNeeds } from '../languageCoverage.js';
-import { goPackageSurfaceByDir, settledBySiblingConstants } from '../goPackageBindings.js';
+import { goPackageSurfaceByFile, settledBySiblingConstants } from '../goPackageBindings.js';
 import { tsGuardSurface } from '../tsImportedGuards.js';
 import type {
   RuleDefinition,
@@ -350,10 +350,10 @@ const dynamicSqlConstruction: RuleDefinition<DynamicSqlNeeds> = {
   thresholds: META['dynamic-sql-construction'].thresholds,
   samples: META['dynamic-sql-construction'].samples,
   analyze(ctx): Finding[] {
-    const surfaceByDir = goPackageSurfaceByDir(ctx.facts['go-package-bindings']);
+    const surfaceByFile = goPackageSurfaceByFile(ctx.facts['go-package-bindings']);
     const tsGuards = tsGuardSurface(ctx.facts['export-symbols'], ctx.projectRoot, ctx.scoped);
     const settled = (file: string, names: readonly string[]) =>
-      settledBySiblingConstants(file, names, surfaceByDir) || tsGuards.settles(file, names);
+      settledBySiblingConstants(file, names, surfaceByFile) || tsGuards.settles(file, names);
     return ctx.facts['dynamic-sql']
       .filter((c) => !settled(c.file, c.siblingConstants ?? []))
       .map((c) => ({

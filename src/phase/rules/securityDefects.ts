@@ -33,7 +33,7 @@ import path from 'node:path';
 import type { RuleDefinition, Finding, SecurityCandidate, FunctionIndexFact } from '../types.js';
 import { buildTsCallResolver } from '../tsCallResolution.js';
 import { RULE_REGISTRY } from '../../analyzers/ruleRegistry.js';
-import { goPackageSurfaceByDir, settledBySiblingConstants } from '../goPackageBindings.js';
+import { goPackageSurfaceByFile, settledBySiblingConstants } from '../goPackageBindings.js';
 
 const META_INJ = RULE_REGISTRY['command-injection-risk'];
 const META_REQ = RULE_REGISTRY['dynamic-require-of-project-path'];
@@ -188,9 +188,9 @@ const commandInjectionRisk: RuleDefinition<typeof COMMAND_INJECTION_NEEDS> = {
   thresholds: META_INJ.thresholds,
   samples: META_INJ.samples,
   analyze(ctx): Finding[] {
-    const surfaceByDir = goPackageSurfaceByDir(ctx.facts['go-package-bindings']);
+    const surfaceByFile = goPackageSurfaceByFile(ctx.facts['go-package-bindings']);
     const unsettled = ctx.facts['security-candidates'].filter((c) =>
-      c.kind !== 'command-injection' || !settledBySiblingConstants(c.file, c.siblingConstants ?? [], surfaceByDir));
+      c.kind !== 'command-injection' || !settledBySiblingConstants(c.file, c.siblingConstants ?? [], surfaceByFile));
     return detectSecurityDefect(unsettled, COMMAND_INJECTION);
   },
 };

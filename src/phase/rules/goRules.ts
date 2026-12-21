@@ -38,8 +38,7 @@ import type {
 } from '../types.js';
 import type { Severity } from '../../types.js';
 import { RULE_REGISTRY } from '../../analyzers/ruleRegistry.js';
-import * as path from 'path';
-import { goPackageSurfaceByDir } from '../goPackageBindings.js';
+import { goPackageSurfaceByFile } from '../goPackageBindings.js';
 import { unguardedAccesses } from '../../core/guardedFields.js';
 import { goroutineMapWrites } from '../../core/concurrentMapWrites.js';
 
@@ -227,11 +226,11 @@ const errorHandling: RuleDefinition<ErrorBindingsNeeds> = {
   samples: META['error-handling'].samples,
   analyze(ctx): Finding[] {
     const out: Finding[] = [];
-    const surfaceByDir = goPackageSurfaceByDir(ctx.facts['go-package-bindings']);
+    const surfaceByFile = goPackageSurfaceByFile(ctx.facts['go-package-bindings']);
     for (const fn of ctx.facts['error-bindings']) {
       for (const d of fn.discards ?? []) {
         if (d.neverFails) continue;
-        const count = d.local ? surfaceByDir.get(path.dirname(fn.file))?.errorResults.get(d.callee) ?? null : d.knownErrorResults;
+        const count = d.local ? surfaceByFile.get(fn.file)?.errorResults.get(d.callee) ?? null : d.knownErrorResults;
         if (count !== d.results) continue;
         out.push(finding(
           'error-handling', 'severe',

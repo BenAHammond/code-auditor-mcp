@@ -1946,6 +1946,8 @@ export type ChannelOperationsFact = {
  */
 export type GoPackageBindingFact = {
   file: string;
+  /** The scope whose files share these declarations (Go: the package directory). */
+  scope: string;
   bindings: readonly GoPackageBinding[];
   /** Each top-level function's and method's results, judged for SQL: per
    *  result, null when it can hold a caller-chosen value, else the sibling-file

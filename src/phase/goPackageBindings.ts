@@ -31,18 +31,18 @@ export interface GoPackageSurface {
 }
 
 /**
- * Each Go package directory's surface, across its files: the SQL rules use it
- * to settle a name the per-file pass found declared in a sibling file.
+ * Each file's package surface, combined across every file of the reader's
+ * `scope` (Go: the package directory): the SQL rules use it to settle a name
+ * the per-file pass found declared in a sibling file.
  *
  * @param facts - The `go-package-bindings` facts (one per Go file).
- * @returns Directory → the package's constants and function results.
+ * @returns File → its package's constants and function results.
  */
-export function goPackageSurfaceByDir(facts: readonly GoPackageBindingFact[]): Map<string, GoPackageSurface> {
+export function goPackageSurfaceByFile(facts: readonly GoPackageBindingFact[]): Map<string, GoPackageSurface> {
   const byDir = new Map<string, { constants: Set<string>; results: Map<string, Array<readonly string[] | null>>; constantSql: Map<string, string>; errorResults: Map<string, number> }>();
   for (const fact of facts) {
-    const dir = dirname(fact.file);
-    let surface = byDir.get(dir);
-    if (!surface) byDir.set(dir, (surface = { constants: new Set(), results: new Map(), constantSql: new Map(), errorResults: new Map() }));
+    let surface = byDir.get(fact.scope);
+    if (!surface) byDir.set(fact.scope, (surface = { constants: new Set(), results: new Map(), constantSql: new Map(), errorResults: new Map() }));
     for (const { name, binding } of fact.bindings) if (binding.kind === 'const') surface.constants.add(name);
     for (const { name, text } of fact.constantSql ?? []) if (!surface.constantSql.has(name)) surface.constantSql.set(name, text);
     for (const { name, count } of fact.errorResults ?? []) surface.errorResults.set(name, count);
@@ -53,7 +53,12 @@ export function goPackageSurfaceByDir(facts: readonly GoPackageBindingFact[]): M
         : [...results]);
     }
   }
-  return byDir;
+  const byFile = new Map<string, GoPackageSurface>();
+  for (const fact of facts) {
+    const surface = byDir.get(fact.scope);
+    if (surface) byFile.set(fact.file, surface);
+  }
+  return byFile;
 }
 
 /**
@@ -73,16 +78,16 @@ export function goPackageSurfaceByDir(facts: readonly GoPackageBindingFact[]): M
  *
  * @param file - The file of the SQL site.
  * @param names - The sibling-file names the site is safe given.
- * @param surfaceByDir - From {@link goPackageSurfaceByDir}.
+ * @param surfaceByFile - From {@link goPackageSurfaceByFile}.
  * @returns True when every name is proven value-free by the file's package.
  */
 export function settledBySiblingConstants(
   file: string,
   names: readonly string[],
-  surfaceByDir: ReadonlyMap<string, GoPackageSurface>,
+  surfaceByFile: ReadonlyMap<string, GoPackageSurface>,
 ): boolean {
   if (names.length === 0) return false;
-  const surface = surfaceByDir.get(dirname(file));
+  const surface = surfaceByFile.get(file);
   if (!surface) return false;
   const settling = new Set<string>();
   const settled = (name: string): boolean => {
@@ -220,6 +225,7 @@ export function extractGoPackageBindings(file: AstFile): GoPackageBindingFact[] 
   const rawRoot = getRawNode(file.ast.root);
   return [{
     file: file.file,
+    scope: dirname(file.file),
     bindings,
     results,
     constantSql: goConstantSql(root),
