@@ -69,23 +69,36 @@ with identical findings (any change adjudicated by reading the source).
 
 ### Still to move
 
-Done since the list was first written: rules import nothing from
-src/languages (enforced by `rules-read-facts:languages`); every Go/Lua-only
-reader lives in src/languages/<lang>/ and imports nothing from src/phase;
-`function-signals`, `switches`, `module-paths`, `undeclared-packages` are
-concept-named facts; method, type, package and wrapper grouping uses a
-reader-supplied `scope` instead of `dirname`; the concurrency judgments are
-in src/core.
+Done since the list was first written:
+- Rules import nothing from src/languages (`rules-read-facts:languages`).
+- Rules touch no disk, directly or through a resolver. Corpus producers
+  read manifests, declaring modules, same-stem tests and out-of-scope
+  exports (`cli-entries`, `deprecated-calls`, `fixture-matches`,
+  `async-floating-calls`, `ts-guard-settled-sql`, `undeclared-packages`).
+  Edited files come through the context's `readAfter`. Enforced by
+  `rules-touch-no-disk:*` (fs imports) and `rules-touch-no-disk:resolvers`.
+- Every Go/Lua-only reader lives in src/languages/<lang>/. The
+  multi-language readers (symbols, literals, code blocks, function index,
+  imports/exports, security and secret candidates, shortcut readers,
+  imported calls, special cases) live in src/languages/readers/. None
+  imports src/phase. Their fact types are in src/facts/.
+- Facts are named by concept (`function-signals`, `switches`,
+  `module-paths`, `undeclared-packages`). Grouping uses a reader-supplied
+  `scope` instead of `dirname`. Receiver resolution is a ReceiverModel
+  strategy per language.
+- The concurrency judgments and the dependency-graph builder are in
+  src/core.
 
-- Multi-language readers still in src/phase (`fileSymbols`, `codeBlocks`,
-  `securityCandidates`, `secretCandidates`, `droppedErrors`, shortcuts
-  readers, `oracles.ts` node counts): move to src/languages with
-  per-language arms.
-- The data-access family (`receiverConsumers.ts` package grouping,
-  `UniversalDataAccessAnalyzer`), `goPackageBindings` (reader + surface
-  helpers), `luaModuleEntities` (needs the entity types in src/facts).
-- `DependencyGraphBuilder` and the SOLID/documentation thresholds as pure
-  src/core functions.
-- Rules that still read the disk (`harness-tampering` bin targets,
-  `fixture-special-case` test lookup, `deprecated-call`): move the reads
-  into producers, as `undeclared-packages` did.
+Remaining:
+- Readers still in src/phase that depend on analyzer internals:
+  `exportSymbols` and `tsImportedGuards` (receiverResolution),
+  `withinFileProvenance`, `receiverActivity`, `schemaUsageCandidates`,
+  `querySiteCandidates`, `dynamicSql` (schema codeAnalysis / provenance /
+  receiverRoot), `tsLoopCalls`, `loopQueryCandidates`,
+  `dataAccessCallsCandidates` (UniversalDataAccessAnalyzer),
+  `oracles.ts`, `goPackageBindings` (reader plus surface helpers), and the
+  styles and React readers. Each needs its analyzer-side helper moved into
+  the language layer first.
+- The data-access family: `receiverConsumers.ts` package grouping, and
+  `UniversalDataAccessAnalyzer`'s 100+ syntax-node literals.
+- The SOLID/documentation thresholds as pure src/core functions.
