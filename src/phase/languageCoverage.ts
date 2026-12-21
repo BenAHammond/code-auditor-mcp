@@ -253,6 +253,20 @@ export function readingArms(languages: LanguageCoverageShape): ReadingArm[] {
 }
 
 /**
+ * The formats whose arm reads a fact: a rule sees a shared file fact's items
+ * only from the languages that declare reading it, so a language whose items
+ * another fact describes (Go types, judged from `declaration-docs`) leaves its
+ * items of this fact out by declaration, not by a test in the rule body.
+ *
+ * @param languages The rule's per-language coverage.
+ * @param fact The fact being handed to the rule.
+ * @returns The formats of every arm that reads the fact.
+ */
+export function formatsReading(languages: LanguageCoverageShape, fact: FactKind): Format[] {
+  return readingArms(languages).filter((arm) => arm.reads.includes(fact)).flatMap((arm) => [...arm.formats]);
+}
+
+/**
  * The source language a format belongs to.
  *
  * @param format A file format.

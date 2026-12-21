@@ -293,6 +293,10 @@ export interface NodePredicates {
  */
 export interface AdvancedAnalysis {
   getDocumentation(node: ASTNode): string | null;
+  /** Whether the language makes a top-level identifier with this name visible
+   *  outside its package by its spelling alone (Go: an upper-case first
+   *  letter). Absent for languages that export with a keyword. */
+  isExportedName?(name: string): boolean;
   getComplexity(node: ASTNode): number;
 }
 
@@ -368,7 +372,7 @@ export interface OptionalCapabilities {
   /**
    * The values the module exports under their own names that are not
    * functions, each with its declaration's doc comment. Absent for a language
-   * whose exported values another fact describes (Go: `go-declaration-docs`).
+   * whose exported values another fact describes (Go: `declaration-docs`).
    *
    * @param ast - The parsed file.
    * @returns One entry per exported value name.

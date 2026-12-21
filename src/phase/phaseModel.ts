@@ -74,6 +74,7 @@ import { classifyUnprovenQueryReceivers, classifyUnresolvedQuerySites, classifyU
 import { withholdLifecycleOverUnparsed, withholdUnknownOverUnparsedDdl } from './lifecycleUnparsed.js';
 import { computeAmbientInterfaceFields } from './receiverProvenance.js';
 import { computeUnprovenModules } from './reachability.js';
+import { formatsReading } from './languageCoverage.js';
 import { withRuleTiming, withRuleTimingAsync } from '../analyzers/ruleTiming.js';
 import { onAddedLine } from '../editLines.js';
 
@@ -896,7 +897,7 @@ async function analyzeAll(
   const candidates: CandidateSite[] = [];
   for (const rule of activeRules(infra?.enabledRules)) {
     const ruleFacts = Object.fromEntries(
-      rule.needs.facts.map((f: FactKind) => [f, scopeToFormats(facts.get(f), itemFormats.get(f as FileFactKind), rule.needs.formats)]),
+      rule.needs.facts.map((f: FactKind) => [f, scopeToFormats(facts.get(f), itemFormats.get(f as FileFactKind), formatsReading(rule.needs.languages, f))]),
     );
     const ctx = {
       facts: ruleFacts,

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { documentedParamNames } from './documentation.js';
+import { documentedParamNames } from '../../core/documentation.js';
 
 const names = (doc: string) => [...documentedParamNames(doc)].sort();
 

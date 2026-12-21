@@ -161,6 +161,11 @@ class GoTraversalHelpers {
 
   // -- Go-specific helpers ---------------------------------------------------
 
+  /** go/token.IsExported: the first rune is an upper-case letter. */
+  isExportedName(name: string): boolean {
+    return /^\p{Lu}/u.test(name);
+  }
+
   protected isExportedGo(name: string): boolean {
     return name.length > 0 && name[0] === name[0].toUpperCase();
   }

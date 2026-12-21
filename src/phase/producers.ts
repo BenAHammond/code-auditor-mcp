@@ -113,7 +113,8 @@ import { extractFileSymbols } from './fileSymbols.js';
 import { extractFunctionIndex } from './functionIndex.js';
 import { extractQuerySiteCandidates } from './querySiteCandidates.js';
 import { extractReactComponents } from './reactComponents.js';
-import { extractFileHeader } from './fileHeader.js';
+import { readTypeScriptFileHeader } from '../languages/typescript/fileHeader.js';
+import { readGoFileHeader } from '../languages/go/fileHeader.js';
 import { findSilencedChecks } from './silencedChecks.js';
 import { findTypeEscapes } from './typeEscapes.js';
 import { findLeftovers } from './leftovers.js';
@@ -167,7 +168,7 @@ import { mineConventionsFromFunctionIndex } from './conventionMining.js';
 import { isMigrationPath, replayDdlDeclarations, stripIdentifier } from '../analyzers/universal/schema/migrations.js';
 import { extractFileImports } from './fileImports.js';
 import { extractTypeDeclarations } from './typeDeclarations.js';
-import { extractGoDeclarationDocs, countGoDeclarations } from './goDeclarationDocs.js';
+import { extractGoDeclarationDocs, countGoDeclarations } from '../languages/go/declarationDocs.js';
 import { extractGoFunctions } from './goFunctions.js';
 import { extractLuaFunctions } from './luaFunctions.js';
 import { extractLuaSqlCalls } from './luaSqlCalls.js';
@@ -288,7 +289,8 @@ const loopCallsProcess = (file: ParsedFile): FactFragment<'loop-calls'> =>
 const LOOP_CALLS_ORACLE = { status: 'none', reason: 'no independent count says which loop calls repeat per item' } as const;
 const dynamicSqlProcess = (file: ParsedFile): FactFragment<'dynamic-sql'> => extractDynamicSql(file as AstFile);
 const reactComponentProcess = (file: ParsedFile): FactFragment<'react-component'> => [extractReactComponents(file as AstFile)];
-const fileHeaderProcess = (file: ParsedFile): FactFragment<'file-header'> => extractFileHeader(file as AstFile);
+const tsFileHeaderProcess = (file: ParsedFile): FactFragment<'file-header'> => readTypeScriptFileHeader(file as AstFile);
+const goFileHeaderProcess = (file: ParsedFile): FactFragment<'file-header'> => readGoFileHeader(file as AstFile);
 const silencedChecksProcess = (file: ParsedFile): FactFragment<'silenced-checks'> => {
   const f = file as AstFile;
   return findSilencedChecks(f.ast.root, f.source, f.adapter.name, f.file).map((c) => ({ file: f.file, ...c }));
@@ -355,7 +357,7 @@ const jsonDocumentProcess = (file: ParsedFile): FactFragment<'json-document'> =>
 const fileImportsProcess = (file: ParsedFile): FactFragment<'file-imports'> =>
   [extractFileImports((file as AstFile).ast, file.file, file.source, getLanguageFromPath(file.file))];
 const typeDeclarationsProcess = (file: ParsedFile): FactFragment<'type-declarations'> => extractTypeDeclarations(file as AstFile);
-const goDeclarationDocsProcess = (file: ParsedFile): FactFragment<'go-declaration-docs'> => extractGoDeclarationDocs(file as AstFile);
+const goDeclarationDocsProcess = (file: ParsedFile): FactFragment<'declaration-docs'> => extractGoDeclarationDocs(file as AstFile);
 const goFunctionsProcess = (file: ParsedFile): FactFragment<'go-functions'> => extractGoFunctions(file as AstFile);
 const luaModuleEntitiesProcess = (file: ParsedFile): FactFragment<'cross-language-entities'> => extractLuaModuleEntities(file as AstFile);
 const luaFunctionsProcess = (file: ParsedFile): FactFragment<'lua-functions'> => extractLuaFunctions(file as AstFile);
@@ -632,10 +634,10 @@ export const PRODUCERS = {
     javascript: fileProducer('react-component', 'javascript', reactComponentProcess, countOracle(countJsxElements, measuredJsxElements)),
   },
   'file-header': {
-    typescript: fileProducer('file-header', 'typescript', fileHeaderProcess, SINGLE_OBJECT),
-    tsx: fileProducer('file-header', 'tsx', fileHeaderProcess, SINGLE_OBJECT),
-    javascript: fileProducer('file-header', 'javascript', fileHeaderProcess, SINGLE_OBJECT),
-    go: fileProducer('file-header', 'go', fileHeaderProcess, SINGLE_OBJECT),
+    typescript: fileProducer('file-header', 'typescript', tsFileHeaderProcess, SINGLE_OBJECT),
+    tsx: fileProducer('file-header', 'tsx', tsFileHeaderProcess, SINGLE_OBJECT),
+    javascript: fileProducer('file-header', 'javascript', tsFileHeaderProcess, SINGLE_OBJECT),
+    go: fileProducer('file-header', 'go', goFileHeaderProcess, SINGLE_OBJECT),
   },
   'silenced-checks': {
     typescript: fileProducer('silenced-checks', 'typescript', silencedChecksProcess, SILENCED_CHECKS),
@@ -702,8 +704,8 @@ export const PRODUCERS = {
   'type-declarations': {
     go: fileProducer('type-declarations', 'go', typeDeclarationsProcess, countOracle(countTypeDeclarations)),
   },
-  'go-declaration-docs': {
-    go: fileProducer('go-declaration-docs', 'go', goDeclarationDocsProcess, countOracle((f) => countGoDeclarations(f as AstFile))),
+  'declaration-docs': {
+    go: fileProducer('declaration-docs', 'go', goDeclarationDocsProcess, countOracle((f) => countGoDeclarations(f as AstFile))),
   },
   // §9 — Go function metrics + switch case counts, served only for the `go`
   // format. `function-size` + `liskov-substitution` read `go-functions`;
@@ -1516,7 +1518,7 @@ export const FACT_KINDS = {
   'file-imports': true,
   'reachability': true,
   'type-declarations': true,
-  'go-declaration-docs': true,
+  'declaration-docs': true,
   'go-functions': true,
   'lua-functions': true,
   'lua-sql-calls': true,

@@ -1,6 +1,7 @@
 /**
- * The `go-declaration-docs` producer: every top-level Go declaration go/doc
- * would list, with the text of the doc comment that documents it.
+ * The Go `declaration-docs` reader: every top-level Go declaration go/doc
+ * would list, with the text of the doc comment that documents it and go/doc's
+ * convention that a doc comment opens with the declared name.
  *
  * go/doc (and golint/revive's `exported` rule, which the documentation rules
  * follow) attaches a doc comment to a declaration as follows:
@@ -19,10 +20,17 @@
  * can bound the fact exactly. The tree dies with the file.
  */
 
-import type { AstFile, GoDeclarationDocFact } from './types.js';
-import type { ASTNode } from '../languages/types.js';
-import { getNodeText } from '../languages/adapterBridge.js';
-import { baseTypeName } from '../languages/typeName.js';
+import type { DeclarationDocFact } from '../../facts/documentation.js';
+import type { AST, ASTNode } from '../types.js';
+import { getNodeText } from '../adapterBridge.js';
+import { baseTypeName } from '../typeName.js';
+
+/** A parsed Go file, as the reader needs it. */
+interface GoFile {
+  readonly file: string;
+  readonly ast: AST;
+  readonly source: string;
+}
 
 /** go/doc's directive lines, dropped from a comment's text: `//line`, `//extern`,
  *  `//export`, and any `//word:word` (`//go:embed`, `//nolint:errcheck`). */
@@ -91,7 +99,7 @@ function specsOf(decl: ASTNode): ASTNode[] {
   return list ? (list.children ?? []).filter((c) => specTypes.includes(c.type)) : direct;
 }
 
-function typeKindOf(spec: ASTNode): GoDeclarationDocFact['typeKind'] {
+function typeKindOf(spec: ASTNode): DeclarationDocFact['typeKind'] {
   if (child(spec, 'struct_type')) return 'struct';
   if (child(spec, 'interface_type')) return 'interface';
   return 'other';
@@ -111,8 +119,8 @@ function receiverOf(method: ASTNode, source: string): string | undefined {
  * @param file - The parsed Go file.
  * @returns One fact per func, method, type spec and value spec at package scope.
  */
-export function extractGoDeclarationDocs(file: AstFile): GoDeclarationDocFact[] {
-  const out: GoDeclarationDocFact[] = [];
+export function extractGoDeclarationDocs(file: GoFile): DeclarationDocFact[] {
+  const out: DeclarationDocFact[] = [];
   const { source } = file;
   const at = (n: ASTNode) => ({ line: n.location.start.line, column: n.location.start.column });
   const textOf = (comments: string[] | null) => (comments ? goCommentText(comments) : null);
@@ -123,12 +131,14 @@ export function extractGoDeclarationDocs(file: AstFile): GoDeclarationDocFact[] 
       if (!nameNode) continue;
       const name = getNodeText(nameNode, source);
       const method = decl.type === 'method_declaration';
+      const receiver = method ? receiverOf(decl, source) : undefined;
       out.push({
-        file: file.file, kind: method ? 'method' : 'func', name, ...at(nameNode),
+        file: file.file, kind: method ? 'method' : 'function', noun: method ? 'method' : 'function', name, ...at(nameNode),
         exported: isExportedName(name),
-        ...(method ? { receiver: receiverOf(decl, source) } : {}),
+        ...(method ? { receiver, receiverExported: isExportedName(receiver ?? '') } : {}),
         doc: textOf(docCommentAbove(decl, source)),
         declLine: decl.location.start.line, groupDoc: false,
+        opensWithName: 'name',
       });
       continue;
     }
@@ -144,12 +154,14 @@ export function extractGoDeclarationDocs(file: AstFile): GoDeclarationDocFact[] 
       // sits above its declaration.
       const own = grouped ? textOf(docCommentAbove(spec, source)) : null;
       out.push({
-        file: file.file, kind, name, ...at(nameNode),
+        file: file.file, kind: kind === 'type' ? 'type' : 'value', noun: kind, name, ...at(nameNode),
         exported: isExportedName(name),
         ...(kind === 'type' ? { typeKind: typeKindOf(spec) } : {}),
         doc: own ?? declDoc,
         declLine: decl.location.start.line,
         groupDoc: grouped && declDoc !== null,
+        // A type's comment may open with an article first ("A Store …").
+        opensWithName: kind === 'type' ? 'name-after-article' : 'name',
       });
     }
   }
@@ -163,7 +175,7 @@ export function extractGoDeclarationDocs(file: AstFile): GoDeclarationDocFact[] 
  * @param file - The parsed Go file.
  * @returns How many facts the producer must emit.
  */
-export function countGoDeclarations(file: AstFile): number {
+export function countGoDeclarations(file: GoFile): number {
   let n = 0;
   for (const decl of file.ast.root.children ?? []) {
     if (decl.type === 'function_declaration' || decl.type === 'method_declaration') {

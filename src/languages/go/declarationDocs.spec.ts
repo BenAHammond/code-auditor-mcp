@@ -1,11 +1,11 @@
 /**
- * go/doc's comment attachment as the `go-declaration-docs` producer reads it.
+ * go/doc's comment attachment as the Go `declaration-docs` reader reads it.
  */
 import { describe, it, expect, beforeAll } from 'vitest';
-import { initializeLanguages, initParsers } from '../languages/index.js';
-import { TreeSitterGoAdapter } from '../languages/go/GoAdapter.js';
-import { extractGoDeclarationDocs, countGoDeclarations, goCommentText } from './goDeclarationDocs.js';
-import type { AstFile, GoDeclarationDocFact } from './types.js';
+import { initializeLanguages, initParsers } from '../index.js';
+import { TreeSitterGoAdapter } from './GoAdapter.js';
+import { extractGoDeclarationDocs, countGoDeclarations, goCommentText } from './declarationDocs.js';
+import type { AST } from '../types.js';
 
 beforeAll(async () => {
   initializeLanguages();
@@ -14,14 +14,15 @@ beforeAll(async () => {
 
 const adapter = new TreeSitterGoAdapter();
 
-async function goFile(source: string): Promise<AstFile> {
+async function goFile(source: string): Promise<{ file: string; source: string; ast: AST }> {
   const ast = await adapter.parse('/p/x.go', source);
-  return { file: '/p/x.go', source, ast, adapter, format: 'go' } as unknown as AstFile;
+  return { file: '/p/x.go', source, ast };
 }
 
-async function docs(source: string): Promise<Record<string, Pick<GoDeclarationDocFact, 'kind' | 'doc' | 'groupDoc'>>> {
-  const out: Record<string, Pick<GoDeclarationDocFact, 'kind' | 'doc' | 'groupDoc'>> = {};
-  for (const d of extractGoDeclarationDocs(await goFile(source))) out[d.name] = { kind: d.kind, doc: d.doc, groupDoc: d.groupDoc };
+/** Each declaration's Go keyword (`const`, `var`, `func`…), doc and group flag. */
+async function docs(source: string): Promise<Record<string, { kind: string; doc: string | null; groupDoc: boolean }>> {
+  const out: Record<string, { kind: string; doc: string | null; groupDoc: boolean }> = {};
+  for (const d of extractGoDeclarationDocs(await goFile(source))) out[d.name] = { kind: d.noun, doc: d.doc, groupDoc: d.groupDoc };
   return out;
 }
 

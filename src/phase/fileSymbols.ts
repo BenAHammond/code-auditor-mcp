@@ -174,6 +174,9 @@ function extractFunction(
     file: file.file,
     name: func.name,
     className: func.className,
+    // Only a method whose type is declared elsewhere reaches here with a
+    // className; its owner's visibility is the language's rule for the name.
+    ...(func.className !== undefined ? { owner: ownerOf(func.className, file.adapter) } : {}),
     line: func.location.start.line,
     column: func.location.start.column,
     endLine: func.location.end.line,
@@ -187,6 +190,13 @@ function extractFunction(
     returnType: func.returnType,
     isAnonymousOrCallback: funcNode ? isAnonymousOrCallback(funcNode, file.adapter) : false,
   };
+}
+
+/** A separately declared method's owning type: its bare name and whether the
+ *  language exports it (by the adapter's rule; true when it has none). */
+function ownerOf(className: string, adapter: LanguageAdapter): { name: string; exported: boolean } {
+  const name = baseTypeName(className);
+  return { name, exported: adapter.isExportedName?.(name) ?? true };
 }
 
 // ── Helpers (re-homed from UniversalSOLIDAnalyzer) ───────────────────────────

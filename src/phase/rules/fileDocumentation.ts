@@ -14,9 +14,10 @@
  * `checkFileHeader` applied them, in order: the `exemptPatterns` name-based
  * skip (`.d.ts`/`.tsx`/`mock`/`fixture`/…), then the
  * `headerSkipGlobs` glob skip (index files, migrations, pages, configs, …),
- * then the per-language gate (`headerCheckFor`: an explicit `fileHeaders`, or
- * the deprecated `requireFileDocs`, decides for every language; unset, Go
- * package comments are checked and TypeScript headers are not). Only after all
+ * then the per-language gate (an explicit `fileHeaders`, or the deprecated
+ * `requireFileDocs`, decides for every language; unset, each reader's
+ * `expectedByDefault` decides: Go package comments yes, TypeScript headers no).
+ * The judgment itself is `undocumentedUnits` in src/core/fileDocumentation.ts. Only after all
  * three pass does a header
  * that is absent or lacks a header marker fire.
  *
@@ -31,7 +32,7 @@ import { declareNeeds } from '../languageCoverage.js';
 import type { RuleDefinition, Finding, FileHeaderFact, ThresholdValues } from '../types.js';
 import { RULE_REGISTRY } from '../../analyzers/ruleRegistry.js';
 import { matchesAnyGlob } from '../../utils/globMatch.js';
-import { basename, dirname } from 'node:path';
+import { undocumentedUnits } from '../../core/fileDocumentation.js';
 
 /** The shared declaration for this rule. */
 const FILE_DOCUMENTATION_NEEDS = declareNeeds({
@@ -62,7 +63,7 @@ interface FileDocConfig {
  */
 const FILE_DOC_DEFAULTS: FileDocConfig = {
   // `fileHeaders` (and its legacy alias `requireFileDocs`) has no default: unset
-  // means each language's own convention (see `headerCheckFor`).
+  // means each language's own convention (each reader's `expectedByDefault`).
   headerSkipGlobs: [
     '**/index.{ts,tsx,js}',
     '**/migrations/**',
@@ -88,27 +89,11 @@ function resolveConfig(t: ThresholdValues): FileDocConfig {
   return { ...FILE_DOC_DEFAULTS, ...(t as Record<string, unknown>) } as FileDocConfig;
 }
 
-// ── Spec-49 file-header substance (re-homed from UniversalDocumentationAnalyzer) ─
-
-/** File-header markers — the signal that a leading comment documents the file's purpose. */
-const FILE_HEADER_PATTERN = /@(fileoverview|file|module|module-desc|overview|purpose)\b/i;
-
-/** True when the leading comment carries a file-header marker. */
-function isFileHeaderDoc(doc: string): boolean {
-  return FILE_HEADER_PATTERN.test(doc);
-}
-
-/**
- * Whether a language's file/package documentation is checked. An explicit
- * `fileHeaders` (or the legacy `requireFileDocs`) decides for every language.
- * Unset, each language follows its own convention: a Go package comment is
- * standard (go/doc, revive's default `package-comments`), so Go is checked; an
- * `@fileoverview` header is not a TypeScript convention, so TypeScript is not.
- */
-function headerCheckFor(language: 'go' | 'typescript', cfg: FileDocConfig): boolean {
+/** The project's explicit choice: `fileHeaders`, or the legacy `requireFileDocs`;
+ *  undefined follows each language's convention (the reader's `expectedByDefault`). */
+function explicitHeaderChoice(cfg: FileDocConfig): boolean | undefined {
   const explicit = cfg.fileHeaders ?? cfg.requireFileDocs;
-  if (typeof explicit === 'boolean') return explicit;
-  return language === 'go';
+  return typeof explicit === 'boolean' ? explicit : undefined;
 }
 
 /** True when a file path matches any exempt regex pattern (case-insensitive). */
@@ -132,70 +117,21 @@ const fileDocumentation: RuleDefinition<FileDocumentationNeeds> = {
   samples: META['file-documentation'].samples,
   analyze(ctx): Finding[] {
     const cfg = resolveConfig(ctx.thresholds);
-    const checkGo = headerCheckFor('go', cfg);
-    const checkTs = headerCheckFor('typescript', cfg);
-    if (!checkGo && !checkTs) return [];
-
     const skipGlobs = cfg.headerSkipGlobs ?? FILE_DOC_DEFAULTS.headerSkipGlobs!;
-    const out: Finding[] = [];
-
     const judged = ctx.facts['file-header'].filter(
       (fact) => !isExempt(fact.file, cfg.exemptPatterns) && !matchesAnyGlob(fact.file, skipGlobs),
     );
-    if (checkGo) out.push(...undocumentedGoPackages(judged.filter((f) => f.file.endsWith('.go'))));
-    for (const fact of judged) {
-      if (fact.file.endsWith('.go') || !checkTs) continue;
-      if (!fact.headerDoc || !isFileHeaderDoc(fact.headerDoc)) {
-        out.push({
-          ruleId: 'file-documentation',
-          severity: 'high',
-          message: 'File lacks a leading documentation comment',
-          file: fact.file,
-          line: 1,
-          column: 1,
-          // §7 — file-level finding; the file is the symbol that located it.
-          symbol: fact.file,
-        });
-      }
-    }
-    return out;
-  },
-};
-
-/** A Go package comment: `// Package name …` (or `/* Package name …`) directly
- *  above the package clause. The header text keeps its comment marker. */
-const GO_PACKAGE_COMMENT = /^(?:\/\/|\/\*)\s*Package\s+\w+/;
-
-/**
- * Go documents a package, not a file: one `// Package name …` comment in any of
- * the package's files is the convention (godoc, revive `package-comments`).
- * So a Go package (directory) with no such comment is reported once, at its
- * first non-test file; a package that has one is documented in every file.
- */
-function undocumentedGoPackages(facts: readonly FileHeaderFact[]): Finding[] {
-  const byPackage = new Map<string, FileHeaderFact[]>();
-  for (const fact of facts) {
-    if (fact.file.endsWith('_test.go')) continue;
-    const dir = dirname(fact.file);
-    byPackage.set(dir, [...(byPackage.get(dir) ?? []), fact]);
-  }
-  const out: Finding[] = [];
-  for (const [dir, files] of byPackage) {
-    if (files.some((f) => f.headerDoc !== null && GO_PACKAGE_COMMENT.test(f.headerDoc))) continue;
-    const anchor = [...files].sort((a, b) => a.file.localeCompare(b.file))[0];
-    const name = basename(dir);
-    out.push({
+    return undocumentedUnits(judged, explicitHeaderChoice(cfg)).map((u) => ({
       ruleId: 'file-documentation',
       severity: 'high',
-      message: `Package '${name}' has no package comment (// Package ${name} …) in any of its files`,
-      file: anchor.file,
+      message: u.message,
+      file: u.file,
       line: 1,
       column: 1,
-      symbol: dir,
-    });
-  }
-  return out;
-}
+      symbol: u.symbol,
+    }));
+  },
+};
 
 /** The one file-level documentation rule, in registry order. */
 export const fileDocumentationRules: readonly RuleDefinition<FileDocumentationNeeds>[] = [

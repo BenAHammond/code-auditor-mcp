@@ -1,0 +1,410 @@
+/**
+ * Symbol documentation, judged over plain facts: whether functions, types,
+ * methods and exported values carry a substantive doc comment, whether a
+ * comment's tags document every parameter and the return value, and whether a
+ * comment opens the way the language's convention asks (`opensWithName`).
+ *
+ * Pure functions over `src/facts/` data; no language names, no syntax (see
+ * specs/layered-facts.md). Each language's reader decides what its facts say
+ * (a Go type's noun is `type`, a TypeScript class symbol is a `Class`); this
+ * module only applies the rules.
+ */
+
+import type { FileSymbols, FileFunctionSymbol, FileClassSymbol } from '../facts/symbols.js';
+import type { DeclarationDocFact, ExportedValueFact } from '../facts/documentation.js';
+
+/** The documentation settings a judgment reads. */
+export interface DocumentationConfig {
+  requireFunctionDocs: boolean;
+  requireClassDocs: boolean;
+  scope: 'public' | 'all';
+  docsMinLines: number;
+  exemptPatterns: string[];
+}
+
+/** One documentation problem, located at a symbol. */
+export interface DocIssue {
+  readonly message: string;
+  readonly file: string;
+  readonly line: number;
+  readonly column: number | undefined;
+  readonly symbol: string;
+}
+
+/**
+ * True when a file path matches any exempt pattern (case-insensitive regex).
+ *
+ * @param name - The file path to test.
+ * @param patterns - The exempt regex patterns.
+ * @returns True when `name` matches at least one pattern.
+ */
+export function isExempt(name: string, patterns: string[]): boolean {
+  return patterns.some((pattern) => new RegExp(pattern, 'i').test(name));
+}
+
+// ── Substance ─────────────────────────────────────────────────────────────────
+
+const PLACEHOLDER_DOC_PATTERN = /^@?\s*(TODO|FIXME|XXX|TBD|WIP|STUB|PLACEHOLDER)\b/i;
+
+const DOC_STOP_WORDS = new Set([
+  'the', 'a', 'an', 'this', 'that', 'these', 'those', 'and', 'or', 'of', 'to',
+  'in', 'on', 'for', 'with', 'is', 'are', 'was', 'were', 'be', 'been', 'by',
+  'as', 'at', 'from', 'it', 'its',
+]);
+
+/**
+ * True when a doc comment contains substantive descriptive prose (not empty,
+ * not a placeholder, not only tags and stop words).
+ *
+ * @param doc - The doc comment text.
+ * @returns Whether the comment says something.
+ */
+export function isSubstantiveDoc(doc: string): boolean {
+  const trimmed = doc.replace(/\/\*\*?|\*\//g, ' ').replace(/^\s*\*+\s?/gm, ' ').trim();
+  if (!trimmed) return false;
+  if (PLACEHOLDER_DOC_PATTERN.test(trimmed)) return false;
+  const prose = trimmed
+    .replace(/@\w+\s*(\{[^}]*\})?/g, ' ')
+    .replace(/[^A-Za-z0-9]+/g, ' ')
+    .toLowerCase();
+  return prose.split(/\s+/).some((w) => w.length >= 2 && !DOC_STOP_WORDS.has(w));
+}
+
+/** True when `name` is a plain identifier (a valid @param target). */
+function isPlainIdentifierName(name: string): boolean {
+  return /^[A-Za-z_$][A-Za-z0-9_$]*$/.test(name);
+}
+
+/**
+ * The parameter names a doc comment's `@param` tags document. A tag's type is
+ * read with balanced braces (`{{ id: string }[]}`), and the optional forms
+ * `[name]` and `[name=default]` name `name`.
+ *
+ * @param doc - The doc comment text.
+ * @returns The documented names, lower-cased.
+ */
+export function documentedParamNames(doc: string): Set<string> {
+  const names = new Set<string>();
+  const tag = /@param\b/gi;
+  for (let m = tag.exec(doc); m; m = tag.exec(doc)) {
+    let i = m.index + m[0].length;
+    while (/\s/.test(doc[i] ?? '')) i++;
+    if (doc[i] === '{') {
+      for (let depth = 0; i < doc.length; i++) {
+        if (doc[i] === '{') depth++;
+        else if (doc[i] === '}' && --depth === 0) { i++; break; }
+      }
+      while (/\s/.test(doc[i] ?? '')) i++;
+    }
+    const name = /^\[?\s*([A-Za-z_$][A-Za-z0-9_$]*)/.exec(doc.slice(i));
+    if (name) names.add(name[1].toLowerCase());
+  }
+  return names;
+}
+
+// ── Comment form (`opensWithName`) ──────────────────────────────────────────────
+
+/** Articles a comment may open with before the name, when the convention allows. */
+const LEADING_ARTICLE = /^(?:A|An|The) /;
+
+/** True when a doc comment opens with the declared name (after an optional
+ *  article, when the convention allows one). */
+function opensWithName(doc: string, name: string, allowArticle: boolean): boolean {
+  const text = allowArticle ? doc.replace(LEADING_ARTICLE, '') : doc;
+  return text.startsWith(name) && (text.length === name.length || /\s/.test(text[name.length]));
+}
+
+/**
+ * The exported declarations of one kind whose doc comment exists but does not
+ * open the way their language's convention asks (the missing-comment case is
+ * judged separately). Declarations with no convention are never judged.
+ */
+function misformedDocs(
+  facts: readonly DeclarationDocFact[],
+  kind: DeclarationDocFact['kind'],
+  cfg: DocumentationConfig,
+): DeclarationDocFact[] {
+  return facts.filter((d) => d.kind === kind && d.opensWithName !== undefined && d.exported && d.doc !== null
+    && isSubstantiveDoc(d.doc) && !isExempt(d.file, cfg.exemptPatterns)
+    && !(kind === 'method' && !d.receiverExported)
+    && !opensWithName(d.doc, d.name, d.opensWithName === 'name-after-article'));
+}
+
+/** The "should start with" issue for a misformed declaration comment. */
+function misformedIssue(d: DeclarationDocFact, owner?: string): DocIssue {
+  const subject = owner ? `${owner}.${d.name}` : d.name;
+  const article = d.opensWithName === 'name-after-article' ? ' (an optional leading article is allowed)' : '';
+  return {
+    message: `doc comment for exported ${d.noun} '${subject}' should start with '${d.name}'${article}`,
+    file: d.file, line: d.line, column: d.column, symbol: subject,
+  };
+}
+
+// ── Tags (@param / @returns) ──────────────────────────────────────────────────
+
+/** A function or method eligible for the tag checks: not skipped, at or above
+ *  the size floor, and already carrying a substantive doc. */
+interface TagItem {
+  name: string;
+  file: string;
+  line: number;
+  column?: number;
+  parameterNames: string[];
+  returnType?: string;
+  jsDoc: string;
+}
+
+function tagEligibleItems(symbols: readonly FileSymbols[], cfg: DocumentationConfig): TagItem[] {
+  const out: TagItem[] = [];
+  for (const s of symbols) {
+    if (isExempt(s.file, cfg.exemptPatterns)) continue;
+    if (s.kind === 'function') {
+      const f = s as FileFunctionSymbol;
+      if (f.isAnonymousOrCallback) continue;
+      if (cfg.scope === 'public' && !f.isExported) continue;
+      if (f.lineCount < cfg.docsMinLines) continue;
+      const doc = f.jsDoc || '';
+      if (!isSubstantiveDoc(doc)) continue;
+      out.push({ name: f.name, file: f.file, line: f.line, column: f.column, parameterNames: f.parameterNames, returnType: f.returnType, jsDoc: doc });
+    } else if (s.kind === 'class') {
+      const cls = s as FileClassSymbol;
+      for (const m of cls.methods) {
+        if (cfg.scope === 'public' && (m.isNonPublic || !cls.isExported)) continue;
+        if (m.lineCount < cfg.docsMinLines) continue;
+        const doc = m.jsDoc || '';
+        if (!isSubstantiveDoc(doc)) continue;
+        out.push({ name: m.name, file: cls.file, line: m.line, column: m.column, parameterNames: m.parameterNames, returnType: m.returnType, jsDoc: doc });
+      }
+    }
+  }
+  return out;
+}
+
+/**
+ * Parameters a substantive doc comment's tags leave undocumented.
+ *
+ * @param symbols - The symbols of every language whose convention uses tags.
+ * @param cfg - The documentation settings.
+ * @returns One issue per undocumented parameter.
+ */
+export function missingParameterDocs(symbols: readonly FileSymbols[], cfg: DocumentationConfig): DocIssue[] {
+  const out: DocIssue[] = [];
+  for (const item of tagEligibleItems(symbols, cfg)) {
+    const documented = documentedParamNames(item.jsDoc);
+    for (const param of item.parameterNames) {
+      if (!isPlainIdentifierName(param) || documented.has(param.toLowerCase())) continue;
+      out.push({
+        message: `Function '${item.name}' missing documentation for parameter '${param}'`,
+        file: item.file, line: item.line, column: item.column, symbol: item.name,
+      });
+    }
+  }
+  return out;
+}
+
+/**
+ * Functions returning a value whose substantive doc has no `@returns` tag.
+ *
+ * @param symbols - The symbols of every language whose convention uses tags.
+ * @param cfg - The documentation settings.
+ * @returns One issue per function.
+ */
+export function missingReturnDocs(symbols: readonly FileSymbols[], cfg: DocumentationConfig): DocIssue[] {
+  return tagEligibleItems(symbols, cfg)
+    .filter((item) => item.returnType && item.returnType !== 'void' && !/@returns?\b/i.test(item.jsDoc))
+    .map((item) => ({
+      message: `Function '${item.name}' missing return value documentation`,
+      file: item.file, line: item.line, column: item.column, symbol: item.name,
+    }));
+}
+
+// ── Functions ────────────────────────────────────────────────────────────────
+
+/**
+ * Undocumented free functions, and functions whose comment breaks the
+ * language's opening convention.
+ *
+ * @param symbols - The run's file symbols.
+ * @param declarations - The run's declaration docs.
+ * @param cfg - The documentation settings.
+ * @returns One issue per function.
+ */
+export function undocumentedFunctions(
+  symbols: readonly FileSymbols[],
+  declarations: readonly DeclarationDocFact[],
+  cfg: DocumentationConfig,
+): DocIssue[] {
+  if (!cfg.requireFunctionDocs) return [];
+  const out: DocIssue[] = [];
+  for (const s of symbols) {
+    if (s.kind !== 'function') continue;
+    const f = s as FileFunctionSymbol;
+    // A method declared apart from its type is judged as a method.
+    if (f.className) continue;
+    if (isExempt(f.file, cfg.exemptPatterns)) continue;
+    if (f.isAnonymousOrCallback) continue;
+    if (cfg.scope === 'public' && !f.isExported) continue;
+    // `docsMinLines` floors non-exported helpers only: an exported function is
+    // part of the surface callers import at any length.
+    if (!f.isExported && f.lineCount < cfg.docsMinLines) continue;
+    if (isSubstantiveDoc(f.jsDoc || '')) continue;
+    out.push({
+      message: `${f.isExported ? 'exported ' : ''}function '${f.name}' lacks a documentation comment`,
+      file: f.file, line: f.line, column: f.column, symbol: f.name,
+    });
+  }
+  for (const d of misformedDocs(declarations, 'function', cfg)) out.push(misformedIssue(d));
+  return out;
+}
+
+// ── Types ────────────────────────────────────────────────────────────────────
+
+/**
+ * Undocumented classes (from symbols) and types (from declaration docs), and
+ * type comments that break the language's opening convention.
+ *
+ * @param symbols - The class symbols of languages judged by symbol.
+ * @param declarations - The declaration docs of languages judged by declaration.
+ * @param cfg - The documentation settings.
+ * @returns One issue per type.
+ */
+export function undocumentedTypes(
+  symbols: readonly FileSymbols[],
+  declarations: readonly DeclarationDocFact[],
+  cfg: DocumentationConfig,
+): DocIssue[] {
+  if (!cfg.requireClassDocs) return [];
+  const out: DocIssue[] = [];
+  for (const s of symbols) {
+    if (s.kind !== 'class') continue;
+    const cls = s as FileClassSymbol;
+    if (isExempt(cls.file, cfg.exemptPatterns)) continue;
+    if (cfg.scope === 'public' && !cls.isExported) continue;
+    if (isSubstantiveDoc(cls.jsDoc || '')) continue;
+    out.push({
+      message: `Class '${cls.name}' lacks a documentation comment`,
+      file: cls.file, line: cls.line, column: cls.column, symbol: cls.name,
+    });
+  }
+  for (const d of declarations) {
+    if (d.kind !== 'type') continue;
+    if (isExempt(d.file, cfg.exemptPatterns)) continue;
+    if (cfg.scope === 'public' && !d.exported) continue;
+    if (d.doc !== null && isSubstantiveDoc(d.doc)) continue;
+    out.push({
+      message: `${capitalize(d.noun)} '${d.name}' lacks a documentation comment`,
+      file: d.file, line: d.line, column: d.column, symbol: d.name,
+    });
+  }
+  for (const d of misformedDocs(declarations, 'type', cfg)) out.push(misformedIssue(d));
+  return out;
+}
+
+function capitalize(word: string): string {
+  return word.charAt(0).toUpperCase() + word.slice(1);
+}
+
+// ── Values ───────────────────────────────────────────────────────────────────
+
+/**
+ * Undocumented exported values. A declaration-doc value with neither its own
+ * comment nor its block's is reported; in a block of several specs with no
+ * comment at all, only the block's first such spec stands in for the block.
+ * A block that carries its own comment is not form-checked.
+ *
+ * @param values - Exported values judged by their own doc.
+ * @param declarations - The run's declaration docs.
+ * @param cfg - The documentation settings.
+ * @returns One issue per value (or block).
+ */
+export function undocumentedValues(
+  values: readonly ExportedValueFact[],
+  declarations: readonly DeclarationDocFact[],
+  cfg: DocumentationConfig,
+): DocIssue[] {
+  const out: DocIssue[] = [];
+  for (const v of values) {
+    if (isExempt(v.file, cfg.exemptPatterns)) continue;
+    if (isSubstantiveDoc(v.jsDoc || '')) continue;
+    // The framework that loads the export by name documents what it means.
+    if (v.frameworkDefined) continue;
+    out.push({
+      message: `exported value '${v.name}' lacks a documentation comment`,
+      file: v.file, line: v.line, column: v.column, symbol: v.name,
+    });
+  }
+  const blockKey = (d: DeclarationDocFact): string => `${d.file}\0${d.declLine}`;
+  const specsPerBlock = new Map<string, number>();
+  for (const d of declarations) {
+    if (d.kind === 'value') specsPerBlock.set(blockKey(d), (specsPerBlock.get(blockKey(d)) ?? 0) + 1);
+  }
+  const reportedBlocks = new Set<string>();
+  for (const d of declarations) {
+    if (d.kind !== 'value' || !d.exported) continue;
+    if (d.doc !== null && isSubstantiveDoc(d.doc)) continue;
+    if (isExempt(d.file, cfg.exemptPatterns)) continue;
+    // Several specs on one declaration line form a parenthesized block.
+    const block = (specsPerBlock.get(blockKey(d)) ?? 0) > 1 || d.line !== d.declLine;
+    if (block) {
+      if (reportedBlocks.has(blockKey(d))) continue;
+      reportedBlocks.add(blockKey(d));
+    }
+    out.push({
+      message: `exported ${d.noun} '${d.name}' lacks a documentation comment${block ? ' (or a comment on its block)' : ''}`,
+      file: d.file, line: d.line, column: d.column, symbol: d.name,
+    });
+  }
+  for (const d of misformedDocs(declarations, 'value', cfg).filter((x) => !x.groupDoc)) out.push(misformedIssue(d));
+  return out;
+}
+
+// ── Methods ──────────────────────────────────────────────────────────────────
+
+/**
+ * Undocumented public methods: on class symbols, and declared apart from their
+ * type (whose owner's exportedness the reader supplies), plus method comments
+ * that break the language's opening convention.
+ *
+ * @param symbols - The run's file symbols.
+ * @param declarations - The run's declaration docs.
+ * @param cfg - The documentation settings.
+ * @returns One issue per method.
+ */
+export function undocumentedMethods(
+  symbols: readonly FileSymbols[],
+  declarations: readonly DeclarationDocFact[],
+  cfg: DocumentationConfig,
+): DocIssue[] {
+  // Gated by requireFunctionDocs, not requireClassDocs.
+  if (!cfg.requireFunctionDocs) return [];
+  const out: DocIssue[] = [];
+  for (const s of symbols) {
+    if (s.kind !== 'class') continue;
+    const cls = s as FileClassSymbol;
+    if (isExempt(cls.file, cfg.exemptPatterns)) continue;
+    if (cfg.scope === 'public' && !cls.isExported) continue;
+    for (const m of cls.methods) {
+      if (cfg.scope === 'public' && m.isNonPublic) continue;
+      if (isSubstantiveDoc(m.jsDoc || '')) continue;
+      out.push({
+        message: `public method '${cls.name}.${m.name}' lacks a documentation comment`,
+        file: cls.file, line: m.line, column: m.column, symbol: `${cls.name}.${m.name}`,
+      });
+    }
+  }
+  for (const s of symbols) {
+    if (s.kind !== 'function') continue;
+    const f = s as FileFunctionSymbol;
+    if (!f.className || !f.owner) continue;
+    if (isExempt(f.file, cfg.exemptPatterns)) continue;
+    // A method on an unexported type is not public API, wherever the type is declared.
+    if (cfg.scope === 'public' && (!f.isExported || !f.owner.exported)) continue;
+    if (isSubstantiveDoc(f.jsDoc || '')) continue;
+    out.push({
+      message: `public method '${f.owner.name}.${f.name}' lacks a documentation comment`,
+      file: f.file, line: f.line, column: f.column, symbol: `${f.owner.name}.${f.name}`,
+    });
+  }
+  for (const d of misformedDocs(declarations, 'method', cfg)) out.push(misformedIssue(d, d.receiver));
+  return out;
+}

@@ -27,9 +27,19 @@ time.
    `SupplyingFormats`, so a rule needing the fact reports `notRun` for it,
    never an empty result.
 3. A rule binding declares the facts it reads (`declareNeeds`) and calls the
-   core function.
+   core function. A shared fact reaches a rule only from the languages whose
+   arm reads it (`formatsReading`), so "Go types are judged from
+   `declaration-docs`, not `file-symbols`" is a declaration, never an
+   `endsWith('.go')` in a rule body.
+4. Where languages differ in convention, the reader says so in the fact, and
+   the core reads that field: a header documents a `file` or a `package`
+   (`unitKind`) and is or is not `expectedByDefault`; a doc comment
+   `opensWithName` or has no such convention; a declaration's `noun`
+   (`type`, `const`) is the language's word for it. A language-specific
+   predicate the reader needs from the adapter is an optional adapter method
+   (`isExportedName`), not a test on the language's name.
 
-Fact names are concepts (`wire-schemas`), never languages.
+Fact names are concepts (`wire-schemas`, `declaration-docs`), never languages.
 
 ## Rust path
 
@@ -44,6 +54,8 @@ independently (tree-sitter has native Rust bindings).
 | Family | Fact | Readers | Core | Rule binding |
 |---|---|---|---|---|
 | API contracts | `wire-schemas` | `typescript/wireSchemas.ts`, `go/wireSchemas.ts` | `core/wireContract.ts` | `phase/rules/schemaValidator.ts` |
+| File/package documentation | `file-header` | `typescript/fileHeader.ts`, `go/fileHeader.ts` (shared `leadingComment.ts`) | `core/fileDocumentation.ts` | `phase/rules/fileDocumentation.ts` |
+| Symbol documentation | `file-symbols`, `declaration-docs`, `exported-values` | `go/declarationDocs.ts`; `file-symbols` and `exported-values` still read in `phase/` through the adapter (next to move) | `core/documentation.ts` | `phase/rules/documentation.ts` |
 
 Every other family still mixes reading and judging; each moves one at a time,
 and each move must leave the six reference corpora and the evaluation repo

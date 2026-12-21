@@ -1,0 +1,64 @@
+/** The documentation judgments over plain facts, with no language in sight. */
+import { describe, it, expect } from 'vitest';
+import { undocumentedFunctions, undocumentedTypes, undocumentedValues, undocumentedMethods, type DocumentationConfig } from './documentation.js';
+import type { DeclarationDocFact } from '../facts/documentation.js';
+import type { FileFunctionSymbol } from '../facts/symbols.js';
+
+const cfg: DocumentationConfig = { requireFunctionDocs: true, requireClassDocs: true, scope: 'public', docsMinLines: 5, exemptPatterns: [] };
+
+const decl = (d: Partial<DeclarationDocFact> & Pick<DeclarationDocFact, 'kind' | 'noun' | 'name'>): DeclarationDocFact => ({
+  file: '/p/a.x', line: 3, column: 1, exported: true, doc: null, declLine: 3, groupDoc: false, ...d,
+});
+
+describe('opening convention (opensWithName)', () => {
+  it('judges a comment only where the language declares a convention', () => {
+    const noConvention = decl({ kind: 'function', noun: 'function', name: 'Load', doc: 'Reads the file.' });
+    expect(undocumentedFunctions([], [noConvention], cfg)).toEqual([]);
+    const misformed = { ...noConvention, opensWithName: 'name' as const };
+    expect(undocumentedFunctions([], [misformed], cfg).map((i) => i.message)).toEqual([
+      "doc comment for exported function 'Load' should start with 'Load'",
+    ]);
+  });
+
+  it('allows a leading article where the convention does, and says so', () => {
+    const ok = decl({ kind: 'type', noun: 'type', name: 'Store', doc: 'A Store keeps rows.', opensWithName: 'name-after-article' });
+    expect(undocumentedTypes([], [ok], cfg)).toEqual([]);
+    const bad = { ...ok, doc: 'Keeps rows.' };
+    expect(undocumentedTypes([], [bad], cfg).map((i) => i.message)).toEqual([
+      "doc comment for exported type 'Store' should start with 'Store' (an optional leading article is allowed)",
+    ]);
+  });
+});
+
+describe('nouns come from the fact', () => {
+  it('names an undocumented type and value by the reader\'s noun', () => {
+    expect(undocumentedTypes([], [decl({ kind: 'type', noun: 'type', name: 'Store' })], cfg)[0].message)
+      .toBe("Type 'Store' lacks a documentation comment");
+    expect(undocumentedValues([], [decl({ kind: 'value', noun: 'const', name: 'Max' })], cfg)[0].message)
+      .toBe("exported const 'Max' lacks a documentation comment");
+  });
+
+  it('reports one spec for an undocumented block', () => {
+    const block = [decl({ kind: 'value', noun: 'var', name: 'A', line: 4 }), decl({ kind: 'value', noun: 'var', name: 'B', line: 5 })];
+    expect(undocumentedValues([], block, cfg).map((i) => i.message)).toEqual([
+      "exported var 'A' lacks a documentation comment (or a comment on its block)",
+    ]);
+  });
+});
+
+describe('a method declared apart from its type', () => {
+  const method = (exported: boolean): FileFunctionSymbol => ({
+    kind: 'function', file: '/p/b.x', name: 'Get', className: '*store', owner: { name: 'store', exported },
+    line: 9, endLine: 12, isExported: true, parameterCount: 0, parameterNames: [], lineCount: 4, complexity: 1,
+    concernGroups: [], jsDoc: null, isAnonymousOrCallback: false,
+  });
+
+  it('is public only when its owner is, as the reader says', () => {
+    expect(undocumentedMethods([method(false)], [], cfg)).toEqual([]);
+    expect(undocumentedMethods([method(true)], [], cfg).map((i) => i.symbol)).toEqual(['store.Get']);
+  });
+
+  it('is judged as a method, never as a free function', () => {
+    expect(undocumentedFunctions([method(true)], [], cfg)).toEqual([]);
+  });
+});

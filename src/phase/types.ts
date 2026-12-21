@@ -36,6 +36,9 @@
  */
 
 import type { WireSchemaFact } from '../facts/wireSchema.js';
+import type { DeclarationDocFact, ExportedValueFact, FileHeaderFact } from '../facts/documentation.js';
+import type { FileSymbols } from '../facts/symbols.js';
+export type { DeclarationDocFact, ExportedValueFact, FileHeaderFact } from '../facts/documentation.js';
 import type { GoReceiver } from '../languages/go/goReceiver.js';
 import type { DeferredRelease } from '../languages/go/goDeferredReleases.js';
 import type { GoReceiverAccess } from '../languages/go/goReceiverAccess.js';
@@ -122,7 +125,7 @@ export interface FactShapes {
   'file-imports': FileImportsFact[];
   'reachability': ReachabilityFact;
   'type-declarations': TypeDeclarationsFact[];
-  'go-declaration-docs': GoDeclarationDocFact[];
+  'declaration-docs': DeclarationDocFact[];
   'go-functions': GoFunctionFact[];
   'lua-functions': LuaFunctionFact[];
   'lua-sql-calls': LuaSqlCallFact[];
@@ -198,115 +201,7 @@ export interface Needs {
 
 // ── Fact shape definitions ─────────────────────────────────────────────────
 
-/**
- * One symbol extracted from a parsed file by the per-file symbol processor.
- *
- * The shape is the *serializable projection* of the adapter's `FunctionInfo` /
- * `ClassInfo` / `InterfaceInfo`, plus every metric a symbol-level rule needs —
- * computed in the processor, where the AST lives, so that `analyze` is pure
- * threshold comparison over plain data. No tree-sitter node survives here: a
- * node carries methods and cannot satisfy §4's `Serializable` arm.
- *
- * The name is plural (inherited from the spec's `FactShapes` key) but each
- * element is ONE symbol; `FactShapes['file-symbols']` is the corpus-wide array
- * of them, and a per-file processor returns the subset for its one file.
- *
- * §3.2 vertical slice (this landing's first fact kind) migrates the SOLID
- * rules onto the `function`/`class`/`interface` arms; `concernGroups`,
- * `instanceofTargets`, `throws` and `aggregateComplexity` are the pre-computed
- * signals those rules used to walk the AST to obtain. `jsDoc` (the comment
- * *text*, not a boolean) and
- * `returnType` serve the documentation rules; the DRY / security / react rules
- * that currently declare `file-symbols` are re-declared against their own facts
- * in the "repeat for the other twelve" step, not served by this shape.
- */
-export type FileSymbols = FileFunctionSymbol | FileClassSymbol | FileInterfaceSymbol;
-
-/** A method, as a class symbol carries it (metrics pre-computed at process time). */
-export type FileMethodSymbol = {
-  name: string;
-  line: number;
-  column?: number;
-  parameterCount: number;
-  parameterNames: string[];
-  lineCount: number;
-  complexity: number;
-  /** True when the method body contains a `throw` (LSP override signal). */
-  throws: boolean;
-  /** Voting concern-group labels (empty = single-purpose); SRP reads these. */
-  concernGroups: string[];
-  /** JSDoc comment text, or null when absent (method-documentation reads it). */
-  jsDoc: string | null;
-  /** True when private/protected/#-named/_-prefixed (R1.2 non-public skip). */
-  isNonPublic: boolean;
-  /** Return-type annotation (return-documentation reads this). */
-  returnType?: string;
-};
-
-/** A standalone function (or a method surfaced outside its class for size rules). */
-export type FileFunctionSymbol = {
-  kind: 'function';
-  file: string;
-  name: string;
-  /** Set when this function is a method; empty/absent for a free function. */
-  className?: string;
-  line: number;
-  column?: number;
-  endLine: number;
-  isExported?: boolean;
-  isAsync?: boolean;
-  parameterCount: number;
-  parameterNames: string[];
-  lineCount: number;
-  complexity: number;
-  /** Voting concern-group labels (empty = single-purpose); SRP reads these. */
-  concernGroups: string[];
-  /** JSDoc comment text, or null when absent (documentation rules read it). */
-  jsDoc: string | null;
-  /** Return-type annotation (return-documentation reads this). */
-  returnType?: string;
-  /** True when an anonymous/inline callable (arrow or function expression used
-   *  as a call argument, JSX value, or IIFE) — R1.1 skip. */
-  isAnonymousOrCallback: boolean;
-};
-
-/** A class, with its methods and the class-level signals pre-computed. */
-export type FileClassSymbol = {
-  kind: 'class';
-  file: string;
-  name: string;
-  line: number;
-  column?: number;
-  isExported?: boolean;
-  extends?: string;
-  /** The interface names this class `implements`, resolved in-repo by the
-   *  resolution fact (Spec 69 R3 — class → what it implements). */
-  implements?: string[];
-  methodCount: number;
-  /** Σ of method cyclomatic complexity (class-size's second threshold). */
-  aggregateComplexity: number;
-  /** The non-builtin `instanceof` target names in the class body (open-closed
-   *  resolves these against repo declarations to skip Error subclasses). */
-  instanceofTargets: string[];
-  methods: FileMethodSymbol[];
-  /** JSDoc comment text, or null when absent (class-documentation reads it). */
-  jsDoc: string | null;
-};
-
-/** An interface, with the member-count / method-member signals pre-computed. */
-export type FileInterfaceSymbol = {
-  kind: 'interface';
-  file: string;
-  name: string;
-  line: number;
-  column?: number;
-  /** The interface names this interface `extends`, resolved in-repo by the
-   *  resolution fact (Spec 69 R3 — interface → what it extends). */
-  extends?: string[];
-  memberCount: number;
-  /** True when any member is a method signature (interface-size's discriminator). */
-  hasMethodMembers: boolean;
-};
+export type { FileSymbols, FileMethodSymbol, FileFunctionSymbol, FileClassSymbol, FileInterfaceSymbol } from '../facts/symbols.js';
 
 /** Resolve a call a function makes to the functions it reaches (by declared
  *  types and imports, per language: `buildGoCallResolver`, `buildTsCallResolver`). */
@@ -505,22 +400,6 @@ export type ExportFormFact = {
  * the legacy `resolveCorpusReceivers` used, so the export set is byte-identical
  * by construction, not re-implemented.
  */
-/**
- * One value a TypeScript/JavaScript module exports under its own name that is
- * not a function (an exported `const`/`let`/`var`, or a local one listed in
- * `export { … }`), with its declaration's JSDoc. `value-documentation` reads it.
- */
-export type ExportedValueFact = {
-  file: string;
-  name: string;
-  line: number;
-  column: number;
-  /** The declaration's JSDoc text, or null when it has none. */
-  jsDoc: string | null;
-  /** A framework the file's package depends on loads this export by name and
-   *  defines its meaning (Next's `onRequestError`, a page's `dynamic`). */
-  frameworkDefined: boolean;
-};
 
 export type ExportSymbolFact = {
   file: string;
@@ -1635,20 +1514,6 @@ export type TestEnvironmentFact = import('./testEnvironment.js').TestEnvironment
  *  (see `phase/shortCircuits.ts`). */
 export type ShortCircuitFact = import('./shortCircuits.js').ShortCircuit & { file: string };
 
-/**
- * The per-file `file-header` fact — the leading documentation comment a file
- * carries (or `null` when there is none). The producer runs the legacy
- * `getFileDocumentation` walk (the AST root's first child, or the comment
- * preceding it) and projects just the trimmed text; the `file-documentation`
- * rule re-applies `isFileHeaderDoc` (a `@fileoverview`/`@file`/`@module`/
- * `@overview`/`@purpose` marker) so the *classification* — "is this comment a
- * file header, or a license block?" — stays the rule's, not the producer's.
- */
-export type FileHeaderFact = {
-  file: string;
-  /** The trimmed leading comment text, or null when the file has none. */
-  headerDoc: string | null;
-};
 
 /**
  * The per-file `code-block` fact — the serializable projection of the two things
@@ -1879,32 +1744,6 @@ export type TypeDeclarationsFact =
    *  directory. */
   | { kind: 'method'; file: string; receiver: string; line: number };
 
-/**
- * One top-level Go declaration go/doc would list (func, method, type spec,
- * var/const spec), exported or not, with the text of the doc comment that
- * documents it (see goDeclarationDocs.ts for go/doc's attachment rules).
- */
-export type GoDeclarationDocFact = {
-  file: string;
-  kind: 'func' | 'method' | 'type' | 'var' | 'const';
-  /** The declared name (a value spec with several names: its first). */
-  name: string;
-  line: number;
-  column: number;
-  exported: boolean;
-  /** A method's receiver base type name (`*Store` → `Store`). */
-  receiver?: string;
-  /** A type spec's underlying kind. */
-  typeKind?: 'struct' | 'interface' | 'other';
-  /** `ast.CommentGroup.Text()` of the documenting comment (its own, else its
-   *  declaration group's for a type/value spec), or null when there is none. */
-  doc: string | null;
-  /** The line of the enclosing declaration: specs sharing it form one block. */
-  declLine: number;
-  /** True for a spec of a parenthesized declaration that carries its own doc
-   *  comment (golint does not judge the form of such a group's comment). */
-  groupDoc: boolean;
-};
 
 /**
  * One Lua function's size and complexity readings, as the `lua-functions`
@@ -2856,7 +2695,7 @@ export interface SupplyingFormats {
   'json-document': 'json';
   'file-imports': 'typescript' | 'tsx' | 'javascript' | 'go' | 'lua';
   'type-declarations': 'go';
-  'go-declaration-docs': 'go';
+  'declaration-docs': 'go';
   'go-functions': 'go';
   'lua-functions': 'lua';
   'lua-sql-calls': 'lua';
