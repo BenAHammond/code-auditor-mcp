@@ -40,6 +40,38 @@
       "to": "src/languages/**"
     },
     {
+      "id": "rules-touch-no-disk:node:fs",
+      "kind": "ast-pattern",
+      "severity": "critical",
+      "message": "src/phase/rules/ judges facts and touches no disk. Read files in a producer (corpus facts in src/phase/producers.ts such as cli-entries, deprecated-calls, fixture-matches) or through the context's readAfter seam.",
+      "pattern": "import $$$X from 'node:fs'",
+      "path": "src/phase/rules/**/!(*.spec|*.test).ts"
+    },
+    {
+      "id": "rules-touch-no-disk:fs",
+      "kind": "ast-pattern",
+      "severity": "critical",
+      "message": "src/phase/rules/ judges facts and touches no disk. Read files in a producer (corpus facts in src/phase/producers.ts such as cli-entries, deprecated-calls, fixture-matches) or through the context's readAfter seam.",
+      "pattern": "import $$$X from 'fs'",
+      "path": "src/phase/rules/**/!(*.spec|*.test).ts"
+    },
+    {
+      "id": "rules-touch-no-disk:node:fs-promises",
+      "kind": "ast-pattern",
+      "severity": "critical",
+      "message": "src/phase/rules/ judges facts and touches no disk. Read files in a producer (corpus facts in src/phase/producers.ts such as cli-entries, deprecated-calls, fixture-matches) or through the context's readAfter seam.",
+      "pattern": "import $$$X from 'node:fs/promises'",
+      "path": "src/phase/rules/**/!(*.spec|*.test).ts"
+    },
+    {
+      "id": "rules-touch-no-disk:fs-promises",
+      "kind": "ast-pattern",
+      "severity": "critical",
+      "message": "src/phase/rules/ judges facts and touches no disk. Read files in a producer (corpus facts in src/phase/producers.ts such as cli-entries, deprecated-calls, fixture-matches) or through the context's readAfter seam.",
+      "pattern": "import $$$X from 'fs/promises'",
+      "path": "src/phase/rules/**/!(*.spec|*.test).ts"
+    },
+    {
       "id": "core-reads-facts-only:phase",
       "kind": "module-boundary",
       "severity": "critical",

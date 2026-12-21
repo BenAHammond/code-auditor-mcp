@@ -225,3 +225,24 @@ export class DeprecationResolver {
     return result;
   }
 }
+
+/**
+ * The imported calls whose declarations are marked deprecated, each with its
+ * note. The declaring modules are read here, in the producer layer, so the
+ * deprecated-call rule judges plain data.
+ * @param calls - The imported-call facts of every file.
+ * @param projectRoot - The audited project's root; fact paths resolve against it.
+ * @returns The deprecated calls, in fact order.
+ */
+export function deprecatedCallNotes<C extends ImportedCall & { file: string; language: string }>(
+  calls: readonly C[],
+  projectRoot: string,
+): Array<C & { note: string }> {
+  const resolver = new DeprecationResolver();
+  const out: Array<C & { note: string }> = [];
+  for (const c of calls) {
+    const note = resolver.noteFor(path.resolve(projectRoot, c.file), c, c.language);
+    if (note !== null) out.push({ ...c, note });
+  }
+  return out;
+}

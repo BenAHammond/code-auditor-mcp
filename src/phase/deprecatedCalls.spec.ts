@@ -8,7 +8,7 @@ import { execFileSync } from 'node:child_process';
 import * as path from 'node:path';
 import { tempDir } from '../__tests__/helpers/tempDir.js';
 import { initializeLanguages, initParsers, LanguageRegistry } from '../languages/index.js';
-import { findImportedCalls, DeprecationResolver } from './deprecatedCalls.js';
+import { findImportedCalls, DeprecationResolver, deprecatedCallNotes } from './deprecatedCalls.js';
 import table from '../languages/go/stdlib-deprecated.json' with { type: 'json' };
 import { detectDeprecatedCalls } from './rules/shortcuts.js';
 
@@ -83,7 +83,7 @@ describe('deprecated-call — the rule', () => {
     if (!adapter) throw new Error('no Go adapter');
     const ast = await adapter.parse('main.go', source);
     const facts = findImportedCalls(ast.root, source, 'go').map((c) => ({ ...c, file: 'main.go', language: 'go' }));
-    const findings = detectDeprecatedCalls(facts, root);
+    const findings = detectDeprecatedCalls(deprecatedCallNotes(facts, root));
     expect(findings.map((f) => f.ruleId)).toEqual(['deprecated-call']);
     expect(findings[0].line).toBe(6);
     expect(findings[0].message).toContain('os.ReadFile');

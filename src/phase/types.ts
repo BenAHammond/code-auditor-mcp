@@ -104,6 +104,12 @@ export interface FactShapes {
   /** The import paths of the project's own modules (Go: each go.mod's `module`). */
   'module-paths': string[];
   'undeclared-packages': UndeclaredPackageFact[];
+  /** Files a package.json `bin` names (declared CLI entries), as the facts name them. */
+  'cli-entries': string[];
+  /** Imported calls whose declaring module marks them deprecated. */
+  'deprecated-calls': DeprecatedCallFact[];
+  /** Lines of a special case's same-stem files that hold both its literals. */
+  'fixture-matches': FixtureMatchFact[];
   'react-component': ReactComponentScan[];
   'file-header': FileHeaderFact[];
   'silenced-checks': SilencedCheckFact[];
@@ -1447,9 +1453,14 @@ export type ConditionalAssertionFact = import('../languages/readers/conditionalA
 
 export type SpecialCaseFact = import('./fixtureSpecialCases.js').SpecialCase & { file: string };
 
+export type FixtureMatchFact = import('./fixtureSpecialCases.js').FixtureMatch;
+
 export type DroppedErrorFact = import('../languages/readers/droppedErrors.js').DroppedError & { file: string };
 
 export type ImportedCallFact = import('./deprecatedCalls.js').ImportedCall & { file: string; language: string };
+
+/** An imported call whose declaration is marked deprecated, with the note (possibly empty). */
+export type DeprecatedCallFact = ImportedCallFact & { note: string };
 
 export type HarnessTamperingFact = import('../languages/readers/harnessTampering.js').Tampering & { file: string; language: string };
 
@@ -1935,6 +1946,10 @@ export type AnalysisContext<N extends Needs> = {
   readonly testDiffs?: readonly import('../editLines.js').FileDiff[];
   /** Both sides of every checker config file the audited edit changes; absent outside an edit. */
   readonly configDiffs?: readonly import('../editLines.js').FileDiff[];
+  /** A file's text after the audited edit ('' when the edit deleted it). Supplied by the
+   *  orchestrator so rules judging edits read files without touching the disk
+   *  themselves; absent in slice tests that pass no edit. */
+  readonly readAfter?: (file: string) => string;
   /** The coverage `testGlobs`: which files are tests. */
   readonly testGlobs?: readonly string[];
   /** §15 — the diagnostic channel. A rule that cannot run (fail-open, missing

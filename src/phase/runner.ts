@@ -1198,11 +1198,13 @@ export async function runShortcutsSlice(files: readonly InputFile[], thresholds:
     'undeclared-packages': [],
     // harness-tampering skips test files by the configured testGlobs and reads package.json bin targets.
     'harness-tampering': [],
+    'cli-entries': [],
     // deprecated-call reads the declaring module from disk; a single-file slice has none.
-    'imported-calls': [],
+    'deprecated-calls': [],
     'dropped-errors': dropped,
     // fixture-special-case pairs the code with its test read from disk; a single-file slice has none.
     'special-cases': [],
+    'fixture-matches': [],
     'conditional-assertions': conditional,
     // mocked-subject names its subject from the test file's path; a sample snippet has none.
     'mocked-subjects': [],

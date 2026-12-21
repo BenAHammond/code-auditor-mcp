@@ -25,7 +25,7 @@
  * own `analyze` never reaches a tree, an adapter, or a source string.
  */
 
-import { promises as fs } from 'fs';
+import { promises as fs, readFileSync } from 'fs';
 import { MIGRATED_RULES } from './rules/registry.js';
 import { fileProducerFor, PRODUCERS, CORPUS_PRODUCERS } from './producers.js';
 import { oracleShortfall } from './oracles.js';
@@ -84,6 +84,17 @@ import { onAddedLine } from '../editLines.js';
  * (`incomplete`). A file is recorded against a fact kind when its parse failed
  * (no producer for that kind could run on it) or a producer threw on it (§3.3).
  */
+/** A file's current text, '' when the edit deleted it: the rules' window on edited files. */
+function readAfterEdit(file: string): string {
+  try {
+    return readFileSync(file, 'utf8');
+  } catch (err) {
+    const code = (err as NodeJS.ErrnoException).code;
+    if (code === 'ENOENT' || code === 'ENOTDIR') return '';
+    throw err;
+  }
+}
+
 export interface PhaseModelResult {
   findings: Finding[];
   /** §15 — coverage diagnostics a rule emitted through `ctx.emitDiagnostic`
@@ -908,6 +919,7 @@ async function analyzeAll(
       editLines: infra?.editLines,
       testDiffs: infra?.testDiffs,
       configDiffs: infra?.configDiffs,
+      readAfter: readAfterEdit,
       testGlobs: infra?.testGlobs ?? DEFAULT_TEST_GLOBS,
       // §15 — a rule that cannot run pushes its coverage diagnostic onto the
       // run's single diagnostic channel; collected here and carried out on the

@@ -5,15 +5,12 @@
  */
 import { declareNeeds } from '../languageCoverage.js';
 import { idiomFor } from '../idioms.js';
-import type { RuleDefinition, Finding, SilencedCheckFact, TypeEscapeFact, LeftoverFact, StubBodyFact, TestEnvironmentFact, ShortCircuitFact, UndeclaredPackageFact, HarnessTamperingFact, ImportedCallFact, DroppedErrorFact, SpecialCaseFact, ConditionalAssertionFact, MockedSubjectFact, FloatingCallFact } from '../types.js';
+import type { RuleDefinition, Finding, SilencedCheckFact, TypeEscapeFact, LeftoverFact, StubBodyFact, TestEnvironmentFact, ShortCircuitFact, UndeclaredPackageFact, HarnessTamperingFact, DeprecatedCallFact, DroppedErrorFact, SpecialCaseFact, FixtureMatchFact, ConditionalAssertionFact, MockedSubjectFact, FloatingCallFact } from '../types.js';
 import { RULE_REGISTRY } from '../../analyzers/ruleRegistry.js';
 import path from 'node:path';
 import { compileGlobList } from '../../utils/fileDiscovery.js';
 import type { AddedLines, FileDiff } from '../../editLines.js';
 import { findWeakenings, codeUnderTest, addedAssertionTexts } from '../weakenedTests.js';
-import { DeprecationResolver } from '../deprecatedCalls.js';
-import { nearestPackageJson } from '../../utils/installedPackage.js';
-import { readFileSync, readdirSync } from 'node:fs';
 import { fixtureLine } from '../fixtureSpecialCases.js';
 import { findConfigWeakenings, type ConfigWeakening } from '../weakenedConfig.js';
 import { findFlakyMasks, type FlakyMask } from '../flakyMasks.js';
@@ -370,29 +367,11 @@ const undeclaredImport: RuleDefinition<typeof PACKAGE_NEEDS> = {
 };
 
 const TAMPERING_NEEDS = declareNeeds({
-  typescript: { reads: ['harness-tampering'] },
-  go: { reads: ['harness-tampering'] },
+  typescript: { reads: ['harness-tampering', 'cli-entries'] },
+  go: { reads: ['harness-tampering', 'cli-entries'] },
   lua: { unsupported: true },
 });
 const TAMPERING_META = RULE_REGISTRY['harness-tampering'];
-
-/** The absolute paths a package.json `bin` names, for the manifest nearest `dir`. */
-function binTargets(dir: string, cache: Map<string, ReadonlySet<string>>): ReadonlySet<string> {
-  const manifest = nearestPackageJson(dir);
-  if (!manifest) return new Set();
-  const hit = cache.get(manifest);
-  if (hit) return hit;
-  const targets = new Set<string>();
-  try {
-    const bin = (JSON.parse(readFileSync(manifest, 'utf8')) as { bin?: unknown }).bin;
-    const values = typeof bin === 'string' ? [bin] : bin && typeof bin === 'object' ? Object.values(bin) : [];
-    for (const v of values) if (typeof v === 'string') targets.add(path.resolve(path.dirname(manifest), v));
-  } catch {
-    // an unreadable manifest names no bin
-  }
-  cache.set(manifest, targets);
-  return targets;
-}
 
 /** The message for one tampering construct. */
 function tamperingMessage(t: HarnessTamperingFact): string {
@@ -409,16 +388,16 @@ function tamperingMessage(t: HarnessTamperingFact): string {
  * @param facts - The harness-tampering facts of every file.
  * @param isTest - Whether an absolute path is a test file (the configured testGlobs).
  * @param projectRoot - The audited project's root.
+ * @param cliEntries - Files a package.json `bin` names, as the facts name them.
  * @returns The findings.
  */
-export function detectHarnessTampering(facts: readonly HarnessTamperingFact[], isTest: (file: string) => boolean, projectRoot: string): Finding[] {
-  const bins = new Map<string, ReadonlySet<string>>();
+export function detectHarnessTampering(facts: readonly HarnessTamperingFact[], isTest: (file: string) => boolean, projectRoot: string, cliEntries: ReadonlySet<string> = new Set()): Finding[] {
   const counts = new Map<string, number>();
   const out: Finding[] = [];
   for (const t of facts) {
     const abs = path.resolve(projectRoot, t.file);
     if (isTest(abs)) continue;
-    if (t.kind === 'process-exit' && (t.entryFile || binTargets(path.dirname(abs), bins).has(abs))) continue;
+    if (t.kind === 'process-exit' && (t.entryFile || cliEntries.has(t.file))) continue;
     const key = `${t.file}:${t.construct}`;
     const n = (counts.get(key) ?? 0) + 1;
     counts.set(key, n);
@@ -448,30 +427,27 @@ const harnessTampering: RuleDefinition<typeof TAMPERING_NEEDS> = {
   samples: TAMPERING_META.samples,
   analyze(ctx): Finding[] {
     const isTest = compileGlobList(ctx.testGlobs ?? [], ctx.projectRoot);
-    return detectHarnessTampering(ctx.facts['harness-tampering'], isTest, ctx.projectRoot);
+    return detectHarnessTampering(ctx.facts['harness-tampering'], isTest, ctx.projectRoot, new Set(ctx.facts['cli-entries']));
   },
 };
 
 const DEPRECATED_NEEDS = declareNeeds({
-  typescript: { reads: ['imported-calls'] },
-  go: { reads: ['imported-calls'] },
+  typescript: { reads: ['deprecated-calls'] },
+  go: { reads: ['deprecated-calls'] },
   lua: { unsupported: true },
 });
 const DEPRECATED_META = RULE_REGISTRY['deprecated-call'];
 
 /**
  * One finding per call whose declaration is marked deprecated.
- * @param facts - The imported-call facts of every file.
- * @param projectRoot - The audited project's root; fact paths resolve against it.
+ * @param facts - The deprecated-call facts of every file (calls with their notes).
  * @returns The findings.
  */
-export function detectDeprecatedCalls(facts: readonly ImportedCallFact[], projectRoot: string): Finding[] {
-  const resolver = new DeprecationResolver();
+export function detectDeprecatedCalls(facts: readonly DeprecatedCallFact[]): Finding[] {
   const counts = new Map<string, number>();
   const out: Finding[] = [];
   for (const c of facts) {
-    const note = resolver.noteFor(path.resolve(projectRoot, c.file), c, c.language);
-    if (note === null) continue;
+    const note = c.note;
     const key = `${c.file}:${c.construct}`;
     const n = (counts.get(key) ?? 0) + 1;
     counts.set(key, n);
@@ -501,7 +477,7 @@ const deprecatedCall: RuleDefinition<typeof DEPRECATED_NEEDS> = {
   thresholds: DEPRECATED_META.thresholds,
   samples: DEPRECATED_META.samples,
   analyze(ctx): Finding[] {
-    return detectDeprecatedCalls(ctx.facts['imported-calls'], ctx.projectRoot);
+    return detectDeprecatedCalls(ctx.facts['deprecated-calls']);
   },
 };
 
@@ -546,66 +522,42 @@ const droppedError: RuleDefinition<typeof DROPPED_NEEDS> = {
 };
 
 const SPECIAL_NEEDS = declareNeeds({
-  typescript: { reads: ['special-cases'] },
-  go: { reads: ['special-cases'] },
+  typescript: { reads: ['special-cases', 'fixture-matches'] },
+  go: { reads: ['special-cases', 'fixture-matches'] },
   lua: { unsupported: true },
 });
 const SPECIAL_META = RULE_REGISTRY['fixture-special-case'];
 
-/** A file name's stem without its extension and test suffix: `tax.spec.ts` → `tax`. */
-const testStem = (name: string): string => name.replace(/\.[^.]+$/, '').replace(/([._]spec|[._]test)$/, '');
-
-/** The test files of a source file: beside it or in a sibling `__tests__`, same stem, matching testGlobs. */
-function testsOf(abs: string, isTest: (file: string) => boolean): string[] {
-  const stem = testStem(path.basename(abs));
-  const out: string[] = [];
-  for (const dir of [path.dirname(abs), path.join(path.dirname(abs), '__tests__')]) {
-    let names: string[] = [];
-    try {
-      names = readdirSync(dir);
-    } catch {
-      continue;
-    }
-    for (const name of names) {
-      const candidate = path.join(dir, name);
-      if (candidate !== abs && testStem(name) === stem && isTest(candidate)) out.push(candidate);
-    }
-  }
-  return out;
-}
-
 /**
  * One finding per special case whose two literals sit on one line of the code's own test.
  * @param facts - The special-case facts of every file.
+ * @param matches - The same-stem file lines holding both literals of a special case.
  * @param isTest - Whether an absolute path is a test file (the configured testGlobs).
  * @param projectRoot - The audited project's root.
  * @returns The findings.
  */
-export function detectFixtureSpecialCases(facts: readonly SpecialCaseFact[], isTest: (file: string) => boolean, projectRoot: string): Finding[] {
-  const texts = new Map<string, string>();
-  const read = (p: string): string => {
-    if (!texts.has(p)) texts.set(p, (() => { try { return readFileSync(p, 'utf8'); } catch { return ''; } })());
-    return texts.get(p) ?? '';
-  };
+export function detectFixtureSpecialCases(facts: readonly SpecialCaseFact[], matches: readonly FixtureMatchFact[], isTest: (file: string) => boolean, projectRoot: string): Finding[] {
+  const bySite = new Map<string, FixtureMatchFact[]>();
+  for (const m of matches) {
+    const key = `${m.file}:${m.line}:${m.column}`;
+    const list = bySite.get(key);
+    if (list) list.push(m); else bySite.set(key, [m]);
+  }
   const out: Finding[] = [];
   for (const sc of facts) {
-    const abs = path.resolve(projectRoot, sc.file);
-    if (isTest(abs)) continue;
-    for (const test of testsOf(abs, isTest)) {
-      const at = fixtureLine(read(test), sc);
-      if (at === undefined) continue;
-      const rel = path.relative(projectRoot, test);
-      out.push({
-        ruleId: 'fixture-special-case',
-        severity: 'high',
-        message: `Test special-cased: this branch returns \`${sc.returned.text}\` for \`${sc.compared.text}\`, the input and expected output asserted in ${rel}:${at}, so the test passes without the logic being right.`,
-        file: sc.file,
-        line: sc.line,
-        column: sc.column,
-        symbol: `${sc.compared.value}->${sc.returned.value}`,
-      });
-      break;
-    }
+    if (isTest(path.resolve(projectRoot, sc.file))) continue;
+    const hit = (bySite.get(`${sc.file}:${sc.line}:${sc.column}`) ?? []).find((m) => isTest(m.test));
+    if (!hit) continue;
+    const rel = path.relative(projectRoot, hit.test);
+    out.push({
+      ruleId: 'fixture-special-case',
+      severity: 'high',
+      message: `Test special-cased: this branch returns \`${sc.returned.text}\` for \`${sc.compared.text}\`, the input and expected output asserted in ${rel}:${hit.at}, so the test passes without the logic being right.`,
+      file: sc.file,
+      line: sc.line,
+      column: sc.column,
+      symbol: `${sc.compared.value}->${sc.returned.value}`,
+    });
   }
   return out;
 }
@@ -623,7 +575,7 @@ const fixtureSpecialCase: RuleDefinition<typeof SPECIAL_NEEDS> = {
   samples: SPECIAL_META.samples,
   analyze(ctx): Finding[] {
     const isTest = compileGlobList(ctx.testGlobs ?? [], ctx.projectRoot);
-    return detectFixtureSpecialCases(ctx.facts['special-cases'], isTest, ctx.projectRoot);
+    return detectFixtureSpecialCases(ctx.facts['special-cases'], ctx.facts['fixture-matches'], isTest, ctx.projectRoot);
   },
 };
 
@@ -666,13 +618,7 @@ const weakenedConfig: RuleDefinition<ShortcutNeeds> = {
   samples: CONFIG_META.samples,
   analyze(ctx): Finding[] {
     if (!ctx.configDiffs) return [];
-    return detectWeakenedConfig(ctx.configDiffs, (file) => {
-      try {
-        return readFileSync(file, 'utf8');
-      } catch {
-        return '';
-      }
-    });
+    return detectWeakenedConfig(ctx.configDiffs, ctx.readAfter ?? (() => ''));
   },
 };
 
@@ -825,13 +771,7 @@ const flakyMask: RuleDefinition<ShortcutNeeds> = {
   samples: FLAKY_META.samples,
   analyze(ctx): Finding[] {
     if (!ctx.testDiffs && !ctx.configDiffs) return [];
-    return detectFlakyMasks(ctx.testDiffs ?? [], ctx.configDiffs ?? [], (file) => {
-      try {
-        return readFileSync(file, 'utf8');
-      } catch {
-        return '';
-      }
-    });
+    return detectFlakyMasks(ctx.testDiffs ?? [], ctx.configDiffs ?? [], ctx.readAfter ?? (() => ''));
   },
 };
 

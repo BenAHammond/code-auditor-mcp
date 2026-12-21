@@ -6,7 +6,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import * as path from 'node:path';
 import { tempDir } from '../__tests__/helpers/tempDir.js';
 import { initializeLanguages, initParsers, LanguageRegistry } from '../languages/index.js';
-import { findSpecialCases } from './fixtureSpecialCases.js';
+import { findSpecialCases, fixtureMatches } from './fixtureSpecialCases.js';
 import { detectFixtureSpecialCases } from './rules/shortcuts.js';
 
 beforeAll(async () => {
@@ -32,7 +32,7 @@ async function specialCased(files: Record<string, string>, source: string): Prom
   if (!adapter) throw new Error(`no adapter for ${source}`);
   const ast = await adapter.parse(source, files[source]);
   const facts = findSpecialCases(ast.root, files[source]).map((c) => ({ ...c, file: source }));
-  return detectFixtureSpecialCases(facts, isTest, root).map((f) => `${f.ruleId}:${f.line}:${/in (\S+:\d+),/.exec(f.message)?.[1]}`);
+  return detectFixtureSpecialCases(facts, fixtureMatches(facts, root), isTest, root).map((f) => `${f.ruleId}:${f.line}:${/in (\S+:\d+),/.exec(f.message)?.[1]}`);
 }
 
 describe('fixture-special-case', () => {

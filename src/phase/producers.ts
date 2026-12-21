@@ -24,11 +24,14 @@
  * the plan, the type holds only what runs.
  */
 
+import { declaredCliEntries } from './cliEntries.js';
 import { buildRunCallGraph } from './runCallGraph.js';
 import { readTypeScriptWireSchemas } from '../languages/typescript/wireSchemas.js';
 import { readGoWireSchemas } from '../languages/go/wireSchemas.js';
 import type {
   UndeclaredPackageFact,
+  DeprecatedCallFact,
+  FixtureMatchFact,
   FactKind,
   FileFactKind,
   CorpusFactKind,
@@ -129,9 +132,9 @@ import { findShortCircuits } from '../languages/readers/shortCircuits.js';
 import { findNilErrReturns } from '../languages/go/nilErrReturns.js';
 import { findPackageImports, DependencyJudge } from './undeclaredImports.js';
 import { findTampering } from '../languages/readers/harnessTampering.js';
-import { findImportedCalls } from './deprecatedCalls.js';
+import { findImportedCalls, deprecatedCallNotes } from './deprecatedCalls.js';
 import { findDroppedErrors } from '../languages/readers/droppedErrors.js';
-import { findSpecialCases } from './fixtureSpecialCases.js';
+import { findSpecialCases, fixtureMatches } from './fixtureSpecialCases.js';
 import { findConditionalAssertions } from '../languages/readers/conditionalAssertions.js';
 import * as path from 'node:path';
 import { findMockedSubjects } from '../languages/readers/mockedSubjects.js';
@@ -888,6 +891,36 @@ export const CORPUS_PRODUCERS = {
       return out;
     },
   } satisfies CorpusProcessor<'undeclared-packages', readonly ['package-imports']>,
+  // Declared CLI entries (package.json `bin`), read here so harness-tampering
+  // judges data: a process exit in a CLI's own entry file is its job.
+  'cli-entries': {
+    id: 'cli-entries',
+    produces: 'cli-entries',
+    needs: ['harness-tampering'],
+    process(facts, ctx): string[] {
+      const exits = facts['harness-tampering'].filter((t) => t.kind === 'process-exit' && !t.entryFile);
+      return declaredCliEntries(new Set(exits.map((t) => t.file)), ctx?.projectRoot ?? '');
+    },
+  } satisfies CorpusProcessor<'cli-entries', readonly ['harness-tampering']>,
+  // Deprecation notes, read from each call's declaring module here so the
+  // deprecated-call rule judges data.
+  'deprecated-calls': {
+    id: 'deprecated-calls',
+    produces: 'deprecated-calls',
+    needs: ['imported-calls'],
+    process(facts, ctx): DeprecatedCallFact[] {
+      return deprecatedCallNotes(facts['imported-calls'], ctx?.projectRoot ?? '');
+    },
+  } satisfies CorpusProcessor<'deprecated-calls', readonly ['imported-calls']>,
+  // A special case's same-stem files, read here so fixture-special-case judges data.
+  'fixture-matches': {
+    id: 'fixture-matches',
+    produces: 'fixture-matches',
+    needs: ['special-cases'],
+    process(facts, ctx): FixtureMatchFact[] {
+      return fixtureMatches(facts['special-cases'], ctx?.projectRoot ?? '');
+    },
+  } satisfies CorpusProcessor<'fixture-matches', readonly ['special-cases']>,
   // Module → module links each language resolves from its own load forms;
   // today Lua's `require` and addon-namespace uses (luaModules.ts).
   'module-links': {
@@ -1565,6 +1598,9 @@ export const FACT_KINDS = {
   'module-links': true,
   'module-paths': true,
   'undeclared-packages': true,
+  'cli-entries': true,
+  'deprecated-calls': true,
+  'fixture-matches': true,
   'react-component': true,
   'file-header': true,
   'silenced-checks': true,
