@@ -297,6 +297,8 @@ export type QuerySiteFact = {
  */
 export type QuerySiteCandidatesFact = {
   readonly file: string;
+  /** The format the file was read in; picks the receiver model that judges it. */
+  readonly format: string;
   readonly sites: readonly QuerySiteFact[];
   readonly hasSqlTag: boolean;
 };

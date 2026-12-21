@@ -89,5 +89,5 @@ export function extractQuerySiteCandidates(file: AstFile): QuerySiteCandidatesFa
     });
   }
 
-  return [{ file: file.file, sites, hasSqlTag: hasSqlTag(file.source, DEFAULT_SCHEMA_CONFIG) }];
+  return [{ file: file.file, format: file.format, sites, hasSqlTag: hasSqlTag(file.source, DEFAULT_SCHEMA_CONFIG) }];
 }

@@ -121,7 +121,7 @@ export interface ReceiverResolution {
 }
 
 /**
- * The per-file receiver environment the fold helpers thread: `foldReceiverEnvironment`'s
+ * The per-file receiver environment the fold helpers thread: the receiver model's `fold`'s
  * provenance output plus the resolution tail `identifyHandle` needs to build its
  * `RootResolutionEnv` (`sqlDialect`, `declaredTypePackages`, `resolveImport`,
  * `resolveHeritageField`). One object instead of the nine positional parameters the
@@ -140,7 +140,7 @@ interface FileReceiverEnv {
 }
 
 /** The provenance half of a per-file receiver environment — what
- *  `foldReceiverEnvironment` returns and the three TS-only consumers re-derive
+ *  the receiver model's `fold` returns and the three TS-only consumers re-derive
  *  inline from `classifyBuildProvenance` + `rehydrateReceiverActivity`. */
 interface FileReceiverFold {
   dbProvenanced: ReadonlyMap<string, ProvenanceEvidence>;
@@ -327,9 +327,8 @@ export function rehydrateWithinGoExtracts(
  *  and the extract supplies the binding/import env. TS: `classifyBuildProvenance`
  *  folds the seed + activity R3 sites + function wrappers into `dbProvenanced`,
  *  and the activity supplies the bindings. */
-function foldReceiverEnvironment(opts: {
+type FoldOptions = {
   file: string;
-  isGo: boolean;
   tsExtracts: ReadonlyMap<string, TsWithinFileProvenanceExtract>;
   goExtracts: ReadonlyMap<string, GoWithinFileProvenanceExtract>;
   /** Package-scope bindings by package directory (sibling-file declarations). */
@@ -342,30 +341,40 @@ function foldReceiverEnvironment(opts: {
    *  import from a declared non-DB package (`vitest`'s `expect`) is not a handle,
    *  and would seed it as one. */
   declaredTypePackages: ReadonlySet<string> | undefined;
-}): {
+};
+
+type FoldResult = {
   dbProvenanced: ReadonlyMap<string, ProvenanceEvidence>;
   bindings: ReadonlyMap<string, Binding>;
   bindingsByScope: ReadonlyMap<string, ReadonlyMap<number, Binding>>;
   goEnv: GoResolutionEnv | undefined;
   interfaceFields: ReadonlyMap<string, ReadonlyMap<string, string>> | undefined;
-} {
-  const { file, isGo, tsExtracts, goExtracts, goPackages, seeds, activityByFile, sqlDialect, declaredTypePackages } = opts;
-  if (isGo) {
-    const seed = seeds.get(file) ?? new Map<string, ProvenanceEvidence>();
-    const goExtract = goExtracts.get(file);
-    return {
-      dbProvenanced: seed,
-      bindings: new Map(),
-      bindingsByScope: new Map(),
-      goEnv: {
-        provenance: seed,
-        bindings: goExtract?.bindings ?? new Map<string, GoBinding>(),
-        imports: goExtract?.imports ?? new Map<string, string>(),
-        packageBindings: goPackages.get(packageDirOf(file)),
-      },
-      interfaceFields: undefined,
-    };
-  }
+};
+
+/** Go's model: bindings are shared across a package, so the cross-file seed is
+ *  the provenanced set and the extract supplies the binding/import env. */
+function foldGoReceiverEnvironment(opts: FoldOptions): FoldResult {
+  const { file, goExtracts, goPackages, seeds } = opts;
+  const seed = seeds.get(file) ?? new Map<string, ProvenanceEvidence>();
+  const goExtract = goExtracts.get(file);
+  return {
+    dbProvenanced: seed,
+    bindings: new Map(),
+    bindingsByScope: new Map(),
+    goEnv: {
+      provenance: seed,
+      bindings: goExtract?.bindings ?? new Map<string, GoBinding>(),
+      imports: goExtract?.imports ?? new Map<string, string>(),
+      packageBindings: goPackages.get(packageDirOf(file)),
+    },
+    interfaceFields: undefined,
+  };
+}
+
+/** TypeScript's model: bindings are per file, so the seed, the activity's R3
+ *  sites and its function wrappers fold into the provenanced set. */
+function foldTsReceiverEnvironment(opts: FoldOptions): FoldResult {
+  const { file, tsExtracts, seeds, activityByFile, sqlDialect, declaredTypePackages } = opts;
   const extract = tsExtracts.get(file);
   const activity = rehydrateReceiverActivity(activityByFile.get(file));
   return {
@@ -499,12 +508,40 @@ interface DbContextEvidence {
   readonly interfaceFields?: ReadonlyMap<string, ReadonlyMap<string, string>>;
 }
 
-function passesDbContextGate(file: string, isGo: boolean, hasSqlTag: boolean, evidence: DbContextEvidence): boolean {
-  const { dbProvenanced, interfaceFields, activityByFile, dbPackages, declaredTypePackages, proof } = evidence;
-  if (isGo) return hasSqlTag || dbPackages.has(packageDirOf(file));
+function goPassesDbContext(file: string, hasSqlTag: boolean, evidence: DbContextEvidence): boolean {
+  return hasSqlTag || evidence.dbPackages.has(packageDirOf(file));
+}
+
+function tsPassesDbContext(file: string, hasSqlTag: boolean, evidence: DbContextEvidence): boolean {
+  const { dbProvenanced, interfaceFields, activityByFile, declaredTypePackages, proof } = evidence;
   const activity = rehydrateReceiverActivity(activityByFile.get(file));
   const dbActivity = provenDbActivity(file, activity.dbActivity, { bindings: activity.bindings, dbProvenanced, interfaceFields }, declaredTypePackages, proof);
   return passesFileGateRehydrated(file, hasSqlTag, dbProvenanced as Map<string, ProvenanceEvidence>, dbActivity);
+}
+
+/**
+ * How one language resolves a query site's receiver to a database handle:
+ * how it folds a file's binding environment, and when a file is in database
+ * context at all. Each language whose query sites reach the receiver
+ * consumers has one model; the consumers call the model and name no language.
+ */
+interface ReceiverModel {
+  /** The language the unproven-receiver wording names. */
+  readonly language: 'go' | 'typescript';
+  fold(opts: FoldOptions): FoldResult;
+  passesDbContext(file: string, hasSqlTag: boolean, evidence: DbContextEvidence): boolean;
+}
+
+const GO_RECEIVER_MODEL: ReceiverModel = { language: 'go', fold: foldGoReceiverEnvironment, passesDbContext: goPassesDbContext };
+const TS_RECEIVER_MODEL: ReceiverModel = { language: 'typescript', fold: foldTsReceiverEnvironment, passesDbContext: tsPassesDbContext };
+
+/** Receiver models by format. A code format without its own model resolves
+ *  receivers the TypeScript way (per-file bindings through receiver activity),
+ *  as every non-Go format did before the models were named. */
+const RECEIVER_MODELS: Readonly<Partial<Record<string, ReceiverModel>>> = { go: GO_RECEIVER_MODEL };
+
+function receiverModelFor(format: string): ReceiverModel {
+  return RECEIVER_MODELS[format] ?? TS_RECEIVER_MODEL;
 }
 
 // ── The gate mirror ──────────────────────────────────────────────────────────
@@ -563,11 +600,11 @@ export function classifyQuerySites(
   const out: QuerySiteFact[] = [];
   const proof: NonDbProof = { resolve: makeSpecifierResolver(withinFacts, projectRoot, tsconfig, resolution.scoped), analyzedFunctions: analyzedFunctionsOf(withinFacts) };
   for (const cand of candidates) {
-    const isGo = cand.file.endsWith('.go');
-    const { dbProvenanced, interfaceFields } = foldReceiverEnvironment({
-      file: cand.file, isGo, tsExtracts, goExtracts, goPackages, seeds, activityByFile, sqlDialect, declaredTypePackages,
+    const model = receiverModelFor(cand.format);
+    const { dbProvenanced, interfaceFields } = model.fold({
+      file: cand.file, tsExtracts, goExtracts, goPackages, seeds, activityByFile, sqlDialect, declaredTypePackages,
     });
-    if (passesDbContextGate(cand.file, isGo, cand.hasSqlTag, { dbProvenanced, interfaceFields, activityByFile, dbPackages, declaredTypePackages, proof })) {
+    if (model.passesDbContext(cand.file, cand.hasSqlTag, { dbProvenanced, interfaceFields, activityByFile, dbPackages, declaredTypePackages, proof })) {
       out.push(...cand.sites);
     }
   }
@@ -854,14 +891,14 @@ export function classifySchemaUsage(
     }
   }
   for (const cand of candidates) {
-    const isGo = cand.format === 'go';
-    const { dbProvenanced, bindings, bindingsByScope, goEnv, interfaceFields } = foldReceiverEnvironment({
-      file: cand.file, isGo, tsExtracts: extracts, goExtracts, goPackages, seeds, activityByFile, sqlDialect, declaredTypePackages,
+    const model = receiverModelFor(cand.format);
+    const { dbProvenanced, bindings, bindingsByScope, goEnv, interfaceFields } = model.fold({
+      file: cand.file, tsExtracts: extracts, goExtracts, goPackages, seeds, activityByFile, sqlDialect, declaredTypePackages,
     });
     // A builder call on a table object the run's ORM schema declares proves its
     // own access (`db.insert(monitorTable)`), whatever the file's receivers show.
     const declared = [...cand.ormRefs, ...cand.ormObjectRefs].filter((u) => u.tableName in tableOf).map(named);
-    if (!passesDbContextGate(cand.file, isGo, cand.hasSqlTag, { dbProvenanced, interfaceFields, activityByFile, dbPackages, declaredTypePackages, proof })) {
+    if (!model.passesDbContext(cand.file, cand.hasSqlTag, { dbProvenanced, interfaceFields, activityByFile, dbPackages, declaredTypePackages, proof })) {
       out.push(...declared);
       continue;
     }
@@ -934,11 +971,11 @@ export function classifyUnresolvedQuerySites(
   const out: UnresolvedQuerySite[] = [];
   const proof: NonDbProof = { resolve: resolver, analyzedFunctions: analyzedFunctionsOf(withinFacts) };
   for (const cand of candidates) {
-    const isGo = cand.format === 'go';
-    const { dbProvenanced, bindings, bindingsByScope, goEnv, interfaceFields } = foldReceiverEnvironment({
-      file: cand.file, isGo, tsExtracts: extracts, goExtracts, goPackages, seeds, activityByFile, sqlDialect, declaredTypePackages,
+    const model = receiverModelFor(cand.format);
+    const { dbProvenanced, bindings, bindingsByScope, goEnv, interfaceFields } = model.fold({
+      file: cand.file, tsExtracts: extracts, goExtracts, goPackages, seeds, activityByFile, sqlDialect, declaredTypePackages,
     });
-    if (!passesDbContextGate(cand.file, isGo, cand.hasSqlTag, { dbProvenanced, interfaceFields, activityByFile, dbPackages, declaredTypePackages, proof })) {
+    if (!model.passesDbContext(cand.file, cand.hasSqlTag, { dbProvenanced, interfaceFields, activityByFile, dbPackages, declaredTypePackages, proof })) {
       continue;
     }
 
@@ -1010,11 +1047,11 @@ export function classifyUnparseableSql(
   const out: Array<UnparseableSql & { file: string }> = [];
   const proof: NonDbProof = { resolve: resolver, analyzedFunctions: analyzedFunctionsOf(withinFacts) };
   for (const cand of candidates) {
-    const isGo = cand.format === 'go';
-    const { dbProvenanced, bindings, bindingsByScope, goEnv, interfaceFields } = foldReceiverEnvironment({
-      file: cand.file, isGo, tsExtracts: extracts, goExtracts, goPackages, seeds, activityByFile, sqlDialect, declaredTypePackages,
+    const model = receiverModelFor(cand.format);
+    const { dbProvenanced, bindings, bindingsByScope, goEnv, interfaceFields } = model.fold({
+      file: cand.file, tsExtracts: extracts, goExtracts, goPackages, seeds, activityByFile, sqlDialect, declaredTypePackages,
     });
-    if (!passesDbContextGate(cand.file, isGo, cand.hasSqlTag, { dbProvenanced, interfaceFields, activityByFile, dbPackages, declaredTypePackages, proof })) {
+    if (!model.passesDbContext(cand.file, cand.hasSqlTag, { dbProvenanced, interfaceFields, activityByFile, dbPackages, declaredTypePackages, proof })) {
       continue;
     }
 
@@ -1431,9 +1468,9 @@ export function classifyDataAccessCalls(
 
   const out: ResolvedQuery[] = [];
   for (const [file, fileCands] of byFile) {
-    const isGo = fileCands[0].format === 'go';
-    const { dbProvenanced, bindings, bindingsByScope, goEnv, interfaceFields } = foldReceiverEnvironment({
-      file, isGo, tsExtracts, goExtracts, goPackages, seeds, activityByFile, sqlDialect, declaredTypePackages: resolution.declaredTypePackages,
+    const model = receiverModelFor(fileCands[0].format);
+    const { dbProvenanced, bindings, bindingsByScope, goEnv, interfaceFields } = model.fold({
+      file, tsExtracts, goExtracts, goPackages, seeds, activityByFile, sqlDialect, declaredTypePackages: resolution.declaredTypePackages,
     });
 
     const learnedWrappers = new Set(
@@ -1518,9 +1555,9 @@ export function classifyLoopQueries(
 
   const out: LoopQueryFact[] = [];
   for (const [file, fileCands] of byFile) {
-    const isGo = fileCands[0].format === 'go';
-    const { dbProvenanced, bindings, bindingsByScope, goEnv, interfaceFields } = foldReceiverEnvironment({
-      file, isGo, tsExtracts, goExtracts, goPackages, seeds, activityByFile, sqlDialect, declaredTypePackages: resolution.declaredTypePackages,
+    const model = receiverModelFor(fileCands[0].format);
+    const { dbProvenanced, bindings, bindingsByScope, goEnv, interfaceFields } = model.fold({
+      file, tsExtracts, goExtracts, goPackages, seeds, activityByFile, sqlDialect, declaredTypePackages: resolution.declaredTypePackages,
     });
 
     const reported = new Set<string>();
@@ -1598,9 +1635,9 @@ export function classifyUnprovenQueryReceivers(
 
   const out: UnprovenQueryReceiver[] = [];
   for (const [file, fileCands] of byFile) {
-    const isGo = fileCands[0].format === 'go';
-    const { dbProvenanced, bindings, bindingsByScope, goEnv, interfaceFields } = foldReceiverEnvironment({
-      file, isGo, tsExtracts, goExtracts, goPackages, seeds, activityByFile, sqlDialect, declaredTypePackages: resolution.declaredTypePackages,
+    const model = receiverModelFor(fileCands[0].format);
+    const { dbProvenanced, bindings, bindingsByScope, goEnv, interfaceFields } = model.fold({
+      file, tsExtracts, goExtracts, goPackages, seeds, activityByFile, sqlDialect, declaredTypePackages: resolution.declaredTypePackages,
     });
 
     // Re-fold each member candidate to its unproven verdict, then line-dedup —
@@ -1684,7 +1721,7 @@ export function classifyUnprovenQueryReceivers(
         root,
         verdict.reason,
         cand.isQueryBuilderShape,
-        isGo ? 'go' : 'typescript',
+        model.language,
       );
       out.push({ file, line: cand.line, receiver, root, method, reason });
     }
