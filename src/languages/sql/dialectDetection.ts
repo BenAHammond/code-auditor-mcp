@@ -26,7 +26,7 @@
 
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
-import type { Dialect } from '../../mcp-tools/discoveryQueries.js';
+import type { Dialect } from '../../facts/sql.js';
 import { readGoModules } from '../go/goModules.js';
 import { parseJsonc } from '../../utils/jsonc.js';
 

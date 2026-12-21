@@ -1,5 +1,5 @@
-import { getRawNode } from '../languages/tree-sitter/rawNode.js';
-import type { ASTNode } from '../languages/types.js';
+import { getRawNode } from '../tree-sitter/rawNode.js';
+import type { ASTNode } from '../types.js';
 
 /**
  * A TypeScript-family call made only on a branch for one named element of a

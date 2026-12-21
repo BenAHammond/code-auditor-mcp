@@ -2,6 +2,7 @@
  * Core types for multi-language support
  */
 
+import type { LoopWalks } from '../facts/dataAccess.js';
 /**
  * Represents a parsed Abstract Syntax Tree
  */
@@ -452,7 +453,7 @@ export interface LoopShape {
    * - `batch`: a count read from data, stepped by more than one item a pass
    *   (`for (let i = 0; i < n; i += size)`): it repeats per batch, not per item.
    */
-  walks: 'literal' | 'data' | 'none' | 'batch';
+  walks: LoopWalks;
   /** The body's last statement leaves the loop (`return`, `break`, `throw`):
    *  it repeats only through `continue`, as a retry does. */
   endsInExit: boolean;

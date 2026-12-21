@@ -184,3 +184,6 @@ export type QuerySiteFact = {
   /** Enclosing function's declaration name, or null when anonymous/top-level. */
   functionName: string | null;
 };
+
+/** A database dialect that has discovery queries. */
+export type Dialect = 'postgresql' | 'mysql' | 'sqlite';

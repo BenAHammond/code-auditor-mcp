@@ -15,8 +15,9 @@
  * seed is read here; config is the §10 tuning surface, omitted → defaults.
  */
 
-import type { AstFile, DataAccessCallCandidate } from './types.js';
-import { extractDataAccessCallCandidates as extractAnalyzerCandidates } from '../analyzers/universal/UniversalDataAccessAnalyzer.js';
+import type { ReaderFile } from '../readerFile.js';
+import type { DataAccessCallCandidate } from '../../facts/dataAccess.js';
+import { extractDataAccessCallCandidates as extractFileCandidates } from './dataAccessCandidates.js';
 
 /** Extract one file's raw, provenance-free data-access-call candidates.
  *
@@ -24,6 +25,6 @@ import { extractDataAccessCallCandidates as extractAnalyzerCandidates } from '..
  *  @returns the file's `DataAccessCallCandidate[]` (no raw-side dedup — the corpus
  *    producer dedups after re-folding admission)
  */
-export function extractDataAccessCallCandidates(file: AstFile): DataAccessCallCandidate[] {
-  return extractAnalyzerCandidates(file.ast, file.adapter, file.source, undefined, file.vendorSurfaces);
+export function extractDataAccessCallCandidates(file: ReaderFile): DataAccessCallCandidate[] {
+  return extractFileCandidates(file.ast, file.adapter, file.source, undefined, file.vendorSurfaces);
 }

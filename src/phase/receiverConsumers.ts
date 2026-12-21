@@ -15,7 +15,7 @@
  * `classifyBuildProvenance` folds R3 over.
  */
 
-import { repeatsPerItem, statementIsABatch } from '../analyzers/loopRepetition.js';
+import { repeatsPerItem, statementIsABatch } from '../languages/dataAccess/loopRepetition.js';
 import { dirname } from 'node:path';
 import { fillGoPackageNames } from '../languages/go/goSqlSafety.js';
 import { tsGuardSurface, type TsGuardSurface } from './tsImportedGuards.js';

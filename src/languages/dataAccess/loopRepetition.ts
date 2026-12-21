@@ -5,21 +5,13 @@
  * query's own SQL.
  */
 
-import type { ASTNode, LanguageAdapter, LoopShape } from '../languages/types.js';
-import type { Dialect } from '../mcp-tools/discoveryQueries.js';
-import { parseSql, readsABatchOfRows } from '../languages/sql/sqlAst.js';
-import { getCallExpressionCallee } from '../languages/provenance/provenance.js';
+import type { ASTNode, LanguageAdapter, LoopShape } from '../types.js';
+import type { Dialect } from '../../facts/sql.js';
+import { parseSql, readsABatchOfRows } from '../sql/sqlAst.js';
+import { getCallExpressionCallee } from '../provenance/provenance.js';
 
-/** One loop around a query, as far as repetition goes. Serializable: the raw
- *  loop-query fact carries it to the corpus stage, where the SQL dialect is known. */
-export interface LoopPass {
-  /** What the loop repeats over (see `LoopShape.walks`). */
-  readonly walks: LoopShape['walks'];
-  /** Its body always ends by leaving it: a retry. */
-  readonly endsInExit: boolean;
-  /** One of the query's arguments is a value the loop advances (a cursor, an offset). */
-  readonly advancesArgument: boolean;
-}
+import type { LoopPass } from '../../facts/dataAccess.js';
+export type { LoopPass } from '../../facts/dataAccess.js';
 
 /**
  * The loops around a query call, as {@link LoopPass}es.

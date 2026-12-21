@@ -46,7 +46,7 @@ import {
   hasDeclaredTenancy,
   tableRequiresOrgFilter,
   type OrgFilterConfig,
-} from '../analyzers/orgFilterTiers.js';
+} from '../languages/dataAccess/orgFilterTiers.js';
 
 /** A tenant-scoping input that is only visible through Tier 3 (DDL): no config
  *  declaration, no configured schema — just a table whose DDL columns carry a

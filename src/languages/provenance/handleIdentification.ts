@@ -38,7 +38,7 @@
  */
 
 import type { Format } from '../../facts/format.js';
-import type { Dialect } from '../../mcp-tools/discoveryQueries.js';
+import type { Dialect } from '../../facts/sql.js';
 import type { AST, LanguageAdapter } from '../types.js';
 import { describeUnprovenBinding, TYPESCRIPT_FIELD_WORDING, type UnprovenBinding, type UnprovenFieldWording } from '../unprovenBinding.js';
 import { classifyRootIdentifier, deriveMemberPath, deriveThisMemberPath, type RootResolutionEnv } from './receiverRoot.js';

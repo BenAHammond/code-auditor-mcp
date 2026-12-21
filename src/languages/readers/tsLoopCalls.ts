@@ -5,8 +5,9 @@
  * query written in the loop gets (`extractLoopCallSites`).
  */
 
-import { extractLoopCallSites } from '../analyzers/universal/UniversalDataAccessAnalyzer.js';
-import type { AstFile, LoopCallFact } from './types.js';
+import type { ReaderFile } from '../readerFile.js';
+import { extractLoopCallSites } from './dataAccessCandidates.js';
+import type { LoopCallFact } from '../../facts/imports.js';
 
 /**
  * Extract the repeating calls of one TypeScript-family file.
@@ -14,6 +15,6 @@ import type { AstFile, LoopCallFact } from './types.js';
  * @param file - The parsed file.
  * @returns One fact per call made once per loop item.
  */
-export function extractTsLoopCalls(file: AstFile): LoopCallFact[] {
+export function extractTsLoopCalls(file: ReaderFile): LoopCallFact[] {
   return extractLoopCallSites(file.ast, file.adapter, file.source).map((site) => ({ file: file.file, ...site }));
 }

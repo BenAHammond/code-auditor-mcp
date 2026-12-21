@@ -20,7 +20,7 @@
  */
 
 import type { AST, LanguageAdapter, ASTNode } from '../types.js';
-import type { Dialect } from '../../mcp-tools/discoveryQueries.js';
+import type { Dialect } from '../../facts/sql.js';
 import { dialectForPackage } from '../sql/dialectDetection.js';
 import { DB_PACKAGES, handleTypesForPackage } from './tsEcosystem.js';
 import {

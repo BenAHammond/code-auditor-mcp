@@ -23,7 +23,7 @@
  */
 import pkg, { type AST } from 'node-sql-parser';
 import { quoteKeywordIdentifiers } from './keywordIdentifiers.js';
-import type { Dialect } from '../../mcp-tools/discoveryQueries.js';
+import type { Dialect } from '../../facts/sql.js';
 
 const { Parser } = pkg;
 const parser = new Parser();

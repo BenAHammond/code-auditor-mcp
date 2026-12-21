@@ -16,8 +16,9 @@
  * `buildCandidateScan`).
  */
 
-import type { AstFile, LoopQueryRawCandidate } from './types.js';
-import { extractLoopQueryRawCandidates as extractAnalyzerCandidates } from '../analyzers/universal/UniversalDataAccessAnalyzer.js';
+import type { ReaderFile } from '../readerFile.js';
+import type { LoopQueryRawCandidate } from '../../facts/dataAccess.js';
+import { extractLoopQueryRawCandidates as extractFileCandidates } from './dataAccessCandidates.js';
 
 /** Extract one file's raw, provenance-free loop-query candidates.
  *
@@ -25,6 +26,6 @@ import { extractLoopQueryRawCandidates as extractAnalyzerCandidates } from '../a
  *  @returns the file's `LoopQueryRawCandidate[]` (no raw-side dedup or symbol —
  *    the corpus producer re-folds both after re-folding the handle verdict)
  */
-export function extractLoopQueryRawCandidates(file: AstFile): LoopQueryRawCandidate[] {
-  return extractAnalyzerCandidates(file.ast, file.adapter, file.source, undefined, file.vendorSurfaces);
+export function extractLoopQueryRawCandidates(file: ReaderFile): LoopQueryRawCandidate[] {
+  return extractFileCandidates(file.ast, file.adapter, file.source, undefined, file.vendorSurfaces);
 }

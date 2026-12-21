@@ -7,6 +7,7 @@
 
 import type { AST, LanguageAdapter } from './types.js';
 import type { Format } from '../facts/format.js';
+import type { VendorSurfaces } from './dataAccess/vendorSets.js';
 
 /** One parsed file as a reader sees it. */
 export interface ReaderFile {
@@ -16,4 +17,6 @@ export interface ReaderFile {
   readonly source: string;
   readonly ast: AST;
   readonly adapter: LanguageAdapter;
+  /** The database-client surfaces the run resolved from installed packages, when any. */
+  readonly vendorSurfaces?: VendorSurfaces;
 }
