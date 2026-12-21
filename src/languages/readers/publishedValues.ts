@@ -18,8 +18,8 @@
  * header, an SDK constructor, a comparison), is not published.
  */
 
-import type { ASTNode, LanguageAdapter } from '../languages/types.js';
-import { walkAST } from '../languages/adapterBridge.js';
+import type { ASTNode, LanguageAdapter } from '../types.js';
+import { walkAST } from '../adapterBridge.js';
 
 /** Route-registration methods: the callback passed to one handles requests. */
 const ROUTE_METHODS = new Set(['get', 'post', 'put', 'patch', 'delete', 'all', 'options', 'head', 'on']);

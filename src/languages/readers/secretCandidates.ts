@@ -17,10 +17,11 @@
  * the rule's pure decision over the extracted text.
  */
 
-import type { AstFile, SecretCandidate } from './types.js';
-import { walkAST } from '../languages/adapterBridge.js';
+import type { ReaderFile } from '../readerFile.js';
+import type { SecretCandidate } from '../../facts/security.js';
+import { walkAST } from '../adapterBridge.js';
 import { publishedBindings } from './publishedValues.js';
-import type { ASTNode, LanguageAdapter } from '../languages/types.js';
+import type { ASTNode, LanguageAdapter } from '../types.js';
 
 /** Argument-list children that are not arguments. */
 const ARGUMENT_PUNCTUATION = new Set(['(', ')', ',', 'comment']);
@@ -148,7 +149,7 @@ function candidateFor(
  * @param file - The parsed file whose credential-position strings are projected.
  * @returns The file's candidate secret strings with their positions.
  */
-export function extractSecretCandidates(file: AstFile): SecretCandidate[] {
+export function extractSecretCandidates(file: ReaderFile): SecretCandidate[] {
   const out: SecretCandidate[] = [];
   const pick = file.format === 'go' ? goCandidateFor : candidateFor;
   const published = publishedBindings(file.ast.root, file.format, file.adapter, file.source);

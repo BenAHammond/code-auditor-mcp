@@ -16,8 +16,8 @@
  * flow already judges), a `number`/`boolean`/`bigint`-typed parameter, and one
  * the function itself reassigns from an escape call.
  */
-import { walkAST, getNodeText, getFieldNode } from '../languages/adapterBridge.js';
-import type { ASTNode } from '../languages/types.js';
+import { walkAST, getNodeText, getFieldNode } from '../adapterBridge.js';
+import type { ASTNode } from '../types.js';
 
 const FUNCTIONS = new Set(['function_declaration', 'function_expression', 'arrow_function', 'method_definition', 'generator_function_declaration']);
 const PARAMETER_WRAPPERS = new Set(['required_parameter', 'optional_parameter']);

@@ -19,12 +19,13 @@
  * the message/resolution.
  */
 
-import type { AstFile, SecurityCandidate } from './types.js';
-import { walkAST, getNodeText, getFieldNode } from '../languages/adapterBridge.js';
-import type { AST, ASTNode } from '../languages/types.js';
-import { getRawNode } from '../languages/tree-sitter/rawNode.js';
-import { isGoValueFree, goValueFreePackageNames, type GoSyntaxNode } from '../languages/go/goSqlSafety.js';
-import { listedArguments } from '../languages/callArguments.js';
+import type { ReaderFile } from '../readerFile.js';
+import type { SecurityCandidate } from '../../facts/security.js';
+import { walkAST, getNodeText, getFieldNode } from '../adapterBridge.js';
+import type { AST, ASTNode } from '../types.js';
+import { getRawNode } from '../tree-sitter/rawNode.js';
+import { isGoValueFree, goValueFreePackageNames, type GoSyntaxNode } from '../go/goSqlSafety.js';
+import { listedArguments } from '../callArguments.js';
 import { argumentSafety, indexParameters, isEscapeCall, isNonMarkupMember, isUnescapedParameter, markupParameterIndex, type ParameterIndex } from './htmlParameters.js';
 
 /** Child-process entry points whose first argument is the command string. */
@@ -165,8 +166,9 @@ function returnsOf(fnNode: ASTNode): ASTNode[] {
   if (fnNode.type === 'arrow_function') {
     const block = fnNode.children?.find((c) => c.type === 'statement_block');
     if (!block) {
-      for (let i = (fnNode.children ?? []).length - 1; i >= 0; i--) {
-        const c = fnNode.children![i];
+      const children = fnNode.children ?? [];
+      for (let i = children.length - 1; i >= 0; i--) {
+        const c = children[i];
         if (c.type === 'formal_parameters' || c.type === '=>') continue;
         return [c];
       }
@@ -340,8 +342,7 @@ function propagateSinkFlow(
   const sinkTemplates = new Set<ASTNode>();
   const seen = new Set<ASTNode>();
   const queue: ASTNode[] = [...sinkRoots];
-  while (queue.length) {
-    const e = queue.shift()!;
+  for (let e = queue.shift(); e; e = queue.shift()) {
     if (seen.has(e)) continue;
     seen.add(e);
     if (e.type === 'template_string') sinkTemplates.add(e);
@@ -485,13 +486,13 @@ function dynamicRequireCandidate(node: ASTNode, sourceCode: string, filePath: st
   if (!isForm) return null;
 
   const arg = firstArgument(node);
-  if (!arg) return null;
+  if (!arg || !fn) return null;
   if (isLiteralNode(arg)) return null;
 
   return {
     kind: 'dynamic-require',
     argText: getNodeText(arg, sourceCode),
-    calleeText: getNodeText(fn!, sourceCode),
+    calleeText: getNodeText(fn, sourceCode),
     file: filePath,
     line: node.location.start.line,
     column: node.location.start.column,
@@ -576,7 +577,7 @@ export function htmlSubstitutions(template: ASTNode, sourceCode: string): ASTNod
  * @param file - The parsed file whose security constructs are projected.
  * @returns The file's command-injection, dynamic-require, and HTML-sink candidates.
  */
-export function extractSecurityCandidates(file: AstFile): SecurityCandidate[] {
+export function extractSecurityCandidates(file: ReaderFile): SecurityCandidate[] {
   if (file.format === 'go') return extractGoSecurityCandidates(file);
   const out: SecurityCandidate[] = [];
   const sourceCode = file.source;
@@ -592,9 +593,12 @@ export function extractSecurityCandidates(file: AstFile): SecurityCandidate[] {
 
   const { templates, externalCalls, decodedReads } = htmlSinkFlow(file.ast, sourceCode);
   for (const read of decodedReads) {
+    // A decoded read is a member access, so it always names a property.
+    const prop = memberPropertyName(read, sourceCode);
+    if (prop === null) continue;
     out.push({
       kind: 'unescaped-html',
-      prop: memberPropertyName(read, sourceCode)!,
+      prop,
       decoded: true,
       file: filePath,
       line: read.location.start.line,
@@ -643,7 +647,7 @@ function goArgs(call: ASTNode): ASTNode[] {
   return listedArguments(call.children?.find((c) => c.type === 'argument_list'));
 }
 
-function goLiteralValue(node: ASTNode, file: AstFile): string | null {
+function goLiteralValue(node: ASTNode, file: ReaderFile): string | null {
   if (!file.adapter.isStringLiteral(node)) return null;
   return getNodeText(node, file.source).slice(1, -1);
 }
@@ -657,7 +661,7 @@ function goLiteralValue(node: ASTNode, file: AstFile): string | null {
  * - `template.HTML(x)` (and JS/URL/CSS/HTMLAttr/JSStr/Srcset) with a
  *   non-literal argument tells html/template not to escape `x`.
  */
-function extractGoSecurityCandidates(file: AstFile): SecurityCandidate[] {
+function extractGoSecurityCandidates(file: ReaderFile): SecurityCandidate[] {
   const out: SecurityCandidate[] = [];
   walkAST(file.ast.root, (node) => {
     if (node.type !== 'call_expression') return;
