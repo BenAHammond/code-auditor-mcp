@@ -93,7 +93,12 @@ describe('Lua module graph — CLI end to end', () => {
       'Docs/notes.toc': 'dropped',
     });
     expect(run.stdout + run.stderr).toContain('1 of 10 files not analyzed (extension not known)');
-    expect(accounting.partiallyAnalyzed).toBe(2);
+    // The two loader files above, plus every .lua file: parsed, but some
+    // enabled rules declare Lua not covered yet.
+    const luaPartial = accounting.reasons['language not covered by every rule']?.files ?? [];
+    expect(luaPartial.every((f) => f.filePath.endsWith('.lua') && f.partial)).toBe(true);
+    expect(accounting.partiallyAnalyzed).toBe(2 + luaPartial.length);
+    expect(luaPartial.length).toBe(7);
     expect(accounting.analyzed + accounting.partiallyAnalyzed + accounting.dropped).toBe(accounting.touched);
   });
 

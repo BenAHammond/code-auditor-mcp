@@ -224,7 +224,7 @@ export interface CoverageDiagnostic {
  * Derived coverage (Spec 68 §8): a rule's `needs` declaration is the whole
  * story. @see phase/coverage.ts
  */
-export type RuleCoverageState = 'fired' | 'clean' | 'notApplicable' | 'cannot-fire' | 'incomplete';
+export type RuleCoverageState = 'fired' | 'clean' | 'notApplicable' | 'unsupported' | 'cannot-fire' | 'incomplete';
 
 export interface RuleCoverage {
   ruleId: string;
@@ -232,11 +232,14 @@ export interface RuleCoverage {
   state: RuleCoverageState;
   /** Violation count for this rule (0 for notApplicable/incomplete/clean/cannot-fire). */
   count: number;
-  /** For notApplicable: what input was missing. For cannot-fire: why the rule is
+  /** For notApplicable: what input was missing. For unsupported: which present
+   *  language the rule does not cover yet. For cannot-fire: why the rule is
    *  broken in the tool (a declared fact has no producer for its format). For
    *  incomplete, and for fired when some files' facts were missing (the count
    *  is then a floor): which declared fact was missing for which files. */
   reason?: string;
+  /** For unsupported: the present languages the rule does not cover yet. */
+  uncoveredLanguages?: string[];
 }
 
 /**
@@ -567,7 +570,10 @@ export type FileDropReason =
   | 'no visitor matched'
   | 'size threshold'
   | 'path profile excluded'
-  | 'unsupported dialect';
+  | 'unsupported dialect'
+  /** Analyzed, but some enabled rules declare the file's language unsupported
+   *  (not covered yet), so only part of the rule set examined it. */
+  | 'language not covered by every rule';
 
 /** One dropped file in the per-reason lists (everything except the filePath). */
 export interface FileAccountingFileEntry {

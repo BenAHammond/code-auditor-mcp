@@ -54,7 +54,7 @@ describe('Lua language support — CLI end to end', () => {
     rmSync(dir, { recursive: true, force: true });
   });
 
-  it('Lua is audited: no .lua file is skipped and every .lua file counts as analyzed', async () => {
+  it('Lua is audited: no .lua file is skipped, and each counts as partially analyzed (some rules do not cover Lua yet)', async () => {
     cpSync(path.join(FIXTURES, 'addon'), dir, { recursive: true });
     const { run, accounting } = await auditJson(dir);
     expect(run.exitCode, run.stderr).toBe(0);
@@ -64,14 +64,22 @@ describe('Lua language support — CLI end to end', () => {
     // The .toc is still an unknown extension — stated, not hidden.
     expect(skipped.map((f) => path.basename(f.filePath))).toEqual(['Mobster.toc']);
 
-    const droppedLua = Object.values(accounting.reasons)
-      .flatMap((r) => r.files)
+    // Every .lua file reached analysis; none is dropped. Each is partial only
+    // because some enabled rules declare Lua not covered yet, and says so.
+    const luaEntries = Object.entries(accounting.reasons)
+      .flatMap(([reason, r]) => r.files.map((f) => ({ reason, ...f })))
       .filter((f) => f.filePath.endsWith('.lua'));
-    expect(droppedLua).toEqual([]);
-    expect(accounting.analyzed).toBe(2); // Store.lua + Logic/Entries.lua
+    expect(luaEntries.map((f) => [path.basename(f.filePath), f.reason, f.partial])).toEqual([
+      ['Entries.lua', 'language not covered by every rule', true],
+      ['Store.lua', 'language not covered by every rule', true],
+    ]);
+    expect(accounting.analyzed).toBe(0);
+    // Store.lua + Logic/Entries.lua, plus Mobster.toc: the module graph reads it.
+    expect(skipped.find((f) => f.filePath.endsWith('Mobster.toc'))?.partial).toBe(true);
+    expect(accounting.partiallyAnalyzed).toBe(3);
 
-    // The console panel line counts them as analyzed and lists no .lua skip.
-    expect(run.stdout).toMatch(/\b2 analyzed\b/);
+    // The console line counts them as partially analyzed and lists no .lua skip.
+    expect(run.stdout).toMatch(/\b3 partially analyzed\b/);
     expect(run.stdout).not.toMatch(/\.lua \(\d+\)/);
   });
 
@@ -105,6 +113,6 @@ describe('Lua language support — CLI end to end', () => {
     expect(unparsed.map((u) => path.basename(u.filePath))).toEqual(['Broken.lua']);
     expect(unparsed[0].reason).toMatch(/^Lua syntax error at line 10:\d+: unexpected keyword "end"/);
     expect(accounting.reasons['parse failed']?.count).toBe(1);
-    expect(accounting.analyzed).toBe(2); // Good.lua + Other.lua
+    expect(accounting.partiallyAnalyzed).toBe(2); // Good.lua + Other.lua (parsed; some rules do not cover Lua yet)
   });
 });

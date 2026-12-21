@@ -83,7 +83,9 @@ import { enabledPhaseRules, resolvePhaseThresholds } from './phase/config.js';
 import { editLines, editedFileDiffs, workTreeChangedFiles } from './editLines.js';
 import type { EditLines, FileDiff } from './facts/edits.js';
 import { configKind } from './phase/weakenedConfig.js';
-import { deriveCoverage, presentFormatsOf } from './phase/coverage.js';
+import { deriveCoverage, presentFormatsOf, languagesPartlyCovered, analyzersNotRunForLanguage } from './phase/coverage.js';
+import { coverageFormatFor } from './phase/runner.js';
+import { languageOfFormat } from './phase/languageCoverage.js';
 import { MIGRATED_RULES, RULE_ANALYZER } from './phase/rules/registry.js';
 import type { Finding, FactKind, ReachabilityFact, CandidateSite, UnprovenModule } from './phase/types.js';
 import type { CodeBlockFact } from './facts/codeBlocks.js';
@@ -130,6 +132,42 @@ function makeEmptyAnalyzerResult(analyzerName: string, filesProcessed: number): 
     executionTime: 0,
     analyzerName,
   };
+}
+
+/**
+ * Account for languages some rule declares it does not cover yet: their files
+ * were examined by part of the rule set (partially analyzed), and an analyzer
+ * none of whose rules covers any present file did not run on them (notRun,
+ * naming the language) instead of reading as ran-and-clean.
+ *
+ * @param files - The run's files.
+ * @param fileAccounting - The run's accounting, reclassified in place.
+ * @param enabledRules - The enabled rule subset.
+ * @param coverage - The run's per-rule coverage.
+ * @param analyzerResults - The run's analyzer results, statuses corrected in place.
+ * @returns The new accounting summary when any file was reclassified, else undefined.
+ */
+function accountUncoveredLanguages(
+  files: readonly string[],
+  fileAccounting: FileAccounting,
+  enabledRules: ReadonlySet<string> | undefined,
+  coverage: readonly RuleCoverage[],
+  analyzerResults: Record<string, AnalyzerResult>,
+): FileAccountingSummary | undefined {
+  for (const [group, reason] of analyzersNotRunForLanguage(coverage)) {
+    const result = analyzerResults[group];
+    if (result && result.status.status === 'visitor-ran' && result.violations.length === 0) {
+      result.status = { status: 'notRun', reason };
+    }
+  }
+  const partlyCovered = languagesPartlyCovered(MIGRATED_RULES, enabledRules);
+  if (partlyCovered.size === 0) return undefined;
+  for (const file of files) {
+    const format = coverageFormatFor(file);
+    const language = format ? languageOfFormat(format) : undefined;
+    if (language && partlyCovered.has(language)) fileAccounting.reclassifyAnalyzedToPartiallyAnalyzed(file);
+  }
+  return fileAccounting.summary();
 }
 
 /**
@@ -1579,7 +1617,7 @@ async function runPipelineStage(inputs: {
       // after `runPipeline` already snapshotted (empty) `ruleTiming`. The
       // accumulator was reset at `runPipeline` entry, so this is legacy + phase.
       pipelineRuleTiming = getRuleTimingSortedDesc();
-      pipelineFileAccounting = pipelineResult.metadata?.fileAccounting;
+      pipelineFileAccounting = accountUncoveredLanguages(files, fileAccounting, phaseEnabledRules, pipelineCoverage, analyzerResults) ?? pipelineResult.metadata?.fileAccounting;
       pipelineDiagnostics = [
         ...(pipelineResult.metadata?.diagnostics ?? []),
         ...receiverDiagnostics,

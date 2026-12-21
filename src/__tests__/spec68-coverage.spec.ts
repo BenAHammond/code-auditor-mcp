@@ -229,7 +229,11 @@ describe('presentFormatsOf — raw-only files declare no TypeScript', () => {
     for (const c of cov) {
       const r = MIGRATED_RULES.find((m) => m.id === c.ruleId)!;
       const tsOnly = (r.needs.formats as readonly Format[]).every((f) => f === 'typescript' || f === 'tsx' || f === 'javascript');
-      if (tsOnly) expect(c.state).toBe('notApplicable');
+      if (!tsOnly) continue;
+      // Never clean. A rule that declares Lua not covered yet says so; one
+      // whose concept does not exist in Lua is not applicable.
+      const luaUnsupported = r.needs.languages !== undefined && 'unsupported' in r.needs.languages.lua;
+      expect(c.state).toBe(luaUnsupported ? 'unsupported' : 'notApplicable');
     }
   });
 

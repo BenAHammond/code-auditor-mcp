@@ -158,6 +158,20 @@ export class FileAccounting {
   }
 
   /**
+   * Reclassify an analyzed file as "partially analyzed": its language is one
+   * some enabled rule declares it does not cover yet, so only part of the rule
+   * set examined it. No-ops for a file not in the analyzed state.
+   *
+   * @param filePath - The file only part of the rule set examined.
+   */
+  reclassifyAnalyzedToPartiallyAnalyzed(filePath: string): void {
+    const entry = this.entries.get(filePath);
+    if (!entry || entry.state !== 'analyzed') return;
+    entry.state = PARTIALLY_ANALYZED;
+    entry.reason = 'language not covered by every rule';
+  }
+
+  /**
    * Reclassify a file dropped at stage 2 as "partially analyzed": it reached
    * zero stage-2 visitors (hence `no adapter` / `no visitor matched`) yet was
    * still *consumed* (read) by a later layer — the style indexer readFileSyncs

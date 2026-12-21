@@ -28,7 +28,7 @@ function result(fa?: FileAccountingSummary): AuditResult {
 }
 
 const UNCHANGED =
-  '── Coverage panel ── 1 fired · 1 clean · 0 incomplete · 0 not-applicable · ' +
+  '── Coverage panel ── 1 fired · 1 clean · 0 incomplete · 0 not-applicable · 0 unsupported · ' +
   '0 cannot-fire · 0 unproven sites · 0 held out by profile';
 
 describe('coverage panel — unread share', () => {

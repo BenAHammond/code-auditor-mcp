@@ -442,6 +442,18 @@ function printUnparsedAndSkipped(result: AuditResult): void {
 /**
  * Print per-analyzer pipeline activity and the detailed coverage breakdown.
  */
+/**
+ * Print a coverage section of rules with their reasons; nothing when empty.
+ *
+ * @param heading - The section heading, already colored.
+ * @param entries - The rules in this coverage state.
+ */
+function printCoverageReasons(heading: string, entries: readonly { ruleId: string; reason?: string }[]): void {
+  if (entries.length === 0) return;
+  console.log(heading);
+  for (const c of entries) console.log(`    ${c.ruleId}: ${c.reason ?? 'unknown'}`);
+}
+
 function printPipelineStages(result: AuditResult, options: any): void {
   if (options.json) return;
 
@@ -468,6 +480,7 @@ function printPipelineStages(result: AuditResult, options: any): void {
     const clean = coverage.filter(c => c.state === 'clean');
     const incomplete = coverage.filter(c => c.state === 'incomplete');
     const notApplicable = coverage.filter(c => c.state === 'notApplicable');
+    const unsupported = coverage.filter(c => c.state === 'unsupported');
     const cannotFire = coverage.filter(c => c.state === 'cannot-fire');
     const firedCount = fired.reduce((s, c) => s + c.count, 0);
 
@@ -477,22 +490,14 @@ function printPipelineStages(result: AuditResult, options: any): void {
       `${clean.length} clean, ` +
       `${incomplete.length} incomplete, ` +
       `${notApplicable.length} notApplicable, ` +
+      `${unsupported.length} unsupported, ` +
       `${cannotFire.length} cannot-fire ` +
       `(${coverage.length} rules registered)`
     );
 
-    if (cannotFire.length > 0) {
-      console.log(chalk.yellow(`  ── Cannot Fire (broken in the tool) ──`));
-      for (const c of cannotFire) {
-        console.log(`    ${c.ruleId}: ${c.reason ?? 'unknown'}`);
-      }
-    }
-    if (notApplicable.length > 0) {
-      console.log(chalk.gray(`  ── Not Applicable ──`));
-      for (const c of notApplicable) {
-        console.log(`    ${c.ruleId}: ${c.reason ?? 'unknown'}`);
-      }
-    }
+    printCoverageReasons(chalk.yellow(`  ── Cannot Fire (broken in the tool) ──`), cannotFire);
+    printCoverageReasons(chalk.yellow(`  ── Unsupported (files present the rule does not cover yet) ──`), unsupported);
+    printCoverageReasons(chalk.gray(`  ── Not Applicable ──`), notApplicable);
     if (clean.length > 0) {
       console.log(chalk.gray(`  ── Clean ──`));
       for (const c of clean) {

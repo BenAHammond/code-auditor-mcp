@@ -58,6 +58,7 @@ export function formatCoveragePanelLine(result: AuditResult): string | null {
   return (
     `── Coverage panel ── ${count('fired')} fired · ${cleanPart}` +
     `${count('incomplete')} incomplete · ${count('notApplicable')} not-applicable · ` +
+    `${count('unsupported')} unsupported · ` +
     `${count('cannot-fire')} cannot-fire · ${unprovenSiteCount} unproven sites · ` +
     `${heldOutByProfile} held out by profile` +
     unreadShareSegment(result.metadata?.fileAccounting as FileAccountingSummary | undefined)

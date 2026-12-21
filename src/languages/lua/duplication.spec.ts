@@ -160,7 +160,7 @@ describe('only the rules that declare lua read Lua facts', () => {
     expect(pairs.map((p) => [p.rule, p.line1, p.line2])).toEqual([['dry/structural-similarity', 5, 29]]);
   });
 
-  it('coverage: on a Lua-only tree the five Lua-reading rules are clean, the others not applicable', () => {
+  it('coverage: on a Lua-only tree the five Lua-reading rules are clean, and duplicate-import says Lua is not covered yet', () => {
     const coverage = deriveCoverage({ rules: dryRules, findings: [], presentFormats: presentFormatsOf(['/p/A.lua']) });
     const state = Object.fromEntries(coverage.map((c) => [c.ruleId, c.state]));
     expect(state['duplicate-string-literal']).toBe('clean');
@@ -168,6 +168,6 @@ describe('only the rules that declare lua read Lua facts', () => {
     expect(state['dry/structural-similarity']).toBe('clean');
     expect(state['dry/similar-expression']).toBe('clean');
     expect(state['dry/diverging-clone']).toBe('clean');
-    expect(state['duplicate-import']).toBe('notApplicable');
+    expect(state['duplicate-import']).toBe('unsupported');
   });
 });

@@ -169,4 +169,28 @@ describe('FileAccounting', () => {
     expect(s.partiallyAnalyzed).toBe(0);
     expect(s.dropped).toBe(0);
   });
+
+  it('reclassifies an analyzed file only part of the rule set examined, keeping the balance', () => {
+    const fa = new FileAccounting();
+    fa.recordTouched('/proj/a.ts');
+    fa.recordTouched('/proj/util.lua');
+    fa.recordAnalyzed('/proj/a.ts');
+    fa.recordAnalyzed('/proj/util.lua');
+    fa.reclassifyAnalyzedToPartiallyAnalyzed('/proj/util.lua');
+    fa.reclassifyAnalyzedToPartiallyAnalyzed('/proj/never-touched.lua');
+
+    expect(() => fa.assertBalanced()).not.toThrow();
+    const s = fa.summary();
+    expect(s.analyzed).toBe(1);
+    expect(s.partiallyAnalyzed).toBe(1);
+    expect(s.analyzed + s.partiallyAnalyzed + s.dropped).toBe(s.touched);
+  });
+
+  it('leaves a dropped file dropped when asked to reclassify it from analyzed', () => {
+    const fa = new FileAccounting();
+    fa.recordTouched('/proj/x.lua');
+    fa.recordDropped('parse failed', '/proj/x.lua');
+    fa.reclassifyAnalyzedToPartiallyAnalyzed('/proj/x.lua');
+    expect(fa.summary().dropped).toBe(1);
+  });
 });

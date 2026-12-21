@@ -38,7 +38,7 @@
 import { UNPARSED_STATEMENT_CAUSE, UNPARSED_DDL_CAUSE } from './lifecycleUnparsed.js';
 import { PRODUCERS, CORPUS_PRODUCERS } from './producers.js';
 import { coverageFormatFor } from './runner.js';
-import { readingArms } from './languageCoverage.js';
+import { readingArms, LANGUAGE_FORMATS, type LanguageCoverageShape, type SourceLanguage } from './languageCoverage.js';
 import type { FactKind, Finding, RuleDefinition } from './types.js';
 import type { Format } from '../facts/format.js';
 import type { RuleCoverage } from '../types.js';
@@ -126,6 +126,17 @@ export function deriveCoverage(input: CoverageInput): RuleCoverage[] {
 
     const declared = rule.needs.formats as readonly Format[];
     const presentDeclared = declared.filter((f: Format) => input.presentFormats.has(f));
+    const uncovered = rule.needs.languages ? unsupportedPresent(rule.needs.languages, input.presentFormats) : [];
+    if (presentDeclared.length === 0 && uncovered.length > 0) {
+      return {
+        ruleId: rule.id,
+        analyzer: group,
+        state: 'unsupported',
+        count: 0,
+        uncoveredLanguages: uncovered,
+        reason: `${uncovered.join(', ')} file(s) present; this rule does not cover ${uncovered.join(', ')} yet, so they were not examined`,
+      } as RuleCoverage;
+    }
     if (presentDeclared.length === 0) {
       return {
         ruleId: rule.id,
@@ -169,8 +180,80 @@ export function deriveCoverage(input: CoverageInput): RuleCoverage[] {
       return { ruleId: rule.id, analyzer: group, state: 'incomplete', count: 0, reason: incomplete } as RuleCoverage;
     }
 
+    // Clean over what it covers; a present language it does not cover yet is
+    // named, so "clean" never reads as covering those files too.
+    if (uncovered.length > 0) {
+      return {
+        ruleId: rule.id,
+        analyzer: group,
+        state: 'clean',
+        count: 0,
+        uncoveredLanguages: uncovered,
+        reason: `clean on the files it covers; the ${uncovered.join(', ')} file(s) present are not covered yet`,
+      } as RuleCoverage;
+    }
     return { ruleId: rule.id, analyzer: group, state: 'clean', count: 0 } as RuleCoverage;
   });
+}
+
+/**
+ * The present languages a rule declares `unsupported`: files it was not able to
+ * examine, as distinct from a language whose concept does not apply.
+ *
+ * @param languages - The rule's per-language coverage.
+ * @param presentFormats - Formats present in the run.
+ * @returns The unsupported languages with a present file, in declaration order.
+ */
+export function unsupportedPresent(languages: LanguageCoverageShape, presentFormats: ReadonlySet<Format>): SourceLanguage[] {
+  return (Object.keys(LANGUAGE_FORMATS) as SourceLanguage[]).filter((lang) =>
+    'unsupported' in languages[lang]
+    && (LANGUAGE_FORMATS[lang] as readonly Format[]).some((f) => presentFormats.has(f)));
+}
+
+/**
+ * The languages some enabled rule declares `unsupported`: a file in one of
+ * them was examined by only part of the rule set.
+ *
+ * @param rules - The rules in scope.
+ * @param enabledRules - The enabled subset; undefined means every rule.
+ * @returns The languages, possibly empty.
+ */
+export function languagesPartlyCovered(
+  rules: readonly { readonly id: string; readonly needs: { readonly languages?: LanguageCoverageShape } }[],
+  enabledRules?: ReadonlySet<string>,
+): Set<SourceLanguage> {
+  const out = new Set<SourceLanguage>();
+  for (const rule of rules) {
+    if (enabledRules && !enabledRules.has(rule.id)) continue;
+    const languages = rule.needs.languages;
+    if (!languages) continue;
+    for (const lang of Object.keys(LANGUAGE_FORMATS) as SourceLanguage[]) {
+      if ('unsupported' in languages[lang]) out.add(lang);
+    }
+  }
+  return out;
+}
+
+/**
+ * Analyzers that examined nothing: every rule in the group is `unsupported` or
+ * `notApplicable`, and at least one is `unsupported`. Such a group did not run
+ * on the files present; reporting it as having run would read as clean.
+ *
+ * @param coverage - The run's per-rule coverage.
+ * @returns Analyzer name → the notRun reason naming the uncovered languages.
+ */
+export function analyzersNotRunForLanguage(coverage: readonly RuleCoverage[]): Map<string, string> {
+  const byGroup = new Map<string, RuleCoverage[]>();
+  for (const c of coverage) byGroup.set(c.analyzer, [...(byGroup.get(c.analyzer) ?? []), c]);
+  const out = new Map<string, string>();
+  for (const [group, rules] of byGroup) {
+    if (!rules.every((c) => c.state === 'unsupported' || c.state === 'notApplicable')) continue;
+    const unsupported = rules.filter((c) => c.state === 'unsupported');
+    if (unsupported.length === 0) continue;
+    const languages = new Set(unsupported.flatMap((c) => c.uncoveredLanguages ?? []));
+    out.set(group, `no rule in ${group} covers ${[...languages].join(', ')} yet; the ${[...languages].join(', ')} file(s) present were not examined`);
+  }
+  return out;
 }
 
 /**
