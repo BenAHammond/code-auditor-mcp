@@ -14,25 +14,11 @@
 import type { ASTNode } from '../types.js';
 import { walkAST, getNodeText } from '../adapterBridge.js';
 import { baseTypeName } from '../typeName.js';
-import { goMapWriteSummary, type GoMapWrite, type GoGoroutineRun } from './goMapWrites.js';
+import { goMapWriteSummary } from './goMapWrites.js';
+import type { ReceiverAccess } from '../../facts/concurrency.js';
 
 /** The receiver-use summary of one Go method (empty for a plain function). */
-export interface GoReceiverAccess {
-  /** The receiver's name and base type, or null for a function or an unnamed receiver. */
-  receiver: { name: string; type: string } | null;
-  /** Fields of the receiver read or written (`s.m`), excluding method calls. */
-  fields: string[];
-  /** Receiver fields locked with `Lock`/`RLock` (`s.mu.Lock()` → `mu`). */
-  locks: string[];
-  /** Receiver fields unlocked with `Unlock`/`RUnlock`, deferred or not. */
-  unlocks: string[];
-  /** Methods called on the receiver (`s.helper()` → `helper`). */
-  selfCalls: string[];
-  /** Writes to receiver map fields outside any goroutine, with the lock state at each (see goMapWrites.ts). */
-  mapWrites: GoMapWrite[];
-  /** What each `go` statement in the body runs. */
-  goroutines: GoGoroutineRun[];
-}
+export type GoReceiverAccess = ReceiverAccess;
 
 const LOCK_METHODS = new Set(['Lock', 'RLock']);
 const UNLOCK_METHODS = new Set(['Unlock', 'RUnlock']);

@@ -40,8 +40,8 @@ import type { Severity } from '../../types.js';
 import { RULE_REGISTRY } from '../../analyzers/ruleRegistry.js';
 import * as path from 'path';
 import { goPackageSurfaceByDir } from '../goPackageBindings.js';
-import { unguardedAccesses } from '../goGuardedBy.js';
-import { goroutineMapWrites } from '../goGoroutineMapWrites.js';
+import { unguardedAccesses } from '../../core/guardedFields.js';
+import { goroutineMapWrites } from '../../core/concurrentMapWrites.js';
 
 const META = RULE_REGISTRY;
 
@@ -280,7 +280,7 @@ const concurrency: RuleDefinition<ConcurrencyNeeds> = {
       }
     }
     // A field most of its type's methods touch only under a receiver mutex,
-    // touched here without it (see goGuardedBy.ts).
+    // touched here without it (see src/core/guardedFields.ts).
     for (const u of unguardedAccesses(ctx.facts['concurrency-primitives'])) {
       out.push(finding(
         'concurrency', 'severe',
@@ -289,7 +289,7 @@ const concurrency: RuleDefinition<ConcurrencyNeeds> = {
       ));
     }
     // A map field a goroutine writes with no lock held while other code of the
-    // type writes it too (see goGoroutineMapWrites.ts).
+    // type writes it too (see src/core/concurrentMapWrites.ts).
     for (const w of goroutineMapWrites(ctx.facts['concurrency-primitives'])) {
       out.push(finding(
         'concurrency', 'severe',

@@ -41,7 +41,6 @@ import type { FileSymbols } from '../facts/symbols.js';
 export type { DeclarationDocFact, ExportedValueFact, FileHeaderFact } from '../facts/documentation.js';
 import type { GoReceiver } from '../languages/go/goReceiver.js';
 import type { DeferredRelease } from '../languages/go/goDeferredReleases.js';
-import type { GoReceiverAccess } from '../languages/go/goReceiverAccess.js';
 import type { CallDischarge } from './callDischarges.js';
 import type { LoopPass } from '../analyzers/loopRepetition.js';
 import type { AST, LanguageAdapter } from '../languages/types.js';
@@ -1904,32 +1903,6 @@ export type ErrorBindingsFact = {
   discards: { callee: string; results: number; line: number; neverFails: boolean; local: boolean; knownErrorResults: number | null }[];
 };
 
-/**
- * One Go function's goroutine-synchronization signal, as the
- * `concurrency-primitives` producer projects it (§9). The serializable
- * projection of the Go binary's `analyzeConcurrency` — whether the body has a
- * `go` statement and whether it carries any synchronization signal (a
- * sync.Add/Done/Wait/Lock/Unlock/RLock/RUnlock selector call, or a channel
- * send/receive), plus the goroutine literals' unordered writes to captured
- * variables, which are the `concurrency` rule's verdict. `line` is the `func` keyword's 1-based line; test functions are
- * excluded.
- */
-export type ConcurrencyPrimitivesFact = {
-  file: string;
-  name: string;
-  line: number;
-  /** A `go` statement anywhere in the body. */
-  hasGo: boolean;
-  /** Any sync primitive or channel send/receive in the body. */
-  hasSync: boolean;
-  /** Writes a goroutine literal makes to a captured variable with nothing
-   *  ordering them (see `goGoroutineRaces.ts`); the `concurrency` verdict. */
-  races: { name: string; line: number }[];
-  /** How a method uses its receiver (fields touched, receiver mutexes locked
-   *  and unlocked, receiver methods called); the empty summary for a function.
-   *  The guarded-by check reads it across a type's methods. */
-  access: GoReceiverAccess;
-};
 
 /**
  * One Go function's channel-operation counts, as the `channel-operations`
@@ -2559,6 +2532,8 @@ export interface ParsedFile {
  * (`ddl-declarations`) reads `.source`/`.file` alone and never narrows.
  */
 export type { TypeDeclarationsFact, FunctionSignalFact, SwitchFact } from '../facts/shapes.js';
+export type { ConcurrencyPrimitivesFact } from '../facts/concurrency.js';
+import type { ConcurrencyPrimitivesFact } from '../facts/concurrency.js';
 import type { TypeDeclarationsFact, FunctionSignalFact, SwitchFact } from '../facts/shapes.js';
 
 export type AstFile = ParsedFile & { readonly ast: AST; readonly adapter: LanguageAdapter };

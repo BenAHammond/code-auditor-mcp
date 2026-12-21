@@ -23,19 +23,8 @@ import type { ASTNode } from '../types.js';
 import { getNodeText } from '../adapterBridge.js';
 
 /** One write to a receiver map field. */
-export interface GoMapWrite {
-  field: string;
-  line: number;
-  /** A receiver mutex was locked, and not yet released, at the write. */
-  locked: boolean;
-}
-
-/** What one `go` statement runs: the map writes in its literal and the receiver methods it calls. */
-export interface GoGoroutineRun {
-  line: number;
-  writes: GoMapWrite[];
-  calls: string[];
-}
+export type { MapWrite as GoMapWrite, ConcurrentRun as GoGoroutineRun } from '../../facts/concurrency.js';
+import type { MapWrite as GoMapWrite, ConcurrentRun as GoGoroutineRun } from '../../facts/concurrency.js';
 
 const LOCK_METHODS = new Set(['Lock', 'RLock']);
 const UNLOCK_METHODS = new Set(['Unlock', 'RUnlock']);

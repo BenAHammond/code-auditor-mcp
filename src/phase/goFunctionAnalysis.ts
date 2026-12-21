@@ -23,6 +23,7 @@
  * methods). The tree dies with the file; the rules read only this data.
  */
 
+import path from 'node:path';
 import type { ASTNode } from '../languages/types.js';
 import { buildGoImportMap } from '../languages/go/goResolution.js';
 import { goNolintCovers } from '../languages/go/goNolint.js';
@@ -350,7 +351,7 @@ export function extractConcurrencyPrimitives(file: AstFile): ConcurrencyPrimitiv
     });
     const races = hasGo ? goroutineRaces(node, block, file.source) : [];
     const access = goReceiverAccess(node, block, file.source);
-    out.push({ file: file.file, name, line: node.location.start.line, hasGo, hasSync, races, access });
+    out.push({ file: file.file, name, line: node.location.start.line, hasGo, hasSync, races, access, scope: path.dirname(file.file) });
   });
   return out;
 }

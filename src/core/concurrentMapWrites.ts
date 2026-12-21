@@ -11,8 +11,7 @@
  * (see src/languages/go/goMapWrites.ts).
  */
 
-import path from 'node:path';
-import type { ConcurrencyPrimitivesFact } from './types.js';
+import type { ConcurrencyPrimitivesFact } from '../facts/concurrency.js';
 
 type Method = ConcurrencyPrimitivesFact;
 
@@ -35,7 +34,7 @@ function methodsByType(facts: readonly Method[]): Map<string, Method[]> {
   for (const f of facts) {
     const r = f.access?.receiver;
     if (!r) continue;
-    const key = `${path.dirname(f.file)}\0${r.type}`;
+    const key = `${f.scope}\0${r.type}`;
     byType.set(key, [...(byType.get(key) ?? []), f]);
   }
   return byType;
@@ -67,8 +66,9 @@ export function goroutineMapWrites(facts: readonly Method[]): GoroutineMapWrite[
         const reached: Array<{ field: string; site: Site; via: string }> = [];
         for (const name of g.calls) {
           const callee = byName.get(name);
-          for (const w of callee?.access.mapWrites ?? []) {
-            if (!w.locked) reached.push({ field: w.field, site: { method: callee!, line: w.line }, via: name });
+          if (!callee) continue;
+          for (const w of callee.access.mapWrites ?? []) {
+            if (!w.locked) reached.push({ field: w.field, site: { method: callee, line: w.line }, via: name });
           }
         }
         const reported = new Set<string>();
@@ -77,7 +77,7 @@ export function goroutineMapWrites(facts: readonly Method[]): GoroutineMapWrite[
           const other = (writers.get(r.field) ?? []).find((s) => s.method !== r.site.method || s.line !== r.site.line);
           if (!other) continue;
           reported.add(r.field);
-          out.push({ method: m, goLine: g.line, receiver: m.access.receiver!.name, field: r.field, via: r.via, otherWriter: other.method.name });
+          out.push({ method: m, goLine: g.line, receiver: m.access.receiver?.name ?? '', field: r.field, via: r.via, otherWriter: other.method.name });
         }
       }
     }

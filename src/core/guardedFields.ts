@@ -12,8 +12,7 @@
  * its own body.
  */
 
-import path from 'node:path';
-import type { ConcurrencyPrimitivesFact } from './types.js';
+import type { ConcurrencyPrimitivesFact } from '../facts/concurrency.js';
 
 /** A guarded field touched without its guard. */
 export interface UnguardedAccess {
@@ -39,7 +38,7 @@ function methodsByType(facts: readonly Method[]): Map<string, Method[]> {
   for (const f of facts) {
     const r = f.access?.receiver;
     if (!r) continue;
-    const key = `${path.dirname(f.file)}\0${r.type}`;
+    const key = `${f.scope}\0${r.type}`;
     const list = byType.get(key) ?? [];
     list.push(f);
     byType.set(key, list);
@@ -84,16 +83,16 @@ export function unguardedAccesses(facts: readonly Method[]): UnguardedAccess[] {
     const fields = new Set(methods.flatMap((m) => m.access.fields).filter((f) => !lockFields.has(f)));
     for (const field of fields) {
       const touching = methods.filter((m) => m.access.fields.includes(field));
-      let guard: { lock: string; held: number } | null = null;
+      let guard: { lock: string; held: number; set: Set<Method> } | null = null;
       for (const [lock, set] of holders) {
         const held = touching.filter((m) => set.has(m)).length;
-        if (held >= GUARD_MIN_HOLDERS && held / touching.length >= GUARD_SHARE && held > (guard?.held ?? 0)) guard = { lock, held };
+        if (held >= GUARD_MIN_HOLDERS && held / touching.length >= GUARD_SHARE && held > (guard?.held ?? 0)) guard = { lock, held, set };
       }
       if (!guard) continue;
-      const set = holders.get(guard.lock)!;
       for (const m of touching) {
-        if (set.has(m)) continue;
-        out.push({ method: m, receiver: m.access.receiver!.name, field, lock: guard.lock, held: guard.held, total: touching.length });
+        if (guard.set.has(m)) continue;
+        // Grouping keeps only methods with a receiver, so the name is present.
+        out.push({ method: m, receiver: m.access.receiver?.name ?? '', field, lock: guard.lock, held: guard.held, total: touching.length });
       }
     }
   }
