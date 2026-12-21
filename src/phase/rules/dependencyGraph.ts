@@ -45,7 +45,7 @@ import {
   referencedName,
   type DependencyIssue,
   type DependencySuggestion,
-} from '../../analyzers/cross-language/DependencyGraphBuilder.js';
+} from '../../core/dependencyGraphBuilder.js';
 import type { CrossLanguageEntity, CrossReference } from '../../types/crossLanguage.js';
 import path from 'node:path';
 

@@ -11,7 +11,7 @@ import {
   DependencyMetrics,
   CrossLanguageEntity,
   CrossReference
-} from '../../types/crossLanguage.js';
+} from '../facts/crossLanguage.js';
 
 export interface GraphBuilderOptions {
   includeInternalDependencies?: boolean;
@@ -88,10 +88,9 @@ class DependencyGraphBuilderCore {
     const adjList = new Map<string, string[]>();
 
     for (const edge of edges) {
-      if (!adjList.has(edge.from)) {
-        adjList.set(edge.from, []);
-      }
-      adjList.get(edge.from)!.push(edge.to);
+      const targets = adjList.get(edge.from) ?? [];
+      targets.push(edge.to);
+      adjList.set(edge.from, targets);
     }
 
     return adjList;
@@ -104,10 +103,9 @@ class DependencyGraphBuilderCore {
     const adjList = new Map<string, string[]>();
 
     for (const ref of references) {
-      if (!adjList.has(ref.sourceId)) {
-        adjList.set(ref.sourceId, []);
-      }
-      adjList.get(ref.sourceId)!.push(ref.targetId);
+      const targets = adjList.get(ref.sourceId) ?? [];
+      targets.push(ref.targetId);
+      adjList.set(ref.sourceId, targets);
     }
 
     return adjList;
@@ -170,27 +168,28 @@ class DependencyGraphBuilderCore {
     let sccCount = 0;
 
     const strongConnect = (v: string): void => {
-      index.set(v, nextIndex);
-      lowLink.set(v, nextIndex);
-      nextIndex++;
+      const vIndex = nextIndex++;
+      index.set(v, vIndex);
+      let vLow = vIndex;
       stack.push(v);
       onStack.add(v);
 
       for (const w of adjList.get(v) ?? []) {
         if (!index.has(w)) {
           strongConnect(w);
-          lowLink.set(v, Math.min(lowLink.get(v)!, lowLink.get(w)!));
+          vLow = Math.min(vLow, lowLink.get(w) ?? vLow);
         } else if (onStack.has(w)) {
-          lowLink.set(v, Math.min(lowLink.get(v)!, index.get(w)!));
+          vLow = Math.min(vLow, index.get(w) ?? vLow);
         }
       }
+      lowLink.set(v, vLow);
 
-      if (lowLink.get(v) === index.get(v)) {
-        let w: string;
-        do {
-          w = stack.pop()!;
+      if (vLow === vIndex) {
+        // Pop v's component: everything above v on the stack, then v.
+        for (let w = stack.pop(); w !== undefined; w = stack.pop()) {
           onStack.delete(w);
-        } while (w !== v);
+          if (w === v) break;
+        }
         sccCount++;
       }
     };
@@ -271,8 +270,8 @@ class DependencyGraphBuilderCore {
         if (counts.aToB === 0 || counts.bToA === 0) continue; // one-directional dependency, not coupling
         const cross = counts.aToB + counts.bToA;
         if (cross < 3) continue; // a lone edge is a dependency, not tight coupling
-        const aIds = clusters.get(a)!;
-        const bIds = clusters.get(b)!;
+        const aIds = clusters.get(a) ?? [];
+        const bIds = clusters.get(b) ?? [];
         if (aIds.length + bIds.length < 3) continue; // coupling over a tiny pair is meaningless
         const within = (withinByCluster.get(a) ?? 0) + (withinByCluster.get(b) ?? 0);
         const coupling = cross / (cross + within);
@@ -407,10 +406,9 @@ class DependencyGraphBuilderTraversal extends DependencyGraphBuilderCore {
     let filtered = entities;
 
     // Filter by language
-    if (this.options.excludeLanguages?.length) {
-      filtered = filtered.filter(entity =>
-        !this.options.excludeLanguages!.includes(entity.language)
-      );
+    const excluded = this.options.excludeLanguages ?? [];
+    if (excluded.length) {
+      filtered = filtered.filter(entity => !excluded.includes(entity.language));
     }
 
     // No test-file filter here, by design: which files enter the graph is the
@@ -870,7 +868,7 @@ export function referencedName(ref: string): string {
  * @param entity - A cross-language entity (its metadata carries the file's bindings).
  * @returns The namespace binding names, empty when the producer recorded none.
  */
-export function namespaceBindings(entity: { metadata?: Record<string, any> }): ReadonlySet<string> {
+export function namespaceBindings(entity: { metadata?: Record<string, unknown> }): ReadonlySet<string> {
   return new Set((entity.metadata?.namespaceImports as string[] | undefined) ?? []);
 }
 

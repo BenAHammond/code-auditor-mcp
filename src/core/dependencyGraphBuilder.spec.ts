@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import { DependencyGraphBuilder } from './DependencyGraphBuilder.js';
-import type { CrossLanguageEntity, CrossReference } from '../../types/crossLanguage.js';
+import { DependencyGraphBuilder } from './dependencyGraphBuilder.js';
+import type { CrossLanguageEntity, CrossReference } from '../facts/crossLanguage.js';
 
 function entity(id: string, name: string, opts: Partial<CrossLanguageEntity> = {}): CrossLanguageEntity {
   return {

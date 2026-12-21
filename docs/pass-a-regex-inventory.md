@@ -252,7 +252,7 @@ The `UniversalStylesAnalyzer` regexes (CSS values, rgb parsing, dimensions) at `
    ```
    Non-regex path segment comparison for API contract checking.
 
-5. **`src/analyzers/cross-language/DependencyGraphBuilder.ts:408-409`** — Path-based module resolution:
+5. **`src/core/dependencyGraphBuilder.ts` (was `src/analyzers/cross-language/DependencyGraphBuilder.ts:408-409`)** — Path-based module resolution:
    ```
    parts.includes('src')
    const srcIndex = parts.indexOf('src')
