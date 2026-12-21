@@ -78,7 +78,7 @@ Project-level settings live in `.codeauditor.json` (invariant rules, analyzer se
 
 `excludePaths` in `.codeauditor.json` decides which files are audited; it is the only place the tool decides a file is a test. Setting it **replaces** the default list ([`src/config/defaults.ts`](src/config/defaults.ts)), which excludes dependencies and build output (`**/node_modules/**`, `**/.next/**`, `**/_next/**`, `**/dist/**`, `build/**`, `**/coverage/**`) and test code:
 
-- each test runner's own discovery pattern: `**/*.test.{ts,tsx,js,jsx,mts,cts,mjs,cjs}`, `**/*.spec.{…same}`, `**/__tests__/**`, `**/*.test-d.{ts,tsx}`, `**/*_test.go`, `**/*_spec.lua`;
+- each test runner's own discovery pattern: `**/*.test.{ts,tsx,js,jsx,mts,cts,mjs,cjs}`, `**/*.spec.{…same}`, `**/__tests__/**`, `**/*.test-d.{ts,tsx}`, `**/*_test.go`, `**/*_spec.lua`, `**/*.cy.{ts,tsx,js,jsx}` (Cypress);
 - the conventional test directories `**/test/**`, `**/tests/**`, `**/spec/**`.
 
 To audit your tests, set `excludePaths` to a list without those entries. `code-audit print-config <file>` shows the effective list. Files with a generated-code header (`// Code generated … DO NOT EDIT.`) are excluded too; set `excludeGenerated: false` to audit them.

@@ -32,6 +32,8 @@ export function isEntryPointFile(fp: string): boolean {
   const joined = '/' + segments.join('/') + '/';
   if (joined.includes('/app/api/') || joined.includes('/pages/api/')) return true;
   if (joined.includes('/scripts/') || joined.includes('/bin/') || joined.includes('/cmd/')) return true;
+  // Cypress loads its default supportFile before every spec: e2e and component.
+  if (/\/cypress\/support\/(?:e2e|component)\.[cm]?[jt]sx?\/$/.test(joined)) return true;
   return false;
 }
 

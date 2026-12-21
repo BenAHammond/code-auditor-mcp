@@ -65,8 +65,11 @@ export function getDefaultConfig(): AuditConfig {
       '**/*.test-d.{ts,tsx}',
       //   `go test` compiles only `*_test.go`,
       '**/*_test.go',
-      //   busted (Lua) runs `*_spec.lua`.
+      //   busted (Lua) runs `*_spec.lua`,
       '**/*_spec.lua',
+      //   Cypress runs `*.cy.{js,jsx,ts,tsx}` (e2e under `cypress/e2e/`, component
+      //   specs beside their components).
+      '**/*.cy.{ts,tsx,js,jsx}',
       // Test directories. No runner makes `test/`, `tests/` or `spec/` test-only,
       // but they are the near-universal convention for test code and fixtures
       // (mocha `test/`, pytest/cargo `tests/`, RSpec/busted `spec/`), and auditing

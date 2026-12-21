@@ -137,6 +137,9 @@ const EXPECTED = {
   'import-style@pkg/probe_test.go': 'pruned',
   'liskov-substitution@pkg/probe.go': 'kept',
   'solid/method-complexity@spec/wire_spec.lua': 'pruned',
+  // Cypress's default specPattern: e2e under cypress/e2e/, component specs anywhere.
+  'command-injection-risk@cypress/e2e/login.cy.ts': 'pruned',
+  'command-injection-risk@src/Button.cy.tsx': 'pruned',
 } as const;
 
 describe('test files — configuration alone decides (CLI end to end)', () => {
@@ -160,6 +163,10 @@ describe('test files — configuration alone decides (CLI end to end)', () => {
     write(dir, 'pkg/probe_test.go', GO_DOT_IMPORT);
     write(dir, 'pkg/probe.go', GO_TEST_NAMED_METHOD);
     write(dir, 'spec/wire_spec.lua', WIRE_LUA);
+    write(dir, 'cypress/e2e/login.cy.ts', `import { createStore } from '../support/component';\n${COMMAND_INJECTION}`);
+    // Cypress's default supportFile: loaded by Cypress, imported only by specs.
+    write(dir, 'cypress/support/component.ts', 'export function createStore(): number {\n  return 1;\n}\n');
+    write(dir, 'src/Button.cy.tsx', COMMAND_INJECTION);
     // A committed Next.js static export: build output, pruned by the `_next/` default.
     write(dir, 'static/admin/_next/static/chunks/app-3f9a.js', 'self.__x=function(a){return a};\n');
     // Minified, but outside every default exclude: analyzed, and named as likely build output.
@@ -193,6 +200,8 @@ describe('test files — configuration alone decides (CLI end to end)', () => {
       if (kind === 'kept') expect(got, key).toContain(key);
       else expect(got, key).not.toContain(key);
     }
+    // The specs that import it are excluded; Cypress loads it, so it is an entry point.
+    expect(got).not.toContain('unreferenced-module@cypress/support/component.ts');
     const pruned = (report.metadata.fileAccounting.reasons['directory pruned']?.files ?? [])
       .map((f: any) => path.relative(dir, f.filePath));
     for (const [key, kind] of Object.entries(EXPECTED)) {
