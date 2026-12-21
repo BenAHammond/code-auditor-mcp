@@ -555,30 +555,4 @@ describe('Spec-17 R7 — critical only from the ledger-approved set', () => {
     ).toHaveLength(0);
   });
 
-  it('cross-language analyzer source files contain zero hardcoded critical severity', async () => {
-    // Cross-language analyzers aren't wired into the production pipeline but
-    // must still avoid critical — their five cross-domain rules are severe/high.
-    const { readFileSync } = await import('fs');
-    const { resolve, dirname } = await import('path');
-    const crossLangDir = resolve(dirname(FIXTURES), '..', '..', 'cross-language');
-    const { readdirSync: readDir } = await import('fs');
-    const files = readDir(crossLangDir).filter((f: string) => f.endsWith('.ts'));
-
-    for (const file of files) {
-      const content = readFileSync(resolve(crossLangDir, file), 'utf8');
-      // Match lines that assign severity: 'critical' (hardcoded literal)
-      // but exclude type annotations and switch cases
-      const lines = content.split('\n');
-      for (let i = 0; i < lines.length; i++) {
-        const line = lines[i];
-        // Skip comments, type defs, and switch cases
-        if (line.includes('//') || line.includes('severity:') && line.includes('|')) continue;
-        if (line.includes("case 'critical'")) continue;
-        expect(
-          line,
-          `${file}:${i + 1} has hardcoded 'critical' — use severe or high (see severity ledger)`
-        ).not.toMatch(/severity:\s*'critical'/);
-      }
-    }
-  });
 });

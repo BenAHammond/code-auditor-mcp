@@ -15,9 +15,8 @@ import type { Resolution } from '../types.js';
  * discovered during ground-truth enumeration. SchemaValidator's copy was
  * renamed to `schema-field-mismatch`.
  *
- * NOTE: `contractType` is NOT in the buildFingerprintInput rule-ID chain.
- * APIContractAnalyzer violations currently resolve rule='' in fingerprints.
- * They are listed here for collision detection nonetheless.
+ * NOTE: the api-contract analyzer and its rules were removed (rules in 4.1.0,
+ * the unwired extraction module after it); its name stays allowlisted only.
  *
  * NOTE: invariants analyzer rule IDs are user-defined and variable —
  * `config-error` and `engine-error` are diagnostics (not violations), see

@@ -150,7 +150,7 @@ symbol ?? functionName ?? className ?? componentName ?? methodName
 
 ### Pending
 
-9. **Remove dead code**: `APIContractAnalyzer` (unused, has duplicate rule IDs with SchemaValidator).
+9. ~~**Remove dead code**: `APIContractAnalyzer`~~ — done: the unwired module is deleted; its rules went in 4.1.0.
 10. **Wire ledger**: `src/ledger.ts` needs CLI/MCP integration. Deferred until Spec-11 implementation.
 
 ---

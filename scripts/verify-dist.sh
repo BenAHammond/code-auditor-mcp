@@ -267,6 +267,18 @@ else
   fail "Some WASM grammars are missing from the distributed package"
 fi
 
+# --- Guard 8b: the $schema URL generated configs carry resolves ---------------
+# `code-audit init`/`generate-config` write
+# `$schema: https://unpkg.com/code-auditor-mcp/dist/invariant-rules.schema.json`;
+# that path must be in the package and identical to the validator's schema.
+echo ""
+echo "Checking the config \$schema target is shipped..."
+if node -e 'const d="node_modules/code-auditor-mcp/dist/";const r=(p)=>JSON.stringify(JSON.parse(require("fs").readFileSync(d+p,"utf8")));process.exit(r("invariant-rules.schema.json")===r("invariants/invariant-rules.schema.json")?0:1)' 2>/dev/null; then
+  pass "dist/invariant-rules.schema.json present and identical to the validator's schema"
+else
+  fail "dist/invariant-rules.schema.json (the generated configs' \$schema target) is missing or differs from dist/invariants/"
+fi
+
 # --- Guard 9: npm-12 blocked install scripts → node:sqlite carries the load --
 # npm 11.2+ and 12 block dependency install scripts by default (allowScripts), so
 # a stranger on npm 12 installs the tarball and better-sqlite3's prebuild is

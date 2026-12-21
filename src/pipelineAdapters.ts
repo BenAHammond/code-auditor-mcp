@@ -1030,9 +1030,8 @@ export function createStylesReducer(): Stage3Reducer {
 
 // ── Cross-language entity extraction + Stage-4 reducers ──────────────────────
 //
-// The three cross-language analyzers (SchemaValidator, APIContractAnalyzer,
-// DependencyGraphBuilder) are corpus-wide: they compare schemas/endpoints/cycles
-// across files and languages. They run as Stage-4 derived reducers over a single
+// The cross-language analyzers (the schema validator, the dependency graph)
+// are corpus-wide: they compare schemas and cycles across files and languages. They run as Stage-4 derived reducers over a single
 // shared entity-extraction visitor, so each analyzer's rule IDs map to its own
 // result row (coverage resolves by each rule's analyzer — one reducer per
 // analyzer, not one reducer fanning out to three names).
