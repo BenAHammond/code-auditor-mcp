@@ -59,13 +59,15 @@ independently (tree-sitter has native Rust bindings).
 |---|---|---|---|---|
 | API contracts | `wire-schemas` | `typescript/wireSchemas.ts`, `go/wireSchemas.ts` | `core/wireContract.ts` | `phase/rules/schemaValidator.ts` |
 | File/package documentation | `file-header` | `typescript/fileHeader.ts`, `go/fileHeader.ts` (shared `leadingComment.ts`) | `core/fileDocumentation.ts` | `phase/rules/fileDocumentation.ts` |
-| Dependency graph | `cross-language-entities` (+ `cluster`, `runtimeEntry`, `isModule`), `module-links` | `typescript/entities.ts`, `go/entities.ts` (shared `entityExtraction.ts`), `typescript/modulePackage.ts`, `go/modulePackage.ts`; Lua module links resolved by the `module-links` corpus producer (`lua/luaModules.ts`) | `analyzers/cross-language/DependencyGraphBuilder.ts` (no language names; to move under `core/`) | `phase/rules/dependencyGraph.ts` |
+| Dependency graph | `cross-language-entities` (+ `cluster`, `runtimeEntry`, `isModule`), `module-links` | `typescript/entities.ts`, `go/entities.ts` (shared `entityExtraction.ts`), `typescript/modulePackage.ts`, `go/modulePackage.ts`; Lua module links resolved by the `module-links` corpus producer (`lua/luaModules.ts`) | `core/dependencyGraphBuilder.ts` (no language names) | `phase/rules/dependencyGraph.ts` |
 | Function metrics | `file-symbols` (TypeScript, Go, Lua; `lua-functions` retired) | `lua/fileSymbols.ts`; TS/Go `readers/fileSymbols.ts` (through the adapter) | `core/functionMetrics.ts` (function-likes, oversize, methods declared apart, error-chain walk; built-in error types from the idioms) | `phase/rules/solid.ts` |
 | Symbol documentation | `file-symbols`, `declaration-docs`, `exported-values` | `go/declarationDocs.ts`, `readers/fileSymbols.ts`, `readers/exportedValues.ts` (with the shared `lineCommentAbove.ts`); per-language instruction wording and interface-documented methods are idioms | `core/documentation.ts` | `phase/rules/documentation.ts` |
 
-Every other family still mixes reading and judging; each moves one at a time,
-and each move must leave the six reference corpora and the evaluation repo
-with identical findings (any change adjudicated by reading the source).
+The table lists the families that were rebuilt around a new shared fact. Every
+other family was moved as it stood (its reader into the language layer, its
+judgment into `core/` or the rule), as listed under "Moves (complete)" below.
+Each move left the six reference corpora and the evaluation repo with
+identical findings, any change adjudicated by reading the source.
 
 ### Moves (complete)
 
