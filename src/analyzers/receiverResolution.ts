@@ -45,7 +45,6 @@ import { parseFile, getNodeText } from '../languages/adapterBridge.js';
 import path from 'node:path';
 import { governingTsconfigPaths } from '../graph/importClassification.js';
 import { existsSync, readFileSync, statSync } from 'node:fs';
-export { collectExports } from '../languages/readers/exportCollection.js';
 
 /** Per-file DB-provenanced identifiers, keyed by absolute file path. */
 export type FileProvenance = Map<string, Map<string, ProvenanceEvidence>>;

@@ -22,20 +22,9 @@
 
 import { declareNeeds } from '../languageCoverage.js';
 import { idiomFor } from '../idioms.js';
-import type {
-  RuleDefinition,
-  Finding,
-  FileSymbols,
-  FileFunctionSymbol,
-  FileClassSymbol,
-  FileInterfaceSymbol,
-  FileMethodSymbol,
-  ThresholdValues,
-  FunctionSignalFact,
-  SwitchFact,
-  AnalysisContext,
-  ResolutionClass,
-} from '../types.js';
+import type { RuleDefinition, Finding, ThresholdValues, AnalysisContext, ResolutionClass } from '../types.js';
+import type { FileSymbols, FileFunctionSymbol, FileClassSymbol, FileInterfaceSymbol, FileMethodSymbol } from '../../facts/symbols.js';
+import type { FunctionSignalFact, SwitchFact } from '../../facts/shapes.js';
 import type { Severity, Resolution } from '../../types.js';
 import { RULE_REGISTRY } from '../../analyzers/ruleRegistry.js';
 

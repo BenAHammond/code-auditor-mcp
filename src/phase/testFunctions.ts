@@ -19,7 +19,8 @@ import { readFile } from 'node:fs/promises';
 import { compileGlobList } from '../utils/fileDiscovery.js';
 import { extractFunctionIndex, extractTestFileRoot } from '../languages/readers/functionIndex.js';
 import { parseOne } from './runner.js';
-import type { AstFile, TestFunctionsFact, FunctionIndexFact } from './types.js';
+import type { AstFile, TestFunctionsFact } from './types.js';
+import type { FunctionIndexFact } from '../facts/functionIndex.js';
 
 /** Source extensions whose functions the function index reads. */
 const INDEXED = /\.(?:[cm]?[jt]sx?|go)$/;

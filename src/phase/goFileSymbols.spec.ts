@@ -10,7 +10,8 @@ import { initializeLanguages, initParsers } from '../languages/index.js';
 import { parseOne } from './runner.js';
 import { fileProducerFor } from './producers.js';
 import { oracleShortfall } from './oracles.js';
-import type { FileClassSymbol, FileFunctionSymbol, FileInterfaceSymbol, FileSymbols, ParsedFile } from './types.js';
+import type { ParsedFile } from './types.js';
+import type { FileClassSymbol, FileFunctionSymbol, FileInterfaceSymbol, FileSymbols } from '../facts/symbols.js';
 
 const STORE = `package store
 

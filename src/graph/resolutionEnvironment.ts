@@ -21,7 +21,8 @@
  * file discovery, not resolution, and this module does not own them.
  */
 
-import { normalizeDialect, type Dialect } from '../mcp-tools/discoveryQueries.js';
+import { normalizeDialect } from '../mcp-tools/discoveryQueries.js';
+import type { Dialect } from '../facts/sql.js';
 import { detectDialect } from '../languages/sql/dialectDetection.js';
 import {
   readTsconfigAliases,

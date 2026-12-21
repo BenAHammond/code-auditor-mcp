@@ -49,12 +49,9 @@ import { fileURLToPath } from 'node:url';
 import { initializeLanguages, initParsers } from '../languages/index.js';
 import { LanguageRegistry } from '../languages/LanguageRegistry.js';
 import { parseFile, findNodes, getNodeText } from '../languages/adapterBridge.js';
-import {
-  resolveVendorSurfaces,
-  deriveVendorSets,
-  EMPTY_VENDOR_SURFACES,
-} from '../analyzers/vendorSurfaces.js';
-import { isQueryBuilderShape } from '../analyzers/universal/UniversalDataAccessAnalyzer.js';
+import { resolveVendorSurfaces } from '../analyzers/vendorSurfaces.js';
+import { deriveVendorSets, EMPTY_VENDOR_SURFACES } from '../languages/dataAccess/vendorSets.js';
+import { isQueryBuilderShape } from '../languages/readers/dataAccessCandidates.js';
 import { runDataAccessSlice } from '../phase/runner.js';
 
 /** The `app/` directory — the source of the committed Prisma fixture and the

@@ -5,7 +5,9 @@
  * it holds is missing (a cache) does not count: the loop does not pay per item.
  */
 
-import type { CallResolver, FunctionIndexFact, LoopCallFact, LoopQueryFact, ResolvedQuery } from './types.js';
+import type { CallResolver, LoopQueryFact, ResolvedQuery } from './types.js';
+import type { FunctionIndexFact } from '../facts/functionIndex.js';
+import type { LoopCallFact } from '../facts/imports.js';
 
 /** The next step from a function toward the nearest query it reaches. */
 interface Step {

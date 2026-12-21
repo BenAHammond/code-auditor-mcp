@@ -12,7 +12,7 @@
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import type { SqliteDatabase, SqliteStatement } from '../sqlite/types.js';
-import { extractDeclarations } from './styleExtractor.js';
+import { extractDeclarations } from '../languages/css/styleDeclarations.js';
 import { harvestMarkupStyleClasses } from '../languages/css/markupStyleHarvest.js';
 import type { DefinedClassRef } from '../languages/css/definedClasses.js';
 import { loadTailwindConfig, tokensToStyleTokens, type TailwindConfigResult } from './tailwindConfigLoader.js';
@@ -27,7 +27,6 @@ import type {
   StyleClassUsage,
 } from '../facts/styles.js';
 import { extractClassUsage } from '../languages/css/classUsage.js';
-export { extractClassUsage } from '../languages/css/classUsage.js';
 
 // TS/JS source extensions are handled by the styles-source stage-2 visitor
 // (Spec 26 Phase 2 follow-up): stage 1 parses every TS/JS file for the other

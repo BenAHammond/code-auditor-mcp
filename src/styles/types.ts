@@ -7,11 +7,8 @@
  * Part of Spec 10 — Style Intelligence.
  */
 
-export type { NormalizedDeclaration, StyleToken, StyleClassUsage, NormalizedValue, StyleMechanism, NormalizedColor, NormalizedLength, NormalizedLiteral } from '../facts/styles.js';
-import type { NormalizedDeclaration, StyleToken, StyleClassUsage, NormalizedValue, StyleMechanism, NormalizedColor, NormalizedLength, NormalizedLiteral } from '../facts/styles.js';
+import type { NormalizedDeclaration, StyleToken, StyleClassUsage, NormalizedValue, StyleMechanism, NormalizedColor, NormalizedLength, NormalizedLiteral, UnreadStyleSource } from '../facts/styles.js';
 
-export type { UnreadStyleSource } from '../facts/styles.js';
-import type { UnreadStyleSource } from '../facts/styles.js';
 
 
 // ---------------------------------------------------------------------------

@@ -7,7 +7,8 @@ import {
 } from '../goCoverParser.js';
 import { detectFormat, matchFunctionsToCoverage } from '../coverageService.js';
 import { uncoveredRiskRule } from '../../phase/rules/crossDomain.js';
-import type { CoverageFact, Finding, FunctionIndexFact } from '../../phase/types.js';
+import type { CoverageFact, Finding } from '../../phase/types.js';
+import type { FunctionIndexFact } from '../../facts/functionIndex.js';
 
 const PROFILE = `mode: count
 example.com/app/pkg/orders.go:10.40,14.2 3 5

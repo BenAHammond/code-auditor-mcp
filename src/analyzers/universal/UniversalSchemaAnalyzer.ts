@@ -41,29 +41,11 @@ import {
   SQL_TAG_NAMES,
   DEFAULT_SCHEMA_CONFIG,
 } from './schema/config.js';
-import type {
-  SchemaAnalyzerConfig,
-  TableReference,
-  TableSourceEntry,
-  TableProvenance,
-  TableCatalogEntry,
-  RegistryExtractionContext,
-  MigrationOp,
-  ReExport,
-} from './schema/types.js';
-import {
-  findTableReferences,
-  checkMissingReferences,
-  checkUnresolvedQueries,
-  checkUnparseableSql,
-  checkNamingConventions,
-  checkQueryPatterns,
-  checkSQLInjection,
-  findClosestNodeAt,
-  findEnclosingFunctionIdentity,
-  type UnresolvedQuery,
-  type UnparseableSql,
-} from './schema/codeAnalysis.js';
+import type { TableProvenance, TableCatalogEntry, RegistryExtractionContext, MigrationOp, ReExport } from './schema/types.js';
+import type { SchemaAnalyzerConfig, TableReference, TableSourceEntry } from '../../facts/schema.js';
+import { findTableReferences, checkMissingReferences, checkUnresolvedQueries, checkUnparseableSql, checkNamingConventions, checkQueryPatterns, checkSQLInjection, findEnclosingFunctionIdentity, type UnparseableSql } from './schema/codeAnalysis.js';
+import { findClosestNodeAt } from '../../languages/readers/dynamicSqlCandidates.js';
+import type { UnresolvedQuery } from '../../languages/readers/tableReferences.js';
 import {
   discoverTablesFromMigrations,
   discoverTablesFromWrangler,

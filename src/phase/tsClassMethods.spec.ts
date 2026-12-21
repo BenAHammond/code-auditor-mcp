@@ -7,7 +7,7 @@ import { initializeLanguages, initParsers } from '../languages/index.js';
 import { parseOne } from './runner.js';
 import { fileProducerFor } from './producers.js';
 import { buildRunCallGraph } from './runCallGraph.js';
-import type { FunctionIndexFact } from './types.js';
+import type { FunctionIndexFact } from '../facts/functionIndex.js';
 
 async function indexOf(path: string, content: string): Promise<FunctionIndexFact[]> {
   const file = (await parseOne({ path, content }))!;

@@ -35,41 +35,20 @@ import { logMcp } from '../mcpDiagnostics.js';
 import { DEFAULT_TEST_GLOBS } from '../config/defaults.js';
 import { loadTailwindConfig, tokensToStyleTokens } from '../styles/tailwindConfigLoader.js';
 import { findFiles, UNREAD_STYLE_EXTENSIONS, getSourceExtensions, sourceExtensionOf } from '../utils/fileDiscovery.js';
-import type {
-  CandidateSite,
-  CorpusContext,
-  DataAccessCallCandidate,
-  ExternalTableDecl,
-  ExportSymbolFact,
-  FactKind,
-  FileFactKind,
-  FileImportsFact,
-  Finding,
-  Format,
-  ImportSpecifiersFact,
-  OracleShortfall,
-  ReachabilityFact,
-  ReceiverActivityFact,
-  GoPackageBindingFact,
-  ReceiverProvenanceFact,
-  RuleDefinition,
-  SchemaUsageCandidatesFact,
-  ThresholdValues,
-  StyleDeclarationsFile,
-  UnprovenModule,
-  UnreadStyleSourceFact,
-  UnresolvedImportFact,
-  UnresolvedQuerySite,
-  WithinFileProvenanceFact,
-  TestFunctionsFact,
-  SchemaDeclaration,
-} from './types.js';
+import type { CandidateSite, CorpusContext, ExternalTableDecl, FactKind, FileFactKind, Finding, OracleShortfall, ReachabilityFact, ReceiverProvenanceFact, RuleDefinition, ThresholdValues, UnprovenModule, UnresolvedImportFact, UnresolvedQuerySite, TestFunctionsFact, SchemaDeclaration } from './types.js';
+import type { DataAccessCallCandidate } from '../facts/dataAccess.js';
+import type { ExportSymbolFact, FileImportsFact, ImportSpecifiersFact } from '../facts/imports.js';
+import type { Format } from '../facts/format.js';
+import type { ReceiverActivityFact, WithinFileProvenanceFact } from '../facts/provenance.js';
+import type { GoPackageBindingFact } from '../facts/packageBindings.js';
+import type { SchemaUsageCandidatesFact } from '../facts/schema.js';
+import type { StyleDeclarationsFile, UnreadStyleSourceFact } from '../facts/styles.js';
 import type { CoverageDiagnostic, IndexHandle } from '../types.js';
 import type { UnprovenQueryReceiver } from '../analyzers/receiverResolution.js';
 import type { UnparseableSql } from '../analyzers/universal/schema/codeAnalysis.js';
 import type { HandleVerdict } from '../languages/provenance/handleIdentification.js';
-import type { Dialect } from '../mcp-tools/discoveryQueries.js';
-import type { VendorSurfaces } from '../analyzers/vendorSurfaces.js';
+import type { Dialect } from '../facts/sql.js';
+import type { VendorSurfaces } from '../languages/dataAccess/vendorSets.js';
 import { classifyUnprovenQueryReceivers, classifyUnresolvedQuerySites, classifyUnparseableSql } from './receiverConsumers.js';
 import { withholdLifecycleOverUnparsed, withholdUnknownOverUnparsedDdl } from './lifecycleUnparsed.js';
 import { computeAmbientInterfaceFields } from './receiverProvenance.js';

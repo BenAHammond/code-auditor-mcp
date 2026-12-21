@@ -103,19 +103,14 @@ Done since the list was first written:
 - Pure value logic used by both readers and rules is in src/core:
   `cssValues.ts` (CSS value normalization), `orgFilterTiers.ts`,
   `toolTables.ts` (the tool-owned-table label).
+- The SQL injection verdict is decided in `core/querySecurity.ts` from the
+  evidence the data-access reader emits (`QuerySqlEvidence`: binding chain or
+  wrapper, parameterizing tag, unproven value parts, settling names). The
+  corpus consumer and the legacy analyzer call the same function.
+- No re-export shims: every import names the module that defines the symbol,
+  so the import-boundary invariants see the real dependency.
 
 Remaining:
-- Verdicts still computed in a reader. The data-access reader's candidate
-  facts carry `staticParameterized` / `staticInjectionRisk` /
-  `staticEscaped` from `checkQuerySecurity`. The reader should emit the
-  evidence (bind chain, interpolated parts, wrapper call, tagged template)
-  and src/core should decide.
-- Re-export shims. The extractions left 18 modules forwarding moved
-  symbols (`phase/types.ts` forwards 82 fact types; `schema/codeAnalysis`,
-  `UniversalDataAccessAnalyzer`, `styles/*` and others). 272 imports still go
-  through them. The import-boundary invariants see only the shim's path,
-  so a rule could reach a language symbol through one unseen. None does
-  today, but callers should import from the home and the shims should go.
 - Readers that also resolve across files from disk: `tsImportedGuards`
   (receiverResolution) and `undeclaredImports` (installed packages). Split
   as with deprecated calls: reader in src/languages, resolver in src/phase.

@@ -10,7 +10,8 @@
 import {
   ENV_EXTENSIONS, GO_EXTENSIONS, JSON_EXTENSIONS, LUA_EXTENSIONS, SQL_EXTENSIONS, STYLE_MARKUP_EXTENSIONS,
 } from '../utils/fileDiscovery.js';
-import type { Format, SupplyingFormats } from './types.js';
+import type { SupplyingFormats } from './types.js';
+import type { Format } from '../facts/format.js';
 
 /** One table: format → the extensions `formatFor` maps to it. */
 export const FORMAT_EXTENSIONS: { readonly [F in Format]: readonly string[] } = {

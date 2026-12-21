@@ -19,7 +19,8 @@ import path from 'node:path';
 import { classifyImportSpecifier, DEFAULT_VIRTUAL_MODULES } from '../graph/importClassification.js';
 import { resolveLuaRequire } from '../languages/lua/luaModules.js';
 import { readGoModules, resolveGoImport, type GoModule } from '../languages/go/goModules.js';
-import type { FileImportsFact, ReachabilityFact, UnprovenModule } from './types.js';
+import type { ReachabilityFact, UnprovenModule } from './types.js';
+import type { FileImportsFact } from '../facts/imports.js';
 
 // Files the framework loads directly rather than via an import from sibling
 // code. Skipped when flagging unreferenced modules — a route/page/entry file

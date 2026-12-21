@@ -11,7 +11,7 @@ import { readFileSync, statSync } from 'node:fs';
 import path from 'path';
 import { MAX_ORPHAN_SOURCE_BYTES } from '../../../types.js';
 import type { MigrationOp, ReExport } from './types.js';
-import type { Dialect } from '../../../mcp-tools/discoveryQueries.js';
+import type { Dialect } from '../../../facts/sql.js';
 import {
   parseSqlProgramTolerant,
   ddlColumnDefinitions,

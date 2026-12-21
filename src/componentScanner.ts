@@ -14,8 +14,6 @@ import { parseFile, isExported } from './languages/adapterBridge.js';
 import { readFile } from 'fs/promises';
 import { scanParsedFile, DEFAULT_OPTIONS } from './languages/readers/reactComponentScan.js';
 import type { ComponentScannerOptions, ComponentScanResult } from './languages/readers/reactComponentScan.js';
-export { scanParsedFile, isComponentExported, extractJSXElements } from './languages/readers/reactComponentScan.js';
-export type { ComponentScannerOptions, ComponentScanResult } from './languages/readers/reactComponentScan.js';
 
 /**
  * Scan a single file for React components

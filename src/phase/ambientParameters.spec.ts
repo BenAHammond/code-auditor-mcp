@@ -7,7 +7,7 @@ import { describe, it, expect, beforeAll } from 'vitest';
 import { initializeLanguages, initParsers } from '../languages/index.js';
 import { parseOne } from './runner.js';
 import { fileProducerFor } from './producers.js';
-import type { FileFunctionSymbol, FileSymbols } from './types.js';
+import type { FileFunctionSymbol, FileSymbols } from '../facts/symbols.js';
 
 async function functionsOf(path: string, content: string, format: 'go' | 'typescript'): Promise<FileFunctionSymbol[]> {
   const file = (await parseOne({ path, content }))!;

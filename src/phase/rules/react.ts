@@ -28,7 +28,8 @@
  */
 
 import { declareNeeds } from '../languageCoverage.js';
-import type { RuleDefinition, Finding, ReactComponentScan, ThresholdValues } from '../types.js';
+import type { RuleDefinition, Finding, ThresholdValues } from '../types.js';
+import type { ReactComponentScan } from '../../facts/react.js';
 import type { ReactViolation, ReactAnalyzerConfig, ComponentScanResult } from '../../types.js';
 import {
   analyzeComponent,

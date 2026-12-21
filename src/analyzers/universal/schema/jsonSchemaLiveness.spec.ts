@@ -20,7 +20,7 @@
 import { describe, it, expect } from 'vitest';
 import { analyzeJsonSchemas } from './jsonSchema.js';
 import type { AnalyzerResult } from '../../../types.js';
-import type { SchemaAnalyzerConfig } from './types.js';
+import type { SchemaAnalyzerConfig } from '../../../facts/schema.js';
 
 const SCHEMA_PATH = '/t/user.schema.json';
 const DATA_PATH = '/t/user.data.json';

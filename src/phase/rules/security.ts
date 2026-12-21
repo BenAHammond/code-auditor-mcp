@@ -20,7 +20,8 @@
  */
 
 import { declareNeeds } from '../languageCoverage.js';
-import type { RuleDefinition, Finding, StringLiteralFact } from '../types.js';
+import type { RuleDefinition, Finding } from '../types.js';
+import type { StringLiteralFact } from '../../facts/literals.js';
 import { RULE_REGISTRY } from '../../analyzers/ruleRegistry.js';
 import { isLuaPath } from '../../utils/fileDiscovery.js';
 

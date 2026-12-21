@@ -17,8 +17,6 @@ import { parseGoModulePath } from '../languages/go/goModules.js';
 
 import type { ImportedCall } from '../facts/calls.js';
 
-export type { ImportedCall } from '../facts/calls.js';
-export { findImportedCalls, tsBindings } from '../languages/readers/importedCalls.js';
 
 /** Strips Go doc link brackets: `[os.ReadFile]` → `os.ReadFile`. */
 const plainDoc = (s: string): string => s.replace(/\[([^\]]+)\]/g, '$1');

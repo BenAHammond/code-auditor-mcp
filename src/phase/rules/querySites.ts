@@ -19,7 +19,8 @@
  */
 
 import { declareNeeds } from '../languageCoverage.js';
-import type { RuleDefinition, Finding, QuerySiteFact, ThresholdValues } from '../types.js';
+import type { RuleDefinition, Finding, ThresholdValues } from '../types.js';
+import type { QuerySiteFact } from '../../facts/sql.js';
 import { RULE_REGISTRY } from '../../analyzers/ruleRegistry.js';
 
 const META = RULE_REGISTRY['too-many-queries'];

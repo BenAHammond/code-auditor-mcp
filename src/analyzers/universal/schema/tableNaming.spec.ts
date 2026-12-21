@@ -18,7 +18,7 @@
 
 import { describe, it, expect } from 'vitest';
 import { checkNamingConventions } from './codeAnalysis.js';
-import type { TableReference } from './types.js';
+import type { TableReference } from '../../../facts/schema.js';
 
 function ref(table: string): TableReference {
   return { table, type: 'select', location: { line: 1, column: 1 }, context: '' };

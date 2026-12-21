@@ -64,7 +64,10 @@
 
 import { declareNeeds } from '../languageCoverage.js';
 import * as path from 'node:path';
-import type { RuleDefinition, Finding, AnalysisContext, SchemaUsageFact, CallGraphFact, BatchFunctionFact, HotspotFact, CoverageFact, ResolutionFact, FunctionIndexFact, TestFunctionsFact } from '../types.js';
+import type { RuleDefinition, Finding, AnalysisContext, CallGraphFact, HotspotFact, CoverageFact, ResolutionFact, TestFunctionsFact } from '../types.js';
+import type { SchemaUsageFact } from '../../facts/schema.js';
+import type { BatchFunctionFact } from '../../facts/literals.js';
+import type { FunctionIndexFact } from '../../facts/functionIndex.js';
 import { buildRunCallGraph } from '../runCallGraph.js';
 import { isToolOwnedSource } from '../../core/toolTables.js';
 import { RULE_REGISTRY } from '../../analyzers/ruleRegistry.js';

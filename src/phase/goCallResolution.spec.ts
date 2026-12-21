@@ -4,7 +4,8 @@ import { initializeLanguages, initParsers } from '../languages/index.js';
 import { parseOne } from './runner.js';
 import { fileProducerFor } from './producers.js';
 import { buildGoCallResolver } from './goCallResolution.js';
-import type { FunctionIndexFact, GoPackageBindingFact } from './types.js';
+import type { FunctionIndexFact } from '../facts/functionIndex.js';
+import type { GoPackageBindingFact } from '../facts/packageBindings.js';
 
 beforeAll(async () => {
   initializeLanguages();

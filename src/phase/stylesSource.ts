@@ -5,7 +5,8 @@
  * the memoized `loadTailwindConfig` (a cache hit on every file after the first).
  */
 
-import type { AstFile, StyleDeclarationsFile } from './types.js';
+import type { AstFile } from './types.js';
+import type { StyleDeclarationsFile } from '../facts/styles.js';
 import { loadTailwindConfig } from '../styles/tailwindConfigLoader.js';
 import { readSourceStyles } from '../languages/readers/stylesSource.js';
 

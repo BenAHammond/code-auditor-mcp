@@ -8,7 +8,8 @@ import { execFileSync } from 'node:child_process';
 import * as path from 'node:path';
 import { tempDir } from '../__tests__/helpers/tempDir.js';
 import { initializeLanguages, initParsers, LanguageRegistry } from '../languages/index.js';
-import { findImportedCalls, DeprecationResolver, deprecatedCallNotes } from './deprecatedCalls.js';
+import { DeprecationResolver, deprecatedCallNotes } from './deprecatedCalls.js';
+import { findImportedCalls } from '../languages/readers/importedCalls.js';
 import table from '../languages/go/stdlib-deprecated.json' with { type: 'json' };
 import { detectDeprecatedCalls } from './rules/shortcuts.js';
 

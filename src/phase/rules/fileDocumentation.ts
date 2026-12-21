@@ -29,7 +29,8 @@
  */
 
 import { declareNeeds } from '../languageCoverage.js';
-import type { RuleDefinition, Finding, FileHeaderFact, ThresholdValues } from '../types.js';
+import type { RuleDefinition, Finding, ThresholdValues } from '../types.js';
+import type { FileHeaderFact } from '../../facts/documentation.js';
 import { RULE_REGISTRY } from '../../analyzers/ruleRegistry.js';
 import { matchesAnyGlob } from '../../utils/globMatch.js';
 import { undocumentedUnits } from '../../core/fileDocumentation.js';

@@ -27,15 +27,10 @@
  */
 
 import { declareNeeds } from '../languageCoverage.js';
-import type {
-  RuleDefinition,
-  Finding,
-  ImportFact,
-  ErrorBindingsFact,
-  NilErrReturnFact,
-  ConcurrencyPrimitivesFact,
-  ChannelOperationsFact,
-} from '../types.js';
+import type { RuleDefinition, Finding, NilErrReturnFact } from '../types.js';
+import type { ImportFact } from '../../facts/imports.js';
+import type { ErrorBindingsFact } from '../../facts/errors.js';
+import type { ConcurrencyPrimitivesFact, ChannelOperationsFact } from '../../facts/concurrency.js';
 import type { Severity } from '../../types.js';
 import { RULE_REGISTRY } from '../../analyzers/ruleRegistry.js';
 import { goPackageSurfaceByFile } from '../packageSurface.js';

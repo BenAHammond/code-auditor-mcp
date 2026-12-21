@@ -20,37 +20,23 @@ import { repeatsPerItem, statementIsABatch } from '../languages/dataAccess/loopR
 import { dirname } from 'node:path';
 import { fillGoPackageNames } from '../languages/go/goSqlSafety.js';
 import { tsGuardSurface, type TsGuardSurface } from './tsImportedGuards.js';
-import type {
-  DataAccessCallCandidate,
-  DbCallCandidate,
-  FunctionSpanFact,
-  ExportSymbolFact,
-  GoPackageBindingFact,
-  LoopQueryFact,
-  LoopQueryRawCandidate,
-  QuerySiteCandidatesFact,
-  QuerySiteFact,
-  ReceiverActivityFact,
-  ReceiverProvenanceFact,
-  ResolvedQuery,
-  SchemaUsageCandidatesFact,
-  SchemaUsageFact,
-  StringFragmentFact,
-  UnresolvedQuerySite,
-  WithinFileProvenanceFact,
-  GoCallOnResult,
-} from './types.js';
+import type { LoopQueryFact, ReceiverProvenanceFact, ResolvedQuery, UnresolvedQuerySite } from './types.js';
+import type { DataAccessCallCandidate, LoopQueryRawCandidate, GoCallOnResult } from '../facts/dataAccess.js';
+import type { DbCallCandidate, FunctionSpanFact, SchemaUsageCandidatesFact, SchemaUsageFact, StringFragmentFact, TableReference } from '../facts/schema.js';
+import type { ExportSymbolFact } from '../facts/imports.js';
+import type { GoPackageBindingFact } from '../facts/packageBindings.js';
+import type { QuerySiteCandidatesFact, QuerySiteFact, Dialect } from '../facts/sql.js';
+import type { ReceiverActivityFact, WithinFileProvenanceFact } from '../facts/provenance.js';
 import type { ProvenanceEvidence, R3Site } from '../languages/provenance/provenance.js';
 import { barePackageName, classifyRootIdentifier, type Binding, type RootResolutionEnv, type SpecifierResolution, type HeritageFieldResolver } from '../languages/provenance/receiverRoot.js';
 import type { TsWithinFileProvenanceExtract } from '../languages/provenance/tsExpressionDescriptor.js';
 import { classifyBuildProvenance, evidenceFromFact, rehydrateWithinFileProvenance, bindingFromFact, goPackageBindingsByDir } from './receiverProvenance.js';
 import { goPackageSurfaceByFile, settledBySiblingConstants, type GoPackageSurface } from './packageSurface.js';
 import { DEFAULT_SCHEMA_CONFIG } from '../analyzers/universal/schema/config.js';
-import type { Dialect } from '../mcp-tools/discoveryQueries.js';
 import { identifyHandle, admitsDbCallSite, type HandleVerdict, type GoWithinFileProvenanceExtract } from '../languages/provenance/handleIdentification.js';
 import { handleTypesForPackage } from '../languages/provenance/tsEcosystem.js';
-import { parseSqlTables, sqlAtPositions, querySqlTexts, isLearnedSqlParameter, mergeTextReadings, type UnparseableSql, type UnresolvedQuery } from '../analyzers/universal/schema/codeAnalysis.js';
-import type { TableReference } from '../analyzers/universal/schema/types.js';
+import { parseSqlTables, sqlAtPositions, querySqlTexts, isLearnedSqlParameter, mergeTextReadings, type UnparseableSql } from '../analyzers/universal/schema/codeAnalysis.js';
+import type { UnresolvedQuery } from '../languages/readers/tableReferences.js';
 import { dialectForPackage } from '../languages/sql/dialectDetection.js';
 import {
   parseSql,

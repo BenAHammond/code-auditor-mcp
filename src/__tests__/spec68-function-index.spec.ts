@@ -14,7 +14,8 @@ import { initializeLanguages, initParsers } from '../languages/index.js';
 import { LanguageRegistry } from '../languages/LanguageRegistry.js';
 import { parseFile } from '../languages/adapterBridge.js';
 import { PRODUCERS } from '../phase/producers.js';
-import type { ParsedFile, FunctionIndexFact } from '../phase/types.js';
+import type { ParsedFile } from '../phase/types.js';
+import type { FunctionIndexFact } from '../facts/functionIndex.js';
 
 beforeAll(async () => {
   initializeLanguages();

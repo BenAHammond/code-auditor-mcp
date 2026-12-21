@@ -32,8 +32,6 @@ import path from 'node:path';
 import { parseFile, getNodeText } from '../languages/adapterBridge.js';
 import type { ASTNode } from '../languages/types.js';
 import type { VendorSurfaces, VendorResolution } from '../languages/dataAccess/vendorSets.js';
-export { deriveVendorSets, EMPTY_VENDOR_SURFACES } from '../languages/dataAccess/vendorSets.js';
-export type { VendorSurfaces, DerivedVendorSets, VendorResolution } from '../languages/dataAccess/vendorSets.js';
 
 /** Which vendor package publishes each declaration type, and which file (relative
  *  to the package root) declares it. `kysely` splits its builder interfaces

@@ -7,7 +7,8 @@
  * rule judges it exactly as it judges `const DB_PASSWORD = '…'` — by the key's
  * name, the value's format, and the placeholder checks.
  */
-import type { ParsedFile, SecretCandidate } from './types.js';
+import type { ParsedFile } from './types.js';
+import type { SecretCandidate } from '../facts/security.js';
 
 /** `KEY=value`, optionally after `export`. Keys follow the dotenv convention. */
 const ASSIGNMENT = /^(\s*(?:export\s+)?)([A-Za-z_][A-Za-z0-9_.-]*)\s*=\s*(.*)$/;

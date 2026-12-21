@@ -16,8 +16,6 @@ import * as path from 'node:path';
 import { TS_EXTENSIONS, readText } from './deprecatedCalls.js';
 import type { FloatingCall } from '../facts/calls.js';
 
-export type { FloatingCall } from '../facts/calls.js';
-export { findFloatingCalls } from '../languages/readers/floatingCalls.js';
 
 /** Resolves an imported callee to whether its declaration returns a promise, caching each module. */
 export class AsyncExportResolver {

@@ -39,14 +39,8 @@
 
 import { declareNeeds } from '../languageCoverage.js';
 import { goPackageSurfaceByFile, settledBySiblingConstants } from '../packageSurface.js';
-import type {
-  RuleDefinition,
-  Finding,
-  SchemaUsageFact,
-  ResolutionFact,
-  MigrationHistory,
-  ThresholdValues,
-} from '../types.js';
+import type { RuleDefinition, Finding, ResolutionFact, MigrationHistory, ThresholdValues } from '../types.js';
+import type { SchemaUsageFact } from '../../facts/schema.js';
 import { RULE_REGISTRY } from '../../analyzers/ruleRegistry.js';
 import { stripIdentifier } from '../../analyzers/universal/schema/migrations.js';
 import {

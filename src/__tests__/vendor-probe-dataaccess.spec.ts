@@ -29,13 +29,10 @@ import { mkdtempSync, writeFileSync, mkdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { initializeLanguages, initParsers } from '../languages/index.js';
-import {
-  deriveVendorSets,
-  resolveVendorSurfaces,
-  EMPTY_VENDOR_SURFACES,
-  type VendorSurfaces,
-} from '../analyzers/vendorSurfaces.js';
-import { COLLECTION_TRANSFORM_METHODS } from '../analyzers/universal/UniversalDataAccessAnalyzer.js';
+import { resolveVendorSurfaces } from '../analyzers/vendorSurfaces.js';
+import { deriveVendorSets, EMPTY_VENDOR_SURFACES } from '../languages/dataAccess/vendorSets.js';
+import type { VendorSurfaces } from '../languages/dataAccess/vendorSets.js';
+import { COLLECTION_TRANSFORM_METHODS } from '../languages/readers/dataAccessCandidates.js';
 
 beforeAll(async () => {
   initializeLanguages();

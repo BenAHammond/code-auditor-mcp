@@ -5,7 +5,7 @@
 import { describe, it, expect } from 'vitest';
 import { parseGoModulePath, readGoModules, resolveGoImport } from './goModules.js';
 import { computeReachability, isModuleEntryPoint } from '../../phase/reachability.js';
-import type { FileImportsFact } from '../../phase/types.js';
+import type { FileImportsFact } from '../../facts/imports.js';
 
 const STORE_A = '/r/pkg/store/a.go';
 const STORE_B = '/r/pkg/store/b.go';

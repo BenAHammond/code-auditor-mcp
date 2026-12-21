@@ -9,9 +9,8 @@
 
 import type { SchemaUsage } from '../../../types.js';
 import type { AST, LanguageAdapter } from '../../../languages/types.js';
-import type { Dialect } from '../../../mcp-tools/discoveryQueries.js';
+import type { Dialect } from '../../../facts/sql.js';
 
-export type { TableReference, SchemaAnalyzerConfig, TableSourceEntry } from '../../../facts/schema.js';
 import type { TableReference, SchemaAnalyzerConfig, TableSourceEntry } from '../../../facts/schema.js';
 
 

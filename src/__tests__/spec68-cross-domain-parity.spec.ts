@@ -28,7 +28,10 @@ import { CrossDomainAnalyzer } from '../analyzers/crossDomain/CrossDomainAnalyze
 import { CodeIndexDB } from '../codeIndexDB.js';
 import { analyzeCrossDomain } from '../phase/runner.js';
 import { multiTableWriteRule, noValidatorReachableRule, uncoveredRiskRule } from '../phase/rules/crossDomain.js';
-import type { SchemaUsageFact, CallGraphFact, BatchFunctionFact, HotspotFact, CoverageFact, Finding, FunctionIndexFact, TestFunctionsFact } from '../phase/types.js';
+import type { CallGraphFact, HotspotFact, CoverageFact, Finding, TestFunctionsFact } from '../phase/types.js';
+import type { SchemaUsageFact } from '../facts/schema.js';
+import type { BatchFunctionFact } from '../facts/literals.js';
+import type { FunctionIndexFact } from '../facts/functionIndex.js';
 import type { Violation } from '../types.js';
 
 let db: CodeIndexDB;

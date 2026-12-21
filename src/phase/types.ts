@@ -38,7 +38,6 @@
 import type { WireSchemaFact } from '../facts/wireSchema.js';
 import type { DeclarationDocFact, ExportedValueFact, FileHeaderFact } from '../facts/documentation.js';
 import type { FileSymbols } from '../facts/symbols.js';
-export type { DeclarationDocFact, ExportedValueFact, FileHeaderFact } from '../facts/documentation.js';
 import type { CallDischarge } from '../facts/calls.js';
 import type { LoopPass } from '../languages/dataAccess/loopRepetition.js';
 import type { AST, LanguageAdapter } from '../languages/types.js';
@@ -48,7 +47,7 @@ import type { ProvenanceReason } from '../languages/provenance/provenance.js';
 import type { TsExpressionDescriptor, PropagationRule, ClassCall } from '../languages/provenance/tsExpressionDescriptor.js';
 import type { BindingKind, ImportKind, ValueDescriptor } from '../languages/provenance/receiverRoot.js';
 import type { HandleVerdict } from '../languages/provenance/handleIdentification.js';
-import type { Dialect } from '../mcp-tools/discoveryQueries.js';
+import type { Dialect, GoSqlWrapperFact, LuaSqlCallFact, LuaUnreadQueryFact, LuaQueryCallFact, LuaSqlWrapperFact, LuaSqlWrapperCallFact, DynamicSqlFact, QuerySiteCandidatesFact, QuerySiteFact } from '../facts/sql.js';
 import type { UnresolvedQuery, SqlArgReading, DbCallCandidate, FunctionSpanFact, SchemaUsageCandidatesFact, SchemaUsageFact, StringFragmentFact, TaggedTemplateCandidate } from '../facts/schema.js';
 import type { VendorSurfaces } from '../languages/dataAccess/vendorSets.js';
 
@@ -171,7 +170,6 @@ export interface Needs {
 
 // ── Fact shape definitions ─────────────────────────────────────────────────
 
-export type { FileSymbols, FileMethodSymbol, FileFunctionSymbol, FileClassSymbol, FileInterfaceSymbol } from '../facts/symbols.js';
 
 /** Resolve a call a function makes to the functions it reaches (by declared
  *  types and imports, per language: `buildGoCallResolver`, `buildTsCallResolver`). */
@@ -701,19 +699,19 @@ export type UnprovenModule = {
 /** An assertion that runs only on some paths of a test (see `phase/conditionalAssertions.ts`). */
 /** A test's mock of the module it is named after (see `phase/mockedSubjects.ts`). */
 /** A bare call statement of a possibly promise-returning callee (see `phase/floatingPromises.ts`). */
-export type FloatingCallFact = import('./floatingPromises.js').FloatingCall & { file: string };
+export type FloatingCallFact = import('../facts/calls.js').FloatingCall & { file: string };
 
 export type MockedSubjectFact = import('../languages/readers/mockedSubjects.js').MockedSubject & { file: string };
 
 export type ConditionalAssertionFact = import('../languages/readers/conditionalAssertions.js').ConditionalAssertion & { file: string };
 
-export type SpecialCaseFact = import('./fixtureSpecialCases.js').SpecialCase & { file: string };
+export type SpecialCaseFact = import('../facts/shortcuts.js').SpecialCase & { file: string };
 
 export type FixtureMatchFact = import('./fixtureSpecialCases.js').FixtureMatch;
 
 export type DroppedErrorFact = import('../languages/readers/droppedErrors.js').DroppedError & { file: string };
 
-export type ImportedCallFact = import('./deprecatedCalls.js').ImportedCall & { file: string; language: string };
+export type ImportedCallFact = import('../facts/calls.js').ImportedCall & { file: string; language: string };
 
 /** An imported call whose declaration is marked deprecated, with the note (possibly empty). */
 export type DeprecatedCallFact = ImportedCallFact & { note: string };
@@ -1096,46 +1094,32 @@ export interface ParsedFile {
  * narrow their parameter to this; the text-only `sql` format's one producer
  * (`ddl-declarations`) reads `.source`/`.file` alone and never narrows.
  */
-export type { TypeDeclarationsFact, FunctionSignalFact, SwitchFact } from '../facts/shapes.js';
-export type { ConcurrencyPrimitivesFact, ChannelOperationsFact } from '../facts/concurrency.js';
 import type { ConcurrencyPrimitivesFact, ChannelOperationsFact } from '../facts/concurrency.js';
 import type { TypeDeclarationsFact, FunctionSignalFact, SwitchFact } from '../facts/shapes.js';
 
-export type { GoSqlWrapperFact, LuaSqlCallFact, LuaUnreadQueryFact, LuaQueryCallFact, LuaSqlWrapperFact, LuaSqlWrapperCallFact, DynamicSqlFact, QuerySiteCandidatesFact, QuerySiteFact } from '../facts/sql.js';
-import type { GoSqlWrapperFact, LuaSqlCallFact, LuaUnreadQueryFact, LuaQueryCallFact, LuaSqlWrapperFact, LuaSqlWrapperCallFact, DynamicSqlFact, QuerySiteCandidatesFact, QuerySiteFact } from '../facts/sql.js';
 
 
-export type { ErrorBindingsFact } from '../facts/errors.js';
 import type { ErrorBindingsFact } from '../facts/errors.js';
 
 
-export type { SecretCandidate, SecurityCandidate } from '../facts/security.js';
 import type { SecretCandidate, SecurityCandidate } from '../facts/security.js';
 
-export type { StringLiteralFact, BatchFunctionFact } from '../facts/literals.js';
 import type { StringLiteralFact, BatchFunctionFact } from '../facts/literals.js';
 
-export type { FunctionIndexFact } from '../facts/functionIndex.js';
 import type { FunctionIndexFact, GoReceiver, DeferredRelease } from '../facts/functionIndex.js';
 
-export type { CodeBlockFact, CodeBlockBlock, CodeBlockFragment } from '../facts/codeBlocks.js';
 import type { CodeBlockFact, CodeBlockBlock, CodeBlockFragment } from '../facts/codeBlocks.js';
 
 
-export type { Entity } from '../facts/entities.js';
 import type { Entity } from '../facts/entities.js';
 
-export type { ResolvedPredicateElement, ResolvedWhere } from '../facts/queries.js';
 import type { ResolvedPredicateElement, ResolvedWhere } from '../facts/queries.js';
 
 
-export type { Format } from '../facts/format.js';
 import type { Format } from '../facts/format.js';
 
-export type { GoPackageBindingFact, GoInterfaceMethods, GoPackageBinding, GoDeclarationResults, GoPackageBindingDetail, GoPackageBindingKind, GoPackageValueDescriptor } from '../facts/packageBindings.js';
 import type { GoPackageBindingFact, GoInterfaceMethods, GoPackageBinding, GoDeclarationResults, GoPackageBindingDetail, GoPackageBindingKind, GoPackageValueDescriptor } from '../facts/packageBindings.js';
 
-export type { WithinFileProvenanceFact, ProvenanceEvidenceFact, WithinFileOwnCall, ReceiverActivityFact, TsBindingFact, TsWithinFileProvenanceProjection, GoWithinFileProvenanceProjection, ReceiverActivityR3Site, InterfaceFieldFact } from '../facts/provenance.js';
 import type { WithinFileProvenanceFact, ProvenanceEvidenceFact, WithinFileOwnCall, ReceiverActivityFact, TsBindingFact, TsWithinFileProvenanceProjection, GoWithinFileProvenanceProjection, ReceiverActivityR3Site, InterfaceFieldFact } from '../facts/provenance.js';
 
 
@@ -1143,20 +1127,15 @@ import type { WithinFileProvenanceFact, ProvenanceEvidenceFact, WithinFileOwnCal
 
 
 
-export type { LoopQueryRawCandidate, GoCallOnResult, DataAccessCallCandidate } from '../facts/dataAccess.js';
 import type { LoopQueryRawCandidate, GoCallOnResult, DataAccessCallCandidate } from '../facts/dataAccess.js';
 
-export type { DbCallCandidate, FunctionSpanFact, SchemaUsageCandidatesFact, SchemaUsageFact, StringFragmentFact, TaggedTemplateCandidate } from '../facts/schema.js';
 
-export type { ImportFormFact, ExportSymbolFact, ImportFact, LoopCallFact, ImportSpecifiersFact, ExportFormFact, FileImportsFact, ImportSpecifierDetail } from '../facts/imports.js';
 import type { ImportFormFact, ExportSymbolFact, ImportFact, LoopCallFact, ImportSpecifiersFact, ExportFormFact, FileImportsFact, ImportSpecifierDetail } from '../facts/imports.js';
 
-export type { ReactComponentScan, ReactComponentMetadata, ReactComponentImport, ReactPropDefinition, ReactHookUsage, ReactJsxElementDetail, ReactJsxAttributeDetail } from '../facts/react.js';
 import type { ReactComponentScan, ReactComponentMetadata, ReactComponentImport, ReactPropDefinition, ReactHookUsage, ReactJsxElementDetail, ReactJsxAttributeDetail } from '../facts/react.js';
 
 
 
-export type { StyleDeclarationsFile, StylesDeclaration, StylesToken, StylesClassUsage, DefinedClassesFact, UnreadStyleSourceFact, StylesNormalizedValue } from '../facts/styles.js';
 import type { StyleDeclarationsFile, StylesDeclaration, StylesToken, StylesClassUsage, DefinedClassesFact, UnreadStyleSourceFact, StylesNormalizedValue } from '../facts/styles.js';
 
 

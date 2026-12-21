@@ -32,7 +32,8 @@ import { initializeLanguages, initParsers } from '../languages/index.js';
 import { runPhaseModelOverFiles } from '../phase/phaseModel.js';
 import { computeAmbientInterfaceFields } from '../phase/receiverProvenance.js';
 import { readDeclaredTypePackages } from '../graph/importClassification.js';
-import type { WithinFileProvenanceFact, ImportSpecifiersFact, ExportSymbolFact } from '../phase/types.js';
+import type { WithinFileProvenanceFact } from '../facts/provenance.js';
+import type { ImportSpecifiersFact, ExportSymbolFact } from '../facts/imports.js';
 
 beforeAll(async () => {
   initializeLanguages();

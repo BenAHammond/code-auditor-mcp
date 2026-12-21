@@ -17,7 +17,7 @@
  *   path-profile > project-config > preset > runtime default
  */
 
-import type { TableSourceEntry } from '../analyzers/universal/schema/types.js';
+import type { TableSourceEntry } from '../facts/schema.js';
 
 export interface Preset {
   /** Stable machine id, used in `--preset <id>` and `preset:<id>` sources. */

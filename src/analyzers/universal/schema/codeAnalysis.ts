@@ -21,17 +21,11 @@ import type { SchemaAnalyzerConfig, TableReference } from '../../../facts/schema
 import { createSchemaViolation } from './violations.js';
 import { parseSqlProgramTolerant, collectTypedRelations, DEFAULT_SQL_DIALECT, type TypedRelation } from '../../../languages/sql/sqlAst.js';
 import { NO_DRIVER_REASON } from '../../../languages/sql/dialectDetection.js';
-import type { Dialect } from '../../../mcp-tools/discoveryQueries.js';
+import type { Dialect } from '../../../facts/sql.js';
 import { collectDynamicSqlCandidates, countSqlKeywordOccurrences, offsetToLocation } from '../../../languages/readers/dynamicSqlCandidates.js';
 import { extractQuerySiteOffsets } from '../../../languages/readers/querySiteOffsets.js';
 import { extractOrmRefs, extractQueryBuilderRefs, extractCollectionAdapterRefs, resolveQuerySql, readSqlArguments, sqlParameterOwner, receiverIsThisRootedLocal, getCallee, getTemplateText, getFirstStringArgument, getCallLocation, hasTemplateArgument, literalNodeBody } from '../../../languages/readers/tableReferences.js';
 import type { FindTableReferencesContext, SqlArgReading, UnresolvedQuery } from '../../../languages/readers/tableReferences.js';
-export { extractOrmRefs, extractQueryBuilderRefs, extractCollectionAdapterRefs, resolveQuerySql, readSqlArguments, sqlParameterOwner, receiverIsThisRootedLocal, extractEnclosingFunctionSpans, extractStringFragmentSpans, getCallee, getTemplateText, getFirstStringArgument, getCallLocation, hasTemplateArgument, getFirstIdentifierArgument, MAX_SQL_TEXTS } from '../../../languages/readers/tableReferences.js';
-export type { FindTableReferencesContext, ResolvedQuerySql, SqlArgReading, FunctionSpan, StringFragmentSpan, UnresolvedQuery } from '../../../languages/readers/tableReferences.js';
-export { extractQuerySiteOffsets } from '../../../languages/readers/querySiteOffsets.js';
-export type { QuerySiteOffset } from '../../../languages/readers/querySiteOffsets.js';
-export { collectDynamicSqlCandidates, countSqlKeywordOccurrences, offsetToLocation, findClosestNodeAt } from '../../../languages/readers/dynamicSqlCandidates.js';
-export type { DynamicSqlCandidate } from '../../../languages/readers/dynamicSqlCandidates.js';
 
 /**
  * A DB-call whose SQL argument is a static string that a named dialect cannot

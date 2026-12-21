@@ -35,7 +35,9 @@
 import { isReceiverPairKey, unansweredReceivers } from '../../conventions/receiverPairs.js';
 import { declareNeeds } from '../languageCoverage.js';
 import * as path from 'path';
-import type { RuleDefinition, Finding, FunctionIndexFact, MinedConvention, ExportFormFact, ImportFormFact } from '../types.js';
+import type { RuleDefinition, Finding, MinedConvention } from '../types.js';
+import type { FunctionIndexFact } from '../../facts/functionIndex.js';
+import type { ExportFormFact, ImportFormFact } from '../../facts/imports.js';
 import { RULE_REGISTRY } from '../../analyzers/ruleRegistry.js';
 import {
   companionCalls,

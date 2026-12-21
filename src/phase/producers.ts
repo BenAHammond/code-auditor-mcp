@@ -29,47 +29,11 @@ import { declaredCliEntries } from './cliEntries.js';
 import { buildRunCallGraph } from './runCallGraph.js';
 import { readTypeScriptWireSchemas } from '../languages/typescript/wireSchemas.js';
 import { readGoWireSchemas } from '../languages/go/wireSchemas.js';
-import type {
-  UndeclaredPackageFact,
-  DeprecatedCallFact,
-  FixtureMatchFact,
-  FloatingCallFact,
-  FactKind,
-  FileFactKind,
-  CorpusFactKind,
-  FileProcessor,
-  CorpusProcessor,
-  SupplyingFormats,
-  ParsedFile,
-  AstFile,
-  FactFragment,
-  CompletenessOracle,
-  ResolutionFact,
-  ResolutionTable,
-  ResolutionClass,
-  ResolutionInterface,
-  MigrationHistory,
-  MinedConvention,
-  Format,
-  SchemaValidationFact,
-  ReachabilityFact,
-  CallGraphFact,
-  HotspotFact,
-  TestFunctionsFact,
-  CoverageFact,
-  ClonePairHistoryFact,
-  DefinedClassesFact,
-  UnreadStyleSourceFact,
-  ColorValuesFact,
-  ReceiverProvenanceFact,
-  QuerySiteFact,
-  SchemaUsageFact,
-  ResolvedQuery,
-  LoopQueryFact,
-  FactShapes,
-  CorpusContext,
-  CallResolver,
-} from './types.js';
+import type { UndeclaredPackageFact, DeprecatedCallFact, FixtureMatchFact, FloatingCallFact, FactKind, FileFactKind, CorpusFactKind, FileProcessor, CorpusProcessor, SupplyingFormats, ParsedFile, AstFile, FactFragment, CompletenessOracle, ResolutionFact, ResolutionTable, ResolutionClass, ResolutionInterface, MigrationHistory, MinedConvention, SchemaValidationFact, ReachabilityFact, CallGraphFact, HotspotFact, TestFunctionsFact, CoverageFact, ClonePairHistoryFact, ColorValuesFact, ReceiverProvenanceFact, ResolvedQuery, LoopQueryFact, FactShapes, CorpusContext, CallResolver } from './types.js';
+import type { Format } from '../facts/format.js';
+import type { DefinedClassesFact, UnreadStyleSourceFact } from '../facts/styles.js';
+import type { QuerySiteFact } from '../facts/sql.js';
+import type { SchemaUsageFact } from '../facts/schema.js';
 import type { IndexHandle } from '../types.js';
 import {
   countOracle,
@@ -134,13 +98,16 @@ import { findShortCircuits } from '../languages/readers/shortCircuits.js';
 import { findNilErrReturns } from '../languages/go/nilErrReturns.js';
 import { findPackageImports, DependencyJudge } from './undeclaredImports.js';
 import { findTampering } from '../languages/readers/harnessTampering.js';
-import { findImportedCalls, deprecatedCallNotes } from './deprecatedCalls.js';
+import { deprecatedCallNotes } from './deprecatedCalls.js';
+import { findImportedCalls } from '../languages/readers/importedCalls.js';
 import { findDroppedErrors } from '../languages/readers/droppedErrors.js';
-import { findSpecialCases, fixtureMatches } from './fixtureSpecialCases.js';
+import { fixtureMatches } from './fixtureSpecialCases.js';
+import { findSpecialCases } from '../languages/readers/specialCases.js';
 import { findConditionalAssertions } from '../languages/readers/conditionalAssertions.js';
 import * as path from 'node:path';
 import { findMockedSubjects } from '../languages/readers/mockedSubjects.js';
-import { findFloatingCalls, asyncFloatingCalls } from './floatingPromises.js';
+import { asyncFloatingCalls } from './floatingPromises.js';
+import { findFloatingCalls } from '../languages/readers/floatingCalls.js';
 import { extractCodeBlocks } from '../languages/readers/codeBlocks.js';
 import { extractBatchFunctions } from '../languages/readers/batchFunctions.js';
 import { extractJsonDocument } from './jsonDocument.js';

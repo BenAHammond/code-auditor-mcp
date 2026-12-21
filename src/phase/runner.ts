@@ -21,7 +21,7 @@
 
 import { LanguageRegistry } from '../languages/LanguageRegistry.js';
 import { STYLE_MARKUP_EXTENSIONS, TYPESCRIPT_EXTENSIONS, JAVASCRIPT_EXTENSIONS, isEnvFileName } from '../utils/fileDiscovery.js';
-import type { Dialect } from '../mcp-tools/discoveryQueries.js';
+import type { Dialect, DynamicSqlFact, QuerySiteFact } from '../facts/sql.js';
 import { fileProducerFor, CORPUS_PRODUCERS } from './producers.js';
 import { asyncFloatingCalls } from './floatingPromises.js';
 import { solidRules } from './rules/solid.js';
@@ -42,50 +42,22 @@ import { querySiteRules } from './rules/querySites.js';
 import { reactRules } from './rules/react.js';
 import { fileDocumentationRules } from './rules/fileDocumentation.js';
 import { schemaJsonRules } from './rules/schemaJson.js';
-import type {
-  ParsedFile,
-  FileSymbols,
-  FactShapes,
-  FileFactKind,
-  ResolvedQuery,
-  LoopQueryFact,
-  DynamicSqlFact,
-  ExportSymbolFact,
-  ExportedValueFact,
-  GoPackageBindingFact,
-  SchemaUsageFact,
-  SchemaDeclaration,
-  SchemaObject,
-  ResolutionFact,
-  MigrationHistory,
-  Entity,
-  Format,
-  ThresholdValues,
-  Finding,
-  RuleDefinition,
-  StyleDeclarationsFile,
-  FunctionIndexFact,
-  MinedConvention,
-  ExportFormFact,
-  ImportFormFact,
-  ImportFact,
-  StringLiteralFact, SilencedCheckFact, TypeEscapeFact, LeftoverFact, StubBodyFact, TestEnvironmentFact, ShortCircuitFact,
-  DroppedErrorFact,
-  ConditionalAssertionFact,
-  FloatingCallFact,
-  SecretCandidate,
-  SecurityCandidate,
-  QuerySiteFact,
-  ReactComponentScan,
-  FileHeaderFact,
-  CodeBlockFact,
-  JsonDocumentFact,
-  SchemaValidationFact,
-  TypeDeclarationsFact,
-  FunctionSignalFact,
-  SwitchFact,
-} from './types.js';
-import type { VendorSurfaces } from '../analyzers/vendorSurfaces.js';
+import type { ParsedFile, FactShapes, FileFactKind, ResolvedQuery, LoopQueryFact, SchemaDeclaration, SchemaObject, ResolutionFact, MigrationHistory, ThresholdValues, Finding, RuleDefinition, MinedConvention, SilencedCheckFact, TypeEscapeFact, LeftoverFact, StubBodyFact, TestEnvironmentFact, ShortCircuitFact, DroppedErrorFact, ConditionalAssertionFact, FloatingCallFact, JsonDocumentFact, SchemaValidationFact } from './types.js';
+import type { FileSymbols } from '../facts/symbols.js';
+import type { ExportSymbolFact, ExportFormFact, ImportFormFact, ImportFact } from '../facts/imports.js';
+import type { ExportedValueFact, FileHeaderFact } from '../facts/documentation.js';
+import type { GoPackageBindingFact } from '../facts/packageBindings.js';
+import type { SchemaUsageFact } from '../facts/schema.js';
+import type { Entity } from '../facts/entities.js';
+import type { Format } from '../facts/format.js';
+import type { StyleDeclarationsFile } from '../facts/styles.js';
+import type { FunctionIndexFact } from '../facts/functionIndex.js';
+import type { StringLiteralFact } from '../facts/literals.js';
+import type { SecretCandidate, SecurityCandidate } from '../facts/security.js';
+import type { ReactComponentScan } from '../facts/react.js';
+import type { CodeBlockFact } from '../facts/codeBlocks.js';
+import type { TypeDeclarationsFact, FunctionSignalFact, SwitchFact } from '../facts/shapes.js';
+import type { VendorSurfaces } from '../languages/dataAccess/vendorSets.js';
 import type { WireSchemaFact } from '../facts/wireSchema.js';
 import { DEFAULT_MINING_CONFIG } from './conventionMining.js';
 import type { ConventionMiningConfig } from '../types.js';

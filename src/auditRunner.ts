@@ -52,7 +52,7 @@ import { loadBaseline, matchFindings, hashBaseline } from './baseline.js';
 import { applyDismissals } from './dismissals.js';
 import { computeImpact, LATENCY_BUDGET_MS } from './graph/blastRadius.js';
 import { buildResolutionEnvironment } from './graph/resolutionEnvironment.js';
-import { type Dialect } from './mcp-tools/discoveryQueries.js';
+import type { Dialect } from './facts/sql.js';
 
 // Import universal analyzers
 import { initializeLanguages } from './languages/index.js';
@@ -83,7 +83,9 @@ import { editLines, editedFileDiffs, workTreeChangedFiles, type EditLines, type 
 import { configKind } from './phase/weakenedConfig.js';
 import { deriveCoverage, presentFormatsOf } from './phase/coverage.js';
 import { MIGRATED_RULES, RULE_ANALYZER } from './phase/rules/registry.js';
-import type { Finding, FactKind, CodeBlockFact, FileImportsFact, ReachabilityFact, CandidateSite, UnprovenModule } from './phase/types.js';
+import type { Finding, FactKind, ReachabilityFact, CandidateSite, UnprovenModule } from './phase/types.js';
+import type { CodeBlockFact } from './facts/codeBlocks.js';
+import type { FileImportsFact } from './facts/imports.js';
 import { computeReachabilityScores } from './phase/reachability.js';
 import { seedDryPairs, resolveBlockConfig, type DryPairSeed } from './phase/rules/dry.js';
 import { checkUnresolvedReceiverImports, checkUnprovenQueryReceivers, checkUnresolvedQueries, checkUnparseableSql, dedupeCannotFireByReceiver, type UnparseableSql } from './analyzers/universal/schema/codeAnalysis.js';

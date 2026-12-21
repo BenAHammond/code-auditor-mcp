@@ -17,7 +17,6 @@
  * {@link buildDiscoveryQueries} indexes the registry with no default arm.
  */
 
-export type { Dialect } from '../facts/sql.js';
 import type { Dialect } from '../facts/sql.js';
 
 const GET_ALL_TABLES_VIEWS_DESC = 'Get all tables and views';

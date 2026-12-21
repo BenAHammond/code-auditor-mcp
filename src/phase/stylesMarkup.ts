@@ -5,7 +5,8 @@
  * the memoized `loadTailwindConfig`.
  */
 
-import type { ParsedFile, StyleDeclarationsFile } from './types.js';
+import type { ParsedFile } from './types.js';
+import type { StyleDeclarationsFile } from '../facts/styles.js';
 import { loadTailwindConfig } from '../styles/tailwindConfigLoader.js';
 import { readMarkupStyles } from '../languages/readers/stylesMarkup.js';
 

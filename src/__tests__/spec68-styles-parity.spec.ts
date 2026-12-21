@@ -28,7 +28,7 @@ import { resetTailwindExpander } from '../styles/tailwindUtilityExpander.js';
 import { normalizeValue } from '../core/cssValues.js';
 import { analyzeStyles } from '../phase/runner.js';
 import { stylesRules } from '../phase/rules/styles.js';
-import type { StyleDeclarationsFile, StylesDeclaration, StylesToken } from '../phase/types.js';
+import type { StyleDeclarationsFile, StylesDeclaration, StylesToken } from '../facts/styles.js';
 import type { Violation } from '../types.js';
 
 let db: CodeIndexDB;

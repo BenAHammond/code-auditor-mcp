@@ -15,12 +15,10 @@
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { join, extname } from 'node:path';
 import { runGit } from '../git.js';
-import type { StyleToken } from './types.js';
+import type { StyleToken, TailwindThemeTokens } from '../facts/styles.js';
 import type { CoverageDiagnostic } from '../types.js';
 import { extractModuleExport } from '../config/staticObjectExtract.js';
 
-export type { TailwindThemeTokens } from '../facts/styles.js';
-import type { TailwindThemeTokens } from '../facts/styles.js';
 
 // ---------------------------------------------------------------------------
 // Types

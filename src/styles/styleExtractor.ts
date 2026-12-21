@@ -13,8 +13,6 @@
 
 import type { StyleToken, TailwindThemeTokens } from '../facts/styles.js';
 import { loadTailwindConfig } from './tailwindConfigLoader.js';
-export { extractDeclarations, collectStyleBlocks, collectCssInJsBlocks, extractDeclarationsFromBlock } from '../languages/css/styleDeclarations.js';
-export type { StyleBlock } from '../languages/css/styleDeclarations.js';
 
 /**
  * Extract CSS custom property definitions from all CSS/SCSS files

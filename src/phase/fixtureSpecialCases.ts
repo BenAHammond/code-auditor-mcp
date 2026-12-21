@@ -21,7 +21,6 @@ import { readFileSync, readdirSync } from 'node:fs';
 
 import { fixtureLine, type SpecialCase } from '../languages/readers/specialCases.js';
 
-export { findSpecialCases, fixtureLine, type SpecialCase, type FixtureLiteral } from '../languages/readers/specialCases.js';
 
 /** A file name's stem without its extension and test suffix: `tax.spec.ts` → `tax`. */
 const testStem = (name: string): string => name.replace(/\.[^.]+$/, '').replace(/([._]spec|[._]test)$/, '');

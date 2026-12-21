@@ -30,7 +30,9 @@
 import { declareNeeds } from '../languageCoverage.js';
 import { idiomFor } from '../idioms.js';
 import path from 'node:path';
-import type { RuleDefinition, Finding, SecurityCandidate, FunctionIndexFact } from '../types.js';
+import type { RuleDefinition, Finding } from '../types.js';
+import type { SecurityCandidate } from '../../facts/security.js';
+import type { FunctionIndexFact } from '../../facts/functionIndex.js';
 import { buildTsCallResolver } from '../tsCallResolution.js';
 import { RULE_REGISTRY } from '../../analyzers/ruleRegistry.js';
 import { goPackageSurfaceByFile, settledBySiblingConstants } from '../packageSurface.js';

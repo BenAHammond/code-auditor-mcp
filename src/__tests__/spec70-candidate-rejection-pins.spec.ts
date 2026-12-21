@@ -35,7 +35,7 @@ import {
   buildSecretCandidates,
   runLoopQueriesSlice,
 } from '../phase/runner.js';
-import { extractLoopQueryRawCandidates } from '../analyzers/universal/UniversalDataAccessAnalyzer.js';
+import { extractLoopQueryRawCandidates } from '../languages/readers/dataAccessCandidates.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const FIXTURE_ROOT = join(__dirname, 'fixtures', 'spec70-candidate-rejection');

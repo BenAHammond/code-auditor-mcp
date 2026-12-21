@@ -28,7 +28,6 @@ import type { ExportInfo } from '../languages/types.js';
 import { dischargeKey } from '../languages/readers/callDischarges.js';
 import { getParser, isInitialized } from '../languages/tree-sitter/parser.js';
 import { parseFileImports } from '../languages/readers/importStatements.js';
-export { parseFileImports } from '../languages/readers/importStatements.js';
 
 // ─── Built-in / stdlib exclusion ──────────────────────────────────────────────
 

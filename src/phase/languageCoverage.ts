@@ -29,7 +29,8 @@
  */
 
 import type { CORPUS_PRODUCERS } from './producers.js';
-import type { FactKind, FileFactKind, Format, SupplyingFormats } from './types.js';
+import type { FactKind, FileFactKind, SupplyingFormats } from './types.js';
+import type { Format } from '../facts/format.js';
 
 // ── Languages ──────────────────────────────────────────────────────────────────
 

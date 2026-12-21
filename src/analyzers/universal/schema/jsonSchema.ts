@@ -9,7 +9,7 @@
  */
 
 import type { AnalyzerResult, Violation as BaseViolation } from '../../../types.js';
-import type { SchemaAnalyzerConfig } from './types.js';
+import type { SchemaAnalyzerConfig } from '../../../facts/schema.js';
 import { DEFAULT_SCHEMA_CONFIG } from './config.js';
 import { emitViolation } from './violations.js';
 import { makeVisitorStatus } from '../../../pipeline.js';

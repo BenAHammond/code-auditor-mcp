@@ -1,10 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import {
-  buildDiscoveryQueries,
-  normalizeDialect,
-  DISCOVERY_QUERY_BUILDERS,
-  type Dialect,
-} from './discoveryQueries.js';
+import { buildDiscoveryQueries, normalizeDialect, DISCOVERY_QUERY_BUILDERS } from './discoveryQueries.js';
+import type { Dialect } from '../facts/sql.js';
 
 const CTX = {
   tableFilter: "WHERE table_name IN ('users', 'orders')",

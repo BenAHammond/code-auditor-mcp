@@ -8,7 +8,7 @@
  * undefined-class. This encodes the #4(a) bug.
  */
 import { describe, it, expect } from 'vitest';
-import { extractClassUsage } from './styleIndexer.js';
+import { extractClassUsage } from '../languages/css/classUsage.js';
 
 describe('extractClassUsage — attribute boundary', () => {
   it('extracts real className="..." attributes', () => {

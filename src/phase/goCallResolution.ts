@@ -14,7 +14,9 @@
 
 import { dirname } from 'node:path';
 import { resolveGoImport, type GoModule } from '../languages/go/goModules.js';
-import type { CallResolver, FunctionIndexFact, GoInterfaceMethods, GoPackageBindingFact } from './types.js';
+import type { CallResolver } from './types.js';
+import type { FunctionIndexFact } from '../facts/functionIndex.js';
+import type { GoInterfaceMethods, GoPackageBindingFact } from '../facts/packageBindings.js';
 
 /** The project functions one call, made inside `caller`, can run. */
 export type GoCallResolver = CallResolver;

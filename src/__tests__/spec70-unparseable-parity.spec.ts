@@ -31,7 +31,7 @@ import { buildProvenanceContext } from '../languages/provenance/provenance.js';
 import { findTableReferences } from '../analyzers/universal/schema/codeAnalysis.js';
 import type { UnparseableSql } from '../analyzers/universal/schema/codeAnalysis.js';
 import { DEFAULT_SCHEMA_CONFIG } from '../analyzers/universal/schema/config.js';
-import type { Dialect } from '../mcp-tools/discoveryQueries.js';
+import type { Dialect } from '../facts/sql.js';
 import { extractSchemaUsageCandidates } from '../languages/readers/schemaUsageCandidates.js';
 import { extractWithinFileProvenance, evidenceToFact } from '../languages/provenance/withinFile.js';
 import { extractImportSpecifiers } from '../languages/readers/importSpecifiers.js';

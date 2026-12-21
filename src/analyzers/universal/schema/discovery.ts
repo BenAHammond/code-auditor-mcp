@@ -14,12 +14,8 @@ import path from 'path';
 import { DEFAULT_EXCLUDED_ANY_DEPTH_DIRS } from '../../../utils/fileDiscovery.js';
 import type { AST, LanguageAdapter, ASTNode, ImportInfo } from '../../../languages/types.js';
 import type { ProvenanceContext } from '../../../languages/provenance/provenance.js';
-import type {
-  SchemaAnalyzerConfig,
-  TableSourceEntry,
-  TableProvenance,
-  RegistryExtractionContext,
-} from './types.js';
+import type { TableProvenance, RegistryExtractionContext } from './types.js';
+import type { SchemaAnalyzerConfig, TableSourceEntry } from '../../../facts/schema.js';
 import {
   DB_BINDING_NAMES,
   SQL_TAG_NAMES,
@@ -30,8 +26,8 @@ import {
   readModuleFromDisk,
   extractReExports,
 } from './migrations.js';
-import type { Dialect } from '../../../mcp-tools/discoveryQueries.js';
-import { getCallee } from './codeAnalysis.js';
+import type { Dialect } from '../../../facts/sql.js';
+import { getCallee } from '../../../languages/readers/tableReferences.js';
 import { matchesAnyGlob } from '../../../utils/globMatch.js';
 
 /**

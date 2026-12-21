@@ -41,8 +41,6 @@ import {
 import { deriveVendorSets, EMPTY_VENDOR_SURFACES, type VendorSurfaces } from '../../languages/dataAccess/vendorSets.js';
 import { collectTransactionWrappedFunctions, findEnclosingLoop, isStatementConstructionOnly, isSqlStringConstruction, isForOfIterableDbCall, isInsideDbTransaction, loopBodyContainsPrepare, isHoistedStatementReRun, bindsBatchArgument, loopBodyContainsLlmCall, loopBodyContainsMessageLifecycleCall, handleCallSiteIdentity, enclosingIdentity, withoutHeldStatementAssignments, DEFAULT_DATA_ACCESS_CONFIG, buildGoEnv, isFunctionCall, goRootRejected, goEnvAt, goCallOnResult, enclosingCallOf, receiverIsThisRooted, isVariableAssignment, isQueryBuilderShape, stripComments, isOrmPattern, readQuerySqlEvidence, extractMethodName, shouldSkipCallForTemplateArg, extractOrmTables, builderWriteVerb, hasOrmFilterShape, isPrismaObjectForm } from '../../languages/readers/dataAccessCandidates.js';
 import type { DataAccessAnalyzerConfig, DataAccessScanContext } from '../../languages/readers/dataAccessCandidates.js';
-export { extractLoopCallSites, extractLoopQueryRawCandidates, extractDataAccessCallCandidates, DEFAULT_DATA_ACCESS_CONFIG, isQueryBuilderShape, extractOrmTables, builderWriteVerb, hasOrmFilterShape, parameterBoundToStatementType, isPromiseAllMember, COLLECTION_TRANSFORM_METHODS, isSafeDynamicPart, isPrepareAssignedToVariable } from '../../languages/readers/dataAccessCandidates.js';
-export type { LoopCallSite, DataAccessAnalyzerConfig } from '../../languages/readers/dataAccessCandidates.js';
 
 export interface DatabaseCall {
   type: string;

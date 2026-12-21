@@ -14,7 +14,8 @@
 
 import { describe, it, expect } from 'vitest';
 import { computeReachabilityScores } from '../phase/reachability.js';
-import type { FileImportsFact, ReachabilityFact } from '../phase/types.js';
+import type { ReachabilityFact } from '../phase/types.js';
+import type { FileImportsFact } from '../facts/imports.js';
 
 describe('computeReachabilityScores', () => {
   it('scores entry point 1.0, imported 0.5, dead 0.0', () => {

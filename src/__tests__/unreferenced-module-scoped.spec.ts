@@ -19,7 +19,7 @@ import { describe, it, expect } from 'vitest';
 import { unreferencedModuleRule } from '../phase/rules/unreferencedModule.js';
 import { CORPUS_PRODUCERS } from '../phase/producers.js';
 import { computeUnprovenModules } from '../phase/reachability.js';
-import type { FileImportsFact } from '../phase/types.js';
+import type { FileImportsFact } from '../facts/imports.js';
 
 const MOVE = '/repo/src/task/move.ts';
 const INDEX = '/repo/src/task/index.ts';

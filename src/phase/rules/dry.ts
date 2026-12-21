@@ -43,17 +43,10 @@
  */
 
 import { declareNeeds } from '../languageCoverage.js';
-import type {
-  RuleDefinition,
-  Finding,
-  ImportFact,
-  StringLiteralFact,
-  CodeBlockFact,
-  CodeBlockBlock,
-  CodeBlockFragment,
-  ClonePairHistoryFact,
-  ThresholdValues,
-} from '../types.js';
+import type { RuleDefinition, Finding, ClonePairHistoryFact, ThresholdValues } from '../types.js';
+import type { ImportFact } from '../../facts/imports.js';
+import type { StringLiteralFact } from '../../facts/literals.js';
+import type { CodeBlockFact, CodeBlockBlock, CodeBlockFragment } from '../../facts/codeBlocks.js';
 import { RULE_REGISTRY } from '../../analyzers/ruleRegistry.js';
 import { isLuaPath, compileGlobList } from '../../utils/fileDiscovery.js';
 import * as crypto from 'crypto';

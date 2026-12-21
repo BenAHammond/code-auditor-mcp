@@ -12,7 +12,8 @@ import { LanguageRegistry } from '../../languages/LanguageRegistry.js';
 import { extractTablesFromRegistry } from './schema/discovery.js';
 import { parseSqlTables, checkQueryPatterns, findTableReferences, checkUnresolvedQueries, checkUnparseableSql, checkUnresolvedReceiverImports } from './schema/codeAnalysis.js';
 import type { ProvenanceContext } from '../../provenance.js';
-import type { TableSourceEntry, TableProvenance } from './schema/types.js';
+import type { TableProvenance } from './schema/types.js';
+import type { TableSourceEntry } from '../../facts/schema.js';
 import type { LanguageAdapter, AST } from '../../languages/types.js';
 import { NO_DRIVER_REASON } from '../../languages/sql/dialectDetection.js';
 

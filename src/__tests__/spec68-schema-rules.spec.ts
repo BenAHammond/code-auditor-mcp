@@ -15,7 +15,8 @@
  */
 
 import { describe, it, expect } from 'vitest';
-import type { SchemaUsageFact, ResolutionFact, MigrationHistory, ThresholdValues, Finding } from '../phase/types.js';
+import type { ResolutionFact, MigrationHistory, ThresholdValues, Finding } from '../phase/types.js';
+import type { SchemaUsageFact } from '../facts/schema.js';
 import { schemaRules } from '../phase/rules/schema.js';
 
 function u(overrides: Partial<SchemaUsageFact> = {}): SchemaUsageFact {

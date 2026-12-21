@@ -6,7 +6,8 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import * as path from 'node:path';
 import { tempDir } from '../__tests__/helpers/tempDir.js';
 import { initializeLanguages, initParsers, LanguageRegistry } from '../languages/index.js';
-import { findSpecialCases, fixtureMatches } from './fixtureSpecialCases.js';
+import { fixtureMatches } from './fixtureSpecialCases.js';
+import { findSpecialCases } from '../languages/readers/specialCases.js';
 import { detectFixtureSpecialCases } from './rules/shortcuts.js';
 
 beforeAll(async () => {

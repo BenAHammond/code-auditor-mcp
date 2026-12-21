@@ -30,7 +30,8 @@ import { CodeIndexDB } from '../codeIndexDB.js';
 import { resetTailwindExpander } from '../styles/tailwindUtilityExpander.js';
 import { CORPUS_PRODUCERS } from '../phase/producers.js';
 import { undefinedClassRule } from '../phase/rules/styles.js';
-import type { Finding, StylesClassUsage } from '../phase/types.js';
+import type { Finding } from '../phase/types.js';
+import type { StylesClassUsage } from '../facts/styles.js';
 import type { Violation } from '../types.js';
 
 let db: CodeIndexDB;

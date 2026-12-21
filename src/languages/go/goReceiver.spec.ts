@@ -3,7 +3,7 @@ import { describe, it, expect, beforeAll } from 'vitest';
 import { initializeLanguages, initParsers } from '../index.js';
 import { parseOne } from '../../phase/runner.js';
 import { fileProducerFor } from '../../phase/producers.js';
-import type { FunctionIndexFact } from '../../phase/types.js';
+import type { FunctionIndexFact } from '../../facts/functionIndex.js';
 
 beforeAll(async () => {
   initializeLanguages();

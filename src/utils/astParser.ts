@@ -26,7 +26,6 @@ import { isFunctionType, isClassType } from '../languages/tree-sitter/converter.
 // ---------------------------------------------------------------------------
 // Re-export adapter bridge functions for consumers that already import from here
 // ---------------------------------------------------------------------------
-export { getNodeText, getLineAndColumn, hasModifier, calculateComplexity } from '../languages/adapterBridge.js';
 
 // ---------------------------------------------------------------------------
 // AST parse result
@@ -204,5 +203,4 @@ export function findNodesByKind(
 // ---------------------------------------------------------------------------
 // Node helpers
 // ---------------------------------------------------------------------------
-export { isExported } from '../languages/adapterBridge.js';
 export { getNodeName };

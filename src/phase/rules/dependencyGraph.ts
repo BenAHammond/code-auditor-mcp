@@ -34,7 +34,8 @@
  */
 
 import { declareNeeds } from '../languageCoverage.js';
-import type { RuleDefinition, Finding, Entity, ReachabilityFact } from '../types.js';
+import type { RuleDefinition, Finding, ReachabilityFact } from '../types.js';
+import type { Entity } from '../../facts/entities.js';
 import type { ModuleLinkFact } from '../../facts/graph.js';
 import type { Resolution } from '../../types.js';
 import { RULE_REGISTRY } from '../../analyzers/ruleRegistry.js';
@@ -46,7 +47,7 @@ import {
   type DependencyIssue,
   type DependencySuggestion,
 } from '../../core/dependencyGraphBuilder.js';
-import type { CrossLanguageEntity, CrossReference } from '../../types/crossLanguage.js';
+import type { CrossLanguageEntity, CrossReference } from '../../facts/crossLanguage.js';
 import path from 'node:path';
 
 /** The shared declaration for the six dependency-graph rules. */

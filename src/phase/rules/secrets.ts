@@ -20,7 +20,9 @@
 
 import { declareNeeds } from '../languageCoverage.js';
 import { idiomFor } from '../idioms.js';
-import type { RuleDefinition, Finding, SecretCandidate, CandidateSite, StringLiteralFact } from '../types.js';
+import type { RuleDefinition, Finding, CandidateSite } from '../types.js';
+import type { SecretCandidate } from '../../facts/security.js';
+import type { StringLiteralFact } from '../../facts/literals.js';
 import { RULE_REGISTRY } from '../../analyzers/ruleRegistry.js';
 import { classifySecret, credentialFormat, isCredentialName, isCredentialSelector, isDocumentedExample, type SecretEvidence } from '../../analyzers/secretEvidence.js';
 import { isEnvFileName } from '../../utils/fileDiscovery.js';

@@ -16,14 +16,7 @@ import { withRuleTiming } from '../ruleTiming.js';
 import type { AnalyzerResult, IndexHandle, Violation, Resolution, CoverageDiagnostic, StylesAnalyzerConfig } from '../../types.js';
 import type { AST, LanguageAdapter } from '../../languages/types.js';
 import { makeVisitorStatus } from '../../pipeline.js';
-import type {
-  NormalizedDeclaration,
-  NormalizedValue,
-  NormalizedColor,
-  NormalizedLength,
-  StyleToken,
-  StyleClassUsage,
-} from '../../styles/types.js';
+import type { NormalizedDeclaration, NormalizedValue, NormalizedColor, NormalizedLength, StyleToken, StyleClassUsage } from '../../facts/styles.js';
 import { getTailwindExpander, type TailwindUtilityExpander } from '../../styles/tailwindUtilityExpander.js';
 import { normalizeValue } from '../../core/cssValues.js';
 import {

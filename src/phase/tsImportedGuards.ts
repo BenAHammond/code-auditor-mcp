@@ -15,7 +15,8 @@
 
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
-import type { AstFile, ExportSymbolFact } from './types.js';
+import type { AstFile } from './types.js';
+import type { ExportSymbolFact } from '../facts/imports.js';
 import { extractExportSymbols } from '../languages/readers/exportSymbols.js';
 import { LanguageRegistry } from '../languages/LanguageRegistry.js';
 import { inRepoFileSet, resolveSpecifier } from '../analyzers/receiverResolution.js';

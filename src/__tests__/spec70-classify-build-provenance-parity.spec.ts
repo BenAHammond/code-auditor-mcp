@@ -31,7 +31,7 @@ import {
 import { buildBindingEnv } from '../languages/provenance/receiverRoot.js';
 import { classifyBuildProvenance } from '../phase/receiverProvenance.js';
 import { DEFAULT_SCHEMA_CONFIG } from '../analyzers/universal/schema/config.js';
-import type { Dialect } from '../mcp-tools/discoveryQueries.js';
+import type { Dialect } from '../facts/sql.js';
 
 let tsAdapter: LanguageAdapter;
 

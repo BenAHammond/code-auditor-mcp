@@ -4,7 +4,8 @@
  * it, which needs the project's package.json.
  */
 
-import type { AstFile, ExportedValueFact } from './types.js';
+import type { AstFile } from './types.js';
+import type { ExportedValueFact } from '../facts/documentation.js';
 import { isFrameworkDefinedExport } from './frameworkExports.js';
 import { readExportedValues } from '../languages/readers/exportedValues.js';
 

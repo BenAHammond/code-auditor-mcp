@@ -5,7 +5,7 @@
  */
 
 import type { AST, ASTNode } from '../types.js';
-import type { CrossLanguageEntity, ParameterInfo } from '../../types/crossLanguage.js';
+import type { CrossLanguageEntity, ParameterInfo } from '../../facts/crossLanguage.js';
 import { walkAST, getNodeText, getFieldNode, calculateComplexity, isExported } from '../adapterBridge.js';
 import { clSignatureText, clBodyText, clNodeName, clEntityId, clCollectCallees, clCollectFileReferences, clCollectNamespaceBindings, clMakeFunction } from '../entityExtraction.js';
 

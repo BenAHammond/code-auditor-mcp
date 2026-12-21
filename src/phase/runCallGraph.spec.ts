@@ -4,7 +4,7 @@
  */
 import { describe, it, expect } from 'vitest';
 import { buildRunCallGraph } from './runCallGraph.js';
-import type { FunctionIndexFact } from './types.js';
+import type { FunctionIndexFact } from '../facts/functionIndex.js';
 
 /** A function-index entry with only what the graph reads. */
 function fn(file: string, name: string, line: number, functionCalls: string[] = []): FunctionIndexFact {

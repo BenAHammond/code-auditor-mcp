@@ -5,7 +5,6 @@
 
 import { FunctionMetadata, ComponentMetadata, EnhancedFunctionMetadata } from '../types.js';
 
-export type { CrossLanguageEntity, ParameterInfo, CrossReference, APIContract, TypeSchema, ErrorSchema, AuthenticationSpec, RateLimitSpec, JSDocInfo, DependencyGraph, DependencyNode, DependencyEdge, DependencyCycle, DependencyMetrics } from '../facts/crossLanguage.js';
 import type { CrossLanguageEntity, ParameterInfo, CrossReference, APIContract, TypeSchema, ErrorSchema, AuthenticationSpec, RateLimitSpec, JSDocInfo, DependencyGraph, DependencyNode, DependencyEdge, DependencyCycle, DependencyMetrics } from '../facts/crossLanguage.js';
 
 

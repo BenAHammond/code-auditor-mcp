@@ -3,7 +3,7 @@
  * Detects mismatches between frontend and backend APIs
  */
 
-import { TypeSchema, ErrorSchema } from '../../types/crossLanguage.js';
+import { TypeSchema, ErrorSchema } from '../../facts/crossLanguage.js';
 import { Violation } from '../../types.js';
 
 export interface APIEndpoint {

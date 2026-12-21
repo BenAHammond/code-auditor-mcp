@@ -43,7 +43,9 @@ import { CodeIndexDB } from '../codeIndexDB.js';
 import { mineConventions } from '../conventions/conventionMiner.js';
 import { mineConventionsFromFunctionIndex } from '../phase/conventionMining.js';
 import { analyzeConventions } from '../phase/runner.js';
-import type { FunctionIndexFact, MinedConvention, ExportFormFact } from '../phase/types.js';
+import type { MinedConvention } from '../phase/types.js';
+import type { FunctionIndexFact } from '../facts/functionIndex.js';
+import type { ExportFormFact } from '../facts/imports.js';
 import type { ExportInfo } from '../languages/types.js';
 import type { Convention, ConventionMiningConfig, Violation } from '../types.js';
 

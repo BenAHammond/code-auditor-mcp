@@ -5,7 +5,7 @@
  * and default config are importable without pulling in the whole analyzer.
  */
 
-import type { SchemaAnalyzerConfig } from './types.js';
+import type { SchemaAnalyzerConfig } from '../../../facts/schema.js';
 
 import { SQL_TAG_NAMES, DB_BINDING_NAMES, DB_WRAPPER_NAMES } from '../../../languages/sql/sqlTags.js';
 export { SQL_TAG_NAMES, DB_BINDING_NAMES, DB_WRAPPER_NAMES };

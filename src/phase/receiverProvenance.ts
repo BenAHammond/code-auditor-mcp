@@ -23,17 +23,9 @@
  */
 
 import path from 'node:path';
-import type {
-  WithinFileProvenanceFact,
-  TsWithinFileProvenanceProjection,
-  GoWithinFileProvenanceProjection,
-  ImportSpecifiersFact,
-  ExportSymbolFact,
-  GoPackageBindingFact,
-  GoPackageBinding,
-  ProvenanceEvidenceFact,
-  TsBindingFact,
-} from './types.js';
+import type { WithinFileProvenanceFact, TsWithinFileProvenanceProjection, GoWithinFileProvenanceProjection, ProvenanceEvidenceFact, TsBindingFact } from '../facts/provenance.js';
+import type { ImportSpecifiersFact, ExportSymbolFact } from '../facts/imports.js';
+import type { GoPackageBindingFact, GoPackageBinding } from '../facts/packageBindings.js';
 import { creditSqlArgumentRoot, type ProvenanceEvidence, type R3Site } from '../languages/provenance/provenance.js';
 import { isPackageSpecifier } from '../languages/typescript/moduleSpecifier.js';
 import {
@@ -48,7 +40,7 @@ import {
   type TsWithinFileProvenanceExtract,
 } from '../languages/provenance/tsExpressionDescriptor.js';
 import type { RootResolutionEnv, Binding } from '../languages/provenance/receiverRoot.js';
-import type { Dialect } from '../mcp-tools/discoveryQueries.js';
+import type { Dialect } from '../facts/sql.js';
 import {
   resolveSpecifier,
   inRepoFileSet,

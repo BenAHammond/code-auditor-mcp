@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { expandUtility } from './tailwindExpander.js';
-import type { TailwindThemeTokens } from '../../styles/tailwindConfigLoader.js';
+import type { TailwindThemeTokens } from '../../facts/styles.js';
 
 /**
  * Regression: `shadow-*` box-shadow utilities must resolve against a boxShadow

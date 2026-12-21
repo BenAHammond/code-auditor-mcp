@@ -22,7 +22,7 @@ import { initParsers, initializeLanguages, LanguageRegistry } from '../languages
 import type { LanguageAdapter } from '../languages/types.js';
 import { runDataAccessSlice } from '../phase/runner.js';
 import { extractTablesFromRegistry } from '../analyzers/universal/schema/discovery.js';
-import type { TableSourceEntry } from '../analyzers/universal/schema/types.js';
+import type { TableSourceEntry } from '../facts/schema.js';
 import { scanFile } from '../componentScanner.js';
 import { checkRawElements, DEFAULT_REACT_CONFIG } from '../analyzers/reactAnalyzer.js';
 import { extractClassUsageFromCSSAst } from '../languages/css/cssAstExtractor.js';

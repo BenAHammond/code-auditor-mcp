@@ -67,8 +67,8 @@ import {
   extractTablesFromRegistry,
 } from './analyzers/universal/schema/discovery.js';
 import { buildBindingEnv, type RootResolutionEnv } from './languages/provenance/receiverRoot.js';
-import type { CrossLanguageEntity } from './types/crossLanguage.js';
-import type { Dialect } from './mcp-tools/discoveryQueries.js';
+import type { CrossLanguageEntity } from './facts/crossLanguage.js';
+import type { Dialect } from './facts/sql.js';
 import { harvestDefinedClasses } from './languages/css/definedClasses.js';
 import { classifyExportKind } from './conventions/conventionMiner.js';
 
@@ -684,8 +684,8 @@ export function createStylesSourceVisitor(): Stage2Visitor {
     getRuleIds: () => [],
     async visit(ast: unknown, adapter: unknown, context: VisitorContext, sourceCode: string) {
       // Lazy-load to avoid circular dependency issues at module load time.
-      const { extractDeclarations } = await import('./styles/styleExtractor.js');
-      const { extractClassUsage } = await import('./styles/styleIndexer.js');
+      const { extractDeclarations } = await import('./languages/css/styleDeclarations.js');
+      const { extractClassUsage } = await import('./languages/css/classUsage.js');
       const { harvestCssInJsStyleClasses } = await import('./languages/css/cssInJsHarvest.js');
       const { loadTailwindConfig } = await import('./styles/tailwindConfigLoader.js');
       const tsAst = ast as AST;

@@ -15,7 +15,7 @@
 import { describe, it, expect, beforeAll } from 'vitest';
 import { initializeLanguages, initParsers } from '../languages/index.js';
 import { buildSchemaUsage } from '../phase/runner.js';
-import type { SchemaUsageFact } from '../phase/types.js';
+import type { SchemaUsageFact } from '../facts/schema.js';
 
 beforeAll(async () => {
   initializeLanguages();

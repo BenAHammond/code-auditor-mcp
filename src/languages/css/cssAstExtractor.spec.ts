@@ -20,7 +20,7 @@ import {
   resetUnresolvedNestingCount,
   unresolvedNestingCount,
 } from './cssAstExtractor.js';
-import type { NormalizedDeclaration, StyleClassUsage } from '../../styles/types.js';
+import type { NormalizedDeclaration, StyleClassUsage } from '../../facts/styles.js';
 
 // ---------------------------------------------------------------------------
 // Helpers

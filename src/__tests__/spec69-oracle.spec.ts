@@ -25,7 +25,7 @@ import { PRODUCERS, noOracleProcessors } from '../phase/producers.js';
 import { oracleShortfall, countOracle, noOracle, countDdlOps, countExportSymbols } from '../phase/oracles.js';
 import { runPhaseModelOverFiles } from '../phase/phaseModel.js';
 import { parseOne } from '../phase/runner.js';
-import { collectExports } from '../analyzers/receiverResolution.js';
+import { collectExports } from '../languages/readers/exportCollection.js';
 import type { ParsedFile } from '../phase/types.js';
 
 beforeAll(async () => {

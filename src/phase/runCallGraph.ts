@@ -8,7 +8,8 @@
  */
 
 import { dirname } from 'node:path';
-import type { CallGraphFact, FunctionIndexFact } from './types.js';
+import type { CallGraphFact } from './types.js';
+import type { FunctionIndexFact } from '../facts/functionIndex.js';
 import { isMethodOfCallResult } from '../utils/dependencyExtractor.js';
 
 /** The name a call or a declaration ends in: `h.db.Exec` → `Exec`,

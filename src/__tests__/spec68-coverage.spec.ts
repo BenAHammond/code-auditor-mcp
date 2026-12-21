@@ -27,7 +27,8 @@
 import { describe, it, expect } from 'vitest';
 import { deriveCoverage, presentFormatsOf } from '../phase/coverage.js';
 import { MIGRATED_RULES } from '../phase/rules/registry.js';
-import type { FactKind, Format, RuleDefinition } from '../phase/types.js';
+import type { FactKind, RuleDefinition } from '../phase/types.js';
+import type { Format } from '../facts/format.js';
 
 /** A minimal synthetic rule. `analyze` is never called by coverage derivation. */
 function rule(id: string, formats: Format[], facts: FactKind[]): RuleDefinition<any> {

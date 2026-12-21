@@ -23,12 +23,14 @@
 import { describe, it, expect, beforeAll, beforeEach, afterAll } from 'vitest';
 import { UniversalConventionsAnalyzer } from '../analyzers/universal/UniversalConventionsAnalyzer.js';
 import { CodeIndexDB } from '../codeIndexDB.js';
-import { mineConventions, parseFileImports } from '../conventions/conventionMiner.js';
+import { mineConventions } from '../conventions/conventionMiner.js';
+import { parseFileImports } from '../languages/readers/importStatements.js';
 import { mineConventionsFromFunctionIndex } from '../phase/conventionMining.js';
 import { analyzeConventions } from '../phase/runner.js';
-import type { FunctionIndexFact, MinedConvention, ImportFormFact } from '../phase/types.js';
-import type { Convention, ConventionMiningConfig } from '../types.js';
-import type { Violation } from '../types.js';
+import type { MinedConvention } from '../phase/types.js';
+import type { FunctionIndexFact } from '../facts/functionIndex.js';
+import type { ImportFormFact } from '../facts/imports.js';
+import type { Convention, ConventionMiningConfig, Violation } from '../types.js';
 
 let db: CodeIndexDB;
 

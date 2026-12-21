@@ -21,20 +21,10 @@ import type { AST, ASTNode, DynamicPart } from '../languages/types.js';
 import { buildDataAccessCalls } from '../phase/runner.js';
 import type { ResolvedQuery } from '../phase/types.js';
 import { extractStaticSql } from '../languages/provenance/sqlLiteral.js';
-import {
-  isQueryBuilderShape,
-  extractOrmTables,
-  builderWriteVerb,
-  hasOrmFilterShape,
-  isPrepareAssignedToVariable,
-  parameterBoundToStatementType,
-  isPromiseAllMember,
-  isSafeDynamicPart,
-  isDbCallNode,
-  DEFAULT_DATA_ACCESS_CONFIG,
-} from '../analyzers/universal/UniversalDataAccessAnalyzer.js';
+import { isDbCallNode } from '../analyzers/universal/UniversalDataAccessAnalyzer.js';
+import { isQueryBuilderShape, extractOrmTables, builderWriteVerb, hasOrmFilterShape, isPrepareAssignedToVariable, parameterBoundToStatementType, isPromiseAllMember, isSafeDynamicPart, DEFAULT_DATA_ACCESS_CONFIG } from '../languages/readers/dataAccessCandidates.js';
 import { isD1RestCall, extractTopLevelIdentifiers } from '../languages/provenance/provenance.js';
-import { deriveVendorSets, EMPTY_VENDOR_SURFACES } from '../analyzers/vendorSurfaces.js';
+import { deriveVendorSets, EMPTY_VENDOR_SURFACES } from '../languages/dataAccess/vendorSets.js';
 
 beforeAll(async () => {
   initializeLanguages();

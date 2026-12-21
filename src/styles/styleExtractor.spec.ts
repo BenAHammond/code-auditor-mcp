@@ -15,8 +15,8 @@
  * before splitting into lines, eliminating the class of bug.
  */
 import { describe, it, expect } from 'vitest';
-import { extractDeclarationsFromBlock } from './styleExtractor.js';
-import type { NormalizedDeclaration } from './types.js';
+import { extractDeclarationsFromBlock } from '../languages/css/styleDeclarations.js';
+import type { NormalizedDeclaration } from '../facts/styles.js';
 
 /** Shorthand: extract declarations from a CSS block and return {property, rawValue} pairs. */
 function extract(block: string): Array<{ property: string; rawValue: string }> {

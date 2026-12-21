@@ -25,11 +25,11 @@ import { describe, it, expect, beforeAll } from 'vitest';
 import { initializeLanguages, initParsers } from '../languages/index.js';
 import { LanguageRegistry } from '../languages/LanguageRegistry.js';
 import { extractDeclarationsFromCSSAst, extractClassUsageFromCSSAst } from '../languages/css/cssAstExtractor.js';
-import { extractDeclarations } from '../styles/styleExtractor.js';
-import { extractClassUsage } from '../styles/styleIndexer.js';
+import { extractDeclarations } from '../languages/css/styleDeclarations.js';
+import { extractClassUsage } from '../languages/css/classUsage.js';
 import { harvestMarkupStyleClasses } from '../languages/css/markupStyleHarvest.js';
 import { CORPUS_PRODUCERS } from '../phase/producers.js';
-import type { StyleDeclarationsFile } from '../phase/types.js';
+import type { StyleDeclarationsFile } from '../facts/styles.js';
 
 let registry: LanguageRegistry;
 

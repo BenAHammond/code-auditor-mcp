@@ -43,7 +43,7 @@ import {
 } from '../languages/provenance/receiverRoot.js';
 import { makeHeritageResolver } from '../analyzers/receiverResolution.js';
 import { extractR3Sites } from '../languages/provenance/provenance.js';
-import { extractDataAccessCallCandidates } from '../analyzers/universal/UniversalDataAccessAnalyzer.js';
+import { extractDataAccessCallCandidates } from '../languages/readers/dataAccessCandidates.js';
 import { identifyHandle, type HandleVerdict } from '../languages/provenance/handleIdentification.js';
 
 let tsAdapter: LanguageAdapter;

@@ -22,7 +22,7 @@
 import { describe, it, expect } from 'vitest';
 import { unreferencedModuleRule } from '../phase/rules/unreferencedModule.js';
 import { CORPUS_PRODUCERS } from '../phase/producers.js';
-import type { FileImportsFact } from '../phase/types.js';
+import type { FileImportsFact } from '../facts/imports.js';
 
 /** One exported-but-unimported module: a dead-code candidate under the old
  *  wording, "unreferenced within this tree" under the proven claim. */

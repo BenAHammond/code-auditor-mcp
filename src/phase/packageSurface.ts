@@ -5,7 +5,7 @@
  * `go-package-bindings` facts; the SQL rules and the receiver consumers use them.
  */
 
-import type { GoPackageBindingFact } from './types.js';
+import type { GoPackageBindingFact } from '../facts/packageBindings.js';
 import { validatorTokenVerdict } from '../languages/go/goIdentifierGuards.js';
 
 /** What a Go package declares that SQL built in it can rely on. */

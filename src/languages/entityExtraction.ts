@@ -7,7 +7,7 @@
  */
 
 import type { ASTNode } from './types.js';
-import type { CrossLanguageEntity, ParameterInfo } from '../types/crossLanguage.js';
+import type { CrossLanguageEntity, ParameterInfo } from '../facts/crossLanguage.js';
 
 /** A function entity, whose metadata is always present. */
 export type FunctionEntity = CrossLanguageEntity & { metadata: NonNullable<CrossLanguageEntity['metadata']> };

@@ -18,13 +18,8 @@ import { UniversalAnalyzer } from '../../languages/UniversalAnalyzer.js';
 import { withRuleTiming } from '../ruleTiming.js';
 import type { AnalyzerResult, Violation, ConventionsAnalyzerConfig, CoverageDiagnostic, IndexHandle } from '../../types.js';
 import { makeVisitorStatus } from '../../pipeline.js';
-import {
-  detectCase,
-  detectErrorHandlingShape,
-  detectExportForm,
-  parseFileImports,
-  hasNonLatinChars,
-} from '../../conventions/conventionMiner.js';
+import { detectCase, detectErrorHandlingShape, detectExportForm, hasNonLatinChars } from '../../conventions/conventionMiner.js';
+import { parseFileImports } from '../../languages/readers/importStatements.js';
 import type { ExportInfo } from '../../languages/types.js';
 
 // SQLite bind-parameter ceiling (see UniversalStylesAnalyzer for the same bound).

@@ -24,7 +24,7 @@
 
 import { analyzeJsonSchemas } from '../analyzers/universal/schema/jsonSchema.js';
 import { DEFAULT_SCHEMA_CONFIG } from '../analyzers/universal/schema/config.js';
-import type { SchemaAnalyzerConfig } from '../analyzers/universal/schema/types.js';
+import type { SchemaAnalyzerConfig } from '../facts/schema.js';
 import type { JsonDocumentFact, SchemaValidationFact } from './types.js';
 
 /** The invalid-json message: where, why, and what to do, including the one
