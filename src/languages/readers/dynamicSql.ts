@@ -9,14 +9,15 @@
  * `dynamic-sql-construction` rule reads.
  *
  * `DynamicSqlCandidate` is structurally identical to the `DynamicSqlFact` fact,
- * so the mapping is the identity — this module owns only the `AstFile` → fact
+ * so the mapping is the identity — this module owns only the `ReaderFile` → fact
  * unwrapping, and the fact shape is pinned in `phase/types.ts`.
  */
 
-import type { AstFile, DynamicSqlFact } from './types.js';
-import { collectDynamicSqlCandidates } from '../analyzers/universal/schema/codeAnalysis.js';
+import type { ReaderFile } from '../readerFile.js';
+import type { DynamicSqlFact } from '../../facts/sql.js';
+import { collectDynamicSqlCandidates } from './dynamicSqlCandidates.js';
 
 /** Extract the per-file dynamic-SQL construction candidates from one parsed file. */
-export function extractDynamicSql(file: AstFile): DynamicSqlFact[] {
+export function extractDynamicSql(file: ReaderFile): DynamicSqlFact[] {
   return collectDynamicSqlCandidates(file.ast, file.adapter, file.source);
 }

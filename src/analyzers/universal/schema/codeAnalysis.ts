@@ -10,7 +10,7 @@
  */
 
 import type { Violation, CoverageDiagnostic } from '../../../types.js';
-import { goDynamicSqlCall, goSqlArgument, type GoSyntaxNode } from '../../../languages/go/goSqlSafety.js';
+import { goSqlArgument, type GoSyntaxNode } from '../../../languages/go/goSqlSafety.js';
 import { getRawNode } from '../../../languages/tree-sitter/rawNode.js';
 import { FUNCTION_NODE_TYPES, findEnclosingFunctionIdentity, functionIdentityLabel, type FunctionIdentity } from '../../../languages/functionIdentity.js';
 export { findEnclosingFunctionIdentity, functionIdentityLabel, type FunctionIdentity };
@@ -32,9 +32,15 @@ import { OrmAdapterRegistry } from '../../orm/index.js';
 import { SQL_TAG_NAMES, DEFAULT_SCHEMA_CONFIG } from './config.js';
 import type { SchemaAnalyzerConfig, TableReference } from './types.js';
 import { createSchemaViolation } from './violations.js';
-import { parseSqlProgramTolerant, collectTypedRelations, DEFAULT_SQL_DIALECT, isSqlEvidence, parseSql, type TypedRelation } from '../../../languages/sql/sqlAst.js';
+import { parseSqlProgramTolerant, collectTypedRelations, DEFAULT_SQL_DIALECT, isSqlEvidence, type TypedRelation } from '../../../languages/sql/sqlAst.js';
 import { NO_DRIVER_REASON } from '../../../languages/sql/dialectDetection.js';
 import type { Dialect } from '../../../mcp-tools/discoveryQueries.js';
+import { collectDynamicSqlCandidates, countSqlKeywordOccurrences, offsetToLocation } from '../../../languages/readers/dynamicSqlCandidates.js';
+import { extractQuerySiteOffsets } from '../../../languages/readers/querySiteOffsets.js';
+export { extractQuerySiteOffsets } from '../../../languages/readers/querySiteOffsets.js';
+export type { QuerySiteOffset } from '../../../languages/readers/querySiteOffsets.js';
+export { collectDynamicSqlCandidates, countSqlKeywordOccurrences, offsetToLocation, findClosestNodeAt } from '../../../languages/readers/dynamicSqlCandidates.js';
+export type { DynamicSqlCandidate } from '../../../languages/readers/dynamicSqlCandidates.js';
 
 /**
  * Bundled inputs for `findTableReferences`: config, provenance context, and the
@@ -979,167 +985,6 @@ export function checkQueryPatterns(
   return violations;
 }
 
-/** Regexes for dangerous query/execute call sites (global flag for iteration). */
-const DANGEROUS_SQL_PATTERNS: RegExp[] = [
-  /query\s*\(\s*`[^`]*\$\{[^}]+\}[^`]*`/g,
-  /query\s*\(\s*['"][^'"]*['"]?\s*\+/g,
-  /execute\s*\(\s*['"][^'"]*['"]?\s*\+/g,
-];
-// Go reads its candidates from the AST (goDynamicSqlCall), not these patterns.
-
-/** Node types whose text is data, not code: a match starting in one is not a call. */
-const TEXT_NODE_TYPES = new Set(['string', 'string_fragment', 'template_string', 'comment']);
-
-/**
- * True when `node` lies in a string literal or comment rather than in code. A
- * template substitution (`${…}`) is code again, so the walk stops there.
- */
-function isInsideText(node: ASTNode | null): boolean {
-  for (let n: ASTNode | undefined = node ?? undefined; n; n = n.parent) {
-    if (n.type === 'template_substitution') return false;
-    if (TEXT_NODE_TYPES.has(n.type)) return true;
-  }
-  return false;
-}
-
-/**
- * One dynamic-SQL-construction candidate: a dangerous query/execute call site
- * that survived the parameterized-query and taint-safety filters. The
- * serializable projection the `dynamic-sql` fact carries and the
- * `dynamic-sql-construction` rule reads — `symbol` is the stable per-file key
- * (the legacy finding's `functionName`), `enclosingFn` the bare function label
- * the message interpolates.
- */
-export interface DynamicSqlCandidate {
-  file: string;
-  line: number;
-  column: number;
-  enclosingFn: string;
-  symbol: string;
-  /** Go: names from sibling files of the package the site is safe given, if
-   *  every one is a package-level `const` there (settled corpus-side). */
-  siblingConstants?: readonly string[];
-  /** Go: the spliced values not proven safe, as source text (for the message). */
-  unproven?: readonly string[];
-}
-
-/** Bundled inputs for the per-match injection check. */
-interface InjectionCheckContext {
-  ast: AST;
-  adapter: LanguageAdapter;
-  sourceCode: string;
-  symbolOrdinals: Map<string, number>;
-}
-
-/**
- * Evaluate a single dangerous-pattern match: skip parameterized queries and
- * taint-safe dynamic strings, else produce a dynamic-sql-construction candidate.
- */
-function collectInjectionMatch(ctx: InjectionCheckContext, match: RegExpExecArray): DynamicSqlCandidate | null {
-  const { ast, adapter, sourceCode, symbolOrdinals } = ctx;
-
-  const location = offsetToLocation(sourceCode, match.index, { line: 1, column: 1 });
-
-  // Find enclosing function from the AST at this position
-  const node = findClosestNodeAt(ast.root, location, adapter);
-  // `query(` written inside a string or comment (a doc sample, a help text) is
-  // text, not a call: nothing is concatenated at run time.
-  if (isInsideText(node)) return null;
-  const callNode = findEnclosingCallExpression(node, adapter);
-
-  // Parameterized queries pass a bound-params argument (`query(sql, params)`).
-  // When the matched literal's enclosing call carries a second argument, the
-  // interpolated `${...}` segments are compile-time clauses whose `?`
-  // placeholders are bound by that argument — not an injection vector.  This is
-  // checked at the *call* level (two source forms below), not by looking for a
-  // comma immediately after the match: a *nested* template fragment inside the
-  // first argument — `query(\`...\${scope ? \` WHERE \${scope.clause}\` : ''}\`,
-  // scope?.params)` — ends the regex match at the inner template's backtick, so
-  // the `,` lands several characters later and a bare `^\s*,` lookahead misses
-  // it.  The data-access analyzer's checkQuerySecurity applies the same signal.
-  const afterMatch = sourceCode.slice(match.index + match[0].length);
-  if (/^\s*,/.test(afterMatch) || (callNode && callHasBindParams(callNode, adapter, sourceCode))) {
-    return null;
-  }
-
-  // Taint-aware safety check (Spec 33 Item 11a): clear the finding when the
-  // query argument's dynamic parts are all provably safe. The naive regex
-  // cannot tell trusted-DDL interpolation (`query(\`CREATE TABLE ${name}...\`)`
-  // with a constant/sanitized name) from raw-input interpolation, so the
-  // distinction is delegated to the adapter's dynamic-string safety analysis
-  // (isSafeInterpolation / resolveLocalConstant) — the same signal the
-  // data-access analyzer already trusts for sql-injection-risk.
-  if (callNode && isAllDynamicPartsSafe(callNode, ast, adapter, sourceCode)) {
-    return null;
-  }
-
-  // Safe given other files (an imported validator): the rule settles it.
-  const candidate = dynamicSqlCandidate(ctx, node, location);
-  const siblingConstants = callNode ? unsafePartsDependencies(callNode, ast, adapter, sourceCode) : [];
-  return siblingConstants.length > 0 ? { ...candidate, siblingConstants } : candidate;
-}
-
-/**
- * The names under which a dynamic query argument's unproven parts are safe,
- * as the adapter's `siblingConstantDependencies` reports them, or `[]` when
- * some part is unsafe whatever other files hold.
- *
- * @param callNode The query call.
- * @param ast The parsed file AST.
- * @param adapter The language adapter.
- * @param sourceCode The raw source text.
- * @returns The names, sorted, or `[]`.
- */
-function unsafePartsDependencies(
-  callNode: ASTNode,
-  ast: AST,
-  adapter: LanguageAdapter,
-  sourceCode: string,
-): readonly string[] {
-  if (!adapter.siblingConstantDependencies || !adapter.getDynamicParts || !adapter.isSafeInterpolation) return [];
-  const names = new Set<string>();
-  for (const part of adapter.getDynamicParts(callNode, sourceCode)) {
-    if (!part.node || adapter.isSafeInterpolation(part.node, ast, sourceCode)) continue;
-    const deps = adapter.siblingConstantDependencies(part.node, ast, sourceCode);
-    if (!deps) return [];
-    for (const d of deps) names.add(d);
-  }
-  return [...names].sort();
-}
-
-/** A dynamic-SQL candidate at `location`, labelled by its enclosing function
- *  with a per-file ordinal so each one's symbol is stable. */
-function dynamicSqlCandidate(
-  ctx: InjectionCheckContext,
-  node: ASTNode | null,
-  location: { line: number; column: number },
-): DynamicSqlCandidate {
-  const { ast, adapter, symbolOrdinals } = ctx;
-  const enclosingFn = node ? functionIdentityLabel(findEnclosingFunctionIdentity(node, adapter, ast.filePath)) : 'top-level';
-  const baseSymbol = `${enclosingFn}:dynamic-sql-construction`;
-  const ordinal = (symbolOrdinals.get(baseSymbol) ?? 0) + 1;
-  symbolOrdinals.set(baseSymbol, ordinal);
-  const symbol = ordinal > 1 ? `${baseSymbol}:${ordinal}` : baseSymbol;
-  return { file: ast.filePath, line: location.line, column: location.column, enclosingFn, symbol };
-}
-
-/** Go's dynamic-SQL candidates, from the AST: every database call whose SQL
- *  argument is built from a value not proven safe (see goDynamicSqlCall). */
-function collectGoDynamicSqlCandidates(ctx: InjectionCheckContext): DynamicSqlCandidate[] {
-  const { ast, adapter } = ctx;
-  const out: DynamicSqlCandidate[] = [];
-  for (const call of adapter.findNodes(ast, { custom: (n) => n.type === 'call_expression' })) {
-    const site = goDynamicSqlCall(getRawNode(call) as unknown as GoSyntaxNode);
-    if (!site) continue;
-    // tree-sitter positions are 0-based; findings are 1-based.
-    const at = (site.method as unknown as { startPosition: { row: number; column: number } }).startPosition;
-    const candidate = dynamicSqlCandidate(ctx, call, { line: at.row + 1, column: at.column + 1 });
-    const withUnproven = site.unproven.length > 0 ? { ...candidate, unproven: site.unproven } : candidate;
-    out.push(site.siblingConstants.length > 0 ? { ...withUnproven, siblingConstants: site.siblingConstants } : withUnproven);
-  }
-  return out;
-}
-
 /**
  * The dynamic-sql-construction message: which spliced value could not be
  * proven safe, why that matters, and the two fixes (a parameter for a value; an
@@ -1159,42 +1004,6 @@ export function dynamicSqlMessage(c: { enclosingFn: string; unproven?: readonly 
   return `${what}. A spliced value is not escaped, so a value containing a quote can change the statement. ` +
     'If it is a value, pass it as a query parameter instead. If it is an identifier (a table or column name, which cannot be a parameter), ' +
     'check it against a fixed list of allowed names, or quote it with the driver\'s identifier quoting, before building the query.';
-}
-
-/**
- * Detect potential SQL injection in query/execute calls.
- *
- * @param ast The parsed file AST.
- * @param adapter The language adapter for the file's syntax.
- * @param sourceCode The raw source text.
- * @returns SQL-injection violations.
- */
-export function collectDynamicSqlCandidates(
-  ast: AST,
-  adapter: LanguageAdapter,
-  sourceCode: string
-): DynamicSqlCandidate[] {
-  const candidates: DynamicSqlCandidate[] = [];
-  const ctx: InjectionCheckContext = {
-    ast,
-    adapter,
-    sourceCode,
-    symbolOrdinals: new Map<string, number>(),
-  };
-
-  if (adapter.name === 'go') return collectGoDynamicSqlCandidates(ctx);
-
-  for (const pattern of DANGEROUS_SQL_PATTERNS) {
-    // Clone regex to reset state (global regexes track lastIndex)
-    const re = new RegExp(pattern.source, pattern.flags);
-    let match: RegExpExecArray | null;
-    while ((match = re.exec(sourceCode)) !== null) {
-      const candidate = collectInjectionMatch(ctx, match);
-      if (candidate) candidates.push(candidate);
-    }
-  }
-
-  return candidates;
 }
 
 /**
@@ -1223,82 +1032,6 @@ export function checkSQLInjection(
       { severity: 'critical', rule: 'dynamic-sql-construction', symbol: c.symbol }
     )
   );
-}
-
-/**
- * Walk up from a node to the enclosing call_expression, if any.  Used by
- * checkSQLInjection to map a regex match location back to the query(...)/
- * execute(...) call whose string argument is under test.
- */
-function findEnclosingCallExpression(
-  node: ASTNode | null,
-  adapter: LanguageAdapter
-): ASTNode | null {
-  let current = node;
-  while (current) {
-    if (adapter.getNodeType(current) === 'call_expression') return current;
-    current = adapter.getParent(current);
-  }
-  return null;
-}
-
-/** True when the call expression carries a second argument — the bound-params
- *  argument of a parameterized `query(sql, params)` / `execute(sql, params)`.
- *  Mirrors the argument-count signal `isWrapperFunctionWithBindParams` uses. */
-function callHasBindParams(callNode: ASTNode, adapter: LanguageAdapter, sourceCode: string): boolean {
-  const realArgs = adapter.callArguments(callNode);
-  // Go's `…Context` variants take a context.Context before the SQL, so bound
-  // values start one argument later.
-  const callee = adapter.getChildren(callNode)[0];
-  const leadingContext = callee !== undefined && /Context$/.test(adapter.getNodeText(callee, sourceCode)) ? 1 : 0;
-  return realArgs.length - leadingContext >= 2;
-}
-
-/**
- * True when a dynamic query/execute string argument is provably safe to embed
- * in SQL — every interpolated sub-part is a compile-time constant, quote-escaped
- * sanitizer, safe ternary/array-join, or guard-validated parameter.  Mirrors
- * UniversalDataAccessAnalyzer.isSafeDynamicPart (minus its config-driven
- * sanitizer allowlist, which checkSQLInjection has no config for); used to
- * clear trusted-DDL false positives (Spec 33 Item 11a).
- */
-function isAllDynamicPartsSafe(
-  callNode: ASTNode,
-  ast: AST,
-  adapter: LanguageAdapter,
-  sourceCode: string
-): boolean {
-  // No dynamic-string capability → cannot prove safety → keep the legacy hit.
-  if (!adapter.isDynamicStringConstruction || !adapter.getDynamicParts) {
-    return false;
-  }
-  // A non-dynamic argument (plain string literal) has no interpolation.
-  if (!adapter.isDynamicStringConstruction(callNode)) return true;
-
-  const parts = adapter.getDynamicParts(callNode, sourceCode);
-  if (parts.length === 0) return true;
-
-  for (const part of parts) {
-    // Prefer the adapter's cross-function safety analysis — it clears quote-escape
-    // sanitizers, safe ternaries/array-joins, safe local helper calls, and
-    // guard-validated parameters, and subsumes the static-constant check.
-    if (part.node && adapter.isSafeInterpolation) {
-      if (!adapter.isSafeInterpolation(part.node, ast, sourceCode)) return false;
-      continue;
-    }
-    // Fallback for adapters without isSafeInterpolation: resolve identifiers
-    // to compile-time constants only.
-    if (part.isIdentifier) {
-      const resolved = part.node && adapter.resolveLocalConstant
-        ? adapter.resolveLocalConstant(part.node, ast, sourceCode)
-        : null;
-      if (!(resolved && resolved.isStatic)) return false;
-      continue;
-    }
-    // Non-identifier expression with no safety analysis → cannot prove safe.
-    return false;
-  }
-  return true;
 }
 
 /**
@@ -2530,29 +2263,6 @@ export function locationToOffset(sourceCode: string, location: { line: number; c
   return offset + Math.max(0, location.column - 1);
 }
 
-/**
- * Convert a character offset to a line/column location.
- *
- * @param sourceCode The source text the offset is relative to.
- * @param offset The character offset.
- * @param base Fallback location returned when offset is out of range.
- * @returns The 1-based line/column for the offset.
- */
-export function offsetToLocation(
-  sourceCode: string,
-  offset: number,
-  base: { line: number; column: number }
-): { line: number; column: number } {
-  if (offset < 0 || offset >= sourceCode.length) return base;
-  const before = sourceCode.substring(0, offset);
-  const lineOffset = before.split('\n').length - 1;
-  const lastNewline = before.lastIndexOf('\n');
-  const column = lastNewline >= 0 ? offset - lastNewline : offset + 1;
-  // offset is absolute in sourceCode — lineOffset is 0-based, so +1 gives
-  // the correct 1-based line. base.line is the fallback guard only.
-  return { line: lineOffset + 1, column };
-}
-
 /** Name prefixes the engines reserve for their own catalogs: every PostgreSQL
  *  system catalog and view (`pg_class`, `pg_namespace`, `pg_stat_activity`) is
  *  `pg_`-named and always on the search path; SQLite reserves `sqlite_`. */
@@ -2637,178 +2347,6 @@ export function isSqlKeyword(word: string): boolean {
 }
 
 /**
- * SQL statement keyword patterns that mark a query. Shared by the standalone
- * SQL-keyword pass and the `.exec`-body probe so the two can never drift. A
- * bare `UPDATE` keyword is counted, but not the `DO UPDATE` / `KEY UPDATE`
- * clause of an upsert (`INSERT … ON CONFLICT … DO UPDATE` /
- * `INSERT … ON DUPLICATE KEY UPDATE`) — that clause is part of the one INSERT
- * statement, not a second query (Spec 52 R2).
- */
-const SQL_QUERY_PATTERNS: ReadonlyArray<{ keyword: string; pattern: RegExp }> = [
-  { keyword: 'SELECT', pattern: /SELECT\s+/gi },
-  { keyword: 'INSERT', pattern: /INSERT(?:\s+OR\s+(?:IGNORE|REPLACE))?\s+INTO|REPLACE\s+INTO/gi },
-  { keyword: 'UPDATE', pattern: /(?<!DO\s)(?<!KEY\s)UPDATE\s+/gi },
-  { keyword: 'DELETE', pattern: /DELETE\s+FROM/gi },
-];
-
-/** Number of SQL-statement keyword occurrences a text slice contains.
- *
- * @param text The text slice to count SQL keywords over.
- * @returns The number of SQL-statement keyword occurrences.
- */
-export function countSqlKeywordOccurrences(text: string): number {
-  let count = 0;
-  for (const { pattern } of SQL_QUERY_PATTERNS) {
-    const matches = text.match(pattern);
-    if (matches) count += matches.length;
-  }
-  return count;
-}
-
-/** Located SQL-keyword occurrences — the offset form of
- *  {@link countSqlKeywordOccurrences}, returning each keyword's start offset and
- *  its label. The caller passes call-body-stripped text (same length as the
- *  original, so offsets map 1:1 onto it). */
-function findSqlKeywordOffsets(text: string): QuerySiteOffset[] {
-  const sites: QuerySiteOffset[] = [];
-  for (const { keyword, pattern } of SQL_QUERY_PATTERNS) {
-    pattern.lastIndex = 0;
-    let m: RegExpExecArray | null;
-    while ((m = pattern.exec(text)) !== null) {
-      if (!startsWord(text, m.index)) continue;
-      if (!beginsStatement(keyword, text, m.index, m.index + m[0].length)) continue;
-      sites.push({ offset: m.index, method: keyword });
-    }
-  }
-  return sites;
-}
-
-/** True when the match at `index` begins a word: `FilterSelect` and `onUpdate` hold no keyword. */
-function startsWord(text: string, index: number): boolean {
-  return index === 0 || !/[\w$]/.test(text[index - 1]);
-}
-
-/**
- * Whether the keyword at [start, end) begins a statement. Its statement shape
- * (below) settles it. A SELECT with no table (`select 1`, `select @@rowcount`)
- * still counts when the keyword is written as SQL is written, all upper or all
- * lower case, and the statement parses: a title-case "Select status" begins a
- * sentence, though it parses too.
- */
-function beginsStatement(keyword: string, text: string, start: number, end: number): boolean {
-  const shape = STATEMENT_SHAPE[keyword];
-  if (!shape) return true;
-  if (keyword === 'SELECT' && NESTED_SELECT_BEFORE.test(text.slice(Math.max(0, start - 40), start))) return false;
-  const rest = statementWindow(text, start, end);
-  if (shape.test(rest)) return true;
-  if (keyword !== 'SELECT') return false;
-  const word = text.slice(start, start + keyword.length);
-  if (word !== word.toUpperCase() && word !== word.toLowerCase()) return false;
-  // When the literal's opener was not seen, its end is one of the window's
-  // first quotes: try the statement cut at each.
-  const cuts = [rest.length];
-  for (let i = 0; i < rest.length && cuts.length < 4; i++) if (QUOTES.has(rest[i])) cuts.push(i);
-  return cuts.some((cut) => parseSql(`${word} ${rest.slice(0, cut)}`.trim(), DEFAULT_SQL_DIALECT).ok);
-}
-
-/**
- * What precedes a SELECT that belongs to an enclosing statement: a
- * parenthesized subquery or CTE body (`AS (SELECT …`, `FROM (SELECT 1)`) or a
- * set operation's next arm (`UNION ALL SELECT`). One statement is one query.
- */
-const NESTED_SELECT_BEFORE = /(?:\(|\b(?:UNION|INTERSECT|EXCEPT|ALL|DISTINCT))\s*$/i;
-
-/**
- * What must follow a keyword for it to begin a statement. A bare keyword is
- * English as often as SQL: "Select a role", "Update User" and a JSX `<Select>`
- * are not queries, and "Select status" even parses as one. A query names its
- * table: SELECT reads FROM one, UPDATE names one (possibly interpolated,
- * `UPDATE ${table} SET`) then SET. INSERT and DELETE
- * patterns already carry their INTO / FROM.
- */
-const STATEMENT_SHAPE: Readonly<Record<string, RegExp>> = {
-  SELECT: /\bFROM\b/i,
-  UPDATE: /^\s*(?:\$\{[^}]*\}|[\w."`[\]])+\s+SET\b/i,
-};
-
-const QUOTES = new Set(["'", '"', '`']);
-
-/**
- * The text after a keyword that can still belong to its statement. When the
- * keyword opens a string literal (only whitespace between it and a quote), the
- * statement runs to that quote's next occurrence, so a quoted identifier of
- * another kind (`SELECT "id" FROM t` in a template) stays inside; an escaped
- * character never ends it. Otherwise (the keyword is mid-literal, as in
- * `; select \`name\` from …`) it stops at markup (`<`), a brace or a
- * semicolon, never at `>`, which SQL compares with.
- */
-function statementWindow(text: string, start: number, end: number): string {
-  let i = start - 1;
-  while (i >= 0 && /\s/.test(text[i])) i--;
-  const opener = i >= 0 && QUOTES.has(text[i]) ? text[i] : null;
-  const limit = Math.min(text.length, end + 4000);
-  let j = end;
-  while (j < limit) {
-    const c = text[j];
-    if (c === '\\') { j += 2; continue; }
-    if (c === '$' && text[j + 1] === '{') {
-      const close = text.indexOf('}', j + 2);
-      j = close === -1 ? limit : close + 1;
-      continue;
-    }
-    if (opener ? c === opener : c === '<' || c === '{' || c === '}' || c === ';') break;
-    j++;
-  }
-  return text.slice(end, Math.min(j, limit));
-}
-
-/** A located query site: the character offset of the site's method name plus a
- *  mechanism label. The producer converts the offset to a line/column. */
-export interface QuerySiteOffset {
-  offset: number;
-  method: string;
-}
-
-/**
- * Locate every DB-query site in a source slice — the located counterpart of
- * {@link countQueries}. The three components match `countQueries` exactly (the
- * eager execution-method call sites, the `.exec`-with-SQL sites, and the
- * standalone SQL-keyword sites over the call-body-stripped text), so the two can
- * never drift: `countQueries` is `extractQuerySiteOffsets(...).length`. Each
- * site's `offset` points at the method name (for a call) or keyword start (for a
- * standalone keyword), and `method` is the label the fact carries.
- *
- * @param text The source slice to scan.
- * @returns One located site per query the slice issues.
- */
-export function extractQuerySiteOffsets(text: string): QuerySiteOffset[] {
-  const sites: QuerySiteOffset[] = [];
-
-  // Eager execution-method call sites.
-  const callRe = /\.(query|execute|run|first|raw|batch)\b[^()\n]*\(|(?<!Promise)\.(all)\b[^()\n]*\(/g;
-  let m: RegExpExecArray | null;
-  while ((m = callRe.exec(text)) !== null) {
-    sites.push({ offset: m.index + 1, method: m[1] ?? m[2] });
-  }
-
-  // `.exec(...)` sites whose balanced body carries a SQL keyword.
-  const execRe = /\.exec\b[^()\n]*\(/g;
-  while ((m = execRe.exec(text)) !== null) {
-    const openParen = m.index + m[0].length;
-    const i = scanBalancedParens(text, openParen);
-    if (countSqlKeywordOccurrences(text.slice(openParen, i - 1)) > 0) {
-      sites.push({ offset: m.index + 1, method: 'exec' });
-    }
-    execRe.lastIndex = i;
-  }
-
-  // Standalone SQL keywords outside recognized call bodies.
-  sites.push(...findSqlKeywordOffsets(stripQueryCallBodies(text)));
-
-  return sites;
-}
-
-/**
  * Count the number of DB queries a function body issues — by *call site*, not
  * by SQL literal (defect #47: counting literals made parameterizing a query into
  * a ternary of three template strings read as three queries).
@@ -2839,54 +2377,6 @@ export function countQueries(text: string): number {
 }
 
 /**
- * Scan forward from just after an opening `(` (at `openParen`) to the matching
- * closing `)`, honouring nested parens. Returns the index just past the closing
- * paren — the position scanning should resume from. Shared by the `.exec`-body
- * probe and the eager-call body stripper so their balanced-paren walks cannot
- * drift.
- */
-function scanBalancedParens(text: string, openParen: number): number {
-  let depth = 1;
-  let i = openParen;
-  while (i < text.length && depth > 0) {
-    if (text[i] === '(') depth++;
-    else if (text[i] === ')') depth--;
-    i++;
-  }
-  return i;
-}
-
-/**
- * Blank out the bodies of eager execution method calls (`.run()`/`.all()`/
- * `.first()`/`.raw()`/`.batch()`/`.query()`/`.execute()`) and of `.prepare()`
- * and `.exec()` calls (balanced-paren aware) so SQL keywords inside their
- * arguments are not double-counted. `.prepare()` carries SQL but does not
- * execute it (Spec 52 R1), so its body is stripped too. `.exec()` is stripped
- * because its SQL is counted by `countExecCallsWithSql` instead of leaking into
- * the standalone-keyword pass. `Promise.all(...)` is not a query and is left
- * intact so the DB calls it contains stay visible.
- *
- * @param text The function body text.
- * @returns The text with eager/`query`/`execute`/`prepare`/`exec` call bodies replaced by spaces.
- */
-function stripQueryCallBodies(text: string): string {
-  const re = /\.(?:query|execute|exec|prepare|run|first|raw|batch)\b[^()\n]*\(|(?<!Promise)\.all\b[^()\n]*\(/g;
-  let result = '';
-  let last = 0;
-  let m: RegExpExecArray | null;
-  while ((m = re.exec(text)) !== null) {
-    const openParen = m.index + m[0].length;
-    const i = scanBalancedParens(text, openParen);
-    result += text.slice(last, openParen);
-    result += ' '.repeat(Math.max(0, i - openParen));
-    last = i;
-    re.lastIndex = i;
-  }
-  result += text.slice(last);
-  return result;
-}
-
-/**
  * Breadth-first search for the AST node whose start location exactly matches
  * the given line/column.
  *
@@ -2911,50 +2401,6 @@ export function findNodeByLocation(root: ASTNode, location: { line: number; colu
   }
 
   return null;
-}
-
-/**
- * Find the nearest AST node at a source location — walks the tree looking
- * for the deepest node that contains the given line/column.
- *
- * @param root The AST root node.
- * @param location The target line/column.
- * @param adapter The language adapter for the file's syntax.
- * @returns The deepest node containing the location, or null.
- */
-export function findClosestNodeAt(
-  root: ASTNode,
-  location: { line: number; column: number },
-  adapter: LanguageAdapter
-): ASTNode | null {
-  let best: ASTNode | null = null;
-  let bestDepth = -1;
-
-  const walk = (node: ASTNode, depth: number) => {
-    const start = node.location.start;
-    const end = node.location.end;
-
-    // Check if node contains the location
-    if (
-      (start.line < location.line ||
-        (start.line === location.line && start.column <= location.column)) &&
-      (end.line > location.line ||
-        (end.line === location.line && end.column >= location.column))
-    ) {
-      if (depth > bestDepth) {
-        best = node;
-        bestDepth = depth;
-      }
-      if (node.children) {
-        for (const child of node.children) {
-          walk(child, depth + 1);
-        }
-      }
-    }
-  };
-
-  walk(root, 0);
-  return best;
 }
 
 

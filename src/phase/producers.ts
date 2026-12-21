@@ -117,7 +117,7 @@ import {
 } from './oracles.js';
 import { extractFileSymbols } from '../languages/readers/fileSymbols.js';
 import { extractFunctionIndex } from '../languages/readers/functionIndex.js';
-import { extractQuerySiteCandidates } from './querySiteCandidates.js';
+import { extractQuerySiteCandidates } from '../languages/readers/querySiteCandidates.js';
 import { extractReactComponents } from './reactComponents.js';
 import { readTypeScriptFileHeader } from '../languages/typescript/fileHeader.js';
 import { typeScriptPackageOf } from '../languages/typescript/modulePackage.js';
@@ -167,7 +167,7 @@ import { buildTsCallResolver } from './tsCallResolution.js';
 import { loopCallQueries } from './loopCallQueries.js';
 import { buildGoCallResolver } from './goCallResolution.js';
 import { readGoModules } from '../languages/go/goModules.js';
-import { extractDynamicSql } from './dynamicSql.js';
+import { extractDynamicSql } from '../languages/readers/dynamicSql.js';
 import { extractSchemaUsageCandidates } from './schemaUsageCandidates.js';
 import { extractSchemaCode } from './schemaCode.js';
 import { extractSchemaObjects } from './schemaObjects.js';

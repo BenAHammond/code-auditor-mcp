@@ -108,3 +108,79 @@ export type LuaSqlWrapperCallFact = {
   injected: boolean;
   valueLines: number[];
 };
+
+/**
+ * One dynamic-SQL construction candidate: a `query(`/`execute(` call site whose
+ * string argument is built by interpolation or concatenation and is not provably
+ * taint-safe. The producer runs the full legacy `checkSQLInjection` extraction —
+ * the regex scan, the parameterized-query skip (`query(sql, params)`), the
+ * enclosing-call + dynamic-parts safety analysis, and the per-function symbol
+ * ordinal — so `analyze` is a pure projection. `enclosingFn` is the bare
+ * function label the message interpolates; `symbol` is the full
+ * `<enclosingFn>:dynamic-sql-construction[:ordinal]` key the legacy finding
+ * carried as `functionName`.
+ */
+export type DynamicSqlFact = {
+  file: string;
+  /** 1-based line of the matched query/execute string argument. */
+  line: number;
+  /** 1-based column of the matched query/execute string argument. */
+  column: number;
+  /** The enclosing function/method label (`functionIdentityLabel`), or 'top-level'. */
+  enclosingFn: string;
+  /** The stable per-file symbol key the legacy finding carried as `functionName`. */
+  symbol: string;
+  /** Go: names from sibling files of the package the site is safe given, if
+   *  every one is a package-level `const` there (settled by the rule). */
+  siblingConstants?: readonly string[];
+  /** Go: the spliced values not proven safe, as source text (named in the message). */
+  unproven?: readonly string[];
+};
+
+/**
+ * One file's un-gated query-site candidates — the raw, provenance-free extract
+ * the corpus `query-sites` producer re-gates (Spec 70 Item 4, step 3). The
+ * `query-sites` producer splits: the *sites* (attributed to their enclosing
+ * function) are extracted here while the AST lives, because `extractQuerySiteOffsets`
+ * + `extractFunctions` need the tree; the *gate* (glob || dbProvenanced ||
+ * dbActivity || hasSqlTag) is applied corpus-side once the `receiver-provenance`
+ * fixed point supplies the cross-file seed. `hasSqlTag` is the one gate input a
+ * corpus producer cannot re-derive (it scans source text), so it is projected
+ * here; `dbActivity` travels in `receiver-activity` and `dbProvenanced` is
+ * re-derived by `classifyBuildProvenance`. Emits one fragment per TS-family file
+ * (null-or-value, like `receiver-activity`), so a file with no sites still marks
+ * its presence for the corpus producer.
+ */
+export type QuerySiteCandidatesFact = {
+  readonly file: string;
+  /** The format the file was read in; picks the receiver model that judges it. */
+  readonly format: string;
+  readonly sites: readonly QuerySiteFact[];
+  readonly hasSqlTag: boolean;
+};
+
+/**
+ * One DB-query site, the serializable projection of the located query-site scan
+ * (`extractQuerySiteOffsets` over the raw source). Each site is attributed to its
+ * innermost enclosing function — `functionLine`/`functionColumn` are the
+ * enclosing function's 1-based start coordinate, `null` when the site is
+ * top-level (outside any function). `method` is the query mechanism label
+ * (`run`/`query`/`all`/`exec`/`SELECT`/…). A function's query count is then the
+ * number of sites whose enclosing function is that function — a relation that
+ * cannot double-count a nested closure by construction (Spec 69 R2).
+ */
+export type QuerySiteFact = {
+  file: string;
+  /** Query site's 1-based start line. */
+  line: number;
+  /** Query site's 1-based start column. */
+  column: number;
+  /** Query mechanism label (`run`, `query`, `all`, `exec`, `SELECT`, …). */
+  method: string;
+  /** Enclosing function's 1-based start line, or null when top-level. */
+  functionLine: number | null;
+  /** Enclosing function's 1-based start column, or null when top-level. */
+  functionColumn: number | null;
+  /** Enclosing function's declaration name, or null when anonymous/top-level. */
+  functionName: string | null;
+};

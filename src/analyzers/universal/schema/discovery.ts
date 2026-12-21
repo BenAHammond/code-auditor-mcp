@@ -7,6 +7,7 @@
  *   discovery.ts ──(types, migrations, config, codeAnalysis)
  */
 
+import { hasSqlTag as hasSqlTagIn } from '../../../languages/sql/sqlTags.js';
 import fs from 'fs/promises';
 import type { Dirent } from 'node:fs';
 import path from 'path';
@@ -22,7 +23,6 @@ import type {
 import {
   DB_BINDING_NAMES,
   SQL_TAG_NAMES,
-  escapeRegex,
 } from './config.js';
 import {
   processMigrationSource,
@@ -358,12 +358,7 @@ function detectDbUsageByName(sourceCode: string, config: SchemaAnalyzerConfig): 
  *   configured SQL tag name.
  */
 export function hasSqlTag(sourceCode: string, config: SchemaAnalyzerConfig): boolean {
-  const sqlTags = config.sqlTagNames ?? [...SQL_TAG_NAMES];
-  for (const tag of sqlTags) {
-    const pattern = new RegExp(`\\b${escapeRegex(tag)}\``, 'i');
-    if (pattern.test(sourceCode)) return true;
-  }
-  return false;
+  return hasSqlTagIn(sourceCode, config.sqlTagNames ?? [...SQL_TAG_NAMES]);
 }
 
 /**

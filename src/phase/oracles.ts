@@ -39,7 +39,7 @@ import type {
   GoPackageBindingFact,
 } from './types.js';
 import { isFunctionNodeType } from '../languages/readers/functionConcerns.js';
-import { countSqlKeywordOccurrences } from '../analyzers/universal/schema/codeAnalysis.js';
+import { countSqlKeywordOccurrences } from '../languages/readers/dynamicSqlCandidates.js';
 import { getRawNode } from '../languages/tree-sitter/rawNode.js';
 import type { ASTNode, LanguageAdapter } from '../languages/types.js';
 

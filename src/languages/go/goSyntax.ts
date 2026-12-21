@@ -10,6 +10,8 @@ export interface GoSyntaxNode {
   readonly type: string;
   readonly text: string;
   readonly startIndex: number;
+  /** 0-based row and column of the node's first character. */
+  readonly startPosition: { readonly row: number; readonly column: number };
   readonly parent: GoSyntaxNode | null;
   readonly namedChildren: readonly GoSyntaxNode[];
   childForFieldName(name: string): GoSyntaxNode | null;

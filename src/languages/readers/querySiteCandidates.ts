@@ -17,13 +17,11 @@
  * sites.
  */
 
-import type { AstFile, QuerySiteCandidatesFact, QuerySiteFact } from './types.js';
-import {
-  extractQuerySiteOffsets,
-  offsetToLocation,
-} from '../analyzers/universal/schema/codeAnalysis.js';
-import { hasSqlTag } from '../analyzers/universal/schema/discovery.js';
-import { DEFAULT_SCHEMA_CONFIG } from '../analyzers/universal/schema/config.js';
+import type { ReaderFile } from '../readerFile.js';
+import type { QuerySiteCandidatesFact, QuerySiteFact } from '../../facts/sql.js';
+import { extractQuerySiteOffsets } from './querySiteOffsets.js';
+import { offsetToLocation } from './dynamicSqlCandidates.js';
+import { hasSqlTag } from '../sql/sqlTags.js';
 
 /** True when `loc` falls inside the span [start, end]. All are 1-based
  *  line/column (the adapter's convention). */
@@ -54,7 +52,7 @@ function startsAtOrAfter(
  * @param file - The parsed file whose query sites are located.
  * @returns A one-element array carrying the sites and `hasSqlTag`.
  */
-export function extractQuerySiteCandidates(file: AstFile): QuerySiteCandidatesFact[] {
+export function extractQuerySiteCandidates(file: ReaderFile): QuerySiteCandidatesFact[] {
   const functions = file.adapter.extractFunctions(file.ast);
 
   // A language that reads its round trips from the tree (Go) supplies them; the
@@ -89,5 +87,5 @@ export function extractQuerySiteCandidates(file: AstFile): QuerySiteCandidatesFa
     });
   }
 
-  return [{ file: file.file, format: file.format, sites, hasSqlTag: hasSqlTag(file.source, DEFAULT_SCHEMA_CONFIG) }];
+  return [{ file: file.file, format: file.format, sites, hasSqlTag: hasSqlTag(file.source) }];
 }
