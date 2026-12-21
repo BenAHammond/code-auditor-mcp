@@ -103,8 +103,8 @@ export function orgPredicateVocabulary(
       return [lower, toCamelCase(lower)];
     }));
   }
-  const patterns = (organizationPatterns ?? []).length
-    ? organizationPatterns!
+  const patterns = organizationPatterns && organizationPatterns.length
+    ? organizationPatterns
     : DEFAULT_ORG_PREDICATE_PATTERNS;
   return dedupe([
     ...patterns.map((p) => String(p).toLowerCase()),

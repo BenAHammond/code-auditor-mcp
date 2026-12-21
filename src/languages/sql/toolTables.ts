@@ -6,6 +6,8 @@
  * declaration that those tables exist, so a query reading one is not a
  * reference to an unknown table.
  */
+import { TOOL_SOURCE_PREFIX } from '../../core/toolTables.js';
+export { isToolOwnedSource } from '../../core/toolTables.js';
 import { manifestDependencies } from './dialectDetection.js';
 
 /** Go modules (any `/vN` suffix) → the tables the tool creates. */
@@ -31,13 +33,6 @@ export interface ToolTable {
   readonly source: string;
 }
 
-const TOOL_SOURCE_PREFIX = 'tool: ';
-
-/** True when a catalog table's provenance label says a tool creates and
- *  maintains it, so the application neither owns its writes nor its reads. */
-export function isToolOwnedSource(source: string | undefined): boolean {
-  return source?.startsWith(TOOL_SOURCE_PREFIX) ?? false;
-}
 
 /**
  * The tables the project's directly-required tools create for themselves.

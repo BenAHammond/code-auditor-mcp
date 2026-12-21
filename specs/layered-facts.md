@@ -89,16 +89,39 @@ Done since the list was first written:
 - The concurrency judgments and the dependency-graph builder are in
   src/core.
 
+- The readers that depended on analyzer internals moved, each after its
+  analyzer-side helper was extracted into the language layer: SQL sites and
+  dynamic SQL, table references (schema), database calls and loop queries
+  (data access; the analyzer keeps 844 of 4,062 lines), package bindings,
+  within-file provenance, receiver activity, export symbols, import form,
+  exported values, React components, and CSS/markup/CSS-in-JS styles. ORM
+  adapters, CSS-AST extraction and Tailwind expansion are in the language
+  layer too.
+- Where a reader needs project data from disk (vendor surfaces, Tailwind
+  theme tokens, framework exports), the phase resolves it and passes it in;
+  the reader stays free of disk.
+- Pure value logic used by both readers and rules is in src/core:
+  `cssValues.ts` (CSS value normalization), `orgFilterTiers.ts`,
+  `toolTables.ts` (the tool-owned-table label).
+
 Remaining:
-- Readers still in src/phase that depend on analyzer internals:
-  `exportSymbols` and `tsImportedGuards` (receiverResolution),
-  `withinFileProvenance`, `receiverActivity`, `schemaUsageCandidates`,
-  `querySiteCandidates`, `dynamicSql` (schema codeAnalysis / provenance /
-  receiverRoot), `tsLoopCalls`, `loopQueryCandidates`,
-  `dataAccessCallsCandidates` (UniversalDataAccessAnalyzer),
-  `oracles.ts`, `goPackageBindings` (reader plus surface helpers), and the
-  styles and React readers. Each needs its analyzer-side helper moved into
-  the language layer first.
-- The data-access family: `receiverConsumers.ts` package grouping, and
-  `UniversalDataAccessAnalyzer`'s 100+ syntax-node literals.
+- Verdicts still computed in a reader. The data-access reader's candidate
+  facts carry `staticParameterized` / `staticInjectionRisk` /
+  `staticEscaped` from `checkQuerySecurity`. The reader should emit the
+  evidence (bind chain, interpolated parts, wrapper call, tagged template)
+  and src/core should decide.
+- Re-export shims. The extractions left 18 modules forwarding moved
+  symbols (`phase/types.ts` forwards 82 fact types; `schema/codeAnalysis`,
+  `UniversalDataAccessAnalyzer`, `styles/*` and others). 272 imports still go
+  through them. The import-boundary invariants see only the shim's path,
+  so a rule could reach a language symbol through one unseen. None does
+  today, but callers should import from the home and the shims should go.
+- Readers that also resolve across files from disk: `tsImportedGuards`
+  (receiverResolution) and `undeclaredImports` (installed packages). Split
+  as with deprecated calls: reader in src/languages, resolver in src/phase.
+- `oracles.ts` (completeness instrumentation) counts raw syntax nodes but
+  is tied to pipeline types (`ParsedFile`, `CompletenessOracle`); it is not
+  on the rules path.
+- The data-access family: `receiverConsumers.ts` package grouping, and the
+  syntax-node literals now in `readers/dataAccessCandidates.ts`.
 - The SOLID/documentation thresholds as pure src/core functions.

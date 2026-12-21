@@ -24,7 +24,7 @@ import {
   buildOrgFilterTierSet,
   hasDeclaredTenancy,
   type OrgFilterConfig,
-} from '../languages/dataAccess/orgFilterTiers.js';
+} from '../core/orgFilterTiers.js';
 import {
   buildDeclaredScale,
   hasDeclaredScale,

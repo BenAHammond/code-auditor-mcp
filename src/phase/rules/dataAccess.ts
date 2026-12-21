@@ -42,7 +42,7 @@ import {
   tableRequiresOrgFilter,
   hasOrganizationFilter,
   type OrgFilterConfig,
-} from '../../languages/dataAccess/orgFilterTiers.js';
+} from '../../core/orgFilterTiers.js';
 
 /** The shared declaration for the data-access rules in this slice. The
  *  Node extraction is adapter-agnostic (`findNodes` + provenance), so the same

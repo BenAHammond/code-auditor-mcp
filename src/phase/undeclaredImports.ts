@@ -222,6 +222,14 @@ export class DependencyJudge {
     return { name, manifest: found ? (rel!.startsWith('..') ? found : rel) : 'package.json' };
   }
 
+  /**
+   * A Go import's package when the governing go.mod neither is that module nor
+   * requires it. The standard library (no dot in the first path element), cgo's
+   * `C`, and a file with no governing go.mod are not judged.
+   * @param file - The importing file's absolute path.
+   * @param imp - The import.
+   * @returns The undeclared import path, else null.
+   */
   undeclaredGo(file: string, imp: PackageImport): string | null {
     const spec = imp.specifier;
     // Paths whose first element has no dot are reserved for the standard library.

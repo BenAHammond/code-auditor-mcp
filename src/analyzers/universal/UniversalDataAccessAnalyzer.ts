@@ -14,7 +14,7 @@ import { resolveReceiverRoot, isDbShapedRoot } from '../../languages/provenance/
 import { goCallValue } from '../../languages/go/goResolution.js';
 import { SQL_TAG_NAMES } from '../../languages/sql/sqlTags.js';
 import { findEnclosingFunctionIdentity } from '../../languages/functionIdentity.js';
-import { hasOrganizationFilter } from '../../languages/dataAccess/orgFilterTiers.js';
+import { hasOrganizationFilter } from '../../core/orgFilterTiers.js';
 import { resolveWhereBinding } from '../../languages/readers/localBinding.js';
 import type { ResolvedWhere } from '../../facts/queries.js';
 import { loopPasses, repeatsPerItem, statementIsABatch } from '../../languages/dataAccess/loopRepetition.js';

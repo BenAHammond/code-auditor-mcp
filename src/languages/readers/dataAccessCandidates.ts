@@ -17,7 +17,7 @@ import type { GoResolutionEnv } from '../go/goResolution.js';
 import { getRawNode } from '../tree-sitter/rawNode.js';
 import { DB_BINDING_NAMES, DB_WRAPPER_NAMES, SQL_TAG_NAMES } from '../sql/sqlTags.js';
 import { findEnclosingFunctionIdentity, functionIdentityLabel } from '../functionIdentity.js';
-import { DEFAULT_ORG_PREDICATE_PATTERNS, hasOrganizationFilter } from '../dataAccess/orgFilterTiers.js';
+import { DEFAULT_ORG_PREDICATE_PATTERNS, hasOrganizationFilter } from '../../core/orgFilterTiers.js';
 import { resolveWhereBinding } from './localBinding.js';
 import type { DataAccessCallCandidate, LoopQueryRawCandidate, GoCallOnResult } from '../../facts/dataAccess.js';
 import { loopPasses, repeatsPerItem } from '../dataAccess/loopRepetition.js';
