@@ -25,7 +25,7 @@ import { describe, it, expect, beforeAll, beforeEach, afterAll } from 'vitest';
 import { UniversalStylesAnalyzer } from '../analyzers/universal/UniversalStylesAnalyzer.js';
 import { CodeIndexDB } from '../codeIndexDB.js';
 import { resetTailwindExpander } from '../styles/tailwindUtilityExpander.js';
-import { normalizeValue } from '../styles/normalizer.js';
+import { normalizeValue } from '../core/cssValues.js';
 import { analyzeStyles } from '../phase/runner.js';
 import { stylesRules } from '../phase/rules/styles.js';
 import type { StyleDeclarationsFile, StylesDeclaration, StylesToken } from '../phase/types.js';

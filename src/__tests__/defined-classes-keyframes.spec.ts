@@ -24,7 +24,7 @@
 import { describe, it, expect, beforeAll } from 'vitest';
 import { initializeLanguages, initParsers } from '../languages/index.js';
 import { LanguageRegistry } from '../languages/LanguageRegistry.js';
-import { extractDeclarationsFromCSSAst, extractClassUsageFromCSSAst } from '../styles/cssAstExtractor.js';
+import { extractDeclarationsFromCSSAst, extractClassUsageFromCSSAst } from '../languages/css/cssAstExtractor.js';
 import { extractDeclarations } from '../styles/styleExtractor.js';
 import { extractClassUsage } from '../styles/styleIndexer.js';
 import { harvestMarkupStyleClasses } from '../styles/markupStyleHarvest.js';

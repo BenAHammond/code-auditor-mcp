@@ -12,15 +12,15 @@
  */
 
 import { describe, it, expect, beforeAll } from 'vitest';
-import { initializeLanguages, initParsers } from '../languages/index.js';
-import { LanguageRegistry } from '../languages/LanguageRegistry.js';
+import { initializeLanguages, initParsers } from '../index.js';
+import { LanguageRegistry } from '../LanguageRegistry.js';
 import {
   extractDeclarationsFromCSSAst,
   extractClassUsageFromCSSAst,
   resetUnresolvedNestingCount,
   unresolvedNestingCount,
 } from './cssAstExtractor.js';
-import type { NormalizedDeclaration, StyleClassUsage } from './types.js';
+import type { NormalizedDeclaration, StyleClassUsage } from '../../styles/types.js';
 
 // ---------------------------------------------------------------------------
 // Helpers

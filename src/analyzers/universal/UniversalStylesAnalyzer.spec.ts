@@ -17,7 +17,7 @@ import { extractDeclarations } from '../../styles/styleExtractor.js';
 import { extractClassUsage } from '../../styles/styleIndexer.js';
 import { initializeLanguages, initParsers } from '../../languages/index.js';
 import { LanguageRegistry } from '../../languages/LanguageRegistry.js';
-import { extractDeclarationsFromCSSAst } from '../../styles/cssAstExtractor.js';
+import { extractDeclarationsFromCSSAst } from '../../languages/css/cssAstExtractor.js';
 import { harvestDefinedClasses } from '../../styles/definedClasses.js';
 import type { LanguageAdapter } from '../../languages/types.js';
 import { rgbToLab, ciede2000 } from '../../phase/colorMath.js';

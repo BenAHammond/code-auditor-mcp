@@ -635,7 +635,7 @@ export function createStylesCssVisitor(): Stage2Visitor {
     async visit(ast: unknown, adapter: unknown, context: VisitorContext, sourceCode: string) {
       // Lazy-load to avoid circular dependency issues at module load time
       const { extractDeclarationsFromCSSAst, extractTokensFromCSSAst, extractClassUsageFromCSSAst } =
-        await import('./styles/cssAstExtractor.js');
+        await import('./languages/css/cssAstExtractor.js');
       const cssAst = ast as AST;
       const cssAdapter = adapter as LanguageAdapter;
       const filePath = context.filePath;

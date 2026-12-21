@@ -13,7 +13,7 @@
 
 import type { AST, LanguageAdapter, ASTNode } from '../languages/types.js';
 import type { NormalizedDeclaration, StyleMechanism, StyleToken, UnreadStyleSource } from './types.js';
-import { normalizeValue, expandShorthand } from './normalizer.js';
+import { normalizeValue, expandShorthand } from '../core/cssValues.js';
 import { expandUtility } from './tailwindExpander.js';
 import { loadTailwindConfig, tokensToStyleTokens, type TailwindThemeTokens } from './tailwindConfigLoader.js';
 import { STYLE_MARKUP_EXTENSIONS, getSourceExtensions } from '../utils/fileDiscovery.js';

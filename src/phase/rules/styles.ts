@@ -33,7 +33,7 @@
  * byte-identical to the pre-migration code; a `toDeclRow` adapter maps the
  * camelCase fact back onto that shape (`normalized_value` is the DB's
  * `JSON.stringify(NormalizedValue)` encoding). The two pure modules it reads —
- * `normalizer.ts` (value normalization) and `styleScale.ts` (the declared design
+ * `core/cssValues.ts` (value normalization) and `styleScale.ts` (the declared design
  * scale) — survive §15.
  *
  * Config resolution mirrors the legacy analyzer's `{...DEFAULT_STYLES_CONFIG,
@@ -63,7 +63,7 @@ import { join } from 'node:path';
 import type { Severity, Resolution } from '../../types.js';
 import { RULE_REGISTRY } from '../../analyzers/ruleRegistry.js';
 import { getTailwindExpander, type TailwindUtilityExpander } from '../../styles/tailwindUtilityExpander.js';
-import { normalizeValue } from '../../styles/normalizer.js';
+import { normalizeValue } from '../../core/cssValues.js';
 import {
   buildDeclaredScale,
   parseLengthToPx,

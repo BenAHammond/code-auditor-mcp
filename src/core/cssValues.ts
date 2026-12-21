@@ -7,7 +7,7 @@
  * Single entry point: normalizeValue(rawValue, property).
  */
 
-import type { NormalizedValue, NormalizedColor, NormalizedLength, NormalizedLiteral } from './types.js';
+import type { NormalizedValue, NormalizedColor, NormalizedLength, NormalizedLiteral } from '../facts/styles.js';
 
 // ---------------------------------------------------------------------------
 // Constants

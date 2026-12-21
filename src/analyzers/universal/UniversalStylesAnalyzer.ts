@@ -25,7 +25,7 @@ import type {
   StyleClassUsage,
 } from '../../styles/types.js';
 import { getTailwindExpander, type TailwindUtilityExpander } from '../../styles/tailwindUtilityExpander.js';
-import { normalizeValue } from '../../styles/normalizer.js';
+import { normalizeValue } from '../../core/cssValues.js';
 import {
   buildDeclaredScale,
   parseLengthToPx,

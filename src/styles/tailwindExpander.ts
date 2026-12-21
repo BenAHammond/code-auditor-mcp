@@ -11,7 +11,7 @@
  */
 
 import type { NormalizedDeclaration, StyleMechanism, NormalizedValue } from './types.js';
-import { normalizeValue, expandShorthand } from './normalizer.js';
+import { normalizeValue, expandShorthand } from '../core/cssValues.js';
 import type { TailwindThemeTokens } from './tailwindConfigLoader.js';
 
 // ---------------------------------------------------------------------------

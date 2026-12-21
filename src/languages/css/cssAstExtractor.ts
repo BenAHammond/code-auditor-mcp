@@ -15,9 +15,9 @@
  * filtered appropriately by each extraction function.
  */
 
-import type { AST, ASTNode, LanguageAdapter } from '../languages/types.js';
-import { normalizeValue, expandShorthand } from './normalizer.js';
-import type { NormalizedDeclaration, StyleToken, StyleClassUsage } from './types.js';
+import type { AST, ASTNode, LanguageAdapter } from '../types.js';
+import { normalizeValue, expandShorthand } from '../../core/cssValues.js';
+import type { NormalizedDeclaration, StyleToken, StyleClassUsage } from '../../facts/styles.js';
 
 // ---------------------------------------------------------------------------
 // Helpers

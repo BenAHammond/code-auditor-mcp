@@ -25,7 +25,7 @@ import { extractTablesFromRegistry } from '../analyzers/universal/schema/discove
 import type { TableSourceEntry } from '../analyzers/universal/schema/types.js';
 import { scanFile } from '../componentScanner.js';
 import { checkRawElements, DEFAULT_REACT_CONFIG } from '../analyzers/reactAnalyzer.js';
-import { extractClassUsageFromCSSAst } from '../styles/cssAstExtractor.js';
+import { extractClassUsageFromCSSAst } from '../languages/css/cssAstExtractor.js';
 import { mkdtemp, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';

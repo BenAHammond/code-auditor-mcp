@@ -320,53 +320,7 @@ export type UnresolvedQuerySite = {
 };
 
 
-/**
- * The per-file `style-declarations` fact — the serializable projection of the
- * three arrays the styles pipeline extracts from one CSS/SCSS file: normalized
- * declarations, design tokens (custom properties), and class usage. §3.2
- * re-homes `createStylesCssVisitor` (pipelineAdapters.ts), which emits exactly
- * this trio; the styles rules read all three, so a single flat declaration
- * list was never the right shape. Each element carries its own `filePath`, so
- * the corpus-wide fact is the concatenation of per-file fragments and the
- * rules flatten the three sub-arrays. The element shapes are object-literal
- * `type` aliases (not the `NormalizedDeclaration`/`StyleToken`/
- * `StyleClassUsage` interfaces they project) so §4's `Serializable` arm holds.
- */
-export type StyleDeclarationsFile = {
-  declarations: ReadonlyArray<StylesDeclaration>;
-  tokens: ReadonlyArray<StylesToken>;
-  classUsage: ReadonlyArray<StylesClassUsage>;
-  /** Parser-harvested defined classes (`.foo` selectors) from a file's embedded
-   *  CSS that has no CSS AST of its own: a markup file's `<style>` blocks
-   *  (`harvestMarkupStyleClasses`) or a TS/JS file's CSS-in-JS template bodies
-   *  (`harvestCssInJsStyleClasses`). Each producer parses the readable body with
-   *  the CSS parser and stores the result here; the `defined-classes` corpus
-   *  producer reads this field for markup and TS/JS source instead of scanning the
-   *  regex `context`. CSS/SCSS producers carry their definitions in `classUsage`
-   *  (the parser walk) and contribute `[]`. */
-  definedClasses: ReadonlyArray<DefinedClassesFact>;
-  /** Content-level `<style lang="…">` unread reasons, collected by the markup
-   *  producer (`extractStylesMarkup`) during its own `extractDeclarations` pass.
-   *  The `unread-style-sources` corpus producer flattens these instead of
-   *  re-reading the `style_unread_sources` index table (the old path that
-   *  re-parsed markup files the corpus already parsed). CSS and TS/JS source
-   *  producers have no content-level reason, so they contribute `[]`. */
-  unreadSources: ReadonlyArray<UnreadStyleSourceFact>;
-};
 
-/** A normalized style declaration, as the CSS/SCSS extractor emits it. */
-export type StylesDeclaration = {
-  property: string;
-  rawValue: string;
-  /** Normalized value for cross-mechanism comparison; null when unresolvable. */
-  normalizedValue: StylesNormalizedValue | null;
-  mechanism: string;
-  filePath: string;
-  line: number;
-  context: string | null;
-  variantContext: string | null;
-  tokenRef: string | null;
-};
 
 /**
  * One color declaration's CIELAB conversion, pre-computed by the `color-values`
@@ -388,55 +342,10 @@ export type ColorValuesFact = {
   lab: [number, number, number];
 };
 
-/** A design token (CSS custom property) defined in a stylesheet. */
-export type StylesToken = {
-  name: string;
-  value: string;
-  filePath: string;
-  mechanism: 'css-custom-property' | 'tailwind-theme';
-  usageCount?: number;
-  bypassCount?: number;
-};
 
-/** One class name used in a stylesheet (a `.foo` selector occurrence). */
-export type StylesClassUsage = {
-  className: string;
-  filePath: string;
-  line: number;
-  mechanism: 'className' | 'class';
-  unresolvable: boolean;
-};
 
-/** One defined CSS class (a `.foo` selector), with its defining file. The
- *  corpus fact is the full `style_defined_classes` catalog — the
- *  `styles/undefined-class` rule resolves candidate class names against it
- *  (membership lookup) and near-miss-suggests against it (Levenshtein ≤2), both
- *  in memory rather than through batched `IN (...)` index lookups. */
-export type DefinedClassesFact = {
-  className: string;
-  filePath: string;
-};
 
-/** One stylesheet source the style indexer could not read (Spec 45 R5). The
- *  `styles/undefined-class` rule carries the full list as
- *  `details.incompleteDefinitions` so "undefined" reads as "not defined in any
- *  *read* stylesheet" rather than a definitive assertion. The walk-level reasons
- *  (unsupported dialect, read failure, unknown extension) are produced by the
- *  traverse phase's own read/dialect walk (`runPhaseModel`); the content-level
- *  `<style lang="…">` reason is collected by the markup `style-declarations`
- *  producer (`extractStylesMarkup`) during its `extractDeclarations` pass and
- *  flattened by the `unread-style-sources` corpus producer — the two are merged
- *  in `buildFacts`. */
-export type UnreadStyleSourceFact = {
-  filePath: string;
-  reason: string;
-};
 
-/** The normalized-value union: a color (hex+alpha), a length, or a literal. */
-export type StylesNormalizedValue =
-  | { type: 'color'; hex: string; alpha: number }
-  | { type: 'length'; value: number; unit: string }
-  | { type: 'literal'; value: string };
 
 
 /**
@@ -618,83 +527,12 @@ export type MinedConvention = {
   export_kind?: string | null;
 };
 
-/**
- * One scanned React component, as the `react-component` producer projects it.
- * This is the object-literal (serializable) projection of `ComponentMetadata`
- * (types.ts), which is an `interface` and so cannot satisfy §4's `Serializable`
- * index-signature arm. The producer is the `scanParsedFile` half of
- * `componentScanner.scanFile` — the same tree-sitter walk the legacy react
- * visitor ran — projected onto plain data before the AST dies with the file.
- * The rules re-cast this shape back to `ComponentMetadata`/`ComponentScanResult`
- * (structurally identical) and run the existing `analyzeComponent` /
- * `checkCircularDependencies` / `checkErrorBoundaryUsage` / `checkRawElements`
- * detectors, so the classification half is bit-identical to the legacy path.
- */
-export type ReactComponentScan = {
-  filePath: string;
-  components: ReactComponentMetadata[];
-  imports: ReactComponentImport[];
-  fileHash?: string;
-  parseErrors?: string[];
-};
 
-/** The serializable projection of `ComponentMetadata` (the scanner's fields). */
-export type ReactComponentMetadata = {
-  name: string;
-  filePath: string;
-  lineNumber?: number;
-  startLine?: number;
-  endLine?: number;
-  entityType: 'component';
-  componentType: 'functional' | 'class' | 'memo' | 'forwardRef';
-  dependencies: string[];
-  purpose: string;
-  context: string;
-  isExported: boolean;
-  body?: string;
-  props?: ReactPropDefinition[];
-  hooks?: ReactHookUsage[];
-  jsxElements?: string[];
-  jsxElementDetails?: ReactJsxElementDetail[];
-  hasErrorBoundary?: boolean;
-  complexity?: number;
-};
 
-/** The serializable projection of `ComponentImport`. */
-export type ReactComponentImport = {
-  name: string;
-  path: string;
-  isDefault: boolean;
-};
 
-/** The serializable projection of `PropDefinition`. */
-export type ReactPropDefinition = {
-  name: string;
-  type?: string;
-  required: boolean;
-  hasDefault: boolean;
-};
 
-/** The serializable projection of `HookUsage`. */
-export type ReactHookUsage = {
-  name: string;
-  line: number;
-  customHook: boolean;
-};
 
-/** The serializable projection of `JsxAttributeDetail`. */
-export type ReactJsxAttributeDetail = {
-  name: string;
-  line: number;
-  valueKind: 'string' | 'arrow' | 'function' | 'identifier' | 'other' | 'none';
-};
 
-/** The serializable projection of `JsxElementDetail`. */
-export type ReactJsxElementDetail = {
-  tagName: string;
-  line: number;
-  attributes: ReactJsxAttributeDetail[];
-};
 
 /** A construct that silences a check without the reason its authority requires
  *  (see `phase/silencedChecks.ts`). */
@@ -1312,6 +1150,16 @@ export type { DbCallCandidate, FunctionSpanFact, SchemaUsageCandidatesFact, Sche
 
 export type { ImportFormFact, ExportSymbolFact, ImportFact, LoopCallFact, ImportSpecifiersFact, ExportFormFact, FileImportsFact, ImportSpecifierDetail } from '../facts/imports.js';
 import type { ImportFormFact, ExportSymbolFact, ImportFact, LoopCallFact, ImportSpecifiersFact, ExportFormFact, FileImportsFact, ImportSpecifierDetail } from '../facts/imports.js';
+
+export type { ReactComponentScan, ReactComponentMetadata, ReactComponentImport, ReactPropDefinition, ReactHookUsage, ReactJsxElementDetail, ReactJsxAttributeDetail } from '../facts/react.js';
+import type { ReactComponentScan, ReactComponentMetadata, ReactComponentImport, ReactPropDefinition, ReactHookUsage, ReactJsxElementDetail, ReactJsxAttributeDetail } from '../facts/react.js';
+
+
+
+export type { StyleDeclarationsFile, StylesDeclaration, StylesToken, StylesClassUsage, DefinedClassesFact, UnreadStyleSourceFact, StylesNormalizedValue } from '../facts/styles.js';
+import type { StyleDeclarationsFile, StylesDeclaration, StylesToken, StylesClassUsage, DefinedClassesFact, UnreadStyleSourceFact, StylesNormalizedValue } from '../facts/styles.js';
+
+
 
 export type AstFile = ParsedFile & { readonly ast: AST; readonly adapter: LanguageAdapter };
 

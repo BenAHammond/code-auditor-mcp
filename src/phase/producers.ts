@@ -118,7 +118,7 @@ import {
 import { extractFileSymbols } from '../languages/readers/fileSymbols.js';
 import { extractFunctionIndex } from '../languages/readers/functionIndex.js';
 import { extractQuerySiteCandidates } from '../languages/readers/querySiteCandidates.js';
-import { extractReactComponents } from './reactComponents.js';
+import { extractReactComponents } from '../languages/readers/reactComponents.js';
 import { readTypeScriptFileHeader } from '../languages/typescript/fileHeader.js';
 import { typeScriptPackageOf } from '../languages/typescript/modulePackage.js';
 import { goPackageOf } from '../languages/go/modulePackage.js';
@@ -155,7 +155,7 @@ import { extractStringLiterals } from '../languages/readers/stringLiterals.js';
 import { extractLuaStringLiterals, extractLuaCodeFacts } from '../languages/lua/duplication.js';
 import { extractSecretCandidates } from '../languages/readers/secretCandidates.js';
 import { extractSecurityCandidates } from '../languages/readers/securityCandidates.js';
-import { extractStylesCss } from './stylesCss.js';
+import { extractStylesCss } from '../languages/readers/stylesCss.js';
 import { extractStylesSource } from './stylesSource.js';
 import { extractStylesMarkup } from './stylesMarkup.js';
 import { harvestDefinedClasses } from '../styles/definedClasses.js';

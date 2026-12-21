@@ -3,7 +3,7 @@
  *
  * Projects a parsed file's React components onto the serializable
  * `ReactComponentScan` fact by running `scanParsedFile` — the scan half of
- * `componentScanner.scanFile` — over the already-parsed `AstFile`. The legacy
+ * `componentScanner.scanFile` — over the already-parsed `ReaderFile`. The legacy
  * react visitor called `scanFile` (which read the file off disk and re-parsed);
  * the phase model already holds the parsed tree, so the producer runs the scan
  * body directly over `file.ast` + `file.source` and lets the tree die with the
@@ -23,8 +23,9 @@
  * full projection regardless of which rules happen to be enabled.
  */
 
-import type { AstFile, ReactComponentScan } from './types.js';
-import { scanParsedFile } from '../componentScanner.js';
+import type { ReaderFile } from '../readerFile.js';
+import type { ReactComponentScan } from '../../facts/react.js';
+import { scanParsedFile } from './reactComponentScan.js';
 
 /** The options the legacy react visitor used, with `extractHooks` pinned true. */
 const SCAN_OPTIONS = {
@@ -42,7 +43,7 @@ const SCAN_OPTIONS = {
  * @param file - The parsed file whose components are scanned.
  * @returns The file's component universe (metadata, imports, JSX, hooks, props).
  */
-export function extractReactComponents(file: AstFile): ReactComponentScan {
+export function extractReactComponents(file: ReaderFile): ReactComponentScan {
   const scanned = scanParsedFile(file.ast, file.source, file.file, SCAN_OPTIONS);
   // The scan result is already plain data; the cast drops the interface/object-
   // literal distinction that §4's `Serializable` arm cannot see through.

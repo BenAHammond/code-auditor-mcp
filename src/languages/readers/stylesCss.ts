@@ -10,17 +10,18 @@
  * rules read (declarations + tokens + classUsage, each with `filePath` baked
  * in).
  *
- * The `file` field on `AstFile` is the path, and `adapter` is the CSS/SCSS
+ * The `file` field on `ReaderFile` is the path, and `adapter` is the CSS/SCSS
  * adapter that parsed it; both are exactly what the extractors expect. No
  * `sourceCode` re-derivation and no second parse — the AST lives only here.
  */
 
-import type { AstFile, StyleDeclarationsFile } from './types.js';
+import type { ReaderFile } from '../readerFile.js';
+import type { StyleDeclarationsFile } from '../../facts/styles.js';
 import {
   extractDeclarationsFromCSSAst,
   extractTokensFromCSSAst,
   extractClassUsageFromCSSAst,
-} from '../styles/cssAstExtractor.js';
+} from '../css/cssAstExtractor.js';
 
 /**
  * Extract the per-file styles fact from one parsed CSS/SCSS file.
@@ -28,7 +29,7 @@ import {
  * @param file - The parsed CSS/SCSS file whose declarations are extracted.
  * @returns The file's declarations, tokens, and class usage.
  */
-export function extractStylesCss(file: AstFile): StyleDeclarationsFile {
+export function extractStylesCss(file: ReaderFile): StyleDeclarationsFile {
   return {
     declarations: extractDeclarationsFromCSSAst(file.ast, file.adapter, file.file, file.source),
     tokens: extractTokensFromCSSAst(file.ast, file.adapter, file.file, file.source),
