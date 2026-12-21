@@ -17,3 +17,17 @@ export function parentDirectory(file: string): string {
   if (i === 0) return '/';
   return file.slice(0, i);
 }
+
+/**
+ * A file's path relative to a root directory: the part after `root/` when the
+ * file lies under it, otherwise the path unchanged.
+ *
+ * @param root - The root directory, forward-slash, with or without a trailing `/`.
+ * @param file - A forward-slash file path.
+ * @returns The path below `root`, or `file` when it is not under `root`.
+ */
+export function pathBelow(root: string | undefined, file: string): string {
+  if (!root) return file;
+  const prefix = root.endsWith('/') ? root : `${root}/`;
+  return file.startsWith(prefix) ? file.slice(prefix.length) : file;
+}

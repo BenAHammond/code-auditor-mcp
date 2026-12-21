@@ -206,6 +206,27 @@ export const DEFAULT_COLOR_DELTA_E = 1.0;
  *  (static reach): TypeScript/JavaScript naming, plus Go's `*_test.go`. */
 export const DEFAULT_TEST_GLOBS: readonly string[] = ['**/*.test.*', '**/*.spec.*', '**/__tests__/**', '**/*_test.go'];
 
+/**
+ * Files the documentation rules skip, as case-insensitive regexes matched
+ * against the project-relative path, so where a project is checked out never
+ * changes what is skipped (matched against the absolute path, 'mock' once
+ * skipped every file of a project checked out under `mock-server/`).
+ * 'mock' and 'fixture' skip mock-data and fixture modules; whether they belong
+ * here or in `excludePaths` (the one place tests are decided) is open on the
+ * board as documentation-mock-and-fixture-exemptions.
+ */
+export const DOCUMENTATION_EXEMPT_PATTERNS: readonly string[] = [
+  '\\.d\\.ts$',
+  'mock',
+  'fixture',
+  // UI component files and Next.js framework entry points are not library
+  // API surface (#135): the signal is undocumented logic, not markup.
+  '\\.tsx$',
+  '\\.jsx$',
+  // `(^|/)`: a root-level `middleware.ts` has no slash in its relative path.
+  '(^|/)(page|layout|loading|error|route|template|not-found|default|middleware)\\.(ts|tsx|js|jsx|mjs|cjs)$',
+];
+
 /** Packages whose schema validators count as input validation unless a config says otherwise. */
 export const DEFAULT_VALIDATOR_PACKAGES: readonly string[] = [
   'zod',
@@ -374,18 +395,7 @@ export const DEFAULT_ANALYZER_CONFIGS = {
     requireFunctionDocs: true,
     requireClassDocs: true,
     minDescriptionLength: 2,       // Spec 11 R3 sweep: 10 → 2 (precision-first)
-    exemptPatterns: [
-      // No test-file patterns: tests are decided by `excludePaths` alone.
-      '\\.d\\.ts$',
-      'mock',
-      'fixture',
-      // #135 — UI component files and Next.js framework entry points are not
-      // library API surface; skip them so the documentation signal is
-      // undocumented *logic*, not undocumented markup.
-      '\\.tsx$',
-      '\\.jsx$',
-      '/(page|layout|loading|error|route|template|not-found|default|middleware)\\.(ts|tsx|js|jsx|mjs|cjs)$',
-    ],
+    exemptPatterns: [...DOCUMENTATION_EXEMPT_PATTERNS],
     scope: 'public',
     docsMinLines: 5,
     // fileHeaders: unset on purpose: Go package comments are checked, TypeScript

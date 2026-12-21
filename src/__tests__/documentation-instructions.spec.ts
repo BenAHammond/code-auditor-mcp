@@ -165,3 +165,30 @@ describe('parameter and return tags', () => {
     expect(fingerprint(buildFingerprintInput(asViolation(merged.message)))).toBe(before[0]);
   });
 });
+
+describe('documentation exemptions match the path below the project root', () => {
+  const SRC = '/** Loads a page of rows. */\nexport function load(page: number): number {\n  return page;\n}\nexport const LIMIT = 5;\n';
+  const keys = (fs: Finding[], root: string) => fs.map((f) => `${f.ruleId}:${f.file.slice(root.length)}:${f.line}`).sort();
+  const audit = (root: string, rel: string, patterns?: string[]) =>
+    runDocumentationSlice([{ path: `${root}/${rel}`, content: SRC }], { docsMinLines: 1, ...(patterns ? { exemptPatterns: patterns } : {}) }, root);
+
+  it('a project checked out under mock-server reports what the same project under server reports', async () => {
+    const mock = await audit('/work/mock-server', 'src/a.ts');
+    const plain = await audit('/work/server', 'src/a.ts');
+    expect(plain.length).toBeGreaterThan(0);
+    expect(keys(mock, '/work/mock-server')).toEqual(keys(plain, '/work/server'));
+    expect(keys(await audit('/work/fixtures-api', 'src/a.ts'), '/work/fixtures-api')).toEqual(keys(plain, '/work/server'));
+  });
+
+  it('a configured pattern matches inside the project, never the checkout path above it', async () => {
+    expect(await audit('/work/legacy-app', 'src/a.ts', ['legacy'])).not.toHaveLength(0);
+    expect(await audit('/work/app', 'src/legacy/a.ts', ['legacy'])).toHaveLength(0);
+  });
+
+  it('a project-relative path matching a default pattern is still exempt', async () => {
+    expect(await audit('/work/app', 'src/types.d.ts')).toHaveLength(0);
+    expect(await audit('/work/app', 'src/app/page.ts')).toHaveLength(0);
+    expect(await audit('/work/app', 'middleware.ts')).toHaveLength(0);
+    expect(await audit('/work/app', 'src/mocks/handlers.ts')).toHaveLength(0);
+  });
+});

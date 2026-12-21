@@ -251,6 +251,7 @@ export async function runFileSymbolsSlice(files: readonly InputFile[], threshold
  * @param thresholds - The documentation rule thresholds (defaults to `{}`).
  * @param exportedValues - The assembled `exported-values` fact (defaults to none).
  * @param declarationDocs - The assembled `declaration-docs` fact (defaults to none).
+ * @param projectRoot - The project root, so exempt patterns match the path below it.
  * @returns The documentation rules' findings over the fact.
  */
 export async function analyzeDocumentation(
@@ -258,12 +259,14 @@ export async function analyzeDocumentation(
   thresholds: ThresholdValues = {},
   exportedValues: ExportedValueFact[] = [],
   declarationDocs: DeclarationDocFact[] = [],
+  projectRoot?: string,
 ): Promise<Finding[]> {
   return analyzeWithRules(
     documentationRules,
     { 'file-symbols': symbols, 'exported-values': exportedValues, 'declaration-docs': declarationDocs },
     ['typescript', 'tsx', 'javascript', 'go'],
     thresholds,
+    projectRoot,
   );
 }
 
@@ -273,15 +276,16 @@ export async function analyzeDocumentation(
  *
  * @param files - The files to parse and analyze.
  * @param thresholds - The documentation rule thresholds.
+ * @param projectRoot - The project root the files' paths sit under.
  * @returns The documentation rules' findings over the files.
  */
-export async function runDocumentationSlice(files: readonly InputFile[], thresholds?: ThresholdValues): Promise<Finding[]> {
+export async function runDocumentationSlice(files: readonly InputFile[], thresholds?: ThresholdValues, projectRoot?: string): Promise<Finding[]> {
   const [symbols, exportedValues, declarationDocs] = await Promise.all([
     buildFileSymbols(files),
     buildFileFact(files, 'exported-values'),
     buildFileFact(files, 'declaration-docs'),
   ]);
-  return analyzeDocumentation(symbols, thresholds, exportedValues, declarationDocs);
+  return analyzeDocumentation(symbols, thresholds, exportedValues, declarationDocs, projectRoot);
 }
 
 // ── data-access-calls slice (the "repeat" for a second fact kind) ──────────

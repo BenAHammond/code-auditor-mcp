@@ -34,6 +34,7 @@ import { idiomFor, optionalIdiomFor } from '../idioms.js';
 import { declareNeeds } from '../languageCoverage.js';
 import type { RuleDefinition, Finding, ThresholdValues } from '../types.js';
 import { RULE_REGISTRY } from '../../analyzers/ruleRegistry.js';
+import { DOCUMENTATION_EXEMPT_PATTERNS } from '../../config/defaults.js';
 import {
   isExempt,
   undocumentedFunctions,
@@ -94,22 +95,15 @@ const DOCUMENTATION_DEFAULTS: DocumentationConfig = {
   requireClassDocs: true,
   scope: 'public',
   docsMinLines: 5,
-  exemptPatterns: [
-    // No test-file patterns: tests are decided by `excludePaths` alone.
-    '\\.d\\.ts$',
-    'mock',
-    'fixture',
-    '\\.tsx$',
-    '\\.jsx$',
-    '/(page|layout|loading|error|route|template|not-found|default|middleware)\\.(ts|tsx|js|jsx|mjs|cjs)$',
-  ],
+  exemptPatterns: DOCUMENTATION_EXEMPT_PATTERNS,
 };
 
 /** Merge the (default-merged) thresholds onto the documentation defaults. */
-function resolveConfig(t: ThresholdValues): DocumentationConfig {
+function resolveConfig(t: ThresholdValues, projectRoot: string): DocumentationConfig {
   const merged = { ...DOCUMENTATION_DEFAULTS, ...(t as Record<string, unknown>) } as DocumentationConfig;
   return {
     ...merged,
+    projectRoot,
     scope: merged.scope ?? 'public',
     docsMinLines: typeof merged.docsMinLines === 'number' ? merged.docsMinLines : 5,
   };
@@ -160,40 +154,40 @@ const functionDocumentation: RuleDefinition<typeof SYMBOL_DOC_NEEDS> = {
   id: 'function-documentation', analyzer: 'documentation', needs: SYMBOL_DOC_NEEDS, severity: 'high',
   ...meta('function-documentation'),
   analyze: (ctx) => findings(DOC_RULES['function-documentation'],
-    undocumentedFunctions(ctx.facts['file-symbols'], ctx.facts['declaration-docs'] ?? [], resolveConfig(ctx.thresholds))),
+    undocumentedFunctions(ctx.facts['file-symbols'], ctx.facts['declaration-docs'] ?? [], resolveConfig(ctx.thresholds, ctx.projectRoot))),
 };
 
 const parameterDocumentation: RuleDefinition<typeof DOC_TAG_NEEDS> = {
   id: 'parameter-documentation', analyzer: 'documentation', needs: DOC_TAG_NEEDS, severity: 'high',
   ...meta('parameter-documentation'),
-  analyze: (ctx) => findings(DOC_RULES['parameter-documentation'], missingParameterDocs(ctx.facts['file-symbols'], resolveConfig(ctx.thresholds))),
+  analyze: (ctx) => findings(DOC_RULES['parameter-documentation'], missingParameterDocs(ctx.facts['file-symbols'], resolveConfig(ctx.thresholds, ctx.projectRoot))),
 };
 
 const returnDocumentation: RuleDefinition<typeof DOC_TAG_NEEDS> = {
   id: 'return-documentation', analyzer: 'documentation', needs: DOC_TAG_NEEDS, severity: 'high',
   ...meta('return-documentation'),
-  analyze: (ctx) => findings(DOC_RULES['return-documentation'], missingReturnDocs(ctx.facts['file-symbols'], resolveConfig(ctx.thresholds))),
+  analyze: (ctx) => findings(DOC_RULES['return-documentation'], missingReturnDocs(ctx.facts['file-symbols'], resolveConfig(ctx.thresholds, ctx.projectRoot))),
 };
 
 const classDocumentation: RuleDefinition<typeof TYPE_DOC_NEEDS> = {
   id: 'class-documentation', analyzer: 'documentation', needs: TYPE_DOC_NEEDS, severity: 'high',
   ...meta('class-documentation'),
   analyze: (ctx) => findings(DOC_RULES['class-documentation'],
-    undocumentedTypes(ctx.facts['file-symbols'] ?? [], ctx.facts['declaration-docs'] ?? [], resolveConfig(ctx.thresholds))),
+    undocumentedTypes(ctx.facts['file-symbols'] ?? [], ctx.facts['declaration-docs'] ?? [], resolveConfig(ctx.thresholds, ctx.projectRoot))),
 };
 
 const valueDocumentation: RuleDefinition<typeof VALUE_DOC_NEEDS> = {
   id: 'value-documentation', analyzer: 'documentation', needs: VALUE_DOC_NEEDS, severity: 'high',
   ...meta('value-documentation'),
   analyze: (ctx) => findings(DOC_RULES['value-documentation'],
-    undocumentedValues(ctx.facts['exported-values'] ?? [], ctx.facts['declaration-docs'] ?? [], resolveConfig(ctx.thresholds))),
+    undocumentedValues(ctx.facts['exported-values'] ?? [], ctx.facts['declaration-docs'] ?? [], resolveConfig(ctx.thresholds, ctx.projectRoot))),
 };
 
 const methodDocumentation: RuleDefinition<typeof SYMBOL_DOC_NEEDS> = {
   id: 'method-documentation', analyzer: 'documentation', needs: SYMBOL_DOC_NEEDS, severity: 'high',
   ...meta('method-documentation'),
   analyze: (ctx) => findings(DOC_RULES['method-documentation'],
-    undocumentedMethods(ctx.facts['file-symbols'], ctx.facts['declaration-docs'] ?? [], resolveConfig(ctx.thresholds),
+    undocumentedMethods(ctx.facts['file-symbols'], ctx.facts['declaration-docs'] ?? [], resolveConfig(ctx.thresholds, ctx.projectRoot),
       (file) => optionalIdiomFor(file, 'interfaceDocumentedMethods'))),
 };
 

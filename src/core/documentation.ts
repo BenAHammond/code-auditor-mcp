@@ -10,6 +10,7 @@
  * module only applies the rules.
  */
 
+import { pathBelow } from './paths.js';
 import type { FileSymbols, FileFunctionSymbol, FileClassSymbol } from '../facts/symbols.js';
 import type { DeclarationDocFact, ExportedValueFact } from '../facts/documentation.js';
 
@@ -19,7 +20,9 @@ export interface DocumentationConfig {
   requireClassDocs: boolean;
   scope: 'public' | 'all';
   docsMinLines: number;
-  exemptPatterns: string[];
+  exemptPatterns: readonly string[];
+  /** The project root; exempt patterns match the path below it. */
+  projectRoot?: string;
 }
 
 /** One documentation problem, located at a symbol. */
@@ -67,14 +70,18 @@ function missing(name: string, lineCommentAbove: boolean | undefined, block?: st
 }
 
 /**
- * True when a file path matches any exempt pattern (case-insensitive regex).
+ * True when a file's project-relative path matches any exempt pattern
+ * (case-insensitive regex). Matching below the root keeps a project's checkout
+ * location from deciding what is skipped.
  *
  * @param name - The file path to test.
  * @param patterns - The exempt regex patterns.
- * @returns True when `name` matches at least one pattern.
+ * @param root - The project root, when the path is absolute.
+ * @returns True when the path below `root` matches at least one pattern.
  */
-export function isExempt(name: string, patterns: string[]): boolean {
-  return patterns.some((pattern) => new RegExp(pattern, 'i').test(name));
+export function isExempt(name: string, patterns: readonly string[], root?: string): boolean {
+  const relative = pathBelow(root, name);
+  return patterns.some((pattern) => new RegExp(pattern, 'i').test(relative));
 }
 
 // ── Substance ─────────────────────────────────────────────────────────────────
@@ -160,7 +167,7 @@ function misformedDocs(
   cfg: DocumentationConfig,
 ): DeclarationDocFact[] {
   return facts.filter((d) => d.kind === kind && d.opensWithName !== undefined && d.exported && d.doc !== null
-    && isSubstantiveDoc(d.doc) && !isExempt(d.file, cfg.exemptPatterns)
+    && isSubstantiveDoc(d.doc) && !isExempt(d.file, cfg.exemptPatterns, cfg.projectRoot)
     && !(kind === 'method' && !d.receiverExported)
     && !opensWithName(d.doc, d.name, d.opensWithName === 'name-after-article'));
 }
@@ -192,7 +199,7 @@ interface TagItem {
 function tagEligibleItems(symbols: readonly FileSymbols[], cfg: DocumentationConfig): TagItem[] {
   const out: TagItem[] = [];
   for (const s of symbols) {
-    if (isExempt(s.file, cfg.exemptPatterns)) continue;
+    if (isExempt(s.file, cfg.exemptPatterns, cfg.projectRoot)) continue;
     if (s.kind === 'function') {
       const f = s as FileFunctionSymbol;
       if (f.isAnonymousOrCallback) continue;
@@ -305,7 +312,7 @@ export function undocumentedFunctions(
     const f = s as FileFunctionSymbol;
     // A method declared apart from its type is judged as a method.
     if (f.className) continue;
-    if (isExempt(f.file, cfg.exemptPatterns)) continue;
+    if (isExempt(f.file, cfg.exemptPatterns, cfg.projectRoot)) continue;
     if (f.isAnonymousOrCallback) continue;
     if (cfg.scope === 'public' && !f.isExported) continue;
     // `docsMinLines` floors non-exported helpers only: an exported function is
@@ -342,7 +349,7 @@ export function undocumentedTypes(
   for (const s of symbols) {
     if (s.kind !== 'class') continue;
     const cls = s as FileClassSymbol;
-    if (isExempt(cls.file, cfg.exemptPatterns)) continue;
+    if (isExempt(cls.file, cfg.exemptPatterns, cfg.projectRoot)) continue;
     if (cfg.scope === 'public' && !cls.isExported) continue;
     if (isSubstantiveDoc(cls.jsDoc || '')) continue;
     out.push({
@@ -352,7 +359,7 @@ export function undocumentedTypes(
   }
   for (const d of declarations) {
     if (d.kind !== 'type') continue;
-    if (isExempt(d.file, cfg.exemptPatterns)) continue;
+    if (isExempt(d.file, cfg.exemptPatterns, cfg.projectRoot)) continue;
     if (cfg.scope === 'public' && !d.exported) continue;
     if (d.doc !== null && isSubstantiveDoc(d.doc)) continue;
     out.push({
@@ -388,7 +395,7 @@ export function undocumentedValues(
 ): DocIssue[] {
   const out: DocIssue[] = [];
   for (const v of values) {
-    if (isExempt(v.file, cfg.exemptPatterns)) continue;
+    if (isExempt(v.file, cfg.exemptPatterns, cfg.projectRoot)) continue;
     if (isSubstantiveDoc(v.jsDoc || '')) continue;
     // The framework that loads the export by name documents what it means.
     if (v.frameworkDefined) continue;
@@ -406,7 +413,7 @@ export function undocumentedValues(
   for (const d of declarations) {
     if (d.kind !== 'value' || !d.exported) continue;
     if (d.doc !== null && isSubstantiveDoc(d.doc)) continue;
-    if (isExempt(d.file, cfg.exemptPatterns)) continue;
+    if (isExempt(d.file, cfg.exemptPatterns, cfg.projectRoot)) continue;
     // Several specs on one declaration line form a parenthesized block.
     const block = (specsPerBlock.get(blockKey(d)) ?? 0) > 1 || d.line !== d.declLine;
     if (block) {
@@ -508,7 +515,7 @@ export function undocumentedMethods(
   for (const s of symbols) {
     if (s.kind !== 'class') continue;
     const cls = s as FileClassSymbol;
-    if (isExempt(cls.file, cfg.exemptPatterns)) continue;
+    if (isExempt(cls.file, cfg.exemptPatterns, cfg.projectRoot)) continue;
     if (cfg.scope === 'public' && !cls.isExported) continue;
     for (const m of cls.methods) {
       if (cfg.scope === 'public' && m.isNonPublic) continue;
@@ -524,7 +531,7 @@ export function undocumentedMethods(
     if (s.kind !== 'function') continue;
     const f = s as FileFunctionSymbol;
     if (!f.className || !f.owner) continue;
-    if (isExempt(f.file, cfg.exemptPatterns)) continue;
+    if (isExempt(f.file, cfg.exemptPatterns, cfg.projectRoot)) continue;
     // A method on an unexported type is not public API, wherever the type is declared.
     if (cfg.scope === 'public' && (!f.isExported || !f.owner.exported)) continue;
     if (isSubstantiveDoc(f.jsDoc || '')) continue;

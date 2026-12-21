@@ -34,6 +34,9 @@ import type { FileHeaderFact } from '../../facts/documentation.js';
 import { RULE_REGISTRY } from '../../analyzers/ruleRegistry.js';
 import { matchesAnyGlob } from '../../utils/globMatch.js';
 import { undocumentedUnits } from '../../core/fileDocumentation.js';
+import { isExempt } from '../../core/documentation.js';
+import { pathBelow } from '../../core/paths.js';
+import { DOCUMENTATION_EXEMPT_PATTERNS } from '../../config/defaults.js';
 
 /** The shared declaration for this rule. */
 const FILE_DOCUMENTATION_NEEDS = declareNeeds({
@@ -74,15 +77,7 @@ const FILE_DOC_DEFAULTS: FileDocConfig = {
     '**/*.config.*',
     '**/*.d.ts',
   ],
-  exemptPatterns: [
-    // No test-file patterns: tests are decided by `excludePaths` alone.
-    '\\.d\\.ts$',
-    'mock',
-    'fixture',
-    '\\.tsx$',
-    '\\.jsx$',
-    '/(page|layout|loading|error|route|template|not-found|default|middleware)\\.(ts|tsx|js|jsx|mjs|cjs)$',
-  ],
+  exemptPatterns: [...DOCUMENTATION_EXEMPT_PATTERNS],
 };
 
 /** Merge the (default-merged) thresholds onto the file-doc defaults. */
@@ -95,14 +90,6 @@ function resolveConfig(t: ThresholdValues): FileDocConfig {
 function explicitHeaderChoice(cfg: FileDocConfig): boolean | undefined {
   const explicit = cfg.fileHeaders ?? cfg.requireFileDocs;
   return typeof explicit === 'boolean' ? explicit : undefined;
-}
-
-/** True when a file path matches any exempt regex pattern (case-insensitive). */
-function isExempt(name: string, patterns: string[]): boolean {
-  return patterns.some((pattern) => {
-    const regex = new RegExp(pattern, 'i');
-    return regex.test(name);
-  });
 }
 
 // ── The rule ─────────────────────────────────────────────────────────────────
@@ -120,7 +107,8 @@ const fileDocumentation: RuleDefinition<FileDocumentationNeeds> = {
     const cfg = resolveConfig(ctx.thresholds);
     const skipGlobs = cfg.headerSkipGlobs ?? FILE_DOC_DEFAULTS.headerSkipGlobs!;
     const judged = ctx.facts['file-header'].filter(
-      (fact) => !isExempt(fact.file, cfg.exemptPatterns) && !matchesAnyGlob(fact.file, skipGlobs),
+      (fact) => !isExempt(fact.file, cfg.exemptPatterns, ctx.projectRoot)
+        && !matchesAnyGlob(pathBelow(ctx.projectRoot, fact.file), skipGlobs),
     );
     return undocumentedUnits(judged, explicitHeaderChoice(cfg)).map((u) => ({
       ruleId: 'file-documentation',
