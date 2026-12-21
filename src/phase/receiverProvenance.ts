@@ -150,6 +150,28 @@ export function fileScopedProjection(fact: WithinFileProvenanceFact): TsWithinFi
 }
 
 /**
+ * The package-scoped extract of a within-file fact (bindings shared across
+ * its package), rehydrated, or null when the fact's bindings are its file's own.
+ *
+ * @param fact - One file's within-file-provenance fact.
+ * @returns Its package-scoped extract, or null.
+ */
+export function packageScopedExtract(fact: WithinFileProvenanceFact): GoWithinFileProvenanceExtract | null {
+  return 'go' in fact ? goExtractFromFact(fact.go) : null;
+}
+
+/**
+ * The file-scoped extract of a within-file fact, rehydrated, or null when the
+ * fact's bindings are package-scoped.
+ *
+ * @param fact - One file's within-file-provenance fact.
+ * @returns Its file-scoped extract, or null.
+ */
+export function fileScopedExtract(fact: WithinFileProvenanceFact): TsWithinFileProvenanceExtract | null {
+  return 'ts' in fact ? tsExtractFromFact(fact.ts) : null;
+}
+
+/**
  * Group the per-file `go-package-bindings` facts by directory and merge
  * first-wins — the exact `buildGoPackageBindingsByDir` + `buildGoPackageBindings`
  * composition the legacy Go arm fed its classify call, rebuilt with no AST.

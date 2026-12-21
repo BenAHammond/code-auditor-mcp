@@ -9,6 +9,7 @@
  * importers and the reachability rules report imported packages as dead.
  */
 
+import { isGoSourceFile } from './goFiles.js';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 
@@ -86,7 +87,7 @@ export function readGoModules(
   if (!projectRoot) return [];
   const root = path.resolve(projectRoot);
   const goDirs = new Set<string>();
-  for (const f of corpusFiles) if (f.endsWith('.go')) goDirs.add(path.dirname(f));
+  for (const f of corpusFiles) if (isGoSourceFile(f)) goDirs.add(path.dirname(f));
   if (goDirs.size === 0) return [];
 
   const modules = new Map<string, GoModule>();

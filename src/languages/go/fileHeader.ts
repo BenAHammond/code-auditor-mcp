@@ -6,6 +6,7 @@
  * part of the package go/doc documents.
  */
 
+import { isGoTestFile } from './goFiles.js';
 import { basename, dirname } from 'node:path';
 import type { FileHeaderFact } from '../../facts/documentation.js';
 import { leadingComment, type HeaderSource } from '../leadingComment.js';
@@ -52,7 +53,7 @@ export function readGoFileHeader(file: HeaderSource): FileHeaderFact[] {
     unitKind: 'package' as const,
     unit: dir,
     unitName: name,
-    inUnit: !file.file.endsWith('_test.go'),
+    inUnit: !isGoTestFile(file.file),
     expectedByDefault: true,
   };
   if (clause?.name === 'main') {

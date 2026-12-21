@@ -30,7 +30,7 @@ import type { ReceiverActivityFact, WithinFileProvenanceFact } from '../facts/pr
 import type { ProvenanceEvidence, R3Site } from '../languages/provenance/provenance.js';
 import { barePackageName, classifyRootIdentifier, type Binding, type RootResolutionEnv, type SpecifierResolution, type HeritageFieldResolver } from '../languages/provenance/receiverRoot.js';
 import type { TsWithinFileProvenanceExtract } from '../languages/provenance/tsExpressionDescriptor.js';
-import { classifyBuildProvenance, evidenceFromFact, rehydrateWithinFileProvenance, fileScopedProjection, bindingFromFact, goPackageBindingsByDir } from './receiverProvenance.js';
+import { classifyBuildProvenance, evidenceFromFact, fileScopedProjection, fileScopedExtract, packageScopedExtract, bindingFromFact, goPackageBindingsByDir } from './receiverProvenance.js';
 import { scopeSurfaceByFile, settledBySiblingConstants, type ScopeSurface } from '../core/scopeSurface.js';
 import { DEFAULT_SCHEMA_CONFIG } from '../analyzers/universal/schema/config.js';
 import { identifyHandle, admitsDbCallSite, type HandleVerdict, type GoWithinFileProvenanceExtract } from '../languages/provenance/handleIdentification.js';
@@ -282,8 +282,8 @@ export function rehydrateWithinTsExtracts(
 ): Map<string, TsWithinFileProvenanceExtract> {
   const byFile = new Map<string, TsWithinFileProvenanceExtract>();
   for (const fact of withinFacts) {
-    const rehydrated = rehydrateWithinFileProvenance(fact);
-    if (rehydrated.kind === 'ts') byFile.set(fact.file, rehydrated.projection);
+    const extract = fileScopedExtract(fact);
+    if (extract) byFile.set(fact.file, extract);
   }
   return byFile;
 }
@@ -300,8 +300,8 @@ export function rehydrateWithinGoExtracts(
 ): Map<string, GoWithinFileProvenanceExtract> {
   const byFile = new Map<string, GoWithinFileProvenanceExtract>();
   for (const fact of withinFacts) {
-    const rehydrated = rehydrateWithinFileProvenance(fact);
-    if (rehydrated.kind === 'go') byFile.set(fact.file, rehydrated.projection);
+    const extract = packageScopedExtract(fact);
+    if (extract) byFile.set(fact.file, extract);
   }
   return byFile;
 }

@@ -39,10 +39,19 @@ import type { SchemaUsageFact } from '../facts/schema.js';
 import type { IndexHandle } from '../types.js';
 import {
   countOracle,
-  countGoFileSymbols,
-  countGoDynamicSql,
   measuredFileSymbolDeclarations,
   noOracle,
+  measuredDdlOps,
+  measuredStyleDeclarations,
+  measuredJsxElements,
+  measuredFileImports,
+  measuredGoPackageBindings,
+  measuredQuerySites,
+  measuredSchemaUsageCandidates,
+} from './oracles.js';
+import {
+  countGoFileSymbols,
+  countGoDynamicSql,
   countFileSymbols,
   countImports,
   countExportForm,
@@ -73,14 +82,7 @@ import {
   countDynamicSql,
   countQuerySites,
   countSchemaUsage,
-  measuredDdlOps,
-  measuredStyleDeclarations,
-  measuredJsxElements,
-  measuredFileImports,
-  measuredGoPackageBindings,
-  measuredQuerySites,
-  measuredSchemaUsageCandidates,
-} from './oracles.js';
+} from '../languages/syntaxCounts.js';
 import { extractFileSymbols } from '../languages/readers/fileSymbols.js';
 import { extractFunctionIndex } from '../languages/readers/functionIndex.js';
 import { extractQuerySiteCandidates } from '../languages/readers/querySiteCandidates.js';
@@ -1515,10 +1517,14 @@ export const CORPUS_PRODUCERS = {
       };
       // Each caller's language resolves its calls; each resolver is built once.
       const built = new Map<LanguageSupport['calls'], CallResolver>();
+      // A resolver sees only the functions of the languages that share it.
       const resolve: CallResolver = (call, caller) => {
         const build = supportFor(caller.language).calls;
         let resolver = built.get(build);
-        if (!resolver) built.set(build, (resolver = build(inputs)));
+        if (!resolver) {
+          const own = functions.filter((f) => supportFor(f.language).calls === build);
+          built.set(build, (resolver = build({ ...inputs, functions: own })));
+        }
         return resolver(call, caller);
       };
       return loopCallQueries(facts['loop-calls'], functions, facts['data-access-calls'], resolve, direct);

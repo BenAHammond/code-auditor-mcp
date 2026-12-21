@@ -12,6 +12,7 @@
  * merely shares its name.
  */
 
+import { isGoTestFile } from '../languages/go/goFiles.js';
 import { dirname } from 'node:path';
 import { resolveGoImport, type GoModule } from '../languages/go/goModules.js';
 import type { CallResolver } from './types.js';
@@ -44,11 +45,6 @@ const IDENTIFIER = /^[A-Za-z_]\w*$/;
  *  `*store.Store`, `Driver`, `List[T]`. Slices, maps and funcs do not match. */
 const NAMED_TYPE = /^\**(?:([A-Za-z_]\w*)\.)?([A-Za-z_]\w*)(?:\[.*\])?$/;
 
-/** A file the go tool compiles only for tests. */
-function isGoTestFile(file: string): boolean {
-  return file.endsWith('_test.go');
-}
-
 /** Append to a list held in a map. */
 function push<K, V>(map: Map<K, V[]>, key: K, value: V): void {
   const list = map.get(key);
@@ -76,8 +72,8 @@ function packagesByDir(
     }
     for (const iface of interfaces) pkg.interfaces.set(iface.name, iface);
   }
+  // The registry hands this resolver only Go's functions.
   for (const fn of functions) {
-    if (fn.language !== 'go') continue;
     const pkg = at(fn.file);
     if (!fn.receiver) {
       push(pkg.functions, fn.name, fn);

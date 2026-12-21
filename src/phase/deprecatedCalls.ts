@@ -10,6 +10,7 @@
  * the changed caller still sees the unchanged declaration. A call inside the
  * declaring file or package is not judged (SA1019 exempts same-package uses).
  */
+import { isGoSourceFile, isGoTestFile } from '../languages/go/goFiles.js';
 import * as path from 'path';
 import { readFileSync, readdirSync } from 'fs';
 import stdlibDeprecated from '../languages/go/stdlib-deprecated.json' with { type: 'json' };
@@ -118,7 +119,7 @@ export class GoDeprecationNotes implements DeprecationNotes {
     const notes = new Map<string, string>();
     let files: string[] = [];
     try {
-      files = readdirSync(dir).filter((f) => f.endsWith('.go') && !f.endsWith('_test.go'));
+      files = readdirSync(dir).filter((f) => isGoSourceFile(f) && !isGoTestFile(f));
     } catch {
       // no such package directory
     }

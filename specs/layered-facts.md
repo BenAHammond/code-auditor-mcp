@@ -140,14 +140,22 @@ changes.
   union is opened only in `receiverProvenance.ts` (`rehydrateWithinFileProvenance`,
   `fileScopedProjection`), by payload, as a Rust `match` would.
 
+- Completeness oracles: the raw-syntax counts (the expected half of each
+  oracle) are in `src/languages/syntaxCounts.ts` over `ReaderFile`;
+  `phase/oracles.ts` keeps only the oracle plumbing and the fact measures.
+  Each count is attached to its format's producer, so none checks a language.
+- Go's file predicates (`isGoSourceFile`, `isGoTestFile`) are in
+  `languages/go/goFiles.ts`; the phase's Go strategies ask there. The call
+  resolvers are handed only their own languages' functions by the registry's
+  caller, so no resolver filters by language.
+
 Deliberately left as is:
 - Receiver provenance facts are a tagged union of per-language projections
   (`{ format: 'go', go } | { format: ts-family, ts }`), consumed by the
   format-keyed receiver models. A tagged union is the typed form of "each
   language's own shape" and ports to a Rust enum; merging Go's package-wide
   and TS's per-file bindings into one shape would change semantics.
-- `oracles.ts` (completeness instrumentation) counts raw syntax nodes but is
-  tied to pipeline types; it is not on the rules path.
+
 
 - Binding scope (files that share bindings: Go's package directory) is a
   `LanguageSupport` concern (`bindingScope`), so the receiver consumers and the

@@ -22,7 +22,15 @@
 import { describe, it, expect, beforeAll } from 'vitest';
 import { initializeLanguages, initParsers } from '../languages/index.js';
 import { PRODUCERS, noOracleProcessors } from '../phase/producers.js';
-import { oracleShortfall, countOracle, noOracle, countDdlOps, countExportSymbols } from '../phase/oracles.js';
+import {
+  oracleShortfall,
+  countOracle,
+  noOracle,
+} from '../phase/oracles.js';
+import {
+  countDdlOps,
+  countExportSymbols,
+} from '../languages/syntaxCounts.js';
 import { runPhaseModelOverFiles } from '../phase/phaseModel.js';
 import { parseOne } from '../phase/runner.js';
 import { collectExports } from '../languages/readers/exportCollection.js';
