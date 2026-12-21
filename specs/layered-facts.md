@@ -124,11 +124,25 @@ Done since the list was first written:
 - No re-export shims: every import names the module that defines the symbol,
   so the import-boundary invariants see the real dependency.
 
-Remaining:
-- `oracles.ts` (completeness instrumentation) counts raw syntax nodes but
-  is tied to pipeline types (`ParsedFile`, `CompletenessOracle`); it is not
-  on the rules path.
-- The data-access family: `receiverConsumers.ts` package grouping, and the
-  syntax-node literals now in `readers/dataAccessCandidates.ts`.
-- Rule bodies are pure over their context but still live in src/phase/rules;
-  porting one means porting its analyze() plus the core helpers it calls.
+One central registry (`src/phase/languageSupport.ts`): every cross-file step
+that differs by language asks `supportFor(language)` / `supportForFile(file)`
+for a small per-concern interface: module resolution, call resolution,
+deprecation notes, dependency judging, method reachability, test-file
+reading, module paths. Per-file readers are format-keyed in the producer
+table, and multi-language readers dispatch through a table of per-language
+readers (package imports, test environment). Adding a language means
+registering its readers and its `LanguageSupport` entry; no rule or phase step
+changes.
+
+Deliberately left as is:
+- Receiver provenance facts are a tagged union of per-language projections
+  (`{ format: 'go', go } | { format: ts-family, ts }`), consumed by the
+  format-keyed receiver models. A tagged union is the typed form of "each
+  language's own shape" and ports to a Rust enum; merging Go's package-wide
+  and TS's per-file bindings into one shape would change semantics.
+- `oracles.ts` (completeness instrumentation) counts raw syntax nodes but is
+  tied to pipeline types; it is not on the rules path.
+
+Rust porting order: src/facts (plain types) → src/core (pure functions over
+facts, no I/O) → rule analyze() bodies (pure over their context). Readers and
+the phase stay in TypeScript behind the fact boundary.
