@@ -114,6 +114,10 @@ import { extractFunctionIndex } from './functionIndex.js';
 import { extractQuerySiteCandidates } from './querySiteCandidates.js';
 import { extractReactComponents } from './reactComponents.js';
 import { readTypeScriptFileHeader } from '../languages/typescript/fileHeader.js';
+import { typeScriptPackageOf } from '../languages/typescript/modulePackage.js';
+import { goPackageOf } from '../languages/go/modulePackage.js';
+import { resolveLuaModuleEdges } from '../languages/lua/luaModules.js';
+import type { ModuleLinkFact } from '../facts/graph.js';
 import { readGoFileHeader } from '../languages/go/fileHeader.js';
 import { findSilencedChecks } from './silencedChecks.js';
 import { findTypeEscapes } from './typeEscapes.js';
@@ -161,7 +165,8 @@ import { extractDynamicSql } from './dynamicSql.js';
 import { extractSchemaUsageCandidates } from './schemaUsageCandidates.js';
 import { extractSchemaCode } from './schemaCode.js';
 import { extractSchemaObjects } from './schemaObjects.js';
-import { extractCrossLanguageEntities } from '../pipelineAdapters.js';
+import { readTypeScriptEntities } from '../languages/typescript/entities.js';
+import { readGoEntities } from '../languages/go/entities.js';
 import { getLanguageFromPath } from '../utils/fileDiscovery.js';
 import { extractEnvSecretCandidates, countEnvAssignments } from './envCandidates.js';
 import { mineConventionsFromFunctionIndex } from './conventionMining.js';
@@ -274,8 +279,18 @@ const schemaObjectsProcess = (file: ParsedFile): FactFragment<'schema-objects'> 
 const styleProcess = (file: ParsedFile): FactFragment<'style-declarations'> => [extractStylesCss(file as AstFile)];
 const styleSourceProcess = (file: ParsedFile): FactFragment<'style-declarations'> => extractStylesSource(file as AstFile);
 const styleMarkupProcess = (file: ParsedFile): FactFragment<'style-declarations'> => extractStylesMarkup(file);
-const crossLangProcess = (file: ParsedFile): FactFragment<'cross-language-entities'> =>
-  extractCrossLanguageEntities((file as AstFile).ast, file.file, file.source, getLanguageFromPath(file.file));
+/** Each entity a reader returns, tagged with the package its language's layout
+ *  puts its file in. */
+const withCluster = (
+  read: (file: AstFile) => FactFragment<'cross-language-entities'>,
+  packageOf: (file: string) => string,
+) => (file: ParsedFile): FactFragment<'cross-language-entities'> => {
+  const cluster = packageOf(file.file);
+  return read(file as AstFile).map((e) => ({ ...e, metadata: { ...(e.metadata ?? {}), cluster } }));
+};
+const tsCrossLangProcess = withCluster(
+  (f) => readTypeScriptEntities(f.ast, f.file, f.source, getLanguageFromPath(f.file)), typeScriptPackageOf);
+const goCrossLangProcess = withCluster((f) => readGoEntities(f.ast, f.file, f.source), goPackageOf);
 const tsWireProcess = (file: ParsedFile): FactFragment<'wire-schemas'> =>
   [readTypeScriptWireSchemas((file as AstFile).ast.root, file.file, file.source)];
 const goWireProcess = (file: ParsedFile): FactFragment<'wire-schemas'> =>
@@ -576,10 +591,10 @@ export const PRODUCERS = {
     markup: fileProducer('style-declarations', 'markup', styleMarkupProcess, STYLE_MARKUP),
   },
   'cross-language-entities': {
-    typescript: fileProducer('cross-language-entities', 'typescript', crossLangProcess, countOracle(countCrossLanguageEntities)),
-    tsx: fileProducer('cross-language-entities', 'tsx', crossLangProcess, countOracle(countCrossLanguageEntities)),
-    javascript: fileProducer('cross-language-entities', 'javascript', crossLangProcess, countOracle(countCrossLanguageEntities)),
-    go: fileProducer('cross-language-entities', 'go', crossLangProcess, countOracle(countCrossLanguageEntities)),
+    typescript: fileProducer('cross-language-entities', 'typescript', tsCrossLangProcess, countOracle(countCrossLanguageEntities)),
+    tsx: fileProducer('cross-language-entities', 'tsx', tsCrossLangProcess, countOracle(countCrossLanguageEntities)),
+    javascript: fileProducer('cross-language-entities', 'javascript', tsCrossLangProcess, countOracle(countCrossLanguageEntities)),
+    go: fileProducer('cross-language-entities', 'go', goCrossLangProcess, countOracle(countCrossLanguageEntities)),
     // One `module` entity per Lua file (its namespace and require links), read
     // only by circular-dependency / break-cycles; see luaModuleEntities.ts.
     lua: fileProducer('cross-language-entities', 'lua', luaModuleEntitiesProcess, SINGLE_OBJECT),
@@ -844,6 +859,20 @@ export const PRODUCERS = {
 
 /** Every corpus-fact producer, by fact kind. */
 export const CORPUS_PRODUCERS = {
+  // Module → module links each language resolves from its own load forms;
+  // today Lua's `require` and addon-namespace uses (luaModules.ts).
+  'module-links': {
+    id: 'module-links',
+    produces: 'module-links',
+    needs: ['cross-language-entities'],
+    process(facts, ctx): ModuleLinkFact[] {
+      const modules = facts['cross-language-entities'].flatMap((e) => {
+        const links = e.metadata?.luaModule;
+        return links ? [{ file: e.file, ...links }] : [];
+      });
+      return resolveLuaModuleEdges(modules, ctx?.projectRoot ?? '');
+    },
+  } satisfies CorpusProcessor<'module-links', readonly ['cross-language-entities']>,
   'resolution': {
     id: 'resolution',
     produces: 'resolution',
@@ -1504,6 +1533,7 @@ export const FACT_KINDS = {
   'resolution': true,
   'migration-history': true,
   'mined-conventions': true,
+  'module-links': true,
   'react-component': true,
   'file-header': true,
   'silenced-checks': true,

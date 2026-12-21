@@ -87,12 +87,15 @@ describe('DependencyGraphBuilder orphan detection', () => {
     expect(orphaned!.affectedNodes).toEqual(['d']);
   });
 
-  it('does not flag Go runtime entry points (main in package main, init anywhere) as orphaned — the runtime calls them', async () => {
-    const go = (id: string, name: string, goPackage = 'main') =>
-      entity(id, name, { language: 'go', file: `${goPackage}/${name}.go`, visibility: 'private', metadata: { goPackage } });
+  it('does not flag a function its reader marks as a runtime entry point (the runtime calls it) as orphaned', async () => {
+    // The reader decides which functions the runtime calls (Go: `main` in
+    // package main, every `init`; go-main-package-orphan.spec.ts covers that
+    // from source); the graph only honours the mark.
+    const fn = (id: string, name: string, runtimeEntry: boolean) =>
+      entity(id, name, { language: 'go', file: `p/${name}.go`, visibility: 'private', metadata: runtimeEntry ? { runtimeEntry } : {} });
     const entities = [
-      go('m', 'main'), go('i', 'init'), go('d', 'deadcode'), entity('t', 'main', { visibility: 'private' }),
-      go('lm', 'main', 'lib'), go('li', 'init', 'lib'),
+      fn('m', 'main', true), fn('i', 'init', true), fn('d', 'deadcode', false), entity('t', 'main', { visibility: 'private' }),
+      fn('lm', 'main', false), fn('li', 'init', true),
     ];
 
     const builder = new DependencyGraphBuilder({ includeTestFiles: false });
@@ -284,10 +287,10 @@ describe('DependencyGraphBuilder tight-coupling', () => {
     // modA and modB are two distinct packages; every edge crosses the boundary
     // (4 cross, 0 internal) → coupling 1.0, above the 0.7 threshold.
     const entities = [
-      entity('a1', 'alpha', { file: 'src/modA/a1.ts' }),
-      entity('a2', 'beta', { file: 'src/modA/a2.ts' }),
-      entity('b1', 'gamma', { file: 'src/modB/b1.ts' }),
-      entity('b2', 'delta', { file: 'src/modB/b2.ts' }),
+      entity('a1', 'alpha', { file: 'src/modA/a1.ts', metadata: { cluster: 'modA' } }),
+      entity('a2', 'beta', { file: 'src/modA/a2.ts', metadata: { cluster: 'modA' } }),
+      entity('b1', 'gamma', { file: 'src/modB/b1.ts', metadata: { cluster: 'modB' } }),
+      entity('b2', 'delta', { file: 'src/modB/b2.ts', metadata: { cluster: 'modB' } }),
     ];
     const references = [ref('a1', 'b1'), ref('a1', 'b2'), ref('b1', 'a1'), ref('b2', 'a2')];
 
@@ -306,9 +309,9 @@ describe('DependencyGraphBuilder tight-coupling', () => {
     // other → this is cohesion (good design), not coupling. The old metric
     // flagged it; the pairwise metric has no pair to measure, so it must not.
     const entities = [
-      entity('a', 'alpha', { file: 'src/modA/a.ts' }),
-      entity('b', 'beta', { file: 'src/modA/b.ts' }),
-      entity('c', 'gamma', { file: 'src/modA/c.ts' }),
+      entity('a', 'alpha', { file: 'src/modA/a.ts', metadata: { cluster: 'modA' } }),
+      entity('b', 'beta', { file: 'src/modA/b.ts', metadata: { cluster: 'modA' } }),
+      entity('c', 'gamma', { file: 'src/modA/c.ts', metadata: { cluster: 'modA' } }),
     ];
     const references = [ref('a', 'b'), ref('b', 'c'), ref('c', 'a')];
 
@@ -319,10 +322,10 @@ describe('DependencyGraphBuilder tight-coupling', () => {
     // Two clusters with only two mutual edges (a single back-and-forth call) is
     // a dependency, not tight coupling; the guard is `cross < 3`.
     const entities = [
-      entity('a', 'alpha', { file: 'src/modA/a.ts' }),
-      entity('b', 'beta', { file: 'src/modA/b.ts' }),
-      entity('c', 'gamma', { file: 'src/modB/c.ts' }),
-      entity('d', 'delta', { file: 'src/modB/d.ts' }),
+      entity('a', 'alpha', { file: 'src/modA/a.ts', metadata: { cluster: 'modA' } }),
+      entity('b', 'beta', { file: 'src/modA/b.ts', metadata: { cluster: 'modA' } }),
+      entity('c', 'gamma', { file: 'src/modB/c.ts', metadata: { cluster: 'modB' } }),
+      entity('d', 'delta', { file: 'src/modB/d.ts', metadata: { cluster: 'modB' } }),
     ];
     const references = [ref('a', 'c'), ref('c', 'a')];
 
@@ -334,10 +337,10 @@ describe('DependencyGraphBuilder tight-coupling', () => {
     // into modA — a popular dependency, not mutual coupling. Coupling requires
     // edges in both directions.
     const entities = [
-      entity('a1', 'alpha', { file: 'src/modA/a1.ts' }),
-      entity('a2', 'beta', { file: 'src/modA/a2.ts' }),
-      entity('a3', 'gamma', { file: 'src/modA/a3.ts' }),
-      entity('db', 'getDB', { file: 'src/modB/db.ts' }),
+      entity('a1', 'alpha', { file: 'src/modA/a1.ts', metadata: { cluster: 'modA' } }),
+      entity('a2', 'beta', { file: 'src/modA/a2.ts', metadata: { cluster: 'modA' } }),
+      entity('a3', 'gamma', { file: 'src/modA/a3.ts', metadata: { cluster: 'modA' } }),
+      entity('db', 'getDB', { file: 'src/modB/db.ts', metadata: { cluster: 'modB' } }),
     ];
     const references = [ref('a1', 'db'), ref('a2', 'db'), ref('a3', 'db')];
 

@@ -6,7 +6,7 @@
  * cross-language analyzers actually read: TS `metadata.callees` /
  * `metadata.isMethod` / `visibility`, and Go `metadata.fields` with per-field
  * `isExported`. It exercises the producer wiring in `producers.ts`, not the
- * `extractCrossLanguageEntities` wrapper directly.
+ * per-language entity readers directly.
  */
 
 import { describe, it, expect, beforeAll } from 'vitest';

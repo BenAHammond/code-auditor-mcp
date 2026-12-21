@@ -299,7 +299,7 @@ export interface DependencyNode {
   exported?: boolean;                    // Public/exported — called from outside the graph
   isMethod?: boolean;                    // method_definition — dispatched via `this.`/receiver, invisible to the name-only call graph
   isNested?: boolean;                    // lexically scoped inside another function — a flat call graph cannot model its use
-  goPackage?: string;                    // Go only: the file's package name; the runtime calls `main` only in package main
+  runtimeEntry?: boolean;                // the language's runtime calls it (reader-marked), so no in-repo caller is expected
 }
 
 export interface DependencyEdge {

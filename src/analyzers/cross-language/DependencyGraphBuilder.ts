@@ -82,32 +82,6 @@ class DependencyGraphBuilderCore {
   }
 
   /**
-   * Extract package/module name from file path
-   */
-  protected extractPackageFromFile(filePath: string, language: string): string {
-    const parts = filePath.split('/');
-
-    switch (language) {
-      case 'go':
-        // For Go, use the last directory as package
-        return parts[parts.length - 2] || 'main';
-      case 'typescript':
-      case 'javascript':
-        // For TS/JS, look for common structure patterns
-        if (parts.includes('src')) {
-          const srcIndex = parts.indexOf('src');
-          return parts[srcIndex + 1] || 'src';
-        }
-        return parts[parts.length - 2] || 'root';
-      case 'python':
-        // For Python, use directory structure
-        return parts[parts.length - 2] || 'main';
-      default:
-        return 'unknown';
-    }
-  }
-
-  /**
    * Build adjacency list from edges
    */
   protected buildAdjacencyList(edges: DependencyEdge[]): Map<string, string[]> {
@@ -364,14 +338,10 @@ class DependencyGraphBuilderCore {
       // evidence of dead code. "Defined and used inside its enclosing function"
       // must never read as "orphaned".
       if (node.isNested) return false;
-      // Go's runtime is the caller of `func main()` in package main (program start)
-      // and of every `func init()` in any package (package initialisation) — the
-      // language defines them as invoked by the runtime, so an in-repo caller never
-      // exists. This is Go's calling convention, not a project-configurable
-      // exclusion. A `main` in any other package is an ordinary function. With no
-      // package clause read (`goPackage` absent) there is no evidence either way,
-      // so `main` keeps the exemption.
-      if (node.language === 'go' && node.type === 'function' && (node.name === 'init' || (node.name === 'main' && (node.goPackage ?? 'main') === 'main'))) return false;
+      // The language's runtime is this function's caller (the reader marks it:
+      // Go's `main` in package main and every `init`), so an in-repo caller
+      // never exists. A calling convention, not a configurable exclusion.
+      if (node.runtimeEntry) return false;
       if (reachedNodes.has(node.id)) return false;
       if (node.exported) return false;
       if (isNameReferenced(node.name, node.file, index)) return false;
@@ -467,7 +437,7 @@ class DependencyGraphBuilderTraversal extends DependencyGraphBuilderCore {
       exported: entity.visibility === 'public' || entity.metadata?.isExported === true,
       isMethod: entity.metadata?.isMethod === true,
       isNested: entity.metadata?.isNested === true,
-      ...(typeof entity.metadata?.goPackage === 'string' ? { goPackage: entity.metadata.goPackage } : {}),
+      ...(entity.metadata?.runtimeEntry === true ? { runtimeEntry: true } : {}),
     }));
   }
 
@@ -475,9 +445,7 @@ class DependencyGraphBuilderTraversal extends DependencyGraphBuilderCore {
    * Determine cluster for an entity
    */
   protected determineCluster(entity: CrossLanguageEntity): string {
-    if (this.options.clusterByPackage) {
-      return this.extractPackageFromFile(entity.file, entity.language);
-    }
+    if (this.options.clusterByPackage) return packageOf(entity);
     return entity.language;
   }
 
@@ -608,9 +576,7 @@ class DependencyGraphBuilderTraversal extends DependencyGraphBuilderCore {
    */
   protected applyPackageClustering(nodes: DependencyNode[]): void {
     for (const node of nodes) {
-      if (!node.cluster) {
-        node.cluster = this.extractPackageFromFile(node.file, node.language);
-      }
+      if (!node.cluster) node.cluster = 'unknown';
     }
   }
 }
@@ -973,4 +939,10 @@ interface CheckSpec {
   implementation: string;
   /** Structured resolution data attached to the issue (cycle paths, cluster coupling, …). */
   details?: Record<string, unknown>;
+}
+
+/** The package (cluster) the entity's reader assigned, or `unknown` when its
+ *  language has no layout convention. */
+function packageOf(entity: CrossLanguageEntity): string {
+  return typeof entity.metadata?.cluster === 'string' ? entity.metadata.cluster : 'unknown';
 }

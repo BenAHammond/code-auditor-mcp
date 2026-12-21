@@ -103,6 +103,7 @@ export interface FactShapes {
   'resolution': ResolutionFact;
   'migration-history': MigrationHistory;
   'mined-conventions': MinedConvention[];
+  'module-links': import('../facts/graph.js').ModuleLinkFact[];
   'react-component': ReactComponentScan[];
   'file-header': FileHeaderFact[];
   'silenced-checks': SilencedCheckFact[];
@@ -1067,7 +1068,7 @@ export type StylesNormalizedValue =
  * `CrossLanguageEntity` that strips the non-serializable `Date` timestamps and
  * pins `metadata` to the keys the cross-language analyzers actually read
  * (`callees`, `isMethod`, `isExported`, `fileReferences`, `fields`). §3.2's
- * processor emits exactly this shape via `extractCrossLanguageEntities`
+ * processor emits exactly this shape via the per-language entity readers
  * (pipelineAdapters.ts), which never sets the `Date` fields.
  */
 export type Entity = {
@@ -1092,8 +1093,14 @@ export type Entity = {
     isMethod?: boolean;
     isExported?: boolean;
     isNested?: boolean;
-    /** Go only: the file's package name (`package lib` → `lib`). */
-    goPackage?: string;
+    /** The package (cluster) the entity's file belongs to, by its language's
+     *  layout convention; the coupling rules group nodes by it. */
+    cluster?: string;
+    /** The language's runtime calls this function itself (Go: `main` in
+     *  package main, every `init`), so no in-repo caller is expected. */
+    runtimeEntry?: boolean;
+    /** A whole-file module node, linked to other modules by `module-links`. */
+    isModule?: boolean;
     fileReferences?: string[];
     /** Identifiers the file binds to a whole module (`import * as ns`,
      *  `const ns = require(…)`, Go package names): a member call through one

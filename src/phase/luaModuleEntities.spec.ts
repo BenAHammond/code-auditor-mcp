@@ -14,7 +14,7 @@ import path from 'node:path';
 import { initializeLanguages, initParsers } from '../languages/index.js';
 import { TreeSitterLuaAdapter } from '../languages/lua/LuaAdapter.js';
 import { extractLuaModuleEntities } from './luaModuleEntities.js';
-import { fileProducerFor } from './producers.js';
+import { fileProducerFor, CORPUS_PRODUCERS } from './producers.js';
 import { dependencyGraphRules } from './rules/dependencyGraph.js';
 import type { AstFile, Entity, Finding } from './types.js';
 
@@ -38,7 +38,10 @@ const fixture = (rel: string): string => readFileSync(path.join(GRAPH, rel), 'ut
 async function run(ruleId: string, entities: Entity[]): Promise<Finding[]> {
   const rule = dependencyGraphRules.find((r) => r.id === ruleId)!;
   return [...(await rule.analyze({
-    facts: { 'cross-language-entities': entities },
+    facts: {
+      'cross-language-entities': entities,
+      'module-links': CORPUS_PRODUCERS['module-links'].process({ 'cross-language-entities': entities }, { projectRoot: '/p' }),
+    },
     formats: rule.needs.formats,
     thresholds: {},
     projectRoot: '/p',

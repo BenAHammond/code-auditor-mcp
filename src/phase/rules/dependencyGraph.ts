@@ -35,6 +35,7 @@
 
 import { declareNeeds } from '../languageCoverage.js';
 import type { RuleDefinition, Finding, Entity, ReachabilityFact } from '../types.js';
+import type { ModuleLinkFact } from '../../facts/graph.js';
 import type { Resolution } from '../../types.js';
 import { RULE_REGISTRY } from '../../analyzers/ruleRegistry.js';
 import {
@@ -46,7 +47,6 @@ import {
   type DependencySuggestion,
 } from '../../analyzers/cross-language/DependencyGraphBuilder.js';
 import type { CrossLanguageEntity, CrossReference } from '../../types/crossLanguage.js';
-import { resolveLuaModuleEdges } from '../../languages/lua/luaModules.js';
 import path from 'node:path';
 
 /** The shared declaration for the six dependency-graph rules. */
@@ -69,8 +69,8 @@ type TightCouplingNeeds = typeof TIGHT_COUPLING_NEEDS;
 
 /**
  * The cycle rules also read Lua: the `lua` producer emits one `module` entity per
- * file, and {@link buildReferences} resolves its namespace and `require` links file
- * → file. The coupling rules do not declare `lua`. They cluster nodes by language,
+ * file, and the `module-links` fact carries its resolved namespace and `require`
+ * links file → file. The coupling rules do not declare `lua`. They cluster nodes by language,
  * so every Lua file falls in one cluster and no pair of Lua files can be reported.
  * The orphan rules do not declare it either: a Lua module entity is exported, and
  * whether a Lua file is referenced is unreferenced-module's reading.
@@ -78,42 +78,33 @@ type TightCouplingNeeds = typeof TIGHT_COUPLING_NEEDS;
 const CYCLE_NEEDS = declareNeeds({
   typescript: { reads: ['cross-language-entities', 'reachability'] },
   go: { reads: ['cross-language-entities'] },
-  lua: { reads: ['cross-language-entities'] },
+  lua: { reads: ['cross-language-entities', 'module-links'] },
 });
 type CycleNeeds = typeof CYCLE_NEEDS;
 
-/** A Lua file's module entity (see `luaModuleEntities.ts`). */
-function isLuaModule(e: Entity): boolean {
-  return e.language === 'lua' && e.metadata?.luaModule !== undefined;
+/** A whole-file module node (see `module-links`). */
+function isModule(e: Entity): boolean {
+  return e.metadata?.isModule === true;
 }
 
-/**
- * The file → file references between Lua module entities: their addon-namespace
- * and `require` links, resolved by `resolveLuaModuleEdges`.
- */
-function luaModuleReferences(entities: Entity[], projectRoot: string): CrossReference[] {
+/** The file → file references between module nodes, from the resolved links. */
+function moduleReferences(entities: Entity[], links: readonly ModuleLinkFact[]): CrossReference[] {
   const byFile = new Map<string, Entity>();
-  const modules = [];
-  for (const e of entities) {
-    if (!isLuaModule(e)) continue;
-    byFile.set(e.file, e);
-    const links = e.metadata!.luaModule!;
-    modules.push({ file: e.file, publishes: links.publishes, uses: links.uses, requires: links.requires });
+  for (const e of entities) if (isModule(e)) byFile.set(e.file, e);
+  const refs: CrossReference[] = [];
+  for (const { from, to } of links) {
+    const source = byFile.get(from);
+    const target = byFile.get(to);
+    if (!source || !target) continue;
+    refs.push({ sourceId: source.id, targetId: target.id, type: 'imports', sourceLanguage: source.language, targetLanguage: target.language, confidence: 0.7 });
   }
-  return resolveLuaModuleEdges(modules, projectRoot).map(({ from, to }) => ({
-    sourceId: byFile.get(from)!.id,
-    targetId: byFile.get(to)!.id,
-    type: 'imports' as const,
-    sourceLanguage: 'lua',
-    targetLanguage: 'lua',
-    confidence: 0.7,
-  }));
+  return refs;
 }
 
-/** Name a Lua module node by its path under the project root, so a cycle reads `Logic/Method.lua`. */
-function withLuaModuleNames(entities: Entity[], projectRoot: string): Entity[] {
+/** Name a module node by its path under the project root, so a cycle reads `Logic/Method.lua`. */
+function withModuleNames(entities: Entity[], projectRoot: string): Entity[] {
   if (!projectRoot) return entities;
-  return entities.map((e) => (isLuaModule(e) ? { ...e, name: path.relative(projectRoot, e.file).split(path.sep).join('/') } : e));
+  return entities.map((e) => (isModule(e) ? { ...e, name: path.relative(projectRoot, e.file).split(path.sep).join('/') } : e));
 }
 
 const META = RULE_REGISTRY;
@@ -154,17 +145,17 @@ function isFreeFunction(e: Entity): boolean {
  * Build the call cross-references by resolving each entity's extracted callee
  * names against the corpus entity-name index (re-homed from `clBuildReferences`).
  */
-function buildReferences(entities: Entity[], projectRoot = ''): CrossReference[] {
+function buildReferences(entities: Entity[], links: readonly ModuleLinkFact[] = []): CrossReference[] {
   const byName = new Map<string, Entity[]>();
   for (const e of entities) {
-    if (isLuaModule(e)) continue;
+    if (isModule(e)) continue;
     const key = e.name.toLowerCase();
     const list = byName.get(key) ?? [];
     list.push(e);
     byName.set(key, list);
   }
 
-  const refs: CrossReference[] = luaModuleReferences(entities, projectRoot);
+  const refs: CrossReference[] = moduleReferences(entities, links);
   for (const e of entities) {
     const callees = (e.metadata?.callees as string[] | undefined) ?? [];
     const eDir = e.file.split('/').slice(0, -1).join('/');
@@ -227,10 +218,10 @@ interface GraphResult {
 }
 
 /** Build the dependency graph and its health analysis over the entity fact. */
-async function computeGraph(rawEntities: Entity[], projectRoot = ''): Promise<GraphResult> {
-  const entities = withLuaModuleNames(rawEntities, projectRoot);
+async function computeGraph(rawEntities: Entity[], projectRoot = '', links: readonly ModuleLinkFact[] = []): Promise<GraphResult> {
+  const entities = withModuleNames(rawEntities, projectRoot);
   const builder = new DependencyGraphBuilder();
-  const references = buildReferences(entities, projectRoot);
+  const references = buildReferences(entities, links);
   const graph = await builder.buildGraph(entities as unknown as CrossLanguageEntity[], references);
   const health = await builder.analyzeDependencyHealth(graph);
   const idToEntity = new Map(entities.map((e) => [e.id, e] as const));
@@ -404,7 +395,7 @@ const circularDependency: RuleDefinition<CycleNeeds> = {
   async analyze(ctx): Promise<Finding[]> {
     const entities = ctx.facts['cross-language-entities'];
     const root = ctx.projectRoot ?? '';
-    const built = await computeGraph(entities, root);
+    const built = await computeGraph(entities, root, ctx.facts['module-links'] ?? []);
     const calls = await issueToFindings(entities, 'circular-dependency', 'circular-dependency', root, built);
     const callCycleFiles = new Set(
       built.issues.filter((i) => i.type === 'circular-dependency')

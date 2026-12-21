@@ -52,6 +52,7 @@ export function extractLuaModuleEntities(file: AstFile): Entity[] {
     searchTokens: [],
     metadata: {
       isExported: true,
+      isModule: true,
       luaModule: {
         publishes: lua.publishes,
         uses: lua.uses,

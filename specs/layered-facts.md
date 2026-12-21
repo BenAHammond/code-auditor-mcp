@@ -55,6 +55,7 @@ independently (tree-sitter has native Rust bindings).
 |---|---|---|---|---|
 | API contracts | `wire-schemas` | `typescript/wireSchemas.ts`, `go/wireSchemas.ts` | `core/wireContract.ts` | `phase/rules/schemaValidator.ts` |
 | File/package documentation | `file-header` | `typescript/fileHeader.ts`, `go/fileHeader.ts` (shared `leadingComment.ts`) | `core/fileDocumentation.ts` | `phase/rules/fileDocumentation.ts` |
+| Dependency graph | `cross-language-entities` (+ `cluster`, `runtimeEntry`, `isModule`), `module-links` | `typescript/entities.ts`, `go/entities.ts` (shared `entityExtraction.ts`), `typescript/modulePackage.ts`, `go/modulePackage.ts`; Lua module links resolved by the `module-links` corpus producer (`lua/luaModules.ts`) | `analyzers/cross-language/DependencyGraphBuilder.ts` (no language names; to move under `core/`) | `phase/rules/dependencyGraph.ts` |
 | Symbol documentation | `file-symbols`, `declaration-docs`, `exported-values` | `go/declarationDocs.ts`; `file-symbols` and `exported-values` still read in `phase/` through the adapter (next to move) | `core/documentation.ts` | `phase/rules/documentation.ts` |
 
 Every other family still mixes reading and judging; each moves one at a time,

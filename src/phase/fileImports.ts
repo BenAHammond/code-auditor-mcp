@@ -28,7 +28,7 @@
 
 import { walkAST, getNodeText, getFieldNode } from '../languages/adapterBridge.js';
 import type { AST, ASTNode } from '../languages/types.js';
-import { extractCrossLanguageEntities } from '../pipelineAdapters.js';
+import { readGoEntities } from '../languages/go/entities.js';
 import type { AstFile, FileImportsFact } from './types.js';
 import { extractGoImports } from './goImports.js';
 import { getRawNode } from '../languages/tree-sitter/rawNode.js';
@@ -238,7 +238,7 @@ export function extractFileImports(
   }
   const info = collectFileInfo(ast.root, lang, sourceCode);
   const hasExports = lang === 'go'
-    ? extractCrossLanguageEntities(ast, filePath, sourceCode, lang).some((e) => e.visibility === 'public')
+    ? readGoEntities(ast, filePath, sourceCode).some((e) => e.visibility === 'public')
     : info.hasExports;
   // Go: collectFileInfo reads JS/TS import syntax only, so a Go file's import
   // specs (package paths) come from the Go import extractor the `imports` fact
