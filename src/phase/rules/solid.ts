@@ -26,6 +26,7 @@ import type { RuleDefinition, Finding, ThresholdValues, AnalysisContext, Resolut
 import type { FileSymbols, FileFunctionSymbol, FileClassSymbol, FileInterfaceSymbol, FileMethodSymbol } from '../../facts/symbols.js';
 import type { FunctionSignalFact, SwitchFact } from '../../facts/shapes.js';
 import type { Severity, Resolution } from '../../types.js';
+import { collectFunctionLikes, oversizedFunctionLikes, methodsDeclaredApart, isErrorSubclass, type FunctionLike, type SizedMethod } from '../../core/functionMetrics.js';
 import { RULE_REGISTRY } from '../../analyzers/ruleRegistry.js';
 
 /** The shared declaration for every TS SOLID rule in this slice. */
@@ -84,12 +85,12 @@ const SWITCH_SIZE_NEEDS = declareNeeds({
 /** Substitutability: TypeScript checks an override that throws where its
  *  parent does not; Go has no overriding, so it checks a method that panics
  *  instead of returning an error. Same concept, two rule IDs. */
-const GO_LISKOV_NEEDS = declareNeeds({
+const ABORTING_METHOD_NEEDS = declareNeeds({
   typescript: { coveredBy: 'solid/liskov-substitution', because: 'TypeScript substitutability is an override that throws where its parent does not' },
   go: { reads: ['function-signals'] },
   lua: { unsupported: true },
 });
-const TS_LISKOV_NEEDS = declareNeeds({
+const THROWING_OVERRIDE_NEEDS = declareNeeds({
   typescript: { reads: ['file-symbols'] },
   go: { coveredBy: 'liskov-substitution', because: 'Go has no overriding; its substitutability defect is a method that panics instead of returning an error' },
   lua: { unsupported: true },
@@ -106,57 +107,6 @@ function num(t: ThresholdValues, key: string, fallback: number): number {
 function symbolOf(name: string, line: number, column?: number): string {
   if (name && name !== '<anonymous>') return name;
   return `anonymous@${line}:${column ?? 0}`;
-}
-
-/** Every function-like item the size rules iterate: standalone functions and
- *  class methods (whose size findings used the bare method name in the old
- *  analyzer — see UniversalSOLIDAnalyzer.analyzeFunction). */
-type FunctionLike = {
-  name: string;
-  file: string;
-  line: number;
-  column?: number;
-  parameterCount: number;
-  parameterNames: string[];
-  lineCount: number;
-  complexity: number;
-  concernGroups: string[];
-};
-
-function collectFunctionLikes(symbols: readonly FileSymbols[]): FunctionLike[] {
-  const out: FunctionLike[] = [];
-  for (const s of symbols) {
-    if (s.kind === 'function') {
-      out.push(s);
-    } else if (s.kind === 'class') {
-      for (const m of s.methods) {
-        out.push({ name: m.name, file: s.file, line: m.line, column: m.column, parameterCount: m.parameterCount, parameterNames: m.parameterNames, lineCount: m.lineCount, complexity: m.complexity, concernGroups: m.concernGroups });
-      }
-    }
-  }
-  return out;
-}
-
-/** The function-likes exceeding a numeric threshold, with the resolved max.
- *  `function-length` and `parameter-count` both iterate the same symbol set and
- *  compare one metric (`lineCount` / `parameterCount`) against a threshold key;
- *  only the metric, key, and message/resolution prose differ. */
-function collectOversizedFunctionLikes(
-  ctx: AnalysisContext<FunctionMetricNeeds> | AnalysisContext<SymbolNeeds>,
-  thresholdKey: string,
-  fallback: number,
-  measure: (fn: FunctionLike) => number,
-): Array<{ fn: FunctionLike; max: number }> {
-  const max = num(ctx.thresholds, thresholdKey, fallback);
-  const out: Array<{ fn: FunctionLike; max: number }> = [];
-  const fns = [
-    ...collectFunctionLikes(ctx.facts['file-symbols']),
-  ];
-  for (const fn of fns) {
-    if (measure(fn) <= max) continue;
-    out.push({ fn, max });
-  }
-  return out;
 }
 
 /** A finding with the fields every SOLID rule shares. */
@@ -204,9 +154,10 @@ function makeSizeRule(spec: {
     thresholdRationale: META[spec.id].thresholdRationale,
     samples: META[spec.id].samples,
     analyze(ctx): Finding[] {
-      return collectOversizedFunctionLikes(ctx, spec.thresholdKey, spec.fallback, spec.measure)
-        .filter(({ fn }) => !(fn.name in exemptions))
-        .map(({ fn, max }) => finding({
+      const max = num(ctx.thresholds, spec.thresholdKey, spec.fallback);
+      return oversizedFunctionLikes(ctx.facts['file-symbols'], max, spec.measure)
+        .filter((fn) => !(fn.name in exemptions))
+        .map((fn) => finding({
           ruleId: spec.id, severity: 'high', message: spec.messageFor(fn, max),
           file: fn.file, line: fn.line, column: fn.column, symbol: symbolOf(fn.name, fn.line, fn.column),
           resolution: spec.resolutionFor(fn),
@@ -218,29 +169,6 @@ function makeSizeRule(spec: {
 const META = RULE_REGISTRY;
 
 // ── solid/class-size ────────────────────────────────────────────────────────
-
-/** A method as class-size weighs it, wherever it is declared. */
-type SizedMethod = { name: string; line: number; complexity: number; file: string };
-
-/**
- * Methods declared apart from their type (a Go method in a sibling file) ride
- * on no class symbol: each stays a function symbol whose `owner` carries the
- * type's name and the scope it attaches in. Index them by scope and owner, so
- * class-size counts a type's whole method set.
- */
-function methodsDeclaredApart(symbols: readonly FileSymbols[]): Map<string, SizedMethod[]> {
-  const byOwner = new Map<string, SizedMethod[]>();
-  for (const s of symbols) {
-    if (s.kind !== 'function') continue;
-    const f = s as FileFunctionSymbol;
-    if (!f.className || f.owner?.scope === undefined) continue;
-    const key = `${f.owner.scope}\0${f.owner.name}`;
-    const list = byOwner.get(key) ?? [];
-    list.push({ name: f.name, line: f.line, complexity: f.complexity, file: f.file });
-    byOwner.set(key, list);
-  }
-  return byOwner;
-}
 
 const classSize: RuleDefinition<SymbolNeeds> = {
   id: 'solid/class-size',
@@ -352,39 +280,6 @@ const methodComplexity: RuleDefinition<FunctionMetricNeeds> = {
 
 // ── solid/open-closed ───────────────────────────────────────────────────────
 
-/** The built-in error types an `extends` chain can terminate at. A class whose
- *  `extends` resolves (transitively, against repo declarations) to one of these
- *  is an error type, and an `instanceof` against it is a catch-dispatch guard,
- *  not an extensibility (OCP) violation. */
-const BUILTIN_ERRORS = new Set([
-  'Error', 'TypeError', 'RangeError', 'SyntaxError', 'ReferenceError',
-  'EvalError', 'URIError', 'AggregateError',
-]);
-
-/** True when `name` is an Error subclass, resolved transitively against the
- *  corpus-wide class declarations in the resolution fact. Resolution is
- *  unique-global (case-insensitive): a name that matches zero or many classes
- *  does not resolve, so a missing or ambiguous declaration is "not an error" and
- *  the `instanceof` still fires — the conservative direction (a missing edge is
- *  safer than a fabricated one). This is NOT a `/Error$/` name test: it walks
- *  the `extends` chain, so a domain class whose name merely ends in "Error" does
- *  not pass, and an error whose name does not (e.g. a custom `extends Error`)
- *  does. */
-function isErrorSubclass(name: string, classes: ReadonlyArray<ResolutionClass>): boolean {
-  const seen = new Set<string>();
-  let current = name;
-  while (current) {
-    if (BUILTIN_ERRORS.has(current)) return true;
-    const key = current.toLowerCase();
-    if (seen.has(key)) return false;
-    seen.add(key);
-    const matches = classes.filter((c) => c.name.toLowerCase() === key);
-    if (matches.length !== 1) return false;
-    current = matches[0].extends ?? '';
-  }
-  return false;
-}
-
 const openClosed: RuleDefinition<typeof OPEN_CLOSED_NEEDS> = {
   id: 'solid/open-closed',
   analyzer: 'solid',
@@ -405,7 +300,8 @@ const openClosed: RuleDefinition<typeof OPEN_CLOSED_NEEDS> = {
       // An `instanceof` against an Error subclass is a catch-dispatch guard
       // (resolve the target up its extends chain), not an OCP violation. Only a
       // remaining domain type fires.
-      const domainTargets = cls.instanceofTargets.filter((t) => !isErrorSubclass(t, resolutionClasses));
+      const builtinErrors = new Set(idiomFor(cls.file, 'builtinErrorTypes'));
+      const domainTargets = cls.instanceofTargets.filter((t) => !isErrorSubclass(t, resolutionClasses, builtinErrors));
       if (domainTargets.length === 0) continue;
       out.push(finding({
         ruleId: 'solid/open-closed', severity: 'high',
@@ -616,12 +512,12 @@ const switchSize: RuleDefinition<typeof SWITCH_SIZE_NEEDS> = {
   },
 };
 
-// ── liskov-substitution (Go) ────────────────────────────────────────────────
+// ── liskov-substitution (a method that aborts) ────────────────────────────────────────────────
 
-const goLiskovSubstitution: RuleDefinition<typeof GO_LISKOV_NEEDS> = {
+const abortingMethodSubstitution: RuleDefinition<typeof ABORTING_METHOD_NEEDS> = {
   id: 'liskov-substitution',
   analyzer: 'solid',
-  needs: GO_LISKOV_NEEDS,
+  needs: ABORTING_METHOD_NEEDS,
   severity: 'severe',
   message: META['liskov-substitution'].message,
   docs: META['liskov-substitution'].docs,
@@ -643,12 +539,12 @@ const goLiskovSubstitution: RuleDefinition<typeof GO_LISKOV_NEEDS> = {
   },
 };
 
-// ── solid/liskov-substitution ───────────────────────────────────────────────
+// ── solid/liskov-substitution (an override that throws) ───────────────────────────────────────────────
 
-const liskovSubstitution: RuleDefinition<typeof TS_LISKOV_NEEDS> = {
+const throwingOverrideSubstitution: RuleDefinition<typeof THROWING_OVERRIDE_NEEDS> = {
   id: 'solid/liskov-substitution',
   analyzer: 'solid',
-  needs: TS_LISKOV_NEEDS,
+  needs: THROWING_OVERRIDE_NEEDS,
   severity: 'severe',
   message: META['solid/liskov-substitution'].message,
   docs: META['solid/liskov-substitution'].docs,
@@ -696,9 +592,9 @@ export const solidRules = [
   functionLength,
   parameterCount,
   interfaceSize,
-  liskovSubstitution,
+  throwingOverrideSubstitution,
   structSize,
   functionSize,
   switchSize,
-  goLiskovSubstitution,
+  abortingMethodSubstitution,
 ];

@@ -50,6 +50,9 @@ export interface LanguageIdioms {
    *  implement documents them: any method in `alone`, and a method of a
    *  `together` set when its type has every method of that set. A method
    *  matches by name and parameter count (the interface's signature). */
+  /** The language's built-in error types: an `instanceof` against one (or a
+   *  class extending one) dispatches on an error, not on a domain type. */
+  builtinErrorTypes?: readonly string[];
   interfaceDocumentedMethods?: {
     readonly alone: readonly InterfaceMethod[];
     readonly together: readonly (readonly InterfaceMethod[])[];
@@ -71,6 +74,7 @@ const TYPESCRIPT: LanguageIdioms = {
   processExit: (construct) =>
     `Process exit in library code: \`${construct}\` ends the run from a module that is not a CLI entry, so callers and the test runner see an exit instead of the failure (n/no-process-exit).`,
   deprecationAuthority: 'no-deprecated',
+  builtinErrorTypes: ['Error', 'TypeError', 'RangeError', 'SyntaxError', 'ReferenceError', 'EvalError', 'URIError', 'AggregateError'],
   missingDoc: (_name, lineCommentAbove) => lineCommentAbove
     ? 'A `//` comment sits directly above it, but editors, hovers and doc tools only show `/** … */`: turn that comment into a JSDoc block.'
     : 'Add a `/** … */` JSDoc block directly above it: a sentence saying what it is for and what a caller must know to use it.',

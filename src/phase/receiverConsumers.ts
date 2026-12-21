@@ -30,7 +30,7 @@ import type { ReceiverActivityFact, WithinFileProvenanceFact } from '../facts/pr
 import type { ProvenanceEvidence, R3Site } from '../languages/provenance/provenance.js';
 import { barePackageName, classifyRootIdentifier, type Binding, type RootResolutionEnv, type SpecifierResolution, type HeritageFieldResolver } from '../languages/provenance/receiverRoot.js';
 import type { TsWithinFileProvenanceExtract } from '../languages/provenance/tsExpressionDescriptor.js';
-import { classifyBuildProvenance, evidenceFromFact, rehydrateWithinFileProvenance, bindingFromFact, goPackageBindingsByDir } from './receiverProvenance.js';
+import { classifyBuildProvenance, evidenceFromFact, rehydrateWithinFileProvenance, fileScopedProjection, bindingFromFact, goPackageBindingsByDir } from './receiverProvenance.js';
 import { scopeSurfaceByFile, settledBySiblingConstants, type ScopeSurface } from '../core/scopeSurface.js';
 import { DEFAULT_SCHEMA_CONFIG } from '../analyzers/universal/schema/config.js';
 import { identifyHandle, admitsDbCallSite, type HandleVerdict, type GoWithinFileProvenanceExtract } from '../languages/provenance/handleIdentification.js';
@@ -282,7 +282,6 @@ export function rehydrateWithinTsExtracts(
 ): Map<string, TsWithinFileProvenanceExtract> {
   const byFile = new Map<string, TsWithinFileProvenanceExtract>();
   for (const fact of withinFacts) {
-    if (fact.format === 'go') continue;
     const rehydrated = rehydrateWithinFileProvenance(fact);
     if (rehydrated.kind === 'ts') byFile.set(fact.file, rehydrated.projection);
   }
@@ -301,7 +300,6 @@ export function rehydrateWithinGoExtracts(
 ): Map<string, GoWithinFileProvenanceExtract> {
   const byFile = new Map<string, GoWithinFileProvenanceExtract>();
   for (const fact of withinFacts) {
-    if (fact.format !== 'go') continue;
     const rehydrated = rehydrateWithinFileProvenance(fact);
     if (rehydrated.kind === 'go') byFile.set(fact.file, rehydrated.projection);
   }
@@ -426,7 +424,8 @@ interface NonDbProof {
 function analyzedFunctionsOf(withinFacts: readonly WithinFileProvenanceFact[]): Map<string, ReadonlySet<string>> {
   const out = new Map<string, ReadonlySet<string>>();
   for (const fact of withinFacts) {
-    if (fact.format !== 'go') out.set(fact.file, new Set(fact.ts.localFunctions));
+    const fileScoped = fileScopedProjection(fact);
+    if (fileScoped) out.set(fact.file, new Set(fileScoped.localFunctions));
   }
   return out;
 }
@@ -521,10 +520,16 @@ interface ReceiverModel {
   readonly language: 'go' | 'typescript';
   fold(opts: FoldOptions): FoldResult;
   passesDbContext(file: string, hasSqlTag: boolean, evidence: DbContextEvidence): boolean;
+  /** Whether an identified call site's receiver is a database handle. */
+  verdict(id: HandleIdentity, env: FileReceiverEnv): HandleVerdict | null;
 }
 
-const GO_RECEIVER_MODEL: ReceiverModel = { language: 'go', fold: foldGoReceiverEnvironment, passesDbContext: goPassesDbContext };
-const TS_RECEIVER_MODEL: ReceiverModel = { language: 'typescript', fold: foldTsReceiverEnvironment, passesDbContext: tsPassesDbContext };
+const GO_RECEIVER_MODEL: ReceiverModel = {
+  language: 'go', fold: foldGoReceiverEnvironment, passesDbContext: goPassesDbContext, verdict: packageScopedHandleVerdict,
+};
+const TS_RECEIVER_MODEL: ReceiverModel = {
+  language: 'typescript', fold: foldTsReceiverEnvironment, passesDbContext: tsPassesDbContext, verdict: fileScopedHandleVerdict,
+};
 
 /** Receiver models by format. A code format without its own model resolves
  *  receivers the TypeScript way (per-file bindings through receiver activity),
@@ -1191,36 +1196,43 @@ function reFoldHandleVerdict(
   return result;
 }
 
-function foldHandleVerdict(
-  id: HandleIdentity,
-  env: FileReceiverEnv,
-): HandleVerdict | null {
-  const { dbProvenanced, bindings, bindingsByScope, goEnv, sqlDialect, interfaceFields, declaredTypePackages, resolveImport, resolveHeritageField } = env;
-  if (id.format === 'go') {
-    if (!goEnv || id.calleeType !== 'member' || !id.root || !id.method) return null;
-    // Scope 0 is package level: no function's locals apply.
-    const scoped = id.scope > 0 ? { ...goEnv, scope: id.scope } : goEnv;
-    if (id.resultOf && goCallValue(id.resultOf.receiver, id.resultOf.method, scoped) === 'not-handle') return null;
-    return identifyHandle(
-      {
-        format: 'go',
-        root: id.root,
-        receiver: id.receiver ?? id.root,
-        method: id.method,
-        sqlArgument: id.sqlArg,
-        thisField: false,
-      },
-      {
-        imports: new Map(),
-        typeAnnotations: new Map(),
-        bindings: new Map(),
-        withinFileProvenance: new Map(),
-        sqlDialect: sqlDialect ?? null,
-        resolution: { dialect: 'go', env: scoped },
-      },
-    );
-  }
+/** A handle's verdict, from its format's receiver model. */
+function foldHandleVerdict(id: HandleIdentity, env: FileReceiverEnv): HandleVerdict | null {
+  return receiverModelFor(id.format).verdict(id, env);
+}
 
+/** The package-scoped model's verdict: a member call on a root bound anywhere in
+ *  the package, at the call's function scope. */
+function packageScopedHandleVerdict(id: HandleIdentity, env: FileReceiverEnv): HandleVerdict | null {
+  const { goEnv, sqlDialect } = env;
+  if (!goEnv || id.calleeType !== 'member' || !id.root || !id.method) return null;
+  // Scope 0 is package level: no function's locals apply.
+  const scoped = id.scope > 0 ? { ...goEnv, scope: id.scope } : goEnv;
+  if (id.resultOf && goCallValue(id.resultOf.receiver, id.resultOf.method, scoped) === 'not-handle') return null;
+  return identifyHandle(
+    {
+      format: 'go',
+      root: id.root,
+      receiver: id.receiver ?? id.root,
+      method: id.method,
+      sqlArgument: id.sqlArg,
+      thisField: false,
+    },
+    {
+      imports: new Map(),
+      typeAnnotations: new Map(),
+      bindings: new Map(),
+      withinFileProvenance: new Map(),
+      sqlDialect: sqlDialect ?? null,
+      resolution: { dialect: 'go', env: scoped },
+    },
+  );
+}
+
+/** The file-scoped model's verdict: an identifier or member call whose root is
+ *  provenanced or type-annotated in the file's own bindings. */
+function fileScopedHandleVerdict(id: HandleIdentity, env: FileReceiverEnv): HandleVerdict | null {
+  const { dbProvenanced, bindings, bindingsByScope, sqlDialect, interfaceFields, declaredTypePackages, resolveImport, resolveHeritageField } = env;
   if (id.calleeType === 'identifier') {
     const name = id.name;
     if (!name) return null;

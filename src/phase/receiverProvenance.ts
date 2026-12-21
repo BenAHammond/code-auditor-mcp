@@ -130,11 +130,23 @@ function goExtractFromFact(p: GoWithinFileProvenanceProjection): GoWithinFilePro
   };
 }
 
-/** Rehydrate one file's within-file-provenance fact into its format's extract,
- *  tagged `ts`/`go` so `classify` correlates it back to the owning implementation. */
+/** Rehydrate one file's within-file-provenance fact into its model's extract,
+ *  tagged `ts`/`go` so `classify` correlates it back to the owning implementation.
+ *  The union is opened by its payload, as a Rust `match` would. */
 export function rehydrateWithinFileProvenance(fact: WithinFileProvenanceFact): WithinFileProvenanceExtract {
-  if (fact.format === 'go') return { kind: 'go', projection: goExtractFromFact(fact.go) };
+  if ('go' in fact) return { kind: 'go', projection: goExtractFromFact(fact.go) };
   return { kind: 'ts', projection: tsExtractFromFact(fact.ts) };
+}
+
+/**
+ * The file-scoped projection of a within-file fact (bindings that are the
+ * file's own), or null when the fact's bindings are package-scoped.
+ *
+ * @param fact - One file's within-file-provenance fact.
+ * @returns Its file-scoped projection, or null.
+ */
+export function fileScopedProjection(fact: WithinFileProvenanceFact): TsWithinFileProvenanceProjection | null {
+  return 'ts' in fact ? fact.ts : null;
 }
 
 /**
@@ -390,8 +402,9 @@ export function computeAmbientInterfaceFields(
 
   const out = new Map<string, ReadonlyMap<string, string>>();
   for (const fact of withinFacts) {
-    if (fact.format === 'go' || moduleFiles.has(fact.file)) continue;
-    for (const iface of fact.ts.interfaceFields) {
+    const fileScoped = fileScopedProjection(fact);
+    if (!fileScoped || moduleFiles.has(fact.file)) continue;
+    for (const iface of fileScoped.interfaceFields) {
       if (out.has(iface.name)) continue; // first-wins across the corpus
       out.set(iface.name, new Map(iface.fields.map((f) => [f.name, f.typeText])));
     }
