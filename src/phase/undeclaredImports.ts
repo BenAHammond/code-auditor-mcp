@@ -16,69 +16,12 @@
  */
 import * as path from 'path';
 import { readFileSync, readdirSync, realpathSync } from 'fs';
-import type { ASTNode } from '../languages/types.js';
 import { isNodeBuiltin } from '../languages/provenance/tsEcosystem.js';
+import type { PackageImport } from '../facts/imports.js';
 import { findInstalledPackage, nearestPackageJson } from '../utils/installedPackage.js';
 import { nearestTsconfigAliases, isTsconfigPathsAlias } from '../graph/importClassification.js';
 import { parseGoModulePath, parseGoRequires } from '../languages/go/goModules.js';
 import { GO_STDLIB_PACKAGES } from '../languages/go/goResolution.js';
-
-/** One module specifier a file imports. */
-export interface PackageImport {
-  specifier: string;
-  line: number;
-  column: number;
-  /** A TypeScript `import type` / `export type … from`, satisfied by `@types/x`. */
-  typeOnly: boolean;
-}
-
-const textOf = (source: string, n: ASTNode): string => source.slice(n.range[0], n.range[1]);
-
-/** The unquoted text of a string literal node, or undefined. */
-function stringValue(n: ASTNode | undefined, source: string): string | undefined {
-  if (!n || !/string/.test(n.type)) return undefined;
-  return textOf(source, n).replace(/^[`'"]|[`'"]$/g, '');
-}
-
-/** The single string argument of a call, when it is a literal. */
-function soleStringArgument(call: ASTNode, source: string): string | undefined {
-  const args = call.children?.find((c) => c.type === 'arguments');
-  const values = (args?.children ?? []).filter((c) => !['(', ')', ','].includes(c.type));
-  return values.length === 1 ? stringValue(values[0], source) : undefined;
-}
-
-/**
- * Every module specifier one parsed file imports: TS `import … from`, `export …
- * from`, `require('x')` and `import('x')` with a literal argument; Go
- * `import_spec` paths.
- * @param root - The file's AST root.
- * @param source - The file's source text.
- * @param language - The file's language.
- * @returns The specifiers, in source order.
- */
-export function findPackageImports(root: ASTNode, source: string, language: string): PackageImport[] {
-  const out: PackageImport[] = [];
-  const add = (n: ASTNode, specifier: string | undefined, typeOnly = false): void => {
-    if (specifier) out.push({ specifier, line: n.location.start.line, column: n.location.start.column + 1, typeOnly });
-  };
-  const visit = (n: ASTNode): void => {
-    if (language === 'go') {
-      if (n.type === 'import_spec') add(n, stringValue(n.children?.find((c) => /string/.test(c.type)), source));
-    } else if (n.type === 'import_statement' || n.type === 'export_statement') {
-      const from = n.children?.find((c) => c.type === 'string');
-      const typeOnly = /^(import|export)\s+type\b/.test(textOf(source, n));
-      add(n, stringValue(from, source), typeOnly);
-    } else if (n.type === 'call_expression') {
-      const callee = n.children?.[0];
-      if (callee && (callee.type === 'import' || (callee.type === 'identifier' && textOf(source, callee) === 'require'))) {
-        add(n, soleStringArgument(n, source));
-      }
-    }
-    for (const c of n.children ?? []) visit(c);
-  };
-  visit(root);
-  return out;
-}
 
 /** The package a bare specifier names: `@scope/name` or its first segment. */
 export function packageName(specifier: string): string {

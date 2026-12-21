@@ -718,7 +718,7 @@ export type DeprecatedCallFact = ImportedCallFact & { note: string };
 
 export type HarnessTamperingFact = import('../languages/readers/harnessTampering.js').Tampering & { file: string; language: string };
 
-export type PackageImportFact = import('./undeclaredImports.js').PackageImport & { file: string; language: string };
+export type PackageImportFact = import('../facts/imports.js').PackageImport & { file: string; language: string };
 
 /** An import of a package its governing manifest does not declare. `manifest`
  *  names the manifest read (relative to the project root when inside it), or

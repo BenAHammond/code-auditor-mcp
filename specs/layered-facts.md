@@ -107,13 +107,15 @@ Done since the list was first written:
   evidence the data-access reader emits (`QuerySqlEvidence`: binding chain or
   wrapper, parameterizing tag, unproven value parts, settling names). The
   corpus consumer and the legacy analyzer call the same function.
+- Package imports: each language reads its own (`typescript/packageImports.ts`,
+  `go/packageImports.ts`, dispatched by `readers/packageImports.ts`); the
+  phase's `DependencyJudge` resolves them against manifests and installed
+  packages. `tsImportedGuards` was already only a resolver over the
+  `export-symbols` facts (it parses an out-of-run file through the same reader).
 - No re-export shims: every import names the module that defines the symbol,
   so the import-boundary invariants see the real dependency.
 
 Remaining:
-- Readers that also resolve across files from disk: `tsImportedGuards`
-  (receiverResolution) and `undeclaredImports` (installed packages). Split
-  as with deprecated calls: reader in src/languages, resolver in src/phase.
 - `oracles.ts` (completeness instrumentation) counts raw syntax nodes but
   is tied to pipeline types (`ParsedFile`, `CompletenessOracle`); it is not
   on the rules path.

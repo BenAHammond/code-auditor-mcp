@@ -163,3 +163,12 @@ export type ExportSymbolFact = {
    *  through it before use is settled by this. Absent when there are none. */
   validates?: number[];
 };
+
+/** One module specifier a file imports, as a language reader reads it. */
+export interface PackageImport {
+  specifier: string;
+  line: number;
+  column: number;
+  /** A TypeScript `import type` / `export type … from`, satisfied by `@types/x`. */
+  typeOnly: boolean;
+}
