@@ -41,7 +41,7 @@ export { getCallExpressionCallee } from './receiverRoot.js';
 import { DEFAULT_VALIDATOR_PACKAGES } from '../../config/defaults.js';
 import type {
   TsExpressionDescriptor,
-  TsWithinFileProvenanceExtract,
+  FileScopedProvenanceExtract,
   PropagationRule,
   OwnCall,
   ClassCall,

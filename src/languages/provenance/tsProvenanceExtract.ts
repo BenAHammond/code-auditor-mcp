@@ -11,7 +11,7 @@ import type { AST, LanguageAdapter, ASTNode } from '../types.js';
 import { DB_PACKAGES, handleTypesForPackage } from './tsEcosystem.js';
 import { buildBindingEnv, extractInterfaceFields, getCallExpressionCallee } from './receiverRoot.js';
 import { stripSqlQuotes } from './sqlLiteral.js';
-import type { TsExpressionDescriptor, TsWithinFileProvenanceExtract, PropagationRule, OwnCall, ClassCall, ForwardingCall } from './tsExpressionDescriptor.js';
+import type { TsExpressionDescriptor, FileScopedProvenanceExtract, PropagationRule, OwnCall, ClassCall, ForwardingCall } from './tsExpressionDescriptor.js';
 import type { ProvenanceEvidence } from '../provenanceEvidence.js';
 
 /** Check if a module specifier matches a DB package (exact or subpath). */
@@ -756,7 +756,7 @@ export function extractMemberExpressionProperty(
 // ═══════════════════════════════════════════════════════════════════════════
 //
 // `extractTsWithinFileProvenance` projects everything `computeTsWithinFileProvenance`
-// reads from a single file's AST into a serializable `TsWithinFileProvenanceExtract`
+// reads from a single file's AST into a serializable `FileScopedProvenanceExtract`
 // (see tsExpressionDescriptor.ts). The classify arm re-runs the fixed point over the
 // projection with no AST. The two are pinned byte-identical by the parity spec.
 //
@@ -858,7 +858,7 @@ const CLASS_FIELD_EXCLUDED = new Set([
 ]);
 
 /**
- * Project a single file's AST into the serializable {@link TsWithinFileProvenanceExtract}
+ * Project a single file's AST into the serializable {@link FileScopedProvenanceExtract}
  * that `classifyTsWithinFileProvenance` re-runs the provenance fixed point over.
  *
  * Everything here is provenance-free (structural reads of the AST + source text),
@@ -868,13 +868,13 @@ const CLASS_FIELD_EXCLUDED = new Set([
  * @param ast - The file's parsed AST.
  * @param adapter - The language adapter (drives the walk + node-text reads).
  * @param sourceCode - The file's source text (for structural reads).
- * @returns The provenance-free `TsWithinFileProvenanceExtract` projection.
+ * @returns The provenance-free `FileScopedProvenanceExtract` projection.
  */
 export function extractTsWithinFileProvenance(
   ast: AST,
   adapter: LanguageAdapter,
   sourceCode: string,
-): TsWithinFileProvenanceExtract {
+): FileScopedProvenanceExtract {
   const seeds = extractDBProvenancedImports(ast, adapter);
   const localFunctions = collectLocalFunctionNames(ast, adapter, sourceCode);
   const bindings = buildBindingEnv(ast, adapter, sourceCode);

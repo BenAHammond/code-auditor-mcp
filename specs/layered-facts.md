@@ -150,13 +150,14 @@ changes.
   resolvers are handed only their own languages' functions by the registry's
   caller, so no resolver filters by language.
 
-Deliberately left as is:
-- Receiver provenance facts are a tagged union of per-language projections
-  (`{ format: 'go', go } | { format: ts-family, ts }`), consumed by the
-  format-keyed receiver models. A tagged union is the typed form of "each
-  language's own shape" and ports to a Rust enum; merging Go's package-wide
-  and TS's per-file bindings into one shape would change semantics.
-
+- Receiver provenance facts are keyed by binding scope, not language:
+  `{ fileScoped } | { packageScoped }` (types `FileScopedProvenanceProjection`
+  / `PackageScopedProvenanceProjection`, extract kinds `file-scoped` /
+  `package-scoped`). These are the two receiver models a language picks in its
+  registry entry (`receiverModel`), so a new language reuses a variant by
+  choosing its model. The variants differ in shape because the resolutions
+  differ (per-file bindings vs bindings shared across a package); the union is
+  the typed form of that and ports to a Rust enum.
 
 - Binding scope (files that share bindings: Go's package directory) is a
   `LanguageSupport` concern (`bindingScope`), so the receiver consumers and the

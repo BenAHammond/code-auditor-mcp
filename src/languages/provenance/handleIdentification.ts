@@ -58,7 +58,7 @@ import {
 import { classifySqlEvidence, isSqlEvidence, DEFAULT_SQL_DIALECT } from '../sql/sqlAst.js';
 import { extractTsWithinFileProvenance } from './tsProvenanceExtract.js';
 import type { ProvenanceEvidence } from '../provenanceEvidence.js';
-import { classifyTsWithinFileProvenance, type TsWithinFileProvenanceExtract, type HandleTypeEnv } from './tsExpressionDescriptor.js';
+import { classifyTsWithinFileProvenance, type FileScopedProvenanceExtract, type HandleTypeEnv } from './tsExpressionDescriptor.js';
 
 // ─── Verdict ─────────────────────────────────────────────────────────────────
 
@@ -232,20 +232,20 @@ export interface ResolvedRoot {
  * correlate its extract back to the owning format (the seam is not generic).
  *
  *   • `ts` — the TypeScript family (typescript/tsx/javascript): the fixed-point
- *            projection `TsWithinFileProvenanceExtract` (tsExpressionDescriptor.ts).
+ *            projection `FileScopedProvenanceExtract` (tsExpressionDescriptor.ts).
  *   • `go` — the Go import + binding maps, classified by `classifyGoBindings`.
  *   • `none` — a non-code format (css/scss/json/sql/markup): no executable
  *            receiver, so its within-file provenance is the empty map.
  */
 export type WithinFileProvenanceExtract =
-  | { readonly kind: 'ts'; readonly projection: TsWithinFileProvenanceExtract }
-  | { readonly kind: 'go'; readonly projection: GoWithinFileProvenanceExtract }
+  | { readonly kind: 'file-scoped'; readonly projection: FileScopedProvenanceExtract }
+  | { readonly kind: 'package-scoped'; readonly projection: PackageScopedProvenanceExtract }
   | { readonly kind: 'none' };
 
 /** The Go extract: the package-name→import-path map and the name→binding map
  *  `classifyGoBindings` reads. Both are already serializable projections (the
  *  `GoBinding.value` is a {@link GoValueDescriptor}, never a live node). */
-export interface GoWithinFileProvenanceExtract {
+export interface PackageScopedProvenanceExtract {
   readonly imports: ReadonlyMap<string, string>;
   readonly bindings: ReadonlyMap<string, GoBinding>;
 }
@@ -459,10 +459,10 @@ const typescriptResolution: ResolutionImplementation = {
     };
   },
   extract(ast, adapter, sourceCode) {
-    return { kind: 'ts', projection: extractTsWithinFileProvenance(ast, adapter, sourceCode) };
+    return { kind: 'file-scoped', projection: extractTsWithinFileProvenance(ast, adapter, sourceCode) };
   },
   classify(extract, extraSeeds = new Map(), _goPackageBindings, typeEnv) {
-    if (extract.kind !== 'ts') {
+    if (extract.kind !== 'file-scoped') {
       throw new Error(`TypeScript resolution classified a ${extract.kind} within-file extract`);
     }
     return classifyTsWithinFileProvenance(extract.projection, extraSeeds, typeEnv);
@@ -512,7 +512,7 @@ const goResolution: ResolutionImplementation = {
   },
   extract(ast, adapter, sourceCode) {
     return {
-      kind: 'go',
+      kind: 'package-scoped',
       projection: {
         imports: buildGoImportMap(ast, adapter),
         bindings: buildGoBindingEnv(ast, adapter, sourceCode),
@@ -520,7 +520,7 @@ const goResolution: ResolutionImplementation = {
     };
   },
   classify(extract, extraSeeds = new Map(), goPackageBindings) {
-    if (extract.kind !== 'go') {
+    if (extract.kind !== 'package-scoped') {
       throw new Error(`Go resolution classified a ${extract.kind} within-file extract`);
     }
     // `classifyGoBindings` seeds DB packages + classifies every binding; the

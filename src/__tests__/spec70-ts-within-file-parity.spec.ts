@@ -4,7 +4,7 @@
  * The collapse of the double-parse replaces `resolveCorpusReceivers` (the second
  * full-corpus parse) with a `within-file-provenance` file fact + a fixed-point
  * corpus producer. The fact is the *projection* of a file's AST into a
- * serializable `TsWithinFileProvenanceExtract`, and the corpus producer re-runs
+ * serializable `FileScopedProvenanceExtract`, and the corpus producer re-runs
  * the fixed point over it with no AST. The whole collapse hangs on one
  * guarantee:
  *

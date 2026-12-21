@@ -78,19 +78,19 @@ describe('Spec 70 criterion 9 — computeAmbientInterfaceFields', () => {
       {
         file: '/proj/handler.ts',
         format: 'typescript',
-        ts: { interfaceFields: [{ name: 'Env', fields: [{ name: 'DB', typeText: 'D1Database' }] }] },
+        fileScoped: { interfaceFields: [{ name: 'Env', fields: [{ name: 'DB', typeText: 'D1Database' }] }] },
       } as unknown as WithinFileProvenanceFact,
       // A global-script file (no import/export) — its interface IS ambient.
       {
         file: '/proj/worker-configuration.d.ts',
         format: 'typescript',
-        ts: { interfaceFields: [{ name: 'Env', fields: [{ name: 'DB', typeText: 'D1Database' }] }] },
+        fileScoped: { interfaceFields: [{ name: 'Env', fields: [{ name: 'DB', typeText: 'D1Database' }] }] },
       } as unknown as WithinFileProvenanceFact,
       // A Go file — skipped.
       {
         file: '/proj/main.go',
         format: 'go',
-        ts: { interfaceFields: [] },
+        fileScoped: { interfaceFields: [] },
       } as unknown as WithinFileProvenanceFact,
     ];
     // The handler is a module (it exports), so it is in the export facts.
@@ -109,12 +109,12 @@ describe('Spec 70 criterion 9 — computeAmbientInterfaceFields', () => {
       {
         file: '/proj/a.d.ts',
         format: 'typescript',
-        ts: { interfaceFields: [{ name: 'Env', fields: [{ name: 'A', typeText: 'string' }] }] },
+        fileScoped: { interfaceFields: [{ name: 'Env', fields: [{ name: 'A', typeText: 'string' }] }] },
       } as unknown as WithinFileProvenanceFact,
       {
         file: '/proj/b.d.ts',
         format: 'typescript',
-        ts: { interfaceFields: [{ name: 'Env', fields: [{ name: 'B', typeText: 'string' }] }] },
+        fileScoped: { interfaceFields: [{ name: 'Env', fields: [{ name: 'B', typeText: 'string' }] }] },
       } as unknown as WithinFileProvenanceFact,
     ];
     const ambient = computeAmbientInterfaceFields(within, [], []);

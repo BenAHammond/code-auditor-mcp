@@ -10,7 +10,7 @@
  * mirror those reductions need, so each consumer's `process` is a thin projection
  * over pre-rehydrated provenance. The rehydrators are the inverse of the file
  * producers' serialization: `evidenceFromFact`/`tsExtractFromFact` rebuild the
- * `ProvenanceEvidence`/`TsWithinFileProvenanceExtract` the classify seam reads, and
+ * `ProvenanceEvidence`/`FileScopedProvenanceExtract` the classify seam reads, and
  * `rehydrateReceiverActivity` rebuilds the `Binding`/`R3Site` inputs
  * `classifyBuildProvenance` folds R3 over.
  */
@@ -29,11 +29,11 @@ import type { QuerySiteCandidatesFact, QuerySiteFact, Dialect } from '../facts/s
 import type { ReceiverActivityFact, WithinFileProvenanceFact } from '../facts/provenance.js';
 import type { ProvenanceEvidence, R3Site } from '../languages/provenance/provenance.js';
 import { barePackageName, classifyRootIdentifier, type Binding, type RootResolutionEnv, type SpecifierResolution, type HeritageFieldResolver } from '../languages/provenance/receiverRoot.js';
-import type { TsWithinFileProvenanceExtract } from '../languages/provenance/tsExpressionDescriptor.js';
+import type { FileScopedProvenanceExtract } from '../languages/provenance/tsExpressionDescriptor.js';
 import { classifyBuildProvenance, evidenceFromFact, fileScopedProjection, fileScopedExtract, packageScopedExtract, bindingFromFact, goPackageBindingsByDir } from './receiverProvenance.js';
 import { scopeSurfaceByFile, settledBySiblingConstants, type ScopeSurface } from '../core/scopeSurface.js';
 import { DEFAULT_SCHEMA_CONFIG } from '../analyzers/universal/schema/config.js';
-import { identifyHandle, admitsDbCallSite, type HandleVerdict, type GoWithinFileProvenanceExtract } from '../languages/provenance/handleIdentification.js';
+import { identifyHandle, admitsDbCallSite, type HandleVerdict, type PackageScopedProvenanceExtract } from '../languages/provenance/handleIdentification.js';
 import { handleTypesForPackage } from '../languages/provenance/tsEcosystem.js';
 import { parseSqlTables, sqlAtPositions, querySqlTexts, isLearnedSqlParameter, mergeTextReadings, type UnparseableSql } from '../analyzers/universal/schema/codeAnalysis.js';
 import type { UnresolvedQuery } from '../languages/readers/tableReferences.js';
@@ -273,14 +273,14 @@ export function rehydrateReceiverProvenance(fact: ReceiverProvenanceFact): Map<s
 }
 
 /** Rehydrate the TS-family `within-file-provenance` facts back to a per-file
- *  `TsWithinFileProvenanceExtract` map (Go facts are skipped — the receiver
+ *  `FileScopedProvenanceExtract` map (Go facts are skipped — the receiver
  *  consumers are TS-family-only).
  * @param withinFacts - The `within-file-provenance` facts (TS-family + Go).
- * @returns A per-file map of rehydrated `TsWithinFileProvenanceExtract` (Go skipped). */
+ * @returns A per-file map of rehydrated `FileScopedProvenanceExtract` (Go skipped). */
 export function rehydrateWithinTsExtracts(
   withinFacts: readonly WithinFileProvenanceFact[],
-): Map<string, TsWithinFileProvenanceExtract> {
-  const byFile = new Map<string, TsWithinFileProvenanceExtract>();
+): Map<string, FileScopedProvenanceExtract> {
+  const byFile = new Map<string, FileScopedProvenanceExtract>();
   for (const fact of withinFacts) {
     const extract = fileScopedExtract(fact);
     if (extract) byFile.set(fact.file, extract);
@@ -289,16 +289,16 @@ export function rehydrateWithinTsExtracts(
 }
 
 /** Rehydrate the Go `within-file-provenance` facts back to a per-file
- *  `GoWithinFileProvenanceExtract` map (TS facts are skipped). The Go extract is
+ *  `PackageScopedProvenanceExtract` map (TS facts are skipped). The Go extract is
  *  the binding + import env the Go arm of `identifyHandle` reads — `data-access-calls`
  *  is the one receiver consumer that runs for the `go` format, so its corpus
  *  producer needs the Go extracts in addition to the TS ones.
  * @param withinFacts - The `within-file-provenance` facts (TS-family + Go).
- * @returns A per-file map of rehydrated `GoWithinFileProvenanceExtract` (TS skipped). */
+ * @returns A per-file map of rehydrated `PackageScopedProvenanceExtract` (TS skipped). */
 export function rehydrateWithinGoExtracts(
   withinFacts: readonly WithinFileProvenanceFact[],
-): Map<string, GoWithinFileProvenanceExtract> {
-  const byFile = new Map<string, GoWithinFileProvenanceExtract>();
+): Map<string, PackageScopedProvenanceExtract> {
+  const byFile = new Map<string, PackageScopedProvenanceExtract>();
   for (const fact of withinFacts) {
     const extract = packageScopedExtract(fact);
     if (extract) byFile.set(fact.file, extract);
@@ -314,8 +314,8 @@ export function rehydrateWithinGoExtracts(
  *  and the activity supplies the bindings. */
 type FoldOptions = {
   file: string;
-  tsExtracts: ReadonlyMap<string, TsWithinFileProvenanceExtract>;
-  goExtracts: ReadonlyMap<string, GoWithinFileProvenanceExtract>;
+  tsExtracts: ReadonlyMap<string, FileScopedProvenanceExtract>;
+  goExtracts: ReadonlyMap<string, PackageScopedProvenanceExtract>;
   /** Package-scope bindings by package directory (sibling-file declarations). */
   goPackages: ReadonlyMap<string, ReadonlyMap<string, GoBinding>>;
   seeds: ReadonlyMap<string, Map<string, ProvenanceEvidence>>;

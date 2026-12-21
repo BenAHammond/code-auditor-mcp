@@ -11,7 +11,7 @@
  *
  *   • extract  — `extractTsWithinFileProvenance` (provenance.ts, where the AST
  *                walkers live) projects everything the fixed point reads into a
- *                serializable {@link TsWithinFileProvenanceExtract}.
+ *                serializable {@link FileScopedProvenanceExtract}.
  *   • classify — this module re-runs the fixed point over the projection, with no
  *                AST, no adapter, and no source text.
  *
@@ -151,7 +151,7 @@ export type ForwardingCall = {
 };
 
 
-export interface TsWithinFileProvenanceExtract {
+export interface FileScopedProvenanceExtract {
   /** `extractDBProvenancedImports` — the DB-package import seeds. */
   readonly seeds: ReadonlyMap<string, ProvenanceEvidence>;
   /**
@@ -477,7 +477,7 @@ function classifyPropagationRule(
  * @returns The map after the propagation rules reach a fixed point.
  */
 export function propagateProvenanceFromExtract(
-  extract: TsWithinFileProvenanceExtract,
+  extract: FileScopedProvenanceExtract,
   provenanceMap: ReadonlyMap<string, ProvenanceEvidence>,
 ): Map<string, ProvenanceEvidence> {
   const map = new Map(provenanceMap);
@@ -499,7 +499,7 @@ export function propagateProvenanceFromExtract(
 
 /** Mirror of `detectDbWrappers` (functions then classes) over the projection. */
 function detectDbWrappersFromExtract(
-  extract: TsWithinFileProvenanceExtract,
+  extract: FileScopedProvenanceExtract,
   provenanceMap: Map<string, ProvenanceEvidence>,
   typeEnv?: HandleTypeEnv,
 ): Map<string, ProvenanceEvidence> {
@@ -579,7 +579,7 @@ export function propagateForwardedSqlParams(
  * @returns The map with any function wrappers marked provenanced.
  */
 export function detectDbWrapperFunctionsFromExtract(
-  extract: TsWithinFileProvenanceExtract,
+  extract: FileScopedProvenanceExtract,
   provenanceMap: Map<string, ProvenanceEvidence>,
   typeEnv?: HandleTypeEnv,
 ): Map<string, ProvenanceEvidence> {
@@ -613,7 +613,7 @@ export function detectDbWrapperFunctionsFromExtract(
 
 /** The handle-type inputs for a file: the caller's declared type packages, and
  *  the file's own interface field types. */
-function handleTypeEnvOf(extract: TsWithinFileProvenanceExtract, typeEnv: HandleTypeEnv | undefined): HandleTypeEnv | undefined {
+function handleTypeEnvOf(extract: FileScopedProvenanceExtract, typeEnv: HandleTypeEnv | undefined): HandleTypeEnv | undefined {
   if (!typeEnv?.declaredTypePackages) return undefined;
   return { declaredTypePackages: typeEnv.declaredTypePackages, interfaceFields: typeEnv.interfaceFields ?? extract.interfaceFields };
 }
@@ -648,7 +648,7 @@ export function growWrapperSqlParams(
 
 /** Mirror of `detectDbReturningFunctions` over the projection. */
 function detectDbReturningFunctionsFromExtract(
-  extract: TsWithinFileProvenanceExtract,
+  extract: FileScopedProvenanceExtract,
   provenanceMap: Map<string, ProvenanceEvidence>,
 ): Map<string, ProvenanceEvidence> {
   for (const fn of extract.returningFunctions) {
@@ -681,7 +681,7 @@ function detectDbReturningFunctionsFromExtract(
  * @returns The file's provenance map after the fixed point converges.
  */
 export function classifyTsWithinFileProvenance(
-  extract: TsWithinFileProvenanceExtract,
+  extract: FileScopedProvenanceExtract,
   extraSeeds: ReadonlyMap<string, ProvenanceEvidence> = new Map(),
   typeEnv?: HandleTypeEnv,
 ): Map<string, ProvenanceEvidence> {

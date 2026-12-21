@@ -11,20 +11,22 @@ import type { GoPackageBinding } from './packageBindings.js';
  * projected with no AST and no live node — so the corpus `receiver-provenance`
  * producer can re-derive a file's DB-provenanced names without re-parsing it.
  *
- * Tagged by `format` so the corpus producer rehydrates the projection into the
- * owning format's `classify` input. The descriptor pieces (`TsExpressionDescriptor`,
+ * Keyed by binding scope (`fileScoped`: the file's own bindings;
+ * `packageScoped`: bindings shared across a package), the same two receiver
+ * models a language picks in its registry entry, so the corpus producer
+ * rehydrates the projection into the matching `classify` input. The descriptor pieces (`TsExpressionDescriptor`,
  * `PropagationRule`, `ClassCall`) are reused *as* the serializable projection:
  * they are already closed object-literal `type`s with no `interface`/`Map`/`Set`
  * member, so they satisfy §4's `Serializable` as-is (the `GoPackageValueDescriptor`
  * parallel exists only because `GoValueDescriptor` is an `interface`). The two
- * non-serializable members of `TsWithinFileProvenanceExtract` — `seeds`
+ * non-serializable members of `FileScopedProvenanceExtract` — `seeds`
  * (`Map<string, ProvenanceEvidence>`) and `localFunctions` (`Set<string>`) — and
  * the two `interface`s (`OwnCall`, `ProvenanceEvidence`) are projected here as
  * arrays and `type` aliases respectively.
  */
 export type WithinFileProvenanceFact =
-  | { readonly file: string; readonly format: 'typescript' | 'tsx' | 'javascript'; readonly ts: TsWithinFileProvenanceProjection }
-  | { readonly file: string; readonly format: 'go'; readonly go: GoWithinFileProvenanceProjection };
+  | { readonly file: string; readonly format: 'typescript' | 'tsx' | 'javascript'; readonly fileScoped: FileScopedProvenanceProjection }
+  | { readonly file: string; readonly format: 'go'; readonly packageScoped: PackageScopedProvenanceProjection };
 
 /**
  * The serializable projection of `ProvenanceEvidence` (`provenance.ts`) — an
@@ -128,7 +130,7 @@ export type TsExpressionDescriptor =
   | { readonly kind: 'unproven' }; // residue — literal/object/array/this/super/anything
 
 /** The serializable TS-family extract projection. */
-export type TsWithinFileProvenanceProjection = {
+export type FileScopedProvenanceProjection = {
   readonly seeds: readonly ProvenanceEvidenceFact[];
   readonly bindings: readonly TsBindingFact[];
   readonly localFunctions: readonly string[];
@@ -155,7 +157,7 @@ export type TsWithinFileProvenanceProjection = {
  * `GoPackageBindingKind`), so the same projection carries a file-local binding
  * (parameter/short-var/field) with no narrowing.
  */
-export type GoWithinFileProvenanceProjection = {
+export type PackageScopedProvenanceProjection = {
   readonly imports: readonly { readonly name: string; readonly source: string }[];
   readonly bindings: readonly GoPackageBinding[];
 };

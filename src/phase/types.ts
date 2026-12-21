@@ -1123,7 +1123,7 @@ import type { Format } from '../facts/format.js';
 
 import type { GoPackageBindingFact, GoInterfaceMethods, GoPackageBinding, GoDeclarationResults, GoPackageBindingDetail, GoPackageBindingKind, GoPackageValueDescriptor } from '../facts/packageBindings.js';
 
-import type { WithinFileProvenanceFact, ProvenanceEvidenceFact, WithinFileOwnCall, ReceiverActivityFact, TsBindingFact, TsWithinFileProvenanceProjection, GoWithinFileProvenanceProjection, ReceiverActivityR3Site, InterfaceFieldFact } from '../facts/provenance.js';
+import type { WithinFileProvenanceFact, ProvenanceEvidenceFact, WithinFileOwnCall, ReceiverActivityFact, TsBindingFact, FileScopedProvenanceProjection, PackageScopedProvenanceProjection, ReceiverActivityR3Site, InterfaceFieldFact } from '../facts/provenance.js';
 
 
 

@@ -90,12 +90,12 @@ export function extractWithinFileProvenance(file: ReaderFile): WithinFileProvena
 
   if (extract.kind === 'none') return [];
 
-  if (extract.kind === 'ts') {
+  if (extract.kind === 'file-scoped') {
     return [
       {
         file: file.file,
         format: file.format as 'typescript' | 'tsx' | 'javascript',
-        ts: {
+        fileScoped: {
           seeds: [...extract.projection.seeds.values()].map(evidenceToFact),
           bindings: [...extract.projection.bindings.entries()].map(([name, b]) => bindingToFact(name, b)),
           localFunctions: [...extract.projection.localFunctions],
@@ -123,7 +123,7 @@ export function extractWithinFileProvenance(file: ReaderFile): WithinFileProvena
     {
       file: file.file,
       format: 'go',
-      go: {
+      packageScoped: {
         imports: [...extract.projection.imports.entries()].map(([name, source]) => ({ name, source })),
         bindings: [...extract.projection.bindings.entries()].map(([name, binding]) => ({ name, binding })),
       },

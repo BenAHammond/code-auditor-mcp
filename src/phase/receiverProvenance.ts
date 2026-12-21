@@ -24,7 +24,7 @@
 
 import { supportForFile } from './languageSupport.js';
 import path from 'node:path';
-import type { WithinFileProvenanceFact, TsWithinFileProvenanceProjection, GoWithinFileProvenanceProjection, ProvenanceEvidenceFact, TsBindingFact } from '../facts/provenance.js';
+import type { WithinFileProvenanceFact, FileScopedProvenanceProjection, PackageScopedProvenanceProjection, ProvenanceEvidenceFact, TsBindingFact } from '../facts/provenance.js';
 import type { ImportSpecifiersFact, ExportSymbolFact } from '../facts/imports.js';
 import type { GoPackageBindingFact, GoPackageBinding } from '../facts/packageBindings.js';
 import { creditSqlArgumentRoot, type ProvenanceEvidence, type R3Site } from '../languages/provenance/provenance.js';
@@ -33,12 +33,12 @@ import {
   RESOLUTION_IMPLEMENTATIONS,
   identifyHandle,
   type WithinFileProvenanceExtract,
-  type GoWithinFileProvenanceExtract,
+  type PackageScopedProvenanceExtract,
 } from '../languages/provenance/handleIdentification.js';
 import {
   propagateProvenanceFromExtract,
   detectDbWrapperFunctionsFromExtract,
-  type TsWithinFileProvenanceExtract,
+  type FileScopedProvenanceExtract,
 } from '../languages/provenance/tsExpressionDescriptor.js';
 import type { RootResolutionEnv, Binding } from '../languages/provenance/receiverRoot.js';
 import type { Dialect } from '../facts/sql.js';
@@ -107,7 +107,7 @@ function goBindingFromFact(b: GoPackageBinding['binding']): GoBinding {
  *  Set) are the only fields that need re-projection; the four array fields are
  *  already the closed object-literal `type`s the classifier reads, passed through
  *  verbatim. */
-function tsExtractFromFact(p: TsWithinFileProvenanceProjection): TsWithinFileProvenanceExtract {
+function fileScopedFromFact(p: FileScopedProvenanceProjection): FileScopedProvenanceExtract {
   return {
     seeds: new Map(p.seeds.map((e) => [e.identifier, evidenceFromFact(e)])),
     bindings: new Map(p.bindings.map((b) => [b.name, bindingFromFact(b)])),
@@ -123,7 +123,7 @@ function tsExtractFromFact(p: TsWithinFileProvenanceProjection): TsWithinFilePro
 }
 
 /** The Go extract's two Maps, rebuilt from their `{name, …}` pair arrays. */
-function goExtractFromFact(p: GoWithinFileProvenanceProjection): GoWithinFileProvenanceExtract {
+function packageScopedFromFact(p: PackageScopedProvenanceProjection): PackageScopedProvenanceExtract {
   return {
     imports: new Map(p.imports.map((i) => [i.name, i.source])),
     bindings: new Map(p.bindings.map((b) => [b.name, goBindingFromFact(b.binding)])),
@@ -131,11 +131,11 @@ function goExtractFromFact(p: GoWithinFileProvenanceProjection): GoWithinFilePro
 }
 
 /** Rehydrate one file's within-file-provenance fact into its model's extract,
- *  tagged `ts`/`go` so `classify` correlates it back to the owning implementation.
+ *  tagged by binding scope so `classify` correlates it back to the owning implementation.
  *  The union is opened by its payload, as a Rust `match` would. */
 export function rehydrateWithinFileProvenance(fact: WithinFileProvenanceFact): WithinFileProvenanceExtract {
-  if ('go' in fact) return { kind: 'go', projection: goExtractFromFact(fact.go) };
-  return { kind: 'ts', projection: tsExtractFromFact(fact.ts) };
+  if ('packageScoped' in fact) return { kind: 'package-scoped', projection: packageScopedFromFact(fact.packageScoped) };
+  return { kind: 'file-scoped', projection: fileScopedFromFact(fact.fileScoped) };
 }
 
 /**
@@ -145,8 +145,8 @@ export function rehydrateWithinFileProvenance(fact: WithinFileProvenanceFact): W
  * @param fact - One file's within-file-provenance fact.
  * @returns Its file-scoped projection, or null.
  */
-export function fileScopedProjection(fact: WithinFileProvenanceFact): TsWithinFileProvenanceProjection | null {
-  return 'ts' in fact ? fact.ts : null;
+export function fileScopedProjection(fact: WithinFileProvenanceFact): FileScopedProvenanceProjection | null {
+  return 'fileScoped' in fact ? fact.fileScoped : null;
 }
 
 /**
@@ -156,8 +156,8 @@ export function fileScopedProjection(fact: WithinFileProvenanceFact): TsWithinFi
  * @param fact - One file's within-file-provenance fact.
  * @returns Its package-scoped extract, or null.
  */
-export function packageScopedExtract(fact: WithinFileProvenanceFact): GoWithinFileProvenanceExtract | null {
-  return 'go' in fact ? goExtractFromFact(fact.go) : null;
+export function packageScopedExtract(fact: WithinFileProvenanceFact): PackageScopedProvenanceExtract | null {
+  return 'packageScoped' in fact ? packageScopedFromFact(fact.packageScoped) : null;
 }
 
 /**
@@ -167,8 +167,8 @@ export function packageScopedExtract(fact: WithinFileProvenanceFact): GoWithinFi
  * @param fact - One file's within-file-provenance fact.
  * @returns Its file-scoped extract, or null.
  */
-export function fileScopedExtract(fact: WithinFileProvenanceFact): TsWithinFileProvenanceExtract | null {
-  return 'ts' in fact ? tsExtractFromFact(fact.ts) : null;
+export function fileScopedExtract(fact: WithinFileProvenanceFact): FileScopedProvenanceExtract | null {
+  return 'fileScoped' in fact ? fileScopedFromFact(fact.fileScoped) : null;
 }
 
 /**
@@ -459,7 +459,7 @@ export function computeAmbientInterfaceFields(
  * @returns the file's DB-provenanced name map after the within-file fixed point
  */
 export function classifyBuildProvenance(
-  extract: TsWithinFileProvenanceExtract,
+  extract: FileScopedProvenanceExtract,
   seedProvenance: ReadonlyMap<string, ProvenanceEvidence>,
   bindings: ReadonlyMap<string, Binding>,
   r3Sites: readonly R3Site[],
