@@ -3,6 +3,7 @@
  * Main orchestrator for running code audits
  */
 
+import { resolvesReceiversByPackage } from './languages/policies.js';
 import { toolOwnedTables } from './languages/sql/toolTables.js';
 import { promises as fs, realpathSync } from 'fs';
 import path from 'path';
@@ -34,7 +35,7 @@ import {
   type CoverageDiagnostic,
   type ConventionMiningConfig,
 } from './types.js';
-import { discoverFiles, discoverFilesDetailed, getSourceExtensions } from './utils/fileDiscovery.js';
+import { discoverFiles, discoverFilesDetailed, getSourceExtensions, isScriptSource } from './utils/fileDiscovery.js';
 import { compileGlobList } from './utils/globLists.js';
 import { FileAccounting } from './services/fileAccounting.js';
 import { findLikelyBuildOutput } from './utils/likelyBuildOutput.js';
@@ -84,7 +85,7 @@ import { editLines, editedFileDiffs, workTreeChangedFiles } from './editLines.js
 import type { EditLines, FileDiff } from './facts/edits.js';
 import { configKind } from './phase/weakenedConfig.js';
 import { deriveCoverage, presentFormatsOf, languagesPartlyCovered, analyzersNotRunForLanguage } from './phase/coverage.js';
-import { coverageFormatFor } from './phase/formats.js';
+import { coverageFormatFor, formatFor } from './phase/formats.js';
 import { languageOfFormat } from './phase/languageCoverage.js';
 import { MIGRATED_RULES, RULE_ANALYZER } from './phase/rules/registry.js';
 import type { Finding, FactKind, ReachabilityFact, CandidateSite, UnprovenModule } from './phase/types.js';
@@ -644,12 +645,7 @@ async function collectIndexedFunctions(
 
     // Collect functions from TypeScript/JavaScript files
     // Note: Go files will be indexed by the Universal SOLID analyzer directly
-    const scriptFiles = files.filter(f =>
-      f.endsWith('.ts') || f.endsWith('.tsx') ||
-      f.endsWith('.js') || f.endsWith('.jsx') ||
-      f.endsWith('.mts') || f.endsWith('.cts') ||
-      f.endsWith('.mjs') || f.endsWith('.cjs')
-    );
+    const scriptFiles = files.filter(isScriptSource);
 
     logMcpInfo('function-indexing', 'extracting functions from script files', {
       scriptFileCount: scriptFiles.length
@@ -1321,10 +1317,12 @@ async function buildReceiverDiagnostics(
   // Group the two signals by file, then per-file dedup so the call-site signal
   // wins over the import-level signal — mirroring the deleted
   // `collectCannotFireDiagnostics` (which ran per TS-family file inside the
-  // schema-code visitor, so Go files never reached it).
+  // schema-code visitor, so Go files never reached it). These come from the
+  // file-scoped receiver resolution; a package-scoped language has none.
+  const fileScoped = (file: string): boolean => !resolvesReceiversByPackage(formatFor(file));
   const files = new Set<string>();
-  for (const u of unprovenQueryReceivers) if (!u.file.endsWith('.go')) files.add(u.file);
-  for (const u of unresolvedImports) if (!u.importer.endsWith('.go')) files.add(u.importer);
+  for (const u of unprovenQueryReceivers) if (fileScoped(u.file)) files.add(u.file);
+  for (const u of unresolvedImports) if (fileScoped(u.importer)) files.add(u.importer);
   for (const file of files) {
     const perFile: CoverageDiagnostic[] = [];
     const unresolvedHere = unresolvedImports.filter((u) => path.resolve(u.importer) === path.resolve(file));
@@ -1344,7 +1342,7 @@ async function buildReceiverDiagnostics(
   // `schema-code` visitor emitted them verbatim, per file, in visitor order).
   const unresolvedByFile = new Map<string, { file: string; identifier: string; location: { line: number; column: number }; reason?: string }[]>();
   for (const site of unresolvedQuerySites) {
-    if (site.file.endsWith('.go')) continue;
+    if (!fileScoped(site.file)) continue;
     let list = unresolvedByFile.get(site.file);
     if (!list) {
       list = [];
@@ -1361,7 +1359,7 @@ async function buildReceiverDiagnostics(
   // `checkUnparseableSql` over every admitted tag/DB-call parse within the file.
   const unparseableByFile = new Map<string, UnparseableSql[]>();
   for (const u of unparseableSql) {
-    if (u.file.endsWith('.go')) continue;
+    if (!fileScoped(u.file)) continue;
     let list = unparseableByFile.get(u.file);
     if (!list) {
       list = [];
@@ -2223,11 +2221,10 @@ export function createAuditRunner(options: AuditRunnerOptions = {}) {
     // Extracted to runZeroFilesDiagnostics() for testability. Runs against the
     // raw analyzerResults before truthiness filtering so the "no result" pass
     // catches analyzers skipped by the registry, abort, or handoff exceptions.
-    const hasGoFiles = files.some((f) => f.endsWith('.go'));
     // Only files that parsed can be matched: a run whose every file failed to
     // parse reports the parse failure, not a dark analyzer.
     const parsedFileCount = files.length - (pipelineUnparsedFiles?.length ?? 0);
-    const zeroFilesDiagnostics = runZeroFilesDiagnostics(analyzers, analyzerResults, parsedFileCount, hasGoFiles);
+    const zeroFilesDiagnostics = runZeroFilesDiagnostics(analyzers, analyzerResults, parsedFileCount);
     for (const w of zeroFilesDiagnostics) {
       console.warn(w.message);
     }
@@ -2685,14 +2682,12 @@ export interface DiagnosticWarning {
  * @param analyzers - Names of the enabled analyzers to check against the results.
  * @param analyzerResults - Map of analyzer name to its audit result.
  * @param totalFiles - Files that parsed and could be matched; zero (none, or every one failed to parse) suppresses the warning.
- * @param hasGoFiles - Whether the corpus contained `.go` files (false excuses a skipped `go` analyzer).
  * @returns Diagnostic warnings for analyzers that produced no result or matched zero files.
  */
 export function runZeroFilesDiagnostics(
   analyzers: string[],
   analyzerResults: Record<string, AnalyzerResult>,
   totalFiles?: number,
-  hasGoFiles?: boolean,
 ): DiagnosticWarning[] {
   // When there were zero files to process, zero-files is expected, not a bug.
   if (totalFiles === 0) return [];
@@ -2702,11 +2697,6 @@ export function runZeroFilesDiagnostics(
   // Pass 1: enabled but absent from results
   for (const analyzerName of analyzers) {
     if (!analyzerResults[analyzerName]) {
-      // The `go` analyzer is a polyglot subprocess that runs only when `.go`
-      // files exist. On a TypeScript-only corpus
-      // it is legitimately notApplicable, not a dropped analyzer (defect #50) —
-      // zero `.go` files means there was nothing for it to run on.
-      if (analyzerName === 'go' && hasGoFiles === false) continue;
       warnings.push({
         analyzerName,
         kind: 'no-result',
@@ -2724,7 +2714,6 @@ export function runZeroFilesDiagnostics(
   // error(s) — "check file extensions" is the wrong cause for a parse/visit error
   // and would send the reader to look at configuration when a file failed.
   for (const [analyzerName, result] of Object.entries(analyzerResults)) {
-    if (analyzerName === 'go' && hasGoFiles === false) continue;
     if (
       isVisitorStatus(result.status) && getFilesProcessed(result.status) === 0
     ) {

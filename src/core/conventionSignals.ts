@@ -4,7 +4,7 @@
  * helpers').
  */
 
-import * as path from 'path';
+import { parentDirectory } from './paths.js';
 
 /** Detect whether a string contains non-Latin-script characters (Spec 21 R5.4). @param name The string to inspect. @returns True when the string contains non-Latin-script characters. */
 export function hasNonLatinChars(name: string): boolean {
@@ -77,7 +77,7 @@ export function companionCalls(
   const fileOf = new Map<number, string>();
   const byDirName = new Map<string, number[]>();
   const last = (name: string): string => name.split('.').pop() ?? name;
-  const keyOf = (file: string, name: string): string => `${path.dirname(file)}\0${last(name)}`;
+  const keyOf = (file: string, name: string): string => `${parentDirectory(file)}\0${last(name)}`;
   for (const f of funcs) {
     fileOf.set(f.id, f.file_path);
     const key = keyOf(f.file_path, f.name);

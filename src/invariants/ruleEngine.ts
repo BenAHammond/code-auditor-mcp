@@ -404,13 +404,14 @@ function checkNaming(
  * 'javascript' → 'javascript'
  * 'go' → unsupported in @ast-grep/napi, but kept in the type for the schema
  */
+const AST_GREP_LANGUAGES: Readonly<Record<string, string>> = {
+  typescript: 'tsx',
+  javascript: 'javascript',
+  go: 'go',
+};
+
 function astGrepLanguage(lang: string): string {
-  switch (lang) {
-    case 'typescript': return 'tsx';
-    case 'javascript': return 'javascript';
-    case 'go': return 'go';
-    default: return 'tsx';
-  }
+  return AST_GREP_LANGUAGES[lang] ?? 'tsx';
 }
 
 function checkAstPattern(

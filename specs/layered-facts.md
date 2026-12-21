@@ -179,6 +179,19 @@ Rust-port readiness is checked, not asserted. The project's own invariants
   context only.
 Each pattern was checked by adding a violation and seeing the gate block it.
 
+Portability is also checked by compilation: `tsconfig.core.json` compiles
+src/core and src/facts alone, in strict mode, with only the ES2022 library and
+no Node or DOM types (`types: []`). Any runtime dependency (a Node module such
+as `path`, or a global such as `process`, `Buffer` or `require`) fails it.
+`verify:types`, and so `verify:close`, runs it. It found one: conventionSignals
+grouped by `path.dirname`, now the pure `core/paths.ts` `parentDirectory`
+(checked equal to POSIX dirname in `paths.spec.ts`).
+
+Not yet removed: `analyzers/universal/UniversalSOLIDAnalyzer.ts` (659 lines) is
+no longer run by the audit (the SOLID rules are `phase/rules/solid.ts`); only
+tests and a `SizeSample` type import still reach it. Deleting it means moving
+16 test files onto the phase rules, so it is its own card.
+
 Rust porting order: src/facts (plain types) → src/core (pure functions over
 facts, no I/O) → rule analyze() bodies (pure over their context). Readers and
 the phase stay in TypeScript behind the fact boundary.

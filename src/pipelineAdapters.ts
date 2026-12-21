@@ -14,6 +14,8 @@
  *   - Invariants: Stage 3 reducer — receives full file list, runs rule engine
  */
 
+import { mayHoldJsx } from './languages/jsx.js';
+import { resolvesReceiversByPackage } from './languages/policies.js';
 import { declaredFunctionCalls } from './languages/readers/localCallees.js';
 import { createHash } from 'crypto';
 import path from 'path';
@@ -231,11 +233,7 @@ function collectFunctionEntries(
   const hasReactImport = [...importMap.values()].some(
     (v) => v.modulePath === 'react',
   );
-  if (
-    filePath.endsWith('.tsx') ||
-    filePath.endsWith('.jsx') ||
-    (filePath.endsWith('.js') && hasReactImport)
-  ) {
+  if (mayHoldJsx(filePath, hasReactImport)) {
     walkAST(root, (node) => {
       if (!isReactComponent(node, sourceCode)) return;
       const ct = detectComponentType(node, sourceCode);
@@ -484,6 +482,18 @@ export function luaFunctionIndexFacts(ast: AST, filePath: string, sourceCode: st
 }
 
 /**
+ * Languages whose functions are read by their own reader into `functions`
+ * rows (Lua: qualified names, `---` docs), rather than by the tree walk.
+ */
+const FUNCTION_ROW_READERS: Readonly<Partial<Record<string, typeof luaFunctionIndexFacts>>> = {
+  lua: luaFunctionIndexFacts,
+};
+
+/** Languages indexed by the TS-shaped tree walk (functions plus import
+ *  classification). A language in neither table is not indexed. */
+const TREE_INDEXED_LANGUAGES: ReadonlySet<string> = new Set(['typescript', 'javascript']);
+
+/**
  * Create the function-index stage-2 visitor, which populates the `functions`
  * and `import_specifiers` index tables for the downstream reducers.
  *
@@ -506,10 +516,9 @@ export function createFunctionIndexVisitor(): Stage2Visitor {
       // this visitor indexes instead of on `unknown` (which would newly admit
       // JSON/CSS ASTs to `buildImportMap`/`collectFunctionEntries`).
       const lang = getLanguageFromPath(filePath);
-      // Lua functions are indexed from the shared Lua reading (qualified names,
-      // `---` docs) — the TS walker below is TS-node-shaped.
-      if (lang === 'lua') return { violations: [], facts: {}, indexFacts: luaFunctionIndexFacts(ast as AST, filePath, sourceCode) };
-      if (lang !== 'typescript' && lang !== 'javascript') return { violations: [], facts: {} };
+      const readFunctionRows = FUNCTION_ROW_READERS[lang];
+      if (readFunctionRows) return { violations: [], facts: {}, indexFacts: readFunctionRows(ast as AST, filePath, sourceCode) };
+      if (!TREE_INDEXED_LANGUAGES.has(lang)) return { violations: [], facts: {} };
 
       // Clear existing entries for this file
       indexFacts.push({
@@ -517,16 +526,14 @@ export function createFunctionIndexVisitor(): Stage2Visitor {
         data: { _action: 'clear-by-file', file_path: filePath },
       });
 
-      // Spec 60 — import classification is TS/JS-only: the normalization probe
-      // list has no `.go` extension, so applying it to Go relative imports would
-      // manufacture false `internal-broken` rows. Clear + re-emit only for TS/JS.
-      const isTsJs = lang === 'typescript' || lang === 'javascript';
-      if (isTsJs) {
-        indexFacts.push({
-          table: 'import_specifiers',
-          data: { _action: 'clear-by-file', file_path: filePath },
-        });
-      }
+      // Spec 60 — import classification runs only for the tree-walked
+      // languages: the normalization probe list has no `.go` extension, so
+      // applying it to Go relative imports would manufacture false
+      // `internal-broken` rows.
+      indexFacts.push({
+        table: 'import_specifiers',
+        data: { _action: 'clear-by-file', file_path: filePath },
+      });
 
       // Build import map once per file for resolving call targets
       const importMap = buildImportMap(root, sourceCode);
@@ -584,7 +591,7 @@ export function createFunctionIndexVisitor(): Stage2Visitor {
         sourceCode,
         filePath,
         context,
-        isTsJs,
+        isTsJs: true,
         indexFacts,
       });
 
@@ -1244,10 +1251,11 @@ async function runSchemaCodeVisit(ast: unknown, adapter: unknown, context: Visit
   });
 
   // Spec 70 criterion 2 — the declaration-resolution environment `identifyHandle`
-  // reads for handle admission (mirrors buildSchemaHandleEnv). Absent for Go,
-  // which has no local binding env and resolves cross-file.
+  // reads for handle admission (mirrors buildSchemaHandleEnv). Absent for a
+  // package-scoped language, which has no local binding env and resolves
+  // cross-file.
   const handleEnv: RootResolutionEnv | undefined =
-    (adapter as LanguageAdapter).name === 'go'
+    resolvesReceiversByPackage((adapter as LanguageAdapter).name)
       ? undefined
       : {
           provenance: provenanceContext.dbProvenanced,

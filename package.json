@@ -38,7 +38,7 @@
     "bench:gate-timing": "node bench/gate-timing.mjs",
     "test:watch": "vitest watch",
     "verify:disk-space": "node scripts/verify-disk-space.mjs",
-    "verify:types": "tsc --noEmit",
+    "verify:types": "tsc --noEmit && tsc -p tsconfig.core.json",
     "verify:dist-fresh": "node scripts/verify-dist-fresh.mjs",
     "verify:hook-log-path": "node scripts/verify-hook-log-path.mjs",
     "verify:version-fresh": "node scripts/verify-version-fresh.mjs",

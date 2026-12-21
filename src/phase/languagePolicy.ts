@@ -4,7 +4,7 @@
  * extension.
  */
 
-import { DEFAULT_LANGUAGE_POLICY, LANGUAGE_POLICIES, type LanguagePolicy } from '../languages/policies.js';
+import { policyForLanguage, type LanguagePolicy } from '../languages/policies.js';
 import { getLanguageFromPath } from '../utils/fileDiscovery.js';
 
 /**
@@ -14,7 +14,7 @@ import { getLanguageFromPath } from '../utils/fileDiscovery.js';
  * @returns Its language's policy, or the default for a language the table does not list.
  */
 export function policyFor(file: string): LanguagePolicy {
-  return LANGUAGE_POLICIES[getLanguageFromPath(file)] ?? DEFAULT_LANGUAGE_POLICY;
+  return policyForLanguage(getLanguageFromPath(file));
 }
 
 /**

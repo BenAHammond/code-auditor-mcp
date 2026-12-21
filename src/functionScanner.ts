@@ -8,6 +8,7 @@
  * and adapterBridge utilities. The old `import * as ts from 'typescript'` is removed.
  */
 
+import { mayHoldJsx } from './languages/jsx.js';
 import { FunctionMetadata, EnhancedFunctionMetadata, AuditOptions } from './types.js';
 import { declaredFunctionCalls } from './languages/readers/localCallees.js';
 import { discoverFiles, getLanguageFromPath } from './utils/fileDiscovery.js';
@@ -127,6 +128,11 @@ export async function extractFunctionsFromFile(
   return extractFunctionsFromSource(content, filePath, options);
 }
 
+/** Languages read by their own function reader rather than the tree walk. */
+const SOURCE_FUNCTION_READERS: Readonly<Partial<Record<string, typeof luaFunctionsFromSource>>> = {
+  lua: luaFunctionsFromSource,
+};
+
 /**
  * Extract functions from source content (no file I/O — usable by both the
  * audit runner and the index sync path).
@@ -141,11 +147,11 @@ export function extractFunctionsFromSource(
   filePath: string,
   options?: { unusedImportsConfig?: AuditOptions['unusedImportsConfig'] }
 ): FunctionMetadata[] {
-  // Lua reads through the shared Lua extractor (the one the audit's
-  // function-index visitor uses); everything else through the TS-shaped walk.
-  return getLanguageFromPath(filePath) === 'lua'
-    ? luaFunctionsFromSource(content, filePath)
-    : extractTreeFunctionsFromSource(content, filePath, options);
+  // A language with its own reader (Lua, the same one the audit's
+  // function-index visitor uses) reads through it; everything else through
+  // the TS-shaped walk.
+  const read = SOURCE_FUNCTION_READERS[getLanguageFromPath(filePath)];
+  return read ? read(content, filePath) : extractTreeFunctionsFromSource(content, filePath, options);
 }
 
 /**
@@ -344,8 +350,7 @@ function extractTreeFunctionsFromSource(
   }
 
   // Check if this is a React file and scan for components
-  if (filePath.endsWith('.tsx') || filePath.endsWith('.jsx') ||
-      (filePath.endsWith('.js') && dependencies.includes('react'))) {
+  if (mayHoldJsx(filePath, dependencies.includes('react'))) {
     scanReactComponents(functions, { root, content, filePath, dependencies, importNames, detailedImports, fileUsageMap, options });
   }
 

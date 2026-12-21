@@ -133,6 +133,17 @@ export const DEFAULT_EXCLUDED_FILES = new Set([
 export const TYPESCRIPT_EXTENSIONS = ['.ts', '.tsx', '.mts', '.cts'];
 /** JavaScript source extensions. */
 export const JAVASCRIPT_EXTENSIONS = ['.js', '.jsx', '.mjs', '.cjs'];
+
+/**
+ * Whether a path is TypeScript or JavaScript source, by the two extension
+ * lists above.
+ *
+ * @param filePath - The path.
+ * @returns True for a TS/JS source extension.
+ */
+export function isScriptSource(filePath: string): boolean {
+  return TYPESCRIPT_EXTENSIONS.some((e) => filePath.endsWith(e)) || JAVASCRIPT_EXTENSIONS.some((e) => filePath.endsWith(e));
+}
 /** JSON data extensions. */
 export const JSON_EXTENSIONS = ['.json'];
 /** Go source extensions. */

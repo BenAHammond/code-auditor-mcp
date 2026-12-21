@@ -6,6 +6,7 @@
  * the facade because it composes two modules.
  */
 
+import { isScriptSource } from '../utils/fileDiscovery.js';
 import type { SqliteDatabase } from '../sqlite/types.js';
 import { QueryParser, compileToSQL, type SqlQuery } from '../search/QueryParser.js';
 import { tryParseJson, escapeRegExpLiteral } from './shared.js';
@@ -296,8 +297,7 @@ export class SearchIndex {
           .join('');
         const regex = new RegExp(pattern);
         filtered = filtered.filter(doc => regex.test(doc.filePath));
-      } else if (filters.filePath.endsWith('.ts') || filters.filePath.endsWith('.tsx') ||
-                 filters.filePath.endsWith('.js') || filters.filePath.endsWith('.jsx')) {
+      } else if (isScriptSource(filters.filePath)) {
         filtered = filtered.filter(doc => doc.filePath.endsWith(filters.filePath!));
       } else {
         filtered = filtered.filter(doc => doc.filePath.includes(filters.filePath!));

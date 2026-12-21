@@ -40,6 +40,28 @@ export function detectFormat(content: string): CoverageFormat {
   return 'istanbul';
 }
 
+/** One coverage report read into line coverage per file. */
+type CoverageReading = { lineCoverage: Map<string, Set<number>>; filesImported: number };
+
+/** How each detected report format is read. */
+const COVERAGE_READERS: Readonly<Record<CoverageFormat, (raw: string, projectRoot: string) => Promise<CoverageReading>>> = {
+  go: async (raw, projectRoot) => {
+    const lineCoverage = goCoverToLineCoverage(parseGoCover(raw), await readGoModulePath(projectRoot));
+    return { lineCoverage, filesImported: lineCoverage.size };
+  },
+  lcov: async (raw) => {
+    const entries = parseLcov(raw);
+    return {
+      lineCoverage: lcovToLineCoverage(entries),
+      filesImported: new Set(entries.map((e) => e.sourceFile).filter(Boolean)).size,
+    };
+  },
+  istanbul: async (raw) => {
+    const parsed = parseIstanbul(raw);
+    return { lineCoverage: istanbulToLineCoverage(parsed), filesImported: parsed.length };
+  },
+};
+
 /**
  * Import a coverage file into the CodeIndexDB.
  *
@@ -54,22 +76,7 @@ export async function importCoverageFile(
   const raw = await fs.readFile(filePath, 'utf-8');
   const format = detectFormat(raw);
 
-  let lineCoverage: Map<string, Set<number>>;
-  let filesImported: number;
-
-  if (format === 'go') {
-    const blocks = parseGoCover(raw);
-    lineCoverage = goCoverToLineCoverage(blocks, await readGoModulePath(projectRoot));
-    filesImported = lineCoverage.size;
-  } else if (format === 'lcov') {
-    const entries = parseLcov(raw);
-    lineCoverage = lcovToLineCoverage(entries);
-    filesImported = new Set(entries.map((e) => e.sourceFile).filter(Boolean)).size;
-  } else {
-    const parsed = parseIstanbul(raw);
-    lineCoverage = istanbulToLineCoverage(parsed);
-    filesImported = parsed.length;
-  }
+  const { lineCoverage, filesImported } = await COVERAGE_READERS[format](raw, projectRoot);
 
   // Query all indexed functions from the DB and match against coverage
   const db = CodeIndexDB.getInstance();

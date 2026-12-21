@@ -15,7 +15,8 @@
  * `classifyBuildProvenance` folds R3 over.
  */
 
-import { supportFor, supportForFile, type LanguageSupport } from './languageSupport.js';
+import { supportForFile } from './languageSupport.js';
+import { policyForLanguage, type LanguagePolicy } from '../languages/policies.js';
 import { judgeQuerySecurity } from '../core/querySecurity.js';
 import { repeatsPerItem, statementIsABatch } from '../languages/dataAccess/loopRepetition.js';
 import { fillGoPackageNames } from '../languages/go/goSqlSafety.js';
@@ -531,16 +532,16 @@ const FILE_SCOPED_MODEL: ReceiverModel = {
   language: 'typescript', fold: foldTsReceiverEnvironment, passesDbContext: tsPassesDbContext, verdict: fileScopedHandleVerdict,
 };
 
-/** The two receiver models, by the resolution the language registry names. */
-const RECEIVER_MODELS: Readonly<Record<LanguageSupport['receiverModel'], ReceiverModel>> = {
+/** The two receiver models, by the resolution a language's policy names. */
+const RECEIVER_MODELS: Readonly<Record<LanguagePolicy['receiverModel'], ReceiverModel>> = {
   'package-scoped': PACKAGE_SCOPED_MODEL,
   'file-scoped': FILE_SCOPED_MODEL,
 };
 
-/** A format's receiver model, as its language's registry entry names it (a
- *  format with no entry of its own resolves the file-scoped way). */
+/** A format's receiver model, as its language policy names it (a format
+ *  with no policy of its own resolves the file-scoped way). */
 function receiverModelFor(format: string): ReceiverModel {
-  return RECEIVER_MODELS[supportFor(format).receiverModel];
+  return RECEIVER_MODELS[policyForLanguage(format).receiverModel];
 }
 
 // ── The gate mirror ──────────────────────────────────────────────────────────

@@ -53,6 +53,9 @@ export interface LanguageIdioms {
   /** The language's built-in error types: an `instanceof` against one (or a
    *  class extending one) dispatches on an error, not on a domain type. */
   builtinErrorTypes?: readonly string[];
+  /** The name a class's constructor method is declared under, which is not an
+   *  override of a parent method. Absent where constructors are not methods. */
+  constructorName?: string;
   interfaceDocumentedMethods?: {
     readonly alone: readonly InterfaceMethod[];
     readonly together: readonly (readonly InterfaceMethod[])[];
@@ -74,6 +77,7 @@ const TYPESCRIPT: LanguageIdioms = {
   processExit: (construct) =>
     `Process exit in library code: \`${construct}\` ends the run from a module that is not a CLI entry, so callers and the test runner see an exit instead of the failure (n/no-process-exit).`,
   deprecationAuthority: 'no-deprecated',
+  constructorName: 'constructor',
   builtinErrorTypes: ['Error', 'TypeError', 'RangeError', 'SyntaxError', 'ReferenceError', 'EvalError', 'URIError', 'AggregateError'],
   missingDoc: (_name, lineCommentAbove) => lineCommentAbove
     ? 'A `//` comment sits directly above it, but editors, hovers and doc tools only show `/** … */`: turn that comment into a JSDoc block.'

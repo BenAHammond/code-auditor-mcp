@@ -13,6 +13,7 @@
  *   5. naming        — dominant exported-symbol casing per directory
  */
 
+import { formatFor } from '../phase/formats.js';
 import type { ExportKind } from '../invariants/types.js';
 import { mineModuleBoundariesFromDb } from './boundaryMiner.js';
 import { isMethodOfCallResult } from '../core/callTargets.js';
@@ -141,10 +142,6 @@ function _detectExportFormFromSource(
   return null;
 }
 
-/** The error-handling language of a file, for `detectErrorHandlingShape`. */
-export function errorHandlingLanguageOf(file: string): string {
-  return file.endsWith('.go') ? 'go' : 'typescript';
-}
 
 /** Compute MD5 hash for change detection. */
 function computeHash(inputs: unknown[]): string {
@@ -859,7 +856,7 @@ export function mineErrorHandlingFromFacts(
 
   for (const row of funcs) {
     const body: string | undefined = row.body ?? undefined;
-    const shape = detectErrorHandlingShape(body, errorHandlingLanguageOf(row.file_path));
+    const shape = detectErrorHandlingShape(body, formatFor(row.file_path));
     if (!shape) continue; // no error handling → skip
 
     const directory = path.dirname(row.file_path) || '.';

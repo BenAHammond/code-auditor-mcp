@@ -21,7 +21,7 @@
  */
 
 import { declareNeeds } from '../languageCoverage.js';
-import { idiomFor } from '../idioms.js';
+import { idiomFor, optionalIdiomFor } from '../idioms.js';
 import type { RuleDefinition, Finding, ThresholdValues, AnalysisContext, ResolutionClass } from '../types.js';
 import type { FileSymbols, FileFunctionSymbol, FileClassSymbol, FileInterfaceSymbol, FileMethodSymbol } from '../../facts/symbols.js';
 import type { FunctionSignalFact, SwitchFact } from '../../facts/shapes.js';
@@ -563,8 +563,9 @@ const throwingOverrideSubstitution: RuleDefinition<typeof THROWING_OVERRIDE_NEED
       if (!parent) continue;
       const parentMethods = new Map(parent.methods.map((m) => [m.name, m]));
 
+      const constructorName = optionalIdiomFor(cls.file, 'constructorName');
       for (const m of cls.methods) {
-        if (m.name === 'constructor') continue;
+        if (m.name === constructorName) continue;
         const parentMethod = parentMethods.get(m.name);
         if (!parentMethod) continue;
         if (m.throws && !parentMethod.throws) {

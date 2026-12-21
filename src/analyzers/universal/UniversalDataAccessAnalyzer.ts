@@ -4,6 +4,7 @@
  * Analyzes database access patterns and data layer interactions
  */
 
+import { resolvesReceiversByPackage } from '../../languages/policies.js';
 import { judgeQuerySecurity } from '../../core/querySecurity.js';
 import { withRuleTiming } from '../ruleTiming.js';
 import type { AST, LanguageAdapter, ASTNode } from '../../languages/types.js';
@@ -109,13 +110,13 @@ function handleVerdictForCall(
   const { adapter, sourceCode, config, provenanceContext, handleEnv } = scan;
   if (!provenanceContext) return null;
 
-  // Go: declaration resolution runs through Go's own binding/import environment
+  // A package-scoped language (Go): declaration resolution runs through its own binding/import environment
   // (provenance seed + bindings + imports), routed through the same
   // `identifyHandle` seam. `classifyGoRootIdentifier` checks the provenance seed
   // first, so a cross-file-resolved `db *sql.DB` proves `handle`; the seed also
   // carries the receiver's package, so an unrecognized import stays `unproven`
   // (cannot-fire) rather than being guessed `not-handle` (Spec 70 R4).
-  if (adapter.name === 'go') {
+  if (resolvesReceiversByPackage(adapter.name)) {
     return goHandleVerdictForCall(node, scan);
   }
 
