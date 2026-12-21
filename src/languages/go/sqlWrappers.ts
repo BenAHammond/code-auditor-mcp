@@ -10,9 +10,11 @@
  * argument position within the package (as `lua-sql-calls` does for Lua).
  */
 
-import type { AstFile, GoSqlWrapperFact } from './types.js';
-import { getRawNode } from '../languages/tree-sitter/rawNode.js';
-import { DEFAULT_SQL_DIALECT, isSqlEvidence } from '../languages/sql/sqlAst.js';
+import type { ReaderFile } from '../readerFile.js';
+import { dirname } from 'node:path';
+import type { GoSqlWrapperFact } from '../../facts/sql.js';
+import { getRawNode } from '../tree-sitter/rawNode.js';
+import { DEFAULT_SQL_DIALECT, isSqlEvidence } from '../sql/sqlAst.js';
 import {
   goBuiltSqlText,
   goNameValues,
@@ -21,8 +23,8 @@ import {
   isGoSafeSqlExpression,
   isGoStringConcatenation,
   type GoSyntaxNode,
-} from '../languages/go/goSqlSafety.js';
-import { isGoStringLiteral, unparen } from '../languages/go/goSyntax.js';
+} from './goSqlSafety.js';
+import { isGoStringLiteral, unparen } from './goSyntax.js';
 
 /** A Go database call by method name (database/sql's and pgx's). */
 const GO_DB_CALL = /(?:^|\.)(?:Query|QueryRow|Exec)(?:Context)?$/;
@@ -118,7 +120,7 @@ function judgeArgument(arg: GoSyntaxNode, source: string): { injected: boolean; 
  * @returns Wrappers (a function handing a parameter to a database call as
  *   its SQL) and wrapper calls (a call passing built SQL), judged.
  */
-export function extractGoSqlWrappers(file: AstFile): GoSqlWrapperFact[] {
+export function extractGoSqlWrappers(file: ReaderFile): GoSqlWrapperFact[] {
   const source = file.source;
   const out: GoSqlWrapperFact[] = [];
   const visit = (n: GoSyntaxNode): void => {
@@ -133,7 +135,7 @@ export function extractGoSqlWrappers(file: AstFile): GoSqlWrapperFact[] {
           const index = parameterNames(fn).indexOf(param.text);
           const name = fn.childForFieldName('name')?.text;
           if (index >= 0 && name && !reassigned(fn, param.text)) {
-            out.push({ kind: 'wrapper', file: file.file, line: lineOf(source, n), name, paramIndex: index });
+            out.push({ kind: 'wrapper', file: file.file, scope: dirname(file.file), line: lineOf(source, n), name, paramIndex: index });
           }
         }
       } else {
@@ -146,6 +148,7 @@ export function extractGoSqlWrappers(file: AstFile): GoSqlWrapperFact[] {
             out.push({
               kind: 'wrapper-call',
               file: file.file,
+              scope: dirname(file.file),
               line: lineOf(source, n),
               column: columnOf(source, n),
               callee: name,

@@ -58,7 +58,7 @@ export type ConcurrencyPrimitivesFact = {
   /** Any sync primitive or channel send/receive in the body. */
   hasSync: boolean;
   /** Writes a goroutine literal makes to a captured variable with nothing
-   *  ordering them (see `goGoroutineRaces.ts`); the `concurrency` verdict. */
+   *  ordering them (see `languages/go/goroutineRaces.ts`); the `concurrency` verdict. */
   races: { name: string; line: number }[];
   /** How a method uses its receiver (fields touched, receiver mutexes locked
    *  and unlocked, receiver methods called); the empty summary for a function.
@@ -66,4 +66,26 @@ export type ConcurrencyPrimitivesFact = {
   access: ReceiverAccess;
   /** The scope a receiver type's methods share (Go: the package directory). */
   scope: string;
+};
+
+/**
+ * One Go function's channel-operation counts, as the `channel-operations`
+ * producer projects it (§9). The serializable projection of the Go binary's
+ * `deadlockChannel` inputs — the unbuffered-channel names (`make(chan T)` with
+ * one argument) and the send/receive counts per bare-identifier channel name,
+ * plus the `go`-statement signal that clears the verdict. The
+ * `channel-deadlock` rule re-applies the `hasGo → ""`, `ops[name] >= 2` verdict
+ * over plain data. `line` is the `func` keyword's 1-based line; test functions
+ * are excluded.
+ */
+export type ChannelOperationsFact = {
+  file: string;
+  name: string;
+  line: number;
+  /** A `go` statement anywhere in the body (makes the deadlock unprovable). */
+  hasGo: boolean;
+  /** Channel names assigned `make(chan T)` (unbuffered). */
+  unbuffered: string[];
+  /** Send/receive counts per bare-identifier channel name. */
+  ops: Record<string, number>;
 };

@@ -6,7 +6,7 @@
  * A goroutine reaches a write when it calls a receiver method (one level,
  * `go s.m()` included) that makes it. A write its own literal makes is a write
  * to the captured receiver, which the captured-variable race check
- * (goGoroutineRaces.ts) already reports. A write is
+ * (languages/go/goroutineRaces.ts) already reports. A write is
  * unlocked when no receiver mutex is held at that point of its own function
  * (see src/languages/go/goMapWrites.ts).
  */

@@ -56,8 +56,8 @@ const DATA_ACCESS_NEEDS = declareNeeds({
 type DataAccessNeeds = typeof DATA_ACCESS_NEEDS;
 
 /** `sql-injection-risk` reads Lua through its own fact: a query call whose SQL
- *  argument is read into literal, escaped and raw pieces (luaSqlCalls.ts). Go
- *  adds the SQL a caller hands to a wrapper that runs it (goSqlWrappers.ts). */
+ *  argument is read into literal, escaped and raw pieces (languages/lua/sqlCalls.ts). Go
+ *  adds the SQL a caller hands to a wrapper that runs it (languages/go/sqlWrappers.ts). */
 const SQL_INJECTION_NEEDS = declareNeeds({
   typescript: { reads: ['data-access-calls'] },
   go: { reads: ['data-access-calls', 'go-sql-wrappers'] },
@@ -191,17 +191,17 @@ const sqlInjectionRisk: RuleDefinition<SqlInjectionNeeds> = {
     }
     const luaSites: { file: string; line: number; column: number; name: string; enclosingFunction: string; injected: boolean; valueLines: number[]; runs: string; through?: string }[] = [];
     // Go: a wrapper call is judged on the SQL it passes when a function of
-    // that name in the same package hands that parameter to a database call.
+    // that name in the same scope (Go: package) hands that parameter to a database call.
     const goFacts = ctx.facts['go-sql-wrappers'] ?? [];
     const goWrappers = new Map<string, { file: string; line: number }>();
     for (const f of goFacts) {
       if (f.kind !== 'wrapper') continue;
-      const key = `${dirname(f.file)}#${f.name}#${f.paramIndex}`;
+      const key = `${f.scope}#${f.name}#${f.paramIndex}`;
       if (!goWrappers.has(key)) goWrappers.set(key, f);
     }
     for (const f of goFacts) {
       if (f.kind !== 'wrapper-call') continue;
-      const wrapper = goWrappers.get(`${dirname(f.file)}#${f.callee}#${f.argIndex}`);
+      const wrapper = goWrappers.get(`${f.scope}#${f.callee}#${f.argIndex}`);
       if (!wrapper) continue;
       const through = `${basename(wrapper.file)}:${wrapper.line}`;
       luaSites.push({ ...f, name: f.callee, runs: `${f.callee} (which runs it at ${through})`, through });

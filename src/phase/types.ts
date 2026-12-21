@@ -301,35 +301,6 @@ export type QuerySiteCandidatesFact = {
   readonly hasSqlTag: boolean;
 };
 
-/**
- * One import statement, the serializable projection of the adapter's
- * `ImportInfo` (types.ts) — `source` plus the 1-based start position. The
- * `duplicate-import` rule groups by `(file, source)`: the legacy
- * `checkDuplicateImports` ran per AST, so two files importing the same module
- * once are NOT duplicates — only repeats within one file are. `specifiers` is
- * not projected (no migrated rule reads it; `conventions/import-form`, which
- * does, stays on the legacy path and reads source text via `parseFileImports`).
- *
- * `alias` is the Go local import name (`import f "os"` → `f`, `import . "x"` →
- * `.`, `import _ "embed"` → `_`), `null`/absent for an unnamed import. The
- * Go `import-style` rule reads `alias === '.'` (dot-import detection); the
- * TypeScript producers leave it absent (TS has no Go-style local name — its
- * import shape is `import-form`'s concern).
- */
-export type ImportFact = {
-  file: string;
-  source: string;
-  line: number;
-  column: number;
-  alias?: string | null;
-  /**
-   * True for a TypeScript `import type …` statement. A type-only import is a
-   * separate declaration kind (erases at compile time, no runtime binding), so
-   * `duplicate-import` groups on this and never counts a type-only import as a
-   * duplicate of a value import of the same module.
-   */
-  isTypeOnly?: boolean;
-};
 
 /**
  * One import statement's full specifier detail — the serializable projection of
@@ -495,19 +466,6 @@ export type LoopQueryFact = {
   reaches?: { through: readonly string[]; file: string; line: number };
 };
 
-/** One call a loop makes once per item of some data (Go; see goLoopCalls.ts). */
-export type LoopCallFact = {
-  file: string;
-  /** 1-based position of the callee. */
-  line: number;
-  column: number;
-  /** The callee as written, without whitespace: `s.Store.Get`, `load`. */
-  call: string;
-  /** 1-based line of the innermost loop repeating the call. */
-  loopLine: number;
-  /** How many loops repeat it. */
-  depth: number;
-};
 
 /**
  * One un-gated, un-deduped loop-query candidate — the raw projection of one
@@ -1723,108 +1681,11 @@ export type UnprovenModule = {
 
 
 
-/**
- * What the `lua-sql-calls` producer reads in one Lua file (luaSqlCalls.ts):
- * query calls, wrappers that hand a parameter to a query call as its SQL, and
- * other calls whose argument reads as SQL (joined to wrappers by the rule).
- */
-export type LuaSqlCallFact = LuaQueryCallFact | LuaSqlWrapperFact | LuaSqlWrapperCallFact | LuaUnreadQueryFact;
 
-/** A query call on a handle a known driver built (`pgmoon.new(cfg)`) whose
- *  argument could not be read as SQL (built where the reader cannot follow, or
- *  a statement it does not recognise): a site sql-injection-risk could not judge. */
-export type LuaUnreadQueryFact = {
-  kind: 'unread';
-  file: string;
-  line: number;
-  column: number;
-  /** `query` or `execute`. */
-  method: string;
-  /** The receiver's text (`pg`). */
-  receiver: string;
-  /** The driver module that built it (`pgmoon`). */
-  driver: string;
-};
 
-/** A `<receiver>:query(sql)` / `:execute(sql)` call whose SQL argument reads as SQL. */
-export type LuaQueryCallFact = {
-  kind: 'query';
-  file: string;
-  line: number;
-  column: number;
-  /** `query` or `execute`. */
-  method: string;
-  /** The receiver expression's text (`self.connector`, `lconn`). */
-  receiver: string;
-  /** The enclosing function's name, or `top-level`. */
-  enclosingFunction: string;
-  /** The argument's literal text, each non-literal piece as `?`. */
-  sqlText: string;
-  /** A raw value sits inside a hand-written quote, or derives from a non-`self` parameter. */
-  injected: boolean;
-  /** The lines where those raw values enter the SQL text, ascending (the fix sites). */
-  valueLines: number[];
-};
 
-/** A function that hands its parameter to a query call as the SQL (whole, or as a statement of a batch). */
-export type LuaSqlWrapperFact = {
-  kind: 'wrapper';
-  file: string;
-  /** The query call's line. */
-  line: number;
-  /** The name callers use (`run`, `iterate`). */
-  name: string;
-  /** The parameter's index among the explicit parameters (a `:` method's `self` not counted). */
-  paramIndex: number;
-};
 
-/** A call (not a query call) passing an argument that reads as SQL, judged like a query call's. */
-export type LuaSqlWrapperCallFact = {
-  kind: 'wrapper-call';
-  file: string;
-  line: number;
-  column: number;
-  /** The called name (`run` for `run(...)`, `iterate` for `c:iterate(...)`). */
-  callee: string;
-  /** Which argument carries the SQL. */
-  argIndex: number;
-  enclosingFunction: string;
-  sqlText: string;
-  injected: boolean;
-  valueLines: number[];
-};
 
-/**
- * What the `go-sql-wrappers` producer reads in one Go file (goSqlWrappers.ts):
- * functions that hand a parameter to a database call as its SQL, and calls
- * passing built SQL as an argument (joined to wrappers by the rule).
- */
-export type GoSqlWrapperFact =
-  | {
-      kind: 'wrapper';
-      file: string;
-      /** The database call's line. */
-      line: number;
-      /** The function's name (a method's name without its receiver). */
-      name: string;
-      /** The parameter's position among the function's parameters. */
-      paramIndex: number;
-    }
-  | {
-      kind: 'wrapper-call';
-      file: string;
-      line: number;
-      column: number;
-      /** The called name (`getChat` for `getChat(…)` and `r.getChat(…)`). */
-      callee: string;
-      /** Which argument carries the SQL. */
-      argIndex: number;
-      enclosingFunction: string;
-      /** A value in the SQL is not proven value-free. */
-      injected: boolean;
-      /** The lines where the unproven SQL is built, ascending (the fix sites). */
-      valueLines: number[];
-    };
 
 
 
@@ -1845,7 +1706,7 @@ export type GoSqlWrapperFact =
  * names an `err` result, so a bare `return` counts as a check.
  */
 /** A Go `if err != nil` block returning nil for the error without using it
- *  (see `phase/goNilErrReturns.ts`). */
+ *  (see `languages/go/nilErrReturns.ts`). */
 /** One module specifier a file imports, in every import form (see `phase/undeclaredImports.ts`). */
 /** A process exit, builtin rewrite or imported-binding write (see `phase/harnessTampering.ts`). */
 /** A call of a binding imported from another module (see `phase/deprecatedCalls.ts`). */
@@ -1875,56 +1736,10 @@ export type PackageImportFact = import('./undeclaredImports.js').PackageImport &
  *  is null where the language's message need not name it (one go.mod per module). */
 export type UndeclaredPackageFact = { file: string; line: number; column: number; name: string; manifest: string | null };
 
-export type NilErrReturnFact = import('./goNilErrReturns.js').NilErrReturn & { file: string };
-
-export type ErrorBindingsFact = {
-  file: string;
-  name: string;
-  line: number;
-  hasNamedErr: boolean;
-  /** Each `err` bound from a call-bearing assignment (the byte offset where its
-   *  statement ends), with the offset where the unconditional overwrite that
-   *  ends that value completes, or null. */
-  assigns: { at: number; killedAt: number | null }[];
-  /** Byte offsets of every read of `err` (and of a bare return that
-   *  propagates a named `err` result). */
-  uses: number[];
-  /** Each call whose last left-hand-side slot is the blank identifier
-   *  (`data, _ := os.ReadFile(p)`, `_ = f()`). `callee` is `importpath.Name`
-   *  for a package-qualified call, the bare name for a same-package call; a
-   *  method call is not recorded (its receiver's type is unknown here).
-   *  `results` is the left-hand side's length; `neverFails` marks a write that
-   *  cannot fail (`fmt.Fprint*` into a local `bytes.Buffer`/`strings.Builder`).
-   *  A discard under a golangci `//nolint` covering `errcheck` (the author's
-   *  reviewed suppression) is not recorded. `local` marks a same-package
-   *  callee (its result count comes from the package's declarations);
-   *  `knownErrorResults` is a qualified callee's result count when its last
-   *  result is `error`, from the language's standard-library table, else null. */
-  discards: { callee: string; results: number; line: number; neverFails: boolean; local: boolean; knownErrorResults: number | null }[];
-};
+export type NilErrReturnFact = import('../languages/go/nilErrReturns.js').NilErrReturn & { file: string };
 
 
-/**
- * One Go function's channel-operation counts, as the `channel-operations`
- * producer projects it (§9). The serializable projection of the Go binary's
- * `deadlockChannel` inputs — the unbuffered-channel names (`make(chan T)` with
- * one argument) and the send/receive counts per bare-identifier channel name,
- * plus the `go`-statement signal that clears the verdict. The
- * `channel-deadlock` rule re-applies the `hasGo → ""`, `ops[name] >= 2` verdict
- * over plain data. `line` is the `func` keyword's 1-based line; test functions
- * are excluded.
- */
-export type ChannelOperationsFact = {
-  file: string;
-  name: string;
-  line: number;
-  /** A `go` statement anywhere in the body (makes the deadlock unprovable). */
-  hasGo: boolean;
-  /** Channel names assigned `make(chan T)` (unbuffered). */
-  unbuffered: string[];
-  /** Send/receive counts per bare-identifier channel name. */
-  ops: Record<string, number>;
-};
+
 
 /**
  * One Go file's package-scope declarations, as the `go-package-bindings`
@@ -2534,9 +2349,19 @@ export interface ParsedFile {
  * (`ddl-declarations`) reads `.source`/`.file` alone and never narrows.
  */
 export type { TypeDeclarationsFact, FunctionSignalFact, SwitchFact } from '../facts/shapes.js';
-export type { ConcurrencyPrimitivesFact } from '../facts/concurrency.js';
-import type { ConcurrencyPrimitivesFact } from '../facts/concurrency.js';
+export type { ConcurrencyPrimitivesFact, ChannelOperationsFact } from '../facts/concurrency.js';
+import type { ConcurrencyPrimitivesFact, ChannelOperationsFact } from '../facts/concurrency.js';
 import type { TypeDeclarationsFact, FunctionSignalFact, SwitchFact } from '../facts/shapes.js';
+
+export type { GoSqlWrapperFact, LuaSqlCallFact, LuaUnreadQueryFact, LuaQueryCallFact, LuaSqlWrapperFact, LuaSqlWrapperCallFact } from '../facts/sql.js';
+import type { GoSqlWrapperFact, LuaSqlCallFact, LuaUnreadQueryFact, LuaQueryCallFact, LuaSqlWrapperFact, LuaSqlWrapperCallFact } from '../facts/sql.js';
+
+export type { ImportFact, LoopCallFact } from '../facts/imports.js';
+import type { ImportFact, LoopCallFact } from '../facts/imports.js';
+
+export type { ErrorBindingsFact } from '../facts/errors.js';
+import type { ErrorBindingsFact } from '../facts/errors.js';
+
 
 export type AstFile = ParsedFile & { readonly ast: AST; readonly adapter: LanguageAdapter };
 

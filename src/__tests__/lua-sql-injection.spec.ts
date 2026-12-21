@@ -283,7 +283,7 @@ describe('sql-injection-risk on Lua: SQL handed to a wrapper', () => {
 
 describe('lua-sql-calls stays linear in the number of calls', () => {
   it('reads a file of 4,000 calls without judging each one against the whole file', async () => {
-    const { extractLuaSqlCalls } = await import('../phase/luaSqlCalls.js');
+    const { extractLuaSqlCalls } = await import('../languages/lua/sqlCalls.js');
     const { LanguageRegistry } = await import('../languages/index.js');
     const lines = ['local log = print', 'local function f(conn, a)'];
     for (let i = 0; i < 4000; i++) lines.push(`  log("step", a, ${i})`);

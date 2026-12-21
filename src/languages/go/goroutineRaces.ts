@@ -20,8 +20,8 @@
  * nothing it captured.
  */
 
-import type { ASTNode } from '../languages/types.js';
-import { getNodeText, getFieldNode } from '../languages/adapterBridge.js';
+import type { ASTNode } from '../types.js';
+import { getNodeText, getFieldNode } from '../adapterBridge.js';
 
 /**
  * Depth-first walk whose visitor returns `false` to skip a node's children.

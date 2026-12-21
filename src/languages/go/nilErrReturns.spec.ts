@@ -3,9 +3,9 @@
  * without using it (nilerr).
  */
 import { describe, it, expect, beforeAll } from 'vitest';
-import { initializeLanguages, initParsers, LanguageRegistry } from '../languages/index.js';
-import { findNilErrReturns } from './goNilErrReturns.js';
-import { detectNilErrReturns } from './rules/goRules.js';
+import { initializeLanguages, initParsers, LanguageRegistry } from '../index.js';
+import { findNilErrReturns } from './nilErrReturns.js';
+import { detectNilErrReturns } from '../../phase/rules/goRules.js';
 
 beforeAll(async () => {
   initializeLanguages();

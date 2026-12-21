@@ -5,10 +5,11 @@
  * where every file's functions are known.
  */
 
-import type { ASTNode } from '../languages/types.js';
-import { goRepeatingLoops } from '../languages/go/goLoopRepeats.js';
-import { getRawNode } from '../languages/tree-sitter/rawNode.js';
-import type { AstFile, LoopCallFact } from './types.js';
+import type { ReaderFile } from '../readerFile.js';
+import type { ASTNode } from '../types.js';
+import { goRepeatingLoops } from './goLoopRepeats.js';
+import { getRawNode } from '../tree-sitter/rawNode.js';
+import type { LoopCallFact } from '../../facts/imports.js';
 
 /** The loops of the innermost function literal around `call`, or all of them.
  *  A literal that loops on its own is a worker the outer loop starts
@@ -26,7 +27,7 @@ function ownLoops(call: ASTNode, loops: readonly ASTNode[]): readonly ASTNode[] 
  * @param file - The parsed Go file.
  * @returns One fact per call by name or selector path inside a loop over data.
  */
-export function extractGoLoopCalls(file: AstFile): LoopCallFact[] {
+export function extractGoLoopCalls(file: ReaderFile): LoopCallFact[] {
   const out: LoopCallFact[] = [];
   for (const call of file.adapter.findNodes(file.ast, { custom: (n) => n.type === 'call_expression' })) {
     const callee = getRawNode(call).childForFieldName('function');

@@ -19,8 +19,9 @@
  * rules read only this data (never the AST, never the Go subprocess).
  */
 
-import type { AstFile, ImportFact } from './types.js';
-import { walkAST, getNodeText, getFieldNode } from '../languages/adapterBridge.js';
+import type { ReaderFile } from '../readerFile.js';
+import type { ImportFact } from '../../facts/imports.js';
+import { walkAST, getNodeText, getFieldNode } from '../adapterBridge.js';
 
 /**
  * Extract every import spec from one parsed Go file.
@@ -28,7 +29,7 @@ import { walkAST, getNodeText, getFieldNode } from '../languages/adapterBridge.j
  * @param file - The parsed Go file whose import specs are projected.
  * @returns One `ImportFact` per `import_spec` (source, alias, position).
  */
-export function extractGoImports(file: AstFile): ImportFact[] {
+export function extractGoImports(file: ReaderFile): ImportFact[] {
   const out: ImportFact[] = [];
   walkAST(file.ast.root, (node) => {
     if (node.type !== 'import_spec') return;

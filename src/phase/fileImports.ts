@@ -30,7 +30,7 @@ import { walkAST, getNodeText, getFieldNode } from '../languages/adapterBridge.j
 import type { AST, ASTNode } from '../languages/types.js';
 import { readGoEntities } from '../languages/go/entities.js';
 import type { AstFile, FileImportsFact } from './types.js';
-import { extractGoImports } from './goImports.js';
+import { extractGoImports } from '../languages/go/imports.js';
 import { getRawNode } from '../languages/tree-sitter/rawNode.js';
 import type { Node as TreeSitterNode } from 'web-tree-sitter';
 import { readLuaModule } from '../languages/lua/luaModules.js';

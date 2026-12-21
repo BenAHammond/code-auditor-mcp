@@ -24,10 +24,11 @@
  * rule reads only this data.
  */
 
-import type { AstFile, LuaSqlCallFact } from './types.js';
-import type { ASTNode } from '../languages/types.js';
-import { walkAST, getNodeText } from '../languages/adapterBridge.js';
-import { isSqlEvidence, DEFAULT_SQL_DIALECT } from '../languages/sql/sqlAst.js';
+import type { ReaderFile } from '../readerFile.js';
+import type { LuaSqlCallFact } from '../../facts/sql.js';
+import type { ASTNode } from '../types.js';
+import { walkAST, getNodeText } from '../adapterBridge.js';
+import { isSqlEvidence, DEFAULT_SQL_DIALECT } from '../sql/sqlAst.js';
 
 const QUERY_METHODS = new Set(['query', 'execute']);
 const ESCAPE_CALLS = new Set([
@@ -521,7 +522,7 @@ function shortName(scope: Scope, source: string): string {
  * @param file - The parsed `.lua` file.
  * @returns The file's query calls, wrappers and SQL-carrying calls.
  */
-export function extractLuaSqlCalls(file: AstFile): LuaSqlCallFact[] {
+export function extractLuaSqlCalls(file: ReaderFile): LuaSqlCallFact[] {
   const source = file.source;
   const chunk = file.ast.root;
   const functions: ASTNode[] = [];

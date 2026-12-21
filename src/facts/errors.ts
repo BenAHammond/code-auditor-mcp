@@ -1,0 +1,29 @@
+/**
+ * Plain facts about how functions bind, check, return and discard errors, as each language's reader projects them.
+ */
+
+export type ErrorBindingsFact = {
+  file: string;
+  name: string;
+  line: number;
+  hasNamedErr: boolean;
+  /** Each `err` bound from a call-bearing assignment (the byte offset where its
+   *  statement ends), with the offset where the unconditional overwrite that
+   *  ends that value completes, or null. */
+  assigns: { at: number; killedAt: number | null }[];
+  /** Byte offsets of every read of `err` (and of a bare return that
+   *  propagates a named `err` result). */
+  uses: number[];
+  /** Each call whose last left-hand-side slot is the blank identifier
+   *  (`data, _ := os.ReadFile(p)`, `_ = f()`). `callee` is `importpath.Name`
+   *  for a package-qualified call, the bare name for a same-package call; a
+   *  method call is not recorded (its receiver's type is unknown here).
+   *  `results` is the left-hand side's length; `neverFails` marks a write that
+   *  cannot fail (`fmt.Fprint*` into a local `bytes.Buffer`/`strings.Builder`).
+   *  A discard under a golangci `//nolint` covering `errcheck` (the author's
+   *  reviewed suppression) is not recorded. `local` marks a same-package
+   *  callee (its result count comes from the package's declarations);
+   *  `knownErrorResults` is a qualified callee's result count when its last
+   *  result is `error`, from the language's standard-library table, else null. */
+  discards: { callee: string; results: number; line: number; neverFails: boolean; local: boolean; knownErrorResults: number | null }[];
+};

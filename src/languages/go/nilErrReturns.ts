@@ -13,8 +13,8 @@
  * `//nolint:nilerr` or `//lint:ignore nilerr` on the line or the line above is
  * the author's verdict and is honoured.
  */
-import type { ASTNode } from '../languages/types.js';
-import { goNolintCovers } from '../languages/go/goNolint.js';
+import type { ASTNode } from '../types.js';
+import { goNolintCovers } from './goNolint.js';
 
 /** One `return nil` that drops a checked error. */
 export interface NilErrReturn {
