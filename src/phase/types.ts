@@ -550,7 +550,7 @@ export type StubBodyFact = import('../languages/readers/stubBodies.js').StubBody
 
 /** Production code asking whether it runs under a test (see
  *  `phase/testEnvironment.ts`). */
-export type TestEnvironmentFact = import('./testEnvironment.js').TestEnvironmentRead & { file: string };
+export type TestEnvironmentFact = import('../facts/shortcuts.js').TestEnvironmentRead & { file: string };
 
 /** Code short-circuited by an unconditional terminator or a constant condition
  *  (see `phase/shortCircuits.ts`). */

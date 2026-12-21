@@ -175,7 +175,7 @@ describe('Go parity: every Go-reading rule reports its Go fixture', () => {
     'work-marker': 'src/languages/readers/leftovers.spec.ts',
     'debug-print': 'src/languages/readers/leftovers.spec.ts',
     'stub-body': 'src/languages/readers/stubBodies.spec.ts',
-    'test-environment-branch': 'src/phase/testEnvironment.spec.ts',
+    'test-environment-branch': 'src/languages/readers/testEnvironment.spec.ts',
     'unreachable-code': 'src/languages/readers/shortCircuits.spec.ts',
     'constant-condition': 'src/languages/readers/shortCircuits.spec.ts',
     'weakened-test': 'src/phase/weakenedTests.spec.ts',

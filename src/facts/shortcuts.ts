@@ -18,3 +18,11 @@ export interface SpecialCase {
   compared: FixtureLiteral;
   returned: FixtureLiteral;
 }
+
+/** One read of the test environment in a file. */
+export interface TestEnvironmentRead {
+  line: number;
+  column: number;
+  /** The read as written, e.g. `process.env.NODE_ENV === 'test'`. */
+  construct: string;
+}

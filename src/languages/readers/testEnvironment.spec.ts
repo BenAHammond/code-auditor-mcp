@@ -3,9 +3,9 @@
  * test (Jest/Vitest NODE_ENV and worker markers, Go testing.Testing()).
  */
 import { describe, it, expect, beforeAll } from 'vitest';
-import { initializeLanguages, initParsers, LanguageRegistry } from '../languages/index.js';
+import { initializeLanguages, initParsers, LanguageRegistry } from '../index.js';
 import { findTestEnvironmentReads } from './testEnvironment.js';
-import { detectTestEnvironmentReads } from './rules/shortcuts.js';
+import { detectTestEnvironmentReads } from '../../phase/rules/shortcuts.js';
 
 beforeAll(async () => {
   initializeLanguages();

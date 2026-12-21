@@ -24,6 +24,8 @@
  * the plan, the type holds only what runs.
  */
 
+import { readGoModules } from '../languages/go/goModules.js';
+import { supportFor, type CallResolutionInputs, type LanguageSupport } from './languageSupport.js';
 import { tsGuardSurface } from './tsImportedGuards.js';
 import { declaredCliEntries } from './cliEntries.js';
 import { buildRunCallGraph } from './runCallGraph.js';
@@ -93,7 +95,7 @@ import { findSilencedChecks } from '../languages/readers/silencedChecks.js';
 import { findTypeEscapes } from '../languages/readers/typeEscapes.js';
 import { findLeftovers } from '../languages/readers/leftovers.js';
 import { findStubBodies } from '../languages/readers/stubBodies.js';
-import { findTestEnvironmentReads } from './testEnvironment.js';
+import { findTestEnvironmentReads } from '../languages/readers/testEnvironment.js';
 import { findShortCircuits } from '../languages/readers/shortCircuits.js';
 import { findNilErrReturns } from '../languages/go/nilErrReturns.js';
 import { DependencyJudge } from './undeclaredImports.js';
@@ -131,10 +133,7 @@ import { extractDataAccessCallCandidates } from '../languages/readers/dataAccess
 import { extractLoopQueryRawCandidates } from '../languages/readers/loopQueryCandidates.js';
 import { extractGoLoopCalls } from '../languages/go/loopCalls.js';
 import { extractTsLoopCalls } from '../languages/readers/tsLoopCalls.js';
-import { buildTsCallResolver } from './tsCallResolution.js';
 import { loopCallQueries } from './loopCallQueries.js';
-import { buildGoCallResolver } from './goCallResolution.js';
-import { readGoModules } from '../languages/go/goModules.js';
 import { extractDynamicSql } from '../languages/readers/dynamicSql.js';
 import { extractSchemaUsageCandidates } from '../languages/readers/schemaUsageCandidates.js';
 import { extractSchemaCode } from './schemaCode.js';
@@ -1501,11 +1500,21 @@ export const CORPUS_PRODUCERS = {
     process(facts, ctx): LoopQueryFact[] {
       const direct = classifyLoopQueries(facts['loop-query-candidates'], receiverResolution(facts, ctx));
       const functions = facts['function-index'];
-      const bindings = facts['go-package-bindings'];
-      const modules = readGoModules(ctx?.projectRoot ?? '', bindings.map((b) => b.file));
-      const goResolve = buildGoCallResolver(functions, bindings, modules);
-      const tsResolve = buildTsCallResolver(functions, facts['import-specifiers'], facts['export-symbols'], ctx?.projectRoot ?? '');
-      const resolve: CallResolver = (call, caller) => (caller.language === 'go' ? goResolve : tsResolve)(call, caller);
+      const inputs: CallResolutionInputs = {
+        functions,
+        packageBindings: facts['go-package-bindings'],
+        importSpecifiers: facts['import-specifiers'],
+        exportSymbols: facts['export-symbols'],
+        projectRoot: ctx?.projectRoot ?? '',
+      };
+      // Each caller's language resolves its calls; each resolver is built once.
+      const built = new Map<LanguageSupport['calls'], CallResolver>();
+      const resolve: CallResolver = (call, caller) => {
+        const build = supportFor(caller.language).calls;
+        let resolver = built.get(build);
+        if (!resolver) built.set(build, (resolver = build(inputs)));
+        return resolver(call, caller);
+      };
       return loopCallQueries(facts['loop-calls'], functions, facts['data-access-calls'], resolve, direct);
     },
   } satisfies CorpusProcessor<'loop-queries', readonly ['loop-query-candidates', 'within-file-provenance', 'receiver-provenance', 'receiver-activity', 'go-package-bindings', 'loop-calls', 'function-index', 'data-access-calls', 'import-specifiers', 'export-symbols']>,

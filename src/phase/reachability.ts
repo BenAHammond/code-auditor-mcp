@@ -16,9 +16,9 @@
  */
 
 import path from 'node:path';
-import { classifyImportSpecifier, DEFAULT_VIRTUAL_MODULES } from '../graph/importClassification.js';
-import { resolveLuaRequire } from '../languages/lua/luaModules.js';
-import { readGoModules, resolveGoImport, type GoModule } from '../languages/go/goModules.js';
+import { DEFAULT_VIRTUAL_MODULES } from '../graph/importClassification.js';
+import type { GoModule } from '../languages/go/goModules.js';
+import { perLanguage } from './languageSupport.js';
 import type { ReachabilityFact, UnprovenModule } from './types.js';
 import type { FileImportsFact } from '../facts/imports.js';
 import { isModuleEntryPoint, hasUnresolvedDynamicImports } from '../core/moduleEntryPoints.js';
@@ -45,67 +45,25 @@ export interface ReachabilityOptions {
   goModules?: readonly GoModule[];
 }
 
-/** Per-computation Go resolution state: the modules and `.go` files by directory. */
-interface GoResolution {
-  modules: readonly GoModule[];
-  filesByDir: Map<string, string[]>;
-}
-
-function buildGoResolution(options: ReachabilityOptions): GoResolution {
-  const filesByDir = new Map<string, string[]>();
-  for (const f of options.corpusFiles) {
-    if (!f.endsWith('.go')) continue;
-    const dir = path.dirname(f);
-    if (!filesByDir.has(dir)) filesByDir.set(dir, []);
-    filesByDir.get(dir)!.push(f);
-  }
-  const modules = filesByDir.size === 0
-    ? []
-    : options.goModules ?? readGoModules(options.projectRoot, options.corpusFiles);
-  return { modules, filesByDir };
-}
-
-/** Resolve one import specifier to its internal files — a Lua `require` through
- *  Lua's module search, a Go import to every file of the package it names, and
- *  everything else via the classifier (zero or one file). */
-function resolveImport(dep: string, sourceFile: string, options: ReachabilityOptions, go: GoResolution): string[] {
-  if (sourceFile.endsWith('.go')) return resolveGoImport(dep, go.modules, go.filesByDir, sourceFile);
-  if (sourceFile.toLowerCase().endsWith('.lua')) {
-    const target = resolveLuaRequire(dep, sourceFile, options.corpusFiles, options.projectRoot);
-    return target ? [target] : [];
-  }
-  const { classification, resolvedPath } = classifyImportSpecifier(dep, sourceFile, options.corpusFiles, {
-    virtualModules: options.virtualModules,
-    aliasPatterns: options.tsconfigAliases?.pathPatterns ?? [],
-    pathMappings: options.tsconfigAliases?.paths ?? {},
-    baseUrl: options.tsconfigAliases?.baseUrl,
-    projectRoot: options.projectRoot,
-  });
-  if (classification === 'internal-resolved' && resolvedPath) return [resolvedPath];
-  return [];
-}
-
 /**
  * The forward graph of value imports between in-repo TS/JS files. An import
  * whose every name the target exports only as a type is dropped: TypeScript
  * erases it, so it cannot take part in a runtime cycle.
  *
  * @param fileImports - The per-file import facts.
- * @param options - The corpus and alias resolution inputs.
- * @param go - Go resolution state (unused for TS/JS, passed to the shared resolver).
+ * @param resolveImport - Resolves a specifier from a file to the run's files.
  * @returns Source file → its value-import targets with the importing line.
  */
 function valueImportGraph(
   fileImports: readonly FileImportsFact[],
-  options: ReachabilityOptions,
-  go: GoResolution,
+  resolveImport: (dep: string, sourceFile: string) => string[],
 ): Record<string, Array<{ target: string; line: number }>> {
   const byFile = new Map(fileImports.map((info) => [info.file, info] as const));
   const resolved = new Map<string, string[]>();
   const targetsOf = (spec: string, from: string): string[] => {
     const key = `${from}\0${spec}`;
     let t = resolved.get(key);
-    if (!t) { t = resolveImport(spec, from, options, go); resolved.set(key, t); }
+    if (!t) { t = resolveImport(spec, from); resolved.set(key, t); }
     return t;
   };
   // Whether `file` publishes `name` as a type only: declared or re-exported as a
@@ -164,11 +122,13 @@ export function computeReachability(
 ): ReachabilityGraph {
   const packageEntries = options.packageEntryPoints ?? new Set<string>();
 
-  const go = buildGoResolution(options);
+  // Each language's module resolver, built once for this run.
+  const resolverFor = perLanguage((support) => support.modules(options));
+  const resolveImport = (dep: string, sourceFile: string): string[] => resolverFor(sourceFile).resolve(dep, sourceFile);
   const importersOf = new Map<string, Set<string>>();
   for (const info of fileImports) {
     for (const dep of info.imports) {
-      const targets = resolveImport(dep, info.file, options, go);
+      const targets = resolveImport(dep, info.file);
       for (const t of targets) {
         if (t === info.file) continue;
         if (!importersOf.has(t)) importersOf.set(t, new Set());
@@ -181,7 +141,7 @@ export function computeReachability(
   for (const [fp, importers] of importersOf) {
     plain[fp] = [...importers].sort();
   }
-  return { importersOf: plain, packageEntryPoints: [...packageEntries], valueImportsOf: valueImportGraph(fileImports, options, go) };
+  return { importersOf: plain, packageEntryPoints: [...packageEntries], valueImportsOf: valueImportGraph(fileImports, resolveImport) };
 }
 
 /**
