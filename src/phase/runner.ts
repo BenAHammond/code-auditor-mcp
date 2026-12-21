@@ -81,8 +81,8 @@ import type {
   JsonDocumentFact,
   SchemaValidationFact,
   TypeDeclarationsFact,
-  GoFunctionFact,
-  GoSwitchFact,
+  FunctionSignalFact,
+  SwitchFact,
 } from './types.js';
 import type { VendorSurfaces } from '../analyzers/vendorSurfaces.js';
 import type { WireSchemaFact } from '../facts/wireSchema.js';
@@ -272,8 +272,8 @@ export async function analyzeFileSymbols(symbols: FileSymbols[], resolution: Res
     'file-symbols': symbols,
     'resolution': resolution,
     'type-declarations': [] as TypeDeclarationsFact[],
-    'go-functions': [] as GoFunctionFact[],
-    'go-switches': [] as GoSwitchFact[],
+    'function-signals': [] as FunctionSignalFact[],
+    'switches': [] as SwitchFact[],
   }, ['typescript', 'tsx', 'javascript', 'go'], thresholds);
 }
 

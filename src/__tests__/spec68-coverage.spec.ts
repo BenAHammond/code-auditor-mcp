@@ -100,7 +100,7 @@ describe('Spec 68 §8 — deriveCoverage (guard 9)', () => {
   });
 
   it('notApplicable: a rule whose declared format is absent from the corpus', () => {
-    const r = rule('go-only', ['go'], ['go-functions']);
+    const r = rule('go-only', ['go'], ['function-signals']);
     const cov = deriveCoverage({
       rules: [r],
       findings: [],
@@ -174,7 +174,7 @@ describe('Spec 68 §8 — deriveCoverage (guard 9)', () => {
   it('precedence: fired beats notApplicable, incomplete beats clean', () => {
     // fired wins even when the declared format would otherwise be absent.
     const firedDespiteAbsent = deriveCoverage({
-      rules: [rule('f', ['go'], ['go-functions'])],
+      rules: [rule('f', ['go'], ['function-signals'])],
       findings: [finding('f')],
       presentFormats: new Set<Format>(['typescript']),
     });

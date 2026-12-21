@@ -24,9 +24,10 @@
  * `walkAST`/`getNodeText` are shared adapterBridge utilities that survive §15.
  */
 
-import type { AstFile, TypeDeclarationsFact } from './types.js';
-import type { ASTNode } from '../languages/types.js';
-import { walkAST, getNodeText } from '../languages/adapterBridge.js';
+import path from 'node:path';
+import type { TypeDeclarationsFact } from '../../facts/shapes.js';
+import type { AST, ASTNode } from '../types.js';
+import { walkAST, getNodeText } from '../adapterBridge.js';
 
 /** The expanded field count of a `struct_type` node (see the module header). */
 function structFieldCounts(structType: ASTNode): { fieldCount: number; taggedFieldCount: number } {
@@ -71,12 +72,12 @@ function receiverTypeName(method: ASTNode, source: string): string | null {
  * @param file - The parsed Go file whose type declarations are projected.
  * @returns One `TypeDeclarationsFact` per named struct/interface (size metrics).
  */
-export function extractTypeDeclarations(file: AstFile): TypeDeclarationsFact[] {
+export function extractTypeDeclarations(file: { readonly file: string; readonly source: string; readonly ast: AST }): TypeDeclarationsFact[] {
   const out: TypeDeclarationsFact[] = [];
   walkAST(file.ast.root, (node) => {
     if (node.type === 'method_declaration') {
       const receiver = receiverTypeName(node, file.source);
-      if (receiver) out.push({ kind: 'method', file: file.file, receiver, line: node.location.start.line });
+      if (receiver) out.push({ kind: 'method', file: file.file, receiver, line: node.location.start.line, scope: path.dirname(file.file) });
       return;
     }
     if (node.type !== 'type_spec') return;
@@ -91,7 +92,7 @@ export function extractTypeDeclarations(file: AstFile): TypeDeclarationsFact[] {
     const line = name.location.start.line;
     const text = getNodeText(name, file.source);
     if (type.type === 'struct_type') {
-      out.push({ kind: 'struct', file: file.file, name: text, line, ...structFieldCounts(type) });
+      out.push({ kind: 'struct', file: file.file, name: text, line, scope: path.dirname(file.file), ...structFieldCounts(type) });
     } else {
       out.push({ kind: 'interface', file: file.file, name: text, line, methodCount: interfaceMethodCount(type) });
     }

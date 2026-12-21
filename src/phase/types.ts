@@ -130,10 +130,10 @@ export interface FactShapes {
   'reachability': ReachabilityFact;
   'type-declarations': TypeDeclarationsFact[];
   'declaration-docs': DeclarationDocFact[];
-  'go-functions': GoFunctionFact[];
+  'function-signals': FunctionSignalFact[];
   'lua-sql-calls': LuaSqlCallFact[];
   'go-sql-wrappers': GoSqlWrapperFact[];
-  'go-switches': GoSwitchFact[];
+  'switches': SwitchFact[];
   'error-bindings': ErrorBindingsFact[];
   'nil-error-returns': NilErrReturnFact[];
   'concurrency-primitives': ConcurrencyPrimitivesFact[];
@@ -1722,36 +1722,6 @@ export type UnprovenModule = {
   reason: string;
 };
 
-/**
- * One Go type declaration (a named struct or a named interface), as the
- * `type-declarations` producer projects it (§9). The serializable projection of
- * the Go binary's `Struct`/`Interface` extracts — the name, 1-based start line,
- * and the member count the size rules threshold on:
- *
- *   - a struct's `fieldCount` is the *expanded* field-name count (a
- *     `GroupA, GroupB, GroupC int` field is three, an embedded `Embedded` field
- *     is one), matching the Go binary's `len(structType.Fields.List)` expansion;
- *   - an interface's `methodCount` is its named `method_elem` count — embedded
- *     types are not methods, matching the Go binary's `len(method.Names) > 0`
- *     filter.
- *
- * `struct-size` (fieldCount > 15) and the Go arm of `interface-size`
- * (methodCount > 10) read this fact. Anonymous struct/interface literals are
- * never `type_spec` nodes, so they are absent here (the Go binary likewise only
- * extracts named `*ast.TypeSpec` declarations).
- */
-export type TypeDeclarationsFact =
-  | {
-      kind: 'struct'; file: string; name: string; line: number; fieldCount: number;
-      /** Fields carrying a struct tag (`json:"id"`, `db:"id"`): part of a
-       *  serialized contract whose shape the struct does not choose. */
-      taggedFieldCount: number;
-    }
-  | { kind: 'interface'; file: string; name: string; line: number; methodCount: number }
-  /** A method declaration, keyed to its receiver's type name: a type's methods
-   *  can sit in any file of its package, so per-type method facts are read by
-   *  directory. */
-  | { kind: 'method'; file: string; receiver: string; line: number };
 
 
 /**
@@ -1857,49 +1827,7 @@ export type GoSqlWrapperFact =
       valueLines: number[];
     };
 
-/**
- * One Go function/method's size + behaviour metrics, as the `go-functions`
- * producer projects it (§9). The serializable projection of the Go binary's
- * `Function` extract for the two rules that read it:
- *
- *   - `function-size` (complexity > 20 AND returnCount > 2 AND
- *     parameterCount > 6 — the Go binary's AND-combined size signal);
- *   - `liskov-substitution` (isMethod && callsPanic — a method whose body has a
- *     direct `panic()` call).
- *
- * `line` is the `func` keyword's 1-based line (`funcDecl.Pos().Line`).
- * `complexity` is the Go binary's `calculateComplexity`: base 1, +1 per
- * if/for/range/switch/type-switch and per case/default clause. `parameterCount`
- * is expanded (a `A, B, C int` declaration is three); `returnCount` is the
- * number of result entries (0 for none, 1 for a single result, N for a
- * parenthesised list). Test functions (`Test`/`Benchmark`/`Example`/`Fuzz`
- * prefix) are excluded — the Go binary's `ExtractFunctions` skips them.
- */
-export type GoFunctionFact = {
-  file: string;
-  name: string;
-  line: number;
-  isMethod: boolean;
-  parameterCount: number;
-  returnCount: number;
-  complexity: number;
-  callsPanic: boolean;
-};
 
-/**
- * One Go `switch` / `type switch` statement's case-clause count, as the
- * `go-switches` producer projects it (§9). `caseCount` counts `case` and
- * `default` clauses alike (the Go binary's `countSwitchCases` / `countTypeSwitchCases`
- * iterate `Body.List`, where a `default:` is a `CaseClause` too). `line` is the
- * `switch` keyword's 1-based line (`node.Pos().Line`). `switch-size` flags a
- * count > 8.
- */
-export type GoSwitchFact = {
-  file: string;
-  line: number;
-  caseCount: number;
-  kind: 'switch' | 'type-switch';
-};
 
 /**
  * One Go function's error-binding positions, as the `error-bindings` producer
@@ -2630,6 +2558,9 @@ export interface ParsedFile {
  * narrow their parameter to this; the text-only `sql` format's one producer
  * (`ddl-declarations`) reads `.source`/`.file` alone and never narrows.
  */
+export type { TypeDeclarationsFact, FunctionSignalFact, SwitchFact } from '../facts/shapes.js';
+import type { TypeDeclarationsFact, FunctionSignalFact, SwitchFact } from '../facts/shapes.js';
+
 export type AstFile = ParsedFile & { readonly ast: AST; readonly adapter: LanguageAdapter };
 
 /** The fragment a per-file processor returns for one file. The fragment is the
@@ -2696,10 +2627,10 @@ export interface SupplyingFormats {
   'file-imports': 'typescript' | 'tsx' | 'javascript' | 'go' | 'lua';
   'type-declarations': 'go';
   'declaration-docs': 'go';
-  'go-functions': 'go';
+  'function-signals': 'go';
   'lua-sql-calls': 'lua';
   'go-sql-wrappers': 'go';
-  'go-switches': 'go';
+  'switches': 'go';
   'error-bindings': 'go';
   'nil-error-returns': 'go';
   'concurrency-primitives': 'go';

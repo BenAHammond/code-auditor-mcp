@@ -20,8 +20,8 @@
  * and `analyze` are new here; the registry never carried `severity`.
  */
 
-import path from 'node:path';
 import { declareNeeds } from '../languageCoverage.js';
+import { idiomFor } from '../idioms.js';
 import type {
   RuleDefinition,
   Finding,
@@ -31,8 +31,8 @@ import type {
   FileInterfaceSymbol,
   FileMethodSymbol,
   ThresholdValues,
-  GoFunctionFact,
-  GoSwitchFact,
+  FunctionSignalFact,
+  SwitchFact,
   AnalysisContext,
   ResolutionClass,
 } from '../types.js';
@@ -82,13 +82,13 @@ const STRUCT_SIZE_NEEDS = declareNeeds({
 /** Go's combined size signal (complexity AND returns AND params). */
 const FUNCTION_SIZE_NEEDS = declareNeeds({
   typescript: { coveredBy: 'solid/method-complexity', because: 'TypeScript reports the complexity and parameter signals separately (method-complexity, parameter-count)' },
-  go: { reads: ['go-functions'] },
+  go: { reads: ['function-signals'] },
   lua: { unsupported: true },
 });
 
 const SWITCH_SIZE_NEEDS = declareNeeds({
   typescript: { coveredBy: 'solid/method-complexity', because: 'every TypeScript switch case adds to the enclosing function\'s cyclomatic complexity' },
-  go: { reads: ['go-switches'] },
+  go: { reads: ['switches'] },
   lua: { inapplicable: 'no-switch-statement' },
 });
 
@@ -97,7 +97,7 @@ const SWITCH_SIZE_NEEDS = declareNeeds({
  *  instead of returning an error. Same concept, two rule IDs. */
 const GO_LISKOV_NEEDS = declareNeeds({
   typescript: { coveredBy: 'solid/liskov-substitution', because: 'TypeScript substitutability is an override that throws where its parent does not' },
-  go: { reads: ['go-functions'] },
+  go: { reads: ['function-signals'] },
   lua: { unsupported: true },
 });
 const TS_LISKOV_NEEDS = declareNeeds({
@@ -545,10 +545,10 @@ const structSize: RuleDefinition<typeof STRUCT_SIZE_NEEDS> = {
     // size is its data contract's, as interface-size exempts a TypeScript
     // interface with no method members. A large struct is a god object only
     // when it also carries behavior. Its methods may sit in any file of its
-    // package, so they are keyed by directory and receiver name.
+    // package, so they are keyed by the reader's scope and receiver name.
     const withMethods = new Set<string>();
     for (const decl of ctx.facts['type-declarations']) {
-      if (decl.kind === 'method') withMethods.add(`${path.dirname(decl.file)}\0${decl.receiver}`);
+      if (decl.kind === 'method') withMethods.add(`${decl.scope}\0${decl.receiver}`);
     }
     for (const decl of ctx.facts['type-declarations']) {
       if (decl.kind !== 'struct') continue;
@@ -558,7 +558,7 @@ const structSize: RuleDefinition<typeof STRUCT_SIZE_NEEDS> = {
       // matches the Go binary, which never sets it.
       const stateFields = decl.fieldCount - decl.taggedFieldCount;
       if (stateFields <= 15) continue;
-      if (!withMethods.has(`${path.dirname(decl.file)}\0${decl.name}`)) continue;
+      if (!withMethods.has(`${decl.scope}\0${decl.name}`)) continue;
       out.push(finding({
         ruleId: 'struct-size', severity: 'high',
         message: `Struct "${decl.name}" has ${stateFields} untagged fields, exceeding the maximum of 15. Consider splitting this struct into smaller, more focused structs.`,
@@ -583,7 +583,7 @@ const functionSize: RuleDefinition<typeof FUNCTION_SIZE_NEEDS> = {
   samples: META['function-size'].samples,
   analyze(ctx): Finding[] {
     const out: Finding[] = [];
-    for (const fn of ctx.facts['go-functions']) {
+    for (const fn of ctx.facts['function-signals']) {
       // The Go binary's AND-combined size signal (solid.go `analyzeFunctionSize`):
       // complexity > 20 && returns > 2 && params > 6. Column 0 matches the Go
       // binary, which never sets it.
@@ -612,7 +612,7 @@ const switchSize: RuleDefinition<typeof SWITCH_SIZE_NEEDS> = {
   samples: META['switch-size'].samples,
   analyze(ctx): Finding[] {
     const out: Finding[] = [];
-    for (const sw of ctx.facts['go-switches']) {
+    for (const sw of ctx.facts['switches']) {
       // The Go binary's hardcoded threshold (8 cases, `default` included).
       if (sw.caseCount <= 8) continue;
       out.push(finding({
@@ -641,12 +641,12 @@ const goLiskovSubstitution: RuleDefinition<typeof GO_LISKOV_NEEDS> = {
   samples: META['liskov-substitution'].samples,
   analyze(ctx): Finding[] {
     const out: Finding[] = [];
-    for (const fn of ctx.facts['go-functions']) {
+    for (const fn of ctx.facts['function-signals']) {
       // LSP governs methods only — a free function has no supertype to violate.
-      if (!fn.isMethod || !fn.callsPanic) continue;
+      if (!fn.isMethod || !fn.aborts) continue;
       out.push(finding({
         ruleId: 'liskov-substitution', severity: 'severe',
-        message: `Method "${fn.name}" calls panic(). Consider returning an error instead so the method stays substitutable.`,
+        message: `Method "${fn.name}" calls ${idiomFor(fn.file, 'abort')}. Consider returning an error instead so the method stays substitutable.`,
         file: fn.file, line: fn.line, column: 0, symbol: fn.name,
       }));
     }

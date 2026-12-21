@@ -1,5 +1,5 @@
 /**
- * Spec 68 §9 — the `go-switches` producer.
+ * Spec 68 §9 — the `switches` producer.
  *
  * Re-homes the former Go subprocess's switch-size extraction (the
  * `analyzeSwitchSize` walk) as a plain-data fact. It walks the tree-sitter Go
@@ -18,19 +18,20 @@
  * `switch-size` reads only this data.
  */
 
-import type { AstFile, GoSwitchFact } from './types.js';
-import { walkAST } from '../languages/adapterBridge.js';
+import type { SwitchFact } from '../../facts/shapes.js';
+import type { AST } from '../types.js';
+import { walkAST } from '../adapterBridge.js';
 
 /**
  * Extract every switch/type-switch statement from one parsed Go file.
  *
  * @param file - The parsed Go file whose switches are projected.
- * @returns One `GoSwitchFact` per switch (case count, kind, line).
+ * @returns One `SwitchFact` per switch (case count, kind, line).
  */
-export function extractGoSwitches(file: AstFile): GoSwitchFact[] {
-  const out: GoSwitchFact[] = [];
+export function extractGoSwitches(file: { readonly file: string; readonly source: string; readonly ast: AST }): SwitchFact[] {
+  const out: SwitchFact[] = [];
   walkAST(file.ast.root, (node) => {
-    let kind: GoSwitchFact['kind'];
+    let kind: SwitchFact['kind'];
     if (node.type === 'expression_switch_statement') kind = 'switch';
     else if (node.type === 'type_switch_statement') kind = 'type-switch';
     else return;

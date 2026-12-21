@@ -1,5 +1,5 @@
 /**
- * Spec 68 §9 — the `go-functions` producer.
+ * Spec 68 §9 — the `function-signals` producer.
  *
  * Re-homes the former Go subprocess's function extraction (the `Function`
  * payload) as a plain-data fact. It walks the tree-sitter Go
@@ -16,7 +16,7 @@
  *     `if_statement` / `for_statement` (both `for` and `range`) /
  *     `expression_switch_statement` / `type_switch_statement` and per
  *     `expression_case` / `type_case` / `default_case` clause;
- *   - `callsPanic` — the subtree contains a `call_expression` whose direct
+ *   - `aborts` (via `callsPanic`) — the subtree contains a `call_expression` whose direct
  *     `identifier` child is `panic` (the Go binary matches `call.Fun` being a
  *     bare `*ast.Ident` named "panic", so `foo.panic()` does not trip it);
  *   - `line` — the `func` keyword's 1-based line (`funcDecl.Pos().Line`).
@@ -29,9 +29,9 @@
  * subprocess).
  */
 
-import type { AstFile, GoFunctionFact } from './types.js';
-import type { ASTNode } from '../languages/types.js';
-import { walkAST, getNodeText } from '../languages/adapterBridge.js';
+import type { FunctionSignalFact } from '../../facts/shapes.js';
+import type { AST, ASTNode } from '../types.js';
+import { walkAST, getNodeText } from '../adapterBridge.js';
 
 /** The node types `calculateComplexity` counts (`if_statement` covers `for` and
  *  `range` too — tree-sitter-go folds both `*ast.ForStmt`/`*ast.RangeStmt`). */
@@ -110,10 +110,10 @@ function resultOf(node: ASTNode, isMethod: boolean): ASTNode | undefined {
  * Extract every function/method from one parsed Go file.
  *
  * @param file - The parsed Go file whose functions are projected.
- * @returns One `GoFunctionFact` per function/method (size, complexity, panic).
+ * @returns One `FunctionSignalFact` per function/method (size, complexity, panic).
  */
-export function extractGoFunctions(file: AstFile): GoFunctionFact[] {
-  const out: GoFunctionFact[] = [];
+export function extractGoFunctions(file: { readonly file: string; readonly source: string; readonly ast: AST }): FunctionSignalFact[] {
+  const out: FunctionSignalFact[] = [];
   walkAST(file.ast.root, (node) => {
     if (node.type !== 'function_declaration' && node.type !== 'method_declaration') return;
     const isMethod = node.type === 'method_declaration';
@@ -134,7 +134,7 @@ export function extractGoFunctions(file: AstFile): GoFunctionFact[] {
       parameterCount: parameterCountOf(params),
       returnCount: returnCountOf(resultOf(node, isMethod)),
       complexity: complexityOf(node),
-      callsPanic: callsPanic(node, file.source),
+      aborts: callsPanic(node, file.source),
     });
   });
   return out;

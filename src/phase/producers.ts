@@ -127,14 +127,13 @@ import { findStubBodies } from './stubBodies.js';
 import { findTestEnvironmentReads } from './testEnvironment.js';
 import { findShortCircuits } from './shortCircuits.js';
 import { findNilErrReturns } from './goNilErrReturns.js';
-import { findPackageImports } from './undeclaredImports.js';
+import { findPackageImports, DependencyJudge } from './undeclaredImports.js';
 import { findTampering } from './harnessTampering.js';
 import { findImportedCalls } from './deprecatedCalls.js';
 import { findDroppedErrors } from './droppedErrors.js';
 import { findSpecialCases } from './fixtureSpecialCases.js';
 import { findConditionalAssertions } from './conditionalAssertions.js';
 import * as path from 'node:path';
-import { DependencyJudge } from './undeclaredImports.js';
 import { findMockedSubjects } from './mockedSubjects.js';
 import { findFloatingCalls } from './floatingPromises.js';
 import { extractCodeBlocks } from './codeBlocks.js';
@@ -174,14 +173,14 @@ import { extractEnvSecretCandidates, countEnvAssignments } from './envCandidates
 import { mineConventionsFromFunctionIndex } from './conventionMining.js';
 import { isMigrationPath, replayDdlDeclarations, stripIdentifier } from '../analyzers/universal/schema/migrations.js';
 import { extractFileImports } from './fileImports.js';
-import { extractTypeDeclarations } from './typeDeclarations.js';
+import { extractTypeDeclarations } from '../languages/go/typeDeclarations.js';
 import { extractGoDeclarationDocs, countGoDeclarations } from '../languages/go/declarationDocs.js';
-import { extractGoFunctions } from './goFunctions.js';
+import { extractGoFunctions } from '../languages/go/functionSignals.js';
 import { readLuaFileSymbols } from '../languages/lua/fileSymbols.js';
 import { extractLuaSqlCalls } from './luaSqlCalls.js';
 import { extractGoSqlWrappers } from './goSqlWrappers.js';
 import { extractLuaModuleEntities } from './luaModuleEntities.js';
-import { extractGoSwitches } from './goSwitches.js';
+import { extractGoSwitches } from '../languages/go/switches.js';
 import { extractGoImports } from './goImports.js';
 import { extractGoPackageBindings } from './goPackageBindings.js';
 import { extractWithinFileProvenance, evidenceToFact } from './withinFileProvenance.js';
@@ -375,12 +374,12 @@ const fileImportsProcess = (file: ParsedFile): FactFragment<'file-imports'> =>
   [extractFileImports((file as AstFile).ast, file.file, file.source, getLanguageFromPath(file.file))];
 const typeDeclarationsProcess = (file: ParsedFile): FactFragment<'type-declarations'> => extractTypeDeclarations(file as AstFile);
 const goDeclarationDocsProcess = (file: ParsedFile): FactFragment<'declaration-docs'> => extractGoDeclarationDocs(file as AstFile);
-const goFunctionsProcess = (file: ParsedFile): FactFragment<'go-functions'> => extractGoFunctions(file as AstFile);
+const goFunctionsProcess = (file: ParsedFile): FactFragment<'function-signals'> => extractGoFunctions(file as AstFile);
 const luaModuleEntitiesProcess = (file: ParsedFile): FactFragment<'cross-language-entities'> => extractLuaModuleEntities(file as AstFile);
 const luaFileSymbolsProcess = (file: ParsedFile): FactFragment<'file-symbols'> => readLuaFileSymbols(file as AstFile);
 const luaSqlCallsProcess = (file: ParsedFile): FactFragment<'lua-sql-calls'> => extractLuaSqlCalls(file as AstFile);
 const goSqlWrappersProcess = (file: ParsedFile): FactFragment<'go-sql-wrappers'> => extractGoSqlWrappers(file as AstFile);
-const goSwitchesProcess = (file: ParsedFile): FactFragment<'go-switches'> => extractGoSwitches(file as AstFile);
+const goSwitchesProcess = (file: ParsedFile): FactFragment<'switches'> => extractGoSwitches(file as AstFile);
 const goImportsProcess = (file: ParsedFile): FactFragment<'imports'> => extractGoImports(file as AstFile);
 const goPackageBindingsProcess = (file: ParsedFile): FactFragment<'go-package-bindings'> => extractGoPackageBindings(file as AstFile);
 const withinFileProvenanceProcess = (file: ParsedFile): FactFragment<'within-file-provenance'> => extractWithinFileProvenance(file as AstFile);
@@ -726,10 +725,10 @@ export const PRODUCERS = {
     go: fileProducer('declaration-docs', 'go', goDeclarationDocsProcess, countOracle((f) => countGoDeclarations(f as AstFile))),
   },
   // §9 — Go function metrics + switch case counts, served only for the `go`
-  // format. `function-size` + `liskov-substitution` read `go-functions`;
-  // `switch-size` reads `go-switches`.
-  'go-functions': {
-    go: fileProducer('go-functions', 'go', goFunctionsProcess, countOracle(countGoFunctions)),
+  // format. `function-size` + `liskov-substitution` read `function-signals`;
+  // `switch-size` reads `switches`.
+  'function-signals': {
+    go: fileProducer('function-signals', 'go', goFunctionsProcess, countOracle(countGoFunctions)),
   },
   // The Lua function readings: `solid/method-complexity` and `function-length`
   // read them alongside `file-symbols`.
@@ -743,8 +742,8 @@ export const PRODUCERS = {
   'go-sql-wrappers': {
     go: fileProducer('go-sql-wrappers', 'go', goSqlWrappersProcess, noOracle('a call is kept only when an argument reads as built SQL, which no independent count states')),
   },
-  'go-switches': {
-    go: fileProducer('go-switches', 'go', goSwitchesProcess, countOracle(countGoSwitches)),
+  'switches': {
+    go: fileProducer('switches', 'go', goSwitchesProcess, countOracle(countGoSwitches)),
   },
   // §9 — the three function-level Go producers (error-binding positions,
   // goroutine-synchronization signal, channel-operation counts). `error-handling`
@@ -1581,14 +1580,14 @@ export const FACT_KINDS = {
   'reachability': true,
   'type-declarations': true,
   'declaration-docs': true,
-  'go-functions': true,
+  'function-signals': true,
   'lua-sql-calls': true,
   'go-sql-wrappers': true,
   'go-package-bindings': true,
   'within-file-provenance': true,
   'receiver-activity': true,
   'receiver-provenance': true,
-  'go-switches': true,
+  'switches': true,
   'error-bindings': true,
   'nil-error-returns': true,
   'package-imports': true,

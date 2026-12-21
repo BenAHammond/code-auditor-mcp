@@ -424,7 +424,7 @@ export const countBatchFunctions = (file: ParsedFile): number => {
 /** imports (Go) — count `import_spec` nodes. */
 export const countGoImports = countNodeTypes(['import_spec']);
 
-/** go-functions — count Go `function_declaration` + `method_declaration` nodes. */
+/** Go function-signals — count Go `function_declaration` + `method_declaration` nodes. */
 export const countGoFunctions = countNodeTypes(['function_declaration', 'method_declaration']);
 
 /** Lua file-symbols — count Lua `function_declaration` + `function_definition`
@@ -432,7 +432,7 @@ export const countGoFunctions = countNodeTypes(['function_declaration', 'method_
  *  exactly the set the producer emits. */
 export const countLuaFunctions = countNodeTypes(['function_declaration', 'function_definition']);
 
-/** go-switches — count Go switch statements. */
+/** Go switches — count Go switch statements. */
 export const countGoSwitches = countNodeTypes(['expression_switch_statement', 'type_switch_statement']);
 
 /** type-declarations — count Go `type_spec` nodes (one per declared struct /
