@@ -479,7 +479,7 @@ export type ImportedGuardCall = readonly [specifier: string, exportName: string,
  *
  * @param calls - The imported calls made on the value before its use.
  * @returns The token, carried in a candidate's `siblingConstants` and
- *   settled in src/phase/tsImportedGuards.ts.
+ *   settled in src/languages/typescript/importedGuards.ts.
  */
 export function tsGuardToken(calls: readonly ImportedGuardCall[]): string {
   return PREFIX + JSON.stringify(calls);

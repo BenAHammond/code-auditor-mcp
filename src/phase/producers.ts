@@ -25,13 +25,16 @@
  */
 
 import { readGoModules } from '../languages/go/goModules.js';
-import { supportFor, supportForFile, type CallResolutionInputs, type LanguageSupport } from './languageSupport.js';
-import { tsGuardSurface } from './tsImportedGuards.js';
+import { supportFor, supportForFile, callResolverFor, type CallResolutionInputs, type LanguageSupport } from './languageSupport.js';
+import { crossFileHtmlCandidates } from '../core/crossFileHtml.js';
+import type { SecurityCandidate } from '../facts/security.js';
+import { tsGuardSurface } from '../languages/typescript/importedGuards.js';
 import { declaredCliEntries } from './cliEntries.js';
 import { buildRunCallGraph } from './runCallGraph.js';
 import { readTypeScriptWireSchemas } from '../languages/typescript/wireSchemas.js';
 import { readGoWireSchemas } from '../languages/go/wireSchemas.js';
-import type { UndeclaredPackageFact, DeprecatedCallFact, FixtureMatchFact, FloatingCallFact, FactKind, FileFactKind, CorpusFactKind, FileProcessor, CorpusProcessor, SupplyingFormats, ParsedFile, AstFile, FactFragment, CompletenessOracle, ResolutionFact, ResolutionTable, ResolutionClass, ResolutionInterface, MigrationHistory, MinedConvention, SchemaValidationFact, ReachabilityFact, CallGraphFact, HotspotFact, TestFunctionsFact, CoverageFact, ClonePairHistoryFact, ColorValuesFact, ReceiverProvenanceFact, ResolvedQuery, LoopQueryFact, FactShapes, CorpusContext, CallResolver } from './types.js';
+import type { UndeclaredPackageFact, DeprecatedCallFact, FixtureMatchFact, FloatingCallFact, FactKind, FileFactKind, CorpusFactKind, FileProcessor, CorpusProcessor, SupplyingFormats, ParsedFile, AstFile, FactFragment, CompletenessOracle, ResolutionFact, ResolutionTable, ResolutionClass, ResolutionInterface, MigrationHistory, MinedConvention, SchemaValidationFact, ReachabilityFact, CallGraphFact, HotspotFact, TestFunctionsFact, CoverageFact, ClonePairHistoryFact, ColorValuesFact, ReceiverProvenanceFact, ResolvedQuery, LoopQueryFact, FactShapes, CorpusContext } from './types.js';
+import type { CallResolver } from '../languages/languageSupportTypes.js';
 import type { Format } from '../facts/format.js';
 import type { DefinedClassesFact, UnreadStyleSourceFact } from '../facts/styles.js';
 import type { QuerySiteFact } from '../facts/sql.js';
@@ -111,7 +114,7 @@ import { findSpecialCases } from '../languages/readers/specialCases.js';
 import { findConditionalAssertions } from '../languages/readers/conditionalAssertions.js';
 import * as path from 'node:path';
 import { findMockedSubjects } from '../languages/readers/mockedSubjects.js';
-import { asyncFloatingCalls } from './floatingPromises.js';
+import { asyncFloatingCalls } from '../languages/typescript/floatingPromises.js';
 import { findFloatingCalls } from '../languages/readers/floatingCalls.js';
 import { extractCodeBlocks } from '../languages/readers/codeBlocks.js';
 import { extractBatchFunctions } from '../languages/readers/batchFunctions.js';
@@ -840,6 +843,29 @@ export const CORPUS_PRODUCERS = {
       return asyncFloatingCalls(facts['floating-calls'], ctx?.projectRoot ?? process.cwd());
     },
   } satisfies CorpusProcessor<'async-floating-calls', readonly ['floating-calls']>,
+  // An HTML sink call joined to the template its callee exports from another
+  // file, resolved through the caller's language here so the rule judges data.
+  'cross-file-html': {
+    id: 'cross-file-html',
+    produces: 'cross-file-html',
+    needs: ['security-candidates', 'function-index', 'go-package-bindings', 'import-specifiers', 'export-symbols'],
+    // Each caller's language resolves through its own inputs (as loop-queries).
+    languageInputs: {
+      typescript: ['import-specifiers', 'export-symbols'],
+      go: ['go-package-bindings'],
+    },
+    process(facts, ctx): SecurityCandidate[] {
+      const projectRoot = ctx?.projectRoot ?? '';
+      const resolve = callResolverFor({
+        functions: facts['function-index'],
+        packageBindings: facts['go-package-bindings'],
+        importSpecifiers: facts['import-specifiers'],
+        exportSymbols: facts['export-symbols'],
+        projectRoot,
+      });
+      return crossFileHtmlCandidates(facts['security-candidates'], resolve, projectRoot);
+    },
+  } satisfies CorpusProcessor<'cross-file-html', readonly ['security-candidates', 'function-index', 'go-package-bindings', 'import-specifiers', 'export-symbols']>,
   // Dynamic SQL settled by an imported validator. A module outside a scoped run
   // is read and parsed here, so the dynamic-sql rule judges data.
   'ts-guard-settled-sql': {
@@ -1407,7 +1433,7 @@ export const CORPUS_PRODUCERS = {
     // its half here is go-package-bindings, which settles a SQL argument built
     // from a constant declared in a sibling file of the package. TypeScript's
     // export-symbols settles a value checked by a validator another module
-    // exports (src/phase/tsImportedGuards.ts).
+    // exports (src/languages/typescript/importedGuards.ts).
     languageInputs: { typescript: ['receiver-activity', 'export-symbols'], go: ['go-package-bindings'] },
     process(facts, ctx): ResolvedQuery[] {
       return classifyDataAccessCalls(facts['data-access-calls-candidates'], {
@@ -1446,19 +1472,7 @@ export const CORPUS_PRODUCERS = {
         exportSymbols: facts['export-symbols'],
         projectRoot: ctx?.projectRoot ?? '',
       };
-      // Each caller's language resolves its calls; each resolver is built once.
-      const built = new Map<LanguageSupport['calls'], CallResolver>();
-      // A resolver sees only the functions of the languages that share it.
-      const resolve: CallResolver = (call, caller) => {
-        const build = supportFor(caller.language).calls;
-        let resolver = built.get(build);
-        if (!resolver) {
-          const own = functions.filter((f) => supportFor(f.language).calls === build);
-          built.set(build, (resolver = build({ ...inputs, functions: own })));
-        }
-        return resolver(call, caller);
-      };
-      return loopCallQueries(facts['loop-calls'], functions, facts['data-access-calls'], resolve, direct);
+      return loopCallQueries(facts['loop-calls'], functions, facts['data-access-calls'], callResolverFor(inputs), direct);
     },
   } satisfies CorpusProcessor<'loop-queries', readonly ['loop-query-candidates', 'within-file-provenance', 'receiver-provenance', 'receiver-activity', 'go-package-bindings', 'loop-calls', 'function-index', 'data-access-calls', 'import-specifiers', 'export-symbols']>,
 } satisfies CorpusProducerMap;
@@ -1548,6 +1562,7 @@ export const FACT_KINDS = {
   'deprecated-calls': true,
   'fixture-matches': true,
   'async-floating-calls': true,
+  'cross-file-html': true,
   'ts-guard-settled-sql': true,
   'react-component': true,
   'file-header': true,

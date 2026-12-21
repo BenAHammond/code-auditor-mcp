@@ -29,11 +29,8 @@
 
 import { declareNeeds } from '../languageCoverage.js';
 import { idiomFor } from '../idioms.js';
-import path from 'node:path';
 import type { RuleDefinition, Finding } from '../types.js';
 import type { SecurityCandidate } from '../../facts/security.js';
-import type { FunctionIndexFact } from '../../facts/functionIndex.js';
-import { buildTsCallResolver } from '../tsCallResolution.js';
 import { RULE_REGISTRY } from '../../analyzers/ruleRegistry.js';
 import { scopeSurfaceByFile, settledBySiblingConstants } from '../../core/scopeSurface.js';
 
@@ -51,7 +48,7 @@ const SECURITY_DEFECT_NEEDS = declareNeeds({
 /** Unescaped HTML also reads the TypeScript call graph: a sink in one file can
  *  call an exported function whose template lives in another. */
 const UNESCAPED_HTML_NEEDS = declareNeeds({
-  typescript: { reads: ['security-candidates', 'function-index', 'import-specifiers', 'export-symbols'] },
+  typescript: { reads: ['security-candidates', 'cross-file-html'] },
   go: { reads: ['security-candidates'] },
   lua: { unsupported: true },
 });
@@ -211,56 +208,6 @@ const dynamicRequireOfProjectPath: RuleDefinition<typeof DYNAMIC_REQUIRE_NEEDS> 
   },
 };
 
-/**
- * Templates another file's sink reaches: each `html-sink-call` (a sink-reaching
- * call the sink's file does not define) is resolved through the importing
- * file's imports to the exported function it names, and that function's
- * `html-export-template` substitutions become `unescaped-html` candidates. A
- * substitution of the function's parameter is reported only when this caller's
- * argument is unsafe, so `bold(escapeHtml(text))` stays clean.
- * @param candidates - The run's security candidates.
- * @param functions - The run's function index.
- * @param imports - The run's import statements.
- * @param exports - The run's export symbols.
- * @param projectRoot - The audited root (alias specifiers; `via` paths).
- * @returns The joined candidates, one per template substitution.
- */
-function crossFileHtmlCandidates(
-  candidates: readonly SecurityCandidate[],
-  functions: Parameters<typeof buildTsCallResolver>[0],
-  imports: Parameters<typeof buildTsCallResolver>[1],
-  exports: Parameters<typeof buildTsCallResolver>[2],
-  projectRoot: string,
-): SecurityCandidate[] {
-  const calls = candidates.filter((c): c is Extract<SecurityCandidate, { kind: 'html-sink-call' }> => c.kind === 'html-sink-call');
-  if (calls.length === 0) return [];
-  const templates = new Map<string, Extract<SecurityCandidate, { kind: 'html-export-template' }>[]>();
-  for (const c of candidates) {
-    if (c.kind !== 'html-export-template') continue;
-    const key = `${c.file}\0${c.fn}`;
-    templates.set(key, [...(templates.get(key) ?? []), c]);
-  }
-  if (templates.size === 0) return [];
-  const resolve = buildTsCallResolver(functions, imports, exports, projectRoot);
-  const out = new Map<string, SecurityCandidate>();
-  for (const call of calls) {
-    const caller = { file: call.file, language: call.language } as FunctionIndexFact;
-    for (const target of resolve(call.callee, caller)) {
-      if (target.file === call.file) continue;
-      for (const t of templates.get(`${target.file}\0${target.name}`) ?? []) {
-        // A parameter is unsafe only when this caller passes an unsafe argument
-        // (a missing argument is undefined, which carries no markup).
-        if (t.param !== undefined && call.argSafe[t.param] !== false) continue;
-        const key = `${t.file}:${t.line}:${t.column}`;
-        if (out.has(key)) continue;
-        const via = `${path.relative(projectRoot, call.file) || call.file}:${call.line}`;
-        out.set(key, { kind: 'unescaped-html', prop: t.prop, file: t.file, line: t.line, column: t.column, via });
-      }
-    }
-  }
-  return [...out.values()];
-}
-
 const unescapedHtmlInterpolation: RuleDefinition<typeof UNESCAPED_HTML_NEEDS> = {
   id: 'unescaped-html-interpolation',
   analyzer: 'security',
@@ -273,8 +220,7 @@ const unescapedHtmlInterpolation: RuleDefinition<typeof UNESCAPED_HTML_NEEDS> = 
   analyze(ctx): Finding[] {
     const local = ctx.facts['security-candidates'];
     const seen = new Set(local.filter((c) => c.kind === 'unescaped-html').map((c) => `${c.file}:${c.line}:${c.column}`));
-    const joined = crossFileHtmlCandidates(local, ctx.facts['function-index'] ?? [], ctx.facts['import-specifiers'] ?? [], ctx.facts['export-symbols'] ?? [], ctx.projectRoot)
-      .filter((c) => !seen.has(`${c.file}:${c.line}:${c.column}`));
+    const joined = (ctx.facts['cross-file-html'] ?? []).filter((c) => !seen.has(`${c.file}:${c.line}:${c.column}`));
     return detectSecurityDefect([...local, ...joined], UNESCAPED_HTML);
   },
 };
@@ -289,7 +235,7 @@ export const securityDefectRules: readonly RuleDefinition<SecurityDefectNeeds>[]
   dynamicRequireOfProjectPath,
 ];
 
-/** Unescaped HTML, which also reads the TypeScript call graph (registry order: after the above). */
+/** Unescaped HTML, which also reads the cross-file joins (registry order: after the above). */
 export const unescapedHtmlRules: readonly RuleDefinition<typeof UNESCAPED_HTML_NEEDS>[] = [
   unescapedHtmlInterpolation,
 ];

@@ -13,10 +13,10 @@
  * nothing rather than to every method sharing the name.
  */
 
-import type { CallResolver } from './types.js';
-import type { ExportSymbolFact, ImportSpecifiersFact } from '../facts/imports.js';
-import type { FunctionIndexFact } from '../facts/functionIndex.js';
-import { inRepoFileSet, resolveSpecifier } from '../languages/receiverResolution.js';
+import type { CallResolver } from '../languageSupportTypes.js';
+import type { ExportSymbolFact, ImportSpecifiersFact } from '../../facts/imports.js';
+import type { FunctionIndexFact } from '../../facts/functionIndex.js';
+import { inRepoFileSet, resolveSpecifier } from '../receiverResolution.js';
 
 const TS_FAMILY = new Set(['typescript', 'javascript']);
 

@@ -10,86 +10,19 @@
  * the changed caller still sees the unchanged declaration. A call inside the
  * declaring file or package is not judged (SA1019 exempts same-package uses).
  */
-import { isGoSourceFile, isGoTestFile } from '../languages/go/goFiles.js';
 import * as path from 'path';
-import { readFileSync, readdirSync } from 'fs';
-import stdlibDeprecated from '../languages/go/stdlib-deprecated.json' with { type: 'json' };
-import { parseGoModulePath } from '../languages/go/goModules.js';
-
-import type { ImportedCall } from '../facts/calls.js';
-
+import { readdirSync } from 'fs';
+import type { ImportedCall } from '../../facts/calls.js';
+import type { DeprecationNotes } from '../languageSupportTypes.js';
+import { readText } from '../readText.js';
+import { isGoSourceFile, isGoTestFile } from './goFiles.js';
+import { parseGoModulePath } from './goModules.js';
+import stdlibDeprecated from './stdlib-deprecated.json' with { type: 'json' };
 
 /** Strips Go doc link brackets: `[os.ReadFile]` → `os.ReadFile`. */
 const plainDoc = (s: string): string => s.replace(/\[([^\]]+)\]/g, '$1');
 
 const GO_STDLIB = stdlibDeprecated as { packages: Record<string, string>; functions: Record<string, Record<string, string>> };
-/** The suffixes a relative TS/JS module specifier may resolve to on disk, in lookup order. */
-export const TS_EXTENSIONS = ['', '.ts', '.tsx', '.mts', '.js', '.jsx', '.mjs', '/index.ts', '/index.tsx', '/index.js'];
-
-/**
- * Reads a file.
- * @param p - The file's path.
- * @returns Its text, or null when it cannot be read.
- */
-export function readText(p: string): string | null {
-  try {
-    return readFileSync(p, 'utf8');
-  } catch {
-    return null;
-  }
-}
-
-/** One language's reader of the deprecation notes imported calls resolve to. */
-export interface DeprecationNotes {
-  /**
-   * The deprecation note of the declaration an imported call resolves to.
-   * @param file - The calling file's absolute path.
-   * @param call - The imported call.
-   * @returns The note (possibly empty), or null when the declaration is not deprecated.
-   */
-  noteFor(file: string, call: ImportedCall): string | null;
-}
-
-/** TypeScript/JavaScript: the JSDoc deprecation tag on the declaring module's exports, caching each module. */
-export class TsDeprecationNotes implements DeprecationNotes {
-  private readonly tsNotes = new Map<string, Map<string, string> | null>();
-
-  /**
-   * The deprecation note of the declaration an imported call resolves to.
-   * @param file - The calling file's absolute path.
-   * @param call - The imported call.
-   * @returns The note (possibly empty), or null when the declaration is not deprecated.
-   */
-  noteFor(file: string, call: ImportedCall): string | null {
-    const base = path.resolve(path.dirname(file), call.specifier.replace(/\.(m?js|jsx)$/, ''));
-    for (const ext of TS_EXTENSIONS) {
-      const target = base + ext;
-      if (target === file) return null;
-      const notes = this.tsDeclarations(target);
-      if (notes) return notes.get(call.imported) ?? null;
-    }
-    return null;
-  }
-
-  /** `@deprecated` notes of a module's exported declarations, or null when it cannot be read. */
-  private tsDeclarations(target: string): Map<string, string> | null {
-    if (this.tsNotes.has(target)) return this.tsNotes.get(target) ?? null;
-    const source = readText(target);
-    let notes: Map<string, string> | null = null;
-    if (source !== null) {
-      notes = new Map();
-      const decl = /\/\*\*((?:(?!\*\/)[\s\S])*)\*\/\s*export\s+(default\s+)?(?:declare\s+)?(?:async\s+)?(?:function\*?|const|let|var|class|abstract\s+class)\s*([\w$]*)/g;
-      for (const m of source.matchAll(decl)) {
-        const tag = /@deprecated\b([^@]*)/.exec(m[1]);
-        if (!tag) continue;
-        const note = tag[1].replace(/^\s*\*\s?/gm, ' ').replace(/\s+/g, ' ').trim();
-        notes.set(m[2] ? 'default' : m[3], note);
-      }
-    }
-    this.tsNotes.set(target, notes);
-    return notes;
-  }
-}
 
 /** Go: `Deprecated:` doc paragraphs in the declaring package (or the standard library's table), caching each package and go.mod. */
 export class GoDeprecationNotes implements DeprecationNotes {
@@ -146,4 +79,3 @@ export class GoDeprecationNotes implements DeprecationNotes {
     return result;
   }
 }
-

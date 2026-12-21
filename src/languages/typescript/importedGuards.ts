@@ -13,15 +13,15 @@
  * the same fact, so a scoped run and a full run agree.
  */
 
-import { readFileSync } from 'node:fs';
 import path from 'node:path';
-import type { AstFile } from './types.js';
-import type { ExportSymbolFact } from '../facts/imports.js';
-import { extractExportSymbols } from '../languages/readers/exportSymbols.js';
-import { LanguageRegistry } from '../languages/LanguageRegistry.js';
-import { inRepoFileSet, resolveSpecifier } from '../languages/receiverResolution.js';
-import { parseFile } from '../languages/adapterBridge.js';
-import { isTsGuardToken, parseTsGuardToken } from '../languages/typescript/tsValidators.js';
+import type { ReaderFile } from '../readerFile.js';
+import { readText } from '../readText.js';
+import type { ExportSymbolFact } from '../../facts/imports.js';
+import { extractExportSymbols } from '../readers/exportSymbols.js';
+import { LanguageRegistry } from '../LanguageRegistry.js';
+import { inRepoFileSet, resolveSpecifier } from '../receiverResolution.js';
+import { parseFile } from '../adapterBridge.js';
+import { isTsGuardToken, parseTsGuardToken } from './tsValidators.js';
 
 /** Settles the TypeScript tokens of one run. */
 export interface TsGuardSurface {
@@ -43,13 +43,10 @@ export interface TsGuardSurface {
 function outsideExports(file: string): ExportSymbolFact[] {
   const adapter = LanguageRegistry.getInstance().getAdapterForFile(file);
   if (!adapter) return [];
-  try {
-    const source = readFileSync(file, 'utf8');
-    const ast = parseFile(file, source);
-    return ast ? extractExportSymbols({ file, ast, adapter, source } as AstFile) : [];
-  } catch {
-    return [];
-  }
+  const source = readText(file);
+  if (source === null) return [];
+  const ast = parseFile(file, source);
+  return ast ? extractExportSymbols({ file, ast, adapter, source } as ReaderFile) : [];
 }
 
 /** A re-export chain longer than this is not followed. */
@@ -96,7 +93,8 @@ export function tsGuardSurface(
     return facts
       .filter((f) => f.source && (f.name === exportName || f.name === '*'))
       .some((f) => {
-        const next = resolveSpecifier(f.source!, file, files, projectRoot);
+        if (!f.source) return false;
+        const next = resolveSpecifier(f.source, file, files, projectRoot);
         return next.kind === 'in-repo' && validates(next.path, exportName, position, depth + 1);
       });
   };

@@ -1923,7 +1923,7 @@ class TsConstantResolution extends TsDynamicStringConstruction {
    *  imported one cannot be read here: it counts only while
    *  `importedGuards` collects, which records the imported calls made on the
    *  value as one token for stage 3 to settle against the exporting module
-   *  (src/phase/tsImportedGuards.ts). Returns the FIRST guard's line — the
+   *  (src/languages/typescript/importedGuards.ts). Returns the FIRST guard's line — the
    *  reassignment check in `isGuardValidatedLocal` depends on that. */
   protected findGuardLine(
     scopeRoot: ASTNode,
@@ -2694,7 +2694,7 @@ export class TreeSitterTypeScriptAdapter extends TsSafetyAnalysis implements Lan
   /**
    * The tokens under which an unproven interpolation is safe: it is when the
    * imported guards it passes before use are validators of it (settled in
-   * src/phase/tsImportedGuards.ts). Null when it is unsafe whatever they do.
+   * src/languages/typescript/importedGuards.ts). Null when it is unsafe whatever they do.
    *
    * @param node - The unproven interpolated expression.
    * @param ast - The file's syntax tree.

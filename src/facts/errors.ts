@@ -27,3 +27,13 @@ export type ErrorBindingsFact = {
    *  result is `error`, from the language's standard-library table, else null. */
   discards: { callee: string; results: number; line: number; neverFails: boolean; local: boolean; knownErrorResults: number | null }[];
 };
+
+/** One `return nil` that drops a checked error. */
+export interface NilErrReturn {
+  line: number;
+  column: number;
+  /** The error name the block checked. */
+  err: string;
+  /** The enclosing function's name, or `func literal`. */
+  fn: string;
+}

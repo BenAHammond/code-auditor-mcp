@@ -106,6 +106,9 @@ export interface FactShapes {
   'fixture-matches': FixtureMatchFact[];
   /** Floating calls whose callee returns a promise (local, or per its declaring module). */
   'async-floating-calls': FloatingCallFact[];
+  /** `unescaped-html` candidates found by joining an HTML sink call to the
+   *  template the called function exports from another file. */
+  'cross-file-html': SecurityCandidate[];
   /** Dynamic-SQL sites whose unproven values all pass an imported TypeScript
    *  validator (the export-symbols of the module each import resolves to). */
   'ts-guard-settled-sql': Array<{ file: string; line: number; column: number }>;
@@ -171,9 +174,6 @@ export interface Needs {
 // ── Fact shape definitions ─────────────────────────────────────────────────
 
 
-/** Resolve a call a function makes to the functions it reaches (by declared
- *  types and imports, per language: `buildGoCallResolver`, `buildTsCallResolver`). */
-export type CallResolver = (call: string, caller: FunctionIndexFact) => readonly FunctionIndexFact[];
 
 
 
@@ -691,14 +691,14 @@ export type UnprovenModule = {
  */
 /** A Go `if err != nil` block returning nil for the error without using it
  *  (see `languages/go/nilErrReturns.ts`). */
-/** One module specifier a file imports, in every import form (see `phase/undeclaredImports.ts`). */
+/** One module specifier a file imports, in every import form (see each language's `dependencyJudge.ts`). */
 /** A process exit, builtin rewrite or imported-binding write (see `phase/harnessTampering.ts`). */
-/** A call of a binding imported from another module (see `phase/deprecatedCalls.ts`). */
+/** A call of a binding imported from another module (see each language's `deprecationNotes.ts`). */
 /** A catch that drops the error and returns a default around I/O (see `phase/droppedErrors.ts`). */
 /** An `if (x === A) return B` with non-trivial literals (see `phase/fixtureSpecialCases.ts`). */
 /** An assertion that runs only on some paths of a test (see `phase/conditionalAssertions.ts`). */
 /** A test's mock of the module it is named after (see `phase/mockedSubjects.ts`). */
-/** A bare call statement of a possibly promise-returning callee (see `phase/floatingPromises.ts`). */
+/** A bare call statement of a possibly promise-returning callee (see `languages/typescript/floatingPromises.ts`). */
 export type FloatingCallFact = import('../facts/calls.js').FloatingCall & { file: string };
 
 export type MockedSubjectFact = import('../languages/readers/mockedSubjects.js').MockedSubject & { file: string };
@@ -725,7 +725,7 @@ export type PackageImportFact = import('../facts/imports.js').PackageImport & { 
  *  is null where the language's message need not name it (one go.mod per module). */
 export type UndeclaredPackageFact = { file: string; line: number; column: number; name: string; manifest: string | null };
 
-export type NilErrReturnFact = import('../languages/go/nilErrReturns.js').NilErrReturn & { file: string };
+export type NilErrReturnFact = import('../facts/errors.js').NilErrReturn & { file: string };
 
 
 
@@ -1383,4 +1383,3 @@ export interface CorpusProcessor<K extends CorpusFactKind, N extends readonly Fa
    *  `incomplete` rather than a `clean` it could not have observed. */
   incomplete?(output: FactShapes[K], facts: { readonly [J in N[number]]: FactShapes[J] }): string | null;
 }
-

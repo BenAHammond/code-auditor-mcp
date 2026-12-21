@@ -10,16 +10,19 @@
  */
 
 import { formatFor } from './formats.js';
-import type { AstFile, CallResolver } from './types.js';
+import type { AstFile } from './types.js';
 import { extractFunctionIndex, extractTestFileRoot } from '../languages/readers/functionIndex.js';
-import { TsDependencyJudge, GoDependencyJudge, type DependencyJudgement } from './undeclaredImports.js';
-import { TsDeprecationNotes, GoDeprecationNotes, type DeprecationNotes } from './deprecatedCalls.js';
+import type { CallResolver, DependencyJudgement, DeprecationNotes } from '../languages/languageSupportTypes.js';
+import { TsDependencyJudge } from '../languages/typescript/dependencyJudge.js';
+import { GoDependencyJudge } from '../languages/go/dependencyJudge.js';
+import { TsDeprecationNotes } from '../languages/typescript/deprecationNotes.js';
+import { GoDeprecationNotes } from '../languages/go/deprecationNotes.js';
 import path from 'node:path';
 import { classifyImportSpecifier } from '../graph/importClassification.js';
 import { resolveLuaRequire } from '../languages/lua/luaModules.js';
 import { readGoModules, resolveGoImport } from '../languages/go/goModules.js';
-import { buildGoCallResolver } from './goCallResolution.js';
-import { buildTsCallResolver } from './tsCallResolution.js';
+import { buildGoCallResolver } from '../languages/go/callResolution.js';
+import { buildTsCallResolver } from '../languages/typescript/callResolution.js';
 import type { ReachabilityOptions } from './reachability.js';
 import type { FunctionIndexFact } from '../facts/functionIndex.js';
 import type { GoPackageBindingFact } from '../facts/packageBindings.js';
@@ -157,6 +160,27 @@ export function supportFor(language: string): LanguageSupport {
  */
 export function supportForFile(file: string): LanguageSupport {
   return LANGUAGE_SUPPORT[formatFor(file)] ?? TYPESCRIPT;
+}
+
+/**
+ * A call resolver for a whole run: each caller's language resolves its calls,
+ * over the functions of the languages that share its resolver. Each language's
+ * resolver is built on first use.
+ *
+ * @param inputs - The run's function index, bindings, imports and exports.
+ * @returns The resolver.
+ */
+export function callResolverFor(inputs: CallResolutionInputs): CallResolver {
+  const built = new Map<LanguageSupport['calls'], CallResolver>();
+  return (call, caller) => {
+    const build = supportFor(caller.language).calls;
+    let resolver = built.get(build);
+    if (!resolver) {
+      const own = inputs.functions.filter((f) => supportFor(f.language).calls === build);
+      built.set(build, (resolver = build({ ...inputs, functions: own })));
+    }
+    return resolver(call, caller);
+  };
 }
 
 /**

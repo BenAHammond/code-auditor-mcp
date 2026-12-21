@@ -3,7 +3,7 @@ import { describe, it, expect, beforeAll } from 'vitest';
 import { initializeLanguages, initParsers } from '../languages/index.js';
 import { parseOne } from './runner.js';
 import { fileProducerFor } from './producers.js';
-import { buildGoCallResolver } from './goCallResolution.js';
+import { buildGoCallResolver } from '../languages/go/callResolution.js';
 import type { FunctionIndexFact } from '../facts/functionIndex.js';
 import type { GoPackageBindingFact } from '../facts/packageBindings.js';
 

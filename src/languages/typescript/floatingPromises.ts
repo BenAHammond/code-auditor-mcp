@@ -13,8 +13,9 @@
  * expression statement floats.
  */
 import * as path from 'node:path';
-import { TS_EXTENSIONS, readText } from './deprecatedCalls.js';
-import type { FloatingCall } from '../facts/calls.js';
+import { TS_EXTENSIONS } from './moduleSpecifier.js';
+import { readText } from '../readText.js';
+import type { FloatingCall } from '../../facts/calls.js';
 
 
 /** Resolves an imported callee to whether its declaration returns a promise, caching each module. */

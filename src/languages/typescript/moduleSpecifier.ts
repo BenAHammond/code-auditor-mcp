@@ -41,3 +41,6 @@ export function isPackageSpecifier(specifier: string): boolean {
   const name = packageNameOf(specifier);
   return name !== '~' && NPM_PACKAGE_NAME.test(name);
 }
+
+/** The suffixes a relative TS/JS module specifier may resolve to on disk, in lookup order. */
+export const TS_EXTENSIONS = ['', '.ts', '.tsx', '.mts', '.js', '.jsx', '.mjs', '/index.ts', '/index.tsx', '/index.js'];

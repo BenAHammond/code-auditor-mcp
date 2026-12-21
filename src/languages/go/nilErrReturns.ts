@@ -15,16 +15,8 @@
  */
 import type { ASTNode } from '../types.js';
 import { goNolintCovers } from './goNolint.js';
+import type { NilErrReturn } from '../../facts/errors.js';
 
-/** One `return nil` that drops a checked error. */
-export interface NilErrReturn {
-  line: number;
-  column: number;
-  /** The error name the block checked. */
-  err: string;
-  /** The enclosing function's name, or `func literal`. */
-  fn: string;
-}
 
 const ERROR_NAME = /^err$|^err[A-Z]|Err$/;
 const FUNCTIONS = new Set(['function_declaration', 'method_declaration', 'func_literal']);

@@ -25,7 +25,6 @@ import { LanguageRegistry } from '../languages/LanguageRegistry.js';
 import type { Dialect, DynamicSqlFact, QuerySiteFact } from '../facts/sql.js';
 import { fileProducerFor, CORPUS_PRODUCERS, PRODUCERS } from './producers.js';
 import { formatsReading, type LanguageCoverageShape } from './languageCoverage.js';
-import { asyncFloatingCalls } from './floatingPromises.js';
 import { solidRules } from './rules/solid.js';
 import { dataAccessRules, loopQueryRules, sqlInjectionRules } from './rules/dataAccess.js';
 import { schemaRules, dynamicSqlRules } from './rules/schema.js';
@@ -1172,7 +1171,7 @@ export async function runShortcutsSlice(files: readonly InputFile[], thresholds:
     'mocked-subjects': [],
     // floating-promise judges promise-returning calls; a snippet resolves only its local ones
     // (an imported callee's module is looked up from the working directory, as before).
-    'async-floating-calls': asyncFloatingCalls(floating, process.cwd()) }, ['typescript', 'tsx', 'javascript', 'go'], thresholds);
+    'async-floating-calls': CORPUS_PRODUCERS['async-floating-calls'].process({ 'floating-calls': floating }, { projectRoot: process.cwd() }) }, ['typescript', 'tsx', 'javascript', 'go'], thresholds);
 }
 
 // ── security-candidates slice (security-candidates → 3 defect rules) ────────
@@ -1212,7 +1211,8 @@ export async function analyzeSecurityDefects(
   thresholds: ThresholdValues = {},
 ): Promise<Finding[]> {
   // TypeScript only: no Go package surface to settle a command against.
-  const facts = { 'security-candidates': candidates, 'go-package-bindings': [] };
+  // The cross-file join needs other files; a single-file slice has none.
+  const facts = { 'security-candidates': candidates, 'go-package-bindings': [], 'cross-file-html': [] };
   return analyzeWithRules([...commandInjectionRules, ...securityDefectRules, ...unescapedHtmlRules], facts, ['typescript', 'tsx', 'javascript'], thresholds);
 }
 

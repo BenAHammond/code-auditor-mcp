@@ -20,7 +20,7 @@ import { policyForLanguage, type LanguagePolicy } from '../languages/policies.js
 import { judgeQuerySecurity } from '../core/querySecurity.js';
 import { repeatsPerItem, statementIsABatch } from '../languages/dataAccess/loopRepetition.js';
 import { fillGoPackageNames } from '../languages/go/goSqlSafety.js';
-import { tsGuardSurface, type TsGuardSurface } from './tsImportedGuards.js';
+import { tsGuardSurface, type TsGuardSurface } from '../languages/typescript/importedGuards.js';
 import type { LoopQueryFact, ReceiverProvenanceFact, ResolvedQuery, UnresolvedQuerySite } from './types.js';
 import type { DataAccessCallCandidate, LoopQueryRawCandidate, GoCallOnResult } from '../facts/dataAccess.js';
 import type { DbCallCandidate, FunctionSpanFact, SchemaUsageCandidatesFact, SchemaUsageFact, StringFragmentFact, TableReference } from '../facts/schema.js';

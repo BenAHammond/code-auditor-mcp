@@ -12,12 +12,12 @@
  * merely shares its name.
  */
 
-import { isGoTestFile } from '../languages/go/goFiles.js';
+import { isGoTestFile } from './goFiles.js';
 import { dirname } from 'node:path';
-import { resolveGoImport, type GoModule } from '../languages/go/goModules.js';
-import type { CallResolver } from './types.js';
-import type { FunctionIndexFact } from '../facts/functionIndex.js';
-import type { GoInterfaceMethods, GoPackageBindingFact } from '../facts/packageBindings.js';
+import { resolveGoImport, type GoModule } from './goModules.js';
+import type { CallResolver } from '../languageSupportTypes.js';
+import type { FunctionIndexFact } from '../../facts/functionIndex.js';
+import type { GoInterfaceMethods, GoPackageBindingFact } from '../../facts/packageBindings.js';
 
 /** The project functions one call, made inside `caller`, can run. */
 export type GoCallResolver = CallResolver;
@@ -146,10 +146,11 @@ export function buildGoCallResolver(
       const from = (pkg: PackageTypes): void => {
         for (const methods of pkg.methods.values()) {
           if (![...required].every((m) => methods.has(m))) continue;
-          found.push(...methods.get(method)!.filter((fn) => inTest || !isGoTestFile(fn.file)));
+          found.push(...(methods.get(method) ?? []).filter((fn) => inTest || !isGoTestFile(fn.file)));
         }
       };
-      from(packages.get(iface.dir)!);
+      const home = packages.get(iface.dir);
+      if (home) from(home);
       if (found.length === 0) for (const pkg of packages.values()) from(pkg);
     }
     implementations.set(key, found);

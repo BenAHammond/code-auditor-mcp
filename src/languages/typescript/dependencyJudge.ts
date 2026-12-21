@@ -15,13 +15,13 @@
  * installed as a link outside `node_modules`) is declared. A file with no package.json (or go.mod) above it is not judged.
  */
 import * as path from 'path';
-import { readFileSync, readdirSync, realpathSync } from 'fs';
-import { isNodeBuiltin } from '../languages/provenance/tsEcosystem.js';
-import type { PackageImport } from '../facts/imports.js';
-import { findInstalledPackage, nearestPackageJson } from '../utils/installedPackage.js';
-import { nearestTsconfigAliases, isTsconfigPathsAlias } from '../graph/importClassification.js';
-import { parseGoModulePath, parseGoRequires } from '../languages/go/goModules.js';
-import { GO_STDLIB_PACKAGES } from '../languages/go/goResolution.js';
+import { readdirSync, realpathSync } from 'fs';
+import { isNodeBuiltin } from '../provenance/tsEcosystem.js';
+import type { PackageImport } from '../../facts/imports.js';
+import type { DependencyJudgement } from '../languageSupportTypes.js';
+import { findInstalledPackage, nearestPackageJson } from '../../utils/installedPackage.js';
+import { nearestTsconfigAliases, isTsconfigPathsAlias } from '../../graph/importClassification.js';
+import { readText, isAbsent } from '../readText.js';
 
 /** The package a bare specifier names: `@scope/name` or its first segment. */
 export function packageName(specifier: string): string {
@@ -36,35 +36,11 @@ function typesPackage(name: string): string {
 
 const DEPENDENCY_FIELDS = ['dependencies', 'devDependencies', 'peerDependencies', 'optionalDependencies'] as const;
 
-/** Reads a JSON or text file, or null. */
-function readText(p: string): string | null {
-  try {
-    return readFileSync(p, 'utf8');
-  } catch {
-    return null;
-  }
-}
-
 /** What a directory's package.json files declare, from it up to the root. */
 interface Manifests {
   /** Whether any package.json was found. */
   found: boolean;
   declared: Set<string>;
-}
-
-/** One language's judge of package imports against the manifests that govern them. */
-export interface DependencyJudgement {
-  /**
-   * The package an import names that its manifest does not declare, with the
-   * manifest that was read (null when the language has one manifest per module
-   * and the message need not name it), or null when the import is declared,
-   * exempt, or cannot be judged.
-   * @param file - The importing file's absolute path.
-   * @param imp - The import.
-   * @param projectRoot - The audited root, for naming the manifest relative to it.
-   * @returns The undeclared package and its manifest, else null.
-   */
-  undeclared(file: string, imp: PackageImport, projectRoot: string): { name: string; manifest: string | null } | null;
 }
 
 /** TypeScript/JavaScript: the nearest package.json files (and workspaces, import maps, tsconfig aliases), caching per directory. */
@@ -152,51 +128,6 @@ export class TsDependencyJudge implements DependencyJudgement {
   }
 }
 
-/** Go: the governing go.mod (module path and requires), caching per directory. */
-export class GoDependencyJudge implements DependencyJudgement {
-  private readonly goByDir = new Map<string, { module: string; requires: string[] } | null>();
-
-  /** The nearest go.mod's module path and requires, from `dir` upward. */
-  private goModule(dir: string): { module: string; requires: string[] } | null {
-    if (this.goByDir.has(dir)) return this.goByDir.get(dir) ?? null;
-    const text = readText(path.join(dir, 'go.mod'));
-    const module = text === null ? null : parseGoModulePath(text);
-    const parent = path.dirname(dir);
-    const result = module ? { module, requires: parseGoRequires(text ?? '') } : parent === dir ? null : this.goModule(parent);
-    this.goByDir.set(dir, result);
-    return result;
-  }
-
-  /**
-   * The module path a Go import names that its go.mod neither is nor requires.
-   * @param file - The importing file's absolute path.
-   * @param imp - The import.
-   * @returns The import path (no manifest named: one go.mod per module), else null.
-   */
-  undeclared(file: string, imp: PackageImport): { name: string; manifest: string | null } | null {
-    const name = this.undeclaredGo(file, imp);
-    return name ? { name, manifest: null } : null;
-  }
-
-  /**
-   * A Go import's package when the governing go.mod neither is that module nor
-   * requires it. The standard library (no dot in the first path element), cgo's
-   * `C`, and a file with no governing go.mod are not judged.
-   * @param file - The importing file's absolute path.
-   * @param imp - The import.
-   * @returns The undeclared import path, else null.
-   */
-  undeclaredGo(file: string, imp: PackageImport): string | null {
-    const spec = imp.specifier;
-    // Paths whose first element has no dot are reserved for the standard library.
-    if (GO_STDLIB_PACKAGES.has(spec) || spec === 'C' || !spec.split('/')[0].includes('.')) return null;
-    const mod = this.goModule(path.dirname(file));
-    if (!mod) return null;
-    const provides = (m: string): boolean => spec === m || spec.startsWith(`${m}/`);
-    if (provides(mod.module) || mod.requires.some(provides)) return null;
-    return spec;
-  }
-}
 
 /**
  * The workspace patterns a root declares: package.json `workspaces` (array or
@@ -245,8 +176,9 @@ function workspaceMembers(dir: string, workspaces: unknown): string[] {
 function subdirectories(dir: string): string[] {
   try {
     return readdirSync(dir, { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => path.join(dir, e.name));
-  } catch {
-    return [];
+  } catch (err) {
+    if (isAbsent(err)) return [];
+    throw err;
   }
 }
 
@@ -260,8 +192,9 @@ function importMapKeys(dir: string): string[] {
   let entries: string[];
   try {
     entries = readdirSync(dir).filter((f) => /importmap.*\.json$/i.test(f) || f === 'deno.json' || f === 'deno.jsonc');
-  } catch {
-    return [];
+  } catch (err) {
+    if (isAbsent(err)) return [];
+    throw err;
   }
   const keys: string[] = [];
   for (const f of entries) {

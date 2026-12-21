@@ -71,7 +71,21 @@ identical findings, any change adjudicated by reading the source.
 
 ### Moves (complete)
 
-Nothing is left to move. Every item first listed here is done:
+Three phase files still reach into one language's folder and are the
+remaining moves: `reachability.ts` (a Go module type in its options),
+`receiverConsumers.ts` and `receiverProvenance.ts` (Go and TypeScript receiver
+folding). The invariant `phase-picks-languages-through-registries` names them
+as its only exceptions, so nothing new can join them. Everything else is done:
+- The phase reaches a language only through two registries:
+  `languageSupport.ts` (an implementation per language, behind the interfaces
+  in `src/languages/languageSupportTypes.ts`: call resolution, deprecation
+  notes, dependency judgement) and `producers.ts` (a reader per fact kind and
+  format). Each language's implementations live in `src/languages/<language>/`
+  (`callResolution.ts`, `deprecationNotes.ts`, `dependencyJudge.ts`, and the
+  TypeScript-only `floatingPromises.ts`, `importedGuards.ts`).
+- Cross-file joins a rule needs are corpus facts resolved through the
+  caller's language (`callResolverFor`), never resolved inside a rule
+  (`loop-queries`, `cross-file-html`).
 - Rules import nothing from src/languages (`rules-read-facts:languages`).
 - Rules touch no disk, directly or through a resolver. Corpus producers
   read manifests, declaring modules, same-stem tests and out-of-scope

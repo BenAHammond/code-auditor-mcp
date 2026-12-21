@@ -7,7 +7,7 @@ import { mkdtempSync, mkdirSync, writeFileSync, rmSync, symlinkSync } from 'fs';
 import { tmpdir } from 'os';
 import * as path from 'path';
 import { initializeLanguages, initParsers, LanguageRegistry } from '../languages/index.js';
-import { packageName } from './undeclaredImports.js';
+import { packageName } from '../languages/typescript/dependencyJudge.js';
 import { DependencyJudge } from './dependencyCheck.js';
 import { findPackageImports } from '../languages/readers/packageImports.js';
 import { parseGoRequires } from '../languages/go/goModules.js';

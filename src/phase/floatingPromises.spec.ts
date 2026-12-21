@@ -7,7 +7,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import * as path from 'node:path';
 import { tempDir } from '../__tests__/helpers/tempDir.js';
 import { initializeLanguages, initParsers, LanguageRegistry } from '../languages/index.js';
-import { AsyncExportResolver, asyncFloatingCalls } from './floatingPromises.js';
+import { AsyncExportResolver, asyncFloatingCalls } from '../languages/typescript/floatingPromises.js';
 import { findFloatingCalls } from '../languages/readers/floatingCalls.js';
 import { detectFloatingPromises } from './rules/shortcuts.js';
 
