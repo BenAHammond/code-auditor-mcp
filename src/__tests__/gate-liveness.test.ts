@@ -99,7 +99,7 @@ describe('verify:self — blocking-severity predicate', () => {
 
 describe('verify:self — scope filter and exemptions', () => {
   it('includes production source and excludes data tables / tests / out-of-scope paths', () => {
-    expect(inScope('/app/src/analyzers/universal/UniversalSOLIDAnalyzer.ts', '/app')).toBe(true);
+    expect(inScope('/app/src/phase/rules/solid.ts', '/app')).toBe(true);
     expect(inScope('/app/src/languages/LanguageRegistry.ts', '/app')).toBe(true);
     // Spec 68 §13.1 — the whole src/ product is in scope, not just analyzers/ + languages/.
     expect(inScope('/app/src/cli.ts', '/app')).toBe(true);

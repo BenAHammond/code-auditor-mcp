@@ -187,10 +187,10 @@ as `path`, or a global such as `process`, `Buffer` or `require`) fails it.
 grouped by `path.dirname`, now the pure `core/paths.ts` `parentDirectory`
 (checked equal to POSIX dirname in `paths.spec.ts`).
 
-Not yet removed: `analyzers/universal/UniversalSOLIDAnalyzer.ts` (659 lines) is
-no longer run by the audit (the SOLID rules are `phase/rules/solid.ts`); only
-tests and a `SizeSample` type import still reach it. Deleting it means moving
-16 test files onto the phase rules, so it is its own card.
+Removed: `analyzers/universal/UniversalSOLIDAnalyzer.ts`, which the audit no
+longer ran. Its config default moved to `config/solidConfig.ts` and
+`SizeSample` to `facts/sizeSamples.ts`. Its specs now run the phase SOLID rules
+through `__tests__/helpers/solidFindings.ts`.
 
 Rust porting order: src/facts (plain types) → src/core (pure functions over
 facts, no I/O) → rule analyze() bodies (pure over their context). Readers and

@@ -13,23 +13,23 @@ import { describe, it, expect, beforeAll } from 'vitest';
 import { initializeLanguages, initParsers, LanguageRegistry } from '../../languages/index.js';
 import { parseFile } from '../../languages/adapterBridge.js';
 import type { LanguageAdapter } from '../../languages/types.js';
-import { UniversalSOLIDAnalyzer, DEFAULT_SOLID_CONFIG } from './UniversalSOLIDAnalyzer.js';
+import { DEFAULT_SOLID_CONFIG } from '../../config/solidConfig.js';
+import { solidViolations } from '../../__tests__/helpers/solidFindings.js';
+import type { ThresholdValues } from '../../phase/types.js';
 
 let adapter: LanguageAdapter;
-let analyzer: UniversalSOLIDAnalyzer;
 
 beforeAll(async () => {
   initializeLanguages();
   await initParsers();
   adapter = LanguageRegistry.getInstance().getAdapterForFile('test.ts')!;
   if (!adapter) throw new Error('TypeScript adapter not registered');
-  analyzer = new UniversalSOLIDAnalyzer();
 }, 30_000);
 
 async function interfaceSize(code: string): Promise<any[]> {
   const ast = parseFile('test.ts', code)!;
   if (!ast) throw new Error('failed to parse');
-  const violations = await (analyzer as any).analyzeAST(ast, adapter, DEFAULT_SOLID_CONFIG, code);
+  const violations = (await solidViolations(code, 'test.ts', DEFAULT_SOLID_CONFIG as ThresholdValues));
   return violations.filter((v: any) => v.rule === 'interface-size');
 }
 

@@ -58,7 +58,6 @@ const LEDGER_PATH = join(APP_ROOT, 'specs', 'severity-assignment-ledger.md');
  *  literals or positional emit helpers. Non-analyzer files (cli.ts, types.ts,
  *  config loaders) are excluded — they only *mention* severities, never emit. */
 const EMIT_FILES = [
-  'src/analyzers/universal/UniversalSOLIDAnalyzer.ts',
   'src/analyzers/universal/UniversalSecurityAnalyzer.ts',
   'src/analyzers/universal/UniversalDataAccessAnalyzer.ts',
   'src/analyzers/universal/UniversalDRYAnalyzer.ts',
@@ -210,7 +209,10 @@ function extractFieldPairs(src: string): Array<{ rule: string; severity: Severit
   // legacy `rule`/`violationType`/`issueType` + `severity` object literal. The
   // first rule to move its *only* emit site there is `dry/diverging-clone`
   // (its legacy pass lived in `auditRunner.ts`, not an analyzer).
-  const ruleRe = /(?:rule|violationType|issueType|ruleId):\s*['"]([a-z][\w/-]*)['"]/g;
+  // `id` is a phase-model `RuleDefinition`'s rule, declared beside its
+  // `severity` (solid.ts's size rules are built by a factory, so their findings
+  // carry `ruleId: spec.id` and only the definition names the rule).
+  const ruleRe = /(?:rule|violationType|issueType|ruleId|\bid):\s*['"]([a-z][\w/-]*)['"]/g;
   for (let m; (m = ruleRe.exec(src)); ) rules.push({ pos: m.index, rule: m[1] });
 
   const out: Array<{ rule: string; severity: Severity }> = [];

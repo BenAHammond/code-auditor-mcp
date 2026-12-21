@@ -9,7 +9,7 @@
  */
 
 import type { SizeDistribution } from '../types.js';
-import type { SizeSample } from '../analyzers/universal/UniversalSOLIDAnalyzer.js';
+import type { SizeSample } from '../facts/sizeSamples.js';
 
 /**
  * Median of a sorted numeric array (average of the two middle values for even n).

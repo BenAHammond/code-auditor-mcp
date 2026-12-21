@@ -23,26 +23,26 @@ import { join } from 'node:path';
 import { initializeLanguages, initParsers, LanguageRegistry } from '../languages/index.js';
 import { parseFile } from '../languages/adapterBridge.js';
 import type { LanguageAdapter } from '../languages/types.js';
-import { UniversalSOLIDAnalyzer, DEFAULT_SOLID_CONFIG } from '../analyzers/universal/UniversalSOLIDAnalyzer.js';
+import { DEFAULT_SOLID_CONFIG } from '../config/solidConfig.js';
+import { solidViolations } from './helpers/solidFindings.js';
+import type { ThresholdValues } from '../phase/types.js';
 import { runLoopQueriesSlice } from '../phase/runner.js';
 import { createAuditRunner } from '../auditRunner.js';
 
 let adapter: LanguageAdapter;
-let solid: UniversalSOLIDAnalyzer;
 
 beforeAll(async () => {
   initializeLanguages();
   await initParsers();
   adapter = LanguageRegistry.getInstance().getAdapterForFile('test.ts')!;
   if (!adapter) throw new Error('TypeScript adapter not registered');
-  solid = new UniversalSOLIDAnalyzer();
 }, 30_000);
 
 /** Run the SOLID analyzer over `code` and return the named rule's violations. */
 async function solidByRule(code: string, name: string, rule: string): Promise<any[]> {
-  const ast = parseFile(`${name}.ts`, code)!;
-  if (!ast) throw new Error(`parse failed for ${name}`);
-  const vs = await (solid as any).analyzeAST(ast, adapter, DEFAULT_SOLID_CONFIG, code);
+  const file = `${name}.ts`;
+  if (!parseFile(file, code)) throw new Error(`parse failed for ${name}`);
+  const vs = (await solidViolations(code, file, DEFAULT_SOLID_CONFIG as ThresholdValues));
   return vs.filter((v: any) => v.rule === rule);
 }
 

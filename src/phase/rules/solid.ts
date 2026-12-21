@@ -131,6 +131,7 @@ function finding(opts: {
  *  is a `makeSizeRule({ ... })` call carrying only the varying prose. */
 function makeSizeRule(spec: {
   id: string;
+  severity: Severity;
   thresholdKey: string;
   fallback: number;
   measure: (fn: FunctionLike) => number;
@@ -147,7 +148,7 @@ function makeSizeRule(spec: {
     id: spec.id,
     analyzer: 'solid',
     needs: FUNCTION_METRIC_NEEDS,
-    severity: 'high',
+    severity: spec.severity,
     message: META[spec.id].message,
     docs: META[spec.id].docs,
     thresholds: META[spec.id].thresholds,
@@ -158,7 +159,7 @@ function makeSizeRule(spec: {
       return oversizedFunctionLikes(ctx.facts['file-symbols'], max, spec.measure)
         .filter((fn) => !(fn.name in exemptions))
         .map((fn) => finding({
-          ruleId: spec.id, severity: 'high', message: spec.messageFor(fn, max),
+          ruleId: spec.id, severity: spec.severity, message: spec.messageFor(fn, max),
           file: fn.file, line: fn.line, column: fn.column, symbol: symbolOf(fn.name, fn.line, fn.column),
           resolution: spec.resolutionFor(fn),
         }));
@@ -351,6 +352,7 @@ const singleResponsibility: RuleDefinition<SymbolNeeds> = {
 
 const functionLength = makeSizeRule({
   id: 'function-length',
+  severity: 'high',
   thresholdKey: 'maxLinesPerMethod',
   fallback: 200,
   measure: (fn) => fn.lineCount,
@@ -368,6 +370,7 @@ const functionLength = makeSizeRule({
 
 const parameterCount = makeSizeRule({
   id: 'parameter-count',
+  severity: 'high',
   thresholdKey: 'maxParametersPerMethod',
   fallback: 6,
   measure: (fn) => fn.parameterCount,

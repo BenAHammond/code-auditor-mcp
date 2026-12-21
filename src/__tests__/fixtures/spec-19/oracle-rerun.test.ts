@@ -17,7 +17,9 @@ import { describe, it, expect, beforeAll } from 'vitest';
 import { initParsers, initializeLanguages, LanguageRegistry } from '../../../languages/index.js';
 import { parseFile } from '../../../languages/adapterBridge.js';
 import type { LanguageAdapter } from '../../../languages/types.js';
-import { UniversalSOLIDAnalyzer, DEFAULT_SOLID_CONFIG, type SOLIDAnalyzerConfig } from '../../../analyzers/universal/UniversalSOLIDAnalyzer.js';
+import { DEFAULT_SOLID_CONFIG, type SOLIDAnalyzerConfig } from '../../../config/solidConfig.js';
+import { solidViolations } from '../../helpers/solidFindings.js';
+import type { ThresholdValues } from '../../../phase/types.js';
 import { runLoopQueriesSlice, runDataAccessSlice } from '../../../phase/runner.js';
 import { UniversalDRYAnalyzer, DEFAULT_DRY_CONFIG, type DRYAnalyzerConfig } from '../../../analyzers/universal/UniversalDRYAnalyzer.js';
 import { readFile } from 'fs/promises';
@@ -66,9 +68,7 @@ async function runSolidAnalyzer(filePath: string): Promise<{
   const sourceCode = await readFile(filePath, 'utf-8');
   const ast = parseFile(filePath, sourceCode)!;
   if (!ast) throw new Error(`Failed to parse ${filePath}`);
-
-  const analyzer = new UniversalSOLIDAnalyzer();
-  const violations = await (analyzer as any).analyzeAST(ast, tsAdapter, ORACLE_SOLID_CONFIG, sourceCode);
+  const violations = (await solidViolations(sourceCode, filePath, ORACLE_SOLID_CONFIG as ThresholdValues));
 
   return {
     methodComplexity: violations.filter((v: any) => v.rule === 'solid/method-complexity'),

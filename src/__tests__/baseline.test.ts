@@ -38,7 +38,7 @@ import type { Violation, Baseline, BaselineEntry } from '../types.js';
 import { RULE_REGISTRY } from '../analyzers/ruleRegistry.js';
 import { RULE_ANALYZER } from '../phase/rules/registry.js';
 import { RULE_ALIASES, canonicalRuleId, describeRuleId } from '../ruleAliases.js';
-import { DEFAULT_SOLID_CONFIG } from '../analyzers/universal/UniversalSOLIDAnalyzer.js';
+import { DEFAULT_SOLID_CONFIG } from '../config/solidConfig.js';
 import { DEFAULT_REACT_CONFIG } from '../analyzers/reactAnalyzer.js';
 import { DEFAULT_DRY_CONFIG } from '../analyzers/universal/UniversalDRYAnalyzer.js';
 import { DEFAULT_DATA_ACCESS_CONFIG } from '../languages/readers/dataAccessCandidates.js';

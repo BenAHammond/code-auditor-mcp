@@ -25,20 +25,17 @@ import { RULE_REGISTRY } from '../analyzers/ruleRegistry.js';
 import { initializeLanguages, initParsers, LanguageRegistry } from '../languages/index.js';
 import { parseFile } from '../languages/adapterBridge.js';
 import type { LanguageAdapter } from '../languages/types.js';
-import {
-  UniversalSOLIDAnalyzer,
-  DEFAULT_SOLID_CONFIG,
-} from '../analyzers/universal/UniversalSOLIDAnalyzer.js';
+import { DEFAULT_SOLID_CONFIG } from '../config/solidConfig.js';
+import { solidViolations } from './helpers/solidFindings.js';
+import type { ThresholdValues } from '../phase/types.js';
 
 let tsAdapter: LanguageAdapter;
-let solid: UniversalSOLIDAnalyzer;
 
 beforeAll(async () => {
   initializeLanguages();
   await initParsers();
   tsAdapter = LanguageRegistry.getInstance().getAdapterForFile('test.ts')!;
   if (!tsAdapter) throw new Error('TypeScript adapter not registered');
-  solid = new UniversalSOLIDAnalyzer();
 }, 30_000);
 
 interface Emitted {
@@ -49,9 +46,7 @@ interface Emitted {
 async function openClosedViolations(code: string): Promise<Emitted[]> {
   const ast = parseFile('open-closed-message.ts', code)!;
   if (!ast) throw new Error('failed to parse open-closed snippet');
-  const vs = (await (solid as any).analyzeAST(
-    ast, tsAdapter, DEFAULT_SOLID_CONFIG, code,
-  )) as Emitted[];
+  const vs = (await solidViolations(code, 'open-closed-message.ts', DEFAULT_SOLID_CONFIG as ThresholdValues)) as Emitted[];
   return vs.filter((v) => v.rule === 'solid/open-closed');
 }
 

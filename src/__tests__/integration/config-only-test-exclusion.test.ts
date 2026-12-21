@@ -7,7 +7,7 @@
  * One project holds a test-shaped file for every rule-level test exclusion that
  * was removed, each carrying a construct the rule reports:
  *
- *   src/inspect.spec.ts      solid/method-complexity   (solid.ts visibleSymbols, UniversalSOLIDAnalyzer skipTestFiles)
+ *   src/inspect.spec.ts      solid/method-complexity   (solid.ts visibleSymbols)
  *   src/sweep.test.ts        loop-query                (dataAccess.ts loop-query isTestOrSpecPath)
  *   tests/nuke.ts            unfiltered-query          (dataAccess.ts unfiltered-query isTestOrSpecPath)
  *   src/many.test.ts         too-many-queries          (querySites.ts isTestOrSpecPath)

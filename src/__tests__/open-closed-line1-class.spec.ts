@@ -16,7 +16,6 @@ import { parseFile } from '../languages/adapterBridge.js';
 import type { LanguageAdapter } from '../languages/types.js';
 import { runFileSymbolsSlice } from '../phase/runner.js';
 import { findNodeByLocation, findNodeOfKindByLocation } from '../languages/locationIndex.js';
-import { UniversalSOLIDAnalyzer, DEFAULT_SOLID_CONFIG } from '../analyzers/universal/UniversalSOLIDAnalyzer.js';
 
 let tsAdapter: LanguageAdapter;
 
@@ -96,17 +95,5 @@ describe('findNodeOfKindByLocation', () => {
   it('returns null when no node of the kind starts there', () => {
     const ast = parseFile('fixture.ts', CARD_REPRO)!;
     expect(findNodeOfKindByLocation(ast.root, { line: 99, column: 1 }, (n) => tsAdapter.isClass(n))).toBeNull();
-  });
-});
-
-describe('legacy UniversalSOLIDAnalyzer open-closed shares the fix', () => {
-  it('does not flag the line-1 empty class; still flags Area', async () => {
-    const ast = parseFile('fixture.ts', CARD_REPRO)!;
-    const vs = (await (new UniversalSOLIDAnalyzer() as any).analyzeAST(
-      ast, tsAdapter, DEFAULT_SOLID_CONFIG, CARD_REPRO,
-    )) as Array<{ rule?: string; message?: string }>;
-    const msgs = vs.filter((v) => v.rule === 'solid/open-closed').map((v) => v.message ?? '');
-    expect(msgs).toHaveLength(1);
-    expect(msgs[0]).toContain('"Area"');
   });
 });

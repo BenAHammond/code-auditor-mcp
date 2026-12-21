@@ -25,10 +25,11 @@ import { initializeLanguages, initParsers } from '../../languages/index.js';
 import { LanguageRegistry } from '../../languages/LanguageRegistry.js';
 import { UniversalSchemaAnalyzer } from '../universal/UniversalSchemaAnalyzer.js';
 import { UniversalDRYAnalyzer } from '../universal/UniversalDRYAnalyzer.js';
-import { runDataAccessSlice, runLoopQueriesSlice, runSecuritySlice, runDocumentationSlice, runFileHeadersSlice } from '../../phase/runner.js';
-import { UniversalSOLIDAnalyzer } from '../universal/UniversalSOLIDAnalyzer.js';
+import { runDataAccessSlice, runLoopQueriesSlice, runSecuritySlice, runDocumentationSlice, runFileHeadersSlice, runFileSymbolsSlice } from '../../phase/runner.js';
+import { solidViolations } from '../../__tests__/helpers/solidFindings.js';
+import { DEFAULT_SOLID_CONFIG } from '../../config/solidConfig.js';
 import type { ASTNode } from '../../languages/types.js';
-import type { Finding } from '../../phase/types.js';
+import type { Finding, ThresholdValues } from '../../phase/types.js';
 
 const __dirname = fileURLToPath(new URL('.', import.meta.url));
 const FIXTURES = join(__dirname, 'fixtures', 'spec-17');
@@ -369,13 +370,10 @@ describe('Spec-17 R4 — Data Access Analyzer', () => {
 
 // ── R5: SOLID Analyzer ──────────────────────────────────────────────────────
 
-describe('Spec-17 R5 — SOLID Analyzer', () => {
-  const analyzer = new UniversalSOLIDAnalyzer();
-
+describe('Spec-17 R5 — SOLID rules', () => {
   it('R5.1/R5.2 — 21 small methods → class-size; complex function → method-complexity (fixture 17)', async () => {
     const file = join(FIXTURES, 'twenty-methods-vs-complex.ts');
-    const result = await analyzer.analyze([file], {});
-    expect(result.errors).toHaveLength(0);
+    const result = { violations: await solidViolations(readFileSync(file, 'utf8'), file) };
 
     // Class-size: DataProcessor has 21 methods > 20 threshold
     const classSizeViolations = result.violations.filter(v => v.rule === 'solid/class-size');
@@ -460,7 +458,7 @@ describe('Spec-17 R8 — Node-type regression guards', () => {
     const found: Set<string> = new Set();
 
     function walk(node: ASTNode): void {
-      // These are the exact node-type checks used in UniversalSOLIDAnalyzer
+      // The node types the SOLID readers (languages/readers/fileSymbols.ts) check in
       // hasModificationPatterns, checkLiskovSubstitution
       if (node.type === 'switch_statement') found.add('switch_statement');
       if (node.type === 'binary_expression' &&
@@ -508,7 +506,6 @@ describe('Spec-17 R7 — critical only from the ledger-approved set', () => {
   const universalAnalyzers = [
     { name: 'UniversalSchemaAnalyzer', analyzer: new UniversalSchemaAnalyzer() },
     { name: 'UniversalDRYAnalyzer', analyzer: new UniversalDRYAnalyzer() },
-    { name: 'UniversalSOLIDAnalyzer', analyzer: new UniversalSOLIDAnalyzer() },
   ];
 
   // The exact set of rules the ledger authorizes to ship at critical, reachable
@@ -537,17 +534,18 @@ describe('Spec-17 R7 — critical only from the ledger-approved set', () => {
       ).toHaveLength(0);
     }
 
-    // Data-access criticals — the deleted `UniversalDataAccessAnalyzer` emitted
+    // Data-access and SOLID criticals — the deleted `UniversalDataAccessAnalyzer` emitted
     // `sql-injection-risk` and `hardcoded-connection` at critical; those now
     // live in `runDataAccessSlice` / `runSecuritySlice`. Assert the same ledger
     // gate over the migrated slices (dialect pinned so the SQL-content guards
     // can fire at all).
     const files = allFixtures.map((p) => ({ path: p, content: readFileSync(p, 'utf8') }));
-    const [dataAccess, security] = await Promise.all([
+    const [dataAccess, security, solid] = await Promise.all([
       runDataAccessSlice(files, {}, 'sqlite'),
       runSecuritySlice(files),
+      runFileSymbolsSlice(files, DEFAULT_SOLID_CONFIG as ThresholdValues),
     ]);
-    const dataAccessCriticals = [...dataAccess, ...security].filter((f) => f.severity === 'critical');
+    const dataAccessCriticals = [...dataAccess, ...security, ...solid].filter((f) => f.severity === 'critical');
     const dataAccessStrays = dataAccessCriticals.filter((f) => !CRITICAL_RULES.has(f.ruleId));
     expect(
       dataAccessStrays,
