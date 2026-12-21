@@ -15,6 +15,7 @@
  * `classifyBuildProvenance` folds R3 over.
  */
 
+import { judgeQuerySecurity } from '../core/querySecurity.js';
 import { repeatsPerItem, statementIsABatch } from '../languages/dataAccess/loopRepetition.js';
 import { dirname } from 'node:path';
 import { fillGoPackageNames } from '../languages/go/goSqlSafety.js';
@@ -1379,23 +1380,15 @@ function buildDataAccessCall(
       : false) ||
     (isOrmCall && cand.ormHasFilter);
 
-  // Security: static arms 1–3 ran raw-side; arm 4 (a learned DB wrapper carrying
-  // bind params) is the one cross-file dependency, corrected here.
-  let security = {
-    parameterized: cand.staticParameterized,
-    injectionRisk: cand.staticInjectionRisk,
-    escaped: cand.staticEscaped,
-  };
-  if (cand.arm4CalleeName && learnedWrappers.has(cand.arm4CalleeName)) {
-    security = { parameterized: true, injectionRisk: false, escaped: false };
-  }
-  // The only unproven parts are settled by another file: in Go, names a sibling
-  // file of the package proves value-free; in TypeScript, values an imported
-  // validator checks.
-  if (security.injectionRisk && (settledBySiblingConstants(cand.file, cand.staticSiblingConstants, surfaceByFile)
-    || siblings.ts?.settles(cand.file, cand.staticSiblingConstants) === true)) {
-    security = { ...security, injectionRisk: false, escaped: false };
-  }
+  // Security: the file's evidence, corrected by what only the corpus knows — a
+  // learned DB wrapper carrying bind params (arm 4), and unproven parts another
+  // file settles (Go: names a sibling file proves value-free; TypeScript:
+  // values an imported validator checks).
+  const security = judgeQuerySecurity(cand.querySql, {
+    boundByLearnedWrapper: !!cand.arm4CalleeName && learnedWrappers.has(cand.arm4CalleeName),
+    settledElsewhere: (names) => settledBySiblingConstants(cand.file, names, surfaceByFile)
+      || siblings.ts?.settles(cand.file, names) === true,
+  });
   const injectionRisk = security.injectionRisk && verdict?.kind === 'handle';
 
   return {

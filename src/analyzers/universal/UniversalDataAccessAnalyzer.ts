@@ -4,6 +4,7 @@
  * Analyzes database access patterns and data layer interactions
  */
 
+import { judgeQuerySecurity } from '../../core/querySecurity.js';
 import { withRuleTiming } from '../ruleTiming.js';
 import type { AST, LanguageAdapter, ASTNode } from '../../languages/types.js';
 import { buildProvenanceContext, buildHandleEnv, getCallExpressionCallee, getMemberExpressionReceiver, extractMemberExpressionProperty, resolveSiteDialect, type ProvenanceEvidence, type DetectionMode } from '../../languages/provenance/provenance.js';
@@ -38,7 +39,7 @@ import {
 // state), recorded with its reason on the `VendorSurfaces.resolutions` records.
 // See specs/vendor-replica-probes.md for the reducible/irreducible mapping.
 import { deriveVendorSets, EMPTY_VENDOR_SURFACES, type VendorSurfaces } from '../../languages/dataAccess/vendorSets.js';
-import { collectTransactionWrappedFunctions, findEnclosingLoop, isStatementConstructionOnly, isSqlStringConstruction, isForOfIterableDbCall, isInsideDbTransaction, loopBodyContainsPrepare, isHoistedStatementReRun, bindsBatchArgument, loopBodyContainsLlmCall, loopBodyContainsMessageLifecycleCall, handleCallSiteIdentity, enclosingIdentity, withoutHeldStatementAssignments, DEFAULT_DATA_ACCESS_CONFIG, buildGoEnv, isFunctionCall, goRootRejected, goEnvAt, goCallOnResult, enclosingCallOf, receiverIsThisRooted, isVariableAssignment, isQueryBuilderShape, stripComments, isOrmPattern, checkQuerySecurity, extractMethodName, shouldSkipCallForTemplateArg, extractOrmTables, builderWriteVerb, hasOrmFilterShape, isPrismaObjectForm } from '../../languages/readers/dataAccessCandidates.js';
+import { collectTransactionWrappedFunctions, findEnclosingLoop, isStatementConstructionOnly, isSqlStringConstruction, isForOfIterableDbCall, isInsideDbTransaction, loopBodyContainsPrepare, isHoistedStatementReRun, bindsBatchArgument, loopBodyContainsLlmCall, loopBodyContainsMessageLifecycleCall, handleCallSiteIdentity, enclosingIdentity, withoutHeldStatementAssignments, DEFAULT_DATA_ACCESS_CONFIG, buildGoEnv, isFunctionCall, goRootRejected, goEnvAt, goCallOnResult, enclosingCallOf, receiverIsThisRooted, isVariableAssignment, isQueryBuilderShape, stripComments, isOrmPattern, readQuerySqlEvidence, extractMethodName, shouldSkipCallForTemplateArg, extractOrmTables, builderWriteVerb, hasOrmFilterShape, isPrismaObjectForm } from '../../languages/readers/dataAccessCandidates.js';
 import type { DataAccessAnalyzerConfig, DataAccessScanContext } from '../../languages/readers/dataAccessCandidates.js';
 export { extractLoopCallSites, extractLoopQueryRawCandidates, extractDataAccessCallCandidates, DEFAULT_DATA_ACCESS_CONFIG, isQueryBuilderShape, extractOrmTables, builderWriteVerb, hasOrmFilterShape, parameterBoundToStatementType, isPromiseAllMember, COLLECTION_TRANSFORM_METHODS, isSafeDynamicPart, isPrepareAssignedToVariable } from '../../languages/readers/dataAccessCandidates.js';
 export type { LoopCallSite, DataAccessAnalyzerConfig } from '../../languages/readers/dataAccessCandidates.js';
@@ -462,7 +463,7 @@ function buildDatabaseCall(
   const hasOrgFilter = hasOrganizationFilter(nodeText, config);
 
   const security = withRuleTiming('sql-injection-risk', () =>
-    checkQuerySecurity(node, nodeText, ast, scan, sqlArg ?? extractGoSentSqlText(node, adapter)));
+    judgeQuerySecurity(readQuerySqlEvidence(node, nodeText, ast, scan, sqlArg ?? extractGoSentSqlText(node, adapter))));
 
   // Spec 70 R4 — a sql-injection finding asserts the receiver is actually a DB
   // handle. `unproven` (resolution reached a declaration whose origin it cannot

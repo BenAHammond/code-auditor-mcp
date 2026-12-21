@@ -19,7 +19,7 @@ import { DB_BINDING_NAMES, DB_WRAPPER_NAMES, SQL_TAG_NAMES } from '../sql/sqlTag
 import { findEnclosingFunctionIdentity, functionIdentityLabel } from '../functionIdentity.js';
 import { DEFAULT_ORG_PREDICATE_PATTERNS, hasOrganizationFilter } from '../../core/orgFilterTiers.js';
 import { resolveWhereBinding } from './localBinding.js';
-import type { DataAccessCallCandidate, LoopQueryRawCandidate, GoCallOnResult } from '../../facts/dataAccess.js';
+import type { DataAccessCallCandidate, LoopQueryRawCandidate, GoCallOnResult, QuerySqlEvidence } from '../../facts/dataAccess.js';
 import { loopPasses, repeatsPerItem } from '../dataAccess/loopRepetition.js';
 import { branchesOnOneElement } from '../dataAccess/elementLiteralBranch.js';
 import { buildImportMap, resolveCallExpression } from '../../utils/dependencyExtractor.js';
@@ -29,13 +29,13 @@ import type { VendorSurfaces, DerivedVendorSets } from '../dataAccess/vendorSets
 
 /**
  * SQL keywords recognized as evidence that a *dynamically-constructed* string is
- * an injection surface — the host-language dataflow gate in `checkQuerySecurity`
+ * an injection surface — the host-language dataflow gate in `readQuerySqlEvidence`
  * (site #11, not converted by R2). This list is NOT the SQL-ness admission gate:
  * that decision is provenance/shape/tag-based (see `isSqlPosition` in
  * `buildDatabaseCall`), and a keyword name list must not decide whether a string
  * is SQL — it would silently drop keyword-less SQL (`PRAGMA`, `VACUUM`,
  * `ANALYZE`) that provenance already establishes as SQL. `containsSQLStructure`
- * is gone (R2 site #4); this list now feeds only `checkQuerySecurity`.
+ * is gone (R2 site #4); this list now feeds only `readQuerySqlEvidence`.
  */
 const SQL_KEYWORDS = [
   'SELECT', 'INSERT', 'UPDATE', 'DELETE', 'FROM', 'WHERE', 'JOIN',
@@ -156,7 +156,7 @@ export const DEFAULT_DATA_ACCESS_CONFIG: DataAccessAnalyzerConfig = {
  * Per-file analysis context threaded through the data-access helper chain.
  * Bundles `adapter` / `sourceCode` / `config` / `provenanceContext` into one
  * object so the helpers that previously took 5–6 positional params
- * (buildDatabaseCall, extractDatabaseCalls, checkQuerySecurity, …) clear the
+ * (buildDatabaseCall, extractDatabaseCalls, readQuerySqlEvidence, …) clear the
  * 4-parameter gate without each defining its own bespoke context type.
  */
 export interface DataAccessScanContext {
@@ -1016,7 +1016,7 @@ function isInExecChain(
 
   // `sql.exec(template, ...binds)` — spread element means parameterized.
   // Without it, there are no runtime binds: template interpolation is
-  // query-composition-time and checkQuerySecurity decides if it's dynamic.
+  // query-composition-time and readQuerySqlEvidence decides if it's dynamic.
   return hasSpreadArgument(execCall, adapter);
 }
 
@@ -1474,7 +1474,7 @@ export function extractOrmTables(
 /**
  * True when the query is already parameterized by one of the four chain
  * shapes (.prepare().bind(), .exec() spread, D1 convenience call, or a DB
- * wrapper function with bind params).  All four short-circuit checkQuerySecurity
+ * wrapper function with bind params).  All four short-circuit readQuerySqlEvidence
  * to a "safe" result.
  */
 function isParameterizedByChain(
@@ -1497,7 +1497,7 @@ function isParameterizedByChain(
  * file-scan time (`reason: 'wrapper'` — e.g. a bare `d1(sql, params)` D1 REST
  * helper).  Keeping the two in sync is what prevents a wrapper the detector
  * already treats as DB-bound from being re-flagged as raw interpolation by
- * `checkQuerySecurity`.
+ * `readQuerySqlEvidence`.
  */
 function effectiveWrapperNames(scan: DataAccessScanContext): string[] {
   const staticNames = scan.config.dbWrapperNames ?? [];
@@ -1623,17 +1623,6 @@ function isParameterizedTaggedTemplate(
 }
 
 /** The static security verdict on one query. */
-interface QuerySecurity {
-  parameterized: boolean;
-  injectionRisk: boolean;
-  escaped: boolean;
-  message?: string;
-  /** Names from sibling files of the package that would clear the risk if every
-   *  one is a constant there (see `siblingConstantDependencies`); empty when no
-   *  such names would. */
-  siblingConstants?: readonly string[];
-}
-
 /**
  * The union of sibling-file names every unresolved part is safe given, or
  * `[]` when some part is unsafe regardless (or the adapter cannot say).
@@ -1660,39 +1649,38 @@ function siblingConstantsClearing(
 }
 
 /**
- * How a database call's SQL is built: parameterized (a bind chain, a
- * wrapper, a tagged template, or explicit placeholders), escaped, or at risk
- * of injection (values written into the SQL text).
+ * Read how a database call's SQL is built: whether a chain, a binding wrapper
+ * or a tagged template binds its values, and otherwise which value parts of
+ * SQL text built from values nothing in the file proves safe. The verdict is
+ * src/core/querySecurity.ts's.
  *
  * @param node - The database call or SQL template.
  * @param text - The node's source text.
  * @param ast - The file's syntax tree.
  * @param scan - The file's data-access scan context.
- * @param sentSql - The SQL the call sends when it names a variable holding it, else null.
- * @returns Whether the SQL is parameterized, escaped, or carries injection risk, with the message for a risk.
+ * @param sentSql - The SQL the call sends when it names a variable holding it
+ *   (Go: `query := fmt.Sprintf(…)` then `db.Query(query)`), else null.
+ * @returns The evidence; empty parts when nothing is built from values.
  */
-export function checkQuerySecurity(
+export function readQuerySqlEvidence(
   node: ASTNode,
   text: string,
   ast: AST,
   scan: DataAccessScanContext,
-  /** The SQL the call sends, when read from a variable it names (Go:
-   *  `query := fmt.Sprintf(…)` then `db.Query(query)`): the call's own text
-   *  then carries no SQL keyword. */
   sentSql: string | null = null,
-): QuerySecurity {
-  const { adapter, sourceCode, config, vendor } = scan;
+): QuerySqlEvidence {
+  const { adapter, sourceCode, config } = scan;
 
   // Parameterized chains (.prepare().bind(), .exec() spread, eager-execution
-  // method, DB wrappers) and explicit parameterization are always safe.
+  // method, DB wrappers) and explicit parameterization bind every value.
   if (isParameterizedByChain(node, scan, effectiveWrapperNames(scan))) {
-    return { parameterized: true, injectionRisk: false, escaped: false };
+    return { ...NO_SQL_EVIDENCE, boundByChain: true };
   }
   // A drizzle `sql`/`db` tagged template parameterizes bare `${id}` interpolations
   // into `?` placeholders by construction — the "right reason" a clean tagged
   // template is quiet (§69 Fix 2), not the broken recursion that used to hide it.
   if (isParameterizedTaggedTemplate(node, adapter, sourceCode, config.sqlTagNames ?? SQL_TAG_NAMES)) {
-    return { parameterized: true, injectionRisk: false, escaped: false };
+    return { ...NO_SQL_EVIDENCE, parameterizingTag: true };
   }
   // There is deliberately NO whole-text substring test for "parameterized"
   // markers (`prepared`, `$1`, `:param`, …) ahead of the per-interpolation
@@ -1703,35 +1691,31 @@ export function checkQuerySecurity(
   // value-bearing `${id}` before isSafeDynamicPart ever ran. The
   // `parameterizedQueries` config key was removed with it (no other consumer).
 
-  // No dynamic-string capability → can't prove unsafe; err quiet.
-  if (!adapter.isDynamicStringConstruction || !adapter.getDynamicParts) {
-    return { parameterized: false, injectionRisk: false, escaped: false };
-  }
-  // Only a dynamically-constructed string carrying SQL keywords can inject.
+  // No dynamic-string capability: no parts can be read.
+  if (!adapter.isDynamicStringConstruction || !adapter.getDynamicParts) return NO_SQL_EVIDENCE;
+  // Only a dynamically-constructed string carrying SQL keywords has value parts in SQL.
   if (!adapter.isDynamicStringConstruction(node) || !(containsSQLKeywords(text) || (sentSql !== null && containsSQLKeywords(sentSql)))) {
-    return { parameterized: false, injectionRisk: false, escaped: false };
+    return NO_SQL_EVIDENCE;
   }
 
   const unresolved = adapter.getDynamicParts(node, sourceCode)
     .filter(part => !isSafeDynamicPart(part, ast, scan));
-  if (unresolved.length === 0) {
-    return { parameterized: false, injectionRisk: false, escaped: false };
-  }
+  if (unresolved.length === 0) return NO_SQL_EVIDENCE;
 
-  // Manual quote-escaping (`.replace(/'/g, "''")`) is defended, not raw — every
-  // unresolved part being quote-escaped downgrades the finding to high.
-  const escaped = unresolved.every(part =>
-    !!part.node && !!adapter.isEscapedInterpolation && adapter.isEscapedInterpolation(part.node, ast, sourceCode),
-  );
-
+  // Manual quote-escaping (`.replace(/'/g, "''")`) is defended, not raw.
   return {
-    parameterized: false,
-    injectionRisk: true,
-    escaped,
+    boundByChain: false,
+    parameterizingTag: false,
+    unprovenParts: unresolved.map((part) => ({
+      text: part.text,
+      escaped: !!part.node && !!adapter.isEscapedInterpolation && adapter.isEscapedInterpolation(part.node, ast, sourceCode),
+    })),
     siblingConstants: siblingConstantsClearing(unresolved, ast, scan),
-    message: `Cannot protect interpolated content: ${unresolved.map(part => '${' + part.text + '}').join(', ')}`,
   };
 }
+
+/** Evidence for a call whose SQL is not built from values. */
+const NO_SQL_EVIDENCE: QuerySqlEvidence = { boundByChain: false, parameterizingTag: false, unprovenParts: [], siblingConstants: [] };
 
 function extractCallExpressionMethod(
   callExpr: ASTNode,
@@ -2737,7 +2721,7 @@ export function buildGoEnv(
 // serializable candidates, and the corpus producers re-fold the provenance-dependent
 // half (the `identifyHandle` verdict → admission + injection-risk gate, the site
 // dialect → the SQL parse, and the loop dedup) over the re-derived `dbProvenanced`.
-// They run on an EMPTY-provenance scan so `checkQuerySecurity`'s wrapper arm sees
+// They run on an EMPTY-provenance scan so `readQuerySqlEvidence`'s wrapper arm sees
 // only `config.dbWrapperNames` (the learned wrappers are corrected corpus-side).
 
 /** Build a scan with an empty provenance context — the raw producer's discovery and
@@ -3099,7 +3083,7 @@ function buildDataAccessCallCandidate(
 
   const handle = handleCallSiteIdentity(node, scan);
   const site = siteDialectIdentity(node, scan);
-  const security = checkQuerySecurity(node, nodeText, ast, scan, sqlArg ?? extractGoSentSqlText(node, adapter));
+  const querySql = readQuerySqlEvidence(node, nodeText, ast, scan, sqlArg ?? extractGoSentSqlText(node, adapter));
 
   return {
     file: ast.filePath,
@@ -3136,11 +3120,8 @@ function buildDataAccessCallCandidate(
     ormTables: isOrmCall ? extractOrmTables(node, adapter, sourceCode, config, vendor) : [],
     builderVerb: builderWriteVerb(node, adapter, sourceCode),
     ormHasFilter: hasOrmFilterShape(node, adapter, sourceCode),
-    staticParameterized: security.parameterized,
-    staticInjectionRisk: security.injectionRisk,
-    interpolatedSqlText: security.injectionRisk && adapter.name !== 'go' ? interpolatedSqlSkeleton(node, adapter, sourceCode) : null,
-    staticEscaped: security.escaped,
-    staticSiblingConstants: security.siblingConstants ?? [],
+    querySql,
+    interpolatedSqlText: querySql.unprovenParts.length > 0 && adapter.name !== 'go' ? interpolatedSqlSkeleton(node, adapter, sourceCode) : null,
     arm4CalleeName: wrapperCalleeNameForTemplate(node, adapter, sourceCode),
   };
 }

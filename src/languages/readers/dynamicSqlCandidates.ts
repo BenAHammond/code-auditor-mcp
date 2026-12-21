@@ -88,7 +88,7 @@ function collectInjectionMatch(ctx: InjectionCheckContext, match: RegExpExecArra
   // first argument — `query(\`...\${scope ? \` WHERE \${scope.clause}\` : ''}\`,
   // scope?.params)` — ends the regex match at the inner template's backtick, so
   // the `,` lands several characters later and a bare `^\s*,` lookahead misses
-  // it.  The data-access analyzer's checkQuerySecurity applies the same signal.
+  // it.  The data-access reader's readQuerySqlEvidence applies the same signal.
   const afterMatch = sourceCode.slice(match.index + match[0].length);
   if (/^\s*,/.test(afterMatch) || (callNode && callHasBindParams(callNode, adapter, sourceCode))) {
     return null;

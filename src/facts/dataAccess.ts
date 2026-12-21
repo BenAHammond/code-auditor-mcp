@@ -85,6 +85,27 @@ export interface GoCallOnResult {
 }
 
 /**
+ * What a reader finds about how one database call's SQL is built: the
+ * evidence src/core/querySecurity.ts decides injection risk from. Reading
+ * stops at the first proof of binding, so when either binding flag is set the
+ * parts are empty.
+ */
+export interface QuerySqlEvidence {
+  /** Bound through a parameterizing chain (`.prepare().bind()`, a spread of
+   *  binds, an eager method with bind arguments) or a known binding wrapper. */
+  readonly boundByChain: boolean;
+  /** A SQL tagged template, which turns each interpolation into a placeholder. */
+  readonly parameterizingTag: boolean;
+  /** The value parts of SQL text built from values that nothing in the file
+   *  proves safe, each with whether it is quote-escaped by hand. Empty when
+   *  the SQL is not built from values, or the language cannot read the parts. */
+  readonly unprovenParts: readonly { readonly text: string; readonly escaped: boolean }[];
+  /** Go: names from sibling files of the package that settle every unproven
+   *  part if each is a package-level `const` there; empty when none would. */
+  readonly siblingConstants: readonly string[];
+}
+
+/**
  * One un-gated data-access-call candidate — the raw, provenance-free projection
  * of `buildDatabaseCall`'s AST-derived fields plus the two identities the corpus
  * `data-access-calls` producer re-folds over the re-derived `dbProvenanced`. The
@@ -174,18 +195,14 @@ export type DataAccessCallCandidate = {
   readonly ormTables: readonly string[];
   readonly builderVerb: 'insert' | 'update' | 'delete' | null;
   readonly ormHasFilter: boolean;
-  // Static security (arms 1–3 + static wrappers), corrected for cross-file
-  // learned wrappers corpus-side.
-  readonly staticParameterized: boolean;
-  readonly staticInjectionRisk: boolean;
+  /** How the call's SQL is built, as read in its file; the verdict, with the
+   *  corpus corrections (learned wrappers, settling files), is decided by
+   *  src/core/querySecurity.ts. */
+  readonly querySql: QuerySqlEvidence;
   /** TypeScript: the SQL argument's literal pieces with `?` for each value
    *  (`'… id = ' + id` → `… id = ?`), when the static check found it built by
    *  interpolation; the evidence that the call sends SQL. Null otherwise (Go
    *  reads built SQL into `sqlArg` already). */
   readonly interpolatedSqlText: string | null;
-  readonly staticEscaped: boolean;
-  /** Go: names from sibling files of the package that clear the injection risk
-   *  if every one is a package-level `const` there; empty when none would. */
-  readonly staticSiblingConstants: readonly string[];
   readonly arm4CalleeName: string | null;
 };
