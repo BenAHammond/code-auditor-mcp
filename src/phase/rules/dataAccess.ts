@@ -27,6 +27,7 @@
 
 import { basename, dirname } from 'node:path';
 import { declareNeeds } from '../languageCoverage.js';
+import { idiomFor } from '../idioms.js';
 import type {
   RuleDefinition,
   Finding,
@@ -249,9 +250,7 @@ const sqlInjectionRisk: RuleDefinition<SqlInjectionNeeds> = {
         symbol: nextSymbol(call.enclosingFunction, call.name, ordinals),
         resolution: {
           action: 'parameterize',
-          summary: call.file.endsWith('.go')
-            ? `The SQL passed to ${call.runs} splices in a value not proven safe (\`+\` or \`fmt.Sprintf\` with \`%s\`). Pass the value as a bind argument through the wrapper (\`$1\` / \`?\` placeholders) instead of building it into the SQL text.`
-            : `The SQL passed to ${call.runs} concatenates a value with \`..\`. Bind it through the driver's placeholders, or wrap it in the connector's escape (escape_literal for a value, escape_identifier for a name) instead of quoting it by hand.`,
+          summary: idiomFor(call.file, 'sqlSpliceRemedy')(call.runs),
           symbols: [call.name],
           files: [call.file],
           lines: [...new Set([...call.valueLines, call.line])],

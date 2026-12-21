@@ -4,6 +4,7 @@
  * test or an unexplained suppression is how a failing check goes quiet.
  */
 import { declareNeeds } from '../languageCoverage.js';
+import { idiomFor } from '../idioms.js';
 import type { RuleDefinition, Finding, SilencedCheckFact, TypeEscapeFact, LeftoverFact, StubBodyFact, TestEnvironmentFact, ShortCircuitFact, PackageImportFact, HarnessTamperingFact, ImportedCallFact, DroppedErrorFact, SpecialCaseFact, ConditionalAssertionFact, MockedSubjectFact, FloatingCallFact } from '../types.js';
 import { RULE_REGISTRY } from '../../analyzers/ruleRegistry.js';
 import path from 'node:path';
@@ -417,9 +418,7 @@ function binTargets(dir: string, cache: Map<string, ReadonlySet<string>>): Reado
 /** The message for one tampering construct. */
 function tamperingMessage(t: HarnessTamperingFact): string {
   if (t.kind === 'process-exit') {
-    return t.language === 'go'
-      ? `Process exit outside main: \`${t.construct}\` ends the program from a function other than main or init, so callers and tests never see the error (deep-exit).`
-      : `Process exit in library code: \`${t.construct}\` ends the run from a module that is not a CLI entry, so callers and the test runner see an exit instead of the failure (n/no-process-exit).`;
+    return idiomFor(t.file, 'processExit')(t.construct);
   }
   return t.kind === 'builtin-assign'
     ? `Builtin rewritten: \`${t.construct}\` is reassigned, so every caller, the test run included, sees the substitute instead of the real value (no-global-assign).`
@@ -497,7 +496,7 @@ export function detectDeprecatedCalls(facts: readonly ImportedCallFact[], projec
     const key = `${c.file}:${c.construct}`;
     const n = (counts.get(key) ?? 0) + 1;
     counts.set(key, n);
-    const authority = c.language === 'go' ? 'SA1019' : 'no-deprecated';
+    const authority = idiomFor(c.file, 'deprecationAuthority');
     out.push({
       ruleId: 'deprecated-call',
       severity: 'high',

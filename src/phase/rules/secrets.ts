@@ -19,6 +19,7 @@
  */
 
 import { declareNeeds } from '../languageCoverage.js';
+import { idiomFor } from '../idioms.js';
 import type { RuleDefinition, Finding, SecretCandidate, CandidateSite, StringLiteralFact } from '../types.js';
 import { RULE_REGISTRY } from '../../analyzers/ruleRegistry.js';
 import { classifySecret, credentialFormat, isCredentialName, isCredentialSelector, isDocumentedExample, type SecretEvidence } from '../../analyzers/secretEvidence.js';
@@ -56,7 +57,7 @@ function makeFinding(
   const label = name ? ` "${name}"` : '';
   // A selector names the field (`#password`, `input[name=api_token]`): its last word names the variable.
   const variable = environmentName(name ?? selector?.match(/[A-Za-z][\w-]*(?=[^A-Za-z]*$)/)?.[0]);
-  const reference = site.file.endsWith('.go') ? `os.Getenv("${variable}")` : `process.env.${variable}`;
+  const reference = idiomFor(site.file, 'envRead')(variable);
   // Say why this is judged a credential, so a reader can tell whether the judgement is wrong.
   const why = evidence.kind === 'credential-format'
     ? `it matches the ${evidence.format} format (${value.length} characters)`

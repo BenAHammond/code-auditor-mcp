@@ -1,0 +1,30 @@
+/**
+ * The remedy wording for a finding's file, from its language's idioms
+ * (src/languages/idioms.ts). Rules ask here instead of testing a file's
+ * extension, so a new language supplies its wording without touching a rule.
+ */
+
+import { LANGUAGE_IDIOMS, type LanguageIdioms } from '../languages/idioms.js';
+import { getLanguageFromPath } from '../utils/fileDiscovery.js';
+
+/**
+ * Wording for files no language adapter reads (a committed `.env` file): the
+ * secrets remedy names a process environment read.
+ */
+const NO_LANGUAGE: LanguageIdioms = { envRead: LANGUAGE_IDIOMS.typescript.envRead };
+
+/**
+ * One idiom for a file's language, failing loudly when the language has none
+ * (a rule reached a language it never declared wording for).
+ *
+ * @param file - The finding's file.
+ * @param idiom - The idiom wanted.
+ * @returns The idiom.
+ */
+export function idiomFor<K extends keyof LanguageIdioms>(file: string, idiom: K): NonNullable<LanguageIdioms[K]> {
+  const language = getLanguageFromPath(file);
+  const idioms = LANGUAGE_IDIOMS[language] ?? NO_LANGUAGE;
+  const found = idioms[idiom];
+  if (found === undefined) throw new Error(`No '${idiom}' idiom for ${language} (${file})`);
+  return found as NonNullable<LanguageIdioms[K]>;
+}

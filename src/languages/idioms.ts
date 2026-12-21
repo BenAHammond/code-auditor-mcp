@@ -1,0 +1,80 @@
+/**
+ * How each language spells the remedies findings recommend: reading an
+ * environment variable, passing SQL values safely, running a program without
+ * a shell, the deprecation checker a reader may already know. Templates only,
+ * keyed by language id, so a rule's message names the language's own safe form
+ * without the rule naming a language (see specs/layered-facts.md).
+ *
+ * A member is absent where the concept does not reach the language; a rule
+ * that asks for an absent one fails loudly (src/phase/idioms.ts).
+ */
+
+/** The unescaped-HTML site a message describes. */
+export interface UnescapedHtmlSite {
+  readonly prop: string;
+  /** The value is a node's decoded text (entities undone). */
+  readonly decoded?: boolean;
+  /** Where the template is returned to the HTML sink, when not inline. */
+  readonly via?: string;
+}
+
+/** One language's remedy wording. */
+export interface LanguageIdioms {
+  /** An expression reading environment variable `variable`. */
+  envRead?(variable: string): string;
+  /** The remedy for SQL passed to `runs` with a value spliced into its text. */
+  sqlSpliceRemedy?(runs: string): string;
+  /** The message for a process call `fnName` given a built command. */
+  commandInjection?(fnName: string): string;
+  /** The message for a value written into HTML without escaping. */
+  unescapedHtml?(site: UnescapedHtmlSite): string;
+  /** The message for `construct` ending the process outside an entry point. */
+  processExit?(construct: string): string;
+  /** The checker that reports a deprecated call (cited in the message). */
+  deprecationAuthority?: string;
+}
+
+const TYPESCRIPT: LanguageIdioms = {
+  envRead: (variable) => `process.env.${variable}`,
+  commandInjection: (fnName) =>
+    `Unsafe process invocation: ${fnName}() is passed a command built by interpolation/concatenation, so a value can become a shell command. ` +
+    'Pass the command as a string literal and arguments as an argv array (execFileSync/spawn), never a shell string.',
+  unescapedHtml: ({ prop, decoded, via }) => decoded
+    ? `Unescaped HTML interpolation: ${prop} is a node's decoded text, written into an HTML sink. ` +
+      'Reading the text decodes entities (&lt; becomes <), so any escaping done before is undone and the text is parsed as markup. ' +
+      'Escape the decoded text again before the sink, or build the result with DOM nodes (textContent, createElement).'
+    : `Unescaped HTML interpolation: ${prop} is inserted into an HTML template without an escaping call` +
+      (via ? ` (the template is returned to the HTML sink at ${via})` : '') + '. ' +
+      'Analysis-controlled strings (file paths, messages, previews) can carry markup — wrap the interpolation in escapeHtml() to prevent stored XSS.',
+  processExit: (construct) =>
+    `Process exit in library code: \`${construct}\` ends the run from a module that is not a CLI entry, so callers and the test runner see an exit instead of the failure (n/no-process-exit).`,
+  deprecationAuthority: 'no-deprecated',
+};
+
+const GO: LanguageIdioms = {
+  envRead: (variable) => `os.Getenv("${variable}")`,
+  sqlSpliceRemedy: (runs) =>
+    `The SQL passed to ${runs} splices in a value not proven safe (\`+\` or \`fmt.Sprintf\` with \`%s\`). Pass the value as a bind argument through the wrapper (\`$1\` / \`?\` placeholders) instead of building it into the SQL text.`,
+  commandInjection: (fnName) =>
+    `Unsafe process invocation: ${fnName}() runs a program or shell script built from a value, so the value can become a shell command. ` +
+    'Run the program directly with a literal name and pass each argument separately; never hand a shell (sh -c) a built string.',
+  unescapedHtml: ({ prop }) =>
+    `Unescaped HTML interpolation: ${prop} is converted to a trusted html/template type, so the template will not escape it. ` +
+    'Pass the plain string and let html/template escape it; convert only constant, known-safe markup.',
+  processExit: (construct) =>
+    `Process exit outside main: \`${construct}\` ends the program from a function other than main or init, so callers and tests never see the error (deep-exit).`,
+  deprecationAuthority: 'SA1019',
+};
+
+const LUA: LanguageIdioms = {
+  sqlSpliceRemedy: (runs) =>
+    `The SQL passed to ${runs} concatenates a value with \`..\`. Bind it through the driver's placeholders, or wrap it in the connector's escape (escape_literal for a value, escape_identifier for a name) instead of quoting it by hand.`,
+};
+
+/** Each language id's idioms. */
+export const LANGUAGE_IDIOMS: Readonly<Record<string, LanguageIdioms>> = {
+  typescript: TYPESCRIPT,
+  javascript: TYPESCRIPT,
+  go: GO,
+  lua: LUA,
+};

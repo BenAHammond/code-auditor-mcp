@@ -28,6 +28,7 @@
  */
 
 import { declareNeeds } from '../languageCoverage.js';
+import { idiomFor } from '../idioms.js';
 import path from 'node:path';
 import type { RuleDefinition, Finding, SecurityCandidate, FunctionIndexFact } from '../types.js';
 import { buildTsCallResolver } from '../tsCallResolution.js';
@@ -67,8 +68,6 @@ const DYNAMIC_REQUIRE_NEEDS = declareNeeds({
 });
 type SecurityDefectNeeds = typeof SECURITY_DEFECT_NEEDS | typeof DYNAMIC_REQUIRE_NEEDS;
 
-/** Remedies name the language's own safe form. */
-const isGoFile = (file: string): boolean => file.endsWith('.go');
 
 // ── Classification (re-homed verbatim from UniversalSecurityAnalyzer) ───────
 
@@ -136,11 +135,7 @@ const COMMAND_INJECTION: SecurityDefectSpec<'command-injection'> = {
   ruleId: 'command-injection-risk',
   severity: 'critical',
   symbol: (c) => c.fnName,
-  message: (c) => isGoFile(c.file)
-    ? `Unsafe process invocation: ${c.fnName}() runs a program or shell script built from a value, so the value can become a shell command. ` +
-      'Run the program directly with a literal name and pass each argument separately; never hand a shell (sh -c) a built string.'
-    : `Unsafe process invocation: ${c.fnName}() is passed a command built by interpolation/concatenation, so a value can become a shell command. ` +
-      'Pass the command as a string literal and arguments as an argv array (execFileSync/spawn), never a shell string.',
+  message: (c) => idiomFor(c.file, 'commandInjection')(c.fnName),
   resolutionAction: 'use-argv-array',
   resolutionSummary: (c) =>
     `Replace ${c.fnName} with an argv-array form (execFileSync/spawn) whose command is a string literal ` +
@@ -174,16 +169,7 @@ const UNESCAPED_HTML: SecurityDefectSpec<'unescaped-html'> = {
   ruleId: 'unescaped-html-interpolation',
   severity: 'severe',
   symbol: (c) => c.prop,
-  message: (c) => isGoFile(c.file)
-    ? `Unescaped HTML interpolation: ${c.prop} is converted to a trusted html/template type, so the template will not escape it. ` +
-      'Pass the plain string and let html/template escape it; convert only constant, known-safe markup.'
-    : c.decoded
-    ? `Unescaped HTML interpolation: ${c.prop} is a node's decoded text, written into an HTML sink. ` +
-      'Reading the text decodes entities (&lt; becomes <), so any escaping done before is undone and the text is parsed as markup. ' +
-      'Escape the decoded text again before the sink, or build the result with DOM nodes (textContent, createElement).'
-    : `Unescaped HTML interpolation: ${c.prop} is inserted into an HTML template without an escaping call` +
-      (c.via ? ` (the template is returned to the HTML sink at ${c.via})` : '') + '. ' +
-      'Analysis-controlled strings (file paths, messages, previews) can carry markup — wrap the interpolation in escapeHtml() to prevent stored XSS.',
+  message: (c) => idiomFor(c.file, 'unescapedHtml')(c),
   resolutionAction: 'escape-html-interpolation',
   resolutionSummary: (c) =>
     c.decoded
