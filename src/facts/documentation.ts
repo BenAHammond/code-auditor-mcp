@@ -48,6 +48,9 @@ export type FileHeaderFact = {
   expectedByDefault: boolean;
   /** The comment that would document the unit, for messages (`// Package name …`). */
   remedy?: string;
+  /** How messages name the unit when "Package '<unitName>'" would be wrong
+   *  (a Go command: `package main`, named by its directory). */
+  unitLabel?: string;
 };
 
 /**

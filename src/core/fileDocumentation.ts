@@ -37,7 +37,7 @@ export function undocumentedUnits(facts: readonly FileHeaderFact[], explicit: bo
     out.push({
       file: anchor.file,
       message: anchor.unitKind === 'package'
-        ? `Package '${anchor.unitName}' has no package comment (${anchor.remedy ?? ''}) in any of its files`
+        ? `${anchor.unitLabel ?? `Package '${anchor.unitName}'`} has no package comment (${anchor.remedy ?? ''}) in any of its files`
         : 'File lacks a leading documentation comment',
       symbol: anchor.unit,
     });
