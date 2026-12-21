@@ -1102,6 +1102,21 @@ describe('ast-pattern', async () => {
     expect(result.violations[0].file).toBe('src/bad.ts');
   });
 
+  it('matches its path glob repo-relative when the run names files by absolute path', async () => {
+    writeFixture('src/rules/a.ts', `const fn = new Function("return 1");`);
+    writeFixture('src/other/b.ts', `const fn = new Function("return 1");`);
+    const result = checkRules({
+      rules: [
+        makeRule({ id: 'scoped', kind: 'ast-pattern', severity: 'critical', pattern: 'new Function($$$)', path: 'src/rules/**' }),
+      ] as never,
+      files: [join(testDir, 'src/rules/a.ts'), join(testDir, 'src/other/b.ts')],
+      projectDir: testDir,
+      readSource: (f: string) => readFileSync(f, 'utf8'),
+      fileData: new Map(),
+    } as RuleEngineOptions);
+    expect(result.violations.map((v) => v.file)).toEqual(['src/rules/a.ts']);
+  });
+
   it('does not flag files with non-matching patterns', async () => {
     writeFixture('src/good.ts', `const add = (a, b) => a + b;`);
     const result = await checkRulesWithSource({

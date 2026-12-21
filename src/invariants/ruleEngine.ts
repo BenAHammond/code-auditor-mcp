@@ -722,8 +722,10 @@ export function checkRules(options: RuleEngineOptions): RuleCheckResult {
   if (astPatterns.length > 0) {
     for (const rule of astPatterns) {
       for (const file of files) {
-        const normalized = file.replace(/^\.\//, '');
-        const fullPath = file.startsWith('/') ? file : `${projectDir}/${normalized}`;
+        const stripped = file.replace(/^\.\//, '');
+        const fullPath = path.isAbsolute(stripped) ? stripped : `${projectDir}/${stripped}`;
+        // The rule's `path` glob is authored repo-relative, like every other kind's.
+        const normalized = path.isAbsolute(stripped) ? path.relative(projectDir, stripped) : stripped;
         try {
           const source = readSource?.(fullPath);
           if (!source) continue;
