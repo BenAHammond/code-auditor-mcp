@@ -9,7 +9,8 @@ import * as path from 'path';
 import { initializeLanguages, initParsers, LanguageRegistry } from '../languages/index.js';
 import { findPackageImports, DependencyJudge, packageName } from './undeclaredImports.js';
 import { parseGoRequires } from '../languages/go/goModules.js';
-import { detectUndeclaredImports } from './rules/shortcuts.js';
+import { undeclaredImportFindings } from './rules/shortcuts.js';
+import { CORPUS_PRODUCERS } from './producers.js';
 
 let root: string;
 
@@ -110,7 +111,7 @@ describe('undeclared-import — Go', () => {
     if (!adapter) throw new Error('no Go adapter');
     const ast = await adapter.parse('main.go', source);
     const facts = findPackageImports(ast.root, source, 'go').map((i) => ({ ...i, file: 'svc/main.go', language: 'go' }));
-    const findings = detectUndeclaredImports(facts, root);
+    const findings = undeclaredImportFindings(CORPUS_PRODUCERS['undeclared-packages'].process({ 'package-imports': facts }, { projectRoot: root }));
     expect(findings.map((f) => f.ruleId)).toEqual(['undeclared-import']);
     expect(findings.map((f) => `${f.line}:${f.symbol}`)).toEqual(['3:github.com/acme/ghost']);
   });

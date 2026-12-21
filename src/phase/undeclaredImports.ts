@@ -18,7 +18,7 @@ import * as path from 'path';
 import { readFileSync, readdirSync, realpathSync } from 'fs';
 import type { ASTNode } from '../languages/types.js';
 import { isNodeBuiltin } from '../analyzers/tsEcosystem.js';
-import { findInstalledPackage } from '../utils/installedPackage.js';
+import { findInstalledPackage, nearestPackageJson } from '../utils/installedPackage.js';
 import { nearestTsconfigAliases, isTsconfigPathsAlias } from '../graph/importClassification.js';
 import { parseGoModulePath, parseGoRequires } from '../languages/go/goModules.js';
 import { GO_STDLIB_PACKAGES } from '../languages/go/goResolution.js';
@@ -199,6 +199,29 @@ export class DependencyJudge {
    * @param imp - The import.
    * @returns The import path when undeclared, else null.
    */
+  /**
+   * The package an import names that its manifest does not declare, with the
+   * manifest that was read (null when the language has one manifest per module
+   * and the message need not name it), or null when the import is declared,
+   * exempt, or cannot be judged. Which manifest governs is the language's
+   * convention: go.mod for Go, the nearest package.json for TS/JS.
+   * @param file - The importing file's absolute path.
+   * @param imp - The import, with the language it was read in.
+   * @param projectRoot - The audited root, for naming the manifest relative to it.
+   * @returns The undeclared package and its manifest, else null.
+   */
+  undeclared(file: string, imp: PackageImport & { language: string }, projectRoot: string): { name: string; manifest: string | null } | null {
+    if (imp.language === 'go') {
+      const name = this.undeclaredGo(file, imp);
+      return name ? { name, manifest: null } : null;
+    }
+    const name = this.undeclaredTs(file, imp);
+    if (!name) return null;
+    const found = nearestPackageJson(path.dirname(file));
+    const rel = found ? path.relative(projectRoot, found) : null;
+    return { name, manifest: found ? (rel!.startsWith('..') ? found : rel) : 'package.json' };
+  }
+
   undeclaredGo(file: string, imp: PackageImport): string | null {
     const spec = imp.specifier;
     // Paths whose first element has no dot are reserved for the standard library.

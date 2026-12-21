@@ -5,13 +5,12 @@
  */
 import { declareNeeds } from '../languageCoverage.js';
 import { idiomFor } from '../idioms.js';
-import type { RuleDefinition, Finding, SilencedCheckFact, TypeEscapeFact, LeftoverFact, StubBodyFact, TestEnvironmentFact, ShortCircuitFact, PackageImportFact, HarnessTamperingFact, ImportedCallFact, DroppedErrorFact, SpecialCaseFact, ConditionalAssertionFact, MockedSubjectFact, FloatingCallFact } from '../types.js';
+import type { RuleDefinition, Finding, SilencedCheckFact, TypeEscapeFact, LeftoverFact, StubBodyFact, TestEnvironmentFact, ShortCircuitFact, UndeclaredPackageFact, HarnessTamperingFact, ImportedCallFact, DroppedErrorFact, SpecialCaseFact, ConditionalAssertionFact, MockedSubjectFact, FloatingCallFact } from '../types.js';
 import { RULE_REGISTRY } from '../../analyzers/ruleRegistry.js';
 import path from 'node:path';
 import { compileGlobList } from '../../utils/fileDiscovery.js';
 import type { AddedLines, FileDiff } from '../../editLines.js';
 import { findWeakenings, codeUnderTest, addedAssertionTexts } from '../weakenedTests.js';
-import { DependencyJudge } from '../undeclaredImports.js';
 import { DeprecationResolver } from '../deprecatedCalls.js';
 import { nearestPackageJson } from '../../utils/installedPackage.js';
 import { readFileSync, readdirSync } from 'node:fs';
@@ -331,47 +330,27 @@ const weakenedTest: RuleDefinition<ShortcutNeeds> = {
 };
 
 const PACKAGE_NEEDS = declareNeeds({
-  typescript: { reads: ['package-imports'] },
-  go: { reads: ['package-imports'] },
+  typescript: { reads: ['undeclared-packages'] },
+  go: { reads: ['undeclared-packages'] },
   lua: { unsupported: true },
 });
 const UNDECLARED_META = RULE_REGISTRY['undeclared-import'];
 
 /**
  * One finding per import of a package no manifest declares.
- * @param facts - The package-import facts of every file.
- * @param projectRoot - The audited project's root; fact paths resolve against it.
- * @returns The findings.
+ * @param facts - The undeclared-package facts.
+ * @returns The findings, worded by each file's language idiom.
  */
-export function detectUndeclaredImports(facts: readonly PackageImportFact[], projectRoot: string): Finding[] {
-  const judge = new DependencyJudge();
-  const out: Finding[] = [];
-  for (const imp of facts) {
-    const file = path.resolve(projectRoot, imp.file);
-    const go = imp.language === 'go';
-    const name = go ? judge.undeclaredGo(file, imp) : judge.undeclaredTs(file, imp);
-    if (!name) continue;
-    out.push({
-      ruleId: 'undeclared-import',
-      severity: 'high',
-      message: go
-        ? `Undeclared package: \`${name}\` is not in the standard library, this module, or any \`require\` in its go.mod, so the build cannot fetch it.`
-        : `Undeclared package: \`${name}\` is imported but neither ${manifestName(file, projectRoot)} nor any package.json above it declares it, so it is missing from the manifest or does not exist.`,
-      file: imp.file,
-      line: imp.line,
-      column: imp.column,
-      symbol: name,
-    });
-  }
-  return out;
-}
-
-/** The nearest package.json to `file`, relative to the project root when inside it. */
-function manifestName(file: string, projectRoot: string): string {
-  const found = nearestPackageJson(path.dirname(file));
-  if (!found) return 'package.json';
-  const rel = path.relative(projectRoot, found);
-  return rel.startsWith('..') ? found : rel;
+export function undeclaredImportFindings(facts: readonly UndeclaredPackageFact[]): Finding[] {
+  return facts.map((u) => ({
+    ruleId: 'undeclared-import',
+    severity: 'high',
+    message: idiomFor(u.file, 'undeclaredPackage')(u.name, u.manifest),
+    file: u.file,
+    line: u.line,
+    column: u.column,
+    symbol: u.name,
+  }));
 }
 
 /** undeclared-import — edit-scoped: judges the import lines an edit adds. */
@@ -386,7 +365,7 @@ const undeclaredImport: RuleDefinition<typeof PACKAGE_NEEDS> = {
   thresholds: UNDECLARED_META.thresholds,
   samples: UNDECLARED_META.samples,
   analyze(ctx): Finding[] {
-    return detectUndeclaredImports(ctx.facts['package-imports'], ctx.projectRoot);
+    return undeclaredImportFindings(ctx.facts['undeclared-packages']);
   },
 };
 

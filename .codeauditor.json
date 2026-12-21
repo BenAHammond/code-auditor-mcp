@@ -32,6 +32,14 @@
       "to": "src/languages/**"
     },
     {
+      "id": "rules-read-facts:languages",
+      "kind": "module-boundary",
+      "severity": "critical",
+      "message": "src/phase/rules/ judges facts: it names no language and reads no syntax tree. Language conventions belong in a reader under src/languages/ (as fact fields), or in that language's LanguageIdioms for remedy wording. Tests may parse through the language layer.",
+      "from": "src/phase/rules/**/!(*.spec|*.test).ts",
+      "to": "src/languages/**"
+    },
+    {
       "id": "core-reads-facts-only:phase",
       "kind": "module-boundary",
       "severity": "critical",

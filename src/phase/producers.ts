@@ -28,6 +28,7 @@ import { buildRunCallGraph } from './runCallGraph.js';
 import { readTypeScriptWireSchemas } from '../languages/typescript/wireSchemas.js';
 import { readGoWireSchemas } from '../languages/go/wireSchemas.js';
 import type {
+  UndeclaredPackageFact,
   FactKind,
   FileFactKind,
   CorpusFactKind,
@@ -133,6 +134,7 @@ import { findDroppedErrors } from './droppedErrors.js';
 import { findSpecialCases } from './fixtureSpecialCases.js';
 import { findConditionalAssertions } from './conditionalAssertions.js';
 import * as path from 'node:path';
+import { DependencyJudge } from './undeclaredImports.js';
 import { findMockedSubjects } from './mockedSubjects.js';
 import { findFloatingCalls } from './floatingPromises.js';
 import { extractCodeBlocks } from './codeBlocks.js';
@@ -857,6 +859,36 @@ export const PRODUCERS = {
 
 /** Every corpus-fact producer, by fact kind. */
 export const CORPUS_PRODUCERS = {
+  // The project's own module import paths, read from its manifests (go.mod)
+  // for the files that import anything, so a rule telling the project's own
+  // packages from the standard library reads data instead of the disk.
+  'module-paths': {
+    id: 'module-paths',
+    produces: 'module-paths',
+    needs: ['imports'],
+    process(facts, ctx): string[] {
+      // A Go import always carries `alias` (null when unnamed); a TS one never does.
+      const goFiles = new Set(facts['imports'].filter((i) => i.alias !== undefined).map((i) => i.file));
+      return readGoModules(ctx?.projectRoot ?? '', goFiles).map((m) => m.path);
+    },
+  } satisfies CorpusProcessor<'module-paths', readonly ['imports']>,
+  // Imports of packages no manifest declares: the manifests (package.json,
+  // go.mod) are read here, so the rule judges data and touches no disk.
+  'undeclared-packages': {
+    id: 'undeclared-packages',
+    produces: 'undeclared-packages',
+    needs: ['package-imports'],
+    process(facts, ctx): UndeclaredPackageFact[] {
+      const root = ctx?.projectRoot ?? '';
+      const judge = new DependencyJudge();
+      const out: UndeclaredPackageFact[] = [];
+      for (const imp of facts['package-imports']) {
+        const hit = judge.undeclared(path.resolve(root, imp.file), imp, root);
+        if (hit) out.push({ file: imp.file, line: imp.line, column: imp.column, ...hit });
+      }
+      return out;
+    },
+  } satisfies CorpusProcessor<'undeclared-packages', readonly ['package-imports']>,
   // Module → module links each language resolves from its own load forms;
   // today Lua's `require` and addon-namespace uses (luaModules.ts).
   'module-links': {
@@ -1532,6 +1564,8 @@ export const FACT_KINDS = {
   'migration-history': true,
   'mined-conventions': true,
   'module-links': true,
+  'module-paths': true,
+  'undeclared-packages': true,
   'react-component': true,
   'file-header': true,
   'silenced-checks': true,

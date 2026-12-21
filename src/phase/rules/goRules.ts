@@ -39,14 +39,9 @@ import type {
 import type { Severity } from '../../types.js';
 import { RULE_REGISTRY } from '../../analyzers/ruleRegistry.js';
 import * as path from 'path';
-import { goPackageSurfaceByDir, type GoPackageSurface } from '../goPackageBindings.js';
-import stdlibErrorResults from '../../languages/go/stdlib-error-results.json' with { type: 'json' };
-import { readGoModules } from '../../languages/go/goModules.js';
+import { goPackageSurfaceByDir } from '../goPackageBindings.js';
 import { unguardedAccesses } from '../goGuardedBy.js';
 import { goroutineMapWrites } from '../goGoroutineMapWrites.js';
-
-/** Import path → function → result count, for stdlib functions whose last result is `error`. */
-const STDLIB_ERROR_RESULTS: Readonly<Record<string, Readonly<Record<string, number>>>> = stdlibErrorResults.functions;
 
 const META = RULE_REGISTRY;
 
@@ -54,7 +49,7 @@ const META = RULE_REGISTRY;
  *  `imports` fact serves `duplicate-import`, not these). */
 const IMPORT_NEEDS = declareNeeds({
   typescript: { inapplicable: 'go-toolchain-convention' },
-  go: { reads: ['imports'] },
+  go: { reads: ['imports', 'module-paths'] },
   lua: { inapplicable: 'go-toolchain-convention' },
 });
 type ImportNeeds = typeof IMPORT_NEEDS;
@@ -169,7 +164,7 @@ const importOrganization: RuleDefinition<ImportNeeds> = {
       list.push(imp);
       byFile.set(imp.file, list);
     }
-    const modulePaths = readGoModules(ctx.projectRoot, byFile.keys()).map((m) => m.path);
+    const modulePaths = ctx.facts['module-paths'] ?? [];
     for (const [, imports] of byFile) {
       const firstViolation = firstUngroupedStdlibImport(imports, modulePaths);
       if (firstViolation) {
@@ -214,19 +209,6 @@ const importStyle: RuleDefinition<ImportNeeds> = {
 
 // ── error-handling ──────────────────────────────────────────────────────────
 
-/**
- * How many results `callee` returns when its last is `error`, or null when it
- * does not or is unknown: a stdlib function from the toolchain-generated table
- * (`scripts/generate-go-stdlib-errors.mjs`), a bare name from its package's
- * declarations.
- */
-function errorResultCount(callee: string, surface: GoPackageSurface | undefined): number | null {
-  const dot = callee.lastIndexOf('.');
-  if (dot < 0) return surface?.errorResults.get(callee) ?? null;
-  // A function go doc says cannot fail (crypto/rand.Read) is not in the table.
-  return STDLIB_ERROR_RESULTS[callee.slice(0, dot)]?.[callee.slice(dot + 1)] ?? null;
-}
-
 /** `path/filepath.Abs` → `filepath.Abs`, as the call site reads. */
 function displayCallee(callee: string): string {
   const slash = callee.lastIndexOf('/');
@@ -249,7 +231,7 @@ const errorHandling: RuleDefinition<ErrorBindingsNeeds> = {
     for (const fn of ctx.facts['error-bindings']) {
       for (const d of fn.discards ?? []) {
         if (d.neverFails) continue;
-        const count = errorResultCount(d.callee, surfaceByDir.get(path.dirname(fn.file)));
+        const count = d.local ? surfaceByDir.get(path.dirname(fn.file))?.errorResults.get(d.callee) ?? null : d.knownErrorResults;
         if (count !== d.results) continue;
         out.push(finding(
           'error-handling', 'severe',

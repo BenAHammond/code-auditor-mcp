@@ -104,6 +104,9 @@ export interface FactShapes {
   'migration-history': MigrationHistory;
   'mined-conventions': MinedConvention[];
   'module-links': import('../facts/graph.js').ModuleLinkFact[];
+  /** The import paths of the project's own modules (Go: each go.mod's `module`). */
+  'module-paths': string[];
+  'undeclared-packages': UndeclaredPackageFact[];
   'react-component': ReactComponentScan[];
   'file-header': FileHeaderFact[];
   'silenced-checks': SilencedCheckFact[];
@@ -1940,6 +1943,11 @@ export type HarnessTamperingFact = import('./harnessTampering.js').Tampering & {
 
 export type PackageImportFact = import('./undeclaredImports.js').PackageImport & { file: string; language: string };
 
+/** An import of a package its governing manifest does not declare. `manifest`
+ *  names the manifest read (relative to the project root when inside it), or
+ *  is null where the language's message need not name it (one go.mod per module). */
+export type UndeclaredPackageFact = { file: string; line: number; column: number; name: string; manifest: string | null };
+
 export type NilErrReturnFact = import('./goNilErrReturns.js').NilErrReturn & { file: string };
 
 export type ErrorBindingsFact = {
@@ -1961,8 +1969,11 @@ export type ErrorBindingsFact = {
    *  `results` is the left-hand side's length; `neverFails` marks a write that
    *  cannot fail (`fmt.Fprint*` into a local `bytes.Buffer`/`strings.Builder`).
    *  A discard under a golangci `//nolint` covering `errcheck` (the author's
-   *  reviewed suppression) is not recorded. */
-  discards: { callee: string; results: number; line: number; neverFails: boolean }[];
+   *  reviewed suppression) is not recorded. `local` marks a same-package
+   *  callee (its result count comes from the package's declarations);
+   *  `knownErrorResults` is a qualified callee's result count when its last
+   *  result is `error`, from the language's standard-library table, else null. */
+  discards: { callee: string; results: number; line: number; neverFails: boolean; local: boolean; knownErrorResults: number | null }[];
 };
 
 /**

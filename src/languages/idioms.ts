@@ -32,6 +32,8 @@ export interface LanguageIdioms {
   processExit?(construct: string): string;
   /** The checker that reports a deprecated call (cited in the message). */
   deprecationAuthority?: string;
+  /** Why an import of a package the manifest does not declare breaks the build. */
+  undeclaredPackage?: (name: string, manifest: string | null) => string;
 }
 
 const TYPESCRIPT: LanguageIdioms = {
@@ -49,6 +51,7 @@ const TYPESCRIPT: LanguageIdioms = {
   processExit: (construct) =>
     `Process exit in library code: \`${construct}\` ends the run from a module that is not a CLI entry, so callers and the test runner see an exit instead of the failure (n/no-process-exit).`,
   deprecationAuthority: 'no-deprecated',
+  undeclaredPackage: (name, manifest) => `Undeclared package: \`${name}\` is imported but neither ${manifest ?? 'package.json'} nor any package.json above it declares it, so it is missing from the manifest or does not exist.`,
 };
 
 const GO: LanguageIdioms = {
@@ -64,6 +67,7 @@ const GO: LanguageIdioms = {
   processExit: (construct) =>
     `Process exit outside main: \`${construct}\` ends the program from a function other than main or init, so callers and tests never see the error (deep-exit).`,
   deprecationAuthority: 'SA1019',
+  undeclaredPackage: (name) => `Undeclared package: \`${name}\` is not in the standard library, this module, or any \`require\` in its go.mod, so the build cannot fetch it.`,
 };
 
 const LUA: LanguageIdioms = {
