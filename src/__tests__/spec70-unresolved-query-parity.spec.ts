@@ -38,7 +38,7 @@ import type { Dialect } from '../mcp-tools/discoveryQueries.js';
 import { extractSchemaUsageCandidates } from '../languages/readers/schemaUsageCandidates.js';
 import { extractWithinFileProvenance, evidenceToFact } from '../languages/provenance/withinFile.js';
 import { extractImportSpecifiers } from '../languages/readers/importSpecifiers.js';
-import { extractExportSymbols } from '../phase/exportSymbols.js';
+import { extractExportSymbols } from '../languages/readers/exportSymbols.js';
 import { extractGoPackageBindings } from '../languages/go/packageBindings.js';
 import { extractReceiverActivity } from '../languages/provenance/receiverActivity.js';
 import { computeReceiverProvenance } from '../phase/receiverProvenance.js';

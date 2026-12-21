@@ -1,27 +1,28 @@
 /**
- * The `exported-values` producer: each value a TypeScript/JavaScript module
- * exports under its own name that is not a function, with its JSDoc, as the
- * language adapter reports it (`extractExportedValues`).
+ * The `exported-values` producer: the language reader's exported values
+ * (readers/exportedValues.ts), each marked with whether a framework defines
+ * it, which needs the project's package.json.
  */
 
 import type { AstFile, ExportedValueFact } from './types.js';
 import { isFrameworkDefinedExport } from './frameworkExports.js';
+import { readExportedValues } from '../languages/readers/exportedValues.js';
 
 /**
- * The exported non-function values of one file.
+ * The exported non-function values of one file, each marked with whether the
+ * project's framework defines that export (read from its package.json).
  *
  * @param file - The parsed file.
  * @returns One fact per exported value name; empty when the adapter has no
  *   such reading.
  */
 export function extractExportedValueFacts(file: AstFile): ExportedValueFact[] {
-  const values = file.adapter.extractExportedValues?.(file.ast) ?? [];
-  return values.map((v) => ({
-    file: file.file,
+  return readExportedValues(file).map((v) => ({
+    file: v.file,
     name: v.name,
-    line: v.location.start.line,
-    column: v.location.start.column,
-    jsDoc: v.doc,
+    line: v.line,
+    column: v.column,
+    jsDoc: v.jsDoc,
     frameworkDefined: isFrameworkDefinedExport(file.file, v.name),
   }));
 }

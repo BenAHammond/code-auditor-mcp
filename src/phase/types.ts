@@ -183,51 +183,8 @@ export type CallResolver = (call: string, caller: FunctionIndexFact) => readonly
 
 
 
-/**
- * One import statement's *form*, the serializable projection of
- * `parseFileImports` (conventionMiner.ts) that `conventions/import-form` reads:
- * the module source plus the classified import shape (`default` / `named` /
- * `namespace` / `side-effect` / `require`) and the 1-based line the finding
- * anchors to. This is deliberately NOT derivable from the AST `imports` fact —
- * `conventions/import-form`'s legacy detector ran the regex `parseFileImports`
- * over raw source text (which classifies forms like `default`-plus-`named` and
- * `require` destructuring the AST extractor does not), so the producer re-runs
- * that same regex over `file.source` to stay byte-identical. `localNames` is
- * dropped: the legacy finding carried it only in `details`, which the unified
- * `Finding` shape has no field for.
- */
-export type ImportFormFact = {
-  file: string;
-  source: string;
-  form: 'default' | 'named' | 'namespace' | 'side-effect' | 'require';
-  line: number;
-};
 
 
-/**
- * One exported symbol, the serializable projection of `collectExports`
- * (receiverResolution.ts) that the cross-file receiver-provenance fixed point
- * (Spec 70 Item 4, 2a) reads. Unlike `export-form` — which drops re-export
- * `source` and the star re-export (`export * from '…'`), and emits only the
- * first name of a multi-name clause — this fact keeps the *complete* export set
- * the fixed point resolves against: `name` (including `'*'`), the re-export
- * `source` when present, and `isDefault`. It calls the exact `collectExports`
- * the legacy `resolveCorpusReceivers` used, so the export set is byte-identical
- * by construction, not re-implemented.
- */
-
-export type ExportSymbolFact = {
-  file: string;
-  name: string;
-  /** The re-export source (`export … from '…'`); absent for a local export. */
-  source?: string;
-  isDefault: boolean;
-  /** For a function the file declares and exports under its own name: the
-   *  argument positions it throws for unless they are identifier text
-   *  (`validatedPositions`). A SQL site in another file that passes a value
-   *  through it before use is settled by this. Absent when there are none. */
-  validates?: number[];
-};
 
 
 /**
@@ -1353,6 +1310,9 @@ import type { LoopQueryRawCandidate, GoCallOnResult, DataAccessCallCandidate } f
 
 export type { DbCallCandidate, FunctionSpanFact, SchemaUsageCandidatesFact, SchemaUsageFact, StringFragmentFact, TaggedTemplateCandidate } from '../facts/schema.js';
 
+export type { ImportFormFact, ExportSymbolFact, ImportFact, LoopCallFact, ImportSpecifiersFact, ExportFormFact, FileImportsFact, ImportSpecifierDetail } from '../facts/imports.js';
+import type { ImportFormFact, ExportSymbolFact, ImportFact, LoopCallFact, ImportSpecifiersFact, ExportFormFact, FileImportsFact, ImportSpecifierDetail } from '../facts/imports.js';
+
 export type AstFile = ParsedFile & { readonly ast: AST; readonly adapter: LanguageAdapter };
 
 /** The fragment a per-file processor returns for one file. The fragment is the
@@ -1594,5 +1554,3 @@ export interface CorpusProcessor<K extends CorpusFactKind, N extends readonly Fa
   incomplete?(output: FactShapes[K], facts: { readonly [J in N[number]]: FactShapes[J] }): string | null;
 }
 
-export type { ImportFact, LoopCallFact, ImportSpecifiersFact, ExportFormFact, FileImportsFact, ImportSpecifierDetail } from '../facts/imports.js';
-import type { ImportFact, LoopCallFact, ImportSpecifiersFact, ExportFormFact, FileImportsFact, ImportSpecifierDetail } from '../facts/imports.js';
