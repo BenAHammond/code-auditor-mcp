@@ -175,7 +175,7 @@ import { extractFileImports } from './fileImports.js';
 import { extractTypeDeclarations } from './typeDeclarations.js';
 import { extractGoDeclarationDocs, countGoDeclarations } from '../languages/go/declarationDocs.js';
 import { extractGoFunctions } from './goFunctions.js';
-import { extractLuaFunctions } from './luaFunctions.js';
+import { readLuaFileSymbols } from '../languages/lua/fileSymbols.js';
 import { extractLuaSqlCalls } from './luaSqlCalls.js';
 import { extractGoSqlWrappers } from './goSqlWrappers.js';
 import { extractLuaModuleEntities } from './luaModuleEntities.js';
@@ -375,7 +375,7 @@ const typeDeclarationsProcess = (file: ParsedFile): FactFragment<'type-declarati
 const goDeclarationDocsProcess = (file: ParsedFile): FactFragment<'declaration-docs'> => extractGoDeclarationDocs(file as AstFile);
 const goFunctionsProcess = (file: ParsedFile): FactFragment<'go-functions'> => extractGoFunctions(file as AstFile);
 const luaModuleEntitiesProcess = (file: ParsedFile): FactFragment<'cross-language-entities'> => extractLuaModuleEntities(file as AstFile);
-const luaFunctionsProcess = (file: ParsedFile): FactFragment<'lua-functions'> => extractLuaFunctions(file as AstFile);
+const luaFileSymbolsProcess = (file: ParsedFile): FactFragment<'file-symbols'> => readLuaFileSymbols(file as AstFile);
 const luaSqlCallsProcess = (file: ParsedFile): FactFragment<'lua-sql-calls'> => extractLuaSqlCalls(file as AstFile);
 const goSqlWrappersProcess = (file: ParsedFile): FactFragment<'go-sql-wrappers'> => extractGoSqlWrappers(file as AstFile);
 const goSwitchesProcess = (file: ParsedFile): FactFragment<'go-switches'> => extractGoSwitches(file as AstFile);
@@ -473,6 +473,7 @@ export const PRODUCERS = {
     tsx: fileProducer('file-symbols', 'tsx', fileSymbolsProcess, countOracle(countFileSymbols)),
     javascript: fileProducer('file-symbols', 'javascript', fileSymbolsProcess, countOracle(countFileSymbols)),
     go: fileProducer('file-symbols', 'go', fileSymbolsProcess, countOracle(countGoFileSymbols, measuredFileSymbolDeclarations)),
+    lua: fileProducer('file-symbols', 'lua', luaFileSymbolsProcess, countOracle(countLuaFunctions)),
   },
   'function-index': {
     typescript: fileProducer('function-index', 'typescript', functionIndexProcess, countOracle(countFunctionIndex)),
@@ -730,9 +731,6 @@ export const PRODUCERS = {
   },
   // The Lua function readings: `solid/method-complexity` and `function-length`
   // read them alongside `file-symbols`.
-  'lua-functions': {
-    lua: fileProducer('lua-functions', 'lua', luaFunctionsProcess, countOracle(countLuaFunctions)),
-  },
   // A Lua query call is kept only when its SQL argument reads as SQL; no
   // independent count states which `:query` calls carry SQL.
   'lua-sql-calls': {
@@ -1550,7 +1548,6 @@ export const FACT_KINDS = {
   'type-declarations': true,
   'declaration-docs': true,
   'go-functions': true,
-  'lua-functions': true,
   'lua-sql-calls': true,
   'go-sql-wrappers': true,
   'go-package-bindings': true,

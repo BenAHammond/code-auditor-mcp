@@ -152,8 +152,15 @@ function extractClass(file: AstFile, cls: ClassInfo, packageOf: PackageResolver)
     aggregateComplexity,
     instanceofTargets: classNode ? extractInstanceofTargets(classNode, adapter, source) : [],
     methods,
+    ...methodScopeOf(adapter, file.file),
     jsDoc: cls.jsDoc ?? null,
   };
+}
+
+/** The class's method-attachment scope, when its language attaches methods apart. */
+function methodScopeOf(adapter: LanguageAdapter, file: string): { methodScope?: string } {
+  const scope = adapter.methodScopeOf?.(file);
+  return scope !== undefined ? { methodScope: scope } : {};
 }
 
 function extractFunction(
@@ -176,7 +183,7 @@ function extractFunction(
     className: func.className,
     // Only a method whose type is declared elsewhere reaches here with a
     // className; its owner's visibility is the language's rule for the name.
-    ...(func.className !== undefined ? { owner: ownerOf(func.className, file.adapter) } : {}),
+    ...(func.className !== undefined ? { owner: ownerOf(func.className, file.adapter, file.file) } : {}),
     line: func.location.start.line,
     column: func.location.start.column,
     endLine: func.location.end.line,
@@ -194,9 +201,10 @@ function extractFunction(
 
 /** A separately declared method's owning type: its bare name and whether the
  *  language exports it (by the adapter's rule; true when it has none). */
-function ownerOf(className: string, adapter: LanguageAdapter): { name: string; exported: boolean } {
+function ownerOf(className: string, adapter: LanguageAdapter, file: string): { name: string; exported: boolean; scope?: string } {
   const name = baseTypeName(className);
-  return { name, exported: adapter.isExportedName?.(name) ?? true };
+  const scope = adapter.methodScopeOf?.(file);
+  return { name, exported: adapter.isExportedName?.(name) ?? true, ...(scope !== undefined ? { scope } : {}) };
 }
 
 // ── Helpers (re-homed from UniversalSOLIDAnalyzer) ───────────────────────────

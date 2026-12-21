@@ -83,7 +83,6 @@ import type {
   TypeDeclarationsFact,
   GoFunctionFact,
   GoSwitchFact,
-  LuaFunctionFact,
 } from './types.js';
 import type { VendorSurfaces } from '../analyzers/vendorSurfaces.js';
 import type { WireSchemaFact } from '../facts/wireSchema.js';
@@ -275,7 +274,6 @@ export async function analyzeFileSymbols(symbols: FileSymbols[], resolution: Res
     'type-declarations': [] as TypeDeclarationsFact[],
     'go-functions': [] as GoFunctionFact[],
     'go-switches': [] as GoSwitchFact[],
-    'lua-functions': [] as LuaFunctionFact[],
   }, ['typescript', 'tsx', 'javascript', 'go'], thresholds);
 }
 

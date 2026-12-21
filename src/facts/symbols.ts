@@ -57,9 +57,10 @@ export type FileFunctionSymbol = {
   /** Set when this function is a method; empty/absent for a free function. */
   className?: string;
   /** For a method declared apart from its type (a Go method in another file
-   *  from its struct): the type's bare name and whether it is exported, as
-   *  the language decides it. */
-  owner?: { name: string; exported: boolean };
+   *  from its struct): the type's bare name, whether it is exported, and the
+   *  scope it attaches in (Go: the package directory), as the language
+   *  decides them. */
+  owner?: { name: string; exported: boolean; scope?: string };
   line: number;
   column?: number;
   endLine: number;
@@ -99,6 +100,9 @@ export type FileClassSymbol = {
    *  resolves these against repo declarations to skip Error subclasses). */
   instanceofTargets: string[];
   methods: FileMethodSymbol[];
+  /** Where methods declared apart from this type attach (Go: its package
+   *  directory); absent when the language declares methods inside the type. */
+  methodScope?: string;
   /** JSDoc comment text, or null when absent (class-documentation reads it). */
   jsDoc: string | null;
 };

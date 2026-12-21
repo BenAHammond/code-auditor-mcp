@@ -1,6 +1,6 @@
 /**
  * Lua complexity and size readings: luacheck's cyclomatic complexity, anonymous
- * functions as readable functions, and the `lua-functions` fact the
+ * functions as readable functions, and the Lua `file-symbols` the
  * `solid/method-complexity` and `function-length` rules threshold.
  *
  * Every expected complexity below is luacheck 1.2.0's own number for the same
@@ -109,7 +109,7 @@ describe('Complexity matches luacheck — the counting rules', () => {
   });
 });
 
-describe('the lua-functions fact and the rules that read it', () => {
+describe('Lua function symbols (file-symbols) and the rules that read them', () => {
   const file = (rel: string) => {
     const p = path.join(FIXTURES, rel);
     return { path: p, content: readFileSync(p, 'utf8') };
@@ -118,7 +118,7 @@ describe('the lua-functions fact and the rules that read it', () => {
   it('the producer emits one reading per function the chunk defines — the oracle is met exactly', async () => {
     const parsed = (await parseOne(file('complexity/Logic/Wire.lua')))!;
     expect(parsed.format).toBe('lua');
-    const producer = fileProducerFor('lua-functions', 'lua')!;
+    const producer = fileProducerFor('file-symbols', 'lua')!;
     const facts = producer.process(parsed);
     const deserialize = facts.find((f) => f.name === 'Wire.deserialize')!;
     expect(deserialize).toMatchObject({ line: 51, column: 1, complexity: 17 });

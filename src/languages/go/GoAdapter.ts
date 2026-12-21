@@ -11,6 +11,7 @@
  * method's callee lives in an ancestor class.
  */
 
+import path from 'node:path';
 import { matchesNodePattern } from '../nodePattern.js';
 import { goRepeatingLoops } from './goLoopRepeats.js';
 import { goconstCountsLiteral } from './goconstPositions.js';
@@ -160,6 +161,11 @@ class GoTraversalHelpers {
   }
 
   // -- Go-specific helpers ---------------------------------------------------
+
+  /** A Go method attaches to its type anywhere in the type's package (directory). */
+  methodScopeOf(file: string): string {
+    return path.dirname(file);
+  }
 
   /** go/token.IsExported: the first rune is an upper-case letter. */
   isExportedName(name: string): boolean {

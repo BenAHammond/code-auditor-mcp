@@ -427,7 +427,7 @@ export const countGoImports = countNodeTypes(['import_spec']);
 /** go-functions — count Go `function_declaration` + `method_declaration` nodes. */
 export const countGoFunctions = countNodeTypes(['function_declaration', 'method_declaration']);
 
-/** lua-functions — count Lua `function_declaration` + `function_definition`
+/** Lua file-symbols — count Lua `function_declaration` + `function_definition`
  *  nodes: every function the chunk defines, named or anonymous, which is
  *  exactly the set the producer emits. */
 export const countLuaFunctions = countNodeTypes(['function_declaration', 'function_definition']);

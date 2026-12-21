@@ -297,6 +297,10 @@ export interface AdvancedAnalysis {
    *  outside its package by its spelling alone (Go: an upper-case first
    *  letter). Absent for languages that export with a keyword. */
   isExportedName?(name: string): boolean;
+  /** Where a method declared apart from its type attaches (Go: the file's
+   *  package directory). Absent for languages that declare methods inside
+   *  the type. */
+  methodScopeOf?(file: string): string;
   getComplexity(node: ASTNode): number;
 }
 

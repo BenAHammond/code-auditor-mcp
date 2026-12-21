@@ -72,13 +72,13 @@ describe('Spec 68 §8 — deriveCoverage (guard 9)', () => {
 
   it('cannot-fire names each present arm that cannot be served', () => {
     const r = {
-      ...rule('both-blocked', ['typescript', 'go'], ['lua-functions']),
+      ...rule('both-blocked', ['typescript', 'go'], ['lua-sql-calls']),
       needs: {
         formats: ['typescript', 'go'],
-        facts: ['lua-functions'],
+        facts: ['lua-sql-calls'],
         languages: {
-          typescript: { reads: ['lua-functions'] },
-          go: { reads: ['lua-functions'] },
+          typescript: { reads: ['lua-sql-calls'] },
+          go: { reads: ['lua-sql-calls'] },
           lua: { unsupported: true },
         },
       },

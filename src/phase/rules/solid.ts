@@ -33,13 +33,11 @@ import type {
   ThresholdValues,
   GoFunctionFact,
   GoSwitchFact,
-  LuaFunctionFact,
   AnalysisContext,
   ResolutionClass,
 } from '../types.js';
 import type { Severity, Resolution } from '../../types.js';
 import { RULE_REGISTRY } from '../../analyzers/ruleRegistry.js';
-import { baseTypeName } from '../../languages/typeName.js';
 
 /** The shared declaration for every TS SOLID rule in this slice. */
 function qualifiedMethod(clsName: string, methodName: string): string {
@@ -50,12 +48,11 @@ function qualifiedMethod(clsName: string, methodName: string): string {
 // Every rule takes a position on every language (languageCoverage.ts); the
 // `formats`/`facts` the runner sees are derived from these, never hand-listed.
 
-/** Function and class metrics read the same `file-symbols` fact in TypeScript
- *  and Go; Lua's functions come from `lua-functions`. */
+/** Function metrics read the same `file-symbols` fact in every language. */
 const FUNCTION_METRIC_NEEDS = declareNeeds({
   typescript: { reads: ['file-symbols'] },
   go: { reads: ['file-symbols'] },
-  lua: { reads: ['lua-functions'] },
+  lua: { reads: ['file-symbols'] },
 });
 type FunctionMetricNeeds = typeof FUNCTION_METRIC_NEEDS;
 
@@ -151,18 +148,6 @@ function collectFunctionLikes(symbols: readonly FileSymbols[]): FunctionLike[] {
   return out;
 }
 
-/** The `lua-functions` readings as function-likes. Test files are not
- *  dropped here: which files are tests is decided by `excludePaths` alone (a
- *  busted `*_spec.lua` is excluded by that default glob before it is read). A
- *  rule context without the fact (the TS-only `parameter-count`) reads none.
- *  Lua has no parameter types or concern groups to carry, so those fields are
- *  empty. */
-function luaFunctionLikes(facts: object): FunctionLike[] {
-  const lua = (facts as { 'lua-functions'?: readonly LuaFunctionFact[] })['lua-functions'] ?? [];
-  return lua
-    .map((f) => ({ ...f, parameterNames: [], concernGroups: [] }));
-}
-
 /** The function-likes exceeding a numeric threshold, with the resolved max.
  *  `function-length` and `parameter-count` both iterate the same symbol set and
  *  compare one metric (`lineCount` / `parameterCount`) against a threshold key;
@@ -177,7 +162,6 @@ function collectOversizedFunctionLikes(
   const out: Array<{ fn: FunctionLike; max: number }> = [];
   const fns = [
     ...collectFunctionLikes(ctx.facts['file-symbols']),
-    ...luaFunctionLikes(ctx.facts),
   ];
   for (const fn of fns) {
     if (measure(fn) <= max) continue;
@@ -250,18 +234,18 @@ const META = RULE_REGISTRY;
 type SizedMethod = { name: string; line: number; complexity: number; file: string };
 
 /**
- * Go attaches a method to its type anywhere in the type's package, so a
- * method declared in a sibling file rides on no class symbol (it stays a
- * function symbol carrying `className`). Index those by package directory and
- * owner type, so class-size counts a Go type's whole method set.
+ * Methods declared apart from their type (a Go method in a sibling file) ride
+ * on no class symbol: each stays a function symbol whose `owner` carries the
+ * type's name and the scope it attaches in. Index them by scope and owner, so
+ * class-size counts a type's whole method set.
  */
-function goSiblingMethods(symbols: readonly FileSymbols[]): Map<string, SizedMethod[]> {
+function methodsDeclaredApart(symbols: readonly FileSymbols[]): Map<string, SizedMethod[]> {
   const byOwner = new Map<string, SizedMethod[]>();
   for (const s of symbols) {
-    if (s.kind !== 'function' || !s.file.endsWith('.go')) continue;
+    if (s.kind !== 'function') continue;
     const f = s as FileFunctionSymbol;
-    if (!f.className) continue;
-    const key = `${path.dirname(f.file)}\0${baseTypeName(f.className)}`;
+    if (!f.className || f.owner?.scope === undefined) continue;
+    const key = `${f.owner.scope}\0${f.owner.name}`;
     const list = byOwner.get(key) ?? [];
     list.push({ name: f.name, line: f.line, complexity: f.complexity, file: f.file });
     byOwner.set(key, list);
@@ -283,7 +267,7 @@ const classSize: RuleDefinition<SymbolNeeds> = {
     const out: Finding[] = [];
     const methodsThreshold = num(ctx.thresholds, 'classMethodsThreshold', num(ctx.thresholds, 'maxMethodsPerClass', 20));
     const maxAggregate = num(ctx.thresholds, 'classAggregateComplexity', 150);
-    const siblings = goSiblingMethods(ctx.facts['file-symbols']);
+    const siblings = methodsDeclaredApart(ctx.facts['file-symbols']);
 
     for (const s of ctx.facts['file-symbols']) {
       if (s.kind !== 'class') continue;
@@ -292,7 +276,7 @@ const classSize: RuleDefinition<SymbolNeeds> = {
       const column = cls.column;
       const methods: SizedMethod[] = [
         ...cls.methods.map((m) => ({ name: m.name, line: m.line, complexity: m.complexity, file: cls.file })),
-        ...(cls.file.endsWith('.go') ? siblings.get(`${path.dirname(cls.file)}\0${cls.name}`) ?? [] : []),
+        ...(cls.methodScope !== undefined ? siblings.get(`${cls.methodScope}\0${cls.name}`) ?? [] : []),
       ];
       const methodCount = methods.length;
       const aggregateComplexity = methods.reduce((sum, m) => sum + m.complexity, 0);
@@ -372,14 +356,6 @@ const methodComplexity: RuleDefinition<FunctionMetricNeeds> = {
           }
         }
       }
-    }
-    for (const f of luaFunctionLikes(ctx.facts)) {
-      if (f.complexity <= max) continue;
-      out.push(finding({
-        ruleId: 'solid/method-complexity', severity: 'high',
-        message: `Function "${f.name}" has cyclomatic complexity ${f.complexity}, exceeding the maximum of ${max}. Consider breaking it into smaller functions.`,
-        file: f.file, line: f.line, column: f.column, symbol: symbolOf(f.name, f.line, f.column),
-      }));
     }
     return out;
   },

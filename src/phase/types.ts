@@ -128,7 +128,6 @@ export interface FactShapes {
   'type-declarations': TypeDeclarationsFact[];
   'declaration-docs': DeclarationDocFact[];
   'go-functions': GoFunctionFact[];
-  'lua-functions': LuaFunctionFact[];
   'lua-sql-calls': LuaSqlCallFact[];
   'go-sql-wrappers': GoSqlWrapperFact[];
   'go-switches': GoSwitchFact[];
@@ -169,7 +168,7 @@ export type FactKind = Exclude<keyof FactShapes, 'ast'>;
  * template literals.
  *
  * `'lua'` is a parsed format (tree-sitter-lua). Lua files are indexed by the
- * `function-index` visitor and supply the `lua-functions` fact (read by
+ * `function-index` visitor and supply function symbols in `file-symbols` (read by
  * `solid/method-complexity` and `function-length`), the duplication facts
  * (`string-literals`, `code-block`; see `luaDuplication.ts`) and `file-imports`
  * (literal `require`s, whether the chunk exposes anything; read by
@@ -1753,13 +1752,6 @@ export type TypeDeclarationsFact =
 
 
 /**
- * One Lua function's size and complexity readings, as the `lua-functions`
- * producer projects them from `luaSyntax.collectLuaFunctions` (anonymous
- * functions included, named `<anonymous>`). `complexity` is luacheck's
- * cyclomatic complexity (see `luaComplexity`); `lineCount` spans the function's
- * node, first line to last. `line`/`column` are 1-based.
- */
-/**
  * What the `lua-sql-calls` producer reads in one Lua file (luaSqlCalls.ts):
  * query calls, wrappers that hand a parameter to a query call as its SQL, and
  * other calls whose argument reads as SQL (joined to wrappers by the rule).
@@ -1861,16 +1853,6 @@ export type GoSqlWrapperFact =
       /** The lines where the unproven SQL is built, ascending (the fix sites). */
       valueLines: number[];
     };
-
-export type LuaFunctionFact = {
-  file: string;
-  name: string;
-  line: number;
-  column: number;
-  complexity: number;
-  lineCount: number;
-  parameterCount: number;
-};
 
 /**
  * One Go function/method's size + behaviour metrics, as the `go-functions`
@@ -2660,7 +2642,7 @@ export type FactFragment<K extends FactKind> = FactShapes[K];
  * there is no `go-channels` fact kind.
  */
 export interface SupplyingFormats {
-  'file-symbols': 'typescript' | 'tsx' | 'javascript' | 'go';
+  'file-symbols': 'typescript' | 'tsx' | 'javascript' | 'go' | 'lua';
   'function-index': 'typescript' | 'tsx' | 'javascript' | 'go';
   'query-site-candidates': 'typescript' | 'tsx' | 'javascript' | 'go';
   'imports': 'typescript' | 'tsx' | 'javascript' | 'go';
@@ -2704,7 +2686,6 @@ export interface SupplyingFormats {
   'type-declarations': 'go';
   'declaration-docs': 'go';
   'go-functions': 'go';
-  'lua-functions': 'lua';
   'lua-sql-calls': 'lua';
   'go-sql-wrappers': 'go';
   'go-switches': 'go';

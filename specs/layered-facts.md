@@ -37,7 +37,11 @@ time.
    `opensWithName` or has no such convention; a declaration's `noun`
    (`type`, `const`) is the language's word for it. A language-specific
    predicate the reader needs from the adapter is an optional adapter method
-   (`isExportedName`), not a test on the language's name.
+   (`isExportedName`, `methodScopeOf`), not a test on the language's name.
+5. Remedy wording that differs by language (`os.Getenv` vs `process.env`,
+   SA1019 vs `no-deprecated`) is data: each language's `LanguageIdioms` in
+   `src/languages/idioms.ts`, looked up by `idiomFor(file, idiom)`. A
+   language missing an idiom a rule reaches fails loudly.
 
 Fact names are concepts (`wire-schemas`, `declaration-docs`), never languages.
 
@@ -56,8 +60,22 @@ independently (tree-sitter has native Rust bindings).
 | API contracts | `wire-schemas` | `typescript/wireSchemas.ts`, `go/wireSchemas.ts` | `core/wireContract.ts` | `phase/rules/schemaValidator.ts` |
 | File/package documentation | `file-header` | `typescript/fileHeader.ts`, `go/fileHeader.ts` (shared `leadingComment.ts`) | `core/fileDocumentation.ts` | `phase/rules/fileDocumentation.ts` |
 | Dependency graph | `cross-language-entities` (+ `cluster`, `runtimeEntry`, `isModule`), `module-links` | `typescript/entities.ts`, `go/entities.ts` (shared `entityExtraction.ts`), `typescript/modulePackage.ts`, `go/modulePackage.ts`; Lua module links resolved by the `module-links` corpus producer (`lua/luaModules.ts`) | `analyzers/cross-language/DependencyGraphBuilder.ts` (no language names; to move under `core/`) | `phase/rules/dependencyGraph.ts` |
+| Function metrics | `file-symbols` (TypeScript, Go, Lua; `lua-functions` retired) | `lua/fileSymbols.ts`; TS/Go still via `phase/fileSymbols.ts` and the adapter | in `phase/rules/solid.ts` (to move to `core/`) | `phase/rules/solid.ts` |
 | Symbol documentation | `file-symbols`, `declaration-docs`, `exported-values` | `go/declarationDocs.ts`; `file-symbols` and `exported-values` still read in `phase/` through the adapter (next to move) | `core/documentation.ts` | `phase/rules/documentation.ts` |
 
 Every other family still mixes reading and judging; each moves one at a time,
 and each move must leave the six reference corpora and the evaluation repo
 with identical findings (any change adjudicated by reading the source).
+
+### Still to move
+
+- Readers still in `src/phase/` (`fileSymbols.ts`, `exportedValues.ts`, the
+  data-access, provenance and receiver extractors, `oracles.ts` node counts).
+- Language-named facts whose rules exist only for that language (`go-functions`,
+  `go-switches`, `go-sql-wrappers`, `go-package-bindings`, `lua-sql-calls`,
+  `type-declarations`): rename to concepts as their families move.
+- `DependencyGraphBuilder` and the SOLID judgments into `src/core/` (needs the
+  entity types in `src/facts/`).
+- `undeclared-import`'s manifest resolution (go.mod vs package.json) as a
+  per-language manifest reader.
+

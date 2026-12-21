@@ -4,6 +4,7 @@
  * (function-length, method-complexity, parameter-count, class-size, the
  * documentation rules, ...) reads Go through this.
  */
+import path from 'node:path';
 import { describe, it, expect, beforeAll } from 'vitest';
 import { initializeLanguages, initParsers } from '../languages/index.js';
 import { parseOne } from './runner.js';
@@ -117,6 +118,13 @@ describe('file-symbols for Go', () => {
     expect(count.name).toBe('Count');
     expect(count.className).toBe('*Store');
     expect(count.jsDoc).toContain('Count reports');
+  });
+
+  it('records where a method declared apart attaches, on the method and on the type', () => {
+    const count = symbolsOf(elsewhere)[0] as FileFunctionSymbol;
+    const cls = symbolsOf(store).find((s): s is FileClassSymbol => s.kind === 'class')!;
+    expect(count.owner).toEqual({ name: 'Store', exported: true, scope: cls.methodScope });
+    expect(cls.methodScope).toBe(path.dirname(cls.file));
   });
 
   it('meets its completeness oracle (no shortfall on either file)', () => {
