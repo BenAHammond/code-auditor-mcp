@@ -148,9 +148,10 @@ function checkModuleBoundary(
   }
 
   for (const imp of imports) {
-    // The graph's resolution when it has one; the engine's own only for
-    // imports the graph never resolved (dynamic import, require).
-    const resolved = imp.resolvedPath !== undefined ? imp.resolvedPath : resolveImportPath(filePath, imp.moduleSpecifier);
+    // The graph's resolution when it found the file; otherwise the engine's own.
+    // The graph resolves against the run's known file set, so a file added since
+    // the index's last sync comes back null in a scoped run, though it exists.
+    const resolved = imp.resolvedPath ?? resolveImportPath(filePath, imp.moduleSpecifier);
     if (resolved && matchesPattern(rule.to, resolved)) {
       violations.push({
         ruleId: rule.id,
@@ -208,15 +209,26 @@ function resolveRelativeImport(fromFile: string, specifier: string): string | nu
 
 /**
  * Try to resolve an import specifier to a file path, trying common extensions.
+ * An ESM specifier written with a JS extension (`./x.js`) also names `./x.ts`.
+ *
+ * @param fromFile - The importing file, relative to the project.
+ * @param specifier - The import specifier.
+ * @param projectDir - The project root the relative paths sit under.
+ * @param fileExists - Existence check for an absolute path.
+ * @returns The resolved project-relative path, or null.
  */
-function resolveImportPath(fromFile: string, specifier: string, projectDir?: string, knownFiles?: Set<string>): string | null {
-  const fileExists = (p: string): boolean => knownFiles ? knownFiles.has(p) : false;
-
+function resolveImportPath(fromFile: string, specifier: string, projectDir: string | undefined, fileExists: (absPath: string) => boolean): string | null {
   const base = resolveRelativeImport(fromFile, specifier);
   if (base) {
-    // Check with full path
-    const full = projectDir ? `${projectDir}/${base}` : base;
-    if (fileExists(full)) return base;
+    const prefix = projectDir ? `${projectDir}/` : '';
+    if (fileExists(prefix + base)) return base;
+    const jsExt = base.match(/\.(js|jsx|mjs|cjs)$/);
+    if (jsExt) {
+      const stem = base.slice(0, -jsExt[0].length);
+      for (const ext of ['.ts', '.tsx', '.mts', '.cts']) {
+        if (fileExists(prefix + stem + ext)) return stem + ext;
+      }
+    }
     return null;
   }
 
@@ -690,11 +702,15 @@ export function checkRules(options: RuleEngineOptions): RuleCheckResult {
     }
   }
 
-  // 2. module-boundary checks
+  // 2. module-boundary checks. A file is known when the run knows it, or when
+  // the run's own source reader can read it (a file added since the index's
+  // last sync); never a raw fs probe, so in-memory runs stay in memory.
+  const fileExists = (absPath: string): boolean =>
+    (knownFiles?.has(absPath) ?? false) || (readSource !== undefined && readSource(absPath) !== undefined);
   for (const rule of moduleBoundaries) {
     for (const [filePath, data] of fileDataMap) {
       violations.push(
-        ...checkModuleBoundary(rule, filePath, data.imports, (from, spec) => resolveImportPath(from, spec, projectDir, knownFiles))
+        ...checkModuleBoundary(rule, filePath, data.imports, (from, spec) => resolveImportPath(from, spec, projectDir, fileExists))
       );
     }
   }
