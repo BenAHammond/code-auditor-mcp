@@ -34,7 +34,7 @@ export function extractLuaStringLiterals(file: ReaderFile): StringLiteralFact[] 
     enclosingFunction: lit.enclosingFunction,
     isDeclarationMetadata: false,
     isAssertedExpectation: false,
-    // The Lua arm (detectLuaDuplicateStringLiteral) does not read this flag;
+    // The cross-file arm (detectPolicyCrossFileStringLiteral) does not read this flag;
     // string.format templates are left to it unchanged.
     isFormatTemplate: false,
     isUncountedPosition: false,

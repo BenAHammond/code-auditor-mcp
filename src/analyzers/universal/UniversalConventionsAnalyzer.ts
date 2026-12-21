@@ -18,7 +18,8 @@ import { UniversalAnalyzer } from '../../languages/UniversalAnalyzer.js';
 import { withRuleTiming } from '../ruleTiming.js';
 import type { AnalyzerResult, Violation, ConventionsAnalyzerConfig, CoverageDiagnostic, IndexHandle } from '../../types.js';
 import { makeVisitorStatus } from '../../pipeline.js';
-import { detectCase, detectErrorHandlingShape, detectExportForm, hasNonLatinChars } from '../../conventions/conventionMiner.js';
+import { detectCase, detectExportForm, hasNonLatinChars } from '../../conventions/conventionMiner.js';
+import { detectErrorHandlingShape } from '../../languages/readers/errorHandlingShape.js';
 import { parseFileImports } from '../../languages/readers/importStatements.js';
 import type { ExportInfo } from '../../languages/types.js';
 

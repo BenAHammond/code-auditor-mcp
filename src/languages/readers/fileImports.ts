@@ -254,8 +254,7 @@ export function extractFileImports(
     unresolvedDynamicImports: info.unresolvedDynamicImports,
   };
   if (lang === 'go') {
-    const goPackage = readGoPackageName(getRawNode(ast.root));
-    if (goPackage) fact.goPackage = goPackage;
+    if (readGoPackageName(getRawNode(ast.root)) === 'main') fact.programEntry = true;
   } else {
     Object.assign(fact, collectValueImports(getRawNode(ast.root)));
   }

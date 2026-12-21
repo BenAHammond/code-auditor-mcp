@@ -18,6 +18,7 @@
  * components).
  */
 
+import { detectErrorHandlingShape } from './errorHandlingShape.js';
 import type { ReaderFile } from '../readerFile.js';
 import type { FunctionIndexFact } from '../../facts/functionIndex.js';
 import {
@@ -43,6 +44,9 @@ import { goReceiver } from '../go/goReceiver.js';
 import { goHeldValueLine } from '../go/goHeldValue.js';
 import { tsClassMethod } from '../typescript/tsClassMethod.js';
 import { tsHeldValueLine } from '../typescript/tsHeldValue.js';
+
+/** Languages whose error-handling shape detectErrorHandlingShape reads. */
+const ERROR_HANDLING_LANGUAGES: ReadonlySet<string> = new Set(['typescript', 'javascript', 'go']);
 
 /** A function/method node's name — `name` field first (works for both
  *  `function_declaration` and `method_definition`, whose name is a
@@ -107,6 +111,7 @@ function row(
     isExported: exported,
     complexity: calculateComplexity(node),
     body: body ?? null,
+    errorHandlingShape: ERROR_HANDLING_LANGUAGES.has(lang) ? detectErrorHandlingShape(body, lang) : null,
     functionCalls: [...new Set(calls.map((c) => c.callee))],
     usedImports,
     deferredReleases: lang === 'go' ? goDeferredReleases(node, importNames) : [],

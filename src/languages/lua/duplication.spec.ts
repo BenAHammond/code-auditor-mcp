@@ -145,8 +145,8 @@ describe('only the rules that declare lua read Lua facts', () => {
 
   it('hardcoded-connection never fires on Lua', async () => {
     const files = [input('undeclared/Shapes.lua')];
-    // The Lua literal does reach the shared fact — the rule's own Lua skip is
-    // what keeps hardcoded-connection off it.
+    // The Lua literal does reach the shared fact — the rule declares Lua
+    // unsupported, so the phase's per-format scoping keeps it from the rule.
     const parsed = await parseOne(files[0]);
     const literals = fileProducerFor('string-literals', 'lua')!.process(parsed!) as Array<{ value: string }>;
     expect(literals.some((l) => l.value.startsWith('"postgres:'))).toBe(true);

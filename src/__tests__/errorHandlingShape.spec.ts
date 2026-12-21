@@ -22,7 +22,7 @@
 
 import { describe, it, expect, beforeAll } from 'vitest';
 import { initParsers } from '../languages/index.js';
-import { detectErrorHandlingShape } from '../conventions/conventionMiner.js';
+import { detectErrorHandlingShape } from '../languages/readers/errorHandlingShape.js';
 
 beforeAll(async () => {
   await initParsers();

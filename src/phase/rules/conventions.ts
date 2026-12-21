@@ -39,12 +39,7 @@ import type { RuleDefinition, Finding, MinedConvention } from '../types.js';
 import type { FunctionIndexFact } from '../../facts/functionIndex.js';
 import type { ExportFormFact, ImportFormFact } from '../../facts/imports.js';
 import { RULE_REGISTRY } from '../../analyzers/ruleRegistry.js';
-import {
-  companionCalls,
-  detectCase,
-  detectErrorHandlingShape,
-  hasNonLatinChars,
-} from '../../conventions/conventionMiner.js';
+import { companionCalls, detectCase, hasNonLatinChars } from '../../conventions/conventionMiner.js';
 
 /** The shared declaration for the three function-index-servable rules. */
 const CONVENTION_NEEDS = declareNeeds({
@@ -64,11 +59,6 @@ const NAMING_NEEDS = declareNeeds({
 type NamingNeeds = typeof NAMING_NEEDS;
 
 const META = RULE_REGISTRY;
-
-/** Languages whose error-handling shape `detectErrorHandlingShape` can classify
- *  (re-homes the analyzer's `ERROR_HANDLING_HANDLED_LANGUAGES`). The producer
- *  only emits these languages, so the guard is a fidelity check, not a filter. */
-const ERROR_HANDLING_HANDLED_LANGUAGES = new Set(['typescript', 'javascript', 'go']);
 
 /** Build the `(exemplar: file:line)` suffix shared across convention messages. */
 function exemplarRef(conv: {
@@ -237,20 +227,18 @@ function detectErrorHandling(findings: Finding[], facts: readonly FunctionIndexF
   const dirShapes = buildDirShapes(conventions);
 
   for (const fact of facts) {
-    if (!ERROR_HANDLING_HANDLED_LANGUAGES.has(fact.language)) continue;
-    if (fact.body == null) continue;
+    const shape = fact.errorHandlingShape;
+    if (!shape) continue; // no error handling, or a language whose shapes are not read
 
     const directory = path.dirname(fact.file) || '.';
     const conv = dirShapes.get(directory);
     if (!conv) continue;
 
-    const shape = detectErrorHandlingShape(fact.body, fact.language);
-    if (!shape) continue; // no error handling → skip
     if (shape === conv.pattern) continue; // matches convention
 
     // Name the population explicitly: `support`/`total_cases` are the dominant
     // shape's count and the count of all functions-with-error-handling in this
-    // directory (`detectErrorHandlingShape` non-null). A bare `confidence`
+    // directory (`errorHandlingShape` non-null). A bare `confidence`
     // percentage would be computed over exactly that filtered population — an
     // opaque figure the reader can't size — so the raw counts stand in its place.
     findings.push({

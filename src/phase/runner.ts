@@ -22,7 +22,8 @@
 import { LanguageRegistry } from '../languages/LanguageRegistry.js';
 import { STYLE_MARKUP_EXTENSIONS, TYPESCRIPT_EXTENSIONS, JAVASCRIPT_EXTENSIONS, isEnvFileName } from '../utils/fileDiscovery.js';
 import type { Dialect, DynamicSqlFact, QuerySiteFact } from '../facts/sql.js';
-import { fileProducerFor, CORPUS_PRODUCERS } from './producers.js';
+import { fileProducerFor, CORPUS_PRODUCERS, PRODUCERS } from './producers.js';
+import { formatsReading, type LanguageCoverageShape } from './languageCoverage.js';
 import { asyncFloatingCalls } from './floatingPromises.js';
 import { solidRules } from './rules/solid.js';
 import { dataAccessRules, loopQueryRules, sqlInjectionRules } from './rules/dataAccess.js';
@@ -42,7 +43,7 @@ import { querySiteRules } from './rules/querySites.js';
 import { reactRules } from './rules/react.js';
 import { fileDocumentationRules } from './rules/fileDocumentation.js';
 import { schemaJsonRules } from './rules/schemaJson.js';
-import type { ParsedFile, FactShapes, FileFactKind, ResolvedQuery, LoopQueryFact, SchemaDeclaration, SchemaObject, ResolutionFact, MigrationHistory, ThresholdValues, Finding, RuleDefinition, MinedConvention, SilencedCheckFact, TypeEscapeFact, LeftoverFact, StubBodyFact, TestEnvironmentFact, ShortCircuitFact, DroppedErrorFact, ConditionalAssertionFact, FloatingCallFact, JsonDocumentFact, SchemaValidationFact } from './types.js';
+import type { ParsedFile, FactShapes, FileFactKind, FactKind, ResolvedQuery, LoopQueryFact, SchemaDeclaration, SchemaObject, ResolutionFact, MigrationHistory, ThresholdValues, Finding, RuleDefinition, MinedConvention, SilencedCheckFact, TypeEscapeFact, LeftoverFact, StubBodyFact, TestEnvironmentFact, ShortCircuitFact, DroppedErrorFact, ConditionalAssertionFact, FloatingCallFact, JsonDocumentFact, SchemaValidationFact } from './types.js';
 import type { FileSymbols } from '../facts/symbols.js';
 import type { ExportSymbolFact, ExportFormFact, ImportFormFact, ImportFact } from '../facts/imports.js';
 import type { ExportedValueFact, FileHeaderFact } from '../facts/documentation.js';
@@ -221,9 +222,22 @@ async function analyzeWithRules(
 ): Promise<Finding[]> {
   const findings: Finding[] = [];
   for (const rule of rules) {
-    findings.push(...(await rule.analyze({ facts, formats, thresholds, projectRoot } as never)));
+    findings.push(...(await rule.analyze({ facts: scopedToRule(rule, facts), formats, thresholds, projectRoot } as never)));
   }
   return findings;
+}
+
+/**
+ * The facts one rule sees, as the phase scopes them: items of a file fact
+ * whose file's format the rule does not read are dropped (phaseModel's
+ * scopeToFormats); corpus facts pass whole.
+ */
+function scopedToRule(rule: { readonly needs: { readonly languages: LanguageCoverageShape } }, facts: Record<string, unknown>): Record<string, unknown> {
+  return Object.fromEntries(Object.entries(facts).map(([kind, value]) => {
+    if (!Array.isArray(value) || !Object.prototype.hasOwnProperty.call(PRODUCERS, kind)) return [kind, value];
+    const readable = new Set<Format>(formatsReading(rule.needs.languages, kind as FactKind));
+    return [kind, value.filter((item: { file?: unknown }) => typeof item?.file !== 'string' || readable.has(formatFor(item.file)))];
+  }));
 }
 
 /** Analyze the assembled `file-symbols` fact with the SOLID rules. The union

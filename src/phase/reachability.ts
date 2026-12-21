@@ -21,51 +21,7 @@ import { resolveLuaRequire } from '../languages/lua/luaModules.js';
 import { readGoModules, resolveGoImport, type GoModule } from '../languages/go/goModules.js';
 import type { ReachabilityFact, UnprovenModule } from './types.js';
 import type { FileImportsFact } from '../facts/imports.js';
-
-// Files the framework loads directly rather than via an import from sibling
-// code. Skipped when flagging unreferenced modules — a route/page/entry file
-// that nothing imports is an entry point, not dead code.
-const ENTRY_BASENAMES = new Set([
-  'route', 'page', 'layout', 'loading', 'error', 'not-found', 'template', 'default',
-  'middleware', 'instrumentation', 'server', 'client', 'cli', 'main', 'app', 'index', 'worker',
-  'setup', 'seed', 'mcp',
-]);
-
-/**
- * True when the file is a framework-loaded entry point (route/page/CLI/config)
- * rather than a module imported by sibling code.
- *
- * @param fp - The file path to classify.
- * @returns `true` when the path matches an entry-point basename or directory.
- */
-export function isEntryPointFile(fp: string): boolean {
-  const segments = fp.replace(/\\/g, '/').split('/').filter(Boolean);
-  const base = segments[segments.length - 1] ?? '';
-  const stem = base.replace(/\.[^.]+$/, '');
-  if (ENTRY_BASENAMES.has(stem)) return true;
-  if (stem.endsWith('.config')) return true; // next.config, vite.config, tailwind.config, …
-  const joined = '/' + segments.join('/') + '/';
-  if (joined.includes('/app/api/') || joined.includes('/pages/api/')) return true;
-  if (joined.includes('/scripts/') || joined.includes('/bin/') || joined.includes('/cmd/')) return true;
-  return false;
-}
-
-/**
- * Whether a module is an entry point: something a runtime or tool loads directly,
- * so having no importer is expected rather than a sign of dead code. A framework or
- * script filename, a manifest-declared entry (package.json, a WoW `.toc`), or a Go
- * file in `package main` (an executable, which no Go file can import).
- *
- * @param info - The module's file-imports fact (its path and Go package name).
- * @param entrySet - The manifest-declared entry points, absolute.
- * @returns True when the module is an entry point.
- */
-export function isModuleEntryPoint(
-  info: Pick<FileImportsFact, 'file' | 'goPackage'>,
-  entrySet: ReadonlySet<string>,
-): boolean {
-  return isEntryPointFile(info.file) || entrySet.has(info.file) || info.goPackage === 'main';
-}
+import { isModuleEntryPoint, hasUnresolvedDynamicImports } from '../core/moduleEntryPoints.js';
 
 /** The corpus inputs the reachability computation needs (mirrors ClReachabilityOptions). */
 export interface ReachabilityOptions {
@@ -271,17 +227,6 @@ const UNPROVEN_REASON =
  *  module whose importers lie outside the scope looks importer-less here. */
 const PARTIAL_GRAPH_REASON =
   'No importer was found within the audited scope, but this was a scoped run and its import graph is partial — importers outside the scope were not read, so whether this module is unreferenced was not established. Run a full audit to decide.';
-
-/**
- * True when the corpus's import graph carries at least one computed-specifier
- * dynamic import (`import(someVar)` / `require(filepath)`). Such an import cannot
- * become a resolved edge, so its target is unknown — which makes the
- * "imported by nothing" conclusion unsound for *every* module. `unreferenced-module`
- * reads this flag to withhold a dead-code finding in that case.
- */
-export function hasUnresolvedDynamicImports(fileImports: readonly FileImportsFact[]): boolean {
-  return fileImports.some((f) => f.unresolvedDynamicImports.length > 0);
-}
 
 /**
  * The modules `unreferenced-module` reports `unproven` instead of dead: a module

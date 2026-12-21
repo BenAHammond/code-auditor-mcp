@@ -36,6 +36,7 @@
  * phase fact is a 1:1 bijection with the DB auto-increment id.
  */
 
+import { detectErrorHandlingShape } from '../languages/readers/errorHandlingShape.js';
 import { describe, it, expect, beforeAll, beforeEach, afterAll } from 'vitest';
 import { initializeLanguages, initParsers } from '../languages/index.js';
 import { UniversalConventionsAnalyzer } from '../analyzers/universal/UniversalConventionsAnalyzer.js';
@@ -273,6 +274,7 @@ async function parity(result: SeedResult): Promise<void> {
     isExported: r.is_exported === 1,
     complexity: 0,
     body: r.body,
+    errorHandlingShape: ['typescript', 'javascript', 'go'].includes(r.language) ? detectErrorHandlingShape(r.body, r.language) : null,
     functionCalls: [],
     usedImports: [],
     deferredReleases: [],
@@ -381,6 +383,7 @@ describe('conventions/error-handling — names the population (Directive K item 
       isExported: false,
       complexity: 0,
       body,
+      errorHandlingShape: detectErrorHandlingShape(body, 'typescript'),
       functionCalls: [],
       usedImports: [],
       language: 'typescript',

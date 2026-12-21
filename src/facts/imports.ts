@@ -85,9 +85,9 @@ export type FileImportsFact = {
   hasExports: boolean;
   /** Dynamic `import()`/`require()` with a computed (non-static) specifier. */
   unresolvedDynamicImports: ReadonlyArray<{ line: number; expression: string }>;
-  /** Go only: the file's package clause name. `main` marks an executable, which
-   *  nothing can import, so it is an entry point rather than a dead module. */
-  goPackage?: string;
+  /** The language's runtime starts this file directly, so nothing imports it
+   *  and it is an entry point rather than a dead module (Go: `package main`). */
+  programEntry?: boolean;
   /** TS/JS only: the static imports and re-exports that survive compilation, the
    *  edges a runtime import cycle runs over. `import type` / all-`type` specifier
    *  lists are left out (erased), as are dynamic `import()` (lazy). `names` are the

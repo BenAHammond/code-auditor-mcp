@@ -4,7 +4,8 @@
  */
 import { describe, it, expect } from 'vitest';
 import { parseGoModulePath, readGoModules, resolveGoImport } from './goModules.js';
-import { computeReachability, isModuleEntryPoint } from '../../phase/reachability.js';
+import { computeReachability } from '../../phase/reachability.js';
+import { isModuleEntryPoint } from '../../core/moduleEntryPoints.js';
 import type { FileImportsFact } from '../../facts/imports.js';
 
 const STORE_A = '/r/pkg/store/a.go';
@@ -79,9 +80,9 @@ describe('resolveGoImport', () => {
 });
 
 describe('reachability over a Go module', () => {
-  const main: FileImportsFact = { file: MAIN, imports: ['fmt', 'example.com/app/pkg/store'], hasExports: true, unresolvedDynamicImports: [], goPackage: 'main' };
-  const a: FileImportsFact = { file: STORE_A, imports: [], hasExports: true, unresolvedDynamicImports: [], goPackage: 'store' };
-  const b: FileImportsFact = { file: STORE_B, imports: [], hasExports: true, unresolvedDynamicImports: [], goPackage: 'store' };
+  const main: FileImportsFact = { file: MAIN, imports: ['fmt', 'example.com/app/pkg/store'], hasExports: true, unresolvedDynamicImports: [], programEntry: true };
+  const a: FileImportsFact = { file: STORE_A, imports: [], hasExports: true, unresolvedDynamicImports: [] };
+  const b: FileImportsFact = { file: STORE_B, imports: [], hasExports: true, unresolvedDynamicImports: [] };
 
   it('records the importer on every file of the imported package', () => {
     const reach = computeReachability([main, a, b], {

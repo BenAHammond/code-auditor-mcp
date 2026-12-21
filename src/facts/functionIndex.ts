@@ -43,6 +43,10 @@ export type FunctionIndexFact = {
   isExported: boolean;
   complexity: number;
   body: string | null;
+  /** What the body's error handling does with the error (`try-catch`,
+   *  `if-err-return`, …), or null when it has none or the language's shapes
+   *  are not read (errorHandlingShape.ts). */
+  errorHandlingShape: string | null;
   functionCalls: string[];
   /** The imported local names this function's body uses, in first-use order —
    *  the phase-parse equivalent of `functions.used_imports` (Item 4 2b). Computed

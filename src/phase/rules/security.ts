@@ -23,7 +23,6 @@ import { declareNeeds } from '../languageCoverage.js';
 import type { RuleDefinition, Finding } from '../types.js';
 import type { StringLiteralFact } from '../../facts/literals.js';
 import { RULE_REGISTRY } from '../../analyzers/ruleRegistry.js';
-import { isLuaPath } from '../../utils/fileDiscovery.js';
 
 const META = RULE_REGISTRY['hardcoded-connection'];
 
@@ -88,9 +87,6 @@ function isConnectionString(value: string): boolean {
 function detectHardcodedConnection(facts: readonly StringLiteralFact[]): Finding[] {
   const byFile = new Map<string, StringLiteralFact[]>();
   for (const lit of facts) {
-    // The `string-literals` fact also carries Lua literals (for the Lua arm of
-    // `duplicate-string-literal`); this rule does not declare `lua`.
-    if (isLuaPath(lit.file)) continue;
     if (!isConnectionString(lit.value)) continue;
     const arr = byFile.get(lit.file) ?? [];
     arr.push(lit);

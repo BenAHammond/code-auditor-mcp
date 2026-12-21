@@ -21,7 +21,7 @@ import { declareNeeds } from '../languageCoverage.js';
 import type { RuleDefinition, Finding, ReachabilityFact } from '../types.js';
 import type { FileImportsFact } from '../../facts/imports.js';
 import { RULE_REGISTRY } from '../../analyzers/ruleRegistry.js';
-import { isModuleEntryPoint, hasUnresolvedDynamicImports } from '../reachability.js';
+import { isModuleEntryPoint, hasUnresolvedDynamicImports } from '../../core/moduleEntryPoints.js';
 
 const UNREFERENCED_MODULE_NEEDS = declareNeeds({
   typescript: { reads: ['file-imports', 'reachability'] },

@@ -48,7 +48,8 @@ import type { ImportFact } from '../../facts/imports.js';
 import type { StringLiteralFact } from '../../facts/literals.js';
 import type { CodeBlockFact, CodeBlockBlock, CodeBlockFragment } from '../../facts/codeBlocks.js';
 import { RULE_REGISTRY } from '../../analyzers/ruleRegistry.js';
-import { isLuaPath, compileGlobList } from '../../utils/fileDiscovery.js';
+import { compileGlobList } from '../../utils/fileDiscovery.js';
+import { groupsDuplicatesAcrossFiles } from '../languagePolicy.js';
 import * as crypto from 'crypto';
 
 const META = RULE_REGISTRY['duplicate-import'];
@@ -213,7 +214,7 @@ function isNameText(inner: string): boolean {
 function detectDuplicateStringLiteral(facts: readonly StringLiteralFact[]): Finding[] {
   const byFile = new Map<string, Map<string, { line: number; column: number }[]>>();
   for (const lit of facts) {
-    if (isLuaPath(lit.file)) continue; // Lua is the cross-file arm's
+    if (groupsDuplicatesAcrossFiles(lit.file)) continue; // grouped across files by its language's policy
     if (lit.value.length <= 10) continue; // non-trivial strings only
     if (isNameLiteral(lit.value)) continue; // a name (vocabulary/path), not a value
     if (lit.isFormatTemplate) continue; // a printf template its call fills, not a value
@@ -492,13 +493,13 @@ function isFluentChain(names: string[]): boolean {
 function perFileGroups(
   facts: readonly CodeBlockFact[],
   excluded: ExcludeMatcher,
-  includeLua = false,
+  includeCrossFile = false,
 ): Map<string, { blocks: CodeBlockBlock[]; fragments: CodeBlockFragment[] }> {
   const byFile = new Map<string, { blocks: CodeBlockBlock[]; fragments: CodeBlockFragment[] }>();
   for (const fact of facts) {
     // Lua blocks are read by the cross-file Lua arm of `dry/duplicate`, and
     // per file only by a rule that asks (the near-clone rules).
-    if (!includeLua && isLuaPath(fact.file)) continue;
+    if (!includeCrossFile && groupsDuplicatesAcrossFiles(fact.file)) continue;
     if (excluded(fact.file)) continue;
     const group = byFile.get(fact.file) ?? { blocks: [], fragments: [] };
     if (fact.kind === 'block') group.blocks.push(fact);
@@ -680,12 +681,12 @@ function comparableBlocks(
   facts: readonly CodeBlockFact[],
   excluded: ExcludeMatcher,
   cfg: DryBlockConfig,
-  includeLua: boolean,
+  includeCrossFile: boolean,
   lines: (block: CodeBlockBlock) => number = (b) => b.lineCount,
 ): CodeBlockBlock[] {
   const minLine = cfg.minLineThreshold || 5;
   const out: CodeBlockBlock[] = [];
-  for (const { blocks } of perFileGroups(facts, excluded, includeLua).values()) {
+  for (const { blocks } of perFileGroups(facts, excluded, includeCrossFile).values()) {
     out.push(...deduplicateBlocks(blocks.filter((b) => b.lineCount >= minLine && lines(b) >= minLine)));
   }
   return out.sort(byFileAndLine);
@@ -893,12 +894,12 @@ function detectExpressionSimilarities(fragments: CodeBlockFragment[], cfg: DryBl
  * common expressions every file repeats (`return nil`, `if not frame then
  * return end`, `self.db = db`).
  */
-const LUA_MIN_BLOCK_TOKENS = 10;
+const CROSS_FILE_MIN_BLOCK_TOKENS = 10;
 
 /** True when a Lua file is outside the Lua arms: a path the dry
  *  `excludePatterns` exclude. (Busted `*_spec.lua` files are excluded by the
  *  default `excludePaths`, not here.) */
-function isLuaFileSkipped(file: string, excluded: ExcludeMatcher): boolean {
+function isCrossFileSkipped(file: string, excluded: ExcludeMatcher): boolean {
   return excluded(file);
 }
 
@@ -914,17 +915,18 @@ function byLocation(a: { file: string; line: number; column: number }, b: { file
 }
 
 /**
- * The Lua arm of `duplicate-string-literal`: group every non-test Lua literal by
+ * The cross-file arm of `duplicate-string-literal` (languages whose policy groups
+ * duplicates across files; Lua today): group every non-test such literal by
  * its content (delimiters stripped, so `"x"` and `'x'` are one literal) ACROSS
  * files, and report a literal that appears in two or more files, or more than
  * twice in one file (the TS per-file bar). The same value filters as TS apply:
  * longer than 10 characters, and not a name (`isNameText`). One finding per
  * literal, anchored at its first occurrence, naming every occurrence.
  */
-function detectLuaDuplicateStringLiteral(facts: readonly StringLiteralFact[], excluded: ExcludeMatcher): Finding[] {
+function detectPolicyCrossFileStringLiteral(facts: readonly StringLiteralFact[], excluded: ExcludeMatcher): Finding[] {
   const groups = new Map<string, StringLiteralFact[]>();
   for (const lit of facts) {
-    if (!isLuaPath(lit.file) || isLuaFileSkipped(lit.file, excluded)) continue;
+    if (!groupsDuplicatesAcrossFiles(lit.file) || isCrossFileSkipped(lit.file, excluded)) continue;
     if (lit.value.length <= 10) continue;
     const content = lit.content ?? lit.value;
     if (isNameText(content)) continue;
@@ -971,24 +973,25 @@ function blockContains(outer: CodeBlockBlock, inner: CodeBlockBlock): boolean {
 }
 
 /** A Lua block's label for a message: its qualified name, else its node type. */
-function luaBlockLabel(b: CodeBlockBlock): string {
+function crossFileBlockLabel(b: CodeBlockBlock): string {
   return b.name ?? b.nodeType.replace(/_/g, ' ');
 }
 
 /**
- * The Lua arm of `dry/duplicate`: group every non-test Lua block of at least
- * {@link LUA_MIN_BLOCK_TOKENS} body tokens by its hash (a function's parameters +
+ * The cross-file arm of `dry/duplicate` (languages whose policy groups duplicates
+ * across files; Lua today): group every non-test such block of at least
+ * {@link CROSS_FILE_MIN_BLOCK_TOKENS} body tokens by its hash (a function's parameters +
  * body tokens, so the copy under another name or with other comments matches)
  * ACROSS files. Like the TS arm, each later copy is reported against the first
  * occurrence, and the finding names both locations. A copy nested inside an
  * already-reported copy (the `if` inside a duplicated loop) is not reported
  * again — the larger copy is the one to extract.
  */
-function detectLuaExactDuplicates(facts: readonly CodeBlockFact[], excluded: ExcludeMatcher): Finding[] {
+function detectPolicyCrossFileDuplicates(facts: readonly CodeBlockFact[], excluded: ExcludeMatcher): Finding[] {
   const groups = new Map<string, CodeBlockBlock[]>();
   for (const fact of facts) {
-    if (fact.kind !== 'block' || !isLuaPath(fact.file) || isLuaFileSkipped(fact.file, excluded)) continue;
-    if ((fact.tokenCount ?? 0) < LUA_MIN_BLOCK_TOKENS) continue;
+    if (fact.kind !== 'block' || !groupsDuplicatesAcrossFiles(fact.file) || isCrossFileSkipped(fact.file, excluded)) continue;
+    if ((fact.tokenCount ?? 0) < CROSS_FILE_MIN_BLOCK_TOKENS) continue;
     const group = groups.get(fact.hash) ?? [];
     group.push(fact);
     groups.set(fact.hash, group);
@@ -1011,15 +1014,15 @@ function detectLuaExactDuplicates(facts: readonly CodeBlockFact[], excluded: Exc
       findings.push({
         ruleId: 'dry/duplicate',
         severity: 'high',
-        message: `Duplicate code block detected (${luaBlockLabel(block)}, ${block.tokenCount} tokens) at ${at({ file: block.file, line: block.start.line })}. ` +
-          `First occurrence at ${at({ file: original.file, line: original.start.line })} (${luaBlockLabel(original)})`,
+        message: `Duplicate code block detected (${crossFileBlockLabel(block)}, ${block.tokenCount} tokens) at ${at({ file: block.file, line: block.start.line })}. ` +
+          `First occurrence at ${at({ file: original.file, line: original.start.line })} (${crossFileBlockLabel(original)})`,
         file: block.file,
         line: block.start.line,
         column: block.start.column,
         symbol: block.hash,
         resolution: {
           action: 'extract-duplicate',
-          summary: `Keep one ${luaBlockLabel(original)} (${at({ file: original.file, line: original.start.line })}) and call it from ${at({ file: block.file, line: block.start.line })} instead of the copy.`,
+          summary: `Keep one ${crossFileBlockLabel(original)} (${at({ file: original.file, line: original.start.line })}) and call it from ${at({ file: block.file, line: block.start.line })} instead of the copy.`,
           files: [block.file, original.file],
           lines: [block.start.line, original.start.line],
         },
@@ -1259,7 +1262,7 @@ const duplicateStringLiteral: RuleDefinition<StringLiteralNeeds> = {
   analyze(ctx): Finding[] {
     const literals = ctx.facts['string-literals'];
     const excluded = excludeMatcher(resolveBlockConfig(ctx.thresholds), ctx.projectRoot);
-    return [...detectDuplicateStringLiteral(literals), ...detectLuaDuplicateStringLiteral(literals, excluded)];
+    return [...detectDuplicateStringLiteral(literals), ...detectPolicyCrossFileStringLiteral(literals, excluded)];
   },
 };
 
@@ -1281,7 +1284,7 @@ const dryDuplicate: RuleDefinition<DuplicateBlockNeeds> = {
     }
     const across = comparableBlocks(ctx.facts['code-block'], excluded, cfg, false);
     findings.push(...detectCrossFileExactDuplicates(across, reportedAt(findings)));
-    findings.push(...detectLuaExactDuplicates(ctx.facts['code-block'], excludeMatcher(cfg, ctx.projectRoot)));
+    findings.push(...detectPolicyCrossFileDuplicates(ctx.facts['code-block'], excludeMatcher(cfg, ctx.projectRoot)));
     return findings;
   },
 };
