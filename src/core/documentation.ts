@@ -29,6 +29,22 @@ export interface DocIssue {
   readonly line: number;
   readonly column: number | undefined;
   readonly symbol: string;
+  /** Set when no doc comment exists: the declared name a new comment would
+   *  open with, and whether a plain line comment already sits above it. The
+   *  rule appends the language's instruction from these. */
+  readonly missing?: { readonly name: string; readonly lineCommentAbove: boolean; readonly block?: string };
+}
+
+/**
+ * The `missing` part of an issue for a symbol with no doc comment.
+ *
+ * @param name - The declared name.
+ * @param lineCommentAbove - Whether a plain line comment sits directly above it.
+ * @param block - The keyword of the grouped declaration it sits in (`const`), when it does.
+ * @returns The part to attach.
+ */
+function missing(name: string, lineCommentAbove: boolean | undefined, block?: string): DocIssue['missing'] {
+  return { name, lineCommentAbove: lineCommentAbove === true, ...(block ? { block } : {}) };
 }
 
 /**
@@ -250,7 +266,7 @@ export function undocumentedFunctions(
     if (isSubstantiveDoc(f.jsDoc || '')) continue;
     out.push({
       message: `${f.isExported ? 'exported ' : ''}function '${f.name}' lacks a documentation comment`,
-      file: f.file, line: f.line, column: f.column, symbol: f.name,
+      file: f.file, line: f.line, column: f.column, symbol: f.name, missing: missing(f.name, f.lineCommentAbove),
     });
   }
   for (const d of misformedDocs(declarations, 'function', cfg)) out.push(misformedIssue(d));
@@ -283,7 +299,7 @@ export function undocumentedTypes(
     if (isSubstantiveDoc(cls.jsDoc || '')) continue;
     out.push({
       message: `Class '${cls.name}' lacks a documentation comment`,
-      file: cls.file, line: cls.line, column: cls.column, symbol: cls.name,
+      file: cls.file, line: cls.line, column: cls.column, symbol: cls.name, missing: missing(cls.name, cls.lineCommentAbove),
     });
   }
   for (const d of declarations) {
@@ -293,7 +309,7 @@ export function undocumentedTypes(
     if (d.doc !== null && isSubstantiveDoc(d.doc)) continue;
     out.push({
       message: `${capitalize(d.noun)} '${d.name}' lacks a documentation comment`,
-      file: d.file, line: d.line, column: d.column, symbol: d.name,
+      file: d.file, line: d.line, column: d.column, symbol: d.name, missing: missing(d.name, false),
     });
   }
   for (const d of misformedDocs(declarations, 'type', cfg)) out.push(misformedIssue(d));
@@ -330,7 +346,7 @@ export function undocumentedValues(
     if (v.frameworkDefined) continue;
     out.push({
       message: `exported value '${v.name}' lacks a documentation comment`,
-      file: v.file, line: v.line, column: v.column, symbol: v.name,
+      file: v.file, line: v.line, column: v.column, symbol: v.name, missing: missing(v.name, v.lineCommentAbove),
     });
   }
   const blockKey = (d: DeclarationDocFact): string => `${d.file}\0${d.declLine}`;
@@ -351,7 +367,7 @@ export function undocumentedValues(
     }
     out.push({
       message: `exported ${d.noun} '${d.name}' lacks a documentation comment${block ? ' (or a comment on its block)' : ''}`,
-      file: d.file, line: d.line, column: d.column, symbol: d.name,
+      file: d.file, line: d.line, column: d.column, symbol: d.name, missing: missing(d.name, false, block ? d.noun : undefined),
     });
   }
   for (const d of misformedDocs(declarations, 'value', cfg).filter((x) => !x.groupDoc)) out.push(misformedIssue(d));
@@ -388,7 +404,7 @@ export function undocumentedMethods(
       if (isSubstantiveDoc(m.jsDoc || '')) continue;
       out.push({
         message: `public method '${cls.name}.${m.name}' lacks a documentation comment`,
-        file: cls.file, line: m.line, column: m.column, symbol: `${cls.name}.${m.name}`,
+        file: cls.file, line: m.line, column: m.column, symbol: `${cls.name}.${m.name}`, missing: missing(m.name, false),
       });
     }
   }
@@ -402,7 +418,7 @@ export function undocumentedMethods(
     if (isSubstantiveDoc(f.jsDoc || '')) continue;
     out.push({
       message: `public method '${f.owner.name}.${f.name}' lacks a documentation comment`,
-      file: f.file, line: f.line, column: f.column, symbol: `${f.owner.name}.${f.name}`,
+      file: f.file, line: f.line, column: f.column, symbol: `${f.owner.name}.${f.name}`, missing: missing(f.name, f.lineCommentAbove),
     });
   }
   for (const d of misformedDocs(declarations, 'method', cfg)) out.push(misformedIssue(d, d.receiver));

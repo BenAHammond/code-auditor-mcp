@@ -48,7 +48,7 @@ import { schemaJsonRules } from './rules/schemaJson.js';
 import type { ParsedFile, FactShapes, FileFactKind, FactKind, ResolvedQuery, LoopQueryFact, SchemaDeclaration, SchemaObject, ResolutionFact, MigrationHistory, ThresholdValues, Finding, RuleDefinition, MinedConvention, SilencedCheckFact, TypeEscapeFact, LeftoverFact, StubBodyFact, TestEnvironmentFact, ShortCircuitFact, DroppedErrorFact, ConditionalAssertionFact, FloatingCallFact, JsonDocumentFact, SchemaValidationFact } from './types.js';
 import type { FileSymbols } from '../facts/symbols.js';
 import type { ExportSymbolFact, ExportFormFact, ImportFormFact, ImportFact } from '../facts/imports.js';
-import type { ExportedValueFact, FileHeaderFact } from '../facts/documentation.js';
+import type { DeclarationDocFact, ExportedValueFact, FileHeaderFact } from '../facts/documentation.js';
 import type { GoPackageBindingFact } from '../facts/packageBindings.js';
 import type { SchemaUsageFact } from '../facts/schema.js';
 import type { Entity } from '../facts/entities.js';
@@ -284,24 +284,31 @@ export async function runFileSymbolsSlice(files: readonly InputFile[], threshold
 // ── documentation slice (same fact, different rules) ─────────────────────────
 
 /**
- * Analyze the assembled `file-symbols` and `exported-values` facts with the
- * documentation rules.
+ * Analyze the assembled `file-symbols`, `exported-values` and
+ * `declaration-docs` facts with the documentation rules.
  *
  * @param symbols - The assembled `file-symbols` fact to analyze.
  * @param thresholds - The documentation rule thresholds (defaults to `{}`).
  * @param exportedValues - The assembled `exported-values` fact (defaults to none).
+ * @param declarationDocs - The assembled `declaration-docs` fact (defaults to none).
  * @returns The documentation rules' findings over the fact.
  */
 export async function analyzeDocumentation(
   symbols: FileSymbols[],
   thresholds: ThresholdValues = {},
   exportedValues: ExportedValueFact[] = [],
+  declarationDocs: DeclarationDocFact[] = [],
 ): Promise<Finding[]> {
-  return analyzeWithRules(documentationRules, { 'file-symbols': symbols, 'exported-values': exportedValues }, ['typescript', 'tsx', 'javascript'], thresholds);
+  return analyzeWithRules(
+    documentationRules,
+    { 'file-symbols': symbols, 'exported-values': exportedValues, 'declaration-docs': declarationDocs },
+    ['typescript', 'tsx', 'javascript', 'go'],
+    thresholds,
+  );
 }
 
 /**
- * The documentation slice: parse → file-symbols + exported-values →
+ * The documentation slice: parse → file-symbols + exported-values + declaration-docs →
  * documentation rules → findings.
  *
  * @param files - The files to parse and analyze.
@@ -309,11 +316,12 @@ export async function analyzeDocumentation(
  * @returns The documentation rules' findings over the files.
  */
 export async function runDocumentationSlice(files: readonly InputFile[], thresholds?: ThresholdValues): Promise<Finding[]> {
-  const [symbols, exportedValues] = await Promise.all([
+  const [symbols, exportedValues, declarationDocs] = await Promise.all([
     buildFileSymbols(files),
     buildFileFact(files, 'exported-values'),
+    buildFileFact(files, 'declaration-docs'),
   ]);
-  return analyzeDocumentation(symbols, thresholds, exportedValues);
+  return analyzeDocumentation(symbols, thresholds, exportedValues, declarationDocs);
 }
 
 // ── data-access-calls slice (the "repeat" for a second fact kind) ──────────

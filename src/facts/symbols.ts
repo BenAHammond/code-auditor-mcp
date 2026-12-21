@@ -74,6 +74,10 @@ export type FileFunctionSymbol = {
   concernGroups: string[];
   /** JSDoc comment text, or null when absent (documentation rules read it). */
   jsDoc: string | null;
+  /** A plain `//` comment sits on the line directly above the declaration
+   *  (set only when there is one and no doc comment): the code is explained,
+   *  just not in the form editors and doc tools show. */
+  lineCommentAbove?: boolean;
   /** Return-type annotation (return-documentation reads this). */
   returnType?: string;
   /** True when an anonymous/inline callable (arrow or function expression used
@@ -105,6 +109,10 @@ export type FileClassSymbol = {
   methodScope?: string;
   /** JSDoc comment text, or null when absent (class-documentation reads it). */
   jsDoc: string | null;
+  /** A plain `//` comment sits on the line directly above the declaration
+   *  (set only when there is one and no doc comment): the code is explained,
+   *  just not in the form editors and doc tools show. */
+  lineCommentAbove?: boolean;
 };
 
 /** An interface, with the member-count / method-member signals pre-computed. */

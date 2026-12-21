@@ -18,12 +18,6 @@ import { readExportedValues } from '../languages/readers/exportedValues.js';
  *   such reading.
  */
 export function extractExportedValueFacts(file: AstFile): ExportedValueFact[] {
-  return readExportedValues(file).map((v) => ({
-    file: v.file,
-    name: v.name,
-    line: v.line,
-    column: v.column,
-    jsDoc: v.jsDoc,
-    frameworkDefined: isFrameworkDefinedExport(file.file, v.name),
-  }));
+  // Spread the reading whole: a field a reader adds reaches the fact.
+  return readExportedValues(file).map((v) => ({ ...v, frameworkDefined: isFrameworkDefinedExport(file.file, v.name) }));
 }

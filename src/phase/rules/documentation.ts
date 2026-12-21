@@ -30,6 +30,7 @@
  * unconditionally, so the two booleans are gone from this config surface.
  */
 
+import { idiomFor } from '../idioms.js';
 import { declareNeeds } from '../languageCoverage.js';
 import type { RuleDefinition, Finding, ThresholdValues } from '../types.js';
 import { RULE_REGISTRY } from '../../analyzers/ruleRegistry.js';
@@ -127,9 +128,22 @@ const DOC_RULES = {
   'value-documentation': { ruleId: 'value-documentation', severity: 'high' },
 } as const;
 
-/** The issues as findings of one rule, at its severity. */
+/**
+ * The issues as findings of one rule, at its severity. A symbol with no doc
+ * comment gets its language's instruction appended: what to write and in
+ * which form (src/languages/idioms.ts), so the reader knows how to fix it.
+ *
+ * @param rule - The rule and its severity.
+ * @param issues - The rule's issues.
+ * @returns One finding per issue.
+ */
 function findings(rule: (typeof DOC_RULES)[keyof typeof DOC_RULES], issues: readonly DocIssue[]): Finding[] {
-  return issues.map((i) => ({ ruleId: rule.ruleId, severity: rule.severity, ...i }));
+  return issues.map(({ missing, ...i }) => ({
+    ruleId: rule.ruleId,
+    severity: rule.severity,
+    ...i,
+    message: missing ? `${i.message}. ${idiomFor(i.file, 'missingDoc')(missing.name, missing.lineCommentAbove, missing.block)}` : i.message,
+  }));
 }
 
 /** A rule's registry metadata, spread into its definition. */

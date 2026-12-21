@@ -15,6 +15,7 @@
  * class that is about to be removed, so they are re-declared here instead.
  */
 
+import { lineCommentAbove } from '../lineCommentAbove.js';
 import type { ReaderFile } from '../readerFile.js';
 import type { FileSymbols, FileFunctionSymbol, FileClassSymbol } from '../../facts/symbols.js';
 import type { ASTNode, ClassInfo, FunctionInfo, LanguageAdapter, ParameterInfo } from '../types.js';
@@ -155,6 +156,7 @@ function extractClass(file: ReaderFile, cls: ClassInfo, packageOf: PackageResolv
     methods,
     ...methodScopeOf(adapter, file.file),
     jsDoc: cls.jsDoc ?? null,
+    ...(cls.jsDoc ? {} : lineCommentAbove(source, cls.location.start.line)),
   };
 }
 
@@ -195,6 +197,7 @@ function extractFunction(
     complexity,
     concernGroups,
     jsDoc: func.jsDoc ?? null,
+    ...(func.jsDoc ? {} : lineCommentAbove(source, func.location.start.line)),
     returnType: func.returnType,
     isAnonymousOrCallback: funcNode ? isAnonymousOrCallback(funcNode, file.adapter) : false,
   };

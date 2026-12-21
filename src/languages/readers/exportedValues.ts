@@ -7,6 +7,7 @@
 
 import type { ReaderFile } from '../readerFile.js';
 import type { ExportedValueFact } from '../../facts/documentation.js';
+import { lineCommentAbove } from '../lineCommentAbove.js';
 
 /** An exported value as read from the file, before the framework lookup. */
 export type ExportedValueReading = Omit<ExportedValueFact, 'frameworkDefined'>;
@@ -26,5 +27,6 @@ export function readExportedValues(file: ReaderFile): ExportedValueReading[] {
     line: v.location.start.line,
     column: v.location.start.column,
     jsDoc: v.doc,
+    ...(v.doc ? {} : lineCommentAbove(file.source, v.location.start.line)),
   }));
 }

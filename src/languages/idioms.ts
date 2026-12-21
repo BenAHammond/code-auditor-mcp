@@ -36,6 +36,10 @@ export interface LanguageIdioms {
   abort?: string;
   /** Why an import of a package the manifest does not declare breaks the build. */
   undeclaredPackage?: (name: string, manifest: string | null) => string;
+  /** What to write for declaration `name`, which has no doc comment; whether a
+   *  plain line comment already sits above it; the keyword of the grouped
+   *  declaration it sits in, when it does. */
+  missingDoc?: (name: string, lineCommentAbove: boolean, block?: string) => string;
 }
 
 const TYPESCRIPT: LanguageIdioms = {
@@ -53,6 +57,9 @@ const TYPESCRIPT: LanguageIdioms = {
   processExit: (construct) =>
     `Process exit in library code: \`${construct}\` ends the run from a module that is not a CLI entry, so callers and the test runner see an exit instead of the failure (n/no-process-exit).`,
   deprecationAuthority: 'no-deprecated',
+  missingDoc: (_name, lineCommentAbove) => lineCommentAbove
+    ? 'A `//` comment sits directly above it, but editors, hovers and doc tools only show `/** … */`: turn that comment into a JSDoc block.'
+    : 'Add a `/** … */` JSDoc block directly above it: a sentence saying what it is for and what a caller must know to use it.',
   undeclaredPackage: (name, manifest) => `Undeclared package: \`${name}\` is imported but neither ${manifest ?? 'package.json'} nor any package.json above it declares it, so it is missing from the manifest or does not exist.`,
 };
 
@@ -69,6 +76,9 @@ const GO: LanguageIdioms = {
   processExit: (construct) =>
     `Process exit outside main: \`${construct}\` ends the program from a function other than main or init, so callers and tests never see the error (deep-exit).`,
   deprecationAuthority: 'SA1019',
+  missingDoc: (name, _lineCommentAbove, block) => block
+    ? `Add a comment above the \`${block} (\` block saying what the group is, or one directly above it that opens with its name, \`// ${name} …\` (go doc shows either).`
+    : `Add a comment directly above it that opens with its name, \`// ${name} …\`: a sentence saying what it is or does (go doc shows it).`,
   abort: 'panic()',
   undeclaredPackage: (name) => `Undeclared package: \`${name}\` is not in the standard library, this module, or any \`require\` in its go.mod, so the build cannot fetch it.`,
 };

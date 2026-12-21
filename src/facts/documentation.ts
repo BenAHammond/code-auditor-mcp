@@ -17,6 +17,10 @@ export type ExportedValueFact = {
   column: number;
   /** The declaration's JSDoc text, or null when it has none. */
   jsDoc: string | null;
+  /** A plain `//` comment sits on the line directly above the declaration
+   *  (set only when there is one and no doc comment): the code is explained,
+   *  just not in the form editors and doc tools show. */
+  lineCommentAbove?: boolean;
   /** A framework the file's package depends on loads this export by name and
    *  defines its meaning (Next's `onRequestError`, a page's `dynamic`). */
   frameworkDefined: boolean;
