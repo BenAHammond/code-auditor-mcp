@@ -102,6 +102,8 @@ export type SecurityCandidate =
       kind: 'html-sink-call';
       /** The callee's local name. */
       callee: string;
+      /** The calling file's language, as the function index names it (call resolution is per language). */
+      language: string;
       /** Per argument, whether it is safe (escaped, a literal, or a name its
        *  scope assigns from an escape call). */
       argSafe: boolean[];

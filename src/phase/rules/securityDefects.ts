@@ -244,7 +244,7 @@ function crossFileHtmlCandidates(
   const resolve = buildTsCallResolver(functions, imports, exports, projectRoot);
   const out = new Map<string, SecurityCandidate>();
   for (const call of calls) {
-    const caller = { file: call.file, language: /\.[mc]?jsx?$/.test(call.file) ? 'javascript' : 'typescript' } as FunctionIndexFact;
+    const caller = { file: call.file, language: call.language } as FunctionIndexFact;
     for (const target of resolve(call.callee, caller)) {
       if (target.file === call.file) continue;
       for (const t of templates.get(`${target.file}\0${target.name}`) ?? []) {

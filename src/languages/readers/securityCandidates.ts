@@ -26,6 +26,7 @@ import type { AST, ASTNode } from '../types.js';
 import { getRawNode } from '../tree-sitter/rawNode.js';
 import { isGoValueFree, goValueFreePackageNames, type GoSyntaxNode } from '../go/goSqlSafety.js';
 import { listedArguments } from '../callArguments.js';
+import { getLanguageFromPath } from '../../utils/fileDiscovery.js';
 import { argumentSafety, indexParameters, isEscapeCall, isNonMarkupMember, isUnescapedParameter, markupParameterIndex, type ParameterIndex } from './htmlParameters.js';
 
 /** Child-process entry points whose first argument is the command string. */
@@ -619,6 +620,7 @@ export function extractSecurityCandidates(file: ReaderFile): SecurityCandidate[]
     out.push({
       kind: 'html-sink-call',
       callee: getNodeText(callee, sourceCode),
+      language: getLanguageFromPath(filePath),
       argSafe: argumentSafety(call, params, sourceCode, ESCAPE_FNS),
       file: filePath,
       line: call.location.start.line,

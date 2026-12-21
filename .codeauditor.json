@@ -156,8 +156,88 @@
       "kind": "ast-pattern",
       "severity": "critical",
       "pattern": "new Function($$$)",
-      "message": "new Function() is eval-by-another-name — forbidden in this codebase",
+      "message": "new Function() is eval-by-another-name \u2014 forbidden in this codebase",
       "path": "src/**"
+    },
+    {
+      "id": "rules-name-no-language:language-eq",
+      "kind": "ast-pattern",
+      "severity": "critical",
+      "message": "src/phase/rules/ judges language-neutral facts and names no language. Put the per-language difference in a reader (src/languages), a fact field, the idioms/policies tables, or a LanguageSupport concern (src/phase/languageSupport.ts).",
+      "pattern": "$A.language === $B",
+      "path": "src/phase/rules/**/!(*.spec|*.test).ts"
+    },
+    {
+      "id": "rules-name-no-language:language-ne",
+      "kind": "ast-pattern",
+      "severity": "critical",
+      "message": "src/phase/rules/ judges language-neutral facts and names no language. Put the per-language difference in a reader (src/languages), a fact field, the idioms/policies tables, or a LanguageSupport concern (src/phase/languageSupport.ts).",
+      "pattern": "$A.language !== $B",
+      "path": "src/phase/rules/**/!(*.spec|*.test).ts"
+    },
+    {
+      "id": "rules-name-no-language:format-eq",
+      "kind": "ast-pattern",
+      "severity": "critical",
+      "message": "src/phase/rules/ judges language-neutral facts and names no language. Put the per-language difference in a reader (src/languages), a fact field, the idioms/policies tables, or a LanguageSupport concern (src/phase/languageSupport.ts).",
+      "pattern": "$A.format === $B",
+      "path": "src/phase/rules/**/!(*.spec|*.test).ts"
+    },
+    {
+      "id": "rules-name-no-language:format-ne",
+      "kind": "ast-pattern",
+      "severity": "critical",
+      "message": "src/phase/rules/ judges language-neutral facts and names no language. Put the per-language difference in a reader (src/languages), a fact field, the idioms/policies tables, or a LanguageSupport concern (src/phase/languageSupport.ts).",
+      "pattern": "$A.format !== $B",
+      "path": "src/phase/rules/**/!(*.spec|*.test).ts"
+    },
+    {
+      "id": "rules-name-no-language:.go",
+      "kind": "ast-pattern",
+      "severity": "critical",
+      "message": "src/phase/rules/ judges language-neutral facts and names no language. Put the per-language difference in a reader (src/languages), a fact field, the idioms/policies tables, or a LanguageSupport concern (src/phase/languageSupport.ts).",
+      "pattern": "$A.endsWith('.go')",
+      "path": "src/phase/rules/**/!(*.spec|*.test).ts"
+    },
+    {
+      "id": "rules-name-no-language:.lua",
+      "kind": "ast-pattern",
+      "severity": "critical",
+      "message": "src/phase/rules/ judges language-neutral facts and names no language. Put the per-language difference in a reader (src/languages), a fact field, the idioms/policies tables, or a LanguageSupport concern (src/phase/languageSupport.ts).",
+      "pattern": "$A.endsWith('.lua')",
+      "path": "src/phase/rules/**/!(*.spec|*.test).ts"
+    },
+    {
+      "id": "rules-name-no-language:.ts",
+      "kind": "ast-pattern",
+      "severity": "critical",
+      "message": "src/phase/rules/ judges language-neutral facts and names no language. Put the per-language difference in a reader (src/languages), a fact field, the idioms/policies tables, or a LanguageSupport concern (src/phase/languageSupport.ts).",
+      "pattern": "$A.endsWith('.ts')",
+      "path": "src/phase/rules/**/!(*.spec|*.test).ts"
+    },
+    {
+      "id": "rules-name-no-language:.tsx",
+      "kind": "ast-pattern",
+      "severity": "critical",
+      "message": "src/phase/rules/ judges language-neutral facts and names no language. Put the per-language difference in a reader (src/languages), a fact field, the idioms/policies tables, or a LanguageSupport concern (src/phase/languageSupport.ts).",
+      "pattern": "$A.endsWith('.tsx')",
+      "path": "src/phase/rules/**/!(*.spec|*.test).ts"
+    },
+    {
+      "id": "rules-name-no-language:.js",
+      "kind": "ast-pattern",
+      "severity": "critical",
+      "message": "src/phase/rules/ judges language-neutral facts and names no language. Put the per-language difference in a reader (src/languages), a fact field, the idioms/policies tables, or a LanguageSupport concern (src/phase/languageSupport.ts).",
+      "pattern": "$A.endsWith('.js')",
+      "path": "src/phase/rules/**/!(*.spec|*.test).ts"
+    },
+    {
+      "id": "rules-name-no-language:.jsx",
+      "kind": "ast-pattern",
+      "severity": "critical",
+      "message": "src/phase/rules/ judges language-neutral facts and names no language. Put the per-language difference in a reader (src/languages), a fact field, the idioms/policies tables, or a LanguageSupport concern (src/phase/languageSupport.ts).",
+      "pattern": "$A.endsWith('.jsx')",
+      "path": "src/phase/rules/**/!(*.spec|*.test).ts"
     }
   ]
 }
