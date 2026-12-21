@@ -15,7 +15,7 @@ import { TreeSitterLuaAdapter } from './LuaAdapter.js';
 import { collectLuaFunctions } from './luaSyntax.js';
 import { parseTocFileList, readLuaModule, readTocLoadedFiles, resolveLuaModuleEdges, resolveLuaRequire } from './luaModules.js';
 import { getRawNode } from '../tree-sitter/rawNode.js';
-import { extractFileImports } from '../../phase/fileImports.js';
+import { extractFileImports } from '../readers/fileImports.js';
 import { computeReachability } from '../../phase/reachability.js';
 import { luaFunctionIndexFacts } from '../../pipelineAdapters.js';
 import { extractFunctionsFromSource } from '../../functionScanner.js';

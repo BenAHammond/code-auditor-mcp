@@ -8,7 +8,8 @@
  * running `checkDuplicateImports` once per AST.
  */
 
-import type { AstFile, ImportFact } from './types.js';
+import type { ReaderFile } from '../readerFile.js';
+import type { ImportFact } from '../../facts/imports.js';
 
 /**
  * One file's import statements as `ImportFact[]`.
@@ -16,7 +17,7 @@ import type { AstFile, ImportFact } from './types.js';
  * @param file - The parsed file whose imports are projected.
  * @returns The file's imports with their 1-based start position.
  */
-export function extractImports(file: AstFile): ImportFact[] {
+export function extractImports(file: ReaderFile): ImportFact[] {
   const infos = file.adapter.extractImports(file.ast);
   return infos.map((imp) => ({
     file: file.file,

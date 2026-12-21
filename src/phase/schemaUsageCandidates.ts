@@ -57,7 +57,7 @@ import {
   collectLocalFunctionNames,
 } from '../analyzers/provenance.js';
 import { resolveReceiverRoot } from '../analyzers/receiverRoot.js';
-import { extractImportSpecifiers } from './importSpecifiers.js';
+import { extractImportSpecifiers } from '../languages/readers/importSpecifiers.js';
 import { DEFAULT_SCHEMA_CONFIG, SQL_TAG_NAMES } from '../analyzers/universal/schema/config.js';
 import { hasSqlTag } from '../analyzers/universal/schema/discovery.js';
 import type { TableReference } from '../analyzers/universal/schema/types.js';

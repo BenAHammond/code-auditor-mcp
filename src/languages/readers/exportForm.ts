@@ -13,7 +13,8 @@
  * detector compares.
  */
 
-import type { AstFile, ExportFormFact } from './types.js';
+import type { ReaderFile } from '../readerFile.js';
+import type { ExportFormFact } from '../../facts/imports.js';
 
 /**
  * One file's export declarations as `ExportFormFact[]`.
@@ -21,7 +22,7 @@ import type { AstFile, ExportFormFact } from './types.js';
  * @param file - The parsed file whose exports are projected.
  * @returns The exported `(name, isDefault)` pairs in the file.
  */
-export function extractExportForm(file: AstFile): ExportFormFact[] {
+export function extractExportForm(file: ReaderFile): ExportFormFact[] {
   const infos = file.adapter.extractExports(file.ast);
   return infos.map((exp) => ({
     file: file.file,

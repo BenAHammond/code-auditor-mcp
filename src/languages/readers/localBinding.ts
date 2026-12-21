@@ -18,8 +18,8 @@
  * executes unscoped on the branch where the guard is absent).
  */
 
-import type { ASTNode, LanguageAdapter } from '../languages/types.js';
-import type { ResolvedPredicateElement, ResolvedWhere } from './types.js';
+import type { ASTNode, LanguageAdapter } from '../types.js';
+import type { ResolvedPredicateElement, ResolvedWhere } from '../../facts/queries.js';
 
 const FUNCTION_NODE_TYPES = new Set([
   'arrow_function',

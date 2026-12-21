@@ -12,14 +12,15 @@
 import { describe, it, expect, beforeAll } from 'vitest';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
-import { initializeLanguages, initParsers } from '../languages/index.js';
-import { parseOne, runDrySlice, runSecuritySlice, type InputFile } from './runner.js';
-import { fileProducerFor } from './producers.js';
-import { deriveCoverage, presentFormatsOf } from './coverage.js';
-import { dryRules, seedDryPairs } from './rules/dry.js';
-import type { CodeBlockFact, Finding } from './types.js';
+import { initializeLanguages, initParsers } from '../index.js';
+import { parseOne, runDrySlice, runSecuritySlice, type InputFile } from '../../phase/runner.js';
+import { fileProducerFor } from '../../phase/producers.js';
+import { deriveCoverage, presentFormatsOf } from '../../phase/coverage.js';
+import { dryRules, seedDryPairs } from '../../phase/rules/dry.js';
+import type { CodeBlockFact } from '../../facts/codeBlocks.js';
+import type { Finding } from '../../phase/types.js';
 
-const FIXTURES = path.resolve(__dirname, '../../test-fixtures/lua');
+const FIXTURES = path.resolve(__dirname, '../../../test-fixtures/lua');
 
 function input(rel: string, as?: string): InputFile {
   return { path: as ?? `/proj/${rel}`, content: readFileSync(path.join(FIXTURES, rel), 'utf8') };

@@ -26,14 +26,15 @@
  * are the private helpers that don't.
  */
 
-import { walkAST, getNodeText, getFieldNode } from '../languages/adapterBridge.js';
-import type { AST, ASTNode } from '../languages/types.js';
-import { readGoEntities } from '../languages/go/entities.js';
-import type { AstFile, FileImportsFact } from './types.js';
-import { extractGoImports } from '../languages/go/imports.js';
-import { getRawNode } from '../languages/tree-sitter/rawNode.js';
+import type { ReaderFile } from '../readerFile.js';
+import { walkAST, getNodeText, getFieldNode } from '../adapterBridge.js';
+import type { AST, ASTNode } from '../types.js';
+import { readGoEntities } from '../go/entities.js';
+import type { FileImportsFact } from '../../facts/imports.js';
+import { extractGoImports } from '../go/imports.js';
+import { getRawNode } from '../tree-sitter/rawNode.js';
 import type { Node as TreeSitterNode } from 'web-tree-sitter';
-import { readLuaModule } from '../languages/lua/luaModules.js';
+import { readLuaModule } from '../lua/luaModules.js';
 
 /**
  * Detect a dynamic `import('…')`/`require('…')` call expression (re-homed from
@@ -79,7 +80,7 @@ function dynamicImport(node: ASTNode, sourceCode: string): { specifier: string }
   const named = args?.children?.[0];
   const expression = named
     ? getNodeText(named, sourceCode)
-    : getNodeText(args!, sourceCode).replace(/^\(|\)$/g, '').trim();
+    : args ? getNodeText(args, sourceCode).replace(/^\(|\)$/g, '').trim() : '';
   return { computed: true, expression };
 }
 
@@ -244,7 +245,7 @@ export function extractFileImports(
   // specs (package paths) come from the Go import extractor the `imports` fact
   // already uses — one definition of "what a Go file imports".
   const imports = lang === 'go'
-    ? [...new Set(extractGoImports({ file: filePath, source: sourceCode, ast } as AstFile).map((i) => i.source))]
+    ? [...new Set(extractGoImports({ file: filePath, source: sourceCode, ast } as ReaderFile).map((i) => i.source))]
     : info.imports;
   const fact: FileImportsFact = {
     file: filePath,

@@ -8,22 +8,24 @@
  * read here and given synthetic `/p/...` paths, so the fixture's on-disk
  * location plays no part in the reading.
  */
+import type { ReaderFile } from '../readerFile.js';
 import { describe, it, expect, beforeAll } from 'vitest';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
-import { initializeLanguages, initParsers } from '../languages/index.js';
-import { TreeSitterLuaAdapter } from '../languages/lua/LuaAdapter.js';
-import { extractLuaModuleEntities } from './luaModuleEntities.js';
-import { fileProducerFor, CORPUS_PRODUCERS } from './producers.js';
-import { dependencyGraphRules } from './rules/dependencyGraph.js';
-import type { AstFile, Entity, Finding } from './types.js';
+import { initializeLanguages, initParsers } from '../index.js';
+import { TreeSitterLuaAdapter } from './LuaAdapter.js';
+import { extractLuaModuleEntities } from './moduleEntities.js';
+import { fileProducerFor, CORPUS_PRODUCERS } from '../../phase/producers.js';
+import { dependencyGraphRules } from '../../phase/rules/dependencyGraph.js';
+import type { Entity } from '../../facts/entities.js';
+import type { Finding } from '../../phase/types.js';
 
-const GRAPH = path.resolve(__dirname, '../../test-fixtures/lua/graph');
+const GRAPH = path.resolve(__dirname, '../../../test-fixtures/lua/graph');
 const adapter = new TreeSitterLuaAdapter();
 
-async function luaFile(file: string, source: string): Promise<AstFile> {
+async function luaFile(file: string, source: string): Promise<ReaderFile> {
   const ast = await adapter.parse(file, source);
-  return { file, source, ast, adapter, format: 'lua' } as unknown as AstFile;
+  return { file, source, ast, adapter, format: 'lua' } as unknown as ReaderFile;
 }
 
 /** Entities for `{ '/p/x.lua': source }`. */

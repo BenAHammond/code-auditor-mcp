@@ -263,29 +263,7 @@ export type QuerySiteCandidatesFact = {
 };
 
 
-/**
- * One import statement's full specifier detail — the serializable projection of
- * the adapter's `extractImports` (`ImportInfo[]`) that the cross-file
- * receiver-provenance fixed point (Spec 70 Item 4, 2a) reads. The existing
- * `imports` fact drops `name`/`isDefault`/`isNamespace` and collapses the
- * specifier list to one row per statement (it serves `duplicate-import`, which
- * only groups by `(file, source)`); this fact keeps every specifier so the fixed
- * point can resolve which local binding is a namespace/default/named import of a
- * DB-provenanced re-export. `location` is dropped — the fixed point keys by
- * `source` + specifier, never position.
- */
-export type ImportSpecifierDetail = {
-  name: string;
-  alias?: string;
-  isDefault: boolean;
-  isNamespace: boolean;
-};
 
-export type ImportSpecifiersFact = {
-  file: string;
-  source: string;
-  specifiers: ImportSpecifierDetail[];
-};
 
 /**
  * One import statement's *form*, the serializable projection of
@@ -307,21 +285,6 @@ export type ImportFormFact = {
   line: number;
 };
 
-/**
- * One export declaration, the serializable projection of the adapter's
- * `extractExports` (`ExportInfo[]`) that `conventions/export-shape` reads: the
- * exported name plus whether it is a default export. The `location` the adapter
- * returns is dropped — the export-shape finding anchors to the *function*'s
- * `function-index` line, never the export statement's, so position is a key the
- * rule does not read. One element per `export_statement` (the producer walks
- * `extractExports` in source order, matching the legacy `exportsMap` built from
- * the same adapter call).
- */
-export type ExportFormFact = {
-  file: string;
-  name: string;
-  isDefault: boolean;
-};
 
 /**
  * One exported symbol, the serializable projection of `collectExports`
@@ -812,56 +775,6 @@ export type StylesNormalizedValue =
   | { type: 'length'; value: number; unit: string }
   | { type: 'literal'; value: string };
 
-/**
- * A cross-language entity as a serializable fact — the projection of
- * `CrossLanguageEntity` that strips the non-serializable `Date` timestamps and
- * pins `metadata` to the keys the cross-language analyzers actually read
- * (`callees`, `isMethod`, `isExported`, `fileReferences`, `fields`). §3.2's
- * processor emits exactly this shape via the per-language entity readers
- * (pipelineAdapters.ts), which never sets the `Date` fields.
- */
-export type Entity = {
-  id: string;
-  name: string;
-  language: string;
-  file: string;
-  type: string;
-  signature: string;
-  parameters: ReadonlyArray<{ name: string; type?: string; optional?: boolean; language: string }>;
-  calls: ReadonlyArray<{ sourceId: string; targetId: string; type: string }>;
-  calledBy: ReadonlyArray<{ sourceId: string; targetId: string; type: string }>;
-  visibility?: string;
-  startLine?: number;
-  endLine?: number;
-  complexity?: number;
-  purpose: string;
-  context: string;
-  searchTokens: string[];
-  metadata?: {
-    callees?: string[];
-    isMethod?: boolean;
-    isExported?: boolean;
-    isNested?: boolean;
-    /** The package (cluster) the entity's file belongs to, by its language's
-     *  layout convention; the coupling rules group nodes by it. */
-    cluster?: string;
-    /** The language's runtime calls this function itself (Go: `main` in
-     *  package main, every `init`), so no in-repo caller is expected. */
-    runtimeEntry?: boolean;
-    /** A whole-file module node, linked to other modules by `module-links`. */
-    isModule?: boolean;
-    fileReferences?: string[];
-    /** Identifiers the file binds to a whole module (`import * as ns`,
-     *  `const ns = require(…)`, Go package names): a member call through one
-     *  may resolve to that module's free function; any other may not. */
-    namespaceImports?: string[];
-    fields?: ReadonlyArray<{ name: string; type?: string; isExported?: boolean; tag?: string }>;
-    /** A Lua file's module links (the `lua` producer's one `module` entity per
-     *  file; see `luaModuleEntities.ts`), resolved file → file by the
-     *  dependency-graph rules. */
-    luaModule?: { publishes: string[]; uses: string[]; requires: string[] };
-  };
-};
 
 /**
  * A DB call resolved by the data-access processor — the serializable projection
@@ -873,28 +786,7 @@ export type Entity = {
  * `type` is the call's kind label (`db.query` / `db.execute` / …), not a SQL
  * verb — the write/read verb is derived at analysis time from `queryText`.
  */
-/** One predicate element of a local array binding resolved into a `.where(...)`
- *  (Spec 69 R3). The element's own source text is carried verbatim so the rule
- *  re-derives the org-predicate signal with *its* vocabulary (the §69 Fix-1
- *  "one vocabulary, two consumers" invariant) rather than trusting a boolean the
- *  producer baked with the default config. */
-export type ResolvedPredicateElement = {
-  /** The element's source text (`eq(orders.organizationId, …)`, …). */
-  text: string;
-  /** True when the element is present on every path to the query (an initializer
-   *  element, or a `.push(...)` not gated by a conditional/loop/`&&`). */
-  allPaths: boolean;
-  /** When `allPaths` is false, the enclosing branch condition the element is
-   *  gated behind (`if (organizationId)`, a ternary/`&&` guard, …). */
-  branch?: string;
-};
 
-/** The local-binding resolution of a `.where(and(...conditions))` predicate.
- *  Present only when the `.where(...)` spread resolves to a local `const`/`let`
- *  array binding within the same function body. */
-export type ResolvedWhere = {
-  elements: ResolvedPredicateElement[];
-};
 
 export type ResolvedQuery = {
   type: string;
@@ -1329,38 +1221,6 @@ export type SchemaValidationFact = {
   message: string;
 };
 
-/**
- * One file's import specifiers and export declaration, as the `file-imports`
- * producer extracts it (§8 reachability). The serializable projection of the
- * legacy `ClFileInfo` the cross-language visitor emitted alongside its entities:
- * the resolved static import sources, whether the file exposes any symbols
- * (TS/JS `export_statement`; Go capitalized top-level names), and the
- * computed-specifier dynamic imports that cannot become an import edge.
- * `unreferenced-module` reads this fact plus the corpus `reachability` fact.
- */
-export type FileImportsFact = {
-  file: string;
-  /** Resolved static import specifiers (quotes stripped), re-exports included. */
-  imports: string[];
-  /** True when the file exposes symbols to importers (TS/JS `export`, Go public). */
-  hasExports: boolean;
-  /** Dynamic `import()`/`require()` with a computed (non-static) specifier. */
-  unresolvedDynamicImports: ReadonlyArray<{ line: number; expression: string }>;
-  /** Go only: the file's package clause name. `main` marks an executable, which
-   *  nothing can import, so it is an entry point rather than a dead module. */
-  goPackage?: string;
-  /** TS/JS only: the static imports and re-exports that survive compilation, the
-   *  edges a runtime import cycle runs over. `import type` / all-`type` specifier
-   *  lists are left out (erased), as are dynamic `import()` (lazy). `names` are the
-   *  imported names, or null when the whole module is taken (default, namespace,
-   *  side-effect, `export *`). */
-  valueImports?: Array<{ specifier: string; names: string[] | null; line: number; reexport?: boolean }>;
-  /** TS/JS only: names this file exports only as types (`export interface`,
-   *  `export type X =`, `export type { X } from …`). Together with the re-exports
-   *  in `valueImports`, this decides whether an import is of types alone, which
-   *  TypeScript erases. */
-  typeExports?: string[];
-};
 
 /**
  * The corpus-level `reachability` fact, reduced from `file-imports` (§8). It
@@ -2080,8 +1940,6 @@ import type { TypeDeclarationsFact, FunctionSignalFact, SwitchFact } from '../fa
 export type { GoSqlWrapperFact, LuaSqlCallFact, LuaUnreadQueryFact, LuaQueryCallFact, LuaSqlWrapperFact, LuaSqlWrapperCallFact } from '../facts/sql.js';
 import type { GoSqlWrapperFact, LuaSqlCallFact, LuaUnreadQueryFact, LuaQueryCallFact, LuaSqlWrapperFact, LuaSqlWrapperCallFact } from '../facts/sql.js';
 
-export type { ImportFact, LoopCallFact } from '../facts/imports.js';
-import type { ImportFact, LoopCallFact } from '../facts/imports.js';
 
 export type { ErrorBindingsFact } from '../facts/errors.js';
 import type { ErrorBindingsFact } from '../facts/errors.js';
@@ -2098,6 +1956,14 @@ import type { FunctionIndexFact, GoReceiver, DeferredRelease } from '../facts/fu
 
 export type { CodeBlockFact, CodeBlockBlock, CodeBlockFragment } from '../facts/codeBlocks.js';
 import type { CodeBlockFact, CodeBlockBlock, CodeBlockFragment } from '../facts/codeBlocks.js';
+
+
+export type { Entity } from '../facts/entities.js';
+import type { Entity } from '../facts/entities.js';
+
+export type { ResolvedPredicateElement, ResolvedWhere } from '../facts/queries.js';
+import type { ResolvedPredicateElement, ResolvedWhere } from '../facts/queries.js';
+
 
 export type AstFile = ParsedFile & { readonly ast: AST; readonly adapter: LanguageAdapter };
 
@@ -2339,3 +2205,6 @@ export interface CorpusProcessor<K extends CorpusFactKind, N extends readonly Fa
    *  `incomplete` rather than a `clean` it could not have observed. */
   incomplete?(output: FactShapes[K], facts: { readonly [J in N[number]]: FactShapes[J] }): string | null;
 }
+
+export type { ImportFact, LoopCallFact, ImportSpecifiersFact, ExportFormFact, FileImportsFact, ImportSpecifierDetail } from '../facts/imports.js';
+import type { ImportFact, LoopCallFact, ImportSpecifiersFact, ExportFormFact, FileImportsFact, ImportSpecifierDetail } from '../facts/imports.js';

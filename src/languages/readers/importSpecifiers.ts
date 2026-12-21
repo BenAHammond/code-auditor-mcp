@@ -10,7 +10,8 @@
  * point needs to resolve namespace/default/named re-export bindings.
  */
 
-import type { AstFile, ImportSpecifiersFact } from './types.js';
+import type { ReaderFile } from '../readerFile.js';
+import type { ImportSpecifiersFact } from '../../facts/imports.js';
 
 /**
  * One file's import statements as `ImportSpecifiersFact[]`.
@@ -18,7 +19,7 @@ import type { AstFile, ImportSpecifiersFact } from './types.js';
  * @param file - The parsed file whose imports are projected.
  * @returns The file's imports with their full specifier detail.
  */
-export function extractImportSpecifiers(file: AstFile): ImportSpecifiersFact[] {
+export function extractImportSpecifiers(file: ReaderFile): ImportSpecifiersFact[] {
   return file.adapter.extractImports(file.ast).map((imp) => ({
     file: file.file,
     source: imp.source,

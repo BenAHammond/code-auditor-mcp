@@ -45,3 +45,76 @@ export type LoopCallFact = {
   /** How many loops repeat it. */
   depth: number;
 };
+
+export type ImportSpecifiersFact = {
+  file: string;
+  source: string;
+  specifiers: ImportSpecifierDetail[];
+};
+
+/**
+ * One export declaration, the serializable projection of the adapter's
+ * `extractExports` (`ExportInfo[]`) that `conventions/export-shape` reads: the
+ * exported name plus whether it is a default export. The `location` the adapter
+ * returns is dropped — the export-shape finding anchors to the *function*'s
+ * `function-index` line, never the export statement's, so position is a key the
+ * rule does not read. One element per `export_statement` (the producer walks
+ * `extractExports` in source order, matching the legacy `exportsMap` built from
+ * the same adapter call).
+ */
+export type ExportFormFact = {
+  file: string;
+  name: string;
+  isDefault: boolean;
+};
+
+/**
+ * One file's import specifiers and export declaration, as the `file-imports`
+ * producer extracts it (§8 reachability). The serializable projection of the
+ * legacy `ClFileInfo` the cross-language visitor emitted alongside its entities:
+ * the resolved static import sources, whether the file exposes any symbols
+ * (TS/JS `export_statement`; Go capitalized top-level names), and the
+ * computed-specifier dynamic imports that cannot become an import edge.
+ * `unreferenced-module` reads this fact plus the corpus `reachability` fact.
+ */
+export type FileImportsFact = {
+  file: string;
+  /** Resolved static import specifiers (quotes stripped), re-exports included. */
+  imports: string[];
+  /** True when the file exposes symbols to importers (TS/JS `export`, Go public). */
+  hasExports: boolean;
+  /** Dynamic `import()`/`require()` with a computed (non-static) specifier. */
+  unresolvedDynamicImports: ReadonlyArray<{ line: number; expression: string }>;
+  /** Go only: the file's package clause name. `main` marks an executable, which
+   *  nothing can import, so it is an entry point rather than a dead module. */
+  goPackage?: string;
+  /** TS/JS only: the static imports and re-exports that survive compilation, the
+   *  edges a runtime import cycle runs over. `import type` / all-`type` specifier
+   *  lists are left out (erased), as are dynamic `import()` (lazy). `names` are the
+   *  imported names, or null when the whole module is taken (default, namespace,
+   *  side-effect, `export *`). */
+  valueImports?: Array<{ specifier: string; names: string[] | null; line: number; reexport?: boolean }>;
+  /** TS/JS only: names this file exports only as types (`export interface`,
+   *  `export type X =`, `export type { X } from …`). Together with the re-exports
+   *  in `valueImports`, this decides whether an import is of types alone, which
+   *  TypeScript erases. */
+  typeExports?: string[];
+};
+
+/**
+ * One import statement's full specifier detail — the serializable projection of
+ * the adapter's `extractImports` (`ImportInfo[]`) that the cross-file
+ * receiver-provenance fixed point (Spec 70 Item 4, 2a) reads. The existing
+ * `imports` fact drops `name`/`isDefault`/`isNamespace` and collapses the
+ * specifier list to one row per statement (it serves `duplicate-import`, which
+ * only groups by `(file, source)`); this fact keeps every specifier so the fixed
+ * point can resolve which local binding is a namespace/default/named import of a
+ * DB-provenanced re-export. `location` is dropped — the fixed point keys by
+ * `source` + specifier, never position.
+ */
+export type ImportSpecifierDetail = {
+  name: string;
+  alias?: string;
+  isDefault: boolean;
+  isNamespace: boolean;
+};

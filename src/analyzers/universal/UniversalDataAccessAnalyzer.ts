@@ -50,7 +50,7 @@ import {
   DEFAULT_ORG_PREDICATE_PATTERNS,
   hasOrganizationFilter,
 } from '../orgFilterTiers.js';
-import { resolveWhereBinding } from '../../phase/localBinding.js';
+import { resolveWhereBinding } from '../../languages/readers/localBinding.js';
 import type { ResolvedWhere, DataAccessCallCandidate, LoopQueryRawCandidate, GoCallOnResult } from '../../phase/types.js';
 import { loopPasses, repeatsPerItem, statementIsABatch } from '../loopRepetition.js';
 import { branchesOnOneElement } from '../elementLiteralBranch.js';

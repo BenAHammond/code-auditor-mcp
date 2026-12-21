@@ -37,7 +37,7 @@ import { DEFAULT_SCHEMA_CONFIG } from '../analyzers/universal/schema/config.js';
 import type { Dialect } from '../mcp-tools/discoveryQueries.js';
 import { extractSchemaUsageCandidates } from '../phase/schemaUsageCandidates.js';
 import { extractWithinFileProvenance, evidenceToFact } from '../phase/withinFileProvenance.js';
-import { extractImportSpecifiers } from '../phase/importSpecifiers.js';
+import { extractImportSpecifiers } from '../languages/readers/importSpecifiers.js';
 import { extractExportSymbols } from '../phase/exportSymbols.js';
 import { extractGoPackageBindings } from '../phase/goPackageBindings.js';
 import { extractReceiverActivity } from '../phase/receiverActivity.js';

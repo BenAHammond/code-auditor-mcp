@@ -16,10 +16,11 @@
  * reading, from the `file-imports` fact.
  */
 
+import type { ReaderFile } from '../readerFile.js';
 import path from 'node:path';
-import type { AstFile, Entity } from './types.js';
-import { readLuaModule } from '../languages/lua/luaModules.js';
-import { getRawNode } from '../languages/tree-sitter/rawNode.js';
+import type { Entity } from '../../facts/entities.js';
+import { readLuaModule } from './luaModules.js';
+import { getRawNode } from '../tree-sitter/rawNode.js';
 
 /** The entity id of a Lua file's module node. */
 export function luaModuleEntityId(file: string): string {
@@ -32,7 +33,7 @@ export function luaModuleEntityId(file: string): string {
  * @param file - The parsed Lua file.
  * @returns A single `module` entity.
  */
-export function extractLuaModuleEntities(file: AstFile): Entity[] {
+export function extractLuaModuleEntities(file: ReaderFile): Entity[] {
   const lua = readLuaModule(getRawNode(file.ast.root));
   return [{
     id: luaModuleEntityId(file.file),

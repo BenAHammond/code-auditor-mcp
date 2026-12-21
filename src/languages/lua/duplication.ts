@@ -10,9 +10,11 @@
  * `lua` in its `needs.formats`.
  */
 
+import type { ReaderFile } from '../readerFile.js';
 import * as crypto from 'crypto';
-import type { AstFile, CodeBlockBlock, CodeBlockFact, CodeBlockFragment, StringLiteralFact } from './types.js';
-import { luaCloneBlocks, luaStringLiterals, luaTableFragments } from '../languages/lua/luaClones.js';
+import type { CodeBlockBlock, CodeBlockFact, CodeBlockFragment } from '../../facts/codeBlocks.js';
+import type { StringLiteralFact } from '../../facts/literals.js';
+import { luaCloneBlocks, luaStringLiterals, luaTableFragments } from './luaClones.js';
 
 /**
  * One Lua file's string literals as `StringLiteralFact[]`. `value` is the
@@ -22,7 +24,7 @@ import { luaCloneBlocks, luaStringLiterals, luaTableFragments } from '../languag
  * @param file - The parsed Lua file.
  * @returns One fact per string literal.
  */
-export function extractLuaStringLiterals(file: AstFile): StringLiteralFact[] {
+export function extractLuaStringLiterals(file: ReaderFile): StringLiteralFact[] {
   return luaStringLiterals(file.ast).map((lit) => ({
     file: file.file,
     value: lit.value,
@@ -47,7 +49,7 @@ export function extractLuaStringLiterals(file: AstFile): StringLiteralFact[] {
  * @param file - The parsed Lua file.
  * @returns The blocks, then the fragments.
  */
-export function extractLuaCodeFacts(file: AstFile): CodeBlockFact[] {
+export function extractLuaCodeFacts(file: ReaderFile): CodeBlockFact[] {
   return [...extractLuaCodeBlocks(file), ...extractLuaTableFragments(file)];
 }
 
@@ -59,7 +61,7 @@ export function extractLuaCodeFacts(file: AstFile): CodeBlockFact[] {
  * @param file - The parsed Lua file.
  * @returns One fragment per single-target table assignment.
  */
-export function extractLuaTableFragments(file: AstFile): CodeBlockFragment[] {
+export function extractLuaTableFragments(file: ReaderFile): CodeBlockFragment[] {
   return luaTableFragments(file.ast).map((t) => ({
     kind: 'fragment',
     file: file.file,
@@ -81,7 +83,7 @@ export function extractLuaTableFragments(file: AstFile): CodeBlockFragment[] {
  * @param file - The parsed Lua file.
  * @returns One block per function / control-flow statement.
  */
-export function extractLuaCodeBlocks(file: AstFile): CodeBlockBlock[] {
+export function extractLuaCodeBlocks(file: ReaderFile): CodeBlockBlock[] {
   return luaCloneBlocks(file.ast).map((b) => ({
     kind: 'block',
     file: file.file,
