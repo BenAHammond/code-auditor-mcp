@@ -26,12 +26,12 @@
  * silent.
  */
 
-import { findInstalledPackage } from '../utils/installedPackage.js';
+import { findInstalledPackage } from '../../utils/installedPackage.js';
 import { readFileSync, existsSync, readdirSync } from 'node:fs';
 import path from 'node:path';
-import { parseFile, getNodeText } from '../languages/adapterBridge.js';
-import type { ASTNode } from '../languages/types.js';
-import type { VendorSurfaces, VendorResolution } from '../languages/dataAccess/vendorSets.js';
+import { parseFile, getNodeText } from '../adapterBridge.js';
+import type { ASTNode } from '../types.js';
+import type { VendorSurfaces, VendorResolution } from '../dataAccess/vendorSets.js';
 
 /** Which vendor package publishes each declaration type, and which file (relative
  *  to the package root) declares it. `kysely` splits its builder interfaces

@@ -3,7 +3,7 @@
  */
 
 import type { ComponentMetadata, JsxElementDetail, JsxAttributeDetail } from '../../types.js';
-import { isReactComponent, detectComponentType, getComponentName, extractHooks, extractPropTypes, extractComponentImports, isBuiltInHook } from '../../utils/reactDetection.js';
+import { isReactComponent, detectComponentType, getComponentName, extractHooks, extractPropTypes, extractComponentImports, isBuiltInHook } from '../typescript/reactDetection.js';
 import { walkAST, isExported, getLineAndColumn, getNodeText } from '../adapterBridge.js';
 import type { AST, ASTNode } from '../types.js';
 

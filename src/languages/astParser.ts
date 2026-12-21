@@ -19,9 +19,9 @@ import {
   calculateComplexity,
   isExported,
   getNodeName,
-} from '../languages/adapterBridge.js';
-import type { AST, ASTNode } from '../languages/types.js';
-import { isFunctionType, isClassType } from '../languages/tree-sitter/converter.js';
+} from './adapterBridge.js';
+import type { AST, ASTNode } from './types.js';
+import { isFunctionType, isClassType } from './tree-sitter/converter.js';
 
 // ---------------------------------------------------------------------------
 // Re-export adapter bridge functions for consumers that already import from here

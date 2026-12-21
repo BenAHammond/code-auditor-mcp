@@ -33,7 +33,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { initializeLanguages, initParsers } from '../languages/index.js';
-import { resolveVendorSurfaces } from '../analyzers/vendorSurfaces.js';
+import { resolveVendorSurfaces } from '../languages/typescript/vendorSurfaces.js';
 import { EMPTY_VENDOR_SURFACES } from '../languages/dataAccess/vendorSets.js';
 import type { VendorSurfaces } from '../languages/dataAccess/vendorSets.js';
 import { runDataAccessSlice } from '../phase/runner.js';

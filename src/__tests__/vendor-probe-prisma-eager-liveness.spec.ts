@@ -49,7 +49,7 @@ import { fileURLToPath } from 'node:url';
 import { initializeLanguages, initParsers } from '../languages/index.js';
 import { LanguageRegistry } from '../languages/LanguageRegistry.js';
 import { parseFile, findNodes, getNodeText } from '../languages/adapterBridge.js';
-import { resolveVendorSurfaces } from '../analyzers/vendorSurfaces.js';
+import { resolveVendorSurfaces } from '../languages/typescript/vendorSurfaces.js';
 import { deriveVendorSets, EMPTY_VENDOR_SURFACES } from '../languages/dataAccess/vendorSets.js';
 import { isQueryBuilderShape } from '../languages/readers/dataAccessCandidates.js';
 import { runDataAccessSlice } from '../phase/runner.js';

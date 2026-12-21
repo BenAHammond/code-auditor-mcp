@@ -7,7 +7,7 @@ import { initializeLanguages, initParsers } from '../index.js';
 import { TreeSitterGoAdapter } from '../go/GoAdapter.js';
 import { TreeSitterTypeScriptAdapter } from '../typescript/TreeSitterTypeScriptAdapter.js';
 import { walkAST } from '../adapterBridge.js';
-import { extractFunctionCalls } from '../../utils/dependencyExtractor.js';
+import { extractFunctionCalls } from '../dependencyExtractor.js';
 import { callDischarges } from './callDischarges.js';
 import type { ASTNode } from '../types.js';
 

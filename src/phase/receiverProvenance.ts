@@ -48,7 +48,7 @@ import {
   type FileExports,
   type UnresolvedImport,
   type TsconfigPathMap,
-} from '../analyzers/receiverResolution.js';
+} from '../languages/receiverResolution.js';
 import type { GoBinding } from '../languages/go/goResolution.js';
 import { evidenceToFact } from '../languages/provenance/withinFile.js';
 

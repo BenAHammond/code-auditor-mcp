@@ -25,7 +25,7 @@ import {
   isReactComponent,
   getComponentName,
   detectComponentType
-} from '../utils/reactDetection.js';
+} from '../languages/typescript/reactDetection.js';
 
 // ---------------------------------------------------------------------------
 // Helpers

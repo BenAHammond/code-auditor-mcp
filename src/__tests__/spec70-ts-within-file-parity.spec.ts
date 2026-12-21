@@ -21,7 +21,7 @@ import { parseFile } from '../languages/adapterBridge.js';
 import type { LanguageAdapter } from '../languages/types.js';
 import type { ProvenanceEvidence } from '../languages/provenance/provenance.js';
 import { extractTsWithinFileProvenance } from '../languages/provenance/provenance.js';
-import { computeTsWithinFileProvenance } from '../analyzers/receiverResolution.js';
+import { computeTsWithinFileProvenance } from '../languages/receiverResolution.js';
 import { classifyTsWithinFileProvenance } from '../languages/provenance/tsExpressionDescriptor.js';
 
 let tsAdapter: LanguageAdapter;

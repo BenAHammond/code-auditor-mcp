@@ -20,7 +20,7 @@ import { initParsers } from '../src/languages/tree-sitter/parser.js';
 import { runDataAccessSlice, type InputFile } from '../src/phase/runner.js';
 import { discoverFiles, ALL_EXTENSIONS } from '../src/utils/fileDiscovery.js';
 import { buildResolutionEnvironment } from '../src/graph/resolutionEnvironment.js';
-import { resolveVendorSurfaces, EMPTY_VENDOR_SURFACES } from '../src/analyzers/vendorSurfaces.js';
+import { resolveVendorSurfaces, EMPTY_VENDOR_SURFACES } from '../src/languages/typescript/vendorSurfaces.js';
 
 const roots = process.argv.slice(2);
 if (roots.length === 0) {

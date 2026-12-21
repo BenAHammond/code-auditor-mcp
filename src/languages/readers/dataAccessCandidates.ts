@@ -22,7 +22,7 @@ import { resolveWhereBinding } from './localBinding.js';
 import type { DataAccessCallCandidate, LoopQueryRawCandidate, GoCallOnResult, QuerySqlEvidence } from '../../facts/dataAccess.js';
 import { loopPasses, repeatsPerItem } from '../dataAccess/loopRepetition.js';
 import { branchesOnOneElement } from '../dataAccess/elementLiteralBranch.js';
-import { buildImportMap, resolveCallExpression } from '../../utils/dependencyExtractor.js';
+import { buildImportMap, resolveCallExpression } from '../dependencyExtractor.js';
 import type { Dialect } from '../../facts/sql.js';
 import { deriveVendorSets, EMPTY_VENDOR_SURFACES } from '../dataAccess/vendorSets.js';
 import type { VendorSurfaces, DerivedVendorSets } from '../dataAccess/vendorSets.js';

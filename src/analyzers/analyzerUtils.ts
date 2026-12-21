@@ -17,13 +17,13 @@ import {
 } from '../languages/adapterBridge.js';
 
 // Re-export utilities from other modules
-export { parseTypeScriptFile } from '../utils/astParser.js';
+export { parseTypeScriptFile } from '../languages/astParser.js';
 export {
   getLineAndColumn,
   getNodeText,
   getImports,
   findNodesByKind
-} from '../utils/astUtils.js';
+} from '../languages/astUtils.js';
 
 /**
  * File analyzer function - processes a single file
@@ -111,7 +111,7 @@ async function processOneFile(
 ): Promise<{ violations: Violation[]; error?: { file: string; error: string }; processed: boolean }> {
   try {
     // Read and parse file
-    const { parseTypeScriptFile: parse } = await import('../utils/astParser.js');
+    const { parseTypeScriptFile: parse } = await import('../languages/astParser.js');
     const content = await fs.readFile(file, 'utf-8');
     const { ast, errors: parseErrors } = await parse(file);
 

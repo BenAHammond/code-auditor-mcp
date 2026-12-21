@@ -13,9 +13,9 @@
  * | Symbol resolution        | `checker.getSymbolAtLocation()`     | Not possible without checker      | Lost — falls through to parameter destructuring heuristics |
  */
 
-import type { ASTNode } from '../languages/types.js';
-import { walkAST, findNodes, getNodeText, getLineAndColumn, getNodeName, hasModifier } from '../languages/adapterBridge.js';
-import { ComponentMetadata, ComponentImport, HookUsage, PropDefinition } from '../types.js';
+import type { ASTNode } from '../types.js';
+import { walkAST, findNodes, getNodeText, getLineAndColumn, getNodeName, hasModifier } from '../adapterBridge.js';
+import { ComponentMetadata, ComponentImport, HookUsage, PropDefinition } from '../../types.js';
 
 // ---------------------------------------------------------------------------
 // Helpers

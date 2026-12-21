@@ -11,7 +11,7 @@
 import { FunctionMetadata, EnhancedFunctionMetadata, AuditOptions } from './types.js';
 import { declaredFunctionCalls } from './languages/readers/localCallees.js';
 import { discoverFiles, getLanguageFromPath } from './utils/fileDiscovery.js';
-import { parseTypeScriptFile } from './utils/astParser.js';
+import { parseTypeScriptFile } from './languages/astParser.js';
 import { errorMessage } from './utils/errorMessage.js';
 import {
   findNodesByKind,
@@ -22,7 +22,7 @@ import {
   extractIdentifierUsage,
   isLocalFunction,
   getReExports
-} from './utils/astUtils.js';
+} from './languages/astUtils.js';
 import { parseFile, walkAST, hasModifier, isExported, calculateComplexity } from './languages/adapterBridge.js';
 import type { AST, ASTNode } from './languages/types.js';
 import { collectLuaFunctions, luaDocTagRecord } from './languages/lua/luaSyntax.js';
@@ -34,13 +34,13 @@ import {
   getComponentName,
   extractHooks,
   extractPropTypes
-} from './utils/reactDetection.js';
+} from './languages/typescript/reactDetection.js';
 import {
   buildImportMap,
   extractFunctionCalls,
   getLocalFunctionNames,
   normalizeCallTarget
-} from './utils/dependencyExtractor.js';
+} from './languages/dependencyExtractor.js';
 import { readFile } from 'fs/promises';
 import path from 'path';
 import { extractJSXElements, isComponentExported } from './languages/readers/reactComponentScan.js';

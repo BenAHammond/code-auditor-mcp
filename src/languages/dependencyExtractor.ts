@@ -7,8 +7,9 @@
  * TS-specific type guards (`ts.is*`) replaced with `node.type` string checks.
  */
 
-import type { ASTNode } from '../languages/types.js';
-import { walkAST, getLineAndColumn, getNodeText } from '../languages/adapterBridge.js';
+import { CALL_RESULT_RECEIVER } from '../core/callTargets.js';
+import type { ASTNode } from './types.js';
+import { walkAST, getLineAndColumn, getNodeText } from './adapterBridge.js';
 import { FunctionCall, ImportMapping, DependencyInfo, UsageInfo } from '../types.js';
 
 // ---------------------------------------------------------------------------
@@ -216,20 +217,6 @@ export function resolveCallExpression(
   return undefined;
 }
 
-/** The receiver part of a method called on a call's result (`().run`). */
-const CALL_RESULT_RECEIVER = '()';
-
-/**
- * Is this callee a method of a call's result (`db.prepare(sql).run()` ->
- * `().run`)? Its receiver is a value nobody named, so it is neither a project
- * function nor an obligation another function could meet.
- *
- * @param callee - A callee name as extractFunctionCalls records it.
- * @returns True for a method of a call's result.
- */
-export function isMethodOfCallResult(callee: string): boolean {
-  return callee.startsWith(`${CALL_RESULT_RECEIVER}.`);
-}
 
 /**
  * Resolve property access expressions to a string representation

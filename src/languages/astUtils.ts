@@ -9,7 +9,7 @@
  * For source-code-dependent operations, `sourceCode: string` is passed separately.
  */
 
-import type { ASTNode, AST, ImportInfo, ImportSpecifier } from '../languages/types.js';
+import type { ASTNode, AST, ImportInfo, ImportSpecifier } from './types.js';
 import { ExportInfo, ImportMapping, UsageInfo } from '../types.js';
 import {
   walkAST,
@@ -19,7 +19,7 @@ import {
   isExported as bridgeIsExported,
   calculateComplexity as bridgeCalculateComplexity,
   hasModifier,
-} from '../languages/adapterBridge.js';
+} from './adapterBridge.js';
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -441,7 +441,7 @@ export async function parseTypeScriptFile(
   filePath: string
 ): Promise<{ ast: AST; errors: { message: string; line?: number; column?: number }[] }> {
   // Dynamic import to avoid circular dependency
-  const { parseFile } = await import('../languages/adapterBridge.js');
+  const { parseFile } = await import('./adapterBridge.js');
   const fs = await import('fs').then(m => m.promises);
   const content = await fs.readFile(filePath, 'utf-8');
   const ast = parseFile(filePath, content);

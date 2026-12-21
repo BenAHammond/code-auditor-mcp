@@ -45,7 +45,7 @@ import type { GoPackageBindingFact } from '../facts/packageBindings.js';
 import type { SchemaUsageCandidatesFact } from '../facts/schema.js';
 import type { StyleDeclarationsFile, UnreadStyleSourceFact } from '../facts/styles.js';
 import type { CoverageDiagnostic, IndexHandle } from '../types.js';
-import type { UnprovenQueryReceiver } from '../analyzers/receiverResolution.js';
+import type { UnprovenQueryReceiver } from '../languages/receiverResolution.js';
 import type { UnparseableSql } from '../analyzers/universal/schema/codeAnalysis.js';
 import type { HandleVerdict } from '../languages/provenance/handleIdentification.js';
 import type { Dialect } from '../facts/sql.js';

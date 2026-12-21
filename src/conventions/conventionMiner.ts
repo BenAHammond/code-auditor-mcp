@@ -15,7 +15,7 @@
 
 import type { ExportKind } from '../invariants/types.js';
 import { mineModuleBoundariesFromDb } from './boundaryMiner.js';
-import { isMethodOfCallResult } from '../utils/dependencyExtractor.js';
+import { isMethodOfCallResult } from '../core/callTargets.js';
 import { methodsByReceiver, receiverPairKey } from './receiverPairs.js';
 import type { DeferredRelease } from '../languages/go/goDeferredReleases.js';
 import * as fs from 'fs';

@@ -9,7 +9,7 @@
  * names a function, not a value that holds state.
  */
 
-import { isMethodOfCallResult } from '../utils/dependencyExtractor.js';
+import { isMethodOfCallResult } from '../core/callTargets.js';
 
 /** Global objects whose methods are functions, not operations on a value. */
 const GLOBAL_OBJECTS = new Set([

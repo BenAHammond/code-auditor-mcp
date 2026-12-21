@@ -22,7 +22,7 @@ import { join } from 'node:path';
 import {
   resolveSpecifier,
   type TsconfigPathMap,
-} from '../analyzers/receiverResolution.js';
+} from '../languages/receiverResolution.js';
 import {
   classifyRootIdentifier,
   type RootResolutionEnv,

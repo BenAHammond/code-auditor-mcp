@@ -54,7 +54,7 @@ import {
 import { rawInsertColumnsFromAst } from '../analyzers/universal/UniversalDataAccessAnalyzer.js';
 import type { GoResolutionEnv, GoBinding } from '../languages/go/goResolution.js';
 import { goCallValue } from '../languages/go/goResolution.js';
-import { describeUnprovenReceiver, resolveSpecifier, inRepoFileSet, makeHeritageResolver, type TsconfigPathMap, type UnprovenQueryReceiver } from '../analyzers/receiverResolution.js';
+import { describeUnprovenReceiver, resolveSpecifier, inRepoFileSet, makeHeritageResolver, type TsconfigPathMap, type UnprovenQueryReceiver } from '../languages/receiverResolution.js';
 import { matchesAnyGlob } from '../utils/globMatch.js';
 
 // ── Specifier resolution (Spec 70 B1) ────────────────────────────────────────

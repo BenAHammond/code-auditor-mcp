@@ -26,22 +26,22 @@
  */
 
 import { findInstalledPackage } from '../utils/installedPackage.js';
-import type { AST, LanguageAdapter, ASTNode } from '../languages/types.js';
+import type { AST, LanguageAdapter, ASTNode } from './types.js';
 import {
   extractDBProvenancedImports,
   propagateProvenance,
   detectDbWrappers,
   detectDbReturningFunctions,
   type ProvenanceEvidence,
-} from '../languages/provenance/provenance.js';
+} from './provenance/provenance.js';
 import {
   buildBindingEnv,
   classifyRootIdentifier,
   type RootResolutionEnv,
   type SpecifierResolution,
   type HeritageFieldResolver,
-} from '../languages/provenance/receiverRoot.js';
-import { parseFile, getNodeText } from '../languages/adapterBridge.js';
+} from './provenance/receiverRoot.js';
+import { parseFile, getNodeText } from './adapterBridge.js';
 import path from 'node:path';
 import { governingTsconfigPaths } from '../graph/importClassification.js';
 import { existsSync, readFileSync, statSync } from 'node:fs';

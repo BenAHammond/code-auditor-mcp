@@ -11,7 +11,7 @@ import { supportFor } from './languageSupport.js';
 import { dirname } from 'node:path';
 import type { CallGraphFact } from './types.js';
 import type { FunctionIndexFact } from '../facts/functionIndex.js';
-import { isMethodOfCallResult } from '../utils/dependencyExtractor.js';
+import { isMethodOfCallResult } from '../core/callTargets.js';
 
 /** The name a call or a declaration ends in: `h.db.Exec` → `Exec`,
  *  `Store.Get` → `Get`. */

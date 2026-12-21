@@ -30,9 +30,9 @@ import {
   calculateComplexity,
   getFunctionBody,
 } from '../adapterBridge.js';
-import { buildImportMap, extractIdentifierUsage } from '../../utils/dependencyExtractor.js';
-import { getImportsDetailed } from '../../utils/astUtils.js';
-import { isReactComponent, detectComponentType, getComponentName } from '../../utils/reactDetection.js';
+import { buildImportMap, extractIdentifierUsage } from '../dependencyExtractor.js';
+import { getImportsDetailed } from '../astUtils.js';
+import { isReactComponent, detectComponentType, getComponentName } from '../typescript/reactDetection.js';
 import { getLanguageFromPath } from '../../utils/fileDiscovery.js';
 import type { ASTNode } from '../types.js';
 import { findNodeOfKindByLocation } from '../locationIndex.js';

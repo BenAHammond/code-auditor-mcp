@@ -8,7 +8,7 @@ import { initializeLanguages } from '../src/languages/index.js';
 import { initParsers } from '../src/languages/tree-sitter/parser.js';
 import { LanguageRegistry } from '../src/languages/LanguageRegistry.js';
 import { parseFile } from '../src/languages/adapterBridge.js';
-import { computeTsWithinFileProvenance } from '../src/analyzers/receiverResolution.js';
+import { computeTsWithinFileProvenance } from '../src/languages/receiverResolution.js';
 import { buildBindingEnv, classifyRootIdentifier, type RootResolutionEnv } from '../src/languages/provenance/receiverRoot.js';
 import fs from 'node:fs';
 

@@ -6,7 +6,7 @@
 import { describe, it, expect, beforeAll } from 'vitest';
 import { initializeLanguages, initParsers } from '../index.js';
 import { parseOne } from '../../phase/runner.js';
-import { buildImportMap } from '../../utils/dependencyExtractor.js';
+import { buildImportMap } from '../dependencyExtractor.js';
 import { declaredFunctionCalls } from './localCallees.js';
 import type { ASTNode } from '../types.js';
 

@@ -49,13 +49,13 @@ import {
 } from './languages/adapterBridge.js';
 import {
   buildImportMap,
-} from './utils/dependencyExtractor.js';
+} from './languages/dependencyExtractor.js';
 import { classifyImportSpecifier, DEFAULT_VIRTUAL_MODULES } from './graph/importClassification.js';
 import {
   isReactComponent,
   detectComponentType,
   getComponentName,
-} from './utils/reactDetection.js';
+} from './languages/typescript/reactDetection.js';
 import {
   findTableReferences,
   checkNamingConventions,

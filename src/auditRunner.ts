@@ -78,7 +78,7 @@ import {
   createSchemaCodeVisitor,
 } from './pipelineAdapters.js';
 import { runPhaseModel, type PhaseInfra } from './phase/phaseModel.js';
-import { resolveVendorSurfaces } from './analyzers/vendorSurfaces.js';
+import { resolveVendorSurfaces } from './languages/typescript/vendorSurfaces.js';
 import { enabledPhaseRules, resolvePhaseThresholds } from './phase/config.js';
 import { editLines, editedFileDiffs, workTreeChangedFiles } from './editLines.js';
 import type { EditLines, FileDiff } from './facts/edits.js';
