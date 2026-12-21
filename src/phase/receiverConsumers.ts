@@ -15,7 +15,7 @@
  * `classifyBuildProvenance` folds R3 over.
  */
 
-import { supportForFile } from './languageSupport.js';
+import { supportFor, supportForFile, type LanguageSupport } from './languageSupport.js';
 import { judgeQuerySecurity } from '../core/querySecurity.js';
 import { repeatsPerItem, statementIsABatch } from '../languages/dataAccess/loopRepetition.js';
 import { fillGoPackageNames } from '../languages/go/goSqlSafety.js';
@@ -524,20 +524,23 @@ interface ReceiverModel {
   verdict(id: HandleIdentity, env: FileReceiverEnv): HandleVerdict | null;
 }
 
-const GO_RECEIVER_MODEL: ReceiverModel = {
+const PACKAGE_SCOPED_MODEL: ReceiverModel = {
   language: 'go', fold: foldGoReceiverEnvironment, passesDbContext: goPassesDbContext, verdict: packageScopedHandleVerdict,
 };
-const TS_RECEIVER_MODEL: ReceiverModel = {
+const FILE_SCOPED_MODEL: ReceiverModel = {
   language: 'typescript', fold: foldTsReceiverEnvironment, passesDbContext: tsPassesDbContext, verdict: fileScopedHandleVerdict,
 };
 
-/** Receiver models by format. A code format without its own model resolves
- *  receivers the TypeScript way (per-file bindings through receiver activity),
- *  as every non-Go format did before the models were named. */
-const RECEIVER_MODELS: Readonly<Partial<Record<string, ReceiverModel>>> = { go: GO_RECEIVER_MODEL };
+/** The two receiver models, by the resolution the language registry names. */
+const RECEIVER_MODELS: Readonly<Record<LanguageSupport['receiverModel'], ReceiverModel>> = {
+  'package-scoped': PACKAGE_SCOPED_MODEL,
+  'file-scoped': FILE_SCOPED_MODEL,
+};
 
+/** A format's receiver model, as its language's registry entry names it (a
+ *  format with no entry of its own resolves the file-scoped way). */
 function receiverModelFor(format: string): ReceiverModel {
-  return RECEIVER_MODELS[format] ?? TS_RECEIVER_MODEL;
+  return RECEIVER_MODELS[supportFor(format).receiverModel];
 }
 
 // ── The gate mirror ──────────────────────────────────────────────────────────

@@ -135,8 +135,9 @@ registering its readers and its `LanguageSupport` entry; no rule or phase step
 changes.
 
 - Receiver models own every per-language receiver step: `ReceiverModel` has
-  `fold`, `passesDbContext` and `verdict` (package-scoped vs file-scoped), and
-  the consumers dispatch by format through `receiverModelFor`. The provenance
+  `fold`, `passesDbContext` and `verdict` (package-scoped vs file-scoped). Which
+  model a language uses is its registry entry's `receiverModel`;
+  `receiverModelFor` looks it up there, with no table keyed by format. The provenance
   union is opened only in `receiverProvenance.ts` (`rehydrateWithinFileProvenance`,
   `fileScopedProjection`), by payload, as a Rust `match` would.
 

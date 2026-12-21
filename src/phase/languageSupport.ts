@@ -70,6 +70,10 @@ export interface LanguageSupport {
   /** The scope whose files share bindings, so a name bound in one is in reach
    *  in all (Go: the package directory); null when a file's bindings are its own. */
   bindingScope(file: string): string | null;
+  /** How the language's database receivers are resolved: through bindings
+   *  shared across a package (`package-scoped`), or a file's own bindings and
+   *  its receiver activity (`file-scoped`). */
+  readonly receiverModel: 'package-scoped' | 'file-scoped';
 }
 
 const TYPESCRIPT: LanguageSupport = {
@@ -93,6 +97,7 @@ const TYPESCRIPT: LanguageSupport = {
   testFiles: { indexedInRun: false, read: (file) => extractTestFileRoot(file) },
   modulePaths: () => [],
   bindingScope: () => null,
+  receiverModel: 'file-scoped',
 };
 
 const GO: LanguageSupport = {
@@ -121,6 +126,7 @@ const GO: LanguageSupport = {
   testFiles: { indexedInRun: true, read: (file) => extractFunctionIndex(file) },
   modulePaths: (projectRoot, files) => readGoModules(projectRoot, files).map((m) => m.path),
   bindingScope: (file) => path.dirname(file),
+  receiverModel: 'package-scoped',
 };
 
 const LUA: LanguageSupport = {
