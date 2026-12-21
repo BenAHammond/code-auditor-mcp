@@ -17,36 +17,58 @@ import { registerRawNode } from './rawNode.js';
  * Convert a tree-sitter TreeSitterNode to an ASTNode.
  * The raw TreeSitterNode reference is preserved so adapters can access
  * tree-sitter-specific properties when needed.
-  * @param language
-  * @param node
-  * @param parent
-  * @returns
+ *
+ * Iterative, with an explicit work stack: a recursive walk overflowed the call
+ * stack on deeply nested expressions (a long `+` concatenation), and the reader
+ * that called it then dropped the whole file's facts. The tree built is the same
+ * either way: node types, ranges, child order and parent links.
+ *
+ * @param node - The tree-sitter node to convert (usually the root).
+ * @param parent - The converted parent to link the result to, if any.
+ * @param language - Unused; kept for callers that pass it.
+ * @returns The converted node.
  */
 export function toASTNode(
   node: TreeSitterNode,
   parent?: ASTNode,
   language: string = 'typescript'
 ): ASTNode {
+  void language;
+  const root = convertOne(node, parent);
+  const work: Array<[TreeSitterNode, ASTNode]> = [[node, root]];
+  for (let item = work.pop(); item; item = work.pop()) {
+    const [raw, converted] = item;
+    const childNodes = raw.children.filter(
+      (c: TreeSitterNode) => c.isNamed || isSignificantAnonymous(c)
+    );
+    if (childNodes.length === 0) continue;
+    converted.children = childNodes.map((c: TreeSitterNode) => {
+      const child = convertOne(c, converted);
+      work.push([c, child]);
+      return child;
+    });
+  }
+  return root;
+}
+
+/**
+ * One node, without its children: type, range, location, raw-node link and
+ * parent, in that property order.
+ *
+ * @param node - The tree-sitter node.
+ * @param parent - The converted parent, if any.
+ * @returns The converted node, children not yet attached.
+ */
+function convertOne(node: TreeSitterNode, parent: ASTNode | undefined): ASTNode {
   const astNode: ASTNode = {
     type: node.type,
     range: [node.startIndex, node.endIndex],
     location: toSourceLocation(node),
   };
   registerRawNode(astNode, node);
-
   if (parent) {
     astNode.parent = parent;
   }
-
-  // Build children recursively from named + significant children
-  const childNodes = node.children.filter(
-    (c: TreeSitterNode) => c.isNamed || isSignificantAnonymous(c)
-  );
-
-  if (childNodes.length > 0) {
-    astNode.children = childNodes.map((c: TreeSitterNode) => toASTNode(c, astNode, language));
-  }
-
   return astNode;
 }
 
@@ -196,6 +218,13 @@ const SIGNIFICANT_ANONYMOUS_TYPES = new Set([
   '?', '.', '?.', '...',
 ]);
 
-function isSignificantAnonymous(node: TreeSitterNode): boolean {
+/**
+ * Whether an unnamed node (punctuation, keyword) is kept as a child when
+ * converting: the operators, modifiers and separators the analyzers read.
+ *
+ * @param node - An unnamed tree-sitter node.
+ * @returns True when the converted tree keeps it.
+ */
+export function isSignificantAnonymous(node: TreeSitterNode): boolean {
   return SIGNIFICANT_ANONYMOUS_TYPES.has(node.type);
 }

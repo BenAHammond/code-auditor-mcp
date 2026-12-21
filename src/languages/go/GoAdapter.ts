@@ -814,10 +814,25 @@ export class TreeSitterGoAdapter extends GoOptionalCapabilities implements Langu
    * - binary_expression with + operator (string concatenation)
    * Plain string literals (interpreted_string_literal, raw_string_literal)
    * are never dynamic.
-   * @param node
-   * @returns
+   *
+   * @param node - The node to judge.
+   * @returns True when the string is built at run time.
    */
   isDynamicStringConstruction(node: ASTNode): boolean {
+    return this.dynamicConstruction(node, new Set());
+  }
+
+  /**
+   * {@link isDynamicStringConstruction} with the calls already followed. A
+   * variable reassigned from a call that takes it (`q = strings.TrimSpace(q)`)
+   * names that call among its own values; following it again is a cycle, and
+   * it adds nothing the first visit did not.
+   *
+   * @param node - The node to judge.
+   * @param followed - Ids of the calls whose SQL argument was already followed.
+   * @returns True when the string is built at run time.
+   */
+  private dynamicConstruction(node: ASTNode, followed: Set<number>): boolean {
     const raw = getRawNode(node);
     const type = raw.type;
 
@@ -835,7 +850,9 @@ export class TreeSitterGoAdapter extends GoOptionalCapabilities implements Langu
       // A database call: only its SQL argument can inject. The arguments
       // after it are bound values the driver never splices into the SQL. A
       // variable argument stands for every value assigned to it.
-      return sqlValueNodes(raw).nodes.some((v) => this.isDynamicStringConstruction(v));
+      if (followed.has(raw.id)) return false;
+      followed.add(raw.id);
+      return sqlValueNodes(raw).nodes.some((v) => this.dynamicConstruction(v, followed));
     }
 
     if (type === 'binary_expression') {
@@ -850,11 +867,25 @@ export class TreeSitterGoAdapter extends GoOptionalCapabilities implements Langu
    * - For fmt.Sprintf: args after the format string are dynamic
    * - For binary +: non-literal operands are dynamic
    * - For strings.Join: the parts slice is dynamic
-   * @param node
-   * @param sourceCode
-   * @returns
+   *
+   * @param node - The string construction.
+   * @param sourceCode - The file's source text.
+   * @returns The parts not fixed at compile time.
    */
   getDynamicParts(node: ASTNode, sourceCode: string): DynamicPart[] {
+    return this.dynamicParts(node, sourceCode, new Set());
+  }
+
+  /**
+   * {@link getDynamicParts} with the calls already followed; see
+   * {@link dynamicConstruction} for the cycle this stops.
+   *
+   * @param node - The string construction.
+   * @param sourceCode - The file's source text.
+   * @param followed - Ids of the calls whose SQL argument was already followed.
+   * @returns The parts not fixed at compile time.
+   */
+  private dynamicParts(node: ASTNode, sourceCode: string, followed: Set<number>): DynamicPart[] {
     const raw = getRawNode(node);
     const type = raw.type;
 
@@ -866,9 +897,11 @@ export class TreeSitterGoAdapter extends GoOptionalCapabilities implements Langu
       if (!isKnownFormatter) {
         // A variable argument: the parts of every value assigned to it, less
         // the variable itself (`q = q + " AND b = ?"` extends what q held).
+        if (followed.has(raw.id)) return [];
+        followed.add(raw.id);
         const { nodes, name } = sqlValueNodes(raw);
         return nodes
-          .flatMap((v) => this.getDynamicParts(v, sourceCode))
+          .flatMap((v) => this.dynamicParts(v, sourceCode, followed))
           .filter((part) => name === null || part.text.trim() !== name);
       }
       return this.extractCallDynamicParts(raw, sourceCode);
