@@ -84,6 +84,9 @@ export function isFunctionalComponent(node: ASTNode): boolean {
   }
 
   if (node.type === 'arrow_function') {
+    // `const X = () => <jsx/>` is one component, held by the declaration below;
+    // counting its arrow too reported every finding on it twice.
+    if (initialisesDeclaration(node)) return false;
     return returnsJSX(node);
   }
 
@@ -101,6 +104,21 @@ export function isFunctionalComponent(node: ASTNode): boolean {
   }
 
   return false;
+}
+
+/**
+ * Whether an arrow function is the value of a `const`/`let`/`var` declarator
+ * directly (not wrapped in `memo(…)` or another call), so the declaration is
+ * the component's node.
+ *
+ * @param node - An `arrow_function` node.
+ * @returns True when its parent is a variable declarator inside a declaration.
+ */
+function initialisesDeclaration(node: ASTNode): boolean {
+  const declarator = node.parent;
+  const declaration = declarator?.parent;
+  return declarator?.type === 'variable_declarator'
+    && (declaration?.type === 'lexical_declaration' || declaration?.type === 'variable_declaration');
 }
 
 /**
