@@ -30,13 +30,10 @@
 
 import { describe, it, expect, beforeAll } from 'vitest';
 import { fileURLToPath } from 'node:url';
-import { dirname, join, relative } from 'node:path';
-import { mkdtemp, cp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { expectCompleteSet } from './helpers/fixtureAudit.js';
 import { initializeLanguages } from '../languages/index.js';
 import { initParsers } from '../languages/tree-sitter/parser.js';
-import { createAuditRunner } from '../auditRunner.js';
-import type { Violation } from '../types.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const FIXTURE_ROOT = join(__dirname, '..', '..', 'tests', 'fixtures', 'composite');
@@ -46,33 +43,6 @@ beforeAll(async () => {
   await initParsers();
 }, 30_000);
 
-/** Copy a fixture to a clean temp dir and return the normalized finding set. */
-async function auditFixture(fixture: string): Promise<string[]> {
-  const src = join(FIXTURE_ROOT, fixture);
-  const tmp = await mkdtemp(join(tmpdir(), 'ca-composite-'));
-  try {
-    await cp(src, tmp, { recursive: true });
-    const result = await createAuditRunner({ projectRoot: tmp, writeToLedger: false } as any).run();
-    const all: Violation[] = Object.values(result.analyzerResults as Record<string, any>).flatMap(
-      (r: any) => r.violations ?? [],
-    );
-    return all
-      .map((v: any) => {
-        const file = v.file ? relative(tmp, v.file) : '(no file)';
-        const rule = `${v.analyzer}::${v.rule ?? v.type ?? v.issueType ?? '(none)'}`;
-        return `${rule}@${file}:${v.line ?? ''}`;
-      })
-      .sort();
-  } finally {
-    await rm(tmp, { recursive: true, force: true });
-  }
-}
-
-/** Assert the complete finding set of a fixture equals the declared list. */
-async function expectCompleteSet(fixture: string, expected: string[]): Promise<void> {
-  const actual = await auditFixture(fixture);
-  expect(actual).toEqual([...expected].sort());
-}
 
 describe('composite fixtures — full analyzer set, complete finding set by equality', () => {
   // ─────────────────────────────────────────────────────────────────────
@@ -92,7 +62,7 @@ describe('composite fixtures — full analyzer set, complete finding set by equa
   // ─────────────────────────────────────────────────────────────────────
   describe('data-access', () => {
     it('fires exactly the N+1, the bare UPDATE, and the never-read write', async () => {
-      await expectCompleteSet('data-access', [
+      await expectCompleteSet(FIXTURE_ROOT, 'data-access', [
         'cross-domain::cross-domain/written-never-read@src/mixed.ts:22',
         'data-access::loop-query@src/mixed.ts:31',
         'data-access::unfiltered-query@src/mixed.ts:38',
@@ -115,7 +85,7 @@ describe('composite fixtures — full analyzer set, complete finding set by equa
   // ─────────────────────────────────────────────────────────────────────
   describe('class-structure', () => {
     it('fires the four SOLID rules and the now-unconditional documentation rules', async () => {
-      await expectCompleteSet('class-structure', [
+      await expectCompleteSet(FIXTURE_ROOT, 'class-structure', [
         'documentation::parameter-documentation@src/classes.ts:27',
         'documentation::parameter-documentation@src/classes.ts:64',
         'documentation::parameter-documentation@src/classes.ts:73',
@@ -140,7 +110,7 @@ describe('composite fixtures — full analyzer set, complete finding set by equa
   // ─────────────────────────────────────────────────────────────────────
   describe('cross-file', () => {
     it('flags only the orphan module, resolving the barrel chain', async () => {
-      await expectCompleteSet('cross-file', [
+      await expectCompleteSet(FIXTURE_ROOT, 'cross-file', [
         'dependency-graph::unreferenced-module@src/orphan.ts:1',
       ]);
     });
@@ -156,7 +126,7 @@ describe('composite fixtures — full analyzer set, complete finding set by equa
   // ─────────────────────────────────────────────────────────────────────
   describe('styles', () => {
     it('fires undefined-class, token-bypass, and the lone z-index', async () => {
-      await expectCompleteSet('styles', [
+      await expectCompleteSet(FIXTURE_ROOT, 'styles', [
         'styles::styles/token-bypass@src/Button.tsx:3',
         'styles::styles/undefined-class@src/Button.tsx:3',
         'styles::styles/z-index-singleton@src/tokens.css:9',
@@ -176,7 +146,7 @@ describe('composite fixtures — full analyzer set, complete finding set by equa
   // ─────────────────────────────────────────────────────────────────────
   describe('schema', () => {
     it('flags the unknown and mis-named tables plus the lifecycle reads', async () => {
-      await expectCompleteSet('schema', [
+      await expectCompleteSet(FIXTURE_ROOT, 'schema', [
         'cross-domain::cross-domain/read-never-written@src/queries.ts:8',
         'cross-domain::cross-domain/read-never-written@src/queries.ts:13',
         'cross-domain::cross-domain/read-never-written@src/queries.ts:18',
@@ -203,7 +173,7 @@ describe('composite fixtures — full analyzer set, complete finding set by equa
   // ─────────────────────────────────────────────────────────────────────
   describe('schema-stale', () => {
     it('flags the dropped table as stale (not unknown) and the never-created table as unknown', async () => {
-      await expectCompleteSet('schema-stale', [
+      await expectCompleteSet(FIXTURE_ROOT, 'schema-stale', [
         'cross-domain::cross-domain/read-never-written@src/queries.ts:8',
         'cross-domain::cross-domain/read-never-written@src/queries.ts:13',
         'cross-domain::cross-domain/read-never-written@src/queries.ts:18',
@@ -222,7 +192,7 @@ describe('composite fixtures — full analyzer set, complete finding set by equa
   // ─────────────────────────────────────────────────────────────────────
   describe('wrapping-matrix', () => {
     it('fires single-responsibility only on the two mixed-concern functions', async () => {
-      await expectCompleteSet('wrapping-matrix', [
+      await expectCompleteSet(FIXTURE_ROOT, 'wrapping-matrix', [
         'solid::solid/single-responsibility@src/concerns.ts:17',
         'solid::solid/single-responsibility@src/concerns.ts:23',
       ]);

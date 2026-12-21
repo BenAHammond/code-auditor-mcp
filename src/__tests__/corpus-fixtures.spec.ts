@@ -32,13 +32,10 @@
 
 import { describe, it, expect, beforeAll } from 'vitest';
 import { fileURLToPath } from 'node:url';
-import { dirname, join, relative } from 'node:path';
-import { mkdtemp, cp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { expectCompleteSet } from './helpers/fixtureAudit.js';
 import { initializeLanguages } from '../languages/index.js';
 import { initParsers } from '../languages/tree-sitter/parser.js';
-import { createAuditRunner } from '../auditRunner.js';
-import type { Violation } from '../types.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const FIXTURE_ROOT = join(__dirname, '..', '..', 'tests', 'fixtures', 'corpus');
@@ -48,33 +45,6 @@ beforeAll(async () => {
   await initParsers();
 }, 30_000);
 
-/** Copy a fixture to a clean temp dir and return the normalized finding set. */
-async function auditFixture(fixture: string): Promise<string[]> {
-  const src = join(FIXTURE_ROOT, fixture);
-  const tmp = await mkdtemp(join(tmpdir(), 'ca-corpus-'));
-  try {
-    await cp(src, tmp, { recursive: true });
-    const result = await createAuditRunner({ projectRoot: tmp, writeToLedger: false } as any).run();
-    const all: Violation[] = Object.values(result.analyzerResults as Record<string, any>).flatMap(
-      (r: any) => r.violations ?? [],
-    );
-    return all
-      .map((v: any) => {
-        const file = v.file ? relative(tmp, v.file) : '(no file)';
-        const rule = `${v.analyzer}::${v.rule ?? v.type ?? v.issueType ?? '(none)'}`;
-        return `${rule}@${file}:${v.line ?? ''}`;
-      })
-      .sort();
-  } finally {
-    await rm(tmp, { recursive: true, force: true });
-  }
-}
-
-/** Assert the complete finding set of a fixture equals the declared list. */
-async function expectCompleteSet(fixture: string, expected: string[]): Promise<void> {
-  const actual = await auditFixture(fixture);
-  expect(actual).toEqual([...expected].sort());
-}
 
 describe('corpus-derived fixtures — full analyzer set, complete finding set by equality', () => {
   // ─────────────────────────────────────────────────────────────────────
@@ -107,7 +77,7 @@ describe('corpus-derived fixtures — full analyzer set, complete finding set by
   // ─────────────────────────────────────────────────────────────────────
   describe('d1-workers', () => {
     it('fires only the eager-N+1 control and the never-read write', async () => {
-      await expectCompleteSet('d1-workers', [
+      await expectCompleteSet(FIXTURE_ROOT, 'd1-workers', [
         'cross-domain::cross-domain/written-never-read@src/statements.ts:26',
         'data-access::loop-query@src/statements.ts:43',
         'documentation::parameter-documentation@src/escapes.ts:40',
@@ -146,7 +116,7 @@ describe('corpus-derived fixtures — full analyzer set, complete finding set by
   // ─────────────────────────────────────────────────────────────────────
   describe('crowd-answer-game', () => {
     it('fires only the bare-UPDATE unfiltered write', async () => {
-      await expectCompleteSet('crowd-answer-game', [
+      await expectCompleteSet(FIXTURE_ROOT, 'crowd-answer-game', [
         'data-access::unfiltered-query@src/writes.ts:21',
         'documentation::return-documentation@src/db.ts:18',
       ]);
