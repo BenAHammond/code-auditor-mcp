@@ -38,7 +38,7 @@ import type {
 } from '../types.js';
 import type { Severity } from '../../types.js';
 import { RULE_REGISTRY } from '../../analyzers/ruleRegistry.js';
-import { goPackageSurfaceByFile } from '../goPackageBindings.js';
+import { goPackageSurfaceByFile } from '../packageSurface.js';
 import { unguardedAccesses } from '../../core/guardedFields.js';
 import { goroutineMapWrites } from '../../core/concurrentMapWrites.js';
 

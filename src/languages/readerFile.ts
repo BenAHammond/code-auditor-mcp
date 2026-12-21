@@ -6,12 +6,13 @@
  */
 
 import type { AST, LanguageAdapter } from './types.js';
+import type { Format } from '../facts/format.js';
 
 /** One parsed file as a reader sees it. */
 export interface ReaderFile {
   readonly file: string;
   /** The format the file was parsed as (`typescript`, `tsx`, `go`, `lua`, …). */
-  readonly format: string;
+  readonly format: Format;
   readonly source: string;
   readonly ast: AST;
   readonly adapter: LanguageAdapter;

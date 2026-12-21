@@ -1305,253 +1305,21 @@ export type NilErrReturnFact = import('../languages/go/nilErrReturns.js').NilErr
 
 
 
-/**
- * One Go file's package-scope declarations, as the `go-package-bindings`
- * producer projects them (Spec 70 Item 4, 2a). The per-file half of
- * `buildGoPackageBindings` (`goResolution.ts`): top-level `function_declaration` /
- * `method_declaration` (name + return type), `type_declaration` → `type_spec`
- * (name), and `var_declaration` → `var_spec` (name + type + value), first-wins
- * deduped by name within the file. The cross-file receiver-provenance fixed
- * point groups these by directory (a Go package is directory-scoped) and merges
- * first-wins to rebuild the package symbol table — the exact
- * `Map<string, GoBinding>` the legacy `resolveCorpusReceivers` fed its Go arm.
- *
- * `bindings` is the serializable projection of `Map<string, GoBinding>` — one
- * `{name, binding}` pair per entry. `GoPackageBindingDetail` and
- * `GoPackageValueDescriptor` are object-literal `type` aliases (not the
- * `GoBinding` / `GoValueDescriptor` `interface`s they project, which do not
- * satisfy §4's `Serializable` index-signature arm); they carry the same fields
- * byte-for-byte so the fixed point rehydrates a `GoBinding` with no translation.
- */
-export type GoPackageBindingFact = {
-  file: string;
-  /** The scope whose files share these declarations (Go: the package directory). */
-  scope: string;
-  bindings: readonly GoPackageBinding[];
-  /** Each top-level function's and method's results, judged for SQL: per
-   *  result, null when it can hold a caller-chosen value, else the sibling-file
-   *  names it is value-free given (`goDeclarationResults`). */
-  results: readonly GoDeclarationResults[];
-  /** Each package-level constant holding SQL text: its text, with any name
-   *  declared in a sibling file kept as a mark (`goBuiltSqlTemplate`). */
-  constantSql: readonly { name: string; text: string }[];
-  /** Each top-level function (not method) whose last result is `error`, with
-   *  its result count (`goErrorResultFunctions`). */
-  errorResults: readonly { name: string; count: number }[];
-  /** The file's imports: the name it uses for each package, and its path. */
-  imports: readonly { name: string; source: string }[];
-  /** Each interface type the file declares. */
-  interfaces: readonly GoInterfaceMethods[];
-};
 
-/** What one Go interface type requires. */
-export type GoInterfaceMethods = {
-  name: string;
-  methods: readonly string[];
-  /** The types it embeds, as written (`Reader`, `io.Closer`). */
-  embeds: readonly string[];
-};
 
-/** One function's (or same-named methods') per-result verdicts. */
-export type GoDeclarationResults = {
-  name: string;
-  results: ReadonlyArray<readonly string[] | null>;
-};
 
-/** One package-scope binding: the declaration name keyed to its `GoBinding`. */
-export type GoPackageBinding = {
-  name: string;
-  binding: GoPackageBindingDetail;
-};
 
-/**
- * The serializable projection of `GoBinding` (`goResolution.ts`). `kind` mirrors
- * the full `GoBindingKind` union — package scope only ever produces
- * `function`/`method`/`type`/`variable`/`const`, but keeping the wider union makes the
- * projection assignable from any `GoBinding` with no narrowing.
- */
-export type GoPackageBindingDetail = {
-  kind: GoPackageBindingKind;
-  /** Import source path (kind === 'import'). */
-  source?: string;
-  /** Type-annotation text (variable / parameter / field). */
-  typeText?: string;
-  /** Return-type text (function / method) — `(*sql.DB, error)`. */
-  returnTypeText?: string;
-  /** Initializer / value expression (variable / field), serializable. */
-  value?: GoPackageValueDescriptor;
-  /** The declaring function's start offset (a parameter or local). */
-  scope?: number;
-};
 
-/** The `GoBindingKind` union, mirrored so the projection needs no import. */
-export type GoPackageBindingKind =
-  | 'import'
-  | 'variable'
-  | 'parameter'
-  | 'field'
-  | 'function'
-  | 'method'
-  | 'type'
-  | 'const';
 
-/**
- * The serializable projection of `GoValueDescriptor` (`goResolution.ts`) — the
- * node type, its text, and the `function`/`operand`/`type` named children the
- * classifier reads, recursively bounded (depth 4) in the producer.
- */
-export type GoPackageValueDescriptor = {
-  type: string;
-  text: string;
-  function?: GoPackageValueDescriptor | null;
-  operand?: GoPackageValueDescriptor | null;
-  typeNode?: GoPackageValueDescriptor | null;
-};
 
-/**
- * One file's within-file-provenance projection, as the `within-file-provenance`
- * producer serializes it (Spec 70 Item 4 / Item 3). This is the *extract* half
- * of the TS/Go within-file-provenance split — everything the fixed point reads,
- * projected with no AST and no live node — so the corpus `receiver-provenance`
- * producer can re-derive a file's DB-provenanced names without re-parsing it.
- *
- * Tagged by `format` so the corpus producer rehydrates the projection into the
- * owning format's `classify` input. The descriptor pieces (`TsExpressionDescriptor`,
- * `PropagationRule`, `ClassCall`) are reused *as* the serializable projection:
- * they are already closed object-literal `type`s with no `interface`/`Map`/`Set`
- * member, so they satisfy §4's `Serializable` as-is (the `GoPackageValueDescriptor`
- * parallel exists only because `GoValueDescriptor` is an `interface`). The two
- * non-serializable members of `TsWithinFileProvenanceExtract` — `seeds`
- * (`Map<string, ProvenanceEvidence>`) and `localFunctions` (`Set<string>`) — and
- * the two `interface`s (`OwnCall`, `ProvenanceEvidence`) are projected here as
- * arrays and `type` aliases respectively.
- */
-export type WithinFileProvenanceFact =
-  | { readonly file: string; readonly format: 'typescript' | 'tsx' | 'javascript'; readonly ts: TsWithinFileProvenanceProjection }
-  | { readonly file: string; readonly format: 'go'; readonly go: GoWithinFileProvenanceProjection };
 
-/** The serializable TS-family extract projection. */
-export type TsWithinFileProvenanceProjection = {
-  readonly seeds: readonly ProvenanceEvidenceFact[];
-  readonly bindings: readonly TsBindingFact[];
-  readonly localFunctions: readonly string[];
-  readonly propagationRules: readonly PropagationRule[];
-  readonly wrapperFunctions: readonly {
-    readonly name: string;
-    readonly ownCalls: readonly WithinFileOwnCall[];
-    /** The parameter positions the body sends as SQL (`wrapperSqlParams`); omitted when none. */
-    readonly sqlParams?: readonly number[];
-    /** Bare calls passing the function's own parameters (`forwardingCalls`); omitted when none. */
-    readonly forwards?: readonly { readonly callee: string; readonly paramArgs: readonly (number | null)[] }[];
-  }[];
-  readonly wrapperClasses: readonly { readonly name: string; readonly classCalls: readonly ClassCall[] }[];
-  readonly returningFunctions: readonly { readonly name: string; readonly returnExprs: readonly TsExpressionDescriptor[] }[];
-  readonly interfaceFields: readonly InterfaceFieldFact[];
-};
 
-/**
- * The serializable projection of `extractInterfaceFields` (`receiverRoot.ts`) —
- * one interface/type-alias name → its declared field name → type-text pairs, for
- * the member-chain resolution arm (Spec 70 decision B3). `interface Env { DB:
- * D1Database }` projects as `{ name: 'Env', fields: [{ name: 'DB', typeText:
- * 'D1Database' }] }`.
- */
-export type InterfaceFieldFact = {
-  readonly name: string;
-  readonly fields: readonly { readonly name: string; readonly typeText: string }[];
-};
 
-/**
- * The serializable projection of `ProvenanceEvidence` (`provenance.ts`) — an
- * object-literal `type`, not the `interface` it projects, so it satisfies §4.
- * `reason` carries the `ProvenanceReason` union; the rehydrator casts it back
- * (it is a string literal at runtime, so the cast is lossless).
- */
-export type ProvenanceEvidenceFact = {
-  readonly identifier: string;
-  readonly reason: ProvenanceReason;
-  readonly source: string;
-  readonly chain: readonly string[];
-  readonly packageName?: string;
-  /** `ProvenanceEvidence.callResultIsData` — a data-returning function wrapper. */
-  readonly callResultIsData?: true;
-  /** `ProvenanceEvidence.sqlParams` — a wrapper's SQL parameter positions. */
-  readonly sqlParams?: readonly number[];
-};
 
-/** The serializable projection of `OwnCall` (`tsExpressionDescriptor.ts`). */
-export type WithinFileOwnCall = {
-  readonly callee: TsExpressionDescriptor | null;
-  readonly isD1Rest: boolean;
-  /** `OwnCall.sqlParam` — the parameter sent as a member call's SQL argument. */
-  readonly sqlParam?: number;
-};
 
-/**
- * The serializable Go extract projection: the full per-file binding env
- * `buildGoBindingEnv` produces (imports + parameters + short-vars + fields +
- * functions + types — *not* the package-scope `go-package-bindings` set), keyed
- * as name→binding pairs. `GoPackageBinding` already projects the full
- * `GoBinding` union (`GoPackageBindingDetail.kind` is the 7-member
- * `GoPackageBindingKind`), so the same projection carries a file-local binding
- * (parameter/short-var/field) with no narrowing.
- */
-export type GoWithinFileProvenanceProjection = {
-  readonly imports: readonly { readonly name: string; readonly source: string }[];
-  readonly bindings: readonly GoPackageBinding[];
-};
 
-/**
- * The per-file receiver-resolution inputs the corpus-side `dbProvenanced`
- * re-derivation needs beyond the within-file extract (Spec 70 Item 4, step 3):
- * the TS binding environment (`identifyHandle` reads it for declaration
- * resolution), the R3 sites (`applyR3FromSites` re-folds `identifyHandle` over
- * them once the cross-file seed is known), and the DB-shaped activity set
- * (`passesFileGate`'s `dbActivity` signal — provenance-free, so it must be
- * extracted while the AST lives, not re-derived). Go files carry none of these:
- * their binding/import env is already in the Go arm of `within-file-provenance`
- * and `go-package-bindings`, and both `collectDbActivity` and `extractR3Sites`
- * return empty for Go, so this fact is TS-family-only.
- */
-export type ReceiverActivityFact = {
-  readonly file: string;
-  readonly format: 'typescript' | 'tsx' | 'javascript';
-  readonly bindings: readonly TsBindingFact[];
-  readonly r3Sites: readonly ReceiverActivityR3Site[];
-  readonly dbActivity: readonly string[];
-};
 
-/** One TS binding projected serializable: the `Binding` interface's fields as a
- *  closed object-literal `type` (`ValueDescriptor` is already a serializable
- *  `type`). */
-export type TsBindingFact = {
-  readonly name: string;
-  readonly kind: BindingKind;
-  readonly source?: string;
-  readonly importKind?: ImportKind;
-  /** A renamed named import's exported name (`Binding.importedName`). */
-  readonly importedName?: string;
-  readonly typeText?: string;
-  /** A destructured parameter's member path inside `typeText` (`Binding.typePath`). */
-  readonly typePath?: readonly string[];
-  readonly value?: ValueDescriptor;
-  /** A function binding's declared return type (`Binding.returnTypeText`). */
-  readonly returnTypeText?: string;
-  /** The binding's enclosing scope (start byte offset of the enclosing function,
-   *  `0` for top-level). Carried so the corpus-side classifier can key bindings
-   *  on scope rather than name alone. */
-  readonly scope?: number;
-};
 
-/** The serializable projection of `R3Site` (`provenance.ts`, an `interface`). */
-export type ReceiverActivityR3Site = {
-  readonly root: string;
-  readonly receiver: string;
-  readonly method: string;
-  readonly sqlArgument: string;
-  readonly thisField: boolean;
-  readonly thisHeritage: string | null;
-};
 
 /**
  * The cross-file receiver-provenance fixed point (Spec 70 Item 4, 2a), re-derived
@@ -1936,6 +1704,16 @@ import type { ResolvedPredicateElement, ResolvedWhere } from '../facts/queries.j
 
 export type { Format } from '../facts/format.js';
 import type { Format } from '../facts/format.js';
+
+export type { GoPackageBindingFact, GoInterfaceMethods, GoPackageBinding, GoDeclarationResults, GoPackageBindingDetail, GoPackageBindingKind, GoPackageValueDescriptor } from '../facts/packageBindings.js';
+import type { GoPackageBindingFact, GoInterfaceMethods, GoPackageBinding, GoDeclarationResults, GoPackageBindingDetail, GoPackageBindingKind, GoPackageValueDescriptor } from '../facts/packageBindings.js';
+
+export type { WithinFileProvenanceFact, ProvenanceEvidenceFact, WithinFileOwnCall, ReceiverActivityFact, TsBindingFact, TsWithinFileProvenanceProjection, GoWithinFileProvenanceProjection, ReceiverActivityR3Site, InterfaceFieldFact } from '../facts/provenance.js';
+import type { WithinFileProvenanceFact, ProvenanceEvidenceFact, WithinFileOwnCall, ReceiverActivityFact, TsBindingFact, TsWithinFileProvenanceProjection, GoWithinFileProvenanceProjection, ReceiverActivityR3Site, InterfaceFieldFact } from '../facts/provenance.js';
+
+
+
+
 
 export type AstFile = ParsedFile & { readonly ast: AST; readonly adapter: LanguageAdapter };
 

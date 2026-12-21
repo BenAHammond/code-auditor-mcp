@@ -43,7 +43,7 @@ import type { ProvenanceEvidence, R3Site } from '../languages/provenance/provena
 import { barePackageName, classifyRootIdentifier, type Binding, type RootResolutionEnv, type SpecifierResolution, type HeritageFieldResolver } from '../languages/provenance/receiverRoot.js';
 import type { TsWithinFileProvenanceExtract } from '../languages/provenance/tsExpressionDescriptor.js';
 import { classifyBuildProvenance, evidenceFromFact, rehydrateWithinFileProvenance, bindingFromFact, goPackageBindingsByDir } from './receiverProvenance.js';
-import { goPackageSurfaceByFile, settledBySiblingConstants, type GoPackageSurface } from './goPackageBindings.js';
+import { goPackageSurfaceByFile, settledBySiblingConstants, type GoPackageSurface } from './packageSurface.js';
 import { DEFAULT_SCHEMA_CONFIG } from '../analyzers/universal/schema/config.js';
 import type { Dialect } from '../mcp-tools/discoveryQueries.js';
 import { identifyHandle, admitsDbCallSite, type HandleVerdict, type GoWithinFileProvenanceExtract } from '../languages/provenance/handleIdentification.js';

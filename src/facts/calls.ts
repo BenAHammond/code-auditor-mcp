@@ -17,3 +17,15 @@ export interface ImportedCall {
   line: number;
   column: number;
 }
+
+/** One bare call statement whose callee may return a promise. */
+export interface FloatingCall {
+  line: number;
+  column: number;
+  callee: string;
+  /** Set when the callee is declared async in this file. */
+  local: boolean;
+  /** For an imported callee: its exported name and module specifier. */
+  imported?: string;
+  specifier?: string;
+}

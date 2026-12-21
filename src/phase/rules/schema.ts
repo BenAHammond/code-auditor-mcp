@@ -38,7 +38,7 @@
  */
 
 import { declareNeeds } from '../languageCoverage.js';
-import { goPackageSurfaceByFile, settledBySiblingConstants } from '../goPackageBindings.js';
+import { goPackageSurfaceByFile, settledBySiblingConstants } from '../packageSurface.js';
 import type {
   RuleDefinition,
   Finding,

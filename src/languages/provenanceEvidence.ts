@@ -6,8 +6,9 @@
  * languages layer must not import the analyzers.
  */
 
-/** How the provenance was established. */
-export type ProvenanceReason = 'package' | 'binding' | 'propagation' | 'fallback' | 'wrapper' | 'module' | 'sql-argument';
+export type { ProvenanceReason } from '../facts/provenance.js';
+import type { ProvenanceReason } from '../facts/provenance.js';
+
 
 export interface ProvenanceEvidence {
   identifier: string;

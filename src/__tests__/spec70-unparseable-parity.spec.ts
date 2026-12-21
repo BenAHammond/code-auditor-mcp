@@ -33,11 +33,11 @@ import type { UnparseableSql } from '../analyzers/universal/schema/codeAnalysis.
 import { DEFAULT_SCHEMA_CONFIG } from '../analyzers/universal/schema/config.js';
 import type { Dialect } from '../mcp-tools/discoveryQueries.js';
 import { extractSchemaUsageCandidates } from '../phase/schemaUsageCandidates.js';
-import { extractWithinFileProvenance, evidenceToFact } from '../phase/withinFileProvenance.js';
+import { extractWithinFileProvenance, evidenceToFact } from '../languages/provenance/withinFile.js';
 import { extractImportSpecifiers } from '../languages/readers/importSpecifiers.js';
 import { extractExportSymbols } from '../phase/exportSymbols.js';
-import { extractGoPackageBindings } from '../phase/goPackageBindings.js';
-import { extractReceiverActivity } from '../phase/receiverActivity.js';
+import { extractGoPackageBindings } from '../languages/go/packageBindings.js';
+import { extractReceiverActivity } from '../languages/provenance/receiverActivity.js';
 import { computeReceiverProvenance } from '../phase/receiverProvenance.js';
 import { classifyUnparseableSql } from '../phase/receiverConsumers.js';
 import type { AstFile, ReceiverProvenanceFact } from '../phase/types.js';

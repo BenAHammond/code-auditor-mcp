@@ -19,11 +19,12 @@
  * the extract without re-parsing the file.
  */
 
-import type { AstFile, WithinFileProvenanceFact, ProvenanceEvidenceFact, WithinFileOwnCall, TsBindingFact } from './types.js';
-import type { ProvenanceEvidence } from '../languages/provenance/provenance.js';
-import type { OwnCall } from '../languages/provenance/tsExpressionDescriptor.js';
-import type { Binding } from '../languages/provenance/receiverRoot.js';
-import { RESOLUTION_IMPLEMENTATIONS } from '../languages/provenance/handleIdentification.js';
+import type { ReaderFile } from '../readerFile.js';
+import type { WithinFileProvenanceFact, ProvenanceEvidenceFact, WithinFileOwnCall, TsBindingFact } from '../../facts/provenance.js';
+import type { ProvenanceEvidence } from './provenance.js';
+import type { OwnCall } from './tsExpressionDescriptor.js';
+import type { Binding } from './receiverRoot.js';
+import { RESOLUTION_IMPLEMENTATIONS } from './handleIdentification.js';
 
 /** Project a `ProvenanceEvidence` (interface) into its §4-serializable `type`.
  *  Exported so the `receiver-provenance` corpus producer projects the fixed
@@ -82,7 +83,7 @@ export function bindingToFact(name: string, b: Binding): TsBindingFact {
  *   projection, or `[]` for a format with no executable receiver (the producer
  *   is only ever registered for the four code formats).
  */
-export function extractWithinFileProvenance(file: AstFile): WithinFileProvenanceFact[] {
+export function extractWithinFileProvenance(file: ReaderFile): WithinFileProvenanceFact[] {
 
   const impl = RESOLUTION_IMPLEMENTATIONS[file.format];
   const extract = impl.extract(file.ast, file.adapter, file.source);

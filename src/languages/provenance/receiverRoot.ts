@@ -31,6 +31,10 @@ import type { AST, LanguageAdapter, ASTNode } from '../types.js';
 import type { ProvenanceEvidence } from './provenance.js';
 import { isNodeBuiltin, isDbHandleTypeName, dbHandlePackagesForName, handleTypesForPackage, JS_GLOBALS } from './tsEcosystem.js';
 
+export type { BindingKind, ImportKind, ValueDescriptor } from '../../facts/provenance.js';
+import type { BindingKind, ImportKind, ValueDescriptor } from '../../facts/provenance.js';
+
+
 /** A receiver root's disposition (Spec 69 §10 S5e). */
 export type RootDisposition = 'handle' | 'not-handle' | 'unproven';
 
@@ -63,53 +67,8 @@ export type HeritageFieldResolver = (
   args: readonly string[],
 ) => string | null;
 
-/** How a name is bound in the file's scope chain. */
-export type BindingKind =
-  | 'import'
-  | 'variable'
-  | 'parameter'
-  | 'field'
-  | 'function'
-  | 'class'
-  | 'type';
 
-/** How an import binding's specifier was written (Spec 70 criterion 10). A
- *  default/namespace import's local name is arbitrary (it is the package's
- *  handle), while a named import's name is the handle only when the manifest
- *  lists it. */
-export type ImportKind = 'default' | 'named' | 'namespace';
 
-/**
- * A serializable description of a binding's initializer/value expression,
- * extracted from the AST while it lives so a binding can outlive its file
- * without carrying a tree-sitter node (Spec 70 — no AST outliving its file).
- *
- * Classification (which depends on the file's provenance + bindings, unknown at
- * extraction time) is deferred to {@link classifyValue}; the descriptor carries
- * only names and structure, never a node.
- */
-export type ValueDescriptor =
-  | { readonly kind: 'literal' }
-  | { readonly kind: 'identifier'; readonly name: string }
-  | { readonly kind: 'new'; readonly ctorName: string | null }
-  | {
-      readonly kind: 'call';
-      readonly calleeKind: 'identifier' | 'member' | 'other';
-      readonly calleeName: string | null;
-      readonly receiverRoot: string | null;
-    }
-  | {
-      readonly kind: 'member';
-      readonly root: string | null;
-      /** The member chain after the root (`env.BOARD` → `['BOARD']`), or absent
-       *  when a segment is not a plain identifier. Classification resolves the
-       *  root *through this path*: `env.BOARD` is not `env`. */
-      readonly path?: readonly string[];
-    }
-  | { readonly kind: 'as'; readonly typeText: string | null; readonly operand: ValueDescriptor | null }
-  | { readonly kind: 'unwrap'; readonly operand: ValueDescriptor | null }
-  | { readonly kind: 'function' }
-  | { readonly kind: 'other' };
 
 /** A single binding: how a name is declared in a file. */
 export interface Binding {

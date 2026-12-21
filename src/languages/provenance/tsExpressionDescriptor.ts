@@ -28,29 +28,14 @@
 import { classifyRootIdentifier, deriveMemberPath, type Binding, type RootResolutionEnv } from './receiverRoot.js';
 import type { ProvenanceEvidence } from './provenance.js';
 
+export type { TsExpressionDescriptor, PropagationRule, ClassCall } from '../../facts/provenance.js';
+import type { TsExpressionDescriptor, PropagationRule, ClassCall } from '../../facts/provenance.js';
+
+
 // ═══════════════════════════════════════════════════════════════════════════
 // The descriptor (closed set)
 // ═══════════════════════════════════════════════════════════════════════════
 
-export type TsExpressionDescriptor =
-  | { readonly kind: 'await'; readonly operand: TsExpressionDescriptor | null }
-  | { readonly kind: 'new'; readonly ctorName: string | null }
-  | { readonly kind: 'call'; readonly callee: TsExpressionDescriptor | null; readonly args: readonly TsExpressionDescriptor[] }
-  | { readonly kind: 'identifier'; readonly name: string }
-  | {
-      readonly kind: 'member';
-      readonly receiver: TsExpressionDescriptor | null;
-      readonly property: string | null;
-      /**
-       * Full source text of this member node (`getNodeText`). `getMemberExpressionReceiver`
-       * returns the *full text* of a compound receiver (`env.DB` → "env.DB", `this.db` →
-       * "this.db"), and that text cannot be reconstructed from the structural chain once
-       * `this`/`super` collapse to `unproven` — so it is folded here, provenance-free,
-       * exactly like `isD1Rest` and `new.ctorName`.
-       */
-      readonly text: string;
-    }
-  | { readonly kind: 'unproven' }; // residue — literal/object/array/this/super/anything
 
 // ─── Compile-time residue check ──────────────────────────────────────────────
 //
@@ -70,12 +55,6 @@ const _missingDescriptorArm: Exclude<_UnhandledDescriptorKind, 'unproven'> = 'un
 // The extract projection
 // ═══════════════════════════════════════════════════════════════════════════
 
-/** A single-file propagation rule, projected in AST pre-order. */
-export type PropagationRule =
-  | { readonly kind: 'variable-declarator'; readonly names: readonly string[]; readonly value: TsExpressionDescriptor | null }
-  | { readonly kind: 'default-parameter'; readonly name: string; readonly value: TsExpressionDescriptor }
-  | { readonly kind: 'class-field'; readonly field: string; readonly value: TsExpressionDescriptor }
-  | { readonly kind: 'member-assignment'; readonly field: string; readonly value: TsExpressionDescriptor };
 
 /** One call inside a wrapper function's own body (nested functions excluded). */
 export interface OwnCall {
@@ -171,10 +150,6 @@ export type ForwardingCall = {
   readonly paramArgs: readonly (number | null)[];
 };
 
-/** One `new`/call expression inside a wrapper class body (nested classes/functions excluded). */
-export type ClassCall =
-  | { readonly kind: 'new'; readonly ctorName: string | null }
-  | { readonly kind: 'call'; readonly callee: TsExpressionDescriptor | null; readonly isD1Rest: boolean };
 
 export interface TsWithinFileProvenanceExtract {
   /** `extractDBProvenancedImports` — the DB-package import seeds. */

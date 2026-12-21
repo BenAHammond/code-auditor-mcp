@@ -33,7 +33,7 @@ import path from 'node:path';
 import type { RuleDefinition, Finding, SecurityCandidate, FunctionIndexFact } from '../types.js';
 import { buildTsCallResolver } from '../tsCallResolution.js';
 import { RULE_REGISTRY } from '../../analyzers/ruleRegistry.js';
-import { goPackageSurfaceByFile, settledBySiblingConstants } from '../goPackageBindings.js';
+import { goPackageSurfaceByFile, settledBySiblingConstants } from '../packageSurface.js';
 
 const META_INJ = RULE_REGISTRY['command-injection-risk'];
 const META_REQ = RULE_REGISTRY['dynamic-require-of-project-path'];

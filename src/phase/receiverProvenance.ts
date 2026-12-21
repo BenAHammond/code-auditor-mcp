@@ -58,7 +58,7 @@ import {
   type TsconfigPathMap,
 } from '../analyzers/receiverResolution.js';
 import type { GoBinding } from '../languages/go/goResolution.js';
-import { evidenceToFact } from './withinFileProvenance.js';
+import { evidenceToFact } from '../languages/provenance/withinFile.js';
 
 // ── Rehydrators — fact → the seam's classify input, no translation ───────────
 

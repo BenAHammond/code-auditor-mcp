@@ -187,9 +187,9 @@ import { extractGoSqlWrappers } from '../languages/go/sqlWrappers.js';
 import { extractLuaModuleEntities } from '../languages/lua/moduleEntities.js';
 import { extractGoSwitches } from '../languages/go/switches.js';
 import { extractGoImports } from '../languages/go/imports.js';
-import { extractGoPackageBindings } from './goPackageBindings.js';
-import { extractWithinFileProvenance, evidenceToFact } from './withinFileProvenance.js';
-import { extractReceiverActivity } from './receiverActivity.js';
+import { extractGoPackageBindings } from '../languages/go/packageBindings.js';
+import { extractWithinFileProvenance, evidenceToFact } from '../languages/provenance/withinFile.js';
+import { extractReceiverActivity } from '../languages/provenance/receiverActivity.js';
 import { computeReceiverProvenance } from './receiverProvenance.js';
 import { classifyQuerySites, classifySchemaUsage, classifyDataAccessCalls, classifyLoopQueries, type ReceiverResolution } from './receiverConsumers.js';
 

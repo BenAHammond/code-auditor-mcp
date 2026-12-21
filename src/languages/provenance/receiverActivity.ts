@@ -24,10 +24,11 @@
  * no bindings/activity still yields a fragment so the corpus producer sees the file).
  */
 
-import type { AstFile, ReceiverActivityFact, TsBindingFact } from './types.js';
-import { buildBindingScopeIndex } from '../languages/provenance/receiverRoot.js';
-import { collectDbActivity, extractR3Sites } from '../languages/provenance/provenance.js';
-import { bindingToFact } from './withinFileProvenance.js';
+import type { ReaderFile } from '../readerFile.js';
+import type { ReceiverActivityFact, TsBindingFact } from '../../facts/provenance.js';
+import { buildBindingScopeIndex } from './receiverRoot.js';
+import { collectDbActivity, extractR3Sites } from './provenance.js';
+import { bindingToFact } from './withinFile.js';
 
 /**
  * One file's receiver-resolution inputs, as a single `ReceiverActivityFact`.
@@ -36,7 +37,7 @@ import { bindingToFact } from './withinFileProvenance.js';
  *   projected.
  * @returns A one-element array carrying the file's TS receiver-resolution inputs.
  */
-export function extractReceiverActivity(file: AstFile): ReceiverActivityFact[] {
+export function extractReceiverActivity(file: ReaderFile): ReceiverActivityFact[] {
   const bindingScopeIndex = buildBindingScopeIndex(file.ast, file.adapter, file.source);
   const r3Sites = extractR3Sites(file.ast, file.adapter, file.source);
   const dbActivity = collectDbActivity(file.ast, file.adapter, file.source);

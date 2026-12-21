@@ -5,7 +5,8 @@
 import { describe, it, expect, beforeAll } from 'vitest';
 import { initializeLanguages, initParsers } from '../languages/index.js';
 import { parseOne } from './runner.js';
-import { extractGoPackageBindings, goPackageSurfaceByFile } from './goPackageBindings.js';
+import { extractGoPackageBindings } from '../languages/go/packageBindings.js';
+import { goPackageSurfaceByFile } from './packageSurface.js';
 import { extractGoSqlTemplate } from '../languages/provenance/sqlLiteral.js';
 import { fillGoPackageNames } from '../languages/go/goSqlSafety.js';
 
