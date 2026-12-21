@@ -19,7 +19,7 @@
 
 import type { ASTNode, LanguageAdapter } from '../types.js';
 import type { GoResolutionEnv } from '../go/goResolution.js';
-import { goBuiltSqlTemplate, goBuiltSqlText, goSqlArgument, goSqlArgumentValues, type GoSyntaxNode, goNameValues } from '../go/goSqlSafety.js';
+import { goBuiltSqlTemplate, goBuiltSqlText, goSqlArgument, goSqlArgumentValues, goNameValues } from '../go/goSqlSafety.js';
 import { getRawNode } from '../tree-sitter/rawNode.js';
 import { SQL_TAG_NAMES } from '../sql/sqlTags.js';
 
@@ -371,7 +371,7 @@ export function extractStaticSql(
  */
 export function extractGoSqlTemplate(node: ASTNode, adapter: LanguageAdapter): string | null {
   if (adapter.getNodeType(node) !== 'call_expression') return null;
-  const sqlArg = goSqlArgument(getRawNode(node) as unknown as GoSyntaxNode);
+  const sqlArg = goSqlArgument(getRawNode(node));
   return sqlArg ? goBuiltSqlTemplate(sqlArg) : null;
 }
 
@@ -389,7 +389,7 @@ export function extractGoSqlTemplate(node: ASTNode, adapter: LanguageAdapter): s
  */
 export function goHeldSqlSpan(node: ASTNode, adapter: LanguageAdapter): readonly [number, number] | null {
   if (adapter.name !== 'go' || adapter.getNodeType(node) !== 'call_expression') return null;
-  const sqlArg = goSqlArgument(getRawNode(node) as unknown as GoSyntaxNode);
+  const sqlArg = goSqlArgument(getRawNode(node));
   const values = sqlArg?.type === 'identifier' ? goNameValues(sqlArg) : null;
   if (values?.length !== 1 || goBuiltSqlText(values[0]) === null) return null;
   return [values[0].startIndex, values[0].startIndex + values[0].text.length];
@@ -402,7 +402,7 @@ export function goHeldSqlSpan(node: ASTNode, adapter: LanguageAdapter): readonly
  * @returns true when the node encloses the span
  */
 export function nodeEnclosesSpan(node: ASTNode, span: readonly [number, number]): boolean {
-  const raw = getRawNode(node) as unknown as GoSyntaxNode;
+  const raw = getRawNode(node);
   return raw.startIndex <= span[0] && span[1] <= raw.startIndex + raw.text.length;
 }
 
@@ -448,7 +448,7 @@ export function extractGoStaticSql(
   if (adapter.name !== 'go') return null;
   // SQL built by concatenation or fmt.Sprintf: its literal text, values as `?`.
   if (adapter.getNodeType(node) === 'call_expression') {
-    const sqlArg = goSqlArgument(getRawNode(node) as unknown as GoSyntaxNode);
+    const sqlArg = goSqlArgument(getRawNode(node));
     const built = sqlArg ? goBuiltSqlText(sqlArg) : null;
     if (built !== null) return built;
     // A variable holding one statement (`query := fmt.Sprintf(…)`, `q := "…"`)

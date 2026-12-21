@@ -10,7 +10,7 @@
 import { describe, it, expect, beforeAll } from 'vitest';
 import { initializeLanguages } from '../languages/index.js';
 import { initParsers } from '../languages/tree-sitter/parser.js';
-import { initializeOrmAdapters } from '../analyzers/orm/index.js';
+import { initializeOrmAdapters } from '../languages/orm/index.js';
 import { runPhaseModelOverFiles } from '../phase/phaseModel.js';
 import type { InputFile } from '../phase/types.js';
 

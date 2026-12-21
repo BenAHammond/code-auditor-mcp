@@ -6,7 +6,6 @@
  */
 
 import { goDynamicSqlCall } from '../go/goSqlSafety.js';
-import type { GoSyntaxNode } from '../go/goSqlSafety.js';
 import { getRawNode } from '../tree-sitter/rawNode.js';
 import { findEnclosingFunctionIdentity, functionIdentityLabel } from '../functionIdentity.js';
 import type { AST, LanguageAdapter, ASTNode } from '../types.js';
@@ -162,7 +161,7 @@ function collectGoDynamicSqlCandidates(ctx: InjectionCheckContext): DynamicSqlCa
   const { ast, adapter } = ctx;
   const out: DynamicSqlCandidate[] = [];
   for (const call of adapter.findNodes(ast, { custom: (n) => n.type === 'call_expression' })) {
-    const site = goDynamicSqlCall(getRawNode(call) as unknown as GoSyntaxNode);
+    const site = goDynamicSqlCall(getRawNode(call));
     if (!site) continue;
     // tree-sitter positions are 0-based; findings are 1-based.
     const at = site.method.startPosition;

@@ -7,7 +7,7 @@
  * schema_usage table for cross-domain lifecycle analysis.
  */
 
-import type { AST, ASTNode, LanguageAdapter } from '../../languages/types.js';
+import type { AST, ASTNode, LanguageAdapter } from '../types.js';
 
 // ---------------------------------------------------------------------------
 // Extracted table reference (same shape as UniversalSchemaAnalyzer's internal

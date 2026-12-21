@@ -168,7 +168,7 @@ import { loopCallQueries } from './loopCallQueries.js';
 import { buildGoCallResolver } from './goCallResolution.js';
 import { readGoModules } from '../languages/go/goModules.js';
 import { extractDynamicSql } from '../languages/readers/dynamicSql.js';
-import { extractSchemaUsageCandidates } from './schemaUsageCandidates.js';
+import { extractSchemaUsageCandidates } from '../languages/readers/schemaUsageCandidates.js';
 import { extractSchemaCode } from './schemaCode.js';
 import { extractSchemaObjects } from './schemaObjects.js';
 import { readTypeScriptEntities } from '../languages/typescript/entities.js';

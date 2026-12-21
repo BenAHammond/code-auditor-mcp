@@ -56,7 +56,7 @@ import { type Dialect } from './mcp-tools/discoveryQueries.js';
 
 // Import universal analyzers
 import { initializeLanguages } from './languages/index.js';
-import { initializeOrmAdapters } from './analyzers/orm/index.js';
+import { initializeOrmAdapters } from './languages/orm/index.js';
 import { syncStyleIndex } from './styles/styleIndexer.js';
 
 

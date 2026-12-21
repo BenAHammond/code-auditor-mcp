@@ -9,7 +9,7 @@
  */
 
 import type { OrmAdapter, OrmTableReference, OrmSchemaDefinition } from './types.js';
-import type { AST, ASTNode, LanguageAdapter } from '../../languages/types.js';
+import type { AST, ASTNode, LanguageAdapter } from '../types.js';
 
 // ---------------------------------------------------------------------------
 // Table-creation call names

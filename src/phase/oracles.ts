@@ -25,19 +25,11 @@
  * against `fragments.length` would be a meaningless 1-against-1.
  */
 
-import type {
-  AstFile,
-  CompletenessOracle,
-  FileImportsFact,
-  OracleShortfall,
-  ParsedFile,
-  ReactComponentScan,
-  SchemaDeclaration,
-  SchemaUsageCandidatesFact,
-  QuerySiteCandidatesFact,
-  StyleDeclarationsFile,
-  GoPackageBindingFact,
-} from './types.js';
+import type { ReaderFile } from '../languages/readerFile.js';
+import type { FileImportsFact } from '../facts/imports.js';
+import type { QuerySiteCandidatesFact } from '../facts/sql.js';
+import type { GoPackageBindingFact } from '../facts/packageBindings.js';
+import type { CompletenessOracle, OracleShortfall, ParsedFile, ReactComponentScan, SchemaDeclaration, SchemaUsageCandidatesFact, StyleDeclarationsFile } from './types.js';
 import { isFunctionNodeType } from '../languages/readers/functionConcerns.js';
 import { countSqlKeywordOccurrences } from '../languages/readers/dynamicSqlCandidates.js';
 import { getRawNode } from '../languages/tree-sitter/rawNode.js';
@@ -97,7 +89,7 @@ export function oracleShortfall(
 /** Call expressions plus string literals (the adapter decides what a string
  *  literal is in each grammar). */
 function countCallsAndStrings(file: ParsedFile): number {
-  const astFile = file as AstFile;
+  const astFile = file as ReaderFile;
   return astFile.adapter.findNodes(astFile.ast, {
     custom: (n) => n.type === 'call_expression' || astFile.adapter.isStringLiteral(n),
   }).length;
@@ -105,7 +97,7 @@ function countCallsAndStrings(file: ParsedFile): number {
 
 function countNodeTypes(types: readonly string[]): (file: ParsedFile) => number {
   return (file) => {
-    const astFile = file as AstFile;
+    const astFile = file as ReaderFile;
     return astFile.adapter.findNodes(astFile.ast, {
       custom: (n) => types.includes(n.type),
     }).length;
@@ -123,8 +115,8 @@ function countNodeTypes(types: readonly string[]): (file: ParsedFile) => number 
  * @returns The number of function-like, class, and interface declaration nodes.
  */
 export function countFileSymbols(file: ParsedFile): number {
-  const ast = (file as AstFile).ast;
-  return (file as AstFile).adapter.findNodes(ast, {
+  const ast = (file as ReaderFile).ast;
+  return (file as ReaderFile).adapter.findNodes(ast, {
     custom: (n) =>
       isFunctionNodeType(n.type) || n.type === 'class_declaration' || n.type === 'interface_declaration',
   }).length;
@@ -138,8 +130,8 @@ export function countFileSymbols(file: ParsedFile): number {
  * @returns The number of function, method, struct and interface declarations.
  */
 export function countGoFileSymbols(file: ParsedFile): number {
-  const ast = (file as AstFile).ast;
-  return (file as AstFile).adapter.findNodes(ast, {
+  const ast = (file as ReaderFile).ast;
+  return (file as ReaderFile).adapter.findNodes(ast, {
     custom: (n) => {
       if (n.type === 'function_declaration' || n.type === 'method_declaration') return true;
       if (n.type !== 'type_spec') return false;
@@ -170,8 +162,8 @@ export function measuredFileSymbolDeclarations(fragments: readonly unknown[]): n
  * @returns The number of `import_statement` nodes.
  */
 export function countImports(file: ParsedFile): number {
-  const ast = (file as AstFile).ast;
-  return (file as AstFile).adapter.findNodes(ast, {
+  const ast = (file as ReaderFile).ast;
+  return (file as ReaderFile).adapter.findNodes(ast, {
     custom: (n) => n.type === 'import_statement',
   }).length;
 }
@@ -182,8 +174,8 @@ export function countImports(file: ParsedFile): number {
  * @returns The number of `export_statement` nodes.
  */
 export function countExportForm(file: ParsedFile): number {
-  const ast = (file as AstFile).ast;
-  return (file as AstFile).adapter.findNodes(ast, {
+  const ast = (file as ReaderFile).ast;
+  return (file as ReaderFile).adapter.findNodes(ast, {
     custom: (n) => n.type === 'export_statement',
   }).length;
 }
@@ -227,7 +219,7 @@ function walkMatching(root: ASTNode, adapter: LanguageAdapter, pred: (n: ASTNode
  * @returns The number of distinct exported value names.
  */
 export function countExportedValues(file: ParsedFile): number {
-  const root = getRawNode((file as AstFile).ast.root);
+  const root = getRawNode((file as ReaderFile).ast.root);
   const listed = new Set<string>();
   for (const stmt of root.namedChildren) {
     if (stmt.type !== 'export_statement' || stmt.childForFieldName('source')) continue;
@@ -274,7 +266,7 @@ function unquoteText(text: string): string {
  * @returns The number of exported names `collectExports` would emit.
  */
 export function countExportSymbols(file: ParsedFile): number {
-  const astFile = file as AstFile;
+  const astFile = file as ReaderFile;
   const { ast, adapter, source } = astFile;
   let n = 0;
   const stmts = adapter.findNodes(ast, { custom: (x) => x.type === 'export_statement' });
@@ -327,7 +319,7 @@ export const countFunctionIndex = countNodeTypes(['function_declaration', 'arrow
 /** string-literals — count `string` + `template_string` nodes; the producer
  *  emits one literal per node, so this is exact, not merely an upper bound. */
 export const countStringLiterals = (file: ParsedFile): number => {
-  const astFile = file as AstFile;
+  const astFile = file as ReaderFile;
   return astFile.adapter.findNodes(astFile.ast, { custom: (n) => astFile.adapter.isStringLiteral(n) }).length;
 };
 
@@ -395,7 +387,7 @@ export const countFileImports = countNodeTypes(['import_statement', 'import_spec
  * @param file The parsed Lua file whose tree is counted.
  * @returns The number of literal-string `require` calls in the file. */
 export function countLuaRequires(file: ParsedFile): number {
-  const astFile = file as AstFile;
+  const astFile = file as ReaderFile;
   return astFile.adapter.findNodes(astFile.ast, {
     custom: (n) => {
       if (n.type !== 'function_call') return false;
@@ -417,7 +409,7 @@ export const countJsxElements = countNodeTypes(['jsx_element', 'jsx_self_closing
 /** batch-functions — count the function node types the batch walk recognizes; a
  *  function whose span holds no `.batch(`/`.transaction(` is a residual. */
 export const countBatchFunctions = (file: ParsedFile): number => {
-  const astFile = file as AstFile;
+  const astFile = file as ReaderFile;
   return astFile.adapter.findNodes(astFile.ast, { custom: (n) => isFunctionNodeType(n.type) }).length;
 };
 
@@ -452,7 +444,7 @@ export const countTypeDeclarations = countNodeTypes(['type_spec']);
  * @param file - The parsed file to count package-scope bindings for.
  * @returns The number of package-scope bindings `buildGoFileBindings` would emit. */
 export function countGoPackageBindings(file: ParsedFile): number {
-  const astFile = file as AstFile;
+  const astFile = file as ReaderFile;
   if (astFile.adapter.name !== 'go') return 0;
   const root = getRawNode(astFile.ast.root);
   let n = 0;
@@ -544,8 +536,8 @@ export function countDdlOps(file: ParsedFile): number {
  * @returns The number of `declaration` nodes off the CSS AST.
  */
 export function countCssDeclarations(file: ParsedFile): number {
-  const ast = (file as AstFile).ast;
-  return (file as AstFile).adapter.findNodes(ast, {
+  const ast = (file as ReaderFile).ast;
+  return (file as ReaderFile).adapter.findNodes(ast, {
     custom: (n) => n.type === 'declaration',
   }).length;
 }

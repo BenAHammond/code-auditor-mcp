@@ -22,15 +22,8 @@
  * each SQL string against it verbatim (its contract throws on a missing match).
  */
 
-import type {
-  AstFile,
-  DbCallCandidate,
-  FunctionSpanFact,
-  SchemaUsageCandidatesFact,
-  SchemaUsageFact,
-  StringFragmentFact,
-  TaggedTemplateCandidate,
-} from './types.js';
+import type { ReaderFile } from '../readerFile.js';
+import type { DbCallCandidate, FunctionSpanFact, SchemaUsageCandidatesFact, SchemaUsageFact, StringFragmentFact, TaggedTemplateCandidate, TableReference } from '../../facts/schema.js';
 import {
   extractOrmRefs,
   extractQueryBuilderRefs,
@@ -41,32 +34,29 @@ import {
   receiverIsThisRootedLocal,
   extractEnclosingFunctionSpans,
   extractStringFragmentSpans,
-  findClosestNodeAt,
-  findEnclosingFunctionIdentity,
   getCallee,
   getTemplateText,
   getFirstStringArgument,
   getCallLocation,
   hasTemplateArgument,
-  type FindTableReferencesContext,
-} from '../analyzers/universal/schema/codeAnalysis.js';
+} from './tableReferences.js';
+import { findClosestNodeAt } from './dynamicSqlCandidates.js';
+import { findEnclosingFunctionIdentity } from '../functionIdentity.js';
 import {
   getCallExpressionCallee,
   getMemberExpressionReceiver,
   extractMemberExpressionProperty,
   collectLocalFunctionNames,
-} from '../languages/provenance/provenance.js';
-import { resolveReceiverRoot } from '../languages/provenance/receiverRoot.js';
-import { extractImportSpecifiers } from '../languages/readers/importSpecifiers.js';
-import { DEFAULT_SCHEMA_CONFIG, SQL_TAG_NAMES } from '../analyzers/universal/schema/config.js';
-import { hasSqlTag } from '../analyzers/universal/schema/discovery.js';
-import type { TableReference } from '../analyzers/universal/schema/types.js';
+} from '../provenance/provenance.js';
+import { resolveReceiverRoot } from '../provenance/receiverRoot.js';
+import { extractImportSpecifiers } from './importSpecifiers.js';
+import { SQL_TAG_NAMES, hasSqlTag } from '../sql/sqlTags.js';
 
 /** Re-home one provenance-free `TableReference` to a `SchemaUsageFact` — the exact
  *  legacy re-home (`findClosestNodeAt` + `findEnclosingFunctionIdentity`). The
  *  identity is never null for an adapter-backed file, so the `schema-file` arm is
  *  unreachable here (it only served the dead `.sql` strategy). */
-function rehomeRef(ref: TableReference, file: AstFile): SchemaUsageFact {
+function rehomeRef(ref: TableReference, file: ReaderFile): SchemaUsageFact {
   const node = findClosestNodeAt(file.ast.root, ref.location, file.adapter);
   const identity = node ? findEnclosingFunctionIdentity(node, file.adapter, file.file) : null;
   const functionName =
@@ -98,7 +88,7 @@ function rehomeRef(ref: TableReference, file: AstFile): SchemaUsageFact {
  * @param file - The parsed file whose schema-usage candidates are projected.
  * @returns A one-element array carrying the candidates.
  */
-export function extractSchemaUsageCandidates(file: AstFile): SchemaUsageCandidatesFact[] {
+export function extractSchemaUsageCandidates(file: ReaderFile): SchemaUsageCandidatesFact[] {
   const { ast, adapter, source } = file;
 
   // The provenance-free references, extracted + re-homed now.
@@ -110,9 +100,7 @@ export function extractSchemaUsageCandidates(file: AstFile): SchemaUsageCandidat
     .filter((ref) => ref.relation !== undefined)
     .map((ref) => ({ key: ref.relation!, read: rehomeRef(ref, file) }));
   const ormWithKeys = [...new Set(allOrmRefs.filter((ref) => ref.withKey).map((ref) => ref.table))];
-  const queryBuilderRefs = extractQueryBuilderRefs(ast, adapter, source, {
-    config: DEFAULT_SCHEMA_CONFIG,
-  } satisfies FindTableReferencesContext).map((ref) => rehomeRef(ref, file));
+  const queryBuilderRefs = extractQueryBuilderRefs(ast, adapter, source).map((ref) => rehomeRef(ref, file));
   const collectionAdapterRefs = extractCollectionAdapterRefs(ast, adapter, source).map((ref) =>
     rehomeRef(ref, file),
   );
@@ -128,7 +116,7 @@ export function extractSchemaUsageCandidates(file: AstFile): SchemaUsageCandidat
   // Strategy (1) — tagged templates (`sql`SELECT …``). The tag-name gate mirrors
   // `extractTaggedTemplateRefs`' predicate; the provenance-free tag is captured,
   // and the corpus producer resolves the per-site dialect from the tag's package.
-  const sqlTags = DEFAULT_SCHEMA_CONFIG.sqlTagNames ?? [...SQL_TAG_NAMES];
+  const sqlTags: readonly string[] = SQL_TAG_NAMES;
   const tagged: TaggedTemplateCandidate[] = [];
   for (const callNode of adapter.findNodes(ast, {
     custom: (node) => {
@@ -216,7 +204,7 @@ export function extractSchemaUsageCandidates(file: AstFile): SchemaUsageCandidat
       file: file.file,
       sourceCode: source,
       format: file.format === 'go' ? 'go' : 'typescript',
-      hasSqlTag: hasSqlTag(source, DEFAULT_SCHEMA_CONFIG),
+      hasSqlTag: hasSqlTag(source),
       functions,
       stringFragments,
       tagged,

@@ -49,7 +49,7 @@ import type { TsExpressionDescriptor, PropagationRule, ClassCall } from '../lang
 import type { BindingKind, ImportKind, ValueDescriptor } from '../languages/provenance/receiverRoot.js';
 import type { HandleVerdict } from '../languages/provenance/handleIdentification.js';
 import type { Dialect } from '../mcp-tools/discoveryQueries.js';
-import type { UnresolvedQuery, SqlArgReading } from '../analyzers/universal/schema/codeAnalysis.js';
+import type { UnresolvedQuery, SqlArgReading, DbCallCandidate, FunctionSpanFact, SchemaUsageCandidatesFact, SchemaUsageFact, StringFragmentFact, TaggedTemplateCandidate } from '../facts/schema.js';
 import type { VendorSurfaces } from '../languages/dataAccess/vendorSets.js';
 
 
@@ -343,102 +343,10 @@ export type SchemaObject = {
   primaryKeyColumns: readonly string[];
 };
 
-/**
- * The serializable projection of `SchemaUsage` (types.ts). The source type is
- * an `interface`, which does not satisfy §4's `Serializable` index-signature
- * arm; the fact is the same data as a plain object-literal shape.
- */
-export type SchemaUsageFact = {
-  tableName: string;
-  /** The schema or database qualifying the reference (`app` in `app.users`). */
-  schemaName?: string;
-  filePath: string;
-  functionName: string | null;
-  functionStartLine?: number | null;
-  functionStartColumn?: number | null;
-  usageType: 'select' | 'insert' | 'update' | 'delete' | 'create' | 'reference';
-  line: number;
-  column?: number;
-  rawQuery?: string;
-  parameters?: string[];
-  origin?: 'query-builder' | 'collection-adapter';
-};
 
-/** A function/method span, the projection of one enclosing-function node the
- *  corpus `schema-usage` producer uses to re-home a reference to its innermost
- *  enclosing function with no AST. `name` is `adapter.getNodeName`'s text (null
- *  for an anonymous arrow). */
-export type FunctionSpanFact = {
-  readonly startLine: number;
-  readonly startColumn: number;
-  readonly endLine: number;
-  readonly endColumn: number;
-  readonly name: string | null;
-};
 
-/** A string-fragment span, the projection of one `string_fragment` leaf the
- *  corpus `schema-usage` producer uses to re-home a *top-level* reference with no
- *  AST. The legacy re-home (`findClosestNodeAt` + `findEnclosingFunctionIdentity`)
- *  returned the deepest node containing the reference — for a table name inside a
- *  SQL string that node is a `string_fragment`, whose start (the content start,
- *  right after the backtick/quote or a `${…}` substitution) becomes the
- *  top-level coordinate. The end is projected so the corpus producer can test
- *  containment. */
-export type StringFragmentFact = {
-  readonly startLine: number;
-  readonly startColumn: number;
-  readonly endLine: number;
-  readonly endColumn: number;
-};
 
-/** One tagged-template SQL candidate (`sql\`SELECT …\``), extracted un-gated. */
-export type TaggedTemplateCandidate = {
-  readonly tagName: string;
-  readonly templateText: string;
-  readonly location: { line: number; column: number };
-};
 
-/** One DB-call candidate, split by callee shape so the corpus producer can mirror
- *  `dbCallVerdict`'s identifier / member arms. `sqlArgument` feeds
- *  `identifyHandle`'s sql-argument source; `sqlText` is the resolved SQL
- *  `parseSqlTables` reads — or null when the argument is held in an unresolvable
- *  identifier, in which case `unresolved` carries the identifier + location so the
- *  corpus-side reduction can re-admit the call and emit the `unresolved-query`
- *  coverage diagnostic (Spec 70 1b). `sqlText` and `unresolved` are mutually
- *  exclusive: `resolveQuerySql` returns at most one. `sqlTexts` is set only when
- *  the argument holds several statically known texts (a conditional anywhere in
- *  it, inline or in a constant): every text (with `sqlText` its first), each
- *  parsed (`querySqlTexts`). */
-export type DbCallCandidate =
-  | {
-      readonly calleeType: 'identifier';
-      readonly name: string;
-      readonly sqlArgument: string | null;
-      readonly sqlText: string | null;
-      readonly sqlTexts?: readonly string[];
-      readonly unresolved: UnresolvedQuery | null;
-      readonly location: { line: number; column: number };
-      /** Every argument read as it would read in a SQL position (`readSqlArguments`),
-       *  so a wrapper's learned SQL parameter positions select the argument to
-       *  check with no AST. Omitted when no argument could be SQL. */
-      readonly args?: readonly (SqlArgReading | null)[];
-    }
-  | {
-      readonly calleeType: 'member';
-      readonly method: string;
-      readonly root: string;
-      readonly receiver: string | null;
-      readonly thisField: boolean;
-      readonly sqlArgument: string | null;
-      readonly sqlText: string | null;
-      readonly sqlTexts?: readonly string[];
-      readonly unresolved: UnresolvedQuery | null;
-      readonly location: { line: number; column: number };
-      /** `sqlParameterOwner` — set on an unresolved call whose SQL argument is its
-       *  enclosing function's own parameter: that function and the position, so
-       *  a position the wrapper learned makes the call a pass-through. */
-      readonly sqlParamOf?: { readonly fn: string; readonly index: number };
-    };
 
 /** One re-admitted DB-call whose SQL argument is held in an unresolvable
  *  identifier (Spec 70 1b) — the corpus-side `unresolved-query` record, re-derived
@@ -454,41 +362,6 @@ export type UnresolvedQuerySite = {
   readonly reason?: string;
 };
 
-/**
- * One file's un-gated schema-usage candidates — the raw, provenance-free extract
- * the corpus `schema-usage` producer re-gates and re-derives (Spec 70 Item 4,
- * step 3). The split mirrors `query-site-candidates`: the provenance-free half of
- * `findTableReferences` — strategies (4)/(5)/(6) ORM / query-builder /
- * collection-adapter — is extracted *and re-homed* here while the AST lives,
- * while the two provenance-dependent strategies (1) tagged-template and (2)
- * DB-call emit raw candidates the corpus producer re-admits and re-homes once
- * `classifyBuildProvenance` has re-derived `dbProvenanced`. `functions` projects
- * every enclosing-function node so the corpus producer can re-home tagged / DB-call
- * references without walking the tree; `hasSqlTag` is the one gate input a corpus
- * producer cannot re-derive (it scans source text).
- */
-export type SchemaUsageCandidatesFact = {
-  readonly file: string;
-  /** Which receiver resolution re-admits this file's calls (Go: package bindings). */
-  readonly format: 'typescript' | 'go';
-  readonly sourceCode: string;
-  readonly hasSqlTag: boolean;
-  readonly functions: readonly FunctionSpanFact[];
-  readonly stringFragments: readonly StringFragmentFact[];
-  readonly tagged: readonly TaggedTemplateCandidate[];
-  readonly dbCalls: readonly DbCallCandidate[];
-  readonly ormRefs: readonly SchemaUsageFact[];
-  /** ORM references naming a table object (Drizzle): each counts only when the
-   *  run's ORM schema declares that object. */
-  readonly ormObjectRefs: readonly SchemaUsageFact[];
-  /** Relation targets this file declares (`components: many(t)`): each `read`
-   *  counts when some file's relational query asks for its `key`. */
-  readonly ormRelations: readonly { readonly key: string; readonly read: SchemaUsageFact }[];
-  /** The relation keys this file's relational queries ask for (`with: { components }`). */
-  readonly ormWithKeys: readonly string[];
-  readonly queryBuilderRefs: readonly SchemaUsageFact[];
-  readonly collectionAdapterRefs: readonly SchemaUsageFact[];
-};
 
 /**
  * The per-file `style-declarations` fact — the serializable projection of the
@@ -1477,6 +1350,8 @@ import type { WithinFileProvenanceFact, ProvenanceEvidenceFact, WithinFileOwnCal
 
 export type { LoopQueryRawCandidate, GoCallOnResult, DataAccessCallCandidate } from '../facts/dataAccess.js';
 import type { LoopQueryRawCandidate, GoCallOnResult, DataAccessCallCandidate } from '../facts/dataAccess.js';
+
+export type { DbCallCandidate, FunctionSpanFact, SchemaUsageCandidatesFact, SchemaUsageFact, StringFragmentFact, TaggedTemplateCandidate } from '../facts/schema.js';
 
 export type AstFile = ParsedFile & { readonly ast: AST; readonly adapter: LanguageAdapter };
 

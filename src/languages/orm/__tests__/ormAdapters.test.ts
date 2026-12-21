@@ -10,7 +10,7 @@ import { DrizzleAdapter } from '../drizzleAdapter.js';
 import { PrismaAdapter } from '../prismaAdapter.js';
 import { OrmAdapterRegistry } from '../adapterRegistry.js';
 import type { OrmAdapter, OrmTableReference, OrmSchemaDefinition } from '../types.js';
-import type { AST, ASTNode, LanguageAdapter } from '../../../languages/types.js';
+import type { AST, ASTNode, LanguageAdapter } from '../../types.js';
 
 // ---------------------------------------------------------------------------
 // Test helpers

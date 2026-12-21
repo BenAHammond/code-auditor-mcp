@@ -677,7 +677,7 @@ function extractGoSecurityCandidates(file: ReaderFile): SecurityCandidate[] {
       // a literal, or a constant/variable assigned only literals (`gitBin`).
       // A value-free-given-siblings command is emitted with those names for
       // the rule to settle across the package.
-      const raw = (a: ASTNode): GoSyntaxNode => getRawNode(a) as unknown as GoSyntaxNode;
+      const raw = (a: ASTNode): GoSyntaxNode => getRawNode(a);
       const program = goLiteralValue(args[0], file);
       let judged: ASTNode | undefined = program === null ? args[0] : undefined;
       if (program !== null && GO_SHELLS.has(program)) {

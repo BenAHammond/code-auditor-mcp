@@ -9,7 +9,7 @@
  */
 
 import type { OrmAdapter, OrmTableReference, OrmSchemaDefinition } from './types.js';
-import type { AST, LanguageAdapter } from '../../languages/types.js';
+import type { AST, LanguageAdapter } from '../types.js';
 
 // ---------------------------------------------------------------------------
 // Prisma CRUD operation → usage type mapping

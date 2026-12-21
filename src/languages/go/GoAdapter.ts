@@ -839,7 +839,7 @@ export class TreeSitterGoAdapter extends GoOptionalCapabilities implements Langu
     }
 
     if (type === 'binary_expression') {
-      return isGoStringConcatenation(raw as unknown as GoSyntaxNode);
+      return isGoStringConcatenation(raw);
     }
 
     return false;
@@ -898,7 +898,7 @@ export class TreeSitterGoAdapter extends GoOptionalCapabilities implements Langu
     const startIdx = isFormatFunc ? 1 : 0;
     // An argument filling a numeric verb (`%d`, `%f`, `%t`) prints only digits
     // or a boolean, whatever its value: it carries no SQL text.
-    const scalar = goFormatCall(raw as unknown as GoSyntaxNode)?.scalar;
+    const scalar = goFormatCall(raw)?.scalar;
 
     for (let i = startIdx; i < namedChildren.length; i++) {
       if (scalar?.[i - startIdx]) continue;
@@ -925,7 +925,7 @@ export class TreeSitterGoAdapter extends GoOptionalCapabilities implements Langu
    * placeholder (`fmt.Sprintf("x = $%d", len(args))`). See goSqlSafety.ts.
    */
   isSafeInterpolation(node: ASTNode, _ast: AST, _sourceCode: string): boolean {
-    return isGoSafeSqlExpression(getRawNode(node) as unknown as GoSyntaxNode);
+    return isGoSafeSqlExpression(getRawNode(node));
   }
 
   /**
@@ -939,7 +939,7 @@ export class TreeSitterGoAdapter extends GoOptionalCapabilities implements Langu
    */
   formatCall(node: ASTNode, _sourceCode: string): { pieces: readonly string[]; values: readonly { node: ASTNode; scalar: boolean }[] } | null {
     if (node.type !== 'call_expression') return null;
-    const split = goFormatCall(getRawNode(node) as unknown as GoSyntaxNode);
+    const split = goFormatCall(getRawNode(node));
     if (!split) return null;
     const args = this.getChildren(node).find((c) => c.type === 'argument_list');
     const byStart = new Map((args ? this.getChildren(args) : []).map((a) => [a.range[0], a]));
@@ -966,7 +966,7 @@ export class TreeSitterGoAdapter extends GoOptionalCapabilities implements Langu
     const out: { line: number; column: number; method: string }[] = [];
     const visit = (node: ASTNode): void => {
       if (node.type === 'call_expression') {
-        const raw = getRawNode(node) as unknown as GoSyntaxNode;
+        const raw = getRawNode(node);
         const callee = raw.childForFieldName('function');
         const method = callee?.type === 'selector_expression' ? callee.childForFieldName('field') : null;
         const sql = method ? goStatementSqlText(raw) : null;
@@ -990,7 +990,7 @@ export class TreeSitterGoAdapter extends GoOptionalCapabilities implements Langu
    * given — safe if each is a `const` in the package. See goSqlPackageNames.
    */
   siblingConstantDependencies(node: ASTNode, _ast: AST, _sourceCode: string): readonly string[] | null {
-    return goSqlPackageNames(getRawNode(node) as unknown as GoSyntaxNode);
+    return goSqlPackageNames(getRawNode(node));
   }
 
   /**
@@ -1006,7 +1006,7 @@ export class TreeSitterGoAdapter extends GoOptionalCapabilities implements Langu
    *   placeholder-only literal.
    */
   resolveLocalConstant(identifierNode: ASTNode, _ast: AST, _sourceCode: string): ResolvedConstant | null {
-    const raw = getRawNode(identifierNode) as unknown as GoSyntaxNode;
+    const raw = getRawNode(identifierNode);
     if (raw.type !== 'identifier') return null;
     const values = goNameValues(raw);
     if (!values || values.length !== 1) return null;
@@ -1104,7 +1104,7 @@ function isDynamicFormatFunction(funcText: string): boolean {
  * are skipped.
  */
 function extractBinaryDynamicParts(node: ASTNode, _sourceCode: string): DynamicPart[] {
-  return goConcatOperands(getRawNode(node) as unknown as GoSyntaxNode)
+  return goConcatOperands(getRawNode(node))
     .filter((operand) => !isGoStringLiteral(operand))
     .map((operand) => ({
       text: operand.text.trim(),

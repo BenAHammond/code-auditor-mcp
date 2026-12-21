@@ -52,7 +52,7 @@ export function extractGoPackageBindings(file: ReaderFile): GoPackageBindingFact
   const bindings: GoPackageBinding[] = [...buildGoFileBindings(file.ast).entries()].map(
     ([name, binding]) => ({ name, binding }),
   );
-  const root = getRawNode(file.ast.root) as unknown as GoSyntaxNode;
+  const root = getRawNode(file.ast.root);
   const declared = goDeclarationResults(root);
   const results = [...declared].map(([name, verdicts]) => ({ name, results: verdicts }));
   const rawRoot = getRawNode(file.ast.root);
