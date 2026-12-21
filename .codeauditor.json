@@ -246,6 +246,134 @@
       "message": "src/phase orchestrates facts: it does not walk syntax. Syntax walking belongs in a reader under src/languages that emits a fact, or in a LanguageSupport concern. (phase/oracles.ts, the completeness instrumentation, is the recorded exception.)",
       "from": "src/phase/**/!(*.spec|*.test|oracles).ts",
       "to": "src/languages/{astUtils,astParser,dependencyExtractor,typescript/reactDetection,tree-sitter/*}.ts"
+    },
+    {
+      "id": "core-does-no-io:fs",
+      "kind": "ast-pattern",
+      "severity": "critical",
+      "message": "src/core/ is pure computation over plain facts, the part that ports to a native (Rust) core: it does no I/O. Read files or spawn processes in a producer or resolver in src/phase/, and pass the result in as a fact or argument.",
+      "pattern": "import $$$X from 'fs'",
+      "path": "src/core/**/!(*.spec|*.test).ts"
+    },
+    {
+      "id": "core-does-no-io:node:fs",
+      "kind": "ast-pattern",
+      "severity": "critical",
+      "message": "src/core/ is pure computation over plain facts, the part that ports to a native (Rust) core: it does no I/O. Read files or spawn processes in a producer or resolver in src/phase/, and pass the result in as a fact or argument.",
+      "pattern": "import $$$X from 'node:fs'",
+      "path": "src/core/**/!(*.spec|*.test).ts"
+    },
+    {
+      "id": "core-does-no-io:fs-promises",
+      "kind": "ast-pattern",
+      "severity": "critical",
+      "message": "src/core/ is pure computation over plain facts, the part that ports to a native (Rust) core: it does no I/O. Read files or spawn processes in a producer or resolver in src/phase/, and pass the result in as a fact or argument.",
+      "pattern": "import $$$X from 'fs/promises'",
+      "path": "src/core/**/!(*.spec|*.test).ts"
+    },
+    {
+      "id": "core-does-no-io:node:fs-promises",
+      "kind": "ast-pattern",
+      "severity": "critical",
+      "message": "src/core/ is pure computation over plain facts, the part that ports to a native (Rust) core: it does no I/O. Read files or spawn processes in a producer or resolver in src/phase/, and pass the result in as a fact or argument.",
+      "pattern": "import $$$X from 'node:fs/promises'",
+      "path": "src/core/**/!(*.spec|*.test).ts"
+    },
+    {
+      "id": "core-does-no-io:child_process",
+      "kind": "ast-pattern",
+      "severity": "critical",
+      "message": "src/core/ is pure computation over plain facts, the part that ports to a native (Rust) core: it does no I/O. Read files or spawn processes in a producer or resolver in src/phase/, and pass the result in as a fact or argument.",
+      "pattern": "import $$$X from 'child_process'",
+      "path": "src/core/**/!(*.spec|*.test).ts"
+    },
+    {
+      "id": "core-does-no-io:node:child_process",
+      "kind": "ast-pattern",
+      "severity": "critical",
+      "message": "src/core/ is pure computation over plain facts, the part that ports to a native (Rust) core: it does no I/O. Read files or spawn processes in a producer or resolver in src/phase/, and pass the result in as a fact or argument.",
+      "pattern": "import $$$X from 'node:child_process'",
+      "path": "src/core/**/!(*.spec|*.test).ts"
+    },
+    {
+      "id": "core-does-no-io:net",
+      "kind": "ast-pattern",
+      "severity": "critical",
+      "message": "src/core/ is pure computation over plain facts, the part that ports to a native (Rust) core: it does no I/O. Read files or spawn processes in a producer or resolver in src/phase/, and pass the result in as a fact or argument.",
+      "pattern": "import $$$X from 'net'",
+      "path": "src/core/**/!(*.spec|*.test).ts"
+    },
+    {
+      "id": "core-does-no-io:node:net",
+      "kind": "ast-pattern",
+      "severity": "critical",
+      "message": "src/core/ is pure computation over plain facts, the part that ports to a native (Rust) core: it does no I/O. Read files or spawn processes in a producer or resolver in src/phase/, and pass the result in as a fact or argument.",
+      "pattern": "import $$$X from 'node:net'",
+      "path": "src/core/**/!(*.spec|*.test).ts"
+    },
+    {
+      "id": "core-does-no-io:os",
+      "kind": "ast-pattern",
+      "severity": "critical",
+      "message": "src/core/ is pure computation over plain facts, the part that ports to a native (Rust) core: it does no I/O. Read files or spawn processes in a producer or resolver in src/phase/, and pass the result in as a fact or argument.",
+      "pattern": "import $$$X from 'os'",
+      "path": "src/core/**/!(*.spec|*.test).ts"
+    },
+    {
+      "id": "core-does-no-io:node:os",
+      "kind": "ast-pattern",
+      "severity": "critical",
+      "message": "src/core/ is pure computation over plain facts, the part that ports to a native (Rust) core: it does no I/O. Read files or spawn processes in a producer or resolver in src/phase/, and pass the result in as a fact or argument.",
+      "pattern": "import $$$X from 'node:os'",
+      "path": "src/core/**/!(*.spec|*.test).ts"
+    },
+    {
+      "id": "core-does-no-io:worker_threads",
+      "kind": "ast-pattern",
+      "severity": "critical",
+      "message": "src/core/ is pure computation over plain facts, the part that ports to a native (Rust) core: it does no I/O. Read files or spawn processes in a producer or resolver in src/phase/, and pass the result in as a fact or argument.",
+      "pattern": "import $$$X from 'worker_threads'",
+      "path": "src/core/**/!(*.spec|*.test).ts"
+    },
+    {
+      "id": "core-does-no-io:node:worker_threads",
+      "kind": "ast-pattern",
+      "severity": "critical",
+      "message": "src/core/ is pure computation over plain facts, the part that ports to a native (Rust) core: it does no I/O. Read files or spawn processes in a producer or resolver in src/phase/, and pass the result in as a fact or argument.",
+      "pattern": "import $$$X from 'node:worker_threads'",
+      "path": "src/core/**/!(*.spec|*.test).ts"
+    },
+    {
+      "id": "facts-are-types-only:function",
+      "kind": "ast-pattern",
+      "severity": "critical",
+      "message": "src/facts/ holds plain data types only (the serialization boundary a native core reads): no functions, classes or runtime values. Put logic over facts in src/core/.",
+      "pattern": "function $F($$$A) { $$$B }",
+      "path": "src/facts/**/!(*.spec|*.test).ts"
+    },
+    {
+      "id": "facts-are-types-only:class",
+      "kind": "ast-pattern",
+      "severity": "critical",
+      "message": "src/facts/ holds plain data types only (the serialization boundary a native core reads): no functions, classes or runtime values. Put logic over facts in src/core/.",
+      "pattern": "class $C { $$$B }",
+      "path": "src/facts/**/!(*.spec|*.test).ts"
+    },
+    {
+      "id": "facts-are-types-only:typed-function",
+      "kind": "ast-pattern",
+      "severity": "critical",
+      "message": "src/facts/ holds plain data types only (the serialization boundary a native core reads): no functions, classes or runtime values. Put logic over facts in src/core/.",
+      "pattern": "function $F($$$A): $R { $$$B }",
+      "path": "src/facts/**/!(*.spec|*.test).ts"
+    },
+    {
+      "id": "facts-are-types-only:const",
+      "kind": "ast-pattern",
+      "severity": "critical",
+      "message": "src/facts/ holds plain data types only (the serialization boundary a native core reads): no functions, classes or runtime values. Put logic over facts in src/core/.",
+      "pattern": "const $X = $V",
+      "path": "src/facts/**/!(*.spec|*.test).ts"
     }
   ]
 }

@@ -9,6 +9,7 @@
  * named.
  */
 
+import { formatFor } from './formats.js';
 import type { AstFile, CallResolver } from './types.js';
 import { extractFunctionIndex, extractTestFileRoot } from '../languages/readers/functionIndex.js';
 import { TsDependencyJudge, GoDependencyJudge, type DependencyJudgement } from './undeclaredImports.js';
@@ -147,16 +148,15 @@ export function supportFor(language: string): LanguageSupport {
 }
 
 /**
- * The support for a file's language, from its extension.
+ * The support for a file's language: the entry keyed by the file's format
+ * (`formatFor`, the one extension table).
  *
  * @param file - The file path.
- * @returns Its language's entry (`.go` → Go, `.lua` in any case → Lua,
- *   anything else → TypeScript).
+ * @returns Its format's entry; the TypeScript entry for a format with none of
+ *   its own (tsx, javascript, and non-code formats).
  */
 export function supportForFile(file: string): LanguageSupport {
-  if (file.endsWith('.go')) return GO;
-  if (file.toLowerCase().endsWith('.lua')) return LUA;
-  return TYPESCRIPT;
+  return LANGUAGE_SUPPORT[formatFor(file)] ?? TYPESCRIPT;
 }
 
 /**

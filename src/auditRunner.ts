@@ -84,7 +84,7 @@ import { editLines, editedFileDiffs, workTreeChangedFiles } from './editLines.js
 import type { EditLines, FileDiff } from './facts/edits.js';
 import { configKind } from './phase/weakenedConfig.js';
 import { deriveCoverage, presentFormatsOf, languagesPartlyCovered, analyzersNotRunForLanguage } from './phase/coverage.js';
-import { coverageFormatFor } from './phase/runner.js';
+import { coverageFormatFor } from './phase/formats.js';
 import { languageOfFormat } from './phase/languageCoverage.js';
 import { MIGRATED_RULES, RULE_ANALYZER } from './phase/rules/registry.js';
 import type { Finding, FactKind, ReachabilityFact, CandidateSite, UnprovenModule } from './phase/types.js';

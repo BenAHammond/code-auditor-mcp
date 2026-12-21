@@ -67,9 +67,9 @@ Every other family still mixes reading and judging; each moves one at a time,
 and each move must leave the six reference corpora and the evaluation repo
 with identical findings (any change adjudicated by reading the source).
 
-### Still to move
+### Moves (complete)
 
-Done since the list was first written:
+Nothing is left to move. Every item first listed here is done:
 - Rules import nothing from src/languages (`rules-read-facts:languages`).
 - Rules touch no disk, directly or through a resolver. Corpus producers
   read manifests, declaring modules, same-stem tests and out-of-scope
@@ -161,6 +161,21 @@ Deliberately left as is:
   `LanguageSupport` concern (`bindingScope`), so the receiver consumers and the
   package-binding index ask the registry rather than testing `.go` and taking
   `dirname` themselves.
+
+- One extension table: `phase/formats.ts` (`formatFor`). The registry's
+  `supportForFile` is a lookup on it, so a file's language is decided once.
+
+Rust-port readiness is checked, not asserted. The project's own invariants
+(`.codeauditor.json`, gated by `code-audit changed`) enforce:
+- `core-reads-facts-only:*`: src/core imports nothing from languages, the
+  phase, analyzers, the pipeline or utils.
+- `core-does-no-io:*`: src/core imports no `fs`, `fs/promises`,
+  `child_process`, `net`, `os` or `worker_threads` (either spelling).
+- `facts-are-plain-data:*` and `facts-are-types-only:*`: src/facts imports
+  no logic layer and declares no function, class or runtime value.
+- `rules-read-facts:*` and `rules-touch-no-disk:*`: rules see facts and the
+  context only.
+Each pattern was checked by adding a violation and seeing the gate block it.
 
 Rust porting order: src/facts (plain types) → src/core (pure functions over
 facts, no I/O) → rule analyze() bodies (pure over their context). Readers and

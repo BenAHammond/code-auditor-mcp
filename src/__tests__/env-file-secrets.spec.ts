@@ -7,7 +7,8 @@
 import { describe, it, expect, beforeAll } from 'vitest';
 import picomatch from 'picomatch';
 import { initializeLanguages, initParsers } from '../languages/index.js';
-import { runSecretsSlice, formatFor } from '../phase/runner.js';
+import { runSecretsSlice } from '../phase/runner.js';
+import { formatFor } from '../phase/formats.js';
 import { extractEnvSecretCandidates, countEnvAssignments } from '../phase/envCandidates.js';
 import { sourceExtensionOf, ENV_FILE_GLOBS } from '../utils/fileDiscovery.js';
 import { isEnvFileName } from '../utils/globLists.js';

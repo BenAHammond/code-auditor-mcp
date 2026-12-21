@@ -14,7 +14,7 @@ import { TreeSitterLuaAdapter, LuaSyntaxError } from './LuaAdapter.js';
 import { collectLuaFunctions } from './luaSyntax.js';
 import { getRawNode } from '../tree-sitter/rawNode.js';
 import { ALL_EXTENSIONS, getLanguageFromPath, getSourceExtensions } from '../../utils/fileDiscovery.js';
-import { formatFor } from '../../phase/runner.js';
+import { formatFor } from '../../phase/formats.js';
 import { presentFormatsOf } from '../../phase/coverage.js';
 import { luaFunctionIndexFacts } from '../../pipelineAdapters.js';
 import { extractFunctionsFromSource } from '../../functionScanner.js';

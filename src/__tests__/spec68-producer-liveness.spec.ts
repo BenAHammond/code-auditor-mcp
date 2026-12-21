@@ -30,7 +30,7 @@ import { parseFile } from '../languages/adapterBridge.js';
 import { PRODUCERS, CORPUS_PRODUCERS, FACT_KINDS } from '../phase/producers.js';
 import type { FactKind, FactShapes, ParsedFile } from '../phase/types.js';
 import type { Format } from '../facts/format.js';
-import { formatFor } from '../phase/runner.js';
+import { formatFor } from '../phase/formats.js';
 
 /** One fixture: a file path and its source. Path extension drives the adapter. */
 type Fixture = { readonly path: string; readonly source: string };

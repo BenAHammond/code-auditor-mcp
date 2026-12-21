@@ -19,10 +19,9 @@
  * ASTs" property are already fixed here.
  */
 
+import { formatFor } from './formats.js';
 import { tailwindClassesFor } from './tailwindClasses.js';
 import { LanguageRegistry } from '../languages/LanguageRegistry.js';
-import { STYLE_MARKUP_EXTENSIONS, TYPESCRIPT_EXTENSIONS, JAVASCRIPT_EXTENSIONS } from '../utils/fileDiscovery.js';
-import { isEnvFileName } from '../utils/globLists.js';
 import type { Dialect, DynamicSqlFact, QuerySiteFact } from '../facts/sql.js';
 import { fileProducerFor, CORPUS_PRODUCERS, PRODUCERS } from './producers.js';
 import { formatsReading, type LanguageCoverageShape } from './languageCoverage.js';
@@ -68,45 +67,6 @@ import type { ConventionMiningConfig } from '../types.js';
 /** A file to parse, with its source already read (the CLI reads it in §11). */
 export type InputFile = { readonly path: string; readonly content: string };
 
-/**
- * The format a path declares, by extension (matches the liveness fixtures).
- *
- * @param path - The file path whose extension determines the format.
- * @returns The `Format` the path declares.
- */
-export function formatFor(path: string): Format {
-  if (isEnvFileName(path.slice(path.lastIndexOf('/') + 1))) return 'env';
-  if (path.endsWith('.tsx') || path.endsWith('.jsx')) return 'tsx';
-  if (path.endsWith('.js')) return 'javascript';
-  if (path.endsWith('.go')) return 'go';
-  if (path.endsWith('.lua')) return 'lua';
-  if (path.endsWith('.css')) return 'css';
-  if (path.endsWith('.scss')) return 'scss';
-  if (path.endsWith('.json')) return 'json';
-  if (path.endsWith('.sql')) return 'sql';
-  const ext = path.slice(path.lastIndexOf('.'));
-  if (STYLE_MARKUP_EXTENSIONS.includes(ext)) return 'markup';
-  return 'typescript';
-}
-
-/**
- * The format a path *is*, for coverage: `formatFor` without its `typescript`
- * fallback. `formatFor` maps every extension it has no branch for to
- * `typescript` (the parse path filters unknown extensions before it is asked),
- * so a raw-only file (`.toml`, `.prisma`) would otherwise mark TypeScript
- * "present" and every TypeScript rule would read `clean` over a tree that holds
- * no TypeScript. Here `typescript` is returned only for an extension the
- * TypeScript/JavaScript adapter actually parses; anything else is `null`.
- *
- * @param path - The file path whose extension determines the format.
- * @returns The `Format` the path declares, or `null` when it declares none.
- */
-export function coverageFormatFor(path: string): Format | null {
-  const format = formatFor(path);
-  if (format !== 'typescript') return format;
-  const ext = path.slice(path.lastIndexOf('.'));
-  return TYPESCRIPT_EXTENSIONS.includes(ext) || JAVASCRIPT_EXTENSIONS.includes(ext) ? format : null;
-}
 
 /**
  * Parse one file into a `ParsedFile`. Uses `adapter.parse()` (not the sync

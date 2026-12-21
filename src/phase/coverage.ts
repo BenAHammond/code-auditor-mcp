@@ -37,7 +37,7 @@
 
 import { UNPARSED_STATEMENT_CAUSE, UNPARSED_DDL_CAUSE } from './lifecycleUnparsed.js';
 import { PRODUCERS, CORPUS_PRODUCERS } from './producers.js';
-import { coverageFormatFor } from './runner.js';
+import { coverageFormatFor } from './formats.js';
 import { readingArms, LANGUAGE_FORMATS, type LanguageCoverageShape, type SourceLanguage } from './languageCoverage.js';
 import type { FactKind, Finding, RuleDefinition } from './types.js';
 import type { Format } from '../facts/format.js';
