@@ -7,6 +7,7 @@
  * matches several functions elsewhere, or none, adds no edge.
  */
 
+import { supportFor } from './languageSupport.js';
 import { dirname } from 'node:path';
 import type { CallGraphFact } from './types.js';
 import type { FunctionIndexFact } from '../facts/functionIndex.js';
@@ -18,11 +19,12 @@ function lastName(qualified: string): string {
   return qualified.slice(qualified.lastIndexOf('.') + 1);
 }
 
-/** A TypeScript class method is reached only through `this` from its own
- *  class: the call names no type, so a method of any other class sharing the
- *  name is not what it calls. */
+/** Whether a call can reach `callee`. Where the callee's language reaches
+ *  methods only through `this` from their own class (TypeScript), a call names
+ *  no type, so a method of any other class sharing the name is not what it
+ *  calls; where methods are reached by name (Go), any is. */
 function reachable(callee: FunctionIndexFact, caller: FunctionIndexFact): boolean {
-  if (callee.language === 'go' || !callee.receiver) return true;
+  if (supportFor(callee.language).methodsReachableByName || !callee.receiver) return true;
   return caller.receiver?.type === callee.receiver.type && caller.file === callee.file;
 }
 

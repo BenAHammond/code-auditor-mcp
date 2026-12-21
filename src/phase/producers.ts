@@ -25,7 +25,7 @@
  */
 
 import { readGoModules } from '../languages/go/goModules.js';
-import { supportFor, type CallResolutionInputs, type LanguageSupport } from './languageSupport.js';
+import { supportFor, supportForFile, type CallResolutionInputs, type LanguageSupport } from './languageSupport.js';
 import { tsGuardSurface } from './tsImportedGuards.js';
 import { declaredCliEntries } from './cliEntries.js';
 import { buildRunCallGraph } from './runCallGraph.js';
@@ -98,10 +98,10 @@ import { findStubBodies } from '../languages/readers/stubBodies.js';
 import { findTestEnvironmentReads } from '../languages/readers/testEnvironment.js';
 import { findShortCircuits } from '../languages/readers/shortCircuits.js';
 import { findNilErrReturns } from '../languages/go/nilErrReturns.js';
-import { DependencyJudge } from './undeclaredImports.js';
+import { DependencyJudge } from './dependencyCheck.js';
 import { findPackageImports } from '../languages/readers/packageImports.js';
 import { findTampering } from '../languages/readers/harnessTampering.js';
-import { deprecatedCallNotes } from './deprecatedCalls.js';
+import { deprecatedCallNotes } from './deprecationCheck.js';
 import { findImportedCalls } from '../languages/readers/importedCalls.js';
 import { findDroppedErrors } from '../languages/readers/droppedErrors.js';
 import { fixtureMatches } from './fixtureSpecialCases.js';
@@ -273,8 +273,8 @@ const dataAccessCandidatesProcess = (file: ParsedFile): FactFragment<'data-acces
   extractDataAccessCallCandidates(file as AstFile);
 const loopQueryCandidatesProcess = (file: ParsedFile): FactFragment<'loop-query-candidates'> =>
   extractLoopQueryRawCandidates(file as AstFile);
-const loopCallsProcess = (file: ParsedFile): FactFragment<'loop-calls'> =>
-  file.format === 'go' ? extractGoLoopCalls(file as AstFile) : extractTsLoopCalls(file as AstFile);
+const tsLoopCallsProcess = (file: ParsedFile): FactFragment<'loop-calls'> => extractTsLoopCalls(file as AstFile);
+const goLoopCallsProcess = (file: ParsedFile): FactFragment<'loop-calls'> => extractGoLoopCalls(file as AstFile);
 const LOOP_CALLS_ORACLE = { status: 'none', reason: 'no independent count says which loop calls repeat per item' } as const;
 const dynamicSqlProcess = (file: ParsedFile): FactFragment<'dynamic-sql'> => extractDynamicSql(file as AstFile);
 const reactComponentProcess = (file: ParsedFile): FactFragment<'react-component'> => [extractReactComponents(file as AstFile)];
@@ -607,10 +607,10 @@ export const PRODUCERS = {
     go: fileProducer('loop-query-candidates', 'go', loopQueryCandidatesProcess, countOracle(countLoopQueries)),
   },
   'loop-calls': {
-    typescript: fileProducer('loop-calls', 'typescript', loopCallsProcess, LOOP_CALLS_ORACLE),
-    tsx: fileProducer('loop-calls', 'tsx', loopCallsProcess, LOOP_CALLS_ORACLE),
-    javascript: fileProducer('loop-calls', 'javascript', loopCallsProcess, LOOP_CALLS_ORACLE),
-    go: fileProducer('loop-calls', 'go', loopCallsProcess, LOOP_CALLS_ORACLE),
+    typescript: fileProducer('loop-calls', 'typescript', tsLoopCallsProcess, LOOP_CALLS_ORACLE),
+    tsx: fileProducer('loop-calls', 'tsx', tsLoopCallsProcess, LOOP_CALLS_ORACLE),
+    javascript: fileProducer('loop-calls', 'javascript', tsLoopCallsProcess, LOOP_CALLS_ORACLE),
+    go: fileProducer('loop-calls', 'go', goLoopCallsProcess, LOOP_CALLS_ORACLE),
   },
   'dynamic-sql': {
     typescript: fileProducer('dynamic-sql', 'typescript', dynamicSqlProcess, countOracle(countDynamicSql)),
@@ -839,9 +839,15 @@ export const CORPUS_PRODUCERS = {
     produces: 'module-paths',
     needs: ['imports'],
     process(facts, ctx): string[] {
-      // A Go import always carries `alias` (null when unnamed); a TS one never does.
-      const goFiles = new Set(facts['imports'].filter((i) => i.alias !== undefined).map((i) => i.file));
-      return readGoModules(ctx?.projectRoot ?? '', goFiles).map((m) => m.path);
+      // Each language names the modules its importing files belong to.
+      const filesBySupport = new Map<LanguageSupport, Set<string>>();
+      for (const i of facts['imports']) {
+        const support = supportForFile(i.file);
+        const files = filesBySupport.get(support) ?? new Set<string>();
+        files.add(i.file);
+        filesBySupport.set(support, files);
+      }
+      return [...filesBySupport].flatMap(([support, files]) => support.modulePaths(ctx?.projectRoot ?? '', files));
     },
   } satisfies CorpusProcessor<'module-paths', readonly ['imports']>,
   // Imports of packages no manifest declares: the manifests (package.json,

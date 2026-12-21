@@ -15,9 +15,9 @@
  * Nothing here is ever reported: the rule uses these only as walk roots.
  */
 
+import { supportForFile } from './languageSupport.js';
 import { readFile } from 'node:fs/promises';
 import { compileGlobList } from '../utils/globLists.js';
-import { extractFunctionIndex, extractTestFileRoot } from '../languages/readers/functionIndex.js';
 import { parseOne } from './runner.js';
 import type { AstFile, TestFunctionsFact } from './types.js';
 import type { FunctionIndexFact } from '../facts/functionIndex.js';
@@ -44,8 +44,8 @@ export async function collectTestFunctions(
   const files = corpusFiles.filter((f) => INDEXED.test(f) && isTest(f)).sort();
   const functions: FunctionIndexFact[] = [];
   for (const path of files) {
-    const isGo = path.endsWith('.go');
-    if (isGo && inRun.has(path)) continue;
+    const testFiles = supportForFile(path).testFiles;
+    if (testFiles.indexedInRun && inRun.has(path)) continue;
     let content: string;
     try {
       content = await readFile(path, 'utf8');
@@ -55,7 +55,7 @@ export async function collectTestFunctions(
     const parsed = await parseOne({ path, content }, projectRoot);
     if (!parsed?.ast || !parsed.adapter) continue;
     try {
-      functions.push(...(isGo ? extractFunctionIndex(parsed as AstFile) : extractTestFileRoot(parsed as AstFile)));
+      functions.push(...testFiles.read(parsed as AstFile));
     } finally {
       parsed.ast.dispose?.();
     }

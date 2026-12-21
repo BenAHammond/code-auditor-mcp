@@ -9,6 +9,10 @@
  * named.
  */
 
+import type { AstFile, CallResolver } from './types.js';
+import { extractFunctionIndex, extractTestFileRoot } from '../languages/readers/functionIndex.js';
+import { TsDependencyJudge, GoDependencyJudge, type DependencyJudgement } from './undeclaredImports.js';
+import { TsDeprecationNotes, GoDeprecationNotes, type DeprecationNotes } from './deprecatedCalls.js';
 import path from 'node:path';
 import { classifyImportSpecifier } from '../graph/importClassification.js';
 import { resolveLuaRequire } from '../languages/lua/luaModules.js';
@@ -16,7 +20,6 @@ import { readGoModules, resolveGoImport } from '../languages/go/goModules.js';
 import { buildGoCallResolver } from './goCallResolution.js';
 import { buildTsCallResolver } from './tsCallResolution.js';
 import type { ReachabilityOptions } from './reachability.js';
-import type { CallResolver } from './types.js';
 import type { FunctionIndexFact } from '../facts/functionIndex.js';
 import type { GoPackageBindingFact } from '../facts/packageBindings.js';
 import type { ImportSpecifiersFact, ExportSymbolFact } from '../facts/imports.js';
@@ -48,6 +51,21 @@ export interface LanguageSupport {
   modules(options: ReachabilityOptions): ModuleResolver;
   /** Builds the language's call resolver: a call name in a function → the functions it may reach. */
   calls(inputs: CallResolutionInputs): CallResolver;
+  /** A fresh reader of the deprecation notes the language's imported calls resolve to. */
+  deprecations(): DeprecationNotes;
+  /** A fresh judge of the language's package imports against their manifests. */
+  dependencies(): DependencyJudgement;
+  /** A method is reached by its name alone (Go), not only through `this` from its own class (TypeScript). */
+  readonly methodsReachableByName: boolean;
+  /** How the language's test files are read for the test-function index. */
+  readonly testFiles: {
+    /** A test file in the run is already in the run's function index (so it is not read again). */
+    readonly indexedInRun: boolean;
+    /** The functions a parsed test file contributes. */
+    read(file: AstFile): FunctionIndexFact[];
+  };
+  /** The module paths the language's files in `files` belong to (Go: their go.mod modules); none for a language without modules. */
+  modulePaths(projectRoot: string, files: ReadonlySet<string>): string[];
 }
 
 const TYPESCRIPT: LanguageSupport = {
@@ -65,6 +83,11 @@ const TYPESCRIPT: LanguageSupport = {
     },
   }),
   calls: (inputs) => buildTsCallResolver(inputs.functions, inputs.importSpecifiers, inputs.exportSymbols, inputs.projectRoot),
+  deprecations: () => new TsDeprecationNotes(),
+  dependencies: () => new TsDependencyJudge(),
+  methodsReachableByName: false,
+  testFiles: { indexedInRun: false, read: (file) => extractTestFileRoot(file) },
+  modulePaths: () => [],
 };
 
 const GO: LanguageSupport = {
@@ -87,6 +110,11 @@ const GO: LanguageSupport = {
     inputs.packageBindings,
     readGoModules(inputs.projectRoot, inputs.packageBindings.map((b) => b.file)),
   ),
+  deprecations: () => new GoDeprecationNotes(),
+  dependencies: () => new GoDependencyJudge(),
+  methodsReachableByName: true,
+  testFiles: { indexedInRun: true, read: (file) => extractFunctionIndex(file) },
+  modulePaths: (projectRoot, files) => readGoModules(projectRoot, files).map((m) => m.path),
 };
 
 const LUA: LanguageSupport = {
@@ -124,6 +152,25 @@ export function supportForFile(file: string): LanguageSupport {
   if (file.endsWith('.go')) return GO;
   if (file.toLowerCase().endsWith('.lua')) return LUA;
   return TYPESCRIPT;
+}
+
+/**
+ * Per-language objects built once and reused, keyed by language id.
+ *
+ * @param build - Builds one language's object from its support.
+ * @returns A function giving the object for a language id.
+ */
+export function perLanguageId<T>(build: (support: LanguageSupport) => T): (language: string) => T {
+  const built = new Map<LanguageSupport, T>();
+  return (language) => {
+    const support = supportFor(language);
+    let value = built.get(support);
+    if (value === undefined) {
+      value = build(support);
+      built.set(support, value);
+    }
+    return value;
+  };
 }
 
 /**

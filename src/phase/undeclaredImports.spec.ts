@@ -7,7 +7,8 @@ import { mkdtempSync, mkdirSync, writeFileSync, rmSync, symlinkSync } from 'fs';
 import { tmpdir } from 'os';
 import * as path from 'path';
 import { initializeLanguages, initParsers, LanguageRegistry } from '../languages/index.js';
-import { DependencyJudge, packageName } from './undeclaredImports.js';
+import { packageName } from './undeclaredImports.js';
+import { DependencyJudge } from './dependencyCheck.js';
 import { findPackageImports } from '../languages/readers/packageImports.js';
 import { parseGoRequires } from '../languages/go/goModules.js';
 import { undeclaredImportFindings } from './rules/shortcuts.js';
@@ -52,7 +53,7 @@ async function undeclared(rel: string, source: string): Promise<string[]> {
   const judge = new DependencyJudge();
   const file = path.join(root, rel);
   return findPackageImports(ast.root, source, adapter.name).flatMap((imp) => {
-    const name = adapter.name === 'go' ? judge.undeclaredGo(file, imp) : judge.undeclaredTs(file, imp);
+    const name = judge.undeclared(file, { ...imp, language: adapter.name }, root)?.name;
     return name ? [`${imp.line}:${name}`] : [];
   });
 }

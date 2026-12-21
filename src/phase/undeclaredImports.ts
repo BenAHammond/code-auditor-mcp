@@ -52,12 +52,24 @@ interface Manifests {
   declared: Set<string>;
 }
 
-/**
- * Judges package imports against their manifests, caching per directory.
- */
-export class DependencyJudge {
+/** One language's judge of package imports against the manifests that govern them. */
+export interface DependencyJudgement {
+  /**
+   * The package an import names that its manifest does not declare, with the
+   * manifest that was read (null when the language has one manifest per module
+   * and the message need not name it), or null when the import is declared,
+   * exempt, or cannot be judged.
+   * @param file - The importing file's absolute path.
+   * @param imp - The import.
+   * @param projectRoot - The audited root, for naming the manifest relative to it.
+   * @returns The undeclared package and its manifest, else null.
+   */
+  undeclared(file: string, imp: PackageImport, projectRoot: string): { name: string; manifest: string | null } | null;
+}
+
+/** TypeScript/JavaScript: the nearest package.json files (and workspaces, import maps, tsconfig aliases), caching per directory. */
+export class TsDependencyJudge implements DependencyJudgement {
   private readonly byDir = new Map<string, Manifests>();
-  private readonly goByDir = new Map<string, { module: string; requires: string[] } | null>();
 
   /** Every name the package.json files from `dir` upward declare, or name themselves. */
   private manifests(dir: string): Manifests {
@@ -88,15 +100,19 @@ export class DependencyJudge {
     return result;
   }
 
-  /** The nearest go.mod's module path and requires, from `dir` upward. */
-  private goModule(dir: string): { module: string; requires: string[] } | null {
-    if (this.goByDir.has(dir)) return this.goByDir.get(dir) ?? null;
-    const text = readText(path.join(dir, 'go.mod'));
-    const module = text === null ? null : parseGoModulePath(text);
-    const parent = path.dirname(dir);
-    const result = module ? { module, requires: parseGoRequires(text ?? '') } : parent === dir ? null : this.goModule(parent);
-    this.goByDir.set(dir, result);
-    return result;
+  /**
+   * The package an import names that its nearest package.json does not declare.
+   * @param file - The importing file's absolute path.
+   * @param imp - The import.
+   * @param projectRoot - The audited root, for naming the manifest relative to it.
+   * @returns The package and the manifest read, else null.
+   */
+  undeclared(file: string, imp: PackageImport, projectRoot: string): { name: string; manifest: string | null } | null {
+    const name = this.undeclaredTs(file, imp);
+    if (!name) return null;
+    const found = nearestPackageJson(path.dirname(file));
+    const rel = found ? path.relative(projectRoot, found) : null;
+    return { name, manifest: found && rel !== null ? (rel.startsWith('..') ? found : rel) : 'package.json' };
   }
 
   /**
@@ -134,35 +150,32 @@ export class DependencyJudge {
       return false;
     }
   }
+}
+
+/** Go: the governing go.mod (module path and requires), caching per directory. */
+export class GoDependencyJudge implements DependencyJudgement {
+  private readonly goByDir = new Map<string, { module: string; requires: string[] } | null>();
+
+  /** The nearest go.mod's module path and requires, from `dir` upward. */
+  private goModule(dir: string): { module: string; requires: string[] } | null {
+    if (this.goByDir.has(dir)) return this.goByDir.get(dir) ?? null;
+    const text = readText(path.join(dir, 'go.mod'));
+    const module = text === null ? null : parseGoModulePath(text);
+    const parent = path.dirname(dir);
+    const result = module ? { module, requires: parseGoRequires(text ?? '') } : parent === dir ? null : this.goModule(parent);
+    this.goByDir.set(dir, result);
+    return result;
+  }
 
   /**
-   * The undeclared module path of a Go import, or null when the standard
-   * library, the importing module or a go.mod `require` provides it.
+   * The module path a Go import names that its go.mod neither is nor requires.
    * @param file - The importing file's absolute path.
    * @param imp - The import.
-   * @returns The import path when undeclared, else null.
+   * @returns The import path (no manifest named: one go.mod per module), else null.
    */
-  /**
-   * The package an import names that its manifest does not declare, with the
-   * manifest that was read (null when the language has one manifest per module
-   * and the message need not name it), or null when the import is declared,
-   * exempt, or cannot be judged. Which manifest governs is the language's
-   * convention: go.mod for Go, the nearest package.json for TS/JS.
-   * @param file - The importing file's absolute path.
-   * @param imp - The import, with the language it was read in.
-   * @param projectRoot - The audited root, for naming the manifest relative to it.
-   * @returns The undeclared package and its manifest, else null.
-   */
-  undeclared(file: string, imp: PackageImport & { language: string }, projectRoot: string): { name: string; manifest: string | null } | null {
-    if (imp.language === 'go') {
-      const name = this.undeclaredGo(file, imp);
-      return name ? { name, manifest: null } : null;
-    }
-    const name = this.undeclaredTs(file, imp);
-    if (!name) return null;
-    const found = nearestPackageJson(path.dirname(file));
-    const rel = found ? path.relative(projectRoot, found) : null;
-    return { name, manifest: found ? (rel!.startsWith('..') ? found : rel) : 'package.json' };
+  undeclared(file: string, imp: PackageImport): { name: string; manifest: string | null } | null {
+    const name = this.undeclaredGo(file, imp);
+    return name ? { name, manifest: null } : null;
   }
 
   /**

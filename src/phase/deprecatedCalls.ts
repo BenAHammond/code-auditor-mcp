@@ -38,27 +38,28 @@ export function readText(p: string): string | null {
   }
 }
 
-/**
- * Resolves imported calls to the deprecation notes of their declarations,
- * caching each declaring module.
- */
-export class DeprecationResolver {
+/** One language's reader of the deprecation notes imported calls resolve to. */
+export interface DeprecationNotes {
+  /**
+   * The deprecation note of the declaration an imported call resolves to.
+   * @param file - The calling file's absolute path.
+   * @param call - The imported call.
+   * @returns The note (possibly empty), or null when the declaration is not deprecated.
+   */
+  noteFor(file: string, call: ImportedCall): string | null;
+}
+
+/** TypeScript/JavaScript: the JSDoc deprecation tag on the declaring module's exports, caching each module. */
+export class TsDeprecationNotes implements DeprecationNotes {
   private readonly tsNotes = new Map<string, Map<string, string> | null>();
-  private readonly goNotes = new Map<string, Map<string, string>>();
-  private readonly goMods = new Map<string, { dir: string; module: string } | null>();
 
   /**
    * The deprecation note of the declaration an imported call resolves to.
    * @param file - The calling file's absolute path.
    * @param call - The imported call.
-   * @param language - The calling file's language.
    * @returns The note (possibly empty), or null when the declaration is not deprecated.
    */
-  noteFor(file: string, call: ImportedCall, language: string): string | null {
-    return language === 'go' ? this.goNote(file, call) : this.tsNote(file, call);
-  }
-
-  private tsNote(file: string, call: ImportedCall): string | null {
+  noteFor(file: string, call: ImportedCall): string | null {
     const base = path.resolve(path.dirname(file), call.specifier.replace(/\.(m?js|jsx)$/, ''));
     for (const ext of TS_EXTENSIONS) {
       const target = base + ext;
@@ -87,8 +88,20 @@ export class DeprecationResolver {
     this.tsNotes.set(target, notes);
     return notes;
   }
+}
 
-  private goNote(file: string, call: ImportedCall): string | null {
+/** Go: `Deprecated:` doc paragraphs in the declaring package (or the standard library's table), caching each package and go.mod. */
+export class GoDeprecationNotes implements DeprecationNotes {
+  private readonly goNotes = new Map<string, Map<string, string>>();
+  private readonly goMods = new Map<string, { dir: string; module: string } | null>();
+
+  /**
+   * The deprecation note of the declaration an imported call resolves to.
+   * @param file - The calling file's absolute path.
+   * @param call - The imported call.
+   * @returns The note (possibly empty), or null when the declaration is not deprecated.
+   */
+  noteFor(file: string, call: ImportedCall): string | null {
     const std = GO_STDLIB.functions[call.specifier]?.[call.imported] ?? GO_STDLIB.packages[call.specifier];
     if (std !== undefined) return plainDoc(std);
     const mod = this.goModule(path.dirname(file));
@@ -133,23 +146,3 @@ export class DeprecationResolver {
   }
 }
 
-/**
- * The imported calls whose declarations are marked deprecated, each with its
- * note. The declaring modules are read here, in the producer layer, so the
- * deprecated-call rule judges plain data.
- * @param calls - The imported-call facts of every file.
- * @param projectRoot - The audited project's root; fact paths resolve against it.
- * @returns The deprecated calls, in fact order.
- */
-export function deprecatedCallNotes<C extends ImportedCall & { file: string; language: string }>(
-  calls: readonly C[],
-  projectRoot: string,
-): Array<C & { note: string }> {
-  const resolver = new DeprecationResolver();
-  const out: Array<C & { note: string }> = [];
-  for (const c of calls) {
-    const note = resolver.noteFor(path.resolve(projectRoot, c.file), c, c.language);
-    if (note !== null) out.push({ ...c, note });
-  }
-  return out;
-}
