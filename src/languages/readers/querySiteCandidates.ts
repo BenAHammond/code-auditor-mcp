@@ -47,6 +47,29 @@ function startsAtOrAfter(
 }
 
 /**
+ * The file's source with every comment's text replaced by spaces, newlines
+ * kept, so offsets, lines and columns are unchanged. Comments come from the
+ * syntax tree, which already tells a `//` in a string from one in code. A
+ * comment that describes SQL or names a `.run()` call is not a query site.
+ *
+ * @param file - The parsed file.
+ * @returns The source, comments blanked.
+ */
+function blankComments(file: ReaderFile): string {
+  const { adapter, source } = file;
+  const chars = source.split('');
+  const stack = [file.ast.root];
+  for (let node = stack.pop(); node; node = stack.pop()) {
+    if (adapter.getNodeType(node) === 'comment') {
+      for (let i = node.range[0]; i < node.range[1]; i++) if (chars[i] !== '\n') chars[i] = ' ';
+      continue;
+    }
+    stack.push(...adapter.getChildren(node));
+  }
+  return chars.join('');
+}
+
+/**
  * One file's un-gated located DB-query sites plus its sql-tag gate signal.
  *
  * @param file - The parsed file whose query sites are located.
@@ -59,7 +82,7 @@ export function extractQuerySiteCandidates(file: ReaderFile): QuerySiteCandidate
   // TypeScript family is located by the text scan.
   const located = file.adapter.querySites
     ? file.adapter.querySites(file.ast, file.source)
-    : extractQuerySiteOffsets(file.source).map((site) => ({
+    : extractQuerySiteOffsets(blankComments(file)).map((site) => ({
       ...offsetToLocation(file.source, site.offset, { line: 1, column: 1 }),
       method: site.method,
     }));

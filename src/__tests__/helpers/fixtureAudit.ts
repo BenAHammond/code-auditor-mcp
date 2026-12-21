@@ -20,8 +20,6 @@ import type { Violation } from '../../types.js';
  * @returns The fixture's finding keys, sorted.
  */
 export async function auditFixture(root: string, fixture: string): Promise<string[]> {
-  // The prefix must not match a documentation exempt pattern ('mock',
-  // 'fixture'): those are matched against the absolute path.
   const tmp = await mkdtemp(join(tmpdir(), 'ca-audit-'));
   try {
     await cp(join(root, fixture), tmp, { recursive: true });
