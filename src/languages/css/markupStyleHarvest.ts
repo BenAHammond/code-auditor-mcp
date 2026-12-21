@@ -21,10 +21,10 @@
  * class defined only in a dialect the tool cannot parse.
  */
 
-import { collectStyleBlocks } from './styleExtractor.js';
-import { extractClassUsageFromCSSAst } from '../languages/css/cssAstExtractor.js';
-import { parseFile } from '../languages/adapterBridge.js';
-import { LanguageRegistry } from '../languages/LanguageRegistry.js';
+import { collectStyleBlocks } from './styleDeclarations.js';
+import { extractClassUsageFromCSSAst } from './cssAstExtractor.js';
+import { parseFile } from '../adapterBridge.js';
+import { LanguageRegistry } from '../LanguageRegistry.js';
 import type { DefinedClassRef } from './definedClasses.js';
 
 /**

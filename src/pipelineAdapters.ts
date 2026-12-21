@@ -69,7 +69,7 @@ import {
 import { buildBindingEnv, type RootResolutionEnv } from './languages/provenance/receiverRoot.js';
 import type { CrossLanguageEntity } from './types/crossLanguage.js';
 import type { Dialect } from './mcp-tools/discoveryQueries.js';
-import { harvestDefinedClasses } from './styles/definedClasses.js';
+import { harvestDefinedClasses } from './languages/css/definedClasses.js';
 import { classifyExportKind } from './conventions/conventionMiner.js';
 
 // ── Rule ID helpers ──────────────────────────────────────────────────────────
@@ -686,7 +686,7 @@ export function createStylesSourceVisitor(): Stage2Visitor {
       // Lazy-load to avoid circular dependency issues at module load time.
       const { extractDeclarations } = await import('./styles/styleExtractor.js');
       const { extractClassUsage } = await import('./styles/styleIndexer.js');
-      const { harvestCssInJsStyleClasses } = await import('./styles/cssInJsHarvest.js');
+      const { harvestCssInJsStyleClasses } = await import('./languages/css/cssInJsHarvest.js');
       const { loadTailwindConfig } = await import('./styles/tailwindConfigLoader.js');
       const tsAst = ast as AST;
       const tsAdapter = adapter as LanguageAdapter;

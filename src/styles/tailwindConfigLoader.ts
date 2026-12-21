@@ -19,17 +19,13 @@ import type { StyleToken } from './types.js';
 import type { CoverageDiagnostic } from '../types.js';
 import { extractModuleExport } from '../config/staticObjectExtract.js';
 
+export type { TailwindThemeTokens } from '../facts/styles.js';
+import type { TailwindThemeTokens } from '../facts/styles.js';
+
 // ---------------------------------------------------------------------------
 // Types
 // ---------------------------------------------------------------------------
 
-/** Raw tailwind theme tokens extracted from config. */
-export interface TailwindThemeTokens {
-  colors: Record<string, string>;
-  spacing: Record<string, string>;
-  fontSize: Record<string, string>;
-  borderRadius: Record<string, string>;
-}
 
 /** Config file discovery result. */
 export interface TailwindConfigResult {

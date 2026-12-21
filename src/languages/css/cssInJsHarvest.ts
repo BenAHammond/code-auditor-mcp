@@ -21,11 +21,11 @@
  * count as CSS-in-JS or what their CSS body text is.
  */
 
-import { collectCssInJsBlocks } from './styleExtractor.js';
-import { extractClassUsageFromCSSAst } from '../languages/css/cssAstExtractor.js';
-import { parseFile } from '../languages/adapterBridge.js';
-import { LanguageRegistry } from '../languages/LanguageRegistry.js';
-import type { AST } from '../languages/types.js';
+import { collectCssInJsBlocks } from './styleDeclarations.js';
+import { extractClassUsageFromCSSAst } from './cssAstExtractor.js';
+import { parseFile } from '../adapterBridge.js';
+import { LanguageRegistry } from '../LanguageRegistry.js';
+import type { AST } from '../types.js';
 import type { DefinedClassRef } from './definedClasses.js';
 
 /**

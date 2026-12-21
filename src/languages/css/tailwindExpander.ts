@@ -10,9 +10,8 @@
  *   3. Fixed scale: rounded-lg → border-radius: 8px
  */
 
-import type { NormalizedDeclaration, StyleMechanism, NormalizedValue } from './types.js';
-import { normalizeValue, expandShorthand } from '../core/cssValues.js';
-import type { TailwindThemeTokens } from './tailwindConfigLoader.js';
+import type { NormalizedDeclaration, StyleMechanism, NormalizedValue, TailwindThemeTokens } from '../../facts/styles.js';
+import { normalizeValue, expandShorthand } from '../../core/cssValues.js';
 
 // ---------------------------------------------------------------------------
 // Utility-to-Property Mapping

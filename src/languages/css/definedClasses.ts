@@ -1,34 +1,10 @@
-/**
- * The single source of truth for the defined-class catalog (Spec 45) — the set
- * of `.foo` class selectors a stylesheet *defines*, which `styles/undefined-class`
- * resolves candidate class usages against.
- *
- * Every writer of the catalog used to scrape class names out of a declaration's
- * selector `context` with the regex `/\.([a-zA-Z0-9_-]+)/g`. That form is wrong
- * twice: it admits a keyframe percentage like `15.8%` (the `.` before `8` is a
- * decimal point, not a class selector), and it cannot tell a style-rule selector
- * from a keyframe selector. The CSS path already harvests class selectors
- * structurally — `extractClassUsageFromCSSAst` walks `class_name` nodes under
- * `class_selector`, so keyframes (whose selectors are `from`/`to`/percentages,
- * per the CSS grammar) never appear. Every live catalog writer now uses the
- * parser harvest: CSS/SCSS read the parser walk (`classUsage`); markup parses
- * each embedded `<style>` block body with the CSS parser
- * (`harvestMarkupStyleClasses`); TS/JS source parses each CSS-in-JS template
- * body with the same parser (`harvestCssInJsStyleClasses`). No live path scans
- * the selector `context` anymore. The `@keyframes` at-rule discriminant
- * (`isKeyframeVariant`) survives only on the migration-backfill path, which
- * replays legacy `style_declarations` rows whose `variant_context` carried the
- * at-rule — see that function's doc.
- */
-
-export interface DefinedClassRef {
-  className: string;
-  filePath: string;
-}
 
 /** The minimal declaration shape the harvest reads. The phase `StylesDeclaration`,
  *  the legacy `NormalizedDeclaration`, and the inline object literals the pipeline
  *  adapters pass all satisfy it structurally. */
+
+export type { DefinedClassRef } from '../../facts/styles.js';
+import type { DefinedClassRef } from '../../facts/styles.js';
 interface ClassDeclContext {
   context: string | null;
   variantContext: string | null;

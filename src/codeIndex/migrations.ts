@@ -11,7 +11,7 @@ import { openSqlite, DB_BUSY_TIMEOUT_MS } from '../sqlite/driver.js';
 import { statSync, existsSync, readFileSync, renameSync, openSync, readSync, closeSync } from 'fs';
 import path from 'path';
 import { ContextualError } from '../mcpToolErrors.js';
-import { harvestDefinedClasses } from '../styles/definedClasses.js';
+import { harvestDefinedClasses } from '../languages/css/definedClasses.js';
 
 const PRAGMA_TABLE_INFO_FINDINGS_LEDGER_RUNS = "PRAGMA table_info('findings_ledger_runs')";
 const PRAGMA_JOURNAL_WAL = 'journal_mode = WAL';

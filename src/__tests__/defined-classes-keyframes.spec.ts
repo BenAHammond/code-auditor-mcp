@@ -27,7 +27,7 @@ import { LanguageRegistry } from '../languages/LanguageRegistry.js';
 import { extractDeclarationsFromCSSAst, extractClassUsageFromCSSAst } from '../languages/css/cssAstExtractor.js';
 import { extractDeclarations } from '../styles/styleExtractor.js';
 import { extractClassUsage } from '../styles/styleIndexer.js';
-import { harvestMarkupStyleClasses } from '../styles/markupStyleHarvest.js';
+import { harvestMarkupStyleClasses } from '../languages/css/markupStyleHarvest.js';
 import { CORPUS_PRODUCERS } from '../phase/producers.js';
 import type { StyleDeclarationsFile } from '../phase/types.js';
 

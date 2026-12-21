@@ -158,7 +158,7 @@ import { extractSecurityCandidates } from '../languages/readers/securityCandidat
 import { extractStylesCss } from '../languages/readers/stylesCss.js';
 import { extractStylesSource } from './stylesSource.js';
 import { extractStylesMarkup } from './stylesMarkup.js';
-import { harvestDefinedClasses } from '../styles/definedClasses.js';
+import { harvestDefinedClasses } from '../languages/css/definedClasses.js';
 import { extractDataAccessCallCandidates } from '../languages/readers/dataAccessCallsCandidates.js';
 import { extractLoopQueryRawCandidates } from '../languages/readers/loopQueryCandidates.js';
 import { extractGoLoopCalls } from '../languages/go/loopCalls.js';
