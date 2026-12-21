@@ -18,6 +18,12 @@ export interface UnescapedHtmlSite {
   readonly via?: string;
 }
 
+/** A method of a well-known interface: its name and how many parameters it takes. */
+export interface InterfaceMethod {
+  readonly name: string;
+  readonly parameters: number;
+}
+
 /** One language's remedy wording. */
 export interface LanguageIdioms {
   /** An expression reading environment variable `variable`. */
@@ -40,6 +46,14 @@ export interface LanguageIdioms {
    *  plain line comment already sits above it; the keyword of the grouped
    *  declaration it sits in, when it does. */
   missingDoc?: (name: string, lineCommentAbove: boolean, block?: string) => string;
+  /** Methods the language leaves undocumented because the interface they
+   *  implement documents them: any method in `alone`, and a method of a
+   *  `together` set when its type has every method of that set. A method
+   *  matches by name and parameter count (the interface's signature). */
+  interfaceDocumentedMethods?: {
+    readonly alone: readonly InterfaceMethod[];
+    readonly together: readonly (readonly InterfaceMethod[])[];
+  };
 }
 
 const TYPESCRIPT: LanguageIdioms = {
@@ -76,6 +90,21 @@ const GO: LanguageIdioms = {
   processExit: (construct) =>
     `Process exit outside main: \`${construct}\` ends the program from a function other than main or init, so callers and tests never see the error (deep-exit).`,
   deprecationAuthority: 'SA1019',
+  // revive's `exported` rule (rule/exported.go): `commonMethods`, and
+  // Len/Less/Swap on a type that implements sort.Interface. revive matches the
+  // name alone; the parameter count is added so a domain method that only
+  // shares the name (a store's `Read(ctx, id, …)`) is still asked for docs.
+  interfaceDocumentedMethods: {
+    alone: [
+      { name: 'Error', parameters: 0 }, // error
+      { name: 'String', parameters: 0 }, // fmt.Stringer
+      { name: 'Unwrap', parameters: 0 }, // errors.Unwrap
+      { name: 'Read', parameters: 1 }, // io.Reader
+      { name: 'Write', parameters: 1 }, // io.Writer
+      { name: 'ServeHTTP', parameters: 2 }, // http.Handler
+    ],
+    together: [[{ name: 'Len', parameters: 0 }, { name: 'Less', parameters: 2 }, { name: 'Swap', parameters: 2 }]],
+  },
   missingDoc: (name, _lineCommentAbove, block) => block
     ? `Add a comment above the \`${block} (\` block saying what the group is, or one directly above it that opens with its name, \`// ${name} …\` (go doc shows either).`
     : `Add a comment directly above it that opens with its name, \`// ${name} …\`: a sentence saying what it is or does (go doc shows it).`,

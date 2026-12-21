@@ -28,3 +28,16 @@ export function idiomFor<K extends keyof LanguageIdioms>(file: string, idiom: K)
   if (found === undefined) throw new Error(`No '${idiom}' idiom for ${language} (${file})`);
   return found as NonNullable<LanguageIdioms[K]>;
 }
+
+/**
+ * One idiom for a file's language, or undefined when the language has none:
+ * for idioms that only some languages have (a set of self-documenting method
+ * names), where absence is an answer rather than a gap.
+ *
+ * @param file - The file the rule is judging.
+ * @param idiom - The idiom wanted.
+ * @returns The idiom, or undefined.
+ */
+export function optionalIdiomFor<K extends keyof LanguageIdioms>(file: string, idiom: K): LanguageIdioms[K] | undefined {
+  return (LANGUAGE_IDIOMS[getLanguageFromPath(file)] ?? NO_LANGUAGE)[idiom];
+}

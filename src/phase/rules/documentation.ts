@@ -30,7 +30,7 @@
  * unconditionally, so the two booleans are gone from this config surface.
  */
 
-import { idiomFor } from '../idioms.js';
+import { idiomFor, optionalIdiomFor } from '../idioms.js';
 import { declareNeeds } from '../languageCoverage.js';
 import type { RuleDefinition, Finding, ThresholdValues } from '../types.js';
 import { RULE_REGISTRY } from '../../analyzers/ruleRegistry.js';
@@ -189,7 +189,8 @@ const methodDocumentation: RuleDefinition<typeof SYMBOL_DOC_NEEDS> = {
   id: 'method-documentation', analyzer: 'documentation', needs: SYMBOL_DOC_NEEDS, severity: 'high',
   ...meta('method-documentation'),
   analyze: (ctx) => findings(DOC_RULES['method-documentation'],
-    undocumentedMethods(ctx.facts['file-symbols'], ctx.facts['declaration-docs'] ?? [], resolveConfig(ctx.thresholds))),
+    undocumentedMethods(ctx.facts['file-symbols'], ctx.facts['declaration-docs'] ?? [], resolveConfig(ctx.thresholds),
+      (file) => optionalIdiomFor(file, 'interfaceDocumentedMethods'))),
 };
 
 /** The six documentation rules, in registry order. */

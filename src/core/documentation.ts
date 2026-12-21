@@ -374,6 +374,54 @@ export function undocumentedValues(
   return out;
 }
 
+/** A well-known interface method: its name and parameter count. */
+export interface InterfaceMethodSignature {
+  readonly name: string;
+  readonly parameters: number;
+}
+
+/** Methods a language documents through the interface they implement. */
+export interface InterfaceDocumentedMethods {
+  readonly alone: readonly InterfaceMethodSignature[];
+  readonly together: readonly (readonly InterfaceMethodSignature[])[];
+}
+
+/** A class's type key: its name in the scope its methods attach in (its file when none). */
+function classTypeKey(cls: FileClassSymbol): string {
+  return `${cls.methodScope ?? cls.file}\0${cls.name}`;
+}
+
+/** A method's owning type key, matching `classTypeKey` for the same type. */
+function ownerTypeKey(f: FileFunctionSymbol): string {
+  return `${f.owner?.scope ?? f.file}\0${f.owner?.name ?? f.className ?? ''}`;
+}
+
+/** A method's name and parameter count as one key. */
+function signatureKey(name: string, parameters: number): string {
+  return `${name}/${parameters}`;
+}
+
+/**
+ * Every method signature (name and parameter count) each type has, across the
+ * run: a type's methods may be declared in several files of its scope.
+ *
+ * @param symbols - The run's file symbols.
+ * @returns Method signature keys per type key.
+ */
+function methodNamesByType(symbols: readonly FileSymbols[]): Map<string, Set<string>> {
+  const byType = new Map<string, Set<string>>();
+  const add = (key: string, name: string, parameters: number): void => {
+    const names = byType.get(key) ?? new Set<string>();
+    names.add(signatureKey(name, parameters));
+    byType.set(key, names);
+  };
+  for (const s of symbols) {
+    if (s.kind === 'class') for (const m of (s as FileClassSymbol).methods) add(classTypeKey(s as FileClassSymbol), m.name, m.parameterCount);
+    else if (s.kind === 'function' && (s as FileFunctionSymbol).owner) add(ownerTypeKey(s as FileFunctionSymbol), s.name, s.parameterCount);
+  }
+  return byType;
+}
+
 // ── Methods ──────────────────────────────────────────────────────────────────
 
 /**
@@ -381,18 +429,33 @@ export function undocumentedValues(
  * type (whose owner's exportedness the reader supplies), plus method comments
  * that break the language's opening convention.
  *
+ * A method the file's language documents through the interface it implements
+ * (`interfaceDocumented`) is not reported: one named in the language's `alone`
+ * set, or one of a `together` set whose type has every method of the set.
+ *
  * @param symbols - The run's file symbols.
  * @param declarations - The run's declaration docs.
  * @param cfg - The documentation settings.
+ * @param interfaceDocumented - A file's language's interface-documented method names, when it has any.
  * @returns One issue per method.
  */
 export function undocumentedMethods(
   symbols: readonly FileSymbols[],
   declarations: readonly DeclarationDocFact[],
   cfg: DocumentationConfig,
+  interfaceDocumented: (file: string) => InterfaceDocumentedMethods | undefined = () => undefined,
 ): DocIssue[] {
   // Gated by requireFunctionDocs, not requireClassDocs.
   if (!cfg.requireFunctionDocs) return [];
+  const methodsOf = methodNamesByType(symbols);
+  const documentedByInterface = (file: string, typeKey: string, name: string, parameters: number): boolean => {
+    const sets = interfaceDocumented(file);
+    if (!sets) return false;
+    const is = (m: InterfaceMethodSignature): boolean => m.name === name && m.parameters === parameters;
+    if (sets.alone.some(is)) return true;
+    const has = methodsOf.get(typeKey);
+    return sets.together.some((set) => set.some(is) && has !== undefined && set.every((m) => has.has(signatureKey(m.name, m.parameters))));
+  };
   const out: DocIssue[] = [];
   for (const s of symbols) {
     if (s.kind !== 'class') continue;
@@ -402,6 +465,7 @@ export function undocumentedMethods(
     for (const m of cls.methods) {
       if (cfg.scope === 'public' && m.isNonPublic) continue;
       if (isSubstantiveDoc(m.jsDoc || '')) continue;
+      if (documentedByInterface(cls.file, classTypeKey(cls), m.name, m.parameterCount)) continue;
       out.push({
         message: `public method '${cls.name}.${m.name}' lacks a documentation comment`,
         file: cls.file, line: m.line, column: m.column, symbol: `${cls.name}.${m.name}`, missing: missing(m.name, false),
@@ -416,6 +480,7 @@ export function undocumentedMethods(
     // A method on an unexported type is not public API, wherever the type is declared.
     if (cfg.scope === 'public' && (!f.isExported || !f.owner.exported)) continue;
     if (isSubstantiveDoc(f.jsDoc || '')) continue;
+    if (documentedByInterface(f.file, ownerTypeKey(f), f.name, f.parameterCount)) continue;
     out.push({
       message: `public method '${f.owner.name}.${f.name}' lacks a documentation comment`,
       file: f.file, line: f.line, column: f.column, symbol: `${f.owner.name}.${f.name}`, missing: missing(f.name, f.lineCommentAbove),
