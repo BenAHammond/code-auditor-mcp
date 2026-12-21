@@ -110,6 +110,11 @@ export interface FactShapes {
   'deprecated-calls': DeprecatedCallFact[];
   /** Lines of a special case's same-stem files that hold both its literals. */
   'fixture-matches': FixtureMatchFact[];
+  /** Floating calls whose callee returns a promise (local, or per its declaring module). */
+  'async-floating-calls': FloatingCallFact[];
+  /** Dynamic-SQL sites whose unproven values all pass an imported TypeScript
+   *  validator (the export-symbols of the module each import resolves to). */
+  'ts-guard-settled-sql': Array<{ file: string; line: number; column: number }>;
   'react-component': ReactComponentScan[];
   'file-header': FileHeaderFact[];
   'silenced-checks': SilencedCheckFact[];

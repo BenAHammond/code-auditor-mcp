@@ -136,3 +136,16 @@ export class AsyncExportResolver {
     return names;
   }
 }
+
+/**
+ * The floating calls whose callee returns a promise: local ones, and imported
+ * ones whose declaring module says so. The modules are read here, in the
+ * producer layer, so the floating-promise rule judges plain data.
+ * @param calls - The floating-call facts of every file.
+ * @param projectRoot - The audited project's root; fact paths resolve against it.
+ * @returns The promise-returning calls, in fact order.
+ */
+export function asyncFloatingCalls<C extends FloatingCall & { file: string }>(calls: readonly C[], projectRoot: string): C[] {
+  const resolver = new AsyncExportResolver();
+  return calls.filter((c) => resolver.isAsync(path.resolve(projectRoot, c.file), c));
+}

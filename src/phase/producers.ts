@@ -24,6 +24,7 @@
  * the plan, the type holds only what runs.
  */
 
+import { tsGuardSurface } from './tsImportedGuards.js';
 import { declaredCliEntries } from './cliEntries.js';
 import { buildRunCallGraph } from './runCallGraph.js';
 import { readTypeScriptWireSchemas } from '../languages/typescript/wireSchemas.js';
@@ -32,6 +33,7 @@ import type {
   UndeclaredPackageFact,
   DeprecatedCallFact,
   FixtureMatchFact,
+  FloatingCallFact,
   FactKind,
   FileFactKind,
   CorpusFactKind,
@@ -138,7 +140,7 @@ import { findSpecialCases, fixtureMatches } from './fixtureSpecialCases.js';
 import { findConditionalAssertions } from '../languages/readers/conditionalAssertions.js';
 import * as path from 'node:path';
 import { findMockedSubjects } from '../languages/readers/mockedSubjects.js';
-import { findFloatingCalls } from './floatingPromises.js';
+import { findFloatingCalls, asyncFloatingCalls } from './floatingPromises.js';
 import { extractCodeBlocks } from '../languages/readers/codeBlocks.js';
 import { extractBatchFunctions } from '../languages/readers/batchFunctions.js';
 import { extractJsonDocument } from './jsonDocument.js';
@@ -921,6 +923,29 @@ export const CORPUS_PRODUCERS = {
       return fixtureMatches(facts['special-cases'], ctx?.projectRoot ?? '');
     },
   } satisfies CorpusProcessor<'fixture-matches', readonly ['special-cases']>,
+  // Which floating calls return a promise, read from each callee's declaring
+  // module here so floating-promise judges data.
+  'async-floating-calls': {
+    id: 'async-floating-calls',
+    produces: 'async-floating-calls',
+    needs: ['floating-calls'],
+    process(facts, ctx): FloatingCallFact[] {
+      return asyncFloatingCalls(facts['floating-calls'], ctx?.projectRoot ?? process.cwd());
+    },
+  } satisfies CorpusProcessor<'async-floating-calls', readonly ['floating-calls']>,
+  // Dynamic SQL settled by an imported validator. A module outside a scoped run
+  // is read and parsed here, so the dynamic-sql rule judges data.
+  'ts-guard-settled-sql': {
+    id: 'ts-guard-settled-sql',
+    produces: 'ts-guard-settled-sql',
+    needs: ['dynamic-sql', 'export-symbols'],
+    process(facts, ctx): Array<{ file: string; line: number; column: number }> {
+      const surface = tsGuardSurface(facts['export-symbols'], ctx?.projectRoot ?? '', ctx?.scoped);
+      return facts['dynamic-sql']
+        .filter((c) => surface.settles(c.file, c.siblingConstants ?? []))
+        .map((c) => ({ file: c.file, line: c.line, column: c.column }));
+    },
+  } satisfies CorpusProcessor<'ts-guard-settled-sql', readonly ['dynamic-sql', 'export-symbols']>,
   // Module → module links each language resolves from its own load forms;
   // today Lua's `require` and addon-namespace uses (luaModules.ts).
   'module-links': {
@@ -1601,6 +1626,8 @@ export const FACT_KINDS = {
   'cli-entries': true,
   'deprecated-calls': true,
   'fixture-matches': true,
+  'async-floating-calls': true,
+  'ts-guard-settled-sql': true,
   'react-component': true,
   'file-header': true,
   'silenced-checks': true,

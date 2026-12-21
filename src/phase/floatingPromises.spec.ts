@@ -7,7 +7,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import * as path from 'node:path';
 import { tempDir } from '../__tests__/helpers/tempDir.js';
 import { initializeLanguages, initParsers, LanguageRegistry } from '../languages/index.js';
-import { AsyncExportResolver, findFloatingCalls } from './floatingPromises.js';
+import { AsyncExportResolver, findFloatingCalls, asyncFloatingCalls } from './floatingPromises.js';
 import { detectFloatingPromises } from './rules/shortcuts.js';
 
 beforeAll(async () => {
@@ -74,7 +74,7 @@ describe('floating-promise', () => {
   });
 
   it('the rule reports a local floating call as a floating-promise finding on its line', () => {
-    const findings = detectFloatingPromises([{ file: 'src/order.ts', line: 5, column: 3, callee: 'save', local: true }], '/p');
+    const findings = detectFloatingPromises(asyncFloatingCalls([{ file: 'src/order.ts', line: 5, column: 3, callee: 'save', local: true }], '/p'));
     expect(findings.map((f) => f.ruleId)).toEqual(['floating-promise']);
     expect(findings[0].line).toBe(5);
   });

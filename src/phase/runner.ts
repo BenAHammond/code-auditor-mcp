@@ -23,6 +23,7 @@ import { LanguageRegistry } from '../languages/LanguageRegistry.js';
 import { STYLE_MARKUP_EXTENSIONS, TYPESCRIPT_EXTENSIONS, JAVASCRIPT_EXTENSIONS, isEnvFileName } from '../utils/fileDiscovery.js';
 import type { Dialect } from '../mcp-tools/discoveryQueries.js';
 import { fileProducerFor, CORPUS_PRODUCERS } from './producers.js';
+import { asyncFloatingCalls } from './floatingPromises.js';
 import { solidRules } from './rules/solid.js';
 import { dataAccessRules, loopQueryRules, sqlInjectionRules } from './rules/dataAccess.js';
 import { schemaRules, dynamicSqlRules } from './rules/schema.js';
@@ -528,9 +529,10 @@ export async function analyzeDynamicSql(
   goPackageBindings: GoPackageBindingFact[] = [],
   exportSymbols: ExportSymbolFact[] = [],
 ): Promise<Finding[]> {
+  const settled = CORPUS_PRODUCERS['ts-guard-settled-sql'].process({ 'dynamic-sql': facts, 'export-symbols': exportSymbols }, {});
   return analyzeWithRules(
     dynamicSqlRules,
-    { 'dynamic-sql': facts, 'go-package-bindings': goPackageBindings, 'export-symbols': exportSymbols },
+    { 'dynamic-sql': facts, 'go-package-bindings': goPackageBindings, 'ts-guard-settled-sql': settled },
     ['typescript', 'tsx', 'javascript', 'go'],
     thresholds,
   );
@@ -1208,7 +1210,9 @@ export async function runShortcutsSlice(files: readonly InputFile[], thresholds:
     'conditional-assertions': conditional,
     // mocked-subject names its subject from the test file's path; a sample snippet has none.
     'mocked-subjects': [],
-    'floating-calls': floating }, ['typescript', 'tsx', 'javascript', 'go'], thresholds);
+    // floating-promise judges promise-returning calls; a snippet resolves only its local ones
+    // (an imported callee's module is looked up from the working directory, as before).
+    'async-floating-calls': asyncFloatingCalls(floating, process.cwd()) }, ['typescript', 'tsx', 'javascript', 'go'], thresholds);
 }
 
 // ── security-candidates slice (security-candidates → 3 defect rules) ────────

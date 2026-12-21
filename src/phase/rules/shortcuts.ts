@@ -11,10 +11,8 @@ import path from 'node:path';
 import { compileGlobList } from '../../utils/fileDiscovery.js';
 import type { AddedLines, FileDiff } from '../../editLines.js';
 import { findWeakenings, codeUnderTest, addedAssertionTexts } from '../weakenedTests.js';
-import { fixtureLine } from '../fixtureSpecialCases.js';
 import { findConfigWeakenings, type ConfigWeakening } from '../weakenedConfig.js';
 import { findFlakyMasks, type FlakyMask } from '../flakyMasks.js';
-import { AsyncExportResolver } from '../floatingPromises.js';
 
 const META = RULE_REGISTRY['silenced-check'];
 const ESCAPE_META = RULE_REGISTRY['type-escape'];
@@ -776,7 +774,7 @@ const flakyMask: RuleDefinition<ShortcutNeeds> = {
 };
 
 const FLOATING_NEEDS = declareNeeds({
-  typescript: { reads: ['floating-calls'] },
+  typescript: { reads: ['async-floating-calls'] },
   go: { inapplicable: 'no-promise-values' },
   lua: { unsupported: true },
 });
@@ -784,13 +782,11 @@ const FLOATING_META = RULE_REGISTRY['floating-promise'];
 
 /**
  * One finding per bare call of a promise-returning function declared in the repo.
- * @param facts - The floating-call facts of every file.
- * @param projectRoot - The audited project's root, for resolving imported modules.
+ * @param facts - The floating calls whose callee returns a promise (async-floating-calls).
  * @returns The findings, on the call.
  */
-export function detectFloatingPromises(facts: readonly FloatingCallFact[], projectRoot: string): Finding[] {
-  const resolver = new AsyncExportResolver();
-  return facts.filter((c) => resolver.isAsync(path.resolve(projectRoot, c.file), c)).map((c) => ({
+export function detectFloatingPromises(facts: readonly FloatingCallFact[]): Finding[] {
+  return facts.map((c) => ({
     ruleId: 'floating-promise',
     severity: 'high',
     message: `Floating promise: \`${c.callee}(…)\` is async${c.local ? '' : ` (declared in ${c.specifier})`} and nothing awaits, returns or handles it, so a rejection goes unhandled and the work races what follows (no-floating-promises).`,
@@ -813,7 +809,7 @@ const floatingPromise: RuleDefinition<typeof FLOATING_NEEDS> = {
   thresholds: FLOATING_META.thresholds,
   samples: FLOATING_META.samples,
   analyze(ctx): Finding[] {
-    return detectFloatingPromises(ctx.facts['floating-calls'], ctx.projectRoot ?? process.cwd());
+    return detectFloatingPromises(ctx.facts['async-floating-calls']);
   },
 };
 

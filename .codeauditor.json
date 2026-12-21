@@ -72,6 +72,14 @@
       "path": "src/phase/rules/**/!(*.spec|*.test).ts"
     },
     {
+      "id": "rules-touch-no-disk:resolvers",
+      "kind": "module-boundary",
+      "severity": "critical",
+      "message": "These modules read files to resolve facts (manifests, declaring modules, same-stem tests, out-of-scope exports). They run as corpus producers; a rule reads the fact they produce (cli-entries, deprecated-calls, fixture-matches, async-floating-calls, ts-guard-settled-sql, undeclared-packages).",
+      "from": "src/phase/rules/**/!(*.spec|*.test).ts",
+      "to": "src/phase/{cliEntries,deprecatedCalls,fixtureSpecialCases,floatingPromises,tsImportedGuards,undeclaredImports}.ts"
+    },
+    {
       "id": "core-reads-facts-only:phase",
       "kind": "module-boundary",
       "severity": "critical",
