@@ -66,6 +66,9 @@ export interface LanguageSupport {
   };
   /** The module paths the language's files in `files` belong to (Go: their go.mod modules); none for a language without modules. */
   modulePaths(projectRoot: string, files: ReadonlySet<string>): string[];
+  /** The scope whose files share bindings, so a name bound in one is in reach
+   *  in all (Go: the package directory); null when a file's bindings are its own. */
+  bindingScope(file: string): string | null;
 }
 
 const TYPESCRIPT: LanguageSupport = {
@@ -88,6 +91,7 @@ const TYPESCRIPT: LanguageSupport = {
   methodsReachableByName: false,
   testFiles: { indexedInRun: false, read: (file) => extractTestFileRoot(file) },
   modulePaths: () => [],
+  bindingScope: () => null,
 };
 
 const GO: LanguageSupport = {
@@ -115,6 +119,7 @@ const GO: LanguageSupport = {
   methodsReachableByName: true,
   testFiles: { indexedInRun: true, read: (file) => extractFunctionIndex(file) },
   modulePaths: (projectRoot, files) => readGoModules(projectRoot, files).map((m) => m.path),
+  bindingScope: (file) => path.dirname(file),
 };
 
 const LUA: LanguageSupport = {

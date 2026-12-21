@@ -15,9 +15,9 @@
  * `classifyBuildProvenance` folds R3 over.
  */
 
+import { supportForFile } from './languageSupport.js';
 import { judgeQuerySecurity } from '../core/querySecurity.js';
 import { repeatsPerItem, statementIsABatch } from '../languages/dataAccess/loopRepetition.js';
-import { dirname } from 'node:path';
 import { fillGoPackageNames } from '../languages/go/goSqlSafety.js';
 import { tsGuardSurface, type TsGuardSurface } from './tsImportedGuards.js';
 import type { LoopQueryFact, ReceiverProvenanceFact, ResolvedQuery, UnresolvedQuerySite } from './types.js';
@@ -352,7 +352,7 @@ function foldGoReceiverEnvironment(opts: FoldOptions): FoldResult {
       provenance: seed,
       bindings: goExtract?.bindings ?? new Map<string, GoBinding>(),
       imports: goExtract?.imports ?? new Map<string, string>(),
-      packageBindings: goPackages.get(packageDirOf(file)),
+      packageBindings: goPackages.get(bindingScopeOf(file) ?? file),
     },
     interfaceFields: undefined,
   };
@@ -375,16 +375,20 @@ function foldTsReceiverEnvironment(opts: FoldOptions): FoldResult {
   };
 }
 
-/** The directory of a path: a Go package's files share one. */
-const packageDirOf = (file: string): string => dirname(file);
+/** The binding scope a file belongs to (its language's `bindingScope`), or
+ *  null when its bindings are its own. */
+const bindingScopeOf = (file: string): string | null => supportForFile(file).bindingScope(file);
 
-/** The Go packages (directories) holding any DB-provenanced name. A Go file
- *  shares its package's bindings — `r.db` in one file is the `*sql.DB` field
- *  declared in another — so DB context is a property of the package. */
-function goDbPackages(seeds: ReadonlyMap<string, ReadonlyMap<string, ProvenanceEvidence>>): Set<string> {
-  const dirs = new Set<string>();
-  for (const [file, seed] of seeds) if (file.endsWith('.go') && seed.size > 0) dirs.add(packageDirOf(file));
-  return dirs;
+/** The binding scopes holding any DB-provenanced name. Where a language's files
+ *  share bindings (`r.db` in one Go file is the `*sql.DB` field declared in
+ *  another), DB context is a property of the scope, not the file. */
+function dbBindingScopes(seeds: ReadonlyMap<string, ReadonlyMap<string, ProvenanceEvidence>>): Set<string> {
+  const scopes = new Set<string>();
+  for (const [file, seed] of seeds) {
+    const scope = bindingScopeOf(file);
+    if (scope !== null && seed.size > 0) scopes.add(scope);
+  }
+  return scopes;
 }
 
 /**
@@ -485,7 +489,7 @@ interface DbContextEvidence {
   readonly dbProvenanced: ReadonlyMap<string, ProvenanceEvidence>;
   /** Each TypeScript file's receiver-activity fact. */
   readonly activityByFile: ReadonlyMap<string, ReceiverActivityFact>;
-  /** The Go package directories holding a DB-provenanced name. */
+  /** The binding scopes (Go: package directories) holding a DB-provenanced name. */
   readonly dbPackages: ReadonlySet<string>;
   /** The project's declared packages (dependencies and tsconfig types). */
   readonly declaredTypePackages: ReadonlySet<string> | undefined;
@@ -496,7 +500,7 @@ interface DbContextEvidence {
 }
 
 function goPassesDbContext(file: string, hasSqlTag: boolean, evidence: DbContextEvidence): boolean {
-  return hasSqlTag || evidence.dbPackages.has(packageDirOf(file));
+  return hasSqlTag || evidence.dbPackages.has(bindingScopeOf(file) ?? file);
 }
 
 function tsPassesDbContext(file: string, hasSqlTag: boolean, evidence: DbContextEvidence): boolean {
@@ -581,7 +585,7 @@ export function classifyQuerySites(
   const goExtracts = rehydrateWithinGoExtracts(withinFacts);
   const goPackages = goPackageBindingsByDir(goPackageFacts);
   const seeds = rehydrateReceiverProvenance(provenance);
-  const dbPackages = goDbPackages(seeds);
+  const dbPackages = dbBindingScopes(seeds);
   const activityByFile = new Map(activityFacts.map((f) => [f.file, f]));
 
   const out: QuerySiteFact[] = [];
@@ -862,7 +866,7 @@ export function classifySchemaUsage(
   const goExtracts = rehydrateWithinGoExtracts(withinFacts);
   const goPackages = goPackageBindingsByDir(resolution.goPackageFacts);
   const seeds = rehydrateReceiverProvenance(provenance);
-  const dbPackages = goDbPackages(seeds);
+  const dbPackages = dbBindingScopes(seeds);
   const activityByFile = new Map(activityFacts.map((f) => [f.file, f]));
   const resolver = makeSpecifierResolver(withinFacts, projectRoot, tsconfig, resolution.scoped);
   const heritageResolver = makeHeritageResolver(projectRoot, declaredTypePackages) ?? undefined;
@@ -950,7 +954,7 @@ export function classifyUnresolvedQuerySites(
   const goExtracts = rehydrateWithinGoExtracts(withinFacts);
   const goPackages = goPackageBindingsByDir(resolution.goPackageFacts);
   const seeds = rehydrateReceiverProvenance(provenance);
-  const dbPackages = goDbPackages(seeds);
+  const dbPackages = dbBindingScopes(seeds);
   const activityByFile = new Map(activityFacts.map((f) => [f.file, f]));
   const resolver = makeSpecifierResolver(withinFacts, projectRoot, tsconfig, resolution.scoped);
   const heritageResolver = makeHeritageResolver(projectRoot, declaredTypePackages) ?? undefined;
@@ -1026,7 +1030,7 @@ export function classifyUnparseableSql(
   const goExtracts = rehydrateWithinGoExtracts(withinFacts);
   const goPackages = goPackageBindingsByDir(resolution.goPackageFacts);
   const seeds = rehydrateReceiverProvenance(provenance);
-  const dbPackages = goDbPackages(seeds);
+  const dbPackages = dbBindingScopes(seeds);
   const activityByFile = new Map(activityFacts.map((f) => [f.file, f]));
   const resolver = makeSpecifierResolver(withinFacts, projectRoot, tsconfig, resolution.scoped);
   const heritageResolver = makeHeritageResolver(projectRoot, declaredTypePackages) ?? undefined;

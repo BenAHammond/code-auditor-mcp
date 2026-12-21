@@ -22,6 +22,7 @@
  * `spec70-unresolved-query-parity.spec.ts`.
  */
 
+import { supportForFile } from './languageSupport.js';
 import path from 'node:path';
 import type { WithinFileProvenanceFact, TsWithinFileProvenanceProjection, GoWithinFileProvenanceProjection, ProvenanceEvidenceFact, TsBindingFact } from '../facts/provenance.js';
 import type { ImportSpecifiersFact, ExportSymbolFact } from '../facts/imports.js';
@@ -149,7 +150,8 @@ export function goPackageBindingsByDir(
 ): Map<string, ReadonlyMap<string, GoBinding>> {
   const byDir = new Map<string, Map<string, GoBinding>>();
   for (const f of goPackageFacts) {
-    const dir = path.dirname(f.file);
+    // Keyed by the binding scope the consumers look the file up by.
+    const dir = supportForFile(f.file).bindingScope(f.file) ?? f.file;
     let map = byDir.get(dir);
     if (!map) {
       map = new Map();
