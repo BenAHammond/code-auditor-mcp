@@ -35,6 +35,7 @@
  * honest.
  */
 
+import type { WireSchemaFact } from '../facts/wireSchema.js';
 import type { GoReceiver } from '../languages/go/goReceiver.js';
 import type { DeferredRelease } from '../languages/go/goDeferredReleases.js';
 import type { GoReceiverAccess } from '../languages/go/goReceiverAccess.js';
@@ -88,6 +89,8 @@ export interface FactShapes {
   'style-declarations': StyleDeclarationsFile[];
   'color-values': ColorValuesFact[];
   'cross-language-entities': Entity[];
+  /** One record per file: its JSON shapes, wire aliases and property names (src/facts/wireSchema.ts). */
+  'wire-schemas': WireSchemaFact[];
   'data-access-calls': ResolvedQuery[];
   'data-access-calls-candidates': DataAccessCallCandidate[];
   'loop-queries': LoopQueryFact[];
@@ -1217,14 +1220,7 @@ export type Entity = {
      *  `const ns = require(…)`, Go package names): a member call through one
      *  may resolve to that module's free function; any other may not. */
     namespaceImports?: string[];
-    /** Go struct fields; an embedded field (`Base`, `*pkg.Base`) has no
-     *  `name` and carries its type in `embedded`. */
-    fields?: ReadonlyArray<{ name?: string; embedded?: string; type?: string; isExported?: boolean; tag?: string }>;
-    /** A `type-alias` entity: the wire primitive the named type stands for. */
-    aliasOf?: string;
-    /** A `property-names` entity: every property name the file declares or
-     *  reads (TS), or writes as a map key (Go). */
-    names?: string[];
+    fields?: ReadonlyArray<{ name: string; type?: string; isExported?: boolean; tag?: string }>;
     /** A Lua file's module links (the `lua` producer's one `module` entity per
      *  file; see `luaModuleEntities.ts`), resolved file → file by the
      *  dependency-graph rules. */
@@ -2835,6 +2831,7 @@ export interface SupplyingFormats {
   'schema-objects': 'typescript' | 'tsx' | 'javascript';
   'style-declarations': 'css' | 'scss' | 'typescript' | 'tsx' | 'javascript' | 'markup';
   'cross-language-entities': 'typescript' | 'tsx' | 'javascript' | 'go' | 'lua';
+  'wire-schemas': 'typescript' | 'tsx' | 'javascript' | 'go';
   'data-access-calls-candidates': 'typescript' | 'tsx' | 'javascript' | 'go';
   'loop-query-candidates': 'typescript' | 'tsx' | 'javascript' | 'go';
   'loop-calls': 'typescript' | 'tsx' | 'javascript' | 'go';

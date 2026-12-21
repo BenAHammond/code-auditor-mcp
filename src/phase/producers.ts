@@ -25,6 +25,8 @@
  */
 
 import { buildRunCallGraph } from './runCallGraph.js';
+import { readTypeScriptWireSchemas } from '../languages/typescript/wireSchemas.js';
+import { readGoWireSchemas } from '../languages/go/wireSchemas.js';
 import type {
   FactKind,
   FileFactKind,
@@ -273,6 +275,10 @@ const styleSourceProcess = (file: ParsedFile): FactFragment<'style-declarations'
 const styleMarkupProcess = (file: ParsedFile): FactFragment<'style-declarations'> => extractStylesMarkup(file);
 const crossLangProcess = (file: ParsedFile): FactFragment<'cross-language-entities'> =>
   extractCrossLanguageEntities((file as AstFile).ast, file.file, file.source, getLanguageFromPath(file.file));
+const tsWireProcess = (file: ParsedFile): FactFragment<'wire-schemas'> =>
+  [readTypeScriptWireSchemas((file as AstFile).ast.root, file.file, file.source)];
+const goWireProcess = (file: ParsedFile): FactFragment<'wire-schemas'> =>
+  [readGoWireSchemas((file as AstFile).ast.root, file.file, file.source)];
 const dataAccessCandidatesProcess = (file: ParsedFile): FactFragment<'data-access-calls-candidates'> =>
   extractDataAccessCallCandidates(file as AstFile);
 const loopQueryCandidatesProcess = (file: ParsedFile): FactFragment<'loop-query-candidates'> =>
@@ -575,6 +581,13 @@ export const PRODUCERS = {
     // One `module` entity per Lua file (its namespace and require links), read
     // only by circular-dependency / break-cycles; see luaModuleEntities.ts.
     lua: fileProducer('cross-language-entities', 'lua', luaModuleEntitiesProcess, SINGLE_OBJECT),
+  },
+  // One record per file from each language's wire-schema reader.
+  'wire-schemas': {
+    typescript: fileProducer('wire-schemas', 'typescript', tsWireProcess, SINGLE_OBJECT),
+    tsx: fileProducer('wire-schemas', 'tsx', tsWireProcess, SINGLE_OBJECT),
+    javascript: fileProducer('wire-schemas', 'javascript', tsWireProcess, SINGLE_OBJECT),
+    go: fileProducer('wire-schemas', 'go', goWireProcess, SINGLE_OBJECT),
   },
   // Spec 70 Item 4 (step 3) — the raw, provenance-free candidate half of the
   // `data-access-calls` collapse. Extracted while the AST lives on the
@@ -1479,6 +1492,7 @@ export const FACT_KINDS = {
   'style-declarations': true,
   'color-values': true,
   'cross-language-entities': true,
+  'wire-schemas': true,
   'data-access-calls': true,
   'data-access-calls-candidates': true,
   'loop-queries': true,

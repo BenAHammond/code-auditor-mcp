@@ -1325,103 +1325,11 @@ function clExtractTSInterfaceParams(node: ASTNode, sourceCode: string): any[] {
       const type = typeNode ? getNodeText(typeNode, sourceCode).trim() : undefined;
       const optional = n.children?.some((c) => c.type === '?') ?? false;
       params.push({ name, type, optional, language: 'typescript' });
-      // A member's own type may be an inline object (`records: Array<{ id: … }>`):
-      // its members belong to that nested type, not to this interface.
-      return;
     }
     for (const child of n.children ?? []) walk(child);
   };
   walk(node);
   return params;
-}
-
-/** Go primitives a named type can stand for on the JSON wire. */
-const GO_WIRE_PRIMITIVES = new Set([
-  'string', 'bool', 'int', 'int8', 'int16', 'int32', 'int64',
-  'uint', 'uint8', 'uint16', 'uint32', 'uint64', 'float32', 'float64',
-]);
-
-/** The wire primitive a TS alias body stands for: `string`, `number` or
- *  `boolean` itself, or a union of string literals (a narrowed string).
- *  Anything else (object types, generics, mixed unions) is not an alias the
- *  schema comparison resolves. */
-function clWirePrimitiveOfTsType(text: string): string | null {
-  const t = text.replace(/\/\/[^\n]*|\/\*[\s\S]*?\*\//g, ' ').replace(/\s+/g, ' ').trim().replace(/^\|\s*/, '');
-  if (t === 'string' || t === 'number' || t === 'boolean') return t;
-  const members = t.split('|').map((m) => m.trim()).filter((m) => m !== 'null' && m !== 'undefined');
-  if (members.length > 0 && members.every((m) => /^'[^']*'$|^"[^"]*"$/.test(m))) return 'string';
-  return null;
-}
-
-/** The name of a file's one `property-names` entity. */
-const PROPERTY_NAMES_ENTITY = '#property-names';
-
-/** Every property name this file declares or reads (`raw.signature_unknown`,
- *  `{ run_id: … }`, `row['user_id']`), so the schema comparison can tell a
- *  camelCase view converted from a snake_case response from one that reads the
- *  response as is. */
-function clCollectPropertyNames(root: ASTNode, sourceCode: string): string[] {
-  const names = new Set<string>();
-  walkAST(root, (n) => {
-    if (n.type === 'property_identifier' || n.type === 'shorthand_property_identifier' || n.type === 'shorthand_property_identifier_pattern') {
-      names.add(getNodeText(n, sourceCode));
-    } else if (n.type === 'string_fragment' && n.parent?.parent?.type === 'subscript_expression') {
-      names.add(getNodeText(n, sourceCode));
-    } else if (n.type === 'string' && (n.parent?.type === 'pair' || n.parent?.type === 'property_signature')) {
-      names.add(getNodeText(n, sourceCode).slice(1, -1));
-    }
-  });
-  return [...names];
-}
-
-/** String keys this Go file writes into maps (`map[string]any{"status": …}`,
- *  `body["assembled_by"] = …`): a response built by hand sends these names,
- *  whatever its struct declares. */
-function clCollectGoMapKeys(root: ASTNode, sourceCode: string): string[] {
-  const keys = new Set<string>();
-  const unquote = (t: string) => t.slice(1, -1);
-  walkAST(root, (n) => {
-    if (n.type !== 'interpreted_string_literal' && n.type !== 'raw_string_literal') return;
-    const p = n.parent;
-    const keyed = p?.type === 'literal_element' ? p.parent : p;
-    const keyNode = p?.type === 'literal_element' ? p : n;
-    if (keyed?.type === 'keyed_element' && keyed.children?.[0] === keyNode) keys.add(unquote(getNodeText(n, sourceCode)));
-    else if (p?.type === 'index_expression' && getFieldNode(p, 'index') === n) keys.add(unquote(getNodeText(n, sourceCode)));
-  });
-  return [...keys];
-}
-
-/** A file's `property-names` entity, appended after its real entities. */
-function clPropertyNamesEntity(filePath: string, language: string, names: string[]): CrossLanguageEntity {
-  return {
-    ...clTypeAliasEntity(filePath, language, PROPERTY_NAMES_ENTITY, '', 0),
-    id: clEntityId(filePath, 'property-names', PROPERTY_NAMES_ENTITY, 0),
-    type: 'property-names',
-    // A fact about the file's text, not a declaration it exports.
-    visibility: 'private',
-    metadata: { names },
-  };
-}
-
-/** A `type-alias` entity: a named type that is a primitive on the wire. */
-function clTypeAliasEntity(filePath: string, language: string, name: string, aliasOf: string, line: number, exported = false): CrossLanguageEntity {
-  return {
-    id: clEntityId(filePath, 'type-alias', name, line),
-    name,
-    language,
-    file: filePath,
-    type: 'type-alias',
-    signature: '',
-    parameters: [],
-    startLine: line,
-    visibility: exported ? 'public' : 'private',
-    calls: [],
-    calledBy: [],
-    purpose: '',
-    context: '',
-    searchTokens: [name.toLowerCase()],
-    metadata: { aliasOf },
-  };
 }
 
 function clExtractTSEntities(
@@ -1490,14 +1398,6 @@ function clExtractTSEntities(
       return;
     }
 
-    if (node.type === 'type_alias_declaration') {
-      const name = clNodeName(node, sourceCode);
-      const value = getFieldNode(node, 'value');
-      const aliasOf = value ? clWirePrimitiveOfTsType(getNodeText(value, sourceCode)) : null;
-      if (name && aliasOf) out.push(clTypeAliasEntity(filePath, lang, name, aliasOf, node.location.start.line, isExported(node)));
-      return;
-    }
-
     if (node.type === 'interface_declaration') {
       const name = clNodeName(node, sourceCode);
       if (!name) return;
@@ -1562,16 +1462,11 @@ function clExtractGoStructFields(structNode: ASTNode, sourceCode: string): any[]
       if (f.type !== 'field_declaration') continue;
       const nameNode = getFieldNode(f, 'name');
       const name = nameNode ? getNodeText(nameNode, sourceCode) : undefined;
+      if (!name) continue;
       const typeNode = getFieldNode(f, 'type');
       const type = typeNode ? getNodeText(typeNode, sourceCode).trim() : undefined;
       const tagNode = getFieldNode(f, 'tag');
       const tag = tagNode ? getNodeText(tagNode, sourceCode) : undefined;
-      if (!name) {
-        // An embedded field (`DecisionAttribution`, `*Base`, `pkg.Base`):
-        // encoding/json lifts its fields into this struct unless it is tagged.
-        if (type) fields.push({ embedded: type, type, tag });
-        continue;
-      }
       fields.push({ name, type, isExported: clIsExportedGo(name), tag });
     }
   }
@@ -1586,7 +1481,6 @@ function clExtractGoEntities(
 ): void {
   const fileReferences = clCollectFileReferences(root, sourceCode);
   const namespaceImports = clCollectNamespaceBindings(root, sourceCode, 'go');
-
   const packageClause = (root.children ?? []).find((c) => c.type === 'package_clause');
   const packageId = packageClause?.children?.find((c) => c.type === 'package_identifier');
   const goPackage = packageId ? getNodeText(packageId, sourceCode) : undefined;
@@ -1642,9 +1536,6 @@ function clExtractGoEntities(
             searchTokens: [name.toLowerCase()],
             metadata: { fields: clExtractGoStructFields(typeNode, sourceCode) },
           });
-        } else if (typeNode?.type === 'type_identifier' && GO_WIRE_PRIMITIVES.has(getNodeText(typeNode, sourceCode))) {
-          // `type ActionType string`: a named primitive, the primitive on the wire.
-          out.push(clTypeAliasEntity(filePath, 'go', name, getNodeText(typeNode, sourceCode), line, clIsExportedGo(name)));
         } else if (typeNode?.type === 'interface_type') {
           out.push({
             id: clEntityId(filePath, 'interface', name, line),
@@ -1697,12 +1588,8 @@ export function extractCrossLanguageEntities(
   const entities: CrossLanguageEntity[] = [];
   if (lang === 'go') {
     clExtractGoEntities(root, filePath, sourceCode, entities);
-    const keys = clCollectGoMapKeys(root, sourceCode);
-    if (keys.length > 0) entities.push(clPropertyNamesEntity(filePath, 'go', keys));
   } else {
     clExtractTSEntities(root, filePath, sourceCode, lang, entities);
-    const names = clCollectPropertyNames(root, sourceCode);
-    if (names.length > 0) entities.push(clPropertyNamesEntity(filePath, lang, names));
   }
   return entities;
 }

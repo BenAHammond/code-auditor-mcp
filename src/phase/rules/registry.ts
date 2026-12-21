@@ -59,10 +59,8 @@ import { goRules } from './goRules.js';
  * ran — so their full-pipeline output is byte-for-byte the reducer's.
  *
  * The 3 schema-validator rules (`schema-field-mismatch`, `missing-field`,
- * `extra-field`) read the same fact through `SchemaValidator`/`extractSchemas`
- * — the same class the legacy Stage-4 reducer ran, and the producer already
- * emits the `parameters`/`metadata.fields` they read, so they need no shape
- * enrichment.
+ * `extra-field`) read the `wire-schemas` fact (each language's reader) through
+ * the language-neutral core in src/core/wireContract.ts.
  *
  * The 7th dependency-graph rule, `unreferenced-module` (file-level
  * imports/reachability — RENEW, §8), reads the `file-imports` + `reachability`

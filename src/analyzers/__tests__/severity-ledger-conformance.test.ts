@@ -67,7 +67,7 @@ const EMIT_FILES = [
   'src/analyzers/universal/UniversalSchemaAnalyzer.ts',
   'src/analyzers/universal/schema/jsonSchema.ts',
   'src/analyzers/universal/schema/codeAnalysis.ts',
-  'src/analyzers/cross-language/SchemaValidator.ts',
+  'src/phase/rules/schemaValidator.ts',
   'src/analyzers/cross-language/APIContractAnalyzer.ts',
   'src/analyzers/cross-language/DependencyGraphBuilder.ts',
   'src/analyzers/crossDomain/CrossDomainAnalyzer.ts',

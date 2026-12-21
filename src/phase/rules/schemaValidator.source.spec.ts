@@ -1,31 +1,19 @@
 /**
  * The Go↔TypeScript JSON contract, judged as the bytes on the wire: each case
- * parses real TS and Go source (in memory), extracts entities as the audit
- * does, and runs the three schema rules. Every exemption has a counter-case
+ * parses real TS and Go source (in memory), reads its wire facts as the audit
+ * does, and runs the contract check. Every exemption has a counter-case
  * that must still fire, so an exemption cannot widen into silence.
  */
 import { describe, it, expect, beforeAll } from 'vitest';
 import { initializeLanguages } from '../../languages/index.js';
 import { initParsers } from '../../languages/tree-sitter/parser.js';
-import { parseFile } from '../../languages/adapterBridge.js';
-import { extractCrossLanguageEntities } from '../../pipelineAdapters.js';
-import { SchemaValidator, extractSchemas, extractPropertyNames } from './SchemaValidator.js';
-import type { CrossLanguageEntity } from '../../types/crossLanguage.js';
+import { wireFacts } from '../../../test/support/wireFacts.js';
+import { checkWireContracts } from '../../core/wireContract.js';
 
 beforeAll(async () => {
   initializeLanguages();
   await initParsers();
 });
-
-function entities(files: Record<string, string>): CrossLanguageEntity[] {
-  const out: CrossLanguageEntity[] = [];
-  for (const [path, src] of Object.entries(files)) {
-    const ast = parseFile(path, src);
-    if (!ast) throw new Error(`no parse: ${path}`);
-    out.push(...extractCrossLanguageEntities(ast, path, src, path.endsWith('.go') ? 'go' : 'typescript'));
-  }
-  return out;
-}
 
 /** Assert the pair produces no finding. */
 async function expectClean(files: Record<string, string>): Promise<void> {
@@ -33,9 +21,7 @@ async function expectClean(files: Record<string, string>): Promise<void> {
 }
 
 async function findings(files: Record<string, string>): Promise<Array<{ rule: string; field?: string; message: string }>> {
-  const all = entities(files);
-  const violations = await new SchemaValidator().withPropertyNames(extractPropertyNames(all)).validateSchemas(extractSchemas(all));
-  return violations.map((v) => ({ rule: v.rule, field: v.fieldName, message: v.message }));
+  return checkWireContracts(wireFacts(files)).map((v) => ({ rule: v.rule, field: v.fieldName, message: v.message }));
 }
 
 const goStruct = (name: string, body: string) => `package m\n\ntype ${name} struct {\n${body}\n}\n`;

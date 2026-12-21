@@ -456,9 +456,7 @@ class DependencyGraphBuilderTraversal extends DependencyGraphBuilderCore {
    * Create graph nodes from entities
    */
   protected createNodes(entities: CrossLanguageEntity[]): DependencyNode[] {
-    // A type alias is a schema fact (what a field type is on the wire), not a
-    // unit of code that calls or is called.
-    return entities.filter(entity => entity.type !== 'type-alias' && entity.type !== 'property-names').map(entity => ({
+    return entities.map(entity => ({
       id: entity.id,
       name: entity.name,
       language: entity.language,

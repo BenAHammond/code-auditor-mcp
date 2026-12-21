@@ -1670,9 +1670,9 @@ export const RULE_REGISTRY: Record<string, Readonly<RuleRegistryEntry>> = {
   // `clean` (which would assert the tool checked something it no longer checks
   // as a finding).
 
-  // ── schema-validator (SchemaValidator) ──────────────────────────────────
+  // ── schema-validator (src/core/wireContract.ts) ──────────────────────────────────
   'schema-field-mismatch': {
-    input: ['cross-language-entities'],
+    input: ['wire-schemas'],
     resolvable: false,
     message: 'Schema field type-name strings differ: {detail}.',
     docs: 'schema-field-mismatch',
@@ -1687,7 +1687,7 @@ export const RULE_REGISTRY: Record<string, Readonly<RuleRegistryEntry>> = {
     },
   },
   'missing-field': {
-    input: ['cross-language-entities'],
+    input: ['wire-schemas'],
     resolvable: false,
     message: 'Missing field: {field}.',
     docs: 'missing-field',
@@ -1702,7 +1702,7 @@ export const RULE_REGISTRY: Record<string, Readonly<RuleRegistryEntry>> = {
     },
   },
   'extra-field': {
-    input: ['cross-language-entities'],
+    input: ['wire-schemas'],
     resolvable: false,
     message: 'Extra field: {field}.',
     docs: 'extra-field',

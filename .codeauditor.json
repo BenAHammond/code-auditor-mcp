@@ -24,6 +24,78 @@
       "to": "src/analyzers/**"
     },
     {
+      "id": "core-reads-facts-only:languages",
+      "kind": "module-boundary",
+      "severity": "critical",
+      "message": "src/core/ is the language-neutral logic: plain facts in, findings out, portable to a native core. It reads only src/facts/; language readers, the phase model and analyzers sit above it.",
+      "from": "src/core/**",
+      "to": "src/languages/**"
+    },
+    {
+      "id": "core-reads-facts-only:phase",
+      "kind": "module-boundary",
+      "severity": "critical",
+      "message": "src/core/ is the language-neutral logic: plain facts in, findings out, portable to a native core. It reads only src/facts/; language readers, the phase model and analyzers sit above it.",
+      "from": "src/core/**",
+      "to": "src/phase/**"
+    },
+    {
+      "id": "core-reads-facts-only:analyzers",
+      "kind": "module-boundary",
+      "severity": "critical",
+      "message": "src/core/ is the language-neutral logic: plain facts in, findings out, portable to a native core. It reads only src/facts/; language readers, the phase model and analyzers sit above it.",
+      "from": "src/core/**",
+      "to": "src/analyzers/**"
+    },
+    {
+      "id": "core-reads-facts-only:pipeline",
+      "kind": "module-boundary",
+      "severity": "critical",
+      "message": "src/core/ is the language-neutral logic: plain facts in, findings out, portable to a native core. It reads only src/facts/; language readers, the phase model and analyzers sit above it.",
+      "from": "src/core/**",
+      "to": "src/pipeline*.ts"
+    },
+    {
+      "id": "core-reads-facts-only:utils",
+      "kind": "module-boundary",
+      "severity": "critical",
+      "message": "src/core/ is the language-neutral logic: plain facts in, findings out, portable to a native core. It reads only src/facts/; language readers, the phase model and analyzers sit above it.",
+      "from": "src/core/**",
+      "to": "src/utils/**"
+    },
+    {
+      "id": "facts-are-plain-data:core",
+      "kind": "module-boundary",
+      "severity": "critical",
+      "message": "src/facts/ holds plain, serializable fact types and nothing else: no logic and no imports from the layers that produce or consume them.",
+      "from": "src/facts/**",
+      "to": "src/core/**"
+    },
+    {
+      "id": "facts-are-plain-data:languages",
+      "kind": "module-boundary",
+      "severity": "critical",
+      "message": "src/facts/ holds plain, serializable fact types and nothing else: no logic and no imports from the layers that produce or consume them.",
+      "from": "src/facts/**",
+      "to": "src/languages/**"
+    },
+    {
+      "id": "facts-are-plain-data:phase",
+      "kind": "module-boundary",
+      "severity": "critical",
+      "message": "src/facts/ holds plain, serializable fact types and nothing else: no logic and no imports from the layers that produce or consume them.",
+      "from": "src/facts/**",
+      "to": "src/phase/**"
+    },
+    {
+      "id": "facts-are-plain-data:analyzers",
+      "kind": "module-boundary",
+      "severity": "critical",
+      "message": "src/facts/ holds plain, serializable fact types and nothing else: no logic and no imports from the layers that produce or consume them.",
+      "from": "src/facts/**",
+      "to": "src/analyzers/**"
+    },
+    {
       "id": "no-new-function",
       "kind": "ast-pattern",
       "severity": "critical",

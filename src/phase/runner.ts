@@ -86,6 +86,7 @@ import type {
   LuaFunctionFact,
 } from './types.js';
 import type { VendorSurfaces } from '../analyzers/vendorSurfaces.js';
+import type { WireSchemaFact } from '../facts/wireSchema.js';
 import { DEFAULT_MINING_CONFIG } from './conventionMining.js';
 import type { ConventionMiningConfig } from '../types.js';
 
@@ -759,14 +760,13 @@ export async function runDependencyGraphSlice(files: readonly InputFile[], thres
  * @param thresholds - The schema-validator rule thresholds (defaults to `{}`).
  * @returns The schema-validator rules' findings over the fact.
  */
-export async function analyzeSchemaValidator(entities: Entity[], thresholds: ThresholdValues = {}): Promise<Finding[]> {
-  return analyzeWithRules(schemaValidatorRules, { 'cross-language-entities': entities }, ['typescript', 'tsx', 'javascript', 'go'], thresholds);
+export async function analyzeSchemaValidator(wire: WireSchemaFact[], thresholds: ThresholdValues = {}): Promise<Finding[]> {
+  return analyzeWithRules(schemaValidatorRules, { 'wire-schemas': wire }, ['typescript', 'tsx', 'javascript', 'go'], thresholds);
 }
 
-/** The schema-validator slice: parse → cross-language-entities → validator rules → findings. */
+/** The schema-validator slice: parse → wire-schemas → validator rules → findings. */
 export async function runSchemaValidatorSlice(files: readonly InputFile[], thresholds?: ThresholdValues): Promise<Finding[]> {
-  const entities = await buildCrossLanguageEntities(files);
-  return analyzeSchemaValidator(entities, thresholds);
+  return analyzeSchemaValidator(await buildFileFact(files, 'wire-schemas'), thresholds);
 }
 
 // ── style-declarations slice (the eight style rules, undefined-class deferred) ──

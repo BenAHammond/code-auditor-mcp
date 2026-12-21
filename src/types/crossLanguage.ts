@@ -15,7 +15,7 @@ export interface CrossLanguageEntity {
   name: string;                           // Entity name
   language: string;                       // Programming language
   file: string;                           // File path
-  type: 'function' | 'class' | 'interface' | 'struct' | 'module' | 'component' | 'service' | 'endpoint' | 'type-alias' | 'property-names';
+  type: 'function' | 'class' | 'interface' | 'struct' | 'module' | 'component' | 'service' | 'endpoint';
   
   // Position information
   startLine?: number;

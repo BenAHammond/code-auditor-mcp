@@ -449,9 +449,9 @@ const LIVENESS_POINTERS: Record<string, string> = {
   'missing-props': 'spec68-react-parity.spec.ts — a component with no prop validation fires when requirePropTypes is enabled',
 
   // ── schema-validator (3) ───────────────────────────────────────────────────
-  'schema-field-mismatch': 'cross-language/fieldMismatch.spec.ts — genuine primitive mismatch fires',
-  'missing-field': 'cross-language/missingField.spec.ts — required value-type field absent fires',
-  'extra-field': 'cross-language/SchemaValidator.spec.ts — extra field fires',
+  'schema-field-mismatch': 'phase/rules/schemaValidator.fieldMismatch.spec.ts — genuine primitive mismatch fires',
+  'missing-field': 'phase/rules/schemaValidator.missingField.spec.ts — required value-type field absent fires',
+  'extra-field': 'core/wireContract.spec.ts — extra field fires',
 
   // ── dependency-graph (4) ───────────────────────────────────────────────────
   'circular-dependency': 'DependencyGraphBuilder.spec.ts — renders a 2-cycle path',
