@@ -17,7 +17,7 @@
 import { describe, it, expect, beforeAll } from 'vitest';
 import { initializeLanguages, initParsers, LanguageRegistry } from '../languages/index.js';
 import { parseFile } from '../languages/adapterBridge.js';
-import { extractBatchFunctions } from '../phase/batchFunctions.js';
+import { extractBatchFunctions } from '../languages/readers/batchFunctions.js';
 import type { AstFile } from '../phase/types.js';
 
 beforeAll(async () => {

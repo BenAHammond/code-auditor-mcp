@@ -45,7 +45,7 @@
  * reported.
  */
 
-import type { ASTNode, LanguageAdapter } from '../../languages/types.js';
+import type { ASTNode, LanguageAdapter } from '../types.js';
 
 /** Methods whose argument is the value a string/collection is checked against. */
 const MATCHING_METHODS = new Set([

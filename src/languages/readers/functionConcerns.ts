@@ -29,7 +29,7 @@
  *     does not register (a route handler that logs does not become "mixed").
  */
 
-import type { ASTNode, ImportInfo } from '../../languages/types.js';
+import type { ASTNode, ImportInfo } from '../types.js';
 
 /** The concern categories a function can span. */
 export type FunctionConcern =

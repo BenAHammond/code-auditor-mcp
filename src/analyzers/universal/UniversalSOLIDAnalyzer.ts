@@ -8,7 +8,7 @@ import { withRuleTiming } from '../ruleTiming.js';
 import type { Violation } from '../../types.js';
 import type { AST, LanguageAdapter, ASTNode, ClassInfo, FunctionInfo, InterfaceInfo } from '../../languages/types.js';
 import { findNodeByLocation, findNodeOfKindByLocation } from '../../languages/locationIndex.js';
-import { detectFunctionConcerns, countConcernGroups, votingConcerns, CONCERN_LABELS, isFunctionNodeType, packageResolverFor, type PackageResolver } from './functionConcerns.js';
+import { detectFunctionConcerns, countConcernGroups, votingConcerns, CONCERN_LABELS, isFunctionNodeType, packageResolverFor, type PackageResolver } from '../../languages/readers/functionConcerns.js';
 
 /**
  * Configuration for SOLID analyzer

@@ -15,13 +15,14 @@
  * class that is about to be removed, so they are re-declared here instead.
  */
 
-import type { AstFile, FileSymbols, FileFunctionSymbol, FileClassSymbol } from './types.js';
-import type { ASTNode, ClassInfo, FunctionInfo, LanguageAdapter, ParameterInfo } from '../languages/types.js';
-import { walkAST } from '../languages/adapterBridge.js';
-import { getRawNode } from '../languages/tree-sitter/rawNode.js';
-import { baseTypeName } from '../languages/typeName.js';
-import { findNodeByLocation, findNodeOfKindByLocation } from '../languages/locationIndex.js';
-import { detectFunctionConcerns, votingConcerns, CONCERN_LABELS, isFunctionNodeType, packageResolverFor, type PackageResolver } from '../analyzers/universal/functionConcerns.js';
+import type { ReaderFile } from '../readerFile.js';
+import type { FileSymbols, FileFunctionSymbol, FileClassSymbol } from '../../facts/symbols.js';
+import type { ASTNode, ClassInfo, FunctionInfo, LanguageAdapter, ParameterInfo } from '../types.js';
+import { walkAST } from '../adapterBridge.js';
+import { getRawNode } from '../tree-sitter/rawNode.js';
+import { baseTypeName } from '../typeName.js';
+import { findNodeByLocation, findNodeOfKindByLocation } from '../locationIndex.js';
+import { detectFunctionConcerns, votingConcerns, CONCERN_LABELS, isFunctionNodeType, packageResolverFor, type PackageResolver } from './functionConcerns.js';
 
 
 /**
@@ -71,7 +72,7 @@ const BUILTIN_TYPES = new Set<string>([
  * @param file - The parsed file whose symbols are projected.
  * @returns The file's functions, classes, and interfaces as plain-data symbols.
  */
-export function extractFileSymbols(file: AstFile): FileSymbols[] {
+export function extractFileSymbols(file: ReaderFile): FileSymbols[] {
   const { ast, adapter, source } = file;
   const symbols: FileSymbols[] = [];
   const packageOf = packageResolverFor(adapter.extractImports(ast));
@@ -109,7 +110,7 @@ export function extractFileSymbols(file: AstFile): FileSymbols[] {
   return symbols;
 }
 
-function extractClass(file: AstFile, cls: ClassInfo, packageOf: PackageResolver): FileClassSymbol {
+function extractClass(file: ReaderFile, cls: ClassInfo, packageOf: PackageResolver): FileClassSymbol {
   const { ast, adapter, source } = file;
   // Kind-aware: a class at line 1 col 1 shares its start with the file root,
   // which the plain location index returns — and the root's facts are the
@@ -164,9 +165,9 @@ function methodScopeOf(adapter: LanguageAdapter, file: string): { methodScope?: 
 }
 
 function extractFunction(
-  file: AstFile,
+  file: ReaderFile,
   func: FunctionInfo,
-  ast: AstFile['ast'],
+  ast: ReaderFile['ast'],
   source: string,
   packageOf: PackageResolver,
 ): FileFunctionSymbol {
@@ -232,7 +233,7 @@ function nodeThrows(node: ASTNode): boolean {
  */
 function isNonPublicMethod(
   node: ASTNode,
-  adapter: AstFile['adapter'],
+  adapter: ReaderFile['adapter'],
   sourceCode: string,
 ): boolean {
   const type = adapter.getNodeType(node);
@@ -267,7 +268,7 @@ function isNonPublicMethod(
 /** The name of a method-definition node (property_identifier or identifier). */
 function getMethodName(
   node: ASTNode,
-  adapter: AstFile['adapter'],
+  adapter: ReaderFile['adapter'],
   sourceCode: string,
 ): string | null {
   if (node.children) {
@@ -287,7 +288,7 @@ function getMethodName(
  * an IIFE (R1.1 — inline callables are skipped, not downgraded). Re-homed
  * verbatim; the rule cannot reach the parent chain once the tree is freed.
  */
-function isAnonymousOrCallback(node: ASTNode, adapter: AstFile['adapter']): boolean {
+function isAnonymousOrCallback(node: ASTNode, adapter: ReaderFile['adapter']): boolean {
   const nodeType = adapter.getNodeType(node);
   const parent = adapter.getParent(node);
   if (!parent) return false;
@@ -308,7 +309,7 @@ function isAnonymousOrCallback(node: ASTNode, adapter: AstFile['adapter']): bool
 }
 
 /** (a)/(c) — true when `parent` positions the inline callable as a call argument. */
-function isInlineInCallArguments(parent: ASTNode, adapter: AstFile['adapter']): boolean {
+function isInlineInCallArguments(parent: ASTNode, adapter: ReaderFile['adapter']): boolean {
   const parentType = adapter.getNodeType(parent);
   if (parentType === 'arguments') return true;
 
@@ -339,7 +340,7 @@ function isJsxAttributeValue(parentType: string): boolean {
 }
 
 /** (d) — true when `node` is the callee (not an argument) of the call expression. */
-function isIifeCallee(node: ASTNode, parent: ASTNode, adapter: AstFile['adapter']): boolean {
+function isIifeCallee(node: ASTNode, parent: ASTNode, adapter: ReaderFile['adapter']): boolean {
   const fnChild = getFirstChildOfType(parent, [
     'arrow_function',
     'function_expression',
@@ -380,7 +381,7 @@ function getFirstChildOfType(node: ASTNode, types: string[]): ASTNode | null {
  *  inside a catch on a non-caught subject still counts. */
 function extractInstanceofTargets(
   classNode: ASTNode,
-  adapter: AstFile['adapter'],
+  adapter: ReaderFile['adapter'],
   sourceCode: string,
 ): string[] {
   const targets = new Set<string>();

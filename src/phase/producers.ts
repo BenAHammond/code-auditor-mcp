@@ -110,7 +110,7 @@ import {
   measuredQuerySites,
   measuredSchemaUsageCandidates,
 } from './oracles.js';
-import { extractFileSymbols } from './fileSymbols.js';
+import { extractFileSymbols } from '../languages/readers/fileSymbols.js';
 import { extractFunctionIndex } from './functionIndex.js';
 import { extractQuerySiteCandidates } from './querySiteCandidates.js';
 import { extractReactComponents } from './reactComponents.js';
@@ -137,7 +137,7 @@ import * as path from 'node:path';
 import { findMockedSubjects } from '../languages/readers/mockedSubjects.js';
 import { findFloatingCalls } from './floatingPromises.js';
 import { extractCodeBlocks } from './codeBlocks.js';
-import { extractBatchFunctions } from './batchFunctions.js';
+import { extractBatchFunctions } from '../languages/readers/batchFunctions.js';
 import { extractJsonDocument } from './jsonDocument.js';
 import { buildSchemaValidations } from './schemaValidations.js';
 import { extractImports } from './imports.js';
@@ -146,7 +146,7 @@ import { extractExportSymbols } from './exportSymbols.js';
 import { extractExportedValueFacts } from './exportedValues.js';
 import { extractExportForm } from './exportForm.js';
 import { extractImportForm } from './importForm.js';
-import { extractStringLiterals } from './stringLiterals.js';
+import { extractStringLiterals } from '../languages/readers/stringLiterals.js';
 import { extractLuaStringLiterals, extractLuaCodeFacts } from './luaDuplication.js';
 import { extractSecretCandidates } from '../languages/readers/secretCandidates.js';
 import { extractSecurityCandidates } from '../languages/readers/securityCandidates.js';

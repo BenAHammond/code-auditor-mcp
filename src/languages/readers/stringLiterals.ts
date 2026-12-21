@@ -14,15 +14,16 @@
  * reads the label; the tree is gone before it runs.
  */
 
-import type { AstFile, StringLiteralFact } from './types.js';
-import type { ASTNode } from '../languages/types.js';
-import { getRawNode } from '../languages/tree-sitter/rawNode.js';
+import type { ReaderFile } from '../readerFile.js';
+import type { StringLiteralFact } from '../../facts/literals.js';
+import type { ASTNode } from '../types.js';
+import { getRawNode } from '../tree-sitter/rawNode.js';
 import {
   findEnclosingFunctionIdentity,
   functionIdentityLabel,
-} from '../analyzers/universal/schema/codeAnalysis.js';
-import { isAssertedExpectation } from '../analyzers/universal/assertionExpectation.js';
-import { listedArguments } from '../languages/callArguments.js';
+} from '../functionIdentity.js';
+import { isAssertedExpectation } from './assertionExpectation.js';
+import { listedArguments } from '../callArguments.js';
 
 /** A printf verb (`%v`, `%w`, `%d`, `%-8s`, `%.2f`), not `%%`. */
 const PRINTF_VERB = /%[-+# 0]*(?:\d+|\*)?(?:\.(?:\d+|\*))?[vTtbcdoOqxXUeEfFgGspw]/g;
@@ -44,7 +45,7 @@ const ARGUMENT_LISTS = new Set(['arguments', 'argument_list']);
  * @param file - The parsed file (adapter access).
  * @returns True for a template filled by its call's later arguments.
  */
-function isFilledFormatTemplate(text: string, parent: ASTNode | null, node: ASTNode, file: AstFile): boolean {
+function isFilledFormatTemplate(text: string, parent: ASTNode | null, node: ASTNode, file: ReaderFile): boolean {
   const verbs = text.replace(/%%/g, '').match(PRINTF_VERB)?.length ?? 0;
   if (verbs === 0 || parent === null || !ARGUMENT_LISTS.has(file.adapter.getNodeType(parent))) return false;
   const args = listedArguments(parent);
@@ -58,7 +59,7 @@ function isFilledFormatTemplate(text: string, parent: ASTNode | null, node: ASTN
  * @param file - The parsed file whose literals are projected.
  * @returns The file's string literals with their enclosing-function labels.
  */
-export function extractStringLiterals(file: AstFile): StringLiteralFact[] {
+export function extractStringLiterals(file: ReaderFile): StringLiteralFact[] {
   const nodes = file.adapter.findNodes(file.ast, {
     custom: (node) => file.adapter.isStringLiteral(node),
   });
@@ -71,8 +72,8 @@ export function extractStringLiterals(file: AstFile): StringLiteralFact[] {
     const parentType = parent !== null ? file.adapter.getNodeType(parent) : null;
     // A Go struct tag is the `tag` field of a `field_declaration`; a string
     // anywhere else in that node (none occurs) would not be its tag.
-    const isGoStructTag = parentType === 'field_declaration'
-      && getRawNode(parent!).childForFieldName('tag')?.startIndex === getRawNode(node).startIndex;
+    const isGoStructTag = parent !== null && parentType === 'field_declaration'
+      && getRawNode(parent).childForFieldName('tag')?.startIndex === getRawNode(node).startIndex;
     const isDeclarationMetadata = parentType === 'jsx_attribute' || isGoStructTag;
     const value = file.adapter.getNodeText(node, file.source);
     return {

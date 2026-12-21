@@ -28,9 +28,10 @@
  * location containment over this plain data.
  */
 
-import type { AstFile, BatchFunctionFact } from './types.js';
-import type { ASTNode } from '../languages/types.js';
-import { isFunctionNodeType } from '../analyzers/universal/functionConcerns.js';
+import type { ReaderFile } from '../readerFile.js';
+import type { BatchFunctionFact } from '../../facts/literals.js';
+import type { ASTNode } from '../types.js';
+import { isFunctionNodeType } from './functionConcerns.js';
 
 /** The function node types the legacy `enclosingFunctionBatches` recognized. */
 /** A call that opens a batch or transaction: TypeScript's `.batch(` /
@@ -44,7 +45,7 @@ const BATCH_MARKERS = ['.batch(', '.transaction(', '.BeginTx(', '.Begin(', '.Sen
  * @param file - The parsed file whose AST is walked for `.batch(` commits.
  * @returns The batch-containing functions in the file.
  */
-export function extractBatchFunctions(file: AstFile): BatchFunctionFact[] {
+export function extractBatchFunctions(file: ReaderFile): BatchFunctionFact[] {
   const out: BatchFunctionFact[] = [];
   const walk = (node: ASTNode): void => {
     if (isFunctionNodeType(node.type)) {

@@ -17,7 +17,7 @@ import { withRuleTiming } from '../ruleTiming.js';
 import type { Violation } from '../../types.js';
 import type { AST, LanguageAdapter, ASTNode } from '../../languages/types.js';
 import { findNodeByLocation } from '../../languages/locationIndex.js';
-import { isAssertedExpectation } from './assertionExpectation.js';
+import { isAssertedExpectation } from '../../languages/readers/assertionExpectation.js';
 import * as crypto from 'crypto';
 import { normalizeStructure } from '../../phase/codeBlocks.js';
 import { longestCommonSubsequence } from '../../phase/rules/dry.js';

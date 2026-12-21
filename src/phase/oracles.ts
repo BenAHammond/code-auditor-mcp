@@ -38,7 +38,7 @@ import type {
   StyleDeclarationsFile,
   GoPackageBindingFact,
 } from './types.js';
-import { isFunctionNodeType } from '../analyzers/universal/functionConcerns.js';
+import { isFunctionNodeType } from '../languages/readers/functionConcerns.js';
 import { countSqlKeywordOccurrences } from '../analyzers/universal/schema/codeAnalysis.js';
 import { getRawNode } from '../languages/tree-sitter/rawNode.js';
 import type { ASTNode, LanguageAdapter } from '../languages/types.js';
