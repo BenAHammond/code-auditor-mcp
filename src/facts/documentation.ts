@@ -21,6 +21,10 @@ export type ExportedValueFact = {
    *  (set only when there is one and no doc comment): the code is explained,
    *  just not in the form editors and doc tools show. */
   lineCommentAbove?: boolean;
+  /** Set when it has no doc comment of its own but sits in an unbroken run
+   *  (no blank line or other statement) under a comment on an earlier value of
+   *  the run, which doc tools attach to that value only: that value's name. */
+  sharedDocOn?: string;
   /** A framework the file's package depends on loads this export by name and
    *  defines its meaning (Next's `onRequestError`, a page's `dynamic`). */
   frameworkDefined: boolean;
@@ -78,6 +82,11 @@ export type DeclarationDocFact = {
   typeKind?: 'struct' | 'interface' | 'other';
   /** The documenting comment's text, or null when there is none. */
   doc: string | null;
+  /** Set when it has no doc comment of its own but is a spec in an unbroken run
+   *  (no blank line or other statement) under a comment on an earlier spec of
+   *  the run that names it, which doc tools attach to that value only: that value's name. */
+  sharedDocOn?: string;
+
   /** The line of the enclosing declaration: specs sharing it form one block. */
   declLine: number;
   /** True for a spec of a parenthesized declaration that carries its own doc

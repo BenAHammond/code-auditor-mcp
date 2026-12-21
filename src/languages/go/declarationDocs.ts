@@ -82,6 +82,11 @@ function isParenthesized(decl: ASTNode, source: string): boolean {
   return /^\w+\s*\(/.test(getNodeText(decl, source));
 }
 
+/** Whether a comment names an identifier as a word of its own. */
+function namesValue(comment: string, name: string): boolean {
+  return new RegExp(`(^|[^\\w])${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}($|[^\\w])`).test(comment);
+}
+
 function isExportedName(name: string): boolean {
   return /^\p{Lu}/u.test(name);
 }
@@ -146,6 +151,10 @@ export function extractGoDeclarationDocs(file: GoFile): DeclarationDocFact[] {
     if (!kind) continue;
     const declDoc = textOf(docCommentAbove(decl, source));
     const grouped = isParenthesized(decl, source);
+    // The run of adjacent specs ending on the line above: its last line, and
+    // the spec whose comment heads it with that comment's text.
+    type SpecHeading = { name: string; text: string } | null;
+    let run: { endLine: number; docOn: SpecHeading } | null = null;
     for (const spec of specsOf(decl)) {
       const nameNode = child(spec, 'type_identifier', 'identifier');
       if (!nameNode) continue;
@@ -153,11 +162,18 @@ export function extractGoDeclarationDocs(file: GoFile): DeclarationDocFact[] {
       // A spec inside `( … )` may carry its own comment; a lone spec's comment
       // sits above its declaration.
       const own = grouped ? textOf(docCommentAbove(spec, source)) : null;
+      const adjacent: boolean = run !== null && run.endLine === spec.location.start.line - 1;
+      const heading: SpecHeading = own !== null ? { name, text: own } : adjacent && run ? run.docOn : null;
+      const sharedDocOn = grouped && own === null && declDoc === null && heading !== null && namesValue(heading.text, name)
+        ? heading.name
+        : undefined;
+      run = { endLine: spec.location.end.line, docOn: heading };
       out.push({
         file: file.file, kind: kind === 'type' ? 'type' : 'value', noun: kind, name, ...at(nameNode),
         exported: isExportedName(name),
         ...(kind === 'type' ? { typeKind: typeKindOf(spec) } : {}),
         doc: own ?? declDoc,
+        ...(sharedDocOn ? { sharedDocOn } : {}),
         declLine: decl.location.start.line,
         groupDoc: grouped && declDoc !== null,
         // A type's comment may open with an article first ("A Store …").

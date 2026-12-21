@@ -142,7 +142,7 @@ function findings(rule: (typeof DOC_RULES)[keyof typeof DOC_RULES], issues: read
     ruleId: rule.ruleId,
     severity: rule.severity,
     ...i,
-    message: missing ? `${i.message}. ${idiomFor(i.file, 'missingDoc')(missing.name, missing.lineCommentAbove, missing.block)}` : i.message,
+    message: missing ? `${i.message}. ${idiomFor(i.file, 'missingDoc')(missing)}` : i.message,
   }));
 }
 

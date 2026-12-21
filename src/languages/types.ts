@@ -157,6 +157,10 @@ export interface ExportedValueInfo {
   location: SourceLocation;
   /** The declaration's doc comment text, or null when it has none. */
   doc: string | null;
+  /** Set when it has no doc comment of its own but sits in an unbroken run
+   *  (no blank line or other statement) under a comment on an earlier value of
+   *  the run, which doc tools attach to that value only: that value's name. */
+  sharedDocOn?: string;
 }
 
 /**

@@ -28,5 +28,6 @@ export function readExportedValues(file: ReaderFile): ExportedValueReading[] {
     column: v.location.start.column,
     jsDoc: v.doc,
     ...(v.doc ? {} : lineCommentAbove(file.source, v.location.start.line)),
+    ...(v.sharedDocOn ? { sharedDocOn: v.sharedDocOn } : {}),
   }));
 }

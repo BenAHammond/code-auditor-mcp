@@ -32,7 +32,7 @@ export interface DocIssue {
   /** Set when no doc comment exists: the declared name a new comment would
    *  open with, and whether a plain line comment already sits above it. The
    *  rule appends the language's instruction from these. */
-  readonly missing?: { readonly name: string; readonly lineCommentAbove: boolean; readonly block?: string };
+  readonly missing?: { readonly name: string; readonly lineCommentAbove: boolean; readonly block?: string; readonly sharedDocOn?: string };
 }
 
 /**
@@ -43,8 +43,13 @@ export interface DocIssue {
  * @param block - The keyword of the grouped declaration it sits in (`const`), when it does.
  * @returns The part to attach.
  */
-function missing(name: string, lineCommentAbove: boolean | undefined, block?: string): DocIssue['missing'] {
-  return { name, lineCommentAbove: lineCommentAbove === true, ...(block ? { block } : {}) };
+function missing(name: string, lineCommentAbove: boolean | undefined, block?: string, sharedDocOn?: string): DocIssue['missing'] {
+  return {
+    name,
+    lineCommentAbove: lineCommentAbove === true,
+    ...(block ? { block } : {}),
+    ...(sharedDocOn ? { sharedDocOn } : {}),
+  };
 }
 
 /**
@@ -346,7 +351,7 @@ export function undocumentedValues(
     if (v.frameworkDefined) continue;
     out.push({
       message: `exported value '${v.name}' lacks a documentation comment`,
-      file: v.file, line: v.line, column: v.column, symbol: v.name, missing: missing(v.name, v.lineCommentAbove),
+      file: v.file, line: v.line, column: v.column, symbol: v.name, missing: missing(v.name, v.lineCommentAbove, undefined, v.sharedDocOn),
     });
   }
   const blockKey = (d: DeclarationDocFact): string => `${d.file}\0${d.declLine}`;
@@ -367,7 +372,7 @@ export function undocumentedValues(
     }
     out.push({
       message: `exported ${d.noun} '${d.name}' lacks a documentation comment${block ? ' (or a comment on its block)' : ''}`,
-      file: d.file, line: d.line, column: d.column, symbol: d.name, missing: missing(d.name, false, block ? d.noun : undefined),
+      file: d.file, line: d.line, column: d.column, symbol: d.name, missing: missing(d.name, false, block ? d.noun : d.sharedDocOn ? d.noun : undefined, d.sharedDocOn),
     });
   }
   for (const d of misformedDocs(declarations, 'value', cfg).filter((x) => !x.groupDoc)) out.push(misformedIssue(d));

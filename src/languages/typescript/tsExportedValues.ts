@@ -86,7 +86,13 @@ export function tsExportedValues(
     exported.set(d.name.text, { name: d.name.text, location: toSourceLocation(d.name), doc: docOf(d.declaration) });
   };
 
+  // The run of exported value statements ending on the line above: its last
+  // row, and the value whose doc comment covers the run (null when none).
+  type ValueRun = { endRow: number; docOn: string | null } | null;
+  let run: ValueRun = null;
   for (const statement of root.namedChildren) {
+    const previous = run as ValueRun;
+    run = null;
     if (VALUE_DECLARATIONS.has(statement.type)) {
       for (const d of valueDeclarators(statement)) locals.set(d.name.text, d);
       continue;
@@ -94,7 +100,16 @@ export function tsExportedValues(
     if (statement.type !== 'export_statement') continue;
     const declaration = statement.childForFieldName('declaration');
     if (declaration && VALUE_DECLARATIONS.has(declaration.type)) {
-      for (const d of valueDeclarators(declaration)) add(d);
+      const adjacent: boolean = previous !== null && previous.endRow === statement.startPosition.row - 1;
+      let docOn: string | null = null;
+      for (const d of valueDeclarators(declaration)) {
+        add(d);
+        const info = exported.get(d.name.text);
+        if (!info) continue;
+        if (info.doc) docOn ??= info.name;
+        else if (adjacent && previous?.docOn) info.sharedDocOn = previous.docOn;
+      }
+      run = { endRow: statement.endPosition.row, docOn: docOn ?? (adjacent ? previous?.docOn ?? null : null) };
       continue;
     }
     listed.push(...localExportClauseNames(statement));

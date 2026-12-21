@@ -24,6 +24,17 @@ export interface InterfaceMethod {
   readonly parameters: number;
 }
 
+/** What the remedy for a missing doc comment needs to know. */
+export interface MissingDoc {
+  readonly name: string;
+  /** A plain line comment sits directly above it. */
+  readonly lineCommentAbove: boolean;
+  /** The keyword of the grouped declaration it sits in (`var`, `const`). */
+  readonly block?: string;
+  /** The earlier value of its run whose comment doc tools attach to that value only. */
+  readonly sharedDocOn?: string;
+}
+
 /** One language's remedy wording. */
 export interface LanguageIdioms {
   /** An expression reading environment variable `variable`. */
@@ -45,7 +56,7 @@ export interface LanguageIdioms {
   /** What to write for declaration `name`, which has no doc comment; whether a
    *  plain line comment already sits above it; the keyword of the grouped
    *  declaration it sits in, when it does. */
-  missingDoc?: (name: string, lineCommentAbove: boolean, block?: string) => string;
+  missingDoc?: (missing: MissingDoc) => string;
   /** Methods the language leaves undocumented because the interface they
    *  implement documents them: any method in `alone`, and a method of a
    *  `together` set when its type has every method of that set. A method
@@ -79,9 +90,11 @@ const TYPESCRIPT: LanguageIdioms = {
   deprecationAuthority: 'no-deprecated',
   constructorName: 'constructor',
   builtinErrorTypes: ['Error', 'TypeError', 'RangeError', 'SyntaxError', 'ReferenceError', 'EvalError', 'URIError', 'AggregateError'],
-  missingDoc: (_name, lineCommentAbove) => lineCommentAbove
-    ? 'A `//` comment sits directly above it, but editors, hovers and doc tools only show `/** … */`: turn that comment into a JSDoc block.'
-    : 'Add a `/** … */` JSDoc block directly above it: a sentence saying what it is for and what a caller must know to use it.',
+  missingDoc: ({ lineCommentAbove, sharedDocOn }) => sharedDocOn
+    ? `It sits directly under \`${sharedDocOn}\` with no JSDoc of its own, and editors and doc tools attach the JSDoc above \`${sharedDocOn}\` to \`${sharedDocOn}\` only, so they show nothing for this one. Give it a JSDoc block of its own; if that JSDoc describes the whole group, export the values as one documented object instead.`
+    : lineCommentAbove
+      ? 'A `//` comment sits directly above it, but editors, hovers and doc tools only show `/** … */`: turn that comment into a JSDoc block.'
+      : 'Add a `/** … */` JSDoc block directly above it: a sentence saying what it is for and what a caller must know to use it.',
   undeclaredPackage: (name, manifest) => `Undeclared package: \`${name}\` is imported but neither ${manifest ?? 'package.json'} nor any package.json above it declares it, so it is missing from the manifest or does not exist.`,
 };
 
@@ -113,9 +126,11 @@ const GO: LanguageIdioms = {
     ],
     together: [[{ name: 'Len', parameters: 0 }, { name: 'Less', parameters: 2 }, { name: 'Swap', parameters: 2 }]],
   },
-  missingDoc: (name, _lineCommentAbove, block) => block
-    ? `Add a comment above the \`${block} (\` block saying what the group is, or one directly above it that opens with its name, \`// ${name} …\` (go doc shows either).`
-    : `Add a comment directly above it that opens with its name, \`// ${name} …\`: a sentence saying what it is or does (go doc shows it).`,
+  missingDoc: ({ name, block, sharedDocOn }) => sharedDocOn
+    ? `The comment above \`${sharedDocOn}\` names it, but go doc and linters attach a comment only to the spec directly below it. Give it a comment of its own that opens with its name, \`// ${name} …\`, or move the comment above the \`${block ?? 'var'} (\` line so it documents the whole block.`
+    : block
+      ? `Add a comment above the \`${block} (\` block saying what the group is, or one directly above it that opens with its name, \`// ${name} …\` (go doc shows either).`
+      : `Add a comment directly above it that opens with its name, \`// ${name} …\`: a sentence saying what it is or does (go doc shows it).`,
   abort: 'panic()',
   undeclaredPackage: (name) => `Undeclared package: \`${name}\` is not in the standard library, this module, or any \`require\` in its go.mod, so the build cannot fetch it.`,
 };
