@@ -85,6 +85,9 @@ export interface LanguageIdioms {
   /** The name a class's constructor method is declared under, which is not an
    *  override of a parent method. Absent where constructors are not methods. */
   constructorName?: string;
+  /** What the language calls a declaration that owns methods (`class`,
+   *  Go's `type`, a Lua `table`), lower case, singular and plural. */
+  methodOwner?: { readonly one: string; readonly many: string };
   interfaceDocumentedMethods?: {
     readonly alone: readonly InterfaceMethod[];
     readonly together: readonly (readonly InterfaceMethod[])[];
@@ -108,6 +111,7 @@ const TYPESCRIPT: LanguageIdioms = {
     `Process exit in library code: \`${construct}\` ends the run from a module that is not a CLI entry, so callers and the test runner see an exit instead of the failure (n/no-process-exit).`,
   deprecationAuthority: 'no-deprecated',
   constructorName: 'constructor',
+  methodOwner: { one: 'class', many: 'classes' },
   builtinErrorTypes: ['Error', 'TypeError', 'RangeError', 'SyntaxError', 'ReferenceError', 'EvalError', 'URIError', 'AggregateError'],
   missingDoc: ({ lineCommentAbove, sharedDocOn }) => sharedDocOn
     ? `It sits directly under \`${sharedDocOn}\` with no JSDoc of its own, and editors and doc tools attach the JSDoc above \`${sharedDocOn}\` to \`${sharedDocOn}\` only, so they show nothing for this one. Give it a JSDoc block of its own; if that JSDoc describes the whole group, export the values as one documented object instead.`
@@ -133,6 +137,7 @@ const TYPESCRIPT: LanguageIdioms = {
 
 const GO: LanguageIdioms = {
   envRead: (variable) => `os.Getenv("${variable}")`,
+  methodOwner: { one: 'type', many: 'types' },
   // The context package: pass a Context explicitly, as the first parameter,
   // never inside a struct.
   bundleParameters: ({ name, count, ambient }) => ambient.length > 0
@@ -185,6 +190,7 @@ const GO: LanguageIdioms = {
 };
 
 const LUA: LanguageIdioms = {
+  methodOwner: { one: 'table', many: 'tables' },
   bundleParameters: ({ name, count }) => `Pass the ${count} parameters of "${name}" as one table of named fields.`,
   sqlSpliceRemedy: (runs) =>
     `The SQL passed to ${runs} concatenates a value with \`..\`. Bind it through the driver's placeholders, or wrap it in the connector's escape (escape_literal for a value, escape_identifier for a name) instead of quoting it by hand.`,

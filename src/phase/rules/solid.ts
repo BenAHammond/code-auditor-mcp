@@ -206,14 +206,16 @@ const classSize: RuleDefinition<SymbolNeeds> = {
         lines: methods.map((m) => m.line),
       };
 
+      const { one: owner, many: owners } = idiomFor(cls.file, 'methodOwner');
+      const Owner = owner[0].toUpperCase() + owner.slice(1);
       if (methodCount > methodsThreshold) {
         out.push(finding({
           ruleId: 'solid/class-size', severity: 'high',
-          message: `Class "${cls.name}" has ${methodCount} methods${acrossFiles}, exceeding the maximum of ${methodsThreshold}. Consider splitting into smaller classes.`,
+          message: `${Owner} "${cls.name}" has ${methodCount} methods${acrossFiles}, exceeding the maximum of ${methodsThreshold}. Consider splitting it into smaller ${owners}.`,
           file: cls.file, line, column, symbol: cls.name,
           resolution: {
             action: 'split-class',
-            summary: `Split class "${cls.name}" (${methodCount} methods) into smaller classes by extracting a cohesive subset of its methods.`,
+            summary: `Split ${owner} "${cls.name}" (${methodCount} methods) into smaller ${owners} by extracting a cohesive subset of its methods.`,
             ...split,
           },
         }));
@@ -222,11 +224,11 @@ const classSize: RuleDefinition<SymbolNeeds> = {
       if (aggregateComplexity > maxAggregate) {
         out.push(finding({
           ruleId: 'solid/class-size', severity: 'high',
-          message: `Class "${cls.name}" has aggregate cyclomatic complexity ${aggregateComplexity}${acrossFiles}, exceeding the maximum of ${maxAggregate}. Consider splitting the class.`,
+          message: `${Owner} "${cls.name}" has aggregate cyclomatic complexity ${aggregateComplexity}${acrossFiles}, exceeding the maximum of ${maxAggregate}. Consider splitting the ${owner}.`,
           file: cls.file, line, column, symbol: cls.name,
           resolution: {
             action: 'split-class',
-            summary: `Split class "${cls.name}" (aggregate complexity ${aggregateComplexity}) to move its most-complex methods into a separate class.`,
+            summary: `Split ${owner} "${cls.name}" (aggregate complexity ${aggregateComplexity}) to move its most-complex methods into a separate ${owner}.`,
             ...split,
           },
         }));

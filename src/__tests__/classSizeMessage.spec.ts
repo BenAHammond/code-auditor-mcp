@@ -81,3 +81,22 @@ describe('solid/class-size — size reading must not overclaim responsibility', 
     expect(RULE_REGISTRY['solid/class-size'].message).not.toMatch(/responsibilit/i);
   });
 });
+
+describe('solid/class-size — names the declaration the way the language does', () => {
+  /** class-size findings for one file, by path. */
+  async function sized(path: string, code: string): Promise<Emitted[]> {
+    const vs = (await solidViolations(code, path, DEFAULT_SOLID_CONFIG as ThresholdValues)) as Emitted[];
+    return vs.filter((v) => v.rule === 'solid/class-size');
+  }
+
+  it('calls a TypeScript class a class', async () => {
+    const [v] = await sized('big.ts', BIG);
+    expect(v.message).toBe('Class "Big" has 21 methods, exceeding the maximum of 20. Consider splitting it into smaller classes.');
+  });
+
+  it('calls a Go type with methods a type, not a class', async () => {
+    const methods = Array.from({ length: 21 }, (_, i) => `func (s *Store) M${i + 1}() {}`).join('\n');
+    const [v] = await sized('store.go', `package store\n\ntype Store struct{}\n\n${methods}\n`);
+    expect(v.message).toBe('Type "Store" has 21 methods, exceeding the maximum of 20. Consider splitting it into smaller types.');
+  });
+});
