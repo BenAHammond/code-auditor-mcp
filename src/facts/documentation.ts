@@ -105,4 +105,7 @@ export interface MisformedDoc {
   readonly opening: string;
   /** The convention allows a leading article (`A`, `An`, `The`) before the name. */
   readonly allowArticle: boolean;
+  /** A later line of the same comment opens with the name: text written for
+   *  something else runs into it with no blank line between. */
+  readonly nameOnLaterLine?: boolean;
 }

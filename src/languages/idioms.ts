@@ -160,7 +160,11 @@ const GO: LanguageIdioms = {
     : block
       ? `Add a comment above the \`${block} (\` block saying what the group is, or one directly above it that opens with its name, \`// ${name} …\` (go doc shows either).`
       : `Add a comment directly above it that opens with its name, \`// ${name} …\`: a sentence saying what it is or does (go doc shows it).`,
-  misformedDoc: ({ name, opening, allowArticle }) => {
+  misformedDoc: ({ name, opening, allowArticle, nameOnLaterLine }) => {
+    if (nameOnLaterLine) {
+      return `It opens with \`${opening}\`, and a later line opens \`// ${name} …\`: with no blank line between them, go doc reads all of it as this declaration's comment. ` +
+        `Put a blank line above \`// ${name} …\` (or move the lines before it to what they describe).`;
+    }
     const glued = opening.startsWith(name) && opening.length > name.length;
     const why = glued
       ? `It opens with \`${opening}\`: the name runs straight into \`${opening.slice(name.length, name.length + 1)}\`, and go doc and linters (revive \`exported\`) want the name followed by a space, as the subject of a sentence.`

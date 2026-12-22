@@ -20,6 +20,14 @@ describe('opening convention (opensWithName)', () => {
     expect(issue.misformed).toEqual({ name: 'Load', opening: 'Reads the file.', allowArticle: false });
   });
 
+  it('notices when a later line of the comment opens with the name (two comments run together)', () => {
+    const merged = decl({ kind: 'type', noun: 'type', name: 'Evidence', doc: 'Optional fields are filled by enrichment.\nEvidence is one piece of source evidence.', opensWithName: 'name-after-article' });
+    const [issue] = undocumentedTypes([], [merged], cfg);
+    expect(issue.misformed?.nameOnLaterLine).toBe(true);
+    const plain = decl({ kind: 'type', noun: 'type', name: 'Evidence', doc: 'Holds source evidence.', opensWithName: 'name-after-article' });
+    expect(undocumentedTypes([], [plain], cfg)[0].misformed?.nameOnLaterLine).toBeUndefined();
+  });
+
   it('records the opening as written, so a name glued to a colon can be shown', () => {
     const glued = decl({ kind: 'value', noun: 'const', name: 'GapFallback', doc: 'GapFallback: no account number matched, so the run used the name.', opensWithName: 'name' });
     const [issue] = undocumentedValues([], [glued], cfg);

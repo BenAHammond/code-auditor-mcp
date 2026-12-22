@@ -28,6 +28,13 @@ describe('Go misformed doc comment remedy', () => {
     expect(text).toContain('`// GapSignOff …`');
   });
 
+  it('two comments run together: says to put a blank line above the name line, not to rewrite the first line', () => {
+    const text = misformedDoc({ name: 'Evidence', opening: 'Optional fields are…', allowArticle: true, nameOnLaterLine: true });
+    expect(text).toContain('a later line opens `// Evidence …`');
+    expect(text).toContain('Put a blank line above `// Evidence …`');
+    expect(text).not.toContain('Rewrite the first line');
+  });
+
   it('names the optional article only where the convention allows one', () => {
     expect(misformedDoc({ name: 'Store', opening: 'Keeps rows.', allowArticle: true })).toContain('A, An or The');
     expect(misformedDoc({ name: 'Load', opening: 'Reads the file.', allowArticle: false })).not.toContain('A, An or The');

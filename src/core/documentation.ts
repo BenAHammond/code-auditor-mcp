@@ -189,7 +189,12 @@ function misformedIssue(d: DeclarationDocFact, owner?: string): DocIssue {
   return {
     message: `doc comment for exported ${d.noun} '${subject}' does not start with '${d.name} '`,
     file: d.file, line: d.line, column: d.column, symbol: subject,
-    misformed: { name: d.name, opening: commentOpening(d.doc ?? '', d.name), allowArticle: d.opensWithName === 'name-after-article' },
+    misformed: {
+      name: d.name,
+      opening: commentOpening(d.doc ?? '', d.name),
+      allowArticle: d.opensWithName === 'name-after-article',
+      ...((d.doc ?? '').split('\n').slice(1).some((l) => opensWithName(l.trim(), d.name, d.opensWithName === 'name-after-article')) ? { nameOnLaterLine: true } : {}),
+    },
   };
 }
 
