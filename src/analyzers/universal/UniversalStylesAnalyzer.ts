@@ -24,6 +24,7 @@ import {
   parseLengthToPx,
   tokenScaleCategory,
   type DeclaredScale,
+  nearestScaleText,
 } from './styleScale.js';
 import {
   buildDeclarationBlocks, clusterDistinctColors, flagFileMechanismMixing, flagSimilarBlockPairs,
@@ -55,20 +56,10 @@ export const DEFAULT_STYLES_CONFIG: StylesAnalyzerConfig = {
 };
 
 // Declared design scale — Spec 55 R6. The scale definition (parseLengthToPx,
-// tokenScaleCategory, buildDeclaredScale, DeclaredScale) lives in
-// `./styleScale.js` so the analyzer and the derived-applicability predicate in
-// applicability.ts read one scale definition and cannot drift.
+// tokenScaleCategory, buildDeclaredScale, DeclaredScale, nearestScaleText)
+// lives in `./styleScale.js` so the analyzer and the derived-applicability
+// predicate in applicability.ts read one scale definition and cannot drift.
 
-/** The nearest scale values on either side of `px` (for the suggestion). */
-function nearestScaleValues(px: number, values: readonly number[]): [number, number] {
-  let lower = 0;
-  let upper = values[values.length - 1] ?? 0;
-  for (const s of values) {
-    if (s <= px) lower = s;
-    if (s >= px) { upper = s; break; }
-  }
-  return [lower, upper];
-}
 
 // ---------------------------------------------------------------------------
 // DB row shapes
@@ -349,13 +340,12 @@ abstract class UniversalStylesAnalyzerDetectors extends UniversalStylesAnalyzerB
         // treats `'0'` as trivial. (Spec 55 R6 fix.)
         if (px === 0) continue;
         if (!scaleSet.has(px)) {
-          const [lower, upper] = nearestScaleValues(px, scaleValues);
           violations.push(this.makeViolation(
             decl.file_path,
             decl.line,
             `Off-scale "${property}" value: "${decl.raw_value}" (${px}px) ` +
             `is not on the project's declared ${label}. ` +
-            `Nearest scale values: ${lower}px or ${upper}px.`,
+            nearestScaleText(px, scaleValues),
             { severity: 'high', rule: 'styles/off-scale', symbol: declValueKey(decl) },
           ));
         }

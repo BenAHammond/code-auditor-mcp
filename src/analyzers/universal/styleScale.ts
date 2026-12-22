@@ -87,16 +87,36 @@ export function tokenScaleCategory(name: string): 'spacing' | 'font-size' | null
 const SCALE_STEP = /^(?:\d+(?:\.\d+)?|px|xs|sm|md|base|lg|xl|\d+x[sl])$/i;
 
 /**
- * Whether a scale-family token names a step of the scale (`spacing.2`,
- * `--space-sm`, `--text-2xl`) rather than a one-off named value
- * (`--spacing-app-header`, a component size Tailwind v4 adds as an extra
- * utility): only steps make up a scale a value can be off.
- * @param name The token name, already classified into a scale family.
+ * Whether a spacing token names a step of the scale (`spacing.2`,
+ * `--space-sm`) rather than a one-off named size (`--spacing-app-header`, a
+ * component size Tailwind v4 adds as an extra utility): only steps make up a
+ * spacing scale a value can be off. Font-size tokens are not judged this way:
+ * a typography scale is commonly named by role (`--text-caption`,
+ * `--text-body`), and every `--text-*` size is a member.
+ * @param name The token name, already classified as spacing.
  * @returns True when its key is a step name.
  */
 export function isScaleStep(name: string): boolean {
-  const key = name.replace(/^(?:spacing\.|fontSize\.|--(?:spacing|space|font-size|text)-)/i, '');
+  const key = name.replace(/^(?:spacing\.|--(?:spacing|space)-)/i, '');
   return key !== name && SCALE_STEP.test(key);
+}
+
+/**
+ * Where an off-scale value sits on the scale, as one sentence for the finding:
+ * the scale values either side of it, or the scale's end when it lies beyond.
+ * @param px The value, in px.
+ * @param values The scale's values in px, ascending, without duplicates.
+ * @returns The sentence, e.g. "Nearest scale values: 12px or 16px."
+ */
+export function nearestScaleText(px: number, values: readonly number[]): string {
+  if (values.length === 0) return 'The scale declares no values.';
+  const smallest = values[0];
+  const largest = values[values.length - 1];
+  if (px > largest) return `It is above the largest scale value, ${largest}px.`;
+  if (px < smallest) return `It is below the smallest scale value, ${smallest}px.`;
+  const lower = [...values].reverse().find((s) => s < px) ?? smallest;
+  const upper = values.find((s) => s > px) ?? largest;
+  return `Nearest scale values: ${lower}px or ${upper}px.`;
 }
 
 /** Build the declared scale from the project's own token rows. @param tokens The project's style token rows. @returns The declared spacing/font-size scale. */
@@ -107,7 +127,7 @@ export function buildDeclaredScale(tokens: readonly StyleTokenLike[]): DeclaredS
     // project that did not declare its own tokens has no declared scale.
     if (t.file_path === 'built-in defaults') continue;
     const category = tokenScaleCategory(t.name);
-    if (!category || !isScaleStep(t.name)) continue;
+    if (!category || (category === 'spacing' && !isScaleStep(t.name))) continue;
     const px = parseLengthToPx(t.value);
     if (px === null) continue;
     if (category === 'spacing') scale.spacing.add(px);

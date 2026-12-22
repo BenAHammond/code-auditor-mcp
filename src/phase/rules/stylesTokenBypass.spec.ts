@@ -6,6 +6,7 @@
 import { describe, it, expect } from 'vitest';
 import { buildTokenValueMap, matchBypassToken, type StyleDeclRow } from './styles.js';
 import { analyzeStyles } from '../runner.js';
+import { nearestScaleText } from '../../analyzers/universal/styleScale.js';
 import type { StylesDeclaration, StylesToken } from '../../facts/styles.js';
 
 type TokenRows = Parameters<typeof buildTokenValueMap>[0];
@@ -100,5 +101,27 @@ describe('off-scale — which tokens make the declared scale', () => {
     const found = await offScale(steps, '13px');
     expect(found.length).toBe(20);
     expect(found[0].message).toContain('Nearest scale values: 12px or 16px');
+  });
+
+  it('a typography scale named by role is a scale: its sizes are on it', async () => {
+    const sizes = [['caption', '0.75rem'], ['small', '0.8125rem'], ['body', '0.9375rem'], ['title', '1.1875rem']]
+      .map(([n, v]) => cssToken(`--text-${n}`, v));
+    const fontSizes = (value: string): StylesDeclaration[] => rawMargins(value).map((d) => ({ ...d, property: 'font-size' }));
+    const judge = async (value: string) => (await analyzeStyles([{ declarations: fontSizes(value), tokens: sizes, classUsage: [] }], {}))
+      .filter((f) => f.ruleId === 'styles/off-scale');
+    expect(await judge('12px')).toEqual([]);
+    expect(await judge('13px')).toEqual([]);
+    const off = await judge('14px');
+    expect(off.length).toBe(20);
+    expect(off[0].message).toContain('Nearest scale values: 13px or 15px');
+  });
+});
+
+describe('off-scale — where the value sits on the scale', () => {
+  it('names the values either side, or the end it lies beyond, never one value twice', () => {
+    expect(nearestScaleText(13, [12, 16])).toBe('Nearest scale values: 12px or 16px.');
+    expect(nearestScaleText(20, [12, 16])).toBe('It is above the largest scale value, 16px.');
+    expect(nearestScaleText(2, [4, 8])).toBe('It is below the smallest scale value, 4px.');
+    expect(nearestScaleText(5, [])).toBe('The scale declares no values.');
   });
 });

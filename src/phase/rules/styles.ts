@@ -57,6 +57,7 @@ import { RULE_REGISTRY } from '../../analyzers/ruleRegistry.js';
 import { normalizeValue } from '../../core/cssValues.js';
 import {
   buildDeclaredScale,
+  nearestScaleText,
   parseLengthToPx,
   type DeclaredScale,
 } from '../../analyzers/universal/styleScale.js';
@@ -249,16 +250,6 @@ function isColorProperty(property: string): boolean {
   return colorProps.has(property);
 }
 
-function nearestScaleValues(px: number, values: readonly number[]): [number, number] {
-  let lower = 0;
-  let upper = values[values.length - 1] ?? 0;
-  for (const s of values) {
-    if (s <= px) lower = s;
-    if (s >= px) { upper = s; break; }
-  }
-  return [lower, upper];
-}
-
 // ── Detector 1: Value Drift ─────────────────────────────────────────────────
 
 interface ColorValue {
@@ -433,13 +424,12 @@ function detectOffScaleValues(
     for (const { decl, px } of parsed) {
       if (px === 0) continue;
       if (!scaleSet.has(px)) {
-        const [lower, upper] = nearestScaleValues(px, scaleValues);
         out.push(report(
           decl.file_path,
           decl.line,
           `Off-scale "${property}" value: "${decl.raw_value}" (${px}px) ` +
           `is not on the project's declared ${label}. ` +
-          `Nearest scale values: ${lower}px or ${upper}px.`,
+          nearestScaleText(px, scaleValues),
           { severity: 'high', rule: 'styles/off-scale', symbol: declValueKey(decl), column: decl.column },
         ));
       }
