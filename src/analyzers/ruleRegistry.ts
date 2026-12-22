@@ -1773,7 +1773,10 @@ export const RULE_REGISTRY: Record<string, Readonly<RuleRegistryEntry>> = {
         { code: 'export function used() {}', nearMiss: true },
       ],
       invalid: [
-        { code: '// file exports symbols but nothing imports it' },
+        {
+          code: '// file exports symbols but nothing imports it',
+          resolution: { action: 'remove-or-wire-module', summary: 'If nothing should use this module, delete it, and delete any test that exists only for it; if it was meant to be used, import it where it belongs; if a tool or script loads it by path, run it from a package.json script or dismiss this finding with that reason.' },
+        },
       ],
     },
   },
