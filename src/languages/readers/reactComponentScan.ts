@@ -117,23 +117,17 @@ export function scanParsedFile(
   // when called inside components.
   const hookUsingFunctions = options.extractHooks ? findHookUsingFunctions(root, content) : new Set<string>();
 
-  // Walk the AST and scan for React components
-  // walkAST visits every node recursively — no manual recursion needed
+  // Every component node first, so a component's elements can stop at a
+  // component nested in it (a render helper defined in its body): an element
+  // belongs to the innermost component that renders it, and is reported once.
+  const scanned = new Map<ASTNode, NonNullable<ReturnType<typeof scannedComponent>>>();
   walkAST(root, (node) => {
-    if (!isReactComponent(node, content)) return;
+    const info = scannedComponent(node, content, options);
+    if (info) scanned.set(node, info);
+  });
+  const componentNodes: ReadonlySet<ASTNode> = new Set(scanned.keys());
 
-    const componentType = detectComponentType(node, content);
-    if (!componentType) return;
-
-    const componentName = getComponentName(node, content);
-
-    // Skip test/story components if configured
-    if (!options.includeTests && componentName.includes('Test')) return;
-    if (!options.includeStories && componentName.includes('Story')) return;
-
-    // Skip anonymous components — these are arrow callbacks in .map() / .filter()
-    // that return JSX and get misdetected as functional components.
-    if (componentName === 'AnonymousComponent') return;
+  for (const [node, { componentType, componentName }] of scanned) {
 
     // getLineAndColumn returns 1-based via toSourceLocation — no compensation needed.
     const { line } = getLineAndColumn(node);
@@ -165,9 +159,9 @@ export function scanParsedFile(
     }
 
     // Extract JSX elements used
-    component.jsxElements = extractJSXElements(node, content);
-    component.jsxElementDetails = extractJSXElementDetails(node, content);
-    component.unkeyedListElements = extractUnkeyedListElements(node, content);
+    component.jsxElements = extractJSXElements(node, content, componentNodes);
+    component.jsxElementDetails = extractJSXElementDetails(node, content, componentNodes);
+    component.unkeyedListElements = extractUnkeyedListElements(node, content, componentNodes);
 
     // Calculate complexity if requested
     if (options.detectComplexity) {
@@ -180,7 +174,7 @@ export function scanParsedFile(
     }
 
     state.components.push(component);
-  });
+  }
 
   return {
     filePath,
@@ -193,6 +187,39 @@ export function scanParsedFile(
 // ---------------------------------------------------------------------------
 // Helper functions
 // ---------------------------------------------------------------------------
+
+/**
+ * A node the scanner reports as a component, with its type and name; null for
+ * anything else (not a component, an anonymous `.map()` callback returning
+ * JSX, or a test/story component the options leave out).
+ * @param node - The node.
+ * @param content - The file's source.
+ * @param options - The scan options.
+ * @returns Its component type and name, or null.
+ */
+function scannedComponent(
+  node: ASTNode,
+  content: string,
+  options: ComponentScannerOptions,
+): { componentType: NonNullable<ReturnType<typeof detectComponentType>>; componentName: string } | null {
+  if (!isReactComponent(node, content)) return null;
+  const componentType = detectComponentType(node, content);
+  if (!componentType) return null;
+  const componentName = getComponentName(node, content);
+  if (!options.includeTests && componentName.includes('Test')) return null;
+  if (!options.includeStories && componentName.includes('Story')) return null;
+  if (componentName === 'AnonymousComponent') return null;
+  return { componentType, componentName };
+}
+
+/** Visit `root` and its descendants, not descending into a node in `nested` (other than `root`). */
+function walkOwn(root: ASTNode, nested: ReadonlySet<ASTNode> | undefined, visit: (node: ASTNode) => void): void {
+  visit(root);
+  for (const child of root.children ?? []) {
+    if (nested?.has(child)) continue;
+    walkOwn(child, nested, visit);
+  }
+}
 
 /**
  * Extract context information about the component
@@ -240,12 +267,13 @@ export function isComponentExported(node: ASTNode): boolean {
  * Extract JSX elements used within a component.
  * @param node - The component's node.
  * @param content - The file's source text.
+ * @param nested - Component nodes not to descend into: their elements are theirs.
  * @returns The distinct tag names (identifiers and member expressions) it renders.
  */
-export function extractJSXElements(node: ASTNode, content: string): string[] {
+export function extractJSXElements(node: ASTNode, content: string, nested?: ReadonlySet<ASTNode>): string[] {
   const elements = new Set<string>();
 
-  walkAST(node, (child) => {
+  walkOwn(node, nested, (child) => {
     if (child.type === 'jsx_element') {
       const openTag = findChildOfType(child, 'jsx_opening_element');
       if (openTag) {
@@ -274,10 +302,10 @@ export function extractJSXElements(node: ASTNode, content: string): string[] {
  * JSX text inside a comment or string literal is not present, and every entry
  * carries its own 1-based source line for per-element anchoring.
  */
-function extractJSXElementDetails(node: ASTNode, content: string): JsxElementDetail[] {
+function extractJSXElementDetails(node: ASTNode, content: string, nested?: ReadonlySet<ASTNode>): JsxElementDetail[] {
   const details: JsxElementDetail[] = [];
 
-  walkAST(node, (child) => {
+  walkOwn(node, nested, (child) => {
     if (child.type !== 'jsx_element' && child.type !== 'jsx_self_closing_element') return;
 
     // For a paired element the tag + attributes live on the opening element;
@@ -318,11 +346,12 @@ const FUNCTION_NODES = new Set(['arrow_function', 'function_expression', 'functi
  *
  * @param node - The component's node.
  * @param content - The file's source.
+ * @param nested - Component nodes not to descend into.
  * @returns Each unkeyed element, at its opening tag.
  */
-function extractUnkeyedListElements(node: ASTNode, content: string): UnkeyedListElement[] {
+function extractUnkeyedListElements(node: ASTNode, content: string, nested?: ReadonlySet<ASTNode>): UnkeyedListElement[] {
   const out: UnkeyedListElement[] = [];
-  walkAST(node, (child) => {
+  walkOwn(node, nested, (child) => {
     if (child.type !== 'call_expression') return;
     const found = iteratorCallback(child, content);
     if (!found) return;
