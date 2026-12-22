@@ -34,12 +34,19 @@ export function resolvePhaseThresholds(
 ): ReadonlyMap<string, ThresholdValues> {
   const out = new Map<string, ThresholdValues>();
 
+  /** The analyzer's runtime defaults under the user's overrides. */
+  const effective = (namespace: string): Record<string, unknown> => ({
+    ...((RUNTIME_DEFAULT_CONFIGS[namespace] ?? {}) as Record<string, unknown>),
+    ...((analyzerConfigs[namespace] ?? {}) as Record<string, unknown>),
+  });
   for (const rule of MIGRATED_RULES) {
     const namespace = rule.analyzer === 'data-access-org-filter' ? 'data-access' : rule.analyzer;
-    const defaults = (RUNTIME_DEFAULT_CONFIGS[namespace] ?? {}) as Record<string, unknown>;
-    const user = (analyzerConfigs[namespace] ?? {}) as Record<string, unknown>;
-    const merged = { ...defaults, ...user };
-    out.set(rule.id, flattenForNamespace(namespace, merged));
+    const own = flattenForNamespace(namespace, effective(namespace));
+    const borrowed = Object.entries(rule.borrowsThresholds ?? {}).flatMap(([from, keys]) => {
+      const values = effective(from);
+      return keys.filter((k) => values[k] !== undefined).map((k) => [k, values[k]] as const);
+    });
+    out.set(rule.id, { ...Object.fromEntries(borrowed), ...own });
   }
 
   return out;

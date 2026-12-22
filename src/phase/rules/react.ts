@@ -107,6 +107,8 @@ const complexity: RuleDefinition<ReactNeeds> = {
   message: META['complexity'].message,
   docs: META['complexity'].docs,
   thresholds: META['complexity'].thresholds,
+  // A component over method-complexity's limit is reported there, once.
+  borrowsThresholds: { solid: ['maxMethodComplexity'] },
   thresholdRationale: META['complexity'].thresholdRationale,
   samples: META['complexity'].samples,
   analyze(ctx): Finding[] {

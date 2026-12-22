@@ -6,6 +6,8 @@ import type { ComponentMetadata, JsxElementDetail, JsxAttributeDetail, UnkeyedLi
 import { isReactComponent, detectComponentType, getComponentName, extractHooks, extractPropTypes, extractComponentImports, isBuiltInHook, memoWrappedNames } from '../typescript/reactDetection.js';
 import { walkAST, isExported, getLineAndColumn, getNodeText } from '../adapterBridge.js';
 import type { AST, ASTNode } from '../types.js';
+import { cyclomaticComplexity } from '../complexity.js';
+import { getRawNode } from '../tree-sitter/rawNode.js';
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -172,7 +174,7 @@ export function scanParsedFile(
 
     // Calculate complexity if requested
     if (options.detectComplexity) {
-      component.complexity = calculateComponentComplexity(node, content);
+      component.complexity = cyclomaticComplexity(getRawNode(node));
     }
 
     // Check for error boundary (class components)
@@ -513,44 +515,6 @@ function findHookUsingFunctions(root: ASTNode, content: string): Set<string> {
   });
 
   return hookUsingFns;
-}
-
-/**
- * Calculate component complexity based on various factors
- */
-function calculateComponentComplexity(node: ASTNode, content: string): number {
-  let complexity = 1; // Base complexity
-
-  walkAST(node, (child) => {
-    // Control flow statements
-    if (child.type === 'if_statement' || child.type === 'ternary_expression') {
-      complexity++;
-    } else if (child.type === 'for_statement' || child.type === 'for_in_statement' ||
-               child.type === 'while_statement') {
-      complexity += 2;
-    } else if (child.type === 'switch_statement') {
-      // Count switch_case children in switch body
-      const body = findChildOfType(child, 'switch_body');
-      if (body) {
-        const cases = body.children?.filter(c =>
-          c.type === 'switch_case' || c.type === 'switch_default') ?? [];
-        complexity += cases.length;
-      }
-    }
-
-    // Callbacks and event handlers
-    if (child.type === 'call_expression') {
-      const expr = child.children?.[0];
-      if (expr?.type === 'member_expression') {
-        const propNode = expr.children?.[expr.children.length - 1];
-        if (propNode && getNodeText(propNode, content) === 'map') {
-          complexity++;
-        }
-      }
-    }
-  });
-
-  return complexity;
 }
 
 /**

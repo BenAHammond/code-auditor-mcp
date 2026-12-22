@@ -1055,6 +1055,10 @@ export interface RuleDefinition<N extends Needs> {
   readonly docs: string;
   readonly thresholds: readonly ThresholdKey[];
   readonly thresholdRationale?: string;
+  /** Thresholds the rule reads from another analyzer's config, by namespace
+   *  (`{ solid: ['maxMethodComplexity'] }`): one value with one owner, so a rule
+   *  that defers to another rule's limit reads that limit, not a copy of it. */
+  readonly borrowsThresholds?: Readonly<Record<string, readonly ThresholdKey[]>>;
   /** An opt-in rule's switch: the threshold key that must be set in the
    *  project's own config for the rule to run. Its section is deliberately
    *  absent from the runtime defaults, so a rule carrying this is enabled only

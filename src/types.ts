@@ -1580,6 +1580,9 @@ export interface ReactAnalyzerConfig {
   requireErrorBoundaries: boolean;
   checkHooksRules: boolean;
   maxComponentComplexity: number;
+  /** solid/method-complexity's limit, borrowed: a component over it is that
+   *  rule's finding, so `complexity` leaves it alone. */
+  maxMethodComplexity?: number;
 
   // Performance
   checkUnnecessaryRerenders: boolean;

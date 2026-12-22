@@ -107,11 +107,15 @@ function checkComponentComplexity(
   if (!(component.complexity && component.complexity > config.maxComponentComplexity)) {
     return [];
   }
+  // Over method-complexity's limit, the function is that rule's finding.
+  if (config.maxMethodComplexity !== undefined && component.complexity > config.maxMethodComplexity) {
+    return [];
+  }
   return [{
     file: component.filePath,
     line: component.lineNumber,
     severity: 'high',
-    message: `Component '${component.name}' has high complexity (${component.complexity})`,
+    message: `Component "${component.name}" has cyclomatic complexity ${component.complexity}, exceeding the component maximum of ${config.maxComponentComplexity}.`,
     componentName: component.name,
     rule: 'complexity',
     violationType: 'complexity',
@@ -119,7 +123,8 @@ function checkComponentComplexity(
       currentComplexity: component.complexity,
       maxComplexity: config.maxComponentComplexity
     },
-    suggestion: 'Consider breaking this component into smaller, more focused components'
+    suggestion: 'Split the returned JSX into child components, one per section, and move event handlers and derived state into hooks or helpers; each takes its branches with it. ' +
+      'If the branches are one flat choice that reads best together (a switch over a status), dismiss this finding with that reason (`code-audit dismiss <fingerprint> --reason "…"`).'
   }];
 }
 

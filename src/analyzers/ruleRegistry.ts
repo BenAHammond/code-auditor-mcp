@@ -1561,7 +1561,7 @@ export const RULE_REGISTRY: Record<string, Readonly<RuleRegistryEntry>> = {
   'complexity': {
     input: ['files'],
     resolvable: false,
-    message: 'React component "{name}" has complexity {complexity}, exceeding the maximum.',
+    message: 'Component "{name}" has cyclomatic complexity {complexity}, exceeding the component maximum of {max}.',
     docs: 'complexity',
     thresholds: ['maxComponentComplexity'],
     thresholdRationale: '10 flagged ordinary components with a few conditionals (66 findings on recall-protocol). ESLint\'s own `complexity` default is 20; a component with 20 branches is genuinely complex.',
