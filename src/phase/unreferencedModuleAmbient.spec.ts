@@ -116,7 +116,7 @@ describe('unreferenced-module: what the finding says and what to do', () => {
     expect(finding.file).toBe('/proj/src/a.ts');
     expect(finding.message).toContain('Files excluded from the audit (excludePaths, such as tests) are not read and may still import it');
     const fix = finding.resolution?.summary ?? '';
-    expect(fix).toContain('delete it, and delete any test that exists only for it');
+    expect(fix).toContain('if only its own test imports it, delete it together with that test');
     expect(fix).toContain('import it where it belongs');
     expect(fix).toContain('run it from a package.json script');
     expect(fix).toContain('code-audit dismiss <fingerprint> --reason');

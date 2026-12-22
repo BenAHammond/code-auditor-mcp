@@ -38,10 +38,15 @@ const META = RULE_REGISTRY['unreferenced-module'];
  *  it is merely unresolved. */
 const MESSAGE = 'Module is exported but has no importer resolved from this tree and is not a framework entry point — unreferenced within this tree. Files excluded from the audit (excludePaths, such as tests) are not read and may still import it.';
 
-/** What to do about it: the agent cannot tell dead code from a file a tool loads. */
+/** What to do about it, by what a search of the excluded files finds: the
+ *  rule cannot read them (exclusion is config-only), so the agent decides. */
 const REMEDY =
-  'If nothing should use this module, delete it, and delete any test that exists only for it (search the excluded files for imports of it first). ' +
-  'If it was meant to be used, import it where it belongs. ' +
+  'Search the excluded files (tests, specs) for imports of it, then: ' +
+  'if nothing imports it, delete it; ' +
+  'if only its own test imports it, delete it together with that test; ' +
+  'if several tests or specs import it, it is test support (a fixture, mock or test helper): keep it, and move it to where those tests live, ' +
+  'add its path to excludePaths, or dismiss this finding with that reason. ' +
+  'If production code was meant to use it, import it where it belongs. ' +
   'If a tool or script loads it by path, run it from a package.json script (a file a script names is an entry point) ' +
   'or dismiss this finding with that reason (`code-audit dismiss <fingerprint> --reason "…"`).';
 
