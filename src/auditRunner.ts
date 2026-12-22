@@ -39,7 +39,7 @@ import { discoverFiles, discoverFilesDetailed, getSourceExtensions, isScriptSour
 import { compileGlobList } from './utils/globLists.js';
 import { FileAccounting } from './services/fileAccounting.js';
 import { findLikelyBuildOutput } from './utils/likelyBuildOutput.js';
-import { partitionGenerated, gitattributesLines, noteUndeclaredGenerated } from './utils/generatedFiles.js';
+import { partitionGenerated, gitattributesLines, noteUndeclaredGenerated, collapseClaimedGenerated } from './utils/generatedFiles.js';
 import { loadConfig, resolveProjectConfig, type RejectedConfigEntry } from './config/configLoader.js';
 import { mergePathProfiles, DEFAULT_TEST_GLOBS } from './config/defaults.js';
 import { resolvePathProfile } from './config/pathProfiles.js';
@@ -1111,13 +1111,16 @@ function phaseExternalTables(
 }
 
 /**
- * Tells every finding in a file whose header says it is generated (without a
- * recognised marker) not to edit that file; see {@link noteUndeclaredGenerated}.
+ * Folds the duplication findings of each file whose header says it is
+ * generated (without a recognised marker) to one per file and rule (see
+ * {@link collapseClaimedGenerated}), then tells every finding in such a file
+ * not to edit it (see {@link noteUndeclaredGenerated}).
  * @param results - The ordered analyzer results, changed in place.
  * @param undeclared - Absolute paths of the files that claim to be generated.
  * @param root - The project root.
  */
 function warnOnClaimedGenerated(results: Record<string, AnalyzerResult>, undeclared: readonly string[], root: string): void {
+  for (const ar of Object.values(results)) collapseClaimedGenerated(ar.violations, undeclared);
   noteUndeclaredGenerated(Object.values(results).flatMap((ar) => ar.violations), undeclared, root);
 }
 

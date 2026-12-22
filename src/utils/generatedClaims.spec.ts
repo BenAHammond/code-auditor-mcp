@@ -4,7 +4,7 @@
  * declare it. Pure functions only: no disk, git or subprocess.
  */
 import { describe, it, expect } from 'vitest';
-import { claimsGenerated, declaresGenerated, gitattributesLines, noteUndeclaredGenerated } from './generatedFiles.js';
+import { claimsGenerated, declaresGenerated, gitattributesLines, noteUndeclaredGenerated, collapseClaimedGenerated } from './generatedFiles.js';
 import { undeclaredGeneratedDiagnostic } from '../auditRunner.js';
 
 describe('claimsGenerated', () => {
@@ -79,5 +79,35 @@ describe('a finding in a file that claims to be generated says not to edit it', 
       'Extract the repeated literal.');
     expect(findings[1].suggestion).toContain('`tools/bundle.js linguist-generated`');
     expect(findings[2].suggestion).toBe('Unchanged.');
+  });
+});
+
+describe('duplication findings in a file that claims to be generated are reported once per file', () => {
+  const dup = (file: string, line: number, rule = 'duplicate-string-literal') => ({ file, rule, line, message: `literal at ${line}` });
+
+  it('folds 40 repeated-literal findings into the first, giving the count', () => {
+    const findings = Array.from({ length: 40 }, (_, i) => dup('/p/gen.ts', 100 - i));
+    collapseClaimedGenerated(findings, ['/p/gen.ts']);
+    expect(findings).toHaveLength(1);
+    expect(findings[0].line).toBe(61);
+    expect(findings[0].message).toBe(
+      '40 repeated string literals in this file, which says a tool generates it; they are reported here once, at the first (line 61): literal at 61');
+  });
+
+  it('leaves a hand-written file, other rules and a lone finding alone', () => {
+    const findings = [
+      dup('/p/page.ts', 1), dup('/p/page.ts', 2),
+      dup('/p/gen.ts', 5, 'hardcoded-secret'), dup('/p/gen.ts', 6, 'hardcoded-secret'),
+      dup('/p/gen.ts', 9, 'dry/structural-similarity'),
+    ];
+    collapseClaimedGenerated(findings, ['/p/gen.ts']);
+    expect(findings.map((f) => `${f.file}:${f.line}`)).toEqual(['/p/page.ts:1', '/p/page.ts:2', '/p/gen.ts:5', '/p/gen.ts:6', '/p/gen.ts:9']);
+    expect(findings[4].message).toBe('literal at 9');
+  });
+
+  it('folds each rule separately', () => {
+    const findings = [dup('/p/gen.ts', 1), dup('/p/gen.ts', 2), dup('/p/gen.ts', 3, 'dry/structural-similarity'), dup('/p/gen.ts', 4, 'dry/structural-similarity')];
+    collapseClaimedGenerated(findings, ['/p/gen.ts']);
+    expect(findings.map((f) => f.message.split(' in this file')[0])).toEqual(['2 repeated string literals', '2 structurally similar blocks']);
   });
 });

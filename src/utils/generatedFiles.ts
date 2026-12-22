@@ -192,6 +192,52 @@ function lineDeclaring(relativePath: string, lines: readonly string[]): string {
 }
 
 /**
+ * The rules that report once per repeated item, and what each one counts. In a
+ * file whose header says a tool generated it, every such finding has the same
+ * single remedy (the generator, or declaring the file), so they are reported
+ * once per file.
+ */
+const COLLAPSED_IN_CLAIMED_GENERATED: Readonly<Record<string, string>> = {
+  'duplicate-string-literal': 'repeated string literals',
+  'dry/structural-similarity': 'structurally similar blocks',
+};
+
+/**
+ * Folds the per-item duplication findings of each file whose header says a
+ * tool generated it into one finding per file and rule: the first one, with a
+ * message giving how many there are. Every other rule's findings, security
+ * included, stay one per site. The file stays analyzed; only an authority
+ * (the Go marker, `.gitattributes`) leaves it out.
+ *
+ * @param violations - The findings, changed in place (folded ones removed).
+ * @param undeclared - Absolute paths of the files that claim to be generated.
+ */
+export function collapseClaimedGenerated(
+  violations: { file: string; rule: string; line?: number; message: string }[],
+  undeclared: readonly string[],
+): void {
+  if (undeclared.length === 0) return;
+  const claimed = new Set(undeclared);
+  const groups = new Map<string, (typeof violations)[number][]>();
+  for (const v of violations) {
+    if (!claimed.has(v.file) || !(v.rule in COLLAPSED_IN_CLAIMED_GENERATED)) continue;
+    const key = `${v.file}\u0000${v.rule}`;
+    groups.set(key, [...(groups.get(key) ?? []), v]);
+  }
+  const folded = new Set<object>();
+  for (const group of groups.values()) {
+    if (group.length < 2) continue;
+    const [first, ...rest] = [...group].sort((a, b) => (a.line ?? 0) - (b.line ?? 0));
+    first.message = `${group.length} ${COLLAPSED_IN_CLAIMED_GENERATED[first.rule]} in this file, which says a tool generates it; ` +
+      `they are reported here once, at the first (line ${first.line}): ${first.message}`;
+    for (const v of rest) folded.add(v);
+  }
+  if (folded.size === 0) return;
+  const kept = violations.filter((v) => !folded.has(v));
+  violations.splice(0, violations.length, ...kept);
+}
+
+/**
  * Tells each finding in a file whose header says a tool generated it, without
  * a marker the audit recognises, not to edit that file: the finding is still
  * reported (the marker and `linguist-generated` decide), but the agent acting on
