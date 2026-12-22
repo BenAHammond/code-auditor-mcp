@@ -46,7 +46,7 @@
  * sides.
  */
 
-import type { StyleDeclarationsFile, StylesDeclaration, StylesClassUsage, DefinedClassesFact } from '../../facts/styles.js';
+import type { StyleDeclarationsFile, StylesDeclaration, StylesClassUsage, DefinedClassesFact, StyleMechanism } from '../../facts/styles.js';
 import { declareNeeds } from '../languageCoverage.js';
 import type { RuleDefinition, Finding, ColorValuesFact, ThresholdValues, TailwindClassResolver } from '../types.js';
 import { ciede2000 } from '../colorMath.js';
@@ -133,6 +133,8 @@ export interface StyleDeclRow {
   token_ref: string | null;
   /** The at-rules the declaration sits in (`@media (prefers-color-scheme: dark)`), or null at top level. */
   variant_context?: string | null;
+  /** The Tailwind utility class it was expanded from (`rounded-[14px]`), for an arbitrary value. */
+  source_class?: string;
 }
 
 interface StyleTokenRow {
@@ -156,6 +158,7 @@ function toDeclRow(d: StylesDeclaration): StyleDeclRow {
     context: d.context,
     token_ref: d.tokenRef,
     variant_context: d.variantContext,
+    ...(d.sourceClass ? { source_class: d.sourceClass } : {}),
   };
 }
 
@@ -573,11 +576,38 @@ function shorthandOf(property: string): string | null {
   return property === 'row-gap' || property === 'column-gap' ? 'gap' : null;
 }
 
-/** How a stylesheet writes a reference to the token: `var(--x)`, `$x`, or the Tailwind theme key. */
-function tokenReference(name: string): string {
-  if (name.startsWith('--')) return `\`var(${name})\``;
-  if (name.startsWith('$')) return `\`${name}\``;
-  return `the theme value \`${name}\` (its utility class, or \`theme(${name})\` in a stylesheet)`;
+/**
+ * The Tailwind class that uses theme key `name` in place of an arbitrary-value
+ * class: `rounded-[14px]` with `borderRadius.panel` is `rounded-panel`, with
+ * `borderRadius.DEFAULT` it is `rounded`. Null when the class has no `[…]`.
+ *
+ * @param sourceClass - The arbitrary-value class as written, variants included.
+ * @param name - The Tailwind theme key (`borderRadius.panel`).
+ * @returns The class to write instead, or null when `sourceClass` has no arbitrary value.
+ */
+export function themeUtilityClass(sourceClass: string, name: string): string | null {
+  const arbitrary = /-\[[^\]]*\]$/;
+  if (!arbitrary.test(sourceClass)) return null;
+  const key = name.split('.').slice(1).join('-');
+  return key === 'DEFAULT' ? sourceClass.replace(arbitrary, '') : sourceClass.replace(arbitrary, `-${key}`);
+}
+
+/** The style mechanisms whose declarations are written in a stylesheet (where `theme(…)` applies). */
+const STYLESHEET_MECHANISMS: ReadonlySet<StyleMechanism> = new Set<StyleMechanism>(['css', 'scss']);
+
+/**
+ * What to write in place of the raw value, where it is: `var(--x)` or `$x` for
+ * a stylesheet token; for a Tailwind theme key, the utility class in a class
+ * attribute and `theme(…)` in a stylesheet.
+ */
+function tokenReplacement(d: StyleDeclRow, name: string): string {
+  const raw = `"${d.raw_value}"`;
+  if (name.startsWith('--')) return `Replace ${raw} with \`var(${name})\``;
+  if (name.startsWith('$')) return `Replace ${raw} with \`${name}\``;
+  const utility = d.source_class ? themeUtilityClass(d.source_class, name) : null;
+  if (utility) return `Replace the class \`${d.source_class}\` with \`${utility}\``;
+  if (STYLESHEET_MECHANISMS.has(d.mechanism as StyleMechanism)) return `Replace ${raw} with \`theme(${name})\``;
+  return `Replace ${raw} with the theme value \`${name}\``;
 }
 
 /** A design token a raw value can bypass. */
@@ -678,7 +708,7 @@ function detectTokenBypass(
         severity: 'high', rule: 'styles/token-bypass', symbol: declValueKey(d), column: d.column,
         resolution: {
           action: 'use-token',
-          summary: `Replace "${d.raw_value}" with ${tokenReference(tokenInfo.name)}, so it follows the token when the design changes. ` +
+          summary: `${tokenReplacement(d, tokenInfo.name)}, so it follows the token when the design changes. ` +
             `If the value only happens to equal "${tokenInfo.name}" and is a separate decision, dismiss this finding with that reason ` +
             '(`code-audit dismiss <fingerprint> --reason "…"`).',
           symbols: [tokenInfo.name], files: [d.file_path], lines: [d.line],

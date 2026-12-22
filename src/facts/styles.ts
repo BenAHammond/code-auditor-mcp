@@ -50,6 +50,9 @@ export interface NormalizedDeclaration {
    * null when the value is a raw literal.
    */
   tokenRef: string | null;
+
+  /** The utility class it was expanded from (`hover:rounded-[14px]`), for a Tailwind arbitrary value. */
+  sourceClass?: string;
 }
 
 export interface StyleToken {
@@ -155,6 +158,8 @@ export type StylesDeclaration = {
   context: string | null;
   variantContext: string | null;
   tokenRef: string | null;
+  /** The utility class it was expanded from, for a Tailwind arbitrary value. */
+  sourceClass?: string;
 };
 
 /** A design token (CSS custom property) defined in a stylesheet. */

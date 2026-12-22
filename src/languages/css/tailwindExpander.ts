@@ -234,7 +234,7 @@ export function expandUtility(
 
   // Try arbitrary value first: bg-[#ff0000], mt-[17px], w-[calc(100%-1rem)]
   const arbitraryResult = expandArbitrary(baseUtility, tokens, filePath, line, mechanism, variantContext);
-  if (arbitraryResult) return arbitraryResult;
+  if (arbitraryResult) return arbitraryResult.map((d) => ({ ...d, sourceClass: trimmed }));
 
   // Try standard utility expansion
   const standardResult = expandStandard(baseUtility, tokens, filePath, line, mechanism, variantContext);
