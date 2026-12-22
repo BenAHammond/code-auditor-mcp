@@ -85,7 +85,7 @@ describe('vendor-probe liveness (item B, reissued)', () => {
     const withProbe = await complexQueryFindings(resolved);
     const withoutProbe = await complexQueryFindings(EMPTY_VENDOR_SURFACES);
 
-    expect(withProbe).toEqual(['Query references 5 tables']);
+    expect(withProbe).toEqual(['Query joins 5 tables in one query, more than the limit of 4.']);
     expect(withoutProbe).toEqual([]);
   });
 

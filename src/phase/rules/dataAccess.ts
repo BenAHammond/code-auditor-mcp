@@ -332,11 +332,15 @@ const complexQuery: RuleDefinition<DataAccessNeeds> = {
     const joinedTableCount = num(ctx.thresholds, 'joinedTableCount', 4);
 
     for (const call of ctx.facts['data-access-calls']) {
-      if (call.tables.length <= joinedTableCount) continue;
+      const joined = call.joinedTables ?? call.tables.length;
+      if (joined <= joinedTableCount) continue;
       out.push({
         ruleId: 'complex-query',
         severity: 'high',
-        message: `Query references ${call.tables.length} tables`,
+        message: `Query joins ${joined} tables in one query, more than the limit of ${joinedTableCount}.`,
+        suggestion:
+          'Check that each joined table is needed for the columns or filters this query returns, and drop the ones that are not. ' +
+          'If the join is the shape the data needs and is used in several places, move it into a view and select from that.',
         file: call.file,
         line: call.line,
         column: call.column,

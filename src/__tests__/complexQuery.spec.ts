@@ -78,3 +78,42 @@ describe('complex-query — a join-heavy query, not a subquery', () => {
     expect(vs).toHaveLength(0);
   });
 });
+
+/** Ten single-table counts joined by UNION ALL — ten blocks, no join. */
+const UNION_OF_COUNTS = `const db: D1Database = getDb();
+export function copies() {
+  return db.query("${Array.from({ length: 10 }, (_, i) => `SELECT 't${i}', COUNT(*) FROM t${i} WHERE id = ?`).join(' UNION ALL ')}");
+}
+`;
+
+/** Five independent scalar counts — five subqueries, no join. */
+const SCALAR_COUNTS = `const db: D1Database = getDb();
+export function progress() {
+  return db.query("SELECT ${['a', 'b', 'c', 'd', 'e'].map((t) => `(SELECT count(*) FROM ${t} WHERE id = ?)`).join(', ')}");
+}
+`;
+
+/** Five tables in one FROM/JOIN list. */
+const FIVE_JOINED = `const db: D1Database = getDb();
+export function working() {
+  return db.query("SELECT a.x FROM a LEFT JOIN b ON b.id = a.id LEFT JOIN c ON c.id = a.id LEFT JOIN d ON d.id = a.id LEFT JOIN e ON e.id = a.id");
+}
+`;
+
+describe('complex-query — tables joined in one query block, not tables named anywhere', () => {
+  it('does not report a UNION ALL of single-table counts', async () => {
+    expect(await complexQueryViolations(UNION_OF_COUNTS, 'unionCounts')).toEqual([]);
+  });
+
+  it('does not report a SELECT of independent scalar subqueries', async () => {
+    expect(await complexQueryViolations(SCALAR_COUNTS, 'scalarCounts')).toEqual([]);
+  });
+
+  it('reports five tables in one FROM/JOIN list, with the count, the limit and what to do', async () => {
+    const [f] = await complexQueryViolations(FIVE_JOINED, 'fiveJoined');
+    expect(f.message).toBe('Query joins 5 tables in one query, more than the limit of 4.');
+    expect(f.suggestion).toContain('Check that each joined table is needed');
+    expect(f.suggestion).toContain('move it into a view');
+  });
+});
+

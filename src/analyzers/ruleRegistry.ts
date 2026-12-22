@@ -626,7 +626,7 @@ export const RULE_REGISTRY: Record<string, Readonly<RuleRegistryEntry>> = {
   'complex-query': {
     input: ['files'],
     resolvable: false,
-    message: 'Query references many tables (join-heavy).',
+    message: 'Query joins {count} tables in one query, more than the limit of {limit}.',
     docs: 'complex-query',
     thresholds: ['performanceThresholds.joinedTableCount'],
     samples: {

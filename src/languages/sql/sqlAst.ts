@@ -1741,6 +1741,37 @@ export function extractTableNames(ast: AST): string[] {
   return names;
 }
 
+/**
+ * The most relations one query block joins: the longest FROM list (tables,
+ * joined tables and derived tables, each counted once) of any SELECT or
+ * DELETE in the statement, its UNION branches, CTE bodies and subqueries
+ * included; for an UPDATE, its target list (`UPDATE a JOIN b …`) plus its
+ * FROM list (`UPDATE a … FROM b, c`). A UNION
+ * branch or a scalar subquery is its own block, so its tables are not added
+ * to the outer query's.
+ * @param ast The parsed statement.
+ * @returns The largest FROM-list length; 0 when no block has a FROM.
+ */
+export function maxJoinedTables(ast: AST): number {
+  let most = 0;
+  const seen = new Set<unknown>();
+  const walk = (node: unknown): void => {
+    if (!node || typeof node !== 'object' || seen.has(node)) return;
+    seen.add(node);
+    if (Array.isArray(node)) {
+      for (const item of node) walk(item);
+      return;
+    }
+    const block = node as { type?: unknown; from?: unknown; table?: unknown };
+    const from = Array.isArray(block.from) ? block.from.length : 0;
+    if (block.type === 'select' || block.type === 'delete') most = Math.max(most, from);
+    if (block.type === 'update') most = Math.max(most, (Array.isArray(block.table) ? block.table.length : 0) + from);
+    for (const value of Object.values(node)) walk(value);
+  };
+  walk(ast);
+  return most;
+}
+
 // ─── Typed relation extraction (schema family, §13) ─────────────────────────
 //
 // The schema family's `parseSqlTables` used regex to read table names out of
