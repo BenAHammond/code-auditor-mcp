@@ -184,3 +184,20 @@ describe('token-bypass — the token named fits the property', () => {
     expect(bypassed([['--brand', '#123456']], 'color', '#123456')).toBe('--brand');
   });
 });
+
+describe('token-bypass says what to write instead', () => {
+  it('names `var(--x)` as the replacement, and the dismiss path for a coincidence', async () => {
+    const { initializeLanguages, initParsers } = await import('../../languages/index.js');
+    const { runStylesSlice } = await import('../runner.js');
+    initializeLanguages();
+    await initParsers();
+    const findings = (await runStylesSlice([
+      { path: '/p/src/tokens.css', content: ':root { --radius-card: 9px; }\n' },
+      { path: '/p/src/page.css', content: '.box { border-radius: 9px; }\n' },
+    ], '/p')).filter((f) => f.ruleId === 'styles/token-bypass');
+    expect(findings).toHaveLength(1);
+    expect(findings[0].message).toContain('"9px" for "border-radius"');
+    expect(findings[0].resolution?.summary).toContain('Replace "9px" with `var(--radius-card)`');
+    expect(findings[0].resolution?.summary).toContain('dismiss this finding with that reason');
+  });
+});

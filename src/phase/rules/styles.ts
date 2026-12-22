@@ -560,6 +560,23 @@ export function buildTokenValueMap(
   return tokenValueMap;
 }
 
+/** The shorthand a longhand property is one side or corner of (`border-top-left-radius` → `border-radius`), or null. */
+function shorthandOf(property: string): string | null {
+  if (/^border-(top|bottom)-(left|right)-radius$/.test(property)) return 'border-radius';
+  const side = /^(padding|margin|inset|scroll-margin|scroll-padding)-(top|right|bottom|left)$/.exec(property);
+  if (side) return side[1];
+  const edge = /^border-(top|right|bottom|left)-(width|style|color)$/.exec(property);
+  if (edge) return `border-${edge[2]}`;
+  return property === 'row-gap' || property === 'column-gap' ? 'gap' : null;
+}
+
+/** How a stylesheet writes a reference to the token: `var(--x)`, `$x`, or the Tailwind theme key. */
+function tokenReference(name: string): string {
+  if (name.startsWith('--')) return `\`var(${name})\``;
+  if (name.startsWith('$')) return `\`${name}\``;
+  return `the theme value \`${name}\` (its utility class, or \`theme(${name})\` in a stylesheet)`;
+}
+
 /** A design token a raw value can bypass. */
 export interface BypassToken { name: string; valueType: string | null }
 
@@ -635,17 +652,35 @@ function detectTokenBypass(
   const categoricalExclusions = new Set(cfg.categoricalPropertyExclusions ?? []);
   const scaleProps = new Set(cfg.scaleProperties ?? []);
 
-  for (const d of declarations) {
-    const tokenInfo = matchBypassToken(d, tokenValueMap, categoricalExclusions, scaleProps);
+  // A shorthand (`border-radius: 9px`) arrives as its longhands, all at the
+  // declaration's position: report it once, under the property as written.
+  const matches = new Map<string, { d: StyleDeclRow; tokenInfo: BypassToken; properties: Set<string> }>();
+  for (const decl of declarations) {
+    const tokenInfo = matchBypassToken(decl, tokenValueMap, categoricalExclusions, scaleProps);
     if (!tokenInfo) continue;
+    const key = [decl.file_path, decl.line, decl.column ?? 0, decl.raw_value, tokenInfo.name, shorthandOf(decl.property) ?? decl.property].join('\0');
+    const seen = matches.get(key);
+    if (seen) seen.properties.add(decl.property);
+    else matches.set(key, { d: decl, tokenInfo, properties: new Set([decl.property]) });
+  }
 
+  for (const { d: longhand, tokenInfo, properties } of matches.values()) {
+    const d = properties.size > 1 ? { ...longhand, property: shorthandOf(longhand.property) ?? longhand.property } : longhand;
     out.push(report(
       d.file_path,
       d.line,
       `Token bypass: "${d.raw_value}" for "${d.property}" matches design ` +
-      `token "${tokenInfo.name}" but was used as a raw value. ` +
-      `Use the token reference instead to keep styles consistent.`,
-      { severity: 'high', rule: 'styles/token-bypass', symbol: declValueKey(d), column: d.column },
+      `token "${tokenInfo.name}" but was used as a raw value.`,
+      {
+        severity: 'high', rule: 'styles/token-bypass', symbol: declValueKey(d), column: d.column,
+        resolution: {
+          action: 'use-token',
+          summary: `Replace "${d.raw_value}" with ${tokenReference(tokenInfo.name)}, so it follows the token when the design changes. ` +
+            `If the value only happens to equal "${tokenInfo.name}" and is a separate decision, dismiss this finding with that reason ` +
+            '(`code-audit dismiss <fingerprint> --reason "…"`).',
+          symbols: [tokenInfo.name], files: [d.file_path], lines: [d.line],
+        },
+      },
     ));
   }
 

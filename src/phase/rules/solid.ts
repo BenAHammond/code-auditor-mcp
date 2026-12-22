@@ -127,7 +127,7 @@ function complexityFix(name: string, file: string, line: number): Resolution {
 /** What to do with an oversized struct: the field groups that could become their own structs, when its names show them. */
 function structSplitFix(name: string, fields: readonly string[], file: string, line: number): Resolution {
   const groups = fieldGroups(fields).slice(0, 3);
-  const listed = groups.map((g) => `${g.pattern} (${g.fields.join(', ')})`);
+  const listed = groups.map((g) => `${g.pattern} (${g.fields.slice(0, 6).join(', ')}${g.fields.length > 6 ? `, and ${g.fields.length - 6} more` : ''})`);
   const summary = groups.length > 0
     ? `Move the fields that belong together into their own structs held by "${name}": ${listed.join('; ')}.`
     : `Group the fields of "${name}" that are set and read together into their own structs, held as fields of "${name}".`;
