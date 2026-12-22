@@ -16,14 +16,16 @@ export function isAbsent(err: unknown): boolean {
 /**
  * Reads a file.
  * @param p - The file's path.
- * @returns Its text, or null when it does not exist.
- * @throws When it exists but cannot be read.
+ * @returns Its text, or null when there is no file there: the path is missing,
+ *   or is a directory (a module specifier probed without its extension, such as
+ *   `src/types` beside `src/types.ts`).
+ * @throws When a file exists but cannot be read (permissions, I/O).
  */
 export function readText(p: string): string | null {
   try {
     return readFileSync(p, 'utf8');
   } catch (err) {
-    if (isAbsent(err)) return null;
+    if (isAbsent(err) || (err as NodeJS.ErrnoException | undefined)?.code === 'EISDIR') return null;
     throw err;
   }
 }

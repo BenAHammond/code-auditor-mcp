@@ -73,6 +73,7 @@ function toFinding(v: ReactViolation): Finding {
     line: v.line,
     column: v.column,
     ...(v.componentName ? { symbol: v.componentName } : {}),
+    ...(v.suggestion ? { suggestion: v.suggestion } : {}),
     ...(v.resolution ? { resolution: v.resolution } : {}),
   };
 }

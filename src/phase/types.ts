@@ -1001,6 +1001,9 @@ export type Finding = {
   line?: number;
   column?: number;
   symbol?: string;
+  /** What to do about it, in a sentence the agent can act on. When absent, the
+   *  resolution's summary stands in. */
+  suggestion?: string;
   resolution?: import('../types.js').Resolution;
   /** Structured text-replacement patch (DRY `duplicate-string-literal`), carried
    *  verbatim so the phase re-emission preserves the pre-migration `fix` surface. */

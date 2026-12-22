@@ -486,6 +486,27 @@ const DROPPED_NEEDS = declareNeeds({
 });
 const DROPPED_META = RULE_REGISTRY['dropped-error'];
 
+/** File-system reads whose expected miss is a missing path. */
+const FILE_READS = /^(?:fs\.|fsp\.|promises\.)?(?:readFile|readFileSync|readdir|readdirSync|stat|statSync|lstat|lstatSync|access|accessSync|readJson|readJsonSync|opendir|opendirSync|realpath|realpathSync)$/;
+
+/**
+ * What to do with a catch that drops the error from `io`: for a file-system
+ * read, keep the empty result for the missing-path codes only and rethrow the
+ * rest; for anything else, hand the error to the caller.
+ * @param io - The call whose error the catch drops.
+ * @param value - The default the catch returns.
+ * @returns The fix, as one instruction.
+ */
+function droppedErrorFix(io: string, value: string): string {
+  if (FILE_READS.test(io)) {
+    return `Return \`${value}\` only when the path is missing, and rethrow anything else: ` +
+      `\`catch (err) { if (err.code === 'ENOENT' || err.code === 'ENOTDIR') return ${value}; throw err; }\`. ` +
+      `A permission error or a corrupt file then fails loudly instead of reading as empty.`;
+  }
+  return `Use the error from \`${io}\`: rethrow it, return it to the caller, or log it with its context before returning \`${value}\`, ` +
+    `and narrow the catch to the failure you expect so other failures are not read as an empty result.`;
+}
+
 /**
  * One finding per catch that drops the error and returns a default around I/O.
  * @param facts - The dropped-error facts of every file.
@@ -500,6 +521,7 @@ export function detectDroppedErrors(facts: readonly DroppedErrorFact[]): Finding
     line: d.line,
     column: d.column,
     symbol: `${d.io}:${d.value}@${d.line}`,
+    suggestion: droppedErrorFix(d.io, d.value),
   }));
 }
 

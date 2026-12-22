@@ -348,6 +348,7 @@ export function detectNilErrReturns(facts: readonly NilErrReturnFact[]): Finding
     line: r.line,
     column: r.column,
     symbol: `${r.fn}:${r.err}`,
+    suggestion: `Return \`${r.err}\` (wrapped with context: \`fmt.Errorf("…: %w", ${r.err})\`) instead of nil, or, if this failure is expected and safe to ignore, say so in a comment and return a value the caller can tell apart from success.`,
   }));
 }
 

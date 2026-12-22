@@ -79,6 +79,7 @@ import {
   createSchemaCodeVisitor,
 } from './pipelineAdapters.js';
 import { runPhaseModel, type PhaseInfra } from './phase/phaseModel.js';
+import { findingSuggestion } from './phase/findingSuggestion.js';
 import { resolveVendorSurfaces } from './languages/typescript/vendorSurfaces.js';
 import { enabledPhaseRules, resolvePhaseThresholds } from './phase/config.js';
 import { editLines, editedFileDiffs, workTreeChangedFiles } from './editLines.js';
@@ -1090,6 +1091,46 @@ function phaseExternalTables(
   return externalTables;
 }
 
+/** Rules re-emitted into an analyzer other than their registry entry's. */
+const RULE_ANALYZER_OVERRIDE: Record<string, string> = {
+  'table-naming-convention': 'schema-code',
+  'too-many-queries': 'schema-code',
+};
+
+/**
+ * A phase finding as the violation the audit result carries: bucketed by its
+ * rule's analyzer, with its fix text, and the path profile that governs its file.
+ * @param f - The phase finding.
+ * @param profile - The path-profile resolution for its file.
+ * @param profile.matchedProfileNames - The profiles that matched, last one governing.
+ * @param profile.excludeFromGate - Whether the file is outside the gate.
+ * @returns The violation, with its analyzer set.
+ */
+export function phaseFindingToViolation(
+  f: Finding,
+  profile: { matchedProfileNames: string[]; excludeFromGate?: boolean },
+): Violation & { analyzer: string } {
+  const analyzer = RULE_ANALYZER_OVERRIDE[f.ruleId] ?? RULE_ANALYZER.get(f.ruleId) ?? 'phase';
+  const profileName = profile.matchedProfileNames[profile.matchedProfileNames.length - 1];
+  const suggestion = findingSuggestion(f);
+  return {
+    file: f.file,
+    rule: f.ruleId,
+    severity: f.severity,
+    message: f.message,
+    line: f.line,
+    column: f.column,
+    symbol: f.symbol,
+    resolution: f.resolution,
+    ...(suggestion ? { suggestion } : {}),
+    analyzer,
+    ...(f.fix ? { fix: f.fix } : {}),
+    ...(f.details !== undefined ? { details: f.details } : {}),
+    ...(profileName ? { profile: profileName } : {}),
+    ...(profile.excludeFromGate ? { gateExcluded: true } : {}),
+  };
+}
+
 /**
  * Run the phase model — the single analysis path (Spec 68 §15) — and re-emit its
  * findings into the correct analyzer buckets. The legacy analyzer path is
@@ -1246,33 +1287,9 @@ async function runPhaseModelStage(inputs: {
 
     // Re-emit phase findings as violations, bucketed by the rule's analyzer.
     const byAnalyzer = new Map<string, Violation[]>();
-    const ruleAnalyzerOverride: Record<string, string> = {
-      'table-naming-convention': 'schema-code',
-      'too-many-queries': 'schema-code',
-    };
     for (const f of phaseFindings) {
-      const analyzer = ruleAnalyzerOverride[f.ruleId] ?? RULE_ANALYZER.get(f.ruleId) ?? 'phase';
-      const resolved = resolveFileProfile(f.file);
-      const profile = resolved.matchedProfileNames.length > 0
-        ? resolved.matchedProfileNames[resolved.matchedProfileNames.length - 1]
-        : undefined;
-      const bucket = byAnalyzer.get(analyzer) ?? [];
-      bucket.push({
-        file: f.file,
-        rule: f.ruleId,
-        severity: f.severity,
-        message: f.message,
-        line: f.line,
-        column: f.column,
-        symbol: f.symbol,
-        resolution: f.resolution,
-        analyzer,
-        ...(f.fix ? { fix: f.fix } : {}),
-        ...(f.details !== undefined ? { details: f.details } : {}),
-        ...(profile ? { profile } : {}),
-        ...(resolved.excludeFromGate ? { gateExcluded: true } : {}),
-      });
-      byAnalyzer.set(analyzer, bucket);
+      const violation = phaseFindingToViolation(f, resolveFileProfile(f.file));
+      byAnalyzer.set(violation.analyzer, [...(byAnalyzer.get(violation.analyzer) ?? []), violation]);
     }
     for (const [analyzer, violations] of byAnalyzer) {
       if (analyzerResults[analyzer]) {
