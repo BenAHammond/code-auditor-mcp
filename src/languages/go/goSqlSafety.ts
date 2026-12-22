@@ -21,7 +21,8 @@ import {
   unparen,
   type GoSyntaxNode,
 } from './goSyntax.js';
-import { checkedAgainstIdentifierPattern, fieldPath, goPatternVerdicts, goValidatorVerdicts, rangeOverCheckedElements, type GuardContext } from './goIdentifierGuards.js';
+import { goBuilderWrites } from './goBuilderText.js';
+import { checkedAgainstIdentifierPattern, fieldPath, goPatternVerdicts, goValidatorVerdicts, lastWholeWrite, rangeOverCheckedElements, type GuardContext } from './goIdentifierGuards.js';
 
 export { isGoStringLiteral, type GoSyntaxNode } from './goSyntax.js';
 
@@ -541,6 +542,10 @@ interface ValueFreeScope {
   /** When judging a helper's result for its call sites: the helper, whose own
    *  parameters are recorded as `#i` instead of judged by every caller. */
   readonly symbolicParams?: GoSyntaxNode;
+  /** Judging a value written as raw bytes (`b.WriteByte(x)`): a byte or rune
+   *  is the character itself, not the digits it formats as, so a scalar type
+   *  proves nothing. */
+  readonly rawBytes?: boolean;
 }
 
 /** Go's numeric and bool basic types: a value of one prints only digits, a
@@ -597,6 +602,10 @@ function callValueFree(n: GoSyntaxNode, scope: ValueFreeScope, recur: (x: GoSynt
   if (callee === 'strings.Join' || callee === 'append' || DEFAULT_FORMAT_CALLS.has(callee)) {
     return args.every((a) => recur(a.type === 'variadic_argument' ? a.namedChildren[0] : a));
   }
+  // `b.String()` of a builder kept in this function holds what was written
+  // to it, byte for byte (`b.WriteByte(alphabet[i])` writes a constant's byte).
+  const written = goBuilderWrites(n);
+  if (written) return written.every((w) => valueFree(w, { ...scope, rawBytes: true }));
   return resultValueFree(n, 0, scope);
 }
 
@@ -609,7 +618,12 @@ function valueFree(node: GoSyntaxNode, scope: ValueFreeScope): boolean {
   if (n.type === 'composite_literal' || n.type === 'literal_value') return literalValueFree(n, recur);
 
   if (n.type === 'identifier') {
-    if (scalarTyped(n)) return true;
+    if (!scope.rawBytes && scalarTyped(n)) return true;
+    // The value of the write this use reads (`k, err := clean(k)` before it):
+    // judged before the self-reference shortcut, since the right side's `k`
+    // is the earlier value. Each step moves strictly earlier in the text.
+    const write = lastWholeWrite(n);
+    if (write && (write.index === null ? recur(write.value) : resultValueFree(write.value, write.index, scope))) return true;
     const fn = enclosingFunction(n);
     const key = `${n.text}@${fn?.startIndex ?? -1}`;
     if (seenBefore(seen, key)) return true; // a self-reference (x = append(x, …)) adds nothing new

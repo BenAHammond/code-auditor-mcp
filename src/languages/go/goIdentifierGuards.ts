@@ -90,6 +90,88 @@ export function rangeOverCheckedElements(use: GoSyntaxNode, ctx: GuardContext): 
     checksEveryElement(st, loop.slice, ctx) && !sliceWritten(body, loop.slice, st.startIndex, loop.statement.startIndex)));
 }
 
+/** The value a variable holds at a use, read from one earlier write. */
+export interface WholeWrite {
+  /** The assigned expression, or the call whose result `index` is assigned. */
+  readonly value: GoSyntaxNode;
+  /** The result position for a multi-value call (`k, err := f(k)`); null when
+   *  `value` is the assigned expression itself. */
+  readonly index: number | null;
+}
+
+/**
+ * The write whose value `use` reads: the closest earlier statement, in the
+ * use's block or an enclosing one, that assigns the whole variable
+ * (`k = f(k)`, `k, err := clean(k)`). Null when the name is written again
+ * before the use, is written inside a loop that contains the use but not the
+ * write (a later iteration reads that value), has its address taken, or the
+ * function uses `goto`, or no such statement exists.
+ *
+ * @param use An identifier read.
+ * @returns The value it holds there, or null.
+ */
+export function lastWholeWrite(use: GoSyntaxNode): WholeWrite | null {
+  if (use.type !== 'identifier') return null;
+  const body = enclosingFunction(use)?.childForFieldName('body');
+  if (!body || /\bgoto\b/.test(body.text) || addressTaken(body, use.text)) return null;
+  for (const block of enclosingBlocks(use, body)) {
+    const before = statementsOf(block).filter((st) => st.startIndex + st.text.length <= use.startIndex);
+    for (let i = before.length - 1; i >= 0; i--) {
+      const st = before[i];
+      const write = wholeWriteOf(st, use.text);
+      const end = st.startIndex + st.text.length;
+      if (!write) {
+        if (assignedIn(st, use.text)) return null; // a partial or conditional write
+        continue;
+      }
+      if (writtenBetween(body, use.text, end, use.startIndex)) return null;
+      if (loopsAround(use, st).some((loop) => assignedIn(loop, use.text))) return null;
+      return write;
+    }
+  }
+  return null;
+}
+
+/** `name = x` / `name, err := f()` as a whole-variable write of `name`. */
+function wholeWriteOf(st: GoSyntaxNode, name: string): WholeWrite | null {
+  if (st.type !== 'assignment_statement' && st.type !== 'short_var_declaration') return null;
+  if (st.type === 'assignment_statement' && st.childForFieldName('operator')?.text !== '=') return null;
+  const left = st.childForFieldName('left')?.namedChildren ?? [];
+  const right = st.childForFieldName('right')?.namedChildren ?? [];
+  const i = left.findIndex((l) => unparen(l).type === 'identifier' && unparen(l).text === name);
+  if (i < 0) return null;
+  if (right.length === left.length) return { value: right[i], index: null };
+  if (right.length === 1 && unparen(right[0]).type === 'call_expression') return { value: unparen(right[0]), index: i };
+  return null;
+}
+
+/** Is `name` written by a statement lying wholly inside [from, to)? */
+function writtenBetween(body: GoSyntaxNode, name: string, from: number, to: number): boolean {
+  const visit = (n: GoSyntaxNode): boolean => {
+    if (n.startIndex >= to || n.startIndex + n.text.length <= from) return false;
+    if (n.startIndex >= from && assignedIn(n, name) && n.startIndex + n.text.length <= to) return true;
+    return n.namedChildren.some(visit);
+  };
+  return visit(body);
+}
+
+/** The `for` statements containing `use` but not `write`. */
+function loopsAround(use: GoSyntaxNode, write: GoSyntaxNode): GoSyntaxNode[] {
+  const out: GoSyntaxNode[] = [];
+  for (let n = use.parent; n; n = n.parent) {
+    if (n.type === 'for_statement' && !(write.startIndex >= n.startIndex && write.startIndex < n.startIndex + n.text.length)) out.push(n);
+  }
+  return out;
+}
+
+/** Is `&name` taken anywhere in a body (a pointer may write it out of sight)? */
+function addressTaken(body: GoSyntaxNode, name: string): boolean {
+  const visit = (n: GoSyntaxNode): boolean =>
+    (n.type === 'unary_expression' && n.childForFieldName('operator')?.text === '&' && unparen(n.childForFieldName('operand') ?? n).text === name)
+    || n.namedChildren.some(visit);
+  return visit(body);
+}
+
 /** The `for _, v := range xs` whose element variable `use` reads, innermost
  *  first, with the path of `xs`; null when the name is bound another way. */
 function elementRangeBinding(use: GoSyntaxNode, body: GoSyntaxNode): { statement: GoSyntaxNode; slice: string } | null {
