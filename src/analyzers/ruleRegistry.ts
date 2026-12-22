@@ -616,7 +616,7 @@ export const RULE_REGISTRY: Record<string, Readonly<RuleRegistryEntry>> = {
           code: 'db.query("SELECT * FROM projects WHERE id = ?", [id])',
           resolution: {
             action: 'add-tenant-predicate',
-            summary: 'Add the tenant column (organization_id / org_id) to the WHERE predicate so the query is scoped to the current organization, not just by primary key.',
+            summary: 'Add the tenant column (organization_id / org_id / tenant_id) to the WHERE predicate on projects so this query is scoped to the current organization, not just by primary key. If the query is meant to span every tenant (a cleanup sweep, a global limit), dismiss this finding with that reason.',
             symbols: ['db', 'query'],
           },
         },

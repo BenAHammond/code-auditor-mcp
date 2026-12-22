@@ -395,6 +395,10 @@ export type ResolvedQuery = {
   /** Lowercased column refs appearing as predicate operands in the WHERE tree;
    *  `null` when no SQL was parsed (the tenant-predicate signal `cannot-fire`). */
   sqlWhereColumns: string[] | null;
+  /** The plain columns a SELECT returns, lowercased (null when the call has
+   *  no parsed SQL). A read that returns the tenant column is enumerating
+   *  rows across tenants on purpose. */
+  sqlSelectedColumns?: string[] | null;
   hasParameterizedQuery: boolean;
   hasSqlInjectionRisk: boolean;
   /** True when the injection risk is manually quote-escaped (downgrades severity). */

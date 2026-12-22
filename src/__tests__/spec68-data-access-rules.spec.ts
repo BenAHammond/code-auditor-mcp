@@ -128,7 +128,7 @@ describe('Spec 68 data-access rules (analyze over ResolvedQuery)', () => {
       const goFile = { file: '/fixture/app.go' };
 
       const update = analyze('unfiltered-query', [
-        q({ queryText: 'UPDATE users SET active = 0', tables: ['users'], hasFilter: false, isMassWrite: true, isWrite: true, method: 'db.run', ...goFile }),
+        q({ queryText: 'UPDATE users SET active = 1', tables: ['users'], hasFilter: false, isMassWrite: true, isWrite: true, method: 'db.run', ...goFile }),
       ]);
       expect(update).toHaveLength(1);
       expect(update[0].message).toContain('Unfiltered write');
@@ -182,7 +182,7 @@ describe('Spec 68 data-access rules (analyze over ResolvedQuery)', () => {
 
     it('skips test/spec files (Spec 55 R3)', () => {
       const out = analyze('unfiltered-query', [
-        q({ queryText: 'UPDATE users SET active = 0', tables: ['users'], hasFilter: false, file: '/fixture/app.test.ts' }),
+        q({ queryText: 'UPDATE users SET seen = 0', tables: ['users'], hasFilter: false, file: '/fixture/app.test.ts' }),
       ]);
       expect(out).toEqual([]);
     });
@@ -252,5 +252,32 @@ describe('Spec 68 data-access rules (analyze over ResolvedQuery)', () => {
       ], tenant);
       expect(out).toEqual([]);
     });
+  });
+});
+
+describe('missing-org-filter — tenant enumeration and the table\'s own tenant column', () => {
+  const col = (name: string) => ({ name, primaryKey: false, unique: false, notNull: true, foreignKey: null });
+  const SNAPSHOTS: ResolutionFact = {
+    tables: [{ name: 'snapshots', source: '/fixture/schema.sql', columns: [col('tenant_id'), col('har'), col('updated_at')] }],
+    aliases: {},
+    classes: [],
+    interfaces: [],
+  };
+
+  it('does not report a read that returns the tenant column for every row', () => {
+    const out = analyze('missing-org-filter', [
+      q({ queryText: 'SELECT tenant_id, har FROM snapshots WHERE updated_at < $1', tables: ['snapshots'], hasFilter: true, sqlWhereColumns: ['updated_at'], sqlSelectedColumns: ['tenant_id', 'har'], file: '/fixture/store.go' }),
+    ], {}, SNAPSHOTS);
+    expect(out).toEqual([]);
+  });
+
+  it('reports a sweep, naming the table\'s tenant column and the dismiss path for a deliberate one', () => {
+    const out = analyze('missing-org-filter', [
+      q({ queryText: 'DELETE FROM snapshots WHERE updated_at < $1', tables: ['snapshots'], hasFilter: true, isWrite: true, sqlWhereColumns: ['updated_at'], sqlSelectedColumns: [], file: '/fixture/store.go' }),
+    ], {}, SNAPSHOTS);
+    expect(out).toHaveLength(1);
+    const fix = out[0].resolution?.summary ?? '';
+    expect(fix).toContain('Add `tenant_id` to the WHERE predicate on snapshots');
+    expect(fix).toContain('If the query is meant to span every tenant (a cleanup sweep, a global limit), dismiss this finding with that reason');
   });
 });

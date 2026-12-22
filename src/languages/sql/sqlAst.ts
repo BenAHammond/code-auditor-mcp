@@ -2164,6 +2164,32 @@ export function sqlIdentifierName(node: unknown): string | null {
  * @returns The lowercased column names that appear as WHERE-tree predicate operands.
  */
 export function whereColumnRefs(ast: AST): Set<string> {
+  return whereColumnRefsOf(ast);
+}
+
+/**
+ * The plain columns a SELECT returns (`SELECT tenant_id, har FROM t` →
+ * `tenant_id`, `har`), lowercased, from its own select list; expressions,
+ * aggregates and `*` are not columns. Empty for any other statement.
+ * @param ast The parsed statement.
+ * @returns The selected column names.
+ */
+export function selectedColumns(ast: AST): Set<string> {
+  const out = new Set<string>();
+  if (ast.type !== 'select') return out;
+  const columns = (ast as { columns?: unknown }).columns;
+  if (!Array.isArray(columns)) return out;
+  for (const c of columns) {
+    const expr = (c as { expr?: { type?: unknown; column?: unknown } } | null)?.expr;
+    if (expr?.type !== 'column_ref') continue;
+    const column = typeof expr.column === 'string' ? expr.column : (expr.column as { expr?: { value?: unknown } } | undefined)?.expr?.value;
+    if (typeof column === 'string' && column !== '*') out.add(column.toLowerCase());
+  }
+  return out;
+}
+
+/** {@link whereColumnRefs}, recursive over nested read branches. */
+function whereColumnRefsOf(ast: AST): Set<string> {
   const refs = new Set<string>();
   const where = (ast as { where?: unknown }).where;
   collectWhereColumnRefs(where, refs);
@@ -2172,7 +2198,7 @@ export function whereColumnRefs(ast: AST): Set<string> {
   // only when EVERY nested branch filters on it: one unscoped branch leaks every
   // tenant's rows. A branch that reads no rows (`(SELECT $1::text AS org) o`)
   // leaks nothing, so it doesn't vote.
-  const [first, ...rest] = nestedReadBranches(ast).filter((b) => !readsNothing(b)).map(whereColumnRefs);
+  const [first, ...rest] = nestedReadBranches(ast).filter((b) => !readsNothing(b)).map(whereColumnRefsOf);
   for (const ref of first ?? []) if (rest.every((r) => r.has(ref))) refs.add(ref);
   return refs;
 }

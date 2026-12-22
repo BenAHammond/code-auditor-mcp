@@ -481,6 +481,21 @@ function uniqueColumnsForTables(tables: string[], resolution: ResolutionFact): R
 
 // ── missing-org-filter ──────────────────────────────────────────────────────
 
+/**
+ * The tenant column the query should filter on, as code: the first declared
+ * column of the tables that is a tenant column (`\`tenant_id\``), or the
+ * configured names when no table declares one.
+ */
+function tenantColumnOf(tables: readonly string[], resolution: ResolutionFact, tenantColumns: readonly string[]): string {
+  const known = new Set(tenantColumns.map((c) => c.toLowerCase()));
+  for (const name of tables) {
+    const entry = resolution.tables.find((t) => t.name === name);
+    const column = entry?.columns.find((c) => known.has(c.name.toLowerCase()));
+    if (column) return `\`${column.name}\``;
+  }
+  return `the tenant column (${tenantColumns.slice(0, 3).join(' / ')})`;
+}
+
 const missingOrgFilter: RuleDefinition<MissingOrgFilterNeeds> = {
   id: 'missing-org-filter',
   analyzer: 'data-access-org-filter',
@@ -568,6 +583,11 @@ const missingOrgFilter: RuleDefinition<MissingOrgFilterNeeds> = {
       } else if (hasSqlTenantPredicate(call, tenantColumnSet)
         || hasOrganizationFilter(call.queryText, predicateConfig)) {
         continue;
+      } else if (!call.isWrite && (call.sqlSelectedColumns ?? []).some((c) => tenantColumnSet.has(c))) {
+        // `SELECT tenant_id, … FROM t WHERE updated_at < …`: the read hands each
+        // row's tenant to its caller — it walks every tenant knowingly (a sweep,
+        // a per-tenant job queue), not a request read missing its scope.
+        continue;
       } else if (allPathsOrg) {
         // The tenant predicate is present on every path (array initializer or an
         // unconditional push) — the isolation is unconditional, so no finding.
@@ -584,6 +604,7 @@ const missingOrgFilter: RuleDefinition<MissingOrgFilterNeeds> = {
         : null;
 
       const symbol = `${call.enclosingFunction ?? 'top-level'}:${call.method}`;
+      const column = tenantColumnOf(tables, resolution, tierSet.tenantColumns);
       out.push({
         ruleId: 'missing-org-filter',
         severity: 'critical',
@@ -599,10 +620,11 @@ const missingOrgFilter: RuleDefinition<MissingOrgFilterNeeds> = {
         resolution: {
           action: targetFails ? 'add-tenant-column' : 'add-tenant-predicate',
           summary: targetFails
-            ? `Add the tenant column (organization_id / org_id) to the INSERT column list on ${tables.join(', ')} so the row is scoped to the current organization.`
+            ? `Add ${column} to the INSERT column list on ${tables.join(', ')} so the row is scoped to the current organization.`
             : conditionalBranch
-              ? `Add the tenant column (organization_id / org_id) to the WHERE predicate unconditionally on ${tables.join(', ')} — it is currently applied only when ${conditionalBranch} is present, so the query runs unscoped otherwise.`
-              : `Add the tenant column (organization_id / org_id) to the WHERE predicate on ${tables.join(', ')} so this query is scoped to the current organization, not just by primary key.`,
+              ? `Add ${column} to the WHERE predicate unconditionally on ${tables.join(', ')} — it is currently applied only when ${conditionalBranch} is present, so the query runs unscoped otherwise.`
+              : `Add ${column} to the WHERE predicate on ${tables.join(', ')} so this query is scoped to the current organization, not just by primary key. ` +
+                'If the query is meant to span every tenant (a cleanup sweep, a global limit), dismiss this finding with that reason (`code-audit dismiss <fingerprint> --reason "…"`).',
           symbols: tables,
         },
       });
