@@ -10,7 +10,7 @@
 
 import type { OrmAdapter, OrmTableReference, OrmSchemaDefinition } from './types.js';
 import type { AST, ASTNode, LanguageAdapter } from '../types.js';
-import { chainRootHanded } from '../handedReceiver.js';
+import { chainRootInTransaction } from '../handedReceiver.js';
 
 // ---------------------------------------------------------------------------
 // Table-creation call names
@@ -137,7 +137,7 @@ export class DrizzleAdapter implements OrmAdapter {
         ? { line: start.line, column: start.column + index }
         : { line: start.line + before.length - 1, column: before[before.length - 1].length + 1 };
     };
-    const handed = chainRootHanded(node, adapter, sourceCode);
+    const handed = chainRootInTransaction(node, adapter, sourceCode);
     const local = (ref: { table: string; context: string; index: number }, type: OrmTableReference['type']): OrmTableReference => ({
       table: renames.get(ref.table) ?? ref.table,
       context: ref.context,

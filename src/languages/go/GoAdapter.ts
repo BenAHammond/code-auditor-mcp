@@ -1009,9 +1009,9 @@ export class TreeSitterGoAdapter extends GoOptionalCapabilities implements Langu
    *
    * @param identifier - An identifier node.
    * @param _sourceCode - Unused: the syntax tree carries the text.
-   * @returns True when the name is one of the enclosing function's parameters.
+   * @returns The parameter's declared type text, or null when the name is not a parameter.
    */
-  handedHandle(identifier: ASTNode, _sourceCode: string): boolean {
+  handedHandle(identifier: ASTNode, _sourceCode: string): { typeText: string | null } | null {
     return goHandedHandle(getRawNode(identifier));
   }
 

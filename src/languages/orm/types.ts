@@ -16,7 +16,7 @@ import type { AST, ASTNode, LanguageAdapter } from '../types.js';
 
 export interface OrmTableReference {
   table: string;
-  /** The chain's receiver root is a handle the enclosing function was handed. */
+  /** The chain's receiver root is a transaction handle the enclosing function was handed. */
   handedHandle?: boolean;
   type: 'select' | 'insert' | 'update' | 'delete' | 'create' | 'reference';
   location: { line: number; column: number };

@@ -34,19 +34,27 @@ function patternNames(pattern: TreeSitterNode | null): string[] {
   }
 }
 
+/** One name a parameter list binds, with the parameter's declared type when the name is the whole parameter. */
+interface ParamBinding { name: string; typeText: string | null }
+
 /** Every name a function's parameter list binds, destructured names included. */
-function parameterNames(fn: TreeSitterNode): string[] {
+function parameterBindings(fn: TreeSitterNode): ParamBinding[] {
   const params = fn.childForFieldName('parameters');
   if (!params) {
     // `x => …` — a single bare parameter.
     const single = fn.childForFieldName('parameter');
-    return single ? patternNames(single) : [];
+    return single ? patternNames(single).map((name) => ({ name, typeText: null })) : [];
   }
-  return params.namedChildren.flatMap((p) =>
-    p.type === 'required_parameter' || p.type === 'optional_parameter'
-      ? patternNames(p.childForFieldName('pattern'))
-      : patternNames(p),
-  );
+  return params.namedChildren.flatMap((p) => {
+    if (p.type !== 'required_parameter' && p.type !== 'optional_parameter') {
+      return patternNames(p).map((name) => ({ name, typeText: null }));
+    }
+    const pattern = p.childForFieldName('pattern');
+    // `: T` — the annotation's text without its colon.
+    const annotation = p.childForFieldName('type')?.text.replace(/^:\s*/, '') ?? null;
+    const whole = pattern?.type === 'identifier';
+    return patternNames(pattern).map((name) => ({ name, typeText: whole ? annotation : null }));
+  });
 }
 
 /** The `const/let/var` declarators directly in a function body's statements. */
@@ -59,16 +67,18 @@ function bodyDeclarators(fn: TreeSitterNode): TreeSitterNode[] {
 }
 
 /**
- * How `fn` binds `name`: from its parameters (directly, or destructured from a
- * parameter in its body), as some other local, or not at all.
+ * How `fn` binds `name`: from its parameters (directly, with the parameter's
+ * declared type, or destructured from a parameter in its body), as some other
+ * local, or not at all.
  */
-function bindingIn(fn: TreeSitterNode, name: string): 'handed' | 'local' | 'none' {
-  const params = parameterNames(fn);
-  if (params.includes(name)) return 'handed';
+function bindingIn(fn: TreeSitterNode, name: string): { typeText: string | null } | 'local' | 'none' {
+  const params = parameterBindings(fn);
+  const direct = params.find((p) => p.name === name);
+  if (direct) return { typeText: direct.typeText };
   for (const d of bodyDeclarators(fn)) {
     if (!patternNames(d.childForFieldName('name')).includes(name)) continue;
     const value = d.childForFieldName('value');
-    return value?.type === 'identifier' && params.includes(value.text) ? 'handed' : 'local';
+    return value?.type === 'identifier' && params.some((p) => p.name === value.text) ? { typeText: null } : 'local';
   }
   return 'none';
 }
@@ -77,14 +87,16 @@ function bindingIn(fn: TreeSitterNode, name: string): 'handed' | 'local' | 'none
  * Is `identifier` a handle its enclosing function was handed by its caller?
  *
  * @param identifier - The identifier at its use (a call chain's receiver root).
- * @returns True when the nearest function binding the name binds it from its parameters.
+ * @returns The handed binding's declared type text (null when it has none),
+ *   or null when the nearest function binding the name does not bind it from its parameters.
  */
-export function tsHandedHandle(identifier: TreeSitterNode): boolean {
-  if (identifier.type !== 'identifier') return false;
+export function tsHandedHandle(identifier: TreeSitterNode): { typeText: string | null } | null {
+  if (identifier.type !== 'identifier') return null;
   for (let cur = identifier.parent; cur; cur = cur.parent) {
     if (!isFunctionType(cur.type)) continue;
     const binding = bindingIn(cur, identifier.text);
-    if (binding !== 'none') return binding === 'handed';
+    if (binding === 'local') return null;
+    if (binding !== 'none') return binding;
   }
-  return false;
+  return null;
 }

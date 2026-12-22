@@ -474,11 +474,13 @@ function expandWrittenTablesFact(
   graph: CallGraphFact,
   usages: SchemaUsageFact[],
   fnIdLookup: Map<string, number> | null,
-): Set<string> {
+): { tables: Set<string>; calleesHanded: boolean } {
   const allTables = new Set(initialTables);
-  if (!fnIdLookup) return allTables;
+  // Every callee write runs on a transaction handle its function was handed.
+  let calleesHanded = true;
+  if (!fnIdLookup) return { tables: allTables, calleesHanded };
   const funcId = fnIdLookup.get(key);
-  if (funcId === undefined) return allTables;
+  if (funcId === undefined) return { tables: allTables, calleesHanded };
 
   for (const edge of graph.callEdges) {
     if (edge.fromId !== funcId) continue;
@@ -487,11 +489,12 @@ function expandWrittenTablesFact(
       for (const u of usages) {
         if (TXN_WRITE_TYPES.has(u.usageType) && u.functionName === cf.name && u.filePath === cf.filePath) {
           allTables.add(u.tableName);
+          calleesHanded &&= !!u.handedHandle;
         }
       }
     }
   }
-  return allTables;
+  return { tables: allTables, calleesHanded };
 }
 
 /**
@@ -527,12 +530,12 @@ function flagTransactionBoundaryWrites(
 ): Finding[] {
   const findings: Finding[] = [];
   for (const [key, funcData] of funcWrites) {
-    const allTables = expandWrittenTablesFact(key, funcData.tables, graph, usages, fnIdLookup);
+    const { tables: allTables, calleesHanded } = expandWrittenTablesFact(key, funcData.tables, graph, usages, fnIdLookup);
     if (allTables.size < txnTableMax) continue;
     if (enclosingFunctionBatchesFact(batches, funcData.filePath, funcData.line)) continue;
-    // Every write runs on a handle the caller passed in, and no callee adds a
-    // table of its own: the caller owns the atomic unit, not this function.
-    if (funcData.handed && allTables.size === funcData.tables.size) continue;
+    // Every write, its callees' included, runs on a transaction the caller
+    // passed in: the caller owns the atomic unit, not this function.
+    if (funcData.handed && calleesHanded) continue;
 
     const tableList = [...allTables].sort().join(', ');
     findings.push({

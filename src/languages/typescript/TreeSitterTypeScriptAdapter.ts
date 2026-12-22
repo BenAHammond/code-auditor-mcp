@@ -860,9 +860,9 @@ class TsPublicApi extends TsExtraction {
    *
    * @param identifier - An identifier node.
    * @param _sourceCode - Unused: the syntax tree carries the text.
-   * @returns True when the name is bound from the enclosing function's parameters.
+   * @returns The binding's declared type text, or null when the name is not handed.
    */
-  handedHandle(identifier: ASTNode, _sourceCode: string): boolean {
+  handedHandle(identifier: ASTNode, _sourceCode: string): { typeText: string | null } | null {
     return tsHandedHandle(getRawNode(identifier));
   }
 

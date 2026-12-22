@@ -5,9 +5,9 @@
 import type { Dialect } from './sql.js';
 export interface TableReference {
   table: string;
-  /** The write runs on a handle the enclosing function was handed (a
-   *  parameter, or a field destructured from one): the caller owns its
-   *  transaction boundary (see LanguageAdapter.handedHandle). */
+  /** The write runs on a transaction handle the enclosing function was
+   *  handed (a parameter, or a name destructured from one): the caller owns
+   *  its transaction boundary (see chainRootInTransaction). */
   handedHandle?: boolean;
   /** An ORM reference that counts only when `table` names a declared ORM table object. */
   objectOnly?: boolean;
@@ -163,7 +163,7 @@ export type DbCallCandidate =
       /** The adapter's `callResultDiscarded`: nothing reads what the call
        *  returns. Omitted when it does, or when the language cannot tell. */
       readonly resultDiscarded?: boolean;
-      /** The call's receiver root is a handle its enclosing function was handed. */
+      /** The call's receiver root is a transaction handle its enclosing function was handed. */
       readonly handedHandle?: boolean;
       /** `sqlParameterOwner` — set on an unresolved call whose SQL argument is its
        *  enclosing function's own parameter: that function and the position, so
@@ -238,9 +238,9 @@ export type SchemaUsageFact = {
   rawQuery?: string;
   parameters?: string[];
   origin?: 'query-builder' | 'collection-adapter';
-  /** The write runs on a handle the enclosing function was handed (a
-   *  parameter, or a field destructured from one): the caller owns its
-   *  transaction boundary (see LanguageAdapter.handedHandle). */
+  /** The write runs on a transaction handle the enclosing function was
+   *  handed (a parameter, or a name destructured from one): the caller owns
+   *  its transaction boundary (see chainRootInTransaction). */
   handedHandle?: boolean;
 };
 

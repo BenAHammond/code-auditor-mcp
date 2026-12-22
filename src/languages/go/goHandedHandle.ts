@@ -7,12 +7,15 @@
  */
 import type { GoSyntaxNode } from './goSqlSafety.js';
 
-/** The names a `parameter_list` declares. */
-function parameterNames(list: GoSyntaxNode | null): string[] {
+/** The names a `parameter_list` declares, each with its declared type's text. */
+function parameterBindings(list: GoSyntaxNode | null): { name: string; typeText: string | null }[] {
   if (!list) return [];
   return list.namedChildren
     .filter((p) => p.type === 'parameter_declaration' || p.type === 'variadic_parameter_declaration')
-    .flatMap((p) => p.namedChildren.filter((c) => c.type === 'identifier').map((c) => c.text));
+    .flatMap((p) => {
+      const typeText = p.childForFieldName('type')?.text ?? null;
+      return p.namedChildren.filter((c) => c.type === 'identifier').map((c) => ({ name: c.text, typeText }));
+    });
 }
 
 /** Does `fn`'s body declare `name` itself (`name := …`, `var name …`)? */
@@ -36,16 +39,18 @@ function declaresLocally(fn: GoSyntaxNode, name: string): boolean {
  * Is `identifier` a handle its enclosing function was handed by its caller?
  *
  * @param identifier - The identifier at its use (a call chain's receiver root).
- * @returns True when the nearest function binding the name binds it as a parameter.
+ * @returns The parameter's declared type text, or null when the nearest
+ *   function binding the name does not bind it as a parameter.
  */
-export function goHandedHandle(identifier: GoSyntaxNode): boolean {
-  if (identifier.type !== 'identifier') return false;
+export function goHandedHandle(identifier: GoSyntaxNode): { typeText: string | null } | null {
+  if (identifier.type !== 'identifier') return null;
   const name = identifier.text;
   for (let cur = identifier.parent; cur; cur = cur.parent) {
     if (cur.type !== 'function_declaration' && cur.type !== 'method_declaration' && cur.type !== 'func_literal') continue;
-    if (parameterNames(cur.childForFieldName('parameters')).includes(name)) return true;
-    if (cur.type === 'method_declaration' && parameterNames(cur.childForFieldName('receiver')).includes(name)) return false;
-    if (declaresLocally(cur, name)) return false;
+    const param = parameterBindings(cur.childForFieldName('parameters')).find((p) => p.name === name);
+    if (param) return { typeText: param.typeText };
+    if (cur.type === 'method_declaration' && parameterBindings(cur.childForFieldName('receiver')).some((p) => p.name === name)) return null;
+    if (declaresLocally(cur, name)) return null;
   }
-  return false;
+  return null;
 }

@@ -432,14 +432,15 @@ export interface OptionalCapabilities {
    * Is this identifier, where it is used, a handle the enclosing function was
    * handed by its caller: one of its parameters, or a name destructured from
    * one (\`const { tx } = args\`)? A method's receiver is not handed: it is the
-   * object itself. Writes on a handed handle run in whatever transaction the
-   * caller opened, so the caller owns their atomicity.
+   * object itself. Whether a handed handle is a transaction is judged from the
+   * returned type text and the name (see chainRootInTransaction).
    *
    * @param identifier - An identifier node (a call chain's receiver root).
    * @param sourceCode - The source text.
-   * @returns True when the name is bound from the enclosing function's parameters.
+   * @returns The binding's declared type text (null when it has none, or the
+   *   name is destructured), or null when the name is not handed.
    */
-  handedHandle?(identifier: ASTNode, sourceCode: string): boolean;
+  handedHandle?(identifier: ASTNode, sourceCode: string): { typeText: string | null } | null;
 
   /**
    * The database round trips a file issues: one per call that sends a SQL

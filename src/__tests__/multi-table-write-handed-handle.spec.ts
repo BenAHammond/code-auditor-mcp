@@ -3,8 +3,11 @@
  * handed (a parameter, or a field destructured from one) leaves the atomic
  * unit to its caller, who opened the transaction or chose not to. Reporting
  * the callee, and telling it to make its writes atomic, points at the wrong
- * place. Writes inside the function's own `db.transaction(...)` are one unit
- * too. Writes on a module-level `db` are still reported. Real source through
+ * place. The handle must be a transaction (its type or name says so): a handed
+ * database is not one. A helper writing on the same transaction keeps the unit;
+ * a helper writing on plain `db` breaks it. Writes inside the function's own
+ * `db.transaction(...)` are one unit too. Writes on a module-level `db` are
+ * still reported. Real source through
  * the phase model; the `it` names are the card's criteria.
  */
 import { describe, it, expect, beforeAll } from 'vitest';
@@ -70,6 +73,25 @@ describe('multi-table-write: writes on a handed or opened transaction are one un
     expect(await reported(`export async function f(id: string) {\n${inserts('db')}\n}`)).toEqual(['f']);
   });
 
+  it('a handed database that is not a transaction is still reported', async () => {
+    expect(await reported(`export async function f(db: Database, id: string) {\n${inserts('db')}\n}`)).toEqual(['f']);
+  });
+
+  it('a helper writing on the same transaction keeps the unit', async () => {
+    const body = `async function audit(tx: Transaction, id: string) {\n  await tx.insert(c).values({ id });\n  await tx.insert(d).values({ id });\n}\nexport async function f(tx: Transaction, id: string) {\n  await tx.insert(a).values({ id });\n  await tx.insert(b).values({ id });\n  await audit(tx, id);\n}`;
+    expect(await reported(body)).toEqual([]);
+  });
+
+  it('a helper writing on plain db breaks the unit', async () => {
+    const body = `async function audit(id: string) {\n  await db.insert(c).values({ id });\n  await db.insert(d).values({ id });\n}\nexport async function f(tx: Transaction, id: string) {\n  await tx.insert(a).values({ id });\n  await tx.insert(b).values({ id });\n  await audit(id);\n}`;
+    expect(await reported(body)).toEqual(['f']);
+  });
+
+  it('a database reached through a handed request context is still reported', async () => {
+    const body = `export async function f(c: { env: { DB: Database } }, id: string) {\n${inserts('c.env.DB')}\n}`;
+    expect(await reported(body)).toEqual(['f']);
+  });
+
   it('a function mixing handed-handle writes and plain db writes is still reported', async () => {
     const body = `export async function f(tx: Transaction, id: string) {\n  await tx.insert(a).values({ id });\n  await tx.insert(b).values({ id });\n  await db.insert(c).values({ id });\n  await db.insert(d).values({ id });\n}`;
     expect(await reported(body)).toEqual(['f']);
@@ -106,6 +128,10 @@ function goInserts(handle: string): string {
 describe('multi-table-write: Go writes on a handed *sql.Tx', () => {
   it('writes through a passed *sql.Tx are not reported', async () => {
     expect(await reportedGo(`func save(ctx context.Context, tx *sql.Tx, id string) {\n${goInserts('tx')}\n}`)).toEqual([]);
+  });
+
+  it('writes through a passed *sql.DB are still reported', async () => {
+    expect(await reportedGo(`func save(ctx context.Context, db *sql.DB, id string) {\n${goInserts('db')}\n}`)).toEqual(['save']);
   });
 
   it('writes on the store\'s own db field are still reported', async () => {
