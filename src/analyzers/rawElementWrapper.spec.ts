@@ -165,6 +165,24 @@ describe('raw-element leaves the project\'s own primitives and role-changed elem
     expect(named(findings)).toContain('BigButton');
   });
 
+  it('a reused kit component beside the wrapper (Dialog\'s close button) is not reported', () => {
+    const dialog = component('Dialog', ['div', 'button']);
+    const findings = run([...library, dialog, ...renderersOf('Dialog', 3)]);
+    expect(named(findings)).not.toContain('Dialog');
+    expect(findings).toHaveLength(5);
+  });
+
+  it('a screen in the wrapper\'s folder, rendered once, is still reported', () => {
+    const findings = run([...library, component('SettingsScreen', ['div', 'button']), ...renderersOf('SettingsScreen', 1)]);
+    expect(named(findings)).toContain('SettingsScreen');
+  });
+
+  it('a raw button outside the kit\'s folder still names Button', () => {
+    const findings = run([...library, inDir('features', component('Report', ['div', 'button']))]);
+    const report = findings.find((f) => f.componentName === 'Report');
+    expect(report?.message).toContain('`Button`');
+  });
+
   it('a <button role="switch"> is another control, not a raw Button', () => {
     const toggle = component('Toggle', ['button'], {
       details: [{ tagName: 'button', line: 3, attributes: [{ name: 'role', valueKind: 'string', value: 'switch' }] } as JsxElementDetail],

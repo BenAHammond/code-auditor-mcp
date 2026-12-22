@@ -688,41 +688,43 @@ function changesRole(detail: { attributes: { name: string; valueKind: string; va
 }
 
 /**
- * The wrapper's peers, as `file::component::element`: exported components in
- * the wrapper's own directory, named for the element and rendered in at least
- * `minRenders` files (`BigButton` beside `Button`). Each is one of the
- * project's primitives for the element, so it renders the raw element itself.
+ * The wrapper's kit, as `file::component::element`: the reusable components
+ * (rendered in at least `minRenders` files, and always in at least one) declared in the wrapper's own
+ * directory, for each element they render that has a wrapper there
+ * (`Dialog`'s close button, `Menu`'s trigger, `BigButton` beside `Button`).
+ * Those are the project's primitives, where raw elements belong, as ESLint
+ * setups that ban raw elements exempt the design-system folder. A screen in
+ * the same folder is rendered once, so it is not part of the kit.
  */
-function peerWrappers(
+function kitComponents(
   scanResults: ComponentScanResult[],
   wrapperMap: Map<string, RawElementWrapper>,
   minRenders: number,
 ): Set<string> {
   const renders = renderCounts(scanResults);
-  const peers = new Set<string>();
+  const kit = new Set<string>();
   for (const result of scanResults) {
     for (const c of result.components) {
-      if (!c.isExported || (renders.get(c.name) ?? 0) < minRenders) continue;
+      if ((renders.get(c.name) ?? 0) < Math.max(1, minRenders)) continue;
       for (const element of new Set(c.jsxElements ?? [])) {
         const wrapper = wrapperMap.get(element);
-        if (!wrapper || !c.name.toLowerCase().endsWith(element)) continue;
-        if (dirname(c.filePath) === dirname(wrapper.wrapperFile)) peers.add(`${c.filePath}::${c.name}::${element}`);
+        if (wrapper && dirname(c.filePath) === dirname(wrapper.wrapperFile)) kit.add(`${c.filePath}::${c.name}::${element}`);
       }
     }
   }
-  return peers;
+  return kit;
 }
 
 /**
  * Count raw intrinsic-element usages across components and collect their
- * locations, skipping the wrapper component's own definition, its peers, and
- * elements whose `role` makes them another control.
+ * locations, skipping the wrapper component's own definition, the components
+ * of its kit, and elements whose `role` makes them another control.
  */
 function collectRawElementUsages(
   scanResults: ComponentScanResult[],
   watchSet: Set<string>,
   wrapperMap: Map<string, RawElementWrapper>,
-  peers: ReadonlySet<string> = new Set(),
+  kit: ReadonlySet<string> = new Set(),
 ): { rawUsageCounts: Map<string, number>; rawUsageLocations: RawUsageLocation[] } {
   const rawUsageCounts = new Map<string, number>();
   const rawUsageLocations: RawUsageLocation[] = [];
@@ -735,12 +737,12 @@ function collectRawElementUsages(
         const wrapper = wrapperMap.get(jsxEl);
         if (!watchSet.has(jsxEl) || !wrapper) continue;
 
-        // Don't flag the wrapper component itself, or a peer primitive beside it.
+        // Don't flag the wrapper component itself, or another component of its kit.
         if (component.name === wrapper.wrapperName &&
             component.filePath === wrapper.wrapperFile) {
           continue;
         }
-        if (peers.has(`${component.filePath}::${component.name}::${jsxEl}`)) continue;
+        if (kit.has(`${component.filePath}::${component.name}::${jsxEl}`)) continue;
 
         // Anchor to the raw element's own line (first occurrence in the
         // component), not the component declaration. A wrapper that pins a
@@ -798,7 +800,7 @@ export function checkRawElements(
     // ── Phase 2: Count raw usages and collect locations ────────────────────
     const { rawUsageCounts, rawUsageLocations } =
       collectRawElementUsages(scanResults, watchSet, wrapperMap,
-        config.componentMap ? new Set() : peerWrappers(scanResults, wrapperMap, config.wrapperMinRenders ?? 2));
+        config.componentMap ? new Set() : kitComponents(scanResults, wrapperMap, config.wrapperMinRenders ?? 2));
 
     // ── Phase 3: Emit violations ──────────────────────────────────────────
     const minUsages = config.wrapperMinUsages ?? 5;
