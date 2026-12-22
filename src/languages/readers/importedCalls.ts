@@ -66,20 +66,28 @@ function goBindings(root: ASTNode, source: string): Map<string, string> {
  * @returns The calls, in source order.
  */
 export function findImportedCalls(root: ASTNode, source: string, language: string): ImportedCall[] {
+  return (IMPORTED_CALL_READERS[language] ?? tsImportedCalls)(root, source);
+}
+
+/** Go: a `pkg.Func(…)` call whose operand names an imported package. */
+function goImportedCalls(root: ASTNode, source: string): ImportedCall[] {
   const out: ImportedCall[] = [];
-  if (language === 'go') {
-    const pkgs = goBindings(root, source);
-    for (const n of nodes(root)) {
-      if (n.type !== 'call_expression') continue;
-      const callee = n.children?.[0];
-      if (callee?.type !== 'selector_expression') continue;
-      const [operand, , field] = callee.children ?? [];
-      const importPath = operand?.type === 'identifier' ? pkgs.get(textOf(source, operand)) : undefined;
-      if (!importPath || !field) continue;
-      out.push({ imported: textOf(source, field), specifier: importPath, construct: textOf(source, callee), line: n.location.start.line, column: n.location.start.column + 1 });
-    }
-    return out;
+  const pkgs = goBindings(root, source);
+  for (const n of nodes(root)) {
+    if (n.type !== 'call_expression') continue;
+    const callee = n.children?.[0];
+    if (callee?.type !== 'selector_expression') continue;
+    const [operand, , field] = callee.children ?? [];
+    const importPath = operand?.type === 'identifier' ? pkgs.get(textOf(source, operand)) : undefined;
+    if (!importPath || !field) continue;
+    out.push({ imported: textOf(source, field), specifier: importPath, construct: textOf(source, callee), line: n.location.start.line, column: n.location.start.column + 1 });
   }
+  return out;
+}
+
+/** TypeScript / JavaScript: a call or `new` of an imported binding. */
+function tsImportedCalls(root: ASTNode, source: string): ImportedCall[] {
+  const out: ImportedCall[] = [];
   const bindings = tsBindings(root, source);
   for (const n of nodes(root)) {
     if (n.type !== 'call_expression' && n.type !== 'new_expression') continue;
@@ -90,3 +98,6 @@ export function findImportedCalls(root: ASTNode, source: string, language: strin
   }
   return out;
 }
+
+/** Each language's reader; a language with none of its own is read as TypeScript. */
+const IMPORTED_CALL_READERS: Readonly<Record<string, (root: ASTNode, source: string) => ImportedCall[]>> = { go: goImportedCalls };

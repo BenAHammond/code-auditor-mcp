@@ -206,6 +206,9 @@ function findGo(root: ASTNode, source: string): Tampering[] {
  * @returns The constructs, in source order.
  */
 export function findTampering(root: ASTNode, source: string, language: string): Tampering[] {
-  const found = language === 'go' ? findGo(root, source) : findTs(root, source);
+  const found = (TAMPERING_READERS[language] ?? findTs)(root, source);
   return found.sort((a, b) => a.line - b.line || a.column - b.column);
 }
+
+/** Each language's reader; a language with none of its own is read as TypeScript. */
+const TAMPERING_READERS: Readonly<Record<string, typeof findTs>> = { go: findGo };

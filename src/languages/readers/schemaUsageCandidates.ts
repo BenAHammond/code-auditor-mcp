@@ -203,7 +203,7 @@ export function extractSchemaUsageCandidates(file: ReaderFile): SchemaUsageCandi
     {
       file: file.file,
       sourceCode: source,
-      format: file.format === 'go' ? 'go' : 'typescript',
+      format: FACT_FORMATS[file.format] ?? 'typescript',
       hasSqlTag: hasSqlTag(source),
       functions,
       stringFragments,
@@ -218,3 +218,6 @@ export function extractSchemaUsageCandidates(file: ReaderFile): SchemaUsageCandi
     },
   ];
 }
+
+/** The fact format a file's format is recorded as; any other is recorded as TypeScript. */
+const FACT_FORMATS: Readonly<Record<string, 'go' | 'typescript'>> = { go: 'go' };

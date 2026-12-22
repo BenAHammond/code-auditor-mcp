@@ -327,8 +327,9 @@ export function getTemplateText(node: ASTNode, adapter: LanguageAdapter, sourceC
  */
 function queryArguments(node: ASTNode, adapter: LanguageAdapter): ASTNode[] {
   const args = [...adapter.callArguments(node)];
-  if (node.type !== 'call_expression' || adapter.name !== 'go') return args;
-  const sql = goSqlArgument(getRawNode(node));
+  const sqlArgumentOf = LEADING_ARGUMENT_READERS[adapter.name];
+  if (node.type !== 'call_expression' || !sqlArgumentOf) return args;
+  const sql = sqlArgumentOf(getRawNode(node));
   const at = sql ? args.findIndex((a) => a.range[0] === sql.startIndex) : -1;
   return at >= 0 ? args.slice(at) : args;
 }
@@ -1136,3 +1137,6 @@ export function extractStringFragmentSpans(ast: AST, adapter: LanguageAdapter): 
   walk(ast.root);
   return spans;
 }
+
+/** Languages whose SQL argument can follow leading arguments (Go's context), and how to find it. */
+const LEADING_ARGUMENT_READERS: Readonly<Record<string, typeof goSqlArgument>> = { go: goSqlArgument };

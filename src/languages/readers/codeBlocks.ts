@@ -322,7 +322,8 @@ function callChainRoot(node: ASTNode, getText: (n: ASTNode) => string): string |
  *  relative path or an alias like `@/lib/db`, which is the project's own code).
  *  A chain starting at one of these is that package's API. */
 function libraryBindings(ctx: BlockContext): ReadonlySet<string> {
-  if (ctx.adapter.name === 'go') return new Set(buildGoImportMap(ctx.ast, ctx.adapter).keys());
+  const ownBindings = LIBRARY_BINDING_READERS[ctx.adapter.name];
+  if (ownBindings) return ownBindings(ctx);
   const names = new Set<string>();
   const aliases = nearestTsconfigAliases(path.dirname(ctx.file));
   for (const imp of ctx.adapter.extractImports(ctx.ast)) {
@@ -430,3 +431,8 @@ export function extractCodeBlocks(file: ReaderFile): CodeBlockFact[] {
   const ctx: BlockContext = { file: file.file, ast: file.ast, adapter: file.adapter, sourceCode: file.source };
   return [...extractBlocks(ctx), ...extractFragments(ctx)];
 }
+
+/** Languages whose library bindings are read their own way (Go: every imported package name). */
+const LIBRARY_BINDING_READERS: Readonly<Record<string, (ctx: BlockContext) => ReadonlySet<string>>> = {
+  go: (ctx) => new Set(buildGoImportMap(ctx.ast, ctx.adapter).keys()),
+};

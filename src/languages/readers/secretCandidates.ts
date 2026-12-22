@@ -151,7 +151,7 @@ function candidateFor(
  */
 export function extractSecretCandidates(file: ReaderFile): SecretCandidate[] {
   const out: SecretCandidate[] = [];
-  const pick = file.format === 'go' ? goCandidateFor : candidateFor;
+  const pick = CANDIDATE_READERS[file.format] ?? candidateFor;
   const published = publishedBindings(file.ast.root, file.format, file.adapter, file.source);
   walkAST(file.ast.root, (node) => {
     const candidate = pick(node, file.adapter, file.source, file.file);
@@ -244,3 +244,6 @@ function goCandidateFor(
   }
   return null;
 }
+
+/** Each language's candidate reader; a language with none of its own is read as TypeScript. */
+const CANDIDATE_READERS: Readonly<Record<string, typeof candidateFor>> = { go: goCandidateFor };

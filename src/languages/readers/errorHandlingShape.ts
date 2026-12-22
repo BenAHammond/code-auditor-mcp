@@ -35,7 +35,8 @@ import { getParser, isInitialized } from '../tree-sitter/parser.js';
  */
 export function detectErrorHandlingShape(body: string | undefined | null, language = 'typescript'): string | null {
   if (!body) return null;
-  if (language === 'go') return detectGoErrorHandlingShape(body);
+  const ownReader = ERROR_SHAPE_READERS[language];
+  if (ownReader) return ownReader(body);
 
   // AST-level detection requires the tree-sitter runtime. In a pure-DB context
   // where it is not yet initialised we cannot honestly classify the body, so
@@ -250,3 +251,6 @@ function isErrorPresenceCheck(n: TreeSitterNode): boolean {
 
   return false;
 }
+
+/** Languages that read a body's error-handling shape their own way; any other is parsed as TypeScript. */
+const ERROR_SHAPE_READERS: Readonly<Record<string, typeof detectGoErrorHandlingShape>> = { go: detectGoErrorHandlingShape };

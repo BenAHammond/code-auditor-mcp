@@ -193,7 +193,8 @@ export function collectDynamicSqlCandidates(
     symbolOrdinals: new Map<string, number>(),
   };
 
-  if (adapter.name === 'go') return collectGoDynamicSqlCandidates(ctx);
+  const ownReader = DYNAMIC_SQL_READERS[adapter.name];
+  if (ownReader) return ownReader(ctx);
 
   for (const pattern of DANGEROUS_SQL_PATTERNS) {
     // Clone regex to reset state (global regexes track lastIndex)
@@ -379,3 +380,6 @@ export function findClosestNodeAt(
   walk(root, 0);
   return best;
 }
+
+/** Languages with their own dynamic-SQL reader; any other is scanned with the shared patterns. */
+const DYNAMIC_SQL_READERS: Readonly<Record<string, typeof collectGoDynamicSqlCandidates>> = { go: collectGoDynamicSqlCandidates };

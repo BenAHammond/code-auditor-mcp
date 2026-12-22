@@ -245,7 +245,7 @@ function tsFunctionIndex(file: ReaderFile, lang: string): FunctionIndexFact[] {
  */
 export function extractTestFileRoot(file: ReaderFile): FunctionIndexFact[] {
   const lang = getLanguageFromPath(file.file);
-  if (lang !== 'typescript' && lang !== 'javascript') return [];
+  if (!TEST_FILE_ROOT_LANGUAGES.has(lang)) return [];
   const root = file.ast.root;
   const entry = row(root, '<test file>', 'function', null, scanContext(file, lang), false);
   // A rendered component is used, not called: `render(<Price n={2} />)` reaches
@@ -290,3 +290,6 @@ const FUNCTION_INDEXERS: Readonly<Record<string, (file: ReaderFile, lang: string
   typescript: tsFunctionIndex,
   javascript: tsFunctionIndex,
 };
+
+/** Languages whose test files run top-level code worth a file-level root (describe/it at module scope). */
+const TEST_FILE_ROOT_LANGUAGES: ReadonlySet<string> = new Set(['typescript', 'javascript']);

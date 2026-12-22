@@ -382,6 +382,102 @@
       "message": "src/facts/ holds plain data types only (the serialization boundary a native core reads): no functions, classes or runtime values. Put logic over facts in src/core/.",
       "pattern": "const $X = $V",
       "path": "src/facts/**/!(*.spec|*.test).ts"
+    },
+    {
+      "id": "readers-name-no-language:go-eq",
+      "kind": "ast-pattern",
+      "severity": "critical",
+      "message": "src/languages/readers/ holds the walks every language shares and names no language. Put the language-specific answer in that language's folder (src/languages/<lang>/) behind the reader's syntax interface, and pick it from a table keyed by language (see readers/shortCircuits.ts).",
+      "pattern": "$A === 'go'",
+      "path": "src/languages/readers/**/!(*.spec|*.test).ts"
+    },
+    {
+      "id": "readers-name-no-language:go-ne",
+      "kind": "ast-pattern",
+      "severity": "critical",
+      "message": "src/languages/readers/ holds the walks every language shares and names no language. Put the language-specific answer in that language's folder (src/languages/<lang>/) behind the reader's syntax interface, and pick it from a table keyed by language (see readers/shortCircuits.ts).",
+      "pattern": "$A !== 'go'",
+      "path": "src/languages/readers/**/!(*.spec|*.test).ts"
+    },
+    {
+      "id": "readers-name-no-language:typescript-eq",
+      "kind": "ast-pattern",
+      "severity": "critical",
+      "message": "src/languages/readers/ holds the walks every language shares and names no language. Put the language-specific answer in that language's folder (src/languages/<lang>/) behind the reader's syntax interface, and pick it from a table keyed by language (see readers/shortCircuits.ts).",
+      "pattern": "$A === 'typescript'",
+      "path": "src/languages/readers/**/!(*.spec|*.test).ts"
+    },
+    {
+      "id": "readers-name-no-language:typescript-ne",
+      "kind": "ast-pattern",
+      "severity": "critical",
+      "message": "src/languages/readers/ holds the walks every language shares and names no language. Put the language-specific answer in that language's folder (src/languages/<lang>/) behind the reader's syntax interface, and pick it from a table keyed by language (see readers/shortCircuits.ts).",
+      "pattern": "$A !== 'typescript'",
+      "path": "src/languages/readers/**/!(*.spec|*.test).ts"
+    },
+    {
+      "id": "readers-name-no-language:javascript-eq",
+      "kind": "ast-pattern",
+      "severity": "critical",
+      "message": "src/languages/readers/ holds the walks every language shares and names no language. Put the language-specific answer in that language's folder (src/languages/<lang>/) behind the reader's syntax interface, and pick it from a table keyed by language (see readers/shortCircuits.ts).",
+      "pattern": "$A === 'javascript'",
+      "path": "src/languages/readers/**/!(*.spec|*.test).ts"
+    },
+    {
+      "id": "readers-name-no-language:javascript-ne",
+      "kind": "ast-pattern",
+      "severity": "critical",
+      "message": "src/languages/readers/ holds the walks every language shares and names no language. Put the language-specific answer in that language's folder (src/languages/<lang>/) behind the reader's syntax interface, and pick it from a table keyed by language (see readers/shortCircuits.ts).",
+      "pattern": "$A !== 'javascript'",
+      "path": "src/languages/readers/**/!(*.spec|*.test).ts"
+    },
+    {
+      "id": "readers-name-no-language:tsx-eq",
+      "kind": "ast-pattern",
+      "severity": "critical",
+      "message": "src/languages/readers/ holds the walks every language shares and names no language. Put the language-specific answer in that language's folder (src/languages/<lang>/) behind the reader's syntax interface, and pick it from a table keyed by language (see readers/shortCircuits.ts).",
+      "pattern": "$A === 'tsx'",
+      "path": "src/languages/readers/**/!(*.spec|*.test).ts"
+    },
+    {
+      "id": "readers-name-no-language:tsx-ne",
+      "kind": "ast-pattern",
+      "severity": "critical",
+      "message": "src/languages/readers/ holds the walks every language shares and names no language. Put the language-specific answer in that language's folder (src/languages/<lang>/) behind the reader's syntax interface, and pick it from a table keyed by language (see readers/shortCircuits.ts).",
+      "pattern": "$A !== 'tsx'",
+      "path": "src/languages/readers/**/!(*.spec|*.test).ts"
+    },
+    {
+      "id": "readers-name-no-language:jsx-eq",
+      "kind": "ast-pattern",
+      "severity": "critical",
+      "message": "src/languages/readers/ holds the walks every language shares and names no language. Put the language-specific answer in that language's folder (src/languages/<lang>/) behind the reader's syntax interface, and pick it from a table keyed by language (see readers/shortCircuits.ts).",
+      "pattern": "$A === 'jsx'",
+      "path": "src/languages/readers/**/!(*.spec|*.test).ts"
+    },
+    {
+      "id": "readers-name-no-language:jsx-ne",
+      "kind": "ast-pattern",
+      "severity": "critical",
+      "message": "src/languages/readers/ holds the walks every language shares and names no language. Put the language-specific answer in that language's folder (src/languages/<lang>/) behind the reader's syntax interface, and pick it from a table keyed by language (see readers/shortCircuits.ts).",
+      "pattern": "$A !== 'jsx'",
+      "path": "src/languages/readers/**/!(*.spec|*.test).ts"
+    },
+    {
+      "id": "readers-name-no-language:lua-eq",
+      "kind": "ast-pattern",
+      "severity": "critical",
+      "message": "src/languages/readers/ holds the walks every language shares and names no language. Put the language-specific answer in that language's folder (src/languages/<lang>/) behind the reader's syntax interface, and pick it from a table keyed by language (see readers/shortCircuits.ts).",
+      "pattern": "$A === 'lua'",
+      "path": "src/languages/readers/**/!(*.spec|*.test).ts"
+    },
+    {
+      "id": "readers-name-no-language:lua-ne",
+      "kind": "ast-pattern",
+      "severity": "critical",
+      "message": "src/languages/readers/ holds the walks every language shares and names no language. Put the language-specific answer in that language's folder (src/languages/<lang>/) behind the reader's syntax interface, and pick it from a table keyed by language (see readers/shortCircuits.ts).",
+      "pattern": "$A !== 'lua'",
+      "path": "src/languages/readers/**/!(*.spec|*.test).ts"
     }
   ]
 }

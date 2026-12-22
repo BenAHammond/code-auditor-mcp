@@ -579,7 +579,8 @@ export function htmlSubstitutions(template: ASTNode, sourceCode: string): ASTNod
  * @returns The file's command-injection, dynamic-require, and HTML-sink candidates.
  */
 export function extractSecurityCandidates(file: ReaderFile): SecurityCandidate[] {
-  if (file.format === 'go') return extractGoSecurityCandidates(file);
+  const ownReader = SECURITY_READERS[file.format];
+  if (ownReader) return ownReader(file);
   const out: SecurityCandidate[] = [];
   const sourceCode = file.source;
   const filePath = file.file;
@@ -705,3 +706,6 @@ function extractGoSecurityCandidates(file: ReaderFile): SecurityCandidate[] {
   });
   return out;
 }
+
+/** Languages with their own security-candidate reader; any other is read as TypeScript. */
+const SECURITY_READERS: Readonly<Record<string, typeof extractGoSecurityCandidates>> = { go: extractGoSecurityCandidates };
