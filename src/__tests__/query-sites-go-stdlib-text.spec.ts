@@ -22,6 +22,7 @@ async function tooManyQueries(body: string[]): Promise<string[]> {
     '\t"context"',
     '\t"database/sql"',
     '\t"fmt"',
+    '\t"strings"',
     ')',
     '',
     'type Store struct{ db *sql.DB }',
@@ -63,6 +64,9 @@ const steps = (n: number): string[] => STATEMENTS.slice(0, n).flatMap(([verb, sq
 /** A string built by fmt.Sprintf that no call runs. */
 const BUILT_ONLY = ['q := fmt.Sprintf("SELECT id FROM %s", "rounds")', '_ = q'];
 
+/** Six DDL statements each handed through strings.ReplaceAll. */
+const THROUGH_STRINGS = Array.from({ length: 6 }, (_, i) => `_, _ = tx.ExecContext(ctx, strings.ReplaceAll("CREATE TABLE t${i} (id int)", "t${i}", "r${i}"))`);
+
 /** Six statements each built in place by fmt.Sprintf. */
 const BUILT_IN_PLACE = Array.from({ length: 6 }, (_, i) => `_, _ = tx.ExecContext(ctx, fmt.Sprintf("UPDATE t${i} SET n = n + %d", id))`);
 
@@ -77,10 +81,15 @@ describe('a standard-library call whose text reads like SQL is not a query site'
   });
 
   it('six statements are still six queries, one per line', async () => {
-    const lines = [12, 15, 18, 21, 24, 27];
+    const lines = [13, 16, 19, 22, 25, 28];
     expect(await tooManyQueries(steps(6))).toEqual([
-      `Function 'Record' has 6 queries, exceeding the maximum of 5 (lines ${lines.slice(0, -1).join(', ')} and 27).`,
+      `Function 'Record' has 6 queries, exceeding the maximum of 5 (lines ${lines.slice(0, -1).join(', ')} and 28).`,
     ]);
+  });
+
+  it('a statement handed through a strings function still counts, once', async () => {
+    const [message] = await tooManyQueries(THROUGH_STRINGS);
+    expect(message).toMatch(/^Function 'Record' has 6 queries/);
   });
 
   it('a statement built in place by fmt.Sprintf is one query', async () => {

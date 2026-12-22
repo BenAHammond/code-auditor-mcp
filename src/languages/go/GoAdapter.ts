@@ -17,7 +17,7 @@ import { goRepeatingLoops } from './goLoopRepeats.js';
 import { goconstCountsLiteral } from './goconstPositions.js';
 import { baseTypeName } from '../typeName.js';
 import { buildGoImportMap, isGoNonDbStdlibPackage } from './goResolution.js';
-import { goConcatOperands, goFormatCall, goNameValues, goSqlArgumentValues, goSqlPackageNames, goStatementSqlText, isGoSafeSqlExpression, isGoStringConcatenation, isGoStringLiteral, type GoSyntaxNode } from './goSqlSafety.js';
+import { goConcatOperands, goFormatCall, goNameValues, goSqlArgumentValues, goSqlPackageNames, goSqlArgument, goStatementSqlText, isGoSafeSqlExpression, isGoStringConcatenation, isGoStringLiteral, type GoSyntaxNode } from './goSqlSafety.js';
 import { DEFAULT_SQL_DIALECT, isSqlEvidence } from '../sql/sqlAst.js';
 import type { Node as TreeSitterNode } from 'web-tree-sitter';
 import { parseWithRecovery } from '../tree-sitter/parser.js';
@@ -1042,12 +1042,19 @@ export class TreeSitterGoAdapter extends GoOptionalCapabilities implements Langu
       const operand = callee.childForFieldName('operand');
       return operand?.type === 'identifier' && isGoNonDbStdlibPackage(imports.get(operand.text) ?? '');
     };
+    // SQL handed through a standard-library string function is still the
+    // call's SQL: `tx.ExecContext(ctx, strings.ReplaceAll(ddl, "old", name))`.
+    const throughStdlib = (call: GoSyntaxNode): string | null => {
+      const arg = goSqlArgument(call);
+      const fn = arg?.type === 'call_expression' ? arg.childForFieldName('function') : null;
+      return arg && fn?.type === 'selector_expression' && stdlibCall(fn) ? goStatementSqlText(arg) : null;
+    };
     const visit = (node: ASTNode): void => {
       if (node.type === 'call_expression') {
         const raw = getRawNode(node);
         const callee = raw.childForFieldName('function');
         const method = callee?.type === 'selector_expression' && !stdlibCall(callee) ? callee.childForFieldName('field') : null;
-        const sql = method ? goStatementSqlText(raw) : null;
+        const sql = method ? goStatementSqlText(raw) ?? throughStdlib(raw) : null;
         if (method && sql !== null && isSqlEvidence(sql, DEFAULT_SQL_DIALECT)) {
           out.push({ line: node.location.start.line, column: node.location.start.column, method: method.text });
         }
