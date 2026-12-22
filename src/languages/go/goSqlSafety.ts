@@ -21,7 +21,7 @@ import {
   unparen,
   type GoSyntaxNode,
 } from './goSyntax.js';
-import { checkedAgainstIdentifierPattern, fieldPath, goPatternVerdicts, goValidatorVerdicts, type GuardContext } from './goIdentifierGuards.js';
+import { checkedAgainstIdentifierPattern, fieldPath, goPatternVerdicts, goValidatorVerdicts, rangeOverCheckedElements, type GuardContext } from './goIdentifierGuards.js';
 
 export { isGoStringLiteral, type GoSyntaxNode } from './goSyntax.js';
 
@@ -615,6 +615,8 @@ function valueFree(node: GoSyntaxNode, scope: ValueFreeScope): boolean {
     if (seenBefore(seen, key)) return true; // a self-reference (x = append(x, …)) adds nothing new
     seen.add(key);
     if (checkedAgainstIdentifierPattern(n, { ...GUARD_NAMES, pending })) return true;
+    // An element of a slice an earlier loop checked element by element.
+    if (rangeOverCheckedElements(n, { ...GUARD_NAMES, pending })) return true;
     const local = fn ? resolveName(fn, n.text, false) : 'undeclared';
     const values = local !== 'undeclared' ? local : resolveName(sourceFile(n), n.text, true);
     if (values === 'undeclared' && pending) {

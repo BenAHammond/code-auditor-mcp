@@ -64,6 +64,81 @@ export function checkedAgainstIdentifierPattern(use: GoSyntaxNode, ctx: GuardCon
 }
 
 /**
+ * Is a range variable an element of a slice that an earlier loop checked
+ * element by element? `for _, w := range xs { if !re.MatchString(w) { return … } }`
+ * followed, in the same or an enclosing block, by `for _, v := range xs { … v … }`:
+ * every `v` is an element the guard let through, provided `xs` (and any prefix
+ * of its path) is neither assigned nor element-written from the checking loop
+ * to the using one, and `v` is not reassigned inside its loop. The checking
+ * loop must leave the function (`return`, `panic`) on a bad element; one that
+ * only `continue`s leaves the element in the slice.
+ *
+ * @param use An `identifier` node: where the value is used.
+ * @param ctx Name resolution, and the package tokens to record.
+ * @returns True when every element the variable can hold was checked.
+ */
+export function rangeOverCheckedElements(use: GoSyntaxNode, ctx: GuardContext): boolean {
+  if (use.type !== 'identifier') return false;
+  const fn = enclosingFunction(use);
+  const body = fn?.childForFieldName('body');
+  const loop = body ? elementRangeBinding(use, body) : null;
+  if (!body || !loop) return false;
+  const loopBody = loop.statement.childForFieldName('body');
+  if (!loopBody || assignedIn(loopBody, use.text)) return false;
+  return enclosingBlocks(loop.statement, body).some((block) => statementsOf(block).some((st) =>
+    st.type === 'for_statement' && st.startIndex + st.text.length <= loop.statement.startIndex &&
+    checksEveryElement(st, loop.slice, ctx) && !sliceWritten(body, loop.slice, st.startIndex, loop.statement.startIndex)));
+}
+
+/** The `for _, v := range xs` whose element variable `use` reads, innermost
+ *  first, with the path of `xs`; null when the name is bound another way. */
+function elementRangeBinding(use: GoSyntaxNode, body: GoSyntaxNode): { statement: GoSyntaxNode; slice: string } | null {
+  for (let n = use.parent; n && n.startIndex >= body.startIndex; n = n.parent) {
+    if (n.type !== 'for_statement') continue;
+    const range = n.namedChildren.find((c) => c.type === 'range_clause');
+    const vars = range?.childForFieldName('left')?.namedChildren ?? [];
+    if (!range || !vars.some((v) => v.text === use.text)) continue;
+    const loopBody = n.childForFieldName('body');
+    const inBody = loopBody !== null && use.startIndex >= loopBody.startIndex;
+    const right = range.childForFieldName('right');
+    const slice = right ? fieldPath(right) : null;
+    return inBody && vars.length === 2 && vars[1].text === use.text && slice ? { statement: n, slice } : null;
+  }
+  return null;
+}
+
+/** `for _, w := range slice { if !re.MatchString(w) { return … } }`: a loop
+ *  over `slice` that leaves the function on any element that is not
+ *  identifier text. */
+function checksEveryElement(loop: GoSyntaxNode, slice: string, ctx: GuardContext): boolean {
+  const range = loop.namedChildren.find((c) => c.type === 'range_clause');
+  const right = range?.childForFieldName('right');
+  const vars = range?.childForFieldName('left')?.namedChildren ?? [];
+  const body = loop.childForFieldName('body');
+  if (!body || !right || fieldPath(right) !== slice || vars.length !== 2) return false;
+  const element = vars[1].text;
+  if (element === '_' || assignedIn(body, element)) return false;
+  return guardsOf(statementsOf(body), element).some((g) => g.type === 'if_statement' && rejectsUnmatched(g, element, ctx));
+}
+
+/** Is `slice`, a prefix of its path, or one of its elements (`xs[i] = …`)
+ *  assigned by a statement starting in [from, to)? */
+function sliceWritten(body: GoSyntaxNode, slice: string, from: number, to: number): boolean {
+  const prefixes = slice.split('.').map((_, i, parts) => parts.slice(0, i + 1).join('.'));
+  const hits = (t: GoSyntaxNode): boolean => {
+    const x = unparen(t);
+    const path = x.type === 'index_expression' ? fieldPath(x.childForFieldName('operand') ?? x) : fieldPath(x);
+    return path !== null && (prefixes.includes(path) || (x.type === 'index_expression' && path === slice));
+  };
+  const visit = (n: GoSyntaxNode): boolean => {
+    if (n.startIndex >= to || n.startIndex + n.text.length <= from) return false;
+    const left = n.type === 'assignment_statement' || n.type === 'short_var_declaration' ? n.childForFieldName('left')?.namedChildren ?? [] : [];
+    return (n.startIndex >= from && left.some(hits)) || n.namedChildren.some(visit);
+  };
+  return visit(body);
+}
+
+/**
  * The blocks a use sits in, innermost first, up to and including a function
  * body: a guard in any of them that ends before the use runs before it (a
  * check at the top of a loop body guards the rest of that iteration).
