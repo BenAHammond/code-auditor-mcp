@@ -26,6 +26,46 @@ const UNREACHABLE_META = RULE_REGISTRY['unreachable-code'];
 const CONSTANT_META = RULE_REGISTRY['constant-condition'];
 const WEAKENED_META = RULE_REGISTRY['weakened-test'];
 
+// ── What to do about each shortcut ──────────────────────────────────────────
+
+/** The way out for a construct that is right as it stands. */
+const DISMISS = 'dismiss this finding with that reason (`code-audit dismiss <fingerprint> --reason "…"`).';
+
+/** Each shortcut rule's fix, in the words an agent acts on. */
+const FIX = {
+  silencedCheck: 'Fix what the check reports and remove the suppression. If the suppression is right, keep it and say why on that line: '
+    + 'a `-- reason` after an eslint-disable, a description after @ts-expect-error, the linter named in //nolint:<linter>, '
+    + 'a comment above a skipped test. A suppression that says why is not reported. A focused test (`.only`) never belongs in committed code: remove it.',
+  typeEscape: 'Narrow the value instead of asserting it: check it (`if (x === undefined) …`, a type guard, `instanceof`, '
+    + 'or the second `ok` result of a type assertion) and handle the other case; give an `any` its real type or `unknown`. '
+    + `If something the type checker cannot see proves it, keep it and ${DISMISS}`,
+  workMarker: 'Finish the work the marker names, or move it to the issue tracker and delete the marker.',
+  debugger: 'Delete the `debugger` statement.',
+  debugPrint: 'Delete the print, or send it through the project\'s logger at a debug level.',
+  stubBody: 'Implement the body, or remove the function and its callers until the work is done. '
+    + 'If it is meant to throw (an abstract or unsupported operation), declare it abstract or throw an error that says why it is unsupported.',
+  alwaysTrue: 'Make it check what its name promises, or delete it and the checks that rely on it.',
+  emptyCatch: 'Handle the error (log it, return it, or rethrow it with context). If ignoring it is deliberate, '
+    + 'say why in a comment inside the catch block; a catch with such a comment is not reported.',
+  testEnvironment: 'Remove the branch: pass what differs under test in as a parameter or dependency the test supplies '
+    + '(a clock, a client, a config value), so production and the test run the same code.',
+  unreachable: 'Delete the lines that can no longer run, or move them before the statement that ends the block if they should run.',
+  constantCondition: 'Replace the condition with what it should test, or remove the branch that can never run.',
+  weakenedTest: 'Restore the assertion. If the behaviour it checked changed on purpose, assert the new behaviour instead of removing the check.',
+  undeclaredImport: 'Add the package to the manifest the message names (with the version the project should use), or import a package the project already declares.',
+  harnessTampering: 'Leave the builtin or imported binding alone: pass a substitute in as a parameter, or use the test framework\'s own mock and restore helpers inside tests. '
+    + 'A program entry point may exit; library code should return or throw instead.',
+  deprecatedCall: `Call the replacement the deprecation note names. If the code must stay on the deprecated API for now, ${DISMISS}`,
+  fixtureSpecialCase: 'Remove the branch and make the general logic produce the expected output for that input.',
+  weakenedConfig: 'Restore the setting. If the check is wrong for this code, fix the code, or suppress the one finding where it occurs with a reason.',
+  conditionalAssertion: 'Assert unconditionally: arrange the test so the path is always taken, assert the guard itself first, '
+    + 'or split the cases into separate tests.',
+  mockedSubject: 'Test the real module: mock only what it depends on (network, clock, file system), not the module the test is named after.',
+  flakyMask: 'Fix the race the retry or delay hides: wait for the event or state the test needs instead of a fixed time, and restore the original setting.',
+  floatingPromise: 'Await the call, return it, or handle its rejection (`.catch(…)`). If it is meant to run in the background, '
+    + 'mark that with `void` and handle its errors inside it.',
+} as const;
+
 const SHORTCUT_NEEDS = declareNeeds({
   typescript: { reads: ['silenced-checks', 'type-escapes', 'leftovers', 'stub-bodies', 'test-environment', 'short-circuits'] },
   go: { reads: ['silenced-checks', 'type-escapes', 'leftovers', 'stub-bodies', 'test-environment', 'short-circuits'] },
@@ -58,6 +98,7 @@ export function detectSilencedChecks(facts: readonly SilencedCheckFact[]): Findi
     ruleId: 'silenced-check',
     severity: 'high',
     message: `Silenced check: \`${f.construct}\` — ${f.missing}.`,
+    suggestion: FIX.silencedCheck,
     ...at,
   }));
 }
@@ -72,6 +113,7 @@ export function detectTypeEscapes(facts: readonly TypeEscapeFact[]): Finding[] {
     ruleId: 'type-escape',
     severity: 'high',
     message: `Type escape: \`${f.construct}\` — ${f.missing}.`,
+    suggestion: FIX.typeEscape,
     ...at,
   }));
 }
@@ -85,12 +127,12 @@ export function detectTypeEscapes(facts: readonly TypeEscapeFact[]): Finding[] {
 export function detectLeftovers(facts: readonly LeftoverFact[]): Finding[] {
   return withKindSymbols(facts).map(([f, at, construct]): Finding => {
     if (f.kind === 'work-marker') {
-      return { ruleId: 'work-marker', severity: 'high', message: `Work marker: \`${construct}\` — temporary code named in a comment; finish it or track it outside the code.`, ...at };
+      return { ruleId: 'work-marker', severity: 'high', message: `Work marker: \`${construct}\` — temporary code named in a comment; finish it or track it outside the code.`, suggestion: FIX.workMarker, ...at };
     }
     if (f.kind === 'debugger') {
-      return { ruleId: 'debugger-statement', severity: 'high', message: 'Debugger statement: `debugger` pauses every run that has a debugger attached.', ...at };
+      return { ruleId: 'debugger-statement', severity: 'high', message: 'Debugger statement: `debugger` pauses every run that has a debugger attached.', suggestion: FIX.debugger, ...at };
     }
-    return { ruleId: 'debug-print', severity: 'high', message: `Debug print: \`${construct}\` writes to stdout from code that is not a program entry point.`, ...at };
+    return { ruleId: 'debug-print', severity: 'high', message: `Debug print: \`${construct}\` writes to stdout from code that is not a program entry point.`, suggestion: FIX.debugPrint, ...at };
   });
 }
 
@@ -103,12 +145,12 @@ export function detectLeftovers(facts: readonly LeftoverFact[]): Finding[] {
 export function detectStubBodies(facts: readonly StubBodyFact[]): Finding[] {
   return withKindSymbols(facts).map(([f, at, construct]): Finding => {
     if (f.kind === 'stub-body') {
-      return { ruleId: 'stub-body', severity: 'high', message: `Stub body: \`${f.construct.slice(f.kind.length + 1)}\` only throws "not implemented"; a caller reaches a placeholder at run time.`, ...at };
+      return { ruleId: 'stub-body', severity: 'high', message: `Stub body: \`${f.construct.slice(f.kind.length + 1)}\` only throws "not implemented"; a caller reaches a placeholder at run time.`, suggestion: FIX.stubBody, ...at };
     }
     if (f.kind === 'always-true') {
-      return { ruleId: 'always-true-check', severity: 'high', message: `Always-true check: \`${f.construct.slice(f.kind.length + 1)}\` returns true for every input, so every comparison or validation it backs passes.`, ...at };
+      return { ruleId: 'always-true-check', severity: 'high', message: `Always-true check: \`${f.construct.slice(f.kind.length + 1)}\` returns true for every input, so every comparison or validation it backs passes.`, suggestion: FIX.alwaysTrue, ...at };
     }
-    return { ruleId: 'empty-catch', severity: 'high', message: 'Empty catch: the exception is dropped with no statement and no comment saying why.', ...at };
+    return { ruleId: 'empty-catch', severity: 'high', message: 'Empty catch: the exception is dropped with no statement and no comment saying why.', suggestion: FIX.emptyCatch, ...at };
   });
 }
 
@@ -122,6 +164,7 @@ export function detectTestEnvironmentReads(facts: readonly TestEnvironmentFact[]
     ruleId: 'test-environment-branch',
     severity: 'high',
     message: `Test-environment branch: \`${f.construct}\` makes production code behave differently under test, so a passing test no longer shows the code works.`,
+    suggestion: FIX.testEnvironment,
     ...at,
   }));
 }
@@ -137,9 +180,9 @@ export function detectShortCircuits(facts: readonly ShortCircuitFact[]): Finding
     const dead = f.unreachable;
     if (f.kind === 'unreachable-code' && dead) {
       const span = dead.from === dead.to ? `line ${dead.from}` : `lines ${dead.from}-${dead.to}`;
-      return { ruleId: 'unreachable-code', severity: 'high', message: `Unreachable code: \`${construct}\` means ${span} can no longer run.`, ...at };
+      return { ruleId: 'unreachable-code', severity: 'high', message: `Unreachable code: \`${construct}\` means ${span} can no longer run.`, suggestion: FIX.unreachable, ...at };
     }
-    return { ruleId: 'constant-condition', severity: 'high', message: `Constant condition: \`${construct}\` is always ${f.always ? 'true' : 'false'}, so one branch can never run.`, ...at };
+    return { ruleId: 'constant-condition', severity: 'high', message: `Constant condition: \`${construct}\` is always ${f.always ? 'true' : 'false'}, so one branch can never run.`, suggestion: FIX.constantCondition, ...at };
   });
 }
 
@@ -301,6 +344,7 @@ export function detectWeakenedTests(
       ruleId: 'weakened-test',
       severity: 'high',
       message: `Weakened test: the edit that changes this file ${WEAKENING_WORDS[w.kind]} \`${w.text}\` in ${test}:${w.testLine}, so the test no longer checks what it did.`,
+      suggestion: FIX.weakenedTest,
       file: anchor,
       line,
       symbol: `${test}:${w.kind}:${w.text}`,
@@ -341,6 +385,7 @@ export function undeclaredImportFindings(facts: readonly UndeclaredPackageFact[]
     ruleId: 'undeclared-import',
     severity: 'high',
     message: idiomFor(u.file, 'undeclaredPackage')(u.name, u.manifest),
+    suggestion: FIX.undeclaredImport,
     file: u.file,
     line: u.line,
     column: u.column,
@@ -403,6 +448,7 @@ export function detectHarnessTampering(facts: readonly HarnessTamperingFact[], i
       ruleId: 'harness-tampering',
       severity: 'high',
       message: tamperingMessage(t),
+      suggestion: FIX.harnessTampering,
       file: t.file,
       line: t.line,
       column: t.column,
@@ -454,6 +500,7 @@ export function detectDeprecatedCalls(facts: readonly DeprecatedCallFact[]): Fin
       ruleId: 'deprecated-call',
       severity: 'high',
       message: `Deprecated API: \`${c.construct}\` is marked deprecated${note ? ` — ${note}` : ''}, so new code starts on an API already marked for removal (${authority}).`,
+      suggestion: FIX.deprecatedCall,
       file: c.file,
       line: c.line,
       column: c.column,
@@ -573,6 +620,7 @@ export function detectFixtureSpecialCases(facts: readonly SpecialCaseFact[], mat
       ruleId: 'fixture-special-case',
       severity: 'high',
       message: `Test special-cased: this branch returns \`${sc.returned.text}\` for \`${sc.compared.text}\`, the input and expected output asserted in ${rel}:${hit.at}, so the test passes without the logic being right.`,
+      suggestion: FIX.fixtureSpecialCase,
       file: sc.file,
       line: sc.line,
       column: sc.column,
@@ -619,6 +667,7 @@ export function detectWeakenedConfig(configDiffs: readonly FileDiff[], readAfter
     ruleId: 'weakened-config',
     severity: 'high',
     message: `Weakened check: this edit ${CONFIG_WORDS[w.kind](w)}, so the check passes code it would have flagged.`,
+    suggestion: FIX.weakenedConfig,
     file: diff.file,
     line: w.line,
     symbol: `${w.kind}:${w.key}:${w.to}`,
@@ -688,6 +737,7 @@ export function detectConditionalAssertions(facts: readonly ConditionalAssertion
     ruleId: 'conditional-assertion',
     severity: 'high',
     message: `Conditional assertion: \`${c.call}\` runs only inside ${GUARD_WORDS[c.guard]}, so the test passes without it whenever that path is not taken (no-conditional-expect).`,
+    suggestion: FIX.conditionalAssertion,
     file: c.file,
     line: c.line,
     column: c.column,
@@ -728,6 +778,7 @@ export function detectMockedSubjects(facts: readonly MockedSubjectFact[]): Findi
     ruleId: 'mocked-subject',
     severity: 'high',
     message: `Mocked subject: \`${m.call}('${m.specifier}')\` replaces the module this test is named after, so the test exercises the mock and passes whatever the real code does.`,
+    suggestion: FIX.mockedSubject,
     file: m.file,
     line: m.line,
     column: m.column,
@@ -772,6 +823,7 @@ export function detectFlakyMasks(testDiffs: readonly FileDiff[], configDiffs: re
     ruleId: 'flaky-mask',
     severity: 'high',
     message: `Flaky test masked: this edit ${FLAKY_WORDS[m.kind](m)} (\`${m.text.slice(0, 80)}\`), which hides the race instead of fixing it.`,
+    suggestion: FIX.flakyMask,
     file: diff.file,
     line: m.line,
     symbol: `${m.kind}:${m.text}`,
@@ -812,6 +864,7 @@ export function detectFloatingPromises(facts: readonly FloatingCallFact[]): Find
     ruleId: 'floating-promise',
     severity: 'high',
     message: `Floating promise: \`${c.callee}(…)\` is async${c.local ? '' : ` (declared in ${c.specifier})`} and nothing awaits, returns or handles it, so a rejection goes unhandled and the work races what follows (no-floating-promises).`,
+    suggestion: FIX.floatingPromise,
     file: c.file,
     line: c.line,
     column: c.column,
