@@ -482,6 +482,51 @@ function uniqueColumnsForTables(tables: string[], resolution: ResolutionFact): R
 // ── missing-org-filter ──────────────────────────────────────────────────────
 
 /**
+ * A judge of whether a query pins a table's primary key to a value its function
+ * only ever scanned from tenant-scoped reads (`SELECT id … WHERE tenant_id=$1`
+ * into `id`, then `… WHERE id = $1`), so it can reach only that tenant's row.
+ * A read counts as tenant-scoped when it has a tenant predicate, or is itself
+ * such a lookup. A key from a parameter, a request, or any other assignment
+ * still needs the tenant predicate.
+ * @param calls Every resolved query of the run.
+ * @param resolution The schema resolution (primary-key columns).
+ * @param tenantScoped Whether a query carries a tenant predicate.
+ * @returns The judge.
+ */
+function scopedKeyLookup(
+  calls: readonly ResolvedQuery[],
+  resolution: ResolutionFact,
+  tenantScoped: (call: ResolvedQuery) => boolean,
+): (call: ResolvedQuery) => boolean {
+  const byLine = new Map<string, ResolvedQuery>();
+  for (const c of calls) byLine.set(`${c.file}#${c.enclosingFunction ?? ''}#${c.line}`, c);
+  const memo = new Map<ResolvedQuery, boolean>();
+  const judge = (call: ResolvedQuery): boolean => {
+    const known = memo.get(call);
+    if (known !== undefined) return known;
+    memo.set(call, false); // a cycle proves nothing
+    const verdict = keyFromScopedReads(call);
+    memo.set(call, verdict);
+    return verdict;
+  };
+  const scoped = (c: ResolvedQuery): boolean => tenantScoped(c) || judge(c);
+  const keyFromScopedReads = (call: ResolvedQuery): boolean => {
+    if (!call.bindArgOrigins || !call.whereKeyPlaceholders?.length) return false;
+    const keys = new Set(call.tables.flatMap((t) =>
+      resolution.tables.find((e) => e.name === t)?.columns.filter((c) => c.primaryKey).map((c) => c.name.toLowerCase()) ?? []));
+    return call.whereKeyPlaceholders.some(({ column, placeholder }) => {
+      if (!keys.has(column)) return false;
+      const origins = call.bindArgOrigins?.[placeholder - 1];
+      return !!origins && origins.length > 0 && origins.every((line) => {
+        const read = byLine.get(`${call.file}#${call.enclosingFunction ?? ''}#${line}`);
+        return !!read && scoped(read);
+      });
+    });
+  };
+  return judge;
+}
+
+/**
  * The tenant column the query should filter on, as code: the first declared
  * column of the tables that is a tenant column (`\`tenant_id\``), or the
  * configured names when no table declares one.
@@ -531,6 +576,10 @@ const missingOrgFilter: RuleDefinition<MissingOrgFilterNeeds> = {
       orgFilterColumns: asStringArray(ctx.thresholds.orgFilterColumns),
       organizationPatterns: asStringArray(ctx.thresholds.organizationPatterns),
     };
+
+    const tenantScoped = (call: ResolvedQuery): boolean =>
+      hasSqlTenantPredicate(call, tenantColumnSet) || hasOrganizationFilter(call.queryText, predicateConfig);
+    const keyedByScopedRead = scopedKeyLookup(ctx.facts['data-access-calls'], resolution, tenantScoped);
 
     for (const call of ctx.facts['data-access-calls']) {
       // Resolve ORM schema-object identifiers to their declared SQL names
@@ -596,6 +645,10 @@ const missingOrgFilter: RuleDefinition<MissingOrgFilterNeeds> = {
         // A predicate bound to a UNIQUE / PRIMARY-KEY column returns at most one
         // row — the bootstrap-lookup shape (`eq(apiKey.prefix, …)`). Scoping by
         // tenant is structurally unnecessary here, so the rule stays quiet.
+        continue;
+      } else if (keyedByScopedRead(call)) {
+        // `WHERE id = $1` with an id this function only ever scanned from a
+        // tenant-filtered read: the lookup can only reach that tenant's row.
         continue;
       }
 

@@ -2188,6 +2188,35 @@ export function selectedColumns(ast: AST): Set<string> {
   return out;
 }
 
+/**
+ * The columns a statement's WHERE pins with an equality to a numbered bind
+ * placeholder, in its top-level AND conjunction (`WHERE id = $1 AND x = 'y'`
+ * → `id`/1). An OR branch pins nothing.
+ * @param ast The parsed statement.
+ * @returns Each pinned column (lowercased) with its placeholder number.
+ */
+export function whereKeyPlaceholders(ast: AST): { column: string; placeholder: number }[] {
+  const out: { column: string; placeholder: number }[] = [];
+  const columnOf = (n: { type?: unknown; column?: unknown } | null | undefined): string | null => {
+    if (n?.type !== 'column_ref') return null;
+    const c = typeof n.column === 'string' ? n.column : (n.column as { expr?: { value?: unknown } } | undefined)?.expr?.value;
+    return typeof c === 'string' ? c.toLowerCase() : null;
+  };
+  const placeholderOf = (n: { type?: unknown; prefix?: unknown; name?: unknown } | null | undefined): number | null =>
+    n?.type === 'var' && n.prefix === '$' && typeof n.name === 'number' ? n.name : null;
+  const visit = (e: unknown): void => {
+    const b = e as { type?: string; operator?: string; left?: never; right?: never } | null;
+    if (b?.type !== 'binary_expr') return;
+    if (b.operator === 'AND') { visit(b.left); visit(b.right); return; }
+    if (b.operator !== '=') return;
+    const column = columnOf(b.left) ?? columnOf(b.right);
+    const placeholder = placeholderOf(b.right) ?? placeholderOf(b.left);
+    if (column !== null && placeholder !== null) out.push({ column, placeholder });
+  };
+  visit((ast as { where?: unknown }).where);
+  return out;
+}
+
 /** {@link whereColumnRefs}, recursive over nested read branches. */
 function whereColumnRefsOf(ast: AST): Set<string> {
   const refs = new Set<string>();

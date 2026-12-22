@@ -401,6 +401,11 @@ export type ResolvedQuery = {
    *  no parsed SQL). A read that returns the tenant column is enumerating
    *  rows across tenants on purpose. */
   sqlSelectedColumns?: string[] | null;
+  /** The columns the WHERE pins to a numbered placeholder (`id = $1`). */
+  whereKeyPlaceholders?: { column: string; placeholder: number }[];
+  /** Per bound value, the lines of the same-function calls whose result scan
+   *  is its only assignment (see DataAccessCallCandidate.bindArgOrigins). */
+  bindArgOrigins?: readonly (readonly number[] | null)[];
   hasParameterizedQuery: boolean;
   hasSqlInjectionRisk: boolean;
   /** True when the injection risk is manually quote-escaped (downgrades severity). */

@@ -15,6 +15,7 @@ import type { RootResolutionEnv } from '../provenance/receiverRoot.js';
 import { buildGoBindingEnv, buildGoImportMap, classifyGoRootIdentifier, classifyGoSelector, goEnclosingScope, isGoNonDbStdlibRoot } from '../go/goResolution.js';
 import type { GoResolutionEnv } from '../go/goResolution.js';
 import { getRawNode } from '../tree-sitter/rawNode.js';
+import { goBindArgOrigins } from '../go/goBindOrigins.js';
 import { DB_BINDING_NAMES, DB_WRAPPER_NAMES, SQL_TAG_NAMES } from '../sql/sqlTags.js';
 import { findEnclosingFunctionIdentity, functionIdentityLabel } from '../functionIdentity.js';
 import { DEFAULT_ORG_PREDICATE_PATTERNS, hasOrganizationFilter } from '../../core/orgFilterTiers.js';
@@ -3123,7 +3124,15 @@ function buildDataAccessCallCandidate(
     querySql,
     interpolatedSqlText: querySql.unprovenParts.length > 0 && adapter.name !== 'go' ? interpolatedSqlSkeleton(node, adapter, sourceCode) : null,
     arm4CalleeName: wrapperCalleeNameForTemplate(node, adapter, sourceCode),
+    ...goBindings(node, adapter),
   };
+}
+
+/** Go: where each value the call binds comes from (see goBindArgOrigins). */
+function goBindings(node: ASTNode, adapter: LanguageAdapter): { bindArgOrigins?: (number[] | null)[] } {
+  if (adapter.name !== 'go' || adapter.getNodeType(node) !== 'call_expression') return {};
+  const origins = goBindArgOrigins(getRawNode(node));
+  return origins ? { bindArgOrigins: origins } : {};
 }
 
 /**

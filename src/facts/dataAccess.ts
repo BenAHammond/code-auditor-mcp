@@ -182,6 +182,11 @@ export type DataAccessCallCandidate = {
    *  'QueryRowContext'}`), or null when the receiver is not a call. A call on a
    *  value that is no handle (a row, a result) is no database call. */
   readonly handleResultOf?: GoCallOnResult | null;
+  /** Per value the call binds after its SQL (`$1`, `$2`, …), the lines of the
+   *  earlier calls in the same function whose result scan is its only
+   *  assignment, or null when anything else assigns it. Absent when the
+   *  language cannot tell or the call binds nothing (Go: `goBindArgOrigins`). */
+  readonly bindArgOrigins?: readonly (readonly number[] | null)[];
   /** `shouldSkipCallForTemplateArg` — drop a call rediscovered via its template
    *  argument (a multi-line template starts on a later line than its call, so the
    *  line dedup does not collapse them). */
