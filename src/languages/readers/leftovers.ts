@@ -12,6 +12,8 @@
  *   that opens with a `#!` line and a Go `package main` are not read for prints.
  */
 import type { ASTNode } from '../types.js';
+import { GO_LEFTOVER_SYNTAX } from '../go/leftoverSyntax.js';
+import { TS_LEFTOVER_SYNTAX } from '../typescript/leftoverSyntax.js';
 
 /** What kind of leftover a construct is. */
 export type LeftoverKind = 'work-marker' | 'debugger' | 'debug-print';
@@ -26,8 +28,17 @@ export interface Leftover {
 }
 
 const MARKER = /^(?:\/\/+|\/\*+|#)\s*\**\s*(?:(TODO|FIXME|XXX|HACK)\b|(BUG)\b)/i;
-const CONSOLE_PRINTS = new Set(['log', 'info', 'debug', 'trace', 'dir', 'dirxml', 'table']);
-const GO_PRINTS = new Set(['fmt.Print', 'fmt.Printf', 'fmt.Println', 'print', 'println']);
+
+/** What the leftover walk asks of a language. */
+export interface LeftoverSyntax {
+  /** Whether the file's stdout is its output (a program entry point), so prints are deliberate. */
+  printsAreOutput(source: string): boolean;
+  /** Whether a call's callee, whitespace removed, prints to stdout. */
+  isDebugPrint(callee: string): boolean;
+}
+
+/** Each language's answers; a language with none of its own is read as TypeScript. */
+const SYNTAX: Readonly<Record<string, LeftoverSyntax>> = { go: GO_LEFTOVER_SYNTAX };
 
 /**
  * The marker a comment opens with, if any.
@@ -55,7 +66,8 @@ export function findLeftovers(root: ASTNode, source: string, language: string): 
   const at = (n: ASTNode, kind: LeftoverKind, construct: string): void => {
     out.push({ line: n.location.start.line, column: n.location.start.column + 1, kind, construct });
   };
-  const printsAreOutput = source.startsWith('#!') || (language === 'go' && /^\s*package\s+main\b/m.test(source));
+  const syntax = SYNTAX[language] ?? TS_LEFTOVER_SYNTAX;
+  const printsAreOutput = source.startsWith('#!') || syntax.printsAreOutput(source);
 
   const visit = (node: ASTNode): void => {
     if (node.type === 'comment') {
@@ -65,16 +77,10 @@ export function findLeftovers(root: ASTNode, source: string, language: string): 
       at(node, 'debugger', 'debugger');
     } else if (node.type === 'call_expression' && !printsAreOutput) {
       const callee = text(node.children?.[0] ?? node).replace(/\s+/g, '');
-      if (language === 'go' ? GO_PRINTS.has(callee) : isConsolePrint(callee)) at(node, 'debug-print', callee);
+      if (syntax.isDebugPrint(callee)) at(node, 'debug-print', callee);
     }
     for (const child of node.children ?? []) visit(child);
   };
   visit(root);
   return out.sort((a, b) => a.line - b.line || a.column - b.column);
-}
-
-/** `console.log(...)` and its stdout siblings; `console.warn`/`error` are diagnostics. */
-function isConsolePrint(callee: string): boolean {
-  const [object, method, ...rest] = callee.split('.');
-  return object === 'console' && rest.length === 0 && CONSOLE_PRINTS.has(method);
 }
