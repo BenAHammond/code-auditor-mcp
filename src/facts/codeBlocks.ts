@@ -55,10 +55,11 @@ export type CodeBlockFragment = {
   /** Go literals of a named type only: the type (`Config`, `pkg.Opts`).
    *  Literals of different types are never compared. */
   literalType?: string;
-  /** Object literals keyed by field name: each field's value when it is a
-   *  plain literal (`1`, `'a'`, `true`, `null`), so two literals whose shared
-   *  field holds different literals (`id: 1` / `id: 2`) are rows of one shape,
-   *  not repeated code. Fields with any other value are absent. */
+  /** TypeScript/JavaScript object literals, keyed by field name: each field's
+   *  value when it is a plain literal (`1`, `'a'`, `true`, `null`). Literals for
+   *  one target share keys by its type, so a shared field holding different
+   *  literals (`id: 1` / `id: 2`) is shape, not repeated code. Fields with any
+   *  other value are absent; Go maps (free keys) carry none. */
   literalValues?: Record<string, string>;
   /** Chains only: the chain starts at a name the file imports from a package
    *  (`log.Ctx(ctx).Error()…`, `z.string().min()`), so its methods are that

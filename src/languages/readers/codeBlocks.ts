@@ -225,23 +225,18 @@ function bareKeyName(key: ASTNode, getText: (node: ASTNode) => string): string {
   return t;
 }
 
-/** tree-sitter node types of a plain literal value (TypeScript and Go). */
-const PLAIN_LITERALS = new Set([
-  'string', 'template_string', 'number', 'true', 'false', 'null', 'undefined',
-  'interpreted_string_literal', 'raw_string_literal', 'int_literal', 'float_literal', 'nil',
-]);
+/** tree-sitter node types of a plain TypeScript/JavaScript literal value. */
+const PLAIN_LITERALS = new Set(['string', 'template_string', 'number', 'true', 'false', 'null', 'undefined']);
 
-/** An object literal's fields whose value is a plain literal, by field name (`{ id: 1 }` → `{ id: '1' }`). */
+/** A TypeScript object literal's fields whose value is a plain literal, by field name (`{ id: 1 }` → `{ id: '1' }`). */
 function objectLiteralValues(node: ASTNode, getText: (n: ASTNode) => string): Record<string, string> {
   const values: Record<string, string> = {};
   for (const child of node.children ?? []) {
-    if (child.type !== 'pair' && child.type !== 'keyed_element') continue;
+    if (child.type !== 'pair') continue;
     const key = child.children?.[0];
     const value = child.children?.[child.children.length - 1];
     const name = key ? bareKeyName(key, getText) : '';
-    // A Go keyed_element wraps its value in a literal_element.
-    const inner = value?.type === 'literal_element' ? value.children?.[0] : value;
-    if (name && inner && inner !== key && PLAIN_LITERALS.has(inner.type)) values[name] = getText(inner).trim();
+    if (name && value && value !== key && PLAIN_LITERALS.has(value.type)) values[name] = getText(value).trim();
   }
   return values;
 }
@@ -384,7 +379,10 @@ function extractFragments(ctx: BlockContext): CodeBlockFact[] {
       fragmentKind: 'object',
       target,
       names,
-      ...(literalType ? { literalType: getText(literalType).trim() } : { literalValues: objectLiteralValues(node, getText) }),
+      ...(literalType ? { literalType: getText(literalType).trim() } : {}),
+      // A TypeScript reassignment must match the target's type, so two literals
+      // for one target share their keys by type; a Go map's keys are free.
+      ...(node.type === 'object' ? { literalValues: objectLiteralValues(node, getText) } : {}),
       text: getText(node),
     });
   };
