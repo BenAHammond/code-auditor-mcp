@@ -5,6 +5,7 @@
  */
 
 import type { AST, ASTNode } from '../types.js';
+import { goNolintCovers } from './goNolint.js';
 import type { CrossLanguageEntity, ParameterInfo } from '../../facts/crossLanguage.js';
 import { walkAST, getNodeText, getFieldNode, calculateComplexity, isExported } from '../adapterBridge.js';
 import { clSignatureText, clBodyText, clNodeName, clEntityId, clCollectCallees, clCollectFileReferences, clCollectNamespaceBindings, clMakeFunction } from '../entityExtraction.js';
@@ -73,6 +74,7 @@ function clExtractGoEntities(
   const namespaceImports = clCollectNamespaceBindings(root, sourceCode, 'go');
   const packageClause = (root.children ?? []).find((c) => c.type === 'package_clause');
   const packageId = packageClause?.children?.find((c) => c.type === 'package_identifier');
+  let lines: string[] | null = null;
   const goPackage = packageId ? getNodeText(packageId, sourceCode) : undefined;
   walkAST(root, (node) => {
     // tree-sitter-go gives a method its own node type; a file holding only
@@ -101,6 +103,8 @@ function clExtractGoEntities(
       if (node.type === 'function_declaration' && (name === 'init' || (name === 'main' && (goPackage ?? 'main') === 'main'))) {
         entity.metadata.runtimeEntry = true;
       }
+      // golangci's `unused` linter suppressed on the declaration (`//nolint:unused`, or a bare `//nolint`).
+      if (goNolintCovers(lines ??= sourceCode.split('\n'), line, 'unused')) entity.metadata.declaredUnused = true;
       out.push(entity);
       return;
     }

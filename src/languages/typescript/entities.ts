@@ -7,6 +7,7 @@
 import type { AST, ASTNode } from '../types.js';
 import type { CrossLanguageEntity, ParameterInfo } from '../../facts/crossLanguage.js';
 import { walkAST, getNodeText, getFieldNode, calculateComplexity, isExported } from '../adapterBridge.js';
+import { tsDeclaredUnused } from './unusedSuppression.js';
 import { clSignatureText, clBodyText, clNodeName, clEntityId, clCollectCallees, clIsNestedFunction, clCollectFileReferences, clCollectNamespaceBindings, clMakeFunction } from '../entityExtraction.js';
 
 function clExtractTSParams(node: ASTNode, sourceCode: string): ParameterInfo[] {
@@ -51,6 +52,8 @@ function clExtractTSEntities(
 ): void {
   const fileReferences = clCollectFileReferences(root, sourceCode);
   const namespaceImports = clCollectNamespaceBindings(root, sourceCode, lang);
+  let lines: string[] | null = null;
+  const declaredUnused = (line: number): boolean => tsDeclaredUnused(lines ??= sourceCode.split('\n'), line);
   walkAST(root, (node) => {
     if (node.type === 'function_declaration' || node.type === 'method_definition') {
       const name = clNodeName(node, sourceCode);
@@ -81,6 +84,7 @@ function clExtractTSEntities(
       entity.metadata.fileReferences = fileReferences;
       entity.metadata.namespaceImports = namespaceImports;
       entity.metadata.isNested = clIsNestedFunction(node);
+      if (declaredUnused(line)) entity.metadata.declaredUnused = true;
       out.push(entity);
       return;
     }
@@ -104,6 +108,7 @@ function clExtractTSEntities(
       entity.metadata.fileReferences = fileReferences;
       entity.metadata.namespaceImports = namespaceImports;
       entity.metadata.isNested = clIsNestedFunction(node);
+      if (declaredUnused(line)) entity.metadata.declaredUnused = true;
       out.push(entity);
       return;
     }

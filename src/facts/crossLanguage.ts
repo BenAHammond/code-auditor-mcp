@@ -189,6 +189,7 @@ export interface DependencyNode {
   isMethod?: boolean;                    // method_definition — dispatched via `this.`/receiver, invisible to the name-only call graph
   isNested?: boolean;                    // lexically scoped inside another function — a flat call graph cannot model its use
   runtimeEntry?: boolean;                // the language's runtime calls it (reader-marked), so no in-repo caller is expected
+  declaredUnused?: boolean;              // the source suppresses its language's unused-symbol lint on it (reader-marked)
 }
 
 export interface DependencyEdge {

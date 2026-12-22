@@ -38,6 +38,10 @@ export type Entity = {
     /** The language's runtime calls this function itself (Go: `main` in
      *  package main, every `init`), so no in-repo caller is expected. */
     runtimeEntry?: boolean;
+    /** The source suppresses its language's unused-symbol lint on this
+     *  declaration (`eslint-disable-next-line no-unused-vars`, `//nolint:unused`):
+     *  the author has recorded that nothing uses it. */
+    declaredUnused?: boolean;
     /** A whole-file module node, linked to other modules by `module-links`. */
     isModule?: boolean;
     fileReferences?: string[];

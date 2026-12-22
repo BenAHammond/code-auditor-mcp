@@ -341,6 +341,9 @@ class DependencyGraphBuilderCore {
       // Go's `main` in package main and every `init`), so an in-repo caller
       // never exists. A calling convention, not a configurable exclusion.
       if (node.runtimeEntry) return false;
+      // The author suppressed the language's own unused-symbol lint on it:
+      // "nothing uses this" is already recorded in the source.
+      if (node.declaredUnused) return false;
       if (reachedNodes.has(node.id)) return false;
       if (node.exported) return false;
       if (isNameReferenced(node.name, node.file, index)) return false;
@@ -436,6 +439,7 @@ class DependencyGraphBuilderTraversal extends DependencyGraphBuilderCore {
       isMethod: entity.metadata?.isMethod === true,
       isNested: entity.metadata?.isNested === true,
       ...(entity.metadata?.runtimeEntry === true ? { runtimeEntry: true } : {}),
+      ...(entity.metadata?.declaredUnused === true ? { declaredUnused: true } : {}),
     }));
   }
 
