@@ -2,6 +2,11 @@ import { describe, it, expect } from 'vitest';
 import { expandUtility } from './tailwindExpander.js';
 import type { TailwindThemeTokens } from '../../facts/styles.js';
 
+/** A theme with empty scales, overridden by `scales`. */
+function theme(scales: Partial<TailwindThemeTokens>): TailwindThemeTokens {
+  return { colors: {}, spacing: {}, fontSize: {}, borderRadius: {}, ...scales };
+}
+
 /**
  * Regression: `shadow-*` box-shadow utilities must resolve against a boxShadow
  * scale or resolve to nothing. They must never fall through the spacing →
@@ -12,12 +17,7 @@ import type { TailwindThemeTokens } from '../../facts/styles.js';
 describe('tailwindExpander — box-shadow scale isolation', () => {
   // Tokens shaped like a shadcn-style theme: no boxShadow scale, but `md` present
   // in both fontSize and borderRadius so a fallthrough would land on a value.
-  const tokens: TailwindThemeTokens = {
-    colors: {},
-    spacing: {},
-    fontSize: { md: '0.875rem' },
-    borderRadius: { md: 'calc(var(--radius) - 2px)' },
-  };
+  const tokens = theme({ fontSize: { md: '0.875rem' }, borderRadius: { md: 'calc(var(--radius) - 2px)' } });
 
   it('shadow-md resolves to nothing (no boxShadow scale, no cross-scale fallthrough)', () => {
     const decls = expandUtility('shadow-md', tokens, '/x/Component.tsx', 1);
@@ -34,10 +34,29 @@ describe('tailwindExpander — box-shadow scale isolation', () => {
     expect(decls).toEqual([]);
   });
 
-  it('a length-valued utility still resolves against the spacing scale', () => {
-    const decls = expandUtility('border-2', { ...tokens, spacing: { '2': '8px' } }, '/x/Component.tsx', 1);
-    expect(decls.length).toBeGreaterThan(0);
-    expect(decls[0].value ?? decls[0].rawValue).toBe('8px');
+});
+
+describe('tailwindExpander — utilities whose numbers are not spacing units', () => {
+  // A spacing token of 8px at key 2: a fall-through to the spacing scale would land on it.
+  const tokens = theme({ spacing: { '2': '8px', '1': '4px', '10': '40px' } });
+  const valueOf = (cls: string) => expandUtility(cls, tokens, '/x/Component.tsx', 1).map((d) => [d.property, d.value ?? d.rawValue]);
+
+  it('border widths are px of the number, not the spacing scale', () => {
+    const all = valueOf('border-2');
+    expect(all.length).toBeGreaterThan(0);
+    expect(all.every(([p, v]) => /^border-.*width$/.test(p) && v === '2px')).toBe(true);
+    expect(valueOf('border-l-2')).toEqual([['border-left-width', '2px']]);
+  });
+
+  it('flex is unitless, and z-index, order, opacity, duration, scale and rotate give no px value', () => {
+    expect(valueOf('flex-1')).toEqual([['flex', '1 1 0%']]);
+    for (const cls of ['z-10', 'order-2', 'opacity-50', 'duration-150', 'scale-50', 'rotate-45']) {
+      expect(valueOf(cls).filter(([, v]) => /px$/.test(String(v))), cls).toEqual([]);
+    }
+  });
+
+  it('flex-row is a direction, not a flex value', () => {
+    expect(valueOf('flex-row')).toEqual([['flex-direction', 'row']]);
   });
 });
 
@@ -46,12 +65,11 @@ describe('tailwindExpander — per-property scale isolation', () => {
   // cross-scale fallthrough lands on the wrong value. fontSize and
   // borderRadius both carry a value; spacing carries numeric keys a line-height
   // or letter-spacing utility must never borrow.
-  const tokens: TailwindThemeTokens = {
-    colors: {},
+  const tokens = theme({
     spacing: { '4': '16px' },
     fontSize: { lg: '1.125rem' },
     borderRadius: { md: 'calc(var(--radius) - 2px)', lg: '8px' },
-  };
+  });
 
   it('text-lg resolves against the fontSize scale', () => {
     const decls = expandUtility('text-lg', tokens, '/x/Component.tsx', 1);

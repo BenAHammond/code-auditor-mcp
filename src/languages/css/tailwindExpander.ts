@@ -147,8 +147,8 @@ const UTILITY_MAP: Record<string, UtilityMapping> = {
   'shadow-': { property: 'box-shadow', valuePrefix: 'shadow-' },
 
   // -- Transforms -----------------------------------------------------------
-  'scale': { property: 'transform' },
-  'rotate': { property: 'transform' },
+  'scale': { property: 'scale' },
+  'rotate': { property: 'rotate' },
   'translate-x': { property: 'transform' },
   'translate-y': { property: 'transform' },
 
@@ -705,6 +705,43 @@ function resolveColorValue(value: string, tokens: TailwindThemeTokens): string |
   return null;
 }
 
+/** A bare non-negative integer, as the value of `z-10` or `border-2`. */
+const INTEGER = /^\d+$/;
+
+/** The value of a whole-number utility, or a named keyword. */
+function integerOr(keywords: Record<string, string>): (value: string) => string | null {
+  return (value) => (INTEGER.test(value) ? value : keywords[value] ?? null);
+}
+
+/** The value of a whole-number utility with a unit appended (`border-2` → `2px`). */
+function integerWith(unit: string): (value: string) => string | null {
+  return (value) => (INTEGER.test(value) ? `${value}${unit}` : null);
+}
+
+/**
+ * Properties with their own value scale in Tailwind's utility reference: the
+ * number in the class is not a spacing unit. Keywords not listed resolve to
+ * nothing.
+ */
+const OWN_VALUE_SCALES: Record<string, (value: string) => string | null> = {
+  'border-width': integerWith('px'),
+  'border-top-width': integerWith('px'),
+  'border-right-width': integerWith('px'),
+  'border-bottom-width': integerWith('px'),
+  'border-left-width': integerWith('px'),
+  flex: (value) => (INTEGER.test(value) ? `${value} 1 0%` : ({ auto: '1 1 auto', initial: '0 1 auto', none: 'none' } as Record<string, string>)[value] ?? null),
+  'flex-grow': integerOr({}),
+  'flex-shrink': integerOr({}),
+  'z-index': integerOr({ auto: 'auto' }),
+  order: integerOr({ first: '-9999', last: '9999', none: '0' }),
+  opacity: integerWith('%'),
+  'transition-duration': integerWith('ms'),
+  'transition-delay': integerWith('ms'),
+  'grid-column': (value) => (INTEGER.test(value) ? `span ${value} / span ${value}` : value === 'full' ? '1 / -1' : null),
+  scale: integerWith('%'),
+  rotate: integerWith('deg'),
+};
+
 function resolveSpacingValue(value: string, tokens: TailwindThemeTokens, property?: string): string | null {
   // A utility resolves against the scale its own property uses, or resolves to
   // nothing — it must never fall through the spacing → fontSize → borderRadius
@@ -733,6 +770,13 @@ function resolveSpacingValue(value: string, tokens: TailwindThemeTokens, propert
     default:
       break;
   }
+
+  // Properties whose numbers are not spacing units, valued as Tailwind's
+  // utility reference documents them (`border-2` is 2px, `flex-1` is
+  // `flex: 1 1 0%`, `z-10` is 10). Without these they reached the spacing block
+  // below and `border-2` became 8px, `flex-1` 4px.
+  const own = OWN_VALUE_SCALES[property ?? ''];
+  if (own) return own(value);
 
   // Spacing-scale properties (margin/padding/gap/width/height/inset/…).
   if (tokens.spacing[value]) return tokens.spacing[value];
