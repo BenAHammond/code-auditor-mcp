@@ -471,6 +471,22 @@ function recordTailwindClasses(
   }
 }
 
+/** Record class tokens as tailwind declarations, each at its own line and column. */
+function recordTailwindTokens(
+  tokens: ClassToken[],
+  sourceCode: string,
+  tailwindTokens: TailwindThemeTokens | undefined,
+  filePath: string,
+  declarations: NormalizedDeclaration[],
+): void {
+  for (const token of tokens) {
+    const { line, column } = lineAndColumn(sourceCode, token.offset);
+    const before = declarations.length;
+    recordTailwindClasses([token.name], tailwindTokens, filePath, line, declarations);
+    for (let i = before; i < declarations.length; i++) declarations[i] = { ...declarations[i], column };
+  }
+}
+
 function extractFromClassName(
   node: ASTNode,
   sourceCode: string,
@@ -495,24 +511,21 @@ function extractFromClassName(
       rawValue = rawValue.slice(1, -1);
     }
 
-    const classNames = rawValue.split(/\s+/).filter(Boolean);
-    const line = getLine(sourceCode, valueNode.range[0]);
-
-    recordTailwindClasses(classNames, tailwindTokens, filePath, line, declarations);
+    // Each class at its own place (a long className can span lines).
+    const quoted = /^["']/.test(sourceCode[valueNode.range[0]] ?? '') ? 1 : 0;
+    const tokens = classTokens(rawValue, valueNode.range[0] + quoted);
+    recordTailwindTokens(tokens, sourceCode, tailwindTokens, filePath, declarations);
   } else {
     // Dynamic expression: className={clsx(...)} or className={`...`}
     const exprNode = findChildByType(node, 'jsx_expression');
     if (exprNode) {
       const line = getLine(sourceCode, node.range[0]);
       const exprText = sourceCode.slice(exprNode.range[0], exprNode.range[1]);
-      const classNames = extractStaticStringsFromExpression(exprText);
-
-      if (tailwindTokens && classNames.length > 0) {
-        for (const className of classNames) {
-          const expanded = expandUtility(className, tailwindTokens, filePath, line);
-          declarations.push(...expanded);
-        }
-      }
+      // Each class in each string of the expression at its own line and column,
+      // so the same class in two ternary arms is two findings in two places.
+      const tokens = extractStaticStringsFromExpression(exprText)
+        .map((t) => ({ name: t.name, offset: exprNode.range[0] + t.offset }));
+      if (tailwindTokens && tokens.length > 0) recordTailwindTokens(tokens, sourceCode, tailwindTokens, filePath, declarations);
 
       // Mark as potentially unresolvable (for R3.3 exempt handling)
       if (exprText.includes('clsx') || exprText.includes('classnames') || exprText.includes('`')) {
@@ -914,20 +927,37 @@ function extractTokenRef(rawValue: string): string | null {
   return match ? match[1] : null;
 }
 
-function extractStaticStringsFromExpression(expr: string): string[] {
-  const strings: string[] = [];
-
-  // Extract static string literals from template literals and clsx calls
+function extractStaticStringsFromExpression(expr: string): ClassToken[] {
+  const tokens: ClassToken[] = [];
+  // Static string literals in a ternary, clsx call or array: each class token
+  // with its offset in `expr` (past the opening quote).
   const strRegex = /'([^']*)'|"([^"]*)"/g;
   let match: RegExpExecArray | null;
-
   while ((match = strRegex.exec(expr)) !== null) {
     const str = match[1] ?? match[2];
-    if (str) {
-      const parts = str.split(/\s+/).filter(Boolean);
-      strings.push(...parts);
-    }
+    if (str) tokens.push(...classTokens(str, match.index + 1));
   }
+  return tokens;
+}
 
-  return strings;
+/** A class name and its offset in the text it was read from. */
+interface ClassToken {
+  name: string;
+  offset: number;
+}
+
+/** The whitespace-separated class names of `text`, each with its offset plus `base`. */
+function classTokens(text: string, base: number): ClassToken[] {
+  const out: ClassToken[] = [];
+  const re = /\S+/g;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(text)) !== null) out.push({ name: m[0], offset: base + m.index });
+  return out;
+}
+
+/** The 1-indexed line and column of `offset` in `sourceCode`. */
+function lineAndColumn(sourceCode: string, offset: number): { line: number; column: number } {
+  const before = sourceCode.slice(0, offset);
+  const lastNewline = before.lastIndexOf('\n');
+  return { line: before.split('\n').length, column: offset - lastNewline };
 }

@@ -126,6 +126,8 @@ export interface StyleDeclRow {
   mechanism: string;
   file_path: string;
   line: number;
+  /** 1-indexed column, when the extractor recorded one. */
+  column?: number;
   context: string | null;
   token_ref: string | null;
 }
@@ -147,6 +149,7 @@ function toDeclRow(d: StylesDeclaration): StyleDeclRow {
     mechanism: d.mechanism,
     file_path: d.filePath,
     line: d.line,
+    ...(d.column !== undefined ? { column: d.column } : {}),
     context: d.context,
     token_ref: d.tokenRef,
   };
@@ -182,6 +185,8 @@ export interface StyleViolationClassification {
   rule: string;
   symbol?: string;
   resolution?: Resolution;
+  /** The column of the value the finding is about; 1 when unknown. */
+  column?: number;
 }
 
 export type StylesViolationReporter<R = Finding> = (
@@ -191,7 +196,7 @@ export type StylesViolationReporter<R = Finding> = (
   classification: StyleViolationClassification,
 ) => R;
 
-/** The legacy `makeViolation` always pinned `column: 1`. */
+/** A finding at the value's column when the classification carries one, else column 1. */
 const makeFinding: StylesViolationReporter = (filePath, line, message, classification) => {
   const f: Finding = {
     ruleId: classification.rule,
@@ -199,7 +204,7 @@ const makeFinding: StylesViolationReporter = (filePath, line, message, classific
     message,
     file: filePath,
     line,
-    column: 1,
+    column: classification.column ?? 1,
   };
   if (classification.symbol) f.symbol = classification.symbol;
   if (classification.resolution) f.resolution = classification.resolution;
@@ -433,7 +438,7 @@ function detectOffScaleValues(
           `Off-scale "${property}" value: "${decl.raw_value}" (${px}px) ` +
           `is not on the project's declared ${label}. ` +
           `Nearest scale values: ${lower}px or ${upper}px.`,
-          { severity: 'high', rule: 'styles/off-scale', symbol: declValueKey(decl) },
+          { severity: 'high', rule: 'styles/off-scale', symbol: declValueKey(decl), column: decl.column },
         ));
       }
     }
@@ -558,7 +563,7 @@ function detectTokenBypass(
       `Token bypass: "${d.raw_value}" for "${d.property}" matches design ` +
       `token "${tokenInfo.name}" but was used as a raw value. ` +
       `Use the token reference instead to keep styles consistent.`,
-      { severity: 'high', rule: 'styles/token-bypass', symbol: declValueKey(d) },
+      { severity: 'high', rule: 'styles/token-bypass', symbol: declValueKey(d), column: d.column },
     ));
   }
 
@@ -888,7 +893,7 @@ function detectZIndexSingletons(
         d.line,
         `Singleton z-index: z-index: ${val} is used only once. ` +
         `Consider whether this value belongs in a shared z-index scale.`,
-        { severity: 'high', rule: 'styles/z-index-singleton', symbol: declValueKey(d) },
+        { severity: 'high', rule: 'styles/z-index-singleton', symbol: declValueKey(d), column: d.column },
       ));
     }
   }

@@ -25,6 +25,9 @@ export interface NormalizedDeclaration {
   /** 1-indexed line number. */
   line: number;
 
+  /** 1-indexed column of the value in source, when the extractor knows it (a class token in a className). */
+  column?: number;
+
   /**
    * The enclosing context:
    * - CSS/SCSS: the selector (e.g. ".card .header")
@@ -144,6 +147,8 @@ export type StylesDeclaration = {
   mechanism: string;
   filePath: string;
   line: number;
+  /** 1-indexed column of the value, when known. */
+  column?: number;
   context: string | null;
   variantContext: string | null;
   tokenRef: string | null;
