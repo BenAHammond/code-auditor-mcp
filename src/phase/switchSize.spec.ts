@@ -55,4 +55,11 @@ describe('switch-size', () => {
     expect(f.message).toMatch(/^Type switch has 10 case clauses/);
     expect(f.suggestion).toContain('interface method each type implements');
   });
+
+  it('gives the dismiss path for a switch that is right as it stands', async () => {
+    for (const typeSwitch of [false, true]) {
+      const [f] = await switchFindings(goSwitch(9, typeSwitch));
+      expect(f.suggestion).toContain('code-audit dismiss <fingerprint> --reason');
+    }
+  });
 });

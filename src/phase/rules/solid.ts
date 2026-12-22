@@ -566,6 +566,9 @@ const functionSize: RuleDefinition<typeof FUNCTION_SIZE_NEEDS> = {
 /** Most case clauses (`default` included) a switch may have before it is reported. */
 const SWITCH_CASE_LIMIT = 8;
 
+/** How to clear a switch that is right as it stands. */
+const SWITCH_DISMISS = 'dismiss this finding with that reason (`code-audit dismiss <fingerprint> --reason "…"`).';
+
 const switchSize: RuleDefinition<typeof SWITCH_SIZE_NEEDS> = {
   id: 'switch-size',
   analyzer: 'solid',
@@ -589,8 +592,10 @@ const switchSize: RuleDefinition<typeof SWITCH_SIZE_NEEDS> = {
           file: sw.file, line: sw.line, column: 0, symbol: undefined,
         }),
         suggestion: typeSwitch
-          ? 'Move the per-type behaviour behind an interface method each type implements, or merge cases that do the same thing (`case A, B:`). A type switch over a closed set of types may stay if every case is distinct.'
-          : 'If each case maps a value to a result, replace the cases with a lookup table (a map from case value to result, with the default as the missing-key branch). Otherwise merge cases that do the same thing (`case a, b:`) or move each case body into its own function.',
+          ? 'Move the per-type behaviour behind an interface method each type implements, or merge cases that do the same thing (`case A, B:`). '
+            + `If every case is distinct over a closed set of types (built-in types, a fixed set of message or option types), keep it and ${SWITCH_DISMISS}`
+          : 'If each case maps a value to a result, replace the cases with a lookup table (a map from case value to result, with the default as the missing-key branch). Otherwise merge cases that do the same thing (`case a, b:`) or move each case body into its own function. '
+            + `If the cases are distinct steps that read best side by side, keep it and ${SWITCH_DISMISS}`,
       });
     }
     return out;
