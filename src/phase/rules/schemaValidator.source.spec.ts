@@ -99,7 +99,7 @@ describe('field types as JSON carries them', () => {
       'job.ts': 'export interface Job { id: number; count: number }',
     });
     expect(f.map((x) => x.rule)).toEqual(['schema-field-mismatch']);
-    expect(f[0].message).toMatch(/'count' is string in Job \(m\.go:3\) but number in Job/);
+    expect(f[0].message).toContain("'count' is `string` (a JSON string) in Job (m.go:3) but `number` (a JSON number) in Job (job.ts:1)");
   });
 
   it('counter-case: a TS union mixing a literal and a number is not widened to string', async () => {

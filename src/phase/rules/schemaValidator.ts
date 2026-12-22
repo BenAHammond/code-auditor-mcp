@@ -32,7 +32,7 @@ const CONTRACT_RULES: ReadonlyArray<{ ruleId: ContractRule; severity: Finding['s
 function findingsFor(found: readonly ContractFinding[], ruleId: ContractRule, severity: Finding['severity']): Finding[] {
   return found
     .filter((f) => f.rule === ruleId)
-    .map((f) => ({ ruleId, severity, message: f.message, file: f.file, line: f.line, symbol: f.fieldName }));
+    .map((f) => ({ ruleId, severity, message: f.message, suggestion: f.suggestion, file: f.file, line: f.line, symbol: f.fieldName }));
 }
 
 /** One contract rule over the `wire-schemas` fact. */

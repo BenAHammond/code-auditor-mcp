@@ -241,6 +241,29 @@ function where(shape: ContractShape): string {
   return `${shape.file.split('/').pop()}:${shape.line}`;
 }
 
+/**
+ * A shape as a finding names it: its type name and where it is declared.
+ * Paired shapes share a name, so the file is what tells the two sides apart.
+ * @param shape The shape.
+ * @returns `AuditLog (audit.go:23)`.
+ */
+function side(shape: ContractShape): string {
+  return `${shape.name} (${where(shape)})`;
+}
+
+/**
+ * The JSON a kind travels as, for the reason a mismatch matters.
+ * @param kind A field's kind.
+ * @returns `a JSON string`, `a JSON array`, `a JSON object`, ….
+ */
+function jsonKind(kind: string): string {
+  const k = kind.trim();
+  if (k.startsWith('list<')) return 'a JSON array';
+  if (k === 'string' || k === 'number' || k === 'boolean' || k === 'null') return `a JSON ${k}`;
+  if (k === 'any') return 'any JSON value';
+  return isObjectKind(k) ? 'a JSON object' : `\`${k}\``;
+}
+
 function finding(rule: ContractRule, at: ContractShape, fieldName: string, message: string, suggestion: string): ContractFinding {
   return { rule, file: at.file, line: at.line, fieldName, message, suggestion };
 }
@@ -290,8 +313,8 @@ function checkDirection(
     for (const [name, field] of serverFields) {
       if (!field.required || clientFields.has(name)) continue;
       out.push(finding('missing-field', client, name,
-        `${server.name} (${where(server)}) reads required '${name}' (${field.declared}), but ${client.name} does not send it, so the server sees the zero value.`,
-        `Add '${name}' to ${client.name} and set it where the request is built, or make it optional in ${server.name} (a pointer or \`omitempty\`).`));
+        `${side(server)} reads required '${name}' (${field.declared}), but ${side(client)} does not send it, so the server sees the zero value.`,
+        `Add '${name}' to ${side(client)} and set it where the request is built, or make it optional in ${side(server)} (a pointer or \`omitempty\`).`));
     }
     return out;
   }
@@ -303,8 +326,8 @@ function checkDirection(
     // response built by hand may send it, whatever the declared shape says.
     if (sent?.has(name)) continue;
     out.push(finding('extra-field', client, name,
-      `${client.name} requires '${name}', but ${server.name} (${where(server)}) never sends it, so it is always undefined when read.`,
-      `Send '${name}' from ${server.name} (a field with a json tag), or mark it optional (\`${name}?:\`) in ${client.name} and handle its absence.`));
+      `${side(client)} requires '${name}', but ${side(server)} never sends it, so it is always undefined when read.`,
+      `Send '${name}' from ${side(server)} (a field with a json tag), or mark it optional (\`${name}?:\`) in ${side(client)} and handle its absence.`));
   }
   return out;
 }
@@ -342,8 +365,8 @@ function checkSpellingPairs(
     if (evidence.reads.get(client.language)?.has(wireName)) continue;
     if (evidence.sends.get(server.language)?.has(readName)) continue;
     out.push(finding('missing-field', client, wireName,
-      `${server.name} (${where(server)}) sends '${wireName}', but ${client.name} declares '${readName}' and no ${client.language} code reads '${wireName}'. Read from the response as sent, '${readName}' is always undefined.`,
-      `Rename '${readName}' to '${wireName}' in ${client.name}, or convert the response's keys to '${readName}' where it is read.`));
+      `${side(server)} sends '${wireName}', but ${side(client)} declares '${readName}' and no ${client.language} code reads '${wireName}'. Read from the response as sent, '${readName}' is always undefined.`,
+      `Rename '${readName}' to '${wireName}' in ${side(client)}, or convert the response's keys to '${readName}' where it is read.`));
   }
   return out;
 }
@@ -359,8 +382,8 @@ function checkMissing(
   for (const [name, field] of refFields) {
     if (!field.required || curFields.has(name)) continue;
     out.push(finding('missing-field', current, name,
-      `${reference.name} (${where(reference)}) always has '${name}' (${field.declared}), but ${current.name} does not declare it, so code using ${current.name} cannot see it.`,
-      `Add field '${name}: ${field.declared}' to ${current.name}`));
+      `${side(reference)} always has '${name}' (${field.declared}), but ${side(current)} does not declare it, so code using it cannot see it.`,
+      `Add field '${name}' to ${side(current)}, typed as this side's equivalent of \`${field.declared}\`.`));
   }
   return out;
 }
@@ -376,8 +399,8 @@ function checkExtra(
   for (const name of curFields.keys()) {
     if (refFields.has(name)) continue;
     out.push(finding('extra-field', current, name,
-      `${current.name} declares '${name}', but ${reference.name} (${where(reference)}) has no such field, so it is never sent and always undefined when read.`,
-      `Remove field '${name}' or add it to the reference schema`));
+      `${side(current)} declares '${name}', but ${side(reference)} has no such field, so it is never sent and always undefined when read.`,
+      `Remove '${name}' from ${side(current)}, or add it to ${side(reference)} if it should be sent.`));
   }
   return out;
 }
@@ -394,8 +417,8 @@ function checkKinds(
     const curField = curFields.get(name);
     if (!curField || wireShapesMatch(refField.kind, curField.kind)) continue;
     out.push(finding('schema-field-mismatch', current, name,
-      `'${name}' is ${refField.kind} in ${reference.name} (${where(reference)}) but ${curField.kind} in ${current.name}, so code using ${current.name} treats the value as the wrong kind.`,
-      `Make '${name}' ${refField.kind} in ${current.name}, or change ${reference.name} if it is the side that is wrong.`));
+      `'${name}' is \`${refField.declared}\` (${jsonKind(refField.kind)}) in ${side(reference)} but \`${curField.declared}\` (${jsonKind(curField.kind)}) in ${side(current)}, so code using the second treats the value as the wrong kind.`,
+      `Declare '${name}' as ${jsonKind(refField.kind)} in ${side(current)}, or change ${side(reference)} if it is the side that is wrong.`));
   }
   return out;
 }
