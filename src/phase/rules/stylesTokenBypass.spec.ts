@@ -79,3 +79,26 @@ describe('mechanism-fragmentation — declarations that reference a token', () =
     expect((await fragmentation(decls(null))).length).toBe(1);
   });
 });
+
+describe('off-scale — which tokens make the declared scale', () => {
+  const cssToken = (name: string, value: string): StylesToken => ({ name, value, filePath: 'src/global.css', mechanism: 'css-custom-property' });
+  const rawMargins = (value: string): StylesDeclaration[] =>
+    Array.from({ length: 20 }, (_, i) => ({
+      property: 'margin', rawValue: value, normalizedValue: null, mechanism: 'css',
+      filePath: 'src/app.css', line: i + 1, context: null, variantContext: null, tokenRef: null,
+    }));
+  const offScale = async (tokens: StylesToken[], value: string) =>
+    (await analyzeStyles([{ declarations: rawMargins(value), tokens, classUsage: [] }], {})).filter((f) => f.ruleId === 'styles/off-scale');
+
+  it('named component sizes are not a scale', async () => {
+    const found = await offScale([cssToken('--spacing-app-tabs', '41px'), cssToken('--spacing-app-header', '3.5rem')], '8px');
+    expect(found.filter((f) => /41px|56px/.test(f.message))).toEqual([]);
+  });
+
+  it('a scale of numbered steps still judges, naming the nearest steps', async () => {
+    const steps = ['4px', '8px', '12px', '16px', '20px'].map((v, i) => cssToken(`--space-${i + 1}`, v));
+    const found = await offScale(steps, '13px');
+    expect(found.length).toBe(20);
+    expect(found[0].message).toContain('Nearest scale values: 12px or 16px');
+  });
+});

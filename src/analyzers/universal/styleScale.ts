@@ -83,6 +83,22 @@ export function tokenScaleCategory(name: string): 'spacing' | 'font-size' | null
   return null;
 }
 
+/** A scale step's name: a number (`2`, `0.5`, `px`) or a t-shirt size (`sm`, `base`, `2xl`). */
+const SCALE_STEP = /^(?:\d+(?:\.\d+)?|px|xs|sm|md|base|lg|xl|\d+x[sl])$/i;
+
+/**
+ * Whether a scale-family token names a step of the scale (`spacing.2`,
+ * `--space-sm`, `--text-2xl`) rather than a one-off named value
+ * (`--spacing-app-header`, a component size Tailwind v4 adds as an extra
+ * utility): only steps make up a scale a value can be off.
+ * @param name The token name, already classified into a scale family.
+ * @returns True when its key is a step name.
+ */
+export function isScaleStep(name: string): boolean {
+  const key = name.replace(/^(?:spacing\.|fontSize\.|--(?:spacing|space|font-size|text)-)/i, '');
+  return key !== name && SCALE_STEP.test(key);
+}
+
 /** Build the declared scale from the project's own token rows. @param tokens The project's style token rows. @returns The declared spacing/font-size scale. */
 export function buildDeclaredScale(tokens: readonly StyleTokenLike[]): DeclaredScale {
   const scale: DeclaredScale = { spacing: new Set(), fontSize: new Set() };
@@ -91,7 +107,7 @@ export function buildDeclaredScale(tokens: readonly StyleTokenLike[]): DeclaredS
     // project that did not declare its own tokens has no declared scale.
     if (t.file_path === 'built-in defaults') continue;
     const category = tokenScaleCategory(t.name);
-    if (!category) continue;
+    if (!category || !isScaleStep(t.name)) continue;
     const px = parseLengthToPx(t.value);
     if (px === null) continue;
     if (category === 'spacing') scale.spacing.add(px);
