@@ -692,6 +692,7 @@ function changesRole(detail: { attributes: { name: string; valueKind: string; va
  * (rendered in at least `minRenders` files, and always in at least one) declared in the wrapper's own
  * directory, for each element they render that has a wrapper there
  * (`Dialog`'s close button, `Menu`'s trigger, `BigButton` beside `Button`).
+ * A private helper declared in such a component's file belongs with it.
  * Those are the project's primitives, where raw elements belong, as ESLint
  * setups that ban raw elements exempt the design-system folder. A screen in
  * the same folder is rendered once, so it is not part of the kit.
@@ -702,10 +703,14 @@ function kitComponents(
   minRenders: number,
 ): Set<string> {
   const renders = renderCounts(scanResults);
+  const reused = (c: { name: string }) => (renders.get(c.name) ?? 0) >= Math.max(1, minRenders);
   const kit = new Set<string>();
   for (const result of scanResults) {
+    // A private helper (`RowButton` inside DataTable.tsx) is part of the
+    // reused component its file exports, so it shares that file's membership.
+    const kitFile = result.components.some((c) => c.isExported && reused(c));
     for (const c of result.components) {
-      if ((renders.get(c.name) ?? 0) < Math.max(1, minRenders)) continue;
+      if (!reused(c) && !(kitFile && !c.isExported)) continue;
       for (const element of new Set(c.jsxElements ?? [])) {
         const wrapper = wrapperMap.get(element);
         if (wrapper && dirname(c.filePath) === dirname(wrapper.wrapperFile)) kit.add(`${c.filePath}::${c.name}::${element}`);

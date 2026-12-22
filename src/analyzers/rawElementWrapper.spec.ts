@@ -172,6 +172,22 @@ describe('raw-element leaves the project\'s own primitives and role-changed elem
     expect(findings).toHaveLength(5);
   });
 
+  it('a private helper inside a reused kit component\'s file is part of the kit', () => {
+    const table = component('DataTable', ['table', 'RowButton']);
+    const helper = { ...table.components[0], name: 'RowButton', isExported: false, jsxElements: ['button'], jsxElementDetails: [{ tagName: 'button', line: 9, attributes: [] }] };
+    const file = { ...table, components: [table.components[0], helper] } as ComponentScanResult;
+    const findings = run([...library, file, ...renderersOf('DataTable', 3)]);
+    expect(named(findings)).not.toContain('RowButton');
+  });
+
+  it('a private helper in a screen\'s file is still reported', () => {
+    const screen = component('SettingsScreen', ['div', 'Row']);
+    const helper = { ...screen.components[0], name: 'Row', isExported: false, jsxElements: ['button'], jsxElementDetails: [{ tagName: 'button', line: 9, attributes: [] }] };
+    const file = { ...screen, components: [screen.components[0], helper] } as ComponentScanResult;
+    const findings = run([...library, file, ...renderersOf('SettingsScreen', 1)]);
+    expect(named(findings)).toContain('Row');
+  });
+
   it('a screen in the wrapper\'s folder, rendered once, is still reported', () => {
     const findings = run([...library, component('SettingsScreen', ['div', 'button']), ...renderersOf('SettingsScreen', 1)]);
     expect(named(findings)).toContain('SettingsScreen');
