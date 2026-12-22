@@ -38,13 +38,25 @@ import type { ASTNode } from '../types.js';
 import { findNodeOfKindByLocation } from '../locationIndex.js';
 import { declaredFunctionCalls } from './localCallees.js';
 import { buildGoImportMap } from '../go/goResolution.js';
-import { goDeferredReleases } from '../go/goDeferredReleases.js';
 import { callDischarges } from './callDischarges.js';
-import { goReceiver } from '../go/goReceiver.js';
-import { goLocals } from '../go/goLocals.js';
-import { goHeldValueLine } from '../go/goHeldValue.js';
+import { GO_FUNCTION_ROW_SYNTAX } from '../go/functionRowSyntax.js';
 import { tsClassMethod } from '../typescript/tsClassMethod.js';
-import { tsHeldValueLine } from '../typescript/tsHeldValue.js';
+import { TS_FUNCTION_ROW_SYNTAX } from '../typescript/functionRowSyntax.js';
+
+/** What a function row asks of the function's language beyond the shared walks. */
+export interface FunctionRowSyntax {
+  /** The method's receiver, or null (a language without receivers always answers null). */
+  receiver(node: ASTNode): FunctionIndexFact['receiver'] | null;
+  /** The function's typed locals, or null when the language records none. */
+  locals(node: ASTNode): FunctionIndexFact['goLocals'] | null;
+  /** The line after which a held value goes unchecked, or null. */
+  heldValueLine(node: ASTNode): number | null;
+  /** Releases the function defers (Go `defer x.Close()`); empty when the language has no defer. */
+  deferredReleases(node: ASTNode, importNames: Set<string>): FunctionIndexFact['deferredReleases'];
+}
+
+/** Each language's row syntax; a language with none of its own is read as TypeScript. */
+const ROW_SYNTAX: Readonly<Record<string, FunctionRowSyntax>> = { go: GO_FUNCTION_ROW_SYNTAX };
 
 /** Languages whose error-handling shape detectErrorHandlingShape reads. */
 const ERROR_HANDLING_LANGUAGES: ReadonlySet<string> = new Set(['typescript', 'javascript', 'go']);
@@ -99,9 +111,10 @@ function row(
   // node, keyed by the file's import local names. `extractIdentifierUsage` keys
   // its map on the imported local name, so `.keys()` is the used-import list in
   // first-use order.
-  const receiver = lang === 'go' ? goReceiver(node) : null;
-  const locals = lang === 'go' ? goLocals(node) : null;
-  const missAfter = lang === 'go' ? goHeldValueLine(node) : tsHeldValueLine(node);
+  const syntax = ROW_SYNTAX[lang] ?? TS_FUNCTION_ROW_SYNTAX;
+  const receiver = syntax.receiver(node);
+  const locals = syntax.locals(node);
+  const missAfter = syntax.heldValueLine(node);
   const usedImports = Array.from(extractIdentifierUsage(node, sourceCode, importNames).keys());
   return {
     file: filePath,
@@ -116,7 +129,7 @@ function row(
     errorHandlingShape: ERROR_HANDLING_LANGUAGES.has(lang) ? detectErrorHandlingShape(body, lang) : null,
     functionCalls: [...new Set(calls.map((c) => c.callee))],
     usedImports,
-    deferredReleases: lang === 'go' ? goDeferredReleases(node, importNames) : [],
+    deferredReleases: syntax.deferredReleases(node, importNames),
     callDischarges: callDischarges(node, sourceCode, calls, importNames),
     ...(receiver ? { receiver } : {}),
     ...(locals ? { goLocals: locals } : {}),
@@ -146,13 +159,16 @@ function scanContext(file: ReaderFile, lang: string): Parameters<typeof row>[4] 
  * @returns One `FunctionIndexFact` per function, arrow, or React component.
  */
 export function extractFunctionIndex(file: ReaderFile): FunctionIndexFact[] {
+  const lang = getLanguageFromPath(file.file);
+  const extract = FUNCTION_INDEXERS[lang];
+  return extract ? extract(file, lang) : [];
+}
+
+/** TypeScript / JavaScript functions, arrows, class methods and React components. */
+function tsFunctionIndex(file: ReaderFile, lang: string): FunctionIndexFact[] {
   const root = file.ast.root;
   const filePath = file.file;
   const sourceCode = file.source;
-
-  const lang = getLanguageFromPath(filePath);
-  if (lang === 'go') return extractGoFunctionIndex(file);
-  if (lang !== 'typescript' && lang !== 'javascript') return [];
 
   const scanCtx = scanContext(file, lang);
   const entries: FunctionIndexFact[] = [];
@@ -267,3 +283,10 @@ function extractGoFunctionIndex(file: ReaderFile): FunctionIndexFact[] {
   }
   return out;
 }
+
+/** Each language's function indexer; a language with none is not indexed. */
+const FUNCTION_INDEXERS: Readonly<Record<string, (file: ReaderFile, lang: string) => FunctionIndexFact[]>> = {
+  go: (file) => extractGoFunctionIndex(file),
+  typescript: tsFunctionIndex,
+  javascript: tsFunctionIndex,
+};
