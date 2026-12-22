@@ -131,3 +131,59 @@ describe('buildGoCallResolver', () => {
     expect(await resolve(embedded, 'store/store.go:Relations', 's.driver.Relations')).toEqual([]);
   });
 });
+
+describe('buildGoCallResolver: calls on typed parameters and locals', () => {
+  const LOCALS = {
+    'repo/repo.go': [
+      'package repo',
+      'import "database/sql"',
+      'type timed struct{ db *sql.DB }',
+      'func newTimed(db *sql.DB) *timed { return &timed{db: db} }',
+      'func (t *timed) lookup(q string) {}',
+      'type other struct{}',
+      'func (o *other) lookup(q string) {}',
+      'type Querier interface{ lookup(q string) }',
+      'func newQuerier() Querier { return nil }',
+      'type Repo struct{ db *sql.DB }',
+      'func (r *Repo) Literal() { t := &timed{db: r.db}; t.lookup("x") }',
+      'func (r *Repo) Built() { t := newTimed(r.db); t.lookup("x") }',
+      'func (r *Repo) Declared() { var t timed; t.lookup("x") }',
+      'func (r *Repo) Param(t *timed) { t.lookup("x") }',
+      'func (r *Repo) Hidden() { q := newQuerier(); q.lookup("x") }',
+      'func (r *Repo) Unknown() { t := pick(); t.lookup("x") }',
+      'func (r *Repo) Both(ok bool) { t := &timed{}; if ok { t := &other{}; t.lookup("x") }; t.lookup("y") }',
+      'func pick() interface{} { return nil }',
+    ],
+    'svc/svc.go': [
+      'package svc',
+      'import "example.com/app/repo"',
+      'func Use() { r := &repo.Repo{}; r.Literal() }',
+    ],
+  };
+
+  it('follows a local built from a composite literal to its type\'s method', async () => {
+    expect(await resolve(LOCALS, 'repo/repo.go:Literal', 't.lookup')).toEqual(['repo/repo.go:timed.lookup']);
+  });
+
+  it("follows a local holding a constructor's result to the constructor's declared type", async () => {
+    expect(await resolve(LOCALS, 'repo/repo.go:Built', 't.lookup')).toEqual(['repo/repo.go:timed.lookup']);
+  });
+
+  it('follows a declared var and a typed parameter', async () => {
+    expect(await resolve(LOCALS, 'repo/repo.go:Declared', 't.lookup')).toEqual(['repo/repo.go:timed.lookup']);
+    expect(await resolve(LOCALS, 'repo/repo.go:Param', 't.lookup')).toEqual(['repo/repo.go:timed.lookup']);
+  });
+
+  it('follows a local of a type from another package through the import', async () => {
+    expect(await resolve(LOCALS, 'svc/svc.go:Use', 'r.Literal')).toEqual(['repo/repo.go:Repo.Literal']);
+  });
+
+  it('resolves nothing for a local whose type is an interface or unknown', async () => {
+    expect(await resolve(LOCALS, 'repo/repo.go:Hidden', 'q.lookup')).toEqual([]);
+    expect(await resolve(LOCALS, 'repo/repo.go:Unknown', 't.lookup')).toEqual([]);
+  });
+
+  it('resolves nothing for a name bound to two different types in one function', async () => {
+    expect(await resolve(LOCALS, 'repo/repo.go:Both', 't.lookup')).toEqual([]);
+  });
+});

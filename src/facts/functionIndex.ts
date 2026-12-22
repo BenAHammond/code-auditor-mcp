@@ -17,6 +17,13 @@ export interface GoReceiver {
   arity?: GoArity;
 }
 
+/**
+ * What a Go function's own code proves about a parameter's or local's type:
+ * the type it is declared with or built as (`*timed`, `repo.Row`), or the
+ * function whose first result it holds (`newTimed`, `repo.New`).
+ */
+export type GoLocalType = { readonly type: string } | { readonly from: string };
+
 /** A Go signature's parameter and result counts (`(a, b int) error` is 2 and 1). */
 export interface GoArity {
   parameters: number;
@@ -74,6 +81,10 @@ export type FunctionIndexFact = {
    *  type it names — a Go method's (`goReceiver`; `s.Store.Get`), or a
    *  TypeScript class method's, as `this` and its class (`tsClassMethod`). */
   receiver?: GoReceiver;
+  /** Go only: the parameters and locals whose type the function's code
+   *  proves, by name (`goLocals`), so a call through one can be followed
+   *  like a call through the receiver. A name given two types is left out. */
+  goLocals?: Readonly<Record<string, GoLocalType>>;
   /** When the function first returns a value it already holds — a cache hit
    *  (`goHeldValueLine`, `tsHeldValueLine`): the line that check ends on, and
    *  the calls made only after it, so only on a miss. */

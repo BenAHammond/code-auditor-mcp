@@ -41,6 +41,7 @@ import { buildGoImportMap } from '../go/goResolution.js';
 import { goDeferredReleases } from '../go/goDeferredReleases.js';
 import { callDischarges } from './callDischarges.js';
 import { goReceiver } from '../go/goReceiver.js';
+import { goLocals } from '../go/goLocals.js';
 import { goHeldValueLine } from '../go/goHeldValue.js';
 import { tsClassMethod } from '../typescript/tsClassMethod.js';
 import { tsHeldValueLine } from '../typescript/tsHeldValue.js';
@@ -99,6 +100,7 @@ function row(
   // its map on the imported local name, so `.keys()` is the used-import list in
   // first-use order.
   const receiver = lang === 'go' ? goReceiver(node) : null;
+  const locals = lang === 'go' ? goLocals(node) : null;
   const missAfter = lang === 'go' ? goHeldValueLine(node) : tsHeldValueLine(node);
   const usedImports = Array.from(extractIdentifierUsage(node, sourceCode, importNames).keys());
   return {
@@ -117,6 +119,7 @@ function row(
     deferredReleases: lang === 'go' ? goDeferredReleases(node, importNames) : [],
     callDischarges: callDischarges(node, sourceCode, calls, importNames),
     ...(receiver ? { receiver } : {}),
+    ...(locals ? { goLocals: locals } : {}),
     ...(missAfter ? { onMiss: { after: missAfter, calls: onlyAfter(calls, missAfter) } } : {}),
     language: lang,
   };

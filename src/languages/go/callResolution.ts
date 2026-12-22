@@ -7,14 +7,18 @@
  * whole interface, in the interface's own package if any do, else anywhere in
  * the project (a generated RPC client's interface is also satisfied by the
  * server's handler, which the client does not call in-process); `store.Get(…)` follows the file's import.
- * A call whose root is none of these (a local variable, a call's result) names
- * nothing provable here and resolves to no function — never to a function that
- * merely shares its name.
+ * `t.query(…)` on a parameter or local the function's code types (`t *timed`,
+ * `t := &timed{…}`, `t := newTimed(…)` with a declared `*timed` result) is
+ * followed like a call through the receiver; a local whose own type is an
+ * interface stays unresolved. A call whose root is none of these (an untyped
+ * local, a call's result) names nothing provable here and resolves to no
+ * function — never to a function that merely shares its name.
  */
 
 import { isGoTestFile } from './goFiles.js';
 import { dirname } from 'node:path';
 import { resolveGoImport, type GoModule } from './goModules.js';
+import { firstReturnType } from './goResolution.js';
 import type { CallResolver } from '../languageSupportTypes.js';
 import type { FunctionIndexFact, GoArity } from '../../facts/functionIndex.js';
 import type { GoInterfaceMethods, GoPackageBindingFact } from '../../facts/packageBindings.js';
@@ -87,6 +91,60 @@ function packagesByDir(
 }
 
 /**
+ * Type a caller's parameters and locals from what its code proves
+ * (`FunctionIndexFact.goLocals`): a declared or built type is read where the
+ * caller wrote it; a constructor's result is read from its declared result,
+ * where that function is declared.
+ *
+ * @param bindings - The run's `go-package-bindings` fact (each plain function's declared result).
+ * @param importsByFile - Each file's import name → source.
+ * @param packageDir - Maps an import source, read in a file, to its package directory.
+ * @returns The named type a caller's `name` holds, or null when unproven.
+ */
+function buildLocalTypes(
+  bindings: readonly GoPackageBindingFact[],
+  importsByFile: ReadonlyMap<string, ReadonlyMap<string, string>>,
+  packageDir: (source: string, importer: string) => string | null,
+): (caller: FunctionIndexFact, name: string) => TypeRef | null {
+  const results = new Map<string, Map<string, { text: string; file: string }>>();
+  for (const { file, bindings: declared } of bindings) {
+    for (const { name, binding } of declared) {
+      if (binding.kind !== 'function' || !binding.returnTypeText) continue;
+      let pkg = results.get(dirname(file));
+      if (!pkg) results.set(dirname(file), (pkg = new Map()));
+      if (!pkg.has(name)) pkg.set(name, { text: binding.returnTypeText, file });
+    }
+  }
+
+  /** The named type a type text written in `file` refers to. */
+  const typeRef = (typeText: string, file: string): TypeRef | null => {
+    const named = typeText.match(NAMED_TYPE);
+    if (!named) return null;
+    if (!named[1]) return { dir: dirname(file), type: named[2] };
+    const source = importsByFile.get(file)?.get(named[1]);
+    const dir = source ? packageDir(source, file) : null;
+    return dir ? { dir, type: named[2] } : null;
+  };
+
+  /** The package directory a constructor reference (`newT`, `pkg.New`) names. */
+  const constructorDir = (from: string, file: string): { dir: string | null; name: string } => {
+    const [first, second] = from.split('.');
+    if (second === undefined) return { dir: dirname(file), name: first };
+    const source = importsByFile.get(file)?.get(first);
+    return { dir: source ? packageDir(source, file) : null, name: second };
+  };
+
+  return (caller, name) => {
+    const local = caller.goLocals?.[name];
+    if (!local) return null;
+    if ('type' in local) return typeRef(local.type, caller.file);
+    const { dir, name: fn } = constructorDir(local.from, caller.file);
+    const result = dir ? results.get(dir)?.get(fn) : undefined;
+    return result ? typeRef(firstReturnType(result.text), result.file) : null;
+  };
+}
+
+/**
  * Build the run's Go call resolver.
  *
  * @param functions - The run's `function-index` fact.
@@ -108,6 +166,8 @@ export function buildGoCallResolver(
     const [file] = resolveGoImport(source, modules, filesByDir, importer);
     return file ? dirname(file) : null;
   };
+
+  const localType = buildLocalTypes(bindings, importsByFile, packageDir);
 
   const fieldType = (owner: TypeRef, field: string): TypeRef | null => {
     const declared = packages.get(owner.dir)?.fields.get(`${owner.type}.${field}`);
@@ -167,6 +227,15 @@ export function buildGoCallResolver(
     return found;
   };
 
+  /** Follow `root.field….method` from the root's type through its fields' declared types to the method. */
+  const through = (root: TypeRef, path: readonly string[], caller: FunctionIndexFact): readonly FunctionIndexFact[] => {
+    let owner: TypeRef | null = root;
+    for (const field of path.slice(1, -1)) owner = owner && fieldType(owner, field);
+    if (!owner) return [];
+    const name = path[path.length - 1];
+    return packages.get(owner.dir)?.methods.get(owner.type)?.get(name) ?? implementedBy(owner, name, isGoTestFile(caller.file));
+  };
+
   return (call, caller) => {
     const path = call.split('.');
     if (!path.every((part) => IDENTIFIER.test(part))) return [];
@@ -174,11 +243,12 @@ export function buildGoCallResolver(
     const name = path[path.length - 1];
     if (path.length === 1) return packages.get(dir)?.functions.get(name) ?? [];
 
-    if (caller.receiver?.name === path[0]) {
-      let owner: TypeRef | null = { dir, type: caller.receiver.type };
-      for (const field of path.slice(1, -1)) owner = owner && fieldType(owner, field);
-      if (!owner) return [];
-      return packages.get(owner.dir)?.methods.get(owner.type)?.get(name) ?? implementedBy(owner, name, isGoTestFile(caller.file));
+    if (caller.receiver?.name === path[0]) return through({ dir, type: caller.receiver.type }, path, caller);
+
+    const local = localType(caller, path[0]);
+    if (local) {
+      if (path.length === 2 && packages.get(local.dir)?.interfaces.has(local.type)) return [];
+      return through(local, path, caller);
     }
 
     const source = path.length === 2 ? importsByFile.get(caller.file)?.get(path[0]) : undefined;

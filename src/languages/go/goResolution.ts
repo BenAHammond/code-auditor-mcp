@@ -620,8 +620,10 @@ function resolvePackage(pkgName: string, env: GoResolutionEnv): string | null {
  *
  * Splits on top-level commas (tracking paren/bracket/brace depth) so
  * `map[string]*sql.DB` and `func() error` stay whole.
+ * @param resultText - A function's result as written, bare or parenthesized.
+ * @returns The first result's type text; empty when the result text is empty.
  */
-function firstReturnType(resultText: string): string {
+export function firstReturnType(resultText: string): string {
   let t = resultText.trim();
   // Strip a single outer paren group: `(c *Context, r *Engine)` →
   // `c *Context, r *Engine`, `(*sql.DB, error)` → `*sql.DB, error`.
