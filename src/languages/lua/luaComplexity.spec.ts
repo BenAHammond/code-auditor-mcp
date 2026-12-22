@@ -139,8 +139,8 @@ describe('Lua function symbols (file-symbols) and the rules that read them', () 
     const readings = result.findings.map((f) => `${f.ruleId} ${path.relative(FIXTURES, f.file)}:${f.line} ${f.message.split('.')[0]}`);
     expect(readings).toContain('solid/method-complexity complexity/Logic/Wire.lua:51 Function "Wire');
     const messages = result.findings.map((f) => f.message);
-    expect(messages).toContain('Function "Wire.deserialize" has cyclomatic complexity 17, exceeding the maximum of 10. Consider breaking it into smaller functions.');
-    expect(messages).toContain('Function "<anonymous>" has cyclomatic complexity 13, exceeding the maximum of 10. Consider breaking it into smaller functions.');
+    expect(messages).toContain('Function "Wire.deserialize" has cyclomatic complexity 17, exceeding the maximum of 10.');
+    expect(messages).toContain('Function "<anonymous>" has cyclomatic complexity 13, exceeding the maximum of 10.');
     expect(result.findings.find((f) => f.message.startsWith('Function "<anonymous>"'))!.symbol).toBe('anonymous@188:11');
     expect(messages).toContain('Function "Wire.deserialize" has 16 lines, exceeding the maximum of 15. Consider breaking it down.');
     expect(result.findings.filter((f) => f.file.endsWith('Short.lua'))).toEqual([]);

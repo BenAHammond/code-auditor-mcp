@@ -30,6 +30,8 @@ export type TypeDeclarationsFact =
       /** Fields carrying a struct tag (`json:"id"`, `db:"id"`): part of a
        *  serialized contract whose shape the struct does not choose. */
       taggedFieldCount: number;
+      /** The names of the untagged fields (embedded fields have none), in order. */
+      untaggedFieldNames?: string[];
     }
   | { kind: 'interface'; file: string; name: string; line: number; methodCount: number }
   /** A method declaration, keyed to its receiver's type name and the scope

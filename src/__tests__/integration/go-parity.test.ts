@@ -31,7 +31,7 @@ const EXPECTED: ReadonlyArray<readonly [rule: string, file: string, names: strin
   ['struct-size', 'solid/more.go', '"Wide" has 16 untagged fields'],
   ['switch-size', 'solid/more.go', 'case clauses (`default` included), more than the limit of 8'],
   ['liskov-substitution', 'solid/more.go', '"MustGet" calls panic()'],
-  ['function-size', 'solid/more.go', '"Kitchen" has many parameters'],
+  ['function-size', 'solid/more.go', '"Kitchen" has 7 parameters, 3 return values'],
   ['solid/single-responsibility', 'solid/more.go', '"SaveAndNotify" mixes'],
   ['function-documentation', 'godoc/docs.go', "exported function 'Undocumented'"],
   ['class-documentation', 'godoc/docs.go', "Type 'Bare'"],

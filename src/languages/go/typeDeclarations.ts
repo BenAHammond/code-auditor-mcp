@@ -30,11 +30,12 @@ import type { AST, ASTNode } from '../types.js';
 import { walkAST, getNodeText } from '../adapterBridge.js';
 
 /** The expanded field count of a `struct_type` node (see the module header). */
-function structFieldCounts(structType: ASTNode): { fieldCount: number; taggedFieldCount: number } {
+function structFieldCounts(structType: ASTNode, source: string): { fieldCount: number; taggedFieldCount: number; untaggedFieldNames: string[] } {
   const list = (structType.children ?? []).find((c) => c.type === 'field_declaration_list');
-  if (!list) return { fieldCount: 0, taggedFieldCount: 0 };
+  if (!list) return { fieldCount: 0, taggedFieldCount: 0, untaggedFieldNames: [] };
   let fieldCount = 0;
   let taggedFieldCount = 0;
+  const untaggedFieldNames: string[] = [];
   for (const decl of list.children ?? []) {
     if (decl.type !== 'field_declaration') continue;
     const names = (decl.children ?? []).filter((c) => c.type === 'field_identifier');
@@ -42,9 +43,11 @@ function structFieldCounts(structType: ASTNode): { fieldCount: number; taggedFie
     fieldCount += n;
     if ((decl.children ?? []).some((c) => c.type === 'raw_string_literal' || c.type === 'interpreted_string_literal')) {
       taggedFieldCount += n;
+    } else {
+      for (const name of names) untaggedFieldNames.push(getNodeText(name, source));
     }
   }
-  return { fieldCount, taggedFieldCount };
+  return { fieldCount, taggedFieldCount, untaggedFieldNames };
 }
 
 /** The method count of an `interface_type` node: direct `method_elem`s only. */
@@ -92,7 +95,7 @@ export function extractTypeDeclarations(file: { readonly file: string; readonly 
     const line = name.location.start.line;
     const text = getNodeText(name, file.source);
     if (type.type === 'struct_type') {
-      out.push({ kind: 'struct', file: file.file, name: text, line, scope: path.dirname(file.file), ...structFieldCounts(type) });
+      out.push({ kind: 'struct', file: file.file, name: text, line, scope: path.dirname(file.file), ...structFieldCounts(type, file.source) });
     } else {
       out.push({ kind: 'interface', file: file.file, name: text, line, methodCount: interfaceMethodCount(type) });
     }

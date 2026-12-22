@@ -28,6 +28,7 @@ import type { FunctionSignalFact, SwitchFact } from '../../facts/shapes.js';
 import type { Severity, Resolution } from '../../types.js';
 import { collectFunctionLikes, oversizedFunctionLikes, methodsDeclaredApart, isErrorSubclass, type FunctionLike, type SizedMethod } from '../../core/functionMetrics.js';
 import { RULE_REGISTRY } from '../../analyzers/ruleRegistry.js';
+import { fieldGroups } from '../../core/fieldGroups.js';
 
 /** The shared declaration for every TS SOLID rule in this slice. */
 function qualifiedMethod(clsName: string, methodName: string): string {
@@ -110,6 +111,33 @@ function symbolOf(name: string, line: number, column?: number): string {
 }
 
 /** A finding with the fields every SOLID rule shares. */
+/** How a finding says to record a deliberate exception. */
+const DISMISS_COMMAND = '`code-audit dismiss <fingerprint> --reason "…"`';
+
+/** What to do with a function whose cyclomatic complexity is over the limit. */
+function complexityFix(name: string, file: string, line: number): Resolution {
+  return {
+    action: 'break-down-function',
+    summary: `Move each independent block of "${name}" (a setup stage, a switch arm, a loop body) into its own function named for what it does, ` +
+      'and turn nested conditions into early returns; each block takes its branches with it.',
+    symbols: [name], files: [file], lines: [line],
+  };
+}
+
+/** What to do with an oversized struct: the field groups that could become their own structs, when its names show them. */
+function structSplitFix(name: string, fields: readonly string[], file: string, line: number): Resolution {
+  const groups = fieldGroups(fields).slice(0, 3);
+  const listed = groups.map((g) => `${g.pattern} (${g.fields.join(', ')})`);
+  const summary = groups.length > 0
+    ? `Move the fields that belong together into their own structs held by "${name}": ${listed.join('; ')}.`
+    : `Group the fields of "${name}" that are set and read together into their own structs, held as fields of "${name}".`;
+  return {
+    action: 'split-struct',
+    summary: `${summary} If its fields are one unit, dismiss this finding with that reason (${DISMISS_COMMAND}).`,
+    symbols: [name, ...groups.flatMap((g) => g.fields)], files: [file], lines: [line],
+  };
+}
+
 function finding(opts: {
   ruleId: string;
   severity: Severity;
@@ -260,8 +288,9 @@ const methodComplexity: RuleDefinition<FunctionMetricNeeds> = {
         if (f.complexity > max) {
           out.push(finding({
             ruleId: 'solid/method-complexity', severity: 'high',
-            message: `Function "${f.name}" has cyclomatic complexity ${f.complexity}, exceeding the maximum of ${max}. Consider breaking it into smaller functions.`,
+            message: `Function "${f.name}" has cyclomatic complexity ${f.complexity}, exceeding the maximum of ${max}.`,
             file: f.file, line: f.line, column: f.column, symbol: symbolOf(f.name, f.line, f.column),
+            resolution: complexityFix(f.name, f.file, f.line),
           }));
         }
       } else if (s.kind === 'class') {
@@ -270,8 +299,9 @@ const methodComplexity: RuleDefinition<FunctionMetricNeeds> = {
           if (m.complexity > max) {
             out.push(finding({
               ruleId: 'solid/method-complexity', severity: 'high',
-              message: `Method "${cls.name}.${m.name}" has cyclomatic complexity ${m.complexity}, exceeding the maximum of ${max}. Consider breaking it into smaller methods.`,
+              message: `Method "${cls.name}.${m.name}" has cyclomatic complexity ${m.complexity}, exceeding the maximum of ${max}.`,
               file: cls.file, line: m.line, column: m.column, symbol: qualifiedMethod(cls.name, m.name),
+              resolution: complexityFix(`${cls.name}.${m.name}`, cls.file, m.line),
             }));
           }
         }
@@ -418,8 +448,15 @@ const interfaceSize: RuleDefinition<SymbolNeeds> = {
       if (!iface.hasMethodMembers || iface.memberCount <= max) continue;
       out.push(finding({
         ruleId: 'interface-size', severity: 'high',
-        message: `Interface "${iface.name}" has ${iface.memberCount} members, exceeding the maximum of ${max}. Consider splitting this large interface into smaller interfaces.`,
+        message: `Interface "${iface.name}" has ${iface.memberCount} members, exceeding the maximum of ${max}.`,
         file: iface.file, line: iface.line, column: iface.column, symbol: iface.name,
+        resolution: {
+          action: 'split-interface',
+          summary: `Split "${iface.name}" by its callers: list which members each caller uses and give each such set its own small interface, ` +
+            'declared beside the code that depends on it; the implementation keeps every method and satisfies them all. ' +
+            `If every caller uses most of the members, dismiss this finding with that reason (${DISMISS_COMMAND}).`,
+          symbols: [iface.name], files: [iface.file], lines: [iface.line],
+        },
       }));
     }
     return out;
@@ -460,8 +497,9 @@ const structSize: RuleDefinition<typeof STRUCT_SIZE_NEEDS> = {
       if (!withMethods.has(`${decl.scope}\0${decl.name}`)) continue;
       out.push(finding({
         ruleId: 'struct-size', severity: 'high',
-        message: `Struct "${decl.name}" has ${stateFields} untagged fields, exceeding the maximum of 15. Consider splitting this struct into smaller, more focused structs.`,
+        message: `Struct "${decl.name}" has ${stateFields} untagged fields, exceeding the maximum of 15.`,
         file: decl.file, line: decl.line, column: 0, symbol: decl.name,
+        resolution: structSplitFix(decl.name, decl.untaggedFieldNames ?? [], decl.file, decl.line),
       }));
     }
     return out;
@@ -489,8 +527,15 @@ const functionSize: RuleDefinition<typeof FUNCTION_SIZE_NEEDS> = {
       if (!(fn.complexity > 20 && fn.returnCount > 2 && fn.parameterCount > 6)) continue;
       out.push(finding({
         ruleId: 'function-size', severity: 'high',
-        message: `Function "${fn.name}" has many parameters, multiple returns, and high complexity. Consider breaking it into smaller, more focused functions.`,
+        message: `Function "${fn.name}" has ${fn.parameterCount} parameters, ${fn.returnCount} return values and cyclomatic complexity ${fn.complexity}; ` +
+          'each is over its limit (6, 2 and 20).',
         file: fn.file, line: fn.line, column: 0, symbol: fn.name,
+        resolution: {
+          action: 'break-down-function',
+          summary: `Pass "${fn.name}"'s related parameters as one struct, return a result struct instead of ${fn.returnCount} values, ` +
+            'and move each independent block into its own function named for what it does.',
+          symbols: [fn.name], files: [fn.file], lines: [fn.line],
+        },
       }));
     }
     return out;
