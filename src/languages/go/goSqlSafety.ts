@@ -22,6 +22,7 @@ import {
   type GoSyntaxNode,
 } from './goSyntax.js';
 import { goBuilderWrites } from './goBuilderText.js';
+import { spliceHazardIn } from '../identifierPattern.js';
 import { checkedAgainstIdentifierPattern, fieldPath, goPatternVerdicts, goValidatorVerdicts, lastWholeWrite, rangeOverCheckedElements, type GuardContext } from './goIdentifierGuards.js';
 
 export { isGoStringLiteral, type GoSyntaxNode } from './goSyntax.js';
@@ -604,9 +605,37 @@ function callValueFree(n: GoSyntaxNode, scope: ValueFreeScope, recur: (x: GoSynt
   }
   // `b.String()` of a builder kept in this function holds what was written
   // to it, byte for byte (`b.WriteByte(alphabet[i])` writes a constant's byte).
+  // Writes repeat, so each piece's characters must be unable to join into a
+  // quote, escape or comment marker (`--` from an alphabet holding `-`).
   const written = goBuilderWrites(n);
-  if (written) return written.every((w) => valueFree(w, { ...scope, rawBytes: true }));
+  if (written) {
+    return written.every((w) => {
+      const chars = writableCharacters(w);
+      return chars !== null && spliceHazardIn(chars) === null && valueFree(w, { ...scope, rawBytes: true });
+    });
+  }
   return resultValueFree(n, 0, scope);
+}
+
+/**
+ * The characters a builder write can put down: a literal's own, or for
+ * `alphabet[i]` every character of the constant string `alphabet`. Null for
+ * any other write, whose characters this reader cannot list.
+ *
+ * @param write One argument of a builder's write method.
+ * @returns The characters it can write, or null.
+ */
+function writableCharacters(write: GoSyntaxNode): string | null {
+  const w = unparen(write);
+  if (isGoStringLiteral(w) || w.type === 'rune_literal') return literalText(w);
+  const operand = w.type === 'index_expression' ? unparen(w.childForFieldName('operand') ?? w) : null;
+  if (operand?.type !== 'identifier') return null;
+  const fn = enclosingFunction(operand);
+  const local = fn ? resolveName(fn, operand.text, false) : 'undeclared';
+  const values = local !== 'undeclared' ? local : resolveName(sourceFile(operand), operand.text, true);
+  if (!Array.isArray(values) || values.length !== 1 || values[0] instanceof CallResult) return null;
+  const only = unparen(values[0]);
+  return isGoStringLiteral(only) ? literalText(only) : null;
 }
 
 function valueFree(node: GoSyntaxNode, scope: ValueFreeScope): boolean {

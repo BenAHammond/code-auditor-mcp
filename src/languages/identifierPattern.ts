@@ -5,6 +5,25 @@
  * RegExp read this subset the same way.
  */
 
+/**
+ * Characters that may not appear in text spliced unquoted into SQL when the
+ * text is built from repeated pieces: a quote or backslash ends or escapes a
+ * literal, whitespace or `;` ends a token or statement, and `#`, `-` and `*`
+ * form a comment marker alone or doubled (`#`, `--`, `/*`).
+ */
+const SPLICE_HAZARD = /['"`\\\s;#*-]/;
+
+/**
+ * The first character in `text` that could end, escape or comment out SQL
+ * when pieces of it are written next to each other; null when there is none.
+ *
+ * @param text The characters a value can be built from.
+ * @returns The offending character, or null.
+ */
+export function spliceHazardIn(text: string): string | null {
+  return SPLICE_HAZARD.exec(text)?.[0] ?? null;
+}
+
 /** Characters an identifier-only pattern may write literally. */
 const WORD = /[A-Za-z0-9_$]/;
 /** Escapes that stand for identifier characters (`\d`, `\w`, `\.`, …). */

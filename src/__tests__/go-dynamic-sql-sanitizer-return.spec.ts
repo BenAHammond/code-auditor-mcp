@@ -34,15 +34,20 @@ const IMPORTS = [
 ];
 
 /** Leave the function when the sanitizer refused the value. */
-const ON_ERROR_RETURN = ['\tif err != nil {', '\t\treturn err', '\t}'];
+/** A function's last line, handing back the query's error. */
+const RETURN_ERR = '\treturn err';
+const ON_ERROR_RETURN = ['\tif err != nil {', `\t${RETURN_ERR}`, '\t}'];
 /** The byte a constant-alphabet sanitizer writes: the alphabet's own. */
 const ALPHABET_BYTE = 'alphabet[index]';
 
+/** Letters, digits and underscore: no character two writes could join into SQL syntax. */
+const PLAIN_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_';
+
 /** The sanitizer; `written` is the byte expression it writes per input byte. */
-function cleaner(written: string): string[] {
+function cleaner(written: string, alphabet = PLAIN_ALPHABET): string[] {
   return [
     'func clean(k string) (string, error) {',
-    '\tconst alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-."',
+    `\tconst alphabet = "${alphabet}"`,
     '\tvar safe strings.Builder',
     '\tfor i, part := range strings.Split(k, "/") {',
     '\t\tif part == "" {',
@@ -71,7 +76,7 @@ const REMOVE = [
   '\tk, err := clean(k)',
   ...ON_ERROR_RETURN,
   '\t_, err = db.Query(fmt.Sprintf("REMOVE @stage/%s", k))',
-  '\treturn err',
+  RETURN_ERR,
   '}',
 ];
 
@@ -101,7 +106,7 @@ const STORE = [
   '\tk, err := s.check(k)',
   ...ON_ERROR_RETURN,
   '\t_, err = s.db.Query(fmt.Sprintf("REMOVE @%s/%s", s.stage, k))',
-  '\treturn err',
+  RETURN_ERR,
   '}',
 ];
 
@@ -131,9 +136,28 @@ describe('dynamic-sql-construction: Go sanitizer return value', () => {
     expect(found[0].line).toBe(IMPORTS.length + cleaner('x').length + 7);
   });
 
+  it('a hyphen in the alphabet still reports', async () => {
+    expect(await findings([...cleaner(ALPHABET_BYTE, `${PLAIN_ALPHABET}-.`), ...REMOVE])).toHaveLength(1);
+  });
+
   it('a helper that returns its input is not a sanitizer', async () => {
     const body = REMOVE.map((l) => l.replace('clean(k)', 'same(k)'));
     expect(await findings(['func same(k string) (string, error) {', '\treturn k, nil', '}', '', ...body])).toHaveLength(1);
+  });
+
+  it('an element store after a zero-value declaration is a write', async () => {
+    const body = [
+      '// DeleteNamed splices quoted names.',
+      'func DeleteNamed(db *sql.DB, names []string) error {',
+      '\tquoted := make([]string, len(names))',
+      '\tfor i, n := range names {',
+      "\t\tquoted[i] = \"'\" + n + \"'\"",
+      '\t}',
+      '\t_, err := db.Query("DELETE FROM sessions WHERE name IN (" + strings.Join(quoted, ",") + ")")',
+      RETURN_ERR,
+      '}',
+    ];
+    expect(await findings(body)).toHaveLength(1);
   });
 
   it('a write after the use inside a loop reaches it', async () => {

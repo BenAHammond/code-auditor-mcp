@@ -121,11 +121,11 @@ export function lastWholeWrite(use: GoSyntaxNode): WholeWrite | null {
       const write = wholeWriteOf(st, use.text);
       const end = st.startIndex + st.text.length;
       if (!write) {
-        if (assignedIn(st, use.text)) return null; // a partial or conditional write
+        if (writesVariable(st, use.text)) return null; // a partial or conditional write
         continue;
       }
       if (writtenBetween(body, use.text, end, use.startIndex)) return null;
-      if (loopsAround(use, st).some((loop) => assignedIn(loop, use.text))) return null;
+      if (loopsAround(use, st).some((loop) => writesVariable(loop, use.text))) return null;
       return write;
     }
   }
@@ -149,7 +149,7 @@ function wholeWriteOf(st: GoSyntaxNode, name: string): WholeWrite | null {
 function writtenBetween(body: GoSyntaxNode, name: string, from: number, to: number): boolean {
   const visit = (n: GoSyntaxNode): boolean => {
     if (n.startIndex >= to || n.startIndex + n.text.length <= from) return false;
-    if (n.startIndex >= from && assignedIn(n, name) && n.startIndex + n.text.length <= to) return true;
+    if (n.startIndex >= from && writesVariable(n, name) && n.startIndex + n.text.length <= to) return true;
     return n.namedChildren.some(visit);
   };
   return visit(body);
@@ -161,6 +161,26 @@ function loopsAround(use: GoSyntaxNode, write: GoSyntaxNode): GoSyntaxNode[] {
   for (let n = use.parent; n; n = n.parent) {
     if (n.type === 'for_statement' && !(write.startIndex >= n.startIndex && write.startIndex < n.startIndex + n.text.length)) out.push(n);
   }
+  return out;
+}
+
+/** Does anything in a subtree write `name` or one of its elements
+ *  (`name = …`, `name[i] = …`, `name++`, `for name := range`, `var name`)? */
+function writesVariable(root: GoSyntaxNode, name: string): boolean {
+  const stores = (t: GoSyntaxNode): boolean => {
+    let x = unparen(t);
+    while (x.type === 'index_expression' || x.type === 'slice_expression') x = unparen(x.childForFieldName('operand') ?? x);
+    return x.type === 'identifier' && x.text === name;
+  };
+  return assignedIn(root, name) || descendantsOf(root).some((n) =>
+    (n.type === 'assignment_statement' || n.type === 'short_var_declaration') && (n.childForFieldName('left')?.namedChildren ?? []).some(stores)
+    || ((n.type === 'inc_statement' || n.type === 'dec_statement') && n.namedChildren[0] !== undefined && stores(n.namedChildren[0])));
+}
+
+/** Every node of a subtree. */
+function descendantsOf(root: GoSyntaxNode): GoSyntaxNode[] {
+  const out: GoSyntaxNode[] = [root];
+  for (let i = 0; i < out.length; i++) out.push(...out[i].namedChildren);
   return out;
 }
 
