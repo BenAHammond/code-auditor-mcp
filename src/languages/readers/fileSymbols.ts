@@ -24,7 +24,7 @@ import { largestBlocks } from './functionBlocks.js';
 import { getRawNode } from '../tree-sitter/rawNode.js';
 import { baseTypeName } from '../typeName.js';
 import { findNodeByLocation, findNodeOfKindByLocation } from '../locationIndex.js';
-import { detectFunctionConcerns, votingConcerns, CONCERN_LABELS, isFunctionNodeType, packageResolverFor, type PackageResolver } from './functionConcerns.js';
+import { detectFunctionConcerns, delegationTestFor, votingConcerns, CONCERN_LABELS, isFunctionNodeType, packageResolverFor, type PackageResolver } from './functionConcerns.js';
 
 
 /**
@@ -84,13 +84,15 @@ export function extractFileSymbols(file: ReaderFile): FileSymbols[] {
   const symbols: FileSymbols[] = [];
   const packageOf = packageResolverFor(adapter.extractImports(ast));
 
+  const interfaces = adapter.extractInterfaces ? adapter.extractInterfaces(ast) : [];
+  const interfaceNames = new Set(interfaces.map((i) => i.name));
+
   const classes = adapter.extractClasses(ast);
   for (const cls of classes) {
-    symbols.push(extractClass(file, cls, packageOf));
+    symbols.push(extractClass(file, cls, packageOf, interfaceNames));
   }
   const classesHere = new Set(classes.map((c) => c.name));
 
-  const interfaces = adapter.extractInterfaces ? adapter.extractInterfaces(ast) : [];
   for (const iface of interfaces) {
     symbols.push({
       kind: 'interface',
@@ -118,8 +120,14 @@ export function extractFileSymbols(file: ReaderFile): FileSymbols[] {
   return symbols;
 }
 
-function extractClass(file: ReaderFile, cls: ClassInfo, packageOf: PackageResolver): FileClassSymbol {
+function extractClass(
+  file: ReaderFile,
+  cls: ClassInfo,
+  packageOf: PackageResolver,
+  interfaceNames: ReadonlySet<string>,
+): FileClassSymbol {
   const { ast, adapter, source } = file;
+  const delegated = delegationTestFor(cls.properties ?? [], interfaceNames);
   // Kind-aware: a class at line 1 col 1 shares its start with the file root,
   // which the plain location index returns — and the root's facts are the
   // whole file's (every `instanceof` in it).
@@ -136,7 +144,7 @@ function extractClass(file: ReaderFile, cls: ClassInfo, packageOf: PackageResolv
       complexity: methodNode ? adapter.getComplexity(methodNode) : 0,
       throws: methodNode ? nodeThrows(methodNode) : false,
       concernGroups: methodNode
-        ? votingConcerns(detectFunctionConcerns(methodNode, (n) => adapter.getNodeText(n, source), packageOf)).map((c) => CONCERN_LABELS[c])
+        ? votingConcerns(detectFunctionConcerns(methodNode, (n) => adapter.getNodeText(n, source), packageOf, delegated)).map((c) => CONCERN_LABELS[c])
         : [],
       largestBlocks: methodNode ? largestBlocks(methodNode) : [],
       jsDoc: m.jsDoc ?? null,

@@ -233,9 +233,43 @@ function hasDataReceiver(receiver: string): boolean {
   return DATA_RECEIVERS.some((token) => receiver.includes(token));
 }
 
+/**
+ * True when a callee is a call through a collaborator the caller injected,
+ * as `recv.field.method`. The function hands that job on rather than doing
+ * it, so the call gives it no concern of its own.
+ */
+export type DelegationTest = (calleeText: string) => boolean;
+
+/**
+ * The delegation test for methods of one type. A call `recv.field.method()` is
+ * delegated when `field` is one of the type's properties and its declared type
+ * (with any pointer `*` dropped) is an interface declared in the same file:
+ * the caller supplies the implementation, and this method only composes it.
+ *
+ * @param properties The type's properties, with their declared types.
+ * @param interfaceNames The interfaces declared in the file.
+ * @returns The test for callee text inside the type's methods.
+ */
+export function delegationTestFor(
+  properties: readonly { name: string; type?: string }[],
+  interfaceNames: ReadonlySet<string>,
+): DelegationTest {
+  const injected = new Set(
+    properties.filter((p) => p.type && interfaceNames.has(p.type.trim().replace(/^\*+/, ''))).map((p) => p.name),
+  );
+  if (injected.size === 0) return () => false;
+  return (calleeText) => {
+    // `(*d.renderer).Render` reads as d / renderer / Render.
+    const segments = calleeText.split('.').map((s) => s.replace(/[()*\s]/g, ''));
+    return segments.length >= 3 && injected.has(segments[segments.length - 2]);
+  };
+}
+
 /** Classify one callee expression into a concern category, or null. A call
- *  on an imported package is judged by the package first. */
-function classifyCall(calleeText: string, packageOf?: PackageResolver): FunctionConcern | null {
+ *  on an imported package is judged by the package first, and a call through
+ *  an injected collaborator is no concern of the caller's. */
+function classifyCall(calleeText: string, packageOf?: PackageResolver, delegated?: DelegationTest): FunctionConcern | null {
+  if (delegated?.(calleeText)) return null;
   const full = calleeText.trim().toLowerCase();
   const name = trailingIdentifier(full);
   if (!name) return null;
@@ -262,12 +296,15 @@ function classifyCall(calleeText: string, packageOf?: PackageResolver): Function
  * @param getText Callback returning the source text of a node.
  * @param packageOf Resolves a call's receiver to the package it imports, so a
  *   call is judged by its package rather than its name (see packageResolverFor).
+ * @param delegated Says which calls go through an injected collaborator (see
+ *   delegationTestFor); those give the function no concern.
  * @returns The set of concern categories found in the body.
  */
 export function detectFunctionConcerns(
   functionNode: ASTNode,
   getText: (node: ASTNode) => string,
   packageOf?: PackageResolver,
+  delegated?: DelegationTest,
 ): Set<FunctionConcern> {
   const concerns = new Set<FunctionConcern>();
 
@@ -277,7 +314,7 @@ export function detectFunctionConcerns(
     if (node.type === 'call_expression') {
       const callee = node.children?.[0];
       if (callee) {
-        const concern = classifyCall(getText(callee), packageOf);
+        const concern = classifyCall(getText(callee), packageOf, delegated);
         if (concern) concerns.add(concern);
       }
     }

@@ -330,9 +330,11 @@ class GoAnalysis extends GoTraversalHelpers {
       jsDoc = this.extractDocumentation(_typeSpec.parent);
     }
 
-    // Collect fields as properties
+    // Collect fields as properties. The grammar nests them in a
+    // `field_declaration_list` under the `struct_type`.
     const properties: PropertyInfo[] = [];
-    for (const field of this.findNamedChildren(typeNode, 'field_declaration')) {
+    const fieldList = this.findNamedChildren(typeNode, 'field_declaration_list')[0] ?? typeNode;
+    for (const field of this.findNamedChildren(fieldList, 'field_declaration')) {
       const propName = this.extractName(field);
       const typeNode_ = field.childForFieldName?.('type');
       if (propName) {
