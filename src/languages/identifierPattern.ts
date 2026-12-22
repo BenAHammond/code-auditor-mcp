@@ -92,7 +92,11 @@ export function admitsOnlyIdentifierText(pattern: string, flags = ''): boolean {
         const c = body[i];
         if (c === '\\') {
           if (!IDENTIFIER_ESCAPES.has(body[++i] ?? '')) return false;
-        } else if (!WORD.test(c) && c !== '.' && c !== '-') return false;
+        } else if (!WORD.test(c) && c !== '.' && c !== '-') {
+          return false;
+        } else if (c === '-' && body[i - 1] !== '[' && body[i + 1] !== ']' && !rangeIsIdentifierText(body[i - 1], body[i + 1])) {
+          return false; // `[0-z]` also spans `;`, `\\` and the backtick
+        }
       }
       if (body[i] !== ']') return false;
     } else if (IDENTIFIER_QUOTES.has(ch)) {
@@ -105,9 +109,137 @@ export function admitsOnlyIdentifierText(pattern: string, flags = ''): boolean {
       quantifier = false;
     } else if (ch === ',') {
       if (!quantifier) return false;
-    } else if (!WORD.test(ch) && !'*+?:'.includes(ch)) {
+    } else if (!WORD.test(ch) && !'*+?:-'.includes(ch)) {
       return false;
     }
   }
+  // Two hyphens in a row start a SQL comment, so a pattern that can match
+  // `--` lets the rest of the statement be dropped.
+  return !shapeOf(body).doubleDash;
+}
+
+/** Every character of a class range is identifier text (`a-z`, not `0-z`). */
+function rangeIsIdentifierText(from: string, to: string): boolean {
+  for (let code = from.charCodeAt(0); code <= to.charCodeAt(0); code++) {
+    const c = String.fromCharCode(code);
+    if (!WORD.test(c) && c !== '.' && c !== '-') return false;
+  }
   return true;
+}
+
+/**
+ * What a piece of a pattern can match, as far as hyphens go: whether it can
+ * start or end with `-`, match nothing, or already match `--` inside it.
+ */
+interface DashShape {
+  readonly first: boolean;
+  readonly last: boolean;
+  readonly empty: boolean;
+  readonly doubleDash: boolean;
+}
+
+const NOTHING: DashShape = { first: false, last: false, empty: true, doubleDash: false };
+
+/** `a` then `b`: a hyphen ending `a` meets one starting `b` unless something lies between. */
+function sequence(a: DashShape, b: DashShape): DashShape {
+  return {
+    first: a.first || (a.empty && b.first),
+    last: b.last || (b.empty && a.last),
+    empty: a.empty && b.empty,
+    doubleDash: a.doubleDash || b.doubleDash || (a.last && b.first),
+  };
+}
+
+/** Either side of an alternation. */
+function either(a: DashShape, b: DashShape): DashShape {
+  return { first: a.first || b.first, last: a.last || b.last, empty: a.empty || b.empty, doubleDash: a.doubleDash || b.doubleDash };
+}
+
+/** A piece matched `min` to `max` times (`max` Infinity for `*`, `+`, `{n,}`). */
+function repeated(s: DashShape, min: number, max: number): DashShape {
+  const twice = max >= 2 ? sequence(s, s) : s;
+  return { ...twice, first: s.first, last: s.last, empty: s.empty || min === 0 };
+}
+
+/**
+ * The hyphen shape of a pattern body that {@link admitsOnlyIdentifierText}'s
+ * scan accepted: groups, alternations inside them, classes, escapes, quoted
+ * identifiers and literals, each with an optional quantifier.
+ *
+ * @param body The pattern between its anchors.
+ * @returns What the body can match, as far as hyphens go.
+ */
+function shapeOf(body: string): DashShape {
+  let i = 0;
+  const alternation = (): DashShape => {
+    let shape = sequenceUntilBar();
+    while (body[i] === '|') {
+      i++;
+      shape = either(shape, sequenceUntilBar());
+    }
+    return shape;
+  };
+  const sequenceUntilBar = (): DashShape => {
+    let shape = NOTHING;
+    while (i < body.length && body[i] !== '|' && body[i] !== ')') shape = sequence(shape, quantified(atom()));
+    return shape;
+  };
+  const atom = (): DashShape => {
+    const ch = body[i];
+    if (ch === '(') {
+      i += body[i + 1] === '?' ? 3 : 1;
+      const inner = alternation();
+      i++; // `)`
+      return inner;
+    }
+    if (ch === '[') {
+      const close = body.indexOf(']', i + 2);
+      const dash = classAdmitsDash(body.slice(i + 1, close));
+      i = close + 1;
+      return { first: dash, last: dash, empty: false, doubleDash: false };
+    }
+    if (ch === '\\') {
+      const dash = body[i + 1] === '-';
+      i += 2;
+      return { first: dash, last: dash, empty: false, doubleDash: false };
+    }
+    if (IDENTIFIER_QUOTES.has(ch)) {
+      i = delimitedIdentifierEnd(body, i) + 1; // a quoted identifier: `--` inside quotes is not a comment
+      return { first: false, last: false, empty: false, doubleDash: false };
+    }
+    i++;
+    return { first: ch === '-', last: ch === '-', empty: false, doubleDash: false };
+  };
+  const quantified = (s: DashShape): DashShape => {
+    const q = body[i];
+    let shape = s;
+    if (q === '*' || q === '+' || q === '?') {
+      i++;
+      shape = repeated(s, q === '+' ? 1 : 0, q === '?' ? 1 : Infinity);
+    } else if (q === '{') {
+      const close = body.indexOf('}', i);
+      const [lo, hi] = body.slice(i + 1, close).split(',');
+      const min = Number(lo);
+      const max = hi === undefined ? min : hi === '' ? Infinity : Number(hi);
+      i = close + 1;
+      shape = repeated(s, min, max);
+    }
+    if (body[i] === '?') i++; // lazy
+    return shape;
+  };
+  return alternation();
+}
+
+/** Does a class body (between `[` and `]`) admit a literal `-`? */
+function classAdmitsDash(cls: string): boolean {
+  for (let i = 0; i < cls.length; i++) {
+    const c = cls[i];
+    if (c === '\\') {
+      if (cls[++i] === '-') return true;
+    } else if (c === '-') {
+      const range = i > 0 && i < cls.length - 1;
+      if (!range || (cls[i - 1] <= '-' && '-' <= cls[i + 1])) return true;
+    }
+  }
+  return false;
 }

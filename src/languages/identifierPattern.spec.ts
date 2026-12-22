@@ -15,6 +15,10 @@ describe('admitsOnlyIdentifierText', () => {
     ['^(prod|raw)_orders$'],
     ['^(?:"[^"\\\\]+"|[A-Za-z_][A-Za-z0-9_$]*)(?:\\.(?:"[^"\\\\]+"|[A-Za-z_][A-Za-z0-9_$]*)){0,2}$'],
     ['^`[^`\\\\]+`$'],
+    ['^[a-z]+(-[a-z]+)*$'],
+    ['^[a-z]+-[a-z]+$'],
+    ['^[a-z]+(?:[-][a-z]+)*$'],
+    ['^[a-z0-9-]$'],
   ])('admits %s', (pattern) => {
     expect(admitsOnlyIdentifierText(pattern)).toBe(true);
   });
@@ -34,6 +38,11 @@ describe('admitsOnlyIdentifierText', () => {
     ['^"[^\\\\]+"$', 'the body can hold the quote, ending the identifier'],
     ['^"[a-z;]+"$', 'a quoted body must exclude, not list, its characters'],
     ['^"[^"\\\\]+$', 'an unclosed quote'],
+    ['^[a-z0-9-]+$', 'a repeated class with `-` can match `--`, a SQL comment'],
+    ['^[a-z]+(?:[a-z]|-)+$', 'a repeated group that can be `-` can match `--`'],
+    ['^[a-z]+-?-[a-z]+$', 'two hyphens can meet across an optional one'],
+    ['^\\-{2}$', 'an escaped hyphen matched twice'],
+    ['^[0-z]+$', 'the range `0-z` also covers `;`, the backslash and the backtick'],
   ])('rejects %s (%s)', (pattern) => {
     expect(admitsOnlyIdentifierText(pattern)).toBe(false);
   });
