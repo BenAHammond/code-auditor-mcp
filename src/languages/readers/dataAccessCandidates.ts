@@ -2704,7 +2704,7 @@ export function buildGoEnv(
   sourceCode: string,
   provenanceContext: ProvenanceContext,
 ): GoResolutionEnv | undefined {
-  if (adapter.name !== 'go') return undefined;
+  if (!syntaxOf(adapter).resolvesThroughEnv) return undefined;
   return {
     provenance: provenanceContext.dbProvenanced,
     bindings: buildGoBindingEnv(ast, adapter, sourceCode),
@@ -2780,20 +2780,14 @@ function isBoundIdentifierCall(node: ASTNode, scan: DataAccessScanContext): bool
  *  provenance of the candidate scan makes more roots `unproven`, so this stays a
  *  strict superset of the corpus-side re-fold. */
 function isMemberShapeCall(node: ASTNode, scan: DataAccessScanContext): boolean {
-  const { adapter, sourceCode, handleEnv, goEnv } = scan;
+  const { adapter, sourceCode } = scan;
   if (adapter.getNodeType(node) !== 'call_expression') return false;
   const callee = getCallExpressionCallee(node, adapter);
   if (!callee || (callee.type !== 'member_expression' && callee.type !== 'selector_expression')) return false;
   const root = resolveReceiverRoot(callee, adapter, sourceCode);
   if (root === null) return false;
-  const sqlArg = adapter.name === 'go'
-    ? extractGoStaticSql(node, adapter, sourceCode, goEnv)
-    : extractStaticSql(node, adapter, sourceCode);
-  if (adapter.name === 'go') return !goRootRejected(root, getMemberExpressionReceiver(callee, adapter, sourceCode) ?? root, goEnvAt(node, scan), sqlArg);
-  if (sqlArg === null) {
-    return !!handleEnv && isDbShapedRoot(root, handleEnv, { thisField: receiverIsThisRooted(callee, adapter) });
-  }
-  return true;
+  const syntax = syntaxOf(adapter);
+  return syntax.admitsReceiver(node, callee, root, syntax.staticSql(node, scan), scan);
 }
 
 /**
@@ -2913,31 +2907,36 @@ const NULL_HANDLE_IDENTITY: HandleCallSiteIdentity = {
  * @returns The call site's identity (callee shape, root, receiver, method, SQL argument), or the null identity when a structural gate fails.
  */
 export function handleCallSiteIdentity(node: ASTNode, scan: DataAccessScanContext): HandleCallSiteIdentity {
+  return syntaxOf(scan.adapter).handleIdentity(node, scan);
+}
+
+/** Go selector arm (goHandleVerdictForCall) — node is always a call_expression. */
+function goHandleIdentity(node: ASTNode, scan: DataAccessScanContext): HandleCallSiteIdentity {
   const { adapter, sourceCode } = scan;
+  if (!isFunctionCall(node, adapter)) return NULL_HANDLE_IDENTITY;
+  const callee = getCallExpressionCallee(node, adapter);
+  if (!callee || callee.type !== 'selector_expression') return NULL_HANDLE_IDENTITY;
+  const method = extractMemberExpressionProperty(callee, adapter, sourceCode);
+  if (!method) return NULL_HANDLE_IDENTITY;
+  const root = resolveReceiverRoot(callee, adapter, sourceCode);
+  if (root === null) return NULL_HANDLE_IDENTITY;
+  const sqlArg = extractGoStaticSql(node, adapter, sourceCode, scan.goEnv);
+  const receiver = getMemberExpressionReceiver(callee, adapter, sourceCode) ?? root;
+  if (goRootRejected(root, receiver, goEnvAt(node, scan), sqlArg)) return NULL_HANDLE_IDENTITY;
+  return {
+    calleeType: 'member', name: null, root, receiver, method, thisField: false,
+    thisHeritage: null,
+    sqlArg,
+    siteReceiver: getMemberExpressionReceiver(callee, adapter, sourceCode),
+    // The function the call sits in: its names resolve there first.
+    scope: goEnclosingScope(node, adapter) ?? 0,
+    resultOf: goCallOnResult(callee),
+  };
+}
 
-  if (adapter.name === 'go') {
-    // Go selector arm (goHandleVerdictForCall) — node is always a call_expression.
-    if (!isFunctionCall(node, adapter)) return NULL_HANDLE_IDENTITY;
-    const callee = getCallExpressionCallee(node, adapter);
-    if (!callee || callee.type !== 'selector_expression') return NULL_HANDLE_IDENTITY;
-    const method = extractMemberExpressionProperty(callee, adapter, sourceCode);
-    if (!method) return NULL_HANDLE_IDENTITY;
-    const root = resolveReceiverRoot(callee, adapter, sourceCode);
-    if (root === null) return NULL_HANDLE_IDENTITY;
-    const sqlArg = extractGoStaticSql(node, adapter, sourceCode, scan.goEnv);
-    const receiver = getMemberExpressionReceiver(callee, adapter, sourceCode) ?? root;
-    if (goRootRejected(root, receiver, goEnvAt(node, scan), sqlArg)) return NULL_HANDLE_IDENTITY;
-    return {
-      calleeType: 'member', name: null, root, receiver, method, thisField: false,
-      thisHeritage: null,
-      sqlArg,
-      siteReceiver: getMemberExpressionReceiver(callee, adapter, sourceCode),
-      // The function the call sits in: its names resolve there first.
-      scope: goEnclosingScope(node, adapter) ?? 0,
-      resultOf: goCallOnResult(callee),
-    };
-  }
-
+/** TypeScript identifier and member arms; a template resolves to its enclosing call. */
+function tsHandleIdentity(node: ASTNode, scan: DataAccessScanContext): HandleCallSiteIdentity {
+  const { adapter, sourceCode } = scan;
   const callNode = isTemplateLiteral(node, adapter) ? enclosingCallOf(node, adapter) : node;
   if (!callNode || !isFunctionCall(callNode, adapter)) return NULL_HANDLE_IDENTITY;
   if (callNode.type === 'new_expression') return NULL_HANDLE_IDENTITY;
@@ -3072,9 +3071,8 @@ function buildDataAccessCallCandidate(
   const nodeText = stripComments(adapter.getNodeText(node, sourceCode));
   if (!nodeText || nodeText.trim().length < 10) return null;
 
-  const sqlArg = adapter.name === 'go'
-    ? extractGoStaticSql(node, adapter, sourceCode, scan.goEnv)
-    : extractStaticSql(node, adapter, sourceCode);
+  const syntax = syntaxOf(adapter);
+  const sqlArg = syntax.staticSql(node, scan);
   const isOrmCall = isOrmPattern(nodeText);
   const tagNames = config.sqlTagNames ?? SQL_TAG_NAMES;
   const isTaggedSqlCall = isTaggedTemplateSqlCall(node, adapter, sourceCode, tagNames);
@@ -3090,11 +3088,11 @@ function buildDataAccessCallCandidate(
     file: ast.filePath,
     line: node.location.start.line,
     column: node.location.start.column,
-    format: adapter.name === 'go' ? 'go' : 'typescript',
+    format: syntax.format,
     nodeText,
     method: extractMethodName(node, adapter, sourceCode),
     sqlArg,
-    sqlTemplate: adapter.name === 'go' ? extractGoSqlTemplate(node, adapter) : null,
+    sqlTemplate: syntax.sqlTemplate(node, adapter),
     isOrmCall,
     isTaggedSqlCall,
     isQueryBuilderShape: isQueryBuilder,
@@ -3122,15 +3120,15 @@ function buildDataAccessCallCandidate(
     builderVerb: builderWriteVerb(node, adapter, sourceCode),
     ormHasFilter: hasOrmFilterShape(node, adapter, sourceCode),
     querySql,
-    interpolatedSqlText: querySql.unprovenParts.length > 0 && adapter.name !== 'go' ? interpolatedSqlSkeleton(node, adapter, sourceCode) : null,
+    interpolatedSqlText: querySql.unprovenParts.length > 0 && syntax.interpolationSkeletons ? interpolatedSqlSkeleton(node, adapter, sourceCode) : null,
     arm4CalleeName: wrapperCalleeNameForTemplate(node, adapter, sourceCode),
-    ...goBindings(node, adapter),
+    ...syntax.bindings(node, adapter),
   };
 }
 
 /** Go: where each value the call binds comes from (see goBindArgOrigins). */
 function goBindings(node: ASTNode, adapter: LanguageAdapter): { bindArgOrigins?: (number[] | null)[]; enclosingParameters?: string[] } {
-  if (adapter.name !== 'go' || adapter.getNodeType(node) !== 'call_expression') return {};
+  if (adapter.getNodeType(node) !== 'call_expression') return {};
   const raw = getRawNode(node);
   const origins = goBindArgOrigins(raw);
   const parameters = goEnclosingParameters(raw);
@@ -3249,7 +3247,7 @@ export function extractLoopQueryRawCandidates(
 
     candidates.push({
       file: ast.filePath,
-      format: adapter.name === 'go' ? 'go' : 'typescript',
+      format: syntaxOf(adapter).format,
       line: anchor.location.start.line,
       column: anchor.location.start.column,
       enclosingFunction: enclosingIdentity(node, adapter, ast.filePath),
@@ -3340,4 +3338,58 @@ function loopIsOneTransaction(
   const inTransaction =
     isInsideDbTransaction(loopNode, adapter, sourceCode) || (fnName !== null && transactionWrapped.has(fnName));
   return inTransaction && !loopBodyContainsPrepare(loopNode, adapter, sourceCode);
+}
+
+// ── Per-language data-access syntax ─────────────────────────────────────────
+
+/** What the data-access candidate scan asks of a language. */
+interface DataAccessSyntax {
+  /** The `format` the candidate facts carry. */
+  format: 'go' | 'typescript';
+  /** Whether receivers resolve through a per-file environment (bindings, imports, provenance). */
+  resolvesThroughEnv: boolean;
+  /** The call's static SQL text, or null. */
+  staticSql(node: ASTNode, scan: DataAccessScanContext): string | null;
+  /** Whether a member/selector call's receiver root may be a database handle. */
+  admitsReceiver(node: ASTNode, callee: ASTNode, root: string, sqlArg: string | null, scan: DataAccessScanContext): boolean;
+  /** The call site's handle identity, or the null identity when a structural gate fails. */
+  handleIdentity(node: ASTNode, scan: DataAccessScanContext): HandleCallSiteIdentity;
+  /** The call's SQL template (placeholders kept), or null. */
+  sqlTemplate(node: ASTNode, adapter: LanguageAdapter): ReturnType<typeof extractGoSqlTemplate> | null;
+  /** Whether an interpolated SQL string is recorded as a skeleton (template literals). */
+  interpolationSkeletons: boolean;
+  /** Where each bound value comes from, and the enclosing function's parameters. */
+  bindings(node: ASTNode, adapter: LanguageAdapter): ReturnType<typeof goBindings>;
+}
+
+const GO_DATA_ACCESS: DataAccessSyntax = {
+  format: 'go',
+  resolvesThroughEnv: true,
+  staticSql: (node, scan) => extractGoStaticSql(node, scan.adapter, scan.sourceCode, scan.goEnv),
+  admitsReceiver: (node, callee, root, sqlArg, scan) =>
+    !goRootRejected(root, getMemberExpressionReceiver(callee, scan.adapter, scan.sourceCode) ?? root, goEnvAt(node, scan), sqlArg),
+  handleIdentity: goHandleIdentity,
+  sqlTemplate: extractGoSqlTemplate,
+  interpolationSkeletons: false,
+  bindings: goBindings,
+};
+
+const TS_DATA_ACCESS: DataAccessSyntax = {
+  format: 'typescript',
+  resolvesThroughEnv: false,
+  staticSql: (node, scan) => extractStaticSql(node, scan.adapter, scan.sourceCode),
+  admitsReceiver: (_node, callee, root, sqlArg, scan) =>
+    sqlArg !== null || (!!scan.handleEnv && isDbShapedRoot(root, scan.handleEnv, { thisField: receiverIsThisRooted(callee, scan.adapter) })),
+  handleIdentity: tsHandleIdentity,
+  sqlTemplate: () => null,
+  interpolationSkeletons: true,
+  bindings: () => ({}),
+};
+
+/** Each language's data-access syntax; a language with none of its own is read as TypeScript. */
+const DATA_ACCESS_SYNTAX: Readonly<Record<string, DataAccessSyntax>> = { go: GO_DATA_ACCESS };
+
+/** The data-access syntax for a file's adapter. */
+function syntaxOf(adapter: LanguageAdapter): DataAccessSyntax {
+  return DATA_ACCESS_SYNTAX[adapter.name] ?? TS_DATA_ACCESS;
 }
