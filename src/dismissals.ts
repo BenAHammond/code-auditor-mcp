@@ -199,3 +199,27 @@ export function applyDismissals(result: AuditResult, projectRoot: string): void 
   }
   result.summary.dismissed = dismissed.length;
 }
+
+/** The audit scopes a fingerprint is looked up in, in order. */
+export type DismissScope = 'changed' | 'full';
+
+/**
+ * The live finding a fingerprint names. The `changed` scope is searched first:
+ * it is where the gate printed the fingerprint, and it alone holds the findings
+ * that judge an edit (weakened-test), which a full audit never emits. A full
+ * audit is searched next for a fingerprint from a full report.
+ *
+ * @param fingerprintArg - The fingerprint to resolve.
+ * @param audit - Runs an audit at a scope and returns its findings.
+ * @returns The matching finding and the scope it came from, or null.
+ */
+export async function resolveFingerprint(
+  fingerprintArg: string,
+  audit: (scope: DismissScope) => Promise<readonly Violation[]>,
+): Promise<{ finding: Violation; scope: DismissScope } | null> {
+  for (const scope of ['changed', 'full'] as const) {
+    const finding = (await audit(scope)).find((v) => fingerprint(buildFingerprintInput(v)) === fingerprintArg);
+    if (finding) return { finding, scope };
+  }
+  return null;
+}

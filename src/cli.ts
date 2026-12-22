@@ -21,7 +21,7 @@ import { CodeIndexDB } from './codeIndexDB.js';
 import { getFilesProcessed, getFactsConsumed, isVisitorStatus, isReducerStatus } from './pipeline.js';
 import { createBaselineFromFindings, saveBaseline, loadBaseline, diffBaselines } from './baseline.js';
 import { fingerprint, buildFingerprintInput } from './fingerprint.js';
-import { buildDismissalEntry, loadDismissals, upsertDismissal } from './dismissals.js';
+import { buildDismissalEntry, loadDismissals, resolveFingerprint, upsertDismissal } from './dismissals.js';
 import { askDismissalConsent, falsePositiveIssueUrl, shouldAskConsent } from './feedbackConsent.js';
 import { resolveTelemetryConfig, signatureForFinding, buildTelemetryPayload, formatTelemetryPreview, sendTelemetry, languageHint, telemetryStatus, telemetryEnable, telemetryDisable, postJson } from './telemetry.js';
 import { getInstallId } from './installConfig.js';
@@ -1524,11 +1524,14 @@ program
 async function findingByFingerprint(projectRoot: string, fingerprintArg: string): Promise<Violation> {
   await initParsers();
   // The fingerprint is a content hash of rule+file+symbol, so it is stable
-  // across runs on the same machine (same tuple the baseline uses).
-  const runner = createAuditRunner({ projectRoot });
-  const result = await runner.run();
-  const violations: Violation[] = Object.values(result.analyzerResults).flatMap((r) => r?.violations ?? []);
-  const match = violations.find((v) => fingerprint(buildFingerprintInput(v)) === fingerprintArg);
+  // across runs on the same machine (same tuple the baseline uses). The
+  // changed scope is tried first: a fingerprint the gate printed may belong to
+  // a rule that judges the edit (weakened-test), which a full audit never runs.
+  const resolved = await resolveFingerprint(fingerprintArg, async (scope) => {
+    const result = await createAuditRunner({ projectRoot, ...(scope === 'changed' ? { scope: 'changed' as AuditScope } : {}) }).run();
+    return Object.values(result.analyzerResults).flatMap((r) => r?.violations ?? []);
+  });
+  const match = resolved?.finding;
   if (!match) {
     console.error(chalk.red(`Error: no finding matches fingerprint "${fingerprintArg}".`));
     console.error(chalk.gray(`The fingerprint is a content hash of rule+file+symbol. Get the exact value from `));

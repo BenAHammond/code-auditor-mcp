@@ -24,6 +24,7 @@ import {
   upsertDismissal,
   matchDismissals,
   applyDismissals,
+  resolveFingerprint,
 } from './dismissals.js';
 import type { DismissalsFile, DismissalEntry } from './dismissals.js';
 import { fingerprint, buildFingerprintInput } from './fingerprint.js';
@@ -171,5 +172,27 @@ describe('applyDismissals', () => {
     expect(bySymbol.handler).toBe(true);
     expect(bySymbol.alsoDismissed).toBe(true);
     expect(bySymbol.other).toBeUndefined();
+  });
+});
+
+describe('resolveFingerprint — a fingerprint the changed gate printed can be dismissed', () => {
+  const weakened = violation({ rule: 'weakened-test', analyzer: 'tests', file: 'src/a.spec.ts', symbol: 'removes expect' });
+  const fullOnly = violation({ rule: 'loop-query', file: 'src/b.ts', symbol: 'load' });
+  const fp = (v: Violation) => fingerprint(buildFingerprintInput(v));
+  // weakened-test judges an edit, so only the changed scope emits it.
+  const audit = async (scope: 'changed' | 'full') => (scope === 'changed' ? [weakened] : [fullOnly]);
+
+  it('finds a changed-only finding (weakened-test) in the changed scope', async () => {
+    const hit = await resolveFingerprint(fp(weakened), audit);
+    expect(hit?.scope).toBe('changed');
+    expect(hit?.finding.rule).toBe('weakened-test');
+  });
+
+  it('falls back to a full audit for a fingerprint from a full report', async () => {
+    expect((await resolveFingerprint(fp(fullOnly), audit))?.scope).toBe('full');
+  });
+
+  it('a fingerprint neither scope reports resolves to nothing', async () => {
+    expect(await resolveFingerprint('0'.repeat(16), audit)).toBeNull();
   });
 });
