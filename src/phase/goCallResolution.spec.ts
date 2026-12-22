@@ -99,7 +99,7 @@ describe('buildGoCallResolver', () => {
       ],
       'model/entry.go': ['package model', 'type Entry struct{}'],
       'store/record.go': [
-        'package store',
+        STORE_PKG,
         'import ("context"; "example.com/app/model")',
         'type Records struct{}',
         'func (s *Records) Save(ctx context.Context, e model.Entry) (int64, error) { return 0, nil }',
@@ -121,7 +121,7 @@ describe('buildGoCallResolver', () => {
       ],
       'model/entry.go': ['package model', 'type Entry struct{}'],
       'store/record.go': [
-        'package store',
+        STORE_PKG,
         'import ("context"; "example.com/app/model")',
         'type Records struct{}',
         'func (s *Records) Save(ctx context.Context, e model.Entry) (int64, error) { return 0, nil }',
