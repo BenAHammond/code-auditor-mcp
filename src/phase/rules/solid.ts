@@ -23,7 +23,7 @@
 import { declareNeeds } from '../languageCoverage.js';
 import { idiomFor, optionalIdiomFor } from '../idioms.js';
 import type { RuleDefinition, Finding, ThresholdValues, AnalysisContext, ResolutionClass } from '../types.js';
-import type { FileSymbols, FileFunctionSymbol, FileClassSymbol, FileInterfaceSymbol, FileMethodSymbol } from '../../facts/symbols.js';
+import type { FileSymbols, FileFunctionSymbol, FileClassSymbol, FileInterfaceSymbol, FileMethodSymbol, FunctionBlock } from '../../facts/symbols.js';
 import type { FunctionSignalFact, SwitchFact } from '../../facts/shapes.js';
 import type { Severity, Resolution } from '../../types.js';
 import { collectFunctionLikes, oversizedFunctionLikes, methodsDeclaredApart, isErrorSubclass, type FunctionLike, type SizedMethod } from '../../core/functionMetrics.js';
@@ -382,20 +382,39 @@ const singleResponsibility: RuleDefinition<SymbolNeeds> = {
 
 // ── function-length ─────────────────────────────────────────────────────────
 
+/** ` Its largest blocks are lines 40–120 (a \`switch\`) and …`, or nothing when none dominates. */
+function blockList(blocks: readonly FunctionBlock[]): string {
+  if (blocks.length === 0) return '';
+  const parts = blocks.map((b) => `${b.line}–${b.endLine} (${b.label})`);
+  const listed = parts.length === 1 ? parts[0] : `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}`;
+  return ` Its largest ${blocks.length === 1 ? 'block is lines' : 'blocks are lines'} ${listed}.`;
+}
+
+/** Where to split an over-long function: its named blocks, or the steps its statements fall into. */
+function lengthFix(fn: FunctionLike): Resolution {
+  const blocks = fn.largestBlocks ?? [];
+  const jsx = blocks.some((b) => b.label === 'the returned JSX');
+  const summary = blocks.length > 0
+    ? `Move each of those blocks into its own function named for what it does, passing in what it reads and returning what it sets` +
+      (jsx ? '; split the returned JSX into child components, one per section.' : '.')
+    : `No single block dominates "${fn.name}": group the consecutive statements that serve one step (they usually sit under one comment or between blank lines) into a function named for that step.`;
+  return {
+    action: 'break-down-function',
+    summary: `${summary} If the length is one flat list that reads best whole (a route table, a registry), dismiss this finding with that reason (${DISMISS_COMMAND}).`,
+    symbols: [fn.name],
+    files: [fn.file],
+    lines: [fn.line, ...blocks.map((b) => b.line)],
+  };
+}
+
 const functionLength = makeSizeRule({
   id: 'function-length',
   severity: 'high',
   thresholdKey: 'maxLinesPerMethod',
   fallback: 200,
   measure: (fn) => fn.lineCount,
-  messageFor: (fn, max) => `Function "${fn.name}" has ${fn.lineCount} lines, exceeding the maximum of ${max}. Consider breaking it down.`,
-  resolutionFor: (fn) => ({
-    action: 'break-down-function',
-    summary: `Break "${fn.name}" (${fn.lineCount} lines) into smaller functions, extracting named helper blocks.`,
-    symbols: [fn.name],
-    files: [fn.file],
-    lines: [fn.line],
-  }),
+  messageFor: (fn, max) => `Function "${fn.name}" has ${fn.lineCount} lines, exceeding the maximum of ${max}.${blockList(fn.largestBlocks ?? [])}`,
+  resolutionFor: (fn) => lengthFix(fn),
 });
 
 // ── parameter-count ─────────────────────────────────────────────────────────

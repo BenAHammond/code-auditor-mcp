@@ -26,6 +26,14 @@
  * that currently declare `file-symbols` are re-declared against their own facts
  * in the "repeat for the other twelve" step, not served by this shape.
  */
+/** One top-level block of a function body, by what a reader calls it and its lines. */
+export interface FunctionBlock {
+  /** `an \`if\``, `a loop`, `\`useEffect(…)\``, `the returned JSX`. */
+  label: string;
+  line: number;
+  endLine: number;
+}
+
 export type FileSymbols = FileFunctionSymbol | FileClassSymbol | FileInterfaceSymbol;
 
 /** A method, as a class symbol carries it (metrics pre-computed at process time). */
@@ -44,6 +52,8 @@ export type FileMethodSymbol = {
   throws: boolean;
   /** Voting concern-group labels (empty = single-purpose); SRP reads these. */
   concernGroups: string[];
+  /** The body's largest top-level blocks: where function-length says to split. */
+  largestBlocks?: FunctionBlock[];
   /** JSDoc comment text, or null when absent (method-documentation reads it). */
   jsDoc: string | null;
   /** True when private/protected/#-named/_-prefixed (R1.2 non-public skip). */
@@ -78,6 +88,8 @@ export type FileFunctionSymbol = {
   complexity: number;
   /** Voting concern-group labels (empty = single-purpose); SRP reads these. */
   concernGroups: string[];
+  /** The body's largest top-level blocks: where function-length says to split. */
+  largestBlocks?: FunctionBlock[];
   /** JSDoc comment text, or null when absent (documentation rules read it). */
   jsDoc: string | null;
   /** A plain `//` comment sits on the line directly above the declaration

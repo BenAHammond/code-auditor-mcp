@@ -20,6 +20,7 @@ import type { ReaderFile } from '../readerFile.js';
 import type { FileSymbols, FileFunctionSymbol, FileClassSymbol } from '../../facts/symbols.js';
 import type { ASTNode, ClassInfo, FunctionInfo, LanguageAdapter, ParameterInfo } from '../types.js';
 import { walkAST } from '../adapterBridge.js';
+import { largestBlocks } from './functionBlocks.js';
 import { getRawNode } from '../tree-sitter/rawNode.js';
 import { baseTypeName } from '../typeName.js';
 import { findNodeByLocation, findNodeOfKindByLocation } from '../locationIndex.js';
@@ -137,6 +138,7 @@ function extractClass(file: ReaderFile, cls: ClassInfo, packageOf: PackageResolv
       concernGroups: methodNode
         ? votingConcerns(detectFunctionConcerns(methodNode, (n) => adapter.getNodeText(n, source), packageOf)).map((c) => CONCERN_LABELS[c])
         : [],
+      largestBlocks: methodNode ? largestBlocks(methodNode) : [],
       jsDoc: m.jsDoc ?? null,
       isNonPublic: m.visibility !== undefined
         ? m.visibility !== 'public'
@@ -202,6 +204,7 @@ function extractFunction(
     lineCount: func.location.end.line - func.location.start.line + 1,
     complexity,
     concernGroups,
+    largestBlocks: funcNode ? largestBlocks(funcNode) : [],
     jsDoc: func.jsDoc ?? null,
     ...(func.jsDoc ? {} : lineCommentAbove(source, func.location.start.line)),
     returnType: func.returnType,

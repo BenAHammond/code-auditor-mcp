@@ -113,7 +113,7 @@ describe('Lua complexity and size readings — CLI end to end', () => {
 
     const size = all.filter((v) => v.rule === 'function-length');
     expect(size.map((v) => `${path.relative(dir, v.file)}:${v.line} ${v.message}`)).toEqual([
-      'Probe.lua:282 Function "onAddonMessage" has 43 lines, exceeding the maximum of 40. Consider breaking it down.',
+      'Probe.lua:282 Function "onAddonMessage" has 43 lines, exceeding the maximum of 40. Its largest block is lines 297–323 (an `if`).',
     ]);
   });
 

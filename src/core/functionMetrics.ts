@@ -8,7 +8,7 @@
  * types) is passed in by the rule from the language's idioms.
  */
 
-import type { FileSymbols, FileFunctionSymbol } from '../facts/symbols.js';
+import type { FileSymbols, FileFunctionSymbol, FunctionBlock } from '../facts/symbols.js';
 
 /** Every function-like item the size rules iterate: standalone functions and
  *  class methods (whose size findings use the bare method name). */
@@ -24,6 +24,8 @@ export type FunctionLike = {
   lineCount: number;
   complexity: number;
   concernGroups: string[];
+  /** The body's largest top-level blocks, when the reader recorded them. */
+  largestBlocks?: FunctionBlock[];
 };
 
 /**
@@ -39,7 +41,7 @@ export function collectFunctionLikes(symbols: readonly FileSymbols[]): FunctionL
       out.push(s);
     } else if (s.kind === 'class') {
       for (const m of s.methods) {
-        out.push({ name: m.name, file: s.file, line: m.line, column: m.column, parameterCount: m.parameterCount, parameterNames: m.parameterNames, ambientParameterNames: m.ambientParameterNames, lineCount: m.lineCount, complexity: m.complexity, concernGroups: m.concernGroups });
+        out.push({ name: m.name, file: s.file, line: m.line, column: m.column, parameterCount: m.parameterCount, parameterNames: m.parameterNames, ambientParameterNames: m.ambientParameterNames, lineCount: m.lineCount, complexity: m.complexity, concernGroups: m.concernGroups, largestBlocks: m.largestBlocks });
       }
     }
   }

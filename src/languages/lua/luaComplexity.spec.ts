@@ -142,7 +142,7 @@ describe('Lua function symbols (file-symbols) and the rules that read them', () 
     expect(messages).toContain('Function "Wire.deserialize" has cyclomatic complexity 17, exceeding the maximum of 10.');
     expect(messages).toContain('Function "<anonymous>" has cyclomatic complexity 13, exceeding the maximum of 10.');
     expect(result.findings.find((f) => f.message.startsWith('Function "<anonymous>"'))!.symbol).toBe('anonymous@188:11');
-    expect(messages).toContain('Function "Wire.deserialize" has 16 lines, exceeding the maximum of 15. Consider breaking it down.');
+    expect(messages).toContain('Function "Wire.deserialize" has 16 lines, exceeding the maximum of 15.');
     expect(result.findings.filter((f) => f.file.endsWith('Short.lua'))).toEqual([]);
   });
 

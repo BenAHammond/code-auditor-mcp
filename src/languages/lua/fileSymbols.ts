@@ -14,6 +14,7 @@ import type { FileFunctionSymbol } from '../../facts/symbols.js';
 import type { AST } from '../types.js';
 import { getRawNode } from '../tree-sitter/rawNode.js';
 import { collectLuaFunctions } from './luaSyntax.js';
+import { largestBlocksOfRaw } from '../readers/functionBlocks.js';
 
 /**
  * Every function of one parsed Lua file as a function symbol.
@@ -34,6 +35,7 @@ export function readLuaFileSymbols(file: { readonly file: string; readonly ast: 
     lineCount: fn.location.end.line - fn.location.start.line + 1,
     complexity: fn.complexity,
     concernGroups: [],
+    largestBlocks: largestBlocksOfRaw(fn.node),
     jsDoc: null,
     isAnonymousOrCallback: false,
   }));
