@@ -138,6 +138,22 @@ describe('Spec 68 documentation rules (live phase slice)', () => {
   });
 });
 
+describe('{@inheritDoc} (TSDoc)', () => {
+  const IFACE = '/** Reads notes. */\nexport interface Notes {\n  /**\n   * The note for a call.\n   * @param call - The call.\n   * @param lang - Its language.\n   * @returns The note, or null.\n   */\n  noteFor(call: string, lang: string): string | null;\n}\n\n';
+  const impl = (ref: string) => `/** Notes from a table. */\nexport class TableNotes implements Notes {\n  /** {@inheritDoc ${ref}} */\n  noteFor(call: string, lang: string): string | null {\n    return call + lang;\n  }\n}\n`;
+  const tagFindings = (fs: Finding[]) => fs.filter((f) => f.symbol === 'noteFor' && /^(parameter|return)-documentation$/.test(f.ruleId));
+
+  it('a method whose doc inherits a fully tagged interface method is documented', async () => {
+    expect(tagFindings(await run(IFACE + impl('Notes.noteFor')))).toEqual([]);
+  });
+
+  it('an unresolved reference is judged as written and named in the message', async () => {
+    const fs = tagFindings(await run(IFACE + impl('Missing.noteFor')));
+    expect(fs.map((f) => f.ruleId).sort()).toEqual(['parameter-documentation', 'return-documentation']);
+    for (const f of fs) expect(f.message).toContain('{@inheritDoc Missing.noteFor}');
+  });
+});
+
 describe('value-documentation (TypeScript exported values)', () => {
   it('reports an exported constant with no JSDoc', async () => {
     const fs = await run('export const DEFAULT_TIMEOUT_MS = 5000;\n');

@@ -503,6 +503,8 @@ export interface InterfaceInfo {
     name: string;
     type: 'method' | 'property';
     location: SourceLocation;
+    /** The member's own doc comment, when it has one. */
+    jsDoc?: string;
   }>;
   extends?: string[];
   isExported: boolean;

@@ -810,6 +810,7 @@ class TsExtraction extends TsNameDocumentation {
             name: memberName,
             type: member.type === 'method_signature' ? 'method' : 'property',
             location: toSourceLocation(member),
+            jsDoc: this.extractDocumentation(member) ?? undefined,
           });
         }
       }

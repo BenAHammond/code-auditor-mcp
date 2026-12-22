@@ -134,4 +134,6 @@ export type FileInterfaceSymbol = {
   memberCount: number;
   /** True when any member is a method signature (interface-size's discriminator). */
   hasMethodMembers: boolean;
+  /** Each documented member's doc comment, by member name: what `{@inheritDoc I.m}` resolves to. */
+  memberDocs?: Record<string, string>;
 };

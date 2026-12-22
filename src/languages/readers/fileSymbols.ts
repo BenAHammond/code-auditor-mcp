@@ -100,6 +100,7 @@ export function extractFileSymbols(file: ReaderFile): FileSymbols[] {
       extends: iface.extends ?? [],
       memberCount: (iface.members ?? []).length,
       hasMethodMembers: (iface.members ?? []).some((m) => m.type === 'method'),
+      memberDocs: Object.fromEntries((iface.members ?? []).filter((m) => m.jsDoc).map((m) => [m.name, m.jsDoc as string])),
     });
   }
 

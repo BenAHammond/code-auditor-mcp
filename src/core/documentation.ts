@@ -11,7 +11,7 @@
  */
 
 import { pathBelow } from './paths.js';
-import type { FileSymbols, FileFunctionSymbol, FileClassSymbol } from '../facts/symbols.js';
+import type { FileSymbols, FileFunctionSymbol, FileClassSymbol, FileInterfaceSymbol } from '../facts/symbols.js';
 import type { DeclarationDocFact, ExportedValueFact, MisformedDoc } from '../facts/documentation.js';
 
 /** The documentation settings a judgment reads. */
@@ -210,9 +210,44 @@ interface TagItem {
   parameterNames: string[];
   returnType?: string;
   jsDoc: string;
+  /** The `{@inheritDoc X}` target the run has no declaration for. */
+  unresolvedInherit?: string;
+}
+
+/** `{@inheritDoc I.m}` (TSDoc; `I#m` and a bare `m` are accepted too). */
+const INHERIT_DOC = /\{@inheritDoc\s+([^}\s]+)\s*\}/;
+
+/** Every interface member's and class method's doc in the run, keyed `Type.member`. */
+function memberDocs(symbols: readonly FileSymbols[]): Map<string, string> {
+  const docs = new Map<string, string>();
+  for (const s of symbols) {
+    if (s.kind === 'interface') {
+      for (const [member, doc] of Object.entries((s as FileInterfaceSymbol).memberDocs ?? {})) docs.set(`${s.name}.${member}`, doc);
+    } else if (s.kind === 'class') {
+      for (const m of (s as FileClassSymbol).methods) if (m.jsDoc) docs.set(`${s.name}.${m.name}`, m.jsDoc);
+    }
+  }
+  return docs;
+}
+
+/**
+ * A doc that is `{@inheritDoc X}` is judged by X's doc when the run has read
+ * X; otherwise it is judged as written, and the finding names X.
+ */
+function withInheritedDoc(item: TagItem, docs: Map<string, string>): TagItem {
+  const target = INHERIT_DOC.exec(item.jsDoc)?.[1];
+  if (!target) return item;
+  const inherited = docs.get(target.replace('#', '.'));
+  return inherited ? { ...item, jsDoc: inherited } : { ...item, unresolvedInherit: target };
 }
 
 function tagEligibleItems(symbols: readonly FileSymbols[], cfg: DocumentationConfig): TagItem[] {
+  const docs = memberDocs(symbols);
+  return ownTagItems(symbols, cfg).map((item) => withInheritedDoc(item, docs));
+}
+
+/** The documented functions and methods whose own doc the tag rules judge. */
+function ownTagItems(symbols: readonly FileSymbols[], cfg: DocumentationConfig): TagItem[] {
   const out: TagItem[] = [];
   for (const s of symbols) {
     if (isExempt(s.file, cfg.exemptPatterns, cfg.projectRoot)) continue;
@@ -272,12 +307,19 @@ export function missingParameterDocs(symbols: readonly FileSymbols[], cfg: Docum
     const mentioned = parameters.filter((p) => proseNames(prose, p));
     const listed = parameters.map((p) => `'${p}'`).join(', ');
     out.push({
-      message: `Function '${item.name}' missing documentation for ${parameters.length === 1 ? 'parameter' : 'parameters'} ${listed}`,
+      message: `Function '${item.name}' missing documentation for ${parameters.length === 1 ? 'parameter' : 'parameters'} ${listed}${unresolvedNote(item)}`,
       file: item.file, line: item.line, column: item.column, symbol: item.name,
       missingTags: { parameters, ...(mentioned.length ? { mentioned } : {}) },
     });
   }
   return out;
+}
+
+/** `` (its `{@inheritDoc X}` names nothing the audit read)``, or nothing. */
+function unresolvedNote(item: TagItem): string {
+  return item.unresolvedInherit
+    ? ` (its \`{@inheritDoc ${item.unresolvedInherit}}\` names no declaration the audit read, so the tags are looked for on it)`
+    : '';
 }
 
 /** Return types that hand the caller no value to document. */
@@ -296,7 +338,7 @@ export function missingReturnDocs(symbols: readonly FileSymbols[], cfg: Document
   return tagEligibleItems(symbols, cfg)
     .filter((item) => item.returnType && !returnsNoValue(item.returnType) && !/@returns?\b/i.test(item.jsDoc))
     .map((item) => ({
-      message: `Function '${item.name}' missing return value documentation`,
+      message: `Function '${item.name}' missing return value documentation${unresolvedNote(item)}`,
       file: item.file, line: item.line, column: item.column, symbol: item.name,
       missingTags: {
         returnType: (item.returnType ?? '').replace(/\s+/g, ' ').trim(),
