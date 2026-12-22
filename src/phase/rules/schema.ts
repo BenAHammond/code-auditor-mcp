@@ -43,7 +43,7 @@ import type { RuleDefinition, Finding, ResolutionFact, MigrationHistory, Thresho
 import type { SchemaUsageFact } from '../../facts/schema.js';
 import { RULE_REGISTRY } from '../../analyzers/ruleRegistry.js';
 import { stripIdentifier } from '../../core/sqlIdentifiers.js';
-import { dynamicSqlMessage, isSystemTable, isTableValuedFunction, getNearestTableSuggestions } from '../../core/schemaNames.js';
+import { DYNAMIC_SQL_SUGGESTION, dynamicSqlMessage, isSystemTable, isTableValuedFunction, getNearestTableSuggestions } from '../../core/schemaNames.js';
 
 /** The shared declaration for the TS schema rules in this slice. */
 const SCHEMA_USAGE_NEEDS = declareNeeds({
@@ -227,6 +227,9 @@ const tableNamingConvention: RuleDefinition<SchemaUsageNeeds> = {
         ruleId: 'table-naming-convention',
         severity: 'high',
         message: `Table name '${ref.tableName}' should use snake_case convention`,
+        suggestion:
+          `Rename the table to snake_case (\`${ref.tableName.replace(/([a-z0-9])([A-Z])/g, '$1_$2').replace(/[\s-]+/g, '_').toLowerCase()}\`) in a migration, and update every query that names it. ` +
+          `If the name is fixed by something outside this project (a vendor schema, an existing database you do not own), keep it and dismiss this finding with that reason (\`code-audit dismiss <fingerprint> --reason "…"\`).`,
         file: ref.filePath,
         line: ref.line,
         column: ref.column,
@@ -349,6 +352,7 @@ const dynamicSqlConstruction: RuleDefinition<DynamicSqlNeeds> = {
         ruleId: 'dynamic-sql-construction',
         severity: 'critical',
         message: dynamicSqlMessage(c),
+        suggestion: DYNAMIC_SQL_SUGGESTION,
         file: c.file,
         line: c.line,
         column: c.column,

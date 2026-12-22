@@ -14,13 +14,16 @@ const pkgFile = (file: string, documentsUnit: boolean, inUnit = true): FileHeade
 describe('undocumentedUnits', () => {
   it('follows each unit\'s default when the project sets nothing', () => {
     const out = undocumentedUnits([fileUnit('/p/a.ts', false), pkgFile('/p/store/b.x', false)], undefined);
-    expect(out).toEqual([{ file: '/p/store/b.x', message: "Package 'store' has no package comment (// Package store …) in any of its files", symbol: '/p/store' }]);
+    expect(out).toEqual([{
+      file: '/p/store/b.x', message: "Package 'store' has no package comment (// Package store …) in any of its files", symbol: '/p/store',
+      suggestion: expect.stringMatching(/^Add \/\/ Package store …, in one of its files: .*code-audit dismiss/),
+    }]);
   });
 
   it('an explicit choice decides for every unit', () => {
     expect(undocumentedUnits([fileUnit('/p/a.ts', false), pkgFile('/p/store/b.x', false)], false)).toEqual([]);
     expect(undocumentedUnits([fileUnit('/p/a.ts', false)], true)).toEqual([
-      { file: '/p/a.ts', message: 'File lacks a leading documentation comment', symbol: '/p/a.ts' },
+      { file: '/p/a.ts', message: 'File lacks a leading documentation comment', symbol: '/p/a.ts', suggestion: expect.stringMatching(/^Add .*\/\*\* <what this module provides.*code-audit dismiss/) },
     ]);
   });
 

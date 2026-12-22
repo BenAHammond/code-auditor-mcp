@@ -29,6 +29,7 @@
 
 import { declareNeeds } from '../languageCoverage.js';
 import type { RuleDefinition, Finding, ThresholdValues } from '../types.js';
+import { remedyOf } from '../types.js';
 import type { ReactComponentScan } from '../../facts/react.js';
 import type { ReactViolation, ReactAnalyzerConfig, ComponentScanResult } from '../../types.js';
 import {
@@ -73,8 +74,7 @@ function toFinding(v: ReactViolation): Finding {
     line: v.line,
     column: v.column,
     ...(v.componentName ? { symbol: v.componentName } : {}),
-    ...(v.suggestion ? { suggestion: v.suggestion } : {}),
-    ...(v.resolution ? { resolution: v.resolution } : {}),
+    ...remedyOf(v),
   };
 }
 

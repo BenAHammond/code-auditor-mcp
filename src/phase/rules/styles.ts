@@ -49,6 +49,7 @@
 import type { StyleDeclarationsFile, StylesDeclaration, StylesClassUsage, DefinedClassesFact, StyleMechanism } from '../../facts/styles.js';
 import { declareNeeds } from '../languageCoverage.js';
 import type { RuleDefinition, Finding, ColorValuesFact, ThresholdValues, TailwindClassResolver } from '../types.js';
+import { remedyOf } from '../types.js';
 import { ciede2000 } from '../colorMath.js';
 import { DEFAULT_COLOR_DELTA_E } from '../../config/defaults.js';
 import { join } from 'node:path';
@@ -191,10 +192,14 @@ export interface StyleViolationClassification {
   severity: 'critical' | 'severe' | 'high';
   rule: string;
   symbol?: string;
+  /** What to do, when no resolution says it. The phase path requires one or the other. */
+  suggestion?: string;
   resolution?: Resolution;
   /** The column of the value the finding is about; 1 when unknown. */
   column?: number;
 }
+
+const STYLE_DISMISS = 'dismiss this finding with that reason (`code-audit dismiss <fingerprint> --reason "…"`).';
 
 export type StylesViolationReporter<R = Finding> = (
   filePath: string,
@@ -212,9 +217,9 @@ const makeFinding: StylesViolationReporter = (filePath, line, message, classific
     file: filePath,
     line,
     column: classification.column ?? 1,
+    ...remedyOf({ rule: classification.rule, suggestion: classification.suggestion, resolution: classification.resolution }),
   };
   if (classification.symbol) f.symbol = classification.symbol;
-  if (classification.resolution) f.resolution = classification.resolution;
   return f;
 };
 
@@ -332,7 +337,12 @@ function flagColorDriftMembers(
         `Color drift in "${property}": "${member.value}" is near-identical to "${canonical.value}" ` +
         `(used ${canonical.count} time${canonical.count === 1 ? '' : 's'}, ΔE = ${d.toFixed(2)}). ` +
         `Consider using "${canonical.value}".`,
-        { severity: 'high', rule: 'styles/value-drift', symbol: symbolValue ? `${member.property}: ${symbolValue}` : member.property },
+        {
+          severity: 'high', rule: 'styles/value-drift', symbol: symbolValue ? `${member.property}: ${symbolValue}` : member.property,
+          suggestion:
+            `Replace "${member.value}" with "${canonical.value}" (or the token that holds it): a difference of ΔE ${d.toFixed(2)} is not one a reader can see. ` +
+            `If the two colours are meant to differ, keep it and ${STYLE_DISMISS}`,
+        },
       ));
     }
   }
@@ -438,7 +448,12 @@ function detectOffScaleValues(
           `Off-scale "${property}" value: "${decl.raw_value}" (${px}px) ` +
           `is not on the project's declared ${label}. ` +
           nearestScaleText(px, scaleValues),
-          { severity: 'high', rule: 'styles/off-scale', symbol: declValueKey(decl), column: decl.column },
+          {
+            severity: 'high', rule: 'styles/off-scale', symbol: declValueKey(decl), column: decl.column,
+            suggestion:
+              `Use a value on the project's ${label} instead of "${decl.raw_value}", through the scale's token or utility class rather than a raw number. ${nearestScaleText(px, scaleValues)} ` +
+              `If this value is deliberate (an optical adjustment, a size something outside the project fixes), keep it and ${STYLE_DISMISS}`,
+          },
         ));
       }
     }
@@ -813,7 +828,12 @@ export function flagFileMechanismMixing<R>(
       `Mechanism mixing: ${file} uses ${mechs.size} different style ` +
       `mechanisms (${[...mechs].sort().join(', ')}). ` +
       `Consolidate to fewer mechanisms for maintainability.`,
-      { severity: 'high', rule: 'styles/mechanism-mixing' },
+      {
+        severity: 'high', rule: 'styles/mechanism-mixing',
+        suggestion:
+          `Move this file's styles to the one mechanism the project uses for this kind of code, so a reader knows where each style lives. ` +
+          `If the file mixes them on purpose (utility classes layered over a component stylesheet), keep it and ${STYLE_DISMISS}`,
+      },
     ));
   }
 
@@ -1089,7 +1109,10 @@ function detectZIndexSprawl(
       `Z-index sprawl: ${values.size} distinct z-index values ` +
       `(${sortedVals.join(', ')}). Consider defining a z-index scale ` +
       `(e.g., $z-layers: (dropdown: 100, modal: 200, toast: 300)).`,
-      { severity: 'high', rule: 'styles/z-index-sprawl', symbol: declValueKey(sample) },
+      {
+        severity: 'high', rule: 'styles/z-index-sprawl', symbol: declValueKey(sample),
+        suggestion: `Define the z-index layers once (tokens or CSS custom properties such as --z-dropdown, --z-modal, --z-toast) and replace the ${values.size} raw values with those names.`,
+      },
     )];
   }
 
@@ -1114,7 +1137,12 @@ function detectZIndexSingletons(
         d.line,
         `Singleton z-index: z-index: ${val} is used only once. ` +
         `Consider whether this value belongs in a shared z-index scale.`,
-        { severity: 'high', rule: 'styles/z-index-singleton', symbol: declValueKey(d), column: d.column },
+        {
+          severity: 'high', rule: 'styles/z-index-singleton', symbol: declValueKey(d), column: d.column,
+          suggestion:
+            `Use a layer from a shared z-index scale here instead of ${val}: named layers (dropdown, modal, toast) defined once as tokens or CSS custom properties, or the existing layer this element should sit with. ` +
+            `If ${val} has to outrank something outside the project (a third-party widget), keep it and ${STYLE_DISMISS}`,
+        },
       ));
     }
   }

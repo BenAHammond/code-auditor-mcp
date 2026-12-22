@@ -34,11 +34,16 @@ function invalidJsonMessage(file: string, e: NonNullable<JsonDocumentFact['parse
   if (e.reason === 'the file is empty') {
     return `Invalid JSON: ${base} is empty, so every tool that reads it fails. Write the JSON it should hold, or delete it if nothing reads it.`;
   }
-  const hint = e.jsonc
+  return `Invalid JSON: ${base} does not parse at line ${e.line}, column ${e.column} (${e.reason}). ` +
+    `Every tool that reads it will fail the same way. ${invalidJsonFix(e)}`;
+}
+
+/** What to change to make the file parse. */
+function invalidJsonFix(e: NonNullable<JsonDocumentFact['parseError']>): string {
+  if (e.reason === 'the file is empty') return 'Write the JSON the file should hold, or delete it if nothing reads it.';
+  return e.jsonc
     ? 'This file allows comments and trailing commas, so the error is something else: a missing comma, quote or bracket.'
     : 'If the error is at a comment or a trailing comma, this file is read as strict JSON, which allows neither: remove it. Otherwise look for a missing comma, quote or bracket.';
-  return `Invalid JSON: ${base} does not parse at line ${e.line}, column ${e.column} (${e.reason}). ` +
-    `Every tool that reads it will fail the same way. ${hint}`;
 }
 
 /**
@@ -73,6 +78,7 @@ export function buildSchemaValidations(
     violations.push({
       rule: 'invalid-json', file, line: e.line, column: e.column, severity: 'critical',
       message: invalidJsonMessage(file, e),
+      suggestion: invalidJsonFix(e),
     } as (typeof violations)[number]);
   }
   return violations.map((v) => ({
@@ -82,5 +88,6 @@ export function buildSchemaValidations(
     column: v.column ?? 1,
     severity: v.severity,
     message: v.message,
+    suggestion: v.suggestion,
   }));
 }

@@ -22,7 +22,8 @@
 
 import { declareNeeds } from '../languageCoverage.js';
 import { idiomFor, optionalIdiomFor } from '../idioms.js';
-import type { RuleDefinition, Finding, ThresholdValues, AnalysisContext, ResolutionClass } from '../types.js';
+import type { RuleDefinition, Finding, FindingRemedy, ThresholdValues, AnalysisContext, ResolutionClass } from '../types.js';
+import { remedyOf } from '../types.js';
 import type { FileSymbols, FileFunctionSymbol, FileClassSymbol, FileInterfaceSymbol, FileMethodSymbol, FunctionBlock } from '../../facts/symbols.js';
 import type { FunctionSignalFact, SwitchFact } from '../../facts/shapes.js';
 import type { Severity, Resolution } from '../../types.js';
@@ -146,10 +147,9 @@ function finding(opts: {
   line: number;
   column: number | undefined;
   symbol: string | undefined;
-  resolution?: Resolution;
-}): Finding {
-  const { ruleId, severity, message, file, line, column, symbol, resolution } = opts;
-  return { ruleId, severity, message, file, line, column, symbol, resolution };
+} & FindingRemedy): Finding {
+  const { ruleId, severity, message, file, line, column, symbol } = opts;
+  return { ruleId, severity, message, file, line, column, symbol, ...remedyOf({ rule: ruleId, suggestion: opts.suggestion, resolution: opts.resolution }) };
 }
 
 /** Build the two size rules (`function-length`, `parameter-count`), which differ
@@ -336,9 +336,13 @@ const openClosed: RuleDefinition<typeof OPEN_CLOSED_NEEDS> = {
       const builtinErrors = new Set(idiomFor(cls.file, 'builtinErrorTypes'));
       const domainTargets = cls.instanceofTargets.filter((t) => !isErrorSubclass(t, resolutionClasses, builtinErrors));
       if (domainTargets.length === 0) continue;
+      const targets = domainTargets.map((t) => `"${t}"`).join(', ');
       out.push(finding({
         ruleId: 'solid/open-closed', severity: 'high',
         message: `Class "${cls.name}" uses instanceof against a user-defined type. Consider composition or inheritance for extension.`,
+        suggestion:
+          `Replace the instanceof checks against ${targets} with a method those types implement (each type carries its own behaviour), or a discriminant field the class switches on, so a new type needs no change to "${cls.name}". ` +
+          `If the checked types are a closed set this code owns, keep it and dismiss this finding with that reason (${DISMISS_COMMAND}).`,
         file: cls.file, line: cls.line, column: cls.column, symbol: cls.name,
       }));
     }
@@ -590,12 +594,12 @@ const switchSize: RuleDefinition<typeof SWITCH_SIZE_NEEDS> = {
           ruleId: 'switch-size', severity: 'high',
           message: `${typeSwitch ? 'Type switch' : 'Switch statement'} has ${sw.caseCount} case clauses (\`default\` included), more than the limit of ${SWITCH_CASE_LIMIT}.`,
           file: sw.file, line: sw.line, column: 0, symbol: undefined,
-        }),
-        suggestion: typeSwitch
+          suggestion: typeSwitch
           ? 'Move the per-type behaviour behind an interface method each type implements, or merge cases that do the same thing (`case A, B:`). '
             + `If every case is distinct over a closed set of types (built-in types, a fixed set of message or option types), keep it and ${SWITCH_DISMISS}`
           : 'If each case maps a value to a result, replace the cases with a lookup table (a map from case value to result, with the default as the missing-key branch). Otherwise merge cases that do the same thing (`case a, b:`) or move each case body into its own function. '
             + `If the cases are distinct steps that read best side by side, keep it and ${SWITCH_DISMISS}`,
+        }),
       });
     }
     return out;
@@ -622,6 +626,9 @@ const abortingMethodSubstitution: RuleDefinition<typeof ABORTING_METHOD_NEEDS> =
       out.push(finding({
         ruleId: 'liskov-substitution', severity: 'severe',
         message: `Method "${fn.name}" calls ${idiomFor(fn.file, 'abort')}. Consider returning an error instead so the method stays substitutable.`,
+        suggestion:
+          `Return an error from "${fn.name}" instead of calling ${idiomFor(fn.file, 'abort')}, and let its caller decide whether to stop. ` +
+          `If the failure is a broken invariant that must stop the process (bad startup configuration), keep it and dismiss this finding with that reason (${DISMISS_COMMAND}).`,
         file: fn.file, line: fn.line, column: 0, symbol: fn.name,
       }));
     }
@@ -662,6 +669,10 @@ const throwingOverrideSubstitution: RuleDefinition<typeof THROWING_OVERRIDE_NEED
           out.push(finding({
             ruleId: 'solid/liskov-substitution', severity: 'severe',
             message: `Method "${cls.name}.${m.name}" overrides "${parent.name}.${m.name}" and throws where the parent does not. Callers of the parent contract cannot handle it.`,
+            suggestion:
+              `Make "${cls.name}.${m.name}" keep the parent's contract: return what "${parent.name}.${m.name}" returns for this case (an empty result, null, an error value) instead of throwing. ` +
+              `If "${cls.name}" cannot support "${m.name}" at all, it should hold a "${parent.name}" rather than extend it. ` +
+              `If the parent's callers are documented to expect this throw, keep it and dismiss this finding with that reason (${DISMISS_COMMAND}).`,
             file: cls.file, line: m.line, column: m.column, symbol: qualifiedMethod(cls.name, m.name),
           }));
         }

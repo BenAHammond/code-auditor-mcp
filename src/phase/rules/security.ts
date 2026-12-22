@@ -108,6 +108,10 @@ function detectHardcodedConnection(facts: readonly StringLiteralFact[]): Finding
         message:
           'Hardcoded database connection string detected. Use environment variables. ' +
           '(On Cloudflare Workers/D1, connection strings are injected via bindings.)',
+        suggestion:
+          'Read the connection string from configuration at runtime (`process.env.DATABASE_URL`, `os.Getenv("DATABASE_URL")`, or a binding on Cloudflare) and remove it from the source. ' +
+          'If it holds a real password and this repository is shared, change that password as well. ' +
+          'If it is a local fixture with no real credentials (a test or a local container), keep it and dismiss this finding with that reason (`code-audit dismiss <fingerprint> --reason "…"`).',
         file: lit.file,
         line: lit.line,
         column: lit.column,

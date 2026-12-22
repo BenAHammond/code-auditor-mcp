@@ -122,7 +122,7 @@ describe('cross-domain fixture', () => {
       expect(txn[0].file).toBe('src/transfer.ts');
       expect(txn[0].severity).toBe('high');
       expect(txn[0].message).toContain('writes to 2 distinct tables');
-      expect(txn[0].message).toContain('transaction-boundary risk');
+      expect(txn[0].message).toContain('with no transaction or batch around them');
       // Should mention both tables
       expect(txn[0].message).toContain('audit_log');
       expect(txn[0].message).toContain('users');

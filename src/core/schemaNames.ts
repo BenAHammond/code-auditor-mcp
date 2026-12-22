@@ -72,10 +72,16 @@ export function dynamicSqlMessage(c: { enclosingFn: string; unproven?: readonly 
   const what = named
     ? `SQL text in ${c.enclosingFn} is built from ${named}, which could not be proven to carry no caller value`
     : `SQL text in ${c.enclosingFn} is built by interpolation or concatenation from a value not proven safe`;
-  return `${what}. A spliced value is not escaped, so a value containing a quote can change the statement. ` +
-    'If it is a value, pass it as a query parameter instead. If it is an identifier (a table or column name, which cannot be a parameter), ' +
-    'check it against a fixed list of allowed names, or quote it with the driver\'s identifier quoting, before building the query.';
+  return `${what}. A spliced value is not escaped, so a value containing a quote can change the statement. ${DYNAMIC_SQL_FIX}`;
 }
+
+/** The fix for dynamic SQL: a parameter for a value; an allowlist or identifier quoting for a name. */
+export const DYNAMIC_SQL_FIX =
+  'If it is a value, pass it as a query parameter instead. If it is an identifier (a table or column name, which cannot be a parameter), ' +
+  'check it against a fixed list of allowed names, or quote it with the driver\'s identifier quoting, before building the query.';
+
+/** The dynamic-sql-construction suggestion: the fix, then the dismiss path for a value fixed in code. */
+export const DYNAMIC_SQL_SUGGESTION = `${DYNAMIC_SQL_FIX} If every spliced value is fixed in this program (a constant or an allowlisted name this audit could not follow), keep it and dismiss this finding with that reason (\`code-audit dismiss <fingerprint> --reason "…"\`).`;
 
 /** Name prefixes the engines reserve for their own catalogs: every PostgreSQL
  *  system catalog and view (`pg_class`, `pg_namespace`, `pg_stat_activity`) is

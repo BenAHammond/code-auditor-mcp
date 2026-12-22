@@ -44,6 +44,8 @@ import {
   type OrgFilterConfig,
 } from '../../core/orgFilterTiers.js';
 
+const DISMISS = 'dismiss this finding with that reason (`code-audit dismiss <fingerprint> --reason "…"`).';
+
 /** The shared declaration for the data-access rules in this slice. The
  *  Node extraction is adapter-agnostic (`findNodes` + provenance), so the same
  *  four rules evaluate a Go AST (§9): `go` is declared alongside the
@@ -389,6 +391,11 @@ const unfilteredQuery: RuleDefinition<MissingOrgFilterNeeds> = {
         ruleId: 'unfiltered-query',
         severity: 'high',
         message: `Unfiltered ${kind} on ${subject} has no WHERE/HAVING/LIMIT`,
+        suggestion: kind === 'write'
+          ? `Add a WHERE clause naming the rows this statement should change (by id, or by the tenant key): as written it changes every row of ${call.tables.join(', ')}. ` +
+            `If changing every row is the intent (a reset or a full cleanup), keep it and ${DISMISS}`
+          : `Filter the read on the tenant key (e.g. \`WHERE org_id = $1\`) so one tenant cannot read another's rows, or bound it with LIMIT. ` +
+            `If every row is meant to be read (an admin export, a small lookup table), keep it and ${DISMISS}`,
         file: call.file,
         line: call.line,
         column: call.column,

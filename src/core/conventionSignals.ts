@@ -52,6 +52,23 @@ export function detectCase(name: string): string | null {
   return null;
 }
 
+/** A name rewritten in a casing convention detectCase names (`loadUser`, `PascalCase` → `LoadUser`).
+ *  @param name The name to rewrite.
+ *  @param pattern A convention detectCase returns.
+ *  @returns The name in that convention; the name itself for an unknown convention. */
+export function recase(name: string, pattern: string): string {
+  const words = name.replace(/([a-z0-9])([A-Z])/g, '$1 $2').split(/[\s_-]+/).filter(Boolean).map((w) => w.toLowerCase());
+  const cap = (w: string): string => w.charAt(0).toUpperCase() + w.slice(1);
+  switch (pattern) {
+    case 'camelCase': return words.map((w, i) => (i === 0 ? w : cap(w))).join('');
+    case 'PascalCase': return words.map(cap).join('');
+    case 'snake_case': return words.join('_');
+    case 'kebab-case': return words.join('-');
+    case 'UPPER_SNAKE': return words.join('_').toUpperCase();
+    default: return name;
+  }
+}
+
 /** How many calls deep a companion call may sit and still count as made. */
 const COMPANION_DEPTH = 3;
 

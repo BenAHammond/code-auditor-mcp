@@ -22,6 +22,7 @@
 
 import { declareNeeds } from '../languageCoverage.js';
 import type { RuleDefinition, Finding, SchemaValidationFact } from '../types.js';
+import { remedyOf } from '../types.js';
 import { RULE_REGISTRY } from '../../analyzers/ruleRegistry.js';
 import type { Severity } from '../../types.js';
 
@@ -69,6 +70,7 @@ function findingsFor(validations: readonly SchemaValidationFact[], ruleId: strin
       ruleId,
       severity: v.severity,
       message: v.message,
+      ...remedyOf(v),
       file: v.file,
       line: v.line,
       column: v.column,

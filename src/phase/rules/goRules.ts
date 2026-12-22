@@ -75,12 +75,13 @@ function finding(
   ruleId: string,
   severity: Severity,
   message: string,
-  file: string,
-  line: number,
-  symbol: string | undefined,
+  at: { file: string; line: number; symbol: string | undefined },
+  suggestion: string,
 ): Finding {
-  return { ruleId, severity, message, file, line, column: 0, symbol };
+  return { ruleId, severity, message, file: at.file, line: at.line, column: 0, symbol: at.symbol, suggestion };
 }
+
+const DISMISS = 'dismiss this finding with that reason (`code-audit dismiss <fingerprint> --reason "…"`).';
 
 /**
  * An import's goimports group: 0 standard library, 1 third-party, 2 local. A
@@ -165,7 +166,8 @@ const importOrganization: RuleDefinition<ImportNeeds> = {
         out.push(finding(
           'import-organization', 'high',
           'Import block mixes standard library and third-party imports without grouping',
-          firstViolation.file, firstViolation.line, undefined,
+          { file: firstViolation.file, line: firstViolation.line, symbol: undefined },
+          'Split the import block into groups separated by a blank line: standard library first, then third-party, then this module\'s own packages. `goimports -local <module path> -w <file>` does it.',
         ));
       }
     }
@@ -194,7 +196,8 @@ const importStyle: RuleDefinition<ImportNeeds> = {
       out.push(finding(
         'import-style', 'high',
         'Dot import detected - can lead to namespace pollution',
-        imp.file, imp.line, undefined,
+        { file: imp.file, line: imp.line, symbol: undefined },
+        `Import the package by name (drop the \`.\`) and qualify what this file uses from it (\`pkg.Name\`). If this is an external test package that dot-imports the package it tests, keep it and ${DISMISS}`,
       ));
     }
     return out;
@@ -236,9 +239,9 @@ const errorHandling: RuleDefinition<ErrorBindingsNeeds> = {
           ...finding(
             'error-handling', 'severe',
             `The error returned by \`${displayCallee(d.callee)}\` is discarded with \`_\``,
-            fn.file, d.line, fn.name,
+            { file: fn.file, line: d.line, symbol: fn.name },
+            DISCARD_REMEDY,
           ),
-          suggestion: DISCARD_REMEDY,
         });
       }
       // A value is dropped when nothing reads `err` between its binding and the
@@ -248,7 +251,8 @@ const errorHandling: RuleDefinition<ErrorBindingsNeeds> = {
         out.push(finding(
           'error-handling', 'severe',
           'Function assigns an error that is never checked, returned, or propagated',
-          fn.file, fn.line, fn.name,
+          { file: fn.file, line: fn.line, symbol: fn.name },
+          'Check the error where it is assigned (`if err != nil { return fmt.Errorf("…: %w", err) }`), or, if it is safe to ignore, assign it to `_` with a comment saying why.',
         ));
       }
     }
@@ -277,7 +281,8 @@ const concurrency: RuleDefinition<ConcurrencyNeeds> = {
         out.push(finding(
           'concurrency', 'severe',
           `Goroutine writes captured variable "${race.name}" without a lock, atomic, or wait ordering the writes`,
-          fn.file, race.line, fn.name,
+          { file: fn.file, line: race.line, symbol: fn.name },
+          `Guard the writes to "${race.name}" with a sync.Mutex or sync/atomic, or give each goroutine its own value and combine the results after wg.Wait() or over a channel. If the goroutines are ordered by something this audit cannot see, ${DISMISS}`,
         ));
       }
     }
@@ -287,7 +292,8 @@ const concurrency: RuleDefinition<ConcurrencyNeeds> = {
       out.push(finding(
         'concurrency', 'severe',
         `Method "${u.method.name}" touches ${u.receiver}.${u.field} without holding ${u.receiver}.${u.lock}, which guards it in ${u.held} of the ${u.total} methods that touch it`,
-        u.method.file, u.method.line, u.method.name,
+        { file: u.method.file, line: u.method.line, symbol: u.method.name },
+        `Hold ${u.receiver}.${u.lock} around the access (\`${u.receiver}.${u.lock}.Lock(); defer ${u.receiver}.${u.lock}.Unlock()\`), as the other methods do. If every caller already holds the lock, say so in the method's doc comment and ${DISMISS}`,
       ));
     }
     // A map field a goroutine writes with no lock held while other code of the
@@ -296,7 +302,8 @@ const concurrency: RuleDefinition<ConcurrencyNeeds> = {
       out.push(finding(
         'concurrency', 'severe',
         `Goroutine started in "${w.method.name}" writes map ${w.receiver}.${w.field} (in ${w.receiver}.${w.via}) with no lock held, while "${w.otherWriter}" also writes it; concurrent map writes abort the process`,
-        w.method.file, w.goLine, w.method.name,
+        { file: w.method.file, line: w.goLine, symbol: w.method.name },
+        `Hold the lock that guards ${w.receiver}.${w.field} while the goroutine writes it, or make the field a sync.Map.`,
       ));
     }
     return out;
@@ -326,7 +333,8 @@ const channelDeadlock: RuleDefinition<ChannelNeeds> = {
           out.push(finding(
             'channel-deadlock', 'critical',
             'Guaranteed deadlock: unbuffered channel is both sent to and received from in the same goroutine',
-            fn.file, fn.line, fn.name,
+            { file: fn.file, line: fn.line, symbol: fn.name },
+            'Make the channel buffered (`make(chan T, 1)`), or move the send or the receive into its own goroutine.',
           ));
           break;
         }

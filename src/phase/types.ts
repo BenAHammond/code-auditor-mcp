@@ -640,6 +640,8 @@ export type SchemaValidationFact = {
   column: number;
   severity: import('../types.js').Severity;
   message: string;
+  /** What to change; every producer sets one. */
+  suggestion?: string;
 };
 
 
@@ -1019,8 +1021,31 @@ export type AnalysisContext<N extends Needs> = {
   readonly tailwindClasses?: (options: TailwindClassOptions) => Promise<TailwindClassResolver>;
 };
 
-/** One finding, in the unified shape §7 converges on (one `ruleId` field). */
-export type Finding = {
+/** One finding, in the unified shape §7 converges on (one `ruleId` field).
+ *  Every finding tells the agent what to do: it carries a `suggestion`, or a
+ *  `resolution` whose summary stands in for one (findingSuggestion.ts). */
+export type Finding = FindingFields & FindingRemedy;
+
+/** What to do about a finding: a suggestion, a resolution, or both. */
+export type FindingRemedy =
+  | { suggestion: string; resolution?: import('../types.js').Resolution }
+  | { suggestion?: string; resolution: import('../types.js').Resolution };
+
+/**
+ * The remedy a violation carries, checked: a violation with neither a
+ * suggestion nor a resolution is an emitter bug, so it fails loudly rather than
+ * reaching an agent as a bare complaint.
+ * @param v - The violation's rule, suggestion and resolution.
+ * @returns The remedy to spread into a Finding.
+ */
+export function remedyOf(v: { rule: string; suggestion?: string; resolution?: import('../types.js').Resolution }): FindingRemedy {
+  if (v.suggestion) return v.resolution ? { suggestion: v.suggestion, resolution: v.resolution } : { suggestion: v.suggestion };
+  if (v.resolution) return { resolution: v.resolution };
+  throw new Error(`${v.rule}: a finding was emitted with no suggestion and no resolution`);
+}
+
+/** A finding's fields apart from its remedy. */
+export type FindingFields = {
   ruleId: RuleId;
   severity: import('../types.js').Severity;
   message: string;
@@ -1028,10 +1053,6 @@ export type Finding = {
   line?: number;
   column?: number;
   symbol?: string;
-  /** What to do about it, in a sentence the agent can act on. When absent, the
-   *  resolution's summary stands in. */
-  suggestion?: string;
-  resolution?: import('../types.js').Resolution;
   /** Structured text-replacement patch (DRY `duplicate-string-literal`), carried
    *  verbatim so the phase re-emission preserves the pre-migration `fix` surface. */
   fix?: string | { oldText: string; newText: string };

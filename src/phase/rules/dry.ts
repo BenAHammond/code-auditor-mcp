@@ -52,6 +52,8 @@ import { compileGlobList } from '../../utils/globLists.js';
 import { groupsDuplicatesAcrossFiles } from '../languagePolicy.js';
 import * as crypto from 'crypto';
 
+const DISMISS = 'dismiss this finding with that reason (`code-audit dismiss <fingerprint> --reason "…"`).';
+
 const META = RULE_REGISTRY['duplicate-import'];
 const STRING_META = RULE_REGISTRY['duplicate-string-literal'];
 const DUP_META = RULE_REGISTRY['dry/duplicate'];
@@ -1281,6 +1283,9 @@ function detectDivergingClone(facts: ClonePairHistoryFact, cfg: DivergenceCfg): 
         ruleId: 'dry/diverging-clone',
         severity: 'severe',
         message: `Clone pair has diverged: similarity dropped ${drop} (from ${prevSim.toFixed(3)} to ${currentSim.toFixed(3)}) across ${requiredDeclines} consecutive runs (pair: ${fp.slice(0, 12)}…). Review ${group.file1}:${group.line1} and ${group.file2}:${group.line2} for diverged logic.`,
+        suggestion:
+          `Compare the two copies and decide which change was meant for both: a bug fixed in one and not the other means applying the fix to the second copy, and the lasting fix is to merge them into one shared function both call. ` +
+          `If they are meant to differ now, keep both and ${DISMISS}`,
         file: group.file1,
         line: group.line1,
         // §7 — the pair fingerprint is the stable identity that located this finding.

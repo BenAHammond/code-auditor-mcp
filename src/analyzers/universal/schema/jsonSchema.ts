@@ -198,7 +198,8 @@ function validateJsonSchema(
   const ctx: ValidationCtx = { filePath, config, violations: [] };
 
   if (!schema.$schema && config.jsonSchemaVersion) {
-    emit(ctx, 'high', 'missing-schema-declaration', 'JSON Schema missing $schema declaration');
+    emit(ctx, 'high', 'missing-schema-declaration', 'JSON Schema missing $schema declaration',
+      'Add a "$schema" key naming the draft this schema is written for, e.g. "$schema": "https://json-schema.org/draft/2020-12/schema".');
   }
 
   validateSchemaTypes(schema, ctx);
@@ -207,7 +208,8 @@ function validateJsonSchema(
     if (schema.required && Array.isArray(schema.required)) {
       for (const field of schema.required) {
         if (!schema.properties[field]) {
-          emit(ctx, 'severe', 'undefined-required-field', `Required field "${field}" not defined in properties`);
+          emit(ctx, 'severe', 'undefined-required-field', `Required field "${field}" not defined in properties`,
+            `Define "${field}" under "properties" with its type, or remove it from "required" if the object no longer has it.`);
         }
       }
     }
@@ -241,7 +243,8 @@ function checkSchemaTypeField(schema: any, ctx: ValidationCtx, path: string): vo
     for (const type of types) {
       if (!ctx.config.allowedJsonTypes.includes(type)) {
         emit(ctx, 'severe', 'invalid-type',
-          `Invalid type "${type}" at ${path || 'root'}. Allowed types: ${ctx.config.allowedJsonTypes.join(', ')}`);
+          `Invalid type "${type}" at ${path || 'root'}. Allowed types: ${ctx.config.allowedJsonTypes.join(', ')}`,
+          `Change "type" at ${path || 'root'} to one of ${ctx.config.allowedJsonTypes.join(', ')}.`);
       }
     }
   }
@@ -252,7 +255,8 @@ function checkNumericRangeField(schema: any, ctx: ValidationCtx, path: string): 
     if (schema.minimum !== undefined && schema.maximum !== undefined) {
       if (schema.minimum > schema.maximum) {
         emit(ctx, 'severe', 'invalid-range',
-          `Invalid range at ${path}: minimum (${schema.minimum}) > maximum (${schema.maximum})`);
+          `Invalid range at ${path}: minimum (${schema.minimum}) > maximum (${schema.maximum})`,
+          `Swap or correct "minimum" and "maximum" at ${path} so minimum is not above maximum: as written no value can pass.`);
       }
     }
   }
@@ -307,7 +311,8 @@ function validateAgainstSchema(data: any, schema: any, ctx: ValidationCtx, path 
 
     if (!matchesSchemaType(data, actualType, allowedTypes)) {
       emit(ctx, 'severe', 'type-mismatch',
-        `Type mismatch at ${path || 'root'}: expected ${allowedTypes.join(' | ')}, got ${actualType}`);
+        `Type mismatch at ${path || 'root'}: expected ${allowedTypes.join(' | ')}, got ${actualType}`,
+        `Change the value at ${path || 'root'} to a ${allowedTypes.join(' or ')}. ${DATA_OR_SCHEMA}`);
       return;
     }
   }
@@ -338,15 +343,18 @@ function checkStringConstraints(data: any, schema: any, ctx: ValidationCtx, path
   if (schema.type !== 'string' || typeof data !== 'string') return;
 
   if (schema.minLength !== undefined && data.length < schema.minLength) {
-    emit(ctx, 'severe', 'string-too-short', `String at ${path} too short: ${data.length} < ${schema.minLength}`);
+    emit(ctx, 'severe', 'string-too-short', `String at ${path} too short: ${data.length} < ${schema.minLength}`,
+      `Lengthen the string at ${path} to at least ${schema.minLength} characters. ${DATA_OR_SCHEMA}`);
   }
   if (schema.maxLength !== undefined && data.length > schema.maxLength) {
-    emit(ctx, 'severe', 'string-too-long', `String at ${path} too long: ${data.length} > ${schema.maxLength}`);
+    emit(ctx, 'severe', 'string-too-long', `String at ${path} too long: ${data.length} > ${schema.maxLength}`,
+      `Shorten the string at ${path} to at most ${schema.maxLength} characters. ${DATA_OR_SCHEMA}`);
   }
   if (schema.pattern) {
     const regex = new RegExp(schema.pattern);
     if (!regex.test(data)) {
-      emit(ctx, 'severe', 'pattern-mismatch', `String at ${path} doesn't match pattern: ${schema.pattern}`);
+      emit(ctx, 'severe', 'pattern-mismatch', `String at ${path} doesn't match pattern: ${schema.pattern}`,
+        `Change the string at ${path} to match ${schema.pattern}. ${DATA_OR_SCHEMA}`);
     }
   }
   if (schema.format) {
@@ -486,7 +494,8 @@ const FORMAT_VALIDATORS: Record<string, FormatValidator> = {
 function checkFormatConstraint(data: string, format: string, ctx: ValidationCtx, path: string): void {
   const validator = FORMAT_VALIDATORS[format];
   if (validator && !validator(data)) {
-    emit(ctx, 'severe', 'invalid-format', `Invalid ${format} format at ${path}`);
+    emit(ctx, 'severe', 'invalid-format', `Invalid ${format} format at ${path}`,
+      `Write the value at ${path} as a valid ${format}. ${DATA_OR_SCHEMA}`);
   }
 }
 
@@ -494,10 +503,12 @@ function checkNumberConstraints(data: any, schema: any, ctx: ValidationCtx, path
   if ((schema.type !== 'number' && schema.type !== 'integer') || typeof data !== 'number') return;
 
   if (schema.minimum !== undefined && data < schema.minimum) {
-    emit(ctx, 'severe', 'below-minimum', `Value at ${path} below minimum: ${data} < ${schema.minimum}`);
+    emit(ctx, 'severe', 'below-minimum', `Value at ${path} below minimum: ${data} < ${schema.minimum}`,
+      `Raise the value at ${path} to at least ${schema.minimum}. ${DATA_OR_SCHEMA}`);
   }
   if (schema.maximum !== undefined && data > schema.maximum) {
-    emit(ctx, 'severe', 'above-maximum', `Value at ${path} above maximum: ${data} > ${schema.maximum}`);
+    emit(ctx, 'severe', 'above-maximum', `Value at ${path} above maximum: ${data} > ${schema.maximum}`,
+      `Lower the value at ${path} to at most ${schema.maximum}. ${DATA_OR_SCHEMA}`);
   }
 }
 
@@ -505,10 +516,12 @@ function checkArrayConstraints(data: any, schema: any, ctx: ValidationCtx, path:
   if (schema.type !== 'array' || !Array.isArray(data)) return;
 
   if (schema.minItems !== undefined && data.length < schema.minItems) {
-    emit(ctx, 'severe', 'too-few-items', `Array at ${path} has too few items: ${data.length} < ${schema.minItems}`);
+    emit(ctx, 'severe', 'too-few-items', `Array at ${path} has too few items: ${data.length} < ${schema.minItems}`,
+      `Add items to the array at ${path} until it has at least ${schema.minItems}. ${DATA_OR_SCHEMA}`);
   }
   if (schema.maxItems !== undefined && data.length > schema.maxItems) {
-    emit(ctx, 'severe', 'too-many-items', `Array at ${path} has too many items: ${data.length} > ${schema.maxItems}`);
+    emit(ctx, 'severe', 'too-many-items', `Array at ${path} has too many items: ${data.length} > ${schema.maxItems}`,
+      `Remove items from the array at ${path} until it has at most ${schema.maxItems}. ${DATA_OR_SCHEMA}`);
   }
   if (schema.items) {
     data.forEach((item: any, index: number) => {
@@ -523,7 +536,8 @@ function checkObjectConstraints(data: any, schema: any, ctx: ValidationCtx, path
   if (schema.required && Array.isArray(schema.required)) {
     for (const requiredField of schema.required) {
       if (!(requiredField in data)) {
-        emit(ctx, 'severe', 'missing-required-field', `Missing required field "${requiredField}" at ${path}`);
+        emit(ctx, 'severe', 'missing-required-field', `Missing required field "${requiredField}" at ${path}`,
+          `Add "${requiredField}" at ${path || 'the top level'}. ${DATA_OR_SCHEMA}`);
       }
     }
   }
@@ -547,7 +561,8 @@ function checkUnexpectedProperties(data: any, schema: any, ctx: ValidationCtx, p
   const definedKeys = new Set(Object.keys(schema.properties || {}));
   for (const key of Object.keys(data)) {
     if (!definedKeys.has(key)) {
-      emit(ctx, 'severe', 'unexpected-property', `Unexpected property "${key}" at ${path}`);
+      emit(ctx, 'severe', 'unexpected-property', `Unexpected property "${key}" at ${path}`,
+        `Remove "${key}" at ${path || 'the top level'}, or check it for a misspelling of a property the schema defines. ${DATA_OR_SCHEMA}`);
     }
   }
 }
@@ -565,20 +580,25 @@ function checkEnumConstraint(data: any, schema: any, ctx: ValidationCtx, path: s
   if (schema.enum && Array.isArray(schema.enum)) {
     if (!schema.enum.includes(data)) {
       emit(ctx, 'severe', 'enum-mismatch',
-        `Value at ${path} not in enum: ${JSON.stringify(data)}. Allowed: ${schema.enum.join(', ')}`);
+        `Value at ${path} not in enum: ${JSON.stringify(data)}. Allowed: ${schema.enum.join(', ')}`,
+        `Change the value at ${path} to one of ${schema.enum.join(', ')}. ${DATA_OR_SCHEMA}`);
     }
   }
 }
 
-function emit(ctx: ValidationCtx, severity: BaseViolation['severity'], rule: string, message: string): void {
+function emit(ctx: ValidationCtx, severity: BaseViolation['severity'], rule: string, message: string, suggestion: string): void {
   ctx.violations.push({
     file: ctx.filePath,
     line: 1,
     column: 1,
     severity,
     message,
+    suggestion,
     rule,
     analyzer: 'schema',
   });
 }
+
+/** The second half of every data-against-schema suggestion: which side to change. */
+const DATA_OR_SCHEMA = 'If the value is right, the schema is wrong: change the schema instead.';
 

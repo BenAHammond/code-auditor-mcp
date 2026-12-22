@@ -73,6 +73,8 @@ import { isToolOwnedSource } from '../../core/toolTables.js';
 import { RULE_REGISTRY } from '../../analyzers/ruleRegistry.js';
 import { DEFAULT_VALIDATOR_PACKAGES, DEFAULT_TEST_GLOBS } from '../../config/defaults.js';
 
+const DISMISS = 'dismiss this finding with that reason (`code-audit dismiss <fingerprint> --reason "…"`).';
+
 /** The shared declaration for the cross-domain lifecycle rules. `resolution`
  *  names the tables a migration runner or job queue owns. */
 const CROSS_DOMAIN_NEEDS = declareNeeds({
@@ -299,7 +301,7 @@ interface TableFinding {
  */
 function firstPerTable(
   candidates: readonly SchemaUsageFact[],
-  describe: (u: SchemaUsageFact) => Pick<Finding, 'ruleId' | 'severity' | 'message' | 'suggestion'>,
+  describe: (u: SchemaUsageFact) => Pick<Finding, 'ruleId' | 'severity' | 'message'> & { suggestion: string },
 ): TableFinding[] {
   const seen = new Set<string>();
   const out: TableFinding[] = [];
@@ -525,7 +527,11 @@ function flagTransactionBoundaryWrites(
     findings.push({
       ruleId: 'cross-domain/multi-table-write',
       severity: 'high',
-      message: `Function writes to ${allTables.size} distinct tables (threshold: ${txnTableMax}): ${tableList}. This may indicate transaction-boundary risk — consider splitting writes across smaller transactional scopes.`,
+      message: `Function writes to ${allTables.size} distinct tables (threshold: ${txnTableMax}): ${tableList}, with no transaction or batch around them that this audit can see, so a failure part-way leaves some tables written and others not.`,
+      suggestion:
+        `Make the writes one atomic unit: run them in a single transaction (\`db.transaction(async (tx) => …)\`, \`BEGIN … COMMIT\`, Go \`db.BeginTx\`) or, on D1, one \`db.batch([...])\`. ` +
+        `If the writes are independent and a partial result is acceptable, keep them and ${DISMISS} ` +
+        `If they already run in a transaction this audit cannot see (the caller opens it and passes the handle), ${DISMISS}`,
       file: funcData.filePath,
       line: funcData.line,
       column: 0,
@@ -775,6 +781,9 @@ export function flagUnvalidatedWritersFact(
             `Function '${w.funcName}' does not reach a validator within BFS depth ≤ ${depth}. ` +
             `${coveredCount}/${dirWriterList.length} peer writers in '${dir}' do. ` +
             `Consider adding input validation.`,
+          suggestion:
+            `Validate the input before '${w.funcName}' writes it, the way its ${coveredCount} validated peers in '${dir}' do: call the same validator (a schema \`.parse()\` or the shared check they reach), at the top of this function or in its handler. ` +
+            `If the input is already validated where this audit cannot follow (middleware, a caller in another package), ${DISMISS}`,
           file: w.filePath,
           line: w.line,
           column: 0,
@@ -991,6 +1000,9 @@ function flagUnreachedHighRiskFact(highRiskFns: readonly HighRiskFn[], reachable
       message:
         `Exported function '${fn.name}' (${riskLabel(fn.risk_score, hotspot)}) is not reachable from known test files. ` +
         `Add test coverage or import measured coverage with 'code-audit coverage --import <path>'.`,
+      suggestion:
+        `Add a test that imports '${fn.name}' and checks what it returns or does. If tests already cover it, import the measured coverage (\`code-audit coverage --import <lcov or coverage-final.json path>\`). ` +
+        `If it needs no test of its own (a re-export, a thin wrapper tested through its caller), ${DISMISS}`,
       ruleId: 'cross-domain/uncovered-risk',
       symbol: fn.name,
     });
@@ -1031,6 +1043,9 @@ function detectMeasuredUncoveredFact(
         `Exported function '${fn.functionName}' (${riskLabel(fn.riskScore, hotspot)}) has no measured test coverage. ` +
         `Top imported functions should have test coverage. Import coverage data with 'code-audit coverage --import <path>'.` +
         (staleWarning ?? ''),
+      suggestion:
+        `Add a test that calls '${fn.functionName}' and checks its result, then re-import coverage (\`code-audit coverage --import <path>\`). ` +
+        `If it needs no test of its own (a re-export, a thin wrapper tested through its caller), ${DISMISS}`,
       ruleId: 'cross-domain/uncovered-risk',
       symbol: fn.functionName,
     });
