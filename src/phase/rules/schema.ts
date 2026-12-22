@@ -349,7 +349,12 @@ const dynamicSqlConstruction: RuleDefinition<DynamicSqlNeeds> = {
       .map((c) => ({
         ruleId: 'dynamic-sql-construction',
         severity: 'critical',
-        message: dynamicSqlMessage(c),
+        message: dynamicSqlMessage({
+          enclosingFn: c.enclosingFn,
+          unproven: (c.unproven ?? [])
+            .filter((u) => !settledBySiblingConstants(c.file, u.given ?? [], surfaceByFile))
+            .map((u) => u.text),
+        }),
         suggestion: DYNAMIC_SQL_SUGGESTION,
         file: c.file,
         line: c.line,

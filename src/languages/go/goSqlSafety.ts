@@ -434,7 +434,7 @@ const GO_DB_CALL = /(?:^|\.)(?:Query|QueryRow|Exec)(?:Context)?$/;
  *   the sibling-file names it would be safe given (see {@link goSqlPackageNames};
  *   empty when none would), else null.
  */
-export function goDynamicSqlCall(call: GoSyntaxNode): { method: GoSyntaxNode; siblingConstants: readonly string[]; unproven: readonly string[] } | null {
+export function goDynamicSqlCall(call: GoSyntaxNode): { method: GoSyntaxNode; siblingConstants: readonly string[]; unproven: readonly UnprovenSqlValue[] } | null {
   if (call.type !== 'call_expression') return null;
   const callee = call.childForFieldName('function');
   if (!callee || callee.type !== 'selector_expression' || !GO_DB_CALL.test(callee.text)) return null;
@@ -452,23 +452,39 @@ export function goDynamicSqlCall(call: GoSyntaxNode): { method: GoSyntaxNode; si
 /** The longest operand text a message quotes before eliding it. */
 const MAX_OPERAND_TEXT = 60;
 
+/** One spliced value the file alone could not prove safe. */
+export interface UnprovenSqlValue {
+  /** The value's source text, elided past {@link MAX_OPERAND_TEXT}. */
+  readonly text: string;
+  /** Sibling-file names the value is safe given (see {@link goSqlPackageNames});
+   *  absent when no package fact could prove it. */
+  readonly given?: readonly string[];
+}
+
 /**
- * The spliced values a built SQL expression could not be proven safe for, as
- * source text, so a finding can name them: the non-literal operands of a `+`
- * chain, or the non-numeric `fmt.Sprintf` values (a `%d` value is a number).
+ * The spliced values a built SQL expression could not be proven safe for, so a
+ * finding can name them: the non-literal operands of a `+` chain, or the
+ * non-numeric `fmt.Sprintf` values (a `%d` value is a number). Each carries the
+ * package names that would prove it, so the rule can drop the ones the package
+ * settles and name only what is still unproven.
  *
  * @param n The built SQL expression (a concatenation or a Sprintf call).
- * @returns Each unproven value's source text, in order, de-duplicated.
+ * @returns Each unproven value, in order, de-duplicated by text.
  */
-function goUnprovenSqlValues(n: GoSyntaxNode): string[] {
+function goUnprovenSqlValues(n: GoSyntaxNode): UnprovenSqlValue[] {
   const format = n.type === 'call_expression' ? goFormatCall(n) : null;
   const values = format
     ? format.values.filter((_, i) => !format.scalar[i])
     : goConcatOperands(n).filter((o) => !isGoStringLiteral(o));
-  const texts = values
-    .filter((v) => !isGoSafeSqlExpression(v))
-    .map((v) => (v.text.length > MAX_OPERAND_TEXT ? `${v.text.slice(0, MAX_OPERAND_TEXT - 1)}…` : v.text).replace(/\s+/g, ' '));
-  return [...new Set(texts)];
+  const byText = new Map<string, UnprovenSqlValue>();
+  for (const v of values) {
+    if (isGoSafeSqlExpression(v)) continue;
+    const text = (v.text.length > MAX_OPERAND_TEXT ? `${v.text.slice(0, MAX_OPERAND_TEXT - 1)}…` : v.text).replace(/\s+/g, ' ');
+    if (byText.has(text)) continue;
+    const given = goSqlPackageNames(v);
+    byText.set(text, given ? { text, given } : { text });
+  }
+  return [...byText.values()];
 }
 
 /**

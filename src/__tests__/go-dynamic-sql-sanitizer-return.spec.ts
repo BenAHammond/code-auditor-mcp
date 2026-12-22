@@ -189,4 +189,18 @@ describe('dynamic-sql-construction: Go sanitizer return value', () => {
   it('a sanitizer reached through a method and a guarded field are both settled', async () => {
     expect(await findings([...cleaner(ALPHABET_BYTE), ...STORE])).toHaveLength(0);
   });
+
+  it('the message names only the value left unproven, not the guarded field', async () => {
+    const found = await findings([...cleaner('part[j]'), ...STORE]);
+    expect(found).toHaveLength(1);
+    expect(found[0].message).toContain('built from `k`,');
+    expect(found[0].message).not.toContain('s.stage');
+  });
+
+  it('an unguarded field is still named', async () => {
+    const unguarded = STORE.map((l) => l.replace('db == nil || !stageIdent.MatchString(stage)', 'db == nil'));
+    const found = await findings([...cleaner('part[j]'), ...unguarded]);
+    expect(found).toHaveLength(1);
+    expect(found[0].message).toContain('built from `s.stage` and `k`,');
+  });
 });

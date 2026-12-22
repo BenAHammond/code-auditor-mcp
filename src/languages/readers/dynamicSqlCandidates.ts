@@ -52,8 +52,9 @@ export interface DynamicSqlCandidate {
   /** Go: names from sibling files of the package the site is safe given, if
    *  every one is a package-level `const` there (settled corpus-side). */
   siblingConstants?: readonly string[];
-  /** Go: the spliced values not proven safe, as source text (for the message). */
-  unproven?: readonly string[];
+  /** Go: the spliced values the file could not prove safe (for the message),
+   *  each with the package names that would settle it. */
+  unproven?: readonly { readonly text: string; readonly given?: readonly string[] }[];
 }
 
 /** Bundled inputs for the per-match injection check. */

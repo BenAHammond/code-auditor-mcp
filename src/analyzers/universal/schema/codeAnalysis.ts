@@ -694,7 +694,8 @@ export function checkSQLInjection(
     createSchemaViolation(
       c.file,
       { line: c.line, column: c.column },
-      dynamicSqlMessage(c),
+      // Per file there is no package view, so every unproven value is named.
+      dynamicSqlMessage({ enclosingFn: c.enclosingFn, unproven: (c.unproven ?? []).map((u) => u.text) }),
       // User-controlled SQL built by interpolation is injectable now — critical.
       { severity: 'critical', rule: 'dynamic-sql-construction', symbol: c.symbol }
     )
