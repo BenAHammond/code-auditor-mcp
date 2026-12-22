@@ -695,32 +695,47 @@ function flagPropertyValueFragmentation(
   report: StylesViolationReporter,
 ): Finding[] {
   const out: Finding[] = [];
-  // Per property+value: the first declaration seen through each mechanism.
-  const groups = new Map<string, Map<string, StyleDeclRow>>();
+  // Per property+value: every declaration, by mechanism.
+  const groups = new Map<string, Map<string, StyleDeclRow[]>>();
 
   for (const d of declarations) {
     // A declaration that references a token is what the others should consolidate
     // to, not one more mechanism fragmenting the value.
     if (d.token_ref) continue;
     const key = `${d.property}::${d.normalized_value ?? d.raw_value}`;
-    const byMechanism = groups.get(key) ?? new Map<string, StyleDeclRow>();
-    if (!byMechanism.has(d.mechanism)) byMechanism.set(d.mechanism, d);
+    const byMechanism = groups.get(key) ?? new Map<string, StyleDeclRow[]>();
+    byMechanism.set(d.mechanism, [...(byMechanism.get(d.mechanism) ?? []), d]);
     groups.set(key, byMechanism);
   }
 
   for (const byMechanism of groups.values()) {
     if (byMechanism.size < minMechanisms) continue;
-    const sites = [...byMechanism.entries()].sort(([a], [b]) => a.localeCompare(b));
-    const [, sample] = sites[0];
+    // Most-used first; ties alphabetical, so the order is stable.
+    const uses = [...byMechanism.entries()].sort(([a, x], [b, y]) => y.length - x.length || a.localeCompare(b));
+    const [majority, majoritySites] = uses[0];
+    const [outlier, outlierSites] = uses[uses.length - 1];
+    // The least-used mechanism is the odd one out when the most-used has four times its uses.
+    const dominant = outlierSites.length * 4 <= majoritySites.length;
+    const sample = dominant ? outlierSites[0] : majoritySites[0];
     const value = displayValue(sample);
-    const where = sites.map(([mechanism, d]) => `${mechanism} at ${relativeSite(d)}`).join(', ');
+    const counts = uses.map(([mechanism, s]) => `${mechanism} ${s.length}`).join(', ');
+    const where = outlierSites.slice(0, 3).map(relativeSite).join(', ') + (outlierSites.length > 3 ? `, and ${outlierSites.length - 3} more` : '');
     out.push(report(
       sample.file_path,
       sample.line,
-      `Mechanism fragmentation: "${sample.property}: ${value}" is applied via ` +
-      `${sites.length} different mechanisms: ${where}. ` +
-      `Consolidate to a single mechanism or design token.`,
-      { severity: 'high', rule: 'styles/mechanism-fragmentation', symbol: declValueKey(sample) },
+      `Mechanism fragmentation: "${sample.property}: ${value}" is applied through ${uses.length} mechanisms (${counts}).`,
+      {
+        severity: 'high', rule: 'styles/mechanism-fragmentation', symbol: declValueKey(sample),
+        resolution: {
+          action: 'consolidate-mechanism',
+          summary: (dominant
+            ? `Write the ${outlier} use${outlierSites.length > 1 ? 's' : ''} (${where}) through ${majority}, as the other ${majoritySites.length} are. `
+            : `Pick one mechanism for "${sample.property}: ${value}" and move the other uses to it. `) +
+            'If the mechanisms are split on purpose (a stylesheet for one part of the app, utility classes for another), ' +
+            'dismiss this finding with that reason (`code-audit dismiss <fingerprint> --reason "…"`).',
+          files: outlierSites.map((d) => d.file_path), lines: outlierSites.map((d) => d.line),
+        },
+      },
     ));
   }
 

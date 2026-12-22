@@ -90,8 +90,24 @@ describe('mechanism-fragmentation — declarations that reference a token', () =
       at('tailwind', '24px', 'src/viz/Badge.tsx', 12),
       at('inline', '24', 'src/viz/Other.tsx', 9),
     ]);
-    expect(f.message).toContain('"height: 24px"');
-    expect(f.message).toContain('3 different mechanisms: css at styles/app.css:40, inline at viz/Avatar.tsx:316, tailwind at viz/Badge.tsx:12.');
+    expect(f.message).toBe('Mechanism fragmentation: "height: 24px" is applied through 3 mechanisms (inline 2, css 1, tailwind 1).');
+    expect(f.resolution?.summary).toContain('Pick one mechanism for "height: 24px"');
+    expect(f.resolution?.summary).toContain('dismiss this finding with that reason');
+  });
+
+  it('names each count and anchors at the odd mechanism out, saying where to move it', async () => {
+    const at = (mechanism: 'css' | 'inline' | 'tailwind', filePath: string, line: number): StylesDeclaration => ({
+      property: 'display', rawValue: 'flex', normalizedValue: null, mechanism, filePath, line, context: null, variantContext: null, tokenRef: null,
+    });
+    const [f] = await fragmentation([
+      ...Array.from({ length: 5 }, (_, i) => at('css', 'src/styles/app.css', i + 1)),
+      ...Array.from({ length: 7 }, (_, i) => at('tailwind', 'src/viz/Panel.tsx', i + 1)),
+      at('inline', 'src/viz/Modal.tsx', 867),
+    ]);
+    expect(f.message).toBe('Mechanism fragmentation: "display: flex" is applied through 3 mechanisms (tailwind 7, css 5, inline 1).');
+    expect(f.file).toBe('src/viz/Modal.tsx');
+    expect(f.line).toBe(867);
+    expect(f.resolution?.summary).toContain('Write the inline use (viz/Modal.tsx:867) through tailwind, as the other 7 are.');
   });
 });
 
