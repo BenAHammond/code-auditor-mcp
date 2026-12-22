@@ -107,7 +107,7 @@ describe('Lua complexity and size readings — CLI end to end', () => {
     const complexity = all.filter((v) => v.rule === 'solid/method-complexity');
     expect(complexity).toHaveLength(16);
     expect(complexity.map((v) => v.message)).toContain(
-      'Function "Wire.deserialize" has cyclomatic complexity 17, exceeding the maximum of 10. Consider breaking it into smaller functions.',
+      'Function "Wire.deserialize" has cyclomatic complexity 17, exceeding the maximum of 10.',
     );
     expect(complexity.find((v) => v.file.endsWith('Store.lua') && v.line === 188)!.message).toMatch(/^Function "<anonymous>" has cyclomatic complexity 13,/);
 

@@ -182,3 +182,37 @@ export function gitattributesLines(relativePaths: readonly string[]): string[] {
   return [...byDir.entries()].flatMap(([dir, paths]) =>
     paths.length > 1 && dir ? [`${dir}/** linguist-generated`] : paths.map((p) => `${p} linguist-generated`));
 }
+
+/** The `.gitattributes` line among `lines` that declares `relativePath`. */
+function lineDeclaring(relativePath: string, lines: readonly string[]): string {
+  return lines.find((l) => {
+    const pattern = l.slice(0, -' linguist-generated'.length);
+    return pattern === relativePath || (pattern.endsWith('/**') && relativePath.startsWith(pattern.slice(0, -2)));
+  }) ?? `${relativePath} linguist-generated`;
+}
+
+/**
+ * Tells each finding in a file whose header says a tool generated it, without
+ * a marker the audit recognises, not to edit that file: the finding is still
+ * reported (the marker and `linguist-generated` decide), but the agent acting on
+ * it learns to change the generator or declare the file.
+ *
+ * @param violations - The findings, changed in place.
+ * @param undeclared - Absolute paths of the files that claim to be generated.
+ * @param root - The project root the `.gitattributes` lines are relative to.
+ */
+export function noteUndeclaredGenerated(
+  violations: Iterable<{ file: string; suggestion?: string }>,
+  undeclared: readonly string[],
+  root: string,
+): void {
+  if (undeclared.length === 0) return;
+  const claimed = new Set(undeclared);
+  const lines = gitattributesLines(undeclared.map((f) => relative(root, f)));
+  for (const v of violations) {
+    if (!claimed.has(v.file)) continue;
+    const note = 'This file\'s header says a tool generates it, so do not edit it: change the generator or its input instead, ' +
+      `or declare the file generated (\`${lineDeclaring(relative(root, v.file), lines)}\` in .gitattributes) and the audit leaves its findings out.`;
+    v.suggestion = v.suggestion ? `${note} ${v.suggestion}` : note;
+  }
+}

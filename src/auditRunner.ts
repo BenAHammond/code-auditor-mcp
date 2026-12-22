@@ -39,7 +39,7 @@ import { discoverFiles, discoverFilesDetailed, getSourceExtensions, isScriptSour
 import { compileGlobList } from './utils/globLists.js';
 import { FileAccounting } from './services/fileAccounting.js';
 import { findLikelyBuildOutput } from './utils/likelyBuildOutput.js';
-import { partitionGenerated, gitattributesLines } from './utils/generatedFiles.js';
+import { partitionGenerated, gitattributesLines, noteUndeclaredGenerated } from './utils/generatedFiles.js';
 import { loadConfig, resolveProjectConfig, type RejectedConfigEntry } from './config/configLoader.js';
 import { mergePathProfiles, DEFAULT_TEST_GLOBS } from './config/defaults.js';
 import { resolvePathProfile } from './config/pathProfiles.js';
@@ -1096,6 +1096,17 @@ function phaseExternalTables(
     externalTables.push({ name: t.name, source: t.source, columns: [] });
   }
   return externalTables;
+}
+
+/**
+ * Tells every finding in a file whose header says it is generated (without a
+ * recognised marker) not to edit that file; see {@link noteUndeclaredGenerated}.
+ * @param results - The ordered analyzer results, changed in place.
+ * @param undeclared - Absolute paths of the files that claim to be generated.
+ * @param root - The project root.
+ */
+function warnOnClaimedGenerated(results: Record<string, AnalyzerResult>, undeclared: readonly string[], root: string): void {
+  noteUndeclaredGenerated(Object.values(results).flatMap((ar) => ar.violations), undeclared, root);
 }
 
 /** The most `.gitattributes` lines the generated-undeclared notice prints. */
@@ -2318,6 +2329,7 @@ export function createAuditRunner(options: AuditRunnerOptions = {}) {
     // Normalize the analyzer field on every violation to its result key (the
     // single source of truth — see stampAnalyzerFields).
     stampAnalyzerFields(orderedAnalyzerResults);
+    warnOnClaimedGenerated(orderedAnalyzerResults, discoveryNotices.undeclaredGeneratedFiles, mergedOptions.projectRoot || process.cwd());
 
     // Spec 13 R2 — reachability scoring & finding reordering (advisory).
     applyReachabilityRanking(orderedAnalyzerResults, phaseReachability);

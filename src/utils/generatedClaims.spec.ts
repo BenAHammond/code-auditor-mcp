@@ -4,7 +4,7 @@
  * declare it. Pure functions only: no disk, git or subprocess.
  */
 import { describe, it, expect } from 'vitest';
-import { claimsGenerated, declaresGenerated, gitattributesLines } from './generatedFiles.js';
+import { claimsGenerated, declaresGenerated, gitattributesLines, noteUndeclaredGenerated } from './generatedFiles.js';
 import { undeclaredGeneratedDiagnostic } from '../auditRunner.js';
 
 describe('claimsGenerated', () => {
@@ -60,5 +60,24 @@ describe('undeclaredGeneratedDiagnostic', () => {
     const d = undeclaredGeneratedDiagnostic(files);
     for (const f of files) expect(d.message).toContain(`\n${f} linguist-generated`);
     expect(d.message).not.toContain('more lines not shown');
+  });
+});
+
+describe('a finding in a file that claims to be generated says not to edit it', () => {
+  it('prefixes the fix with the warning and the .gitattributes line covering the file', () => {
+    const root = '/p';
+    const claimed = ['/p/web/mocks/a.ts', '/p/web/mocks/b.ts', '/p/tools/bundle.js'];
+    const findings = [
+      { file: '/p/web/mocks/a.ts', suggestion: 'Extract the repeated literal.' },
+      { file: '/p/tools/bundle.js' },
+      { file: '/p/web/src/page.ts', suggestion: 'Unchanged.' },
+    ];
+    noteUndeclaredGenerated(findings, claimed, root);
+    expect(findings[0].suggestion).toBe(
+      "This file's header says a tool generates it, so do not edit it: change the generator or its input instead, " +
+      'or declare the file generated (`web/mocks/** linguist-generated` in .gitattributes) and the audit leaves its findings out. ' +
+      'Extract the repeated literal.');
+    expect(findings[1].suggestion).toContain('`tools/bundle.js linguist-generated`');
+    expect(findings[2].suggestion).toBe('Unchanged.');
   });
 });
