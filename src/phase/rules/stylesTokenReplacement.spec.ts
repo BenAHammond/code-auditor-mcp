@@ -111,3 +111,17 @@ describe('a Tailwind theme declared in a package is offered to that package\'s c
     expect(found[0].resolution?.summary).toContain('Replace the class `rounded-[14px]` with `rounded-panel`');
   });
 });
+
+describe('an arbitrary-value class matching a CSS variable with no utility', () => {
+  it('is told the whole class with var() inside its brackets', async () => {
+    const token: StylesToken = { name: '--text-meta--line-height', value: '1.4', filePath: 'src/tokens.css', mechanism: 'css-custom-property' };
+    const decl: StylesDeclaration = {
+      property: 'line-height', rawValue: '1.4', normalizedValue: null, mechanism: 'tailwind',
+      filePath: 'src/Row.tsx', line: 3, context: null, variantContext: null, tokenRef: null, sourceClass: 'leading-[1.4]',
+    };
+    const found = (await analyzeStyles([{ declarations: [decl], tokens: [token], classUsage: [] }], {}))
+      .filter((f) => f.ruleId === 'styles/token-bypass');
+    expect(found).toHaveLength(1);
+    expect(found[0].resolution?.summary).toContain('Replace the class `leading-[1.4]` with `leading-[var(--text-meta--line-height)]`');
+  });
+});

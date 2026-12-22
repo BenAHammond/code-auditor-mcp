@@ -597,11 +597,15 @@ const STYLESHEET_MECHANISMS: ReadonlySet<StyleMechanism> = new Set<StyleMechanis
 
 /**
  * What to write in place of the raw value, where it is: `var(--x)` or `$x` for
- * a stylesheet token; for a Tailwind theme key, the utility class in a class
+ * a stylesheet token (inside the brackets of an arbitrary-value class, as
+ * `leading-[var(--x)]`); for a Tailwind theme key, the utility class in a class
  * attribute and `theme(…)` in a stylesheet.
  */
 function tokenReplacement(d: StyleDeclRow, name: string): string {
   const raw = `"${d.raw_value}"`;
+  if (name.startsWith('--') && d.source_class && /-\[[^\]]*\]$/.test(d.source_class)) {
+    return `Replace the class \`${d.source_class}\` with \`${d.source_class.replace(/\[[^\]]*\]$/, `[var(${name})]`)}\``;
+  }
   if (name.startsWith('--')) return `Replace ${raw} with \`var(${name})\``;
   if (name.startsWith('$')) return `Replace ${raw} with \`${name}\``;
   const utility = d.source_class ? themeUtilityClass(d.source_class, name) : null;
