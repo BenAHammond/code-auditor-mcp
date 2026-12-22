@@ -1148,7 +1148,8 @@ const valueDrift: RuleDefinition<ValueDriftNeeds> = {
 };
 
 /**
- * The stylesheets each declared scale governs. A file is judged against the
+ * The stylesheets each package's declared tokens govern: the scale off-scale
+ * judges by, and the tokens token-bypass names. A file is judged against the
  * tokens of its own package (nearest package.json); a file whose package
  * declares no tokens, against the packages whose tokens it references (an app
  * using a shared design-system package); a file that references none of them
@@ -1219,10 +1220,11 @@ const tokenBypass: RuleDefinition<StylesNeeds> = {
   samples: META['styles/token-bypass'].samples,
   analyze(ctx): Finding[] {
     const cfg = resolveStylesConfig(ctx.thresholds);
-    const files = ctx.facts['style-declarations'];
-    const declarations = flattenDeclarations(files);
-    const tokens = flattenTokens(files);
-    return detectTokenBypass(declarations, buildTokenValueMap(tokens), cfg, makeFinding);
+    // A file is told to use only tokens its own package declares, or tokens it
+    // already references: a separate site in the same repo never loads the
+    // app's tokens, so `var(--app-token)` there would apply nothing.
+    return scaleScopes(ctx.facts['style-declarations']).flatMap(({ files, tokens }) =>
+      detectTokenBypass(flattenDeclarations(files), buildTokenValueMap(tokens), cfg, makeFinding));
   },
 };
 

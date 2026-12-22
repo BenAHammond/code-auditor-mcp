@@ -55,3 +55,25 @@ describe('token-bypass names the replacement for where the value is', () => {
     for (const d of decls) expect(d.sourceClass).toBe('md:rounded-[14px]');
   });
 });
+
+describe('token-bypass names only tokens the file\'s own package declares or references', () => {
+  const appToken: StylesToken = { name: '--brand', value: '#3355ff', filePath: '/r/app/src/tokens.css', mechanism: 'css-custom-property' };
+  /** A `color: #3355ff` stylesheet declaration in `file`. */
+  const brandColor = (file: string): StylesDeclaration => ({
+    property: 'color', rawValue: '#3355ff', normalizedValue: null,
+    mechanism: 'css', filePath: file, line: 2, context: '.x', variantContext: null, tokenRef: null,
+  });
+  const run = async (siteRoot: string) => (await analyzeStyles([
+    { declarations: [], tokens: [appToken], classUsage: [], packageRoot: '/r/app' },
+    { declarations: [brandColor('/r/app/src/page.css')], tokens: [], classUsage: [], packageRoot: '/r/app' },
+    { declarations: [brandColor(`${siteRoot}/memo.css`)], tokens: [], classUsage: [], packageRoot: siteRoot },
+  ], {})).filter((f) => f.ruleId === 'styles/token-bypass').map((f) => f.file);
+
+  it('a separate site in the same repo is not told to use the app\'s tokens', async () => {
+    expect(await run('/r/site')).toEqual(['/r/app/src/page.css']);
+  });
+
+  it('a file in the app is still told', async () => {
+    expect(await run('/r/app')).toEqual(['/r/app/src/page.css', '/r/app/memo.css']);
+  });
+});
