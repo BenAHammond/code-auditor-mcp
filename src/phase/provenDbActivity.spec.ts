@@ -3,7 +3,7 @@
  * database receiver.
  */
 import { describe, it, expect } from 'vitest';
-import { provenDbActivity } from './receiverConsumers.js';
+import { provenDbActivity } from '../languages/typescript/receiverModel.js';
 
 const FILE = '/p/src/report.ts';
 const bindings = new Map<string, any>([
