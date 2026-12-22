@@ -225,6 +225,27 @@ function bareKeyName(key: ASTNode, getText: (node: ASTNode) => string): string {
   return t;
 }
 
+/** tree-sitter node types of a plain literal value (TypeScript and Go). */
+const PLAIN_LITERALS = new Set([
+  'string', 'template_string', 'number', 'true', 'false', 'null', 'undefined',
+  'interpreted_string_literal', 'raw_string_literal', 'int_literal', 'float_literal', 'nil',
+]);
+
+/** An object literal's fields whose value is a plain literal, by field name (`{ id: 1 }` → `{ id: '1' }`). */
+function objectLiteralValues(node: ASTNode, getText: (n: ASTNode) => string): Record<string, string> {
+  const values: Record<string, string> = {};
+  for (const child of node.children ?? []) {
+    if (child.type !== 'pair' && child.type !== 'keyed_element') continue;
+    const key = child.children?.[0];
+    const value = child.children?.[child.children.length - 1];
+    const name = key ? bareKeyName(key, getText) : '';
+    // A Go keyed_element wraps its value in a literal_element.
+    const inner = value?.type === 'literal_element' ? value.children?.[0] : value;
+    if (name && inner && inner !== key && PLAIN_LITERALS.has(inner.type)) values[name] = getText(inner).trim();
+  }
+  return values;
+}
+
 /** Field names of an object literal, in source order (`{ a: 1 }` and `{ a }`),
  *  or of a Go struct literal's body (`literal_value` of `{ A: 1, B: 2 }`). */
 function objectFieldNames(node: ASTNode, getText: (n: ASTNode) => string): string[] {
@@ -363,7 +384,7 @@ function extractFragments(ctx: BlockContext): CodeBlockFact[] {
       fragmentKind: 'object',
       target,
       names,
-      ...(literalType ? { literalType: getText(literalType).trim() } : {}),
+      ...(literalType ? { literalType: getText(literalType).trim() } : { literalValues: objectLiteralValues(node, getText) }),
       text: getText(node),
     });
   };

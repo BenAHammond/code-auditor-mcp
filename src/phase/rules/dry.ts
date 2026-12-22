@@ -280,7 +280,7 @@ function detectDuplicateStringLiteral(facts: readonly StringLiteralFact[]): Find
         ruleId: 'duplicate-string-literal',
         severity: 'high',
         message: `String literal ${shownLiteral(value)} appears ${locs.length} times in this file, on lines ${lines}`,
-        suggestion: `Declare it once as a named constant that says what the value means, and use the constant on lines ${lines}. If the copies only happen to share text and mean different things, leave them.`,
+        suggestion: `Declare it once as a named constant that says what the value means, and use the constant on lines ${lines}. If the copies only happen to share text and mean different things, keep them and dismiss this finding with that reason (\`code-audit dismiss <fingerprint> --reason "…"\`).`,
         file,
         line: locs[0].line,
         column: locs[0].column,
@@ -898,6 +898,14 @@ function buildSimilarityViolation(
   };
 }
 
+/** Both literals set `name` to a plain literal, and not the same one (`id: 1` / `id: 2`):
+ *  the field is shared by shape only. */
+function differentLiterals(a: CodeBlockFragment, b: CodeBlockFragment, name: string): boolean {
+  const x = a.literalValues?.[name];
+  const y = b.literalValues?.[name];
+  return x !== undefined && y !== undefined && x !== y;
+}
+
 /** Re-homes `reportExpressionSimilarities` (per file): LCS over fragment names. */
 function detectExpressionSimilarities(fragments: CodeBlockFragment[], cfg: DryBlockConfig): Finding[] {
   const min = cfg.minShapeNames || 4;
@@ -921,7 +929,8 @@ function detectExpressionSimilarities(fragments: CodeBlockFragment[], cfg: DryBl
       if (deduped[i].fragmentKind !== deduped[j].fragmentKind) continue;
       if (deduped[i].target !== deduped[j].target) continue;
       if (deduped[i].literalType !== deduped[j].literalType) continue;
-      const shared = longestCommonSubsequence(deduped[i].names, deduped[j].names);
+      const shared = longestCommonSubsequence(deduped[i].names, deduped[j].names)
+        .filter((name) => !differentLiterals(deduped[i], deduped[j], name));
       if (shared.length < min) continue;
       findings.push(buildSimilarityViolation(deduped[j], deduped[i], shared));
       reported.add(j);

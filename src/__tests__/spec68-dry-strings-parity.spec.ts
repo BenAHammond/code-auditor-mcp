@@ -107,7 +107,7 @@ describe('Spec 68 dry parity (new analyze(ctx) === old checkDuplicateStrings)', 
     // No fake fix (it used to "replace" the literal with a comment); the
     // suggestion says what to do instead.
     expect(dup.fix).toBeUndefined();
-    expect(dup.suggestion).toBe('Declare it once as a named constant that says what the value means, and use the constant on lines 1, 2 and 3. If the copies only happen to share text and mean different things, leave them.');
+    expect(dup.suggestion).toBe('Declare it once as a named constant that says what the value means, and use the constant on lines 1, 2 and 3. If the copies only happen to share text and mean different things, keep them and dismiss this finding with that reason (`code-audit dismiss <fingerprint> --reason "…"`).');
   });
 
   it('two identical string literals do not fire (needs >2)', async () => {
