@@ -113,7 +113,7 @@ type ClonePairNeeds = typeof CLONE_PAIR_NEEDS;
 function detectDuplicateImport(facts: readonly ImportFact[]): Finding[] {
   const byFile = new Map<
     string,
-    Map<string, { source: string; locs: { line: number; column: number }[] }>
+    Map<string, { source: string; typeOnly: boolean; locs: { line: number; column: number; bindings?: ImportFact['bindings'] }[] }>
   >();
   for (const imp of facts) {
     // The `imports` fact is shared with the Go `import-organization`/`import-style`
@@ -130,19 +130,24 @@ function detectDuplicateImport(facts: readonly ImportFact[]): Finding[] {
       fileMap = new Map();
       byFile.set(imp.file, fileMap);
     }
-    const entry = fileMap.get(key) ?? { source: imp.source, locs: [] };
-    entry.locs.push({ line: imp.line, column: imp.column });
+    const entry = fileMap.get(key) ?? { source: imp.source, typeOnly: !!imp.isTypeOnly, locs: [] };
+    entry.locs.push({ line: imp.line, column: imp.column, bindings: imp.bindings });
     fileMap.set(key, entry);
   }
 
   const findings: Finding[] = [];
   for (const [file, fileMap] of byFile) {
-    for (const { source, locs } of fileMap.values()) {
+    for (const { source, typeOnly, locs } of fileMap.values()) {
       if (locs.length <= 1) continue;
+      const lines = locs.map((l) => l.line);
+      const merged = mergedImport(source, typeOnly, locs.map((l) => l.bindings));
       findings.push({
         ruleId: 'duplicate-import',
         severity: 'high',
-        message: `Module "${source}" is imported ${locs.length} times`,
+        message: `Module "${source}" is imported ${locs.length} times, on lines ${listLines(lines)}`,
+        suggestion: merged
+          ? `Merge the imports on lines ${listLines(lines)} into one: \`${merged}\`.`
+          : `Merge the imports on lines ${listLines(lines)} into one import statement for "${source}".`,
         file,
         line: locs[0].line,
         column: locs[0].column,
@@ -151,6 +156,29 @@ function detectDuplicateImport(facts: readonly ImportFact[]): Finding[] {
     }
   }
   return findings;
+}
+
+/** `3 and 7`, `3, 7 and 9`. */
+function listLines(lines: readonly number[]): string {
+  return lines.length <= 1 ? lines.join('') : `${lines.slice(0, -1).join(', ')} and ${lines[lines.length - 1]}`;
+}
+
+/**
+ * The one statement the duplicate imports merge into, or null when they can't
+ * be written as one: a namespace import (`* as ns`) can't share a statement
+ * with named imports, two different default names can't share one, a
+ * type-only import can't carry both a default and named bindings, and an
+ * import with no recorded bindings (a side-effect import) has nothing to merge.
+ */
+function mergedImport(source: string, typeOnly: boolean, all: readonly (ImportFact['bindings'] | undefined)[]): string | null {
+  if (all.some((b) => !b || b.namespace !== null || (b.default === null && b.named.length === 0))) return null;
+  const defaults = [...new Set(all.map((b) => b?.default).filter((d): d is string => !!d))];
+  if (defaults.length > 1) return null;
+  const named = [...new Set(all.flatMap((b) => b?.named ?? []))];
+  // TypeScript: a type-only import names a default or named bindings, not both.
+  if (typeOnly && defaults.length > 0 && named.length > 0) return null;
+  const clause = [defaults[0], named.length > 0 ? `{ ${named.join(', ')} }` : undefined].filter(Boolean).join(', ');
+  return `import ${typeOnly ? 'type ' : ''}${clause} from '${source}'`;
 }
 
 /**

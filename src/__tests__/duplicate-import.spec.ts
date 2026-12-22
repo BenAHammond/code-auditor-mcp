@@ -102,3 +102,39 @@ describe('duplicate-import — honest location', () => {
     expect(v.line).not.toBe(1);
   });
 });
+
+describe('duplicate-import: the lines and the merged statement', () => {
+  /** The duplicate-import findings the phase rule reports for one file. */
+  async function dupFindings(lines: string[]) {
+    const { runDrySlice } = await import('../phase/runner.js');
+    return (await runDrySlice([{ path: 'm.ts', content: lines.join('\n') + '\n' }], { checkImports: true })).filter((f) => f.ruleId === 'duplicate-import');
+  }
+
+  it('does not report `import type` beside a value import of the same module', async () => {
+    expect(await dupFindings(["import type { A } from './m';", "import { b } from './m';"])).toEqual([]);
+  });
+
+  it('names both lines and suggests the merged type import', async () => {
+    const [f] = await dupFindings([
+      "import { x } from './other';",
+      '',
+      "import type { A } from './m';",
+      '',
+      '',
+      '',
+      "import type { B } from './m';",
+    ]);
+    expect(f.message).toBe('Module "./m" is imported 2 times, on lines 3 and 7');
+    expect(f.suggestion).toBe("Merge the imports on lines 3 and 7 into one: `import type { A, B } from './m'`.");
+  });
+
+  it('keeps a default name and aliases in the merged statement', async () => {
+    const [f] = await dupFindings(["import React from 'react';", "import { useId as id } from 'react';"]);
+    expect(f.suggestion).toBe("Merge the imports on lines 1 and 2 into one: `import React, { useId as id } from 'react'`.");
+  });
+
+  it('does not write a merged statement a namespace import cannot share', async () => {
+    const [f] = await dupFindings(["import * as path from 'node:path';", "import { join } from 'node:path';"]);
+    expect(f.suggestion).toBe('Merge the imports on lines 1 and 2 into one import statement for "node:path".');
+  });
+});

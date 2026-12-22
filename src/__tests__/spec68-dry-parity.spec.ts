@@ -67,6 +67,15 @@ async function parity(source: string) {
   return { old, nu, fresh };
 }
 
+/** The first import of `./mod` most parity cases start from. */
+const IMPORT_A = "import { a } from './mod';";
+
+/** The duplicate-import findings for one file of import lines. */
+async function importDups(path: string, lines: string[]) {
+  const fresh = await runDrySlice([{ path, content: [...lines, ''].join('\n') }], { checkImports: true });
+  return fresh.filter((f) => f.ruleId === 'duplicate-import');
+}
+
 describe('Spec 68 dry parity (new analyze(ctx) === old checkDuplicateImports)', () => {
   it('covers exactly the six import/string/code-block/history-servable DRY rules', () => {
     expect(dryRules.map((r) => r.id)).toEqual([
@@ -81,7 +90,7 @@ describe('Spec 68 dry parity (new analyze(ctx) === old checkDuplicateImports)', 
 
   it('two imports of the same module fire once, anchored at the first import', async () => {
     const source = [
-      "import { a } from './mod';",
+      IMPORT_A,
       "import { b } from './mod';",
       '',
     ].join('\n');
@@ -93,13 +102,13 @@ describe('Spec 68 dry parity (new analyze(ctx) === old checkDuplicateImports)', 
       line: 1,
       column: 1,
       symbol: './mod',
-      message: 'Module "./mod" is imported 2 times',
+      message: 'Module "./mod" is imported 2 times, on lines 1 and 2',
     });
   });
 
   it('three imports of the same module report the count and the first location', async () => {
     const source = [
-      "import { a } from './mod';",
+      IMPORT_A,
       "import { b } from './mod';",
       "import { c } from './mod';",
       '',
@@ -107,12 +116,12 @@ describe('Spec 68 dry parity (new analyze(ctx) === old checkDuplicateImports)', 
     const { old, nu, fresh } = await parity(source);
     expect(nu).toEqual(old);
     expect(nu.length).toBe(1);
-    expect(fresh[0]).toMatchObject({ line: 1, column: 1, message: 'Module "./mod" is imported 3 times' });
+    expect(fresh[0]).toMatchObject({ line: 1, column: 1, message: 'Module "./mod" is imported 3 times, on lines 1, 2 and 3' });
   });
 
   it('distinct modules do not fire', async () => {
     const source = [
-      "import { a } from './mod';",
+      IMPORT_A,
       "import { b } from './other';",
       '',
     ].join('\n');
@@ -165,33 +174,13 @@ describe('duplicate-import — type-only discriminant (Directive K item 2)', () 
   });
 
   it('still fires on two value imports of the same module', async () => {
-    const fresh = await runDrySlice([
-      {
-        path: 'v.ts',
-        content: [
-          "import { Component } from 'react';",
-          "import { useState } from 'react';",
-          '',
-        ].join('\n'),
-      },
-    ], { checkImports: true });
-    const dups = fresh.filter((f) => f.ruleId === 'duplicate-import');
+    const dups = await importDups('v.ts', ["import { Component } from 'react';", "import { useState } from 'react';"]);
     expect(dups.length).toBe(1);
-    expect(dups[0]).toMatchObject({ symbol: 'react', message: 'Module "react" is imported 2 times' });
+    expect(dups[0]).toMatchObject({ symbol: 'react', message: 'Module "react" is imported 2 times, on lines 1 and 2' });
   });
 
   it('still fires on two type-only imports of the same module (same kind)', async () => {
-    const fresh = await runDrySlice([
-      {
-        path: 't.ts',
-        content: [
-          "import type { ReactNode } from 'react';",
-          "import type { FC } from 'react';",
-          '',
-        ].join('\n'),
-      },
-    ], { checkImports: true });
-    const dups = fresh.filter((f) => f.ruleId === 'duplicate-import');
+    const dups = await importDups('t.ts', ["import type { ReactNode } from 'react';", "import type { FC } from 'react';"]);
     expect(dups.length).toBe(1);
     expect(dups[0]).toMatchObject({ symbol: 'react' });
   });

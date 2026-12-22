@@ -30,6 +30,12 @@ export type ImportFact = {
    * duplicate of a value import of the same module.
    */
   isTypeOnly?: boolean;
+  /**
+   * What the statement binds, as written: the default name (`React`), the
+   * namespace (`* as path`), and the named imports (`useId`, `a as b`). Read by
+   * `duplicate-import` to show the merged statement. Absent for Go.
+   */
+  bindings?: { default: string | null; namespace: string | null; named: string[] };
 };
 
 /** One call a loop makes once per item of some data (Go; see languages/go/loopCalls.ts). */

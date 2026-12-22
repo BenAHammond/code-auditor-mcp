@@ -564,7 +564,7 @@ export const RULE_REGISTRY: Record<string, Readonly<RuleRegistryEntry>> = {
   'duplicate-import': {
     input: ['files'],
     resolvable: false,
-    message: 'Duplicate import of "{module}".',
+    message: 'Module "{module}" is imported {count} times, on lines {lines}.',
     docs: 'duplicate-import',
     thresholds: [],
     samples: {
