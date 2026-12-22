@@ -69,6 +69,40 @@ function blankComments(file: ReaderFile): string {
   return chars.join('');
 }
 
+/** The query-method call names the text scan reports (`.query(`, `.run(`, …);
+ *  any other site method is a SQL keyword read from a string. */
+const CALL_METHODS = new Set(['query', 'execute', 'run', 'first', 'raw', 'batch', 'all', 'exec']);
+
+/**
+ * The [start, end) offsets of the text inside the file's string and template
+ * literals, `${…}` substitutions left out (they are code). A call-shaped
+ * `.query(` there is text, not a call.
+ *
+ * @param file - The parsed file.
+ * @returns The literal text ranges.
+ */
+function stringTextRanges(file: ReaderFile): [number, number][] {
+  const { adapter } = file;
+  const ranges: [number, number][] = [];
+  const stack = [file.ast.root];
+  for (let node = stack.pop(); node; node = stack.pop()) {
+    const type = adapter.getNodeType(node);
+    if (type === 'string' || type === 'template_string') {
+      let at = node.range[0];
+      for (const child of adapter.getChildren(node)) {
+        if (adapter.getNodeType(child) !== 'template_substitution') continue;
+        ranges.push([at, child.range[0]]);
+        at = child.range[1];
+        stack.push(child);
+      }
+      ranges.push([at, node.range[1]]);
+      continue;
+    }
+    stack.push(...adapter.getChildren(node));
+  }
+  return ranges;
+}
+
 /**
  * One file's un-gated located DB-query sites plus its sql-tag gate signal.
  *
@@ -82,10 +116,16 @@ export function extractQuerySiteCandidates(file: ReaderFile): QuerySiteCandidate
   // TypeScript family is located by the text scan.
   const located = file.adapter.querySites
     ? file.adapter.querySites(file.ast, file.source)
-    : extractQuerySiteOffsets(blankComments(file)).map((site) => ({
-      ...offsetToLocation(file.source, site.offset, { line: 1, column: 1 }),
-      method: site.method,
-    }));
+    : (() => {
+      const inString = stringTextRanges(file);
+      return extractQuerySiteOffsets(blankComments(file))
+        // A call name inside a string is text; a SQL keyword there is the query.
+        .filter((site) => !CALL_METHODS.has(site.method) || !inString.some(([a, b]) => site.offset > a && site.offset < b))
+        .map((site) => ({
+          ...offsetToLocation(file.source, site.offset, { line: 1, column: 1 }),
+          method: site.method,
+        }));
+    })();
   const sites: QuerySiteFact[] = [];
   for (const site of located) {
     const loc = { line: site.line, column: site.column };
