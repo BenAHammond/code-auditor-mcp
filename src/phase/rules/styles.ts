@@ -584,6 +584,9 @@ function flagPropertyValueFragmentation(
   const pvSample = new Map<string, StyleDeclRow>();
 
   for (const d of declarations) {
+    // A declaration that references a token is what the others should consolidate
+    // to, not one more mechanism fragmenting the value.
+    if (d.token_ref) continue;
     const key = `${d.property}::${d.normalized_value ?? d.raw_value}`;
     const mechs = pvMap.get(key) || new Set();
     mechs.add(d.mechanism);

@@ -59,3 +59,23 @@ describe('off-scale — declarations that reference a token', () => {
     expect((await offScale(margins('13px', null))).length).toBe(20);
   });
 });
+
+describe('mechanism-fragmentation — declarations that reference a token', () => {
+  /** `padding-top: 8px` once per mechanism; the tailwind one optionally references a token. */
+  const decls = (tailwindRef: string | null): StylesDeclaration[] =>
+    (['css', 'inline', 'tailwind'] as const).map((mechanism, i) => ({
+      property: 'padding-top', rawValue: '8px', normalizedValue: null, mechanism,
+      filePath: 'src/Card.tsx', line: i + 1, context: null, variantContext: null,
+      tokenRef: mechanism === 'tailwind' ? tailwindRef : null,
+    }));
+  const fragmentation = async (d: StylesDeclaration[]) =>
+    (await analyzeStyles([{ declarations: d, tokens: [], classUsage: [] }], {})).filter((f) => f.ruleId === 'styles/mechanism-fragmentation');
+
+  it('does not count a token-referencing declaration as a fragmenting mechanism', async () => {
+    expect(await fragmentation(decls('spacing.2'))).toEqual([]);
+  });
+
+  it('still reports the value set raw through three mechanisms', async () => {
+    expect((await fragmentation(decls(null))).length).toBe(1);
+  });
+});
