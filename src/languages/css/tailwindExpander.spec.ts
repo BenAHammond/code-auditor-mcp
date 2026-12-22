@@ -142,3 +142,23 @@ describe('tailwindExpander — utilities keyed without a trailing dash (p, m, ga
     expect(valueOf('h-screen')).toEqual([['height', '100vh']]);
   });
 });
+
+describe('tailwindExpander — theme classes reference their token', () => {
+  const tokens = theme({ colors: { 'cc-line': '#e6e9f2' }, spacing: { '2': '8px' }, fontSize: { sm: '0.875rem' }, borderRadius: { lg: '8px' } });
+  const refs = (cls: string) => [...new Set(expandUtility(cls, tokens, '/x/Component.tsx', 1).map((d) => d.tokenRef))];
+
+  it('a theme color, spacing step, font size or radius class carries the theme token it names', () => {
+    expect(refs('border-cc-line')).toEqual(['colors.cc-line']);
+    expect(refs('p-2')).toEqual(['spacing.2']);
+    expect(refs('mt-4')).toEqual(['spacing.4']);
+    expect(refs('text-sm')).toEqual(['fontSize.sm']);
+    expect(refs('rounded-lg')).toEqual(['borderRadius.lg']);
+  });
+
+  it('an arbitrary value, a keyword, a fraction or an own-scale number names no token', () => {
+    expect(refs('bg-[#e6e9f2]')).toEqual([null]);
+    expect(refs('w-full')).toEqual([null]);
+    expect(refs('w-1/2')).toEqual([null]);
+    expect(refs('z-10')).toEqual([null]);
+  });
+});

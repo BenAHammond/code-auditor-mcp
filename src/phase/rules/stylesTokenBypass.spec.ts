@@ -5,6 +5,8 @@
  */
 import { describe, it, expect } from 'vitest';
 import { buildTokenValueMap, matchBypassToken, type StyleDeclRow } from './styles.js';
+import { analyzeStyles } from '../runner.js';
+import type { StylesDeclaration, StylesToken } from '../../facts/styles.js';
 
 type TokenRows = Parameters<typeof buildTokenValueMap>[0];
 
@@ -33,5 +35,27 @@ describe('token-bypass — var() references and alias tokens', () => {
 
   it('does not key alias tokens in the lookup', () => {
     expect([...buildTokenValueMap(TOKENS).values()].map((t) => t.name)).toEqual(['--base']);
+  });
+});
+
+describe('off-scale — declarations that reference a token', () => {
+  const scale: StylesToken[] = ['4px', '8px', '12px', '16px', '20px'].map((value, i) => ({
+    name: `spacing.${i + 1}`, value, filePath: 'tailwind.config.js', mechanism: 'tailwind-theme',
+  }));
+  /** Twenty `margin` declarations of `value` (above the usage floor), each with `tokenRef`. */
+  const margins = (value: string, tokenRef: string | null): StylesDeclaration[] =>
+    Array.from({ length: 20 }, (_, i) => ({
+      property: 'margin', rawValue: value, normalizedValue: null, mechanism: 'tailwind',
+      filePath: 'src/Card.tsx', line: i + 1, context: null, variantContext: null, tokenRef,
+    }));
+  const offScale = async (decls: StylesDeclaration[]) =>
+    (await analyzeStyles([{ declarations: decls, tokens: scale, classUsage: [] }], {})).filter((f) => f.ruleId === 'styles/off-scale');
+
+  it('does not report a value that references a theme token', async () => {
+    expect(await offScale(margins('13px', 'spacing.13'))).toEqual([]);
+  });
+
+  it('still reports the same raw value with no token reference', async () => {
+    expect((await offScale(margins('13px', null))).length).toBe(20);
   });
 });

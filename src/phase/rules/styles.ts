@@ -420,6 +420,8 @@ function detectOffScaleValues(
 
     const parsed: Array<{ decl: StyleDeclRow; px: number }> = [];
     for (const d of decls) {
+      // A value that references a token (a Tailwind scale class, `var(--space-2)`) is on its scale.
+      if (d.token_ref) continue;
       const px = parseLengthToPx(d.raw_value);
       if (px !== null) {
         parsed.push({ decl: d, px });

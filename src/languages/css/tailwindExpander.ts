@@ -405,7 +405,7 @@ function expandWithKey(utility: string, key: string, ctx: ExpandContext): Normal
       ?? (mapping.property.endsWith('radius') ? ROUNDED_SCALE[value] : undefined)
       ?? (mapping.property === 'font-weight' ? FONT_WEIGHT_MAP[value] : undefined);
   if (!resolvedValue) return [];
-  return buildDeclarations({ property: mapping.property, sides: mapping.sides, rawValue: resolvedValue, filePath, line, mechanism, variantContext, opacity });
+  return buildDeclarations({ property: mapping.property, sides: mapping.sides, rawValue: resolvedValue, filePath, line, mechanism, variantContext, opacity, tokenRef: themeTokenRef(mapping, value, tokens) });
 }
 
 function buildDeclarations(opts: {
@@ -417,8 +417,9 @@ function buildDeclarations(opts: {
   mechanism: StyleMechanism;
   variantContext: string | null;
   opacity?: string | null;
+  tokenRef?: string | null;
 }): NormalizedDeclaration[] {
-  const { property, sides, rawValue, filePath, line, mechanism, variantContext, opacity } = opts;
+  const { property, sides, rawValue, filePath, line, mechanism, variantContext, opacity, tokenRef = null } = opts;
   // A color opacity modifier is kept on the value (`bg-red-500/50`).
   const finalValue = opacity ? `${rawValue}/${opacity}` : rawValue;
   // One declaration per property the utility sets (`mx-4` → margin-left and
@@ -433,7 +434,7 @@ function buildDeclarations(opts: {
       line,
       context: null,
       variantContext,
-      tokenRef: null,
+      tokenRef,
     })),
   );
 }
@@ -612,6 +613,26 @@ function resolveColorValue(value: string, tokens: TailwindThemeTokens): string |
   }
 
   return null;
+}
+
+/**
+ * The theme token a utility's value names, as the style-token rows name it
+ * (`colors.cc-line`, `spacing.2`, `fontSize.sm`, `borderRadius.lg`): a scale
+ * class is a reference to its theme token, never a raw value that bypasses it
+ * or sits off its scale. Null for values that name no theme entry (keywords,
+ * fractions, literal colors, own-scale numbers such as `z-10`).
+ * @param mapping - The utility's mapping.
+ * @param value - The value part of the class.
+ * @param tokens - The theme.
+ * @returns The token name, or null.
+ */
+function themeTokenRef(mapping: UtilityMapping, value: string, tokens: TailwindThemeTokens): string | null {
+  const property = mapping.property;
+  if (mapping.colorValue) return tokens.colors[value] ? `colors.${value}` : null;
+  if (property === 'font-size') return tokens.fontSize[value] ? `fontSize.${value}` : null;
+  if (property.endsWith('radius')) return tokens.borderRadius[value] || ROUNDED_SCALE[value] !== undefined ? `borderRadius.${value}` : null;
+  if (OWN_VALUE_SCALES[property]) return null;
+  return tokens.spacing[value] || INTEGER.test(value) ? `spacing.${value}` : null;
 }
 
 /** Sizing keywords and the CSS values Tailwind writes for them; `screen` is 100vh on vertical properties. */
