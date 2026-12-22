@@ -107,3 +107,14 @@ describe('orphaned-nodes — lexical scope (nested closures are not orphaned)', 
     expect(orphans.map((f) => f.symbol)).toEqual(['dead']);
   });
 });
+
+describe('orphaned-nodes — the message does not claim tests were checked', () => {
+  it('says excluded files are not read, and tells the agent to search the tests before deleting', async () => {
+    const entities = produce('/fixture/dead.ts', 'function dead() { return 1; }');
+    const [f] = (await analyzeDependencyGraph(entities, {})).filter((x) => x.ruleId === 'orphaned-nodes');
+    expect(f.message).toBe('Orphaned node "dead": nothing in the analyzed code calls or references it. ' +
+      'Files excluded from the audit (excludePaths, such as tests) are not read and may still call it.');
+    expect(f.resolution?.summary).toContain('if only tests use it, delete it together with those tests');
+    expect(f.resolution?.summary).toContain('code-audit dismiss <fingerprint>');
+  });
+});

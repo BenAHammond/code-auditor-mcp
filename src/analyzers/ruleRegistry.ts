@@ -1750,7 +1750,7 @@ export const RULE_REGISTRY: Record<string, Readonly<RuleRegistryEntry>> = {
   'orphaned-nodes': {
     input: ['cross-language-entities'],
     resolvable: false,
-    message: 'Orphaned node "{node}": nothing in the analyzed code (tests excluded) calls or references it.',
+    message: 'Orphaned node "{node}": nothing in the analyzed code calls or references it. Files excluded from the audit (excludePaths, such as tests) are not read and may still call it.',
     docs: 'orphaned-nodes',
     thresholds: [],
     samples: {

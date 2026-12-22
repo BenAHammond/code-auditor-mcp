@@ -128,7 +128,10 @@ const ISSUE_REMEDY: Record<DependencyIssue['type'], Resolution> = {
   },
   'orphaned-nodes': {
     action: 'remove-or-wire',
-    summary: 'Nothing calls or references this: delete it if it is dead, or wire it to the caller that should use it.',
+    summary: 'Search the excluded files (tests) for it before deleting: if only tests use it, delete it together with those tests; ' +
+      'if nothing uses it, delete it; if production code should use it, call it from there. ' +
+      'If something the audit cannot see calls it (a framework hook, a CLI command, a call by name), dismiss this finding with that reason ' +
+      '(`code-audit dismiss <fingerprint> --reason "…"`).',
   },
 };
 
@@ -446,7 +449,8 @@ const orphanedNodes: RuleDefinition<DependencyGraphNeeds> = {
         out.push({
           ruleId: 'orphaned-nodes',
           severity: issue.severity,
-          message: `Orphaned node "${orphan.name}": nothing in the analyzed code (tests excluded) calls or references it.`,
+          message: `Orphaned node "${orphan.name}": nothing in the analyzed code calls or references it. ` +
+            'Files excluded from the audit (excludePaths, such as tests) are not read and may still call it.',
           file: orphan.file,
           line: orphan.startLine,
           symbol: orphan.name,
