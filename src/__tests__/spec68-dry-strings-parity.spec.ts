@@ -68,6 +68,9 @@ async function parity(source: string) {
   return { old, nu, fresh };
 }
 
+/** The first line of most literal cases: a non-trivial string assigned once. */
+const FOX_A = "const a = 'the quick brown fox jumps over';";
+
 describe('Spec 68 dry parity (new analyze(ctx) === old checkDuplicateStrings)', () => {
   it('covers exactly the six import/string/code-block/history-servable DRY rules', () => {
     expect(dryRules.map((r) => r.id)).toEqual([
@@ -82,7 +85,7 @@ describe('Spec 68 dry parity (new analyze(ctx) === old checkDuplicateStrings)', 
 
   it('three identical string literals fire once, anchored at the first occurrence', async () => {
     const source = [
-      "const a = 'the quick brown fox jumps over';",
+      FOX_A,
       "const b = 'the quick brown fox jumps over';",
       "const c = 'the quick brown fox jumps over';",
       '',
@@ -98,15 +101,18 @@ describe('Spec 68 dry parity (new analyze(ctx) === old checkDuplicateStrings)', 
       line: 1,
       column: 11,
       symbol: value.substring(0, 50),
-      message: `String literal "${value.substring(0, 30)}..." is duplicated 3 times`,
+      message: `String literal ${value} appears 3 times in this file, on lines 1, 2 and 3`,
       severity: 'high',
-      fix: { oldText: value, newText: '// Consider extracting to a constant' },
     });
+    // No fake fix (it used to "replace" the literal with a comment); the
+    // suggestion says what to do instead.
+    expect(dup.fix).toBeUndefined();
+    expect(dup.suggestion).toBe('Declare it once as a named constant that says what the value means, and use the constant on lines 1, 2 and 3. If the copies only happen to share text and mean different things, leave them.');
   });
 
   it('two identical string literals do not fire (needs >2)', async () => {
     const source = [
-      "const a = 'the quick brown fox jumps over';",
+      FOX_A,
       "const b = 'the quick brown fox jumps over';",
       '',
     ].join('\n');
@@ -130,7 +136,7 @@ describe('Spec 68 dry parity (new analyze(ctx) === old checkDuplicateStrings)', 
 
   it('distinct literals do not fire', async () => {
     const source = [
-      "const a = 'the quick brown fox jumps over';",
+      FOX_A,
       "const b = 'the lazy dog sleeps all day';",
       "const c = 'the very different string here';",
       '',
@@ -150,16 +156,11 @@ describe('Spec 68 dry parity (new analyze(ctx) === old checkDuplicateStrings)', 
   });
 
   it('does not fire on a repeated CLI option spec (a flag name, not a value)', async () => {
+    const thrice = (line: string): string[] => [line, line, line];
     const source = [
-      "program.option('-p, --path <path>');",
-      "program.option('-p, --path <path>');",
-      "program.option('-p, --path <path>');",
-      "program.option('--overwrite');",
-      "program.option('--overwrite');",
-      "program.option('--overwrite');",
-      "program.option('--limit <n>');",
-      "program.option('--limit <n>');",
-      "program.option('--limit <n>');",
+      ...thrice("program.option('-p, --path <path>');"),
+      ...thrice("program.option('--overwrite');"),
+      ...thrice("program.option('--limit <n>');"),
       '',
     ].join('\n');
     const fresh = await runDrySlice([{ path: 'cli.ts', content: source }], { checkStrings: true });
@@ -192,5 +193,16 @@ describe('Spec 68 dry parity (new analyze(ctx) === old checkDuplicateStrings)', 
     ].join('\n');
     const fresh = await runDrySlice([{ path: 'names.ts', content: source }], { checkStrings: true });
     expect(fresh.filter((f) => f.ruleId === 'duplicate-string-literal')).toEqual([]);
+  });
+});
+
+describe('duplicate-string-literal — a long literal is cut inside its quotes', () => {
+  beforeAll(async () => { initializeLanguages(); await initParsers(); });
+
+  it('shows the first 40 characters and keeps the closing quote', async () => {
+    const long = "'" + 'a long status message that keeps going and going' + "'";
+    const fresh = await runDrySlice([{ path: 'long.ts', content: [`const a = ${long};`, `const b = ${long};`, `const c = ${long};`, ''].join('\n') }]);
+    const [dup] = fresh.filter((f) => f.ruleId === 'duplicate-string-literal');
+    expect(dup.message).toBe(`String literal ${long.slice(0, 40)}…' appears 3 times in this file, on lines 1, 2 and 3`);
   });
 });

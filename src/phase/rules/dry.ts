@@ -158,6 +158,14 @@ function detectDuplicateImport(facts: readonly ImportFact[]): Finding[] {
   return findings;
 }
 
+/** A literal as written (its quotes are part of the value), cut to 40
+ *  characters with an ellipsis inside the quotes. */
+function shownLiteral(value: string): string {
+  if (value.length <= 42) return value;
+  const quote = /^['"`]/.test(value) ? value[0] : '';
+  return `${value.slice(0, 40)}…${quote}`;
+}
+
 /** `3 and 7`, `3, 7 and 9`. */
 function listLines(lines: readonly number[]): string {
   return lines.length <= 1 ? lines.join('') : `${lines.slice(0, -1).join(', ')} and ${lines[lines.length - 1]}`;
@@ -267,15 +275,16 @@ function detectDuplicateStringLiteral(facts: readonly StringLiteralFact[]): Find
   for (const [file, fileMap] of byFile) {
     for (const [value, locs] of fileMap) {
       if (locs.length <= 2) continue; // more than 2 occurrences
+      const lines = listLines([...new Set(locs.map((l) => l.line))]);
       findings.push({
         ruleId: 'duplicate-string-literal',
         severity: 'high',
-        message: `String literal "${value.substring(0, 30)}..." is duplicated ${locs.length} times`,
+        message: `String literal ${shownLiteral(value)} appears ${locs.length} times in this file, on lines ${lines}`,
+        suggestion: `Declare it once as a named constant that says what the value means, and use the constant on lines ${lines}. If the copies only happen to share text and mean different things, leave them.`,
         file,
         line: locs[0].line,
         column: locs[0].column,
         symbol: value.substring(0, 50),
-        fix: { oldText: value, newText: '// Consider extracting to a constant' },
       });
     }
   }

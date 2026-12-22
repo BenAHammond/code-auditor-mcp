@@ -549,7 +549,7 @@ export const RULE_REGISTRY: Record<string, Readonly<RuleRegistryEntry>> = {
   'duplicate-string-literal': {
     input: ['files'],
     resolvable: false,
-    message: 'String literal "{text}" is duplicated {count} times.',
+    message: 'String literal {text} appears {count} times in this file, on lines {lines}',
     docs: 'duplicate-string-literal',
     thresholds: [],
     samples: {
