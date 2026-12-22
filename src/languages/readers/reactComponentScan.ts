@@ -423,7 +423,9 @@ function extractJsxAttributeDetail(attr: ASTNode, content: string): JsxAttribute
     }
   }
 
-  return { name, line: attr.location.start.line, valueKind };
+  // A string value's text, unquoted (`role="button"` → `button`).
+  const value = valueNode?.type === 'string' ? getNodeText(valueNode, content).slice(1, -1) : undefined;
+  return { name, line: attr.location.start.line, valueKind, ...(value !== undefined ? { value } : {}) };
 }
 
 /**

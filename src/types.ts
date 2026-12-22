@@ -1502,6 +1502,8 @@ export interface JsxAttributeDetail {
    *   - 'none'       — boolean attribute (`disabled`)
    */
   valueKind: 'string' | 'arrow' | 'function' | 'identifier' | 'other' | 'none';
+  /** The text of a string value, unquoted (`role="button"` → `button`). */
+  value?: string;
 }
 
 /**

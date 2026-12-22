@@ -8,7 +8,8 @@ import {
   ReactViolation,
   ReactAnalyzerConfig,
   ComponentMetadata,
-  ComponentScanResult
+  ComponentScanResult,
+  JsxElementDetail
 } from '../types.js';
 import { withRuleTiming } from './ruleTiming.js';
 import { basename } from 'node:path';
@@ -294,27 +295,55 @@ function checkAccessibility(component: ComponentMetadata): ReactViolation[] {
     });
   }
 
-  // Per-element click-handler check on non-interactive elements: the element's
-  // own opening tag carries `onClick`. Anchored to that element's line.
-  const nonInteractiveElements = ['div', 'span', 'section'];
-  for (const element of nonInteractiveElements) {
-    const offending = elements.find(el =>
-      el.tagName === element && el.attributes.some(a => a.name === 'onClick'));
-    if (offending) {
-      violations.push({
-        file: component.filePath,
-        line: offending.line,
-        severity: 'severe',
-        message: `Component '${component.name}' has onClick on a non-interactive <${element}> element`,
-        componentName: component.name,
-        rule: 'accessibility',
-        violationType: 'accessibility',
-        suggestion: `Use a <button> or add role="button" and tabIndex={0} for keyboard accessibility`
-      });
-    }
+  // A clickable static element, each one at its own line, judged as
+  // eslint-plugin-jsx-a11y does: it needs an interactive role
+  // (no-static-element-interactions), a keyboard handler beside onClick
+  // (click-events-have-key-events) and tabIndex (interactive-supports-focus).
+  // The message names only what this element lacks.
+  for (const el of elements) {
+    if (!STATIC_ELEMENTS.has(el.tagName) || !el.attributes.some((a) => a.name === 'onClick')) continue;
+    const missing = missingForClickableStatic(el);
+    if (missing.length === 0) continue;
+    violations.push({
+      file: component.filePath,
+      line: el.line,
+      severity: 'severe',
+      message: `Component '${component.name}' has onClick on a <${el.tagName}> that keyboard and screen-reader users cannot operate: it lacks ${missing.join(', ')}.`,
+      componentName: component.name,
+      rule: 'accessibility',
+      violationType: 'accessibility',
+      suggestion: `Use a <button type="button">, which has the role, focus and keyboard activation built in; or add ${missing.join(', ')} to the <${el.tagName}>.`,
+    });
   }
 
   return violations;
+}
+
+/** Elements with no role of their own, whose click handler needs one. */
+const STATIC_ELEMENTS = new Set(['div', 'span', 'section']);
+
+/** WAI-ARIA widget roles: a role that makes an element interactive. */
+const INTERACTIVE_ROLES = new Set([
+  'button', 'checkbox', 'combobox', 'gridcell', 'link', 'listbox', 'menu', 'menubar', 'menuitem',
+  'menuitemcheckbox', 'menuitemradio', 'option', 'radio', 'radiogroup', 'scrollbar', 'searchbox',
+  'slider', 'spinbutton', 'switch', 'tab', 'tablist', 'textbox', 'tree', 'treegrid', 'treeitem',
+]);
+
+/**
+ * What a clickable static element lacks for keyboard and assistive-technology
+ * users: an interactive role, a keyboard handler, a tab stop. A role given as an
+ * expression cannot be judged and counts as present.
+ * @param el - The element.
+ * @returns The missing pieces, as the fix would write them; empty when it has all three.
+ */
+function missingForClickableStatic(el: JsxElementDetail): string[] {
+  const attr = (name: string) => el.attributes.find((a) => a.name === name);
+  const role = attr('role');
+  const missing: string[] = [];
+  if (!role || (role.valueKind === 'string' && !INTERACTIVE_ROLES.has((role.value ?? '').trim()))) missing.push('an interactive role (role="button")');
+  if (!['onKeyDown', 'onKeyUp', 'onKeyPress'].some((h) => attr(h))) missing.push('a keyboard handler (onKeyDown for Enter and Space)');
+  if (!attr('tabIndex')) missing.push('a tab stop (tabIndex={0})');
+  return missing;
 }
 
 /**

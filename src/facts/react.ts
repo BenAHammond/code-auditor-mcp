@@ -88,4 +88,6 @@ export type ReactJsxAttributeDetail = {
   name: string;
   line: number;
   valueKind: 'string' | 'arrow' | 'function' | 'identifier' | 'other' | 'none';
+  /** The text of a string value, unquoted. */
+  value?: string;
 };

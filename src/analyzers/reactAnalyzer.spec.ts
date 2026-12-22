@@ -81,7 +81,46 @@ describe('react accessibility — onClick on non-interactive element', () => {
       `export function Card() {\n  return <div>text <button onClick={() => go()}>go</button></div>;\n}\n`,
     );
     const a11y = byRule(violations, 'accessibility');
-    expect(a11y.filter((v) => v.message?.includes('non-interactive')).length).toBe(0);
+    expect(a11y.filter((v) => v.message?.includes('cannot operate')).length).toBe(0);
+  });
+});
+
+describe('react accessibility — clickable static elements (eslint-plugin-jsx-a11y)', () => {
+  const clickable = (violations: ReturnType<typeof analyzeComponent>) =>
+    byRule(violations, 'accessibility').filter((v) => v.message?.includes('cannot operate'));
+
+  it('does not report a <div onClick> with role="button", tabIndex and onKeyDown', async () => {
+    expect(clickable(await analyze(
+      `export function Row({ f, k }: any) {\n  return <div onClick={f} role="button" tabIndex={0} onKeyDown={k}>x</div>;\n}\n`,
+    ))).toHaveLength(0);
+  });
+
+  it('reports a bare <div onClick> at its line and names all three missing pieces', async () => {
+    const found = clickable(await analyze(
+      `export function Row({ f }: any) {\n  return (\n    <div onClick={f}>x</div>\n  );\n}\n`,
+    ));
+    expect(found).toHaveLength(1);
+    expect(found[0].line).toBe(3);
+    expect(found[0].message).toContain('role="button"');
+    expect(found[0].message).toContain('onKeyDown');
+    expect(found[0].message).toContain('tabIndex={0}');
+  });
+
+  it('names only what is missing, and treats a non-widget role as no role', async () => {
+    const found = clickable(await analyze(
+      `export function Row({ f }: any) {\n  return <span onClick={f} role="presentation" tabIndex={0}>x</span>;\n}\n`,
+    ));
+    expect(found).toHaveLength(1);
+    expect(found[0].message).toContain('role="button"');
+    expect(found[0].message).toContain('onKeyDown');
+    expect(found[0].message).not.toContain('tabIndex');
+  });
+
+  it('reports every offending element, each at its own line', async () => {
+    const found = clickable(await analyze(
+      `export function Two({ f, g }: any) {\n  return (\n    <div>\n      <div onClick={f}>a</div>\n      <div onClick={g}>b</div>\n    </div>\n  );\n}\n`,
+    ));
+    expect(found.map((v) => v.line)).toEqual([4, 5]);
   });
 });
 
@@ -159,7 +198,7 @@ describe('react — comment-as-markup (JSX in comments never fires)', () => {
       `export function Card() {\n  /* <div onClick={() => go()}>x</div> */\n  return <span>ok</span>;\n}\n`,
     );
     const a11y = byRule(violations, 'accessibility');
-    expect(a11y.filter((v) => v.message?.includes('non-interactive')).length).toBe(0);
+    expect(a11y.filter((v) => v.message?.includes('cannot operate')).length).toBe(0);
   });
 
   it('does NOT flag an <img> inside a JSX comment {/* ... */}', async () => {
@@ -195,7 +234,7 @@ describe('react — per-element line anchoring', () => {
       `export function Card() {\n  return (\n    <div onClick={() => go()}>x</div>\n  );\n}\n`,
     );
     const a11y = byRule(violations, 'accessibility');
-    const divFinding = a11y.find((v) => v.message?.includes('non-interactive'));
+    const divFinding = a11y.find((v) => v.message?.includes('cannot operate'));
     expect(divFinding).toBeTruthy();
     expect(divFinding!.line).toBe(3);
   });
