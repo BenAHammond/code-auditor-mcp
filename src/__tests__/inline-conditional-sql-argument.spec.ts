@@ -88,7 +88,9 @@ describe('Inline conditional with an unreadable branch', () => {
     ]);
   });
 
-  it('its literal branch is not read: the value is not statically known', () => {
-    expect(readNeverWritten).not.toContain('gamma');
+  // The call stays unresolved (above), but its literal branch is a statement
+  // that runs whenever c holds: gamma is read. Nothing writes gamma.
+  it('its literal branch still reads the table it names', () => {
+    expect(readNeverWritten).toContain('gamma');
   });
 });

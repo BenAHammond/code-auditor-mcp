@@ -153,8 +153,10 @@ describe('Conditional with an unreadable branch', () => {
     ]);
   });
 
-  it('its literal branch is not read: the value is not statically known', () => {
-    expect(readNeverWritten).not.toContain('t_3');
+  // The call stays unresolved (above), but its literal branch is a statement
+  // that runs on that branch: t_3 is read. Nothing writes t_3.
+  it('its literal branch still reads the table it names', () => {
+    expect(readNeverWritten).toContain('t_3');
   });
 });
 

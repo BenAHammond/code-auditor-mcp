@@ -102,7 +102,10 @@ describe('Concatenation with an unreadable operand', () => {
     ]);
   });
 
-  it('its literal operand is not read: the value is not statically known', () => {
-    expect(readNeverWritten).not.toContain('gamma');
+  // The statement stays unresolved (above), but its literal part still reads
+  // gamma: whatever the operand adds, the SELECT asks for gamma's rows. Nothing
+  // writes gamma, so it is read but never written.
+  it('its literal operand still reads the table it names', () => {
+    expect(readNeverWritten).toContain('gamma');
   });
 });
