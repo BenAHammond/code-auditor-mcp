@@ -17,7 +17,7 @@
 
 import path from 'node:path';
 import { DEFAULT_VIRTUAL_MODULES } from '../graph/importClassification.js';
-import type { GoModule } from '../languages/go/goModules.js';
+import type { ModuleRoot } from '../facts/graph.js';
 import { perLanguage } from './languageSupport.js';
 import type { ReachabilityFact, UnprovenModule } from './types.js';
 import type { FileImportsFact } from '../facts/imports.js';
@@ -40,9 +40,9 @@ export interface ReachabilityOptions {
   packageEntryPoints?: ReadonlySet<string>;
   /** Absolute project root. */
   projectRoot: string;
-  /** The corpus's Go modules. When absent they are read from the `go.mod` files
-   *  above the corpus's `.go` files (tests pass them directly). */
-  goModules?: readonly GoModule[];
+  /** The corpus's module roots (Go: its go.mod files). When absent each
+   *  language reads its own from disk (tests pass them directly). */
+  moduleRoots?: readonly ModuleRoot[];
 }
 
 /**

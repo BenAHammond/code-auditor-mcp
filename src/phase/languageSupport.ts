@@ -12,7 +12,10 @@
 import { formatFor } from './formats.js';
 import type { AstFile } from './types.js';
 import { extractFunctionIndex, extractTestFileRoot } from '../languages/readers/functionIndex.js';
-import type { CallResolver, DependencyJudgement, DeprecationNotes } from '../languages/languageSupportTypes.js';
+import type { CallResolver, DependencyJudgement, DeprecationNotes, GuardSurface } from '../languages/languageSupportTypes.js';
+import { isPackageSpecifier } from '../languages/typescript/moduleSpecifier.js';
+import { tsGuardSurface } from '../languages/typescript/importedGuards.js';
+import { fillGoPackageNames } from '../languages/go/goSqlSafety.js';
 import { TsDependencyJudge } from '../languages/typescript/dependencyJudge.js';
 import { GoDependencyJudge } from '../languages/go/dependencyJudge.js';
 import { TsDeprecationNotes } from '../languages/typescript/deprecationNotes.js';
@@ -23,6 +26,10 @@ import { resolveLuaRequire } from '../languages/lua/luaModules.js';
 import { readGoModules, resolveGoImport } from '../languages/go/goModules.js';
 import { buildGoCallResolver } from '../languages/go/callResolution.js';
 import { buildTsCallResolver } from '../languages/typescript/callResolution.js';
+import { PACKAGE_SCOPED_MODEL } from '../languages/go/receiverModel.js';
+import { FILE_SCOPED_MODEL } from '../languages/typescript/receiverModel.js';
+import type { ReceiverModel } from '../languages/provenance/receiverModel.js';
+import { policyForLanguage, type LanguagePolicy } from '../languages/policies.js';
 import type { ReachabilityOptions } from './reachability.js';
 import type { FunctionIndexFact } from '../facts/functionIndex.js';
 import type { GoPackageBindingFact } from '../facts/packageBindings.js';
@@ -61,6 +68,14 @@ export interface LanguageSupport {
   dependencies(): DependencyJudgement;
   /** A method is reached by its name alone (Go), not only through `this` from its own class (TypeScript). */
   readonly methodsReachableByName: boolean;
+  /** Whether an import specifier names a package rather than a project file. */
+  isPackageSpecifier(specifier: string): boolean;
+  /** A SQL template with each package-constant mark replaced by that constant's
+   *  text (Go: names a sibling file declares); unchanged where the language has none. */
+  fillPackageConstants(template: string, constantSql: ReadonlyMap<string, string>): string;
+  /** Builds the run's surface of validators imported from other modules, or
+   *  none when the language's SQL sites are never settled that way. */
+  guardSurface?(exportFacts: readonly ExportSymbolFact[], projectRoot: string, scoped: boolean): GuardSurface;
   /** How the language's test files are read for the test-function index. */
   readonly testFiles: {
     /** A test file in the run is already in the run's function index (so it is not read again). */
@@ -93,6 +108,9 @@ const TYPESCRIPT: LanguageSupport = {
   deprecations: () => new TsDeprecationNotes(),
   dependencies: () => new TsDependencyJudge(),
   methodsReachableByName: false,
+  isPackageSpecifier: (specifier) => isPackageSpecifier(specifier),
+  fillPackageConstants: (template) => template,
+  guardSurface: (exportFacts, projectRoot, scoped) => tsGuardSurface(exportFacts, projectRoot, scoped),
   testFiles: { indexedInRun: false, read: (file) => extractTestFileRoot(file) },
   modulePaths: () => [],
   bindingScope: () => null,
@@ -110,7 +128,7 @@ const GO: LanguageSupport = {
       if (files) files.push(f);
       else filesByDir.set(dir, [f]);
     }
-    const modules = filesByDir.size === 0 ? [] : options.goModules ?? readGoModules(options.projectRoot, options.corpusFiles);
+    const modules = filesByDir.size === 0 ? [] : options.moduleRoots ?? readGoModules(options.projectRoot, options.corpusFiles);
     return { resolve: (dep, sourceFile) => resolveGoImport(dep, modules, filesByDir, sourceFile) };
   },
   calls: (inputs) => buildGoCallResolver(
@@ -121,6 +139,9 @@ const GO: LanguageSupport = {
   deprecations: () => new GoDeprecationNotes(),
   dependencies: () => new GoDependencyJudge(),
   methodsReachableByName: true,
+  // Go modules forbid relative imports: every other path names a package.
+  isPackageSpecifier: (specifier) => !specifier.startsWith('.'),
+  fillPackageConstants: (template, constantSql) => fillGoPackageNames(template, constantSql),
   testFiles: { indexedInRun: true, read: (file) => extractFunctionIndex(file) },
   modulePaths: (projectRoot, files) => readGoModules(projectRoot, files).map((m) => m.path),
   bindingScope: (file) => path.dirname(file),
@@ -219,4 +240,36 @@ export function perLanguage<T>(build: (support: LanguageSupport) => T): (file: s
     }
     return value;
   };
+}
+
+/** The two receiver models, by the resolution a language's policy names. */
+const RECEIVER_MODELS: Readonly<Record<LanguagePolicy['receiverModel'], ReceiverModel>> = {
+  'package-scoped': PACKAGE_SCOPED_MODEL,
+  'file-scoped': FILE_SCOPED_MODEL,
+};
+
+/**
+ * A format's receiver model, as its language policy names it (a format with no
+ * policy of its own resolves the file-scoped way).
+ *
+ * @param format - The format of the file holding the query site.
+ * @returns The model that resolves its receivers.
+ */
+export function receiverModelFor(format: string): ReceiverModel {
+  return RECEIVER_MODELS[policyForLanguage(format).receiverModel];
+}
+
+/**
+ * The run's imported-validator surface: each file's SQL tokens are settled by
+ * its own language's surface, built once on first use; a language with none
+ * settles nothing.
+ *
+ * @param exportFacts - The run's export-symbols facts.
+ * @param projectRoot - The audited root.
+ * @param scoped - True for a scoped run (files outside it still resolve).
+ * @returns The surface.
+ */
+export function importedGuardSurface(exportFacts: readonly ExportSymbolFact[], projectRoot: string, scoped: boolean): GuardSurface {
+  const surfaceFor = perLanguage((support) => support.guardSurface?.(exportFacts, projectRoot, scoped) ?? null);
+  return { settles: (file, names) => surfaceFor(file)?.settles(file, names) ?? false };
 }

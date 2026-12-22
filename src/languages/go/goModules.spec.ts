@@ -89,7 +89,7 @@ describe('reachability over a Go module', () => {
       corpusFiles: new Set([main.file, a.file, b.file]),
       virtualModules: [],
       projectRoot: '/r',
-      goModules: [{ dir: '/r', path: 'example.com/app' }],
+      moduleRoots: [{ dir: '/r', path: 'example.com/app' }],
     });
     expect(reach.importersOf[STORE_A]).toEqual([MAIN]);
     expect(reach.importersOf[STORE_B]).toEqual([MAIN]);

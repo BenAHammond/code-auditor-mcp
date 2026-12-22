@@ -36,3 +36,14 @@ export interface DependencyJudgement {
    */
   undeclared(file: string, imp: PackageImport, projectRoot: string): { name: string; manifest: string | null } | null;
 }
+
+/** What a language proves about a SQL site's unproven values from validators
+ *  imported from other modules. */
+export interface GuardSurface {
+  /**
+   * @param file - The file of the SQL site.
+   * @param names - The site's unproven-value tokens.
+   * @returns True when every token names an imported validator.
+   */
+  settles(file: string, names: readonly string[]): boolean;
+}

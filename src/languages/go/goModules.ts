@@ -12,14 +12,10 @@
 import { isGoSourceFile } from './goFiles.js';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
+import type { ModuleRoot } from '../../facts/graph.js';
 
-/** One Go module: the directory holding its `go.mod` and its declared path. */
-export interface GoModule {
-  /** Absolute directory containing `go.mod`. */
-  dir: string;
-  /** The `module` directive's path, e.g. `github.com/owncast/owncast`. */
-  path: string;
-}
+/** A Go module: the directory containing `go.mod` and its `module` directive's path. */
+export type GoModule = ModuleRoot;
 
 /**
  * Read the `module` path from `go.mod` text. Handles the quoted form and

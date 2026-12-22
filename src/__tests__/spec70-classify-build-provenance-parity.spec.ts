@@ -29,7 +29,7 @@ import {
   extractTsWithinFileProvenance,
 } from '../languages/provenance/provenance.js';
 import { buildBindingEnv } from '../languages/provenance/receiverRoot.js';
-import { classifyBuildProvenance } from '../phase/receiverProvenance.js';
+import { classifyBuildProvenance } from '../languages/provenance/receiverModel.js';
 import { DEFAULT_SCHEMA_CONFIG } from '../analyzers/universal/schema/config.js';
 import type { Dialect } from '../facts/sql.js';
 

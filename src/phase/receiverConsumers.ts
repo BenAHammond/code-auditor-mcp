@@ -15,12 +15,11 @@
  * `classifyBuildProvenance` folds R3 over.
  */
 
-import { supportForFile } from './languageSupport.js';
-import { policyForLanguage, type LanguagePolicy } from '../languages/policies.js';
+import { DEFAULT_SCHEMA_CONFIG } from '../analyzers/universal/schema/config.js';
+import { supportForFile, receiverModelFor, importedGuardSurface } from './languageSupport.js';
 import { judgeQuerySecurity } from '../core/querySecurity.js';
 import { repeatsPerItem, statementIsABatch } from '../languages/dataAccess/loopRepetition.js';
-import { fillGoPackageNames } from '../languages/go/goSqlSafety.js';
-import { tsGuardSurface, type TsGuardSurface } from '../languages/typescript/importedGuards.js';
+import type { GuardSurface } from '../languages/languageSupportTypes.js';
 import type { LoopQueryFact, ReceiverProvenanceFact, ResolvedQuery, UnresolvedQuerySite } from './types.js';
 import type { DataAccessCallCandidate, LoopQueryRawCandidate, GoCallOnResult } from '../facts/dataAccess.js';
 import type { DbCallCandidate, FunctionSpanFact, SchemaUsageCandidatesFact, SchemaUsageFact, StringFragmentFact, TableReference } from '../facts/schema.js';
@@ -29,39 +28,24 @@ import type { GoPackageBindingFact } from '../facts/packageBindings.js';
 import type { QuerySiteCandidatesFact, QuerySiteFact, Dialect } from '../facts/sql.js';
 import type { ReceiverActivityFact, WithinFileProvenanceFact } from '../facts/provenance.js';
 import type { ProvenanceEvidence, R3Site } from '../languages/provenance/provenance.js';
-import { barePackageName, classifyRootIdentifier, type Binding, type RootResolutionEnv, type SpecifierResolution, type HeritageFieldResolver } from '../languages/provenance/receiverRoot.js';
+import { barePackageName, type Binding, type RootResolutionEnv, type SpecifierResolution, type HeritageFieldResolver } from '../languages/provenance/receiverRoot.js';
 import type { FileScopedProvenanceExtract } from '../languages/provenance/tsExpressionDescriptor.js';
-import { classifyBuildProvenance, evidenceFromFact, fileScopedProjection, fileScopedExtract, packageScopedExtract, bindingFromFact, goPackageBindingsByDir } from './receiverProvenance.js';
+import { evidenceFromFact, fileScopedProjection, fileScopedExtract, packageScopedExtract, goPackageBindingsByDir } from './receiverProvenance.js';
 import { scopeSurfaceByFile, settledBySiblingConstants, type ScopeSurface } from '../core/scopeSurface.js';
-import { DEFAULT_SCHEMA_CONFIG } from '../analyzers/universal/schema/config.js';
 import { identifyHandle, admitsDbCallSite, type HandleVerdict, type PackageScopedProvenanceExtract } from '../languages/provenance/handleIdentification.js';
 import { handleTypesForPackage } from '../languages/provenance/tsEcosystem.js';
 import { parseSqlTables, sqlAtPositions, querySqlTexts, isLearnedSqlParameter, mergeTextReadings, type UnparseableSql } from '../analyzers/universal/schema/codeAnalysis.js';
 import type { UnresolvedQuery } from '../languages/readers/tableReferences.js';
-import { dialectForPackage } from '../languages/sql/dialectDetection.js';
-import {
-  parseSql,
-  isSqlEvidence,
-  DEFAULT_SQL_DIALECT,
-  extractTableNames,
-  whereFacts,
-  isWriteStatement,
-  isMassWriteStatement,
-  isUpsertStatement,
-  whereColumnRefs,
-  insertTargetTable,
-  isDdlStatementKind,
-} from '../languages/sql/sqlAst.js';
+import { parseSql, isSqlEvidence, DEFAULT_SQL_DIALECT, extractTableNames, whereFacts, isWriteStatement, isMassWriteStatement, isUpsertStatement, whereColumnRefs, insertTargetTable, isDdlStatementKind } from '../languages/sql/sqlAst.js';
 import { rawInsertColumnsFromAst } from '../analyzers/universal/UniversalDataAccessAnalyzer.js';
-import type { GoResolutionEnv, GoBinding } from '../languages/go/goResolution.js';
-import { goCallValue } from '../languages/go/goResolution.js';
 import { describeUnprovenReceiver, resolveSpecifier, inRepoFileSet, makeHeritageResolver, type TsconfigPathMap, type UnprovenQueryReceiver } from '../languages/receiverResolution.js';
-import { matchesAnyGlob } from '../utils/globMatch.js';
+import { SpecifierResolver, FileReceiverEnv, rehydrateReceiverActivity, NonDbProof, HandleIdentity, dialectForEvidence, resolveSiteDialectFromReceiver, classifyCallType, nextSymbol, ReceiverModel, classifyBuildProvenance, FoldResult } from '../languages/provenance/receiverModel.js';
+
+/** Paths always in database context, whatever their content. */
+const FILE_GATE_GLOBS: readonly string[] = DEFAULT_SCHEMA_CONFIG.fileGateGlobs ?? ['**/*.sql', '**/migrations/**'];
 
 // ── Specifier resolution (Spec 70 B1) ────────────────────────────────────────
 
-/** A resolver bound to one importing file, threaded into the TS resolution env. */
-type SpecifierResolver = (source: string) => SpecifierResolution | null;
 
 /**
  * The per-corpus resolution inputs the five receiver consumers share: the raw
@@ -108,35 +92,11 @@ export interface ReceiverResolution {
   verdictCache?: Map<string, HandleVerdict | null>;
 }
 
-/**
- * The per-file receiver environment the fold helpers thread: the receiver model's `fold`'s
- * provenance output plus the resolution tail `identifyHandle` needs to build its
- * `RootResolutionEnv` (`sqlDialect`, `declaredTypePackages`, `resolveImport`,
- * `resolveHeritageField`). One object instead of the nine positional parameters the
- * helpers used to thread.
- */
-interface FileReceiverEnv {
-  dbProvenanced: ReadonlyMap<string, ProvenanceEvidence>;
-  bindings: ReadonlyMap<string, Binding>;
-  bindingsByScope: ReadonlyMap<string, ReadonlyMap<number, Binding>>;
-  goEnv: GoResolutionEnv | undefined;
-  interfaceFields: ReadonlyMap<string, ReadonlyMap<string, string>> | undefined;
-  sqlDialect: Dialect | null;
-  declaredTypePackages: ReadonlySet<string> | undefined;
-  resolveImport: SpecifierResolver | undefined;
-  resolveHeritageField: HeritageFieldResolver | undefined;
-}
 
 /** The provenance half of a per-file receiver environment — what
  *  the receiver model's `fold` returns and the three TS-only consumers re-derive
  *  inline from `classifyBuildProvenance` + `rehydrateReceiverActivity`. */
-interface FileReceiverFold {
-  dbProvenanced: ReadonlyMap<string, ProvenanceEvidence>;
-  bindings: ReadonlyMap<string, Binding>;
-  bindingsByScope: ReadonlyMap<string, ReadonlyMap<number, Binding>>;
-  goEnv: GoResolutionEnv | undefined;
-  interfaceFields: ReadonlyMap<string, ReadonlyMap<string, string>> | undefined;
-}
+type FileReceiverFold = FoldResult;
 
 /** The resolution tail every consumer threads into `FileReceiverEnv` — the
  *  corpus-wide dialect/project inputs shared across all files. */
@@ -214,48 +174,6 @@ function makeSpecifierResolver(
 
 // ── Rehydrators — fact → the corpus-side classify input, no translation ──────
 
-/** Rehydrate one file's `receiver-activity` fact back to the three provenance
- *  inputs `classifyBuildProvenance` reads: the `Binding` map (`identifyHandle`'s
- *  declaration resolution), the `R3Site[]` (`applyR3FromSites`), and the DB-shaped
- *  activity set (`passesFileGate`'s `dbActivity` signal).
- * @param fact - The serialized `receiver-activity` fact (may be absent).
- * @returns The rehydrated bindings, R3 sites, and DB-activity set. */
-export function rehydrateReceiverActivity(fact: ReceiverActivityFact | undefined): {
-  bindings: Map<string, Binding>;
-  bindingsByScope: Map<string, Map<number, Binding>>;
-  r3Sites: R3Site[];
-  dbActivity: Set<string>;
-} {
-  if (!fact) return { bindings: new Map(), bindingsByScope: new Map(), r3Sites: [], dbActivity: new Set() };
-  const bindings = new Map<string, Binding>();
-  const bindingsByScope = new Map<string, Map<number, Binding>>();
-  for (const b of fact.bindings) {
-    const binding = bindingFromFact(b);
-    // First wins (fact order == declaration order) — the flat map matches the
-    // legacy `buildBindingEnv` collapse for scope-agnostic consumers.
-    if (!bindings.has(b.name)) bindings.set(b.name, binding);
-    const scope = binding.scope ?? 0;
-    let byScope = bindingsByScope.get(b.name);
-    if (!byScope) {
-      byScope = new Map();
-      bindingsByScope.set(b.name, byScope);
-    }
-    if (!byScope.has(scope)) byScope.set(scope, binding);
-  }
-  return {
-    bindings,
-    bindingsByScope,
-    r3Sites: fact.r3Sites.map((s) => ({
-      root: s.root,
-      receiver: s.receiver,
-      method: s.method,
-      sqlArgument: s.sqlArgument,
-      thisField: s.thisField,
-      thisHeritage: s.thisHeritage,
-    })),
-    dbActivity: new Set(fact.dbActivity),
-  };
-}
 
 /** Rehydrate the `receiver-provenance` fact's `files` back to a per-file seed
  *  map — the exact `FileProvenance[file]` the legacy `file.receiverProvenance`
@@ -307,72 +225,9 @@ export function rehydrateWithinGoExtracts(
   return byFile;
 }
 
-/** Re-fold one file's DB-receiver environment from the rehydrated within-file
- *  extracts + the cross-file seed — the shared setup for the `data-access-calls`
- *  and `unproven-query-receivers` consumers. Go: the seed is the provenanced set
- *  and the extract supplies the binding/import env. TS: `classifyBuildProvenance`
- *  folds the seed + activity R3 sites + function wrappers into `dbProvenanced`,
- *  and the activity supplies the bindings. */
-type FoldOptions = {
-  file: string;
-  tsExtracts: ReadonlyMap<string, FileScopedProvenanceExtract>;
-  goExtracts: ReadonlyMap<string, PackageScopedProvenanceExtract>;
-  /** Package-scope bindings by package directory (sibling-file declarations). */
-  goPackages: ReadonlyMap<string, ReadonlyMap<string, GoBinding>>;
-  seeds: ReadonlyMap<string, Map<string, ProvenanceEvidence>>;
-  activityByFile: ReadonlyMap<string, ReceiverActivityFact>;
-  sqlDialect: Dialect | null;
-  /** The project's declared dependency packages. Required (not optional) so no
-   *  caller can forget it: without it, the SQL-argument pass cannot see that an
-   *  import from a declared non-DB package (`vitest`'s `expect`) is not a handle,
-   *  and would seed it as one. */
-  declaredTypePackages: ReadonlySet<string> | undefined;
-};
 
-type FoldResult = {
-  dbProvenanced: ReadonlyMap<string, ProvenanceEvidence>;
-  bindings: ReadonlyMap<string, Binding>;
-  bindingsByScope: ReadonlyMap<string, ReadonlyMap<number, Binding>>;
-  goEnv: GoResolutionEnv | undefined;
-  interfaceFields: ReadonlyMap<string, ReadonlyMap<string, string>> | undefined;
-};
 
-/** Go's model: bindings are shared across a package, so the cross-file seed is
- *  the provenanced set and the extract supplies the binding/import env. */
-function foldGoReceiverEnvironment(opts: FoldOptions): FoldResult {
-  const { file, goExtracts, goPackages, seeds } = opts;
-  const seed = seeds.get(file) ?? new Map<string, ProvenanceEvidence>();
-  const goExtract = goExtracts.get(file);
-  return {
-    dbProvenanced: seed,
-    bindings: new Map(),
-    bindingsByScope: new Map(),
-    goEnv: {
-      provenance: seed,
-      bindings: goExtract?.bindings ?? new Map<string, GoBinding>(),
-      imports: goExtract?.imports ?? new Map<string, string>(),
-      packageBindings: goPackages.get(bindingScopeOf(file) ?? file),
-    },
-    interfaceFields: undefined,
-  };
-}
 
-/** TypeScript's model: bindings are per file, so the seed, the activity's R3
- *  sites and its function wrappers fold into the provenanced set. */
-function foldTsReceiverEnvironment(opts: FoldOptions): FoldResult {
-  const { file, tsExtracts, seeds, activityByFile, sqlDialect, declaredTypePackages } = opts;
-  const extract = tsExtracts.get(file);
-  const activity = rehydrateReceiverActivity(activityByFile.get(file));
-  return {
-    dbProvenanced: extract
-      ? classifyBuildProvenance(extract, seeds.get(file) ?? new Map(), activity.bindings, activity.r3Sites, sqlDialect, declaredTypePackages)
-      : new Map<string, ProvenanceEvidence>(),
-    bindings: activity.bindings,
-    bindingsByScope: activity.bindingsByScope,
-    goEnv: undefined,
-    interfaceFields: extract?.interfaceFields,
-  };
-}
 
 /** The binding scope a file belongs to (its language's `bindingScope`), or
  *  null when its bindings are its own. */
@@ -390,36 +245,8 @@ function dbBindingScopes(seeds: ReadonlyMap<string, ReadonlyMap<string, Provenan
   return scopes;
 }
 
-/**
- * Does this file show database context — the one gate every receiver consumer
- * applies before reading a file's query candidates?
- *
- * TypeScript: the per-file provenance/activity mirror of `passesFileGate`.
- * Go: its package holds a DB-provenanced name (see `goDbPackages`), or an SQL tag.
- */
-/** Resolve an import specifier from an importing file, or null when unresolvable. */
-type RunSpecifierResolver = (source: string, importerPath: string) => SpecifierResolution | null;
 
-/** One file's inputs to root classification at the gate. */
-export interface FileRootEnv {
-  /** The file's receiver bindings. */
-  readonly bindings: RootResolutionEnv['bindings'];
-  /** The file's DB-provenanced names, cross-file seeds included. */
-  readonly dbProvenanced: ReadonlyMap<string, ProvenanceEvidence>;
-  /** The file's local interface / type-alias field types (`Props.form`). */
-  readonly interfaceFields?: ReadonlyMap<string, ReadonlyMap<string, string>>;
-}
 
-/** What proves a root is not a database receiver, beyond its own binding. */
-interface NonDbProof {
-  /** The run's specifier resolver, or null when there is no project root. */
-  readonly resolve: RunSpecifierResolver | null;
-  /** Each TS-family file this run analyzed, with the functions it declares.
-   *  Only a declared function can be judged by the wrapper provenance: an
-   *  exported value (`export const db = getDB()`) may be a handle the
-   *  provenance could not establish, so its absence there proves nothing. */
-  readonly analyzedFunctions: ReadonlyMap<string, ReadonlySet<string>>;
-}
 
 /** The analyzed TS-family files and the functions each declares. */
 function analyzedFunctionsOf(withinFacts: readonly WithinFileProvenanceFact[]): Map<string, ReadonlySet<string>> {
@@ -431,140 +258,14 @@ function analyzedFunctionsOf(withinFacts: readonly WithinFileProvenanceFact[]): 
   return out;
 }
 
-/**
- * A file's DB-activity roots, less those proven not to be database receivers.
- * The per-file activity set counts any receiver handed a SQL literal, because
- * the per-file producer cannot see the project's packages or the cross-file
- * provenance; here both are known. A root is removed only on proof:
- *   - it is imported from a declared package that is not a database client
- *     (`expect` from `vitest`), or
- *   - it is imported from an in-repo module this run analyzed and the
- *     cross-file provenance did not credit it (a parser such as
- *     `extractTableNames` from `./sqlAst.js` runs no statement), or
- *   - it is a local assigned from a call to such a function.
- * A root the environment merely cannot bind (`trxClient` reached through
- * `this`, an ambient name), or an import that does not resolve to an analyzed
- * file, keeps its activity.
- *
- * @param file - The file whose roots these are.
- * @param roots - The file's DB-activity roots.
- * @param fileEnv - The file's bindings, DB-provenanced names (cross-file seeds
- *   included) and local interface fields.
- * @param declaredTypePackages - The project's declared packages.
- * @param proof - The run's import resolver and analyzed files.
- * @returns The roots that remain evidence of DB activity.
- */
-export function provenDbActivity(
-  file: string,
-  roots: ReadonlySet<string>,
-  fileEnv: FileRootEnv,
-  declaredTypePackages: ReadonlySet<string> | undefined,
-  proof: NonDbProof,
-): Set<string> {
-  const { bindings, dbProvenanced, interfaceFields } = fileEnv;
-  const env = { provenance: dbProvenanced, bindings, interfaceFields, declaredTypePackages, adapter: undefined, sourceCode: '' } as unknown as RootResolutionEnv;
-  const fromNonDbPackage = (root: string): boolean => {
-    env.importNotHandleReason = undefined;
-    return classifyRootIdentifier(root, env) === 'not-handle' && env.importNotHandleReason !== undefined;
-  };
-  const uncreditedInRepoImport = (name: string): boolean => {
-    if (dbProvenanced.has(name) || proof.resolve === null) return false;
-    const binding = bindings.get(name) as { kind?: string; source?: string; importKind?: string; importedName?: string } | undefined;
-    if (binding?.kind !== 'import' || !binding.source || (binding.importKind ?? 'named') !== 'named') return false;
-    const target = proof.resolve(binding.source, file);
-    if (target?.kind !== 'in-repo') return false;
-    return proof.analyzedFunctions.get(target.path)?.has(binding.importedName ?? name) === true;
-  };
-  const assignedFromUncredited = (name: string): boolean => {
-    if (dbProvenanced.has(name)) return false;
-    const binding = bindings.get(name) as { kind?: string; value?: { kind?: string; calleeKind?: string; calleeName?: string } } | undefined;
-    const value = binding?.kind === 'variable' ? binding.value : undefined;
-    return value?.kind === 'call' && value.calleeKind === 'identifier' && !!value.calleeName && uncreditedInRepoImport(value.calleeName);
-  };
-  return new Set([...roots].filter((root) => !fromNonDbPackage(root) && !uncreditedInRepoImport(root) && !assignedFromUncredited(root)));
-}
 
-interface DbContextEvidence {
-  /** The corpus's DB-provenanced names. */
-  readonly dbProvenanced: ReadonlyMap<string, ProvenanceEvidence>;
-  /** Each TypeScript file's receiver-activity fact. */
-  readonly activityByFile: ReadonlyMap<string, ReceiverActivityFact>;
-  /** The binding scopes (Go: package directories) holding a DB-provenanced name. */
-  readonly dbPackages: ReadonlySet<string>;
-  /** The project's declared packages (dependencies and tsconfig types). */
-  readonly declaredTypePackages: ReadonlySet<string> | undefined;
-  /** What proves an in-repo import runs no statement. */
-  readonly proof: NonDbProof;
-  /** The file's local interface / type-alias field types. */
-  readonly interfaceFields?: ReadonlyMap<string, ReadonlyMap<string, string>>;
-}
 
-function goPassesDbContext(file: string, hasSqlTag: boolean, evidence: DbContextEvidence): boolean {
-  return hasSqlTag || evidence.dbPackages.has(bindingScopeOf(file) ?? file);
-}
 
-function tsPassesDbContext(file: string, hasSqlTag: boolean, evidence: DbContextEvidence): boolean {
-  const { dbProvenanced, interfaceFields, activityByFile, declaredTypePackages, proof } = evidence;
-  const activity = rehydrateReceiverActivity(activityByFile.get(file));
-  const dbActivity = provenDbActivity(file, activity.dbActivity, { bindings: activity.bindings, dbProvenanced, interfaceFields }, declaredTypePackages, proof);
-  return passesFileGateRehydrated(file, hasSqlTag, dbProvenanced as Map<string, ProvenanceEvidence>, dbActivity);
-}
 
-/**
- * How one language resolves a query site's receiver to a database handle:
- * how it folds a file's binding environment, and when a file is in database
- * context at all. Each language whose query sites reach the receiver
- * consumers has one model; the consumers call the model and name no language.
- */
-interface ReceiverModel {
-  /** The language the unproven-receiver wording names. */
-  readonly language: 'go' | 'typescript';
-  fold(opts: FoldOptions): FoldResult;
-  passesDbContext(file: string, hasSqlTag: boolean, evidence: DbContextEvidence): boolean;
-  /** Whether an identified call site's receiver is a database handle. */
-  verdict(id: HandleIdentity, env: FileReceiverEnv): HandleVerdict | null;
-}
 
-const PACKAGE_SCOPED_MODEL: ReceiverModel = {
-  language: 'go', fold: foldGoReceiverEnvironment, passesDbContext: goPassesDbContext, verdict: packageScopedHandleVerdict,
-};
-const FILE_SCOPED_MODEL: ReceiverModel = {
-  language: 'typescript', fold: foldTsReceiverEnvironment, passesDbContext: tsPassesDbContext, verdict: fileScopedHandleVerdict,
-};
-
-/** The two receiver models, by the resolution a language's policy names. */
-const RECEIVER_MODELS: Readonly<Record<LanguagePolicy['receiverModel'], ReceiverModel>> = {
-  'package-scoped': PACKAGE_SCOPED_MODEL,
-  'file-scoped': FILE_SCOPED_MODEL,
-};
-
-/** A format's receiver model, as its language policy names it (a format
- *  with no policy of its own resolves the file-scoped way). */
-function receiverModelFor(format: string): ReceiverModel {
-  return RECEIVER_MODELS[policyForLanguage(format).receiverModel];
-}
 
 // ── The gate mirror ──────────────────────────────────────────────────────────
 
-/**
- * The corpus-side mirror of `passesFileGate` for `mode !== 'names'` (the
- * producers always build `mode: 'hybrid'`). The `names` arm never runs, and
- * `hasSqlTag` — the one input the corpus producer cannot re-derive (it scans
- * source text) — arrives pre-extracted in the raw fact. The glob + provenance +
- * activity arms are byte-identical to the legacy gate.
- */
-function passesFileGateRehydrated(
-  filePath: string,
-  hasSqlTag: boolean,
-  dbProvenanced: ReadonlyMap<string, ProvenanceEvidence>,
-  dbActivity: ReadonlySet<string>,
-): boolean {
-  const gateGlobs = DEFAULT_SCHEMA_CONFIG.fileGateGlobs ?? ['**/*.sql', '**/migrations/**'];
-  if (matchesAnyGlob(filePath, gateGlobs)) return true;
-  if (dbProvenanced.size > 0) return true;
-  if (dbActivity.size > 0) return true;
-  return hasSqlTag;
-}
 
 // ── `query-sites` reduction ──────────────────────────────────────────────────
 
@@ -604,7 +305,7 @@ export function classifyQuerySites(
     const { dbProvenanced, interfaceFields } = model.fold({
       file: cand.file, tsExtracts, goExtracts, goPackages, seeds, activityByFile, sqlDialect, declaredTypePackages,
     });
-    if (model.passesDbContext(cand.file, cand.hasSqlTag, { dbProvenanced, interfaceFields, activityByFile, dbPackages, declaredTypePackages, proof })) {
+    if (model.passesDbContext(cand.file, cand.hasSqlTag, { dbProvenanced, interfaceFields, activityByFile, dbPackages, declaredTypePackages, proof, fileGateGlobs: FILE_GATE_GLOBS })) {
       out.push(...cand.sites);
     }
   }
@@ -633,26 +334,7 @@ function startsAtOrAfter(
   return a.line > b.line || (a.line === b.line && a.column >= b.column);
 }
 
-/** The corpus-side mirror of `dialectForEvidence` (private in provenance.ts):
- *  the SQL dialect a DB-driver package's evidence names, or null. */
-function dialectForEvidence(evidence: ProvenanceEvidence | undefined): Dialect | null {
-  if (!evidence?.packageName) return null;
-  return dialectForPackage(evidence.packageName);
-}
 
-/** The corpus-side mirror of `resolveSiteDialect`'s member arm (provenance.ts):
- *  the receiver text's package, then each dotted segment, first non-null wins. */
-function resolveSiteDialectFromReceiver(
-  receiver: string | null,
-  dbProvenanced: ReadonlyMap<string, ProvenanceEvidence>,
-): Dialect | null {
-  if (!receiver) return null;
-  for (const candidate of [receiver, ...receiver.split('.')]) {
-    const dialect = dialectForEvidence(dbProvenanced.get(candidate));
-    if (dialect) return dialect;
-  }
-  return null;
-}
 
 /**
  * The corpus-side mirror of `findClosestNodeAt` + `findEnclosingFunctionIdentity`
@@ -898,7 +580,7 @@ export function classifySchemaUsage(
     // A builder call on a table object the run's ORM schema declares proves its
     // own access (`db.insert(monitorTable)`), whatever the file's receivers show.
     const declared = [...cand.ormRefs, ...cand.ormObjectRefs].filter((u) => u.tableName in tableOf).map(named);
-    if (!model.passesDbContext(cand.file, cand.hasSqlTag, { dbProvenanced, interfaceFields, activityByFile, dbPackages, declaredTypePackages, proof })) {
+    if (!model.passesDbContext(cand.file, cand.hasSqlTag, { dbProvenanced, interfaceFields, activityByFile, dbPackages, declaredTypePackages, proof, fileGateGlobs: FILE_GATE_GLOBS })) {
       out.push(...declared);
       continue;
     }
@@ -975,7 +657,7 @@ export function classifyUnresolvedQuerySites(
     const { dbProvenanced, bindings, bindingsByScope, goEnv, interfaceFields } = model.fold({
       file: cand.file, tsExtracts: extracts, goExtracts, goPackages, seeds, activityByFile, sqlDialect, declaredTypePackages,
     });
-    if (!model.passesDbContext(cand.file, cand.hasSqlTag, { dbProvenanced, interfaceFields, activityByFile, dbPackages, declaredTypePackages, proof })) {
+    if (!model.passesDbContext(cand.file, cand.hasSqlTag, { dbProvenanced, interfaceFields, activityByFile, dbPackages, declaredTypePackages, proof, fileGateGlobs: FILE_GATE_GLOBS })) {
       continue;
     }
 
@@ -1051,7 +733,7 @@ export function classifyUnparseableSql(
     const { dbProvenanced, bindings, bindingsByScope, goEnv, interfaceFields } = model.fold({
       file: cand.file, tsExtracts: extracts, goExtracts, goPackages, seeds, activityByFile, sqlDialect, declaredTypePackages,
     });
-    if (!model.passesDbContext(cand.file, cand.hasSqlTag, { dbProvenanced, interfaceFields, activityByFile, dbPackages, declaredTypePackages, proof })) {
+    if (!model.passesDbContext(cand.file, cand.hasSqlTag, { dbProvenanced, interfaceFields, activityByFile, dbPackages, declaredTypePackages, proof, fileGateGlobs: FILE_GATE_GLOBS })) {
       continue;
     }
 
@@ -1085,24 +767,6 @@ export function classifyUnparseableSql(
 
 // ── `data-access-calls` + `loop-queries` reductions ──────────────────────────
 
-/** The handle-verdict identity shared by both remaining receiver consumers —
- *  the corpus-side mirror of `handleVerdictForCall`'s `CallSite`, folded from the
- *  raw candidate's `handle*` fields. `format` is carried (loop candidates are
- *  TS-only; data-access candidates carry the raw producer's `format`). */
-interface HandleIdentity {
-  readonly format: 'typescript' | 'go';
-  readonly calleeType: 'identifier' | 'member' | null;
-  readonly name: string | null;
-  readonly root: string | null;
-  readonly receiver: string | null;
-  readonly method: string | null;
-  readonly thisField: boolean;
-  readonly thisHeritage: string | null;
-  readonly sqlArg: string | null;
-  readonly siteReceiver: string | null;
-  readonly scope: number;
-  readonly resultOf: GoCallOnResult | null;
-}
 
 /** The `handle*` identity fields shared by both receiver-consumer candidates.
  *  `dataAccessCallCandidate` and `LoopQueryRawCandidate` carry the same
@@ -1205,124 +869,16 @@ function foldHandleVerdict(id: HandleIdentity, env: FileReceiverEnv): HandleVerd
   return receiverModelFor(id.format).verdict(id, env);
 }
 
-/** The package-scoped model's verdict: a member call on a root bound anywhere in
- *  the package, at the call's function scope. */
-function packageScopedHandleVerdict(id: HandleIdentity, env: FileReceiverEnv): HandleVerdict | null {
-  const { goEnv, sqlDialect } = env;
-  if (!goEnv || id.calleeType !== 'member' || !id.root || !id.method) return null;
-  // Scope 0 is package level: no function's locals apply.
-  const scoped = id.scope > 0 ? { ...goEnv, scope: id.scope } : goEnv;
-  if (id.resultOf && goCallValue(id.resultOf.receiver, id.resultOf.method, scoped) === 'not-handle') return null;
-  return identifyHandle(
-    {
-      format: 'go',
-      root: id.root,
-      receiver: id.receiver ?? id.root,
-      method: id.method,
-      sqlArgument: id.sqlArg,
-      thisField: false,
-    },
-    {
-      imports: new Map(),
-      typeAnnotations: new Map(),
-      bindings: new Map(),
-      withinFileProvenance: new Map(),
-      sqlDialect: sqlDialect ?? null,
-      resolution: { dialect: 'go', env: scoped },
-    },
-  );
-}
 
-/** The file-scoped model's verdict: an identifier or member call whose root is
- *  provenanced or type-annotated in the file's own bindings. */
-function fileScopedHandleVerdict(id: HandleIdentity, env: FileReceiverEnv): HandleVerdict | null {
-  const { dbProvenanced, bindings, bindingsByScope, sqlDialect, interfaceFields, declaredTypePackages, resolveImport, resolveHeritageField } = env;
-  if (id.calleeType === 'identifier') {
-    const name = id.name;
-    if (!name) return null;
-    const binding = bindings.get(name);
-    const isProvenanced = dbProvenanced.has(name);
-    const isTypeAnnotated =
-      !!binding &&
-      (binding.kind === 'variable' || binding.kind === 'field' || binding.kind === 'parameter') &&
-      !!binding.typeText;
-    if (!isProvenanced && !isTypeAnnotated) return null;
-    const dialect = dialectForEvidence(dbProvenanced.get(name)) ?? sqlDialect ?? null;
-    const resolutionEnv = { provenance: dbProvenanced, bindings, bindingsByScope, interfaceFields, declaredTypePackages, resolveImport, resolveHeritageField, adapter: undefined, sourceCode: '' } as unknown as RootResolutionEnv;
-    return identifyHandle(
-      {
-        format: 'typescript',
-        root: name,
-        receiver: name,
-        method: name,
-        sqlArgument: id.sqlArg,
-        thisField: false,
-        scope: id.scope,
-      },
-      {
-        imports: new Map(),
-        typeAnnotations: new Map(),
-        bindings: new Map(),
-        withinFileProvenance: new Map(),
-        sqlDialect: dialect,
-        resolution: { dialect: 'ts', env: resolutionEnv },
-      },
-    );
-  }
 
-  if (id.calleeType === 'member') {
-    if (!id.root || !id.method) return null;
-    const dialect = resolveSiteDialectFromReceiver(id.siteReceiver, dbProvenanced) ?? sqlDialect ?? null;
-    const resolutionEnv = { provenance: dbProvenanced, bindings, bindingsByScope, interfaceFields, declaredTypePackages, resolveImport, resolveHeritageField, adapter: undefined, sourceCode: '' } as unknown as RootResolutionEnv;
-    return identifyHandle(
-      {
-        format: 'typescript',
-        root: id.root,
-        receiver: id.receiver ?? id.root,
-        method: id.method,
-        sqlArgument: id.sqlArg,
-        thisField: id.thisField,
-        thisHeritage: id.thisHeritage,
-        scope: id.scope,
-      },
-      {
-        imports: new Map(),
-        typeAnnotations: new Map(),
-        bindings: new Map(),
-        withinFileProvenance: new Map(),
-        sqlDialect: dialect,
-        resolution: { dialect: 'ts', env: resolutionEnv },
-      },
-    );
-  }
 
-  return null;
-}
 
-/** The corpus-side mirror of `classifyCallType` (private in the analyzer): a
- *  non-decision label — `sql` for a raw SQL query, `orm` for a query-builder
- *  shape, `unknown` otherwise. No rule reads it. */
-function classifyCallType(isSqlQuery: boolean, isOrmCall: boolean): string {
-  if (isSqlQuery) return 'sql';
-  if (isOrmCall) return 'orm';
-  return 'unknown';
-}
-
-/** The corpus-side mirror of `nextSymbol` (private in the analyzer): the next
- *  stable per-file symbol key for a (function, method) pair. */
-function nextSymbol(fnName: string, method: string, ordinals: Map<string, number>): string {
-  const base = `${fnName}:${method}`;
-  const ordinal = (ordinals.get(base) ?? 0) + 1;
-  ordinals.set(base, ordinal);
-  return ordinal > 1 ? `${base}:${ordinal}` : base;
-}
-
-/** What other files prove about a SQL site's unproven values: the Go
- *  package surfaces, and TypeScript's imported validators (null without a
- *  project root to resolve imports from). */
+/** What other files prove about a SQL site's unproven values: each package's
+ *  sibling-file surface, and the validators imported from other modules (null
+ *  without a project root to resolve imports from). */
 interface SiblingSurfaces {
   readonly go: ReadonlyMap<string, ScopeSurface>;
-  readonly ts: TsGuardSurface | null;
+  readonly imported: GuardSurface | null;
 }
 
 /** Re-fold one candidate into a resolved query, mirroring `buildDatabaseCall`
@@ -1341,9 +897,9 @@ function buildDataAccessCall(
   // of the template (path 2).
   if (cand.skipCallForTemplateArg) return null;
 
-  // Go: a name a sibling file declares reads as that package constant's text.
+  // A name a sibling file declares reads as that package constant's text.
   const sqlArg = cand.sqlTemplate
-    ? fillGoPackageNames(cand.sqlTemplate, surfaceByFile.get(cand.file)?.constantSql ?? new Map())
+    ? supportForFile(cand.file).fillPackageConstants(cand.sqlTemplate, surfaceByFile.get(cand.file)?.constantSql ?? new Map())
     : cand.sqlArg;
   // `resolveSiteDialect` reads the node's *own* callee — the `site*` identity —
   // distinct from the handle verdict's enclosing-call identity.
@@ -1393,7 +949,7 @@ function buildDataAccessCall(
   const security = judgeQuerySecurity(cand.querySql, {
     boundByLearnedWrapper: !!cand.arm4CalleeName && learnedWrappers.has(cand.arm4CalleeName),
     settledElsewhere: (names) => settledBySiblingConstants(cand.file, names, surfaceByFile)
-      || siblings.ts?.settles(cand.file, names) === true,
+      || siblings.imported?.settles(cand.file, names) === true,
   });
   const injectionRisk = security.injectionRisk && verdict?.kind === 'handle';
 
@@ -1450,7 +1006,7 @@ export function classifyDataAccessCalls(
   const seeds = rehydrateReceiverProvenance(provenance);
   const activityByFile = new Map(activityFacts.map((f) => [f.file, f]));
   const surfaceByFile = scopeSurfaceByFile(resolution.goPackageFacts ?? []);
-  const tsGuards = projectRoot ? tsGuardSurface(resolution.exportFacts ?? [], projectRoot, resolution.scoped) : null;
+  const importedGuards = projectRoot ? importedGuardSurface(resolution.exportFacts ?? [], projectRoot, resolution.scoped ?? false) : null;
   const resolver = makeSpecifierResolver(withinFacts, projectRoot, tsconfig, resolution.scoped);
   const heritageResolver = makeHeritageResolver(projectRoot, declaredTypePackages) ?? undefined;
 
@@ -1510,7 +1066,7 @@ export function classifyDataAccessCalls(
 
     // 3. Build — `buildDatabaseCall` over the deduped set.
     for (const { cand, verdict } of unique) {
-      const built = buildDataAccessCall(cand, verdict, dbProvenanced, sqlDialect, learnedWrappers, { go: surfaceByFile, ts: tsGuards });
+      const built = buildDataAccessCall(cand, verdict, dbProvenanced, sqlDialect, learnedWrappers, { go: surfaceByFile, imported: importedGuards });
       if (built) out.push(built);
     }
   }

@@ -183,9 +183,10 @@ export interface RootResolutionEnv {
    * declared non-database package" instead of the bare disposition string.
    */
   importNotHandleReason?: string;
-  /** The adapter + source text for reading value/type node text. */
-  adapter: LanguageAdapter;
-  sourceCode: string;
+  /** The adapter + source text of the file the env was built from. Nothing in
+   *  root classification reads them; a corpus-side env built from facts has none. */
+  adapter?: LanguageAdapter;
+  sourceCode?: string;
 }
 
 // ── Binding extraction ───────────────────────────────────────────────────────

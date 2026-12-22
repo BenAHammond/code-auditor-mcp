@@ -24,34 +24,15 @@
 
 import { supportForFile } from './languageSupport.js';
 import path from 'node:path';
-import type { WithinFileProvenanceFact, FileScopedProvenanceProjection, PackageScopedProvenanceProjection, ProvenanceEvidenceFact, TsBindingFact } from '../facts/provenance.js';
+import type { WithinFileProvenanceFact, FileScopedProvenanceProjection, PackageScopedProvenanceProjection, ProvenanceEvidenceFact } from '../facts/provenance.js';
 import type { ImportSpecifiersFact, ExportSymbolFact } from '../facts/imports.js';
 import type { GoPackageBindingFact, GoPackageBinding } from '../facts/packageBindings.js';
-import { creditSqlArgumentRoot, type ProvenanceEvidence, type R3Site } from '../languages/provenance/provenance.js';
-import { isPackageSpecifier } from '../languages/typescript/moduleSpecifier.js';
-import {
-  RESOLUTION_IMPLEMENTATIONS,
-  identifyHandle,
-  type WithinFileProvenanceExtract,
-  type PackageScopedProvenanceExtract,
-} from '../languages/provenance/handleIdentification.js';
-import {
-  propagateProvenanceFromExtract,
-  detectDbWrapperFunctionsFromExtract,
-  type FileScopedProvenanceExtract,
-} from '../languages/provenance/tsExpressionDescriptor.js';
-import type { RootResolutionEnv, Binding } from '../languages/provenance/receiverRoot.js';
-import type { Dialect } from '../facts/sql.js';
-import {
-  resolveSpecifier,
-  inRepoFileSet,
-  type FileProvenance,
-  type FileExports,
-  type UnresolvedImport,
-  type TsconfigPathMap,
-} from '../languages/receiverResolution.js';
-import type { GoBinding } from '../languages/go/goResolution.js';
-import { evidenceToFact } from '../languages/provenance/withinFile.js';
+import { type ProvenanceEvidence } from '../languages/provenance/provenance.js';
+import { RESOLUTION_IMPLEMENTATIONS, type WithinFileProvenanceExtract, type PackageScopedProvenanceExtract } from '../languages/provenance/handleIdentification.js';
+import { type FileScopedProvenanceExtract } from '../languages/provenance/tsExpressionDescriptor.js';
+import { resolveSpecifier, inRepoFileSet, type FileProvenance, type FileExports, type UnresolvedImport, type TsconfigPathMap } from '../languages/receiverResolution.js';
+import type { PackageBinding } from '../languages/provenance/receiverModel.js';
+import { bindingFromFact } from '../languages/provenance/receiverModel.js';
 
 // ── Rehydrators — fact → the seam's classify input, no translation ───────────
 
@@ -72,35 +53,13 @@ export function evidenceFromFact(f: ProvenanceEvidenceFact): ProvenanceEvidence 
   return base;
 }
 
-/** Rehydrate a `TsBindingFact` back to the `Binding` interface. Exported so the
- *  `receiver-activity` rehydrator (receiverConsumers.ts) reads bindings through the
- *  *same* mapping — one rehydration, not two that could drift. The two are
- *  structurally identical (`TsBindingFact` is the §4 projection of `Binding`, whose
- *  `value` is already the serializable `ValueDescriptor`), so the reconstruction is
- *  lossless.
- *
- * @param b the serialized `TsBindingFact` to rehydrate
- * @returns the rehydrated `Binding` interface value */
-export function bindingFromFact(b: TsBindingFact): Binding {
-  return {
-    kind: b.kind,
-    ...(b.source !== undefined ? { source: b.source } : {}),
-    ...(b.importKind !== undefined ? { importKind: b.importKind } : {}),
-    ...(b.importedName !== undefined ? { importedName: b.importedName } : {}),
-    ...(b.typeText !== undefined ? { typeText: b.typeText } : {}),
-    ...(b.typePath !== undefined ? { typePath: b.typePath } : {}),
-    ...(b.value !== undefined ? { value: b.value } : {}),
-    ...(b.returnTypeText !== undefined ? { returnTypeText: b.returnTypeText } : {}),
-    ...(b.scope !== undefined ? { scope: b.scope } : {}),
-  };
-}
 
-/** Rehydrate a `GoPackageBindingDetail` back to the `GoBinding` interface the Go
- *  classifier reads. The two are structurally identical (the detail is the §4
- *  serializable projection of the interface; `GoPackageValueDescriptor` mirrors
- *  `GoValueDescriptor` byte-for-byte), so the cast is lossless. */
-function goBindingFromFact(b: GoPackageBinding['binding']): GoBinding {
-  return b as unknown as GoBinding;
+/** A `GoPackageBindingDetail` as the `PackageBinding` the Go classifier reads.
+ *  The detail is the §4 serializable projection of that interface
+ *  (`GoPackageValueDescriptor` mirrors `GoValueDescriptor`), so it is
+ *  assignable as is. */
+function goBindingFromFact(b: GoPackageBinding['binding']): PackageBinding {
+  return b;
 }
 
 /** The TS extract's two non-serializable members (`seeds` Map, `localFunctions`
@@ -181,8 +140,8 @@ export function fileScopedExtract(fact: WithinFileProvenanceFact): FileScopedPro
  */
 export function goPackageBindingsByDir(
   goPackageFacts: readonly GoPackageBindingFact[],
-): Map<string, ReadonlyMap<string, GoBinding>> {
-  const byDir = new Map<string, Map<string, GoBinding>>();
+): Map<string, ReadonlyMap<string, PackageBinding>> {
+  const byDir = new Map<string, Map<string, PackageBinding>>();
   for (const f of goPackageFacts) {
     // Keyed by the binding scope the consumers look the file up by.
     const dir = supportForFile(f.file).bindingScope(f.file) ?? f.file;
@@ -383,7 +342,7 @@ export function computeReceiverProvenance(
     // Only DB-looking imports matter: a package specifier is already covered
     // by DB_PACKAGES; a project specifier (relative, or an alias like `@/`)
     // that fails to resolve is the cannot-fire signal.
-    if (!isPackageSpecifier(imp.source)) {
+    if (!supportForFile(imp.file).isPackageSpecifier(imp.source)) {
       unresolvedImports.push({ importer: imp.file, source: imp.source, names });
     }
   }
@@ -436,99 +395,4 @@ export function computeAmbientInterfaceFields(
 
 // ── Build-side provenance mirror (Spec 70 Item 4, step 3) ────────────────────
 
-/**
- * Re-derive `buildProvenanceContext`'s `dbProvenanced` — the seeded map the four
- * receiver consumers actually read — from the within-file extract + the cross-file
- * seed + the receiver-activity fact, with no AST. This is the *build-side* mirror,
- * distinct from `classifyTsWithinFileProvenance` (the classify side): the build
- * side runs R3 (sql-argument) and stops at *function* wrappers (no classes, no
- * returning functions), while the classify side scans classes and returning
- * functions and skips R3. `propagateProvenanceFromExtract` +
- * `detectDbWrapperFunctionsFromExtract` mirror steps 2 and 4; `applyR3FromSites`
- * mirrors step 3.
- *
- * @param extract the file's rehydrated within-file extract (seeds + propagation
- *   rules + function wrappers)
- * @param seedProvenance the file's cross-file provenanced names (from the
- *   `receiver-provenance` fixed point's `files[file].provenance`)
- * @param bindings the file's rehydrated binding environment
- * @param r3Sites the file's R3 sites (from the `receiver-activity` fact)
- * @param sqlDialect the corpus's named dialect, or null to parse under the default
- * @param declaredTypePackages the project's declared dependency packages, so an
- *   import from a declared non-DB package is not seeded as a handle by its SQL argument
- * @returns the file's DB-provenanced name map after the within-file fixed point
- */
-export function classifyBuildProvenance(
-  extract: FileScopedProvenanceExtract,
-  seedProvenance: ReadonlyMap<string, ProvenanceEvidence>,
-  bindings: ReadonlyMap<string, Binding>,
-  r3Sites: readonly R3Site[],
-  sqlDialect: Dialect | null,
-  declaredTypePackages: ReadonlySet<string> | undefined,
-): Map<string, ProvenanceEvidence> {
-  // 1 + 1a. Within-file seeds ∪ cross-file seed.
-  let prov = new Map(extract.seeds);
-  for (const [name, evidence] of seedProvenance) {
-    if (!prov.has(name)) prov.set(name, evidence);
-  }
 
-  // 2. Propagate through assignments (mirror of `propagateProvenance`).
-  prov = propagateProvenanceFromExtract(extract, prov);
-
-  // 3. R3 — runs even without a named dialect: `identifyHandle` parses the
-  //    literal under DEFAULT_SQL_DIALECT when the dialect is null (Spec 70 R2).
-  prov = applyR3FromSites(r3Sites, bindings, prov, sqlDialect, extract.interfaceFields, declaredTypePackages);
-
-  // 4. Function wrappers only (mirror of `detectDbWrappers` without classes).
-  prov = detectDbWrapperFunctionsFromExtract(extract, prov);
-
-  return prov;
-}
-
-/**
- * Corpus-side mirror of `applySqlArgumentInference` (R3): fold `identifyHandle`
- * over the serialized R3 sites with the seeded provenance + rehydrated bindings.
- * The `adapter`/`sourceCode` fields of the `RootResolutionEnv` are never read by
- * `classifyRootIdentifier` (it reads only `provenance` + `bindings` + optional
- * `resolveImport`, and `typescriptResolution.resolveRoot` passes no `resolveImport`),
- * so the mirror leaves them unset via a cast — the classification is byte-identical
- * to the build-side step that had the live adapter. Site order is the walk pre-order,
- * preserved by `extractR3Sites`, so each verdict reads the same progressively-grown
- * map the build-side walk did.
- */
-function applyR3FromSites(
-  r3Sites: readonly R3Site[],
-  bindings: ReadonlyMap<string, Binding>,
-  dbProvenanced: Map<string, ProvenanceEvidence>,
-  sqlDialect: Dialect | null,
-  interfaceFields: ReadonlyMap<string, ReadonlyMap<string, string>> | undefined,
-  declaredTypePackages: ReadonlySet<string> | undefined,
-): Map<string, ProvenanceEvidence> {
-  const env = { provenance: dbProvenanced, bindings, interfaceFields, declaredTypePackages, adapter: undefined, sourceCode: '' } as unknown as RootResolutionEnv;
-
-  for (const site of r3Sites) {
-    const verdict = identifyHandle(
-      {
-        format: 'typescript',
-        root: site.root,
-        receiver: site.receiver,
-        method: site.method,
-        sqlArgument: site.sqlArgument,
-        thisField: site.thisField,
-        thisHeritage: site.thisHeritage,
-      },
-      {
-        imports: new Map(),
-        typeAnnotations: new Map(),
-        bindings: new Map(),
-        withinFileProvenance: new Map(),
-        sqlDialect,
-        resolution: { dialect: 'ts', env },
-      },
-    );
-
-    if (verdict.kind === 'handle') creditSqlArgumentRoot(dbProvenanced, site.root, site.receiver, site.thisField);
-  }
-
-  return dbProvenanced;
-}
