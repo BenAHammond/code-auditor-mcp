@@ -15,12 +15,9 @@
  */
 
 import { describe, it, expect, beforeAll } from 'vitest';
-import { join } from 'node:path';
-import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
 import { initializeLanguages } from '../languages/index.js';
 import { initParsers } from '../languages/tree-sitter/parser.js';
-import { createAuditRunner } from '../auditRunner.js';
+import { auditLifecycle } from './helpers/lifecycleAudit.js';
 
 const FILES: Record<string, string> = {
   'package.json': JSON.stringify({
@@ -57,27 +54,7 @@ let readNeverWritten: string[] = [];
 beforeAll(async () => {
   initializeLanguages();
   await initParsers();
-  const tmp = await mkdtemp(join(tmpdir(), 'ca-concat-sql-'));
-  try {
-    for (const [rel, content] of Object.entries(FILES)) {
-      await mkdir(join(tmp, rel, '..'), { recursive: true });
-      await writeFile(join(tmp, rel), content);
-    }
-    const result = await createAuditRunner({ projectRoot: tmp, writeToLedger: false } as any).run();
-    unresolved = (((result.metadata as any)?.diagnostics ?? []) as any[])
-      .filter((d) => d.kind === 'unresolved-query' && typeof d.file === 'string')
-      .map((d) => ({ file: (d.file as string).slice(tmp.length + 1), line: d.line as number, identifier: d.details?.identifier as string }));
-    const violations = Object.values((result as any).analyzerResults ?? {}).flatMap((r: any) => r.violations ?? []);
-    readNeverWritten = [
-      ...new Set(
-        violations
-          .filter((v: any) => typeof v.rule === 'string' && /read-never-written/.test(v.rule))
-          .map((v: any) => String(v.message).match(/Table '([^']+)'/)?.[1] ?? ''),
-      ),
-    ].sort();
-  } finally {
-    await rm(tmp, { recursive: true, force: true });
-  }
+  ({ unresolved, readNeverWritten } = await auditLifecycle(FILES, 'ca-concat-sql-'));
 }, 120_000);
 
 describe('Concatenation of literal SQL', () => {
