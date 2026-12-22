@@ -192,6 +192,14 @@ describe('resolveFingerprint — a fingerprint the changed gate printed can be d
     expect((await resolveFingerprint(fp(fullOnly), audit))?.scope).toBe('full');
   });
 
+  it('an edit that cannot be audited (not a git repository) falls through to the full audit', async () => {
+    const noGit = async (scope: 'changed' | 'full') => {
+      if (scope === 'changed') throw new Error('not a git repository');
+      return [fullOnly];
+    };
+    expect((await resolveFingerprint(fp(fullOnly), noGit))?.scope).toBe('full');
+  });
+
   it('a fingerprint neither scope reports resolves to nothing', async () => {
     expect(await resolveFingerprint('0'.repeat(16), audit)).toBeNull();
   });

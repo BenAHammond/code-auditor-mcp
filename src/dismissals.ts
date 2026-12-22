@@ -200,14 +200,18 @@ export function applyDismissals(result: AuditResult, projectRoot: string): void 
   result.summary.dismissed = dismissed.length;
 }
 
-/** The audit scopes a fingerprint is looked up in, in order. */
+/** The audit scopes a fingerprint is looked up in, in order: the uncommitted
+ *  edit (the files git reports changed against HEAD, as the gate audits them),
+ *  then the whole project. */
 export type DismissScope = 'changed' | 'full';
 
 /**
- * The live finding a fingerprint names. The `changed` scope is searched first:
- * it is where the gate printed the fingerprint, and it alone holds the findings
- * that judge an edit (weakened-test), which a full audit never emits. A full
- * audit is searched next for a fingerprint from a full report.
+ * The live finding a fingerprint names. The uncommitted edit is searched first:
+ * it is what the gate audited when it printed the fingerprint, and only an
+ * audit of an edit holds the findings that judge one (weakened-test), which a
+ * full audit never emits. A full audit is searched next, for a fingerprint from
+ * a full report, and also when the edit cannot be audited (not a git
+ * repository).
  *
  * @param fingerprintArg - The fingerprint to resolve.
  * @param audit - Runs an audit at a scope and returns its findings.
@@ -218,7 +222,14 @@ export async function resolveFingerprint(
   audit: (scope: DismissScope) => Promise<readonly Violation[]>,
 ): Promise<{ finding: Violation; scope: DismissScope } | null> {
   for (const scope of ['changed', 'full'] as const) {
-    const finding = (await audit(scope)).find((v) => fingerprint(buildFingerprintInput(v)) === fingerprintArg);
+    let findings: readonly Violation[];
+    try {
+      findings = await audit(scope);
+    } catch (err) {
+      if (scope === 'full') throw err;
+      continue;
+    }
+    const finding = findings.find((v) => fingerprint(buildFingerprintInput(v)) === fingerprintArg);
     if (finding) return { finding, scope };
   }
   return null;

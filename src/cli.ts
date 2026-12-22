@@ -1525,10 +1525,13 @@ async function findingByFingerprint(projectRoot: string, fingerprintArg: string)
   await initParsers();
   // The fingerprint is a content hash of rule+file+symbol, so it is stable
   // across runs on the same machine (same tuple the baseline uses). The
-  // changed scope is tried first: a fingerprint the gate printed may belong to
-  // a rule that judges the edit (weakened-test), which a full audit never runs.
+  // uncommitted edit (`git:HEAD`, the files the gate audits) is tried first: a
+  // fingerprint the gate printed may belong to a rule that judges the edit
+  // (weakened-test), which a full audit never runs. The bare `changed` scope
+  // is not it: that means "changed since the index last synced", which the
+  // gate's own run already synced.
   const resolved = await resolveFingerprint(fingerprintArg, async (scope) => {
-    const result = await createAuditRunner({ projectRoot, ...(scope === 'changed' ? { scope: 'changed' as AuditScope } : {}) }).run();
+    const result = await createAuditRunner({ projectRoot, ...(scope === 'changed' ? { scope: 'git:HEAD' as AuditScope } : {}) }).run();
     return Object.values(result.analyzerResults).flatMap((r) => r?.violations ?? []);
   });
   const match = resolved?.finding;
