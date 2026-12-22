@@ -114,6 +114,7 @@ const fileDocumentation: RuleDefinition<FileDocumentationNeeds> = {
       ruleId: 'file-documentation',
       severity: 'high',
       message: u.message,
+      suggestion: u.suggestion,
       file: u.file,
       line: 1,
       column: 1,

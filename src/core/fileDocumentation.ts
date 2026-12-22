@@ -11,9 +11,14 @@ import type { FileHeaderFact } from '../facts/documentation.js';
 export interface UndocumentedUnit {
   readonly file: string;
   readonly message: string;
+  /** What to add, and how to clear the finding when the name says it all. */
+  readonly suggestion: string;
   /** The unit that located the finding (the file, or the package directory). */
   readonly symbol: string;
 }
+
+/** The way out for a unit whose name already tells a reader everything. */
+const DISMISS = 'If its name already tells a reader everything they need, dismiss this finding with that reason (`code-audit dismiss <fingerprint> --reason "…"`).';
 
 /**
  * Every documentation unit with no documenting header.
@@ -39,6 +44,9 @@ export function undocumentedUnits(facts: readonly FileHeaderFact[], explicit: bo
       message: anchor.unitKind === 'package'
         ? `${anchor.unitLabel ?? `Package '${anchor.unitName}'`} has no package comment (${anchor.remedy ?? ''}) in any of its files`
         : 'File lacks a leading documentation comment',
+      suggestion: anchor.unitKind === 'package'
+        ? `Add ${anchor.remedy ?? 'a package comment'}, in one of its files: say what the package is for and what a caller must know. ${DISMISS}`
+        : `Add a comment at the top of the file saying what it is for: \`/** <what this module provides and when to use it>. */\`. ${DISMISS}`,
       symbol: anchor.unit,
     });
   }

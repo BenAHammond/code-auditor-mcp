@@ -61,6 +61,12 @@ describe('Spec 68 file-documentation rule (live phase slice)', () => {
     }
   });
 
+  it('a file finding gives the comment to add and the dismiss path', async () => {
+    const [f] = of(await run(BARE_EXPORT), 'file-documentation');
+    expect(f.suggestion).toContain('/** <what this module provides and when to use it>. */');
+    expect(f.suggestion).toContain('code-audit dismiss <fingerprint> --reason');
+  });
+
   it('a license-only leading comment is not a header and fires', async () => {
     const fs = await run('/* Copyright 2026 Example Corp. All rights reserved. */\nexport const x = 1;\n');
     expect(of(fs, 'file-documentation').length).toBeGreaterThan(0);
@@ -101,6 +107,12 @@ describe('file-documentation in Go is judged per package', () => {
     expect(found.map((f) => [f.file, f.message])).toEqual([
       ['/r/store/a.go', "Package 'store' has no package comment (// Package store …) in any of its files"],
     ]);
+  });
+
+  it('a package finding gives the comment to add and the dismiss path', async () => {
+    const [f] = await go({ '/r/store/a.go': 'package store\n\nfunc A() {}\n' });
+    expect(f.suggestion).toMatch(/^Add \/\/ Package store …, in one of its files/);
+    expect(f.suggestion).toContain('code-audit dismiss <fingerprint> --reason');
   });
 
   it('treats one package comment as documenting every file of the package', async () => {
