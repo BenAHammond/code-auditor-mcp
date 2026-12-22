@@ -35,6 +35,7 @@ import {
   extractDdlSqlFromSource,
 } from '../analyzers/universal/schema/migrations.js';
 import { routineBodyRelations } from '../languages/sql/sqlAst.js';
+import { formatTraits } from './formats.js';
 
 /** Extract the per-file DDL declaration from one parsed file. Returns a single
  *  entry whenever the file contains any DDL — even a migration whose only
@@ -50,7 +51,8 @@ export function extractSchemaCode(file: ParsedFile): SchemaDeclaration[] {
   // pulled out first — the AST extractors require pure SQL, and feeding them raw
   // TS source would silently parse nothing (the old regex scan read the SQL
   // through the literals; the AST cannot).
-  const sql = file.format === 'sql' ? file.source : extractDdlSqlFromSource(file.source);
+  const pureSql = formatTraits(file.format).pureSql;
+  const sql = pureSql ? file.source : extractDdlSqlFromSource(file.source);
   if (sql === null) return [];
   const ops = parseMigrationOps(sql, dialect);
   const tableColumns = extractDdlTableColumns(sql, dialect);
@@ -63,7 +65,7 @@ export function extractSchemaCode(file: ParsedFile): SchemaDeclaration[] {
   const routine = routineBodyRelations(sql, dialect ?? 'postgresql');
   const routineReads = [...new Set(routine.filter((r) => r.type === 'select').map((r) => r.table))];
   const routineWrites = [...new Set(routine.filter((r) => r.type !== 'select').map((r) => r.table))];
-  const unparsedCreates = file.format === 'sql' ? unparsedCreateTables(sql, dialect) : [];
+  const unparsedCreates = pureSql ? unparsedCreateTables(sql, dialect) : [];
   if (ops.length === 0 && Object.keys(tableColumns).length === 0 && routine.length === 0 && unparsedCreates.length === 0) return [];
   return [{
     file: file.file, ops, tableColumns, uniqueColumns, primaryKeyColumns, notNullColumns, foreignKeys,

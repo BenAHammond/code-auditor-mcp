@@ -19,7 +19,7 @@
  * ASTs" property are already fixed here.
  */
 
-import { formatFor } from './formats.js';
+import { formatFor, formatTraits } from './formats.js';
 import { tailwindClassesFor } from './tailwindClasses.js';
 import { LanguageRegistry } from '../languages/LanguageRegistry.js';
 import type { Dialect, DynamicSqlFact, QuerySiteFact } from '../facts/sql.js';
@@ -95,7 +95,7 @@ export async function parseOne(
   const format = formatFor(input.path);
   const sqlDialectSpread = sqlDialect === undefined ? {} : { sqlDialect };
   const vendorSpread = vendorSurfaces ? { vendorSurfaces } : {};
-  if (format === 'sql' || format === 'markup' || format === 'env') {
+  if (formatTraits(format).textOnly) {
     return { file: input.path, format, source: input.content, ...(projectRoot ? { projectRoot } : {}), ...sqlDialectSpread, ...vendorSpread };
   }
   const adapter = LanguageRegistry.getInstance().getAdapterForFile(input.path);

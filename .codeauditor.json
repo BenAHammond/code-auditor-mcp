@@ -523,6 +523,19 @@
         }
       },
       "path": "src/facts/**/!(*.spec|*.test).ts"
+    },
+    {
+      "id": "phase-names-no-format",
+      "kind": "ast-pattern",
+      "severity": "critical",
+      "message": "src/phase/ asks the format registry (src/phase/formats.ts: formatFor, formatTraits) what a format is and the language tables what a language does; it compares no format or language name. Add the trait to FORMAT_TRAITS, or the behaviour to the language's syntax table, and read it from there.",
+      "pattern": {
+        "rule": {
+          "kind": "binary_expression",
+          "regex": "^[^|&?]*(===|!==)\\s*['\"](go|typescript|javascript|tsx|jsx|lua|css|scss|json|sql|markup|env)['\"]$"
+        }
+      },
+      "path": "src/phase/**/!(formats|*.spec|*.test).ts"
     }
   ]
 }

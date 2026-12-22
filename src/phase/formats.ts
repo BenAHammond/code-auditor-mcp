@@ -7,6 +7,33 @@ import type { Format } from '../facts/format.js';
 import { STYLE_MARKUP_EXTENSIONS, TYPESCRIPT_EXTENSIONS, JAVASCRIPT_EXTENSIONS } from '../utils/fileDiscovery.js';
 import { isEnvFileName } from '../utils/globLists.js';
 
+/** What the parse step and the format's readers need to know about a format. */
+export interface FormatTraits {
+  /** No grammar or adapter: the file is read as text (`.source`/`.file` only). */
+  textOnly: boolean;
+  /** The whole file is SQL (no host language around it). */
+  pureSql: boolean;
+}
+
+const NO_TRAITS: FormatTraits = { textOnly: false, pureSql: false };
+
+/** The formats with a trait set; every other format has none. */
+const FORMAT_TRAITS: Readonly<Partial<Record<Format, FormatTraits>>> = {
+  sql: { textOnly: true, pureSql: true },
+  markup: { textOnly: true, pureSql: false },
+  env: { textOnly: true, pureSql: false },
+};
+
+/**
+ * A format's traits, from the one table that names formats.
+ *
+ * @param format - The file's format.
+ * @returns Its traits; every trait false for a format the table does not list.
+ */
+export function formatTraits(format: Format): FormatTraits {
+  return FORMAT_TRAITS[format] ?? NO_TRAITS;
+}
+
 /**
  * The format a path declares, by extension (matches the liveness fixtures).
  *
