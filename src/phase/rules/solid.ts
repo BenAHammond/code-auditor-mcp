@@ -29,7 +29,7 @@ import type { FunctionSignalFact, SwitchFact } from '../../facts/shapes.js';
 import type { Severity, Resolution } from '../../types.js';
 import { collectFunctionLikes, oversizedFunctionLikes, methodsDeclaredApart, isErrorSubclass, type FunctionLike, type SizedMethod } from '../../core/functionMetrics.js';
 import { RULE_REGISTRY } from '../../analyzers/ruleRegistry.js';
-import { fieldGroups } from '../../core/fieldGroups.js';
+import { fieldGroups, methodGroups } from '../../core/fieldGroups.js';
 
 /** The shared declaration for every TS SOLID rule in this slice. */
 function qualifiedMethod(clsName: string, methodName: string): string {
@@ -214,6 +214,7 @@ const classSize: RuleDefinition<SymbolNeeds> = {
     const out: Finding[] = [];
     const methodsThreshold = num(ctx.thresholds, 'classMethodsThreshold', num(ctx.thresholds, 'maxMethodsPerClass', 20));
     const maxAggregate = num(ctx.thresholds, 'classAggregateComplexity', 150);
+    const maxMethodComplexity = num(ctx.thresholds, 'maxMethodComplexity', 50);
     const siblings = methodsDeclaredApart(ctx.facts['file-symbols']);
 
     for (const s of ctx.facts['file-symbols']) {
@@ -237,27 +238,40 @@ const classSize: RuleDefinition<SymbolNeeds> = {
 
       const { one: owner, many: owners } = idiomFor(cls.file, 'methodOwner');
       const Owner = owner[0].toUpperCase() + owner.slice(1);
-      if (methodCount > methodsThreshold) {
+      const overCount = methodCount > methodsThreshold;
+      if (overCount) {
+        const groups = methodGroups(methods.map((m) => m.name)).slice(0, 4);
+        const extract = groups.length > 0
+          ? `Move each group of methods that share a subject into its own ${owner}: ${groups.map((g) => `${g.pattern} (${g.fields.length} methods)`).join(', ')}.`
+          : `Split ${owner} "${cls.name}" (${methodCount} methods) into smaller ${owners} by extracting a cohesive subset of its methods.`;
         out.push(finding({
           ruleId: 'solid/class-size', severity: 'high',
           message: `${Owner} "${cls.name}" has ${methodCount} methods${acrossFiles}, exceeding the maximum of ${methodsThreshold}. Consider splitting it into smaller ${owners}.`,
           file: cls.file, line, column, symbol: cls.name,
           resolution: {
             action: 'split-class',
-            summary: `Split ${owner} "${cls.name}" (${methodCount} methods) into smaller ${owners} by extracting a cohesive subset of its methods. If its size is its job (a generated client, a catalog of endpoints), keep it and dismiss this finding with that reason (${DISMISS_COMMAND}).`,
+            summary: `${extract} If its size is its job (a generated client, a catalog of endpoints), keep it and dismiss this finding with that reason (${DISMISS_COMMAND}).`,
             ...split,
           },
         }));
       }
 
-      if (aggregateComplexity > maxAggregate) {
+      // Methods complex enough to be worth moving: over half the per-method limit.
+      const complex = methods.filter((m) => m.complexity * 2 > maxMethodComplexity).sort((a, b) => b.complexity - a.complexity);
+      // Reported for its method count already, with no complex method, the
+      // aggregate only restates the count: one finding per cause.
+      if (aggregateComplexity > maxAggregate && !(overCount && complex.length === 0)) {
+        const named = complex.slice(0, 5).map((m) => `${m.name} (${m.complexity})`).join(', ');
+        const move = complex.length > 0
+          ? `move its most-complex methods, ${named}${complex.length > 5 ? `, and ${complex.length - 5} more` : ''}, into a separate ${owner} or break each down.`
+          : `move its most-complex methods into a separate ${owner}.`;
         out.push(finding({
           ruleId: 'solid/class-size', severity: 'high',
           message: `${Owner} "${cls.name}" has aggregate cyclomatic complexity ${aggregateComplexity}${acrossFiles}, exceeding the maximum of ${maxAggregate}. Consider splitting the ${owner}.`,
           file: cls.file, line, column, symbol: cls.name,
           resolution: {
             action: 'split-class',
-            summary: `Split ${owner} "${cls.name}" (aggregate complexity ${aggregateComplexity}) to move its most-complex methods into a separate ${owner}. If its methods are each simple and only many, keep it and dismiss this finding with that reason (${DISMISS_COMMAND}).`,
+            summary: `Split ${owner} "${cls.name}" (aggregate complexity ${aggregateComplexity}): ${move} If its methods are each simple and only many, keep it and dismiss this finding with that reason (${DISMISS_COMMAND}).`,
             ...split,
           },
         }));

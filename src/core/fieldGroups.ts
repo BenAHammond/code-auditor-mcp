@@ -41,3 +41,33 @@ export function fieldGroups(names: readonly string[]): FieldGroup[] {
   for (const [suffix, fields] of trailing) groups.push({ pattern: `*${suffix}`, fields });
   return groups.sort((a, b) => b.fields.length - a.fields.length);
 }
+
+/** Fewest methods a name group must hold to be named as a class to split out. */
+const MIN_METHOD_GROUP = 3;
+
+/**
+ * Groups of a class's method names that share a word, as classes to split out
+ * of an oversized one: `httpDaily`, `httpWeekly`, `httpMonthly` share `http`.
+ * When one leading word covers most methods it is a verb (`get…`, `list…`),
+ * not a subject, so the second word groups instead. Only groups of three or
+ * more are kept.
+ * @param names - The method names.
+ * @returns The groups, biggest first; empty when no word groups three methods.
+ */
+export function methodGroups(names: readonly string[]): FieldGroup[] {
+  const byWord = (index: number): FieldGroup[] => {
+    const byKey = new Map<string, string[]>();
+    for (const name of names) {
+      const w = words(name);
+      // A one-word name (`close`) has no subject to group by.
+      const key = w.length >= 2 ? w[index].toLowerCase() : null;
+      if (key) byKey.set(key, [...(byKey.get(key) ?? []), name]);
+    }
+    return [...byKey]
+      .filter(([, members]) => members.length >= MIN_METHOD_GROUP)
+      .map(([key, members]) => ({ pattern: index === 0 ? `${key}*` : `*${key}*`, fields: members }))
+      .sort((a, b) => b.fields.length - a.fields.length);
+  };
+  const leading = byWord(0);
+  return leading.length > 0 && leading[0].fields.length * 2 > names.length ? byWord(1) : leading;
+}
