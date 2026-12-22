@@ -65,7 +65,10 @@ function boundInFile(file: ReaderFile): (name: string) => boolean {
     imported ??= new Set(file.adapter.extractImports(file.ast).flatMap((i) => i.specifiers.map((s) => s.alias ?? s.name)));
     if (imported.has(name)) return true;
     const escaped = name.replace(/\$/g, '\\$');
-    return new RegExp(`\\b(?:class|function|const|let|var|enum)\\s+${escaped}(?![\\w$])`).test(file.source);
+    const word = `(?<![\\w$.])${escaped}(?![\\w$])`;
+    return new RegExp(`\\b(?:class|function|const|let|var|enum)\\s+${escaped}(?![\\w$])`).test(file.source)
+      // A destructured binding: `const { KnexTimeoutError } = require('…')`, over any number of lines.
+      || new RegExp(`\\b(?:const|let|var)\\s*[{[][^}\\]]*${word}[^}\\]]*[}\\]]\\s*=`).test(file.source);
   };
 }
 

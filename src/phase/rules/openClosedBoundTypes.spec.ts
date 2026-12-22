@@ -38,6 +38,8 @@ describe('imported or declared type still counted', () => {
     ["import { Circle } from './circle';", 'a named import'],
     ["import Circle from './circle';", 'a default import'],
     ['class Circle {}', 'a declaration in the file'],
+    ["const { Circle } = require('./circle');", 'a destructured require'],
+    ["const {\n  Square,\n  Circle,\n} = require('./shapes');", 'a destructured require over several lines'],
   ])('%s (%s) counts', async (binding) => {
     const found = await openClosed([
       binding,
