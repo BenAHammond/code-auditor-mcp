@@ -114,7 +114,7 @@ export function loopCallQueries(
     if (!callee) continue;
     const reaches = path(callee, steps);
     if (at !== undefined) {
-      if (!merged[at].reaches) merged[at] = { ...merged[at], reaches };
+      if (!merged[at].reaches) merged[at] = { ...merged[at], reaches, writes: merged[at].writes || reaches.writes };
       continue;
     }
     reported.add(loop);
@@ -129,6 +129,7 @@ export function loopCallQueries(
       loopLine: site.loopLine,
       depth: site.depth,
       reaches,
+      writes: reaches.writes,
     });
   }
   return [...merged, ...out];
@@ -136,13 +137,12 @@ export function loopCallQueries(
 
 /** The functions from `callee` to the query it reaches, and that query. */
 function path(callee: FunctionIndexFact, steps: ReadonlyMap<FunctionIndexFact, Step>): NonNullable<LoopQueryFact['reaches']> {
-  const through: string[] = [];
-  let query: ResolvedQuery | null = null;
-  for (let fn: FunctionIndexFact | null = callee; fn; ) {
-    const step: Step = steps.get(fn)!;
-    through.push(label(fn));
-    query = step.query;
-    fn = step.next;
+  // `callee` has a step (the caller checked), and every step's `next` does.
+  let step = steps.get(callee) as Step;
+  const through = [label(callee)];
+  while (step.next) {
+    through.push(label(step.next));
+    step = steps.get(step.next) as Step;
   }
-  return { through, file: query!.file, line: query!.line };
+  return { through, file: step.query.file, line: step.query.line, writes: step.query.writesRows };
 }

@@ -210,7 +210,7 @@ export type LoopQueryFact = {
   depth: number;
   /** Set when the query is not in the loop itself but reached by the call at
    *  `line`: the functions on the way, first called first, and the query. */
-  reaches?: { through: readonly string[]; file: string; line: number };
+  reaches?: { through: readonly string[]; file: string; line: number; writes: boolean };
   /** The statement's static SQL writes rows (INSERT, UPDATE, DELETE, MERGE). */
   writes?: boolean;
 };
@@ -385,6 +385,10 @@ export type ResolvedQuery = {
    *  a Kysely builder verb (`updateTable`) is folded into `isWrite`/`isMassWrite`
    *  by the producer (host-language shape, not SQL). */
   isWrite: boolean;
+  /** The statement writes rows (INSERT, UPDATE, DELETE, MERGE, REPLACE): its
+   *  parsed kind when a dialect parsed it, else its static SQL's opening verb.
+   *  Unlike `isWrite`, it does not wait on a dialect. */
+  writesRows: boolean;
   isMassWrite: boolean;
   isUpsert: boolean;
   isRawInsert: boolean;

@@ -968,6 +968,7 @@ function buildDataAccessCall(
     hasOrganizationFilter: cand.hasOrganizationFilter,
     hasFilter,
     isWrite: sqlAstNode ? isWriteStatement(sqlAstNode) : builderVerb !== null,
+    writesRows: sqlAstNode ? isWriteStatement(sqlAstNode) : builderVerb !== null || statementWritesRows(cand.sqlArg),
     isMassWrite: sqlAstNode ? isMassWriteStatement(sqlAstNode) : builderVerb === 'update',
     isUpsert: sqlAstNode
       ? isUpsertStatement(sqlAstNode) || sqlOk?.conflictClauseTruncated === true
@@ -1148,7 +1149,7 @@ export function classifyLoopQueries(
         symbol,
         loopLine: cand.loopLine,
         depth: cand.depth,
-        writes: cand.sqlArg !== null && SQL_WRITE_VERB.test(cand.sqlArg),
+        writes: statementWritesRows(cand.sqlArg),
       });
     }
   }
@@ -1157,6 +1158,11 @@ export function classifyLoopQueries(
 
 /** The opening verb of a statement that writes rows. */
 const SQL_WRITE_VERB = /^\s*(?:INSERT|UPDATE|DELETE|MERGE|REPLACE|UPSERT)\b/i;
+
+/** Does a static SQL argument open with a verb that writes rows? False for none. */
+function statementWritesRows(sql: string | null): boolean {
+  return sql !== null && SQL_WRITE_VERB.test(sql);
+}
 
 // ── `unproven-query-receivers` reduction (Spec 70 2c) ────────────────────────
 

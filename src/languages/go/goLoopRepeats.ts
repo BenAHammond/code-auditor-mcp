@@ -5,7 +5,10 @@
  * - its range expression and init statement;
  * - a block that then leaves the loop (`if err != nil { mark(id); return err }`);
  * - a branch for one named element (`if path == "title"`, `case "title":`);
- * - a function literal it only stores in a field or a variable.
+ * - a function literal it only stores in a field or a variable;
+ * - a function literal it hands to a concurrency limit (`g.Go` on an errgroup
+ *   with `SetLimit`, or a goroutine that takes a slot of a semaphore channel):
+ *   a bounded, concurrent per-item fetch, the deliberate form of one query per item.
  *
  * A loop that advances by a batch (`i += size`) repeats per batch, not per item,
  * and is left out too.
@@ -57,6 +60,64 @@ function runsInPlace(literal: Raw): boolean {
   return holder?.type === 'call_expression' || holder?.type === 'argument_list';
 }
 
+/** Every node under `root` (inclusive) that passes `keep`. */
+function descendants(root: Raw, keep: (n: Raw) => boolean): Raw[] {
+  const out: Raw[] = [];
+  const stack: Raw[] = [root];
+  for (let n = stack.pop(); n; n = stack.pop()) {
+    if (keep(n)) out.push(n);
+    for (const c of n.namedChildren) if (c) stack.push(c);
+  }
+  return out;
+}
+
+/** The channels a subtree receives from (`<-slots`). */
+function receivedChannels(root: Raw): Set<string> {
+  return new Set(descendants(root, (n) => n.type === 'unary_expression' && n.childForFieldName('operator')?.text === '<-')
+    .map((n) => n.childForFieldName('operand')?.text ?? ''));
+}
+
+/** The channels a subtree sends to (`slots <- struct{}{}`). */
+function sentChannels(root: Raw): Set<string> {
+  return new Set(descendants(root, (n) => n.type === 'send_statement').map((n) => n.childForFieldName('channel')?.text ?? ''));
+}
+
+/** The receivers a subtree calls `method` on (`g.SetLimit(4)` → `g`). */
+function receiversCalling(root: Raw, method: string): Set<string> {
+  return new Set(descendants(root, (n) => n.type === 'call_expression').flatMap((n) => {
+    const fn = n.childForFieldName('function');
+    return fn?.type === 'selector_expression' && fn.childForFieldName('field')?.text === method
+      ? [fn.childForFieldName('operand')?.text ?? ''] : [];
+  }));
+}
+
+/**
+ * Does a loop hand this function literal to a concurrency limit? Either
+ * `g.Go(func…)` where `g.SetLimit(…)` is called in the same function, or a
+ * goroutine that takes and gives back a slot of a channel (sends in the loop
+ * or the goroutine, receives in the goroutine), or `sem.Acquire` in the loop
+ * with `sem.Release` in the goroutine.
+ */
+function runsUnderLimit(literal: Raw): boolean {
+  const holder = literal.parent?.type === 'parenthesized_expression' ? literal.parent.parent : literal.parent;
+  let fn: Raw | null = literal.parent;
+  while (fn && fn.type !== 'function_declaration' && fn.type !== 'method_declaration' && fn.type !== 'func_literal') fn = fn.parent;
+  if (!fn) return false;
+  if (holder?.type === 'argument_list') {
+    const callee = holder.parent?.childForFieldName('function');
+    if (callee?.type !== 'selector_expression' || callee.childForFieldName('field')?.text !== 'Go') return false;
+    return receiversCalling(fn, 'SetLimit').has(callee.childForFieldName('operand')?.text ?? '');
+  }
+  if (holder?.type !== 'call_expression' || holder.parent?.type !== 'go_statement') return false;
+  let loop: Raw | null = holder.parent;
+  while (loop && loop.type !== 'for_statement') loop = loop.parent;
+  if (!loop) return false;
+  const received = receivedChannels(literal);
+  const released = receiversCalling(literal, 'Release');
+  return [...sentChannels(loop)].some((ch) => ch !== '' && received.has(ch))
+    || [...receiversCalling(loop, 'Acquire')].some((sem) => sem !== '' && released.has(sem));
+}
+
 /** Does a loop's header run `child` only once, before the first pass? */
 function runsBeforeLoop(header: Raw, child: Raw): boolean {
   return header.type === 'range_clause'
@@ -78,7 +139,7 @@ export function goRepeatingLoops(node: ASTNode): ASTNode[] {
   for (let child = node, at = node.parent; at; child = at, at = at.parent) {
     const raw = getRawNode(at);
     if (raw.type === 'func_literal') {
-      if (!runsInPlace(raw)) return loops;
+      if (!runsInPlace(raw) || runsUnderLimit(raw)) return loops;
       returns = breaks = false;
     } else if (raw.type === 'statement_list' || raw.type === 'block') {
       const last = raw.namedChildren.filter((c) => c && c.type !== 'comment').at(-1);
