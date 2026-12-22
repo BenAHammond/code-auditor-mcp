@@ -90,6 +90,14 @@ describe('raw-element names the widely rendered wrapper', () => {
     expect(findings).toHaveLength(0);
   });
 
+  it('takes no wrapper when two exported components share the name, since a tag cannot say which is meant', () => {
+    const contentTable = component('Table', ['table']);
+    const uiTable = { ...component('Table', ['div', 'table']), filePath: `${ROOT}/ui/Table.tsx` };
+    uiTable.components[0] = { ...uiTable.components[0], filePath: uiTable.filePath };
+    const findings = run([contentTable, uiTable, ...renderersOf('Table', 9), ...rawUsers('table', 5)]);
+    expect(findings).toHaveLength(0);
+  });
+
   it('gives the wrapper path relative to the project root, with how widely it is used', () => {
     const [finding] = run([component('Button', ['button']), ...renderersOf('Button', 3), ...rawUsers('button', 5)]);
     expect(finding.message).toContain('(src/Button.tsx, rendered by 3 components)');

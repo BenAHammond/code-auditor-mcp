@@ -601,8 +601,10 @@ function pinnedTypeOf(component: ComponentScanResult['components'][number], elem
  * renders the element, is named for it (`Button`, `TextArea`, `DataTable`) and
  * is rendered by at least `minRenders` other components. The most-rendered one
  * wins, the shorter name on a tie. A component named for something else (a
- * password pair, a one-off button that opens a dialog) or barely used is not
- * "what this project uses" for that element, so it never becomes the wrapper.
+ * password pair, a one-off button that opens a dialog), barely used, or
+ * sharing its name with another exported component (which one a tag means
+ * is unknown) is not "what this project uses" for that element, so it never
+ * becomes the wrapper.
  */
 function autoDetectWrapperMap(
   scanResults: ComponentScanResult[],
@@ -611,6 +613,17 @@ function autoDetectWrapperMap(
 ): Map<string, RawElementWrapper> {
   const wrapperMap = new Map<string, RawElementWrapper>();
   const renders = renderCounts(scanResults);
+  // Renders are counted by tag name, so a name two exported components carry
+  // (a UI `Table` and a docs `Table`) cannot say which one a tag means.
+  const declaring = new Map<string, Set<string>>();
+  for (const result of scanResults) {
+    for (const c of result.components) {
+      if (!c.isExported) continue;
+      const files = declaring.get(c.name) ?? new Set<string>();
+      files.add(result.filePath);
+      declaring.set(c.name, files);
+    }
+  }
 
   for (const result of scanResults) {
     for (const component of result.components) {
@@ -619,7 +632,7 @@ function autoDetectWrapperMap(
       for (const element of new Set(component.jsxElements)) {
         if (!watchSet.has(element) || !lowerName.endsWith(element)) continue;
         const count = renders.get(component.name) ?? 0;
-        if (count < minRenders) continue;
+        if (count < minRenders || (declaring.get(component.name)?.size ?? 0) > 1) continue;
         const existing = wrapperMap.get(element);
         const better = !existing
           || count > (existing.renders ?? 0)
