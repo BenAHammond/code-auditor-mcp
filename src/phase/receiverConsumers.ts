@@ -960,7 +960,10 @@ function buildDataAccessCall(
     line: cand.line,
     column: cand.column,
     tables,
-    joinedTables: sqlAstNode ? maxJoinedTables(sqlAstNode) : tables.length,
+    ...(() => {
+      const joined = sqlAstNode ? maxJoinedTables(sqlAstNode) : { relations: tables.length, distinct: tables.length };
+      return { joinedTables: joined.relations, joinedDistinctTables: joined.distinct };
+    })(),
     queryText: cand.nodeText,
     hasOrganizationFilter: cand.hasOrganizationFilter,
     hasFilter,

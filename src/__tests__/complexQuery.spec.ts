@@ -115,5 +115,14 @@ describe('complex-query — tables joined in one query block, not tables named a
     expect(f.suggestion).toContain('Check that each joined table is needed');
     expect(f.suggestion).toContain('move it into a view');
   });
-});
 
+  it('says how many distinct tables a self-join uses', async () => {
+    const SELF_JOIN = `const db: D1Database = getDb();
+export function duo() {
+  return db.query("SELECT d.id FROM duo d JOIN heroes ha ON ha.id = d.a JOIN heroes hb ON hb.id = d.b JOIN builds ba ON ba.id = d.x JOIN builds bb ON bb.id = d.y");
+}
+`;
+    const [f] = await complexQueryViolations(SELF_JOIN, 'selfJoin');
+    expect(f.message).toBe('Query joins 5 relations (3 distinct tables) in one query, more than the limit of 4.');
+  });
+});

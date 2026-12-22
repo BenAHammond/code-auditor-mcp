@@ -1750,10 +1750,21 @@ export function extractTableNames(ast: AST): string[] {
  * branch or a scalar subquery is its own block, so its tables are not added
  * to the outer query's.
  * @param ast The parsed statement.
- * @returns The largest FROM-list length; 0 when no block has a FROM.
+ * @returns The widest block's relation count (0 when no block has a FROM) and
+ *   how many distinct tables those relations are (a self-join names one table
+ *   twice; a derived table counts as its own).
  */
-export function maxJoinedTables(ast: AST): number {
-  let most = 0;
+export function maxJoinedTables(ast: AST): { relations: number; distinct: number } {
+  let most = { relations: 0, distinct: 0 };
+  const widest = (relations: readonly unknown[]): void => {
+    if (relations.length <= most.relations) return;
+    const names = new Set<string>();
+    relations.forEach((r, i) => {
+      const table = (r as { table?: unknown }).table;
+      names.add(typeof table === 'string' ? table.toLowerCase() : `\0derived${i}`);
+    });
+    most = { relations: relations.length, distinct: names.size };
+  };
   const seen = new Set<unknown>();
   const walk = (node: unknown): void => {
     if (!node || typeof node !== 'object' || seen.has(node)) return;
@@ -1763,9 +1774,9 @@ export function maxJoinedTables(ast: AST): number {
       return;
     }
     const block = node as { type?: unknown; from?: unknown; table?: unknown };
-    const from = Array.isArray(block.from) ? block.from.length : 0;
-    if (block.type === 'select' || block.type === 'delete') most = Math.max(most, from);
-    if (block.type === 'update') most = Math.max(most, (Array.isArray(block.table) ? block.table.length : 0) + from);
+    const from = Array.isArray(block.from) ? block.from : [];
+    if (block.type === 'select' || block.type === 'delete') widest(from);
+    if (block.type === 'update') widest([...(Array.isArray(block.table) ? block.table : []), ...from]);
     for (const value of Object.values(node)) walk(value);
   };
   walk(ast);

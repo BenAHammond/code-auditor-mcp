@@ -369,6 +369,9 @@ export type ResolvedQuery = {
    *  list); a UNION branch or subquery is its own block. For an ORM call with
    *  no SQL, the tables it names. */
   joinedTables?: number;
+  /** How many distinct tables `joinedTables` relations are (a self-join
+   *  names one table twice). */
+  joinedDistinctTables?: number;
   /** The query statement's own text (comments stripped), query-scoped. */
   queryText: string;
   hasOrganizationFilter: boolean;

@@ -337,7 +337,9 @@ const complexQuery: RuleDefinition<DataAccessNeeds> = {
       out.push({
         ruleId: 'complex-query',
         severity: 'high',
-        message: `Query joins ${joined} tables in one query, more than the limit of ${joinedTableCount}.`,
+        message: call.joinedDistinctTables !== undefined && call.joinedDistinctTables < joined
+          ? `Query joins ${joined} relations (${call.joinedDistinctTables} distinct tables) in one query, more than the limit of ${joinedTableCount}.`
+          : `Query joins ${joined} tables in one query, more than the limit of ${joinedTableCount}.`,
         suggestion:
           'Check that each joined table is needed for the columns or filters this query returns, and drop the ones that are not. ' +
           'If the join is the shape the data needs and is used in several places, move it into a view and select from that.',
