@@ -208,8 +208,9 @@ function blankDiscard(
     const dest = first ? getNodeText(first, source).replace(/^&/, '') : '';
     neverFails = /^[A-Za-z_]\w*$/.test(dest) && isLocalNeverFailingWriter(dest, body, source);
   }
+  const kept = lhs.slice(0, -1).map((l) => getNodeText(l, source)).filter((name) => name !== '_');
   return {
-    callee, results: lhs.length, line: n.location.start.line, neverFails,
+    callee, results: lhs.length, line: n.location.start.line, neverFails, kept,
     local: pkg === null,
     // A function go doc says cannot fail (crypto/rand.Read) is not in the table.
     knownErrorResults: pkg === null ? null : STDLIB_ERROR_RESULTS[pkg]?.[name] ?? null,

@@ -24,8 +24,13 @@ export type ErrorBindingsFact = {
    *  reviewed suppression) is not recorded. `local` marks a same-package
    *  callee (its result count comes from the package's declarations);
    *  `knownErrorResults` is a qualified callee's result count when its last
-   *  result is `error`, from the language's standard-library table, else null. */
-  discards: { callee: string; results: number; line: number; neverFails: boolean; local: boolean; knownErrorResults: number | null }[];
+   *  result is `error`, from the language's standard-library table, else null.
+   *  `kept` names the left-hand slots before the blank that are not themselves
+   *  `_` (`parsed` in `parsed, _ := strconv.ParseInt(s, 10, 64)`): the values
+   *  the code goes on to use from a call whose failure it dropped. Empty when
+   *  every result is dropped (`_ = os.RemoveAll(dir)`, `_, _ = fmt.Fprintf(…)`),
+   *  a call made only for its effect. */
+  discards: { callee: string; results: number; line: number; neverFails: boolean; local: boolean; knownErrorResults: number | null; kept: string[] }[];
 };
 
 /** One `return nil` that drops a checked error. */

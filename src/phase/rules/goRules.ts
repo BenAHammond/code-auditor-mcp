@@ -206,10 +206,13 @@ const importStyle: RuleDefinition<ImportNeeds> = {
 
 // ── error-handling ──────────────────────────────────────────────────────────
 
-/** How to clear a `_` discard: handle it, or write down why it is dropped. */
-const DISCARD_REMEDY =
-  'Handle or return the error (wrap it with context: `fmt.Errorf("…: %w", err)`). ' +
-  'If dropping it is deliberate (a best-effort cleanup, a status line to stdout), keep `_` and add a comment on that line saying why; a discard with such a comment is not reported.';
+/** How to clear a `_` discard whose results the code uses: check the error
+ *  before the values, or write down why a failed call's values are safe. */
+function discardRemedy(kept: readonly string[]): string {
+  const values = kept.map((k) => `\`${k}\``).join(', ');
+  return `Check the error before using ${values}: bind it (\`${[...kept, 'err'].join(', ')} := …\`) and handle or return it (wrap it with context: \`fmt.Errorf("…: %w", err)\`). ` +
+    'If the value a failed call returns is the right fallback here, keep `_` and add a comment on that line saying why; a discard with such a comment is not reported.';
+}
 
 /** `path/filepath.Abs` → `filepath.Abs`, as the call site reads. */
 function displayCallee(callee: string): string {
@@ -233,14 +236,21 @@ const errorHandling: RuleDefinition<ErrorBindingsNeeds> = {
     for (const fn of ctx.facts['error-bindings']) {
       for (const d of fn.discards ?? []) {
         if (d.neverFails) continue;
+        // A call whose every result is dropped (`_ = os.RemoveAll(dir)`,
+        // `_, _ = fmt.Fprintf(w, …)`) is made for its effect: the explicit `_`
+        // is the author's best-effort decision, as errcheck and gosec G104
+        // read it. Only a discard whose values the code goes on to use carries
+        // a failure forward unseen.
+        const kept = d.kept ?? [];
+        if (kept.length === 0) continue;
         const count = d.local ? surfaceByFile.get(fn.file)?.errorResults.get(d.callee) ?? null : d.knownErrorResults;
         if (count !== d.results) continue;
         out.push({
           ...finding(
             'error-handling', 'severe',
-            `The error returned by \`${displayCallee(d.callee)}\` is discarded with \`_\``,
+            `The error returned by \`${displayCallee(d.callee)}\` is discarded with \`_\` while ${kept.length === 1 ? 'its result' : 'its results'} ${kept.map((k) => `\`${k}\``).join(', ')} ${kept.length === 1 ? 'is' : 'are'} used, so a failed call goes on with whatever it returned`,
             { file: fn.file, line: d.line, symbol: fn.name },
-            DISCARD_REMEDY,
+            discardRemedy(kept),
           ),
         });
       }

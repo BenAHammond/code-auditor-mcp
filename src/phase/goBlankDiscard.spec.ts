@@ -1,4 +1,9 @@
-/** error-handling: a `_` error discard with a comment saying why is a decision, not a drop. */
+/**
+ * error-handling: a `_` error discard is a defect when the code goes on to use
+ * the failed call's values; a call whose every result is dropped is an explicit
+ * best-effort effect (as errcheck and gosec G104 read it), and a discard with a
+ * comment saying why is a decision, not a drop.
+ */
 import { describe, it, expect, beforeAll } from 'vitest';
 import { initializeLanguages, initParsers } from '../languages/index.js';
 import { parseOne } from './runner.js';
@@ -13,7 +18,7 @@ beforeAll(async () => {
 
 /** The error-handling findings for one Go file whose `run` body is `body`. */
 async function discardFindings(body: string[]): Promise<Finding[]> {
-  const content = ['package main', '', 'import ("os"; "strconv")', '', 'func run(dir, s string) int64 {', ...body.map((l) => `\t${l}`), '}', ''].join('\n');
+  const content = ['package main', '', 'import ("fmt"; "os"; "strconv")', '', 'func run(dir, s string) int64 {', ...body.map((l) => `\t${l}`), '}', ''].join('\n');
   const parsed = await parseOne({ path: '/app/run.go', content });
   if (!parsed) throw new Error('could not parse run.go');
   const facts: Record<string, unknown[]> = {};
@@ -28,18 +33,33 @@ async function discardFindings(body: string[]): Promise<Finding[]> {
 }
 
 describe('error-handling: explicit `_` discards', () => {
-  it('does not report a discard with a comment on the same line saying why', async () => {
+  it('explicit discard is not reported', async () => {
     expect(await discardFindings([
-      '_ = os.RemoveAll(dir) // best effort: the caller already gets the original error',
+      '_, _ = fmt.Fprintf(os.Stdout, "done\\n")',
+      '_ = os.RemoveAll(dir)',
       'return 0',
+    ])).toEqual([]);
+  });
+
+  it('dropped err stays severe', async () => {
+    const found = await discardFindings(['v, err := strconv.ParseInt(s, 10, 64)', 'err = nil', 'return v']);
+    expect(found).toHaveLength(1);
+    expect(found[0].severity).toBe('severe');
+    expect(found[0].message).toBe('Function assigns an error that is never checked, returned, or propagated');
+  });
+
+  it('commented discard is still not reported', async () => {
+    expect(await discardFindings([
+      'n, _ := strconv.ParseInt(s, 10, 64) // a malformed count reads as 0, which the caller treats as none',
+      'return n',
     ])).toEqual([]);
   });
 
   it('does not report a discard with a comment on the line directly above', async () => {
     expect(await discardFindings([
-      '// best effort: the caller already gets the original error',
-      '_ = os.RemoveAll(dir)',
-      'return 0',
+      '// a malformed count reads as 0, which the caller treats as none',
+      'n, _ := strconv.ParseInt(s, 10, 64)',
+      'return n',
     ])).toEqual([]);
   });
 
@@ -59,8 +79,9 @@ describe('error-handling: explicit `_` discards', () => {
   it('reports an unexplained discard and says how to clear it', async () => {
     const found = await discardFindings(['parsed, _ := strconv.ParseInt(s, 10, 64)', 'return parsed']);
     expect(found).toHaveLength(1);
-    expect(found[0].message).toBe('The error returned by `strconv.ParseInt` is discarded with `_`');
-    expect(found[0].suggestion).toContain('Handle or return the error');
+    expect(found[0].severity).toBe('severe');
+    expect(found[0].message).toBe('The error returned by `strconv.ParseInt` is discarded with `_` while its result `parsed` is used, so a failed call goes on with whatever it returned');
+    expect(found[0].suggestion).toContain('Check the error before using `parsed`: bind it (`parsed, err := …`)');
     expect(found[0].suggestion).toContain('keep `_` and add a comment on that line saying why');
   });
 });
