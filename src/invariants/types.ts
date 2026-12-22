@@ -53,9 +53,17 @@ export interface NamingRule extends RuleBase {
 
 /** ast-pattern: match AST nodes using @ast-grep/napi pattern syntax.
  *  Optionally restrict to files matching `path` and/or a specific `language`. */
+/** An ast-grep rule object, for what a code snippet cannot express (a node
+ *  kind plus a regex on its text, e.g. a type name in any type position). */
+export interface AstGrepRuleObject {
+  rule: Record<string, unknown>;
+  constraints?: Record<string, unknown>;
+}
+
 export interface AstPatternRule extends RuleBase {
   kind: 'ast-pattern';
-  pattern: string;
+  /** An ast-grep code pattern (`new Function($$$)`), or an ast-grep rule object. */
+  pattern: string | AstGrepRuleObject;
   language?: 'typescript' | 'javascript' | 'go';
   path?: string;
 }

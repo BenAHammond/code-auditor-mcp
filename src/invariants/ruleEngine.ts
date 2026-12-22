@@ -436,7 +436,8 @@ function checkAstPattern(
   }
 
   const rootNode = root.root();
-  const matches = rootNode.findAll(rule.pattern);
+  // A code snippet or an ast-grep rule object: findAll takes either.
+  const matches = rootNode.findAll(rule.pattern as Parameters<typeof rootNode.findAll>[0]);
 
   for (const match of matches) {
     const range = match.range();

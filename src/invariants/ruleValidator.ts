@@ -244,10 +244,22 @@ function validateNaming(rule: NamingRule, errors: RuleValidationError[]): void {
   }
 }
 
+/** Whether an ast-pattern's pattern is a non-empty ast-grep code snippet. */
+function isSnippetPattern(p: unknown): boolean {
+  return typeof p === 'string' && p.trim().length > 0;
+}
+
+/** Whether an ast-pattern's pattern is an ast-grep rule object with a non-empty `rule`. */
+function isRuleObjectPattern(p: unknown): boolean {
+  if (typeof p !== 'object' || p === null || Array.isArray(p)) return false;
+  const rule = (p as { rule?: unknown }).rule;
+  return typeof rule === 'object' && rule !== null && !Array.isArray(rule) && Object.keys(rule).length > 0;
+}
+
 /** Validate kind-specific fields for an `ast-pattern` rule. */
 function validateAstPattern(rule: AstPatternRule, errors: RuleValidationError[]): void {
-  if (!rule.pattern || typeof rule.pattern !== 'string' || rule.pattern.trim().length === 0) {
-    errors.push({ ruleId: rule.id, message: 'ast-pattern requires a non-empty "pattern" string' });
+  if (!isSnippetPattern(rule.pattern) && !isRuleObjectPattern(rule.pattern)) {
+    errors.push({ ruleId: rule.id, message: 'ast-pattern requires "pattern": a non-empty ast-grep code pattern string, or an ast-grep rule object with a non-empty "rule" (e.g. {"rule": {"kind": "type_identifier", "regex": "^Map$"}})' });
   }
 
   if (rule.language !== undefined) {

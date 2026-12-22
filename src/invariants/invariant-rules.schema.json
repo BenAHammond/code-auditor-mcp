@@ -120,9 +120,19 @@
               "required": ["pattern"],
               "properties": {
                 "pattern": {
-                  "type": "string",
-                  "minLength": 1,
-                  "description": "ast-grep pattern to match AST nodes (e.g. 'new Function($$$)')."
+                  "description": "An ast-grep code pattern to match AST nodes (e.g. 'new Function($$$)'), or an ast-grep rule object for what a snippet cannot express (e.g. {\"rule\": {\"kind\": \"type_identifier\", \"regex\": \"^Map$\"}}).",
+                  "oneOf": [
+                    { "type": "string", "minLength": 1 },
+                    {
+                      "type": "object",
+                      "required": ["rule"],
+                      "properties": {
+                        "rule": { "type": "object", "minProperties": 1 },
+                        "constraints": { "type": "object" }
+                      },
+                      "additionalProperties": false
+                    }
+                  ]
                 },
                 "language": {
                   "type": "string",
