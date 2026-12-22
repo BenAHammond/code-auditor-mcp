@@ -19,6 +19,8 @@ export type FunctionLike = {
   column?: number;
   parameterCount: number;
   parameterNames: string[];
+  /** Parameters left out of the count as ambient scope (Go's `ctx`). */
+  ambientParameterNames?: string[];
   lineCount: number;
   complexity: number;
   concernGroups: string[];
@@ -37,7 +39,7 @@ export function collectFunctionLikes(symbols: readonly FileSymbols[]): FunctionL
       out.push(s);
     } else if (s.kind === 'class') {
       for (const m of s.methods) {
-        out.push({ name: m.name, file: s.file, line: m.line, column: m.column, parameterCount: m.parameterCount, parameterNames: m.parameterNames, lineCount: m.lineCount, complexity: m.complexity, concernGroups: m.concernGroups });
+        out.push({ name: m.name, file: s.file, line: m.line, column: m.column, parameterCount: m.parameterCount, parameterNames: m.parameterNames, ambientParameterNames: m.ambientParameterNames, lineCount: m.lineCount, complexity: m.complexity, concernGroups: m.concernGroups });
       }
     }
   }

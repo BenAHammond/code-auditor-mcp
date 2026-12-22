@@ -33,14 +33,20 @@ import { detectFunctionConcerns, votingConcerns, CONCERN_LABELS, isFunctionNodeT
  *
  * @param parameters - The extracted parameters.
  * @param adapter - The file's language adapter.
- * @returns The count and names the size and documentation rules read.
+ * @returns The count and names the size and documentation rules read, and the
+ *   names of the ambient parameters left out of them.
  */
 function parameterReadings(
   parameters: readonly ParameterInfo[],
   adapter: LanguageAdapter,
-): { parameterCount: number; parameterNames: string[] } {
+): { parameterCount: number; parameterNames: string[]; ambientParameterNames?: string[] } {
   const counted = parameters.filter((p) => !adapter.isAmbientParameter?.(p));
-  return { parameterCount: counted.length, parameterNames: counted.map((p) => p.name) };
+  const ambient = parameters.filter((p) => adapter.isAmbientParameter?.(p)).map((p) => p.name);
+  return {
+    parameterCount: counted.length,
+    parameterNames: counted.map((p) => p.name),
+    ...(ambient.length > 0 ? { ambientParameterNames: ambient } : {}),
+  };
 }
 /**
  * Builtin / standard-library type names excluded from the open-closed

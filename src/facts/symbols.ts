@@ -35,6 +35,9 @@ export type FileMethodSymbol = {
   column?: number;
   parameterCount: number;
   parameterNames: string[];
+  /** Parameters left out of `parameterCount` because the language passes them
+   *  as ambient scope (Go's `ctx context.Context`); absent when there are none. */
+  ambientParameterNames?: string[];
   lineCount: number;
   complexity: number;
   /** True when the method body contains a `throw` (LSP override signal). */
@@ -68,6 +71,9 @@ export type FileFunctionSymbol = {
   isAsync?: boolean;
   parameterCount: number;
   parameterNames: string[];
+  /** Parameters left out of `parameterCount` because the language passes them
+   *  as ambient scope (Go's `ctx context.Context`); absent when there are none. */
+  ambientParameterNames?: string[];
   lineCount: number;
   complexity: number;
   /** Voting concern-group labels (empty = single-purpose); SRP reads these. */

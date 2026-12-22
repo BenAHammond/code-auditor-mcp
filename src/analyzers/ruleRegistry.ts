@@ -216,7 +216,7 @@ export const RULE_REGISTRY: Record<string, Readonly<RuleRegistryEntry>> = {
   'parameter-count': {
     input: ['files'],
     resolvable: true,
-    message: 'Function "{name}" has {params} parameters, exceeding the maximum of {max}. Consider using an options object.',
+    message: 'Function "{name}" has {params} parameters{besides ambient}, exceeding the maximum of {max}. {remedy: an options object; a Go params struct with ctx kept first; a Lua table of fields}',
     docs: 'parameter-count',
     thresholds: ['maxParametersPerMethod'],
     thresholdRationale: '4 flagged ordinary dependency-injected constructors and config functions. 6 is where an options object is clearly warranted.',

@@ -368,16 +368,25 @@ const functionLength = makeSizeRule({
 
 // ── parameter-count ─────────────────────────────────────────────────────────
 
+/** The file's language's way to cut down a function's parameters. */
+function bundleRemedy(fn: FunctionLike): string {
+  return idiomFor(fn.file, 'bundleParameters')({ name: fn.name, count: fn.parameterCount, ambient: fn.ambientParameterNames ?? [] });
+}
+
 const parameterCount = makeSizeRule({
   id: 'parameter-count',
   severity: 'high',
   thresholdKey: 'maxParametersPerMethod',
   fallback: 6,
   measure: (fn) => fn.parameterCount,
-  messageFor: (fn, max) => `Function "${fn.name}" has ${fn.parameterCount} parameters, exceeding the maximum of ${max}. Consider using an options object.`,
+  messageFor: (fn, max) => {
+    const ambient = fn.ambientParameterNames ?? [];
+    const besides = ambient.length > 0 ? ` besides ${ambient.join(', ')}` : '';
+    return `Function "${fn.name}" has ${fn.parameterCount} parameters${besides}, exceeding the maximum of ${max}. ${bundleRemedy(fn)}`;
+  },
   resolutionFor: (fn) => ({
     action: 'bundle-params',
-    summary: `Bundle the ${fn.parameterCount} parameters of "${fn.name}" into an options object.`,
+    summary: bundleRemedy(fn),
     symbols: fn.parameterNames,
     files: [fn.file],
     lines: [fn.line],

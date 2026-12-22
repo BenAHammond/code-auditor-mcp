@@ -58,6 +58,9 @@ export interface LanguageIdioms {
   unescapedHtml?(site: UnescapedHtmlSite): string;
   /** The message for `construct` ending the process outside an entry point. */
   processExit?(construct: string): string;
+  /** How to cut down a function's parameters: `count` counted ones, after the
+   *  `ambient` ones the language passes as scope and keeps separate. */
+  bundleParameters?: (fn: { readonly name: string; readonly count: number; readonly ambient: readonly string[] }) => string;
   /** The checker that reports a deprecated call (cited in the message). */
   deprecationAuthority?: string;
   /** The call that aborts where the convention is to return an error. */
@@ -90,6 +93,7 @@ export interface LanguageIdioms {
 
 const TYPESCRIPT: LanguageIdioms = {
   envRead: (variable) => `process.env.${variable}`,
+  bundleParameters: ({ name, count }) => `Bundle the ${count} parameters of "${name}" into an options object.`,
   commandInjection: (fnName) =>
     `Unsafe process invocation: ${fnName}() is passed a command built by interpolation/concatenation, so a value can become a shell command. ` +
     'Pass the command as a string literal and arguments as an argv array (execFileSync/spawn), never a shell string.',
@@ -129,6 +133,11 @@ const TYPESCRIPT: LanguageIdioms = {
 
 const GO: LanguageIdioms = {
   envRead: (variable) => `os.Getenv("${variable}")`,
+  // The context package: pass a Context explicitly, as the first parameter,
+  // never inside a struct.
+  bundleParameters: ({ name, count, ambient }) => ambient.length > 0
+    ? `Group the ${count} parameters of "${name}" other than ${ambient.join(', ')} into a params struct (\`type ${name}Params struct{…}\`) and keep ${ambient[0]} as the first argument.`
+    : `Group the ${count} parameters of "${name}" into a params struct (\`type ${name}Params struct{…}\`).`,
   sqlSpliceRemedy: (runs) =>
     `The SQL passed to ${runs} splices in a value not proven safe (\`+\` or \`fmt.Sprintf\` with \`%s\`). Pass the value as a bind argument through the wrapper (\`$1\` / \`?\` placeholders) instead of building it into the SQL text.`,
   commandInjection: (fnName) =>
@@ -176,6 +185,7 @@ const GO: LanguageIdioms = {
 };
 
 const LUA: LanguageIdioms = {
+  bundleParameters: ({ name, count }) => `Pass the ${count} parameters of "${name}" as one table of named fields.`,
   sqlSpliceRemedy: (runs) =>
     `The SQL passed to ${runs} concatenates a value with \`..\`. Bind it through the driver's placeholders, or wrap it in the connector's escape (escape_literal for a value, escape_identifier for a name) instead of quoting it by hand.`,
 };
