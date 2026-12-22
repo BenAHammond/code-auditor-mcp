@@ -406,6 +406,11 @@ export type ResolvedQuery = {
   /** Per bound value, the lines of the same-function calls whose result scan
    *  is its only assignment (see DataAccessCallCandidate.bindArgOrigins). */
   bindArgOrigins?: readonly (readonly number[] | null)[];
+  /** The parameter names of the function around the call (see
+   *  DataAccessCallCandidate.enclosingParameters). */
+  enclosingParameters?: readonly string[];
+  /** Whether the WHERE picks rows by equality to a bound value. */
+  whereBindsCallerValue?: boolean;
   hasParameterizedQuery: boolean;
   hasSqlInjectionRisk: boolean;
   /** True when the injection risk is manually quote-escaped (downgrades severity). */

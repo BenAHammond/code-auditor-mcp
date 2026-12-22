@@ -187,6 +187,10 @@ export type DataAccessCallCandidate = {
    *  assignment, or null when anything else assigns it. Absent when the
    *  language cannot tell or the call binds nothing (Go: `goBindArgOrigins`). */
   readonly bindArgOrigins?: readonly (readonly number[] | null)[];
+  /** The parameter (and receiver) names of the function around the call:
+   *  whether a tenant value is in scope. Absent when the language does not
+   *  record them (Go: `goEnclosingParameters`). */
+  readonly enclosingParameters?: readonly string[];
   /** `shouldSkipCallForTemplateArg` — drop a call rediscovered via its template
    *  argument (a multi-line template starts on a later line than its call, so the
    *  line dedup does not collapse them). */

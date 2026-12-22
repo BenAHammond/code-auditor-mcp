@@ -35,6 +35,16 @@ export function goBindArgOrigins(call: GoSyntaxNode): (number[] | null)[] | null
   return bound.map((a) => scannedOnlyFrom(unparen(a).text, fn, line));
 }
 
+/**
+ * The names the function around a Go call binds as parameters or receiver.
+ * @param call The database method's `call_expression`.
+ * @returns The names, or null outside a function.
+ */
+export function goEnclosingParameters(call: GoSyntaxNode): string[] | null {
+  const fn = enclosingFunction(call);
+  return fn ? [...parameterNames(fn)] : null;
+}
+
 /** The lines of the calls whose `.Scan(&path)` is `path`'s only write in `fn`,
  *  all before `line`; null otherwise. */
 function scannedOnlyFrom(path: string, fn: GoSyntaxNode, line: number): number[] | null {

@@ -2217,6 +2217,33 @@ export function whereKeyPlaceholders(ast: AST): { column: string; placeholder: n
   return out;
 }
 
+/**
+ * True when anything in a statement's WHERE compares a column for equality
+ * (`=` or `IN`) with a bind placeholder: the statement picks rows by a value
+ * its caller supplies. Range comparisons, `IS NULL` and constants do not.
+ * @param ast The parsed statement.
+ * @returns Whether the WHERE binds a caller value by equality.
+ */
+export function whereBindsCallerValue(ast: AST): boolean {
+  const isPlaceholder = (n: unknown): boolean => {
+    const v = n as { type?: string; value?: unknown } | null;
+    if (v?.type === 'var' || v?.type === 'origin' && v.value === '?') return true;
+    return v?.type === 'expr_list' && Array.isArray(v.value) && v.value.some(isPlaceholder);
+  };
+  let found = false;
+  const visit = (e: unknown): void => {
+    if (found || !e || typeof e !== 'object') return;
+    const b = e as { type?: string; operator?: string; left?: unknown; right?: unknown };
+    if (b.type === 'binary_expr' && (b.operator === '=' || b.operator === 'IN') && (isPlaceholder(b.left) || isPlaceholder(b.right))) {
+      found = true;
+      return;
+    }
+    for (const v of Object.values(e)) visit(v);
+  };
+  visit((ast as { where?: unknown }).where);
+  return found;
+}
+
 /** {@link whereColumnRefs}, recursive over nested read branches. */
 function whereColumnRefsOf(ast: AST): Set<string> {
   const refs = new Set<string>();

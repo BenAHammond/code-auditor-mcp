@@ -481,6 +481,63 @@ function uniqueColumnsForTables(tables: string[], resolution: ResolutionFact): R
 
 // ── missing-org-filter ──────────────────────────────────────────────────────
 
+/** The lowercased PRIMARY KEY columns of the named tables. */
+function primaryKeyColumns(tables: readonly string[], resolution: ResolutionFact): Set<string> {
+  return new Set(tables.flatMap((t) =>
+    resolution.tables.find((e) => e.name === t)?.columns.filter((c) => c.primaryKey).map((c) => c.name.toLowerCase()) ?? []));
+}
+
+/** Lowercase with separators dropped: `tenantID`, `tenant_id` → `tenantid`. */
+function foldName(name: string): string {
+  return name.toLowerCase().replace(/[-_]/g, '');
+}
+
+/** Whether a parameter name names a tenant value: a tenant column's name in
+ *  any case style, with or without its `id` suffix (`tenant`, `tenantID`,
+ *  `org_id` for `tenant_id` / `org_id`). */
+function namesTenant(parameter: string, tenantColumns: readonly string[]): boolean {
+  const p = foldName(parameter);
+  return tenantColumns.some((c) => {
+    const f = foldName(c);
+    return p === f || (f.endsWith('id') && p === f.slice(0, -2));
+  });
+}
+
+/**
+ * Whether a query deliberately walks every tenant: its function has no tenant
+ * value in scope, and its WHERE picks rows by no value a caller supplies
+ * (only ranges, `IS NULL`, constants). Unknown (the language records no
+ * parameters) is not across tenants.
+ */
+function runsAcrossTenants(call: ResolvedQuery, tenantColumns: readonly string[]): boolean {
+  if (!call.enclosingParameters || call.whereBindsCallerValue !== false) return false;
+  return !call.enclosingParameters.some((p) => namesTenant(p, tenantColumns));
+}
+
+/** The severe finding (not critical: no breach is proven) for a query that runs across every tenant: what was seen, and
+ *  what to do whether it is deliberate or serves one tenant. */
+function acrossTenantsFinding(call: ResolvedQuery, tables: readonly string[], column: string, symbol: string): Finding {
+  const statement = /\b(SELECT|UPDATE|DELETE|INSERT)\b/i.exec(call.queryText)?.[1]?.toUpperCase() ?? 'Query';
+  const fn = call.enclosingFunction ?? 'top-level code';
+  const filters = call.sqlWhereColumns?.length ? call.sqlWhereColumns.join(', ') : 'nothing';
+  return {
+    ruleId: 'missing-org-filter',
+    severity: 'severe',
+    message: `${statement} on ${tables.join(', ')} runs across every tenant: ${fn} has no tenant value and filters only by ${filters}. ` +
+      'If this is deliberate maintenance or an export, that is expected; if it serves one tenant, pass the tenant in and filter on it.',
+    file: call.file,
+    line: call.line,
+    column: call.column,
+    symbol,
+    resolution: {
+      action: 'add-tenant-predicate',
+      summary: `If ${fn} serves one tenant, take the tenant as a parameter and add ${column} to the WHERE on ${tables.join(', ')}. ` +
+        'If it is meant to span every tenant (eviction, a sweep, an export), dismiss this finding with that reason (`code-audit dismiss <fingerprint> --reason "…"`).',
+      symbols: [...tables],
+    },
+  };
+}
+
 /**
  * A judge of whether a query pins a table's primary key to a value its function
  * only ever scanned from tenant-scoped reads (`SELECT id … WHERE tenant_id=$1`
@@ -512,8 +569,7 @@ function scopedKeyLookup(
   const scoped = (c: ResolvedQuery): boolean => tenantScoped(c) || judge(c);
   const keyFromScopedReads = (call: ResolvedQuery): boolean => {
     if (!call.bindArgOrigins || !call.whereKeyPlaceholders?.length) return false;
-    const keys = new Set(call.tables.flatMap((t) =>
-      resolution.tables.find((e) => e.name === t)?.columns.filter((c) => c.primaryKey).map((c) => c.name.toLowerCase()) ?? []));
+    const keys = primaryKeyColumns(call.tables, resolution);
     return call.whereKeyPlaceholders.some(({ column, placeholder }) => {
       if (!keys.has(column)) return false;
       const origins = call.bindArgOrigins?.[placeholder - 1];
@@ -658,6 +714,11 @@ const missingOrgFilter: RuleDefinition<MissingOrgFilterNeeds> = {
 
       const symbol = `${call.enclosingFunction ?? 'top-level'}:${call.method}`;
       const column = tenantColumnOf(tables, resolution, tierSet.tenantColumns);
+      if (!targetFails && !conditionalBranch && runsAcrossTenants(call, tierSet.tenantColumns)) {
+        out.push(acrossTenantsFinding(call, tables, column, symbol));
+        continue;
+      }
+      const byKey = (call.sqlWhereColumns ?? []).some((c) => primaryKeyColumns(tables, resolution).has(c));
       out.push({
         ruleId: 'missing-org-filter',
         severity: 'critical',
@@ -676,7 +737,7 @@ const missingOrgFilter: RuleDefinition<MissingOrgFilterNeeds> = {
             ? `Add ${column} to the INSERT column list on ${tables.join(', ')} so the row is scoped to the current organization.`
             : conditionalBranch
               ? `Add ${column} to the WHERE predicate unconditionally on ${tables.join(', ')} — it is currently applied only when ${conditionalBranch} is present, so the query runs unscoped otherwise.`
-              : `Add ${column} to the WHERE predicate on ${tables.join(', ')} so this query is scoped to the current organization, not just by primary key. ` +
+              : `Add ${column} to the WHERE predicate on ${tables.join(', ')} so this query is scoped to the current organization${byKey ? ', not just by primary key' : ''}. ` +
                 'If the query is meant to span every tenant (a cleanup sweep, a global limit), dismiss this finding with that reason (`code-audit dismiss <fingerprint> --reason "…"`).',
           symbols: tables,
         },
