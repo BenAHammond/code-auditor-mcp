@@ -156,6 +156,9 @@ const COVERAGE_DIAGNOSTIC_KINDS = new Set([
   // Also a whole-run AuditDiagnostic: the files discovery left out because their
   // header declares them generated, named so a skipped file never reads as clean.
   'generated-excluded',
+  // Also whole-run: audited files whose header says a tool generated them in
+  // words no marker recognises, named once with how to declare them.
+  'generated-undeclared',
   // Also whole-run: a bare `changed` outside a git work tree cannot tell a new
   // file from an unchanged one, so files the edit created are not judged.
   'new-files-unknown',

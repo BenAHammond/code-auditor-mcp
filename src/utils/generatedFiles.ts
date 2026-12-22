@@ -28,6 +28,33 @@ export const GENERATED_MARKER = /^\/\/ Code generated .* DO NOT EDIT\.$/;
 /** How much of a file is read to find the header. */
 const HEADER_BYTES = 8 * 1024;
 
+/** Words a header uses to say a tool wrote the file, in any comment style
+ *  (`generated using openapi-typescript-codegen -- do not edit`). Not a
+ *  marker: a file that only says this is still audited; the audit names it
+ *  and says how to declare it (see {@link claimsGenerated}). */
+const GENERATED_CLAIM = /\b(?:auto-?generated|generated\s+(?:by|using|from|with)|do\s+not\s+edit|don'?t\s+edit)\b/i;
+
+/**
+ * Whether a file's leading comments say a tool wrote it, in words the
+ * convention's marker does not recognise. Only the comment lines before the
+ * first code line are read (`//`, `#`, and block comments).
+ *
+ * @param text - The file's text, or its first few KB.
+ * @returns true when a leading comment says the file is generated or not to be edited.
+ */
+export function claimsGenerated(text: string): boolean {
+  let inBlock = false;
+  for (const raw of text.split('\n')) {
+    const line = raw.trim();
+    if (line === '') continue;
+    const isComment = inBlock || line.startsWith('//') || line.startsWith('#') || line.startsWith('/*');
+    if (!isComment) return false;
+    if (GENERATED_CLAIM.test(line)) return true;
+    if (line.startsWith('/*') || inBlock) inBlock = !line.includes('*/');
+  }
+  return false;
+}
+
 /**
  * Whether a file's leading comment block carries the generated marker.
  *
@@ -103,11 +130,14 @@ export function declaredGenerated(root: string, files: readonly string[]): Map<s
  * @param files Absolute paths to classify.
  * @param root The project root, for reading `.gitattributes` through git;
  *   omitted, headers alone decide.
- * @returns The hand-written and the generated files.
+ * @returns The hand-written and the generated files, and, of the hand-written,
+ *   those whose header says it is generated in words no marker recognises
+ *   (`undeclared`: audited, and named so the repository can declare them).
  */
-export async function partitionGenerated(files: readonly string[], root?: string): Promise<{ source: string[]; generated: string[] }> {
+export async function partitionGenerated(files: readonly string[], root?: string): Promise<{ source: string[]; generated: string[]; undeclared: string[] }> {
   const source: string[] = [];
   const generated: string[] = [];
+  const undeclared: string[] = [];
   const declared = root ? declaredGenerated(root, files) : new Map<string, boolean>();
   for (const file of files) {
     const attribute = declared.get(file);
@@ -121,7 +151,9 @@ export async function partitionGenerated(files: readonly string[], root?: string
       try {
         const buf = Buffer.alloc(HEADER_BYTES);
         const { bytesRead } = await fh.read(buf, 0, HEADER_BYTES, 0);
-        isGenerated = declaresGenerated(buf.subarray(0, bytesRead).toString('utf-8'));
+        const header = buf.subarray(0, bytesRead).toString('utf-8');
+        isGenerated = declaresGenerated(header);
+        if (!isGenerated && claimsGenerated(header)) undeclared.push(file);
       } finally {
         await fh.close();
       }
@@ -130,5 +162,23 @@ export async function partitionGenerated(files: readonly string[], root?: string
     }
     (isGenerated ? generated : source).push(file);
   }
-  return { source, generated };
+  return { source, generated, undeclared };
+}
+
+/**
+ * The `.gitattributes` lines that would declare these files generated: one
+ * `<dir>/** linguist-generated` per directory holding several of them, else
+ * the file's own path.
+ *
+ * @param relativePaths - Project-relative paths of files that claim to be generated.
+ * @returns The lines, in path order.
+ */
+export function gitattributesLines(relativePaths: readonly string[]): string[] {
+  const byDir = new Map<string, string[]>();
+  for (const p of [...relativePaths].sort()) {
+    const dir = p.includes('/') ? p.slice(0, p.lastIndexOf('/')) : '';
+    byDir.set(dir, [...(byDir.get(dir) ?? []), p]);
+  }
+  return [...byDir.entries()].flatMap(([dir, paths]) =>
+    paths.length > 1 && dir ? [`${dir}/** linguist-generated`] : paths.map((p) => `${p} linguist-generated`));
 }
