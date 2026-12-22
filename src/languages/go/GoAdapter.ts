@@ -678,7 +678,8 @@ class GoPredicates extends GoExtraction {
     const range = n.namedChildren.find((c) => c?.type === 'range_clause');
     if (range) return { walks: goRangesOverLiteral(range.childForFieldName('right')) ? 'literal' : 'data', endsInExit, writes };
     const clause = n.namedChildren.find((c) => c?.type === 'for_clause');
-    return { walks: clause?.childForFieldName('condition') ? 'data' : 'none', endsInExit, writes };
+    const drainsPages = (statements?.namedChildren ?? []).some((s) => s?.type === 'if_statement' && goLeavesWhenEmpty(s));
+    return { walks: clause?.childForFieldName('condition') ? 'data' : 'none', endsInExit, writes, drainsPages };
   }
 
   isStringLiteral(node: ASTNode): boolean {
@@ -714,6 +715,16 @@ class GoPredicates extends GoExtraction {
 // ---------------------------------------------------------------------------
 // Optional capabilities slice
 // ---------------------------------------------------------------------------
+
+/** `if len(x) == 0 { return … }` / `{ break }`: the loop leaves when `x` is empty. */
+function goLeavesWhenEmpty(stmt: TreeSitterNode): boolean {
+  const condition = stmt.childForFieldName('condition')?.text.replace(/\s+/g, '') ?? '';
+  if (!/^len\([\w.]+\)==0$/.test(condition)) return false;
+  const block = stmt.childForFieldName('consequence');
+  const body = block?.namedChildren.find((c) => c?.type === 'statement_list') ?? block;
+  const only = body?.namedChildren.filter((c) => c && c.type !== 'comment');
+  return only?.length === 1 && (only[0]?.type === 'return_statement' || only[0]?.type === 'break_statement');
+}
 
 class GoOptionalCapabilities extends GoPredicates {
   extractInterfaces(ast: AST): InterfaceInfo[] {

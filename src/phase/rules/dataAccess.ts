@@ -684,8 +684,11 @@ const loopQuery: RuleDefinition<LoopQueryNeeds> = {
       out.push({
         ruleId: 'loop-query',
         severity: 'severe',
-        message: problem +
-          `This may cause N+1 performance issues. Consider batching queries or using a join.`,
+        message: problem + 'It runs once per item, an N+1 round trip.',
+        suggestion: (q.writes
+          ? 'Write the rows in one statement after the loop: a multi-row INSERT (`VALUES (…), (…)`), or the driver\'s bulk copy.'
+          : 'Read every row the loop needs in one query before it (`WHERE id = ANY($1)` / `IN (…)`, or a join), then look them up in memory.') +
+          ' If one query per item is deliberate (a bounded, concurrent per-item fetch), dismiss this finding with that reason (`code-audit dismiss <fingerprint> --reason "…"`).',
         file: q.file,
         line: q.line,
         column: q.column,

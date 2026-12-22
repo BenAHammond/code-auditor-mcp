@@ -1146,11 +1146,15 @@ export function classifyLoopQueries(
         symbol,
         loopLine: cand.loopLine,
         depth: cand.depth,
+        writes: cand.sqlArg !== null && SQL_WRITE_VERB.test(cand.sqlArg),
       });
     }
   }
   return out;
 }
+
+/** The opening verb of a statement that writes rows. */
+const SQL_WRITE_VERB = /^\s*(?:INSERT|UPDATE|DELETE|MERGE|REPLACE|UPSERT)\b/i;
 
 // ── `unproven-query-receivers` reduction (Spec 70 2c) ────────────────────────
 

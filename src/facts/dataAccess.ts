@@ -17,6 +17,8 @@ export interface LoopPass {
   readonly endsInExit: boolean;
   /** One of the query's arguments is a value the loop advances (a cursor, an offset). */
   readonly advancesArgument: boolean;
+  /** It leaves when a fetched page comes back empty (see `LoopShape.drainsPages`). */
+  readonly drainsPages?: boolean;
 }
 
 /**

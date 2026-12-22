@@ -34,6 +34,16 @@ function key(f: { file: string; line?: number; column?: number; rule: string; se
   return `${f.file}:${f.line ?? 0}:${f.column ?? 0}:${f.rule}:${f.severity}`;
 }
 
+/** Fixture lines several tests share. */
+const DB_DECL = "const db: D1Database = getDb();";
+const LOAD_FN = 'export function load(ids) {';
+const FOR_IDS = '  for (const id of ids) {';
+const QUERY_USER = '    db.query("SELECT * FROM users WHERE id = ?", [id]);';
+
+/** The loop in `body` (after the `db` declaration) raises no loop-query finding. */
+async function expectNoFinding(...body: string[]): Promise<void> {
+  expect((await slice([DB_DECL, '', ...body].join('\n'))).nu).toEqual([]);
+}
 /** Run the migrated slice, returning the identity multiset and the raw findings. */
 async function slice(source: string) {
   const fresh = await runLoopQueriesSlice([{ path: 'parity.ts', content: source }], undefined, 'sqlite');
@@ -52,11 +62,11 @@ describe('Spec 68 loop-query parity (migrated analyze(ctx) === golden reference)
 
   it('a plain N+1 fires once, anchored at the query receiver, with the loop line', async () => {
     const source = [
-      "const db: D1Database = getDb();",
+      DB_DECL,
       '',
-      'export function load(ids) {',
-      '  for (const id of ids) {',
-      '    db.query("SELECT * FROM users WHERE id = ?", [id]);',
+      LOAD_FN,
+      FOR_IDS,
+      QUERY_USER,
       '  }',
       '}',
     ].join('\n');
@@ -67,19 +77,19 @@ describe('Spec 68 loop-query parity (migrated analyze(ctx) === golden reference)
       line: 5,
       column: 5, // `db` receiver, 1-based
       severity: 'severe',
-      message: 'Database query inside loop (loop at line 4). ' +
-        'This may cause N+1 performance issues. Consider batching queries or using a join.',
+      message: 'Database query inside loop (loop at line 4). It runs once per item, an N+1 round trip.',
     });
+    expect(f.suggestion).toContain('Read every row the loop needs in one query before it');
     expect(f.symbol).toBeTruthy();
   });
 
   it('a loop issuing two queries still fires once (one finding per loop)', async () => {
     const source = [
-      "const db: D1Database = getDb();",
+      DB_DECL,
       '',
-      'export function load(ids) {',
-      '  for (const id of ids) {',
-      '    db.query("SELECT * FROM users WHERE id = ?", [id]);',
+      LOAD_FN,
+      FOR_IDS,
+      QUERY_USER,
       '    db.query("SELECT * FROM orders WHERE user_id = ?", [id]);',
       '  }',
       '}',
@@ -90,13 +100,13 @@ describe('Spec 68 loop-query parity (migrated analyze(ctx) === golden reference)
 
   it('two separate loops fire twice', async () => {
     const source = [
-      "const db: D1Database = getDb();",
+      DB_DECL,
       '',
-      'export function load(ids) {',
-      '  for (const id of ids) {',
-      '    db.query("SELECT * FROM users WHERE id = ?", [id]);',
+      LOAD_FN,
+      FOR_IDS,
+      QUERY_USER,
       '  }',
-      '  for (const id of ids) {',
+      FOR_IDS,
       '    db.query("SELECT * FROM orders WHERE user_id = ?", [id]);',
       '  }',
       '}',
@@ -107,7 +117,7 @@ describe('Spec 68 loop-query parity (migrated analyze(ctx) === golden reference)
 
   it('a nested loop attributes depth into the message', async () => {
     const source = [
-      "const db: D1Database = getDb();",
+      DB_DECL,
       '',
       'export function load(groups) {',
       '  for (const g of groups) {',
@@ -125,11 +135,11 @@ describe('Spec 68 loop-query parity (migrated analyze(ctx) === golden reference)
 
   it('a loop with no DB call does not fire', async () => {
     const source = [
-      "const db: D1Database = getDb();",
+      DB_DECL,
       '',
       'export function sum(ids) {',
       '  let total = 0;',
-      '  for (const id of ids) {',
+      FOR_IDS,
       '    total += id;',
       '  }',
       '  return total;',
@@ -141,7 +151,7 @@ describe('Spec 68 loop-query parity (migrated analyze(ctx) === golden reference)
 });
 
 describe('a loop over a collection literal runs a fixed number of times', () => {
-  const lines = (...body: string[]) => ['const db: D1Database = getDb();', '', ...body].join('\n');
+  const lines = (...body: string[]) => [DB_DECL, '', ...body].join('\n');
 
   it('for…of and .forEach over an array literal are not N+1', async () => {
     const { nu } = await slice(lines(
@@ -233,10 +243,10 @@ describe('a Go name resolves in the function that binds it', () => {
 });
 
 describe('pagination and retry loops are not per-item', () => {
-  const lines = (...body: string[]) => ['const db: D1Database = getDb();', '', ...body].join('\n');
+  const lines = (...body: string[]) => [DB_DECL, '', ...body].join('\n');
 
   it('keyset pagination: each pass fetches a page after the last id of the one before', async () => {
-    const { nu } = await slice(lines(
+    await expectNoFinding(
       'export async function allIds() {',
       '  const ids = [];',
       '  let lastId = 0;',
@@ -247,12 +257,11 @@ describe('pagination and retry loops are not per-item', () => {
       '    lastId = page[page.length - 1].id;',
       '  }',
       '}',
-    ));
-    expect(nu).toEqual([]);
+    );
   });
 
   it('bounded retry: the body returns on success and repeats only through continue', async () => {
-    const { nu } = await slice(lines(
+    await expectNoFinding(
       'export async function withRetry(sql) {',
       '  for (let attempt = 0; ; attempt++) {',
       '    try {',
@@ -263,8 +272,7 @@ describe('pagination and retry loops are not per-item', () => {
       '    throw new Error("gave up");',
       '  }',
       '}',
-    ));
-    expect(nu).toEqual([]);
+    );
   });
 
   it('a per-row statement inside a page loop is still reported', async () => {

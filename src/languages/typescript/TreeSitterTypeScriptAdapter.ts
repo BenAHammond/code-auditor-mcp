@@ -1021,15 +1021,17 @@ class TsPredicatesOptional extends TsPublicApi {
     const last = body?.type === 'statement_block' ? body.namedChildren.filter((c) => c && c.type !== 'comment').at(-1) : body;
     const endsInExit = last?.type === 'return_statement' || last?.type === 'break_statement' || last?.type === 'throw_statement';
     const writes = tsWrittenNames(n);
+    const drainsPages = body?.type === 'statement_block'
+      && body.namedChildren.some((s) => s?.type === 'if_statement' && tsLeavesWhenEmpty(s));
     switch (n.type) {
       case 'for_in_statement':
         return { walks: n.childForFieldName('right')?.type === 'array' ? 'literal' : 'data', endsInExit, writes };
       case 'for_statement':
-        if (n.childForFieldName('condition')?.type === 'empty_statement') return { walks: 'none', endsInExit, writes };
+        if (n.childForFieldName('condition')?.type === 'empty_statement') return { walks: 'none', endsInExit, writes, drainsPages };
         return { walks: stepsByBatch(n.childForFieldName('increment')) ? 'batch' : 'data', endsInExit, writes };
       case 'while_statement':
       case 'do_statement':
-        return { walks: 'none', endsInExit, writes };
+        return { walks: 'none', endsInExit, writes, drainsPages };
       case 'call_expression': {
         const callee = n.childForFieldName('function');
         const overLiteral = callee?.type === 'member_expression' && callee.childForFieldName('object')?.type === 'array';
@@ -2685,6 +2687,17 @@ function tsWrittenNames(node: TreeSitterNode): Set<string> {
   };
   visit(node);
   return names;
+}
+
+/** `if (x.length === 0) break;` / `if (!x.length) return …`: the loop leaves when `x` is empty. */
+function tsLeavesWhenEmpty(stmt: TreeSitterNode): boolean {
+  const condition = stmt.childForFieldName('condition')?.text.replace(/[\s()]/g, '') ?? '';
+  if (!/^(?:[\w.]+\.length===?0|![\w.]+\.length)$/.test(condition)) return false;
+  const consequence = stmt.childForFieldName('consequence');
+  const only = consequence?.type === 'statement_block'
+    ? consequence.namedChildren.filter((c) => c && c.type !== 'comment')
+    : consequence ? [consequence] : [];
+  return only.length === 1 && (only[0]?.type === 'return_statement' || only[0]?.type === 'break_statement');
 }
 
 /**

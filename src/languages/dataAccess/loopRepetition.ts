@@ -30,6 +30,7 @@ export function loopPasses(call: ASTNode, loops: readonly ASTNode[], adapter: La
       walks: shape.walks,
       endsInExit: shape.endsInExit,
       advancesArgument: [...args].some((name) => shape.writes.has(name)),
+      drainsPages: shape.drainsPages ?? false,
     };
   });
 }
@@ -43,7 +44,9 @@ export function loopPasses(call: ASTNode, loops: readonly ASTNode[], adapter: La
  *   through `continue`;
  * - it is pagination or batched work: it walks no collection, the statement
  *   reads or writes a batch of rows, and one of its arguments is a value the
- *   loop advances.
+ *   loop advances;
+ * - it drains pages: it walks no collection and leaves as soon as a fetch comes
+ *   back empty, so every statement in it runs once per page.
  * One loop over data anywhere in the chain makes it per-item again.
  *
  * @param passes The loops around the query, innermost first.
@@ -53,7 +56,8 @@ export function loopPasses(call: ASTNode, loops: readonly ASTNode[], adapter: La
 export function repeatsPerItem(passes: readonly LoopPass[], batch: boolean): boolean {
   return !passes.every((pass) =>
     pass.walks === 'literal' || pass.walks === 'batch' || pass.endsInExit
-    || (pass.walks === 'none' && batch && pass.advancesArgument));
+    || (pass.walks === 'none' && batch && pass.advancesArgument)
+    || (pass.walks === 'none' && pass.drainsPages === true));
 }
 
 /**

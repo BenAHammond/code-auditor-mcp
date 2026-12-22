@@ -466,6 +466,10 @@ export interface LoopShape {
    *  values it advances from one pass to the next. New declarations are not
    *  writes. */
   writes: ReadonlySet<string>;
+  /** Its body leaves it as soon as something it fetched comes back empty, at
+   *  the top level (`if len(page) == 0 { return }`, `if (!rows.length) break`):
+   *  it drains a source a page at a time. */
+  drainsPages?: boolean;
 }
 
 /** The shape of anything that is not a loop: data-driven, as a conservative default. */

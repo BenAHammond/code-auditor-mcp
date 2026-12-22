@@ -211,6 +211,8 @@ export type LoopQueryFact = {
   /** Set when the query is not in the loop itself but reached by the call at
    *  `line`: the functions on the way, first called first, and the query. */
   reaches?: { through: readonly string[]; file: string; line: number };
+  /** The statement's static SQL writes rows (INSERT, UPDATE, DELETE, MERGE). */
+  writes?: boolean;
 };
 
 
