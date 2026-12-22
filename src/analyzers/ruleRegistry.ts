@@ -1643,7 +1643,7 @@ export const RULE_REGISTRY: Record<string, Readonly<RuleRegistryEntry>> = {
   'raw-element': {
     input: ['files'],
     resolvable: true,
-    message: 'raw `<{element}>` — this project uses `{wrapper}` ({file}, rendered by {renders} components).',
+    message: 'raw `<{element}>` — this project uses `{wrapper}` ({file}, rendered in {renders} files).',
     docs: 'raw-element',
     thresholds: ['wrapperMinUsages', 'wrapperMinRenders'],
     samples: {

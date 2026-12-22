@@ -569,18 +569,24 @@ function buildWrapperMapFromConfig(
   return wrapperMap;
 }
 
-/** How many components render each component name in their JSX. */
+/**
+ * In how many files some component renders each component name. Files, not
+ * components: a one-off table whose two renderers sit side by side in one
+ * onboarding step is not what the project uses everywhere.
+ */
 function renderCounts(scanResults: ComponentScanResult[]): Map<string, number> {
-  const counts = new Map<string, number>();
+  const files = new Map<string, Set<string>>();
   for (const result of scanResults) {
     for (const component of result.components) {
       for (const tag of new Set(component.jsxElements ?? [])) {
         if (tag === component.name) continue;
-        counts.set(tag, (counts.get(tag) ?? 0) + 1);
+        let seen = files.get(tag);
+        if (!seen) files.set(tag, (seen = new Set()));
+        seen.add(component.filePath);
       }
     }
   }
-  return counts;
+  return new Map([...files].map(([tag, seen]) => [tag, seen.size]));
 }
 
 /** The string `type` a component's own `<element>` pins, if every one it renders pins the same. */
@@ -599,7 +605,7 @@ function pinnedTypeOf(component: ComponentScanResult['components'][number], elem
 /**
  * Auto-detect each watched element's wrapper: an exported component that
  * renders the element, is named for it (`Button`, `TextArea`, `DataTable`) and
- * is rendered by at least `minRenders` other components. The most-rendered one
+ * is rendered in at least `minRenders` files. The most widely rendered one
  * wins, the shorter name on a tie. A component named for something else (a
  * password pair, a one-off button that opens a dialog), barely used, or
  * sharing its name with another exported component (which one a tag means
@@ -749,7 +755,7 @@ export function checkRawElements(
       const { wrapperName, wrapperFile, renders, pinnedType } = loc.wrapper;
       const shownFile = projectRoot ? relative(projectRoot, wrapperFile) : wrapperFile;
       const tag = pinnedType ? `<${loc.element} type="${pinnedType}">` : `<${loc.element}>`;
-      const usedBy = renders ? `, rendered by ${renders} components` : '';
+      const usedBy = renders ? `, rendered in ${renders} files` : '';
 
       violations.push({
         file: loc.filePath,

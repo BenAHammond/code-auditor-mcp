@@ -1595,8 +1595,8 @@ export interface ReactAnalyzerConfig {
   componentMap?: Record<string, string>;
   /** Minimum call sites before a raw-element usage becomes a finding. Default 5. */
   wrapperMinUsages?: number;
-  /** How many other components must render an auto-detected wrapper before it
-   *  counts as what this project uses for its element. Default 2. */
+  /** In how many files other components must render an auto-detected wrapper
+   *  before it counts as what this project uses for its element. Default 2. */
   wrapperMinRenders?: number;
   /** Intrinsic elements that trigger raw-element detection. Default ['button', 'input', 'select', 'textarea', 'table']. */
   rawElementWatchList?: string[];

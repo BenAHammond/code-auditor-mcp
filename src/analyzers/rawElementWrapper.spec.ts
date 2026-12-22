@@ -100,9 +100,18 @@ describe('raw-element names the widely rendered wrapper', () => {
 
   it('gives the wrapper path relative to the project root, with how widely it is used', () => {
     const [finding] = run([component('Button', ['button']), ...renderersOf('Button', 3), ...rawUsers('button', 5)]);
-    expect(finding.message).toContain('(src/Button.tsx, rendered by 3 components)');
+    expect(finding.message).toContain('(src/Button.tsx, rendered in 3 files)');
     expect(finding.message).not.toContain(ROOT);
     expect(finding.suggestion).toContain('Render <Button> here instead of a raw <button>');
+  });
+
+  it('does not take a component rendered only inside one file as the wrapper', () => {
+    // Two components in one onboarding step render the onboarding table; no other file does.
+    const step = component('StepOne', ['OnboardingTable', 'div']);
+    step.components.push({ ...step.components[0], name: 'StepOneSummary', line: 30 });
+    const onboarding = component('OnboardingTable', ['table', 'TableHeader']);
+    const rawUsers = Array.from({ length: 5 }, (_, i) => component(`Report${i}`, ['div', 'table']));
+    expect(run([step, onboarding, ...rawUsers])).toEqual([]);
   });
 
   it('applies a wrapper that pins type="file" only to raw file inputs', () => {
