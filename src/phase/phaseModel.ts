@@ -184,7 +184,7 @@ export interface PhaseInfra {
   enabledRules?: ReadonlySet<string>;
   /** The lines the audited edit adds, per absolute file path: an edit-scoped
    *  rule's (`judgesEdits`) findings are kept only on these lines. */
-  editLines?: ReadonlyMap<string, import('../facts/edits.js').AddedLines>;
+  editLines?: Readonly<Record<string, import('../facts/edits.js').AddedLines>>;
   /** Both sides of every test file the audited edit changes (matched by the
    *  coverage `testGlobs`), read whether or not the audit judges the test. */
   testDiffs?: readonly import('../facts/edits.js').FileDiff[];

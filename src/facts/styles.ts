@@ -271,33 +271,3 @@ export interface UtilityClassResolution {
   tier: 'probe' | 'arbitrary-value' | 'none';
 }
 
-/**
- * Whether a class name is a Tailwind utility of the project, as the
- * styles/undefined-class rule asks it. The phase supplies one bound to the
- * project's Tailwind setup (src/phase/tailwindClasses.ts); the rule never
- * reads the project itself.
- */
-export interface TailwindClassResolver {
-  /** The project's Tailwind setup was found but could not be loaded. */
-  readonly configFailed: boolean;
-  /** Why it could not be loaded, when it failed. */
-  readonly configFailureReason: string | null;
-  /** The project has a Tailwind setup. */
-  readonly hasTailwindConfig: boolean;
-  /** The setup's config file, when there is one. */
-  readonly tailwindConfigPath: string | null;
-  /** The compile probe can validate names. */
-  readonly probeReady: boolean;
-  /** Validate names with the compile probe, caching the answers resolve reads. */
-  validateBatch(candidates: string[]): Promise<Set<string>>;
-  /** Whether a class name is a known utility, and which tier decided it. */
-  resolve(className: string): UtilityClassResolution;
-  /** The class name without its variant prefixes (`md:hover:`). */
-  stripVariantPrefix(className: string): string;
-}
-
-/** Options for binding a resolver to the project. */
-export interface TailwindClassOptions {
-  /** Extra class names configured as valid. */
-  readonly customClasses?: ReadonlySet<string>;
-}

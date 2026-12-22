@@ -5,7 +5,7 @@
  */
 
 import { getTailwindExpander } from '../styles/tailwindUtilityExpander.js';
-import type { TailwindClassOptions, TailwindClassResolver } from '../facts/styles.js';
+import type { TailwindClassOptions, TailwindClassResolver } from './types.js';
 
 /**
  * A resolver provider bound to one project root.

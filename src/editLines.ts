@@ -99,12 +99,12 @@ export function editLines(projectRoot: string, files: readonly string[], base?: 
   } catch (err) {
     return { kind: 'unavailable', reason: `git could not measure the edit against ${from}: ${err instanceof Error ? err.message.split('\n')[0] : String(err)}` };
   }
-  const byFile = new Map<string, AddedLines>();
+  const byFile: Record<string, AddedLines> = {};
   for (const file of files) {
     // git names files by their real path; the audit by the path it was given
     // (they differ under a symlinked directory such as macOS's /var).
     const real = realPath(file);
-    byFile.set(path.resolve(file), untracked.has(real) ? 'whole' : added.get(real) ?? new Set<number>());
+    byFile[path.resolve(file)] = untracked.has(real) ? 'whole' : [...(added.get(real) ?? [])].sort((a, b) => a - b);
   }
   return { kind: 'known', base: from, byFile };
 }
@@ -147,10 +147,10 @@ export function workTreeChangedFiles(projectRoot: string): string[] | null {
  * @param line - The finding's line; a finding without one is not on an added line.
  * @returns True when the edit added that line.
  */
-export function onAddedLine(lines: ReadonlyMap<string, AddedLines>, file: string, line: number | undefined): boolean {
-  const added = lines.get(path.resolve(file));
+export function onAddedLine(lines: Readonly<Record<string, AddedLines>>, file: string, line: number | undefined): boolean {
+  const added = Object.hasOwn(lines, path.resolve(file)) ? lines[path.resolve(file)] : undefined;
   if (added === undefined || line === undefined) return false;
-  return added === 'whole' || added.has(line);
+  return added === 'whole' || added.includes(line);
 }
 
 

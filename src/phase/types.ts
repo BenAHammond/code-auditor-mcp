@@ -986,7 +986,7 @@ export type AnalysisContext<N extends Needs> = {
    *  tests build whole-fixture contexts and leave it unset (= whole repository). */
   readonly scoped?: boolean;
   /** The lines the audited edit adds per absolute file path; absent outside an edit. */
-  readonly editLines?: ReadonlyMap<string, import('../facts/edits.js').AddedLines>;
+  readonly editLines?: Readonly<Record<string, import('../facts/edits.js').AddedLines>>;
   /** Both sides of every test file the audited edit changes; absent outside an edit. */
   readonly testDiffs?: readonly import('../facts/edits.js').FileDiff[];
   /** Both sides of every checker config file the audited edit changes; absent outside an edit. */
@@ -1012,7 +1012,7 @@ export type AnalysisContext<N extends Needs> = {
   readonly emitCandidate?: (candidate: CandidateSite) => void;
   /** The project's Tailwind class resolver, bound by the phase (a rule that
    *  validates class names asks here instead of reading the project). */
-  readonly tailwindClasses?: (options: import('../facts/styles.js').TailwindClassOptions) => Promise<import('../facts/styles.js').TailwindClassResolver>;
+  readonly tailwindClasses?: (options: TailwindClassOptions) => Promise<TailwindClassResolver>;
 };
 
 /** One finding, in the unified shape §7 converges on (one `ruleId` field). */
@@ -1165,7 +1165,7 @@ import type { ReactComponentScan, ReactComponentMetadata, ReactComponentImport, 
 
 
 
-import type { StyleDeclarationsFile, StylesDeclaration, StylesToken, StylesClassUsage, DefinedClassesFact, UnreadStyleSourceFact, StylesNormalizedValue } from '../facts/styles.js';
+import type { UtilityClassResolution, StyleDeclarationsFile, StylesDeclaration, StylesToken, StylesClassUsage, DefinedClassesFact, UnreadStyleSourceFact, StylesNormalizedValue } from '../facts/styles.js';
 
 
 
@@ -1408,4 +1408,37 @@ export interface CorpusProcessor<K extends CorpusFactKind, N extends readonly Fa
    *  non-null reason marks the fact incomplete, so a rule reading it reports
    *  `incomplete` rather than a `clean` it could not have observed. */
   incomplete?(output: FactShapes[K], facts: { readonly [J in N[number]]: FactShapes[J] }): string | null;
+}
+
+// The Tailwind class resolver is a service bound to the project (it loads the
+// Tailwind setup and runs a compile probe), not a fact, so it lives here.
+/**
+ * Whether a class name is a Tailwind utility of the project, as the
+ * styles/undefined-class rule asks it. The phase supplies one bound to the
+ * project's Tailwind setup (src/phase/tailwindClasses.ts); the rule never
+ * reads the project itself.
+ */
+export interface TailwindClassResolver {
+  /** The project's Tailwind setup was found but could not be loaded. */
+  readonly configFailed: boolean;
+  /** Why it could not be loaded, when it failed. */
+  readonly configFailureReason: string | null;
+  /** The project has a Tailwind setup. */
+  readonly hasTailwindConfig: boolean;
+  /** The setup's config file, when there is one. */
+  readonly tailwindConfigPath: string | null;
+  /** The compile probe can validate names. */
+  readonly probeReady: boolean;
+  /** Validate names with the compile probe, caching the answers resolve reads. */
+  validateBatch(candidates: string[]): Promise<Set<string>>;
+  /** Whether a class name is a known utility, and which tier decided it. */
+  resolve(className: string): UtilityClassResolution;
+  /** The class name without its variant prefixes (`md:hover:`). */
+  stripVariantPrefix(className: string): string;
+}
+
+/** Options for binding a resolver to the project. */
+export interface TailwindClassOptions {
+  /** Extra class names configured as valid. */
+  readonly customClasses?: ReadonlySet<string>;
 }

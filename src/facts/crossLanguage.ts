@@ -53,8 +53,6 @@ export interface CrossLanguageEntity {
   
   // Metadata
   metadata?: Record<string, unknown>;    // Language-specific extra data
-  createdAt?: Date;
-  updatedAt?: Date;
 }
 
 /**
@@ -102,7 +100,7 @@ export interface APIContract {
   authentication?: AuthenticationSpec;   // Auth requirements
   rateLimit?: RateLimitSpec;            // Rate limiting info
   deprecated?: boolean;                  // Is this API deprecated
-  deprecationDate?: Date;                // When it will be removed
+  deprecationDate?: string;              // When it will be removed (ISO 8601 date)
   migration?: string;                    // Migration guide
 }
 

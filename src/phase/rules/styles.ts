@@ -46,9 +46,9 @@
  * sides.
  */
 
-import type { TailwindClassResolver, StyleDeclarationsFile, StylesDeclaration, StylesClassUsage, DefinedClassesFact } from '../../facts/styles.js';
+import type { StyleDeclarationsFile, StylesDeclaration, StylesClassUsage, DefinedClassesFact } from '../../facts/styles.js';
 import { declareNeeds } from '../languageCoverage.js';
-import type { RuleDefinition, Finding, ColorValuesFact, ThresholdValues } from '../types.js';
+import type { RuleDefinition, Finding, ColorValuesFact, ThresholdValues, TailwindClassResolver } from '../types.js';
 import { ciede2000 } from '../colorMath.js';
 import { DEFAULT_COLOR_DELTA_E } from '../../config/defaults.js';
 import { join } from 'node:path';

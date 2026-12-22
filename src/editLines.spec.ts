@@ -76,7 +76,7 @@ describe('editLines', () => {
     repo(dir, '', ['new.ts']);
     const edit = editLines(dir, [path.join(dir, 'new.ts')]);
     if (edit.kind !== 'known') throw new Error(edit.reason);
-    expect(edit.byFile.get(path.join(dir, 'new.ts'))).toBe('whole');
+    expect(edit.byFile[path.join(dir, 'new.ts')]).toBe('whole');
   });
 
   it('says why when there is no git base', () => {

@@ -498,6 +498,31 @@
       "message": "src/core/ is the portable core: it imports only src/facts/ and other src/core/ files. Anything else in the repo sits above it; pass what core needs in as a fact or a parameter.",
       "from": "src/core/**/!(*.spec|*.test).ts",
       "to": "src/!(core|facts)/**"
+    },
+    {
+      "id": "facts-are-json:types",
+      "kind": "ast-pattern",
+      "severity": "critical",
+      "message": "src/facts/ is the data boundary a native (Rust) core would read: every fact must survive JSON unchanged. Use arrays and plain records instead of Map/Set, ISO strings instead of Date, and keep services (objects with methods, Promises) in the layer that owns them, such as src/phase.",
+      "pattern": {
+        "rule": {
+          "kind": "type_identifier",
+          "regex": "^(Map|Set|ReadonlyMap|ReadonlySet|WeakMap|WeakSet|Date|Promise|RegExp)$"
+        }
+      },
+      "path": "src/facts/**/!(*.spec|*.test).ts"
+    },
+    {
+      "id": "facts-are-json:methods",
+      "kind": "ast-pattern",
+      "severity": "critical",
+      "message": "src/facts/ is the data boundary a native (Rust) core would read: every fact must survive JSON unchanged. Use arrays and plain records instead of Map/Set, ISO strings instead of Date, and keep services (objects with methods, Promises) in the layer that owns them, such as src/phase.",
+      "pattern": {
+        "rule": {
+          "kind": "method_signature"
+        }
+      },
+      "path": "src/facts/**/!(*.spec|*.test).ts"
     }
   ]
 }

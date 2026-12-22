@@ -257,7 +257,7 @@ function shortCircuitRule(id: 'unreachable-code' | 'constant-condition', meta: t
 
 /** The first line an edit added to a file: 1 for a file new to git. */
 function firstAdded(lines: AddedLines): number | undefined {
-  return lines === 'whole' ? 1 : lines.size ? Math.min(...lines) : undefined;
+  return lines === 'whole' ? 1 : lines.length ? lines[0] : undefined;
 }
 
 const WEAKENING_WORDS = {
@@ -275,9 +275,9 @@ const WEAKENING_WORDS = {
  * @returns The findings; none when the edit changes no audited source.
  */
 export function detectWeakenedTests(
-  testDiffs: readonly FileDiff[], editLines: ReadonlyMap<string, AddedLines>, isTest: (file: string) => boolean, projectRoot: string,
+  testDiffs: readonly FileDiff[], editLines: Readonly<Record<string, AddedLines>>, isTest: (file: string) => boolean, projectRoot: string,
 ): Finding[] {
-  const sources = [...editLines].filter(([file, lines]) => !isTest(file) && firstAdded(lines) !== undefined).map(([file]) => file);
+  const sources = Object.entries(editLines).filter(([file, lines]) => !isTest(file) && firstAdded(lines) !== undefined).map(([file]) => file);
   // Assertions the edit adds to each test file: a removed assertion that the
   // same edit adds, verbatim, to another test file was moved, not removed.
   const addedElsewhere = new Map<string, number>();
@@ -285,7 +285,7 @@ export function detectWeakenedTests(
   for (const texts of addedHere.values()) for (const t of texts) addedElsewhere.set(t, (addedElsewhere.get(t) ?? 0) + 1);
   return testDiffs.flatMap((diff) => {
     const anchor = codeUnderTest(diff.file, sources);
-    const line = anchor ? firstAdded(editLines.get(anchor) ?? new Set()) : undefined;
+    const line = anchor ? firstAdded(Object.hasOwn(editLines, anchor) ? editLines[anchor] : []) : undefined;
     if (!anchor || line === undefined) return [];
     const test = path.relative(projectRoot, diff.file);
     const own = new Map<string, number>();
