@@ -141,6 +141,11 @@ function inDir(dir: string, scan: ComponentScanResult): ComponentScanResult {
   return { ...scan, filePath, components: scan.components.map((c) => ({ ...c, filePath })) };
 }
 
+/** `count` components outside the kit's folder that each render `name`. */
+function consumersOf(name: string, count: number): ComponentScanResult[] {
+  return renderersOf(name, count).map((scan) => inDir('features', scan));
+}
+
 describe('raw-element leaves the project\'s own primitives and role-changed elements alone', () => {
   const library = [
     component('Button', ['button']),
@@ -150,7 +155,7 @@ describe('raw-element leaves the project\'s own primitives and role-changed elem
   const named = (findings: ReturnType<typeof run>) => findings.map((f) => f.componentName);
 
   it('a peer primitive beside the wrapper (BigButton, rendered in 3 files) is not reported', () => {
-    const findings = run([...library, component('BigButton', ['button']), ...renderersOf('BigButton', 3)]);
+    const findings = run([...library, component('BigButton', ['button']), ...consumersOf('BigButton', 3)]);
     expect(named(findings)).not.toContain('BigButton');
     expect(findings).toHaveLength(5);
   });
@@ -167,7 +172,7 @@ describe('raw-element leaves the project\'s own primitives and role-changed elem
 
   it('a reused kit component beside the wrapper (Dialog\'s close button) is not reported', () => {
     const dialog = component('Dialog', ['div', 'button']);
-    const findings = run([...library, dialog, ...renderersOf('Dialog', 3)]);
+    const findings = run([...library, dialog, ...consumersOf('Dialog', 3)]);
     expect(named(findings)).not.toContain('Dialog');
     expect(findings).toHaveLength(5);
   });
@@ -176,7 +181,7 @@ describe('raw-element leaves the project\'s own primitives and role-changed elem
     const table = component('DataTable', ['table', 'RowButton']);
     const helper = { ...table.components[0], name: 'RowButton', isExported: false, jsxElements: ['button'], jsxElementDetails: [{ tagName: 'button', line: 9, attributes: [] }] };
     const file = { ...table, components: [table.components[0], helper] } as ComponentScanResult;
-    const findings = run([...library, file, ...renderersOf('DataTable', 3)]);
+    const findings = run([...library, file, ...consumersOf('DataTable', 3)]);
     expect(named(findings)).not.toContain('RowButton');
   });
 
@@ -186,6 +191,11 @@ describe('raw-element leaves the project\'s own primitives and role-changed elem
     const file = { ...screen, components: [screen.components[0], helper] } as ComponentScanResult;
     const findings = run([...library, file, ...renderersOf('SettingsScreen', 1)]);
     expect(named(findings)).toContain('Row');
+  });
+
+  it('a feature component rendered only by its neighbours is still reported, however often', () => {
+    const findings = run([...library, component('FooterBar', ['div', 'button']), ...renderersOf('FooterBar', 3)]);
+    expect(named(findings)).toContain('FooterBar');
   });
 
   it('a screen in the wrapper\'s folder, rendered once, is still reported', () => {

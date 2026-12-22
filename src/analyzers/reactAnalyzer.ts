@@ -592,6 +592,11 @@ function buildWrapperMapFromConfig(
  * onboarding step is not what the project uses everywhere.
  */
 function renderCounts(scanResults: ComponentScanResult[]): Map<string, number> {
+  return new Map([...renderingFiles(scanResults)].map(([tag, seen]) => [tag, seen.size]));
+}
+
+/** The files in which some component renders each component name. */
+function renderingFiles(scanResults: ComponentScanResult[]): Map<string, Set<string>> {
   const files = new Map<string, Set<string>>();
   for (const result of scanResults) {
     for (const component of result.components) {
@@ -603,7 +608,7 @@ function renderCounts(scanResults: ComponentScanResult[]): Map<string, number> {
       }
     }
   }
-  return new Map([...files].map(([tag, seen]) => [tag, seen.size]));
+  return files;
 }
 
 /** The string `type` a component's own `<element>` pins, if every one it renders pins the same. */
@@ -689,7 +694,8 @@ function changesRole(detail: { attributes: { name: string; valueKind: string; va
 
 /**
  * The wrapper's kit, as `file::component::element`: the reusable components
- * (rendered in at least `minRenders` files, and always in at least one) declared in the wrapper's own
+ * (rendered in at least `minRenders` files and at least one, one of them
+ * outside the component's directory) declared in the wrapper's own
  * directory, for each element they render that has a wrapper there
  * (`Dialog`'s close button, `Menu`'s trigger, `BigButton` beside `Button`).
  * A private helper declared in such a component's file belongs with it.
@@ -702,8 +708,14 @@ function kitComponents(
   wrapperMap: Map<string, RawElementWrapper>,
   minRenders: number,
 ): Set<string> {
-  const renders = renderCounts(scanResults);
-  const reused = (c: { name: string }) => (renders.get(c.name) ?? 0) >= Math.max(1, minRenders);
+  const renderedIn = renderingFiles(scanResults);
+  // Reused from elsewhere: rendered in enough files, one of them outside the
+  // component's own directory. A feature folder's components are rendered
+  // only by their neighbours; a kit's are consumed by the rest of the app.
+  const reused = (c: { name: string; filePath: string }) => {
+    const files = [...(renderedIn.get(c.name) ?? [])];
+    return files.length >= Math.max(1, minRenders) && files.some((f) => dirname(f) !== dirname(c.filePath));
+  };
   const kit = new Set<string>();
   for (const result of scanResults) {
     // A private helper (`RowButton` inside DataTable.tsx) is part of the
