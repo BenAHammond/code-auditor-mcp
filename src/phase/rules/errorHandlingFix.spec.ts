@@ -9,6 +9,13 @@ describe('error-handling convention fix', () => {
     expect(fix).toContain('code-audit dismiss <fingerprint>');
   });
 
+  it('a promise chain among try/catch is told to await it, and when the chain is right', () => {
+    const fix = errorHandlingFix('try-catch', 'promise-catch');
+    expect(fix).toContain('await the call inside `try { … } catch (err) { … }`');
+    expect(fix).toContain('If the promise cannot be awaited here (a callback that is not async)');
+    expect(fix).toContain('`code-audit dismiss <fingerprint> --reason "…"`');
+  });
+
   it('a shape with no named exception still gets the dismiss path', () => {
     expect(errorHandlingFix('try-catch', 'if-err')).toBe(
       'Do what the rest of the directory does: await the call inside `try { … } catch (err) { … }`, as the exemplar does. ' +
