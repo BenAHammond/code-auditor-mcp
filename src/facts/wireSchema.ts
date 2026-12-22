@@ -63,7 +63,8 @@ export interface WireSchemaFact {
   readonly language: string;
   readonly schemas: readonly WireSchema[];
   readonly aliases: readonly WireAlias[];
-  /** Property names the file's code declares or reads (`raw.user_id`). */
+  /** Property names the file's code reads or writes as a value (`raw.user_id`,
+   *  `{ user_id: … }`); not names a type only declares. */
   readonly reads: readonly string[];
   /** Keys the file's code writes into hand-built objects (`map[string]any{"status": …}`). */
   readonly sends: readonly string[];

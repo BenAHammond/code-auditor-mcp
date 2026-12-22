@@ -1,7 +1,7 @@
 /**
  * The TypeScript wire-schema reader: interfaces as the JSON shapes a client
  * reads, type aliases that are a primitive on the wire, and every property
- * name the file's code declares or reads.
+ * name the file's code reads or writes as a value.
  *
  * Serves `.ts`, `.tsx` and `.js` alike under one label, `typescript`: they are
  * one program, and a JavaScript file reading `raw.user_id` is evidence about
@@ -65,16 +65,22 @@ function aliasKind(text: string): string | null {
   return members.length > 0 && members.every((m) => /^'[^']*'$|^"[^"]*"$/.test(m)) ? 'string' : null;
 }
 
-/** Every property name the file declares or reads: member access, shorthand
- *  properties, string subscripts, quoted keys. */
+/** Type members name a field without reading one: a property an interface
+ *  or type literal declares, or a class field. */
+const DECLARING_MEMBERS = new Set(['property_signature', 'method_signature', 'public_field_definition']);
+
+/** Every property name the file's code reads or writes as a value: member
+ *  access, shorthand properties and patterns, string subscripts, object keys.
+ *  A name a type only declares is left out: an unrelated type that declares
+ *  the wire spelling is no evidence that this one is converted from it. */
 function propertyNames(root: ASTNode, source: string): string[] {
   const names = new Set<string>();
   walkAST(root, (n) => {
     if (n.type === 'property_identifier' || n.type === 'shorthand_property_identifier' || n.type === 'shorthand_property_identifier_pattern') {
-      names.add(getNodeText(n, source));
+      if (!DECLARING_MEMBERS.has(n.parent?.type ?? '')) names.add(getNodeText(n, source));
     } else if (n.type === 'string_fragment' && n.parent?.parent?.type === 'subscript_expression') {
       names.add(getNodeText(n, source));
-    } else if (n.type === 'string' && (n.parent?.type === 'pair' || n.parent?.type === 'property_signature')) {
+    } else if (n.type === 'string' && n.parent?.type === 'pair') {
       names.add(getNodeText(n, source).slice(1, -1));
     }
   });

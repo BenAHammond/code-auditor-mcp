@@ -152,6 +152,23 @@ describe('the same field spelled in another case style', () => {
     expect(f[0].message).toMatch(/declares 'signatureUnknown' and no typescript code reads 'signature_unknown'.*always undefined/);
   });
 
+  it('an unrelated type declaring the wire spelling is not evidence of a conversion', async () => {
+    const f = await findings({
+      'm.go': goStruct('Code', '\tID int64 `json:"id"`\n\tLabs *string `json:"labs"`'),
+      'code.ts': 'export interface Code { id: number; LABS: string | null }',
+      'panel.ts': 'export interface Panel { labs: number }',
+    });
+    expect(f.map((x) => [x.rule, x.field])).toEqual([['missing-field', 'labs']]);
+  });
+
+  it('code that reads the wire spelling from the response is a conversion', async () => {
+    await expectClean({
+      'm.go': goStruct('Code', '\tID int64 `json:"id"`\n\tLabs *string `json:"labs"`'),
+      'code.ts': 'export interface Code { id: number; LABS: string | null }\nexport function toCode(raw: { id: number; labs: string | null }): Code { return { id: raw.id, LABS: raw.labs }; }',
+      'panel.ts': 'export interface Panel { labs: number }',
+    });
+  });
+
 });
 
 describe('pairing by shape, not only by name', () => {
