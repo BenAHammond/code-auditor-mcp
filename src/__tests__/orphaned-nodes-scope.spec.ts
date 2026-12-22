@@ -40,13 +40,22 @@ function produce(path: string, source: string): Entity[] {
   }
 }
 
+/** A nested closure every case below defines. */
+const INNER = '  function inner() { return 1; }';
+
+/** The orphaned-nodes symbols for one TypeScript fixture. */
+async function orphanSymbols(path: string, lines: string[]): Promise<string[]> {
+  const findings = await analyzeDependencyGraph(produce(path, lines.join('\n')), {});
+  return findings.filter((f) => f.ruleId === 'orphaned-nodes').map((f) => f.symbol as string);
+}
+
 describe('orphaned-nodes — lexical scope (nested closures are not orphaned)', () => {
   it('extraction marks a nested function/arrow with metadata.isNested', () => {
     const entities = produce(
       '/fixture/scope.ts',
       [
         'export function outer() {',
-        '  function inner() { return 1; }',
+        INNER,
         '  const arrow = () => 1;',
         '  return inner() + arrow();',
         '}',
@@ -62,18 +71,7 @@ describe('orphaned-nodes — lexical scope (nested closures are not orphaned)', 
     // `inner` is called via `inner.call(null)` — a call form the flat graph
     // cannot model — and `outer` is exported, so `inner` is marked exported by
     // the parent-export walk as well as nested. Neither path may orphan it.
-    const entities = produce(
-      '/fixture/called.ts',
-      [
-        'export function outer() {',
-        '  function inner() { return 1; }',
-        '  return inner.call(null);',
-        '}',
-      ].join('\n'),
-    );
-    const findings = await analyzeDependencyGraph(entities, {});
-    const orphans = findings.filter((f) => f.ruleId === 'orphaned-nodes');
-    expect(orphans.map((f) => f.symbol)).toEqual([]);
+    expect(await orphanSymbols('/fixture/called.ts', ['export function outer() {', INNER, '  return inner.call(null);', '}'])).toEqual([]);
   });
 
   it('does not flag a closure returned as a value from its enclosing function', async () => {
@@ -81,18 +79,7 @@ describe('orphaned-nodes — lexical scope (nested closures are not orphaned)', 
     // so without the nesting guard it reads orphaned. (`outer` itself is a
     // genuinely-dead top-level function and may still be flagged; the point is
     // that the *closure* `inner` is exempt.)
-    const entities = produce(
-      '/fixture/returned.ts',
-      [
-        'function outer() {',
-        '  function inner() { return 1; }',
-        '  return inner;',
-        '}',
-      ].join('\n'),
-    );
-    const findings = await analyzeDependencyGraph(entities, {});
-    const orphans = findings.filter((f) => f.ruleId === 'orphaned-nodes');
-    expect(orphans.map((f) => f.symbol)).not.toContain('inner');
+    expect(await orphanSymbols('/fixture/returned.ts', ['function outer() {', INNER, '  return inner;', '}'])).not.toContain('inner');
   });
 
   it('still flags a genuinely-dead top-level function as orphaned', async () => {
