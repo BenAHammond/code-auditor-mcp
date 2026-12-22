@@ -429,6 +429,19 @@ export interface OptionalCapabilities {
   formatTemplate?(node: ASTNode, sourceCode: string): { format: ASTNode; verbs: RegExp; escapedPercent: string } | null;
 
   /**
+   * Is this identifier, where it is used, a handle the enclosing function was
+   * handed by its caller: one of its parameters, or a name destructured from
+   * one (\`const { tx } = args\`)? A method's receiver is not handed: it is the
+   * object itself. Writes on a handed handle run in whatever transaction the
+   * caller opened, so the caller owns their atomicity.
+   *
+   * @param identifier - An identifier node (a call chain's receiver root).
+   * @param sourceCode - The source text.
+   * @returns True when the name is bound from the enclosing function's parameters.
+   */
+  handedHandle?(identifier: ASTNode, sourceCode: string): boolean;
+
+  /**
    * The database round trips a file issues: one per call that sends a SQL
    * statement, read from the syntax tree (a statement's subqueries, UNION
    * branches or CTEs are one round trip). Absent for a language whose query

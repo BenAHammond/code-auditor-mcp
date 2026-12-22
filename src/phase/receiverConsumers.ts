@@ -374,6 +374,7 @@ function rehomeReference(
       rawQuery: ref.context,
       origin: ref.origin,
       ...(ref.schema ? { schemaName: ref.schema } : {}),
+      ...(ref.handedHandle ? { handedHandle: true } : {}),
     };
   }
 
@@ -632,8 +633,9 @@ export function classifySchemaUsage(
       const parsed = texts.map(({ text, dialect }) =>
         parseSqlTables(text, call.location, sourceCode, undefined, { dialect, dialectReason: null, resultRead: !call.resultDiscarded }).references,
       );
+      const handed = call.calleeType === 'member' && call.handedHandle === true;
       for (const ref of mergeTextReadings(parsed)) {
-        out.push(rehomeReference(ref, cand.file, cand.functions, cand.stringFragments));
+        out.push(rehomeReference(handed ? { ...ref, handedHandle: true } : ref, cand.file, cand.functions, cand.stringFragments));
       }
     }
 

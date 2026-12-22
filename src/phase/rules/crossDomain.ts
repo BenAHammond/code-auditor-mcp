@@ -384,6 +384,8 @@ interface WriterGroup {
   filePath: string;
   tableName: string;
   line: number;
+  /** Every write in the group runs on a handle the function was handed. */
+  handed: boolean;
 }
 
 /** A function's direct write set, keyed by coordinate identity. */
@@ -391,6 +393,9 @@ interface FuncWriteEntry {
   filePath: string;
   line: number;
   tables: Set<string>;
+  /** Every direct write runs on a handle the function was handed: the caller
+   *  owns the transaction boundary. */
+  handed: boolean;
 }
 
 /**
@@ -422,6 +427,7 @@ function groupWriteRows(usages: SchemaUsageFact[]): WriterGroup[] {
     const existing = grouped.get(gkey);
     if (existing) {
       if (u.line < existing.line) existing.line = u.line;
+      existing.handed &&= !!u.handedHandle;
     } else {
       grouped.set(gkey, {
         functionName: u.functionName ?? null,
@@ -430,6 +436,7 @@ function groupWriteRows(usages: SchemaUsageFact[]): WriterGroup[] {
         filePath: u.filePath,
         tableName: u.tableName,
         line: u.line,
+        handed: !!u.handedHandle,
       });
     }
   }
@@ -445,10 +452,11 @@ function groupWriterTables(rows: WriterGroup[]): Map<string, FuncWriteEntry> {
     const entry = funcWrites.get(key);
     if (entry) {
       entry.tables.add(row.tableName);
+      entry.handed &&= row.handed;
       // Anchor at the function's earliest write, whatever order rows arrive in.
       if (row.line < entry.line) entry.line = row.line;
     } else {
-      funcWrites.set(key, { filePath: row.filePath, line: row.line, tables: new Set([row.tableName]) });
+      funcWrites.set(key, { filePath: row.filePath, line: row.line, tables: new Set([row.tableName]), handed: row.handed });
     }
   }
   return funcWrites;
@@ -522,6 +530,9 @@ function flagTransactionBoundaryWrites(
     const allTables = expandWrittenTablesFact(key, funcData.tables, graph, usages, fnIdLookup);
     if (allTables.size < txnTableMax) continue;
     if (enclosingFunctionBatchesFact(batches, funcData.filePath, funcData.line)) continue;
+    // Every write runs on a handle the caller passed in, and no callee adds a
+    // table of its own: the caller owns the atomic unit, not this function.
+    if (funcData.handed && allTables.size === funcData.tables.size) continue;
 
     const tableList = [...allTables].sort().join(', ');
     findings.push({

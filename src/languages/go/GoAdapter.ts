@@ -18,6 +18,7 @@ import { goconstCountsLiteral } from './goconstPositions.js';
 import { baseTypeName } from '../typeName.js';
 import { buildGoImportMap, isGoNonDbStdlibPackage } from './goResolution.js';
 import { calleeText } from './goSyntax.js';
+import { goHandedHandle } from './goHandedHandle.js';
 import { FORMAT_VERB, goConcatOperands, goFormatCall, goNameValues, goSqlArgumentValues, goSqlPackageNames, goSqlArgument, goStatementSqlText, isGoSafeSqlExpression, isGoStringConcatenation, isGoStringLiteral, type GoSyntaxNode } from './goSqlSafety.js';
 import { DEFAULT_SQL_DIALECT, isSqlEvidence } from '../sql/sqlAst.js';
 import type { Node as TreeSitterNode } from 'web-tree-sitter';
@@ -1000,6 +1001,18 @@ export class TreeSitterGoAdapter extends GoOptionalCapabilities implements Langu
       values.push({ node: at, scalar: split.scalar[i] });
     }
     return { pieces: split.pieces, values };
+  }
+
+  /**
+   * A parameter of the enclosing function, not a method receiver (see
+   * {@link goHandedHandle}).
+   *
+   * @param identifier - An identifier node.
+   * @param _sourceCode - Unused: the syntax tree carries the text.
+   * @returns True when the name is one of the enclosing function's parameters.
+   */
+  handedHandle(identifier: ASTNode, _sourceCode: string): boolean {
+    return goHandedHandle(getRawNode(identifier));
   }
 
   /**

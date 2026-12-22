@@ -73,7 +73,7 @@ export function extractOrmRefs(
         const at = `${ormRef.table}\0${ormRef.type}\0${ormRef.location.line}\0${ormRef.location.column}`;
         if (seen.has(at)) continue;
         seen.add(at);
-        references.push({ table: ormRef.table, type: ormRef.type, location: ormRef.location, context: ormRef.context, objectOnly: ormRef.objectOnly, origin: ormRef.origin, relation: ormRef.relation, withKey: ormRef.withKey });
+        references.push({ table: ormRef.table, type: ormRef.type, location: ormRef.location, context: ormRef.context, objectOnly: ormRef.objectOnly, origin: ormRef.origin, relation: ormRef.relation, withKey: ormRef.withKey, ...(ormRef.handedHandle ? { handedHandle: true } : {}) });
       }
     } catch {
       // ORM extraction is best-effort — failures don't block raw-SQL extraction.

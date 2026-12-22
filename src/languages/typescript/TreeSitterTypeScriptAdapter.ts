@@ -51,6 +51,7 @@ import { admitsOnlyIdentifierText } from '../identifierPattern.js';
 import { isFieldOnlyWrittenSafe } from './tsFieldWrites.js';
 import { listedArguments } from '../callArguments.js';
 import { advancesFromWholeResult } from '../loopCursor.js';
+import { tsHandedHandle } from './tsHandedHandle.js';
 
 // ---------------------------------------------------------------------------
 // Source code storage
@@ -853,6 +854,18 @@ class TsPublicApi extends TsExtraction {
    * @param call - A `call_expression` node.
    * @returns True when the call, or its chain, stands as a statement of its own.
    */
+  /**
+   * A parameter of the enclosing function, or a name destructured from one
+   * (see {@link tsHandedHandle}).
+   *
+   * @param identifier - An identifier node.
+   * @param _sourceCode - Unused: the syntax tree carries the text.
+   * @returns True when the name is bound from the enclosing function's parameters.
+   */
+  handedHandle(identifier: ASTNode, _sourceCode: string): boolean {
+    return tsHandedHandle(getRawNode(identifier));
+  }
+
   callResultDiscarded(call: ASTNode): boolean {
     let node = getRawNode(call);
     for (let parent = node.parent; parent; parent = node.parent) {

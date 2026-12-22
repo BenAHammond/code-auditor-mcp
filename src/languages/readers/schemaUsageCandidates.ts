@@ -52,6 +52,7 @@ import {
 import { resolveReceiverRoot } from '../provenance/receiverRoot.js';
 import { extractImportSpecifiers } from './importSpecifiers.js';
 import { SQL_TAG_NAMES, hasSqlTag } from '../sql/sqlTags.js';
+import { chainRootHanded } from '../handedReceiver.js';
 
 /** Re-home one provenance-free `TableReference` to a `SchemaUsageFact` — the exact
  *  legacy re-home (`findClosestNodeAt` + `findEnclosingFunctionIdentity`). The
@@ -80,6 +81,7 @@ function rehomeRef(ref: TableReference, file: ReaderFile): SchemaUsageFact {
     rawQuery: ref.context,
     origin: ref.origin,
     ...(ref.schema ? { schemaName: ref.schema } : {}),
+    ...(ref.handedHandle ? { handedHandle: true } : {}),
   };
 }
 
@@ -207,6 +209,7 @@ export function extractSchemaUsageCandidates(file: ReaderFile): SchemaUsageCandi
       location: getCallLocation(callNode),
       ...discarded(callNode, adapter),
       ...(sqlParamOf ? { sqlParamOf } : {}),
+      ...(chainRootHanded(callee, adapter, source) ? { handedHandle: true } : {}),
     });
   }
 
