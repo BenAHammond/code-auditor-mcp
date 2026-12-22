@@ -36,6 +36,7 @@ import { collectTestFunctions } from './testFunctions.js';
 import { logMcp } from '../mcpDiagnostics.js';
 import { DEFAULT_TEST_GLOBS } from '../config/defaults.js';
 import { loadTailwindConfig, tokensToStyleTokens } from '../styles/tailwindConfigLoader.js';
+import { packageRootOf } from '../utils/installedPackage.js';
 import { findFiles, UNREAD_STYLE_EXTENSIONS, getSourceExtensions, sourceExtensionOf } from '../utils/fileDiscovery.js';
 import type { CandidateSite, CorpusContext, ExternalTableDecl, FactKind, FileFactKind, Finding, OracleShortfall, ReachabilityFact, ReceiverProvenanceFact, RuleDefinition, ThresholdValues, UnprovenModule, UnresolvedImportFact, UnresolvedQuerySite, TestFunctionsFact, SchemaDeclaration } from './types.js';
 import type { DataAccessCallCandidate } from '../facts/dataAccess.js';
@@ -58,6 +59,23 @@ import { computeUnprovenModules } from './reachability.js';
 import { formatsReading } from './languageCoverage.js';
 import { withRuleTiming, withRuleTimingAsync } from '../analyzers/ruleTiming.js';
 import { onAddedLine } from '../editLines.js';
+
+/**
+ * The project's Tailwind theme as a declaration-free `style-declarations`
+ * fragment, tagged with the package of the config that declares it (a v3 JS
+ * config, or the stylesheet holding `@theme`), so the rules that scope tokens
+ * by package (off-scale, token-bypass) offer the theme to that package's files.
+ *
+ * @param projectRoot - The project root the config is looked up from.
+ * @returns The fragment, or null when the project declares no theme tokens.
+ */
+export function tailwindThemeFragment(projectRoot: string): StyleDeclarationsFile | null {
+  const config = loadTailwindConfig(projectRoot);
+  const tokens = tokensToStyleTokens(config, projectRoot);
+  if (tokens.length === 0) return null;
+  const packageRoot = config.configPath ? packageRootOf(config.configPath) : null;
+  return { declarations: [], tokens, classUsage: [], definedClasses: [], unreadSources: [], packageRoot };
+}
 
 /**
  * The result of a phase-model run: the migrated rules' findings plus the
@@ -521,10 +539,10 @@ async function buildFacts(
   // no-op for plain-CSS projects and load-bearing only when a real config
   // declares a color/spacing/font-size scale.
   if (projectRoot && needed.has('style-declarations')) {
-    const twTokens = tokensToStyleTokens(loadTailwindConfig(projectRoot), projectRoot);
-    if (twTokens.length > 0) {
+    const theme = tailwindThemeFragment(projectRoot);
+    if (theme) {
       const acc = (facts.get('style-declarations') as StyleDeclarationsFile[] | undefined) ?? [];
-      acc.push({ declarations: [], tokens: twTokens, classUsage: [], definedClasses: [], unreadSources: [] });
+      acc.push(theme);
       facts.set('style-declarations', acc);
     }
   }

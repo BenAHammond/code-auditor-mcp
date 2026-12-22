@@ -4,8 +4,15 @@
  * `theme(…)` in a stylesheet. In-memory facts through the styles rules.
  */
 import { describe, it, expect } from 'vitest';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { themeUtilityClass } from './styles.js';
-import { analyzeStyles } from '../runner.js';
+import { analyzeStyles, buildStyleDeclarations } from '../runner.js';
+import { tailwindThemeFragment } from '../phaseModel.js';
+import { initializeLanguages, initParsers } from '../../languages/index.js';
+
+let parsersReady: Promise<void> | null = null;
+/** Registers the languages and loads their grammars, once per file. */
+const initParsersOnce = () => (parsersReady ??= (async () => { initializeLanguages(); await initParsers(); })());
 import { expandUtility } from '../../languages/css/tailwindExpander.js';
 import type { StylesDeclaration, StylesToken } from '../../facts/styles.js';
 
@@ -75,5 +82,32 @@ describe('token-bypass names only tokens the file\'s own package declares or ref
 
   it('a file in the app is still told', async () => {
     expect(await run('/r/app')).toEqual(['/r/app/src/page.css', '/r/app/memo.css']);
+  });
+});
+
+describe('a Tailwind theme declared in a package is offered to that package\'s classes', () => {
+  const ROOT = '/tw-repo';
+  const THEME_CSS = '@import "tailwindcss";\n@theme {\n  --radius-panel: 14px;\n}\n';
+  const CARD = 'export const Card = () => <div className="overflow-hidden rounded-[14px] border">x</div>;\n';
+
+  it('the theme fragment carries the package of the stylesheet that declares it', async () => {
+    mkdirSync(`${ROOT}/frontend/src`, { recursive: true });
+    writeFileSync(`${ROOT}/frontend/package.json`, '{"name":"frontend"}');
+    writeFileSync(`${ROOT}/frontend/src/index.css`, THEME_CSS);
+    expect(tailwindThemeFragment(ROOT)?.packageRoot).toBe(`${ROOT}/frontend`);
+  });
+
+  it('an arbitrary-value class in that package is told the theme utility class', async () => {
+    await initParsersOnce();
+    const files = [
+      { path: `${ROOT}/frontend/src/index.css`, content: THEME_CSS },
+      { path: `${ROOT}/frontend/src/Card.tsx`, content: CARD },
+    ];
+    const facts = await buildStyleDeclarations(files, ROOT);
+    const theme = tailwindThemeFragment(ROOT);
+    const found = (await analyzeStyles([...facts, ...(theme ? [theme] : [])], {}))
+      .filter((f) => f.ruleId === 'styles/token-bypass' && f.file.endsWith('Card.tsx'));
+    expect(found).toHaveLength(1);
+    expect(found[0].resolution?.summary).toContain('Replace the class `rounded-[14px]` with `rounded-panel`');
   });
 });
