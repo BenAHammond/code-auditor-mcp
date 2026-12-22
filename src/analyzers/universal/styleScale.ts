@@ -81,6 +81,9 @@ export function tokenScaleCategory(name: string): 'spacing' | 'font-size' | null
   if (name.startsWith('--')) {
     const bare = name.slice(2).toLowerCase();
     if (bare.startsWith('space-') || bare.startsWith('spacing-')) return 'spacing';
+    // `--text-body--line-height` (and `--letter-spacing`, `--font-weight`) is the
+    // Tailwind v4 companion of the `--text-body` size, not a size.
+    if (bare.startsWith('text-') && bare.includes('--')) return null;
     if (bare === 'font-size' || bare.startsWith('font-size-') || bare.startsWith('text-')) return 'font-size';
   }
   return null;
