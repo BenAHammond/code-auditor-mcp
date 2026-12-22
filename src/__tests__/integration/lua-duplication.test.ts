@@ -47,14 +47,16 @@ describe('Lua duplication — CLI end to end', () => {
 
     const gold = violations.filter((v) => ruleOf(v) === 'duplicate-string-literal' && v.message.includes('UI-GoldIcon'));
     expect(gold).toHaveLength(1);
-    expect(gold[0].message).toContain(`${path.join(dir, 'UI/MapPins.lua')}:9`);
-    expect(gold[0].message).toContain(`${path.join(dir, 'UI/Nameplates.lua')}:6`);
+    // Other sites are named relative to the project root (1c453ee0), never by this machine's path.
+    expect(gold[0].message).not.toContain(dir);
+    expect(gold[0].message).toContain('UI/MapPins.lua:9');
+    expect(gold[0].message).toContain('UI/Nameplates.lua:6');
 
     const secret = violations.filter((v) => ruleOf(v) === 'dry/duplicate' && v.message.includes('isSecret'));
     expect(secret).toHaveLength(1);
     expect(path.relative(dir, secret[0].file)).toBe('Probe.lua');
     expect(secret[0].line).toBe(17);
-    expect(secret[0].message).toContain(`First occurrence at ${path.join(dir, 'Core.lua')}:79`);
+    expect(secret[0].message).toContain('First occurrence at Core.lua:79');
   });
 
   it('Distinct code clean: no duplication reading over two functions sharing only keywords and short expressions', async () => {
