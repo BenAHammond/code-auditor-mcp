@@ -844,6 +844,31 @@ class TsPublicApi extends TsExtraction {
     return node.parent ?? null;
   }
 
+  /**
+   * Does the code throw away what this call returns? The call is followed out
+   * through `await`, parentheses, type assertions and the calls chained on its
+   * result (`db.prepare(sql).bind(x).run()`); a property read on the result
+   * (`info.changes`, `(await stmt.run()).meta`) uses it.
+   *
+   * @param call - A `call_expression` node.
+   * @returns True when the call, or its chain, stands as a statement of its own.
+   */
+  callResultDiscarded(call: ASTNode): boolean {
+    let node = getRawNode(call);
+    for (let parent = node.parent; parent; parent = node.parent) {
+      if (RESULT_PASS_THROUGH.has(parent.type)) {
+        node = parent;
+        continue;
+      }
+      const outer = parent.parent;
+      const chained = parent.type === 'member_expression' && parent.childForFieldName('object')?.id === node.id
+        && outer?.type === 'call_expression' && outer.childForFieldName('function')?.id === parent.id;
+      if (!chained || !outer) return parent.type === 'expression_statement';
+      node = outer;
+    }
+    return false;
+  }
+
   getChildren(node: ASTNode): ASTNode[] {
     return node.children ?? [];
   }
@@ -2666,6 +2691,9 @@ function tsDrainsPages(body: TreeSitterNode): boolean {
     return tested !== null && advancesFromWholeResult(values, tested);
   });
 }
+
+/** Expressions that hand a call's result straight on, unread. */
+const RESULT_PASS_THROUGH = new Set(['await_expression', 'parenthesized_expression', 'non_null_expression', 'as_expression', 'satisfies_expression']);
 
 /**
  * Tree sitter type script adapter.

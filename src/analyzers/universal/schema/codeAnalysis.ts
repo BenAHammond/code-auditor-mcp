@@ -102,8 +102,7 @@ export function findTableReferences(
       { line: 1, column: 1 },
       sourceCode,
       ctx.allTables,
-      ctx.config.sqlDialect ?? null,
-      ctx.config.sqlDialectReason ?? null,
+      { dialect: ctx.config.sqlDialect ?? null, dialectReason: ctx.config.sqlDialectReason ?? null },
     );
     references.push(...fileRefs.references);
     unparseable.push(...fileRefs.unparseable);
@@ -161,8 +160,7 @@ function extractTaggedTemplateRefs(
       location,
       sourceCode,
       allTables,
-      siteDialect ?? config.sqlDialect ?? null,
-      siteDialect ? null : (config.sqlDialectReason ?? null),
+      { dialect: siteDialect ?? config.sqlDialect ?? null, dialectReason: siteDialect ? null : (config.sqlDialectReason ?? null) },
     );
     references.push(...parsed.references);
     unparseable.push(...parsed.unparseable);
@@ -305,8 +303,7 @@ function extractDbCallRefs(
       location,
       sourceCode,
       allTables,
-      siteDialect ?? config.sqlDialect ?? null,
-      siteDialect ? null : (config.sqlDialectReason ?? null),
+      { dialect: siteDialect ?? config.sqlDialect ?? null, dialectReason: siteDialect ? null : (config.sqlDialectReason ?? null) },
     );
   };
   // Parse every admitted text of one call: the texts of one composed value share
@@ -385,6 +382,13 @@ function extractDbCallRefs(
   return { references, unresolved, unparseable };
 }
 
+/** How {@link parseSqlTables} reads one SQL text. */
+export interface SqlReading {
+  readonly dialect: Dialect | null;
+  readonly dialectReason: string | null;
+  readonly resultRead?: boolean;
+}
+
 /**
  * Parse SQL table names from a SQL text string via the node-sql-parser AST
  * (Spec 70 §13). This is the schema family's successor to the keyword-regex
@@ -406,8 +410,12 @@ function extractDbCallRefs(
  * @param baseLocation The line/column of the SQL text's start in `sourceCode`.
  * @param sourceCode The full source text (for offset-to-location mapping).
  * @param allTables Known-table catalog used to keep short (1–2 char) identifiers.
- * @param dialect The corpus's named dialect, or null when detection named none.
- * @param dialectReason Why `dialect` is null (for the cannot-fire message).
+ * @param reading How to read the SQL: `dialect`, the corpus's named dialect or
+ *   null when detection named none; `dialectReason`, why it is null (for the
+ *   cannot-fire message); `resultRead`, true when the code reads what the call
+ *   returns. Only then does an insert that skips on conflict or returns the
+ *   merged row read its table: one whose affected-row count is thrown away
+ *   writes only.
  * @returns Table references parsed from the SQL, plus unparseable statements.
  */
 export function parseSqlTables(
@@ -415,9 +423,9 @@ export function parseSqlTables(
   baseLocation: { line: number; column: number },
   sourceCode: string,
   allTables: Set<string> | undefined,
-  dialect: Dialect | null,
-  dialectReason: string | null,
+  reading: SqlReading,
 ): { references: TableReference[]; unparseable: UnparseableSql[] } {
+  const { dialect, dialectReason, resultRead = false } = reading;
   const references: TableReference[] = [];
   const unparseable: UnparseableSql[] = [];
   const trimmed = sqlText.trim();
@@ -449,7 +457,7 @@ export function parseSqlTables(
   }
 
   references.push(...extractSqlTables(
-    collectTypedRelations(program.statements, new Set(program.truncatedConflictIndices), new Set(program.conflictReadIndices)),
+    collectTypedRelations(program.statements, new Set(program.truncatedConflictIndices), new Set(program.conflictReadIndices), resultRead),
     sqlText,
     toSource,
     baseLocation,

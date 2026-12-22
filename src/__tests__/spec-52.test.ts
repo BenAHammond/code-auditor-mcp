@@ -263,7 +263,7 @@ describe('Spec-52 R2 — upsert write classification', () => {
 
   for (const form of SQLITE_FORMS) {
     it(`${form.name} extracts feature_flags as type 'insert'`, () => {
-      const { references } = parseSqlTables(form.sql, { line: 1, column: 1 }, form.sql, new Set(), 'sqlite', null);
+      const { references } = parseSqlTables(form.sql, { line: 1, column: 1 }, form.sql, new Set(), { dialect: 'sqlite', dialectReason: null });
       const inserts = references.filter((r) => r.table === 'feature_flags' && r.type === 'insert');
       expect(inserts.length, `expected "${form.name}" to be an insert write`).toBe(1);
     });
@@ -271,7 +271,7 @@ describe('Spec-52 R2 — upsert write classification', () => {
 
   it('INSERT ... ON CONFLICT ... DO UPDATE truncates the clause and extracts the insert write (flagged)', () => {
     const sql = 'INSERT INTO feature_flags (key, enabled) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET enabled = excluded.enabled';
-    const { references, unparseable } = parseSqlTables(sql, { line: 1, column: 1 }, sql, new Set(), 'sqlite', null);
+    const { references, unparseable } = parseSqlTables(sql, { line: 1, column: 1 }, sql, new Set(), { dialect: 'sqlite', dialectReason: null });
     expect(unparseable).toHaveLength(0);
     const insert = references.filter((r) => r.table === 'feature_flags' && r.type === 'insert');
     expect(insert).toHaveLength(1);
@@ -280,7 +280,7 @@ describe('Spec-52 R2 — upsert write classification', () => {
 
   it('REPLACE() string function is NOT read as a REPLACE INTO write', () => {
     const sql = 'SELECT REPLACE(name, "a", "b") AS clean FROM users';
-    const { references } = parseSqlTables(sql, { line: 1, column: 1 }, sql, new Set(), 'sqlite', null);
+    const { references } = parseSqlTables(sql, { line: 1, column: 1 }, sql, new Set(), { dialect: 'sqlite', dialectReason: null });
     const inserts = references.filter((r) => r.type === 'insert');
     expect(inserts.length).toBe(0);
   });
@@ -300,26 +300,26 @@ describe('Spec-52 R2 — upsert classifier edge cases', () => {
 
   for (const form of CASE_INSENSITIVE) {
     it(`${form.name} → type 'insert'`, () => {
-      const { references } = parseSqlTables(form.sql, { line: 1, column: 1 }, form.sql, new Set(), 'sqlite', null);
+      const { references } = parseSqlTables(form.sql, { line: 1, column: 1 }, form.sql, new Set(), { dialect: 'sqlite', dialectReason: null });
       expect(references.filter((r) => r.table === 'feature_flags' && r.type === 'insert').length).toBe(1);
     });
   }
 
   it('backtick-quoted table in INSERT OR IGNORE → type insert', () => {
     const sql = 'INSERT OR IGNORE INTO `feature_flags` (`key`) VALUES (?)';
-    const { references } = parseSqlTables(sql, { line: 1, column: 1 }, sql, new Set(), 'sqlite', null);
+    const { references } = parseSqlTables(sql, { line: 1, column: 1 }, sql, new Set(), { dialect: 'sqlite', dialectReason: null });
     expect(references.filter((r) => r.table === 'feature_flags' && r.type === 'insert').length).toBe(1);
   });
 
   it('double-quoted table in REPLACE INTO → type insert', () => {
     const sql = 'REPLACE INTO "feature_flags" (key) VALUES (?)';
-    const { references } = parseSqlTables(sql, { line: 1, column: 1 }, sql, new Set(), 'sqlite', null);
+    const { references } = parseSqlTables(sql, { line: 1, column: 1 }, sql, new Set(), { dialect: 'sqlite', dialectReason: null });
     expect(references.filter((r) => r.table === 'feature_flags' && r.type === 'insert').length).toBe(1);
   });
 
   it('ON CONFLICT ... DO NOTHING truncates the clause and extracts the insert write (flagged)', () => {
     const sql = 'INSERT INTO feature_flags (key) VALUES (?) ON CONFLICT (key) DO NOTHING';
-    const { references, unparseable } = parseSqlTables(sql, { line: 1, column: 1 }, sql, new Set(), 'sqlite', null);
+    const { references, unparseable } = parseSqlTables(sql, { line: 1, column: 1 }, sql, new Set(), { dialect: 'sqlite', dialectReason: null });
     expect(unparseable).toHaveLength(0);
     const insert = references.filter((r) => r.table === 'feature_flags' && r.type === 'insert');
     expect(insert).toHaveLength(1);
@@ -328,7 +328,7 @@ describe('Spec-52 R2 — upsert classifier edge cases', () => {
 
   it('plain INSERT INTO (no upsert) regression → type insert', () => {
     const sql = 'INSERT INTO feature_flags (key) VALUES (?)';
-    const { references } = parseSqlTables(sql, { line: 1, column: 1 }, sql, new Set(), 'sqlite', null);
+    const { references } = parseSqlTables(sql, { line: 1, column: 1 }, sql, new Set(), { dialect: 'sqlite', dialectReason: null });
     expect(references.filter((r) => r.table === 'feature_flags' && r.type === 'insert').length).toBe(1);
   });
 });
@@ -348,7 +348,7 @@ describe('Spec-52 R4 — interpolated-SQL line anchoring', () => {
       '}',
     ].join('\n');
 
-    const { references } = parseSqlTables(SQL, { line: 2, column: 21 }, source, new Set(), 'sqlite', null);
+    const { references } = parseSqlTables(SQL, { line: 2, column: 21 }, source, new Set(), { dialect: 'sqlite', dialectReason: null });
     const genQueue = references.find((r) => r.table === 'generation_queue');
     expect(genQueue).toBeDefined();
     expect(genQueue!.location.line).toBe(2);
@@ -364,7 +364,7 @@ describe('Spec-52 R4 — interpolated-SQL line anchoring', () => {
     ].join('\n');
 
     // `generation_queue` sits on the 2nd line of the SQL → source line 3.
-    const { references } = parseSqlTables(multiSql, { line: 2, column: 21 }, source, new Set(), 'sqlite', null);
+    const { references } = parseSqlTables(multiSql, { line: 2, column: 21 }, source, new Set(), { dialect: 'sqlite', dialectReason: null });
     const genQueue = references.find((r) => r.table === 'generation_queue');
     expect(genQueue).toBeDefined();
     expect(genQueue!.location.line).toBe(3);
@@ -373,7 +373,7 @@ describe('Spec-52 R4 — interpolated-SQL line anchoring', () => {
   it('throws (does not mis-place) when the SQL text is absent from the source', () => {
     const sqlText = 'SELECT * FROM generation_queue WHERE target_slug IN (${placeholders})';
     const source = 'const s = "SELECT 1";';
-    expect(() => parseSqlTables(sqlText, { line: 1, column: 1 }, source, new Set(), 'sqlite', null)).toThrow(/SQL text not found in source/);
+    expect(() => parseSqlTables(sqlText, { line: 1, column: 1 }, source, new Set(), { dialect: 'sqlite', dialectReason: null })).toThrow(/SQL text not found in source/);
   });
 
   it('anchors each table of a concatenation read whole to the line of the piece that names it', () => {
@@ -385,7 +385,7 @@ describe('Spec-52 R4 — interpolated-SQL line anchoring', () => {
       '}',
     ].join('\n');
     const joined = 'SELECT a FROM alpha UNION ALL SELECT a FROM beta UNION ALL SELECT a FROM gamma';
-    const { references } = parseSqlTables(joined, { line: 3, column: 10 }, source, new Set(), 'sqlite', null);
+    const { references } = parseSqlTables(joined, { line: 3, column: 10 }, source, new Set(), { dialect: 'sqlite', dialectReason: null });
     const lines = Object.fromEntries(references.map((r) => [r.table, r.location.line]));
     expect(lines).toEqual({ alpha: 3, beta: 4, gamma: 1 });
   });

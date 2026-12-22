@@ -1903,7 +1903,7 @@ function insertReadsTarget(ast: AST): boolean {
   return Array.isArray(node.or) && node.or.some((o) => /^ignore$/i.test(String((o as { value?: unknown })?.value)));
 }
 
-function emitDirectRelations(ast: AST, out: TypedRelation[], conflictClauseTruncated: boolean, conflictReadsTarget = false): void {
+function emitDirectRelations(ast: AST, out: TypedRelation[], conflictClauseTruncated: boolean, conflictReadsTarget = false, resultRead = false): void {
   const table = (ast as { table?: unknown }).table;
   switch (ast.type) {
     case 'select': {
@@ -1916,9 +1916,10 @@ function emitDirectRelations(ast: AST, out: TypedRelation[], conflictClauseTrunc
     case 'replace': {
       const targets = Array.isArray(table) ? table : [table];
       for (const entry of targets) pushTypedRelation(out, entry, 'insert', conflictClauseTruncated);
-      // An insert that skips on conflict or returns rows tells the app about the
-      // rows already there, so it reads its target too.
-      if (ast.type === 'insert' && (conflictReadsTarget || insertReadsTarget(ast))) {
+      // An insert that skips on conflict, or returns the merged row, tells the
+      // app about the rows already there when the app reads its outcome: then
+      // it reads its target too.
+      if (ast.type === 'insert' && (conflictReadsTarget || (resultRead && insertReadsTarget(ast)))) {
         for (const entry of targets) pushTypedRelation(out, entry, 'select', conflictClauseTruncated);
       }
       break;
@@ -1945,10 +1946,10 @@ function emitDirectRelations(ast: AST, out: TypedRelation[], conflictClauseTrunc
   }
 }
 
-function walkTyped(ast: AST, out: TypedRelation[], conflictClauseTruncated: boolean, conflictReadsTarget = false): void {
+function walkTyped(ast: AST, out: TypedRelation[], conflictClauseTruncated: boolean, conflictReadsTarget = false, resultRead = false): void {
   // The truncation flag applies to the *top-level* statement only — a nested
   // statement (CTE body, subquery) carries no `ON CONFLICT` of its own.
-  emitDirectRelations(ast, out, conflictClauseTruncated, conflictReadsTarget);
+  emitDirectRelations(ast, out, conflictClauseTruncated, conflictReadsTarget, resultRead);
   for (const nested of nestedStatements(ast)) walkTyped(nested, out, false);
 }
 
@@ -1961,11 +1962,14 @@ function walkTyped(ast: AST, out: TypedRelation[], conflictClauseTruncated: bool
  * @param statements The parsed statements of the program.
  * @param truncatedConflictIndices Indices into `statements` whose `ON CONFLICT` clause was truncated.
  * @param conflictReadIndices Indices into `statements` whose truncated conflict clause reads the target (`DO NOTHING` / `RETURNING`).
+ * @param resultRead The code reads what the statement returns (its affected-row
+ *   count or rows). Without it, an insert that skips on conflict writes only.
  * @returns The typed relations, with CTE names and ALTER RENAME targets subtracted. */
 export function collectTypedRelations(
   statements: AST[],
   truncatedConflictIndices: ReadonlySet<number> = new Set(),
   conflictReadIndices: ReadonlySet<number> = new Set(),
+  resultRead = false,
 ): TypedRelation[] {
   const cte = new Set<string>();
   const rename = new Set<string>();
@@ -1975,7 +1979,7 @@ export function collectTypedRelations(
   }
   const out: TypedRelation[] = [];
   statements.forEach((stmt, index) => {
-    walkTyped(stmt, out, truncatedConflictIndices.has(index), conflictReadIndices.has(index));
+    walkTyped(stmt, out, truncatedConflictIndices.has(index), resultRead && conflictReadIndices.has(index), resultRead);
   });
   return out.filter((r) => !cte.has(r.table.toLowerCase()) && !rename.has(r.table.toLowerCase()));
 }

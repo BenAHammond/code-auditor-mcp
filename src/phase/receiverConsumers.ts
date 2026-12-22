@@ -596,7 +596,7 @@ export function classifySchemaUsage(
     for (const t of cand.tagged) {
       const siteDialect = dialectForEvidence(dbProvenanced.get(t.tagName));
       const dialect = siteDialect ?? sqlDialect ?? null;
-      const parsed = parseSqlTables(t.templateText, t.location, sourceCode, undefined, dialect, null);
+      const parsed = parseSqlTables(t.templateText, t.location, sourceCode, undefined, { dialect, dialectReason: null, resultRead: !t.resultDiscarded });
       for (const ref of parsed.references) {
         out.push(rehomeReference(ref, cand.file, cand.functions, cand.stringFragments));
       }
@@ -608,7 +608,7 @@ export function classifySchemaUsage(
     for (const call of cand.dbCalls) {
       // A composed value's texts share their source pieces: a shared reference is one.
       const parsed = admittedSqlTexts(call, env, sourceCode).map(({ text, dialect }) =>
-        parseSqlTables(text, call.location, sourceCode, undefined, dialect, null).references,
+        parseSqlTables(text, call.location, sourceCode, undefined, { dialect, dialectReason: null, resultRead: !call.resultDiscarded }).references,
       );
       for (const ref of mergeTextReadings(parsed)) {
         out.push(rehomeReference(ref, cand.file, cand.functions, cand.stringFragments));
@@ -748,7 +748,7 @@ export function classifyUnparseableSql(
     for (const t of cand.tagged) {
       const siteDialect = dialectForEvidence(dbProvenanced.get(t.tagName));
       const dialect = siteDialect ?? sqlDialect ?? null;
-      const parsed = parseSqlTables(t.templateText, t.location, sourceCode, undefined, dialect, sqlDialectReason ?? null);
+      const parsed = parseSqlTables(t.templateText, t.location, sourceCode, undefined, { dialect, dialectReason: sqlDialectReason ?? null });
       for (const u of parsed.unparseable) out.push({ ...u, file: cand.file });
     }
 
@@ -757,7 +757,7 @@ export function classifyUnparseableSql(
     // here; its `unresolved` record is re-derived by `classifyUnresolvedQuerySites`.
     for (const call of cand.dbCalls) {
       const parsed = admittedSqlTexts(call, env, sourceCode).map(({ text, dialect }) =>
-        parseSqlTables(text, call.location, sourceCode, undefined, dialect, sqlDialectReason ?? null).unparseable,
+        parseSqlTables(text, call.location, sourceCode, undefined, { dialect, dialectReason: sqlDialectReason ?? null }).unparseable,
       );
       for (const u of mergeTextReadings(parsed)) out.push({ ...u, file: cand.file });
     }

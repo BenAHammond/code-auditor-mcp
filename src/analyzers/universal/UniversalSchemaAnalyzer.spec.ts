@@ -387,7 +387,7 @@ export const users = pgTable('users', { id: serial('id') });`;
 
 describe('parseSqlTables — table-valued function and module-import guards', () => {
   function tables(sql: string, allTables: Set<string> = new Set(), dialect: 'sqlite' | 'mysql' | 'postgresql' = 'sqlite'): string[] {
-    return parseSqlTables(sql, { line: 1, column: 1 }, sql, allTables, dialect, null)
+    return parseSqlTables(sql, { line: 1, column: 1 }, sql, allTables, { dialect, dialectReason: null })
       .references.map(r => r.table);
   }
 
@@ -443,7 +443,7 @@ describe('parseSqlTables — table-valued function and module-import guards', ()
 
 describe('parseSqlTables — DELETE FROM is a write, not a read (Spec 56 R4)', () => {
   function refs(sql: string): Array<{ table: string; type: string }> {
-    return parseSqlTables(sql, { line: 1, column: 1 }, sql, new Set(), 'sqlite', null)
+    return parseSqlTables(sql, { line: 1, column: 1 }, sql, new Set(), { dialect: 'sqlite', dialectReason: null })
       .references.map(r => ({ table: r.table, type: r.type }))
       .sort((a, b) => a.table.localeCompare(b.table) || a.type.localeCompare(b.type));
   }

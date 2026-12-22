@@ -426,6 +426,18 @@ export interface OptionalCapabilities {
    * @returns Each site's 1-based position and the called method's name.
    */
   querySites?(ast: AST, sourceCode: string): readonly { line: number; column: number; method: string }[];
+  /**
+   * Does the code throw away what this call returns? True when the call (or
+   * the chain run on its result, `db.prepare(sql).run()`) stands as a
+   * statement of its own, or its result is assigned to the blank identifier.
+   * An `INSERT … ON CONFLICT DO NOTHING` whose affected-row count is thrown
+   * away writes only; one whose count is read asks whether the row was there.
+   * Absent for a language that does not tell.
+   *
+   * @param call - A `call_expression` node.
+   * @returns True when nothing reads the call's result.
+   */
+  callResultDiscarded?(call: ASTNode): boolean;
 
   /**
    * Returns true when an interpolated expression is manually quote-escaped —

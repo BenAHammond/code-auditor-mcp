@@ -137,6 +137,9 @@ export type DbCallCandidate =
       readonly sqlTexts?: readonly string[];
       readonly unresolved: UnresolvedQuery | null;
       readonly location: { line: number; column: number };
+      /** The adapter's `callResultDiscarded`: nothing reads what the call
+       *  returns. Omitted when it does, or when the language cannot tell. */
+      readonly resultDiscarded?: boolean;
       /** Every argument read as it would read in a SQL position (`readSqlArguments`),
        *  so a wrapper's learned SQL parameter positions select the argument to
        *  check with no AST. Omitted when no argument could be SQL. */
@@ -153,6 +156,9 @@ export type DbCallCandidate =
       readonly sqlTexts?: readonly string[];
       readonly unresolved: UnresolvedQuery | null;
       readonly location: { line: number; column: number };
+      /** The adapter's `callResultDiscarded`: nothing reads what the call
+       *  returns. Omitted when it does, or when the language cannot tell. */
+      readonly resultDiscarded?: boolean;
       /** `sqlParameterOwner` — set on an unresolved call whose SQL argument is its
        *  enclosing function's own parameter: that function and the position, so
        *  a position the wrapper learned makes the call a pass-through. */
@@ -248,6 +254,8 @@ export type TaggedTemplateCandidate = {
   readonly tagName: string;
   readonly templateText: string;
   readonly location: { line: number; column: number };
+  /** Nothing reads what the tagged query returns (see {@link DbCallCandidate}). */
+  readonly resultDiscarded?: boolean;
 };
 
 /**

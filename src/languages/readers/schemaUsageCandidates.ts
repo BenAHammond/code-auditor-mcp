@@ -23,6 +23,7 @@
  */
 
 import type { ReaderFile } from '../readerFile.js';
+import type { ASTNode, LanguageAdapter } from '../types.js';
 import type { DbCallCandidate, FunctionSpanFact, SchemaUsageCandidatesFact, SchemaUsageFact, StringFragmentFact, TaggedTemplateCandidate, TableReference } from '../../facts/schema.js';
 import {
   extractOrmRefs,
@@ -82,6 +83,12 @@ function rehomeRef(ref: TableReference, file: ReaderFile): SchemaUsageFact {
   };
 }
 
+/** `{ resultDiscarded: true }` when the adapter says nothing reads the call's
+ *  result, else nothing: the field is omitted when it is read or unknown. */
+function discarded(call: ASTNode, adapter: LanguageAdapter): { resultDiscarded?: true } {
+  return adapter.callResultDiscarded?.(call) ? { resultDiscarded: true } : {};
+}
+
 /**
  * One file's un-gated schema-usage candidates.
  *
@@ -128,7 +135,9 @@ export function extractSchemaUsageCandidates(file: ReaderFile): SchemaUsageCandi
   })) {
     const templateText = getTemplateText(callNode, adapter, source);
     if (!templateText) continue;
-    tagged.push({ tagName: getCallee(callNode, adapter, source)!, templateText, location: getCallLocation(callNode) });
+    const tagName = getCallee(callNode, adapter, source);
+    if (!tagName) continue;
+    tagged.push({ tagName, templateText, location: getCallLocation(callNode), ...discarded(callNode, adapter) });
   }
 
   // Strategy (2) — DB-call patterns. Only the *structural* half of `dbCallVerdict`
@@ -168,6 +177,7 @@ export function extractSchemaUsageCandidates(file: ReaderFile): SchemaUsageCandi
         ...(resolved.sqlTexts ? { sqlTexts: resolved.sqlTexts } : {}),
         unresolved: resolved.unresolved,
         location: getCallLocation(callNode),
+        ...discarded(callNode, adapter),
         ...(args !== null ? { args } : {}),
       });
       continue;
@@ -195,6 +205,7 @@ export function extractSchemaUsageCandidates(file: ReaderFile): SchemaUsageCandi
       ...(resolved.sqlTexts ? { sqlTexts: resolved.sqlTexts } : {}),
       unresolved: resolved.unresolved,
       location: getCallLocation(callNode),
+      ...discarded(callNode, adapter),
       ...(sqlParamOf ? { sqlParamOf } : {}),
     });
   }

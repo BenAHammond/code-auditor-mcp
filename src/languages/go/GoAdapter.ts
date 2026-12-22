@@ -1002,6 +1002,28 @@ export class TreeSitterGoAdapter extends GoOptionalCapabilities implements Langu
   }
 
   /**
+   * Does the code throw away what this call returns? True when the call stands
+   * as a statement, or its first result is assigned to `_`
+   * (`_, err := tx.ExecContext(…)`); a method on the result
+   * (`res.RowsAffected()`, `row.Scan(&id)`) reads it.
+   *
+   * @param call - A `call_expression` node.
+   * @returns True when nothing reads the call's result.
+   */
+  callResultDiscarded(call: ASTNode): boolean {
+    let node = getRawNode(call);
+    while (node.parent?.type === 'parenthesized_expression') node = node.parent;
+    const parent = node.parent;
+    // A method on the result (`res.RowsAffected()`, `row.Scan(&id)`) reads it.
+    if (!parent || parent.type === 'selector_expression') return false;
+    if (parent.type === 'expression_statement') return true;
+    const stmt = parent.type === 'expression_list' ? parent.parent : null;
+    if ((stmt?.type !== 'short_var_declaration' && stmt?.type !== 'assignment_statement') || stmt.childForFieldName('right')?.id !== parent.id) return false;
+    const first = stmt.childForFieldName('left')?.namedChildren[0];
+    return first?.type === 'identifier' && first.text === '_';
+  }
+
+  /**
    * One round trip per method call whose SQL argument reads as a SQL statement
    * (directly, or through the variable it was built in): `db.QueryRowContext`
    * with six subqueries is one site; `rows.Scan`, `rows.Next`, `tx.Commit`
