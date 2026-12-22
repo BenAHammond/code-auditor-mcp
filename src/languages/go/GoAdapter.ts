@@ -16,6 +16,7 @@ import { matchesNodePattern } from '../nodePattern.js';
 import { goRepeatingLoops } from './goLoopRepeats.js';
 import { goconstCountsLiteral } from './goconstPositions.js';
 import { baseTypeName } from '../typeName.js';
+import { buildGoImportMap, isGoNonDbStdlibPackage } from './goResolution.js';
 import { goConcatOperands, goFormatCall, goNameValues, goSqlArgumentValues, goSqlPackageNames, goStatementSqlText, isGoSafeSqlExpression, isGoStringConcatenation, isGoStringLiteral, type GoSyntaxNode } from './goSqlSafety.js';
 import { DEFAULT_SQL_DIALECT, isSqlEvidence } from '../sql/sqlAst.js';
 import type { Node as TreeSitterNode } from 'web-tree-sitter';
@@ -1004,7 +1005,9 @@ export class TreeSitterGoAdapter extends GoOptionalCapabilities implements Langu
    * One round trip per method call whose SQL argument reads as a SQL statement
    * (directly, or through the variable it was built in): `db.QueryRowContext`
    * with six subqueries is one site; `rows.Scan`, `rows.Next`, `tx.Commit`
-   * send no statement.
+   * send no statement, and neither does a function of a non-database
+   * standard-library package (`fmt.Errorf("delete rounds: %w", err)`,
+   * `fmt.Sprintf("SELECT …")`): its text only reads like SQL.
    *
    * @param ast - The parsed Go file.
    * @param _sourceCode - Unused: the syntax tree carries the text.
@@ -1012,11 +1015,16 @@ export class TreeSitterGoAdapter extends GoOptionalCapabilities implements Langu
    */
   querySites(ast: AST, _sourceCode: string): readonly { line: number; column: number; method: string }[] {
     const out: { line: number; column: number; method: string }[] = [];
+    const imports = buildGoImportMap(ast, this);
+    const stdlibCall = (callee: GoSyntaxNode): boolean => {
+      const operand = callee.childForFieldName('operand');
+      return operand?.type === 'identifier' && isGoNonDbStdlibPackage(imports.get(operand.text) ?? '');
+    };
     const visit = (node: ASTNode): void => {
       if (node.type === 'call_expression') {
         const raw = getRawNode(node);
         const callee = raw.childForFieldName('function');
-        const method = callee?.type === 'selector_expression' ? callee.childForFieldName('field') : null;
+        const method = callee?.type === 'selector_expression' && !stdlibCall(callee) ? callee.childForFieldName('field') : null;
         const sql = method ? goStatementSqlText(raw) : null;
         if (method && sql !== null && isSqlEvidence(sql, DEFAULT_SQL_DIALECT)) {
           out.push({ line: node.location.start.line, column: node.location.start.column, method: method.text });

@@ -662,7 +662,17 @@ export function firstReturnType(resultText: string): string {
 export function isGoNonDbStdlibRoot(name: string, env: GoResolutionEnv): boolean {
   const binding = goLookup(name, env);
   if (binding?.kind !== 'import') return false;
-  const source = binding.source ?? '';
+  return isGoNonDbStdlibPackage(binding.source ?? '');
+}
+
+/**
+ * Is this import path a standard-library package that is not a database
+ * client (`fmt`, `errors`, `log`)? A function of such a package runs no SQL.
+ *
+ * @param source The import path.
+ * @returns True for a non-DB standard-library package.
+ */
+export function isGoNonDbStdlibPackage(source: string): boolean {
   return GO_STDLIB_PACKAGES.has(source) && !GO_DB_PACKAGES.has(source);
 }
 
