@@ -82,6 +82,7 @@ import { runPhaseModel, type PhaseInfra } from './phase/phaseModel.js';
 import { findingSuggestion } from './phase/findingSuggestion.js';
 import { resolveVendorSurfaces } from './languages/typescript/vendorSurfaces.js';
 import { enabledPhaseRules, resolvePhaseThresholds } from './phase/config.js';
+import { scopedImportCorpus } from './graph/scopedCorpus.js';
 import { editLines, editedFileDiffs, workTreeChangedFiles } from './editLines.js';
 import type { EditLines, FileDiff } from './facts/edits.js';
 import { configKind } from './phase/weakenedConfig.js';
@@ -597,9 +598,11 @@ async function computeBlastRadiusForScope(
  * rest" — the indexed source files (`functions.file_path`) plus every file the
  * index has ever resolved an import to (`import_specifiers.resolved_path`, which
  * is how non-function import targets like `.json`/`.css`/`.sql` stay classifiable
- * without a walk). If the index is unavailable the corpus degrades to the
- * in-scope files alone — out-of-scope imports then read `internal-broken`, never
- * a fatal.
+ * without a walk). The index is as of its last sync, so the paths the in-scope
+ * files' relative imports could resolve to are then probed one by one
+ * (`scopedImportCorpus`): a file added since resolves, a file deleted since no
+ * longer does. If the index is unavailable the in-scope files and what they
+ * import remain; an unresolved import reads `internal-broken`, never a fatal.
  */
 async function buildImportClassifierCorpus(
   mergedOptions: AuditRunnerOptions,
@@ -611,22 +614,31 @@ async function buildImportClassifierCorpus(
     return discoverFiles(root);
   }
 
-  const corpus = new Set<string>(files);
+  const known = new Set<string>();
   try {
     const db = CodeIndexDB.getInstance(undefined, mergedOptions.projectRoot || process.cwd());
     await db.initialize();
     const indexed = db.rawDb
       .prepare('SELECT DISTINCT file_path AS p FROM functions')
       .all() as Array<{ p: string }>;
-    for (const { p } of indexed) corpus.add(p);
+    for (const { p } of indexed) known.add(p);
     const resolved = db.rawDb
       .prepare('SELECT DISTINCT resolved_path AS p FROM import_specifiers WHERE resolved_path IS NOT NULL')
       .all() as Array<{ p: string }>;
-    for (const { p } of resolved) corpus.add(p);
+    for (const { p } of resolved) known.add(p);
   } catch {
-    // Index unavailable — the in-scope files alone remain the corpus.
+    // Index unavailable — the in-scope files and what they import remain.
   }
-  return [...corpus].sort();
+  // The index is as of its last sync: probe what the in-scope files import.
+  return scopedImportCorpus(files, known, {
+    // A changed file may be a deletion: missing reads as null, any other
+    // failure is the run's to report.
+    read: (file) => fs.readFile(file, 'utf8').catch((err: NodeJS.ErrnoException) => {
+      if (err.code === 'ENOENT') return null;
+      throw err;
+    }),
+    exists: (file) => fs.stat(file).then((s) => s.isFile(), () => false),
+  });
 }
 
 /**

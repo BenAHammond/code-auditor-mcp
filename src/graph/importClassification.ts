@@ -116,6 +116,12 @@ function matchesPathsPattern(specifier: string, pattern: string): boolean {
  * Returns the first existing file, or `undefined`.
  */
 function probeResolvedPath(base: string, corpusFiles: ReadonlySet<string>): string | undefined {
+  return probeCandidates(base).find((candidate) => corpusFiles.has(candidate));
+}
+
+/** The paths a resolved import base is probed at, in order: the base itself,
+ *  its extension stripped + each probe extension, then the `/index` forms. */
+function probeCandidates(base: string): string[] {
   let stripped = base;
   for (const ext of JS_STRIP_EXTS) {
     if (base.endsWith(ext)) {
@@ -126,11 +132,33 @@ function probeResolvedPath(base: string, corpusFiles: ReadonlySet<string>): stri
   const candidates: string[] = [base];
   for (const ext of PROBE_EXTS) candidates.push(stripped + ext);
   for (const ext of PROBE_EXTS) candidates.push(stripped + '/index' + ext);
+  return candidates;
+}
 
-  for (const candidate of candidates) {
-    if (corpusFiles.has(candidate)) return candidate;
-  }
-  return undefined;
+/**
+ * The paths a relative import could resolve to, exactly as
+ * {@link classifyImportSpecifier} probes them. Empty for a bare specifier.
+ * @param specifier The import specifier (`./util.js`).
+ * @param sourceFile The importing file.
+ * @returns The candidate paths, in probe order.
+ */
+export function relativeImportCandidates(specifier: string, sourceFile: string): string[] {
+  const clean = stripQueryAndFragment(specifier);
+  if (!clean.startsWith('.')) return [];
+  return probeCandidates(normalizePath(path.join(path.dirname(sourceFile), clean)));
+}
+
+/** A relative specifier in an import, export-from, `require` or dynamic `import()`. */
+const RELATIVE_SPECIFIER = /(?:\bfrom|\bimport|\brequire\s*\(|\bimport\s*\()\s*['"](\.[^'"\n]*)['"]/g;
+
+/**
+ * The relative specifiers a script file's text imports. A match in a comment
+ * only adds a path to check, never a wrong resolution.
+ * @param text The file's text.
+ * @returns The distinct relative specifiers.
+ */
+export function relativeSpecifiers(text: string): string[] {
+  return [...new Set([...text.matchAll(RELATIVE_SPECIFIER)].map((m) => m[1]))];
 }
 
 /**
