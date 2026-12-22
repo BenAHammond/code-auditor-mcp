@@ -57,11 +57,11 @@
  *
  *  3. Registry → severity: 0 — every registry id has a severity row.
  *
- *  4. Severity → registry: 5 rows map to no registry id.
+ *  4. Severity → registry: 4 rows map to no registry id.
  *     - 3 are *diagnostics* with a legacy severity row: `config-error`,
  *       `engine-error`, `styles/undefined-class-disabled`.
- *     - 2 are *unregistered live* emit sites: `missing-schemas`
- *       (`UniversalSchemaAnalyzer.ts`) and `reserved-word` (`schema/codeAnalysis.ts`).
+ *     - 1 is an *unregistered live* emit site: `missing-schemas`
+ *       (`UniversalSchemaAnalyzer.ts`).
  */
 
 import { describe, it, expect } from 'vitest';
@@ -178,7 +178,6 @@ describe('registry ↔ ledger membership', () => {
       'styles/undefined-class-disabled',
       // unregistered live emit sites
       'missing-schemas',
-      'reserved-word',
     ].sort();
     expect(ledgerNotInReg(severity)).toEqual(SEV_EXTRANEOUS);
   });

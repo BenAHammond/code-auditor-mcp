@@ -120,7 +120,8 @@ function complexityFix(name: string, file: string, line: number): Resolution {
   return {
     action: 'break-down-function',
     summary: `Move each independent block of "${name}" (a setup stage, a switch arm, a loop body) into its own function named for what it does, ` +
-      'and turn nested conditions into early returns; each block takes its branches with it.',
+      'and turn nested conditions into early returns; each block takes its branches with it. ' +
+      `If it is one flat dispatch that reads best whole (a command switch, a table of cases), keep it and dismiss this finding with that reason (${DISMISS_COMMAND}).`,
     symbols: [name], files: [file], lines: [line],
   };
 }
@@ -243,7 +244,7 @@ const classSize: RuleDefinition<SymbolNeeds> = {
           file: cls.file, line, column, symbol: cls.name,
           resolution: {
             action: 'split-class',
-            summary: `Split ${owner} "${cls.name}" (${methodCount} methods) into smaller ${owners} by extracting a cohesive subset of its methods.`,
+            summary: `Split ${owner} "${cls.name}" (${methodCount} methods) into smaller ${owners} by extracting a cohesive subset of its methods. If its size is its job (a generated client, a catalog of endpoints), keep it and dismiss this finding with that reason (${DISMISS_COMMAND}).`,
             ...split,
           },
         }));
@@ -256,7 +257,7 @@ const classSize: RuleDefinition<SymbolNeeds> = {
           file: cls.file, line, column, symbol: cls.name,
           resolution: {
             action: 'split-class',
-            summary: `Split ${owner} "${cls.name}" (aggregate complexity ${aggregateComplexity}) to move its most-complex methods into a separate ${owner}.`,
+            summary: `Split ${owner} "${cls.name}" (aggregate complexity ${aggregateComplexity}) to move its most-complex methods into a separate ${owner}. If its methods are each simple and only many, keep it and dismiss this finding with that reason (${DISMISS_COMMAND}).`,
             ...split,
           },
         }));
@@ -373,7 +374,7 @@ const singleResponsibility: RuleDefinition<SymbolNeeds> = {
         file: fn.file, line: fn.line, column: fn.column, symbol: symbolOf(fn.name, fn.line, fn.column),
         resolution: {
           action: 'split-function',
-          summary: `Split "${fn.name}" into one function per concern (${labels}) and compose them at the call site.`,
+          summary: `Split "${fn.name}" into one function per concern (${labels}) and compose them at the call site. If these steps are one operation that must stay together, keep it and dismiss this finding with that reason (${DISMISS_COMMAND}).`,
           symbols: [fn.name],
           files: [fn.file],
           lines: [fn.line],
@@ -441,7 +442,7 @@ const parameterCount = makeSizeRule({
   },
   resolutionFor: (fn) => ({
     action: 'bundle-params',
-    summary: bundleRemedy(fn),
+    summary: `${bundleRemedy(fn)} If each parameter is independent and every caller passes its own values, keep it and dismiss this finding with that reason (${DISMISS_COMMAND}).`,
     symbols: fn.parameterNames,
     files: [fn.file],
     lines: [fn.line],
@@ -556,7 +557,8 @@ const functionSize: RuleDefinition<typeof FUNCTION_SIZE_NEEDS> = {
         resolution: {
           action: 'break-down-function',
           summary: `Pass "${fn.name}"'s related parameters as one struct, return a result struct instead of ${fn.returnCount} values, ` +
-            'and move each independent block into its own function named for what it does.',
+            'and move each independent block into its own function named for what it does. ' +
+            `If the shape is fixed by an interface it implements, keep it and dismiss this finding with that reason (${DISMISS_COMMAND}).`,
           symbols: [fn.name], files: [fn.file], lines: [fn.line],
         },
       }));

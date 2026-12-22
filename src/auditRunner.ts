@@ -825,9 +825,7 @@ function buildPipelineAdapters(analyzers: string[]): PipelineAdapterBundle {
   // migrated and stripped.
   if (analyzers.includes('styles')) pipelineReducers.push(createStylesReducer());
   // The schema-code visitor's findings are migrated and stripped, but it must
-  // keep running for its one remaining live emit: the `reserved-word` finding
-  // off `checkNamingConventions` (unregistered emission, §13 disposition) and the
-  // ORM/DDL table catalog. Its `unresolved-query` diagnostic (Spec 58 R1) and its
+  // keep running for the ORM/DDL table catalog it builds. Its `unresolved-query` diagnostic (Spec 58 R1) and its
   // `unparseable` cannot-fire diagnostic (Spec 70 R2) are both re-derived
   // corpus-side (Spec 70 1b / R2), so this visitor no longer emits either.
   if (analyzers.includes('schema')) pipelineVisitors.push(createSchemaCodeVisitor());

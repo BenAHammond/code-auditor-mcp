@@ -587,7 +587,7 @@ function anchorSqlText(sqlText: string, sourceCode: string, from: number): ((off
  *
  * @param references Table references extracted from the file.
  * @param filePath The file under analysis.
- * @returns Naming-convention and reserved-word violations.
+ * @returns Naming-convention violations.
  */
 export function checkNamingConventions(
   references: TableReference[],
@@ -616,15 +616,10 @@ export function checkNamingConventions(
       ));
     }
 
-    const reserved = ['user', 'order', 'group', 'table', 'column', 'index'];
-    if (reserved.includes(ref.table.toLowerCase())) {
-      violations.push(createSchemaViolation(
-        filePath,
-        ref.location,
-        `Table name '${ref.table}' is a reserved word. Consider using a different name.`,
-        { severity: 'severe', rule: 'reserved-word', symbol: ref.table }
-      ));
-    }
+    // No reserved-word check: an ORM quotes every identifier (`prisma.user` is
+    // safe), and hand-written SQL with an unquoted reserved word fails the first
+    // time it runs. The old emission had no rule definition and reported only
+    // ORM accessors on the corpora.
   }
 
   return violations;

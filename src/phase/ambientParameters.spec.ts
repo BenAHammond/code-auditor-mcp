@@ -50,12 +50,12 @@ describe('parameter-count says what it counted and how to cut it down, in the fi
   it('Go without a context: a params struct, no mention of ctx', async () => {
     const [f] = await paramCount('/p/stack.go', 'package p\n\nfunc build(a, b, c, d, e, f, g string) {}\n');
     expect(f.message).toContain('has 7 parameters, exceeding the maximum of 6');
-    expect(f.resolution?.summary).toBe('Group the 7 parameters of "build" into a params struct (`type buildParams struct{…}`).');
+    expect(f.resolution?.summary).toMatch(/^Group the 7 parameters of "build" into a params struct \(`type buildParams struct\{…\}`\)\. If each parameter is independent .*code-audit dismiss/);
   });
 
   it('TypeScript: unchanged, an options object', async () => {
     const [f] = await paramCount('/p/a.ts', 'export function combine(a, b, c, d, e, f, g) { return a; }\n');
     expect(f.message).toContain('has 7 parameters, exceeding the maximum of 6');
-    expect(f.resolution?.summary).toBe('Bundle the 7 parameters of "combine" into an options object.');
+    expect(f.resolution?.summary).toMatch(/^Bundle the 7 parameters of "combine" into an options object\. If each parameter is independent .*code-audit dismiss/);
   });
 });

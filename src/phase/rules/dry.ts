@@ -564,7 +564,7 @@ function exactDuplicateFinding(block: CodeBlockBlock, original: CodeBlockBlock):
     symbol: block.hash,
     resolution: {
       action: 'extract-duplicate',
-      summary: `Extract the ${block.lineCount}-line block duplicated at ${original.file}:${original.start.line} into a shared function both sites call.`,
+      summary: `Extract the ${block.lineCount}-line block duplicated at ${original.file}:${original.start.line} into a shared function both sites call. If the two copies are meant to change independently (separate programs, one about to diverge), keep them and ${DISMISS}`,
       files: [block.file, original.file],
       lines: [block.start.line, original.start.line],
     },
@@ -892,7 +892,7 @@ function buildSimilarityViolation(
     symbol: shared.join('.'),
     resolution: {
       action: 'extract-shared-expression',
-      summary: `Extract the shared ${isObject ? 'field list' : 'method chain'} (${shared.join(', ')}) into a shared helper, builder, or constant both sites use.`,
+      summary: `Extract the shared ${isObject ? 'field list' : 'method chain'} (${shared.join(', ')}) into a shared helper, builder, or constant both sites use. If the sites only look alike and mean different things, keep them and ${DISMISS}`,
       files: [fragment.file, first.file],
       lines: [fragment.start.line, first.start.line],
     },
@@ -1011,7 +1011,7 @@ function detectPolicyCrossFileStringLiteral(facts: readonly StringLiteralFact[],
       symbol: first.value.substring(0, 50),
       resolution: {
         action: 'extract-constant',
-        summary: `Define ${first.value.substring(0, 60)} once (a shared constant on the addon namespace) and read it at ${where}.`,
+        summary: `Define ${first.value.substring(0, 60)} once (a shared constant on the addon namespace) and read it at ${where}. If the values only happen to be equal and would change separately, keep them and ${DISMISS}`,
         files: sorted.map((l) => l.file),
         lines: sorted.map((l) => l.line),
       },
@@ -1081,7 +1081,7 @@ function detectPolicyCrossFileDuplicates(facts: readonly CodeBlockFact[], exclud
         symbol: block.hash,
         resolution: {
           action: 'extract-duplicate',
-          summary: `Keep one ${crossFileBlockLabel(original)} (${at({ file: original.file, line: original.start.line })}) and call it from ${at({ file: block.file, line: block.start.line })} instead of the copy.`,
+          summary: `Keep one ${crossFileBlockLabel(original)} (${at({ file: original.file, line: original.start.line })}) and call it from ${at({ file: block.file, line: block.start.line })} instead of the copy. If the copy is meant to change independently, keep it and ${DISMISS}`,
           files: [block.file, original.file],
           lines: [block.start.line, original.start.line],
         },

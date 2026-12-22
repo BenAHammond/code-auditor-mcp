@@ -120,11 +120,13 @@ const META = RULE_REGISTRY;
 const ISSUE_REMEDY: Record<DependencyIssue['type'], Resolution> = {
   'circular-dependency': {
     action: 'break-cycle',
-    summary: 'Break the cycle: move the shared piece both sides need into its own module, or invert one edge behind an interface the other side owns.',
+    summary: 'Break the cycle: move the shared piece both sides need into its own module, or invert one edge behind an interface the other side owns. ' +
+      'If the cycle is only through type imports that the compiler erases, keep it and dismiss this finding with that reason (`code-audit dismiss <fingerprint> --reason "…"`).',
   },
   'tight-coupling': {
     action: 'reduce-coupling',
-    summary: 'Reduce the coupling between these modules: extract the interface one side calls through, and depend on that instead of the other module directly.',
+    summary: 'Reduce the coupling between these modules: extract the interface one side calls through, and depend on that instead of the other module directly. ' +
+      'If the two are one unit split across files on purpose, keep it and dismiss this finding with that reason (`code-audit dismiss <fingerprint> --reason "…"`).',
   },
   'orphaned-nodes': {
     action: 'remove-or-wire',

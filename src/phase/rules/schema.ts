@@ -25,11 +25,9 @@
  * Not here, by design:
  *   - `too-many-queries` — walks function *bodies* to count raw `query(`/
  *     `execute(` call sites, a per-function signal `schema-usage` doesn't carry.
- *   - The unregistered `reserved-word` emission inside the old
- *     `checkNamingConventions` is dropped: it has no registry entry (no
- *     message/docs/thresholds/samples), so it is an emission with no rule
- *     definition — the inverse of §0's "no emission site", to be disposed in
- *     §13 rather than silently re-homed into the unified `ruleId` model.
+ *   - `reserved-word`: removed from `checkNamingConventions` too. It had no
+ *     rule definition, and on the corpora it reported only ORM accessors
+ *     (`prisma.user`), whose identifiers the ORM quotes.
  *
  * `dynamic-sql-construction` lives below in a *separate* array: it reads the
  * `dynamic-sql` fact (dangerous query/execute call sites), not `schema-usage`,

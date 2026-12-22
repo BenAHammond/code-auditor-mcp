@@ -22,8 +22,9 @@ decompose into **102 live severity rules** (each gets a row), **0 `cannot-fire`*
 and **4 diagnostics** (off the severity ladder, `CoverageDiagnostic.kind`).
 
 - **100** entries in `RULE_REGISTRY` = 100 live severity rules + 0 `cannot-fire`.
-- **2 unregistered live** severity emit sites: `missing-schemas`
-  (`UniversalSchemaAnalyzer.ts`) and `reserved-word` (`schema/codeAnalysis.ts`).
+- **1 unregistered live** severity emit site: `missing-schemas`
+  (`UniversalSchemaAnalyzer.ts`). `reserved-word` was removed (no rule
+  definition; it reported only ORM accessors, whose identifiers the ORM quotes).
 - **4 diagnostics**: `config-error` + `engine-error` (`invariantsAnalyzer.ts`,
   Spec 59) and `undefined-class-not-found` + `undefined-class-disabled`
   (`UniversalStylesAnalyzer.ts`, Spec 60).
@@ -222,7 +223,6 @@ Session 16, bringing the analyzer to 24 live.)
 | `table-naming-convention` | suggestion | high | A table name off the naming convention is a style smell that has not bitten. | no |
 | `unknown-table` | suggestion | critical | A query against a table that does not exist fails when it runs — anchored critical. | yes |
 | `missing-schemas` | warning | severe | Schema validation is configured but no schemas exist — the guard you think is up is down. | no |
-| `reserved-word` | warning | severe | A reserved word as a table name breaks when the SQL runs. | no |
 | `too-many-queries` | warning | high | A function issuing many queries is a chatty-perf smell that has not bitten. | yes |
 
 ---
