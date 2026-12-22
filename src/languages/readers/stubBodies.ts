@@ -21,6 +21,8 @@
  *   Anchored on the `return`, so an edit that only empties the body is judged.
  */
 import type { ASTNode } from '../types.js';
+import { GO_STUB_SYNTAX } from '../go/stubSyntax.js';
+import { TS_STUB_SYNTAX } from '../typescript/stubSyntax.js';
 
 /** What kind of placeholder a construct is. */
 export type StubKind = 'stub-body' | 'empty-catch' | 'always-true';
@@ -35,9 +37,25 @@ export interface StubBody {
 }
 
 const STUB_MESSAGE = /not[\s_-]*implemented|unimplemented|^\W*todo\b/i;
-const TS_FUNCTIONS = new Set(['function_declaration', 'method_definition', 'function_expression', 'arrow_function', 'generator_function_declaration']);
-const GO_FUNCTIONS = new Set(['function_declaration', 'method_declaration', 'func_literal']);
 const BRACES = new Set(['{', '}']);
+
+/** A node's children other than braces, comments and semicolons. */
+const namedChildren = (n: ASTNode): ASTNode[] => (n.children ?? []).filter((c) => !BRACES.has(c.type) && c.type !== 'comment' && c.type !== ';');
+
+/** What the placeholder walk asks of a language's syntax. */
+export interface StubSyntax {
+  /** Whether a node is a function or method with a body. */
+  isFunction(n: ASTNode): boolean;
+  /** The node holding a body block's statements (the block itself, or the list inside it). */
+  statementsOf(block: ASTNode): ASTNode;
+  /** The expression a stub statement fails with (`panic(…)`, `throw new Error(…)`), or null. */
+  failure(statement: ASTNode, text: (n: ASTNode) => string): ASTNode | null;
+  /** Whether a node is a catch clause with an empty block. */
+  isEmptyCatch(n: ASTNode): boolean;
+}
+
+/** Each language's syntax; a language with none of its own is read as TypeScript. */
+const SYNTAX: Readonly<Record<string, StubSyntax>> = { go: GO_STUB_SYNTAX };
 const CHECK_NAMES = new Set(['equals', 'equal', 'asymmetricMatch', 'verify', 'validate', 'check', 'isValid']);
 
 /** Whether a function name is a check's: `Validate` and `validate` alike. */
@@ -53,14 +71,13 @@ const isCheckName = (name: string): boolean => CHECK_NAMES.has(name.charAt(0).to
 export function findStubBodies(root: ASTNode, source: string, language: string): StubBody[] {
   const out: StubBody[] = [];
   const text = (n: ASTNode): string => source.slice(n.range[0], n.range[1]);
-  const go = language === 'go';
-  const named = (n: ASTNode): ASTNode[] => (n.children ?? []).filter((c) => !BRACES.has(c.type) && c.type !== 'comment' && c.type !== ';');
+  const syntax = SYNTAX[language] ?? TS_STUB_SYNTAX;
+  const named = namedChildren;
 
   /** The only statement of a block; null when it holds any other or none. */
   const soleStatement = (block: ASTNode | undefined): ASTNode | null => {
     if (!block) return null;
-    const inner = go && block.children?.length === 1 && block.children[0].type === 'statement_list' ? block.children[0] : block;
-    const statements = named(inner);
+    const statements = named(syntax.statementsOf(block));
     return statements.length === 1 ? statements[0] : null;
   };
 
@@ -74,17 +91,9 @@ export function findStubBodies(root: ASTNode, source: string, language: string):
       }
       return null;
     };
-    if (go) {
-      const call = statement.type === 'expression_statement' ? statement.children?.[0] : undefined;
-      if (call?.type !== 'call_expression' || text(call.children?.[0] ?? call) !== 'panic') return false;
-      const message = firstString(call);
-      return message !== null && STUB_MESSAGE.test(message);
-    }
-    if (statement.type !== 'throw_statement') return false;
-    const thrown = named(statement).find((c) => c.type !== 'throw');
-    if (thrown?.type !== 'new_expression') return false;
-    const message = firstString(thrown);
-    return message !== null && STUB_MESSAGE.test(message);
+    const failure = syntax.failure(statement, text);
+    const message = failure && firstString(failure);
+    return !!message && STUB_MESSAGE.test(message);
   };
 
   const nameOf = (fn: ASTNode, parent: ASTNode | undefined): string => {
@@ -96,8 +105,7 @@ export function findStubBodies(root: ASTNode, source: string, language: string):
   };
 
   const visit = (node: ASTNode, parents: readonly ASTNode[]): void => {
-    const functions = go ? GO_FUNCTIONS : TS_FUNCTIONS;
-    if (functions.has(node.type)) {
+    if (syntax.isFunction(node)) {
       const body = node.children?.find((c) => c.type === 'statement_block' || c.type === 'block');
       const statement = soleStatement(body);
       const inAbstractClass = parents.some((p) => p.type === 'abstract_class_declaration');
@@ -112,11 +120,8 @@ export function findStubBodies(root: ASTNode, source: string, language: string):
           out.push({ line: statement.location.start.line, column: statement.location.start.column + 1, kind: 'always-true', construct: name });
         }
       }
-    } else if (!go && node.type === 'catch_clause') {
-      const block = node.children?.find((c) => c.type === 'statement_block');
-      if (block && (block.children ?? []).every((c) => BRACES.has(c.type))) {
-        out.push({ line: node.location.start.line, column: node.location.start.column + 1, kind: 'empty-catch', construct: 'catch' });
-      }
+    } else if (syntax.isEmptyCatch(node)) {
+      out.push({ line: node.location.start.line, column: node.location.start.column + 1, kind: 'empty-catch', construct: 'catch' });
     }
     const next = [...parents, node];
     for (const child of node.children ?? []) visit(child, next);
