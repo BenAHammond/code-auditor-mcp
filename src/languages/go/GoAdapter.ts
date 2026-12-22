@@ -17,7 +17,8 @@ import { goRepeatingLoops } from './goLoopRepeats.js';
 import { goconstCountsLiteral } from './goconstPositions.js';
 import { baseTypeName } from '../typeName.js';
 import { buildGoImportMap, isGoNonDbStdlibPackage } from './goResolution.js';
-import { goConcatOperands, goFormatCall, goNameValues, goSqlArgumentValues, goSqlPackageNames, goSqlArgument, goStatementSqlText, isGoSafeSqlExpression, isGoStringConcatenation, isGoStringLiteral, type GoSyntaxNode } from './goSqlSafety.js';
+import { calleeText } from './goSyntax.js';
+import { FORMAT_VERB, goConcatOperands, goFormatCall, goNameValues, goSqlArgumentValues, goSqlPackageNames, goSqlArgument, goStatementSqlText, isGoSafeSqlExpression, isGoStringConcatenation, isGoStringLiteral, type GoSyntaxNode } from './goSqlSafety.js';
 import { DEFAULT_SQL_DIALECT, isSqlEvidence } from '../sql/sqlAst.js';
 import type { Node as TreeSitterNode } from 'web-tree-sitter';
 import { parseWithRecovery } from '../tree-sitter/parser.js';
@@ -999,6 +1000,20 @@ export class TreeSitterGoAdapter extends GoOptionalCapabilities implements Langu
       values.push({ node: at, scalar: split.scalar[i] });
     }
     return { pieces: split.pieces, values };
+  }
+
+  /**
+   * `fmt.Sprintf`'s format argument, a literal or not, with Go's verb pattern.
+   *
+   * @param node - A call node.
+   * @param _sourceCode - Unused: the syntax tree carries the text.
+   * @returns The format argument and verb pattern, or null.
+   */
+  formatTemplate(node: ASTNode, _sourceCode: string): { format: ASTNode; verbs: RegExp; escapedPercent: string } | null {
+    if (node.type !== 'call_expression' || calleeText(getRawNode(node)) !== 'fmt.Sprintf') return null;
+    const args = this.getChildren(node).find((c) => c.type === 'argument_list');
+    const format = args ? this.getChildren(args).find((c) => c.type !== '(' && c.type !== ')' && c.type !== ',' && c.type !== 'comment') : undefined;
+    return format ? { format, verbs: FORMAT_VERB, escapedPercent: '%%' } : null;
   }
 
   /**

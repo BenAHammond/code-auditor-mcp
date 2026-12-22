@@ -272,6 +272,12 @@ export interface UnresolvedQuery {
   /** Why the SQL cannot be read, when it is not simply an unreadable operand
    *  (e.g. more statically known texts than the reader will enumerate). */
   reason?: string;
+  /** The SQL read with each unreadable part as a `?` placeholder
+   *  (`SELECT id FROM t WHERE ?` for `"SELECT id FROM t WHERE " + where`): the
+   *  tables its literal part names are certainly used, whatever the rest adds.
+   *  Read only for table usage, never as the whole statement. Omitted when no
+   *  literal part reads. */
+  partialTexts?: readonly string[];
 }
 
 /**

@@ -531,6 +531,23 @@ function admittedSqlTexts(
 }
 
 /**
+ * An unresolved DB call's partial texts (`UnresolvedQuery.partialTexts`) that
+ * the call's own admission accepts, for their table references alone.
+ *
+ * @param call The DB-call candidate.
+ * @param env The file's receiver environment.
+ * @returns Each admitted partial text with its dialect; empty when none.
+ */
+function admittedPartialTexts(call: DbCallCandidate, env: FileReceiverEnv): { text: string; dialect: Dialect | null }[] {
+  const texts: { text: string; dialect: Dialect | null }[] = [];
+  for (const text of call.unresolved?.partialTexts ?? []) {
+    const admitted = admitDbCall(call, env, text);
+    if (admitted) texts.push({ text, dialect: admitted.dialect });
+  }
+  return texts;
+}
+
+/**
  * The corpus `schema-usage` producer: re-derive each file's gate and its
  * `dbProvenanced` from the raw `schema-usage-candidates` fact + the provenance
  * fixed point, then re-admit and re-home the provenance-dependent references
@@ -607,7 +624,12 @@ export function classifySchemaUsage(
     // here; its `unresolved` record is re-derived by `classifyUnresolvedQuerySites`.
     for (const call of cand.dbCalls) {
       // A composed value's texts share their source pieces: a shared reference is one.
-      const parsed = admittedSqlTexts(call, env, sourceCode).map(({ text, dialect }) =>
+      // An unresolved call whose literal part reads (`… FROM t WHERE ` + where)
+      // still uses the tables that part names: its partial texts give the
+      // references, and its `unresolved-query` record stands (see below).
+      const admitted = admittedSqlTexts(call, env, sourceCode);
+      const texts = admitted.length > 0 ? admitted : admittedPartialTexts(call, env);
+      const parsed = texts.map(({ text, dialect }) =>
         parseSqlTables(text, call.location, sourceCode, undefined, { dialect, dialectReason: null, resultRead: !call.resultDiscarded }).references,
       );
       for (const ref of mergeTextReadings(parsed)) {

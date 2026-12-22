@@ -681,7 +681,78 @@ export function resolveQuerySql(
   if (receiverChainHoldsSql(callNode, ast, adapter, sourceCode)) {
     return { sqlText: null, unresolved: null };
   }
-  return readCallSqlArgument(callNode, ast, adapter, sourceCode);
+  const resolved = readCallSqlArgument(callNode, ast, adapter, sourceCode);
+  if (!resolved.unresolved) return resolved;
+  const first = firstCallArgument(callNode, adapter);
+  const partialTexts = first ? readPartialSql(first, ast, adapter, sourceCode, 0) : null;
+  return partialTexts ? { ...resolved, unresolved: { ...resolved.unresolved, partialTexts } } : resolved;
+}
+
+/** What a part the partial reader cannot follow reads as: a bound-value placeholder. */
+const OPAQUE_PART = '?';
+
+/**
+ * Read a SQL value with every part that cannot be read standing as one `?`
+ * (adjacent unreadable parts collapse into one), so the tables its literal part
+ * names can be counted though the whole statement cannot be known:
+ * `"SELECT id FROM t WHERE " + where` reads `SELECT id FROM t WHERE ?`. A
+ * printf-style call whose format is not a literal is read through its format
+ * ({@link LanguageAdapter.formatTemplate}), each verb a `?`. Never the whole
+ * statement: {@link readSqlValue} stays the one reader of known SQL.
+ *
+ * @param node The value node.
+ * @param ast The full AST (for local-constant resolution).
+ * @param adapter The language adapter for the file's syntax.
+ * @param sourceCode The raw source text.
+ * @param depth Constants followed so far (bounds a constant chain).
+ * @returns The partial texts (distinct), or null when no literal part reads.
+ */
+function readPartialSql(node: ASTNode, ast: AST, adapter: LanguageAdapter, sourceCode: string, depth: number): string[] | null {
+  const texts = partialTexts(node, ast, adapter, sourceCode, depth);
+  const read = texts.filter((t) => t.trim() !== OPAQUE_PART && t.trim() !== '');
+  return read.length > 0 && read.length <= MAX_SQL_TEXTS ? read : null;
+}
+
+/** Every partial text a value may hold; `[OPAQUE_PART]` when it cannot be read at all. */
+function partialTexts(node: ASTNode, ast: AST, adapter: LanguageAdapter, sourceCode: string, depth: number): string[] {
+  const n = unwrapExpression(node, adapter);
+  const whole = readSqlValue(n, ast, adapter, sourceCode, depth);
+  if ('texts' in whole && whole.texts.length > 0) return [...whole.texts];
+  if (n.type === 'ternary_expression') {
+    const branches = adapter.getChildren(n).filter((c) => c.type !== '?' && c.type !== ':' && c.type !== 'comment').slice(1);
+    return [...new Set(branches.flatMap((b) => partialTexts(b, ast, adapter, sourceCode, depth)))];
+  }
+  const operands = concatenationOperands(n, adapter);
+  if (operands) return joinPartial(operands.map((o) => partialTexts(o, ast, adapter, sourceCode, depth)));
+  const template = adapter.formatTemplate?.(n, sourceCode);
+  if (template) {
+    return partialTexts(template.format, ast, adapter, sourceCode, depth)
+      .map((t) => t.replace(template.verbs, (m) => (m === template.escapedPercent ? '%' : OPAQUE_PART)));
+  }
+  if (n.type === 'identifier' && adapter.resolveLocalConstant && depth < MAX_SQL_VALUE_DEPTH) {
+    const resolved = adapter.resolveLocalConstant(n, ast, sourceCode);
+    const value = resolved && resolved.initText !== '__imported_constant__'
+      ? resolved.valueNode ?? findDeclaratorValue(adapter.getNodeText(n, sourceCode).trim(), resolved.declLine, ast, adapter, sourceCode)
+      : null;
+    if (value && value !== n) return partialTexts(value, ast, adapter, sourceCode, depth + 1);
+  }
+  return [OPAQUE_PART];
+}
+
+/** Join each part's partial texts in order, collapsing a placeholder that follows another. */
+function joinPartial(parts: readonly string[][]): string[] {
+  let texts = [''];
+  for (const options of parts) {
+    const next = new Set<string>();
+    for (const head of texts) {
+      for (const tail of options) {
+        next.add(tail === OPAQUE_PART && head.endsWith(OPAQUE_PART) ? head : head + tail);
+      }
+    }
+    if (next.size > MAX_SQL_TEXTS) return [OPAQUE_PART];
+    texts = [...next];
+  }
+  return texts;
 }
 
 /**

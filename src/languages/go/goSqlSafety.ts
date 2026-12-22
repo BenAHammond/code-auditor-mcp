@@ -1562,7 +1562,7 @@ export function goNameValues(use: GoSyntaxNode): GoSyntaxNode[] | null {
 /** One `fmt` verb: flags, width, precision, verb letter. `%%` is matched
  *  separately; an explicit argument index (`%[2]s`) or `*` width is not a verb
  *  this reader pairs. */
-const FORMAT_VERB = /%%|%([-+# 0]*)(\d*|\*)(?:\.(\d*|\*))?(\[\d+\])?([a-zA-Z])/g;
+export const FORMAT_VERB = /%%|%([-+# 0]*)(\d*|\*)(?:\.(\d*|\*))?(\[\d+\])?([a-zA-Z])/g;
 
 /**
  * A `fmt.Sprintf` call with a literal format, split at its verbs: the literal

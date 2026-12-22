@@ -416,6 +416,19 @@ export interface OptionalCapabilities {
   formatCall?(node: ASTNode, sourceCode: string): { pieces: readonly string[]; values: readonly { node: ASTNode; scalar: boolean }[] } | null;
 
   /**
+   * A printf-style call's format argument, whatever its shape (a literal, or a
+   * literal joined to a value: `fmt.Sprintf(\`… WHERE \`+where, 1)`), and the
+   * pattern of its verbs, so a partial SQL reading can put a placeholder where
+   * each verb prints. Null when the node is no such call.
+   *
+   * @param node - A call node.
+   * @param sourceCode - The source text.
+   * @returns The format argument and the verb pattern (global; a match equal to
+   *   `escapedPercent` prints a literal `%`), or null.
+   */
+  formatTemplate?(node: ASTNode, sourceCode: string): { format: ASTNode; verbs: RegExp; escapedPercent: string } | null;
+
+  /**
    * The database round trips a file issues: one per call that sends a SQL
    * statement, read from the syntax tree (a statement's subqueries, UNION
    * branches or CTEs are one round trip). Absent for a language whose query
