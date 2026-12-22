@@ -52,3 +52,46 @@ describe('component over the component limit names the shared number and the lim
     expect((await findingsFor(20)).react).toEqual([]);
   });
 });
+
+describe('a lowercase helper that returns JSX is not a component', () => {
+  /** A helper named `name` with cyclomatic complexity 26, returning JSX. */
+  const helper = (name: string, arrow: boolean) => {
+    const ifs = Array.from({ length: 25 }, (_, i) => `  if (v === '${i}') return <b>{v}</b>;`);
+    const head = arrow ? `export const ${name} = (v: string) => {` : `export function ${name}(v: string) {`;
+    return [head, ...ifs, '  return <i />;', arrow ? '};' : '}', ''].join('\n');
+  };
+  const complexityNames = async (content: string) =>
+    (await runReactComponentsSlice([{ path: '/p/src/cells.tsx', content }], resolvePhaseThresholds({}).get('complexity')))
+      .filter((f) => f.ruleId === 'complexity').map((f) => f.symbol);
+
+  it('function renderCell and const renderCell are not judged as components', async () => {
+    expect(await complexityNames(helper('renderCell', false))).toEqual([]);
+    expect(await complexityNames(helper('renderCell', true))).toEqual([]);
+  });
+
+  it('the same body named RenderCell still is one', async () => {
+    expect(await complexityNames(helper('RenderCell', false))).toEqual(['RenderCell']);
+    expect(await complexityNames(helper('RenderCell', true))).toEqual(['RenderCell']);
+  });
+});
+
+describe('a class component is measured by its render method', () => {
+  it('branches in render count; branches in other methods do not', async () => {
+    const ifs = (n: number) => Array.from({ length: n }, (_, i) => `    if (this.props.x === ${i}) return <b>{${i}}</b>;`).join('\n');
+    const content = `import React from 'react';
+export class Board extends React.Component<{ x: number }> {
+  handle() {
+${ifs(30)}
+    return null;
+  }
+  render() {
+${ifs(24)}
+    return <div />;
+  }
+}
+`;
+    const found = (await runReactComponentsSlice([{ path: '/p/src/Board.tsx', content }], resolvePhaseThresholds({}).get('complexity')))
+      .filter((f) => f.ruleId === 'complexity');
+    expect(found.map((f) => f.message)).toEqual(['Component "Board" has cyclomatic complexity 25, exceeding the component maximum of 20.']);
+  });
+});

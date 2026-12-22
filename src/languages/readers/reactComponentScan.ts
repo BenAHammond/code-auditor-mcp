@@ -6,6 +6,8 @@ import type { ComponentMetadata, JsxElementDetail, JsxAttributeDetail, UnkeyedLi
 import { isReactComponent, detectComponentType, getComponentName, extractHooks, extractPropTypes, extractComponentImports, isBuiltInHook, memoWrappedNames } from '../typescript/reactDetection.js';
 import { walkAST, isExported, getLineAndColumn, getNodeText, calculateComplexity } from '../adapterBridge.js';
 import type { AST, ASTNode } from '../types.js';
+import { isFunctionType } from '../tree-sitter/converter.js';
+import { getRawNode } from '../tree-sitter/rawNode.js';
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -152,7 +154,8 @@ export function scanParsedFile(
       purpose: `React ${componentType} component`,
       context: extractComponentContext(node, content),
       isExported: isComponentExported(node),
-      body: getNodeText(node, content)
+      body: getNodeText(node, content),
+      ...(/^[a-z]/.test(componentName) ? { renderHelper: true } : {}),
     };
 
     // Extract hooks if functional component
@@ -172,7 +175,7 @@ export function scanParsedFile(
 
     // Calculate complexity if requested
     if (options.detectComplexity) {
-      component.complexity = calculateComplexity(node);
+      component.complexity = calculateComplexity(componentFunction(node));
     }
 
     // Check for error boundary (class components)
@@ -513,6 +516,33 @@ function findHookUsingFunctions(root: ASTNode, content: string): Set<string> {
   });
 
   return hookUsingFns;
+}
+
+/**
+ * The function a component node holds: the node itself for `function X()`, the
+ * arrow or function a declaration (`const X = () => …`) or a wrapper call
+ * (`memo(() => …)`) holds, a class component's `render`, so its complexity is
+ * that function's own.
+ *
+ * @param node - A component node.
+ * @returns The first function-like node at or under it, or the node itself.
+ */
+function componentFunction(node: ASTNode): ASTNode {
+  // A class component renders from `render`; its other methods are methods.
+  if (node.type === 'class_declaration' || node.type === 'class') {
+    const render = (findChildOfType(node, 'class_body')?.children ?? [])
+      .find((m) => {
+        const name = m.type === 'method_definition' ? findChildOfType(m, 'property_identifier') : undefined;
+        return name !== undefined && getRawNode(name).text === 'render';
+      });
+    return render ?? node;
+  }
+  const queue: ASTNode[] = [node];
+  for (let n = queue.shift(); n; n = queue.shift()) {
+    if (isFunctionType(n.type)) return n;
+    queue.push(...(n.children ?? []));
+  }
+  return node;
 }
 
 /**

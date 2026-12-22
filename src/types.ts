@@ -1450,6 +1450,10 @@ export interface IndexStats {
 export interface ComponentMetadata extends FunctionMetadata {
   entityType: 'component';  // Distinguishes from 'function'
   componentType: 'functional' | 'class' | 'memo' | 'forwardRef';
+  /** A lowercase function that returns JSX (`renderCell`): React treats only
+   *  capitalised names as components (react.dev), so component-level rules
+   *  judge it as a function, while element-level rules still read its JSX. */
+  renderHelper?: boolean;
   props?: PropDefinition[];
   hooks?: HookUsage[];
   jsxElements?: string[];  // Direct child elements used

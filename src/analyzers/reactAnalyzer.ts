@@ -107,6 +107,8 @@ function checkComponentComplexity(
   if (!(component.complexity && component.complexity > config.maxComponentComplexity)) {
     return [];
   }
+  // A render helper is a function; method-complexity judges it at the function limit.
+  if (component.renderHelper) return [];
   // Over method-complexity's limit, the function is that rule's finding.
   if (config.maxMethodComplexity !== undefined && component.complexity > config.maxMethodComplexity) {
     return [];
