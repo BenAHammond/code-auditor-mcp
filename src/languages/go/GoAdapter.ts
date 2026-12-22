@@ -149,17 +149,6 @@ class GoTraversalHelpers {
     return comment.trim();
   }
 
-  protected getOperator(node: TreeSitterNode): string | null {
-    for (const child of node.children) {
-      if (
-        !child.isNamed &&
-        ['&&', '||', '+', '-', '*', '/', '%', '==', '!='].includes(child.type)
-      ) {
-        return child.type;
-      }
-    }
-    return null;
-  }
 
   // -- Go-specific helpers ---------------------------------------------------
 

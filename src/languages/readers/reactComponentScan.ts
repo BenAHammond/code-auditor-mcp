@@ -4,10 +4,8 @@
 
 import type { ComponentMetadata, JsxElementDetail, JsxAttributeDetail, UnkeyedListElement } from '../../types.js';
 import { isReactComponent, detectComponentType, getComponentName, extractHooks, extractPropTypes, extractComponentImports, isBuiltInHook, memoWrappedNames } from '../typescript/reactDetection.js';
-import { walkAST, isExported, getLineAndColumn, getNodeText } from '../adapterBridge.js';
+import { walkAST, isExported, getLineAndColumn, getNodeText, calculateComplexity } from '../adapterBridge.js';
 import type { AST, ASTNode } from '../types.js';
-import { cyclomaticComplexity } from '../complexity.js';
-import { getRawNode } from '../tree-sitter/rawNode.js';
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -174,7 +172,7 @@ export function scanParsedFile(
 
     // Calculate complexity if requested
     if (options.detectComplexity) {
-      component.complexity = cyclomaticComplexity(getRawNode(node));
+      component.complexity = calculateComplexity(node);
     }
 
     // Check for error boundary (class components)

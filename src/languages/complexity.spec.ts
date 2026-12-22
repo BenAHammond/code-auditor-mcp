@@ -67,3 +67,52 @@ func pump(in <-chan int, out chan<- int, done <-chan struct{}, a, b, c bool) {
     expect(await complexities(src, 'pump')).toEqual({ adapter: 7, index: 7 });
   });
 });
+
+/** The adapter's complexity for each function-like node of a source, by the name it declares or is bound to. */
+async function complexitiesByName(path: string, source: string): Promise<Map<string, number>> {
+  const file = (await parseOne({ path, content: source })) as AstFile;
+  try {
+    const out = new Map<string, number>();
+    for (const fn of extractFunctionIndex(file)) out.set(fn.name, fn.complexity);
+    return out;
+  } finally {
+    file.ast.dispose?.();
+  }
+}
+
+describe('nested functions (TypeScript counts each function on its own, as ESLint does)', () => {
+  const ifs = (n: number) => Array.from({ length: n }, (_, i) => `    if (x === ${i}) return ${i};`).join('\n');
+
+  it('a nested arrow is not charged to the outer function', async () => {
+    const src = `export function outer(flag: boolean) {
+  if (flag) return null;
+  const inner = (x: number) => {
+${ifs(30)}
+    return -1;
+  };
+  return inner;
+}
+`;
+    const byName = await complexitiesByName('k.ts', src);
+    expect(byName.get('outer')).toBe(2);
+    expect(byName.get('inner')).toBe(31);
+  });
+
+  it('a Go func literal still counts toward its enclosing function', async () => {
+    const src = `package k
+
+func run(a, b, c bool) {
+	if a {
+	}
+	f := func() {
+		if b {
+		}
+		if c {
+		}
+	}
+	f()
+}
+`;
+    expect(await complexities(src, 'run')).toEqual({ adapter: 4, index: 4 });
+  });
+});

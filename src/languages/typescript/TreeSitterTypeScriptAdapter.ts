@@ -23,7 +23,8 @@ import {
 } from './tsValidators.js';
 import { tsExportedValues } from './tsExportedValues.js';
 import { parseWithRecovery } from '../tree-sitter/parser.js';
-import { toASTNode, toSourceLocation } from '../tree-sitter/converter.js';
+import { toASTNode, toSourceLocation, isFunctionType } from '../tree-sitter/converter.js';
+import { cyclomaticComplexity } from '../complexity.js';
 import { getRawNode } from '../tree-sitter/rawNode.js';
 import type {
   AST,
@@ -131,20 +132,6 @@ class TsTraversalHelpers {
     return false;
   }
 
-  /** Get the operator text from a binary expression node. */
-  protected getOperator(node: TreeSitterNode): string | null {
-    for (const child of node.children) {
-      if (
-        !child.isNamed &&
-        ['&&', '||', '+', '-', '*', '/', '%', '===', '!==', '==', '!='].includes(
-          child.type
-        )
-      ) {
-        return child.type;
-      }
-    }
-    return null;
-  }
 
   /** Check if a node has an `async` modifier keyword. */
   protected hasModifier(node: TreeSitterNode, modifier: string): boolean {
@@ -446,41 +433,6 @@ class TsNameDocumentation extends TsTraversalHelpers {
       return comment.replace(/^\/\/\s*/, '').trim();
     }
     return comment.trim();
-  }
-
-  /**
-   * Cyclomatic complexity: count decision points + 1.
-   * Decision points: if, for, while, do, switch_case, ternary, &&, ||.
-   */
-  protected calculateCyclomaticComplexity(node: TreeSitterNode): number {
-    let complexity = 1;
-
-    this.walkRaw(node, (child) => {
-      if (child === node) return; // don't count the root node itself
-
-      switch (child.type) {
-        case 'if_statement':
-        case 'for_statement':
-        case 'for_in_statement':
-        case 'while_statement':
-        case 'do_statement':
-        case 'switch_case':
-        case 'ternary_expression':
-        case 'catch_clause':
-          complexity++;
-          break;
-        case 'binary_expression': {
-          // && and || create branching paths
-          const op = this.getOperator(child);
-          if (op === '&&' || op === '||') {
-            complexity++;
-          }
-          break;
-        }
-      }
-    });
-
-    return complexity;
   }
 
   /** Match an ASTNode against a NodePattern. */
@@ -1083,8 +1035,8 @@ class TsPredicatesOptional extends TsPublicApi {
   }
 
   getComplexity(node: ASTNode): number {
-    const syntaxNode = getRawNode(node);
-    return this.calculateCyclomaticComplexity(syntaxNode);
+    // ESLint's `complexity`: each function counted on its own.
+    return cyclomaticComplexity(getRawNode(node), isFunctionType);
   }
 
   extractInterfaces(ast: AST): InterfaceInfo[] {

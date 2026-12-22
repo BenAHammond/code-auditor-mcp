@@ -38,14 +38,21 @@ const COMPLEXITY_TYPES = new Set([
 /**
  * The cyclomatic complexity of a function-like subtree.
  *
+ * A language whose metric counts each function on its own (ESLint's
+ * `complexity` for TypeScript/JavaScript) passes `isBoundary`, and the walk
+ * does not enter a nested function. Go passes none: gocyclo charges a func
+ * literal's branches to the function around it.
+ *
  * @param raw - The function's tree-sitter node.
+ * @param isBoundary - Node types that start a function of their own, or none.
  * @returns 1 plus its decision points (a TypeScript function from its body).
  */
-export function cyclomaticComplexity(raw: TreeSitterNode): number {
+export function cyclomaticComplexity(raw: TreeSitterNode, isBoundary?: (type: string) => boolean): number {
   let complexity = 1;
-  const stack: TreeSitterNode[] = [raw.namedChildren.find((c) => c.type === 'statement_block') ?? raw];
-  while (stack.length > 0) {
-    const node = stack.pop()!;
+  const start = raw.namedChildren.find((c) => c.type === 'statement_block') ?? raw;
+  const stack: TreeSitterNode[] = [start];
+  for (let node = stack.pop(); node; node = stack.pop()) {
+    if (node !== start && node !== raw && isBoundary?.(node.type)) continue;
     if (COMPLEXITY_TYPES.has(node.type) || node.type === '&&' || node.type === '||') complexity++;
     for (const child of node.children) stack.push(child);
   }

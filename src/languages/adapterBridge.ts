@@ -432,13 +432,14 @@ export function getParameterCount(node: ASTNode): number {
 // ---------------------------------------------------------------------------
 
 /**
- * Calculate cyclomatic complexity by counting decision points (the shared
- * `cyclomaticComplexity`, which the Go adapter's `getComplexity` also reads).
+ * Calculate a TypeScript/JavaScript function's cyclomatic complexity by
+ * counting its decision points (the shared `cyclomaticComplexity`), stopping at
+ * nested functions as ESLint's `complexity` does.
  * @param node - The function-like node.
- * @returns 1 plus its decision points.
+ * @returns 1 plus its own decision points.
  */
 export function calculateComplexity(node: ASTNode): number {
-  return cyclomaticComplexity(getRawNode(node));
+  return cyclomaticComplexity(getRawNode(node), isFunctionType);
 }
 
 // ---------------------------------------------------------------------------
