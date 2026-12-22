@@ -12,7 +12,7 @@ import {
   JsxElementDetail
 } from '../types.js';
 import { withRuleTiming } from './ruleTiming.js';
-import { basename, relative } from 'node:path';
+import { basename, dirname, relative } from 'node:path';
 
 /**
  * Default configuration for React analyzer
@@ -681,14 +681,48 @@ function typeAttribute(detail: { attributes: { name: string; valueKind: string; 
   return type?.valueKind === 'string' ? type.value : undefined;
 }
 
+/** True when the element's string `role` makes it another control (`<button role="switch">`, `<table role="presentation">`). */
+function changesRole(detail: { attributes: { name: string; valueKind: string; value?: string }[] }, element: string): boolean {
+  const role = detail.attributes.find((a) => a.name === 'role');
+  return role?.valueKind === 'string' && !!role.value && role.value !== element;
+}
+
+/**
+ * The wrapper's peers, as `file::component::element`: exported components in
+ * the wrapper's own directory, named for the element and rendered in at least
+ * `minRenders` files (`BigButton` beside `Button`). Each is one of the
+ * project's primitives for the element, so it renders the raw element itself.
+ */
+function peerWrappers(
+  scanResults: ComponentScanResult[],
+  wrapperMap: Map<string, RawElementWrapper>,
+  minRenders: number,
+): Set<string> {
+  const renders = renderCounts(scanResults);
+  const peers = new Set<string>();
+  for (const result of scanResults) {
+    for (const c of result.components) {
+      if (!c.isExported || (renders.get(c.name) ?? 0) < minRenders) continue;
+      for (const element of new Set(c.jsxElements ?? [])) {
+        const wrapper = wrapperMap.get(element);
+        if (!wrapper || !c.name.toLowerCase().endsWith(element)) continue;
+        if (dirname(c.filePath) === dirname(wrapper.wrapperFile)) peers.add(`${c.filePath}::${c.name}::${element}`);
+      }
+    }
+  }
+  return peers;
+}
+
 /**
  * Count raw intrinsic-element usages across components and collect their
- * locations, skipping the wrapper component's own definition.
+ * locations, skipping the wrapper component's own definition, its peers, and
+ * elements whose `role` makes them another control.
  */
 function collectRawElementUsages(
   scanResults: ComponentScanResult[],
   watchSet: Set<string>,
   wrapperMap: Map<string, RawElementWrapper>,
+  peers: ReadonlySet<string> = new Set(),
 ): { rawUsageCounts: Map<string, number>; rawUsageLocations: RawUsageLocation[] } {
   const rawUsageCounts = new Map<string, number>();
   const rawUsageLocations: RawUsageLocation[] = [];
@@ -701,18 +735,21 @@ function collectRawElementUsages(
         const wrapper = wrapperMap.get(jsxEl);
         if (!watchSet.has(jsxEl) || !wrapper) continue;
 
-        // Don't flag the wrapper component itself
+        // Don't flag the wrapper component itself, or a peer primitive beside it.
         if (component.name === wrapper.wrapperName &&
             component.filePath === wrapper.wrapperFile) {
           continue;
         }
+        if (peers.has(`${component.filePath}::${component.name}::${jsxEl}`)) continue;
 
         // Anchor to the raw element's own line (first occurrence in the
         // component), not the component declaration. A wrapper that pins a
-        // `type` stands in only for raw elements of that type.
-        const detail = component.jsxElementDetails?.find(
-          (d) => d.tagName === jsxEl && (!wrapper.pinnedType || typeAttribute(d) === wrapper.pinnedType),
-        );
+        // `type` stands in only for raw elements of that type, and an element
+        // whose `role` makes it another control is not one the wrapper stands in for.
+        const uses = component.jsxElementDetails?.filter((d) => d.tagName === jsxEl) ?? [];
+        const plain = uses.filter((d) => !changesRole(d, jsxEl) && (!wrapper.pinnedType || typeAttribute(d) === wrapper.pinnedType));
+        if (uses.length > 0 && plain.length === 0) continue;
+        const detail = plain[0];
         if (wrapper.pinnedType && !detail) continue;
 
         rawUsageCounts.set(jsxEl, (rawUsageCounts.get(jsxEl) || 0) + 1);
@@ -760,7 +797,8 @@ export function checkRawElements(
 
     // ── Phase 2: Count raw usages and collect locations ────────────────────
     const { rawUsageCounts, rawUsageLocations } =
-      collectRawElementUsages(scanResults, watchSet, wrapperMap);
+      collectRawElementUsages(scanResults, watchSet, wrapperMap,
+        config.componentMap ? new Set() : peerWrappers(scanResults, wrapperMap, config.wrapperMinRenders ?? 2));
 
     // ── Phase 3: Emit violations ──────────────────────────────────────────
     const minUsages = config.wrapperMinUsages ?? 5;

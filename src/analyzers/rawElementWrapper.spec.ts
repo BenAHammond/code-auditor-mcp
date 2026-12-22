@@ -134,3 +134,45 @@ describe('raw-element names the widely rendered wrapper', () => {
     expect(findings[0].message).toContain('raw `<input type="file">`');
   });
 });
+
+/** `component(...)` moved to `dir` under the project root. */
+function inDir(dir: string, scan: ComponentScanResult): ComponentScanResult {
+  const filePath = `${ROOT}/${dir}/${scan.components[0].name}.tsx`;
+  return { ...scan, filePath, components: scan.components.map((c) => ({ ...c, filePath })) };
+}
+
+describe('raw-element leaves the project\'s own primitives and role-changed elements alone', () => {
+  const library = [
+    component('Button', ['button']),
+    ...renderersOf('Button', 6),
+    ...rawUsers('button', 5),
+  ];
+  const named = (findings: ReturnType<typeof run>) => findings.map((f) => f.componentName);
+
+  it('a peer primitive beside the wrapper (BigButton, rendered in 3 files) is not reported', () => {
+    const findings = run([...library, component('BigButton', ['button']), ...renderersOf('BigButton', 3)]);
+    expect(named(findings)).not.toContain('BigButton');
+    expect(findings).toHaveLength(5);
+  });
+
+  it('a component named for the element but rendered in one file is still reported', () => {
+    const findings = run([...library, component('CopyButton', ['button']), ...renderersOf('CopyButton', 1)]);
+    expect(named(findings)).toContain('CopyButton');
+  });
+
+  it('a widely rendered button component outside the wrapper\'s directory is still reported', () => {
+    const findings = run([...library, inDir('features', component('BigButton', ['button'])), ...renderersOf('BigButton', 3)]);
+    expect(named(findings)).toContain('BigButton');
+  });
+
+  it('a <button role="switch"> is another control, not a raw Button', () => {
+    const toggle = component('Toggle', ['button'], {
+      details: [{ tagName: 'button', line: 3, attributes: [{ name: 'role', valueKind: 'string', value: 'switch' }] } as JsxElementDetail],
+    });
+    expect(named(run([...library, toggle]))).not.toContain('Toggle');
+    const plain = component('Clicker', ['button'], {
+      details: [{ tagName: 'button', line: 3, attributes: [{ name: 'role', valueKind: 'string', value: 'button' }] } as JsxElementDetail],
+    });
+    expect(named(run([...library, plain]))).toContain('Clicker');
+  });
+});
