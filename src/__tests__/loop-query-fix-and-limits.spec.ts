@@ -33,6 +33,16 @@ describe('loop-query picks the fix from the query a call reaches', () => {
       expect(found[0].suggestion).toMatch(/^Write the rows in one statement after the loop/);
     });
 
+    it(`a call that reads then inserts names the INSERT and gets the write fix (dialect ${dialect ?? 'none'})`, async () => {
+      const APPEND = ['func (s *S) appendRow(ctx context.Context, id int) error {',
+        '  var seq int', '  if err := s.db.QueryRowContext(ctx, "SELECT max(seq) FROM events WHERE id = $1", id).Scan(&seq); err != nil { return err }',
+        '  _, err := s.db.ExecContext(ctx, "INSERT INTO events (id, seq) VALUES ($1, $2)", id, seq+1)', '  return err', '}'];
+      const found = await findings(dialect, ...APPEND, ...loopCalling('appendRow'));
+      expect(found).toHaveLength(1);
+      expect(found[0].message).toContain('query at app/a.go:7'); // the INSERT, not the SELECT at :6
+      expect(found[0].suggestion).toMatch(/^Write the rows in one statement after the loop/);
+    });
+
     it(`a call that reaches a SELECT … FOR UPDATE keeps the read fix (dialect ${dialect ?? 'none'})`, async () => {
       const found = await findings(dialect, ...LOAD_ROW, ...loopCalling('loadRow'));
       expect(found).toHaveLength(1);

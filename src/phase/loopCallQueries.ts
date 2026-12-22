@@ -60,7 +60,11 @@ function stepsToQuery(
   const steps = new Map<FunctionIndexFact, Step>();
   for (const query of queries) {
     const fn = functionAt(query.file, query.line);
-    if (fn && !steps.has(fn) && !(fn.onMiss && query.line > fn.onMiss.after)) steps.set(fn, { query, next: null });
+    if (!fn || (fn.onMiss && query.line > fn.onMiss.after)) continue;
+    // A function that reads and then writes per item (read a sequence, insert a
+    // row) is answered by the write's fix, so its write is the query it names.
+    const held = steps.get(fn);
+    if (!held || (!held.query.writesRows && query.writesRows)) steps.set(fn, { query, next: null });
   }
   // Breadth first from the querying functions; the Map yields what is added.
   for (const [fn, step] of steps) {
