@@ -47,7 +47,10 @@ export class TsDeprecationNotes implements DeprecationNotes {
       notes = new Map();
       const decl = /\/\*\*((?:(?!\*\/)[\s\S])*)\*\/\s*export\s+(default\s+)?(?:declare\s+)?(?:async\s+)?(?:function\*?|const|let|var|class|abstract\s+class)\s*([\w$]*)/g;
       for (const m of source.matchAll(decl)) {
-        const tag = /@deprecated\b([^@]*)/.exec(m[1]);
+        // A block tag only, as TSDoc/JSDoc define it: `@deprecated` opening a doc
+        // line (after optional space and `*`). A mention mid-line or in backticks
+        // is prose about the tag, not the tag.
+        const tag = /(?:^|\n)[ \t]*\*?[ \t]*@deprecated\b([^@]*)/.exec(m[1]);
         if (!tag) continue;
         const note = tag[1].replace(/^\s*\*\s?/gm, ' ').replace(/\s+/g, ' ').trim();
         notes.set(m[2] ? 'default' : m[3], note);

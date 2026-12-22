@@ -49,6 +49,14 @@ describe('deprecated-call — TypeScript', () => {
     }, 'src/page.ts')).toEqual(['3:getUser:use fetchUser']);
   });
 
+  it('a prose mention of `@deprecated` is not the tag; a block tag line is', async () => {
+    expect(await deprecatedCalls({
+      'src/notes.ts': '/** Reads `@deprecated` JSDoc on exports, and the @deprecated tag mid-sentence. */\nexport class Notes {}\n\n' +
+        '/**\n * Old reader.\n * @deprecated use Notes\n */\nexport class OldNotes {}\n',
+      'src/use.ts': "import { Notes, OldNotes } from './notes.js';\n\nexport const a = new Notes();\nexport const b = new OldNotes();\n",
+    }, 'src/use.ts')).toEqual(['4:OldNotes:use Notes']);
+  });
+
   it('follows an alias and a default import, and ignores package imports', async () => {
     expect(await deprecatedCalls({
       'src/legacy.ts': '/**\n * Old client.\n * @deprecated Use Client.\n */\nexport default class OldClient {}\n',
