@@ -12,7 +12,7 @@
 
 import { pathBelow } from './paths.js';
 import type { FileSymbols, FileFunctionSymbol, FileClassSymbol } from '../facts/symbols.js';
-import type { DeclarationDocFact, ExportedValueFact } from '../facts/documentation.js';
+import type { DeclarationDocFact, ExportedValueFact, MisformedDoc } from '../facts/documentation.js';
 
 /** The documentation settings a judgment reads. */
 export interface DocumentationConfig {
@@ -50,6 +50,9 @@ export interface DocIssue {
   readonly missing?: { readonly name: string; readonly lineCommentAbove: boolean; readonly block?: string; readonly sharedDocOn?: string };
   /** The tags a doc comment lacks, for the language's tag remedy. */
   readonly missingTags?: MissingTags;
+  /** Set when a doc comment exists but does not open with the declared name:
+   *  what it opens with, for the language's remedy. */
+  readonly misformed?: MisformedDoc;
 }
 
 /**
@@ -172,13 +175,21 @@ function misformedDocs(
     && !opensWithName(d.doc, d.name, d.opensWithName === 'name-after-article'));
 }
 
+/** The first words of a doc comment, as the reader sees them: up to a little
+ *  past the declared name's length, cut at a word boundary. */
+function commentOpening(doc: string, name: string): string {
+  const firstLine = doc.trimStart().split('\n')[0];
+  const cut = firstLine.slice(0, name.length + 16);
+  return cut.length < firstLine.length ? `${cut.replace(/\s+\S*$/, '')}…` : cut;
+}
+
 /** The "should start with" issue for a misformed declaration comment. */
 function misformedIssue(d: DeclarationDocFact, owner?: string): DocIssue {
   const subject = owner ? `${owner}.${d.name}` : d.name;
-  const article = d.opensWithName === 'name-after-article' ? ' (an optional leading article is allowed)' : '';
   return {
-    message: `doc comment for exported ${d.noun} '${subject}' should start with '${d.name}'${article}`,
+    message: `doc comment for exported ${d.noun} '${subject}' does not start with '${d.name} '`,
     file: d.file, line: d.line, column: d.column, symbol: subject,
+    misformed: { name: d.name, opening: commentOpening(d.doc ?? '', d.name), allowArticle: d.opensWithName === 'name-after-article' },
   };
 }
 

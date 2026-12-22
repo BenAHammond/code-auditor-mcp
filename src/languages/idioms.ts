@@ -8,6 +8,7 @@
  * A member is absent where the concept does not reach the language; a rule
  * that asks for an absent one fails loudly (src/phase/idioms.ts).
  */
+import type { MisformedDoc } from '../facts/documentation.js';
 
 /** The unescaped-HTML site a message describes. */
 export interface UnescapedHtmlSite {
@@ -69,6 +70,8 @@ export interface LanguageIdioms {
   missingDoc?: (missing: MissingDoc) => string;
   /** The remedy for a doc comment that lacks parameter or return tags. */
   missingTags?: (missing: MissingTags) => string;
+  /** The remedy for a doc comment that exists but does not open with the declared name. */
+  misformedDoc?: (misformed: MisformedDoc) => string;
   /** Methods the language leaves undocumented because the interface they
    *  implement documents them: any method in `alone`, and a method of a
    *  `together` set when its type has every method of that set. A method
@@ -157,6 +160,13 @@ const GO: LanguageIdioms = {
     : block
       ? `Add a comment above the \`${block} (\` block saying what the group is, or one directly above it that opens with its name, \`// ${name} …\` (go doc shows either).`
       : `Add a comment directly above it that opens with its name, \`// ${name} …\`: a sentence saying what it is or does (go doc shows it).`,
+  misformedDoc: ({ name, opening, allowArticle }) => {
+    const glued = opening.startsWith(name) && opening.length > name.length;
+    const why = glued
+      ? `It opens with \`${opening}\`: the name runs straight into \`${opening.slice(name.length, name.length + 1)}\`, and go doc and linters (revive \`exported\`) want the name followed by a space, as the subject of a sentence.`
+      : `It opens with \`${opening}\`; go doc and linters (revive \`exported\`) want the comment to begin with the name${allowArticle ? ' (after an optional A, An or The)' : ''}, as the subject of a sentence.`;
+    return `${why} Rewrite the first line as \`// ${name} …\` saying what it is or does, e.g. \`// ${name} is …\`; keep the rest of the comment.`;
+  },
   abort: 'panic()',
   undeclaredPackage: (name) => `Undeclared package: \`${name}\` is not in the standard library, this module, or any \`require\` in its go.mod, so the build cannot fetch it.`,
 };

@@ -97,3 +97,12 @@ export type DeclarationDocFact = {
    *  when the language has none. */
   opensWithName?: 'name' | 'name-after-article';
 };
+
+/** What the remedy for a doc comment that does not open with its name needs to know. */
+export interface MisformedDoc {
+  readonly name: string;
+  /** The comment's first words, as written. */
+  readonly opening: string;
+  /** The convention allows a leading article (`A`, `An`, `The`) before the name. */
+  readonly allowArticle: boolean;
+}

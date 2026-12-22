@@ -15,18 +15,24 @@ describe('opening convention (opensWithName)', () => {
     const noConvention = decl({ kind: 'function', noun: 'function', name: 'Load', doc: 'Reads the file.' });
     expect(undocumentedFunctions([], [noConvention], cfg)).toEqual([]);
     const misformed = { ...noConvention, opensWithName: 'name' as const };
-    expect(undocumentedFunctions([], [misformed], cfg).map((i) => i.message)).toEqual([
-      "doc comment for exported function 'Load' should start with 'Load'",
-    ]);
+    const [issue] = undocumentedFunctions([], [misformed], cfg);
+    expect(issue.message).toBe("doc comment for exported function 'Load' does not start with 'Load '");
+    expect(issue.misformed).toEqual({ name: 'Load', opening: 'Reads the file.', allowArticle: false });
+  });
+
+  it('records the opening as written, so a name glued to a colon can be shown', () => {
+    const glued = decl({ kind: 'value', noun: 'const', name: 'GapFallback', doc: 'GapFallback: no account number matched, so the run used the name.', opensWithName: 'name' });
+    const [issue] = undocumentedValues([], [glued], cfg);
+    expect(issue.misformed?.opening).toBe('GapFallback: no account…');
   });
 
   it('allows a leading article where the convention does, and says so', () => {
     const ok = decl({ kind: 'type', noun: 'type', name: 'Store', doc: 'A Store keeps rows.', opensWithName: 'name-after-article' });
     expect(undocumentedTypes([], [ok], cfg)).toEqual([]);
     const bad = { ...ok, doc: 'Keeps rows.' };
-    expect(undocumentedTypes([], [bad], cfg).map((i) => i.message)).toEqual([
-      "doc comment for exported type 'Store' should start with 'Store' (an optional leading article is allowed)",
-    ]);
+    const [issue] = undocumentedTypes([], [bad], cfg);
+    expect(issue.message).toBe("doc comment for exported type 'Store' does not start with 'Store '");
+    expect(issue.misformed?.allowArticle).toBe(true);
   });
 });
 

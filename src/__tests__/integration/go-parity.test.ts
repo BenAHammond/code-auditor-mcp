@@ -38,7 +38,7 @@ const EXPECTED: ReadonlyArray<readonly [rule: string, file: string, names: strin
   ['method-documentation', 'godoc/docs.go', "'Bare.Run'"],
   // The "lacks a comment" and "should start with" paths share a rule id: the
   // message names which one fired.
-  ['function-documentation', 'godoc/exported.go', "'Lookup' should start with 'Lookup'"],
+  ['function-documentation', 'godoc/exported.go', "'Lookup' does not start with 'Lookup '"],
   // Methods counted across the package's files, not the declaring file.
   ['solid/class-size', 'solid/ledger.go', '"Ledger" has 21 methods across 3 files'],
 ];
