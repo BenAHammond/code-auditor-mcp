@@ -223,6 +223,35 @@ function buildDirShapes(conventions: readonly MinedConvention[]): Map<string, Mi
   return dirShapes;
 }
 
+/** How each error-handling shape is written, as an instruction. */
+const WRITE_SHAPE: Readonly<Record<string, string>> = {
+  'propagate': 'return the error to the caller (`return …, err`, or wrapped with `fmt.Errorf("…: %w", err)`)',
+  'opaque-wrap': 'return a new error that describes it',
+  'panic': 'panic with it',
+  'try-catch': 'await the call inside `try { … } catch (err) { … }`',
+  'promise-catch': 'handle it with `.catch((err) => …)` on the promise',
+  'if-err': 'check the returned error with `if (err) …`',
+};
+
+/** When the minority shape is the right one, so the agent knows what to dismiss. */
+const SHAPE_EXCEPTION: Readonly<Record<string, string>> = {
+  'panic': 'A panic is right only for a programming error that cannot happen at run time; if that is the case here, say so in a comment and dismiss',
+  'promise-catch': 'If the promise cannot be awaited here (a callback that is not async), the chain is right; dismiss',
+};
+
+/**
+ * The fix for a function whose error handling differs from its directory's.
+ * @param pattern - The directory's dominant shape.
+ * @param shape - This function's shape.
+ * @returns The instruction, with the case where the difference is right.
+ */
+export function errorHandlingFix(pattern: string, shape: string): string {
+  const write = WRITE_SHAPE[pattern] ?? `handle the error the \`${pattern}\` way`;
+  const exception = SHAPE_EXCEPTION[shape] ?? 'If this function must handle its error differently, dismiss';
+  return `Do what the rest of the directory does: ${write}, as the exemplar does. ` +
+    `${exception} this finding with that reason (\`code-audit dismiss <fingerprint> --reason "…"\`).`;
+}
+
 function detectErrorHandling(findings: Finding[], facts: readonly FunctionIndexFact[], conventions: readonly MinedConvention[]): void {
   const dirShapes = buildDirShapes(conventions);
 
@@ -247,6 +276,7 @@ function detectErrorHandling(findings: Finding[], facts: readonly FunctionIndexF
       message:
         `${conv.support} of ${conv.total_cases} error-handling functions in \`${directory}/\` use ` +
         `\`${conv.pattern}\` — this function uses \`${shape}\`${exemplarRef(conv)}`,
+      suggestion: errorHandlingFix(conv.pattern ?? shape, shape),
       file: fact.file,
       line: fact.line,
       column: 1,

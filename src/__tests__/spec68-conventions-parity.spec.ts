@@ -310,6 +310,12 @@ async function parity(result: SeedResult): Promise<void> {
     expect(nu, `rule ${ruleId}`).toEqual(old);
     expect(nu, `rule ${ruleId} non-empty`).toEqual(expected[ruleId]);
   }
+  // The promise-catch function among try-catch ones is told how to match them.
+  if (expected['conventions/error-handling'].length > 0) {
+    const errorHandling = fresh.find((f) => f.ruleId === 'conventions/error-handling');
+    expect(errorHandling?.suggestion).toContain('await the call inside `try { … } catch (err) { … }`');
+    expect(errorHandling?.suggestion).toContain('If the promise cannot be awaited here');
+  }
 }
 
 describe('Spec 68 conventions parity (new analyze(ctx) === old UniversalConventionsAnalyzer)', () => {
