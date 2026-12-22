@@ -79,6 +79,20 @@ describe('mechanism-fragmentation — declarations that reference a token', () =
   it('still reports the value set raw through three mechanisms', async () => {
     expect((await fragmentation(decls(null))).length).toBe(1);
   });
+
+  it('names the value in its normalized form and where each mechanism sets it', async () => {
+    const at = (mechanism: 'css' | 'inline' | 'tailwind', rawValue: string, filePath: string, line: number): StylesDeclaration => ({
+      property: 'height', rawValue, normalizedValue: { type: 'length', value: 24, unit: 'px' }, mechanism, filePath, line, context: null, variantContext: null, tokenRef: null,
+    });
+    const [f] = await fragmentation([
+      at('inline', '24', 'src/viz/Avatar.tsx', 316),
+      at('css', '24px', 'src/styles/app.css', 40),
+      at('tailwind', '24px', 'src/viz/Badge.tsx', 12),
+      at('inline', '24', 'src/viz/Other.tsx', 9),
+    ]);
+    expect(f.message).toContain('"height: 24px"');
+    expect(f.message).toContain('3 different mechanisms: css at styles/app.css:40, inline at viz/Avatar.tsx:316, tailwind at viz/Badge.tsx:12.');
+  });
 });
 
 describe('off-scale — which tokens make the declared scale', () => {

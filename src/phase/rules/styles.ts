@@ -473,6 +473,28 @@ export function parseNormalizedValueType(normalizedValue: string | null): string
   }
 }
 
+/**
+ * A declaration's value as a reader writes it: the normalized value when it
+ * has a plain text form (a unitless React `height: 24` normalizes to `24px`),
+ * else the raw value.
+ * @param d The declaration.
+ * @returns The value text.
+ */
+export function displayValue(d: Pick<StyleDeclRow, 'normalized_value' | 'raw_value'>): string {
+  if (d.normalized_value) {
+    try {
+      const nv = JSON.parse(d.normalized_value) as unknown;
+      if (typeof nv === 'string') return nv;
+      const { value, unit } = (nv ?? {}) as { value?: unknown; unit?: unknown };
+      if (typeof value === 'number') return `${value}${typeof unit === 'string' ? unit : ''}`;
+      if (typeof value === 'string') return value;
+    } catch {
+      // not JSON: the raw value stands
+    }
+  }
+  return d.raw_value;
+}
+
 /** A value that is a custom-property reference, with or without a fallback: `var(--surface-base)`. */
 const VAR_REFERENCE = /^var\(\s*--[\w-]+\s*(?:,.*)?\)$/;
 
@@ -572,37 +594,42 @@ function flagPropertyValueFragmentation(
   report: StylesViolationReporter,
 ): Finding[] {
   const out: Finding[] = [];
-  const pvMap = new Map<string, Set<string>>();
-  const pvSample = new Map<string, StyleDeclRow>();
+  // Per property+value: the first declaration seen through each mechanism.
+  const groups = new Map<string, Map<string, StyleDeclRow>>();
 
   for (const d of declarations) {
     // A declaration that references a token is what the others should consolidate
     // to, not one more mechanism fragmenting the value.
     if (d.token_ref) continue;
     const key = `${d.property}::${d.normalized_value ?? d.raw_value}`;
-    const mechs = pvMap.get(key) || new Set();
-    mechs.add(d.mechanism);
-    pvMap.set(key, mechs);
-    if (!pvSample.has(key)) {
-      pvSample.set(key, d);
-    }
+    const byMechanism = groups.get(key) ?? new Map<string, StyleDeclRow>();
+    if (!byMechanism.has(d.mechanism)) byMechanism.set(d.mechanism, d);
+    groups.set(key, byMechanism);
   }
 
-  for (const [key, mechs] of pvMap) {
-    if (mechs.size < minMechanisms) continue;
-    const sample = pvSample.get(key)!;
-    const prop = sample.property;
+  for (const byMechanism of groups.values()) {
+    if (byMechanism.size < minMechanisms) continue;
+    const sites = [...byMechanism.entries()].sort(([a], [b]) => a.localeCompare(b));
+    const [, sample] = sites[0];
+    const value = displayValue(sample);
+    const where = sites.map(([mechanism, d]) => `${mechanism} at ${relativeSite(d)}`).join(', ');
     out.push(report(
       sample.file_path,
       sample.line,
-      `Mechanism fragmentation: "${prop}: ${sample.raw_value}" is applied via ` +
-      `${mechs.size} different mechanisms (${[...mechs].sort().join(', ')}). ` +
+      `Mechanism fragmentation: "${sample.property}: ${value}" is applied via ` +
+      `${sites.length} different mechanisms: ${where}. ` +
       `Consolidate to a single mechanism or design token.`,
       { severity: 'high', rule: 'styles/mechanism-fragmentation', symbol: declValueKey(sample) },
     ));
   }
 
   return out;
+}
+
+/** Where a declaration is, short enough for a message: the file's last two
+ *  path segments and the line. */
+function relativeSite(d: StyleDeclRow): string {
+  return `${d.file_path.split('/').slice(-2).join('/')}:${d.line}`;
 }
 
 /**
