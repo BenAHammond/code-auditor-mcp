@@ -46,6 +46,7 @@ describe('switch-size', () => {
 
   it('suggests a lookup table or merged cases for an expression switch', async () => {
     const [f] = await switchFindings(goSwitch(9));
+    expect(f.suggestion).toMatch(/^If each case maps a value to a result/);
     expect(f.suggestion).toContain('replace the cases with a lookup table (a map from case value to result');
     expect(f.suggestion).toContain('merge cases that do the same thing');
   });
