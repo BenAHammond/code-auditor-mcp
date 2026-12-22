@@ -65,8 +65,14 @@ export function analyzeComponent(
   corpus: ReactCorpusContext = {},
 ): ReactViolation[] {
   const violations: ReactViolation[] = [];
+  // A lowercase render helper (`renderCell`) is a function, not a component
+  // (react.dev: component names start with a capital letter). Checks that judge
+  // the component as a whole (its complexity limit, prop types, memo) do not
+  // apply; method-complexity judges it at the function limit. Checks on the
+  // elements it returns still do.
+  const wholeComponent = !component.renderHelper;
 
-  violations.push(...checkComponentComplexity(component, config));
+  if (wholeComponent) violations.push(...checkComponentComplexity(component, config));
 
   // Check hooks rules for functional components
   if (config.checkHooksRules && component.hooks && component.hooks.length > 0) {
@@ -74,7 +80,7 @@ export function analyzeComponent(
   }
 
   // Check for missing props validation (TypeScript users might skip this)
-  violations.push(...checkPropsValidation(component, config));
+  if (wholeComponent) violations.push(...checkPropsValidation(component, config));
 
   // NOTE: per-component `no-error-boundary` is intentionally NOT emitted here.
   // A complex component is only missing an error boundary if NO boundary exists
@@ -107,8 +113,6 @@ function checkComponentComplexity(
   if (!(component.complexity && component.complexity > config.maxComponentComplexity)) {
     return [];
   }
-  // A render helper is a function; method-complexity judges it at the function limit.
-  if (component.renderHelper) return [];
   // Over method-complexity's limit, the function is that rule's finding.
   if (config.maxMethodComplexity !== undefined && component.complexity > config.maxMethodComplexity) {
     return [];
@@ -228,7 +232,7 @@ function checkPerformanceIssues(
   const violations: ReactViolation[] = [];
 
   // Check for missing memoization in complex functional components
-  if (config.requireMemoization &&
+  if (config.requireMemoization && !component.renderHelper &&
       component.componentType === 'functional' &&
       component.complexity && component.complexity > 5) {
     violations.push({

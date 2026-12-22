@@ -9,6 +9,9 @@ import { describe, it, expect, beforeAll } from 'vitest';
 import { initializeLanguages, initParsers } from '../languages/index.js';
 import { runReactComponentsSlice, runFileSymbolsSlice } from '../phase/runner.js';
 import { resolvePhaseThresholds } from '../phase/config.js';
+import { LanguageRegistry } from '../languages/LanguageRegistry.js';
+import { scanParsedFile } from '../languages/readers/reactComponentScan.js';
+import { analyzeComponent, DEFAULT_REACT_CONFIG } from '../analyzers/reactAnalyzer.js';
 
 beforeAll(async () => {
   initializeLanguages();
@@ -72,6 +75,21 @@ describe('a lowercase helper that returns JSX is not a component', () => {
   it('the same body named RenderCell still is one', async () => {
     expect(await complexityNames(helper('RenderCell', false))).toEqual(['RenderCell']);
     expect(await complexityNames(helper('RenderCell', true))).toEqual(['RenderCell']);
+  });
+
+  it('a helper gets no prop-types or memo advice; the component does', async () => {
+    const cfg = { ...DEFAULT_REACT_CONFIG, requirePropTypes: true, requireMemoization: true };
+    /** Rules of the whole-component findings for an untyped-parameter function named `name`. */
+    const wholeComponentRules = async (name: string) => {
+      const ifs = Array.from({ length: 8 }, (_, i) => `  if (v === '${i}') return <b>{v}</b>;`);
+      const content = [`export function ${name}(v) {`, ...ifs, '  return <i />;', '}', ''].join('\n');
+      const adapter = LanguageRegistry.getInstance().getAdapterForFile('src/cells.tsx');
+      const scan = scanParsedFile(await adapter.parse('src/cells.tsx', content), content, 'src/cells.tsx', { includeTests: true, includeStories: true, extractHooks: true, extractProps: true, detectComplexity: true, extractImports: true });
+      return scan.components.flatMap((c) => analyzeComponent(c, cfg, scan))
+        .filter((v) => v.rule === 'missing-props' || /memoiz/i.test(v.message)).map((v) => v.rule).sort();
+    };
+    expect(await wholeComponentRules('renderCell')).toEqual([]);
+    expect(await wholeComponentRules('RenderCell')).toEqual(['missing-props', 'performance']);
   });
 });
 
