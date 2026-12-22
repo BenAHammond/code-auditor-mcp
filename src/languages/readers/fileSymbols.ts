@@ -9,7 +9,7 @@
  * with the file; `analyze` sees only these plain-data records.
  *
  * This is a temporary re-homing of the SOLID analyzer's private helpers
- * (`BUILTIN_TYPES`, `findNodeByLocation`, `methodThrows`, …). They live in
+ * (`findNodeByLocation`, `methodThrows`, …). They live in
  * `UniversalSOLIDAnalyzer.ts` today and are deleted with that analyzer in §15;
  * importing them across the phase boundary would couple the new pipeline to a
  * class that is about to be removed, so they are re-declared here instead.
@@ -49,29 +49,25 @@ function parameterReadings(
   };
 }
 /**
- * Builtin / standard-library type names excluded from the open-closed
- * `instanceof` signal (mirrors UniversalSOLIDAnalyzer's set). Platform
- * primitives, error types, and web globals are legitimate runtime concerns, not
- * extensibility (OCP) signals.
+ * Whether a name is bound in the file, so an `instanceof` against it tests a
+ * type the code defines or brings in: an import binding (named, default or
+ * namespace) or a declaration in the file. A name bound nowhere is an ambient
+ * global (`HTMLInputElement`, `TypeError`, `Response`): a platform check, not
+ * an extensibility (OCP) signal. The file's own bindings decide, not a list of
+ * platform names that could never be complete.
+ *
+ * @param file - The parsed file.
+ * @returns A test for one name.
  */
-const BUILTIN_TYPES = new Set<string>([
-  'Date', 'Array', 'Object', 'Map', 'Set', 'WeakMap', 'WeakSet',
-  'Promise', 'RegExp', 'Number', 'String', 'Boolean', 'Symbol', 'BigInt',
-  'Function', 'JSON', 'Math', 'Reflect', 'Proxy',
-  'Error', 'TypeError', 'RangeError', 'SyntaxError', 'ReferenceError',
-  'EvalError', 'URIError', 'AggregateError',
-  'ArrayBuffer', 'DataView', 'SharedArrayBuffer',
-  'Uint8Array', 'Int8Array', 'Uint16Array', 'Int16Array',
-  'Uint32Array', 'Int32Array', 'Float32Array', 'Float64Array',
-  'BigInt64Array', 'BigUint64Array', 'Uint8ClampedArray',
-  'URL', 'URLSearchParams', 'TextEncoder', 'TextDecoder', 'Buffer',
-  'FormData', 'Blob', 'AbortController', 'AbortSignal',
-  // Web platform globals (Fetch + Streams API) — `instanceof Response` /
-  // `instanceof ReadableStream` are platform type-checks, not extensibility
-  // (OCP) signals, exactly like `instanceof Date` / `instanceof Error` above.
-  'Request', 'Response', 'Headers',
-  'ReadableStream', 'WritableStream', 'TransformStream',
-]);
+function boundInFile(file: ReaderFile): (name: string) => boolean {
+  let imported: Set<string> | null = null;
+  return (name) => {
+    imported ??= new Set(file.adapter.extractImports(file.ast).flatMap((i) => i.specifiers.map((s) => s.alias ?? s.name)));
+    if (imported.has(name)) return true;
+    const escaped = name.replace(/\$/g, '\\$');
+    return new RegExp(`\\b(?:class|function|const|let|var|enum)\\s+${escaped}(?![\\w$])`).test(file.source);
+  };
+}
 
 /**
  * Extract every symbol (function / class / interface) from one parsed file.
@@ -158,7 +154,7 @@ function extractClass(file: ReaderFile, cls: ClassInfo, packageOf: PackageResolv
     implements: cls.implements ?? [],
     methodCount: cls.methods.length,
     aggregateComplexity,
-    instanceofTargets: classNode ? extractInstanceofTargets(classNode, adapter, source) : [],
+    instanceofTargets: classNode ? extractInstanceofTargets(classNode, adapter, source, boundInFile(file)) : [],
     methods,
     ...methodScopeOf(adapter, file.file),
     jsDoc: cls.jsDoc ?? null,
@@ -392,13 +388,14 @@ function extractInstanceofTargets(
   classNode: ASTNode,
   adapter: ReaderFile['adapter'],
   sourceCode: string,
+  isBound: (name: string) => boolean,
 ): string[] {
   const targets = new Set<string>();
   walkAST(classNode, (node) => {
     if (node.type !== 'binary_expression') return;
     const text = adapter.getNodeText(node, sourceCode);
     const m = /\binstanceof\s+([A-Za-z_$][\w$]*)/.exec(text);
-    if (!m || BUILTIN_TYPES.has(m[1])) return;
+    if (!m || !isBound(m[1])) return;
     if (isCaughtValueSubject(node, classNode, (n) => adapter.getNodeText(n, sourceCode))) return;
     targets.add(m[1]);
   });

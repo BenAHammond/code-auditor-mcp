@@ -58,7 +58,7 @@ describe('Spec 68 §3.2 vertical slice', () => {
 
   it('solid/open-closed fires on instanceof against a user-defined type', async () => {
     const findings = await runFileSymbolsSlice([
-      ts('class Area {\n  compute(shape) {\n    if (shape instanceof Circle) return 1;\n    return 0;\n  }\n}\n'),
+      ts("import { Circle } from './shapes';\nclass Area {\n  compute(shape) {\n    if (shape instanceof Circle) return 1;\n    return 0;\n  }\n}\n"),
     ]);
     expect(findings.map((f) => f.ruleId)).toContain('solid/open-closed');
   });
