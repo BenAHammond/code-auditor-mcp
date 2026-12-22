@@ -16,6 +16,8 @@ import type { GoInterfaceMethods, GoPackageBindingFact, GoPackageBinding } from 
 import { buildGoFileBindings, rawImportMap } from './goResolution.js';
 import { goBuiltSqlText, goDeclarationResults, type GoSyntaxNode } from './goSqlSafety.js';
 import { getRawNode } from '../tree-sitter/rawNode.js';
+import { goArity } from './goArity.js';
+import type { GoArity } from '../../facts/functionIndex.js';
 
 /** Each top-level interface type, with the methods and types it lists. */
 function goInterfaces(root: ReturnType<typeof getRawNode>): GoInterfaceMethods[] {
@@ -28,11 +30,16 @@ function goInterfaces(root: ReturnType<typeof getRawNode>): GoInterfaceMethods[]
       if (!name || body?.type !== 'interface_type') continue;
       const methods: string[] = [];
       const embeds: string[] = [];
+      const arity: Record<string, GoArity> = {};
       for (const member of body.namedChildren) {
-        if (member?.type === 'method_elem') methods.push(member.childForFieldName('name')?.text ?? '');
-        else if (member?.type === 'type_elem') embeds.push(member.text);
+        if (member?.type === 'method_elem') {
+          const method = member.childForFieldName('name')?.text ?? '';
+          methods.push(method);
+          const counts = goArity(member);
+          if (method && counts) arity[method] = counts;
+        } else if (member?.type === 'type_elem') embeds.push(member.text);
       }
-      out.push({ name, methods, embeds });
+      out.push({ name, methods, embeds, arity });
     }
   }
   return out;

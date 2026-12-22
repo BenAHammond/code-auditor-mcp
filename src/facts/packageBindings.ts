@@ -45,6 +45,8 @@ export type GoPackageBindingFact = {
 export type GoInterfaceMethods = {
   name: string;
   methods: readonly string[];
+  /** Each listed method's parameter and result counts, by method name. */
+  arity?: Readonly<Record<string, import('./functionIndex.js').GoArity>>;
   /** The types it embeds, as written (`Reader`, `io.Closer`). */
   embeds: readonly string[];
 };

@@ -12,6 +12,15 @@ export interface GoReceiver {
   /** The declared type's name, without pointer or type parameters
    *  (`*Service` and `Service[T]` are both `Service`). */
   type: string;
+  /** How many parameters and results the method takes, when read: an
+   *  interface it implements must list the same counts. */
+  arity?: GoArity;
+}
+
+/** A Go signature's parameter and result counts (`(a, b int) error` is 2 and 1). */
+export interface GoArity {
+  parameters: number;
+  results: number;
 }
 
 /** One deferred release: `defer R.method()` and the methods called on R before it. */

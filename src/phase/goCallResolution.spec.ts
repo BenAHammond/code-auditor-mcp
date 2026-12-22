@@ -76,6 +76,28 @@ describe('buildGoCallResolver', () => {
     expect(await resolve(own, 'store/store.go:Relations', 's.driver.Relations')).toEqual(['store/mem.go:mem.Relations']);
   });
 
+  it('a same-named method with a different signature does not implement the interface', async () => {
+    const tree = {
+      'web/record.go': [
+        'package web',
+        'import ("context"; "net/http"; "example.com/app/model")',
+        'type Recorder interface { Save(ctx context.Context, e model.Entry) (int64, error) }',
+        'type Jobs struct { rec Recorder }',
+        'func (j *Jobs) finish() { j.rec.Save(nil, model.Entry{}) }',
+        'type Page struct{}',
+        'func (p *Page) Save(w http.ResponseWriter, r *http.Request) {}',
+      ],
+      'model/entry.go': ['package model', 'type Entry struct{}'],
+      'store/record.go': [
+        'package store',
+        'import ("context"; "example.com/app/model")',
+        'type Records struct{}',
+        'func (s *Records) Save(ctx context.Context, e model.Entry) (int64, error) { return 0, nil }',
+      ],
+    };
+    expect(await resolve(tree, 'web/record.go:finish', 'j.rec.Save')).toEqual(['store/record.go:Records.Save']);
+  });
+
   it('does not reach a type declared in a _test.go file, except from a test', async () => {
     const fake = {
       ...APP,

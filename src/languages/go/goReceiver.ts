@@ -5,6 +5,7 @@
 
 import type { ASTNode } from '../types.js';
 import { getRawNode } from '../tree-sitter/rawNode.js';
+import { goArity } from './goArity.js';
 
 export type { GoReceiver } from '../../facts/functionIndex.js';
 import type { GoReceiver } from '../../facts/functionIndex.js';
@@ -16,10 +17,12 @@ import type { GoReceiver } from '../../facts/functionIndex.js';
  * @returns The receiver, or null for a plain function.
  */
 export function goReceiver(node: ASTNode): GoReceiver | null {
-  const list = getRawNode(node).childForFieldName('receiver');
+  const raw = getRawNode(node);
+  const list = raw.childForFieldName('receiver');
   const declaration = list?.namedChildren.find((c) => c?.type === 'parameter_declaration');
   const type = declaration?.childForFieldName('type')?.text.match(/^[(*\s]*([A-Za-z_]\w*)/)?.[1];
   if (!type) return null;
   const name = declaration?.childForFieldName('name')?.text ?? null;
-  return { name: name === '_' ? null : name, type };
+  const arity = goArity(raw);
+  return { name: name === '_' ? null : name, type, ...(arity ? { arity } : {}) };
 }

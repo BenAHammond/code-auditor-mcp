@@ -16,7 +16,7 @@ import { isGoTestFile } from './goFiles.js';
 import { dirname } from 'node:path';
 import { resolveGoImport, type GoModule } from './goModules.js';
 import type { CallResolver } from '../languageSupportTypes.js';
-import type { FunctionIndexFact } from '../../facts/functionIndex.js';
+import type { FunctionIndexFact, GoArity } from '../../facts/functionIndex.js';
 import type { GoInterfaceMethods, GoPackageBindingFact } from '../../facts/packageBindings.js';
 
 /** The project functions one call, made inside `caller`, can run. */
@@ -118,20 +118,30 @@ export function buildGoCallResolver(
     return dir ? { dir, type: named[2] } : null;
   };
 
-  /** Every method an interface requires, or null when it embeds one this
-   *  package does not declare (its full method set is then unknown). */
-  const requiredMethods = (owner: TypeRef, seen: ReadonlySet<string> = new Set()): Set<string> | null => {
+  /** Every method an interface requires, with its parameter and result
+   *  counts when read, or null when it embeds one this package does not
+   *  declare (its full method set is then unknown). */
+  const requiredMethods = (owner: TypeRef, seen: ReadonlySet<string> = new Set()): Map<string, GoArity | undefined> | null => {
     const iface = packages.get(owner.dir)?.interfaces.get(owner.type);
     if (!iface) return null;
-    const required = new Set(iface.methods);
+    const required = new Map(iface.methods.map((m) => [m, iface.arity?.[m]] as const));
     for (const embedded of iface.embeds) {
       if (seen.has(embedded)) continue;
       const inherited = requiredMethods({ dir: owner.dir, type: embedded }, new Set([...seen, owner.type]));
       if (!inherited) return null;
-      for (const m of inherited) required.add(m);
+      for (const [m, arity] of inherited) required.set(m, arity);
     }
     return required;
   };
+
+  /** Whether a type's methods named `method` can be the one the interface
+   *  requires: Go requires identical signatures, so different parameter or
+   *  result counts rule a method out; unread counts do not. */
+  const fits = (candidates: readonly FunctionIndexFact[] | undefined, want: GoArity | undefined): boolean =>
+    (candidates ?? []).some((fn) => {
+      const got = fn.receiver?.arity;
+      return !want || !got || (got.parameters === want.parameters && got.results === want.results);
+    });
 
   const implementations = new Map<string, readonly FunctionIndexFact[]>();
   // Go builds a `_test.go` file only into its package's tests, so a type
@@ -145,7 +155,7 @@ export function buildGoCallResolver(
     if (required?.has(method)) {
       const from = (pkg: PackageTypes): void => {
         for (const methods of pkg.methods.values()) {
-          if (![...required].every((m) => methods.has(m))) continue;
+          if (![...required].every(([m, arity]) => fits(methods.get(m), arity))) continue;
           found.push(...(methods.get(method) ?? []).filter((fn) => inTest || !isGoTestFile(fn.file)));
         }
       };
