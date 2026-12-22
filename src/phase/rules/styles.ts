@@ -797,6 +797,8 @@ export interface DeclarationBlock {
   line: number;
   declCount: number;
   valueSet: Set<string>;
+  /** The declarations as written: each one's longhand keys (`padding` → its four sides), grouped by source position. */
+  written: Set<string>[];
 }
 
 /**
@@ -822,13 +824,21 @@ export function buildDeclarationBlocks(
 
   return [...blocks.entries()]
     .map(([key, decls]) => {
-      const valueSet = new Set(decls.map(d => `${d.property}:${d.normalized_value ?? d.raw_value}`));
+      const keyOf = (d: StyleDeclRow) => `${d.property}:${d.normalized_value ?? d.raw_value}`;
+      const valueSet = new Set(decls.map(keyOf));
+      const byPosition = new Map<string, Set<string>>();
+      for (const d of decls) {
+        const at = `${d.line}:${d.column ?? ''}`;
+        byPosition.set(at, (byPosition.get(at) ?? new Set()).add(keyOf(d)));
+      }
       return {
+        written: [...byPosition.values()],
         key,
         filePath: decls[0].file_path,
         context: decls[0].context!,
         variant: decls[0].variant_context ?? '',
-        line: decls[0].line,
+        // The rule's first declaration, whatever order the rows arrived in.
+        line: Math.min(...decls.map((d) => d.line)),
         declCount: decls.length,
         valueSet,
       };
@@ -839,6 +849,19 @@ export function buildDeclarationBlocks(
 export type OrderedBlock = DeclarationBlock & { values: string[]; size: number };
 
 export const prefixLen = (threshold: number, s: number) => s - Math.ceil(threshold * s) + 1;
+
+/**
+ * How two similar rules overlap, counted in declarations as written (a
+ * `padding` is one, not its four sides): `have the same 5 declarations`, or
+ * `share 4 declarations (".a" has 5, ".b" has 6)`.
+ */
+function sharedWritten(a: DeclarationBlock, b: DeclarationBlock): string {
+  const inOther = (w: Set<string>, other: DeclarationBlock) => [...w].every((k) => other.valueSet.has(k));
+  const sharedA = a.written.filter((w) => inOther(w, b)).length;
+  const sharedB = b.written.filter((w) => inOther(w, a)).length;
+  if (sharedA === a.written.length && sharedB === b.written.length) return `have the same ${sharedA} declarations`;
+  return `share ${Math.min(sharedA, sharedB)} declarations ("${a.context}" has ${a.written.length}, "${b.context}" has ${b.written.length})`;
+}
 
 /**
  * Report pairs of declaration blocks whose property:value sets have Jaccard
@@ -959,14 +982,27 @@ export function verifyCandidates<R>(
     const similarity = intersection.size / union.size;
 
     if (similarity >= threshold) {
+      const shared = sharedWritten(a, b);
+      const sameFile = a.filePath === b.filePath;
       out.push(report(
         a.filePath,
         a.line,
-        `Declaration-set similarity: "${a.context}" and "${b.context}" ` +
-        `in ${b.filePath} share ${intersection.size} of ${union.size} ` +
-        `declarations (${(similarity * 100).toFixed(0)}%). ` +
-        `Consider consolidating these rules or extracting a shared mixin.`,
-        { severity: 'high', rule: 'styles/declaration-set-similarity', symbol: `${a.context} & ${b.context}` },
+        sameFile
+          ? `Declaration-set similarity: "${a.context}" (line ${a.line}) and "${b.context}" (line ${b.line}) in this file ${shared}.`
+          : `Declaration-set similarity: "${a.context}" here and "${b.context}" at ${b.filePath}:${b.line} ${shared}: the rule is copied between files.`,
+        {
+          severity: 'high', rule: 'styles/declaration-set-similarity', symbol: `${a.context} & ${b.context}`,
+          resolution: {
+            action: 'merge-rules',
+            summary: (sameFile
+              ? `Write the shared declarations once: a combined selector \`${a.context}, ${b.context} { … }\` (or one class both elements use), and leave in each rule only what differs.`
+              : `Keep the rule in one stylesheet and use it from the other (a shared class, or CSS modules' \`composes: … from '…'\`), so a change is made once. If the files are meant to stand alone (templates a generator copies out), dismiss this finding with that reason`) +
+              (sameFile ? ' If the two must change independently, dismiss this finding with that reason' : '') +
+              ' (`code-audit dismiss <fingerprint> --reason "…"`).',
+            files: sameFile ? [a.filePath] : [a.filePath, b.filePath],
+            lines: [a.line, b.line],
+          },
+        },
       ));
     }
   }

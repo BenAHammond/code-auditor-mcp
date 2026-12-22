@@ -1337,7 +1337,9 @@ describe('Detector 6 — Declaration-Set Similarity', () => {
     expect(sim.length).toBe(1);
     expect(sim[0].message).toContain('.card');
     expect(sim[0].message).toContain('.panel');
-    expect(sim[0].message).toContain('83%');
+    // Counted as written, and the other rule's file and line are named.
+    expect(sim[0].message).toContain('share 5 declarations (".card" has 5, ".panel" has 6)');
+    expect(sim[0].message).toMatch(/file[12]\.css:1 /);
   });
 
   it('does NOT fire when similarity is below threshold', async () => {
