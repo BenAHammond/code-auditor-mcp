@@ -235,6 +235,11 @@ function nonFacadeTables(usages: SchemaUsageFact[]): Set<string> {
   return tables;
 }
 
+/** A catalog entry the project's config declares (`knownTables` / `schemas`), not its own SQL. */
+function isDeclaredExternal(source: string | undefined): boolean {
+  return source === 'external-config' || (source?.startsWith('Schema: ') ?? false);
+}
+
 /** The tables whose read/write lifecycle the usage fact can actually observe. */
 function lifecycleObservableTables(
   usages: SchemaUsageFact[],
@@ -284,6 +289,35 @@ interface TableFinding {
   finding: Finding;
 }
 
+/**
+ * One finding per table, at its first usage in `candidates` (already sorted),
+ * located and keyed at that usage.
+ *
+ * @param candidates - The sorted usages that qualify for the rule.
+ * @param describe - The rule, severity and text for a table's first usage.
+ * @returns The findings with the table each names.
+ */
+function firstPerTable(
+  candidates: readonly SchemaUsageFact[],
+  describe: (u: SchemaUsageFact) => Pick<Finding, 'ruleId' | 'severity' | 'message' | 'suggestion'>,
+): TableFinding[] {
+  const seen = new Set<string>();
+  const out: TableFinding[] = [];
+  for (const u of candidates) {
+    if (seen.has(u.tableName)) continue;
+    seen.add(u.tableName);
+    out.push({ table: u.tableName, finding: {
+      ...describe(u),
+      file: u.filePath,
+      line: u.line,
+      column: 0,
+      symbol: usageIdentityLabel(u.functionName, u.functionStartLine, u.functionStartColumn),
+      details: { table: u.tableName },
+    } });
+  }
+  return out;
+}
+
 /** Tables written (INSERT/UPDATE/DELETE) but never read (SELECT). */
 function detectWrittenNeverRead(
   usages: SchemaUsageFact[], resolution?: ResolutionFact,
@@ -304,23 +338,14 @@ function detectWrittenNeverRead(
     )
     .sort(cmpUsage);
 
-  const seen = new Set<string>();
-  const out: TableFinding[] = [];
-  for (const u of candidates) {
-    if (seen.has(u.tableName)) continue;
-    seen.add(u.tableName);
-    out.push({ table: u.tableName, finding: {
-      ruleId: 'cross-domain/written-never-read',
-      severity: 'high',
-      message: `Table '${u.tableName}' is written (${u.usageType}) but never read (SELECT). Consider removing unused writes or adding read paths.`,
-      file: u.filePath,
-      line: u.line,
-      column: 0,
-      symbol: usageIdentityLabel(u.functionName, u.functionStartLine, u.functionStartColumn),
-      details: { table: u.tableName },
-    } });
-  }
-  return out;
+  return firstPerTable(candidates, (u) => ({
+    ruleId: 'cross-domain/written-never-read',
+    severity: 'high',
+    message: `Table '${u.tableName}' is written (${u.usageType}) but never read (SELECT).`,
+    suggestion: 'Files excluded from the audit (excludePaths, such as tests) are not read, so a read there does not count. ' +
+      'Remove the write if nothing needs the rows, or add the code that reads them. If the table is deliberately write-only ' +
+      '(an audit log, an event trail), dismiss this finding with that reason (`code-audit dismiss <fingerprint> --reason "…"`).',
+  }));
 }
 
 /** Tables read (SELECT) but never written (INSERT/UPDATE/DELETE/CREATE). */
@@ -330,28 +355,21 @@ function detectReadNeverWritten(
   const nonQb = lifecycleObservableTables(usages, resolution);
   const writes = writeTables(usages);
   for (const t of resolution?.routineWrites ?? []) writes.add(t);
+  // A table the project declares as defined elsewhere (`schema.knownTables`,
+  // `schema.schemas`) is written by that other system.
+  for (const t of resolution?.tables ?? []) if (isDeclaredExternal(t.source)) writes.add(t.name);
 
   const candidates = usages
     .filter((u) => u.usageType === 'select' && nonQb.has(u.tableName) && !writes.has(u.tableName))
     .sort(cmpUsage);
 
-  const seen = new Set<string>();
-  const out: TableFinding[] = [];
-  for (const u of candidates) {
-    if (seen.has(u.tableName)) continue;
-    seen.add(u.tableName);
-    out.push({ table: u.tableName, finding: {
-      ruleId: 'cross-domain/read-never-written',
-      severity: 'severe',
-      message: `Table '${u.tableName}' is read (SELECT) but never written (INSERT/UPDATE/DELETE). This may be an external/managed table, or indicate missing write coverage.`,
-      file: u.filePath,
-      line: u.line,
-      column: 0,
-      symbol: usageIdentityLabel(u.functionName, u.functionStartLine, u.functionStartColumn),
-      details: { table: u.tableName },
-    } });
-  }
-  return out;
+  return firstPerTable(candidates, (u) => ({
+    ruleId: 'cross-domain/read-never-written',
+    severity: 'severe',
+    message: `Table '${u.tableName}' is read (SELECT) but never written (INSERT/UPDATE/DELETE) by the audited code.`,
+    suggestion: `If another system writes '${u.tableName}' (a warehouse load, another service), list it in \`schema.knownTables\` in .codeauditor.json so it is treated as external. ` +
+      'Otherwise add the code that writes it, or remove the read.',
+  }));
 }
 
 // ── Multi-table-write (transaction-boundary risk) ───────────────────────────
