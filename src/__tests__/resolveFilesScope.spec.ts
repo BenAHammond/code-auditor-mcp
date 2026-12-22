@@ -27,6 +27,9 @@ describe('resolveFilesScope — unclaimed files never enter the audit scope', ()
     await writeFile(join(dir, 'schema.sql'), 'SELECT 1;');
     await writeFile(join(dir, 'page.astro'), '---\n---\n<h1>hi</h1>');
     await writeFile(join(dir, 'config.yml'), 'key: value');
+    await writeFile(join(dir, '.env'), 'A=1');
+    await writeFile(join(dir, '.env.test'), 'A=1');
+    await writeFile(join(dir, 'prod.env'), 'A=1');
   });
 
   afterAll(() => {
@@ -59,5 +62,18 @@ describe('resolveFilesScope — unclaimed files never enter the audit scope', ()
       join(dir, 'page.astro'),
       join(dir, 'schema.sql'),
     ]);
+  });
+
+  // `path.extname('.env.test')` is `.test` and of a bare `.env` is '': a named
+  // dotenv file is kept by the extension discovery dispatches it by (`.env`),
+  // or the edit hook never reads the secret a full audit reports in it.
+  it('named env files enter the scope', async () => {
+    const files = await resolveFilesScope({ projectRoot: dir }, ['.env', '.env.test', 'prod.env']);
+    expect(files).toEqual([join(dir, '.env'), join(dir, '.env.test'), join(dir, 'prod.env')]);
+  });
+
+  it('prose files stay out', async () => {
+    const files = await resolveFilesScope({ projectRoot: dir }, ['README.md', 'notes.txt']);
+    expect(files).toEqual([]);
   });
 });

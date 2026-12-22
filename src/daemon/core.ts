@@ -32,7 +32,7 @@ import {
   detectRunInput,
 } from '../ledger.js';
 import { resolveProjectConfig } from '../config/configLoader.js';
-import { discoverFilesDetailed, getSourceExtensions } from '../utils/fileDiscovery.js';
+import { discoverFilesDetailed, getSourceExtensions, sourceExtensionOf } from '../utils/fileDiscovery.js';
 import { initParsers, LanguageRegistry } from '../languages/index.js';
 import {
   hashAndStatFiles,
@@ -767,13 +767,20 @@ function derivePhaseEta(
  * and SHM files an in-tree `.cache`/`node_modules` write produces — so the
  * reconcile gate must filter to source extensions and never infra dirs, or a
  * single persist would re-audit the corpus and loop.
+ *
+ * @param abs The absolute path the watcher reported.
+ * @param projectRoot The audited project's root.
+ * @returns True when the path is inside the root, outside node_modules/.git/.cache,
+ *   and has an extension the audit reads (a dotenv name counts as `.env`).
  */
-function isSourcePath(abs: string, projectRoot: string): boolean {
+export function isSourcePath(abs: string, projectRoot: string): boolean {
   const rel = path.relative(projectRoot, abs);
   if (!rel || rel === '.' || rel.startsWith('..') || path.isAbsolute(rel)) return false;
   const parts = rel.split(path.sep);
   if (parts.some((p) => p === 'node_modules' || p === '.git' || p === '.cache')) return false;
-  return getSourceExtensions().has(path.extname(abs).toLowerCase());
+  // sourceExtensionOf, not path.extname: an edited `.env.test` is a dotenv
+  // file (`.env`), so its change re-audits it like any other source.
+  return getSourceExtensions().has(sourceExtensionOf(abs).toLowerCase());
 }
 
 /** Claim the daemon lease row and start the heartbeat (R5). Returns the lease id + timer. */

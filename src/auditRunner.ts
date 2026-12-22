@@ -35,7 +35,7 @@ import {
   type CoverageDiagnostic,
   type ConventionMiningConfig,
 } from './types.js';
-import { discoverFiles, discoverFilesDetailed, getSourceExtensions, isScriptSource } from './utils/fileDiscovery.js';
+import { discoverFiles, discoverFilesDetailed, getSourceExtensions, isScriptSource, sourceExtensionOf } from './utils/fileDiscovery.js';
 import { compileGlobList } from './utils/globLists.js';
 import { FileAccounting } from './services/fileAccounting.js';
 import { findLikelyBuildOutput } from './utils/likelyBuildOutput.js';
@@ -2572,7 +2572,9 @@ export async function resolveFilesScope(
       // `getSourceExtensions`), not a hand-maintained extension list, so a parser
       // added to the registry is in scope here without a second edit.
       const resolved = path.isAbsolute(item) ? item : path.resolve(rootDir, item);
-      const ext = path.extname(resolved).toLowerCase();
+      // sourceExtensionOf, not path.extname: `.env.test` is a dotenv file
+      // (`.env`), not a `.test` file, so a named env file stays in scope.
+      const ext = sourceExtensionOf(resolved).toLowerCase();
       if (!getSourceExtensions().has(ext)) continue;
       try {
         await fs.stat(resolved);
