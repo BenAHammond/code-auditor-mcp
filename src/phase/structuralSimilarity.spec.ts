@@ -33,4 +33,15 @@ describe('dry/structural-similarity — one finding per copy', () => {
     expect(findings[1].message).toContain('First occurrence at /p/clean.ts:2');
     expect(findings[1].message).toContain('and 1 more similar block');
   });
+
+  it('says what to do: extract the shared steps, passing what differs, or dismiss with a reason', async () => {
+    const content = copy('cleanName', 'name', '') + copy('cleanCity', 'city', "\n  if (value.includes(' ')) throw new Error('space');");
+    const [finding] = (await runDrySlice([{ path: '/p/clean.ts', content }], { minLineThreshold: 5 }))
+      .filter((f) => f.ruleId === 'dry/structural-similarity');
+    const summary = finding.resolution?.summary ?? '';
+    expect(summary).toContain('repeats the steps of the one at /p/clean.ts:2');
+    expect(summary).toContain('pass what differs');
+    expect(summary).toContain('code-audit dismiss <fingerprint> --reason');
+    expect(finding.resolution?.files).toEqual(['/p/clean.ts', '/p/clean.ts']);
+  });
 });

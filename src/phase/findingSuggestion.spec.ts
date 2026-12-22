@@ -53,4 +53,24 @@ describe('phase finding → violation', () => {
     expect(phaseFindingToViolation({ ...base, resolution: { action: 'a', summary: 'Do Y.' } }, { matchedProfileNames: [] }).suggestion).toBe('Do Y.');
     expect(phaseFindingToViolation(base, { matchedProfileNames: [] })).not.toHaveProperty('suggestion');
   });
+
+  it('writes paths under the project root relative to it in the text, and keeps the files absolute', async () => {
+    const { phaseFindingToViolation } = await import('../auditRunner.js');
+    const v = phaseFindingToViolation(
+      {
+        ruleId: 'dry/structural-similarity',
+        severity: 'high',
+        message: 'Similar to /proj/src/a.ts:3 (not /projector/b.ts)',
+        file: '/proj/src/b.ts',
+        line: 9,
+        resolution: { action: 'extract-duplicate', summary: 'Share it with /proj/src/a.ts:3.', files: ['/proj/src/b.ts', '/proj/src/a.ts'] },
+      },
+      { matchedProfileNames: [] },
+      '/proj',
+    );
+    expect(v.message).toBe('Similar to src/a.ts:3 (not /projector/b.ts)');
+    expect(v.suggestion).toBe('Share it with src/a.ts:3.');
+    expect(v.resolution?.files).toEqual(['/proj/src/b.ts', '/proj/src/a.ts']);
+    expect(v.file).toBe('/proj/src/b.ts');
+  });
 });

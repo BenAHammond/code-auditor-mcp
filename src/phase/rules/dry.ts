@@ -546,6 +546,17 @@ function structuralFinding(block: CodeBlockBlock, original: CodeBlockBlock, simi
     line: block.start.line,
     column: block.start.column,
     symbol: block.hash,
+    resolution: {
+      action: 'extract-duplicate',
+      summary:
+        `This ${block.lineCount}-line block repeats the steps of the one at ${original.file}:${original.start.line} ` +
+        'with different names or values. Move the shared steps into one function, pass what differs ' +
+        '(a table, a column list, a type, a callback) as parameters, and call it from both places. ' +
+        'If the two are meant to change independently, keep them and dismiss this finding with that reason ' +
+        '(`code-audit dismiss <fingerprint> --reason "…"`).',
+      files: [block.file, original.file],
+      lines: [block.start.line, original.start.line],
+    },
     fix: { oldText: block.text, newText: EXTRACT_FIX_TEXT },
   };
 }

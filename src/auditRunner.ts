@@ -1136,30 +1136,49 @@ const RULE_ANALYZER_OVERRIDE: Record<string, string> = {
 };
 
 /**
+ * Text for the agent with every path under the project root written relative
+ * to it: the agent reads it beside the project's files, and an absolute path
+ * names this machine's checkout rather than the file.
+ * @param text - A message, suggestion or summary.
+ * @param projectRoot - The project root, or undefined to leave the text as is.
+ * @returns The text with the root prefix removed from its paths.
+ */
+export function relativeToRoot(text: string, projectRoot: string | undefined): string {
+  if (!projectRoot) return text;
+  const prefix = projectRoot.endsWith(path.sep) ? projectRoot : projectRoot + path.sep;
+  return text.split(prefix).join('');
+}
+
+/**
  * A phase finding as the violation the audit result carries: bucketed by its
  * rule's analyzer, with its fix text, and the path profile that governs its file.
  * @param f - The phase finding.
  * @param profile - The path-profile resolution for its file.
  * @param profile.matchedProfileNames - The profiles that matched, last one governing.
  * @param profile.excludeFromGate - Whether the file is outside the gate.
+ * @param projectRoot - The project root: paths under it in the message,
+ *   suggestion and resolution summary are written relative to it.
  * @returns The violation, with its analyzer set.
  */
 export function phaseFindingToViolation(
   f: Finding,
   profile: { matchedProfileNames: string[]; excludeFromGate?: boolean },
+  projectRoot?: string,
 ): Violation & { analyzer: string } {
   const analyzer = RULE_ANALYZER_OVERRIDE[f.ruleId] ?? RULE_ANALYZER.get(f.ruleId) ?? 'phase';
   const profileName = profile.matchedProfileNames[profile.matchedProfileNames.length - 1];
-  const suggestion = findingSuggestion(f);
+  const found = findingSuggestion(f);
+  const suggestion = found ? relativeToRoot(found, projectRoot) : undefined;
+  const resolution = f.resolution && { ...f.resolution, summary: relativeToRoot(f.resolution.summary, projectRoot) };
   return {
     file: f.file,
     rule: f.ruleId,
     severity: f.severity,
-    message: f.message,
+    message: relativeToRoot(f.message, projectRoot),
     line: f.line,
     column: f.column,
     symbol: f.symbol,
-    resolution: f.resolution,
+    resolution,
     ...(suggestion ? { suggestion } : {}),
     analyzer,
     ...(f.fix ? { fix: f.fix } : {}),
@@ -1326,7 +1345,7 @@ async function runPhaseModelStage(inputs: {
     // Re-emit phase findings as violations, bucketed by the rule's analyzer.
     const byAnalyzer = new Map<string, Violation[]>();
     for (const f of phaseFindings) {
-      const violation = phaseFindingToViolation(f, resolveFileProfile(f.file));
+      const violation = phaseFindingToViolation(f, resolveFileProfile(f.file), root);
       byAnalyzer.set(violation.analyzer, [...(byAnalyzer.get(violation.analyzer) ?? []), violation]);
     }
     for (const [analyzer, violations] of byAnalyzer) {
