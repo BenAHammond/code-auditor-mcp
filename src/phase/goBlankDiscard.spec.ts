@@ -50,6 +50,12 @@ describe('error-handling: explicit `_` discards', () => {
     ])).toHaveLength(1);
   });
 
+  it('still reports a discard whose comment is a TODO or a machine marker, not a reason', async () => {
+    for (const comment of ['// TODO: handle the error', '// FIXME', '// want: error-handling']) {
+      expect(await discardFindings([`n, _ := strconv.ParseInt(s, 10, 64) ${comment}`, 'return n'])).toHaveLength(1);
+    }
+  });
+
   it('reports an unexplained discard and says how to clear it', async () => {
     const found = await discardFindings(['parsed, _ := strconv.ParseInt(s, 10, 64)', 'return parsed']);
     expect(found).toHaveLength(1);

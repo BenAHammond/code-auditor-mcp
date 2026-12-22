@@ -54,17 +54,26 @@ function trailingComment(line: string): string | null {
 /** A tool directive (`//nolint`, `//go:generate`, `//lint:ignore`) is not an explanation. */
 const DIRECTIVE = /^(nolint|go:|lint:|\+build)/;
 
+/** A note that the work is unfinished says the opposite of "deliberate". */
+const UNFINISHED = /^(TODO|FIXME|XXX|HACK|BUG)\b/i;
+
+/** A machine marker (`want: error-handling`, `ignore: G104, G107`): one key
+ *  and a list of identifiers, not a sentence. */
+const MARKER = /^[\w-]+:\s*[\w./-]+(\s*,\s*[\w./-]+)*\s*(;.*)?$/;
+
 /**
  * Whether the author wrote down why a statement is the way it is: a `//`
  * comment with words in it at the end of the statement's line, or on the line
- * directly above. Directives do not count.
+ * directly above. Directives, machine markers (`key: id, id`) and notes that
+ * the work is unfinished (`TODO`, `FIXME`, `XXX`, `HACK`, `BUG`) do not count.
  *
  * @param lines - The file's source lines.
  * @param line - The statement's 1-based line.
  * @returns True when such a comment is present.
  */
 export function goCommentExplains(lines: readonly string[], line: number): boolean {
-  const says = (text: string | null): boolean => text !== null && /\w/.test(text) && !DIRECTIVE.test(text);
+  const says = (text: string | null): boolean =>
+    text !== null && /\w/.test(text) && !DIRECTIVE.test(text) && !UNFINISHED.test(text) && !MARKER.test(text);
   if (says(trailingComment(lines[line - 1] ?? ''))) return true;
   const above = (lines[line - 2] ?? '').trim();
   return above.startsWith('//') && says(above.slice(2).trim());
