@@ -12,7 +12,7 @@ import {
   JsxElementDetail
 } from '../types.js';
 import { withRuleTiming } from './ruleTiming.js';
-import { basename } from 'node:path';
+import { basename, relative } from 'node:path';
 
 /**
  * Default configuration for React analyzer
@@ -38,6 +38,7 @@ export const DEFAULT_REACT_CONFIG: ReactAnalyzerConfig = {
   // Raw Element Detection (Spec 10 R4)
   rawElementCheck: true,
   wrapperMinUsages: 5,
+  wrapperMinRenders: 2,
   rawElementWatchList: ['button', 'input', 'select', 'textarea', 'table']
 };
 
@@ -514,6 +515,11 @@ export function checkErrorBoundaryUsage(scanResults: ComponentScanResult[]): Rea
 interface RawElementWrapper {
   wrapperName: string;
   wrapperFile: string;
+  /** How many other components render the wrapper (auto-detected only). */
+  renders?: number;
+  /** The `type` the wrapper's own element pins (`<input type="file">`): it
+   *  stands in only for raw elements of that type. */
+  pinnedType?: string;
 }
 
 /** A raw intrinsic-element usage awaiting threshold/violation emission. */
@@ -522,14 +528,13 @@ interface RawUsageLocation {
   componentName: string;
   filePath: string;
   line: number;
-  wrapperName: string;
-  wrapperFile: string;
+  wrapper: RawElementWrapper;
 }
 
 /**
  * Build the intrinsic-element → wrapper map, either from the user-provided
- * {@link ReactAnalyzerConfig.componentMap} or by auto-detecting exported
- * components whose rendered root is a single watch-list intrinsic element.
+ * {@link ReactAnalyzerConfig.componentMap} or by auto-detecting the widely
+ * rendered component named for each watch-list element.
  */
 function buildRawElementWrapperMap(
   scanResults: ComponentScanResult[],
@@ -541,9 +546,7 @@ function buildRawElementWrapperMap(
     return buildWrapperMapFromConfig(scanResults, config.componentMap);
   }
 
-  // Auto-detect: an exported component whose jsxElements contains exactly one
-  // watch-list intrinsic element (the thing being wrapped).
-  return autoDetectWrapperMap(scanResults, watchSet);
+  return autoDetectWrapperMap(scanResults, watchSet, config.wrapperMinRenders ?? 2);
 }
 
 /** Build the wrapper map from user-provided {@link ReactAnalyzerConfig.componentMap}. */
@@ -566,33 +569,67 @@ function buildWrapperMapFromConfig(
   return wrapperMap;
 }
 
-/** Auto-detect wrappers from exported components rendering a single watch-list element. */
+/** How many components render each component name in their JSX. */
+function renderCounts(scanResults: ComponentScanResult[]): Map<string, number> {
+  const counts = new Map<string, number>();
+  for (const result of scanResults) {
+    for (const component of result.components) {
+      for (const tag of new Set(component.jsxElements ?? [])) {
+        if (tag === component.name) continue;
+        counts.set(tag, (counts.get(tag) ?? 0) + 1);
+      }
+    }
+  }
+  return counts;
+}
+
+/** The string `type` a component's own `<element>` pins, if every one it renders pins the same. */
+function pinnedTypeOf(component: ComponentScanResult['components'][number], element: string): string | undefined {
+  const types = new Set(
+    (component.jsxElementDetails ?? [])
+      .filter((d) => d.tagName === element)
+      .map((d) => d.attributes.find((a) => a.name === 'type'))
+      .map((a) => (a?.valueKind === 'string' ? a.value : undefined)),
+  );
+  if (types.size !== 1) return undefined;
+  const [only] = types;
+  return only;
+}
+
+/**
+ * Auto-detect each watched element's wrapper: an exported component that
+ * renders the element, is named for it (`Button`, `TextArea`, `DataTable`) and
+ * is rendered by at least `minRenders` other components. The most-rendered one
+ * wins, the shorter name on a tie. A component named for something else (a
+ * password pair, a one-off button that opens a dialog) or barely used is not
+ * "what this project uses" for that element, so it never becomes the wrapper.
+ */
 function autoDetectWrapperMap(
   scanResults: ComponentScanResult[],
   watchSet: Set<string>,
+  minRenders: number,
 ): Map<string, RawElementWrapper> {
   const wrapperMap = new Map<string, RawElementWrapper>();
+  const renders = renderCounts(scanResults);
 
   for (const result of scanResults) {
     for (const component of result.components) {
-      if (!component.isExported) continue;
-      if (!component.jsxElements || component.jsxElements.length === 0) continue;
-
-      // Filter to intrinsic elements (lowercase-first-character tag names)
-      const intrinsicElements = component.jsxElements.filter(el => {
-        const firstChar = el.charAt(0);
-        return firstChar === firstChar.toLowerCase() && firstChar !== firstChar.toUpperCase();
-      });
-
-      // A single intrinsic from the watch list → wrapper candidate
-      if (intrinsicElements.length === 1 && watchSet.has(intrinsicElements[0])) {
-        const element = intrinsicElements[0];
-        // Pick the shortest-name wrapper when multiple candidates exist
+      if (!component.isExported || !component.jsxElements) continue;
+      const lowerName = component.name.toLowerCase();
+      for (const element of new Set(component.jsxElements)) {
+        if (!watchSet.has(element) || !lowerName.endsWith(element)) continue;
+        const count = renders.get(component.name) ?? 0;
+        if (count < minRenders) continue;
         const existing = wrapperMap.get(element);
-        if (!existing || component.name.length < existing.wrapperName.length) {
+        const better = !existing
+          || count > (existing.renders ?? 0)
+          || (count === existing.renders && component.name.length < existing.wrapperName.length);
+        if (better) {
           wrapperMap.set(element, {
             wrapperName: component.name,
-            wrapperFile: result.filePath
+            wrapperFile: result.filePath,
+            renders: count,
+            pinnedType: pinnedTypeOf(component, element),
           });
         }
       }
@@ -600,6 +637,12 @@ function autoDetectWrapperMap(
   }
 
   return wrapperMap;
+}
+
+/** The string value of an element's `type` attribute, if it has one. */
+function typeAttribute(detail: { attributes: { name: string; valueKind: string; value?: string }[] }): string | undefined {
+  const type = detail.attributes.find((a) => a.name === 'type');
+  return type?.valueKind === 'string' ? type.value : undefined;
 }
 
 /**
@@ -618,10 +661,9 @@ function collectRawElementUsages(
     for (const component of result.components) {
       if (!component.jsxElements) continue;
 
-      for (const jsxEl of component.jsxElements) {
-        if (!watchSet.has(jsxEl) || !wrapperMap.has(jsxEl)) continue;
-
-        const wrapper = wrapperMap.get(jsxEl)!;
+      for (const jsxEl of new Set(component.jsxElements)) {
+        const wrapper = wrapperMap.get(jsxEl);
+        if (!watchSet.has(jsxEl) || !wrapper) continue;
 
         // Don't flag the wrapper component itself
         if (component.name === wrapper.wrapperName &&
@@ -629,17 +671,21 @@ function collectRawElementUsages(
           continue;
         }
 
-        rawUsageCounts.set(jsxEl, (rawUsageCounts.get(jsxEl) || 0) + 1);
         // Anchor to the raw element's own line (first occurrence in the
-        // component), not the component declaration.
-        const detail = component.jsxElementDetails?.find(d => d.tagName === jsxEl);
+        // component), not the component declaration. A wrapper that pins a
+        // `type` stands in only for raw elements of that type.
+        const detail = component.jsxElementDetails?.find(
+          (d) => d.tagName === jsxEl && (!wrapper.pinnedType || typeAttribute(d) === wrapper.pinnedType),
+        );
+        if (wrapper.pinnedType && !detail) continue;
+
+        rawUsageCounts.set(jsxEl, (rawUsageCounts.get(jsxEl) || 0) + 1);
         rawUsageLocations.push({
           element: jsxEl,
           componentName: component.name,
           filePath: component.filePath,
           line: detail?.line ?? component.lineNumber ?? 0,
-          wrapperName: wrapper.wrapperName,
-          wrapperFile: wrapper.wrapperFile,
+          wrapper,
         });
       }
     }
@@ -651,17 +697,20 @@ function collectRawElementUsages(
 /**
  * Check for raw intrinsic element usage when project-defined wrappers exist (Spec 10 R4).
  *
- * Auto-detects wrapper components (exported components whose rendered root is a single
- * intrinsic element from the watch list) and flags raw usages of that element outside
+ * Auto-detects each watched element's wrapper (the exported component named for it
+ * that the most other components render) and flags raw usages of that element outside
  * the wrapper's definition. A {@link ReactAnalyzerConfig.componentMap} overrides
  * auto-detection, making every raw usage a finding.
- * @param config
- * @param scanResults
- * @returns
+ * @param scanResults - Every scanned file's components.
+ * @param config - The react analyzer settings (watch list, componentMap, minimums).
+ * @param projectRoot - The project root, to print the wrapper's path relative to it;
+ *   omitted, the path is printed as scanned.
+ * @returns One finding per component that renders a watched element raw.
  */
 export function checkRawElements(
   scanResults: ComponentScanResult[],
-  config: ReactAnalyzerConfig
+  config: ReactAnalyzerConfig,
+  projectRoot?: string,
 ): ReactViolation[] {
   return withRuleTiming('raw-element', () => {
     const violations: ReactViolation[] = [];
@@ -684,21 +733,28 @@ export function checkRawElements(
     for (const loc of rawUsageLocations) {
       const count = rawUsageCounts.get(loc.element) || 0;
       if (count < minUsages) continue;
+      const { wrapperName, wrapperFile, renders, pinnedType } = loc.wrapper;
+      const shownFile = projectRoot ? relative(projectRoot, wrapperFile) : wrapperFile;
+      const tag = pinnedType ? `<${loc.element} type="${pinnedType}">` : `<${loc.element}>`;
+      const usedBy = renders ? `, rendered by ${renders} components` : '';
 
       violations.push({
         file: loc.filePath,
         line: loc.line,
         severity,
-        message: `raw \`<${loc.element}>\` — this project uses \`${loc.wrapperName}\` (${loc.wrapperFile})`,
+        message: `raw \`${tag}\` — this project uses \`${wrapperName}\` (${shownFile}${usedBy})`,
         componentName: loc.componentName,
         rule: 'raw-element',
         violationType: 'raw-element',
-        suggestion: `Replace raw <${loc.element}> with the project's <${loc.wrapperName}> component`,
+        suggestion:
+          `Render <${wrapperName}> here instead of a raw ${tag}. If it needs something ${wrapperName} cannot do, ` +
+          `extend ${wrapperName} rather than bypassing it. If ${wrapperName} is not this project's general ${tag}, ` +
+          `name the right one in the react analyzer's componentMap (e.g. {"${loc.element}": "${wrapperName}"}).`,
         resolution: {
           action: 'use-wrapper',
-          summary: `Replace raw <${loc.element}> in ${loc.componentName} with the project's <${loc.wrapperName}> component (${loc.wrapperFile}).`,
-          symbols: [loc.wrapperName],
-          files: [loc.filePath, loc.wrapperFile],
+          summary: `Replace raw ${tag} in ${loc.componentName} with the project's <${wrapperName}> component (${shownFile}).`,
+          symbols: [wrapperName],
+          files: [loc.filePath, wrapperFile],
           lines: [loc.line],
         },
       });

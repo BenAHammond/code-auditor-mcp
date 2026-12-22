@@ -160,6 +160,11 @@ describe('Spec 68 react parity (new analyze(ctx) === legacy createReactVisitor)'
         path: 'consumer.tsx',
         content: `import { Button } from './wrapper';\n\nexport function LegacySave() {\n  return <button className="btn">Save</button>;\n}\n`,
       },
+      {
+        // The wrapper is what the project renders: two components use it.
+        path: 'screens.tsx',
+        content: `import { Button } from './wrapper';\n\nexport function Save() {\n  return <Button>Save</Button>;\n}\n\nexport function Cancel() {\n  return <Button>Cancel</Button>;\n}\n`,
+      },
     ];
     const { old, nu } = await parity(files, { wrapperMinUsages: 1 });
     expect(nu).toEqual(old);

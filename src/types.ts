@@ -1506,12 +1506,6 @@ export interface JsxAttributeDetail {
   value?: string;
 }
 
-/**
- * A JSX element (or self-closing element) with its tag name, opening-tag line,
- * and attributes. Extracted from the tree-sitter AST, so JSX text inside
- * comments or strings is never present — a commented-out `<img>` is a `comment`
- * node, not a `jsx_element`.
- */
 /** A JSX element an array-iterator callback returns (`xs.map(cb)`,
  *  `Array.from(xs, cb)`) with no `key` prop: eslint-plugin-react `jsx-key`. */
 export interface UnkeyedListElement {
@@ -1522,6 +1516,12 @@ export interface UnkeyedListElement {
   iterator: string;
 }
 
+/**
+ * A JSX element (or self-closing element) with its tag name, opening-tag line,
+ * and attributes. Extracted from the tree-sitter AST, so JSX text inside
+ * comments or strings is never present — a commented-out `<img>` is a `comment`
+ * node, not a `jsx_element`.
+ */
 export interface JsxElementDetail {
   tagName: string;
   line: number;
@@ -1595,6 +1595,9 @@ export interface ReactAnalyzerConfig {
   componentMap?: Record<string, string>;
   /** Minimum call sites before a raw-element usage becomes a finding. Default 5. */
   wrapperMinUsages?: number;
+  /** How many other components must render an auto-detected wrapper before it
+   *  counts as what this project uses for its element. Default 2. */
+  wrapperMinRenders?: number;
   /** Intrinsic elements that trigger raw-element detection. Default ['button', 'input', 'select', 'textarea', 'table']. */
   rawElementWatchList?: string[];
 }

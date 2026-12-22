@@ -1643,9 +1643,9 @@ export const RULE_REGISTRY: Record<string, Readonly<RuleRegistryEntry>> = {
   'raw-element': {
     input: ['files'],
     resolvable: true,
-    message: 'raw `<{element}>` — this project uses `<{wrapper}>` ({file}).',
+    message: 'raw `<{element}>` — this project uses `{wrapper}` ({file}, rendered by {renders} components).',
     docs: 'raw-element',
-    thresholds: [],
+    thresholds: ['wrapperMinUsages', 'wrapperMinRenders'],
     samples: {
       valid: [
         { code: 'return <Button onClick={fn}>Save</Button>;', nearMiss: true },

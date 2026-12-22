@@ -1,0 +1,119 @@
+/** Which component raw-element names as "what this project uses" for an element. */
+import { describe, it, expect } from 'vitest';
+import { checkRawElements, DEFAULT_REACT_CONFIG } from './reactAnalyzer.js';
+import type { ComponentScanResult, JsxElementDetail } from '../types.js';
+
+const ROOT = '/proj';
+
+/** One component in its own file, rendering `tags` (each tag on its own line). */
+function component(
+  name: string,
+  tags: string[],
+  opts: { exported?: boolean; details?: JsxElementDetail[] } = {},
+): ComponentScanResult {
+  const filePath = `${ROOT}/src/${name}.tsx`;
+  return {
+    filePath,
+    imports: [],
+    components: [
+      {
+        name,
+        filePath,
+        lineNumber: 1,
+        entityType: 'component',
+        componentType: 'functional',
+        isExported: opts.exported ?? true,
+        jsxElements: tags,
+        jsxElementDetails: opts.details ?? tags.map((tagName, i) => ({ tagName, line: i + 2, attributes: [] })),
+      } as ComponentScanResult['components'][number],
+    ],
+  };
+}
+
+/** `count` components that each render `tag` raw. */
+function rawUsers(tag: string, count: number, prefix = 'Screen'): ComponentScanResult[] {
+  return Array.from({ length: count }, (_, i) => component(`${prefix}${i}`, ['div', tag]));
+}
+
+/** `count` components that each render the component `name`. */
+function renderersOf(name: string, count: number): ComponentScanResult[] {
+  return Array.from({ length: count }, (_, i) => component(`${name}User${i}`, ['div', name]));
+}
+
+const run = (scans: ComponentScanResult[]) => checkRawElements(scans, DEFAULT_REACT_CONFIG, ROOT);
+
+describe('raw-element names the widely rendered wrapper', () => {
+  it('names the Button rendered by 6 components, not a one-off button rendered by 1', () => {
+    const findings = run([
+      component('Button', ['button', 'span']),
+      component('OpenReportButton', ['button', 'Dialog']),
+      ...renderersOf('Button', 6),
+      ...renderersOf('OpenReportButton', 1),
+      ...rawUsers('button', 5),
+    ]);
+    // The five raw users, plus the one-off component's own raw <button>.
+    expect(findings).toHaveLength(6);
+    for (const f of findings) {
+      expect(f.message).toContain('`Button`');
+      expect(f.message).not.toContain('OpenReportButton');
+    }
+  });
+
+  it('reports no <input> finding when the only input component is a password pair', () => {
+    const findings = run([
+      component('PasswordPairFields', ['Field', 'input']),
+      ...renderersOf('PasswordPairFields', 1),
+      ...rawUsers('input', 5),
+    ]);
+    expect(findings.filter((f) => f.message.includes('<input'))).toHaveLength(0);
+  });
+
+  it('takes no wrapper from a button component only one other component renders', () => {
+    const findings = run([component('IconButton', ['button']), ...renderersOf('IconButton', 1), ...rawUsers('button', 5)]);
+    expect(findings).toHaveLength(0);
+  });
+
+  it('prefers the more widely rendered button component over the shorter name', () => {
+    const findings = run([
+      component('Button', ['button']),
+      component('AppButton', ['button', 'span']),
+      ...renderersOf('Button', 2),
+      ...renderersOf('AppButton', 8),
+      ...rawUsers('button', 5),
+    ]);
+    expect(findings.length).toBeGreaterThan(0);
+    for (const f of findings) expect(f.message).toContain('`AppButton`');
+  });
+
+  it('does not take a widely rendered component that only contains a button as the button wrapper', () => {
+    const findings = run([component('Toolbar', ['div', 'button']), ...renderersOf('Toolbar', 10), ...rawUsers('button', 5)]);
+    expect(findings).toHaveLength(0);
+  });
+
+  it('gives the wrapper path relative to the project root, with how widely it is used', () => {
+    const [finding] = run([component('Button', ['button']), ...renderersOf('Button', 3), ...rawUsers('button', 5)]);
+    expect(finding.message).toContain('(src/Button.tsx, rendered by 3 components)');
+    expect(finding.message).not.toContain(ROOT);
+    expect(finding.suggestion).toContain('Render <Button> here instead of a raw <button>');
+  });
+
+  it('applies a wrapper that pins type="file" only to raw file inputs', () => {
+    const fileDetail = (line: number): JsxElementDetail => ({
+      tagName: 'input',
+      line,
+      attributes: [{ name: 'type', line, valueKind: 'string', value: 'file' }],
+    });
+    const textUsers = rawUsers('input', 5, 'Form');
+    const fileUsers = Array.from({ length: 5 }, (_, i) =>
+      component(`Upload${i}`, ['div', 'input'], { details: [fileDetail(3)] }),
+    );
+    const findings = run([
+      component('FileInput', ['button', 'input'], { details: [fileDetail(4)] }),
+      ...renderersOf('FileInput', 4),
+      ...textUsers,
+      ...fileUsers,
+    ]);
+    expect(findings.map((f) => f.componentName).sort()).toEqual(fileUsers.map((s) => s.components[0].name).sort());
+    expect(findings[0].message).toContain('raw `<input type="file">`');
+  });
+});

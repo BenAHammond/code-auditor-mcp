@@ -206,7 +206,9 @@ export function LegacySave() {
       'utf-8',
     );
 
-    const config = { ...DEFAULT_REACT_CONFIG, wrapperMinUsages: 1 };
+    // The wrapper is only ever reached through createElement here, which the
+    // render count does not see, so the render minimum is lifted.
+    const config = { ...DEFAULT_REACT_CONFIG, wrapperMinUsages: 1, wrapperMinRenders: 0 };
 
     const wrapperScan = await scanFile(wrapperPath);
     const consumerScan = await scanFile(consumerPath);

@@ -223,7 +223,7 @@ const rawElement: RuleDefinition<ReactNeeds> = {
     const cfg = reactConfig(ctx.thresholds);
     // The legacy finalizer gated this on `rawElementCheck !== false`.
     if (cfg.rawElementCheck === false) return [];
-    return checkRawElements(scans(ctx.facts['react-component']), cfg).map(toFinding);
+    return checkRawElements(scans(ctx.facts['react-component']), cfg, ctx.projectRoot).map(toFinding);
   },
 };
 
