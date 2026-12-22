@@ -954,6 +954,43 @@ const valueDrift: RuleDefinition<ValueDriftNeeds> = {
   },
 };
 
+/**
+ * The stylesheets each declared scale governs. A file is judged against the
+ * tokens of its own package (nearest package.json); a file whose package
+ * declares no tokens, against the packages whose tokens it references (an app
+ * using a shared design-system package); a file that references none of them
+ * is not judged — its sizes answer to no scale the project declared.
+ *
+ * @param files - The per-file style facts.
+ * @returns One group per scale: the files it judges and the tokens it is built from.
+ */
+function scaleScopes(files: readonly StyleDeclarationsFile[]): Array<{ files: StyleDeclarationsFile[]; tokens: StyleTokenRow[] }> {
+  const rootOf = (f: StyleDeclarationsFile) => f.packageRoot ?? '';
+  const tokensByRoot = new Map<string, StyleTokenRow[]>();
+  const rootsOfToken = new Map<string, Set<string>>();
+  for (const f of files) {
+    const rows = flattenTokens([f]);
+    if (rows.length === 0) continue;
+    tokensByRoot.set(rootOf(f), [...(tokensByRoot.get(rootOf(f)) ?? []), ...rows]);
+    for (const t of rows) rootsOfToken.set(t.name, (rootsOfToken.get(t.name) ?? new Set()).add(rootOf(f)));
+  }
+  const groups = new Map<string, { files: StyleDeclarationsFile[]; tokens: StyleTokenRow[] }>();
+  for (const f of files) {
+    let roots = tokensByRoot.has(rootOf(f)) ? [rootOf(f)] : [];
+    if (roots.length === 0) {
+      const used = new Set<string>();
+      for (const d of f.declarations) for (const r of rootsOfToken.get(d.tokenRef ?? '') ?? []) used.add(r);
+      roots = [...used].sort();
+    }
+    if (roots.length === 0) continue;
+    const key = roots.join('\0');
+    const group = groups.get(key) ?? { files: [], tokens: roots.flatMap((r) => tokensByRoot.get(r) ?? []) };
+    group.files.push(f);
+    groups.set(key, group);
+  }
+  return [...groups.values()];
+}
+
 const offScale: RuleDefinition<StylesNeeds> = {
   id: 'styles/off-scale',
   analyzer: 'styles',
@@ -965,15 +1002,16 @@ const offScale: RuleDefinition<StylesNeeds> = {
   samples: META['styles/off-scale'].samples,
   analyze(ctx): Finding[] {
     const cfg = resolveStylesConfig(ctx.thresholds);
-    const files = ctx.facts['style-declarations'];
-    const declarations = flattenDeclarations(files);
-    const tokens = flattenTokens(files);
-    return detectOffScaleValues(
-      groupDeclarationsByProperty(declarations),
-      cfg,
-      buildDeclaredScale(tokens.map((t) => ({ name: t.name, value: t.value, file_path: t.file_path }))),
-      makeFinding,
-    );
+    const out: Finding[] = [];
+    for (const { files, tokens } of scaleScopes(ctx.facts['style-declarations'])) {
+      out.push(...detectOffScaleValues(
+        groupDeclarationsByProperty(flattenDeclarations(files)),
+        cfg,
+        buildDeclaredScale(tokens.map((t) => ({ name: t.name, value: t.value, file_path: t.file_path }))),
+        makeFinding,
+      ));
+    }
+    return out;
   },
 };
 

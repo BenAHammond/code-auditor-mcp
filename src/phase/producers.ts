@@ -36,7 +36,7 @@ import { readGoWireSchemas } from '../languages/go/wireSchemas.js';
 import type { UndeclaredPackageFact, DeprecatedCallFact, FixtureMatchFact, FloatingCallFact, FactKind, FileFactKind, CorpusFactKind, FileProcessor, CorpusProcessor, SupplyingFormats, ParsedFile, AstFile, FactFragment, CompletenessOracle, ResolutionFact, ResolutionTable, ResolutionClass, ResolutionInterface, MigrationHistory, MinedConvention, SchemaValidationFact, ReachabilityFact, CallGraphFact, HotspotFact, TestFunctionsFact, CoverageFact, ClonePairHistoryFact, ColorValuesFact, ReceiverProvenanceFact, ResolvedQuery, LoopQueryFact, FactShapes, CorpusContext } from './types.js';
 import type { CallResolver } from '../languages/languageSupportTypes.js';
 import type { Format } from '../facts/format.js';
-import type { DefinedClassesFact, UnreadStyleSourceFact } from '../facts/styles.js';
+import type { DefinedClassesFact, StyleDeclarationsFile, UnreadStyleSourceFact } from '../facts/styles.js';
 import type { QuerySiteFact } from '../facts/sql.js';
 import type { SchemaUsageFact } from '../facts/schema.js';
 import type { IndexHandle } from '../types.js';
@@ -146,6 +146,7 @@ import { extractSchemaObjects } from './schemaObjects.js';
 import { readTypeScriptEntities } from '../languages/typescript/entities.js';
 import { readGoEntities } from '../languages/go/entities.js';
 import { getLanguageFromPath } from '../utils/fileDiscovery.js';
+import { packageRootOf } from '../utils/installedPackage.js';
 import { extractEnvSecretCandidates, countEnvAssignments } from './envCandidates.js';
 import { mineConventionsFromFunctionIndex } from './conventionMining.js';
 import { isMigrationPath, replayDdlDeclarations } from '../analyzers/universal/schema/migrations.js';
@@ -272,9 +273,14 @@ const ddlProcess = (file: ParsedFile): FactFragment<'ddl-declarations'> => extra
 const schemaUsageCandidatesProcess = (file: ParsedFile): FactFragment<'schema-usage-candidates'> =>
   extractSchemaUsageCandidates(file as AstFile);
 const schemaObjectsProcess = (file: ParsedFile): FactFragment<'schema-objects'> => extractSchemaObjects(file);
-const styleProcess = (file: ParsedFile): FactFragment<'style-declarations'> => [extractStylesCss(file as AstFile)];
-const styleSourceProcess = (file: ParsedFile): FactFragment<'style-declarations'> => extractStylesSource(file as AstFile);
-const styleMarkupProcess = (file: ParsedFile): FactFragment<'style-declarations'> => extractStylesMarkup(file);
+/** Each style fact of `file`, tagged with the package the file belongs to. */
+const inPackage = (file: ParsedFile, facts: readonly StyleDeclarationsFile[]): StyleDeclarationsFile[] => {
+  const packageRoot = packageRootOf(file.file);
+  return facts.map((f) => ({ ...f, packageRoot }));
+};
+const styleProcess = (file: ParsedFile): FactFragment<'style-declarations'> => inPackage(file, [extractStylesCss(file as AstFile)]);
+const styleSourceProcess = (file: ParsedFile): FactFragment<'style-declarations'> => inPackage(file, extractStylesSource(file as AstFile));
+const styleMarkupProcess = (file: ParsedFile): FactFragment<'style-declarations'> => inPackage(file, extractStylesMarkup(file));
 /** Each entity a reader returns, tagged with the package its language's layout
  *  puts its file in. */
 const withCluster = (

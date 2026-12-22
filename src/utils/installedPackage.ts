@@ -38,6 +38,27 @@ function isDirectory(p: string): boolean {
   }
 }
 
+/** Package root by directory, for {@link packageRootOf}. */
+const packageRootByDir = new Map<string, string | null>();
+
+/**
+ * The directory of the nearest `package.json` above a file, cached by
+ * directory: the package the file belongs to, or null when none.
+ *
+ * @param file The file's path.
+ * @returns The package directory, or null.
+ */
+export function packageRootOf(file: string): string | null {
+  const dir = path.dirname(path.resolve(file));
+  let root = packageRootByDir.get(dir);
+  if (root === undefined) {
+    const manifest = nearestPackageJson(dir);
+    root = manifest ? path.dirname(manifest) : null;
+    packageRootByDir.set(dir, root);
+  }
+  return root;
+}
+
 /**
  * The `package.json` whose package scope a directory belongs to: the nearest
  * one from `fromDir` up to the filesystem root (Node's package scope). An

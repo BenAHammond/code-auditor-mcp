@@ -136,6 +136,9 @@ export type StyleDeclarationsFile = {
    *  re-parsed markup files the corpus already parsed). CSS and TS/JS source
    *  producers have no content-level reason, so they contribute `[]`. */
   unreadSources: ReadonlyArray<UnreadStyleSourceFact>;
+  /** The directory of the nearest package.json above the file (null when
+   *  none): a declared scale governs the stylesheets of its own package. */
+  packageRoot?: string | null;
 };
 
 /** A normalized style declaration, as the CSS/SCSS extractor emits it. */
