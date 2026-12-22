@@ -124,63 +124,45 @@ describe('react accessibility — clickable static elements (eslint-plugin-jsx-a
   });
 });
 
-describe('react performance — inline function props', () => {
-  it('flags an inline arrow prop (true positive)', async () => {
-    const violations = await analyze(
-      `export function Card() {\n  return <Button onClick={() => go()} />;\n}\n`,
-    );
-    const perf = byRule(violations, 'performance');
-    expect(perf.some((v) => v.message?.includes('inline function'))).toBe(true);
+describe('react performance — inline function props reach only memo-wrapped receivers', () => {
+  /** The performance findings for a set of files, through the real react slice. */
+  async function perf(files: Record<string, string>) {
+    const { runReactComponentsSlice } = await import('../phase/runner.js');
+    const found = await runReactComponentsSlice(Object.entries(files).map(([path, content]) => ({ path, content })), { checkUnnecessaryRerenders: true });
+    return found.filter((f) => f.ruleId === 'performance' && /inline function/.test(f.message));
+  }
+  const LIST = (attr: string) => `import { Row } from './Row';\nexport function List({ id, pick }) {\n  return <Row ${attr} />;\n}\n`;
+
+  it('does NOT report an inline handler passed to a plain function component', async () => {
+    expect(await perf({
+      '/app/Row.tsx': 'export function Row({ onSelect }) {\n  return <div onClick={onSelect}>row</div>;\n}\n',
+      '/app/List.tsx': LIST('onSelect={() => pick(id)}'),
+    })).toEqual([]);
   });
 
-  it('does NOT flag an identifier handler (near-miss)', async () => {
-    const violations = await analyze(
-      `export function Card() {\n  return <Button onClick={handleClick} />;\n}\n`,
-    );
-    const perf = byRule(violations, 'performance');
-    expect(perf.filter((v) => v.message?.includes('inline function')).length).toBe(0);
+  it('reports an inline handler passed to a memo-wrapped component, saying why', async () => {
+    const found = await perf({
+      '/app/Row.tsx': "import { memo } from 'react';\nexport const Row = memo(function Row({ onSelect }) {\n  return <div onClick={onSelect}>row</div>;\n});\n",
+      '/app/List.tsx': LIST('onSelect={() => pick(id)}'),
+    });
+    expect(found).toHaveLength(1);
+    expect(found[0].file).toBe('/app/List.tsx');
+    expect(found[0].line).toBe(3);
+    expect(found[0].message).toBe("'Row' is wrapped in memo, but 'List' passes it an inline function as onSelect: a new function on every render, so the memo never skips a render");
+    expect(found[0].suggestion).toContain('useCallback');
   });
 
-  it('does NOT flag an inline handler on an intrinsic element (never memoized)', async () => {
-    // An intrinsic DOM element is never a memoized component, so an inline
-    // function prop cannot force a re-render there — the finding only holds
-    // when the receiver is memoized. Before the memoized-receiver discriminant
-    // this fired 12/12 false on <button onClick={() => …}>.
-    const violations = await analyze(
-      `export function Card() {\n  return <button className="btn btn-ghost" onClick={() => { this.setState({ error: null }); navigate('/play'); }}>play</button>;\n}\n`,
-    );
-    const perf = byRule(violations, 'performance');
-    expect(perf.filter((v) => v.message?.includes('inline function')).length).toBe(0);
+  it('does NOT report an identifier handler passed to a memo-wrapped component', async () => {
+    expect(await perf({
+      '/app/Row.tsx': "import { memo } from 'react';\nexport const Row = memo(function Row({ onSelect }) {\n  return <div onClick={onSelect}>row</div>;\n});\n",
+      '/app/List.tsx': LIST('onSelect={pick}'),
+    })).toEqual([]);
   });
 
-  it('still flags an inline handler on a component reference (memoizable receiver)', async () => {
-    const violations = await analyze(
-      `export function Card() {\n  return <Button onClick={() => go()} />;\n}\n`,
-    );
-    const perf = byRule(violations, 'performance');
-    expect(perf.some((v) => v.message?.includes('inline function'))).toBe(true);
-  });
-
-  it('flags a non-onClick inline handler on a component (classifier covers every handler prop)', async () => {
-    // `onFocus` is not `onClick`; the classifier must still flag it on a
-    // memoizable component. Before the classifier generalized over `on*`, an
-    // inline `onFocus` was never examined at all.
-    const violations = await analyze(
-      `export function Card() {\n  return <Button onFocus={() => go()} />;\n}\n`,
-    );
-    const perf = byRule(violations, 'performance');
-    expect(perf.some((v) => v.message?.includes('inline function'))).toBe(true);
-  });
-
-  it('does NOT flag a non-onClick inline handler on a hyphenated custom element (intrinsic)', async () => {
-    // A hyphenated custom element is an intrinsic host element, never memoized;
-    // a non-`onClick` handler on it must still be excluded. The intrinsic
-    // discriminant now gates every handler prop, not just `onClick`.
-    const violations = await analyze(
-      `export function Card() {\n  return <my-element onFocus={() => go()} />;\n}\n`,
-    );
-    const perf = byRule(violations, 'performance');
-    expect(perf.filter((v) => v.message?.includes('inline function')).length).toBe(0);
+  it('does NOT report an inline handler on an intrinsic element', async () => {
+    expect(await perf({
+      '/app/Save.tsx': 'export function Save({ save }) {\n  return <button onClick={() => save()}>save</button>;\n}\n',
+    })).toEqual([]);
   });
 });
 
@@ -240,12 +222,12 @@ describe('react — per-element line anchoring', () => {
   });
 
   it('anchors the inline-function-prop finding to the onClick attribute line', async () => {
-    const violations = await analyze(
-      `export function Card() {\n  return (\n    <Button\n      onClick={() => go()}\n    />\n  );\n}\n`,
-    );
-    const perf = byRule(violations, 'performance');
-    const inlineFinding = perf.find((v) => v.message?.includes('inline function'));
-    expect(inlineFinding).toBeTruthy();
-    expect(inlineFinding!.line).toBe(4);
+    const { runReactComponentsSlice } = await import('../phase/runner.js');
+    const found = await runReactComponentsSlice([
+      { path: '/app/Button.tsx', content: "import { memo } from 'react';\nexport const Button = memo(function Button({ onClick }) {\n  return <button onClick={onClick}>go</button>;\n});\n" },
+      { path: '/app/Card.tsx', content: `export function Card() {\n  return (\n    <Button\n      onClick={() => go()}\n    />\n  );\n}\n` },
+    ], { checkUnnecessaryRerenders: true });
+    const inlineFinding = found.find((f) => f.ruleId === 'performance' && /inline function/.test(f.message));
+    expect(inlineFinding?.line).toBe(4);
   });
 });

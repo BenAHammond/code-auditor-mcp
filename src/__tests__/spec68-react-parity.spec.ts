@@ -67,9 +67,14 @@ function legacy(files: readonly Fixture[], config?: Partial<ReactAnalyzerConfig>
       detectComplexity: true,
     });
     scanResults.push(sr);
+  }
+  // Which components are memo-wrapped is a corpus fact, read before any one
+  // component is analyzed (as the phase rule does).
+  const memoComponents = new Set(scanResults.flatMap((sr) => (sr.components ?? []).filter((c) => c.componentType === 'memo').map((c) => c.name)));
+  for (const sr of scanResults) {
     if (sr.parseErrors && sr.parseErrors.length > 0) continue;
     for (const comp of sr.components ?? []) {
-      violations.push(...analyzeComponent(comp, cfg, sr));
+      violations.push(...analyzeComponent(comp, cfg, sr, { memoComponents }));
     }
   }
 
@@ -114,11 +119,11 @@ describe('Spec 68 react parity (new analyze(ctx) === legacy createReactVisitor)'
     expect(nu.some((k) => k.includes(':accessibility:'))).toBe(true);
   });
 
-  it('performance: inline onClick prop fires on both paths', async () => {
-    const { old, nu } = await parity([{
-      path: 'card.tsx',
-      content: `export function Card() {\n  return <Button onClick={() => go()} />;\n}\n`,
-    }]);
+  it('performance: inline onClick prop to a memo-wrapped component fires on both paths', async () => {
+    const { old, nu } = await parity([
+      { path: 'button.tsx', content: "import { memo } from 'react';\nexport const Button = memo(function Button({ onClick }) {\n  return <button onClick={onClick}>go</button>;\n});\n" },
+      { path: 'card.tsx', content: `export function Card() {\n  return <Button onClick={() => go()} />;\n}\n` },
+    ]);
     expect(nu).toEqual(old);
     expect(nu.length).toBeGreaterThan(0);
     expect(nu.some((k) => k.includes(':performance:'))).toBe(true);

@@ -507,6 +507,44 @@ export function extractComponentImports(astRoot: ASTNode, sourceCode: string): C
 // Component type detection
 // ---------------------------------------------------------------------------
 
+/** `memo` / `forwardRef` when `callee` is that wrapper (`memo`, `React.memo`), else null. */
+function wrapperName(callee: ASTNode | undefined, sourceCode: string): 'memo' | 'forwardRef' | null {
+  if (!callee) return null;
+  const text = getNodeText(callee, sourceCode);
+  if (text === 'memo' || text === 'React.memo') return 'memo';
+  if (text === 'forwardRef' || text === 'React.forwardRef') return 'forwardRef';
+  return null;
+}
+
+/** The wrapper a component function is passed to directly (`memo(function Row…)`, `React.memo(() => …)`), or null. */
+function wrappedBy(node: ASTNode, sourceCode: string): 'memo' | 'forwardRef' | null {
+  const args = node.parent;
+  if (args?.type !== 'arguments' || args.parent?.type !== 'call_expression') return null;
+  return wrapperName(args.parent.children?.[0], sourceCode);
+}
+
+/**
+ * The names a file passes to `memo` / `React.memo` by reference
+ * (`export default memo(Row)`): those components are memo-wrapped although
+ * their own declaration is a plain function.
+ *
+ * @param root - The file's syntax tree root.
+ * @param sourceCode - The file's source.
+ * @returns The wrapped component names.
+ */
+export function memoWrappedNames(root: ASTNode, sourceCode: string): Set<string> {
+  const names = new Set<string>();
+  const stack: ASTNode[] = [root];
+  for (let node = stack.pop(); node; node = stack.pop()) {
+    if (node.type === 'call_expression' && wrapperName(node.children?.[0], sourceCode) === 'memo') {
+      const first = findChildOfType(node, 'arguments')?.children?.find((c) => c.type !== '(' && c.type !== ',');
+      if (first?.type === 'identifier') names.add(getNodeText(first, sourceCode));
+    }
+    stack.push(...(node.children ?? []));
+  }
+  return names;
+}
+
 /**
  * Detect the specific type of component (functional, class, memo, forwardRef)
  *
@@ -515,6 +553,11 @@ export function extractComponentImports(astRoot: ASTNode, sourceCode: string): C
  * @returns The detected component type, or null when none matches.
  */
 export function detectComponentType(node: ASTNode, sourceCode: string): ComponentMetadata['componentType'] | null {
+  // A component function passed straight to memo / forwardRef is that kind.
+  if ((node.type === 'arrow_function' || node.type === 'function_expression') && isFunctionalComponent(node)) {
+    const wrapper = wrappedBy(node, sourceCode);
+    if (wrapper) return wrapper;
+  }
   // Check for call expression wrapping (memo, forwardRef)
   if (node.type === 'call_expression') {
     const callee = node.children?.[0];
@@ -590,7 +633,7 @@ export function getComponentName(node: ASTNode, sourceCode: string): string {
   // the enclosing variable/function declaration name.  Without this, every
   // `const X = memo(() => <div/>)` produces 'AnonymousComponent', throwing
   // away 265 real components whose names live one level above the wrapper.
-  if (node.type === 'arrow_function') {
+  if (node.type === 'arrow_function' || node.type === 'function_expression') {
     let parent: ASTNode | undefined = node.parent;
 
     // Walk through arguments → call_expression (e.g. memo/forwardRef wrapper)
@@ -608,7 +651,9 @@ export function getComponentName(node: ASTNode, sourceCode: string): string {
       if (nameNode) return getNodeText(nameNode, sourceCode);
     }
 
-    return 'AnonymousComponent';
+    // A named function expression (`memo(function Row() {…})`) names itself.
+    const own = node.type === 'function_expression' ? findChildOfType(node, 'identifier') : null;
+    return own ? getNodeText(own, sourceCode) : 'AnonymousComponent';
   }
 
   // For memo/forwardRef wrapped components, try to extract from the argument

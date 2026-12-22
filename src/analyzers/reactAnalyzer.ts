@@ -42,17 +42,27 @@ export const DEFAULT_REACT_CONFIG: ReactAnalyzerConfig = {
   rawElementWatchList: ['button', 'input', 'select', 'textarea', 'table']
 };
 
+/** What the per-component checks can know about the rest of the corpus. */
+export interface ReactCorpusContext {
+  /** Names of components declared wrapped in `memo` / `React.memo`. */
+  readonly memoComponents?: ReadonlySet<string>;
+}
+
 /**
- * Analyze a single component for violations
- * @param component
- * @param config
- * @param scanResult
- * @returns
+ * Analyze a single component for violations.
+ *
+ * @param component - The component to check.
+ * @param config - The React analyzer config (its flags gate each check).
+ * @param scanResult - The scan of the component's file.
+ * @param corpus - What the checks may know about the other files; the inline
+ *   function prop check needs `memoComponents`, and reports nothing without it.
+ * @returns The component's violations.
  */
 export function analyzeComponent(
   component: ComponentMetadata,
   config: ReactAnalyzerConfig,
-  scanResult: ComponentScanResult
+  scanResult: ComponentScanResult,
+  corpus: ReactCorpusContext = {},
 ): ReactViolation[] {
   const violations: ReactViolation[] = [];
 
@@ -73,7 +83,7 @@ export function analyzeComponent(
 
   // Check for performance issues
   if (config.checkUnnecessaryRerenders) {
-    violations.push(...checkPerformanceIssues(component, config));
+    violations.push(...checkPerformanceIssues(component, config, corpus));
   }
 
   // Check for accessibility issues
@@ -205,7 +215,8 @@ function isIntrinsicElement(tagName: string): boolean {
  */
 function checkPerformanceIssues(
   component: ComponentMetadata,
-  config: ReactAnalyzerConfig
+  config: ReactAnalyzerConfig,
+  corpus: ReactCorpusContext = {},
 ): ReactViolation[] {
   const violations: ReactViolation[] = [];
 
@@ -246,22 +257,28 @@ function checkPerformanceIssues(
   // just `onClick` — the old check only ever looked at `onClick`, leaving an
   // inline `onFocus` on a component unflagged and an intrinsic receiver untested
   // for any non-`onClick` handler.
+  // A fresh function only costs a render when the receiver is wrapped in
+  // `memo` (react.dev, useCallback): memo compares props and skips the render
+  // unless one changed, and an inline function is a new prop every time. A
+  // plain component re-renders with its parent anyway, and an intrinsic
+  // element is never memoized, so neither is reported.
   const isInlineHandler = (a: { name: string; valueKind: string }): boolean =>
     /^on[A-Z]/.test(a.name) && (a.valueKind === 'arrow' || a.valueKind === 'function');
-  const handlerElement = (component.jsxElementDetails ?? []).find(el =>
-    !isIntrinsicElement(el.tagName) && el.attributes.some(isInlineHandler));
-  if (handlerElement) {
-    const attr = handlerElement.attributes.find(isInlineHandler)!;
-    violations.push({
-      file: component.filePath,
-      line: attr.line,
-      severity: 'high',
-      message: `Component '${component.name}' passes an inline function prop (${attr.name}) causing unnecessary re-renders`,
-      componentName: component.name,
-      rule: 'performance',
-      violationType: 'performance',
-      suggestion: 'Use useCallback to memoize event handlers passed as props'
-    });
+  const memo = corpus.memoComponents ?? new Set<string>();
+  for (const el of component.jsxElementDetails ?? []) {
+    if (isIntrinsicElement(el.tagName) || !memo.has(el.tagName)) continue;
+    for (const attr of el.attributes.filter(isInlineHandler)) {
+      violations.push({
+        file: component.filePath,
+        line: attr.line,
+        severity: 'high',
+        message: `'${el.tagName}' is wrapped in memo, but '${component.name}' passes it an inline function as ${attr.name}: a new function on every render, so the memo never skips a render`,
+        componentName: component.name,
+        rule: 'performance',
+        violationType: 'performance',
+        suggestion: `Pass a stable function: define the ${attr.name} handler with useCallback in '${component.name}' (listing the values it reads as dependencies), or move it outside the component if it reads none.`,
+      });
+    }
   }
 
   return violations;

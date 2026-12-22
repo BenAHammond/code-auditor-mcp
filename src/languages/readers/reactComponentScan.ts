@@ -3,7 +3,7 @@
  */
 
 import type { ComponentMetadata, JsxElementDetail, JsxAttributeDetail, UnkeyedListElement } from '../../types.js';
-import { isReactComponent, detectComponentType, getComponentName, extractHooks, extractPropTypes, extractComponentImports, isBuiltInHook } from '../typescript/reactDetection.js';
+import { isReactComponent, detectComponentType, getComponentName, extractHooks, extractPropTypes, extractComponentImports, isBuiltInHook, memoWrappedNames } from '../typescript/reactDetection.js';
 import { walkAST, isExported, getLineAndColumn, getNodeText } from '../adapterBridge.js';
 import type { AST, ASTNode } from '../types.js';
 
@@ -126,6 +126,11 @@ export function scanParsedFile(
     if (info) scanned.set(node, info);
   });
   const componentNodes: ReadonlySet<ASTNode> = new Set(scanned.keys());
+  // `export default memo(Row)`: Row's own declaration is plain, the export is memo.
+  const memoByReference = memoWrappedNames(root, content);
+  for (const info of scanned.values()) {
+    if (info.componentType === 'functional' && memoByReference.has(info.componentName)) info.componentType = 'memo';
+  }
 
   for (const [node, { componentType, componentName }] of scanned) {
 
