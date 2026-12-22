@@ -55,6 +55,11 @@ export function parseFileImports(
     const effectiveLine = multiLineStart > 0 ? multiLineStart : lineNum;
     multiLineStart = 0; // reset after use
 
+    // `import type { X }` / `import type X from` / `import type * as T`: the
+    // `type` modifier is not a binding, so the statement has the form of the
+    // rest (`import type from './type'` keeps `type` as its default binding).
+    line = line.replace(/^import\s+type\s+(?=[{*]|\w+\s*(?:,|from\b))/, 'import ');
+
     // import 'source' or import "source" (side-effect)
     const sideEffectMatch = line.match(/^import\s+['"]([^'"]+)['"]\s*;?\s*$/);
     if (sideEffectMatch) {
