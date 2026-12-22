@@ -61,7 +61,11 @@ function isFilledFormatTemplate(text: string, parent: ASTNode | null, node: ASTN
  */
 export function extractStringLiterals(file: ReaderFile): StringLiteralFact[] {
   const nodes = file.adapter.findNodes(file.ast, {
-    custom: (node) => file.adapter.isStringLiteral(node),
+    // A template literal with a substitution (`` `Bearer ${token}` ``) is an
+    // expression built at runtime, not a string constant.
+    custom: (node) => file.adapter.isStringLiteral(node)
+      && !(file.adapter.getNodeType(node) === 'template_string'
+        && file.adapter.getChildren(node).some((c) => file.adapter.getNodeType(c) === 'template_substitution')),
   });
   return nodes.map((node) => {
     // A `string` node whose parent is a `jsx_attribute` is a markup attribute
