@@ -47,6 +47,8 @@ export function judgeQuerySecurity(
 ): QuerySecurityVerdict {
   if (evidence.boundByChain || evidence.parameterizingTag || corpus.boundByLearnedWrapper) return BOUND;
   if (evidence.unprovenParts.length === 0) return NO_RISK;
+  // A splice the team reviewed and recorded is not reported again.
+  if (evidence.reviewed) return NO_RISK;
   if (corpus.settledElsewhere?.(evidence.siblingConstants)) return NO_RISK;
   return {
     parameterized: false,

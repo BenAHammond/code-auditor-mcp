@@ -16,6 +16,7 @@ import { getRawNode } from '../tree-sitter/rawNode.js';
 import type { GoResolutionEnv } from './goResolution.js';
 import { goEnclosingScope, classifyGoSelector, classifyGoRootIdentifier, isGoNonDbStdlibRoot } from './goResolution.js';
 import { goBindArgOrigins, goEnclosingParameters } from './goBindOrigins.js';
+import { goSecurityReviewed, GOSEC_SQL_RULES } from './goNolint.js';
 
 /** The call whose returned value a Go method is called on
  *  (`db.QueryRowContext(…).Scan(…)`: `Scan` reads the row the call returns,
@@ -111,6 +112,25 @@ export function goHandleIdentity(node: ASTNode, scan: DataAccessScanContext): Ha
   };
 }
 
+/** Go statements a gosec directive is written above or beside. */
+const GO_STATEMENTS = new Set([
+  'short_var_declaration', 'assignment_statement', 'expression_statement', 'var_declaration',
+  'const_declaration', 'return_statement', 'if_statement', 'go_statement', 'defer_statement',
+]);
+
+/**
+ * The 1-based first line of the statement holding `node`, where gosec reports
+ * it and a team writes `#nosec` (a multi-line concatenation is covered by a
+ * directive above its first line).
+ * @param node Any node inside a statement.
+ * @returns The statement's first line, or the node's own when none encloses it.
+ */
+function goStatementLine(node: ASTNode): number {
+  let raw = getRawNode(node);
+  while (raw.parent && !GO_STATEMENTS.has(raw.type)) raw = raw.parent;
+  return (GO_STATEMENTS.has(raw.type) ? raw : getRawNode(node)).startPosition.row + 1;
+}
+
 /** Go's data-access syntax: the candidate scan picks it for files whose language is go. */
 export const GO_DATA_ACCESS: DataAccessSyntax = {
   format: 'go',
@@ -121,5 +141,6 @@ export const GO_DATA_ACCESS: DataAccessSyntax = {
   handleIdentity: goHandleIdentity,
   sqlTemplate: extractGoSqlTemplate,
   interpolationSkeletons: false,
+  reviewedSqlSplice: (sites, lines) => sites.some((site) => goSecurityReviewed(lines, goStatementLine(site), GOSEC_SQL_RULES)),
   bindings: goBindings,
 };

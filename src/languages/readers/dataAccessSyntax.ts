@@ -140,6 +140,10 @@ export interface DataAccessSyntax {
   sqlTemplate(node: ASTNode, adapter: LanguageAdapter): ReturnType<typeof extractGoSqlTemplate> | null;
   /** Whether an interpolated SQL string is recorded as a skeleton (template literals). */
   interpolationSkeletons: boolean;
+  /** Whether a reviewed suppression in this language's syntax covers a SQL
+   *  splice: on the statement holding the call, or a statement that builds
+   *  one of the unproven values (`sites`: the call, then each value's node). */
+  reviewedSqlSplice(sites: readonly ASTNode[], lines: readonly string[]): boolean;
   /** Where each bound value comes from, and the enclosing function's parameters. */
   bindings(node: ASTNode, adapter: LanguageAdapter): { bindArgOrigins?: (number[] | null)[]; enclosingParameters?: string[] };
 }

@@ -105,6 +105,10 @@ export interface QuerySqlEvidence {
   /** Go: names from sibling files of the package that settle every unproven
    *  part if each is a package-level `const` there; empty when none would. */
   readonly siblingConstants: readonly string[];
+  /** The team recorded a reviewed suppression for this splice in the
+   *  language's own syntax (Go: gosec's `#nosec G201/G202`, `//nolint:gosec`)
+   *  on the statement that builds the SQL or the call that runs it. */
+  readonly reviewed?: boolean;
 }
 
 /**

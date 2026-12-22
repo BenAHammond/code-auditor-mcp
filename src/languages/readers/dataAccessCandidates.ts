@@ -1612,8 +1612,13 @@ export function readQuerySqlEvidence(
     .filter(part => !isSafeDynamicPart(part, ast, scan));
   if (unresolved.length === 0) return NO_SQL_EVIDENCE;
 
+  // A splice the team reviewed and recorded in the language's own syntax.
+  const sites = [node, ...unresolved.flatMap((part) => (part.node ? [part.node] : []))];
+  const reviewed = syntaxOf(adapter).reviewedSqlSplice(sites, sourceCode.split('\n'));
+
   // Manual quote-escaping (`.replace(/'/g, "''")`) is defended, not raw.
   return {
+    ...(reviewed ? { reviewed } : {}),
     boundByChain: false,
     parameterizingTag: false,
     unprovenParts: unresolved.map((part) => ({

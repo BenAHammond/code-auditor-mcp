@@ -6,6 +6,7 @@
  */
 
 import { goDynamicSqlCall } from '../go/goSqlSafety.js';
+import { GO_DATA_ACCESS } from '../go/dataAccessSyntax.js';
 import { getRawNode } from '../tree-sitter/rawNode.js';
 import { findEnclosingFunctionIdentity, functionIdentityLabel } from '../functionIdentity.js';
 import type { AST, LanguageAdapter, ASTNode } from '../types.js';
@@ -156,13 +157,16 @@ function dynamicSqlCandidate(
 }
 
 /** Go's dynamic-SQL candidates, from the AST: every database call whose SQL
- *  argument is built from a value not proven safe (see goDynamicSqlCall). */
+ *  argument is built from a value not proven safe (see goDynamicSqlCall),
+ *  except one under a reviewed gosec suppression (`#nosec G202 -- why`). */
 function collectGoDynamicSqlCandidates(ctx: InjectionCheckContext): DynamicSqlCandidate[] {
   const { ast, adapter } = ctx;
   const out: DynamicSqlCandidate[] = [];
+  let lines: string[] | undefined;
   for (const call of adapter.findNodes(ast, { custom: (n) => n.type === 'call_expression' })) {
     const site = goDynamicSqlCall(getRawNode(call));
     if (!site) continue;
+    if (GO_DATA_ACCESS.reviewedSqlSplice([call], lines ??= ctx.sourceCode.split('\n'))) continue;
     // tree-sitter positions are 0-based; findings are 1-based.
     const at = site.method.startPosition;
     const candidate = dynamicSqlCandidate(ctx, call, { line: at.row + 1, column: at.column + 1 });

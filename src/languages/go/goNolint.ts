@@ -33,6 +33,39 @@ export function goNolintCovers(lines: readonly string[], line: number, linter: s
   return above.startsWith('//') && directiveCovers(above, linter);
 }
 
+/** gosec's `#nosec`, optionally listing the rules it covers (`#nosec G201 G202`,
+ *  `#nosec G202,G104`), before an optional `-- reason`. */
+const NOSEC = /#nosec(?![\w-])((?:[\s,]+G\d+)*)/;
+
+function nosecCovers(text: string, rules: readonly string[]): boolean {
+  const m = NOSEC.exec(text);
+  if (!m) return false;
+  const listed = m[1].split(/[\s,]+/).filter(Boolean);
+  return listed.length === 0 || listed.some((r) => rules.includes(r));
+}
+
+/**
+ * Has the team recorded a reviewed gosec suppression for `line`? gosec's own
+ * `#nosec` (bare, or listing one of `rules`; a `-- reason` may follow) or
+ * golangci's `//nolint:gosec`, on the line itself or on a comment line
+ * directly above it — the statement gosec would report.
+ *
+ * @param lines The file's source lines.
+ * @param line The 1-based line of the statement.
+ * @param rules The gosec rule ids the finding mirrors (`G201`, `G202`).
+ * @returns True when such a suppression covers the line.
+ */
+export function goSecurityReviewed(lines: readonly string[], line: number, rules: readonly string[]): boolean {
+  if (goNolintCovers(lines, line, 'gosec')) return true;
+  const own = trailingComment(lines[line - 1] ?? '');
+  if (own !== null && nosecCovers(own, rules)) return true;
+  const above = (lines[line - 2] ?? '').trim();
+  return above.startsWith('//') && nosecCovers(above, rules);
+}
+
+/** gosec's rules for SQL text built from values: G201 (a format string), G202 (concatenation). */
+export const GOSEC_SQL_RULES: readonly string[] = ['G201', 'G202'];
+
 /** The text of a line's trailing `//` comment, skipping `//` inside string,
  *  raw-string and rune literals; null when the line has none. */
 function trailingComment(line: string): string | null {

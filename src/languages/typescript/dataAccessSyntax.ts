@@ -84,5 +84,7 @@ export const TS_DATA_ACCESS: DataAccessSyntax = {
   handleIdentity: tsHandleIdentity,
   sqlTemplate: () => null,
   interpolationSkeletons: true,
+  // No TypeScript suppression syntax is honoured for SQL splices yet.
+  reviewedSqlSplice: () => false,
   bindings: () => ({}),
 };
