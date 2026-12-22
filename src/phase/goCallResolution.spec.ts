@@ -14,8 +14,15 @@ beforeAll(async () => {
 
 const MODULES = [{ dir: '/app', path: 'example.com/app' }];
 
-/** Resolve `call` inside the function `from` (`file.go:Name`). */
-async function resolve(sources: Record<string, string[]>, from: string, call: string): Promise<string[]> {
+/** Resolve `call` inside the function `from` (`file.go:Name`). With
+ *  `unreadSignatures`, the interfaces' method signatures are dropped from the
+ *  facts, as when the reader could not count them. */
+async function resolve(
+  sources: Record<string, string[]>,
+  from: string,
+  call: string,
+  { unreadSignatures = false }: { unreadSignatures?: boolean } = {},
+): Promise<string[]> {
   const functions: FunctionIndexFact[] = [];
   const bindings: GoPackageBindingFact[] = [];
   for (const [file, lines] of Object.entries(sources)) {
@@ -25,7 +32,10 @@ async function resolve(sources: Record<string, string[]>, from: string, call: st
   }
   const [file, name] = from.split(':');
   const caller = functions.find((f) => f.file === `/app/${file}` && f.name === name)!;
-  return buildGoCallResolver(functions, bindings, MODULES)(call, caller)
+  const read = unreadSignatures
+    ? bindings.map((b) => ({ ...b, interfaces: b.interfaces.map(({ arity: _unread, ...iface }) => iface) }))
+    : bindings;
+  return buildGoCallResolver(functions, read, MODULES)(call, caller)
     .map((f) => `${f.file.slice('/app/'.length)}:${f.receiver ? `${f.receiver.type}.` : ''}${f.name}`)
     .sort();
 }
@@ -96,6 +106,33 @@ describe('buildGoCallResolver', () => {
       ],
     };
     expect(await resolve(tree, 'web/record.go:finish', 'j.rec.Save')).toEqual(['store/record.go:Records.Save']);
+  });
+
+  it('keeps every same-named method when the interface method\'s signature was not read', async () => {
+    const tree = {
+      'web/record.go': [
+        'package web',
+        'import ("context"; "net/http"; "example.com/app/model")',
+        'type Recorder interface { Save(ctx context.Context, e model.Entry) (int64, error) }',
+        'type Jobs struct { rec Recorder }',
+        'func (j *Jobs) finish() { j.rec.Save(nil, model.Entry{}) }',
+        'type Page struct{}',
+        'func (p *Page) Save(w http.ResponseWriter, r *http.Request) {}',
+      ],
+      'model/entry.go': ['package model', 'type Entry struct{}'],
+      'store/record.go': [
+        'package store',
+        'import ("context"; "example.com/app/model")',
+        'type Records struct{}',
+        'func (s *Records) Save(ctx context.Context, e model.Entry) (int64, error) { return 0, nil }',
+      ],
+    };
+    // By name, as before signatures were read: the interface's own package is
+    // searched first, so its same-named Page.Save is kept. With the signature
+    // read, this same tree resolves to Records.Save (the test above).
+    expect(await resolve(tree, 'web/record.go:finish', 'j.rec.Save', { unreadSignatures: true })).toEqual([
+      'web/record.go:Page.Save',
+    ]);
   });
 
   it('does not reach a type declared in a _test.go file, except from a test', async () => {
