@@ -74,6 +74,12 @@ describe('hardcoded-secret — credential context needs value evidence', () => {
     expect(await findings("await page.type('#password', 'vyy8AUVvish34Fq');")).toHaveLength(1);
   });
 
+  it('a Go struct tag after a credential selector is not a credential; a real value there still is', async () => {
+    expect(await findings("expect(goJsonWireField('Secret', '`json:\"-\"`')).toBeNull();")).toEqual([]);
+    expect(await findings("const tag = wire('Password', 'db:\"password,omitempty\"');")).toEqual([]);
+    expect(await findings("expect(goJsonWireField('Secret', 'q7Lm2Xv9Rt4Kp8Zw')).toBeNull();")).toHaveLength(1);
+  });
+
   it('names the environment variable from the binding', async () => {
     const [f] = await findings("const dbPassword = 'hunter2Secret9';");
     expect(f.resolution?.summary).toContain('process.env.DB_PASSWORD');

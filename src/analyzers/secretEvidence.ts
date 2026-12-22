@@ -164,6 +164,8 @@ const NON_CREDENTIAL_FORMATS: readonly RegExp[] = [
   /^#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/i,
   /^-?\d*\.?\d+(?:px|rem|em|%|vh|vw|ch|ms|s|pt)$/,
   /^[A-Za-z0-9_-]{0,12}(?:[•●∙·*]{4,}|[xX]{6,})-?[A-Za-z0-9]{0,6}$/,
+  // A Go struct tag (`json:"-"`, `db:"secret,omitempty"`), with or without its backticks.
+  /^`?[A-Za-z][\w-]*:"[^"]*"(?:\s+[A-Za-z][\w-]*:"[^"]*")*`?$/,
 ];
 
 /** Words that ask a reader to fill the value in (`your-api-key-here`,
