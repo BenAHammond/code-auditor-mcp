@@ -27,7 +27,7 @@ import {
 } from './styleScale.js';
 import {
   buildDeclarationBlocks, clusterDistinctColors, flagFileMechanismMixing, flagSimilarBlockPairs,
-  levenshteinDistance, matchBypassToken, normalizeForTokenMatch, parseNormalizedValueType,
+  levenshteinDistance, matchBypassToken, normalizeForTokenMatch, parseNormalizedValueType, buildTokenValueMap,
   type DeclarationBlock, type StyleDeclRow, type StyleViolationClassification,
   type StylesViolationReporter as SharedStylesReporter,
   isUncheckableClassName, nearMissClassFinding,
@@ -726,29 +726,6 @@ function flagPropertyValueFragmentation(
   }
 
   return violations;
-}
-
-
-function buildTokenValueMap(
-  tokens: StyleTokenRow[],
-): Map<string, { name: string; valueType: string | null }> {
-  const tokenValueMap = new Map<string, { name: string; valueType: string | null }>();
-  for (const t of tokens) {
-    // The Tailwind loader falls back to the bundled v4 default palette when a
-    // project has no Tailwind config, seeding those tokens with
-    // `file_path === 'built-in defaults'`. Those are not the project's tokens —
-    // a plain-CSS project that never opted into a token system would otherwise
-    // have every raw `#fff` flagged as "bypassing colors.white", a fabricated
-    // finding. Only tokens the project actually defined can be bypassed.
-    if (t.file_path === 'built-in defaults') continue;
-    const normalizedTokenVal = normalizeValue(t.value, '__token__');
-    // Key by the same normalized spelling the lookup uses, so a shorthand or
-    // case-differing token value (`#fff`, `#FFFFFF`) still matches a raw
-    // declaration of the same colour (`#ffffff`). The ledger's key-normalization
-    // asymmetry — raw key vs normalized lookup — was the last crude gap.
-    tokenValueMap.set(normalizeForTokenMatch(t.value), { name: t.name, valueType: normalizedTokenVal?.type ?? null });
-  }
-  return tokenValueMap;
 }
 
 function groupDeclarationsByProperty(declarations: StyleDeclRow[]): Map<string, StyleDeclRow[]> {

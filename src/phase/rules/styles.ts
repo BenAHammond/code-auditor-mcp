@@ -474,6 +474,9 @@ export function parseNormalizedValueType(normalizedValue: string | null): string
   }
 }
 
+/** A value that is a custom-property reference, with or without a fallback: `var(--surface-base)`. */
+const VAR_REFERENCE = /^var\(\s*--[\w-]+\s*(?:,.*)?\)$/;
+
 /**
  * The design token a raw declaration value duplicates, when the declaration
  * should have referenced it.
@@ -496,6 +499,8 @@ export function matchBypassToken(
 
   const normalized = normalizeForTokenMatch(d.raw_value);
   if (TRIVIAL_VALUES.has(normalized)) return null;
+  // `var(--x)` already references a token; it cannot bypass one.
+  if (VAR_REFERENCE.test(normalized)) return null;
 
   const tokenInfo = tokenValueMap.get(normalized);
   if (!tokenInfo) return null;
@@ -508,14 +513,25 @@ export function matchBypassToken(
   return tokenInfo;
 }
 
-function buildTokenValueMap(
+/**
+ * Normalized token values to the token that holds them, for token-bypass.
+ * Skips the bundled Tailwind palette (not the project's tokens) and alias
+ * tokens whose value is another token's `var(--…)`: an alias holds no raw value
+ * a declaration could duplicate, and keying it would read `--alias: var(--base)`
+ * backwards as "var(--base) should be --alias".
+ * @param tokens - The project's style tokens.
+ * @returns The lookup.
+ */
+export function buildTokenValueMap(
   tokens: StyleTokenRow[],
 ): Map<string, { name: string; valueType: string | null }> {
   const tokenValueMap = new Map<string, { name: string; valueType: string | null }>();
   for (const t of tokens) {
     if (t.file_path === 'built-in defaults') continue;
+    const key = normalizeForTokenMatch(t.value);
+    if (VAR_REFERENCE.test(key)) continue;
     const normalizedTokenVal = normalizeValue(t.value, '__token__');
-    tokenValueMap.set(normalizeForTokenMatch(t.value), { name: t.name, valueType: normalizedTokenVal?.type ?? null });
+    tokenValueMap.set(key, { name: t.name, valueType: normalizedTokenVal?.type ?? null });
   }
   return tokenValueMap;
 }
