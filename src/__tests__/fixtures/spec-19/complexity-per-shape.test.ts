@@ -147,10 +147,10 @@ const SHAPES: Record<string, { code: string; expected: number }> = {
 }`,
     expected: 1,
   },
-  // Nested arrow function with branches — current implementation
-  // counts inner arrow branches as part of the outer function's complexity.
-  // This is a known behavior (not a bug for Spec-19); the recursive walk
-  // treats arrow bodies as part of the enclosing function's subtree.
+  // Nested arrow function with branches: as ESLint's `complexity` counts each
+  // function on its own, the inner arrow's branches are the arrow's, not the
+  // outer function's (Go differs: gocyclo charges a func literal to its
+  // enclosing function).
   'outer function with branched inner arrow': {
     code: `export function outer(items: Array<{ a: number }>): string[] {
   return items.map(item => {
@@ -160,7 +160,7 @@ const SHAPES: Record<string, { code: string; expected: number }> = {
     return 'zero';
   });
 }`,
-    expected: 2, // OUTER 1 + inner arrow's if = 2 (current behavior)
+    expected: 1, // OUTER 1: the inner arrow's if is the arrow's own (ESLint `complexity`)
   },
 };
 
