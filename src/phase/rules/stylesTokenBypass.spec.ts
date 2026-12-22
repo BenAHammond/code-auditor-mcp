@@ -172,6 +172,14 @@ describe('token-bypass — the token named fits the property', () => {
     expect(bypassed([['--row-pad-x', '9px'], ['--radius-control', '9px']], 'border-radius', '9px')).toBe('--radius-control');
   });
 
+  it('a border width names the width token, not a radius of the same value', () => {
+    expect(bypassed([['--girder-width', '4px'], ['--radius-sm', '4px']], 'border-left-width', '4px')).toBe('--girder-width');
+  });
+
+  it('a JSX camelCase property has the same kind as its CSS name', () => {
+    expect(bypassed([['--space-page', '24px'], ['--row-height', '24px']], 'marginTop', '24px')).toBe('--space-page');
+  });
+
   it('token of unknown kind still matched', () => {
     expect(bypassed([['--brand', '#123456']], 'color', '#123456')).toBe('--brand');
   });

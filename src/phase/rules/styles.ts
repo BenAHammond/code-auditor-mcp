@@ -596,9 +596,11 @@ function tokenKind(name: string): StyleKind | null {
   return null;
 }
 
-/** A property's kind (`border-top-left-radius` → radius), or null when any token may fit it. */
-function propertyKind(property: string): StyleKind | null {
+/** A property's kind (`border-top-left-radius` → radius, `marginTop` → space), or null when any token may fit it. */
+function propertyKind(cssOrJsxProperty: string): StyleKind | null {
+  const property = cssOrJsxProperty.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`);
   if (property.endsWith('radius')) return 'radius';
+  if (/^(border|outline)(-(top|right|bottom|left))?-width$/.test(property)) return 'size';
   if (/^(padding|margin|gap|row-gap|column-gap|inset|top|right|bottom|left)(-|$)/.test(property)) return 'space';
   if (/^(width|height|min-width|max-width|min-height|max-height|flex-basis)$/.test(property)) return 'size';
   if (property === 'color' || property.endsWith('-color') || /^(background|fill|stroke)$/.test(property)) return 'color';
@@ -607,12 +609,17 @@ function propertyKind(property: string): StyleKind | null {
   return null;
 }
 
-/** Of the tokens holding a value, the one a property should use: one of its kind, else one whose kind is unknown. */
+/**
+ * Of the tokens holding a value, the one a property should use: the last
+ * declared of its kind, else the last whose kind is unknown. For a property of
+ * no particular kind, the last declared of any.
+ */
 function tokenForProperty(property: string, candidates: readonly BypassToken[]): BypassToken | null {
   const want = propertyKind(property);
-  if (want === null) return candidates[0] ?? null;
-  return candidates.find((t) => tokenKind(t.name) === want)
-    ?? candidates.find((t) => tokenKind(t.name) === null)
+  if (want === null) return candidates.at(-1) ?? null;
+  const lastFirst = [...candidates].reverse();
+  return lastFirst.find((t) => tokenKind(t.name) === want)
+    ?? lastFirst.find((t) => tokenKind(t.name) === null)
     ?? null;
 }
 
