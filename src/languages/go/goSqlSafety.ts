@@ -156,6 +156,9 @@ interface NameInfo {
   values: NameValue[];
   declared: boolean;
   unknown: boolean;
+  /** Declared by a package-level `var`: other files of the package may
+   *  assign it too, so its value is the package's (see packageVarWrites). */
+  packageVar?: boolean;
   /** A direct parameter of a top-level unexported function: its position.
    *  Its value is the callers' (see {@link goParameterToken}). */
   param?: number;
@@ -248,6 +251,46 @@ function closureArguments(fn: GoSyntaxNode, name: string): GoSyntaxNode[] | null
   return ok && args.length > 0 ? args : null;
 }
 
+/** How many such calls a file records per parameter. */
+const MAX_RECORDED_CALLS = 8;
+
+/**
+ * The key under which a file records the calls that pass a parameter a value
+ * not proven value-free on its own: `quote(#0)@` → one
+ * `[line, argument text, ...names]` per call, the names being what the value
+ * rests on, or `!` when it cannot be proven at all.
+ *
+ * @param token The parameter token (see {@link goParameterToken}).
+ * @returns The key.
+ */
+export function goUntracedCallKey(token: string): string {
+  return `${token}@`;
+}
+
+/**
+ * The key under which a file records a function's parameter names, in
+ * argument order: `quote(#names)` → [[names]].
+ *
+ * @param fn The function or method name.
+ * @returns The key.
+ */
+export function goParameterNamesKey(fn: string): string {
+  return `${fn}(#names)`;
+}
+
+/** A function or method declaration's parameter names, in argument order
+ *  (`_` or blank for an unnamed one). */
+function parameterNames(decl: GoSyntaxNode): string[] {
+  const names: string[] = [];
+  for (const p of decl.childForFieldName('parameters')?.namedChildren ?? []) {
+    if (p.type !== 'parameter_declaration' && p.type !== 'variadic_parameter_declaration') continue;
+    const ids = p.namedChildren.filter((c) => c.type === 'identifier');
+    if (ids.length === 0) names.push('_');
+    else for (const id of ids) names.push(id.text);
+  }
+  return names;
+}
+
 /**
  * The token for a caller-chosen parameter (`quote(#0)`), settled by the
  * package when every call of the function passes a value-free argument there
@@ -305,6 +348,7 @@ function scopeIndex(scope: GoSyntaxNode, packageLevel: boolean): Map<string, Nam
       for (const [i, name] of names.entries()) {
         const info = at(name);
         info.declared = true;
+        if (packageLevel && n.type === 'var_spec') info.packageVar = true;
         if (!right) continue; // no value: the zero value (a const always has one)
         if (right.length === names.length) info.values.push(right[i]);
         else if (right.length === 1 && right[0].type === 'call_expression') info.values.push(new CallResult(right[0], i));
@@ -577,6 +621,14 @@ function valueFree(node: GoSyntaxNode, scope: ValueFreeScope): boolean {
       pending.add(n.text);
       return true;
     }
+    // A package-level `var` declared in this file may also be assigned in a
+    // sibling file: the package settles it on every file's writes (this one's
+    // included), so it is value-free only given the package.
+    if (local === 'undeclared' && Array.isArray(values) && scopeIndex(sourceFile(n), true).get(n.text)?.packageVar) {
+      if (!pending) return false;
+      pending.add(n.text);
+      return true;
+    }
     const param = values === 'unknown' && pending && fn && fn.startIndex === scope.symbolicParams?.startIndex
       ? scopeIndex(fn, false).get(n.text)?.param : undefined;
     if (param !== undefined) {
@@ -596,6 +648,13 @@ function valueFree(node: GoSyntaxNode, scope: ValueFreeScope): boolean {
   if (n.type === 'call_expression') return callValueFree(n, scope, recur);
 
   if (n.type === 'variadic_argument' && n.namedChildren[0]) return recur(n.namedChildren[0]);
+  // An element or sub-slice of a value-free container is value-free, whatever
+  // the index: every element it can hold is (`args[0]` over a range of a
+  // literal `[][]string`, `table[key]` of a literal map).
+  if (n.type === 'index_expression' || n.type === 'slice_expression') {
+    const operand = n.childForFieldName('operand');
+    return operand !== null && recur(operand);
+  }
   if (n.type === 'selector_expression') {
     // A field path a guard checked (`if !re.MatchString(t.Name) { return }`).
     if (checkedAgainstIdentifierPattern(n, { ...GUARD_NAMES, pending })) return true;
@@ -1278,6 +1337,8 @@ export function goDeclarationResults(root: GoSyntaxNode): Map<string, Array<read
       const pending = new Set<string>();
       return declarationResultValueFree(decl, i, { seen: new Set(), sqlQuoting: true, pending, symbolicParams: decl }) ? [...pending].sort() : null;
     });
+    const params = parameterNames(decl);
+    if (params.length > 0) out.set(goParameterNamesKey(name), [params]);
     const key = goSymbolicResultsKey(name);
     const priorSymbolic = out.get(key);
     out.set(key, priorSymbolic ? symbolic.map((v, i) => (v && priorSymbolic[i] ? [...new Set([...v, ...priorSymbolic[i]!])].sort() : null)) : symbolic);
@@ -1334,7 +1395,18 @@ function goCallSiteVerdicts(root: GoSyntaxNode): Map<string, Array<readonly stri
         callArguments(n).forEach((arg, i) => {
           if (arg.type === 'variadic_argument') return;
           const pending = new Set<string>();
-          merge(goParameterToken(name, i), valueFree(arg, { seen: new Set(), sqlQuoting: true, pending }) ? [...pending].sort() : null);
+          const token = goParameterToken(name, i);
+          const free = valueFree(arg, { seen: new Set(), sqlQuoting: true, pending });
+          merge(token, free ? [...pending].sort() : null);
+          // Calls passing a value not proven here (unprovable, `!`, or resting
+          // on package names): where a finding on this parameter can point.
+          if (!free || pending.size > 0) {
+            const calls = out.get(goUntracedCallKey(token)) ?? [];
+            if (calls.length < MAX_RECORDED_CALLS) {
+              calls.push([String(n.startPosition.row + 1), arg.text, ...(free ? [...pending].sort() : ['!'])]);
+              out.set(goUntracedCallKey(token), calls);
+            }
+          }
         });
       }
       for (const c of n.namedChildren) {

@@ -682,13 +682,17 @@ function extractGoSecurityCandidates(file: ReaderFile): SecurityCandidate[] {
       const raw = (a: ASTNode): GoSyntaxNode => getRawNode(a);
       const program = goLiteralValue(args[0], file);
       let judged: ASTNode | undefined = program === null ? args[0] : undefined;
-      if (program !== null && GO_SHELLS.has(program)) {
+      const shell = program !== null && GO_SHELLS.has(program);
+      if (shell) {
         const flag = args.findIndex((a, i) => i > 0 && GO_SHELL_SCRIPT_FLAG.test(goLiteralValue(a, file) ?? ''));
         judged = flag > 0 ? args[flag + 1] : undefined;
       }
       if (judged === undefined || isGoValueFree(raw(judged))) return;
       const siblingConstants = goValueFreePackageNames(raw(judged)) ?? undefined;
-      out.push({ kind: 'command-injection', fnName, ...at, ...(siblingConstants ? { siblingConstants } : {}) });
+      out.push({
+        kind: 'command-injection', fnName, ...at, ...(siblingConstants ? { siblingConstants } : {}),
+        ...(shell ? { shell } : {}), value: getNodeText(judged, file.source),
+      });
       return;
     }
 

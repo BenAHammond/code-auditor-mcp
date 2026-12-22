@@ -30,9 +30,9 @@
 import { declareNeeds } from '../languageCoverage.js';
 import { idiomFor } from '../idioms.js';
 import type { RuleDefinition, Finding } from '../types.js';
-import type { SecurityCandidate } from '../../facts/security.js';
+import type { CommandInjectionSite, SecurityCandidate } from '../../facts/security.js';
 import { RULE_REGISTRY } from '../../analyzers/ruleRegistry.js';
-import { scopeSurfaceByFile, settledBySiblingConstants } from '../../core/scopeSurface.js';
+import { scopeSurfaceByFile, settledBySiblingConstants, untracedParameter } from '../../core/scopeSurface.js';
 
 const META_INJ = RULE_REGISTRY['command-injection-risk'];
 const META_REQ = RULE_REGISTRY['dynamic-require-of-project-path'];
@@ -128,19 +128,32 @@ function detectSecurityDefect<K extends SecurityCandidate['kind']>(
   return findings;
 }
 
-/** Re-homes `checkCommandInjection`: emit a finding per unsafe shell call. */
-const COMMAND_INJECTION: SecurityDefectSpec<'command-injection'> = {
-  kind: 'command-injection',
-  ruleId: 'command-injection-risk',
-  severity: 'critical',
-  symbol: (c) => c.fnName,
-  message: (c) => idiomFor(c.file, 'commandInjection')(c.fnName),
-  resolutionAction: 'use-argv-array',
-  resolutionSummary: (c) =>
-    `Replace ${c.fnName} with an argv-array form (execFileSync/spawn) whose command is a string literal ` +
-    'and whose arguments are separate array elements, so no shell interprets them.',
-  resolutionSymbols: (c) => [c.fnName],
-};
+/**
+ * Re-homes `checkCommandInjection`: emit a finding per unsafe process call,
+ * worded by the file's language from the site (what runs, and where tracing
+ * its value stopped).
+ *
+ * @param untracedOf - Where a candidate's value stopped being traceable, if known.
+ * @returns The defect spec.
+ */
+function commandInjectionSpec(
+  untracedOf: (c: CandidateOf<'command-injection'>) => CommandInjectionSite['untraced'] | undefined,
+): SecurityDefectSpec<'command-injection'> {
+  const site = (c: CandidateOf<'command-injection'>): CommandInjectionSite => {
+    const untraced = untracedOf(c);
+    return { fnName: c.fnName, shell: c.shell, value: c.value, ...(untraced ? { untraced } : {}) };
+  };
+  return {
+    kind: 'command-injection',
+    ruleId: 'command-injection-risk',
+    severity: 'critical',
+    symbol: (c) => c.fnName,
+    message: (c) => idiomFor(c.file, 'commandInjection')(site(c)),
+    resolutionAction: 'use-argv-array',
+    resolutionSummary: (c) => idiomFor(c.file, 'commandInjectionFix')(site(c)),
+    resolutionSymbols: (c) => [c.fnName],
+  };
+}
 
 /** Re-homes `checkDynamicRequire`: emit a finding per computed config-path require. */
 const DYNAMIC_REQUIRE: SecurityDefectSpec<'dynamic-require'> = {
@@ -187,10 +200,13 @@ const commandInjectionRisk: RuleDefinition<typeof COMMAND_INJECTION_NEEDS> = {
   thresholds: META_INJ.thresholds,
   samples: META_INJ.samples,
   analyze(ctx): Finding[] {
-    const surfaceByFile = scopeSurfaceByFile(ctx.facts['go-package-bindings']);
+    const bindings = ctx.facts['go-package-bindings'];
+    const surfaceByFile = scopeSurfaceByFile(bindings);
     const unsettled = ctx.facts['security-candidates'].filter((c) =>
       c.kind !== 'command-injection' || !settledBySiblingConstants(c.file, c.siblingConstants ?? [], surfaceByFile));
-    return detectSecurityDefect(unsettled, COMMAND_INJECTION);
+    const untracedOf = (c: CandidateOf<'command-injection'>) =>
+      (c.siblingConstants?.length ? untracedParameter(c.file, c.siblingConstants, surfaceByFile, bindings) : null) ?? undefined;
+    return detectSecurityDefect(unsettled, commandInjectionSpec(untracedOf));
   },
 };
 

@@ -33,6 +33,9 @@ export function scopeSurfaceByFile(facts: readonly GoPackageBindingFact[]): Map<
   for (const fact of facts) {
     let surface = byDir.get(fact.scope);
     if (!surface) byDir.set(fact.scope, (surface = { constants: new Set(), results: new Map(), constantSql: new Map(), errorResults: new Map() }));
+    // A test-only file's declarations and writes are compiled only into the
+    // tests, so they settle nothing for the production files beside it.
+    if (fact.testOnly) continue;
     for (const { name, binding } of fact.bindings) if (binding.kind === 'const') surface.constants.add(name);
     for (const { name, text } of fact.constantSql ?? []) if (!surface.constantSql.has(name)) surface.constantSql.set(name, text);
     for (const { name, count } of fact.errorResults ?? []) surface.errorResults.set(name, count);
@@ -193,4 +196,69 @@ function validatorTokenVerdict(
   if (fixed) return fixed[index] ?? null;
   const variadic = results.get(`${m[1]}(...)?`);
   return variadic ? variadic[Math.min(index, variadic.length - 1)] ?? null : null;
+}
+
+/** Where a command's value stops being traceable: a parameter some call
+ *  passes a value not traced to a literal. */
+export interface UntracedParameter {
+  /** The function whose parameter it is. */
+  readonly fn: string;
+  /** The parameter's name, when the package reported it. */
+  readonly param?: string;
+  /** The first call found passing such a value, when one was seen (a
+   *  function used as a value is called out of sight, so none is). */
+  readonly call?: { readonly file: string; readonly line: number; readonly arg: string };
+}
+
+/**
+ * The parameter a Go site's value stops being traceable at: following the
+ * site's parameter tokens (`run(#1)`) through what each call passes, the
+ * first one that some call fills with a value not proven value-free.
+ *
+ * @param file - The site's file.
+ * @param names - The sibling-file names the site is safe given.
+ * @param surfaceByFile - From {@link scopeSurfaceByFile}.
+ * @param facts - The `go-package-bindings` facts (for where each call is).
+ * @returns The parameter, or null when no parameter token is the cause.
+ */
+export function untracedParameter(
+  file: string,
+  names: readonly string[],
+  surfaceByFile: ReadonlyMap<string, ScopeSurface>,
+  facts: readonly GoPackageBindingFact[],
+): UntracedParameter | null {
+  const surface = surfaceByFile.get(file);
+  if (!surface) return null;
+  const scope = facts.find((f) => f.file === file)?.scope;
+  const settles = (name: string): boolean => settledBySiblingConstants(file, [name], surfaceByFile);
+  const seen = new Set<string>();
+  const visit = (name: string): UntracedParameter | null => {
+    const param = /^(.+)\(#(\d+)\)$/.exec(name);
+    if (!param || seen.has(name)) return null;
+    seen.add(name);
+    const [, fn, index] = param;
+    const passed = surface.results.get(name)?.[0];
+    // A deeper parameter it rests on is the more precise answer.
+    for (const dep of passed ?? []) {
+      const found = visit(dep);
+      if (found) return found;
+    }
+    const outOfSight = surface.results.has(`${fn}(#*)`);
+    if (passed !== null && !outOfSight && (passed ?? []).every(settles)) return null;
+    const paramName = surface.results.get(`${fn}(#names)`)?.[0]?.[Number(index)];
+    const calls = facts
+      .filter((f) => f.scope === scope)
+      .flatMap((f) => (f.results.find((r) => r.name === `${name}@`)?.results ?? []).map((r) => ({ file: f.file, r })));
+    const failing = calls.find(({ r }) => r !== null && r.slice(2).some((d) => d === '!' || (!/\(#\d+\)$/.test(d) && !settles(d))));
+    return {
+      fn,
+      ...(paramName && paramName !== '_' ? { param: paramName } : {}),
+      ...(failing?.r ? { call: { file: failing.file, line: Number(failing.r[0]), arg: failing.r[1] } } : {}),
+    };
+  };
+  for (const name of names) {
+    const found = visit(name);
+    if (found) return found;
+  }
+  return null;
 }

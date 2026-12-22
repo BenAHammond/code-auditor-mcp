@@ -10,6 +10,7 @@
  * of the extraction.
  */
 
+import { isGoTestFile } from './goFiles.js';
 import type { ReaderFile } from '../readerFile.js';
 import { dirname } from 'node:path';
 import type { GoInterfaceMethods, GoPackageBindingFact, GoPackageBinding } from '../../facts/packageBindings.js';
@@ -66,6 +67,7 @@ export function extractGoPackageBindings(file: ReaderFile): GoPackageBindingFact
   return [{
     file: file.file,
     scope: dirname(file.file),
+    ...(isGoTestFile(file.file) ? { testOnly: true } : {}),
     bindings,
     results,
     constantSql: goConstantSql(root),

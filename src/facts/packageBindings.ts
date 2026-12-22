@@ -24,6 +24,9 @@ export type GoPackageBindingFact = {
   file: string;
   /** The scope whose files share these declarations (Go: the package directory). */
   scope: string;
+  /** The file is compiled only into the scope's tests (Go: `_test.go`): its
+   *  writes cannot reach production code, so they do not settle its values. */
+  testOnly?: boolean;
   bindings: readonly GoPackageBinding[];
   /** Each top-level function's and method's results, judged for SQL: per
    *  result, null when it can hold a caller-chosen value, else the sibling-file

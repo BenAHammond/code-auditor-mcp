@@ -8,6 +8,7 @@
  * A member is absent where the concept does not reach the language; a rule
  * that asks for an absent one fails loudly (src/phase/idioms.ts).
  */
+import type { CommandInjectionSite } from '../facts/security.js';
 import type { MisformedDoc } from '../facts/documentation.js';
 
 /** The unescaped-HTML site a message describes. */
@@ -53,7 +54,9 @@ export interface LanguageIdioms {
   /** The remedy for SQL passed to `runs` with a value spliced into its text. */
   sqlSpliceRemedy?(runs: string): string;
   /** The message for a process call `fnName` given a built command. */
-  commandInjection?(fnName: string): string;
+  commandInjection?(site: CommandInjectionSite): string;
+  /** The resolution summary for that invocation. */
+  commandInjectionFix?(site: CommandInjectionSite): string;
   /** The message for a value written into HTML without escaping. */
   unescapedHtml?(site: UnescapedHtmlSite): string;
   /** The message for `construct` ending the process outside an entry point. */
@@ -97,9 +100,12 @@ export interface LanguageIdioms {
 const TYPESCRIPT: LanguageIdioms = {
   envRead: (variable) => `process.env.${variable}`,
   bundleParameters: ({ name, count }) => `Bundle the ${count} parameters of "${name}" into an options object.`,
-  commandInjection: (fnName) =>
+  commandInjection: ({ fnName }) =>
     `Unsafe process invocation: ${fnName}() is passed a command built by interpolation/concatenation, so a value can become a shell command. ` +
     'Pass the command as a string literal and arguments as an argv array (execFileSync/spawn), never a shell string.',
+  commandInjectionFix: ({ fnName }) =>
+    `Replace ${fnName} with an argv-array form (execFileSync/spawn) whose command is a string literal ` +
+    'and whose arguments are separate array elements, so no shell interprets them.',
   unescapedHtml: ({ prop, decoded, via }) => decoded
     ? `Unescaped HTML interpolation: ${prop} is a node's decoded text, written into an HTML sink. ` +
       'Reading the text decodes entities (&lt; becomes <), so any escaping done before is undone and the text is parsed as markup. ' +
@@ -145,9 +151,21 @@ const GO: LanguageIdioms = {
     : `Group the ${count} parameters of "${name}" into a params struct (\`type ${name}Params struct{…}\`).`,
   sqlSpliceRemedy: (runs) =>
     `The SQL passed to ${runs} splices in a value not proven safe (\`+\` or \`fmt.Sprintf\` with \`%s\`). Pass the value as a bind argument through the wrapper (\`$1\` / \`?\` placeholders) instead of building it into the SQL text.`,
-  commandInjection: (fnName) =>
-    `Unsafe process invocation: ${fnName}() runs a program or shell script built from a value, so the value can become a shell command. ` +
-    'Run the program directly with a literal name and pass each argument separately; never hand a shell (sh -c) a built string.',
+  commandInjection: ({ fnName, shell, value, untraced }) => {
+    const what = value ? `\`${value}\`` : 'a value';
+    const trace = untraced ? goUntracedClause(untraced) : '';
+    return shell
+      ? `Shell script built from a value: ${fnName}() starts a shell (sh -c) whose script is ${what}${trace}, so text in that value runs as shell commands. ` +
+        'Run the program directly with a literal name and pass each argument separately; never hand a shell a built string.'
+      : `Program chosen by a value: ${fnName}() runs the program named by ${what}, which is not traced to a literal${trace}. ` +
+        'exec.Command starts no shell, so arguments are not reinterpreted; the risk is which program runs. ' +
+        'Pass a literal program name, or check the value against a fixed allowlist before the call.';
+  },
+  commandInjectionFix: ({ fnName, shell, untraced }) => shell
+    ? `Replace the sh -c script with ${fnName}(ctx, "<program>", args...): a literal program and separate arguments.`
+    : untraced?.call
+      ? `Pass a literal program at ${untraced.call.file}:${untraced.call.line}, or check it against an allowlist before ${fnName}.`
+      : `Give ${fnName} a literal program name, or check the value against an allowlist before the call.`,
   unescapedHtml: ({ prop }) =>
     `Unescaped HTML interpolation: ${prop} is converted to a trusted html/template type, so the template will not escape it. ` +
     'Pass the plain string and let html/template escape it; convert only constant, known-safe markup.',
@@ -203,3 +221,12 @@ export const LANGUAGE_IDIOMS: Readonly<Record<string, LanguageIdioms>> = {
   go: GO,
   lua: LUA,
 };
+
+/** Where a Go command's value stopped being traceable, as a message clause:
+ *  `: parameter tool of runTool is passed r.FormValue("tool") at use.go:5`. */
+function goUntracedClause(u: NonNullable<CommandInjectionSite['untraced']>): string {
+  const param = u.param ? `parameter \`${u.param}\` of ${u.fn}` : `a parameter of ${u.fn}`;
+  return u.call
+    ? ` (${param} is passed \`${u.call.arg}\` at ${u.call.file}:${u.call.line})`
+    : ` (${param} is filled where the audit cannot see the call, such as ${u.fn} passed as a value)`;
+}

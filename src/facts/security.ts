@@ -69,6 +69,11 @@ export type SecurityCandidate =
        *  (constants, results, parameters every call fills with constants);
        *  the rule settles them against the package. */
       siblingConstants?: string[];
+      /** Go: a shell (`sh -c`) runs a script built from a value, rather than
+       *  a program chosen by one. */
+      shell?: boolean;
+      /** Go: the source text of the value judged (the program, or the script). */
+      value?: string;
     }
   | {
       /** A `require()`/`import()`/`createRequire(...)()` whose specifier is
@@ -126,3 +131,20 @@ export type SecurityCandidate =
       line: number;
       column: number;
     };
+
+/** The process invocation a command-injection message describes. */
+export interface CommandInjectionSite {
+  readonly fnName: string;
+  /** A shell runs a script built from the value, rather than a program
+   *  chosen by it. */
+  readonly shell?: boolean;
+  /** The source text of the value. */
+  readonly value?: string;
+  /** Where tracing the value stopped: a parameter of `fn` that a call
+   *  passes a value not traced to a literal. */
+  readonly untraced?: {
+    readonly fn: string;
+    readonly param?: string;
+    readonly call?: { readonly file: string; readonly line: number; readonly arg: string };
+  };
+}
