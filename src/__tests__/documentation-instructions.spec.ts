@@ -11,6 +11,7 @@ import { runDocumentationSlice } from '../phase/runner.js';
 import type { Finding } from '../phase/types.js';
 import { fingerprint, buildFingerprintInput } from '../fingerprint.js';
 import type { Violation } from '../types.js';
+import { phaseFindingToViolation } from '../auditRunner.js';
 
 beforeAll(async () => {
   initializeLanguages();
@@ -190,5 +191,36 @@ describe('documentation exemptions match the path below the project root', () =>
     expect(await audit('/work/app', 'src/app/page.ts')).toHaveLength(0);
     expect(await audit('/work/app', 'middleware.ts')).toHaveLength(0);
     expect(await audit('/work/app', 'src/mocks/handlers.ts')).toHaveLength(0);
+  });
+});
+
+/** The one finding of `ruleId` for `path`, as the report carries it. */
+async function reported(path: string, content: string, ruleId: string) {
+  const findings: Finding[] = await runDocumentationSlice([{ path, content }], { exemptPatterns: [], docsMinLines: 1 });
+  const hits = findings.filter((f) => f.ruleId === ruleId);
+  expect(hits).toHaveLength(1);
+  return phaseFindingToViolation(hits[0], { matchedProfileNames: [] });
+}
+
+const DISMISS = 'code-audit dismiss <fingerprint> --reason';
+
+describe('documentation findings carry a fix: the comment to insert and the dismiss path', () => {
+  it('a TypeScript value with no comment gets a JSDoc skeleton naming it, at its line', async () => {
+    const v = await reported('a.ts', 'export const MAX_NOTE = 500;\n', 'value-documentation');
+    expect(v.suggestion).toContain('Insert above line 1: `/** <what MAX_NOTE is for');
+    expect(v.suggestion).toContain(DISMISS);
+  });
+
+  it('a parameter finding names each missing @param tag', async () => {
+    const v = await reported('a.ts', '/** Adds. */\nexport function add(a: number, b: number): number {\n  return a + b;\n}\n', 'parameter-documentation');
+    expect(v.suggestion).toContain('`@param a - …`');
+    expect(v.suggestion).toContain('`@param b - …`');
+    expect(v.suggestion).toContain(DISMISS);
+  });
+
+  it('a Go function gets a comment skeleton that opens with its name', async () => {
+    const v = await reported('a.go', 'package a\n\nfunc Parse(s string) error {\n\treturn nil\n}\n', 'function-documentation');
+    expect(v.suggestion).toContain('Insert above line 3: `// Parse <is or does …>.`');
+    expect(v.suggestion).toContain(DISMISS);
   });
 });

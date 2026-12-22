@@ -122,28 +122,50 @@ const DOC_RULES = {
   'value-documentation': { ruleId: 'value-documentation', severity: 'high' },
 } as const;
 
+/** The way out for a declaration whose name already tells a caller everything. */
+const DOC_DISMISS =
+  ' If its name already tells a caller everything they need, dismiss this finding with that reason (`code-audit dismiss <fingerprint> --reason "…"`).';
+
+/** The language's remedy for an issue: what to write and in which form (src/languages/idioms.ts). */
+function remedyFor(issue: DocIssue): string | null {
+  if (issue.missing) return idiomFor(issue.file, 'missingDoc')(issue.missing);
+  if (issue.missingTags) return idiomFor(issue.file, 'missingTags')(issue.missingTags);
+  if (issue.misformed) return idiomFor(issue.file, 'misformedDoc')(issue.misformed);
+  return null;
+}
+
 /**
- * The issues as findings of one rule, at its severity. A symbol with no doc
- * comment gets its language's instruction appended: what to write and in
- * which form (src/languages/idioms.ts), so the reader knows how to fix it.
+ * The fix for an issue: the language's remedy, for a missing doc the comment
+ * to insert above the declaration, and the way out for a self-explanatory name.
+ */
+function suggestionFor(issue: DocIssue, remedy: string | null): string {
+  const skeleton = issue.missing ? optionalIdiomFor(issue.file, 'docSkeleton')?.(issue.missing.name) : undefined;
+  const insert = skeleton ? ` Insert above line ${issue.line}: \`${skeleton}\`.` : '';
+  return `${remedy ?? 'Document it.'}${insert}${DOC_DISMISS}`;
+}
+
+/**
+ * The issues as findings of one rule, at its severity. The message states the
+ * problem and the language's remedy; the suggestion is the fix to apply, with
+ * the comment to insert and the dismiss path, so the hook's fix field is never
+ * empty.
  *
  * @param rule - The rule and its severity.
  * @param issues - The rule's issues.
  * @returns One finding per issue.
  */
 function findings(rule: (typeof DOC_RULES)[keyof typeof DOC_RULES], issues: readonly DocIssue[]): Finding[] {
-  return issues.map(({ missing, missingTags, misformed, ...i }) => ({
-    ruleId: rule.ruleId,
-    severity: rule.severity,
-    ...i,
-    message: missing
-      ? `${i.message}. ${idiomFor(i.file, 'missingDoc')(missing)}`
-      : missingTags
-        ? `${i.message}. ${idiomFor(i.file, 'missingTags')(missingTags)}`
-        : misformed
-          ? `${i.message}. ${idiomFor(i.file, 'misformedDoc')(misformed)}`
-          : i.message,
-  }));
+  return issues.map((issue) => {
+    const { missing: _missing, missingTags: _tags, misformed: _misformed, ...i } = issue;
+    const remedy = remedyFor(issue);
+    return {
+      ruleId: rule.ruleId,
+      severity: rule.severity,
+      ...i,
+      message: remedy ? `${i.message}. ${remedy}` : i.message,
+      suggestion: suggestionFor(issue, remedy),
+    };
+  });
 }
 
 /** A rule's registry metadata, spread into its definition. */

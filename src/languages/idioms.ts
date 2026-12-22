@@ -76,6 +76,8 @@ export interface LanguageIdioms {
   missingDoc?: (missing: MissingDoc) => string;
   /** The remedy for a doc comment that lacks parameter or return tags. */
   missingTags?: (missing: MissingTags) => string;
+  /** The doc comment to insert above declaration `name`, with its sentence left to write. */
+  docSkeleton?: (name: string) => string;
   /** The remedy for a doc comment that exists but does not open with the declared name. */
   misformedDoc?: (misformed: MisformedDoc) => string;
   /** Methods the language leaves undocumented because the interface they
@@ -124,6 +126,7 @@ const TYPESCRIPT: LanguageIdioms = {
     : lineCommentAbove
       ? 'A `//` comment sits directly above it, but editors, hovers and doc tools only show `/** … */`: turn that comment into a JSDoc block.'
       : 'Add a `/** … */` JSDoc block directly above it: a sentence saying what it is for and what a caller must know to use it.',
+  docSkeleton: (name) => `/** <what ${name} is for, and what a caller must know to use it>. */`,
   missingTags: ({ parameters, mentioned, returnType, returnInProse }) => {
     if (returnType) {
       return returnInProse
@@ -192,6 +195,7 @@ const GO: LanguageIdioms = {
     : block
       ? `Add a comment above the \`${block} (\` block saying what the group is, or one directly above it that opens with its name, \`// ${name} …\` (go doc shows either).`
       : `Add a comment directly above it that opens with its name, \`// ${name} …\`: a sentence saying what it is or does (go doc shows it).`,
+  docSkeleton: (name) => `// ${name} <is or does …>.`,
   misformedDoc: ({ name, opening, allowArticle, nameOnLaterLine }) => {
     if (nameOnLaterLine) {
       return `It opens with \`${opening}\`, and a later line opens \`// ${name} …\`: with no blank line between them, go doc reads all of it as this declaration's comment. ` +
