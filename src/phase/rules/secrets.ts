@@ -73,7 +73,8 @@ function makeFinding(
       : 'If it is not a credential, rename the binding so its name does not say it holds one.';
   const base = site.file.slice(site.file.lastIndexOf('/') + 1);
   // A committed env file already is the environment: the fix is to stop committing it, not to read it from env.
-  const message = isEnvFileName(base)
+  const envFile = isEnvFileName(base);
+  const message = envFile
     ? `Hardcoded secret${label}: ${base} is committed and sets ${name ?? 'a credential'} to a value that is not a placeholder (${value.length} characters). ` +
       'Anyone who can read the repository can read it, and it stays in git history. ' +
       `Stop tracking ${base} (git rm --cached, then add it to .gitignore), commit a ${base.startsWith('.env') ? '.env.example' : 'example file'} with a placeholder instead, ` +
@@ -90,8 +91,9 @@ function makeFinding(
     column: site.column,
     resolution: {
       action: 'remove-hardcoded-secret',
-      summary:
-        `Replace the hardcoded${label} credential with a reference to an environment variable or secret store (e.g. ${reference}).`,
+      summary: envFile
+        ? `Stop tracking ${base} (\`git rm --cached ${base}\`, then add it to .gitignore), commit ${base.startsWith('.env') ? 'a .env.example' : 'an example file'} with a placeholder in its place, and rotate ${name ?? 'the credential'}: removing the file does not take the value out of git history.`
+        : `Replace the hardcoded${label} credential with a reference to an environment variable or secret store (e.g. ${reference}).`,
       symbols: name ? [name] : undefined,
       files: [site.file],
       lines: [site.line],

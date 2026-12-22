@@ -71,6 +71,17 @@ describe('env files: hardcoded-secret', () => {
     expect(fs[0].message).not.toContain('process.env');
   });
 
+  it('env-file secret fix says stop tracking it', async () => {
+    const fs = await secrets('backend/.env.test', 'WAREHOUSE_TEST_PASSWORD=Qx7pLm2vNw9rTb4kYs8z\n');
+    expect(fs).toHaveLength(1);
+    const fix = fs[0].resolution?.summary ?? '';
+    expect(fix).toContain('`git rm --cached .env.test`');
+    expect(fix).toContain('a .env.example');
+    expect(fix).toContain('rotate WAREHOUSE_TEST_PASSWORD');
+    expect(fix).not.toContain('environment variable');
+    expect(fix).not.toContain('process.env');
+  });
+
   it('leaves placeholders and non-credential keys alone', async () => {
     expect(await secrets('.env.example', 'DB_PASSWORD=changeme\nAPI_KEY=your-api-key-here\nSECRET_KEY=\nLOG_LEVEL=debug\n')).toEqual([]);
   });
