@@ -101,3 +101,44 @@ describe('tailwindExpander — per-property scale isolation', () => {
     expect(decls).toEqual([]);
   });
 });
+
+describe('tailwindExpander — utilities keyed without a trailing dash (p, m, gap, w, z, bg, …)', () => {
+  const tokens = theme({ colors: { 'red-500': '#ef4444' }, spacing: { '2': '8px', '4': '16px' }, fontSize: { sm: '0.875rem' }, borderRadius: { lg: '8px' } });
+  const valueOf = (cls: string) => expandUtility(cls, tokens, '/x/Component.tsx', 1).map((d) => [d.property, d.value ?? d.rawValue]);
+
+  it('spacing utilities resolve on the spacing scale', () => {
+    expect(valueOf('p-2')).toEqual([['padding-top', '8px'], ['padding-right', '8px'], ['padding-bottom', '8px'], ['padding-left', '8px']]);
+    expect(valueOf('mt-4')).toEqual([['margin-top', '16px']]);
+  });
+
+  it('an axis utility sets both of its sides and a side utility only its own', () => {
+    expect(valueOf('px-2')).toEqual([['padding-left', '8px'], ['padding-right', '8px']]);
+    expect(valueOf('ml-2')).toEqual([['margin-left', '8px']]);
+    expect(valueOf('size-4')).toEqual([['width', '16px'], ['height', '16px']]);
+    expect(valueOf('rounded-t-lg')).toEqual([['border-top-left-radius', '8px'], ['border-top-right-radius', '8px']]);
+    expect(valueOf('mx-[3px]')).toEqual([['margin-left', '3px'], ['margin-right', '3px']]);
+  });
+
+  it('own-scale utilities resolve with no px value', () => {
+    expect(valueOf('z-10')).toEqual([['z-index', '10']]);
+    expect(valueOf('opacity-50')).toEqual([['opacity', '50%']]);
+  });
+
+  it('a class that only starts with a key letter is not read as that key', () => {
+    expect(valueOf('pointer-events-none')).toEqual([]);
+    expect(valueOf('place-items-center')).toEqual([]);
+  });
+
+  it('a color key behind a longer value-prefix key still resolves', () => {
+    expect(valueOf('text-sm')).toEqual([['font-size', '0.875rem']]);
+    expect(valueOf('text-red-500')).toEqual([['color', '#ef4444']]);
+    expect(valueOf('border-red-500')).toEqual([['border-color', '#ef4444']]);
+    expect(valueOf('bg-red-500')).toEqual([['background-color', '#ef4444']]);
+  });
+
+  it('fractions are percentages and sizing keywords are CSS values', () => {
+    expect(valueOf('w-1/2')).toEqual([['width', '50%']]);
+    expect(valueOf('w-full')).toEqual([['width', '100%']]);
+    expect(valueOf('h-screen')).toEqual([['height', '100vh']]);
+  });
+});

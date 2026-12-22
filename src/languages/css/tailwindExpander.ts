@@ -24,10 +24,9 @@ import { normalizeValue, expandShorthand } from '../../core/cssValues.js';
 interface UtilityMapping {
   /** Primary CSS property. */
   property: string;
-  /** True for directional utilities that need side suffixes (-t, -r, -b, -l, -x, -y). */
-  directional?: {
-    suffixes: Record<string, string[]>;
-  };
+  /** The properties it sets when that is more than `property` alone
+   *  (`mx` → margin-left and margin-right). `property` names its value scale. */
+  sides?: string[];
   /** True for utilities where the value is a color. */
   colorValue?: boolean;
   /** Prefix that should be stripped to get the actual value (e.g. "text-" prefix for font-size). */
@@ -36,30 +35,20 @@ interface UtilityMapping {
 
 const UTILITY_MAP: Record<string, UtilityMapping> = {
   // -- Spacing (margin / padding) -------------------------------------------
-  'm': {
-    property: 'margin',
-    directional: {
-      suffixes: { 't': ['margin-top'], 'r': ['margin-right'], 'b': ['margin-bottom'], 'l': ['margin-left'], 'x': ['margin-left', 'margin-right'], 'y': ['margin-top', 'margin-bottom'] },
-    },
-  },
-  'p': {
-    property: 'padding',
-    directional: {
-      suffixes: { 't': ['padding-top'], 'r': ['padding-right'], 'b': ['padding-bottom'], 'l': ['padding-left'], 'x': ['padding-left', 'padding-right'], 'y': ['padding-top', 'padding-bottom'] },
-    },
-  },
+  'm': { property: 'margin' },
+  'p': { property: 'padding' },
   'mt': { property: 'margin-top' },
   'mr': { property: 'margin-right' },
   'mb': { property: 'margin-bottom' },
   'ml': { property: 'margin-left' },
-  'mx': { property: 'margin-left', directional: { suffixes: {} } },
-  'my': { property: 'margin-top', directional: { suffixes: {} } },
+  'mx': { property: 'margin-left', sides: ['margin-left', 'margin-right'] },
+  'my': { property: 'margin-top', sides: ['margin-top', 'margin-bottom'] },
   'pt': { property: 'padding-top' },
   'pr': { property: 'padding-right' },
   'pb': { property: 'padding-bottom' },
   'pl': { property: 'padding-left' },
-  'px': { property: 'padding-left', directional: { suffixes: {} } },
-  'py': { property: 'padding-top', directional: { suffixes: {} } },
+  'px': { property: 'padding-left', sides: ['padding-left', 'padding-right'] },
+  'py': { property: 'padding-top', sides: ['padding-top', 'padding-bottom'] },
 
   // -- Gap ------------------------------------------------------------------
   'gap': { property: 'gap' },
@@ -106,7 +95,7 @@ const UTILITY_MAP: Record<string, UtilityMapping> = {
   'h': { property: 'height' },
   'min-h': { property: 'min-height' },
   'max-h': { property: 'max-height' },
-  'size': { property: 'width', directional: { suffixes: {} } },
+  'size': { property: 'width', sides: ['width', 'height'] },
 
   // -- Layout ---------------------------------------------------------------
   'top': { property: 'top' },
@@ -114,16 +103,16 @@ const UTILITY_MAP: Record<string, UtilityMapping> = {
   'bottom': { property: 'bottom' },
   'left': { property: 'left' },
   'inset': { property: 'inset' },
-  'inset-x': { property: 'left', directional: { suffixes: {} } },
-  'inset-y': { property: 'top', directional: { suffixes: {} } },
+  'inset-x': { property: 'left', sides: ['left', 'right'] },
+  'inset-y': { property: 'top', sides: ['top', 'bottom'] },
   'z': { property: 'z-index' },
 
   // -- Borders --------------------------------------------------------------
   'rounded': { property: 'border-radius' },
-  'rounded-t': { property: 'border-top-left-radius', directional: { suffixes: { '': [] } } },
-  'rounded-r': { property: 'border-top-right-radius', directional: { suffixes: { '': [] } } },
-  'rounded-b': { property: 'border-bottom-right-radius', directional: { suffixes: { '': [] } } },
-  'rounded-l': { property: 'border-bottom-left-radius', directional: { suffixes: { '': [] } } },
+  'rounded-t': { property: 'border-top-left-radius', sides: ['border-top-left-radius', 'border-top-right-radius'] },
+  'rounded-r': { property: 'border-top-right-radius', sides: ['border-top-right-radius', 'border-bottom-right-radius'] },
+  'rounded-b': { property: 'border-bottom-right-radius', sides: ['border-bottom-right-radius', 'border-bottom-left-radius'] },
+  'rounded-l': { property: 'border-bottom-left-radius', sides: ['border-top-left-radius', 'border-bottom-left-radius'] },
   'rounded-tl': { property: 'border-top-left-radius' },
   'rounded-tr': { property: 'border-top-right-radius' },
   'rounded-br': { property: 'border-bottom-right-radius' },
@@ -343,19 +332,18 @@ function expandArbitrary(
   const mapping = findMapping(prefix);
   if (!mapping) return null;
 
-  const normalizedValue = normalizeValue(rawValue, mapping.property);
-
-  return [{
-    property: mapping.property,
+  // One declaration per property it sets (`mx-[3px]` → margin-left and margin-right).
+  return (mapping.sides ?? [mapping.property]).map((property) => ({
+    property,
     rawValue,
-    normalizedValue,
+    normalizedValue: normalizeValue(rawValue, property),
     mechanism,
     filePath,
     line,
     context: null,
     variantContext,
     tokenRef: null,
-  }];
+  }));
 }
 
 // ---------------------------------------------------------------------------
@@ -370,60 +358,59 @@ function expandStandard(
   mechanism: StyleMechanism,
   variantContext: string | null,
 ): NormalizedDeclaration[] {
-  // Find the matching utility prefix
-  const mapping = findMapping(utility);
-  if (!mapping) return [];
-
-  // Extract the value portion
-  let value: string;
-  if (mapping.valuePrefix) {
-    value = utility.slice(mapping.valuePrefix.length);
-  } else {
-    // The value is everything after the matched prefix
-    // but we need to handle prefix matching carefully
-    const matchKey = findMatchingKey(utility);
-    if (!matchKey) return [];
-    value = utility.slice(matchKey.length);
+  // Every key the class starts with, longest first; the first whose scale
+  // resolves the value wins. `text-red-500` matches `text-` (font size) before
+  // `text` (color); the font-size scale has no `red-500`, so the color does.
+  for (const key of matchingKeys(utility)) {
+    const decls = expandWithKey(utility, key, { tokens, filePath, line, mechanism, variantContext });
+    if (decls.length > 0) return decls;
   }
+  return [];
+}
 
-  // Check for opacity modifier: bg-red-500/50
+/** Where a class sits and the theme it resolves against. */
+interface ExpandContext {
+  tokens: TailwindThemeTokens;
+  filePath: string;
+  line: number;
+  mechanism: StyleMechanism;
+  variantContext: string | null;
+}
+
+/** The declarations `utility` gives when read as `key` plus a value; empty when the key's scale has no such value. */
+function expandWithKey(utility: string, key: string, ctx: ExpandContext): NormalizedDeclaration[] {
+  const { tokens, filePath, line, mechanism, variantContext } = ctx;
+  const mapping = UTILITY_MAP[key];
+  // `p-2` → `2`: a key without its own trailing dash is followed by one.
+  let value = mapping.valuePrefix
+    ? utility.slice(mapping.valuePrefix.length)
+    : utility.slice(key.length + (key.endsWith('-') ? 0 : 1));
+
+  // `/N` is a color's opacity (`bg-red-500/50`), or a fraction elsewhere (`w-1/2` → 50%).
   let opacity: string | null = null;
   const slashIdx = value.lastIndexOf('/');
   if (slashIdx > 0 && /^\d+$/.test(value.slice(slashIdx + 1))) {
+    if (!mapping.colorValue) {
+      const [num, den] = [Number(value.slice(0, slashIdx)), Number(value.slice(slashIdx + 1))];
+      if (!Number.isInteger(num) || !den) return [];
+      return buildDeclarations({ property: mapping.property, sides: mapping.sides, rawValue: `${+(num / den * 100).toFixed(6)}%`, filePath, line, mechanism, variantContext });
+    }
     opacity = value.slice(slashIdx + 1);
     value = value.slice(0, slashIdx);
   }
 
-  // Resolve the value
   const resolvedValue = mapping.colorValue
     ? resolveColorValue(value, tokens)
-    : resolveSpacingValue(value, tokens, mapping.property);
-
-  if (!resolvedValue) {
-    // Try ROUNDED_SCALE for border-radius utilities
-    if (mapping.property === 'border-radius') {
-      const roundedVal = ROUNDED_SCALE[value];
-      if (roundedVal !== undefined) {
-        return buildDeclarations({ property: mapping.property, rawValue: roundedVal, filePath, line, mechanism, variantContext });
-      }
-    }
-
-    // Try font-weight
-    if (mapping.property === 'font-weight') {
-      const weightVal = FONT_WEIGHT_MAP[value];
-      if (weightVal) {
-        return buildDeclarations({ property: mapping.property, rawValue: weightVal, filePath, line, mechanism, variantContext });
-      }
-    }
-
-    return [];
-  }
-
-  return buildDeclarations({ property: mapping.property, rawValue: resolvedValue, filePath, line, mechanism, variantContext, opacity });
+    : resolveSpacingValue(value, tokens, mapping.property)
+      ?? (mapping.property.endsWith('radius') ? ROUNDED_SCALE[value] : undefined)
+      ?? (mapping.property === 'font-weight' ? FONT_WEIGHT_MAP[value] : undefined);
+  if (!resolvedValue) return [];
+  return buildDeclarations({ property: mapping.property, sides: mapping.sides, rawValue: resolvedValue, filePath, line, mechanism, variantContext, opacity });
 }
 
 function buildDeclarations(opts: {
   property: string;
+  sides?: string[];
   rawValue: string;
   filePath: string;
   line: number;
@@ -431,102 +418,24 @@ function buildDeclarations(opts: {
   variantContext: string | null;
   opacity?: string | null;
 }): NormalizedDeclaration[] {
-  const { property, rawValue, filePath, line, mechanism, variantContext, opacity } = opts;
-  let finalValue = rawValue;
-  if (opacity) {
-    // Apply opacity as a CSS color-mix or alpha modification
-    // For simplicity, record the opacity as part of the raw value
-    finalValue = `${rawValue}/${opacity}`;
-  }
-
-  const normalizedValue = normalizeValue(finalValue, property);
-
-  // Handle shorthand expansion for multi-side properties
-  // mx-4 → margin-left: 4 + margin-right: 4
-  if (property === 'margin-left' && rawValue) {
-    // mx prefix
-    return ['margin-left', 'margin-right'].map((prop) => ({
-      property: prop,
-      rawValue: finalValue,
-      normalizedValue: normalizeValue(finalValue, prop),
+  const { property, sides, rawValue, filePath, line, mechanism, variantContext, opacity } = opts;
+  // A color opacity modifier is kept on the value (`bg-red-500/50`).
+  const finalValue = opacity ? `${rawValue}/${opacity}` : rawValue;
+  // One declaration per property the utility sets (`mx-4` → margin-left and
+  // margin-right), each with its shorthand expanded (`p-2` → four paddings).
+  return (sides ?? [property]).flatMap((side) =>
+    expandShorthand(side, finalValue, normalizeValue(finalValue, side)).map((e) => ({
+      property: e.property,
+      rawValue: e.rawValue,
+      normalizedValue: e.normalizedValue,
       mechanism,
       filePath,
       line,
       context: null,
       variantContext,
       tokenRef: null,
-    }));
-  }
-
-  if (property === 'margin-top' && rawValue) {
-    // my prefix
-    return ['margin-top', 'margin-bottom'].map((prop) => ({
-      property: prop,
-      rawValue: finalValue,
-      normalizedValue: normalizeValue(finalValue, prop),
-      mechanism,
-      filePath,
-      line,
-      context: null,
-      variantContext,
-      tokenRef: null,
-    }));
-  }
-
-  if (property === 'padding-left' && rawValue) {
-    // px prefix
-    return ['padding-left', 'padding-right'].map((prop) => ({
-      property: prop,
-      rawValue: finalValue,
-      normalizedValue: normalizeValue(finalValue, prop),
-      mechanism,
-      filePath,
-      line,
-      context: null,
-      variantContext,
-      tokenRef: null,
-    }));
-  }
-
-  if (property === 'padding-top' && rawValue) {
-    // py prefix
-    return ['padding-top', 'padding-bottom'].map((prop) => ({
-      property: prop,
-      rawValue: finalValue,
-      normalizedValue: normalizeValue(finalValue, prop),
-      mechanism,
-      filePath,
-      line,
-      context: null,
-      variantContext,
-      tokenRef: null,
-    }));
-  }
-
-  if (property === 'width' && rawValue) {
-    // size utility → both width and height
-    // (only for the 'size' prefix which we mapped to width)
-    // Actually, we need a different marker. The 'size' utility maps to both width and height.
-    // For now, only expand 'size-' prefix manually.
-  }
-
-  // For size-N utility, expand to both width and height
-  // (This is handled by the prefix match — if the prefix was 'size', expand to both)
-
-  // Expand shorthand properties
-  const expanded = expandShorthand(property, finalValue, normalizedValue);
-
-  return expanded.map((e) => ({
-    property: e.property,
-    rawValue: e.rawValue,
-    normalizedValue: e.normalizedValue,
-    mechanism,
-    filePath,
-    line,
-    context: null,
-    variantContext,
-    tokenRef: null,
-  }));
+    })),
+  );
 }
 
 // ---------------------------------------------------------------------------
@@ -705,6 +614,11 @@ function resolveColorValue(value: string, tokens: TailwindThemeTokens): string |
   return null;
 }
 
+/** Sizing keywords and the CSS values Tailwind writes for them; `screen` is 100vh on vertical properties. */
+const SIZE_KEYWORDS: Record<string, string> = {
+  auto: 'auto', full: '100%', screen: '100vw', min: 'min-content', max: 'max-content', fit: 'fit-content', none: 'none',
+};
+
 /** A bare non-negative integer, as the value of `z-10` or `border-2`. */
 const INTEGER = /^\d+$/;
 
@@ -787,10 +701,9 @@ function resolveSpacingValue(value: string, tokens: TailwindThemeTokens, propert
     return `${num * 4}px`; // Default Tailwind: 1 unit = 4px
   }
 
-  // Auto, full, screen, min, max, fit, none keywords
-  if (['auto', 'full', 'screen', 'min', 'max', 'fit', 'none'].includes(value)) {
-    return value;
-  }
+  // Sizing keywords, as the CSS Tailwind writes for them (`w-full` → 100%).
+  const keyword = SIZE_KEYWORDS[value];
+  if (keyword) return value === 'screen' && /height|top|bottom/.test(property ?? '') ? '100vh' : keyword;
 
   return null;
 }
@@ -799,29 +712,24 @@ function resolveSpacingValue(value: string, tokens: TailwindThemeTokens, propert
 // Internal: Utility prefix matching
 // ---------------------------------------------------------------------------
 
-function findMapping(utility: string): UtilityMapping | null {
-  // Try exact match first
-  if (UTILITY_MAP[utility]) return UTILITY_MAP[utility];
-
-  // Try prefix matching (longest prefix first to avoid "text" matching before "text-")
-  const prefixes = Object.keys(UTILITY_MAP).sort((a, b) => b.length - a.length);
-  for (const prefix of prefixes) {
-    if (utility.startsWith(prefix) && utility !== prefix) {
-      return UTILITY_MAP[prefix];
-    }
-  }
-
-  return null;
+/** Whether `utility` carries a value after `prefix`: `p` matches `p-2` but not
+ *  `place-items-center`; a key ending in `-` (`border-`) matches what follows it. */
+function prefixMatches(utility: string, prefix: string): boolean {
+  if (utility === prefix || !utility.startsWith(prefix)) return false;
+  return prefix.endsWith('-') || utility[prefix.length] === '-';
 }
 
-function findMatchingKey(utility: string): string | null {
-  const prefixes = Object.keys(UTILITY_MAP).sort((a, b) => b.length - a.length);
-  for (const prefix of prefixes) {
-    if (utility.startsWith(prefix) && utility !== prefix) {
-      return prefix;
-    }
-  }
-  return null;
+function findMapping(utility: string): UtilityMapping | null {
+  if (UTILITY_MAP[utility]) return UTILITY_MAP[utility];
+  const [key] = matchingKeys(utility);
+  return key ? UTILITY_MAP[key] : null;
+}
+
+/** The keys `utility` starts with (a value following each), longest first. */
+function matchingKeys(utility: string): string[] {
+  return Object.keys(UTILITY_MAP)
+    .sort((a, b) => b.length - a.length)
+    .filter((prefix) => prefixMatches(utility, prefix));
 }
 
 // ---------------------------------------------------------------------------
