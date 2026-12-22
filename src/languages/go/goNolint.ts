@@ -32,3 +32,40 @@ export function goNolintCovers(lines: readonly string[], line: number, linter: s
   const above = (lines[line - 2] ?? '').trim();
   return above.startsWith('//') && directiveCovers(above, linter);
 }
+
+/** The text of a line's trailing `//` comment, skipping `//` inside string,
+ *  raw-string and rune literals; null when the line has none. */
+function trailingComment(line: string): string | null {
+  let quote: string | null = null;
+  for (let i = 0; i < line.length; i++) {
+    const ch = line[i];
+    if (quote) {
+      if (ch === '\\' && quote !== '`') i++;
+      else if (ch === quote) quote = null;
+    } else if (ch === '"' || ch === '`' || ch === "'") {
+      quote = ch;
+    } else if (ch === '/' && line[i + 1] === '/') {
+      return line.slice(i + 2).trim();
+    }
+  }
+  return null;
+}
+
+/** A tool directive (`//nolint`, `//go:generate`, `//lint:ignore`) is not an explanation. */
+const DIRECTIVE = /^(nolint|go:|lint:|\+build)/;
+
+/**
+ * Whether the author wrote down why a statement is the way it is: a `//`
+ * comment with words in it at the end of the statement's line, or on the line
+ * directly above. Directives do not count.
+ *
+ * @param lines - The file's source lines.
+ * @param line - The statement's 1-based line.
+ * @returns True when such a comment is present.
+ */
+export function goCommentExplains(lines: readonly string[], line: number): boolean {
+  const says = (text: string | null): boolean => text !== null && /\w/.test(text) && !DIRECTIVE.test(text);
+  if (says(trailingComment(lines[line - 1] ?? ''))) return true;
+  const above = (lines[line - 2] ?? '').trim();
+  return above.startsWith('//') && says(above.slice(2).trim());
+}

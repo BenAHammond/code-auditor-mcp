@@ -27,7 +27,7 @@ import type { ReaderFile } from '../readerFile.js';
 import path from 'node:path';
 import type { ASTNode } from '../types.js';
 import { buildGoImportMap } from './goResolution.js';
-import { goNolintCovers } from './goNolint.js';
+import { goNolintCovers, goCommentExplains } from './goNolint.js';
 import stdlibErrorResults from './stdlib-error-results.json' with { type: 'json' };
 import { walkAST, getNodeText, getFieldNode } from '../adapterBridge.js';
 import type { ErrorBindingsFact } from '../../facts/errors.js';
@@ -255,8 +255,9 @@ function errorFlow(
     const inner = SCOPE_NODES.has(n.type) ? [...blocks, n.range[0]] : blocks;
     if (ASSIGNMENT_NODES.has(n.type)) {
       const discard = blankDiscard(n, source, imports, unit.body);
-      // A reviewed `//nolint:errcheck` suppression is the author's verdict.
-      if (discard && !goNolintCovers(lines, discard.line, 'errcheck')) discards.push(discard);
+      // A reviewed `//nolint:errcheck` suppression, or a comment saying why
+      // the error is dropped, is the author's verdict.
+      if (discard && !goNolintCovers(lines, discard.line, 'errcheck') && !goCommentExplains(lines, discard.line)) discards.push(discard);
       const { targets, fromCall } = errTargets(n, source);
       for (const t of targets) {
         written.add(t.range[0]);

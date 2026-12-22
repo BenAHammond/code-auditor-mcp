@@ -203,6 +203,11 @@ const importStyle: RuleDefinition<ImportNeeds> = {
 
 // ── error-handling ──────────────────────────────────────────────────────────
 
+/** How to clear a `_` discard: handle it, or write down why it is dropped. */
+const DISCARD_REMEDY =
+  'Handle or return the error (wrap it with context: `fmt.Errorf("…: %w", err)`). ' +
+  'If dropping it is deliberate (a best-effort cleanup, a status line to stdout), keep `_` and add a comment on that line saying why; a discard with such a comment is not reported.';
+
 /** `path/filepath.Abs` → `filepath.Abs`, as the call site reads. */
 function displayCallee(callee: string): string {
   const slash = callee.lastIndexOf('/');
@@ -227,11 +232,14 @@ const errorHandling: RuleDefinition<ErrorBindingsNeeds> = {
         if (d.neverFails) continue;
         const count = d.local ? surfaceByFile.get(fn.file)?.errorResults.get(d.callee) ?? null : d.knownErrorResults;
         if (count !== d.results) continue;
-        out.push(finding(
-          'error-handling', 'severe',
-          `The error returned by \`${displayCallee(d.callee)}\` is discarded with \`_\``,
-          fn.file, d.line, fn.name,
-        ));
+        out.push({
+          ...finding(
+            'error-handling', 'severe',
+            `The error returned by \`${displayCallee(d.callee)}\` is discarded with \`_\``,
+            fn.file, d.line, fn.name,
+          ),
+          suggestion: DISCARD_REMEDY,
+        });
       }
       // A value is dropped when nothing reads `err` between its binding and the
       // overwrite that ends it (or the end of the function).
