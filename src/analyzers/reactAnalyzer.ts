@@ -321,33 +321,19 @@ function checkAccessibility(component: ComponentMetadata): ReactViolation[] {
  * Check for missing keys in list rendering
  */
 function checkMissingKeys(component: ComponentMetadata): ReactViolation[] {
-  const violations: ReactViolation[] = [];
-
-  // Heuristic: a component that maps over an array and renders JSX should key
-  // the rendered elements. Reported on the full component source (not a
-  // truncated context window) so a `.map(` call in the body is not missed.
-  const source = componentSource(component);
-  if (source && source.includes('.map(') &&
-      component.jsxElements && component.jsxElements.length > 0 &&
-      !source.includes('key=')) {
-    violations.push({
-      file: component.filePath,
-      line: component.lineNumber,
-      severity: 'high',
-      message: `Component '${component.name}' may be rendering lists without keys`,
-      componentName: component.name,
-      rule: 'performance',
-      violationType: 'performance',
-      suggestion: 'Add a unique key prop to elements rendered in arrays/lists'
-    });
-  }
-
-  return violations;
-}
-
-/** Full component source for the component-level list-key heuristic. */
-function componentSource(component: ComponentMetadata): string {
-  return component.body ?? component.context ?? '';
+  // Each JSX element an iterator callback returns without a `key` prop, as the
+  // scanner read it from the tree (eslint-plugin-react `jsx-key`), at its tag.
+  return (component.unkeyedListElements ?? []).map((el) => ({
+    file: component.filePath,
+    line: el.line,
+    column: el.column,
+    severity: 'high' as const,
+    message: `Component '${component.name}' renders a list without keys: the <${el.tagName}> returned from the ${el.iterator} callback has no \`key\` prop, so React cannot tell the items apart when the list changes.`,
+    componentName: component.name,
+    rule: 'performance',
+    violationType: 'performance',
+    suggestion: `Give the <${el.tagName}> a \`key\` that is stable and unique per item, such as an id from the data (\`key={item.id}\`). Use the array index only if the list never reorders, filters or inserts.`,
+  }));
 }
 
 /** Mutable traversal state threaded through the cycle-detection recursion. */

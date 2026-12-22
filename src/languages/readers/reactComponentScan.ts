@@ -2,7 +2,7 @@
  * React components in one parsed file: each component's name, kind, props, hooks and imports, and the JSX elements it renders with their attributes.
  */
 
-import type { ComponentMetadata, JsxElementDetail, JsxAttributeDetail } from '../../types.js';
+import type { ComponentMetadata, JsxElementDetail, JsxAttributeDetail, UnkeyedListElement } from '../../types.js';
 import { isReactComponent, detectComponentType, getComponentName, extractHooks, extractPropTypes, extractComponentImports, isBuiltInHook } from '../typescript/reactDetection.js';
 import { walkAST, isExported, getLineAndColumn, getNodeText } from '../adapterBridge.js';
 import type { AST, ASTNode } from '../types.js';
@@ -167,6 +167,7 @@ export function scanParsedFile(
     // Extract JSX elements used
     component.jsxElements = extractJSXElements(node, content);
     component.jsxElementDetails = extractJSXElementDetails(node, content);
+    component.unkeyedListElements = extractUnkeyedListElements(node, content);
 
     // Calculate complexity if requested
     if (options.detectComplexity) {
@@ -302,6 +303,95 @@ function extractJSXElementDetails(node: ASTNode, content: string): JsxElementDet
   });
 
   return details;
+}
+
+/** Function nodes: a callback, and the boundary a `return` belongs to. */
+const FUNCTION_NODES = new Set(['arrow_function', 'function_expression', 'function', 'function_declaration', 'method_definition', 'generator_function']);
+
+/**
+ * The JSX elements an array-iterator callback returns without a `key` prop,
+ * as eslint-plugin-react `jsx-key` reads them: the callback of `xs.map(cb)` or
+ * `Array.from(xs, cb)`, its returned value (an arrow's expression body or each
+ * `return` of its own body), through parentheses, `?:` branches and the right
+ * side of `&&` / `||` / `??`. Shorthand fragments (`<>`) carry no key and are
+ * not reported (jsx-key's default).
+ *
+ * @param node - The component's node.
+ * @param content - The file's source.
+ * @returns Each unkeyed element, at its opening tag.
+ */
+function extractUnkeyedListElements(node: ASTNode, content: string): UnkeyedListElement[] {
+  const out: UnkeyedListElement[] = [];
+  walkAST(node, (child) => {
+    if (child.type !== 'call_expression') return;
+    const found = iteratorCallback(child, content);
+    if (!found) return;
+    for (const element of returnedJsx(found.callback)) {
+      const opening = element.type === 'jsx_element' ? findChildOfType(element, 'jsx_opening_element') : element;
+      const tag = opening?.children?.find((c) => c.type === 'identifier' || c.type === 'member_expression');
+      if (!opening || !tag) continue; // a shorthand fragment
+      const keyed = (opening.children ?? []).some((c) => c.type === 'jsx_attribute' && extractJsxAttributeDetail(c, content).name === 'key');
+      if (!keyed) out.push({ tagName: getNodeText(tag, content), line: opening.location.start.line, column: opening.location.start.column, iterator: found.iterator });
+    }
+  });
+  return out;
+}
+
+/** The callback of `xs.map(cb)` or `Array.from(xs, cb)`, when it is a function. */
+function iteratorCallback(call: ASTNode, content: string): { callback: ASTNode; iterator: string } | undefined {
+  const [callee, args] = call.children ?? [];
+  if (callee?.type !== 'member_expression' || args?.type !== 'arguments') return undefined;
+  const property = callee.children?.find((c) => c.type === 'property_identifier');
+  const object = callee.children?.[0];
+  const argList = (args.children ?? []).filter((c) => c.type !== '(' && c.type !== ')' && c.type !== ',');
+  const method = property ? getNodeText(property, content) : '';
+  let callback: ASTNode | undefined;
+  let iterator = '';
+  if (method === 'map') {
+    callback = argList[0];
+    iterator = '.map()';
+  } else if (method === 'from' && object && getNodeText(object, content) === 'Array') {
+    callback = argList[1];
+    iterator = 'Array.from()';
+  }
+  return callback && FUNCTION_NODES.has(callback.type) ? { callback, iterator } : undefined;
+}
+
+/** The JSX a function returns: its expression body, or each `return` of its own body. */
+function returnedJsx(fn: ASTNode): ASTNode[] {
+  const body = fn.children?.[fn.children.length - 1];
+  if (!body) return [];
+  if (body.type !== 'statement_block') return jsxIn(body);
+  const out: ASTNode[] = [];
+  const visit = (n: ASTNode): void => {
+    if (n !== body && FUNCTION_NODES.has(n.type)) return; // a nested function's returns are its own
+    if (n.type === 'return_statement') {
+      const value = n.children?.find((c) => c.type !== 'return' && c.type !== ';');
+      if (value) out.push(...jsxIn(value));
+      return;
+    }
+    for (const c of n.children ?? []) visit(c);
+  };
+  visit(body);
+  return out;
+}
+
+/** The JSX elements an expression evaluates to: itself, or through `( )`, `?:` and `&&`/`||`/`??`. */
+function jsxIn(expr: ASTNode): ASTNode[] {
+  const parts = (expr.children ?? []).filter((c) => !['(', ')', '?', ':', '&&', '||', '??'].includes(c.type));
+  switch (expr.type) {
+    case 'jsx_element':
+    case 'jsx_self_closing_element':
+      return [expr];
+    case 'parenthesized_expression':
+      return parts[0] ? jsxIn(parts[0]) : [];
+    case 'ternary_expression':
+      return [...(parts[1] ? jsxIn(parts[1]) : []), ...(parts[2] ? jsxIn(parts[2]) : [])];
+    case 'binary_expression':
+      return parts[1] ? jsxIn(parts[1]) : [];
+    default:
+      return [];
+  }
 }
 
 /** Extract a single `jsx_attribute` into name + line + value shape. */

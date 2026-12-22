@@ -1457,6 +1457,8 @@ export interface ComponentMetadata extends FunctionMetadata {
    *  accessibility/performance checks that anchor to the element's own line and
    *  never read markup out of comments/strings. See {@link JsxElementDetail}. */
   jsxElementDetails?: JsxElementDetail[];
+  /** JSX elements returned from an array-iterator callback without a `key` prop. */
+  unkeyedListElements?: UnkeyedListElement[];
   imports?: ComponentImport[];  // Component dependencies
   hasErrorBoundary?: boolean;
   complexity?: number;
@@ -1508,6 +1510,16 @@ export interface JsxAttributeDetail {
  * comments or strings is never present — a commented-out `<img>` is a `comment`
  * node, not a `jsx_element`.
  */
+/** A JSX element an array-iterator callback returns (`xs.map(cb)`,
+ *  `Array.from(xs, cb)`) with no `key` prop: eslint-plugin-react `jsx-key`. */
+export interface UnkeyedListElement {
+  tagName: string;
+  line: number;
+  column: number;
+  /** The iterator whose callback returns it: `.map()` or `Array.from()`. */
+  iterator: string;
+}
+
 export interface JsxElementDetail {
   tagName: string;
   line: number;

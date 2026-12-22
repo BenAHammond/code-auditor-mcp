@@ -39,6 +39,7 @@ export type ReactComponentMetadata = {
   hooks?: ReactHookUsage[];
   jsxElements?: string[];
   jsxElementDetails?: ReactJsxElementDetail[];
+  unkeyedListElements?: ReactUnkeyedListElement[];
   hasErrorBoundary?: boolean;
   complexity?: number;
 };
@@ -63,6 +64,16 @@ export type ReactHookUsage = {
   name: string;
   line: number;
   customHook: boolean;
+};
+
+/** A JSX element an array-iterator callback returns (`xs.map(cb)`,
+ *  `Array.from(xs, cb)`) with no `key` prop: eslint-plugin-react `jsx-key`. */
+export type ReactUnkeyedListElement = {
+  tagName: string;
+  line: number;
+  column: number;
+  /** The iterator whose callback returns it: `.map()` or `Array.from()`. */
+  iterator: string;
 };
 
 /** The serializable projection of `JsxElementDetail`. */
