@@ -809,6 +809,42 @@ export function classifyRootIdentifier(
 }
 
 /**
+ * Why a receiver that is its root identifier itself (no field step) is proven
+ * not a database handle by what the root is bound to: a literal (`const lines:
+ * string[] = []`, an object or string literal) or a built-in value
+ * (`new Map()`, `new Set()`: a constructor with no binding in the file and no
+ * DB provenance). Such a value's methods send no statement, so SQL text handed
+ * to one (`lines.push("INSERT INTO t …")`) is text, not a query. This is the
+ * conclusive disproof that outweighs the SQL argument, as a non-DB package
+ * import's is.
+ *
+ * A field-reached receiver (`this.db.prepare`, `r.db.query`) is not covered:
+ * the root's value says nothing about the field's.
+ *
+ * @param name the bare root identifier
+ * @param env the file's resolution environment
+ * @param opts the receiver's shape: `thisField`, its member path after the
+ *   root, and the reference's scope
+ * @returns the reason, or undefined when the binding proves nothing
+ */
+export function literalBoundRootReason(
+  name: string,
+  env: RootResolutionEnv,
+  opts?: { thisField?: boolean; memberPath?: readonly string[]; scope?: number },
+): string | undefined {
+  if (opts?.thisField || (opts?.memberPath?.length ?? 0) > 0) return undefined;
+  if (env.provenance.has(name)) return undefined;
+  const binding = resolveBinding(name, env, opts?.scope);
+  if (!binding || (binding.kind !== 'variable' && binding.kind !== 'field') || !binding.value) return undefined;
+  const value = binding.value;
+  if (value.kind === 'literal') return `\`${name}\` is bound to a literal value, so its methods send no statement`;
+  if (value.kind === 'new' && value.ctorName && !env.bindings.has(value.ctorName) && !env.provenance.has(value.ctorName)) {
+    return `\`${name}\` is a built-in \`new ${value.ctorName}()\` value, so its methods send no statement`;
+  }
+  return undefined;
+}
+
+/**
  * Whether a provenance credit covers the receiver's member path. An unscoped
  * credit (no `memberPaths`) covers the root and everything under it. A scoped
  * credit — the SQL argument proved `env.DB` a handle, so `env` carries

@@ -41,7 +41,7 @@ import type { Format } from '../../facts/format.js';
 import type { Dialect } from '../../facts/sql.js';
 import type { AST, LanguageAdapter } from '../types.js';
 import { describeUnprovenBinding, TYPESCRIPT_FIELD_WORDING, type UnprovenBinding, type UnprovenFieldWording } from '../unprovenBinding.js';
-import { classifyRootIdentifier, deriveMemberPath, deriveThisMemberPath, type RootResolutionEnv } from './receiverRoot.js';
+import { classifyRootIdentifier, deriveMemberPath, deriveThisMemberPath, literalBoundRootReason, type RootResolutionEnv } from './receiverRoot.js';
 import {
   classifyGoRootIdentifier,
   classifyGoSelector,
@@ -434,18 +434,22 @@ const typescriptResolution: ResolutionImplementation = {
     env.ambientRejectionReason = undefined;
     env.importResolutionReason = undefined;
     env.importNotHandleReason = undefined;
-    const classified = classifyRootIdentifier(site.root, env, 0, {
+    const shape = {
       thisField: site.thisField,
       memberPath: site.thisField
         ? deriveThisMemberPath(site.root, site.receiver)
         : deriveMemberPath(site.root, site.receiver, false),
       thisHeritage: site.thisHeritage,
       scope: site.scope,
-    });
+    };
+    const classified = classifyRootIdentifier(site.root, env, 0, shape);
     // The package discriminant (not the method name) decides the disposition: an
     // unrecognized root is `unproven` (cannot-fire), never downgraded by method
     // shape — `join` is `Array.prototype.join` and also `SQL JOIN`.
     const disposition = classified;
+    // A root bound to a literal or built-in value disproves as firmly as a
+    // non-DB package import: `lines.push("INSERT …")` on a local array is text.
+    const literalReason = disposition === 'not-handle' ? literalBoundRootReason(site.root, env, shape) : undefined;
     return {
       root: site.root,
       disposition,
@@ -453,9 +457,9 @@ const typescriptResolution: ResolutionImplementation = {
         disposition === 'unproven'
           ? env.ambientRejectionReason ?? env.importResolutionReason ?? describeUnprovenCause(site.root, unscopedProvenance(env.provenance), env.bindings.get(site.root), TYPESCRIPT_FIELD_WORDING)
           : disposition === 'not-handle'
-            ? env.importNotHandleReason ?? disposition
+            ? env.importNotHandleReason ?? literalReason ?? disposition
             : disposition,
-      conclusive: disposition === 'not-handle' && env.importNotHandleReason !== undefined,
+      conclusive: disposition === 'not-handle' && (env.importNotHandleReason !== undefined || literalReason !== undefined),
     };
   },
   extract(ast, adapter, sourceCode) {
