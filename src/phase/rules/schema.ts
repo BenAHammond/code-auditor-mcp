@@ -178,7 +178,9 @@ const unknownTable: RuleDefinition<UnknownTableNeeds> = {
           action: suggestionNames.length > 0 ? 'use-known-table' : 'register-or-fix-table',
           summary: suggestionNames.length > 0
             ? `Rename the table reference '${ref.tableName}' to the nearest known table: ${suggestions.join(', ')}.`
-            : `The table '${ref.tableName}' is not in the known catalog — register it, or fix the reference to a known table.`,
+            : `No migration or schema file in the audit creates '${ref.tableName}'. Add the migration that creates it; ` +
+              `if another system creates it (a warehouse, another service), list it in \`schema.knownTables\` in .codeauditor.json; ` +
+              'otherwise fix the reference to a table that exists.',
           symbols: suggestionNames.length > 0 ? suggestionNames : [ref.tableName],
           files: [ref.filePath],
           lines: ref.line != null ? [ref.line] : undefined,
