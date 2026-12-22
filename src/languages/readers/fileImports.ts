@@ -84,6 +84,19 @@ function dynamicImport(node: ASTNode, sourceCode: string): { specifier: string }
   return { computed: true, expression };
 }
 
+/**
+ * Whether an export statement exposes anything: a declaration, a default, a
+ * re-export, or a named list with at least one name. `export {}` does not.
+ *
+ * @param node - An `export_statement` node.
+ * @returns False only for an empty export list.
+ */
+function exposesSomething(node: ASTNode): boolean {
+  const children = (node.children ?? []).filter((c) => c.type !== 'export' && c.type !== ';');
+  if (children.length !== 1 || children[0].type !== 'export_clause') return true;
+  return (children[0].children ?? []).some((c) => c.type === 'export_specifier');
+}
+
 /** The re-homed `ClFileInfo` walk: imports, export presence, unresolved dynamics. */
 function collectFileInfo(
   root: ASTNode,
@@ -93,6 +106,12 @@ function collectFileInfo(
   const imports = new Set<string>();
   const unresolvedDynamicImports: Array<{ line: number; expression: string }> = [];
   let hasExports = false;
+  // Only a top-level export makes a file a module that something must import
+  // (TypeScript handbook, Modules). An `export` inside `declare module '*.svg'
+  // { … }` or a namespace is part of an ambient declaration the compiler loads
+  // from tsconfig, and a bare `export {}` (written so `declare global` is
+  // allowed) exposes nothing.
+  const topLevel = new Set(root.children ?? []);
   walkAST(root, (node) => {
     if (node.type === 'import_statement') {
       const source = getFieldNode(node, 'source');
@@ -111,7 +130,7 @@ function collectFileInfo(
         }
       }
     } else if (node.type === 'export_statement') {
-      hasExports = true;
+      if (topLevel.has(node) && exposesSomething(node)) hasExports = true;
       // Re-exports (`export { x } from './y'`, `export * from './y'`) are import
       // edges for reachability: a barrel re-exporting a module marks it live.
       const source = getFieldNode(node, 'source');

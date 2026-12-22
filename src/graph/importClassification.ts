@@ -551,6 +551,69 @@ export function readPackageEntryPoints(projectRoot: string): PackageEntryPoints 
   return { entryPaths: [...expandEntryPointFacades(declared, projectRoot)], hasPackageJson: true };
 }
 
+// ── files package.json scripts run by path ───────────────────────────────────
+
+/** A source file a script command can name: a JS/TS module path. */
+const SCRIPT_FILE = /^[\w@.\/-]+\.(?:[cm]?[jt]sx?)$/;
+
+/**
+ * The files a package's scripts name by path (`playwright test --config
+ * playwright.config.deploy.ts`, `node tools/gen.mjs`): the tool loads each
+ * directly, so it is an entry point however little imports it. A command is
+ * split on `&&`, `||`, `;` and `|`, then on spaces; a `--flag=value` token is
+ * read as its value. Globs and flags are not files.
+ *
+ * @param manifestDir - Absolute directory holding the package.json.
+ * @param scripts - The manifest's `scripts` object.
+ * @returns Absolute paths of the files the commands name, resolved against the manifest's directory.
+ */
+export function scriptEntryFiles(manifestDir: string, scripts: unknown): string[] {
+  if (!scripts || typeof scripts !== 'object' || Array.isArray(scripts)) return [];
+  const out = new Set<string>();
+  for (const command of Object.values(scripts as Record<string, unknown>)) {
+    if (typeof command !== 'string') continue;
+    for (const token of command.split(/&&|\|\||;|\|/).flatMap((part) => part.trim().split(/\s+/))) {
+      const value = token.replace(/^--?[\w-]+=/, '').replace(/^['"]|['"]$/g, '');
+      if (value.startsWith('-') || value.includes('*') || !SCRIPT_FILE.test(value)) continue;
+      out.add(normalizePath(path.resolve(manifestDir, value)));
+    }
+  }
+  return [...out];
+}
+
+/**
+ * The corpus files some package.json's scripts run by path. Every package.json
+ * at or above a JS/TS corpus file (up to the project root) is read, so a
+ * nested app's own manifest counts. Only files in the corpus are returned.
+ *
+ * @param projectRoot - Absolute project root (the highest directory read).
+ * @param corpusFiles - The run's files, absolute.
+ * @returns Corpus files a script names.
+ */
+export function readScriptEntryPoints(projectRoot: string, corpusFiles: readonly string[]): string[] {
+  const root = path.resolve(projectRoot);
+  const corpus = new Set(corpusFiles.map((f) => normalizePath(f)));
+  const dirs = new Set<string>();
+  for (const f of corpusFiles) {
+    if (!/\.[cm]?[jt]sx?$/.test(f)) continue;
+    for (let dir = path.dirname(f); dir.startsWith(root) && !dirs.has(dir); dir = path.dirname(dir)) {
+      dirs.add(dir);
+      if (dir === root) break;
+    }
+  }
+  const found = new Set<string>();
+  for (const dir of dirs) {
+    let scripts: unknown;
+    try {
+      scripts = JSON.parse(stripJsonc(fs.readFileSync(path.join(dir, 'package.json'), 'utf-8'))).scripts;
+    } catch {
+      continue; // no package.json here, or not JSON
+    }
+    for (const file of scriptEntryFiles(dir, scripts)) if (corpus.has(file)) found.add(file);
+  }
+  return [...found];
+}
+
 // ── declared type packages (ambient-type gate) ───────────────────────────────
 
 /**

@@ -36,7 +36,14 @@ const META = RULE_REGISTRY['unreferenced-module'];
  *  this tree. "Dead" would overclaim — a module reachable only via a computed
  *  specifier or an external entry the tree cannot see would be reported dead when
  *  it is merely unresolved. */
-const MESSAGE = 'Module is exported but has no importer resolved from this tree and is not a framework entry point — unreferenced within this tree.';
+const MESSAGE = 'Module is exported but has no importer resolved from this tree and is not a framework entry point — unreferenced within this tree. Files excluded from the audit (excludePaths, such as tests) are not read and may still import it.';
+
+/** What to do about it: the agent cannot tell dead code from a file a tool loads. */
+const REMEDY =
+  'If nothing should use this module, delete it, and delete any test that exists only for it (search the excluded files for imports of it first). ' +
+  'If it was meant to be used, import it where it belongs. ' +
+  'If a tool or script loads it by path, run it from a package.json script (a file a script names is an entry point) ' +
+  'or dismiss this finding with that reason (`code-audit dismiss <fingerprint> --reason "…"`).';
 
 /** `unreferenced-module`: a module nothing in the tree imports and no framework loads. */
 export const unreferencedModuleRule: RuleDefinition<UnreferencedModuleNeeds> = {
@@ -99,6 +106,7 @@ export const unreferencedModuleRule: RuleDefinition<UnreferencedModuleNeeds> = {
         line: 1,
         // §7 — file-level finding; the module path is the symbol that located it.
         symbol: info.file,
+        resolution: { action: 'remove-or-wire-module', summary: REMEDY, files: [info.file] },
       });
     }
     return out;

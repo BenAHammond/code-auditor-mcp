@@ -27,6 +27,7 @@ import { detectDialect } from '../languages/sql/dialectDetection.js';
 import {
   readTsconfigAliases,
   readPackageEntryPoints,
+  readScriptEntryPoints,
   readDeclaredTypePackages,
   DEFAULT_VIRTUAL_MODULES,
   type TsconfigAliases,
@@ -96,6 +97,7 @@ export function buildResolutionEnvironment(
     tsconfigAliases: readTsconfigAliases(projectRoot),
     packageEntryPoints: [
       ...readPackageEntryPoints(projectRoot).entryPaths,
+      ...readScriptEntryPoints(projectRoot, options.corpusFiles ?? []),
       ...toc.loaded,
     ],
     declaredTypePackages: readDeclaredTypePackages(projectRoot),

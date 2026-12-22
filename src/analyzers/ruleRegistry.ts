@@ -1764,8 +1764,8 @@ export const RULE_REGISTRY: Record<string, Readonly<RuleRegistryEntry>> = {
   },
   'unreferenced-module': {
     input: ['cross-language-entities'],
-    resolvable: false,
-    message: 'Module is exported but has no importer resolved from this tree and is not a framework entry point — unreferenced within this tree.',
+    resolvable: true,
+    message: 'Module is exported but has no importer resolved from this tree and is not a framework entry point — unreferenced within this tree. Files excluded from the audit (excludePaths, such as tests) are not read and may still import it.',
     docs: 'unreferenced-module',
     thresholds: [],
     samples: {
