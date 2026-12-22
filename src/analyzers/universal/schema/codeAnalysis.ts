@@ -449,7 +449,7 @@ export function parseSqlTables(
   }
 
   references.push(...extractSqlTables(
-    collectTypedRelations(program.statements, new Set(program.truncatedConflictIndices)),
+    collectTypedRelations(program.statements, new Set(program.truncatedConflictIndices), new Set(program.conflictReadIndices)),
     sqlText,
     toSource,
     baseLocation,

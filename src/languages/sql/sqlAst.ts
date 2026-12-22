@@ -76,6 +76,11 @@ export interface SqlParseOk {
    * that a conflict clause existed rather than silently dropping it.
    */
   readonly conflictClauseTruncated?: boolean;
+  /** True when the truncated conflict clause tells the app about existing rows:
+   *  `DO NOTHING` (the affected-row count says whether the row was there) or
+   *  `DO UPDATE … RETURNING` (the merged row carries the old values). Such an
+   *  INSERT reads its target table. */
+  readonly conflictReadsTarget?: boolean;
 }
 
 export interface SqlParseFail {
@@ -987,7 +992,7 @@ export function splitSqlStatements(sql: string): string[] {
  * @param sql The SQL text to scan.
  * @returns The prefix before a top-level `ON CONFLICT` clause, plus a flag recording that a clause was truncated.
  */
-export function truncateConflictClause(sql: string): { text: string; truncated: boolean } {
+export function truncateConflictClause(sql: string): { text: string; truncated: boolean; readsTarget: boolean } {
   let i = 0;
   let quote: QuoteChar | null = null;
   let depth = 0;
@@ -1021,13 +1026,14 @@ export function truncateConflictClause(sql: string): { text: string; truncated: 
         const after = sql[i + 11];
         const afterOk = after === undefined || !/[a-z0-9_]/i.test(after);
         if (afterOk) {
-          return { text: sql.slice(0, i).trim(), truncated: true };
+          const clause = sql.slice(i).replace(/'(?:''|[^'])*'/g, "''");
+          return { text: sql.slice(0, i).trim(), truncated: true, readsTarget: /\bdo\s+nothing\b|\breturning\b/i.test(clause) };
         }
       }
     }
     i++;
   }
-  return { text: sql, truncated: false };
+  return { text: sql, truncated: false, readsTarget: false };
 }
 
 /** One part of a collation name: a bare identifier or a `"…"` / `` `…` `` quoted
@@ -1187,7 +1193,7 @@ function astifyWithRetry(text: string, dialect: Dialect): AstifyResult {
 
 /** Parse one already-normalized statement string into a single-statement result. */
 function parseSingleStatement(text: string, dialect: Dialect): SqlParseResult {
-  const { text: toParse, truncated } = truncateConflictClause(text);
+  const { text: toParse, truncated, readsTarget } = truncateConflictClause(text);
   let astified: AstifyResult;
   try {
     astified = astifyWithRetry(toParse, dialect);
@@ -1195,6 +1201,7 @@ function parseSingleStatement(text: string, dialect: Dialect): SqlParseResult {
     return { ok: false, reason: error instanceof Error ? error.message : String(error) };
   }
   const conflictClauseTruncated = truncated || undefined;
+  const conflictReadsTarget = readsTarget || undefined;
   if (Array.isArray(astified)) {
     if (astified.length === 0) {
       // The grammar consumed the input but produced no statement (e.g. a
@@ -1202,15 +1209,15 @@ function parseSingleStatement(text: string, dialect: Dialect): SqlParseResult {
       return { ok: false, reason: 'SQL did not produce a statement' };
     }
     if (astified.length === 1) {
-      return { ok: true, ast: astified[0], kind: statementKind(astified[0].type), conflictClauseTruncated };
+      return { ok: true, ast: astified[0], kind: statementKind(astified[0].type), conflictClauseTruncated, conflictReadsTarget };
     }
     // A `;` the splitter missed — parse all of them and report the program.
-    return { ok: true, ast: astified[0], kind: statementKind(astified[0].type), statements: astified, conflictClauseTruncated };
+    return { ok: true, ast: astified[0], kind: statementKind(astified[0].type), statements: astified, conflictClauseTruncated, conflictReadsTarget };
   }
   if (astified === null || typeof astified !== 'object') {
     return { ok: false, reason: 'SQL did not produce a statement' };
   }
-  return { ok: true, ast: astified, kind: statementKind(astified.type), conflictClauseTruncated };
+  return { ok: true, ast: astified, kind: statementKind(astified.type), conflictClauseTruncated, conflictReadsTarget };
 }
 
 /**
@@ -1474,6 +1481,9 @@ export interface TolerantSqlProgram {
   /** Indices into `statements` whose text carried a top-level `ON CONFLICT`
    *  clause truncated before parsing (see {@link truncateConflictClause}). */
   readonly truncatedConflictIndices: readonly number[];
+  /** Indices into `statements` whose truncated conflict clause reads the target
+   *  table (`DO NOTHING` or `RETURNING`; see {@link SqlParseResult}). */
+  readonly conflictReadIndices: readonly number[];
 }
 
 /**
@@ -1502,15 +1512,16 @@ export interface TolerantSqlProgram {
  */
 export function parseSqlProgramTolerant(text: string, dialect: Dialect, recognizeNoFactsDdl: boolean = true): TolerantSqlProgram {
   const trimmed = text.trim();
-  if (trimmed.length === 0) return { statements: [], failures: [], truncatedConflictIndices: [] };
+  if (trimmed.length === 0) return { statements: [], failures: [], truncatedConflictIndices: [], conflictReadIndices: [] };
   if (TEMPLATE_PLACEHOLDER.test(stripComments(trimmed))) {
-    return { statements: [], failures: [{ index: 0, reason: 'templated migration (contains {{…}} placeholder — not SQL until rendered)' }], truncatedConflictIndices: [] };
+    return { statements: [], failures: [{ index: 0, reason: 'templated migration (contains {{…}} placeholder — not SQL until rendered)' }], truncatedConflictIndices: [], conflictReadIndices: [] };
   }
   const normalized = applyDeclaredNormalizations(trimmed, dialect);
   const parts = splitSqlStatements(normalized);
   const statements: AST[] = [];
   const failures: SqlStatementFailure[] = [];
   const truncatedConflictIndices: number[] = [];
+  const conflictReadIndices: number[] = [];
   parts.forEach((part, index) => {
     if (recognizeNoFactsDdl && isNoTableFactsDdl(part)) {
       statements.push(NO_FACTS_MARKER);
@@ -1519,6 +1530,7 @@ export function parseSqlProgramTolerant(text: string, dialect: Dialect, recogniz
     const result = parseSingleStatement(normalizeWarehouseColumnTypes(part), dialect);
     if (result.ok) {
       if (result.conflictClauseTruncated) truncatedConflictIndices.push(statements.length);
+      if (result.conflictReadsTarget) conflictReadIndices.push(statements.length);
       // A part can still parse to several statements (a `;` the splitter missed,
       // e.g. inside a comment-stripped span or a construct the splitter does not
       // model). `result.ast` is only the first of them — keep the rest, or the
@@ -1528,7 +1540,7 @@ export function parseSqlProgramTolerant(text: string, dialect: Dialect, recogniz
       failures.push({ index, reason: result.reason, sql: part });
     }
   });
-  return { statements, failures, truncatedConflictIndices };
+  return { statements, failures, truncatedConflictIndices, conflictReadIndices };
 }
 
 // ─── Relation (table) extraction ─────────────────────────────────────────────
@@ -1880,7 +1892,18 @@ function collectRenameTargetsRecursive(node: AST, names: Set<string>): void {
  *  DELETE's `from` duplicates its `table` (node-sql-parser carries both), so only
  *  `table` is emitted as the write; a `CREATE` is emitted only for `CREATE TABLE`
  *  (a `CREATE INDEX`/`CREATE VIEW` names no stored table the rules track). */
-function emitDirectRelations(ast: AST, out: TypedRelation[], conflictClauseTruncated: boolean): void {
+/** An INSERT the parser kept whole that still reads its target because it
+ *  skips the row on conflict: MySQL `INSERT IGNORE`, SQLite `INSERT OR IGNORE`.
+ *  A plain `INSERT … RETURNING id` returns the row just written, not one that
+ *  was there, and an upsert that only folds the old row into the new one
+ *  (`ON DUPLICATE KEY UPDATE`, `OR REPLACE`) returns nothing: both stay writes. */
+function insertReadsTarget(ast: AST): boolean {
+  const node = ast as { prefix?: unknown; or?: unknown };
+  if (typeof node.prefix === 'string' && /\bignore\b/i.test(node.prefix)) return true;
+  return Array.isArray(node.or) && node.or.some((o) => /^ignore$/i.test(String((o as { value?: unknown })?.value)));
+}
+
+function emitDirectRelations(ast: AST, out: TypedRelation[], conflictClauseTruncated: boolean, conflictReadsTarget = false): void {
   const table = (ast as { table?: unknown }).table;
   switch (ast.type) {
     case 'select': {
@@ -1891,8 +1914,13 @@ function emitDirectRelations(ast: AST, out: TypedRelation[], conflictClauseTrunc
     }
     case 'insert':
     case 'replace': {
-      if (Array.isArray(table)) for (const entry of table) pushTypedRelation(out, entry, 'insert', conflictClauseTruncated);
-      else pushTypedRelation(out, table, 'insert', conflictClauseTruncated);
+      const targets = Array.isArray(table) ? table : [table];
+      for (const entry of targets) pushTypedRelation(out, entry, 'insert', conflictClauseTruncated);
+      // An insert that skips on conflict or returns rows tells the app about the
+      // rows already there, so it reads its target too.
+      if (ast.type === 'insert' && (conflictReadsTarget || insertReadsTarget(ast))) {
+        for (const entry of targets) pushTypedRelation(out, entry, 'select', conflictClauseTruncated);
+      }
       break;
     }
     case 'update': {
@@ -1917,10 +1945,10 @@ function emitDirectRelations(ast: AST, out: TypedRelation[], conflictClauseTrunc
   }
 }
 
-function walkTyped(ast: AST, out: TypedRelation[], conflictClauseTruncated: boolean): void {
+function walkTyped(ast: AST, out: TypedRelation[], conflictClauseTruncated: boolean, conflictReadsTarget = false): void {
   // The truncation flag applies to the *top-level* statement only — a nested
   // statement (CTE body, subquery) carries no `ON CONFLICT` of its own.
-  emitDirectRelations(ast, out, conflictClauseTruncated);
+  emitDirectRelations(ast, out, conflictClauseTruncated, conflictReadsTarget);
   for (const nested of nestedStatements(ast)) walkTyped(nested, out, false);
 }
 
@@ -1932,10 +1960,12 @@ function walkTyped(ast: AST, out: TypedRelation[], conflictClauseTruncated: bool
  *  unread" rather than a plain INSERT.
  * @param statements The parsed statements of the program.
  * @param truncatedConflictIndices Indices into `statements` whose `ON CONFLICT` clause was truncated.
+ * @param conflictReadIndices Indices into `statements` whose truncated conflict clause reads the target (`DO NOTHING` / `RETURNING`).
  * @returns The typed relations, with CTE names and ALTER RENAME targets subtracted. */
 export function collectTypedRelations(
   statements: AST[],
   truncatedConflictIndices: ReadonlySet<number> = new Set(),
+  conflictReadIndices: ReadonlySet<number> = new Set(),
 ): TypedRelation[] {
   const cte = new Set<string>();
   const rename = new Set<string>();
@@ -1945,7 +1975,7 @@ export function collectTypedRelations(
   }
   const out: TypedRelation[] = [];
   statements.forEach((stmt, index) => {
-    walkTyped(stmt, out, truncatedConflictIndices.has(index));
+    walkTyped(stmt, out, truncatedConflictIndices.has(index), conflictReadIndices.has(index));
   });
   return out.filter((r) => !cte.has(r.table.toLowerCase()) && !rename.has(r.table.toLowerCase()));
 }
