@@ -70,3 +70,43 @@ describe('per-element write gets write advice', () => {
     expect(found[0].suggestion).toContain(DISMISS);
   });
 });
+
+/** The loop-query findings for a TypeScript function over a typed `db` handle. */
+async function tsLoopQueries(lines: string[]) {
+  const content = ['const db: D1Database = getDb();', '', ...lines].join('\n');
+  return (await runLoopQueriesSlice([{ path: '/p/src/org.ts', content }], undefined, 'sqlite')).filter((f) => f.ruleId === 'loop-query');
+}
+
+describe('a chain walk one row per pass is still per-item', () => {
+  it('a loop that follows the first row to its parent is reported', async () => {
+    expect(await tsLoopQueries([
+      'export async function ancestors(id) {',
+      '  const path = [];',
+      '  let current = id;',
+      '  while (current) {',
+      "    const rows = await db.query('SELECT * FROM orgs WHERE id = ? LIMIT 1', [current]);",
+      '    if (rows.length === 0) break;',
+      '    path.unshift(rows[0]);',
+      '    current = rows[0].parentId;',
+      '  }',
+      '  return path;',
+      '}',
+    ])).toHaveLength(1);
+  });
+
+  it('a loop that reads a whole level per pass and advances from all of it is not', async () => {
+    expect(await tsLoopQueries([
+      'export async function descendants(id) {',
+      '  const out = [];',
+      '  let level = [id];',
+      '  while (level.length > 0) {',
+      "    const children = await db.query('SELECT * FROM orgs WHERE parent_id IN (?)', [level]);",
+      '    if (children.length === 0) break;',
+      '    out.push(...children);',
+      '    level = children.map((c) => c.id);',
+      '  }',
+      '  return out;',
+      '}',
+    ])).toEqual([]);
+  });
+});

@@ -44,6 +44,7 @@ import type {
 } from '../types.js';
 import { NOT_A_LOOP } from '../types.js';
 import { listedArguments } from '../callArguments.js';
+import { advancesFromWholeResult } from '../loopCursor.js';
 
 // ---------------------------------------------------------------------------
 // Source code storage
@@ -678,7 +679,7 @@ class GoPredicates extends GoExtraction {
     const range = n.namedChildren.find((c) => c?.type === 'range_clause');
     if (range) return { walks: goRangesOverLiteral(range.childForFieldName('right')) ? 'literal' : 'data', endsInExit, writes };
     const clause = n.namedChildren.find((c) => c?.type === 'for_clause');
-    const drainsPages = (statements?.namedChildren ?? []).some((s) => s?.type === 'if_statement' && goLeavesWhenEmpty(s));
+    const drainsPages = goDrainsPages(statements?.namedChildren ?? []);
     return { walks: clause?.childForFieldName('condition') ? 'data' : 'none', endsInExit, writes, drainsPages };
   }
 
@@ -716,14 +717,26 @@ class GoPredicates extends GoExtraction {
 // Optional capabilities slice
 // ---------------------------------------------------------------------------
 
-/** `if len(x) == 0 { return … }` / `{ break }`: the loop leaves when `x` is empty. */
-function goLeavesWhenEmpty(stmt: TreeSitterNode): boolean {
+/** `if len(x) == 0 { return … }` / `{ break }`: the loop leaves when `x` is empty. Returns `x`, or null. */
+function goLeavesWhenEmpty(stmt: TreeSitterNode): string | null {
   const condition = stmt.childForFieldName('condition')?.text.replace(/\s+/g, '') ?? '';
-  if (!/^len\([\w.]+\)==0$/.test(condition)) return false;
+  const tested = /^len\(([\w.]+)\)==0$/.exec(condition)?.[1];
+  if (!tested) return null;
   const block = stmt.childForFieldName('consequence');
   const body = block?.namedChildren.find((c) => c?.type === 'statement_list') ?? block;
   const only = body?.namedChildren.filter((c) => c && c.type !== 'comment');
-  return only?.length === 1 && (only[0]?.type === 'return_statement' || only[0]?.type === 'break_statement');
+  return only?.length === 1 && (only[0]?.type === 'return_statement' || only[0]?.type === 'break_statement') ? tested : null;
+}
+
+/** Does a Go loop drain pages: leave when a fetch is empty, and advance from the whole of it? */
+function goDrainsPages(statements: readonly (TreeSitterNode | null)[]): boolean {
+  const values = statements
+    .filter((s): s is TreeSitterNode => s?.type === 'assignment_statement')
+    .map((s) => s.childForFieldName('right')?.text ?? '');
+  return statements.some((s) => {
+    const tested = s?.type === 'if_statement' ? goLeavesWhenEmpty(s) : null;
+    return tested !== null && advancesFromWholeResult(values, tested);
+  });
 }
 
 class GoOptionalCapabilities extends GoPredicates {

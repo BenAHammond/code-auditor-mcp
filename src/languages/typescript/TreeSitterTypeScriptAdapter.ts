@@ -49,6 +49,7 @@ import { NOT_A_LOOP } from '../types.js';
 import { admitsOnlyIdentifierText } from '../identifierPattern.js';
 import { isFieldOnlyWrittenSafe } from './tsFieldWrites.js';
 import { listedArguments } from '../callArguments.js';
+import { advancesFromWholeResult } from '../loopCursor.js';
 
 // ---------------------------------------------------------------------------
 // Source code storage
@@ -1021,8 +1022,7 @@ class TsPredicatesOptional extends TsPublicApi {
     const last = body?.type === 'statement_block' ? body.namedChildren.filter((c) => c && c.type !== 'comment').at(-1) : body;
     const endsInExit = last?.type === 'return_statement' || last?.type === 'break_statement' || last?.type === 'throw_statement';
     const writes = tsWrittenNames(n);
-    const drainsPages = body?.type === 'statement_block'
-      && body.namedChildren.some((s) => s?.type === 'if_statement' && tsLeavesWhenEmpty(s));
+    const drainsPages = body?.type === 'statement_block' && tsDrainsPages(body);
     switch (n.type) {
       case 'for_in_statement':
         return { walks: n.childForFieldName('right')?.type === 'array' ? 'literal' : 'data', endsInExit, writes };
@@ -2689,15 +2689,29 @@ function tsWrittenNames(node: TreeSitterNode): Set<string> {
   return names;
 }
 
-/** `if (x.length === 0) break;` / `if (!x.length) return …`: the loop leaves when `x` is empty. */
-function tsLeavesWhenEmpty(stmt: TreeSitterNode): boolean {
+/** `if (x.length === 0) break;` / `if (!x.length) return …`: the loop leaves when `x` is empty. Returns `x`, or null. */
+function tsLeavesWhenEmpty(stmt: TreeSitterNode): string | null {
   const condition = stmt.childForFieldName('condition')?.text.replace(/[\s()]/g, '') ?? '';
-  if (!/^(?:[\w.]+\.length===?0|![\w.]+\.length)$/.test(condition)) return false;
+  const m = /^(?:([\w.]+)\.length===?0|!([\w.]+)\.length)$/.exec(condition);
+  const tested = m?.[1] ?? m?.[2];
+  if (!tested) return null;
   const consequence = stmt.childForFieldName('consequence');
   const only = consequence?.type === 'statement_block'
     ? consequence.namedChildren.filter((c) => c && c.type !== 'comment')
     : consequence ? [consequence] : [];
-  return only.length === 1 && (only[0]?.type === 'return_statement' || only[0]?.type === 'break_statement');
+  return only.length === 1 && (only[0]?.type === 'return_statement' || only[0]?.type === 'break_statement') ? tested : null;
+}
+
+/** Does a TypeScript loop body drain pages: leave when a fetch is empty, and advance from the whole of it? */
+function tsDrainsPages(body: TreeSitterNode): boolean {
+  const values = body.namedChildren
+    .map((s) => (s?.type === 'expression_statement' ? s.namedChildren[0] : null))
+    .filter((e): e is TreeSitterNode => e?.type === 'assignment_expression' || e?.type === 'augmented_assignment_expression')
+    .map((e) => e.childForFieldName('right')?.text ?? '');
+  return body.namedChildren.some((s) => {
+    const tested = s?.type === 'if_statement' ? tsLeavesWhenEmpty(s) : null;
+    return tested !== null && advancesFromWholeResult(values, tested);
+  });
 }
 
 /**
