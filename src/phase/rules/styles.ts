@@ -406,6 +406,8 @@ function detectOffScaleValues(
     const isFontSize = property === 'font-size';
     const scaleSet = isFontSize ? declaredScale.fontSize : declaredScale.spacing;
     if (scaleSet.size === 0) continue;
+    // A value one of the project's named spacing tokens declares is its own.
+    const declaredValues = isFontSize ? scaleSet : new Set([...scaleSet, ...declaredScale.spacingNamed]);
     const scaleValues = [...scaleSet].sort((a, b) => a - b);
     const label = isFontSize ? 'font-size scale' : 'spacing scale';
 
@@ -423,7 +425,7 @@ function detectOffScaleValues(
 
     for (const { decl, px } of parsed) {
       if (px === 0) continue;
-      if (!scaleSet.has(px)) {
+      if (!declaredValues.has(px)) {
         out.push(report(
           decl.file_path,
           decl.line,

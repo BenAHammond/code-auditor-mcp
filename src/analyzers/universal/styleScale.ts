@@ -28,8 +28,11 @@ export interface StyleTokenLike {
 
 /** A declared design scale, derived from the project's own tokens. */
 export interface DeclaredScale {
-  /** px values the project's spacing tokens declare (margin/padding/gap). */
+  /** px values of the project's spacing scale steps (margin/padding/gap). */
   spacing: Set<number>;
+  /** px values of its named spacing tokens (`--space-gap: 3px`): not steps of
+   *  the scale, but a value equal to one is the project's own, not off it. */
+  spacingNamed: Set<number>;
   /** px values the project's font-size tokens declare (font-size). */
   fontSize: Set<number>;
 }
@@ -121,17 +124,17 @@ export function nearestScaleText(px: number, values: readonly number[]): string 
 
 /** Build the declared scale from the project's own token rows. @param tokens The project's style token rows. @returns The declared spacing/font-size scale. */
 export function buildDeclaredScale(tokens: readonly StyleTokenLike[]): DeclaredScale {
-  const scale: DeclaredScale = { spacing: new Set(), fontSize: new Set() };
+  const scale: DeclaredScale = { spacing: new Set(), spacingNamed: new Set(), fontSize: new Set() };
   for (const t of tokens) {
     // Exclude the bundled Tailwind default palette (see buildTokenValueMap) — a
     // project that did not declare its own tokens has no declared scale.
     if (t.file_path === 'built-in defaults') continue;
     const category = tokenScaleCategory(t.name);
-    if (!category || (category === 'spacing' && !isScaleStep(t.name))) continue;
+    if (!category) continue;
     const px = parseLengthToPx(t.value);
     if (px === null) continue;
-    if (category === 'spacing') scale.spacing.add(px);
-    else scale.fontSize.add(px);
+    if (category === 'font-size') scale.fontSize.add(px);
+    else (isScaleStep(t.name) ? scale.spacing : scale.spacingNamed).add(px);
   }
   return scale;
 }

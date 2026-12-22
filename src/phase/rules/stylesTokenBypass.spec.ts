@@ -103,6 +103,15 @@ describe('off-scale — which tokens make the declared scale', () => {
     expect(found[0].message).toContain('Nearest scale values: 12px or 16px');
   });
 
+  it('a value equal to a named spacing token is the project\'s own, not off the scale', async () => {
+    const steps = ['4px', '8px', '12px', '16px'].map((v, i) => cssToken(`--space-${i + 1}`, v));
+    const tokens = [...steps, cssToken('--space-gap', '3px')];
+    expect(await offScale(tokens, '3px')).toEqual([]);
+    const off = await offScale(tokens, '5px');
+    expect(off.length).toBe(20);
+    expect(off[0].message).toContain('Nearest scale values: 4px or 8px');
+  });
+
   it('a typography scale named by role is a scale: its sizes are on it', async () => {
     const sizes = [['caption', '0.75rem'], ['small', '0.8125rem'], ['body', '0.9375rem'], ['title', '1.1875rem']]
       .map(([n, v]) => cssToken(`--text-${n}`, v));
