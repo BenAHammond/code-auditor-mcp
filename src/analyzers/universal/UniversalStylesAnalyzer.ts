@@ -29,7 +29,7 @@ import {
 import {
   buildDeclarationBlocks, clusterDistinctColors, flagFileMechanismMixing, flagSimilarBlockPairs,
   levenshteinDistance, matchBypassToken, normalizeForTokenMatch, parseNormalizedValueType, buildTokenValueMap,
-  type DeclarationBlock, type StyleDeclRow, type StyleViolationClassification,
+  type BypassToken, type DeclarationBlock, type StyleDeclRow, type StyleViolationClassification,
   type StylesViolationReporter as SharedStylesReporter,
   isUncheckableClassName, nearMissClassFinding,
 } from '../../phase/rules/styles.js';
@@ -414,7 +414,7 @@ interface StyleDetectorInputs {
   cfg: StylesAnalyzerConfig;
   declarations: StyleDeclRow[];
   classUsage: StyleClassUsageRow[];
-  tokenValueMap: Map<string, { name: string; valueType: string | null }>;
+  tokenValueMap: Map<string, BypassToken[]>;
   declaredScale: DeclaredScale;
   definedClassIndex?: DefinedClassIndex;
 }
@@ -824,7 +824,7 @@ class StylesStructureDetectors {
    */
   detectTokenBypass(
     declarations: StyleDeclRow[],
-    tokenValueMap: Map<string, {name: string; valueType: string | null}>,
+    tokenValueMap: Map<string, BypassToken[]>,
     cfg: StylesAnalyzerConfig,
   ): Violation[] {
     const violations: Violation[] = [];

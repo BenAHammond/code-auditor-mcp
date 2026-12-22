@@ -509,10 +509,10 @@ const VAR_REFERENCE = /^var\(\s*--[\w-]+\s*(?:,.*)?\)$/;
  */
 export function matchBypassToken(
   d: StyleDeclRow,
-  tokenValueMap: Map<string, { name: string; valueType: string | null }>,
+  tokenValueMap: Map<string, BypassToken[]>,
   categoricalExclusions: Set<string>,
   scaleProps: Set<string>,
-): { name: string; valueType: string | null } | null {
+): BypassToken | null {
   if (d.token_ref) return null;
   if (d.property.startsWith('--') || d.property.startsWith('$')) return null;
   if (categoricalExclusions.has(d.property)) return null;
@@ -523,7 +523,9 @@ export function matchBypassToken(
   // `var(--x)` already references a token; it cannot bypass one.
   if (VAR_REFERENCE.test(normalized)) return null;
 
-  const tokenInfo = tokenValueMap.get(normalized);
+  // A token of another kind holding the same value (`--row-pad-x: 9px` for a
+  // `border-radius: 9px`) is a coincidence, not the token this property bypassed.
+  const tokenInfo = tokenForProperty(d.property, tokenValueMap.get(normalized) ?? []);
   if (!tokenInfo) return null;
 
   if (tokenInfo.valueType !== null) {
@@ -545,21 +547,78 @@ export function matchBypassToken(
  */
 export function buildTokenValueMap(
   tokens: StyleTokenRow[],
-): Map<string, { name: string; valueType: string | null }> {
-  const tokenValueMap = new Map<string, { name: string; valueType: string | null }>();
+): Map<string, BypassToken[]> {
+  const tokenValueMap = new Map<string, BypassToken[]>();
   for (const t of tokens) {
     if (t.file_path === 'built-in defaults') continue;
     const key = normalizeForTokenMatch(t.value);
     if (VAR_REFERENCE.test(key)) continue;
     const normalizedTokenVal = normalizeValue(t.value, '__token__');
-    tokenValueMap.set(key, { name: t.name, valueType: normalizedTokenVal?.type ?? null });
+    const entry = { name: t.name, valueType: normalizedTokenVal?.type ?? null };
+    tokenValueMap.set(key, [...(tokenValueMap.get(key) ?? []), entry]);
   }
   return tokenValueMap;
 }
 
+/** A design token a raw value can bypass. */
+export interface BypassToken { name: string; valueType: string | null }
+
+/** What a style value is for: the kinds a token and a property are compared by. */
+type StyleKind = 'radius' | 'space' | 'size' | 'color' | 'type' | 'shadow';
+
+/** Tailwind theme keys name their kind outright. */
+const THEME_KINDS: ReadonlyArray<[RegExp, StyleKind]> = [
+  [/^borderRadius\./, 'radius'], [/^(spacing|padding|margin|gap|inset)\./, 'space'],
+  [/^(width|height|minWidth|maxWidth|minHeight|maxHeight|size)\./, 'size'],
+  [/^(colors|textColor|backgroundColor|borderColor)\./, 'color'],
+  [/^(fontSize|lineHeight|letterSpacing|fontWeight|fontFamily)\./, 'type'], [/^boxShadow\./, 'shadow'],
+];
+
+/** Name segments that say a token's kind, checked in this order. */
+const SEGMENT_KINDS: ReadonlyArray<[RegExp, StyleKind]> = [
+  [/^(radius|radii|rounded)$/, 'radius'],
+  [/^(font|text|leading|tracking|weight|typography)$/, 'type'],
+  [/^(shadow|elevation)$/, 'shadow'],
+  [/^(pad|padding|margin|gap|space|spacing|inset|indent|gutter)$/, 'space'],
+  [/^(height|width|size|min|max)$/, 'size'],
+  [/^(color|colour|bg|background|fg|foreground|accent|surface|ink|fill|stroke)$/, 'color'],
+];
+
+/**
+ * A token's kind from its name (`--radius-control` → radius,
+ * `--cc-row-margin-y` → space, `borderRadius.card` → radius), or null when the
+ * name does not say (`--brand`, `--cc-card`).
+ */
+function tokenKind(name: string): StyleKind | null {
+  for (const [re, kind] of THEME_KINDS) if (re.test(name)) return kind;
+  const segments = name.replace(/^--|^\$/, '').toLowerCase().split(/[-_.]+/);
+  for (const [re, kind] of SEGMENT_KINDS) if (segments.some((s) => re.test(s))) return kind;
+  return null;
+}
+
+/** A property's kind (`border-top-left-radius` → radius), or null when any token may fit it. */
+function propertyKind(property: string): StyleKind | null {
+  if (property.endsWith('radius')) return 'radius';
+  if (/^(padding|margin|gap|row-gap|column-gap|inset|top|right|bottom|left)(-|$)/.test(property)) return 'space';
+  if (/^(width|height|min-width|max-width|min-height|max-height|flex-basis)$/.test(property)) return 'size';
+  if (property === 'color' || property.endsWith('-color') || /^(background|fill|stroke)$/.test(property)) return 'color';
+  if (/^(font-|line-height|letter-spacing)/.test(property)) return 'type';
+  if (property.endsWith('shadow')) return 'shadow';
+  return null;
+}
+
+/** Of the tokens holding a value, the one a property should use: one of its kind, else one whose kind is unknown. */
+function tokenForProperty(property: string, candidates: readonly BypassToken[]): BypassToken | null {
+  const want = propertyKind(property);
+  if (want === null) return candidates[0] ?? null;
+  return candidates.find((t) => tokenKind(t.name) === want)
+    ?? candidates.find((t) => tokenKind(t.name) === null)
+    ?? null;
+}
+
 function detectTokenBypass(
   declarations: StyleDeclRow[],
-  tokenValueMap: Map<string, { name: string; valueType: string | null }>,
+  tokenValueMap: Map<string, BypassToken[]>,
   cfg: StylesConfig,
   report: StylesViolationReporter,
 ): Finding[] {

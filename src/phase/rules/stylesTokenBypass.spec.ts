@@ -35,7 +35,7 @@ describe('token-bypass — var() references and alias tokens', () => {
   });
 
   it('does not key alias tokens in the lookup', () => {
-    expect([...buildTokenValueMap(TOKENS).values()].map((t) => t.name)).toEqual(['--base']);
+    expect([...buildTokenValueMap(TOKENS).values()].flat().map((t) => t.name)).toEqual(['--base']);
   });
 });
 
@@ -146,5 +146,33 @@ describe('off-scale — where the value sits on the scale', () => {
     expect(nearestScaleText(20, [12, 16])).toBe('It is above the largest scale value, 16px.');
     expect(nearestScaleText(2, [4, 8])).toBe('It is below the smallest scale value, 4px.');
     expect(nearestScaleText(5, [])).toBe('The scale declares no values.');
+  });
+});
+
+/** A raw declaration of `property` in a stylesheet. */
+function decl(property: string, raw: string): StyleDeclRow {
+  return { property, raw_value: raw, normalized_value: null, mechanism: 'css', file_path: 'src/page.css', line: 1, context: null, token_ref: null };
+}
+
+/** The token a raw `property: raw` bypasses, given `tokens`. */
+const bypassed = (tokens: Array<[string, string]>, property: string, raw: string) =>
+  matchBypassToken(
+    decl(property, raw),
+    buildTokenValueMap(tokens.map(([name, value]) => ({ name, value, file_path: 'src/tokens.css', mechanism: 'css-custom-property' })) as TokenRows),
+    new Set(),
+    new Set(),
+  )?.name ?? null;
+
+describe('token-bypass — the token named fits the property', () => {
+  it('token of another kind not named: a padding token is not what a border-radius bypassed', () => {
+    expect(bypassed([['--row-pad-x', '9px']], 'border-radius', '9px')).toBeNull();
+  });
+
+  it('token of the property\'s kind still named, when another kind holds the same value', () => {
+    expect(bypassed([['--row-pad-x', '9px'], ['--radius-control', '9px']], 'border-radius', '9px')).toBe('--radius-control');
+  });
+
+  it('token of unknown kind still matched', () => {
+    expect(bypassed([['--brand', '#123456']], 'color', '#123456')).toBe('--brand');
   });
 });
