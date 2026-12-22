@@ -539,6 +539,10 @@ export function memoWrappedNames(root: ASTNode, sourceCode: string): Set<string>
     if (node.type === 'call_expression' && wrapperName(node.children?.[0], sourceCode) === 'memo') {
       const first = findChildOfType(node, 'arguments')?.children?.find((c) => c.type !== '(' && c.type !== ',');
       if (first?.type === 'identifier') names.add(getNodeText(first, sourceCode));
+      // `const Row = memo(RowInner)`: parents render `<Row>`, so the binding is memo too.
+      const declarator = node.parent?.type === 'variable_declarator' ? node.parent : null;
+      const binding = declarator?.children?.[0];
+      if (binding?.type === 'identifier') names.add(getNodeText(binding, sourceCode));
     }
     stack.push(...(node.children ?? []));
   }

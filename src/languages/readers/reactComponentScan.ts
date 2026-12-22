@@ -50,6 +50,8 @@ export interface ComponentScanResult {
   components: ComponentMetadata[];
   imports: ComponentImport[];
   parseErrors?: string[];
+  /** Names wrapped in or bound to `memo(…)` in this file, scanned as components or not. */
+  memoNames?: string[];
 }
 
 /**
@@ -185,7 +187,8 @@ export function scanParsedFile(
     filePath,
     components: state.components,
     imports: state.imports,
-    parseErrors: state.errors.length > 0 ? state.errors : undefined
+    parseErrors: state.errors.length > 0 ? state.errors : undefined,
+    memoNames: [...memoByReference],
   };
 }
 

@@ -1609,6 +1609,8 @@ export interface ComponentScanResult {
   imports: ComponentImport[];
   fileHash?: string;
   parseErrors?: string[];
+  /** Names wrapped in or bound to `memo(…)` in this file, scanned as components or not. */
+  memoNames?: string[];
 }
 
 // Dependency Tracking Types

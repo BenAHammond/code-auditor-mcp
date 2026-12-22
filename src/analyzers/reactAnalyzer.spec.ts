@@ -131,25 +131,34 @@ describe('react performance — inline function props reach only memo-wrapped re
     const found = await runReactComponentsSlice(Object.entries(files).map(([path, content]) => ({ path, content })), { checkUnnecessaryRerenders: true });
     return found.filter((f) => f.ruleId === 'performance' && /inline function/.test(f.message));
   }
+  const INLINE_PICK = 'onSelect={() => pick(id)}';
   const LIST = (attr: string) => `import { Row } from './Row';\nexport function List({ id, pick }) {\n  return <Row ${attr} />;\n}\n`;
 
   it('does NOT report an inline handler passed to a plain function component', async () => {
     expect(await perf({
       '/app/Row.tsx': 'export function Row({ onSelect }) {\n  return <div onClick={onSelect}>row</div>;\n}\n',
-      '/app/List.tsx': LIST('onSelect={() => pick(id)}'),
+      '/app/List.tsx': LIST(INLINE_PICK),
     })).toEqual([]);
   });
 
   it('reports an inline handler passed to a memo-wrapped component, saying why', async () => {
     const found = await perf({
       '/app/Row.tsx': "import { memo } from 'react';\nexport const Row = memo(function Row({ onSelect }) {\n  return <div onClick={onSelect}>row</div>;\n});\n",
-      '/app/List.tsx': LIST('onSelect={() => pick(id)}'),
+      '/app/List.tsx': LIST(INLINE_PICK),
     });
     expect(found).toHaveLength(1);
     expect(found[0].file).toBe('/app/List.tsx');
     expect(found[0].line).toBe(3);
     expect(found[0].message).toBe("'Row' is wrapped in memo, but 'List' passes it an inline function as onSelect: a new function on every render, so the memo never skips a render");
     expect(found[0].suggestion).toContain('useCallback');
+  });
+
+  it('reports an inline handler passed to a memo binding of a differently named component', async () => {
+    const found = await perf({
+      '/app/Row.tsx': "import { memo } from 'react';\nfunction RowInner({ onSelect }) {\n  return <div onClick={onSelect}>row</div>;\n}\nexport const Row = memo(RowInner);\n",
+      '/app/List.tsx': LIST(INLINE_PICK),
+    });
+    expect(found.map((f) => [f.file, f.line])).toEqual([['/app/List.tsx', 3]]);
   });
 
   it('does NOT report an identifier handler passed to a memo-wrapped component', async () => {

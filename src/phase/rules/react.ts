@@ -84,9 +84,10 @@ function toFinding(v: ReactViolation): Finding {
  *  `checkAccessibility`, `requireKeyProps`), so a rule that filters this output
  *  to its own `rule` inherits the gate exactly. */
 function perComponent(all: ComponentScanResult[], cfg: ReactAnalyzerConfig): ReactViolation[] {
-  const memoComponents = new Set(
-    all.flatMap((sr) => (sr.components ?? []).filter((c) => c.componentType === 'memo').map((c) => c.name)),
-  );
+  const memoComponents = new Set([
+    ...all.flatMap((sr) => (sr.components ?? []).filter((c) => c.componentType === 'memo').map((c) => c.name)),
+    ...all.flatMap((sr) => sr.memoNames ?? []),
+  ]);
   const out: ReactViolation[] = [];
   for (const sr of all) {
     for (const comp of sr.components ?? []) {

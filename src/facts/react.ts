@@ -19,6 +19,8 @@ export type ReactComponentScan = {
   components: ReactComponentMetadata[];
   imports: ReactComponentImport[];
   parseErrors?: string[];
+  /** Names wrapped in or bound to `memo(…)` in this file, scanned as components or not. */
+  memoNames?: string[];
 };
 
 /** The serializable projection of `ComponentMetadata` (the scanner's fields). */
