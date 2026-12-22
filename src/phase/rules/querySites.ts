@@ -43,6 +43,21 @@ function functionLabel(site: QuerySiteFact): string {
   return site.functionName ?? `fn:${site.functionLine}:${site.functionColumn}`;
 }
 
+/** `3, 5 and 9`: the distinct lines, in order. */
+function listLines(lines: readonly number[]): string {
+  const sorted = [...new Set(lines)].sort((a, b) => a - b).map(String);
+  return sorted.length <= 1 ? sorted.join('') : `${sorted.slice(0, -1).join(', ')} and ${sorted[sorted.length - 1]}`;
+}
+
+/** What to do with a function that issues too many queries. */
+function tooManyQueriesFix(label: string): string {
+  return `Split '${label}' by step: move each group of statements (a lookup, a write) into its own named function, ` +
+    'so this one reads as the sequence of steps; if they must share one transaction, pass the transaction to them. ' +
+    'Statements that fetch rows the next one needs can often become one query with a join. ' +
+    'If the function is already one coherent unit, dismiss this finding with that reason ' +
+    '(`code-audit dismiss <fingerprint> --reason "…"`).';
+}
+
 /** Re-homes `checkQueryPatterns` over the `query-sites` fact. */
 function detectTooManyQueries(facts: readonly QuerySiteFact[], thresholds: ThresholdValues): Finding[] {
   // Resolve the ceiling once — the message must never print "undefined". Falls
@@ -54,7 +69,7 @@ function detectTooManyQueries(facts: readonly QuerySiteFact[], thresholds: Thres
   // Group query sites by enclosing-function identity. A site's count toward a
   // function is the number of sites whose enclosing function is that function —
   // a relation, which cannot double-count a nested closure by construction.
-  const byFunction = new Map<string, { label: string; file: string; line: number; column: number; count: number }>();
+  const byFunction = new Map<string, { label: string; file: string; line: number; column: number; count: number; siteLines: number[] }>();
   for (const site of facts) {
     if (site.functionLine === null || site.functionColumn === null) continue; // top-level: not a function
     const key = functionKey(site);
@@ -66,10 +81,12 @@ function detectTooManyQueries(facts: readonly QuerySiteFact[], thresholds: Thres
         line: site.functionLine,
         column: site.functionColumn,
         count: 0,
+        siteLines: [],
       };
       byFunction.set(key, entry);
     }
     entry.count++;
+    entry.siteLines.push(site.line);
   }
 
   const findings: Finding[] = [];
@@ -78,7 +95,9 @@ function detectTooManyQueries(facts: readonly QuerySiteFact[], thresholds: Thres
     findings.push({
       ruleId: 'too-many-queries',
       severity: 'high',
-      message: `Function '${entry.label}' has ${entry.count} queries, exceeding the maximum of ${maxQueries}`,
+      message: `Function '${entry.label}' has ${entry.count} queries, exceeding the maximum of ${maxQueries}` +
+        ` (lines ${listLines(entry.siteLines)}).`,
+      suggestion: tooManyQueriesFix(entry.label),
       file: entry.file,
       line: entry.line,
       column: entry.column,
