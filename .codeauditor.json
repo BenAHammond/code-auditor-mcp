@@ -478,6 +478,26 @@
       "message": "src/languages/readers/ holds the walks every language shares and names no language. Put the language-specific answer in that language's folder (src/languages/<lang>/) behind the reader's syntax interface, and pick it from a table keyed by language (see readers/shortCircuits.ts).",
       "pattern": "$A !== 'lua'",
       "path": "src/languages/readers/**/!(*.spec|*.test).ts"
+    },
+    {
+      "id": "core-is-closed:packages",
+      "kind": "import-ban",
+      "severity": "critical",
+      "message": "src/core/ is the portable core: plain facts in, findings out, written so it can move to a native (Rust) core unchanged. It imports no npm package and no Node built-in; take what it needs as a fact or a parameter from the layer above.",
+      "module": "!(.|..)/**",
+      "except": [
+        "!(src/core/**)",
+        "src/core/**/*.spec.ts",
+        "src/core/**/*.test.ts"
+      ]
+    },
+    {
+      "id": "core-is-closed:repo",
+      "kind": "module-boundary",
+      "severity": "critical",
+      "message": "src/core/ is the portable core: it imports only src/facts/ and other src/core/ files. Anything else in the repo sits above it; pass what core needs in as a fact or a parameter.",
+      "from": "src/core/**/!(*.spec|*.test).ts",
+      "to": "src/!(core|facts)/**"
     }
   ]
 }
