@@ -131,6 +131,8 @@ export interface StyleDeclRow {
   column?: number;
   context: string | null;
   token_ref: string | null;
+  /** The at-rules the declaration sits in (`@media (prefers-color-scheme: dark)`), or null at top level. */
+  variant_context?: string | null;
 }
 
 interface StyleTokenRow {
@@ -153,6 +155,7 @@ function toDeclRow(d: StylesDeclaration): StyleDeclRow {
     ...(d.column !== undefined ? { column: d.column } : {}),
     context: d.context,
     token_ref: d.tokenRef,
+    variant_context: d.variantContext,
   };
 }
 
@@ -789,6 +792,8 @@ export interface DeclarationBlock {
   key: string;
   filePath: string;
   context: string;
+  /** The at-rules around the block; '' at top level. */
+  variant: string;
   line: number;
   declCount: number;
   valueSet: Set<string>;
@@ -808,7 +813,8 @@ export function buildDeclarationBlocks(
   const blocks = new Map<string, StyleDeclRow[]>();
   for (const d of declarations) {
     if (!d.context) continue;
-    const key = `${d.file_path}::${d.context}`;
+    // A selector inside `@media (…)` is a different rule from the same selector outside it.
+    const key = `${d.file_path}::${d.variant_context ?? ''}::${d.context}`;
     const list = blocks.get(key) || [];
     list.push(d);
     blocks.set(key, list);
@@ -821,6 +827,7 @@ export function buildDeclarationBlocks(
         key,
         filePath: decls[0].file_path,
         context: decls[0].context!,
+        variant: decls[0].variant_context ?? '',
         line: decls[0].line,
         declCount: decls.length,
         valueSet,
@@ -972,7 +979,11 @@ function detectDeclarationSetSimilarity(
   report: StylesViolationReporter,
 ): Finding[] {
   const blockEntries = buildDeclarationBlocks(declarations, cfg.declarationSetMinDeclarations);
-  return flagSimilarBlockPairs(blockEntries, cfg.declarationSetSimilarityThreshold, report);
+  // Rules in different at-rule contexts cannot be merged into one rule, so
+  // only blocks in the same context are compared.
+  const byVariant = new Map<string, DeclarationBlock[]>();
+  for (const b of blockEntries) byVariant.set(b.variant, [...(byVariant.get(b.variant) ?? []), b]);
+  return [...byVariant.values()].flatMap((blocks) => flagSimilarBlockPairs(blocks, cfg.declarationSetSimilarityThreshold, report));
 }
 
 // ── Detector 7: Z-Index Inventory ───────────────────────────────────────────
