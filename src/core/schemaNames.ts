@@ -81,7 +81,7 @@ export const DYNAMIC_SQL_FIX =
   'check it against a fixed list of allowed names, or quote it with the driver\'s identifier quoting, before building the query.';
 
 /** The dynamic-sql-construction suggestion: the fix, then the dismiss path for a value fixed in code. */
-export const DYNAMIC_SQL_SUGGESTION = `${DYNAMIC_SQL_FIX} If every spliced value is fixed in this program (a constant or an allowlisted name this audit could not follow), keep it and dismiss this finding with that reason (\`code-audit dismiss <fingerprint> --reason "…"\`).`;
+export const DYNAMIC_SQL_SUGGESTION = `${DYNAMIC_SQL_FIX} If every spliced value is fixed in this program (a constant or an allowlisted name), or is checked against a pattern that admits no quote, whitespace or comment marker (an identifier regex, a character allowlist), by a check this audit could not follow, keep it and dismiss this finding with that reason (\`code-audit dismiss <fingerprint> --reason "…"\`).`;
 
 /** Name prefixes the engines reserve for their own catalogs: every PostgreSQL
  *  system catalog and view (`pg_class`, `pg_namespace`, `pg_stat_activity`) is
