@@ -257,7 +257,7 @@ export const RULE_REGISTRY: Record<string, Readonly<RuleRegistryEntry>> = {
   'switch-size': {
     input: ['files'],
     resolvable: false,
-    message: 'Switch or type switch has many case clauses.',
+    message: 'Switch statement has {count} case clauses (`default` included), more than the limit of 8.',
     docs: 'switch-size',
     thresholds: [],
     thresholdRationale: 'Go analyzer: 5 flagged idiomatic dispatch switches (HTTP status / command maps). 8 cases suggests a table-driven lookup. Hardcoded in the Go analyzer (not a TS config key).',

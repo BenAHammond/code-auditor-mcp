@@ -497,6 +497,9 @@ const functionSize: RuleDefinition<typeof FUNCTION_SIZE_NEEDS> = {
 
 // ── switch-size (Go) ────────────────────────────────────────────────────────
 
+/** Most case clauses (`default` included) a switch may have before it is reported. */
+const SWITCH_CASE_LIMIT = 8;
+
 const switchSize: RuleDefinition<typeof SWITCH_SIZE_NEEDS> = {
   id: 'switch-size',
   analyzer: 'solid',
@@ -511,14 +514,18 @@ const switchSize: RuleDefinition<typeof SWITCH_SIZE_NEEDS> = {
     const out: Finding[] = [];
     for (const sw of ctx.facts['switches']) {
       // The Go binary's hardcoded threshold (8 cases, `default` included).
-      if (sw.caseCount <= 8) continue;
-      out.push(finding({
-        ruleId: 'switch-size', severity: 'high',
-        message: sw.kind === 'type-switch'
-          ? 'Type switch has many case clauses. Consider consolidating related cases; a type switch over a sealed set is maintainable, but an open set grows unwieldy.'
-          : 'Switch statement has many case clauses. Consider consolidating related cases or a table-driven lookup.',
-        file: sw.file, line: sw.line, column: 0, symbol: undefined,
-      }));
+      if (sw.caseCount <= SWITCH_CASE_LIMIT) continue;
+      const typeSwitch = sw.kind === 'type-switch';
+      out.push({
+        ...finding({
+          ruleId: 'switch-size', severity: 'high',
+          message: `${typeSwitch ? 'Type switch' : 'Switch statement'} has ${sw.caseCount} case clauses (\`default\` included), more than the limit of ${SWITCH_CASE_LIMIT}.`,
+          file: sw.file, line: sw.line, column: 0, symbol: undefined,
+        }),
+        suggestion: typeSwitch
+          ? 'Move the per-type behaviour behind an interface method each type implements, or merge cases that do the same thing (`case A, B:`). A type switch over a closed set of types may stay if every case is distinct.'
+          : 'If each case maps a value to a result, replace the cases with a lookup table (a map from case value to result, with the default as the missing-key branch). Otherwise merge cases that do the same thing (`case a, b:`) or move each case body into its own function.',
+      });
     }
     return out;
   },
