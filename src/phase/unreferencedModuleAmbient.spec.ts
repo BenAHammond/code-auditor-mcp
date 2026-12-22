@@ -78,16 +78,20 @@ describe('unreferenced-module: files a package.json script runs by path', () => 
   const GEN = { path: '/proj/tools/gen.mjs', content: 'export function gen() {}\n' };
   const OLD = { path: '/proj/src/old.ts', content: 'export function old() {}\n' };
 
-  it('reads the files script commands name, flags and --opt=value included', () => {
+  it('reads the files script commands run or load, and not files they only read', () => {
     expect(scriptEntryFiles('/proj', {
       'test:smoke': 'playwright test --config playwright.config.deploy.ts tests/deploy/smoke.spec.ts',
-      gen: 'node tools/gen.mjs && echo done',
+      gen: 'node tools/gen.mjs out.js && echo done',
       seed: 'tsx --tsconfig=tsconfig.json ./scripts/seed.ts',
-      lint: 'eslint "src/**/*.ts" --max-warnings=0',
+      icons: 'pnpm exec tsx src/ops/sync-icons.ts',
+      direct: './bin/release.mjs --dry-run',
+      lint: 'eslint deprecations.js "src/**/*.ts" --max-warnings=0',
+      format: 'prettier --write src/index.ts',
     }).sort()).toEqual([
+      '/proj/bin/release.mjs',
       '/proj/playwright.config.deploy.ts',
       '/proj/scripts/seed.ts',
-      '/proj/tests/deploy/smoke.spec.ts',
+      '/proj/src/ops/sync-icons.ts',
       '/proj/tools/gen.mjs',
     ]);
   });

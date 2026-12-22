@@ -556,26 +556,58 @@ export function readPackageEntryPoints(projectRoot: string): PackageEntryPoints 
 /** A source file a script command can name: a JS/TS module path. */
 const SCRIPT_FILE = /^[\w@.\/-]+\.(?:[cm]?[jt]sx?)$/;
 
+/** Programs whose next file argument is the module they execute. */
+const RUNNERS = new Set(['node', 'tsx', 'ts-node', 'ts-node-esm', 'bun', 'deno', 'vite-node', 'esno', 'esr', 'babel-node', 'jiti', 'sucrase-node']);
+
+/** Options whose value is a file the tool loads (`--config playwright.config.ts`). */
+const CONFIG_OPTIONS = new Set(['--config', '-c']);
+
+/** The token as a path: quotes stripped, `--opt=value` read as its value. */
+function tokenValue(token: string): string {
+  return token.replace(/^--?[\w-]+=/, '').replace(/^['"]|['"]$/g, '');
+}
+
+/** The file one command runs or loads, if it names one by path. */
+function commandFiles(tokens: readonly string[]): string[] {
+  const out: string[] = [];
+  const isFile = (t: string): boolean => SCRIPT_FILE.test(tokenValue(t)) && !t.includes('*');
+  // A command that is itself a path (`./scripts/build.mjs`) executes it.
+  if (tokens[0] && isFile(tokens[0])) out.push(tokenValue(tokens[0]));
+  let runnerSeen = false;
+  tokens.forEach((t, i) => {
+    const flag = t.split('=')[0];
+    if (CONFIG_OPTIONS.has(flag)) {
+      const value = t.includes('=') ? t : tokens[i + 1];
+      if (value && isFile(value)) out.push(tokenValue(value));
+      return;
+    }
+    if (RUNNERS.has(t)) { runnerSeen = true; return; }
+    // The runner's first file argument is the module it runs; later ones are its own arguments.
+    if (runnerSeen && !t.startsWith('-') && isFile(t)) { out.push(tokenValue(t)); runnerSeen = false; }
+  });
+  return out;
+}
+
 /**
- * The files a package's scripts name by path (`playwright test --config
- * playwright.config.deploy.ts`, `node tools/gen.mjs`): the tool loads each
- * directly, so it is an entry point however little imports it. A command is
- * split on `&&`, `||`, `;` and `|`, then on spaces; a `--flag=value` token is
- * read as its value. Globs and flags are not files.
+ * The files a package's scripts run or load by path: the file a runner
+ * executes (`node tools/gen.mjs`, `pnpm exec tsx src/ops/sync.ts`), a config a
+ * tool loads (`playwright test --config playwright.config.deploy.ts`), or a
+ * script executed directly. Each is an entry point however little imports it.
+ * A file a command only reads as input (`eslint deprecations.js`, `prettier
+ * --write x.ts`) is not run, so it is not one. A command is split on `&&`,
+ * `||`, `;` and `|`, then on spaces.
  *
  * @param manifestDir - Absolute directory holding the package.json.
  * @param scripts - The manifest's `scripts` object.
- * @returns Absolute paths of the files the commands name, resolved against the manifest's directory.
+ * @returns Absolute paths of the files the commands run or load, resolved against the manifest's directory.
  */
 export function scriptEntryFiles(manifestDir: string, scripts: unknown): string[] {
   if (!scripts || typeof scripts !== 'object' || Array.isArray(scripts)) return [];
   const out = new Set<string>();
   for (const command of Object.values(scripts as Record<string, unknown>)) {
     if (typeof command !== 'string') continue;
-    for (const token of command.split(/&&|\|\||;|\|/).flatMap((part) => part.trim().split(/\s+/))) {
-      const value = token.replace(/^--?[\w-]+=/, '').replace(/^['"]|['"]$/g, '');
-      if (value.startsWith('-') || value.includes('*') || !SCRIPT_FILE.test(value)) continue;
-      out.add(normalizePath(path.resolve(manifestDir, value)));
+    for (const part of command.split(/&&|\|\||;|\|/)) {
+      for (const file of commandFiles(part.trim().split(/\s+/))) out.add(normalizePath(path.resolve(manifestDir, file)));
     }
   }
   return [...out];
