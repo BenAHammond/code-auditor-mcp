@@ -238,45 +238,33 @@ function isChainedFurther(call: ASTNode, adapter: LanguageAdapter): boolean {
 }
 
 /**
- * Extract the callee text from a call_expression node.
+ * The callee text of a call (`db.exec` for `db.exec(q)`), as the adapter reads
+ * the call's shape.
  *
- * @param node The call_expression node.
+ * @param node The call node.
  * @param adapter The language adapter for the file's syntax.
  * @param sourceCode The raw source text.
- * @returns The callee text (e.g. "db.exec"), or null when absent.
+ * @returns The callee text, or null when the node is not a call.
  */
 export function getCallee(node: ASTNode, adapter: LanguageAdapter, sourceCode: string): string | null {
-  // For db.exec() → callee is "db.exec"
-  if (!node.children) return null;
-  for (const child of node.children) {
-    const type = adapter.getNodeType(child);
-    if (
-      type === 'identifier' ||
-      type === 'member_expression' ||
-      type === 'call_expression'
-    ) {
-      return adapter.getNodeText(child, sourceCode).trim();
-    }
-  }
-  return null;
+  const callee = adapter.callTarget(node)?.callee;
+  return callee ? adapter.getNodeText(callee, sourceCode).trim() : null;
+}
+
+/** A tagged template's template (`sql\`…\``): a template literal sitting on the call itself, not in an argument list. */
+function taggedTemplateOf(node: ASTNode, adapter: LanguageAdapter): ASTNode | undefined {
+  return node.children?.find((child) => adapter.isTemplateLiteral(child));
 }
 
 /**
- * Check whether a call_expression has a template string argument.
+ * Check whether a call is a tagged template (its template sits on the call).
  *
- * @param node The call_expression node.
+ * @param node The call node.
  * @param adapter The language adapter for the file's syntax.
- * @returns True when a template-string argument is present.
+ * @returns True when the call carries a template literal of its own.
  */
 export function hasTemplateArgument(node: ASTNode, adapter: LanguageAdapter): boolean {
-  if (!node.children) return false;
-  for (const child of node.children) {
-    const type = adapter.getNodeType(child);
-    if (type === 'template_string') {
-      return true;
-    }
-  }
-  return false;
+  return taggedTemplateOf(node, adapter) !== undefined;
 }
 
 /**
@@ -288,22 +276,14 @@ export function hasTemplateArgument(node: ASTNode, adapter: LanguageAdapter): bo
  * @returns The trimmed template text, or null when absent.
  */
 export function getTemplateText(node: ASTNode, adapter: LanguageAdapter, sourceCode: string): string | null {
-  if (!node.children) return null;
-  for (const child of node.children) {
-    const type = adapter.getNodeType(child);
-    if (type === 'template_string') {
-      const text = adapter.getNodeText(child, sourceCode).trim();
-      // A template literal's source text includes its surrounding backticks
-      // (`` `SELECT …` ``). node-sql-parser rejects a statement wrapped in
-      // backticks, so strip them before handing the SQL to the AST parser —
-      // the same unwrap `getFirstStringArgument` already does for string args.
-      if (text.startsWith('`') && text.endsWith('`')) {
-        return text.slice(1, -1);
-      }
-      return text;
-    }
-  }
-  return null;
+  const template = taggedTemplateOf(node, adapter);
+  if (!template) return null;
+  const text = adapter.getNodeText(template, sourceCode).trim();
+  // A template literal's source text includes its surrounding backticks
+  // (`` `SELECT …` ``). node-sql-parser rejects a statement wrapped in
+  // backticks, so strip them before handing the SQL to the AST parser —
+  // the same unwrap `getFirstStringArgument` already does for string args.
+  return text.startsWith('`') && text.endsWith('`') ? text.slice(1, -1) : text;
 }
 
 /**
@@ -319,7 +299,7 @@ export function getTemplateText(node: ASTNode, adapter: LanguageAdapter, sourceC
 function queryArguments(node: ASTNode, adapter: LanguageAdapter): ASTNode[] {
   const args = [...adapter.callArguments(node)];
   const sqlArgumentOf = LEADING_ARGUMENT_READERS[adapter.name];
-  if (node.type !== 'call_expression' || !sqlArgumentOf) return args;
+  if (!adapter.callTarget(node) || !sqlArgumentOf) return args;
   const sql = sqlArgumentOf(getRawNode(node));
   const at = sql ? args.findIndex((a) => a.range[0] === sql.startIndex) : -1;
   return at >= 0 ? args.slice(at) : args;
@@ -780,15 +760,13 @@ function receiverChainHoldsSql(
   sourceCode: string,
 ): boolean {
   let callee = getCallExpressionCallee(callNode, adapter);
-  while (callee && (callee.type === 'member_expression' || callee.type === 'selector_expression')) {
-    const object = adapter.getChildren(callee)[0];
-    if (!object) return false;
-    const inner = unwrapExpression(object, adapter);
-    if (inner.type === 'member_expression' || inner.type === 'selector_expression') {
+  for (let access = callee && adapter.memberAccess(callee); access; access = callee && adapter.memberAccess(callee)) {
+    const inner = unwrapExpression(access.object, adapter);
+    if (adapter.memberAccess(inner)) {
       callee = inner;
       continue;
     }
-    if (inner.type !== 'call_expression') return false;
+    if (!adapter.callTarget(inner)) return false;
     const own = readCallSqlArgument(inner, ast, adapter, sourceCode);
     if (own.sqlText !== null && isSqlEvidence(own.sqlText, DEFAULT_SQL_DIALECT)) return true;
     // The statement's SQL is held in an identifier that cannot be read: that call
@@ -934,8 +912,6 @@ export function readSqlArguments(
   adapter: LanguageAdapter,
   sourceCode: string,
 ): (SqlArgReading | null)[] | null {
-  const argsNode = adapter.getChildren(callNode).find((c) => c.type === 'arguments');
-  if (!argsNode) return null;
   const readings: (SqlArgReading | null)[] = [];
   for (const arg of adapter.callArguments(callNode)) {
     readings.push(readSqlArgument(arg, ast, adapter, sourceCode));
@@ -1065,16 +1041,15 @@ function initializerBuildsStatements(
   sourceCode: string,
 ): boolean {
   const outerCallee = getCallExpressionCallee(callNode, adapter);
-  if (!outerCallee || (outerCallee.type !== 'member_expression' && outerCallee.type !== 'selector_expression')) return false;
+  if (!outerCallee || !adapter.memberAccess(outerCallee)) return false;
   const root = resolveReceiverRoot(outerCallee, adapter, sourceCode);
   if (root === null) return false;
 
   const value = findDeclaratorValue(identifier, declLine, ast, adapter, sourceCode);
   if (!value) return false;
   const init = unwrapExpression(value, adapter);
-  if (init.type !== 'call_expression') return false;
-  const args = adapter.getChildren(init).find((c) => c.type === 'arguments');
-  const callbacks = args ? adapter.getChildren(args).filter((c) => FUNCTION_NODE_TYPES.has(c.type)) : [];
+  if (!adapter.callTarget(init)) return false;
+  const callbacks = adapter.callArguments(init).filter((c) => FUNCTION_NODE_TYPES.has(c.type));
   if (callbacks.length === 0) return false;
 
   return callbacks.every((fn) => {
@@ -1091,9 +1066,9 @@ function buildsStatementOn(
   adapter: LanguageAdapter,
   sourceCode: string,
 ): boolean {
-  if (expr.type !== 'call_expression') return false;
+  if (!adapter.callTarget(expr)) return false;
   const callee = getCallExpressionCallee(expr, adapter);
-  if (!callee || (callee.type !== 'member_expression' && callee.type !== 'selector_expression')) return false;
+  if (!callee || !adapter.memberAccess(callee)) return false;
   if (resolveReceiverRoot(callee, adapter, sourceCode) !== root) return false;
   if (receiverChainHoldsSql(expr, ast, adapter, sourceCode)) return true;
   const own = readCallSqlArgument(expr, ast, adapter, sourceCode);
