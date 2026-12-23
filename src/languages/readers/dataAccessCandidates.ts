@@ -226,15 +226,10 @@ function collectChainMethods(
   out: string[] = [],
 ): string[] {
   const t = adapter.getNodeType(node);
-  if (t === 'member_expression' || t === 'selector_expression') {
-    const children = adapter.getChildren(node);
-    const object = children.find((c) => {
-      const ct = adapter.getNodeType(c);
-      return ct !== '.' && ct !== 'property_identifier' && ct !== 'field_identifier';
-    });
-    if (object) collectChainMethods(object, adapter, sourceCode, out);
-    const prop = extractMemberExpressionProperty(node, adapter, sourceCode);
-    if (prop) out.push(prop);
+  const member = adapter.memberAccess(node);
+  if (member) {
+    collectChainMethods(member.object, adapter, sourceCode, out);
+    out.push(member.property);
   } else if (t === 'call_expression') {
     const callee = getCallExpressionCallee(node, adapter);
     if (callee) collectChainMethods(callee, adapter, sourceCode, out);
@@ -659,12 +654,9 @@ function hasProperty(node: ASTNode, prop: string, adapter: LanguageAdapter, sour
   return memberPropertyName(node, adapter, sourceCode) === prop;
 }
 
-/** The property_identifier text of a member_expression, or null. */
-function memberPropertyName(node: ASTNode, adapter: LanguageAdapter, sourceCode: string): string | null {
-  const prop = adapter.getChildren(node).find(
-    c => adapter.getNodeType(c) === 'property_identifier',
-  );
-  return prop ? adapter.getNodeText(prop, sourceCode) : null;
+/** The property name of a member access, or null. */
+function memberPropertyName(node: ASTNode, adapter: LanguageAdapter, _sourceCode: string): string | null {
+  return adapter.memberAccess(node)?.property ?? null;
 }
 
 /**
@@ -867,10 +859,7 @@ function memberObjectText(
   adapter: LanguageAdapter,
   sourceCode: string,
 ): string | null {
-  const object = adapter.getChildren(node).find((c) => {
-    const t = adapter.getNodeType(c);
-    return t !== 'property_identifier' && t !== 'field_identifier' && t !== '.';
-  });
+  const object = adapter.memberAccess(node)?.object;
   return object ? adapter.getNodeText(object, sourceCode) : null;
 }
 
@@ -1127,11 +1116,11 @@ export function isPrepareAssignedToVariable(
   while (stack.length) {
     const n = stack.pop();
     if (n === undefined) break;
-    const t = adapter.getNodeType(n);
-    if (t === 'member_expression' || t === 'selector_expression') {
-      if (extractMemberExpressionProperty(n, adapter, sourceCode) === 'bind') {
-        const receiver = memberObjectNode(n, adapter);
-        if (receiver && adapter.getNodeType(receiver) === 'identifier'
+    const member = adapter.memberAccess(n);
+    if (member) {
+      if (member.property === 'bind') {
+        const receiver = member.object;
+        if (adapter.getNodeType(receiver) === 'identifier'
             && adapter.getNodeText(receiver, sourceCode) === varName) {
           return true;
         }
@@ -1233,11 +1222,7 @@ function collectPatternTables(
 /** The immediate object (receiver) child of a member/selector expression —
  *  the child that is neither `.` nor the property identifier. */
 function memberObjectNode(node: ASTNode, adapter: LanguageAdapter): ASTNode | null {
-  const children = adapter.getChildren(node);
-  return children.find((c) => {
-    const ct = adapter.getNodeType(c);
-    return ct !== '.' && ct !== 'property_identifier' && ct !== 'field_identifier';
-  }) ?? null;
+  return adapter.memberAccess(node)?.object ?? null;
 }
 
 /** The unquoted body of a string/template literal node, or null. */
@@ -1302,11 +1287,11 @@ function collectOrmTableReferences(
   if (t === 'call_expression') {
     const callee = getCallExpressionCallee(node, adapter);
     if (callee) {
-      const calleeType = adapter.getNodeType(callee);
-      if (calleeType === 'member_expression' || calleeType === 'selector_expression') {
-        const method = extractMemberExpressionProperty(callee, adapter, sourceCode);
-        const receiverNode = memberObjectNode(callee, adapter);
-        const receiverName = receiverNode && adapter.getNodeType(receiverNode) === 'identifier'
+      const calleeMember = adapter.memberAccess(callee);
+      if (calleeMember) {
+        const method = calleeMember.property;
+        const receiverNode = calleeMember.object;
+        const receiverName = adapter.getNodeType(receiverNode) === 'identifier'
           ? adapter.getNodeText(receiverNode, sourceCode)
           : null;
         const firstArg = adapter.callArguments(node)[0] ?? null;
@@ -1325,23 +1310,20 @@ function collectOrmTableReferences(
       }
       collectOrmTableReferences(callee, adapter, sourceCode, tables, vendor);
     }
-  } else if (t === 'member_expression' || t === 'selector_expression') {
+  } else if (adapter.memberAccess(node)) {
     // db.<table>.<method>() — Drizzle's table-access idiom. The receiver is the
     // member `db.<table>`, whose property names the table; the root must be the
     // bare `db` identifier (not `appDb`/`foo`), mirroring the old `db\.…` regex.
     const object = memberObjectNode(node, adapter);
-    if (object && (adapter.getNodeType(object) === 'member_expression'
-        || adapter.getNodeType(object) === 'selector_expression')) {
-      const innerProp = extractMemberExpressionProperty(object, adapter, sourceCode);
-      const innerObject = memberObjectNode(object, adapter);
-      if (innerProp && innerObject && adapter.getNodeType(innerObject) === 'identifier'
-          && adapter.getNodeText(innerObject, sourceCode) === 'db') {
-        tables.add(innerProp);
-      }
+    const inner = object ? adapter.memberAccess(object) : null;
+    if (inner && adapter.getNodeType(inner.object) === 'identifier'
+        && adapter.getNodeText(inner.object, sourceCode) === 'db') {
+      tables.add(inner.property);
     }
     if (object) collectOrmTableReferences(object, adapter, sourceCode, tables, vendor);
   } else if (t === 'subscript_expression') {
-    const object = memberObjectNode(node, adapter);
+    // `x[i]`: the subscripted object is the first child.
+    const object = adapter.getChildren(node)[0];
     if (object) collectOrmTableReferences(object, adapter, sourceCode, tables, vendor);
   }
 }
@@ -2152,14 +2134,9 @@ export function collectTransactionWrappedFunctions(
         if (name) wrapped.add(name);
         return;
       }
-      if (adapter.getNodeType(innerCallee) !== 'member_expression') return;
-      const obj = adapter.getChildren(innerCallee).find(
-        (c) => adapter.getNodeType(c) !== 'property_identifier',
-      );
-      const objText = obj ? adapter.getNodeText(obj, sourceCode) : '';
-      if (objText !== 'this') return;
-      const prop = memberPropertyName(innerCallee, adapter, sourceCode);
-      if (prop) wrapped.add(prop);
+      const member = adapter.memberAccess(innerCallee);
+      if (!member || adapter.getNodeText(member.object, sourceCode) !== 'this') return;
+      wrapped.add(member.property);
     });
   }
   return wrapped;

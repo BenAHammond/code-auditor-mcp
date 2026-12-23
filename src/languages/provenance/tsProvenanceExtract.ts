@@ -731,24 +731,16 @@ export function wrapperSqlParams(fn: ASTNode, adapter: LanguageAdapter, sourceCo
  * For `db.prepare` → "prepare", for `db.sql.prepare` → "prepare"
  *
  * @param node the member/selector expression node
- * @param adapter the language adapter used to read children
- * @param sourceCode the file source text for reading node text
- * @returns the property identifier text, or `null`
+ * @param adapter the language adapter, whose memberAccess reads the shape
+ * @param _sourceCode unused: the syntax tree carries the property text; kept so existing callers need no change
+ * @returns the property name, or `null` for anything that is not a member access
  */
 export function extractMemberExpressionProperty(
   node: ASTNode,
   adapter: LanguageAdapter,
-  sourceCode: string,
+  _sourceCode: string,
 ): string | null {
-  const children = adapter.getChildren(node);
-  // The property is the last non-dot child
-  for (let i = children.length - 1; i >= 0; i--) {
-    const child = children[i];
-    if (child.type === 'property_identifier' || child.type === 'field_identifier') {
-      return adapter.getNodeText(child, sourceCode);
-    }
-  }
-  return null;
+  return adapter.memberAccess(node)?.property ?? null;
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
