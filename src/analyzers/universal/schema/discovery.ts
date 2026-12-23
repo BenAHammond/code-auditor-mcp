@@ -597,34 +597,15 @@ export function getArgStringLiteral(
   sourceCode: string,
   argIndex: number
 ): string | null {
-  if (!node.children) return null;
-  for (const child of node.children) {
-    const type = adapter.getNodeType(child);
-    if (type === 'arguments' && child.children) {
-      let stringCount = 0;
-      for (const arg of child.children) {
-        const argType = adapter.getNodeType(arg);
-        if (
-          argType === 'string' ||
-          argType === 'template_string'
-        ) {
-          if (stringCount === argIndex) {
-            const text = adapter.getNodeText(arg, sourceCode).trim();
-            if (
-              (text.startsWith("'") && text.endsWith("'")) ||
-              (text.startsWith('"') && text.endsWith('"')) ||
-              (text.startsWith('`') && text.endsWith('`'))
-            ) {
-              return text.slice(1, -1);
-            }
-            return text;
-          }
-          stringCount++;
-        }
-      }
-    }
-  }
-  return null;
+  if (adapter.callTarget(node) === null) return null;
+  const arg = adapter.callArguments(node).filter((a) => adapter.isStringLiteral(a))[argIndex];
+  if (!arg) return null;
+  const text = adapter.getNodeText(arg, sourceCode).trim();
+  const quoted =
+    (text.startsWith("'") && text.endsWith("'")) ||
+    (text.startsWith('"') && text.endsWith('"')) ||
+    (text.startsWith('`') && text.endsWith('`'));
+  return quoted ? text.slice(1, -1) : text;
 }
 
 /**
@@ -678,7 +659,7 @@ export function extractCalleeTables(
 ): void {
   const { ast, adapter, sourceCode } = ctx;
   const nodes = adapter.findNodes(ast, {
-    custom: (n: ASTNode) => adapter.getNodeType(n) === 'call_expression',
+    custom: (n: ASTNode) => adapter.callTarget(n) !== null,
   });
 
   for (const node of nodes) {
@@ -730,13 +711,7 @@ export function extractDecoratorTables(
     if (!node.children) continue;
 
     // Find the call_expression child (decorator with args, e.g. @Entity('tbl'))
-    let callExpr: ASTNode | null = null;
-    for (const child of node.children) {
-      if (adapter.getNodeType(child) === 'call_expression') {
-        callExpr = child;
-        break;
-      }
-    }
+    const callExpr = node.children.find((child) => adapter.callTarget(child) !== null) ?? null;
     if (!callExpr) continue; // bare decorator — no args to extract
 
     const callee = getCallee(callExpr, adapter, sourceCode);
