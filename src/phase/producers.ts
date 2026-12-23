@@ -346,7 +346,7 @@ const conditionalAssertionsProcess = (file: ParsedFile): FactFragment<'condition
 };
 const specialCasesProcess = (file: ParsedFile): FactFragment<'special-cases'> => {
   const f = file as AstFile;
-  return findSpecialCases(f.ast.root, f.source).map((c) => ({ file: f.file, ...c }));
+  return findSpecialCases(f.ast.root, f.source, f.adapter.name).map((c) => ({ file: f.file, ...c }));
 };
 const droppedErrorsProcess = (file: ParsedFile): FactFragment<'dropped-errors'> => {
   const f = file as AstFile;

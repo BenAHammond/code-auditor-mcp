@@ -32,7 +32,7 @@ async function specialCased(files: Record<string, string>, source: string): Prom
   const adapter = LanguageRegistry.getInstance().getAdapterForFile(source);
   if (!adapter) throw new Error(`no adapter for ${source}`);
   const ast = await adapter.parse(source, files[source]);
-  const facts = findSpecialCases(ast.root, files[source]).map((c) => ({ ...c, file: source }));
+  const facts = findSpecialCases(ast.root, files[source], adapter.name).map((c) => ({ ...c, file: source }));
   return detectFixtureSpecialCases(facts, fixtureMatches(facts, root), isTest, root).map((f) => `${f.ruleId}:${f.line}:${/in (\S+:\d+),/.exec(f.message)?.[1]}`);
 }
 
