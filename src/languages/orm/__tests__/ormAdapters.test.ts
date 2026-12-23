@@ -110,13 +110,6 @@ function makeAdapter(
 
 const SELECT_USERS = 'db.select().from(users)';
 
-/** An AST holding one call node at 10:4, whose text the mock adapter serves. */
-function textAst(make: (file: string, nodes: ASTNode[]) => AST, file: string): AST {
-  const node = makeNode('call_expression', 10, 4);
-  const ast = make(file, [node]);
-  (ast as any).__nodes = [node];
-  return ast;
-}
 
 const DRIZZLE_IMPORT = 'import { eq } from "drizzle-orm";';
 
@@ -126,6 +119,14 @@ function drizzleRefs(drizzle: DrizzleAdapter, source: string): OrmTableReference
   const ast = parseFile('/fixture/queries.ts', source);
   if (!ts || !ast) throw new Error('the TypeScript adapter did not parse the fixture');
   return drizzle.extractTableReferences(ast, ts, source);
+}
+
+/** The table references the Prisma adapter reads from real TypeScript source at `file`, parsed in memory. */
+function prismaRefs(prisma: PrismaAdapter, file: string, source: string): OrmTableReference[] {
+  const ts = LanguageRegistry.getInstance().getAdapterForFile('/fixture/queries.ts');
+  const ast = parseFile('/fixture/queries.ts', source);
+  if (!ts || !ast) throw new Error('the TypeScript adapter did not parse the fixture');
+  return prisma.extractTableReferences({ ...ast, filePath: file }, ts, source);
 }
 
 /** The definitions the Prisma adapter reads from a `schema.prisma` source. */
@@ -342,57 +343,30 @@ describe('PrismaAdapter', () => {
       ['extracts count → select', 'prisma.user.count({ where: { active: true } })', 'user', 'select'],
       ['extracts aggregate → select', 'prisma.user.aggregate({ _count: { id: true } })', 'user', 'select'],
     ])('%s', (_name, text, table, type) => {
-      const refs = adapter.extractTableReferences(textAst(makeAST, 'src/user.service.ts'), makeAdapter(new Map([['10:4', text]])), '');
+      const refs = prismaRefs(adapter, 'src/user.service.ts', `await ${text};\n`);
       expect(refs).toHaveLength(1);
       expect(refs[0]).toMatchObject({ table, type });
     });
 
     it('skips .prisma schema files (no query calls)', () => {
-      const node = makeNode('call_expression', 1, 0);
-      const ast = makeAST('prisma/schema.prisma', [node]);
-      (ast as any).__nodes = [node];
-
-      const texts = new Map([
-        ['1:0', 'model User { }'],
-      ]);
-
-      const refs = adapter.extractTableReferences(ast, makeAdapter(texts), '');
-      expect(refs).toHaveLength(0);
+      expect(prismaRefs(adapter, 'prisma/schema.prisma', 'await prisma.user.findMany();\n')).toHaveLength(0);
     });
 
     it('skips unknown operations (not in PRISMA_OPERATIONS map)', () => {
-      const node = makeNode('call_expression', 60, 4);
-      const ast = makeAST('src/service.ts', [node]);
-      (ast as any).__nodes = [node];
-
-      const texts = new Map([
-        ['60:4', 'prisma.$transaction([...])'],
-      ]);
-
-      const refs = adapter.extractTableReferences(ast, makeAdapter(texts), '');
-      expect(refs).toHaveLength(0);
+      expect(prismaRefs(adapter, 'src/service.ts', 'await prisma.$transaction([]);\n')).toHaveLength(0);
     });
 
     it('skips a model call written inside a string argument', () => {
-      const refs = adapter.extractTableReferences(
-        textAst(makeAST, 'src/user.service.ts'),
-        makeAdapter(new Map([['10:4', "expect(run('prisma.user.findMany()')).toBe(1)"]])),
-        '',
-      );
-      expect(refs).toEqual([]);
+      expect(prismaRefs(adapter, 'src/user.service.ts', "expect(run('prisma.user.findMany()')).toBe(1);\n")).toEqual([]);
     });
 
     it('skips non-prisma calls', () => {
-      const node = makeNode('call_expression', 70, 4);
-      const ast = makeAST('src/service.ts', [node]);
-      (ast as any).__nodes = [node];
+      expect(prismaRefs(adapter, 'src/service.ts', 'await userService.findMany();\n')).toHaveLength(0);
+    });
 
-      const texts = new Map([
-        ['70:4', 'userService.findMany()'],
-      ]);
-
-      const refs = adapter.extractTableReferences(ast, makeAdapter(texts), '');
-      expect(refs).toHaveLength(0);
+    it('reads a model call reached through a context object', () => {
+      const refs = prismaRefs(adapter, 'src/service.ts', 'await ctx.prisma.post.delete({ where: { id: 1 } });\n');
+      expect(refs.map((r) => [r.table, r.type])).toEqual([['post', 'delete']]);
     });
   });
 
