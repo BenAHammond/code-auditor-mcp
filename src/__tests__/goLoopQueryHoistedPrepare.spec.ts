@@ -40,6 +40,35 @@ func SaveAll(db *sql.DB, names []string) error {
 }
 `;
 
+const HOISTED_IN_METHOD = `package p
+
+import (
+	"context"
+	"database/sql"
+)
+
+type Store struct{ db *sql.DB }
+
+func (s *Store) SaveAll(ctx context.Context, names []string) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	stmt, err := tx.PrepareContext(ctx, "INSERT INTO people (name) VALUES ($1)")
+	if err != nil {
+		return err
+	}
+	defer stmt.Close()
+	for _, n := range names {
+		if _, err := stmt.ExecContext(ctx, n); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}
+`;
+
 const PER_ITEM = `package p
 
 import "database/sql"
@@ -57,6 +86,10 @@ func LoadEach(db *sql.DB, ids []int) error {
 describe('Go loop-query and a statement prepared before the loop', () => {
   it('Go prepared statement re-run is exempt', async () => {
     expect(await loopQueryLines(HOISTED)).toEqual([]);
+  });
+
+  it('a statement prepared before the loop in a Go method is exempt', async () => {
+    expect(await loopQueryLines(HOISTED_IN_METHOD)).toEqual([]);
   });
 
   it('a real Go per-item query still fires', async () => {
