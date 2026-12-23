@@ -10,7 +10,7 @@
 import { readFileSync, writeFileSync, existsSync, mkdirSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import path from 'node:path';
-import { fingerprint, buildFingerprintInput, fingerprintCandidates } from './fingerprint.js';
+import { fingerprint, buildFingerprintInput, fingerprintCandidates, recordedPaths } from './fingerprint.js';
 import { PACKAGE_VERSION } from './constants.js';
 import { getUserConfigRoot, projectHash } from './dataPaths.js';
 import type { Violation } from './types.js';
@@ -232,6 +232,8 @@ export function matchFindings(
     baselineMap.set(entry.fingerprint, entry);
   }
 
+  const recorded = recordedPaths(baseline.entries.map((e) => e.file));
+
   // Build set of current fingerprints
   const currentFingerprints = new Set<string>();
   const newFindings: Violation[] = [];
@@ -249,8 +251,9 @@ export function matchFindings(
     }
 
     // An entry written before fingerprints were repository-relative carries
-    // the absolute-path form; both count as this finding being present.
-    const candidates = fingerprintCandidates(v);
+    // the absolute-path form of the checkout that wrote it; each counts as
+    // this finding being present.
+    const candidates = fingerprintCandidates(v, recorded);
     for (const fp of candidates) currentFingerprints.add(fp);
 
     if (candidates.some((fp) => baselineMap.has(fp))) {

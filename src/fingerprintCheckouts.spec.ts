@@ -1,11 +1,12 @@
 /**
- * A dismissal is committed with the repository, so it must clear the same
- * finding in every checkout of it, wherever that checkout lives on disk. Two
+ * A dismissal or baseline entry is committed with the repository, so it must
+ * match the same finding in every checkout of it, wherever that checkout lives on disk. Two
  * checkouts here are two path prefixes; the repository-root lookup is replaced
  * so no directory has to exist.
  */
 import { describe, it, expect, afterEach } from 'vitest';
 import { buildDismissalEntry, matchDismissals } from './dismissals.js';
+import { matchFindings } from './baseline.js';
 import { buildFingerprintInput, fingerprint, setRepositoryRootLookup } from './fingerprint.js';
 import type { Violation } from './types.js';
 
@@ -60,5 +61,33 @@ describe('dismissals across checkouts', () => {
     const match = matchDismissals([v], { schemaVersion: 1, entries: [legacy] });
 
     expect(match.dismissed).toHaveLength(1);
+  });
+
+  it('an absolute-path entry written in another checkout matches here', () => {
+    setRepositoryRootLookup(rootsAt(CHECKOUT_A, CHECKOUT_B));
+    const there = finding(CHECKOUT_A);
+    // Written in checkout A before fingerprints were repository-relative.
+    const legacy = {
+      ...buildDismissalEntry(there, REASON, '5.6.0'),
+      file: there.file,
+      fingerprint: fingerprint({ ...buildFingerprintInput(there), file: there.file }),
+    };
+
+    const match = matchDismissals([finding(CHECKOUT_B)], { schemaVersion: 1, entries: [legacy] });
+
+    expect(match.dismissed).toHaveLength(1);
+  });
+});
+
+describe('baselines across checkouts', () => {
+  it('an absolute-path baseline entry written in another checkout counts as known here', () => {
+    setRepositoryRootLookup(rootsAt(CHECKOUT_A, CHECKOUT_B));
+    const there = finding(CHECKOUT_A);
+    const entry = { fingerprint: fingerprint({ ...buildFingerprintInput(there), file: there.file }), file: there.file };
+
+    const result = matchFindings([finding(CHECKOUT_B)], { schemaVersion: 4, created: '', entries: [entry], metadata: {} } as never);
+
+    expect(result.known).toHaveLength(1);
+    expect(result.new).toHaveLength(0);
   });
 });

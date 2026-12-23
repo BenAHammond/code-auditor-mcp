@@ -156,18 +156,44 @@ export function buildFingerprintInput(violation: Violation): FingerprintInput {
   };
 }
 
+/** Stored entries' recorded absolute file paths, indexed by file name. */
+export type RecordedPaths = ReadonlyMap<string, readonly string[]>;
+
+/**
+ * Index the file paths stored entries recorded, so a finding can be matched to
+ * an absolute-path entry written in another checkout.
+ *
+ * @param files - Each stored entry's recorded `file`.
+ * @returns The absolute paths among them, by file name.
+ */
+export function recordedPaths(files: Iterable<string>): RecordedPaths {
+  const byName = new Map<string, string[]>();
+  for (const file of files) {
+    if (!isAbsolute(file)) continue;
+    const name = file.slice(file.lastIndexOf('/') + 1);
+    byName.set(name, [...(byName.get(name) ?? []), file]);
+  }
+  return byName;
+}
+
 /**
  * Every fingerprint a stored dismissal or baseline entry may carry for this
- * violation: the current, repository-relative one first, then the absolute-path
- * form written before fingerprints were made repository-relative, so an
- * existing entry still matches in the checkout that wrote it.
+ * violation: the current, repository-relative one first; then the absolute-path
+ * form written before fingerprints were made repository-relative, as this
+ * checkout would have written it; then, for each recorded absolute path that
+ * ends in this finding's repository-relative path, the form the checkout at
+ * that path wrote, so an old entry matches in every checkout.
  *
  * @param violation - The live violation.
- * @returns One or two fingerprints, current first.
+ * @param recorded - The stored entries' recorded paths (see recordedPaths).
+ * @returns The distinct fingerprints, current first.
  */
-export function fingerprintCandidates(violation: Violation): string[] {
+export function fingerprintCandidates(violation: Violation, recorded?: RecordedPaths): string[] {
   const input = buildFingerprintInput(violation);
-  const current = fingerprint(input);
-  const legacy = fingerprint({ ...input, file: canonicalPath(violation.file ?? '') });
-  return legacy === current ? [current] : [current, legacy];
+  const out = new Set([fingerprint(input), fingerprint({ ...input, file: canonicalPath(violation.file ?? '') })]);
+  const name = input.file.slice(input.file.lastIndexOf('/') + 1);
+  for (const path of recorded?.get(name) ?? []) {
+    if (path.endsWith(`/${input.file}`)) out.add(fingerprint({ ...input, file: path }));
+  }
+  return [...out];
 }

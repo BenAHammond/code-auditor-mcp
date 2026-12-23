@@ -17,7 +17,7 @@
  */
 import { readFileSync, writeFileSync, existsSync } from 'node:fs';
 import path from 'node:path';
-import { fingerprint, buildFingerprintInput, fingerprintCandidates } from './fingerprint.js';
+import { fingerprint, buildFingerprintInput, fingerprintCandidates, recordedPaths } from './fingerprint.js';
 import { canonicalRuleId } from './ruleAliases.js';
 import { extractSymbol } from './symbols.js';
 import type { AuditResult, Violation } from './types.js';
@@ -170,8 +170,9 @@ export function matchDismissals(
   const dismissed: Violation[] = [];
   const active: Violation[] = [];
 
+  const recorded = recordedPaths(dismissals.entries.map((e) => e.file ?? ''));
   for (const v of violations) {
-    if (fingerprintCandidates(v).some((fp) => dismissalMap.has(fp))) dismissed.push(v);
+    if (fingerprintCandidates(v, recorded).some((fp) => dismissalMap.has(fp))) dismissed.push(v);
     else active.push(v);
   }
 
