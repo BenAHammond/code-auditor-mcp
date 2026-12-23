@@ -48,7 +48,7 @@ import {
 } from './luaSyntax.js';
 import { readLuaModule } from './luaModules.js';
 import { listedArguments } from '../callArguments.js';
-import { type ShapeGrammar, callTargetOf, memberAccessOf, literalStringValueOf, isTemplateLiteralOf, constructedTypeOf } from '../syntaxShape.js';
+import { type ShapeGrammar, callTargetOf, memberAccessOf, literalStringValueOf, isTemplateLiteralOf, constructedTypeOf, objectKeysOf } from '../syntaxShape.js';
 
 /** Where Lua keeps calls, member accesses (`t.f`, `t:m`) and string literals. */
 const LUA_SHAPES: ShapeGrammar = {
@@ -58,6 +58,7 @@ const LUA_SHAPES: ShapeGrammar = {
   rawStrings: new Set(),
   interpolations: new Set(),
   contentFields: { string: 'content' },
+  records: { table_constructor: { entries: { field: 'name' } } },
 };
 
 /** Thrown by {@link TreeSitterLuaAdapter.parse} for a chunk that does not compile. */
@@ -180,6 +181,10 @@ class LuaPredicates implements NodePredicates {
 
   constructedType(node: ASTNode): ASTNode | null {
     return constructedTypeOf(LUA_SHAPES, node);
+  }
+
+  objectKeys(node: ASTNode): string[] | null {
+    return objectKeysOf(LUA_SHAPES, node);
   }
 
   describeLoop(node: ASTNode): LoopShape {

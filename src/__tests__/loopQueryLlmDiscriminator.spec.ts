@@ -211,3 +211,44 @@ async function digest(rows: Array<{ id: string }>, model: unknown) {
     expect((await loopQueryViolations(code, 'llm-helper-and-sql')).length).toBe(0);
   });
 });
+
+describe('loop-query LLM discriminator: a model client in an options object', () => {
+  it('suppresses a loop that passes `{ model }` to a per-item generator', async () => {
+    const code = `const db: D1Database = getDb();
+
+async function metas(modes: string[], model: Model) {
+  for (const mode of modes) {
+    const doc = await generate({ db, model, mode });
+    await db.prepare('INSERT INTO docs (mode, body) VALUES (?, ?)').bind(mode, doc).run();
+  }
+}
+`;
+    expect((await loopQueryViolations(code, 'options-model'))).toHaveLength(0);
+  });
+
+  it('suppresses a loop that passes `{ env, modelId }` to a per-item pipeline', async () => {
+    const code = `const db: D1Database = getDb();
+
+async function rebuild(ids: string[], modelId: string) {
+  for (const id of ids) {
+    const out = await runPipeline(db, id, { env, modelId });
+    await db.prepare('UPDATE builds SET body = ? WHERE id = ?').bind(out, id).run();
+  }
+}
+`;
+    expect((await loopQueryViolations(code, 'options-model-id'))).toHaveLength(0);
+  });
+
+  it('still reports a loop whose options object names no model client', async () => {
+    const code = `const db: D1Database = getDb();
+
+async function load(ids: string[]) {
+  for (const id of ids) {
+    const meta = await fetchRow({ id, limit: 1 });
+    await db.prepare('SELECT * FROM rows WHERE id = ?').bind(meta.id).first();
+  }
+}
+`;
+    expect((await loopQueryViolations(code, 'options-plain'))).toHaveLength(1);
+  });
+});

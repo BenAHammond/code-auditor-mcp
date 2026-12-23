@@ -31,6 +31,18 @@ export interface ShapeGrammar {
   readonly contentFields?: Readonly<Record<string, string>>;
   /** Node types the grammar wraps around a callee that are not part of it (TypeScript parses `await f<T>(x)` with the callee `await f`). */
   readonly calleeWrappers?: ReadonlySet<string>;
+  /** Object-literal node types and where their keys sit; absent when the language has none. */
+  readonly records?: Readonly<Record<string, RecordShape>>;
+}
+
+/** Where one object-literal kind keeps its entries' keys. */
+export interface RecordShape {
+  /** The field holding the entries, when they are not direct children (Go's `literal_value`). */
+  readonly body?: string;
+  /** Entry node type → the field holding its key, or `''` when the entry is itself the key (`{ model }`). */
+  readonly entries: Readonly<Record<string, string>>;
+  /** A node type the grammar wraps around a key (Go's `literal_element`). */
+  readonly keyWrapper?: string;
 }
 
 /** The wrapped child of `node` backed by the raw node `raw`. */
@@ -118,4 +130,38 @@ export function constructedTypeOf(grammar: ShapeGrammar, node: ASTNode): ASTNode
   const raw = getRawNode(node);
   const field = grammar.constructions?.[raw.type];
   return field ? wrapped(node, raw.childForFieldName(field)) : null;
+}
+
+/**
+ * The keys an object literal names: `model` and `env` in `{ model, env: e }`,
+ * `Model` in Go's `Opts{Model: m}`, `model` in Lua's `{ model = m }`. A string
+ * key counts by its text; a computed key, a spread and a positional entry name
+ * nothing.
+ * @param grammar The language's shape table.
+ * @param node Any node.
+ * @returns The keys in source order, or null for anything that is not an object literal.
+ */
+export function objectKeysOf(grammar: ShapeGrammar, node: ASTNode): string[] | null {
+  const raw = getRawNode(node);
+  const shape = grammar.records?.[raw.type];
+  if (!shape) return null;
+  const holder = shape.body ? raw.childForFieldName(shape.body) : raw;
+  const keys: string[] = [];
+  for (const entry of holder?.namedChildren ?? []) {
+    const field = entry ? shape.entries[entry.type] : undefined;
+    if (!entry || field === undefined) continue;
+    const key = field === '' ? entry : entry.childForFieldName(field);
+    const inner = key?.type === shape.keyWrapper ? key?.namedChild(0) : key;
+    const text = inner ? keyName(grammar, inner) : null;
+    if (text) keys.push(text);
+  }
+  return keys;
+}
+
+/** A key node's name: a bare name as written, a string key unquoted; null for a computed key. */
+function keyName(grammar: ShapeGrammar, key: TreeSitterNode): string | null {
+  if (grammar.escapedStrings.has(key.type) || grammar.rawStrings.has(key.type) || grammar.contentFields?.[key.type]) {
+    return key.text.slice(1, -1) || null;
+  }
+  return /^[A-Za-z_$][\w$]*$/.test(key.text) ? key.text : null;
 }

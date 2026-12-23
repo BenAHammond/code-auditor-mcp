@@ -304,6 +304,8 @@ export interface NodePredicates {
   isTemplateLiteral(node: ASTNode): boolean;
   /** The type a construction builds (`Database` in `new Database(p)`); null for anything else, and in languages without constructor syntax. */
   constructedType(node: ASTNode): ASTNode | null;
+  /** The keys an object literal names (`{ model, env: e }` → `model`, `env`); null for anything that is not one. */
+  objectKeys(node: ASTNode): string[] | null;
   isVariableDeclaration(node: ASTNode): boolean;
   /** A string literal in this grammar (TypeScript `string`/`template_string`,
    *  Go `interpreted_string_literal`/`raw_string_literal`, Lua `string`).

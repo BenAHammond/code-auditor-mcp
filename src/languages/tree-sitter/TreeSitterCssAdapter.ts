@@ -250,6 +250,10 @@ class CssLanguageSupport extends CssAstSupport {
     return null;
   }
 
+  objectKeys(_node: ASTNode): string[] | null {
+    return null;
+  }
+
   /** CSS has no loops. @returns The not-a-loop shape. */
   describeLoop(_node: ASTNode): LoopShape {
     return NOT_A_LOOP;

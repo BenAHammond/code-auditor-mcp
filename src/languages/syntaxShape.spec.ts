@@ -113,3 +113,28 @@ describe('constructions', () => {
     expect(built(go)).toEqual([]);
   });
 });
+
+describe('object keys', () => {
+  /** Every object literal's keys in a file, in source order. */
+  async function keysIn(path: string, content: string): Promise<string[][]> {
+    const file = (await parseOne({ path, content })) as AstFile;
+    return file.adapter.findNodes(file.ast, { custom: (n) => file.adapter.objectKeys(n) !== null })
+      .map((n) => present(file.adapter.objectKeys(n), 'object keys'));
+  }
+
+  it('reads shorthand, named, string and method keys in TypeScript and skips computed keys and spreads', async () => {
+    expect(await keysIn('o.ts', 'f({ model, env: e, "q": 1, [k]: 2, ...rest, go() {} });\n')).toEqual([['model', 'env', 'q', 'go']]);
+  });
+
+  it('reads a Go keyed composite literal and gives a positional one no keys', async () => {
+    expect(await keysIn('o.go', 'package p\nvar x = Opts{Model: m, Env: e}\nvar y = []int{1, 2}\n')).toEqual([['Model', 'Env'], []]);
+  });
+
+  it('reads named and string-keyed Lua table fields and skips positional ones', async () => {
+    expect(await keysIn('o.lua', 'local x = { model = m, env = e, 3, ["k"] = 1 }\n')).toEqual([['model', 'env', 'k']]);
+  });
+
+  it('is null for a call, a member access and a string', async () => {
+    expect(await keysIn('o.ts', "f(a.b, 'x');\n")).toEqual([]);
+  });
+});

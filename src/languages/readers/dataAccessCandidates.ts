@@ -1649,7 +1649,7 @@ const LLM_ACTION_RE =
  * on a generic variable name.
  */
 const LLM_CLIENT_ARG_NAMES = new Set([
-  'model', 'llm', 'embedder', 'gateway',
+  'model', 'modelId', 'llm', 'embedder', 'gateway',
   'anthropic', 'openai', 'deepseek', 'claude', 'gpt', 'gemini', 'cohere', 'mistral', 'bedrock',
 ]);
 
@@ -2401,6 +2401,8 @@ function isLlmCallNode(
     }
     // Member access argument (`client.messages`) — check its object identifier.
     if (isLlmClientMember(arg, adapter, sourceCode)) return true;
+    // An options object carrying the client: `run(db, id, { env, modelId })`.
+    if (adapter.objectKeys(arg)?.some((key) => LLM_CLIENT_ARG_NAMES.has(key))) return true;
   }
 
   return false;
