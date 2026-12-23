@@ -327,6 +327,9 @@ export function detectWeakenedTests(
   const addedHere = new Map(testDiffs.map((d) => [d.file, addedAssertionTexts(d)]));
   for (const texts of addedHere.values()) for (const t of texts) addedElsewhere.set(t, (addedElsewhere.get(t) ?? 0) + 1);
   return testDiffs.flatMap((diff) => {
+    // A test file the edit creates held no check before it, so nothing in it was
+    // weakened; its added assertions still count above as moves into it.
+    if (editLines[diff.file] === 'whole') return [];
     const anchor = codeUnderTest(diff.file, sources);
     const line = anchor ? firstAdded(Object.hasOwn(editLines, anchor) ? editLines[anchor] : []) : undefined;
     if (!anchor || line === undefined) return [];
