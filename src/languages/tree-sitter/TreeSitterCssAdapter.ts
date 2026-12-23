@@ -35,6 +35,8 @@ import type {
   PropertyInfo,
   SourceLocation,
   LoopShape,
+  CallTarget,
+  MemberAccess,
 } from '../types.js';
 import { NOT_A_LOOP } from '../types.js';
 
@@ -221,6 +223,21 @@ class CssLanguageSupport extends CssAstSupport {
   /** CSS has no calls with arguments. @returns Nothing. */
   callArguments(_call: ASTNode): readonly ASTNode[] {
     return [];
+  }
+
+  /** CSS has no code calls. @returns Null. */
+  callTarget(_call: ASTNode): CallTarget | null {
+    return null;
+  }
+
+  /** CSS has no member accesses. @returns Null. */
+  memberAccess(_node: ASTNode): MemberAccess | null {
+    return null;
+  }
+
+  /** CSS strings are declaration values, not code literals; readers never ask. @returns Null. */
+  literalStringValue(_node: ASTNode): string | null {
+    return null;
   }
 
   /** CSS has no loops. @returns The not-a-loop shape. */

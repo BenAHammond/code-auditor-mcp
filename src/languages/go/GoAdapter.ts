@@ -44,9 +44,21 @@ import type {
   ResolvedConstant,
   SourceLocation,
   LoopShape,
+  CallTarget,
+  MemberAccess,
 } from '../types.js';
 import { NOT_A_LOOP } from '../types.js';
 import { listedArguments } from '../callArguments.js';
+import { type ShapeGrammar, callTargetOf, memberAccessOf, literalStringValueOf } from '../syntaxShape.js';
+
+/** Where Go keeps calls, member accesses (selectors) and string literals. */
+const GO_SHAPES: ShapeGrammar = {
+  calls: { call_expression: 'function' },
+  members: { selector_expression: ['operand', 'field'] },
+  escapedStrings: new Set(['interpreted_string_literal']),
+  rawStrings: new Set(['raw_string_literal']),
+  interpolations: new Set(),
+};
 import { advancesFromWholeResult } from '../loopCursor.js';
 
 // ---------------------------------------------------------------------------
@@ -659,6 +671,18 @@ class GoPredicates extends GoExtraction {
 
   repeatingLoops(node: ASTNode): ASTNode[] {
     return goRepeatingLoops(node);
+  }
+
+  callTarget(call: ASTNode): CallTarget | null {
+    return callTargetOf(GO_SHAPES, call);
+  }
+
+  memberAccess(node: ASTNode): MemberAccess | null {
+    return memberAccessOf(GO_SHAPES, node);
+  }
+
+  literalStringValue(node: ASTNode): string | null {
+    return literalStringValueOf(GO_SHAPES, node);
   }
 
   describeLoop(node: ASTNode): LoopShape {

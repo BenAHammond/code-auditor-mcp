@@ -45,6 +45,8 @@ import type {
   ResolvedConstant,
   SourceLocation,
   LoopShape,
+  CallTarget,
+  MemberAccess,
 } from '../types.js';
 import { NOT_A_LOOP } from '../types.js';
 import { admitsOnlyIdentifierText } from '../identifierPattern.js';
@@ -53,6 +55,16 @@ import { listedArguments } from '../callArguments.js';
 import { advancesFromWholeResult } from '../loopCursor.js';
 import { tsHandedHandle } from './tsHandedHandle.js';
 import { tsRepeatingLoops } from './tsLoopRepeats.js';
+import { type ShapeGrammar, callTargetOf, memberAccessOf, literalStringValueOf } from '../syntaxShape.js';
+
+/** Where TypeScript/JavaScript keeps calls, member accesses and string literals. */
+const TS_SHAPES: ShapeGrammar = {
+  calls: { call_expression: 'function', new_expression: 'constructor' },
+  members: { member_expression: ['object', 'property'] },
+  escapedStrings: new Set(['string', 'template_string']),
+  rawStrings: new Set(),
+  interpolations: new Set(['template_substitution']),
+};
 
 // ---------------------------------------------------------------------------
 // Source code storage
@@ -1043,6 +1055,18 @@ class TsPredicatesOptional extends TsPublicApi {
    */
   repeatingLoops(node: ASTNode): ASTNode[] {
     return tsRepeatingLoops(node);
+  }
+
+  callTarget(call: ASTNode): CallTarget | null {
+    return callTargetOf(TS_SHAPES, call);
+  }
+
+  memberAccess(node: ASTNode): MemberAccess | null {
+    return memberAccessOf(TS_SHAPES, node);
+  }
+
+  literalStringValue(node: ASTNode): string | null {
+    return literalStringValueOf(TS_SHAPES, node);
   }
 
   isLoop(node: ASTNode): boolean {

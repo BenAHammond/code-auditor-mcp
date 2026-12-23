@@ -40,6 +40,8 @@ import type {
   NodePredicates,
   SourceLocation,
   LoopShape,
+  CallTarget,
+  MemberAccess,
 } from '../types.js';
 import { NOT_A_LOOP } from '../types.js';
 
@@ -387,6 +389,12 @@ class JsonPredicates implements NodePredicates {
   isLoop(_node: ASTNode): boolean { return false; }
   /** JSON has no calls. @returns Nothing. */
   callArguments(_call: ASTNode): readonly ASTNode[] { return []; }
+  /** JSON has no calls. */
+  callTarget(_call: ASTNode): CallTarget | null { return null; }
+  /** JSON has no member accesses. */
+  memberAccess(_node: ASTNode): MemberAccess | null { return null; }
+  /** JSON string values are data, not code literals; readers never ask. */
+  literalStringValue(_node: ASTNode): string | null { return null; }
   /** JSON has no loops. @returns The not-a-loop shape. */
   describeLoop(_node: ASTNode): LoopShape { return NOT_A_LOOP; }
   /**

@@ -33,6 +33,8 @@ import type {
   NodePattern,
   NodePredicates,
   LoopShape,
+  CallTarget,
+  MemberAccess,
 } from '../types.js';
 import { NOT_A_LOOP } from '../types.js';
 import {
@@ -46,6 +48,17 @@ import {
 } from './luaSyntax.js';
 import { readLuaModule } from './luaModules.js';
 import { listedArguments } from '../callArguments.js';
+import { type ShapeGrammar, callTargetOf, memberAccessOf, literalStringValueOf } from '../syntaxShape.js';
+
+/** Where Lua keeps calls, member accesses (`t.f`, `t:m`) and string literals. */
+const LUA_SHAPES: ShapeGrammar = {
+  calls: { function_call: 'name' },
+  members: { dot_index_expression: ['table', 'field'], method_index_expression: ['table', 'method'] },
+  escapedStrings: new Set(),
+  rawStrings: new Set(),
+  interpolations: new Set(),
+  contentFields: { string: 'content' },
+};
 
 /** Thrown by {@link TreeSitterLuaAdapter.parse} for a chunk that does not compile. */
 export class LuaSyntaxError extends Error {
@@ -147,6 +160,18 @@ class LuaPredicates implements NodePredicates {
   callArguments(call: ASTNode): readonly ASTNode[] {
     if (call.type !== 'function_call') return [];
     return listedArguments((call.children ?? []).find((c) => c.type === 'arguments'));
+  }
+
+  callTarget(call: ASTNode): CallTarget | null {
+    return callTargetOf(LUA_SHAPES, call);
+  }
+
+  memberAccess(node: ASTNode): MemberAccess | null {
+    return memberAccessOf(LUA_SHAPES, node);
+  }
+
+  literalStringValue(node: ASTNode): string | null {
+    return literalStringValueOf(LUA_SHAPES, node);
   }
 
   describeLoop(node: ASTNode): LoopShape {

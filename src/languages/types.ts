@@ -252,6 +252,18 @@ export interface LanguageExtraction {
 /**
  * Node predicate role: classify AST nodes by kind.
  */
+/** A call's callee: what it is called on (`a.b` in `a.b.c(x)`, null for `f(x)`) and the called name. */
+export interface CallTarget {
+  receiver: ASTNode | null;
+  name: string | null;
+}
+
+/** A member access: its object node and property name (`a.b` → `a`, `b`). */
+export interface MemberAccess {
+  object: ASTNode;
+  property: string;
+}
+
 export interface NodePredicates {
   isClass(node: ASTNode): boolean;
   isFunction(node: ASTNode): boolean;
@@ -276,6 +288,17 @@ export interface NodePredicates {
    * (a tagged template).
    */
   callArguments(call: ASTNode): readonly ASTNode[];
+  /**
+   * A call's callee split into what it is called on and the called name.
+   * Required, so no reader picks a callee apart by grammar node name.
+   * `a.b.c(x)` gives receiver `a.b` and name `c`; `f(x)` gives receiver null
+   * and name `f`; null for anything that is not a call.
+   */
+  callTarget(call: ASTNode): CallTarget | null;
+  /** A member access split into object and property; null for anything else. */
+  memberAccess(node: ASTNode): MemberAccess | null;
+  /** A string literal's runtime value; null when it interpolates, or for anything else. */
+  literalStringValue(node: ASTNode): string | null;
   isVariableDeclaration(node: ASTNode): boolean;
   /** A string literal in this grammar (TypeScript `string`/`template_string`,
    *  Go `interpreted_string_literal`/`raw_string_literal`, Lua `string`).
