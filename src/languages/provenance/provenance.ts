@@ -22,6 +22,7 @@
 import type { AST, LanguageAdapter, ASTNode } from '../types.js';
 import type { Dialect } from '../../facts/sql.js';
 import { dialectForPackage } from '../sql/dialectDetection.js';
+import { receiverIsThisRooted } from '../readers/dataAccessSyntax.js';
 import { DB_PACKAGES, handleTypesForPackage } from './tsEcosystem.js';
 import {
   buildBindingEnv,
@@ -239,7 +240,7 @@ function resolveReceiverText(
   ) {
     return adapter.getNodeText(firstChild, sourceCode);
   }
-  if (firstChild.type === 'this' || firstChild.type === 'super') {
+  if (adapter.isSelfReference(firstChild)) {
     return thisSuperResult;
   }
   return null;
@@ -534,7 +535,7 @@ export function applySqlArgumentInference(
     const sqlArgument = extractStaticSqlArgument(node, adapter);
     if (sqlArgument === null) return;
 
-    const thisField = receiverRootIsThis(callee, adapter);
+    const thisField = receiverIsThisRooted(callee, adapter);
     const thisHeritage = thisField
       ? findEnclosingClassHeritage(ast, adapter, node, sourceCode)
       : null;
@@ -629,7 +630,7 @@ export function extractR3Sites(
     const sqlArgument = extractStaticSqlArgument(node, adapter);
     if (sqlArgument === null) return;
 
-    const thisField = receiverRootIsThis(callee, adapter);
+    const thisField = receiverIsThisRooted(callee, adapter);
     const thisHeritage = thisField
       ? findEnclosingClassHeritage(ast, adapter, node, sourceCode)
       : null;
@@ -645,15 +646,6 @@ export function extractR3Sites(
   });
 
   return sites;
-}
-
-/** True when a member/selector chain bottoms out at `this`/`super`. */
-function receiverRootIsThis(callee: ASTNode, adapter: LanguageAdapter): boolean {
-  let current: ASTNode = callee;
-  for (let access = adapter.memberAccess(current); access; access = adapter.memberAccess(current)) {
-    current = access.object;
-  }
-  return current.type === 'this' || current.type === 'super';
 }
 
 /**

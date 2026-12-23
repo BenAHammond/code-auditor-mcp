@@ -961,7 +961,7 @@ export function resolveReceiverRoot(
     // When the object is `this`/`super`, the receiver's root is the property of
     // THIS member expression — the first segment after `this` (`env` in
     // `this.env.DB`, `ctx` in `this.ctx.storage.sql`), not the method at the end.
-    if (access.object.type === 'this' || access.object.type === 'super') return access.property || null;
+    if (adapter.isSelfReference(access.object)) return access.property || null;
     current = access.object;
   }
 

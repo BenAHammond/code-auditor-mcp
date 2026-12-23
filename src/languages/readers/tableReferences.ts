@@ -3,6 +3,7 @@
  */
 
 import { goSqlArgument } from '../go/goSqlSafety.js';
+import { receiverIsThisRooted } from './dataAccessSyntax.js';
 import { getRawNode } from '../tree-sitter/rawNode.js';
 import { FUNCTION_NODE_TYPES } from '../functionIdentity.js';
 import type { AST, LanguageAdapter, ASTNode, ResolvedConstant } from '../types.js';
@@ -30,18 +31,6 @@ export interface FindTableReferencesContext {
   handleEnv?: RootResolutionEnv;
 }
 
-
-/**
- * Walk a member chain to see whether it bottoms out at `this`/`super`.
- * @param callee - The member/selector expression to walk.
- * @param adapter - The language adapter (drives child access).
- * @returns True when the chain's root is `this` or `super`.
- */
-export function receiverIsThisRootedLocal(callee: ASTNode, adapter: LanguageAdapter): boolean {
-  let current: ASTNode = callee;
-  for (let access = adapter.memberAccess(current); access; access = adapter.memberAccess(current)) current = access.object;
-  return current.type === 'this' || current.type === 'super';
-}
 
 /**
  * Strategy (4): ORM-aware extraction (Drizzle + Prisma) via the registered

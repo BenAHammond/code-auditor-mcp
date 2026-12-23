@@ -32,7 +32,6 @@ import {
   resolveQuerySql,
   readSqlArguments,
   sqlParameterOwner,
-  receiverIsThisRootedLocal,
   extractEnclosingFunctionSpans,
   extractStringFragmentSpans,
   getCallee,
@@ -41,6 +40,7 @@ import {
   getCallLocation,
   hasTemplateArgument,
 } from './tableReferences.js';
+import { receiverIsThisRooted } from './dataAccessSyntax.js';
 import { findClosestNodeAt } from './dynamicSqlCandidates.js';
 import { findEnclosingFunctionIdentity } from '../functionIdentity.js';
 import {
@@ -201,7 +201,7 @@ export function extractSchemaUsageCandidates(file: ReaderFile): SchemaUsageCandi
       method,
       root,
       receiver: getMemberExpressionReceiver(callee, adapter, source),
-      thisField: receiverIsThisRootedLocal(callee, adapter),
+      thisField: receiverIsThisRooted(callee, adapter),
       sqlArgument,
       sqlText: resolved.sqlText,
       ...(resolved.sqlTexts ? { sqlTexts: resolved.sqlTexts } : {}),

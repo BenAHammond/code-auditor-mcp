@@ -227,6 +227,11 @@ class CssShapeSupport extends CssAstSupport {
     return false;
   }
 
+  /** CSS has no enclosing object. @returns false. */
+  isSelfReference(_node: ASTNode): boolean {
+    return false;
+  }
+
   /** CSS declares no code names. @returns Nothing. */
   declaredBindings(_ast: AST, _sourceCode: string): readonly DeclaredBinding[] {
     return [];

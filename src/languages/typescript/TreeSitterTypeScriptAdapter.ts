@@ -1109,6 +1109,11 @@ class TsNameShapes extends TsPredicatesOptional {
     return node.type === 'identifier';
   }
 
+  /** @param node - Any node. @returns Whether it is `this` or `super`. */
+  isSelfReference(node: ASTNode): boolean {
+    return node.type === 'this' || node.type === 'super';
+  }
+
   namespaceBindings(root: ASTNode): ReadonlySet<string> {
     const names = new Set<string>();
     for (const statement of getRawNode(root).namedChildren) {

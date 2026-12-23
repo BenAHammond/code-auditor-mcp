@@ -24,7 +24,8 @@ import { NO_DRIVER_REASON } from '../../../languages/sql/dialectDetection.js';
 import type { Dialect } from '../../../facts/sql.js';
 import { collectDynamicSqlCandidates, offsetToLocation } from '../../../languages/readers/dynamicSqlCandidates.js';
 import { extractQuerySiteOffsets } from '../../../languages/readers/querySiteOffsets.js';
-import { extractOrmRefs, extractQueryBuilderRefs, extractCollectionAdapterRefs, resolveQuerySql, readSqlArguments, sqlParameterOwner, receiverIsThisRootedLocal, getCallee, getTemplateText, getFirstStringArgument, getCallLocation, hasTemplateArgument, literalNodeBody } from '../../../languages/readers/tableReferences.js';
+import { extractOrmRefs, extractQueryBuilderRefs, extractCollectionAdapterRefs, resolveQuerySql, readSqlArguments, sqlParameterOwner, getCallee, getTemplateText, getFirstStringArgument, getCallLocation, hasTemplateArgument, literalNodeBody } from '../../../languages/readers/tableReferences.js';
+import { receiverIsThisRooted } from '../../../languages/readers/dataAccessSyntax.js';
 import type { FindTableReferencesContext, SqlArgReading, UnresolvedQuery } from '../../../languages/readers/tableReferences.js';
 import { dynamicSqlMessage, isSystemTable, isTableValuedFunction, getNearestTableSuggestions } from '../../../core/schemaNames.js';
 
@@ -261,7 +262,7 @@ function dbCallVerdict(
       receiver,
       method,
       sqlArgument: getFirstStringArgument(node, adapter, sourceCode),
-      thisField: receiverIsThisRootedLocal(callee, adapter),
+      thisField: receiverIsThisRooted(callee, adapter),
     },
     facts(),
   );

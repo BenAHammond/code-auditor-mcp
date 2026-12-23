@@ -403,6 +403,8 @@ class JsonPredicates implements NodePredicates {
   namespaceBindings(_root: ASTNode): ReadonlySet<string> { return new Set(); }
   /** JSON has no name references. @returns false. */
   isIdentifier(_node: ASTNode): boolean { return false; }
+  /** JSON has no enclosing object. @returns false. */
+  isSelfReference(_node: ASTNode): boolean { return false; }
   declaredBindings(_ast: AST, _sourceCode: string): readonly DeclaredBinding[] { return []; }
   /** JSON has no loops. @returns The not-a-loop shape. */
   describeLoop(_node: ASTNode): LoopShape { return NOT_A_LOOP; }

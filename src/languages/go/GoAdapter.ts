@@ -805,6 +805,11 @@ class GoNameShapes extends GoPredicates {
     return node.type === 'identifier';
   }
 
+  /** Go's receiver is a named parameter, never a keyword. @returns false. */
+  isSelfReference(_node: ASTNode): boolean {
+    return false;
+  }
+
   namespaceBindings(root: ASTNode): ReadonlySet<string> {
     const names = new Set<string>();
     for (const spec of getRawNode(root).descendantsOfType('import_spec')) {

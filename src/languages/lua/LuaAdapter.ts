@@ -198,6 +198,11 @@ class LuaPredicates implements NodePredicates {
     return node.type === 'identifier';
   }
 
+  /** Lua's receiver is a named parameter, never a keyword. @returns false. */
+  isSelfReference(_node: ASTNode): boolean {
+    return false;
+  }
+
   describeLoop(node: ASTNode): LoopShape {
     const n = getRawNode(node);
     if (!LOOP_TYPES.has(n.type)) return NOT_A_LOOP;

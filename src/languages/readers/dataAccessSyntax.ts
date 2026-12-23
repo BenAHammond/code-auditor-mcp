@@ -87,15 +87,8 @@ export function enclosingCallOf(node: ASTNode, adapter: LanguageAdapter): ASTNod
  */
 export function receiverIsThisRooted(callee: ASTNode, adapter: LanguageAdapter): boolean {
   let current: ASTNode = callee;
-  while (current.type === 'member_expression' || current.type === 'selector_expression') {
-    const children = adapter.getChildren(current);
-    const firstChild = children.find(
-      (c) => c.type !== '.' && c.type !== 'property_identifier' && c.type !== 'field_identifier',
-    );
-    if (!firstChild) return false;
-    current = firstChild;
-  }
-  return current.type === 'this' || current.type === 'super';
+  for (let access = adapter.memberAccess(current); access; access = adapter.memberAccess(current)) current = access.object;
+  return adapter.isSelfReference(current);
 }
 
 /**

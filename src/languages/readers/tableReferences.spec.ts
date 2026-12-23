@@ -7,7 +7,8 @@
 import { describe, it, expect, beforeAll } from 'vitest';
 import { initializeLanguages, initParsers } from '../index.js';
 import { parseOne } from '../../phase/runner.js';
-import { extractCollectionAdapterRefs, extractQueryBuilderRefs, receiverIsThisRootedLocal } from './tableReferences.js';
+import { extractCollectionAdapterRefs, extractQueryBuilderRefs } from './tableReferences.js';
+import { receiverIsThisRooted } from './dataAccessSyntax.js';
 
 /** Parse one file, failing the test when it does not parse. */
 async function parsed(path: string, content: string) {
@@ -35,12 +36,12 @@ const dynamic = new SqliteCollectionAdapter(db, name);
   });
 });
 
-describe('receiverIsThisRootedLocal', () => {
+describe('receiverIsThisRooted', () => {
   it('is true for a chain rooted at this, false for one rooted at a name', async () => {
     const file = await parsed('svc.ts', 'this.env.DB.prepare(q);\ndb.env.prepare(q);\n');
     const callees = file.adapter.findNodes(file.ast, { custom: (n) => file.adapter.callTarget(n) !== null })
       .flatMap((call) => file.adapter.callTarget(call)?.callee ?? []);
-    expect(callees.map((c) => receiverIsThisRootedLocal(c, file.adapter))).toEqual([true, false]);
+    expect(callees.map((c) => receiverIsThisRooted(c, file.adapter))).toEqual([true, false]);
   });
 });
 
