@@ -651,18 +651,19 @@ function describeValue(node: ASTNode, adapter: LanguageAdapter, sourceCode: stri
     return { kind: 'new', ctorName: constructedName(node, adapter, sourceCode) };
   }
 
-  if (type === 'call_expression') {
-    const callee = getCallExpressionCallee(node, adapter);
+  const target = adapter.callTarget(node);
+  if (target) {
+    const callee = target.callee;
     if (callee?.type === 'identifier') {
       return { kind: 'call', calleeKind: 'identifier', calleeName: adapter.getNodeText(callee, sourceCode) ?? '', receiverRoot: null };
     }
-    if (callee && (callee.type === 'member_expression' || callee.type === 'selector_expression')) {
+    if (callee && adapter.memberAccess(callee)) {
       return { kind: 'call', calleeKind: 'member', calleeName: null, receiverRoot: resolveReceiverRoot(callee, adapter, sourceCode) };
     }
     return { kind: 'call', calleeKind: 'other', calleeName: null, receiverRoot: null };
   }
 
-  if (type === 'member_expression' || type === 'selector_expression') {
+  if (adapter.memberAccess(node)) {
     const root = resolveReceiverRoot(node, adapter, sourceCode);
     const path = root ? deriveMemberPath(root, adapter.getNodeText(node, sourceCode) ?? '', false) : [];
     return path.length > 0 ? { kind: 'member', root, path } : { kind: 'member', root };
@@ -1337,34 +1338,16 @@ export function resolveReceiverRoot(
   sourceCode: string,
 ): string | null {
   let current: ASTNode = callee;
-  while (current.type === 'member_expression' || current.type === 'selector_expression') {
-    const children = adapter.getChildren(current);
-    const object = children.find(
-      (c) => c.type !== '.' && c.type !== 'property_identifier' && c.type !== 'field_identifier',
-    );
-    if (!object) return null;
-
+  for (let access = adapter.memberAccess(current); access; access = adapter.memberAccess(current)) {
     // When the object is `this`/`super`, the receiver's root is the property of
     // THIS member expression — the first segment after `this` (`env` in
-    // `this.env.DB`, `ctx` in `this.ctx.storage.sql`). Returning it here avoids
-    // the old `findFirstProperty` fallback, which scanned the whole callee for
-    // the first `property_identifier` it could find — which is the *method*
-    // (`prepare`/`exec`), i.e. the last segment, not the first.
-    if (object.type === 'this' || object.type === 'super') {
-      const prop = children.find(
-        (c) => c.type === 'property_identifier' || c.type === 'field_identifier',
-      );
-      return prop ? adapter.getNodeText(prop, sourceCode) : null;
-    }
-
-    current = object;
+    // `this.env.DB`, `ctx` in `this.ctx.storage.sql`), not the method at the end.
+    if (access.object.type === 'this' || access.object.type === 'super') return access.property || null;
+    current = access.object;
   }
 
-  if (current.type === 'call_expression') {
-    const innerCallee = getCallExpressionCallee(current, adapter);
-    if (innerCallee) return resolveReceiverRoot(innerCallee, adapter, sourceCode);
-    return null;
-  }
+  const target = adapter.callTarget(current);
+  if (target) return target.callee ? resolveReceiverRoot(target.callee, adapter, sourceCode) : null;
 
   if (current.type === 'identifier') {
     return adapter.getNodeText(current, sourceCode);
