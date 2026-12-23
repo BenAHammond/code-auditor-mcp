@@ -354,9 +354,8 @@ export const WORKFLOW_SCENARIOS: Record<string, WorkflowScenario> = {
           action: 'set',
           analyzerName: 'solid',
           config: {
-            maxUnrelatedResponsibilities: 3,
-            maxMethodsPerClass: 20,
-            contextAwareThresholds: true
+            maxMethodsPerClass: 25,
+            maxLinesPerMethod: 80
           }
         },
         description: 'Set custom tolerances for SOLID analyzer',
@@ -369,11 +368,11 @@ export const WORKFLOW_SCENARIOS: Record<string, WorkflowScenario> = {
           action: 'set',
           analyzerName: 'dry',
           config: {
-            minLineThreshold: 15,
-            similarityThreshold: 0.85
+            minLineThreshold: 25,
+            similarityThreshold: 0.95
           }
         },
-        description: 'Adjust DRY analyzer for less strict duplication detection',
+        description: 'Adjust DRY analyzer for less strict duplication detection (longer blocks, closer matches than the 15-line / 0.85 defaults)',
         condition: 'When you have legitimate repeated patterns'
       },
       {
@@ -428,20 +427,13 @@ export const WORKFLOW_SCENARIOS: Record<string, WorkflowScenario> = {
           action: 'set',
           analyzerName: 'solid',
           config: {
-            maxUnrelatedResponsibilities: 4,
             maxMethodsPerClass: 25,
             maxInterfaceMembers: 30,
-            contextAwareThresholds: true,
-            checkUnrelatedResponsibilities: false,
-            patternThresholds: {
-              Layout: { maxResponsibilities: 4 },
-              Dashboard: { maxResponsibilities: 6 },
-              SimpleUI: { maxResponsibilities: 2 }
-            }
+            maxMethodComplexity: 60
           }
         },
-        description: 'Relax SOLID thresholds with pattern-specific overrides',
-        condition: 'If you have Context Providers or Dashboard components'
+        description: 'Relax SOLID thresholds (defaults: 20 methods per class, 25 interface members, complexity 50)',
+        condition: 'If large service classes or wide interfaces are deliberate in your architecture'
       },
       {
         order: 4,
@@ -450,7 +442,7 @@ export const WORKFLOW_SCENARIOS: Record<string, WorkflowScenario> = {
           action: 'set',
           analyzerName: 'solid',
           projectPath: '/path/to/project',
-          config: { maxUnrelatedResponsibilities: 5 }
+          config: { maxMethodsPerClass: 30 }
         },
         description: 'Set project-specific override for even more tolerance',
         condition: 'For specific projects with unique architecture'
@@ -464,9 +456,7 @@ export const WORKFLOW_SCENARIOS: Record<string, WorkflowScenario> = {
     ],
     tips: [
       'Start with small adjustments and increase if needed',
-      'Use patternThresholds to override multipliers for specific patterns',
-      'Set checkUnrelatedResponsibilities: false to disable unrelated groups check',
-      'Dashboard components get 2x multiplier by default (unless overridden)',
+      'config.set refuses a key the analyzer does not have, naming it; config.get lists the real ones',
       'Project configs override global configs',
       'Use config.get without params to see all configs'
     ]
@@ -583,8 +573,8 @@ export function getWorkflowTips(): Record<string, string[]> {
       'config.set persists settings across all audits',
       'Global configs apply to all projects by default',
       'Project-specific configs override global ones',
-      'maxUnrelatedResponsibilities controls component complexity',
-      'contextAwareThresholds auto-adjusts for patterns (Dashboard, Form, etc)',
+      'SOLID thresholds: maxMethodsPerClass, maxLinesPerMethod, maxParametersPerMethod, maxInterfaceMembers, maxMethodComplexity',
+      'DRY thresholds: minLineThreshold, similarityThreshold, minShapeNames',
       'Use config.get to check current settings',
       'config.reset reverts to defaults'
     ],

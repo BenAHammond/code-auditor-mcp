@@ -82,7 +82,7 @@ import { resolveConfigGenerateDir } from './config/configGeneratePath.js';
 import { telemetryStatus, telemetryEnable, telemetryDisable } from './telemetry.js';
 import { DEFAULT_SERVER_URL, IS_DEV_MODE, PACKAGE_VERSION } from './constants.js';
 import { DEFAULT_HEALTH_SCORE_THRESHOLD, resolveHealthThreshold } from './config/defaults.js';
-import { loadMinHealthScore, validateAnalyzerNamespace } from './config/configLoader.js';
+import { loadMinHealthScore, validateAnalyzerNamespace, validateAnalyzerConfig } from './config/configLoader.js';
 import { resolveMcpDevLogPath, dataDirEnv } from './dataPaths.js';
 import { getAuditJobStatus, getAuditResultsPage, getAuditResultsAsSarif, startAuditJob } from './mcpAuditJobs.js';
 import { CodeIndexDB } from './codeIndexDB.js';
@@ -943,8 +943,8 @@ const configActions: ActionDefinition[] = [
       const projectPath = args.projectPath as string | undefined;
       const db = CodeIndexDB.getInstance();
       await db.initialize();
-      const namespaceErrors = validateAnalyzerNamespace(analyzerName);
-      if (namespaceErrors.length) throw new Error(namespaceErrors[0]);
+      const configErrors = validateAnalyzerConfig(analyzerName, config);
+      if (configErrors.length) throw new Error(configErrors.join('; '));
       await db.analyzerConfig.storeAnalyzerConfig(analyzerName, config, {
         projectPath,
         isGlobal: !projectPath,

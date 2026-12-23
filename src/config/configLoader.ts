@@ -617,6 +617,18 @@ export function validateAnalyzerNamespace(ns: string): string[] {
   ];
 }
 
+/**
+ * Validate one analyzer namespace's config, as `config set` receives it: the
+ * namespace must exist and every key must be one the analyzer has.
+ *
+ * @param ns - The analyzer namespace (`solid`, `dry`, …).
+ * @param config - The config object to store under it.
+ * @returns One message per unknown namespace or key; empty when valid.
+ */
+export function validateAnalyzerConfig(ns: string, config: unknown): string[] {
+  return validateAnalyzerConfigs({ [ns]: config } as AuditConfig['analyzerConfigs']);
+}
+
 function validateAnalyzerConfigs(
   analyzerConfigs: AuditConfig['analyzerConfigs'],
 ): string[] {
