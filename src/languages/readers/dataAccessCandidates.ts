@@ -230,7 +230,7 @@ function collectChainMethods(
   if (member) {
     collectChainMethods(member.object, adapter, sourceCode, out);
     out.push(member.property);
-  } else if (t === 'call_expression') {
+  } else if (adapter.callTarget(node) !== null) {
     const callee = getCallExpressionCallee(node, adapter);
     if (callee) collectChainMethods(callee, adapter, sourceCode, out);
   } else if (t === 'subscript_expression') {
@@ -320,7 +320,7 @@ export function isPrismaObjectForm(
   prismaVerbs: ReadonlySet<string> | null,
 ): PrismaFormVerdict {
   const callee = getCallExpressionCallee(node, adapter);
-  if (!callee || adapter.getNodeType(callee) !== 'member_expression') return { kind: 'not-prisma' };
+  if (!callee || adapter.memberAccess(callee) === null) return { kind: 'not-prisma' };
   // The chain must be `<recv>.<Model>.<verb>` — at least two member segments
   // (the Model and the verb) read from their property nodes. A subscript like
   // `obj["a.b"]` is not a Model segment, so `obj["a.b"].update(…)` has only one
@@ -385,7 +385,7 @@ export function isQueryBuilderShape(
   sourceCode: string,
   prismaVerbs: ReadonlySet<string> | null = null,
 ): boolean {
-  if (node.type !== 'call_expression') return false;
+  if (adapter.callTarget(node) === null) return false;
   const callee = getCallExpressionCallee(node, adapter);
   if (!callee) return false;
   const methods = collectChainMethods(callee, adapter, sourceCode);
@@ -475,7 +475,7 @@ export function shouldSkipCallForTemplateArg(node: ASTNode, adapter: LanguageAda
  * Helper methods
  */
 export function isFunctionCall(node: ASTNode, adapter: LanguageAdapter): boolean {
-  return node.type === 'call_expression' ||
+  return adapter.callTarget(node) !== null ||
          node.type === 'new_expression';
 }
 
@@ -630,7 +630,7 @@ function findCallFromEntry(node: ASTNode, adapter: LanguageAdapter): ASTNode | n
     // `arguments`) and therefore wrongly reported as raw injection ("in unknown").
     return enclosingCallOf(node, adapter);
   }
-  if (type === 'call_expression') return node;
+  if (adapter.callTarget(node) !== null) return node;
   return null;
 }
 
@@ -665,9 +665,7 @@ function memberPropertyName(node: ASTNode, adapter: LanguageAdapter, _sourceCode
  */
 export function isPromiseAllMember(memberExpr: ASTNode, adapter: LanguageAdapter, sourceCode: string): boolean {
   if (memberPropertyName(memberExpr, adapter, sourceCode) !== 'all') return false;
-  const objectNode = adapter.getChildren(memberExpr).find(
-    c => adapter.getNodeType(c) !== 'property_identifier',
-  );
+  const objectNode = adapter.memberAccess(memberExpr)?.object;
   if (!objectNode) return false;
   // The object must be the bare `Promise` global identifier. `foo.Promise` is a
   // different binding, so a `.Promise` text suffix must not read as `Promise.all`.
@@ -685,10 +683,10 @@ function resolveDbCallNode(node: ASTNode, adapter: LanguageAdapter): ASTNode | n
     const args = adapter.getParent(node);
     if (!args || adapter.getNodeType(args) !== 'arguments') return null;
     const parentCall = adapter.getParent(args);
-    if (!parentCall || adapter.getNodeType(parentCall) !== 'call_expression') return null;
+    if (!parentCall || adapter.callTarget(parentCall) === null) return null;
     return parentCall;
   }
-  if (adapter.getNodeType(node) === 'call_expression') return node;
+  if (adapter.callTarget(node) !== null) return node;
   return null;
 }
 
@@ -738,7 +736,7 @@ function findEagerAncestor(
   let cur = start;
   while (cur) {
     const type = adapter.getNodeType(cur);
-    if (type === 'call_expression') {
+    if (adapter.callTarget(cur) !== null) {
       const memberExpr = findMemberCallee(cur, adapter);
       const name = memberExpr ? memberPropertyName(memberExpr, adapter, sourceCode) : null;
       if (memberExpr && name && vendor.eagerMethods.has(name) && !isPromiseAllMember(memberExpr, adapter, sourceCode)) {
@@ -871,7 +869,7 @@ function isConsumedByArrayPush(
   }
   if (!cur || adapter.getNodeType(cur) !== 'arguments') return false;
   const pushCall = adapter.getParent(cur);
-  if (!pushCall || adapter.getNodeType(pushCall) !== 'call_expression') return false;
+  if (!pushCall || adapter.callTarget(pushCall) === null) return false;
   const pushMember = findMemberCallee(pushCall, adapter);
   return !!pushMember && memberPropertyName(pushMember, adapter, sourceCode) === 'push';
 }
@@ -899,10 +897,10 @@ function isDirectBindChain(
   sourceCode: string,
 ): boolean {
   const memberExpr = adapter.getParent(prepareCall);
-  if (!memberExpr || adapter.getNodeType(memberExpr) !== 'member_expression') return false;
+  if (!memberExpr || adapter.memberAccess(memberExpr) === null) return false;
   if (!hasProperty(memberExpr, 'bind', adapter, sourceCode)) return false;
   const bindCall = adapter.getParent(memberExpr);
-  return !!bindCall && adapter.getNodeType(bindCall) === 'call_expression';
+  return !!bindCall && adapter.callTarget(bindCall) !== null;
 }
 
 /**
@@ -1024,7 +1022,7 @@ function isWrapperFunctionWithBindParams(
   const args = adapter.getParent(node);
   if (!args || adapter.getNodeType(args) !== 'arguments') return false;
   const call = adapter.getParent(args);
-  if (!call || adapter.getNodeType(call) !== 'call_expression') return false;
+  if (!call || adapter.callTarget(call) === null) return false;
 
   // Check if the callee is a simple identifier (not member expression)
   // matching one of the wrapper names.  Use the shared callee extractor so an
@@ -1087,7 +1085,7 @@ export function isPrepareAssignedToVariable(
     const left = children.find(
       c =>
         adapter.getNodeType(c) === 'identifier' ||
-        adapter.getNodeType(c) === 'member_expression',
+        adapter.memberAccess(c) !== null,
     );
     if (left) {
       varName = adapter.getNodeText(left, sourceCode);
@@ -1275,7 +1273,7 @@ function collectOrmTableReferences(
 ): void {
   const t = adapter.getNodeType(node);
 
-  if (t === 'call_expression') {
+  if (adapter.callTarget(node) !== null) {
     const callee = getCallExpressionCallee(node, adapter);
     if (callee) {
       const calleeMember = adapter.memberAccess(callee);
@@ -1416,7 +1414,7 @@ export function isSafeDynamicPart(
   // prefix: `mySanitizer  (x)` (two spaces) still names `mySanitizer`, but
   // `startsWith(name + '(')` would not see it through the extra space.
   if (!part.isIdentifier) {
-    const callee = part.node && adapter.getNodeType(part.node) === 'call_expression'
+    const callee = part.node && adapter.callTarget(part.node) !== null
       ? getCallExpressionCallee(part.node, adapter)
       : null;
     const calleeName = callee && adapter.getNodeType(callee) === 'identifier'
@@ -1733,7 +1731,7 @@ export function loopBodyContainsLlmCall(
 ): boolean {
   let found = false;
   walkSubtree(loopNode, adapter, (node) => {
-    if (found || adapter.getNodeType(node) !== 'call_expression') return;
+    if (found || adapter.callTarget(node) === null) return;
     if (isLlmCallNode(node, adapter, sourceCode)) found = true;
   });
   return found;
@@ -1760,7 +1758,7 @@ export function loopBodyContainsMessageLifecycleCall(
 ): boolean {
   let found = false;
   walkSubtree(loopNode, adapter, (node) => {
-    if (found || adapter.getNodeType(node) !== 'member_expression') return;
+    if (found || adapter.memberAccess(node) === null) return;
     const prop = memberPropertyName(node, adapter, sourceCode);
     if (prop && MESSAGE_LIFECYCLE_METHODS.has(prop)) found = true;
   });
@@ -1790,7 +1788,7 @@ export function loopBodyContainsPrepare(
 ): boolean {
   let found = false;
   walkSubtree(loopNode, adapter, (node) => {
-    if (found || adapter.getNodeType(node) !== 'call_expression') return;
+    if (found || adapter.callTarget(node) === null) return;
     if (dbCallMethodName(node, adapter, sourceCode) === 'prepare') found = true;
   });
   return found;
@@ -1897,15 +1895,11 @@ function baseIdentifierOfMemberExpr(
   adapter: LanguageAdapter,
   sourceCode: string,
 ): string | null {
-  const object = adapter.getChildren(memberExpr).find((c) => {
-    const t = adapter.getNodeType(c);
-    return t !== 'property_identifier' && t !== 'field_identifier' && t !== '.';
-  });
+  const object = adapter.memberAccess(memberExpr)?.object;
   if (!object) return null;
-  const type = adapter.getNodeType(object);
-  if (type === 'identifier') return adapter.getNodeText(object, sourceCode);
-  if (type === 'member_expression') return baseIdentifierOfMemberExpr(object, adapter, sourceCode);
-  if (type === 'call_expression') {
+  if (adapter.getNodeType(object) === 'identifier') return adapter.getNodeText(object, sourceCode);
+  if (adapter.memberAccess(object)) return baseIdentifierOfMemberExpr(object, adapter, sourceCode);
+  if (adapter.callTarget(object) !== null) {
     const inner = findMemberCallee(object, adapter);
     return inner ? baseIdentifierOfMemberExpr(inner, adapter, sourceCode) : null;
   }
@@ -2004,7 +1998,7 @@ function subtreeContainsPrepare(
 ): boolean {
   let found = false;
   walkSubtree(node, adapter, (n) => {
-    if (found || adapter.getNodeType(n) !== 'call_expression') return;
+    if (found || adapter.callTarget(n) === null) return;
     if (dbCallMethodName(n, adapter, sourceCode) === 'prepare') { found = true; return; }
     const callee = getCallExpressionCallee(n, adapter);
     if (callee && adapter.getNodeType(callee) === 'identifier') {
@@ -2038,9 +2032,9 @@ export function isInsideDbTransaction(
   while (current) {
     const parent = adapter.getParent(current);
     if (!parent) break;
-    if (adapter.getNodeType(parent) === 'call_expression') {
+    if (adapter.callTarget(parent) !== null) {
       const callee = adapter.getChildren(parent).find(
-        (c) => adapter.getNodeType(c) === 'member_expression',
+        (c) => adapter.memberAccess(c) !== null,
       );
       if (callee && memberPropertyName(callee, adapter, sourceCode) === 'transaction') {
         return true;
@@ -2079,10 +2073,10 @@ export function collectTransactionWrappedFunctions(
 ): Set<string> {
   const wrapped = new Set<string>();
   for (const callNode of adapter.findNodes(ast, {
-    custom: (n) => adapter.getNodeType(n) === 'call_expression',
+    custom: (n) => adapter.callTarget(n) !== null,
   })) {
     const callee = adapter.getChildren(callNode).find(
-      (c) => adapter.getNodeType(c) === 'member_expression',
+      (c) => adapter.memberAccess(c) !== null,
     );
     if (!callee || memberPropertyName(callee, adapter, sourceCode) !== 'transaction') continue;
 
@@ -2104,7 +2098,7 @@ export function collectTransactionWrappedFunctions(
     // (`insertOne(...)`).
     walkSubtree(callNode, adapter, (n) => {
       if (n === callNode) return;
-      if (adapter.getNodeType(n) !== 'call_expression') return;
+      if (adapter.callTarget(n) === null) return;
       const innerCallee = getCallExpressionCallee(n, adapter);
       if (!innerCallee) return;
       if (adapter.getNodeType(innerCallee) === 'identifier') {
@@ -2217,7 +2211,7 @@ function isCollectionDerivedExpression(
   sourceCode: string,
 ): boolean {
   const type = adapter.getNodeType(expr);
-  if (type === 'call_expression') {
+  if (adapter.callTarget(expr) !== null) {
     const memberExpr = findMemberCallee(expr, adapter);
     if (memberExpr) {
       const method = memberPropertyName(memberExpr, adapter, sourceCode);
@@ -2368,7 +2362,7 @@ export function bindsBatchArgument(
     // bindings, and a `for…of` element is declared in the header, so `row` stays
     // unresolved and the call keeps firing as per-row.
     if (
-      (adapter.getNodeType(arg) === 'call_expression' ||
+      (adapter.callTarget(arg) !== null ||
         adapter.getNodeType(arg) === 'identifier') &&
       isCollectionDerivedExpression(arg, loopNode, adapter, sourceCode)
     ) {
@@ -2417,7 +2411,7 @@ function isLlmCallNode(
     const calleeText = adapter.getNodeText(callee, sourceCode);
     if (LLM_PROVIDER_RE.test(calleeText) || LLM_ACTION_RE.test(calleeText)) return true;
     // Member callee whose object is an LLM client: `model.chat(…)`, `llm.invoke(…)`.
-    if (adapter.getNodeType(callee) === 'member_expression') {
+    if (adapter.memberAccess(callee) !== null) {
       const obj = adapter.getChildren(callee).find(c => adapter.getNodeType(c) === 'identifier');
       if (obj && LLM_CLIENT_ARG_NAMES.has(adapter.getNodeText(obj, sourceCode))) return true;
     }
@@ -2433,7 +2427,7 @@ function isLlmCallNode(
         return true;
       }
       // Member access argument (`client.messages`) — check its object identifier.
-      if (adapter.getNodeType(arg) === 'member_expression') {
+      if (adapter.memberAccess(arg) !== null) {
         const obj = adapter.getChildren(arg).find(c => adapter.getNodeType(c) === 'identifier');
         if (obj && LLM_CLIENT_ARG_NAMES.has(adapter.getNodeText(obj, sourceCode))) return true;
       }
@@ -2512,29 +2506,9 @@ function isIteratorCallback(
   adapter: LanguageAdapter,
   sourceCode: string,
 ): boolean {
-  // Must be a call_expression
-  if (adapter.getNodeType(node) !== 'call_expression') return false;
-
-  // Callee must be a member_expression whose property matches iterator method names
-  const children = adapter.getChildren(node);
-  const callee = children.find(c => adapter.getNodeType(c) === 'member_expression');
-  if (!callee) return false;
-
-  const calleeChildren = adapter.getChildren(callee);
-  const propertyNode = calleeChildren.find(c =>
-    adapter.getNodeType(c) === 'property_identifier' || adapter.getNodeType(c) === 'string'
-  );
-  if (!propertyNode) return false;
-
-  const iteratorMethods = ['forEach', 'map', 'filter', 'reduce', 'some', 'every', 'find', 'findIndex', 'flatMap'];
-
-  // The property text must come from the source slice (web-tree-sitter nodes
-  // carry no `.text`/`.name` payload; `getNodeText` with the real source is the
-  // established extraction — cf. `memberPropertyName`). Passing an empty string
-  // here returned '' for every node, so iterator callbacks were never matched.
-  const propText = adapter.getNodeText(propertyNode, sourceCode);
-
-  if (!iteratorMethods.includes(propText)) return false;
+  // A member call whose method is an iterator (`ids.map(…)`).
+  const target = adapter.callTarget(node);
+  if (!target?.receiver || !target.callee || !ITERATOR_METHODS.has(target.name ?? '')) return false;
 
   // The direct child on the path from the query must be the call's `arguments`
   // list (the callback), not the callee/subject the method is invoked on. The
@@ -2542,10 +2516,13 @@ function isIteratorCallback(
   // under: `arguments` when the query is inside the callback, the `member_expression`
   // callee when the query is the *subject* (`db.prepare(sql).all().map(r => …)`
   // runs once and maps rows in memory). Checking the child's node type directly —
-  // rather than the callback function's — is what survives the `arguments` node
-  // tree-sitter inserts between the call and its arrow/function argument.
-  return adapter.getNodeType(child) === 'arguments';
+  // rather than the callback function's — is what survives the argument-list node
+  // the grammar inserts between the call and its arrow/function argument.
+  return child.range[0] !== target.callee.range[0] || child.range[1] !== target.callee.range[1];
 }
+
+/** Array methods that run their callback once per element. */
+const ITERATOR_METHODS = new Set(['forEach', 'map', 'filter', 'reduce', 'some', 'every', 'find', 'findIndex', 'flatMap']);
 
 /**
  * The enclosing-function identity used for stable fingerprint symbols. The
@@ -2634,7 +2611,7 @@ function buildCandidateScan(
 function isBoundIdentifierCall(node: ASTNode, scan: DataAccessScanContext): boolean {
   const { adapter, sourceCode, handleEnv } = scan;
   if (!handleEnv) return false;
-  if (adapter.getNodeType(node) !== 'call_expression') return false;
+  if (adapter.callTarget(node) === null) return false;
   const callee = getCallExpressionCallee(node, adapter);
   if (!callee || callee.type !== 'identifier') return false;
   const name = adapter.getNodeText(callee, sourceCode);
@@ -2650,9 +2627,9 @@ function isBoundIdentifierCall(node: ASTNode, scan: DataAccessScanContext): bool
  *  strict superset of the corpus-side re-fold. */
 function isMemberShapeCall(node: ASTNode, scan: DataAccessScanContext): boolean {
   const { adapter, sourceCode } = scan;
-  if (adapter.getNodeType(node) !== 'call_expression') return false;
+  if (adapter.callTarget(node) === null) return false;
   const callee = getCallExpressionCallee(node, adapter);
-  if (!callee || (callee.type !== 'member_expression' && callee.type !== 'selector_expression')) return false;
+  if (!callee || adapter.memberAccess(callee) === null) return false;
   const root = resolveReceiverRoot(callee, adapter, sourceCode);
   if (root === null) return false;
   const syntax = syntaxOf(adapter);
@@ -2739,7 +2716,7 @@ function siteDialectIdentity(node: ASTNode, scan: DataAccessScanContext): SiteDi
   if (callee.type === 'identifier') {
     return { calleeType: 'identifier', name: adapter.getNodeText(callee, sourceCode) || null, receiver: null };
   }
-  if (callee.type === 'member_expression' || callee.type === 'selector_expression') {
+  if (adapter.memberAccess(callee) !== null) {
     return { calleeType: 'member', name: null, receiver: getMemberExpressionReceiver(callee, adapter, sourceCode) };
   }
   return { calleeType: null, name: null, receiver: null };
@@ -2754,7 +2731,7 @@ function wrapperCalleeNameForTemplate(node: ASTNode, adapter: LanguageAdapter, s
   const args = adapter.getParent(node);
   if (!args || adapter.getNodeType(args) !== 'arguments') return null;
   const call = adapter.getParent(args);
-  if (!call || adapter.getNodeType(call) !== 'call_expression') return null;
+  if (!call || adapter.callTarget(call) === null) return null;
   const callee = getCallExpressionCallee(call, adapter);
   if (!callee || adapter.getNodeType(callee) !== 'identifier') return null;
   if (adapter.callArguments(call).length < 2) return null;
@@ -2786,7 +2763,7 @@ function stringSkeleton(node: ASTNode, adapter: LanguageAdapter, sourceCode: str
 /** The SQL skeleton of a call's first argument (or of a template literal
  *  candidate itself), or null when it holds no string text. */
 function interpolatedSqlSkeleton(node: ASTNode, adapter: LanguageAdapter, sourceCode: string): string | null {
-  const arg = node.type === 'call_expression' ? adapter.callArguments(node)[0] : node;
+  const arg = adapter.callTarget(node) !== null ? adapter.callArguments(node)[0] : node;
   if (!arg) return null;
   const text = stringSkeleton(arg, adapter, sourceCode);
   return /[^?\s]/.test(text) ? text : null;
@@ -3025,9 +3002,9 @@ export function extractLoopCallSites(ast: AST, adapter: LanguageAdapter, sourceC
   const importMap = buildImportMap(ast.root, sourceCode);
   const transactionWrapped = collectTransactionWrappedFunctions(ast, adapter, sourceCode);
   const out: LoopCallSite[] = [];
-  for (const node of adapter.findNodes(ast, { custom: (n) => n.type === 'call_expression' })) {
+  for (const node of adapter.findNodes(ast, { custom: (n) => adapter.callTarget(n) !== null })) {
     const callee = node.children?.[0];
-    if (callee?.type !== 'identifier' && callee?.type !== 'member_expression') continue;
+    if (!callee || (callee.type !== 'identifier' && adapter.memberAccess(callee) === null)) continue;
     const enclosing = findEnclosingLoop(node, adapter, sourceCode);
     if (!enclosing) continue;
     const passes = loopPasses(node, enclosing.loops, adapter, sourceCode);
