@@ -25,6 +25,8 @@ export interface ShapeGrammar {
   readonly interpolations: ReadonlySet<string>;
   /** String literal types that may hold interpolations (TypeScript's backtick template); empty when the language has none. */
   readonly templates?: ReadonlySet<string>;
+  /** Construction node type → field holding the constructed type (`new X()` → `X`); absent when the language has no constructor syntax. */
+  readonly constructions?: Readonly<Record<string, string>>;
   /** Literal type → field holding its body verbatim, for delimiters that are not quote marks (Lua `[[…]]`). */
   readonly contentFields?: Readonly<Record<string, string>>;
   /** Node types the grammar wraps around a callee that are not part of it (TypeScript parses `await f<T>(x)` with the callee `await f`). */
@@ -102,4 +104,18 @@ export function literalStringValueOf(grammar: ShapeGrammar, node: ASTNode): stri
  */
 export function isTemplateLiteralOf(grammar: ShapeGrammar, node: ASTNode): boolean {
   return grammar.templates?.has(getRawNode(node).type) ?? false;
+}
+
+/**
+ * The type a construction builds: `Database` in `new Database(path)`, `pg.Pool`
+ * in `new pg.Pool()`. Null for anything that is not a construction, and in a
+ * language without constructor syntax.
+ * @param grammar The language's shape table.
+ * @param node Any node.
+ * @returns The constructed-type node, or null.
+ */
+export function constructedTypeOf(grammar: ShapeGrammar, node: ASTNode): ASTNode | null {
+  const raw = getRawNode(node);
+  const field = grammar.constructions?.[raw.type];
+  return field ? wrapped(node, raw.childForFieldName(field)) : null;
 }

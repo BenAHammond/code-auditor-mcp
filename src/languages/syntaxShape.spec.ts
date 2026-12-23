@@ -102,3 +102,14 @@ describe('template literals are a TypeScript kind only', () => {
     expect(strings(go).map((n) => go.adapter.isTemplateLiteral(n))).toEqual([false, false]);
   });
 });
+
+describe('constructions', () => {
+  it('constructedType gives the type a TypeScript `new` builds, and null for a call or a Go node', async () => {
+    const ts = (await parseOne({ path: 'n.ts', content: 'const a = new Database(p); const b = new pg.Pool(); f(x);\n' })) as AstFile;
+    const go = (await parseOne({ path: 'n.go', content: 'package p\nvar a = T{}\nvar b = f(x)\n' })) as AstFile;
+    const built = (file: AstFile) => file.adapter.findNodes(file.ast, { custom: (n) => file.adapter.constructedType(n) !== null })
+      .map((n) => file.adapter.getNodeText(present(file.adapter.constructedType(n), 'constructed type'), file.source));
+    expect(built(ts)).toEqual(['Database', 'pg.Pool']);
+    expect(built(go)).toEqual([]);
+  });
+});

@@ -36,7 +36,6 @@ import {
   getCallExpressionCallee,
 } from './receiverRoot.js';
 import { identifyHandle } from './handleIdentification.js';
-import { stripSqlQuotes } from './sqlLiteral.js';
 export { getCallExpressionCallee } from './receiverRoot.js';
 import { DEFAULT_VALIDATOR_PACKAGES } from '../../config/defaults.js';
 import type {
@@ -325,23 +324,19 @@ function propagateMemberAssignment(
   const children = adapter.getChildren(node);
   // children: [member_expression (this.db), <RHS expression>].
   const lhs = children.find(
-    (c) => c.type === 'member_expression' || c.type === 'selector_expression',
+    (c) => adapter.memberAccess(c) !== null,
   );
   if (!lhs) return false;
 
-  const lhsChildren = adapter.getChildren(lhs);
-  const obj = lhsChildren.find((c) => c.type === 'this' || c.type === 'super');
-  if (!obj) return false;
-  const prop = lhsChildren.find(
-    (c) => c.type === 'property_identifier' || c.type === 'field_identifier',
-  );
-  if (!prop) return false;
+  const access = adapter.memberAccess(lhs);
+  const objectType = access ? adapter.getNodeType(access.object) : null;
+  if (!access || (objectType !== 'this' && objectType !== 'super')) return false;
 
-  const fieldName = adapter.getNodeText(prop, sourceCode);
+  const fieldName = access.property;
   if (!fieldName || provenanceMap.has(fieldName)) return false;
 
   const rhs = children[children.length - 1];
-  if (!rhs || rhs.type === 'member_expression' || rhs.type === 'selector_expression') return false;
+  if (!rhs || adapter.memberAccess(rhs) !== null) return false;
 
   const propagated = tryPropagateFromExpression(rhs, adapter, sourceCode, provenanceMap, ctx.localFunctions);
   if (!propagated) return false;
@@ -501,7 +496,7 @@ function tryPropagateFromExpression(
 
   // ── Rule 2: drizzle(env.DB) — call where callee is DB-provenanced ──
   // ── Rule 3: db.prepare(sql) — member expression call on DB receiver ──
-  if (node.type === 'call_expression') {
+  if (adapter.callTarget(node) !== null) {
     const viaCall = tryCallProvenance(node, adapter, sourceCode, provenanceMap, localFunctions);
     if (viaCall) return viaCall;
   }
@@ -514,7 +509,7 @@ function tryPropagateFromExpression(
   }
 
   // ── Member expression on DB-provenanced source (for non-call uses) ──
-  if (node.type === 'member_expression') {
+  if (adapter.memberAccess(node) !== null) {
     const receiver = getMemberExpressionReceiver(node, adapter, sourceCode);
     const evidence = lookupEvidence(provenanceMap, receiver);
     if (evidence) return evidence;
@@ -567,7 +562,7 @@ function tryCallProvenance(
   }
 
   // Case: member expression — db.prepare(...)
-  if (calleeNode.type === 'member_expression') {
+  if (adapter.memberAccess(calleeNode) !== null) {
     const receiver = getMemberExpressionReceiver(
       calleeNode, adapter, sourceCode,
     );
@@ -643,15 +638,14 @@ function resolveReceiverText(
   sourceCode: string,
   thisSuperResult: string | null,
 ): string | null {
-  if (firstChild.type === 'call_expression') {
+  if (adapter.callTarget(firstChild) !== null) {
     const callee = getCallExpressionCallee(firstChild, adapter);
     if (!callee) return null;
     return resolveReceiverText(callee, adapter, sourceCode, thisSuperResult);
   }
   if (
     firstChild.type === 'identifier' ||
-    firstChild.type === 'member_expression' ||
-    firstChild.type === 'selector_expression'
+    adapter.memberAccess(firstChild) !== null
   ) {
     return adapter.getNodeText(firstChild, sourceCode);
   }
@@ -662,9 +656,10 @@ function resolveReceiverText(
 }
 
 /**
- * Extract the "receiver" identifier from a member expression chain.
+ * The receiver text of a member access: its object's text, read through a call
+ * (`a().b` → `a`) and with `this`/`super` alone giving null.
  * For `db.prepare` → "db"
- * For `this.db.prepare` → "db" (walk to the deepest non-member identifier)
+ * For `this.db.prepare` → "this.db"
  *
  * @param node the member/selector expression node
  * @param adapter the language adapter used to walk child nodes
@@ -676,28 +671,8 @@ export function getMemberExpressionReceiver(
   adapter: LanguageAdapter,
   sourceCode: string,
 ): string | null {
-  // Walk down the member expression chain to find the root object
-  let current = node;
-  while (
-    current.type === 'member_expression' ||
-    current.type === 'selector_expression'
-  ) {
-    const children = adapter.getChildren(current);
-    const object = children.find(
-      (c) => c.type !== '.' && c.type !== 'property_identifier' && c.type !== 'field_identifier',
-    );
-    // The object of this member expression should be the first child
-    const firstChild = children[0];
-    if (
-      firstChild &&
-      firstChild.type !== '.' &&
-      firstChild.type !== 'property_identifier' && firstChild.type !== 'field_identifier'
-    ) {
-      return resolveReceiverText(firstChild, adapter, sourceCode, null);
-    }
-    break;
-  }
-  return null;
+  const object = adapter.memberAccess(node)?.object;
+  return object ? resolveReceiverText(object, adapter, sourceCode, null) : null;
 }
 
 
@@ -885,10 +860,10 @@ export function collectDbActivity(
   );
 
   walkAST(ast.root, (node) => {
-    if (node.type !== 'call_expression') return;
+    if (adapter.callTarget(node) === null) return;
     const callee = getCallExpressionCallee(node, adapter);
     if (!callee) return;
-    if (callee.type !== 'member_expression' && callee.type !== 'selector_expression') return;
+    if (adapter.memberAccess(callee) === null) return;
     const root = resolveReceiverRoot(callee, adapter, sourceCode);
     if (root === null) return;
     // A static SQL literal proves DB shape regardless of the receiver's package
@@ -896,7 +871,7 @@ export function collectDbActivity(
     // package discriminant: the receiver's disposition — not the method name —
     // distinguishes `db.prepare(sql)` (handle/unproven) from `array.join(',')`
     // (root `Array` → not-handle).
-    if (extractStaticSqlArgument(node, adapter, sourceCode) !== null) {
+    if (extractStaticSqlArgument(node, adapter) !== null) {
       activity.add(root);
       return;
     }
@@ -952,13 +927,13 @@ export function applySqlArgumentInference(
   env.declaredTypePackages = declaredTypePackages;
 
   walkAST(ast.root, (node) => {
-    if (node.type !== 'call_expression') return;
+    if (adapter.callTarget(node) === null) return;
     const callee = getCallExpressionCallee(node, adapter);
     if (!callee) return;
 
     // Only member-expression calls carry the receiver whose handle-ness R3
     // proves. A bare-identifier call (`query('…')`) has no receiver to add.
-    if (callee.type !== 'member_expression' && callee.type !== 'selector_expression') return;
+    if (adapter.memberAccess(callee) === null) return;
 
     const method = extractMemberExpressionProperty(callee, adapter, sourceCode);
     if (!method) return;
@@ -969,7 +944,7 @@ export function applySqlArgumentInference(
     if (root === null) return;
     const receiver = getMemberExpressionReceiver(callee, adapter, sourceCode) ?? root;
 
-    const sqlArgument = extractStaticSqlArgument(node, adapter, sourceCode);
+    const sqlArgument = extractStaticSqlArgument(node, adapter);
     if (sqlArgument === null) return;
 
     const thisField = receiverRootIsThis(callee, adapter);
@@ -1047,13 +1022,13 @@ export function extractR3Sites(
 
   const sites: R3Site[] = [];
   walkAST(ast.root, (node) => {
-    if (node.type !== 'call_expression') return;
+    if (adapter.callTarget(node) === null) return;
     const callee = getCallExpressionCallee(node, adapter);
     if (!callee) return;
 
     // Only member-expression calls carry the receiver whose handle-ness R3
     // proves. A bare-identifier call (`query('…')`) has no receiver to add.
-    if (callee.type !== 'member_expression' && callee.type !== 'selector_expression') return;
+    if (adapter.memberAccess(callee) === null) return;
 
     const method = extractMemberExpressionProperty(callee, adapter, sourceCode);
     if (!method) return;
@@ -1064,7 +1039,7 @@ export function extractR3Sites(
     if (root === null) return;
     const receiver = getMemberExpressionReceiver(callee, adapter, sourceCode) ?? root;
 
-    const sqlArgument = extractStaticSqlArgument(node, adapter, sourceCode);
+    const sqlArgument = extractStaticSqlArgument(node, adapter);
     if (sqlArgument === null) return;
 
     const thisField = receiverRootIsThis(callee, adapter);
@@ -1088,13 +1063,8 @@ export function extractR3Sites(
 /** True when a member/selector chain bottoms out at `this`/`super`. */
 function receiverRootIsThis(callee: ASTNode, adapter: LanguageAdapter): boolean {
   let current: ASTNode = callee;
-  while (current.type === 'member_expression' || current.type === 'selector_expression') {
-    const children = adapter.getChildren(current);
-    const object = children.find(
-      (c) => c.type !== '.' && c.type !== 'property_identifier' && c.type !== 'field_identifier',
-    );
-    if (!object) return false;
-    current = object;
+  for (let access = adapter.memberAccess(current); access; access = adapter.memberAccess(current)) {
+    current = access.object;
   }
   return current.type === 'this' || current.type === 'super';
 }
@@ -1110,28 +1080,9 @@ function receiverRootIsThis(callee: ASTNode, adapter: LanguageAdapter): boolean 
 function extractStaticSqlArgument(
   node: ASTNode,
   adapter: LanguageAdapter,
-  sourceCode: string,
 ): string | null {
-  const children = adapter.getChildren(node);
-  const args = children.find((c) => {
-    const t = adapter.getNodeType(c);
-    return t === 'arguments' || t === 'argument_list';
-  });
-  if (!args) return null;
-  for (const arg of adapter.getChildren(args)) {
-    const t = adapter.getNodeType(arg);
-    if (t === '(' || t === ')' || t === ',') continue;
-    if (t === 'string' || t === 'template_string') {
-      if (t === 'template_string') {
-        const kids = adapter.getChildren(arg) ?? [];
-        if (kids.some((c) => adapter.getNodeType(c) === 'template_substitution')) return null;
-      }
-      const raw = adapter.getNodeText(arg, sourceCode) ?? '';
-      return stripSqlQuotes(raw);
-    }
-    return null; // first non-trivia argument is not a literal → cannot parse.
-  }
-  return null;
+  const first = adapter.callArguments(node)[0];
+  return first ? adapter.literalStringValue(first) : null;
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -1433,7 +1384,7 @@ function delegatesToProvenanced(
     return name !== null && dbProvenanced.has(name);
   }
 
-  if (callee.type === 'member_expression' || callee.type === 'selector_expression') {
+  if (adapter.memberAccess(callee) !== null) {
     const receiver = getMemberExpressionReceiver(callee, adapter, sourceCode);
     if (!receiver) return false;
     const receiverProvenanced =
@@ -1508,7 +1459,7 @@ export function resolveSiteDialect(
   // Member-expression call (`pool.query(...)`) → the receiver's package. Match the
   // full receiver text and each dotted segment, mirroring
   // `isMemberExpressionDBProvenanced` (`env.DB` / `db.users` / `this.db`).
-  if (calleeNode.type === 'member_expression' || calleeNode.type === 'selector_expression') {
+  if (adapter.memberAccess(calleeNode) !== null) {
     const receiver = getMemberExpressionReceiver(calleeNode, adapter, sourceCode);
     if (!receiver) return null;
     for (const candidate of [receiver, ...receiver.split('.')]) {
@@ -1589,13 +1540,13 @@ interface InferReceiverContext {
 /** Infer a receiver from a single call_expression node, if it qualifies. */
 function inferReceiverFromCall(node: ASTNode, ctx: InferReceiverContext): void {
   const { adapter, sourceCode, provenancedSet, assignmentGraph, seen, inferred } = ctx;
-  if (node.type !== 'call_expression') return;
+  if (adapter.callTarget(node) === null) return;
 
   const callee = getCallExpressionCallee(node, adapter);
-  if (!callee || (callee.type !== 'member_expression' && callee.type !== 'selector_expression')) return;
+  if (!callee || (adapter.memberAccess(callee) === null)) return;
 
   const methodName = extractMemberExpressionProperty(callee, adapter, sourceCode);
-  if (!methodName || extractStaticSqlArgument(node, adapter, sourceCode) === null) return;
+  if (!methodName || extractStaticSqlArgument(node, adapter) === null) return;
 
   const receiver = getMemberExpressionReceiver(callee, adapter, sourceCode);
   if (!receiver) return;
@@ -1825,13 +1776,12 @@ function rootIdentifierNode(node: ASTNode, adapter: LanguageAdapter): ASTNode | 
         const ct = adapter.getNodeType(c);
         return ct !== '(' && ct !== ')';
       }) ?? null;
-    } else if (t === 'call_expression' || t === 'new_expression') {
+    } else if (adapter.callTarget(current)) {
       next = getCallExpressionCallee(current, adapter);
-    } else if (t === 'member_expression' || t === 'selector_expression') {
-      next = children.find((c) => {
-        const ct = adapter.getNodeType(c);
-        return ct !== '.' && ct !== 'property_identifier' && ct !== 'field_identifier';
-      }) ?? null;
+    } else if (adapter.constructedType(current)) {
+      next = adapter.constructedType(current);
+    } else if (adapter.memberAccess(current)) {
+      next = adapter.memberAccess(current)?.object ?? null;
     } else if (t === 'subscript_expression') {
       next = children.find((c) => {
         const ct = adapter.getNodeType(c);

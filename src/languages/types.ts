@@ -302,6 +302,8 @@ export interface NodePredicates {
   literalStringValue(node: ASTNode): string | null;
   /** Whether the node is a template literal (a string kind that may interpolate, such as a TypeScript backtick string); false in languages without one. */
   isTemplateLiteral(node: ASTNode): boolean;
+  /** The type a construction builds (`Database` in `new Database(p)`); null for anything else, and in languages without constructor syntax. */
+  constructedType(node: ASTNode): ASTNode | null;
   isVariableDeclaration(node: ASTNode): boolean;
   /** A string literal in this grammar (TypeScript `string`/`template_string`,
    *  Go `interpreted_string_literal`/`raw_string_literal`, Lua `string`).

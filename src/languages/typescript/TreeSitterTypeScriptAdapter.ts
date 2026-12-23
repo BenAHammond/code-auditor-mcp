@@ -55,7 +55,7 @@ import { listedArguments } from '../callArguments.js';
 import { advancesFromWholeResult } from '../loopCursor.js';
 import { tsHandedHandle } from './tsHandedHandle.js';
 import { tsRepeatingLoops } from './tsLoopRepeats.js';
-import { type ShapeGrammar, callTargetOf, memberAccessOf, literalStringValueOf, isTemplateLiteralOf } from '../syntaxShape.js';
+import { type ShapeGrammar, callTargetOf, memberAccessOf, literalStringValueOf, isTemplateLiteralOf, constructedTypeOf } from '../syntaxShape.js';
 
 /** Where TypeScript/JavaScript keeps calls, member accesses and string literals. */
 const TS_SHAPES: ShapeGrammar = {
@@ -65,6 +65,7 @@ const TS_SHAPES: ShapeGrammar = {
   rawStrings: new Set(),
   interpolations: new Set(['template_substitution']),
   templates: new Set(['template_string']),
+  constructions: { new_expression: 'constructor' },
   calleeWrappers: new Set(['await_expression']),
 };
 
@@ -1073,6 +1074,10 @@ class TsPredicatesOptional extends TsPublicApi {
 
   isTemplateLiteral(node: ASTNode): boolean {
     return isTemplateLiteralOf(TS_SHAPES, node);
+  }
+
+  constructedType(node: ASTNode): ASTNode | null {
+    return constructedTypeOf(TS_SHAPES, node);
   }
 
   isLoop(node: ASTNode): boolean {

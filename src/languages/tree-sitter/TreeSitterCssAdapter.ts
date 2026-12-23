@@ -245,6 +245,11 @@ class CssLanguageSupport extends CssAstSupport {
     return false;
   }
 
+  /** CSS has no constructions. @returns Null. */
+  constructedType(_node: ASTNode): ASTNode | null {
+    return null;
+  }
+
   /** CSS has no loops. @returns The not-a-loop shape. */
   describeLoop(_node: ASTNode): LoopShape {
     return NOT_A_LOOP;

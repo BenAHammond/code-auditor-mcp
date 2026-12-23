@@ -134,6 +134,13 @@ describe('sweep — node reads (red)', () => {
     expect(extractTopLevelIdentifiers(node, adapter, src)).toEqual(['db']);
   });
 
+  it('#4 — extractTopLevelIdentifiers reads a construction to the constructed type', () => {
+    const src = 'const db = new Database(path); const pool = new pg.Pool();';
+    const { adapter, ast } = parseSrc('/f.ts', src);
+    const nodes = findNodes(ast.root, (n) => n.type === 'new_expression');
+    expect(nodes.map((n) => extractTopLevelIdentifiers(n, adapter, src))).toEqual([['Database'], ['pg']]);
+  });
+
   // ── Tier 2 ────────────────────────────────────────────────────────────────
 
   it('#5 — builderWriteVerb reads the member chain, not a string argument', () => {
