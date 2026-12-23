@@ -49,7 +49,7 @@ import type {
 } from '../types.js';
 import { NOT_A_LOOP } from '../types.js';
 import { listedArguments } from '../callArguments.js';
-import { type ShapeGrammar, callTargetOf, memberAccessOf, literalStringValueOf } from '../syntaxShape.js';
+import { type ShapeGrammar, callTargetOf, memberAccessOf, literalStringValueOf, isTemplateLiteralOf } from '../syntaxShape.js';
 
 /** Where Go keeps calls, member accesses (selectors) and string literals. */
 const GO_SHAPES: ShapeGrammar = {
@@ -683,6 +683,10 @@ class GoPredicates extends GoExtraction {
 
   literalStringValue(node: ASTNode): string | null {
     return literalStringValueOf(GO_SHAPES, node);
+  }
+
+  isTemplateLiteral(node: ASTNode): boolean {
+    return isTemplateLiteralOf(GO_SHAPES, node);
   }
 
   describeLoop(node: ASTNode): LoopShape {

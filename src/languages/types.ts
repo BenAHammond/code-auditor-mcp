@@ -300,6 +300,8 @@ export interface NodePredicates {
   memberAccess(node: ASTNode): MemberAccess | null;
   /** A string literal's runtime value; null when it interpolates, or for anything else. */
   literalStringValue(node: ASTNode): string | null;
+  /** Whether the node is a template literal (a string kind that may interpolate, such as a TypeScript backtick string); false in languages without one. */
+  isTemplateLiteral(node: ASTNode): boolean;
   isVariableDeclaration(node: ASTNode): boolean;
   /** A string literal in this grammar (TypeScript `string`/`template_string`,
    *  Go `interpreted_string_literal`/`raw_string_literal`, Lua `string`).

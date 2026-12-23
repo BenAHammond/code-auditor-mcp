@@ -240,6 +240,11 @@ class CssLanguageSupport extends CssAstSupport {
     return null;
   }
 
+  /** CSS has no template literals. @returns false. */
+  isTemplateLiteral(_node: ASTNode): boolean {
+    return false;
+  }
+
   /** CSS has no loops. @returns The not-a-loop shape. */
   describeLoop(_node: ASTNode): LoopShape {
     return NOT_A_LOOP;

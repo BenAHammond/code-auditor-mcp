@@ -395,6 +395,7 @@ class JsonPredicates implements NodePredicates {
   memberAccess(_node: ASTNode): MemberAccess | null { return null; }
   /** JSON string values are data, not code literals; readers never ask. */
   literalStringValue(_node: ASTNode): string | null { return null; }
+  isTemplateLiteral(_node: ASTNode): boolean { return false; }
   /** JSON has no loops. @returns The not-a-loop shape. */
   describeLoop(_node: ASTNode): LoopShape { return NOT_A_LOOP; }
   /**

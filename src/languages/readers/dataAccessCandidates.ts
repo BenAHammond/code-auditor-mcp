@@ -8,7 +8,7 @@
 import type { AST, LanguageAdapter, ASTNode, DynamicPart } from '../types.js';
 import { buildHandleEnv, getCallExpressionCallee, getMemberExpressionReceiver, extractMemberExpressionProperty } from '../provenance/provenance.js';
 import type { ProvenanceContext, DetectionMode } from '../provenance/provenance.js';
-import { extractStaticSql, extractGoSentSqlText, goHeldSqlSpan, nodeEnclosesSpan, isTemplateLiteral, isTaggedTemplateSqlCall, stripSqlQuotes } from '../provenance/sqlLiteral.js';
+import { extractStaticSql, extractGoSentSqlText, goHeldSqlSpan, nodeEnclosesSpan, isTemplateLiteral, isTaggedTemplateSqlCall } from '../provenance/sqlLiteral.js';
 import { isOrmMethod } from '../provenance/tsEcosystem.js';
 import { resolveReceiverRoot } from '../provenance/receiverRoot.js';
 import type { RootResolutionEnv } from '../provenance/receiverRoot.js';
@@ -619,8 +619,7 @@ function isInPrepareBindChain(
 
 /** Locate the call_expression a node belongs to, if any. */
 function findCallFromEntry(node: ASTNode, adapter: LanguageAdapter): ASTNode | null {
-  const type = adapter.getNodeType(node);
-  if (type === 'template_string') {
+  if (adapter.isTemplateLiteral(node)) {
     // A nested template (`${cond ? \` WHERE x = ?\` : ''}`) is a fragment of its
     // enclosing query, not a query in its own right. Resolve it through the
     // substitution/outer-template chain to the enclosing call (as
@@ -679,13 +678,7 @@ export function isPromiseAllMember(memberExpr: ASTNode, adapter: LanguageAdapter
  * returned as-is. Returns null when the node is neither.
  */
 function resolveDbCallNode(node: ASTNode, adapter: LanguageAdapter): ASTNode | null {
-  if (adapter.getNodeType(node) === 'template_string') {
-    const args = adapter.getParent(node);
-    if (!args || adapter.getNodeType(args) !== 'arguments') return null;
-    const parentCall = adapter.getParent(args);
-    if (!parentCall || adapter.callTarget(parentCall) === null) return null;
-    return parentCall;
-  }
+  if (adapter.isTemplateLiteral(node)) return callTakingArgument(node, adapter);
   if (adapter.callTarget(node) !== null) return node;
   return null;
 }
@@ -1016,13 +1009,11 @@ function isWrapperFunctionWithBindParams(
   scan: DataAccessScanContext,
 ): boolean {
   if (wrapperNames.length === 0) return false;
-  if (adapter.getNodeType(node) !== 'template_string') return false;
+  if (!adapter.isTemplateLiteral(node)) return false;
 
-  // Walk up from template_string → arguments → call_expression
-  const args = adapter.getParent(node);
-  if (!args || adapter.getNodeType(args) !== 'arguments') return false;
-  const call = adapter.getParent(args);
-  if (!call || adapter.callTarget(call) === null) return false;
+  // The call the template is passed to.
+  const call = callTakingArgument(node, adapter);
+  if (!call) return false;
 
   // Check if the callee is a simple identifier (not member expression)
   // matching one of the wrapper names.  Use the shared callee extractor so an
@@ -1214,26 +1205,6 @@ function memberObjectNode(node: ASTNode, adapter: LanguageAdapter): ASTNode | nu
   return adapter.memberAccess(node)?.object ?? null;
 }
 
-/** The unquoted body of a string/template literal node, or null. */
-function stringLiteralValue(
-  node: ASTNode,
-  adapter: LanguageAdapter,
-  sourceCode: string,
-): string | null {
-  const t = adapter.getNodeType(node);
-  if (t === 'template_string') {
-    const children = adapter.getChildren(node) ?? [];
-    if (children.some((c) => adapter.getNodeType(c) === 'template_substitution')) return null;
-  }
-  if (t === 'string' || t === 'template_string' ||
-      t === 'interpreted_string_literal' || t === 'raw_string_literal') {
-    const raw = adapter.getNodeText(node, sourceCode);
-    if (raw == null) return null;
-    return stripSqlQuotes(raw, { raw: t === 'raw_string_literal' });
-  }
-  return null;
-}
-
 /** The table name an ORM table-taking verb's first argument carries: a bare
  *  identifier's name or an unquoted string literal. Null for anything else (a
  *  dynamic expression, a template with substitutions, a number, …). */
@@ -1246,7 +1217,7 @@ function ormTableNameFromArgument(
     const text = adapter.getNodeText(node, sourceCode);
     return text ? text : null;
   }
-  const literal = stringLiteralValue(node, adapter, sourceCode);
+  const literal = adapter.literalStringValue(node);
   return literal && literal.length > 0 ? literal : null;
 }
 
@@ -2727,11 +2698,9 @@ function siteDialectIdentity(node: ASTNode, scan: DataAccessScanContext): SiteDi
  *  (arm 4). Captured raw-side so the corpus producer can correct the static-security
  *  result once it learns the name as a DB wrapper (`reason: 'wrapper'`). */
 function wrapperCalleeNameForTemplate(node: ASTNode, adapter: LanguageAdapter, sourceCode: string): string | null {
-  if (adapter.getNodeType(node) !== 'template_string') return null;
-  const args = adapter.getParent(node);
-  if (!args || adapter.getNodeType(args) !== 'arguments') return null;
-  const call = adapter.getParent(args);
-  if (!call || adapter.callTarget(call) === null) return null;
+  if (!adapter.isTemplateLiteral(node)) return null;
+  const call = callTakingArgument(node, adapter);
+  if (!call) return null;
   const callee = getCallExpressionCallee(call, adapter);
   if (!callee || adapter.getNodeType(callee) !== 'identifier') return null;
   if (adapter.callArguments(call).length < 2) return null;

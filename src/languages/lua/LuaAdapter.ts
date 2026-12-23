@@ -48,7 +48,7 @@ import {
 } from './luaSyntax.js';
 import { readLuaModule } from './luaModules.js';
 import { listedArguments } from '../callArguments.js';
-import { type ShapeGrammar, callTargetOf, memberAccessOf, literalStringValueOf } from '../syntaxShape.js';
+import { type ShapeGrammar, callTargetOf, memberAccessOf, literalStringValueOf, isTemplateLiteralOf } from '../syntaxShape.js';
 
 /** Where Lua keeps calls, member accesses (`t.f`, `t:m`) and string literals. */
 const LUA_SHAPES: ShapeGrammar = {
@@ -172,6 +172,10 @@ class LuaPredicates implements NodePredicates {
 
   literalStringValue(node: ASTNode): string | null {
     return literalStringValueOf(LUA_SHAPES, node);
+  }
+
+  isTemplateLiteral(node: ASTNode): boolean {
+    return isTemplateLiteralOf(LUA_SHAPES, node);
   }
 
   describeLoop(node: ASTNode): LoopShape {

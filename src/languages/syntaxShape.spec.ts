@@ -92,3 +92,13 @@ describe('typescript callee wrapped in await', () => {
     expect(names).toEqual([['query', null], ['find', 'db']]);
   });
 });
+
+describe('template literals are a TypeScript kind only', () => {
+  it('a backtick string is a template in TypeScript; a quoted string and a Go raw string are not', async () => {
+    const ts = (await parseOne({ path: 't.ts', content: "const a = `x`; const b = `y ${a}`; const c = 'z';\n" })) as AstFile;
+    const go = (await parseOne({ path: 't.go', content: 'package p\nvar a = `x`\nvar c = "z"\n' })) as AstFile;
+    const strings = (file: AstFile) => file.adapter.findNodes(file.ast, { custom: (n) => file.adapter.isStringLiteral(n) });
+    expect(strings(ts).map((n) => ts.adapter.isTemplateLiteral(n))).toEqual([true, true, false]);
+    expect(strings(go).map((n) => go.adapter.isTemplateLiteral(n))).toEqual([false, false]);
+  });
+});

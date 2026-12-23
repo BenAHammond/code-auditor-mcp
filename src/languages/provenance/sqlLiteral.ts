@@ -165,8 +165,8 @@ function staticLiteralText(
 }
 
 /** True when a node is a template literal (TS `template_string`). */
-export function isTemplateLiteral(node: ASTNode, _adapter: LanguageAdapter): boolean {
-  return node.type === 'template_string';
+export function isTemplateLiteral(node: ASTNode, adapter: LanguageAdapter): boolean {
+  return adapter.isTemplateLiteral(node);
 }
 
 /** The variable-assignment node types whose RHS can carry a static SQL literal. */

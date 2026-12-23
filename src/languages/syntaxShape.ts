@@ -23,6 +23,8 @@ export interface ShapeGrammar {
   readonly rawStrings: ReadonlySet<string>;
   /** Child types that make a literal dynamic (a template substitution). */
   readonly interpolations: ReadonlySet<string>;
+  /** String literal types that may hold interpolations (TypeScript's backtick template); empty when the language has none. */
+  readonly templates?: ReadonlySet<string>;
   /** Literal type → field holding its body verbatim, for delimiters that are not quote marks (Lua `[[…]]`). */
   readonly contentFields?: Readonly<Record<string, string>>;
   /** Node types the grammar wraps around a callee that are not part of it (TypeScript parses `await f<T>(x)` with the callee `await f`). */
@@ -89,4 +91,15 @@ export function literalStringValueOf(grammar: ShapeGrammar, node: ASTNode): stri
   if (!verbatim && !grammar.escapedStrings.has(raw.type)) return null;
   if (raw.namedChildren.some((c) => c && grammar.interpolations.has(c.type))) return null;
   return stripSqlQuotes(raw.text, { raw: verbatim });
+}
+
+/**
+ * Whether the node is a template literal: a string literal kind that may hold
+ * interpolations (TypeScript's backtick string), with or without any.
+ * @param grammar The language's shape table.
+ * @param node Any node.
+ * @returns true for a template literal; always false in a language without them.
+ */
+export function isTemplateLiteralOf(grammar: ShapeGrammar, node: ASTNode): boolean {
+  return grammar.templates?.has(getRawNode(node).type) ?? false;
 }
