@@ -7,7 +7,7 @@
  */
 
 import type { Node as TreeSitterNode } from 'web-tree-sitter';
-import type { ASTNode, CallTarget, DeclaredValue, MemberAccess } from './types.js';
+import type { ASTNode, CallTarget, DeclaredValue, ForEachParts, MemberAccess } from './types.js';
 import { getRawNode } from './tree-sitter/rawNode.js';
 import { stripSqlQuotes } from './provenance/sqlLiteral.js';
 
@@ -43,6 +43,18 @@ export interface ShapeGrammar {
   readonly awaits?: ReadonlySet<string>;
   /** Index-access node type → the field holding the indexed object (`a[i]` → `a`). */
   readonly indexes?: Readonly<Record<string, string>>;
+  /** For-each loop node types and where they keep their parts by field; absent when the grammar's for-each is not described (Lua keeps its parts in unnamed children). */
+  readonly forEach?: Readonly<Record<string, ForEachShape>>;
+}
+
+/** Where one for-each loop kind keeps its element, iterable and body. */
+export interface ForEachShape {
+  /** The child node type holding element and iterable, when they sit in a clause (Go's `range_clause`). */
+  readonly clause?: string;
+  readonly element: string;
+  readonly iterable: string;
+  /** The field holding the body, on the loop node itself. */
+  readonly body: string;
 }
 
 /** Where one object-literal kind keeps its entries' keys. */
@@ -110,6 +122,29 @@ export function indexedObjectOf(grammar: ShapeGrammar, node: ASTNode): ASTNode |
   const raw = getRawNode(node);
   const field = grammar.indexes?.[raw.type];
   return field ? wrapped(node, raw.childForFieldName(field)) : null;
+}
+
+/**
+ * A for-each loop split into the names it binds per pass, the collection it
+ * iterates and its body: `for (const row of rows) {…}` gives `row`, `rows`, the
+ * block; Go's `for _, row := range rows {…}` gives `_` and `row`, `rows`, the block.
+ *
+ * @param grammar - The file's shape table.
+ * @param loop - Any node.
+ * @returns The parts, or null for anything that is not a for-each loop.
+ */
+export function forEachPartsOf(grammar: ShapeGrammar, loop: ASTNode): ForEachParts | null {
+  const raw = getRawNode(loop);
+  const shape = grammar.forEach?.[raw.type];
+  if (!shape) return null;
+  const body = wrapped(loop, raw.childForFieldName(shape.body));
+  let holder: ASTNode | null = loop;
+  if (shape.clause) holder = (loop.children ?? []).find((c) => getRawNode(c).type === shape.clause) ?? null;
+  if (!holder || !body) return null;
+  const rawHolder = getRawNode(holder);
+  const iterable = wrapped(holder, rawHolder.childForFieldName(shape.iterable));
+  if (!iterable) return null;
+  return { elements: fieldItems(grammar, holder, rawHolder, shape.element), iterable, body };
 }
 
 /** The first named child of a wrapper node: the expression it wraps. */
@@ -252,4 +287,66 @@ function keyName(grammar: ShapeGrammar, key: TreeSitterNode): string | null {
     return key.text.slice(1, -1) || null;
   }
   return /^[A-Za-z_$][\w$]*$/.test(key.text) ? key.text : null;
+}
+
+/** Any class constructor, for {@link withShapes}. */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- TypeScript's mixin rule (TS2545) requires a single `...args: any[]` constructor parameter; `unknown[]` is refused.
+type Constructor = new (...args: any[]) => object;
+
+/**
+ * Give an adapter class every shape primitive of the seam, each answered from
+ * one grammar table: the one generic implementation behind callTarget,
+ * memberAccess, the literal readers, declarations, expression wrappers and
+ * for-each loops. An adapter supplies only its {@link ShapeGrammar}.
+ *
+ * @param Base - The adapter's class so far.
+ * @param grammar - The adapter's shape table.
+ * @returns `Base` extended with the shape primitives.
+ */
+export function withShapes<TBase extends Constructor>(Base: TBase, grammar: ShapeGrammar) {
+  return class Shapes extends Base {
+    callTarget(call: ASTNode): CallTarget | null {
+      return callTargetOf(grammar, call);
+    }
+
+    memberAccess(node: ASTNode): MemberAccess | null {
+      return memberAccessOf(grammar, node);
+    }
+
+    literalStringValue(node: ASTNode): string | null {
+      return literalStringValueOf(grammar, node);
+    }
+
+    isTemplateLiteral(node: ASTNode): boolean {
+      return isTemplateLiteralOf(grammar, node);
+    }
+
+    constructedType(node: ASTNode): ASTNode | null {
+      return constructedTypeOf(grammar, node);
+    }
+
+    objectKeys(node: ASTNode): string[] | null {
+      return objectKeysOf(grammar, node);
+    }
+
+    declaredValues(node: ASTNode): DeclaredValue[] {
+      return declaredValuesOf(grammar, node);
+    }
+
+    groupedExpression(node: ASTNode): ASTNode | null {
+      return groupedExpressionOf(grammar, node);
+    }
+
+    awaitedExpression(node: ASTNode): ASTNode | null {
+      return awaitedExpressionOf(grammar, node);
+    }
+
+    indexedObject(node: ASTNode): ASTNode | null {
+      return indexedObjectOf(grammar, node);
+    }
+
+    forEachParts(loop: ASTNode): ForEachParts | null {
+      return forEachPartsOf(grammar, loop);
+    }
+  };
 }

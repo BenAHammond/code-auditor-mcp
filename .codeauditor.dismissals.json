@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "entries": [
+    {
+      "fingerprint": "8ffd5c4da3837cf79869f10981f233b0f13d64f39af0f151916d360d3e677843",
+      "rule": "type-escape",
+      "file": "/Users/ben/playground/code-auditor/.wt/parity/src/languages/syntaxShape.ts",
+      "symbol": "any",
+      "reason": "TypeScript's mixin rule (TS2545) requires the base constructor type to take a single ...args: any[] parameter; unknown[] fails with TS2417/TS2510. The any never reaches a value: it only types the constructor signature withShapes extends.",
+      "dismissedAt": "2026-12-23T18:15:33.382Z",
+      "toolVersion": "5.7.0"
+    }
+  ]
+}

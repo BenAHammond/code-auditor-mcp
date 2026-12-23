@@ -226,7 +226,6 @@ function collectChainMethods(
   sourceCode: string,
   out: string[] = [],
 ): string[] {
-  const t = adapter.getNodeType(node);
   const member = adapter.memberAccess(node);
   if (member) {
     collectChainMethods(member.object, adapter, sourceCode, out);
@@ -234,12 +233,8 @@ function collectChainMethods(
   } else if (adapter.callTarget(node) !== null) {
     const callee = getCallExpressionCallee(node, adapter);
     if (callee) collectChainMethods(callee, adapter, sourceCode, out);
-  } else if (t === 'subscript_expression') {
-    const children = adapter.getChildren(node);
-    const object = children.find((c) => {
-      const ct = adapter.getNodeType(c);
-      return ct !== '[' && ct !== ']';
-    });
+  } else {
+    const object = adapter.indexedObject(node);
     if (object) collectChainMethods(object, adapter, sourceCode, out);
   }
   return out;
@@ -470,8 +465,7 @@ export function shouldSkipCallForTemplateArg(node: ASTNode, adapter: LanguageAda
  * Helper methods
  */
 export function isFunctionCall(node: ASTNode, adapter: LanguageAdapter): boolean {
-  return adapter.callTarget(node) !== null ||
-         node.type === 'new_expression';
+  return adapter.callTarget(node) !== null || adapter.constructedType(node) !== null;
 }
 
 /**
@@ -1230,7 +1224,6 @@ function collectOrmTableReferences(
   tables: Set<string>,
   vendor: DerivedVendorSets,
 ): void {
-  const t = adapter.getNodeType(node);
 
   if (adapter.callTarget(node) !== null) {
     const callee = getCallExpressionCallee(node, adapter);
@@ -1269,9 +1262,8 @@ function collectOrmTableReferences(
       tables.add(inner.property);
     }
     if (object) collectOrmTableReferences(object, adapter, sourceCode, tables, vendor);
-  } else if (t === 'subscript_expression') {
-    // `x[i]`: the subscripted object is the first child.
-    const object = adapter.getChildren(node)[0];
+  } else {
+    const object = adapter.indexedObject(node);
     if (object) collectOrmTableReferences(object, adapter, sourceCode, tables, vendor);
   }
 }
@@ -2178,7 +2170,6 @@ function isCollectionDerivedExpression(
   adapter: LanguageAdapter,
   sourceCode: string,
 ): boolean {
-  const type = adapter.getNodeType(expr);
   if (adapter.callTarget(expr) !== null) {
     const memberExpr = findMemberCallee(expr, adapter);
     if (memberExpr) {
@@ -2192,7 +2183,7 @@ function isCollectionDerivedExpression(
     }
     return false;
   }
-  if (type === 'identifier') {
+  if (adapter.isIdentifier(expr)) {
     const value = resolveLoopLocalBinding(expr, loopNode, adapter, sourceCode);
     return value !== null && isCollectionDerivedExpression(value, loopNode, adapter, sourceCode);
   }
@@ -2204,7 +2195,8 @@ function isCollectionDerivedExpression(
  * rather than its body. `for (const c of loadCatalog())` runs `loadCatalog` once
  * (it memoizes the query) and iterates the returned array in memory — the query
  * is not per-iteration. Only the header position qualifies; a DB call in the
- * `statement_block` body still executes once per pass and keeps firing.
+ * loop body still executes once per pass and keeps firing. Go's
+ * `for _, c := range loadCatalog()` is the same shape.
  *
  * @param node - The database call.
  * @param loopNode - The enclosing loop.
@@ -2216,13 +2208,8 @@ export function isForOfIterableDbCall(
   loopNode: ASTNode,
   adapter: LanguageAdapter,
 ): boolean {
-  if (adapter.getNodeType(loopNode) !== 'for_in_statement') return false;
-  let body: ASTNode | null = null;
-  for (const child of adapter.getChildren(loopNode)) {
-    if (adapter.getNodeType(child) === 'statement_block') { body = child; break; }
-  }
-  if (!body) return false;
-  return !isDescendantOf(node, body, adapter);
+  const parts = adapter.forEachParts(loopNode);
+  return parts !== null && !isDescendantOf(node, parts.body, adapter);
 }
 
 /** True when `node` is `ancestor` or a descendant of it (parent-chain walk). */
@@ -2251,30 +2238,14 @@ function forOfIteration(
   adapter: LanguageAdapter,
   sourceCode: string,
 ): { elementNames: Set<string>; iteratesChunkedCollection: boolean } {
+  const parts = adapter.forEachParts(loopNode);
   const elementNames = new Set<string>();
-  let iteratesChunkedCollection = false;
-  if (adapter.getNodeType(loopNode) !== 'for_in_statement') {
-    return { elementNames, iteratesChunkedCollection };
-  }
-  let element: ASTNode | null = null;
-  let collection: ASTNode | null = null;
-  for (const child of adapter.getChildren(loopNode)) {
-    const t = adapter.getNodeType(child);
-    if (t === 'statement_block') break; // the body — nothing after it matters
-    if (!element && (t === 'identifier' || t === 'object_pattern' || t === 'array_pattern')) {
-      element = child;
-    } else if (element && !collection) {
-      collection = child;
-    }
-  }
-  if (element) {
+  if (!parts) return { elementNames, iteratesChunkedCollection: false };
+  for (const element of parts.elements) {
     const name = adapter.getNodeText(element, sourceCode);
     if (name) elementNames.add(name);
   }
-  if (collection) {
-    iteratesChunkedCollection = isCollectionDerivedExpression(collection, loopNode, adapter, sourceCode);
-  }
-  return { elementNames, iteratesChunkedCollection };
+  return { elementNames, iteratesChunkedCollection: isCollectionDerivedExpression(parts.iterable, loopNode, adapter, sourceCode) };
 }
 
 /**

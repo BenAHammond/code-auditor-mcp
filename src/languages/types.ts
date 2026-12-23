@@ -177,6 +177,14 @@ export interface ExportedValueInfo {
  * - For binary + concatenations: the non-string-literal operands
  * - For fmt.Sprintf: the non-literal arguments after the format string
  */
+/** A for-each loop's parts: what it binds per pass, what it iterates, and its body. */
+export interface ForEachParts {
+  /** The element nodes bound per pass (identifiers or destructuring patterns; Go's `_, row` gives two). */
+  readonly elements: ASTNode[];
+  readonly iterable: ASTNode;
+  readonly body: ASTNode;
+}
+
 /** One name a declaration binds, with the expression it is initialized from. */
 export interface DeclaredValue {
   readonly name: string;
@@ -330,6 +338,8 @@ export interface NodePredicates {
   awaitedExpression(node: ASTNode): ASTNode | null;
   /** The object an index access reads from (`a[i]` → `a`); null for anything else. */
   indexedObject(node: ASTNode): ASTNode | null;
+  /** A for-each loop's element(s), iterable and body (`for (const x of xs)`, Go `for _, x := range xs`); null for anything else. */
+  forEachParts(loop: ASTNode): ForEachParts | null;
   /** A string literal's runtime value; null when it interpolates, or for anything else. */
   literalStringValue(node: ASTNode): string | null;
   /** Whether the node is a template literal (a string kind that may interpolate, such as a TypeScript backtick string); false in languages without one. */

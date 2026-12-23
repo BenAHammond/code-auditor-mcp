@@ -47,12 +47,13 @@ import type {
   CallTarget,
   MemberAccess,
   DeclaredValue,
+  ForEachParts,
   DeclaredBinding,
 } from '../types.js';
 import { NOT_A_LOOP } from '../types.js';
 import { functionDeclarationBindings } from '../tree-sitter/functionDeclarationBindings.js';
 import { listedArguments } from '../callArguments.js';
-import { type ShapeGrammar, callTargetOf, memberAccessOf, literalStringValueOf, isTemplateLiteralOf, constructedTypeOf, objectKeysOf, declaredValuesOf, groupedExpressionOf, awaitedExpressionOf, indexedObjectOf } from '../syntaxShape.js';
+import { type ShapeGrammar, withShapes } from '../syntaxShape.js';
 
 /** Where Go keeps calls, member accesses (selectors) and string literals. */
 const GO_SHAPES: ShapeGrammar = {
@@ -66,6 +67,7 @@ const GO_SHAPES: ShapeGrammar = {
   lists: new Set(['expression_list']),
   parentheses: new Set(['parenthesized_expression']),
   indexes: { index_expression: 'operand' },
+  forEach: { for_statement: { clause: 'range_clause', element: 'left', iterable: 'right', body: 'body' } },
 };
 import { advancesFromWholeResult } from '../loopCursor.js';
 
@@ -680,30 +682,6 @@ class GoPredicates extends GoExtraction {
     return goRepeatingLoops(node);
   }
 
-  callTarget(call: ASTNode): CallTarget | null {
-    return callTargetOf(GO_SHAPES, call);
-  }
-
-  memberAccess(node: ASTNode): MemberAccess | null {
-    return memberAccessOf(GO_SHAPES, node);
-  }
-
-  literalStringValue(node: ASTNode): string | null {
-    return literalStringValueOf(GO_SHAPES, node);
-  }
-
-  isTemplateLiteral(node: ASTNode): boolean {
-    return isTemplateLiteralOf(GO_SHAPES, node);
-  }
-
-  constructedType(node: ASTNode): ASTNode | null {
-    return constructedTypeOf(GO_SHAPES, node);
-  }
-
-  objectKeys(node: ASTNode): string[] | null {
-    return objectKeysOf(GO_SHAPES, node);
-  }
-
   describeLoop(node: ASTNode): LoopShape {
     const n = getRawNode(node);
     if (n.type !== 'for_statement') return NOT_A_LOOP;
@@ -751,25 +729,6 @@ class GoPredicates extends GoExtraction {
   }
 }
 
-/** Go's answers about declarations and the expressions that wrap others (parentheses, index access). */
-class GoExpressionShapes extends GoPredicates {
-  declaredValues(node: ASTNode): DeclaredValue[] {
-    return declaredValuesOf(GO_SHAPES, node);
-  }
-
-  groupedExpression(node: ASTNode): ASTNode | null {
-    return groupedExpressionOf(GO_SHAPES, node);
-  }
-
-  awaitedExpression(node: ASTNode): ASTNode | null {
-    return awaitedExpressionOf(GO_SHAPES, node);
-  }
-
-  indexedObject(node: ASTNode): ASTNode | null {
-    return indexedObjectOf(GO_SHAPES, node);
-  }
-}
-
 // ---------------------------------------------------------------------------
 // Optional capabilities slice
 // ---------------------------------------------------------------------------
@@ -813,7 +772,7 @@ function goWaitsEachPass(statements: readonly (TreeSitterNode | null)[]): boolea
 }
 
 /** Go's answers about names: plain name references, package-bound names and declared bindings. */
-class GoNameShapes extends GoExpressionShapes {
+class GoNameShapes extends withShapes(GoPredicates, GO_SHAPES) {
   /**
    * The file's function declarations as bindings; methods, vars and types are not read.
    * @param ast - The parsed file.

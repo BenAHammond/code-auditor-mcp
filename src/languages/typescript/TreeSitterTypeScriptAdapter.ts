@@ -48,6 +48,7 @@ import type {
   CallTarget,
   MemberAccess,
   DeclaredValue,
+  ForEachParts,
   DeclaredBinding,
 } from '../types.js';
 import { NOT_A_LOOP } from '../types.js';
@@ -58,7 +59,7 @@ import { listedArguments } from '../callArguments.js';
 import { advancesFromWholeResult } from '../loopCursor.js';
 import { tsHandedHandle } from './tsHandedHandle.js';
 import { tsRepeatingLoops } from './tsLoopRepeats.js';
-import { type ShapeGrammar, callTargetOf, memberAccessOf, literalStringValueOf, isTemplateLiteralOf, constructedTypeOf, objectKeysOf, declaredValuesOf, groupedExpressionOf, awaitedExpressionOf, indexedObjectOf } from '../syntaxShape.js';
+import { type ShapeGrammar, withShapes } from '../syntaxShape.js';
 
 /** Where TypeScript/JavaScript keeps calls, member accesses and string literals. */
 const TS_SHAPES: ShapeGrammar = {
@@ -75,6 +76,7 @@ const TS_SHAPES: ShapeGrammar = {
   parentheses: new Set(['parenthesized_expression']),
   awaits: new Set(['await_expression']),
   indexes: { subscript_expression: 'object' },
+  forEach: { for_in_statement: { element: 'left', iterable: 'right', body: 'body' } },
 };
 
 // ---------------------------------------------------------------------------
@@ -156,7 +158,6 @@ class TsTraversalHelpers {
     }
     return false;
   }
-
 
   /** Check if a node has an `async` modifier keyword. */
   protected hasModifier(node: TreeSitterNode, modifier: string): boolean {
@@ -1033,30 +1034,6 @@ class TsPredicatesOptional extends TsPublicApi {
     return tsRepeatingLoops(node);
   }
 
-  callTarget(call: ASTNode): CallTarget | null {
-    return callTargetOf(TS_SHAPES, call);
-  }
-
-  memberAccess(node: ASTNode): MemberAccess | null {
-    return memberAccessOf(TS_SHAPES, node);
-  }
-
-  literalStringValue(node: ASTNode): string | null {
-    return literalStringValueOf(TS_SHAPES, node);
-  }
-
-  isTemplateLiteral(node: ASTNode): boolean {
-    return isTemplateLiteralOf(TS_SHAPES, node);
-  }
-
-  constructedType(node: ASTNode): ASTNode | null {
-    return constructedTypeOf(TS_SHAPES, node);
-  }
-
-  objectKeys(node: ASTNode): string[] | null {
-    return objectKeysOf(TS_SHAPES, node);
-  }
-
   /** TypeScript's `this` pseudo-parameter is a type annotation, not an argument. */
   isAmbientParameter(parameter: ParameterInfo): boolean {
     return parameter.name === 'this';
@@ -1107,27 +1084,8 @@ class TsPredicatesOptional extends TsPublicApi {
   }
 }
 
-/** TypeScript's answers about declarations and the expressions that wrap others (parentheses, await, index access). */
-class TsExpressionShapes extends TsPredicatesOptional {
-  declaredValues(node: ASTNode): DeclaredValue[] {
-    return declaredValuesOf(TS_SHAPES, node);
-  }
-
-  groupedExpression(node: ASTNode): ASTNode | null {
-    return groupedExpressionOf(TS_SHAPES, node);
-  }
-
-  awaitedExpression(node: ASTNode): ASTNode | null {
-    return awaitedExpressionOf(TS_SHAPES, node);
-  }
-
-  indexedObject(node: ASTNode): ASTNode | null {
-    return indexedObjectOf(TS_SHAPES, node);
-  }
-}
-
 /** TypeScript's answers about names: plain name references and namespace-bound names. */
-class TsNameShapes extends TsExpressionShapes {
+class TsNameShapes extends withShapes(TsPredicatesOptional, TS_SHAPES) {
   /** @param node - Any node. @returns Whether it is a plain `identifier` name reference. */
   isIdentifier(node: ASTNode): boolean {
     return node.type === 'identifier';
@@ -1400,7 +1358,6 @@ class TsScopeStatic extends TsNameShapes {
     }
     return false;
   }
-
 
   /** The binding of `name` the scope node `scope` itself declares, if any. */
   private bindingDeclaredBy(
@@ -2531,7 +2488,6 @@ class TsSafetyAnalysis extends TsConstantResolution {
     return object !== null && this.isSafeExpression(this.wrapRaw(object), { ...ctx, wholeValueOnly: true });
   }
 
-
   private isSafeLoopElement(node: ASTNode, ctx: SafetyContext): boolean {
     const raw = getRawNode(node);
     const binding = this.findVisibleBinding(raw, raw.text, ctx.ast);
@@ -2791,7 +2747,6 @@ class TsSafetyAnalysis extends TsConstantResolution {
     return this.isSafeExpression(this.wrapRaw(valueRaw), ctx);
   }
 }
-
 
 // ---------------------------------------------------------------------------
 // Adapter (composes the slices above)

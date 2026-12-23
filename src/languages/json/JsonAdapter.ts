@@ -43,6 +43,7 @@ import type {
   CallTarget,
   MemberAccess,
   DeclaredValue,
+  ForEachParts,
   DeclaredBinding,
 } from '../types.js';
 import { NOT_A_LOOP } from '../types.js';
@@ -441,6 +442,8 @@ class JsonExpressionShapes extends JsonPredicates implements NodePredicates {
   awaitedExpression(_node: ASTNode): ASTNode | null { return null; }
   /** JSON has no index access. @returns null. */
   indexedObject(_node: ASTNode): ASTNode | null { return null; }
+  /** JSON has no loops. @returns null. */
+  forEachParts(_loop: ASTNode): ForEachParts | null { return null; }
 }
 
 /**

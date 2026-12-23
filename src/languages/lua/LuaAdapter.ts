@@ -36,6 +36,7 @@ import type {
   CallTarget,
   MemberAccess,
   DeclaredValue,
+  ForEachParts,
   DeclaredBinding,
 } from '../types.js';
 import { NOT_A_LOOP } from '../types.js';
@@ -51,7 +52,7 @@ import {
 } from './luaSyntax.js';
 import { readLuaModule } from './luaModules.js';
 import { listedArguments } from '../callArguments.js';
-import { type ShapeGrammar, callTargetOf, memberAccessOf, literalStringValueOf, isTemplateLiteralOf, constructedTypeOf, objectKeysOf, declaredValuesOf, groupedExpressionOf, awaitedExpressionOf, indexedObjectOf } from '../syntaxShape.js';
+import { type ShapeGrammar, withShapes } from '../syntaxShape.js';
 
 /** Where Lua keeps calls, member accesses (`t.f`, `t:m`) and string literals. */
 const LUA_SHAPES: ShapeGrammar = {
@@ -168,30 +169,6 @@ class LuaPredicates {
     return listedArguments((call.children ?? []).find((c) => c.type === 'arguments'));
   }
 
-  callTarget(call: ASTNode): CallTarget | null {
-    return callTargetOf(LUA_SHAPES, call);
-  }
-
-  memberAccess(node: ASTNode): MemberAccess | null {
-    return memberAccessOf(LUA_SHAPES, node);
-  }
-
-  literalStringValue(node: ASTNode): string | null {
-    return literalStringValueOf(LUA_SHAPES, node);
-  }
-
-  isTemplateLiteral(node: ASTNode): boolean {
-    return isTemplateLiteralOf(LUA_SHAPES, node);
-  }
-
-  constructedType(node: ASTNode): ASTNode | null {
-    return constructedTypeOf(LUA_SHAPES, node);
-  }
-
-  objectKeys(node: ASTNode): string[] | null {
-    return objectKeysOf(LUA_SHAPES, node);
-  }
-
   namespaceBindings(_root: ASTNode): ReadonlySet<string> {
     return new Set();
   }
@@ -238,29 +215,10 @@ class LuaPredicates {
   }
 }
 
-/** Lua's answers about declarations and the expressions that wrap others (parentheses, bracket index). */
-class LuaExpressionShapes extends LuaPredicates implements NodePredicates {
-  declaredValues(node: ASTNode): DeclaredValue[] {
-    return declaredValuesOf(LUA_SHAPES, node);
-  }
-
-  groupedExpression(node: ASTNode): ASTNode | null {
-    return groupedExpressionOf(LUA_SHAPES, node);
-  }
-
-  awaitedExpression(node: ASTNode): ASTNode | null {
-    return awaitedExpressionOf(LUA_SHAPES, node);
-  }
-
-  indexedObject(node: ASTNode): ASTNode | null {
-    return indexedObjectOf(LUA_SHAPES, node);
-  }
-}
-
 /**
  * Lua adapter: parse + navigation + function extraction.
  */
-export class TreeSitterLuaAdapter extends LuaExpressionShapes implements LanguageAdapter {
+export class TreeSitterLuaAdapter extends withShapes(LuaPredicates, LUA_SHAPES) implements LanguageAdapter {
   readonly name = 'lua';
   readonly fileExtensions = LUA_EXTENSIONS;
 
