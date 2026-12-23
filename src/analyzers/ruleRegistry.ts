@@ -105,6 +105,8 @@ export interface RuleSample {
   files?: Readonly<Record<string, string>>;
   /** The sample file's content before the edit, for a rule that judges a change (a raised timeout, a removed assertion). */
   before?: string;
+  /** The sample (with its `files`) is a whole project of its own: a project-wide rule judges it alone. */
+  ownProject?: boolean;
   /** True when this valid sample is a near-miss. */
   nearMiss?: boolean;
   /** The resolution the rule must produce for this invalid sample (resolvable rules only). */
@@ -307,13 +309,10 @@ export const RULE_REGISTRY: Record<string, Readonly<RuleRegistryEntry>> = {
     thresholdRationale: 'Go analyzer: 10 flagged ordinary config/model structs; 15 fields is a god-struct. Hardcoded in the Go analyzer (not a TS config key). Counts untagged fields only: a tagged field (json/db/yaml) is a serialized contract sized by its schema.',
     samples: {
       valid: [
-        {
-          code: 'package main\n\ntype Small struct {\n\tValue  string\n\tCount  int\n\tNext   *Point\n\tPrior  *Point\n\tLabel  string\n}',
-          nearMiss: true,
-        },
+        { code: "package store\n\n// Small holds a few fields.\ntype Small struct {\n\tValue string\n\tCount int\n}\n\n// Len reports the count.\nfunc (s Small) Len() int { return s.Count }\n", nearMiss: true },
       ],
       invalid: [
-        { code: 'package main\n\ntype Everything struct {\n\tField1  string\n\tField2  string\n\tField3  string\n\tField4  int\n\tField5  int\n\tField6  int\n\tField7  string\n\tField8  string\n\tField9  int\n\tField10 string\n\tField11 string\n\tField12 int\n\tField13 int\n\tField14 string\n\tField15 string\n\tField16 int\n}' },
+        { code: "package store\n\n// Wide holds sixteen fields of its own state.\ntype Wide struct {\n\tF0  int\n\tF1  int\n\tF2  int\n\tF3  int\n\tF4  int\n\tF5  int\n\tF6  int\n\tF7  int\n\tF8  int\n\tF9  int\n\tF10 int\n\tF11 int\n\tF12 int\n\tF13 int\n\tF14 int\n\tF15 int\n}\n\n// Sum adds two fields.\nfunc (w Wide) Sum() int { return w.F0 + w.F1 }\n" },
       ],
     },
   },
@@ -866,10 +865,10 @@ export const RULE_REGISTRY: Record<string, Readonly<RuleRegistryEntry>> = {
     thresholds: [],
     samples: {
       valid: [
-        { code: "// src/price.test.ts\nvi.mock('./price', async (importActual) => ({ ...(await importActual()), now: () => 0 }));", nearMiss: true },
+        { code: "import { it, expect, vi } from 'vitest';\nimport { price } from './price';\nvi.mock('./price', async (importActual) => ({ ...(await importActual<typeof import('./price')>()), now: () => 0 }));\nit('doubles', () => {\n  expect(price(2)).toBe(4);\n});\n", path: "price.test.ts", files: { "price.ts": "export function now(): number { return Date.now(); }\nexport function price(n: number): number { return n * 2; }\n" }, nearMiss: true },
       ],
       invalid: [
-        { code: "// src/price.test.ts\nvi.mock('./price');" },
+        { code: "import { it, expect, vi } from 'vitest';\nimport { price } from './price';\nvi.mock('./price');\nit('doubles', () => {\n  expect(price(2)).toBe(4);\n});\n", path: "price.test.ts", files: { "price.ts": "export function now(): number { return Date.now(); }\nexport function price(n: number): number { return n * 2; }\n" } },
       ],
     },
   },
@@ -1204,7 +1203,7 @@ export const RULE_REGISTRY: Record<string, Readonly<RuleRegistryEntry>> = {
         { code: '{"a": 1}', nearMiss: true },
       ],
       invalid: [
-        { code: '{"a": }' },
+        { code: '{"a": }', path: 'sample.json' },
       ],
     },
   },
@@ -1559,10 +1558,10 @@ export const RULE_REGISTRY: Record<string, Readonly<RuleRegistryEntry>> = {
     thresholds: [],
     samples: {
       valid: [
-        { code: 'function useFetch() {\n  return useState(null);\n}', nearMiss: true },
+        { code: "import { useState } from 'react';\nfunction useCount(): number {\n  const [count] = useState(0);\n  return count;\n}\nexport function Counter() {\n  const count = useCount();\n  return <span>{count}</span>;\n}\n", nearMiss: true },
       ],
       invalid: [
-        { code: 'function fetchData() {\n  return useState(null);\n}' },
+        { code: "import { useState } from 'react';\nfunction getCount(): number {\n  const [count] = useState(0);\n  return count;\n}\nexport function Counter() {\n  const count = getCount();\n  return <span>{count}</span>;\n}\n" },
       ],
     },
   },
@@ -1596,10 +1595,10 @@ export const RULE_REGISTRY: Record<string, Readonly<RuleRegistryEntry>> = {
     thresholds: [],
     samples: {
       valid: [
-        { code: 'function P({ x }) {\n  return <div>{x}</div>;\n}\nP.propTypes = { x: PropTypes.number };', nearMiss: true },
+        { code: "import PropTypes from 'prop-types';\nexport function Price(props) {\n  return <span>{props.amount}</span>;\n}\nPrice.propTypes = { amount: PropTypes.number };\n", path: "Price.jsx", nearMiss: true },
       ],
       invalid: [
-        { code: 'function P({ x }) {\n  return <div>{x}</div>;\n}' },
+        { code: "export function Price(props) {\n  return <span>{props.amount}</span>;\n}\n", path: "Price.jsx" },
       ],
     },
   },
@@ -1626,10 +1625,10 @@ export const RULE_REGISTRY: Record<string, Readonly<RuleRegistryEntry>> = {
     thresholds: [],
     samples: {
       valid: [
-        { code: 'const List = memo(function List({ items }) {\n  return <ul>{items}</ul>;\n});', nearMiss: true },
+        { code: "import { memo } from 'react';\nexport const Status = memo(function Status({ code }: { code: number }) {\n  if (code === 200) return <b>ok</b>;\n  if (code === 301) return <b>moved</b>;\n  if (code === 404) return <b>missing</b>;\n  if (code === 429) return <b>slow down</b>;\n  if (code === 500) return <b>error</b>;\n  return code > 500 ? <b>down</b> : <b>other</b>;\n});\n", nearMiss: true },
       ],
       invalid: [
-        { code: 'function List({ items }) {\n  return <ul>{items}</ul>;\n}' },
+        { code: "export function Status({ code }: { code: number }) {\n  if (code === 200) return <b>ok</b>;\n  if (code === 301) return <b>moved</b>;\n  if (code === 404) return <b>missing</b>;\n  if (code === 429) return <b>slow down</b>;\n  if (code === 500) return <b>error</b>;\n  return code > 500 ? <b>down</b> : <b>other</b>;\n}\n" },
       ],
     },
   },
@@ -1641,10 +1640,10 @@ export const RULE_REGISTRY: Record<string, Readonly<RuleRegistryEntry>> = {
     thresholds: [],
     samples: {
       valid: [
-        { code: '<img src="x.png" alt="description" />', nearMiss: true },
+        { code: "export function Logo() {\n  return <img src=\"logo.png\" alt=\"Company logo\" />;\n}\n", nearMiss: true },
       ],
       invalid: [
-        { code: '<img src="x.png" />' },
+        { code: "export function Logo() {\n  return <img src=\"logo.png\" />;\n}\n" },
       ],
     },
   },

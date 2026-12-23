@@ -19,18 +19,27 @@ type Violation = { rule?: string; file: string; line?: number; message: string; 
 /** Rules whose code can be right as it stands: their fix must name the dismiss path. */
 const JUDGMENT_RULES = ['solid/class-size', 'solid/method-complexity', 'dry/duplicate', 'dry/similar-expression', 'circular-dependency', 'parameter-count', 'switch-size'];
 
-/** The extension a sample is written in. */
+/** The extension a sample is written in, when it names no `path`. */
 function extFor(code: string): string {
   const t = code.trimStart();
-  if (/^package \w+/m.test(code) && /\bfunc\b/.test(code)) return 'go';
-  if (/^[{[]/.test(t) && !/\bconst\b|\bfunction\b/.test(t)) return 'json';
-  if (/^[.#@a-z][^{(=;]*\{[^}]*:[^}]*;/is.test(t) && !/\b(const|let|function|import|class)\b/.test(t)) return 'css';
+  if (/^package \w+/m.test(code)) return 'go';
+  if (/^[{[]/.test(t)) {
+    try { JSON.parse(t); return 'json'; } catch { /* not JSON */ }
+  }
+  const tsWords = /\b(interface|type|export|const|let|var|function|import|class|return|await)\b/;
+  if (!tsWords.test(t) && /^[.#@:a-z][^{(=]*\{[^}]*:[^}]*;/is.test(t)) return 'css';
   if (/<[A-Za-z][^>]*>/.test(code)) return 'tsx';
   return 'ts';
 }
 
+/** Opt-in rules switched on for the sample projects: each rule is judged only on its own samples. */
+const SAMPLE_CONFIG = { analyzerConfigs: { documentation: { fileHeaders: true }, react: { requirePropTypes: true, requireMemoization: true } } };
+
+/** The packages the samples import, declared so undeclared-import judges only its own samples. */
+const SAMPLE_DEPENDENCIES = { react: '^18.0.0', 'react-dom': '^18.0.0', 'prop-types': '^15.0.0', vitest: '^1.0.0', zod: '^3.0.0' };
+
 const slug = (rule: string): string => rule.replace(/[^a-z0-9]+/gi, '_');
-interface Site { rule: string; kind: 'invalid' | 'valid'; file: string; before?: string }
+interface Site { rule: string; kind: 'invalid' | 'valid'; file: string; before?: string; root?: string }
 const sites: Site[] = [];
 let dir = '';
 let violations: Violation[] = [];
@@ -39,21 +48,30 @@ beforeAll(async () => {
   initializeLanguages();
   await initParsers();
   dir = realpathSync(mkdtempSync(path.join(tmpdir(), 'ca-rule-samples-')));
-  writeFileSync(path.join(dir, 'package.json'), '{"name":"samples","type":"module"}\n');
   // Opt-in rules are switched on; each rule is judged only on its own samples.
-  writeFileSync(path.join(dir, '.codeauditor.json'), JSON.stringify({ analyzerConfigs: { documentation: { fileHeaders: true } } }));
+  const project = (root: string): void => {
+    mkdirSync(root, { recursive: true });
+    writeFileSync(path.join(root, 'package.json'), JSON.stringify({ name: 'samples', type: 'module', dependencies: SAMPLE_DEPENDENCIES }));
+    writeFileSync(path.join(root, '.codeauditor.json'), JSON.stringify(SAMPLE_CONFIG));
+  };
+  project(dir);
+  const own: Site[] = [];
   for (const [rule, entry] of Object.entries(RULE_REGISTRY)) {
     for (const kind of ['invalid', 'valid'] as const) {
       (entry.samples?.[kind] ?? []).forEach((sample, i) => {
-        const home = `src/${slug(rule)}/${kind}${i}`;
+        // A project-wide sample is its own project, beside the shared one.
+        const root = sample.ownProject ? path.join(path.dirname(dir), `${path.basename(dir)}-${slug(rule)}-${kind}${i}`) : dir;
+        if (sample.ownProject) project(root);
+        const home = sample.ownProject ? 'src' : `src/${slug(rule)}/${kind}${i}`;
         const rel = `${home}/${sample.path ?? `sample.${extFor(sample.code)}`}`;
         const write = (file: string, text: string): void => {
-          mkdirSync(path.dirname(path.join(dir, file)), { recursive: true });
-          writeFileSync(path.join(dir, file), text);
+          mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
+          writeFileSync(path.join(root, file), text);
         };
         write(rel, sample.code);
         for (const [name, text] of Object.entries(sample.files ?? {})) write(`${home}/${name}`, text);
-        sites.push({ rule, kind, file: rel, ...(sample.before !== undefined ? { before: sample.before } : {}) });
+        const site: Site = { rule, kind, file: rel, ...(sample.before !== undefined ? { before: sample.before } : {}), ...(sample.ownProject ? { root } : {}) };
+        (sample.ownProject ? own : sites).push(site);
       });
     }
   }
@@ -86,10 +104,19 @@ beforeAll(async () => {
   const edited = collect(await runAudit({ projectRoot: dir, scope: [...sources.keys()].map((f) => path.join(dir, f)), writeToLedger: false } as never));
   resetGit();
   violations = [...full, ...edited];
+  // Each own-project sample: a full audit of its root; its files keyed apart by root.
+  for (const site of own) {
+    const root = site.root as string;
+    const found = Object.values(((await runAudit({ projectRoot: root } as never)) as { analyzerResults?: Record<string, { violations?: Violation[] }> }).analyzerResults ?? {})
+      .flatMap((a) => a.violations ?? []);
+    violations.push(...found.map((v) => ({ ...v, file: `${root}:${path.relative(root, v.file)}` })));
+    sites.push({ ...site, file: `${root}:${site.file}` });
+  }
 }, 300_000);
 
 afterAll(() => {
   if (dir) rmSync(dir, { recursive: true, force: true });
+  for (const s of sites) if (s.root) rmSync(s.root, { recursive: true, force: true });
 });
 
 /**
@@ -101,7 +128,6 @@ afterAll(() => {
  */
 const PENDING: ReadonlySet<string> = new Set([
   'above-maximum',
-  'accessibility',
   'below-minimum',
   'circular-dependency',
   'conventions/error-handling',
@@ -119,10 +145,6 @@ const PENDING: ReadonlySet<string> = new Set([
   'extra-field',
   'fixture-special-case',
   'flaky-mask',
-  'hooks-naming',
-  'import-organization',
-  'import-style',
-  'interface-size',
   'invalid-format',
   'invalid-range',
   'invalid-type',
@@ -131,17 +153,14 @@ const PENDING: ReadonlySet<string> = new Set([
   'missing-props',
   'missing-required-field',
   'missing-schema-declaration',
-  'mocked-subject',
   'no-error-boundary',
   'orphaned-nodes',
   'pattern-mismatch',
-  'performance',
   'raw-element',
   'schema-field-mismatch',
   'stale-table-reference',
   'string-too-long',
   'string-too-short',
-  'struct-size',
   'styles/mechanism-fragmentation',
   'styles/mechanism-mixing',
   'styles/off-scale',
@@ -153,7 +172,6 @@ const PENDING: ReadonlySet<string> = new Set([
   'too-few-items',
   'too-many-items',
   'type-mismatch',
-  'undeclared-import',
   'undefined-required-field',
   'unexpected-property',
   'unknown-table',
