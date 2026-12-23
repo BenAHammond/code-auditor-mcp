@@ -9,7 +9,7 @@
  */
 import { getDB } from './fake-db';
 
-const ids = [1, 2, 3, 4, 5];
+const ids: number[] = JSON.parse(process.env.IDS ?? '[]'); // data, not a source-fixed literal
 
 // TRUE POSITIVE — db.prepare() inside for loop body
 export function queryUsersInLoop(): void {
