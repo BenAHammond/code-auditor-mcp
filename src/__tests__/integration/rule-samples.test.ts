@@ -30,7 +30,7 @@ function extFor(code: string): string {
 }
 
 const slug = (rule: string): string => rule.replace(/[^a-z0-9]+/gi, '_');
-interface Site { rule: string; kind: 'invalid' | 'valid'; file: string }
+interface Site { rule: string; kind: 'invalid' | 'valid'; file: string; before?: string }
 const sites: Site[] = [];
 let dir = '';
 let violations: Violation[] = [];
@@ -40,13 +40,20 @@ beforeAll(async () => {
   await initParsers();
   dir = realpathSync(mkdtempSync(path.join(tmpdir(), 'ca-rule-samples-')));
   writeFileSync(path.join(dir, 'package.json'), '{"name":"samples","type":"module"}\n');
+  // Opt-in rules are switched on; each rule is judged only on its own samples.
+  writeFileSync(path.join(dir, '.codeauditor.json'), JSON.stringify({ analyzerConfigs: { documentation: { fileHeaders: true } } }));
   for (const [rule, entry] of Object.entries(RULE_REGISTRY)) {
     for (const kind of ['invalid', 'valid'] as const) {
       (entry.samples?.[kind] ?? []).forEach((sample, i) => {
-        const rel = `src/${slug(rule)}/${kind}${i}/sample.${extFor(sample.code)}`;
-        mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true });
-        writeFileSync(path.join(dir, rel), sample.code);
-        sites.push({ rule, kind, file: rel });
+        const home = `src/${slug(rule)}/${kind}${i}`;
+        const rel = `${home}/${sample.path ?? `sample.${extFor(sample.code)}`}`;
+        const write = (file: string, text: string): void => {
+          mkdirSync(path.dirname(path.join(dir, file)), { recursive: true });
+          writeFileSync(path.join(dir, file), text);
+        };
+        write(rel, sample.code);
+        for (const [name, text] of Object.entries(sample.files ?? {})) write(`${home}/${name}`, text);
+        sites.push({ rule, kind, file: rel, ...(sample.before !== undefined ? { before: sample.before } : {}) });
       });
     }
   }
@@ -59,16 +66,21 @@ beforeAll(async () => {
   // judges an edit that adds every line of every sample.
   const full = collect(await runAudit({ projectRoot: dir } as never));
   // The edit adds every line of every sample (a diff against an empty HEAD).
+  // A sample with a `before` replaces that content; any other adds every line.
   const sources = new Map(sites.map((s) => [s.file, readFileSync(path.join(dir, s.file), 'utf-8')]));
+  const before = new Map(sites.filter((s) => s.before !== undefined).map((s) => [s.file, s.before as string]));
   const diff = [...sources].map(([rel, text]) => {
     const lines = text.split('\n');
-    return [`diff --git a/${rel} b/${rel}`, `--- a/${rel}`, `+++ b/${rel}`, `@@ -0,0 +1,${lines.length} @@`, ...lines.map((l) => `+${l}`)].join('\n');
+    const old = before.get(rel)?.split('\n') ?? [];
+    return [`diff --git a/${rel} b/${rel}`, `--- a/${rel}`, `+++ b/${rel}`, `@@ -${old.length ? `1,${old.length}` : '0,0'} +1,${lines.length} @@`,
+      ...old.map((l) => `-${l}`), ...lines.map((l) => `+${l}`)].join('\n');
   }).join('\n') + '\n';
   fakeGit(({ args }) => {
     if (args[0] === 'rev-parse' && args[1] === '--show-toplevel') return `${dir}\n`;
     if (args[0] === 'rev-parse') return `${'a'.repeat(40)}\n`;
     if (args[0] === 'diff' && args.includes('--name-only')) return `${[...sources.keys()].join('\n')}\n`;
     if (args[0] === 'diff' && args.includes('-U0')) return diff;
+    if (args[0] === 'show' && args[1]?.startsWith('HEAD:')) return before.get(args[1].slice(5)) ?? '';
     return '';
   });
   const edited = collect(await runAudit({ projectRoot: dir, scope: [...sources.keys()].map((f) => path.join(dir, f)), writeToLedger: false } as never));
@@ -92,7 +104,6 @@ const PENDING: ReadonlySet<string> = new Set([
   'accessibility',
   'below-minimum',
   'circular-dependency',
-  'class-documentation',
   'conventions/error-handling',
   'conventions/export-shape',
   'conventions/import-form',
@@ -106,10 +117,8 @@ const PENDING: ReadonlySet<string> = new Set([
   'dry/diverging-clone',
   'enum-mismatch',
   'extra-field',
-  'file-documentation',
   'fixture-special-case',
   'flaky-mask',
-  'function-documentation',
   'hooks-naming',
   'import-organization',
   'import-style',
@@ -117,7 +126,6 @@ const PENDING: ReadonlySet<string> = new Set([
   'invalid-format',
   'invalid-range',
   'invalid-type',
-  'method-documentation',
   'missing-field',
   'missing-org-filter',
   'missing-props',
@@ -126,11 +134,9 @@ const PENDING: ReadonlySet<string> = new Set([
   'mocked-subject',
   'no-error-boundary',
   'orphaned-nodes',
-  'parameter-documentation',
   'pattern-mismatch',
   'performance',
   'raw-element',
-  'return-documentation',
   'schema-field-mismatch',
   'stale-table-reference',
   'string-too-long',

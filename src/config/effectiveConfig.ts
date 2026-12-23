@@ -90,6 +90,9 @@ const CROSS_DOMAIN_DEFAULT: Record<string, unknown> = {
  * keys that turn these rules on, so no project could enable them.
  */
 export const OPT_IN_CONFIG_SHAPES: Readonly<Record<string, Readonly<Record<string, unknown>>>> = {
+  // Unset by default on purpose (defaults.ts): each language's reader decides
+  // whether a file needs a header until a project chooses for all of them.
+  documentation: { fileHeaders: false },
   'cross-domain': {
     validatorBypass: DEFAULT_ANALYZER_CONFIGS.crossDomain.validatorBypass,
     coverage: DEFAULT_ANALYZER_CONFIGS.crossDomain.coverage,

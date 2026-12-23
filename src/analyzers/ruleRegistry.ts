@@ -99,6 +99,12 @@ export interface RuleRegistryEntry {
 export interface RuleSample {
   /** Source text (or other input) that the rule must flag (invalid) or must not flag (valid). */
   code: string;
+  /** The sample's file name, relative to its own directory (`price.test.ts`); inferred from `code` when absent. */
+  path?: string;
+  /** Files the sample needs beside it (a package.json, a schema, a second module), by path relative to its directory. */
+  files?: Readonly<Record<string, string>>;
+  /** The sample file's content before the edit, for a rule that judges a change (a raised timeout, a removed assertion). */
+  before?: string;
   /** True when this valid sample is a near-miss. */
   nearMiss?: boolean;
   /** The resolution the rule must produce for this invalid sample (resolvable rules only). */
@@ -1091,10 +1097,10 @@ export const RULE_REGISTRY: Record<string, Readonly<RuleRegistryEntry>> = {
     thresholds: ['minDescriptionLength'],
     samples: {
       valid: [
-        { code: '/** Does the thing. */\nfunction foo() {}', nearMiss: true },
+        { code: '/** Loads the account with the given id. */\nexport function load(id: string): string { return id; }', nearMiss: true },
       ],
       invalid: [
-        { code: 'function foo() {}' },
+        { code: 'export function load(id: string): string { return id; }' },
       ],
     },
   },
@@ -1121,10 +1127,10 @@ export const RULE_REGISTRY: Record<string, Readonly<RuleRegistryEntry>> = {
     thresholds: [],
     samples: {
       valid: [
-        { code: '/**\n * Greets.\n * @param name the name\n */\nfunction greet(name) {}', nearMiss: true },
+        { code: '/**\n * Greets a person by name.\n * @param name the name to greet\n */\nexport function greet(name: string): void {\n  const greeting = `Hello, ${name}`;\n  const trimmed = greeting.trim();\n  console.info(trimmed);\n}', nearMiss: true },
       ],
       invalid: [
-        { code: '/** Greets. */\nfunction greet(name) {}' },
+        { code: '/** Greets a person by name. */\nexport function greet(name: string): void {\n  const greeting = `Hello, ${name}`;\n  const trimmed = greeting.trim();\n  console.info(trimmed);\n}' },
       ],
     },
   },
@@ -1140,7 +1146,7 @@ export const RULE_REGISTRY: Record<string, Readonly<RuleRegistryEntry>> = {
           // return-documentation only applies to a typed, non-void return
           // (`func.returnType && !== 'void'`). The old sample returned nothing,
           // so the guard was vacuous; this one returns `number` and documents it.
-          code: '/**\n * Computes the result.\n * @returns the result.\n */\nfunction compute(): number { return 1; }',
+          code: '/**\n * Computes the result.\n * @returns the result.\n */\nexport function compute(): number {\n  const base = 40;\n  const extra = 2;\n  const total = base + extra;\n  return total;\n}',
           nearMiss: true,
         },
       ],
@@ -1149,7 +1155,7 @@ export const RULE_REGISTRY: Record<string, Readonly<RuleRegistryEntry>> = {
           // Missing @returns on a typed, non-void function. The old sample
           // (`function compute() {}`) had no return type, so the return-doc guard
           // never applied.
-          code: '/** Computes the result. */\nfunction compute(): number { return 1; }',
+          code: '/** Computes the result. */\nexport function compute(): number {\n  const base = 40;\n  const extra = 2;\n  const total = base + extra;\n  return total;\n}',
         },
       ],
     },
@@ -1162,10 +1168,10 @@ export const RULE_REGISTRY: Record<string, Readonly<RuleRegistryEntry>> = {
     thresholds: ['minDescriptionLength', 'docsMinLines'],
     samples: {
       valid: [
-        { code: '/** A widget. */\nclass Widget {}', nearMiss: true },
+        { code: '/** A widget that renders a label. */\nexport class Widget {\n  label = \'\';\n  size = 0;\n}', nearMiss: true },
       ],
       invalid: [
-        { code: 'class Widget {}' },
+        { code: 'export class Widget {\n  label = \'\';\n  size = 0;\n}' },
       ],
     },
   },
@@ -1177,10 +1183,10 @@ export const RULE_REGISTRY: Record<string, Readonly<RuleRegistryEntry>> = {
     thresholds: ['minDescriptionLength'],
     samples: {
       valid: [
-        { code: 'class W {\n  /** Renders. */\n  render() {}\n}', nearMiss: true },
+        { code: '/** A widget. */\nexport class W {\n  /** Renders the widget as text. */\n  render(): string { return \'w\'; }\n}', nearMiss: true },
       ],
       invalid: [
-        { code: 'class W {\n  render() {}\n}' },
+        { code: '/** A widget. */\nexport class W {\n  render(): string { return \'w\'; }\n}' },
       ],
     },
   },
