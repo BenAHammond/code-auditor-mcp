@@ -647,10 +647,8 @@ function describeValue(node: ASTNode, adapter: LanguageAdapter, sourceCode: stri
     return { kind: 'unwrap', operand: null };
   }
 
-  if (type === 'new_expression') {
-    const ctor = findChildOfType(node, ['identifier', 'member_expression']);
-    const ctorName = ctor ? extractIdentifierName(ctor, adapter, sourceCode) : null;
-    return { kind: 'new', ctorName };
+  if (adapter.constructedType(node)) {
+    return { kind: 'new', ctorName: constructedName(node, adapter, sourceCode) };
   }
 
   if (type === 'call_expression') {
@@ -1289,22 +1287,20 @@ function isPunctuation(type: string): boolean {
   ].includes(type);
 }
 
-function findChildOfType(node: ASTNode, types: string[]): ASTNode | null {
-  for (const child of node.children ?? []) {
-    if (types.includes(child.type)) return child;
-    const found = findChildOfType(child, types);
-    if (found) return found;
+/**
+ * The root name of the type a construction builds: `Database` for
+ * `new Database(p)`, `pg` for `new pg.Pool()`.
+ * @param node Any node.
+ * @param adapter The language adapter that reads constructions and member accesses.
+ * @param sourceCode The file's source text.
+ * @returns The root name; null when the node is not a construction or its constructed type is not a name or member chain.
+ */
+export function constructedName(node: ASTNode, adapter: LanguageAdapter, sourceCode: string): string | null {
+  let current = adapter.constructedType(node);
+  for (let access = current && adapter.memberAccess(current); access; access = adapter.memberAccess(current)) {
+    current = access.object;
   }
-  return null;
-}
-
-function extractIdentifierName(node: ASTNode, adapter: LanguageAdapter, sourceCode: string): string | null {
-  if (node.type === 'identifier') return adapter.getNodeText(node, sourceCode);
-  if (node.type === 'member_expression' || node.type === 'selector_expression') {
-    const firstChild = node.children?.[0];
-    if (firstChild) return extractIdentifierName(firstChild, adapter, sourceCode);
-  }
-  return null;
+  return current && adapter.getNodeType(current) === 'identifier' ? adapter.getNodeText(current, sourceCode) : null;
 }
 
 /**

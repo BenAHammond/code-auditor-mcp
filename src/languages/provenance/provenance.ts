@@ -34,6 +34,7 @@ import {
   deriveThisMemberPath,
   type Binding,
   getCallExpressionCallee,
+  constructedName,
 } from './receiverRoot.js';
 import { identifyHandle } from './handleIdentification.js';
 export { getCallExpressionCallee } from './receiverRoot.js';
@@ -63,7 +64,7 @@ import {
 // resolution) can carry provenance without importing the analyzers layer.
 export type { ProvenanceReason, ProvenanceEvidence } from '../provenanceEvidence.js';
 import type { ProvenanceEvidence } from '../provenanceEvidence.js';
-import { extractProvenancedImports, extractDBProvenancedImports, collectLocalFunctionNames, splitVariableDeclarator, extractPatternNames, findChildOfType, extractIdentifierName, walkAST, FUNCTION_NODE_TYPES, describeReturnExpressions, WRAPPER_CLASS_TYPES, collectClassCallExpressions, collectOwnCallExpressions, describeOwnCalls, isD1RestCall, forwardingCalls, wrapperSqlParams, extractMemberExpressionProperty } from './tsProvenanceExtract.js';
+import { extractProvenancedImports, extractDBProvenancedImports, collectLocalFunctionNames, splitVariableDeclarator, extractPatternNames, walkAST, FUNCTION_NODE_TYPES, describeReturnExpressions, WRAPPER_CLASS_TYPES, collectClassCallExpressions, collectOwnCallExpressions, describeOwnCalls, isD1RestCall, forwardingCalls, wrapperSqlParams, extractMemberExpressionProperty } from './tsProvenanceExtract.js';
 export { extractDBProvenancedImports, collectLocalFunctionNames, describeOwnCalls, isBareCallableFunction, isReceiverRootArgument, handleSinkParam, isD1RestCall, functionParameterNames, forwardingCalls, wrapperSqlParams, extractMemberExpressionProperty, extractTsWithinFileProvenance } from './tsProvenanceExtract.js';
 
 /**
@@ -482,16 +483,10 @@ function tryPropagateFromExpression(
   }
 
   // ── Rule 1: new Database(...) ──
-  if (node.type === 'new_expression') {
-    const constructorNode = findChildOfType(node, [
-      'identifier',
-      'member_expression',
-    ]);
-    if (constructorNode) {
-      const name = extractIdentifierName(constructorNode, adapter, sourceCode);
-      const evidence = lookupEvidence(provenanceMap, name);
-      if (evidence) return evidence;
-    }
+  const constructed = constructedName(node, adapter, sourceCode);
+  if (constructed) {
+    const evidence = lookupEvidence(provenanceMap, constructed);
+    if (evidence) return evidence;
   }
 
   // ── Rule 2: drizzle(env.DB) — call where callee is DB-provenanced ──
@@ -1330,12 +1325,9 @@ function isDbWrapperClass(
   bindings: ReadonlyMap<string, Binding>,
 ): boolean {
   for (const expr of collectClassCallExpressions(cls, adapter)) {
-    if (expr.type === 'new_expression') {
-      const ctor = findChildOfType(expr, ['identifier', 'member_expression']);
-      if (ctor) {
-        const ctorName = extractIdentifierName(ctor, adapter, sourceCode);
-        if (ctorName && dbProvenanced.has(ctorName)) return true;
-      }
+    if (adapter.constructedType(expr)) {
+      const ctorName = constructedName(expr, adapter, sourceCode);
+      if (ctorName && dbProvenanced.has(ctorName)) return true;
       continue;
     }
     if (isD1RestCall(expr, adapter, sourceCode)) return true;

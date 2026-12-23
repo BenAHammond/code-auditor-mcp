@@ -9,7 +9,7 @@
  */
 import type { AST, LanguageAdapter, ASTNode } from '../types.js';
 import { DB_PACKAGES, handleTypesForPackage } from './tsEcosystem.js';
-import { buildBindingEnv, extractInterfaceFields, getCallExpressionCallee } from './receiverRoot.js';
+import { buildBindingEnv, extractInterfaceFields, getCallExpressionCallee, constructedName } from './receiverRoot.js';
 import { stripSqlQuotes } from './sqlLiteral.js';
 import type { TsExpressionDescriptor, FileScopedProvenanceExtract, PropagationRule, OwnCall, ClassCall, ForwardingCall } from './tsExpressionDescriptor.js';
 import type { ProvenanceEvidence } from '../provenanceEvidence.js';
@@ -294,49 +294,6 @@ function collectChildren(
       collectChildren(child, adapter, sourceCode, names);
     }
   }
-}
-
-/**
- * Find the first descendant, depth first, whose type is one of `types`.
- * @param node - The node to search beneath.
- * @param types - The node types to look for.
- * @returns The first matching descendant, or null when none matches.
- */
-export function findChildOfType(
-  node: ASTNode,
-  types: string[],
-): ASTNode | null {
-  for (const child of node.children ?? []) {
-    if (types.includes(child.type)) return child;
-    const found = findChildOfType(child, types);
-    if (found) return found;
-  }
-  return null;
-}
-
-/**
- * Extract the identifier name from a node (handles member_expression chains).
- * @param node - An identifier, or a member_expression whose leftmost part is one.
- * @param adapter - The language adapter that reads node text.
- * @param sourceCode - The file's source text.
- * @returns The identifier's text (the chain's root for a member expression), or null.
- */
-export function extractIdentifierName(
-  node: ASTNode,
-  adapter: LanguageAdapter,
-  sourceCode: string,
-): string | null {
-  if (node.type === 'identifier') {
-    return adapter.getNodeText(node, sourceCode);
-  }
-  if (node.type === 'member_expression') {
-    // Get the deepest identifier in the chain
-    const firstChild = node.children?.[0];
-    if (firstChild) {
-      return extractIdentifierName(firstChild, adapter, sourceCode);
-    }
-  }
-  return null;
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -775,8 +732,7 @@ function describeNewExpression(
   adapter: LanguageAdapter,
   sourceCode: string,
 ): TsExpressionDescriptor {
-  const ctor = findChildOfType(node, ['identifier', 'member_expression']);
-  return { kind: 'new', ctorName: ctor ? extractIdentifierName(ctor, adapter, sourceCode) : null };
+  return { kind: 'new', ctorName: constructedName(node, adapter, sourceCode) };
 }
 
 /** Project a call expression: the callee (via `getCallExpressionCallee`) + its args. */
@@ -969,9 +925,8 @@ export function extractTsWithinFileProvenance(
     const name = adapter.getNodeName(cls);
     if (!name) continue;
     const classCalls: ClassCall[] = collectClassCallExpressions(cls, adapter).map((expr) => {
-      if (expr.type === 'new_expression') {
-        const ctor = findChildOfType(expr, ['identifier', 'member_expression']);
-        return { kind: 'new', ctorName: ctor ? extractIdentifierName(ctor, adapter, sourceCode) : null };
+      if (adapter.constructedType(expr)) {
+        return { kind: 'new', ctorName: constructedName(expr, adapter, sourceCode) };
       }
       const calleeNode = getCallExpressionCallee(expr, adapter);
       return {
