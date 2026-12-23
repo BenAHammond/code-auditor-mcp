@@ -25,7 +25,7 @@ import { DB_BINDING_NAMES, DB_WRAPPER_NAMES, SQL_TAG_NAMES } from '../sql/sqlTag
 import { leadsWithSqlStatementKeyword } from '../sql/sqlAst.js';
 import { findEnclosingFunctionIdentity, functionIdentityLabel } from '../functionIdentity.js';
 import { DEFAULT_ORG_PREDICATE_PATTERNS, hasOrganizationFilter } from '../../core/orgFilterTiers.js';
-import { resolveWhereBinding } from './localBinding.js';
+import { resolveWhereBinding as resolveTsWhereBinding } from '../typescript/whereBinding.js';
 import type { DataAccessCallCandidate, LoopQueryRawCandidate, GoCallOnResult, QuerySqlEvidence } from '../../facts/dataAccess.js';
 import { loopPasses, repeatsPerItem } from '../dataAccess/loopRepetition.js';
 import { branchesOnOneElement } from '../dataAccess/elementLiteralBranch.js';
@@ -2849,7 +2849,7 @@ function buildDataAccessCallCandidate(
     siteReceiver: site.receiver,
     hasOrganizationFilter: hasOrganizationFilter(nodeText, config),
     enclosingFunction: enclosingIdentity(node, adapter, ast.filePath),
-    resolvedWhere: resolveWhereBinding(node, sourceCode, adapter),
+    resolvedWhere: (WHERE_BINDING_READERS[adapter.name] ?? resolveTsWhereBinding)(node, sourceCode, adapter),
     ormTables: isOrmCall ? extractOrmTables(node, adapter, sourceCode, config, vendor) : [],
     builderVerb: builderWriteVerb(node, adapter, sourceCode),
     ormHasFilter: hasOrmFilterShape(node, adapter, sourceCode),
@@ -3100,3 +3100,10 @@ const DATA_ACCESS_SYNTAX: Readonly<Record<string, DataAccessSyntax>> = { go: GO_
 function syntaxOf(adapter: LanguageAdapter): DataAccessSyntax {
   return DATA_ACCESS_SYNTAX[adapter.name] ?? TS_DATA_ACCESS;
 }
+
+/**
+ * Each language's `.where(and(...conditions))` resolution; a language with
+ * none of its own is read as TypeScript. The spread-binding shape is Drizzle's
+ * (TypeScript), so Go has none.
+ */
+const WHERE_BINDING_READERS: Readonly<Record<string, typeof resolveTsWhereBinding>> = { go: () => null };
