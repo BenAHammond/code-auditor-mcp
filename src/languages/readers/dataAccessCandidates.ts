@@ -469,36 +469,16 @@ export function isFunctionCall(node: ASTNode, adapter: LanguageAdapter): boolean
 }
 
 /**
- * The node types that name a variable assignment whose RHS could be a static
- * SQL literal. The previous check compared against `variable_declaration` (TS
- * `var` only) and `binary_expression` (arithmetic/comparison — never an
- * assignment), so `const`/`let`/`:=` declarations and every reassignment were
- * dead. The type is the whole signal; `extractStaticSql` then reads the RHS.
- */
-const VARIABLE_ASSIGNMENT_TYPES = new Set([
-  // TS/JS
-  'variable_declaration',   // var q = …
-  'lexical_declaration',    // const/let q = …
-  'variable_declarator',    // the declarator inside either
-  'assignment_expression',  // q = …
-  // Go
-  'short_var_declaration',  // q := …
-  'var_declaration',        // var q = …
-  'var_spec',               // the spec inside var_declaration
-  'assignment_statement',   // q = …
-]);
-
-/**
  * Whether a node declares or assigns a variable (a `const`/`let`/`var`
- * declaration, an assignment, or a Go short declaration; see
- * VARIABLE_ASSIGNMENT_TYPES).
+ * declaration, an assignment, or a Go short declaration), as the adapter's
+ * assignedValues judges it. `extractStaticSql` then reads the stored literal.
  *
  * @param node - The node to test.
  * @param adapter - The file's language adapter.
  * @returns True for a declaration or assignment node.
  */
 export function isVariableAssignment(node: ASTNode, adapter: LanguageAdapter): boolean {
-  return VARIABLE_ASSIGNMENT_TYPES.has(adapter.getNodeType(node));
+  return adapter.assignedValues(node) !== null;
 }
 
 function containsSQLKeywords(text: string): boolean {

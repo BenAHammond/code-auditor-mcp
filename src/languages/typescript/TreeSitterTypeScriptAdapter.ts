@@ -81,6 +81,8 @@ const TS_SHAPES: ShapeGrammar = {
     'function_declaration', 'function_expression', 'arrow_function', 'method_definition',
     'generator_function_declaration', 'generator_function',
   ]),
+  assignments: { variable_declarator: 'value', assignment_expression: 'right' },
+  declarationGroups: new Set(['lexical_declaration', 'variable_declaration']),
 };
 
 // ---------------------------------------------------------------------------

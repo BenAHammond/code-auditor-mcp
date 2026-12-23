@@ -445,6 +445,7 @@ class JsonExpressionShapes extends JsonPredicates implements NodePredicates {
   /** JSON has no loops. @returns null. */
   forEachParts(_loop: ASTNode): ForEachParts | null { return null; }
   isFunctionBoundary(_node: ASTNode): boolean { return false; }
+  assignedValues(_node: ASTNode): ASTNode[] | null { return null; }
 }
 
 /**

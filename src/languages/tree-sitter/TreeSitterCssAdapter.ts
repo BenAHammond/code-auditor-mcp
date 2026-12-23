@@ -231,6 +231,11 @@ class CssShapeSupport extends CssAstSupport {
     return false;
   }
 
+  /** CSS has no variables to assign. @returns null. */
+  assignedValues(_node: ASTNode): ASTNode[] | null {
+    return null;
+  }
+
   /** CSS strings are declaration values, not code literals; readers never ask. @returns Null. */
   literalStringValue(_node: ASTNode): string | null {
     return null;

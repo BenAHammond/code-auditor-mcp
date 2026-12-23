@@ -142,60 +142,15 @@ export function isTemplateLiteral(node: ASTNode, adapter: LanguageAdapter): bool
   return adapter.isTemplateLiteral(node);
 }
 
-/** The variable-assignment node types whose RHS can carry a static SQL literal. */
-const VARIABLE_ASSIGNMENT_SQL_TYPES = new Set([
-  // TS/JS
-  'variable_declaration',
-  'lexical_declaration',
-  'variable_declarator',
-  'assignment_expression',
-  // Go
-  'short_var_declaration',
-  'var_declaration',
-  'var_spec',
-  'assignment_statement',
-]);
-
 /**
  * The static string/template literal a variable-assignment node initialises
  * with, or null. Only a *direct* initializer qualifies: `const q = "SELECT"` is
  * static, `const q = "SELECT" + x` is dynamic (its literal is nested inside a
- * binary expression) and yields null. The declaration containers
- * (`lexical_declaration`, `var_declaration`) descend to their declarator/spec
- * first; Go wraps the RHS in an `expression_list`.
+ * binary expression) and yields null. Declaration groups (`const a = …, b = …`)
+ * yield their first declarator's literal.
  */
-function variableInitializerLiteral(
-  node: ASTNode,
-  adapter: LanguageAdapter,
-): ASTNode | null {
-  const type = adapter.getNodeType(node);
-  if (type === 'lexical_declaration' || type === 'variable_declaration') {
-    for (const c of adapter.getChildren(node) ?? []) {
-      if (adapter.getNodeType(c) === 'variable_declarator') {
-        const lit = variableInitializerLiteral(c, adapter);
-        if (lit) return lit;
-      }
-    }
-    return null;
-  }
-  if (type === 'var_declaration') {
-    for (const c of adapter.getChildren(node) ?? []) {
-      if (adapter.getNodeType(c) === 'var_spec') {
-        const lit = variableInitializerLiteral(c, adapter);
-        if (lit) return lit;
-      }
-    }
-    return null;
-  }
-  for (const c of adapter.getChildren(node) ?? []) {
-    if (adapter.isStringLiteral(c)) return c;
-    if (adapter.getNodeType(c) === 'expression_list') {
-      for (const e of adapter.getChildren(c) ?? []) {
-        if (adapter.isStringLiteral(e)) return e;
-      }
-    }
-  }
-  return null;
+function variableInitializerLiteral(node: ASTNode, adapter: LanguageAdapter): ASTNode | null {
+  return adapter.assignedValues(node)?.find((v) => adapter.isStringLiteral(v)) ?? null;
 }
 
 /** True when a call is a SQL tagged template (`sql\`…\`` / `this.sql\`…\``) under
@@ -253,8 +208,6 @@ export function extractStaticSql(
   adapter: LanguageAdapter,
   sourceCode: string,
 ): string | null {
-  const type = adapter.getNodeType(node);
-
   // A string or template literal: its static text (null when it interpolates).
   if (adapter.isStringLiteral(node)) return adapter.literalStringValue(node);
   // Variable assignment: the static RHS literal, if one. The declaration
@@ -262,7 +215,7 @@ export function extractStaticSql(
   // declarator/spec; the declarator/spec/assignment then yields its direct
   // string/template literal (a literal nested inside a binary expression is
   // dynamic and yields null).
-  if (VARIABLE_ASSIGNMENT_SQL_TYPES.has(type)) {
+  if (adapter.assignedValues(node) !== null) {
     const value = variableInitializerLiteral(node, adapter);
     return value ? adapter.literalStringValue(value) : null;
   }

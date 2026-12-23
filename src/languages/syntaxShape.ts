@@ -47,6 +47,10 @@ export interface ShapeGrammar {
   readonly forEach?: Readonly<Record<string, ForEachShape>>;
   /** Node types that open a function body of their own: declarations, methods, closures and lambdas. */
   readonly functions?: ReadonlySet<string>;
+  /** Declarator / assignment node type → the field holding the value(s) it stores (`q = …`, `const q = …`). */
+  readonly assignments?: Readonly<Record<string, string>>;
+  /** Declaration node types that only group declarators (`const a = 1, b = 2`); their declarator children are read. */
+  readonly declarationGroups?: ReadonlySet<string>;
 }
 
 /** Where one for-each loop kind keeps its element, iterable and body. */
@@ -177,6 +181,22 @@ export function declaredValuesOf(grammar: ShapeGrammar, node: ASTNode): Declared
     out.push({ name: rawName.text, value: (values.length === 1 ? values[0] : values[i]) ?? null });
   });
   return out;
+}
+
+/**
+ * The values a declaration, declarator or assignment stores, from the grammar's
+ * `assignments` and `declarationGroups` tables; null when the node is none of them.
+ *
+ * @param grammar - The language's shape tables.
+ * @param node - The node to read.
+ * @returns The stored value nodes (list nodes opened), or null.
+ */
+export function assignedValuesOf(grammar: ShapeGrammar, node: ASTNode): ASTNode[] | null {
+  const raw = getRawNode(node);
+  const field = grammar.assignments?.[raw.type];
+  if (field) return fieldItems(grammar, node, raw, field);
+  if (!grammar.declarationGroups?.has(raw.type)) return null;
+  return (node.children ?? []).flatMap((c) => assignedValuesOf(grammar, c) ?? []);
 }
 
 /** The wrapped nodes under `field` of `node`, with list nodes opened into their named items. */
@@ -353,6 +373,10 @@ export function withShapes<TBase extends Constructor>(Base: TBase, grammar: Shap
 
     isFunctionBoundary(node: ASTNode): boolean {
       return grammar.functions?.has(node.type) ?? false;
+    }
+
+    assignedValues(node: ASTNode): ASTNode[] | null {
+      return assignedValuesOf(grammar, node);
     }
   };
 }

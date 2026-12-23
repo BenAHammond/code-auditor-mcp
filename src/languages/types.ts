@@ -293,30 +293,14 @@ export interface MemberAccess {
   property: string;
 }
 
-export interface NodePredicates {
-  isClass(node: ASTNode): boolean;
-  isFunction(node: ASTNode): boolean;
-  isMethod(node: ASTNode): boolean;
-  isLoop(node: ASTNode): boolean;
-  /**
-   * What drives a loop's (or iterator call's) repetition, and whether its body
-   * always leaves it. Required, so every language answers the N+1 question the
-   * same way.
-   */
-  describeLoop(loop: ASTNode): LoopShape;
-  /**
-   * The loops that run a node again for each item, innermost first: the loops
-   * around it, less those that run it at most once or per batch. Absent for a
-   * language that does not tell them apart.
-   */
-  repeatingLoops?(node: ASTNode): ASTNode[];
-  /**
-   * A call's arguments in order, without punctuation or comments. Required,
-   * so no reader rebuilds the list and keeps a comment as an argument. Empty
-   * for anything that is not a call, and for a call with no argument list
-   * (a tagged template).
-   */
-  callArguments(call: ASTNode): readonly ASTNode[];
+/**
+ * The syntax shapes every reader asks about instead of naming grammar nodes:
+ * calls, member and index access, literals, constructions, declarations and
+ * assignments, wrappers, for-each loops and function boundaries. The
+ * tree-sitter adapters answer all of them from one per-grammar table
+ * (syntaxShape.ts `withShapes`).
+ */
+export interface SyntaxShapes {
   /**
    * A call's callee split into what it is called on and the called name.
    * Required, so no reader picks a callee apart by grammar node name.
@@ -342,6 +326,8 @@ export interface NodePredicates {
   forEachParts(loop: ASTNode): ForEachParts | null;
   /** Whether a node opens a function body of its own (declaration, method, closure or lambda), so a walk of the enclosing function stops there. */
   isFunctionBoundary(node: ASTNode): boolean;
+  /** The values a declaration, declarator or assignment stores (`const q = "…"` → the literal); null when the node is not one. */
+  assignedValues(node: ASTNode): ASTNode[] | null;
   /** A string literal's runtime value; null when it interpolates, or for anything else. */
   literalStringValue(node: ASTNode): string | null;
   /** Whether the node is a template literal (a string kind that may interpolate, such as a TypeScript backtick string); false in languages without one. */
@@ -350,6 +336,32 @@ export interface NodePredicates {
   constructedType(node: ASTNode): ASTNode | null;
   /** The keys an object literal names (`{ model, env: e }` → `model`, `env`); null for anything that is not one. */
   objectKeys(node: ASTNode): string[] | null;
+}
+
+export interface NodePredicates {
+  isClass(node: ASTNode): boolean;
+  isFunction(node: ASTNode): boolean;
+  isMethod(node: ASTNode): boolean;
+  isLoop(node: ASTNode): boolean;
+  /**
+   * What drives a loop's (or iterator call's) repetition, and whether its body
+   * always leaves it. Required, so every language answers the N+1 question the
+   * same way.
+   */
+  describeLoop(loop: ASTNode): LoopShape;
+  /**
+   * The loops that run a node again for each item, innermost first: the loops
+   * around it, less those that run it at most once or per batch. Absent for a
+   * language that does not tell them apart.
+   */
+  repeatingLoops?(node: ASTNode): ASTNode[];
+  /**
+   * A call's arguments in order, without punctuation or comments. Required,
+   * so no reader rebuilds the list and keeps a comment as an argument. Empty
+   * for anything that is not a call, and for a call with no argument list
+   * (a tagged template).
+   */
+  callArguments(call: ASTNode): readonly ASTNode[];
   /**
    * The names a file binds to a whole imported package or namespace (Go: an
    * import's alias, else its package name; TypeScript: `import * as x`). Such a
@@ -622,6 +634,7 @@ export interface LanguageAdapter
     NodeIntrospection,
     LanguageExtraction,
     NodePredicates,
+    SyntaxShapes,
     AdvancedAnalysis,
     OptionalCapabilities {}
 
