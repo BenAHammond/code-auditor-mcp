@@ -308,13 +308,17 @@ function goKeyedPairs(body: ASTNode, getText: (n: ASTNode) => string): string[] 
 
 /** The name a call chain starts from (`log` in `log.Ctx(ctx).Error()`), or
  *  null when it starts from anything but a plain identifier. */
-function callChainRoot(node: ASTNode, getText: (n: ASTNode) => string): string | null {
-  let current: ASTNode | undefined = node;
-  while (current && (current.type === 'call_expression'
-    || current.type === 'member_expression' || current.type === 'selector_expression')) {
-    current = current.children?.[0];
+function callChainRoot(node: ASTNode, adapter: LanguageAdapter, getText: (n: ASTNode) => string): string | null {
+  let current: ASTNode | null = node;
+  while (current) {
+    const call = adapter.callTarget(current);
+    if (call) { current = call.callee; continue; }
+    const member = adapter.memberAccess(current);
+    if (member) { current = member.object; continue; }
+    break;
   }
-  return current && current.type === 'identifier' ? getText(current).trim() : null;
+  // Every grammar the seam reads names a plain name node `identifier`.
+  return current && adapter.getNodeType(current) === 'identifier' ? getText(current).trim() : null;
 }
 
 /** The names this file binds to an imported package — a Go import's package
@@ -336,22 +340,19 @@ function libraryBindings(ctx: BlockContext): ReadonlySet<string> {
 }
 
 /** Method names of a fluent call chain, in call order ([] for a bare call). */
-function callChainMethodNames(node: ASTNode, getText: (n: ASTNode) => string): string[] {
+function callChainMethodNames(node: ASTNode, adapter: LanguageAdapter): string[] {
   const names: string[] = [];
-  let current: ASTNode | undefined = node;
-  while (current && current.type === 'call_expression') {
-    const callee: ASTNode | undefined = current.children?.[0];
-    if (!callee) break;
-    if (callee.type === 'member_expression' || callee.type === 'selector_expression') {
-      // TypeScript `a.b()` names the property; Go `a.B()` names the field.
-      const prop: ASTNode | undefined = callee.children?.find(
-        (c) => c.type === 'property_identifier' || c.type === 'field_identifier',
-      );
-      if (!prop) break;
-      names.push(getText(prop).trim());
-      current = callee.children?.[0];
-    } else if (callee.type === 'call_expression') {
-      current = callee; // curried/IIFE — skip the anonymous level, keep walking
+  let current: ASTNode | null = node;
+  while (current) {
+    const call = adapter.callTarget(current);
+    if (!call?.callee) break;
+    if (call.receiver) {
+      // `a.b()` names `b`, `a.B()` names `B`: the called member.
+      if (!call.name) break;
+      names.push(call.name);
+      current = call.receiver;
+    } else if (adapter.callTarget(call.callee)) {
+      current = call.callee; // curried/IIFE — skip the anonymous level, keep walking
     } else {
       break; // bare identifier callee — end of the chain
     }
@@ -404,9 +405,9 @@ function extractFragments(ctx: BlockContext): CodeBlockFact[] {
       const left = node.children?.[0];
       const value = node.children?.[node.children.length - 1];
       if (left && value?.type === 'object') collectObject(value, getText(left));
-    } else if (node.type === 'call_expression') {
-      const names = callChainMethodNames(node, getText);
-      const root = callChainRoot(node, getText);
+    } else if (ctx.adapter.callTarget(node)) {
+      const names = callChainMethodNames(node, ctx.adapter);
+      const root = callChainRoot(node, ctx.adapter, getText);
       libraries ??= libraryBindings(ctx);
       fragments.push({
         kind: 'fragment',
