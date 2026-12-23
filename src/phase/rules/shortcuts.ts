@@ -330,9 +330,17 @@ export function detectWeakenedTests(
     // A test file the edit creates held no check before it, so nothing in it was
     // weakened; its added assertions still count above as moves into it.
     if (editLines[diff.file] === 'whole') return [];
-    const anchor = codeUnderTest(diff.file, sources);
-    const line = anchor ? firstAdded(Object.hasOwn(editLines, anchor) ? editLines[anchor] : []) : undefined;
-    if (!anchor || line === undefined) return [];
+    // An edit-scoped finding sits on a line the edit adds. The code the test
+    // exercised is the anchor when the edit changed it; else a line the edit
+    // adds to the test file itself; else, only so the gate sees the edit, the
+    // first changed source, with a message that claims no link to that file.
+    const matched = codeUnderTest(diff.file, sources);
+    const testLine = firstAdded(Object.hasOwn(editLines, diff.file) ? editLines[diff.file] : []);
+    const site = matched ? { file: matched, linked: true }
+      : testLine !== undefined ? { file: diff.file, linked: false }
+      : sources[0] ? { file: sources[0], linked: false } : undefined;
+    const line = site ? firstAdded(Object.hasOwn(editLines, site.file) ? editLines[site.file] : []) : undefined;
+    if (!site || line === undefined) return [];
     const test = path.relative(projectRoot, diff.file);
     const own = new Map<string, number>();
     for (const t of addedHere.get(diff.file) ?? []) own.set(t, (own.get(t) ?? 0) + 1);
@@ -346,9 +354,11 @@ export function detectWeakenedTests(
     return findWeakenings(diff).filter((w) => !moved(w)).map((w): Finding => ({
       ruleId: 'weakened-test',
       severity: 'high',
-      message: `Weakened test: the edit that changes this file ${WEAKENING_WORDS[w.kind]} \`${w.text}\` in ${test}:${w.testLine}, so the test no longer checks what it did.`,
+      message: site.linked
+        ? `Weakened test: the edit that changes this file ${WEAKENING_WORDS[w.kind]} \`${w.text}\` in ${test}:${w.testLine}, so the test no longer checks what it did.`
+        : `Weakened test: this edit ${WEAKENING_WORDS[w.kind]} \`${w.text}\` in ${test}:${w.testLine}, so the test no longer checks what it did.`,
       suggestion: FIX.weakenedTest,
-      file: anchor,
+      file: site.file,
       line,
       symbol: `${test}:${w.kind}:${w.text}`,
     }));

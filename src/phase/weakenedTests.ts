@@ -103,12 +103,12 @@ function stem(file: string): string {
 
 /**
  * The changed code a test's weakening is reported on: the changed source whose
- * name stem matches the test's, otherwise the first changed source file.
+ * name stem matches the test's.
  * @param testFile - The weakened test (absolute).
  * @param sources - The changed, audited, non-test files (absolute), in order.
- * @returns The source file, or undefined when the edit changed no source.
+ * @returns The source file, or undefined when no changed source shares the test's name.
  */
 export function codeUnderTest(testFile: string, sources: readonly string[]): string | undefined {
   const s = stem(testFile);
-  return sources.find((f) => stem(f) === s) ?? sources[0];
+  return sources.find((f) => stem(f) === s);
 }
