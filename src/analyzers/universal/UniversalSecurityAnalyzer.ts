@@ -23,7 +23,7 @@ import { withRuleTiming } from '../ruleTiming.js';
 import { walkAST, getNodeText, getFieldNode } from '../../languages/adapterBridge.js';
 import type { Violation } from '../../types.js';
 import type { AST, LanguageAdapter, ASTNode } from '../../languages/types.js';
-import { htmlSinkFlow, htmlSubstitutions } from '../../languages/readers/securityCandidates.js';
+import { htmlSinkFlow, htmlSubstitutions } from '../../languages/typescript/securityCandidates.js';
 import { indexParameters, isEscapeCall, isNonMarkupMember, isUnescapedParameter, type ParameterIndex } from '../../languages/readers/htmlParameters.js';
 
 /** Configuration for the Security analyzer. */
