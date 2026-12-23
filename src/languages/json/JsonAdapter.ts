@@ -45,6 +45,8 @@ import type {
   DeclaredValue,
   ForEachParts,
   BinaryParts,
+  AssignmentParts,
+  RecordParts,
   ConditionalParts,
   DeclaredBinding,
 } from '../types.js';
@@ -448,6 +450,11 @@ class JsonExpressionShapes extends JsonPredicates implements NodePredicates {
   forEachParts(_loop: ASTNode): ForEachParts | null { return null; }
   isFunctionBoundary(_node: ASTNode): boolean { return false; }
   assignedValues(_node: ASTNode): ASTNode[] | null { return null; }
+  assignmentParts(_node: ASTNode): AssignmentParts | null { return null; }
+  recordParts(_node: ASTNode): RecordParts | null { return null; }
+  isPlainLiteral(_node: ASTNode): boolean { return false; }
+  isControlBlock(_node: ASTNode): boolean { return false; }
+  isTypeDeclaration(_node: ASTNode): boolean { return false; }
   binaryParts(_node: ASTNode): BinaryParts | null { return null; }
   conditionalParts(_node: ASTNode): ConditionalParts | null { return null; }
 }

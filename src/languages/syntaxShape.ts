@@ -7,7 +7,7 @@
  */
 
 import type { Node as TreeSitterNode } from 'web-tree-sitter';
-import type { ASTNode, BinaryParts, CallTarget, ConditionalParts, DeclaredValue, ForEachParts, MemberAccess } from './types.js';
+import type { ASTNode, AssignmentParts, BinaryParts, CallTarget, ConditionalParts, DeclaredValue, ForEachParts, MemberAccess, RecordEntry, RecordParts } from './types.js';
 import { getRawNode } from './tree-sitter/rawNode.js';
 import { stripSqlQuotes } from './provenance/sqlLiteral.js';
 
@@ -47,14 +47,22 @@ export interface ShapeGrammar {
   readonly forEach?: Readonly<Record<string, ForEachShape>>;
   /** Node types that open a function body of their own: declarations, methods, closures and lambdas. */
   readonly functions?: ReadonlySet<string>;
-  /** Declarator / assignment node type → the field holding the value(s) it stores (`q = …`, `const q = …`). */
-  readonly assignments?: Readonly<Record<string, string>>;
+  /** Declarator / assignment node type → the fields holding its targets and its value(s) (`q = …`, `const q = …`). */
+  readonly assignments?: Readonly<Record<string, readonly [string, string]>>;
   /** Declaration node types that only group declarators (`const a = 1, b = 2`); their declarator children are read. */
   readonly declarationGroups?: ReadonlySet<string>;
   /** Binary-operation node types, read through tree-sitter's `left` / `operator` / `right` fields. */
   readonly binaries?: ReadonlySet<string>;
   /** Conditional-expression node types, read through `condition` / `consequence` / `alternative` fields. */
   readonly conditionals?: ReadonlySet<string>;
+  /** Address-of node type → its operand field, for `&x` (read only when the `operator` field is `&`). */
+  readonly addressOf?: Readonly<Record<string, string>>;
+  /** Node types of a plain literal value: strings, numbers, booleans, null. */
+  readonly plainLiterals?: ReadonlySet<string>;
+  /** Control-flow block node types: if, loops, switch / select, try. */
+  readonly controlBlocks?: ReadonlySet<string>;
+  /** Node types that declare a type rather than hold code. */
+  readonly typeDeclarations?: ReadonlySet<string>;
 }
 
 /** Where one for-each loop kind keeps its element, iterable and body. */
@@ -73,8 +81,14 @@ export interface RecordShape {
   readonly body?: string;
   /** Entry node type → the field holding its key, or `''` when the entry is itself the key (`{ model }`). */
   readonly entries: Readonly<Record<string, string>>;
-  /** A node type the grammar wraps around a key (Go's `literal_element`). */
+  /** A node type the grammar wraps around a key or value (Go's `literal_element`). */
   readonly keyWrapper?: string;
+  /** Entry node type → the field holding its value, or `''` when the entry is itself the value; an entry type absent here has none (a method). */
+  readonly values?: Readonly<Record<string, string>>;
+  /** The field naming the literal's own type, when the grammar's literal states one (Go's `type`). */
+  readonly typeField?: string;
+  /** Type node kinds that name a declared type (not a spelled-out `map[K]V` or `struct{…}`). */
+  readonly namedTypes?: ReadonlySet<string>;
 }
 
 /** The wrapped child of `node` backed by the raw node `raw`. */
@@ -196,11 +210,66 @@ export function declaredValuesOf(grammar: ShapeGrammar, node: ASTNode): Declared
  * @returns The stored value nodes (list nodes opened), or null.
  */
 export function assignedValuesOf(grammar: ShapeGrammar, node: ASTNode): ASTNode[] | null {
-  const raw = getRawNode(node);
-  const field = grammar.assignments?.[raw.type];
-  if (field) return fieldItems(grammar, node, raw, field);
-  if (!grammar.declarationGroups?.has(raw.type)) return null;
+  const parts = assignmentPartsOf(grammar, node);
+  if (parts) return parts.values;
+  if (!grammar.declarationGroups?.has(getRawNode(node).type)) return null;
   return (node.children ?? []).flatMap((c) => assignedValuesOf(grammar, c) ?? []);
+}
+
+/**
+ * A single declarator or assignment's targets and values, from the grammar's
+ * `assignments` table (list nodes opened).
+ *
+ * @param grammar - The language's shape tables.
+ * @param node - The node to read.
+ * @returns The parts, or null when the node is not a declarator or assignment.
+ */
+export function assignmentPartsOf(grammar: ShapeGrammar, node: ASTNode): AssignmentParts | null {
+  const raw = getRawNode(node);
+  const fields = grammar.assignments?.[raw.type];
+  if (!fields) return null;
+  return { targets: fieldItems(grammar, node, raw, fields[0]), values: fieldItems(grammar, node, raw, fields[1]) };
+}
+
+/**
+ * A record literal's body, type and entries, from the grammar's `records`
+ * table; an address-of (`&Config{…}`) is seen through.
+ *
+ * @param grammar - The language's shape tables.
+ * @param node - The node to read.
+ * @returns The parts, or null when the node is not a record literal.
+ */
+export function recordPartsOf(grammar: ShapeGrammar, node: ASTNode): RecordParts | null {
+  const raw = getRawNode(node);
+  const operand = grammar.addressOf?.[raw.type];
+  if (operand && raw.childForFieldName('operator')?.text === '&') {
+    const inner = wrapped(node, raw.childForFieldName(operand));
+    return inner ? recordPartsOf(grammar, inner) : null;
+  }
+  const shape = grammar.records?.[raw.type];
+  if (!shape) return null;
+  const body = shape.body ? wrapped(node, raw.childForFieldName(shape.body)) : node;
+  if (!body) return null;
+  const rawType = shape.typeField ? raw.childForFieldName(shape.typeField) : null;
+  const namedType = rawType && shape.namedTypes?.has(rawType.type) ? wrapped(node, rawType) : null;
+  const entries: RecordEntry[] = [];
+  for (const entry of body.children ?? []) {
+    const type = getRawNode(entry).type;
+    const keyField = shape.entries[type];
+    const key = keyField === undefined ? null : entryPart(shape, entry, keyField);
+    if (!key) continue;
+    const valueField = shape.values?.[type];
+    entries.push({ key, value: valueField === undefined ? null : entryPart(shape, entry, valueField) });
+  }
+  return { body, typed: shape.typeField !== undefined, namedType, entries };
+}
+
+/** An entry's key or value node by field (`''` = the entry itself), unwrapped from the grammar's key wrapper. */
+function entryPart(shape: RecordShape, entry: ASTNode, field: string): ASTNode | null {
+  if (field === '') return entry;
+  const part = wrapped(entry, getRawNode(entry).childForFieldName(field));
+  if (!part || getRawNode(part).type !== shape.keyWrapper) return part;
+  return part.children?.find((c) => getRawNode(c).isNamed) ?? part;
 }
 
 /**
@@ -413,6 +482,26 @@ export function withShapes<TBase extends Constructor>(Base: TBase, grammar: Shap
 
     assignedValues(node: ASTNode): ASTNode[] | null {
       return assignedValuesOf(grammar, node);
+    }
+
+    assignmentParts(node: ASTNode): AssignmentParts | null {
+      return assignmentPartsOf(grammar, node);
+    }
+
+    recordParts(node: ASTNode): RecordParts | null {
+      return recordPartsOf(grammar, node);
+    }
+
+    isPlainLiteral(node: ASTNode): boolean {
+      return grammar.plainLiterals?.has(node.type) ?? false;
+    }
+
+    isControlBlock(node: ASTNode): boolean {
+      return grammar.controlBlocks?.has(node.type) ?? false;
+    }
+
+    isTypeDeclaration(node: ASTNode): boolean {
+      return grammar.typeDeclarations?.has(node.type) ?? false;
     }
 
     binaryParts(node: ASTNode): BinaryParts | null {

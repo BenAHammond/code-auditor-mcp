@@ -62,10 +62,11 @@ const LUA_SHAPES: ShapeGrammar = {
   rawStrings: new Set(),
   interpolations: new Set(),
   contentFields: { string: 'content' },
-  records: { table_constructor: { entries: { field: 'name' } } },
+  records: { table_constructor: { entries: { field: 'name' }, values: { field: 'value' } } },
   parentheses: new Set(['parenthesized_expression']),
   indexes: { bracket_index_expression: 'table' },
   functions: new Set(['function_declaration', 'function_definition']),
+  controlBlocks: new Set(['if_statement', 'for_statement', 'while_statement']),
 };
 
 /** Thrown by {@link TreeSitterLuaAdapter.parse} for a chunk that does not compile. */

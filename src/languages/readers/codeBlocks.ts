@@ -22,7 +22,7 @@
 
 import type { ReaderFile } from '../readerFile.js';
 import * as crypto from 'crypto';
-import type { AST, LanguageAdapter, ASTNode } from '../types.js';
+import type { AST, LanguageAdapter, ASTNode, RecordParts } from '../types.js';
 import { buildLocationIndex, locationKey } from '../locationIndex.js';
 import type { CodeBlockFact } from '../../facts/codeBlocks.js';
 import { buildGoImportMap } from '../go/goResolution.js';
@@ -117,17 +117,6 @@ function walkAST(node: ASTNode, callback: (node: ASTNode) => void): void {
   }
 }
 
-/** True for a block-like node type (if/for/while/switch/try). */
-function isSignificantBlockType(type: string): boolean {
-  const blockTypes = new Set([
-    'if_statement', 'for_statement', 'for_in_statement',
-    'while_statement', 'do_statement', 'switch_statement', 'try_statement',
-    // Go's switch forms and select
-    'expression_switch_statement', 'type_switch_statement', 'select_statement',
-  ]);
-  return blockTypes.has(type);
-}
-
 // ── Blocks ────────────────────────────────────────────────────────────────────
 
 /** Bundle of inputs threaded through the block/fragment extraction. */
@@ -175,13 +164,10 @@ function collectBlock(
   if (block) blocks.push(block);
 }
 
-/** Node types that declare a type rather than hold code (Go `type X struct{…}`). */
-const TYPE_DECLARATION_NODES = new Set(['type_declaration', 'type_spec']);
-
 /** True when the node at `location` is a type declaration, not a code body. */
-function isTypeDeclarationAt(index: Map<string, ASTNode>, location: { line: number; column: number }): boolean {
+function isTypeDeclarationAt(index: Map<string, ASTNode>, location: { line: number; column: number }, adapter: LanguageAdapter): boolean {
   const node = index.get(locationKey(location));
-  return node !== undefined && TYPE_DECLARATION_NODES.has(node.type);
+  return node !== undefined && adapter.isTypeDeclaration(node);
 }
 
 /** Extract all code blocks from an AST: functions, classes + methods, control-flow. */
@@ -199,14 +185,14 @@ function extractBlocks(ctx: BlockContext): CodeBlockFact[] {
   for (const cls of classes) {
     // A Go struct is a type declaration — a field list, not code — so it is
     // not a block: two declarations of different fields share one shape.
-    if (!isTypeDeclarationAt(index, cls.location.start)) collectBlock(ctx, index, cls.location.start, blocks);
+    if (!isTypeDeclarationAt(index, cls.location.start, ctx.adapter)) collectBlock(ctx, index, cls.location.start, blocks);
     for (const method of cls.methods) {
       collectBlock(ctx, index, method.location.start, blocks);
     }
   }
 
   walkAST(ctx.ast.root, (node) => {
-    if (isSignificantBlockType(node.type)) {
+    if (ctx.adapter.isControlBlock(node)) {
       collectBlock(ctx, index, node.location.start, blocks);
     }
   });
@@ -225,85 +211,27 @@ function bareKeyName(key: ASTNode, getText: (node: ASTNode) => string): string {
   return t;
 }
 
-/** tree-sitter node types of a plain TypeScript/JavaScript literal value. */
-const PLAIN_LITERALS = new Set(['string', 'template_string', 'number', 'true', 'false', 'null', 'undefined']);
+/** A record's entry keys with one layer of quotes stripped, in source order;
+ *  methods (entries without a value) are not fields. */
+function recordFieldNames(record: RecordParts, getText: (n: ASTNode) => string): string[] {
+  return record.entries.filter((e) => e.value).map((e) => bareKeyName(e.key, getText)).filter(Boolean);
+}
 
-/** A TypeScript object literal's fields whose value is a plain literal, by field name (`{ id: 1 }` → `{ id: '1' }`). */
-function objectLiteralValues(node: ASTNode, getText: (n: ASTNode) => string): Record<string, string> {
+/** A record's `Field=value` pairs, in source order (a typed literal names its fields by its type). */
+function recordKeyedPairs(record: RecordParts, getText: (n: ASTNode) => string): string[] {
+  return record.entries
+    .filter((e) => e.value && e.value !== e.key)
+    .map((e) => `${getText(e.key).trim()}=${getText(e.value as ASTNode).replace(/\s+/g, ' ').trim()}`);
+}
+
+/** A record's fields whose value is a plain literal, by field name (`{ id: 1 }` → `{ id: '1' }`). */
+function recordLiteralValues(record: RecordParts, adapter: LanguageAdapter, getText: (n: ASTNode) => string): Record<string, string> {
   const values: Record<string, string> = {};
-  for (const child of node.children ?? []) {
-    if (child.type !== 'pair') continue;
-    const key = child.children?.[0];
-    const value = child.children?.[child.children.length - 1];
-    const name = key ? bareKeyName(key, getText) : '';
-    if (name && value && value !== key && PLAIN_LITERALS.has(value.type)) values[name] = getText(value).trim();
+  for (const { key, value } of record.entries) {
+    const name = bareKeyName(key, getText);
+    if (name && value && value !== key && adapter.isPlainLiteral(value)) values[name] = getText(value).trim();
   }
   return values;
-}
-
-/** Field names of an object literal, in source order (`{ a: 1 }` and `{ a }`),
- *  or of a Go struct literal's body (`literal_value` of `{ A: 1, B: 2 }`). */
-function objectFieldNames(node: ASTNode, getText: (n: ASTNode) => string): string[] {
-  const names: string[] = [];
-  for (const child of node.children ?? []) {
-    if (child.type === 'keyed_element') {
-      const key = child.children?.[0];
-      const name = key ? bareKeyName(key, getText) : '';
-      if (name) names.push(name);
-    } else if (child.type === 'pair') {
-      const key = child.children?.[0];
-      if (key) {
-        const name = bareKeyName(key, getText);
-        if (name) names.push(name);
-      }
-    } else if (child.type === 'shorthand_property_identifier') {
-      const name = getText(child).trim();
-      if (name) names.push(name);
-    }
-  }
-  return names;
-}
-
-/**
- * A Go struct literal assigned to a name — `cfg := Config{A: 1}`, `cfg = &Config{…}`,
- * `var cfg = Config{…}` — as its target and its `literal_value` body (whose
- * `keyed_element`s are the field names). Null for anything else.
- */
-function goAssignedStructLiteral(node: ASTNode): { target: ASTNode; body: ASTNode; type?: ASTNode } | null {
-  if (node.type !== 'short_var_declaration' && node.type !== 'assignment_statement' && node.type !== 'var_spec') {
-    return null;
-  }
-  const children = node.children ?? [];
-  const target = children[0];
-  const values = children[children.length - 1];
-  if (!target || !values || values === target) return null;
-  // One value only: `a, b := X{}, Y{}` has no single target to compare by.
-  const valueList = values.type === 'expression_list' ? values.children ?? [] : [values];
-  if (valueList.length !== 1) return null;
-  let value: ASTNode | undefined = valueList[0];
-  if (value?.type === 'unary_expression') value = value.children?.[value.children.length - 1];
-  if (value?.type !== 'composite_literal') return null;
-  const body = value.children?.find((c) => c.type === 'literal_value');
-  if (!body) return null;
-  const type = value.children?.[0];
-  return { target, body, type: type && GO_NAMED_TYPES.has(type.type) ? type : undefined };
-}
-
-/** tree-sitter-go type nodes that name a declared type (not `map[K]V` or an
- *  anonymous `struct{…}`, whose fields are spelled out at the literal). */
-const GO_NAMED_TYPES = new Set(['type_identifier', 'qualified_type', 'generic_type']);
-
-/** A Go literal body's `Field=value` pairs, in source order. */
-function goKeyedPairs(body: ASTNode, getText: (n: ASTNode) => string): string[] {
-  const pairs: string[] = [];
-  for (const child of body.children ?? []) {
-    if (child.type !== 'keyed_element') continue;
-    const key = child.children?.[0];
-    const value = child.children?.[child.children.length - 1];
-    if (!key || !value || value === key) continue;
-    pairs.push(`${getText(key).trim()}=${getText(value).replace(/\s+/g, ' ').trim()}`);
-  }
-  return pairs;
 }
 
 /** The name a call chain starts from (`log` in `log.Ctx(ctx).Error()`), or
@@ -370,8 +298,9 @@ function extractFragments(ctx: BlockContext): CodeBlockFact[] {
   const getText = (node: ASTNode): string => ctx.adapter.getNodeText(node, ctx.sourceCode);
   let libraries: ReadonlySet<string> | undefined;
 
-  const collectObject = (node: ASTNode, target: string, literalType?: ASTNode): void => {
-    const names = literalType ? goKeyedPairs(node, getText) : objectFieldNames(node, getText);
+  const collectObject = (record: RecordParts, target: string): void => {
+    const node = record.body;
+    const literalType = record.namedType;
     fragments.push({
       kind: 'fragment',
       file: ctx.ast.filePath,
@@ -379,31 +308,24 @@ function extractFragments(ctx: BlockContext): CodeBlockFact[] {
       end: node.location.end,
       fragmentKind: 'object',
       target,
-      names,
+      names: literalType ? recordKeyedPairs(record, getText) : recordFieldNames(record, getText),
       ...(literalType ? { literalType: getText(literalType).trim() } : {}),
-      // A TypeScript reassignment must match the target's type, so two literals
-      // for one target share their keys by type; a Go map's keys are free.
-      ...(node.type === 'object' ? { literalValues: objectLiteralValues(node, getText) } : {}),
+      // A literal that takes its target's type (a TypeScript object) must match
+      // it, so two literals for one target share their keys by type; a literal
+      // that states its own type (a Go map or struct) is free.
+      ...(!record.typed ? { literalValues: recordLiteralValues(record, ctx.adapter, getText) } : {}),
       text: getText(node),
     });
   };
 
   walkAST(ctx.ast.root, (node) => {
-    const goTarget = goAssignedStructLiteral(node);
-    if (goTarget) {
-      collectObject(goTarget.body, getText(goTarget.target), goTarget.type);
-      return;
-    }
-    if (node.type === 'variable_declarator') {
-      // `const name: T = value` — target is the declarator name, value the last child.
-      const name = node.children?.[0];
-      const value = node.children?.[node.children.length - 1];
-      if (name && value?.type === 'object') collectObject(value, getText(name));
-    } else if (node.type === 'assignment_expression') {
-      // `target = value` — target is the left-hand side, value the last child.
-      const left = node.children?.[0];
-      const value = node.children?.[node.children.length - 1];
-      if (left && value?.type === 'object') collectObject(value, getText(left));
+    const assignment = ctx.adapter.assignmentParts(node);
+    if (assignment) {
+      // Only a single target given a single record literal is collected (`a, b := X{}, Y{}` has no one target).
+      const record = assignment.targets.length === 1 && assignment.values.length === 1
+        ? ctx.adapter.recordParts(assignment.values[0])
+        : null;
+      if (record) collectObject(record, getText(assignment.targets[0]));
     } else if (ctx.adapter.callTarget(node)) {
       const names = callChainMethodNames(node, ctx.adapter);
       const root = callChainRoot(node, ctx.adapter, getText);

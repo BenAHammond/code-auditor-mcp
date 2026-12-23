@@ -185,6 +185,29 @@ export interface ForEachParts {
   readonly body: ASTNode;
 }
 
+/** What a declarator or assignment stores, and where (`a, b := x, y`; `obj.f = v`). */
+export interface AssignmentParts {
+  readonly targets: ASTNode[];
+  readonly values: ASTNode[];
+}
+
+/** One entry of a record literal: its key node and its value node (null for a method, which has none). */
+export interface RecordEntry {
+  readonly key: ASTNode;
+  readonly value: ASTNode | null;
+}
+
+/** A record literal (TypeScript object, Go composite literal, Lua table) read as its parts. */
+export interface RecordParts {
+  /** The node holding the entries (Go's `literal_value`; the object itself in TypeScript). */
+  readonly body: ASTNode;
+  /** Whether the literal states its own type (Go `Config{…}`, `map[K]V{…}`) rather than taking its target's. */
+  readonly typed: boolean;
+  /** The declared type the literal names (`Config`), or null (none, or a `map`/anonymous-struct type spelled out). */
+  readonly namedType: ASTNode | null;
+  readonly entries: RecordEntry[];
+}
+
 /** A binary operation's operator and operands (`a + b` → `+`, `a`, `b`). */
 export interface BinaryParts {
   readonly operator: string;
@@ -342,6 +365,16 @@ export interface SyntaxShapes {
   isFunctionBoundary(node: ASTNode): boolean;
   /** The values a declaration, declarator or assignment stores (`const q = "…"` → the literal); null when the node is not one. */
   assignedValues(node: ASTNode): ASTNode[] | null;
+  /** A single declarator or assignment's targets and values (declaration groups are not one); null for anything else. */
+  assignmentParts(node: ASTNode): AssignmentParts | null;
+  /** A record literal's parts, seeing through an address-of (`&Config{…}`); null for anything else. */
+  recordParts(node: ASTNode): RecordParts | null;
+  /** Whether a node is a plain literal value (string, number, boolean, null); false in languages that do not describe them. */
+  isPlainLiteral(node: ASTNode): boolean;
+  /** Whether a node is a control-flow block (if, loop, switch, select, try) whose body is code of its own. */
+  isControlBlock(node: ASTNode): boolean;
+  /** Whether a node declares a type rather than holding code (Go `type X struct{…}`). */
+  isTypeDeclaration(node: ASTNode): boolean;
   /** A binary operation's operator and operands; null for anything else. */
   binaryParts(node: ASTNode): BinaryParts | null;
   /** A conditional expression's test and branches (`c ? a : b`); null for anything else, and always in languages without one. */

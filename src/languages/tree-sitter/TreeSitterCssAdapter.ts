@@ -20,6 +20,7 @@ import type { Node as TreeSitterNode } from 'web-tree-sitter';
 import { getParser, parseWithRecovery } from './parser.js';
 import { toASTNode, toSourceLocation } from './converter.js';
 import { getRawNode } from './rawNode.js';
+import { type ShapeGrammar, withShapes } from '../syntaxShape.js';
 import type {
   AST,
   ASTNode,
@@ -35,12 +36,6 @@ import type {
   PropertyInfo,
   SourceLocation,
   LoopShape,
-  CallTarget,
-  MemberAccess,
-  DeclaredValue,
-  ForEachParts,
-  BinaryParts,
-  ConditionalParts,
   DeclaredBinding,
 } from '../types.js';
 import { NOT_A_LOOP } from '../types.js';
@@ -182,89 +177,18 @@ class CssAstSupport extends CssParserCore {
   }
 }
 
+/** CSS/SCSS has none of the code shapes (calls, members, strings, declarations, records, control flow): every shape reader answers null, false or empty. */
+const CSS_SHAPES: ShapeGrammar = { calls: {}, members: {}, escapedStrings: new Set(), rawStrings: new Set(), interpolations: new Set() };
+
 // ---------------------------------------------------------------------------
 // Extraction + predicates slice (all stubs for CSS/SCSS)
 // ---------------------------------------------------------------------------
 
-/** The syntax-shape and declaration primitives (calls, members, strings, imports, declared names): CSS/SCSS has none of these. */
-class CssShapeSupport extends CssAstSupport {
+/** The declaration primitives (imports, declared names, identifiers): CSS/SCSS has none; its shape readers come from an empty grammar. */
+class CssShapeSupport extends withShapes(CssAstSupport, CSS_SHAPES) {
   /** CSS has no calls with arguments. @returns Nothing. */
   callArguments(_call: ASTNode): readonly ASTNode[] {
     return [];
-  }
-
-  /** CSS has no code calls. @returns Null. */
-  callTarget(_call: ASTNode): CallTarget | null {
-    return null;
-  }
-
-  /** CSS has no member accesses. @returns Null. */
-  memberAccess(_node: ASTNode): MemberAccess | null {
-    return null;
-  }
-
-  /** CSS declares no code names. @returns An empty list. */
-  declaredValues(_node: ASTNode): DeclaredValue[] {
-    return [];
-  }
-
-  /** CSS has no expression groupings. @returns null. */
-  groupedExpression(_node: ASTNode): ASTNode | null {
-    return null;
-  }
-
-  /** CSS has no await. @returns null. */
-  awaitedExpression(_node: ASTNode): ASTNode | null {
-    return null;
-  }
-
-  /** CSS has no index access. @returns null. */
-  indexedObject(_node: ASTNode): ASTNode | null {
-    return null;
-  }
-
-  /** CSS has no loops. @returns null. */
-  forEachParts(_loop: ASTNode): ForEachParts | null {
-    return null;
-  }
-
-  /** CSS has no functions of its own. @returns false. */
-  isFunctionBoundary(_node: ASTNode): boolean {
-    return false;
-  }
-
-  /** CSS has no variables to assign. @returns null. */
-  assignedValues(_node: ASTNode): ASTNode[] | null {
-    return null;
-  }
-
-  /** CSS has no binary operations the readers read. @returns null. */
-  binaryParts(_node: ASTNode): BinaryParts | null {
-    return null;
-  }
-
-  /** CSS has no conditional expressions. @returns null. */
-  conditionalParts(_node: ASTNode): ConditionalParts | null {
-    return null;
-  }
-
-  /** CSS strings are declaration values, not code literals; readers never ask. @returns Null. */
-  literalStringValue(_node: ASTNode): string | null {
-    return null;
-  }
-
-  /** CSS has no template literals. @returns false. */
-  isTemplateLiteral(_node: ASTNode): boolean {
-    return false;
-  }
-
-  /** CSS has no constructions. @returns Null. */
-  constructedType(_node: ASTNode): ASTNode | null {
-    return null;
-  }
-
-  objectKeys(_node: ASTNode): string[] | null {
-    return null;
   }
 
   namespaceBindings(_root: ASTNode): ReadonlySet<string> {

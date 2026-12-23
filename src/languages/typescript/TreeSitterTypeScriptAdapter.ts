@@ -71,7 +71,12 @@ const TS_SHAPES: ShapeGrammar = {
   templates: new Set(['template_string']),
   constructions: { new_expression: 'constructor' },
   calleeWrappers: new Set(['await_expression']),
-  records: { object: { entries: { pair: 'key', shorthand_property_identifier: '', method_definition: 'name' } } },
+  records: {
+    object: {
+      entries: { pair: 'key', shorthand_property_identifier: '', method_definition: 'name' },
+      values: { pair: 'value', shorthand_property_identifier: '' },
+    },
+  },
   declarators: { variable_declarator: ['name', 'value'] },
   parentheses: new Set(['parenthesized_expression']),
   awaits: new Set(['await_expression']),
@@ -81,7 +86,11 @@ const TS_SHAPES: ShapeGrammar = {
     'function_declaration', 'function_expression', 'arrow_function', 'method_definition',
     'generator_function_declaration', 'generator_function',
   ]),
-  assignments: { variable_declarator: 'value', assignment_expression: 'right' },
+  assignments: { variable_declarator: ['name', 'value'], assignment_expression: ['left', 'right'] },
+  plainLiterals: new Set(['string', 'template_string', 'number', 'true', 'false', 'null', 'undefined']),
+  controlBlocks: new Set([
+    'if_statement', 'for_statement', 'for_in_statement', 'while_statement', 'do_statement', 'switch_statement', 'try_statement',
+  ]),
   declarationGroups: new Set(['lexical_declaration', 'variable_declaration']),
   binaries: new Set(['binary_expression']),
   conditionals: new Set(['ternary_expression']),
