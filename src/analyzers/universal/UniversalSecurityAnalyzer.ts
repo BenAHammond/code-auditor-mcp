@@ -24,7 +24,7 @@ import { walkAST, getNodeText, getFieldNode } from '../../languages/adapterBridg
 import type { Violation } from '../../types.js';
 import type { AST, LanguageAdapter, ASTNode } from '../../languages/types.js';
 import { htmlSinkFlow, htmlSubstitutions } from '../../languages/typescript/securityCandidates.js';
-import { indexParameters, isEscapeCall, isNonMarkupMember, isUnescapedParameter, type ParameterIndex } from '../../languages/readers/htmlParameters.js';
+import { indexParameters, isEscapeCall, isNonMarkupMember, isUnescapedParameter, type ParameterIndex } from '../../languages/typescript/htmlParameters.js';
 
 /** Configuration for the Security analyzer. */
 export interface SecurityAnalyzerConfig {
@@ -374,7 +374,7 @@ export class UniversalSecurityAnalyzer extends UniversalAnalyzer {
     // (`.map()`, `JSON.stringify`, `new Date().toX()`), ternaries, and literals
     // are not. See the authenticity ledger for the gap this leaves.
     // A plain parameter is a string sink too, unless every same-file caller
-    // passes an escaped value (see languages/readers/htmlParameters.ts).
+    // passes an escaped value (see languages/typescript/htmlParameters.ts).
     const prop = value.type === 'identifier' && isUnescapedParameter(template, getNodeText(value, sourceCode), params, sourceCode, ESCAPE_FNS)
       ? getNodeText(value, sourceCode)
       : value.type === 'member_expression' && !isNonMarkupMember(value, params, sourceCode) ? memberPropertyName(value, sourceCode) : null;
