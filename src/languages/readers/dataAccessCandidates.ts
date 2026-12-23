@@ -1691,8 +1691,8 @@ const MESSAGE_LIFECYCLE_METHODS = new Set(['ack', 'nack', 'acknowledge', 'delete
  * @param loopNode - The loop.
  * @param adapter - The file's language adapter.
  * @param sourceCode - The file's source text.
- * @param except - A call that does not count: the one being reported, which
- *   reaches a query and so is a database call whatever it is named.
+ * @param except - The call being reported: it reaches a query, so it counts
+ *   only by handing over a model client, never by its name alone.
  * @returns True when an LLM or agent call appears anywhere in it.
  */
 export function loopBodyContainsLlmCall(
@@ -1705,8 +1705,10 @@ export function loopBodyContainsLlmCall(
   const clients = llmClientNames(loopNode, adapter, sourceCode);
   walkSubtree(loopNode, adapter, (node) => {
     if (found || adapter.callTarget(node) === null) return;
-    if (except && node.range[0] === except.range[0] && node.range[1] === except.range[1]) return;
-    if (isLlmCallNode(node, adapter, sourceCode, clients)) found = true;
+    // The reported call reaches a query, so its name's action word does not make
+    // it the LLM call; handing a model client to it still does (`processHero(db, model, slug)`).
+    const reported = !!except && node.range[0] === except.range[0] && node.range[1] === except.range[1];
+    if (isLlmCallNode(node, adapter, sourceCode, clients, !reported)) found = true;
   });
   return found;
 }
@@ -2422,6 +2424,7 @@ function isLlmClientMember(node: ASTNode, adapter: LanguageAdapter, sourceCode: 
  * @param adapter - The file's language adapter.
  * @param sourceCode - The file's source text.
  * @param clients - The names that can hold an LLM client in this file (`llmClientNames`).
+ * @param byName - Whether an LLM action word in the callee's name counts on its own.
  * @returns True when the call is an LLM or agent invocation.
  */
 function isLlmCallNode(
@@ -2429,6 +2432,7 @@ function isLlmCallNode(
   adapter: LanguageAdapter,
   sourceCode: string,
   clients: ReadonlySet<string>,
+  byName = true,
 ): boolean {
   // A call that sends SQL is a database call, whatever it or its arguments are
   // named: `tx.ExecContext(ctx, "INSERT …", model)` and `agentDb.query(sql)`.
@@ -2436,7 +2440,7 @@ function isLlmCallNode(
   const callee = adapter.callTarget(node)?.callee;
   if (callee) {
     const calleeText = adapter.getNodeText(callee, sourceCode);
-    if (LLM_PROVIDER_RE.test(calleeText) || namesLlmAction(calleeText)) return true;
+    if (LLM_PROVIDER_RE.test(calleeText) || (byName && namesLlmAction(calleeText))) return true;
     // Member callee whose object is an LLM client: `model.chat(…)`, `llm.invoke(…)`.
     if (isLlmClientMember(callee, adapter, sourceCode, clients)) return true;
   }

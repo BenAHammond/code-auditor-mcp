@@ -68,6 +68,21 @@ export async function run(slugs: string[]) {
     expect(await loopQueryLines('enqueue.ts', code)).toEqual([15]);
   });
 
+  it('the reported call that hands over a model client still exempts its loop', async () => {
+    const code = `${HELPERS}
+async function processHero(model: LanguageModel, slug: string) {
+  await db.prepare('INSERT INTO builds (slug) VALUES (?)').bind(slug).run();
+}
+
+export async function run(model: LanguageModel, slugs: string[]) {
+  for (const s of slugs) {
+    await processHero(model, s);
+  }
+}
+`;
+    expect(await loopQueryLines('client.ts', code)).toEqual([]);
+  });
+
   it('a real LLM call beside the helper still exempts', async () => {
     const code = `${HELPERS}
 export async function run(ids: string[]) {
