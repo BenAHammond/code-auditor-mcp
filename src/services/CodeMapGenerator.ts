@@ -6,7 +6,6 @@
 import { getAllFunctions, getDatabase } from '../codeIndexService.js';
 import { CodeIndexDB } from '../codeIndexDB.js';
 import { EnhancedFunctionMetadata } from '../types.js';
-import { DocumentationMetrics } from '../analyzers/documentationAnalyzer.js';
 import path from 'path';
 import { randomBytes } from 'crypto';
 
@@ -96,7 +95,6 @@ export class CodeMapGenerator {
     stats: CodeMapStats;
     fileGroups: FileGroup[];
     dependencies: DependencyInfo[];
-    documentation?: DocumentationMetrics;
   }> {
     const functions = await getAllFunctions();
     const stats = this.calculateProjectStats(functions);
@@ -192,8 +190,8 @@ export class CodeMapGenerator {
     lines.push(`Files: ${codeMap.stats.totalFiles} | Functions: ${codeMap.stats.totalFunctions} | Components: ${codeMap.stats.totalComponents}`);
     lines.push(`Avg Complexity: ${codeMap.stats.averageComplexity.toFixed(1)} | High Complexity: ${codeMap.stats.highComplexityCount} functions`);
     
-    if (options.includeDocumentation && codeMap.documentation) {
-      lines.push(`Documentation Coverage: ${codeMap.documentation.coverageScore}%`);
+    if (options.includeDocumentation && codeMap.stats.documentationCoverage !== undefined) {
+      lines.push(`Documentation Coverage: ${codeMap.stats.documentationCoverage}%`);
     }
     
     if (codeMap.stats.lastIndexed) {
@@ -311,21 +309,6 @@ export class CodeMapGenerator {
       lines.push('');
     }
     
-    // Documentation section
-    if (options.includeDocumentation && codeMap.documentation) {
-      lines.push('📝 DOCUMENTATION QUALITY');
-      lines.push('');
-      lines.push(`├── Functions with JSDoc: ${codeMap.documentation.documentedFunctions}/${codeMap.documentation.totalFunctions} (${Math.round((codeMap.documentation.documentedFunctions / codeMap.documentation.totalFunctions) * 100)}%)`);
-      lines.push(`├── Components documented: ${codeMap.documentation.documentedComponents}/${codeMap.documentation.totalComponents} (${Math.round((codeMap.documentation.documentedComponents / codeMap.documentation.totalComponents) * 100)}%)`);
-      lines.push(`├── Files with purpose: ${codeMap.documentation.filesWithPurpose}/${codeMap.documentation.totalFiles} (${Math.round((codeMap.documentation.filesWithPurpose / codeMap.documentation.totalFiles) * 100)}%)`);
-      
-      if (codeMap.documentation.wellDocumentedFiles.length > 0) {
-        lines.push(`└── Well documented: ${codeMap.documentation.wellDocumentedFiles.slice(0, 3).map(f => path.basename(f)).join(', ')}`);
-      }
-      
-      lines.push('');
-    }
-    
     // Issues summary
     const issues: string[] = [];
     if (codeMap.stats.highComplexityCount > 0) {
@@ -361,6 +344,9 @@ export class CodeMapGenerator {
       averageComplexity,
       highComplexityCount: complexities.filter(c => c > 7).length,
       unusedImports: functions.reduce((sum, f) => sum + (f.metadata?.unusedImports?.length || 0), 0),
+      ...(functions.length > 0
+        ? { documentationCoverage: Math.round((functions.filter(isDocumented).length / functions.length) * 100) }
+        : {}),
       lastIndexed: functions.length > 0 ? new Date() : null
     };
   }
@@ -395,7 +381,7 @@ export class CodeMapGenerator {
         calls: func.metadata?.functionCalls,
         isExported: (func.metadata as any)?.isExported,
         componentType: func.metadata?.componentType,
-        hasDocumentation: !!(func.jsDoc?.description || (func.metadata as any)?.jsDoc)
+        hasDocumentation: isDocumented(func)
       };
       
       if (func.metadata?.entityType === 'component') {
@@ -524,14 +510,14 @@ export class CodeMapGenerator {
    * Break code map into sections for storage
    */
   private async createCodeMapSections(
-    fullMap: { stats: CodeMapStats; fileGroups: FileGroup[]; dependencies: DependencyInfo[]; documentation?: DocumentationMetrics },
+    fullMap: { stats: CodeMapStats; fileGroups: FileGroup[]; dependencies: DependencyInfo[] },
     options: CodeMapOptions
   ): Promise<Record<string, {text: string, description: string, metadata: any}>> {
     const sections: Record<string, {text: string, description: string, metadata: any}> = {};
 
     // Overview section
     sections.overview = {
-      text: this.formatOverviewSection(fullMap.stats, fullMap.documentation),
+      text: this.formatOverviewSection(fullMap.stats),
       description: "Project overview and statistics",
       metadata: { stats: fullMap.stats }
     };
@@ -637,11 +623,11 @@ export class CodeMapGenerator {
     }
 
     // Documentation section (if enabled)
-    if (options.includeDocumentation && fullMap.documentation) {
+    if (options.includeDocumentation && fullMap.stats.documentationCoverage !== undefined) {
       sections.documentation = {
-        text: this.formatDocumentationSection(fullMap.documentation),
-        description: "Documentation quality metrics",
-        metadata: { coverage: fullMap.documentation.coverageScore }
+        text: `📝 DOCUMENTATION\n\n${fullMap.stats.documentationCoverage}% of indexed functions and components carry documentation.`,
+        description: "Documentation coverage",
+        metadata: { coverage: fullMap.stats.documentationCoverage }
       };
     }
 
@@ -652,10 +638,10 @@ export class CodeMapGenerator {
    * Create a quick preview of the code map
    */
   private createQuickPreview(
-    fullMap: { stats: CodeMapStats; fileGroups: FileGroup[]; dependencies: DependencyInfo[]; documentation?: DocumentationMetrics },
+    fullMap: { stats: CodeMapStats; fileGroups: FileGroup[]; dependencies: DependencyInfo[] },
     maxLength: number = 1000
   ): string {
-    const overview = this.formatOverviewSection(fullMap.stats, fullMap.documentation);
+    const overview = this.formatOverviewSection(fullMap.stats);
     
     if (overview.length <= maxLength) {
       // Add a sample of files if we have room
@@ -674,8 +660,8 @@ export class CodeMapGenerator {
   /**
    * Format individual sections
    */
-  private formatOverviewSection(stats: CodeMapStats, documentation?: DocumentationMetrics): string {
-    return `📖 CODEBASE OVERVIEW\n\n🎯 STRUCTURE\nFiles: ${stats.totalFiles} | Functions: ${stats.totalFunctions} | Components: ${stats.totalComponents}\nAvg Complexity: ${stats.averageComplexity.toFixed(1)} | High Complexity: ${stats.highComplexityCount} functions\n${documentation ? `Documentation Coverage: ${Math.round(documentation.coverageScore)}%` : ''}\nLast indexed: ${stats.lastIndexed ? this.formatTimeAgo(stats.lastIndexed) : 'never'}\n`;
+  private formatOverviewSection(stats: CodeMapStats): string {
+    return `📖 CODEBASE OVERVIEW\n\n🎯 STRUCTURE\nFiles: ${stats.totalFiles} | Functions: ${stats.totalFunctions} | Components: ${stats.totalComponents}\nAvg Complexity: ${stats.averageComplexity.toFixed(1)} | High Complexity: ${stats.highComplexityCount} functions\n${stats.documentationCoverage !== undefined ? `Documentation Coverage: ${stats.documentationCoverage}%` : ''}\nLast indexed: ${stats.lastIndexed ? this.formatTimeAgo(stats.lastIndexed) : 'never'}\n`;
   }
 
   private formatFilesSection(fileGroups: FileGroup[], options: CodeMapOptions): string {
@@ -739,21 +725,6 @@ export class CodeMapGenerator {
       result.push(`└── ... ${dependencies.length - 10} more dependencies`);
     }
     
-    return result.join('\n');
-  }
-
-  private formatDocumentationSection(documentation: DocumentationMetrics): string {
-    const result = [];
-    result.push('📝 DOCUMENTATION QUALITY\n');
-
-    result.push(`├── Functions with JSDoc: ${documentation.documentedFunctions}/${documentation.totalFunctions} (${Math.round((documentation.documentedFunctions / documentation.totalFunctions) * 100)}%)`);
-    result.push(`├── Components documented: ${documentation.documentedComponents}/${documentation.totalComponents} (${Math.round((documentation.documentedComponents / documentation.totalComponents) * 100)}%)`);
-    result.push(`├── Files with purpose: ${documentation.filesWithPurpose}/${documentation.totalFiles} (${Math.round((documentation.filesWithPurpose / documentation.totalFiles) * 100)}%)`);
-
-    if (documentation.wellDocumentedFiles.length > 0) {
-      result.push(`└── Well documented: ${documentation.wellDocumentedFiles.slice(0, 3).join(', ')}`);
-    }
-
     return result.join('\n');
   }
 
@@ -1206,4 +1177,9 @@ async function queryCoverageStats(): Promise<CoverageStats> {
   }
 
   return { totalFunctions, coveredFunctions, coverageRate, byRiskDecile, untestedTopDecile };
+}
+
+/** Whether an indexed function or component carries documentation (a doc comment with a description). */
+function isDocumented(func: EnhancedFunctionMetadata): boolean {
+  return !!(func.jsDoc?.description || (func.metadata as { jsDoc?: unknown } | undefined)?.jsDoc);
 }

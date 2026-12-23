@@ -12,7 +12,6 @@ import type {
 import type { SqliteDatabase } from './sqlite/types.js';
 import { CodeIndexDB } from './codeIndexDB.js';
 import { CodeMapGenerator } from './services/CodeMapGenerator.js';
-import { analyzeDocumentation } from './analyzers/documentationAnalyzer.js';
 import { assertAuditPathExists, ContextualError } from './mcpToolErrors.js';
 import { createAuditJob, getAuditJob, patchAuditJob, setAuditJobProgress } from './services/auditJobService.js';
 import {
@@ -473,17 +472,12 @@ async function generateJobCodeMap(
   try {
     const mapGenerator = new CodeMapGenerator();
     const files = Object.keys(auditResult.metadata.fileToFunctionsMap || {});
-    let documentation: any = undefined;
-    if (files.length > 0) {
-      const docResult = await analyzeDocumentation(files);
-      documentation = docResult.metrics;
-    }
 
     const paginatedResult = await mapGenerator.generatePaginatedCodeMap(
       isFile ? path.dirname(auditPath) : auditPath,
       {
         includeComplexity: true,
-        includeDocumentation: !!documentation,
+        includeDocumentation: files.length > 0,
         includeDependencies: true,
         includeUsage: false,
         groupByDirectory: true,
@@ -499,7 +493,7 @@ async function generateJobCodeMap(
       summary: paginatedResult.summary,
       quickPreview: paginatedResult.quickPreview,
       sections: paginatedResult.summary.sectionsAvailable,
-      documentationCoverage: documentation?.coverageScore,
+      documentationCoverage: paginatedResult.summary.stats.documentationCoverage,
     };
   } catch (e) {
     mcpDebugStderr(chalk.yellow('[WARN]'), 'Code map generation failed in background audit:', e);

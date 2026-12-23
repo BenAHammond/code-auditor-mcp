@@ -59,7 +59,6 @@ const LEDGER_PATH = join(APP_ROOT, 'specs', 'severity-assignment-ledger.md');
  *  config loaders) are excluded — they only *mention* severities, never emit. */
 const EMIT_FILES = [
   'src/analyzers/universal/UniversalDataAccessAnalyzer.ts',
-  'src/analyzers/documentationAnalyzer.ts', // legacy MCP path — same rules
   'src/analyzers/reactAnalyzer.ts',
   'src/analyzers/universal/UniversalSchemaAnalyzer.ts',
   'src/analyzers/universal/schema/jsonSchema.ts',
@@ -90,9 +89,8 @@ const EMIT_FILES = [
   'src/phase/rules/styles.ts',
   'src/phase/rules/shortcuts.ts',
   // Spec 68 §15 — the six documentation rules' emit sites moved here when the
-  // legacy `UniversalDocumentationAnalyzer` was deleted; the still-live
-  // `documentationAnalyzer.ts` (MCP path) keeps emitting four of them, so these
-  // two files join rather than replace that entry.
+  // legacy `UniversalDocumentationAnalyzer` was deleted; the MCP path's own
+  // `documentationAnalyzer.ts` was deleted later, so these are the only ones.
   'src/phase/rules/documentation.ts',
   'src/phase/rules/fileDocumentation.ts',
   // Spec 68 §15 — the 3 dependency-graph *suggestion* rules' severity lives in the

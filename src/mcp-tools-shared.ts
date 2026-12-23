@@ -15,7 +15,6 @@ import {
   getDatabase
 } from './codeIndexService.js';
 import { CodeMapGenerator } from './services/CodeMapGenerator.js';
-import { analyzeDocumentation } from './analyzers/documentationAnalyzer.js';
 import { ConfigGeneratorFactory } from './generators/ConfigGeneratorFactory.js';
 import { DEFAULT_SERVER_URL } from './constants.js';
 import { DEFAULT_HEALTH_SCORE_THRESHOLD, resolveHealthThreshold } from './config/defaults.js';
@@ -518,22 +517,12 @@ async function runIndexingAndCodeMap(
         minComplexity: 7,
       };
 
-      // Generate documentation metrics
-      let documentation = undefined;
-      try {
-        const files = Object.keys(auditResult.metadata.fileToFunctionsMap || {});
-        if (files.length > 0) {
-          const docResult = await analyzeDocumentation(files);
-          documentation = docResult.metrics;
-        }
-      } catch (docError) {
-        console.error(chalk.yellow('[WARN]'), 'Failed to analyze documentation:', docError);
-      }
+      const files = Object.keys(auditResult.metadata.fileToFunctionsMap || {});
 
       // Use paginated code map generation
       const paginatedResult = await mapGenerator.generatePaginatedCodeMap(auditPath, {
         ...mapOptions,
-        includeDocumentation: !!documentation
+        includeDocumentation: files.length > 0
       });
 
       codeMapResult = {
@@ -542,7 +531,7 @@ async function runIndexingAndCodeMap(
         summary: paginatedResult.summary,
         quickPreview: paginatedResult.quickPreview,
         sections: paginatedResult.summary.sectionsAvailable,
-        documentationCoverage: documentation?.coverageScore
+        documentationCoverage: paginatedResult.summary.stats.documentationCoverage
       };
 
       console.error(chalk.blue('[INFO]'), `Generated paginated code map: ${paginatedResult.summary.stats.totalFiles} files, ${paginatedResult.summary.totalSections} sections`);

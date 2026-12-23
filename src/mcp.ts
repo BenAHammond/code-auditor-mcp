@@ -76,7 +76,6 @@ import { readHookNotice } from './hookLog.js';
 import type { AuditResult, AuditScope, FunctionMetadata, Severity } from './types.js';
 import { searchFunctions, findDefinition, syncFileIndex, getDatabase } from './codeIndexService.js';
 import { CodeMapGenerator } from './services/CodeMapGenerator.js';
-import { analyzeDocumentation } from './analyzers/documentationAnalyzer.js';
 import { ConfigGeneratorFactory } from './generators/ConfigGeneratorFactory.js';
 import { resolveConfigGenerateDir } from './config/configGeneratePath.js';
 import { telemetryStatus, telemetryEnable, telemetryDisable } from './telemetry.js';
@@ -597,19 +596,10 @@ const auditActions: ActionDefinition[] = [
             showUnusedImports: true,
             minComplexity: 7,
           };
-          let documentation: any;
-          try {
-            const files = Object.keys(auditResult.metadata.fileToFunctionsMap || {});
-            if (files.length > 0) {
-              const docResult = await analyzeDocumentation(files);
-              documentation = docResult.metrics;
-            }
-          } catch {
-            // best-effort
-          }
+          const files = Object.keys(auditResult.metadata.fileToFunctionsMap || {});
           const paginatedResult = await mapGenerator.generatePaginatedCodeMap(auditPath, {
             ...mapOptions,
-            includeDocumentation: !!documentation,
+            includeDocumentation: files.length > 0,
           });
           codeMapResult = {
             success: true,
@@ -617,7 +607,7 @@ const auditActions: ActionDefinition[] = [
             summary: paginatedResult.summary,
             quickPreview: paginatedResult.quickPreview,
             sections: paginatedResult.summary.sectionsAvailable,
-            documentationCoverage: documentation?.coverageScore,
+            documentationCoverage: paginatedResult.summary.stats.documentationCoverage,
           };
         } catch (error) {
           codeMapResult = {
