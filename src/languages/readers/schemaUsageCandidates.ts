@@ -129,7 +129,7 @@ export function extractSchemaUsageCandidates(file: ReaderFile): SchemaUsageCandi
   const tagged: TaggedTemplateCandidate[] = [];
   for (const callNode of adapter.findNodes(ast, {
     custom: (node) => {
-      if (node.type !== 'call_expression') return false;
+      if (adapter.callTarget(node) === null) return false;
       const callee = getCallee(node, adapter, source);
       if (!callee || !sqlTags.includes(callee)) return false;
       return hasTemplateArgument(node, adapter);
@@ -158,11 +158,11 @@ export function extractSchemaUsageCandidates(file: ReaderFile): SchemaUsageCandi
   for (const imp of extractImportSpecifiers(file)) {
     for (const spec of imp.specifiers) wrapperCandidates.add(spec.alias ?? spec.name);
   }
-  for (const callNode of adapter.findNodes(ast, { type: 'call_expression' })) {
+  for (const callNode of adapter.findNodes(ast, { custom: (n) => adapter.callTarget(n) !== null })) {
     const callee = getCallExpressionCallee(callNode, adapter);
     if (!callee) continue;
 
-    if (callee.type === 'identifier') {
+    if (adapter.isIdentifier(callee)) {
       const name = adapter.getNodeText(callee, source);
       if (!name) continue;
       const sqlArgument = getFirstStringArgument(callNode, adapter, source);
@@ -185,7 +185,7 @@ export function extractSchemaUsageCandidates(file: ReaderFile): SchemaUsageCandi
       continue;
     }
 
-    if (callee.type !== 'member_expression' && callee.type !== 'selector_expression') continue;
+    if (adapter.memberAccess(callee) === null) continue;
     const method = extractMemberExpressionProperty(callee, adapter, source);
     if (!method) continue;
     const root = resolveReceiverRoot(callee, adapter, source);

@@ -164,7 +164,7 @@ function collectGoDynamicSqlCandidates(ctx: InjectionCheckContext): DynamicSqlCa
   const { ast, adapter } = ctx;
   const out: DynamicSqlCandidate[] = [];
   let lines: string[] | undefined;
-  for (const call of adapter.findNodes(ast, { custom: (n) => n.type === 'call_expression' })) {
+  for (const call of adapter.findNodes(ast, { custom: (n) => adapter.callTarget(n) !== null })) {
     const site = goDynamicSqlCall(getRawNode(call));
     if (!site) continue;
     if (GO_DATA_ACCESS.reviewedSqlSplice([call], lines ??= ctx.sourceCode.split('\n'))) continue;
@@ -225,7 +225,7 @@ function findEnclosingCallExpression(
 ): ASTNode | null {
   let current = node;
   while (current) {
-    if (adapter.getNodeType(current) === 'call_expression') return current;
+    if (adapter.callTarget(current) !== null) return current;
     current = adapter.getParent(current);
   }
   return null;

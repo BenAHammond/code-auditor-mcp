@@ -23,13 +23,9 @@ import {
   functionIdentityLabel,
 } from '../functionIdentity.js';
 import { isAssertedExpectation as isTsAssertedExpectation } from '../typescript/assertionExpectation.js';
-import { listedArguments } from '../callArguments.js';
 
 /** A printf verb (`%v`, `%w`, `%d`, `%-8s`, `%.2f`), not `%%`. */
 const PRINTF_VERB = /%[-+# 0]*(?:\d+|\*)?(?:\.(?:\d+|\*))?[vTtbcdoOqxXUeEfFgGspw]/g;
-
-/** Argument-list node types: TypeScript's `arguments`, Go's `argument_list`. */
-const ARGUMENT_LISTS = new Set(['arguments', 'argument_list']);
 
 /**
  * True when a literal is a format template its own call fills: it carries
@@ -47,9 +43,11 @@ const ARGUMENT_LISTS = new Set(['arguments', 'argument_list']);
  */
 function isFilledFormatTemplate(text: string, parent: ASTNode | null, node: ASTNode, file: ReaderFile): boolean {
   const verbs = text.replace(/%%/g, '').match(PRINTF_VERB)?.length ?? 0;
-  if (verbs === 0 || parent === null || !ARGUMENT_LISTS.has(file.adapter.getNodeType(parent))) return false;
-  const args = listedArguments(parent);
-  const at = args.findIndex((a) => a.range[0] === node.range[0]);
+  if (verbs === 0 || parent === null) return false;
+  // The literal is an argument of the call its parent list belongs to.
+  const call = file.adapter.getParent(parent);
+  const args = call ? file.adapter.callArguments(call) : [];
+  const at = args.findIndex((a) => a.range[0] === node.range[0] && a.range[1] === node.range[1]);
   return at >= 0 && args.length - at - 1 >= verbs;
 }
 
@@ -63,9 +61,7 @@ export function extractStringLiterals(file: ReaderFile): StringLiteralFact[] {
   const nodes = file.adapter.findNodes(file.ast, {
     // A template literal with a substitution (`` `Bearer ${token}` ``) is an
     // expression built at runtime, not a string constant.
-    custom: (node) => file.adapter.isStringLiteral(node)
-      && !(file.adapter.getNodeType(node) === 'template_string'
-        && file.adapter.getChildren(node).some((c) => file.adapter.getNodeType(c) === 'template_substitution')),
+    custom: (node) => file.adapter.isStringLiteral(node) && !(file.adapter.interpolatedValues(node)?.length),
   });
   return nodes.map((node) => {
     // A `string` node whose parent is a `jsx_attribute` is a markup attribute
