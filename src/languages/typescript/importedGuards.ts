@@ -17,7 +17,7 @@ import path from 'node:path';
 import type { ReaderFile } from '../readerFile.js';
 import { readText } from '../readText.js';
 import type { ExportSymbolFact } from '../../facts/imports.js';
-import { extractExportSymbols } from '../readers/exportSymbols.js';
+import { extractExportSymbols } from './exportSymbols.js';
 import { LanguageRegistry } from '../LanguageRegistry.js';
 import { inRepoFileSet, resolveSpecifier } from '../receiverResolution.js';
 import { parseFile } from '../adapterBridge.js';

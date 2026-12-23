@@ -14,7 +14,7 @@
 import type { ReaderFile } from '../readerFile.js';
 import type { ExportSymbolFact } from '../../facts/imports.js';
 import { collectExports } from './exportCollection.js';
-import { validatedPositions } from '../typescript/tsValidators.js';
+import { validatedPositions } from './tsValidators.js';
 import { getRawNode } from '../tree-sitter/rawNode.js';
 
 /**

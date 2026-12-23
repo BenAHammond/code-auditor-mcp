@@ -33,7 +33,7 @@ import {
 } from '../languages/syntaxCounts.js';
 import { runPhaseModelOverFiles } from '../phase/phaseModel.js';
 import { parseOne } from '../phase/runner.js';
-import { collectExports } from '../languages/readers/exportCollection.js';
+import { collectExports } from '../languages/typescript/exportCollection.js';
 import type { ParsedFile } from '../phase/types.js';
 
 beforeAll(async () => {
