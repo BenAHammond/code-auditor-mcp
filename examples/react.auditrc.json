@@ -23,8 +23,7 @@
       "maxLinesPerMethod": 40
     },
     "dry": {
-      "minLineThreshold": 4,
-      "checkImports": true
+      "minLineThreshold": 4
     }
   },
 

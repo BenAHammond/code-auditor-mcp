@@ -33,9 +33,8 @@ import { nearestTsconfigAliases, isTsconfigPathsAlias } from '../../graph/import
 // ── Normalization (re-homed verbatim; the default ignore flags are fixed) ──
 // `ignoreComments` / `ignoreWhitespace` are internal normalization knobs, not
 // the DRY rules' declared threshold surface (`minLineThreshold` /
-// `similarityThreshold` / `minShapeNames`), so they are pinned at their
-// DEFAULT_DRY_CONFIG values (true) here — the same values the legacy
-// default-merged analyzer used before any user override.
+// `similarityThreshold` / `minShapeNames`) and not config keys, so they are
+// fixed on here.
 
 /** Reserved words left intact by `normalizeStructure` — hoisted so the replace
  *  callback does not re-allocate a 70-entry Set for every identifier match. */

@@ -550,7 +550,20 @@ const RENAMED_ANALYZER_KEYS: Record<string, string> = {
  * test-path list on or off per analyzer; test files are now decided by the
  * top-level `excludePaths` alone.
  */
+/** Why a removed DRY selection key has no effect. */
+const DRY_RULES_ALWAYS_RUN =
+  'has no effect and was removed — every DRY rule always runs (config tunes thresholds, it does not select rules); delete this key. To silence one false finding run `code-audit dismiss <fingerprint> --reason "…"`, or list the file in excludePaths';
+
+/** Why a removed DRY normalization key has no effect. */
+const DRY_NORMALIZATION_FIXED =
+  'has no effect and was removed — duplicate detection always ignores whitespace and comments';
+
 const REMOVED_ANALYZER_KEYS: Record<string, string> = {
+  checkImports: DRY_RULES_ALWAYS_RUN,
+  checkStrings: DRY_RULES_ALWAYS_RUN,
+  checkExpressionSimilarity: DRY_RULES_ALWAYS_RUN,
+  ignoreComments: DRY_NORMALIZATION_FIXED,
+  ignoreWhitespace: DRY_NORMALIZATION_FIXED,
   skipTestFiles:
     'was removed — test files are decided by the top-level "excludePaths" alone (its defaults list the test runners\' discovery globs; set it to include or exclude tests)',
 };

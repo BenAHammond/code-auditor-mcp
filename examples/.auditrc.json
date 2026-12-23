@@ -29,9 +29,7 @@
 
     "dry": {
       "minLineThreshold": 5,
-      "similarityThreshold": 0.85,
-      "checkImports": true,
-      "checkStrings": true
+      "similarityThreshold": 0.85
     },
 
     "react": {

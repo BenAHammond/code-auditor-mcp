@@ -85,15 +85,9 @@ const runSolid: Runner = async (code) => {
   return ruleIds(vs);
 };
 
-/** DRY — the pipeline's DRY slice. Strings/imports are opt-in; enable them so
- *  the near-miss actually exercises each guard rather than tripping a disabled
- *  gate. Structural similarity is unconditional (the select-gate was removed). */
+/** DRY — the pipeline's DRY slice (every DRY rule always runs). */
 const runDry: Runner = async (code) =>
-  (await runDrySlice([{ path: 'dry-nearmiss.ts', content: code }], {
-    checkStrings: true,
-    checkImports: true,
-    checkExpressionSimilarity: true,
-  })).map((f) => f.ruleId);
+  (await runDrySlice([{ path: 'dry-nearmiss.ts', content: code }])).map((f) => f.ruleId);
 
 /** Data-access — SQL injection / query-shape / loop / hardcoded-connection
  *  guards. The deleted `UniversalDataAccessAnalyzer` emitted five rules across

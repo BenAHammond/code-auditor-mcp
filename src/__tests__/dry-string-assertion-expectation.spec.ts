@@ -28,7 +28,7 @@ beforeAll(async () => {
 
 /** The pipeline's `duplicate-string-literal` findings for one file, as `line:symbol`. */
 async function findings(path: string, source: string): Promise<string[]> {
-  const out = await runDrySlice([{ path, content: source }], { checkStrings: true });
+  const out = await runDrySlice([{ path, content: source }]);
   return out.filter((f) => f.ruleId === RULE).map((f) => `${f.line}:${f.symbol}`);
 }
 

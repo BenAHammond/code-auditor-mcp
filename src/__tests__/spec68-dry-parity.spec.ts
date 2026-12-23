@@ -1,6 +1,6 @@
 /**
  * Spec 68 §3.2 — the `duplicate-import` rule through the pipeline's DRY slice
- * (with `checkImports: true`, which gates it on): what fires, where it is
+ * (it always runs): what fires, where it is
  * anchored, and the per-file grouping.
  */
 
@@ -22,7 +22,7 @@ function key(f: { file: string; line?: number; column?: number; rule: string; se
 
 /** Run the DRY slice with imports on; return the duplicate-import identity multiset and raw findings. */
 async function parity(source: string) {
-  const fresh = await runDrySlice([{ path: 'parity.ts', content: source }], { checkImports: true });
+  const fresh = await runDrySlice([{ path: 'parity.ts', content: source }]);
   const nu = fresh
     .filter((f) => f.ruleId === 'duplicate-import')
     .map((f) => key({ file: f.file, line: f.line, column: f.column, rule: f.ruleId, severity: f.severity }))
@@ -36,7 +36,7 @@ const IMPORT_A = "import { a } from './mod';";
 
 /** The duplicate-import findings for one file of import lines. */
 async function importDups(path: string, lines: string[]) {
-  const fresh = await runDrySlice([{ path, content: [...lines, ''].join('\n') }], { checkImports: true });
+  const fresh = await runDrySlice([{ path, content: [...lines, ''].join('\n') }]);
   return fresh.filter((f) => f.ruleId === 'duplicate-import');
 }
 
@@ -106,7 +106,7 @@ describe('Spec 68 duplicate-import', () => {
     const fresh = await runDrySlice([
       { path: 'a.ts', content: "import { a } from './mod';\n" },
       { path: 'b.ts', content: "import { b } from './mod';\n" },
-    ], { checkImports: true });
+    ]);
     expect(fresh.filter((f) => f.ruleId === 'duplicate-import')).toEqual([]);
   });
 });
@@ -129,7 +129,7 @@ describe('duplicate-import — type-only discriminant (Directive K item 2)', () 
           '',
         ].join('\n'),
       },
-    ], { checkImports: true });
+    ]);
     expect(fresh.filter((f) => f.ruleId === 'duplicate-import')).toEqual([]);
   });
 

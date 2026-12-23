@@ -19,8 +19,7 @@
 
     "dry": {
       "minLineThreshold": 10,
-      "similarityThreshold": 0.90,
-      "checkImports": true
+      "similarityThreshold": 0.90
     }
   },
 

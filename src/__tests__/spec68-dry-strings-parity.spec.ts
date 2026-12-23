@@ -1,6 +1,6 @@
 /**
  * Spec 68 §3.2 — the `duplicate-string-literal` rule through the pipeline's DRY
- * slice (with `checkStrings: true`, which gates it on): what fires, where it is
+ * slice (it always runs): what fires, where it is
  * anchored, the length and count floors, and the per-file grouping.
  */
 
@@ -22,7 +22,7 @@ function key(f: { file: string; line?: number; column?: number; rule: string; se
 
 /** Run the DRY slice with strings on; return the duplicate-string identity multiset and raw findings. */
 async function parity(source: string) {
-  const fresh = await runDrySlice([{ path: 'parity.ts', content: source }], { checkStrings: true });
+  const fresh = await runDrySlice([{ path: 'parity.ts', content: source }]);
   const nu = fresh
     .filter((f) => f.ruleId === 'duplicate-string-literal')
     .map((f) => key({ file: f.file, line: f.line, column: f.column, rule: f.ruleId, severity: f.severity }))
@@ -110,7 +110,7 @@ describe('Spec 68 duplicate-string-literal', () => {
     const fresh = await runDrySlice([
       { path: 'a.ts', content: "const a = 'the quick brown fox jumps over';\nconst b = 'the quick brown fox jumps over';\n" },
       { path: 'b.ts', content: "const a = 'the quick brown fox jumps over';\nconst b = 'the quick brown fox jumps over';\n" },
-    ], { checkStrings: true });
+    ]);
     expect(fresh.filter((f) => f.ruleId === 'duplicate-string-literal')).toEqual([]);
   });
 
@@ -122,7 +122,7 @@ describe('Spec 68 duplicate-string-literal', () => {
       ...thrice("program.option('--limit <n>');"),
       '',
     ].join('\n');
-    const fresh = await runDrySlice([{ path: 'cli.ts', content: source }], { checkStrings: true });
+    const fresh = await runDrySlice([{ path: 'cli.ts', content: source }]);
     expect(fresh.filter((f) => f.ruleId === 'duplicate-string-literal')).toEqual([]);
   });
 
@@ -136,7 +136,7 @@ describe('Spec 68 duplicate-string-literal', () => {
       "const f = '──────────────────────────';",
       '',
     ].join('\n');
-    const fresh = await runDrySlice([{ path: 'sep.ts', content: source }], { checkStrings: true });
+    const fresh = await runDrySlice([{ path: 'sep.ts', content: source }]);
     expect(fresh.filter((f) => f.ruleId === 'duplicate-string-literal')).toEqual([]);
   });
 
@@ -150,7 +150,7 @@ describe('Spec 68 duplicate-string-literal', () => {
       "const f = '127.0.0.1';",
       '',
     ].join('\n');
-    const fresh = await runDrySlice([{ path: 'names.ts', content: source }], { checkStrings: true });
+    const fresh = await runDrySlice([{ path: 'names.ts', content: source }]);
     expect(fresh.filter((f) => f.ruleId === 'duplicate-string-literal')).toEqual([]);
   });
 });

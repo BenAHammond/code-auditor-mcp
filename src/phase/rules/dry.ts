@@ -301,7 +301,6 @@ export interface DryBlockConfig {
   minLineThreshold?: number;
   similarityThreshold?: number;
   excludePatterns?: string[];
-  checkExpressionSimilarity?: boolean;
   minShapeNames?: number;
 }
 
@@ -310,7 +309,6 @@ const DRY_BLOCK_DEFAULTS: DryBlockConfig = {
   minLineThreshold: DEFAULT_DRY_CONFIG.minLineThreshold,
   similarityThreshold: DEFAULT_DRY_CONFIG.similarityThreshold,
   excludePatterns: DEFAULT_DRY_CONFIG.excludePatterns,
-  checkExpressionSimilarity: DEFAULT_DRY_CONFIG.checkExpressionSimilarity,
   minShapeNames: DEFAULT_DRY_CONFIG.minShapeNames,
 };
 

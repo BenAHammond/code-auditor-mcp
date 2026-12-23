@@ -66,6 +66,23 @@ describe('validateConfig — analyzerConfigs shape (full depth)', () => {
     }
   });
 
+  it('rejects the DRY keys that never selected a rule, saying they have no effect', () => {
+    // checkImports / checkStrings / checkExpressionSimilarity claimed to switch
+    // DRY rules off, and ignoreComments / ignoreWhitespace to change
+    // normalization; the pipeline read none of them.
+    // Built apart from the call so the removed keys are not rejected at compile time.
+    const config = {
+      analyzerConfigs: {
+        dry: { checkImports: false, checkStrings: false, checkExpressionSimilarity: false, ignoreComments: false, ignoreWhitespace: false },
+      },
+    };
+    const errors = validateConfig(config);
+    for (const key of ['checkImports', 'checkStrings', 'checkExpressionSimilarity', 'ignoreComments', 'ignoreWhitespace']) {
+      expect(errors.some((e) => e.startsWith(`analyzerConfigs.dry.${key}`) && e.includes('has no effect'))).toBe(true);
+    }
+    expect(errors.find((e) => e.startsWith('analyzerConfigs.dry.checkStrings'))).toContain('code-audit dismiss');
+  });
+
   it('rejects the removed secrets namespace, pointing at dismissal (not a removed key)', () => {
     // `secrets.checkHardcodedSecrets` was never read by the live rule; a rule is
     // switched off by `severityOverrides` alone.

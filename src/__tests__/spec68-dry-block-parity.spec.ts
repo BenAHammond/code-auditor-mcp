@@ -5,8 +5,7 @@
  * column, rule, severity) of what fires.
  *
  * Each case lowers `minLineThreshold` to 5 (the default 15 would need a much
- * larger fixture) and isolates the rule under test by disabling
- * `checkExpressionSimilarity` where it is not the subject.
+ * larger fixture).
  */
 
 import { describe, it, expect, beforeAll } from 'vitest';
@@ -71,7 +70,6 @@ describe('Spec 68 code-block DRY rules', () => {
     ].join('\n');
     const { nu, fresh } = await parity(source, {
       minLineThreshold: 5,
-      checkExpressionSimilarity: false,
     });
     expect(nu.length).toBe(1);
     const dup = fresh.filter((f) => f.ruleId === 'dry/duplicate');
@@ -89,7 +87,6 @@ describe('Spec 68 code-block DRY rules', () => {
     ].join('\n');
     const { nu, fresh } = await parity(source, {
       minLineThreshold: 5,
-      checkExpressionSimilarity: false,
     });
     expect(nu.length).toBe(1);
     // No exact duplicate (different identifiers); the one finding is structural.
@@ -104,7 +101,6 @@ describe('Spec 68 code-block DRY rules', () => {
       'info.resultSummary = { completedAt: now, tables: t, tableCounts: tc, stagingCounts: sc, steps: st, durationMs: d };',
     ].join('\n');
     const { nu, fresh } = await parity(source, {
-      checkExpressionSimilarity: true,
     });
     expect(nu.length).toBe(1);
     const expr = fresh.filter((f) => f.ruleId === 'dry/similar-expression');
@@ -128,7 +124,7 @@ describe('Spec 68 code-block DRY rules', () => {
         { path: 'a.ts', content: block },
         { path: 'b.ts', content: block },
       ],
-      { minLineThreshold: 5, checkExpressionSimilarity: false },
+      { minLineThreshold: 5 },
     );
     const blocks = fresh.filter((f) => BLOCK_RULES.has(f.ruleId));
     expect(blocks.map((f) => [f.ruleId, f.file])).toEqual([['dry/duplicate', 'b.ts']]);

@@ -40,9 +40,7 @@
         "**/*.spec.ts",
         "**/tests/**",
         "**/migrations/**"
-      ],
-      "checkImports": true,
-      "checkStrings": true
+      ]
     }
   },
 

@@ -39,9 +39,6 @@ async function run(sourceCode: string, overrides: Record<string, unknown> = {}):
 
 const dupImports = (vs: Found[]) => vs.filter((v) => v.rule === 'duplicate-import');
 
-/** Enable the import sub-rule (off by default). */
-const IMPORTS_ON = { checkImports: true };
-
 // Line 1 = comment, line 2 = blank, first import at line 3, second at line 4.
 const DUPLICATE_AT_LINES_3_4 = `// header
 
@@ -62,7 +59,7 @@ import { beta } from "./shared";`;
 
 describe('duplicate-import — honest location', () => {
   it('fires for a module imported twice and reports the real import line', async () => {
-    const vs = dupImports(await run(DUPLICATE_AT_LINES_3_4, IMPORTS_ON));
+    const vs = dupImports(await run(DUPLICATE_AT_LINES_3_4));
     expect(vs).toHaveLength(1);
 
     const v = vs[0];
@@ -76,13 +73,12 @@ describe('duplicate-import — honest location', () => {
   it('stays silent on imports of different modules (near-miss)', async () => {
     const vs = dupImports(await run(
       'import { a } from "./mod";\nimport { b } from "./other";',
-      IMPORTS_ON,
     ));
     expect(vs).toHaveLength(0);
   });
 
   it('reports the real import line when the duplicate sits deep in the file', async () => {
-    const vs = dupImports(await run(DUPLICATE_DEEP_IN_FILE, IMPORTS_ON));
+    const vs = dupImports(await run(DUPLICATE_DEEP_IN_FILE));
     expect(vs).toHaveLength(1);
 
     const v = vs[0];
@@ -97,7 +93,7 @@ describe('duplicate-import: the lines and the merged statement', () => {
   /** The duplicate-import findings the phase rule reports for one file. */
   async function dupFindings(lines: string[]) {
     const { runDrySlice } = await import('../phase/runner.js');
-    return (await runDrySlice([{ path: 'm.ts', content: lines.join('\n') + '\n' }], { checkImports: true })).filter((f) => f.ruleId === 'duplicate-import');
+    return (await runDrySlice([{ path: 'm.ts', content: lines.join('\n') + '\n' }])).filter((f) => f.ruleId === 'duplicate-import');
   }
 
   it('does not report `import type` beside a value import of the same module', async () => {

@@ -2,10 +2,9 @@
  * Spec-19 item 24 — duplicate-string-literal useless positive.
  * CSS class name string "container" repeated across components.
  * Verdict: USELESS — CSS class names are supposed to be reused.
- * duplicate-string-literal is retired (checkStrings: false). Produces 0 violations.
- *
- * String "flex items-center" appears 4 times, all with length > 10.
- * Would trigger duplicate-string-literal >2 occurrences if the rule were active.
+ * The four class strings share "flex items-center" but no literal repeats
+ * whole, so duplicate-string-literal (which compares whole literals) reports
+ * nothing. Produces 0 violations.
  */
 
 const HEADER_CLASSES = "flex items-center justify-between";
