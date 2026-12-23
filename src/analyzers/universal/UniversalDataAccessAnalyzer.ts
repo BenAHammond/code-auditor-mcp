@@ -131,7 +131,7 @@ function handleVerdictForCall(
   // *created* — not a data-access call itself. Its provenanced constructor
   // proves the *binding* (`const db = new Pool()`); the constructor expression
   // is never a query site, so admit nothing here. (Spec 70 R4)
-  if (callNode.type === 'new_expression') return null;
+  if (adapter.constructedType(callNode) !== null) return null;
 
   const callee = getCallExpressionCallee(callNode, adapter);
   if (!callee) return null;
@@ -157,7 +157,7 @@ function handleVerdictForCall(
   // *prove* handle-ness (R3) on a name with no DB signal at all. The candidate
   // filter is a DB/ORM *shape* test (provenance or an explicit type annotation),
   // never a handle decision.
-  if (callee.type === 'identifier') {
+  if (adapter.isIdentifier(callee)) {
     const name = adapter.getNodeText(callee, sourceCode);
     if (!name) return null;
     const binding = handleEnv.bindings.get(name);
@@ -187,9 +187,7 @@ function handleVerdictForCall(
     );
   }
 
-  if (callee.type !== 'member_expression' && callee.type !== 'selector_expression') {
-    return null;
-  }
+  if (adapter.memberAccess(callee) === null) return null;
 
   const method = extractMemberExpressionProperty(callee, adapter, sourceCode);
   if (!method) return null;
@@ -240,7 +238,7 @@ function goHandleVerdictForCall(
   if (!isFunctionCall(node, adapter)) return null;
 
   const callee = getCallExpressionCallee(node, adapter);
-  if (!callee || callee.type !== 'selector_expression') return null;
+  if (!callee || adapter.memberAccess(callee) === null) return null;
 
   const method = extractMemberExpressionProperty(callee, adapter, sourceCode);
   if (!method) return null;
