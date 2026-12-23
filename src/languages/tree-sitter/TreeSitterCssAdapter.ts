@@ -219,6 +219,11 @@ class CssLanguageSupport extends CssShapeSupport {
     return [];
   }
 
+  /** CSS has no functions. @returns Nothing. */
+  functionParameters(_fn: ASTNode): ParameterInfo[] {
+    return [];
+  }
+
   extractClasses(_ast: AST): ClassInfo[] {
     return [];
   }

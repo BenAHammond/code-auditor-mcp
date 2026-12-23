@@ -268,23 +268,15 @@ type PrismaFormVerdict =
   | { readonly kind: 'prisma' }
   | { readonly kind: 'prisma-unproven'; readonly reason: string };
 
-/** Collect the property keys of an object literal, including its nested objects. */
-function collectObjectLiteralKeys(
-  node: ASTNode,
-  adapter: LanguageAdapter,
-  sourceCode: string,
-): string[] {
+/** Collect the keys of an object literal and of every object literal nested in it
+ *  (a member read like `req.data` is not a key). */
+function collectObjectLiteralKeys(node: ASTNode, adapter: LanguageAdapter): string[] {
   const keys: string[] = [];
   const stack: ASTNode[] = [node];
   while (stack.length) {
     const n = stack.pop();
     if (n === undefined) break;
-    const t = adapter.getNodeType(n);
-    if (t === 'shorthand_property_identifier' || t === 'property_identifier') {
-      const txt = adapter.getNodeText(n, sourceCode)?.trim();
-      if (txt) keys.push(txt);
-      continue;
-    }
+    keys.push(...(adapter.objectKeys(n) ?? []));
     for (const c of adapter.getChildren(n) ?? []) stack.push(c);
   }
   return keys;
@@ -327,7 +319,7 @@ export function isPrismaObjectForm(
 
   let hasWhereOrData = false;
   for (const arg of adapter.callArguments(node)) {
-    const keys = collectObjectLiteralKeys(arg, adapter, sourceCode);
+    const keys = collectObjectLiteralKeys(arg, adapter);
     if (keys.includes('where') || keys.includes('data')) {
       hasWhereOrData = true;
       break;
@@ -697,7 +689,6 @@ function findEagerAncestor(
 ): ASTNode | null {
   let cur = start;
   while (cur) {
-    const type = adapter.getNodeType(cur);
     if (adapter.callTarget(cur) !== null) {
       const memberExpr = findMemberCallee(cur, adapter);
       const name = memberExpr ? memberPropertyName(memberExpr, adapter, sourceCode) : null;
@@ -705,19 +696,7 @@ function findEagerAncestor(
         return cur;
       }
     }
-    if (
-      type === 'expression_statement' ||
-      type === 'variable_declarator' ||
-      type === 'return_statement' ||
-      type === 'lexical_declaration' ||
-      type === 'for_statement' ||
-      type === 'for_in_statement' ||
-      type === 'while_statement' ||
-      type === 'statement_block' ||
-      type === 'block'
-    ) {
-      break;
-    }
+    if (adapter.isStatementBoundary(cur)) break;
     cur = adapter.getParent(cur);
   }
   return null;
@@ -826,7 +805,7 @@ function isConsumedByArrayPush(
   sourceCode: string,
 ): boolean {
   const parent = adapter.getParent(call);
-  const argument = parent && adapter.getNodeType(parent) === 'spread_element' ? parent : call;
+  const argument = parent && adapter.spreadOperand(parent) ? parent : call;
   const pushCall = callTakingArgument(argument, adapter);
   if (!pushCall) return false;
   const pushMember = findMemberCallee(pushCall, adapter);
@@ -836,7 +815,7 @@ function isConsumedByArrayPush(
 /** True when a call's arguments contain a spread_element (…binds). */
 function hasSpreadArgument(call: ASTNode, adapter: LanguageAdapter): boolean {
   return adapter.callArguments(call).some(
-    c => adapter.getNodeType(c) === 'spread_element',
+    c => adapter.spreadOperand(c) !== null,
   );
 }
 
@@ -1403,14 +1382,7 @@ function isParameterizedTaggedTemplate(
   if (!tagCall) return false;
   const template = adapter.getChildren(tagCall).find((c) => isTemplateLiteral(c, adapter));
   if (!template) return false;
-  for (const child of adapter.getChildren(template)) {
-    if (adapter.getNodeType(child) !== 'template_substitution') continue;
-    const inner = adapter.getChildren(child).find(
-      (c) => adapter.getNodeType(c) !== 'template_substitution',
-    );
-    if (!inner || !adapter.isIdentifier(inner)) return false;
-  }
-  return true;
+  return (adapter.interpolatedValues(template) ?? []).every((value) => adapter.isIdentifier(value));
 }
 
 /** The static security verdict on one query. */
@@ -1914,27 +1886,12 @@ export function parameterBoundToStatementType(
   adapter: LanguageAdapter,
   sourceCode: string,
 ): boolean {
-  const params = adapter.getChildren(fnNode).find((c) => adapter.getNodeType(c) === 'formal_parameters');
-  if (!params) return false;
-  for (const p of adapter.getChildren(params)) {
-    const t = adapter.getNodeType(p);
-    if (t !== 'required_parameter' && t !== 'optional_parameter') continue;
-    // The parameter name is the `identifier` child; the type is the
-    // `type_annotation` child's text, read structurally (not by regex over the
-    // whole parameter text, which split `x: StatementFactory` into a name/type
-    // pair but then matched any `Statement…` prefix).
-    const nameNode = adapter.getChildren(p).find((c) => adapter.isIdentifier(c));
-    if (!nameNode) continue;
-    if (adapter.getNodeText(nameNode, sourceCode) !== name) continue;
-    const typeAnn = adapter.getChildren(p).find((c) => adapter.getNodeType(c) === 'type_annotation');
-    if (!typeAnn) continue;
-    const typeText = adapter.getNodeText(typeAnn, sourceCode)?.trim() ?? '';
-    // A statement type *ends* in `Statement`/`Statements` (`SqliteStatement`,
-    // `StyleStatements`). `StatementFactory` embeds "Statement" but is a factory,
-    // not a statement type, so it does not qualify.
-    if (/Statement(s)?$/.test(typeText)) return true;
-  }
-  return false;
+  // The declared type, read structurally from the parameter (not by regex over
+  // the whole parameter text, which split `x: StatementFactory` into a name/type
+  // pair but then matched any `Statement…` prefix). A statement type *ends* in
+  // `Statement`/`Statements` (`SqliteStatement`, `StyleStatements`);
+  // `StatementFactory` embeds "Statement" but is a factory, so it does not qualify.
+  return adapter.functionParameters(fnNode).some((p) => p.name === name && /Statement(s)?$/.test(p.type?.trim() ?? ''));
 }
 
 /** True when a subtree contains a `.prepare()` call (an initializer that is or
@@ -2237,9 +2194,8 @@ export function bindsBatchArgument(
   const { elementNames, iteratesChunkedCollection } = forOfIteration(loopNode, adapter, sourceCode);
 
   for (const arg of adapter.callArguments(eagerCall)) {
-    if (adapter.getNodeType(arg) === 'spread_element') {
-      const operand = adapter.getChildren(arg).find((c) => adapter.getNodeType(c) !== '...');
-      if (!operand) continue;
+    const operand = adapter.spreadOperand(arg);
+    if (operand) {
       // Spreading the loop's own element is per-row (`…row`) unless the element
       // is itself a chunk of a chunked collection (`for (const chunk of chunkArray(ids))`).
       if (

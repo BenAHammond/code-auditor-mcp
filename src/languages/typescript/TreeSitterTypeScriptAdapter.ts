@@ -88,6 +88,11 @@ const TS_SHAPES: ShapeGrammar = {
   ]),
   assignments: { variable_declarator: ['name', 'value'], assignment_expression: ['left', 'right'] },
   plainLiterals: new Set(['string', 'template_string', 'number', 'true', 'false', 'null', 'undefined']),
+  spreads: new Set(['spread_element']),
+  statementBoundaries: new Set([
+    'expression_statement', 'variable_declarator', 'return_statement', 'lexical_declaration',
+    'for_statement', 'for_in_statement', 'while_statement', 'statement_block',
+  ]),
   controlBlocks: new Set([
     'if_statement', 'for_statement', 'for_in_statement', 'while_statement', 'do_statement', 'switch_statement', 'try_statement',
   ]),
@@ -489,6 +494,17 @@ class TsNameDocumentation extends TsTraversalHelpers {
 // ---------------------------------------------------------------------------
 
 class TsExtraction extends TsNameDocumentation {
+  /**
+   * A TypeScript function or method node's parameters (name, declared type,
+   * optional, default), as extractFunctions reports them.
+   *
+   * @param fn - A function or method node.
+   * @returns The parameters, or nothing for a node without a parameter list.
+   */
+  functionParameters(fn: ASTNode): ParameterInfo[] {
+    return this.extractParameters(getRawNode(fn), '');
+  }
+
   protected buildFunctionInfo(
     node: TreeSitterNode,
     sourceCode: string

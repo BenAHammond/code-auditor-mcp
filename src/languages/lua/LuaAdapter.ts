@@ -26,6 +26,7 @@ import type {
   AST,
   ASTNode,
   ClassInfo,
+  ParameterInfo,
   ExportInfo,
   FunctionInfo,
   ImportInfo,
@@ -67,6 +68,7 @@ const LUA_SHAPES: ShapeGrammar = {
   indexes: { bracket_index_expression: 'table' },
   functions: new Set(['function_declaration', 'function_definition']),
   controlBlocks: new Set(['if_statement', 'for_statement', 'while_statement']),
+  statementBoundaries: new Set(['return_statement', 'for_statement', 'while_statement', 'block']),
 };
 
 /** Thrown by {@link TreeSitterLuaAdapter.parse} for a chunk that does not compile. */
@@ -327,6 +329,20 @@ export class TreeSitterLuaAdapter extends withShapes(LuaPredicates, LUA_SHAPES) 
   /** @param ast - The tree. @returns Every named function, under its qualified name. */
   extractFunctions(ast: AST): FunctionInfo[] {
     return collectLuaFunctions(rawRoot(ast)).map(luaFunctionInfo);
+  }
+
+  /**
+   * A Lua function's parameters by name, in order; Lua declares no types, and
+   * only the vararg `...` is optional.
+   *
+   * @param fn - A function declaration or definition node.
+   * @returns The parameters, or nothing for a node without a parameter list.
+   */
+  functionParameters(fn: ASTNode): ParameterInfo[] {
+    const list = getRawNode(fn).childForFieldName('parameters');
+    return (list?.namedChildren ?? [])
+      .filter((p): p is TreeSitterNode => p !== null)
+      .map((p) => ({ name: p.text, optional: p.type === 'vararg_expression' }));
   }
 
   /** Lua has no class construct (tables + metatables are runtime convention). */

@@ -59,8 +59,12 @@ export interface ShapeGrammar {
   readonly addressOf?: Readonly<Record<string, string>>;
   /** Node types of a plain literal value: strings, numbers, booleans, null. */
   readonly plainLiterals?: ReadonlySet<string>;
+  /** Spread node types (`...xs`), whose sole operand is the spread value. */
+  readonly spreads?: ReadonlySet<string>;
   /** Control-flow block node types: if, loops, switch / select, try. */
   readonly controlBlocks?: ReadonlySet<string>;
+  /** Node types an expression ends at when climbing out of it: statements, declarators, blocks. */
+  readonly statementBoundaries?: ReadonlySet<string>;
   /** Node types that declare a type rather than hold code. */
   readonly typeDeclarations?: ReadonlySet<string>;
 }
@@ -516,8 +520,24 @@ export function withShapes<TBase extends Constructor>(Base: TBase, grammar: Shap
       return literalPiecesOf(grammar, node);
     }
 
+    spreadOperand(node: ASTNode): ASTNode | null {
+      return grammar.spreads?.has(node.type) ? soleOperand(node) : null;
+    }
+
+    interpolatedValues(node: ASTNode): ASTNode[] | null {
+      if (!(grammar.templates?.has(node.type) ?? false)) return null;
+      return (node.children ?? [])
+        .filter((c) => grammar.interpolations.has(c.type))
+        .map((c) => soleOperand(c))
+        .filter((c): c is ASTNode => c !== null);
+    }
+
     isControlBlock(node: ASTNode): boolean {
       return grammar.controlBlocks?.has(node.type) ?? false;
+    }
+
+    isStatementBoundary(node: ASTNode): boolean {
+      return grammar.statementBoundaries?.has(node.type) ?? false;
     }
 
     isTypeDeclaration(node: ASTNode): boolean {

@@ -78,6 +78,7 @@ const GO_SHAPES: ShapeGrammar = {
   addressOf: { unary_expression: 'operand' },
   controlBlocks: new Set(['if_statement', 'for_statement', 'expression_switch_statement', 'type_switch_statement', 'select_statement']),
   typeDeclarations: new Set(['type_declaration', 'type_spec']),
+  statementBoundaries: new Set(['expression_statement', 'return_statement', 'for_statement', 'block']),
   declarationGroups: new Set(['var_declaration']),
   binaries: new Set(['binary_expression']),
 };
@@ -263,6 +264,17 @@ class GoTraversalHelpers {
 // ---------------------------------------------------------------------------
 
 class GoAnalysis extends GoTraversalHelpers {
+  /**
+   * A Go function or method node's parameters (name, declared type,
+   * optional, default), as extractFunctions reports them.
+   *
+   * @param fn - A function or method node.
+   * @returns The parameters, or nothing for a node without a parameter list.
+   */
+  functionParameters(fn: ASTNode): ParameterInfo[] {
+    return this.extractParameters(getRawNode(fn), '');
+  }
+
   protected matchesPattern(node: ASTNode, pattern: NodePattern): boolean {
     return matchesNodePattern(node, pattern, (n) => this.extractName(getRawNode(n)));
   }

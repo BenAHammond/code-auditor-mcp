@@ -31,6 +31,7 @@ import type {
   AST,
   ASTNode,
   ClassInfo,
+  ParameterInfo,
   ExportInfo,
   FunctionInfo,
   ImportInfo,
@@ -453,8 +454,11 @@ class JsonExpressionShapes extends JsonPredicates implements NodePredicates {
   assignmentParts(_node: ASTNode): AssignmentParts | null { return null; }
   recordParts(_node: ASTNode): RecordParts | null { return null; }
   isPlainLiteral(_node: ASTNode): boolean { return false; }
+  spreadOperand(_node: ASTNode): ASTNode | null { return null; }
+  interpolatedValues(_node: ASTNode): ASTNode[] | null { return null; }
   literalPieces(_node: ASTNode): (string | null)[] | null { return null; }
   isControlBlock(_node: ASTNode): boolean { return false; }
+  isStatementBoundary(_node: ASTNode): boolean { return false; }
   isTypeDeclaration(_node: ASTNode): boolean { return false; }
   binaryParts(_node: ASTNode): BinaryParts | null { return null; }
   conditionalParts(_node: ASTNode): ConditionalParts | null { return null; }
@@ -576,6 +580,8 @@ export class JsonAdapter extends JsonExpressionShapes implements LanguageAdapter
    * @returns An empty list.
    */
   extractClasses(_ast: AST): ClassInfo[] { return []; }
+  /** JSON has no functions, so no node has parameters. @returns Nothing. */
+  functionParameters(_fn: ASTNode): ParameterInfo[] { return []; }
   /**
    * JSON has no imports, so this always returns an empty list.
    * @param _ast The (unused) AST.
