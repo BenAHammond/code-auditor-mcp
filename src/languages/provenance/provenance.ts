@@ -64,8 +64,8 @@ import {
 // resolution) can carry provenance without importing the analyzers layer.
 export type { ProvenanceReason, ProvenanceEvidence } from '../provenanceEvidence.js';
 import type { ProvenanceEvidence } from '../provenanceEvidence.js';
-import { extractProvenancedImports, extractDBProvenancedImports, collectLocalFunctionNames, splitVariableDeclarator, extractPatternNames, walkAST, FUNCTION_NODE_TYPES, describeReturnExpressions, WRAPPER_CLASS_TYPES, collectClassCallExpressions, collectOwnCallExpressions, describeOwnCalls, isD1RestCall, forwardingCalls, wrapperSqlParams, extractMemberExpressionProperty } from './tsProvenanceExtract.js';
-export { extractDBProvenancedImports, collectLocalFunctionNames, describeOwnCalls, isBareCallableFunction, isReceiverRootArgument, handleSinkParam, isD1RestCall, functionParameterNames, forwardingCalls, wrapperSqlParams, extractMemberExpressionProperty, extractTsWithinFileProvenance } from './tsProvenanceExtract.js';
+import { extractProvenancedImports, extractDBProvenancedImports, collectLocalFunctionNames, splitVariableDeclarator, extractPatternNames, walkAST, FUNCTION_NODE_TYPES, describeReturnExpressions, WRAPPER_CLASS_TYPES, collectClassCallExpressions, collectOwnCallExpressions, describeOwnCalls, isD1RestCall, forwardingCalls, wrapperSqlParams, extractMemberExpressionProperty } from '../typescript/provenanceExtract.js';
+export { extractDBProvenancedImports, collectLocalFunctionNames, describeOwnCalls, isBareCallableFunction, isReceiverRootArgument, handleSinkParam, isD1RestCall, functionParameterNames, forwardingCalls, wrapperSqlParams, extractMemberExpressionProperty, extractTsWithinFileProvenance } from '../typescript/provenanceExtract.js';
 
 /**
  * Credit a SQL-argument proof (R3) to the receiver's root. The proof is about the

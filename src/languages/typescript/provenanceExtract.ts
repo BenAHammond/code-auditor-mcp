@@ -8,10 +8,10 @@
  * (that import made the two modules a cycle).
  */
 import type { AST, LanguageAdapter, ASTNode } from '../types.js';
-import { DB_PACKAGES, handleTypesForPackage } from './tsEcosystem.js';
-import { buildBindingEnv, extractInterfaceFields, getCallExpressionCallee, constructedName } from './receiverRoot.js';
-import { stripSqlQuotes } from './sqlLiteral.js';
-import type { TsExpressionDescriptor, FileScopedProvenanceExtract, PropagationRule, OwnCall, ClassCall, ForwardingCall } from './tsExpressionDescriptor.js';
+import { DB_PACKAGES, handleTypesForPackage } from '../provenance/tsEcosystem.js';
+import { buildBindingEnv, extractInterfaceFields, getCallExpressionCallee, constructedName } from '../provenance/receiverRoot.js';
+import { stripSqlQuotes } from '../provenance/sqlLiteral.js';
+import type { TsExpressionDescriptor, FileScopedProvenanceExtract, PropagationRule, OwnCall, ClassCall, ForwardingCall } from '../provenance/tsExpressionDescriptor.js';
 import type { ProvenanceEvidence } from '../provenanceEvidence.js';
 
 /** Check if a module specifier matches a DB package (exact or subpath). */
