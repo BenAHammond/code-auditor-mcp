@@ -5,7 +5,8 @@
  * listed three source-file `loop-query` findings it suggested suppressing:
  *
  *   1. `src/cron/sweep.ts:94` `replayFanOut`   — a loop over a constant 3-bucket
- *      target list (`hour`/`day`/`alltime`), not input-scaled.
+ *      target list (`hour`/`day`/`alltime`), not input-scaled. Re-pinned: it no
+ *      longer fires (see its test).
  *   2. `src/objects/Leaderboard.ts:113` `apply` — per-delta `sql.exec` against the
  *      Durable Object's *local* SQLite, while D1 writes are accumulated and
  *      committed once via `env.DB.batch()`.
@@ -38,10 +39,13 @@ async function loopQueryViolations(code: string, name: string): Promise<any[]> {
 }
 
 describe('Spec 55 §1.4 — non-test loop-query shapes', () => {
-  it('replayFanOut — a loop over a constant bucket list (fan-out) still fires', async () => {
-    // endless-guessing/src/cron/sweep.ts:94 — the trip count is a literal
-    // constant (hour/day/alltime), but it is still a query-in-loop and R3 does
-    // not exempt constant-trip loops.
+  it('replayFanOut — a loop over a constant bucket list (fan-out) does not fire', async () => {
+    // Deliberate re-pin. The list's items are written in the source, so the
+    // loop runs a fixed three times, not once per item of any data. The same
+    // loop over an inline `[…]` never fired (LoopShape `literal`: "a collection
+    // written in the code"), and Go already treats a named literal slice that
+    // way; a `const` bound to an array literal the file never writes is now
+    // read the same way in TypeScript.
     const code = `const db: D1Database = getDb();
 const TARGETS: Array<[string, string]> = [
   ['hour', 'hour:2026-01-01T00'],
@@ -61,7 +65,7 @@ export async function replayFanOut() {
   }
 }
 `;
-    expect((await loopQueryViolations(code, 'replay-fan-out')).length).toBeGreaterThanOrEqual(1);
+    expect(await loopQueryViolations(code, 'replay-fan-out')).toHaveLength(0);
   });
 
   it('Leaderboard.apply — per-delta write in a loop still fires (even when remote writes are batched)', async () => {

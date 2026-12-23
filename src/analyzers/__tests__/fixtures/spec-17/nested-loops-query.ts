@@ -8,13 +8,10 @@
  * - The location is the query-call line, never line 1
  */
 
-export function checkPermissions(db: D1Database): void {
-  const users = ["admin", "editor"];
-  const resources = ["page:home", "page:settings", "api:users"];
-
+export function checkPermissions(db: D1Database, users: string[], resources: string[]): void {
   for (const user of users) {
     for (const resource of resources) {
-      // Query inside nested loops — should cite innermost loop (line ~18)
+      // Query inside nested loops — should cite the innermost loop
       // and note depth 2 in the message
       const result = db.query(
         "SELECT * FROM permissions WHERE username = ? AND resource = ?",

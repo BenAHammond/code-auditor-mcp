@@ -1010,44 +1010,9 @@ class TsPredicatesOptional extends TsPublicApi {
     return (getRawNode(node)).type === 'method_definition';
   }
 
-  /**
-   * A loop's or iterator call's shape: `for (… of [a, b])` and `[a, b].forEach(…)`
-   * walk a literal; a `for` stepping `i += size` (anything but 1) walks a batch;
-   * any other `for…of`/`for…in`, iterator call, and a `for` with a condition
-   * walk data; `while`, `do…while` and `for (;;)` walk nothing.
-   *
-   * @param node A loop statement or an iterator call.
-   * @returns The loop's shape.
-   */
   callArguments(call: ASTNode): readonly ASTNode[] {
     if (call.type !== 'call_expression' && call.type !== 'new_expression') return [];
     return listedArguments(this.getChildren(call).find((c) => c.type === 'arguments'));
-  }
-
-  describeLoop(node: ASTNode): LoopShape {
-    const n = getRawNode(node);
-    const body = n.childForFieldName('body');
-    const last = body?.type === 'statement_block' ? body.namedChildren.filter((c) => c && c.type !== 'comment').at(-1) : body;
-    const endsInExit = last?.type === 'return_statement' || last?.type === 'break_statement' || last?.type === 'throw_statement';
-    const writes = tsWrittenNames(n);
-    const drainsPages = body?.type === 'statement_block' && tsDrainsPages(body);
-    switch (n.type) {
-      case 'for_in_statement':
-        return { walks: n.childForFieldName('right')?.type === 'array' ? 'literal' : 'data', endsInExit, writes };
-      case 'for_statement':
-        if (n.childForFieldName('condition')?.type === 'empty_statement') return { walks: 'none', endsInExit, writes, drainsPages };
-        return { walks: stepsByBatch(n.childForFieldName('increment')) ? 'batch' : 'data', endsInExit, writes };
-      case 'while_statement':
-      case 'do_statement':
-        return { walks: 'none', endsInExit, writes, drainsPages };
-      case 'call_expression': {
-        const callee = n.childForFieldName('function');
-        const overLiteral = callee?.type === 'member_expression' && callee.childForFieldName('object')?.type === 'array';
-        return { walks: overLiteral ? 'literal' : 'data', endsInExit: false, writes };
-      }
-      default:
-        return NOT_A_LOOP;
-    }
   }
 
   /**
@@ -1321,6 +1286,68 @@ class TsScopeStatic extends TsPredicatesOptional {
     const binding = this.findVisibleBinding(use, name, ast);
     return binding?.kind === 'declarator' ? binding.node : null;
   }
+
+  /**
+   * A loop's or iterator call's shape: a `for…of`/`for…in` or iterator call
+   * over an array fixed in the source (`[a, b]`, or a `const` bound to one)
+   * walks a literal; a `for` stepping `i += size` (anything but 1) walks a batch;
+   * any other `for…of`/`for…in`, iterator call, and a `for` with a condition
+   * walk data; `while`, `do…while` and `for (;;)` walk nothing.
+   *
+   * @param node A loop statement or an iterator call.
+   * @returns The loop's shape.
+   */
+  describeLoop(node: ASTNode): LoopShape {
+    const n = getRawNode(node);
+    const body = n.childForFieldName('body');
+    const last = body?.type === 'statement_block' ? body.namedChildren.filter((c) => c && c.type !== 'comment').at(-1) : body;
+    const endsInExit = last?.type === 'return_statement' || last?.type === 'break_statement' || last?.type === 'throw_statement';
+    const writes = tsWrittenNames(n);
+    const drainsPages = body?.type === 'statement_block' && tsDrainsPages(body);
+    switch (n.type) {
+      case 'for_in_statement':
+        return { walks: this.isSourceFixedArray(n.childForFieldName('right')) ? 'literal' : 'data', endsInExit, writes };
+      case 'for_statement': {
+        const condition = n.childForFieldName('condition');
+        if (condition?.type === 'empty_statement') return { walks: 'none', endsInExit, writes, drainsPages };
+        return { walks: stepsByBatch(n.childForFieldName('increment')) ? 'batch' : 'data', endsInExit, writes };
+      }
+      case 'while_statement':
+      case 'do_statement':
+        return { walks: 'none', endsInExit, writes, drainsPages };
+      case 'call_expression': {
+        const callee = n.childForFieldName('function');
+        const overLiteral = callee?.type === 'member_expression' && this.isSourceFixedArray(callee.childForFieldName('object'));
+        return { walks: overLiteral ? 'literal' : 'data', endsInExit: false, writes };
+      }
+      default:
+        return NOT_A_LOOP;
+    }
+  }
+
+  /**
+   * Whether a value is an array fixed in the source: an array literal, or a
+   * `const` bound to one (through `as const` / `satisfies`) whose contents the
+   * file never writes. False for anything read from data.
+   */
+  private isSourceFixedArray(node: TreeSitterNode | null, depth = 0): boolean {
+    let value = node;
+    while (value && TS_VALUE_WRAPPERS.has(value.type)) value = value.namedChild(0);
+    if (!value || depth > 3) return false;
+    if (value.type === 'array') return true;
+    if (value.type !== 'identifier') return false;
+    for (let scope = value.parent; scope; scope = scope.parent) {
+      const found = this.bindingDeclaredBy(scope, value.text);
+      if (!found) continue;
+      if (found.kind !== 'declarator' || found.raw.parent?.firstChild?.type !== 'const') return false;
+      if (!this.isSourceFixedArray(found.raw.childForFieldName('value'), depth + 1)) return false;
+      let root = value;
+      while (root.parent) root = root.parent;
+      return contentWrites(root, value.text)?.length === 0;
+    }
+    return false;
+  }
+
 
   /** The binding of `name` the scope node `scope` itself declares, if any. */
   private bindingDeclaredBy(
@@ -2800,6 +2827,9 @@ export class TreeSitterTypeScriptAdapter extends TsSafetyAnalysis implements Lan
 
 /** A `for` increment that advances by more than one: `i += size`, `i += 100`
  *  (not `i += 1`, `i++`). Only an additive step is a batch. */
+/** Wrappers that leave a value as written: `[…] as const`, `x satisfies T`, `(x)`, `x!`. */
+const TS_VALUE_WRAPPERS = new Set(['as_expression', 'satisfies_expression', 'parenthesized_expression', 'non_null_expression']);
+
 function stepsByBatch(increment: ReturnType<typeof getRawNode> | null | undefined): boolean {
   if (increment?.type !== 'augmented_assignment_expression') return false;
   if (increment.childForFieldName('operator')?.text !== '+=') return false;

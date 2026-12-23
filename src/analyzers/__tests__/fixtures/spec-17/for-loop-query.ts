@@ -8,9 +8,7 @@
  * - The message cites the enclosing loop span line
  */
 
-export function processUsers(db: D1Database): void {
-  const users = ["alice", "bob", "charlie"];
-
+export function processUsers(db: D1Database, users: string[]): void {
   for (const user of users) {
     // This query is inside the for loop — N+1 pattern
     const result = db.query(
