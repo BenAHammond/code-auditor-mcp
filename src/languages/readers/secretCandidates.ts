@@ -44,7 +44,7 @@ export function extractSecretCandidates(file: ReaderFile): SecretCandidate[] {
     const candidate = pick(node, file.adapter, file.source, file.file);
     if (!candidate) return;
     if (candidate.position !== 'call' && published.size > 0
-      && node.children?.some((c) => c.type === 'identifier' && published.has(c))) {
+      && node.children?.some((c) => file.adapter.isIdentifier(c) && published.has(c))) {
       candidate.published = true;
     }
     out.push(candidate);

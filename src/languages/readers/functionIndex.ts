@@ -58,6 +58,8 @@ export interface FunctionRowSyntax {
   heldValueLine(node: ASTNode): number | null;
   /** Releases the function defers (Go `defer x.Close()`); empty when the language has no defer. */
   deferredReleases(node: ASTNode, importNames: Set<string>): FunctionIndexFact['deferredReleases'];
+  /** Whether the node is a call. */
+  isCall(node: ASTNode): boolean;
   /** The leftmost name of a call's member callee (`tx.Commit()` → `tx`); null for a bare call or a non-name root. */
   callReceiverRoot(call: ASTNode, sourceCode: string): string | null;
   /** The names a call's result is bound to (`tx, _ := Begin()` → `tx`), skipping `_`; empty when it is not bound. */

@@ -60,7 +60,7 @@ function blankComments(file: ReaderFile): string {
   const chars = source.split('');
   const stack = [file.ast.root];
   for (let node = stack.pop(); node; node = stack.pop()) {
-    if (adapter.getNodeType(node) === 'comment') {
+    if (adapter.isComment(node)) {
       for (let i = node.range[0]; i < node.range[1]; i++) if (chars[i] !== '\n') chars[i] = ' ';
       continue;
     }

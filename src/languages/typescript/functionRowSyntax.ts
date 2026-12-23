@@ -12,6 +12,7 @@ export const TS_FUNCTION_ROW_SYNTAX: FunctionRowSyntax = {
   locals: () => null,
   heldValueLine: tsHeldValueLine,
   deferredReleases: () => [],
+  isCall: (node) => node.type === 'call_expression',
   callReceiverRoot: tsCallReceiverRoot,
   callResultNames: tsCallResultNames,
 };

@@ -36,7 +36,7 @@ import type { CallDischarge } from '../../facts/calls.js';
  * @param source - The file source.
  * @param calls - The function's resolved calls (callee names keyed by position).
  * @param imported - Local names bound by imports (a package is no receiver).
- * @param syntax - The language's answers: a call's receiver root and the names its result is bound to.
+ * @param syntax - The language's answers: what a call is, its receiver root and the names its result is bound to.
  * @returns The discharges, each pair once.
  */
 export function callDischarges(
@@ -44,14 +44,13 @@ export function callDischarges(
   source: string,
   calls: readonly FunctionCall[],
   imported: ReadonlySet<string>,
-  syntax: Pick<FunctionRowSyntax, 'callReceiverRoot' | 'callResultNames'>,
+  syntax: Pick<FunctionRowSyntax, 'isCall' | 'callReceiverRoot' | 'callResultNames'>,
 ): CallDischarge[] {
   const calleeAt = new Map(calls.map((c) => [`${c.line}:${c.column}`, c.callee]));
   const sites: { callee: string; root: string | null; binds: string[] }[] = [];
   // A call rooted at an import (`errors.Is`, `fmt.Sprintf`) is on a package, not a value.
   walkAST(fn, (n) => {
-    // Every grammar the function index reads names a call `call_expression`.
-    if (n.type !== 'call_expression') return;
+    if (!syntax.isCall(n)) return;
     const { line, column } = getLineAndColumn(n);
     const callee = calleeAt.get(`${line}:${column}`);
     if (!callee) return;

@@ -15,6 +15,7 @@ export const GO_FUNCTION_ROW_SYNTAX: FunctionRowSyntax = {
   locals: goLocals,
   heldValueLine: goHeldValueLine,
   deferredReleases: goDeferredReleases,
+  isCall: (node) => node.type === 'call_expression',
   callReceiverRoot: goCallReceiverRoot,
   callResultNames: goCallResultNames,
 };
