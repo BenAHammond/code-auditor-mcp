@@ -6,6 +6,7 @@
  */
 import type { ASTNode } from '../types.js';
 import type { ShortCircuitSyntax } from '../readers/shortCircuits.js';
+import { cFamilyCondition } from '../tree-sitter/conditionShape.js';
 
 const TERMINATORS = new Set(['return_statement', 'throw_statement', 'break_statement', 'continue_statement']);
 const STATEMENT_LISTS = new Set(['statement_block', 'switch_case', 'switch_default']);
@@ -33,6 +34,7 @@ export const TS_SHORT_CIRCUIT_SYNTAX: ShortCircuitSyntax = {
     if (n.type === 'number') return Number(text(n)) === 0 ? 'falsy' : 'truthy';
     return text(n).length > 2 ? 'truthy' : 'falsy';
   },
+  condition: cFamilyCondition,
   tests(n) {
     const kids = n.children ?? [];
     if (TESTS.has(n.type)) return [{ test: kids.find((c) => c.type === 'parenthesized_expression'), loop: n.type !== 'if_statement' }];

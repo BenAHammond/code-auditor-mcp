@@ -5,6 +5,7 @@
  */
 import type { ASTNode } from '../types.js';
 import type { ShortCircuitSyntax } from '../readers/shortCircuits.js';
+import { cFamilyCondition } from '../tree-sitter/conditionShape.js';
 
 const TERMINATORS = new Set(['return_statement', 'break_statement', 'continue_statement', 'goto_statement']);
 
@@ -19,6 +20,7 @@ export const GO_SHORT_CIRCUIT_SYNTAX: ShortCircuitSyntax = {
   },
   isStatement: (n) => /_statement$|_declaration$/.test(n.type) && n.type !== 'labeled_statement',
   literalTruth: () => undefined,
+  condition: cFamilyCondition,
   tests(n: ASTNode) {
     if (n.type !== 'if_statement') return [];
     const kids = n.children ?? [];
