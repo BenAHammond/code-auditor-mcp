@@ -42,3 +42,14 @@ export interface NilErrReturn {
   /** The enclosing function's name, or `func literal`. */
   fn: string;
 }
+
+/** A catch that returns a default after I/O in its try, dropping the error. */
+export interface DroppedError {
+  /** The line of the default `return` (what an edit to the catch adds). */
+  line: number;
+  column: number;
+  /** The returned default as written, e.g. `[]`. */
+  value: string;
+  /** The I/O construct in the try, e.g. `await` or `fs.readFile`. */
+  io: string;
+}

@@ -108,7 +108,7 @@ import { findPackageImports } from '../languages/readers/packageImports.js';
 import { findTampering } from '../languages/readers/harnessTampering.js';
 import { deprecatedCallNotes } from './deprecationCheck.js';
 import { findImportedCalls } from '../languages/readers/importedCalls.js';
-import { findDroppedErrors } from '../languages/readers/droppedErrors.js';
+import { findDroppedErrors } from '../languages/typescript/droppedErrors.js';
 import { fixtureMatches } from './fixtureSpecialCases.js';
 import { findSpecialCases } from '../languages/readers/specialCases.js';
 import { findConditionalAssertions } from '../languages/readers/conditionalAssertions.js';

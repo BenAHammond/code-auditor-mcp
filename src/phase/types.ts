@@ -738,7 +738,7 @@ export type SpecialCaseFact = import('../facts/shortcuts.js').SpecialCase & { fi
 
 export type FixtureMatchFact = import('./fixtureSpecialCases.js').FixtureMatch;
 
-export type DroppedErrorFact = import('../languages/readers/droppedErrors.js').DroppedError & { file: string };
+export type DroppedErrorFact = import('../facts/errors.js').DroppedError & { file: string };
 
 export type ImportedCallFact = import('../facts/calls.js').ImportedCall & { file: string; language: string };
 

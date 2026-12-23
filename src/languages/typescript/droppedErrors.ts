@@ -16,15 +16,8 @@
 import type { ASTNode } from '../types.js';
 
 /** One catch that returns a default and drops the error. */
-export interface DroppedError {
-  /** The line of the default `return` (what an edit to the catch adds). */
-  line: number;
-  column: number;
-  /** The returned default as written, e.g. `[]`. */
-  value: string;
-  /** The I/O construct in the try, e.g. `await` or `fs.readFile`. */
-  io: string;
-}
+import type { DroppedError } from '../../facts/errors.js';
+export type { DroppedError };
 
 const IO_MODULES = new Set(['fs', 'fs/promises', 'child_process', 'net', 'http', 'https', 'dns', 'dns/promises']);
 const FUNCTIONS = new Set(['function_declaration', 'function_expression', 'arrow_function', 'method_definition', 'generator_function_declaration']);
