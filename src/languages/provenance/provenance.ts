@@ -54,6 +54,7 @@ import {
   growWrapperSqlParams,
   mergePositions,
   propagateProvenanceFromExtract,
+  classifyTsExpression,
   type HandleTypeEnv,
 } from './tsExpressionDescriptor.js';
 
@@ -204,164 +205,6 @@ export function propagateProvenance(
  * it projects no single-file rules (none of the TypeScript shapes occur in it).
  */
 const PROPAGATION_RULE_READERS: Readonly<Record<string, typeof extractTsPropagationRules>> = { go: () => [] };
-
-/**
- * Given a value expression node, check if it indicates DB provenance
- * and return the evidence of the provenanced source if so.
- */
-function tryPropagateFromExpression(
-  node: ASTNode,
-  adapter: LanguageAdapter,
-  sourceCode: string,
-  provenanceMap: Map<string, ProvenanceEvidence>,
-  localFunctions?: ReadonlySet<string>,
-): ProvenanceEvidence | null {
-  // ── Rule 0: await x — unwrap the await and propagate from its operand ──
-  // Mirrors getCallExpressionCallee, which already recurses through
-  // await_expression. `await` is a significant anonymous child (converter.ts
-  // SIGNIFICANT_ANONYMOUS_TYPES) and is skipped; the operand carries the
-  // provenance (e.g. `const x = await factory()`).
-  if (node.type === 'await_expression') {
-    for (const child of adapter.getChildren(node)) {
-      if (child.type === 'await') continue;
-      const result = tryPropagateFromExpression(
-        child, adapter, sourceCode, provenanceMap, localFunctions,
-      );
-      if (result) return result;
-    }
-    return null;
-  }
-
-  // ── Rule 1: new Database(...) ──
-  const constructed = constructedName(node, adapter, sourceCode);
-  if (constructed) {
-    const evidence = lookupEvidence(provenanceMap, constructed);
-    if (evidence) return evidence;
-  }
-
-  // ── Rule 2: drizzle(env.DB) — call where callee is DB-provenanced ──
-  // ── Rule 3: db.prepare(sql) — member expression call on DB receiver ──
-  if (adapter.callTarget(node) !== null) {
-    const viaCall = tryCallProvenance(node, adapter, sourceCode, provenanceMap, localFunctions);
-    if (viaCall) return viaCall;
-  }
-
-  // ── Simple identifier reference (for destructuring sources) ──
-  if (adapter.isIdentifier(node)) {
-    const name = adapter.getNodeText(node, sourceCode);
-    const evidence = lookupEvidence(provenanceMap, name);
-    if (evidence) return evidence;
-  }
-
-  // ── Member expression on DB-provenanced source (for non-call uses) ──
-  if (adapter.memberAccess(node) !== null) {
-    const receiver = getMemberExpressionReceiver(node, adapter, sourceCode);
-    const evidence = lookupEvidence(provenanceMap, receiver);
-    if (evidence) return evidence;
-  }
-
-  return null;
-}
-
-/**
- * Look up a provenanced identifier's evidence, or null when the name is empty
- * or unprovenanced. Centralizes the repeated "if name is in the map, return it"
- * pattern shared by every rule-1/2/3 receiver check.
- */
-function lookupEvidence(
-  provenanceMap: Map<string, ProvenanceEvidence>,
-  name: string | null,
-): ProvenanceEvidence | null {
-  if (name && provenanceMap.has(name)) return provenanceMap.get(name)!;
-  return null;
-}
-
-/**
- * Rule 2/3: check a call_expression whose callee is either a DB-provenanced
- * identifier (e.g. `drizzle(...)`) or a member expression on a DB receiver
- * (e.g. `db.prepare(sql)`).
- */
-function tryCallProvenance(
-  node: ASTNode,
-  adapter: LanguageAdapter,
-  sourceCode: string,
-  provenanceMap: Map<string, ProvenanceEvidence>,
-  localFunctions?: ReadonlySet<string>,
-): ProvenanceEvidence | null {
-  const calleeNode = getCallExpressionCallee(node, adapter);
-  if (!calleeNode) return null;
-
-  // Case: simple identifier call — drizzle(...)
-  if (adapter.isIdentifier(calleeNode)) {
-    const name = adapter.getNodeText(calleeNode, sourceCode);
-    const evidence = lookupEvidence(provenanceMap, name);
-    // A DB wrapper's result is the data its DB work produced, not a handle — and
-    // the callee is known, so S5f's argument-forwarding guess does not apply.
-    if (evidence) return evidence.callResultIsData ? null : evidence;
-
-    // S5f — higher-order wrapper: a plain-identifier call whose callee is NOT
-    // provenanced but forwards a provenanced DB-handle argument
-    // (`enhancePrisma(PrismaClient)`). The call result is treated as a DB handle.
-    const argEvidence = tryProvenancedArgument(node, adapter, sourceCode, provenanceMap, localFunctions);
-    if (argEvidence) return argEvidence;
-  }
-
-  // Case: member expression — db.prepare(...)
-  if (adapter.memberAccess(calleeNode) !== null) {
-    const receiver = getMemberExpressionReceiver(
-      calleeNode, adapter, sourceCode,
-    );
-    const evidence = lookupEvidence(provenanceMap, receiver);
-    if (evidence) return evidence;
-  }
-
-  return null;
-}
-
-/**
- * S5f — a call whose callee is unprovenanced but whose *argument* is a
- * DB-provenanced expression (`enhancePrisma(PrismaClient)`) forwards the handle,
- * so the call result is a DB handle (a wrapper constructor / factory). Restricted
- * to a plain-identifier callee so member-expression calls like `JSON.stringify(db)`
- * or `console.log(db)` — whose result is a string / undefined, not a handle — are
- * not swept in.
- */
-function tryProvenancedArgument(
-  node: ASTNode,
-  adapter: LanguageAdapter,
-  sourceCode: string,
-  provenanceMap: Map<string, ProvenanceEvidence>,
-  localFunctions?: ReadonlySet<string>,
-): ProvenanceEvidence | null {
-  // S5f is only sound for *external* factories (`enhancePrisma(PrismaClient)`).
-  // A local function that merely takes a handle does not therefore return one —
-  // e.g. `loadCallGraphData(indexHandle)` returns an in-memory graph, not a
-  // handle — and its return is resolved by `detectDbReturningFunctions`. Refusing
-  // to forward through a locally-declared function breaks the cascade that labels
-  // plain Maps/Sets as DB handles (the source of the index-code N+1 false
-  // positives). `localFunctions` is undefined in the `detectDbReturningFunctions`
-  // return-check, where S5f's canonical imported-factory case must still fire.
-  if (localFunctions) {
-    const calleeNode = getCallExpressionCallee(node, adapter);
-    if (calleeNode?.type === 'identifier') {
-      const calleeName = adapter.getNodeText(calleeNode, sourceCode);
-      if (calleeName && localFunctions.has(calleeName)) return null;
-    }
-  }
-
-  for (const arg of adapter.callArguments(node)) {
-    const evidence = tryPropagateFromExpression(arg, adapter, sourceCode, provenanceMap, localFunctions);
-    if (evidence) {
-      return {
-        identifier: evidence.identifier,
-        reason: 'wrapper',
-        source: `higher-order wrapper forwards DB handle \`${evidence.identifier}\``,
-        chain: evidence.chain,
-      };
-    }
-  }
-  return null;
-}
 
 /**
  * Resolve a member/selector chain's object child to its receiver text: a bare
@@ -1048,16 +891,9 @@ function functionReturnsProvenanced(
   sourceCode: string,
   dbProvenanced: ReadonlyMap<string, ProvenanceEvidence>,
 ): boolean {
-  let found = false;
-  walkAST(fn, (node) => {
-    if (found || node.type !== 'return_statement') return;
-    const arg = adapter.getChildren(node).find((c) => c.type !== 'return');
-    if (!arg) return;
-    if (tryPropagateFromExpression(arg, adapter, sourceCode, dbProvenanced as Map<string, ProvenanceEvidence>)) {
-      found = true;
-    }
-  });
-  return found;
+  return describeReturnExpressions(fn, adapter, sourceCode).some(
+    (expr) => classifyTsExpression(expr, dbProvenanced, undefined) !== null,
+  );
 }
 
 /**

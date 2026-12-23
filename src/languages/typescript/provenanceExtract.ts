@@ -766,9 +766,9 @@ function describeMemberExpression(
 }
 
 /**
- * Project a value-expression node into a {@link TsExpressionDescriptor}. Mirrors
- * the *structural* dispatch of `tryPropagateFromExpression`: `await` → `new` →
- * `call` → `identifier` → `member`, and anything else collapses to `unproven`.
+ * Project a value-expression node into a {@link TsExpressionDescriptor}, in
+ * classifyTsExpression's dispatch order: `await` → `new` → `call` →
+ * `identifier` → `member`, and anything else collapses to `unproven`.
  */
 function describeTsExpression(
   node: ASTNode,

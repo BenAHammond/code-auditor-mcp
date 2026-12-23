@@ -21,8 +21,7 @@
  *
  * The descriptor is a **closed set** — five structured shapes plus an `unproven`
  * residue — not a general expression serializer. It projects exactly the shapes
- * `tryPropagateFromExpression` / `tryCallProvenance` / `delegatesToProvenanced`
- * dispatch on, and nothing else.
+ * classifyTsExpression and the wrapper detection dispatch on, and nothing else.
  */
 
 import { classifyRootIdentifier, deriveMemberPath, type Binding, type RootResolutionEnv } from './receiverRoot.js';
@@ -317,7 +316,7 @@ function classifyProvenancedArgument(
   return null;
 }
 
-/** Mirror of `tryCallProvenance` (rules 2/3 + S5f). */
+/** A call's provenance: a provenanced callee or receiver (rules 2/3), or a handle forwarded through an argument (S5f). */
 function classifyCall(
   desc: Extract<TsExpressionDescriptor, { kind: 'call' }>,
   provenanceMap: ReadonlyMap<string, ProvenanceEvidence>,
@@ -329,7 +328,7 @@ function classifyCall(
   if (callee.kind === 'identifier') {
     const evidence = lookupEvidence(provenanceMap, callee.name);
     // A DB wrapper's result is data, not a handle; the callee is known, so S5f
-    // does not apply (mirror of `tryCallProvenance`).
+    // does not apply (S5f only holds for external factories).
     if (evidence) return evidence.callResultIsData ? null : evidence;
     const argEvidence = classifyProvenancedArgument(desc.args, provenanceMap, localFunctions, callee.name);
     if (argEvidence) return argEvidence;
@@ -345,10 +344,15 @@ function classifyCall(
 }
 
 /**
- * Mirror of `tryPropagateFromExpression` over the descriptor. Returns the
- * DB-provenanced evidence the expression names, or null when it names none.
+ * The DB-provenanced evidence a described expression names: a provenanced
+ * `new`, call, identifier or member receiver, with `await` unwrapped.
+ * @param desc - The expression, described as plain data.
+ * @param provenanceMap - The provenance known so far.
+ * @param localFunctions - The file's own function names, which never forward a
+ *   handle through an argument; undefined where that guard does not apply.
+ * @returns The evidence the expression names, or null when it names none.
  */
-function classifyTsExpression(
+export function classifyTsExpression(
   desc: TsExpressionDescriptor,
   provenanceMap: ReadonlyMap<string, ProvenanceEvidence>,
   localFunctions: ReadonlySet<string> | undefined,
@@ -653,8 +657,8 @@ function detectDbReturningFunctionsFromExtract(
 ): Map<string, ProvenanceEvidence> {
   for (const fn of extract.returningFunctions) {
     if (provenanceMap.has(fn.name)) continue;
-    // `functionReturnsProvenanced` calls `tryPropagateFromExpression` with NO
-    // localFunctions argument, so S5f's local-function guard is absent here.
+    // No localFunctions here: S5f's local-function guard does not apply to a
+    // return check (the canonical imported-factory case must still fire).
     const returnsProvenanced = fn.returnExprs.some(
       (expr) => classifyTsExpression(expr, provenanceMap, undefined) !== null,
     );
