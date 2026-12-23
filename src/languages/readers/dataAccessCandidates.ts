@@ -2910,8 +2910,10 @@ export function extractLoopQueryRawCandidates(
     if (hoistedReuse) continue;
 
     if (bindsBatchArgument(node, loopInfo.loopNode, adapter, sourceCode, scan.vendor)) continue;
-    // An LLM call in any enclosing loop makes the query a pipeline step.
-    if (loopInfo.loops.some((l) => loopBodyContainsLlmCall(l, adapter, sourceCode))) continue;
+    // Only an LLM call in the reported loop's own body makes the query a
+    // pipeline step: an outer loop's batched LLM call (embed 50 bodies, then
+    // UPDATE each row in an inner loop) leaves the inner per-row query an N+1.
+    if (loopBodyContainsLlmCall(loopInfo.loopNode, adapter, sourceCode)) continue;
     if (loopBodyContainsMessageLifecycleCall(loopInfo.loopNode, adapter, sourceCode)) continue;
 
     const handle = handleCallSiteIdentity(node, scan);

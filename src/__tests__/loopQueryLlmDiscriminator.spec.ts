@@ -57,14 +57,28 @@ async function syncBuilds(targets: string[]) {
 
 async function reembed(rows: Array<{ id: string; body: string }>) {
   for (const row of rows) {
-    const vectors = await aiEmbed(row.body);
-    for (const v of vectors) {
-      await db.prepare('UPDATE rows SET embedding = ? WHERE id = ?').bind(v, row.id).run();
-    }
+    const vector = await aiEmbed(row.body);
+    await db.prepare('UPDATE rows SET vec = ? WHERE id = ?').bind(vector, row.id).run();
   }
 }
 `;
     expect((await loopQueryViolations(code, 'ai-embed-pipeline')).length).toBe(0);
+  });
+
+  it('reports a per-row write in an inner loop under a batched LLM call', async () => {
+    const code = `const db: D1Database = getDb();
+
+async function reembed(rows: Array<{ id: string; body: string }>) {
+  for (let i = 0; i < rows.length; i += 50) {
+    const batch = rows.slice(i, i + 50);
+    const vectors = await aiEmbed(batch.map((r) => r.body));
+    for (let j = 0; j < batch.length; j++) {
+      await db.prepare('UPDATE rows SET vec = ? WHERE id = ?').bind(vectors[j], batch[j].id).run();
+    }
+  }
+}
+`;
+    expect((await loopQueryViolations(code, 'batched-embed-inner-write')).length).toBe(1);
   });
 
   it('suppresses a loop whose body invokes a member model call (model.chat shape)', async () => {
