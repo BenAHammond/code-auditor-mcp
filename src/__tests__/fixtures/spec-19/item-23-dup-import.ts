@@ -1,8 +1,7 @@
 /**
- * Spec-19 item 23 — duplicate-import useless positive.
- * Same import line in 5 utility files (axios imported twice).
- * Verdict: USELESS — cross-file import sharing is normal.
- * duplicate-import is retired (checkImports: false). Produces 0 violations.
+ * Spec-19 item 23 — value and type-only imports of one module.
+ * A value import beside a type-only import of the same module is not a
+ * duplicate (the type-only discriminant); 0 findings.
  */
 
 import axios from 'axios';

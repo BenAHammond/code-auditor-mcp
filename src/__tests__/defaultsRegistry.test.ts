@@ -9,7 +9,7 @@
 import { describe, it, expect } from 'vitest';
 import { getDefaultConfig, getProjectTypeDefaults, getEnvironmentDefaults, DEFAULT_ANALYZER_CONFIGS } from '../config/defaults.js';
 // Analyzer defaults — used by each analyzer's constructor/analyzeAST
-import { DEFAULT_DRY_CONFIG } from '../analyzers/universal/UniversalDRYAnalyzer.js';
+import { DEFAULT_DRY_CONFIG } from '../config/dryConfig.js';
 
 // ---------------------------------------------------------------------------
 // Spec 22 Item 3 — config-key guards

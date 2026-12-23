@@ -4,6 +4,7 @@
 
 import { AuditConfig, ChurnConfig, PathProfile } from '../types.js';
 import { ALL_EXTENSIONS, ENV_FILE_GLOBS } from '../utils/fileDiscovery.js';
+import { DEFAULT_DRY_CONFIG } from './dryConfig.js';
 
 /**
  * Get default configuration
@@ -360,23 +361,10 @@ export const DEFAULT_ANALYZER_CONFIGS = {
     classAggregateComplexity: 150,
   },
   
-  // Keep in sync with `DEFAULT_DRY_CONFIG` (UniversalDRYAnalyzer.ts) — that is the
-  // authoritative, *enforced* default. This namespace is exported from the library
-  // (`src/index.ts`) but is NOT merged into the pipeline (the pipeline builds the
-  // DRY config from the user's `analyzerConfigs.dry` only, and the analyzer falls
-  // back to `DEFAULT_DRY_CONFIG`). It is kept here solely so the public export does
-  // not lie about what the analyzer actually runs; a guard test
-  // (defaultsRegistry.test.ts) pins these values to `DEFAULT_DRY_CONFIG`.
+  // The enforced DRY defaults (config/dryConfig.ts), exported from the library
+  // (`src/index.ts`) so the public namespace states what the rules run.
   dry: {
-    minLineThreshold: 15,
-    similarityThreshold: 0.85,
-    excludePatterns: [],
-    checkImports: false,
-    checkStrings: false,
-    ignoreComments: true,
-    ignoreWhitespace: true,
-    checkExpressionSimilarity: true,
-    minShapeNames: 4,
+    ...DEFAULT_DRY_CONFIG,
     // Spec 13 R5 — Diverging-clone detection. The pipeline reads this from the
     // user's `analyzerConfigs.dry.divergence` (auditRunner.ts) with an identical
     // hardcoded fallback; the values here mirror that fallback.

@@ -557,7 +557,9 @@ export const RULE_REGISTRY: Record<string, Readonly<RuleRegistryEntry>> = {
         { code: 'const a = "one";\nconst b = "two";', nearMiss: true },
       ],
       invalid: [
-        { code: 'const a = "connection-timeout";\nconst b = "connection-timeout";\nconst c = "connection-timeout";' },
+        // A value with content (whitespace): a bare slug like `connection-timeout`
+        // is vocabulary, which the rule deliberately does not report.
+        { code: 'const a = "connection timed out, retrying";\nconst b = "connection timed out, retrying";\nconst c = "connection timed out, retrying";' },
       ],
     },
   },

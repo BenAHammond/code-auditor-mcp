@@ -1,8 +1,7 @@
 /**
- * Spec-19 item 21 — duplicate-import useless positive.
- * Same import line from 2 sibling components (react imported twice).
- * Verdict: USELESS — cross-file import sharing is how ES modules work.
- * duplicate-import is retired (checkImports: false). Produces 0 violations.
+ * Spec-19 item 21 — duplicate-import within one file.
+ * Two statements import 'react' in this file; they should be one import, so
+ * duplicate-import reports the pair (1 finding).
  */
 
 import { useState } from 'react';

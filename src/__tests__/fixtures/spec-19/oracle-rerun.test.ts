@@ -20,8 +20,8 @@ import type { LanguageAdapter } from '../../../languages/types.js';
 import { DEFAULT_SOLID_CONFIG, type SOLIDAnalyzerConfig } from '../../../config/solidConfig.js';
 import { solidViolations } from '../../helpers/solidFindings.js';
 import type { ThresholdValues } from '../../../phase/types.js';
-import { runLoopQueriesSlice, runDataAccessSlice } from '../../../phase/runner.js';
-import { UniversalDRYAnalyzer, DEFAULT_DRY_CONFIG, type DRYAnalyzerConfig } from '../../../analyzers/universal/UniversalDRYAnalyzer.js';
+import { runLoopQueriesSlice, runDataAccessSlice, runDrySlice } from '../../../phase/runner.js';
+import { DEFAULT_DRY_CONFIG, type DRYAnalyzerConfig } from '../../../config/dryConfig.js';
 import { readFile } from 'fs/promises';
 import { join, dirname } from 'path';
 import { fileURLToPath } from 'url';
@@ -99,31 +99,17 @@ async function runDataAccessAnalyzer(filePath: string): Promise<{
   };
 }
 
-/** DRY analyzer — returns violations grouped by rule. Accepts optional config overrides. */
-async function runDRYAnalyzer(
-  filePath: string,
-  configOverrides?: Partial<DRYAnalyzerConfig>,
-): Promise<{
-  dryDuplicate: import('../../../types.js').Violation[];
-  structuralSimilarity: import('../../../types.js').Violation[];
-  duplicateImport: import('../../../types.js').Violation[];
-  duplicateString: import('../../../types.js').Violation[];
-  all: import('../../../types.js').Violation[];
-}> {
-  const sourceCode = await readFile(filePath, 'utf-8');
-  const ast = parseFile(filePath, sourceCode)!;
-  if (!ast) throw new Error(`Failed to parse ${filePath}`);
-
-  const analyzer = new UniversalDRYAnalyzer();
-  const config = { ...DEFAULT_DRY_CONFIG, ...configOverrides };
-  const violations = await (analyzer as any).analyzeAST(ast, tsAdapter, config, sourceCode);
-
+/** The pipeline's DRY slice over one fixture, its findings grouped by rule. Accepts optional config overrides. */
+async function runDRYAnalyzer(filePath: string, configOverrides?: Partial<DRYAnalyzerConfig>) {
+  const content = await readFile(filePath, 'utf-8');
+  const found = await runDrySlice([{ path: filePath, content }], configOverrides ?? {});
+  const of = (rule: string) => found.filter((f) => f.ruleId === rule);
   return {
-    dryDuplicate: violations.filter((v: any) => v.rule === 'dry/duplicate'),
-    structuralSimilarity: violations.filter((v: any) => v.rule === 'dry/structural-similarity'),
-    duplicateImport: violations.filter((v: any) => v.rule === 'duplicate-import'),
-    duplicateString: violations.filter((v: any) => v.rule === 'duplicate-string-literal'),
-    all: violations,
+    dryDuplicate: of('dry/duplicate'),
+    structuralSimilarity: of('dry/structural-similarity'),
+    duplicateImport: of('duplicate-import'),
+    duplicateString: of('duplicate-string-literal'),
+    all: found,
   };
 }
 
@@ -342,24 +328,24 @@ describe('Oracle: DRY items 19–27', () => {
 
   // ── duplicate-import retired → 0 ────────────────────────────────────
 
-  it('item 21: react imported twice → 0 duplicate-import (rule retired)', async () => {
+  it('item 21: react imported by two statements in one file → 1 duplicate-import', async () => {
+    // Two `import … from 'react'` statements in one file should be one import:
+    // duplicate-import is live (config does not select rules) and reports it.
     const r = await runDRYAnalyzer(fixturePath('item-21-dup-import.ts'));
-    expect(r.duplicateImport.length,
-      `Item 21: duplicate-import is retired — MUST NOT fire (got ${r.duplicateImport.length})`
-    ).toBe(0);
+    expect(r.duplicateImport.length, `Item 21: two statements import 'react' in one file`).toBe(1);
   });
 
-  it('item 22: lodash imported twice → 0 duplicate-import (rule retired)', async () => {
+  it('item 22: lodash imported by two statements in one file → 1 duplicate-import', async () => {
+    // Two `import … from 'lodash'` statements in one file should be one import:
+    // duplicate-import is live (config does not select rules) and reports it.
     const r = await runDRYAnalyzer(fixturePath('item-22-dup-import.ts'));
-    expect(r.duplicateImport.length,
-      `Item 22: duplicate-import is retired — MUST NOT fire (got ${r.duplicateImport.length})`
-    ).toBe(0);
+    expect(r.duplicateImport.length, `Item 22: two statements import 'lodash' in one file`).toBe(1);
   });
 
-  it('item 23: axios imported twice → 0 duplicate-import (rule retired)', async () => {
+  it('item 23: a value import beside a type-only import of axios → 0 duplicate-import', async () => {
     const r = await runDRYAnalyzer(fixturePath('item-23-dup-import.ts'));
     expect(r.duplicateImport.length,
-      `Item 23: duplicate-import is retired — MUST NOT fire (got ${r.duplicateImport.length})`
+      `Item 23: a type-only import is not a duplicate of a value import (got ${r.duplicateImport.length})`
     ).toBe(0);
   });
 

@@ -14,10 +14,9 @@
 
 import { rmSync } from 'node:fs';
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
-import { initParsers, initializeLanguages, LanguageRegistry } from '../../../languages/index.js';
-import { parseFile } from '../../../languages/adapterBridge.js';
-import type { LanguageAdapter } from '../../../languages/types.js';
-import { UniversalDRYAnalyzer, DEFAULT_DRY_CONFIG } from '../../../analyzers/universal/UniversalDRYAnalyzer.js';
+import { initParsers, initializeLanguages } from '../../../languages/index.js';
+import type { DRYAnalyzerConfig } from '../../../config/dryConfig.js';
+import { runDrySlice } from '../../../phase/runner.js';
 import { mkdir, writeFile, readFile } from 'fs/promises';
 import { join } from 'path';
 import { tmpdir } from 'os';
@@ -231,7 +230,7 @@ type TestCase = {
   /** Rule IDs that must appear (with expected count) */
   requiredRules: Record<string, number>;
   /** Optional config overrides for specific test cases */
-  configOverrides?: Partial<typeof DEFAULT_DRY_CONFIG>;
+  configOverrides?: Partial<DRYAnalyzerConfig>;
 };
 
 const TEST_CASES: TestCase[] = [
@@ -267,16 +266,11 @@ const TEST_CASES: TestCase[] = [
 ];
 
 describe('Spec-19 R4: DRY sub-rule retirement', () => {
-  let analyzer: UniversalDRYAnalyzer;
-  let tsAdapter: LanguageAdapter;
 
   beforeAll(async () => {
     initializeLanguages();
     await initParsers();
     await mkdir(fixtureDir, { recursive: true });
-    tsAdapter = LanguageRegistry.getInstance().getAdapterForFile('test.ts')!;
-    if (!tsAdapter) throw new Error('TypeScript adapter not found');
-    analyzer = new UniversalDRYAnalyzer();
   });
 
   for (const { name, files, subjectFile, forbiddenRules, requiredRules, configOverrides } of TEST_CASES) {
@@ -288,15 +282,8 @@ describe('Spec-19 R4: DRY sub-rule retirement', () => {
 
       const filePath = join(fixtureDir, subjectFile);
       const sourceCode = await readFile(filePath, 'utf-8');
-      const ast = parseFile(filePath, sourceCode)!;
-      if (!ast) throw new Error(`Failed to parse ${filePath}`);
-
-      const violations = await (analyzer as any).analyzeAST(
-        ast,
-        tsAdapter,
-        { ...DEFAULT_DRY_CONFIG, ...configOverrides },
-        sourceCode
-      );
+      const found = await runDrySlice([{ path: filePath, content: sourceCode }], configOverrides ?? {});
+      const violations = found.map((f) => ({ ...f, rule: f.ruleId }));
 
       // Assert forbidden rules produce zero findings
       for (const rule of forbiddenRules) {

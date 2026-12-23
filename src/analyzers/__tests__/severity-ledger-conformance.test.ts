@@ -58,9 +58,7 @@ const LEDGER_PATH = join(APP_ROOT, 'specs', 'severity-assignment-ledger.md');
  *  literals or positional emit helpers. Non-analyzer files (cli.ts, types.ts,
  *  config loaders) are excluded — they only *mention* severities, never emit. */
 const EMIT_FILES = [
-  'src/analyzers/universal/UniversalSecurityAnalyzer.ts',
   'src/analyzers/universal/UniversalDataAccessAnalyzer.ts',
-  'src/analyzers/universal/UniversalDRYAnalyzer.ts',
   'src/analyzers/documentationAnalyzer.ts', // legacy MCP path — same rules
   'src/analyzers/reactAnalyzer.ts',
   'src/analyzers/universal/UniversalSchemaAnalyzer.ts',
@@ -79,6 +77,7 @@ const EMIT_FILES = [
   // auditRunner, not an analyzer); the rest join here wholesale at §15 when the
   // legacy analyzer emit sites are deleted.
   'src/phase/rules/dry.ts',
+  'src/phase/rules/securityDefects.ts',
   // Spec 68 §9 — the Go subprocess emit sites (analyzer-src/*.go) are deleted;
   // the same verdicts now emit from the phase rule bodies as `ruleId`/`severity`
   // `Finding`s.

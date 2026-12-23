@@ -23,39 +23,29 @@
  *     `id`/`createdAt` column names, different targets) never pair up.
  */
 import { describe, it, expect, beforeAll } from 'vitest';
-import { initParsers, initializeLanguages, LanguageRegistry } from '../languages/index.js';
-import { parseFile } from '../languages/adapterBridge.js';
-import type { LanguageAdapter } from '../languages/types.js';
-import { UniversalDRYAnalyzer, DEFAULT_DRY_CONFIG } from '../analyzers/universal/UniversalDRYAnalyzer.js';
-import type { Violation } from '../types.js';
+import { initParsers, initializeLanguages } from '../languages/index.js';
+import { runDrySlice } from '../phase/runner.js';
+import type { Finding } from '../phase/types.js';
 
-let analyzer: UniversalDRYAnalyzer;
-let tsAdapter: LanguageAdapter;
+/** A DRY finding with its rule id under `rule`, as the assertions read it. */
+type Found = Finding & { rule: string };
+
 
 beforeAll(async () => {
   initializeLanguages();
   await initParsers();
-  tsAdapter = LanguageRegistry.getInstance().getAdapterForFile('test.ts')!;
-  if (!tsAdapter) throw new Error('TypeScript adapter not found');
-  analyzer = new UniversalDRYAnalyzer();
 }, 30_000);
 
-async function run(sourceCode: string, overrides: Record<string, unknown> = {}): Promise<Violation[]> {
+async function run(sourceCode: string, overrides: Record<string, unknown> = {}): Promise<Found[]> {
   return runAt('dry-similar-expression.ts', sourceCode, overrides);
 }
 
-async function runAt(filePath: string, sourceCode: string, overrides: Record<string, unknown> = {}): Promise<Violation[]> {
-  const ast = parseFile(filePath, sourceCode)!;
-  if (!ast) throw new Error('failed to parse fixture');
-  return (await (analyzer as any).analyzeAST(
-    ast,
-    tsAdapter,
-    { ...DEFAULT_DRY_CONFIG, ...overrides },
-    sourceCode,
-  )) as Violation[];
+async function runAt(filePath: string, sourceCode: string, overrides: Record<string, unknown> = {}): Promise<Found[]> {
+  const found = await runDrySlice([{ path: filePath, content: sourceCode }], overrides);
+  return found.map((f) => ({ ...f, rule: f.ruleId }));
 }
 
-const similarExpression = (vs: Violation[]) => vs.filter((v) => v.rule === 'dry/similar-expression');
+const similarExpression = (vs: Found[]) => vs.filter((v) => v.rule === 'dry/similar-expression');
 
 /** The hhra-org folders/route.ts shape: `info.resultSummary` built twice. */
 const RESULT_SUMMARY_DUPLICATE = `

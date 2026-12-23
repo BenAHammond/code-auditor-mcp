@@ -16,12 +16,8 @@
  */
 
 import { describe, it, expect, beforeAll } from 'vitest';
-import { initializeLanguages, initParsers, LanguageRegistry } from '../languages/index.js';
-import { parseFile } from '../languages/adapterBridge.js';
-import type { LanguageAdapter } from '../languages/types.js';
-import { UniversalDRYAnalyzer } from '../analyzers/universal/UniversalDRYAnalyzer.js';
+import { initializeLanguages, initParsers } from '../languages/index.js';
 import { runDrySlice } from '../phase/runner.js';
-import type { Violation } from '../types.js';
 
 const RULE = 'duplicate-string-literal';
 
@@ -36,20 +32,9 @@ async function findings(path: string, source: string): Promise<string[]> {
   return out.filter((f) => f.ruleId === RULE).map((f) => `${f.line}:${f.symbol}`);
 }
 
-/** The legacy per-AST detector's findings for the same file (parity). */
-async function legacyFindings(path: string, source: string): Promise<string[]> {
-  const adapter = LanguageRegistry.getInstance().getAdapterForFile(path) as LanguageAdapter;
-  const ast = parseFile(path, source);
-  const raw = await (new UniversalDRYAnalyzer() as unknown as {
-    analyzeAST(ast: unknown, a: LanguageAdapter, c: unknown, s: string): Promise<Violation[]>;
-  }).analyzeAST(ast, adapter, { checkImports: false, checkStrings: true, checkExpressionSimilarity: false }, source);
-  return raw.filter((v) => v.rule === RULE).map((v) => `${v.line}:${v.symbol}`);
-}
-
-/** Expect no finding from either path. */
+/** Expect no finding. */
 async function expectNone(path: string, source: string): Promise<void> {
   expect(await findings(path, source)).toEqual([]);
-  expect(await legacyFindings(path, source)).toEqual([]);
 }
 
 describe('criterion 1 — asserted expected values in tests are not reported', () => {
@@ -162,7 +147,7 @@ describe('criterion 2 — a repeated test literal that is not an asserted expect
 });
 
 describe('criterion 3 — source repetition is reported as before', () => {
-  it('a value repeated in source is reported by both paths, identically', async () => {
+  it('a value repeated in source is reported', async () => {
     const src = `
       export function a() { return send('connection refused by host'); }
       export function b() { if (x === 'connection refused by host') return 1; return 0; }
@@ -170,7 +155,6 @@ describe('criterion 3 — source repetition is reported as before', () => {
     `;
     const nu = await findings('src/net.ts', src);
     expect(nu).toEqual(["2:'connection refused by host'"]);
-    expect(await legacyFindings('src/net.ts', src)).toEqual(nu);
   });
 
   it('a non-assertion call named like a predicate does not exempt (checkValue / validate)', async () => {

@@ -1,38 +1,18 @@
 /**
- * Spec 68 §3.2 — parity: the migrated `duplicate-import` rule reproduces the
- * old `UniversalDRYAnalyzer.checkDuplicateImports` findings exactly.
- *
- * `checkDuplicateImports` is the one import-servable DRY detector (the other
- * five read code blocks / string literals the `imports` fact cannot serve), so
- * this test runs both paths for that single rule and asserts the identity
- * multisets are equal and non-empty. The legacy side is `analyzeAST` with the
- * other DRY checks disabled (`checkImports: true`, everything else off) so the
- * only dry finding emitted is `duplicate-import`.
- *
- * The per-file grouping is the load-bearing property: the legacy detector ran
- * once per AST, so two files importing the same module once each are NOT
- * duplicates. The multi-file case pins that the corpus-wide `imports` fact does
- * not collapse the two single imports into a false positive.
+ * Spec 68 §3.2 — the `duplicate-import` rule through the pipeline's DRY slice
+ * (with `checkImports: true`, which gates it on): what fires, where it is
+ * anchored, and the per-file grouping.
  */
 
 import { describe, it, expect, beforeAll } from 'vitest';
-import { initializeLanguages, initParsers, LanguageRegistry } from '../languages/index.js';
-import { parseFile } from '../languages/adapterBridge.js';
-import type { LanguageAdapter } from '../languages/types.js';
-import { UniversalDRYAnalyzer } from '../analyzers/universal/UniversalDRYAnalyzer.js';
+import { initializeLanguages, initParsers } from '../languages/index.js';
 import { runDrySlice } from '../phase/runner.js';
 import { dryRules } from '../phase/rules/dry.js';
-import type { Violation } from '../types.js';
 
-let adapter: LanguageAdapter;
-let analyzer: UniversalDRYAnalyzer;
 
 beforeAll(async () => {
   initializeLanguages();
   await initParsers();
-  adapter = LanguageRegistry.getInstance().getAdapterForFile('parity.ts')!;
-  if (!adapter) throw new Error('TypeScript adapter not registered');
-  analyzer = new UniversalDRYAnalyzer();
 }, 30_000);
 
 /** The identity tuple a parity test pins — file, line, column, rule, severity. */
@@ -40,31 +20,15 @@ function key(f: { file: string; line?: number; column?: number; rule: string; se
   return `${f.file}:${f.line ?? 0}:${f.column ?? 0}:${f.rule}:${f.severity}`;
 }
 
-/** Run the old `checkDuplicateImports` and the new slice, return the identity multisets. */
+/** Run the DRY slice with imports on; return the duplicate-import identity multiset and raw findings. */
 async function parity(source: string) {
-  const ast = parseFile('parity.ts', source);
-  expect(ast, 'fixture failed to parse').not.toBeNull();
-  const oldRaw = await (analyzer as unknown as {
-    analyzeAST(ast: unknown, a: LanguageAdapter, c: unknown, s: string): Promise<Violation[]>;
-  }).analyzeAST(ast, adapter, {
-    checkImports: true,
-    checkStrings: false,
-    checkExpressionSimilarity: false,
-  }, source);
-  const old = oldRaw
-    .filter((v) => v.rule === 'duplicate-import')
-    .map((v) => key({ file: v.file, line: v.line, column: v.column, rule: v.rule, severity: v.severity }))
-    .sort();
-
-  // Thread the same config the legacy side runs under: `checkImports: true` gates
-  // the migrated `duplicate-import` rule on (default off), matching `analyzeAST`.
   const fresh = await runDrySlice([{ path: 'parity.ts', content: source }], { checkImports: true });
   const nu = fresh
     .filter((f) => f.ruleId === 'duplicate-import')
     .map((f) => key({ file: f.file, line: f.line, column: f.column, rule: f.ruleId, severity: f.severity }))
     .sort();
 
-  return { old, nu, fresh };
+  return { nu, fresh };
 }
 
 /** The first import of `./mod` most parity cases start from. */
@@ -76,7 +40,7 @@ async function importDups(path: string, lines: string[]) {
   return fresh.filter((f) => f.ruleId === 'duplicate-import');
 }
 
-describe('Spec 68 dry parity (new analyze(ctx) === old checkDuplicateImports)', () => {
+describe('Spec 68 duplicate-import', () => {
   it('covers exactly the six import/string/code-block/history-servable DRY rules', () => {
     expect(dryRules.map((r) => r.id)).toEqual([
       'duplicate-import',
@@ -94,8 +58,7 @@ describe('Spec 68 dry parity (new analyze(ctx) === old checkDuplicateImports)', 
       "import { b } from './mod';",
       '',
     ].join('\n');
-    const { old, nu, fresh } = await parity(source);
-    expect(nu).toEqual(old);
+    const { nu, fresh } = await parity(source);
     expect(nu.length).toBe(1);
     // The first import is line 1, column 1 (1-based); the module source is the symbol.
     expect(fresh[0]).toMatchObject({
@@ -113,8 +76,7 @@ describe('Spec 68 dry parity (new analyze(ctx) === old checkDuplicateImports)', 
       "import { c } from './mod';",
       '',
     ].join('\n');
-    const { old, nu, fresh } = await parity(source);
-    expect(nu).toEqual(old);
+    const { nu, fresh } = await parity(source);
     expect(nu.length).toBe(1);
     expect(fresh[0]).toMatchObject({ line: 1, column: 1, message: 'Module "./mod" is imported 3 times, on lines 1, 2 and 3' });
   });
@@ -125,8 +87,7 @@ describe('Spec 68 dry parity (new analyze(ctx) === old checkDuplicateImports)', 
       "import { b } from './other';",
       '',
     ].join('\n');
-    const { old, nu } = await parity(source);
-    expect(nu).toEqual(old);
+    const { nu } = await parity(source);
     expect(nu.length).toBe(0);
   });
 
@@ -136,8 +97,7 @@ describe('Spec 68 dry parity (new analyze(ctx) === old checkDuplicateImports)', 
       "import { x } from './side';",
       '',
     ].join('\n');
-    const { old, nu } = await parity(source);
-    expect(nu).toEqual(old);
+    const { nu } = await parity(source);
     expect(nu.length).toBe(1);
   });
 

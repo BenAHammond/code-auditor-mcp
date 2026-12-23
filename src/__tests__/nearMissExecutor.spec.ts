@@ -39,9 +39,7 @@ import type { LanguageAdapter } from '../languages/types.js';
 import type { ThresholdValues } from '../phase/types.js';
 import { DEFAULT_SOLID_CONFIG } from '../config/solidConfig.js';
 import { solidViolations } from './helpers/solidFindings.js';
-import { UniversalDRYAnalyzer, DEFAULT_DRY_CONFIG } from '../analyzers/universal/UniversalDRYAnalyzer.js';
-import { runShortcutsSlice, runSecretsSlice, runDataAccessSlice, runLoopQueriesSlice, runSecuritySlice, runDocumentationSlice, runFileHeadersSlice } from '../phase/runner.js';
-import { UniversalSecurityAnalyzer, DEFAULT_SECURITY_CONFIG } from '../analyzers/universal/UniversalSecurityAnalyzer.js';
+import { runShortcutsSlice, runSecretsSlice, runDataAccessSlice, runLoopQueriesSlice, runSecuritySlice, runSecurityDefectsSlice, runDrySlice, runDocumentationSlice, runFileHeadersSlice } from '../phase/runner.js';
 import { UniversalSchemaAnalyzer, DEFAULT_SCHEMA_CONFIG } from '../analyzers/universal/UniversalSchemaAnalyzer.js';
 import { scanFile } from '../componentScanner.js';
 import { analyzeComponent, DEFAULT_REACT_CONFIG } from '../analyzers/reactAnalyzer.js';
@@ -50,8 +48,6 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 let tsAdapter: LanguageAdapter;
-let dry: UniversalDRYAnalyzer;
-let security: UniversalSecurityAnalyzer;
 let schema: UniversalSchemaAnalyzer;
 let tmpDir: string;
 
@@ -60,8 +56,6 @@ beforeAll(async () => {
   await initParsers();
   tsAdapter = LanguageRegistry.getInstance().getAdapterForFile('test.ts')!;
   if (!tsAdapter) throw new Error('TypeScript adapter not registered');
-  dry = new UniversalDRYAnalyzer();
-  security = new UniversalSecurityAnalyzer();
   schema = new UniversalSchemaAnalyzer();
   tmpDir = await mkdtemp(join(tmpdir(), 'ca-nearmiss-exec-'));
 }, 30_000);
@@ -91,21 +85,15 @@ const runSolid: Runner = async (code) => {
   return ruleIds(vs);
 };
 
-/** DRY — strings/imports are opt-in; enable them so the near-miss actually
- *  exercises each guard rather than tripping a disabled gate. Structural
- *  similarity is unconditional (the select-gate was removed). */
-const DRY_FULL_CONFIG = {
-  ...DEFAULT_DRY_CONFIG,
-  checkStrings: true,
-  checkImports: true,
-  checkExpressionSimilarity: true,
-};
-const runDry: Runner = async (code) => {
-  const ast = parseFile('dry-nearmiss.ts', code)!;
-  if (!ast) throw new Error('failed to parse dry near-miss');
-  const vs = await (dry as any).analyzeAST(ast, tsAdapter, DRY_FULL_CONFIG, code);
-  return ruleIds(vs);
-};
+/** DRY — the pipeline's DRY slice. Strings/imports are opt-in; enable them so
+ *  the near-miss actually exercises each guard rather than tripping a disabled
+ *  gate. Structural similarity is unconditional (the select-gate was removed). */
+const runDry: Runner = async (code) =>
+  (await runDrySlice([{ path: 'dry-nearmiss.ts', content: code }], {
+    checkStrings: true,
+    checkImports: true,
+    checkExpressionSimilarity: true,
+  })).map((f) => f.ruleId);
 
 /** Data-access — SQL injection / query-shape / loop / hardcoded-connection
  *  guards. The deleted `UniversalDataAccessAnalyzer` emitted five rules across
@@ -135,13 +123,10 @@ const runSecrets: Runner = async (code) =>
 const runShortcuts: Runner = async (code) =>
   (await runShortcutsSlice([{ path: 'shortcuts-nearmiss.spec.ts', content: code }])).map((f) => f.ruleId);
 
-/** Security — command-injection / dynamic-require / unescaped-HTML guards. */
-const runSecurity: Runner = async (code) => {
-  const ast = parseFile('security-nearmiss.ts', code)!;
-  if (!ast) throw new Error('failed to parse security near-miss');
-  const vs = await (security as any).analyzeAST(ast, tsAdapter, DEFAULT_SECURITY_CONFIG, code);
-  return ruleIds(vs);
-};
+/** Security — command-injection / dynamic-require / unescaped-HTML guards,
+ *  through the pipeline's security-defects slice. */
+const runSecurity: Runner = async (code) =>
+  (await runSecurityDefectsSlice([{ path: 'security-nearmiss.ts', content: code }])).map((f) => f.ruleId);
 
 /** Documentation — the pipeline emits documentation rules from the phase
  *  slices (`runDocumentationSlice` for the five symbol rules,

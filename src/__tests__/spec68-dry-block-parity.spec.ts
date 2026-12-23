@@ -1,48 +1,24 @@
 /**
- * Spec 68 §3.2 — parity: the three migrated code-block DRY rules reproduce the
- * old `UniversalDRYAnalyzer`'s findings exactly.
- *
- * `dry/duplicate`, `dry/structural-similarity` and `dry/similar-expression` all
- * read the new `code-block` fact (blocks + shape fragments), which the
- * `codeBlocks.ts` producer projects with no threshold and no dedup. This test
- * runs BOTH paths — the still-live `UniversalDRYAnalyzer.analyzeAST` and the new
- * `runDrySlice` — and asserts the identity multiset (file, line, column, rule,
- * severity) is equal and non-empty for each rule.
- *
- * The load-bearing property is the per-file split: the legacy `analyzeAST` ran
- * once per AST, so a block in file A is never compared against a block in file
- * B. The migrated rules partition the corpus-wide `code-block` fact by `file`
- * and run their filter → dedupe → compare within one file.
+ * Spec 68 §3.2 — the code-block DRY rules (`dry/duplicate`,
+ * `dry/structural-similarity`, `dry/similar-expression`) on small fixtures run
+ * through the pipeline's DRY slice. Each case pins the identity (file, line,
+ * column, rule, severity) of what fires.
  *
  * Each case lowers `minLineThreshold` to 5 (the default 15 would need a much
  * larger fixture) and isolates the rule under test by disabling
- * `checkExpressionSimilarity` (structural similarity runs unconditionally — its
- * select-gate was deleted), the same as the legacy `checkImports`/`checkStrings`
- * isolation in the sibling dry-parity test. The normalization flags
- * (`ignoreComments`/`ignoreWhitespace`)
- * are left at their defaults on both paths — the producer pins them true and
- * they are not part of the rules' declared threshold surface.
+ * `checkExpressionSimilarity` where it is not the subject.
  */
 
 import { describe, it, expect, beforeAll } from 'vitest';
-import { initializeLanguages, initParsers, LanguageRegistry } from '../languages/index.js';
-import { parseFile } from '../languages/adapterBridge.js';
-import type { LanguageAdapter } from '../languages/types.js';
-import { UniversalDRYAnalyzer } from '../analyzers/universal/UniversalDRYAnalyzer.js';
+import { initializeLanguages, initParsers } from '../languages/index.js';
 import { runDrySlice } from '../phase/runner.js';
-import type { Violation } from '../types.js';
 
 const BLOCK_RULES = new Set(['dry/duplicate', 'dry/structural-similarity', 'dry/similar-expression']);
 
-let adapter: LanguageAdapter;
-let analyzer: UniversalDRYAnalyzer;
 
 beforeAll(async () => {
   initializeLanguages();
   await initParsers();
-  adapter = LanguageRegistry.getInstance().getAdapterForFile('parity.ts')!;
-  if (!adapter) throw new Error('TypeScript adapter not registered');
-  analyzer = new UniversalDRYAnalyzer();
 }, 30_000);
 
 /**
@@ -77,37 +53,26 @@ function key(f: { file: string; line?: number; column?: number; rule: string; se
   return `${f.file}:${f.line ?? 0}:${f.column ?? 0}:${f.rule}:${f.severity}`;
 }
 
-/** Run the old `analyzeAST` and the new slice, return the per-rule identity multisets. */
+/** Run the DRY slice; return its per-rule identity multiset and raw findings. */
 async function parity(source: string, config: Record<string, unknown>) {
-  const ast = parseFile('parity.ts', source);
-  expect(ast, 'fixture failed to parse').not.toBeNull();
-  const oldRaw = await (analyzer as unknown as {
-    analyzeAST(ast: unknown, a: LanguageAdapter, c: unknown, s: string): Promise<Violation[]>;
-  }).analyzeAST(ast, adapter, { checkImports: false, checkStrings: false, ...config }, source);
-  const old = oldRaw
-    .filter((v) => BLOCK_RULES.has(v.rule))
-    .map((v) => key({ file: v.file, line: v.line, column: v.column, rule: v.rule, severity: v.severity }))
-    .sort();
-
   const fresh = await runDrySlice([{ path: 'parity.ts', content: source }], config);
   const nu = fresh
     .filter((f) => BLOCK_RULES.has(f.ruleId))
     .map((f) => key({ file: f.file, line: f.line, column: f.column, rule: f.ruleId, severity: f.severity }))
     .sort();
 
-  return { old, nu, fresh };
+  return { nu, fresh };
 }
 
-describe('Spec 68 code-block DRY parity (new analyze(ctx) === old UniversalDRYAnalyzer)', () => {
+describe('Spec 68 code-block DRY rules', () => {
   it('two identical for-loops fire dry/duplicate once, anchored at the later block', async () => {
     const source = [
       ...processRows(rowLoop('row', 'rows', 'push'), rowLoop('row', 'rows', 'push')),
     ].join('\n');
-    const { old, nu, fresh } = await parity(source, {
+    const { nu, fresh } = await parity(source, {
       minLineThreshold: 5,
       checkExpressionSimilarity: false,
     });
-    expect(nu).toEqual(old);
     expect(nu.length).toBe(1);
     const dup = fresh.filter((f) => f.ruleId === 'dry/duplicate');
     expect(dup.length).toBe(1);
@@ -122,11 +87,10 @@ describe('Spec 68 code-block DRY parity (new analyze(ctx) === old UniversalDRYAn
     const source = [
       ...processRows(rowLoop('row', 'rows', 'pushA'), rowLoop('item', 'items', 'pushB')),
     ].join('\n');
-    const { old, nu, fresh } = await parity(source, {
+    const { nu, fresh } = await parity(source, {
       minLineThreshold: 5,
       checkExpressionSimilarity: false,
     });
-    expect(nu).toEqual(old);
     expect(nu.length).toBe(1);
     // No exact duplicate (different identifiers); the one finding is structural.
     expect(fresh.filter((f) => f.ruleId === 'dry/structural-similarity')).toHaveLength(1);
@@ -139,10 +103,9 @@ describe('Spec 68 code-block DRY parity (new analyze(ctx) === old UniversalDRYAn
       'info.resultSummary = { completedAt: now, tables: t, tableCounts: tc, stagingCounts: sc, steps: st };',
       'info.resultSummary = { completedAt: now, tables: t, tableCounts: tc, stagingCounts: sc, steps: st, durationMs: d };',
     ].join('\n');
-    const { old, nu, fresh } = await parity(source, {
+    const { nu, fresh } = await parity(source, {
       checkExpressionSimilarity: true,
     });
-    expect(nu).toEqual(old);
     expect(nu.length).toBe(1);
     const expr = fresh.filter((f) => f.ruleId === 'dry/similar-expression');
     expect(expr.length).toBe(1);

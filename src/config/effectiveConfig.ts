@@ -21,7 +21,7 @@ import { RULE_ANALYZER } from '../phase/rules/registry.js';
 import type { ThresholdSource } from '../types.js';
 
 import { DEFAULT_SOLID_CONFIG } from './solidConfig.js';
-import { DEFAULT_DRY_CONFIG } from '../analyzers/universal/UniversalDRYAnalyzer.js';
+import { DEFAULT_DRY_CONFIG } from './dryConfig.js';
 import { DEFAULT_DATA_ACCESS_CONFIG } from '../languages/readers/dataAccessCandidates.js';
 import { DEFAULT_STYLES_CONFIG } from '../analyzers/universal/UniversalStylesAnalyzer.js';
 import { DEFAULT_CONVENTIONS_CONFIG } from '../analyzers/universal/UniversalConventionsAnalyzer.js';

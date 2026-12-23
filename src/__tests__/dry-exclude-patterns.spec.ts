@@ -1,17 +1,14 @@
 /**
- * `excludePatterns` means one thing on both DRY paths: the legacy
- * `UniversalDRYAnalyzer` class and the pipeline's DRY rules match the
- * configured globs with picomatch, relative to the project root — the same
- * matcher `excludePaths` uses. The legacy class once used a hand-rolled
- * glob-to-regex that read `{a,b}` as literal braces and matched a root-relative
- * pattern (`b.ts`) against the absolute path, so neither form excluded anything.
+ * The pipeline's DRY rules match the configured `excludePatterns` globs with
+ * picomatch, relative to the project root — the same matcher `excludePaths`
+ * uses — so `{a,b}` alternation and a root-relative pattern (`b.ts`) both
+ * exclude the files they name.
  */
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { mkdtemp, writeFile, rm } from 'fs/promises';
 import { join, basename } from 'path';
 import { tmpdir } from 'os';
 import { initParsers, initializeLanguages } from '../languages/index.js';
-import { UniversalDRYAnalyzer } from '../analyzers/universal/UniversalDRYAnalyzer.js';
 import { analyzeDry, buildCodeBlocks } from '../phase/runner.js';
 
 /** A function long enough (> the 15-line floor), written twice per file. */
@@ -41,11 +38,6 @@ afterAll(async () => {
   await rm(dir, { recursive: true, force: true });
 });
 
-async function legacyCited(excludePatterns: string[]): Promise<string[]> {
-  const result = await new UniversalDRYAnalyzer().analyze(files, { excludePatterns, projectRoot: dir });
-  return [...new Set(result.violations.map((v) => basename(v.file)))].sort();
-}
-
 async function pipelineCited(excludePatterns: string[]): Promise<string[]> {
   const { readFile } = await import('fs/promises');
   const inputs = await Promise.all(files.map(async (path) => ({ path, content: await readFile(path, 'utf8') })));
@@ -54,10 +46,8 @@ async function pipelineCited(excludePatterns: string[]): Promise<string[]> {
   return [...new Set(findings.map((f) => basename(f.file)))].sort();
 }
 
-describe.each([
-  ['legacy UniversalDRYAnalyzer', legacyCited],
-  ['pipeline DRY rules', pipelineCited],
-])('%s — excludePatterns', (_label, cited) => {
+describe('pipeline DRY rules — excludePatterns', () => {
+  const cited = pipelineCited;
   it('reports every file when nothing is excluded (non-vacuous)', async () => {
     expect(await cited([])).toEqual(['a.ts', 'b.ts', 'c.ts']);
   });

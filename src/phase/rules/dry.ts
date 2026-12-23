@@ -43,6 +43,7 @@
  */
 
 import { declareNeeds } from '../languageCoverage.js';
+import { DEFAULT_DRY_CONFIG } from '../../config/dryConfig.js';
 import type { RuleDefinition, Finding, ClonePairHistoryFact, ThresholdValues } from '../types.js';
 import type { ImportFact } from '../../facts/imports.js';
 import type { StringLiteralFact } from '../../facts/literals.js';
@@ -304,20 +305,13 @@ export interface DryBlockConfig {
   minShapeNames?: number;
 }
 
-/**
- * The defaults re-declared from `DEFAULT_DRY_CONFIG` (UniversalDRYAnalyzer.ts) —
- * the same merge the legacy `analyzeAST` did before extraction. `excludePatterns`
- * is verbatim (the test/spec/tests-dir globs). `checkStructuralSimilarity` was
- * deleted (§15 — config tunes similarity, never selects which pairs are compared);
- * `checkExpressionSimilarity` remains in the merged shape for config-surface
- * compatibility until its own deletion drops it.
- */
+/** The block rules' share of the DRY defaults (config/dryConfig.ts). */
 const DRY_BLOCK_DEFAULTS: DryBlockConfig = {
-  minLineThreshold: 15,
-  similarityThreshold: 0.85,
-  excludePatterns: [],
-  checkExpressionSimilarity: true,
-  minShapeNames: 4,
+  minLineThreshold: DEFAULT_DRY_CONFIG.minLineThreshold,
+  similarityThreshold: DEFAULT_DRY_CONFIG.similarityThreshold,
+  excludePatterns: DEFAULT_DRY_CONFIG.excludePatterns,
+  checkExpressionSimilarity: DEFAULT_DRY_CONFIG.checkExpressionSimilarity,
+  minShapeNames: DEFAULT_DRY_CONFIG.minShapeNames,
 };
 
 /** Merge the (default-merged) thresholds onto the block defaults. */

@@ -1,8 +1,7 @@
 /**
- * Spec-19 item 22 — duplicate-import useless positive.
- * Same import line as another hook file (lodash imported twice).
- * Verdict: USELESS — cross-file import sharing is normal.
- * duplicate-import is retired (checkImports: false). Produces 0 violations.
+ * Spec-19 item 22 — duplicate-import within one file.
+ * Two statements import 'lodash' in this file; they should be one import, so
+ * duplicate-import reports the pair (1 finding).
  */
 
 import { debounce } from 'lodash';

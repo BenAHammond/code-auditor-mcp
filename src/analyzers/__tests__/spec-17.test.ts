@@ -24,8 +24,7 @@ import { fileURLToPath } from 'url';
 import { initializeLanguages, initParsers } from '../../languages/index.js';
 import { LanguageRegistry } from '../../languages/LanguageRegistry.js';
 import { UniversalSchemaAnalyzer } from '../universal/UniversalSchemaAnalyzer.js';
-import { UniversalDRYAnalyzer } from '../universal/UniversalDRYAnalyzer.js';
-import { runDataAccessSlice, runLoopQueriesSlice, runSecuritySlice, runDocumentationSlice, runFileHeadersSlice, runFileSymbolsSlice } from '../../phase/runner.js';
+import { runDataAccessSlice, runLoopQueriesSlice, runSecuritySlice, runDrySlice, runDocumentationSlice, runFileHeadersSlice, runFileSymbolsSlice } from '../../phase/runner.js';
 import { solidViolations } from '../../__tests__/helpers/solidFindings.js';
 import { DEFAULT_SOLID_CONFIG } from '../../config/solidConfig.js';
 import type { ASTNode } from '../../languages/types.js';
@@ -256,7 +255,13 @@ describe('Spec-17 R2 — Schema Analyzer', () => {
 // ── R3: DRY Analyzer ────────────────────────────────────────────────────────
 
 describe('Spec-17 R3 — DRY Analyzer', () => {
-  const analyzer = new UniversalDRYAnalyzer();
+  /** The pipeline's DRY findings for one fixture, shaped as `{ errors, violations }`. */
+  const analyzer = {
+    async analyze(files: string[], config: ThresholdValues) {
+      const found = await runDrySlice(files.map((path) => ({ path, content: readFileSync(path, 'utf8') })), config);
+      return { errors: [] as unknown[], violations: found.map((f) => ({ ...f, rule: f.ruleId })) };
+    },
+  };
 
   it('R3.1 — unique 74-line method produces zero duplicate findings (fixture 11)', async () => {
     const file = join(FIXTURES, 'unique-method-74-lines.ts');
@@ -408,45 +413,6 @@ describe('Spec-17 R5 — SOLID rules', () => {
 describe('Spec-17 R8 — Node-type regression guards', () => {
   const fixture = join(FIXTURES, 'node-type-regression.ts');
 
-  it('DRY isSignificantBlock recognizes all significant block types', async () => {
-    const registry = LanguageRegistry.getInstance();
-    const adapter = registry.getAdapterForFile(fixture);
-    if (!adapter) throw new Error('No adapter for fixture');
-
-    const src = readFileSync(fixture, 'utf8');
-    const ast = await adapter.parse(fixture, src);
-
-    const dryAnalyzer = new UniversalDRYAnalyzer();
-    // Access private helpers via type-cast
-    const { isSignificantBlock, isStringLiteral } = dryAnalyzer as any;
-
-    const found: Set<string> = new Set();
-    const expected = new Set([
-      'for_statement', 'for_in_statement', 'if_statement', 'while_statement',
-      'do_statement', 'switch_statement', 'try_statement',
-      'string', 'template_string',
-    ]);
-
-    function walk(node: ASTNode): void {
-      if (isSignificantBlock(node, adapter)) {
-        found.add(node.type);
-      }
-      if (isStringLiteral(node, adapter)) {
-        found.add(node.type);
-      }
-      for (const child of node.children || []) {
-        walk(child);
-      }
-    }
-    walk(ast.root);
-
-    // Every expected node type must be found — if tree-sitter renames one,
-    // the matching Set will be missing an entry.
-    for (const expectedType of expected) {
-      expect(found, `Node type "${expectedType}" not recognized — tree-sitter rename?`).toContain(expectedType);
-    }
-  });
-
   it('SOLID walkAST callbacks recognize switch/throw/new/instanceof', async () => {
     const registry = LanguageRegistry.getInstance();
     const adapter = registry.getAdapterForFile(fixture);
@@ -505,7 +471,6 @@ describe('Spec-17 R8 — Node-type regression guards', () => {
 describe('Spec-17 R7 — critical only from the ledger-approved set', () => {
   const universalAnalyzers = [
     { name: 'UniversalSchemaAnalyzer', analyzer: new UniversalSchemaAnalyzer() },
-    { name: 'UniversalDRYAnalyzer', analyzer: new UniversalDRYAnalyzer() },
   ];
 
   // The exact set of rules the ledger authorizes to ship at critical, reachable
