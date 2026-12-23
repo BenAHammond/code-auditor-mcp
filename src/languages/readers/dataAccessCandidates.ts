@@ -2637,7 +2637,7 @@ function isBoundIdentifierCall(node: ASTNode, scan: DataAccessScanContext): bool
   if (!handleEnv) return false;
   if (adapter.callTarget(node) === null) return false;
   const callee = getCallExpressionCallee(node, adapter);
-  if (!callee || callee.type !== 'identifier') return false;
+  if (!callee || !adapter.isIdentifier(callee)) return false;
   const name = adapter.getNodeText(callee, sourceCode);
   return !!name && handleEnv.bindings.has(name);
 }
@@ -2737,7 +2737,7 @@ function siteDialectIdentity(node: ASTNode, scan: DataAccessScanContext): SiteDi
   const { adapter, sourceCode } = scan;
   const callee = getCallExpressionCallee(node, adapter);
   if (!callee) return { calleeType: null, name: null, receiver: null };
-  if (callee.type === 'identifier') {
+  if (adapter.isIdentifier(callee)) {
     return { calleeType: 'identifier', name: adapter.getNodeText(callee, sourceCode) || null, receiver: null };
   }
   if (adapter.memberAccess(callee) !== null) {
@@ -3029,7 +3029,7 @@ export function extractLoopCallSites(ast: AST, adapter: LanguageAdapter, sourceC
   const out: LoopCallSite[] = [];
   for (const node of adapter.findNodes(ast, { custom: (n) => adapter.callTarget(n) !== null })) {
     const callee = node.children?.[0];
-    if (!callee || (callee.type !== 'identifier' && adapter.memberAccess(callee) === null)) continue;
+    if (!callee || (!adapter.isIdentifier(callee) && adapter.memberAccess(callee) === null)) continue;
     const enclosing = findEnclosingLoop(node, adapter, sourceCode);
     if (!enclosing) continue;
     const passes = loopPasses(node, enclosing.loops, adapter, sourceCode);

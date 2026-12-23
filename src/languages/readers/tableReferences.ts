@@ -514,7 +514,7 @@ function readSqlValue(node: ASTNode, ast: AST, adapter: LanguageAdapter, sourceC
     formatted.values.forEach((v, i) => parts.push({ value: v.node, scalar: v.scalar }, { text: formatted.pieces[i + 1] }));
     return joinSqlParts(parts, ast, adapter, sourceCode, depth);
   }
-  if (n.type === 'identifier' && adapter.resolveLocalConstant && depth < MAX_SQL_VALUE_DEPTH) {
+  if (adapter.isIdentifier(n) && adapter.resolveLocalConstant && depth < MAX_SQL_VALUE_DEPTH) {
     const resolved = adapter.resolveLocalConstant(n, ast, sourceCode);
     if (!resolved || resolved.initText === '__imported_constant__') return { unreadable: true };
     // The constant's value node, not its initializer text: `"a" + x + "b"`
@@ -585,7 +585,7 @@ function readConstantSqlValue(
   const value = resolved.valueNode ?? findDeclaratorValue(identifier, resolved.declLine, ast, adapter, sourceCode);
   if (!value) return { reading: null, hasValue: false };
   if (isSqlComposition(value, adapter)) return { reading: readSqlValue(value, ast, adapter, sourceCode, 1), hasValue: true };
-  if (unwrapExpression(value, adapter).type === 'identifier') {
+  if (adapter.isIdentifier(unwrapExpression(value, adapter))) {
     const chained = readSqlValue(value, ast, adapter, sourceCode, 1);
     if ('texts' in chained && chained.texts.length > 0) return { reading: chained, hasValue: true };
   }
@@ -700,7 +700,7 @@ function partialTexts(node: ASTNode, ast: AST, adapter: LanguageAdapter, sourceC
     return partialTexts(template.format, ast, adapter, sourceCode, depth)
       .map((t) => t.replace(template.verbs, (m) => (m === template.escapedPercent ? '%' : OPAQUE_PART)));
   }
-  if (n.type === 'identifier' && adapter.resolveLocalConstant && depth < MAX_SQL_VALUE_DEPTH) {
+  if (adapter.isIdentifier(n) && adapter.resolveLocalConstant && depth < MAX_SQL_VALUE_DEPTH) {
     const resolved = adapter.resolveLocalConstant(n, ast, sourceCode);
     const value = resolved && resolved.initText !== '__imported_constant__'
       ? resolved.valueNode ?? findDeclaratorValue(adapter.getNodeText(n, sourceCode).trim(), resolved.declLine, ast, adapter, sourceCode)
@@ -923,7 +923,7 @@ function readSqlArgument(arg: ASTNode, ast: AST, adapter: LanguageAdapter, sourc
   if (adapter.isStringLiteral(arg)) return { k: 'lit', r: [arg.range[0], arg.range[1]] };
   if (NOT_SQL_ARGUMENT_TYPES.has(arg.type)) return null;
   const text = adapter.getNodeText(arg, sourceCode).trim();
-  if (arg.type !== 'identifier') {
+  if (!adapter.isIdentifier(arg)) {
     // A conditional or concatenation (or a parenthesized literal) is read whole
     // by the one SQL value reader; anything else cannot be read.
     if (isSqlComposition(arg, adapter)) return argReadingFromValue(readSqlValue(arg, ast, adapter, sourceCode), compactArgumentText(text));
