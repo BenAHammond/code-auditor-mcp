@@ -187,6 +187,10 @@ class LuaPredicates implements NodePredicates {
     return objectKeysOf(LUA_SHAPES, node);
   }
 
+  namespaceBindings(_root: ASTNode): ReadonlySet<string> {
+    return new Set();
+  }
+
   describeLoop(node: ASTNode): LoopShape {
     const n = getRawNode(node);
     if (!LOOP_TYPES.has(n.type)) return NOT_A_LOOP;

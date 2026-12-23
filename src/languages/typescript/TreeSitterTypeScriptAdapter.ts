@@ -1050,6 +1050,18 @@ class TsPredicatesOptional extends TsPublicApi {
     return objectKeysOf(TS_SHAPES, node);
   }
 
+  namespaceBindings(root: ASTNode): ReadonlySet<string> {
+    const names = new Set<string>();
+    for (const statement of getRawNode(root).namedChildren) {
+      if (statement?.type !== 'import_statement') continue;
+      for (const space of statement.descendantsOfType('namespace_import')) {
+        const name = space?.namedChildren.find((child) => child?.type === 'identifier');
+        if (name) names.add(name.text);
+      }
+    }
+    return names;
+  }
+
   isLoop(node: ASTNode): boolean {
     const type = (getRawNode(node)).type;
     return (

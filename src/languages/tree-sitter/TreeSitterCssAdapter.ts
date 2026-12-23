@@ -181,7 +181,48 @@ class CssAstSupport extends CssParserCore {
 // Extraction + predicates slice (all stubs for CSS/SCSS)
 // ---------------------------------------------------------------------------
 
-class CssLanguageSupport extends CssAstSupport {
+/** The syntax-shape primitives (calls, members, strings, imports): CSS/SCSS has none of these shapes. */
+class CssShapeSupport extends CssAstSupport {
+  /** CSS has no calls with arguments. @returns Nothing. */
+  callArguments(_call: ASTNode): readonly ASTNode[] {
+    return [];
+  }
+
+  /** CSS has no code calls. @returns Null. */
+  callTarget(_call: ASTNode): CallTarget | null {
+    return null;
+  }
+
+  /** CSS has no member accesses. @returns Null. */
+  memberAccess(_node: ASTNode): MemberAccess | null {
+    return null;
+  }
+
+  /** CSS strings are declaration values, not code literals; readers never ask. @returns Null. */
+  literalStringValue(_node: ASTNode): string | null {
+    return null;
+  }
+
+  /** CSS has no template literals. @returns false. */
+  isTemplateLiteral(_node: ASTNode): boolean {
+    return false;
+  }
+
+  /** CSS has no constructions. @returns Null. */
+  constructedType(_node: ASTNode): ASTNode | null {
+    return null;
+  }
+
+  objectKeys(_node: ASTNode): string[] | null {
+    return null;
+  }
+
+  namespaceBindings(_root: ASTNode): ReadonlySet<string> {
+    return new Set();
+  }
+}
+
+class CssLanguageSupport extends CssShapeSupport {
   // -- Language-Specific Extraction -----------------------------------------
   // CSS/SCSS has no functions, classes, imports, or exports.
 
@@ -218,40 +259,6 @@ class CssLanguageSupport extends CssAstSupport {
 
   isLoop(_node: ASTNode): boolean {
     return false;
-  }
-
-  /** CSS has no calls with arguments. @returns Nothing. */
-  callArguments(_call: ASTNode): readonly ASTNode[] {
-    return [];
-  }
-
-  /** CSS has no code calls. @returns Null. */
-  callTarget(_call: ASTNode): CallTarget | null {
-    return null;
-  }
-
-  /** CSS has no member accesses. @returns Null. */
-  memberAccess(_node: ASTNode): MemberAccess | null {
-    return null;
-  }
-
-  /** CSS strings are declaration values, not code literals; readers never ask. @returns Null. */
-  literalStringValue(_node: ASTNode): string | null {
-    return null;
-  }
-
-  /** CSS has no template literals. @returns false. */
-  isTemplateLiteral(_node: ASTNode): boolean {
-    return false;
-  }
-
-  /** CSS has no constructions. @returns Null. */
-  constructedType(_node: ASTNode): ASTNode | null {
-    return null;
-  }
-
-  objectKeys(_node: ASTNode): string[] | null {
-    return null;
   }
 
   /** CSS has no loops. @returns The not-a-loop shape. */

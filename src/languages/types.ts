@@ -306,6 +306,13 @@ export interface NodePredicates {
   constructedType(node: ASTNode): ASTNode | null;
   /** The keys an object literal names (`{ model, env: e }` → `model`, `env`); null for anything that is not one. */
   objectKeys(node: ASTNode): string[] | null;
+  /**
+   * The names a file binds to a whole imported package or namespace (Go: an
+   * import's alias, else its package name; TypeScript: `import * as x`). Such a
+   * name reaches the package's declarations (`model.KindAdmin`); it never holds
+   * a value. Empty in languages without package imports.
+   */
+  namespaceBindings(root: ASTNode): ReadonlySet<string>;
   isVariableDeclaration(node: ASTNode): boolean;
   /** A string literal in this grammar (TypeScript `string`/`template_string`,
    *  Go `interpreted_string_literal`/`raw_string_literal`, Lua `string`).

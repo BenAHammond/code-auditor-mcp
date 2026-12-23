@@ -1702,12 +1702,35 @@ export function loopBodyContainsLlmCall(
   except?: ASTNode,
 ): boolean {
   let found = false;
+  const clients = llmClientNames(loopNode, adapter, sourceCode);
   walkSubtree(loopNode, adapter, (node) => {
     if (found || adapter.callTarget(node) === null) return;
     if (except && node.range[0] === except.range[0] && node.range[1] === except.range[1]) return;
-    if (isLlmCallNode(node, adapter, sourceCode)) found = true;
+    if (isLlmCallNode(node, adapter, sourceCode, clients)) found = true;
   });
   return found;
+}
+
+let lastClientNames: { source: string; names: ReadonlySet<string> } | null = null;
+
+/**
+ * The LLM client names that can hold a client in this file: a name the file
+ * binds to an imported package (`model` for `…/internal/model`) reaches that
+ * package's declarations, so `model.KindAdmin` is not a client.
+ *
+ * @param node - Any node of the file.
+ * @param adapter - The file's language adapter.
+ * @param sourceCode - The file's source text, which keys a one-file cache.
+ * @returns LLM_CLIENT_ARG_NAMES less the file's package bindings.
+ */
+function llmClientNames(node: ASTNode, adapter: LanguageAdapter, sourceCode: string): ReadonlySet<string> {
+  if (lastClientNames?.source === sourceCode) return lastClientNames.names;
+  let root = node;
+  for (let parent = adapter.getParent(root); parent; parent = adapter.getParent(root)) root = parent;
+  const packages = adapter.namespaceBindings(root);
+  const names = new Set([...LLM_CLIENT_ARG_NAMES].filter((name) => !packages.has(name)));
+  lastClientNames = { source: sourceCode, names };
+  return names;
 }
 
 /**
@@ -2381,11 +2404,12 @@ function sendsSqlText(call: ASTNode, adapter: LanguageAdapter): boolean {
  * @param node Any node.
  * @param adapter The file's language adapter.
  * @param sourceCode The file's source text.
+ * @param clients The names that can hold an LLM client in this file.
  * @returns true when the object is a bare identifier naming an LLM client.
  */
-function isLlmClientMember(node: ASTNode, adapter: LanguageAdapter, sourceCode: string): boolean {
+function isLlmClientMember(node: ASTNode, adapter: LanguageAdapter, sourceCode: string, clients: ReadonlySet<string>): boolean {
   const object = adapter.memberAccess(node)?.object;
-  return !!object && adapter.getNodeType(object) === 'identifier' && LLM_CLIENT_ARG_NAMES.has(adapter.getNodeText(object, sourceCode));
+  return !!object && adapter.getNodeType(object) === 'identifier' && clients.has(adapter.getNodeText(object, sourceCode));
 }
 
 /**
@@ -2393,11 +2417,18 @@ function isLlmClientMember(node: ASTNode, adapter: LanguageAdapter, sourceCode: 
  * signals: a provider/SDK namespace in the callee text, an LLM action verb in the
  * callee text, or a model-client identifier passed as an argument / used as the
  * member-callee object.
+ *
+ * @param node - The call.
+ * @param adapter - The file's language adapter.
+ * @param sourceCode - The file's source text.
+ * @param clients - The names that can hold an LLM client in this file (`llmClientNames`).
+ * @returns True when the call is an LLM or agent invocation.
  */
 function isLlmCallNode(
   node: ASTNode,
   adapter: LanguageAdapter,
   sourceCode: string,
+  clients: ReadonlySet<string>,
 ): boolean {
   // A call that sends SQL is a database call, whatever it or its arguments are
   // named: `tx.ExecContext(ctx, "INSERT …", model)` and `agentDb.query(sql)`.
@@ -2407,18 +2438,18 @@ function isLlmCallNode(
     const calleeText = adapter.getNodeText(callee, sourceCode);
     if (LLM_PROVIDER_RE.test(calleeText) || namesLlmAction(calleeText)) return true;
     // Member callee whose object is an LLM client: `model.chat(…)`, `llm.invoke(…)`.
-    if (isLlmClientMember(callee, adapter, sourceCode)) return true;
+    if (isLlmClientMember(callee, adapter, sourceCode, clients)) return true;
   }
 
   // Argument signal: an LLM client identifier passed into the call, e.g.
   // `extractBuildsFromCorpus(db, model, …)`.
   for (const arg of adapter.callArguments(node)) {
     if (adapter.getNodeType(arg) === 'identifier' &&
-        LLM_CLIENT_ARG_NAMES.has(adapter.getNodeText(arg, sourceCode))) {
+        clients.has(adapter.getNodeText(arg, sourceCode))) {
       return true;
     }
     // Member access argument (`client.messages`) — check its object identifier.
-    if (isLlmClientMember(arg, adapter, sourceCode)) return true;
+    if (isLlmClientMember(arg, adapter, sourceCode, clients)) return true;
     // An options object carrying the client: `run(db, id, { env, modelId })`.
     if (adapter.objectKeys(arg)?.some((key) => LLM_CLIENT_ARG_NAMES.has(key))) return true;
   }

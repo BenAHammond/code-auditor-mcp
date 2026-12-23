@@ -165,7 +165,6 @@ class GoTraversalHelpers {
     return comment.trim();
   }
 
-
   // -- Go-specific helpers ---------------------------------------------------
 
   /** A Go method attaches to its type anywhere in the type's package (directory). */
@@ -698,6 +697,19 @@ class GoPredicates extends GoExtraction {
     return objectKeysOf(GO_SHAPES, node);
   }
 
+  namespaceBindings(root: ASTNode): ReadonlySet<string> {
+    const names = new Set<string>();
+    for (const spec of getRawNode(root).descendantsOfType('import_spec')) {
+      if (!spec) continue;
+      const alias = spec.childForFieldName('name')?.text;
+      if (alias === '_' || alias === '.') continue;
+      const path = spec.childForFieldName('path')?.text.slice(1, -1) ?? '';
+      const name = alias ?? goImportPackageName(path);
+      if (name) names.add(name);
+    }
+    return names;
+  }
+
   describeLoop(node: ASTNode): LoopShape {
     const n = getRawNode(node);
     if (n.type !== 'for_statement') return NOT_A_LOOP;
@@ -875,6 +887,20 @@ function sqlValueNodes(call: TreeSitterNode): { nodes: ASTNode[]; name: string |
 }
 
 /**
+ * The name a Go import binds when it has no alias: the path's last element,
+ * past a `/vN` major-version element and a `.vN` suffix (`gopkg.in/yaml.v3` →
+ * `yaml`). A package whose clause differs from its directory is not caught.
+ *
+ * @param path - The import path.
+ * @returns The package name, or '' for an empty path.
+ */
+function goImportPackageName(path: string): string {
+  const parts = path.split('/').filter(Boolean);
+  if (parts.length > 1 && /^v\d+$/.test(parts[parts.length - 1])) parts.pop();
+  return (parts[parts.length - 1] ?? '').replace(/\.v\d+$/, '');
+}
+
+/**
  * Tree sitter go adapter.
  */
 export class TreeSitterGoAdapter extends GoOptionalCapabilities implements LanguageAdapter {
@@ -985,7 +1011,6 @@ export class TreeSitterGoAdapter extends GoOptionalCapabilities implements Langu
 
     return [];
   }
-
 
   /**
    * Extracts dynamic parts from a call_expression's argument list.

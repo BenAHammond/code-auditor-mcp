@@ -399,6 +399,7 @@ class JsonPredicates implements NodePredicates {
   constructedType(_node: ASTNode): ASTNode | null { return null; }
   /** JSON objects are data, never call arguments: not read here. @returns null. */
   objectKeys(_node: ASTNode): string[] | null { return null; }
+  namespaceBindings(_root: ASTNode): ReadonlySet<string> { return new Set(); }
   /** JSON has no loops. @returns The not-a-loop shape. */
   describeLoop(_node: ASTNode): LoopShape { return NOT_A_LOOP; }
   /**
