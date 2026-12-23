@@ -329,10 +329,8 @@ export function isPrismaObjectForm(
   if (methods.length < 2) return { kind: 'not-prisma' };
   const verb = methods[methods.length - 1];
 
-  const args = adapter.getChildren(node).find((c) => adapter.getNodeType(c) === 'arguments');
-  if (!args) return { kind: 'not-prisma' };
   let hasWhereOrData = false;
-  for (const arg of adapter.getChildren(args)) {
+  for (const arg of adapter.callArguments(node)) {
     const keys = collectObjectLiteralKeys(arg, adapter, sourceCode);
     if (keys.includes('where') || keys.includes('data')) {
       hasWhereOrData = true;
@@ -464,11 +462,7 @@ export function hasOrmFilterShape(
  */
 export function shouldSkipCallForTemplateArg(node: ASTNode, adapter: LanguageAdapter): boolean {
   if (!isFunctionCall(node, adapter)) return false;
-  const args = adapter.getChildren(node).find(
-    c => adapter.getNodeType(c) === 'arguments',
-  );
-  if (!args) return false;
-  return adapter.getChildren(args).some(c => isTemplateLiteral(c, adapter));
+  return adapter.callArguments(node).some(c => isTemplateLiteral(c, adapter));
 }
 
 /**
@@ -856,24 +850,17 @@ function isConsumedByArrayPush(
   adapter: LanguageAdapter,
   sourceCode: string,
 ): boolean {
-  let cur = adapter.getParent(call);
-  if (cur && adapter.getNodeType(cur) === 'spread_element') {
-    cur = adapter.getParent(cur);
-  }
-  if (!cur || adapter.getNodeType(cur) !== 'arguments') return false;
-  const pushCall = adapter.getParent(cur);
-  if (!pushCall || adapter.callTarget(pushCall) === null) return false;
+  const parent = adapter.getParent(call);
+  const argument = parent && adapter.getNodeType(parent) === 'spread_element' ? parent : call;
+  const pushCall = callTakingArgument(argument, adapter);
+  if (!pushCall) return false;
   const pushMember = findMemberCallee(pushCall, adapter);
   return !!pushMember && memberPropertyName(pushMember, adapter, sourceCode) === 'push';
 }
 
 /** True when a call's arguments contain a spread_element (…binds). */
 function hasSpreadArgument(call: ASTNode, adapter: LanguageAdapter): boolean {
-  const args = adapter.getChildren(call).find(
-    c => adapter.getNodeType(c) === 'arguments',
-  );
-  if (!args) return false;
-  return adapter.getChildren(args).some(
+  return adapter.callArguments(call).some(
     c => adapter.getNodeType(c) === 'spread_element',
   );
 }
@@ -1433,11 +1420,7 @@ function findTaggedTemplateCall(
   tagNames: readonly string[],
 ): ASTNode | null {
   if (isTaggedTemplateSqlCall(node, adapter, sourceCode, tagNames)) return node;
-  const args = adapter.getChildren(node).find((c) => adapter.getNodeType(c) === 'arguments');
-  if (!args) return null;
-  for (const arg of adapter.getChildren(args)) {
-    const t = adapter.getNodeType(arg);
-    if (t === '(' || t === ')' || t === ',') continue;
+  for (const arg of adapter.callArguments(node)) {
     if (isTaggedTemplateSqlCall(arg, adapter, sourceCode, tagNames)) return arg;
   }
   return null;
@@ -1823,11 +1806,7 @@ function isBarePrepareBoundHelperCall(
   if (!call) return false;
   const callee = getCallExpressionCallee(call, adapter);
   if (!callee || adapter.getNodeType(callee) !== 'identifier') return false;
-  const argsNode = adapter.getChildren(call).find(
-    (c) => adapter.getNodeType(c) === 'arguments',
-  );
-  if (!argsNode) return false;
-  for (const arg of adapter.getChildren(argsNode)) {
+  for (const arg of adapter.callArguments(call)) {
     if (adapter.getNodeType(arg) !== 'identifier') continue;
     if (identifierBoundToPrepareOutsideLoop(adapter.getNodeText(arg, sourceCode), loopNode, adapter, sourceCode)) {
       return true;
@@ -2054,15 +2033,10 @@ export function collectTransactionWrappedFunctions(
     // (1) A bare function reference handed straight to `transaction` — the
     // reducer shape `rawDb.transaction(insertAll)()`. The callback argument is
     // the helper's name, not a call inside it.
-    const args = adapter.getChildren(callNode).find(
-      (c) => adapter.getNodeType(c) === 'arguments',
-    );
-    if (args) {
-      for (const arg of adapter.getChildren(args)) {
-        if (adapter.getNodeType(arg) !== 'identifier') continue;
-        const name = adapter.getNodeText(arg, sourceCode);
-        if (name) wrapped.add(name);
-      }
+    for (const arg of adapter.callArguments(callNode)) {
+      if (adapter.getNodeType(arg) !== 'identifier') continue;
+      const name = adapter.getNodeText(arg, sourceCode);
+      if (name) wrapped.add(name);
     }
 
     // (2) Calls inside the callback: `this.method(...)` and free-function calls
@@ -2303,13 +2277,9 @@ export function bindsBatchArgument(
 ): boolean {
   const eagerCall = findEagerExecutionCall(node, adapter, sourceCode, vendor);
   if (!eagerCall) return false;
-  const argsNode = adapter.getChildren(eagerCall).find(
-    (c) => adapter.getNodeType(c) === 'arguments',
-  );
-  if (!argsNode) return false;
   const { elementNames, iteratesChunkedCollection } = forOfIteration(loopNode, adapter, sourceCode);
 
-  for (const arg of adapter.getChildren(argsNode)) {
+  for (const arg of adapter.callArguments(eagerCall)) {
     if (adapter.getNodeType(arg) === 'spread_element') {
       const operand = adapter.getChildren(arg).find((c) => adapter.getNodeType(c) !== '...');
       if (!operand) continue;
@@ -2366,6 +2336,18 @@ function findEagerExecutionCall(
 }
 
 /**
+ * Whether a node is a member access on an LLM client name (`model.chat`, `client.messages`).
+ * @param node Any node.
+ * @param adapter The file's language adapter.
+ * @param sourceCode The file's source text.
+ * @returns true when the object is a bare identifier naming an LLM client.
+ */
+function isLlmClientMember(node: ASTNode, adapter: LanguageAdapter, sourceCode: string): boolean {
+  const object = adapter.memberAccess(node)?.object;
+  return !!object && adapter.getNodeType(object) === 'identifier' && LLM_CLIENT_ARG_NAMES.has(adapter.getNodeText(object, sourceCode));
+}
+
+/**
  * Classify a call_expression as an LLM/agent invocation via three unambiguous
  * signals: a provider/SDK namespace in the callee text, an LLM action verb in the
  * callee text, or a model-client identifier passed as an argument / used as the
@@ -2376,33 +2358,23 @@ function isLlmCallNode(
   adapter: LanguageAdapter,
   sourceCode: string,
 ): boolean {
-  const children = adapter.getChildren(node);
-  const callee = children.find(c => adapter.getNodeType(c) !== 'arguments');
+  const callee = adapter.callTarget(node)?.callee;
   if (callee) {
     const calleeText = adapter.getNodeText(callee, sourceCode);
     if (LLM_PROVIDER_RE.test(calleeText) || LLM_ACTION_RE.test(calleeText)) return true;
     // Member callee whose object is an LLM client: `model.chat(…)`, `llm.invoke(…)`.
-    if (adapter.memberAccess(callee) !== null) {
-      const obj = adapter.getChildren(callee).find(c => adapter.getNodeType(c) === 'identifier');
-      if (obj && LLM_CLIENT_ARG_NAMES.has(adapter.getNodeText(obj, sourceCode))) return true;
-    }
+    if (isLlmClientMember(callee, adapter, sourceCode)) return true;
   }
 
   // Argument signal: an LLM client identifier passed into the call, e.g.
   // `extractBuildsFromCorpus(db, model, …)`.
-  const args = children.find(c => adapter.getNodeType(c) === 'arguments');
-  if (args) {
-    for (const arg of adapter.getChildren(args)) {
-      if (adapter.getNodeType(arg) === 'identifier' &&
-          LLM_CLIENT_ARG_NAMES.has(adapter.getNodeText(arg, sourceCode))) {
-        return true;
-      }
-      // Member access argument (`client.messages`) — check its object identifier.
-      if (adapter.memberAccess(arg) !== null) {
-        const obj = adapter.getChildren(arg).find(c => adapter.getNodeType(c) === 'identifier');
-        if (obj && LLM_CLIENT_ARG_NAMES.has(adapter.getNodeText(obj, sourceCode))) return true;
-      }
+  for (const arg of adapter.callArguments(node)) {
+    if (adapter.getNodeType(arg) === 'identifier' &&
+        LLM_CLIENT_ARG_NAMES.has(adapter.getNodeText(arg, sourceCode))) {
+      return true;
     }
+    // Member access argument (`client.messages`) — check its object identifier.
+    if (isLlmClientMember(arg, adapter, sourceCode)) return true;
   }
 
   return false;
