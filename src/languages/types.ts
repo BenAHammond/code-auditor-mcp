@@ -340,6 +340,8 @@ export interface NodePredicates {
   indexedObject(node: ASTNode): ASTNode | null;
   /** A for-each loop's element(s), iterable and body (`for (const x of xs)`, Go `for _, x := range xs`); null for anything else. */
   forEachParts(loop: ASTNode): ForEachParts | null;
+  /** Whether a node opens a function body of its own (declaration, method, closure or lambda), so a walk of the enclosing function stops there. */
+  isFunctionBoundary(node: ASTNode): boolean;
   /** A string literal's runtime value; null when it interpolates, or for anything else. */
   literalStringValue(node: ASTNode): string | null;
   /** Whether the node is a template literal (a string kind that may interpolate, such as a TypeScript backtick string); false in languages without one. */

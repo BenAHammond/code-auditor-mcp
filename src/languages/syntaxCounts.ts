@@ -8,7 +8,6 @@
 
 import type { ReaderFile } from './readerFile.js';
 import type { ASTNode, LanguageAdapter } from './types.js';
-import { isFunctionNodeType } from './readers/functionConcerns.js';
 import { countSqlKeywordOccurrences } from './readers/dynamicSqlCandidates.js';
 import { getRawNode } from './tree-sitter/rawNode.js';
 
@@ -46,7 +45,7 @@ export function countFileSymbols(file: ReaderFile): number {
   const ast = file.ast;
   return file.adapter.findNodes(ast, {
     custom: (n) =>
-      isFunctionNodeType(n.type) || n.type === 'class_declaration' || n.type === 'interface_declaration',
+      file.adapter.isFunctionBoundary(n) || n.type === 'class_declaration' || n.type === 'interface_declaration',
   }).length;
 }
 
@@ -121,6 +120,12 @@ function walkMatching(root: ASTNode, adapter: LanguageAdapter, pred: (n: ASTNode
   return out;
 }
 
+/** TypeScript / JavaScript node types whose value is a function (counted
+ *  independently of the reader's shape table, which this count cross-checks). */
+const FUNCTION_VALUE_TYPES = new Set([
+  'function_expression', 'arrow_function', 'generator_function', 'function',
+]);
+
 /**
  * The exported non-function values `extractExportedValues` should report,
  * counted from the other direction: every `variable_declarator` of a top-level
@@ -147,7 +152,7 @@ export function countExportedValues(file: ReaderFile): number {
     const name = declarator?.childForFieldName('name');
     if (name?.type !== 'identifier') continue;
     const value = declarator.childForFieldName('value');
-    if (value && (isFunctionNodeType(value.type) || value.type === 'function')) continue;
+    if (value && FUNCTION_VALUE_TYPES.has(value.type)) continue;
     const declaration = declarator.parent;
     const owner = declaration?.parent;
     if (!declaration || !owner) continue;
@@ -323,7 +328,7 @@ export const countJsxElements = countNodeTypes(['jsx_element', 'jsx_self_closing
  *  function whose span holds no `.batch(`/`.transaction(` is a residual. */
 export const countBatchFunctions = (file: ReaderFile): number => {
   const astFile = file;
-  return astFile.adapter.findNodes(astFile.ast, { custom: (n) => isFunctionNodeType(n.type) }).length;
+  return astFile.adapter.findNodes(astFile.ast, { custom: (n) => astFile.adapter.isFunctionBoundary(n) }).length;
 };
 
 /** imports (Go) — count `import_spec` nodes. */

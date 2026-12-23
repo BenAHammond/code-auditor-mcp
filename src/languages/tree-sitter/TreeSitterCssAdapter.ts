@@ -226,6 +226,11 @@ class CssShapeSupport extends CssAstSupport {
     return null;
   }
 
+  /** CSS has no functions of its own. @returns false. */
+  isFunctionBoundary(_node: ASTNode): boolean {
+    return false;
+  }
+
   /** CSS strings are declaration values, not code literals; readers never ask. @returns Null. */
   literalStringValue(_node: ASTNode): string | null {
     return null;

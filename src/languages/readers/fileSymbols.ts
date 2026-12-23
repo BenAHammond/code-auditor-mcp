@@ -25,7 +25,7 @@ import { GO_FILE_SYMBOL_SYNTAX } from '../go/fileSymbolSyntax.js';
 import { TS_FILE_SYMBOL_SYNTAX } from '../typescript/fileSymbolSyntax.js';
 import { baseTypeName } from '../typeName.js';
 import { findNodeByLocation, findNodeOfKindByLocation } from '../locationIndex.js';
-import { detectFunctionConcerns, delegationTestFor, votingConcerns, CONCERN_LABELS, isFunctionNodeType, packageResolverFor, type PackageResolver } from './functionConcerns.js';
+import { detectFunctionConcerns, delegationTestFor, votingConcerns, CONCERN_LABELS, packageResolverFor, type PackageResolver } from './functionConcerns.js';
 
 
 /**
@@ -146,7 +146,7 @@ function extractClass(
       complexity: methodNode ? adapter.getComplexity(methodNode) : 0,
       throws: methodNode ? syntax.raises(methodNode, adapter, source) : false,
       concernGroups: methodNode
-        ? votingConcerns(detectFunctionConcerns(methodNode, (n) => adapter.getNodeText(n, source), packageOf, delegated)).map((c) => CONCERN_LABELS[c])
+        ? votingConcerns(detectFunctionConcerns(methodNode, adapter, (n) => adapter.getNodeText(n, source), packageOf, delegated)).map((c) => CONCERN_LABELS[c])
         : [],
       largestBlocks: methodNode ? largestBlocks(methodNode) : [],
       jsDoc: m.jsDoc ?? null,
@@ -191,10 +191,10 @@ function extractFunction(
   source: string,
   packageOf: PackageResolver,
 ): FileFunctionSymbol {
-  const funcNode = findFunctionNode(ast.root, func.location.start);
+  const funcNode = findFunctionNode(ast.root, func.location.start, file.adapter);
   const complexity = funcNode ? file.adapter.getComplexity(funcNode) : 0;
   const concernGroups = funcNode
-    ? votingConcerns(detectFunctionConcerns(funcNode, (n) => file.adapter.getNodeText(n, source), packageOf)).map((c) => CONCERN_LABELS[c])
+    ? votingConcerns(detectFunctionConcerns(funcNode, file.adapter, (n) => file.adapter.getNodeText(n, source), packageOf)).map((c) => CONCERN_LABELS[c])
     : [];
 
   return {
@@ -249,14 +249,14 @@ const SYNTAX: Readonly<Record<string, FileSymbolSyntax>> = { go: GO_FILE_SYMBOL_
 const syntaxOf = (file: ReaderFile): FileSymbolSyntax => SYNTAX[file.format] ?? TS_FILE_SYMBOL_SYNTAX;
 
 /** Find the function/method node at `location`, disambiguating the program root. */
-function findFunctionNode(root: ASTNode, location: { line: number; column: number }): ASTNode | null {
+function findFunctionNode(root: ASTNode, location: { line: number; column: number }, adapter: LanguageAdapter): ASTNode | null {
   let found: ASTNode | null = null;
   walkAST(root, (node) => {
     if (found) return;
     if (
       node.location.start.line === location.line &&
       node.location.start.column === location.column &&
-      isFunctionNodeType(node.type)
+      adapter.isFunctionBoundary(node)
     ) {
       found = node;
     }

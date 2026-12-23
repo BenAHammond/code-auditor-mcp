@@ -31,7 +31,6 @@
 import type { ReaderFile } from '../readerFile.js';
 import type { BatchFunctionFact } from '../../facts/literals.js';
 import type { ASTNode } from '../types.js';
-import { isFunctionNodeType } from './functionConcerns.js';
 
 /** The function node types the legacy `enclosingFunctionBatches` recognized. */
 /** A call that opens a batch or transaction: TypeScript's `.batch(` /
@@ -48,7 +47,7 @@ const BATCH_MARKERS = ['.batch(', '.transaction(', '.BeginTx(', '.Begin(', '.Sen
 export function extractBatchFunctions(file: ReaderFile): BatchFunctionFact[] {
   const out: BatchFunctionFact[] = [];
   const walk = (node: ASTNode): void => {
-    if (isFunctionNodeType(node.type)) {
+    if (file.adapter.isFunctionBoundary(node)) {
       const loc = node.location;
       const range = node.range;
       if (loc && range) {

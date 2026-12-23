@@ -68,6 +68,7 @@ const GO_SHAPES: ShapeGrammar = {
   parentheses: new Set(['parenthesized_expression']),
   indexes: { index_expression: 'operand' },
   forEach: { for_statement: { clause: 'range_clause', element: 'left', iterable: 'right', body: 'body' } },
+  functions: new Set(['function_declaration', 'method_declaration', 'func_literal']),
 };
 import { advancesFromWholeResult } from '../loopCursor.js';
 

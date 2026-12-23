@@ -29,7 +29,7 @@
  *     does not register (a route handler that logs does not become "mixed").
  */
 
-import type { ASTNode, ImportInfo } from '../types.js';
+import type { ASTNode, ImportInfo, LanguageAdapter } from '../types.js';
 
 /** The concern categories a function can span. */
 export type FunctionConcern =
@@ -65,27 +65,6 @@ const VOTING_CONCERNS: ReadonlySet<FunctionConcern> = new Set([
 /** The voting concerns only, sorted for stable messages. */
 export function votingConcerns(concerns: Set<FunctionConcern>): FunctionConcern[] {
   return [...concerns].filter((c) => VOTING_CONCERNS.has(c)).sort();
-}
-
-/**
- * Node types that introduce a nested function/closure boundary. A call inside
- * one of these belongs to that nested function, not to the function being
- * analyzed, so the walk does not descend into them.
- */
-const NESTED_FUNCTION_TYPES = new Set([
-  'function_declaration',
-  'function_expression',
-  'arrow_function',
-  'method_definition',
-  'generator_function_declaration',
-  'generator_function',
-  'method_declaration', // Go method
-  'func_literal',       // Go closure
-]);
-
-/** True when the node type denotes a function/method definition or literal. */
-export function isFunctionNodeType(type: string): boolean {
-  return NESTED_FUNCTION_TYPES.has(type);
 }
 
 /**
@@ -293,6 +272,7 @@ function classifyCall(calleeText: string, packageOf?: PackageResolver, delegated
  * Classify every call in a function body into concern categories, skipping
  * nested function bodies (their calls belong to them, not to this function).
  * @param functionNode The function-body AST node to walk.
+ * @param adapter The file's language adapter: says where nested functions start and which nodes are calls.
  * @param getText Callback returning the source text of a node.
  * @param packageOf Resolves a call's receiver to the package it imports, so a
  *   call is judged by its package rather than its name (see packageResolverFor).
@@ -302,6 +282,7 @@ function classifyCall(calleeText: string, packageOf?: PackageResolver, delegated
  */
 export function detectFunctionConcerns(
   functionNode: ASTNode,
+  adapter: LanguageAdapter,
   getText: (node: ASTNode) => string,
   packageOf?: PackageResolver,
   delegated?: DelegationTest,
@@ -309,14 +290,12 @@ export function detectFunctionConcerns(
   const concerns = new Set<FunctionConcern>();
 
   const visit = (node: ASTNode, isRoot: boolean): void => {
-    if (!isRoot && NESTED_FUNCTION_TYPES.has(node.type)) return;
+    if (!isRoot && adapter.isFunctionBoundary(node)) return;
 
-    if (node.type === 'call_expression') {
-      const callee = node.children?.[0];
-      if (callee) {
-        const concern = classifyCall(getText(callee), packageOf, delegated);
-        if (concern) concerns.add(concern);
-      }
+    const callee = adapter.callTarget(node)?.callee;
+    if (callee) {
+      const concern = classifyCall(getText(callee), packageOf, delegated);
+      if (concern) concerns.add(concern);
     }
 
     for (const child of node.children ?? []) visit(child, false);

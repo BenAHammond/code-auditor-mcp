@@ -77,6 +77,10 @@ const TS_SHAPES: ShapeGrammar = {
   awaits: new Set(['await_expression']),
   indexes: { subscript_expression: 'object' },
   forEach: { for_in_statement: { element: 'left', iterable: 'right', body: 'body' } },
+  functions: new Set([
+    'function_declaration', 'function_expression', 'arrow_function', 'method_definition',
+    'generator_function_declaration', 'generator_function',
+  ]),
 };
 
 // ---------------------------------------------------------------------------

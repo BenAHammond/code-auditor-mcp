@@ -45,6 +45,8 @@ export interface ShapeGrammar {
   readonly indexes?: Readonly<Record<string, string>>;
   /** For-each loop node types and where they keep their parts by field; absent when the grammar's for-each is not described (Lua keeps its parts in unnamed children). */
   readonly forEach?: Readonly<Record<string, ForEachShape>>;
+  /** Node types that open a function body of their own: declarations, methods, closures and lambdas. */
+  readonly functions?: ReadonlySet<string>;
 }
 
 /** Where one for-each loop kind keeps its element, iterable and body. */
@@ -347,6 +349,10 @@ export function withShapes<TBase extends Constructor>(Base: TBase, grammar: Shap
 
     forEachParts(loop: ASTNode): ForEachParts | null {
       return forEachPartsOf(grammar, loop);
+    }
+
+    isFunctionBoundary(node: ASTNode): boolean {
+      return grammar.functions?.has(node.type) ?? false;
     }
   };
 }

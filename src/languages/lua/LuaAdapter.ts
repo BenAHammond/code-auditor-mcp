@@ -65,6 +65,7 @@ const LUA_SHAPES: ShapeGrammar = {
   records: { table_constructor: { entries: { field: 'name' } } },
   parentheses: new Set(['parenthesized_expression']),
   indexes: { bracket_index_expression: 'table' },
+  functions: new Set(['function_declaration', 'function_definition']),
 };
 
 /** Thrown by {@link TreeSitterLuaAdapter.parse} for a chunk that does not compile. */
