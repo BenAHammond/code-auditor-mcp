@@ -371,6 +371,8 @@ export interface SyntaxShapes {
   recordParts(node: ASTNode): RecordParts | null;
   /** Whether a node is a plain literal value (string, number, boolean, null); false in languages that do not describe them. */
   isPlainLiteral(node: ASTNode): boolean;
+  /** A string or template literal's pieces in order: literal text, or null for each interpolated value; null for anything else. */
+  literalPieces(node: ASTNode): (string | null)[] | null;
   /** Whether a node is a control-flow block (if, loop, switch, select, try) whose body is code of its own. */
   isControlBlock(node: ASTNode): boolean;
   /** Whether a node declares a type rather than holding code (Go `type X struct{…}`). */

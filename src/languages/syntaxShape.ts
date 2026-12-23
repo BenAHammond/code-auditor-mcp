@@ -358,6 +358,22 @@ export function literalStringValueOf(grammar: ShapeGrammar, node: ASTNode): stri
 }
 
 /**
+ * A string or template literal's pieces: each named child's text, or null for
+ * an interpolation (`\`a ${x} b\`` → `a `, null, ` b`).
+ *
+ * @param grammar - The language's shape tables.
+ * @param node - The node to read.
+ * @returns The pieces, or null when the node is not a string or template literal.
+ */
+export function literalPiecesOf(grammar: ShapeGrammar, node: ASTNode): (string | null)[] | null {
+  const raw = getRawNode(node);
+  const isString = grammar.escapedStrings.has(raw.type) || grammar.rawStrings.has(raw.type)
+    || (grammar.templates?.has(raw.type) ?? false) || grammar.contentFields?.[raw.type] !== undefined;
+  if (!isString) return null;
+  return raw.namedChildren.filter((c): c is TreeSitterNode => c !== null).map((c) => (grammar.interpolations.has(c.type) ? null : c.text));
+}
+
+/**
  * Whether the node is a template literal: a string literal kind that may hold
  * interpolations (TypeScript's backtick string), with or without any.
  * @param grammar The language's shape table.
@@ -494,6 +510,10 @@ export function withShapes<TBase extends Constructor>(Base: TBase, grammar: Shap
 
     isPlainLiteral(node: ASTNode): boolean {
       return grammar.plainLiterals?.has(node.type) ?? false;
+    }
+
+    literalPieces(node: ASTNode): (string | null)[] | null {
+      return literalPiecesOf(grammar, node);
     }
 
     isControlBlock(node: ASTNode): boolean {

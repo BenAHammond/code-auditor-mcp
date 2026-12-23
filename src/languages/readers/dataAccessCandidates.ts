@@ -1020,30 +1020,13 @@ export function isPrepareAssignedToVariable(
   const parent = adapter.getParent(prepareCall);
   if (!parent) return false;
 
-  const parentType = adapter.getNodeType(parent);
-  let varName: string | null = null;
-
-  if (parentType === 'variable_declarator') {
-    // const stmt = db.prepare(sql)
-    const children = adapter.getChildren(parent);
-    const nameChild = children.find(
-      c => adapter.isIdentifier(c),
-    );
-    if (nameChild) {
-      varName = adapter.getNodeText(nameChild, sourceCode);
-    }
-  } else if (parentType === 'assignment_expression') {
-    // stmt = db.prepare(sql)
-    const children = adapter.getChildren(parent);
-    const left = children.find(
-      c =>
-        adapter.isIdentifier(c) ||
-        adapter.memberAccess(c) !== null,
-    );
-    if (left) {
-      varName = adapter.getNodeText(left, sourceCode);
-    }
-  }
+  // `const stmt = db.prepare(sql)` / `stmt = db.prepare(sql)` / `this.stmt = …`:
+  // the one name or member the prepared statement is stored in.
+  const assignment = adapter.assignmentParts(parent);
+  const target = assignment?.targets.length === 1 ? assignment.targets[0] : null;
+  const varName = target && (adapter.isIdentifier(target) || adapter.memberAccess(target) !== null)
+    ? adapter.getNodeText(target, sourceCode)
+    : null;
 
   if (!varName) return false;
 
@@ -2690,26 +2673,15 @@ function wrapperCalleeNameForTemplate(node: ASTNode, adapter: LanguageAdapter, s
   return adapter.getNodeText(callee, sourceCode) || null;
 }
 
-/** A TypeScript string expression's literal pieces, `?` for each value:
+/** A string expression's literal pieces, `?` for each value:
  *  `'… id = ' + id` and `` `… id = ${id}` `` both read `… id = ?`. */
-function stringSkeleton(node: ASTNode, adapter: LanguageAdapter, sourceCode: string): string {
-  switch (node.type) {
-    case 'string':
-    case 'template_string':
-      return adapter.getChildren(node).map((c) =>
-        c.type === 'string_fragment' || c.type === 'escape_sequence' ? adapter.getNodeText(c, sourceCode)
-          : c.type === 'template_substitution' ? '?' : '').join('');
-    case 'parenthesized_expression': {
-      const inner = adapter.getChildren(node).find((c) => c.type !== '(' && c.type !== ')');
-      return inner ? stringSkeleton(inner, adapter, sourceCode) : '?';
-    }
-    case 'binary_expression': {
-      const [left, op, right] = adapter.getChildren(node);
-      return op?.type === '+' && left && right ? stringSkeleton(left, adapter, sourceCode) + stringSkeleton(right, adapter, sourceCode) : '?';
-    }
-    default:
-      return '?';
-  }
+function stringSkeleton(node: ASTNode, adapter: LanguageAdapter): string {
+  const pieces = adapter.literalPieces(node);
+  if (pieces) return pieces.map((p) => p ?? '?').join('');
+  const inner = adapter.groupedExpression(node);
+  if (inner) return stringSkeleton(inner, adapter);
+  const binary = adapter.binaryParts(node);
+  return binary?.operator === '+' ? stringSkeleton(binary.left, adapter) + stringSkeleton(binary.right, adapter) : '?';
 }
 
 /** The SQL skeleton of a call's first argument (or of a template literal
@@ -2717,7 +2689,7 @@ function stringSkeleton(node: ASTNode, adapter: LanguageAdapter, sourceCode: str
 function interpolatedSqlSkeleton(node: ASTNode, adapter: LanguageAdapter, sourceCode: string): string | null {
   const arg = adapter.callTarget(node) !== null ? adapter.callArguments(node)[0] : node;
   if (!arg) return null;
-  const text = stringSkeleton(arg, adapter, sourceCode);
+  const text = stringSkeleton(arg, adapter);
   return /[^?\s]/.test(text) ? text : null;
 }
 
