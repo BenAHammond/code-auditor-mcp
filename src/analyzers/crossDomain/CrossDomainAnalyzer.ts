@@ -28,6 +28,7 @@ import type { AnalyzerResult, Violation, ValidatorBypassConfig, CoverageConfig, 
 import { UniversalAnalyzer } from '../../languages/UniversalAnalyzer.js';
 import type { AST, ASTNode } from '../../languages/types.js';
 import { parseFile } from '../../languages/adapterBridge.js';
+import { LanguageRegistry } from '../../languages/LanguageRegistry.js';
 import { DEFAULT_VALIDATOR_PACKAGES, DEFAULT_TEST_GLOBS } from '../../config/defaults.js';
 import { makeVisitorStatus } from '../../pipeline.js';
 import { groupWritersByDirectoryFact, flagUnvalidatedWritersFact } from '../../phase/rules/crossDomain.js';
@@ -657,14 +658,8 @@ function enclosingFunctionBatches(filePath: string, writeLine: number): boolean 
   }
   if (!ast) return false;
 
-  const FUNCTION_NODE_TYPES = new Set([
-    'function_declaration',
-    'method_definition',
-    'arrow_function',
-    'function_expression',
-    'generator_function_declaration',
-    'generator_function',
-  ]);
+  const adapter = LanguageRegistry.getInstance().getAdapterForFile(filePath);
+  if (!adapter) return false;
 
   // Collect the enclosing function nodes (outermost first) that span the write
   // line. Checking any ancestor handles the accumulate-in-an-inner-callback /
@@ -673,7 +668,7 @@ function enclosingFunctionBatches(filePath: string, writeLine: number): boolean 
   const walk = (node: ASTNode): void => {
     const loc = node.location;
     if (loc && loc.start.line <= writeLine && writeLine <= loc.end.line) {
-      if (FUNCTION_NODE_TYPES.has(node.type)) chain.push(node);
+      if (adapter.isFunctionBoundary(node)) chain.push(node);
       for (const child of node.children ?? []) walk(child);
     }
   };

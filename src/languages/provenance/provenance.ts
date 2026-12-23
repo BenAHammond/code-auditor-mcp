@@ -69,7 +69,8 @@ import {
 // resolution) can carry provenance without importing the analyzers layer.
 export type { ProvenanceReason, ProvenanceEvidence } from '../provenanceEvidence.js';
 import type { ProvenanceEvidence } from '../provenanceEvidence.js';
-import { extractProvenancedImports, extractDBProvenancedImports, collectLocalFunctionNames, extractTsPropagationRules, buildTsAssignmentGraph, extractTsWithinFileProvenance, splitVariableDeclarator, extractPatternNames, walkAST, FUNCTION_NODE_TYPES, describeReturnExpressions, WRAPPER_CLASS_TYPES, collectClassCallExpressions, collectOwnCallExpressions, describeOwnCalls, isD1RestCall, forwardingCalls, wrapperSqlParams, extractMemberExpressionProperty } from '../typescript/provenanceExtract.js';
+import { extractProvenancedImports, extractDBProvenancedImports, collectLocalFunctionNames, extractTsPropagationRules, buildTsAssignmentGraph, extractTsWithinFileProvenance, splitVariableDeclarator, extractPatternNames, walkAST, describeReturnExpressions, WRAPPER_CLASS_TYPES, collectClassCallExpressions, collectOwnCallExpressions, describeOwnCalls, isD1RestCall, forwardingCalls, wrapperSqlParams, extractMemberExpressionProperty } from '../typescript/provenanceExtract.js';
+import { opensFunctionScope } from '../functionIdentity.js';
 export { extractDBProvenancedImports, collectLocalFunctionNames, describeOwnCalls, isBareCallableFunction, isReceiverRootArgument, handleSinkParam, isD1RestCall, functionParameterNames, forwardingCalls, wrapperSqlParams, extractMemberExpressionProperty, extractTsWithinFileProvenance } from '../typescript/provenanceExtract.js';
 
 /**
@@ -759,7 +760,7 @@ export function detectDbReturningFunctions(
   dbProvenanced: Map<string, ProvenanceEvidence>,
 ): Map<string, ProvenanceEvidence> {
   const functionNodes = adapter.findNodes(ast, {
-    custom: (node: ASTNode) => FUNCTION_NODE_TYPES.has(node.type),
+    custom: (node: ASTNode) => opensFunctionScope(node, adapter),
   });
 
   for (const fn of functionNodes) {

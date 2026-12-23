@@ -32,16 +32,19 @@ export interface FunctionIdentity {
   topLevel: boolean;
 }
 
-/** The TypeScript-family syntax kinds that open a function scope (methods
- *  of any language are recognised by `adapter.isMethod` instead). */
-export const FUNCTION_NODE_TYPES: ReadonlySet<string> = new Set([
-  'arrow_function',
-  'function_declaration',
-  'function_expression',
-  'generator_function_declaration',
-  'generator_function',
-  'method_definition',
-]);
+/**
+ * Whether a node opens a function scope a usage is attributed to: a function
+ * or a method, as the adapter judges them (TypeScript: declarations,
+ * expressions, arrows, generators and class methods; Go: functions and
+ * methods, not closures).
+ *
+ * @param node - The node to test.
+ * @param adapter - The file's language adapter.
+ * @returns True for a function or method node.
+ */
+export function opensFunctionScope(node: ASTNode, adapter: LanguageAdapter): boolean {
+  return adapter.isFunction(node) || adapter.isMethod(node);
+}
 
 /**
  * Walk up the AST from `node` to the enclosing function or method and return its
@@ -65,8 +68,7 @@ export function findEnclosingFunctionIdentity(
 ): FunctionIdentity {
   let current: ASTNode | null = node;
   while (current) {
-    const type = adapter.getNodeType(current);
-    if (FUNCTION_NODE_TYPES.has(type) || adapter.isMethod(current)) {
+    if (opensFunctionScope(current, adapter)) {
       return {
         filePath,
         startLine: current.location.start.line,

@@ -71,6 +71,7 @@ const GO_SHAPES: ShapeGrammar = {
   functions: new Set(['function_declaration', 'method_declaration', 'func_literal']),
   assignments: { short_var_declaration: 'right', var_spec: 'value', assignment_statement: 'right' },
   declarationGroups: new Set(['var_declaration']),
+  binaries: new Set(['binary_expression']),
 };
 import { advancesFromWholeResult } from '../loopCursor.js';
 

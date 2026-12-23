@@ -7,7 +7,7 @@
  */
 
 import type { Node as TreeSitterNode } from 'web-tree-sitter';
-import type { ASTNode, CallTarget, DeclaredValue, ForEachParts, MemberAccess } from './types.js';
+import type { ASTNode, BinaryParts, CallTarget, ConditionalParts, DeclaredValue, ForEachParts, MemberAccess } from './types.js';
 import { getRawNode } from './tree-sitter/rawNode.js';
 import { stripSqlQuotes } from './provenance/sqlLiteral.js';
 
@@ -51,6 +51,10 @@ export interface ShapeGrammar {
   readonly assignments?: Readonly<Record<string, string>>;
   /** Declaration node types that only group declarators (`const a = 1, b = 2`); their declarator children are read. */
   readonly declarationGroups?: ReadonlySet<string>;
+  /** Binary-operation node types, read through tree-sitter's `left` / `operator` / `right` fields. */
+  readonly binaries?: ReadonlySet<string>;
+  /** Conditional-expression node types, read through `condition` / `consequence` / `alternative` fields. */
+  readonly conditionals?: ReadonlySet<string>;
 }
 
 /** Where one for-each loop kind keeps its element, iterable and body. */
@@ -197,6 +201,38 @@ export function assignedValuesOf(grammar: ShapeGrammar, node: ASTNode): ASTNode[
   if (field) return fieldItems(grammar, node, raw, field);
   if (!grammar.declarationGroups?.has(raw.type)) return null;
   return (node.children ?? []).flatMap((c) => assignedValuesOf(grammar, c) ?? []);
+}
+
+/**
+ * A binary operation's operator and operands, from the grammar's `binaries` table.
+ *
+ * @param grammar - The language's shape tables.
+ * @param node - The node to read.
+ * @returns The parts, or null when the node is not a binary operation.
+ */
+export function binaryPartsOf(grammar: ShapeGrammar, node: ASTNode): BinaryParts | null {
+  const raw = getRawNode(node);
+  if (!grammar.binaries?.has(raw.type)) return null;
+  const operator = raw.childForFieldName('operator');
+  const left = wrapped(node, raw.childForFieldName('left'));
+  const right = wrapped(node, raw.childForFieldName('right'));
+  return operator && left && right ? { operator: operator.text, left, right } : null;
+}
+
+/**
+ * A conditional expression's test and branches, from the grammar's `conditionals` table.
+ *
+ * @param grammar - The language's shape tables.
+ * @param node - The node to read.
+ * @returns The parts, or null when the node is not a conditional expression.
+ */
+export function conditionalPartsOf(grammar: ShapeGrammar, node: ASTNode): ConditionalParts | null {
+  const raw = getRawNode(node);
+  if (!grammar.conditionals?.has(raw.type)) return null;
+  const test = wrapped(node, raw.childForFieldName('condition'));
+  const consequence = wrapped(node, raw.childForFieldName('consequence'));
+  const alternative = wrapped(node, raw.childForFieldName('alternative'));
+  return test && consequence && alternative ? { test, consequence, alternative } : null;
 }
 
 /** The wrapped nodes under `field` of `node`, with list nodes opened into their named items. */
@@ -377,6 +413,14 @@ export function withShapes<TBase extends Constructor>(Base: TBase, grammar: Shap
 
     assignedValues(node: ASTNode): ASTNode[] | null {
       return assignedValuesOf(grammar, node);
+    }
+
+    binaryParts(node: ASTNode): BinaryParts | null {
+      return binaryPartsOf(grammar, node);
+    }
+
+    conditionalParts(node: ASTNode): ConditionalParts | null {
+      return conditionalPartsOf(grammar, node);
     }
   };
 }

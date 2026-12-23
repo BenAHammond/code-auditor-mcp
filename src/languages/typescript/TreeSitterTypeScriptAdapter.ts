@@ -83,6 +83,8 @@ const TS_SHAPES: ShapeGrammar = {
   ]),
   assignments: { variable_declarator: 'value', assignment_expression: 'right' },
   declarationGroups: new Set(['lexical_declaration', 'variable_declaration']),
+  binaries: new Set(['binary_expression']),
+  conditionals: new Set(['ternary_expression']),
 };
 
 // ---------------------------------------------------------------------------

@@ -39,6 +39,8 @@ import type {
   MemberAccess,
   DeclaredValue,
   ForEachParts,
+  BinaryParts,
+  ConditionalParts,
   DeclaredBinding,
 } from '../types.js';
 import { NOT_A_LOOP } from '../types.js';
@@ -233,6 +235,16 @@ class CssShapeSupport extends CssAstSupport {
 
   /** CSS has no variables to assign. @returns null. */
   assignedValues(_node: ASTNode): ASTNode[] | null {
+    return null;
+  }
+
+  /** CSS has no binary operations the readers read. @returns null. */
+  binaryParts(_node: ASTNode): BinaryParts | null {
+    return null;
+  }
+
+  /** CSS has no conditional expressions. @returns null. */
+  conditionalParts(_node: ASTNode): ConditionalParts | null {
     return null;
   }
 

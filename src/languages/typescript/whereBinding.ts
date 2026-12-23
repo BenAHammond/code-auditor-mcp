@@ -20,15 +20,8 @@
 
 import type { ASTNode, LanguageAdapter } from '../types.js';
 import type { ResolvedPredicateElement, ResolvedWhere } from '../../facts/queries.js';
+import { FUNCTION_NODE_TYPES } from './provenanceExtract.js';
 
-const FUNCTION_NODE_TYPES = new Set([
-  'arrow_function',
-  'function_declaration',
-  'function_expression',
-  'generator_function_declaration',
-  'generator_function',
-  'method_definition',
-]);
 
 /** Loop kinds whose body runs 0..N times — a push inside is some-paths. */
 const LOOP_TYPES = new Set([

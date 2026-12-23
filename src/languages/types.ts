@@ -185,6 +185,20 @@ export interface ForEachParts {
   readonly body: ASTNode;
 }
 
+/** A binary operation's operator and operands (`a + b` → `+`, `a`, `b`). */
+export interface BinaryParts {
+  readonly operator: string;
+  readonly left: ASTNode;
+  readonly right: ASTNode;
+}
+
+/** A conditional expression's test and branches (`c ? a : b`). */
+export interface ConditionalParts {
+  readonly test: ASTNode;
+  readonly consequence: ASTNode;
+  readonly alternative: ASTNode;
+}
+
 /** One name a declaration binds, with the expression it is initialized from. */
 export interface DeclaredValue {
   readonly name: string;
@@ -328,6 +342,10 @@ export interface SyntaxShapes {
   isFunctionBoundary(node: ASTNode): boolean;
   /** The values a declaration, declarator or assignment stores (`const q = "…"` → the literal); null when the node is not one. */
   assignedValues(node: ASTNode): ASTNode[] | null;
+  /** A binary operation's operator and operands; null for anything else. */
+  binaryParts(node: ASTNode): BinaryParts | null;
+  /** A conditional expression's test and branches (`c ? a : b`); null for anything else, and always in languages without one. */
+  conditionalParts(node: ASTNode): ConditionalParts | null;
   /** A string literal's runtime value; null when it interpolates, or for anything else. */
   literalStringValue(node: ASTNode): string | null;
   /** Whether the node is a template literal (a string kind that may interpolate, such as a TypeScript backtick string); false in languages without one. */

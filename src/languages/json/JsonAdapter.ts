@@ -44,6 +44,8 @@ import type {
   MemberAccess,
   DeclaredValue,
   ForEachParts,
+  BinaryParts,
+  ConditionalParts,
   DeclaredBinding,
 } from '../types.js';
 import { NOT_A_LOOP } from '../types.js';
@@ -446,6 +448,8 @@ class JsonExpressionShapes extends JsonPredicates implements NodePredicates {
   forEachParts(_loop: ASTNode): ForEachParts | null { return null; }
   isFunctionBoundary(_node: ASTNode): boolean { return false; }
   assignedValues(_node: ASTNode): ASTNode[] | null { return null; }
+  binaryParts(_node: ASTNode): BinaryParts | null { return null; }
+  conditionalParts(_node: ASTNode): ConditionalParts | null { return null; }
 }
 
 /**

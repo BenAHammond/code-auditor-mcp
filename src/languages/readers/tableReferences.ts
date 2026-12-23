@@ -5,7 +5,7 @@
 import { goSqlArgument } from '../go/goSqlSafety.js';
 import { receiverIsThisRooted } from './dataAccessSyntax.js';
 import { getRawNode } from '../tree-sitter/rawNode.js';
-import { FUNCTION_NODE_TYPES } from '../functionIdentity.js';
+import { opensFunctionScope } from '../functionIdentity.js';
 import type { AST, LanguageAdapter, ASTNode, ResolvedConstant } from '../types.js';
 import { getCallExpressionCallee, functionParameterNames, handleSinkParam, isBareCallableFunction, isReceiverRootArgument } from '../provenance/provenance.js';
 import type { ProvenanceContext } from '../provenance/provenance.js';
@@ -428,12 +428,9 @@ type SqlValueReading = { readonly texts: readonly string[] } | { readonly unread
  * expression.
  */
 function concatenationOperands(node: ASTNode, adapter: LanguageAdapter): ASTNode[] | null {
-  const n = unwrapExpression(node, adapter);
-  if (n.type !== 'binary_expression') return null;
-  const parts = adapter.getChildren(n).filter((c) => c.type !== 'comment');
-  // [left, '+', right]
-  if (parts.length !== 3 || parts[1].type !== '+') return null;
-  return parts.flatMap((p, i) => (i === 1 ? [] : (concatenationOperands(p, adapter) ?? [unwrapExpression(p, adapter)])));
+  const binary = adapter.binaryParts(unwrapExpression(node, adapter));
+  if (binary?.operator !== '+') return null;
+  return [binary.left, binary.right].flatMap((p) => concatenationOperands(p, adapter) ?? [unwrapExpression(p, adapter)]);
 }
 
 /**
@@ -452,7 +449,7 @@ function isStringConcatenation(node: ASTNode, adapter: LanguageAdapter): boolean
  */
 function isSqlComposition(node: ASTNode, adapter: LanguageAdapter): boolean {
   const n = unwrapExpression(node, adapter);
-  return adapter.isStringLiteral(n) || n.type === 'ternary_expression' || isStringConcatenation(n, adapter) ||
+  return adapter.isStringLiteral(n) || adapter.conditionalParts(n) !== null || isStringConcatenation(n, adapter) ||
     !!adapter.formatCall?.(n, '');
 }
 
@@ -482,12 +479,10 @@ function readSqlValue(node: ASTNode, ast: AST, adapter: LanguageAdapter, sourceC
   if (adapter.isStringLiteral(n)) {
     return { texts: [literalNodeBody(adapter.getNodeText(n, sourceCode))] };
   }
-  if (n.type === 'ternary_expression') {
-    // [condition, '?', consequence, ':', alternative]
-    const parts = adapter.getChildren(n).filter((c) => c.type !== '?' && c.type !== ':' && c.type !== 'comment');
-    if (parts.length !== 3) return { unreadable: true };
+  const conditional = adapter.conditionalParts(n);
+  if (conditional) {
     const texts: string[] = [];
-    for (const branch of parts.slice(1)) {
+    for (const branch of [conditional.consequence, conditional.alternative]) {
       const r = readSqlValue(branch, ast, adapter, sourceCode, depth);
       if (!('texts' in r)) return r;
       for (const t of r.texts) if (!texts.includes(t)) texts.push(t);
@@ -508,7 +503,7 @@ function readSqlValue(node: ASTNode, ast: AST, adapter: LanguageAdapter, sourceC
     if (!resolved || resolved.initText === '__imported_constant__') return { unreadable: true };
     // The constant's value node, not its initializer text: `"a" + x + "b"`
     // starts and ends with a quote but is not one literal.
-    const value = resolved.valueNode ?? findDeclaratorValue(adapter.getNodeText(n, sourceCode).trim(), resolved.declLine, ast, adapter, sourceCode);
+    const value = resolved.valueNode ?? findDeclaratorValue(adapter.getNodeText(n, sourceCode).trim(), resolved.declLine, ast, adapter);
     if (!value || value === n) return { unreadable: true };
     return readSqlValue(value, ast, adapter, sourceCode, depth + 1);
   }
@@ -571,7 +566,7 @@ function readConstantSqlValue(
   sourceCode: string,
 ): { reading: SqlValueReading | null; hasValue: boolean } {
   const identifier = adapter.getNodeText(use, sourceCode).trim();
-  const value = resolved.valueNode ?? findDeclaratorValue(identifier, resolved.declLine, ast, adapter, sourceCode);
+  const value = resolved.valueNode ?? findDeclaratorValue(identifier, resolved.declLine, ast, adapter);
   if (!value) return { reading: null, hasValue: false };
   if (isSqlComposition(value, adapter)) return { reading: readSqlValue(value, ast, adapter, sourceCode, 1), hasValue: true };
   if (adapter.isIdentifier(unwrapExpression(value, adapter))) {
@@ -678,8 +673,9 @@ function partialTexts(node: ASTNode, ast: AST, adapter: LanguageAdapter, sourceC
   const n = unwrapExpression(node, adapter);
   const whole = readSqlValue(n, ast, adapter, sourceCode, depth);
   if ('texts' in whole && whole.texts.length > 0) return [...whole.texts];
-  if (n.type === 'ternary_expression') {
-    const branches = adapter.getChildren(n).filter((c) => c.type !== '?' && c.type !== ':' && c.type !== 'comment').slice(1);
+  const conditional = adapter.conditionalParts(n);
+  if (conditional) {
+    const branches = [conditional.consequence, conditional.alternative];
     return [...new Set(branches.flatMap((b) => partialTexts(b, ast, adapter, sourceCode, depth)))];
   }
   const operands = concatenationOperands(n, adapter);
@@ -692,7 +688,7 @@ function partialTexts(node: ASTNode, ast: AST, adapter: LanguageAdapter, sourceC
   if (adapter.isIdentifier(n) && adapter.resolveLocalConstant && depth < MAX_SQL_VALUE_DEPTH) {
     const resolved = adapter.resolveLocalConstant(n, ast, sourceCode);
     const value = resolved && resolved.initText !== '__imported_constant__'
-      ? resolved.valueNode ?? findDeclaratorValue(adapter.getNodeText(n, sourceCode).trim(), resolved.declLine, ast, adapter, sourceCode)
+      ? resolved.valueNode ?? findDeclaratorValue(adapter.getNodeText(n, sourceCode).trim(), resolved.declLine, ast, adapter)
       : null;
     if (value && value !== n) return partialTexts(value, ast, adapter, sourceCode, depth + 1);
   }
@@ -788,7 +784,7 @@ function readCallSqlArgument(
   const first = firstCallArgument(callNode, adapter);
   if (first) {
     const inner = unwrapExpression(first, adapter);
-    if (inner.type === 'ternary_expression' || isStringConcatenation(inner, adapter) || adapter.formatCall?.(inner, sourceCode)) {
+    if (adapter.conditionalParts(inner) !== null || isStringConcatenation(inner, adapter) || adapter.formatCall?.(inner, sourceCode)) {
       const identifier = compactArgumentText(adapter.getNodeText(first, sourceCode));
       return resolvedFromReading(readSqlValue(first, ast, adapter, sourceCode), identifier, getCallLocation(callNode));
     }
@@ -875,7 +871,7 @@ function compactArgumentText(text: string): string {
  */
 function isForwardableParameter(node: ASTNode, name: string, adapter: LanguageAdapter, sourceCode: string): boolean {
   for (let cur = node.parent; cur; cur = cur.parent) {
-    if (!FUNCTION_NODE_TYPES.has(cur.type)) continue;
+    if (!opensFunctionScope(cur, adapter)) continue;
     if (functionParameterNames(cur, adapter, sourceCode).includes(name)) return !!adapter.getNodeName(cur);
   }
   return false;
@@ -946,7 +942,7 @@ export function sqlParameterOwner(
   sourceCode: string,
 ): { fn: string; index: number } | null {
   let fn: ASTNode | undefined = callNode.parent;
-  while (fn && !FUNCTION_NODE_TYPES.has(fn.type)) fn = fn.parent;
+  while (fn && !opensFunctionScope(fn, adapter)) fn = fn.parent;
   if (!fn || !isBareCallableFunction(fn)) return null;
   const name = adapter.getNodeName(fn);
   if (!name) return null;
@@ -962,18 +958,12 @@ function findDeclaratorValue(
   declLine: number,
   ast: AST,
   adapter: LanguageAdapter,
-  sourceCode: string,
 ): ASTNode | null {
+  const declared = (node: ASTNode) => adapter.declaredValues(node).find((d) => d.name === identifier);
   const [declarator] = adapter.findNodes(ast, {
-    custom: (node: ASTNode) =>
-      node.type === 'variable_declarator' &&
-      node.location.start.line === declLine &&
-      adapter.getNodeText(adapter.getChildren(node)[0], sourceCode).trim() === identifier,
+    custom: (node: ASTNode) => node.location.start.line === declLine && declared(node) !== undefined,
   });
-  if (!declarator) return null;
-  // [name, type_annotation?, '='?, value] — the value is whatever follows the name.
-  const rest = adapter.getChildren(declarator).slice(1).filter((c) => c.type !== '=' && c.type !== 'type_annotation');
-  return rest[rest.length - 1] ?? null;
+  return declarator ? declared(declarator)?.value ?? null : null;
 }
 
 /**
@@ -988,7 +978,7 @@ function callbackReturns(fn: ASTNode, adapter: LanguageAdapter): ASTNode[] {
   const out: ASTNode[] = [];
   const visit = (node: ASTNode): void => {
     for (const child of adapter.getChildren(node)) {
-      if (FUNCTION_NODE_TYPES.has(child.type)) continue;
+      if (opensFunctionScope(child, adapter)) continue;
       if (child.type === 'return_statement') {
         const value = adapter.getChildren(child).find((c) => c.type !== 'return' && c.type !== ';');
         if (value) out.push(value);
@@ -1031,11 +1021,11 @@ function initializerBuildsStatements(
   const root = resolveReceiverRoot(outerCallee, adapter, sourceCode);
   if (root === null) return false;
 
-  const value = findDeclaratorValue(identifier, declLine, ast, adapter, sourceCode);
+  const value = findDeclaratorValue(identifier, declLine, ast, adapter);
   if (!value) return false;
   const init = unwrapExpression(value, adapter);
   if (!adapter.callTarget(init)) return false;
-  const callbacks = adapter.callArguments(init).filter((c) => FUNCTION_NODE_TYPES.has(c.type));
+  const callbacks = adapter.callArguments(init).filter((c) => opensFunctionScope(c, adapter));
   if (callbacks.length === 0) return false;
 
   return callbacks.every((fn) => {
@@ -1085,7 +1075,7 @@ export interface FunctionSpan {
 
 /**
  * Project every node `findEnclosingFunctionIdentity` would match — the six
- * `FUNCTION_NODE_TYPES` plus `adapter.isMethod` — into a `FunctionSpan`. The set
+ * `opensFunctionScope` nodes — into a `FunctionSpan`. The set
  * and the `adapter.getNodeName` text are byte-identical to the identity walk, so
  * a corpus-side "innermost span containing the location" reproduces the walk's
  * result (a nested function's start is inside its parent's span, hence later, so
@@ -1098,8 +1088,7 @@ export interface FunctionSpan {
 export function extractEnclosingFunctionSpans(ast: AST, adapter: LanguageAdapter): FunctionSpan[] {
   const spans: FunctionSpan[] = [];
   const walk = (node: ASTNode) => {
-    const type = adapter.getNodeType(node);
-    if (FUNCTION_NODE_TYPES.has(type) || adapter.isMethod(node)) {
+    if (opensFunctionScope(node, adapter)) {
       spans.push({
         startLine: node.location.start.line,
         startColumn: node.location.start.column,
