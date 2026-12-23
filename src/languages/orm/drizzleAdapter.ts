@@ -73,33 +73,44 @@ export class DrizzleAdapter implements OrmAdapter {
     const references: OrmTableReference[] = [];
     const renames = this.importRenames(ast, adapter, sourceCode);
 
-    for (const call of adapter.findNodes(ast, { type: 'call_expression' })) {
+    // A chain's every call holds the same `.from(t)` text (`db.select().from(t)`
+    // and its enclosing `.where(…)`), so one reference is kept per position.
+    const seen = new Set<string>();
+    for (const call of adapter.findNodes(ast, { custom: (n) => adapter.callTarget(n) !== null })) {
       const ref = this.extractQueryTable(call, adapter, sourceCode, renames);
-      if (ref) references.push({ ...ref, objectOnly: true });
+      if (!ref) continue;
+      const key = `${ref.table}|${ref.type}|${ref.location.line}:${ref.location.column}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      references.push({ ...ref, objectOnly: true });
     }
 
     // A table object handed to a call as a property value
     // (`DrizzleAdapter(db, { usersTable: viewer })`) is read and written by
     // the code it is handed to: a facade, as a collection adapter is.
-    for (const pair of adapter.findNodes(ast, { type: 'pair' })) {
-      if (pair.type !== 'pair') continue;
-      const relational = this.relationalPair(pair, adapter, sourceCode, renames);
-      if (relational) {
-        references.push(...relational);
-        continue;
+    for (const record of adapter.findNodes(ast, { custom: (n) => adapter.recordParts(n) !== null })) {
+      const parts = adapter.recordParts(record);
+      if (!parts) continue;
+      const handed = isCallArgument(record, adapter);
+      for (const { key, value } of parts.entries) {
+        if (!value || value === key) continue; // a method, or a `{ name }` shorthand
+        const entry = key.parent ?? key;
+        const relational = this.relationalPair(entry, key, value, adapter, sourceCode, renames);
+        if (relational) {
+          references.push(...relational);
+          continue;
+        }
+        if (!handed || !adapter.isIdentifier(value)) continue;
+        const name = adapter.getNodeText(value, sourceCode);
+        references.push({
+          table: renames.get(name) ?? name,
+          type: 'reference',
+          context: adapter.getNodeText(entry, sourceCode),
+          location: value.location.start,
+          objectOnly: true,
+          origin: 'collection-adapter',
+        });
       }
-      const value = pair.children?.at(-1);
-      const args = pair.parent?.type === 'object' ? pair.parent.parent : undefined;
-      if (value?.type !== 'identifier' || args?.type !== 'arguments') continue;
-      const name = adapter.getNodeText(value, sourceCode);
-      references.push({
-        table: renames.get(name) ?? name,
-        type: 'reference',
-        context: adapter.getNodeText(pair, sourceCode),
-        location: value.location.start,
-        objectOnly: true,
-        origin: 'collection-adapter',
-      });
     }
 
     return references;
@@ -175,30 +186,30 @@ export class DrizzleAdapter implements OrmAdapter {
    */
   private relationalPair(
     pair: ASTNode,
+    keyNode: ASTNode,
+    value: ASTNode,
     adapter: LanguageAdapter,
     sourceCode: string,
     renames: ReadonlyMap<string, string>,
   ): OrmTableReference[] | null {
-    const [keyNode] = pair.children ?? [];
-    const value = pair.children?.at(-1);
-    if (!keyNode || !value) return null;
     const key = adapter.getNodeText(keyNode, sourceCode);
-    if (key === 'with' && value.type === 'object') {
-      return (value.children ?? [])
-        .filter((c) => c.type === 'pair' || c.type === 'shorthand_property_identifier')
-        .map((c) => ({
-          table: adapter.getNodeText(c.type === 'pair' ? c.children![0] : c, sourceCode),
+    const requested = key === 'with' ? adapter.recordParts(value) : null;
+    if (requested) {
+      return requested.entries
+        .filter((e) => e.value !== null)
+        .map((e) => ({
+          table: adapter.getNodeText(e.key, sourceCode),
           type: 'reference' as const,
           context: 'with',
-          location: c.location.start,
+          location: e.key.location.start,
           objectOnly: true,
           withKey: true,
         }));
     }
-    if (value.type !== 'call_expression') return null;
-    const [callee, args] = value.children ?? [];
-    const kind = callee ? adapter.getNodeText(callee, sourceCode) : '';
-    const target = args?.children?.find((c) => c.type === 'identifier');
+    const call = adapter.callTarget(value);
+    if (!call) return null;
+    const kind = call.callee ? adapter.getNodeText(call.callee, sourceCode) : '';
+    const target = adapter.callArguments(value).find((a) => adapter.isIdentifier(a));
     if ((kind !== 'many' && kind !== 'one') || !target) return null;
     const name = adapter.getNodeText(target, sourceCode);
     return [{
@@ -215,9 +226,9 @@ export class DrizzleAdapter implements OrmAdapter {
    *  (`import { organizations as organizationsTable }`). */
   private importRenames(ast: AST, adapter: LanguageAdapter, sourceCode: string): Map<string, string> {
     const renames = new Map<string, string>();
-    for (const node of adapter.findNodes(ast, { type: 'import_statement' })) {
-      for (const m of adapter.getNodeText(node, sourceCode).matchAll(/\b(\w+)\s+as\s+(\w+)\b/g)) {
-        if (m[1] !== '*') renames.set(m[2], m[1]);
+    for (const imported of adapter.extractImports(ast)) {
+      for (const s of imported.specifiers) {
+        if (s.alias && !s.isNamespace && s.alias !== s.name) renames.set(s.alias, s.name);
       }
     }
     return renames;
@@ -250,8 +261,7 @@ export class DrizzleAdapter implements OrmAdapter {
   ): OrmSchemaDefinition[] {
     const definitions: OrmSchemaDefinition[] = [];
 
-    // Find all call_expression nodes
-    const calls = adapter.findNodes(ast, { type: 'call_expression' });
+    const calls = adapter.findNodes(ast, { custom: (n) => adapter.callTarget(n) !== null });
     for (const call of calls) {
       const def = this.extractTableDefinition(call, adapter, sourceCode);
       if (def) definitions.push(def);
@@ -327,4 +337,11 @@ export class DrizzleAdapter implements OrmAdapter {
 
     return columns;
   }
+}
+
+/** True when `node` is passed directly as an argument of a call. */
+function isCallArgument(node: ASTNode, adapter: LanguageAdapter): boolean {
+  const call = node.parent?.parent;
+  if (!call || !adapter.callTarget(call)) return false;
+  return adapter.callArguments(call).some((a) => a.range[0] === node.range[0] && a.range[1] === node.range[1]);
 }

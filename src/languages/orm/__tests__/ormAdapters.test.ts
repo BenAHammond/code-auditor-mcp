@@ -5,12 +5,19 @@
  * extraction using mock AST nodes and adapter stubs.
  */
 
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, beforeEach, beforeAll } from 'vitest';
+import { initParsers, initializeLanguages, LanguageRegistry } from '../../index.js';
+import { parseFile } from '../../adapterBridge.js';
 import { DrizzleAdapter } from '../drizzleAdapter.js';
 import { PrismaAdapter } from '../prismaAdapter.js';
 import { OrmAdapterRegistry } from '../adapterRegistry.js';
 import type { OrmAdapter, OrmTableReference, OrmSchemaDefinition } from '../types.js';
 import type { AST, ASTNode, LanguageAdapter } from '../../types.js';
+
+beforeAll(async () => {
+  initializeLanguages();
+  await initParsers();
+}, 30_000);
 
 // ---------------------------------------------------------------------------
 // Test helpers
@@ -29,14 +36,6 @@ function makeNode(type: string, line: number, column: number): ASTNode {
   };
 }
 
-/**
- * Spec 22 R4.2: Create an import-statement mock node that causes the
- * Drizzle adapter's file-level gate to pass. Without this, every file
- * is rejected before reaching the expression-level checks.
- */
-function makeDrizzleImport(line = 1, column = 0): ASTNode {
-  return makeNode('import_statement', line, column);
-}
 
 /** Create a minimal mock AST with the given file path and nodes. */
 function makeAST(filePath: string, nodes: ASTNode[]): AST {
@@ -48,16 +47,6 @@ function makeAST(filePath: string, nodes: ASTNode[]): AST {
   };
 }
 
-/**
- * Create an AST that includes a drizzle-orm import, so the file-level
- * import gate passes for Drizzle table-reference tests.
- */
-function makeDrizzleAST(filePath: string, nodes: ASTNode[]): AST {
-  const ast = makeAST(filePath, nodes);
-  const importNode = makeDrizzleImport();
-  (ast as any).__imports = [importNode];
-  return ast;
-}
 
 /**
  * Create a mock LanguageAdapter.
@@ -129,6 +118,16 @@ function textAst(make: (file: string, nodes: ASTNode[]) => AST, file: string): A
   return ast;
 }
 
+const DRIZZLE_IMPORT = 'import { eq } from "drizzle-orm";';
+
+/** The table references the Drizzle adapter reads from real TypeScript source, parsed in memory. */
+function drizzleRefs(drizzle: DrizzleAdapter, source: string): OrmTableReference[] {
+  const ts = LanguageRegistry.getInstance().getAdapterForFile('/fixture/queries.ts');
+  const ast = parseFile('/fixture/queries.ts', source);
+  if (!ts || !ast) throw new Error('the TypeScript adapter did not parse the fixture');
+  return drizzle.extractTableReferences(ast, ts, source);
+}
+
 /** The definitions the Prisma adapter reads from a `schema.prisma` source. */
 function prismaDefs(adapter: PrismaAdapter, source: string) {
   return adapter.extractSchemaDefinitions(
@@ -169,71 +168,50 @@ describe('DrizzleAdapter', () => {
       ['extracts select + from pattern: db.select().from(users)', SELECT_USERS, 'users', 'select'],
       ['extracts select from with chained .where(): db.select().from(posts).where(...)', 'db.select().from(posts).where(eq(posts.id, 1))', 'posts', 'select'],
       ['extracts insert pattern: db.insert(users).values(...)', 'db.insert(users).values({ name: "alice" })', 'users', 'insert'],
-      ['extracts update pattern: db.update(users).set(...)', 'db.update(users).set({ name: "bob" }).where(...)', 'users', 'update'],
+      ['extracts update pattern: db.update(users).set(...)', 'db.update(users).set({ name: "bob" }).where(eq(users.id, 1))', 'users', 'update'],
       ['extracts delete pattern: db.delete(users).where(...)', 'db.delete(users).where(eq(users.id, 1))', 'users', 'delete'],
     ])('%s', (_name, text, table, type) => {
-      const refs = adapter.extractTableReferences(textAst(makeDrizzleAST, 'src/queries.ts'), makeAdapter(new Map([['10:4', text]])), '');
+      const refs = drizzleRefs(adapter, `${DRIZZLE_IMPORT}\nawait ${text};\n`);
       expect(refs).toHaveLength(1);
       expect(refs[0]).toMatchObject({ table, type });
     });
 
     it('returns empty for non-Drizzle query calls', () => {
-      const node = makeNode('call_expression', 40, 4);
-      const ast = makeDrizzleAST('src/queries.ts', [node]);
-      (ast as any).__nodes = [node];
-
-      const texts = new Map([
-        ['40:4', 'console.log("hello")'],
-      ]);
-
-      const refs = adapter.extractTableReferences(ast, makeAdapter(texts), '');
-      expect(refs).toHaveLength(0);
+      expect(drizzleRefs(adapter, `${DRIZZLE_IMPORT}\nconsole.log("hello");\n`)).toHaveLength(0);
     });
 
     it('handles multiple references in one file', () => {
-      const node1 = makeNode('call_expression', 5, 2);
-      const node2 = makeNode('call_expression', 15, 2);
-      const ast = makeDrizzleAST('src/queries.ts', [node1, node2]);
-      (ast as any).__nodes = [node1, node2];
-
-      const texts = new Map([
-        ['5:2', SELECT_USERS],
-        ['15:2', 'db.insert(profiles).values({})'],
-      ]);
-
-      const refs = adapter.extractTableReferences(ast, makeAdapter(texts), '');
-      expect(refs).toHaveLength(2);
-      expect(refs[0].table).toBe('users');
-      expect(refs[1].table).toBe('profiles');
+      const refs = drizzleRefs(adapter, `${DRIZZLE_IMPORT}\nawait ${SELECT_USERS};\nawait db.insert(profiles).values({});\n`);
+      expect(refs.map((r) => r.table)).toEqual(['users', 'profiles']);
     });
 
-    // Spec 22 R4.2: File-level gate — no drizzle-orm import → empty
     it('marks a reference from a file that does not import drizzle-orm as counting only for a declared table object', () => {
-      const node = makeNode('call_expression', 10, 4);
-      // Use makeAST (NOT makeDrizzleAST) — no import statement provided
-      const ast = makeAST('src/utils.ts', [node]);
-      (ast as any).__nodes = [node];
-
-      const texts = new Map([
-        ['10:4', SELECT_USERS],
-      ]);
-
-      const refs = adapter.extractTableReferences(ast, makeAdapter(texts), '');
+      const refs = drizzleRefs(adapter, `await ${SELECT_USERS};\n`);
       expect(refs.map((r) => [r.table, r.objectOnly])).toEqual([['users', true]]);
     });
 
-    // Spec 22 R4.2: Array.from(map) is NOT a SQL query — no .select() companion
     it('does not match Array.from(map) — requires .select() companion', () => {
-      const node = makeNode('call_expression', 42, 4);
-      const ast = makeDrizzleAST('src/queries.ts', [node]);
-      (ast as any).__nodes = [node];
+      expect(drizzleRefs(adapter, `${DRIZZLE_IMPORT}\nconst arr = Array.from(map);\n`)).toHaveLength(0);
+    });
 
-      const texts = new Map([
-        ['42:4', 'const arr = Array.from(map)'],
-      ]);
+    it('a renamed import is reported under its exported name', () => {
+      const refs = drizzleRefs(adapter, `import { users as usersTable } from "./schema";\nawait db.select().from(usersTable);\n`);
+      expect(refs.map((r) => r.table)).toEqual(['users']);
+    });
 
-      const refs = adapter.extractTableReferences(ast, makeAdapter(texts), '');
-      expect(refs).toHaveLength(0);
+    it('a table object handed to a call as a property value is a facade reference', () => {
+      const refs = drizzleRefs(adapter, `DrizzleAdapter(db, { usersTable: viewer, mode: "x" });\n`);
+      expect(refs.map((r) => [r.table, r.origin])).toEqual([['viewer', 'collection-adapter']]);
+    });
+
+    it('relations() declares the many/one target read; a query `with` requests it', () => {
+      const refs = drizzleRefs(adapter, [
+        `export const r = relations(posts, ({ many, one }) => ({ comments: many(comments), author: one(users) }));`,
+        `await db.query.posts.findMany({ with: { comments: true, author } });`,
+        ``,
+      ].join('\n'));
+      expect(refs.filter((r) => r.relation).map((r) => [r.relation, r.table])).toEqual([['comments', 'comments'], ['author', 'users']]);
+      expect(refs.filter((r) => r.withKey).map((r) => r.table)).toEqual(['comments', 'author']);
     });
   });
 
