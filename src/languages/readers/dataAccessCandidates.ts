@@ -634,19 +634,10 @@ function findCallFromEntry(node: ASTNode, adapter: LanguageAdapter): ASTNode | n
   return null;
 }
 
-/** Find a call's member_expression callee, unwrapping await_expression if present. */
+/** A call's member-access callee (`db.prepare` in `db.prepare(q)`), or null for a bare or other callee. */
 function findMemberCallee(call: ASTNode, adapter: LanguageAdapter): ASTNode | null {
-  const direct = adapter.getChildren(call).find(
-    c => adapter.getNodeType(c) === 'member_expression',
-  );
-  if (direct) return direct;
-  const awaitExpr = adapter.getChildren(call).find(
-    c => adapter.getNodeType(c) === 'await_expression',
-  );
-  if (!awaitExpr) return null;
-  return adapter.getChildren(awaitExpr).find(
-    c => adapter.getNodeType(c) === 'member_expression',
-  ) ?? null;
+  const target = adapter.callTarget(call);
+  return target?.receiver ? target.callee : null;
 }
 
 /** True when `node`'s property_identifier equals `prop`. */
@@ -1619,40 +1610,35 @@ function extractCallExpressionMethod(
   adapter: LanguageAdapter,
   sourceCode: string,
 ): string | null {
-  // Walk the AST to the callee and read the method name as a node. The name is
-  // `property_identifier` on a `member_expression` (or `field_identifier` on a Go
-  // `selector_expression`); a bare `identifier` callee is a named function call.
-  // There is no shape where scanning the call text for `name(` is the right
-  // answer — an unrecognised callee shape is "no method name" (null), never a
-  // guessed name. `getCallExpressionCallee` recurses through `await_expression`
-  // and stops before `arguments`, so a keyword inside a template-literal argument
-  // is never read as the name.
+  // The callee's name, read from the adapter's call shape: a member call's
+  // property or a bare call's identifier. A curried call (`f()(x)`) takes the
+  // inner call's name. An unrecognised callee shape is "no method name"
+  // (null), never a name guessed from the call text.
   const callee = getCallExpressionCallee(callExpr, adapter);
   if (!callee) return null;
-  const calleeType = adapter.getNodeType(callee);
-  if (calleeType === 'member_expression') {
-    const prop = adapter.getChildren(callee).find(
-      c => adapter.getNodeType(c) === 'property_identifier',
-    );
-    return prop ? adapter.getNodeText(prop, sourceCode) : null;
-  }
-  if (calleeType === 'selector_expression') {
-    const field = adapter.getChildren(callee).find(
-      c => adapter.getNodeType(c) === 'field_identifier',
-    );
-    return field ? adapter.getNodeText(field, sourceCode) : null;
-  }
-  if (calleeType === 'identifier') {
-    return adapter.getNodeText(callee, sourceCode);
-  }
-  if (calleeType === 'call_expression') {
-    return extractCallExpressionMethod(callee, adapter, sourceCode);
-  }
-  return null;
+  const name = adapter.callTarget(callExpr)?.name;
+  if (name) return name;
+  return adapter.callTarget(callee) ? extractCallExpressionMethod(callee, adapter, sourceCode) : null;
 }
 
 /**
- * The method a database call invokes: for a template literal passed
+ * The call a node is passed to as one of its arguments, or null.
+ *
+ * @param node - Any node.
+ * @param adapter - The file's language adapter.
+ * @returns The call whose argument list holds the node.
+ */
+function callTakingArgument(node: ASTNode, adapter: LanguageAdapter): ASTNode | null {
+  const list = adapter.getParent(node);
+  const call = list ? adapter.getParent(list) : null;
+  if (!call || !adapter.callTarget(call)) return null;
+  return adapter.callArguments(call).some((a) => a.range[0] === node.range[0] && a.range[1] === node.range[1])
+    ? call
+    : null;
+}
+
+/**
+ * The method a database call invokes: for a string literal passed
  * directly to a call, that call's method; for a call, its callee's method.
  *
  * @param node - The call expression or template literal.
@@ -1665,22 +1651,14 @@ export function extractMethodName(
   adapter: LanguageAdapter,
   sourceCode: string,
 ): string | null {
-  const nodeType = adapter.getNodeType(node);
-
-  // For template literals inside a DB-provenanced call, extract the method
-  // name from the enclosing call expression instead of the template body.
-  if (nodeType === 'template_string') {
-    const parent = adapter.getParent(node);
-    if (parent && adapter.getNodeType(parent) === 'arguments') {
-      const callExpr = adapter.getParent(parent);
-      if (callExpr && adapter.getNodeType(callExpr) === 'call_expression') {
-        return extractCallExpressionMethod(callExpr, adapter, sourceCode);
-      }
-    }
-    return null;
+  // A string literal passed straight to a call names that call's method, not
+  // anything in its own text.
+  if (adapter.isStringLiteral(node)) {
+    const call = callTakingArgument(node, adapter);
+    return call ? extractCallExpressionMethod(call, adapter, sourceCode) : null;
   }
 
-  if (nodeType === 'call_expression') {
+  if (adapter.callTarget(node)) {
     return extractCallExpressionMethod(node, adapter, sourceCode);
   }
 

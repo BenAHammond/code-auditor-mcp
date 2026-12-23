@@ -59,7 +59,7 @@ import { type ShapeGrammar, callTargetOf, memberAccessOf, literalStringValueOf }
 
 /** Where TypeScript/JavaScript keeps calls, member accesses and string literals. */
 const TS_SHAPES: ShapeGrammar = {
-  calls: { call_expression: 'function', new_expression: 'constructor' },
+  calls: { call_expression: 'function' },
   members: { member_expression: ['object', 'property'] },
   escapedStrings: new Set(['string', 'template_string']),
   rawStrings: new Set(),
