@@ -137,33 +137,6 @@ function unescapeLiteralBody(body: string): string {
 // R3-specific literal-argument slice (`extractStaticSqlArgument`) — that one is
 // not this function and does not move.
 
-/** True when a node type is a literal that can carry static SQL text — TS/JS
- *  `string` / `template_string` and Go's `interpreted_string_literal` /
- *  `raw_string_literal`. */
-function isSqlStringLiteralType(type: string): boolean {
-  return type === 'string' ||
-    type === 'template_string' ||
-    type === 'interpreted_string_literal' ||
-    type === 'raw_string_literal';
-}
-
-/** Unquote a string/template literal node's text; null when the template is
- *  dynamic (carries a `${…}` substitution). Go `raw_string_literal`s are literal
- *  (no escapes) and pass `raw: true` so their backticks are not un-escaped. */
-function staticLiteralText(
-  node: ASTNode,
-  adapter: LanguageAdapter,
-  sourceCode: string,
-): string | null {
-  const nodeType = adapter.getNodeType(node);
-  if (nodeType === 'template_string') {
-    const children = adapter.getChildren(node) ?? [];
-    if (children.some((c) => adapter.getNodeType(c) === 'template_substitution')) return null;
-  }
-  const raw = adapter.getNodeText(node, sourceCode) ?? '';
-  return stripSqlQuotes(raw, { raw: nodeType === 'raw_string_literal' });
-}
-
 /** True when a node is a template literal (TS `template_string`). */
 export function isTemplateLiteral(node: ASTNode, adapter: LanguageAdapter): boolean {
   return adapter.isTemplateLiteral(node);
@@ -215,30 +188,11 @@ function variableInitializerLiteral(
     return null;
   }
   for (const c of adapter.getChildren(node) ?? []) {
-    const t = adapter.getNodeType(c);
-    if (isSqlStringLiteralType(t)) return c;
-    if (t === 'expression_list') {
+    if (adapter.isStringLiteral(c)) return c;
+    if (adapter.getNodeType(c) === 'expression_list') {
       for (const e of adapter.getChildren(c) ?? []) {
-        if (isSqlStringLiteralType(adapter.getNodeType(e))) return e;
+        if (adapter.isStringLiteral(e)) return e;
       }
-    }
-  }
-  return null;
-}
-
-/** The callee of a call expression, limited to the identifier / member /
- *  selector shapes a tagged-template tag can take. Inlined here (the shared
- *  `getCallExpressionCallee` lives in `provenance.ts`, which imports this module
- *  for `stripSqlQuotes` — importing it back would close an import cycle). */
-function taggedTemplateCallee(node: ASTNode, adapter: LanguageAdapter): ASTNode | null {
-  for (const child of adapter.getChildren(node)) {
-    if (child.type === 'arguments') break;
-    if (
-      child.type === 'identifier' ||
-      child.type === 'member_expression' ||
-      child.type === 'selector_expression'
-    ) {
-      return child;
     }
   }
   return null;
@@ -259,38 +213,25 @@ export function isTaggedTemplateSqlCall(
   sourceCode: string,
   tagNames: readonly string[],
 ): boolean {
-  if (node.type !== 'call_expression') return false;
+  const callee = adapter.callTarget(node)?.callee;
+  if (!callee) return false;
 
   // A tagged-template call carries the template string as a direct child (there
-  // is no `arguments` node), but accept both shapes for robustness.
-  const children = adapter.getChildren(node);
+  // is no argument list), but accept a template argument too for robustness.
   const hasTemplate =
-    children.some((c) => isTemplateLiteral(c, adapter)) ||
-    children.some(
-      (c) => adapter.getNodeType(c) === 'arguments' &&
-        adapter.getChildren(c).some((a) => isTemplateLiteral(a, adapter)),
-    );
+    adapter.getChildren(node).some((c) => adapter.isTemplateLiteral(c)) ||
+    adapter.callArguments(node).some((a) => adapter.isTemplateLiteral(a));
   if (!hasTemplate) return false;
 
-  const callee = taggedTemplateCallee(node, adapter);
-  if (!callee) return false;
-  const calleeType = adapter.getNodeType(callee);
-
   // Bare tag: `sql\`…\`` / `db\`…\``.
-  if (calleeType === 'identifier') {
+  if (adapter.getNodeType(callee) === 'identifier') {
     return tagNames.includes(adapter.getNodeText(callee, sourceCode));
   }
 
   // Member tag on `this`: `this.sql\`…\`` — a wrapper re-exposing the tag.
-  if (calleeType === 'member_expression') {
-    const parts = adapter.getChildren(callee);
-    const prop = parts.find((c) => adapter.getNodeType(c) === 'property_identifier');
-    if (!prop || !tagNames.includes(adapter.getNodeText(prop, sourceCode))) return false;
-    const receiver = parts.find((c) => adapter.getNodeType(c) !== 'property_identifier');
-    return !!receiver && adapter.getNodeText(receiver, sourceCode) === 'this';
-  }
-
-  return false;
+  const member = adapter.memberAccess(callee);
+  if (!member || !tagNames.includes(member.property)) return false;
+  return adapter.getNodeText(member.object, sourceCode) === 'this';
 }
 
 /**
@@ -314,11 +255,8 @@ export function extractStaticSql(
 ): string | null {
   const type = adapter.getNodeType(node);
 
-  // Tagged template (sql`…`) or a template literal found as a call argument.
-  // Go's string literals are `interpreted_string_literal` / `raw_string_literal`.
-  if (isSqlStringLiteralType(type)) {
-    return staticLiteralText(node, adapter, sourceCode);
-  }
+  // A string or template literal: its static text (null when it interpolates).
+  if (adapter.isStringLiteral(node)) return adapter.literalStringValue(node);
   // Variable assignment: the static RHS literal, if one. The declaration
   // containers (`lexical_declaration`, `var_declaration`) descend to their
   // declarator/spec; the declarator/spec/assignment then yields its direct
@@ -326,28 +264,24 @@ export function extractStaticSql(
   // dynamic and yields null).
   if (VARIABLE_ASSIGNMENT_SQL_TYPES.has(type)) {
     const value = variableInitializerLiteral(node, adapter);
-    return value ? staticLiteralText(value, adapter, sourceCode) : null;
+    return value ? adapter.literalStringValue(value) : null;
   }
   // Call/new expression: the first static string/template argument.
-  if (type === 'call_expression' || type === 'new_expression') {
-    const argListType = adapter.name === 'go' ? 'argument_list' : 'arguments';
-    const children = adapter.getChildren(node);
-    const args = children.find((c) => adapter.getNodeType(c) === argListType);
+  if (adapter.callTarget(node) || adapter.constructedType(node)) {
+    const args = adapter.callArguments(node);
     // A tagged template (`sql\`…\`` / `this.sql\`…\``) carries its template as a
-    // DIRECT child — there is no `arguments` node. Extract that body (or null when
+    // DIRECT child — there is no argument list. Extract that body (or null when
     // the template is interpolated, i.e. dynamic).
-    if (!args) {
-      const template = children.find((c) => isTemplateLiteral(c, adapter));
-      return template ? staticLiteralText(template, adapter, sourceCode) : null;
+    if (args.length === 0) {
+      const template = adapter.getChildren(node).find((c) => adapter.isTemplateLiteral(c));
+      return template ? adapter.literalStringValue(template) : null;
     }
-    for (const arg of adapter.getChildren(args)) {
-      const t = adapter.getNodeType(arg);
-      if (t === '(' || t === ')' || t === ',') continue;
-      if (isSqlStringLiteralType(t)) return staticLiteralText(arg, adapter, sourceCode);
+    for (const arg of args) {
+      if (adapter.isStringLiteral(arg)) return adapter.literalStringValue(arg);
       // A tagged-template first argument (`db.execute(sql\`…\`)`) — recurse into
       // its body. Only a SQL tag (recognized by name) qualifies; a non-SQL tag is
       // `cannot-fire`.
-      if (t === 'call_expression' && isTaggedTemplateSqlCall(arg, adapter, sourceCode, SQL_TAG_NAMES)) {
+      if (isTaggedTemplateSqlCall(arg, adapter, sourceCode, SQL_TAG_NAMES)) {
         return extractStaticSql(arg, adapter, sourceCode);
       }
       // ctx-first methods (Go `Query(ctx, sql)`, pgx `Query(ctx, "SELECT…")`)
@@ -370,7 +304,7 @@ export function extractStaticSql(
  * @returns the template, or null
  */
 export function extractGoSqlTemplate(node: ASTNode, adapter: LanguageAdapter): string | null {
-  if (adapter.getNodeType(node) !== 'call_expression') return null;
+  if (adapter.callTarget(node) === null) return null;
   const sqlArg = goSqlArgument(getRawNode(node));
   return sqlArg ? goBuiltSqlTemplate(sqlArg) : null;
 }
@@ -388,7 +322,7 @@ export function extractGoSqlTemplate(node: ASTNode, adapter: LanguageAdapter): s
  * @returns the held value's `[start, end)` source offsets, or null
  */
 export function goHeldSqlSpan(node: ASTNode, adapter: LanguageAdapter): readonly [number, number] | null {
-  if (adapter.name !== 'go' || adapter.getNodeType(node) !== 'call_expression') return null;
+  if (adapter.name !== 'go' || adapter.callTarget(node) === null) return null;
   const sqlArg = goSqlArgument(getRawNode(node));
   const values = sqlArg?.type === 'identifier' ? goNameValues(sqlArg) : null;
   if (values?.length !== 1 || goBuiltSqlText(values[0]) === null) return null;
@@ -417,7 +351,7 @@ export function nodeEnclosesSpan(node: ASTNode, span: readonly [number, number])
  * @returns the joined texts of the variable's values, or null
  */
 export function extractGoSentSqlText(node: ASTNode, adapter: LanguageAdapter): string | null {
-  if (adapter.name !== 'go' || adapter.getNodeType(node) !== 'call_expression') return null;
+  if (adapter.name !== 'go' || adapter.callTarget(node) === null) return null;
   const { values, name } = goSqlArgumentValues(getRawNode(node));
   return name !== null && values.length > 0 ? values.map((v) => v.text).join(' ') : null;
 }
@@ -447,7 +381,7 @@ export function extractGoStaticSql(
   if (literal !== null) return literal;
   if (adapter.name !== 'go') return null;
   // SQL built by concatenation or fmt.Sprintf: its literal text, values as `?`.
-  if (adapter.getNodeType(node) === 'call_expression') {
+  if (adapter.callTarget(node) !== null) {
     const sqlArg = goSqlArgument(getRawNode(node));
     const built = sqlArg ? goBuiltSqlText(sqlArg) : null;
     if (built !== null) return built;
@@ -458,13 +392,8 @@ export function extractGoStaticSql(
     if (held !== null) return held;
   }
   if (!goEnv) return null;
-  const children = adapter.getChildren(node);
-  const args = children.find((c) => adapter.getNodeType(c) === 'argument_list');
-  if (!args) return null;
-  for (const arg of adapter.getChildren(args)) {
-    const t = adapter.getNodeType(arg);
-    if (t === '(' || t === ')' || t === ',') continue;
-    if (t !== 'identifier') continue; // ctx/options/other — skip
+  for (const arg of adapter.callArguments(node)) {
+    if (adapter.getNodeType(arg) !== 'identifier') continue; // ctx/options/other — skip
     const name = adapter.getNodeText(arg, sourceCode);
     if (!name) continue;
     const binding = goEnv.bindings.get(name);
