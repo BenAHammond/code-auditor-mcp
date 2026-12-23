@@ -119,6 +119,42 @@ export interface RuleSamples {
   invalid: RuleSample[];
 }
 
+/** A sample JSON schema shared by a rule's valid and invalid samples. */
+const SCHEMA_ID_REQUIRED = "{\n  \"$schema\": \"http://json-schema.org/draft-07/schema#\",\n  \"type\": \"object\",\n  \"properties\": {\n    \"id\": {\n      \"type\": \"integer\"\n    }\n  },\n  \"required\": [\n    \"id\"\n  ]\n}\n";
+
+/** A sample JSON schema shared by a rule's valid and invalid samples. */
+const SCHEMA_AGE_TYPED = "{\n  \"$schema\": \"http://json-schema.org/draft-07/schema#\",\n  \"type\": \"object\",\n  \"properties\": {\n    \"age\": {\n      \"type\": \"integer\"\n    }\n  }\n}\n";
+
+/** A sample JSON schema shared by a rule's valid and invalid samples. */
+const SCHEMA_NAME_MINLENGTH = "{\n  \"$schema\": \"http://json-schema.org/draft-07/schema#\",\n  \"type\": \"object\",\n  \"properties\": {\n    \"name\": {\n      \"type\": \"string\",\n      \"minLength\": 2\n    }\n  }\n}\n";
+
+/** A sample JSON schema shared by a rule's valid and invalid samples. */
+const SCHEMA_CODE_MAXLENGTH = "{\n  \"$schema\": \"http://json-schema.org/draft-07/schema#\",\n  \"type\": \"object\",\n  \"properties\": {\n    \"code\": {\n      \"type\": \"string\",\n      \"maxLength\": 5\n    }\n  }\n}\n";
+
+/** A sample JSON schema shared by a rule's valid and invalid samples. */
+const SCHEMA_EMAIL_PATTERN = "{\n  \"$schema\": \"http://json-schema.org/draft-07/schema#\",\n  \"type\": \"object\",\n  \"properties\": {\n    \"email\": {\n      \"type\": \"string\",\n      \"pattern\": \"^[^@]+@[^@]+$\"\n    }\n  }\n}\n";
+
+/** A sample JSON schema shared by a rule's valid and invalid samples. */
+const SCHEMA_DATE_FORMATS = "{\n  \"$schema\": \"http://json-schema.org/draft-07/schema#\",\n  \"type\": \"object\",\n  \"properties\": {\n    \"date\": {\n      \"type\": \"string\",\n      \"format\": \"date\"\n    },\n    \"email\": {\n      \"type\": \"string\",\n      \"format\": \"email\"\n    }\n  }\n}\n";
+
+/** A sample JSON schema shared by a rule's valid and invalid samples. */
+const SCHEMA_COUNT_MINIMUM = "{\n  \"$schema\": \"http://json-schema.org/draft-07/schema#\",\n  \"type\": \"object\",\n  \"properties\": {\n    \"count\": {\n      \"type\": \"integer\",\n      \"minimum\": 1\n    }\n  }\n}\n";
+
+/** A sample JSON schema shared by a rule's valid and invalid samples. */
+const SCHEMA_COUNT_MAXIMUM = "{\n  \"$schema\": \"http://json-schema.org/draft-07/schema#\",\n  \"type\": \"object\",\n  \"properties\": {\n    \"count\": {\n      \"type\": \"integer\",\n      \"maximum\": 10\n    }\n  }\n}\n";
+
+/** A sample JSON schema shared by a rule's valid and invalid samples. */
+const SCHEMA_TAGS_MINITEMS = "{\n  \"$schema\": \"http://json-schema.org/draft-07/schema#\",\n  \"type\": \"object\",\n  \"properties\": {\n    \"tags\": {\n      \"type\": \"array\",\n      \"minItems\": 1\n    }\n  }\n}\n";
+
+/** A sample JSON schema shared by a rule's valid and invalid samples. */
+const SCHEMA_TAGS_MAXITEMS = "{\n  \"$schema\": \"http://json-schema.org/draft-07/schema#\",\n  \"type\": \"object\",\n  \"properties\": {\n    \"tags\": {\n      \"type\": \"array\",\n      \"maxItems\": 3\n    }\n  }\n}\n";
+
+/** A sample JSON schema shared by a rule's valid and invalid samples. */
+const SCHEMA_ID_CLOSED = "{\n  \"$schema\": \"http://json-schema.org/draft-07/schema#\",\n  \"type\": \"object\",\n  \"properties\": {\n    \"id\": {\n      \"type\": \"integer\"\n    }\n  },\n  \"additionalProperties\": false\n}\n";
+
+/** A sample JSON schema shared by a rule's valid and invalid samples. */
+const SCHEMA_STATUS_ENUM = "{\n  \"$schema\": \"http://json-schema.org/draft-07/schema#\",\n  \"type\": \"object\",\n  \"properties\": {\n    \"status\": {\n      \"type\": \"string\",\n      \"enum\": [\n        \"active\",\n        \"inactive\"\n      ]\n    }\n  }\n}\n";
+
 /** A clean D1 read: the near-miss sample several schema rules share. */
 const D1_SELECT_USERS = 'const db: D1Database = getDb();\ndb.query("SELECT * FROM users")';
 
@@ -1200,10 +1236,13 @@ export const RULE_REGISTRY: Record<string, Readonly<RuleRegistryEntry>> = {
     thresholds: [],
     samples: {
       valid: [
-        { code: '{"a": 1}', nearMiss: true },
+        { code: "{\"a\": 1}\n", path: "sample.json", nearMiss: true },
+        { code: "{\n  // strict mode for the whole project\n  \"compilerOptions\": { \"strict\": true }\n}\n", path: "tsconfig.json" },
+        { code: "[1, 2, 3]\n", path: "list.json" },
       ],
       invalid: [
-        { code: '{"a": }', path: 'sample.json' },
+        { code: "{\"a\": }\n", path: "sample.json" },
+        { code: "", path: "empty.json" },
       ],
     },
   },
@@ -1215,10 +1254,10 @@ export const RULE_REGISTRY: Record<string, Readonly<RuleRegistryEntry>> = {
     thresholds: [],
     samples: {
       valid: [
-        { code: '{"$schema": "http://json-schema.org/draft-07/schema#"}', nearMiss: true },
+        { code: "{\n  \"$schema\": \"http://json-schema.org/draft-07/schema#\",\n  \"type\": \"object\",\n  \"properties\": {\n    \"id\": {\n      \"type\": \"integer\"\n    }\n  }\n}\n", path: "undeclared.schema.json", nearMiss: true },
       ],
       invalid: [
-        { code: '{"type": "object"}' },
+        { code: "{\n  \"type\": \"object\",\n  \"properties\": {\n    \"id\": {\n      \"type\": \"integer\"\n    }\n  }\n}\n", path: "undeclared.schema.json" },
       ],
     },
   },
@@ -1230,10 +1269,10 @@ export const RULE_REGISTRY: Record<string, Readonly<RuleRegistryEntry>> = {
     thresholds: [],
     samples: {
       valid: [
-        { code: '{"field": "id"}', nearMiss: true },
+        { code: SCHEMA_ID_REQUIRED, path: "required-cols.schema.json", nearMiss: true },
       ],
       invalid: [
-        { code: '{"field": "unknown_col"}' },
+        { code: "{\n  \"$schema\": \"http://json-schema.org/draft-07/schema#\",\n  \"type\": \"object\",\n  \"properties\": {\n    \"id\": {\n      \"type\": \"integer\"\n    }\n  },\n  \"required\": [\n    \"unknown_col\"\n  ]\n}\n", path: "required-cols.schema.json" },
       ],
     },
   },
@@ -1245,10 +1284,10 @@ export const RULE_REGISTRY: Record<string, Readonly<RuleRegistryEntry>> = {
     thresholds: [],
     samples: {
       valid: [
-        { code: '{"field": "age", "type": "integer"}', nearMiss: true },
+        { code: SCHEMA_AGE_TYPED, path: "typed-age.schema.json", nearMiss: true },
       ],
       invalid: [
-        { code: '{"field": "age", "type": "intger"}' },
+        { code: "{\n  \"$schema\": \"http://json-schema.org/draft-07/schema#\",\n  \"type\": \"object\",\n  \"properties\": {\n    \"age\": {\n      \"type\": \"intger\"\n    }\n  }\n}\n", path: "typed-age.schema.json" },
       ],
     },
   },
@@ -1260,10 +1299,10 @@ export const RULE_REGISTRY: Record<string, Readonly<RuleRegistryEntry>> = {
     thresholds: [],
     samples: {
       valid: [
-        { code: '{"field": "age", "minimum": 0, "maximum": 120}', nearMiss: true },
+        { code: "{\n  \"$schema\": \"http://json-schema.org/draft-07/schema#\",\n  \"type\": \"object\",\n  \"properties\": {\n    \"age\": {\n      \"type\": \"integer\",\n      \"minimum\": 0,\n      \"maximum\": 120\n    }\n  }\n}\n", path: "ranged-age.schema.json", nearMiss: true },
       ],
       invalid: [
-        { code: '{"field": "age", "minimum": 200, "maximum": 100}' },
+        { code: "{\n  \"$schema\": \"http://json-schema.org/draft-07/schema#\",\n  \"type\": \"object\",\n  \"properties\": {\n    \"age\": {\n      \"type\": \"integer\",\n      \"minimum\": 200,\n      \"maximum\": 100\n    }\n  }\n}\n", path: "ranged-age.schema.json" },
       ],
     },
   },
@@ -1275,10 +1314,11 @@ export const RULE_REGISTRY: Record<string, Readonly<RuleRegistryEntry>> = {
     thresholds: [],
     samples: {
       valid: [
-        { code: '{"age": 30}', nearMiss: true },
+        { code: "{\"age\": 30}\n", path: "person-age.data.json", files: { "person-age.schema.json": SCHEMA_AGE_TYPED }, nearMiss: true },
+        { code: "{\"age\": \"thirty\"}\n", path: "orphan.data.json" },
       ],
       invalid: [
-        { code: '{"age": "thirty"}' },
+        { code: "{\"age\": \"thirty\"}\n", path: "person-age.data.json", files: { "person-age.schema.json": SCHEMA_AGE_TYPED } },
       ],
     },
   },
@@ -1290,10 +1330,10 @@ export const RULE_REGISTRY: Record<string, Readonly<RuleRegistryEntry>> = {
     thresholds: [],
     samples: {
       valid: [
-        { code: '{"name": "ab"}', nearMiss: true },
+        { code: "{\"name\": \"ab\"}\n", path: "user-name.data.json", files: { "user-name.schema.json": SCHEMA_NAME_MINLENGTH }, nearMiss: true },
       ],
       invalid: [
-        { code: '{"name": "a"}' },
+        { code: "{\"name\": \"a\"}\n", path: "user-name.data.json", files: { "user-name.schema.json": SCHEMA_NAME_MINLENGTH } },
       ],
     },
   },
@@ -1305,10 +1345,10 @@ export const RULE_REGISTRY: Record<string, Readonly<RuleRegistryEntry>> = {
     thresholds: [],
     samples: {
       valid: [
-        { code: '{"name": "ab"}', nearMiss: true },
+        { code: "{\"code\": \"ab\"}\n", path: "short-code.data.json", files: { "short-code.schema.json": SCHEMA_CODE_MAXLENGTH }, nearMiss: true },
       ],
       invalid: [
-        { code: '{"name": "abcdefghij"}' },
+        { code: "{\"code\": \"abcdefghij\"}\n", path: "short-code.data.json", files: { "short-code.schema.json": SCHEMA_CODE_MAXLENGTH } },
       ],
     },
   },
@@ -1320,10 +1360,10 @@ export const RULE_REGISTRY: Record<string, Readonly<RuleRegistryEntry>> = {
     thresholds: [],
     samples: {
       valid: [
-        { code: '{"email": "a@b.com"}', nearMiss: true },
+        { code: "{\"email\": \"a@b.com\"}\n", path: "contact.data.json", files: { "contact.schema.json": SCHEMA_EMAIL_PATTERN }, nearMiss: true },
       ],
       invalid: [
-        { code: '{"email": "not-an-email"}' },
+        { code: "{\"email\": \"not-an-email\"}\n", path: "contact.data.json", files: { "contact.schema.json": SCHEMA_EMAIL_PATTERN } },
       ],
     },
   },
@@ -1335,10 +1375,11 @@ export const RULE_REGISTRY: Record<string, Readonly<RuleRegistryEntry>> = {
     thresholds: [],
     samples: {
       valid: [
-        { code: '{"date": "2026-01-01"}', nearMiss: true },
+        { code: "{\"date\": \"2024-02-29\", \"email\": \"a@b.com\"}\n", path: "event.data.json", files: { "event.schema.json": SCHEMA_DATE_FORMATS }, nearMiss: true },
       ],
       invalid: [
-        { code: '{"date": "not-a-date"}' },
+        { code: "{\"date\": \"2023-02-29\"}\n", path: "event.data.json", files: { "event.schema.json": SCHEMA_DATE_FORMATS } },
+        { code: "{\"email\": \"not-an-email\"}\n", path: "event.data.json", files: { "event.schema.json": SCHEMA_DATE_FORMATS } },
       ],
     },
   },
@@ -1350,10 +1391,10 @@ export const RULE_REGISTRY: Record<string, Readonly<RuleRegistryEntry>> = {
     thresholds: [],
     samples: {
       valid: [
-        { code: '{"count": 5}', nearMiss: true },
+        { code: "{\"count\": 5}\n", path: "order-qty.data.json", files: { "order-qty.schema.json": SCHEMA_COUNT_MINIMUM }, nearMiss: true },
       ],
       invalid: [
-        { code: '{"count": 0}' },
+        { code: "{\"count\": 0}\n", path: "order-qty.data.json", files: { "order-qty.schema.json": SCHEMA_COUNT_MINIMUM } },
       ],
     },
   },
@@ -1365,10 +1406,10 @@ export const RULE_REGISTRY: Record<string, Readonly<RuleRegistryEntry>> = {
     thresholds: [],
     samples: {
       valid: [
-        { code: '{"count": 5}', nearMiss: true },
+        { code: "{\"count\": 5}\n", path: "page-size.data.json", files: { "page-size.schema.json": SCHEMA_COUNT_MAXIMUM }, nearMiss: true },
       ],
       invalid: [
-        { code: '{"count": 100}' },
+        { code: "{\"count\": 100}\n", path: "page-size.data.json", files: { "page-size.schema.json": SCHEMA_COUNT_MAXIMUM } },
       ],
     },
   },
@@ -1380,10 +1421,10 @@ export const RULE_REGISTRY: Record<string, Readonly<RuleRegistryEntry>> = {
     thresholds: [],
     samples: {
       valid: [
-        { code: '{"tags": ["a", "b"]}', nearMiss: true },
+        { code: "{\"tags\": [\"a\", \"b\"]}\n", path: "tag-set.data.json", files: { "tag-set.schema.json": SCHEMA_TAGS_MINITEMS }, nearMiss: true },
       ],
       invalid: [
-        { code: '{"tags": []}' },
+        { code: "{\"tags\": []}\n", path: "tag-set.data.json", files: { "tag-set.schema.json": SCHEMA_TAGS_MINITEMS } },
       ],
     },
   },
@@ -1395,10 +1436,10 @@ export const RULE_REGISTRY: Record<string, Readonly<RuleRegistryEntry>> = {
     thresholds: [],
     samples: {
       valid: [
-        { code: '{"tags": ["a"]}', nearMiss: true },
+        { code: "{\"tags\": [\"a\"]}\n", path: "label-set.data.json", files: { "label-set.schema.json": SCHEMA_TAGS_MAXITEMS }, nearMiss: true },
       ],
       invalid: [
-        { code: '{"tags": ["a", "b", "c", "d"]}' },
+        { code: "{\"tags\": [\"a\", \"b\", \"c\", \"d\"]}\n", path: "label-set.data.json", files: { "label-set.schema.json": SCHEMA_TAGS_MAXITEMS } },
       ],
     },
   },
@@ -1410,10 +1451,10 @@ export const RULE_REGISTRY: Record<string, Readonly<RuleRegistryEntry>> = {
     thresholds: [],
     samples: {
       valid: [
-        { code: '{"id": 1}', nearMiss: true },
+        { code: "{\"id\": 1}\n", path: "record.data.json", files: { "record.schema.json": SCHEMA_ID_REQUIRED }, nearMiss: true },
       ],
       invalid: [
-        { code: '{}' },
+        { code: "{}\n", path: "record.data.json", files: { "record.schema.json": SCHEMA_ID_REQUIRED } },
       ],
     },
   },
@@ -1425,10 +1466,10 @@ export const RULE_REGISTRY: Record<string, Readonly<RuleRegistryEntry>> = {
     thresholds: [],
     samples: {
       valid: [
-        { code: '{"id": 1}', nearMiss: true },
+        { code: "{\"id\": 1}\n", path: "strict-row.data.json", files: { "strict-row.schema.json": SCHEMA_ID_CLOSED }, nearMiss: true },
       ],
       invalid: [
-        { code: '{"id": 1, "extra": true}' },
+        { code: "{\"id\": 1, \"extra\": 2}\n", path: "strict-row.data.json", files: { "strict-row.schema.json": SCHEMA_ID_CLOSED } },
       ],
     },
   },
@@ -1440,10 +1481,10 @@ export const RULE_REGISTRY: Record<string, Readonly<RuleRegistryEntry>> = {
     thresholds: [],
     samples: {
       valid: [
-        { code: '{"status": "active"}', nearMiss: true },
+        { code: "{\"status\": \"active\"}\n", path: "account.data.json", files: { "account.schema.json": SCHEMA_STATUS_ENUM }, nearMiss: true },
       ],
       invalid: [
-        { code: '{"status": "actiev"}' },
+        { code: "{\"status\": \"actiev\"}\n", path: "account.data.json", files: { "account.schema.json": SCHEMA_STATUS_ENUM } },
       ],
     },
   },
