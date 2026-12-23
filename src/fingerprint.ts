@@ -19,8 +19,8 @@
  * rule id in a novel field, add that field HERE.
  */
 import { createHash } from 'node:crypto';
-import { realpathSync } from 'node:fs';
-import { isAbsolute, resolve } from 'node:path';
+import { existsSync, realpathSync } from 'node:fs';
+import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import type { Violation } from './types.js';
 import { extractSymbol } from './symbols.js';
 import { canonicalRuleId } from './ruleAliases.js';
@@ -51,7 +51,7 @@ export interface FingerprintInput {
  */
 const realpathCache = new Map<string, string>();
 
-function normalizeFile(file: string): string {
+function canonicalPath(file: string): string {
   if (!file || !isAbsolute(file)) return file;
   const cached = realpathCache.get(file);
   if (cached !== undefined) return cached;
@@ -66,6 +66,52 @@ function normalizeFile(file: string): string {
   }
   realpathCache.set(file, canonical);
   return canonical;
+}
+
+/**
+ * The repository root above a directory: the nearest ancestor holding `.git`
+ * (a directory in a clone, a file in a worktree), or null when there is none.
+ * Replaceable so specs can stand up checkouts without a disk.
+ */
+let repositoryRootOf: (dir: string) => string | null = findRepositoryRoot;
+const repositoryRootCache = new Map<string, string | null>();
+
+function findRepositoryRoot(dir: string): string | null {
+  const visited: string[] = [];
+  let found: string | null = null;
+  for (let cur = dir; ; cur = dirname(cur)) {
+    const cached = repositoryRootCache.get(cur);
+    if (cached !== undefined) { found = cached; break; }
+    visited.push(cur);
+    if (existsSync(join(cur, '.git'))) { found = cur; break; }
+    if (dirname(cur) === cur) break;
+  }
+  for (const d of visited) repositoryRootCache.set(d, found);
+  return found;
+}
+
+/**
+ * Replace how the repository root is found, or restore the filesystem lookup
+ * with null. For specs: a checkout is a path prefix, not a directory on disk.
+ *
+ * @param lookup - Directory → its repository root (or null), or null to restore the default.
+ */
+export function setRepositoryRootLookup(lookup: ((dir: string) => string | null) | null): void {
+  repositoryRootOf = lookup ?? findRepositoryRoot;
+  repositoryRootCache.clear();
+}
+
+/**
+ * The `file` component of a fingerprint: the canonical path, made relative to
+ * its repository root so the same finding hashes identically in every clone,
+ * worktree and CI checkout of the repository. A path outside any repository
+ * keeps its canonical absolute form.
+ */
+function normalizeFile(file: string): string {
+  const canonical = canonicalPath(file);
+  if (!isAbsolute(canonical)) return canonical;
+  const root = repositoryRootOf(dirname(canonical));
+  return root ? relative(root, canonical).split(sep).join('/') : canonical;
 }
 
 /**
@@ -108,4 +154,20 @@ export function buildFingerprintInput(violation: Violation): FingerprintInput {
     file: normalizeFile(violation.file ?? ''),
     symbol: extractSymbol(violation),
   };
+}
+
+/**
+ * Every fingerprint a stored dismissal or baseline entry may carry for this
+ * violation: the current, repository-relative one first, then the absolute-path
+ * form written before fingerprints were made repository-relative, so an
+ * existing entry still matches in the checkout that wrote it.
+ *
+ * @param violation - The live violation.
+ * @returns One or two fingerprints, current first.
+ */
+export function fingerprintCandidates(violation: Violation): string[] {
+  const input = buildFingerprintInput(violation);
+  const current = fingerprint(input);
+  const legacy = fingerprint({ ...input, file: canonicalPath(violation.file ?? '') });
+  return legacy === current ? [current] : [current, legacy];
 }
