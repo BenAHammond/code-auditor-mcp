@@ -12,8 +12,8 @@
 import { ComponentMetadata, FunctionMetadata } from './types.js';
 import { parseFile, isExported } from './languages/adapterBridge.js';
 import { readFile } from 'fs/promises';
-import { scanParsedFile, DEFAULT_OPTIONS } from './languages/readers/reactComponentScan.js';
-import type { ComponentScannerOptions, ComponentScanResult } from './languages/readers/reactComponentScan.js';
+import { scanParsedFile, DEFAULT_OPTIONS } from './languages/typescript/reactComponentScan.js';
+import type { ComponentScannerOptions, ComponentScanResult } from './languages/typescript/reactComponentScan.js';
 
 /**
  * Scan a single file for React components

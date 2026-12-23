@@ -44,7 +44,7 @@ import {
 } from './languages/dependencyExtractor.js';
 import { readFile } from 'fs/promises';
 import path from 'path';
-import { extractJSXElements, isComponentExported } from './languages/readers/reactComponentScan.js';
+import { extractJSXElements, isComponentExported } from './languages/typescript/reactComponentScan.js';
 
 // ---------------------------------------------------------------------------
 // Helpers

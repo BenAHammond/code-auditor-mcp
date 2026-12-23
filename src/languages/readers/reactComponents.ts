@@ -25,7 +25,7 @@
 
 import type { ReaderFile } from '../readerFile.js';
 import type { ReactComponentScan } from '../../facts/react.js';
-import { scanParsedFile } from './reactComponentScan.js';
+import { scanParsedFile } from '../typescript/reactComponentScan.js';
 
 /** The options the legacy react visitor used, with `extractHooks` pinned true. */
 const SCAN_OPTIONS = {

@@ -6,7 +6,7 @@
 import { describe, it, expect, beforeAll } from 'vitest';
 import { initializeLanguages, initParsers } from '../languages/index.js';
 import { LanguageRegistry } from '../languages/LanguageRegistry.js';
-import { scanParsedFile } from '../languages/readers/reactComponentScan.js';
+import { scanParsedFile } from '../languages/typescript/reactComponentScan.js';
 import { analyzeComponent, DEFAULT_REACT_CONFIG } from './reactAnalyzer.js';
 
 beforeAll(async () => {

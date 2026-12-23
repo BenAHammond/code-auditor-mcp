@@ -10,7 +10,7 @@ import { initializeLanguages, initParsers } from '../languages/index.js';
 import { runReactComponentsSlice, runFileSymbolsSlice } from '../phase/runner.js';
 import { resolvePhaseThresholds } from '../phase/config.js';
 import { LanguageRegistry } from '../languages/LanguageRegistry.js';
-import { scanParsedFile } from '../languages/readers/reactComponentScan.js';
+import { scanParsedFile } from '../languages/typescript/reactComponentScan.js';
 import { analyzeComponent, DEFAULT_REACT_CONFIG } from '../analyzers/reactAnalyzer.js';
 
 beforeAll(async () => {

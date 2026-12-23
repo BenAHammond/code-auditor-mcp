@@ -3,7 +3,7 @@
  */
 
 import type { ComponentMetadata, JsxElementDetail, JsxAttributeDetail, UnkeyedListElement } from '../../types.js';
-import { isReactComponent, detectComponentType, getComponentName, extractHooks, extractPropTypes, extractComponentImports, isBuiltInHook, memoWrappedNames } from '../typescript/reactDetection.js';
+import { isReactComponent, detectComponentType, getComponentName, extractHooks, extractPropTypes, extractComponentImports, isBuiltInHook, memoWrappedNames } from './reactDetection.js';
 import { walkAST, isExported, getLineAndColumn, getNodeText, calculateComplexity } from '../adapterBridge.js';
 import type { AST, ASTNode } from '../types.js';
 import { isFunctionType } from '../tree-sitter/converter.js';
