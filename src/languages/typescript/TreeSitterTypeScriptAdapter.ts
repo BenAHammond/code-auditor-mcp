@@ -1335,7 +1335,8 @@ class TsScopeStatic extends TsPredicatesOptional {
     let value = node;
     while (value && TS_VALUE_WRAPPERS.has(value.type)) value = value.namedChild(0);
     if (!value || depth > 3) return false;
-    if (value.type === 'array') return true;
+    // `[...rows]` spreads data into the literal: only written-out items are fixed.
+    if (value.type === 'array') return value.namedChildren.every((item) => item?.type !== 'spread_element');
     if (value.type !== 'identifier') return false;
     for (let scope = value.parent; scope; scope = scope.parent) {
       const found = this.bindingDeclaredBy(scope, value.text);

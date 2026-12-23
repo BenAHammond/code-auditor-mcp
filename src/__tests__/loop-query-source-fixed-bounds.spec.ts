@@ -23,6 +23,31 @@ async function loopQueryLines(path: string, content: string): Promise<number[]> 
 }
 
 describe('loop-query: repetition fixed by the source', () => {
+  it('a TypeScript const array spread from data is read from data', async () => {
+    const code = `const db: D1Database = getDb();
+
+export async function retire(obsolete: Map<string, number>) {
+  const ids = [...obsolete.keys()];
+  for (const id of ids) {
+    await db.prepare('UPDATE builds SET active = 0 WHERE id = ?').bind(id).run();
+  }
+}
+`;
+    expect(await loopQueryLines('retire.ts', code)).toHaveLength(1);
+  });
+
+  it('an inline array literal that spreads data is read from data', async () => {
+    const code = `const db: D1Database = getDb();
+
+export async function nominate(cited: string[]) {
+  for (const id of [...new Set(cited)]) {
+    await db.prepare('INSERT INTO nominations (id) VALUES (?)').bind(id).run();
+  }
+}
+`;
+    expect(await loopQueryLines('nominate.ts', code)).toHaveLength(1);
+  });
+
   it('a TypeScript loop over a module const array is not reported', async () => {
     const code = `const db: D1Database = getDb();
 const ROLES = ['tank', 'damage', 'support'] as const;
