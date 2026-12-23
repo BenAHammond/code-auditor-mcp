@@ -22,6 +22,7 @@ import type { DataAccessSyntax, HandleCallSiteIdentity } from './dataAccessSynta
 export { goCallOnResult, goEnvAt, goRootRejected, enclosingCallOf, receiverIsThisRooted };
 import { getRawNode } from '../tree-sitter/rawNode.js';
 import { DB_BINDING_NAMES, DB_WRAPPER_NAMES, SQL_TAG_NAMES } from '../sql/sqlTags.js';
+import { leadsWithSqlStatementKeyword } from '../sql/sqlAst.js';
 import { findEnclosingFunctionIdentity, functionIdentityLabel } from '../functionIdentity.js';
 import { DEFAULT_ORG_PREDICATE_PATTERNS, hasOrganizationFilter } from '../../core/orgFilterTiers.js';
 import { resolveWhereBinding } from './localBinding.js';
@@ -2336,6 +2337,28 @@ function findEagerExecutionCall(
 }
 
 /**
+ * Whether a call, or a call along its receiver chain, passes a string literal
+ * that opens with a SQL statement keyword: `tx.ExecContext(ctx, "INSERT …")`,
+ * and `.run(id)` in `db.prepare('INSERT …').run(id)`.
+ * @param call A call.
+ * @param adapter The file's language adapter.
+ * @returns true when the call sends SQL text.
+ */
+function sendsSqlText(call: ASTNode, adapter: LanguageAdapter): boolean {
+  for (let current: ASTNode | null = call; current; ) {
+    const sql = adapter.callArguments(current).some((arg) => {
+      const text = adapter.literalStringValue(arg);
+      return text !== null && leadsWithSqlStatementKeyword(text);
+    });
+    if (sql) return true;
+    let next: ASTNode | null = adapter.callTarget(current)?.receiver ?? null;
+    while (next && !adapter.callTarget(next) && adapter.memberAccess(next)) next = adapter.memberAccess(next)?.object ?? null;
+    current = next && adapter.callTarget(next) ? next : null;
+  }
+  return false;
+}
+
+/**
  * Whether a node is a member access on an LLM client name (`model.chat`, `client.messages`).
  * @param node Any node.
  * @param adapter The file's language adapter.
@@ -2358,6 +2381,9 @@ function isLlmCallNode(
   adapter: LanguageAdapter,
   sourceCode: string,
 ): boolean {
+  // A call that sends SQL is a database call, whatever it or its arguments are
+  // named: `tx.ExecContext(ctx, "INSERT …", model)` and `agentDb.query(sql)`.
+  if (sendsSqlText(node, adapter)) return false;
   const callee = adapter.callTarget(node)?.callee;
   if (callee) {
     const calleeText = adapter.getNodeText(callee, sourceCode);
@@ -2884,7 +2910,8 @@ export function extractLoopQueryRawCandidates(
     if (hoistedReuse) continue;
 
     if (bindsBatchArgument(node, loopInfo.loopNode, adapter, sourceCode, scan.vendor)) continue;
-    if (loopBodyContainsLlmCall(loopInfo.loopNode, adapter, sourceCode)) continue;
+    // An LLM call in any enclosing loop makes the query a pipeline step.
+    if (loopInfo.loops.some((l) => loopBodyContainsLlmCall(l, adapter, sourceCode))) continue;
     if (loopBodyContainsMessageLifecycleCall(loopInfo.loopNode, adapter, sourceCode)) continue;
 
     const handle = handleCallSiteIdentity(node, scan);

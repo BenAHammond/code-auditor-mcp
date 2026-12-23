@@ -688,7 +688,8 @@ function collectLoopQueryCandidates(
     // rate limits and per-item crash-recovery, not a batchable N+1. Batching or
     // joining would regress those semantics, so suppress the finding rather than
     // emit an unfixable `severe`.
-    if (loopBodyContainsLlmCall(loopInfo.loopNode, adapter, sourceCode)) continue;
+    // An LLM call in any enclosing loop makes the query a pipeline step.
+    if (loopInfo.loops.some((l) => loopBodyContainsLlmCall(l, adapter, sourceCode))) continue;
 
     // R4.1 (queue consumer): a loop whose body acks/nacks/retries the message it
     // iterates over is a queue consumer, not a batchable N+1. Each message is an

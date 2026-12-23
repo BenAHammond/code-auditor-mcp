@@ -140,3 +140,60 @@ async function run(ids: string[]) {
     expect(await loopQueryViolations(code, 'two-separate-loops')).toHaveLength(2);
   });
 });
+
+describe('loop-query LLM discriminator: a call that sends SQL is not an LLM call', () => {
+  it('Go: a SQL call passing a `model` value does not exempt the loop', async () => {
+    const code = `package ledger
+
+import (
+	"context"
+	"database/sql"
+)
+
+type Version struct{ Kind, ModelName string }
+
+func insertLetters(ctx context.Context, tx *sql.Tx, caseID int64, versions []Version) error {
+	for _, version := range versions {
+		kind := version.Kind
+		model := version.ModelName
+		var current int
+		if err := tx.QueryRowContext(ctx, "SELECT COALESCE(MAX(VERSION_NUMBER), 0) FROM letters WHERE case_id = ? AND kind = ?", caseID, kind).Scan(&current); err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, "INSERT INTO letters (case_id, model) VALUES (?, ?)", caseID, model); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+`;
+    const fresh = await runLoopQueriesSlice([{ path: 'ledger.go', content: code }], undefined, 'sqlite');
+    expect(fresh.filter((f) => f.ruleId === 'loop-query').map((f) => f.line)).toEqual([15]);
+  });
+
+  it('TypeScript: a prepared SQL call passing `model` does not exempt the loop', async () => {
+    const code = `const db: D1Database = getDb();
+
+function record(ids: string[], model: string) {
+  for (const id of ids) {
+    db.prepare('SELECT 1 FROM t WHERE id = ?').get(id);
+    db.prepare('INSERT INTO log (id, model) VALUES (?, ?)').run(id, model);
+  }
+}
+`;
+    expect((await loopQueryViolations(code, 'sql-call-model-arg')).length).toBe(1);
+  });
+
+  it('a real LLM helper call next to the query still exempts the loop', async () => {
+    const code = `const db: D1Database = getDb();
+
+async function digest(rows: Array<{ id: string }>, model: unknown) {
+  for (const row of rows) {
+    const text = await summarize(model, row);
+    db.prepare('INSERT INTO digests (id, body) VALUES (?, ?)').run(row.id, text);
+  }
+}
+`;
+    expect((await loopQueryViolations(code, 'llm-helper-and-sql')).length).toBe(0);
+  });
+});
