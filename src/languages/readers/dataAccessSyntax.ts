@@ -60,22 +60,15 @@ export function enclosingCallOf(node: ASTNode, adapter: LanguageAdapter): ASTNod
   // an unrelated enclosing call (`runUsageDirectionCheck(…, { message: … })`) and
   // lets human-readable text reach the SQL parser. Only the immediate `arguments`
   // admits the enclosing call; anything else is not a direct query argument.
-  let cur = adapter.getParent(node);
-  while (cur) {
-    const t = adapter.getNodeType(cur);
-    if (t === 'arguments') {
-      const call = adapter.getParent(cur);
-      return call && (adapter.getNodeType(call) === 'call_expression' || adapter.getNodeType(call) === 'new_expression')
-        ? call
-        : null;
-    }
-    // Tagged templates carry the literal as a direct child of the call (no
-    // `arguments`), but they are admitted separately by `isTaggedTemplateSqlCall`,
-    // never through this path — a literal not directly in `arguments` is not a
-    // positional SQL argument.
-    return null;
-  }
-  return null;
+  // Tagged templates carry the literal as a direct child of the call (no
+  // argument list), but they are admitted separately by `isTaggedTemplateSqlCall`,
+  // never through this path — a literal not directly in the argument list is not
+  // a positional SQL argument.
+  const list = adapter.getParent(node);
+  const call = list && adapter.getParent(list);
+  if (!call) return null;
+  const isArgument = adapter.callArguments(call).some((a) => a.range[0] === node.range[0] && a.range[1] === node.range[1]);
+  return isArgument ? call : null;
 }
 
 /**
@@ -95,7 +88,7 @@ export function receiverIsThisRooted(callee: ASTNode, adapter: LanguageAdapter):
  * The function node a node sits in.
  * @param node - Any node.
  * @param adapter - The file's language adapter.
- * @returns The nearest enclosing function_declaration, function_expression, arrow_function or method_definition, or null at the program root.
+ * @returns The nearest enclosing function or method (as the adapter's isFunction / isMethod judge it), or null at the program root.
  */
 export function findEnclosingFunctionNode(
   node: ASTNode,
@@ -103,15 +96,7 @@ export function findEnclosingFunctionNode(
 ): ASTNode | null {
   let current: ASTNode | null = node;
   while (current) {
-    const type = adapter.getNodeType(current);
-    if (
-      type === 'function_declaration' ||
-      type === 'function_expression' ||
-      type === 'arrow_function' ||
-      type === 'method_definition'
-    ) {
-      return current;
-    }
+    if (adapter.isFunction(current) || adapter.isMethod(current)) return current;
     current = adapter.getParent(current);
   }
   return null;
