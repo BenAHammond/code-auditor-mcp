@@ -45,12 +45,22 @@ export function fieldGroups(names: readonly string[]): FieldGroup[] {
 /** Fewest methods a name group must hold to be named as a class to split out. */
 const MIN_METHOD_GROUP = 3;
 
+/** Leading words that qualify the word after them (`orWhere` is a kind of `where`), so the next word is the subject. */
+const CONNECTIVES = new Set(['or', 'and', 'not']);
+
+/** A method name's words with a leading connective dropped: `orWhereIn` → where, in. */
+function subjectWords(name: string): string[] {
+  const w = words(name);
+  return w.length > 1 && CONNECTIVES.has(w[0].toLowerCase()) ? w.slice(1) : w;
+}
+
 /**
  * Groups of a class's method names that share a word, as classes to split out
  * of an oversized one: `httpDaily`, `httpWeekly`, `httpMonthly` share `http`.
- * When one leading word covers most methods it is a verb (`get…`, `list…`),
- * not a subject, so the second word groups instead. Only groups of three or
- * more are kept.
+ * A leading connective is skipped (`orWhere` groups with `where`). When one
+ * leading word covers most methods it is a verb (`get…`, `list…`), not a
+ * subject, so the second word groups instead. Only groups of three or more
+ * are kept.
  * @param names - The method names.
  * @returns The groups, biggest first; empty when no word groups three methods.
  */
@@ -58,9 +68,9 @@ export function methodGroups(names: readonly string[]): FieldGroup[] {
   const byWord = (index: number): FieldGroup[] => {
     const byKey = new Map<string, string[]>();
     for (const name of names) {
-      const w = words(name);
-      // A one-word name (`close`) has no subject to group by.
-      const key = w.length >= 2 ? w[index].toLowerCase() : null;
+      const w = subjectWords(name);
+      // A one-word name (`where`) joins the group its word names; it has no second word.
+      const key = w.length > index ? w[index].toLowerCase() : null;
       if (key) byKey.set(key, [...(byKey.get(key) ?? []), name]);
     }
     return [...byKey]

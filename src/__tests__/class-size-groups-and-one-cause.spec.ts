@@ -56,6 +56,19 @@ describe('class-size: name the groups, one finding per cause', () => {
     expect(f.resolution?.summary).toContain('*tcp* (10 methods)');
   });
 
+  it('a leading connective groups with the word after it', async () => {
+    const names = [
+      ...['where', 'whereIn', 'whereNull', 'orWhere', 'orWhereIn', 'orWhereNull', 'andWhere'],
+      ...['having', 'havingIn', 'orHaving', 'orHavingIn'],
+      ...Array.from({ length: 10 }, (_, i) => `select${String.fromCharCode(65 + i)}x`),
+    ];
+    const [f] = await classSize(`export class Builder {\n${names.map(trivial).join('\n')}\n}\n`);
+    const fix = f.resolution?.summary ?? '';
+    expect(fix).toContain('where* (7 methods)');
+    expect(fix).toContain('having* (4 methods)');
+    expect(fix).not.toContain('or*');
+  });
+
   it('trivial methods are reported once', async () => {
     const names = Array.from({ length: 184 }, (_, i) => `endpoint${i}`);
     const found = await classSize(`export class Catalog {\n${names.map(trivial).join('\n')}\n}\n`);
