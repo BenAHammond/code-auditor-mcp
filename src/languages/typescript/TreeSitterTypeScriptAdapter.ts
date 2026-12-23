@@ -52,6 +52,7 @@ import { isFieldOnlyWrittenSafe } from './tsFieldWrites.js';
 import { listedArguments } from '../callArguments.js';
 import { advancesFromWholeResult } from '../loopCursor.js';
 import { tsHandedHandle } from './tsHandedHandle.js';
+import { tsRepeatingLoops } from './tsLoopRepeats.js';
 
 // ---------------------------------------------------------------------------
 // Source code storage
@@ -1031,6 +1032,17 @@ class TsPredicatesOptional extends TsPublicApi {
       default:
         return NOT_A_LOOP;
     }
+  }
+
+  /**
+   * The loops and iterator callbacks that run a node again for each item,
+   * stopping at a callback a concurrency limiter runs.
+   *
+   * @param node - A node of this file, usually a call.
+   * @returns The loops, innermost first.
+   */
+  repeatingLoops(node: ASTNode): ASTNode[] {
+    return tsRepeatingLoops(node);
   }
 
   isLoop(node: ASTNode): boolean {

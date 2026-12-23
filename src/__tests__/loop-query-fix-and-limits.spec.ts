@@ -87,3 +87,35 @@ describe('loop-query leaves work a loop hands to a concurrency limit', () => {
       '  _ = g.Wait()'))).toHaveLength(1);
   });
 });
+
+describe('loop-query leaves a TypeScript callback a concurrency limiter runs', () => {
+  const ts = async (...lines: string[]) => {
+    const content = ["import pg from 'pg';", 'const db = new pg.Pool();', ...lines].join('\n');
+    return (await runLoopQueriesSlice([{ path: '/p/src/sync.ts', content }], undefined, 'postgres'))
+      .filter((f) => f.ruleId === 'loop-query');
+  };
+  const QUERY = "db.query('SELECT name FROM accounts WHERE id = $1', [id])";
+  const LOAD = 'export async function load(ids: number[]) {';
+
+  it('a p-limit wrapped query is not reported', async () => {
+    expect(await ts("import pLimit from 'p-limit';", 'const limit = pLimit(4);',
+      LOAD,
+      `  return Promise.all(ids.map((id) => limit(() => ${QUERY})));`, '}')).toEqual([]);
+  });
+
+  it('an unlimited Promise.all over map is still reported', async () => {
+    expect(await ts(LOAD,
+      `  return Promise.all(ids.map((id) => ${QUERY}));`, '}')).toHaveLength(1);
+  });
+
+  it('a call named limit that no limiter package made is still reported', async () => {
+    expect(await ts('const limit = (f: () => unknown) => f();',
+      LOAD,
+      `  return Promise.all(ids.map((id) => limit(() => ${QUERY})));`, '}')).toHaveLength(1);
+  });
+
+  it('a for loop around a query is still reported', async () => {
+    expect(await ts(LOAD,
+      `  for (const id of ids) { await ${QUERY}; }`, '}')).toHaveLength(1);
+  });
+});
