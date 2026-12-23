@@ -233,3 +233,38 @@ export type PropagationRule =
 export type ClassCall =
   | { readonly kind: 'new'; readonly ctorName: string | null }
   | { readonly kind: 'call'; readonly callee: TsExpressionDescriptor | null; readonly isD1Rest: boolean };
+
+/** A single binding: how a name is declared in a file. */
+export interface Binding {
+  kind: BindingKind;
+  /** Import source specifier (kind === 'import'). */
+  source?: string;
+  /** How an import was written (kind === 'import'): default / named / namespace.
+   *  Absent on older/foreign bindings, read as `named` by the classifier. */
+  importKind?: ImportKind;
+  /** The name the module exports, when a named import renames it
+   *  (`import { a as b }` → `a`). Absent when the local name is the export. */
+  importedName?: string;
+  /** Type-annotation text (variable / parameter / field / function return). */
+  typeText?: string;
+  /** For a name destructured from a typed parameter (`{ form }: Props`), the
+   *  member path inside `typeText` that the name holds (`['form']`). The name's
+   *  type is `typeText`'s member at this path, not `typeText` itself. */
+  typePath?: readonly string[];
+  /** Initializer / value expression, as a serializable descriptor (variable /
+   *  field). Never a live AST node — the binding may outlive its file's tree. */
+  value?: ValueDescriptor;
+  /** A function declaration's declared return type (`: Promise<Board>`). Kept
+   *  apart from `typeText`, which is the type *of the name*: a function name is
+   *  not its return value. Read when a variable is bound to a call of it. */
+  returnTypeText?: string;
+  /**
+   * The binding's enclosing scope — the start byte offset of the enclosing
+   * function (`range[0]`), `0` for top-level. Two same-named bindings in
+   * different functions are distinct bindings, not a collision; a flat
+   * name-keyed map collapses them, so the classifier keys on scope when a
+   * reference's scope is known. Absent on older/foreign bindings (read as
+   * scope-agnostic by the classifier — falls back to the flat lookup).
+   */
+  scope?: number;
+}

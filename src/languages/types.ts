@@ -3,6 +3,7 @@
  */
 
 import type { LoopWalks } from '../facts/dataAccess.js';
+import type { Binding } from '../facts/provenance.js';
 /**
  * Represents a parsed Abstract Syntax Tree
  */
@@ -112,6 +113,12 @@ export interface PropertyInfo {
 /**
  * Import information extracted from AST
  */
+/** A name a file declares, with how it is bound (`declaredBindings`). */
+export interface DeclaredBinding {
+  name: string;
+  binding: Binding;
+}
+
 export interface ImportInfo {
   source: string;
   specifiers: ImportSpecifier[];
@@ -246,6 +253,12 @@ export interface LanguageExtraction {
   extractFunctions(ast: AST): FunctionInfo[];
   extractClasses(ast: AST): ClassInfo[];
   extractImports(ast: AST): ImportInfo[];
+  /**
+   * Every name the file declares (not its imports), each with its binding and
+   * the start offset of its enclosing function as `scope` (0 at file level), in
+   * declaration order with no name collapse.
+   */
+  declaredBindings(ast: AST, sourceCode: string): readonly DeclaredBinding[];
   extractExports(ast: AST): ExportInfo[];
 }
 

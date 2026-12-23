@@ -47,8 +47,10 @@ import type {
   LoopShape,
   CallTarget,
   MemberAccess,
+  DeclaredBinding,
 } from '../types.js';
 import { NOT_A_LOOP } from '../types.js';
+import { tsDeclaredBindings } from './declaredBindings.js';
 import { admitsOnlyIdentifierText } from '../identifierPattern.js';
 import { isFieldOnlyWrittenSafe } from './tsFieldWrites.js';
 import { listedArguments } from '../callArguments.js';
@@ -2828,6 +2830,16 @@ const RESULT_PASS_THROUGH = new Set(['await_expression', 'parenthesized_expressi
  * Tree sitter type script adapter.
  */
 export class TreeSitterTypeScriptAdapter extends TsSafetyAnalysis implements LanguageAdapter {
+  /**
+   * Every name the file declares, with its binding and scope (`tsDeclaredBindings`).
+   * @param ast - The parsed file.
+   * @param sourceCode - The file's source text.
+   * @returns One entry per declared name, in declaration order.
+   */
+  declaredBindings(ast: AST, sourceCode: string): readonly DeclaredBinding[] {
+    return tsDeclaredBindings(ast, this, sourceCode);
+  }
+
   /**
    * The tokens under which an unproven interpolation is safe: it is when the
    * imported guards it passes before use are validators of it (settled in

@@ -37,6 +37,7 @@ import type {
   LoopShape,
   CallTarget,
   MemberAccess,
+  DeclaredBinding,
 } from '../types.js';
 import { NOT_A_LOOP } from '../types.js';
 
@@ -181,7 +182,7 @@ class CssAstSupport extends CssParserCore {
 // Extraction + predicates slice (all stubs for CSS/SCSS)
 // ---------------------------------------------------------------------------
 
-/** The syntax-shape primitives (calls, members, strings, imports): CSS/SCSS has none of these shapes. */
+/** The syntax-shape and declaration primitives (calls, members, strings, imports, declared names): CSS/SCSS has none of these. */
 class CssShapeSupport extends CssAstSupport {
   /** CSS has no calls with arguments. @returns Nothing. */
   callArguments(_call: ASTNode): readonly ASTNode[] {
@@ -219,6 +220,11 @@ class CssShapeSupport extends CssAstSupport {
 
   namespaceBindings(_root: ASTNode): ReadonlySet<string> {
     return new Set();
+  }
+
+  /** CSS declares no code names. @returns Nothing. */
+  declaredBindings(_ast: AST, _sourceCode: string): readonly DeclaredBinding[] {
+    return [];
   }
 }
 

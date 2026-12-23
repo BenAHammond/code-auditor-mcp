@@ -46,8 +46,10 @@ import type {
   LoopShape,
   CallTarget,
   MemberAccess,
+  DeclaredBinding,
 } from '../types.js';
 import { NOT_A_LOOP } from '../types.js';
+import { functionDeclarationBindings } from '../tree-sitter/functionDeclarationBindings.js';
 import { listedArguments } from '../callArguments.js';
 import { type ShapeGrammar, callTargetOf, memberAccessOf, literalStringValueOf, isTemplateLiteralOf, constructedTypeOf, objectKeysOf } from '../syntaxShape.js';
 
@@ -695,6 +697,16 @@ class GoPredicates extends GoExtraction {
 
   objectKeys(node: ASTNode): string[] | null {
     return objectKeysOf(GO_SHAPES, node);
+  }
+
+  /**
+   * The file's function declarations as bindings; methods, vars and types are not read.
+   * @param ast - The parsed file.
+   * @param _sourceCode - Unused: names are read from the nodes.
+   * @returns One function binding per named declaration.
+   */
+  declaredBindings(ast: AST, _sourceCode: string): readonly DeclaredBinding[] {
+    return functionDeclarationBindings(ast, this);
   }
 
   namespaceBindings(root: ASTNode): ReadonlySet<string> {

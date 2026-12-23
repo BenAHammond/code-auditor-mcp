@@ -35,8 +35,10 @@ import type {
   LoopShape,
   CallTarget,
   MemberAccess,
+  DeclaredBinding,
 } from '../types.js';
 import { NOT_A_LOOP } from '../types.js';
+import { functionDeclarationBindings } from '../tree-sitter/functionDeclarationBindings.js';
 import {
   collectLuaFunctions,
   firstLuaSyntaxError,
@@ -229,6 +231,16 @@ class LuaPredicates implements NodePredicates {
 export class TreeSitterLuaAdapter extends LuaPredicates implements LanguageAdapter {
   readonly name = 'lua';
   readonly fileExtensions = LUA_EXTENSIONS;
+
+  /**
+   * The file's function declarations as bindings; Lua's other declarations are not read.
+   * @param ast - The parsed file.
+   * @param _sourceCode - Unused: names are read from the nodes.
+   * @returns One function binding per named declaration.
+   */
+  declaredBindings(ast: AST, _sourceCode: string): readonly DeclaredBinding[] {
+    return functionDeclarationBindings(ast, this);
+  }
 
   /** @param filePath - Path to test. @returns True for a `.lua` path. */
   supportsFile(filePath: string): boolean {
