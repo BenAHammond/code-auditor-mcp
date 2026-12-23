@@ -663,7 +663,7 @@ export function isPromiseAllMember(memberExpr: ASTNode, adapter: LanguageAdapter
   if (!objectNode) return false;
   // The object must be the bare `Promise` global identifier. `foo.Promise` is a
   // different binding, so a `.Promise` text suffix must not read as `Promise.all`.
-  if (adapter.getNodeType(objectNode) !== 'identifier') return false;
+  if (!adapter.isIdentifier(objectNode)) return false;
   return adapter.getNodeText(objectNode, sourceCode) === 'Promise';
 }
 
@@ -1009,7 +1009,7 @@ function isWrapperFunctionWithBindParams(
   // identifier, plus a `type_arguments` child — resolves the same way the
   // provenance detector does.  A naive `children.find(identifier)` misses it.
   const callee = getCallExpressionCallee(call, adapter);
-  if (!callee || adapter.getNodeType(callee) !== 'identifier') return false;
+  if (!callee || !adapter.isIdentifier(callee)) return false;
   const calleeName = adapter.getNodeText(callee, sourceCode);
   if (!wrapperNames.includes(calleeName)) return false;
 
@@ -1053,7 +1053,7 @@ export function isPrepareAssignedToVariable(
     // const stmt = db.prepare(sql)
     const children = adapter.getChildren(parent);
     const nameChild = children.find(
-      c => adapter.getNodeType(c) === 'identifier',
+      c => adapter.isIdentifier(c),
     );
     if (nameChild) {
       varName = adapter.getNodeText(nameChild, sourceCode);
@@ -1063,7 +1063,7 @@ export function isPrepareAssignedToVariable(
     const children = adapter.getChildren(parent);
     const left = children.find(
       c =>
-        adapter.getNodeType(c) === 'identifier' ||
+        adapter.isIdentifier(c) ||
         adapter.memberAccess(c) !== null,
     );
     if (left) {
@@ -1088,7 +1088,7 @@ export function isPrepareAssignedToVariable(
     if (member) {
       if (member.property === 'bind') {
         const receiver = member.object;
-        if (adapter.getNodeType(receiver) === 'identifier'
+        if (adapter.isIdentifier(receiver)
             && adapter.getNodeText(receiver, sourceCode) === varName) {
           return true;
         }
@@ -1201,7 +1201,7 @@ function ormTableNameFromArgument(
   adapter: LanguageAdapter,
   sourceCode: string,
 ): string | null {
-  if (adapter.getNodeType(node) === 'identifier') {
+  if (adapter.isIdentifier(node)) {
     const text = adapter.getNodeText(node, sourceCode);
     return text ? text : null;
   }
@@ -1239,7 +1239,7 @@ function collectOrmTableReferences(
       if (calleeMember) {
         const method = calleeMember.property;
         const receiverNode = calleeMember.object;
-        const receiverName = adapter.getNodeType(receiverNode) === 'identifier'
+        const receiverName = adapter.isIdentifier(receiverNode)
           ? adapter.getNodeText(receiverNode, sourceCode)
           : null;
         const firstArg = adapter.callArguments(node)[0] ?? null;
@@ -1264,7 +1264,7 @@ function collectOrmTableReferences(
     // bare `db` identifier (not `appDb`/`foo`), mirroring the old `db\.…` regex.
     const object = memberObjectNode(node, adapter);
     const inner = object ? adapter.memberAccess(object) : null;
-    if (inner && adapter.getNodeType(inner.object) === 'identifier'
+    if (inner && adapter.isIdentifier(inner.object)
         && adapter.getNodeText(inner.object, sourceCode) === 'db') {
       tables.add(inner.property);
     }
@@ -1376,7 +1376,7 @@ export function isSafeDynamicPart(
     const callee = part.node && adapter.callTarget(part.node) !== null
       ? getCallExpressionCallee(part.node, adapter)
       : null;
-    const calleeName = callee && adapter.getNodeType(callee) === 'identifier'
+    const calleeName = callee && adapter.isIdentifier(callee)
       ? adapter.getNodeText(callee, sourceCode)
       : null;
     const sanitized = calleeName != null && (config.sanitizerNames ?? []).includes(calleeName);
@@ -1453,7 +1453,7 @@ function isParameterizedTaggedTemplate(
     const inner = adapter.getChildren(child).find(
       (c) => adapter.getNodeType(c) !== 'template_substitution',
     );
-    if (!inner || adapter.getNodeType(inner) !== 'identifier') return false;
+    if (!inner || !adapter.isIdentifier(inner)) return false;
   }
   return true;
 }
@@ -1849,9 +1849,9 @@ function isBarePrepareBoundHelperCall(
   const call = resolveDbCallNode(node, adapter);
   if (!call) return false;
   const callee = getCallExpressionCallee(call, adapter);
-  if (!callee || adapter.getNodeType(callee) !== 'identifier') return false;
+  if (!callee || !adapter.isIdentifier(callee)) return false;
   for (const arg of adapter.callArguments(call)) {
-    if (adapter.getNodeType(arg) !== 'identifier') continue;
+    if (!adapter.isIdentifier(arg)) continue;
     if (identifierBoundToPrepareOutsideLoop(adapter.getNodeText(arg, sourceCode), loopNode, adapter, sourceCode)) {
       return true;
     }
@@ -1891,7 +1891,7 @@ function baseIdentifierOfMemberExpr(
 ): string | null {
   const object = adapter.memberAccess(memberExpr)?.object;
   if (!object) return null;
-  if (adapter.getNodeType(object) === 'identifier') return adapter.getNodeText(object, sourceCode);
+  if (adapter.isIdentifier(object)) return adapter.getNodeText(object, sourceCode);
   if (adapter.memberAccess(object)) return baseIdentifierOfMemberExpr(object, adapter, sourceCode);
   if (adapter.callTarget(object) !== null) {
     const inner = findMemberCallee(object, adapter);
@@ -1966,7 +1966,7 @@ export function parameterBoundToStatementType(
     // `type_annotation` child's text, read structurally (not by regex over the
     // whole parameter text, which split `x: StatementFactory` into a name/type
     // pair but then matched any `Statement…` prefix).
-    const nameNode = adapter.getChildren(p).find((c) => adapter.getNodeType(c) === 'identifier');
+    const nameNode = adapter.getChildren(p).find((c) => adapter.isIdentifier(c));
     if (!nameNode) continue;
     if (adapter.getNodeText(nameNode, sourceCode) !== name) continue;
     const typeAnn = adapter.getChildren(p).find((c) => adapter.getNodeType(c) === 'type_annotation');
@@ -1995,7 +1995,7 @@ function subtreeContainsPrepare(
     if (found || adapter.callTarget(n) === null) return;
     if (dbCallMethodName(n, adapter, sourceCode) === 'prepare') { found = true; return; }
     const callee = getCallExpressionCallee(n, adapter);
-    if (callee && adapter.getNodeType(callee) === 'identifier') {
+    if (callee && adapter.isIdentifier(callee)) {
       const name = adapter.getNodeText(callee, sourceCode);
       if (name && /^prepare/i.test(name)) found = true;
     }
@@ -2078,7 +2078,7 @@ export function collectTransactionWrappedFunctions(
     // reducer shape `rawDb.transaction(insertAll)()`. The callback argument is
     // the helper's name, not a call inside it.
     for (const arg of adapter.callArguments(callNode)) {
-      if (adapter.getNodeType(arg) !== 'identifier') continue;
+      if (!adapter.isIdentifier(arg)) continue;
       const name = adapter.getNodeText(arg, sourceCode);
       if (name) wrapped.add(name);
     }
@@ -2090,7 +2090,7 @@ export function collectTransactionWrappedFunctions(
       if (adapter.callTarget(n) === null) return;
       const innerCallee = getCallExpressionCallee(n, adapter);
       if (!innerCallee) return;
-      if (adapter.getNodeType(innerCallee) === 'identifier') {
+      if (adapter.isIdentifier(innerCallee)) {
         const name = adapter.getNodeText(innerCallee, sourceCode);
         if (name) wrapped.add(name);
         return;
@@ -2207,7 +2207,7 @@ function isCollectionDerivedExpression(
       if (method && COLLECTION_TRANSFORM_METHODS.has(method)) return true;
     }
     const callee = getCallExpressionCallee(expr, adapter);
-    if (callee && adapter.getNodeType(callee) === 'identifier') {
+    if (callee && adapter.isIdentifier(callee)) {
       const name = adapter.getNodeText(callee, sourceCode);
       if (name && CHUNK_HELPER_RE.test(name)) return true;
     }
@@ -2330,7 +2330,7 @@ export function bindsBatchArgument(
       // Spreading the loop's own element is per-row (`…row`) unless the element
       // is itself a chunk of a chunked collection (`for (const chunk of chunkArray(ids))`).
       if (
-        adapter.getNodeType(operand) === 'identifier' &&
+        adapter.isIdentifier(operand) &&
         elementNames.has(adapter.getNodeText(operand, sourceCode))
       ) {
         if (iteratesChunkedCollection) return true;
@@ -2348,7 +2348,7 @@ export function bindsBatchArgument(
     // unresolved and the call keeps firing as per-row.
     if (
       (adapter.callTarget(arg) !== null ||
-        adapter.getNodeType(arg) === 'identifier') &&
+        adapter.isIdentifier(arg)) &&
       isCollectionDerivedExpression(arg, loopNode, adapter, sourceCode)
     ) {
       return true;
@@ -2411,7 +2411,7 @@ function sendsSqlText(call: ASTNode, adapter: LanguageAdapter): boolean {
  */
 function isLlmClientMember(node: ASTNode, adapter: LanguageAdapter, sourceCode: string, clients: ReadonlySet<string>): boolean {
   const object = adapter.memberAccess(node)?.object;
-  return !!object && adapter.getNodeType(object) === 'identifier' && clients.has(adapter.getNodeText(object, sourceCode));
+  return !!object && adapter.isIdentifier(object) && clients.has(adapter.getNodeText(object, sourceCode));
 }
 
 /**
@@ -2448,7 +2448,7 @@ function isLlmCallNode(
   // Argument signal: an LLM client identifier passed into the call, e.g.
   // `extractBuildsFromCorpus(db, model, …)`.
   for (const arg of adapter.callArguments(node)) {
-    if (adapter.getNodeType(arg) === 'identifier' &&
+    if (adapter.isIdentifier(arg) &&
         clients.has(adapter.getNodeText(arg, sourceCode))) {
       return true;
     }
@@ -2755,7 +2755,7 @@ function wrapperCalleeNameForTemplate(node: ASTNode, adapter: LanguageAdapter, s
   const call = callTakingArgument(node, adapter);
   if (!call) return null;
   const callee = getCallExpressionCallee(call, adapter);
-  if (!callee || adapter.getNodeType(callee) !== 'identifier') return null;
+  if (!callee || !adapter.isIdentifier(callee)) return null;
   if (adapter.callArguments(call).length < 2) return null;
   return adapter.getNodeText(callee, sourceCode) || null;
 }

@@ -1052,28 +1052,6 @@ class TsPredicatesOptional extends TsPublicApi {
     return objectKeysOf(TS_SHAPES, node);
   }
 
-  namespaceBindings(root: ASTNode): ReadonlySet<string> {
-    const names = new Set<string>();
-    for (const statement of getRawNode(root).namedChildren) {
-      if (statement?.type !== 'import_statement') continue;
-      for (const space of statement.descendantsOfType('namespace_import')) {
-        const name = space?.namedChildren.find((child) => child?.type === 'identifier');
-        if (name) names.add(name.text);
-      }
-    }
-    return names;
-  }
-
-  isLoop(node: ASTNode): boolean {
-    const type = (getRawNode(node)).type;
-    return (
-      type === 'for_statement' ||
-      type === 'for_in_statement' ||
-      type === 'while_statement' ||
-      type === 'do_statement'
-    );
-  }
-
   /** TypeScript's `this` pseudo-parameter is a type annotation, not an argument. */
   isAmbientParameter(parameter: ParameterInfo): boolean {
     return parameter.name === 'this';
@@ -1124,11 +1102,41 @@ class TsPredicatesOptional extends TsPublicApi {
   }
 }
 
+/** TypeScript's answers about names: plain name references and namespace-bound names. */
+class TsNameShapes extends TsPredicatesOptional {
+  /** @param node - Any node. @returns Whether it is a plain `identifier` name reference. */
+  isIdentifier(node: ASTNode): boolean {
+    return node.type === 'identifier';
+  }
+
+  namespaceBindings(root: ASTNode): ReadonlySet<string> {
+    const names = new Set<string>();
+    for (const statement of getRawNode(root).namedChildren) {
+      if (statement?.type !== 'import_statement') continue;
+      for (const space of statement.descendantsOfType('namespace_import')) {
+        const name = space?.namedChildren.find((child) => child?.type === 'identifier');
+        if (name) names.add(name.text);
+      }
+    }
+    return names;
+  }
+
+  isLoop(node: ASTNode): boolean {
+    const type = (getRawNode(node)).type;
+    return (
+      type === 'for_statement' ||
+      type === 'for_in_statement' ||
+      type === 'while_statement' ||
+      type === 'do_statement'
+    );
+  }
+}
+
 // ---------------------------------------------------------------------------
 // Scope + static-value resolution
 // ---------------------------------------------------------------------------
 
-class TsScopeStatic extends TsPredicatesOptional {
+class TsScopeStatic extends TsNameShapes {
   /** Determine whether a tree-sitter value node represents a static (compile-time
    *  constant) expression — no variables, function calls, or runtime evaluation. */
   protected isStaticValueNode(node: TreeSitterNode | null): boolean {

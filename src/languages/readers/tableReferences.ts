@@ -335,7 +335,7 @@ export function getFirstStringArgument(
  */
 export function getFirstIdentifierArgument(node: ASTNode, adapter: LanguageAdapter): ASTNode | null {
   const [sql] = queryArguments(node, adapter);
-  return sql && adapter.getNodeType(sql) === 'identifier' ? sql : null;
+  return sql && adapter.isIdentifier(sql) ? sql : null;
 }
 
 /**

@@ -193,6 +193,11 @@ class LuaPredicates implements NodePredicates {
     return new Set();
   }
 
+  /** @param node - Any node. @returns Whether it is a plain `identifier` name reference. */
+  isIdentifier(node: ASTNode): boolean {
+    return node.type === 'identifier';
+  }
+
   describeLoop(node: ASTNode): LoopShape {
     const n = getRawNode(node);
     if (!LOOP_TYPES.has(n.type)) return NOT_A_LOOP;

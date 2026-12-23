@@ -699,29 +699,6 @@ class GoPredicates extends GoExtraction {
     return objectKeysOf(GO_SHAPES, node);
   }
 
-  /**
-   * The file's function declarations as bindings; methods, vars and types are not read.
-   * @param ast - The parsed file.
-   * @param _sourceCode - Unused: names are read from the nodes.
-   * @returns One function binding per named declaration.
-   */
-  declaredBindings(ast: AST, _sourceCode: string): readonly DeclaredBinding[] {
-    return functionDeclarationBindings(ast, this);
-  }
-
-  namespaceBindings(root: ASTNode): ReadonlySet<string> {
-    const names = new Set<string>();
-    for (const spec of getRawNode(root).descendantsOfType('import_spec')) {
-      if (!spec) continue;
-      const alias = spec.childForFieldName('name')?.text;
-      if (alias === '_' || alias === '.') continue;
-      const path = spec.childForFieldName('path')?.text.slice(1, -1) ?? '';
-      const name = alias ?? goImportPackageName(path);
-      if (name) names.add(name);
-    }
-    return names;
-  }
-
   describeLoop(node: ASTNode): LoopShape {
     const n = getRawNode(node);
     if (n.type !== 'for_statement') return NOT_A_LOOP;
@@ -811,7 +788,38 @@ function goWaitsEachPass(statements: readonly (TreeSitterNode | null)[]): boolea
   });
 }
 
-class GoOptionalCapabilities extends GoPredicates {
+/** Go's answers about names: plain name references, package-bound names and declared bindings. */
+class GoNameShapes extends GoPredicates {
+  /**
+   * The file's function declarations as bindings; methods, vars and types are not read.
+   * @param ast - The parsed file.
+   * @param _sourceCode - Unused: names are read from the nodes.
+   * @returns One function binding per named declaration.
+   */
+  declaredBindings(ast: AST, _sourceCode: string): readonly DeclaredBinding[] {
+    return functionDeclarationBindings(ast, this);
+  }
+
+  /** @param node - Any node. @returns Whether it is a plain `identifier` name reference. */
+  isIdentifier(node: ASTNode): boolean {
+    return node.type === 'identifier';
+  }
+
+  namespaceBindings(root: ASTNode): ReadonlySet<string> {
+    const names = new Set<string>();
+    for (const spec of getRawNode(root).descendantsOfType('import_spec')) {
+      if (!spec) continue;
+      const alias = spec.childForFieldName('name')?.text;
+      if (alias === '_' || alias === '.') continue;
+      const path = spec.childForFieldName('path')?.text.slice(1, -1) ?? '';
+      const name = alias ?? goImportPackageName(path);
+      if (name) names.add(name);
+    }
+    return names;
+  }
+}
+
+class GoOptionalCapabilities extends GoNameShapes {
   extractInterfaces(ast: AST): InterfaceInfo[] {
     const interfaces: InterfaceInfo[] = [];
 

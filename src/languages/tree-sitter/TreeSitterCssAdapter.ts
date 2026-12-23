@@ -222,6 +222,11 @@ class CssShapeSupport extends CssAstSupport {
     return new Set();
   }
 
+  /** CSS has no name references in the seam's sense. @returns false. */
+  isIdentifier(_node: ASTNode): boolean {
+    return false;
+  }
+
   /** CSS declares no code names. @returns Nothing. */
   declaredBindings(_ast: AST, _sourceCode: string): readonly DeclaredBinding[] {
     return [];

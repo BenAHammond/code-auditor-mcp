@@ -317,8 +317,7 @@ function callChainRoot(node: ASTNode, adapter: LanguageAdapter, getText: (n: AST
     if (member) { current = member.object; continue; }
     break;
   }
-  // Every grammar the seam reads names a plain name node `identifier`.
-  return current && adapter.getNodeType(current) === 'identifier' ? getText(current).trim() : null;
+  return current && adapter.isIdentifier(current) ? getText(current).trim() : null;
 }
 
 /** The names this file binds to an imported package — a Go import's package

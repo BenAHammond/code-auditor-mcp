@@ -326,6 +326,8 @@ export interface NodePredicates {
    * a value. Empty in languages without package imports.
    */
   namespaceBindings(root: ASTNode): ReadonlySet<string>;
+  /** Whether the node is a plain name reference (`db`, `x`): not a property, field, type or keyword name. */
+  isIdentifier(node: ASTNode): boolean;
   isVariableDeclaration(node: ASTNode): boolean;
   /** A string literal in this grammar (TypeScript `string`/`template_string`,
    *  Go `interpreted_string_literal`/`raw_string_literal`, Lua `string`).
