@@ -177,6 +177,13 @@ export interface ExportedValueInfo {
  * - For binary + concatenations: the non-string-literal operands
  * - For fmt.Sprintf: the non-literal arguments after the format string
  */
+/** One name a declaration binds, with the expression it is initialized from. */
+export interface DeclaredValue {
+  readonly name: string;
+  /** The initializer, or null when the declaration gives this name none (`let x;`). */
+  readonly value: ASTNode | null;
+}
+
 export interface DynamicPart {
   text: string;
   /** True when the part is a simple identifier (which may be resolvable). */
@@ -311,6 +318,12 @@ export interface NodePredicates {
   callTarget(call: ASTNode): CallTarget | null;
   /** A member access split into object and property; null for anything else. */
   memberAccess(node: ASTNode): MemberAccess | null;
+  /**
+   * The plain names one declaration node binds, each with its initializer
+   * (TypeScript `const x = e`, Go `x := e` / `var x = e`, paired by position).
+   * Empty for anything that is not a declaration.
+   */
+  declaredValues(node: ASTNode): DeclaredValue[];
   /** A string literal's runtime value; null when it interpolates, or for anything else. */
   literalStringValue(node: ASTNode): string | null;
   /** Whether the node is a template literal (a string kind that may interpolate, such as a TypeScript backtick string); false in languages without one. */

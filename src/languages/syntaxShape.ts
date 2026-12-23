@@ -7,7 +7,7 @@
  */
 
 import type { Node as TreeSitterNode } from 'web-tree-sitter';
-import type { ASTNode, CallTarget, MemberAccess } from './types.js';
+import type { ASTNode, CallTarget, DeclaredValue, MemberAccess } from './types.js';
 import { getRawNode } from './tree-sitter/rawNode.js';
 import { stripSqlQuotes } from './provenance/sqlLiteral.js';
 
@@ -33,6 +33,10 @@ export interface ShapeGrammar {
   readonly calleeWrappers?: ReadonlySet<string>;
   /** Object-literal node types and where their keys sit; absent when the language has none. */
   readonly records?: Readonly<Record<string, RecordShape>>;
+  /** Declaration node type → [field holding the bound names, field holding the values]; absent when the language has none. */
+  readonly declarators?: Readonly<Record<string, readonly [string, string]>>;
+  /** Node types that hold a comma-separated list of names or values in a declaration (Go's `expression_list`). */
+  readonly lists?: ReadonlySet<string>;
 }
 
 /** Where one object-literal kind keeps its entries' keys. */
@@ -65,6 +69,44 @@ export function memberAccessOf(grammar: ShapeGrammar, node: ASTNode): MemberAcce
   const object = wrapped(node, raw.childForFieldName(fields[0]));
   const property = raw.childForFieldName(fields[1]);
   return object && property ? { object, property: property.text } : null;
+}
+
+/**
+ * The plain names one declaration node binds, each with its initializer:
+ * `const x = e` gives x ← e; `a, b := 1, 2` pairs by position; a single value
+ * for several names (`row, err := q()`) initializes each of them. Destructuring
+ * patterns bind no plain name here.
+ *
+ * @param grammar - The file's shape table.
+ * @param node - Any node.
+ * @returns The bindings, or an empty list for anything that is not a declaration.
+ */
+export function declaredValuesOf(grammar: ShapeGrammar, node: ASTNode): DeclaredValue[] {
+  const raw = getRawNode(node);
+  const fields = grammar.declarators?.[raw.type];
+  if (!fields) return [];
+  const names = fieldItems(grammar, node, raw, fields[0]);
+  const values = fieldItems(grammar, node, raw, fields[1]);
+  const out: DeclaredValue[] = [];
+  names.forEach((name, i) => {
+    const rawName = getRawNode(name);
+    if (rawName.type !== 'identifier') return;
+    out.push({ name: rawName.text, value: (values.length === 1 ? values[0] : values[i]) ?? null });
+  });
+  return out;
+}
+
+/** The wrapped nodes under `field` of `node`, with list nodes opened into their named items. */
+function fieldItems(grammar: ShapeGrammar, node: ASTNode, raw: TreeSitterNode, field: string): ASTNode[] {
+  const out: ASTNode[] = [];
+  for (const child of raw.childrenForFieldName(field)) {
+    if (!child) continue;
+    const item = wrapped(node, child);
+    if (!item) continue;
+    if (grammar.lists?.has(child.type)) out.push(...(item.children ?? []).filter((c) => getRawNode(c).isNamed));
+    else out.push(item);
+  }
+  return out;
 }
 
 /**

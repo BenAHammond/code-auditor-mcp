@@ -46,12 +46,13 @@ import type {
   LoopShape,
   CallTarget,
   MemberAccess,
+  DeclaredValue,
   DeclaredBinding,
 } from '../types.js';
 import { NOT_A_LOOP } from '../types.js';
 import { functionDeclarationBindings } from '../tree-sitter/functionDeclarationBindings.js';
 import { listedArguments } from '../callArguments.js';
-import { type ShapeGrammar, callTargetOf, memberAccessOf, literalStringValueOf, isTemplateLiteralOf, constructedTypeOf, objectKeysOf } from '../syntaxShape.js';
+import { type ShapeGrammar, callTargetOf, memberAccessOf, literalStringValueOf, isTemplateLiteralOf, constructedTypeOf, objectKeysOf, declaredValuesOf } from '../syntaxShape.js';
 
 /** Where Go keeps calls, member accesses (selectors) and string literals. */
 const GO_SHAPES: ShapeGrammar = {
@@ -61,6 +62,8 @@ const GO_SHAPES: ShapeGrammar = {
   rawStrings: new Set(['raw_string_literal']),
   interpolations: new Set(),
   records: { composite_literal: { body: 'body', entries: { keyed_element: 'key' }, keyWrapper: 'literal_element' } },
+  declarators: { short_var_declaration: ['left', 'right'], var_spec: ['name', 'value'], const_spec: ['name', 'value'] },
+  lists: new Set(['expression_list']),
 };
 import { advancesFromWholeResult } from '../loopCursor.js';
 
@@ -681,6 +684,10 @@ class GoPredicates extends GoExtraction {
 
   memberAccess(node: ASTNode): MemberAccess | null {
     return memberAccessOf(GO_SHAPES, node);
+  }
+
+  declaredValues(node: ASTNode): DeclaredValue[] {
+    return declaredValuesOf(GO_SHAPES, node);
   }
 
   literalStringValue(node: ASTNode): string | null {

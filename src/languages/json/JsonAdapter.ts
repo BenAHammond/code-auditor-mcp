@@ -42,6 +42,7 @@ import type {
   LoopShape,
   CallTarget,
   MemberAccess,
+  DeclaredValue,
   DeclaredBinding,
 } from '../types.js';
 import { NOT_A_LOOP } from '../types.js';
@@ -394,6 +395,8 @@ class JsonPredicates implements NodePredicates {
   callTarget(_call: ASTNode): CallTarget | null { return null; }
   /** JSON has no member accesses. */
   memberAccess(_node: ASTNode): MemberAccess | null { return null; }
+  /** JSON declares nothing. @returns An empty list. */
+  declaredValues(_node: ASTNode): DeclaredValue[] { return []; }
   /** JSON string values are data, not code literals; readers never ask. */
   literalStringValue(_node: ASTNode): string | null { return null; }
   isTemplateLiteral(_node: ASTNode): boolean { return false; }

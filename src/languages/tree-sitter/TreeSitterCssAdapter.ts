@@ -37,6 +37,7 @@ import type {
   LoopShape,
   CallTarget,
   MemberAccess,
+  DeclaredValue,
   DeclaredBinding,
 } from '../types.js';
 import { NOT_A_LOOP } from '../types.js';
@@ -197,6 +198,11 @@ class CssShapeSupport extends CssAstSupport {
   /** CSS has no member accesses. @returns Null. */
   memberAccess(_node: ASTNode): MemberAccess | null {
     return null;
+  }
+
+  /** CSS declares no code names. @returns An empty list. */
+  declaredValues(_node: ASTNode): DeclaredValue[] {
+    return [];
   }
 
   /** CSS strings are declaration values, not code literals; readers never ask. @returns Null. */

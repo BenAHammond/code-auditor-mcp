@@ -35,6 +35,7 @@ import type {
   LoopShape,
   CallTarget,
   MemberAccess,
+  DeclaredValue,
   DeclaredBinding,
 } from '../types.js';
 import { NOT_A_LOOP } from '../types.js';
@@ -50,7 +51,7 @@ import {
 } from './luaSyntax.js';
 import { readLuaModule } from './luaModules.js';
 import { listedArguments } from '../callArguments.js';
-import { type ShapeGrammar, callTargetOf, memberAccessOf, literalStringValueOf, isTemplateLiteralOf, constructedTypeOf, objectKeysOf } from '../syntaxShape.js';
+import { type ShapeGrammar, callTargetOf, memberAccessOf, literalStringValueOf, isTemplateLiteralOf, constructedTypeOf, objectKeysOf, declaredValuesOf } from '../syntaxShape.js';
 
 /** Where Lua keeps calls, member accesses (`t.f`, `t:m`) and string literals. */
 const LUA_SHAPES: ShapeGrammar = {
@@ -171,6 +172,10 @@ class LuaPredicates implements NodePredicates {
 
   memberAccess(node: ASTNode): MemberAccess | null {
     return memberAccessOf(LUA_SHAPES, node);
+  }
+
+  declaredValues(node: ASTNode): DeclaredValue[] {
+    return declaredValuesOf(LUA_SHAPES, node);
   }
 
   literalStringValue(node: ASTNode): string | null {

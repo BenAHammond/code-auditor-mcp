@@ -1922,11 +1922,10 @@ function identifierBoundToPrepareOutsideLoop(
   walkSubtree(scope, adapter, (n) => {
     if (found) return;
     if (n === loopNode) return;
-    if (adapter.getNodeType(n) !== 'variable_declarator') return;
     if (n.range[0] >= loopStart) return;
-    const { name: declaredName, value } = splitDeclarator(n, adapter, sourceCode);
-    if (declaredName !== name) return;
-    if (value && subtreeContainsPrepare(value, adapter, sourceCode)) found = true;
+    for (const declared of adapter.declaredValues(n)) {
+      if (declared.name === name && declared.value && subtreeContainsPrepare(declared.value, adapter, sourceCode)) found = true;
+    }
   });
   if (found) return true;
   // A parameter typed as a prepared-statement bundle (`stmts: StyleStatements`,
@@ -2139,28 +2138,6 @@ export const COLLECTION_TRANSFORM_METHODS: ReadonlySet<string> = new Set(
  */
 const CHUNK_HELPER_RE = /^(chunk|chunks|chunkArray|chunkBy|partition|paginate|paged)$/i;
 
-/** Split a `variable_declarator` into its name text and initializer (value) node. */
-function splitDeclarator(
-  node: ASTNode,
-  adapter: LanguageAdapter,
-  sourceCode: string,
-): { name: string | null; value: ASTNode | null } {
-  let name: string | null = null;
-  let value: ASTNode | null = null;
-  let pastEquals = false;
-  for (const child of adapter.getChildren(node)) {
-    const t = adapter.getNodeType(child);
-    if (t === '=' || t === 'equals') { pastEquals = true; continue; }
-    if (t === ':' || t === 'type_annotation') continue;
-    if (!pastEquals && !name && (t === 'identifier' || t === 'object_pattern' || t === 'array_pattern')) {
-      name = adapter.getNodeText(child, sourceCode);
-      continue;
-    }
-    if ((pastEquals || name) && !value) value = child;
-  }
-  return { name, value };
-}
-
 /**
  * §13.2: resolve a bare identifier to the initializer of the `const`/`let` that
  * declares it inside the loop subtree (`const chunk = ids.slice(…)` → the slice
@@ -2179,9 +2156,8 @@ function resolveLoopLocalBinding(
   let result: ASTNode | null = null;
   walkSubtree(loopNode, adapter, (n) => {
     if (result) return;
-    if (adapter.getNodeType(n) !== 'variable_declarator') return;
-    const { name, value } = splitDeclarator(n, adapter, sourceCode);
-    if (name === target) result = value;
+    const declared = adapter.declaredValues(n).find((d) => d.name === target);
+    if (declared) result = declared.value;
   });
   return result;
 }

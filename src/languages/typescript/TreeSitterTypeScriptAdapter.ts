@@ -47,6 +47,7 @@ import type {
   LoopShape,
   CallTarget,
   MemberAccess,
+  DeclaredValue,
   DeclaredBinding,
 } from '../types.js';
 import { NOT_A_LOOP } from '../types.js';
@@ -57,7 +58,7 @@ import { listedArguments } from '../callArguments.js';
 import { advancesFromWholeResult } from '../loopCursor.js';
 import { tsHandedHandle } from './tsHandedHandle.js';
 import { tsRepeatingLoops } from './tsLoopRepeats.js';
-import { type ShapeGrammar, callTargetOf, memberAccessOf, literalStringValueOf, isTemplateLiteralOf, constructedTypeOf, objectKeysOf } from '../syntaxShape.js';
+import { type ShapeGrammar, callTargetOf, memberAccessOf, literalStringValueOf, isTemplateLiteralOf, constructedTypeOf, objectKeysOf, declaredValuesOf } from '../syntaxShape.js';
 
 /** Where TypeScript/JavaScript keeps calls, member accesses and string literals. */
 const TS_SHAPES: ShapeGrammar = {
@@ -70,6 +71,7 @@ const TS_SHAPES: ShapeGrammar = {
   constructions: { new_expression: 'constructor' },
   calleeWrappers: new Set(['await_expression']),
   records: { object: { entries: { pair: 'key', shorthand_property_identifier: '', method_definition: 'name' } } },
+  declarators: { variable_declarator: ['name', 'value'] },
 };
 
 // ---------------------------------------------------------------------------
@@ -1034,6 +1036,10 @@ class TsPredicatesOptional extends TsPublicApi {
 
   memberAccess(node: ASTNode): MemberAccess | null {
     return memberAccessOf(TS_SHAPES, node);
+  }
+
+  declaredValues(node: ASTNode): DeclaredValue[] {
+    return declaredValuesOf(TS_SHAPES, node);
   }
 
   literalStringValue(node: ASTNode): string | null {
