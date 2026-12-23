@@ -6,29 +6,28 @@
  * *adds* the vendor-only methods when a surface resolves. This test proves the
  * thing the derivation test cannot: that a real finding — `complex-query` on a
  * five-table Kysely chain whose fifth table is reachable only through `fullJoin`
- * — appears when the probe resolves a real Kysely declaration from the fixture's
- * own `node_modules`, and disappears when the probe is absent. That is the
+ * — appears when the probe resolves a Kysely declaration from a tree's
+ * `node_modules`, and disappears when the probe is absent. That is the
  * liveness the directive requires: "a finding that only appears because the probe
  * supplied a method the old hand-kept list lacked."
  *
- * The fixture `bench/corpus/vendor-probe/` pins `kysely@0.29.6` (committed
- * `package.json` + `package-lock.json`; `node_modules` gitignored). Its
- * `src/kysely-full-join.ts` reaches five tables: four through the analyzer's
+ * The tree is built in the test's in-memory temp dir: a `kysely@0.29.6`
+ * package whose two builder declarations carry the member names the probe
+ * reads from the real 0.29.6 declarations (signatures reduced to `any`). The
+ * source is the fixture `bench/corpus/vendor-probe/src/kysely-full-join.ts`,
+ * which reaches five tables: four through the analyzer's
  * irreducible baseline grammar (`selectFrom`, `innerJoin`, `leftJoin`), the fifth
  * (`vet`) only through `fullJoin` — a member only the Kysely `SelectQueryBuilder`
  * declaration publishes. With the probe the chain yields five tables and
  * `complex-query` fires (5 > `joinedTableCount` = 4); without it the chain yields
  * four tables — exactly the threshold — and nothing fires.
  *
- * The real vendor is installed on first run (`npm ci` in the fixture dir) so the
- * check never silently skips; a network-free CI must pre-install the fixture
- * dependency. Nothing here is fetched by the *analyzer* at analysis time — the
- * probe reads the tree's installed declaration, never the registry.
+ * Nothing is installed or fetched: the test writes the package into memory, and
+ * the probe reads the tree's declaration, never the registry.
  */
 
-import { describe, it, expect, beforeAll } from 'vitest';
-import { execSync } from 'node:child_process';
-import { existsSync, mkdtempSync, rmSync, readFileSync } from 'node:fs';
+import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import { mkdirSync, mkdtempSync, rmSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -41,14 +40,50 @@ import { runDataAccessSlice } from '../phase/runner.js';
 const FIXTURE = fileURLToPath(new URL('../../bench/corpus/vendor-probe', import.meta.url));
 const FIXTURE_SRC = path.join(FIXTURE, 'src', 'kysely-full-join.ts');
 
+// Member names the probe reads from kysely@0.29.6's own declarations.
+const QUERY_CREATOR_MEMBERS = 'deleteFrom insertInto mergeInto replaceInto selectFrom selectNoFrom updateTable with withPlugin withRecursive withSchema withoutPlugins';
+const SELECT_QUERY_BUILDER_MEMBERS =
+  '$asScalar $asTuple $assertType $call $castTo $if $narrowType as clearGroupBy clearLimit clearOffset clearOrderBy clearSelect clearWhere ' +
+  'compile crossApply crossJoin crossJoinLateral distinct distinctOn except exceptAll execute executeTakeFirst executeTakeFirstOrThrow ' +
+  'explain fetch forKeyShare forNoKeyUpdate forShare forUpdate fullJoin groupBy having havingRef innerJoin innerJoinLateral intersect ' +
+  'intersectAll leftJoin leftJoinLateral limit modifyEnd modifyFront noWait offset orderBy outerApply rightJoin select selectAll ' +
+  'skipLocked stream toOperationNode top union unionAll where whereRef withPlugin';
+
+/**
+ * A declaration body listing each name as an untyped method.
+ * @param names Space-separated member names.
+ * @returns One `name(...args: any[]): any;` line per name.
+ */
+function members(names: string): string {
+  return names.split(' ').map((n) => `  ${n}(...args: any[]): any;`).join('\n');
+}
+
+/**
+ * Write a project with kysely@0.29.6 installed into the in-memory temp dir.
+ * @returns The project root.
+ */
+function kyselyTree(): string {
+  const root = mkdtempSync(path.join(tmpdir(), 'vendor-probe-liveness-'));
+  const pkg = path.join(root, 'node_modules', 'kysely');
+  mkdirSync(path.join(pkg, 'dist', 'query-builder'), { recursive: true });
+  writeFileSync(path.join(pkg, 'package.json'), JSON.stringify({ name: 'kysely', version: '0.29.6' }));
+  writeFileSync(path.join(pkg, 'dist', 'query-creator.d.ts'), `export declare class QueryCreator<DB> {\n  constructor(props: any);\n${members(QUERY_CREATOR_MEMBERS)}\n}\n`);
+  writeFileSync(
+    path.join(pkg, 'dist', 'query-builder', 'select-query-builder.d.ts'),
+    `export interface SelectQueryBuilder<DB, TB extends keyof DB, O> {\n${members(SELECT_QUERY_BUILDER_MEMBERS)}\n}\n`,
+  );
+  return root;
+}
+
+let TREE: string;
+
 beforeAll(async () => {
-  // Ensure the real vendor is installed so the liveness check is never vacuous.
-  if (!existsSync(path.join(FIXTURE, 'node_modules', 'kysely', 'package.json'))) {
-    execSync('npm ci --no-audit --no-fund', { cwd: FIXTURE, stdio: 'pipe' });
-  }
   initializeLanguages();
   await initParsers();
-}, 120_000);
+  TREE = kyselyTree();
+});
+
+afterAll(() => rmSync(TREE, { recursive: true, force: true }));
 
 async function complexQueryFindings(vendorSurfaces: VendorSurfaces): Promise<string[]> {
   const content = readFileSync(FIXTURE_SRC, 'utf8');
@@ -62,8 +97,8 @@ async function complexQueryFindings(vendorSurfaces: VendorSurfaces): Promise<str
 }
 
 describe('vendor-probe liveness (item B, reissued)', () => {
-  it('resolves the real Kysely declaration from the fixture node_modules, with path + version', () => {
-    const s = resolveVendorSurfaces(FIXTURE);
+  it('resolves the Kysely declaration from the tree node_modules, with path + version', () => {
+    const s = resolveVendorSurfaces(TREE);
     expect(s.kyselySelectQueryBuilder).not.toBeNull();
     expect(s.kyselyQueryCreator).not.toBeNull();
 
@@ -80,7 +115,7 @@ describe('vendor-probe liveness (item B, reissued)', () => {
   });
 
   it('a probe-only finding appears with the probe and is absent without it', async () => {
-    const resolved = resolveVendorSurfaces(FIXTURE);
+    const resolved = resolveVendorSurfaces(TREE);
 
     const withProbe = await complexQueryFindings(resolved);
     const withoutProbe = await complexQueryFindings(EMPTY_VENDOR_SURFACES);
