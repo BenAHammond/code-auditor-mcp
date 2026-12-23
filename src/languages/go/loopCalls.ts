@@ -10,6 +10,7 @@ import type { ASTNode } from '../types.js';
 import { goRepeatingLoops } from './goLoopRepeats.js';
 import { getRawNode } from '../tree-sitter/rawNode.js';
 import type { LoopCallFact } from '../../facts/imports.js';
+import { loopIsNotAnNPlusOne } from '../readers/dataAccessCandidates.js';
 
 /** The loops of the innermost function literal around `call`, or all of them.
  *  A literal that loops on its own is a worker the outer loop starts
@@ -34,6 +35,7 @@ export function extractGoLoopCalls(file: ReaderFile): LoopCallFact[] {
     if (callee?.type !== 'identifier' && callee?.type !== 'selector_expression') continue;
     const loops = goRepeatingLoops(call);
     if (!ownLoops(call, loops).some((loop) => file.adapter.describeLoop(loop).walks === 'data')) continue;
+    if (loopIsNotAnNPlusOne(loops[0], file.adapter, file.source)) continue;
     out.push({
       file: file.file,
       line: callee.startPosition.row + 1,

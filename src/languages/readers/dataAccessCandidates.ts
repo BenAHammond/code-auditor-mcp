@@ -2988,6 +2988,9 @@ export function extractLoopCallSites(ast: AST, adapter: LanguageAdapter, sourceC
     // A loop the caller runs inside a database transaction is one unit of work,
     // as it is for a query written in the loop (unless the loop prepares).
     if (loopIsOneTransaction(enclosing.loopNode, transactionWrapped, adapter, ast.filePath, sourceCode)) continue;
+    // A loop exempt for a query written in its body is exempt for a call that
+    // reaches one elsewhere: an LLM pipeline step, a queue consumer's message.
+    if (loopIsNotAnNPlusOne(enclosing.loopNode, adapter, sourceCode)) continue;
     const call = resolveCallExpression(node, importMap, sourceCode)?.callee;
     if (!call) continue;
     out.push({
@@ -2999,6 +3002,20 @@ export function extractLoopCallSites(ast: AST, adapter: LanguageAdapter, sourceC
     });
   }
   return out;
+}
+
+/**
+ * Is a loop exempt from loop-query whatever its body calls: its own body makes
+ * an LLM call (a sequential pipeline step) or acks a queue message (a consumer
+ * of independent jobs)?
+ *
+ * @param loopNode - The innermost loop around the call.
+ * @param adapter - The file's language adapter.
+ * @param sourceCode - The file's source text.
+ * @returns True when the loop is a pipeline step or a queue consumer.
+ */
+export function loopIsNotAnNPlusOne(loopNode: ASTNode, adapter: LanguageAdapter, sourceCode: string): boolean {
+  return loopBodyContainsLlmCall(loopNode, adapter, sourceCode) || loopBodyContainsMessageLifecycleCall(loopNode, adapter, sourceCode);
 }
 
 /** A loop inside a database transaction (the caller's or one wrapping its
