@@ -22,7 +22,7 @@ import {
   findEnclosingFunctionIdentity,
   functionIdentityLabel,
 } from '../functionIdentity.js';
-import { isAssertedExpectation } from './assertionExpectation.js';
+import { isAssertedExpectation as isTsAssertedExpectation } from '../typescript/assertionExpectation.js';
 import { listedArguments } from '../callArguments.js';
 
 /** A printf verb (`%v`, `%w`, `%d`, `%-8s`, `%.2f`), not `%%`. */
@@ -91,9 +91,17 @@ export function extractStringLiterals(file: ReaderFile): StringLiteralFact[] {
       isDeclarationMetadata,
       // The expected value of a test assertion — an independent claim, not a
       // duplicated constant (computed here, where the AST still lives).
-      isAssertedExpectation: isAssertedExpectation(node, file.adapter, file.source),
+      isAssertedExpectation: (ASSERTED_EXPECTATION_READERS[file.adapter.name] ?? isTsAssertedExpectation)(node, file.adapter, file.source),
       isFormatTemplate: isFilledFormatTemplate(value, parent, node, file),
       isUncountedPosition: !file.adapter.isCountedLiteralPosition(node),
     };
   });
 }
+
+/**
+ * Each language's test-assertion expectation check; a language with none of
+ * its own is read as TypeScript. Go has none: its duplicate-literal positions
+ * (goconst's) never include a call argument, where an assertion's expected
+ * value sits.
+ */
+const ASSERTED_EXPECTATION_READERS: Readonly<Record<string, typeof isTsAssertedExpectation>> = { go: () => false };
