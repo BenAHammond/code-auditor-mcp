@@ -224,7 +224,7 @@ export function isTaggedTemplateSqlCall(
   if (!hasTemplate) return false;
 
   // Bare tag: `sql\`…\`` / `db\`…\``.
-  if (adapter.getNodeType(callee) === 'identifier') {
+  if (adapter.isIdentifier(callee)) {
     return tagNames.includes(adapter.getNodeText(callee, sourceCode));
   }
 
@@ -393,7 +393,7 @@ export function extractGoStaticSql(
   }
   if (!goEnv) return null;
   for (const arg of adapter.callArguments(node)) {
-    if (adapter.getNodeType(arg) !== 'identifier') continue; // ctx/options/other — skip
+    if (!adapter.isIdentifier(arg)) continue; // ctx/options/other — skip
     const name = adapter.getNodeText(arg, sourceCode);
     if (!name) continue;
     const binding = goEnv.bindings.get(name);

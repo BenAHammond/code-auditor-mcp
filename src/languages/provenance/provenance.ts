@@ -227,7 +227,7 @@ function propagateDefaultParameter(
   const leftNode = children[0];
   const rightNode = children[1];
 
-  if (leftNode.type !== 'identifier') return false;
+  if (!adapter.isIdentifier(leftNode)) return false;
 
   const paramName = adapter.getNodeText(leftNode, sourceCode);
   const propagated = tryPropagateFromExpression(
@@ -497,7 +497,7 @@ function tryPropagateFromExpression(
   }
 
   // ── Simple identifier reference (for destructuring sources) ──
-  if (node.type === 'identifier') {
+  if (adapter.isIdentifier(node)) {
     const name = adapter.getNodeText(node, sourceCode);
     const evidence = lookupEvidence(provenanceMap, name);
     if (evidence) return evidence;
@@ -542,7 +542,7 @@ function tryCallProvenance(
   if (!calleeNode) return null;
 
   // Case: simple identifier call — drizzle(...)
-  if (calleeNode.type === 'identifier') {
+  if (adapter.isIdentifier(calleeNode)) {
     const name = adapter.getNodeText(calleeNode, sourceCode);
     const evidence = lookupEvidence(provenanceMap, name);
     // A DB wrapper's result is the data its DB work produced, not a handle — and
@@ -639,7 +639,7 @@ function resolveReceiverText(
     return resolveReceiverText(callee, adapter, sourceCode, thisSuperResult);
   }
   if (
-    firstChild.type === 'identifier' ||
+    adapter.isIdentifier(firstChild) ||
     adapter.memberAccess(firstChild) !== null
   ) {
     return adapter.getNodeText(firstChild, sourceCode);
@@ -1371,7 +1371,7 @@ function delegatesToProvenanced(
   const callee = getCallExpressionCallee(call, adapter);
   if (!callee) return false;
 
-  if (callee.type === 'identifier') {
+  if (adapter.isIdentifier(callee)) {
     const name = adapter.getNodeText(callee, sourceCode);
     return name !== null && dbProvenanced.has(name);
   }
@@ -1442,7 +1442,7 @@ export function resolveSiteDialect(
   if (!calleeNode) return null;
 
   // Bare-identifier call (a wrapper like `d1(sql)`) → the identifier's package.
-  if (calleeNode.type === 'identifier') {
+  if (adapter.isIdentifier(calleeNode)) {
     const name = adapter.getNodeText(calleeNode, sourceCode);
     if (!name) return null;
     return dialectForEvidence(provenanceContext.dbProvenanced.get(name));
@@ -1619,7 +1619,7 @@ function recordParameterDefault(
   if (children.length < 2) return;
   const leftNode = children[0];
   const rightNode = children[1];
-  if (leftNode.type !== 'identifier') return;
+  if (!ctx.adapter.isIdentifier(leftNode)) return;
   const paramName = ctx.adapter.getNodeText(leftNode, ctx.sourceCode);
   if (!ctx.graph.has(paramName)) ctx.graph.set(paramName, rightNode);
 }
@@ -1785,7 +1785,7 @@ function rootIdentifierNode(node: ASTNode, adapter: LanguageAdapter): ASTNode | 
     if (!next) break;
     current = next;
   }
-  return adapter.getNodeType(current) === 'identifier' ? current : null;
+  return adapter.isIdentifier(current) ? current : null;
 }
 
 /**

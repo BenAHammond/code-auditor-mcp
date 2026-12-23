@@ -920,7 +920,7 @@ export function constructedName(node: ASTNode, adapter: LanguageAdapter, sourceC
   for (let access = current && adapter.memberAccess(current); access; access = adapter.memberAccess(current)) {
     current = access.object;
   }
-  return current && adapter.getNodeType(current) === 'identifier' ? adapter.getNodeText(current, sourceCode) : null;
+  return current && adapter.isIdentifier(current) ? adapter.getNodeText(current, sourceCode) : null;
 }
 
 /**
@@ -934,7 +934,7 @@ export function constructedName(node: ASTNode, adapter: LanguageAdapter, sourceC
 export function getCallExpressionCallee(node: ASTNode, adapter: LanguageAdapter): ASTNode | null {
   const callee = adapter.callTarget(node)?.callee;
   if (!callee) return null;
-  return adapter.getNodeType(callee) === 'identifier' || adapter.memberAccess(callee) || adapter.callTarget(callee)
+  return adapter.isIdentifier(callee) || adapter.memberAccess(callee) || adapter.callTarget(callee)
     ? callee
     : null;
 }
@@ -968,7 +968,7 @@ export function resolveReceiverRoot(
   const target = adapter.callTarget(current);
   if (target) return target.callee ? resolveReceiverRoot(target.callee, adapter, sourceCode) : null;
 
-  if (current.type === 'identifier') {
+  if (adapter.isIdentifier(current)) {
     return adapter.getNodeText(current, sourceCode);
   }
 
