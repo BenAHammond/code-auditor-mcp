@@ -1872,7 +1872,10 @@ function memberChainBaseIdentifier(
   sourceCode: string,
   vendor: DerivedVendorSets,
 ): string | null {
-  const eagerCall = findEagerExecutionCall(node, adapter, sourceCode, vendor);
+  // The eager call when the method set names one; otherwise the DB call
+  // itself (Go's `stmt.Exec(x)`: the method sets hold the JavaScript names).
+  // Both reach the same root through the chain.
+  const eagerCall = findEagerExecutionCall(node, adapter, sourceCode, vendor) ?? resolveDbCallNode(node, adapter);
   if (!eagerCall) return null;
   const memberExpr = findMemberCallee(eagerCall, adapter);
   if (!memberExpr) return null;
@@ -1992,7 +1995,7 @@ function subtreeContainsPrepare(
   let found = false;
   walkSubtree(node, adapter, (n) => {
     if (found || adapter.callTarget(n) === null) return;
-    if (dbCallMethodName(n, adapter, sourceCode) === 'prepare') { found = true; return; }
+    if (/^prepare/i.test(dbCallMethodName(n, adapter, sourceCode) ?? '')) { found = true; return; }
     const callee = getCallExpressionCallee(n, adapter);
     if (callee && adapter.isIdentifier(callee)) {
       const name = adapter.getNodeText(callee, sourceCode);
