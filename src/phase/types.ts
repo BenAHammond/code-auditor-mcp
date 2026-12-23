@@ -730,7 +730,7 @@ export type UnprovenModule = {
 /** A bare call statement of a possibly promise-returning callee (see `languages/typescript/floatingPromises.ts`). */
 export type FloatingCallFact = import('../facts/calls.js').FloatingCall & { file: string };
 
-export type MockedSubjectFact = import('../languages/readers/mockedSubjects.js').MockedSubject & { file: string };
+export type MockedSubjectFact = import('../facts/assertions.js').MockedSubject & { file: string };
 
 export type ConditionalAssertionFact = import('../facts/assertions.js').ConditionalAssertion & { file: string };
 

@@ -113,7 +113,7 @@ import { fixtureMatches } from './fixtureSpecialCases.js';
 import { findSpecialCases } from '../languages/readers/specialCases.js';
 import { findConditionalAssertions } from '../languages/typescript/conditionalAssertions.js';
 import * as path from 'node:path';
-import { findMockedSubjects } from '../languages/readers/mockedSubjects.js';
+import { findMockedSubjects } from '../languages/typescript/mockedSubjects.js';
 import { asyncFloatingCalls } from '../languages/typescript/floatingPromises.js';
 import { findFloatingCalls } from '../languages/typescript/floatingCalls.js';
 import { extractCodeBlocks } from '../languages/readers/codeBlocks.js';

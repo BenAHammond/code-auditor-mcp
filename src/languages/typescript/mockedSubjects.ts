@@ -17,14 +17,8 @@ import * as path from 'node:path';
 import type { ASTNode } from '../types.js';
 
 /** One mock of the test's own subject. */
-export interface MockedSubject {
-  line: number;
-  column: number;
-  /** The mocking call, e.g. `vi.mock`. */
-  call: string;
-  /** The module specifier as written. */
-  specifier: string;
-}
+import type { MockedSubject } from '../../facts/assertions.js';
+export type { MockedSubject };
 
 const MOCK_CALLS = /^(vi|jest)\.(mock|doMock|unstable_mockModule)$/;
 const ORIGINAL = /\b(importOriginal|importActual|requireActual|importMock|requireMock)\b/;
