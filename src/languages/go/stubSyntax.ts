@@ -15,4 +15,14 @@ export const GO_STUB_SYNTAX: StubSyntax = {
     return call?.type === 'call_expression' && text(call.children?.[0] ?? call) === 'panic' ? call : null;
   },
   isEmptyCatch: () => false,
+  bodyOf: (fn) => fn.children?.find((c) => c.type === 'block'),
+  isAbstractMember: () => false,
+  ownName: (fn) => fn.children?.find((c) => c.type === 'identifier' || c.type === 'field_identifier'),
+  binderName: () => undefined,
+  isString: (n) => n.type === 'interpreted_string_literal' || n.type === 'raw_string_literal',
+  returnedValues(statement, named) {
+    if (statement.type !== 'return_statement') return null;
+    const value = named(statement).filter((c) => c.type !== 'return');
+    return value.length === 1 && value[0].type === 'expression_list' ? named(value[0]) : value;
+  },
 };

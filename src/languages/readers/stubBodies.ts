@@ -52,6 +52,18 @@ export interface StubSyntax {
   failure(statement: ASTNode, text: (n: ASTNode) => string): ASTNode | null;
   /** Whether a node is a catch clause with an empty block. */
   isEmptyCatch(n: ASTNode): boolean;
+  /** A function's body block, or undefined (an expression-bodied arrow). */
+  bodyOf(fn: ASTNode): ASTNode | undefined;
+  /** Whether a function is an abstract class's member, which a stub body is allowed to be. */
+  isAbstractMember(fn: ASTNode, parents: readonly ASTNode[]): boolean;
+  /** The name node a function carries itself, or undefined. */
+  ownName(fn: ASTNode): ASTNode | undefined;
+  /** The name node a function is bound to by its parent (`const refund = () => …`), or undefined. */
+  binderName(parent: ASTNode | undefined): ASTNode | undefined;
+  /** Whether a node is a string literal (its text minus the delimiters is the message). */
+  isString(n: ASTNode): boolean;
+  /** The values a `return` statement returns, flattened (Go's result list); null for any other statement. */
+  returnedValues(statement: ASTNode, named: (n: ASTNode) => ASTNode[]): ASTNode[] | null;
 }
 
 /** Each language's syntax; a language with none of its own is read as TypeScript. */
@@ -84,7 +96,7 @@ export function findStubBodies(root: ASTNode, source: string, language: string):
   /** Whether a statement throws or panics with a not-implemented message. */
   const isStubStatement = (statement: ASTNode): boolean => {
     const firstString = (n: ASTNode): string | null => {
-      if (['string', 'template_string', 'interpreted_string_literal', 'raw_string_literal'].includes(n.type)) return text(n).slice(1, -1);
+      if (syntax.isString(n)) return text(n).slice(1, -1);
       for (const c of n.children ?? []) {
         const s = firstString(c);
         if (s !== null) return s;
@@ -97,25 +109,23 @@ export function findStubBodies(root: ASTNode, source: string, language: string):
   };
 
   const nameOf = (fn: ASTNode, parent: ASTNode | undefined): string => {
-    const own = fn.children?.find((c) => ['identifier', 'property_identifier', 'field_identifier', 'private_property_identifier'].includes(c.type));
+    const own = syntax.ownName(fn);
     if (own) return text(own);
     // `const refund = () => …` takes its binding's name.
-    const binder = parent?.type === 'variable_declarator' || parent?.type === 'pair' ? parent.children?.[0] : undefined;
+    const binder = syntax.binderName(parent);
     return binder ? text(binder) : '(anonymous)';
   };
 
   const visit = (node: ASTNode, parents: readonly ASTNode[]): void => {
     if (syntax.isFunction(node)) {
-      const body = node.children?.find((c) => c.type === 'statement_block' || c.type === 'block');
-      const statement = soleStatement(body);
-      const inAbstractClass = parents.some((p) => p.type === 'abstract_class_declaration');
-      if (statement && isStubStatement(statement) && !(node.type === 'method_definition' && inAbstractClass)) {
+      const statement = soleStatement(syntax.bodyOf(node));
+      const abstract = syntax.isAbstractMember(node, parents);
+      if (statement && isStubStatement(statement) && !abstract) {
         out.push({ line: node.location.start.line, column: node.location.start.column + 1, kind: 'stub-body', construct: nameOf(node, parents[parents.length - 1]) });
       }
       const name = nameOf(node, parents[parents.length - 1]);
-      if (statement?.type === 'return_statement' && isCheckName(name) && !(node.type === 'method_definition' && inAbstractClass)) {
-        const value = named(statement).filter((c) => c.type !== 'return');
-        const only = value.length === 1 && value[0].type === 'expression_list' ? named(value[0]) : value;
+      const only = statement ? syntax.returnedValues(statement, named) : null;
+      if (statement && only && isCheckName(name) && !abstract) {
         if (only.length === 1 && text(only[0]) === 'true') {
           out.push({ line: statement.location.start.line, column: statement.location.start.column + 1, kind: 'always-true', construct: name });
         }
