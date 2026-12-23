@@ -7,6 +7,7 @@ import { goReceiver } from './goReceiver.js';
 import { goLocals } from './goLocals.js';
 import { goHeldValueLine } from './goHeldValue.js';
 import { goDeferredReleases } from './goDeferredReleases.js';
+import { goCallReceiverRoot, goCallResultNames } from './callResults.js';
 
 /** Go's function-row syntax: extractFunctionIndex picks it for files whose language is go. */
 export const GO_FUNCTION_ROW_SYNTAX: FunctionRowSyntax = {
@@ -14,4 +15,6 @@ export const GO_FUNCTION_ROW_SYNTAX: FunctionRowSyntax = {
   locals: goLocals,
   heldValueLine: goHeldValueLine,
   deferredReleases: goDeferredReleases,
+  callReceiverRoot: goCallReceiverRoot,
+  callResultNames: goCallResultNames,
 };

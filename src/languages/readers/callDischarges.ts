@@ -22,57 +22,11 @@
 
 import type { FunctionCall } from '../../types.js';
 import type { ASTNode } from '../types.js';
-import { walkAST, getNodeText, getLineAndColumn } from '../adapterBridge.js';
+import { walkAST, getLineAndColumn } from '../adapterBridge.js';
+import type { FunctionRowSyntax } from './functionIndex.js';
 
 export type { CallDischarge } from '../../facts/calls.js';
 import type { CallDischarge } from '../../facts/calls.js';
-
-const WRAPPERS = new Set(['await_expression', 'parenthesized_expression', 'non_null_expression', 'as_expression']);
-const MEMBER = new Set(['selector_expression', 'member_expression']);
-const PATTERN_NAMES = new Set(['identifier', 'shorthand_property_identifier_pattern']);
-
-/** The leftmost identifier of a callee expression (`tx.Commit` → `tx`), or null. */
-function rootOf(callee: ASTNode | undefined, source: string): string | null {
-  let n = callee;
-  while (n && (MEMBER.has(n.type) || WRAPPERS.has(n.type))) n = (n.children ?? [])[n.type === 'parenthesized_expression' ? 1 : 0];
-  return n?.type === 'identifier' ? getNodeText(n, source) : null;
-}
-
-/** Every identifier a binding target declares (`tx`, `[a, b]`, `{ a, b: c }`), skipping `_`. */
-function targetNames(target: ASTNode, source: string): string[] {
-  const out: string[] = [];
-  const visit = (n: ASTNode) => {
-    // `{ a: b }` binds `b`, not the key `a`.
-    if (n.type === 'pair_pattern') { const v = (n.children ?? []).at(-1); if (v) visit(v); return; }
-    if (PATTERN_NAMES.has(n.type)) { const t = getNodeText(n, source); if (t !== '_') out.push(t); return; }
-    for (const c of n.children ?? []) visit(c);
-  };
-  visit(target);
-  return out;
-}
-
-/** The names a call's result is bound to, or none when it is not bound. */
-function boundNames(call: ASTNode, source: string): string[] {
-  let n = call;
-  while (n.parent && WRAPPERS.has(n.parent.type)) n = n.parent;
-  const p = n.parent;
-  if (p?.type === 'expression_list') {
-    const holder = p.parent;
-    // `var tx = Begin()`: the names are the spec's identifiers, not a list.
-    if (holder?.type === 'var_spec') {
-      return (holder.children ?? []).filter((c) => c.type === 'identifier').map((c) => getNodeText(c, source)).filter((t) => t !== '_');
-    }
-    if (holder?.type !== 'short_var_declaration' && holder?.type !== 'assignment_statement') return [];
-    const lists = (holder.children ?? []).filter((c) => c.type === 'expression_list');
-    if (lists.length < 2 || lists[0] === p) return [];
-    return targetNames(lists[0], source);
-  }
-  if (p?.type === 'variable_declarator' || p?.type === 'assignment_expression') {
-    const target = (p.children ?? [])[0];
-    return target && target !== n ? targetNames(target, source) : [];
-  }
-  return [];
-}
 
 /**
  * Every (antecedent, consequent) pair in a function where the consequent is
@@ -82,20 +36,27 @@ function boundNames(call: ASTNode, source: string): string[] {
  * @param source - The file source.
  * @param calls - The function's resolved calls (callee names keyed by position).
  * @param imported - Local names bound by imports (a package is no receiver).
+ * @param syntax - The language's answers: a call's receiver root and the names its result is bound to.
  * @returns The discharges, each pair once.
  */
-export function callDischarges(fn: ASTNode, source: string, calls: readonly FunctionCall[], imported: ReadonlySet<string>): CallDischarge[] {
+export function callDischarges(
+  fn: ASTNode,
+  source: string,
+  calls: readonly FunctionCall[],
+  imported: ReadonlySet<string>,
+  syntax: Pick<FunctionRowSyntax, 'callReceiverRoot' | 'callResultNames'>,
+): CallDischarge[] {
   const calleeAt = new Map(calls.map((c) => [`${c.line}:${c.column}`, c.callee]));
   const sites: { callee: string; root: string | null; binds: string[] }[] = [];
   // A call rooted at an import (`errors.Is`, `fmt.Sprintf`) is on a package, not a value.
   walkAST(fn, (n) => {
+    // Every grammar the function index reads names a call `call_expression`.
     if (n.type !== 'call_expression') return;
     const { line, column } = getLineAndColumn(n);
     const callee = calleeAt.get(`${line}:${column}`);
     if (!callee) return;
-    const fnNode = (n.children ?? [])[0];
-    const root = fnNode && MEMBER.has(fnNode.type) ? rootOf(fnNode, source) : null;
-    sites.push({ callee, root: root && !imported.has(root) ? root : null, binds: boundNames(n, source) });
+    const root = syntax.callReceiverRoot(n, source);
+    sites.push({ callee, root: root && !imported.has(root) ? root : null, binds: syntax.callResultNames(n, source) });
   });
   const seen = new Set<string>();
   const out: CallDischarge[] = [];

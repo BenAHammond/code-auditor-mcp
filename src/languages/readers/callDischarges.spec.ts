@@ -9,6 +9,8 @@ import { TreeSitterTypeScriptAdapter } from '../typescript/TreeSitterTypeScriptA
 import { walkAST } from '../adapterBridge.js';
 import { extractFunctionCalls } from '../dependencyExtractor.js';
 import { callDischarges } from './callDischarges.js';
+import { GO_FUNCTION_ROW_SYNTAX } from '../go/functionRowSyntax.js';
+import { TS_FUNCTION_ROW_SYNTAX } from '../typescript/functionRowSyntax.js';
 import type { ASTNode } from '../types.js';
 
 beforeAll(async () => { initializeLanguages(); await initParsers(); });
@@ -17,7 +19,9 @@ async function pairsOf(adapter: { parse(f: string, s: string): Promise<{ root: A
   const ast = await adapter.parse(file, source);
   let fn: ASTNode | undefined;
   walkAST(ast.root, (n) => { if (!fn && /^(function_declaration|method_declaration)$/.test(n.type)) fn = n; });
-  return callDischarges(fn!, source, extractFunctionCalls(fn!, source, new Map()), new Set(imported));
+  const syntax = file.endsWith('.go') ? GO_FUNCTION_ROW_SYNTAX : TS_FUNCTION_ROW_SYNTAX;
+  if (!fn) throw new Error(`no function in ${file}`);
+  return callDischarges(fn, source, extractFunctionCalls(fn, source, new Map()), new Set(imported), syntax);
 }
 
 describe('callDischarges', () => {

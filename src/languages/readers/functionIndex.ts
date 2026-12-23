@@ -53,6 +53,10 @@ export interface FunctionRowSyntax {
   heldValueLine(node: ASTNode): number | null;
   /** Releases the function defers (Go `defer x.Close()`); empty when the language has no defer. */
   deferredReleases(node: ASTNode, importNames: Set<string>): FunctionIndexFact['deferredReleases'];
+  /** The leftmost name of a call's member callee (`tx.Commit()` → `tx`); null for a bare call or a non-name root. */
+  callReceiverRoot(call: ASTNode, sourceCode: string): string | null;
+  /** The names a call's result is bound to (`tx, _ := Begin()` → `tx`), skipping `_`; empty when it is not bound. */
+  callResultNames(call: ASTNode, sourceCode: string): string[];
 }
 
 /** Each language's row syntax; a language with none of its own is read as TypeScript. */
@@ -130,7 +134,7 @@ function row(
     functionCalls: [...new Set(calls.map((c) => c.callee))],
     usedImports,
     deferredReleases: syntax.deferredReleases(node, importNames),
-    callDischarges: callDischarges(node, sourceCode, calls, importNames),
+    callDischarges: callDischarges(node, sourceCode, calls, importNames, syntax),
     ...(receiver ? { receiver } : {}),
     ...(locals ? { goLocals: locals } : {}),
     ...(missAfter ? { onMiss: { after: missAfter, calls: onlyAfter(calls, missAfter) } } : {}),

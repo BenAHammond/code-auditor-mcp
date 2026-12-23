@@ -4,6 +4,7 @@
  */
 import type { FunctionRowSyntax } from '../readers/functionIndex.js';
 import { tsHeldValueLine } from './tsHeldValue.js';
+import { tsCallReceiverRoot, tsCallResultNames } from './callResults.js';
 
 /** TypeScript / JavaScript function-row syntax, and the default for a language without its own. */
 export const TS_FUNCTION_ROW_SYNTAX: FunctionRowSyntax = {
@@ -11,4 +12,6 @@ export const TS_FUNCTION_ROW_SYNTAX: FunctionRowSyntax = {
   locals: () => null,
   heldValueLine: tsHeldValueLine,
   deferredReleases: () => [],
+  callReceiverRoot: tsCallReceiverRoot,
+  callResultNames: tsCallResultNames,
 };
