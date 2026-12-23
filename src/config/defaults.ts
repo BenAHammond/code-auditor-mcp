@@ -198,8 +198,7 @@ export const DEFAULT_COLOR_DELTA_E = 1.0;
  *     `validatorProvenanced` map the schema/data-access analyzers and the
  *     CLI `map` command read;
  *   - the migrated `cross-domain/no-validator-reachable` rule
- *     (`src/phase/rules/crossDomain.ts`);
- *   - the legacy `CrossDomainAnalyzer` (kept for the Spec 68 parity guard).
+ *     (`src/phase/rules/crossDomain.ts`).
  *
  * This replaced the hand-maintained `VALIDATOR_PACKAGES` `ReadonlySet` that
  * lived in `provenance.ts` and did the job of the deleted `validatorPackageList`
