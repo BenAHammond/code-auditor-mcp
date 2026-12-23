@@ -20,17 +20,24 @@ const DANGEROUS_SQL_PATTERNS: RegExp[] = [
 
 // Go reads its candidates from the AST (goDynamicSqlCall), not these patterns.
 
-/** Node types whose text is data, not code: a match starting in one is not a call. */
-const TEXT_NODE_TYPES = new Set(['string', 'string_fragment', 'template_string', 'comment']);
+/** Whether one node's range lies within another's. */
+const within = (inner: ASTNode, outer: ASTNode): boolean =>
+  outer.range[0] <= inner.range[0] && inner.range[1] <= outer.range[1];
 
 /**
- * True when `node` lies in a string literal or comment rather than in code. A
- * template substitution (`${…}`) is code again, so the walk stops there.
+ * True when `node` lies in a string literal or comment rather than in code. An
+ * interpolated value (`${…}`) is code again: a climb that enters a literal
+ * through one of its interpolations stops there.
  */
-function isInsideText(node: ASTNode | null): boolean {
-  for (let n: ASTNode | undefined = node ?? undefined; n; n = n.parent) {
-    if (n.type === 'template_substitution') return false;
-    if (TEXT_NODE_TYPES.has(n.type)) return true;
+function isInsideText(node: ASTNode | null, adapter: LanguageAdapter): boolean {
+  let from: ASTNode | null = null;
+  for (let n: ASTNode | undefined = node ?? undefined; n; from = n, n = n.parent) {
+    if (adapter.isComment(n)) return true;
+    if (adapter.isStringLiteral(n)) {
+      const entered = from;
+      const values = adapter.interpolatedValues(n) ?? [];
+      return !(entered && values.some((v) => within(v, entered) || within(entered, v)));
+    }
   }
   return false;
 }
@@ -78,7 +85,7 @@ function collectInjectionMatch(ctx: InjectionCheckContext, match: RegExpExecArra
   const node = findClosestNodeAt(ast.root, location, adapter);
   // `query(` written inside a string or comment (a doc sample, a help text) is
   // text, not a call: nothing is concatenated at run time.
-  if (isInsideText(node)) return null;
+  if (isInsideText(node, adapter)) return null;
   const callNode = findEnclosingCallExpression(node, adapter);
 
   // Parameterized queries pass a bound-params argument (`query(sql, params)`).
