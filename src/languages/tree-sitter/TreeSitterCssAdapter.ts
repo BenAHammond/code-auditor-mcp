@@ -15,6 +15,7 @@
  * adapter so no single class exceeds the SOLID class-size threshold.
  */
 
+import type { FunctionBlock } from '../../facts/symbols.js';
 import { matchesNodePattern } from '../nodePattern.js';
 import type { Node as TreeSitterNode } from 'web-tree-sitter';
 import { getParser, parseWithRecovery } from './parser.js';
@@ -221,6 +222,11 @@ class CssLanguageSupport extends CssShapeSupport {
 
   /** CSS has no functions. @returns Nothing. */
   functionParameters(_fn: ASTNode): ParameterInfo[] {
+    return [];
+  }
+
+  /** CSS has no functions. @returns Nothing. */
+  functionBlocks(_fn: ASTNode): FunctionBlock[] {
     return [];
   }
 

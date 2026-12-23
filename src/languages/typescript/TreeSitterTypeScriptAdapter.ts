@@ -14,6 +14,8 @@
  * subclass method, so those must live in one class).
  */
 
+import type { FunctionBlock } from '../../facts/symbols.js';
+import { functionBlocksOf, type BlockGrammar } from '../tree-sitter/blockStatements.js';
 import { matchesNodePattern } from '../nodePattern.js';
 import type { Node as TreeSitterNode } from 'web-tree-sitter';
 import { constOfLoopSource, contentWrites, fieldReadOperand, objectValuesSafe } from './tsLiteralTables.js';
@@ -62,6 +64,34 @@ import { tsRepeatingLoops } from './tsLoopRepeats.js';
 import { type ShapeGrammar, withShapes } from '../syntaxShape.js';
 
 /** Where TypeScript/JavaScript keeps calls, member accesses and string literals. */
+/** True when the node is, or within two wrappers holds, a JSX element or fragment. */
+function holdsJsx(node: TreeSitterNode, depth = 0): boolean {
+  if (/^jsx_(element|self_closing_element|fragment)$/.test(node.type)) return true;
+  return depth < 2 && node.namedChildren.some((c) => c !== null && holdsJsx(c, depth + 1));
+}
+
+/** TypeScript's statement vocabulary for a function's largest blocks. */
+const TS_BLOCKS: BlockGrammar = {
+  kinds: {
+    if_statement: 'if',
+    switch_statement: 'switch',
+    for_statement: 'loop',
+    for_in_statement: 'loop',
+    while_statement: 'loop',
+    do_statement: 'loop',
+    try_statement: 'try',
+    return_statement: 'return',
+    lexical_declaration: 'declaration',
+    variable_declaration: 'declaration',
+    expression_statement: 'call',
+    call_expression: 'call',
+  },
+  comments: new Set(['comment']),
+  statementBodies: new Set(['statement_block']),
+  returnedValues: new Set(['jsx_element', 'jsx_self_closing_element', 'jsx_fragment', 'parenthesized_expression']),
+  returnsMarkup: (node) => holdsJsx(node),
+};
+
 const TS_SHAPES: ShapeGrammar = {
   calls: { call_expression: 'function' },
   members: { member_expression: ['object', 'property'] },
@@ -504,6 +534,16 @@ class TsExtraction extends TsNameDocumentation {
    */
   functionParameters(fn: ASTNode): ParameterInfo[] {
     return this.extractParameters(getRawNode(fn), '');
+  }
+
+  /**
+   * A TypeScript function or method's largest top-level blocks.
+   *
+   * @param fn - A function or method node.
+   * @returns The blocks, or nothing when no block dominates.
+   */
+  functionBlocks(fn: ASTNode): FunctionBlock[] {
+    return functionBlocksOf(fn, TS_BLOCKS);
   }
 
   protected buildFunctionInfo(

@@ -20,7 +20,6 @@ import type { ReaderFile } from '../readerFile.js';
 import type { FileSymbols, FileFunctionSymbol, FileClassSymbol } from '../../facts/symbols.js';
 import type { ASTNode, ClassInfo, FunctionInfo, LanguageAdapter, ParameterInfo } from '../types.js';
 import { walkAST } from '../adapterBridge.js';
-import { largestBlocks } from './functionBlocks.js';
 import { GO_FILE_SYMBOL_SYNTAX } from '../go/fileSymbolSyntax.js';
 import { TS_FILE_SYMBOL_SYNTAX } from '../typescript/fileSymbolSyntax.js';
 import { baseTypeName } from '../typeName.js';
@@ -148,7 +147,7 @@ function extractClass(
       concernGroups: methodNode
         ? votingConcerns(detectFunctionConcerns(methodNode, adapter, (n) => adapter.getNodeText(n, source), packageOf, delegated)).map((c) => CONCERN_LABELS[c])
         : [],
-      largestBlocks: methodNode ? largestBlocks(methodNode) : [],
+      largestBlocks: methodNode ? adapter.functionBlocks(methodNode) : [],
       jsDoc: m.jsDoc ?? null,
       isNonPublic: m.visibility !== undefined
         ? m.visibility !== 'public'
@@ -214,7 +213,7 @@ function extractFunction(
     lineCount: func.location.end.line - func.location.start.line + 1,
     complexity,
     concernGroups,
-    largestBlocks: funcNode ? largestBlocks(funcNode) : [],
+    largestBlocks: funcNode ? file.adapter.functionBlocks(funcNode) : [],
     jsDoc: func.jsDoc ?? null,
     ...(func.jsDoc ? {} : lineCommentAbove(source, func.location.start.line)),
     returnType: func.returnType,

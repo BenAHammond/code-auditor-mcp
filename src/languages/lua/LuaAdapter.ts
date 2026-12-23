@@ -18,6 +18,8 @@
  * `parse failed` (with the message) and analyzes every other file.
  */
 
+import type { FunctionBlock } from '../../facts/symbols.js';
+import { functionBlocksOf, type BlockGrammar } from '../tree-sitter/blockStatements.js';
 import type { Node as TreeSitterNode } from 'web-tree-sitter';
 import { parseWithRecovery } from '../tree-sitter/parser.js';
 import { toASTNode } from '../tree-sitter/converter.js';
@@ -56,6 +58,22 @@ import { listedArguments } from '../callArguments.js';
 import { type ShapeGrammar, withShapes } from '../syntaxShape.js';
 
 /** Where Lua keeps calls, member accesses (`t.f`, `t:m`) and string literals. */
+/** Lua's statement vocabulary for a function's largest blocks. */
+export const LUA_BLOCKS: BlockGrammar = {
+  kinds: {
+    if_statement: 'if',
+    for_statement: 'loop',
+    while_statement: 'loop',
+    repeat_statement: 'loop',
+    return_statement: 'return',
+    variable_declaration: 'declaration',
+    local_variable_declaration: 'declaration',
+    function_call: 'call',
+  },
+  comments: new Set(['comment']),
+  statementBodies: new Set(['block']),
+};
+
 const LUA_SHAPES: ShapeGrammar = {
   calls: { function_call: 'name' },
   members: { dot_index_expression: ['table', 'field'], method_index_expression: ['table', 'method'] },
@@ -344,6 +362,16 @@ export class TreeSitterLuaAdapter extends withShapes(LuaPredicates, LUA_SHAPES) 
     return (list?.namedChildren ?? [])
       .filter((p): p is TreeSitterNode => p !== null)
       .map((p) => ({ name: p.text, optional: p.type === 'vararg_expression' }));
+  }
+
+  /**
+   * A Lua function's largest top-level blocks.
+   *
+   * @param fn - A function declaration or definition node.
+   * @returns The blocks, or nothing when no block dominates.
+   */
+  functionBlocks(fn: ASTNode): FunctionBlock[] {
+    return functionBlocksOf(fn, LUA_BLOCKS);
   }
 
   /** Lua has no class construct (tables + metatables are runtime convention). */

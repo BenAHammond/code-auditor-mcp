@@ -2,6 +2,7 @@
  * Core types for multi-language support
  */
 
+import type { FunctionBlock } from '../facts/symbols.js';
 import type { LoopWalks } from '../facts/dataAccess.js';
 import type { Binding } from '../facts/provenance.js';
 /**
@@ -306,6 +307,8 @@ export interface LanguageExtraction {
   extractClasses(ast: AST): ClassInfo[];
   /** A function or method node's parameters (name, declared type, optional, default); empty for anything else. */
   functionParameters(fn: ASTNode): ParameterInfo[];
+  /** A function or method node's largest top-level blocks (where it could be split); empty for anything else. */
+  functionBlocks(fn: ASTNode): FunctionBlock[];
   extractImports(ast: AST): ImportInfo[];
   /**
    * Every name the file declares (not its imports), each with its binding and

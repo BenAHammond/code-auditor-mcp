@@ -75,6 +75,13 @@ describe('function-length names where to split', () => {
     expect(f.message).toMatch(/Its largest block is lines 10–39 \(a `switch`\)\.$/);
   });
 
+  it('reads Lua bodies the same way, and a `do … end` block is not a loop', async () => {
+    const body = (pad: string) => Array.from({ length: 20 }, (_, i) => `${pad}n = n + ${i}`).join('\n');
+    const content = `local function route(n)\n  if n > 0 then\n${body('    ')}\n  end\n  do\n${body('    ')}\n  end\n  return n\nend\n`;
+    const [f] = await lengthFindings('/p/src/route.lua', content);
+    expect(f.message).toMatch(/Its largest blocks are lines 2–23 \(an `if`\) and 24–45 \(do statement\)\.$/);
+  });
+
   it('a long flat function gets the group-by-step advice, not a block list', async () => {
     const content = `export function flat(n: number): number {\n${Array.from({ length: 45 }, (_, i) => `  n += ${i};`).join('\n')}\n  return n;\n}\n`;
     const [f] = await lengthFindings('/p/src/flat.ts', content);

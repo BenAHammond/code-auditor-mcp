@@ -11,6 +11,8 @@
  * method's callee lives in an ancestor class.
  */
 
+import type { FunctionBlock } from '../../facts/symbols.js';
+import { functionBlocksOf, type BlockGrammar } from '../tree-sitter/blockStatements.js';
 import path from 'node:path';
 import { matchesNodePattern } from '../nodePattern.js';
 import { goRepeatingLoops } from './goLoopRepeats.js';
@@ -56,6 +58,28 @@ import { listedArguments } from '../callArguments.js';
 import { type ShapeGrammar, withShapes } from '../syntaxShape.js';
 
 /** Where Go keeps calls, member accesses (selectors) and string literals. */
+/** Go's statement vocabulary for a function's largest blocks. */
+const GO_BLOCKS: BlockGrammar = {
+  kinds: {
+    if_statement: 'if',
+    expression_switch_statement: 'switch',
+    type_switch_statement: 'switch',
+    select_statement: 'switch',
+    for_statement: 'loop',
+    return_statement: 'return',
+    short_var_declaration: 'declaration',
+    var_declaration: 'declaration',
+    const_declaration: 'declaration',
+    expression_statement: 'call',
+    call_expression: 'call',
+    defer_statement: 'defer',
+    go_statement: 'go',
+  },
+  comments: new Set(['comment']),
+  statementBodies: new Set(['block']),
+  statementList: 'statement_list',
+};
+
 const GO_SHAPES: ShapeGrammar = {
   calls: { call_expression: 'function' },
   members: { selector_expression: ['operand', 'field'] },
@@ -274,6 +298,16 @@ class GoAnalysis extends GoTraversalHelpers {
    */
   functionParameters(fn: ASTNode): ParameterInfo[] {
     return this.extractParameters(getRawNode(fn), '');
+  }
+
+  /**
+   * A Go function or method's largest top-level blocks.
+   *
+   * @param fn - A function or method node.
+   * @returns The blocks, or nothing when no block dominates.
+   */
+  functionBlocks(fn: ASTNode): FunctionBlock[] {
+    return functionBlocksOf(fn, GO_BLOCKS);
   }
 
   protected matchesPattern(node: ASTNode, pattern: NodePattern): boolean {

@@ -27,6 +27,7 @@
  * node itself.
  */
 
+import type { FunctionBlock } from '../../facts/symbols.js';
 import type {
   AST,
   ASTNode,
@@ -583,6 +584,8 @@ export class JsonAdapter extends JsonExpressionShapes implements LanguageAdapter
   extractClasses(_ast: AST): ClassInfo[] { return []; }
   /** JSON has no functions, so no node has parameters. @returns Nothing. */
   functionParameters(_fn: ASTNode): ParameterInfo[] { return []; }
+  /** JSON has no functions. @returns Nothing. */
+  functionBlocks(_fn: ASTNode): FunctionBlock[] { return []; }
   /**
    * JSON has no imports, so this always returns an empty list.
    * @param _ast The (unused) AST.
