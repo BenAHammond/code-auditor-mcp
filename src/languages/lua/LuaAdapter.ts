@@ -230,6 +230,11 @@ class LuaPredicates {
   }
 
   /** Lua's duplicate-literal arm reads every literal (its own producer). */
+  /** No string here is declaration metadata. @returns false. */
+  isMetadataLiteral(_literal: ASTNode): boolean {
+    return false;
+  }
+
   isCountedLiteralPosition(_literal: ASTNode): boolean {
     return true;
   }

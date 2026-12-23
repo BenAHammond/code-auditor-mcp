@@ -426,6 +426,11 @@ class JsonPredicates {
   }
 
   /** JSON values are data; the duplicate-literal rule does not read JSON. */
+  /** No string here is declaration metadata. @returns false. */
+  isMetadataLiteral(_literal: ASTNode): boolean {
+    return false;
+  }
+
   isCountedLiteralPosition(_literal: ASTNode): boolean {
     return true;
   }

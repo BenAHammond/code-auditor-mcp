@@ -17,7 +17,6 @@
 import type { ReaderFile } from '../readerFile.js';
 import type { StringLiteralFact } from '../../facts/literals.js';
 import type { ASTNode } from '../types.js';
-import { getRawNode } from '../tree-sitter/rawNode.js';
 import {
   findEnclosingFunctionIdentity,
   functionIdentityLabel,
@@ -64,17 +63,11 @@ export function extractStringLiterals(file: ReaderFile): StringLiteralFact[] {
     custom: (node) => file.adapter.isStringLiteral(node) && !(file.adapter.interpolatedValues(node)?.length),
   });
   return nodes.map((node) => {
-    // A `string` node whose parent is a `jsx_attribute` is a markup attribute
-    // value (`fill="var(--fleece)"`), not a factorable code literal. `getParent`
-    // + `getNodeType` read the AST here, before it is gone. (A `template_string`
-    // can only appear in markup inside a `jsx_expression`, so it never qualifies.)
+    // A markup attribute value (`fill="var(--fleece)"`) or a Go struct tag is
+    // declaration metadata, not a factorable code literal; the language says
+    // which. Read here, before the AST is gone.
+    const isDeclarationMetadata = file.adapter.isMetadataLiteral(node);
     const parent = file.adapter.getParent(node);
-    const parentType = parent !== null ? file.adapter.getNodeType(parent) : null;
-    // A Go struct tag is the `tag` field of a `field_declaration`; a string
-    // anywhere else in that node (none occurs) would not be its tag.
-    const isGoStructTag = parent !== null && parentType === 'field_declaration'
-      && getRawNode(parent).childForFieldName('tag')?.startIndex === getRawNode(node).startIndex;
-    const isDeclarationMetadata = parentType === 'jsx_attribute' || isGoStructTag;
     const value = file.adapter.getNodeText(node, file.source);
     return {
       file: file.file,

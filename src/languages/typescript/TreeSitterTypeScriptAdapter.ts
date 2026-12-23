@@ -1129,6 +1129,11 @@ class TsPredicatesOptional extends TsPublicApi {
     return true;
   }
 
+  /** A JSX attribute's string value (`fill="var(--x)"`) is markup, not a code literal. */
+  isMetadataLiteral(literal: ASTNode): boolean {
+    return getRawNode(literal).parent?.type === 'jsx_attribute';
+  }
+
   isVariableDeclaration(node: ASTNode): boolean {
     const type = (getRawNode(node)).type;
     return (

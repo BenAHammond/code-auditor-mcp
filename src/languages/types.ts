@@ -458,6 +458,8 @@ export interface NodePredicates {
    * position the duplicate-string rule does not already exclude.
    */
   isCountedLiteralPosition(literal: ASTNode): boolean;
+  /** True for a string literal that is declaration metadata, not a code value: a JSX attribute value, a Go struct tag. */
+  isMetadataLiteral(literal: ASTNode): boolean;
   /** True for a value that can never be text: a number, boolean, null, regex, collection, function, class or spread. */
   isNonTextValue(node: ASTNode): boolean;
   /** The value a `return` statement returns; null for a bare `return` or anything that is not one. */

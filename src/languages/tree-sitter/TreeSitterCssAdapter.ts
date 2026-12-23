@@ -270,6 +270,11 @@ class CssLanguageSupport extends CssShapeSupport {
     return node.type === 'string_value';
   }
 
+  /** No string here is declaration metadata. @returns false. */
+  isMetadataLiteral(_literal: ASTNode): boolean {
+    return false;
+  }
+
   isCountedLiteralPosition(_literal: ASTNode): boolean {
     return true;
   }

@@ -769,6 +769,14 @@ class GoPredicates extends GoExtraction {
     return goconstCountsLiteral(getRawNode(literal));
   }
 
+  /**
+   * A struct tag is never a counted position (goconst skips it), so no Go
+   * literal needs this second exemption. @returns false.
+   */
+  isMetadataLiteral(_literal: ASTNode): boolean {
+    return false;
+  }
+
   isVariableDeclaration(node: ASTNode): boolean {
     const t = (getRawNode(node)).type;
     return (
