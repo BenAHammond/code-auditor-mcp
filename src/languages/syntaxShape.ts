@@ -69,6 +69,10 @@ export interface ShapeGrammar {
   readonly comments?: ReadonlySet<string>;
   /** Node types that declare a type rather than hold code. */
   readonly typeDeclarations?: ReadonlySet<string>;
+  /** Node types of a value that can never be text: numbers, booleans, null, regexes, collections, functions, classes, spreads. */
+  readonly nonTextValues?: ReadonlySet<string>;
+  /** Return-statement node types; the returned value is the first named child. */
+  readonly returns?: ReadonlySet<string>;
 }
 
 /** Where one for-each loop kind keeps its element, iterable and body. */
@@ -512,6 +516,15 @@ export function withShapes<TBase extends Constructor>(Base: TBase, grammar: Shap
 
     recordParts(node: ASTNode): RecordParts | null {
       return recordPartsOf(grammar, node);
+    }
+
+    isNonTextValue(node: ASTNode): boolean {
+      return grammar.nonTextValues?.has(node.type) ?? false;
+    }
+
+    returnedValue(node: ASTNode): ASTNode | null {
+      if (!grammar.returns?.has(getRawNode(node).type)) return null;
+      return wrapped(node, getRawNode(node).firstNamedChild);
     }
 
     isPlainLiteral(node: ASTNode): boolean {

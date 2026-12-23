@@ -75,6 +75,8 @@ export const LUA_BLOCKS: BlockGrammar = {
 };
 
 const LUA_SHAPES: ShapeGrammar = {
+  nonTextValues: new Set(['number', 'true', 'false', 'nil', 'table_constructor', 'function_definition']),
+  returns: new Set(['return_statement']),
   calls: { function_call: 'name' },
   members: { dot_index_expression: ['table', 'field'], method_index_expression: ['table', 'method'] },
   escapedStrings: new Set(),

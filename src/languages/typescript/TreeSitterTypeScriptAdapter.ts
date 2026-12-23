@@ -118,6 +118,12 @@ const TS_SHAPES: ShapeGrammar = {
   ]),
   assignments: { variable_declarator: ['name', 'value'], assignment_expression: ['left', 'right'] },
   plainLiterals: new Set(['string', 'template_string', 'number', 'true', 'false', 'null', 'undefined']),
+  nonTextValues: new Set([
+    'number', 'true', 'false', 'null', 'undefined', 'object', 'array', 'regex',
+    'arrow_function', 'function_expression', 'function', 'generator_function', 'class',
+    'spread_element',
+  ]),
+  returns: new Set(['return_statement']),
   spreads: new Set(['spread_element']),
   comments: new Set(['comment']),
   statementBoundaries: new Set([

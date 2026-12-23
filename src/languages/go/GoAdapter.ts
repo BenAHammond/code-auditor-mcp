@@ -81,6 +81,8 @@ const GO_BLOCKS: BlockGrammar = {
 };
 
 const GO_SHAPES: ShapeGrammar = {
+  nonTextValues: new Set(['int_literal', 'float_literal', 'imaginary_literal', 'true', 'false', 'nil', 'composite_literal', 'func_literal']),
+  returns: new Set(['return_statement']),
   calls: { call_expression: 'function' },
   members: { selector_expression: ['operand', 'field'] },
   escapedStrings: new Set(['interpreted_string_literal']),

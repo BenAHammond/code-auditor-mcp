@@ -849,12 +849,6 @@ function readCallSqlArgument(
 }
 
 
-const NOT_SQL_ARGUMENT_TYPES = new Set([
-  'number', 'true', 'false', 'null', 'undefined', 'object', 'array', 'regex',
-  'arrow_function', 'function_expression', 'function', 'generator_function', 'class',
-  'spread_element',
-]);
-
 /** An argument's text on one line, capped, for naming it in a diagnostic. */
 function compactArgumentText(text: string): string {
   // Whitespace collapsed; a line break before a chained `.call` is dropped.
@@ -903,7 +897,7 @@ export function readSqlArguments(
 
 function readSqlArgument(arg: ASTNode, ast: AST, adapter: LanguageAdapter, sourceCode: string): SqlArgReading | null {
   if (adapter.isStringLiteral(arg)) return { k: 'lit', r: [arg.range[0], arg.range[1]] };
-  if (NOT_SQL_ARGUMENT_TYPES.has(arg.type)) return null;
+  if (adapter.isNonTextValue(arg)) return null;
   const text = adapter.getNodeText(arg, sourceCode).trim();
   if (!adapter.isIdentifier(arg)) {
     // A conditional or concatenation (or a parenthesized literal) is read whole
@@ -974,14 +968,14 @@ function callbackReturns(fn: ASTNode, adapter: LanguageAdapter): ASTNode[] {
   const children = adapter.getChildren(fn);
   const body = children[children.length - 1];
   if (!body) return [];
-  if (body.type !== 'statement_block') return [body];
+  if (!adapter.isStatementBoundary(body)) return [body];
   const out: ASTNode[] = [];
   const visit = (node: ASTNode): void => {
     for (const child of adapter.getChildren(node)) {
       if (opensFunctionScope(child, adapter)) continue;
-      if (child.type === 'return_statement') {
-        const value = adapter.getChildren(child).find((c) => c.type !== 'return' && c.type !== ';');
-        if (value) out.push(value);
+      const value = adapter.returnedValue(child);
+      if (value) {
+        out.push(value);
         continue;
       }
       visit(child);

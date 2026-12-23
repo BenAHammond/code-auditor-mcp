@@ -439,7 +439,7 @@ class JsonPredicates {
 }
 
 /** JSON has no declarations or expression wrappers: every answer is empty. */
-class JsonExpressionShapes extends JsonPredicates implements NodePredicates {
+class JsonExpressionShapes extends JsonPredicates {
   /** JSON declares nothing. @returns An empty list. */
   declaredValues(_node: ASTNode): DeclaredValue[] { return []; }
   /** JSON has no groupings. @returns null. */
@@ -466,13 +466,21 @@ class JsonExpressionShapes extends JsonPredicates implements NodePredicates {
   conditionalParts(_node: ASTNode): ConditionalParts | null { return null; }
 }
 
+/** JSON values are data, not code: no argument or return value to read. */
+class JsonValueShapes extends JsonExpressionShapes implements NodePredicates {
+  /** JSON values are never code arguments. @returns false. */
+  isNonTextValue(_node: ASTNode): boolean { return false; }
+  /** JSON has no statements. @returns null. */
+  returnedValue(_node: ASTNode): ASTNode | null { return null; }
+}
+
 /**
  * JSON adapter. Every program-construct method is a stub: JSON is data, not
  * code. The one real method is {@link parse}, which produces a positioned
  * value tree so the `schema-json` producer can read a schema object's fields
  * with their real line/column.
  */
-export class JsonAdapter extends JsonExpressionShapes implements LanguageAdapter {
+export class JsonAdapter extends JsonValueShapes implements LanguageAdapter {
   readonly name = 'json';
   readonly fileExtensions = ['.json'];
 
