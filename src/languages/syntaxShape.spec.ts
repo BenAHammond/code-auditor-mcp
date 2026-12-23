@@ -20,6 +20,8 @@ const SOURCES: Record<string, { path: string; content: string }> = {
   go: { path: 'k.go', content: 'package k\n\nfunc k() {\n\ta.b.C(x)\n\tf(x)\n\ts := "abc"\n\tt := `abc`\n\te := "a\\"c"\n\t_, _, _ = s, t, e\n}\n' },
 };
 
+const CALL_TARGET = 'call target';
+
 /** The value, or a thrown error naming what was absent. */
 function present<T>(value: T | null | undefined, what: string): T {
   if (value === null || value === undefined) throw new Error(`${what} is absent`);
@@ -36,7 +38,7 @@ describe.each(['typescript', 'go'])('%s syntax shapes', (language) => {
   it('a member call gives its receiver and the called name', async () => {
     const { file, text } = await parsed(language);
     const call = file.adapter.findNodes(file.ast, { custom: (n) => text(n).startsWith('a.b.') && file.adapter.callTarget(n) !== null })[0];
-    const target = present(file.adapter.callTarget(call), 'call target');
+    const target = present(file.adapter.callTarget(call), CALL_TARGET);
     expect(text(present(target.receiver, 'receiver'))).toBe('a.b');
     expect(target.name?.toLowerCase()).toBe('c');
   });
@@ -44,7 +46,8 @@ describe.each(['typescript', 'go'])('%s syntax shapes', (language) => {
   it('a bare call gives no receiver and the called name', async () => {
     const { file, text } = await parsed(language);
     const call = file.adapter.findNodes(file.ast, { custom: (n) => text(n) === 'f(x)' && file.adapter.callTarget(n) !== null })[0];
-    expect(file.adapter.callTarget(call)).toEqual({ receiver: null, name: 'f' });
+    const target = present(file.adapter.callTarget(call), CALL_TARGET);
+    expect([target.receiver, target.name, text(present(target.callee, 'callee'))]).toEqual([null, 'f', 'f']);
   });
 
   it('a member access gives its object and property', async () => {
@@ -77,5 +80,15 @@ describe('typescript template literals', () => {
     const { file, text } = await parsed('typescript');
     const template = file.adapter.findNodes(file.ast, { custom: (n) => text(n) === '`a${x}c`' })[0];
     expect(file.adapter.literalStringValue(template)).toBeNull();
+  });
+});
+
+describe('typescript callee wrapped in await', () => {
+  it('`await query<Row>(sql)` gives the callee `query`', async () => {
+    const file = (await parseOne({ path: 'w.ts', content: 'async function f() { await query<Row>(sql); await db.find<Row>(sql); }\n' })) as AstFile;
+    const calls = file.adapter.findNodes(file.ast, { custom: (n) => file.adapter.callTarget(n) !== null });
+    const names = calls.map((c) => present(file.adapter.callTarget(c), CALL_TARGET))
+      .map((t) => [t.name, t.receiver ? file.adapter.getNodeText(t.receiver, file.source) : null]);
+    expect(names).toEqual([['query', null], ['find', 'db']]);
   });
 });

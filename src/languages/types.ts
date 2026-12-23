@@ -252,8 +252,9 @@ export interface LanguageExtraction {
 /**
  * Node predicate role: classify AST nodes by kind.
  */
-/** A call's callee: what it is called on (`a.b` in `a.b.c(x)`, null for `f(x)`) and the called name. */
+/** A call's callee node, what it is called on (`a.b` in `a.b.c(x)`, null for `f(x)`), and the called name. */
 export interface CallTarget {
+  callee: ASTNode | null;
   receiver: ASTNode | null;
   name: string | null;
 }

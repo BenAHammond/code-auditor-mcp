@@ -25,6 +25,8 @@ export interface ShapeGrammar {
   readonly interpolations: ReadonlySet<string>;
   /** Literal type → field holding its body verbatim, for delimiters that are not quote marks (Lua `[[…]]`). */
   readonly contentFields?: Readonly<Record<string, string>>;
+  /** Node types the grammar wraps around a callee that are not part of it (TypeScript parses `await f<T>(x)` with the callee `await f`). */
+  readonly calleeWrappers?: ReadonlySet<string>;
 }
 
 /** The wrapped child of `node` backed by the raw node `raw`. */
@@ -54,19 +56,22 @@ export function memberAccessOf(grammar: ShapeGrammar, node: ASTNode): MemberAcce
  *
  * @param grammar - The file's shape table.
  * @param call - Any node.
- * @returns `a.b.c(x)` gives receiver `a.b` and name `c`; `f(x)` gives receiver
- *   null and name `f`; a callee that is neither (`(g())(x)`) gives both null.
- *   Null for anything that is not a call.
+ * @returns The callee node, plus: `a.b.c(x)` gives receiver `a.b` and name `c`;
+ *   `f(x)` gives receiver null and name `f`; a callee that is neither
+ *   (`(g())(x)`) gives both null. Null for anything that is not a call.
  */
 export function callTargetOf(grammar: ShapeGrammar, call: ASTNode): CallTarget | null {
   const raw = getRawNode(call);
   const field = grammar.calls[raw.type];
   if (!field) return null;
-  const callee = wrapped(call, raw.childForFieldName(field));
-  if (!callee) return { receiver: null, name: null };
+  let callee = wrapped(call, raw.childForFieldName(field));
+  while (callee && grammar.calleeWrappers?.has(getRawNode(callee).type)) {
+    callee = wrapped(callee, getRawNode(callee).namedChildren.at(-1) ?? null);
+  }
+  if (!callee) return { callee: null, receiver: null, name: null };
   const member = memberAccessOf(grammar, callee);
-  if (member) return { receiver: member.object, name: member.property };
-  return { receiver: null, name: getRawNode(callee).type === 'identifier' ? getRawNode(callee).text : null };
+  if (member) return { callee, receiver: member.object, name: member.property };
+  return { callee, receiver: null, name: getRawNode(callee).type === 'identifier' ? getRawNode(callee).text : null };
 }
 
 /**

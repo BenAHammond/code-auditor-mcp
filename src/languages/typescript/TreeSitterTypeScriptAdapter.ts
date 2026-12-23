@@ -64,6 +64,7 @@ const TS_SHAPES: ShapeGrammar = {
   escapedStrings: new Set(['string', 'template_string']),
   rawStrings: new Set(),
   interpolations: new Set(['template_substitution']),
+  calleeWrappers: new Set(['await_expression']),
 };
 
 // ---------------------------------------------------------------------------
