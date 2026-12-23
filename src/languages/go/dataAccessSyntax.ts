@@ -11,7 +11,7 @@ import { NULL_HANDLE_IDENTITY } from '../readers/dataAccessSyntax.js';
 import type { DataAccessSyntax, HandleCallSiteIdentity } from '../readers/dataAccessSyntax.js';
 import { getCallExpressionCallee, extractMemberExpressionProperty, getMemberExpressionReceiver } from '../provenance/provenance.js';
 import { resolveReceiverRoot } from '../provenance/receiverRoot.js';
-import { extractGoStaticSql, extractGoSqlTemplate } from '../provenance/sqlLiteral.js';
+import { extractGoStaticSql, extractGoSqlTemplate, goHeldSqlSpan, extractGoSentSqlText } from './goStaticSql.js';
 import { getRawNode } from '../tree-sitter/rawNode.js';
 import type { GoResolutionEnv } from './goResolution.js';
 import { goEnclosingScope, classifyGoSelector, classifyGoRootIdentifier, isGoNonDbStdlibRoot } from './goResolution.js';
@@ -139,6 +139,8 @@ export const GO_DATA_ACCESS: DataAccessSyntax = {
   admitsReceiver: (node, callee, root, sqlArg, scan) =>
     !goRootRejected(root, getMemberExpressionReceiver(callee, scan.adapter, scan.sourceCode) ?? root, goEnvAt(node, scan), sqlArg),
   handleIdentity: goHandleIdentity,
+  heldSqlSpan: goHeldSqlSpan,
+  sentSqlText: extractGoSentSqlText,
   sqlTemplate: extractGoSqlTemplate,
   interpolationSkeletons: false,
   reviewedSqlSplice: (sites, lines) => sites.some((site) => goSecurityReviewed(lines, goStatementLine(site), GOSEC_SQL_RULES)),

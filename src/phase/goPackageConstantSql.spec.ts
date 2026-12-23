@@ -7,7 +7,7 @@ import { initializeLanguages, initParsers } from '../languages/index.js';
 import { parseOne } from './runner.js';
 import { extractGoPackageBindings } from '../languages/go/packageBindings.js';
 import { scopeSurfaceByFile } from '../core/scopeSurface.js';
-import { extractGoSqlTemplate } from '../languages/provenance/sqlLiteral.js';
+import { extractGoSqlTemplate } from '../languages/go/goStaticSql.js';
 import { fillGoPackageNames } from '../languages/go/goSqlSafety.js';
 
 /** The package's constant name -> SQL text table, from its files. */

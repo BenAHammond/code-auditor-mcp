@@ -82,6 +82,8 @@ export const TS_DATA_ACCESS: DataAccessSyntax = {
   admitsReceiver: (_node, callee, root, sqlArg, scan) =>
     sqlArg !== null || (!!scan.handleEnv && isDbShapedRoot(root, scan.handleEnv, { thisField: receiverIsThisRooted(callee, scan.adapter) })),
   handleIdentity: tsHandleIdentity,
+  heldSqlSpan: () => null,
+  sentSqlText: () => null,
   sqlTemplate: () => null,
   interpolationSkeletons: true,
   // No TypeScript suppression syntax is honoured for SQL splices yet.

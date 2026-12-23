@@ -8,7 +8,7 @@
 import type { AST, LanguageAdapter, ASTNode, DynamicPart } from '../types.js';
 import { buildHandleEnv, getCallExpressionCallee, getMemberExpressionReceiver, extractMemberExpressionProperty } from '../provenance/provenance.js';
 import type { ProvenanceContext, DetectionMode } from '../provenance/provenance.js';
-import { extractStaticSql, extractGoSentSqlText, goHeldSqlSpan, nodeEnclosesSpan, isTemplateLiteral, isTaggedTemplateSqlCall } from '../provenance/sqlLiteral.js';
+import { extractStaticSql, nodeEnclosesSpan, isTemplateLiteral, isTaggedTemplateSqlCall } from '../provenance/sqlLiteral.js';
 import { isOrmMethod } from '../provenance/tsEcosystem.js';
 import { resolveReceiverRoot } from '../provenance/receiverRoot.js';
 import type { RootResolutionEnv } from '../provenance/receiverRoot.js';
@@ -394,7 +394,8 @@ export function isQueryBuilderShape(
  * @returns the nodes less each assignment whose value a call runs
  */
 export function withoutHeldStatementAssignments(nodes: ASTNode[], adapter: LanguageAdapter): ASTNode[] {
-  const held = nodes.map((n) => goHeldSqlSpan(n, adapter)).filter((s): s is readonly [number, number] => s !== null);
+  const syntax = syntaxOf(adapter);
+  const held = nodes.map((n) => syntax.heldSqlSpan(n, adapter)).filter((s): s is readonly [number, number] => s !== null);
   if (held.length === 0) return nodes;
   return nodes.filter((n) => !(isVariableAssignment(n, adapter) && held.some((s) => nodeEnclosesSpan(n, s))));
 }
@@ -2674,7 +2675,7 @@ function buildDataAccessCallCandidate(
 
   const handle = handleCallSiteIdentity(node, scan);
   const site = siteDialectIdentity(node, scan);
-  const querySql = readQuerySqlEvidence(node, nodeText, ast, scan, sqlArg ?? extractGoSentSqlText(node, adapter));
+  const querySql = readQuerySqlEvidence(node, nodeText, ast, scan, sqlArg ?? syntax.sentSqlText(node, adapter));
 
   return {
     file: ast.filePath,
@@ -2955,7 +2956,7 @@ function loopIsOneTransaction(
 const DATA_ACCESS_SYNTAX: Readonly<Record<string, DataAccessSyntax>> = { go: GO_DATA_ACCESS };
 
 /** The data-access syntax for a file's adapter. */
-function syntaxOf(adapter: LanguageAdapter): DataAccessSyntax {
+export function syntaxOf(adapter: LanguageAdapter): DataAccessSyntax {
   return DATA_ACCESS_SYNTAX[adapter.name] ?? TS_DATA_ACCESS;
 }
 

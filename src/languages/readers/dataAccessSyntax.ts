@@ -9,7 +9,7 @@
 import type { ASTNode, LanguageAdapter } from '../types.js';
 import type { GoCallOnResult } from '../../facts/dataAccess.js';
 import type { DataAccessScanContext } from './dataAccessCandidates.js';
-import type { extractGoSqlTemplate } from '../provenance/sqlLiteral.js';
+import type { extractGoSqlTemplate } from '../go/goStaticSql.js';
 
 /** The handle-verdict identity of `handleVerdictForCall`'s `CallSite` — the
  *  enclosing-call callee for a template, the node's own callee otherwise — captured
@@ -114,6 +114,10 @@ export interface DataAccessSyntax {
   admitsReceiver(node: ASTNode, callee: ASTNode, root: string, sqlArg: string | null, scan: DataAccessScanContext): boolean;
   /** The call site's handle identity, or the null identity when a structural gate fails. */
   handleIdentity(node: ASTNode, scan: DataAccessScanContext): HandleCallSiteIdentity;
+  /** The source span of the one statement the call runs through a variable it names (`q := "…"` then `db.Query(q)`), or null. */
+  heldSqlSpan(node: ASTNode, adapter: LanguageAdapter): readonly [number, number] | null;
+  /** Every SQL text the call may send through a variable it names, joined, or null: evidence the call carries SQL when no single statement reads. */
+  sentSqlText(node: ASTNode, adapter: LanguageAdapter): string | null;
   /** The call's SQL template (placeholders kept), or null. */
   sqlTemplate(node: ASTNode, adapter: LanguageAdapter): ReturnType<typeof extractGoSqlTemplate> | null;
   /** Whether an interpolated SQL string is recorded as a skeleton (template literals). */
