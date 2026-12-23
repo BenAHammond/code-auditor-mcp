@@ -55,6 +55,8 @@ import {
   mergePositions,
   propagateProvenanceFromExtract,
   classifyTsExpression,
+  detectDbWrapperFunctionsFromExtract,
+  detectDbWrapperClassesFromExtract,
   type HandleTypeEnv,
 } from './tsExpressionDescriptor.js';
 
@@ -66,7 +68,7 @@ import {
 // resolution) can carry provenance without importing the analyzers layer.
 export type { ProvenanceReason, ProvenanceEvidence } from '../provenanceEvidence.js';
 import type { ProvenanceEvidence } from '../provenanceEvidence.js';
-import { extractProvenancedImports, extractDBProvenancedImports, collectLocalFunctionNames, extractTsPropagationRules, buildTsAssignmentGraph, splitVariableDeclarator, extractPatternNames, walkAST, FUNCTION_NODE_TYPES, describeReturnExpressions, WRAPPER_CLASS_TYPES, collectClassCallExpressions, collectOwnCallExpressions, describeOwnCalls, isD1RestCall, forwardingCalls, wrapperSqlParams, extractMemberExpressionProperty } from '../typescript/provenanceExtract.js';
+import { extractProvenancedImports, extractDBProvenancedImports, collectLocalFunctionNames, extractTsPropagationRules, buildTsAssignmentGraph, extractTsWithinFileProvenance, splitVariableDeclarator, extractPatternNames, walkAST, FUNCTION_NODE_TYPES, describeReturnExpressions, WRAPPER_CLASS_TYPES, collectClassCallExpressions, collectOwnCallExpressions, describeOwnCalls, isD1RestCall, forwardingCalls, wrapperSqlParams, extractMemberExpressionProperty } from '../typescript/provenanceExtract.js';
 export { extractDBProvenancedImports, collectLocalFunctionNames, describeOwnCalls, isBareCallableFunction, isReceiverRootArgument, handleSinkParam, isD1RestCall, functionParameterNames, forwardingCalls, wrapperSqlParams, extractMemberExpressionProperty, extractTsWithinFileProvenance } from '../typescript/provenanceExtract.js';
 
 /**
@@ -387,14 +389,11 @@ export function buildProvenanceContext(
 // ═══════════════════════════════════════════════════════════════════════════
 
 /**
- * Build the TS receiver-classification env each local fold constructs. The three
- * receiver folds (`collectDbActivity`, `applySqlArgumentInference`,
- * `delegatesToProvenanced`) once each hand-built a near-identical `env` literal;
- * this constructor keeps the classifier's inputs in one place. `interfaceFields`
- * is omitted by the bare-root callers that classify a receiver with no member
- * chain (the B3 arm reads it only for `env.DB`-shaped chains); `delegatesToProvenanced`
- * passes an empty provenance map so the receiver's own declaration — not its
- * propagated provenance — decides its disposition.
+ * Build the TS receiver-classification env each local fold constructs
+ * (`collectDbActivity`, `applySqlArgumentInference`), so the classifier's
+ * inputs live in one place. `interfaceFields` is omitted by the bare-root
+ * callers that classify a receiver with no member chain (the B3 arm reads it
+ * only for `env.DB`-shaped chains).
  */
 function buildRootEnv(
   adapter: LanguageAdapter,
@@ -698,71 +697,6 @@ function extractStaticSqlArgument(
  * @param dbProvenanced The current provenance map (mutated in place and returned).
  * @returns The provenance map with any learned wrapper names added.
  */
-/** Shared predicate shape: does this node's own body wrap a DB operation? */
-type WrapperPredicate = (
-  node: ASTNode,
-  adapter: LanguageAdapter,
-  sourceCode: string,
-  dbProvenanced: ReadonlyMap<string, ProvenanceEvidence>,
-  bindings: ReadonlyMap<string, Binding>,
-) => boolean;
-
-/** A wrapper-detection spec: which node types to scan, the body predicate, and
- *  the provenance source label. */
-interface WrapperSpec {
-  nodeTypes: ReadonlySet<string>;
-  isWrapper: WrapperPredicate;
-  source: string;
-  /** Function wrappers: a call's result is data unless a `return` hands back a
-   *  DB construction ({@link ProvenanceEvidence.callResultIsData}). A class
-   *  wrapper's `new` is an instance — a handle — so classes leave this unset. */
-  functions?: boolean;
-  /** Function wrappers: the declared-type inputs for the handle sink. */
-  typeEnv?: HandleTypeEnv;
-}
-
-/** Learn DB-wrapper names from nodes of `spec.nodeTypes` whose bodies wrap a DB
- *  operation, merging each learned name into `dbProvenanced`. */
-function learnWrapperNames(
-  ast: AST,
-  adapter: LanguageAdapter,
-  sourceCode: string,
-  dbProvenanced: Map<string, ProvenanceEvidence>,
-  spec: WrapperSpec,
-  bindings: ReadonlyMap<string, Binding>,
-): Map<string, ProvenanceEvidence> {
-  const nodes = adapter.findNodes(ast, {
-    custom: (node: ASTNode) => spec.nodeTypes.has(node.type),
-  });
-
-  for (const node of nodes) {
-    const name = adapter.getNodeName(node);
-    if (!name) continue;
-    // The handle sink (mirror of the extract-side arm): a parameter sent as the
-    // SQL argument of a call on a proven handle.
-    const sinks = spec.functions === true
-      ? handleSinkPositions(describeOwnCalls(node, adapter, sourceCode), dbProvenanced, bindings, spec.typeEnv)
-      : [];
-    if (dbProvenanced.has(name)) {
-      growWrapperSqlParams(dbProvenanced, name, sinks);
-      continue;
-    }
-    if (sinks.length === 0 && !spec.isWrapper(node, adapter, sourceCode, dbProvenanced, bindings)) continue;
-    const resultIsData = spec.functions === true && !returnsDbConstruction(describeReturnExpressions(node, adapter, sourceCode), dbProvenanced);
-    const sqlParams = spec.functions === true ? mergePositions(wrapperSqlParams(node, adapter, sourceCode), sinks) : [];
-    dbProvenanced.set(name, {
-      identifier: name,
-      reason: 'wrapper',
-      source: spec.source,
-      chain: [],
-      ...(resultIsData ? { callResultIsData: true as const } : {}),
-      ...(sqlParams.length > 0 ? { sqlParams } : {}),
-    });
-  }
-
-  return dbProvenanced;
-}
-
 /**
  * Learn DB-wrapper names and merge them into the provenance map.
  *
@@ -798,33 +732,9 @@ export function detectDbWrappers(
   dbProvenanced: Map<string, ProvenanceEvidence>,
   options?: { classes?: boolean; typeEnv?: HandleTypeEnv },
 ): Map<string, ProvenanceEvidence> {
-  const bindings = buildBindingEnv(ast, adapter, sourceCode);
-  const typeEnv = options?.typeEnv?.declaredTypePackages
-    ? { declaredTypePackages: options.typeEnv.declaredTypePackages, interfaceFields: options.typeEnv.interfaceFields ?? extractInterfaceFields(ast, adapter, sourceCode) }
-    : undefined;
-  learnWrapperNames(ast, adapter, sourceCode, dbProvenanced, {
-    nodeTypes: FUNCTION_NODE_TYPES,
-    isWrapper: isDbWrapperBody,
-    source: 'function body performs a DB operation',
-    functions: true,
-    typeEnv,
-  }, bindings);
-  // A wrapper forwarding its parameter into another wrapper's SQL parameter
-  // has that SQL parameter too (mirror of the extract-side arm).
-  const functionNodes = adapter.findNodes(ast, { custom: (node: ASTNode) => FUNCTION_NODE_TYPES.has(node.type) });
-  const fns: { name: string; forwards: ForwardingCall[] }[] = [];
-  for (const fn of functionNodes) {
-    const name = adapter.getNodeName(fn);
-    if (name) fns.push({ name, forwards: forwardingCalls(fn, adapter, sourceCode) });
-  }
-  propagateForwardedSqlParams(fns, dbProvenanced);
-  if (options?.classes) {
-    learnWrapperNames(ast, adapter, sourceCode, dbProvenanced, {
-      nodeTypes: WRAPPER_CLASS_TYPES,
-      isWrapper: isDbWrapperClass,
-      source: 'class body constructs or calls a DB driver',
-    }, bindings);
-  }
+  const extract = extractTsWithinFileProvenance(ast, adapter, sourceCode);
+  detectDbWrapperFunctionsFromExtract(extract, dbProvenanced, options?.typeEnv);
+  if (options?.classes) detectDbWrapperClassesFromExtract(extract, dbProvenanced);
   return dbProvenanced;
 }
 
@@ -894,96 +804,6 @@ function functionReturnsProvenanced(
   return describeReturnExpressions(fn, adapter, sourceCode).some(
     (expr) => classifyTsExpression(expr, dbProvenanced, undefined) !== null,
   );
-}
-
-/**
- * Decide whether a class's own body performs a DB operation: a D1 REST fetch, a
- * call delegating to an already DB-provenanced identifier/receiver, or a
- * `new`/call to a DB-provenanced constructor/function (the driver a wrapper
- * class *owns*). Method bodies are included (the constructor is where the driver
- * call lives); nested classes and nested function declarations are excluded.
- */
-function isDbWrapperClass(
-  cls: ASTNode,
-  adapter: LanguageAdapter,
-  sourceCode: string,
-  dbProvenanced: ReadonlyMap<string, ProvenanceEvidence>,
-  bindings: ReadonlyMap<string, Binding>,
-): boolean {
-  for (const expr of collectClassCallExpressions(cls, adapter)) {
-    if (adapter.constructedType(expr)) {
-      const ctorName = constructedName(expr, adapter, sourceCode);
-      if (ctorName && dbProvenanced.has(ctorName)) return true;
-      continue;
-    }
-    if (isD1RestCall(expr, adapter, sourceCode)) return true;
-    if (delegatesToProvenanced(expr, adapter, sourceCode, dbProvenanced, bindings)) return true;
-  }
-  return false;
-}
-
-/**
- * Decide whether a function's own body performs a DB operation: a D1 REST fetch,
- * or a call delegating to an already DB-provenanced receiver/identifier.
- * Nested function bodies are excluded so an inner function's DB op is not
- * mis-attributed to an outer wrapper.
- */
-function isDbWrapperBody(
-  fn: ASTNode,
-  adapter: LanguageAdapter,
-  sourceCode: string,
-  dbProvenanced: ReadonlyMap<string, ProvenanceEvidence>,
-  bindings: ReadonlyMap<string, Binding>,
-): boolean {
-  const calls = collectOwnCallExpressions(fn, adapter);
-  for (const call of calls) {
-    if (isD1RestCall(call, adapter, sourceCode)) return true;
-    if (delegatesToProvenanced(call, adapter, sourceCode, dbProvenanced, bindings)) return true;
-  }
-  return false;
-}
-
-/**
- * True when `call` delegates to an identifier or member-receiver that is already
- * DB-provenanced (e.g. `db.prepare(...)` inside a `d1Query(sql)` wrapper).
- */
-function delegatesToProvenanced(
-  call: ASTNode,
-  adapter: LanguageAdapter,
-  sourceCode: string,
-  dbProvenanced: ReadonlyMap<string, ProvenanceEvidence>,
-  bindings: ReadonlyMap<string, Binding>,
-): boolean {
-  const callee = getCallExpressionCallee(call, adapter);
-  if (!callee) return false;
-
-  if (adapter.isIdentifier(callee)) {
-    const name = adapter.getNodeText(callee, sourceCode);
-    return name !== null && dbProvenanced.has(name);
-  }
-
-  if (adapter.memberAccess(callee) !== null) {
-    const receiver = getMemberExpressionReceiver(callee, adapter, sourceCode);
-    if (!receiver) return false;
-    const receiverProvenanced =
-      dbProvenanced.has(receiver) ||
-      // Compound receivers ("env.DB", "db.users") — match any dotted segment.
-      receiver.split('.').some((part) => dbProvenanced.has(part));
-    if (!receiverProvenanced) return false;
-    // The receiver root's declaration — not the method name — decides whether
-    // this is a DB operation (`db.prepare(…)`) or an in-memory mutation on a
-    // provenanced *result* (`provenancedMap.set(k, v)`, `rows.map(…)`):
-    // `join` is both `Array.prototype.join` and `SQL JOIN`, so a method name
-    // cannot discriminate. Provenance is deliberately left out of the env so the
-    // receiver's own declaration (an array/Map/Set/JS-global/primitive →
-    // not-handle) is consulted rather than its propagated provenance.
-    const root = resolveReceiverRoot(callee, adapter, sourceCode);
-    if (root === null) return false;
-    const env = buildRootEnv(adapter, sourceCode, new Map(), bindings);
-    return classifyRootIdentifier(root, env) !== 'not-handle';
-  }
-
-  return false;
 }
 
 // ═══════════════════════════════════════════════════════════════════════════

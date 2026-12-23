@@ -87,9 +87,7 @@ export interface HandleTypeEnv {
  * (`raw(db, sql)` → `db.prepare(sql)`). The receiver is proven the way a
  * wrapper's delegation is ({@link delegatesToProvenanced}), or by its declared
  * type (`db: D1Database` with the type package declared) — the same declaration
- * `identifyHandle` reads when it admits the call. One function serves both
- * provenance mirrors: `learnWrapperNames` projects the AST into the same
- * {@link OwnCall} shape the extract carries.
+ * `identifyHandle` reads when it admits the call.
  *
  * @param ownCalls the function's own calls (nested functions excluded)
  * @param provenanceMap the file's provenance so far
@@ -501,14 +499,27 @@ export function propagateProvenanceFromExtract(
   return map;
 }
 
-/** Mirror of `detectDbWrappers` (functions then classes) over the projection. */
+/** Learn the projection's wrapper functions, then its wrapper classes. */
 function detectDbWrappersFromExtract(
   extract: FileScopedProvenanceExtract,
   provenanceMap: Map<string, ProvenanceEvidence>,
   typeEnv?: HandleTypeEnv,
 ): Map<string, ProvenanceEvidence> {
   detectDbWrapperFunctionsFromExtract(extract, provenanceMap, typeEnv);
+  return detectDbWrapperClassesFromExtract(extract, provenanceMap);
+}
 
+/**
+ * Mark each projected class whose body constructs a provenanced driver, makes a
+ * D1 REST fetch, or delegates to a provenanced callee as a DB wrapper.
+ * @param extract - The projection's wrapper classes and bindings.
+ * @param provenanceMap - The provenance map to fold wrapper class names into.
+ * @returns The map with any wrapper classes marked provenanced.
+ */
+export function detectDbWrapperClassesFromExtract(
+  extract: Pick<FileScopedProvenanceExtract, 'wrapperClasses' | 'bindings'>,
+  provenanceMap: Map<string, ProvenanceEvidence>,
+): Map<string, ProvenanceEvidence> {
   for (const cls of extract.wrapperClasses) {
     if (provenanceMap.has(cls.name)) continue;
     const isWrapper = cls.classCalls.some((cc) => {

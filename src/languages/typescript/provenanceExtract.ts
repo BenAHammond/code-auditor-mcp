@@ -644,9 +644,8 @@ export function forwardingCalls(fn: ASTNode, adapter: LanguageAdapter, sourceCod
  * SQL through a D1 REST request: an identifier naming a parameter, as the value
  * of a `sql` key (`{ sql: p }`, or shorthand `{ sql }`) in an object literal
  * inside the init argument of an {@link isD1RestCall} fetch. Nested functions
- * are not the wrapper's own body and are skipped. Purely syntactic — the same
- * reading serves both provenance mirrors (learnWrapperNames here, and the
- * extract's `wrapperFunctions[].sqlParams`).
+ * are not the wrapper's own body and are skipped. Purely syntactic; the
+ * extract carries it as `wrapperFunctions[].sqlParams`.
  *
  * @param fn the function node
  * @param adapter the language adapter used to walk the body
