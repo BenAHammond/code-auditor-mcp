@@ -395,7 +395,7 @@ export function returnsDbConstruction(
   });
 }
 
-/** Mirror of `applyPropagationRule` over one projected rule. */
+/** Apply one projected propagation rule to the map; true when it added a name. The only propagation implementation: provenance.ts's propagateProvenance runs this too. */
 function classifyPropagationRule(
   rule: PropagationRule,
   provenanceMap: Map<string, ProvenanceEvidence>,
@@ -477,7 +477,7 @@ function classifyPropagationRule(
  * @returns The map after the propagation rules reach a fixed point.
  */
 export function propagateProvenanceFromExtract(
-  extract: FileScopedProvenanceExtract,
+  extract: Pick<FileScopedProvenanceExtract, 'propagationRules' | 'localFunctions'>,
   provenanceMap: ReadonlyMap<string, ProvenanceEvidence>,
 ): Map<string, ProvenanceEvidence> {
   const map = new Map(provenanceMap);

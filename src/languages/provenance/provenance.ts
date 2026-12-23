@@ -53,6 +53,7 @@ import {
   handleSinkPositions,
   growWrapperSqlParams,
   mergePositions,
+  propagateProvenanceFromExtract,
   type HandleTypeEnv,
 } from './tsExpressionDescriptor.js';
 
@@ -64,7 +65,7 @@ import {
 // resolution) can carry provenance without importing the analyzers layer.
 export type { ProvenanceReason, ProvenanceEvidence } from '../provenanceEvidence.js';
 import type { ProvenanceEvidence } from '../provenanceEvidence.js';
-import { extractProvenancedImports, extractDBProvenancedImports, collectLocalFunctionNames, splitVariableDeclarator, extractPatternNames, walkAST, FUNCTION_NODE_TYPES, describeReturnExpressions, WRAPPER_CLASS_TYPES, collectClassCallExpressions, collectOwnCallExpressions, describeOwnCalls, isD1RestCall, forwardingCalls, wrapperSqlParams, extractMemberExpressionProperty } from '../typescript/provenanceExtract.js';
+import { extractProvenancedImports, extractDBProvenancedImports, collectLocalFunctionNames, extractTsPropagationRules, splitVariableDeclarator, extractPatternNames, walkAST, FUNCTION_NODE_TYPES, describeReturnExpressions, WRAPPER_CLASS_TYPES, collectClassCallExpressions, collectOwnCallExpressions, describeOwnCalls, isD1RestCall, forwardingCalls, wrapperSqlParams, extractMemberExpressionProperty } from '../typescript/provenanceExtract.js';
 export { extractDBProvenancedImports, collectLocalFunctionNames, describeOwnCalls, isBareCallableFunction, isReceiverRootArgument, handleSinkParam, isD1RestCall, functionParameterNames, forwardingCalls, wrapperSqlParams, extractMemberExpressionProperty, extractTsWithinFileProvenance } from '../typescript/provenanceExtract.js';
 
 /**
@@ -165,246 +166,6 @@ export function extractValidatorProvenancedImports(
 // ═══════════════════════════════════════════════════════════════════════════
 
 /**
- * Propagate provenance through a variable declaration (rules 1-3, 8).
- * Returns true if any new identifier was added.
- */
-function propagateVariableDeclaration(
-  node: ASTNode,
-  ctx: PropagationContext,
-): boolean {
-  const { nameNode, valueNode } = splitVariableDeclarator(node, ctx.adapter);
-
-  if (!nameNode) return false;
-
-  if (valueNode) {
-    return propagateFromValue(nameNode, valueNode, ctx);
-  }
-
-  return false;
-}
-
-/** Propagate provenance from a declarator's value expression into its names. */
-function propagateFromValue(
-  nameNode: ASTNode,
-  valueNode: ASTNode,
-  ctx: PropagationContext,
-): boolean {
-  const propagated = tryPropagateFromExpression(
-    valueNode, ctx.adapter, ctx.sourceCode, ctx.provenanceMap, ctx.localFunctions,
-  );
-  if (!propagated) return false;
-  let mutated = false;
-  for (const varName of extractPatternNames(nameNode, ctx.adapter, ctx.sourceCode)) {
-    if (!ctx.provenanceMap.has(varName)) {
-      ctx.provenanceMap.set(varName, {
-        identifier: varName,
-        reason: 'propagation',
-        source: propagated.source,
-        chain: [...propagated.chain, propagated.identifier],
-        packageName: propagated.packageName,
-      });
-      mutated = true;
-    }
-  }
-  return mutated;
-}
-
-/**
- * Propagate provenance through a default parameter (rule 6).
- * Returns true if a new identifier was added.
- */
-function propagateDefaultParameter(
-  node: ASTNode,
-  adapter: LanguageAdapter,
-  sourceCode: string,
-  provenanceMap: Map<string, ProvenanceEvidence>,
-  localFunctions?: ReadonlySet<string>,
-): boolean {
-  const children = adapter.getChildren(node);
-  // assignment_pattern has [left, right]
-  if (children.length < 2) return false;
-
-  const leftNode = children[0];
-  const rightNode = children[1];
-
-  if (!adapter.isIdentifier(leftNode)) return false;
-
-  const paramName = adapter.getNodeText(leftNode, sourceCode);
-  const propagated = tryPropagateFromExpression(
-    rightNode,
-    adapter,
-    sourceCode,
-    provenanceMap,
-    localFunctions,
-  );
-  if (propagated && !provenanceMap.has(paramName)) {
-    provenanceMap.set(paramName, {
-      identifier: paramName,
-      reason: 'propagation',
-      source: `default parameter = ${propagated.source}`,
-      chain: [...propagated.chain, propagated.identifier],
-      packageName: propagated.packageName,
-    });
-    return true;
-  }
-  return false;
-}
-
-/**
- * Propagate provenance through a class field initialization (rule 7).
- * Returns true if a new identifier was added.
- */
-function propagateClassField(
-  node: ASTNode,
-  adapter: LanguageAdapter,
-  sourceCode: string,
-  provenanceMap: Map<string, ProvenanceEvidence>,
-  localFunctions?: ReadonlySet<string>,
-): boolean {
-  const children = adapter.getChildren(node);
-  // Typically [name, value], [modifier, name, type], or [decorators..., name, value].
-  const nameChild = children.find(
-    (c) => c.type === 'property_identifier',
-  );
-  if (!nameChild) return false;
-
-  const fieldName = adapter.getNodeText(nameChild, sourceCode);
-
-  // Rule 7 — class field initialized with a DB value (`private db = new Database()`).
-  // `accessibility_modifier` and `type_annotation` are excluded so the value is
-  // found even on a modified or annotated field.
-  const valueChild = children.find(
-    (c) =>
-      c.type !== 'property_identifier' &&
-      c.type !== 'decorator' &&
-      c.type !== 'accessibility_modifier' &&
-      c.type !== 'private' &&
-      c.type !== 'public' &&
-      c.type !== 'protected' &&
-      c.type !== 'static' &&
-      c.type !== 'readonly' &&
-      c.type !== 'abstract' &&
-      c.type !== 'type_annotation',
-  );
-
-  if (valueChild) {
-    const propagated = tryPropagateFromExpression(
-      valueChild,
-      adapter,
-      sourceCode,
-      provenanceMap,
-      localFunctions,
-    );
-    if (propagated && !provenanceMap.has(fieldName)) {
-      provenanceMap.set(fieldName, {
-        identifier: fieldName,
-        reason: 'propagation',
-        source: `class field initialized from ${propagated.source}`,
-        chain: [...propagated.chain, propagated.identifier],
-        packageName: propagated.packageName,
-      });
-      return true;
-    }
-  }
-  return false;
-}
-
-/**
- * S5b (form 4) — propagate provenance through a member assignment
- * (`this.db = new Database()`). The RHS is a DB-provenanced expression (a
- * `new X()` where X is an in-repo class that resolves, or a provenanced
- * identifier), so the assigned field is a DB handle. This is the `new X()`
- * binding form for the `this.<field> = …` assignment shape that no
- * `variable_declarator`/`field_definition` rule covers.
- */
-function propagateMemberAssignment(
-  node: ASTNode,
-  ctx: PropagationContext,
-): boolean {
-  const { adapter, sourceCode, provenanceMap } = ctx;
-  const children = adapter.getChildren(node);
-  // children: [member_expression (this.db), <RHS expression>].
-  const lhs = children.find(
-    (c) => adapter.memberAccess(c) !== null,
-  );
-  if (!lhs) return false;
-
-  const access = adapter.memberAccess(lhs);
-  const objectType = access ? adapter.getNodeType(access.object) : null;
-  if (!access || (objectType !== 'this' && objectType !== 'super')) return false;
-
-  const fieldName = access.property;
-  if (!fieldName || provenanceMap.has(fieldName)) return false;
-
-  const rhs = children[children.length - 1];
-  if (!rhs || adapter.memberAccess(rhs) !== null) return false;
-
-  const propagated = tryPropagateFromExpression(rhs, adapter, sourceCode, provenanceMap, ctx.localFunctions);
-  if (!propagated) return false;
-
-  provenanceMap.set(fieldName, {
-    identifier: fieldName,
-    reason: 'propagation',
-    source: `this.${fieldName} assigned from ${propagated.source}`,
-    chain: [...propagated.chain, propagated.identifier],
-    packageName: propagated.packageName,
-  });
-  return true;
-}
-
-/**
- * Apply the single-file propagation rules for one AST node, mutating the
- * provided provenance map. Returns true if any new identifier was added.
- *
- * Rules 1-7 (spec R1): variable declarations (1-3), default parameters
- * (6), and class field initialization (7).
- */
-/**
- * Single-file propagation scan context — bundles the adapter, source text,
- * and the mutable provenance map so the rule dispatcher takes one context
- * object rather than three trailing positional arguments.
- */
-interface PropagationContext {
-  adapter: LanguageAdapter;
-  sourceCode: string;
-  provenanceMap: Map<string, ProvenanceEvidence>;
-  /** Names of functions declared in this file — S5f must not forward a
-   *  provenanced argument through them (a local function's return is resolved
-   *  by `detectDbReturningFunctions`/`detectDbWrappers`, not by treating "takes
-   *  a handle" as "returns a handle"). */
-  localFunctions: ReadonlySet<string>;
-}
-
-function applyPropagationRule(
-  node: ASTNode,
-  parent: ASTNode | null,
-  ctx: PropagationContext,
-): boolean {
-  const { adapter, sourceCode, provenanceMap } = ctx;
-  if (node.type === 'variable_declarator') {
-    return propagateVariableDeclaration(node, ctx);
-  }
-
-  if (
-    node.type === 'assignment_pattern' &&
-    parent?.type === 'formal_parameters'
-  ) {
-    return propagateDefaultParameter(node, adapter, sourceCode, provenanceMap, ctx.localFunctions);
-  }
-
-  if (node.type === 'public_field_definition') {
-    return propagateClassField(node, adapter, sourceCode, provenanceMap, ctx.localFunctions);
-  }
-
-  // S5b (form 4) — `this.db = new Database()` / `this.db = <provenanced>`.
-  if (node.type === 'assignment_expression') {
-    return propagateMemberAssignment(node, ctx);
-  }
-
-  return false;
-}
-
-/**
  * Propagate provenance through assignments, destructuring, default
  * parameters, and class-field initializers within a single file.
  *
@@ -416,11 +177,13 @@ function applyPropagationRule(
  *   5. array destructuring from DB source
  *   6. default parameter with DB value
  *   7. class field initialized with DB value
- * @param adapter
- * @param ast
- * @param seedMap
- * @param sourceCode
- * @returns
+ * The rules come from the language's projection (typescript/provenanceExtract)
+ * and run to a fixed point by the same plain-data function the phase path uses.
+ * @param ast - The file's parsed AST.
+ * @param adapter - The file's language adapter.
+ * @param sourceCode - The file's source text.
+ * @param seedMap - The provenance seeded from imports and earlier inference.
+ * @returns The seeds plus every name the rules propagate a handle to.
  */
 export function propagateProvenance(
   ast: AST,
@@ -428,32 +191,19 @@ export function propagateProvenance(
   sourceCode: string,
   seedMap: Map<string, ProvenanceEvidence>,
 ): Map<string, ProvenanceEvidence> {
-  // Work on a copy so we can add newly-provenanced identifiers during the walk
-  const provenanceMap = new Map(seedMap);
-  const ctx: PropagationContext = {
-    adapter,
-    sourceCode,
-    provenanceMap,
-    localFunctions: collectLocalFunctionNames(ast, adapter, sourceCode),
-  };
-  // Keep iterating until no new identifiers are discovered (handles chains)
-  let changed = true;
-  let iterations = 0;
-  const MAX_ITERATIONS = 10; // safety valve for circular references
-
-  while (changed && iterations < MAX_ITERATIONS) {
-    changed = false;
-    iterations++;
-
-    walkAST(ast.root, (node, parent) => {
-      if (applyPropagationRule(node, parent, ctx)) {
-        changed = true;
-      }
-    });
-  }
-
-  return provenanceMap;
+  const readRules = PROPAGATION_RULE_READERS[adapter.name] ?? extractTsPropagationRules;
+  return propagateProvenanceFromExtract(
+    { propagationRules: readRules(ast, adapter, sourceCode), localFunctions: collectLocalFunctionNames(ast, adapter, sourceCode) },
+    seedMap,
+  );
 }
+
+/**
+ * Each language's propagation-rule reader; a language with none of its own is
+ * read as TypeScript. Go's handles arrive through its own receiver model, so
+ * it projects no single-file rules (none of the TypeScript shapes occur in it).
+ */
+const PROPAGATION_RULE_READERS: Readonly<Record<string, typeof extractTsPropagationRules>> = { go: () => [] };
 
 /**
  * Given a value expression node, check if it indicates DB provenance

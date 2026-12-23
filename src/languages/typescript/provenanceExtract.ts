@@ -791,7 +791,7 @@ function describeTsExpression(
   }
 }
 
-/** Child types excluded when locating a class-field initializer (mirrors `propagateClassField`). */
+/** Child types excluded when locating a class-field initializer: its name, decorators, modifiers and type. */
 const CLASS_FIELD_EXCLUDED = new Set([
   'property_identifier',
   'decorator',
@@ -806,29 +806,15 @@ const CLASS_FIELD_EXCLUDED = new Set([
 ]);
 
 /**
- * Project a single file's AST into the serializable {@link FileScopedProvenanceExtract}
- * that `classifyTsWithinFileProvenance` re-runs the provenance fixed point over.
- *
- * Everything here is provenance-free (structural reads of the AST + source text),
- * so it can run once at parse time and be carried as a file fact. The semantic
- * resolution — which name a value resolves to under the current provenance map —
- * is deferred to the classify arm.
+ * The file's single-file propagation rules (spec R1), in `walkAST` pre-order:
+ * each variable declarator, default parameter, class field and
+ * `this.<field> = …` assignment, with its value described as plain data.
  * @param ast - The file's parsed AST.
- * @param adapter - The language adapter (drives the walk + node-text reads).
- * @param sourceCode - The file's source text (for structural reads).
- * @returns The provenance-free `FileScopedProvenanceExtract` projection.
+ * @param adapter - The TypeScript adapter.
+ * @param sourceCode - The file's source text.
+ * @returns The rules propagateProvenanceFromExtract runs to a fixed point.
  */
-export function extractTsWithinFileProvenance(
-  ast: AST,
-  adapter: LanguageAdapter,
-  sourceCode: string,
-): FileScopedProvenanceExtract {
-  const seeds = extractDBProvenancedImports(ast, adapter);
-  const localFunctions = collectLocalFunctionNames(ast, adapter, sourceCode);
-  const bindings = buildBindingEnv(ast, adapter, sourceCode);
-  const interfaceFields = extractInterfaceFields(ast, adapter, sourceCode);
-
-  // ── Propagation rules, in `walkAST` pre-order ─────────────────────────────
+export function extractTsPropagationRules(ast: AST, adapter: LanguageAdapter, sourceCode: string): PropagationRule[] {
   const propagationRules: PropagationRule[] = [];
   walkAST(ast.root, (node, parent) => {
     if (node.type === 'variable_declarator') {
@@ -890,6 +876,33 @@ export function extractTsWithinFileProvenance(
       return;
     }
   });
+  return propagationRules;
+}
+
+/**
+ * Project a single file's AST into the serializable {@link FileScopedProvenanceExtract}
+ * that `classifyTsWithinFileProvenance` re-runs the provenance fixed point over.
+ *
+ * Everything here is provenance-free (structural reads of the AST + source text),
+ * so it can run once at parse time and be carried as a file fact. The semantic
+ * resolution — which name a value resolves to under the current provenance map —
+ * is deferred to the classify arm.
+ * @param ast - The file's parsed AST.
+ * @param adapter - The language adapter (drives the walk + node-text reads).
+ * @param sourceCode - The file's source text (for structural reads).
+ * @returns The provenance-free `FileScopedProvenanceExtract` projection.
+ */
+export function extractTsWithinFileProvenance(
+  ast: AST,
+  adapter: LanguageAdapter,
+  sourceCode: string,
+): FileScopedProvenanceExtract {
+  const seeds = extractDBProvenancedImports(ast, adapter);
+  const localFunctions = collectLocalFunctionNames(ast, adapter, sourceCode);
+  const bindings = buildBindingEnv(ast, adapter, sourceCode);
+  const interfaceFields = extractInterfaceFields(ast, adapter, sourceCode);
+
+  const propagationRules = extractTsPropagationRules(ast, adapter, sourceCode);
 
   // ── Wrapper functions, wrapper classes, returning functions ────────────────
   // One `findNodes` pass for functions (wrappers + returning) and one for classes,
