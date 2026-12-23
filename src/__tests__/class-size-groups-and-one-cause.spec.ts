@@ -69,6 +69,19 @@ describe('class-size: name the groups, one finding per cause', () => {
     expect(fix).not.toContain('or*');
   });
 
+  it('a connective after the leading word is not a subject either', async () => {
+    const names = [
+      'on', 'onIn', 'onNotIn', 'orOnIn', 'andOnNotIn', 'onNull', 'onNotNull', 'orOnNull',
+      'onExists', 'onNotExists', 'orOnExists', 'onBetween', 'onNotBetween', 'orOnBetween',
+      'using', 'type', 'clear', 'toSql', 'clone', 'value', 'whereRaw', 'grouping',
+    ];
+    const [f] = await classSize(`export class Join {\n${names.map(trivial).join('\n')}\n}\n`);
+    const fix = f.resolution?.summary ?? '';
+    expect(fix).toContain('*in* (4 methods)');
+    expect(fix).toContain('*null* (3 methods)');
+    expect(fix).not.toContain('*not*');
+  });
+
   it('trivial methods are reported once', async () => {
     const names = Array.from({ length: 184 }, (_, i) => `endpoint${i}`);
     const found = await classSize(`export class Catalog {\n${names.map(trivial).join('\n')}\n}\n`);
