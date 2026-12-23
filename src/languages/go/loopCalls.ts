@@ -35,7 +35,7 @@ export function extractGoLoopCalls(file: ReaderFile): LoopCallFact[] {
     if (callee?.type !== 'identifier' && callee?.type !== 'selector_expression') continue;
     const loops = goRepeatingLoops(call);
     if (!ownLoops(call, loops).some((loop) => file.adapter.describeLoop(loop).walks === 'data')) continue;
-    if (loopIsNotAnNPlusOne(loops[0], file.adapter, file.source)) continue;
+    if (loopIsNotAnNPlusOne(loops[0], file.adapter, file.source, call)) continue;
     out.push({
       file: file.file,
       line: callee.startPosition.row + 1,

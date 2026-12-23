@@ -1638,8 +1638,22 @@ const LLM_PROVIDER_RE =
  * helpers like `insertSingleGeneratedBuild`); the provider namespace and the
  * model-client argument signal cover the rest.
  */
-const LLM_ACTION_RE =
-  /(?:embed|reembed|completion|chat|prompt|synthesize|thesis|agent|classify|summarize|translate)/i;
+const LLM_ACTION_WORDS = ['embed', 'reembed', 'completion', 'chat', 'prompt', 'synthesize', 'thesis', 'agent', 'classify', 'summarize', 'translate'];
+
+/**
+ * Does a callee's text name an LLM action? Each camelCase or punctuation-separated
+ * word is matched from its start, so `aiEmbed`, `getEmbedding` and `thesisEngine`
+ * do and `synthesisParentOf` does not ("thesis" sits inside "synthesis").
+ *
+ * @param text - The callee text.
+ * @returns True when one of its words starts with an LLM action word.
+ */
+function namesLlmAction(text: string): boolean {
+  const words = text.split(/[^A-Za-z0-9]+/)
+    .flatMap((part) => part.split(/(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])/))
+    .map((word) => word.toLowerCase());
+  return words.some((word) => LLM_ACTION_WORDS.some((action) => word.startsWith(action)));
+}
 
 /**
  * Identifier names that denote an LLM/model client when they appear as a call
@@ -1677,16 +1691,20 @@ const MESSAGE_LIFECYCLE_METHODS = new Set(['ack', 'nack', 'acknowledge', 'delete
  * @param loopNode - The loop.
  * @param adapter - The file's language adapter.
  * @param sourceCode - The file's source text.
+ * @param except - A call that does not count: the one being reported, which
+ *   reaches a query and so is a database call whatever it is named.
  * @returns True when an LLM or agent call appears anywhere in it.
  */
 export function loopBodyContainsLlmCall(
   loopNode: ASTNode,
   adapter: LanguageAdapter,
   sourceCode: string,
+  except?: ASTNode,
 ): boolean {
   let found = false;
   walkSubtree(loopNode, adapter, (node) => {
     if (found || adapter.callTarget(node) === null) return;
+    if (except && node.range[0] === except.range[0] && node.range[1] === except.range[1]) return;
     if (isLlmCallNode(node, adapter, sourceCode)) found = true;
   });
   return found;
@@ -2387,7 +2405,7 @@ function isLlmCallNode(
   const callee = adapter.callTarget(node)?.callee;
   if (callee) {
     const calleeText = adapter.getNodeText(callee, sourceCode);
-    if (LLM_PROVIDER_RE.test(calleeText) || LLM_ACTION_RE.test(calleeText)) return true;
+    if (LLM_PROVIDER_RE.test(calleeText) || namesLlmAction(calleeText)) return true;
     // Member callee whose object is an LLM client: `model.chat(…)`, `llm.invoke(…)`.
     if (isLlmClientMember(callee, adapter, sourceCode)) return true;
   }
@@ -2990,7 +3008,7 @@ export function extractLoopCallSites(ast: AST, adapter: LanguageAdapter, sourceC
     if (loopIsOneTransaction(enclosing.loopNode, transactionWrapped, adapter, ast.filePath, sourceCode)) continue;
     // A loop exempt for a query written in its body is exempt for a call that
     // reaches one elsewhere: an LLM pipeline step, a queue consumer's message.
-    if (loopIsNotAnNPlusOne(enclosing.loopNode, adapter, sourceCode)) continue;
+    if (loopIsNotAnNPlusOne(enclosing.loopNode, adapter, sourceCode, node)) continue;
     const call = resolveCallExpression(node, importMap, sourceCode)?.callee;
     if (!call) continue;
     out.push({
@@ -3012,10 +3030,12 @@ export function extractLoopCallSites(ast: AST, adapter: LanguageAdapter, sourceC
  * @param loopNode - The innermost loop around the call.
  * @param adapter - The file's language adapter.
  * @param sourceCode - The file's source text.
+ * @param call - The call being reported: it reaches a query, so it cannot be
+ *   the LLM call that makes its own loop a pipeline step.
  * @returns True when the loop is a pipeline step or a queue consumer.
  */
-export function loopIsNotAnNPlusOne(loopNode: ASTNode, adapter: LanguageAdapter, sourceCode: string): boolean {
-  return loopBodyContainsLlmCall(loopNode, adapter, sourceCode) || loopBodyContainsMessageLifecycleCall(loopNode, adapter, sourceCode);
+export function loopIsNotAnNPlusOne(loopNode: ASTNode, adapter: LanguageAdapter, sourceCode: string, call: ASTNode): boolean {
+  return loopBodyContainsLlmCall(loopNode, adapter, sourceCode, call) || loopBodyContainsMessageLifecycleCall(loopNode, adapter, sourceCode);
 }
 
 /** A loop inside a database transaction (the caller's or one wrapping its
