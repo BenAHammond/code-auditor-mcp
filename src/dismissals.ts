@@ -30,7 +30,7 @@ export interface DismissalEntry {
   fingerprint: string;
   /** Canonical rule ID, for grouping/readability (R4) and the telemetry payload (R2). */
   rule: string;
-  /** File path at dismissal time, for readability (the fingerprint is the identity). */
+  /** Repository-relative file path at dismissal time, for readability (the fingerprint is the identity). */
   file: string;
   /** Canonical symbol at dismissal time, for readability. */
   symbol: string;
@@ -122,7 +122,8 @@ export function buildDismissalEntry(violation: Violation, reason: string, toolVe
   return {
     fingerprint: fingerprint(input),
     rule: canonicalRuleId(violation.rule ?? ''),
-    file: violation.file ?? '',
+    // Repository-relative, like the fingerprint: this file is committed.
+    file: input.file,
     symbol: extractSymbol(violation),
     reason,
     dismissedAt: new Date().toISOString(),

@@ -11,6 +11,8 @@ import type { Violation } from './types.js';
 
 const CHECKOUT_A = '/work/alice/project';
 const CHECKOUT_B = '/ci/builds/7/project';
+/** Any dismissal reason; its text plays no part in matching. */
+const REASON = 'proven safe';
 
 function finding(checkout: string): Violation {
   return {
@@ -33,7 +35,7 @@ afterEach(() => setRepositoryRootLookup(null));
 describe('dismissals across checkouts', () => {
   it('a committed dismissal clears the finding in another checkout', () => {
     setRepositoryRootLookup(rootsAt(CHECKOUT_A, CHECKOUT_B));
-    const entry = buildDismissalEntry(finding(CHECKOUT_A), 'proven safe', '5.7.0');
+    const entry = buildDismissalEntry(finding(CHECKOUT_A), REASON, '5.7.0');
 
     const match = matchDismissals([finding(CHECKOUT_B)], { schemaVersion: 1, entries: [entry] });
 
@@ -41,12 +43,17 @@ describe('dismissals across checkouts', () => {
     expect(match.active).toHaveLength(0);
   });
 
+  it('a dismissal records the repository-relative file', () => {
+    setRepositoryRootLookup(rootsAt(CHECKOUT_A));
+    expect(buildDismissalEntry(finding(CHECKOUT_A), REASON, '5.7.0').file).toBe('src/languages/syntaxShape.ts');
+  });
+
   it('an existing absolute-path entry still matches where it was written', () => {
     setRepositoryRootLookup(rootsAt(CHECKOUT_A));
     const v = finding(CHECKOUT_A);
     // The entry as written before fingerprints were repository-relative.
     const legacy = {
-      ...buildDismissalEntry(v, 'proven safe', '5.6.0'),
+      ...buildDismissalEntry(v, REASON, '5.6.0'),
       fingerprint: fingerprint({ ...buildFingerprintInput(v), file: v.file }),
     };
 
