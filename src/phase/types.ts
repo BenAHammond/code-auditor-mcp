@@ -732,7 +732,7 @@ export type FloatingCallFact = import('../facts/calls.js').FloatingCall & { file
 
 export type MockedSubjectFact = import('../languages/readers/mockedSubjects.js').MockedSubject & { file: string };
 
-export type ConditionalAssertionFact = import('../languages/readers/conditionalAssertions.js').ConditionalAssertion & { file: string };
+export type ConditionalAssertionFact = import('../facts/assertions.js').ConditionalAssertion & { file: string };
 
 export type SpecialCaseFact = import('../facts/shortcuts.js').SpecialCase & { file: string };
 

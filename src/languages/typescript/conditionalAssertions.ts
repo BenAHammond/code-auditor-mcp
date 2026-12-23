@@ -20,17 +20,8 @@
  */
 import type { ASTNode } from '../types.js';
 
-/** The construct an assertion is conditional on. */
-export type AssertionGuard = 'if' | 'ternary' | 'logical' | 'catch' | 'promise-catch';
-
-/** One conditional assertion. */
-export interface ConditionalAssertion {
-  line: number;
-  column: number;
-  /** The assertion's callee, e.g. `expect` or `assert.equal`. */
-  call: string;
-  guard: AssertionGuard;
-}
+import type { AssertionGuard, ConditionalAssertion } from '../../facts/assertions.js';
+export type { AssertionGuard, ConditionalAssertion };
 
 const FUNCTIONS = new Set(['arrow_function', 'function_expression', 'function_declaration', 'method_definition', 'generator_function_declaration']);
 const FAIL_CALLS = /^(fail|expect\.fail|assert\.fail|expect\.unreachable|assert\.unreachable|chai\.assert\.fail)$/;

@@ -8,7 +8,7 @@ import * as path from 'node:path';
 import { tempDir } from '../__tests__/helpers/tempDir.js';
 import { initializeLanguages, initParsers, LanguageRegistry } from '../languages/index.js';
 import { AsyncExportResolver, asyncFloatingCalls } from '../languages/typescript/floatingPromises.js';
-import { findFloatingCalls } from '../languages/readers/floatingCalls.js';
+import { findFloatingCalls } from '../languages/typescript/floatingCalls.js';
 import { detectFloatingPromises } from './rules/shortcuts.js';
 
 beforeAll(async () => {
