@@ -39,14 +39,7 @@ export interface FindTableReferencesContext {
  */
 export function receiverIsThisRootedLocal(callee: ASTNode, adapter: LanguageAdapter): boolean {
   let current: ASTNode = callee;
-  while (current.type === 'member_expression' || current.type === 'selector_expression') {
-    const children = adapter.getChildren(current);
-    const firstChild = children.find(
-      (c) => c.type !== '.' && c.type !== 'property_identifier' && c.type !== 'field_identifier',
-    );
-    if (!firstChild) return false;
-    current = firstChild;
-  }
+  for (let access = adapter.memberAccess(current); access; access = adapter.memberAccess(current)) current = access.object;
   return current.type === 'this' || current.type === 'super';
 }
 
@@ -134,7 +127,7 @@ export function extractQueryBuilderRefs(
   const references: TableReference[] = [];
   const receivers = new Set<string>([...QUERY_BUILDER_RECEIVER_NAMES]);
 
-  const calls = adapter.findNodes(ast, { type: 'call_expression' });
+  const calls = adapter.findNodes(ast, { custom: (n) => adapter.callTarget(n) !== null });
   for (const call of calls) {
     // Only the outermost call of a query chain carries the complete text and the
     // terminal method; the inner `db('table')` receiver call is its object. A
@@ -206,7 +199,7 @@ const COLLECTION_ADAPTER_NAMES: ReadonlySet<string> = new Set(['SqliteCollection
  *  through a facade is not flagged `written-never-read`; the facade's writes are
  *  already seeded by migrations and left unrecorded to avoid double-counting.
  * @param ast - The file's parsed AST.
- * @param adapter - The language adapter (drives `new_expression` discovery).
+ * @param adapter - The language adapter (reads each construction's type and arguments).
  * @param sourceCode - The file's source text.
  * @returns The collection-facade table references (`origin: 'collection-adapter'`). */
 export function extractCollectionAdapterRefs(
@@ -215,19 +208,21 @@ export function extractCollectionAdapterRefs(
   sourceCode: string,
 ): TableReference[] {
   const references: TableReference[] = [];
-  const constructors = adapter.findNodes(ast, { type: 'new_expression' });
+  const constructors = adapter.findNodes(ast, { custom: (n) => adapter.constructedType(n) !== null });
   for (const node of constructors) {
-    const text = adapter.getNodeText(node, sourceCode).trim();
     // `new SqliteCollectionAdapter(db, 'project_tasks')` — the first argument is
     // the shared handle, the second is the literal table name the facade backs.
-    // `[^,]+` for the handle tolerates `this.db` / `db` / any receiver expression.
-    const m = /^new\s+([A-Za-z_$][\w$]*)\s*\(\s*[^,]+,\s*['"]([^'"]+)['"]/.exec(text);
-    if (!m || !COLLECTION_ADAPTER_NAMES.has(m[1])) continue;
+    const built = adapter.constructedType(node);
+    const facade = built ? adapter.getNodeText(built, sourceCode) : '';
+    if (!COLLECTION_ADAPTER_NAMES.has(facade)) continue;
+    const tableArg = adapter.callArguments(node)[1];
+    const table = tableArg ? adapter.literalStringValue(tableArg) : null;
+    if (!table) continue;
     references.push({
-      table: m[2],
+      table,
       type: 'select',
       location: node.location.start,
-      context: `new ${m[1]}(…, '${m[2]}')`,
+      context: `new ${facade}(…, '${table}')`,
       origin: 'collection-adapter',
     });
   }
@@ -238,12 +233,8 @@ export function extractCollectionAdapterRefs(
  *  into a further `.method(...)`), so it is not the outermost call of its chain. */
 function isChainedFurther(call: ASTNode, adapter: LanguageAdapter): boolean {
   const parent = adapter.getParent(call);
-  if (!parent || adapter.getNodeType(parent) !== 'member_expression') return false;
-  const object = adapter.getChildren(parent).find((c) => {
-    const t = adapter.getNodeType(c);
-    return t !== 'property_identifier' && t !== 'field_identifier' && t !== '.';
-  });
-  return object === call;
+  const object = parent ? adapter.memberAccess(parent)?.object : undefined;
+  return object !== undefined && object.range[0] === call.range[0] && object.range[1] === call.range[1];
 }
 
 /**
