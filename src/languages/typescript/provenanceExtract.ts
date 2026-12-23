@@ -953,3 +953,101 @@ export function extractTsWithinFileProvenance(
 
   return { seeds, bindings, localFunctions, propagationRules, wrapperFunctions, wrapperClasses, returningFunctions, interfaceFields };
 }
+
+// ── Reverse assignment graph (receiver inference, R2) ────────────────────────
+
+/** Bundled state for the reverse assignment-graph builders. */
+interface AssignmentGraphContext {
+  graph: Map<string, ASTNode>;
+  adapter: LanguageAdapter;
+  sourceCode: string;
+}
+
+/**
+ * Build a reverse assignment graph from the AST.
+ * Maps variable name → the *node* of its initializer expression (not its text,
+ * so the trace can walk it structurally rather than regex over a string).
+ * Handles: const/let/var declarations, parameter defaults, class fields.
+ * @param ast - The file's parsed AST.
+ * @param adapter - The TypeScript adapter.
+ * @param sourceCode - The file's source text.
+ * @returns Each assigned name with its first initializer node; empty when the file assigns nothing.
+ */
+export function buildTsAssignmentGraph(
+  ast: AST,
+  adapter: LanguageAdapter,
+  sourceCode: string,
+): Map<string, ASTNode> {
+  const ctx: AssignmentGraphContext = {
+    graph: new Map<string, ASTNode>(),
+    adapter,
+    sourceCode,
+  };
+
+  walkAST(ast.root, (node, parent) => {
+    recordVariableDeclarator(node, ctx);
+    recordParameterDefault(node, parent, ctx);
+    recordClassField(node, ctx);
+  });
+
+  return ctx.graph;
+}
+
+/** Record `const/let/var x = <expr>` into the assignment graph. */
+function recordVariableDeclarator(
+  node: ASTNode,
+  ctx: AssignmentGraphContext,
+): void {
+  if (node.type !== 'variable_declarator') return;
+  const { nameNode, valueNode } = splitVariableDeclarator(node, ctx.adapter);
+  if (!nameNode || !valueNode) return;
+  const names = extractPatternNames(nameNode, ctx.adapter, ctx.sourceCode);
+  for (const name of names) {
+    if (!ctx.graph.has(name)) ctx.graph.set(name, valueNode);
+  }
+}
+
+/** Record parameter defaults (`function foo(x = <expr>)`) into the graph. */
+function recordParameterDefault(
+  node: ASTNode,
+  parent: ASTNode | null,
+  ctx: AssignmentGraphContext,
+): void {
+  if (node.type !== 'assignment_pattern' || parent?.type !== 'formal_parameters') {
+    return;
+  }
+  const children = ctx.adapter.getChildren(node);
+  if (children.length < 2) return;
+  const leftNode = children[0];
+  const rightNode = children[1];
+  if (!ctx.adapter.isIdentifier(leftNode)) return;
+  const paramName = ctx.adapter.getNodeText(leftNode, ctx.sourceCode);
+  if (!ctx.graph.has(paramName)) ctx.graph.set(paramName, rightNode);
+}
+
+/** Record class-field initializers (`fieldName = <expr>`) into the graph. */
+function recordClassField(
+  node: ASTNode,
+  ctx: AssignmentGraphContext,
+): void {
+  if (node.type !== 'public_field_definition') {
+    return;
+  }
+  const children = ctx.adapter.getChildren(node);
+  const nameChild = children.find((c) => c.type === 'property_identifier');
+  const valueChild = children.find(
+    (c) =>
+      c.type !== 'property_identifier' &&
+      c.type !== 'decorator' &&
+      c.type !== 'private' &&
+      c.type !== 'public' &&
+      c.type !== 'protected' &&
+      c.type !== 'static' &&
+      c.type !== 'readonly' &&
+      c.type !== 'abstract' &&
+      c.type !== '=',
+  );
+  if (!nameChild || !valueChild) return;
+  const fieldName = ctx.adapter.getNodeText(nameChild, ctx.sourceCode);
+  if (!ctx.graph.has(fieldName)) ctx.graph.set(fieldName, valueChild);
+}
