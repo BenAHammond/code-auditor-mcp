@@ -110,6 +110,11 @@ export function tsDeclaredBindings(ast: AST, adapter: LanguageAdapter, sourceCod
     const scope = enclosingFunctionScope(node, adapter);
 
     if (node.type === 'variable_declarator') {
+      const pattern = adapter.getChildren(node).find((c) => c.type === 'object_pattern' || c.type === 'array_pattern');
+      if (pattern) {
+        for (const { name, binding } of destructuredBindings(node, pattern, adapter, sourceCode)) out.push({ name, binding: { ...binding, scope } });
+        continue;
+      }
       for (const name of variableDeclaratorNames(node, adapter, sourceCode)) {
         if (name) out.push({ name, binding: { ...bindingFromDeclarator(node, adapter, sourceCode), scope } });
       }
@@ -179,7 +184,7 @@ function variableDeclaratorNames(
 }
 
 function collectPatternNames(node: ASTNode, adapter: LanguageAdapter, sourceCode: string, out: string[]): void {
-  if (node.type === 'identifier') {
+  if (node.type === 'identifier' || node.type === 'shorthand_property_identifier_pattern') {
     const name = adapter.getNodeText(node, sourceCode);
     if (name) out.push(name);
     return;
@@ -244,19 +249,60 @@ function childTypeAnnotationText(node: ASTNode, adapter: LanguageAdapter, source
   return adapter.getNodeText(typeNode, sourceCode).trim();
 }
 
+/**
+ * A declarator's initializer: the node after `=`.
+ * @param node - A variable_declarator.
+ * @param adapter - The TypeScript adapter.
+ * @returns The initializer, or undefined when the declarator has none.
+ */
+function declaratorValue(node: ASTNode, adapter: LanguageAdapter): ASTNode | undefined {
+  // The first child is the bound name or pattern; the value is the next child
+  // that is neither its type annotation nor a token.
+  return adapter.getChildren(node).slice(1)
+    .find((child) => !['=', 'equals', ':', 'type_annotation', '!'].includes(child.type));
+}
+
+/**
+ * The names a destructuring declarator binds. `const { db, env: { DB } } = ctx`
+ * reads `ctx.db` and `ctx.env.DB`, so each object-pattern name binds as that
+ * member of the initializer, resolved later through the root's declared type.
+ * When the initializer is not a name or member chain (a call, a literal), or
+ * the pattern is an array, the value is unknown: the name binds as `other`,
+ * which classifies as unproven, never as the unbound ambient-global it would
+ * otherwise read as.
+ *
+ * @param declarator - The variable_declarator.
+ * @param pattern - Its object_pattern or array_pattern.
+ * @param adapter - The TypeScript adapter.
+ * @param sourceCode - The file's source text.
+ * @returns One binding per bound name.
+ */
+function destructuredBindings(
+  declarator: ASTNode,
+  pattern: ASTNode,
+  adapter: LanguageAdapter,
+  sourceCode: string,
+): { name: string; binding: Binding }[] {
+  const value = declaratorValue(declarator, adapter);
+  const base = value ? describeValue(value, adapter, sourceCode) : null;
+  const from = base?.kind === 'identifier' ? { root: base.name, path: [] as readonly string[] }
+    : base?.kind === 'member' && base.root ? { root: base.root, path: base.path ?? [] }
+    : null;
+  if (pattern.type === 'object_pattern' && from) {
+    return objectPatternMembers(pattern, adapter, sourceCode, []).map(({ name, path }) => ({
+      name,
+      binding: { kind: 'variable', value: { kind: 'member', root: from.root, path: [...from.path, ...path] } },
+    }));
+  }
+  const names: string[] = [];
+  collectPatternNames(pattern, adapter, sourceCode, names);
+  return names.map((name) => ({ name, binding: { kind: 'variable', value: { kind: 'other' } } }));
+}
+
 function bindingFromDeclarator(node: ASTNode, adapter: LanguageAdapter, sourceCode: string): Binding {
   const children = adapter.getChildren(node);
   const typeNode = children.find((c) => c.type === 'type_annotation');
-  let valueNode: ASTNode | undefined;
-  let pastEquals = false;
-  for (const child of children) {
-    if (child.type === '=' || child.type === 'equals') { pastEquals = true; continue; }
-    if (child.type === ':' || child.type === 'type_annotation') continue;
-    if (pastEquals || (!valueNode && child.type !== 'identifier' && child.type !== 'object_pattern' && child.type !== 'array_pattern')) {
-      valueNode = child;
-      break;
-    }
-  }
+  const valueNode = declaratorValue(node, adapter);
   return {
     kind: 'variable',
     typeText: typeNode ? adapter.getNodeText(typeNode, sourceCode).trim() : undefined,

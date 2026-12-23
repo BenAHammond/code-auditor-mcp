@@ -10,6 +10,7 @@ import { describe, it, expect, beforeAll } from 'vitest';
 import { initializeLanguages, initParsers } from './index.js';
 import { parseOne } from '../phase/runner.js';
 import type { AstFile } from '../phase/types.js';
+import { buildBindingEnv, classifyRootIdentifier, extractInterfaceFields } from './provenance/receiverRoot.js';
 
 beforeAll(async () => {
   initializeLanguages();
@@ -51,5 +52,53 @@ function run(id: string) { const row = db.get(id); return row; }
     // A leading line: scope is the enclosing function's start offset, and 0 means file level.
     const code = '-- k\nfunction outer()\n  function inner() end\nend\n';
     expect(await declared('k.lua', code)).toEqual(['outer:function:file', 'inner:function:fn']);
+  });
+});
+
+/** Each destructured name with the value it is bound to. */
+async function destructured(content: string): Promise<Record<string, unknown>> {
+  const file = (await parseOne({ path: 'd.ts', content })) as AstFile;
+  return Object.fromEntries(file.adapter.declaredBindings(file.ast, file.source).map(({ name, binding }) => [name, binding.value]));
+}
+
+describe('declaredBindings: a destructuring declarator binds each name it introduces', () => {
+  it('shorthand and renamed names bind', async () => {
+    expect(await destructured('const { a, b: c } = load;\n')).toEqual({
+      a: { kind: 'member', root: 'load', path: ['a'] },
+      c: { kind: 'member', root: 'load', path: ['b'] },
+    });
+  });
+
+  it('nested and defaulted names bind', async () => {
+    expect(await destructured("const { env: { DB }, mode = 'x' } = ctx;\n")).toEqual({
+      DB: { kind: 'member', root: 'ctx', path: ['env', 'DB'] },
+      mode: { kind: 'member', root: 'ctx', path: ['mode'] },
+    });
+  });
+
+  it('a name destructured from a call is bound with an unknown value', async () => {
+    expect(await destructured('const { a } = load();\nconst [x, y] = pair;\n')).toEqual({
+      a: { kind: 'other' }, x: { kind: 'other' }, y: { kind: 'other' },
+    });
+  });
+
+  it('a destructured handle is classified as a database receiver', async () => {
+    const content = `import type { Pool } from 'pg';
+interface Ctx { db: Pool }
+export function run(ctx: Ctx, ids: string[]) {
+  const { db } = ctx;
+  return ids.map((id) => db.query('SELECT 1 FROM t WHERE id = $1', [id]));
+}
+`;
+    const file = (await parseOne({ path: 'h.ts', content })) as AstFile;
+    const env = {
+      provenance: new Map(),
+      bindings: buildBindingEnv(file.ast, file.adapter, file.source),
+      interfaceFields: extractInterfaceFields(file.ast, file.adapter, file.source),
+      adapter: file.adapter,
+      sourceCode: file.source,
+    };
+    // As \`ctx.db\` is: before, \`db\` had no binding and read as an ambient global (not-handle).
+    expect(classifyRootIdentifier('db', env)).toBe('handle');
   });
 });
