@@ -51,7 +51,7 @@ import {
 } from './luaSyntax.js';
 import { readLuaModule } from './luaModules.js';
 import { listedArguments } from '../callArguments.js';
-import { type ShapeGrammar, callTargetOf, memberAccessOf, literalStringValueOf, isTemplateLiteralOf, constructedTypeOf, objectKeysOf, declaredValuesOf } from '../syntaxShape.js';
+import { type ShapeGrammar, callTargetOf, memberAccessOf, literalStringValueOf, isTemplateLiteralOf, constructedTypeOf, objectKeysOf, declaredValuesOf, groupedExpressionOf, awaitedExpressionOf, indexedObjectOf } from '../syntaxShape.js';
 
 /** Where Lua keeps calls, member accesses (`t.f`, `t:m`) and string literals. */
 const LUA_SHAPES: ShapeGrammar = {
@@ -62,6 +62,8 @@ const LUA_SHAPES: ShapeGrammar = {
   interpolations: new Set(),
   contentFields: { string: 'content' },
   records: { table_constructor: { entries: { field: 'name' } } },
+  parentheses: new Set(['parenthesized_expression']),
+  indexes: { bracket_index_expression: 'table' },
 };
 
 /** Thrown by {@link TreeSitterLuaAdapter.parse} for a chunk that does not compile. */
@@ -129,7 +131,7 @@ export function luaFunctionInfo(fn: LuaFunctionEntry): FunctionInfo {
  * The NodePredicates role for Lua, layered under the adapter as the Go and
  * TypeScript adapters layer theirs.
  */
-class LuaPredicates implements NodePredicates {
+class LuaPredicates {
   // -- Predicates -------------------------------------------------------------
 
   /** @param _node - Any node. @returns False: Lua has no class construct. */
@@ -172,10 +174,6 @@ class LuaPredicates implements NodePredicates {
 
   memberAccess(node: ASTNode): MemberAccess | null {
     return memberAccessOf(LUA_SHAPES, node);
-  }
-
-  declaredValues(node: ASTNode): DeclaredValue[] {
-    return declaredValuesOf(LUA_SHAPES, node);
   }
 
   literalStringValue(node: ASTNode): string | null {
@@ -240,10 +238,29 @@ class LuaPredicates implements NodePredicates {
   }
 }
 
+/** Lua's answers about declarations and the expressions that wrap others (parentheses, bracket index). */
+class LuaExpressionShapes extends LuaPredicates implements NodePredicates {
+  declaredValues(node: ASTNode): DeclaredValue[] {
+    return declaredValuesOf(LUA_SHAPES, node);
+  }
+
+  groupedExpression(node: ASTNode): ASTNode | null {
+    return groupedExpressionOf(LUA_SHAPES, node);
+  }
+
+  awaitedExpression(node: ASTNode): ASTNode | null {
+    return awaitedExpressionOf(LUA_SHAPES, node);
+  }
+
+  indexedObject(node: ASTNode): ASTNode | null {
+    return indexedObjectOf(LUA_SHAPES, node);
+  }
+}
+
 /**
  * Lua adapter: parse + navigation + function extraction.
  */
-export class TreeSitterLuaAdapter extends LuaPredicates implements LanguageAdapter {
+export class TreeSitterLuaAdapter extends LuaExpressionShapes implements LanguageAdapter {
   readonly name = 'lua';
   readonly fileExtensions = LUA_EXTENSIONS;
 

@@ -362,7 +362,7 @@ function matchesNodePattern(
  * The NodePredicates role for JSON (it has no code constructs), layered under
  * the adapter as the Go and TypeScript adapters layer theirs.
  */
-class JsonPredicates implements NodePredicates {
+class JsonPredicates {
   // -- Predicates (JSON has none of these) ----------------------------------
 
   /**
@@ -395,8 +395,6 @@ class JsonPredicates implements NodePredicates {
   callTarget(_call: ASTNode): CallTarget | null { return null; }
   /** JSON has no member accesses. */
   memberAccess(_node: ASTNode): MemberAccess | null { return null; }
-  /** JSON declares nothing. @returns An empty list. */
-  declaredValues(_node: ASTNode): DeclaredValue[] { return []; }
   /** JSON string values are data, not code literals; readers never ask. */
   literalStringValue(_node: ASTNode): string | null { return null; }
   isTemplateLiteral(_node: ASTNode): boolean { return false; }
@@ -433,13 +431,25 @@ class JsonPredicates implements NodePredicates {
   isVariableDeclaration(_node: ASTNode): boolean { return false; }
 }
 
+/** JSON has no declarations or expression wrappers: every answer is empty. */
+class JsonExpressionShapes extends JsonPredicates implements NodePredicates {
+  /** JSON declares nothing. @returns An empty list. */
+  declaredValues(_node: ASTNode): DeclaredValue[] { return []; }
+  /** JSON has no groupings. @returns null. */
+  groupedExpression(_node: ASTNode): ASTNode | null { return null; }
+  /** JSON has no await. @returns null. */
+  awaitedExpression(_node: ASTNode): ASTNode | null { return null; }
+  /** JSON has no index access. @returns null. */
+  indexedObject(_node: ASTNode): ASTNode | null { return null; }
+}
+
 /**
  * JSON adapter. Every program-construct method is a stub: JSON is data, not
  * code. The one real method is {@link parse}, which produces a positioned
  * value tree so the `schema-json` producer can read a schema object's fields
  * with their real line/column.
  */
-export class JsonAdapter extends JsonPredicates implements LanguageAdapter {
+export class JsonAdapter extends JsonExpressionShapes implements LanguageAdapter {
   readonly name = 'json';
   readonly fileExtensions = ['.json'];
 

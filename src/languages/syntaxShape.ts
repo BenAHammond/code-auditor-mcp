@@ -37,6 +37,12 @@ export interface ShapeGrammar {
   readonly declarators?: Readonly<Record<string, readonly [string, string]>>;
   /** Node types that hold a comma-separated list of names or values in a declaration (Go's `expression_list`). */
   readonly lists?: ReadonlySet<string>;
+  /** Node types that only group one expression in parentheses. */
+  readonly parentheses?: ReadonlySet<string>;
+  /** Node types that await one expression (TypeScript `await x`); absent when the language has none. */
+  readonly awaits?: ReadonlySet<string>;
+  /** Index-access node type → the field holding the indexed object (`a[i]` → `a`). */
+  readonly indexes?: Readonly<Record<string, string>>;
 }
 
 /** Where one object-literal kind keeps its entries' keys. */
@@ -69,6 +75,46 @@ export function memberAccessOf(grammar: ShapeGrammar, node: ASTNode): MemberAcce
   const object = wrapped(node, raw.childForFieldName(fields[0]));
   const property = raw.childForFieldName(fields[1]);
   return object && property ? { object, property: property.text } : null;
+}
+
+/**
+ * The expression a parenthesized grouping holds: `(x)` gives `x`.
+ *
+ * @param grammar - The file's shape table.
+ * @param node - Any node.
+ * @returns The grouped expression, or null for anything that is not a grouping.
+ */
+export function groupedExpressionOf(grammar: ShapeGrammar, node: ASTNode): ASTNode | null {
+  return grammar.parentheses?.has(getRawNode(node).type) ? soleOperand(node) : null;
+}
+
+/**
+ * The operand of an await: `await x` gives `x`.
+ *
+ * @param grammar - The file's shape table.
+ * @param node - Any node.
+ * @returns The awaited expression, or null for anything that is not an await.
+ */
+export function awaitedExpressionOf(grammar: ShapeGrammar, node: ASTNode): ASTNode | null {
+  return grammar.awaits?.has(getRawNode(node).type) ? soleOperand(node) : null;
+}
+
+/**
+ * The object an index access reads from: `a[i]` gives `a`.
+ *
+ * @param grammar - The file's shape table.
+ * @param node - Any node.
+ * @returns The indexed object, or null for anything that is not an index access.
+ */
+export function indexedObjectOf(grammar: ShapeGrammar, node: ASTNode): ASTNode | null {
+  const raw = getRawNode(node);
+  const field = grammar.indexes?.[raw.type];
+  return field ? wrapped(node, raw.childForFieldName(field)) : null;
+}
+
+/** The first named child of a wrapper node: the expression it wraps. */
+function soleOperand(node: ASTNode): ASTNode | null {
+  return (node.children ?? []).find((c) => getRawNode(c).isNamed) ?? null;
 }
 
 /**

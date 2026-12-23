@@ -720,11 +720,8 @@ function joinPartial(parts: readonly string[][]): string[] {
  */
 function unwrapExpression(node: ASTNode, adapter: LanguageAdapter): ASTNode {
   let current = node;
-  while (current.type === 'parenthesized_expression' || current.type === 'await_expression') {
-    const inner = adapter.getChildren(current).find((c) => c.type !== '(' && c.type !== ')' && c.type !== 'await');
-    if (!inner) break;
-    current = inner;
-  }
+  for (let inner = adapter.groupedExpression(current) ?? adapter.awaitedExpression(current); inner;
+    inner = adapter.groupedExpression(current) ?? adapter.awaitedExpression(current)) current = inner;
   return current;
 }
 

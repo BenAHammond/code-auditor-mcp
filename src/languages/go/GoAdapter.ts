@@ -52,7 +52,7 @@ import type {
 import { NOT_A_LOOP } from '../types.js';
 import { functionDeclarationBindings } from '../tree-sitter/functionDeclarationBindings.js';
 import { listedArguments } from '../callArguments.js';
-import { type ShapeGrammar, callTargetOf, memberAccessOf, literalStringValueOf, isTemplateLiteralOf, constructedTypeOf, objectKeysOf, declaredValuesOf } from '../syntaxShape.js';
+import { type ShapeGrammar, callTargetOf, memberAccessOf, literalStringValueOf, isTemplateLiteralOf, constructedTypeOf, objectKeysOf, declaredValuesOf, groupedExpressionOf, awaitedExpressionOf, indexedObjectOf } from '../syntaxShape.js';
 
 /** Where Go keeps calls, member accesses (selectors) and string literals. */
 const GO_SHAPES: ShapeGrammar = {
@@ -64,6 +64,8 @@ const GO_SHAPES: ShapeGrammar = {
   records: { composite_literal: { body: 'body', entries: { keyed_element: 'key' }, keyWrapper: 'literal_element' } },
   declarators: { short_var_declaration: ['left', 'right'], var_spec: ['name', 'value'], const_spec: ['name', 'value'] },
   lists: new Set(['expression_list']),
+  parentheses: new Set(['parenthesized_expression']),
+  indexes: { index_expression: 'operand' },
 };
 import { advancesFromWholeResult } from '../loopCursor.js';
 
@@ -686,10 +688,6 @@ class GoPredicates extends GoExtraction {
     return memberAccessOf(GO_SHAPES, node);
   }
 
-  declaredValues(node: ASTNode): DeclaredValue[] {
-    return declaredValuesOf(GO_SHAPES, node);
-  }
-
   literalStringValue(node: ASTNode): string | null {
     return literalStringValueOf(GO_SHAPES, node);
   }
@@ -753,6 +751,25 @@ class GoPredicates extends GoExtraction {
   }
 }
 
+/** Go's answers about declarations and the expressions that wrap others (parentheses, index access). */
+class GoExpressionShapes extends GoPredicates {
+  declaredValues(node: ASTNode): DeclaredValue[] {
+    return declaredValuesOf(GO_SHAPES, node);
+  }
+
+  groupedExpression(node: ASTNode): ASTNode | null {
+    return groupedExpressionOf(GO_SHAPES, node);
+  }
+
+  awaitedExpression(node: ASTNode): ASTNode | null {
+    return awaitedExpressionOf(GO_SHAPES, node);
+  }
+
+  indexedObject(node: ASTNode): ASTNode | null {
+    return indexedObjectOf(GO_SHAPES, node);
+  }
+}
+
 // ---------------------------------------------------------------------------
 // Optional capabilities slice
 // ---------------------------------------------------------------------------
@@ -796,7 +813,7 @@ function goWaitsEachPass(statements: readonly (TreeSitterNode | null)[]): boolea
 }
 
 /** Go's answers about names: plain name references, package-bound names and declared bindings. */
-class GoNameShapes extends GoPredicates {
+class GoNameShapes extends GoExpressionShapes {
   /**
    * The file's function declarations as bindings; methods, vars and types are not read.
    * @param ast - The parsed file.

@@ -324,6 +324,12 @@ export interface NodePredicates {
    * Empty for anything that is not a declaration.
    */
   declaredValues(node: ASTNode): DeclaredValue[];
+  /** The expression inside parentheses (`(x)` → `x`); null for anything else. */
+  groupedExpression(node: ASTNode): ASTNode | null;
+  /** The operand of an await (`await x` → `x`); null for anything else, and always in languages without await. */
+  awaitedExpression(node: ASTNode): ASTNode | null;
+  /** The object an index access reads from (`a[i]` → `a`); null for anything else. */
+  indexedObject(node: ASTNode): ASTNode | null;
   /** A string literal's runtime value; null when it interpolates, or for anything else. */
   literalStringValue(node: ASTNode): string | null;
   /** Whether the node is a template literal (a string kind that may interpolate, such as a TypeScript backtick string); false in languages without one. */

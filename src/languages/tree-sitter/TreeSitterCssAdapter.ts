@@ -205,6 +205,21 @@ class CssShapeSupport extends CssAstSupport {
     return [];
   }
 
+  /** CSS has no expression groupings. @returns null. */
+  groupedExpression(_node: ASTNode): ASTNode | null {
+    return null;
+  }
+
+  /** CSS has no await. @returns null. */
+  awaitedExpression(_node: ASTNode): ASTNode | null {
+    return null;
+  }
+
+  /** CSS has no index access. @returns null. */
+  indexedObject(_node: ASTNode): ASTNode | null {
+    return null;
+  }
+
   /** CSS strings are declaration values, not code literals; readers never ask. @returns Null. */
   literalStringValue(_node: ASTNode): string | null {
     return null;

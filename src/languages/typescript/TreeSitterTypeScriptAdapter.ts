@@ -58,7 +58,7 @@ import { listedArguments } from '../callArguments.js';
 import { advancesFromWholeResult } from '../loopCursor.js';
 import { tsHandedHandle } from './tsHandedHandle.js';
 import { tsRepeatingLoops } from './tsLoopRepeats.js';
-import { type ShapeGrammar, callTargetOf, memberAccessOf, literalStringValueOf, isTemplateLiteralOf, constructedTypeOf, objectKeysOf, declaredValuesOf } from '../syntaxShape.js';
+import { type ShapeGrammar, callTargetOf, memberAccessOf, literalStringValueOf, isTemplateLiteralOf, constructedTypeOf, objectKeysOf, declaredValuesOf, groupedExpressionOf, awaitedExpressionOf, indexedObjectOf } from '../syntaxShape.js';
 
 /** Where TypeScript/JavaScript keeps calls, member accesses and string literals. */
 const TS_SHAPES: ShapeGrammar = {
@@ -72,6 +72,9 @@ const TS_SHAPES: ShapeGrammar = {
   calleeWrappers: new Set(['await_expression']),
   records: { object: { entries: { pair: 'key', shorthand_property_identifier: '', method_definition: 'name' } } },
   declarators: { variable_declarator: ['name', 'value'] },
+  parentheses: new Set(['parenthesized_expression']),
+  awaits: new Set(['await_expression']),
+  indexes: { subscript_expression: 'object' },
 };
 
 // ---------------------------------------------------------------------------
@@ -1038,10 +1041,6 @@ class TsPredicatesOptional extends TsPublicApi {
     return memberAccessOf(TS_SHAPES, node);
   }
 
-  declaredValues(node: ASTNode): DeclaredValue[] {
-    return declaredValuesOf(TS_SHAPES, node);
-  }
-
   literalStringValue(node: ASTNode): string | null {
     return literalStringValueOf(TS_SHAPES, node);
   }
@@ -1108,8 +1107,27 @@ class TsPredicatesOptional extends TsPublicApi {
   }
 }
 
+/** TypeScript's answers about declarations and the expressions that wrap others (parentheses, await, index access). */
+class TsExpressionShapes extends TsPredicatesOptional {
+  declaredValues(node: ASTNode): DeclaredValue[] {
+    return declaredValuesOf(TS_SHAPES, node);
+  }
+
+  groupedExpression(node: ASTNode): ASTNode | null {
+    return groupedExpressionOf(TS_SHAPES, node);
+  }
+
+  awaitedExpression(node: ASTNode): ASTNode | null {
+    return awaitedExpressionOf(TS_SHAPES, node);
+  }
+
+  indexedObject(node: ASTNode): ASTNode | null {
+    return indexedObjectOf(TS_SHAPES, node);
+  }
+}
+
 /** TypeScript's answers about names: plain name references and namespace-bound names. */
-class TsNameShapes extends TsPredicatesOptional {
+class TsNameShapes extends TsExpressionShapes {
   /** @param node - Any node. @returns Whether it is a plain `identifier` name reference. */
   isIdentifier(node: ASTNode): boolean {
     return node.type === 'identifier';

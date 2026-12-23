@@ -1057,38 +1057,19 @@ export function extractTopLevelIdentifiers(
 /**
  * The root identifier a value node resolves to, or null when the value is not a
  * bare identifier chain (e.g. a binary expression or literal). Descends through
- * `await_expression`, `parenthesized_expression`, `call_expression`/
- * `new_expression` (via their callee), `member_expression`/`selector_expression`
- * (via their receiver), and `subscript_expression` (via their object).
+ * awaits and parentheses, calls and constructions (via their callee), member
+ * accesses (via their object) and index accesses (via the indexed object).
  */
 function rootIdentifierNode(node: ASTNode, adapter: LanguageAdapter): ASTNode | null {
   let current = node;
   for (let depth = 0; depth < 64; depth++) {
-    const t = adapter.getNodeType(current);
-    if (t === 'identifier') return current;
-    const children = adapter.getChildren(current) ?? [];
-    let next: ASTNode | null = null;
-    if (t === 'await_expression') {
-      next = children.find((c) => adapter.getNodeType(c) !== 'await') ?? null;
-    } else if (t === 'parenthesized_expression') {
-      next = children.find((c) => {
-        const ct = adapter.getNodeType(c);
-        return ct !== '(' && ct !== ')';
-      }) ?? null;
-    } else if (adapter.callTarget(current)) {
-      next = getCallExpressionCallee(current, adapter);
-    } else if (adapter.constructedType(current)) {
-      next = adapter.constructedType(current);
-    } else if (adapter.memberAccess(current)) {
-      next = adapter.memberAccess(current)?.object ?? null;
-    } else if (t === 'subscript_expression') {
-      next = children.find((c) => {
-        const ct = adapter.getNodeType(c);
-        return ct !== '[' && ct !== ']';
-      }) ?? null;
-    } else {
-      break;
-    }
+    if (adapter.isIdentifier(current)) return current;
+    const next = adapter.awaitedExpression(current)
+      ?? adapter.groupedExpression(current)
+      ?? (adapter.callTarget(current) ? getCallExpressionCallee(current, adapter) : null)
+      ?? adapter.constructedType(current)
+      ?? adapter.memberAccess(current)?.object
+      ?? adapter.indexedObject(current);
     if (!next) break;
     current = next;
   }
