@@ -539,6 +539,10 @@ export interface LoopShape {
    *  the top level (`if len(page) == 0 { return }`, `if (!rows.length) break`):
    *  it drains a source a page at a time. */
   drainsPages?: boolean;
+  /** Its body waits on every pass, at the top level (`await sleep(ms)`,
+   *  `time.Sleep(d)`, `<-ticker.C`): it polls, repeating once per wait rather
+   *  than once per item. A wait only on an error path does not count. */
+  waitsEachPass?: boolean;
 }
 
 /** The shape of anything that is not a loop: data-driven, as a conservative default. */

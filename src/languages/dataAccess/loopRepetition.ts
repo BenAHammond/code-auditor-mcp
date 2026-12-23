@@ -31,6 +31,7 @@ export function loopPasses(call: ASTNode, loops: readonly ASTNode[], adapter: La
       endsInExit: shape.endsInExit,
       advancesArgument: [...args].some((name) => shape.writes.has(name)),
       drainsPages: shape.drainsPages ?? false,
+      waitsEachPass: shape.waitsEachPass ?? false,
     };
   });
 }
@@ -46,7 +47,9 @@ export function loopPasses(call: ASTNode, loops: readonly ASTNode[], adapter: La
  *   reads or writes a batch of rows, and one of its arguments is a value the
  *   loop advances;
  * - it drains pages: it walks no collection and leaves as soon as a fetch comes
- *   back empty, so every statement in it runs once per page.
+ *   back empty, so every statement in it runs once per page;
+ * - it polls: it waits on every pass before running again, so it repeats once
+ *   per wait, not once per item.
  * One loop over data anywhere in the chain makes it per-item again.
  *
  * @param passes The loops around the query, innermost first.
@@ -57,7 +60,8 @@ export function repeatsPerItem(passes: readonly LoopPass[], batch: boolean): boo
   return !passes.every((pass) =>
     pass.walks === 'literal' || pass.walks === 'batch' || pass.endsInExit
     || (pass.walks === 'none' && batch && pass.advancesArgument)
-    || (pass.walks === 'none' && pass.drainsPages === true));
+    || (pass.walks === 'none' && pass.drainsPages === true)
+    || pass.waitsEachPass === true);
 }
 
 /**

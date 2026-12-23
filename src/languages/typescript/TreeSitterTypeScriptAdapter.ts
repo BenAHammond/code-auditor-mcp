@@ -1304,17 +1304,18 @@ class TsScopeStatic extends TsPredicatesOptional {
     const endsInExit = last?.type === 'return_statement' || last?.type === 'break_statement' || last?.type === 'throw_statement';
     const writes = tsWrittenNames(n);
     const drainsPages = body?.type === 'statement_block' && tsDrainsPages(body);
+    const waitsEachPass = body?.type === 'statement_block' && tsWaitsEachPass(body);
     switch (n.type) {
       case 'for_in_statement':
-        return { walks: this.isSourceFixedArray(n.childForFieldName('right')) ? 'literal' : 'data', endsInExit, writes };
+        return { walks: this.isSourceFixedArray(n.childForFieldName('right')) ? 'literal' : 'data', endsInExit, writes, waitsEachPass };
       case 'for_statement': {
         const condition = n.childForFieldName('condition');
-        if (condition?.type === 'empty_statement') return { walks: 'none', endsInExit, writes, drainsPages };
-        return { walks: stepsByBatch(n.childForFieldName('increment')) ? 'batch' : 'data', endsInExit, writes };
+        if (condition?.type === 'empty_statement') return { walks: 'none', endsInExit, writes, drainsPages, waitsEachPass };
+        return { walks: stepsByBatch(n.childForFieldName('increment')) ? 'batch' : 'data', endsInExit, writes, waitsEachPass };
       }
       case 'while_statement':
       case 'do_statement':
-        return { walks: 'none', endsInExit, writes, drainsPages };
+        return { walks: 'none', endsInExit, writes, drainsPages, waitsEachPass };
       case 'call_expression': {
         const callee = n.childForFieldName('function');
         const overLiteral = callee?.type === 'member_expression' && this.isSourceFixedArray(callee.childForFieldName('object'));
@@ -2781,6 +2782,29 @@ function tsDrainsPages(body: TreeSitterNode): boolean {
   return body.namedChildren.some((s) => {
     const tested = s?.type === 'if_statement' ? tsLeavesWhenEmpty(s) : null;
     return tested !== null && advancesFromWholeResult(values, tested);
+  });
+}
+
+/** Calls whose awaited result is a pause: `sleep(ms)`, `delay(ms)`, timers/promises `setTimeout(ms)`, `step.sleep(…)`. */
+const TS_WAIT_CALLEES = /^(?:sleep|delay|setTimeout)$/;
+
+/**
+ * Does a TypeScript loop body wait on every pass: a top-level `await` of a
+ * pause (`await sleep(ms)`, `await step.sleep(name, d)`, `await new
+ * Promise((r) => setTimeout(r, ms))`)? A pause inside a branch or a `catch`
+ * runs only on that path and does not count.
+ */
+function tsWaitsEachPass(body: TreeSitterNode): boolean {
+  return body.namedChildren.some((s) => {
+    const expr = s?.type === 'expression_statement' ? s.namedChild(0) : null;
+    const awaited = expr?.type === 'await_expression' ? expr.namedChild(0) : null;
+    if (awaited?.type === 'new_expression') {
+      return awaited.childForFieldName('constructor')?.text === 'Promise' && /\bsetTimeout\s*\(/.test(awaited.text);
+    }
+    if (awaited?.type !== 'call_expression') return false;
+    const callee = awaited.childForFieldName('function');
+    const name = callee?.type === 'member_expression' ? callee.childForFieldName('property')?.text : callee?.text;
+    return TS_WAIT_CALLEES.test(name ?? '');
   });
 }
 

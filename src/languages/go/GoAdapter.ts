@@ -708,10 +708,11 @@ class GoPredicates extends GoExtraction {
     const endsInExit = last?.type === 'return_statement' || last?.type === 'break_statement';
     const writes = goWrittenNames(n);
     const range = n.namedChildren.find((c) => c?.type === 'range_clause');
-    if (range) return { walks: goRangesOverLiteral(range.childForFieldName('right')) ? 'literal' : 'data', endsInExit, writes };
+    const waitsEachPass = goWaitsEachPass(statements?.namedChildren ?? []);
+    if (range) return { walks: goRangesOverLiteral(range.childForFieldName('right')) ? 'literal' : 'data', endsInExit, writes, waitsEachPass };
     const clause = n.namedChildren.find((c) => c?.type === 'for_clause');
     const drainsPages = goDrainsPages(statements?.namedChildren ?? []);
-    return { walks: clause?.childForFieldName('condition') ? 'data' : 'none', endsInExit, writes, drainsPages };
+    return { walks: clause?.childForFieldName('condition') ? 'data' : 'none', endsInExit, writes, drainsPages, waitsEachPass };
   }
 
   isStringLiteral(node: ASTNode): boolean {
@@ -767,6 +768,22 @@ function goDrainsPages(statements: readonly (TreeSitterNode | null)[]): boolean 
   return statements.some((s) => {
     const tested = s?.type === 'if_statement' ? goLeavesWhenEmpty(s) : null;
     return tested !== null && advancesFromWholeResult(values, tested);
+  });
+}
+
+/**
+ * Does a Go loop body wait on every pass: a top-level `time.Sleep(d)`, or a
+ * top-level receive from a timer (`<-time.After(d)`, `<-ticker.C`)? A pause
+ * inside an `if err != nil` branch runs only on that path and does not count.
+ */
+function goWaitsEachPass(statements: readonly (TreeSitterNode | null)[]): boolean {
+  return statements.some((s) => {
+    const expr = s?.type === 'expression_statement' ? s.namedChild(0) : null;
+    if (expr?.type === 'call_expression') return expr.childForFieldName('function')?.text === 'time.Sleep';
+    if (expr?.type !== 'unary_expression' || expr.childForFieldName('operator')?.text !== '<-') return false;
+    const from = expr.childForFieldName('operand');
+    if (from?.type === 'call_expression') return from.childForFieldName('function')?.text === 'time.After';
+    return from?.type === 'selector_expression' && from.childForFieldName('field')?.text === 'C';
   });
 }
 

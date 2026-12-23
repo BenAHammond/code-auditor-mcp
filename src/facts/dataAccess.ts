@@ -19,6 +19,8 @@ export interface LoopPass {
   readonly advancesArgument: boolean;
   /** It leaves when a fetched page comes back empty (see `LoopShape.drainsPages`). */
   readonly drainsPages?: boolean;
+  /** It waits at the top of every pass: a poll (see `LoopShape.waitsEachPass`). */
+  readonly waitsEachPass?: boolean;
 }
 
 /**
