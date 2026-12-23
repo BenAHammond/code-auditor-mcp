@@ -86,14 +86,12 @@ function stringTextRanges(file: ReaderFile): [number, number][] {
   const ranges: [number, number][] = [];
   const stack = [file.ast.root];
   for (let node = stack.pop(); node; node = stack.pop()) {
-    const type = adapter.getNodeType(node);
-    if (type === 'string' || type === 'template_string') {
+    if (adapter.isStringLiteral(node)) {
       let at = node.range[0];
-      for (const child of adapter.getChildren(node)) {
-        if (adapter.getNodeType(child) !== 'template_substitution') continue;
-        ranges.push([at, child.range[0]]);
-        at = child.range[1];
-        stack.push(child);
+      for (const value of adapter.interpolatedValues(node) ?? []) {
+        ranges.push([at, value.range[0]]);
+        at = value.range[1];
+        stack.push(value);
       }
       ranges.push([at, node.range[1]]);
       continue;

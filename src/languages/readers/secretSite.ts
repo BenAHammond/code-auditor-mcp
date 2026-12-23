@@ -8,8 +8,8 @@ import type { ASTNode, LanguageAdapter } from '../types.js';
 export const ARGUMENT_PUNCTUATION = new Set(['(', ')', ',', 'comment']);
 
 /**
- * The raw text of a string literal: its `string_fragment` child (the content
- * without quotes) when it has one, else the text with one pair of matching
+ * The raw text of a string literal: its literal pieces (the content without
+ * quotes) when the grammar names them, else the text with one pair of matching
  * quote or backtick delimiters stripped.
  * @param node - A string literal node.
  * @param adapter - The file's language adapter.
@@ -17,8 +17,8 @@ export const ARGUMENT_PUNCTUATION = new Set(['(', ')', ',', 'comment']);
  * @returns The literal's content; the empty string for an empty literal.
  */
 export function stringValue(node: ASTNode, adapter: LanguageAdapter, sourceCode: string): string {
-  const frag = node.children?.find((c) => c.type === 'string_fragment');
-  if (frag) return adapter.getNodeText(frag, sourceCode);
+  const pieces = adapter.literalPieces(node)?.filter((p): p is string => p !== null);
+  if (pieces && pieces.length > 0) return pieces.join('');
   let text = adapter.getNodeText(node, sourceCode).trim();
   if (
     (text.startsWith("'") && text.endsWith("'")) ||

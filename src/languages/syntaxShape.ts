@@ -65,6 +65,8 @@ export interface ShapeGrammar {
   readonly controlBlocks?: ReadonlySet<string>;
   /** Node types an expression ends at when climbing out of it: statements, declarators, blocks. */
   readonly statementBoundaries?: ReadonlySet<string>;
+  /** Comment node types. */
+  readonly comments?: ReadonlySet<string>;
   /** Node types that declare a type rather than hold code. */
   readonly typeDeclarations?: ReadonlySet<string>;
 }
@@ -538,6 +540,10 @@ export function withShapes<TBase extends Constructor>(Base: TBase, grammar: Shap
 
     isStatementBoundary(node: ASTNode): boolean {
       return grammar.statementBoundaries?.has(node.type) ?? false;
+    }
+
+    isComment(node: ASTNode): boolean {
+      return grammar.comments?.has(node.type) ?? false;
     }
 
     isTypeDeclaration(node: ASTNode): boolean {

@@ -10,6 +10,7 @@ const CONSOLE_PRINTS = new Set(['log', 'info', 'debug', 'trace', 'dir', 'dirxml'
 /** TypeScript / JavaScript leftover syntax, and findLeftovers' default for a language without its own. */
 export const TS_LEFTOVER_SYNTAX: LeftoverSyntax = {
   printsAreOutput: () => false,
+  isDebuggerStatement: (node) => node.type === 'debugger_statement',
   isDebugPrint(callee) {
     const [object, method, ...rest] = callee.split('.');
     return object === 'console' && rest.length === 0 && CONSOLE_PRINTS.has(method);

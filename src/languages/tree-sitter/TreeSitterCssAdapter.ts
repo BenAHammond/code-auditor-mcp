@@ -178,7 +178,7 @@ class CssAstSupport extends CssParserCore {
 }
 
 /** CSS/SCSS has none of the code shapes (calls, members, strings, declarations, records, control flow): every shape reader answers null, false or empty. */
-const CSS_SHAPES: ShapeGrammar = { calls: {}, members: {}, escapedStrings: new Set(), rawStrings: new Set(), interpolations: new Set() };
+const CSS_SHAPES: ShapeGrammar = { calls: {}, members: {}, escapedStrings: new Set(), rawStrings: new Set(), interpolations: new Set(), comments: new Set(['comment', 'js_comment']) };
 
 // ---------------------------------------------------------------------------
 // Extraction + predicates slice (all stubs for CSS/SCSS)

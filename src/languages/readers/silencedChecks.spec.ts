@@ -23,7 +23,7 @@ beforeAll(async () => {
 async function silenced(file: string, source: string): Promise<string[]> {
   const adapter = LanguageRegistry.getInstance().getAdapterForFile(file)!;
   const ast = await adapter.parse(file, source);
-  return findSilencedChecks(ast.root, source, adapter.name, file).map((c) => `${c.line}:${c.construct}`);
+  return findSilencedChecks(ast.root, source, adapter, file).map((c) => `${c.line}:${c.construct}`);
 }
 
 describe('silenced-check — tests', () => {
@@ -131,7 +131,7 @@ describe('silenced-check — suppression comments', () => {
     const source = ['package svc', '', 'func f() {', '\tg() //nolint', '}'].join('\n');
     const adapter = LanguageRegistry.getInstance().getAdapterForFile(file)!;
     const ast = await adapter.parse(file, source);
-    const facts = findSilencedChecks(ast.root, source, adapter.name).map((c) => ({ ...c, file }));
+    const facts = findSilencedChecks(ast.root, source, adapter).map((c) => ({ ...c, file }));
     const findings = detectSilencedChecks(facts);
     expect(findings.map((f) => f.ruleId)).toEqual(['silenced-check']);
     expect(findings.map((f) => `${f.file}:${f.line}`)).toEqual(['svc.go:4']);

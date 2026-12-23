@@ -459,6 +459,7 @@ class JsonExpressionShapes extends JsonPredicates implements NodePredicates {
   literalPieces(_node: ASTNode): (string | null)[] | null { return null; }
   isControlBlock(_node: ASTNode): boolean { return false; }
   isStatementBoundary(_node: ASTNode): boolean { return false; }
+  isComment(_node: ASTNode): boolean { return false; }
   isTypeDeclaration(_node: ASTNode): boolean { return false; }
   binaryParts(_node: ASTNode): BinaryParts | null { return null; }
   conditionalParts(_node: ASTNode): ConditionalParts | null { return null; }

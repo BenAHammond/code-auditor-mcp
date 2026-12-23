@@ -33,7 +33,7 @@ function adapterFor(file: string) {
 async function leftovers(file: string, source: string): Promise<string[]> {
   const adapter = adapterFor(file);
   const ast = await adapter.parse(file, source);
-  return findLeftovers(ast.root, source, adapter.name).map((l) => `${l.line}:${l.kind}:${l.construct}`);
+  return findLeftovers(ast.root, source, adapter).map((l) => `${l.line}:${l.kind}:${l.construct}`);
 }
 
 describe('openingMarker', () => {
@@ -86,7 +86,7 @@ describe('leftovers — Go', () => {
     const source = 'package svc\n\nimport "fmt"\n\n// TODO: remove\nfunc F() { fmt.Println("x") }\n';
     const adapter = adapterFor(file);
     const ast = await adapter.parse(file, source);
-    const findings = detectLeftovers(findLeftovers(ast.root, source, adapter.name).map((l) => ({ ...l, file })));
+    const findings = detectLeftovers(findLeftovers(ast.root, source, adapter).map((l) => ({ ...l, file })));
     expect(findings.map((f) => f.ruleId)).toEqual(['work-marker', 'debug-print']);
     expect(findings.map((f) => `${f.file}:${f.line}`)).toEqual(['svc.go:5', 'svc.go:6']);
   });

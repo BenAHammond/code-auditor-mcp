@@ -11,7 +11,7 @@
  *   stdout. A program whose stdout is its output prints on purpose, so a file
  *   that opens with a `#!` line and a Go `package main` are not read for prints.
  */
-import type { ASTNode } from '../types.js';
+import type { ASTNode, LanguageAdapter } from '../types.js';
 import { GO_LEFTOVER_SYNTAX } from '../go/leftoverSyntax.js';
 import { TS_LEFTOVER_SYNTAX } from '../typescript/leftoverSyntax.js';
 
@@ -35,6 +35,8 @@ export interface LeftoverSyntax {
   printsAreOutput(source: string): boolean;
   /** Whether a call's callee, whitespace removed, prints to stdout. */
   isDebugPrint(callee: string): boolean;
+  /** Whether a node is a debugger breakpoint statement; absent when the language has none. */
+  isDebuggerStatement?(node: ASTNode): boolean;
 }
 
 /** Each language's answers; a language with none of its own is read as TypeScript. */
@@ -57,26 +59,27 @@ export function openingMarker(comment: string): string | null {
  * Every leftover in one parsed file.
  * @param root - The file's AST root.
  * @param source - The file's source text.
- * @param language - The file's language.
+ * @param adapter - The file's language adapter.
  * @returns The leftovers, in source order.
  */
-export function findLeftovers(root: ASTNode, source: string, language: string): Leftover[] {
+export function findLeftovers(root: ASTNode, source: string, adapter: LanguageAdapter): Leftover[] {
   const out: Leftover[] = [];
   const text = (n: ASTNode): string => source.slice(n.range[0], n.range[1]);
   const at = (n: ASTNode, kind: LeftoverKind, construct: string): void => {
     out.push({ line: n.location.start.line, column: n.location.start.column + 1, kind, construct });
   };
-  const syntax = SYNTAX[language] ?? TS_LEFTOVER_SYNTAX;
+  const syntax = SYNTAX[adapter.name] ?? TS_LEFTOVER_SYNTAX;
   const printsAreOutput = source.startsWith('#!') || syntax.printsAreOutput(source);
 
   const visit = (node: ASTNode): void => {
-    if (node.type === 'comment') {
+    const call = printsAreOutput ? null : adapter.callTarget(node);
+    if (adapter.isComment(node)) {
       const marker = openingMarker(text(node));
       if (marker) at(node, 'work-marker', marker);
-    } else if (node.type === 'debugger_statement') {
+    } else if (syntax.isDebuggerStatement?.(node)) {
       at(node, 'debugger', 'debugger');
-    } else if (node.type === 'call_expression' && !printsAreOutput) {
-      const callee = text(node.children?.[0] ?? node).replace(/\s+/g, '');
+    } else if (call) {
+      const callee = text(call.callee ?? node).replace(/\s+/g, '');
       if (syntax.isDebugPrint(callee)) at(node, 'debug-print', callee);
     }
     for (const child of node.children ?? []) visit(child);

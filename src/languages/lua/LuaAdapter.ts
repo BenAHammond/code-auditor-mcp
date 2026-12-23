@@ -69,6 +69,7 @@ const LUA_SHAPES: ShapeGrammar = {
   functions: new Set(['function_declaration', 'function_definition']),
   controlBlocks: new Set(['if_statement', 'for_statement', 'while_statement']),
   statementBoundaries: new Set(['return_statement', 'for_statement', 'while_statement', 'block']),
+  comments: new Set(['comment']),
 };
 
 /** Thrown by {@link TreeSitterLuaAdapter.parse} for a chunk that does not compile. */

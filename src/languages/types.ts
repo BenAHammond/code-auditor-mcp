@@ -383,6 +383,8 @@ export interface SyntaxShapes {
   isControlBlock(node: ASTNode): boolean;
   /** Whether a node ends an expression when climbing out of it: a statement, declarator or block. */
   isStatementBoundary(node: ASTNode): boolean;
+  /** Whether a node is a comment. */
+  isComment(node: ASTNode): boolean;
   /** Whether a node declares a type rather than holding code (Go `type X struct{…}`). */
   isTypeDeclaration(node: ASTNode): boolean;
   /** A binary operation's operator and operands; null for anything else. */

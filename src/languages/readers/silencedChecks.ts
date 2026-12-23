@@ -15,7 +15,7 @@
  * - golangci `nolintlint` (`require-specific`): `//nolint` must name the
  *   linters it silences.
  */
-import type { ASTNode } from '../types.js';
+import type { ASTNode, LanguageAdapter } from '../types.js';
 import { GO_SILENCE_SYNTAX } from '../go/silenceSyntax.js';
 import { TS_SILENCE_SYNTAX } from '../typescript/silenceSyntax.js';
 
@@ -72,24 +72,24 @@ function walk(node: ASTNode, visit: (node: ASTNode) => void): void {
  * Every unexplained silencing construct in one parsed file.
  * @param root - The file's AST root.
  * @param source - The file's source text.
- * @param language - The file's language.
+ * @param adapter - The file's language adapter.
  * @param file - The file's path; Go skips are read in `_test.go` files.
  * @returns The constructs, in source order.
  */
-export function findSilencedChecks(root: ASTNode, source: string, language: string, file = ''): SilencedCheck[] {
-  const syntax = syntaxFor(language);
+export function findSilencedChecks(root: ASTNode, source: string, adapter: LanguageAdapter, file = ''): SilencedCheck[] {
+  const syntax = syntaxFor(adapter.name);
   const out: SilencedCheck[] = [];
   const commentLines = new Set<number>();
   const calls: ASTNode[] = [];
   const text = (n: ASTNode): string => source.slice(n.range[0], n.range[1]);
 
   walk(root, (node) => {
-    if (node.type === 'comment') {
+    if (adapter.isComment(node)) {
       const comment = text(node);
       for (let l = node.location.start.line; l <= node.location.end.line; l++) commentLines.add(l);
       const hit = syntax.suppression(comment);
       if (hit) out.push({ line: node.location.start.line, column: node.location.start.column + 1, kind: 'suppression', ...hit });
-    } else if (node.type === 'call_expression' && syntax.testFocusKind) {
+    } else if (syntax.testFocusKind && adapter.callTarget(node) !== null) {
       calls.push(node);
     }
   });

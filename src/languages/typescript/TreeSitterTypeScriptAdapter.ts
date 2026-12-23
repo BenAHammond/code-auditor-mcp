@@ -89,6 +89,7 @@ const TS_SHAPES: ShapeGrammar = {
   assignments: { variable_declarator: ['name', 'value'], assignment_expression: ['left', 'right'] },
   plainLiterals: new Set(['string', 'template_string', 'number', 'true', 'false', 'null', 'undefined']),
   spreads: new Set(['spread_element']),
+  comments: new Set(['comment']),
   statementBoundaries: new Set([
     'expression_statement', 'variable_declarator', 'return_statement', 'lexical_declaration',
     'for_statement', 'for_in_statement', 'while_statement', 'statement_block',

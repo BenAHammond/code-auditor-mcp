@@ -310,7 +310,7 @@ const tsFileHeaderProcess = (file: ParsedFile): FactFragment<'file-header'> => r
 const goFileHeaderProcess = (file: ParsedFile): FactFragment<'file-header'> => readGoFileHeader(file as AstFile);
 const silencedChecksProcess = (file: ParsedFile): FactFragment<'silenced-checks'> => {
   const f = file as AstFile;
-  return findSilencedChecks(f.ast.root, f.source, f.adapter.name, f.file).map((c) => ({ file: f.file, ...c }));
+  return findSilencedChecks(f.ast.root, f.source, f.adapter, f.file).map((c) => ({ file: f.file, ...c }));
 };
 const typeEscapesProcess = (file: ParsedFile): FactFragment<'type-escapes'> => {
   const f = file as AstFile;
@@ -318,7 +318,7 @@ const typeEscapesProcess = (file: ParsedFile): FactFragment<'type-escapes'> => {
 };
 const leftoversProcess = (file: ParsedFile): FactFragment<'leftovers'> => {
   const f = file as AstFile;
-  return findLeftovers(f.ast.root, f.source, f.adapter.name).map((l) => ({ file: f.file, ...l }));
+  return findLeftovers(f.ast.root, f.source, f.adapter).map((l) => ({ file: f.file, ...l }));
 };
 const stubBodiesProcess = (file: ParsedFile): FactFragment<'stub-bodies'> => {
   const f = file as AstFile;

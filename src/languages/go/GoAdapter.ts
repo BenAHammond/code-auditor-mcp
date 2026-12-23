@@ -79,6 +79,7 @@ const GO_SHAPES: ShapeGrammar = {
   controlBlocks: new Set(['if_statement', 'for_statement', 'expression_switch_statement', 'type_switch_statement', 'select_statement']),
   typeDeclarations: new Set(['type_declaration', 'type_spec']),
   statementBoundaries: new Set(['expression_statement', 'return_statement', 'for_statement', 'block']),
+  comments: new Set(['comment']),
   declarationGroups: new Set(['var_declaration']),
   binaries: new Set(['binary_expression']),
 };
