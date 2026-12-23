@@ -745,7 +745,7 @@ export type ImportedCallFact = import('../facts/calls.js').ImportedCall & { file
 /** An imported call whose declaration is marked deprecated, with the note (possibly empty). */
 export type DeprecatedCallFact = ImportedCallFact & { note: string };
 
-export type HarnessTamperingFact = import('../languages/readers/harnessTampering.js').Tampering & { file: string; language: string };
+export type HarnessTamperingFact = import('../facts/tampering.js').Tampering & { file: string; language: string };
 
 export type PackageImportFact = import('../facts/imports.js').PackageImport & { file: string; language: string };
 
