@@ -1515,7 +1515,12 @@ function goCallSiteVerdicts(root: GoSyntaxNode): Map<string, Array<readonly stri
           }
           for (const c of n.namedChildren) {
             if (c.startIndex !== callee?.startIndex) __queue(c);
-            else if (callee.type === 'selector_expression') __queue(callee.childForFieldName('operand') ?? callee);
+            else if (callee.type === 'selector_expression') {
+              // Only the receiver is read; a selector without one (a parse
+              // error) has nothing to read — queueing it again would loop.
+              const operand = callee.childForFieldName('operand');
+              if (operand) __queue(operand);
+            }
           }
           return;
         }
@@ -1524,7 +1529,8 @@ function goCallSiteVerdicts(root: GoSyntaxNode): Map<string, Array<readonly stri
         if (n.type === 'selector_expression') {
           const field = n.childForFieldName('field')?.text;
           if (field && /^[a-z_]/.test(field)) merge(`${field}(#*)`, null);
-          __queue(n.childForFieldName('operand') ?? n);
+          const operand = n.childForFieldName('operand');
+          if (operand) __queue(operand);
           return;
         }
         for (const c of n.namedChildren) __queue(c);

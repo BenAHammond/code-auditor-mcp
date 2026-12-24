@@ -60,6 +60,8 @@ import { NOT_A_LOOP } from '../types.js';
 
 /** The object key a member's value node was stored under, when any. */
 const keyMap = new WeakMap<ASTNode, string>();
+/** The key's own string node, for a member's value node: where the key is written. */
+const keyNodeMap = new WeakMap<ASTNode, ASTNode>();
 
 // ---------------------------------------------------------------------------
 // Position-preserving JSON parser
@@ -185,6 +187,7 @@ class JsonValueParser {
       this.pos++; // consume ':'
       const value = this.parseValue();
       keyMap.set(value, key.text);
+      keyNodeMap.set(value, key.node);
       children.push(value);
       this.skipWs();
       const sep = this.peek();
@@ -636,4 +639,49 @@ export class JsonAdapter extends JsonValueShapes implements LanguageAdapter {
    * @returns Always zero.
    */
   getComplexity(_node: ASTNode): number { return 0; }
+}
+
+/**
+ * A JSON Pointer (RFC 6901) for a path of keys and indices: `[]` is `""`,
+ * `['servers', 0, 'port']` is `/servers/0/port`.
+ *
+ * @param segs - The keys and indices from the root.
+ * @returns The pointer, with `~` and `/` in keys escaped.
+ */
+export function jsonPointer(segs: readonly (string | number)[]): string {
+  return segs.map((s) => `/${String(s).replace(/~/g, '~0').replace(/\//g, '~1')}`).join('');
+}
+
+/** A 1-based line and column in a JSON file. */
+export interface JsonPosition {
+  line: number;
+  column: number;
+}
+
+/**
+ * Where each value and each object key of a parsed JSON tree is written,
+ * keyed by JSON Pointer (RFC 6901: `""` is the root, `/servers/0/port` a
+ * nested value). Plain data, so it can travel in a fact.
+ *
+ * @param root - The root of a tree `JsonAdapter` parsed.
+ * @returns `values[pointer]` = the value's start; `keys[pointer]` = the start
+ *   of the key the member at `pointer` is written under.
+ */
+export function jsonPositions(root: ASTNode): { values: Record<string, JsonPosition>; keys: Record<string, JsonPosition> } {
+  const values: Record<string, JsonPosition> = {};
+  const keys: Record<string, JsonPosition> = {};
+  // Iterative: a deeply nested document must not overflow the stack.
+  const pending: [ASTNode, string][] = [[root, jsonPointer([])]];
+  while (pending.length > 0) {
+    const [node, pointer] = pending.pop() as [ASTNode, string];
+    values[pointer] = { ...node.location.start };
+    const children = node.children ?? [];
+    children.forEach((child, index) => {
+      const childPointer = pointer + jsonPointer([node.type === 'array' ? index : keyMap.get(child) ?? '']);
+      const keyNode = keyNodeMap.get(child);
+      if (node.type === 'object' && keyNode) keys[childPointer] = { ...keyNode.location.start };
+      pending.push([child, childPointer]);
+    });
+  }
+  return { values, keys };
 }

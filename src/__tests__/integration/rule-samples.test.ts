@@ -42,7 +42,7 @@ const SAMPLE_DEPENDENCIES = { react: '^18.0.0', 'react-dom': '^18.0.0', 'prop-ty
 
 const slug = (rule: string): string => rule.replace(/[^a-z0-9]+/gi, '_');
 /** One sample: its file, its directory (a finding anywhere in it is the sample's), its companions. */
-interface Site { rule: string; kind: 'invalid' | 'valid'; file: string; home: string; companions: string[]; before?: string; root?: string; name?: string; count?: number; mentions?: readonly string[] }
+interface Site { rule: string; kind: 'invalid' | 'valid'; file: string; home: string; companions: string[]; before?: string; root?: string; name?: string; count?: number; mentions?: readonly string[]; at?: { line: number; column?: number } }
 const sites: Site[] = [];
 let dir = '';
 let violations: Violation[] = [];
@@ -105,6 +105,7 @@ beforeAll(async () => {
           ...(asCase.name ? { name: asCase.name } : {}),
           ...(asCase.count !== undefined ? { count: asCase.count } : {}),
           ...(asCase.mentions ? { mentions: asCase.mentions } : {}),
+          ...(asCase.at ? { at: asCase.at } : {}),
         };
         (sample.ownProject ? own : sites).push(site);
       });
@@ -181,6 +182,15 @@ const caseGaps = (s: Site): string[] => {
   const gaps: string[] = [];
   if (s.count !== undefined && own.length !== s.count) gaps.push(`raised ${own.length}, not ${s.count}`);
   for (const m of s.mentions ?? []) if (!all.some((v) => `${v.message}\n${v.suggestion ?? ''}`.includes(m))) gaps.push(`never says "${m}"`);
+  if (s.at) {
+    const onFile = own.filter((v) => v.file === s.file);
+    if (onFile.length === 0) gaps.push(`no finding on ${s.file} to locate`);
+    for (const v of onFile) {
+      if (v.line !== s.at.line || (s.at.column !== undefined && v.column !== s.at.column)) {
+        gaps.push(`at ${v.line}:${v.column}, not ${s.at.line}${s.at.column !== undefined ? `:${s.at.column}` : ''}`);
+      }
+    }
+  }
   return gaps;
 };
 const proven = (rule: string): boolean => {

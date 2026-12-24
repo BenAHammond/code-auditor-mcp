@@ -14,6 +14,8 @@ export interface CaseSample extends RuleSample {
   readonly count?: number;
   /** Each string appears in the message or suggestion of one of the case's findings. */
   readonly mentions?: readonly string[];
+  /** Every finding of the rule on the case's own file is at this line (and column, when given). */
+  readonly at?: { readonly line: number; readonly column?: number };
 }
 
 /** Regression cases by rule ID. */

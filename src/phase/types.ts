@@ -643,6 +643,10 @@ export type JsonDocumentFact = {
   /** Where and why the file failed to parse; absent when it parsed (a valid
    *  array or number document has `json` set and no error). */
   parseError?: { reason: string; line: number; column: number; jsonc: boolean };
+  /** Where each value and object key is written, by JSON Pointer (1-based),
+   *  from the adapter's positioned tree; absent when that strict parse
+   *  failed (a JSONC file's comment), so its findings fall back to 1:1. */
+  positions?: { values: Record<string, { line: number; column: number }>; keys: Record<string, { line: number; column: number }> };
 };
 
 /**

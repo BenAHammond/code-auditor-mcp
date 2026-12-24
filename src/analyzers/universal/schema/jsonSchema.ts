@@ -105,8 +105,32 @@ function jsonResult(
   };
 }
 
-function loadSchemas(schemaFiles: string[], scan: JsonScanCtx): Map<string, any> {
-  const schemas = new Map<string, any>();
+/** A JSON object (not null, not an array). */
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+/** A JSON Schema node as written in a schema file (the keywords this validator reads). */
+interface SchemaNode {
+  $schema?: string;
+  type?: string | string[];
+  properties?: Record<string, SchemaNode>;
+  items?: SchemaNode;
+  additionalProperties?: boolean | SchemaNode;
+  required?: unknown[];
+  minimum?: number;
+  maximum?: number;
+  minLength?: number;
+  maxLength?: number;
+  pattern?: string;
+  format?: string;
+  minItems?: number;
+  maxItems?: number;
+  enum?: unknown[];
+}
+
+function loadSchemas(schemaFiles: string[], scan: JsonScanCtx): Map<string, SchemaNode> {
+  const schemas = new Map<string, SchemaNode>();
   for (const file of schemaFiles) {
     try {
       const schema = scan.readJson(file);
@@ -131,7 +155,7 @@ function loadSchemas(schemaFiles: string[], scan: JsonScanCtx): Map<string, any>
   return schemas;
 }
 
-function validatePairedData(schemas: Map<string, any>, scan: JsonScanCtx): void {
+function validatePairedData(schemas: Map<string, SchemaNode>, scan: JsonScanCtx): void {
   for (const pair of scan.config.schemaDataPairs!) {
     const schema = schemas.get(pair.schema) ?? scan.readJson(pair.schema);
     if (schema) {
@@ -162,7 +186,7 @@ function validatePairedData(schemas: Map<string, any>, scan: JsonScanCtx): void 
 function validateDiscoveredData(
   dataFiles: string[],
   unknownJsonFiles: string[],
-  schemas: Map<string, any>,
+  schemas: Map<string, SchemaNode>,
   scan: JsonScanCtx
 ): void {
   for (const dataFile of dataFiles) {
@@ -191,7 +215,7 @@ function validateDiscoveredData(
 }
 
 function validateJsonSchema(
-  schema: any,
+  schema: SchemaNode,
   filePath: string,
   config: SchemaAnalyzerConfig
 ): BaseViolation[] {
@@ -199,17 +223,19 @@ function validateJsonSchema(
 
   if (!schema.$schema && config.jsonSchemaVersion) {
     emit(ctx, 'high', 'missing-schema-declaration', 'JSON Schema missing $schema declaration',
-      'Add a "$schema" key naming the draft this schema is written for, e.g. "$schema": "https://json-schema.org/draft/2020-12/schema".');
+      'Add a "$schema" key naming the draft this schema is written for, e.g. "$schema": "https://json-schema.org/draft/2020-12/schema".',
+      { segs: [] });
   }
 
   validateSchemaTypes(schema, ctx);
 
   if (schema.type === 'object' && schema.properties) {
     if (schema.required && Array.isArray(schema.required)) {
-      for (const field of schema.required) {
-        if (!schema.properties[field]) {
+      for (const [index, field] of (schema.required as unknown[]).entries()) {
+        if (!schema.properties[field as string]) {
           emit(ctx, 'severe', 'undefined-required-field', `Required field "${field}" not defined in properties`,
-            `Define "${field}" under "properties" with its type, or remove it from "required" if the object no longer has it.`);
+            `Define "${field}" under "properties" with its type, or remove it from "required" if the object no longer has it.`,
+            { segs: ['required', index] });
         }
       }
     }
@@ -218,45 +244,47 @@ function validateJsonSchema(
   return ctx.violations;
 }
 
-function validateSchemaTypes(schema: any, ctx: ValidationCtx, path = ''): void {
+function validateSchemaTypes(schema: SchemaNode, ctx: ValidationCtx, path = '', segs: JsonPath = []): void {
   if (!schema || typeof schema !== 'object') return;
 
-  checkSchemaTypeField(schema, ctx, path);
-  checkNumericRangeField(schema, ctx, path);
+  checkSchemaTypeField(schema, ctx, path, segs);
+  checkNumericRangeField(schema, ctx, path, segs);
 
   if (schema.properties) {
     for (const [key, value] of Object.entries(schema.properties)) {
-      validateSchemaTypes(value, ctx, qualifiedKey(path, key));
+      validateSchemaTypes(value, ctx, qualifiedKey(path, key), [...segs, 'properties', key]);
     }
   }
   if (schema.items) {
-    validateSchemaTypes(schema.items, ctx, `${path}[items]`);
+    validateSchemaTypes(schema.items, ctx, `${path}[items]`, [...segs, 'items']);
   }
   if (schema.additionalProperties && typeof schema.additionalProperties === 'object') {
-    validateSchemaTypes(schema.additionalProperties, ctx, `${path}[additionalProperties]`);
+    validateSchemaTypes(schema.additionalProperties, ctx, `${path}[additionalProperties]`, [...segs, 'additionalProperties']);
   }
 }
 
-function checkSchemaTypeField(schema: any, ctx: ValidationCtx, path: string): void {
+function checkSchemaTypeField(schema: SchemaNode, ctx: ValidationCtx, path: string, segs: JsonPath): void {
   if (schema.type && ctx.config.allowedJsonTypes) {
     const types = Array.isArray(schema.type) ? schema.type : [schema.type];
     for (const type of types) {
       if (!ctx.config.allowedJsonTypes.includes(type)) {
         emit(ctx, 'severe', 'invalid-type',
           `Invalid type "${type}" at ${path || 'root'}. Allowed types: ${ctx.config.allowedJsonTypes.join(', ')}`,
-          `Change "type" at ${path || 'root'} to one of ${ctx.config.allowedJsonTypes.join(', ')}.`);
+          `Change "type" at ${path || 'root'} to one of ${ctx.config.allowedJsonTypes.join(', ')}.`,
+        { segs: [...segs, 'type'] });
       }
     }
   }
 }
 
-function checkNumericRangeField(schema: any, ctx: ValidationCtx, path: string): void {
+function checkNumericRangeField(schema: SchemaNode, ctx: ValidationCtx, path: string, segs: JsonPath): void {
   if (schema.type === 'integer' || schema.type === 'number') {
     if (schema.minimum !== undefined && schema.maximum !== undefined) {
       if (schema.minimum > schema.maximum) {
         emit(ctx, 'severe', 'invalid-range',
           `Invalid range at ${path}: minimum (${schema.minimum}) > maximum (${schema.maximum})`,
-          `Swap or correct "minimum" and "maximum" at ${path} so minimum is not above maximum: as written no value can pass.`);
+          `Swap or correct "minimum" and "maximum" at ${path} so minimum is not above maximum: as written no value can pass.`,
+        { segs: [...segs, 'minimum'] });
       }
     }
   }
@@ -282,7 +310,7 @@ function filterByFilePatterns(files: string[], patterns: string[] | undefined): 
   });
 }
 
-function findMatchingSchema(dataFile: string, schemas: Map<string, any>): any | null {
+function findMatchingSchema(dataFile: string, schemas: Map<string, SchemaNode>): SchemaNode | null {
   const dataFileName = dataFile.split('/').pop() || '';
   const dataBaseName = dataFileName.replace(/\.(data|example|test)\.json$/, '');
 
@@ -304,7 +332,7 @@ function findMatchingSchema(dataFile: string, schemas: Map<string, any>): any | 
   return null;
 }
 
-function validateAgainstSchema(data: any, schema: any, ctx: ValidationCtx, path = ''): void {
+function validateAgainstSchema(data: unknown, schema: SchemaNode, ctx: ValidationCtx, path = '', segs: JsonPath = []): void {
   if (schema.type) {
     const actualType = actualTypeOf(data);
     const allowedTypes = Array.isArray(schema.type) ? schema.type : [schema.type];
@@ -312,25 +340,26 @@ function validateAgainstSchema(data: any, schema: any, ctx: ValidationCtx, path 
     if (!matchesSchemaType(data, actualType, allowedTypes)) {
       emit(ctx, 'severe', 'type-mismatch',
         `Type mismatch at ${path || 'root'}: expected ${allowedTypes.join(' | ')}, got ${actualType}`,
-        `Change the value at ${path || 'root'} to a ${allowedTypes.join(' or ')}. ${DATA_OR_SCHEMA}`);
+        `Change the value at ${path || 'root'} to a ${allowedTypes.join(' or ')}. ${DATA_OR_SCHEMA}`,
+        { segs });
       return;
     }
   }
 
-  checkStringConstraints(data, schema, ctx, path);
-  checkNumberConstraints(data, schema, ctx, path);
-  checkArrayConstraints(data, schema, ctx, path);
-  checkObjectConstraints(data, schema, ctx, path);
-  checkEnumConstraint(data, schema, ctx, path);
+  checkStringConstraints(data, schema, ctx, path, segs);
+  checkNumberConstraints(data, schema, ctx, path, segs);
+  checkArrayConstraints(data, schema, ctx, path, segs);
+  checkObjectConstraints(data, schema, ctx, path, segs);
+  checkEnumConstraint(data, schema, ctx, path, segs);
 }
 
-function actualTypeOf(data: any): string {
+function actualTypeOf(data: unknown): string {
   if (Array.isArray(data)) return 'array';
   if (data === null) return 'null';
   return typeof data;
 }
 
-function matchesSchemaType(data: any, actualType: string, allowedTypes: string[]): boolean {
+function matchesSchemaType(data: unknown, actualType: string, allowedTypes: string[]): boolean {
   return allowedTypes.some((type: string) => {
     if (type === 'integer') {
       return typeof data === 'number' && Number.isInteger(data);
@@ -339,26 +368,29 @@ function matchesSchemaType(data: any, actualType: string, allowedTypes: string[]
   });
 }
 
-function checkStringConstraints(data: any, schema: any, ctx: ValidationCtx, path: string): void {
+function checkStringConstraints(data: unknown, schema: SchemaNode, ctx: ValidationCtx, path: string, segs: JsonPath): void {
   if (schema.type !== 'string' || typeof data !== 'string') return;
 
   if (schema.minLength !== undefined && data.length < schema.minLength) {
     emit(ctx, 'severe', 'string-too-short', `String at ${path} too short: ${data.length} < ${schema.minLength}`,
-      `Lengthen the string at ${path} to at least ${schema.minLength} characters. ${DATA_OR_SCHEMA}`);
+      `Lengthen the string at ${path} to at least ${schema.minLength} characters. ${DATA_OR_SCHEMA}`,
+        { segs });
   }
   if (schema.maxLength !== undefined && data.length > schema.maxLength) {
     emit(ctx, 'severe', 'string-too-long', `String at ${path} too long: ${data.length} > ${schema.maxLength}`,
-      `Shorten the string at ${path} to at most ${schema.maxLength} characters. ${DATA_OR_SCHEMA}`);
+      `Shorten the string at ${path} to at most ${schema.maxLength} characters. ${DATA_OR_SCHEMA}`,
+        { segs });
   }
   if (schema.pattern) {
     const regex = new RegExp(schema.pattern);
     if (!regex.test(data)) {
       emit(ctx, 'severe', 'pattern-mismatch', `String at ${path} doesn't match pattern: ${schema.pattern}`,
-        `Change the string at ${path} to match ${schema.pattern}. ${DATA_OR_SCHEMA}`);
+        `Change the string at ${path} to match ${schema.pattern}. ${DATA_OR_SCHEMA}`,
+        { segs });
     }
   }
   if (schema.format) {
-    checkFormatConstraint(data, schema.format, ctx, path);
+    checkFormatConstraint(data, schema.format, ctx, path, segs);
   }
 }
 
@@ -491,53 +523,60 @@ const FORMAT_VALIDATORS: Record<string, FormatValidator> = {
   regex: isValidRegex,
 };
 
-function checkFormatConstraint(data: string, format: string, ctx: ValidationCtx, path: string): void {
+function checkFormatConstraint(data: string, format: string, ctx: ValidationCtx, path: string, segs: JsonPath): void {
   const validator = FORMAT_VALIDATORS[format];
   if (validator && !validator(data)) {
     emit(ctx, 'severe', 'invalid-format', `Invalid ${format} format at ${path}`,
-      `Write the value at ${path} as a valid ${format}. ${DATA_OR_SCHEMA}`);
+      `Write the value at ${path} as a valid ${format}. ${DATA_OR_SCHEMA}`,
+        { segs });
   }
 }
 
-function checkNumberConstraints(data: any, schema: any, ctx: ValidationCtx, path: string): void {
+function checkNumberConstraints(data: unknown, schema: SchemaNode, ctx: ValidationCtx, path: string, segs: JsonPath): void {
   if ((schema.type !== 'number' && schema.type !== 'integer') || typeof data !== 'number') return;
 
   if (schema.minimum !== undefined && data < schema.minimum) {
     emit(ctx, 'severe', 'below-minimum', `Value at ${path} below minimum: ${data} < ${schema.minimum}`,
-      `Raise the value at ${path} to at least ${schema.minimum}. ${DATA_OR_SCHEMA}`);
+      `Raise the value at ${path} to at least ${schema.minimum}. ${DATA_OR_SCHEMA}`,
+        { segs });
   }
   if (schema.maximum !== undefined && data > schema.maximum) {
     emit(ctx, 'severe', 'above-maximum', `Value at ${path} above maximum: ${data} > ${schema.maximum}`,
-      `Lower the value at ${path} to at most ${schema.maximum}. ${DATA_OR_SCHEMA}`);
+      `Lower the value at ${path} to at most ${schema.maximum}. ${DATA_OR_SCHEMA}`,
+        { segs });
   }
 }
 
-function checkArrayConstraints(data: any, schema: any, ctx: ValidationCtx, path: string): void {
+function checkArrayConstraints(data: unknown, schema: SchemaNode, ctx: ValidationCtx, path: string, segs: JsonPath): void {
   if (schema.type !== 'array' || !Array.isArray(data)) return;
 
   if (schema.minItems !== undefined && data.length < schema.minItems) {
     emit(ctx, 'severe', 'too-few-items', `Array at ${path} has too few items: ${data.length} < ${schema.minItems}`,
-      `Add items to the array at ${path} until it has at least ${schema.minItems}. ${DATA_OR_SCHEMA}`);
+      `Add items to the array at ${path} until it has at least ${schema.minItems}. ${DATA_OR_SCHEMA}`,
+        { segs });
   }
   if (schema.maxItems !== undefined && data.length > schema.maxItems) {
     emit(ctx, 'severe', 'too-many-items', `Array at ${path} has too many items: ${data.length} > ${schema.maxItems}`,
-      `Remove items from the array at ${path} until it has at most ${schema.maxItems}. ${DATA_OR_SCHEMA}`);
+      `Remove items from the array at ${path} until it has at most ${schema.maxItems}. ${DATA_OR_SCHEMA}`,
+        { segs });
   }
-  if (schema.items) {
-    data.forEach((item: any, index: number) => {
-      validateAgainstSchema(item, schema.items, ctx, `${path}[${index}]`);
+  const items = schema.items;
+  if (items) {
+    data.forEach((item: unknown, index: number) => {
+      validateAgainstSchema(item, items, ctx, `${path}[${index}]`, [...segs, index]);
     });
   }
 }
 
-function checkObjectConstraints(data: any, schema: any, ctx: ValidationCtx, path: string): void {
-  if (schema.type !== 'object' || typeof data !== 'object' || data === null) return;
+function checkObjectConstraints(data: unknown, schema: SchemaNode, ctx: ValidationCtx, path: string, segs: JsonPath): void {
+  if (schema.type !== 'object' || !isRecord(data)) return;
 
   if (schema.required && Array.isArray(schema.required)) {
     for (const requiredField of schema.required) {
-      if (!(requiredField in data)) {
+      if (!(String(requiredField) in data)) {
         emit(ctx, 'severe', 'missing-required-field', `Missing required field "${requiredField}" at ${path}`,
-          `Add "${requiredField}" at ${path || 'the top level'}. ${DATA_OR_SCHEMA}`);
+          `Add "${requiredField}" at ${path || 'the top level'}. ${DATA_OR_SCHEMA}`,
+        { segs });
       }
     }
   }
@@ -545,50 +584,64 @@ function checkObjectConstraints(data: any, schema: any, ctx: ValidationCtx, path
   if (schema.properties) {
     for (const [key, propSchema] of Object.entries(schema.properties)) {
       if (key in data) {
-        validateAgainstSchema(data[key], propSchema, ctx, path ? qualifiedKey(path, key) : key);
+        validateAgainstSchema(data[key], propSchema, ctx, path ? qualifiedKey(path, key) : key, [...segs, key]);
       }
     }
   }
 
   if (schema.additionalProperties === false || (ctx.config.strictMode && !schema.additionalProperties)) {
-    checkUnexpectedProperties(data, schema, ctx, path);
+    checkUnexpectedProperties(data, schema, ctx, path, segs);
   } else if (typeof schema.additionalProperties === 'object') {
-    checkAdditionalProperties(data, schema, ctx, path);
+    checkAdditionalProperties(data, schema, ctx, path, segs);
   }
 }
 
-function checkUnexpectedProperties(data: any, schema: any, ctx: ValidationCtx, path: string): void {
+function checkUnexpectedProperties(data: Record<string, unknown>, schema: SchemaNode, ctx: ValidationCtx, path: string, segs: JsonPath): void {
   const definedKeys = new Set(Object.keys(schema.properties || {}));
   for (const key of Object.keys(data)) {
     if (!definedKeys.has(key)) {
       emit(ctx, 'severe', 'unexpected-property', `Unexpected property "${key}" at ${path}`,
-        `Remove "${key}" at ${path || 'the top level'}, or check it for a misspelling of a property the schema defines. ${DATA_OR_SCHEMA}`);
+        `Remove "${key}" at ${path || 'the top level'}, or check it for a misspelling of a property the schema defines. ${DATA_OR_SCHEMA}`,
+        { segs: [...segs, key], part: 'key' });
     }
   }
 }
 
-function checkAdditionalProperties(data: any, schema: any, ctx: ValidationCtx, path: string): void {
+function checkAdditionalProperties(data: Record<string, unknown>, schema: SchemaNode, ctx: ValidationCtx, path: string, segs: JsonPath): void {
+  const extra = schema.additionalProperties;
+  if (typeof extra !== 'object') return;
   const definedKeys = new Set(Object.keys(schema.properties || {}));
   for (const [key, value] of Object.entries(data)) {
     if (!definedKeys.has(key)) {
-      validateAgainstSchema(value, schema.additionalProperties, ctx, path ? qualifiedKey(path, key) : key);
+      validateAgainstSchema(value, extra, ctx, path ? qualifiedKey(path, key) : key, [...segs, key]);
     }
   }
 }
 
-function checkEnumConstraint(data: any, schema: any, ctx: ValidationCtx, path: string): void {
+function checkEnumConstraint(data: unknown, schema: SchemaNode, ctx: ValidationCtx, path: string, segs: JsonPath): void {
   if (schema.enum && Array.isArray(schema.enum)) {
     if (!schema.enum.includes(data)) {
       emit(ctx, 'severe', 'enum-mismatch',
         `Value at ${path} not in enum: ${JSON.stringify(data)}. Allowed: ${schema.enum.join(', ')}`,
-        `Change the value at ${path} to one of ${schema.enum.join(', ')}. ${DATA_OR_SCHEMA}`);
+        `Change the value at ${path} to one of ${schema.enum.join(', ')}. ${DATA_OR_SCHEMA}`,
+        { segs });
     }
   }
 }
 
-function emit(ctx: ValidationCtx, severity: BaseViolation['severity'], rule: string, message: string, suggestion: string): void {
+/** A JSON location as keys and indices, root = []. */
+export type JsonPath = readonly (string | number)[];
+
+/** The node a finding judges: a value (the default) or an object member's key. */
+export interface JsonAnchor {
+  segs: JsonPath;
+  part?: 'value' | 'key';
+}
+
+function emit(ctx: ValidationCtx, severity: BaseViolation['severity'], rule: string, message: string, suggestion: string, at: JsonAnchor): void {
   ctx.violations.push({
     file: ctx.filePath,
+    // Placed by the caller, which holds the file's positions; 1:1 until then.
     line: 1,
     column: 1,
     severity,
@@ -596,7 +649,8 @@ function emit(ctx: ValidationCtx, severity: BaseViolation['severity'], rule: str
     suggestion,
     rule,
     analyzer: 'schema',
-  });
+    jsonAnchor: at,
+  } as BaseViolation);
 }
 
 /** The second half of every data-against-schema suggestion: which side to change. */

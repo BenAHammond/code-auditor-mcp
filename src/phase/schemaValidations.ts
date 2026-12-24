@@ -22,10 +22,11 @@
  * slice keeps the config-free parity the legacy reducer had under its default.
  */
 
-import { analyzeJsonSchemas } from '../analyzers/universal/schema/jsonSchema.js';
+import { analyzeJsonSchemas, type JsonAnchor } from '../analyzers/universal/schema/jsonSchema.js';
 import { DEFAULT_SCHEMA_CONFIG } from '../analyzers/universal/schema/config.js';
 import type { SchemaAnalyzerConfig } from '../facts/schema.js';
 import type { JsonDocumentFact, SchemaValidationFact } from './types.js';
+import { jsonPointer } from '../languages/json/JsonAdapter.js';
 
 /** The invalid-json message: where, why, and what to do, including the one
  *  case that is not a typo (a comment in a file whose tool reads strict JSON). */
@@ -81,11 +82,19 @@ export function buildSchemaValidations(
       suggestion: invalidJsonFix(e),
     } as (typeof violations)[number]);
   }
+  // Each finding at the token it judges: the value, or the key for a member.
+  const positionsByFile = new Map(documents.flatMap((d) => (d.positions ? [[d.file, d.positions] as const] : [])));
+  const placed = (v: (typeof violations)[number]): { line: number; column: number } | undefined => {
+    const at = (v as { jsonAnchor?: JsonAnchor }).jsonAnchor;
+    const positions = at ? positionsByFile.get(v.file) : undefined;
+    if (!at || !positions) return undefined;
+    return (at.part === 'key' ? positions.keys : positions.values)[jsonPointer(at.segs)];
+  };
   return violations.map((v) => ({
     rule: v.rule,
     file: v.file,
-    line: v.line ?? 1,
-    column: v.column ?? 1,
+    line: placed(v)?.line ?? v.line ?? 1,
+    column: placed(v)?.column ?? v.column ?? 1,
     severity: v.severity,
     message: v.message,
     suggestion: v.suggestion,

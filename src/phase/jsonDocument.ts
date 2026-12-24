@@ -2,22 +2,16 @@
  * Spec 68 §3.2 — the `json-document` producer.
  *
  * A `.json` file is parsed like any other format (Amendment 1): the
- * `JsonAdapter` produces a position-preserving value tree so later slices
- * (§13) can anchor findings to the real offending token. This slice does not
- * need that tree — the legacy `analyzeJsonSchemas` anchored every finding at
- * `line:1, column:1` and the parity test pins that anchor — so the producer
- * re-parses `.source` with `JSON.parse`, byte-identical to the legacy schema
- * reducer's `readJson` (`JSON.parse(raw)` with `null` on error).
- *
- * The parsed value is deliberately NOT the adapter's positioned AST: a
- * `JSON.parse` result is a plain-data tree (§4-serializable), which the corpus
- * `schema-validations` processor can hand straight back into the legacy
- * validation free functions without a tree-sitter node crossing the phase
- * boundary.
+ * `JsonAdapter` produces a position-preserving value tree. The fact carries
+ * the parsed value as plain data (`JSON.parse`, or the JSONC reader for a
+ * tool's own JSONC files) — so the corpus `schema-validations` processor can
+ * hand it to the validation functions without a tree crossing the phase
+ * boundary — and, read from the adapter's tree, where each value and key is
+ * written, so a finding is anchored at the token it judges.
  */
-
 import type { ParsedFile, JsonDocumentFact, JsonValue } from './types.js';
 import { isJsoncFile, parseJsonText } from '../utils/jsonc.js';
+import { jsonPositions } from '../languages/json/JsonAdapter.js';
 
 /**
  * Parse one `.json` file into its `json-document` fact (one element).
@@ -30,6 +24,8 @@ export function extractJsonDocument(file: ParsedFile): JsonDocumentFact[] {
   // comment there is legal, not a parse error.
   const jsonc = isJsoncFile(file.file);
   const parsed = parseJsonText(file.source, jsonc);
-  if ('value' in parsed) return [{ file: file.file, json: parsed.value as JsonValue }];
+  // The adapter's strict parse failing (a JSONC comment) leaves no positions.
+  const positions = file.ast && file.ast.errors.length === 0 ? jsonPositions(file.ast.root) : undefined;
+  if ('value' in parsed) return [{ file: file.file, json: parsed.value as JsonValue, ...(positions ? { positions } : {}) }];
   return [{ file: file.file, json: null, parseError: { ...parsed.error, jsonc } }];
 }
