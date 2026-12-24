@@ -58,8 +58,13 @@ beforeAll(async () => {
     mkdirSync(root, { recursive: true });
     writeFileSync(path.join(root, 'package.json'), JSON.stringify({ name: 'samples', type: 'module', dependencies }));
     const analyzerConfigs: Record<string, Record<string, unknown>> = { ...SAMPLE_CONFIG.analyzerConfigs };
-    for (const [ns, values] of Object.entries(config)) analyzerConfigs[ns] = { ...analyzerConfigs[ns], ...values };
-    writeFileSync(path.join(root, '.codeauditor.json'), JSON.stringify({ analyzerConfigs }));
+    // A threshold a sample changes needs a rationale (Spec 36 R5): the sample's own decision is it.
+    const rationales: Record<string, string> = {};
+    for (const [ns, values] of Object.entries(config)) {
+      analyzerConfigs[ns] = { ...analyzerConfigs[ns], ...values };
+      for (const key of Object.keys(values)) rationales[`${ns}.${key}`] = 'set by this rule sample';
+    }
+    writeFileSync(path.join(root, '.codeauditor.json'), JSON.stringify({ analyzerConfigs, rationales }));
   };
   project(dir);
   const own: Site[] = [];

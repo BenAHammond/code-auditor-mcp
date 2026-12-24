@@ -7,8 +7,9 @@ import { LOOP_QUERY_CASES } from './loopQuery.js';
 import { LOOP_QUERY_CALL_CASES } from './loopQueryCalls.js';
 import { LOOP_QUERY_SHAPE_CASES } from './loopQueryShapes.js';
 import { THRESHOLD_CASES } from './thresholds.js';
+import { COMPLEXITY_CASES } from './complexity.js';
 import { DATA_ACCESS_CASES } from './dataAccess.js';
 import { SCHEMA_CASES } from './schema.js';
 
 /** Every area's regression cases by rule ID: the harness adds them to each rule's registry samples. */
-export const CASES = mergeCases(LOOP_QUERY_CASES, LOOP_QUERY_CALL_CASES, LOOP_QUERY_SHAPE_CASES, THRESHOLD_CASES, DATA_ACCESS_CASES, SCHEMA_CASES);
+export const CASES = mergeCases(LOOP_QUERY_CASES, LOOP_QUERY_CALL_CASES, LOOP_QUERY_SHAPE_CASES, THRESHOLD_CASES, COMPLEXITY_CASES, DATA_ACCESS_CASES, SCHEMA_CASES);
