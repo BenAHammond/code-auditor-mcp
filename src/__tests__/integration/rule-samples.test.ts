@@ -177,6 +177,10 @@ const proven = (rule: string): boolean => {
 };
 
 describe('every rule\'s samples, through a real audit', () => {
+  it('every regression case names a registered rule (a case under any other key never runs)', () => {
+    expect(Object.keys(CASES).filter((rule) => !(rule in RULE_REGISTRY))).toEqual([]);
+  });
+
   it('every registered rule declares samples', () => {
     const rules = new Set(sites.map((s) => s.rule));
     expect(Object.keys(RULE_REGISTRY).filter((r) => !rules.has(r))).toEqual([]);

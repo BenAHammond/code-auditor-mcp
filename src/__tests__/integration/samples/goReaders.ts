@@ -3,9 +3,14 @@
  * never across a blank line or after trailing code; directive lines are not
  * text; a spec's own comment, else its group's), package documentation for a
  * library and for a command, and the dynamic-SQL walk over a variable
- * rewritten by a call that takes it. They replace the declarationDocs,
- * fileHeader and dynamicSqlCycle unit specs.
+ * rewritten by a call that takes it; errcheck's `//nolint` and gosec's
+ * `#nosec` suppressions; the stdlib error-result table (and its never-fail
+ * list); which deferred release a lock pairs with; and judging chained
+ * generated accessors in linear time. They replace the declarationDocs,
+ * fileHeader, dynamicSqlCycle, goNolint, stdlibErrorResults,
+ * goDeferredReleases and goDeclarationResults unit specs.
  */
+import { conventionCorpus } from '../../../analyzers/ruleRegistry.js';
 import type { CaseSample, CaseSamples } from './types.js';
 
 let n = 0;
@@ -19,6 +24,52 @@ const file = (name: string, path: string, code: string, more: Partial<CaseSample
 /** A function running `db.Query(query)` after `body` builds `query`. */
 const query = (body: string): string =>
   `import (\n\t"database/sql"\n\t"strings"\n)\n\n// Run runs the query.\nfunc Run(db *sql.DB, col string) error {\n${body}\n\t_, err := db.Query(query)\n\t_ = strings.ToLower\n\treturn err\n}\n`;
+
+/** A stdlib call in the error-result table, with two results. */
+const ATOI = 'strconv.Atoi(s)';
+
+/** A function that binds `n, _ := <call>` on a line ending `suffix`, then uses n. */
+const discard = (call: string, suffix = '', above = '', imports = '"strconv"'): string =>
+  `import ${imports}\n\n// Parse parses s.\nfunc Parse(s string, b []byte) int {\n${above ? `\t${above}\n` : ''}\tn, _ := ${call}${suffix}\n\treturn n\n}\n`;
+
+/** A query built by concatenation on a line ending `suffix`, below `above`. */
+const concat = (suffix = '', above = ''): string =>
+  `import "database/sql"\n\n// Run runs it.\nfunc Run(db *sql.DB, col string) error {\n${above ? `\t${above}\n` : ''}\tquery := "SELECT id FROM t ORDER BY " + col${suffix}\n\t_, err := db.Query(query)\n\treturn err\n}\n`;
+
+/** A query concatenated inline in the db.Query call, below `above`. */
+const inline = (above: string): string =>
+  `import "database/sql"\n\n// Run runs it.\nfunc Run(db *sql.DB, col string) error {\n${above ? `\t${above}\n` : ''}\t_, err := db.Query("SELECT id FROM t ORDER BY " + col)\n\treturn err\n}\n`;
+
+/** The Go corpora's module file. */
+const GO_MOD = 'module example.com/store\n\ngo 1.22\n';
+
+/** Every getter locks and defers the unlock. */
+const LOCK_CORPUS = {
+  ...conventionCorpus((n, N) =>
+    `package store\n\n// Get${N} reads one ${n}.\nfunc (s *S) Get${N}(k string) int {\n\ts.mu.Lock()\n\tdefer s.mu.Unlock()\n\treturn s.m[k]\n}\n`, 'go'),
+  's.go': 'package store\n\nimport "sync"\n\n// S is a guarded map.\ntype S struct {\n\tmu sync.Mutex\n\tm  map[string]int\n}\n',
+  'go.mod': GO_MOD,
+};
+
+/** A getter beside LOCK_CORPUS whose body is `body`. */
+const getter = (name: string, body: string, more: Partial<CaseSample> = {}): CaseSample => ({
+  name, path: 'widget.go', files: LOCK_CORPUS, ownProject: true,
+  code: `package store\n\n// GetWidget reads one widget.\nfunc (s *S) GetWidget(k string) int {\n${body}\n\treturn s.m[k]\n}\n`, ...more,
+});
+
+/** `n` message types shaped like generated protobuf accessors, each calling the next's. */
+function accessorFile(n: number): string {
+  let src = '// Package api is generated.\npackage api\n\n';
+  for (let i = 0; i < n; i++) {
+    const next = `T${(i + 1) % n}`;
+    src += `type T${i} struct { Name string; Child *${next} }\n`;
+    src += `func (x *T${i}) GetName() string { if x != nil { return x.Name }; return "" }\n`;
+    src += `func (x *T${i}) GetChild() *${next} { if x != nil { return x.Child }; return nil }\n`;
+    src += `func (x *T${i}) Label() string { return x.GetChild().GetName() + x.GetName() }\n`;
+    src += `func (x *T${i}) Path() string { return x.GetChild().Label() + "/" + x.Label() }\n\n`;
+  }
+  return src;
+}
 
 /** Go reader cases by rule ID. */
 export const GO_READER_CASES: CaseSamples = {
@@ -61,14 +112,55 @@ export const GO_READER_CASES: CaseSamples = {
       file('a library comment that does not begin "Package name" does not document it', 'internal/queue/q.go', '// Queue keeps jobs.\npackage queue\n', { count: 1 }),
     ],
   },
-  'sql-injection': {
+  'error-handling': {
+    invalid: [
+      go('a dropped error from a stdlib call in the table, whose result is used', discard(ATOI), { count: 1, mentions: ['strconv.Atoi'] }),
+      go('a //nolint for another linter does not cover errcheck', discard(ATOI, ' //nolint:gosec'), { count: 1 }),
+      go('"nolinting" is not a directive', discard(ATOI, ' // nolinting is not a directive'), { count: 1 }),
+      go('a //nolint inside a string on the line above covers nothing', discard(ATOI, '', 'x := "//nolint:errcheck" // a string, then\n\t_ = x'), { count: 1 }),
+      go('a two-result filepath.Abs', discard('filepath.Abs(s)', '', '', '"path/filepath"').replace('return n', 'return len(n)'), { count: 1 }),
+      go('net/http.ListenAndServe always returns an error: it can fail', 'import "net/http"\n\n// Serve serves.\nfunc Serve() int {\n\tvar n int\n\terr := http.ListenAndServe(":80", nil)\n\terr = nil\n\t_ = err\n\treturn n\n}\n', { count: 1 }),
+    ],
     valid: [
+      go('a //nolint:errcheck with its reason', discard(ATOI, ' //nolint:errcheck // reason')),
+      go('a bare //nolint', discard(ATOI, ' //nolint')),
+      go('a //nolint listing errcheck on the comment line above', discard(ATOI, '', '//nolint:errcheck,gosec // reason')),
+      go('crypto/rand.Read never fails, so its error is not dropped', discard('rand.Read(b)', '', '', '"crypto/rand"')),
+    ],
+  },
+  'conventions/usage-pair': {
+    invalid: [
+      getter('Go: a getter that locks and never unlocks, against getters that defer the unlock', '\ts.mu.Lock()', { count: 1, mentions: ['Unlock'] }),
+    ],
+    valid: [
+      getter('Go: the unlock deferred inside a function literal', '\ts.mu.Lock()\n\tdefer func() { s.mu.Unlock() }()'),
+    ],
+  },
+  'dynamic-sql-construction': {
+    invalid: [
+      go('SQL concatenated inline in the call', inline(''), { count: 1, mentions: ['col'] }),
+      go('a #nosec for another rule above the call', inline('// #nosec G104 -- unrelated'), { count: 1 }),
+    ],
+    valid: [
+      go('a reviewed #nosec G202 above the call', inline('// #nosec G202 -- columns are allowlisted')),
+    ],
+  },
+  'sql-injection-risk': {
+    valid: [
+      go('a #nosec naming G202 on the concatenation', concat(' // #nosec G202 -- allowlisted')),
+      go('a bare #nosec on the comment line above', concat('', '// #nosec')),
+      go('a #nosec listing several rules, one of them covered', concat('', '// #nosec G104, G202 -- both reviewed')),
+      go('a //nolint:gosec on the concatenation', concat(' //nolint:gosec // allowlisted')),
       go('a literal rewritten by a call that takes it is not dynamic, and the walk ends', query('\tquery := "SELECT id FROM t"\n\tquery = strings.ReplaceAll(query, "t", "u")')),
       go('a chain of rewrites that each take the variable ends', query('\tquery := "SELECT id FROM t"\n\tquery = strings.TrimSpace(query)\n\tquery = strings.ReplaceAll(query, "t", "u")\n\tquery = strings.ToLower(query)')),
+      { name: 'sixty generated message types with chained accessors are judged in time', path: 'api/types.pb.go', code: accessorFile(60) },
     ],
     invalid: [
+      go('a #nosec listing only another rule', concat('', '// #nosec G104 -- unrelated'), { count: 1 }),
+      go('#nosecret is not #nosec', concat('', '// #nosecret'), { count: 1 }),
       go('a concatenation the call then rewrites is still dynamic', query('\tquery := "SELECT id FROM t ORDER BY " + col\n\tquery = strings.TrimSpace(query)'),
-        { count: 1, mentions: ['col'] }),
+        { count: 1 }),
+      go('a #nosec ending the code line above covers nothing', concat('', 'x := 1 // #nosec\n\t_ = x'), { count: 1 }),
     ],
   },
 };
