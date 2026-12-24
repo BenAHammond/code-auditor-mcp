@@ -1391,6 +1391,10 @@ export interface CorpusContext {
    *  `schemas`), merged into the `resolution` corpus fact. See
    *  {@link ExternalTableDecl}. */
   externalTables?: ReadonlyArray<ExternalTableDecl>;
+  /** The corpus's Prisma models: each client accessor (`user`) and the table
+   *  it maps to (`User`, or its `@@map` name). The `resolution` producer adds
+   *  them to its alias map so a `prisma.user` reference reaches its table. */
+  prismaModels?: ReadonlyArray<import('../languages/orm/prismaSchema.js').PrismaModelTable>;
   /** Spec 70 R1 — the corpus's named SQL dialect, threaded to the corpus
    *  producers that re-apply provenance to the four receiver consumers (whose
    *  file-fact half reads `ParsedFile.sqlDialect`). Absent in the slice tests

@@ -582,7 +582,10 @@ export function classifySchemaUsage(
 
   const out: SchemaUsageFact[] = [];
   const proof: NonDbProof = { resolve: resolver, analyzedFunctions: analyzedFunctionsOf(withinFacts) };
-  const named = (u: SchemaUsageFact) => (u.tableName in tableOf ? { ...u, tableName: tableOf[u.tableName] } : u);
+  const named = (u: SchemaUsageFact): SchemaUsageFact => {
+    const table = u.tableName in tableOf ? tableOf[u.tableName] : u.tableName;
+    return table === u.tableName ? u : { ...u, tableName: table, writtenAs: u.tableName };
+  };
   // A relation's target is read when any relational query asks for its key.
   const askedFor = new Set(candidates.flatMap((c) => c.ormWithKeys ?? []));
   for (const cand of candidates) {

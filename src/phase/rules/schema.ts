@@ -246,6 +246,11 @@ const tableNamingConvention: RuleDefinition<SchemaUsageNeeds> = {
       // property of the schema, not the substitution — same carve-out rationale
       // as `query-builder` origin above.
       if (ref.tableName.includes('${')) continue;
+      // The rule judges names the code writes. A reference resolved from an ORM
+      // identifier (`prisma.user` → model table `User`) wrote `user`: the
+      // table's name is the schema's, decided where the model is declared, and
+      // a call site cannot rename it.
+      if (ref.writtenAs) continue;
 
       // Snake case is the word separator, not the letter case: UPPER_SNAKE is
       // the normal form in databases that fold unquoted names to upper case

@@ -988,6 +988,12 @@ export const CORPUS_PRODUCERS = {
         }
         entry.columns = merged;
       }
+      // Prisma: `prisma.user` names model User through its client accessor; the
+      // table is the model name or its `@@map`. A Drizzle binding of the same
+      // identifier keeps precedence.
+      for (const m of ctx?.prismaModels ?? []) {
+        if (!(m.accessor in aliases)) aliases[m.accessor] = m.table;
+      }
       // Class/interface declarations → what they extend/implements, resolved in
       // repo (Spec 69 R3 criterion 7c). `open-closed` reads these instead of
       // walking the `file-symbols` classes itself.

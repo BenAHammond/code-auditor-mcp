@@ -238,6 +238,10 @@ export type SchemaUsageFact = {
   rawQuery?: string;
   parameters?: string[];
   origin?: 'query-builder' | 'collection-adapter';
+  /** The ORM identifier the code wrote, when `tableName` was resolved from it
+   *  through the schema (`user` for `prisma.user` → table `User`, `sampleOwnership`
+   *  → `sample_ownership`). Absent when the code names the table itself. */
+  writtenAs?: string;
   /** The write runs on a transaction handle the enclosing function was
    *  handed (a parameter, or a name destructured from one): the caller owns
    *  its transaction boundary (see chainRootInTransaction). */

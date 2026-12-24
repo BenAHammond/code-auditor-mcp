@@ -236,6 +236,9 @@ export interface PhaseInfra {
    *  `schemas`), threaded to the `resolution` corpus producer so its
    *  known-table set matches the legacy reducer (see {@link ExternalTableDecl}). */
   externalTables?: ReadonlyArray<ExternalTableDecl>;
+  /** The corpus's Prisma models (accessor → table), threaded to the
+   *  `resolution` corpus producer's alias map. */
+  prismaModels?: CorpusContext['prismaModels'];
   /** §6.6 — the bounded work queue's width: how many files parse/process
    *  concurrently. Defaults to 1 (serial) at this seam; the entry point sizes
    *  the pool to `max(1, cpus - 1)`. A threshold, not a selection gate: the
@@ -589,6 +592,7 @@ async function buildFacts(
     packageEntryPoints: infra?.packageEntryPoints,
     indexHandle: infra?.indexHandle,
     externalTables: infra?.externalTables,
+    prismaModels: infra?.prismaModels,
     sqlDialect: infra?.sqlDialect,
     declaredTypePackages: infra?.declaredTypePackages,
     ambientInterfaceFields,

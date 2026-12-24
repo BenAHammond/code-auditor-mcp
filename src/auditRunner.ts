@@ -101,6 +101,7 @@ import { readProjectManifest, computeManifestStaleness } from './analyzers/manif
 // Package version — stamped into the build (see constants.ts), not read from
 // package.json at runtime, so a stale binary reports the version it was built as.
 import { PACKAGE_VERSION } from './constants.js';
+import { prismaModelsInCorpus } from './languages/orm/prismaSchema.js';
 const TOOL_VERSION = PACKAGE_VERSION;
 
 // Initialize the canonical language system once
@@ -1291,6 +1292,7 @@ async function runPhaseModelStage(inputs: {
       projectRoot: root,
       scoped: isScoped,
       corpusFiles: infraConfig.corpusFiles as string[] | undefined,
+      prismaModels: prismaModelsInCorpus((infraConfig.corpusFiles as string[] | undefined) ?? []),
       // uncovered-risk reads the test files these match for reach (never reports them).
       testGlobs: phaseTestGlobs,
       importVirtualModules: infraConfig.importVirtualModules as string[] | undefined,
