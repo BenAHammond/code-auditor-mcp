@@ -1664,10 +1664,12 @@ export const RULE_REGISTRY: Record<string, Readonly<RuleRegistryEntry>> = {
     thresholds: [],
     samples: {
       valid: [
-        { code: "import PropTypes from 'prop-types';\nexport function Price(props) {\n  return <span>{props.amount}</span>;\n}\nPrice.propTypes = { amount: PropTypes.number };\n", path: "Price.jsx", nearMiss: true },
+        { code: "import PropTypes from 'prop-types';\n\n/** A price tag. */\nexport function Price({ amount }) {\n  return <span>{amount}</span>;\n}\nPrice.propTypes = { amount: PropTypes.number };\n", path: "Price.jsx", nearMiss: true },
+        { code: "/** The logo. */\nexport function Logo() {\n  return <img src=\"logo.png\" alt=\"Logo\" />;\n}\n", path: "Logo.jsx" },
+        { code: "/** A price tag. */\nexport function Price({ amount }: { amount: number }) {\n  return <span>{amount}</span>;\n}\n", path: "Price.tsx" },
       ],
       invalid: [
-        { code: "export function Price(props) {\n  return <span>{props.amount}</span>;\n}\n", path: "Price.jsx" },
+        { code: "/** A price tag. */\nexport function Price({ amount }) {\n  return <span>{amount}</span>;\n}\n", path: "Price.jsx" },
       ],
     },
   },

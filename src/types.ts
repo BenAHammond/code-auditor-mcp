@@ -1465,6 +1465,9 @@ export interface ComponentMetadata extends FunctionMetadata {
   unkeyedListElements?: UnkeyedListElement[];
   imports?: ComponentImport[];  // Component dependencies
   hasErrorBoundary?: boolean;
+  /** How the component's props are validated, as its language's reader judged it: it takes
+   *  none, they are typed, `propTypes` declares them, or nothing does. Absent: not judged. */
+  propsValidation?: 'no-props' | 'typed' | 'prop-types' | 'unvalidated';
   complexity?: number;
   isExported: boolean;
   /** Full source text of the component node (untruncated), so per-element

@@ -166,6 +166,7 @@ export function scanParsedFile(
     // Extract props (tree-sitter: no TypeChecker — capability regression per plan Step 2.5)
     if (options.extractProps) {
       component.props = extractPropTypes(node, content);
+      component.propsValidation = propsValidation(node, componentName, content);
     }
 
     // Extract JSX elements used
@@ -543,6 +544,36 @@ function componentFunction(node: ASTNode): ASTNode {
     queue.push(...(n.children ?? []));
   }
   return node;
+}
+
+/**
+ * How a component's props are validated. A component that takes no props needs
+ * none; a type on its props parameter (or a typed declaration such as
+ * `React.FC<Props>`, or `Component<Props>`) validates them; so does a
+ * `Name.propTypes = …` assignment or a `static propTypes`. Anything else is unvalidated.
+ * @param node - The component's node.
+ * @param name - The component's name.
+ * @param content - The file source.
+ * @returns The verdict.
+ */
+function propsValidation(node: ASTNode, name: string, content: string): NonNullable<ComponentMetadata['propsValidation']> {
+  const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const assignsPropTypes = new RegExp(`\\b${escaped}\\.propTypes\\s*=`).test(content);
+  if (node.type === 'class_declaration' || node.type === 'class') {
+    const text = getNodeText(node, content);
+    if (assignsPropTypes || /\bstatic\s+propTypes\b/.test(text)) return 'prop-types';
+    if (/\bextends\s+[\w.]*Component\s*</.test(text)) return 'typed';
+    return /\bthis\.props\b/.test(text) ? 'unvalidated' : 'no-props';
+  }
+  const fn = componentFunction(node);
+  const params = findChildOfType(fn, 'formal_parameters');
+  // `props => …` has a bare identifier where the parameter list would be.
+  const first = params ? params.children?.[0] : fn.children?.find((c) => c.type === 'identifier');
+  if (!first) return 'no-props';
+  const declarator = node.type === 'variable_declarator' ? node : findChildOfType(node, 'variable_declarator');
+  const typed = !!findChildOfType(first, 'type_annotation') || !!(declarator && findChildOfType(declarator, 'type_annotation'));
+  if (typed) return 'typed';
+  return assignsPropTypes ? 'prop-types' : 'unvalidated';
 }
 
 /**

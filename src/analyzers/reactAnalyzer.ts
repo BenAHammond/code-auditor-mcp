@@ -197,13 +197,9 @@ function checkHooksRules(component: ComponentMetadata): ReactViolation[] {
  * Check if component has props validation
  */
 function hasPropsValidation(component: ComponentMetadata): boolean {
-  // If TypeScript props are defined, consider it validated
-  if (component.props && component.props.length > 0) {
-    return true;
-  }
-  
-  // Could also check for PropTypes usage, but TypeScript is preferred
-  return false;
+  // The reader's verdict: no props, typed props, or propTypes all count as
+  // validated. A component no reader judged is not reported on no evidence.
+  return component.propsValidation !== 'unvalidated';
 }
 
 /**

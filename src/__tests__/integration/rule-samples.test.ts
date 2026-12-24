@@ -133,7 +133,6 @@ afterAll(() => {
 const PENDING: ReadonlySet<string> = new Set([
   'cross-domain/uncovered-risk',
   'dry/diverging-clone',
-  'missing-props',
 ]);
 
 const fired = (s: Site): boolean => violations.some((v) => v.rule === s.rule && v.file.startsWith(`${s.home}/`));
