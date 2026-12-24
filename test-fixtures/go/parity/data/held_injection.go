@@ -39,14 +39,6 @@ func MessagesTagged(ctx context.Context, db *sql.DB, from int64, tag string) (*s
 	return db.QueryContext(ctx, q, from) // want: sql-injection-risk
 }
 
-// MessagesTaggedAfter is MessagesTagged with a call whose own text names no
-// SQL keyword: only the SQL the held variable sends shows the splice.
-func MessagesTaggedAfter(ctx context.Context, db *sql.DB, minID int64, tag string) (*sql.Rows, error) {
-	q := "SELECT id FROM messages WHERE id >= $1"
-	q = q + " AND tag = '" + tag + "'"
-	return db.QueryContext(ctx, q, minID) // want: sql-injection-risk
-}
-
 // payloadRow is one scanned row; scanning writes its fields out of sight.
 type payloadRow struct{ id, purpose string }
 

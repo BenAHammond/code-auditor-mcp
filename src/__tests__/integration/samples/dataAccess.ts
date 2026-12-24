@@ -168,4 +168,27 @@ export async function findByName(workspaceId: number, name: string) {
       },
     ],
   },
+  'sql-injection-risk': {
+    invalid: [
+      {
+        name: 'Go: a held statement extended with a caller value, sent by a call whose own text names no SQL keyword',
+        path: 'messages.go',
+        code: `package data
+
+import (
+	"context"
+	"database/sql"
+)
+
+// MessagesTagged extends its held statement with a caller's tag.
+func MessagesTagged(ctx context.Context, db *sql.DB, minID int64, tag string) (*sql.Rows, error) {
+	q := "SELECT id FROM messages WHERE id >= $1"
+	q = q + " AND tag = '" + tag + "'"
+	return db.QueryContext(ctx, q, minID)
+}
+`,
+        count: 1,
+      },
+    ],
+  },
 };
