@@ -1,0 +1,51 @@
+/**
+ * token-bypass names the one replacement that fits where the raw value is,
+ * end to end: the theme's utility class (variants kept, DEFAULT as the bare
+ * utility) in place of a Tailwind arbitrary-value class, `theme(…)` in a
+ * stylesheet, var() inside the brackets when a variable has no utility; and
+ * it offers only tokens the file's own package declares. They replace
+ * stylesTokenReplacement.
+ */
+import type { CaseSample, CaseSamples } from './types.js';
+
+/** A Tailwind v3 config at the project root with `theme`. */
+const v3 = (theme: string): Record<string, string> => ({ '../tailwind.config.js': `module.exports = {\n  content: ['./src/**/*.tsx'],\n  theme: {\n    extend: ${theme},\n  },\n};\n` });
+
+const PANEL_V3 = v3("{ borderRadius: { panel: '14px' } }");
+const THEME_V4 = { 'index.css': '@import "tailwindcss";\n@theme {\n  --radius-panel: 14px;\n}\n' };
+
+/** A component whose root element carries `classes`. */
+const card = (classes: string): string => `export const Card = () => <div className="overflow-hidden ${classes} border">x</div>;\n`;
+
+/** A token-bypass case in its own project. */
+const bypass = (name: string, path: string, code: string, files: Record<string, string>, more: Partial<CaseSample> = {}): CaseSample =>
+  ({ name, path, code, files, ownProject: true, ...more });
+
+const BRAND = { 'app/package.json': '{"name":"app"}', 'app/tokens.css': ':root {\n  --brand: #3355ff;\n}\n', 'app/page.css': '.x {\n  color: #3355ff;\n}\n' };
+const MEMO = '.y {\n  color: #3355ff;\n}\n';
+
+/** Token cases by rule ID. */
+export const TOKEN_CASES: CaseSamples = {
+  'styles/token-bypass': {
+    invalid: [
+      bypass('in a class attribute: the theme utility class in place of the arbitrary-value class (v3 config)', 'Card.tsx', card('rounded-[14px]'), PANEL_V3,
+        { count: 1, mentions: ['Replace the class `rounded-[14px]` with `rounded-panel`'] }),
+      bypass('the utility class keeps its variant', 'Card.tsx', card('hover:rounded-[14px]'), PANEL_V3,
+        { count: 1, mentions: ['Replace the class `hover:rounded-[14px]` with `hover:rounded-panel`'] }),
+      bypass('a nested theme key becomes a dashed utility', 'Card.tsx', card('bg-[#fafafa]'), v3("{ colors: { cc: { card: '#fafafa' } } }"),
+        { count: 1, mentions: ['with `bg-cc-card`'] }),
+      bypass('a DEFAULT theme key is the bare utility', 'Card.tsx', card('rounded-[9px]'), v3("{ borderRadius: { DEFAULT: '9px' } }"),
+        { count: 1, mentions: ['Replace the class `rounded-[9px]` with `rounded`'] }),
+      bypass('in a stylesheet: theme(), not a utility class', 'card.css', '.card {\n  border-radius: 14px;\n}\n', PANEL_V3,
+        { count: 1, mentions: ['Replace "14px" with `theme(borderRadius.panel)`'] }),
+      bypass('a v4 @theme declared in the package is offered to its classes', 'Card.tsx', card('rounded-[14px]'), THEME_V4,
+        { count: 1, mentions: ['Replace the class `rounded-[14px]` with `rounded-panel`'] }),
+      bypass('a CSS variable with no utility: var() inside the class brackets', 'Row.tsx',
+        'export const Row = () => <p className="leading-[1.4]">x</p>;\n', { 'tokens.css': ':root {\n  --text-meta--line-height: 1.4;\n}\n' },
+        { count: 1, mentions: ['Replace the class `leading-[1.4]` with `leading-[var(--text-meta--line-height)]`'] }),
+      bypass('a file in the package that declares the token is told; a separate package in the same repo is not', 'site/memo.css', MEMO,
+        { ...BRAND, 'site/package.json': '{"name":"site"}' }, { count: 1, mentions: ['--brand'] }),
+      bypass('a second file in the declaring package is told too', 'app/memo.css', MEMO, BRAND, { count: 2 }),
+    ],
+  },
+};

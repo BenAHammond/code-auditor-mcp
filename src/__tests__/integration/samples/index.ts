@@ -14,8 +14,9 @@ import { RULE_CASES } from './rules.js';
 import { CONTRACT_CASES } from './contracts.js';
 import { SIZE_CASES } from './sizes.js';
 import { STYLE_CASES } from './styles.js';
+import { TOKEN_CASES } from './tokens.js';
 import { DATA_ACCESS_CASES } from './dataAccess.js';
 import { SCHEMA_CASES } from './schema.js';
 
 /** Every area's regression cases by rule ID: the harness adds them to each rule's registry samples. */
-export const CASES = mergeCases(LOOP_QUERY_CASES, LOOP_QUERY_CALL_CASES, LOOP_QUERY_SHAPE_CASES, THRESHOLD_CASES, COMPLEXITY_CASES, FUNCTION_SIZE_CASES, DATA_ACCESS_CASES, SCHEMA_CASES, SHORTCUT_CASES, READER_CASES, RULE_CASES, CONTRACT_CASES, SIZE_CASES, STYLE_CASES);
+export const CASES = mergeCases(LOOP_QUERY_CASES, LOOP_QUERY_CALL_CASES, LOOP_QUERY_SHAPE_CASES, THRESHOLD_CASES, COMPLEXITY_CASES, FUNCTION_SIZE_CASES, DATA_ACCESS_CASES, SCHEMA_CASES, SHORTCUT_CASES, READER_CASES, RULE_CASES, CONTRACT_CASES, SIZE_CASES, STYLE_CASES, TOKEN_CASES);
