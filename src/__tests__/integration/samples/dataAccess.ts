@@ -59,6 +59,30 @@ export function getById(id: number) {
 }
 `;
 
+/** A Postgres migration (drizzle-kit style) creating a workspace-scoped notification table. */
+const PG_NOTIFICATION_MIGRATION =
+  'CREATE TABLE "notification" (\n  "id" serial PRIMARY KEY NOT NULL,\n  "workspace_id" integer NOT NULL,\n  "name" text\n);\n';
+
+/** A pg query file reading notifications by name only. */
+const PG_BY_NAME = `import { Pool } from 'pg';
+
+const pool = new Pool();
+
+/** Finds notifications by name. */
+export async function findByName(name: string) {
+  return pool.query('SELECT id FROM notification WHERE name = $1', [name]);
+}
+`;
+
+/** Manifest drivers for two dialects: pg (used) beside mysql2 (declared, never imported). */
+const PG_AND_MYSQL = { pg: '^8.11.0', mysql2: '^3.9.0', 'drizzle-orm': '^0.36.0' };
+
+/** A drizzle-kit config naming the dialect its migrations are written in. */
+const DRIZZLE_PG_CONFIG = `import { defineConfig } from 'drizzle-kit';
+
+export default defineConfig({ dialect: 'postgresql', schema: './schema.ts', out: './drizzle' });
+`;
+
 /** missing-org-filter cases: tenant predicates held in a const or a conditions array, and which tenant columns scope a table. */
 export const DATA_ACCESS_CASES: CaseSamples = {
   'missing-org-filter': {
@@ -151,6 +175,30 @@ export async function findByName(workspaceId: number, name: string) {
         files: { 'drizzle/0000_init.sql': SCOPED_MIGRATION },
         ownProject: true,
         dependencies: { 'better-sqlite3': '^11.0.0' },
+      },
+      {
+        name: 'drizzle.config naming postgresql decides the dialect over imported pg + mysql2 drivers',
+        path: 'list.ts',
+        code: PG_BY_NAME,
+        files: {
+          'drizzle.config.ts': DRIZZLE_PG_CONFIG,
+          'drizzle/0000_init.sql': PG_NOTIFICATION_MIGRATION,
+          'legacy.ts': "import mysql from 'mysql2';\n\n/** The legacy reporting connection. */\nexport const legacy = mysql.createPool({});\n",
+        },
+        ownProject: true,
+        dependencies: PG_AND_MYSQL,
+        count: 1,
+        mentions: ['notification'],
+      },
+      {
+        name: 'a declared driver no file imports (mysql2) does not make the dialect ambiguous',
+        path: 'list.ts',
+        code: PG_BY_NAME,
+        files: { 'drizzle/0000_init.sql': PG_NOTIFICATION_MIGRATION },
+        ownProject: true,
+        dependencies: PG_AND_MYSQL,
+        count: 1,
+        mentions: ['notification'],
       },
       {
         name: 'a Drizzle-only table (no migration SQL) declares tenancy through its workspace_id field',

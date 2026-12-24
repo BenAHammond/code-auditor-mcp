@@ -30,6 +30,7 @@ import type { Dialect } from '../../facts/sql.js';
 import { readGoModules } from '../go/goModules.js';
 import { packageRootOf } from '../../utils/installedPackage.js';
 import { parseJsonc } from '../../utils/jsonc.js';
+import { importedDrivers, toolConfigDialects } from './declaredDialect.js';
 
 /** The result of dialect detection: a resolved dialect, or null + a named reason. */
 export interface DialectDetection {
@@ -239,12 +240,26 @@ export function manifestDependencies(projectRoot: string, corpusFiles: readonly 
  * owns a corpus `.go` file. Returns a null dialect with a named reason when the
  * manifests name no dialect or more than one — never a guessed default.
  *
+ * Two signals settle it before the driver list does:
+ * 1. A migration tool's config naming its dialect (drizzle.config `dialect`,
+ *    a Prisma datasource `provider`) is the authority for the SQL its
+ *    migrations are written in. One named dialect decides.
+ * 2. When declared drivers name several dialects, a driver no corpus file
+ *    imports is dropped, as long as some declared driver is imported.
+ *
  * @param projectRoot The project directory containing package.json / wrangler.toml.
  * @param corpusFiles The corpus files (absolute paths); their Go modules' go.mod
  *   files are read.
  * @returns The detected dialect (or null with a reason when none or more than one is named).
  */
 export function detectDialect(projectRoot: string, corpusFiles: readonly string[] = []): DialectDetection {
+  const packageDirs = npmPackageDirs(projectRoot, corpusFiles);
+  const declared = toolConfigDialects(packageDirs, corpusFiles);
+  if (declared.size === 1) return { dialect: [...declared.keys()][0], reason: null };
+  if (declared.size > 1) {
+    const detail = [...declared].map(([d, files]) => `${d} via ${files.join(', ')}`).join('; ');
+    return { dialect: null, reason: `dialect undetermined (migration tool configs disagree: ${detail})` };
+  }
   const byDialect = new Map<Dialect, string[]>();
   const note = (dialect: Dialect, source: string): void => {
     const list = byDialect.get(dialect) ?? [];
@@ -256,12 +271,13 @@ export function detectDialect(projectRoot: string, corpusFiles: readonly string[
     const dialect = PACKAGE_DIALECTS[name];
     if (dialect) note(dialect, name);
   }
-  if (npmPackageDirs(projectRoot, corpusFiles).some(wranglerDeclaresD1)) note('sqlite', 'wrangler d1_databases');
+  if (packageDirs.some(wranglerDeclaresD1)) note('sqlite', 'wrangler d1_databases');
   for (const required of deps.go) {
     const dialect = dialectForGoModule(required);
     if (dialect) note(dialect, required);
   }
 
+  if (byDialect.size > 1) dropUnimportedDrivers(byDialect, deps, corpusFiles);
   const dialects = [...byDialect.keys()];
   if (dialects.length === 1) {
     return { dialect: dialects[0], reason: null };
@@ -276,4 +292,26 @@ export function detectDialect(projectRoot: string, corpusFiles: readonly string[
     dialect: null,
     reason: NO_DRIVER_REASON,
   };
+}
+
+/**
+ * Drop, in place, every dialect whose declared drivers no corpus file imports,
+ * when some declared driver is imported. Wrangler's D1 binding is config, not
+ * an import, so it always stays. When nothing is imported, nothing is dropped.
+ *
+ * @param byDialect - Dialect → the driver names (or `wrangler d1_databases`) naming it.
+ * @param deps - The manifests' npm packages and Go modules.
+ * @param corpusFiles - The corpus files (absolute paths).
+ */
+function dropUnimportedDrivers(byDialect: Map<Dialect, string[]>, deps: ManifestDependencies, corpusFiles: readonly string[]): void {
+  const sources = [...byDialect.values()].flat();
+  const imported = importedDrivers(
+    sources.filter((s) => deps.npm.includes(s)),
+    sources.filter((s) => deps.go.includes(s)),
+    corpusFiles,
+  );
+  if (imported.size === 0) return;
+  for (const [dialect, names] of byDialect) {
+    if (!names.some((n) => imported.has(n) || n === 'wrangler d1_databases')) byDialect.delete(dialect);
+  }
 }
