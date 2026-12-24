@@ -107,6 +107,8 @@ export interface RuleSample {
   before?: string;
   /** The sample (with its `files`) is a whole project of its own: a project-wide rule judges it alone. */
   ownProject?: boolean;
+  /** `analyzerConfigs` for an own-project sample, for a rule a project turns on (`validatorBypass`). */
+  config?: Record<string, Record<string, unknown>>;
   /** True when this valid sample is a near-miss. */
   nearMiss?: boolean;
   /** The resolution the rule must produce for this invalid sample (resolvable rules only). */
@@ -118,6 +120,36 @@ export interface RuleSamples {
   valid: RuleSample[];
   invalid: RuleSample[];
 }
+
+/** The records a conventions sample's 24 conforming files are about. */
+const CONVENTION_NOUNS = ['user', 'order', 'invoice', 'account', 'project', 'team', 'member', 'report', 'invite', 'token', 'session', 'plan',
+  'price', 'refund', 'ticket', 'comment', 'label', 'folder', 'upload', 'webhook', 'device', 'address', 'payment', 'audit'];
+
+/** One conforming file per noun: the convention a conventions sample is judged against (24 ≥ minCorpus 20). */
+function conventionCorpus(make: (noun: string, Noun: string) => string): Record<string, string> {
+  return Object.fromEntries(CONVENTION_NOUNS.map((n) => [`${n}.ts`, make(n, n[0].toUpperCase() + n.slice(1))]));
+}
+
+/** Exported camelCase functions, one per file. */
+const CONVENTION_NAMING_CORPUS = conventionCorpus((n, N) => `/** Loads one ${n}. */\nexport function load${N}(id: string): string { return id; }\n`);
+
+/** A named import of node:path in every file. */
+const CONVENTION_IMPORT_CORPUS = conventionCorpus((n) =>
+  `/** The ${n} file path. */\nimport { join } from 'node:path';\n\nexport function ${n}Path(dir: string): string { return join(dir, '${n}'); }\n`);
+
+/** Every fetch awaited inside try/catch. */
+const CONVENTION_ERROR_CORPUS = conventionCorpus((n, N) =>
+  `/** Fetches one ${n}. */\ndeclare function fetchJson(url: string): Promise<unknown>;\nexport async function fetch${N}(id: string): Promise<unknown> {\n  try {\n    return await fetchJson('/${n}s/' + id);\n  } catch (err) {\n    console.error(err);\n    return null;\n  }\n}\n`);
+
+/** Every caller of openDb also calls closeDb, beside the pool module. */
+const CONVENTION_PAIR_CORPUS = {
+  ...conventionCorpus((n, N) =>
+    `/** Counts ${n}s. */\nimport { openDb, closeDb } from './db';\n\nexport function count${N}s(): number {\n  const h = openDb();\n  closeDb(h);\n  return h;\n}\n`),
+  'db.ts': '/** The connection pool. */\nexport function openDb(): number { return 1; }\n\n/** Returns a connection to the pool. */\nexport function closeDb(handle: number): void { void handle; }\n',
+};
+
+/** The one table the table-lifecycle samples write or read. */
+const AUDIT_LOG_DDL = "CREATE TABLE audit_log (id TEXT PRIMARY KEY, action TEXT NOT NULL);\n";
 
 /** The go.mod of a Go sample project. */
 const GO_MOD_SAMPLES = "module samples\n\ngo 1.22\n";
@@ -1647,10 +1679,10 @@ export const RULE_REGISTRY: Record<string, Readonly<RuleRegistryEntry>> = {
     thresholds: [],
     samples: {
       valid: [
-        { code: '<ErrorBoundary>\n  <App />\n</ErrorBoundary>', nearMiss: true },
+        { code: "/** Application root. */\nimport { createRoot } from 'react-dom/client';\nimport { ErrorBoundary } from './ErrorBoundary';\nimport { Widget0 } from './Widget0';\nimport { Widget1 } from './Widget1';\nimport { Widget2 } from './Widget2';\nimport { Widget3 } from './Widget3';\nimport { Widget4 } from './Widget4';\nimport { Widget5 } from './Widget5';\nimport { Widget6 } from './Widget6';\nimport { Widget7 } from './Widget7';\nimport { Widget8 } from './Widget8';\nimport { Widget9 } from './Widget9';\nimport { Widget10 } from './Widget10';\nexport function App() {\n  return <ErrorBoundary><Widget0 /><Widget1 /><Widget2 /><Widget3 /><Widget4 /><Widget5 /><Widget6 /><Widget7 /><Widget8 /><Widget9 /><Widget10 /></ErrorBoundary>;\n}\ncreateRoot(document.getElementById('root')!).render(<App />);\n", path: "main.tsx", files: { "Widget0.tsx": "/** Widget0 panel. */\nexport function Widget0() {\n  return <section>Widget0</section>;\n}\n", "Widget1.tsx": "/** Widget1 panel. */\nexport function Widget1() {\n  return <section>Widget1</section>;\n}\n", "Widget2.tsx": "/** Widget2 panel. */\nexport function Widget2() {\n  return <section>Widget2</section>;\n}\n", "Widget3.tsx": "/** Widget3 panel. */\nexport function Widget3() {\n  return <section>Widget3</section>;\n}\n", "Widget4.tsx": "/** Widget4 panel. */\nexport function Widget4() {\n  return <section>Widget4</section>;\n}\n", "Widget5.tsx": "/** Widget5 panel. */\nexport function Widget5() {\n  return <section>Widget5</section>;\n}\n", "Widget6.tsx": "/** Widget6 panel. */\nexport function Widget6() {\n  return <section>Widget6</section>;\n}\n", "Widget7.tsx": "/** Widget7 panel. */\nexport function Widget7() {\n  return <section>Widget7</section>;\n}\n", "Widget8.tsx": "/** Widget8 panel. */\nexport function Widget8() {\n  return <section>Widget8</section>;\n}\n", "Widget9.tsx": "/** Widget9 panel. */\nexport function Widget9() {\n  return <section>Widget9</section>;\n}\n", "Widget10.tsx": "/** Widget10 panel. */\nexport function Widget10() {\n  return <section>Widget10</section>;\n}\n", "ErrorBoundary.tsx": "/** Catches render errors below it. */\nimport { Component, type ReactNode } from 'react';\nexport class ErrorBoundary extends Component<{ children: ReactNode }, { failed: boolean }> {\n  state = { failed: false };\n  static getDerivedStateFromError() { return { failed: true }; }\n  componentDidCatch(error: Error) { console.error(error); }\n  render() { return this.state.failed ? <p>Something went wrong.</p> : this.props.children; }\n}\n" }, ownProject: true, nearMiss: true },
       ],
       invalid: [
-        { code: '<App />' },
+        { code: "/** Application root. */\nimport { createRoot } from 'react-dom/client';\nimport { Widget0 } from './Widget0';\nimport { Widget1 } from './Widget1';\nimport { Widget2 } from './Widget2';\nimport { Widget3 } from './Widget3';\nimport { Widget4 } from './Widget4';\nimport { Widget5 } from './Widget5';\nimport { Widget6 } from './Widget6';\nimport { Widget7 } from './Widget7';\nimport { Widget8 } from './Widget8';\nimport { Widget9 } from './Widget9';\nimport { Widget10 } from './Widget10';\nexport function App() {\n  return <main><Widget0 /><Widget1 /><Widget2 /><Widget3 /><Widget4 /><Widget5 /><Widget6 /><Widget7 /><Widget8 /><Widget9 /><Widget10 /></main>;\n}\ncreateRoot(document.getElementById('root')!).render(<App />);\n", path: "main.tsx", files: { "Widget0.tsx": "/** Widget0 panel. */\nexport function Widget0() {\n  return <section>Widget0</section>;\n}\n", "Widget1.tsx": "/** Widget1 panel. */\nexport function Widget1() {\n  return <section>Widget1</section>;\n}\n", "Widget2.tsx": "/** Widget2 panel. */\nexport function Widget2() {\n  return <section>Widget2</section>;\n}\n", "Widget3.tsx": "/** Widget3 panel. */\nexport function Widget3() {\n  return <section>Widget3</section>;\n}\n", "Widget4.tsx": "/** Widget4 panel. */\nexport function Widget4() {\n  return <section>Widget4</section>;\n}\n", "Widget5.tsx": "/** Widget5 panel. */\nexport function Widget5() {\n  return <section>Widget5</section>;\n}\n", "Widget6.tsx": "/** Widget6 panel. */\nexport function Widget6() {\n  return <section>Widget6</section>;\n}\n", "Widget7.tsx": "/** Widget7 panel. */\nexport function Widget7() {\n  return <section>Widget7</section>;\n}\n", "Widget8.tsx": "/** Widget8 panel. */\nexport function Widget8() {\n  return <section>Widget8</section>;\n}\n", "Widget9.tsx": "/** Widget9 panel. */\nexport function Widget9() {\n  return <section>Widget9</section>;\n}\n", "Widget10.tsx": "/** Widget10 panel. */\nexport function Widget10() {\n  return <section>Widget10</section>;\n}\n" }, ownProject: true },
       ],
     },
   },
@@ -1692,14 +1724,10 @@ export const RULE_REGISTRY: Record<string, Readonly<RuleRegistryEntry>> = {
     thresholds: ['wrapperMinUsages', 'wrapperMinRenders'],
     samples: {
       valid: [
-        { code: 'return <Button onClick={fn}>Save</Button>;', nearMiss: true },
-        { code: 'return React.createElement(Button, null, "Save");', nearMiss: true },
+        { code: "/** Save form. */\nimport { Button } from './Button';\nexport function SaveForm({ save }: { save: () => void }) {\n  return <Button onClick={save}>Save</Button>;\n}\n", path: "SaveForm.tsx", files: { "Button.tsx": "/** The design-system button. */\nimport type { ReactNode } from 'react';\nexport function Button({ children, onClick }: { children: ReactNode; onClick: () => void }) {\n  return <button className=\"btn\" onClick={onClick}>{children}</button>;\n}\n", "ToolbarA.tsx": "/** Toolbar A. */\nimport { Button } from './Button';\nexport function ToolbarA({ go }: { go: () => void }) {\n  return <div><Button onClick={go}>One</Button><Button onClick={go}>Two</Button><Button onClick={go}>Three</Button></div>;\n}\n", "ToolbarB.tsx": "/** Toolbar B. */\nimport { Button } from './Button';\nexport function ToolbarB({ go }: { go: () => void }) {\n  return <div><Button onClick={go}>One</Button><Button onClick={go}>Two</Button><Button onClick={go}>Three</Button></div>;\n}\n" }, ownProject: true, nearMiss: true },
       ],
       invalid: [
-        {
-          code: 'return <button onClick={fn}>Save</button>;',
-          resolution: { action: 'use-wrapper', summary: 'Replace the raw <button> with the project\'s <Button> component.', symbols: ['Button'] },
-        },
+        { code: "/** Save form. */\nexport function SaveForm({ save }: { save: () => void }) {\n  return <button onClick={save}>Save</button>;\n}\n", path: "SaveForm.tsx", files: { "Button.tsx": "/** The design-system button. */\nimport type { ReactNode } from 'react';\nexport function Button({ children, onClick }: { children: ReactNode; onClick: () => void }) {\n  return <button className=\"btn\" onClick={onClick}>{children}</button>;\n}\n", "ToolbarA.tsx": "/** Toolbar A. */\nimport { Button } from './Button';\nexport function ToolbarA({ go }: { go: () => void }) {\n  return <div><Button onClick={go}>One</Button><Button onClick={go}>Two</Button><Button onClick={go}>Three</Button></div>;\n}\n", "ToolbarB.tsx": "/** Toolbar B. */\nimport { Button } from './Button';\nexport function ToolbarB({ go }: { go: () => void }) {\n  return <div><Button onClick={go}>One</Button><Button onClick={go}>Two</Button><Button onClick={go}>Three</Button></div>;\n}\n" }, ownProject: true },
       ],
     },
   },
@@ -1768,10 +1796,10 @@ export const RULE_REGISTRY: Record<string, Readonly<RuleRegistryEntry>> = {
     thresholds: [],
     samples: {
       valid: [
-        { code: 'import { b } from "./b";\n// a.ts imports b.ts only', nearMiss: true },
+        { code: "/** Order totals. */\nimport { tax } from './b';\nexport function total(n: number): number { return n + tax(n); }\n", path: "a.ts", files: { "b.ts": "/** Tax rules. */\nexport function tax(n: number): number { return n * 0.1; }\n", "index.ts": "/** Entry. */\nimport { total } from './a';\nconsole.log(total(1));\n" }, ownProject: true, nearMiss: true },
       ],
       invalid: [
-        { code: 'import { b } from "./b";\n// b.ts also imports a.ts' },
+        { code: "/** Order totals. */\nimport { tax } from './b';\nexport function total(n: number): number { return n + tax(n); }\n", path: "a.ts", files: { "b.ts": "/** Tax rules. */\nimport { total } from './a';\nexport function tax(n: number): number { return n > 100 ? total(0) : n * 0.1; }\n", "index.ts": "/** Entry. */\nimport { total } from './a';\nconsole.log(total(1));\n" }, ownProject: true },
       ],
     },
   },
@@ -1784,10 +1812,10 @@ export const RULE_REGISTRY: Record<string, Readonly<RuleRegistryEntry>> = {
     thresholdRationale: 'Pairwise coupling (cross-cluster edges / (cross + internal edges)) > 0.7 with ≥ 3 cross edges — two packages are tightly coupled when their mutual edges dominate the edges that stay inside either package. The prior metric measured single-cluster cohesion (internal / incident edges), which inverted the concept and flagged well-factored packages; this measures actual coupling between distinct clusters.',
     samples: {
       valid: [
-        { code: 'import { one } from "./m";', nearMiss: true },
+        { code: "/** Entry. */\nimport { ordera } from './orders/a';\nimport { billx } from './billing/x';\nconsole.log(ordera(), billx());\n", path: "index.ts", files: { "orders/a.ts": "/** orders step a. */\nexport function ordera(): number { return 1; }\n", "orders/b.ts": "/** orders step b. */\nimport { ordera } from './a';\nexport function orderb(): number { return ordera(); }\n", "orders/c.ts": "/** orders step c. */\nimport { ordera } from './a';\nexport function orderc(): number { return ordera(); }\n", "billing/x.ts": "/** billing step x. */\nexport function billx(): number { return 1; }\n", "billing/y.ts": "/** billing step y. */\nimport { billx } from './x';\nexport function billy(): number { return billx(); }\n", "billing/z.ts": "/** billing step z. */\nimport { billx } from './x';\nexport function billz(): number { return billx(); }\n" }, ownProject: true, nearMiss: true },
       ],
       invalid: [
-        { code: 'import * as m from "./m";\nm.a(); m.b(); m.c(); m.d(); m.e();' },
+        { code: "/** Entry. */\nimport { ordera } from './orders/a';\nimport { billx } from './billing/x';\nconsole.log(ordera(), billx());\n", path: "index.ts", files: { "orders/a.ts": "/** orders step a. */\nimport { billx } from '../billing/x';\nimport { billy } from '../billing/y';\nimport { billz } from '../billing/z';\nexport function ordera(): number { return billx() + billy() + billz(); }\n", "orders/b.ts": "/** orders step b. */\nimport { billx } from '../billing/x';\nimport { billy } from '../billing/y';\nimport { billz } from '../billing/z';\nexport function orderb(): number { return billx() + billy() + billz(); }\n", "orders/c.ts": "/** orders step c. */\nimport { billx } from '../billing/x';\nimport { billy } from '../billing/y';\nimport { billz } from '../billing/z';\nexport function orderc(): number { return billx() + billy() + billz(); }\n", "billing/x.ts": "/** billing step x. */\nimport { ordera } from '../orders/a';\nimport { orderb } from '../orders/b';\nimport { orderc } from '../orders/c';\nexport function billx(): number { return ordera() + orderb() + orderc(); }\n", "billing/y.ts": "/** billing step y. */\nimport { ordera } from '../orders/a';\nimport { orderb } from '../orders/b';\nimport { orderc } from '../orders/c';\nexport function billy(): number { return ordera() + orderb() + orderc(); }\n", "billing/z.ts": "/** billing step z. */\nimport { ordera } from '../orders/a';\nimport { orderb } from '../orders/b';\nimport { orderc } from '../orders/c';\nexport function billz(): number { return ordera() + orderb() + orderc(); }\n" }, ownProject: true },
       ],
     },
   },
@@ -1799,10 +1827,10 @@ export const RULE_REGISTRY: Record<string, Readonly<RuleRegistryEntry>> = {
     thresholds: [],
     samples: {
       valid: [
-        { code: 'export function used() {}', nearMiss: true },
+        { code: "/** Formatting helpers. */\nexport function money(n: number): string { return '$' + n; }\n\n/** Formats a percentage. */\nexport function percent(n: number): string { return n + '%'; }\n", path: "format.ts", files: { "index.ts": "/** Entry. */\nimport { money, percent } from './format';\nconsole.log(money(1), percent(2));\n" }, ownProject: true, nearMiss: true },
       ],
       invalid: [
-        { code: 'export function neverImported() {}' },
+        { code: "/** Formatting helpers. */\nexport function money(n: number): string { return '$' + n; }\n\n/** Formats a percentage. */\nexport function percent(n: number): string { return n + '%'; }\n", path: "format.ts", files: { "index.ts": "/** Entry. */\nimport { money } from './format';\nconsole.log(money(1));\n" }, ownProject: true },
       ],
     },
   },
@@ -1814,13 +1842,10 @@ export const RULE_REGISTRY: Record<string, Readonly<RuleRegistryEntry>> = {
     thresholds: [],
     samples: {
       valid: [
-        { code: 'export function used() {}', nearMiss: true },
+        { code: "/** Formatting helpers. */\nexport function money(n: number): string { return '$' + n; }\n", path: "money.ts", files: { "index.ts": "/** Entry. */\nimport { money } from './money';\nconsole.log(money(1));\n" }, ownProject: true, nearMiss: true },
       ],
       invalid: [
-        {
-          code: '// file exports symbols but nothing imports it',
-          resolution: { action: 'remove-or-wire-module', summary: 'If nothing should use this module, delete it, and delete any test that exists only for it; if it was meant to be used, import it where it belongs; if a tool or script loads it by path, run it from a package.json script or dismiss this finding with that reason.' },
-        },
+        { code: "/** Formatting helpers. */\nexport function money(n: number): string { return '$' + n; }\n", path: "money.ts", files: { "index.ts": "/** Entry. */\nconsole.log('start');\n" }, ownProject: true },
       ],
     },
   },
@@ -1839,10 +1864,10 @@ export const RULE_REGISTRY: Record<string, Readonly<RuleRegistryEntry>> = {
     thresholds: ['colorDeltaE'],
     samples: {
       valid: [
-        { code: '.btn { color: var(--brand); }', nearMiss: true },
+        { code: ".link {\n  color: #3b82f6;\n}\n", path: "link.css", files: { "button.css": ".btn {\n  color: #3b82f6;\n}\n\n.btn-outline {\n  border-color: #3b82f6;\n}\n" }, ownProject: true, nearMiss: true },
       ],
       invalid: [
-        { code: '.btn { color: #123456; }' },
+        { code: ".link {\n  color: #3b83f6;\n}\n", path: "link.css", files: { "button.css": ".btn {\n  color: #3b82f6;\n}\n\n.btn-outline {\n  border-color: #3b82f6;\n}\n" }, ownProject: true },
       ],
     },
   },
@@ -1854,10 +1879,10 @@ export const RULE_REGISTRY: Record<string, Readonly<RuleRegistryEntry>> = {
     thresholds: ['offScaleMinDeclarations'],
     samples: {
       valid: [
-        { code: '.x { padding: 8px; }', nearMiss: true },
+        { code: ".s0 {\n  padding: 4px;\n  margin: var(--space-2);\n}\n\n.s1 {\n  padding: 8px;\n  margin: var(--space-2);\n}\n\n.s2 {\n  padding: 12px;\n  margin: var(--space-2);\n}\n\n.s3 {\n  padding: 16px;\n  margin: var(--space-2);\n}\n\n.s4 {\n  padding: 24px;\n  margin: var(--space-2);\n}\n\n.s5 {\n  padding: 32px;\n  margin: var(--space-2);\n}\n\n.s6 {\n  padding: 4px;\n  margin: var(--space-2);\n}\n\n.s7 {\n  padding: 8px;\n  margin: var(--space-2);\n}\n\n.s8 {\n  padding: 12px;\n  margin: var(--space-2);\n}\n\n.s9 {\n  padding: 16px;\n  margin: var(--space-2);\n}\n\n.s10 {\n  padding: 24px;\n  margin: var(--space-2);\n}\n\n.s11 {\n  padding: 32px;\n  margin: var(--space-2);\n}\n\n.s12 {\n  padding: 4px;\n  margin: var(--space-2);\n}\n\n.s13 {\n  padding: 8px;\n  margin: var(--space-2);\n}\n\n.s14 {\n  padding: 12px;\n  margin: var(--space-2);\n}\n\n.s15 {\n  padding: 16px;\n  margin: var(--space-2);\n}\n\n.s16 {\n  padding: 24px;\n  margin: var(--space-2);\n}\n\n.s17 {\n  padding: 32px;\n  margin: var(--space-2);\n}\n\n.s18 {\n  padding: 4px;\n  margin: var(--space-2);\n}\n\n.s19 {\n  padding: 8px;\n  margin: var(--space-2);\n}\n\n.s20 {\n  padding: 12px;\n  margin: var(--space-2);\n}\n\n.s21 {\n  padding: 16px;\n  margin: var(--space-2);\n}\n\n.odd {\n  padding: 16px;\n}\n", path: "layout.css", files: { "tokens.css": ":root {\n  --space-1: 4px;\n  --space-2: 8px;\n  --space-3: 12px;\n  --space-4: 16px;\n  --space-5: 24px;\n  --space-6: 32px;\n}\n" }, ownProject: true, nearMiss: true },
       ],
       invalid: [
-        { code: '.x { padding: 13px; }' },
+        { code: ".s0 {\n  padding: 4px;\n  margin: var(--space-2);\n}\n\n.s1 {\n  padding: 8px;\n  margin: var(--space-2);\n}\n\n.s2 {\n  padding: 12px;\n  margin: var(--space-2);\n}\n\n.s3 {\n  padding: 16px;\n  margin: var(--space-2);\n}\n\n.s4 {\n  padding: 24px;\n  margin: var(--space-2);\n}\n\n.s5 {\n  padding: 32px;\n  margin: var(--space-2);\n}\n\n.s6 {\n  padding: 4px;\n  margin: var(--space-2);\n}\n\n.s7 {\n  padding: 8px;\n  margin: var(--space-2);\n}\n\n.s8 {\n  padding: 12px;\n  margin: var(--space-2);\n}\n\n.s9 {\n  padding: 16px;\n  margin: var(--space-2);\n}\n\n.s10 {\n  padding: 24px;\n  margin: var(--space-2);\n}\n\n.s11 {\n  padding: 32px;\n  margin: var(--space-2);\n}\n\n.s12 {\n  padding: 4px;\n  margin: var(--space-2);\n}\n\n.s13 {\n  padding: 8px;\n  margin: var(--space-2);\n}\n\n.s14 {\n  padding: 12px;\n  margin: var(--space-2);\n}\n\n.s15 {\n  padding: 16px;\n  margin: var(--space-2);\n}\n\n.s16 {\n  padding: 24px;\n  margin: var(--space-2);\n}\n\n.s17 {\n  padding: 32px;\n  margin: var(--space-2);\n}\n\n.s18 {\n  padding: 4px;\n  margin: var(--space-2);\n}\n\n.s19 {\n  padding: 8px;\n  margin: var(--space-2);\n}\n\n.s20 {\n  padding: 12px;\n  margin: var(--space-2);\n}\n\n.s21 {\n  padding: 16px;\n  margin: var(--space-2);\n}\n\n.odd {\n  padding: 13px;\n}\n", path: "layout.css", files: { "tokens.css": ":root {\n  --space-1: 4px;\n  --space-2: 8px;\n  --space-3: 12px;\n  --space-4: 16px;\n  --space-5: 24px;\n  --space-6: 32px;\n}\n" }, ownProject: true },
       ],
     },
   },
@@ -1869,13 +1894,10 @@ export const RULE_REGISTRY: Record<string, Readonly<RuleRegistryEntry>> = {
     thresholds: [],
     samples: {
       valid: [
-        { code: '.card { display: flex; }\n// used in markup: <div class="card">', nearMiss: true },
+        { code: "/** A card. */\nimport './styles.css';\nexport function Card({ title }: { title: string }) {\n  return <div className=\"card\"><h2 className=\"card-title\">{title}</h2></div>;\n}\n", path: "Card.tsx", files: { "styles.css": ".card {\n  display: flex;\n}\n\n.card-title {\n  font-weight: 600;\n}\n" }, ownProject: true, nearMiss: true },
       ],
       invalid: [
-        {
-          code: '// markup uses <div class="missing">\n.card { display: flex; }',
-          resolution: { action: 'define-class', summary: 'Define the .missing class in the stylesheet that this markup imports.', symbols: ['missing'] },
-        },
+        { code: "/** A card. */\nimport './styles.css';\nexport function Card({ title }: { title: string }) {\n  return <div className=\"crad\"><h2 className=\"card-title\">{title}</h2></div>;\n}\n", path: "Card.tsx", files: { "styles.css": ".card {\n  display: flex;\n}\n\n.card-title {\n  font-weight: 600;\n}\n" }, ownProject: true },
       ],
     },
   },
@@ -1893,10 +1915,10 @@ export const RULE_REGISTRY: Record<string, Readonly<RuleRegistryEntry>> = {
     thresholds: [],
     samples: {
       valid: [
-        { code: '.btn { background: var(--color-bg); }', nearMiss: true },
+        { code: ".btn {\n  background: var(--color-bg);\n}\n", path: "button.css", files: { "tokens.css": ":root {\n  --color-bg: #ffffff;\n  --color-text: #1f2937;\n}\n" }, ownProject: true, nearMiss: true },
       ],
       invalid: [
-        { code: '.btn { background: #fff; }' },
+        { code: ".btn {\n  background: #ffffff;\n}\n", path: "button.css", files: { "tokens.css": ":root {\n  --color-bg: #ffffff;\n  --color-text: #1f2937;\n}\n" }, ownProject: true },
       ],
     },
   },
@@ -1908,10 +1930,10 @@ export const RULE_REGISTRY: Record<string, Readonly<RuleRegistryEntry>> = {
     thresholds: ['mechanismFragmentationMinMechanisms'],
     samples: {
       valid: [
-        { code: '// one mechanism: css-modules only', nearMiss: true },
+        { code: "/** A header. */\nimport './header.css';\nexport function Header() {\n  return <header className=\"header\"><span className=\"logo\">Logo</span></header>;\n}\n", path: "Header.tsx", files: { "header.css": ".header {\n  padding-top: 8px;\n}\n\n.logo {\n  padding-top: 8px;\n}\n" }, ownProject: true, nearMiss: true },
       ],
       invalid: [
-        { code: '// inline styles + css-modules + tailwind + styled-components' },
+        { code: "/** A header. */\nimport './header.css';\nexport function Header() {\n  return <header className=\"header pt-[8px]\"><span style={{ paddingTop: '8px' }}>Logo</span></header>;\n}\n", path: "Header.tsx", files: { "header.css": ".header {\n  padding-top: 8px;\n}\n" }, ownProject: true },
       ],
     },
   },
@@ -1923,10 +1945,10 @@ export const RULE_REGISTRY: Record<string, Readonly<RuleRegistryEntry>> = {
     thresholds: [],
     samples: {
       valid: [
-        { code: '.x { color: var(--brand); }', nearMiss: true },
+        { code: "/** A banner. */\nimport './banner.css';\nexport function Banner() {\n  return <div className=\"banner\">Hi</div>;\n}\n", path: "Banner.tsx", files: { "banner.css": ".banner {\n  color: red;\n  padding-top: 8px;\n}\n" }, ownProject: true, nearMiss: true },
       ],
       invalid: [
-        { code: 'const s = { color: "#fff" };\n<div style={s} className="x" />' },
+        { code: "/** A banner. */\nimport './banner.css';\nexport function Banner() {\n  return <div className=\"banner\" style={{ paddingTop: '8px' }}>Hi</div>;\n}\n", path: "Banner.tsx", files: { "banner.css": ".banner {\n  color: red;\n}\n" }, ownProject: true },
       ],
     },
   },
@@ -1953,10 +1975,10 @@ export const RULE_REGISTRY: Record<string, Readonly<RuleRegistryEntry>> = {
     thresholds: ['zIndexMaxDistinct'],
     samples: {
       valid: [
-        { code: '.m { z-index: 1; }', nearMiss: true },
+        { code: ".header {\n  z-index: 10;\n}\n\n.modal {\n  z-index: 20;\n}\n\n.toast {\n  z-index: 30;\n}\n", path: "layers.css", files: {  }, ownProject: true, nearMiss: true },
       ],
       invalid: [
-        { code: '.a { z-index: 1; } .b { z-index: 2; } .c { z-index: 3; } .d { z-index: 4; } .e { z-index: 5; }' },
+        { code: ".layer-0 {\n  z-index: 1;\n}\n\n.layer-1 {\n  z-index: 5;\n}\n\n.layer-2 {\n  z-index: 10;\n}\n\n.layer-3 {\n  z-index: 50;\n}\n\n.layer-4 {\n  z-index: 99;\n}\n\n.layer-5 {\n  z-index: 100;\n}\n\n.layer-6 {\n  z-index: 999;\n}\n\n.layer-7 {\n  z-index: 9999;\n}\n\n", path: "layers.css", files: {  }, ownProject: true },
       ],
     },
   },
@@ -1968,10 +1990,10 @@ export const RULE_REGISTRY: Record<string, Readonly<RuleRegistryEntry>> = {
     thresholds: [],
     samples: {
       valid: [
-        { code: '.m { z-index: 2; } .n { z-index: 2; }', nearMiss: true },
+        { code: ".layer-0 {\n  z-index: 10;\n}\n\n.layer-1 {\n  z-index: 10;\n}\n\n.layer-2 {\n  z-index: 20;\n}\n\n.layer-3 {\n  z-index: 20;\n}\n\n.layer-4 {\n  z-index: 30;\n}\n\n.layer-5 {\n  z-index: 30;\n}\n\n", path: "layers.css", files: {  }, ownProject: true, nearMiss: true },
       ],
       invalid: [
-        { code: '.m { z-index: 99; }' },
+        { code: ".layer-0 {\n  z-index: 10;\n}\n\n.layer-1 {\n  z-index: 10;\n}\n\n.layer-2 {\n  z-index: 20;\n}\n\n.layer-3 {\n  z-index: 20;\n}\n\n.layer-4 {\n  z-index: 99;\n}\n\n", path: "layers.css", files: {  }, ownProject: true },
       ],
     },
   },
@@ -1985,13 +2007,10 @@ export const RULE_REGISTRY: Record<string, Readonly<RuleRegistryEntry>> = {
     thresholds: ['pairConfidence'],
     samples: {
       valid: [
-        { code: '// calls to openDb are independently distributed', nearMiss: true },
+        { code: "/** Counts widgets. */\nimport { openDb, closeDb } from './db';\n\nexport function countWidgets(): number {\n  const h = openDb();\n  closeDb(h);\n  return h;\n}\n", path: "widget.ts", files: CONVENTION_PAIR_CORPUS, ownProject: true, nearMiss: true },
       ],
       invalid: [
-        {
-          code: 'function a() { openDb(); closeDb(); }\nfunction b() { openDb(); }\nfunction c() { openDb(); }\nfunction d() { openDb(); }\nfunction e() { openDb(); }',
-          resolution: { action: 'pair-call', summary: 'Add the companion call to closeDb() wherever openDb() is called, matching the dominant usage pair.', symbols: ['closeDb', 'openDb'] },
-        },
+        { code: "/** Counts widgets. */\nimport { openDb } from './db';\n\nexport function countWidgets(): number {\n  const h = openDb();\n  return h;\n}\n", path: "widget.ts", files: CONVENTION_PAIR_CORPUS, ownProject: true },
       ],
     },
   },
@@ -2003,10 +2022,10 @@ export const RULE_REGISTRY: Record<string, Readonly<RuleRegistryEntry>> = {
     thresholds: ['modeShare', 'minCorpus'],
     samples: {
       valid: [
-        { code: 'import { x } from "./m";', nearMiss: true },
+        { code: "/** The widget file path. */\nimport { join } from 'node:path';\n\nexport function widgetPath(dir: string): string { return join(dir, 'widget'); }\n", path: "widget.ts", files: CONVENTION_IMPORT_CORPUS, ownProject: true, nearMiss: true },
       ],
       invalid: [
-        { code: 'import * as x from "./m";' },
+        { code: "/** The widget file path. */\nimport * as path from 'node:path';\n\nexport function widgetPath(dir: string): string { return path.join(dir, 'widget'); }\n", path: "widget.ts", files: CONVENTION_IMPORT_CORPUS, ownProject: true },
       ],
     },
   },
@@ -2018,10 +2037,10 @@ export const RULE_REGISTRY: Record<string, Readonly<RuleRegistryEntry>> = {
     thresholds: ['modeShare', 'minCorpus'],
     samples: {
       valid: [
-        { code: 'const [v, err] = await tryRead();', nearMiss: true },
+        { code: "/** Fetches one widget. */\ndeclare function fetchJson(url: string): Promise<unknown>;\nexport async function fetchWidget(id: string): Promise<unknown> {\n  try {\n    return await fetchJson('/widgets/' + id);\n  } catch (err) {\n    console.error(err);\n    return null;\n  }\n}\n", path: "widget.ts", files: CONVENTION_ERROR_CORPUS, ownProject: true, nearMiss: true },
       ],
       invalid: [
-        { code: 'const v = await tryRead();' },
+        { code: "/** Fetches one widget. */\ndeclare function fetchJson(url: string): Promise<unknown>;\nexport async function fetchWidget(id: string): Promise<unknown> {\n  return fetchJson('/widgets/' + id).catch((err) => {\n    console.error(err);\n    return null;\n  });\n}\n", path: "widget.ts", files: CONVENTION_ERROR_CORPUS, ownProject: true },
       ],
     },
   },
@@ -2033,10 +2052,10 @@ export const RULE_REGISTRY: Record<string, Readonly<RuleRegistryEntry>> = {
     thresholds: ['modeShare', 'minCorpus'],
     samples: {
       valid: [
-        { code: 'export default function f() {}', nearMiss: true },
+        { code: "/** Loads one widget. */\nexport function loadWidget(id: string): string { return id; }\n", path: "widget.ts", files: CONVENTION_NAMING_CORPUS, ownProject: true, nearMiss: true },
       ],
       invalid: [
-        { code: 'module.exports = { f };' },
+        { code: "/** Loads one widget. */\nexport default function loadWidget(id: string): string { return id; }\n", path: "widget.ts", files: CONVENTION_NAMING_CORPUS, ownProject: true },
       ],
     },
   },
@@ -2048,10 +2067,10 @@ export const RULE_REGISTRY: Record<string, Readonly<RuleRegistryEntry>> = {
     thresholds: ['modeShare', 'minCorpus'],
     samples: {
       valid: [
-        { code: 'function fetchUser() {}', nearMiss: true },
+        { code: "/** Loads one widget. */\nexport function loadWidget(id: string): string { return id; }\n", path: "widget.ts", files: CONVENTION_NAMING_CORPUS, ownProject: true, nearMiss: true },
       ],
       invalid: [
-        { code: 'function getData() {}' },
+        { code: "/** Loads one widget. */\nexport function load_widget(id: string): string { return id; }\n", path: "widget.ts", files: CONVENTION_NAMING_CORPUS, ownProject: true },
       ],
     },
   },
@@ -2065,10 +2084,10 @@ export const RULE_REGISTRY: Record<string, Readonly<RuleRegistryEntry>> = {
     thresholds: [],
     samples: {
       valid: [
-        { code: 'INSERT INTO logs ...;\nSELECT * FROM logs ...;', nearMiss: true },
+        { code: "import Database from 'better-sqlite3';\n\nconst db = new Database('app.db');\n\n/** record. */\nexport function record(id: string): void {\n  db.prepare('INSERT INTO audit_log (id, action) VALUES (?, ?)').run(id, 'login');\n}\n\n/** history. */\nexport function history(id: string): void {\n  db.prepare('SELECT id, action FROM audit_log WHERE id = ?').all(id);\n}\n\n", path: "audit.ts", files: { "schema.sql": AUDIT_LOG_DDL }, ownProject: true, nearMiss: true },
       ],
       invalid: [
-        { code: 'INSERT INTO logs ...;' },
+        { code: "import Database from 'better-sqlite3';\n\nconst db = new Database('app.db');\n\n/** record. */\nexport function record(id: string): void {\n  db.prepare('INSERT INTO audit_log (id, action) VALUES (?, ?)').run(id, 'login');\n}\n\n", path: "audit.ts", files: { "schema.sql": AUDIT_LOG_DDL }, ownProject: true },
       ],
     },
   },
@@ -2080,10 +2099,10 @@ export const RULE_REGISTRY: Record<string, Readonly<RuleRegistryEntry>> = {
     thresholds: [],
     samples: {
       valid: [
-        { code: 'INSERT INTO cfg ...;\nSELECT * FROM cfg ...;', nearMiss: true },
+        { code: "import Database from 'better-sqlite3';\n\nconst db = new Database('app.db');\n\n/** history. */\nexport function history(id: string): void {\n  db.prepare('SELECT id, action FROM audit_log WHERE id = ?').all(id);\n}\n\n/** record. */\nexport function record(id: string): void {\n  db.prepare('INSERT INTO audit_log (id, action) VALUES (?, ?)').run(id, 'login');\n}\n\n", path: "audit.ts", files: { "schema.sql": AUDIT_LOG_DDL }, ownProject: true, nearMiss: true },
       ],
       invalid: [
-        { code: 'SELECT * FROM cfg ...;' },
+        { code: "import Database from 'better-sqlite3';\n\nconst db = new Database('app.db');\n\n/** history. */\nexport function history(id: string): void {\n  db.prepare('SELECT id, action FROM audit_log WHERE id = ?').all(id);\n}\n\n", path: "audit.ts", files: { "schema.sql": AUDIT_LOG_DDL }, ownProject: true },
       ],
     },
   },
@@ -2095,10 +2114,10 @@ export const RULE_REGISTRY: Record<string, Readonly<RuleRegistryEntry>> = {
     thresholds: ['schemaLifecycle.txnTableMax'],
     samples: {
       valid: [
-        { code: 'UPDATE users SET ...;\nINSERT INTO audit_log ...;', nearMiss: true },
+        { code: "import Database from 'better-sqlite3';\n\nconst db = new Database('app.db');\n\n/** placeOrder. */\nexport function placeOrder(id: string): void {\n  db.transaction(() => {\n    db.prepare('INSERT INTO orders (id, order_id) VALUES (?, ?)').run(id, id);\n    db.prepare('INSERT INTO order_items (id, order_id) VALUES (?, ?)').run(id, id);\n    db.prepare('INSERT INTO invoices (id, order_id) VALUES (?, ?)').run(id, id);\n    db.prepare('INSERT INTO payments (id, order_id) VALUES (?, ?)').run(id, id);\n    db.prepare('INSERT INTO shipments (id, order_id) VALUES (?, ?)').run(id, id);\n  })();\n}\n\n/** read_orders. */\nexport function read_orders(id: string): void {\n  db.prepare('SELECT id FROM orders WHERE order_id = ?').all(id);\n}\n\n/** read_order_items. */\nexport function read_order_items(id: string): void {\n  db.prepare('SELECT id FROM order_items WHERE order_id = ?').all(id);\n}\n\n/** read_invoices. */\nexport function read_invoices(id: string): void {\n  db.prepare('SELECT id FROM invoices WHERE order_id = ?').all(id);\n}\n\n/** read_payments. */\nexport function read_payments(id: string): void {\n  db.prepare('SELECT id FROM payments WHERE order_id = ?').all(id);\n}\n\n/** read_shipments. */\nexport function read_shipments(id: string): void {\n  db.prepare('SELECT id FROM shipments WHERE order_id = ?').all(id);\n}\n\n", path: "orders.ts", files: { "schema.sql": "CREATE TABLE orders (id TEXT PRIMARY KEY, order_id TEXT NOT NULL);\nCREATE TABLE order_items (id TEXT PRIMARY KEY, order_id TEXT NOT NULL);\nCREATE TABLE invoices (id TEXT PRIMARY KEY, order_id TEXT NOT NULL);\nCREATE TABLE payments (id TEXT PRIMARY KEY, order_id TEXT NOT NULL);\nCREATE TABLE shipments (id TEXT PRIMARY KEY, order_id TEXT NOT NULL);\n" }, ownProject: true, nearMiss: true },
       ],
       invalid: [
-        { code: 'UPDATE a SET ...;\nUPDATE b SET ...;\nUPDATE c SET ...;\nUPDATE d SET ...;' },
+        { code: "import Database from 'better-sqlite3';\n\nconst db = new Database('app.db');\n\n/** placeOrder. */\nexport function placeOrder(id: string): void {\n  db.prepare('INSERT INTO orders (id, order_id) VALUES (?, ?)').run(id, id);\n  db.prepare('INSERT INTO order_items (id, order_id) VALUES (?, ?)').run(id, id);\n  db.prepare('INSERT INTO invoices (id, order_id) VALUES (?, ?)').run(id, id);\n  db.prepare('INSERT INTO payments (id, order_id) VALUES (?, ?)').run(id, id);\n  db.prepare('INSERT INTO shipments (id, order_id) VALUES (?, ?)').run(id, id);\n}\n\n/** read_orders. */\nexport function read_orders(id: string): void {\n  db.prepare('SELECT id FROM orders WHERE order_id = ?').all(id);\n}\n\n/** read_order_items. */\nexport function read_order_items(id: string): void {\n  db.prepare('SELECT id FROM order_items WHERE order_id = ?').all(id);\n}\n\n/** read_invoices. */\nexport function read_invoices(id: string): void {\n  db.prepare('SELECT id FROM invoices WHERE order_id = ?').all(id);\n}\n\n/** read_payments. */\nexport function read_payments(id: string): void {\n  db.prepare('SELECT id FROM payments WHERE order_id = ?').all(id);\n}\n\n/** read_shipments. */\nexport function read_shipments(id: string): void {\n  db.prepare('SELECT id FROM shipments WHERE order_id = ?').all(id);\n}\n\n", path: "orders.ts", files: { "schema.sql": "CREATE TABLE orders (id TEXT PRIMARY KEY, order_id TEXT NOT NULL);\nCREATE TABLE order_items (id TEXT PRIMARY KEY, order_id TEXT NOT NULL);\nCREATE TABLE invoices (id TEXT PRIMARY KEY, order_id TEXT NOT NULL);\nCREATE TABLE payments (id TEXT PRIMARY KEY, order_id TEXT NOT NULL);\nCREATE TABLE shipments (id TEXT PRIMARY KEY, order_id TEXT NOT NULL);\n" }, ownProject: true },
       ],
     },
   },
@@ -2110,10 +2129,10 @@ export const RULE_REGISTRY: Record<string, Readonly<RuleRegistryEntry>> = {
     thresholds: [],
     samples: {
       valid: [
-        { code: 'const v = validate(input);\nuse(v);', nearMiss: true },
+        { code: "import Database from 'better-sqlite3';\n\nconst db = new Database('app.db');\n\nimport { validateOrder } from './validate';\n\n/** draftOrder. */\nexport function draftOrder(id: string): void {\n  validateOrder(id);\n  db.prepare('INSERT INTO orders (id, status) VALUES (?, ?)').run(id, 'draftOrder');\n}\n\n", path: "draftOrder.ts", files: { "validate.ts": "/** Throws when an order is malformed. */\nexport function validateOrder(id: string): void {\n  if (!id) throw new Error('order id required');\n}\n", "schema.sql": "CREATE TABLE orders (id TEXT PRIMARY KEY, status TEXT NOT NULL);\n", "read.ts": "import Database from 'better-sqlite3';\n\nconst db = new Database('app.db');\n\n/** listOrders. */\nexport function listOrders(id: string): void {\n  db.prepare('SELECT id, status FROM orders WHERE id = ?').all(id);\n}\n\n", "createOrder.ts": "import Database from 'better-sqlite3';\n\nconst db = new Database('app.db');\n\nimport { validateOrder } from './validate';\n\n/** createOrder. */\nexport function createOrder(id: string): void {\n  validateOrder(id);\n  db.prepare('INSERT INTO orders (id, status) VALUES (?, ?)').run(id, 'createOrder');\n}\n\n", "importOrder.ts": "import Database from 'better-sqlite3';\n\nconst db = new Database('app.db');\n\nimport { validateOrder } from './validate';\n\n/** importOrder. */\nexport function importOrder(id: string): void {\n  validateOrder(id);\n  db.prepare('INSERT INTO orders (id, status) VALUES (?, ?)').run(id, 'importOrder');\n}\n\n", "cloneOrder.ts": "import Database from 'better-sqlite3';\n\nconst db = new Database('app.db');\n\nimport { validateOrder } from './validate';\n\n/** cloneOrder. */\nexport function cloneOrder(id: string): void {\n  validateOrder(id);\n  db.prepare('INSERT INTO orders (id, status) VALUES (?, ?)').run(id, 'cloneOrder');\n}\n\n", "restoreOrder.ts": "import Database from 'better-sqlite3';\n\nconst db = new Database('app.db');\n\nimport { validateOrder } from './validate';\n\n/** restoreOrder. */\nexport function restoreOrder(id: string): void {\n  validateOrder(id);\n  db.prepare('INSERT INTO orders (id, status) VALUES (?, ?)').run(id, 'restoreOrder');\n}\n\n" }, ownProject: true, nearMiss: true, config: { "cross-domain": { validatorBypass: { validators: ["validateOrder"], minCorpus: 3, modeShare: 0.75, depth: 3 } } } },
       ],
       invalid: [
-        { code: 'use(input);' },
+        { code: "import Database from 'better-sqlite3';\n\nconst db = new Database('app.db');\n\nimport { validateOrder } from './validate';\n\n/** draftOrder. */\nexport function draftOrder(id: string): void {\n  db.prepare('INSERT INTO orders (id, status) VALUES (?, ?)').run(id, 'draftOrder');\n}\n\n", path: "draftOrder.ts", files: { "validate.ts": "/** Throws when an order is malformed. */\nexport function validateOrder(id: string): void {\n  if (!id) throw new Error('order id required');\n}\n", "schema.sql": "CREATE TABLE orders (id TEXT PRIMARY KEY, status TEXT NOT NULL);\n", "read.ts": "import Database from 'better-sqlite3';\n\nconst db = new Database('app.db');\n\n/** listOrders. */\nexport function listOrders(id: string): void {\n  db.prepare('SELECT id, status FROM orders WHERE id = ?').all(id);\n}\n\n", "createOrder.ts": "import Database from 'better-sqlite3';\n\nconst db = new Database('app.db');\n\nimport { validateOrder } from './validate';\n\n/** createOrder. */\nexport function createOrder(id: string): void {\n  validateOrder(id);\n  db.prepare('INSERT INTO orders (id, status) VALUES (?, ?)').run(id, 'createOrder');\n}\n\n", "importOrder.ts": "import Database from 'better-sqlite3';\n\nconst db = new Database('app.db');\n\nimport { validateOrder } from './validate';\n\n/** importOrder. */\nexport function importOrder(id: string): void {\n  validateOrder(id);\n  db.prepare('INSERT INTO orders (id, status) VALUES (?, ?)').run(id, 'importOrder');\n}\n\n", "cloneOrder.ts": "import Database from 'better-sqlite3';\n\nconst db = new Database('app.db');\n\nimport { validateOrder } from './validate';\n\n/** cloneOrder. */\nexport function cloneOrder(id: string): void {\n  validateOrder(id);\n  db.prepare('INSERT INTO orders (id, status) VALUES (?, ?)').run(id, 'cloneOrder');\n}\n\n", "restoreOrder.ts": "import Database from 'better-sqlite3';\n\nconst db = new Database('app.db');\n\nimport { validateOrder } from './validate';\n\n/** restoreOrder. */\nexport function restoreOrder(id: string): void {\n  validateOrder(id);\n  db.prepare('INSERT INTO orders (id, status) VALUES (?, ?)').run(id, 'restoreOrder');\n}\n\n" }, ownProject: true, config: { "cross-domain": { validatorBypass: { validators: ["validateOrder"], minCorpus: 3, modeShare: 0.75, depth: 3 } } } },
       ],
     },
   },

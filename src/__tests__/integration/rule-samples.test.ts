@@ -50,10 +50,12 @@ beforeAll(async () => {
   await initParsers();
   dir = realpathSync(mkdtempSync(path.join(tmpdir(), 'ca-rule-samples-')));
   // Opt-in rules are switched on; each rule is judged only on its own samples.
-  const project = (root: string): void => {
+  const project = (root: string, config: Record<string, Record<string, unknown>> = {}): void => {
     mkdirSync(root, { recursive: true });
     writeFileSync(path.join(root, 'package.json'), JSON.stringify({ name: 'samples', type: 'module', dependencies: SAMPLE_DEPENDENCIES }));
-    writeFileSync(path.join(root, '.codeauditor.json'), JSON.stringify(SAMPLE_CONFIG));
+    const analyzerConfigs: Record<string, Record<string, unknown>> = { ...SAMPLE_CONFIG.analyzerConfigs };
+    for (const [ns, values] of Object.entries(config)) analyzerConfigs[ns] = { ...analyzerConfigs[ns], ...values };
+    writeFileSync(path.join(root, '.codeauditor.json'), JSON.stringify({ analyzerConfigs }));
   };
   project(dir);
   const own: Site[] = [];
@@ -62,7 +64,7 @@ beforeAll(async () => {
       (entry.samples?.[kind] ?? []).forEach((sample, i) => {
         // A project-wide sample is its own project, beside the shared one.
         const root = sample.ownProject ? path.join(path.dirname(dir), `${path.basename(dir)}-${slug(rule)}-${kind}${i}`) : dir;
-        if (sample.ownProject) project(root);
+        if (sample.ownProject) project(root, sample.config);
         const home = sample.ownProject ? 'src' : `src/${slug(rule)}/${kind}${i}`;
         const rel = `${home}/${sample.path ?? `sample.${extFor(sample.code)}`}`;
         const write = (file: string, text: string): void => {
@@ -129,31 +131,14 @@ afterAll(() => {
  * fail, so a rule that starts passing must come off this list.
  */
 const PENDING: ReadonlySet<string> = new Set([
-  'circular-dependency',
-  'conventions/error-handling',
-  'conventions/export-shape',
-  'conventions/import-form',
-  'conventions/naming',
   'conventions/usage-pair',
-  'cross-domain/multi-table-write',
-  'cross-domain/no-validator-reachable',
-  'cross-domain/read-never-written',
   'cross-domain/uncovered-risk',
-  'cross-domain/written-never-read',
   'dry/diverging-clone',
   'missing-props',
   'no-error-boundary',
   'orphaned-nodes',
   'raw-element',
-  'styles/mechanism-fragmentation',
   'styles/mechanism-mixing',
-  'styles/off-scale',
-  'styles/token-bypass',
-  'styles/undefined-class',
-  'styles/value-drift',
-  'styles/z-index-sprawl',
-  'tight-coupling',
-  'unreferenced-module',
 ]);
 
 const fired = (s: Site): boolean => violations.some((v) => v.rule === s.rule && v.file.startsWith(`${s.home}/`));
