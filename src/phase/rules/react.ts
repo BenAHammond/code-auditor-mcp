@@ -27,6 +27,7 @@
  * `analyze` are new here; the registry never carried `severity`.
  */
 
+import path from 'node:path';
 import { declareNeeds } from '../languageCoverage.js';
 import type { RuleDefinition, Finding, ThresholdValues } from '../types.js';
 import { remedyOf } from '../types.js';
@@ -84,17 +85,45 @@ function toFinding(v: ReactViolation): Finding {
  *  `checkAccessibility`, `requireKeyProps`), so a rule that filters this output
  *  to its own `rule` inherits the gate exactly. */
 function perComponent(all: ComponentScanResult[], cfg: ReactAnalyzerConfig): ReactViolation[] {
-  const memoComponents = new Set([
-    ...all.flatMap((sr) => (sr.components ?? []).filter((c) => c.componentType === 'memo').map((c) => c.name)),
-    ...all.flatMap((sr) => sr.memoNames ?? []),
-  ]);
+  const memoByFile = new Map(all.map((sr) => [sr.filePath, memoNamesOf(sr)] as const));
+  const anywhere = new Set([...memoByFile.values()].flatMap((names) => [...names]));
   const out: ReactViolation[] = [];
   for (const sr of all) {
+    const memoComponents = memoVisibleIn(sr, memoByFile, anywhere);
     for (const comp of sr.components ?? []) {
       out.push(...analyzeComponent(comp, cfg, sr, { memoComponents }));
     }
   }
   return out;
+}
+
+/** The names one file wraps in or binds to `memo(…)`. */
+function memoNamesOf(sr: ComponentScanResult): ReadonlySet<string> {
+  return new Set([...(sr.components ?? []).filter((c) => c.componentType === 'memo').map((c) => c.name), ...(sr.memoNames ?? [])]);
+}
+
+/** Extensions a relative TypeScript/JavaScript specifier may omit. */
+const SPECIFIER_SUFFIXES = ['', '.tsx', '.ts', '.jsx', '.js', '/index.tsx', '/index.ts', '/index.jsx', '/index.js'];
+
+/**
+ * The memo-wrapped component names as one file sees them: its own memo
+ * components; a relatively imported name when the file it resolves to wraps
+ * that name in memo; and, for a name the file neither declares nor imports
+ * relatively (an alias import the scan cannot follow), any memo component of
+ * that name in the project.
+ */
+function memoVisibleIn(sr: ComponentScanResult, memoByFile: ReadonlyMap<string, ReadonlySet<string>>, anywhere: ReadonlySet<string>): ReadonlySet<string> {
+  const visible = new Set(memoByFile.get(sr.filePath) ?? []);
+  const declared = new Set((sr.components ?? []).map((c) => c.name));
+  const imported = new Set<string>();
+  for (const imp of sr.imports ?? []) {
+    imported.add(imp.name);
+    const base = path.resolve(path.dirname(sr.filePath), imp.path);
+    const target = SPECIFIER_SUFFIXES.map((suffix) => base + suffix).find((file) => memoByFile.has(file));
+    if (target !== undefined ? memoByFile.get(target)?.has(imp.name) : anywhere.has(imp.name)) visible.add(imp.name);
+  }
+  for (const name of anywhere) if (!declared.has(name) && !imported.has(name)) visible.add(name);
+  return visible;
 }
 
 // ── complexity (per-component complexity + cross-component cycles) ───────────
