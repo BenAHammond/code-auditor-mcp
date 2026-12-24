@@ -602,6 +602,7 @@ async function buildFacts(
     externalTables: infra?.externalTables,
     prismaModels: infra?.prismaModels,
     sqlDialect: infra?.sqlDialect,
+    sqlDialectReason: infra?.sqlDialectReason,
     declaredTypePackages: infra?.declaredTypePackages,
     ambientInterfaceFields,
     handleVerdictCache,

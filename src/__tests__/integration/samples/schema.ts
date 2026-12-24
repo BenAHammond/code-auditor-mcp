@@ -76,6 +76,12 @@ BEGIN
 END $$;
 `;
 
+/** A Go file reading `table` through database/sql, beside a migration and a go.mod requiring `require`. */
+const goToolProject = (table: string, require: string): Pick<CaseSamples[string]['valid'][number], 'code' | 'files'> => ({
+  code: `package store\n\nimport "database/sql"\n\n// Versions lists the applied migration versions.\nfunc Versions(db *sql.DB) (*sql.Rows, error) {\n\treturn db.Query("SELECT version FROM ${table}")\n}\n`,
+  files: { ...PG_RESULTS_FILES, 'go.mod': `module example.com/app\n\ngo 1.22\n\nrequire (\n\t${require}\n\tgithub.com/lib/pq v1.10.9\n)\n` },
+});
+
 /** unknown-table and table-naming-convention cases: when the catalog is trusted to call a reference unknown, and which names a reference is judged by. */
 export const SCHEMA_CASES: CaseSamples = {
   'unknown-table': {
@@ -120,6 +126,15 @@ export async function findUser(email: string) {
         dependencies: PRISMA_DEPENDENCIES,
       },
       {
+        name: 'knex owns knex_migrations: a project depending on knex may read it',
+        path: 'versions.ts', code: pgSelect('knex_migrations'), files: PG_RESULTS_FILES, ownProject: true,
+        dependencies: { pg: '^8.11.0', knex: '^3.1.0' },
+      },
+      {
+        name: 'golang-migrate, required directly, owns schema_migrations',
+        path: 'versions.go', ownProject: true, dependencies: {}, ...goToolProject('schema_migrations', 'github.com/golang-migrate/migrate/v4 v4.19.1'),
+      },
+      {
         name: 'PostgreSQL folds an unquoted name: FROM PDP_Results reads pdp_results',
         path: 'results.ts',
         code: pgSelect('PDP_Results'),
@@ -129,6 +144,16 @@ export async function findUser(email: string) {
       },
     ],
     invalid: [
+      {
+        name: 'without knex, knex_migrations is an unknown table',
+        path: 'versions.ts', code: pgSelect('knex_migrations'), files: PG_RESULTS_FILES, ownProject: true,
+        dependencies: { pg: '^8.11.0' }, count: 1, mentions: ["unknown table 'knex_migrations'"],
+      },
+      {
+        name: 'a migration tool required only indirectly owns no table in this project',
+        path: 'versions.go', ownProject: true, dependencies: {}, ...goToolProject('goose_db_version', 'github.com/pressly/goose/v3 v3.1.0 // indirect'),
+        count: 1, mentions: ["unknown table 'goose_db_version'"],
+      },
       {
         name: 'a quoted name keeps its case in PostgreSQL: "PDP_Results" is not pdp_results',
         path: 'results.ts',

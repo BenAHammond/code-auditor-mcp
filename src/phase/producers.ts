@@ -1046,6 +1046,7 @@ export const CORPUS_PRODUCERS = {
         tables, aliases, classes, interfaces, schemas: [...schemas].sort(),
         routineReads: [...routineReads].sort(), routineWrites: [...routineWrites].sort(),
         dialect: ctx?.sqlDialect ?? null,
+        dialectReason: ctx?.sqlDialect ? null : (ctx?.sqlDialectReason ?? null),
       };
     },
   } satisfies CorpusProcessor<'resolution', readonly ['ddl-declarations', 'schema-objects', 'file-symbols']>,

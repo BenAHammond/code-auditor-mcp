@@ -190,6 +190,31 @@ function withholdOnScopedCatalog(
   return [];
 }
 
+/**
+ * Say why the catalog rules abstain when the dialect is undetermined. Without a
+ * dialect no migration is read, so the catalog is empty and the fail-open
+ * guard silences unknown-table and stale-table-reference: one diagnostic
+ * names the detection's reason and the setting that settles it.
+ * @param refs The table references the catalog could not resolve.
+ * @param ctx The rule's context: the resolution fact and the diagnostic channel.
+ */
+function reportUndeterminedDialect(
+  refs: readonly SchemaUsageFact[],
+  ctx: Pick<AnalysisContext<UnknownTableNeeds>, 'facts' | 'emitDiagnostic'>,
+): void {
+  const reason = ctx.facts['resolution'].dialectReason;
+  if (!reason || refs.length === 0) return;
+  ctx.emitDiagnostic?.({
+    analyzerName: 'schema',
+    kind: 'cannot-fire',
+    message: `unknown-table, stale-table-reference: ${reason}, so no migration was read and the table catalog is empty; `
+      + `${refs.length} table reference${refs.length === 1 ? ' was' : 's were'} not checked. `
+      + 'Set `databaseType` (postgresql, mysql or sqlite) in .codeauditor.json to name the dialect the migrations are written in.',
+    file: refs[0].filePath,
+    line: refs[0].line ?? 1,
+  });
+}
+
 const unknownTable: RuleDefinition<UnknownTableNeeds> = {
   id: 'unknown-table',
   analyzer: 'schema',
@@ -206,6 +231,7 @@ const unknownTable: RuleDefinition<UnknownTableNeeds> = {
     // R2.4 fail-open: at 0 known tables, or an unknown:known ratio above 10,
     // the catalog is not trustworthy enough to flag individual references.
     if (failOpen) {
+      reportUndeterminedDialect(refs, ctx);
       return [];
     }
 

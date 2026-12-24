@@ -506,6 +506,9 @@ export type ResolutionFact = {
   /** The corpus's named SQL dialect: how the database matches a table name
    *  the code writes (PostgreSQL folds an unquoted name to lower case). */
   dialect?: Dialect | null;
+  /** Why `dialect` is null. Migrations are not read without a dialect, so the
+   *  catalog holds no migration tables; the catalog rules name this reason. */
+  dialectReason?: string | null;
   aliases: Readonly<Record<string, string>>;
   classes: ReadonlyArray<ResolutionClass>;
   interfaces: ReadonlyArray<ResolutionInterface>;
@@ -1413,6 +1416,9 @@ export interface CorpusContext {
    *  (single fixture, no corpus) — the producers then run on the default (null)
    *  dialect and SQL-argument facts `cannot-fire`. */
   sqlDialect?: Dialect | null;
+  /** Why `sqlDialect` is null (which drivers disagree, or none named), carried
+   *  into the `resolution` fact so the catalog rules can say why they abstain. */
+  sqlDialectReason?: string | null;
   /** Spec 70 criterion 9 (Item 3) — the project's declared type packages
    *  (package.json `dependencies`/`devDependencies` ∪ tsconfig `compilerOptions.types`),
    *  the ambient-arm gate for an unbound handle-type name. Absent (undefined) the
