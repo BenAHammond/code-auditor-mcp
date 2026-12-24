@@ -1,0 +1,82 @@
+/**
+ * Rule decisions from the rule-level unit specs, end to end: which
+ * `@param` forms document a parameter, which `instanceof` types open-closed
+ * counts, and what the error-handling and too-many-queries findings tell the
+ * agent to do. They replace documentedParamNames, openClosedBoundTypes,
+ * errorHandlingFix and tooManyQueriesFix.
+ */
+import { conventionCorpus } from '../../../analyzers/ruleRegistry.js';
+import type { CaseSample, CaseSamples } from './types.js';
+
+/** A function of `params` whose doc block is `doc`, with a body long enough to be judged. */
+const documented = (doc: string, params: string): string =>
+  `${doc}\nexport function run(${params}): void {\n  const line = [${params.split(',').map((p) => p.split(':')[0].replace(/[?\s]/g, '')).join(', ')}].join(' ');\n  const trimmed = line.trim();\n  console.info(trimmed);\n}\n`;
+
+/** A Painter whose draw branches on `instanceof Circle`, with `binding` naming Circle. */
+const painter = (binding: string): string =>
+  `${binding}\n\nexport class Painter {\n  draw(shape: unknown) {\n    if (shape instanceof Circle) return 1;\n    return 0;\n  }\n}\n`;
+
+/** One open-closed case per way a file binds the type it checks. */
+const BINDINGS: ReadonlyArray<[string, string]> = [
+  ["import { Circle } from './circle';", 'a named import'],
+  ["import Circle from './circle';", 'a default import'],
+  ['class Circle {}', 'a declaration in the file'],
+  ["const { Circle } = require('./circle');", 'a destructured require'],
+  ["const {\n  Square,\n  Circle,\n} = require('./shapes');", 'a destructured require over several lines'],
+];
+
+/** Every Go loader returns its error to the caller. */
+const GO_PROPAGATE_CORPUS = {
+  ...conventionCorpus((n, N) =>
+    `package store\n\n// Load${N} reads one ${n}.\nfunc Load${N}(id string) (string, error) {\n\tv, err := fetch(id)\n\tif err != nil {\n\t\treturn "", err\n\t}\n\treturn v, nil\n}\n`, 'go'),
+  'fetch.go': 'package store\n\nfunc fetch(id string) (string, error) { return id, nil }\n',
+  'go.mod': 'module example.com/store\n\ngo 1.22\n',
+};
+
+/** Every TS fetch is awaited inside try/catch. */
+const TS_TRY_CORPUS = conventionCorpus((n, N) =>
+  `/** Fetches one ${n}. */\ndeclare function fetchJson(url: string): Promise<unknown>;\nexport async function fetch${N}(id: string): Promise<unknown> {\n  try {\n    return await fetchJson('/${n}s/' + id);\n  } catch (err) {\n    console.error(err);\n    return null;\n  }\n}\n`);
+
+/** Rule cases by rule ID. */
+export const RULE_CASES: CaseSamples = {
+  'parameter-documentation': {
+    valid: [
+      { name: 'a @param tag with no type, a plain type, a dash description, nested-brace types and the optional forms', path: 'tags.ts',
+        code: documented('/**\n * Runs the job.\n * @param a first\n * @param {string} b - second\n * @param {{ version: string } | { error: string }} registry The entry.\n * @param {number} [limit] cap\n * @param [mode=fast] how\n */',
+          'a: string, b: string, registry: object, limit?: number, mode?: string') },
+    ],
+    invalid: [
+      { name: 'a word inside a description is not a @param tag', path: 'prose.ts',
+        code: documented('/** Sums values; @returns the total, not a @parameter list. */', 'values: number[]'), count: 1, mentions: ['values'] },
+    ],
+  },
+  'solid/open-closed': {
+    invalid: BINDINGS.map(([binding, form], i): CaseSample => ({
+      name: `an instanceof against ${form} counts`, path: `painter${i}.ts`, code: painter(binding), count: 1, mentions: ['Painter'],
+    })),
+    valid: [
+      { name: 'an instanceof against an ambient global is a platform check', path: 'tracker.ts',
+        code: 'export class Tracker {\n  track(el: Element, e: unknown) {\n    if (el instanceof HTMLInputElement && el.type === "password") return;\n    if (e instanceof TypeError) return;\n  }\n}\n' },
+    ],
+  },
+  'conventions/error-handling': {
+    invalid: [
+      { name: 'Go: a panic among propagators is told to return the error, and when a panic is right', path: 'widget.go',
+        code: 'package store\n\n// LoadWidget reads one widget.\nfunc LoadWidget(id string) string {\n\tv, err := fetch(id)\n\tif err != nil {\n\t\tpanic(err)\n\t}\n\treturn v\n}\n',
+        files: GO_PROPAGATE_CORPUS, ownProject: true, count: 1,
+        mentions: ['return the error to the caller (`return …, err`', 'A panic is right only for a programming error that cannot happen at run time', 'code-audit dismiss <fingerprint>'] },
+      { name: 'a promise chain among try/catch is told to await it, and when the chain is right', path: 'widget.ts',
+        code: "/** Fetches one widget. */\ndeclare function fetchJson(url: string): Promise<unknown>;\nexport function fetchWidget(id: string): Promise<unknown> {\n  return fetchJson('/widgets/' + id).catch((err) => {\n    console.error(err);\n    return null;\n  });\n}\n",
+        files: TS_TRY_CORPUS, ownProject: true, count: 1,
+        mentions: ['await the call inside `try { … } catch (err) { … }`', 'If the promise cannot be awaited here (a callback that is not async)', '`code-audit dismiss <fingerprint> --reason "…"`'] },
+    ],
+  },
+  'too-many-queries': {
+    invalid: [
+      { name: 'names each query line, and the split / join / dismiss advice', path: 'intake.ts',
+        code: 'declare function getDb(): D1Database;\nconst db: D1Database = getDb();\n\n/** Takes in one record. */\nexport function intake(id: number) {\n  db.query("SELECT 1 FROM a WHERE id = ?", [id]);\n  db.query("SELECT 1 FROM b WHERE id = ?", [id]);\n  db.query("INSERT INTO c (id) VALUES (?)", [id]);\n}\n',
+        ownProject: true, dependencies: { '@cloudflare/workers-types': '^4.0.0' }, config: { schema: { maxQueriesPerFunction: 2 } }, count: 1,
+        mentions: ["Function 'intake' has 3 queries, exceeding the maximum of 2 (lines 6, 7 and 8).", "Split 'intake' by step", 'pass the transaction to them', 'dismiss this finding with that reason'] },
+    ],
+  },
+};
