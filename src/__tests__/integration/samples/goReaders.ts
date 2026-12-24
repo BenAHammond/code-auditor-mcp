@@ -10,7 +10,8 @@
  * fileHeader, dynamicSqlCycle, goNolint, stdlibErrorResults,
  * goDeferredReleases and goDeclarationResults unit specs; and goconst's counted
  * literal positions and Go module resolution (goconstPositions, goModules); and
- * the adapter's methods, receivers and parameters (GoAdapter).
+ * the adapter's methods, receivers and parameters (GoAdapter), and the receiver
+ * arity interface calls resolve by (goReceiver).
  */
 import { conventionCorpus } from '../../../analyzers/ruleRegistry.js';
 import type { CaseSample, CaseSamples } from './types.js';
@@ -100,6 +101,38 @@ function structWith(n: number, generic = false): string {
   return `// ${generic ? 'Box' : 'Store'} is a fixture.\ntype ${type}\n\n${methods.join('\n')}`;
 }
 
+/** A loop calling `s.repo.Load(ctx, id)` through a field of interface type Repo, beside `impls`. */
+const ifaceLoop = (impls: string): string => `import (
+\t"context"
+\t"database/sql"
+)
+
+// Repo loads rows.
+type Repo interface {
+\tLoad(ctx context.Context, id string) error
+}
+
+${impls}
+
+// Svc serves through its Repo.
+type Svc struct{ repo Repo }
+
+// Each loads every id.
+func (s *Svc) Each(ctx context.Context, ids []string) {
+\tfor _, id := range ids {
+\t\t_ = s.repo.Load(ctx, id)
+\t}
+}
+`;
+
+/** A type whose Load (taking `params`, returning `results`) runs a query. */
+const querying = (type: string, params: string, results: string, ret: string): string =>
+  `// ${type} reads the database.\ntype ${type} struct{ db *sql.DB }\n\n// Load reads one row.\nfunc (s *${type}) Load(${params}) ${results} {\n\t_, err := s.db.QueryContext(context.Background(), "SELECT 1 FROM t WHERE id = ?", 1)\n\t${ret}\n}\n`;
+
+/** Held SQL run on a handle from `pkg` (imported unaliased), built by `open`. */
+const driverQuery = (pkg: string, open: string): string =>
+  `import (\n\t"context"\n\n\t"${pkg}"\n)\n\n// Run runs it.\nfunc Run(ctx context.Context, url, col string) error {\n\th, _ := ${open}\n\tquery := "SELECT id FROM t ORDER BY " + col\n\t_, err := h.Query(ctx, query)\n\treturn err\n}\n`;
+
 /** Go reader cases by rule ID. */
 export const GO_READER_CASES: CaseSamples = {
   'function-documentation': {
@@ -139,6 +172,18 @@ export const GO_READER_CASES: CaseSamples = {
       file('an undocumented library package', 'internal/store/redis.go', 'package store\n', {
         count: 1, mentions: ["Package 'store' has no package comment (// Package store …) in any of its files"] }),
       file('a library comment that does not begin "Package name" does not document it', 'internal/queue/q.go', '// Queue keeps jobs.\npackage queue\n', { count: 1 }),
+    ],
+  },
+  'loop-query': {
+    invalid: [
+      go('a loop calling an interface method resolves to the type whose Load has the same parameters and results',
+        ifaceLoop(querying('Store', 'ctx context.Context, id string', 'error', 'return err')), { count: 1, ownProject: true, files: { 'go.mod': GO_MOD } }),
+    ],
+    valid: [
+      go('a Load taking a different number of parameters cannot implement the interface',
+        ifaceLoop(querying('Store', 'id string', 'error', 'return err')), { ownProject: true, files: { 'go.mod': GO_MOD } }),
+      go('a Load returning a different number of results cannot implement the interface',
+        ifaceLoop(querying('Store', 'ctx context.Context, id string', '(int, error)', 'return 0, err')), { ownProject: true, files: { 'go.mod': GO_MOD } }),
     ],
   },
   'method-documentation': {
@@ -235,6 +280,8 @@ export const GO_READER_CASES: CaseSamples = {
       go('#nosecret is not #nosec', concat('', '// #nosecret'), { count: 1 }),
       go('a concatenation the call then rewrites is still dynamic', query('\tquery := "SELECT id FROM t ORDER BY " + col\n\tquery = strings.TrimSpace(query)'),
         { count: 1 }),
+      go('held SQL run on a pgx/v5 connection', driverQuery('github.com/jackc/pgx/v5', 'pgx.Connect(ctx, url)'), { count: 1 }),
+      go('held SQL run on a pgxpool pool', driverQuery('github.com/jackc/pgx/v5/pgxpool', 'pgxpool.New(ctx, url)'), { count: 1 }),
       go('a #nosec ending the code line above covers nothing', concat('', 'x := 1 // #nosec\n\t_ = x'), { count: 1 }),
     ],
   },
