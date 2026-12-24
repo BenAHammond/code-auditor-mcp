@@ -165,70 +165,104 @@ function gateInfo(
   return { gated: false };
 }
 
+/** The identifier a spread inside `node` spreads (`...conditions`), or null. */
+function spreadIdentifier(node: ASTNode, sourceCode: string, adapter: LanguageAdapter): string | null {
+  let name: string | null = null;
+  walk(node, (n) => {
+    if (name !== null || n.type !== 'spread_element') return;
+    const id = childrenOfType(n, 'identifier')[0];
+    if (id && /^[A-Za-z_$][\w$]*$/.test(textOf(id, sourceCode, adapter))) name = textOf(id, sourceCode, adapter);
+  });
+  return name;
+}
+
+/** The identifier a `.where(name)` call inside `node` takes as its whole predicate, or null. */
+function wherePredicateIdentifier(node: ASTNode, sourceCode: string, adapter: LanguageAdapter): string | null {
+  let name: string | null = null;
+  walk(node, (n) => {
+    if (name !== null || n.type !== 'call_expression') return;
+    const member = (n.children ?? []).find((c) => c.type === 'member_expression');
+    const property = member && (member.children ?? []).find((c) => c.type === 'property_identifier');
+    if (!property || textOf(property, sourceCode, adapter) !== 'where') return;
+    const arg = firstArgument(n, sourceCode, adapter);
+    if (arg?.type === 'identifier') name = textOf(arg, sourceCode, adapter);
+  });
+  return name;
+}
+
+/** The last declarator of `name` in `fn` that ends before `anchor` starts (declared before use). */
+function declaratorBefore(fn: ASTNode, name: string, anchor: ASTNode, sourceCode: string, adapter: LanguageAdapter): ASTNode | null {
+  const declarators = collectWithin(fn, (n) => n.type === 'variable_declarator')
+    .filter((d) => d.range[1] <= anchor.range[0])
+    .filter((d) => {
+      const id = childrenOfType(d, 'identifier')[0];
+      return id && textOf(id, sourceCode, adapter) === name;
+    });
+  return declarators[declarators.length - 1] ?? null;
+}
+
 /**
- * Resolve a `.where(...)` spread (`and(...conditions)`) to the elements of the
- * local `conditions` binding, classified all-paths vs some-paths.
+ * The elements of the local array binding `name` that exist when `anchor`
+ * runs: its initializer's elements (all paths) and the elements pushed before
+ * it (all paths unless the push is gated).
+ */
+function arrayBindingElements(fn: ASTNode, name: string, anchor: ASTNode, sourceCode: string, adapter: LanguageAdapter): ResolvedPredicateElement[] {
+  const elements: ResolvedPredicateElement[] = [];
+  const declarator = declaratorBefore(fn, name, anchor, sourceCode, adapter);
+  const value = declarator && (declarator.children ?? []).find((c) => c.type === 'array');
+  if (value) {
+    for (const el of expressionChildren(value)) elements.push({ text: textOf(el, sourceCode, adapter).trim(), allPaths: true });
+  }
+  for (const push of collectWithin(fn, (n) => isPushCall(n, name, sourceCode, adapter))) {
+    if (push.range[1] > anchor.range[0]) continue; // pushed after the query ran
+    const arg = firstArgument(push, sourceCode, adapter);
+    if (!arg) continue;
+    const gate = gateInfo(push, fn, sourceCode, adapter);
+    elements.push({ text: textOf(arg, sourceCode, adapter).trim(), allPaths: !gate.gated, branch: gate.gated ? gate.branch : undefined });
+  }
+  return elements;
+}
+
+/**
+ * Resolve a `.where(...)` predicate the query text does not spell out to the
+ * elements it is built from, classified all-paths vs some-paths:
+ *   - a spread (`.where(and(...conditions))`) → the local `conditions` array;
+ *   - a `const` predicate (`const whereClause = eq(t.workspaceId, id)` then
+ *     `.where(whereClause)`) → its initializer, and through a spread inside it
+ *     (`const whereClause = and(...conditions)`) → the array's elements.
+ * A `let` predicate can be reassigned on some path, so it is not resolved.
  *
  * @param callNode The data-access candidate node (the whole query statement).
  * @param sourceCode The file source for text extraction.
  * @param adapter The language adapter (text/type/parent navigation).
- * @returns The resolved elements, or null when there is no spread, no local
- *          binding, or no elements to resolve (the caller then fires as today).
+ * @returns The resolved elements, or null when nothing resolves (the caller then fires as today).
  */
 export function resolveWhereBinding(
   callNode: ASTNode,
   sourceCode: string,
   adapter: LanguageAdapter,
 ): ResolvedWhere | null {
-  // 1. The spread identifier (`...conditions`) inside the candidate call.
-  let bindingName: string | null = null;
-  walk(callNode, (n) => {
-    if (bindingName !== null || n.type !== 'spread_element') return;
-    const id = childrenOfType(n, 'identifier')[0];
-    if (id && /^[A-Za-z_$][\w$]*$/.test(textOf(id, sourceCode, adapter))) {
-      bindingName = textOf(id, sourceCode, adapter);
-    }
-  });
-  if (bindingName === null) return null;
-
-  // 2. The enclosing function — the resolution ceiling.
+  // The enclosing function — the resolution ceiling.
   let fn: ASTNode | null = callNode.parent ?? null;
   while (fn && !FUNCTION_NODE_TYPES.has(fn.type)) fn = fn.parent ?? null;
   if (!fn) return null;
 
-  const name = bindingName;
-  const elements: ResolvedPredicateElement[] = [];
-
-  // 3. Array-initializer elements — all-paths by construction.
-  const declarators = collectWithin(fn, (n) => n.type === 'variable_declarator')
-    .filter((d) => d.range[1] <= callNode.range[0]) // declared before use
-    .filter((d) => {
-      const id = childrenOfType(d, 'identifier')[0];
-      return id && textOf(id, sourceCode, adapter) === name;
-    });
-  const declarator = declarators[declarators.length - 1] ?? null;
-  if (declarator) {
-    const value = (declarator.children ?? []).find((c) => c.type === 'array');
-    if (value) {
-      for (const el of expressionChildren(value)) {
-        elements.push({ text: textOf(el, sourceCode, adapter).trim(), allPaths: true });
-      }
-    }
+  const spread = spreadIdentifier(callNode, sourceCode, adapter);
+  if (spread !== null) {
+    const elements = arrayBindingElements(fn, spread, callNode, sourceCode, adapter);
+    return elements.length > 0 ? { elements } : null;
   }
 
-  // 4. `.push(...)` elements — all-paths only when not gated.
-  for (const push of collectWithin(fn, (n) => isPushCall(n, name, sourceCode, adapter))) {
-    if (push.range[1] > callNode.range[0]) continue; // pushed after the query ran
-    const arg = firstArgument(push, sourceCode, adapter);
-    if (!arg) continue;
-    const gate = gateInfo(push, fn, sourceCode, adapter);
-    elements.push({
-      text: textOf(arg, sourceCode, adapter).trim(),
-      allPaths: !gate.gated,
-      branch: gate.gated ? gate.branch : undefined,
-    });
+  const predicate = wherePredicateIdentifier(callNode, sourceCode, adapter);
+  if (predicate === null) return null;
+  const declarator = declaratorBefore(fn, predicate, callNode, sourceCode, adapter);
+  if (!declarator || !/^const\b/.test(textOf(declarator.parent ?? declarator, sourceCode, adapter))) return null;
+  const init = (declarator.children ?? []).filter((c) => c.type !== 'identifier' && c.type !== 'type_annotation' && c.type !== '=').pop();
+  if (!init) return null;
+  const inner = spreadIdentifier(init, sourceCode, adapter);
+  if (inner !== null) {
+    const elements = arrayBindingElements(fn, inner, init, sourceCode, adapter);
+    return elements.length > 0 ? { elements } : null;
   }
-
-  if (elements.length === 0) return null;
-  return { elements };
+  return { elements: [{ text: textOf(init, sourceCode, adapter).trim(), allPaths: true }] };
 }

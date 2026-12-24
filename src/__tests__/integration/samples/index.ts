@@ -4,6 +4,8 @@
  */
 import { mergeCases } from './types.js';
 import { LOOP_QUERY_CASES } from './loopQuery.js';
+import { DATA_ACCESS_CASES } from './dataAccess.js';
+import { SCHEMA_CASES } from './schema.js';
 
 /** Every area's regression cases by rule ID: the harness adds them to each rule's registry samples. */
-export const CASES = mergeCases(LOOP_QUERY_CASES);
+export const CASES = mergeCases(LOOP_QUERY_CASES, DATA_ACCESS_CASES, SCHEMA_CASES);

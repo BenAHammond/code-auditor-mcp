@@ -41,6 +41,7 @@ import type { RuleDefinition, Finding, ResolutionFact, MigrationHistory, Thresho
 import type { SchemaUsageFact } from '../../facts/schema.js';
 import { RULE_REGISTRY } from '../../analyzers/ruleRegistry.js';
 import { stripIdentifier } from '../../core/sqlIdentifiers.js';
+import { isToolOwnedSource } from '../../core/toolTables.js';
 import { DYNAMIC_SQL_SUGGESTION, dynamicSqlMessage, isSystemTable, isTableValuedFunction, getNearestTableSuggestions } from '../../core/schemaNames.js';
 
 /** The shared declaration for the TS schema rules in this slice. */
@@ -126,7 +127,11 @@ function unknownRefs(
   const refs = usages.filter(
     (u) => isRealTableRef(u) && inCatalogScope(u) && !known.has(u.tableName),
   );
-  const knownCount = known.size;
+  // The guard counts only tables the project's own DDL or schema declares. A
+  // tool-owned table (`_prisma_migrations` because `prisma` is a dependency)
+  // says the tool exists, not what the application's schema is: a catalog of
+  // tool tables alone is no catalog, and must not disarm the fail-open.
+  const knownCount = new Set(catalog.tables.filter((t) => !isToolOwnedSource(t.source)).map((t) => t.name)).size;
   const failOpen = knownCount === 0 || refs.length / Math.max(knownCount, 1) > 10;
   return { refs, knownCount, failOpen };
 }
