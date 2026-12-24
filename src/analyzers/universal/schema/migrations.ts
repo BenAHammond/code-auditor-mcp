@@ -18,6 +18,8 @@ import { ddlSoleUniqueColumns,
   ddlForeignKeys as astDdlForeignKeys,
   ddlMigrationOps,
   ddlConstraintColumns,
+  ddlDroppedConstraintNames,
+  ddlNamedUniqueConstraints,
   ddlTableNames,
   isDdlStatement,
 } from '../../../languages/sql/sqlAst.js';
@@ -128,6 +130,8 @@ export function replayDdlDeclarations(
     primaryKeyColumns?: Readonly<Record<string, readonly string[]>>;
     notNullColumns?: Readonly<Record<string, readonly string[]>>;
     foreignKeys?: Readonly<Record<string, readonly DdlForeignKey[]>>;
+    uniqueConstraints?: Readonly<Record<string, Readonly<Record<string, readonly string[]>>>>;
+    droppedConstraints?: Readonly<Record<string, readonly string[]>>;
   }>,
 ): ReplayedDdl {
   const numericPrefix = (p: string): number => {
@@ -154,6 +158,8 @@ export function replayDdlDeclarations(
   const columnsByTable = new Map<string, string[]>();
   const uniqueColumnsByTable = new Map<string, string[]>();
   const soleUniqueByTable = new Map<string, Set<string>>();
+  /** Each live table's named UNIQUE constraints from its last CREATE: name → columns. */
+  const uniqueConstraintsByTable = new Map<string, Map<string, readonly string[]>>();
   const primaryKeyColumnsByTable = new Map<string, string[]>();
   const notNullColumnsByTable = new Map<string, string[]>();
   const foreignKeysByTable = new Map<string, DdlForeignKey[]>();
@@ -191,6 +197,7 @@ export function replayDdlDeclarations(
         columnsByTable.set(t, [...(ddlFile.tableColumns?.[t] ?? [])]);
         uniqueColumnsByTable.set(t, [...(ddlFile.uniqueColumns?.[t] ?? [])]);
         soleUniqueByTable.set(t, new Set(ddlFile.soleUniqueColumns?.[t] ?? []));
+        uniqueConstraintsByTable.set(t, new Map(Object.entries(ddlFile.uniqueConstraints?.[t] ?? {})));
         primaryKeyColumnsByTable.set(t, [...(ddlFile.primaryKeyColumns?.[t] ?? [])]);
         notNullColumnsByTable.set(t, [...(ddlFile.notNullColumns?.[t] ?? [])]);
         foreignKeysByTable.set(t, [...(ddlFile.foreignKeys?.[t] ?? [])]);
@@ -204,6 +211,7 @@ export function replayDdlDeclarations(
         columnsByTable.delete(t);
         uniqueColumnsByTable.delete(t);
         soleUniqueByTable.delete(t);
+        uniqueConstraintsByTable.delete(t);
         primaryKeyColumnsByTable.delete(t);
         notNullColumnsByTable.delete(t);
         foreignKeysByTable.delete(t);
@@ -211,6 +219,7 @@ export function replayDdlDeclarations(
         columnsByTable.set(nt, [...(ddlFile.tableColumns?.[nt] ?? [])]);
         uniqueColumnsByTable.set(nt, [...(ddlFile.uniqueColumns?.[nt] ?? [])]);
         soleUniqueByTable.set(nt, new Set(ddlFile.soleUniqueColumns?.[nt] ?? []));
+        uniqueConstraintsByTable.set(nt, new Map(Object.entries(ddlFile.uniqueConstraints?.[nt] ?? {})));
         primaryKeyColumnsByTable.set(nt, [...(ddlFile.primaryKeyColumns?.[nt] ?? [])]);
         notNullColumnsByTable.set(nt, [...(ddlFile.notNullColumns?.[nt] ?? [])]);
         foreignKeysByTable.set(nt, [...(ddlFile.foreignKeys?.[nt] ?? [])]);
@@ -225,6 +234,21 @@ export function replayDdlDeclarations(
       const set = soleUniqueByTable.get(table) ?? new Set<string>();
       for (const c of cols) set.add(c);
       soleUniqueByTable.set(table, set);
+    }
+
+    const createdInFile = new Set(ddlFile.ops.filter((op) => op.op === 'CREATE').map((op) => stripIdentifier(op.table)));
+    const altered = (t: string): boolean => knownTables.has(t) && !createdInFile.has(t);
+    extendAlteredTables(columnsByTable, ddlFile.tableColumns, altered, (c) => c);
+    extendAlteredTables(notNullColumnsByTable, ddlFile.notNullColumns, altered, (c) => c);
+    extendAlteredTables(foreignKeysByTable, ddlFile.foreignKeys, altered, (fk) => JSON.stringify(fk));
+    for (const [t, names] of Object.entries(ddlFile.droppedConstraints ?? {})) {
+      const table = stripIdentifier(t);
+      if (!knownTables.has(table)) continue;
+      releaseDroppedUniques(table, names, {
+        constraints: uniqueConstraintsByTable.get(table) ?? new Map<string, readonly string[]>(),
+        uniqueColumnsByTable,
+        sole: soleUniqueByTable.get(table),
+      });
     }
 
     // Genuinely-new tables introduced by this migration (excludes rename/rebuild
@@ -433,6 +457,58 @@ export function unparsedCreateTables(source: string, dialect: Dialect | null): U
   return out;
 }
 
+/**
+ * Adds what a later migration's `ALTER TABLE … ADD COLUMN` (with its NOT NULL
+ * and foreign keys) declares to a live table it did not create: drizzle-kit
+ * adds a tenant column to an existing table exactly this way.
+ * @param byTable - The replay's per-table values, extended in place.
+ * @param added - This file's per-table values.
+ * @param altered - Whether the file alters (rather than creates) a live table.
+ * @param key - Identity of a value, so a repeat is not added twice.
+ */
+function extendAlteredTables<T>(
+  byTable: Map<string, T[]>,
+  added: Readonly<Record<string, readonly T[]>> | undefined,
+  altered: (table: string) => boolean,
+  key: (value: T) => string,
+): void {
+  for (const [t, values] of Object.entries(added ?? {})) {
+    const table = stripIdentifier(t);
+    if (!altered(table)) continue;
+    const list = byTable.get(table) ?? [];
+    const seen = new Set(list.map(key));
+    for (const v of values) if (!seen.has(key(v))) list.push(v);
+    byTable.set(table, list);
+  }
+}
+
+/**
+ * Applies `ALTER TABLE … DROP CONSTRAINT name`: the columns that constraint made
+ * unique leave the unique sets unless another named constraint from the
+ * table's CREATE still covers them. An unnamed column-level UNIQUE carries
+ * PostgreSQL's default name `<table>_<col>_key`.
+ * @param table - The live table.
+ * @param names - The dropped constraint names, lowercased.
+ * @param state - The table's named UNIQUE constraints and the unique sets to update in place.
+ */
+function releaseDroppedUniques(
+  table: string,
+  names: readonly string[],
+  state: { constraints: Map<string, readonly string[]>; uniqueColumnsByTable: Map<string, string[]>; sole: Set<string> | undefined },
+): void {
+  const prefix = `${table.toLowerCase()}_`;
+  for (const name of names) {
+    const defaultKey = name.startsWith(prefix) && name.endsWith('_key') ? [name.slice(prefix.length, -'_key'.length)] : [];
+    const dropped = state.constraints.get(name) ?? defaultKey;
+    state.constraints.delete(name);
+    const stillCovered = new Set([...state.constraints.values()].flat());
+    const released = dropped.filter((c) => !stillCovered.has(c));
+    const unique = state.uniqueColumnsByTable.get(table) ?? [];
+    state.uniqueColumnsByTable.set(table, unique.filter((c) => !released.includes(c.toLowerCase())));
+    for (const c of released) state.sole?.delete(c);
+  }
+}
+
 /** Regex-scan `source` for `CREATE VIRTUAL TABLE [IF NOT EXISTS] <name>` headers
  *  and emit a CREATE op per name. This is the recovery path for FTS5 virtual
  *  tables, which node-sql-parser cannot parse; a bare identifier (optionally
@@ -558,6 +634,39 @@ export function extractDdlUniqueColumns(source: string, dialect: Dialect | null)
     for (const name of ddlConstraintColumns(stmt, 'unique')) {
       columnsFor(table).add(name.toLowerCase());
     }
+  });
+}
+
+/**
+ * Extract per-table named UNIQUE constraints from CREATE TABLE statements:
+ * table → constraint name → columns, all lowercased. The replay applies a later
+ * `DROP CONSTRAINT` by name through them.
+ * @param source Migration/DDL SQL text.
+ * @param dialect The corpus's named dialect; null is honest abstention.
+ * @returns Per-table named UNIQUE constraints.
+ */
+export function extractDdlUniqueConstraints(source: string, dialect: Dialect | null): Record<string, Record<string, string[]>> {
+  if (dialect === null) return {};
+  const out: Record<string, Record<string, string[]>> = {};
+  for (const stmt of parseSqlProgramTolerant(source, dialect).statements) {
+    const table = ddlTableNames(stmt)[0];
+    if (!table) continue;
+    for (const { name, columns } of ddlNamedUniqueConstraints(stmt)) (out[table] ??= {})[name] = columns;
+  }
+  return out;
+}
+
+/**
+ * Extract per-table constraint names that `ALTER TABLE … DROP CONSTRAINT` drops.
+ * @param source Migration/DDL SQL text.
+ * @param dialect The corpus's named dialect; null is honest abstention.
+ * @returns Per-table dropped constraint names, lowercased.
+ */
+export function extractDdlDroppedConstraints(source: string, dialect: Dialect | null): Record<string, string[]> {
+  return extractDdlColumns(source, dialect, (stmt, namesFor) => {
+    const table = ddlTableNames(stmt)[0];
+    if (!table) return;
+    for (const name of ddlDroppedConstraintNames(stmt)) namesFor(table).add(name);
   });
 }
 

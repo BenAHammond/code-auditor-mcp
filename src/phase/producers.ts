@@ -920,6 +920,8 @@ export const CORPUS_PRODUCERS = {
           tableColumns: d.tableColumns,
           uniqueColumns: d.uniqueColumns,
           soleUniqueColumns: d.soleUniqueColumns,
+          uniqueConstraints: d.uniqueConstraints,
+          droppedConstraints: d.droppedConstraints,
           primaryKeyColumns: d.primaryKeyColumns,
           notNullColumns: d.notNullColumns,
           foreignKeys: d.foreignKeys,

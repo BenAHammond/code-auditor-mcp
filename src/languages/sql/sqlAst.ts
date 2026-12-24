@@ -2743,6 +2743,46 @@ export function ddlConstraintColumns(ast: AST, constraintType: 'unique' | 'prima
 }
 
 /**
+ * The named UNIQUE constraints a `CREATE TABLE` declares at table level
+ * (`CONSTRAINT products_sku_unique UNIQUE (sku)`), so a later `ALTER TABLE …
+ * DROP CONSTRAINT products_sku_unique` can be applied to the columns it held.
+ *
+ * @param ast - One parsed statement.
+ * @returns Each named UNIQUE constraint, its name lowercased, with its lowercased columns.
+ */
+export function ddlNamedUniqueConstraints(ast: AST): Array<{ name: string; columns: string[] }> {
+  if (ast.type !== 'create') return [];
+  const defs = (ast as { create_definitions?: unknown }).create_definitions;
+  if (!Array.isArray(defs)) return [];
+  const out: Array<{ name: string; columns: string[] }> = [];
+  for (const def of defs) {
+    if (constraintTypeOf(def) !== 'unique') continue;
+    const name = (def as { constraint?: unknown }).constraint;
+    if (typeof name !== 'string' || name.length === 0) continue;
+    out.push({ name: name.toLowerCase(), columns: constraintColumnNames(def).map((c) => c.toLowerCase()) });
+  }
+  return out;
+}
+
+/**
+ * The constraint names an `ALTER TABLE … DROP CONSTRAINT name` statement drops.
+ *
+ * @param ast - One parsed statement.
+ * @returns The dropped constraint names, lowercased.
+ */
+export function ddlDroppedConstraintNames(ast: AST): string[] {
+  if (ast.type !== 'alter') return [];
+  const expr = (ast as { expr?: unknown }).expr;
+  if (!Array.isArray(expr)) return [];
+  const out: string[] = [];
+  for (const op of expr) {
+    const o = op as { action?: unknown; resource?: unknown; constraint?: unknown };
+    if (o.action === 'drop' && o.resource === 'constraint' && typeof o.constraint === 'string') out.push(o.constraint.toLowerCase());
+  }
+  return out;
+}
+
+/**
  * The columns a statement makes unique on their own: one value, one row. Covers
  * a column-level `UNIQUE` or `PRIMARY KEY`, a table-level or ALTER-added
  * `UNIQUE (col)` / `PRIMARY KEY (col)` naming one column, and `CREATE UNIQUE

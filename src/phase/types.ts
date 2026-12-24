@@ -262,6 +262,10 @@ export type SchemaDeclaration = {
    *  one-column UNIQUE, PRIMARY KEY or CREATE UNIQUE INDEX. Tenancy reads it: a
    *  column that identifies a row cannot partition rows among tenants. */
   soleUniqueColumns?: Readonly<Record<string, readonly string[]>>;
+  /** Per-table named UNIQUE constraints a CREATE TABLE declares: name → columns, lowercased. */
+  uniqueConstraints?: Readonly<Record<string, Readonly<Record<string, readonly string[]>>>>;
+  /** Per-table constraint names `ALTER TABLE … DROP CONSTRAINT` drops, lowercased. */
+  droppedConstraints?: Readonly<Record<string, readonly string[]>>;
   /** Per-table NOT NULL columns (SQL names, lowercased). */
   notNullColumns: Readonly<Record<string, readonly string[]>>;
   /** Per-table foreign-key references (declaring column → referenced table +

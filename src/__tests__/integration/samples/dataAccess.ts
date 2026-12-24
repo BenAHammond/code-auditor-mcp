@@ -83,10 +83,43 @@ const DRIZZLE_PG_CONFIG = `import { defineConfig } from 'drizzle-kit';
 export default defineConfig({ dialect: 'postgresql', schema: './schema.ts', out: './drizzle' });
 `;
 
+/** A mappings table created with a named one-column UNIQUE on its natural key. */
+const MAPPINGS_CREATE =
+  'CREATE TABLE "product_mappings" (\n  "id" serial PRIMARY KEY NOT NULL,\n  "product_raw" text NOT NULL,\n  "label" text,\n' +
+  '  CONSTRAINT "product_mappings_product_raw_unique" UNIQUE("product_raw")\n);\n';
+
+/** A later migration giving the table a tenant column. */
+const MAPPINGS_ADD_ORG = 'ALTER TABLE "product_mappings" ADD COLUMN "organization_id" varchar(255) NOT NULL;\n';
+
+/** The same migration, also trading the global UNIQUE for one per organization. */
+const MAPPINGS_PER_ORG =
+  MAPPINGS_ADD_ORG +
+  'ALTER TABLE "product_mappings" DROP CONSTRAINT "product_mappings_product_raw_unique";\n' +
+  'ALTER TABLE "product_mappings" ADD CONSTRAINT "product_mappings_org_raw_unique" UNIQUE("organization_id","product_raw");\n';
+
+/** A pg lookup of one mapping by its natural key only. */
+const PG_BY_PRODUCT_RAW = `import { Pool } from 'pg';
+
+const pool = new Pool();
+
+/** Finds the mapping for a raw product name. */
+export async function mappingFor(productRaw: string) {
+  return pool.query('SELECT id, label FROM product_mappings WHERE product_raw = $1 LIMIT 1', [productRaw]);
+}
+`;
+
 /** missing-org-filter cases: tenant predicates held in a const or a conditions array, and which tenant columns scope a table. */
 export const DATA_ACCESS_CASES: CaseSamples = {
   'missing-org-filter': {
     valid: [
+      {
+        name: 'a lookup by a column that is still UNIQUE on its own is a natural-key lookup',
+        path: 'mappings.ts',
+        code: PG_BY_PRODUCT_RAW,
+        files: { 'migrations/0001_init.sql': MAPPINGS_CREATE, 'migrations/0002_org.sql': MAPPINGS_ADD_ORG },
+        ownProject: true,
+        dependencies: { pg: '^8.11.0' },
+      },
       {
         name: 'a tenant predicate held in a const and passed to .where',
         path: 'list.ts',
@@ -155,6 +188,16 @@ export async function listNotifications(workspaceId: number) {
       },
     ],
     invalid: [
+      {
+        name: 'DROP CONSTRAINT takes back a UNIQUE: the per-organization key is no natural-key lookup',
+        path: 'mappings.ts',
+        code: PG_BY_PRODUCT_RAW,
+        files: { 'migrations/0001_init.sql': MAPPINGS_CREATE, 'migrations/0002_org.sql': MAPPINGS_PER_ORG },
+        ownProject: true,
+        dependencies: { pg: '^8.11.0' },
+        count: 1,
+        mentions: ['product_mappings'],
+      },
       {
         name: 'a const predicate on a non-tenant column',
         path: 'list.ts',
