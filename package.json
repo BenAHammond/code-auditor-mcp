@@ -46,6 +46,7 @@
     "verify:dist": "npm pack --silent && bash scripts/verify-dist.sh && rm -f code-auditor-mcp-*.tgz",
     "verify:self": "node scripts/verify-self.mjs && node scripts/verify-languages.mjs",
     "verify:daemon-smoke": "node scripts/verify-daemon-smoke.mjs",
+    "verify:abort-recovery": "node scripts/verify-abort-recovery.mjs",
     "verify:languages": "node scripts/verify-languages.mjs",
     "verify:node-types": "node scripts/verify-node-types.mjs",
     "verify:gate-budget": "node scripts/verify-gate-budget.mjs",

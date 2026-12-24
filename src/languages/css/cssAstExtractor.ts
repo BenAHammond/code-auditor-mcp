@@ -197,7 +197,8 @@ function getPropertyAndValue(decl: ASTNode, sourceCode: string): { property: str
  * findNodes needs an AST object, but we find nodes within subtrees.
  */
 function subtreeAST(ast: AST, root: ASTNode): AST {
-  return { root, language: ast.language, filePath: ast.filePath, errors: [] };
+  // A view into `ast`'s tree, which its owner frees: disposing here is a no-op.
+  return { root, language: ast.language, filePath: ast.filePath, errors: [], dispose: () => {} };
 }
 
 // ---------------------------------------------------------------------------

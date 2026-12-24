@@ -64,7 +64,7 @@ export async function parseTypeScriptFile(filePath: string): Promise<ParseResult
 
     if (!ast) {
       return {
-        ast: { root: { type: 'program', range: [0, 0], location: { start: { line: 0, column: 0 }, end: { line: 0, column: 0 } } }, language: 'typescript', filePath, errors: [] },
+        ast: { root: { type: 'program', range: [0, 0], location: { start: { line: 0, column: 0 }, end: { line: 0, column: 0 } } }, language: 'typescript', filePath, errors: [], dispose: () => {} },
         errors: [{ message: `Unsupported file type: ${filePath}` }],
       };
     }
@@ -80,7 +80,7 @@ export async function parseTypeScriptFile(filePath: string): Promise<ParseResult
     };
   } catch (error) {
     return {
-      ast: { root: { type: 'program', range: [0, 0], location: { start: { line: 0, column: 0 }, end: { line: 0, column: 0 } } }, language: 'typescript', filePath, errors: [] },
+      ast: { root: { type: 'program', range: [0, 0], location: { start: { line: 0, column: 0 }, end: { line: 0, column: 0 } } }, language: 'typescript', filePath, errors: [], dispose: () => {} },
       errors: [{ message: `Failed to read file: ${error}` }],
     };
   }

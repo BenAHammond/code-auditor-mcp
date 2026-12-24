@@ -447,7 +447,7 @@ export async function parseTypeScriptFile(
   const ast = parseFile(filePath, content);
   if (!ast) {
     const failLocation = { start: { line: 0, column: 0 }, end: { line: 0, column: 0 } };
-    const failAst: AST = { root: { type: 'source_file', range: [0, 0], location: failLocation }, language: 'unknown', filePath, errors: [{ message: 'Failed to parse file', location: failLocation, severity: 'error' }] };
+    const failAst: AST = { root: { type: 'source_file', range: [0, 0], location: failLocation }, language: 'unknown', filePath, errors: [{ message: 'Failed to parse file', location: failLocation, severity: 'error' }], dispose: () => {} };
     return { ast: failAst, errors: [{ message: 'Failed to parse file', line: 0, column: 0 }] };
   }
   return { ast, errors: ast.errors ?? [] };

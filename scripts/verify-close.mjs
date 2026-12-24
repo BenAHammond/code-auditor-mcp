@@ -63,6 +63,9 @@ export const GATES = [
   'verify:dist',
   'verify:self',
   'verify:daemon-smoke',
+  // WASM abort recovery, forced against the built dist in real Node ESM
+  // (vitest cannot run it: it rewrites import.meta.resolve away).
+  'verify:abort-recovery',
 ];
 
 /** Run one gate via `npm run <name>`, streaming its output, returning its status. */

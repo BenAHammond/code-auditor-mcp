@@ -13,8 +13,10 @@ export interface AST {
   language: string;
   filePath: string;
   errors: ParseError[];
-  /** Called by the pipeline after all visitors process a file to reclaim WASM tree memory. */
-  dispose?: () => void;
+  /** Called by the pipeline after all visitors process a file to reclaim WASM
+   *  tree memory. Required, so an adapter cannot forget it and leak every
+   *  tree it parses; an AST that owns no tree passes a no-op. */
+  dispose: () => void;
 }
 
 /**
