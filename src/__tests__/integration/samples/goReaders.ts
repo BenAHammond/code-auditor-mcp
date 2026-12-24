@@ -135,6 +135,8 @@ export const GO_READER_CASES: CaseSamples = {
   'unreferenced-module': {
     valid: [
       program('an in-module import reaches every file of the package; a nested module resolves its own imports', '\t"fmt"\n\n\t"example.com/app/pkg/store"'),
+      program('a third-party import resolves through the module\'s vendor tree', '\t"fmt"\n\n\t"example.com/app/pkg/store"\n\t"github.com/acme/util"',
+        { 'vendor/github.com/acme/util/util.go': '// Package util helps.\npackage util\n\n// Help helps.\nfunc Help() {}\n' }),
     ],
     invalid: [
       program('a package nothing imports, and a look-alike module prefix resolves nothing', '\t"fmt"\n\n\t"example.com/app/pkg/store"\n\t_ "example.com/application/pkg/orphan"',
