@@ -15,6 +15,8 @@ export interface FileDiff {
   file: string;
   removed: DiffLine[];
   added: DiffLine[];
+  /** The edit deletes the file: `file` is its old path and nothing is added. */
+  deleted?: boolean;
 }
 
 /** One line of a diff: its line number on its own side and its text. */

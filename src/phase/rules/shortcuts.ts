@@ -310,6 +310,26 @@ const WEAKENING_WORDS = {
 } as const;
 
 /**
+ * Findings for a test file the edit deletes: one per assertion it held, on the
+ * deleted file's own path at the assertion's old line.
+ * @param diff - The deleted test file's diff (removed lines only).
+ * @param projectRoot - The project root, for naming the test file.
+ * @returns One finding per removed assertion.
+ */
+function deletedTestFindings(diff: FileDiff, projectRoot: string): Finding[] {
+  const test = path.relative(projectRoot, diff.file);
+  return findWeakenings(diff).map((w): Finding => ({
+    ruleId: 'weakened-test',
+    severity: 'high',
+    message: `Weakened test: this edit deletes ${test}, removing the assertion \`${w.text}\` it held at line ${w.testLine}, so nothing checks what it did.`,
+    suggestion: FIX.weakenedTest,
+    file: diff.file,
+    line: w.testLine,
+    symbol: `${test}:${w.kind}:${w.text}`,
+  }));
+}
+
+/**
  * One finding per weakening of a test, reported on the changed code under test.
  * @param testDiffs - Both sides of every test file the edit changes.
  * @param editLines - The lines the edit adds per audited file.
@@ -334,6 +354,10 @@ export function detectWeakenedTests(
     // exercised is the anchor when the edit changed it; else a line the edit
     // adds to the test file itself; else, only so the gate sees the edit, the
     // first changed source, with a message that claims no link to that file.
+    // A deleted test file is the weakening itself: each finding sits on the
+    // file's own path at the line the assertion held. Any other edited file is
+    // code the deleted checks may never have covered.
+    if (diff.deleted) return deletedTestFindings(diff, projectRoot);
     const matched = codeUnderTest(diff.file, sources);
     const testLine = firstAdded(Object.hasOwn(editLines, diff.file) ? editLines[diff.file] : []);
     const site = matched ? { file: matched, linked: true }

@@ -97,3 +97,33 @@ describe('where a dropped assertion is reported', () => {
     expect(found[0].message).toBe('Weakened test: this edit removes the assertion `expect(price(2)).toBe(4);` in src/price.spec.ts:3, so the test no longer checks what it did.');
   });
 });
+
+describe('a test file the edit deletes', () => {
+  /** An edit deleting src/foo-shapes.spec.ts (no same-named source) and changing unrelated src/limits.ts. */
+  async function deletedSpec(): Promise<Violation[]> {
+    const dir = realpathSync(mkdtempSync(join(tmpdir(), 'ca-weak-del-')));
+    dirs.push(dir);
+    mkdirSync(join(dir, 'src'), { recursive: true });
+    writeFileSync(join(dir, 'package.json'), '{"name":"wd","type":"module"}\n');
+    writeFileSync(join(dir, 'src/limits.ts'), '/** d */\nexport const LIMIT = 3;\n');
+    const diff = [
+      'diff --git a/src/limits.ts b/src/limits.ts', '--- a/src/limits.ts', '+++ b/src/limits.ts', '@@ -2 +2 @@', '-export const LIMIT = 2;', '+export const LIMIT = 3;',
+      'diff --git a/src/foo-shapes.spec.ts b/src/foo-shapes.spec.ts', 'deleted file mode 100644', '--- a/src/foo-shapes.spec.ts', '+++ /dev/null', '@@ -1,4 +0,0 @@',
+      "-import { it, expect } from 'vitest';", "-it('shape', () => {", '-  expect(shape(1)).toBe(1);', '-});', '',
+    ].join('\n');
+    fakeGit(({ args }) => {
+      if (args[0] === 'rev-parse' && args[1] === '--show-toplevel') return `${dir}\n`;
+      if (args[0] === 'rev-parse' && args[1] === '--verify') return '0123456789abcdef0123456789abcdef01234567\n';
+      if (args[0] === 'diff' && args.includes('-U0')) return diff;
+      return '';
+    });
+    const result = await runAudit({ projectRoot: dir, scope: [join(dir, 'src/limits.ts')] } as never);
+    return violationsOf(result).filter((v) => v.rule === 'weakened-test').map((v) => ({ ...v, file: v.file.replace(`${dir}/`, '') }));
+  }
+
+  it('reports each assertion on the deleted file at its old line, never on another edited file', async () => {
+    const found = await deletedSpec();
+    expect(found.map((v) => [v.file, v.line])).toEqual([['src/foo-shapes.spec.ts', 3]]);
+    expect(found[0].message).toBe('Weakened test: this edit deletes src/foo-shapes.spec.ts, removing the assertion `expect(shape(1)).toBe(1);` it held at line 3, so nothing checks what it did.');
+  });
+});

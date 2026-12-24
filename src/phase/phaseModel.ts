@@ -390,10 +390,18 @@ export async function runPhaseModelOverFiles(
 }
 
 /** The migrated rules this run should serve: all, or the enabled subset. */
-/** An edit-scoped rule's findings on the lines the edit added (none without an edit). */
-function onEditLines(found: readonly Finding[], lines: PhaseInfra['editLines']): readonly Finding[] {
+/**
+ * An edit-scoped rule's findings on the lines the edit changed (none without an
+ * edit): a line it added, or a line of a file it deleted, which has no added
+ * line to sit on.
+ * @param found - The rule's findings.
+ * @param lines - The lines the edit adds per file.
+ * @param deleted - The absolute paths of test files the edit deletes.
+ * @returns The findings inside the edit.
+ */
+function onEditLines(found: readonly Finding[], lines: PhaseInfra['editLines'], deleted: ReadonlySet<string>): readonly Finding[] {
   if (!lines) return [];
-  return found.filter((f) => onAddedLine(lines, f.file, f.line));
+  return found.filter((f) => onAddedLine(lines, f.file, f.line) || deleted.has(f.file));
 }
 
 function activeRules(enabledRules?: ReadonlySet<string>): readonly RuleDefinition<any>[] {
@@ -909,6 +917,7 @@ async function analyzeAll(
   const findings: Finding[] = [];
   const diagnostics: CoverageDiagnostic[] = [];
   const candidates: CandidateSite[] = [];
+  const deletedTests = new Set((infra?.testDiffs ?? []).filter((d) => d.deleted).map((d) => d.file));
   for (const rule of activeRules(infra?.enabledRules)) {
     const ruleFacts = Object.fromEntries(
       rule.needs.facts.map((f: FactKind) => [f, scopeToFormats(facts.get(f), itemFormats.get(f as FileFactKind), formatsReading(rule.needs.languages, f))]),
@@ -944,7 +953,7 @@ async function analyzeAll(
     // under the rule's ID so the gate's per-rule breakdown reports the dominant
     // rule again, not `(no rules recorded)`.
     const ruleFindings = await withRuleTimingAsync(rule.id, () => rule.analyze(ctx as never)) as readonly Finding[];
-    appendAll(findings, rule.judgesEdits ? onEditLines(ruleFindings, infra?.editLines) : ruleFindings);
+    appendAll(findings, rule.judgesEdits ? onEditLines(ruleFindings, infra?.editLines, deletedTests) : ruleFindings);
   }
   return { findings, diagnostics, candidates };
 }

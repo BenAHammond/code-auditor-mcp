@@ -186,6 +186,7 @@ export function parseDiffSides(diff: string, topLevel: string): Map<string, File
       const target = line.slice(4);
       const rel = target === '/dev/null' ? oldPath : target.replace(/^b\//, '');
       current = rel ? open(rel) : undefined;
+      if (current && target === '/dev/null') current.deleted = true;
       continue;
     }
     const hunk = HUNK_SIDES.exec(line);
