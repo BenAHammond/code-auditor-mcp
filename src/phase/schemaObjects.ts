@@ -92,6 +92,23 @@ const UNIQUE_FIELD_RE =
 const PRIMARY_KEY_FIELD_RE =
   /([A-Za-z_$][\w$]*)\s*:\s*\w+\s*\(\s*['"]([^'"]+)['"]\s*(?:(?!\s*[A-Za-z_$][\w$]*\s*:\s*\w+\s*\()[^])*?\.primaryKey\s*\(/g;
 
+/** Any Drizzle column field: `fieldName: <type>("sqlName"` or, when the SQL
+ *  name is the field name, `fieldName: <type>(`. */
+const FIELD_RE = /([A-Za-z_$][\w$]*)\s*:\s*\w+\s*\(\s*(?:['"]([^'"]+)['"])?/g;
+
+/** Every column a columns-object body declares: each field's JS name plus,
+ *  when different, its SQL name. */
+function columnsIn(body: string): string[] {
+  const out: string[] = [];
+  for (const m of body.matchAll(FIELD_RE)) {
+    const jsName = m[1];
+    const sqlName = m[2] ?? jsName;
+    if (!out.includes(jsName)) out.push(jsName);
+    if (!out.includes(sqlName)) out.push(sqlName);
+  }
+  return out;
+}
+
 /** The natural-UNIQUE column names in a columns-object body: each field's
  *  JS name plus, when different, its SQL name. */
 function uniqueColumnsIn(body: string): string[] {
@@ -133,7 +150,8 @@ export function extractSchemaObjects(file: ParsedFile): SchemaObject[] {
     const body = columnsBodyAfter(file.source, afterName);
     const uniqueColumns = body === null ? [] : uniqueColumnsIn(body);
     const primaryKeyColumns = body === null ? [] : primaryKeyColumnsIn(body);
-    out.push({ file: file.file, identifier, table, uniqueColumns, primaryKeyColumns });
+    const columns = body === null ? [] : columnsIn(body);
+    out.push({ file: file.file, identifier, table, columns, uniqueColumns, primaryKeyColumns });
   }
   return out;
 }

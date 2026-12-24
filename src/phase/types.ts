@@ -293,6 +293,9 @@ export type SchemaObject = {
   identifier: string;
   /** The declared SQL table name (`sample_ownership`). */
   table: string;
+  /** Every column field, by JS name (`workspaceId`) and, when different, SQL
+   *  name (`workspace_id`): the table's columns when no DDL declares it. */
+  columns: readonly string[];
   /** The `.unique()` (natural, not `.primaryKey()`) columns, each carried as its
    *  JS field name (`prefix`) and, when different, its SQL column name
    *  (`hashed_token`) — so a query filtering on either name is recognized as a

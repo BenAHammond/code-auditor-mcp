@@ -966,8 +966,18 @@ export const CORPUS_PRODUCERS = {
       const aliases: Record<string, string> = {};
       for (const obj of facts['schema-objects']) {
         if (!(obj.identifier in aliases)) aliases[obj.identifier] = obj.table;
-        const entry = tables.find((t) => t.name === obj.table);
-        if (!entry) continue;
+        // A Drizzle table no DDL declares (`drizzle-kit push` keeps no migration
+        // SQL) is declared by the schema object itself: its fields are its
+        // columns, and Tier-3 tenancy reads them as it reads DDL's.
+        let entry = tables.find((t) => t.name === obj.table);
+        if (!entry) {
+          entry = {
+            name: obj.table,
+            source: obj.file,
+            columns: obj.columns.map((name) => ({ name, primaryKey: false, unique: false, notNull: false, foreignKey: null })),
+          };
+          tables.push(entry);
+        }
         const merged = [...entry.columns];
         // A field builder's `.unique()` / `.primaryKey()` marks that one column,
         // so it is unique on its own (`soleUnique`), as a one-column UNIQUE is in

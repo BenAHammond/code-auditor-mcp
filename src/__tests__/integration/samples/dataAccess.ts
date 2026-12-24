@@ -20,6 +20,9 @@ const NOTIFICATION_MIGRATION = 'CREATE TABLE notification (\n  id INTEGER PRIMAR
 /** The schema and its migration, beside every query file. */
 const NOTIFICATION_FILES = { 'schema.ts': NOTIFICATION_SCHEMA, 'drizzle/0000_init.sql': NOTIFICATION_MIGRATION };
 
+/** The schema alone (`drizzle-kit push`: no migration SQL); the schema object declares the table. */
+const NOTIFICATION_SCHEMA_ONLY = { 'schema.ts': NOTIFICATION_SCHEMA };
+
 /** A query file head: the table and the Drizzle helpers. */
 const QUERY_HEAD = `import { and, eq, gte } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/better-sqlite3';
@@ -114,6 +117,18 @@ export function getUser(id: number) {
         ownProject: true,
         dependencies: { 'better-sqlite3': '^11.0.0', 'drizzle-orm': '^0.36.0' },
       },
+      {
+        name: 'a Drizzle-only table (no migration SQL) is cleared by a workspaceId predicate',
+        path: 'list.ts',
+        code: `${QUERY_HEAD}
+/** Lists one workspace's notifications. */
+export async function listNotifications(workspaceId: number) {
+  return db.select().from(notification).where(eq(notification.workspaceId, workspaceId)).all();
+}
+`,
+        files: NOTIFICATION_SCHEMA_ONLY,
+        ownProject: true,
+      },
     ],
     invalid: [
       {
@@ -136,6 +151,20 @@ export async function findByName(workspaceId: number, name: string) {
         files: { 'drizzle/0000_init.sql': SCOPED_MIGRATION },
         ownProject: true,
         dependencies: { 'better-sqlite3': '^11.0.0' },
+      },
+      {
+        name: 'a Drizzle-only table (no migration SQL) declares tenancy through its workspace_id field',
+        path: 'list.ts',
+        code: `${QUERY_HEAD}
+/** Finds notifications by name in a workspace. */
+export async function findByName(workspaceId: number, name: string) {
+  return db.select().from(notification).where(eq(notification.name, name)).all();
+}
+`,
+        files: NOTIFICATION_SCHEMA_ONLY,
+        ownProject: true,
+        count: 1,
+        mentions: ['notification'],
       },
     ],
   },
