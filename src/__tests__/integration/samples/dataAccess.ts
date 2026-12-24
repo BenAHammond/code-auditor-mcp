@@ -108,6 +108,36 @@ export async function mappingFor(productRaw: string) {
 }
 `;
 
+/** A pg query reading with `sql` in a typed function. */
+const pgQuery = (sql: string): string => `import { Pool } from 'pg';
+
+const pool = new Pool();
+
+/** Reads the report row. */
+export async function reportRow(id: number) {
+  return pool.query(\`${sql}\`, [id]);
+}
+`;
+
+/** Four CTEs, each one scalar, gathered by joining them ON true. */
+const CTE_GATHER = `WITH a AS (SELECT max(price) AS p FROM products WHERE id = $1),
+  b AS (SELECT count(*) AS n FROM orders WHERE product_id = $1),
+  c AS (SELECT avg(score) AS s FROM reviews WHERE product_id = $1),
+  d AS (SELECT min(created_at) AS t FROM shipments WHERE product_id = $1)
+SELECT a.p, b.n, c.s, d.t FROM (SELECT 1) AS base
+  LEFT JOIN a ON true LEFT JOIN b ON true LEFT JOIN c ON true LEFT JOIN d ON true`;
+
+/** Five stored tables joined in one block (assembled from its lines: the
+ *  sample is input to a test, not a query this file runs). */
+const FIVE_TABLE_JOIN = [
+  'SELECT o.id FROM orders o',
+  '  JOIN customers c ON c.id = o.customer_id',
+  '  JOIN products p ON p.id = o.product_id',
+  '  JOIN reviews r ON r.product_id = p.id',
+  '  JOIN shipments s ON s.order_id = o.id',
+  '  WHERE o.id = $1',
+].join('\n');
+
 /** missing-org-filter cases: tenant predicates held in a const or a conditions array, and which tenant columns scope a table. */
 export const DATA_ACCESS_CASES: CaseSamples = {
   'missing-org-filter': {
@@ -279,6 +309,28 @@ func MessagesTagged(ctx context.Context, db *sql.DB, minID int64, tag string) (*
 }
 `,
         count: 1,
+      },
+    ],
+  },
+  'complex-query': {
+    valid: [
+      {
+        name: "joining the statement's own CTEs is no join of tables: each CTE body is its own block",
+        path: 'report.ts',
+        code: pgQuery(CTE_GATHER),
+        ownProject: true,
+        dependencies: { pg: '^8.11.0' },
+      },
+    ],
+    invalid: [
+      {
+        name: 'five stored tables joined in one block',
+        path: 'report.ts',
+        code: pgQuery(FIVE_TABLE_JOIN),
+        ownProject: true,
+        dependencies: { pg: '^8.11.0' },
+        count: 1,
+        mentions: ['joins 5 tables'],
       },
     ],
   },

@@ -1755,7 +1755,9 @@ export function extractTableNames(ast: AST): string[] {
 
 /**
  * The most relations one query block joins: the longest FROM list (tables,
- * joined tables and derived tables, each counted once) of any SELECT or
+ * joined tables and derived tables, each counted once; a reference to the
+ * statement's own CTE is not a table, and the CTE's body is a block of its
+ * own) of any SELECT or
  * DELETE in the statement, its UNION branches, CTE bodies and subqueries
  * included; for an UPDATE, its target list (`UPDATE a JOIN b …`) plus its
  * FROM list (`UPDATE a … FROM b, c`). A UNION
@@ -1767,8 +1769,14 @@ export function extractTableNames(ast: AST): string[] {
  *   twice; a derived table counts as its own).
  */
 export function maxJoinedTables(ast: AST): { relations: number; distinct: number } {
+  const cte = new Set<string>();
+  collectCteNamesRecursive(ast, cte);
   let most = { relations: 0, distinct: 0 };
-  const widest = (relations: readonly unknown[]): void => {
+  const widest = (all: readonly unknown[]): void => {
+    const relations = all.filter((r) => {
+      const { table, db } = r as { table?: unknown; db?: unknown };
+      return !(typeof table === 'string' && !db && cte.has(table.toLowerCase()));
+    });
     if (relations.length <= most.relations) return;
     const names = new Set<string>();
     relations.forEach((r, i) => {
