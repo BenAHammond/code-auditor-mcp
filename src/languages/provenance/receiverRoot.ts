@@ -925,7 +925,12 @@ export function resolveReceiverRoot(
   sourceCode: string,
 ): string | null {
   let current: ASTNode = callee;
-  for (let access = adapter.memberAccess(current); access; access = adapter.memberAccess(current)) {
+  for (;;) {
+    // `(db).query`, `(await db).query` and `pools['main'].query` call through the handle's root.
+    const inner = adapter.groupedExpression(current) ?? adapter.awaitedExpression(current) ?? adapter.indexedObject(current);
+    if (inner) { current = inner; continue; }
+    const access = adapter.memberAccess(current);
+    if (!access) break;
     // When the object is `this`/`super`, the receiver's root is the property of
     // THIS member expression — the first segment after `this` (`env` in
     // `this.env.DB`, `ctx` in `this.ctx.storage.sql`), not the method at the end.

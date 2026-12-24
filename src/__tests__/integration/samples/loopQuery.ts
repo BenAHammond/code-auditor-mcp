@@ -1232,6 +1232,22 @@ export async function loadIndexed(rows: Array<{ id: string }>) {
         code: pgFile(PG_LOAD, `  return Promise.all(ids.map((id) => ${PG_QUERY}));`, '}'),
         count: 1,
       },
+      ...([
+        ['a parenthesized receiver', '(db)'],
+        ['an awaited receiver', '(await db)'],
+      ] as const).map(([what, receiver]) => ({
+        name: `the handle behind ${what} is the handle: a query per item through it`,
+        path: 'sync.ts',
+        code: pgFile(PG_LOAD, '  for (const id of ids) {', `    await ${PG_QUERY.replace('db.query', `${receiver}.query`)};`, '  }', '}'),
+        count: 1,
+      })),
+      {
+        name: 'the handle read out of a map by key is the handle: a query per item through it',
+        path: 'sync.ts',
+        code: ["import pg from 'pg';", "const pools: Record<string, pg.Pool> = { main: new pg.Pool() };", PG_LOAD, '  for (const id of ids) {',
+          `    await ${PG_QUERY.replace('db.query', "pools['main'].query")};`, '  }', '}', ''].join('\n'),
+        count: 1,
+      },
       {
         name: 'a call named limit that no limiter package made',
         path: 'sync.ts',
