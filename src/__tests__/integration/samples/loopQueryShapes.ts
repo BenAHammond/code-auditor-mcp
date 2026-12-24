@@ -1,0 +1,200 @@
+/**
+ * loop-query regression cases for loop shapes: one finding per loop however
+ * many queries it issues, nested depth in the message, collection literals,
+ * pagination and retry loops, and Go names bound per function. Each was a unit
+ * spec (spec68-loop-query-parity).
+ */
+import type { CaseSample, CaseSamples } from './types.js';
+
+/** The pg driver: the dialect the `$1` placeholders are read in. */
+const PG = { pg: '^8.11.0' };
+
+/** The pg pool every TypeScript case queries through. */
+const POOL = "import { Pool } from 'pg';\n\nconst db = new Pool();\n\n";
+
+/** A TypeScript case in one pg project of its own: `body` follows the pool. */
+const ts = (name: string, body: string[], extra: Partial<CaseSample> = {}): CaseSample => ({
+  name, path: 'load.ts', code: POOL + body.join('\n') + '\n', ownProject: true, dependencies: PG, ...extra,
+});
+
+/** A Go file in package data importing context and database/sql, holding `fns`. */
+const goFile = (...fns: string[][]): string =>
+  ['package data', '', 'import (', '\t"context"', '\t"database/sql"', ')', '', ...fns.flatMap((f) => [...f, ''])].join('\n');
+
+/** A Go function whose parameter `db` is a map: ranging over it queries nothing. */
+const CLEAR_CACHE = ['func clearCache(db map[string]string) {', '\tfor k := range db {', '\t\tdelete(db, k)', '\t}', '}'];
+
+/** A Go function deleting per table through its *sql.DB parameter `db`. */
+const PURGE_TABLES = [
+  'func purgeTables(ctx context.Context, db *sql.DB, tables []string, id string) {',
+  '\tfor _, t := range tables {',
+  '\t\tdb.ExecContext(ctx, "DELETE FROM "+t+" WHERE id = $1", id)',
+  '\t}',
+  '}',
+];
+
+/** A Go function whose `rows` is a *sql.Rows parameter: Next() is no query. */
+const SCAN_NAMES = ['func scanNames(rows *sql.Rows) {', '\tfor rows.Next() {', '\t}', '}'];
+
+/** A Go function whose local `rows` holds the *sql.DB and deletes per id. */
+const DELETE_EACH = [
+  'func deleteEach(ctx context.Context, db *sql.DB, ids []string) {',
+  '\trows := db',
+  '\tfor _, id := range ids {',
+  '\t\trows.ExecContext(ctx, "DELETE FROM projects WHERE id = $1", id)',
+  '\t}',
+  '}',
+];
+
+/** A Go keyset page loop with `$n` placeholders. */
+const GO_PAGE_LOOP = [
+  'func allIDs(ctx context.Context, db *sql.DB) {',
+  '\tvar lastID int64',
+  '\tfor {',
+  '\t\trows, _ := db.QueryContext(ctx, "SELECT id FROM projects WHERE id > $1 ORDER BY id LIMIT $2", lastID, 500)',
+  '\t\tfor rows.Next() {',
+  '\t\t\t_ = rows.Scan(&lastID)',
+  '\t\t}',
+  '\t}',
+  '}',
+];
+
+/** loop-query cases for loop shapes. */
+export const LOOP_QUERY_SHAPE_CASES: CaseSamples = {
+  'loop-query': {
+    valid: [
+      ts('for…of and .forEach over an array literal run a fixed number of times', [
+        '/** Checks the two fixed roles and keys. */',
+        'export async function roles() {',
+        "  for (const role of ['owner', 'runtime']) {",
+        "    await db.query('SELECT 1 FROM roles WHERE name = $1', [role]);",
+        '  }',
+        "  ['a', 'b'].forEach((k) => db.query('SELECT 1 FROM keys WHERE k = $1', [k]));",
+        '}',
+      ]),
+      ts('keyset pagination: each pass fetches the page after the last id of the one before', [
+        '/** Reads every project id a page at a time. */',
+        'export async function allIds() {',
+        '  const ids = [];',
+        '  let lastId = 0;',
+        '  while (true) {',
+        "    const page = await db.query('SELECT id FROM projects WHERE id > $1 ORDER BY id LIMIT $2', [lastId, 500]);",
+        '    ids.push(...page.rows);',
+        '    if (page.rows.length < 500) return ids;',
+        '    lastId = page.rows[page.rows.length - 1].id;',
+        '  }',
+        '}',
+      ]),
+      ts('bounded retry: the body returns on success and repeats only through continue', [
+        '/** Runs one statement, retrying twice. */',
+        'export async function withRetry(sql: string) {',
+        '  for (let attempt = 0; ; attempt++) {',
+        '    try {',
+        '      return await db.query(sql);',
+        '    } catch (e) {',
+        '      if (attempt < 2) continue;',
+        '    }',
+        "    throw new Error('gave up');",
+        '  }',
+        '}',
+      ]),
+      ts('a loop with no query in it', [
+        '/** Adds the ids. */',
+        'export function sum(ids: number[]) {',
+        '  let total = 0;',
+        '  for (const id of ids) {',
+        '    total += id;',
+        '  }',
+        '  return total;',
+        '}',
+      ]),
+      {
+        name: 'Go, no dialect: a keyset page query with numbered placeholders is not per item',
+        path: 'page.go',
+        code: goFile(GO_PAGE_LOOP),
+        ownProject: true,
+        dependencies: {},
+      },
+    ],
+    invalid: [
+      ts('a loop issuing two queries is one finding', [
+        '/** Loads each user and their orders. */',
+        'export async function load(ids: number[]) {',
+        '  for (const id of ids) {',
+        "    await db.query('SELECT * FROM users WHERE id = $1', [id]);",
+        "    await db.query('SELECT * FROM orders WHERE user_id = $1', [id]);",
+        '  }',
+        '}',
+      ], { count: 1, mentions: ['loop at line 7'] }),
+      ts('a nested loop names its depth', [
+        '/** Loads each user of each group. */',
+        'export async function load(groups: { ids: number[] }[]) {',
+        '  for (const g of groups) {',
+        '    for (const id of g.ids) {',
+        "      await db.query('SELECT * FROM users WHERE id = $1', [id]);",
+        '    }',
+        '  }',
+        '}',
+      ], { count: 1, mentions: ['(nested 2 levels deep)'] }),
+      ts('a data-driven loop around a literal one is still per item', [
+        '/** Checks the fixed roles in each org. */',
+        'export async function roles(orgs: string[]) {',
+        '  for (const org of orgs) {',
+        "    for (const role of ['owner', 'runtime']) {",
+        "      await db.query('SELECT 1 FROM roles WHERE org = $1 AND name = $2', [org, role]);",
+        '    }',
+        '  }',
+        '}',
+      ], { count: 1 }),
+      ts('a per-row statement inside a page loop', [
+        '/** Marks every project touched, a page at a time. */',
+        'export async function touchAll() {',
+        '  let offset = 0;',
+        '  while (true) {',
+        "    const page = await db.query('SELECT id FROM projects ORDER BY id LIMIT 100 OFFSET $1', [offset]);",
+        '    for (const row of page.rows) {',
+        "      await db.query('UPDATE projects SET touched = 1 WHERE id = $1', [row.id]);",
+        '    }',
+        '    if (page.rows.length < 100) return;',
+        '    offset += page.rows.length;',
+        '  }',
+        '}',
+      ], { count: 1, mentions: ['loop at line 10'] }),
+      ts('a single-row lookup in a condition loop', [
+        '/** Looks up each name. */',
+        'export async function byName(names: string[]) {',
+        '  let i = 0;',
+        '  while (i < names.length) {',
+        "    await db.query('SELECT id FROM projects WHERE name = $1 LIMIT 1', [names[i]]);",
+        '    i++;',
+        '  }',
+        '}',
+      ], { count: 1 }),
+      {
+        name: 'Go: another function binding db to a map, before, does not hide the database',
+        path: 'scope.go',
+        code: goFile(CLEAR_CACHE, PURGE_TABLES),
+        count: 1,
+        mentions: ['loop at line 15'],
+      },
+      {
+        name: 'Go: another function binding db to a map, after, does not hide the database',
+        path: 'scope.go',
+        code: goFile(PURGE_TABLES, CLEAR_CACHE),
+        count: 1,
+      },
+      {
+        name: 'Go: a *sql.Rows parameter in one function, a local rows holding the database in the next',
+        path: 'scope.go',
+        code: goFile(SCAN_NAMES, DELETE_EACH),
+        count: 1,
+      },
+      {
+        name: 'Go: a local rows holding the database, then a *sql.Rows parameter in the next function',
+        path: 'scope.go',
+        code: goFile(DELETE_EACH, SCAN_NAMES),
+        count: 1,
+      },
+    ],
+  },
+};
