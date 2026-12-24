@@ -1609,7 +1609,7 @@ export const RULE_REGISTRY: Record<string, Readonly<RuleRegistryEntry>> = {
     },
   },
   // Per-function query-count ceiling → emitted by the schema-code visitor.
-  // Tunable via maxQueriesPerFunction (default 5); listed under `schema`, which
+  // Tunable via maxQueriesPerFunction (default DEFAULT_MAX_QUERIES_PER_FUNCTION); listed under `schema`, which
   // (like the other schema rules) has no config shape in the threshold-validation
   // test, so the knob is documented here rather than declared in `thresholds`.
   'too-many-queries': {

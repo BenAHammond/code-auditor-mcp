@@ -8,6 +8,7 @@
 import type { SchemaAnalyzerConfig } from '../../../facts/schema.js';
 
 import { SQL_TAG_NAMES, DB_BINDING_NAMES, DB_WRAPPER_NAMES } from '../../../languages/sql/sqlTags.js';
+import { DEFAULT_MAX_QUERIES_PER_FUNCTION } from '../../../core/queryLimits.js';
 export { SQL_TAG_NAMES, DB_BINDING_NAMES, DB_WRAPPER_NAMES };
 
 /** The schema analyzer's defaults, used for every option a config leaves unset. */
@@ -17,7 +18,7 @@ export const DEFAULT_SCHEMA_CONFIG: SchemaAnalyzerConfig = {
   checkNamingConventions: true,
   validateQueryPatterns: true,
   reportUnresolvedQueries: true,
-  maxQueriesPerFunction: 5,
+  maxQueriesPerFunction: DEFAULT_MAX_QUERIES_PER_FUNCTION,
   requiredSchemas: [],
   schemas: [],
   validateJsonSchemas: true,

@@ -22,6 +22,7 @@ import { declareNeeds } from '../languageCoverage.js';
 import type { RuleDefinition, Finding, ThresholdValues } from '../types.js';
 import type { QuerySiteFact } from '../../facts/sql.js';
 import { RULE_REGISTRY } from '../../analyzers/ruleRegistry.js';
+import { DEFAULT_MAX_QUERIES_PER_FUNCTION } from '../../core/queryLimits.js';
 
 const META = RULE_REGISTRY['too-many-queries'];
 
@@ -61,10 +62,10 @@ function tooManyQueriesFix(label: string): string {
 /** Re-homes `checkQueryPatterns` over the `query-sites` fact. */
 function detectTooManyQueries(facts: readonly QuerySiteFact[], thresholds: ThresholdValues): Finding[] {
   // Resolve the ceiling once — the message must never print "undefined". Falls
-  // back to DEFAULT_SCHEMA_CONFIG.maxQueriesPerFunction (5) when unset.
+  // back to the schema analyzer's one default when unset.
   const maxQueries = typeof thresholds['maxQueriesPerFunction'] === 'number'
     ? thresholds['maxQueriesPerFunction']
-    : 5;
+    : DEFAULT_MAX_QUERIES_PER_FUNCTION;
 
   // Group query sites by enclosing-function identity. A site's count toward a
   // function is the number of sites whose enclosing function is that function —

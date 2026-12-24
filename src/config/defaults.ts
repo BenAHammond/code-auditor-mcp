@@ -5,6 +5,7 @@
 import { AuditConfig, ChurnConfig, PathProfile } from '../types.js';
 import { ALL_EXTENSIONS, ENV_FILE_GLOBS } from '../utils/fileDiscovery.js';
 import { DEFAULT_DRY_CONFIG } from './dryConfig.js';
+import { DEFAULT_MAX_QUERIES_PER_FUNCTION } from '../core/queryLimits.js';
 
 /**
  * Get default configuration
@@ -408,7 +409,7 @@ export const DEFAULT_ANALYZER_CONFIGS = {
     checkNamingConventions: true,
     validateQueryPatterns: true,
     reportUnresolvedQueries: true,
-    maxQueriesPerFunction: 1,      // Spec 11 R3 sweep: 5 → 1 (precision-first)
+    maxQueriesPerFunction: DEFAULT_MAX_QUERIES_PER_FUNCTION,
     requiredSchemas: [],
     sqlTagNames: ['sql', 'db'],
     dbBindingNames: ['env.DB'],

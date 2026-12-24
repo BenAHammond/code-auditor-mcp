@@ -16,7 +16,8 @@ import type { AST, LanguageAdapter, ASTNode } from '../../../languages/types.js'
 import { getCallExpressionCallee, getMemberExpressionReceiver, extractMemberExpressionProperty, resolveSiteDialect, type ProvenanceContext } from '../../../languages/provenance/provenance.js';
 import { identifyHandle, admitsDbCallSite, type HandleVerdict } from '../../../languages/provenance/handleIdentification.js';
 import { resolveReceiverRoot, buildBindingEnv, extractInterfaceFields, type RootResolutionEnv } from '../../../languages/provenance/receiverRoot.js';
-import { SQL_TAG_NAMES, DEFAULT_SCHEMA_CONFIG } from './config.js';
+import { SQL_TAG_NAMES } from './config.js';
+import { DEFAULT_MAX_QUERIES_PER_FUNCTION } from '../../../core/queryLimits.js';
 import type { SchemaAnalyzerConfig, TableReference } from '../../../facts/schema.js';
 import { createSchemaViolation } from './violations.js';
 import { parseSqlProgramTolerant, collectTypedRelations, DEFAULT_SQL_DIALECT, type TypedRelation } from '../../../languages/sql/sqlAst.js';
@@ -657,9 +658,8 @@ export function checkQueryPatterns(
 
   // Resolve the ceiling once — the pipeline's schema config can omit it, and
   // the message must never print "undefined". Falls back to the analyzer's
-  // default (DEFAULT_SCHEMA_CONFIG.maxQueriesPerFunction) so the condition and
-  // message can never disagree.
-  const maxQueries = config.maxQueriesPerFunction ?? DEFAULT_SCHEMA_CONFIG.maxQueriesPerFunction ?? 5;
+  // default so the condition and message can never disagree.
+  const maxQueries = config.maxQueriesPerFunction ?? DEFAULT_MAX_QUERIES_PER_FUNCTION;
 
   const functions = adapter.extractFunctions(ast);
 

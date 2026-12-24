@@ -37,6 +37,11 @@ const GO_PROPAGATE_CORPUS = {
 const TS_TRY_CORPUS = conventionCorpus((n, N) =>
   `/** Fetches one ${n}. */\ndeclare function fetchJson(url: string): Promise<unknown>;\nexport async function fetch${N}(id: string): Promise<unknown> {\n  try {\n    return await fetchJson('/${n}s/' + id);\n  } catch (err) {\n    console.error(err);\n    return null;\n  }\n}\n`);
 
+/** A better-sqlite3 module whose one function runs `n` prepared reads. */
+const readsN = (n: number): string =>
+  "import Database from 'better-sqlite3';\n\nconst db = new Database('app.db');\n\n/** Reads every table once. */\nexport function readAll(id: number) {\n" +
+  Array.from({ length: n }, (_, i) => `  db.prepare('SELECT 1 FROM t${i} WHERE id = ?').get(id);\n`).join('') + '}\n';
+
 /** Rule cases by rule ID. */
 export const RULE_CASES: CaseSamples = {
   'parameter-documentation': {
@@ -73,11 +78,15 @@ export const RULE_CASES: CaseSamples = {
   },
   'too-many-queries': {
     valid: [
+      { name: 'with no config, five queries are at the one default ceiling', path: 'five.ts', code: readsN(5),
+        ownProject: true, dependencies: { 'better-sqlite3': '^11.0.0' } },
       { name: 'a Map .get beside one prepared-statement read is no query', path: 'cached.ts',
         code: "import Database from 'better-sqlite3';\n\nconst db = new Database('app.db');\nconst cache = new Map<number, string>();\n\n/** One name, from the cache when it holds one. */\nexport function nameOf(id: number) {\n  if (cache.get(id)) return cache.get(id);\n  const row = db.prepare('SELECT name FROM users WHERE id = ?').get(id);\n  cache.set(id, String(row));\n  return cache.get(id);\n}\n",
         ownProject: true, dependencies: { 'better-sqlite3': '^11.0.0' }, config: { schema: { maxQueriesPerFunction: 1 } } },
     ],
     invalid: [
+      { name: 'with no config, six queries exceed the one default ceiling of 5', path: 'six.ts', code: readsN(6),
+        ownProject: true, dependencies: { 'better-sqlite3': '^11.0.0' }, count: 1, mentions: ['exceeding the maximum of 5'] },
       { name: 'a prepared statement run by .get() is a query', path: 'intake.ts',
         code: "import Database from 'better-sqlite3';\n\nconst db = new Database('app.db');\n\n/** Takes in one record. */\nexport function intake(id: number) {\n  db.prepare('SELECT 1 FROM a WHERE id = ?').get(id);\n  db.prepare('SELECT 1 FROM b WHERE id = ?').get(id);\n  db.prepare('INSERT INTO c (id) VALUES (?)').run(id);\n}\n",
         ownProject: true, dependencies: { 'better-sqlite3': '^11.0.0' }, config: { schema: { maxQueriesPerFunction: 2 } }, count: 1,
