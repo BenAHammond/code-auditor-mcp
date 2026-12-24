@@ -1,0 +1,70 @@
+/**
+ * Style decisions end to end: declaration-set-similarity pairs rules only in
+ * one at-rule context and says how to merge them; off-scale reads the declared
+ * font-size scale without Tailwind's companions, and judges a stylesheet by
+ * the scale of its own package or of the tokens it uses. They replace
+ * stylesDeclarationSetContext, stylesFontScaleCompanions and stylesScaleScope.
+ */
+import type { CaseSample, CaseSamples } from './types.js';
+
+/** `decls` as an indented declaration block. */
+const block = (decls: readonly string[], pad = '  '): string => decls.map((d) => `${pad}${d};`).join('\n');
+
+const FIVE = ['color: #333', 'padding: 4px', 'margin: 8px', 'border: 0', 'font-weight: 600'];
+const PALETTE = ['background: #111', 'color: #eee', 'border-color: #333', 'outline-color: #4af', 'caret-color: #888', 'accent-color: #4af'];
+const TEN = [...FIVE, 'gap: 2px', 'inset: 0', 'outline: 0', 'opacity: 1', 'z-index: 1'];
+
+/** A declaration-set-similarity case at a 5-declaration minimum, in its own project. */
+const similar = (name: string, path: string, code: string, more: Partial<CaseSample> = {}): CaseSample =>
+  ({ name, path, code, ownProject: true, config: { styles: { declarationSetMinDeclarations: 5 } }, ...more });
+
+const SCALE = '@theme {\n  --text-body: 1rem;\n  --text-small: 0.75rem;\n}\n';
+const SIZES = '.a { font-size: 0.9rem; }\n.b { font-size: 1rem; }\n';
+const APP = { 'app/package.json': '{"name":"app"}', 'app/tokens.css': SCALE };
+
+/** An off-scale case counting every font-size declaration, in its own project. */
+const offScale = (name: string, path: string, code: string, files: Record<string, string>, more: Partial<CaseSample> = {}): CaseSample =>
+  ({ name, path, code, files, ownProject: true, config: { styles: { offScaleMinDeclarations: 1 } }, ...more });
+
+/** Style cases by rule ID. */
+export const STYLE_CASES: CaseSamples = {
+  'styles/declaration-set-similarity': {
+    valid: [
+      similar('a palette inside @media and its forced twin at top level are not one rule', 'site/memo.css',
+        `@media (prefers-color-scheme: dark) {\n  :root:not([data-theme="light"]) {\n${block(PALETTE, '    ')}\n  }\n}\n:root[data-theme="dark"] {\n${block(PALETTE)}\n}\n`),
+    ],
+    invalid: [
+      similar('two rules in one file: both lines, and a combined selector as the fix', 'site/pair.css',
+        `.a {\n${block(FIVE)}\n}\n.b {\n${block(FIVE)}\n}\n`, {
+          count: 1,
+          mentions: ['Declaration-set similarity: ".a" (line 2) and ".b" (line 9) in this file have the same 5 declarations.',
+            'a combined selector `.a, .b { … }`', 'code-audit dismiss <fingerprint>'] }),
+      similar('counts declarations as written, not their longhands, when rules differ', 'site/near.css',
+        `.a {\n${block(TEN)}\n}\n.b {\n${block([...TEN, 'cursor: pointer'])}\n}\n`, {
+          count: 1, mentions: ['share 10 declarations (".a" has 10, ".b" has 11)'] }),
+      similar('the same rule in two files: the other file and line, and that it is a copy', 'app/Home.module.css',
+        `.card {\n${block(FIVE)}\n}\n`, {
+          files: { 'templates/Home.module.css': `\n\n.card {\n${block(FIVE)}\n}\n` }, count: 1,
+          mentions: ['have the same 5 declarations: the rule is copied between files.', 'Home.module.css:',
+            'Keep the rule in one stylesheet and use it from the other', 'templates a generator copies out'] }),
+    ],
+  },
+  'styles/off-scale': {
+    invalid: [
+      // Its @theme project is audited, in the same process, just before the
+      // styles/undefined-class samples: they still fire only if nothing about
+      // this project's Tailwind carries over (tailwind-state-leaks-between-audits).
+      offScale('a Tailwind companion (--text-body--line-height) is not a scale step', 'page.css',
+        '.a { font-size: 11px; }\n.b { font-size: 16px; }\n.c { font-size: 12px; }\n',
+        { 'tokens.css': '@theme {\n  --text-body: 1rem;\n  --text-body--line-height: 1.5;\n  --text-small: 0.75rem;\n  --text-small--letter-spacing: 0.01em;\n}\n' },
+        { count: 1, mentions: ['Off-scale "font-size" value: "11px" (11px) is not on the project\'s declared font-size scale. It is below the smallest scale value, 12px.'] }),
+      offScale('a stylesheet in the package that declares the scale is judged by it; one outside it is not', 'app/page.css', SIZES,
+        { ...APP, 'site/memo.css': SIZES }, { count: 1 }),
+      offScale('a stylesheet in another package that uses the scale\'s tokens is judged by it', 'web/ui.css',
+        '.a { font-size: 0.9rem; }\n.b { font-size: var(--text-body); }\n', APP, { count: 1 }),
+    ],
+    valid: [
+      offScale('a stylesheet in no package of the scale raises no off-scale finding', 'site/memo.css', SIZES, APP),
+    ],
+  },
+};

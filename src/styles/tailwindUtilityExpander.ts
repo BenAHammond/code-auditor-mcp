@@ -136,6 +136,13 @@ export class TailwindUtilityExpander {
    * @returns A promise resolving once initialization completes.
    */
   async init(config: TailwindExpanderConfig = {}): Promise<void> {
+    // The instance is shared by the process; what it learned about the last
+    // project (Tailwind present, its theme file, a failed probe) is not this one's.
+    this.probe = null;
+    this._configFailed = false;
+    this._configFailureReason = null;
+    this._hasTailwindConfig = false;
+    this._tailwindConfigPath = null;
     this.customClasses = config.customClasses ?? null;
 
     if (config.useProjectConfig && config.projectRoot) {
