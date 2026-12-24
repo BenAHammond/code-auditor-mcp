@@ -37,7 +37,7 @@ import {
   extractDdlForeignKeys,
   extractDdlSqlFromSource,
 } from '../analyzers/universal/schema/migrations.js';
-import { routineBodyRelations } from '../languages/sql/sqlAst.js';
+import { routineBodyRelations, sqlFileWrites } from '../languages/sql/sqlAst.js';
 import { formatTraits } from './formats.js';
 
 /** Extract the per-file DDL declaration from one parsed file. Returns a single
@@ -70,9 +70,13 @@ export function extractSchemaCode(file: ParsedFile): SchemaDeclaration[] {
   // detected dialect, so its statements parse as PostgreSQL.
   const routine = routineBodyRelations(sql, dialect ?? 'postgresql');
   const routineReads = [...new Set(routine.filter((r) => r.type === 'select').map((r) => r.table))];
-  const routineWrites = [...new Set(routine.filter((r) => r.type !== 'select').map((r) => r.table))];
+  // A pure SQL file's own writes include its top-level DML and rename-into-place;
+  // SQL pulled out of a TS/JS migration keeps to its routine bodies.
+  const routineWrites = pureSql && dialect !== null
+    ? sqlFileWrites(sql, dialect)
+    : [...new Set(routine.filter((r) => r.type !== 'select').map((r) => r.table))];
   const unparsedCreates = pureSql ? unparsedCreateTables(sql, dialect) : [];
-  if (ops.length === 0 && Object.keys(tableColumns).length === 0 && routine.length === 0 && unparsedCreates.length === 0) return [];
+  if (ops.length === 0 && Object.keys(tableColumns).length === 0 && routine.length === 0 && routineWrites.length === 0 && unparsedCreates.length === 0) return [];
   return [{
     file: file.file, ops, tableColumns, uniqueColumns, soleUniqueColumns, primaryKeyColumns, notNullColumns, foreignKeys,
     uniqueConstraints, droppedConstraints,

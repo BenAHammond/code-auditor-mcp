@@ -54,6 +54,28 @@ export async function sampleIds() {
 /** A PostgreSQL migration creating the lower-case `pdp_results`. */
 const PG_RESULTS_FILES = { 'migrations/001_results.sql': 'CREATE TABLE pdp_results (id integer PRIMARY KEY, commodity text);\n' };
 
+/** A migration declaring the reference table and the cache; nothing in it writes rows. */
+const LIFECYCLE_MIGRATION = {
+  'migrations/001_init.sql':
+    'CREATE TABLE means_ref (id integer PRIMARY KEY, commodity text, mean numeric);\n' +
+    'CREATE TABLE results (id integer PRIMARY KEY, commodity text, x numeric);\n' +
+    'CREATE TABLE totals_cache (id integer PRIMARY KEY, commodity text, n integer);\n',
+};
+
+/** A script loading the reference table with a top-level INSERT. */
+const LOAD_SCRIPT =
+  'INSERT INTO means_ref (id, commodity, mean)\n  SELECT min(id), commodity, avg(x) FROM results GROUP BY commodity;\n';
+
+/** A script filling a temp table inside a DO block and renaming it into place. */
+const SWAP_SCRIPT = `CREATE TABLE totals_cache_temp (id integer PRIMARY KEY, commodity text, n integer);
+DO $$
+BEGIN
+  INSERT INTO totals_cache_temp (id, commodity, n) SELECT min(id), commodity, count(*) FROM results GROUP BY commodity;
+  DROP TABLE IF EXISTS totals_cache CASCADE;
+  ALTER TABLE totals_cache_temp RENAME TO totals_cache;
+END $$;
+`;
+
 /** unknown-table and table-naming-convention cases: when the catalog is trusted to call a reference unknown, and which names a reference is judged by. */
 export const SCHEMA_CASES: CaseSamples = {
   'unknown-table': {
@@ -168,6 +190,38 @@ export async function findUser(email: string) {
         dependencies: { pg: '^8.11.0' },
         count: 1,
         mentions: ["Table name 'CommodityServe'"],
+      },
+    ],
+  },
+  'cross-domain/read-never-written': {
+    valid: [
+      {
+        name: "a SQL script's top-level INSERT writes the table code reads",
+        path: 'means.ts',
+        code: pgSelect('means_ref'),
+        files: { ...LIFECYCLE_MIGRATION, 'scripts/load.sql': LOAD_SCRIPT },
+        ownProject: true,
+        dependencies: { pg: '^8.11.0' },
+      },
+      {
+        name: 'a script that fills a temp table and renames it into place writes the renamed table',
+        path: 'totals.ts',
+        code: pgSelect('totals_cache'),
+        files: { ...LIFECYCLE_MIGRATION, 'scripts/swap.sql': SWAP_SCRIPT },
+        ownProject: true,
+        dependencies: { pg: '^8.11.0' },
+      },
+    ],
+    invalid: [
+      {
+        name: 'a table only declared, never written, is read',
+        path: 'means.ts',
+        code: pgSelect('means_ref'),
+        files: LIFECYCLE_MIGRATION,
+        ownProject: true,
+        dependencies: { pg: '^8.11.0' },
+        count: 1,
+        mentions: ["Table 'means_ref' is read"],
       },
     ],
   },

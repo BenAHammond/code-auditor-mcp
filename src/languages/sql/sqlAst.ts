@@ -2899,7 +2899,18 @@ function procedureStatementSql(statement: string): string | null {
  * @returns The relations each routine's DML statements name, with their verb.
  */
 export function routineBodyRelations(sql: string, dialect: Dialect): TypedRelation[] {
-  const out: TypedRelation[] = [];
+  return routineBodyPrograms(sql, dialect).flatMap((statements) => collectTypedRelations(statements));
+}
+
+/**
+ * The parsed DML statements inside each routine body (trigger functions,
+ * procedures, `DO` blocks), one program per statement text.
+ * @param sql The SQL file's text.
+ * @param dialect The SQL dialect to parse the extracted statements as.
+ * @returns Each routine statement's parsed program.
+ */
+function routineBodyPrograms(sql: string, dialect: Dialect): AST[][] {
+  const out: AST[][] = [];
   for (const m of stripComments(sql).matchAll(ROUTINE_BODY)) {
     const body = m[2];
     const masked = maskStringLiterals(body);
@@ -2909,9 +2920,48 @@ export function routineBodyRelations(sql: string, dialect: Dialect): TypedRelati
       const statementSql = procedureStatementSql(body.slice(from, i));
       from = i + 1;
       if (statementSql === null) continue;
-      const program = parseSqlProgramTolerant(statementSql, dialect, false);
-      out.push(...collectTypedRelations(program.statements));
+      out.push(parseSqlProgramTolerant(statementSql, dialect, false).statements);
     }
   }
   return out;
+}
+
+/** The verbs that put rows in a table. */
+const ROW_WRITE_TYPES: ReadonlySet<string> = new Set(['insert', 'update', 'delete']);
+
+/**
+ * The tables a SQL file writes itself:
+ * - every relation a routine body (trigger, procedure, `DO` block) does not
+ *   only read;
+ * - the target of a top-level INSERT, UPDATE or DELETE (a script loading a
+ *   reference table, a migration seeding one);
+ * - the new name of a table the file writes and then renames (`ALTER TABLE
+ *   cache_temp RENAME TO cache`, the fill-then-swap pattern).
+ * A top-level CREATE TABLE is not a write: declaring a table puts no rows in it.
+ *
+ * @param sql The SQL file's text.
+ * @param dialect The SQL dialect to parse it as.
+ * @returns The written table names, de-duplicated.
+ */
+export function sqlFileWrites(sql: string, dialect: Dialect): string[] {
+  const topLevel = parseSqlProgramTolerant(sql, dialect).statements;
+  const routines = routineBodyPrograms(sql, dialect);
+  const writes = new Set<string>();
+  for (const r of collectTypedRelations(topLevel)) if (ROW_WRITE_TYPES.has(r.type)) writes.add(r.table);
+  for (const statements of routines) {
+    for (const r of collectTypedRelations(statements)) if (r.type !== 'select') writes.add(r.table);
+  }
+  const renames = [topLevel, ...routines].flat().flatMap((stmt) => ddlMigrationOps(stmt))
+    .flatMap((op) => (op.op === 'RENAME' && op.newTable ? [{ from: op.table, to: op.newTable }] : []));
+  // A rename chain (a → b → c) resolves in any statement order.
+  for (let grew = true; grew;) {
+    grew = false;
+    for (const { from, to } of renames) {
+      if (writes.has(from) && !writes.has(to)) {
+        writes.add(to);
+        grew = true;
+      }
+    }
+  }
+  return [...writes];
 }

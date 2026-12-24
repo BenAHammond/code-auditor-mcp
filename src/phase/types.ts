@@ -275,7 +275,9 @@ export type SchemaDeclaration = {
    *  cannot read (the `unknown-table` verdict on them is withheld, loudly). */
   unparsedCreates?: readonly import('../analyzers/universal/schema/migrations.js').UnparsedCreateTable[];
   /** Tables the database itself reads / writes: the DML inside routine bodies
-   *  (trigger functions, procedures, `DO` blocks) the file defines. */
+   *  (trigger functions, procedures, `DO` blocks) the file defines. For a pure
+   *  SQL file the writes also hold its top-level INSERT/UPDATE/DELETE targets
+   *  and the new name of a table it writes and renames (see sqlFileWrites). */
   routineReads?: readonly string[];
   routineWrites?: readonly string[];
 };
