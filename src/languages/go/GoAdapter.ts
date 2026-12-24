@@ -20,7 +20,7 @@ import { matchesNodePattern } from '../nodePattern.js';
 import { goRepeatingLoops } from './goLoopRepeats.js';
 import { goconstCountsLiteral } from './goconstPositions.js';
 import { baseTypeName } from '../typeName.js';
-import { buildGoImportMap, isGoNonDbStdlibPackage } from './goResolution.js';
+import { buildGoImportMap, defaultPackageName, isGoNonDbStdlibPackage } from './goResolution.js';
 import { calleeText } from './goSyntax.js';
 import { goCommentText } from './declarationDocs.js';
 import { goHandedHandle } from './goHandedHandle.js';
@@ -867,7 +867,7 @@ class GoNameShapes extends withShapes(GoPredicates, GO_SHAPES) {
       const alias = spec.childForFieldName('name')?.text;
       if (alias === '_' || alias === '.') continue;
       const path = spec.childForFieldName('path')?.text.slice(1, -1) ?? '';
-      const name = alias ?? goImportPackageName(path);
+      const name = alias ?? defaultPackageName(path);
       if (name) names.add(name);
     }
     return names;
@@ -957,20 +957,6 @@ function sqlValueNodes(call: TreeSitterNode): { nodes: ASTNode[]; name: string |
     .filter((t): t is TreeSitterNode => t !== null)
     .map((t) => toASTNode(t, undefined, 'go'));
   return { nodes, name };
-}
-
-/**
- * The name a Go import binds when it has no alias: the path's last element,
- * past a `/vN` major-version element and a `.vN` suffix (`gopkg.in/yaml.v3` →
- * `yaml`). A package whose clause differs from its directory is not caught.
- *
- * @param path - The import path.
- * @returns The package name, or '' for an empty path.
- */
-function goImportPackageName(path: string): string {
-  const parts = path.split('/').filter(Boolean);
-  if (parts.length > 1 && /^v\d+$/.test(parts[parts.length - 1])) parts.pop();
-  return (parts[parts.length - 1] ?? '').replace(/\.v\d+$/, '');
 }
 
 /**

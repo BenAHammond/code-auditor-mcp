@@ -49,6 +49,30 @@ const inline = (above: string): string =>
 /** The Go corpora's module file. */
 const GO_MOD = 'module example.com/store\n\ngo 1.22\n';
 
+/** One query per id in a loop that also passes `openai.GPT4` along; `spec` is the go-openai import line. */
+const openaiLoop = (spec: string): string => `import (
+\t"context"
+\t"database/sql"
+
+\t${spec}
+)
+
+// Titles loads one title per id.
+func Titles(ctx context.Context, db *sql.DB, ids []int) ([]string, error) {
+\tout := make([]string, 0, len(ids))
+\tfor _, id := range ids {
+\t\tvar t string
+\t\tif err := db.QueryRowContext(ctx, "SELECT title FROM posts WHERE id = $1", id).Scan(&t); err != nil {
+\t\t\treturn nil, err
+\t\t}
+\t\tout = append(out, label(t, openai.GPT4))
+\t}
+\treturn out, nil
+}
+
+func label(t, m string) string { return t + m }
+`;
+
 /** Every getter locks and defers the unlock. */
 const LOCK_CORPUS = {
   ...conventionCorpus((n, N) =>
@@ -201,6 +225,13 @@ export const GO_READER_CASES: CaseSamples = {
   },
   'loop-query': {
     invalid: [
+      // A go-prefixed module path names package `openai`; the file's package
+      // names are not LLM clients, so passing `openai.GPT4` does not make the
+      // loop an LLM pipeline whether or not the import repeats the name.
+      go('an unaliased go-prefixed import is read by its package name, not its path segment',
+        openaiLoop('"github.com/sashabaranov/go-openai"'), { count: 1, ownProject: true, files: { 'go.mod': GO_MOD } }),
+      go('the same loop with the package name written as the alias',
+        openaiLoop('openai "github.com/sashabaranov/go-openai"'), { count: 1, ownProject: true, files: { 'go.mod': GO_MOD } }),
       go('a loop calling an interface method resolves to the type whose Load has the same parameters and results',
         ifaceLoop(querying('Store', 'ctx context.Context, id string', 'error', 'return err')), { count: 1, ownProject: true, files: { 'go.mod': GO_MOD } }),
     ],
