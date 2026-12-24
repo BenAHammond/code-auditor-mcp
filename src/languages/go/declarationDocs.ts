@@ -128,7 +128,9 @@ export function extractGoDeclarationDocs(file: GoFile): DeclarationDocFact[] {
   const out: DeclarationDocFact[] = [];
   const { source } = file;
   const at = (n: ASTNode) => ({ line: n.location.start.line, column: n.location.start.column });
-  const textOf = (comments: string[] | null) => (comments ? goCommentText(comments) : null);
+  // A comment group of directives alone (`//go:generate …`) has no text, and
+  // go/doc shows no documentation for its declaration: that is no doc.
+  const textOf = (comments: string[] | null) => (comments ? goCommentText(comments) || null : null);
 
   for (const decl of file.ast.root.children ?? []) {
     if (decl.type === 'function_declaration' || decl.type === 'method_declaration') {

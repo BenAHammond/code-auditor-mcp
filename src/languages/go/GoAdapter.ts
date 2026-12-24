@@ -20,6 +20,7 @@ import { goconstCountsLiteral } from './goconstPositions.js';
 import { baseTypeName } from '../typeName.js';
 import { buildGoImportMap, isGoNonDbStdlibPackage } from './goResolution.js';
 import { calleeText } from './goSyntax.js';
+import { goCommentText } from './declarationDocs.js';
 import { goHandedHandle } from './goHandedHandle.js';
 import { FORMAT_VERB, goConcatOperands, goFormatCall, goNameValues, goSqlArgumentValues, goSqlPackageNames, goSqlArgument, goStatementSqlText, isGoSafeSqlExpression, isGoStringConcatenation, isGoStringLiteral, type GoSyntaxNode } from './goSqlSafety.js';
 import { DEFAULT_SQL_DIALECT, isSqlEvidence } from '../sql/sqlAst.js';
@@ -360,9 +361,9 @@ class GoAnalysis extends GoTraversalHelpers {
       nextRow = sibling.startPosition.row;
     }
 
-    if (comments.length === 0) return null;
-
-    return this.cleanCommentText(comments.join('\n').trim());
+    // go/doc's text: directive lines (`//go:generate`, `//nolint`) are not
+    // documentation, so a group of directives alone documents nothing.
+    return goCommentText(comments) || null;
   }
 
   /** gocyclo's rule, from the one shared counter the code index also reads. */
