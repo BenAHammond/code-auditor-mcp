@@ -869,7 +869,7 @@ class GoNameShapes extends withShapes(GoPredicates, GO_SHAPES) {
    * @returns One function binding per named declaration.
    */
   declaredBindings(ast: AST, _sourceCode: string): readonly DeclaredBinding[] {
-    return functionDeclarationBindings(ast, this);
+    return functionDeclarationBindings(ast, this, (node) => node.type === 'function_declaration');
   }
 
   /** @param node - Any node. @returns Whether it is a plain `identifier` name reference. */

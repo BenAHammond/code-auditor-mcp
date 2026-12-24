@@ -267,7 +267,7 @@ export class TreeSitterLuaAdapter extends withShapes(LuaPredicates, LUA_SHAPES) 
    * @returns One function binding per named declaration.
    */
   declaredBindings(ast: AST, _sourceCode: string): readonly DeclaredBinding[] {
-    return functionDeclarationBindings(ast, this);
+    return functionDeclarationBindings(ast, this, (node) => node.type === 'function_declaration');
   }
 
   /** @param filePath - Path to test. @returns True for a `.lua` path. */
