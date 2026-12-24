@@ -58,12 +58,9 @@ import {
   detectComponentType,
   getComponentName,
 } from './languages/typescript/reactDetection.js';
-import {
-  findTableReferences,
-  checkNamingConventions,
-  checkQueryPatterns,
-  checkSQLInjection,
-} from './analyzers/universal/schema/codeAnalysis.js';
+import { findTableReferences } from './analyzers/universal/schema/codeAnalysis.js';
+import { parseMigrationOps, extractDdlColumnNames, extractDdlTableColumns } from './analyzers/universal/schema/migrations.js';
+import { DEFAULT_SCHEMA_CONFIG } from './analyzers/universal/schema/config.js';
 import {
   passesFileGate,
   extractTablesFromRegistry,
@@ -78,16 +75,6 @@ import { classifyExportKind } from './conventions/conventionMiner.js';
 
 function getRuleIdsFor(name: string): string[] {
   return MIGRATED_RULES.filter((r) => r.analyzer === name).map((r) => r.id);
-}
-
-// ── Lazy import singleton ────────────────────────────────────────────────────
-
-function lazySingleton<T>(loader: () => Promise<T>): () => Promise<T> {
-  let promise: Promise<T> | null = null;
-  return () => {
-    if (!promise) promise = loader();
-    return promise;
-  };
 }
 
 // ── Function-Index visitor (infrastructure) ──────────────────────────────────
@@ -1167,26 +1154,12 @@ async function _getProvenanceModule() {
   return _provenanceModule;
 }
 
-/** The shared lazy `UniversalSchemaAnalyzer` for the schema-code visitor. Hoisted
- *  to module scope so the factory below stays a thin descriptor and the analyzer
- *  is constructed once, not per factory call. */
-const getSchemaCodeAnalyzer = lazySingleton<any>(() =>
-  import('./analyzers/universal/UniversalSchemaAnalyzer.js').then((m) => ({
-    analyzer: new m.UniversalSchemaAnalyzer(),
-    defaults: m.DEFAULT_SCHEMA_CONFIG,
-    parseMigrationOps: m.parseMigrationOps,
-    extractDdlColumnNames: m.extractDdlColumnNames,
-    extractDdlTableColumns: m.extractDdlTableColumns,
-  })),
-);
-
 /** The schema-code visitor's per-file `visit` body, extracted from
  *  `createSchemaCodeVisitor` (which exceeded the 200-line `function-length`
  *  budget) so the factory stays a thin descriptor over the shared analyzer. */
 async function runSchemaCodeVisit(ast: unknown, adapter: unknown, context: VisitorContext, sourceCode: string) {
-  const { defaults, parseMigrationOps, extractDdlColumnNames, extractDdlTableColumns } = await getSchemaCodeAnalyzer();
+  const defaults = DEFAULT_SCHEMA_CONFIG;
   const pm = await _getProvenanceModule();
-  const violations: Violation[] = [];
 
   // Pipeline config for this analyzer (moved before table extraction, needed
   // by the table-source registry and provenance context).
@@ -1295,18 +1268,8 @@ async function runSchemaCodeVisit(ast: unknown, adapter: unknown, context: Visit
   // buildReceiverDiagnostics), so this visitor stops emitting them.
   const { references: tableRefs } = findTableReferences(ast as AST, adapter as LanguageAdapter, sourceCode, { config: schemaConfig, provenanceContext, allTables, handleEnv });
 
-  // Check naming conventions
-  if (schemaConfig.checkNamingConventions !== false) {
-    violations.push(...checkNamingConventions(tableRefs, context.filePath));
-  }
-
-  // Check query patterns
-  if (schemaConfig.validateQueryPatterns !== false) {
-    violations.push(...checkQueryPatterns(ast as AST, adapter as LanguageAdapter, sourceCode, schemaConfig));
-  }
-
-  // Check SQL injection
-  violations.push(...checkSQLInjection(ast as AST, adapter as LanguageAdapter, sourceCode));
+  // Naming, query-count and SQL-injection findings are the phase rules' alone
+  // (table-naming, too-many-queries, sql-injection); this visitor emits facts.
 
   // Emit facts for the Stage 3 reducer. Fluent-builder references
   // (`origin: 'query-builder'`) are excluded from the unknown-table check:
@@ -1332,7 +1295,7 @@ async function runSchemaCodeVisit(ast: unknown, adapter: unknown, context: Visit
   }
 
   return {
-    violations,
+    violations: [],
     facts: { [context.filePath]: fileFacts },
   };
 }
