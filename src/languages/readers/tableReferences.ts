@@ -307,7 +307,9 @@ export function getFirstStringArgument(
   adapter: LanguageAdapter,
   sourceCode: string
 ): string | null {
-  const literal = queryArguments(node, adapter).find((arg) => adapter.isStringLiteral(arg));
+  // `query(('SELECT …'))` and `query(await 'SELECT …')` hold the literal itself.
+  const literal = queryArguments(node, adapter).map((arg) => unwrapExpression(arg, adapter))
+    .find((arg) => adapter.isStringLiteral(arg));
   if (!literal) return null;
   return literalText(literal, adapter, sourceCode);
 }
