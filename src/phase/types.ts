@@ -501,6 +501,9 @@ export type ResolutionFact = {
    *  qualified by any other schema points into a catalog the corpus does not
    *  describe. Absent when nothing is known about schemas. */
   schemas?: ReadonlyArray<string>;
+  /** The corpus's named SQL dialect: how the database matches a table name
+   *  the code writes (PostgreSQL folds an unquoted name to lower case). */
+  dialect?: Dialect | null;
   aliases: Readonly<Record<string, string>>;
   classes: ReadonlyArray<ResolutionClass>;
   interfaces: ReadonlyArray<ResolutionInterface>;

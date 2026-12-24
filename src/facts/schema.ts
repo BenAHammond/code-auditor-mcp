@@ -17,6 +17,9 @@ export interface TableReference {
   withKey?: boolean;
   /** The schema or database qualifying the reference (`app` in `app.users`). */
   schema?: string;
+  /** The SQL writes the name quoted (`"Name"`, `` `Name` ``, `[Name]`), which
+   *  keeps its letter case where the dialect would fold an unquoted name. */
+  quoted?: boolean;
   type: 'select' | 'insert' | 'update' | 'delete' | 'create' | 'reference';
   location: { line: number; column: number };
   context: string;
@@ -228,6 +231,8 @@ export type SchemaUsageFact = {
   tableName: string;
   /** The schema or database qualifying the reference (`app` in `app.users`). */
   schemaName?: string;
+  /** The SQL writes the name quoted, keeping its letter case (see TableReference.quoted). */
+  quoted?: boolean;
   filePath: string;
   functionName: string | null;
   functionStartLine?: number | null;

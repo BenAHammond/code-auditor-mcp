@@ -235,10 +235,11 @@ func (r *Repo) CountLines() (int, error) {
 	return n, err
 }
 
-// CountMixed counts rows in a table named in mixed case.
+// CountMixed counts rows in a table named in mixed case. PostgreSQL keeps
+// the case only of a quoted name: an unquoted OrderLines is orderlines.
 func (r *Repo) CountMixed() (int, error) {
 	var n int
-	err := r.db.QueryRow(`SELECT COUNT(*) FROM OrderLines WHERE id = $1`, 1).Scan(&n) // want: table-naming-convention
+	err := r.db.QueryRow(`SELECT COUNT(*) FROM "OrderLines" WHERE id = $1`, 1).Scan(&n) // want: table-naming-convention
 	return n, err
 }
 

@@ -469,6 +469,17 @@ export function parseSqlTables(
 }
 
 /**
+ * Whether the SQL writes a table name quoted: `"Name"` (standard), `` `Name` ``
+ * (MySQL) or `[Name]` (SQL Server). The parser returns the bare name either way.
+ * @param sqlText - The statement text.
+ * @param table - The bare table name.
+ * @returns True when the name appears in quotes.
+ */
+function isQuotedIn(sqlText: string, table: string): boolean {
+  return sqlText.includes(`"${table}"`) || sqlText.includes(`\`${table}\``) || sqlText.includes(`[${table}]`);
+}
+
+/**
  * Convert typed AST relations into `TableReference`s, applying the same guards
  * the regex scanner applied (system tables, table-valued functions, SQL
  * keywords, short 1–2-char identifiers) and anchoring each to its source line.
@@ -498,6 +509,7 @@ function extractSqlTables(
     references.push({
       table,
       ...(rel.db !== null ? { schema: rel.db } : {}),
+      ...(isQuotedIn(sqlText, table) ? { quoted: true } : {}),
       type: rel.type,
       location: anchorTable(table, lowerSql, toSource, baseLocation, sourceCode),
       context: `${rel.type} ${qualified}`,

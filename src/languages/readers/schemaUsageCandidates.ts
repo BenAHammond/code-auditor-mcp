@@ -81,6 +81,7 @@ function rehomeRef(ref: TableReference, file: ReaderFile): SchemaUsageFact {
     rawQuery: ref.context,
     origin: ref.origin,
     ...(ref.schema ? { schemaName: ref.schema } : {}),
+    ...(ref.quoted ? { quoted: true } : {}),
     ...(ref.handedHandle ? { handedHandle: true } : {}),
   };
 }

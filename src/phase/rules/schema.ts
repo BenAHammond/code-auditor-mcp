@@ -52,6 +52,15 @@ const SCHEMA_USAGE_NEEDS = declareNeeds({
 });
 type SchemaUsageNeeds = typeof SCHEMA_USAGE_NEEDS;
 
+/** `table-naming-convention` also reads the catalog's dialect: under
+ *  PostgreSQL an unquoted name is the table's lower-case fold. */
+const TABLE_NAMING_NEEDS = declareNeeds({
+  typescript: { reads: ['schema-usage', 'resolution'] },
+  go: { reads: ['schema-usage', 'resolution'] },
+  lua: { unsupported: true },
+});
+type TableNamingNeeds = typeof TABLE_NAMING_NEEDS;
+
 /** `unknown-table` additionally reads the known-table catalog (§5) and the
  *  migration-history corpus fact (§5) so it can hand dropped tables to
  *  `stale-table-reference` instead of mislabeling them as never-existed. */
@@ -82,6 +91,18 @@ const META = RULE_REGISTRY;
 
 /** The known-table set from the corpus catalog (case-sensitive, as the old
  *  `collectAllTableNames` built it). */
+/**
+ * Whether the dialect matches this reference to a table name regardless of
+ * letter case: PostgreSQL folds an unquoted name to lower case (so `PDP_Results`
+ * is `pdp_results`), and SQLite compares table names case-insensitively.
+ * @param u - A table reference.
+ * @param dialect - The corpus's named dialect, or null when unknown.
+ * @returns True when case does not distinguish the name.
+ */
+function matchesCaseInsensitively(u: SchemaUsageFact, dialect: ResolutionFact['dialect']): boolean {
+  return dialect === 'sqlite' || (dialect === 'postgresql' && !u.quoted);
+}
+
 function knownTableSet(catalog: ResolutionFact): Set<string> {
   const names = new Set<string>();
   for (const t of catalog.tables) names.add(t.name);
@@ -124,8 +145,11 @@ function unknownRefs(
   const declaredSchemas = new Set(catalog.schemas ?? []);
   const inCatalogScope = (u: SchemaUsageFact): boolean =>
     !u.schemaName || declaredSchemas.has(stripIdentifier(u.schemaName).toLowerCase());
+  const knownFolded = new Set([...known].map((n) => n.toLowerCase()));
+  const resolves = (u: SchemaUsageFact): boolean =>
+    known.has(u.tableName) || (matchesCaseInsensitively(u, catalog.dialect) && knownFolded.has(u.tableName.toLowerCase()));
   const refs = usages.filter(
-    (u) => isRealTableRef(u) && inCatalogScope(u) && !known.has(u.tableName),
+    (u) => isRealTableRef(u) && inCatalogScope(u) && !resolves(u),
   );
   // The guard counts only tables the project's own DDL or schema declares. A
   // tool-owned table (`_prisma_migrations` because `prisma` is a dependency)
@@ -224,10 +248,10 @@ const unknownTable: RuleDefinition<UnknownTableNeeds> = {
 
 // ── table-naming-convention ─────────────────────────────────────────────────
 
-const tableNamingConvention: RuleDefinition<SchemaUsageNeeds> = {
+const tableNamingConvention: RuleDefinition<TableNamingNeeds> = {
   id: 'table-naming-convention',
   analyzer: 'schema',
-  needs: SCHEMA_USAGE_NEEDS,
+  needs: TABLE_NAMING_NEEDS,
   severity: 'high',
   message: META['table-naming-convention'].message,
   docs: META['table-naming-convention'].docs,
@@ -235,6 +259,7 @@ const tableNamingConvention: RuleDefinition<SchemaUsageNeeds> = {
   samples: META['table-naming-convention'].samples,
   analyze(ctx): Finding[] {
     const out: Finding[] = [];
+    const dialect = ctx.facts['resolution'].dialect;
 
     for (const ref of ctx.facts['schema-usage']) {
       // Fluent-builder references carry a dynamic table string; naming
@@ -251,6 +276,10 @@ const tableNamingConvention: RuleDefinition<SchemaUsageNeeds> = {
       // table's name is the schema's, decided where the model is declared, and
       // a call site cannot rename it.
       if (ref.writtenAs) continue;
+      // PostgreSQL folds an unquoted name to lower case: `FROM PDP_Results`
+      // reads the table `pdp_results`, so the spelling names no table that
+      // breaks the convention.
+      if (dialect === 'postgresql' && !ref.quoted) continue;
 
       // Snake case is the word separator, not the letter case: UPPER_SNAKE is
       // the normal form in databases that fold unquoted names to upper case
@@ -343,7 +372,7 @@ const staleTableReference: RuleDefinition<StaleTableReferenceNeeds> = {
 
 /** The three TypeScript schema rules this slice migrates, in registry order. */
 export const schemaRules: readonly RuleDefinition<
-  SchemaUsageNeeds | UnknownTableNeeds | StaleTableReferenceNeeds
+  TableNamingNeeds | UnknownTableNeeds | StaleTableReferenceNeeds
 >[] = [unknownTable, tableNamingConvention, staleTableReference];
 
 // ── dynamic-sql-construction ────────────────────────────────────────────────

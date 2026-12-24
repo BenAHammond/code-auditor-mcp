@@ -51,6 +51,9 @@ export async function sampleIds() {
 }
 `;
 
+/** A PostgreSQL migration creating the lower-case `pdp_results`. */
+const PG_RESULTS_FILES = { 'migrations/001_results.sql': 'CREATE TABLE pdp_results (id integer PRIMARY KEY, commodity text);\n' };
+
 /** unknown-table and table-naming-convention cases: when the catalog is trusted to call a reference unknown, and which names a reference is judged by. */
 export const SCHEMA_CASES: CaseSamples = {
   'unknown-table': {
@@ -94,8 +97,26 @@ export async function findUser(email: string) {
         ownProject: true,
         dependencies: PRISMA_DEPENDENCIES,
       },
+      {
+        name: 'PostgreSQL folds an unquoted name: FROM PDP_Results reads pdp_results',
+        path: 'results.ts',
+        code: pgSelect('PDP_Results'),
+        files: PG_RESULTS_FILES,
+        ownProject: true,
+        dependencies: { pg: '^8.11.0' },
+      },
     ],
     invalid: [
+      {
+        name: 'a quoted name keeps its case in PostgreSQL: "PDP_Results" is not pdp_results',
+        path: 'results.ts',
+        code: pgSelect('"PDP_Results"'),
+        files: PG_RESULTS_FILES,
+        ownProject: true,
+        dependencies: { pg: '^8.11.0' },
+        count: 1,
+        mentions: ["unknown table 'PDP_Results'"],
+      },
       {
         name: 'a templated CREATE declares only names sharing its prefix',
         path: 'samples.ts',
@@ -128,7 +149,26 @@ export async function findUser(email: string) {
         ownProject: true,
         dependencies: PRISMA_DEPENDENCIES,
       },
+      {
+        name: 'PostgreSQL folds an unquoted name: FROM PDP_Results names the snake_case table pdp_results',
+        path: 'results.ts',
+        code: pgSelect('PDP_Results'),
+        files: PG_RESULTS_FILES,
+        ownProject: true,
+        dependencies: { pg: '^8.11.0' },
+      },
     ],
-    invalid: [],
+    invalid: [
+      {
+        name: 'a quoted mixed-case name is the table name PostgreSQL keeps',
+        path: 'results.ts',
+        code: pgSelect('"CommodityServe"'),
+        files: PG_RESULTS_FILES,
+        ownProject: true,
+        dependencies: { pg: '^8.11.0' },
+        count: 1,
+        mentions: ["Table name 'CommodityServe'"],
+      },
+    ],
   },
 };
