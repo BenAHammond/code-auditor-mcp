@@ -133,20 +133,27 @@ export function withholdUnknownOverUnparsedDdl(
   const unparsed = declarations.flatMap((d) => (d.unparsedCreates ?? []).map((u) => ({ ...u, file: d.file })));
   if (unparsed.length === 0) return { findings: [...findings], diagnostics: [] };
   const byTable = new Map(unparsed.map((u) => [u.table, u]));
+  // A templated name (`individual_samples_{{VERSION}}`) declares every table
+  // sharing its prefix; an exact name declares that one table.
+  const declaring = (table: string) =>
+    byTable.get(table) ?? unparsed.find((u) => u.templated && u.table.length > 0 && table.startsWith(u.table));
   const withheldAt = new Map<string, { file: string; line?: number }[]>();
   const kept: Finding[] = [];
   for (const f of findings) {
     const table = f.ruleId === 'unknown-table' && typeof f.symbol === 'string' ? f.symbol.split('.').pop()!.toLowerCase() : undefined;
-    if (!table || !byTable.has(table)) {
+    const decl = table ? declaring(table) : undefined;
+    if (!decl) {
       kept.push(f);
       continue;
     }
-    withheldAt.set(table, [...(withheldAt.get(table) ?? []), { file: f.file, line: f.line }]);
+    withheldAt.set(decl.table, [...(withheldAt.get(decl.table) ?? []), { file: f.file, line: f.line }]);
   }
   const diagnostics: CoverageDiagnostic[] = unparsed.map((u) => ({
     analyzerName: 'schema',
     kind: 'cannot-fire',
-    message: `CREATE TABLE '${u.table}' could not be parsed ('${u.reason}'), so the table is not in the catalog; references to it are not judged by unknown-table.`,
+    message: u.templated
+      ? `CREATE TABLE '${u.table}…' has a templated name, so the tables it creates are not in the catalog; references to tables named '${u.table}…' are not judged by unknown-table.`
+      : `CREATE TABLE '${u.table}' could not be parsed ('${u.reason}'), so the table is not in the catalog; references to it are not judged by unknown-table.`,
     file: u.file,
     line: u.line,
     details: {

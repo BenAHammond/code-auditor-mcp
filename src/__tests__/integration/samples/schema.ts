@@ -34,10 +34,35 @@ const prismaFiles = (table: string, map?: string): Record<string, string> => ({
 /** The packages a Prisma-on-SQLite project declares. */
 const PRISMA_DEPENDENCIES = { '@prisma/client': '6.1.0', 'better-sqlite3': '^11.0.0' };
 
+/** An ETL transform creating its output under a templated, versioned name, beside a migration. */
+const VERSIONED_FILES = {
+  'migrations/001_users.sql': 'CREATE TABLE users (id integer PRIMARY KEY, email text);\n',
+  'etl/transform.sql': 'CREATE TABLE IF NOT EXISTS individual_samples_{{VERSION}} (id integer, tag text);\n',
+};
+
+/** A pg query file reading `table`. */
+const pgSelect = (table: string): string => `import { Pool } from 'pg';
+
+const pool = new Pool();
+
+/** Reads every sample id. */
+export async function sampleIds() {
+  return pool.query('SELECT id FROM ${table}');
+}
+`;
+
 /** unknown-table and table-naming-convention cases: when the catalog is trusted to call a reference unknown, and which names a reference is judged by. */
 export const SCHEMA_CASES: CaseSamples = {
   'unknown-table': {
     valid: [
+      {
+        name: 'a CREATE with a templated name declares each versioned table it creates',
+        path: 'samples.ts',
+        code: pgSelect('individual_samples_2025_2'),
+        files: VERSIONED_FILES,
+        ownProject: true,
+        dependencies: { pg: '^8.11.0' },
+      },
       {
         name: 'a catalog of tool tables alone (prisma → _prisma_migrations) is no catalog: the guard stays open',
         path: 'signin.ts',
@@ -71,6 +96,16 @@ export async function findUser(email: string) {
       },
     ],
     invalid: [
+      {
+        name: 'a templated CREATE declares only names sharing its prefix',
+        path: 'samples.ts',
+        code: pgSelect('samples_archive'),
+        files: VERSIONED_FILES,
+        ownProject: true,
+        dependencies: { pg: '^8.11.0' },
+        count: 1,
+        mentions: ["unknown table 'samples_archive'"],
+      },
       {
         name: 'a Prisma accessor naming no model is unknown, and the model table is suggested',
         path: 'signin.ts',

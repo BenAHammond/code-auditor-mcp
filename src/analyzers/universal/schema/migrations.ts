@@ -371,7 +371,19 @@ export interface UnparsedCreateTable {
   line: number;
   /** The parser's reason. */
   reason: string;
+  /** The name runs into a template placeholder (`individual_samples_{{VERSION}}`):
+   *  `table` is the prefix every table the statement creates shares. */
+  templated?: boolean;
 }
+
+/** A template placeholder where a CREATE's table name continues: `{{…}}`, `${…}`, `{…}`, `%s`, `:name`, `<…>`. */
+const NAME_PLACEHOLDER_RE = /^(?:\$?\{|%[sd(]|:[A-Za-z_]|<[A-Za-z_])/;
+
+/** The tolerant parser's reason for a file it rejects whole as a template. */
+const TEMPLATED_REASON_RE = /^templated\b/;
+
+/** Each CREATE TABLE statement head in a source, through the end of its line. */
+const CREATE_TABLE_HEADER_RE = /^[ \t]*create\s+(?:or\s+replace\s+)?(?:(?:global|local|transient|temporary|temp|unlogged)\s+)*table\b[^\n]*/gim;
 
 const CREATE_TABLE_NAME_RE = /^\s*create\s+(?:or\s+replace\s+)?(?:(?:global|local|transient|temporary|temp|unlogged)\s+)*table\s+(?:if\s+not\s+exists\s+)?((?:"[^"]+"|`[^`]+`|\[[^\]]+\]|[\w$]+)(?:\s*\.\s*(?:"[^"]+"|`[^`]+`|\[[^\]]+\]|[\w$]+))*)/i;
 
@@ -389,14 +401,34 @@ export function unparsedCreateTables(source: string, dialect: Dialect | null): U
   const lower = forward.toLowerCase();
   const out: UnparsedCreateTable[] = [];
   let from = 0;
-  for (const failure of parseSqlProgramTolerant(forward, dialect).failures) {
-    const m = failure.sql ? CREATE_TABLE_NAME_RE.exec(failure.sql) : null;
-    if (!m) continue;
-    const table = m[1].split('.').pop()!.trim().replace(/^["`[]|["`\]]$/g, '').toLowerCase();
+  const record = (statement: string, reason: string): void => {
+    const m = CREATE_TABLE_NAME_RE.exec(statement);
+    if (!m) return;
+    const rest = statement.slice(m.index + m[0].length);
+    // `[\w$]+` reads `name_${V}` as `name_$`: that `$` opens the placeholder.
+    const dollarOpened = m[1].endsWith('$') && rest.startsWith('{');
+    const head = dollarOpened ? m[1].slice(0, -1) : m[1];
+    const templated = dollarOpened || NAME_PLACEHOLDER_RE.test(rest);
+    const table = (head.split('.').pop() ?? head).trim().replace(/^["`[]|["`\]]$/g, '').toLowerCase();
     const at = lower.indexOf(table, from);
-    const head = at < 0 ? -1 : lower.lastIndexOf('create', at);
+    const createAt = at < 0 ? -1 : lower.lastIndexOf('create', at);
     if (at >= 0) from = at + table.length;
-    out.push({ table, line: head < 0 ? 1 : forward.slice(0, head).split('\n').length, reason: failure.reason });
+    out.push({
+      table,
+      line: createAt < 0 ? 1 : forward.slice(0, createAt).split('\n').length,
+      reason,
+      ...(templated ? { templated: true } : {}),
+    });
+  };
+  for (const failure of parseSqlProgramTolerant(forward, dialect).failures) {
+    if (failure.sql) {
+      record(failure.sql, failure.reason);
+      continue;
+    }
+    // A templated file (`{{…}}` placeholders) is rejected whole, with no
+    // statement text: each CREATE TABLE header in it is read lexically.
+    if (!TEMPLATED_REASON_RE.test(failure.reason)) continue;
+    for (const header of forward.matchAll(CREATE_TABLE_HEADER_RE)) record(header[0], failure.reason);
   }
   return out;
 }
