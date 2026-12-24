@@ -11,8 +11,10 @@ import path from 'node:path';
 import { runAudit } from '../../auditRunner.js';
 import { initializeLanguages } from '../../languages/index.js';
 import { initParsers } from '../../languages/tree-sitter/parser.js';
-import { RULE_REGISTRY } from '../../analyzers/ruleRegistry.js';
+import { RULE_REGISTRY, type RuleSample } from '../../analyzers/ruleRegistry.js';
 import { fakeGit, resetGit } from '../../../test/hermetic/git.js';
+import { CASES } from './samples/index.js';
+import type { CaseSample } from './samples/types.js';
 
 type Violation = { rule?: string; file: string; line?: number; message: string; suggestion?: string };
 
@@ -36,14 +38,16 @@ function extFor(code: string): string {
 const SAMPLE_CONFIG = { analyzerConfigs: { documentation: { fileHeaders: true }, react: { requirePropTypes: true, requireMemoization: true } } };
 
 /** The packages the samples import, declared so undeclared-import judges only its own samples. */
-const SAMPLE_DEPENDENCIES = { react: '^18.0.0', 'react-dom': '^18.0.0', 'prop-types': '^15.0.0', vitest: '^1.0.0', zod: '^3.0.0', 'better-sqlite3': '^11.0.0', 'styled-components': '^6.0.0' };
+const SAMPLE_DEPENDENCIES = { react: '^18.0.0', 'react-dom': '^18.0.0', 'prop-types': '^15.0.0', vitest: '^1.0.0', zod: '^3.0.0', 'better-sqlite3': '^11.0.0', 'styled-components': '^6.0.0', 'drizzle-orm': '^0.36.0', '@cloudflare/workers-types': '^4.0.0' };
 
 const slug = (rule: string): string => rule.replace(/[^a-z0-9]+/gi, '_');
 /** One sample: its file, its directory (a finding anywhere in it is the sample's), its companions. */
-interface Site { rule: string; kind: 'invalid' | 'valid'; file: string; home: string; companions: string[]; before?: string; root?: string }
+interface Site { rule: string; kind: 'invalid' | 'valid'; file: string; home: string; companions: string[]; before?: string; root?: string; name?: string; count?: number; mentions?: readonly string[] }
 const sites: Site[] = [];
 let dir = '';
 let violations: Violation[] = [];
+/** The full audits' findings alone: a case's `count` is judged on these, not doubled by the edit audit. */
+let fullViolations: Violation[] = [];
 
 beforeAll(async () => {
   initializeLanguages();
@@ -61,7 +65,9 @@ beforeAll(async () => {
   const own: Site[] = [];
   for (const [rule, entry] of Object.entries(RULE_REGISTRY)) {
     for (const kind of ['invalid', 'valid'] as const) {
-      (entry.samples?.[kind] ?? []).forEach((sample, i) => {
+      // The registry's canonical samples, then the rule's regression cases.
+      const samples: readonly (RuleSample | CaseSample)[] = [...(entry.samples?.[kind] ?? []), ...(CASES[rule]?.[kind] ?? [])];
+      samples.forEach((sample, i) => {
         // A project-wide sample is its own project, beside the shared one.
         const root = sample.ownProject ? path.join(path.dirname(dir), `${path.basename(dir)}-${slug(rule)}-${kind}${i}`) : dir;
         if (sample.ownProject) project(root, sample.config, sample.dependencies);
@@ -74,7 +80,15 @@ beforeAll(async () => {
         write(rel, sample.code);
         for (const [name, text] of Object.entries(sample.files ?? {})) write(`${home}/${name}`, text);
         const companions = Object.keys(sample.files ?? {}).map((name) => `${home}/${name}`);
-        const site: Site = { rule, kind, file: rel, home, companions, ...(sample.before !== undefined ? { before: sample.before } : {}), ...(sample.ownProject ? { root } : {}) };
+        const asCase = sample as Partial<CaseSample>;
+        const site: Site = {
+          rule, kind, file: rel, home, companions,
+          ...(sample.before !== undefined ? { before: sample.before } : {}),
+          ...(sample.ownProject ? { root } : {}),
+          ...(asCase.name ? { name: asCase.name } : {}),
+          ...(asCase.count !== undefined ? { count: asCase.count } : {}),
+          ...(asCase.mentions ? { mentions: asCase.mentions } : {}),
+        };
         (sample.ownProject ? own : sites).push(site);
       });
     }
@@ -108,12 +122,15 @@ beforeAll(async () => {
   const edited = collect(await runAudit({ projectRoot: dir, scope: [...sources.keys()].map((f) => path.join(dir, f)), writeToLedger: false } as never));
   resetGit();
   violations = [...full, ...edited];
+  fullViolations = [...full];
   // Each own-project sample: a full audit of its root; its files keyed apart by root.
   for (const site of own) {
     const root = site.root as string;
     const found = Object.values(((await runAudit({ projectRoot: root } as never)) as { analyzerResults?: Record<string, { violations?: Violation[] }> }).analyzerResults ?? {})
       .flatMap((a) => a.violations ?? []);
-    violations.push(...found.map((v) => ({ ...v, file: `${root}:${path.relative(root, v.file)}` })));
+    const keyed = found.map((v) => ({ ...v, file: `${root}:${path.relative(root, v.file)}` }));
+    violations.push(...keyed);
+    fullViolations.push(...keyed);
     sites.push({ ...site, file: `${root}:${site.file}`, home: `${root}:${site.home}` });
   }
 }, 300_000);
@@ -136,6 +153,16 @@ const PENDING: ReadonlySet<string> = new Set([
 ]);
 
 const fired = (s: Site): boolean => violations.some((v) => v.rule === s.rule && v.file.startsWith(`${s.home}/`));
+/** What a case's findings fail to show: a wrong count, a missing mention. */
+const caseGaps = (s: Site): string[] => {
+  if (s.kind !== 'invalid') return [];
+  const own = fullViolations.filter((v) => v.rule === s.rule && v.file.startsWith(`${s.home}/`));
+  const all = violations.filter((v) => v.rule === s.rule && v.file.startsWith(`${s.home}/`));
+  const gaps: string[] = [];
+  if (s.count !== undefined && own.length !== s.count) gaps.push(`raised ${own.length}, not ${s.count}`);
+  for (const m of s.mentions ?? []) if (!all.some((v) => `${v.message}\n${v.suggestion ?? ''}`.includes(m))) gaps.push(`never says "${m}"`);
+  return gaps;
+};
 const proven = (rule: string): boolean => {
   const own = sites.filter((s) => s.rule === rule);
   return own.some((s) => s.kind === 'invalid') && own.every((s) => (s.kind === 'invalid') === fired(s));
@@ -150,11 +177,16 @@ describe('every rule\'s samples, through a real audit', () => {
   it('each invalid sample raises its rule and no valid sample does', () => {
     const failing = [...new Set(sites.map((s) => s.rule))].filter((r) => !PENDING.has(r) && !proven(r)).map((rule) => {
       const own = sites.filter((s) => s.rule === rule);
-      const missed = own.filter((s) => s.kind === 'invalid' && !fired(s)).map((s) => `missed ${s.file}`);
-      const wrong = own.filter((s) => s.kind === 'valid' && fired(s)).map((s) => `fired on ${s.file}`);
+      const label = (s: Site): string => (s.name ? `${s.file} [${s.name}]` : s.file);
+      const missed = own.filter((s) => s.kind === 'invalid' && !fired(s)).map((s) => `missed ${label(s)}`);
+      const wrong = own.filter((s) => s.kind === 'valid' && fired(s)).map((s) => `fired on ${label(s)}`);
       return `${rule}: ${[...missed, ...wrong].join(', ')}`;
     });
     expect(failing).toEqual([]);
+  });
+
+  it('each regression case shows its count and its mentions', () => {
+    expect(sites.filter((s) => caseGaps(s).length > 0).map((s) => `${s.rule} [${s.name ?? s.file}]: ${caseGaps(s).join('; ')}`)).toEqual([]);
   });
 
   it('a pending rule that now passes comes off the pending list', () => {
