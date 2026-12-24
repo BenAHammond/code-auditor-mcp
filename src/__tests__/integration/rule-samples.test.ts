@@ -50,9 +50,9 @@ beforeAll(async () => {
   await initParsers();
   dir = realpathSync(mkdtempSync(path.join(tmpdir(), 'ca-rule-samples-')));
   // Opt-in rules are switched on; each rule is judged only on its own samples.
-  const project = (root: string, config: Record<string, Record<string, unknown>> = {}): void => {
+  const project = (root: string, config: Record<string, Record<string, unknown>> = {}, dependencies: Readonly<Record<string, string>> = SAMPLE_DEPENDENCIES): void => {
     mkdirSync(root, { recursive: true });
-    writeFileSync(path.join(root, 'package.json'), JSON.stringify({ name: 'samples', type: 'module', dependencies: SAMPLE_DEPENDENCIES }));
+    writeFileSync(path.join(root, 'package.json'), JSON.stringify({ name: 'samples', type: 'module', dependencies }));
     const analyzerConfigs: Record<string, Record<string, unknown>> = { ...SAMPLE_CONFIG.analyzerConfigs };
     for (const [ns, values] of Object.entries(config)) analyzerConfigs[ns] = { ...analyzerConfigs[ns], ...values };
     writeFileSync(path.join(root, '.codeauditor.json'), JSON.stringify({ analyzerConfigs }));
@@ -64,7 +64,7 @@ beforeAll(async () => {
       (entry.samples?.[kind] ?? []).forEach((sample, i) => {
         // A project-wide sample is its own project, beside the shared one.
         const root = sample.ownProject ? path.join(path.dirname(dir), `${path.basename(dir)}-${slug(rule)}-${kind}${i}`) : dir;
-        if (sample.ownProject) project(root, sample.config);
+        if (sample.ownProject) project(root, sample.config, sample.dependencies);
         const home = sample.ownProject ? 'src' : `src/${slug(rule)}/${kind}${i}`;
         const rel = `${home}/${sample.path ?? `sample.${extFor(sample.code)}`}`;
         const write = (file: string, text: string): void => {

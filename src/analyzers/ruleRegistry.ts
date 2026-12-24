@@ -109,6 +109,8 @@ export interface RuleSample {
   ownProject?: boolean;
   /** `analyzerConfigs` for an own-project sample, for a rule a project turns on (`validatorBypass`). */
   config?: Record<string, Record<string, unknown>>;
+  /** The root `package.json` dependencies of an own-project sample, in place of the shared sample set (a workspace root that declares no driver). */
+  dependencies?: Readonly<Record<string, string>>;
   /** True when this valid sample is a near-miss. */
   nearMiss?: boolean;
   /** The resolution the rule must produce for this invalid sample (resolvable rules only). */
@@ -198,6 +200,13 @@ const SCHEMA_STATUS_ENUM = "{\n  \"$schema\": \"http://json-schema.org/draft-07/
 
 /** A clean D1 read: the near-miss sample several schema rules share. */
 const D1_SELECT_USERS = 'const db: D1Database = getDb();\ndb.query("SELECT * FROM users")';
+
+/** The users table DDL the schema rules' samples share. */
+const USERS_DDL = "CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT NOT NULL);\n";
+/** A workspace worker's package.json: Workers types, no SQL driver. */
+const D1_WORKSPACE_MANIFEST = '{ "name": "api", "devDependencies": { "@cloudflare/workers-types": "^4.0.0" } }\n';
+/** A workspace worker's wrangler config binding one D1 database. */
+const D1_WORKSPACE_WRANGLER = '{ "name": "api", "main": "src/repo.ts", "d1_databases": [{ "binding": "DB", "database_name": "app", "database_id": "x" }] }\n';
 
 /**
  * Every known rule/violation-type ID → analyzer.
@@ -1564,10 +1573,13 @@ export const RULE_REGISTRY: Record<string, Readonly<RuleRegistryEntry>> = {
     thresholds: [],
     samples: {
       valid: [
-        { code: "import Database from 'better-sqlite3';\n\nconst db = new Database('app.db');\n\n/** Reads one row for a caller. */\nexport function loadRow(id: string): unknown {\n  return db.prepare('SELECT id, name FROM users WHERE id = ?').get(id);\n}\n", path: "repo.ts", files: { "schema.sql": "CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT NOT NULL);\n" }, ownProject: true, nearMiss: true },
+        { code: "import Database from 'better-sqlite3';\n\nconst db = new Database('app.db');\n\n/** Reads one row for a caller. */\nexport function loadRow(id: string): unknown {\n  return db.prepare('SELECT id, name FROM users WHERE id = ?').get(id);\n}\n", path: "repo.ts", files: { "schema.sql": USERS_DDL }, ownProject: true, nearMiss: true },
+        { code: "/** Reads rows for a caller. */\nexport async function loadRows(db: D1Database, id: string): Promise<unknown> {\n  return db.prepare('SELECT id, name FROM users WHERE id = ?').bind(id).all();\n}\n", path: "workers/api/src/repo.ts", files: { "workers/api/package.json": D1_WORKSPACE_MANIFEST, "workers/api/wrangler.jsonc": D1_WORKSPACE_WRANGLER, "workers/api/schema.sql": USERS_DDL }, ownProject: true, dependencies: {}, nearMiss: true },
       ],
       invalid: [
-        { code: "import Database from 'better-sqlite3';\n\nconst db = new Database('app.db');\n\n/** Reads one row for a caller. */\nexport function loadRow(id: string): unknown {\n  return db.prepare('SELECT id, name FROM user WHERE id = ?').get(id);\n}\n", path: "repo.ts", files: { "schema.sql": "CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT NOT NULL);\n" }, ownProject: true },
+        { code: "import Database from 'better-sqlite3';\n\nconst db = new Database('app.db');\n\n/** Reads one row for a caller. */\nexport function loadRow(id: string): unknown {\n  return db.prepare('SELECT id, name FROM user WHERE id = ?').get(id);\n}\n", path: "repo.ts", files: { "schema.sql": USERS_DDL }, ownProject: true },
+        // A D1 worker in a workspace package: its driver is its own wrangler binding, not the root's.
+        { code: "/** Reads rows for a caller. */\nexport async function loadRows(db: D1Database, id: string): Promise<unknown> {\n  return db.prepare('SELECT id, name FROM user WHERE id = ?').bind(id).all();\n}\n", path: "workers/api/src/repo.ts", files: { "workers/api/package.json": D1_WORKSPACE_MANIFEST, "workers/api/wrangler.jsonc": D1_WORKSPACE_WRANGLER, "workers/api/schema.sql": USERS_DDL }, ownProject: true, dependencies: {} },
       ],
     },
   },

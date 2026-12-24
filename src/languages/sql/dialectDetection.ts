@@ -28,6 +28,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import type { Dialect } from '../../facts/sql.js';
 import { readGoModules } from '../go/goModules.js';
+import { packageRootOf } from '../../utils/installedPackage.js';
 import { parseJsonc } from '../../utils/jsonc.js';
 
 /** The result of dialect detection: a resolved dialect, or null + a named reason. */
@@ -169,19 +170,39 @@ function wranglerDeclaresD1(projectRoot: string): boolean {
   return false;
 }
 
+/**
+ * The npm package directories whose manifests speak for the corpus: the project
+ * root plus the nearest `package.json` directory of each corpus file inside the
+ * project. A workspace package (`workers/api/package.json` beside its own
+ * wrangler config) declares its driver or D1 binding there, not at the root.
+ *
+ * @param projectRoot The project directory.
+ * @param corpusFiles The corpus files (absolute paths).
+ * @returns The package directories, each listed once, the root first.
+ */
+function npmPackageDirs(projectRoot: string, corpusFiles: readonly string[]): string[] {
+  const root = path.resolve(projectRoot);
+  const dirs = new Set<string>([root]);
+  for (const file of corpusFiles) {
+    const dir = packageRootOf(file);
+    if (dir && dir.startsWith(root + path.sep)) dirs.add(dir);
+  }
+  return [...dirs];
+}
+
 /** The packages a project depends on directly, per ecosystem. */
 export interface ManifestDependencies {
-  /** `package.json` dependencies + devDependencies at the project root. */
+  /** `package.json` dependencies + devDependencies at the project root and in each workspace package owning a corpus file. */
   readonly npm: readonly string[];
   /** Direct requirements of each Go module owning a corpus `.go` file. */
   readonly go: readonly string[];
 }
 
 /**
- * The direct dependencies the project's manifests declare: the root
- * `package.json` (dependencies + devDependencies) and the go.mod of each Go
- * module that owns a corpus file. A missing or unreadable manifest declares
- * nothing.
+ * The direct dependencies the project's manifests declare: the
+ * `package.json` (dependencies + devDependencies) of the root and of each
+ * package owning a corpus file, and the go.mod of each Go module that owns a
+ * corpus file. A missing or unreadable manifest declares nothing.
  *
  * @param projectRoot The project directory containing package.json.
  * @param corpusFiles The corpus files (absolute paths); their Go modules' go.mod files are read.
@@ -189,13 +210,15 @@ export interface ManifestDependencies {
  */
 export function manifestDependencies(projectRoot: string, corpusFiles: readonly string[] = []): ManifestDependencies {
   const npm = new Set<string>();
-  try {
-    const manifest = JSON.parse(readFileSync(path.join(projectRoot, 'package.json'), 'utf8')) as {
-      dependencies?: Record<string, unknown>; devDependencies?: Record<string, unknown>;
-    };
-    for (const name of Object.keys({ ...(manifest.dependencies ?? {}), ...(manifest.devDependencies ?? {}) })) npm.add(name);
-  } catch {
-    // No readable package.json: no npm dependencies.
+  for (const dir of npmPackageDirs(projectRoot, corpusFiles)) {
+    try {
+      const manifest = JSON.parse(readFileSync(path.join(dir, 'package.json'), 'utf8')) as {
+        dependencies?: Record<string, unknown>; devDependencies?: Record<string, unknown>;
+      };
+      for (const name of Object.keys({ ...(manifest.dependencies ?? {}), ...(manifest.devDependencies ?? {}) })) npm.add(name);
+    } catch {
+      // No readable package.json here: no npm dependencies from this package.
+    }
   }
   const go = new Set<string>();
   for (const mod of readGoModules(projectRoot, corpusFiles)) {
@@ -209,8 +232,9 @@ export function manifestDependencies(projectRoot: string, corpusFiles: readonly 
 }
 
 /**
- * Detect a project's SQL dialect from its dependency manifests. Reads
- * `package.json` `dependencies` + `devDependencies`, the Wrangler config
+ * Detect a project's SQL dialect from its dependency manifests. Reads, at the
+ * root and in each package owning a corpus file, `package.json`
+ * `dependencies` + `devDependencies` and the Wrangler config
  * (wrangler.toml / wrangler.jsonc / wrangler.json, for a Cloudflare D1 binding), and the direct requirements of each Go module that
  * owns a corpus `.go` file. Returns a null dialect with a named reason when the
  * manifests name no dialect or more than one — never a guessed default.
@@ -232,7 +256,7 @@ export function detectDialect(projectRoot: string, corpusFiles: readonly string[
     const dialect = PACKAGE_DIALECTS[name];
     if (dialect) note(dialect, name);
   }
-  if (wranglerDeclaresD1(projectRoot)) note('sqlite', 'wrangler d1_databases');
+  if (npmPackageDirs(projectRoot, corpusFiles).some(wranglerDeclaresD1)) note('sqlite', 'wrangler d1_databases');
   for (const required of deps.go) {
     const dialect = dialectForGoModule(required);
     if (dialect) note(dialect, required);
