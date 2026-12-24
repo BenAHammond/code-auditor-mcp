@@ -1,8 +1,9 @@
 /**
  * loop-query regression cases for loop shapes: one finding per loop however
  * many queries it issues, nested depth in the message, collection literals,
- * pagination and retry loops, and Go names bound per function. Each was a unit
- * spec (spec68-loop-query-parity).
+ * pagination, retry and page-draining loops, per-item read and write fixes, and
+ * Go names bound per function. Each was a unit spec (spec68-loop-query-parity,
+ * loopQueryPagingAndAdvice).
  */
 import type { CaseSample, CaseSamples } from './types.js';
 
@@ -59,10 +60,51 @@ const GO_PAGE_LOOP = [
   '}',
 ];
 
+/** A Go function over `db *sql.DB`, ids and cites, with `body` as its loop. */
+const goRun = (...body: string[]): string =>
+  goFile([
+    'func Run(ctx context.Context, db *sql.DB, ids []int64, cites []string) error {',
+    ...body,
+    '\treturn nil',
+    '}',
+  ]);
+
 /** loop-query cases for loop shapes. */
 export const LOOP_QUERY_SHAPE_CASES: CaseSamples = {
   'loop-query': {
     valid: [
+      {
+        name: 'Go: a loop that drains pages and returns on an empty one runs once per page',
+        path: 'run.go',
+        code: goRun(
+          '\tvar after int64',
+          '\tfor {',
+          '\t\trows, err := db.QueryContext(ctx, "SELECT id FROM t WHERE id > $1 ORDER BY id", after)',
+          '\t\tif err != nil {',
+          '\t\t\treturn err',
+          '\t\t}',
+          '\t\tpage := collect(rows)',
+          '\t\tif len(page) == 0 {',
+          '\t\t\treturn nil',
+          '\t\t}',
+          '\t\tafter = page[len(page)-1]',
+          '\t}',
+        ),
+      },
+      ts('a loop that reads a whole tree level per pass and advances from all of it', [
+        '/** Every descendant of an org, a level at a time. */',
+        'export async function descendants(id: number) {',
+        '  const out = [];',
+        '  let level = [id];',
+        '  while (level.length > 0) {',
+        "    const children = (await db.query('SELECT * FROM orgs WHERE parent_id = ANY($1)', [level])).rows;",
+        '    if (children.length === 0) break;',
+        '    out.push(...children);',
+        '    level = children.map((c) => c.id);',
+        '  }',
+        '  return out;',
+        '}',
+      ]),
       ts('for…of and .forEach over an array literal run a fixed number of times', [
         '/** Checks the two fixed roles and keys. */',
         'export async function roles() {',
@@ -117,6 +159,45 @@ export const LOOP_QUERY_SHAPE_CASES: CaseSamples = {
       },
     ],
     invalid: [
+      {
+        name: 'Go: a read per id gets the read-in-one-query fix',
+        path: 'run.go',
+        code: goRun(
+          '\tfor _, id := range ids {',
+          '\t\tvar name string',
+          '\t\t_ = db.QueryRowContext(ctx, "SELECT name FROM t WHERE id = $1", id).Scan(&name)',
+          '\t}',
+        ),
+        count: 1,
+        mentions: ['Read every row the loop needs in one query before it (`WHERE id = ANY($1)` / `IN (…)`, or a join)'],
+      },
+      {
+        name: 'Go: an INSERT per item gets the multi-row INSERT fix',
+        path: 'run.go',
+        code: goRun(
+          '\tfor _, c := range cites {',
+          '\t\tif _, err := db.ExecContext(ctx, "INSERT INTO cites (id) VALUES ($1)", c); err != nil {',
+          '\t\t\treturn err',
+          '\t\t}',
+          '\t}',
+        ),
+        count: 1,
+        mentions: ['a multi-row INSERT'],
+      },
+      ts('a loop that follows the first row to its parent, one row per pass', [
+        '/** The org path from the root down to an org. */',
+        'export async function ancestors(id: number) {',
+        '  const path = [];',
+        '  let current = id;',
+        '  while (current) {',
+        "    const rows = (await db.query('SELECT * FROM orgs WHERE id = $1 LIMIT 1', [current])).rows;",
+        '    if (rows.length === 0) break;',
+        '    path.unshift(rows[0]);',
+        '    current = rows[0].parentId;',
+        '  }',
+        '  return path;',
+        '}',
+      ], { count: 1 }),
       ts('a loop issuing two queries is one finding', [
         '/** Loads each user and their orders. */',
         'export async function load(ids: number[]) {',
