@@ -331,6 +331,14 @@ func MessagesTagged(ctx context.Context, db *sql.DB, minID int64, tag string) (*
       },
     ],
   },
+  'unfiltered-query': {
+    invalid: [
+      { name: 'a statement held in a variable and never run here is judged where it is written', path: 'held.ts',
+        code: 'const db: D1Database = getDb();\n/** Deactivates every user. */\nexport const DEACTIVATE_ALL = "UPDATE users SET active = 0";\n', count: 1 },
+      { name: 'a held statement the file runs is judged once, not where written and again where run', path: 'held.ts',
+        code: 'const db: D1Database = getDb();\nconst deactivateAll = "UPDATE users SET active = 0";\ndb.query(deactivateAll);\n', count: 1 },
+    ],
+  },
   'complex-query': {
     valid: [
       {
