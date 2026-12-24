@@ -414,6 +414,7 @@ function detectOffScaleValues(
   report: StylesViolationReporter,
 ): Finding[] {
   const out: Finding[] = [];
+  const hits = new Map<string, { decl: StyleDeclRow; label: string; scaleValues: number[]; properties: Set<string>; values: Map<string, number> }>();
 
   for (const property of cfg.scaleProperties) {
     const decls = byProperty.get(property);
@@ -440,23 +441,35 @@ function detectOffScaleValues(
     if (parsed.length < cfg.offScaleMinDeclarations) continue;
 
     for (const { decl, px } of parsed) {
-      if (px === 0) continue;
-      if (!declaredValues.has(px)) {
-        out.push(report(
-          decl.file_path,
-          decl.line,
-          `Off-scale "${property}" value: "${decl.raw_value}" (${px}px) ` +
-          `is not on the project's declared ${label}. ` +
-          nearestScaleText(px, scaleValues),
-          {
-            severity: 'high', rule: 'styles/off-scale', symbol: declValueKey(decl), column: decl.column,
-            suggestion:
-              `Use a value on the project's ${label} instead of "${decl.raw_value}", through the scale's token or utility class rather than a raw number. ${nearestScaleText(px, scaleValues)} ` +
-              `If this value is deliberate (an optical adjustment, a size something outside the project fixes), keep it and ${STYLE_DISMISS}`,
-          },
-        ));
-      }
+      if (px === 0 || declaredValues.has(px)) continue;
+      // A shorthand (`margin: 13px`) arrives as its longhands, all at the
+      // declaration's position: they are one finding, under the property as written.
+      const key = [decl.file_path, decl.line, decl.column ?? 0, shorthandOf(property) ?? property].join('\0');
+      const hit = hits.get(key) ?? { decl, label, scaleValues, properties: new Set<string>(), values: new Map<string, number>() };
+      hit.properties.add(property);
+      hit.values.set(decl.raw_value, px);
+      hits.set(key, hit);
     }
+  }
+
+  for (const { decl, label, scaleValues, properties, values } of hits.values()) {
+    const property = properties.size > 1 ? shorthandOf(decl.property) ?? decl.property : decl.property;
+    const off = [...values].map(([raw, px]) => ({ raw, px }));
+    const where = off.length === 1
+      ? `value: "${off[0].raw}" (${off[0].px}px) is not on the project's declared ${label}. ${nearestScaleText(off[0].px, scaleValues)}`
+      : `values: ${off.map(({ raw, px }) => `"${raw}" (${px}px; ${nearestScaleText(px, scaleValues).replace(/\.$/, '')})`).join(', ')} are not on the project's declared ${label}.`;
+    const raws = off.map(({ raw }) => `"${raw}"`).join(' and ');
+    out.push(report(
+      decl.file_path,
+      decl.line,
+      `Off-scale "${property}" ${where}`,
+      {
+        severity: 'high', rule: 'styles/off-scale', symbol: declValueKey({ ...decl, property }), column: decl.column,
+        suggestion:
+          `Use a value on the project's ${label} instead of ${raws}, through the scale's token or utility class rather than a raw number. ${off.length === 1 ? `${nearestScaleText(off[0].px, scaleValues)} ` : ''}` +
+          `If this value is deliberate (an optical adjustment, a size something outside the project fixes), keep it and ${STYLE_DISMISS}`,
+      },
+    ));
   }
 
   return out;
