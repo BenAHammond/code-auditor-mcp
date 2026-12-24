@@ -133,6 +133,17 @@ export function extractQuerySiteOffsets(text: string): QuerySiteOffset[] {
     sites.push({ offset: m.index + 1, method: m[1] ?? m[2] });
   }
 
+  // A prepared statement run by a row reader chained onto it
+  // (`db.prepare(sql).get(id)`, `.iterate(…)`): preparing does not run the SQL,
+  // the reader does. `.run`/`.all` are counted above; a bare `.get(` is not,
+  // since a Map has one too, but one chained onto `.prepare(…)` is a statement's.
+  const prepareRe = /\.prepare\b[^()\n]*\(/g;
+  while ((m = prepareRe.exec(text)) !== null) {
+    const close = scanBalancedParens(text, m.index + m[0].length);
+    const reader = /^\s*\.(get|iterate)\b[^()\n]*\(/.exec(text.slice(close));
+    if (reader) sites.push({ offset: close + reader[0].indexOf('.') + 1, method: reader[1] });
+    prepareRe.lastIndex = close;
+  }
   // `.exec(...)` sites whose balanced body carries a SQL keyword.
   const execRe = /\.exec\b[^()\n]*\(/g;
   while ((m = execRe.exec(text)) !== null) {

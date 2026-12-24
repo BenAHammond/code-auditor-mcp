@@ -72,7 +72,16 @@ export const RULE_CASES: CaseSamples = {
     ],
   },
   'too-many-queries': {
+    valid: [
+      { name: 'a Map .get beside one prepared-statement read is no query', path: 'cached.ts',
+        code: "import Database from 'better-sqlite3';\n\nconst db = new Database('app.db');\nconst cache = new Map<number, string>();\n\n/** One name, from the cache when it holds one. */\nexport function nameOf(id: number) {\n  if (cache.get(id)) return cache.get(id);\n  const row = db.prepare('SELECT name FROM users WHERE id = ?').get(id);\n  cache.set(id, String(row));\n  return cache.get(id);\n}\n",
+        ownProject: true, dependencies: { 'better-sqlite3': '^11.0.0' }, config: { schema: { maxQueriesPerFunction: 1 } } },
+    ],
     invalid: [
+      { name: 'a prepared statement run by .get() is a query', path: 'intake.ts',
+        code: "import Database from 'better-sqlite3';\n\nconst db = new Database('app.db');\n\n/** Takes in one record. */\nexport function intake(id: number) {\n  db.prepare('SELECT 1 FROM a WHERE id = ?').get(id);\n  db.prepare('SELECT 1 FROM b WHERE id = ?').get(id);\n  db.prepare('INSERT INTO c (id) VALUES (?)').run(id);\n}\n",
+        ownProject: true, dependencies: { 'better-sqlite3': '^11.0.0' }, config: { schema: { maxQueriesPerFunction: 2 } }, count: 1,
+        mentions: ["Function 'intake' has 3 queries, exceeding the maximum of 2 (lines 7, 8 and 9)."] },
       { name: 'names each query line, and the split / join / dismiss advice', path: 'intake.ts',
         code: 'declare function getDb(): D1Database;\nconst db: D1Database = getDb();\n\n/** Takes in one record. */\nexport function intake(id: number) {\n  db.query("SELECT 1 FROM a WHERE id = ?", [id]);\n  db.query("SELECT 1 FROM b WHERE id = ?", [id]);\n  db.query("INSERT INTO c (id) VALUES (?)", [id]);\n}\n',
         ownProject: true, dependencies: { '@cloudflare/workers-types': '^4.0.0' }, config: { schema: { maxQueriesPerFunction: 2 } }, count: 1,
