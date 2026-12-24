@@ -271,6 +271,14 @@ class CssLanguageSupport extends CssShapeSupport {
   }
 
   /** No string here is declaration metadata. @returns false. */
+  isStringContent(_node: ASTNode): boolean {
+    return false;
+  }
+
+  localBindingNames(_scope: ASTNode): Set<string> {
+    return new Set();
+  }
+
   isMetadataLiteral(_literal: ASTNode): boolean {
     return false;
   }

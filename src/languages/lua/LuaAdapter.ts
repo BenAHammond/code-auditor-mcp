@@ -231,6 +231,14 @@ class LuaPredicates {
 
   /** Lua's duplicate-literal arm reads every literal (its own producer). */
   /** No string here is declaration metadata. @returns false. */
+  isStringContent(_node: ASTNode): boolean {
+    return false;
+  }
+
+  localBindingNames(_scope: ASTNode): Set<string> {
+    return new Set();
+  }
+
   isMetadataLiteral(_literal: ASTNode): boolean {
     return false;
   }

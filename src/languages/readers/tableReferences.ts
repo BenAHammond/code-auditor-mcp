@@ -1128,7 +1128,7 @@ export interface StringFragmentSpan {
 export function extractStringFragmentSpans(ast: AST, adapter: LanguageAdapter): StringFragmentSpan[] {
   const spans: StringFragmentSpan[] = [];
   const walk = (node: ASTNode) => {
-    if (adapter.getNodeType(node) === 'string_fragment') {
+    if (adapter.isStringContent(node)) {
       spans.push({
         startLine: node.location.start.line,
         startColumn: node.location.start.column,

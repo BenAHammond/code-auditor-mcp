@@ -24,6 +24,7 @@ import {
   isLocalFunction,
   getReExports
 } from './languages/astUtils.js';
+import { LanguageRegistry } from './languages/LanguageRegistry.js';
 import { parseFile, walkAST, hasModifier, isExported, calculateComplexity } from './languages/adapterBridge.js';
 import type { AST, ASTNode } from './languages/types.js';
 import { collectLuaFunctions, luaDocTagRecord } from './languages/lua/luaSyntax.js';
@@ -172,6 +173,7 @@ function extractTreeFunctionsFromSource(
   // Parse content
   const ast = parseFile(filePath, content);
   if (!ast) return functions;
+  const adapter = LanguageRegistry.getInstance().getAdapterForFile(filePath);
 
   const root = ast.root;
 
@@ -201,7 +203,7 @@ function extractTreeFunctionsFromSource(
   // and the same record push; only the label and kind-specific metadata vary.
   const deriveFunctionData = (node: ASTNode) => {
     const body = findChildOfType(node, 'statement_block');
-    const functionCalls = body ? declaredFunctionCalls(body, content, importMap, node) : [];
+    const functionCalls = body && adapter ? declaredFunctionCalls(body, content, importMap, adapter, node) : [];
     const normalizedCalls = functionCalls.map(call =>
       normalizeCallTarget(call.callee, filePath, localFunctions)
     );

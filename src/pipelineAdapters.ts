@@ -125,7 +125,8 @@ function collectFunctionEntries(
   root: ASTNode,
   sourceCode: string,
   importMap: Map<string, any>,
-  filePath: string
+  filePath: string,
+  adapter: LanguageAdapter
 ): FunctionIndexEntry[] {
   const fnEntries: FunctionIndexEntry[] = [];
 
@@ -140,7 +141,7 @@ function collectFunctionEntries(
       const { line } = getLineAndColumn(node);
       const endLine = node.location.end.line;
       const body = getFunctionBody(node, sourceCode);
-      const calls = declaredFunctionCalls(node, sourceCode, importMap);
+      const calls = declaredFunctionCalls(node, sourceCode, importMap, adapter);
       const callNames = [...new Set(calls.map((c) => c.callee))];
 
       fnEntries.push({
@@ -178,7 +179,7 @@ function collectFunctionEntries(
       const { line } = getLineAndColumn(node);
       const endLine = node.location.end.line;
       const body = getFunctionBody(node, sourceCode);
-      const calls = declaredFunctionCalls(node, sourceCode, importMap);
+      const calls = declaredFunctionCalls(node, sourceCode, importMap, adapter);
       const callNames = [...new Set(calls.map((c) => c.callee))];
 
       fnEntries.push({
@@ -209,7 +210,7 @@ function collectFunctionEntries(
     const { line } = getLineAndColumn(arrowFunc);
     const endLine = arrowFunc.location.end.line;
     const body = getFunctionBody(arrowFunc, sourceCode);
-    const calls = declaredFunctionCalls(arrowFunc, sourceCode, importMap);
+    const calls = declaredFunctionCalls(arrowFunc, sourceCode, importMap, adapter);
     const callNames = [...new Set(calls.map((c) => c.callee))];
 
     fnEntries.push({
@@ -504,7 +505,7 @@ export function createFunctionIndexVisitor(): Stage2Visitor {
     name: 'function-index',
     stage: 'visitor',
     getRuleIds: () => [],
-    async visit(ast: unknown, _adapter: unknown, context: VisitorContext, sourceCode: string) {
+    async visit(ast: unknown, adapter: unknown, context: VisitorContext, sourceCode: string) {
       const root = (ast as AST).root;
       const filePath = context.filePath;
       if (!filePath) return { violations: [], facts: {} };
@@ -538,7 +539,7 @@ export function createFunctionIndexVisitor(): Stage2Visitor {
       // Build import map once per file for resolving call targets
       const importMap = buildImportMap(root, sourceCode);
 
-      const fnEntries = collectFunctionEntries(root, sourceCode, importMap, filePath);
+      const fnEntries = collectFunctionEntries(root, sourceCode, importMap, filePath, adapter as LanguageAdapter);
 
       // File-level content hash, shared by every function row this file emits.
       // detectChangedFunctions stores the same value (from its own read of the
@@ -587,7 +588,7 @@ export function createFunctionIndexVisitor(): Stage2Visitor {
 
       const { imports: importFacts, exports: exportInfos } = collectImportExportFacts({
         ast: ast as AST,
-        adapter: _adapter as LanguageAdapter,
+        adapter: adapter as LanguageAdapter,
         sourceCode,
         filePath,
         context,

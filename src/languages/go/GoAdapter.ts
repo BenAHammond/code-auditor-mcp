@@ -26,6 +26,7 @@ import { DEFAULT_SQL_DIALECT, isSqlEvidence } from '../sql/sqlAst.js';
 import type { Node as TreeSitterNode } from 'web-tree-sitter';
 import { parseWithRecovery } from '../tree-sitter/parser.js';
 import { toASTNode, toSourceLocation } from '../tree-sitter/converter.js';
+import { boundNames, type BindingLists } from '../tree-sitter/bindingNames.js';
 import { getRawNode } from '../tree-sitter/rawNode.js';
 import { cyclomaticComplexity } from '../complexity.js';
 import type {
@@ -110,6 +111,15 @@ const GO_SHAPES: ShapeGrammar = {
   binaries: new Set(['binary_expression']),
 };
 import { advancesFromWholeResult } from '../loopCursor.js';
+
+/** Go nodes that bind a name in the enclosing function. */
+const GO_BINDING_LISTS: BindingLists = {
+  parameter_declaration: (n) => n.childrenForFieldName('name'),
+  variadic_parameter_declaration: (n) => [n.childForFieldName('name')],
+  short_var_declaration: (n) => n.childForFieldName('left')?.namedChildren ?? [],
+  var_spec: (n) => n.childrenForFieldName('name'),
+  range_clause: (n) => n.childForFieldName('left')?.namedChildren ?? [],
+};
 
 // ---------------------------------------------------------------------------
 // Source code storage
@@ -773,6 +783,14 @@ class GoPredicates extends GoExtraction {
    * A struct tag is never a counted position (goconst skips it), so no Go
    * literal needs this second exemption. @returns false.
    */
+  isStringContent(_node: ASTNode): boolean {
+    return false;
+  }
+
+  localBindingNames(scope: ASTNode): Set<string> {
+    return boundNames(scope, GO_BINDING_LISTS, 'identifier');
+  }
+
   isMetadataLiteral(_literal: ASTNode): boolean {
     return false;
   }

@@ -27,6 +27,7 @@ import { tsExportedValues } from './tsExportedValues.js';
 import { parseWithRecovery } from '../tree-sitter/parser.js';
 import { toASTNode, toSourceLocation, isFunctionType } from '../tree-sitter/converter.js';
 import { cyclomaticComplexity } from '../complexity.js';
+import { boundNames, type BindingLists } from '../tree-sitter/bindingNames.js';
 import { getRawNode } from '../tree-sitter/rawNode.js';
 import type {
   AST,
@@ -62,6 +63,13 @@ import { advancesFromWholeResult } from '../loopCursor.js';
 import { tsHandedHandle } from './tsHandedHandle.js';
 import { tsRepeatingLoops } from './tsLoopRepeats.js';
 import { type ShapeGrammar, withShapes } from '../syntaxShape.js';
+
+/** TypeScript/JavaScript nodes that bind a name in the enclosing function. */
+const TS_BINDING_LISTS: BindingLists = {
+  variable_declarator: (n) => [n.childForFieldName('name')],
+  required_parameter: (n) => [n.childForFieldName('pattern')],
+  optional_parameter: (n) => [n.childForFieldName('pattern')],
+};
 
 /** Where TypeScript/JavaScript keeps calls, member accesses and string literals. */
 /** True when the node is, or within two wrappers holds, a JSX element or fragment. */
@@ -1130,6 +1138,14 @@ class TsPredicatesOptional extends TsPublicApi {
   }
 
   /** A JSX attribute's string value (`fill="var(--x)"`) is markup, not a code literal. */
+  isStringContent(node: ASTNode): boolean {
+    return node.type === 'string_fragment';
+  }
+
+  localBindingNames(scope: ASTNode): Set<string> {
+    return boundNames(scope, TS_BINDING_LISTS, 'identifier');
+  }
+
   isMetadataLiteral(literal: ASTNode): boolean {
     return getRawNode(literal).parent?.type === 'jsx_attribute';
   }

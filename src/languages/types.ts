@@ -460,6 +460,13 @@ export interface NodePredicates {
   isCountedLiteralPosition(literal: ASTNode): boolean;
   /** True for a string literal that is declaration metadata, not a code value: a JSX attribute value, a Go struct tag. */
   isMetadataLiteral(literal: ASTNode): boolean;
+  /** The plain names `scope` binds to values of its own (parameters and
+   *  locals, closures included): a bare call through one calls whatever the
+   *  name holds, not a declared function of that name. */
+  localBindingNames(scope: ASTNode): Set<string>;
+  /** True for the leaf holding a string literal's text, without its quotes
+   *  (TypeScript's `string_fragment`); false where the grammar has none. */
+  isStringContent(node: ASTNode): boolean;
   /** True for a value that can never be text: a number, boolean, null, regex, collection, function, class or spread. */
   isNonTextValue(node: ASTNode): boolean;
   /** The value a `return` statement returns; null for a bare `return` or anything that is not one. */

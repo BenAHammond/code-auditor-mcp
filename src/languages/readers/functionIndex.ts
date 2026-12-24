@@ -31,7 +31,7 @@ import { buildImportMap, extractIdentifierUsage } from '../dependencyExtractor.j
 import { getImportsDetailed } from '../astUtils.js';
 import { tsFunctionIndex, tsRenderedComponents } from '../typescript/functionIndexWalk.js';
 import { getLanguageFromPath } from '../../utils/fileDiscovery.js';
-import type { ASTNode } from '../types.js';
+import type { ASTNode, LanguageAdapter } from '../types.js';
 import { findNodeOfKindByLocation } from '../locationIndex.js';
 import { declaredFunctionCalls } from './localCallees.js';
 import { buildGoImportMap } from '../go/goResolution.js';
@@ -92,6 +92,7 @@ function row(
     lang: string;
     importMap: ReturnType<typeof buildImportMap>;
     importNames: Set<string>;
+    adapter: LanguageAdapter;
   },
   exported: boolean = isExported(node),
 ): FunctionIndexFact {
@@ -100,7 +101,7 @@ function row(
   const body = getFunctionBody(node, sourceCode);
   // A bare call of a parameter or local (`cancel()`) calls a function value,
   // not the declared function that happens to share its name.
-  const calls = declaredFunctionCalls(node, sourceCode, importMap);
+  const calls = declaredFunctionCalls(node, sourceCode, importMap, ctx.adapter);
   // Item 4 2b — the phase-parse equivalent of `functions.used_imports`. Same
   // derivation as `functionScanner.ts` (the sync path that used to be the only
   // writer of that column): the identifier-usage walk over the function's full
@@ -145,6 +146,7 @@ function scanContext(file: ReaderFile, lang: string): Parameters<typeof row>[4] 
     lang,
     importMap: buildImportMap(root, file.source),
     importNames: new Set(getImportsDetailed(root, file.source).map((imp) => imp.localName)),
+    adapter: file.adapter,
   };
 }
 
@@ -190,7 +192,7 @@ export function extractTestFileRoot(file: ReaderFile): FunctionIndexFact[] {
 function extractGoFunctionIndex(file: ReaderFile): FunctionIndexFact[] {
   const { ast, adapter, source } = file;
   const importNames = new Set(buildGoImportMap(ast, adapter).keys());
-  const ctx = { filePath: file.file, sourceCode: source, lang: 'go', importMap: new Map(), importNames };
+  const ctx = { filePath: file.file, sourceCode: source, lang: 'go', importMap: new Map(), importNames, adapter };
   const out: FunctionIndexFact[] = [];
   for (const fn of adapter.extractFunctions(ast)) {
     const node = findNodeOfKindByLocation(ast.root, fn.location.start, (n) => adapter.isFunction(n));

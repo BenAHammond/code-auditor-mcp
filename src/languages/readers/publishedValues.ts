@@ -37,6 +37,9 @@ export interface PublishSyntax {
   topLevelBinding(node: ASTNode, adapter: LanguageAdapter, src: string): TopLevelBinding | null;
   /** Whether an identifier is written directly as an HTTP response body. */
   isResponseBody(ref: ASTNode, adapter: LanguageAdapter, src: string): boolean;
+  /** How a node names a binding: `plain` (an identifier), `shorthand` (an
+   *  object shorthand property, `{ config }`), or null when it names none. */
+  referenceKind(node: ASTNode): 'plain' | 'shorthand' | null;
 }
 
 /** Each language's answers; a language with none of its own is read as TypeScript. */
@@ -67,13 +70,13 @@ export function publishedBindings(root: ASTNode, format: string, adapter: Langua
 
   const used = new Set<string>();
   walkAST(root, (node) => {
-    const isRef = node.type === 'identifier' || node.type === 'shorthand_property_identifier';
-    if (!isRef) return;
+    const kind = syntax.referenceKind(node);
+    if (!kind) return;
     const name = text(node, adapter, src);
     const decl = declared.get(name);
     if (!decl || node === decl) return;
     used.add(name);
-    if (node.type !== 'identifier' || !syntax.isResponseBody(node, adapter, src)) disqualified.add(name);
+    if (kind !== 'plain' || !syntax.isResponseBody(node, adapter, src)) disqualified.add(name);
   });
   return new Set([...declared].filter(([n]) => used.has(n) && !disqualified.has(n)).map(([, node]) => node));
 }

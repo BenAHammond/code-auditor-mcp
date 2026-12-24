@@ -72,5 +72,11 @@ function topLevelBinding(node: ASTNode): TopLevelBinding | null {
   return top && name ? { name, exported } : null;
 }
 
+/** An identifier names a binding; so does an object shorthand property (`{ config }`). */
+function referenceKind(node: ASTNode): 'plain' | 'shorthand' | null {
+  if (node.type === 'identifier') return 'plain';
+  return node.type === 'shorthand_property_identifier' ? 'shorthand' : null;
+}
+
 /** TypeScript / JavaScript publish syntax, and the reader's default for a language without its own. */
-export const TS_PUBLISH_SYNTAX: PublishSyntax = { topLevelBinding, isResponseBody: tsIsResponseBody };
+export const TS_PUBLISH_SYNTAX: PublishSyntax = { topLevelBinding, isResponseBody: tsIsResponseBody, referenceKind };

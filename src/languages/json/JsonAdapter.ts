@@ -477,6 +477,10 @@ class JsonValueShapes extends JsonExpressionShapes implements NodePredicates {
   isNonTextValue(_node: ASTNode): boolean { return false; }
   /** JSON has no statements. @returns null. */
   returnedValue(_node: ASTNode): ASTNode | null { return null; }
+  /** JSON strings have no separate content leaf. @returns false. */
+  isStringContent(_node: ASTNode): boolean { return false; }
+  /** JSON has no scopes. @returns An empty set. */
+  localBindingNames(_scope: ASTNode): Set<string> { return new Set(); }
 }
 
 /**

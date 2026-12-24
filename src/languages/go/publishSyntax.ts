@@ -68,5 +68,10 @@ function topLevelBinding(node: ASTNode, adapter: LanguageAdapter, src: string): 
   return { name, exported: /^[A-Z]/.test(text(name, adapter, src)) };
 }
 
+/** Go names a binding only by identifier; it has no shorthand property. */
+function referenceKind(node: ASTNode): 'plain' | null {
+  return node.type === 'identifier' ? 'plain' : null;
+}
+
 /** Go's publish syntax: the reader picks it for files whose format is go. */
-export const GO_PUBLISH_SYNTAX: PublishSyntax = { topLevelBinding, isResponseBody: goIsResponseBody };
+export const GO_PUBLISH_SYNTAX: PublishSyntax = { topLevelBinding, isResponseBody: goIsResponseBody, referenceKind };
