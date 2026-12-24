@@ -37,7 +37,7 @@
 
 import { declareNeeds } from '../languageCoverage.js';
 import { scopeSurfaceByFile, settledBySiblingConstants } from '../../core/scopeSurface.js';
-import type { RuleDefinition, Finding, ResolutionFact, MigrationHistory, ThresholdValues } from '../types.js';
+import type { RuleDefinition, Finding, ResolutionFact, MigrationHistory, ThresholdValues, AnalysisContext } from '../types.js';
 import type { SchemaUsageFact } from '../../facts/schema.js';
 import { RULE_REGISTRY } from '../../analyzers/ruleRegistry.js';
 import { stripIdentifier } from '../../core/sqlIdentifiers.js';
@@ -138,6 +138,34 @@ function unknownRefs(
 
 // ── unknown-table ───────────────────────────────────────────────────────────
 
+/**
+ * Withhold a catalog verdict on a scoped (changed/files/git) run. "No migration
+ * creates this table" is an absence across the whole repository, and a scoped
+ * run parses only the files in scope, so its catalog holds only their DDL: a
+ * table created by an unlisted migration reads unknown. Each withheld finding
+ * becomes a non-gating `partial-table-catalog` diagnostic saying so. A
+ * whole-repository run returns the findings unchanged.
+ * @param found The rule's findings.
+ * @param ctx The rule's context: whether the run is scoped, and the diagnostic channel.
+ * @returns The findings, or none on a scoped run.
+ */
+function withholdOnScopedCatalog(
+  found: Finding[],
+  ctx: Pick<AnalysisContext<UnknownTableNeeds>, 'scoped' | 'emitDiagnostic'>,
+): Finding[] {
+  if (!ctx.scoped) return found;
+  for (const f of found) {
+    ctx.emitDiagnostic?.({
+      analyzerName: 'schema',
+      kind: 'partial-table-catalog',
+      message: `${f.ruleId}: '${f.symbol}' is not in this run's table catalog, but this was a scoped run that read only the files in scope, so a migration outside the scope may create it. Whether the table exists was not established. Run a full audit to decide.`,
+      file: f.file,
+      line: f.line ?? 1,
+    });
+  }
+  return [];
+}
+
 const unknownTable: RuleDefinition<UnknownTableNeeds> = {
   id: 'unknown-table',
   analyzer: 'schema',
@@ -190,7 +218,7 @@ const unknownTable: RuleDefinition<UnknownTableNeeds> = {
         },
       });
     }
-    return out;
+    return withholdOnScopedCatalog(out, ctx);
   },
 };
 
@@ -304,7 +332,7 @@ const staleTableReference: RuleDefinition<StaleTableReferenceNeeds> = {
         },
       });
     }
-    return out;
+    return withholdOnScopedCatalog(out, ctx);
   },
 };
 
