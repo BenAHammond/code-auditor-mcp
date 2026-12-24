@@ -141,11 +141,11 @@ const CONVENTION_IMPORT_CORPUS = conventionCorpus((n) =>
 const CONVENTION_ERROR_CORPUS = conventionCorpus((n, N) =>
   `/** Fetches one ${n}. */\ndeclare function fetchJson(url: string): Promise<unknown>;\nexport async function fetch${N}(id: string): Promise<unknown> {\n  try {\n    return await fetchJson('/${n}s/' + id);\n  } catch (err) {\n    console.error(err);\n    return null;\n  }\n}\n`);
 
-/** Every caller of openDb also calls closeDb, beside the pool module. */
+/** Every caller of connect releases the connection it got, beside the pool module. */
 const CONVENTION_PAIR_CORPUS = {
   ...conventionCorpus((n, N) =>
-    `/** Counts ${n}s. */\nimport { openDb, closeDb } from './db';\n\nexport function count${N}s(): number {\n  const h = openDb();\n  closeDb(h);\n  return h;\n}\n`),
-  'db.ts': '/** The connection pool. */\nexport function openDb(): number { return 1; }\n\n/** Returns a connection to the pool. */\nexport function closeDb(handle: number): void { void handle; }\n',
+    `/** Counts ${n}s. */\nimport { connect } from './db';\n\nexport function count${N}s(): number {\n  const conn = connect();\n  const total = conn.count('${n}s');\n  conn.release();\n  return total;\n}\n`),
+  'db.ts': '/** The connection pool. */\nexport class Connection {\n  /** Rows in a table. */\n  count(table: string): number { return table.length; }\n\n  /** Returns the connection to the pool. */\n  release(): void {}\n}\n\n/** Takes a connection from the pool. */\nexport function connect(): Connection { return new Connection(); }\n',
 };
 
 /** The one table the table-lifecycle samples write or read. */
@@ -1724,10 +1724,10 @@ export const RULE_REGISTRY: Record<string, Readonly<RuleRegistryEntry>> = {
     thresholds: ['wrapperMinUsages', 'wrapperMinRenders'],
     samples: {
       valid: [
-        { code: "/** Save form. */\nimport { Button } from './Button';\nexport function SaveForm({ save }: { save: () => void }) {\n  return <Button onClick={save}>Save</Button>;\n}\n", path: "SaveForm.tsx", files: { "Button.tsx": "/** The design-system button. */\nimport type { ReactNode } from 'react';\nexport function Button({ children, onClick }: { children: ReactNode; onClick: () => void }) {\n  return <button className=\"btn\" onClick={onClick}>{children}</button>;\n}\n", "ToolbarA.tsx": "/** Toolbar A. */\nimport { Button } from './Button';\nexport function ToolbarA({ go }: { go: () => void }) {\n  return <div><Button onClick={go}>One</Button><Button onClick={go}>Two</Button><Button onClick={go}>Three</Button></div>;\n}\n", "ToolbarB.tsx": "/** Toolbar B. */\nimport { Button } from './Button';\nexport function ToolbarB({ go }: { go: () => void }) {\n  return <div><Button onClick={go}>One</Button><Button onClick={go}>Two</Button><Button onClick={go}>Three</Button></div>;\n}\n" }, ownProject: true, nearMiss: true },
+        { code: "/** Save form. */\nimport { Button } from './Button';\nexport function SaveForm({ act }: { act: () => void }) {\n  return <Button onClick={act}>Save</Button>;\n}\n", path: "SaveForm.tsx", files: { "Button.tsx": "/** The design-system button. */\nimport type { ReactNode } from 'react';\nexport function Button({ children, onClick }: { children: ReactNode; onClick: () => void }) {\n  return <button className=\"btn\" onClick={onClick}>{children}</button>;\n}\n", "ToolbarA.tsx": "/** Toolbar A. */\nimport { Button } from './Button';\nexport function ToolbarA({ go }: { go: () => void }) {\n  return <div><Button onClick={go}>One</Button><Button onClick={go}>Two</Button><Button onClick={go}>Three</Button></div>;\n}\n", "ToolbarB.tsx": "/** Toolbar B. */\nimport { Button } from './Button';\nexport function ToolbarB({ go }: { go: () => void }) {\n  return <div><Button onClick={go}>One</Button><Button onClick={go}>Two</Button><Button onClick={go}>Three</Button></div>;\n}\n", "CancelForm.tsx": "/** Cancel form. */\nimport { Button } from './Button';\nexport function CancelForm({ act }: { act: () => void }) {\n  return <Button onClick={act}>Cancel</Button>;\n}\n", "ResetForm.tsx": "/** Reset form. */\nimport { Button } from './Button';\nexport function ResetForm({ act }: { act: () => void }) {\n  return <Button onClick={act}>Reset</Button>;\n}\n", "DeleteForm.tsx": "/** Delete form. */\nimport { Button } from './Button';\nexport function DeleteForm({ act }: { act: () => void }) {\n  return <Button onClick={act}>Delete</Button>;\n}\n", "PreviewForm.tsx": "/** Preview form. */\nimport { Button } from './Button';\nexport function PreviewForm({ act }: { act: () => void }) {\n  return <Button onClick={act}>Preview</Button>;\n}\n" }, ownProject: true, nearMiss: true },
       ],
       invalid: [
-        { code: "/** Save form. */\nexport function SaveForm({ save }: { save: () => void }) {\n  return <button onClick={save}>Save</button>;\n}\n", path: "SaveForm.tsx", files: { "Button.tsx": "/** The design-system button. */\nimport type { ReactNode } from 'react';\nexport function Button({ children, onClick }: { children: ReactNode; onClick: () => void }) {\n  return <button className=\"btn\" onClick={onClick}>{children}</button>;\n}\n", "ToolbarA.tsx": "/** Toolbar A. */\nimport { Button } from './Button';\nexport function ToolbarA({ go }: { go: () => void }) {\n  return <div><Button onClick={go}>One</Button><Button onClick={go}>Two</Button><Button onClick={go}>Three</Button></div>;\n}\n", "ToolbarB.tsx": "/** Toolbar B. */\nimport { Button } from './Button';\nexport function ToolbarB({ go }: { go: () => void }) {\n  return <div><Button onClick={go}>One</Button><Button onClick={go}>Two</Button><Button onClick={go}>Three</Button></div>;\n}\n" }, ownProject: true },
+        { code: "/** Save form. */\nexport function SaveForm({ act }: { act: () => void }) {\n  return <button onClick={act}>Save</button>;\n}\n", path: "SaveForm.tsx", files: { "Button.tsx": "/** The design-system button. */\nimport type { ReactNode } from 'react';\nexport function Button({ children, onClick }: { children: ReactNode; onClick: () => void }) {\n  return <button className=\"btn\" onClick={onClick}>{children}</button>;\n}\n", "ToolbarA.tsx": "/** Toolbar A. */\nimport { Button } from './Button';\nexport function ToolbarA({ go }: { go: () => void }) {\n  return <div><Button onClick={go}>One</Button><Button onClick={go}>Two</Button><Button onClick={go}>Three</Button></div>;\n}\n", "ToolbarB.tsx": "/** Toolbar B. */\nimport { Button } from './Button';\nexport function ToolbarB({ go }: { go: () => void }) {\n  return <div><Button onClick={go}>One</Button><Button onClick={go}>Two</Button><Button onClick={go}>Three</Button></div>;\n}\n", "CancelForm.tsx": "/** Cancel form. */\nexport function CancelForm({ act }: { act: () => void }) {\n  return <button onClick={act}>Cancel</button>;\n}\n", "ResetForm.tsx": "/** Reset form. */\nexport function ResetForm({ act }: { act: () => void }) {\n  return <button onClick={act}>Reset</button>;\n}\n", "DeleteForm.tsx": "/** Delete form. */\nexport function DeleteForm({ act }: { act: () => void }) {\n  return <button onClick={act}>Delete</button>;\n}\n", "PreviewForm.tsx": "/** Preview form. */\nexport function PreviewForm({ act }: { act: () => void }) {\n  return <button onClick={act}>Preview</button>;\n}\n" }, ownProject: true },
       ],
     },
   },
@@ -1827,10 +1827,10 @@ export const RULE_REGISTRY: Record<string, Readonly<RuleRegistryEntry>> = {
     thresholds: [],
     samples: {
       valid: [
-        { code: "/** Formatting helpers. */\nexport function money(n: number): string { return '$' + n; }\n\n/** Formats a percentage. */\nexport function percent(n: number): string { return n + '%'; }\n", path: "format.ts", files: { "index.ts": "/** Entry. */\nimport { money, percent } from './format';\nconsole.log(money(1), percent(2));\n" }, ownProject: true, nearMiss: true },
+        { code: "/** Formatting helpers. */\nexport function money(n: number): string { return '$' + n; }\n\n/** Formats a percentage, for importers outside this tree. */\nexport function percent(n: number): string { return n + '%'; }\n", path: "format.ts", files: { "index.ts": "/** Entry. */\nimport { money } from './format';\nconsole.log(money(1));\n" }, ownProject: true, nearMiss: true },
       ],
       invalid: [
-        { code: "/** Formatting helpers. */\nexport function money(n: number): string { return '$' + n; }\n\n/** Formats a percentage. */\nexport function percent(n: number): string { return n + '%'; }\n", path: "format.ts", files: { "index.ts": "/** Entry. */\nimport { money } from './format';\nconsole.log(money(1));\n" }, ownProject: true },
+        { code: "/** Formatting helpers. */\nexport function money(n: number): string { return '$' + n; }\n\n/** Formats a percentage. Nothing calls it. */\nfunction percent(n: number): string { return n + '%'; }\n", path: "format.ts", files: { "index.ts": "/** Entry. */\nimport { money } from './format';\nconsole.log(money(1));\n" }, ownProject: true },
       ],
     },
   },
@@ -1945,10 +1945,10 @@ export const RULE_REGISTRY: Record<string, Readonly<RuleRegistryEntry>> = {
     thresholds: [],
     samples: {
       valid: [
-        { code: "/** A banner. */\nimport './banner.css';\nexport function Banner() {\n  return <div className=\"banner\">Hi</div>;\n}\n", path: "Banner.tsx", files: { "banner.css": ".banner {\n  color: red;\n  padding-top: 8px;\n}\n" }, ownProject: true, nearMiss: true },
+        { code: "/** A banner. */\nexport function Banner() {\n  return <div className=\"pt-[8px] text-red-500\" style={{ margin: '4px' }}>Hi</div>;\n}\n", path: "Banner.tsx", files: {  }, ownProject: true, nearMiss: true },
       ],
       invalid: [
-        { code: "/** A banner. */\nimport './banner.css';\nexport function Banner() {\n  return <div className=\"banner\" style={{ paddingTop: '8px' }}>Hi</div>;\n}\n", path: "Banner.tsx", files: { "banner.css": ".banner {\n  color: red;\n}\n" }, ownProject: true },
+        { code: "/** A banner. */\nimport styled from 'styled-components';\n\nconst Wrap = styled.div`\n  color: red;\n`;\n\nexport function Banner() {\n  return <Wrap className=\"pt-[8px]\" style={{ margin: '4px' }}>Hi</Wrap>;\n}\n", path: "Banner.tsx", files: {  }, ownProject: true },
       ],
     },
   },
@@ -2007,10 +2007,10 @@ export const RULE_REGISTRY: Record<string, Readonly<RuleRegistryEntry>> = {
     thresholds: ['pairConfidence'],
     samples: {
       valid: [
-        { code: "/** Counts widgets. */\nimport { openDb, closeDb } from './db';\n\nexport function countWidgets(): number {\n  const h = openDb();\n  closeDb(h);\n  return h;\n}\n", path: "widget.ts", files: CONVENTION_PAIR_CORPUS, ownProject: true, nearMiss: true },
+        { code: "/** Counts widgets. */\nimport { connect } from './db';\n\nexport function countWidgets(): number {\n  const conn = connect();\n  const total = conn.count('widgets');\n  conn.release();\n  return total;\n}\n", path: "widget.ts", files: CONVENTION_PAIR_CORPUS, ownProject: true, nearMiss: true },
       ],
       invalid: [
-        { code: "/** Counts widgets. */\nimport { openDb } from './db';\n\nexport function countWidgets(): number {\n  const h = openDb();\n  return h;\n}\n", path: "widget.ts", files: CONVENTION_PAIR_CORPUS, ownProject: true },
+        { code: "/** Counts widgets. */\nimport { connect } from './db';\n\nexport function countWidgets(): number {\n  const conn = connect();\n  return conn.count('widgets');\n}\n", path: "widget.ts", files: CONVENTION_PAIR_CORPUS, ownProject: true },
       ],
     },
   },

@@ -523,20 +523,40 @@ export function checkErrorBoundaryUsage(scanResults: ComponentScanResult[]): Rea
   if (componentsWithErrorBoundary.size === 0 && !hasConventionErrorBoundary) {
     const totalComponents = scanResults.reduce((sum, r) => sum + r.components.length, 0);
     
-    if (totalComponents > 10) { // Only warn for apps with significant components
+    const root = appRoot(scanResults);
+    if (totalComponents > 10 && root) { // Only warn for apps with significant components
       violations.push({
-        file: 'app-level',
-        line: 1,
+        file: root.filePath,
+        line: root.lineNumber,
         severity: 'severe',
-        message: 'No error boundaries found in the application',
+        message: `No error boundaries found in the application: a render error anywhere below ${root.name} unmounts the whole tree`,
+        componentName: root.name,
         rule: 'no-error-boundary',
         violationType: 'no-error-boundary',
-        suggestion: 'Add at least one error boundary component to handle unexpected errors gracefully'
+        suggestion: `Wrap what ${root.name} renders in an error boundary: a class component with \`static getDerivedStateFromError\` (or \`componentDidCatch\`) that renders a fallback, ` +
+          'or a library boundary such as react-error-boundary. One boundary at the root protects every component below it.'
       });
     }
   }
   
   return violations;
+}
+
+/**
+ * The app's root component, where an app-level finding is anchored: among the
+ * components no other component renders, the one rendering the most.
+ * @param scanResults Per-file component scan results.
+ * @returns The root, or null when there are no components.
+ */
+function appRoot(scanResults: ComponentScanResult[]): ComponentMetadata | null {
+  const all = scanResults.flatMap((r) => r.components.filter((c) => !c.renderHelper));
+  const rendered = new Set(all.flatMap((c) => c.jsxElements ?? []));
+  const tops = all.filter((c) => !rendered.has(c.name));
+  let root: ComponentMetadata | null = null;
+  for (const c of tops.length > 0 ? tops : all) {
+    if (!root || (c.jsxElements?.length ?? 0) > (root.jsxElements?.length ?? 0)) root = c;
+  }
+  return root;
 }
 
 /** Intrinsic element → wrapper component descriptor. */

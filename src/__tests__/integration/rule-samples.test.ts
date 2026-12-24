@@ -36,7 +36,7 @@ function extFor(code: string): string {
 const SAMPLE_CONFIG = { analyzerConfigs: { documentation: { fileHeaders: true }, react: { requirePropTypes: true, requireMemoization: true } } };
 
 /** The packages the samples import, declared so undeclared-import judges only its own samples. */
-const SAMPLE_DEPENDENCIES = { react: '^18.0.0', 'react-dom': '^18.0.0', 'prop-types': '^15.0.0', vitest: '^1.0.0', zod: '^3.0.0', 'better-sqlite3': '^11.0.0' };
+const SAMPLE_DEPENDENCIES = { react: '^18.0.0', 'react-dom': '^18.0.0', 'prop-types': '^15.0.0', vitest: '^1.0.0', zod: '^3.0.0', 'better-sqlite3': '^11.0.0', 'styled-components': '^6.0.0' };
 
 const slug = (rule: string): string => rule.replace(/[^a-z0-9]+/gi, '_');
 /** One sample: its file, its directory (a finding anywhere in it is the sample's), its companions. */
@@ -131,14 +131,9 @@ afterAll(() => {
  * fail, so a rule that starts passing must come off this list.
  */
 const PENDING: ReadonlySet<string> = new Set([
-  'conventions/usage-pair',
   'cross-domain/uncovered-risk',
   'dry/diverging-clone',
   'missing-props',
-  'no-error-boundary',
-  'orphaned-nodes',
-  'raw-element',
-  'styles/mechanism-mixing',
 ]);
 
 const fired = (s: Site): boolean => violations.some((v) => v.rule === s.rule && v.file.startsWith(`${s.home}/`));
