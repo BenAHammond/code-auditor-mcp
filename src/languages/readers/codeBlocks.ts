@@ -20,6 +20,7 @@
  * pure-data decision the rule can reproduce.
  */
 
+import { walkASTNodes } from '../astWalk.js';
 import type { ReaderFile } from '../readerFile.js';
 import * as crypto from 'crypto';
 import type { AST, LanguageAdapter, ASTNode, RecordParts } from '../types.js';
@@ -108,12 +109,7 @@ function countLines(text: string): number {
 
 /** Walk the AST depth-first, invoking the callback on every node. */
 function walkAST(node: ASTNode, callback: (node: ASTNode) => void): void {
-  callback(node);
-  if (node.children) {
-    for (const child of node.children) {
-      walkAST(child, callback);
-    }
-  }
+  walkASTNodes(node, (n) => { callback(n); });
 }
 
 // ── Blocks ────────────────────────────────────────────────────────────────────

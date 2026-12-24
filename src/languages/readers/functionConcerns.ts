@@ -29,6 +29,7 @@
  *     does not register (a route handler that logs does not become "mixed").
  */
 
+import { walkASTNodes } from '../astWalk.js';
 import type { ASTNode, ImportInfo, LanguageAdapter } from '../types.js';
 
 /** The concern categories a function can span. */
@@ -289,19 +290,15 @@ export function detectFunctionConcerns(
 ): Set<FunctionConcern> {
   const concerns = new Set<FunctionConcern>();
 
-  const visit = (node: ASTNode, isRoot: boolean): void => {
-    if (!isRoot && adapter.isFunctionBoundary(node)) return;
+  walkASTNodes(functionNode, (node) => {
+    if (node !== functionNode && adapter.isFunctionBoundary(node)) return false;
 
     const callee = adapter.callTarget(node)?.callee;
     if (callee) {
       const concern = classifyCall(getText(callee), packageOf, delegated);
       if (concern) concerns.add(concern);
     }
-
-    for (const child of node.children ?? []) visit(child, false);
-  };
-
-  visit(functionNode, true);
+  });
   return concerns;
 }
 

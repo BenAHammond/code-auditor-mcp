@@ -342,19 +342,33 @@ function bindingFromField(node: ASTNode, adapter: LanguageAdapter, sourceCode: s
  * {@link classifyValue} at the point of use, where the file's provenance and
  * bindings are known.
  */
+/** Expressions a value descriptor reads through to their first operand. */
+const UNWRAPPED_TYPES = new Set(['await_expression', 'parenthesized_expression', 'binary_expression', 'ternary_expression']);
+
+/** The first operand of an unwrapped expression: past `await`, parentheses and operators. */
+function firstOperand(node: ASTNode, adapter: LanguageAdapter): ASTNode | null {
+  const { type } = node;
+  for (const child of adapter.getChildren(node)) {
+    if (type === 'await_expression' && child.type === 'await') continue;
+    if (type === 'parenthesized_expression' && (child.type === '(' || child.type === ')')) continue;
+    if ((type === 'binary_expression' || type === 'ternary_expression') && isPunctuation(child.type)) continue;
+    return child;
+  }
+  return null;
+}
+
 function describeValue(node: ASTNode, adapter: LanguageAdapter, sourceCode: string): ValueDescriptor {
   const { type } = node;
   if (NON_HANDLE_VALUE_TYPES.has(type)) return { kind: 'literal' };
   if (type === 'identifier') return { kind: 'identifier', name: adapter.getNodeText(node, sourceCode) ?? '' };
 
-  if (type === 'await_expression' || type === 'parenthesized_expression' || type === 'binary_expression' || type === 'ternary_expression') {
-    for (const child of adapter.getChildren(node)) {
-      if (type === 'await_expression' && child.type === 'await') continue;
-      if (type === 'parenthesized_expression' && (child.type === '(' || child.type === ')')) continue;
-      if ((type === 'binary_expression' || type === 'ternary_expression') && isPunctuation(child.type)) continue;
-      return { kind: 'unwrap', operand: describeValue(child, adapter, sourceCode) };
-    }
-    return { kind: 'unwrap', operand: null };
+  if (UNWRAPPED_TYPES.has(type)) {
+    // Every reader treats an unwrap as its operand, so a run of them (a
+    // 20,000-term concatenation is a 20,000-deep chain) is read in a loop and
+    // described as one unwrap of the innermost value, not by recursion.
+    let inner: ASTNode | null = node;
+    while (inner && UNWRAPPED_TYPES.has(inner.type)) inner = firstOperand(inner, adapter);
+    return { kind: 'unwrap', operand: inner ? describeValue(inner, adapter, sourceCode) : null };
   }
 
   if (adapter.constructedType(node)) {

@@ -7,6 +7,7 @@
  * `provenance.ts` folds — so this module must not import `handleIdentification`
  * (that import made the two modules a cycle).
  */
+import { walkASTNodes, walkASTNodesWithState } from '../astWalk.js';
 import type { AST, LanguageAdapter, ASTNode } from '../types.js';
 import { DB_PACKAGES, handleTypesForPackage } from '../provenance/tsEcosystem.js';
 import { buildBindingEnv, extractInterfaceFields, getCallExpressionCallee, constructedName } from '../provenance/receiverRoot.js';
@@ -309,13 +310,10 @@ export type ASTVisitor = (node: ASTNode, parent: ASTNode | null) => void;
  * @param visitor - Called on every node with its parent.
  */
 export function walkAST(root: ASTNode, visitor: ASTVisitor): void {
-  function walk(node: ASTNode, parent: ASTNode | null): void {
+  walkASTNodesWithState<ASTNode | null>(root, null, (node, parent) => {
     visitor(node, parent);
-    for (const child of node.children ?? []) {
-      walk(child, node);
-    }
-  }
-  walk(root, null);
+    return node;
+  });
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -378,16 +376,13 @@ export function collectClassCallExpressions(cls: ASTNode, adapter: LanguageAdapt
     'generator_function_declaration',
     'generator_function',
   ]);
-  const walk = (node: ASTNode): void => {
-    for (const child of adapter.getChildren(node)) {
-      if (NESTED_SKIP.has(child.type)) continue;
-      if (child.type === 'call_expression' || child.type === 'new_expression') {
-        expressions.push(child);
-      }
-      walk(child);
+  walkASTNodes(cls, (child) => {
+    if (child === cls) return;
+    if (NESTED_SKIP.has(child.type)) return false;
+    if (child.type === 'call_expression' || child.type === 'new_expression') {
+      expressions.push(child);
     }
-  };
-  walk(cls);
+  });
   return expressions;
 }
 
@@ -401,14 +396,11 @@ export function collectClassCallExpressions(cls: ASTNode, adapter: LanguageAdapt
  */
 export function collectOwnCallExpressions(fn: ASTNode, adapter: LanguageAdapter): ASTNode[] {
   const calls: ASTNode[] = [];
-  const walk = (node: ASTNode): void => {
-    for (const child of adapter.getChildren(node)) {
-      if (FUNCTION_NODE_TYPES.has(child.type)) continue;
-      if (child.type === 'call_expression') calls.push(child);
-      walk(child);
-    }
-  };
-  walk(fn);
+  walkASTNodes(fn, (child) => {
+    if (child === fn) return;
+    if (FUNCTION_NODE_TYPES.has(child.type)) return false;
+    if (child.type === 'call_expression') calls.push(child);
+  });
   return calls;
 }
 
@@ -611,13 +603,13 @@ export function forwardingCalls(fn: ASTNode, adapter: LanguageAdapter, sourceCod
   const params = functionParameterNames(fn, adapter, sourceCode);
   if (params.every((p) => p === null)) return [];
   const out: ForwardingCall[] = [];
-  const visit = (node: ASTNode, visible: readonly (string | null)[]): void => {
-    for (const child of adapter.getChildren(node)) {
+  const visit = (start: ASTNode, params: readonly (string | null)[]): void => walkASTNodesWithState(start, params, (child, visible) => {
+      if (child === start) return visible;
       let inner = visible;
       if (FUNCTION_NODE_TYPES.has(child.type)) {
         const shadowed = new Set(functionParameterNames(child, adapter, sourceCode));
         inner = visible.map((p) => (p !== null && shadowed.has(p) ? null : p));
-        if (inner.every((p) => p === null)) continue;
+        if (inner.every((p) => p === null)) return false;
       } else if (child.type === 'call_expression') {
         const callee = getCallExpressionCallee(child, adapter);
         const args = adapter.getChildren(child).find((c) => c.type === 'arguments');
@@ -630,9 +622,8 @@ export function forwardingCalls(fn: ASTNode, adapter: LanguageAdapter, sourceCod
           if (paramArgs.some((i) => i !== null)) out.push({ callee: adapter.getNodeText(callee, sourceCode), paramArgs });
         }
       }
-      visit(child, inner);
-    }
-  };
+      return inner;
+    });
   for (const child of adapter.getChildren(fn)) {
     if (child.type !== 'formal_parameters') visit(child, params);
   }
@@ -660,21 +651,19 @@ export function wrapperSqlParams(fn: ASTNode, adapter: LanguageAdapter, sourceCo
     const i = params.indexOf(name);
     if (i >= 0) positions.add(i);
   };
-  const visit = (node: ASTNode): void => {
-    for (const child of adapter.getChildren(node)) {
-      if (FUNCTION_NODE_TYPES.has(child.type)) continue;
-      if (child.type === 'shorthand_property_identifier' && adapter.getNodeText(child, sourceCode) === 'sql') {
-        credit('sql');
-        continue;
-      }
-      if (child.type === 'pair') {
-        const [key, value] = adapter.getChildren(child).filter((c) => c.type !== ':');
-        const keyText = key ? stripSqlQuotes(adapter.getNodeText(key, sourceCode) ?? '') : '';
-        if (keyText === 'sql' && value?.type === 'identifier') credit(adapter.getNodeText(value, sourceCode));
-      }
-      visit(child);
+  const visit = (start: ASTNode): void => walkASTNodes(start, (child) => {
+    if (child === start) return;
+    if (FUNCTION_NODE_TYPES.has(child.type)) return false;
+    if (child.type === 'shorthand_property_identifier' && adapter.getNodeText(child, sourceCode) === 'sql') {
+      credit('sql');
+      return false;
     }
-  };
+    if (child.type === 'pair') {
+      const [key, value] = adapter.getChildren(child).filter((c) => c.type !== ':');
+      const keyText = key ? stripSqlQuotes(adapter.getNodeText(key, sourceCode) ?? '') : '';
+      if (keyText === 'sql' && value?.type === 'identifier') credit(adapter.getNodeText(value, sourceCode));
+    }
+  });
   for (const call of collectOwnCallExpressions(fn, adapter)) {
     if (!isD1RestCall(call, adapter, sourceCode)) continue;
     for (const arg of adapter.callArguments(call).slice(1)) visit(arg);

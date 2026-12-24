@@ -2,6 +2,7 @@
  * Where code names tables: ORM calls, query builders, collection adapters, and SQL passed to query calls (read through local constants and parameters), plus the function and string-fragment spans the schema-usage reader re-homes them to.
  */
 
+import { walkASTNodes } from '../astWalk.js';
 import { goSqlArgument } from '../go/goSqlSafety.js';
 import { receiverIsThisRooted } from './dataAccessSyntax.js';
 import { getRawNode } from '../tree-sitter/rawNode.js';
@@ -992,18 +993,15 @@ function callbackReturns(fn: ASTNode, adapter: LanguageAdapter): ASTNode[] {
   if (!body) return [];
   if (!adapter.isStatementBoundary(body)) return [body];
   const out: ASTNode[] = [];
-  const visit = (node: ASTNode): void => {
-    for (const child of adapter.getChildren(node)) {
-      if (opensFunctionScope(child, adapter)) continue;
-      const value = adapter.returnedValue(child);
-      if (value) {
-        out.push(value);
-        continue;
-      }
-      visit(child);
+  walkASTNodes(body, (child) => {
+    if (child === body) return;
+    if (opensFunctionScope(child, adapter)) return false;
+    const value = adapter.returnedValue(child);
+    if (value) {
+      out.push(value);
+      return false;
     }
-  };
-  visit(body);
+  });
   return out;
 }
 
@@ -1103,7 +1101,7 @@ export interface FunctionSpan {
  */
 export function extractEnclosingFunctionSpans(ast: AST, adapter: LanguageAdapter): FunctionSpan[] {
   const spans: FunctionSpan[] = [];
-  const walk = (node: ASTNode) => {
+  walkASTNodes(ast.root, (node) => {
     if (opensFunctionScope(node, adapter)) {
       spans.push({
         startLine: node.location.start.line,
@@ -1113,11 +1111,7 @@ export function extractEnclosingFunctionSpans(ast: AST, adapter: LanguageAdapter
         name: adapter.getNodeName(node),
       });
     }
-    if (node.children) {
-      for (const child of node.children) walk(child);
-    }
-  };
-  walk(ast.root);
+  });
   return spans;
 }
 
@@ -1149,7 +1143,7 @@ export interface StringFragmentSpan {
  */
 export function extractStringFragmentSpans(ast: AST, adapter: LanguageAdapter): StringFragmentSpan[] {
   const spans: StringFragmentSpan[] = [];
-  const walk = (node: ASTNode) => {
+  walkASTNodes(ast.root, (node) => {
     if (adapter.isStringContent(node)) {
       spans.push({
         startLine: node.location.start.line,
@@ -1158,11 +1152,7 @@ export function extractStringFragmentSpans(ast: AST, adapter: LanguageAdapter): 
         endColumn: node.location.end.column,
       });
     }
-    if (node.children) {
-      for (const child of node.children) walk(child);
-    }
-  };
-  walk(ast.root);
+  });
   return spans;
 }
 

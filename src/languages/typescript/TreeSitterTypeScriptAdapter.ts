@@ -14,6 +14,8 @@
  * subclass method, so those must live in one class).
  */
 
+import { walkASTNodes } from '../astWalk.js';
+import { collectParseErrors } from '../tree-sitter/parseErrors.js';
 import type { FunctionBlock } from '../../facts/symbols.js';
 import { functionBlocksOf, type BlockGrammar } from '../tree-sitter/blockStatements.js';
 import { matchesNodePattern } from '../nodePattern.js';
@@ -177,35 +179,9 @@ const SAFE_STRING_NODE: ASTNode = {
 class TsTraversalHelpers {
   /** Walk all ASTNodes in a tree (depth-first). */
   protected walk(node: ASTNode, visitor: (node: ASTNode) => void): void {
-    visitor(node);
-    if (node.children) {
-      for (const child of node.children) {
-        this.walk(child, visitor);
-      }
-    }
+    walkASTNodes(node, (n) => visitor(n));
   }
 
-  /** Walk all TreeSitterNodes in a tree (depth-first). */
-  protected walkRaw(node: TreeSitterNode, visitor: (node: TreeSitterNode) => void): void {
-    visitor(node);
-    for (const child of node.children) {
-      this.walkRaw(child, visitor);
-    }
-  }
-
-  /** Collect ERROR nodes from tree-sitter's error recovery. */
-  protected collectErrors(node: TreeSitterNode, errors: ParseError[]): void {
-    if (node.type === 'ERROR' || node.isError) {
-      errors.push({
-        message: `Parse error near "${node.text.slice(0, 50)}"`,
-        location: toSourceLocation(node),
-        severity: 'error',
-      });
-    }
-    for (const child of node.children) {
-      this.collectErrors(child, errors);
-    }
-  }
 
   /** Find the first named child matching one of the given types. */
   protected findFirstNamedChild(
@@ -929,7 +905,7 @@ class TsPublicApi extends TsExtraction {
     const errors: ParseError[] = [];
 
     // Collect ERROR nodes as parse errors
-    this.collectErrors(tree.rootNode, errors);
+    errors.push(...collectParseErrors(tree.rootNode));
 
     const root = toASTNode(tree.rootNode, undefined, lang);
 

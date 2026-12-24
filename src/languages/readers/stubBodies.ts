@@ -20,6 +20,7 @@
  *   pass. No linter names it: SonarJS S3516 skips single-return functions.
  *   Anchored on the `return`, so an edit that only empties the body is judged.
  */
+import { walkASTNodesWithState } from '../astWalk.js';
 import type { ASTNode } from '../types.js';
 import { GO_STUB_SYNTAX } from '../go/stubSyntax.js';
 import { TS_STUB_SYNTAX } from '../typescript/stubSyntax.js';
@@ -116,8 +117,16 @@ export function findStubBodies(root: ASTNode, source: string, language: string):
     return binder ? text(binder) : '(anonymous)';
   };
 
-  const visit = (node: ASTNode, parents: readonly ASTNode[]): void => {
+  /** A node's ancestors as a linked chain, nearest first: copying an array per level is quadratic in depth. */
+  type Ancestry = { node: ASTNode; up: Ancestry } | null;
+  const listOf = (chain: Ancestry): ASTNode[] => {
+    const out: ASTNode[] = [];
+    for (let link = chain; link; link = link.up) out.push(link.node);
+    return out.reverse();
+  };
+  walkASTNodesWithState<{ chain: Ancestry }>(root, { chain: null }, (node, { chain }) => {
     if (syntax.isFunction(node)) {
+      const parents = listOf(chain);
       const statement = soleStatement(syntax.bodyOf(node));
       const abstract = syntax.isAbstractMember(node, parents);
       if (statement && isStubStatement(statement) && !abstract) {
@@ -133,9 +142,7 @@ export function findStubBodies(root: ASTNode, source: string, language: string):
     } else if (syntax.isEmptyCatch(node)) {
       out.push({ line: node.location.start.line, column: node.location.start.column + 1, kind: 'empty-catch', construct: 'catch' });
     }
-    const next = [...parents, node];
-    for (const child of node.children ?? []) visit(child, next);
-  };
-  visit(root, []);
+    return { chain: { node, up: chain } };
+  });
   return out.sort((a, b) => a.line - b.line || a.column - b.column);
 }

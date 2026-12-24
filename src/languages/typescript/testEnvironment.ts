@@ -6,6 +6,7 @@
  * read: it means "on a CI machine", not "under test".
  */
 
+import { walkASTNodes } from '../astWalk.js';
 import type { ASTNode } from '../types.js';
 import type { TestEnvironmentRead } from '../../facts/shortcuts.js';
 
@@ -36,7 +37,7 @@ export function tsTestEnvironmentReads(root: ASTNode, source: string): TestEnvir
   const text = (n: ASTNode): string => source.slice(n.range[0], n.range[1]).replace(/\s+/g, '');
   const isTestString = (n: ASTNode | undefined): boolean => !!n && n.type === 'string' && /^(['"])test\1$/.test(text(n));
   const collected = readCollector(source);
-  const visit = (node: ASTNode): void => {
+  walkASTNodes(root, (node) => {
     if (node.type === 'binary_expression') {
       const [left, op, right] = node.children ?? [];
       if (op && EQUALITY.has(op.type) && left && right
@@ -44,8 +45,6 @@ export function tsTestEnvironmentReads(root: ASTNode, source: string): TestEnvir
     } else if ((node.type === 'member_expression' || node.type === 'subscript_expression') && RUNNER_MARKER.test(text(node))) {
       collected.at(node);
     }
-    for (const child of node.children ?? []) visit(child);
-  };
-  visit(root);
+  });
   return collected.reads();
 }

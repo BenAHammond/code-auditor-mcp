@@ -16,6 +16,7 @@
  * A conditional early return (`if (!items.length) return []`) leaves the code
  * after it reachable and is not reported.
  */
+import { walkASTNodes } from '../astWalk.js';
 import type { ASTNode } from '../types.js';
 import { GO_SHORT_CIRCUIT_SYNTAX } from '../go/shortCircuitSyntax.js';
 import { TS_SHORT_CIRCUIT_SYNTAX } from '../typescript/shortCircuitSyntax.js';
@@ -139,11 +140,9 @@ function constantTest(w: Walk, test: ASTNode | undefined, loop: boolean): void {
  */
 export function findShortCircuits(root: ASTNode, source: string, language: string): ShortCircuit[] {
   const w: Walk = { syntax: SYNTAX[language] ?? TS_SHORT_CIRCUIT_SYNTAX, text: (n) => source.slice(n.range[0], n.range[1]), out: [] };
-  const visit = (node: ASTNode): void => {
+  walkASTNodes(root, (node) => {
     if (w.syntax.isStatementList(node)) unreachableAfter(w, node);
     for (const { test, loop } of w.syntax.tests(node)) constantTest(w, test, loop);
-    for (const child of node.children ?? []) visit(child);
-  };
-  visit(root);
+  });
   return w.out.sort((a, b) => a.line - b.line || a.column - b.column);
 }

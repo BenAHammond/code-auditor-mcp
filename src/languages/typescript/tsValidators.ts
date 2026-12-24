@@ -42,14 +42,17 @@ function rootOf(n: TreeSitterNode): TreeSitterNode {
 
 /** `a`, `a.b.c` (non-computed members); null for anything else. */
 function memberPath(n: TreeSitterNode): string | null {
-  const x = unparen(n);
-  if (x.type === 'identifier' || x.type === 'this') return x.text;
-  if (x.type !== 'member_expression') return null;
-  const object = x.childForFieldName('object');
-  const property = x.childForFieldName('property');
-  if (!object || property?.type !== 'property_identifier') return null;
-  const base = memberPath(object);
-  return base ? `${base}.${property.text}` : null;
+  // Read outward-in in a loop: a long `a.b.c…` chain must not overflow the stack.
+  const properties: string[] = [];
+  for (let x = unparen(n); ; ) {
+    if (x.type === 'identifier' || x.type === 'this') return [x.text, ...properties.reverse()].join('.');
+    if (x.type !== 'member_expression') return null;
+    const object = x.childForFieldName('object');
+    const property = x.childForFieldName('property');
+    if (!object || property?.type !== 'property_identifier') return null;
+    properties.push(property.text);
+    x = unparen(object);
+  }
 }
 
 /** The top-level declarations of a program, unwrapping `export`. */
@@ -283,9 +286,15 @@ const NESTED_FUNCTIONS = new Set(['function_declaration', 'function_expression',
 
 /** Could a statement return normally (a `return` outside a nested function)? */
 function mayReturn(n: TreeSitterNode): boolean {
-  if (n.type === 'return_statement') return true;
-  if (NESTED_FUNCTIONS.has(n.type)) return false;
-  return n.namedChildren.some(mayReturn);
+  // Iterative: a deep expression chain must not overflow the stack.
+  const stack: TreeSitterNode[] = [n];
+  while (stack.length > 0) {
+    const node = stack.pop() as TreeSitterNode;
+    if (node.type === 'return_statement') return true;
+    if (NESTED_FUNCTIONS.has(node.type)) continue;
+    for (const child of node.namedChildren) if (child) stack.push(child);
+  }
+  return false;
 }
 
 /**
@@ -345,11 +354,18 @@ function enclosingBody(n: TreeSitterNode): TreeSitterNode {
 
 /** Is `path` (or a prefix of it) assigned in `root`, at or after `from`? */
 function assigns(root: TreeSitterNode, path: string, from = 0): boolean {
-  if (root.startIndex >= from && (root.type === 'assignment_expression' || root.type === 'augmented_assignment_expression')) {
-    const target = memberPath(root.childForFieldName('left')!);
-    if (target !== null && (path === target || path.startsWith(`${target}.`))) return true;
+  // Iterative: a deep expression chain must not overflow the stack.
+  const stack: TreeSitterNode[] = [root];
+  while (stack.length > 0) {
+    const node = stack.pop() as TreeSitterNode;
+    if (node.startIndex >= from && (node.type === 'assignment_expression' || node.type === 'augmented_assignment_expression')) {
+      const left = node.childForFieldName('left');
+      const target = left ? memberPath(left) : null;
+      if (target !== null && (path === target || path.startsWith(`${target}.`))) return true;
+    }
+    for (const child of node.namedChildren) if (child) stack.push(child);
   }
-  return root.namedChildren.some((c) => assigns(c, path, from));
+  return false;
 }
 
 /**

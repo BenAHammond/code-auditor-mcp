@@ -15,6 +15,7 @@
  * adapter so no single class exceeds the SOLID class-size threshold.
  */
 
+import { collectParseErrors } from './parseErrors.js';
 import type { FunctionBlock } from '../../facts/symbols.js';
 import { matchesNodePattern } from '../nodePattern.js';
 import type { Node as TreeSitterNode } from 'web-tree-sitter';
@@ -70,7 +71,7 @@ class CssParserCore {
     if (!tree) throw new Error(`Failed to parse ${lang.toUpperCase()} file: ${filePath}`);
 
     const errors: ParseError[] = [];
-    this.collectErrors(tree.rootNode, errors);
+    errors.push(...collectParseErrors(tree.rootNode));
 
     const root = toASTNode(tree.rootNode, undefined, lang);
 
@@ -84,19 +85,6 @@ class CssParserCore {
 
     sourceCodeMap.set(ast, content);
     return ast;
-  }
-
-  private collectErrors(node: TreeSitterNode, errors: ParseError[]): void {
-    if (node.type === 'ERROR' || node.isError) {
-      errors.push({
-        message: `Parse error near "${node.text.slice(0, 50)}"`,
-        location: toSourceLocation(node),
-        severity: 'error',
-      });
-    }
-    for (const child of node.children) {
-      this.collectErrors(child, errors);
-    }
   }
 }
 

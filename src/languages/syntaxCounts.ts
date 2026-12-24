@@ -6,6 +6,7 @@
  * the reader's own file type.
  */
 
+import { walkASTNodes } from './astWalk.js';
 import type { ReaderFile } from './readerFile.js';
 import type { ASTNode, LanguageAdapter } from './types.js';
 import { countSqlKeywordOccurrences } from './readers/dynamicSqlCandidates.js';
@@ -112,11 +113,9 @@ const EXPORT_DECLARATION_TYPES = new Set([
  *  share the producer's traversal. */
 function walkMatching(root: ASTNode, adapter: LanguageAdapter, pred: (n: ASTNode) => boolean): ASTNode[] {
   const out: ASTNode[] = [];
-  const walk = (n: ASTNode): void => {
+  walkASTNodes(root, (n) => {
     if (pred(n)) out.push(n);
-    for (const c of adapter.getChildren(n)) walk(c);
-  };
-  walk(root);
+  });
   return out;
 }
 

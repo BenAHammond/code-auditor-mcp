@@ -11,6 +11,8 @@
  * method's callee lives in an ancestor class.
  */
 
+import { walkASTNodes } from '../astWalk.js';
+import { collectParseErrors } from '../tree-sitter/parseErrors.js';
 import type { FunctionBlock } from '../../facts/symbols.js';
 import { functionBlocksOf, type BlockGrammar } from '../tree-sitter/blockStatements.js';
 import path from 'node:path';
@@ -148,33 +150,9 @@ class GoTraversalHelpers {
   // -- Tree traversal helpers ------------------------------------------------
 
   protected walk(node: ASTNode, visitor: (node: ASTNode) => void): void {
-    visitor(node);
-    if (node.children) {
-      for (const child of node.children) {
-        this.walk(child, visitor);
-      }
-    }
+    walkASTNodes(node, (n) => visitor(n));
   }
 
-  protected walkRaw(node: TreeSitterNode, visitor: (node: TreeSitterNode) => void): void {
-    visitor(node);
-    for (const child of node.children) {
-      this.walkRaw(child, visitor);
-    }
-  }
-
-  protected collectErrors(node: TreeSitterNode, errors: ParseError[]): void {
-    if (node.type === 'ERROR' || node.isError) {
-      errors.push({
-        message: `Parse error near "${node.text.slice(0, 50)}"`,
-        location: toSourceLocation(node),
-        severity: 'error',
-      });
-    }
-    for (const child of node.children) {
-      this.collectErrors(child, errors);
-    }
-  }
 
   protected extractName(node: TreeSitterNode): string | null {
     switch (node.type) {
@@ -545,7 +523,7 @@ class GoParserCore extends GoAnalysis {
     if (!tree) throw new Error(`Failed to parse Go file: ${filePath}`);
 
     const errors: ParseError[] = [];
-    this.collectErrors(tree.rootNode, errors);
+    errors.push(...collectParseErrors(tree.rootNode));
 
     const root = toASTNode(tree.rootNode, undefined, 'go');
 

@@ -15,6 +15,7 @@
  * - golangci `nolintlint` (`require-specific`): `//nolint` must name the
  *   linters it silences.
  */
+import { walkASTNodes } from '../astWalk.js';
 import type { ASTNode, LanguageAdapter } from '../types.js';
 import { GO_SILENCE_SYNTAX } from '../go/silenceSyntax.js';
 import { TS_SILENCE_SYNTAX } from '../typescript/silenceSyntax.js';
@@ -64,8 +65,7 @@ export { testFocusKind } from '../typescript/silenceSyntax.js';
 
 /** Walk the tree depth-first. */
 function walk(node: ASTNode, visit: (node: ASTNode) => void): void {
-  visit(node);
-  for (const child of node.children ?? []) walk(child, visit);
+  walkASTNodes(node, (n) => { visit(n); });
 }
 
 /**

@@ -3,6 +3,7 @@
  * (every written `any`), a double cast `x as unknown as T` (reported once, on
  * the outer cast), and `@typescript-eslint/no-non-null-assertion` (`x!`).
  */
+import { walkASTNodes } from '../astWalk.js';
 import type { ASTNode } from '../types.js';
 import type { TypeEscape } from '../readers/typeEscapes.js';
 
@@ -24,7 +25,7 @@ export function tsTypeEscapes(root: ASTNode, source: string): TypeEscape[] {
   const claimed = new Set<ASTNode>();
   const isAny = (n: ASTNode | undefined): boolean => !!n && n.type === 'predefined_type' && text(n) === 'any';
 
-  const visit = (node: ASTNode): void => {
+  walkASTNodes(root, (node) => {
     if (claimed.has(node)) {
       // An inner cast or `any` already reported by its enclosing construct.
     } else if (node.type === 'as_expression') {
@@ -47,8 +48,6 @@ export function tsTypeEscapes(root: ASTNode, source: string): TypeEscape[] {
     } else if (node.type === 'non_null_expression') {
       at(node, '!', 'a non-null assertion claims the value is present without checking');
     }
-    for (const child of node.children ?? []) visit(child);
-  };
-  visit(root);
+  });
   return out;
 }

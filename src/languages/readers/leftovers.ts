@@ -11,6 +11,7 @@
  *   stdout. A program whose stdout is its output prints on purpose, so a file
  *   that opens with a `#!` line and a Go `package main` are not read for prints.
  */
+import { walkASTNodes } from '../astWalk.js';
 import type { ASTNode, LanguageAdapter } from '../types.js';
 import { GO_LEFTOVER_SYNTAX } from '../go/leftoverSyntax.js';
 import { TS_LEFTOVER_SYNTAX } from '../typescript/leftoverSyntax.js';
@@ -71,7 +72,7 @@ export function findLeftovers(root: ASTNode, source: string, adapter: LanguageAd
   const syntax = SYNTAX[adapter.name] ?? TS_LEFTOVER_SYNTAX;
   const printsAreOutput = source.startsWith('#!') || syntax.printsAreOutput(source);
 
-  const visit = (node: ASTNode): void => {
+  walkASTNodes(root, (node) => {
     const call = printsAreOutput ? null : adapter.callTarget(node);
     if (adapter.isComment(node)) {
       const marker = openingMarker(text(node));
@@ -82,8 +83,6 @@ export function findLeftovers(root: ASTNode, source: string, adapter: LanguageAd
       const callee = text(call.callee ?? node).replace(/\s+/g, '');
       if (syntax.isDebugPrint(callee)) at(node, 'debug-print', callee);
     }
-    for (const child of node.children ?? []) visit(child);
-  };
-  visit(root);
+  });
   return out.sort((a, b) => a.line - b.line || a.column - b.column);
 }

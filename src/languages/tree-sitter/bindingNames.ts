@@ -20,13 +20,16 @@ export type BindingLists = Readonly<Record<string, (n: TreeSitterNode) => Array<
  */
 export function boundNames(scope: ASTNode, lists: BindingLists, identifierType: string): Set<string> {
   const names = new Set<string>();
-  const visit = (n: TreeSitterNode): void => {
+  // Iterative: a deep expression chain must not overflow the stack.
+  const stack: TreeSitterNode[] = [getRawNode(scope)];
+  while (stack.length > 0) {
+    const n = stack.pop() as TreeSitterNode;
     const list = lists[n.type];
     for (const target of list ? list(n) : []) {
       if (target?.type === identifierType) names.add(target.text);
     }
-    for (const child of n.namedChildren) if (child) visit(child);
-  };
-  visit(getRawNode(scope));
+    const children = n.namedChildren;
+    for (let i = children.length - 1; i >= 0; i--) if (children[i]) stack.push(children[i] as TreeSitterNode);
+  }
   return names;
 }

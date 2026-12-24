@@ -174,6 +174,16 @@ export const COMPLEXITY_CASES: CaseSamples = {
 	}
 	f()
 }`),
+      // .mts/.cts are TypeScript and .mjs/.cjs JavaScript: each is parsed, not read as an empty file.
+      ...([
+        ['mts', 'export function pick(n: number): string {\n  return n > 0 ? "up" : "down";\n}'],
+        ['cts', 'function pick(n: number): string {\n  return n > 0 ? "up" : "down";\n}\nexport = pick;'],
+        ['mjs', 'export function pick(n) {\n  return n > 0 ? "up" : "down";\n}'],
+        ['cjs', 'function pick(n) {\n  return n > 0 ? "up" : "down";\n}\nmodule.exports = { pick };'],
+      ] as const).map(([extension, code]) => ({ ...shape(`a ternary in a .${extension} file`, 2, code), path: `shape.${extension}` })),
+      // A 20,000-term concatenation is converted without overflowing the stack, so the function is still read.
+      shape('a ternary beside a 20,000-term concatenation', 2,
+        `export function joined(n: number): string {\n  const all = ${Array.from({ length: 20_000 }, (_, i) => `"t${i}"`).join(' + ')};\n  return n > 0 ? all : "";\n}`),
     ],
   },
 };

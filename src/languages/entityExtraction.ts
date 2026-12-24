@@ -6,6 +6,7 @@
  * typescript/entities.ts and go/entities.ts.
  */
 
+import { walkASTNodes } from './astWalk.js';
 import type { ASTNode } from './types.js';
 import type { CrossLanguageEntity, ParameterInfo } from '../facts/crossLanguage.js';
 
@@ -91,7 +92,7 @@ export function clEntityId(filePath: string, type: string, name: string, line: n
  */
 export function clCollectCallees(node: ASTNode, sourceCode: string): string[] {
   const names = new Set<string>();
-  const walk = (n: ASTNode): void => {
+  walkASTNodes(node, (n) => {
     if (n.type === 'call_expression') {
       const fn = getFieldNode(n, 'function') ?? n.children?.[0];
       const text = fn ? getNodeText(fn, sourceCode).trim() : '';
@@ -99,9 +100,7 @@ export function clCollectCallees(node: ASTNode, sourceCode: string): string[] {
         names.add(text);
       }
     }
-    for (const child of n.children ?? []) walk(child);
-  };
-  walk(node);
+  });
   return [...names];
 }
 
@@ -149,7 +148,7 @@ const CL_DECLARATION_PARENTS = new Set([
 export function clCollectFileReferences(node: ASTNode, sourceCode: string): string[] {
   const names = new Set<string>();
   const isIdentPath = (t: string) => /^[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*$/.test(t);
-  const walk = (n: ASTNode): void => {
+  walkASTNodes(node, (n) => {
     const t = n.type;
     if (t === 'call_expression') {
       const fn = getFieldNode(n, 'function') ?? n.children?.[0];
@@ -194,9 +193,7 @@ export function clCollectFileReferences(node: ASTNode, sourceCode: string): stri
         if (text && /^[A-Za-z_$][\w$]*$/.test(text)) names.add(text);
       }
     }
-    for (const child of n.children ?? []) walk(child);
-  };
-  walk(node);
+  });
   return [...names];
 }
 
@@ -220,7 +217,7 @@ export function clCollectFileReferences(node: ASTNode, sourceCode: string): stri
 export function clCollectNamespaceBindings(root: ASTNode, sourceCode: string, lang: string): string[] {
   const names = new Set<string>();
   const unquote = (t: string) => t.replace(/^[`"']|[`"']$/g, '');
-  const walk = (n: ASTNode): void => {
+  walkASTNodes(root, (n) => {
     const t = n.type;
     if (lang === 'go' && t === 'import_spec') {
       const alias = getFieldNode(n, 'name');
@@ -236,7 +233,7 @@ export function clCollectNamespaceBindings(root: ASTNode, sourceCode: string, la
           if (/^[A-Za-z_][\w]*$/.test(cand)) names.add(cand);
         }
       }
-      return;
+      return false;
     }
     if (t === 'namespace_import') {
       const id = n.children?.find((c) => c.type === 'identifier');
@@ -254,9 +251,7 @@ export function clCollectNamespaceBindings(root: ASTNode, sourceCode: string, la
         }
       }
     }
-    for (const child of n.children ?? []) walk(child);
-  };
-  walk(root);
+  });
   return [...names];
 }
 

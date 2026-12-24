@@ -28,6 +28,7 @@
  * location containment over this plain data.
  */
 
+import { walkASTNodes } from '../astWalk.js';
 import type { ReaderFile } from '../readerFile.js';
 import type { BatchFunctionFact } from '../../facts/literals.js';
 import type { ASTNode } from '../types.js';
@@ -46,7 +47,7 @@ const BATCH_MARKERS = ['.batch(', '.transaction(', '.BeginTx(', '.Begin(', '.Sen
  */
 export function extractBatchFunctions(file: ReaderFile): BatchFunctionFact[] {
   const out: BatchFunctionFact[] = [];
-  const walk = (node: ASTNode): void => {
+  walkASTNodes(file.ast.root, (node) => {
     if (file.adapter.isFunctionBoundary(node)) {
       const loc = node.location;
       const range = node.range;
@@ -57,8 +58,6 @@ export function extractBatchFunctions(file: ReaderFile): BatchFunctionFact[] {
         }
       }
     }
-    for (const child of node.children ?? []) walk(child);
-  };
-  walk(file.ast.root);
+  });
   return out;
 }

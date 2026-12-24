@@ -3,6 +3,7 @@
  * export lists, re-exports), with the default flag and the re-export source.
  */
 
+import { walkASTNodes } from '../astWalk.js';
 import type { AST, LanguageAdapter, ASTNode } from '../types.js';
 import { getNodeText } from '../adapterBridge.js';
 
@@ -22,11 +23,9 @@ const EXPORT_DECLARATION_TYPES = new Set([
 /** Iterate an AST subtree (inclusive) for nodes matching a predicate. */
 function collectNodes(root: ASTNode, adapter: LanguageAdapter, pred: (n: ASTNode) => boolean): ASTNode[] {
   const out: ASTNode[] = [];
-  const walk = (n: ASTNode): void => {
+  walkASTNodes(root, (n) => {
     if (pred(n)) out.push(n);
-    for (const c of adapter.getChildren(n)) walk(c);
-  };
-  walk(root);
+  });
   return out;
 }
 

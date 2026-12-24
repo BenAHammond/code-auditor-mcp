@@ -18,6 +18,7 @@
  * `parse failed` (with the message) and analyzes every other file.
  */
 
+import { walkASTNodes } from '../astWalk.js';
 import type { FunctionBlock } from '../../facts/symbols.js';
 import { functionBlocksOf, type BlockGrammar } from '../tree-sitter/blockStatements.js';
 import type { Node as TreeSitterNode } from 'web-tree-sitter';
@@ -304,11 +305,7 @@ export class TreeSitterLuaAdapter extends withShapes(LuaPredicates, LUA_SHAPES) 
   /** @param ast - The tree. @param pattern - The match. @returns Every node matching `pattern`, pre-order. */
   findNodes(ast: AST, pattern: NodePattern): ASTNode[] {
     const out: ASTNode[] = [];
-    const walk = (n: ASTNode): void => {
-      if (this.matches(n, pattern)) out.push(n);
-      for (const c of n.children ?? []) walk(c);
-    };
-    walk(ast.root);
+    walkASTNodes(ast.root, (n) => { if (this.matches(n, pattern)) out.push(n); });
     return out;
   }
 

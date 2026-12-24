@@ -6,6 +6,7 @@
  * Plain `.css` files are read by cssAstExtractor.ts.
  */
 
+import { walkASTNodes } from '../astWalk.js';
 import type { AST, LanguageAdapter, ASTNode } from '../types.js';
 import type { NormalizedDeclaration, StyleMechanism, UnreadStyleSource, TailwindThemeTokens } from '../../facts/styles.js';
 import { normalizeValue, expandShorthand } from '../../core/cssValues.js';
@@ -877,14 +878,6 @@ function extractStyleBlocks(
 // AST Helpers
 // ---------------------------------------------------------------------------
 
-function walkASTNodes(node: ASTNode, visitor: (node: ASTNode) => void): void {
-  visitor(node);
-  if (node.children) {
-    for (const child of node.children) {
-      walkASTNodes(child, visitor);
-    }
-  }
-}
 
 function findChildByType(node: ASTNode, type: string): ASTNode | null {
   if (!node.children) return null;

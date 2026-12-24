@@ -10,6 +10,8 @@
  * LanguageAdapter interface.
  */
 
+import { walkASTNodes } from './astWalk.js';
+import { collectParseErrors, walkTreeSitterNodes } from './tree-sitter/parseErrors.js';
 import type { Node as TreeSitterNode } from 'web-tree-sitter';
 import type { AST, ASTNode, SourceLocation } from './types.js';
 import { LanguageRegistry } from './LanguageRegistry.js';
@@ -88,26 +90,9 @@ function parseWithTreeSitter(filePath: string, content: string): AST | null {
   const root = toASTNode(tree.rootNode, undefined, lang);
 
   const errors: Array<{ message: string; location: SourceLocation; severity: 'error' | 'warning' }> = [];
-  collectErrors(tree.rootNode, errors);
+  errors.push(...collectParseErrors(tree.rootNode));
 
   return { root, language: lang, filePath, errors, dispose: () => tree.delete() };
-}
-
-function collectErrors(node: TreeSitterNode, errors: AST['errors']): void {
-  if (node.isError || node.type === 'ERROR') {
-    errors.push({
-      message: `Parse error near "${node.text.slice(0, 40)}"`,
-      location: {
-        // +1: tree-sitter positions are 0-based; toSourceLocation invariant requires 1-based
-        start: { line: node.startPosition.row + 1, column: node.startPosition.column + 1 },
-        end: { line: node.endPosition.row + 1, column: node.endPosition.column + 1 },
-      },
-      severity: 'error',
-    });
-  }
-  for (const child of node.children) {
-    collectErrors(child, errors);
-  }
 }
 
 // ---------------------------------------------------------------------------
@@ -125,12 +110,7 @@ export function walkAST(
   visitor: (node: ASTNode, depth: number) => void,
   depth: number = 0
 ): void {
-  visitor(root, depth);
-  if (root.children) {
-    for (const child of root.children) {
-      walkAST(child, visitor, depth + 1);
-    }
-  }
+  walkASTNodes(root, (node, below) => visitor(node, depth + below));
 }
 
 /**
@@ -142,10 +122,7 @@ export function walkRaw(
   node: TreeSitterNode,
   visitor: (node: TreeSitterNode) => void
 ): void {
-  visitor(node);
-  for (const child of node.children) {
-    walkRaw(child, visitor);
-  }
+  walkTreeSitterNodes(node, visitor);
 }
 
 // ---------------------------------------------------------------------------
