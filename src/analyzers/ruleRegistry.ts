@@ -119,6 +119,15 @@ export interface RuleSamples {
   invalid: RuleSample[];
 }
 
+/** The go.mod of a Go sample project. */
+const GO_MOD_SAMPLES = "module samples\n\ngo 1.22\n";
+
+/** A Go wire type the wire-contract samples pair a TypeScript type with. */
+const GO_API_CREATE_USER = "// Package api holds the wire types the client mirrors.\npackage api\n\n// CreateUserRequest is the body the API decodes to create a user.\ntype CreateUserRequest struct {\n\tEmail string `json:\"email\"`\n\tRole  string `json:\"role\"`\n}\n";
+
+/** A Go wire type the wire-contract samples pair a TypeScript type with. */
+const GO_API_USER = "// Package api holds the wire types the client mirrors.\npackage api\n\n// User is the user resource as the API serves it.\ntype User struct {\n\tID    string `json:\"id\"`\n\tAge   int    `json:\"age\"`\n\tAdmin bool   `json:\"admin\"`\n}\n";
+
 /** A sample JSON schema shared by a rule's valid and invalid samples. */
 const SCHEMA_ID_REQUIRED = "{\n  \"$schema\": \"http://json-schema.org/draft-07/schema#\",\n  \"type\": \"object\",\n  \"properties\": {\n    \"id\": {\n      \"type\": \"integer\"\n    }\n  },\n  \"required\": [\n    \"id\"\n  ]\n}\n";
 
@@ -652,17 +661,10 @@ export const RULE_REGISTRY: Record<string, Readonly<RuleRegistryEntry>> = {
     thresholds: [],
     samples: {
       valid: [
-        { code: 'db.query("SELECT * FROM projects WHERE org_id = ?", [orgId])', nearMiss: true },
+        { code: "import Database from 'better-sqlite3';\n\nconst db = new Database('app.db');\n\n/** Reads one row for a caller. */\nexport function loadRow(orgId: string, name: string): unknown {\n  return db.prepare('SELECT id, name FROM projects WHERE org_id = ? AND name = ?').get(orgId, name);\n}\n", path: "repo.ts", files: { "schema.sql": "CREATE TABLE projects (id INTEGER PRIMARY KEY, org_id INTEGER NOT NULL, name TEXT NOT NULL);\n" }, ownProject: true, nearMiss: true },
       ],
       invalid: [
-        {
-          code: 'db.query("SELECT * FROM projects WHERE id = ?", [id])',
-          resolution: {
-            action: 'add-tenant-predicate',
-            summary: 'Add the tenant column (organization_id / org_id / tenant_id) to the WHERE predicate on projects so this query is scoped to the current organization, not just by primary key. If the query is meant to span every tenant (a cleanup sweep, a global limit), dismiss this finding with that reason.',
-            symbols: ['db', 'query'],
-          },
-        },
+        { code: "import Database from 'better-sqlite3';\n\nconst db = new Database('app.db');\n\n/** Reads one row for a caller. */\nexport function loadRow(orgId: string, name: string): unknown {\n  return db.prepare('SELECT id, name FROM projects WHERE name = ?').get(name);\n}\n", path: "repo.ts", files: { "schema.sql": "CREATE TABLE projects (id INTEGER PRIMARY KEY, org_id INTEGER NOT NULL, name TEXT NOT NULL);\n" }, ownProject: true },
       ],
     },
   },
@@ -1530,13 +1532,10 @@ export const RULE_REGISTRY: Record<string, Readonly<RuleRegistryEntry>> = {
     thresholds: [],
     samples: {
       valid: [
-        { code: D1_SELECT_USERS, nearMiss: true },
+        { code: "import Database from 'better-sqlite3';\n\nconst db = new Database('app.db');\n\n/** Reads one row for a caller. */\nexport function loadRow(id: string): unknown {\n  return db.prepare('SELECT id, name FROM users WHERE id = ?').get(id);\n}\n", path: "repo.ts", files: { "schema.sql": "CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT NOT NULL);\n" }, ownProject: true, nearMiss: true },
       ],
       invalid: [
-        {
-          code: 'const db: D1Database = getDb();\ndb.query("SELECT * FROM user")',
-          resolution: { action: 'use-known-table', summary: 'Rename the table reference "user" to the nearest known table "users".', symbols: ['users'] },
-        },
+        { code: "import Database from 'better-sqlite3';\n\nconst db = new Database('app.db');\n\n/** Reads one row for a caller. */\nexport function loadRow(id: string): unknown {\n  return db.prepare('SELECT id, name FROM user WHERE id = ?').get(id);\n}\n", path: "repo.ts", files: { "schema.sql": "CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT NOT NULL);\n" }, ownProject: true },
       ],
     },
   },
@@ -1553,13 +1552,10 @@ export const RULE_REGISTRY: Record<string, Readonly<RuleRegistryEntry>> = {
     thresholds: [],
     samples: {
       valid: [
-        { code: D1_SELECT_USERS, nearMiss: true },
+        { code: "import Database from 'better-sqlite3';\n\nconst db = new Database('app.db');\n\n/** Reads one row for a caller. */\nexport function loadRow(id: string): unknown {\n  return db.prepare('SELECT id, name FROM users WHERE id = ?').get(id);\n}\n", path: "repo.ts", files: { "migrations/001_init.sql": "CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT NOT NULL);\nCREATE TABLE legacy_orders (id INTEGER PRIMARY KEY);\n", "migrations/002_drop_legacy.sql": "DROP TABLE legacy_orders;\n" }, ownProject: true, nearMiss: true },
       ],
       invalid: [
-        {
-          code: 'db.query("SELECT * FROM legacy_orders")',
-          resolution: { action: 'update-stale-reference', summary: 'The table "legacy_orders" was dropped in 002_drop_legacy.sql. That migration introduces "orders" — review this reference and update or remove it.', symbols: ['orders'] },
-        },
+        { code: "import Database from 'better-sqlite3';\n\nconst db = new Database('app.db');\n\n/** Reads one row for a caller. */\nexport function loadRow(id: string): unknown {\n  return db.prepare('SELECT id FROM legacy_orders WHERE id = ?').get(id);\n}\n", path: "repo.ts", files: { "migrations/001_init.sql": "CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT NOT NULL);\nCREATE TABLE legacy_orders (id INTEGER PRIMARY KEY);\n", "migrations/002_drop_legacy.sql": "DROP TABLE legacy_orders;\n" }, ownProject: true },
       ],
     },
   },
@@ -1726,10 +1722,10 @@ export const RULE_REGISTRY: Record<string, Readonly<RuleRegistryEntry>> = {
     thresholds: [],
     samples: {
       valid: [
-        { code: 'CREATE TABLE users (id INTEGER);', nearMiss: true },
+        { code: "/** The User as the client sees it. */\nexport interface User {\n  id: string;\n  age: number;\n}\n", path: "web/user.ts", files: { "api/user.go": GO_API_USER, "go.mod": GO_MOD_SAMPLES }, ownProject: true, nearMiss: true },
       ],
       invalid: [
-        { code: 'CREATE TABLE users (id INTEGER);\nINSERT INTO users (id, name) VALUES (1, "x");' },
+        { code: "/** The User as the client sees it. */\nexport interface User {\n  id: string;\n  age: string;\n}\n", path: "web/user.ts", files: { "api/user.go": GO_API_USER, "go.mod": GO_MOD_SAMPLES }, ownProject: true },
       ],
     },
   },
@@ -1741,10 +1737,10 @@ export const RULE_REGISTRY: Record<string, Readonly<RuleRegistryEntry>> = {
     thresholds: [],
     samples: {
       valid: [
-        { code: 'INSERT INTO users (id, name) VALUES (?, ?);', nearMiss: true },
+        { code: "/** The CreateUserRequest as the client sees it. */\nexport interface CreateUserRequest {\n  email: string;\n  role: string;\n}\n", path: "web/user.ts", files: { "api/user.go": GO_API_CREATE_USER, "go.mod": GO_MOD_SAMPLES }, ownProject: true, nearMiss: true },
       ],
       invalid: [
-        { code: 'INSERT INTO users (id) VALUES (?);' },
+        { code: "/** The CreateUserRequest as the client sees it. */\nexport interface CreateUserRequest {\n  email: string;\n}\n", path: "web/user.ts", files: { "api/user.go": GO_API_CREATE_USER, "go.mod": GO_MOD_SAMPLES }, ownProject: true },
       ],
     },
   },
@@ -1756,10 +1752,10 @@ export const RULE_REGISTRY: Record<string, Readonly<RuleRegistryEntry>> = {
     thresholds: [],
     samples: {
       valid: [
-        { code: 'SELECT id, name FROM users;', nearMiss: true },
+        { code: "/** The User as the client sees it. */\nexport interface User {\n  id: string;\n  age: number;\n}\n", path: "web/user.ts", files: { "api/user.go": GO_API_USER, "go.mod": GO_MOD_SAMPLES }, ownProject: true, nearMiss: true },
       ],
       invalid: [
-        { code: 'SELECT id, name, bogus FROM users;' },
+        { code: "/** The User as the client sees it. */\nexport interface User {\n  id: string;\n  age: number;\n  nickname: string;\n}\n", path: "web/user.ts", files: { "api/user.go": GO_API_USER, "go.mod": GO_MOD_SAMPLES }, ownProject: true },
       ],
     },
   },

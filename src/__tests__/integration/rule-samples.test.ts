@@ -36,7 +36,7 @@ function extFor(code: string): string {
 const SAMPLE_CONFIG = { analyzerConfigs: { documentation: { fileHeaders: true }, react: { requirePropTypes: true, requireMemoization: true } } };
 
 /** The packages the samples import, declared so undeclared-import judges only its own samples. */
-const SAMPLE_DEPENDENCIES = { react: '^18.0.0', 'react-dom': '^18.0.0', 'prop-types': '^15.0.0', vitest: '^1.0.0', zod: '^3.0.0' };
+const SAMPLE_DEPENDENCIES = { react: '^18.0.0', 'react-dom': '^18.0.0', 'prop-types': '^15.0.0', vitest: '^1.0.0', zod: '^3.0.0', 'better-sqlite3': '^11.0.0' };
 
 const slug = (rule: string): string => rule.replace(/[^a-z0-9]+/gi, '_');
 /** One sample: its file, its directory (a finding anywhere in it is the sample's), its companions. */
@@ -141,15 +141,10 @@ const PENDING: ReadonlySet<string> = new Set([
   'cross-domain/uncovered-risk',
   'cross-domain/written-never-read',
   'dry/diverging-clone',
-  'extra-field',
-  'missing-field',
-  'missing-org-filter',
   'missing-props',
   'no-error-boundary',
   'orphaned-nodes',
   'raw-element',
-  'schema-field-mismatch',
-  'stale-table-reference',
   'styles/mechanism-fragmentation',
   'styles/mechanism-mixing',
   'styles/off-scale',
@@ -158,7 +153,6 @@ const PENDING: ReadonlySet<string> = new Set([
   'styles/value-drift',
   'styles/z-index-sprawl',
   'tight-coupling',
-  'unknown-table',
   'unreferenced-module',
 ]);
 

@@ -225,7 +225,7 @@ export function extractStaticSql(
     // the template is interpolated, i.e. dynamic).
     if (args.length === 0) {
       const template = adapter.getChildren(node).find((c) => adapter.isTemplateLiteral(c));
-      return template ? adapter.literalStringValue(template) : null;
+      return template ? adapter.literalStringValue(template) : chainedStatementSql(node, adapter, sourceCode);
     }
     for (const arg of args) {
       if (adapter.isStringLiteral(arg)) return adapter.literalStringValue(arg);
@@ -241,9 +241,20 @@ export function extractStaticSql(
       // it may sit *ahead* of the SQL argument (Spec 70 R2, pgx/sqlc precision).
       continue;
     }
-    return null;
+    return chainedStatementSql(node, adapter, sourceCode);
   }
   return null;
+}
+
+/**
+ * The SQL of a prepared-statement chain, read from the call it runs on:
+ * `db.prepare('SELECT …').get(id)` and `env.DB.prepare('…').bind(id).all()`
+ * execute the statement in their first call, so the executing call itself
+ * carries no SQL argument. Null when the receiver is not a call.
+ */
+function chainedStatementSql(node: ASTNode, adapter: LanguageAdapter, sourceCode: string): string | null {
+  const receiver = adapter.callTarget(node)?.receiver ?? null;
+  return receiver && adapter.callTarget(receiver) ? extractStaticSql(receiver, adapter, sourceCode) : null;
 }
 
 /**
