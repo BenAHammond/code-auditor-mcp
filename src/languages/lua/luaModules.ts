@@ -529,23 +529,6 @@ function findListed(target: string, corpusFiles: ReadonlySet<string>, lowerIndex
   return lowerIndex.get(target.toLowerCase()) ?? [];
 }
 
-/**
- * The Lua files a World of Warcraft addon's `.toc` files load — directly, or
- * through the `<Script>`/`<Include>` tags of a listed `.xml` file. These are
- * entry points: the client loads them, so no `require` reaches them.
- *
- * The `.toc` files are found next to the tree's Lua files: in each directory
- * holding a `.lua` file and in its ancestors up to the project root. A tree with
- * no Lua file reads nothing.
- *
- * @param projectRoot - The project root.
- * @param corpusFiles - Every file of the tree (absolute paths).
- * @returns The absolute paths of the loaded Lua files, sorted.
- */
-export function readTocLoadedFiles(projectRoot: string, corpusFiles: readonly string[]): string[] {
-  return readTocLoads(projectRoot, corpusFiles).loaded;
-}
-
 /** What reading a tree's addon loader files found. */
 export interface TocLoads {
   /** The Lua files the loaders list (absolute, sorted). */
@@ -556,7 +539,8 @@ export interface TocLoads {
 }
 
 /**
- * {@link readTocLoadedFiles}, also naming the loader files it read.
+ * The Lua files a tree's addon loader files (`.toc`, and the `.xml` they name)
+ * load, and the loader files read.
  *
  * @param projectRoot - The project root.
  * @param corpusFiles - Every file of the tree (absolute paths).
