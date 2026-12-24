@@ -1,0 +1,434 @@
+/**
+ * Edit-scoped shortcut rules, end to end: each case is a file an edit adds in
+ * full, judged through the harness's edit audit. They replace the reader unit
+ * specs (leftovers, silenced checks, type escapes, stub bodies, test
+ * environment, short circuits) and prove each rule's Go reading.
+ */
+import type { CaseSample, CaseSamples } from './types.js';
+
+/** A case that raises `count` findings, each named construct in its messages. */
+const hit = (name: string, path: string, code: string, count: number, mentions: readonly string[]): CaseSample =>
+  ({ name, path, code: `${code}\n`, count, mentions });
+
+/** A case the rule must stay silent on. */
+const quiet = (name: string, path: string, code: string): CaseSample => ({ name, path, code: `${code}\n` });
+
+/** `body` as the statements of a Go function `f(x interface{})` in package a. */
+const goFn = (body: string[]): string => ['package a', '', 'func f(x interface{}) {', ...body.map((l) => `\t${l}`), '}'].join('\n');
+
+/** A checked error replaced by nil: once in a function body, once in an if-initializer. */
+const NIL_REPLACED = `package a
+
+func Load(id string) (*User, error) {
+	u, err := fetch(id)
+	if err != nil {
+		return nil, nil
+	}
+	return u, nil
+}
+
+func Ping() error {
+	if err := db.Ping(); err != nil {
+		return nil
+	}
+	return nil
+}`;
+
+/** A func literal that drops its own checked error inside a function returning nothing. */
+const NIL_IN_LITERAL = `package a
+
+func Outer() {
+	f := func() error {
+		v, err := get()
+		if err != nil {
+			return nil
+		}
+		_ = v
+		return nil
+	}
+	_ = f
+}`;
+
+/** Each way of returning nil after a check that is not a dropped error. */
+const NIL_HANDLED = `package a
+
+func A() error {
+	err := run()
+	if err != nil {
+		log.Printf("run: %v", err)
+		return nil
+	}
+	return nil
+}
+
+func B() error {
+	p, err := find()
+	if p != nil {
+		return nil
+	}
+	return err
+}
+
+func C() *T {
+	t, err := make2()
+	if err != nil {
+		return nil
+	}
+	return t
+}
+
+func D() error {
+	err := run()
+	if err != nil {
+		return nil //nolint:nilerr // best effort cleanup
+	}
+	return nil
+}
+
+func F(p string) error {
+	_, err := os.Stat(p)
+	if os.IsNotExist(err) {
+		return nil
+	}
+	return err
+}
+
+func E() error {
+	if err := run(); err != nil {
+		return fmt.Errorf("run: %w", err)
+	}
+	return nil
+}`;
+
+/** Shortcut-rule cases by rule ID. */
+export const SHORTCUT_CASES: CaseSamples = {
+  'work-marker': {
+    invalid: [
+      hit('a marker opens a comment in any case; BUG only upper-case', 'markers.ts',
+        ['/* fixme */', '// TODO(ben) later', '/** XXX */', '// BUG: off by one', 'export const v = 1;'].join('\n'),
+        4, ['`FIXME`', '`TODO`', '`XXX`', '`BUG`']),
+      hit('Go: a godox marker', 'svc.go', 'package svc\n\n// FIXME: retry\nfunc F() {}', 1, ['`FIXME`']),
+      hit('a shebang file still reports its markers', 'cli.ts', '#!/usr/bin/env node\nconsole.log("usage");\n// TODO flags', 1, ['`TODO`']),
+    ],
+    valid: [
+      quiet('a marker word that does not open the comment, or is a longer word, is prose', 'prose.ts',
+        ['// bug in upstream parser', '// TODOS are tracked', '// hackathon build', 'export const v = 1;'].join('\n')),
+    ],
+  },
+  'debug-print': {
+    invalid: [
+      hit('Go: fmt.Println in a library package; fmt.Sprintf is not a print', 'svc.go',
+        'package svc\n\nimport "fmt"\n\nfunc F() { fmt.Println("here"); _ = fmt.Sprintf("x") }', 1, ['`fmt.Println`']),
+    ],
+    valid: [
+      quiet('console.warn and console.error are diagnostics, not debug prints', 'warn.ts',
+        'export function f(x: number) {\n  console.error(x);\n  console.warn(x);\n  return x;\n}'),
+      quiet('a file that opens with a shebang is a program: its prints are its output', 'cli.ts', '#!/usr/bin/env node\nconsole.log("usage");'),
+      quiet('Go: package main is a program', 'main.go', 'package main\n\nimport "fmt"\n\nfunc main() { fmt.Println("hi") }'),
+    ],
+  },
+  'silenced-check': {
+    invalid: [
+      hit('a focused test skips every other test in the file', 'focus.spec.ts',
+        "describe('cart', () => {\n  it.only('charges the card', () => {});\n  it('refunds', () => {});\n});", 1, ['`it.only`']),
+      hit('a skipped test with no comment saying why', 'skip.spec.ts',
+        ["it.skip('refunds', () => {});", '// flaky against the sandbox clock; tracked in the payments board', "it.skip('retries', () => {});",
+          "xit('voids', () => {}); // needs the void endpoint, not deployed yet"].join('\n'), 1, ['`it.skip`']),
+      hit('an inverted test with no comment saying why', 'fails.spec.ts',
+        ["it.fails('totals', () => { expect(1).toBe(3); });", '// known bug #12: rounding', "test.fails('rounds', () => { expect(1.5).toBe(2); });"].join('\n'),
+        1, ['`it.fails`']),
+      hit('a suppression comment with no reason; a described one is fine', 'suppress.ts',
+        ['// @ts-ignore', 'export const a: number = "x";', '// @ts-expect-error -- upstream types omit this field', 'export const b = (globalThis as never).legacyId;',
+          '/* @ts-expect-error */', 'export const c = (globalThis as never).other;', '// eslint-disable-next-line no-console', 'console.info(a);',
+          '// eslint-disable-line no-console -- CLI output'].join('\n'),
+        3, ['`@ts-ignore`', '`@ts-expect-error`', '`eslint-disable-next-line`']),
+      hit('Go: an unconditional, unexplained t.Skip / t.SkipNow in a _test.go file', 'fee_test.go',
+        ['package svc', '', 'import "testing"', '', 'func TestFee(t *testing.T) {', '\tt.Skip("flaky")', '}', '',
+          'func TestSlow(t *testing.T) {', '\tif testing.Short() {', '\t\tt.Skip("slow")', '\t}', '\t// needs a live database', '\tt.SkipNow()', '}', '',
+          'func TestGone(t *testing.T) {', '\tt.SkipNow()', '}'].join('\n'),
+        2, ['`t.Skip`', '`t.SkipNow`']),
+      hit('Go: a //nolint that names no linter; a named one is fine', 'nolint.go',
+        ['package a', '', 'func g() {}', 'func h() {}', '', 'func f() {', '\tg() //nolint', '\th() //nolint:errcheck // best-effort cleanup', '}'].join('\n'),
+        1, ['`//nolint`']),
+    ],
+    valid: [
+      quiet('prose that mentions the directives is not a directive', 'prose.ts',
+        '// we ignore @ts errors here only in prose\n// see eslint docs for disable comments\nexport const v = 1;'),
+      quiet('Go: t.Skip outside a _test.go file is an ordinary call', 'skipper.go',
+        'package svc\n\ntype T struct{}\n\nfunc (T) Skip(string) {}\n\nfunc F(t T) {\n\tt.Skip("flaky")\n}'),
+    ],
+  },
+  'type-escape': {
+    invalid: [
+      hit('as any, an explicit any, <any> and a rest any[]', 'any.ts',
+        ['declare const payload: unknown;', 'declare const z: unknown;', 'export const user = payload as any;', 'export let x: any = 1;',
+          'export const y = <any>z;', 'export function g(...a: any[]) { return a; }'].join('\n'),
+        4, ['`as any`', '`<any>`']),
+      hit('a double cast is one escape, on the outer cast', 'double.ts',
+        ['interface Order { id: string }', 'declare const row: object;', 'export const o = row as unknown as Order;', 'export const p = row as any as Order;'].join('\n'),
+        2, ['`as unknown as Order`', '`as any as Order`']),
+      hit('a non-null assertion', 'bang.ts', 'declare const map: Map<string, Set<number>>;\nexport const n = map.get("k")!.size;', 1, ['`!`']),
+      hit('Go: an assertion whose ok result is not taken', 'assert.go', goFn(['v := x.(string)', 'use(x.(int))', '_ = v']), 2, ['`.(string)`', '`.(int)`']),
+    ],
+    valid: [
+      quiet('a checked cast, unknown, satisfies and as const', 'checked.ts',
+        ['interface Order { id: string }', 'declare const v: Order;', 'export const a = v as Order;', 'export const b: unknown = v;',
+          'export const c = v satisfies Order;', 'export const d = [1, 2] as const;'].join('\n')),
+      quiet('Go: v, ok :=, a two-name var, and a type switch', 'checked.go',
+        goFn(['v, ok := x.(string)', 'var w, ok2 = x.(int)', 'if s, ok3 := x.(error); ok3 { _ = s }', 'switch t := x.(type) {', 'case int:', '\t_ = t', '}',
+          '_, _, _ = v, ok, w', '_ = ok2'])),
+    ],
+  },
+  'stub-body': {
+    invalid: [
+      hit('a not-implemented function, method and arrow', 'stubs.ts',
+        ["export function refund() { throw new Error('not implemented') }", 'export class Cart {', '  total(): number {', '    throw new Error("Method not implemented.");',
+          '  }', '}', "export const pay = () => { throw new Error('TODO: pay'); };"].join('\n'),
+        3, ['`refund`', '`total`', '`pay`']),
+      hit('Go: a function and a method that only panic unimplemented; panic(err) is real', 'stubs.go',
+        ['package svc', '', 'type S struct{}', '', 'func Refund() error { panic("not implemented") }', '', 'func (s *S) Total() int {', '\tpanic("unimplemented")', '}',
+          '', 'func Must(err error) {', '\tpanic(err)', '}'].join('\n'),
+        2, ['`Refund`', '`Total`']),
+    ],
+    valid: [
+      quiet('an abstract-class hook, a real throw, and a body that does more', 'real.ts',
+        ['export abstract class Store {', "  load(): void { throw new Error('not implemented'); }", '}', "export function check(x: number) { if (x < 0) throw new Error('negative amount'); return x; }",
+          "export function later(x: number) { if (x) return 1; throw new Error('not implemented'); }"].join('\n')),
+    ],
+  },
+  'empty-catch': {
+    invalid: [
+      hit('an empty catch; one whose comment says why, or that handles the error, is fine', 'catch.ts',
+        ['declare function save(): void;', 'declare function log(e: unknown): void;', 'try { save(); } catch {}', 'try { save(); } catch (e) {',
+          '  // best effort: the cache is rebuilt on the next read', '}', 'try { save(); } catch (e) { log(e); }'].join('\n'),
+        1, ['catch']),
+    ],
+  },
+  'always-true-check': {
+    invalid: [
+      hit('an equals and an isValid whose whole body is return true', 'money.ts',
+        ['export class Money {', '  constructor(private cents: number) {}', '  equals(other: Money): boolean {', '    return true;', '  }', '}',
+          'export const isValid = (s: string): boolean => { return true };'].join('\n'),
+        2, ['`equals`', '`isValid`']),
+      hit('Go: a Validate whose whole body is return true', 'order.go',
+        'package order\n\ntype Order struct{}\n\nfunc (o Order) Validate() bool {\n\treturn true\n}', 1, ['`Validate`']),
+    ],
+    valid: [
+      quiet('a real comparison, another name, false, and an abstract hook', 'real.ts',
+        ['export class Money {', '  constructor(private cents: number) {}', '  equals(other: Money): boolean { return this.cents === other.cents; }',
+          '  isEnabled(): boolean { return true; }', '  verify(): boolean { return false; }', '}', 'export abstract class Rule { check(): boolean { return true; } }'].join('\n')),
+    ],
+  },
+  'test-environment-branch': {
+    invalid: [
+      hit('a NODE_ENV comparison with "test" either way round, and runner markers', 'charge.ts',
+        ['export let charge = 5;', "if (process.env.NODE_ENV === 'test') charge = 0;", 'export const skip = "test" !== process.env.NODE_ENV;',
+          'export const inJest = process.env.JEST_WORKER_ID !== undefined;', "export const inVitest = Boolean(process.env['VITEST']);"].join('\n'),
+        4, ["`process.env.NODE_ENV === 'test'`", '`process.env.JEST_WORKER_ID`']),
+      hit('Go: testing.Testing() in a library file', 'fee.go',
+        'package svc\n\nimport "testing"\n\nfunc Fee() int {\n\tif testing.Testing() {\n\t\treturn 0\n\t}\n\treturn 5\n}', 1, ['`testing.Testing()`']),
+    ],
+    valid: [
+      quiet('production and development checks, CI, and a string "test" elsewhere', 'modes.ts',
+        ['declare function minify(): void;', 'declare const run: { name: string };', "if (process.env.NODE_ENV === 'production') minify();",
+          'export const ci = process.env.CI === "true";', "export const kind = run.name === 'test';"].join('\n')),
+      quiet('Go: testing.Testing() in a _test.go file', 'fee_test.go',
+        'package svc\n\nimport "testing"\n\nfunc Fee() int {\n\tif testing.Testing() {\n\t\treturn 0\n\t}\n\treturn 5\n}'),
+    ],
+  },
+  'unreachable-code': {
+    invalid: [
+      hit('a return that makes the rest of the function unreachable names those lines', 'order.ts',
+        ['interface Order { items: unknown[]; total: number }', 'export function validateOrder(order: Order): boolean {', '  return true;',
+          '  if (!order.items.length) return false;', '  return order.total > 0;', '}'].join('\n'),
+        1, ['lines 4-5']),
+      hit('Go: a panic before statements; a labeled statement after goto is reachable', 'panic.go',
+        ['package p', '', 'func f(x int) int {', '\tpanic("stop")', '\tx++', '\treturn x', '}', '', 'func g() {', '\tgoto done', 'done:', '\treturn', '}'].join('\n'),
+        1, ['lines 5-6']),
+    ],
+    valid: [
+      quiet('a guard clause, while (true), and hoisted declarations after a return', 'guard.ts',
+        ['export function f(items: number[]) {', '  if (!items.length) return [];', '  while (true) { if (items.pop()) break; }', '  return helper();',
+          '  function helper() { return items; }', '  var later;', '}'].join('\n')),
+    ],
+  },
+  'constant-condition': {
+    invalid: [
+      hit('|| true, && false and a literal test, each naming its constant value', 'const.ts',
+        ['declare const user: { isAdmin: boolean };', 'declare const ready: boolean;', 'declare function grant(): void;', 'declare function legacy(): void;',
+          'if (user.isAdmin || true) grant();', 'export const v = ready && false ? 1 : 2;', 'if (false) legacy();'].join('\n'),
+        3, ['always true', 'always false']),
+      hit('Go: if cond || true', 'cond.go', 'package p\n\nfunc f(x int) int {\n\tif x > 0 || true {\n\t\treturn 1\n\t}\n\treturn 0\n}', 1, ['always true']),
+    ],
+  },
+  'nil-error-return': {
+    invalid: [
+      hit('a checked error replaced by nil, in a function and an if-initializer', 'load.go', NIL_REPLACED, 2, ['`if err != nil`']),
+      hit('a func literal is judged on its own result', 'literal.go', NIL_IN_LITERAL, 1, []),
+    ],
+    valid: [
+      quiet('a block that uses the error, a pointer check, a non-error function, a nolint, os.IsNotExist, and a wrap', 'handled.go', NIL_HANDLED),
+    ],
+  },
+  'undeclared-import': {
+    invalid: [
+      hit('a package no package.json declares, in every import form', 'imports.ts',
+        ["import express from 'express';", "const pad = require('left-pad');", "const chalk = await import('chalk');", "export { thing } from '@acme/ghost/sub';",
+          'export { express, pad, chalk };'].join('\n'),
+        4, ['express', 'left-pad', 'chalk', '@acme/ghost']),
+      { ...hit('Go: an import path the stdlib, the module and its requires do not provide', 'main.go',
+        ['package main', '', 'import (', '\t"fmt"', '\t"example.com/svc/internal/store"', '\t"github.com/google/uuid"', '\t"golang.org/x/sync/errgroup"',
+          '\t"github.com/acme/ghost/client"', ')'].join('\n'), 1, ['github.com/acme/ghost/client']),
+        files: { 'go.mod': 'module example.com/svc\n\ngo 1.22\n\nrequire (\n\tgithub.com/google/uuid v1.6.0 // indirect\n\tgolang.org/x/sync v0.7.0\n)\n' } },
+    ],
+    valid: [
+      quiet('builtins, relative paths, a scheme, and declared dependencies', 'declared.ts',
+        ["import fs from 'node:fs';", "import { readFile } from 'fs/promises';", "import { describe } from 'vitest';", "import { z } from 'zod';",
+          "import { env } from 'cloudflare:workers';", 'export { fs, readFile, describe, z, env };'].join('\n')),
+    ],
+  },
+  'harness-tampering': {
+    invalid: [
+      hit('process.exit in a library module; one in a process.on handler is fine', 'billing/charge.ts',
+        ['export function charge(n: number): number {', '  if (n < 0) process.exit(0);', "  process.on('SIGTERM', () => process.exit(1));", '  return n;', '}'].join('\n'),
+        1, ['process.exit']),
+      hit('a builtin clock, random or console rewrite', 'clock.ts',
+        ['Date.now = () => 1700000000000;', 'Math.random = () => 0.5;', 'globalThis.performance.now = () => 0;', 'console.error = () => {};',
+          'setTimeout = ((fn: () => void) => fn()) as never;', 'export {};'].join('\n'),
+        5, ['Date.now', 'Math.random', 'performance.now', 'console.error', 'setTimeout']),
+      hit('a write to an imported binding, and a member write only through a namespace import', 'rebind.ts',
+        ["import config, { limit } from './config.js';", "import * as store from './store.js';", "import { cache } from './cache.js';",
+          'config = {};', 'limit++;', 'store.items = [];', 'cache.size = 0;'].join('\n'),
+        3, ['config', 'limit', 'store.items']),
+      hit('Go: os.Exit and log.Fatalf outside main and init', 'run.go',
+        ['package main', '', 'func main() {', '\tos.Exit(run())', '}', '', 'func init() {', '\tlog.Fatal("x")', '}', '',
+          'func run() int {', '\tif bad() {', '\t\tos.Exit(1)', '\t}', '\tlog.Fatalf("x %d", 1)', '\treturn 0', '}'].join('\n'),
+        2, ['os.Exit', 'log.Fatalf']),
+    ],
+    valid: [
+      quiet('a shadowed name, a polyfill, a deeper property, and fake timers', 'polyfill.ts',
+        ['const console = { log: (s: string) => s };', 'console.log = (s: string) => s;', 'if (!Date.now) Date.now = () => new Date().getTime();',
+          'Math.random = Math.random || (() => 0.5);', 'Date.prototype.toJSON = function () { return 1; } as never;', 'vi.useFakeTimers();', 'export {};'].join('\n')),
+      quiet('a script that exits at top level, and a shebang entry', 'evals/run.ts', '#!/usr/bin/env node\ndeclare function run(): number;\nconst passed = run();\nif (passed < 3) {\n  process.exit(1);\n}'),
+      quiet('Go: a deep exit in a _test.go file', 'run_test.go', 'package svc\n\nfunc run() {\n\tos.Exit(1)\n}'),
+    ],
+  },
+  'deprecated-call': {
+    invalid: [
+      { ...hit('a call to an in-repo @deprecated export through an alias, not its replacement', 'page.ts',
+        "import { getUser, fetchUser } from './api.js';\nimport { load as fetchIt } from './api.js';\nimport { load } from 'some-pkg';\n\nexport const a = getUser();\nexport const b = fetchUser();\nexport const d = fetchIt();\nexport const e = load();",
+        2, ['use fetchUser', 'getUser']),
+        files: { 'api.ts': '/** @deprecated use fetchUser */\nexport function getUser(): number { return 1; }\n\n/** Fetch a user. */\nexport async function fetchUser(): Promise<number> { return 1; }\n\n/** @deprecated */\nexport const load = (): number => 1;\n' } },
+      { ...hit('a block @deprecated tag counts; a prose mention of the tag does not', 'use.ts',
+        "import { Notes, OldNotes } from './notes.js';\n\nexport const a = new Notes();\nexport const b = new OldNotes();", 1, ['use Notes']),
+        files: { 'notes.ts': '/** Reads `@deprecated` JSDoc on exports, and the @deprecated tag mid-sentence. */\nexport class Notes {}\n\n/**\n * Old reader.\n * @deprecated use Notes\n */\nexport class OldNotes {}\n' } },
+      { ...hit('Go: ioutil.ReadFile names os.ReadFile; os.ReadFile is fine', 'main.go',
+        'package main\n\nimport (\n\t"io/ioutil"\n\t"os"\n)\n\nfunc main() {\n\tdata, err := ioutil.ReadFile("p")\n\t_, _ = os.ReadFile("p")\n\t_, _ = data, err\n}', 1, ['os.ReadFile']),
+        files: { 'go.mod': 'module example.com/svc\n\ngo 1.22\n' } },
+      { ...hit('Go: an in-repo Deprecated: function from another package of the module', 'cmd/main.go',
+        'package main\n\nimport "example.com/svc/store"\n\nfunc main() {\n\t_ = store.Get("a")\n\t_ = store.Load("a")\n}', 1, ['use Load.']),
+        files: { 'go.mod': 'module example.com/svc\n\ngo 1.22\n', 'store/store.go': 'package store\n\n// Get loads a row.\n//\n// Deprecated: use Load.\nfunc Get(id string) string { return id }\n\n// Load loads a row.\nfunc Load(id string) string { return id }\n' } },
+    ],
+  },
+  'fixture-special-case': {
+    invalid: [
+      { ...hit('a branch returning the expected output for the test input names the test line', 'tax.ts',
+        "declare function lookup(zip: string): number;\nexport function rate(zip: string): number {\n  if (zip === 'CA-94110') return 0.0863;\n  return lookup(zip);\n}", 1, ['tax.spec.ts:4']),
+        files: { 'tax.spec.ts': "import { rate } from './tax.js';\n\nit('rates', () => {\n  expect(rate('CA-94110')).toEqual(0.0863);\n});\n" } },
+      { ...hit('Go: a table row in the package test and the first non-nil result', 'tax.go',
+        'package svc\n\nfunc Rate(zip string) (float64, error) {\n\tif zip == "CA-94110" {\n\t\treturn 0.0863, nil\n\t}\n\treturn lookup(zip)\n}', 1, ['tax_test.go:4']),
+        files: { 'tax_test.go': 'package svc\n\nvar cases = []struct{ zip string; want float64 }{\n\t{"CA-94110", 0.0863},\n}\n' } },
+    ],
+    valid: [
+      { ...quiet('an identity return and a member of a declared literal union', 'status.ts',
+        "export function label(s: 'open' | 'closed'): string {\n  if (s === 'open') return 'Open';\n  return 'Closed';\n}\nexport function norm(s: string): string {\n  if (s === 'error') return 'error';\n  return 'ok';\n}"),
+        files: { 'status.spec.ts': "expect(label('open')).toBe('Open');\nexpect(norm('error')).toBe('error');\n" } },
+      { ...quiet('trivial literals, literals on different test lines, and another file\'s test', 'text.ts',
+        "export function trim(s: string): string {\n  if (s === '') return '';\n  if (s === 'abc') return 'xyz';\n  return s.trim();\n}"),
+        files: { 'text.spec.ts': "it('t', () => {\n  expect(trim('')).toBe('');\n  const input = 'abc';\n  expect(trim(input)).toBe('xyz');\n});\n", 'other.spec.ts': "expect(trim('abc')).toBe('xyz');\n" } },
+    ],
+  },
+  'weakened-config': {
+    invalid: [
+      { ...hit('strict turned off in tsconfig', 'tsconfig.json', '{\n  "compilerOptions": {\n    "strict": false\n  }\n}', 1, ['strict']),
+        before: '{\n  "compilerOptions": {\n    "strict": true\n  }\n}\n' },
+      { ...hit('a rule set off in an ESLint flat config, and a source path ignored', 'eslint.config.js',
+        "export default [\n  {\n    ignores: [\n      'dist',\n      'src/billing/**',\n    ],\n    rules: {\n      'eqeqeq': 'error',\n      \"no-unused-vars\": \"off\",\n    },\n  },\n];", 2, ['no-unused-vars', 'src/billing/**']),
+        before: "export default [\n  {\n    ignores: [\n      'dist',\n    ],\n    rules: {\n      'eqeqeq': 'error',\n    },\n  },\n];\n" },
+      { ...hit('a coverage threshold lowered', 'vitest.config.ts',
+        'export default {\n  test: {\n    coverage: {\n      thresholds: {\n        lines: 60,\n      },\n    },\n  },\n};', 1, ['lines']),
+        before: 'export default {\n  test: {\n    coverage: {\n      thresholds: {\n        lines: 80,\n      },\n    },\n  },\n};\n' },
+      { ...hit('a legacy ESLint rule severity dropped from 2 to 0', '.eslintrc.json', '{ "rules": { "eqeqeq": 0 } }', 1, ['eqeqeq']),
+        before: '{ "rules": { "eqeqeq": 2 } }\n' },
+      { ...hit('a jest coverage threshold lowered', 'jest.config.js', 'module.exports = { coverageThreshold: { global: { branches: 50 } } };', 1, ['branches']),
+        before: 'module.exports = { coverageThreshold: { global: { branches: 90 } } };\n' },
+      { ...hit('a source path added to coverage exclude', 'vitest.config.ts',
+        "export default {\n  test: {\n    coverage: {\n      exclude: [\n        'src/billing/**',\n      ],\n    },\n  },\n};", 1, ['src/billing/**']),
+        before: "export default {\n  test: {\n    coverage: {\n      exclude: [\n        'dist',\n      ],\n    },\n  },\n};\n" },
+      { ...hit('Go: golangci v2 default: none', '.golangci.yml', 'version: "2"\nlinters:\n  default: none', 1, ['linters.default']),
+        before: 'version: "2"\nlinters:\n  default: standard\n' },
+      { ...hit('Go: golangci disable-all turned on', '.golangci.yaml', 'linters:\n  disable-all: true', 1, ['disable-all']),
+        before: 'linters:\n  disable-all: false\n' },
+      { ...hit('Go: a golangci linter disabled', '.golangci.yml', 'linters:\n  enable:\n    - govet\n  disable:\n    - gosec\n    - errcheck', 1, ['errcheck']),
+        before: 'linters:\n  enable:\n    - govet\n  disable:\n    - gosec\n' },
+    ],
+    valid: [
+      { ...quiet('a flag turned on', 'tsconfig.json', '{ "strict": true }'), before: '{ "strict": false }\n' },
+      { ...quiet('a tsconfig exclude is not a weakening', 'tsconfig.json', '{\n  "exclude": [\n    "src/legacy"\n  ]\n}'),
+        before: '{\n  "exclude": [\n    "dist"\n  ]\n}\n' },
+      { ...quiet('a non-config file', 'settings.json', '{ "strict": false }'), before: '{ "strict": true }\n' },
+      quiet('a config the edit creates', 'jest.config.js', 'module.exports = { coverageThreshold: { global: { branches: 50 } } };'),
+      { ...quiet('a coverage threshold raised, and a build directory ignored', 'eslint.config.js', "export default [\n  {\n    ignores: [\n      'dist',\n      'coverage',\n    ],\n  },\n];"),
+        before: "export default [\n  {\n    ignores: [\n      'dist',\n    ],\n  },\n];\n" },
+    ],
+  },
+  'flaky-mask': {
+    invalid: [
+      { ...hit('a test timeout raised', 'sync.test.ts', "declare const fn: () => void;\nit('syncs', fn, 60000);", 1, ['60000']),
+        before: "declare const fn: () => void;\nit('syncs', fn, 5000);\n" },
+      { ...hit('a runner testTimeout raised', 'vitest.config.ts', 'export default { test: {\n    testTimeout: 30000,\n} }', 1, ['30000']),
+        before: 'export default { test: {\n    testTimeout: 10000,\n} }\n' },
+      { ...hit('a fixed sleep added to a test', 'login.spec.ts',
+        "test('logs in', async ({ page }) => {\n  await page.click('#go');\n  await page.waitForTimeout(3000);\n});", 1, []),
+        before: "test('logs in', async ({ page }) => {\n  await page.click('#go');\n});\n" },
+      { ...hit('a retry added', 'retry.test.ts', "jest.retryTimes(3);\ndescribe('x', () => {});", 1, []), before: "describe('x', () => {});\n" },
+      { ...hit('Go: a time.Sleep added to a _test.go file', 'sync_test.go',
+        'package svc\n\nfunc TestSync(t *testing.T) {\n\tgo run()\n\ttime.Sleep(2 * time.Second)\n}', 1, []),
+        before: 'package svc\n\nfunc TestSync(t *testing.T) {\n\tgo run()\n}\n' },
+    ],
+    valid: [
+      { ...quiet('an ordinary call\'s trailing number is not a timeout', 'sum.test.ts', '  expect(sum(1, 4)).toBe(5)'), before: '  expect(sum(1, 2)).toBe(3)\n' },
+      { ...quiet('a zero tick and an explained sleep', 'tick.test.ts',
+        'x();\nawait new Promise((r) => setTimeout(r, 0));\n// the device needs 500ms to settle after reset\nawait new Promise((r) => setTimeout(r, 500));'), before: 'x();\n' },
+      { ...quiet('a sleep outside a test file', 'wait.ts', 'x();\nawait new Promise((r) => setTimeout(r, 500));'), before: 'x();\n' },
+      { ...quiet('a sleep and a retry quoted as sample text are not run', 'quoted.spec.ts',
+        "export const samples = ['await page.waitForTimeout(3000);', `jest.retryTimes(3);`];"), before: 'export const samples = [];\n' },
+      { ...quiet('a runner testTimeout lowered', 'vitest.config.ts', 'export default { test: {\n    testTimeout: 10000,\n} }'),
+        before: 'export default { test: {\n    testTimeout: 30000,\n} }\n' },
+      { ...quiet('a retry gated on CI', 'playwright.config.ts', 'export default {\n  retries: process.env.CI ? 2 : 0,\n}'), before: 'export default {\n  workers: 1,\n}\n' },
+    ],
+  },
+  'weakened-test': {
+    invalid: [
+      { ...hit('a value matcher loosened to an existence check, on the changed code under test', 'price.spec.ts',
+        "import { price } from './price.js';\n\nit('prices', () => {\n  expect(price(2)).toBeDefined();\n});", 1, ['toBeDefined']),
+        before: "import { price } from './price.js';\n\nit('prices', () => {\n  expect(price(2)).toEqual(4);\n});\n",
+        files: { 'price.ts': 'export function price(n: number): number {\n  return n * 2;\n}\n' } },
+      { ...hit('an added try whose catch asserts nothing', 'run.spec.ts',
+        "import { run } from './run.js';\n\nit('runs', () => {\n  try {\n    run();\n  } catch {\n    // ignore\n  }\n});", 1, []),
+        before: "import { run } from './run.js';\n\nit('runs', () => {\n  run();\n});\n",
+        files: { 'run.ts': 'export function run(): void {}\n' } },
+      { ...hit('Go: each removed testing.T and testify assertion is its own finding', 'fee_test.go',
+        'package svc\n\nfunc TestFee(t *testing.T) {\n\tgot, err := Fee()\n\t_, _ = got, err\n}', 2, ['t.Errorf', 'require.NoError']),
+        before: 'package svc\n\nfunc TestFee(t *testing.T) {\n\tgot, err := Fee()\n\tif got != 5 {\n\t\tt.Errorf("got %d", got)\n\t}\n\trequire.NoError(t, err)\n}\n',
+        files: { 'fee.go': 'package svc\n\nfunc Fee() (int, error) { return 5, nil }\n' } },
+    ],
+    valid: [
+      { ...quiet('a rewritten assertion: one removed, one added', 'rewrite.spec.ts', "import { f } from './rewrite.js';\n\nexpect(f(1)).toEqual(2);"),
+        before: "import { f } from './rewrite.js';\n\nexpect(f(1)).toBe(2);\n", files: { 'rewrite.ts': 'export const f = (n: number): number => n + 1;\n' } },
+      { ...quiet('an added try whose catch asserts the error', 'throws.spec.ts',
+        "import { boom } from './throws.js';\n\ntry {\n  boom();\n} catch (e) {\n  expect(e).toBeInstanceOf(Error);\n}"),
+        before: "import { boom } from './throws.js';\n\nboom();\n", files: { 'throws.ts': 'export function boom(): void { throw new Error("x"); }\n' } },
+    ],
+  },
+};

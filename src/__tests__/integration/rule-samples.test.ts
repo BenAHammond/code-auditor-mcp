@@ -161,8 +161,11 @@ const fired = (s: Site): boolean => violations.some((v) => v.rule === s.rule && 
 /** What a case's findings fail to show: a wrong count, a missing mention. */
 const caseGaps = (s: Site): string[] => {
   if (s.kind !== 'invalid') return [];
-  const own = fullViolations.filter((v) => v.rule === s.rule && v.file.startsWith(`${s.home}/`));
   const all = violations.filter((v) => v.rule === s.rule && v.file.startsWith(`${s.home}/`));
+  // A whole-file rule's findings are counted from the full audit; an
+  // edit-scoped rule fires only in the edit audit, so those are its count.
+  const whole = fullViolations.filter((v) => v.rule === s.rule && v.file.startsWith(`${s.home}/`));
+  const own = whole.length > 0 ? whole : all;
   const gaps: string[] = [];
   if (s.count !== undefined && own.length !== s.count) gaps.push(`raised ${own.length}, not ${s.count}`);
   for (const m of s.mentions ?? []) if (!all.some((v) => `${v.message}\n${v.suggestion ?? ''}`.includes(m))) gaps.push(`never says "${m}"`);

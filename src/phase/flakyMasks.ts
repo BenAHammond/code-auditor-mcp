@@ -35,6 +35,11 @@ const NUMBER = /\d[\d_]*(\.\d+)?/g;
 const numberMasked = (text: string): string => text.trim().replace(NUMBER, '#');
 const numbers = (text: string): number[] => [...text.matchAll(NUMBER)].map((m) => Number(m[0].replace(/_/g, '')));
 
+/** A quoted span on one line — a string or a one-line template — whose text is data, not code. */
+const QUOTED = /(["'`])(?:\\.|(?!\1).)*\1/g;
+/** The line with every quoted span emptied: a sleep or retry inside a string is text, not a runner knob. */
+const unquoted = (text: string): string => text.replace(QUOTED, '""');
+
 const TIMEOUT_CONTEXT = /timeout|setTimeout\s*\(/i;
 /** A JS test or hook call's trailing timeout: `it(name, fn, 60000)` on one line, or the `}, 60000)` closing its callback. */
 const TEST_CALL_END = /^\s*(?:(?:it|test|describe|beforeEach|beforeAll|afterEach|afterAll)(?:\.\w+)*\(.*|\}\s*)?,\s*\d[\d_]*\s*\)\s*;?\s*$/;
@@ -50,7 +55,7 @@ const SLEEPS: Array<[RegExp, (m: RegExpMatchArray) => number]> = [
 function explained(lines: readonly string[], n: number): boolean {
   const own = lines[n - 1] ?? '';
   const above = (lines[n - 2] ?? '').trim();
-  return /\/\/|\/\*/.test(own.replace(/(["'`])(?:(?!\1).)*\1/g, '')) || /^(\/\/|\/\*|\*)/.test(above);
+  return /\/\/|\/\*/.test(unquoted(own)) || /^(\/\/|\/\*|\*)/.test(above);
 }
 
 /** A timeout raised: the same line before the edit with a smaller number in it. */
@@ -91,16 +96,17 @@ function fixedSleep(text: string, line: number, file: string, lines: readonly st
  */
 export function findFlakyMasks(diff: FileDiff, after: string, isTestFile: boolean): FlakyMask[] {
   const lines = after.split('\n');
-  const removedByShape = new Map(diff.removed.map((r) => [numberMasked(r.text), numbers(r.text)] as const));
+  const removedByShape = new Map(diff.removed.map((r) => [numberMasked(unquoted(r.text)), numbers(unquoted(r.text))] as const));
   const out: FlakyMask[] = [];
   for (const added of diff.added) {
-    const text = added.text.trim();
-    const before = removedByShape.get(numberMasked(added.text));
+    // Judged on the line's code alone; the finding quotes the line as written.
+    const code = unquoted(added.text).trim();
+    const before = removedByShape.get(numberMasked(code));
     // A changed value is a timeout or a retry; a new line in a test may be a sleep.
-    const found = timeoutRaised(text, added.line, before, isTestFile)
-      ?? retryAdded(text, added.line, before)
-      ?? (isTestFile && !before ? fixedSleep(text, added.line, diff.file, lines) : undefined);
-    if (found) out.push(found);
+    const found = timeoutRaised(code, added.line, before, isTestFile)
+      ?? retryAdded(code, added.line, before)
+      ?? (isTestFile && !before ? fixedSleep(code, added.line, diff.file, lines) : undefined);
+    if (found) out.push({ ...found, text: added.text.trim() });
   }
   return out;
 }

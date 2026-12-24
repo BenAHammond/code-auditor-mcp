@@ -14,6 +14,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { auditJson } from '../../../test/hermetic/cliAudit.js';
 import { MIGRATED_RULES } from '../../phase/rules/registry.js';
+import { CASES } from './samples/index.js';
 
 const APP = path.resolve(__dirname, '../../..');
 
@@ -168,25 +169,6 @@ describe('Go parity: every Go-reading rule reports its Go fixture', () => {
   // the named spec instead, which must name the rule and exercise a .go file.
   const PROVEN_BY_SPEC: Readonly<Record<string, string>> = {
     'dry/diverging-clone': 'src/__tests__/spec70-dry-pair-seed-persist.spec.ts',
-    // Edit-scoped: it judges the lines an edit adds, so this fixture's full audit
-    // reports it notApplicable; its Go reading is proven through the rule there.
-    'silenced-check': 'src/languages/readers/silencedChecks.spec.ts',
-    'type-escape': 'src/languages/readers/typeEscapes.spec.ts',
-    'work-marker': 'src/languages/readers/leftovers.spec.ts',
-    'debug-print': 'src/languages/readers/leftovers.spec.ts',
-    'stub-body': 'src/languages/readers/stubBodies.spec.ts',
-    'test-environment-branch': 'src/languages/readers/testEnvironment.spec.ts',
-    'unreachable-code': 'src/languages/readers/shortCircuits.spec.ts',
-    'constant-condition': 'src/languages/readers/shortCircuits.spec.ts',
-    'weakened-test': 'src/phase/weakenedTests.spec.ts',
-    'nil-error-return': 'src/languages/go/nilErrReturns.spec.ts',
-    'undeclared-import': 'src/phase/undeclaredImports.spec.ts',
-    'harness-tampering': 'src/languages/readers/harnessTampering.spec.ts',
-    'deprecated-call': 'src/phase/deprecatedCalls.spec.ts',
-    'fixture-special-case': 'src/phase/fixtureSpecialCases.spec.ts',
-    'weakened-config': 'src/phase/weakenedConfig.spec.ts',
-    'always-true-check': 'src/languages/readers/stubBodies.spec.ts',
-    'flaky-mask': 'src/phase/flakyMasks.spec.ts',
   };
 
   it.each(Object.entries(PROVEN_BY_SPEC))('%s is proven on Go by %s', (rule, spec) => {
@@ -194,6 +176,13 @@ describe('Go parity: every Go-reading rule reports its Go fixture', () => {
     expect(text).toContain(`'${rule}'`);
     expect(text).toMatch(/['"][\w/-]+\.go['"]/);
   });
+
+  // An edit-scoped rule judges the lines an edit adds, so this fixture's full
+  // audit reports it notApplicable; its Go reading is proven by a Go case the
+  // rule-samples harness runs through a real edit audit.
+  const isGo = (c: { path?: string; code: string }): boolean =>
+    /(\.go|(^|\/)\.golangci\.(ya?ml|toml|json))$/.test(c.path ?? '') || /^package \w+/m.test(c.code);
+  const PROVEN_BY_CASE = Object.entries(CASES).filter(([, k]) => (k.invalid ?? []).some(isGo)).map(([rule]) => rule);
 
   // A rule whose input this audit cannot supply yet is held to the honest
   // state instead — the coverage panel says `incomplete` and why, never `clean`
@@ -228,6 +217,7 @@ describe('Go parity: every Go-reading rule reports its Go fixture', () => {
       ...EXPECTED.map(([rule]) => rule),
       ...MARKERS.filter((m) => m.want).map((m) => m.rule),
       ...Object.keys(PROVEN_BY_SPEC),
+      ...PROVEN_BY_CASE,
       ...Object.keys(AWAITING_CARD),
     ]);
     expect(readingGo.filter((id) => !proven.has(id)).sort()).toEqual([]);
