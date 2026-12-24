@@ -127,9 +127,14 @@ export interface RuleSamples {
 const CONVENTION_NOUNS = ['user', 'order', 'invoice', 'account', 'project', 'team', 'member', 'report', 'invite', 'token', 'session', 'plan',
   'price', 'refund', 'ticket', 'comment', 'label', 'folder', 'upload', 'webhook', 'device', 'address', 'payment', 'audit'];
 
-/** One conforming file per noun: the convention a conventions sample is judged against (24 ≥ minCorpus 20). */
-function conventionCorpus(make: (noun: string, Noun: string) => string): Record<string, string> {
-  return Object.fromEntries(CONVENTION_NOUNS.map((n) => [`${n}.ts`, make(n, n[0].toUpperCase() + n.slice(1))]));
+/**
+ * One conforming file per noun: the convention a conventions sample is judged against (24 ≥ minCorpus 20).
+ * @param make - The file's text for a noun and its capitalised form.
+ * @param ext - The files' extension, which picks their language.
+ * @returns The files by name.
+ */
+export function conventionCorpus(make: (noun: string, Noun: string) => string, ext = 'ts'): Record<string, string> {
+  return Object.fromEntries(CONVENTION_NOUNS.map((n) => [`${n}.${ext}`, make(n, n[0].toUpperCase() + n.slice(1))]));
 }
 
 /** Exported camelCase functions, one per file. */
