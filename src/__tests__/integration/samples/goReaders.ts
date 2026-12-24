@@ -133,12 +133,34 @@ const querying = (type: string, params: string, results: string, ret: string): s
 const driverQuery = (pkg: string, open: string): string =>
   `import (\n\t"context"\n\n\t"${pkg}"\n)\n\n// Run runs it.\nfunc Run(ctx context.Context, url, col string) error {\n\th, _ := ${open}\n\tquery := "SELECT id FROM t ORDER BY " + col\n\t_, err := h.Query(ctx, query)\n\treturn err\n}\n`;
 
+/** SQL spliced with col after a guard admitting only `pattern` (a Go raw string). */
+const guarded = (pattern: string): string =>
+  `import (\n\t"database/sql"\n\t"errors"\n\t"regexp"\n)\n\nvar colName = regexp.MustCompile(\`${pattern}\`)\n\n// Run runs it.\nfunc Run(db *sql.DB, col string) error {\n\tif !colName.MatchString(col) {\n\t\treturn errors.New("bad column")\n\t}\n\t_, err := db.Query("SELECT id FROM t ORDER BY " + col)\n\treturn err\n}\n`;
+
+/** Patterns that prove a value is identifier text. */
+const IDENTIFIER_PATTERNS = ['^[a-z_]+$', '^\\w+$', '^(prod|raw)_orders$', '^[A-Za-z_][A-Za-z0-9_$]*(\\.[A-Za-z_][A-Za-z0-9_$]*){0,2}$', '^[a-z]+(-[a-z]+)*$'];
+/** Patterns that admit more than identifier text, with why. */
+const LOOSE_PATTERNS: ReadonlyArray<[string, string]> = [
+  ['^a|b$', 'a top-level alternation leaves each side unanchored'],
+  ['^.+$', 'an unescaped dot matches anything'],
+  ['^[^;]+$', 'a negated class admits quotes and spaces'],
+  ['^[a-z ]+$', 'a space separates SQL tokens'],
+  ['[a-z]+', 'unanchored'],
+  ['^(?m)[a-z]+$', 'an inline flag can make the anchors per line'],
+  ['^[a-z0-9-]+$', 'a repeated class with - can match --, a SQL comment'],
+  ['^[0-z]+$', 'the range 0-z also covers ; and the backslash'],
+];
+
 /** Go reader cases by rule ID. */
 export const GO_READER_CASES: CaseSamples = {
   'function-documentation': {
     invalid: [
       go('a comment separated by a blank line, or ending the line before, does not document', '// Near is documented.\nfunc Near() {}\n\n// Far is not.\n\nfunc Far() {}\n\nvar x = 1 // trailing\nfunc After() {}\n',
         { count: 2, mentions: ["'Far'", "'After'"] }),
+      go('a name glued to a colon is explained as the missing space', '// GapFallback: no account was found.\nfunc GapFallback() {}\n',
+        { count: 1, mentions: ['`GapFallback: no account', 'runs straight into `:`', '`// GapFallback is …`'] }),
+      go('a comment opening with other words is quoted, with the wanted first line', '// Retired: a typed sign-off.\nfunc GapSignOff() {}\n',
+        { count: 1, mentions: ['It opens with `Retired: a typed', '`// GapSignOff …`'] }),
       go('a directive alone is not a doc comment', '//go:generate stringer\nfunc Gen() {}\n', { count: 1, mentions: ["'Gen'"] }),
     ],
     valid: [
@@ -155,6 +177,9 @@ export const GO_READER_CASES: CaseSamples = {
   },
   'class-documentation': {
     invalid: [
+      go('two comments run together: put a blank line above the name line', '// Optional fields are kept as sent.\n// Evidence is one record.\ntype Evidence struct{}\n',
+        { count: 1, mentions: ['a later line opens `// Evidence …`', 'Put a blank line above `// Evidence …`'] }),
+      go('a type comment may open with an article', '// Keeps rows.\ntype Store struct{}\n', { count: 1, mentions: ['A, An or The'] }),
       go('interfaces, named types and aliases are each a type to document', 'type S interface{ Get() int }\ntype N int\ntype A = int\n',
         { count: 3, mentions: ["'S'", "'N'", "'A'"] }),
     ],
@@ -258,10 +283,12 @@ export const GO_READER_CASES: CaseSamples = {
   },
   'dynamic-sql-construction': {
     invalid: [
+      ...LOOSE_PATTERNS.map(([pattern, why]) => go(`a guard of ${pattern} does not settle the splice: ${why}`, guarded(pattern), { count: 1 })),
       go('SQL concatenated inline in the call', inline(''), { count: 1, mentions: ['col'] }),
       go('a #nosec for another rule above the call', inline('// #nosec G104 -- unrelated'), { count: 1 }),
     ],
     valid: [
+      ...IDENTIFIER_PATTERNS.map((pattern) => go(`a guard of ${pattern} proves identifier text`, guarded(pattern))),
       go('a reviewed #nosec G202 above the call', inline('// #nosec G202 -- columns are allowlisted')),
     ],
   },
