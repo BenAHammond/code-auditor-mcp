@@ -2,8 +2,8 @@
  * loop-query regression cases for loop shapes: one finding per loop however
  * many queries it issues, nested depth in the message, collection literals,
  * pagination, retry and page-draining loops, per-item read and write fixes, and
- * Go names bound per function. Each was a unit spec (spec68-loop-query-parity,
- * loopQueryPagingAndAdvice).
+ * Go names bound per function, and which calls count as queries. Each was a unit
+ * spec (spec68-loop-query-parity, loopQueryPagingAndAdvice, spec-19 r2-db-call-gate).
  */
 import type { CaseSample, CaseSamples } from './types.js';
 
@@ -73,6 +73,22 @@ const goRun = (...body: string[]): string =>
 export const LOOP_QUERY_SHAPE_CASES: CaseSamples = {
   'loop-query': {
     valid: [
+      {
+        name: 'Array.findIndex in a forEach is no query (find is only a substring of its name)',
+        path: 'search.ts',
+        code: `/** The index of the target id. */
+export function searchIndex(items: Array<{ id: number; name: string }>, targetId: number): number {
+  let found = -1;
+  items.forEach(() => {
+    const idx = items.findIndex((x) => x.id === targetId);
+    if (idx !== -1) found = idx;
+  });
+  return found;
+}
+`,
+        ownProject: true,
+        dependencies: {},
+      },
       {
         name: 'Go: a loop that drains pages and returns on an empty one runs once per page',
         path: 'run.go',
@@ -159,6 +175,46 @@ export const LOOP_QUERY_SHAPE_CASES: CaseSamples = {
       },
     ],
     invalid: [
+      {
+        name: 'a collection find per item on a database handle, no dialect',
+        path: 'find.ts',
+        code: `import Database from 'better-sqlite3';
+
+const db = new Database(':memory:');
+
+/** Loads each user. */
+export async function findInLoop(ids: number[]) {
+  const results = [];
+  for (const id of ids) {
+    results.push(await db.users.find({ id }));
+  }
+  return results;
+}
+`,
+        ownProject: true,
+        dependencies: {},
+        count: 1,
+      },
+      {
+        name: 'a select chain per item on a database handle, no dialect',
+        path: 'select.ts',
+        code: `import Database from 'better-sqlite3';
+
+const db = new Database(':memory:');
+
+/** Loads each user. */
+export async function selectInLoop(ids: number[]) {
+  const results = [];
+  for (const id of ids) {
+    results.push(await db.select().from('users').where('id = ?', id));
+  }
+  return results;
+}
+`,
+        ownProject: true,
+        dependencies: {},
+        count: 1,
+      },
       {
         name: 'Go: a read per id gets the read-in-one-query fix',
         path: 'run.go',
