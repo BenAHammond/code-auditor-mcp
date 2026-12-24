@@ -18,7 +18,7 @@ import type { ReaderFile } from '../readerFile.js';
 import type { StringLiteralFact } from '../../facts/literals.js';
 import type { ASTNode } from '../types.js';
 import {
-  findEnclosingFunctionIdentity,
+  enclosingFunctionFinder,
   functionIdentityLabel,
 } from '../functionIdentity.js';
 import { isAssertedExpectation as isTsAssertedExpectation } from '../typescript/assertionExpectation.js';
@@ -62,6 +62,10 @@ export function extractStringLiterals(file: ReaderFile): StringLiteralFact[] {
     // expression built at runtime, not a string constant.
     custom: (node) => file.adapter.isStringLiteral(node) && !(file.adapter.interpolatedValues(node)?.length),
   });
+  // One climb per ancestor for the whole file, not per literal.
+  const enclosingFunction = enclosingFunctionFinder(file.adapter, file.file);
+  const isExpectation = ASSERTED_EXPECTATION_READERS[file.adapter.name] ?? isTsAssertedExpectation;
+  const expectationMemo = new Map<ASTNode, (boolean | undefined)[]>();
   return nodes.map((node) => {
     // A markup attribute value (`fill="var(--fleece)"`) or a Go struct tag is
     // declaration metadata, not a factorable code literal; the language says
@@ -74,13 +78,11 @@ export function extractStringLiterals(file: ReaderFile): StringLiteralFact[] {
       value,
       line: node.location.start.line,
       column: node.location.start.column,
-      enclosingFunction: functionIdentityLabel(
-        findEnclosingFunctionIdentity(node, file.adapter, file.file),
-      ),
+      enclosingFunction: functionIdentityLabel(enclosingFunction(node)),
       isDeclarationMetadata,
       // The expected value of a test assertion — an independent claim, not a
       // duplicated constant (computed here, where the AST still lives).
-      isAssertedExpectation: (ASSERTED_EXPECTATION_READERS[file.adapter.name] ?? isTsAssertedExpectation)(node, file.adapter, file.source),
+      isAssertedExpectation: isExpectation(node, file.adapter, file.source, expectationMemo),
       isFormatTemplate: isFilledFormatTemplate(value, parent, node, file),
       isUncountedPosition: !file.adapter.isCountedLiteralPosition(node),
     };

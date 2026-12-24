@@ -2,6 +2,7 @@
  * The Go error-handling shape of a parsed function body. Read through
  * readers/errorHandlingShape.ts, which parses the body.
  */
+import { walkEach } from '../astWalk.js';
 import type { Node as TreeSitterNode } from 'web-tree-sitter';
 
 /**
@@ -20,7 +21,7 @@ import type { Node as TreeSitterNode } from 'web-tree-sitter';
  */
 export function goErrorHandlingShape(root: TreeSitterNode): string | null {
   const shapes = new Set<string>();
-  const walk = (node: TreeSitterNode): void => {
+  walkEach<TreeSitterNode>(root, (x) => x.namedChildren, (node) => {
     if (node.type === 'if_statement') {
       const errName = goCheckedErrorName(node.childForFieldName?.('condition') ?? null);
       const consequence = node.childForFieldName?.('consequence') ?? null;
@@ -29,9 +30,7 @@ export function goErrorHandlingShape(root: TreeSitterNode): string | null {
         if (shape) shapes.add(shape);
       }
     }
-    for (const child of node.namedChildren) walk(child);
-  };
-  walk(root);
+  });
   if (shapes.size !== 1) return null;
   return shapes.values().next().value ?? null;
 }

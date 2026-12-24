@@ -446,9 +446,19 @@ type SqlValueReading = { readonly texts: readonly string[] } | { readonly unread
  * expression.
  */
 function concatenationOperands(node: ASTNode, adapter: LanguageAdapter): ASTNode[] | null {
-  const binary = adapter.binaryParts(unwrapExpression(node, adapter));
-  if (binary?.operator !== '+') return null;
-  return [binary.left, binary.right].flatMap((p) => concatenationOperands(p, adapter) ?? [unwrapExpression(p, adapter)]);
+  const top = adapter.binaryParts(unwrapExpression(node, adapter));
+  if (top?.operator !== '+') return null;
+  // Iterative, left to right: a 20,000-term chain must not overflow the stack
+  // (and copying the operand list per level would be quadratic).
+  const out: ASTNode[] = [];
+  const stack: ASTNode[] = [top.right, top.left];
+  while (stack.length > 0) {
+    const part = unwrapExpression(stack.pop() as ASTNode, adapter);
+    const binary = adapter.binaryParts(part);
+    if (binary?.operator === '+') stack.push(binary.right, binary.left);
+    else out.push(part);
+  }
+  return out;
 }
 
 /**

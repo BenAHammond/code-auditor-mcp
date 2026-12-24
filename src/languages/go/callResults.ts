@@ -3,6 +3,7 @@
  * (`s.tx.Commit()` → `s`) and the names a `:=`, `=` or `var` binds its
  * results to (`tx, _ := db.Begin()` → `tx`).
  */
+import { walkEach } from '../astWalk.js';
 import type { ASTNode } from '../types.js';
 import { getNodeText } from '../adapterBridge.js';
 
@@ -39,10 +40,8 @@ export function goCallResultNames(call: ASTNode, source: string): string[] {
   if (lists.length < 2 || lists[0] === p) return [];
   // Every identifier on the left, nested ones included (`s.tx, err = …` binds `s`).
   const out: string[] = [];
-  const visit = (x: ASTNode): void => {
-    if (x.type === 'identifier') { const t = getNodeText(x, source); if (t !== '_') out.push(t); return; }
-    for (const c of x.children ?? []) visit(c);
-  };
-  visit(lists[0]);
+  walkEach<ASTNode>(lists[0], (x) => x.children, (x) => {
+    if (x.type === 'identifier') { const t = getNodeText(x, source); if (t !== '_') out.push(t); return false; }
+  });
   return out;
 }

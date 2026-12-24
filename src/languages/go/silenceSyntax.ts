@@ -23,16 +23,27 @@ const GO_SKIPS = new Set(['Skip', 'Skipf', 'SkipNow']);
 function goSkips(root: ASTNode, source: string, commentLines: ReadonlySet<number>): SilencedCheck[] {
   const out: SilencedCheck[] = [];
   const text = (n: ASTNode): string => source.slice(n.range[0], n.range[1]);
-  const visit = (node: ASTNode, conditional: boolean): void => {
-    if (node.type === 'call_expression' && !conditional) {
-      const callee = node.children?.[0];
-      const method = callee?.type === 'selector_expression' ? callee.children?.[callee.children.length - 1] : undefined;
-      const line = node.location.start.line;
-      if (callee && method && GO_SKIPS.has(text(method)) && !commentLines.has(line) && !commentLines.has(line - 1)) {
-        out.push({ line, column: node.location.start.column + 1, kind: 'skipped-test', construct: text(callee), missing: 'it skips the test unconditionally with no comment saying why' });
-      }
+  const visit = (__node: ASTNode, __conditional: boolean): void => {
+    // Iterative: a deep tree must not overflow the stack. Each node's queued
+    // children are visited after it, in the order the body queued them.
+    const __stack: [ASTNode, boolean][] = [[__node, __conditional]];
+    while (__stack.length > 0) {
+      const [node, conditional] = __stack.pop() as [ASTNode, boolean];
+      const __next: [ASTNode, boolean][] = [];
+      const __queue = (q0: ASTNode, q1: boolean): void => { __next.push([q0, q1]); };
+      ((): void => {
+        if (node.type === 'call_expression' && !conditional) {
+          const callee = node.children?.[0];
+          const method = callee?.type === 'selector_expression' ? callee.children?.[callee.children.length - 1] : undefined;
+          const line = node.location.start.line;
+          if (callee && method && GO_SKIPS.has(text(method)) && !commentLines.has(line) && !commentLines.has(line - 1)) {
+            out.push({ line, column: node.location.start.column + 1, kind: 'skipped-test', construct: text(callee), missing: 'it skips the test unconditionally with no comment saying why' });
+          }
+        }
+        for (const child of node.children ?? []) __queue(child, conditional || node.type === 'if_statement');
+      })();
+      for (let i = __next.length - 1; i >= 0; i--) __stack.push(__next[i]);
     }
-    for (const child of node.children ?? []) visit(child, conditional || node.type === 'if_statement');
   };
   visit(root, false);
   return out;

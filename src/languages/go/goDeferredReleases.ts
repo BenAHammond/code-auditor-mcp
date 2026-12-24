@@ -11,6 +11,7 @@
  * `defer func() { rows.Close() }()` releases `rows`.
  */
 
+import { walkTree } from '../astWalk.js';
 import type { ASTNode } from '../types.js';
 import { getRawNode } from '../tree-sitter/rawNode.js';
 import type { Node as TreeSitterNode } from 'web-tree-sitter';
@@ -35,13 +36,16 @@ function methodCallOf(call: TreeSitterNode): { receiver: string; method: string 
 }
 
 function collect(node: TreeSitterNode, root: TreeSitterNode, deferStart: number | null, out: MethodCall[]): void {
-  if (node.type === 'func_literal' && node !== root && deferStart === null) return;
-  const inDefer = node.type === 'defer_statement' ? node.startIndex : deferStart;
-  if (node.type === 'call_expression') {
-    const call = methodCallOf(node);
-    if (call) out.push({ ...call, start: node.startIndex, deferStart: inDefer });
-  }
-  for (const child of node.namedChildren) if (child) collect(child, root, inDefer, out);
+  // Iterative: a deep tree must not overflow the stack.
+  walkTree<TreeSitterNode, { inDefer: number | null }>(node, (x) => x.namedChildren, { inDefer: deferStart }, (n, { inDefer: outerDefer }) => {
+    if (n.type === 'func_literal' && n !== root && outerDefer === null) return false;
+    const inDefer = n.type === 'defer_statement' ? n.startIndex : outerDefer;
+    if (n.type === 'call_expression') {
+      const call = methodCallOf(n);
+      if (call) out.push({ ...call, start: n.startIndex, deferStart: inDefer });
+    }
+    return { inDefer };
+  });
 }
 
 /**

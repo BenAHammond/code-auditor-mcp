@@ -183,29 +183,40 @@ export function findDroppedErrors(root: ASTNode, source: string): DroppedError[]
   const discarded = new Set<ASTNode>();
   const bindings: { name: ASTNode; call: ASTNode }[] = [];
   const names = new Map<string, ASTNode[]>();
-  const visit = (n: ASTNode): void => {
-    if (n.type === 'try_statement') check(n);
-    if (n.type === 'expression_statement') {
-      const e = discardedExpression(n, source);
-      if (e) discarded.add(e);
+  const visit = (__n: ASTNode): void => {
+    // Iterative: a deep tree must not overflow the stack. Each node's queued
+    // children are visited after it, in the order the body queued them.
+    const __stack: [ASTNode][] = [[__n]];
+    while (__stack.length > 0) {
+      const [n] = __stack.pop() as [ASTNode];
+      const __next: [ASTNode][] = [];
+      const __queue = (q0: ASTNode): void => { __next.push([q0]); };
+      ((): void => {
+        if (n.type === 'try_statement') check(n);
+        if (n.type === 'expression_statement') {
+          const e = discardedExpression(n, source);
+          if (e) discarded.add(e);
+        }
+        if (n.type === 'variable_declarator') {
+          const b = boundCall(n, source);
+          if (b) bindings.push(b);
+        }
+        if (n.type === 'identifier') {
+          const key = textOf(source, n);
+          names.set(key, [...(names.get(key) ?? []), n]);
+        }
+        if (n.type === 'call_expression') {
+          const dropped = promiseCatch(n, source);
+          if (dropped) {
+            const entry = { line: dropped.value.location.start.line, column: dropped.value.location.start.column + 1, value: textOf(source, dropped.value), io: dropped.io };
+            out.push(entry);
+            promiseCalls.set(entry, n);
+          }
+        }
+        for (const c of n.children ?? []) __queue(c);
+      })();
+      for (let i = __next.length - 1; i >= 0; i--) __stack.push(__next[i]);
     }
-    if (n.type === 'variable_declarator') {
-      const b = boundCall(n, source);
-      if (b) bindings.push(b);
-    }
-    if (n.type === 'identifier') {
-      const key = textOf(source, n);
-      names.set(key, [...(names.get(key) ?? []), n]);
-    }
-    if (n.type === 'call_expression') {
-      const dropped = promiseCatch(n, source);
-      if (dropped) {
-        const entry = { line: dropped.value.location.start.line, column: dropped.value.location.start.column + 1, value: textOf(source, dropped.value), io: dropped.io };
-        out.push(entry);
-        promiseCalls.set(entry, n);
-      }
-    }
-    for (const c of n.children ?? []) visit(c);
   };
   const check = (tryNode: ASTNode): void => {
     const tryBlock = tryNode.children?.find((c) => c.type === 'statement_block');

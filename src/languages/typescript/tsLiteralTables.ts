@@ -5,6 +5,7 @@
  * with the caller, passed in as `isSafe`.
  */
 
+import { walkEach } from '../astWalk.js';
 import type { Node as TreeSitterNode } from 'web-tree-sitter';
 
 /** Methods that put new contents into an array, Set, Map or object. */
@@ -87,7 +88,7 @@ function accessRoot(n: TreeSitterNode | null): string | null {
 export function contentWrites(node: TreeSitterNode, name: string): TreeSitterNode[] | null {
   const out: TreeSitterNode[] = [];
   let unreadable = false;
-  const visit = (n: TreeSitterNode): void => {
+  walkEach<TreeSitterNode>(node, (x) => x.namedChildren, (n) => {
     if (n.type === 'assignment_expression' || n.type === 'augmented_assignment_expression') {
       const left = n.childForFieldName('left');
       if (left && left.type !== 'identifier' && accessRoot(left) === name) {
@@ -104,8 +105,6 @@ export function contentWrites(node: TreeSitterNode, name: string): TreeSitterNod
         if (method === 'assign' && fn.childForFieldName('object')?.text === 'Object' && accessRoot(args[0] ?? null) === name) out.push(...args.slice(1));
       }
     }
-    for (const child of n.namedChildren) if (child) visit(child);
-  };
-  visit(node);
+  });
   return unreadable ? null : out;
 }

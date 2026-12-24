@@ -11,6 +11,7 @@
  * unrecognised shape keeps the finding rather than hiding it.
  */
 
+import { walkEach } from '../astWalk.js';
 import {
   callArguments,
   calleeText,
@@ -44,11 +45,22 @@ function isPlus(node: GoSyntaxNode): boolean {
  * @returns The operands in source order (the node itself when it is not a `+`).
  */
 export function goConcatOperands(node: GoSyntaxNode): GoSyntaxNode[] {
-  const n = unparen(node);
-  if (!isPlus(n)) return [n];
-  const left = n.childForFieldName('left');
-  const right = n.childForFieldName('right');
-  return [...(left ? goConcatOperands(left) : []), ...(right ? goConcatOperands(right) : [])];
+  // Iterative, left to right: a 20,000-term chain must not overflow the stack
+  // (and copying the operand list per level would be quadratic).
+  const out: GoSyntaxNode[] = [];
+  const stack: GoSyntaxNode[] = [node];
+  while (stack.length > 0) {
+    const n = unparen(stack.pop() as GoSyntaxNode);
+    if (!isPlus(n)) {
+      out.push(n);
+      continue;
+    }
+    const left = n.childForFieldName('left');
+    const right = n.childForFieldName('right');
+    if (right) stack.push(right);
+    if (left) stack.push(left);
+  }
+  return out;
 }
 
 /** A `+` chain that joins string text to something that is not a literal. */
@@ -236,8 +248,8 @@ function closureArguments(fn: GoSyntaxNode, name: string): GoSyntaxNode[] | null
   if (!outer || !info || info.values.length !== 1 || info.unknown) return null;
   const args: GoSyntaxNode[] = [];
   let ok = true;
-  const visit = (n: GoSyntaxNode): void => {
-    if (!ok) return;
+  walkEach<GoSyntaxNode>(outer, (x) => x.namedChildren, (n) => {
+    if (!ok) return false;
     if (n.type === 'identifier' && n.text === closure && n.startIndex !== bound[0].startIndex) {
       const call = n.parent;
       const given = call?.type === 'call_expression' && call.childForFieldName('function')?.startIndex === n.startIndex
@@ -245,11 +257,9 @@ function closureArguments(fn: GoSyntaxNode, name: string): GoSyntaxNode[] | null
       const arg = given?.[position];
       if (!arg || arg.type === 'variadic_argument') ok = false;
       else args.push(arg);
-      return;
+      return false;
     }
-    for (const c of n.namedChildren) visit(c);
-  };
-  visit(outer);
+  });
   return ok && args.length > 0 ? args : null;
 }
 
@@ -339,56 +349,67 @@ function scopeIndex(scope: GoSyntaxNode, packageLevel: boolean): Map<string, Nam
     if (!info) index.set(name, (info = { values: [], declared: false, unknown: false }));
     return info;
   };
-  const visit = (n: GoSyntaxNode, inFunction: boolean): void => {
-    const local = packageLevel && inFunction;
-    if (n.type === 'unary_expression' && n.childForFieldName('operator')?.text === '&') {
-      const operand = unparen(n.childForFieldName('operand') ?? n);
-      if (operand.type === 'identifier') markUnknown(at(operand.text));
-    } else if ((n.type === 'const_spec' || n.type === 'var_spec') && !local) {
-      const names = n.namedChildren.filter((c) => c.type === 'identifier').map((c) => c.text);
-      const right = n.childForFieldName('value')?.namedChildren;
-      for (const [i, name] of names.entries()) {
-        const info = at(name);
-        info.declared = true;
-        if (packageLevel && n.type === 'var_spec') info.packageVar = true;
-        if (!right) continue; // no value: the zero value (a const always has one)
-        if (right.length === names.length) info.values.push(right[i]);
-        else if (right.length === 1 && right[0].type === 'call_expression') info.values.push(new CallResult(right[0], i));
-        else markUnknown(info);
-      }
-    } else if (n.type === 'assignment_statement' || (n.type === 'short_var_declaration' && !local)) {
-      const left = n.childForFieldName('left')?.namedChildren ?? [];
-      const right = n.childForFieldName('right')?.namedChildren ?? [];
-      for (const [i, target] of left.entries()) {
-        const name = storedName(target);
-        if (name === null) continue;
-        const info = at(name);
-        if (n.type === 'short_var_declaration') info.declared = true;
-        if (right.length === left.length) info.values.push(right[i]);
-        else if (right.length === 1 && right[0].type === 'call_expression') info.values.push(new CallResult(right[0], i));
-        else markUnknown(info);
-      }
-    } else if (!packageLevel && n.type === 'range_clause') {
-      const right = n.childForFieldName('right');
-      for (const c of n.childForFieldName('left')?.namedChildren ?? []) {
-        const info = at(c.text);
-        info.declared = true;
-        if (right) info.values.push(right);
-        else markUnknown(info);
-      }
-    } else if (!packageLevel && (n.type === 'parameter_declaration' || n.type === 'variadic_parameter_declaration')) {
-      const slots = n.type === 'parameter_declaration' ? callerSlots(scope, n) : undefined;
-      for (const c of n.namedChildren) {
-        if (c.type !== 'identifier') continue;
-        const info = at(c.text);
-        info.unknown = true;
-        const slot = slots?.get(c.startIndex);
-        if (slot !== undefined) info.param = slot;
-        else info.otherUnknown = true;
-      }
+  const visit = (__n: GoSyntaxNode, __inFunction: boolean): void => {
+    // Iterative: a deep tree must not overflow the stack. Each node's queued
+    // children are visited after it, in the order the body queued them.
+    const __stack: [GoSyntaxNode, boolean][] = [[__n, __inFunction]];
+    while (__stack.length > 0) {
+      const [n, inFunction] = __stack.pop() as [GoSyntaxNode, boolean];
+      const __next: [GoSyntaxNode, boolean][] = [];
+      const __queue = (q0: GoSyntaxNode, q1: boolean): void => { __next.push([q0, q1]); };
+      ((): void => {
+        const local = packageLevel && inFunction;
+        if (n.type === 'unary_expression' && n.childForFieldName('operator')?.text === '&') {
+          const operand = unparen(n.childForFieldName('operand') ?? n);
+          if (operand.type === 'identifier') markUnknown(at(operand.text));
+        } else if ((n.type === 'const_spec' || n.type === 'var_spec') && !local) {
+          const names = n.namedChildren.filter((c) => c.type === 'identifier').map((c) => c.text);
+          const right = n.childForFieldName('value')?.namedChildren;
+          for (const [i, name] of names.entries()) {
+            const info = at(name);
+            info.declared = true;
+            if (packageLevel && n.type === 'var_spec') info.packageVar = true;
+            if (!right) continue; // no value: the zero value (a const always has one)
+            if (right.length === names.length) info.values.push(right[i]);
+            else if (right.length === 1 && right[0].type === 'call_expression') info.values.push(new CallResult(right[0], i));
+            else markUnknown(info);
+          }
+        } else if (n.type === 'assignment_statement' || (n.type === 'short_var_declaration' && !local)) {
+          const left = n.childForFieldName('left')?.namedChildren ?? [];
+          const right = n.childForFieldName('right')?.namedChildren ?? [];
+          for (const [i, target] of left.entries()) {
+            const name = storedName(target);
+            if (name === null) continue;
+            const info = at(name);
+            if (n.type === 'short_var_declaration') info.declared = true;
+            if (right.length === left.length) info.values.push(right[i]);
+            else if (right.length === 1 && right[0].type === 'call_expression') info.values.push(new CallResult(right[0], i));
+            else markUnknown(info);
+          }
+        } else if (!packageLevel && n.type === 'range_clause') {
+          const right = n.childForFieldName('right');
+          for (const c of n.childForFieldName('left')?.namedChildren ?? []) {
+            const info = at(c.text);
+            info.declared = true;
+            if (right) info.values.push(right);
+            else markUnknown(info);
+          }
+        } else if (!packageLevel && (n.type === 'parameter_declaration' || n.type === 'variadic_parameter_declaration')) {
+          const slots = n.type === 'parameter_declaration' ? callerSlots(scope, n) : undefined;
+          for (const c of n.namedChildren) {
+            if (c.type !== 'identifier') continue;
+            const info = at(c.text);
+            info.unknown = true;
+            const slot = slots?.get(c.startIndex);
+            if (slot !== undefined) info.param = slot;
+            else info.otherUnknown = true;
+          }
+        }
+        const childInFunction = inFunction || FUNCTION_TYPES.has(n.type);
+        for (const c of n.namedChildren) __queue(c, childInFunction);
+      })();
+      for (let i = __next.length - 1; i >= 0; i--) __stack.push(__next[i]);
     }
-    const childInFunction = inFunction || FUNCTION_TYPES.has(n.type);
-    for (const c of n.namedChildren) visit(c, childInFunction);
   };
   for (const c of scope.namedChildren) visit(c, false);
 
@@ -767,28 +788,24 @@ function checkedSubfields(write: GoSyntaxNode, pending: Set<string> | undefined,
   // The sub-fields the function reads, and those a validator of this file it
   // passes the value to reads of its parameter (`validate(t)` checking `t.Key`).
   const collect = (root: GoSyntaxNode, name: string): void => {
-    const visit = (x: GoSyntaxNode): void => {
+    walkEach<GoSyntaxNode>(root, (x) => x.namedChildren, (x) => {
       if (x.type === 'selector_expression') {
         const p = fieldPath(x);
         const rest = p?.startsWith(`${name}.`) ? p.slice(name.length + 1) : null;
         if (rest && !rest.includes('.')) candidates.add(rest);
       }
-      for (const c of x.namedChildren) visit(c);
-    };
-    visit(root);
+    });
   };
   if (!only) {
     collect(fn, base);
-    const visitCalls = (x: GoSyntaxNode): void => {
+    walkEach<GoSyntaxNode>(fn, (x) => x.namedChildren, (x) => {
       const callee = x.type === 'call_expression' ? x.childForFieldName('function') : null;
       const index = callee?.type === 'identifier' ? callArguments(x).findIndex((a) => fieldPath(a) === base) : -1;
       const decl = index >= 0 ? declarationsNamed(sourceFile(x), callee!.text, false)[0] : undefined;
       const param = decl?.childForFieldName('parameters')?.namedChildren
         .flatMap((p) => p.namedChildren.filter((c) => c.type === 'identifier'))[index];
       if (decl && param) collect(decl, param.text);
-      for (const c of x.namedChildren) visitCalls(c);
-    };
-    visitCalls(fn);
+    });
   }
   return new Set([...candidates].filter((x) => checkedAgainstIdentifierPattern(write, { ...GUARD_NAMES, pending }, `${base}.${x}`)));
 }
@@ -1025,8 +1042,8 @@ function declaredTypeOf(id: GoSyntaxNode): { name: string; pointer: boolean } | 
     const param = params.find((p) => p.namedChildren.some((c) => c.type === 'identifier' && c.text === id.text));
     if (param) return of(param.childForFieldName('type'));
     let found: { name: string; pointer: boolean } | null = null;
-    const visit = (n: GoSyntaxNode): void => {
-      if (found) return;
+    walkEach<GoSyntaxNode>(fn, (x) => x.namedChildren, (n) => {
+      if (found) return false;
       if (n.type === 'var_spec' && n.namedChildren.some((c) => c.type === 'identifier' && c.text === id.text)) {
         found = of(n.childForFieldName('type'));
       } else if (n.type === 'short_var_declaration') {
@@ -1039,9 +1056,7 @@ function declaredTypeOf(id: GoSyntaxNode): { name: string; pointer: boolean } | 
         const name = lit?.type === 'composite_literal' ? namedType(lit.childForFieldName('type')) : null;
         if (name) found = { name, pointer: addressed };
       }
-      for (const c of n.namedChildren) visit(c);
-    };
-    visit(fn);
+    });
     if (found) return found;
   }
   return null;
@@ -1079,7 +1094,7 @@ function fieldWrites(file: GoSyntaxNode): Map<string, GoSyntaxNode[]> {
     if (list) list.push(value);
     else out.set(token, [value]);
   };
-  const visit = (n: GoSyntaxNode): void => {
+  walkEach<GoSyntaxNode>(file, (x) => x.namedChildren, (n) => {
     if (n.type === 'call_expression') {
       for (const a of callArguments(n)) {
         const escaped = escapingPointerType(a);
@@ -1114,9 +1129,7 @@ function fieldWrites(file: GoSyntaxNode): Map<string, GoSyntaxNode[]> {
         add(goFieldToken(owner, field), right.length === left.length ? right[i] : target);
       }
     }
-    for (const c of n.namedChildren) visit(c);
-  };
-  visit(file);
+  });
   return out;
 }
 
@@ -1228,14 +1241,25 @@ function importedPackageNames(file: GoSyntaxNode): Set<string> {
   if (cached) return cached;
   const names = new Set<string>();
   if (tree) importedNamesCache.set(tree, names);
-  const visit = (n: GoSyntaxNode): void => {
-    if (n.type === 'import_spec') {
-      const alias = n.childForFieldName('name')?.text;
-      const path = n.childForFieldName('path')?.text.replace(/^["`]|["`]$/g, '') ?? '';
-      names.add(alias ?? path.slice(path.lastIndexOf('/') + 1));
-      return;
+  const visit = (__n: GoSyntaxNode): void => {
+    // Iterative: a deep tree must not overflow the stack. Each node's queued
+    // children are visited after it, in the order the body queued them.
+    const __stack: [GoSyntaxNode][] = [[__n]];
+    while (__stack.length > 0) {
+      const [n] = __stack.pop() as [GoSyntaxNode];
+      const __next: [GoSyntaxNode][] = [];
+      const __queue = (q0: GoSyntaxNode): void => { __next.push([q0]); };
+      ((): void => {
+        if (n.type === 'import_spec') {
+          const alias = n.childForFieldName('name')?.text;
+          const path = n.childForFieldName('path')?.text.replace(/^["`]|["`]$/g, '') ?? '';
+          names.add(alias ?? path.slice(path.lastIndexOf('/') + 1));
+          return;
+        }
+        if (n.type === 'import_declaration' || n.type === 'import_spec_list') for (const c of n.namedChildren) __queue(c);
+      })();
+      for (let i = __next.length - 1; i >= 0; i--) __stack.push(__next[i]);
     }
-    if (n.type === 'import_declaration' || n.type === 'import_spec_list') for (const c of n.namedChildren) visit(c);
   };
   for (const decl of file.namedChildren) if (decl.type === 'import_declaration') visit(decl);
   return names;
@@ -1356,10 +1380,21 @@ function resultCount(decl: GoSyntaxNode): number {
 /** A body's `return` statements, not those of closures inside it. */
 function returnStatements(body: GoSyntaxNode | null): GoSyntaxNode[] {
   const out: GoSyntaxNode[] = [];
-  const visit = (n: GoSyntaxNode): void => {
-    if (n.type === 'return_statement') out.push(n);
-    if (n.type === 'func_literal') return;
-    for (const c of n.namedChildren) visit(c);
+  const visit = (__n: GoSyntaxNode): void => {
+    // Iterative: a deep tree must not overflow the stack. Each node's queued
+    // children are visited after it, in the order the body queued them.
+    const __stack: [GoSyntaxNode][] = [[__n]];
+    while (__stack.length > 0) {
+      const [n] = __stack.pop() as [GoSyntaxNode];
+      const __next: [GoSyntaxNode][] = [];
+      const __queue = (q0: GoSyntaxNode): void => { __next.push([q0]); };
+      ((): void => {
+        if (n.type === 'return_statement') out.push(n);
+        if (n.type === 'func_literal') return;
+        for (const c of n.namedChildren) __queue(c);
+      })();
+      for (let i = __next.length - 1; i >= 0; i--) __stack.push(__next[i]);
+    }
   };
   if (body) visit(body);
   return out;
@@ -1445,46 +1480,57 @@ function goCallSiteVerdicts(root: GoSyntaxNode): Map<string, Array<readonly stri
     const prior = out.get(key);
     out.set(key, [prior ? (prior[0] && verdict ? [...new Set([...prior[0], ...verdict])].sort() : null) : verdict]);
   };
-  const visit = (n: GoSyntaxNode): void => {
-    if (n.type === 'call_expression') {
-      const callee = n.childForFieldName('function');
-      // `helper(x)`, or `s.helper(x)` for an unexported method (same-named
-      // methods of different types pool their calls: stricter, not looser).
-      const name = callee?.type === 'identifier' ? callee.text
-        : callee?.type === 'selector_expression' ? callee.childForFieldName('field')?.text : undefined;
-      if (name && /^[a-z_]/.test(name)) {
-        callArguments(n).forEach((arg, i) => {
-          if (arg.type === 'variadic_argument') return;
-          const pending = new Set<string>();
-          const token = goParameterToken(name, i);
-          const free = valueFree(arg, { seen: new Set(), sqlQuoting: true, pending });
-          merge(token, free ? [...pending].sort() : null);
-          // Calls passing a value not proven here (unprovable, `!`, or resting
-          // on package names): where a finding on this parameter can point.
-          if (!free || pending.size > 0) {
-            const calls = out.get(goUntracedCallKey(token)) ?? [];
-            if (calls.length < MAX_RECORDED_CALLS) {
-              calls.push([String(n.startPosition.row + 1), arg.text, ...(free ? [...pending].sort() : ['!'])]);
-              out.set(goUntracedCallKey(token), calls);
-            }
+  const visit = (__n: GoSyntaxNode): void => {
+    // Iterative: a deep tree must not overflow the stack. Each node's queued
+    // children are visited after it, in the order the body queued them.
+    const __stack: [GoSyntaxNode][] = [[__n]];
+    while (__stack.length > 0) {
+      const [n] = __stack.pop() as [GoSyntaxNode];
+      const __next: [GoSyntaxNode][] = [];
+      const __queue = (q0: GoSyntaxNode): void => { __next.push([q0]); };
+      ((): void => {
+        if (n.type === 'call_expression') {
+          const callee = n.childForFieldName('function');
+          // `helper(x)`, or `s.helper(x)` for an unexported method (same-named
+          // methods of different types pool their calls: stricter, not looser).
+          const name = callee?.type === 'identifier' ? callee.text
+            : callee?.type === 'selector_expression' ? callee.childForFieldName('field')?.text : undefined;
+          if (name && /^[a-z_]/.test(name)) {
+            callArguments(n).forEach((arg, i) => {
+              if (arg.type === 'variadic_argument') return;
+              const pending = new Set<string>();
+              const token = goParameterToken(name, i);
+              const free = valueFree(arg, { seen: new Set(), sqlQuoting: true, pending });
+              merge(token, free ? [...pending].sort() : null);
+              // Calls passing a value not proven here (unprovable, `!`, or resting
+              // on package names): where a finding on this parameter can point.
+              if (!free || pending.size > 0) {
+                const calls = out.get(goUntracedCallKey(token)) ?? [];
+                if (calls.length < MAX_RECORDED_CALLS) {
+                  calls.push([String(n.startPosition.row + 1), arg.text, ...(free ? [...pending].sort() : ['!'])]);
+                  out.set(goUntracedCallKey(token), calls);
+                }
+              }
+            });
           }
-        });
-      }
-      for (const c of n.namedChildren) {
-        if (c.startIndex !== callee?.startIndex) visit(c);
-        else if (callee.type === 'selector_expression') visit(callee.childForFieldName('operand') ?? callee);
-      }
-      return;
+          for (const c of n.namedChildren) {
+            if (c.startIndex !== callee?.startIndex) __queue(c);
+            else if (callee.type === 'selector_expression') __queue(callee.childForFieldName('operand') ?? callee);
+          }
+          return;
+        }
+        if (n.type === 'identifier' && /^[a-z_]/.test(n.text) && isValueUse(n)) merge(`${n.text}(#*)`, null);
+        // A method value (`f := s.helper`) is called out of sight.
+        if (n.type === 'selector_expression') {
+          const field = n.childForFieldName('field')?.text;
+          if (field && /^[a-z_]/.test(field)) merge(`${field}(#*)`, null);
+          __queue(n.childForFieldName('operand') ?? n);
+          return;
+        }
+        for (const c of n.namedChildren) __queue(c);
+      })();
+      for (let i = __next.length - 1; i >= 0; i--) __stack.push(__next[i]);
     }
-    if (n.type === 'identifier' && /^[a-z_]/.test(n.text) && isValueUse(n)) merge(`${n.text}(#*)`, null);
-    // A method value (`f := s.helper`) is called out of sight.
-    if (n.type === 'selector_expression') {
-      const field = n.childForFieldName('field')?.text;
-      if (field && /^[a-z_]/.test(field)) merge(`${field}(#*)`, null);
-      visit(n.childForFieldName('operand') ?? n);
-      return;
-    }
-    for (const c of n.namedChildren) visit(c);
   };
   visit(root);
   return out;

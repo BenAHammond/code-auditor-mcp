@@ -241,36 +241,47 @@ function errorFlow(
   const written = new Set<number>(); // start offsets of `err` assignment targets
   let literals = 0;
 
-  const visit = (n: ASTNode, blocks: number[]): void => {
-    if (n.type === 'func_literal') {
-      const body = (n.children ?? []).find((c) => c.type === 'block');
-      literals += 1;
-      if (body) {
-        queue.push({
-          name: `${unit.name}.func${literals}`, node: n, body,
-          namedErr: hasNamedErrResult(n, false, source), ownsErr: declaresOwnErr(n, source),
-        });
-      }
-      return;
+  const visit = (__n: ASTNode, __blocks: number[]): void => {
+    // Iterative: a deep tree must not overflow the stack. Each node's queued
+    // children are visited after it, in the order the body queued them.
+    const __stack: [ASTNode, number[]][] = [[__n, __blocks]];
+    while (__stack.length > 0) {
+      const [n, blocks] = __stack.pop() as [ASTNode, number[]];
+      const __next: [ASTNode, number[]][] = [];
+      const __queue = (q0: ASTNode, q1: number[]): void => { __next.push([q0, q1]); };
+      ((): void => {
+        if (n.type === 'func_literal') {
+          const body = (n.children ?? []).find((c) => c.type === 'block');
+          literals += 1;
+          if (body) {
+            queue.push({
+              name: `${unit.name}.func${literals}`, node: n, body,
+              namedErr: hasNamedErrResult(n, false, source), ownsErr: declaresOwnErr(n, source),
+            });
+          }
+          return;
+        }
+        const inner = SCOPE_NODES.has(n.type) ? [...blocks, n.range[0]] : blocks;
+        if (ASSIGNMENT_NODES.has(n.type)) {
+          const discard = blankDiscard(n, source, imports, unit.body);
+          // A reviewed `//nolint:errcheck` suppression, or a comment saying why
+          // the error is dropped, is the author's verdict.
+          if (discard && !goNolintCovers(lines, discard.line, 'errcheck') && !goCommentExplains(lines, discard.line)) discards.push(discard);
+          const { targets, fromCall } = errTargets(n, source);
+          for (const t of targets) {
+            written.add(t.range[0]);
+            overwrites.push({ start: n.range[0], end: n.range[1], blocks: inner });
+            if (fromCall) assigns.push({ at: n.range[1], blocks: inner });
+          }
+        } else if (n.type === 'identifier' && !written.has(n.range[0]) && getNodeText(n, source) === 'err') {
+          uses.push(n.range[0]); // any read: compare, return, pass, method call, store, send
+        } else if (n.type === 'return_statement' && unit.namedErr && listElements((n.children ?? []).find((c) => c.type === 'expression_list')).length === 0) {
+          uses.push(n.range[0]); // a bare return propagates the named `err` result
+        }
+        for (const c of n.children ?? []) __queue(c, inner);
+      })();
+      for (let i = __next.length - 1; i >= 0; i--) __stack.push(__next[i]);
     }
-    const inner = SCOPE_NODES.has(n.type) ? [...blocks, n.range[0]] : blocks;
-    if (ASSIGNMENT_NODES.has(n.type)) {
-      const discard = blankDiscard(n, source, imports, unit.body);
-      // A reviewed `//nolint:errcheck` suppression, or a comment saying why
-      // the error is dropped, is the author's verdict.
-      if (discard && !goNolintCovers(lines, discard.line, 'errcheck') && !goCommentExplains(lines, discard.line)) discards.push(discard);
-      const { targets, fromCall } = errTargets(n, source);
-      for (const t of targets) {
-        written.add(t.range[0]);
-        overwrites.push({ start: n.range[0], end: n.range[1], blocks: inner });
-        if (fromCall) assigns.push({ at: n.range[1], blocks: inner });
-      }
-    } else if (n.type === 'identifier' && !written.has(n.range[0]) && getNodeText(n, source) === 'err') {
-      uses.push(n.range[0]); // any read: compare, return, pass, method call, store, send
-    } else if (n.type === 'return_statement' && unit.namedErr && listElements((n.children ?? []).find((c) => c.type === 'expression_list')).length === 0) {
-      uses.push(n.range[0]); // a bare return propagates the named `err` result
-    }
-    for (const c of n.children ?? []) visit(c, inner);
   };
   visit(unit.body, []);
 

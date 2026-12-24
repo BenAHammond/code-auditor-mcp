@@ -5,6 +5,7 @@
  * content: one passed anywhere, or whose address is taken, may be written by
  * code this reader does not see.
  */
+import { walkEach } from '../astWalk.js';
 import type { GoSyntaxNode } from './goSyntax.js';
 
 /** Builder types whose content is exactly what their write methods were given. */
@@ -47,11 +48,9 @@ function declaresBuilder(n: GoSyntaxNode, name: string): boolean {
 /** Every node of a subtree, depth first. */
 function descendants(root: GoSyntaxNode): GoSyntaxNode[] {
   const out: GoSyntaxNode[] = [];
-  const visit = (n: GoSyntaxNode): void => {
+  walkEach<GoSyntaxNode>(root, (x) => x.namedChildren, (n) => {
     out.push(n);
-    for (const c of n.namedChildren) visit(c);
-  };
-  visit(root);
+  });
   return out;
 }
 

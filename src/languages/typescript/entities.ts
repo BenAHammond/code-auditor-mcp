@@ -4,6 +4,7 @@
  * namespace bindings.
  */
 
+import { walkEach } from '../astWalk.js';
 import type { AST, ASTNode } from '../types.js';
 import type { CrossLanguageEntity, ParameterInfo } from '../../facts/crossLanguage.js';
 import { walkAST, getNodeText, getFieldNode, calculateComplexity, isExported } from '../adapterBridge.js';
@@ -27,19 +28,17 @@ function clExtractTSParams(node: ASTNode, sourceCode: string): ParameterInfo[] {
 
 function clExtractTSInterfaceParams(node: ASTNode, sourceCode: string): ParameterInfo[] {
   const params: ParameterInfo[] = [];
-  const walk = (n: ASTNode): void => {
+  walkEach<ASTNode>(node, (x) => x.children, (n) => {
     if (n.type === 'property_signature') {
       const nameNode = getFieldNode(n, 'name') ?? n.children?.find((c) => c.type === 'property_identifier');
       const name = nameNode ? getNodeText(nameNode, sourceCode) : undefined;
-      if (!name) return;
+      if (!name) return false;
       const typeNode = getFieldNode(n, 'type');
       const type = typeNode ? getNodeText(typeNode, sourceCode).trim() : undefined;
       const optional = n.children?.some((c) => c.type === '?') ?? false;
       params.push({ name, type, optional, language: 'typescript' });
     }
-    for (const child of n.children ?? []) walk(child);
-  };
-  walk(node);
+  });
   return params;
 }
 

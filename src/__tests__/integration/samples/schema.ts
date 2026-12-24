@@ -184,6 +184,24 @@ export async function findUser(email: string) {
         files: KEYWORD_COLUMN_FILES, ownProject: true, dependencies: { pg: '^8.11.0' }, count: 1, mentions: ["unknown table 'gizmo_logq'"],
       },
       {
+        // A generated query: the reader flattens the chain without recursion
+        // (and without re-reading each prefix), so its table is still judged.
+        name: 'a 20,000-term SQL concatenation is read whole: its table is judged',
+        path: 'gizmo.ts',
+        code: pgRun('SELECT id FROM gizmo_logw WHERE org_id = $1').replace("'SELECT id FROM gizmo_logw WHERE org_id = $1'",
+          `'SELECT id' + ${Array.from({ length: 20_000 }, () => "' '").join(' + ')} + ' FROM gizmo_logw WHERE org_id = $1'`),
+        files: KEYWORD_COLUMN_FILES, ownProject: true, dependencies: { pg: '^8.11.0' }, count: 1, mentions: ["unknown table 'gizmo_logw'"],
+      },
+      {
+        name: 'Go: a 20,000-term SQL concatenation is read whole: its table is judged',
+        path: 'versions.go', ownProject: true, dependencies: {},
+        ...(({ code, files }) => ({
+          files,
+          code: code.replace('"SELECT version FROM goose_db_version"', `"SELECT version" + ${Array.from({ length: 20_000 }, () => '" "').join(' + ')} + " FROM goose_db_version"`),
+        }))(goToolProject('goose_db_version', 'github.com/pressly/goose/v3 v3.1.0 // indirect')),
+        count: 1, mentions: ["unknown table 'goose_db_version'"],
+      },
+      {
         name: 'without knex, knex_migrations is an unknown table',
         path: 'versions.ts', code: pgSelect('knex_migrations'), files: PG_RESULTS_FILES, ownProject: true,
         dependencies: { pg: '^8.11.0' }, count: 1, mentions: ["unknown table 'knex_migrations'"],

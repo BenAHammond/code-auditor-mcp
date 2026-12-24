@@ -18,6 +18,7 @@
  * executes unscoped on the branch where the guard is absent).
  */
 
+import { walkASTNodes } from '../astWalk.js';
 import type { ASTNode, LanguageAdapter } from '../types.js';
 import type { ResolvedPredicateElement, ResolvedWhere } from '../../facts/queries.js';
 import { FUNCTION_NODE_TYPES } from './provenanceExtract.js';
@@ -50,10 +51,21 @@ function expressionChildren(node: ASTNode): ASTNode[] {
  *  binding resolution is within-function only (Spec 69 R3's ceiling). */
 function collectWithin(node: ASTNode, predicate: (n: ASTNode) => boolean): ASTNode[] {
   const out: ASTNode[] = [];
-  const visit = (n: ASTNode, isRoot: boolean): void => {
-    if (!isRoot && FUNCTION_NODE_TYPES.has(n.type)) return;
-    if (predicate(n)) out.push(n);
-    for (const c of n.children ?? []) visit(c, false);
+  const visit = (__n: ASTNode, __isRoot: boolean): void => {
+    // Iterative: a deep tree must not overflow the stack. Each node's queued
+    // children are visited after it, in the order the body queued them.
+    const __stack: [ASTNode, boolean][] = [[__n, __isRoot]];
+    while (__stack.length > 0) {
+      const [n, isRoot] = __stack.pop() as [ASTNode, boolean];
+      const __next: [ASTNode, boolean][] = [];
+      const __queue = (q0: ASTNode, q1: boolean): void => { __next.push([q0, q1]); };
+      ((): void => {
+        if (!isRoot && FUNCTION_NODE_TYPES.has(n.type)) return;
+        if (predicate(n)) out.push(n);
+        for (const c of n.children ?? []) __queue(c, false);
+      })();
+      for (let i = __next.length - 1; i >= 0; i--) __stack.push(__next[i]);
+    }
   };
   visit(node, true);
   return out;
@@ -61,8 +73,9 @@ function collectWithin(node: ASTNode, predicate: (n: ASTNode) => boolean): ASTNo
 
 /** Plain full-subtree walk (used to find the spread inside the candidate call). */
 function walk(node: ASTNode, fn: (n: ASTNode) => void): void {
-  fn(node);
-  for (const c of node.children ?? []) walk(c, fn);
+  walkASTNodes(node, (n) => {
+    fn(n);
+  });
 }
 
 /** True when `node` is a `<binding>.push(...)` call. */

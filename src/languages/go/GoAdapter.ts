@@ -11,7 +11,7 @@
  * method's callee lives in an ancestor class.
  */
 
-import { walkASTNodes } from '../astWalk.js';
+import { walkASTNodes, walkEach } from '../astWalk.js';
 import { collectParseErrors } from '../tree-sitter/parseErrors.js';
 import type { FunctionBlock } from '../../facts/symbols.js';
 import { functionBlocksOf, type BlockGrammar } from '../tree-sitter/blockStatements.js';
@@ -906,7 +906,7 @@ class GoOptionalCapabilities extends GoNameShapes {
  *  the address of (`&x`) anywhere inside it. */
 function goWrittenNames(node: TreeSitterNode): Set<string> {
   const names = new Set<string>();
-  const visit = (n: TreeSitterNode): void => {
+  walkEach<TreeSitterNode>(node, (x) => x.namedChildren, (n) => {
     if (n.type === 'assignment_statement') {
       for (const target of n.childForFieldName('left')?.namedChildren ?? []) if (target?.type === 'identifier') names.add(target.text);
     } else if (n.type === 'inc_statement' || n.type === 'dec_statement') {
@@ -916,9 +916,7 @@ function goWrittenNames(node: TreeSitterNode): Set<string> {
       const operand = n.childForFieldName('operand');
       if (operand?.type === 'identifier') names.add(operand.text);
     }
-    for (const child of n.namedChildren) if (child) visit(child);
-  };
-  visit(node);
+  });
   return names;
 }
 
@@ -1231,7 +1229,7 @@ export class TreeSitterGoAdapter extends GoOptionalCapabilities implements Langu
       const fn = arg?.type === 'call_expression' ? arg.childForFieldName('function') : null;
       return arg && fn?.type === 'selector_expression' && stdlibCall(fn) ? goStatementSqlText(arg) : null;
     };
-    const visit = (node: ASTNode): void => {
+    walkEach<ASTNode>(ast.root, (x) => x.children, (node) => {
       if (node.type === 'call_expression') {
         const raw = getRawNode(node);
         const callee = raw.childForFieldName('function');
@@ -1241,9 +1239,7 @@ export class TreeSitterGoAdapter extends GoOptionalCapabilities implements Langu
           out.push({ line: node.location.start.line, column: node.location.start.column, method: method.text });
         }
       }
-      for (const c of node.children ?? []) visit(c);
-    };
-    visit(ast.root);
+    });
     return out;
   }
 

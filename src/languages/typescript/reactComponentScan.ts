@@ -2,6 +2,7 @@
  * React components in one parsed file: each component's name, kind, props, hooks and imports, and the JSX elements it renders with their attributes.
  */
 
+import { walkEach } from '../astWalk.js';
 import type { ComponentMetadata, JsxElementDetail, JsxAttributeDetail, UnkeyedListElement } from '../../types.js';
 import { isReactComponent, detectComponentType, getComponentName, extractHooks, extractPropTypes, extractComponentImports, isBuiltInHook, memoWrappedNames } from './reactDetection.js';
 import { walkAST, isExported, getLineAndColumn, getNodeText, calculateComplexity } from '../adapterBridge.js';
@@ -404,16 +405,14 @@ function returnedJsx(fn: ASTNode): ASTNode[] {
   if (!body) return [];
   if (body.type !== 'statement_block') return jsxIn(body);
   const out: ASTNode[] = [];
-  const visit = (n: ASTNode): void => {
-    if (n !== body && FUNCTION_NODES.has(n.type)) return; // a nested function's returns are its own
+  walkEach<ASTNode>(body, (x) => x.children, (n) => {
+    if (n !== body && FUNCTION_NODES.has(n.type)) return false; // a nested function's returns are its own
     if (n.type === 'return_statement') {
       const value = n.children?.find((c) => c.type !== 'return' && c.type !== ';');
       if (value) out.push(...jsxIn(value));
-      return;
+      return false;
     }
-    for (const c of n.children ?? []) visit(c);
-  };
-  visit(body);
+  });
   return out;
 }
 

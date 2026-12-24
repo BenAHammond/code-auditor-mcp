@@ -5,6 +5,7 @@
  * read.
  */
 
+import { walkEach } from '../astWalk.js';
 import type { ASTNode } from '../types.js';
 import type { TestEnvironmentRead } from '../../facts/shortcuts.js';
 
@@ -32,10 +33,8 @@ export function goTestEnvironmentReads(root: ASTNode, source: string, file: stri
   if (file.endsWith('_test.go')) return [];
   const text = (n: ASTNode): string => source.slice(n.range[0], n.range[1]).replace(/\s+/g, '');
   const collected = readCollector(source);
-  const visit = (node: ASTNode): void => {
+  walkEach<ASTNode>(root, (x) => x.children, (node) => {
     if (node.type === 'call_expression' && text(node.children?.[0] ?? node) === 'testing.Testing') collected.at(node);
-    for (const child of node.children ?? []) visit(child);
-  };
-  visit(root);
+  });
   return collected.reads();
 }

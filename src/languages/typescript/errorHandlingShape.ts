@@ -2,6 +2,7 @@
  * The TypeScript / JavaScript error-handling shape of a parsed function body.
  * Read through readers/errorHandlingShape.ts, which parses the body.
  */
+import { walkEach } from '../astWalk.js';
 import type { Node as TreeSitterNode } from 'web-tree-sitter';
 
 /**
@@ -12,7 +13,7 @@ import type { Node as TreeSitterNode } from 'web-tree-sitter';
 export function tsErrorHandlingShape(root: TreeSitterNode): string | null {
   const shapes = new Set<string>();
 
-  const walk = (node: TreeSitterNode): void => {
+  walkEach<TreeSitterNode>(root, (x) => x.namedChildren, (node) => {
     switch (node.type) {
       case 'catch_clause':
         shapes.add('try-catch');
@@ -29,10 +30,7 @@ export function tsErrorHandlingShape(root: TreeSitterNode): string | null {
         break;
       }
     }
-    for (const child of node.namedChildren) walk(child);
-  };
-
-  walk(root);
+  });
 
   if (shapes.size !== 1) return null; // no error handling, or ambiguous (multi-shape)
   return shapes.values().next().value ?? null;

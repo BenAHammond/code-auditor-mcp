@@ -8,6 +8,7 @@
  * the TypeScript types beside it.
  */
 
+import { walkEach } from '../astWalk.js';
 import type { ASTNode } from '../types.js';
 import type { WireField, WireSchemaFact, WireSchema, WireAlias } from '../../facts/wireSchema.js';
 import { walkAST, getFieldNode, getNodeText } from '../adapterBridge.js';
@@ -38,21 +39,19 @@ function declarationName(node: ASTNode, source: string): string | undefined {
  *  the interface's. */
 function interfaceFields(node: ASTNode, source: string): WireField[] {
   const fields: WireField[] = [];
-  const walk = (n: ASTNode): void => {
+  walkEach<ASTNode>(node, (x) => x.children, (n) => {
     if (n.type === 'property_signature') {
       const nameNode = getFieldNode(n, 'name') ?? n.children?.find((c) => c.type === 'property_identifier');
       const name = nameNode ? getNodeText(nameNode, source) : undefined;
-      if (!name) return;
+      if (!name) return false;
       const typeNode = getFieldNode(n, 'type');
       // The annotation arrives with its colon (`: string`).
       const declared = (typeNode ? getNodeText(typeNode, source).trim() : '').replace(/^\s*:\s*/, '') || 'any';
       const optional = n.children?.some((c) => c.type === '?') ?? false;
       fields.push({ name, kind: wireKind(declared, PRIMITIVES), declared, required: !optional });
-      return;
+      return false;
     }
-    for (const child of n.children ?? []) walk(child);
-  };
-  walk(node);
+  });
   return fields;
 }
 

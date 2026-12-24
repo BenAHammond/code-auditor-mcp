@@ -3,6 +3,7 @@
  * not taken (a failed assertion panics). `v, ok := x.(T)` and a type switch
  * are not reported.
  */
+import { walkASTNodesWithState } from '../astWalk.js';
 import type { ASTNode } from '../types.js';
 import type { TypeEscape } from '../readers/typeEscapes.js';
 
@@ -20,7 +21,12 @@ export function goTypeEscapes(root: ASTNode, source: string): TypeEscape[] {
     const type = kids[kids.length - 2] && text(kids[kids.length - 1]) === ')' ? kids[kids.length - 2] : kids[kids.length - 1];
     return type ? text(type) : '';
   };
-  const visit = (node: ASTNode, parents: readonly ASTNode[]): void => {
+  // takesOk reads only the parent and grandparent, so those two are carried
+  // down, iteratively: a deep tree must not overflow the stack, and copying the
+  // whole parent list per level is quadratic in depth.
+  type Up = { parent: ASTNode | null; grandparent: ASTNode | null };
+  walkASTNodesWithState<Up>(root, { parent: null, grandparent: null }, (node, { parent, grandparent }) => {
+    const parents = [grandparent, parent].filter((p): p is ASTNode => p !== null);
     if (node.type === 'type_assertion_expression' && !takesOk(parents)) {
       out.push({
         line: node.location.start.line,
@@ -29,10 +35,8 @@ export function goTypeEscapes(root: ASTNode, source: string): TypeEscape[] {
         missing: 'it panics when the value has another type; take the second `ok` result instead',
       });
     }
-    const next = [...parents, node];
-    for (const child of node.children ?? []) visit(child, next);
-  };
-  visit(root, []);
+    return { parent: node, grandparent: parent };
+  });
   return out;
 }
 

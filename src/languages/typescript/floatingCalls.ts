@@ -4,6 +4,7 @@
  * exported name and specifier). The floating-promise producer resolves the
  * imported ones against their declaring modules.
  */
+import { walkEach } from '../astWalk.js';
 import type { ASTNode } from '../types.js';
 import type { FloatingCall } from '../../facts/calls.js';
 import { tsBindings } from './importedCalls.js';
@@ -33,7 +34,7 @@ function returnsPromise(fn: ASTNode, source: string): boolean {
  */
 function asyncNames(root: ASTNode, source: string): Set<string> {
   const names = new Set<string>();
-  const visit = (n: ASTNode): void => {
+  walkEach<ASTNode>(root, (x) => x.children, (n) => {
     if (n.type === 'function_declaration' && returnsPromise(n, source)) {
       const id = n.children?.find((c) => c.type === 'identifier');
       if (id) names.add(textOf(source, id));
@@ -42,9 +43,7 @@ function asyncNames(root: ASTNode, source: string): Set<string> {
       const fn = rest.find((c) => FUNCTIONS.has(c.type));
       if (id?.type === 'identifier' && fn && returnsPromise(fn, source)) names.add(textOf(source, id));
     }
-    for (const c of n.children ?? []) visit(c);
-  };
-  visit(root);
+  });
   return names;
 }
 
@@ -58,7 +57,7 @@ export function findFloatingCalls(root: ASTNode, source: string): FloatingCall[]
   const local = asyncNames(root, source);
   const bindings = tsBindings(root, source);
   const out: FloatingCall[] = [];
-  const visit = (n: ASTNode): void => {
+  walkEach<ASTNode>(root, (x) => x.children, (n) => {
     if (n.type === 'expression_statement') {
       const call = (n.children ?? []).find((c) => c.type !== ';' && c.type !== 'comment');
       const callee = call?.type === 'call_expression' ? call.children?.[0] : undefined;
@@ -69,8 +68,6 @@ export function findFloatingCalls(root: ASTNode, source: string): FloatingCall[]
         else if (bindings.has(name)) out.push({ ...at, local: false, ...bindings.get(name) });
       }
     }
-    for (const c of n.children ?? []) visit(c);
-  };
-  visit(root);
+  });
   return out;
 }

@@ -97,3 +97,37 @@ export function functionIdentityLabel(id: FunctionIdentity): string {
   if (id.topLevel) return 'top-level';
   return id.name ?? `fn:${id.startLine}:${id.startColumn}`;
 }
+
+/**
+ * {@link findEnclosingFunctionIdentity} for many nodes of one file: each
+ * node's nearest function is remembered, so no ancestor is climbed twice
+ * (one climb per literal is quadratic on a deep expression — a 20,000-term
+ * concatenation took minutes).
+ *
+ * @param adapter - The language adapter that parsed the file.
+ * @param filePath - Absolute path of the file.
+ * @returns A finder giving the same answers as `findEnclosingFunctionIdentity`.
+ */
+export function enclosingFunctionFinder(adapter: LanguageAdapter, filePath: string): (node: ASTNode) => FunctionIdentity {
+  const owner = new Map<ASTNode, ASTNode | null>();
+  return (node) => {
+    const path: ASTNode[] = [];
+    let found: ASTNode | null = null;
+    for (let current: ASTNode | null = node; current; current = adapter.getParent(current)) {
+      const known = owner.get(current);
+      if (known !== undefined) {
+        found = known;
+        break;
+      }
+      path.push(current);
+      if (opensFunctionScope(current, adapter)) {
+        found = current;
+        break;
+      }
+    }
+    for (const n of path) owner.set(n, found);
+    return found
+      ? { filePath, startLine: found.location.start.line, startColumn: found.location.start.column, name: adapter.getNodeName(found), topLevel: false }
+      : { filePath, startLine: node.location.start.line, startColumn: node.location.start.column, name: null, topLevel: true };
+  };
+}

@@ -3,6 +3,7 @@
  * `export … from`, and `require('x')` / `import('x')` with a literal argument.
  */
 
+import { walkEach } from '../astWalk.js';
 import type { ASTNode } from '../types.js';
 import type { PackageImport } from '../../facts/imports.js';
 import { nodeText, stringLiteralValue } from '../astText.js';
@@ -26,7 +27,7 @@ export function tsPackageImports(root: ASTNode, source: string): PackageImport[]
   const add = (n: ASTNode, specifier: string | undefined, typeOnly = false): void => {
     if (specifier) out.push({ specifier, line: n.location.start.line, column: n.location.start.column + 1, typeOnly });
   };
-  const visit = (n: ASTNode): void => {
+  walkEach<ASTNode>(root, (x) => x.children, (n) => {
     if (n.type === 'import_statement' || n.type === 'export_statement') {
       const from = n.children?.find((c) => c.type === 'string');
       const typeOnly = /^(import|export)\s+type\b/.test(nodeText(source, n));
@@ -37,8 +38,6 @@ export function tsPackageImports(root: ASTNode, source: string): PackageImport[]
         add(n, soleStringArgument(n, source));
       }
     }
-    for (const c of n.children ?? []) visit(c);
-  };
-  visit(root);
+  });
   return out;
 }

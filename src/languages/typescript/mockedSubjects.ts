@@ -13,6 +13,7 @@
  * `price.spec.ts`, `__tests__/price.ts` → `price`) in the test's directory, or
  * in the parent of a `__tests__` directory.
  */
+import { walkEach } from '../astWalk.js';
 import * as path from 'node:path';
 import type { ASTNode } from '../types.js';
 
@@ -69,7 +70,7 @@ export function findMockedSubjects(root: ASTNode, source: string, file: string):
   const subject = subjectOf(file);
   if (!subject) return [];
   const out: MockedSubject[] = [];
-  const visit = (n: ASTNode): void => {
+  walkEach<ASTNode>(root, (x) => x.children, (n) => {
     if (n.type === 'call_expression') {
       const callee = n.children?.[0] ? textOf(source, n.children[0]) : '';
       const args = (n.children?.find((c) => c.type === 'arguments')?.children ?? []).filter((c) => !['(', ')', ','].includes(c.type));
@@ -82,8 +83,6 @@ export function findMockedSubjects(root: ASTNode, source: string, file: string):
         }
       }
     }
-    for (const c of n.children ?? []) visit(c);
-  };
-  visit(root);
+  });
   return out;
 }

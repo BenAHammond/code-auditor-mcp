@@ -92,9 +92,20 @@ const SPLICED_RELATION = /\b(FROM|JOIN|INTO|UPDATE|TABLE)(\s+)\?(?=\s|$|;|\))/gi
 function callArgumentNames(call: ASTNode, adapter: LanguageAdapter, sourceCode: string): Set<string> {
   const callee = getCallExpressionCallee(call, adapter);
   const names = new Set<string>();
-  const visit = (n: ASTNode): void => {
-    if (adapter.getNodeType(n) === 'identifier') names.add(adapter.getNodeText(n, sourceCode));
-    for (const child of adapter.getChildren(n)) visit(child);
+  const visit = (__n: ASTNode): void => {
+    // Iterative: a deep tree must not overflow the stack. Each node's queued
+    // children are visited after it, in the order the body queued them.
+    const __stack: [ASTNode][] = [[__n]];
+    while (__stack.length > 0) {
+      const [n] = __stack.pop() as [ASTNode];
+      const __next: [ASTNode][] = [];
+      const __queue = (q0: ASTNode): void => { __next.push([q0]); };
+      ((): void => {
+        if (adapter.getNodeType(n) === 'identifier') names.add(adapter.getNodeText(n, sourceCode));
+        for (const child of adapter.getChildren(n)) __queue(child);
+      })();
+      for (let i = __next.length - 1; i >= 0; i--) __stack.push(__next[i]);
+    }
   };
   for (const child of adapter.getChildren(call)) {
     if (callee && child.range[0] === callee.range[0] && child.range[1] === callee.range[1]) continue;

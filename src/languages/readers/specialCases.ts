@@ -3,6 +3,7 @@
  * the shape of a test special-cased into the code. fixtureLine says whether a
  * test line holds both literals.
  */
+import { walkASTNodesWithState } from '../astWalk.js';
 import type { ASTNode } from '../types.js';
 import type { FixtureLiteral, SpecialCase } from '../../facts/shortcuts.js';
 import { GO_SPECIAL_CASE_SYNTAX } from '../go/specialCaseSyntax.js';
@@ -63,10 +64,11 @@ export function findSpecialCases(root: ASTNode, source: string, language: string
   const syntax = SYNTAX[language] ?? TS_SPECIAL_CASE_SYNTAX;
   const text = (n: ASTNode): string => textOf(source, n);
   const out: SpecialCase[] = [];
-  const signatures: string[] = [];
-  const visit = (n: ASTNode): void => {
+  // The enclosing functions' parameter lists, carried down the walk (not a
+  // shared push/pop stack): iterative, so a deep tree cannot overflow it.
+  walkASTNodesWithState<readonly string[]>(root, [], (n, outer) => {
     const params = syntax.parametersOf(n);
-    if (params) signatures.push(textOf(source, params));
+    const signatures = params ? [...outer, textOf(source, params)] : outer;
     const parts = syntax.ifParts(n);
     if (parts) {
       const operands = syntax.equalityOperands(parts.condition, text);
@@ -77,10 +79,8 @@ export function findSpecialCases(root: ASTNode, source: string, language: string
       const enumerated = compared?.kind === 'string' && signatures.some((sig) => [`'${compared.value}'`, `"${compared.value}"`].some((q) => sig.includes(q)));
       if (compared && ret && returned && compared.value !== returned.value && !enumerated) out.push({ line: ret.location.start.line, column: n.location.start.column + 1, compared, returned });
     }
-    for (const c of n.children ?? []) visit(c);
-    if (params) signatures.pop();
-  };
-  visit(root);
+    return signatures;
+  });
   return out;
 }
 

@@ -10,6 +10,7 @@
  * argument position within the package (as `lua-sql-calls` does for Lua).
  */
 
+import { walkEach } from '../astWalk.js';
 import type { ReaderFile } from '../readerFile.js';
 import { dirname } from 'node:path';
 import type { GoSqlWrapperFact } from '../../facts/sql.js';
@@ -58,14 +59,12 @@ function parameterNames(fn: GoSyntaxNode): string[] {
 /** Is `name` assigned anywhere in `fn` (then it no longer holds the caller's value alone)? */
 function reassigned(fn: GoSyntaxNode, name: string): boolean {
   let found = false;
-  const visit = (n: GoSyntaxNode): void => {
-    if (found) return;
+  walkEach<GoSyntaxNode>(fn.childForFieldName('body') ?? fn, (x) => x.namedChildren, (n) => {
+    if (found) return false;
     if (n.type === 'assignment_statement' || n.type === 'short_var_declaration') {
       if (n.childForFieldName('left')?.namedChildren.some((l) => l.text === name)) found = true;
     }
-    for (const c of n.namedChildren) visit(c);
-  };
-  visit(fn.childForFieldName('body') ?? fn);
+  });
   return found;
 }
 
@@ -123,7 +122,7 @@ function judgeArgument(arg: GoSyntaxNode, source: string): { injected: boolean; 
 export function extractGoSqlWrappers(file: ReaderFile): GoSqlWrapperFact[] {
   const source = file.source;
   const out: GoSqlWrapperFact[] = [];
-  const visit = (n: GoSyntaxNode): void => {
+  walkEach<GoSyntaxNode>(getRawNode(file.ast.root), (x) => x.namedChildren, (n) => {
     if (n.type === 'call_expression') {
       const callee = n.childForFieldName('function');
       if (callee?.type === 'selector_expression' && GO_DB_CALL.test(callee.text)) {
@@ -161,8 +160,6 @@ export function extractGoSqlWrappers(file: ReaderFile): GoSqlWrapperFact[] {
         }
       }
     }
-    for (const c of n.namedChildren) visit(c);
-  };
-  visit(getRawNode(file.ast.root));
+  });
   return out;
 }

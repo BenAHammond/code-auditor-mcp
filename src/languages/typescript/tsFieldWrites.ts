@@ -4,6 +4,7 @@
  * holds was checked, or was a safe value, on the way in.
  */
 
+import { walkEach } from '../astWalk.js';
 import type { Node as TreeSitterNode } from 'web-tree-sitter';
 
 /** The two judgments the field check borrows from the safety analysis. */
@@ -82,8 +83,8 @@ function declaredWrites(body: TreeSitterNode, name: string, judge: FieldWriteJud
 function assignedWrites(body: TreeSitterNode, name: string, judge: FieldWriteJudge): number | null {
   let writes = 0;
   let unsafe = false;
-  const visit = (n: TreeSitterNode): void => {
-    if (unsafe) return;
+  walkEach<TreeSitterNode>(body, (x) => x.namedChildren, (n) => {
+    if (unsafe) return false;
     if (n.type === 'assignment_expression' || n.type === 'augmented_assignment_expression') {
       const left = n.childForFieldName('left');
       if (left?.type === 'member_expression' && left.childForFieldName('object')?.type === 'this'
@@ -93,9 +94,7 @@ function assignedWrites(body: TreeSitterNode, name: string, judge: FieldWriteJud
         if (n.type !== 'assignment_expression' || !right || !judge.isSafe(right)) unsafe = true;
       }
     }
-    for (const c of n.namedChildren) if (c) visit(c);
-  };
-  visit(body);
+  });
   return unsafe ? null : writes;
 }
 

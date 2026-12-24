@@ -184,6 +184,10 @@ export const COMPLEXITY_CASES: CaseSamples = {
       // A 20,000-term concatenation is converted without overflowing the stack, so the function is still read.
       shape('a ternary beside a 20,000-term concatenation', 2,
         `export function joined(n: number): string {\n  const all = ${Array.from({ length: 20_000 }, (_, i) => `"t${i}"`).join(' + ')};\n  return n > 0 ? all : "";\n}`),
+      // The same for Go (20,000 terms is past any recursive walker's stack): every
+      // Go reader walks the deep tree without recursion.
+      goShape('an if beside a 20,000-term concatenation', 2,
+        `func Joined(n int) string {\n\tall := ${Array.from({ length: 20_000 }, (_, i) => `"t${i}"`).join(' + ')}\n\tif n > 0 {\n\t\treturn all\n\t}\n\treturn ""\n}`),
     ],
   },
 };

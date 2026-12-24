@@ -4,6 +4,7 @@
  * What follows runs only on a miss.
  */
 
+import { findInTree, SKIP_CHILDREN, walkEach } from '../astWalk.js';
 import type { ASTNode } from '../types.js';
 import { getRawNode } from '../tree-sitter/rawNode.js';
 
@@ -26,14 +27,12 @@ function mentions(node: Raw, names: ReadonlySet<string>): boolean {
 function returnsValue(block: Raw, value: string): boolean {
   const names = new Set([value]);
   let returned = false;
-  const visit = (node: Raw): void => {
-    if (returned || node.type === 'func_literal') return;
+  walkEach<Raw>(block, (x) => x.namedChildren, (node) => {
+    if (returned || node.type === 'func_literal') return false;
     const bound = assignment(node);
     if (bound?.value && mentions(bound.value, names)) names.add(bound.names[0]);
     if (node.type === 'return_statement' && mentions(node, names)) returned = true;
-    for (const child of node.namedChildren) if (child) visit(child);
-  };
-  visit(block);
+  });
   return returned;
 }
 
@@ -45,8 +44,8 @@ function returnsValue(block: Raw, value: string): boolean {
  *   lookup giving `value, ok`, tested by `ok` alone), or null without one.
  */
 export function goHeldValueLine(fn: ASTNode): number | null {
-  const visit = (node: Raw): number | null => {
-    if (node.type === 'func_literal') return null;
+  const visit = (start: Raw): number | null => findInTree<Raw, number>(start, (x) => x.namedChildren, (node) => {
+    if (node.type === 'func_literal') return SKIP_CHILDREN;
     if (node.type === 'if_statement') {
       const lookup = assignment(node.childForFieldName('initializer') ?? node.previousNamedSibling);
       const block = node.childForFieldName('consequence');
@@ -56,12 +55,8 @@ export function goHeldValueLine(fn: ASTNode): number | null {
         return block.endPosition.row + 1;
       }
     }
-    for (const child of node.namedChildren) {
-      const found = child && visit(child);
-      if (found) return found;
-    }
     return null;
-  };
+  });
   const body = getRawNode(fn).childForFieldName('body');
   return body ? visit(body) : null;
 }

@@ -71,26 +71,37 @@ export function goLocals(node: ASTNode): Record<string, GoLocalType> | null {
     for (const name of declaredNames(declaration)) bind(name, type ? { type } : null);
   }
 
-  const walk = (n: RawNode): void => {
-    if (n.type === 'func_literal') return; // a closure's locals are its own
-    if (n.type === 'short_var_declaration') {
-      const left = (n.childForFieldName('left')?.namedChildren ?? []).filter((c): c is RawNode => c !== null);
-      const right = (n.childForFieldName('right')?.namedChildren ?? []).filter((c): c is RawNode => c !== null);
-      left.forEach((id, i) => {
-        if (id.type !== 'identifier') return;
-        // `a, b := x, y` pairs by position; `t, err := newT()` gives t the first result.
-        const expr = right.length === left.length ? right[i] : i === 0 && right.length === 1 ? right[0] : undefined;
-        bind(id.text, expr ? valueType(expr) : null);
-      });
-    } else if (n.type === 'var_spec') {
-      const type = n.childForFieldName('type')?.text;
-      const values = n.childForFieldName('value')?.namedChildren ?? [];
-      declaredNames(n).forEach((name, i) => {
-        const value = values[i];
-        bind(name, type ? { type } : value ? valueType(value) : null);
-      });
+  const walk = (__n: RawNode): void => {
+    // Iterative: a deep tree must not overflow the stack. Each node's queued
+    // children are visited after it, in the order the body queued them.
+    const __stack: [RawNode][] = [[__n]];
+    while (__stack.length > 0) {
+      const [n] = __stack.pop() as [RawNode];
+      const __next: [RawNode][] = [];
+      const __queue = (q0: RawNode): void => { __next.push([q0]); };
+      ((): void => {
+        if (n.type === 'func_literal') return; // a closure's locals are its own
+        if (n.type === 'short_var_declaration') {
+          const left = (n.childForFieldName('left')?.namedChildren ?? []).filter((c): c is RawNode => c !== null);
+          const right = (n.childForFieldName('right')?.namedChildren ?? []).filter((c): c is RawNode => c !== null);
+          left.forEach((id, i) => {
+            if (id.type !== 'identifier') return;
+            // `a, b := x, y` pairs by position; `t, err := newT()` gives t the first result.
+            const expr = right.length === left.length ? right[i] : i === 0 && right.length === 1 ? right[0] : undefined;
+            bind(id.text, expr ? valueType(expr) : null);
+          });
+        } else if (n.type === 'var_spec') {
+          const type = n.childForFieldName('type')?.text;
+          const values = n.childForFieldName('value')?.namedChildren ?? [];
+          declaredNames(n).forEach((name, i) => {
+            const value = values[i];
+            bind(name, type ? { type } : value ? valueType(value) : null);
+          });
+        }
+        for (const child of n.namedChildren) if (child) __queue(child);
+      })();
+      for (let i = __next.length - 1; i >= 0; i--) __stack.push(__next[i]);
     }
-    for (const child of n.namedChildren) if (child) walk(child);
   };
   const body = raw.childForFieldName('body');
   if (body) walk(body);

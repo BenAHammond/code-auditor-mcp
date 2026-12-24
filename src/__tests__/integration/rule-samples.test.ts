@@ -48,6 +48,18 @@ let dir = '';
 let violations: Violation[] = [];
 /** The full audits' findings alone: a case's `count` is judged on these, not doubled by the edit audit. */
 let fullViolations: Violation[] = [];
+/** Every "fact … incomplete" coverage reason a run reported: a producer threw
+ *  (or a parse dropped) on a sample, so some rule judged it on partial facts. */
+const incompleteFacts: string[] = [];
+const noteIncomplete = <T,>(result: T): T => {
+  const coverage = (result as { metadata?: { coverage?: { ruleId: string; reason?: string }[] } }).metadata?.coverage;
+  // No coverage at all would make this guard vacuous: say so instead.
+  if (!coverage) incompleteFacts.push('(run returned no metadata.coverage)');
+  for (const c of coverage ?? []) {
+    if (c.reason && /^fact ".*" incomplete/.test(c.reason)) incompleteFacts.push(`${c.ruleId}: ${c.reason}`);
+  }
+  return result;
+};
 
 beforeAll(async () => {
   initializeLanguages();
@@ -105,7 +117,7 @@ beforeAll(async () => {
   // A full audit judges whole files; an edit-scoped rule (debugger-statement,
   // floating-promise …) judges the lines an edit adds, so a second audit
   // judges an edit that adds every line of every sample.
-  const full = collect(await runAudit({ projectRoot: dir } as never));
+  const full = collect(noteIncomplete(await runAudit({ projectRoot: dir } as never)));
   // The edit adds every line of every sample (a diff against an empty HEAD).
   // A sample with a `before` replaces that content; any other adds every line.
   const sources = new Map(sites.flatMap((s) => [s.file, ...s.companions]).map((f) => [f, readFileSync(path.join(dir, f), 'utf-8')]));
@@ -124,14 +136,14 @@ beforeAll(async () => {
     if (args[0] === 'show' && args[1]?.startsWith('HEAD:')) return before.get(args[1].slice(5)) ?? '';
     return '';
   });
-  const edited = collect(await runAudit({ projectRoot: dir, scope: [...sources.keys()].map((f) => path.join(dir, f)), writeToLedger: false } as never));
+  const edited = collect(noteIncomplete(await runAudit({ projectRoot: dir, scope: [...sources.keys()].map((f) => path.join(dir, f)), writeToLedger: false } as never)));
   resetGit();
   violations = [...full, ...edited];
   fullViolations = [...full];
   // Each own-project sample: a full audit of its root; its files keyed apart by root.
   for (const site of own) {
     const root = site.root as string;
-    const found = Object.values(((await runAudit({ projectRoot: root } as never)) as { analyzerResults?: Record<string, { violations?: Violation[] }> }).analyzerResults ?? {})
+    const found = Object.values((noteIncomplete(await runAudit({ projectRoot: root } as never)) as { analyzerResults?: Record<string, { violations?: Violation[] }> }).analyzerResults ?? {})
       .flatMap((a) => a.violations ?? []);
     const keyed = found.map((v) => ({ ...v, file: `${root}:${path.relative(root, v.file)}` }));
     violations.push(...keyed);
@@ -219,6 +231,11 @@ describe('every rule\'s samples, through a real audit', () => {
     const bare = violations.filter((v) => JUDGMENT_RULES.includes(v.rule ?? '') && sites.some((s) => v.file.startsWith(`${s.home}/`)))
       .filter((v) => !/code-audit dismiss <fingerprint> --reason/.test(v.suggestion ?? ''));
     expect([...new Set(bare.map((v) => v.rule))].sort()).toEqual([]);
+  });
+
+  it('no producer fails on a sample: every rule judged complete facts', () => {
+    // Paths shortened to the file name (each run's root is a fresh temp dir).
+    expect([...new Set(incompleteFacts.map((r) => r.replace(/\/\S*\/([^/\s]+)$/, '$1')))]).toEqual([]);
   });
 
   it('the pending list names only registered rules', () => {

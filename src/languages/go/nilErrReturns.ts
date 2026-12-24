@@ -117,9 +117,20 @@ function suppressed(lines: readonly string[], line: number): boolean {
 export function findNilErrReturns(root: ASTNode, source: string): NilErrReturn[] {
   const lines = source.split('\n');
   const out: NilErrReturn[] = [];
-  const visit = (n: ASTNode): void => {
-    if (FUNCTIONS.has(n.type)) checkFunction(n);
-    for (const c of n.children ?? []) visit(c);
+  const visit = (__n: ASTNode): void => {
+    // Iterative: a deep tree must not overflow the stack. Each node's queued
+    // children are visited after it, in the order the body queued them.
+    const __stack: [ASTNode][] = [[__n]];
+    while (__stack.length > 0) {
+      const [n] = __stack.pop() as [ASTNode];
+      const __next: [ASTNode][] = [];
+      const __queue = (q0: ASTNode): void => { __next.push([q0]); };
+      ((): void => {
+        if (FUNCTIONS.has(n.type)) checkFunction(n);
+        for (const c of n.children ?? []) __queue(c);
+      })();
+      for (let i = __next.length - 1; i >= 0; i--) __stack.push(__next[i]);
+    }
   };
   const checkFunction = (fn: ASTNode): void => {
     const body = fn.children?.find((c) => c.type === 'block');

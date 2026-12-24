@@ -14,7 +14,7 @@
  * subclass method, so those must live in one class).
  */
 
-import { walkASTNodes } from '../astWalk.js';
+import { walkASTNodes, walkEach } from '../astWalk.js';
 import { collectParseErrors } from '../tree-sitter/parseErrors.js';
 import type { FunctionBlock } from '../../facts/symbols.js';
 import { functionBlocksOf, type BlockGrammar } from '../tree-sitter/blockStatements.js';
@@ -2515,10 +2515,22 @@ class TsSafetyAnalysis extends TsConstantResolution {
           && this.isSafeExpression(this.wrapRaw(alternative), ctx);
       }
       case 'binary_expression': {
-        const left = (raw as any).childForFieldName?.('left') as TreeSitterNode | null;
-        const right = (raw as any).childForFieldName?.('right') as TreeSitterNode | null;
-        return this.isSafeExpression(this.wrapRaw(left), ctx)
-          && this.isSafeExpression(this.wrapRaw(right), ctx);
+        // A chain `a + b + c …` is judged operand by operand, left to right,
+        // flattened without recursion: one level per operator re-wrapped the
+        // whole left subtree each time (quadratic — a 2,000-term generated
+        // query exhausted the heap) and a long chain overflowed the stack.
+        const operands: TreeSitterNode[] = [];
+        const pending: (TreeSitterNode | null)[] = [raw];
+        while (pending.length > 0) {
+          const part = pending.pop() ?? null;
+          if (!part) return false;
+          if (part.type !== 'binary_expression') {
+            operands.push(part);
+            continue;
+          }
+          pending.push(part.childForFieldName('right'), part.childForFieldName('left'));
+        }
+        return operands.every((operand) => this.isSafeExpression(this.wrapRaw(operand), ctx));
       }
       default:
         return null;
@@ -2760,11 +2772,9 @@ class TsSafetyAnalysis extends TsConstantResolution {
 
     if (body.type === 'statement_block') {
       const returns: TreeSitterNode[] = [];
-      const collect = (n: TreeSitterNode): void => {
+      walkEach<TreeSitterNode>(body, (x) => x.namedChildren, (n) => {
         if (n.type === 'return_statement') returns.push(n);
-        for (const c of n.namedChildren) collect(c);
-      };
-      collect(body);
+      });
       if (returns.length === 0) return false;
       for (const r of returns) {
         const expr = r.namedChildren.find((c) => c.type !== 'return_statement') ?? null;
@@ -2834,14 +2844,12 @@ class TsSafetyAnalysis extends TsConstantResolution {
  *  anywhere inside it. */
 function tsWrittenNames(node: TreeSitterNode): Set<string> {
   const names = new Set<string>();
-  const visit = (n: TreeSitterNode): void => {
+  walkEach<TreeSitterNode>(node, (x) => x.namedChildren, (n) => {
     const target = n.type === 'assignment_expression' || n.type === 'augmented_assignment_expression'
       ? n.childForFieldName('left')
       : n.type === 'update_expression' ? n.childForFieldName('argument') : null;
     if (target?.type === 'identifier') names.add(target.text);
-    for (const child of n.namedChildren) if (child) visit(child);
-  };
-  visit(node);
+  });
   return names;
 }
 

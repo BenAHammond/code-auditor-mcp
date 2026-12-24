@@ -32,6 +32,7 @@
  * dispatches to them the same way it dispatches to the TypeScript processor.
  */
 
+import { walkASTNodesWithState } from '../astWalk.js';
 import type { AST, LanguageAdapter, ASTNode } from '../types.js';
 import { getRawNode } from '../tree-sitter/rawNode.js';
 import { describeUnprovenBinding, GO_FIELD_WORDING } from '../unprovenBinding.js';
@@ -380,12 +381,13 @@ export function buildGoBindingEnv(
     }
     if (!bindings.has(name)) bindings.set(name, binding);
   };
-  const rawWalk = (node: ASTNode, scope: number | undefined, visit: (raw: RawNode, scope: number | undefined) => void): void => {
-    const raw = getRawNode(node);
-    const inner = GO_SCOPE_NODES.has(raw.type) ? raw.startIndex : scope;
-    visit(raw, inner);
-    for (const child of adapter.getChildren(node)) rawWalk(child, inner, visit);
-  };
+  const rawWalk = (start: ASTNode, outer: number | undefined, visit: (raw: RawNode, scope: number | undefined) => void): void =>
+    walkASTNodesWithState<{ scope: number | undefined }>(start, { scope: outer }, (node, { scope }) => {
+      const raw = getRawNode(node);
+      const inner = GO_SCOPE_NODES.has(raw.type) ? raw.startIndex : scope;
+      visit(raw, inner);
+      return { scope: inner };
+    });
 
   rawWalk(ast.root, undefined, (raw, scope) => {
     switch (raw.type) {

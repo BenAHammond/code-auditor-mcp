@@ -165,9 +165,30 @@ function isBoundary(type: string): boolean {
  * @param node - A `string` / `template_string` node.
  * @param adapter - The language adapter that parsed it.
  * @param source - The file's source text.
+ * @param memo - Optional, one per file: climb state → answer, so literals
+ *   sharing ancestors climb them once.
  * @returns Whether the literal sits in an assertion's expected position.
  */
-export function isAssertedExpectation(node: ASTNode, adapter: LanguageAdapter, source: string): boolean {
+export function isAssertedExpectation(
+  node: ASTNode,
+  adapter: LanguageAdapter,
+  source: string,
+  memo?: Map<ASTNode, (boolean | undefined)[]>,
+): boolean {
+  // With a memo (one per file), every climb state passed records the answer,
+  // so literals sharing ancestors climb them once (a deep `+` chain of
+  // literals is otherwise quadratic).
+  const climbed: [ASTNode, number][] = [];
+  const answer = (result: boolean): boolean => {
+    if (memo) {
+      for (const [n, state] of climbed) {
+        const entry = memo.get(n) ?? [];
+        entry[state] = result;
+        memo.set(n, entry);
+      }
+    }
+    return result;
+  };
   let cur = node;
   // Still the value itself (only containers between it and `cur`)?
   let direct = true;
@@ -175,16 +196,21 @@ export function isAssertedExpectation(node: ASTNode, adapter: LanguageAdapter, s
   let compared = false;
 
   for (let parent = adapter.getParent(cur); parent; cur = parent, parent = adapter.getParent(cur)) {
+    // The rest of the climb depends only on (cur, direct, compared).
+    const state = (direct ? 1 : 0) | (compared ? 2 : 0);
+    const known = memo?.get(cur)?.[state];
+    if (known !== undefined) return answer(known);
+    climbed.push([cur, state]);
     const type = adapter.getNodeType(parent);
-    if (isBoundary(type)) return false;
+    if (isBoundary(type)) return answer(false);
 
     if (type === 'arguments') {
       const call = adapter.getParent(parent);
       if (!call || adapter.getNodeType(call) !== 'call_expression') { direct = false; continue; }
       const kind = assertionKind(call, adapter, source);
-      if (kind === 'matcher') return true;
-      if (kind === 'two-operand') return compared || (direct && argumentIndex(parent, cur, adapter) <= 1);
-      if (kind === 'condition') return compared;
+      if (kind === 'matcher') return answer(true);
+      if (kind === 'two-operand') return answer(compared || (direct && argumentIndex(parent, cur, adapter) <= 1));
+      if (kind === 'condition') return answer(compared);
       if (direct && isMatchingMethodCall(call, adapter, source)) compared = true;
       direct = false;
       parent = call; // continue the climb from the call itself
@@ -201,5 +227,5 @@ export function isAssertedExpectation(node: ASTNode, adapter: LanguageAdapter, s
     if (VALUE_CONTAINERS.has(type)) continue;
     direct = false;
   }
-  return false;
+  return answer(false);
 }

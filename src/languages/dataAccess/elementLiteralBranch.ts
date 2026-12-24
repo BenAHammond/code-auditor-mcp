@@ -16,10 +16,21 @@ const LITERALS = new Set(['string', 'number', 'true', 'false', 'null']);
 function headerNames(loop: Raw): Set<string> {
   const names = new Set<string>();
   const left = loop.childForFieldName('left');
-  const visit = (n: Raw | null): void => {
-    if (!n) return;
-    if (n.type === 'identifier' || n.type === 'shorthand_property_identifier_pattern') names.add(n.text);
-    for (const child of n.namedChildren) if (child?.type !== 'property_identifier') visit(child);
+  const visit = (__n: Raw | null): void => {
+    // Iterative: a deep tree must not overflow the stack. Each node's queued
+    // children are visited after it, in the order the body queued them.
+    const __stack: [Raw | null][] = [[__n]];
+    while (__stack.length > 0) {
+      const [n] = __stack.pop() as [Raw | null];
+      const __next: [Raw | null][] = [];
+      const __queue = (q0: Raw | null): void => { __next.push([q0]); };
+      ((): void => {
+        if (!n) return;
+        if (n.type === 'identifier' || n.type === 'shorthand_property_identifier_pattern') names.add(n.text);
+        for (const child of n.namedChildren) if (child?.type !== 'property_identifier') __queue(child);
+      })();
+      for (let i = __next.length - 1; i >= 0; i--) __stack.push(__next[i]);
+    }
   };
   visit(left);
   return names;

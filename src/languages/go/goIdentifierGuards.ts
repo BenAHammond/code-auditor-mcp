@@ -12,6 +12,7 @@
  * as a token (`checkNames()?0`), settled by {@link validatorTokenVerdict}.
  */
 
+import { findInTree, SKIP_CHILDREN } from '../astWalk.js';
 import { admitsOnlyIdentifierText } from '../identifierPattern.js';
 import {
   callArguments,
@@ -147,12 +148,11 @@ function wholeWriteOf(st: GoSyntaxNode, name: string): WholeWrite | null {
 
 /** Is `name` written by a statement lying wholly inside [from, to)? */
 function writtenBetween(body: GoSyntaxNode, name: string, from: number, to: number): boolean {
-  const visit = (n: GoSyntaxNode): boolean => {
-    if (n.startIndex >= to || n.startIndex + n.text.length <= from) return false;
+  return findInTree<GoSyntaxNode, true>(body, (x) => x.namedChildren, (n) => {
+    if (n.startIndex >= to || n.startIndex + n.text.length <= from) return SKIP_CHILDREN;
     if (n.startIndex >= from && writesVariable(n, name) && n.startIndex + n.text.length <= to) return true;
-    return n.namedChildren.some(visit);
-  };
-  return visit(body);
+    return null;
+  }) ?? false;
 }
 
 /** The `for` statements containing `use` but not `write`. */
@@ -186,10 +186,9 @@ function descendantsOf(root: GoSyntaxNode): GoSyntaxNode[] {
 
 /** Is `&name` taken anywhere in a body (a pointer may write it out of sight)? */
 function addressTaken(body: GoSyntaxNode, name: string): boolean {
-  const visit = (n: GoSyntaxNode): boolean =>
+  return findInTree<GoSyntaxNode, true>(body, (x) => x.namedChildren, (n) =>
     (n.type === 'unary_expression' && n.childForFieldName('operator')?.text === '&' && unparen(n.childForFieldName('operand') ?? n).text === name)
-    || n.namedChildren.some(visit);
-  return visit(body);
+      ? true : null) ?? false;
 }
 
 /** The `for _, v := range xs` whose element variable `use` reads, innermost
@@ -311,9 +310,8 @@ function assignedIn(body: GoSyntaxNode, name: string, from = 0): boolean {
     if (n.type === 'inc_statement' || n.type === 'dec_statement') return n.namedChildren.slice(0, 1);
     return [];
   };
-  const visit = (n: GoSyntaxNode): boolean =>
-    (n.startIndex >= from && targets(n).some((t) => unparen(t).text === name)) || n.namedChildren.some(visit);
-  return visit(body);
+  return findInTree<GoSyntaxNode, true>(body, (x) => x.namedChildren, (n) =>
+    (n.startIndex >= from && targets(n).some((t) => unparen(t).text === name) ? true : null)) ?? false;
 }
 
 /** Does an `if` leave (its block ends in `return` or `panic(…)`) whenever
@@ -334,11 +332,21 @@ function isPanic(statement: GoSyntaxNode): boolean {
 
 /** The terms of an `a || b || c` condition. */
 function disjuncts(node: GoSyntaxNode): GoSyntaxNode[] {
-  const n = unparen(node);
-  if (n.type === 'binary_expression' && n.childForFieldName('operator')?.text === '||') {
-    return [...disjuncts(n.childForFieldName('left')!), ...disjuncts(n.childForFieldName('right')!)];
+  // Left to right, without recursion: a long `||` chain must not overflow.
+  const out: GoSyntaxNode[] = [];
+  const pending: GoSyntaxNode[] = [node];
+  while (pending.length > 0) {
+    const n = unparen(pending.pop() as GoSyntaxNode);
+    if (n.type === 'binary_expression' && n.childForFieldName('operator')?.text === '||') {
+      const left = n.childForFieldName('left');
+      const right = n.childForFieldName('right');
+      if (right) pending.push(right);
+      if (left) pending.push(left);
+    } else {
+      out.push(n);
+    }
   }
-  return [n];
+  return out;
 }
 
 /** `!re.MatchString(name)`, where `re` compiles an identifier-only pattern. */
@@ -529,16 +537,25 @@ function rejectsUnlessIdentifier(term: GoSyntaxNode, name: string, ctx: GuardCon
 
 /** `name != "A" && name != "B"` (one or more), every literal identifier text. */
 function isAllowlist(term: GoSyntaxNode, name: string): boolean {
-  const n = unparen(term);
-  if (n.type !== 'binary_expression') return false;
-  const op = n.childForFieldName('operator')?.text;
-  const left = n.childForFieldName('left');
-  const right = n.childForFieldName('right');
-  if (!left || !right) return false;
-  if (op === '&&') return isAllowlist(left, name) && isAllowlist(right, name);
-  if (op !== '!=') return false;
-  const [tested, literal] = isGoStringLiteral(unparen(right)) ? [left, unparen(right)] : [right, unparen(left)];
-  return fieldPath(tested) === name && isGoStringLiteral(literal) && /^[A-Za-z_][A-Za-z0-9_]*$/.test(literalText(literal));
+  // Every `&&` operand must be a `name != "literal"` test; the chain is
+  // walked without recursion so a long one cannot overflow.
+  const pending: GoSyntaxNode[] = [term];
+  while (pending.length > 0) {
+    const n = unparen(pending.pop() as GoSyntaxNode);
+    if (n.type !== 'binary_expression') return false;
+    const op = n.childForFieldName('operator')?.text;
+    const left = n.childForFieldName('left');
+    const right = n.childForFieldName('right');
+    if (!left || !right) return false;
+    if (op === '&&') {
+      pending.push(right, left);
+      continue;
+    }
+    if (op !== '!=') return false;
+    const [tested, literal] = isGoStringLiteral(unparen(right)) ? [left, unparen(right)] : [right, unparen(left)];
+    if (!(fieldPath(tested) === name && isGoStringLiteral(literal) && /^[A-Za-z_][A-Za-z0-9_]*$/.test(literalText(literal)))) return false;
+  }
+  return true;
 }
 
 /**
