@@ -138,10 +138,25 @@ const FIVE_TABLE_JOIN = [
   '  WHERE o.id = $1',
 ].join('\n');
 
+/** A better-sqlite3 file reading `columns` of every notification with a name, across workspaces. */
+const sweep = (columns: string, from = 'notification'): string => `import Database from 'better-sqlite3';
+
+const db = new Database('app.db');
+
+/** Reads every notification with a name. */
+export function named(name: string) {
+  return db.prepare('SELECT ${columns} FROM ${from} WHERE name = ?').all(name);
+}
+`;
+
 /** missing-org-filter cases: tenant predicates held in a const or a conditions array, and which tenant columns scope a table. */
 export const DATA_ACCESS_CASES: CaseSamples = {
   'missing-org-filter': {
     valid: [
+      { name: 'a read that selects the tenant column hands each row its workspace: a deliberate sweep', path: 'sweep.ts',
+        code: sweep('workspace_id, name'), files: { 'drizzle/0000_init.sql': NOTIFICATION_MIGRATION }, ownProject: true },
+      { name: 'a qualified, mixed-case tenant column is the tenant column', path: 'sweep.ts',
+        code: sweep('n.Workspace_ID, n.name', 'notification n'), files: { 'drizzle/0000_init.sql': NOTIFICATION_MIGRATION }, ownProject: true },
       {
         name: 'a lookup by a column that is still UNIQUE on its own is a natural-key lookup',
         path: 'mappings.ts',
@@ -287,6 +302,10 @@ export async function findByName(workspaceId: number, name: string) {
         count: 1,
         mentions: ['notification'],
       },
+      { name: 'the same read without the tenant column is a request read missing its scope', path: 'sweep.ts',
+        code: sweep('id, name'), files: { 'drizzle/0000_init.sql': NOTIFICATION_MIGRATION }, ownProject: true, count: 1, mentions: ['notification'] },
+      { name: 'counting the tenant column hands no row its workspace', path: 'sweep.ts',
+        code: sweep('count(workspace_id), name'), files: { 'drizzle/0000_init.sql': NOTIFICATION_MIGRATION }, ownProject: true, count: 1, mentions: ['notification'] },
     ],
   },
   'sql-injection-risk': {
