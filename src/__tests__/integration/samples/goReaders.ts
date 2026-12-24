@@ -8,12 +8,16 @@
  * list); which deferred release a lock pairs with; and judging chained
  * generated accessors in linear time. They replace the declarationDocs,
  * fileHeader, dynamicSqlCycle, goNolint, stdlibErrorResults,
- * goDeferredReleases and goDeclarationResults unit specs.
+ * goDeferredReleases and goDeclarationResults unit specs; and goconst's counted
+ * literal positions and Go module resolution (goconstPositions, goModules).
  */
 import { conventionCorpus } from '../../../analyzers/ruleRegistry.js';
 import type { CaseSample, CaseSamples } from './types.js';
 
 let n = 0;
+/** A TypeScript file in a directory of its own. */
+const ts = (name: string, code: string, more: Partial<CaseSample> = {}): CaseSample => ({ name, path: `gt${n++}/m.ts`, code, ...more });
+
 /** A Go file in a package directory of its own, documented as a package. */
 const go = (name: string, body: string, more: Partial<CaseSample> = {}): CaseSample =>
   ({ name, path: `gr${n++}/p.go`, code: `// Package p is a fixture.\npackage p\n\n${body}`, ...more });
@@ -71,6 +75,22 @@ function accessorFile(n: number): string {
   return src;
 }
 
+/** A Go module: main imports pkg/store, whose two files are one package. */
+const MODULE = {
+  'go.mod': 'module example.com/app\n\ngo 1.22\n',
+  'pkg/store/a.go': '// Package store keeps rows.\npackage store\n\n// A reads a.\nfunc A() int { return 1 }\n',
+  'pkg/store/b.go': 'package store\n\n// B reads b.\nfunc B() int { return 2 }\n',
+  'tools/go.mod': 'module example.com/app/tools\n\ngo 1.22\n',
+  'tools/gen/gen.go': '// Package gen generates code.\npackage gen\n\n// Run generates.\nfunc Run() {}\n',
+  'tools/main.go': '// Command tools runs the generators.\npackage main\n\nimport "example.com/app/tools/gen"\n\nfunc main() { gen.Run() }\n',
+};
+
+/** A program in the MODULE tree whose main imports `imports`. */
+const program = (name: string, imports: string, files: Record<string, string> = {}, more: Partial<CaseSample> = {}): CaseSample => ({
+  name, path: 'main.go', ownProject: true, files: { ...MODULE, ...files },
+  code: `// Command app runs.\npackage main\n\nimport (\n${imports}\n)\n\nfunc main() { fmt.Println(store.A() + store.B()) }\n`, ...more,
+});
+
 /** Go reader cases by rule ID. */
 export const GO_READER_CASES: CaseSamples = {
   'function-documentation': {
@@ -110,6 +130,25 @@ export const GO_READER_CASES: CaseSamples = {
       file('an undocumented library package', 'internal/store/redis.go', 'package store\n', {
         count: 1, mentions: ["Package 'store' has no package comment (// Package store …) in any of its files"] }),
       file('a library comment that does not begin "Package name" does not document it', 'internal/queue/q.go', '// Queue keeps jobs.\npackage queue\n', { count: 1 }),
+    ],
+  },
+  'unreferenced-module': {
+    valid: [
+      program('an in-module import reaches every file of the package; a nested module resolves its own imports', '\t"fmt"\n\n\t"example.com/app/pkg/store"'),
+    ],
+    invalid: [
+      program('a package nothing imports, and a look-alike module prefix resolves nothing', '\t"fmt"\n\n\t"example.com/app/pkg/store"\n\t_ "example.com/application/pkg/orphan"',
+        { 'pkg/orphan/o.go': '// Package orphan is unused.\npackage orphan\n\n// O is unused.\nfunc O() {}\n' }, { count: 1 }),
+    ],
+  },
+  'duplicate-string-literal': {
+    invalid: [
+      go('Go: a literal in goconst\'s positions (assigned, compared, returned, cased, listed) counts', 'var labels = []string{"order not found"}\n\n// F maps s.\nfunc F(s string) string {\n\tx := "order not found"\n\tif s == "order not found" {\n\t\treturn "order not found"\n\t}\n\tswitch s {\n\tcase "order not found":\n\t}\n\treturn x + labels[0]\n}\n',
+        { count: 1, mentions: ['"order not found"'] }),
+      ts('TypeScript: every position counts, call arguments included', "export function f(s: string): string {\n  if (s === 'order not found') throw new Error('order not found');\n  console.log('order not found');\n  return 'order not found' + s;\n}\n", { count: 1 }),
+    ],
+    valid: [
+      go('Go: call arguments and + operands are not goconst positions', 'import "errors"\n\n// F fails.\nfunc F(s string) (string, error) {\n\tif s == "" {\n\t\treturn "", errors.New("order not found")\n\t}\n\tprintln("order not found", "order not found")\n\treturn "order not found" + s, nil\n}\n'),
     ],
   },
   'error-handling': {
