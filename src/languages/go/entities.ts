@@ -7,7 +7,10 @@
 import type { AST, ASTNode } from '../types.js';
 import { goNolintCovers } from './goNolint.js';
 import type { CrossLanguageEntity, ParameterInfo } from '../../facts/crossLanguage.js';
-import { walkAST, getNodeText, getFieldNode, calculateComplexity, isExported } from '../adapterBridge.js';
+import { walkAST, getNodeText, getFieldNode, isExported } from '../adapterBridge.js';
+import { cyclomaticComplexity } from '../complexity.js';
+import { GO_COMPLEXITY } from './complexitySyntax.js';
+import { getRawNode } from '../tree-sitter/rawNode.js';
 import { clSignatureText, clBodyText, clNodeName, clEntityId, clCollectCallees, clCollectFileReferences, clCollectNamespaceBindings, clMakeFunction } from '../entityExtraction.js';
 
 function clIsExportedGo(name: string): boolean {
@@ -93,7 +96,7 @@ function clExtractGoEntities(
         params: clExtractGoParams(node, sourceCode),
         callees: clCollectCallees(node, sourceCode),
         exported: clIsExportedGo(name),
-        complexity: calculateComplexity(node),
+        complexity: cyclomaticComplexity(getRawNode(node), GO_COMPLEXITY),
       });
       entity.metadata.fileReferences = fileReferences;
       entity.metadata.namespaceImports = namespaceImports;

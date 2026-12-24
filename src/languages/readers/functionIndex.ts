@@ -24,7 +24,6 @@ import type { FunctionIndexFact } from '../../facts/functionIndex.js';
 import {
   isExported,
   getLineAndColumn,
-  calculateComplexity,
   getFunctionBody,
 } from '../adapterBridge.js';
 import { buildImportMap, extractIdentifierUsage } from '../dependencyExtractor.js';
@@ -121,7 +120,8 @@ function row(
     entityType,
     componentType,
     isExported: exported,
-    complexity: calculateComplexity(node),
+    // The language's own count: the one solid/method-complexity reads.
+    complexity: ctx.adapter.getComplexity(node),
     body: body ?? null,
     errorHandlingShape: ERROR_HANDLING_LANGUAGES.has(lang) ? detectErrorHandlingShape(body, lang) : null,
     functionCalls: [...new Set(calls.map((c) => c.callee))],

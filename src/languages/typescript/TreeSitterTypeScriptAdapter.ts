@@ -25,8 +25,9 @@ import {
 } from './tsValidators.js';
 import { tsExportedValues } from './tsExportedValues.js';
 import { parseWithRecovery } from '../tree-sitter/parser.js';
-import { toASTNode, toSourceLocation, isFunctionType } from '../tree-sitter/converter.js';
+import { toASTNode, toSourceLocation } from '../tree-sitter/converter.js';
 import { cyclomaticComplexity } from '../complexity.js';
+import { TS_COMPLEXITY } from './complexitySyntax.js';
 import { boundNames, type BindingLists } from '../tree-sitter/bindingNames.js';
 import { getRawNode } from '../tree-sitter/rawNode.js';
 import type {
@@ -1166,7 +1167,7 @@ class TsPredicatesOptional extends TsPublicApi {
 
   getComplexity(node: ASTNode): number {
     // ESLint's `complexity`: each function counted on its own.
-    return cyclomaticComplexity(getRawNode(node), isFunctionType);
+    return cyclomaticComplexity(getRawNode(node), TS_COMPLEXITY);
   }
 
   extractInterfaces(ast: AST): InterfaceInfo[] {

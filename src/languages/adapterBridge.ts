@@ -13,9 +13,10 @@
 import type { Node as TreeSitterNode } from 'web-tree-sitter';
 import type { AST, ASTNode, SourceLocation } from './types.js';
 import { LanguageRegistry } from './LanguageRegistry.js';
-import { toASTNode, isFunctionType, isClassType, isLoopType, isConditionalType } from './tree-sitter/converter.js';
+import { toASTNode, isClassType, isLoopType, isConditionalType } from './tree-sitter/converter.js';
 import { getRawNode } from './tree-sitter/rawNode.js';
 import { cyclomaticComplexity } from './complexity.js';
+import { TS_COMPLEXITY } from './typescript/complexitySyntax.js';
 import { getParser, isInitialized } from './tree-sitter/parser.js';
 import { parseJsonSource } from './json/JsonAdapter.js';
 
@@ -433,13 +434,14 @@ export function getParameterCount(node: ASTNode): number {
 
 /**
  * Calculate a TypeScript/JavaScript function's cyclomatic complexity by
- * counting its decision points (the shared `cyclomaticComplexity`), stopping at
- * nested functions as ESLint's `complexity` does.
+ * counting its decision points (the shared `cyclomaticComplexity` over the
+ * TypeScript table), stopping at nested functions as ESLint's `complexity` does.
+ * A Go function is counted by the Go adapter's table (go/complexitySyntax.ts).
  * @param node - The function-like node.
  * @returns 1 plus its own decision points.
  */
 export function calculateComplexity(node: ASTNode): number {
-  return cyclomaticComplexity(getRawNode(node), isFunctionType);
+  return cyclomaticComplexity(getRawNode(node), TS_COMPLEXITY);
 }
 
 // ---------------------------------------------------------------------------

@@ -29,6 +29,7 @@ import { toASTNode, toSourceLocation } from '../tree-sitter/converter.js';
 import { boundNames, type BindingLists } from '../tree-sitter/bindingNames.js';
 import { getRawNode } from '../tree-sitter/rawNode.js';
 import { cyclomaticComplexity } from '../complexity.js';
+import { GO_COMPLEXITY } from './complexitySyntax.js';
 import type {
   AST,
   ASTNode,
@@ -366,7 +367,7 @@ class GoAnalysis extends GoTraversalHelpers {
 
   /** gocyclo's rule, from the one shared counter the code index also reads. */
   protected calculateComplexity(node: TreeSitterNode): number {
-    return cyclomaticComplexity(node);
+    return cyclomaticComplexity(node, GO_COMPLEXITY);
   }
 
   // -- Build helpers ---------------------------------------------------------
