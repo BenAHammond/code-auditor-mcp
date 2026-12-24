@@ -34,21 +34,6 @@ function findChildOfType(node: ASTNode, type: string): ASTNode | undefined {
 // Node finding (re-exports from adapterBridge)
 // ---------------------------------------------------------------------------
 
-/**
- * Find all nodes matching a predicate in the AST subtree.
- * Replacement for the old `findNodesByKind<T>(node, SyntaxKind)`.
- *
- * @param root - The root AST node to search within.
- * @param predicate - Predicate that returns true for nodes to keep.
- * @returns All nodes for which the predicate returns true.
- */
-export function findNodesByType(
-  root: ASTNode,
-  predicate: (node: ASTNode) => boolean
-): ASTNode[] {
-  return findNodes(root, predicate);
-}
-
 // ---------------------------------------------------------------------------
 // Text extraction (re-exports from adapterBridge)
 // ---------------------------------------------------------------------------
@@ -270,188 +255,37 @@ export function getASTNode(node: ASTNode, sourceCode: string): any {
 // Decorator checks
 // ---------------------------------------------------------------------------
 
-/**
- * Check if a node has a specific decorator.
- * Tree-sitter parses decorators as `decorator` nodes.
- *
- * @param node - The AST node to search for decorators.
- * @param decoratorName - The decorator name to match.
- * @param sourceCode - The original source text for name extraction.
- * @returns True if the node carries a matching decorator.
- */
-export function hasDecorator(node: ASTNode, decoratorName: string, sourceCode: string): boolean {
-  const decorators = findNodes(node, n => n.type === 'decorator');
-  return decorators.some(decorator => {
-    // decorator → call_expression → identifier (e.g., @Component())
-    const callExpr = findChildOfType(decorator, 'call_expression');
-    if (callExpr) {
-      const callee = callExpr.children?.[0];
-      if (callee?.type === 'identifier' && getNodeText(callee, sourceCode) === decoratorName) {
-        return true;
-      }
-    }
-    // decorator → identifier (e.g., @deprecated)
-    const id = findChildOfType(decorator, 'identifier');
-    if (id && getNodeText(id, sourceCode) === decoratorName) {
-      return true;
-    }
-    return false;
-  });
-}
-
 // ---------------------------------------------------------------------------
 // Class method extraction
 // ---------------------------------------------------------------------------
-
-/**
- * Get method names from a class declaration node.
- * Tree-sitter: class_declaration → class_body → method_definition / public_field_definition
- *
- * @param classNode - The class declaration node to inspect.
- * @param sourceCode - The original source text for name extraction.
- * @returns The names of the class's methods and public fields.
- */
-export function getClassMethods(classNode: ASTNode, sourceCode: string): string[] {
-  const methods: string[] = [];
-  const classBody = findChildOfType(classNode, 'class_body');
-  if (!classBody) return methods;
-
-  for (const member of classBody.children ?? []) {
-    if (member.type === 'method_definition' || member.type === 'public_field_definition') {
-      const nameNode = member.children?.find(
-        c => c.type === 'identifier' || c.type === 'property_identifier'
-      );
-      if (nameNode) {
-        methods.push(getNodeText(nameNode, sourceCode));
-      }
-    }
-  }
-
-  return methods;
-}
 
 // ---------------------------------------------------------------------------
 // Line counting
 // ---------------------------------------------------------------------------
 
-/**
- * Count lines of code (excluding comments and empty lines).
- * Takes source text directly instead of ts.SourceFile.
- *
- * @param sourceCode - The source text to count lines in.
- * @returns The number of non-comment, non-empty lines.
- */
-export function countLinesOfCode(sourceCode: string): number {
-  const lines = sourceCode.split('\n');
-  let count = 0;
-
-  for (const line of lines) {
-    const trimmed = line.trim();
-    if (trimmed && !trimmed.startsWith('//') && !trimmed.startsWith('/*') && !trimmed.startsWith('*')) {
-      count++;
-    }
-  }
-
-  return count;
-}
-
 // ---------------------------------------------------------------------------
 // Variable declaration finding
 // ---------------------------------------------------------------------------
-
-/**
- * Find all variable declarations in the AST.
- * Tree-sitter: variable_declarator nodes.
- */
-export function findVariableDeclarations(root: ASTNode): ASTNode[] {
-  return findNodes(root, n => n.type === 'variable_declarator');
-}
 
 // ---------------------------------------------------------------------------
 // Async function check
 // ---------------------------------------------------------------------------
 
-/**
- * Check if a function node is async.
- */
-export function isAsyncFunction(node: ASTNode): boolean {
-  return hasModifier(node, 'async');
-}
-
 // ---------------------------------------------------------------------------
 // Parameter count
 // ---------------------------------------------------------------------------
-
-/**
- * Get parameter count for a function/method node.
- * Tree-sitter: formal_parameters → required_parameter / optional_parameter.
- *
- * @param node - The function or method node to inspect.
- * @returns The number of declared parameters.
- */
-export function getParameterCount(node: ASTNode): number {
-  const params = findChildOfType(node, 'formal_parameters');
-  if (!params) return 0;
-
-  let count = 0;
-  for (const child of params.children ?? []) {
-    if (child.type === 'required_parameter' || child.type === 'optional_parameter') {
-      count++;
-    }
-  }
-  return count;
-}
 
 // ---------------------------------------------------------------------------
 // Type alias finding
 // ---------------------------------------------------------------------------
 
-/**
- * Find all type aliases in the AST.
- * Tree-sitter: type_alias_declaration nodes.
- */
-export function findTypeAliases(root: ASTNode): ASTNode[] {
-  return findNodes(root, n => n.type === 'type_alias_declaration');
-}
-
 // ---------------------------------------------------------------------------
 // Interface finding
 // ---------------------------------------------------------------------------
 
-/**
- * Find all interface declarations in the AST.
- * Tree-sitter: interface_declaration nodes.
- */
-export function findInterfaces(root: ASTNode): ASTNode[] {
-  return findNodes(root, n => n.type === 'interface_declaration');
-}
-
 // ---------------------------------------------------------------------------
 // File parsing
 // ---------------------------------------------------------------------------
-
-/**
- * Parse a TypeScript file and return an AST.
- * Uses the adapterBridge parseFile function.
- *
- * @param filePath - The path of the file to parse.
- * @returns The parsed AST plus any parse errors.
- */
-export async function parseTypeScriptFile(
-  filePath: string
-): Promise<{ ast: AST; errors: { message: string; line?: number; column?: number }[] }> {
-  // Dynamic import to avoid circular dependency
-  const { parseFile } = await import('./adapterBridge.js');
-  const fs = await import('fs').then(m => m.promises);
-  const content = await fs.readFile(filePath, 'utf-8');
-  const ast = parseFile(filePath, content);
-  if (!ast) {
-    const failLocation = { start: { line: 0, column: 0 }, end: { line: 0, column: 0 } };
-    const failAst: AST = { root: { type: 'source_file', range: [0, 0], location: failLocation }, language: 'unknown', filePath, errors: [{ message: 'Failed to parse file', location: failLocation, severity: 'error' }], dispose: () => {} };
-    return { ast: failAst, errors: [{ message: 'Failed to parse file', line: 0, column: 0 }] };
-  }
-  return { ast, errors: ast.errors ?? [] };
-}
 
 // ---------------------------------------------------------------------------
 // Detailed imports
@@ -1150,21 +984,6 @@ export function isLocalFunction(name: string, root: ASTNode, sourceCode: string)
 // ---------------------------------------------------------------------------
 // Call target normalization
 // ---------------------------------------------------------------------------
-
-/**
- * Normalize a function call target for consistent naming.
- * No TypeScript dependency — pure string manipulation.
- *
- * @param callee - The callee name as written at the call site.
- * @param filePath - The file path the call occurs in.
- * @returns The normalized call target.
- */
-export function normalizeCallTarget(callee: string, filePath: string): string {
-  if (callee.includes('#') || callee.includes('.')) {
-    return callee;
-  }
-  return `${filePath}#${callee}`;
-}
 
 // ---------------------------------------------------------------------------
 // findNodesByKind — backwards compatible alias
