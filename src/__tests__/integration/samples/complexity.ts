@@ -17,6 +17,39 @@ const shape = (name: string, complexity: number, code: string): CaseSample => ({
   mentions: [`cyclomatic complexity ${complexity},`],
 });
 
+/** `n` sequential `if v == i { return … }` guards, one decision each. */
+const goGuards = (n: number, first?: string): string =>
+  Array.from({ length: n }, (_, i) => `\tif ${i === 0 && first ? first : `a == ${i}`} {\n\t\treturn ${i}, "", nil\n\t}`).join('\n');
+
+/** A Go function over function-size's parameter (6) and return (2) limits, with `body` deciding its complexity. */
+const goSized = (body: string): string => `package p
+
+func Kitchen(a, b, c, d, e, f, g int) (int, string, error) {
+${body}
+\treturn 0, "", nil
+}
+`;
+
+/** function-size cases: Go complexity is gocyclo's count, the number every other rule reads. */
+const FUNCTION_SIZE_CASES: CaseSamples = {
+  'function-size': {
+    valid: [{
+      name: 'Go: a switch statement and its default clause add nothing (gocyclo 20, at the limit)',
+      path: 'kitchen.go',
+      code: goSized(`${goGuards(18)}\n\tswitch b {\n\tcase 1:\n\t\treturn 1, "", nil\n\tdefault:\n\t}`),
+      ownProject: true,
+    }],
+    invalid: [{
+      name: 'Go: && is a decision point (gocyclo 21, over the limit)',
+      path: 'kitchen.go',
+      code: goSized(goGuards(19, 'a == 0 && b == 0')),
+      ownProject: true,
+      count: 1,
+      mentions: ['cyclomatic complexity 21;'],
+    }],
+  },
+};
+
 /** method-complexity cases, one per function shape. */
 export const COMPLEXITY_CASES: CaseSamples = {
   'solid/method-complexity': {
@@ -103,3 +136,5 @@ export const COMPLEXITY_CASES: CaseSamples = {
     ],
   },
 };
+
+export { FUNCTION_SIZE_CASES };

@@ -32,25 +32,14 @@
 import type { FunctionSignalFact } from '../../facts/shapes.js';
 import type { AST, ASTNode } from '../types.js';
 import { walkAST, getNodeText } from '../adapterBridge.js';
+import { cyclomaticComplexity } from '../complexity.js';
+import { GO_COMPLEXITY } from './complexitySyntax.js';
+import { getRawNode } from '../tree-sitter/rawNode.js';
 
-/** The node types `calculateComplexity` counts (`if_statement` covers `for` and
- *  `range` too — tree-sitter-go folds both `*ast.ForStmt`/`*ast.RangeStmt`). */
-const COMPLEXITY_NODES = new Set([
-  'if_statement',
-  'for_statement',
-  'expression_switch_statement',
-  'type_switch_statement',
-  'expression_case',
-  'type_case',
-  'default_case',
-]);
-
+/** gocyclo's count, from Go's own complexity table: the same number the
+ *  function index and every other complexity rule reads. */
 function complexityOf(node: ASTNode): number {
-  let complexity = 1;
-  walkAST(node, (n) => {
-    if (COMPLEXITY_NODES.has(n.type)) complexity++;
-  });
-  return complexity;
+  return cyclomaticComplexity(getRawNode(node), GO_COMPLEXITY);
 }
 
 /** Σ over `parameter_declaration` children of max(1, identifier-count) — the
