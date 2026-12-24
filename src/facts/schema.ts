@@ -303,8 +303,9 @@ export interface UnresolvedQuery {
  * How one argument of a bare call reads as SQL, were its position a wrapper's SQL
  * parameter — projected provenance-free so the corpus producer can apply a
  * wrapper's learned positions with no AST:
- * - `lit`: a string/template literal, by its source range (parsed as SQL);
- * - `sql`: an identifier bound to a same-module string constant (its text);
+ * - `lit`: a template literal with a substitution, by its source range (parsed as SQL);
+ * - `sql`: a string literal's runtime text (escapes resolved), or an identifier
+ *   bound to a same-module string constant (its text);
  * - `sqls`: a conditional of literals, or an identifier bound to one — every
  *   statically known text ({@link readSqlValue}) — a conditional anywhere inside
  *   a concatenation, or a concatenation in a conditional's branch;

@@ -123,6 +123,9 @@ export const READER_CASES: CaseSamples = {
   'dry/similar-expression': {
     invalid: [
       { name: 'a chain rooted at a project alias import is project code', path: 'report.ts', code: twoChains("import { store } from '@/lib/store';", 'store'), count: 1 },
+      { name: 'Lua: the same keyed table assigned twice, a bracketed string key read as its name', path: 'report.lua',
+        code: 'local M = {}\nM.summary = { completedAt = now, tables = t, tableCounts = tc, stagingCounts = sc, steps = st }\nM.summary = { completedAt = now, ["tables"] = t, tableCounts = tc, stagingCounts = sc, steps = st, durationMs = d }\nreturn M\n',
+        count: 1, mentions: ['completedAt'] },
       {
         name: 'a chain rooted at a tsconfig paths alias is project code, though the alias is a valid package name',
         path: 'src/report.ts',
@@ -134,6 +137,8 @@ export const READER_CASES: CaseSamples = {
     ],
     valid: [
       { name: 'a chain rooted at a package import is the package\'s API, not duplicated logic', path: 'schema.ts', code: twoChains("import { store } from 'zod';", 'store') },
+      { name: 'Lua: positional fields carry no names, and a multi-target assignment is no single target', path: 'list.lua',
+        code: 'local M = {}\nM.order = { 1, 2, 3, 4, 5 }\nM.order = { 1, 2, 3, 4, 5, 6 }\nM.a, M.b = { w = 1, x = 2, y = 3, z = 4 }, { w = 1, x = 2, y = 3, z = 4 }\nreturn M\n' },
     ],
   },
   'loop-query': {

@@ -309,7 +309,7 @@ export function getFirstStringArgument(
 ): string | null {
   const literal = queryArguments(node, adapter).find((arg) => adapter.isStringLiteral(arg));
   if (!literal) return null;
-  return literalNodeBody(adapter.getNodeText(literal, sourceCode));
+  return literalText(literal, adapter, sourceCode);
 }
 
 /**
@@ -350,6 +350,21 @@ function firstCallArgument(node: ASTNode, adapter: LanguageAdapter): ASTNode | n
 export function literalNodeBody(text: string): string {
   const t = text.trim();
   return /^(['"`]).*\1$/s.test(t) ? t.slice(1, -1) : t;
+}
+
+/**
+ * The runtime text of a string or template literal node: unquoted and
+ * unescaped the way its language reads it (`'a \'b\''` holds `a 'b'`; a Go
+ * raw string keeps its backslashes). A template with a substitution has no
+ * single runtime value; its body is read as written.
+ *
+ * @param node The literal node.
+ * @param adapter The language adapter for the file's syntax.
+ * @param sourceCode The raw source text.
+ * @returns The literal's text.
+ */
+function literalText(node: ASTNode, adapter: LanguageAdapter, sourceCode: string): string {
+  return adapter.literalStringValue(node) ?? literalNodeBody(adapter.getNodeText(node, sourceCode));
 }
 
 /**
@@ -477,7 +492,7 @@ function isSqlComposition(node: ASTNode, adapter: LanguageAdapter): boolean {
 function readSqlValue(node: ASTNode, ast: AST, adapter: LanguageAdapter, sourceCode: string, depth = 0): SqlValueReading {
   const n = unwrapExpression(node, adapter);
   if (adapter.isStringLiteral(n)) {
-    return { texts: [literalNodeBody(adapter.getNodeText(n, sourceCode))] };
+    return { texts: [literalText(n, adapter, sourceCode)] };
   }
   const conditional = adapter.conditionalParts(n);
   if (conditional) {
@@ -491,7 +506,7 @@ function readSqlValue(node: ASTNode, ast: AST, adapter: LanguageAdapter, sourceC
     return { texts };
   }
   const operands = concatenationOperands(n, adapter);
-  if (operands) return joinSqlParts(operands.map((o) => (adapter.isStringLiteral(o) ? { text: literalNodeBody(adapter.getNodeText(o, sourceCode)) } : { value: o })), ast, adapter, sourceCode, depth);
+  if (operands) return joinSqlParts(operands.map((o) => (adapter.isStringLiteral(o) ? { text: literalText(o, adapter, sourceCode) } : { value: o })), ast, adapter, sourceCode, depth);
   const formatted = adapter.formatCall?.(n, sourceCode);
   if (formatted) {
     const parts: SqlPart[] = [{ text: formatted.pieces[0] }];
@@ -896,7 +911,12 @@ export function readSqlArguments(
 }
 
 function readSqlArgument(arg: ASTNode, ast: AST, adapter: LanguageAdapter, sourceCode: string): SqlArgReading | null {
-  if (adapter.isStringLiteral(arg)) return { k: 'lit', r: [arg.range[0], arg.range[1]] };
+  if (adapter.isStringLiteral(arg)) {
+    // A literal with one runtime value is read as that value (escapes
+    // resolved); a template with a substitution is kept by its range.
+    const value = adapter.literalStringValue(arg);
+    return value !== null ? { k: 'sql', t: value } : { k: 'lit', r: [arg.range[0], arg.range[1]] };
+  }
   if (adapter.isNonTextValue(arg)) return null;
   const text = adapter.getNodeText(arg, sourceCode).trim();
   if (!adapter.isIdentifier(arg)) {

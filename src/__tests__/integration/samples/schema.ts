@@ -76,6 +76,20 @@ BEGIN
 END $$;
 `;
 
+/** A PostgreSQL migration whose table has columns named by non-reserved keywords. */
+const KEYWORD_COLUMN_FILES = { 'migrations/001_gizmo.sql': 'CREATE TABLE gizmo_log (org_id uuid NOT NULL, gizmo_id uuid, at timestamptz NOT NULL, local text);\n' };
+
+/** A pg query file running `sql`. */
+const pgRun = (sql: string): string => `import { Pool } from 'pg';
+
+const pool = new Pool();
+
+/** Runs the query for one org. */
+export async function run(orgId: string) {
+  return pool.query('${sql}', [orgId]);
+}
+`;
+
 /** A Go file reading `table` through database/sql, beside a migration and a go.mod requiring `require`. */
 const goToolProject = (table: string, require: string): Pick<CaseSamples[string]['valid'][number], 'code' | 'files'> => ({
   code: `package store\n\nimport "database/sql"\n\n// Versions lists the applied migration versions.\nfunc Versions(db *sql.DB) (*sql.Rows, error) {\n\treturn db.Query("SELECT version FROM ${table}")\n}\n`,
@@ -126,6 +140,11 @@ export async function findUser(email: string) {
         dependencies: PRISMA_DEPENDENCIES,
       },
       {
+        name: 'a column named by a non-reserved keyword (at, local) still parses, and its table resolves',
+        path: 'gizmo.ts', code: pgRun('SELECT gizmo_id, at, local FROM gizmo_log WHERE org_id = $1'), files: KEYWORD_COLUMN_FILES, ownProject: true,
+        dependencies: { pg: '^8.11.0' },
+      },
+      {
         name: 'knex owns knex_migrations: a project depending on knex may read it',
         path: 'versions.ts', code: pgSelect('knex_migrations'), files: PG_RESULTS_FILES, ownProject: true,
         dependencies: { pg: '^8.11.0', knex: '^3.1.0' },
@@ -144,6 +163,21 @@ export async function findUser(email: string) {
       },
     ],
     invalid: [
+      {
+        name: 'a keyword column does not hide an unknown table: the statement parses and gizmo_logs is judged',
+        path: 'gizmo.ts', code: pgRun('UPDATE gizmo_logs SET at = now() WHERE org_id = $1'), files: KEYWORD_COLUMN_FILES, ownProject: true,
+        dependencies: { pg: '^8.11.0' }, count: 1, mentions: ["unknown table 'gizmo_logs'"],
+      },
+      {
+        name: 'an escaped quote inside a quoted SQL string is read as a quote: the statement parses and gizmo_logz is judged',
+        path: 'gizmo.ts', code: pgRun("SELECT id FROM gizmo_logz WHERE local = \\'x\\' AND org_id = $1"), files: KEYWORD_COLUMN_FILES, ownProject: true,
+        dependencies: { pg: '^8.11.0' }, count: 1, mentions: ["unknown table 'gizmo_logz'"],
+      },
+      {
+        name: 'a double-quoted SQL string holding a single quote is read as written',
+        path: 'gizmo.ts', code: pgRun('SELECT id FROM gizmo_logy WHERE org_id = $1').replace("'SELECT id FROM gizmo_logy WHERE org_id = $1'", `"SELECT id FROM gizmo_logy WHERE local = 'x' AND org_id = $1"`),
+        files: KEYWORD_COLUMN_FILES, ownProject: true, dependencies: { pg: '^8.11.0' }, count: 1, mentions: ["unknown table 'gizmo_logy'"],
+      },
       {
         name: 'without knex, knex_migrations is an unknown table',
         path: 'versions.ts', code: pgSelect('knex_migrations'), files: PG_RESULTS_FILES, ownProject: true,
