@@ -258,6 +258,10 @@ export type SchemaDeclaration = {
    *  from `uniqueColumns` so the resolution fact can distinguish a surrogate PK
    *  (the IDOR surface) from a natural key (the bootstrap signal). */
   primaryKeyColumns: Readonly<Record<string, readonly string[]>>;
+  /** Per-table columns unique on their own (no composite-key members): a
+   *  one-column UNIQUE, PRIMARY KEY or CREATE UNIQUE INDEX. Tenancy reads it: a
+   *  column that identifies a row cannot partition rows among tenants. */
+  soleUniqueColumns?: Readonly<Record<string, readonly string[]>>;
   /** Per-table NOT NULL columns (SQL names, lowercased). */
   notNullColumns: Readonly<Record<string, readonly string[]>>;
   /** Per-table foreign-key references (declaring column → referenced table +
@@ -443,6 +447,9 @@ export type ResolutionColumn = {
   name: string;
   primaryKey: boolean;
   unique: boolean;
+  /** Unique on its own (not only as a composite-key member): one value, one
+   *  row. Absent when unknown. */
+  soleUnique?: boolean;
   notNull: boolean;
   /** The foreign-key reference, when this column references an in-repo table. */
   foreignKey: { table: string; column: string } | null;

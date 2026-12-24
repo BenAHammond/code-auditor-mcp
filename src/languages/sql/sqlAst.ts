@@ -2742,6 +2742,53 @@ export function ddlConstraintColumns(ast: AST, constraintType: 'unique' | 'prima
   return names;
 }
 
+/**
+ * The columns a statement makes unique on their own: one value, one row. Covers
+ * a column-level `UNIQUE` or `PRIMARY KEY`, a table-level or ALTER-added
+ * `UNIQUE (col)` / `PRIMARY KEY (col)` naming one column, and `CREATE UNIQUE
+ * INDEX … ON t (col)` on one column. A member of a composite key is not unique
+ * on its own (`UNIQUE (workspace_id, slug)` scopes slugs per workspace), so it
+ * is not returned.
+ * @param ast The parsed statement.
+ * @returns Each sole-unique column with its table, lowercased.
+ */
+export function ddlSoleUniqueColumns(ast: AST): Array<{ table: string; column: string }> {
+  const out: Array<{ table: string; column: string }> = [];
+  const node = ast as { type?: unknown; keyword?: unknown; index_type?: unknown; table?: unknown; index_columns?: unknown };
+  if (node.type === 'create' && node.keyword === 'index') {
+    if (String(node.index_type ?? '').toLowerCase() !== 'unique' || !Array.isArray(node.index_columns)) return out;
+    const table = (Array.isArray(node.table) ? node.table[0] : node.table) as { table?: unknown } | undefined;
+    const column = node.index_columns.length === 1 ? columnRefNameOf(node.index_columns[0]) : null;
+    if (typeof table?.table === 'string' && column !== null) out.push({ table: table.table.toLowerCase(), column: column.toLowerCase() });
+    return out;
+  }
+  for (const col of ddlColumnDefinitions(ast)) {
+    if (col.unique || col.primaryKey) out.push({ table: col.table.toLowerCase(), column: col.column.toLowerCase() });
+  }
+  const table = (ddlTableNames(ast)[0] ?? '').toLowerCase();
+  for (const kind of ['unique', 'primary key'] as const) {
+    const defs = constraintDefinitions(ast).filter((d) => constraintTypeOf(d) === kind);
+    for (const def of defs) {
+      const names = constraintColumnNames(def);
+      if (names.length === 1) out.push({ table, column: names[0].toLowerCase() });
+    }
+  }
+  return out;
+}
+
+/** The table-level constraint definitions of a `CREATE TABLE`, or those an
+ *  `ALTER TABLE … ADD` adds. */
+function constraintDefinitions(ast: AST): unknown[] {
+  if (ast.type === 'create') {
+    const defs = (ast as { create_definitions?: unknown }).create_definitions;
+    return Array.isArray(defs) ? defs : [];
+  }
+  if (ast.type !== 'alter') return [];
+  const expr = (ast as { expr?: unknown }).expr;
+  if (!Array.isArray(expr)) return [];
+  return expr.filter((op) => (op as ColumnDefinitionLike).action === 'add').map((op) => (op as { create_definitions?: unknown }).create_definitions);
+}
+
 // ─── Statement kind convenience ──────────────────────────────────────────────
 
 /** The {@link SqlStatementKind} of a parsed statement. */

@@ -30,6 +30,7 @@ import {
   extractDdlTableColumns,
   extractDdlUniqueColumns,
   extractDdlPrimaryKeyColumns,
+  extractDdlSoleUniqueColumns,
   extractDdlNotNullColumns,
   extractDdlForeignKeys,
   extractDdlSqlFromSource,
@@ -58,6 +59,7 @@ export function extractSchemaCode(file: ParsedFile): SchemaDeclaration[] {
   const tableColumns = extractDdlTableColumns(sql, dialect);
   const uniqueColumns = extractDdlUniqueColumns(sql, dialect);
   const primaryKeyColumns = extractDdlPrimaryKeyColumns(sql, dialect);
+  const soleUniqueColumns = extractDdlSoleUniqueColumns(sql, dialect);
   const notNullColumns = extractDdlNotNullColumns(sql, dialect);
   const foreignKeys = extractDdlForeignKeys(sql, dialect);
   // A dollar-quoted routine body is PostgreSQL syntax whatever the project's
@@ -68,7 +70,7 @@ export function extractSchemaCode(file: ParsedFile): SchemaDeclaration[] {
   const unparsedCreates = pureSql ? unparsedCreateTables(sql, dialect) : [];
   if (ops.length === 0 && Object.keys(tableColumns).length === 0 && routine.length === 0 && unparsedCreates.length === 0) return [];
   return [{
-    file: file.file, ops, tableColumns, uniqueColumns, primaryKeyColumns, notNullColumns, foreignKeys,
+    file: file.file, ops, tableColumns, uniqueColumns, soleUniqueColumns, primaryKeyColumns, notNullColumns, foreignKeys,
     ...(unparsedCreates.length > 0 ? { unparsedCreates } : {}),
     ...(routineReads.length > 0 ? { routineReads } : {}),
     ...(routineWrites.length > 0 ? { routineWrites } : {}),

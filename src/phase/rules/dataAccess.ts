@@ -134,7 +134,12 @@ function hasSqlTenantPredicate(call: ResolvedQuery, tenantColumns: ReadonlySet<s
 function buildTierSet(thresholds: ThresholdValues, resolution: ResolutionFact) {
   const ddlTableColumns: Record<string, string[]> = {};
   for (const table of resolution.tables) {
-    ddlTableColumns[table.name] = table.columns.map((c) => c.name);
+    // A column unique on its own holds one row per value: it identifies the
+    // row, so it cannot partition rows among tenants. A `tenant_id` with a
+    // one-column unique index holding an auth provider's user id is an
+    // identity, not tenancy. A composite key's member (`UNIQUE (workspace_id,
+    // slug)`) still partitions.
+    ddlTableColumns[table.name] = table.columns.filter((c) => !c.soleUnique).map((c) => c.name);
   }
   return buildOrgFilterTierSet(
     {

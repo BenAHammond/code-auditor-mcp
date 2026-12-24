@@ -29,7 +29,24 @@ import { notification } from './schema';
 const db = drizzle(new Database('app.db'));
 `;
 
-/** missing-org-filter cases: tenant predicates held in a const or a conditions array. */
+/** A users table whose tenant_id is an auth provider's user id: unique on its own. */
+const IDENTITY_MIGRATION = 'CREATE TABLE `user` (\n  `id` integer PRIMARY KEY,\n  `tenant_id` text(256),\n  `email` text\n);\nCREATE UNIQUE INDEX `user_tenant_id_unique` ON `user` (`tenant_id`);\n';
+
+/** A pages table scoped by workspace: workspace_id is only part of a composite key. */
+const SCOPED_MIGRATION = 'CREATE TABLE `page` (\n  `id` integer PRIMARY KEY,\n  `workspace_id` integer NOT NULL,\n  `slug` text\n);\nCREATE UNIQUE INDEX `page_workspace_slug` ON `page` (`workspace_id`, `slug`);\n';
+
+/** A better-sqlite3 query file reading one row of `table` by id. */
+const byIdQuery = (table: string): string => `import Database from 'better-sqlite3';
+
+const db = new Database('app.db');
+
+/** Reads one row by id. */
+export function getById(id: number) {
+  return db.prepare('SELECT * FROM ${table} WHERE id = ?').get(id);
+}
+`;
+
+/** missing-org-filter cases: tenant predicates held in a const or a conditions array, and which tenant columns scope a table. */
 export const DATA_ACCESS_CASES: CaseSamples = {
   'missing-org-filter': {
     valid: [
@@ -60,6 +77,14 @@ export async function listRecent(workspaceId: number, since: number) {
         files: NOTIFICATION_FILES,
         ownProject: true,
       },
+      {
+        name: 'a tenant_id with a one-column unique index is an identity, not tenancy',
+        path: 'repo.ts',
+        code: byIdQuery('user'),
+        files: { 'drizzle/0000_init.sql': IDENTITY_MIGRATION },
+        ownProject: true,
+        dependencies: { 'better-sqlite3': '^11.0.0' },
+      },
     ],
     invalid: [
       {
@@ -74,6 +99,14 @@ export async function findByName(workspaceId: number, name: string) {
 `,
         files: NOTIFICATION_FILES,
         ownProject: true,
+      },
+      {
+        name: 'a workspace_id that is only part of a composite unique key still scopes the table',
+        path: 'repo.ts',
+        code: byIdQuery('page'),
+        files: { 'drizzle/0000_init.sql': SCOPED_MIGRATION },
+        ownProject: true,
+        dependencies: { 'better-sqlite3': '^11.0.0' },
       },
     ],
   },

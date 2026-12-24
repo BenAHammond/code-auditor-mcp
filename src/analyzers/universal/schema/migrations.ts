@@ -12,7 +12,7 @@ import path from 'path';
 import { MAX_ORPHAN_SOURCE_BYTES } from '../../../types.js';
 import type { MigrationOp, ReExport } from './types.js';
 import type { Dialect } from '../../../facts/sql.js';
-import {
+import { ddlSoleUniqueColumns,
   parseSqlProgramTolerant,
   ddlColumnDefinitions,
   ddlForeignKeys as astDdlForeignKeys,
@@ -79,6 +79,8 @@ export interface ReplayedDdl {
     source: string;
     columns: string[];
     uniqueColumns: string[];
+    /** Columns unique on their own (no composite-key members). */
+    soleUniqueColumns: string[];
     primaryKeyColumns: string[];
     notNullColumns: string[];
     foreignKeys: DdlForeignKey[];
@@ -122,6 +124,7 @@ export function replayDdlDeclarations(
     ops: readonly MigrationOp[];
     tableColumns?: Readonly<Record<string, readonly string[]>>;
     uniqueColumns?: Readonly<Record<string, readonly string[]>>;
+    soleUniqueColumns?: Readonly<Record<string, readonly string[]>>;
     primaryKeyColumns?: Readonly<Record<string, readonly string[]>>;
     notNullColumns?: Readonly<Record<string, readonly string[]>>;
     foreignKeys?: Readonly<Record<string, readonly DdlForeignKey[]>>;
@@ -150,6 +153,7 @@ export function replayDdlDeclarations(
   const sourceFile = new Map<string, string>();
   const columnsByTable = new Map<string, string[]>();
   const uniqueColumnsByTable = new Map<string, string[]>();
+  const soleUniqueByTable = new Map<string, Set<string>>();
   const primaryKeyColumnsByTable = new Map<string, string[]>();
   const notNullColumnsByTable = new Map<string, string[]>();
   const foreignKeysByTable = new Map<string, DdlForeignKey[]>();
@@ -186,6 +190,7 @@ export function replayDdlDeclarations(
         sourceFile.set(t, ddlFile.filePath);
         columnsByTable.set(t, [...(ddlFile.tableColumns?.[t] ?? [])]);
         uniqueColumnsByTable.set(t, [...(ddlFile.uniqueColumns?.[t] ?? [])]);
+        soleUniqueByTable.set(t, new Set(ddlFile.soleUniqueColumns?.[t] ?? []));
         primaryKeyColumnsByTable.set(t, [...(ddlFile.primaryKeyColumns?.[t] ?? [])]);
         notNullColumnsByTable.set(t, [...(ddlFile.notNullColumns?.[t] ?? [])]);
         foreignKeysByTable.set(t, [...(ddlFile.foreignKeys?.[t] ?? [])]);
@@ -198,16 +203,28 @@ export function replayDdlDeclarations(
         sourceFile.delete(t);
         columnsByTable.delete(t);
         uniqueColumnsByTable.delete(t);
+        soleUniqueByTable.delete(t);
         primaryKeyColumnsByTable.delete(t);
         notNullColumnsByTable.delete(t);
         foreignKeysByTable.delete(t);
         sourceFile.set(nt, ddlFile.filePath);
         columnsByTable.set(nt, [...(ddlFile.tableColumns?.[nt] ?? [])]);
         uniqueColumnsByTable.set(nt, [...(ddlFile.uniqueColumns?.[nt] ?? [])]);
+        soleUniqueByTable.set(nt, new Set(ddlFile.soleUniqueColumns?.[nt] ?? []));
         primaryKeyColumnsByTable.set(nt, [...(ddlFile.primaryKeyColumns?.[nt] ?? [])]);
         notNullColumnsByTable.set(nt, [...(ddlFile.notNullColumns?.[nt] ?? [])]);
         foreignKeysByTable.set(nt, [...(ddlFile.foreignKeys?.[nt] ?? [])]);
       }
+    }
+
+    // A unique index or constraint a later migration adds to a live table
+    // (`CREATE UNIQUE INDEX` in its own file) still makes its column unique.
+    for (const [t, cols] of Object.entries(ddlFile.soleUniqueColumns ?? {})) {
+      const table = stripIdentifier(t);
+      if (!knownTables.has(table)) continue;
+      const set = soleUniqueByTable.get(table) ?? new Set<string>();
+      for (const c of cols) set.add(c);
+      soleUniqueByTable.set(table, set);
     }
 
     // Genuinely-new tables introduced by this migration (excludes rename/rebuild
@@ -251,6 +268,7 @@ export function replayDdlDeclarations(
     source: string;
     columns: string[];
     uniqueColumns: string[];
+    soleUniqueColumns: string[];
     primaryKeyColumns: string[];
     notNullColumns: string[];
     foreignKeys: DdlForeignKey[];
@@ -261,6 +279,7 @@ export function replayDdlDeclarations(
       source: sourceFile.get(name) ?? '',
       columns: columnsByTable.get(name) ?? [],
       uniqueColumns: uniqueColumnsByTable.get(name) ?? [],
+      soleUniqueColumns: [...(soleUniqueByTable.get(name) ?? [])],
       primaryKeyColumns: primaryKeyColumnsByTable.get(name) ?? [],
       notNullColumns: notNullColumnsByTable.get(name) ?? [],
       foreignKeys: foreignKeysByTable.get(name) ?? [],
@@ -507,6 +526,22 @@ export function extractDdlUniqueColumns(source: string, dialect: Dialect | null)
     for (const name of ddlConstraintColumns(stmt, 'unique')) {
       columnsFor(table).add(name.toLowerCase());
     }
+  });
+}
+
+/**
+ * Extract per-table columns that are unique on their own (column-level UNIQUE or
+ * PRIMARY KEY, a one-column UNIQUE/PRIMARY KEY constraint, a one-column CREATE
+ * UNIQUE INDEX). Unlike {@link extractDdlUniqueColumns}, a composite key's
+ * members are left out: tenancy asks whether a column partitions rows, and a
+ * column unique alone identifies a row instead.
+ * @param source Migration/DDL SQL text.
+ * @param dialect The corpus's named dialect; null is honest abstention.
+ * @returns Per-table lowercased sole-unique column-name lists.
+ */
+export function extractDdlSoleUniqueColumns(source: string, dialect: Dialect | null): Record<string, string[]> {
+  return extractDdlColumns(source, dialect, (stmt, columnsFor) => {
+    for (const { table, column } of ddlSoleUniqueColumns(stmt)) columnsFor(table).add(column);
   });
 }
 

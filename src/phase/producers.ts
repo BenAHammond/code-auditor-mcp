@@ -919,6 +919,7 @@ export const CORPUS_PRODUCERS = {
           ops: d.ops,
           tableColumns: d.tableColumns,
           uniqueColumns: d.uniqueColumns,
+          soleUniqueColumns: d.soleUniqueColumns,
           primaryKeyColumns: d.primaryKeyColumns,
           notNullColumns: d.notNullColumns,
           foreignKeys: d.foreignKeys,
@@ -927,6 +928,7 @@ export const CORPUS_PRODUCERS = {
       const tables: ResolutionTable[] = netTables.map((t) => {
         const pk = new Set(t.primaryKeyColumns.map((c) => c.toLowerCase()));
         const uniq = new Set(t.uniqueColumns.map((c) => c.toLowerCase()));
+        const sole = new Set(t.soleUniqueColumns.map((c) => c.toLowerCase()));
         const nn = new Set(t.notNullColumns.map((c) => c.toLowerCase()));
         const fk = new Map<string, { table: string; column: string }>();
         for (const ref of t.foreignKeys) {
@@ -936,6 +938,7 @@ export const CORPUS_PRODUCERS = {
           name: c,
           primaryKey: pk.has(c.toLowerCase()),
           unique: uniq.has(c.toLowerCase()),
+          soleUnique: sole.has(c.toLowerCase()),
           notNull: nn.has(c.toLowerCase()),
           foreignKey: fk.get(c.toLowerCase()) ?? null,
         }));
