@@ -420,7 +420,7 @@ describe('verify:close — run-all (no gate skips another)', () => {
   // runs and every result is reported, under any condition.
 
   it('lists every gate exactly once — none can be dropped by an earlier failure', () => {
-    expect(GATES).toHaveLength(18);
+    expect(GATES).toHaveLength(19);
     expect(new Set(GATES).size).toBe(GATES.length);
   });
 

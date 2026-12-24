@@ -58,6 +58,7 @@ export const GATES = [
   'verify:extraction-completeness',
   'verify:recall-cases',
   'verify:known-answers',
+  'verify:go-tables',
   'verify:clean-install',
   'verify:dist',
   'verify:self',
