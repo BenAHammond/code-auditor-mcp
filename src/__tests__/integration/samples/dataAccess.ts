@@ -35,6 +35,16 @@ const IDENTITY_MIGRATION = 'CREATE TABLE `user` (\n  `id` integer PRIMARY KEY,\n
 /** A pages table scoped by workspace: workspace_id is only part of a composite key. */
 const SCOPED_MIGRATION = 'CREATE TABLE `page` (\n  `id` integer PRIMARY KEY,\n  `workspace_id` integer NOT NULL,\n  `slug` text\n);\nCREATE UNIQUE INDEX `page_workspace_slug` ON `page` (`workspace_id`, `slug`);\n';
 
+/** A Drizzle users table whose tenantId field is `.unique()`: the JS spelling of an identity column. */
+const IDENTITY_SCHEMA = `import { integer, sqliteTable, text } from 'drizzle-orm/sqlite-core';
+
+export const user = sqliteTable('user', {
+  id: integer('id').primaryKey(),
+  tenantId: text('tenant_id', { length: 256 }).unique(),
+  email: text('email'),
+});
+`;
+
 /** A better-sqlite3 query file reading one row of `table` by id. */
 const byIdQuery = (table: string): string => `import Database from 'better-sqlite3';
 
@@ -84,6 +94,25 @@ export async function listRecent(workspaceId: number, since: number) {
         files: { 'drizzle/0000_init.sql': IDENTITY_MIGRATION },
         ownProject: true,
         dependencies: { 'better-sqlite3': '^11.0.0' },
+      },
+      {
+        name: 'a Drizzle tenantId field marked .unique() is an identity too, in its JS spelling',
+        path: 'repo.ts',
+        code: `import { eq } from 'drizzle-orm';
+import { drizzle } from 'drizzle-orm/better-sqlite3';
+import Database from 'better-sqlite3';
+import { user } from './schema';
+
+const db = drizzle(new Database('app.db'));
+
+/** Reads one user by id. */
+export function getUser(id: number) {
+  return db.select().from(user).where(eq(user.id, id)).get();
+}
+`,
+        files: { 'schema.ts': IDENTITY_SCHEMA, 'drizzle/0000_init.sql': IDENTITY_MIGRATION },
+        ownProject: true,
+        dependencies: { 'better-sqlite3': '^11.0.0', 'drizzle-orm': '^0.36.0' },
       },
     ],
     invalid: [

@@ -969,17 +969,22 @@ export const CORPUS_PRODUCERS = {
         const entry = tables.find((t) => t.name === obj.table);
         if (!entry) continue;
         const merged = [...entry.columns];
+        // A field builder's `.unique()` / `.primaryKey()` marks that one column,
+        // so it is unique on its own (`soleUnique`), as a one-column UNIQUE is in
+        // DDL. Tenancy reads that flag: the JS spelling (`tenantId`) of a
+        // one-row-per-value column must not declare tenancy the SQL spelling
+        // (`tenant_id`) does not.
         for (const name of obj.uniqueColumns) {
           const key = name.toLowerCase();
           const existing = merged.find((c) => c.name.toLowerCase() === key);
-          if (existing) existing.unique = true;
-          else merged.push({ name, primaryKey: false, unique: true, notNull: false, foreignKey: null });
+          if (existing) { existing.unique = true; existing.soleUnique = true; }
+          else merged.push({ name, primaryKey: false, unique: true, soleUnique: true, notNull: false, foreignKey: null });
         }
         for (const name of obj.primaryKeyColumns) {
           const key = name.toLowerCase();
           const existing = merged.find((c) => c.name.toLowerCase() === key);
-          if (existing) existing.primaryKey = true;
-          else merged.push({ name, primaryKey: true, unique: false, notNull: false, foreignKey: null });
+          if (existing) { existing.primaryKey = true; existing.soleUnique = true; }
+          else merged.push({ name, primaryKey: true, unique: false, soleUnique: true, notNull: false, foreignKey: null });
         }
         entry.columns = merged;
       }
