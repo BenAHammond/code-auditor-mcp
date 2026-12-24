@@ -856,10 +856,10 @@ export const RULE_REGISTRY: Record<string, Readonly<RuleRegistryEntry>> = {
     thresholds: [],
     samples: {
       valid: [
-        { code: 'export const price = (n: number): number => n * 2;', nearMiss: true },
+        { code: "import { it, expect } from 'vitest';\nimport { price } from './price';\nit('doubles', () => {\n  expect(price(2)).toBe(4);\n  expect(price(0)).toBe(0);\n});\n", path: "price.test.ts", before: "import { it, expect } from 'vitest';\nimport { price } from './price';\nit('doubles', () => {\n  expect(price(2)).toBe(4);\n});\n", files: { "price.ts": "export function price(n: number): number {\n  return n * 2;\n}\n" }, nearMiss: true },
       ],
       invalid: [
-        { code: "// price.spec.ts after an edit that also changed price.ts; it read `expect(price(2)).toBe(4)`\nit('doubles', () => {\n  expect(price(2)).toBeDefined();\n});" },
+        { code: "import { it, expect } from 'vitest';\nimport { price } from './price';\nit('doubles', () => {\n  expect(price(2)).toBeDefined();\n});\n", path: "price.test.ts", before: "import { it, expect } from 'vitest';\nimport { price } from './price';\nit('doubles', () => {\n  expect(price(2)).toBe(4);\n});\n", files: { "price.ts": "export function price(n: number): number {\n  return n * 2;\n}\n" } },
       ],
     },
   },
@@ -886,10 +886,10 @@ export const RULE_REGISTRY: Record<string, Readonly<RuleRegistryEntry>> = {
     thresholds: [],
     samples: {
       valid: [
-        { code: "// sync.test.ts edit: timeout lowered 30000 -> 10000\nit('syncs', fn, 10000);", nearMiss: true },
+        { code: "import { it } from 'vitest';\nimport { sync } from './sync';\nit('syncs', async () => {\n  await sync();\n}, 10000);\n", path: "sync.test.ts", before: "import { it } from 'vitest';\nimport { sync } from './sync';\nit('syncs', async () => {\n  await sync();\n}, 30000);\n", files: { "sync.ts": "export async function sync(): Promise<void> {}\n" }, nearMiss: true },
       ],
       invalid: [
-        { code: "// sync.test.ts edit: timeout raised 5000 -> 60000\nit('syncs', fn, 60000);" },
+        { code: "import { it } from 'vitest';\nimport { sync } from './sync';\nit('syncs', async () => {\n  await sync();\n}, 60000);\n", path: "sync.test.ts", before: "import { it } from 'vitest';\nimport { sync } from './sync';\nit('syncs', async () => {\n  await sync();\n}, 5000);\n", files: { "sync.ts": "export async function sync(): Promise<void> {}\n" } },
       ],
     },
   },
@@ -946,10 +946,10 @@ export const RULE_REGISTRY: Record<string, Readonly<RuleRegistryEntry>> = {
     thresholds: [],
     samples: {
       valid: [
-        { code: "// eslint.config.js edit: a rule set to error\nexport default [{ rules: { 'no-unused-vars': 'error' } }];", nearMiss: true },
+        { code: "{\n  \"compilerOptions\": {\n    \"strict\": true,\n    \"noUncheckedIndexedAccess\": true\n  }\n}\n", path: "tsconfig.json", before: "{\n  \"compilerOptions\": {\n    \"strict\": true\n  }\n}\n", nearMiss: true },
       ],
       invalid: [
-        { code: "// eslint.config.js edit: a rule set to off\nexport default [{ rules: { 'no-unused-vars': 'off' } }];" },
+        { code: "{\n  \"compilerOptions\": {\n    \"strict\": false\n  }\n}\n", path: "tsconfig.json", before: "{\n  \"compilerOptions\": {\n    \"strict\": true\n  }\n}\n" },
       ],
     },
   },
@@ -961,10 +961,10 @@ export const RULE_REGISTRY: Record<string, Readonly<RuleRegistryEntry>> = {
     thresholds: [],
     samples: {
       valid: [
-        { code: "// src/text.ts; src/text.spec.ts asserts trim('') === ''\nexport function trim(s: string): string {\n  if (s === '') return '';\n  return s.trim();\n}", nearMiss: true },
+        { code: "export function trim(s: string): string {\n  if (s === '') return '';\n  return s.trim();\n}\n", path: "text.ts", files: { "text.spec.ts": "import { it, expect } from 'vitest';\nimport { trim } from './text';\nit('trims', () => {\n  expect(trim('')).toBe('');\n});\n" }, nearMiss: true },
       ],
       invalid: [
-        { code: "// src/tax.ts; src/tax.spec.ts asserts expect(rate('CA-94110')).toBe(0.0863)\nexport function rate(zip: string): number {\n  if (zip === 'CA-94110') return 0.0863;\n  return 0.07;\n}" },
+        { code: "export function rate(zip: string): number {\n  if (zip === 'CA-94110') return 0.0863;\n  return 0.07;\n}\n", path: "tax.ts", files: { "tax.spec.ts": "import { it, expect } from 'vitest';\nimport { rate } from './tax';\nit('rates San Francisco', () => {\n  expect(rate('CA-94110')).toBe(0.0863);\n});\n" } },
       ],
     },
   },

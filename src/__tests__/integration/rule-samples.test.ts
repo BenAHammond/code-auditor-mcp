@@ -39,7 +39,8 @@ const SAMPLE_CONFIG = { analyzerConfigs: { documentation: { fileHeaders: true },
 const SAMPLE_DEPENDENCIES = { react: '^18.0.0', 'react-dom': '^18.0.0', 'prop-types': '^15.0.0', vitest: '^1.0.0', zod: '^3.0.0' };
 
 const slug = (rule: string): string => rule.replace(/[^a-z0-9]+/gi, '_');
-interface Site { rule: string; kind: 'invalid' | 'valid'; file: string; before?: string; root?: string }
+/** One sample: its file, its directory (a finding anywhere in it is the sample's), its companions. */
+interface Site { rule: string; kind: 'invalid' | 'valid'; file: string; home: string; companions: string[]; before?: string; root?: string }
 const sites: Site[] = [];
 let dir = '';
 let violations: Violation[] = [];
@@ -70,7 +71,8 @@ beforeAll(async () => {
         };
         write(rel, sample.code);
         for (const [name, text] of Object.entries(sample.files ?? {})) write(`${home}/${name}`, text);
-        const site: Site = { rule, kind, file: rel, ...(sample.before !== undefined ? { before: sample.before } : {}), ...(sample.ownProject ? { root } : {}) };
+        const companions = Object.keys(sample.files ?? {}).map((name) => `${home}/${name}`);
+        const site: Site = { rule, kind, file: rel, home, companions, ...(sample.before !== undefined ? { before: sample.before } : {}), ...(sample.ownProject ? { root } : {}) };
         (sample.ownProject ? own : sites).push(site);
       });
     }
@@ -85,7 +87,7 @@ beforeAll(async () => {
   const full = collect(await runAudit({ projectRoot: dir } as never));
   // The edit adds every line of every sample (a diff against an empty HEAD).
   // A sample with a `before` replaces that content; any other adds every line.
-  const sources = new Map(sites.map((s) => [s.file, readFileSync(path.join(dir, s.file), 'utf-8')]));
+  const sources = new Map(sites.flatMap((s) => [s.file, ...s.companions]).map((f) => [f, readFileSync(path.join(dir, f), 'utf-8')]));
   const before = new Map(sites.filter((s) => s.before !== undefined).map((s) => [s.file, s.before as string]));
   const diff = [...sources].map(([rel, text]) => {
     const lines = text.split('\n');
@@ -110,7 +112,7 @@ beforeAll(async () => {
     const found = Object.values(((await runAudit({ projectRoot: root } as never)) as { analyzerResults?: Record<string, { violations?: Violation[] }> }).analyzerResults ?? {})
       .flatMap((a) => a.violations ?? []);
     violations.push(...found.map((v) => ({ ...v, file: `${root}:${path.relative(root, v.file)}` })));
-    sites.push({ ...site, file: `${root}:${site.file}` });
+    sites.push({ ...site, file: `${root}:${site.file}`, home: `${root}:${site.home}` });
   }
 }, 300_000);
 
@@ -140,8 +142,6 @@ const PENDING: ReadonlySet<string> = new Set([
   'cross-domain/written-never-read',
   'dry/diverging-clone',
   'extra-field',
-  'fixture-special-case',
-  'flaky-mask',
   'missing-field',
   'missing-org-filter',
   'missing-props',
@@ -160,11 +160,9 @@ const PENDING: ReadonlySet<string> = new Set([
   'tight-coupling',
   'unknown-table',
   'unreferenced-module',
-  'weakened-config',
-  'weakened-test',
 ]);
 
-const fired = (s: Site): boolean => violations.some((v) => v.rule === s.rule && v.file === s.file);
+const fired = (s: Site): boolean => violations.some((v) => v.rule === s.rule && v.file.startsWith(`${s.home}/`));
 const proven = (rule: string): boolean => {
   const own = sites.filter((s) => s.rule === rule);
   return own.some((s) => s.kind === 'invalid') && own.every((s) => (s.kind === 'invalid') === fired(s));
@@ -195,13 +193,13 @@ describe('every rule\'s samples, through a real audit', () => {
   });
 
   it('every finding a sample raises tells the agent what to do', () => {
-    const onSamples = violations.filter((v) => sites.some((s) => s.file === v.file));
+    const onSamples = violations.filter((v) => sites.some((s) => v.file.startsWith(`${s.home}/`)));
     expect(onSamples.length).toBeGreaterThan(50);
     expect([...new Set(onSamples.filter((v) => !v.suggestion?.trim()).map((v) => v.rule))].sort()).toEqual([]);
   });
 
   it('judgment rules name the dismiss path', () => {
-    const bare = violations.filter((v) => JUDGMENT_RULES.includes(v.rule ?? '') && sites.some((s) => s.file === v.file))
+    const bare = violations.filter((v) => JUDGMENT_RULES.includes(v.rule ?? '') && sites.some((s) => v.file.startsWith(`${s.home}/`)))
       .filter((v) => !/code-audit dismiss <fingerprint> --reason/.test(v.suggestion ?? ''));
     expect([...new Set(bare.map((v) => v.rule))].sort()).toEqual([]);
   });

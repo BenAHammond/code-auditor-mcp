@@ -103,12 +103,23 @@ function stem(file: string): string {
 
 /**
  * The changed code a test's weakening is reported on: the changed source whose
- * name stem matches the test's.
+ * name stem matches the test's, the one nearest the test when several do.
  * @param testFile - The weakened test (absolute).
  * @param sources - The changed, audited, non-test files (absolute), in order.
  * @returns The source file, or undefined when no changed source shares the test's name.
  */
 export function codeUnderTest(testFile: string, sources: readonly string[]): string | undefined {
   const s = stem(testFile);
-  return sources.find((f) => stem(f) === s);
+  // Same-named sources elsewhere (`index.ts`, `utils.ts`) are other code: the
+  // nearest one, by shared directory depth, is the one the test exercises.
+  const shared = (f: string): number => {
+    const a = path.dirname(testFile).split(path.sep);
+    const b = path.dirname(f).split(path.sep);
+    let n = 0;
+    while (n < a.length && n < b.length && a[n] === b[n]) n++;
+    return n;
+  };
+  let best: string | undefined;
+  for (const f of sources) if (stem(f) === s && (best === undefined || shared(f) > shared(best))) best = f;
+  return best;
 }
