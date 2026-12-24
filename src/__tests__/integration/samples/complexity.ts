@@ -17,6 +17,12 @@ const shape = (name: string, complexity: number, code: string): CaseSample => ({
   mentions: [`cyclomatic complexity ${complexity},`],
 });
 
+/** A Go `shape`: the same case, read from a .go file (gocyclo's count). */
+const goShape = (name: string, complexity: number, code: string): CaseSample => ({
+  ...shape(`Go: ${name}`, complexity, `package k\n\n${code}`),
+  path: 'shape.go',
+});
+
 /** `n` sequential `if v == i { return … }` guards, one decision each. */
 const goGuards = (n: number, first?: string): string =>
   Array.from({ length: n }, (_, i) => `\tif ${i === 0 && first ? first : `a == ${i}`} {\n\t\treturn ${i}, "", nil\n\t}`).join('\n');
@@ -133,6 +139,41 @@ export const COMPLEXITY_CASES: CaseSamples = {
         // Threshold 1: the inner arrow (2) fires; the outer function (1) must not.
         config: { solid: { maxMethodComplexity: 1 } },
       },
+      goShape('a switch with two cases and a default: the switch and default add nothing', 3, `func Kind(x int) string {
+	switch x {
+	case 1:
+		return "a"
+	case 2:
+		return "b"
+	default:
+		return "z"
+	}
+}`),
+      goShape('range, two select comm cases, an if, && and ||', 7, `func Pump(in <-chan int, out chan<- int, done <-chan struct{}, a, b, c bool) {
+	for range in {
+		select {
+		case v := <-in:
+			out <- v
+		case <-done:
+			return
+		default:
+		}
+	}
+	if a && b || c {
+		return
+	}
+}`),
+      goShape('a func literal counts toward its enclosing function', 4, `func Run(a, b, c bool) {
+	if a {
+	}
+	f := func() {
+		if b {
+		}
+		if c {
+		}
+	}
+	f()
+}`),
     ],
   },
 };

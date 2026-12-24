@@ -1249,6 +1249,16 @@ export async function loadIndexed(rows: Array<{ id: string }>) {
         count: 1,
       },
       {
+        name: 'Go: a handle returned by a function the file declares is still queried once per item',
+        path: 'store.go',
+        code: ['package store', '', 'import (', '\t"context"', '\t"database/sql"', ')', '', 'var shared *sql.DB', '',
+          'func conn() *sql.DB { return shared }', '', '// Names loads each name one query at a time.',
+          'func Names(ctx context.Context, ids []string) {', '\tfor _, id := range ids {',
+          '\t\tconn().QueryContext(ctx, "SELECT name FROM accounts WHERE id = $1", id)', '\t}', '}', ''].join('\n'),
+        dependencies: {},
+        count: 1,
+      },
+      {
         name: 'a call named limit that no limiter package made',
         path: 'sync.ts',
         code: pgFile('const limit = (f: () => unknown) => f();', PG_LOAD,
