@@ -9,7 +9,8 @@
  * generated accessors in linear time. They replace the declarationDocs,
  * fileHeader, dynamicSqlCycle, goNolint, stdlibErrorResults,
  * goDeferredReleases and goDeclarationResults unit specs; and goconst's counted
- * literal positions and Go module resolution (goconstPositions, goModules).
+ * literal positions and Go module resolution (goconstPositions, goModules); and
+ * the adapter's methods, receivers and parameters (GoAdapter).
  */
 import { conventionCorpus } from '../../../analyzers/ruleRegistry.js';
 import type { CaseSample, CaseSamples } from './types.js';
@@ -91,6 +92,14 @@ const program = (name: string, imports: string, files: Record<string, string> = 
   code: `// Command app runs.\npackage main\n\nimport (\n${imports}\n)\n\nfunc main() { fmt.Println(store.A() + store.B()) }\n`, ...more,
 });
 
+/** A struct with `n` methods, cycling pointer, value and (on Box[T]) generic receivers. */
+function structWith(n: number, generic = false): string {
+  const type = generic ? 'Box[T any] struct{ v T }' : 'Store struct{ n int }';
+  const recv = (i: number): string => (generic ? (i % 2 ? '(b *Box[T])' : '(b Box[T])') : i % 2 ? '(s *Store)' : '(s Store)');
+  const methods = Array.from({ length: n }, (_, i) => `// M${i} is method ${i}.\nfunc ${recv(i)} M${i}() int { return ${i} }\n`);
+  return `// ${generic ? 'Box' : 'Store'} is a fixture.\ntype ${type}\n\n${methods.join('\n')}`;
+}
+
 /** Go reader cases by rule ID. */
 export const GO_READER_CASES: CaseSamples = {
   'function-documentation': {
@@ -130,6 +139,31 @@ export const GO_READER_CASES: CaseSamples = {
       file('an undocumented library package', 'internal/store/redis.go', 'package store\n', {
         count: 1, mentions: ["Package 'store' has no package comment (// Package store …) in any of its files"] }),
       file('a library comment that does not begin "Package name" does not document it', 'internal/queue/q.go', '// Queue keeps jobs.\npackage queue\n', { count: 1 }),
+    ],
+  },
+  'method-documentation': {
+    invalid: [
+      go('pointer, value and generic-receiver methods are each methods to document',
+        '// Store keeps items.\ntype Store struct{ n int }\n\n// Box is generic.\ntype Box[T any] struct{ v T }\n\nfunc (s *Store) Save() {}\nfunc (s Store) Count() int { return s.n }\nfunc (b *Box[T]) Get() T { return b.v }\n',
+        { count: 3, mentions: ["'Store.Save'", "'Store.Count'", "'Box.Get'"] }),
+    ],
+  },
+  'solid/class-size': {
+    invalid: [
+      go('Go: 21 methods across pointer and value receivers all attach to their struct', structWith(21), { count: 1 }),
+      go('Go: 21 methods on a generic receiver attach to the generic struct', structWith(21, true), { count: 1 }),
+    ],
+    valid: [go('Go: exactly 20 methods', structWith(20))],
+  },
+  'parameter-count': {
+    invalid: [
+      go('Go: grouped names each count (a, b, c int)', '// F takes seven.\nfunc F(a, b, c int, d, e string, f, g bool) {}\n', { count: 1 }),
+      go('Go: unnamed parameters count', '// H takes seven.\nfunc H(int, string, int, string, int, string, bool) {}\n', { count: 1 }),
+      go('Go: a method\'s parameters, not its receiver', '// S is a fixture.\ntype S struct{}\n\n// M takes seven.\nfunc (s *S) M(a, b, c, d, e, f, g int) {}\n', { count: 1 }),
+    ],
+    valid: [
+      go('Go: six including a variadic', '// G takes six.\nfunc G(a, b, c, d, e int, args ...any) {}\n'),
+      go('Go: six on a method; the receiver is not a parameter', '// S is a fixture.\ntype S struct{}\n\n// M takes six.\nfunc (s *S) M(a, b, c, d, e, f int) {}\n'),
     ],
   },
   'unreferenced-module': {

@@ -3,7 +3,8 @@
  * each case is a Go struct and a TS type in a project of their own, audited
  * for real. Every exemption has a counter-case that must still fire, so an
  * exemption cannot widen into silence. They replace the schemaValidator
- * fieldMismatch, missingField, remedy and source unit specs.
+ * fieldMismatch, missingField, remedy and source unit specs, and the wireSchemas
+ * spec (which Go types are required, and how a json tag names a field).
  */
 import type { CaseSample, CaseSamples } from './types.js';
 
@@ -85,6 +86,9 @@ export const CONTRACT_CASES: CaseSamples = {
       pair('a request body: a required Go field the client never sends reaches the server as a zero value',
         goStruct('CreateUserRequest', '\tName string `json:"name"`\n\tRole string `json:"role"`\n\tNote *string `json:"note"`'),
         'export interface CreateUserRequest { name: string; extra: string }\n', { tsFile: 'user.ts', count: 1, mentions: ["'role'", 'server sees the zero value'] }),
+      labelled('struct and array value types are required: time.Time, [4]byte, bool, int64', '\tAt time.Time\n\tIP [4]byte\n\tOn bool\n\tN int64', 'ThingRequest', { count: 4 }),
+      labelled('a field with no json tag is sent under its Go name', '\tEmail string `db:"email"`', 'ThingRequest', { count: 1, mentions: ["'Email'"] }),
+      labelled('json:"-," is the field literally named "-"', '\tDash string `json:"-,"`', 'ThingRequest', { count: 1, mentions: ["'-'"] }),
       pair('camelCase read straight from a snake_case response is always undefined', NOTES_GO, NOTES_TS, {
         tsFile: 'notes.ts', count: 1, mentions: ["declares 'signatureUnknown' and no typescript code reads 'signature_unknown'", 'always undefined'] }),
       pair('an unrelated type declaring the wire spelling is not evidence of a conversion', LABS_GO, LABS_TS, {
@@ -92,6 +96,11 @@ export const CONTRACT_CASES: CaseSamples = {
     ],
     valid: [
       labelled('a nilable reference field is not required', '\tEmail *string'),
+      labelled('every nilable kind is optional: slice, map, chan, func, interface, any, error',
+        '\tL []string\n\tM map[string]int\n\tC chan int\n\tF func()\n\tI interface{}\n\tA any\n\tE error'),
+      labelled('omitempty makes a value field optional on the wire', '\tEmail string `json:"email,omitempty"`'),
+      labelled('an option-only tag keeps the Go name and omitempty', '\tEmail string `json:",omitempty"`'),
+      labelled('json:"-" never reaches the wire', '\tHidden string `json:"-"`'),
       labelled('a response Go sends may carry fields the reader leaves out', '\tCount int', 'Thing'),
       labelled('an unexported field never reaches the wire', '\tid int'),
       pair('a camelCase view converted from the snake_case response is not a defect', NOTES_GO,
