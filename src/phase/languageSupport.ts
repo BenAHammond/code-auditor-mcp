@@ -201,7 +201,9 @@ const LUA: LanguageSupport = {
 };
 
 /** The languages with their own entry. */
-const LANGUAGE_SUPPORT: Readonly<Record<string, LanguageSupport>> = { typescript: TYPESCRIPT, go: GO, lua: LUA };
+const TOY: LanguageSupport = { ...TYPESCRIPT, language: 'toy', idioms: undefined };
+
+const LANGUAGE_SUPPORT: Readonly<Record<string, LanguageSupport>> = { typescript: TYPESCRIPT, go: GO, lua: LUA, toy: TOY };
 
 /** Language ids read by another language's entry: JavaScript by the TypeScript support. */
 const LANGUAGE_ALIASES: Readonly<Record<string, string>> = { javascript: 'typescript' };

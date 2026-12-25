@@ -41,6 +41,7 @@ export const LANGUAGE_FORMATS = {
   typescript: ['typescript', 'tsx', 'javascript'],
   go: ['go'],
   lua: ['lua'],
+  toy: ['toy'],
 } as const satisfies Record<string, readonly Format[]>;
 
 /** A source language: a family of formats a rule is written against. */

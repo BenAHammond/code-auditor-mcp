@@ -150,6 +150,8 @@ export const JSON_EXTENSIONS = ['.json'];
 export const GO_EXTENSIONS = ['.go'];
 /** Lua source extensions. */
 export const LUA_EXTENSIONS = ['.lua'];
+/** Trial-only `.toy` extensions. */
+export const TOY_EXTENSIONS = ['.toy'];
 
 /** True when `filePath` is a Lua source file (by extension). */
 export function isLuaPath(filePath: string): boolean {
@@ -218,7 +220,7 @@ export function sourceExtensionOf(filePath: string): string {
  * files (spec dumps) and reading them all would blow up the audit. Markup
  * extensions are added because they are real component files with styles.
  */
-export const ALL_EXTENSIONS = [...TYPESCRIPT_EXTENSIONS, ...JAVASCRIPT_EXTENSIONS, ...JSON_EXTENSIONS, ...GO_EXTENSIONS, ...LUA_EXTENSIONS, ...CSS_EXTENSIONS, ...RAW_EXTENSIONS, ...MARKUP_EXTENSIONS];
+export const ALL_EXTENSIONS = [...TYPESCRIPT_EXTENSIONS, ...JAVASCRIPT_EXTENSIONS, ...JSON_EXTENSIONS, ...GO_EXTENSIONS, ...LUA_EXTENSIONS, ...TOY_EXTENSIONS, ...CSS_EXTENSIONS, ...RAW_EXTENSIONS, ...MARKUP_EXTENSIONS];
 /**
  * Every extension the analysis layer understands as source — the language
  * registry's adapter union plus the raw and style-markup extensions no adapter

@@ -20,6 +20,7 @@ import { TreeSitterGoAdapter } from './go/GoAdapter.js';
 import { TreeSitterLuaAdapter } from './lua/LuaAdapter.js';
 import { TreeSitterCssAdapter } from './tree-sitter/TreeSitterCssAdapter.js';
 import { JsonAdapter } from './json/JsonAdapter.js';
+import { ToyAdapter } from './toy/ToyAdapter.js';
 
 /**
  * Initialize the language system with default adapters.
@@ -37,4 +38,5 @@ export function initializeLanguages(): void {
   // JSON is a format (Spec 68 Amendment 1): a position-preserving parser, not
   // tree-sitter — no JSON WASM grammar ships in this repository.
   registry.registerAdapter(new JsonAdapter());
+  registry.registerAdapter(new ToyAdapter());
 }

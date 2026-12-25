@@ -57,6 +57,7 @@ import {
 import { TYPESCRIPT_FACTS } from '../languages/typescript/facts.js';
 import { GO_FACTS } from '../languages/go/facts.js';
 import { LUA_FACTS } from '../languages/lua/facts.js';
+import { TOY_FACTS } from '../languages/toy/facts.js';
 import { CSS_FACTS } from '../languages/css/facts.js';
 import type { FactSupply } from '../languages/languageFacts.js';
 import type { ReaderFile } from '../languages/readerFile.js';
@@ -315,7 +316,7 @@ const TEXT_FORMAT_FACTS = [
 ] as const;
 
 /** Every language's and text format's declaration, in registration order. */
-const FACT_SUPPLIERS = [TYPESCRIPT_FACTS, GO_FACTS, LUA_FACTS, CSS_FACTS, ...TEXT_FORMAT_FACTS] as const;
+const FACT_SUPPLIERS = [TYPESCRIPT_FACTS, GO_FACTS, LUA_FACTS, TOY_FACTS, CSS_FACTS, ...TEXT_FORMAT_FACTS] as const;
 
 /** Any one supplier's declaration. */
 type Supplier = (typeof FACT_SUPPLIERS)[number];

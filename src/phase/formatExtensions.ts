@@ -24,6 +24,7 @@ export const FORMAT_EXTENSIONS: { readonly [F in Format]: readonly string[] } = 
   javascript: ['.js'],
   go: GO_EXTENSIONS,
   lua: LUA_EXTENSIONS,
+  toy: ['.toy'],
   css: ['.css'],
   scss: ['.scss'],
   json: JSON_EXTENSIONS,

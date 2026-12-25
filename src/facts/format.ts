@@ -37,4 +37,4 @@
  * component files survive the phase-model migration — otherwise `undefined-class`
  * would lose every markup finding.
  */
-export type Format = 'typescript' | 'tsx' | 'javascript' | 'go' | 'lua' | 'css' | 'scss' | 'json' | 'sql' | 'markup' | 'env';
+export type Format = 'typescript' | 'tsx' | 'javascript' | 'go' | 'lua' | 'toy' | 'css' | 'scss' | 'json' | 'sql' | 'markup' | 'env';

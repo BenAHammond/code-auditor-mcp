@@ -45,6 +45,7 @@ const FUNCTION_METRIC_NEEDS = declareNeeds({
   typescript: { reads: ['file-symbols'] },
   go: { reads: ['file-symbols'] },
   lua: { reads: ['file-symbols'] },
+  toy: { reads: ['file-symbols'] },
 });
 type FunctionMetricNeeds = typeof FUNCTION_METRIC_NEEDS;
 
