@@ -1,117 +1,83 @@
 /**
- * Manifest staleness — the ecosystem-list self-check (Part 2b).
+ * Part 2b — the manifest staleness self-check. The package manifest does not
+ * participate in classification: a receiver classifies as a DB handle by
+ * declaration resolution and SQL-argument evidence, never by whether the project
+ * names the package. The manifest is a *staleness report*: "our list names X,
+ * this project doesn't depend on it", emitted as a diagnostic, affecting no
+ * verdict.
  *
- * The package manifest does not participate in classification. It is a staleness
- * report — "our list names drizzle-orm, this project doesn't depend on it" —
- * emitted as a diagnostic and affecting no verdict. A receiver classifies as a
- * DB handle by declaration resolution and SQL-argument evidence, never by
- * whether the project's package.json names the package.
- *
- * "Our list" is the TS implementation's `DB_PACKAGES` (tsEcosystem.ts, npm
- * packages) and the Go implementation's `GO_DB_PACKAGES` (goResolution.ts, Go
- * import paths). "This project depends on" is the union of package.json
- * `dependencies`/`devDependencies`/`peerDependencies` (TS) and go.mod `require`
- * lines (Go). The gap — a name our list carries that the project does not
- * actually depend on — is the only per-project signal that a hardcoded ecosystem
- * list has drifted from the ecosystem it claims to describe.
- *
- * This module reads the two manifests but owns nothing in them: `DB_PACKAGES` /
- * `GO_DB_PACKAGES` stay behind their implementations' interfaces, read here only
- * because this module *is* part of the resolution layer that owns them. Callers
- * above the interface surface the resulting {@link ManifestStaleEntry} list, not
- * the sets.
+ * Each language declares its package ecosystem on its adapter (the manifest
+ * file, how to read its dependency names, and the database packages its
+ * resolution lists name); this module names no language and reads every
+ * registered ecosystem the same way.
  */
 
-import { parseGoRequires } from '../languages/go/goModules.js';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
-import { DB_PACKAGES } from '../languages/provenance/tsEcosystem.js';
-import { GO_DB_PACKAGES } from '../languages/go/goResolution.js';
+import { LanguageRegistry } from '../languages/LanguageRegistry.js';
+import type { PackageEcosystem } from '../languages/languageSupportTypes.js';
 
 /** One stale entry: a package our ecosystem list names that the project doesn't. */
 export interface ManifestStaleEntry {
-  ecosystem: 'ts' | 'go';
-  /** The package name (TS) or import path (Go) our list carries. */
+  /** The ecosystem's id (`ts`, `go`). */
+  ecosystem: string;
+  /** The package name (npm) or import path (Go) our list carries. */
   package: string;
   /** Absolute path to the manifest the comparison was made against. */
   manifestPath: string;
 }
 
-/** The project's declared dependency names, plus where they were read from. */
-export interface ProjectManifest {
-  /** Union of package.json dependencies + go.mod requires. */
-  names: ReadonlySet<string>;
-  /** Absolute path to package.json, or null when absent/unreadable. */
-  tsManifestPath: string | null;
-  /** Absolute path to go.mod, or null when absent/unreadable. */
-  goManifestPath: string | null;
+/** One ecosystem's manifest as read from the project. */
+export interface EcosystemManifest {
+  readonly ecosystem: PackageEcosystem;
+  /** Absolute path to the manifest. */
+  readonly path: string;
+  /** The dependency names it declares. */
+  readonly names: ReadonlySet<string>;
+}
+
+/** The registered languages' package ecosystems, each once, in registration order. */
+function registeredEcosystems(): PackageEcosystem[] {
+  const seen = new Set<PackageEcosystem>();
+  for (const adapter of LanguageRegistry.getInstance().getAllAdapters()) {
+    if (adapter.ecosystem) seen.add(adapter.ecosystem);
+  }
+  return [...seen];
 }
 
 /**
- * Read the project's dependency names from package.json (TS) and go.mod (Go).
- * A missing or unreadable manifest contributes nothing — an empty manifest means
- * "no manifest to compare against", which produces no staleness (see
- * {@link computeManifestStaleness}).
+ * Read each registered ecosystem's manifest at the project root. A missing or
+ * unreadable manifest contributes nothing: no manifest means nothing to compare
+ * against, which produces no staleness (see {@link computeManifestStaleness}).
  *
- * @param projectRoot — the project root containing package.json and/or go.mod.
- * @returns the union of declared dependency names plus the path to each manifest
- *          actually read (`null` when absent/unreadable).
+ * @param projectRoot — the project root holding the manifests.
+ * @returns the manifests actually read.
  */
-export async function readProjectManifest(projectRoot: string): Promise<ProjectManifest> {
-  const names = new Set<string>();
-  let tsManifestPath: string | null = null;
-  let goManifestPath: string | null = null;
-
-  const packageJsonPath = path.join(projectRoot, 'package.json');
-  try {
-    const raw = await readFile(packageJsonPath, 'utf-8');
-    const pkg = JSON.parse(raw) as {
-      dependencies?: Record<string, unknown>;
-      devDependencies?: Record<string, unknown>;
-      peerDependencies?: Record<string, unknown>;
-    };
-    for (const group of [pkg.dependencies, pkg.devDependencies, pkg.peerDependencies]) {
-      for (const name of Object.keys(group ?? {})) names.add(name);
+export async function readProjectManifest(projectRoot: string): Promise<EcosystemManifest[]> {
+  const manifests: EcosystemManifest[] = [];
+  for (const ecosystem of registeredEcosystems()) {
+    const file = path.join(projectRoot, ecosystem.manifest);
+    try {
+      manifests.push({ ecosystem, path: file, names: new Set(ecosystem.dependencies(await readFile(file, 'utf-8'))) });
+    } catch {
+      // absent or unreadable: nothing to compare this ecosystem's list against
     }
-    tsManifestPath = packageJsonPath;
-  } catch {
-    // no package.json (or unreadable) — nothing to compare the TS list against
   }
-
-  const goModPath = path.join(projectRoot, 'go.mod');
-  try {
-    const raw = await readFile(goModPath, 'utf-8');
-    for (const mod of parseGoRequires(raw)) names.add(mod);
-    goManifestPath = goModPath;
-  } catch {
-    // no go.mod (or unreadable) — nothing to compare the Go list against
-  }
-
-  return { names, tsManifestPath, goManifestPath };
+  return manifests;
 }
 
 /**
- * The gap between our ecosystem lists and the project's manifest: every package
- * `DB_PACKAGES` / `GO_DB_PACKAGES` names that the project does not depend on.
- * Emitted only when the corresponding manifest exists — an absent package.json
- * produces no TS staleness (there is nothing to be stale against), and likewise
- * for go.mod and the Go list. Affects no verdict.
+ * The gap between our ecosystem lists and the project's manifests: every
+ * database package an ecosystem lists that the project does not depend on.
+ * Only ecosystems whose manifest exists are compared. Affects no verdict.
  *
- * @param manifest — the project's declared names and manifest paths.
- * @returns the stale entries: every ecosystem-list package the project does not
- *          depend on, restricted to manifests that actually exist.
+ * @param manifests — the manifests read from the project.
+ * @returns the stale entries, ecosystem by ecosystem.
  */
-export function computeManifestStaleness(manifest: ProjectManifest): ManifestStaleEntry[] {
-  const stale: ManifestStaleEntry[] = [];
-  if (manifest.tsManifestPath !== null) {
-    for (const pkg of DB_PACKAGES) {
-      if (!manifest.names.has(pkg)) stale.push({ ecosystem: 'ts', package: pkg, manifestPath: manifest.tsManifestPath });
-    }
-  }
-  if (manifest.goManifestPath !== null) {
-    for (const pkg of GO_DB_PACKAGES) {
-      if (!manifest.names.has(pkg)) stale.push({ ecosystem: 'go', package: pkg, manifestPath: manifest.goManifestPath });
-    }
-  }
-  return stale;
+export function computeManifestStaleness(manifests: readonly EcosystemManifest[]): ManifestStaleEntry[] {
+  // A name any manifest declares counts as depended on (as before: one union).
+  const declared = new Set(manifests.flatMap((m) => [...m.names]));
+  return manifests.flatMap((m) => [...m.ecosystem.databasePackages]
+    .filter((pkg) => !declared.has(pkg))
+    .map((pkg) => ({ ecosystem: m.ecosystem.id, package: pkg, manifestPath: m.path })));
 }

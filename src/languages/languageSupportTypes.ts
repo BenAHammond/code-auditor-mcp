@@ -47,3 +47,23 @@ export interface GuardSurface {
    */
   settles(file: string, names: readonly string[]): boolean;
 }
+
+/**
+ * A language's package ecosystem, as the manifest staleness self-check reads
+ * it: the manifest a project declares its dependencies in, how to read the
+ * names out of it, and the database packages our resolution lists name.
+ */
+export interface PackageEcosystem {
+  /** A short id for the ecosystem (`ts`, `go`), reported with each stale entry. */
+  readonly id: string;
+  /** The manifest's file name at the project root (`package.json`, `go.mod`). */
+  readonly manifest: string;
+  /**
+   * The dependency names a manifest declares.
+   * @param text - The manifest's text.
+   * @returns The declared names; throws when the text is not a manifest.
+   */
+  dependencies(text: string): string[];
+  /** The database packages the language's resolution lists name. */
+  readonly databasePackages: ReadonlySet<string>;
+}

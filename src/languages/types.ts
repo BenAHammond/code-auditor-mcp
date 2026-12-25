@@ -531,6 +531,9 @@ export interface OptionalCapabilities {
   readonly vocabulary?: import('./vocabulary.js').LanguageVocabulary;
   /** The fact formats this adapter's files are recorded as, so a format-keyed fact finds its language. */
   readonly formats?: readonly import('../facts/format.js').Format[];
+  /** The package ecosystem the language's projects declare dependencies in;
+   *  absent for a language without one. */
+  readonly ecosystem?: import('./languageSupportTypes.js').PackageEcosystem;
 
   /** Extract interfaces (for languages that support them). */
   extractInterfaces?(ast: AST): InterfaceInfo[];

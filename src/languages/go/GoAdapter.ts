@@ -117,6 +117,7 @@ import { advancesFromWholeResult } from '../loopCursor.js';
 import { GO_VOCABULARY } from './vocabulary.js';
 import { astFromParse } from '../tree-sitter/astFromParse.js';
 import { findMatchingNodes } from '../nodeIndex.js';
+import { GO_MODULES_ECOSYSTEM } from './packageEcosystem.js';
 
 /** Go nodes that bind a name in the enclosing function. */
 const GO_BINDING_LISTS: BindingLists = {
@@ -498,6 +499,7 @@ class GoParserCore extends GoAnalysis {
   readonly name = 'go';
   /** What the shared readers ask of this language's files (../vocabulary.ts). */
   readonly vocabulary = GO_VOCABULARY;
+  readonly ecosystem = GO_MODULES_ECOSYSTEM;
   readonly formats = ['go'] as const;
   readonly fileExtensions = ['.go'];
 

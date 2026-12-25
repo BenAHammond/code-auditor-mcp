@@ -69,6 +69,7 @@ import { type ShapeGrammar, withShapes } from '../syntaxShape.js';
 import { TS_VOCABULARY } from './vocabulary.js';
 import { astFromParse } from '../tree-sitter/astFromParse.js';
 import { findMatchingNodes } from '../nodeIndex.js';
+import { NPM_ECOSYSTEM } from './packageEcosystem.js';
 
 /** TypeScript/JavaScript nodes that bind a name in the enclosing function. */
 const TS_BINDING_LISTS: BindingLists = {
@@ -883,6 +884,7 @@ class TsPublicApi extends TsExtraction {
   readonly name = 'typescript';
   /** What the shared readers ask of this language's files (../vocabulary.ts). */
   readonly vocabulary = TS_VOCABULARY;
+  readonly ecosystem = NPM_ECOSYSTEM;
   readonly formats = ['typescript', 'tsx', 'javascript'] as const;
   readonly fileExtensions = ['.ts', '.tsx', '.js', '.jsx', '.mts', '.cts', '.mjs', '.cjs'];
 
