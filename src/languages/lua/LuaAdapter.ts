@@ -54,7 +54,7 @@ import {
   luaVariablePath,
   type LuaFunctionEntry,
 } from './luaSyntax.js';
-import { readLuaModule } from './luaModules.js';
+import { readLuaModule, readTocLoads } from './luaModules.js';
 import { listedArguments } from '../tree-sitter/callArguments.js';
 import { type ShapeGrammar, withShapes } from '../syntaxShape.js';
 import { LUA_VOCABULARY } from './vocabulary.js';
@@ -263,6 +263,15 @@ export class TreeSitterLuaAdapter extends withShapes(LuaPredicates, LUA_SHAPES) 
   readonly name = 'lua';
   /** What the shared readers ask of this language's files (../vocabulary.ts). */
   readonly vocabulary = LUA_VOCABULARY;
+  /**
+   * The Lua files the project's WoW `.toc`/`.xml` loader files list, and the loader files read.
+   * @param projectRoot - The project root.
+   * @param corpusFiles - Every file of the tree (absolute paths).
+   * @returns The loaded files and the loader files (absolute, sorted).
+   */
+  loaderManifestLoads(projectRoot: string, corpusFiles: readonly string[]): { loaded: string[]; manifests: string[] } {
+    return readTocLoads(projectRoot, corpusFiles);
+  }
   readonly formats = ['lua'] as const;
   readonly fileExtensions = LUA_EXTENSIONS;
 

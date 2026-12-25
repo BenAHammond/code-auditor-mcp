@@ -46,7 +46,6 @@ export interface SilenceSyntax {
 }
 
 
-export { testFocusKind } from '../typescript/silenceSyntax.js';
 
 /** Walk the tree depth-first. */
 function walk(node: ASTNode, visit: (node: ASTNode) => void): void {

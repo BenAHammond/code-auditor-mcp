@@ -534,6 +534,14 @@ export interface OptionalCapabilities {
   /** The package ecosystem the language's projects declare dependencies in;
    *  absent for a language without one. */
   readonly ecosystem?: import('./languageSupportTypes.js').PackageEcosystem;
+  /**
+   * The files the project's loader manifests load (WoW `.toc`/`.xml` for Lua):
+   * entry points no import names. Absent for a language without loader manifests.
+   * @param projectRoot - The project root.
+   * @param corpusFiles - Every file of the tree (absolute paths).
+   * @returns The loaded files and the manifest files read (absolute).
+   */
+  loaderManifestLoads?(projectRoot: string, corpusFiles: readonly string[]): { loaded: string[]; manifests: string[] };
 
   /** Extract interfaces (for languages that support them). */
   extractInterfaces?(ast: AST): InterfaceInfo[];

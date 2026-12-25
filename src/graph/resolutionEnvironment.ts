@@ -32,7 +32,18 @@ import {
   DEFAULT_VIRTUAL_MODULES,
   type TsconfigAliases,
 } from './importClassification.js';
-import { readTocLoads } from '../languages/lua/luaModules.js';
+import { LanguageRegistry } from '../languages/LanguageRegistry.js';
+
+/** Every registered language's loader-manifest loads, merged (see `loaderManifestLoads` on the adapter). */
+function loaderManifestLoads(projectRoot: string, corpusFiles: readonly string[]): { loaded: string[]; manifests: string[] } {
+  const loaded: string[] = [];
+  const manifests: string[] = [];
+  for (const adapter of LanguageRegistry.getInstance().getAllAdapters()) {
+    const loads = adapter.loaderManifestLoads?.(projectRoot, corpusFiles);
+    if (loads) { loaded.push(...loads.loaded); manifests.push(...loads.manifests); }
+  }
+  return { loaded, manifests };
+}
 
 /** The complete project-resolution environment, derived from one project root. */
 export interface ResolutionEnvironment {
@@ -92,7 +103,7 @@ export function buildResolutionEnvironment(
       })()
     : detectDialect(projectRoot, options.corpusFiles ?? []);
 
-  const toc = readTocLoads(projectRoot, options.corpusFiles ?? []);
+  const toc = loaderManifestLoads(projectRoot, options.corpusFiles ?? []);
   return {
     tsconfigAliases: readTsconfigAliases(projectRoot),
     packageEntryPoints: [
