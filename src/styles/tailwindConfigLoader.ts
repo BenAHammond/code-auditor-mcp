@@ -17,7 +17,7 @@ import { join, extname } from 'node:path';
 import { runGit } from '../git.js';
 import type { StyleToken, TailwindThemeTokens } from '../facts/styles.js';
 import type { CoverageDiagnostic } from '../types.js';
-import { extractModuleExport } from '../languages/typescript/staticObjectExtract.js';
+import { readStaticModuleExport } from '../languages/staticModuleExport.js';
 
 
 // ---------------------------------------------------------------------------
@@ -199,7 +199,7 @@ function loadV3ConfigFile(configPath: string): { tokens: TailwindThemeTokens | n
   // Spec 61 R3.3 — read the config without executing it. A factory, a
   // computed key, an imported spread, etc. is unresolved and reported as a
   // `cannot-fire` diagnostic, never silently treated as "no config".
-  const extracted = extractModuleExport(configPath, sourceText);
+  const extracted = readStaticModuleExport(configPath, sourceText);
   if (!extracted.resolved) {
     return {
       tokens: null,

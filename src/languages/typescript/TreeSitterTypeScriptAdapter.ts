@@ -71,6 +71,7 @@ import { astFromParse } from '../tree-sitter/astFromParse.js';
 import { findMatchingNodes } from '../nodeIndex.js';
 import { NPM_ECOSYSTEM } from './packageEcosystem.js';
 import { TS_MODULE_SYSTEM, tsEntryPoints } from './moduleSystem.js';
+import { extractModuleExport, type StaticExtractResult } from './staticObjectExtract.js';
 
 /** TypeScript/JavaScript nodes that bind a name in the enclosing function. */
 const TS_BINDING_LISTS: BindingLists = {
@@ -887,6 +888,15 @@ class TsPublicApi extends TsExtraction {
   readonly vocabulary = TS_VOCABULARY;
   readonly ecosystem = NPM_ECOSYSTEM;
   readonly moduleSystem = TS_MODULE_SYSTEM;
+  /**
+   * A JS/TS config module's export as a static value, never executed.
+   * @param filePath - The config file.
+   * @param sourceText - Its text.
+   * @returns The literal value, or why it could not be reduced to one.
+   */
+  staticModuleExport(filePath: string, sourceText: string): StaticExtractResult {
+    return extractModuleExport(filePath, sourceText);
+  }
   /**
    * The entry points package.json declares and the script files it runs.
    * @param projectRoot - The project root.

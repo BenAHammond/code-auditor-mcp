@@ -9,6 +9,7 @@ import type { Dialect } from '../../facts/sql.js';
 import type { PackageEcosystem } from '../languageSupportTypes.js';
 import { DB_PACKAGES } from '../provenance/tsEcosystem.js';
 import { packageDirsOf } from '../../utils/installedPackage.js';
+import { resolveVendorSurfaces } from './vendorSurfaces.js';
 
 /**
  * npm/TypeScript database drivers that imply a *single* dialect. This is
@@ -77,6 +78,7 @@ export const NPM_ECOSYSTEM: PackageEcosystem = {
   dialectOf: (dependency) => PACKAGE_DIALECTS[dependency] ?? null,
   toolTablesOf: (dependency) => NPM_TOOL_TABLES[dependency] ?? [],
   ownsSource: (file) => JS_SOURCE_RE.test(file),
+  vendorSurfaces: (projectRoot) => resolveVendorSurfaces(projectRoot),
   importsPackage: (text, dependency) =>
     new RegExp(`(?:\\bfrom\\s*|\\brequire\\s*\\(\\s*|\\bimport\\s*\\(\\s*|^\\s*import\\s+)["']${escapeRe(dependency)}(?:/[^"']*)?["']`, 'm').test(text),
 };

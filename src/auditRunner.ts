@@ -80,7 +80,6 @@ import {
 } from './pipelineAdapters.js';
 import { produceFromParse, runPhaseModel, type PhaseInfra, type PreProducedFile } from './phase/phaseModel.js';
 import { findingSuggestion } from './phase/findingSuggestion.js';
-import { resolveVendorSurfaces } from './languages/typescript/vendorSurfaces.js';
 import { enabledPhaseRules, resolvePhaseThresholds } from './phase/config.js';
 import { scopedImportCorpus } from './graph/scopedCorpus.js';
 import { deletedFiles, editLines, editedFileDiffs, workTreeChangedFiles } from './editLines.js';
@@ -103,6 +102,8 @@ import { readProjectManifest, computeManifestStaleness } from './analyzers/manif
 import { PACKAGE_VERSION } from './constants.js';
 import { prismaModelsInCorpus } from './languages/orm/prismaSchema.js';
 import type { AST, LanguageAdapter } from './languages/types.js';
+import type { VendorSurfaces } from './languages/dataAccess/vendorSets.js';
+import { LanguageRegistry } from './languages/LanguageRegistry.js';
 const TOOL_VERSION = PACKAGE_VERSION;
 
 // Initialize the canonical language system once
@@ -1230,9 +1231,18 @@ interface PhasePrep {
   edit: ReturnType<typeof editScope>['edit'] | undefined;
   enabledRules: ReadonlySet<string>;
   resolveFileProfile: (file: string) => ReturnType<typeof resolvePathProfile>;
-  vendorSurfaces: ReturnType<typeof resolveVendorSurfaces>;
+  vendorSurfaces: VendorSurfaces | undefined;
   /** Filled by the pipeline's stage 2: each file's facts, produced on its parse. */
   preProduced: Map<string, PreProducedFile>;
+}
+
+/** The database vendor surfaces the first ecosystem with installed declarations resolves; undefined when none does. */
+function installedVendorSurfaces(root: string): VendorSurfaces | undefined {
+  for (const ecosystem of LanguageRegistry.getInstance().getEcosystems()) {
+    const surfaces = ecosystem.vendorSurfaces?.(root);
+    if (surfaces) return surfaces;
+  }
+  return undefined;
 }
 
 /**
@@ -1279,7 +1289,7 @@ function preparePhaseRun(inputs: {
     edit,
     enabledRules: enabledPhaseRules(thresholds, edit?.kind === 'known'),
     resolveFileProfile,
-    vendorSurfaces: resolveVendorSurfaces(root),
+    vendorSurfaces: installedVendorSurfaces(root),
     preProduced: new Map(),
   };
 }

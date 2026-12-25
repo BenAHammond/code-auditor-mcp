@@ -17,9 +17,8 @@ import { parseFile, findNodes, getNodeText, getFieldNode } from '../adapterBridg
 import type { AST, ASTNode } from '../types.js';
 import { isInitialized } from '../tree-sitter/parser.js';
 
-export type StaticExtractResult =
-  | { resolved: true; value: unknown }
-  | { resolved: false; reason: string; node?: { line: number; column: number } };
+export type { StaticExtractResult } from '../languageSupportTypes.js';
+import type { StaticExtractResult } from '../languageSupportTypes.js';
 
 type EvalResult = { resolved: true; value: unknown } | { resolved: false; reason: string };
 

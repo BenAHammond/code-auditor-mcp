@@ -98,6 +98,13 @@ export interface PackageEcosystem {
    * @returns Whether it is imported.
    */
   importsPackage(text: string, dependency: string): boolean;
+  /**
+   * The member surfaces of the database vendor types the project's installed
+   * declarations define; absent for an ecosystem without installed declarations.
+   * @param projectRoot - The project root (its installed packages are read).
+   * @returns Every surface, resolved or null with a reason.
+   */
+  vendorSurfaces?(projectRoot: string): import('./dataAccess/vendorSets.js').VendorSurfaces;
 }
 
 /** How an import specifier relates to the project: a package, an alias the
@@ -197,3 +204,10 @@ export interface ModuleSystem {
    */
   readEnvironment(projectRoot: string): ModuleEnvironment;
 }
+
+/** A module's export reduced to a literal value, or why it could not be
+ *  (`call-expression`, `imported-spread`, `computed-key`, `function-value`,
+ *  `template-substitution`, `dynamic-export`, `parse-error`). */
+export type StaticExtractResult =
+  | { resolved: true; value: unknown }
+  | { resolved: false; reason: string; node?: { line: number; column: number } };

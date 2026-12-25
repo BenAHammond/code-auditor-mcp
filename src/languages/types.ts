@@ -546,6 +546,14 @@ export interface OptionalCapabilities {
   /** The language's module system, when its imports are module specifiers
    *  resolved against project files; absent otherwise. */
   readonly moduleSystem?: import('./languageSupportTypes.js').ModuleSystem;
+  /**
+   * A config module's export as a static value, read without executing it.
+   * Absent for a language whose config files are not modules.
+   * @param filePath - The config file.
+   * @param sourceText - Its text.
+   * @returns The literal value, or why it could not be reduced to one.
+   */
+  staticModuleExport?(filePath: string, sourceText: string): import('./languageSupportTypes.js').StaticExtractResult;
 
   /** Extract interfaces (for languages that support them). */
   extractInterfaces?(ast: AST): InterfaceInfo[];

@@ -29,7 +29,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { extname, join } from 'node:path';
 import type { CoverageDiagnostic } from '../types.js';
-import { extractModuleExport } from '../languages/typescript/staticObjectExtract.js';
+import { readStaticModuleExport } from '../languages/staticModuleExport.js';
 
 // ---------------------------------------------------------------------------
 // Types
@@ -198,7 +198,7 @@ function configKind(configPath: string): 'flat' | 'legacy' {
  *
  * A config file inside a cloned repository is data, not code. JSON is parsed;
  * `.js` / `.cjs` / `.mjs` / `.ts` are reduced to a plain value by
- * `extractModuleExport` — never `require()`d, never `import()`ed, never invoked
+ * `readStaticModuleExport` — never `require()`d, never `import()`ed, never invoked
  * as a factory. A config whose export is not a literal (a call, a computed key,
  * an imported spread, a template substitution) yields `{ value: null,
  * diagnostic }` naming the file and the reason; the caller surfaces that as a
@@ -221,7 +221,7 @@ async function loadConfigModule(
   }
 
   const sourceText = readFileSync(configPath, 'utf-8');
-  const extracted = extractModuleExport(configPath, sourceText);
+  const extracted = readStaticModuleExport(configPath, sourceText);
   if (!extracted.resolved) {
     return {
       value: null,
