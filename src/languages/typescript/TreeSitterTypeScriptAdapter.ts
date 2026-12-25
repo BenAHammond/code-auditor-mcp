@@ -711,7 +711,8 @@ class TsExtraction extends TsNameDocumentation {
         });
       }
     } else if (child.type === 'namespace_import') {
-      const nameNode = child.childForFieldName?.('name');
+      // `* as ns`: the grammar gives the identifier no field name.
+      const nameNode = child.childForFieldName?.('name') ?? child.namedChildren.find((c) => c.type === 'identifier');
       if (nameNode) {
         specifiers.push({
           name: nameNode.text,

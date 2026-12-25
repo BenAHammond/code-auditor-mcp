@@ -14,6 +14,7 @@ const writer = (name: string, checked: boolean): string =>
   `${DB}\n${checked ? "import { checkOrder } from './check';\n\n" : ''}/** ${name}. */\nexport function ${name}(id: string): void {\n${checked ? '  checkOrder(id);\n' : ''}  db.prepare('INSERT INTO orders (id, status) VALUES (?, ?)').run(id, '${name}');\n}\n`;
 
 const JOI_CHECK = "import joi from 'joi';\n\n/** Throws when an order id is malformed. */\nexport function checkOrder(id: string): void {\n  joi.assert(id, joi.string().min(1));\n}\n";
+const ZOD_NS_CHECK = "import * as z from 'zod';\n\n/** Throws when an order id is malformed. */\nexport function checkOrder(id: string): void {\n  z.string().min(1).parse(id);\n}\n";
 const ZOD_CHECK = "import { z } from 'zod';\n\n/** Throws when an order id is malformed. */\nexport function checkOrder(id: string): void {\n  z.string().min(1).parse(id);\n}\n";
 
 /** The project around `draftOrder.ts`: four checked writers, a reader, the schema and the validator `check`. */
@@ -39,6 +40,7 @@ export const VALIDATOR_PROVENANCE_CASES: CaseSamples = {
     invalid: [
       { name: 'a validator known only by its joi import: the one writer that skips it is reported', ...project(false), count: 1 },
       { name: 'a validator using `import { z } from \'zod\'` is known by the package, not the local name', ...project(false, ZOD_CHECK), count: 1 },
+      { name: 'a validator using `import * as z from \'zod\'` is known by the package of its namespace import', ...project(false, ZOD_NS_CHECK), count: 1 },
     ],
     valid: [
       { name: 'a validator known only by its joi import: every writer reaches it', ...project(true) },
