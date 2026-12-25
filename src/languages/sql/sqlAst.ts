@@ -740,7 +740,23 @@ function outsideStringLiterals(sql: string, rewrite: (text: string) => string): 
 
 /** A constraint's timing clause: `[NOT] DEFERRABLE [INITIALLY DEFERRED|IMMEDIATE]`
  *  or a bare `INITIALLY …`. */
-const CONSTRAINT_TIMING = /\s*\b(?:(?:not\s+)?deferrable\b(?:\s+initially\s+(?:deferred|immediate)\b)?|initially\s+(?:deferred|immediate)\b)/gi;
+const CONSTRAINT_TIMING = /\b(?:(?:not\s+)?deferrable\b(?:\s+initially\s+(?:deferred|immediate)\b)?|initially\s+(?:deferred|immediate)\b)/gi;
+
+/** Remove each timing clause with the whitespace before it. The whitespace is
+ *  trimmed by hand, not by a leading `\s*` in the pattern: that is retried from
+ *  every position of a whitespace run, quadratic on a long one. */
+function dropConstraintTiming(text: string): string {
+  if (!/deferrable|initially/i.test(text)) return text;
+  let out = '';
+  let last = 0;
+  for (const m of text.matchAll(CONSTRAINT_TIMING)) {
+    let start = m.index;
+    while (start > last && /\s/.test(text[start - 1])) start--;
+    out += text.slice(last, start);
+    last = m.index + m[0].length;
+  }
+  return out + text.slice(last);
+}
 
 /**
  * Drop constraint timing clauses (`DEFERRABLE INITIALLY DEFERRED`), which the
@@ -752,7 +768,7 @@ const CONSTRAINT_TIMING = /\s*\b(?:(?:not\s+)?deferrable\b(?:\s+initially\s+(?:d
  * @returns The SQL without constraint timing clauses.
  */
 export function normalizeConstraintTiming(sql: string): string {
-  return outsideStringLiterals(sql, (text) => text.replace(CONSTRAINT_TIMING, ''));
+  return outsideStringLiterals(sql, dropConstraintTiming);
 }
 
 /** A type name after `::`: a known multi-word type, or a (schema-qualified)
