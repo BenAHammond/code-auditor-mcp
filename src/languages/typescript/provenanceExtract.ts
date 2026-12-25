@@ -10,7 +10,7 @@
 import { walkASTNodes, walkASTNodesWithState } from '../astWalk.js';
 import type { AST, LanguageAdapter, ASTNode } from '../types.js';
 import { DB_PACKAGES, handleTypesForPackage } from '../provenance/tsEcosystem.js';
-import { buildBindingEnv, extractInterfaceFields, getCallExpressionCallee, constructedName } from '../provenance/receiverRoot.js';
+import { buildBindingEnv, extractInterfaceFields, getCallExpressionCallee, constructedName, isReceiverRootArgument } from '../provenance/receiverRoot.js';
 import { stripSqlQuotes } from '../provenance/sqlLiteral.js';
 import type { TsExpressionDescriptor, FileScopedProvenanceExtract, PropagationRule, OwnCall, ClassCall, ForwardingCall } from '../provenance/tsExpressionDescriptor.js';
 import type { ProvenanceEvidence } from '../provenanceEvidence.js';
@@ -438,36 +438,6 @@ export function describeOwnCalls(fn: ASTNode, adapter: LanguageAdapter, sourceCo
 export function isBareCallableFunction(fn: ASTNode): boolean {
   if (fn.type === 'function_declaration' || fn.type === 'generator_function_declaration') return true;
   return (fn.type === 'arrow_function' || fn.type === 'function_expression') && fn.parent?.type === 'variable_declarator';
-}
-
-/**
- * True when the identifier `name`, an argument of the member call `call`, is
- * the call's own receiver root — `db.all.bind(db)` (Function.prototype.bind on
- * a handle method), any `h.m(h)`: that argument is the handle, not SQL. The
- * root is the identifier the callee's member chain starts from (through
- * parentheses, `await` and non-null assertions); a chain rooted in a call has
- * none.
- *
- * @param call the call_expression node
- * @param name the argument identifier's text
- * @param adapter the language adapter used to read the call
- * @param sourceCode the file source text
- * @returns true when `name` is the receiver root
- */
-export function isReceiverRootArgument(
-  call: ASTNode,
-  name: string,
-  adapter: LanguageAdapter,
-  sourceCode: string,
-): boolean {
-  const callee = getCallExpressionCallee(call, adapter);
-  if (!callee || (callee.type !== 'member_expression' && callee.type !== 'selector_expression')) return false;
-  let root: ASTNode | undefined = adapter.getChildren(callee)[0];
-  while (root && root.type !== 'identifier') {
-    if (root.type !== 'member_expression' && root.type !== 'selector_expression' && root.type !== 'parenthesized_expression' && root.type !== 'await_expression' && root.type !== 'non_null_expression') return false;
-    root = adapter.getChildren(root).find((c) => c.type !== '(' && c.type !== 'await');
-  }
-  return !!root && adapter.getNodeText(root, sourceCode) === name;
 }
 
 /**

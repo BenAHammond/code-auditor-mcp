@@ -896,6 +896,33 @@ export function getCallExpressionCallee(node: ASTNode, adapter: LanguageAdapter)
 }
 
 /**
+ * True when the identifier `name`, an argument of the member call `call`, is
+ * the call's own receiver root — `db.all.bind(db)` (Function.prototype.bind on
+ * a handle method), any `h.m(h)`: that argument is the handle, not SQL. The
+ * root is the identifier the callee's member chain starts from (through
+ * groupings, `await` and type assertions, as each language's shapes name
+ * them); a chain rooted in a call has none.
+ *
+ * @param call the call_expression node
+ * @param name the argument identifier's text
+ * @param adapter the language adapter used to read the call
+ * @param sourceCode the file source text
+ * @returns true when `name` is the receiver root
+ */
+export function isReceiverRootArgument(call: ASTNode, name: string, adapter: LanguageAdapter, sourceCode: string): boolean {
+  const callee = getCallExpressionCallee(call, adapter);
+  if (!callee || !adapter.memberAccess(callee)) return false;
+  let root: ASTNode | null = callee;
+  while (root && !adapter.isIdentifier(root)) {
+    root = adapter.memberAccess(root)?.object
+      ?? adapter.groupedExpression(root)
+      ?? adapter.awaitedExpression(root)
+      ?? adapter.assertedExpression(root);
+  }
+  return !!root && adapter.getNodeText(root, sourceCode) === name;
+}
+
+/**
  * Resolve a member/selector chain to its root identifier name (the leftmost
  * segment, descending through call expressions for builder chains). Returns the
  * bare name (`"db"` for `db.select().from()`, `"page"` for `page.locator()`), or

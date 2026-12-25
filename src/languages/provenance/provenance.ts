@@ -72,7 +72,7 @@ import type { ProvenanceEvidence } from '../provenanceEvidence.js';
 import { extractProvenancedImports, extractDBProvenancedImports, collectLocalFunctionNames, extractTsWithinFileProvenance, splitVariableDeclarator, extractPatternNames, walkAST, describeReturnExpressions, WRAPPER_CLASS_TYPES, collectClassCallExpressions, collectOwnCallExpressions, describeOwnCalls, isD1RestCall, forwardingCalls, wrapperSqlParams, extractMemberExpressionProperty } from '../typescript/provenanceExtract.js';
 import { opensFunctionScope } from '../functionIdentity.js';
 import { vocabularyOf } from '../vocabulary.js';
-export { extractDBProvenancedImports, collectLocalFunctionNames, describeOwnCalls, isBareCallableFunction, isReceiverRootArgument, handleSinkParam, isD1RestCall, functionParameterNames, forwardingCalls, wrapperSqlParams, extractMemberExpressionProperty, extractTsWithinFileProvenance } from '../typescript/provenanceExtract.js';
+export { extractDBProvenancedImports, collectLocalFunctionNames, describeOwnCalls, isBareCallableFunction, handleSinkParam, isD1RestCall, functionParameterNames, forwardingCalls, wrapperSqlParams, extractMemberExpressionProperty, extractTsWithinFileProvenance } from '../typescript/provenanceExtract.js';
 
 /**
  * Credit a SQL-argument proof (R3) to the receiver's root. The proof is about the
