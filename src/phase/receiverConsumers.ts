@@ -124,6 +124,25 @@ function mergeInterfaceFields(
   return merged;
 }
 
+/**
+ * The one candidate a line keeps when several sit on it. A line holds two
+ * readings of one query (a tagged call and its template), a builder chain whose
+ * every link is a call (`db.select().from(t).where(sql`…`)`), or a query passed
+ * in another call's arguments (`schedule(async () => pool.query(…))`). The
+ * query is the call made on a database handle: a template first, then the first
+ * call on a proven handle (in pre-order, a chain's outermost link, never the
+ * `schedule(…)` around it nor a `sql` fragment inside it), then the first.
+ *
+ * @param items - The line's candidates, in pre-order.
+ * @returns The candidate the line is judged by.
+ */
+function lineRepresentative<T extends { cand: DataAccessCallCandidate; verdict: HandleVerdict | null }>(items: readonly T[]): T {
+  if (items.length === 1) return items[0];
+  return items.find((it) => it.cand.isTemplateLiteral)
+    ?? items.find((it) => it.verdict?.kind === 'handle')
+    ?? items[0];
+}
+
 /** Assemble a `FileReceiverEnv` from the per-file fold and the resolution tail.
  *  Single constructor — the five consumers previously each built a near-identical
  *  nine-field literal, which `dry/similar-expression` flagged as the same object
@@ -1113,14 +1132,7 @@ export function classifyDataAccessCalls(
       if (!byLine.has(line)) byLine.set(line, []);
       byLine.get(line)!.push(d);
     }
-    const unique: { cand: DataAccessCallCandidate; verdict: HandleVerdict | null }[] = [];
-    for (const items of byLine.values()) {
-      if (items.length === 1) {
-        unique.push(items[0]);
-      } else {
-        unique.push(items.find((it) => it.cand.isTemplateLiteral) ?? items[0]);
-      }
-    }
+    const unique = [...byLine.values()].map(lineRepresentative);
 
     // 3. Build — `buildDatabaseCall` over the deduped set.
     for (const { cand, verdict } of unique) {
@@ -1327,10 +1339,7 @@ export function classifyUnprovenQueryReceivers(
       if (!byLine.has(line)) byLine.set(line, []);
       byLine.get(line)!.push(a);
     }
-    const unique: { cand: DataAccessCallCandidate; verdict: Extract<HandleVerdict, { kind: 'unproven' }> }[] = [];
-    for (const items of byLine.values()) {
-      unique.push(items.length === 1 ? items[0] : (items.find((it) => it.cand.isTemplateLiteral) ?? items[0]));
-    }
+    const unique = [...byLine.values()].map(lineRepresentative);
 
     for (const { cand, verdict } of unique) {
       const id = dataAccessIdentity(cand);

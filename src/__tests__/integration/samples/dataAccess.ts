@@ -57,6 +57,9 @@ export async function findPage(key: string) {
 }
 `;
 
+/** What an export-callback case says about the callback at line 7 that runs the query. */
+const CALLBACK_AT_LINE_7 = 'the anonymous function at line 7 filters on no column';
+
 /** A users table whose tenant_id is an auth provider's user id: unique on its own. */
 const IDENTITY_MIGRATION = 'CREATE TABLE `user` (\n  `id` integer PRIMARY KEY,\n  `tenant_id` text(256),\n  `email` text\n);\nCREATE UNIQUE INDEX `user_tenant_id_unique` ON `user` (`tenant_id`);\n';
 
@@ -310,7 +313,45 @@ export function registerExport(schedule: (job: () => Promise<unknown>) => void) 
         dependencies: { pg: '^8.11.0' },
         count: 1,
         // A reader finds the function by its line; an internal coordinate key or "filters only by nothing" names nothing.
-        mentions: ['no `organization_id` predicate', 'the anonymous function at line 7 filters on no column', 'the matching rows of every tenant'],
+        mentions: ['no `organization_id` predicate', CALLBACK_AT_LINE_7, 'the matching rows of every tenant'],
+      },
+      {
+        name: 'a query that is the expression body of a one-line arrow is judged, not hidden by the call it is passed to',
+        path: 'export.ts',
+        code: `import { Pool } from 'pg';
+
+const pool = new Pool();
+
+/** Registers the nightly export of every mapping. */
+export function registerExport(schedule: (job: () => Promise<unknown>) => void) {
+  schedule(async () => pool.query('SELECT id, label FROM product_mappings'));
+}
+`,
+        files: { 'migrations/0001_init.sql': MAPPINGS_CREATE, 'migrations/0002_org.sql': MAPPINGS_ADD_ORG },
+        ownProject: true,
+        dependencies: { pg: '^8.11.0' },
+        count: 1,
+        mentions: [CALLBACK_AT_LINE_7],
+        at: { line: 7 },
+      },
+      {
+        name: 'a query in a one-line block-bodied arrow is judged too',
+        path: 'export.ts',
+        code: `import { Pool } from 'pg';
+
+const pool = new Pool();
+
+/** Registers the nightly export of every mapping. */
+export function registerExport(schedule: (job: () => Promise<unknown>) => void) {
+  schedule(async () => { return pool.query('SELECT id, label FROM product_mappings'); });
+}
+`,
+        files: { 'migrations/0001_init.sql': MAPPINGS_CREATE, 'migrations/0002_org.sql': MAPPINGS_ADD_ORG },
+        ownProject: true,
+        dependencies: { pg: '^8.11.0' },
+        count: 1,
+        mentions: [CALLBACK_AT_LINE_7],
+        at: { line: 7 },
       },
       {
         name: "Go: an update by a caller's primary key says another tenant's key reaches that tenant's row",
