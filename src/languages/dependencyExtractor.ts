@@ -10,7 +10,7 @@
 import { CALL_RESULT_RECEIVER } from '../core/callTargets.js';
 import type { ASTNode } from './types.js';
 import { walkAST, getLineAndColumn, getNodeText } from './adapterBridge.js';
-import { FunctionCall, ImportMapping, DependencyInfo, UsageInfo } from '../types.js';
+import { FunctionCall, ImportMapping } from '../types.js';
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -259,69 +259,6 @@ function resolvePropertyAccess(
   }
 
   return parts.join('.');
-}
-
-/**
- * Extract identifier usage within a function to determine which imports are actually used
- *
- * @param node - The AST node to scan for identifier usage.
- * @param sourceCode - The original source text for name extraction.
- * @param importNames - Set of imported names to track usage for.
- * @returns Map of imported name to its usage information.
- */
-export function extractIdentifierUsage(
-  node: ASTNode,
-  sourceCode: string,
-  importNames: Set<string>
-): Map<string, UsageInfo> {
-  const usageMap = new Map<string, UsageInfo>();
-
-  walkAST(node, (n) => {
-    if (n.type !== 'identifier') return;
-
-    // Skip identifiers that are property names in member expressions or property assignments
-    const parent = n.parent;
-    if (parent?.type === 'member_expression') {
-      // Check if this identifier is the property part (last child)
-      const lastChild = parent.children?.[parent.children.length - 1];
-      if (lastChild === n) return;
-    }
-    if (parent?.type === 'pair' && parent.children?.indexOf(n) === 0) return;
-
-    const name = getNodeText(n, sourceCode);
-
-    if (!importNames.has(name)) return;
-
-    const { line } = getLineAndColumn(n);
-    const existing = usageMap.get(name) || {
-      usageType: 'direct' as UsageInfo['usageType'],
-      usageCount: 0,
-      lineNumbers: [] as number[]
-    };
-
-    existing.usageCount++;
-    // getLineAndColumn now returns 1-based via toSourceLocation — no compensation needed.
-    existing.lineNumbers.push(line);
-
-    // Determine usage type from parent context
-    if (parent) {
-      const parentType = parent.type;
-      if (
-        parentType === 'type_annotation' ||
-        parentType === 'type_identifier' ||
-        parentType === 'predefined_type' ||
-        parentType === 'generic_type'
-      ) {
-        existing.usageType = 'type';
-      } else if (parentType === 'export_specifier') {
-        existing.usageType = 'reexport';
-      }
-    }
-
-    usageMap.set(name, existing);
-  });
-
-  return usageMap;
 }
 
 /**

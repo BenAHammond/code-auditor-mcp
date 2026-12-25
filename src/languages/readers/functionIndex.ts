@@ -26,7 +26,8 @@ import {
   getLineAndColumn,
   getFunctionBody,
 } from '../adapterBridge.js';
-import { buildImportMap, extractIdentifierUsage } from '../dependencyExtractor.js';
+import { buildImportMap } from '../dependencyExtractor.js';
+import { walkASTNodes } from '../astWalk.js';
 import { getImportsDetailed } from '../astUtils.js';
 import { tsFunctionIndex, tsRenderedComponents } from '../typescript/functionIndexWalk.js';
 import { getLanguageFromPath } from '../../utils/fileDiscovery.js';
@@ -101,17 +102,13 @@ function row(
   // A bare call of a parameter or local (`cancel()`) calls a function value,
   // not the declared function that happens to share its name.
   const calls = declaredFunctionCalls(node, sourceCode, importMap, ctx.adapter);
-  // Item 4 2b — the phase-parse equivalent of `functions.used_imports`. Same
-  // derivation as `functionScanner.ts` (the sync path that used to be the only
-  // writer of that column): the identifier-usage walk over the function's full
-  // node, keyed by the file's import local names. `extractIdentifierUsage` keys
-  // its map on the imported local name, so `.keys()` is the used-import list in
-  // first-use order.
+  // Item 4 2b — the phase-parse equivalent of `functions.used_imports`: the
+  // file's import local names the function's node references, in first-use order.
   const syntax = ROW_SYNTAX[lang] ?? TS_FUNCTION_ROW_SYNTAX;
   const receiver = syntax.receiver(node);
   const locals = syntax.locals(node);
   const missAfter = syntax.heldValueLine(node);
-  const usedImports = Array.from(extractIdentifierUsage(node, sourceCode, importNames).keys());
+  const usedImports = usedImportNames(node, ctx.adapter, sourceCode, importNames);
   return {
     file: filePath,
     name,
@@ -135,8 +132,31 @@ function row(
   };
 }
 
+/**
+ * The import local names a node references, in first-use order: every name
+ * reference (`adapter.isIdentifier`) under the node whose text is one of the
+ * file's import names. Language-neutral: the adapter decides what a name
+ * reference is (a type name, property name or keyword is not one).
+ *
+ * @param node - The function (or file) node to scan.
+ * @param adapter - The file's language adapter.
+ * @param sourceCode - The file's source text.
+ * @param importNames - The file's import local names.
+ * @returns The referenced import names, each once, in first-use order.
+ */
+function usedImportNames(node: ASTNode, adapter: LanguageAdapter, sourceCode: string, importNames: ReadonlySet<string>): string[] {
+  const used = new Set<string>();
+  if (importNames.size === 0) return [];
+  walkASTNodes(node, (n) => {
+    if (!adapter.isIdentifier(n)) return;
+    const name = adapter.getNodeText(n, sourceCode);
+    if (importNames.has(name)) used.add(name);
+  });
+  return [...used];
+}
+
 /** The per-file context `row` reads. The import local-name set is the one
- *  `extractIdentifierUsage` keys on (Item 4 2b), built once per file from
+ *  `usedImportNames` keys on (Item 4 2b), built once per file from
  *  `getImportsDetailed` exactly as `functionScanner.ts` builds it. */
 function scanContext(file: ReaderFile, lang: string): Parameters<typeof row>[4] {
   const root = file.ast.root;

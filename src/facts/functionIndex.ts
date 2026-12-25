@@ -65,10 +65,9 @@ export type FunctionIndexFact = {
   errorHandlingShape: string | null;
   functionCalls: string[];
   /** The imported local names this function's body uses, in first-use order —
-   *  the phase-parse equivalent of `functions.used_imports` (Item 4 2b). Computed
-   *  by `extractIdentifierUsage(node, source, importNames)` over the same
-   *  `importNames` set the functionScanner sync path built, so it reproduces the
-   *  identifier-usage analysis that previously only `index.sync` produced. */
+   *  the phase-parse equivalent of `functions.used_imports` (Item 4 2b): every
+   *  name reference (`adapter.isIdentifier`) under the function whose text is one
+   *  of the file's import local names (functionIndex `usedImportNames`). */
   usedImports: string[];
   /** Go: each `defer R.m()` with the methods called on R before it (the
    *  acquire it releases — `goDeferredReleases`). Empty for other languages. */
