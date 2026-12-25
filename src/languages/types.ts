@@ -377,7 +377,19 @@ export interface ExpressionWrappers {
  * tree-sitter adapters answer all of them from one per-grammar table
  * (syntaxShape.ts `withShapes`).
  */
+/**
+ * A kind of node a reader can ask a tree for, named by what it is rather than
+ * by a grammar's node types: `call` is every node `callTarget` reads.
+ */
+export type NodeKind = 'call';
+
 export interface SyntaxShapes extends ExpressionWrappers {
+  /**
+   * Every node of `kind` under `root` (itself included), in walk order. The
+   * same nodes as walking the subtree and testing each (for `call`, the nodes
+   * whose `callTarget` is not null), answered from the tree's listing.
+   */
+  nodesOfKind(root: ASTNode, kind: NodeKind): ASTNode[];
   /**
    * A call's callee split into what it is called on and the called name.
    * Required, so no reader picks a callee apart by grammar node name.

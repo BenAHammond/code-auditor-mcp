@@ -429,13 +429,12 @@ export function collectDbActivity(
     extractInterfaceFields(ast, adapter, sourceCode),
   );
 
-  walkAST(ast.root, (node) => {
-    if (adapter.callTarget(node) === null) return;
+  for (const node of adapter.nodesOfKind(ast.root, 'call')) {
     const callee = getCallExpressionCallee(node, adapter);
-    if (!callee) return;
-    if (adapter.memberAccess(callee) === null) return;
+    if (!callee) continue;
+    if (adapter.memberAccess(callee) === null) continue;
     const root = resolveReceiverRoot(callee, adapter, sourceCode);
-    if (root === null) return;
+    if (root === null) continue;
     // A static SQL literal proves DB shape regardless of the receiver's package
     // (`db.query('SELECT …')`). A dynamic SQL argument is admitted by the
     // package discriminant: the receiver's disposition — not the method name —
@@ -443,10 +442,10 @@ export function collectDbActivity(
     // (root `Array` → not-handle).
     if (extractStaticSqlArgument(node, adapter) !== null) {
       activity.add(root);
-      return;
+      continue;
     }
     if (classifyRootIdentifier(root, env) !== 'not-handle') activity.add(root);
-  });
+  }
 
   return activity;
 }
@@ -497,26 +496,25 @@ export function applySqlArgumentInference(
   // not-handle, so its SQL-text argument cannot seed it as a handle.
   env.declaredTypePackages = declaredTypePackages;
 
-  walkAST(ast.root, (node) => {
-    if (adapter.callTarget(node) === null) return;
+  for (const node of adapter.nodesOfKind(ast.root, 'call')) {
     const callee = getCallExpressionCallee(node, adapter);
-    if (!callee) return;
+    if (!callee) continue;
 
     // Only member-expression calls carry the receiver whose handle-ness R3
     // proves. A bare-identifier call (`query('…')`) has no receiver to add.
-    if (adapter.memberAccess(callee) === null) return;
+    if (adapter.memberAccess(callee) === null) continue;
 
     const method = extractMemberExpressionProperty(callee, adapter, sourceCode);
-    if (!method) return;
+    if (!method) continue;
     // The SQL argument — not the method name — is the admission proof. R3 folds
     // `identifyHandle` over every member call; a null static literal simply can't
     // prove a handle, so it falls through. No method-name set is consulted.
     const root = resolveReceiverRoot(callee, adapter, sourceCode);
-    if (root === null) return;
+    if (root === null) continue;
     const receiver = getMemberExpressionReceiver(callee, adapter, sourceCode) ?? root;
 
     const sqlArgument = extractStaticSqlArgument(node, adapter);
-    if (sqlArgument === null) return;
+    if (sqlArgument === null) continue;
 
     const thisField = receiverIsThisRooted(callee, adapter);
     const thisHeritage = thisField
@@ -544,7 +542,7 @@ export function applySqlArgumentInference(
     );
 
     if (verdict.kind === 'handle') creditSqlArgumentRoot(dbProvenanced, root, receiver, thisField);
-  });
+  }
 
   return dbProvenanced;
 }
@@ -593,26 +591,25 @@ export function extractR3Sites(
   if (!vocabularyOf(adapter, 'receiverInference').fileLocal) return [];
 
   const sites: R3Site[] = [];
-  walkAST(ast.root, (node) => {
-    if (adapter.callTarget(node) === null) return;
+  for (const node of adapter.nodesOfKind(ast.root, 'call')) {
     const callee = getCallExpressionCallee(node, adapter);
-    if (!callee) return;
+    if (!callee) continue;
 
     // Only member-expression calls carry the receiver whose handle-ness R3
     // proves. A bare-identifier call (`query('…')`) has no receiver to add.
-    if (adapter.memberAccess(callee) === null) return;
+    if (adapter.memberAccess(callee) === null) continue;
 
     const method = extractMemberExpressionProperty(callee, adapter, sourceCode);
-    if (!method) return;
+    if (!method) continue;
     // The SQL argument — not the method name — is the admission proof. R3 folds
     // `identifyHandle` over every member call; a null static literal simply can't
     // prove a handle, so it falls through. No method-name set is consulted.
     const root = resolveReceiverRoot(callee, adapter, sourceCode);
-    if (root === null) return;
+    if (root === null) continue;
     const receiver = getMemberExpressionReceiver(callee, adapter, sourceCode) ?? root;
 
     const sqlArgument = extractStaticSqlArgument(node, adapter);
-    if (sqlArgument === null) return;
+    if (sqlArgument === null) continue;
 
     const thisField = receiverIsThisRooted(callee, adapter);
     const thisHeritage = thisField
@@ -627,7 +624,7 @@ export function extractR3Sites(
       thisField,
       thisHeritage,
     });
-  });
+  }
 
   return sites;
 }

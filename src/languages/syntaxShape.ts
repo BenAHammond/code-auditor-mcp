@@ -7,7 +7,8 @@
  */
 
 import type { SyntaxNode } from './tree-sitter/syntaxTree.js';
-import type { ASTNode, AssignmentParts, BinaryParts, CallTarget, ConditionalParts, DeclaredValue, ForEachParts, MemberAccess, RecordEntry, RecordParts } from './types.js';
+import type { ASTNode, AssignmentParts, BinaryParts, CallTarget, ConditionalParts, DeclaredValue, ForEachParts, MemberAccess, NodeKind, RecordEntry, RecordParts } from './types.js';
+import { findMatchingNodes } from './nodeIndex.js';
 import { getRawNode } from './tree-sitter/rawNode.js';
 import { stripSqlQuotes } from './provenance/sqlLiteral.js';
 
@@ -473,7 +474,14 @@ type Constructor = new (...args: any[]) => object;
  * @returns `Base` extended with the shape primitives.
  */
 export function withShapes<TBase extends Constructor>(Base: TBase, grammar: ShapeGrammar) {
+  // The grammar types of each kind: a call is any type the table names a callee field for.
+  const kindTypes: Record<NodeKind, string[]> = { call: Object.keys(grammar.calls) };
+  const noName = (): null => null;
   return class Shapes extends Base {
+    nodesOfKind(root: ASTNode, kind: NodeKind): ASTNode[] {
+      return findMatchingNodes(root, { type: kindTypes[kind] }, noName);
+    }
+
     callTarget(call: ASTNode): CallTarget | null {
       return callTargetOf(grammar, call);
     }

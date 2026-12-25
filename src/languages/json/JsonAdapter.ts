@@ -51,6 +51,7 @@ import type {
   RecordParts,
   ConditionalParts,
   DeclaredBinding,
+  NodeKind,
 } from '../types.js';
 import { NOT_A_LOOP } from '../types.js';
 
@@ -485,6 +486,8 @@ class JsonValueShapes extends JsonExpressionShapes implements NodePredicates {
   isStringContent(_node: ASTNode): boolean { return false; }
   /** JSON has no scopes. @returns An empty set. */
   localBindingNames(_scope: ASTNode): Set<string> { return new Set(); }
+  /** JSON has no calls, so no node is of any kind. @returns An empty list. */
+  nodesOfKind(_root: ASTNode, _kind: NodeKind): ASTNode[] { return []; }
 }
 
 /**
