@@ -524,6 +524,18 @@ export class JsonAdapter extends JsonValueShapes implements LanguageAdapter {
     };
   }
 
+  /**
+   * Parse synchronously; JSON is never parsed with tree-sitter.
+   *
+   * @param filePath - The file's path.
+   * @param content - The JSON source.
+   * @returns A positioned AST with language, path, and parse errors.
+   */
+  parseSync(filePath: string, content: string): AST {
+    const { root, errors } = parseJsonSource(content);
+    return { root, language: 'json', filePath, errors, dispose: () => {} };
+  }
+
   // -- AST navigation -------------------------------------------------------
 
   /**

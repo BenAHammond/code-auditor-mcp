@@ -10,6 +10,7 @@ import type { AST } from '../types.js';
 import { toASTNode } from './converter.js';
 import { collectParseErrors } from './parseErrors.js';
 import { plainTree } from './syntaxTree.js';
+import { getParser } from './parser.js';
 
 /**
  * The AST of a parse. Frees `tree`: the AST holds only the plain copy.
@@ -25,4 +26,18 @@ export function astFromParse(tree: Tree, content: string, filePath: string, lang
   const syntax = plainTree(tree, content);
   tree.delete();
   return { root: toASTNode(syntax, undefined, language), language, filePath, errors, dispose: () => {} };
+}
+
+/**
+ * Parse source synchronously with one tree-sitter grammar: the shared body of
+ * every tree-sitter adapter's `parseSync`.
+ *
+ * @param grammar - The grammar key (`typescript`, `tsx`, `go`, `lua`, `css`, `scss`).
+ * @param filePath - The file's path, recorded on the AST.
+ * @param content - The source text.
+ * @returns The AST (syntax errors recorded on it), or null when the parser yields no tree.
+ */
+export function parseSyncWithGrammar(grammar: string, filePath: string, content: string): AST | null {
+  const tree = getParser(grammar, grammar === 'tsx').parse(content);
+  return tree ? astFromParse(tree, content, filePath, grammar) : null;
 }

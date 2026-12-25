@@ -32,7 +32,6 @@ const META = RULE_REGISTRY['hardcoded-secret'];
 const SECRET_NEEDS = declareNeeds({
   typescript: { reads: ['secret-candidates', 'string-literals'] },
   go: { reads: ['secret-candidates', 'string-literals'] },
-  lua: { unsupported: true },
   // Committed dotenv files (`.env.test`): each `KEY=value` line is an assignment candidate.
   nonCode: { formats: ['env'], reads: ['secret-candidates'] },
 });

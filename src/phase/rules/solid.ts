@@ -52,7 +52,6 @@ type FunctionMetricNeeds = typeof FUNCTION_METRIC_NEEDS;
 const SYMBOL_NEEDS = declareNeeds({
   typescript: { reads: ['file-symbols'] },
   go: { reads: ['file-symbols'] },
-  lua: { unsupported: true },
 });
 type SymbolNeeds = typeof SYMBOL_NEEDS;
 
@@ -60,7 +59,6 @@ type SymbolNeeds = typeof SYMBOL_NEEDS;
 const OPEN_CLOSED_NEEDS = declareNeeds({
   typescript: { reads: ['file-symbols', 'resolution'] },
   go: { inapplicable: 'class-inheritance' },
-  lua: { unsupported: true },
 });
 
 /** Go's struct field count. TypeScript's equivalent (a type with too many
@@ -68,14 +66,12 @@ const OPEN_CLOSED_NEEDS = declareNeeds({
 const STRUCT_SIZE_NEEDS = declareNeeds({
   typescript: { coveredBy: 'interface-size', because: 'a TypeScript type with too many members is an oversized interface or object type' },
   go: { reads: ['type-declarations'] },
-  lua: { unsupported: true },
 });
 
 /** Go's combined size signal (complexity AND returns AND params). */
 const FUNCTION_SIZE_NEEDS = declareNeeds({
   typescript: { coveredBy: 'solid/method-complexity', because: 'TypeScript reports the complexity and parameter signals separately (method-complexity, parameter-count)' },
   go: { reads: ['function-signals'] },
-  lua: { unsupported: true },
 });
 
 const SWITCH_SIZE_NEEDS = declareNeeds({
@@ -90,12 +86,10 @@ const SWITCH_SIZE_NEEDS = declareNeeds({
 const ABORTING_METHOD_NEEDS = declareNeeds({
   typescript: { coveredBy: 'solid/liskov-substitution', because: 'TypeScript substitutability is an override that throws where its parent does not' },
   go: { reads: ['function-signals'] },
-  lua: { unsupported: true },
 });
 const THROWING_OVERRIDE_NEEDS = declareNeeds({
   typescript: { reads: ['file-symbols'] },
   go: { coveredBy: 'liskov-substitution', because: 'Go has no overriding; its substitutability defect is a method that panics instead of returning an error' },
-  lua: { unsupported: true },
 });
 
 /** Read a numeric threshold with a documented fallback (the same value as

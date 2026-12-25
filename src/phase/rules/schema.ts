@@ -48,7 +48,6 @@ import { DYNAMIC_SQL_SUGGESTION, dynamicSqlMessage, isSystemTable, isTableValued
 const SCHEMA_USAGE_NEEDS = declareNeeds({
   typescript: { reads: ['schema-usage'] },
   go: { reads: ['schema-usage'] },
-  lua: { unsupported: true },
 });
 type SchemaUsageNeeds = typeof SCHEMA_USAGE_NEEDS;
 
@@ -57,7 +56,6 @@ type SchemaUsageNeeds = typeof SCHEMA_USAGE_NEEDS;
 const TABLE_NAMING_NEEDS = declareNeeds({
   typescript: { reads: ['schema-usage', 'resolution'] },
   go: { reads: ['schema-usage', 'resolution'] },
-  lua: { unsupported: true },
 });
 type TableNamingNeeds = typeof TABLE_NAMING_NEEDS;
 
@@ -67,7 +65,6 @@ type TableNamingNeeds = typeof TABLE_NAMING_NEEDS;
 const UNKNOWN_TABLE_NEEDS = declareNeeds({
   typescript: { reads: ['schema-usage', 'resolution', 'migration-history'] },
   go: { reads: ['schema-usage', 'resolution', 'migration-history'] },
-  lua: { unsupported: true },
 });
 type UnknownTableNeeds = typeof UNKNOWN_TABLE_NEEDS;
 
@@ -76,7 +73,6 @@ type UnknownTableNeeds = typeof UNKNOWN_TABLE_NEEDS;
 const STALE_TABLE_REFERENCE_NEEDS = declareNeeds({
   typescript: { reads: ['schema-usage', 'resolution', 'migration-history'] },
   go: { reads: ['schema-usage', 'resolution', 'migration-history'] },
-  lua: { unsupported: true },
 });
 type StaleTableReferenceNeeds = typeof STALE_TABLE_REFERENCE_NEEDS;
 
@@ -419,7 +415,6 @@ const DYNAMIC_SQL_NEEDS = declareNeeds({
   typescript: { reads: ['dynamic-sql', 'ts-guard-settled-sql'] },
   // go-package-bindings settles SQL built from a sibling file's constant.
   go: { reads: ['dynamic-sql', 'go-package-bindings'] },
-  lua: { unsupported: true },
 });
 type DynamicSqlNeeds = typeof DYNAMIC_SQL_NEEDS;
 

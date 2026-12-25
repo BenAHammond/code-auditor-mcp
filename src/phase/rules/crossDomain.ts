@@ -82,7 +82,6 @@ const DISMISS = 'dismiss this finding with that reason (`code-audit dismiss <fin
 const CROSS_DOMAIN_NEEDS = declareNeeds({
   typescript: { reads: ['schema-usage', 'resolution'] },
   go: { reads: ['schema-usage', 'resolution'] },
-  lua: { unsupported: true },
 });
 type CrossDomainNeeds = typeof CROSS_DOMAIN_NEEDS;
 
@@ -91,7 +90,6 @@ type CrossDomainNeeds = typeof CROSS_DOMAIN_NEEDS;
 const MULTI_TABLE_WRITE_NEEDS = declareNeeds({
   typescript: { reads: ['schema-usage', 'call-graph', 'batch-functions'] },
   go: { reads: ['schema-usage', 'call-graph', 'batch-functions'] },
-  lua: { unsupported: true },
 });
 type MultiTableWriteNeeds = typeof MULTI_TABLE_WRITE_NEEDS;
 
@@ -100,7 +98,6 @@ type MultiTableWriteNeeds = typeof MULTI_TABLE_WRITE_NEEDS;
 const VALIDATOR_REACH_NEEDS = declareNeeds({
   typescript: { reads: ['schema-usage', 'call-graph', 'import-specifiers'] },
   go: { reads: ['schema-usage', 'call-graph'] },
-  lua: { unsupported: true },
 });
 type ValidatorReachNeeds = typeof VALIDATOR_REACH_NEEDS;
 
@@ -110,7 +107,6 @@ type ValidatorReachNeeds = typeof VALIDATOR_REACH_NEEDS;
 const UNCOVERED_RISK_NEEDS = declareNeeds({
   typescript: { reads: ['function-index', 'test-reach', 'hotspot', 'coverage'] },
   go: { reads: ['function-index', 'test-reach', 'hotspot', 'coverage'] },
-  lua: { unsupported: true },
 });
 type UncoveredRiskNeeds = typeof UNCOVERED_RISK_NEEDS;
 

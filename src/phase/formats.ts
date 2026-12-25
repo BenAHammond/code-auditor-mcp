@@ -4,7 +4,8 @@
  */
 
 import type { Format } from '../facts/format.js';
-import { STYLE_MARKUP_EXTENSIONS, TYPESCRIPT_EXTENSIONS, JAVASCRIPT_EXTENSIONS } from '../utils/fileDiscovery.js';
+import { TYPESCRIPT_EXTENSIONS, JAVASCRIPT_EXTENSIONS } from '../utils/fileDiscovery.js';
+import { FORMAT_EXTENSIONS, ANY_CASE_FORMATS } from './formatExtensions.js';
 import { isEnvFileName } from '../utils/globLists.js';
 
 /** What the parse step and the format's readers need to know about a format. */
@@ -24,6 +25,19 @@ const FORMAT_TRAITS: Readonly<Partial<Record<Format, FormatTraits>>> = {
   env: { textOnly: true, pureSql: false },
 };
 
+/** Each extension's format, from the one extension table (FORMAT_EXTENSIONS).
+ *  Dotenv files are matched by name instead, so `env` is left out. */
+const FORMAT_BY_EXTENSION: ReadonlyMap<string, Format> = new Map(
+  (Object.entries(FORMAT_EXTENSIONS) as [Format, readonly string[]][])
+    .filter(([format]) => format !== 'env' && !ANY_CASE_FORMATS.has(format))
+    .flatMap(([format, exts]) => exts.map((ext) => [ext, format] as const)),
+);
+
+/** The extensions of formats whose adapter accepts any case, lower-cased. */
+const FORMAT_BY_ANY_CASE_EXTENSION: ReadonlyMap<string, Format> = new Map(
+  [...ANY_CASE_FORMATS].flatMap((format) => FORMAT_EXTENSIONS[format].map((ext) => [ext.toLowerCase(), format] as const)),
+);
+
 /**
  * A format's traits, from the one table that names formats.
  *
@@ -42,18 +56,8 @@ export function formatTraits(format: Format): FormatTraits {
  */
 export function formatFor(path: string): Format {
   if (isEnvFileName(path.slice(path.lastIndexOf('/') + 1))) return 'env';
-  if (path.endsWith('.tsx') || path.endsWith('.jsx')) return 'tsx';
-  if (path.endsWith('.js')) return 'javascript';
-  if (path.endsWith('.go')) return 'go';
-  // Any case, as the Lua adapter accepts it.
-  if (path.toLowerCase().endsWith('.lua')) return 'lua';
-  if (path.endsWith('.css')) return 'css';
-  if (path.endsWith('.scss')) return 'scss';
-  if (path.endsWith('.json')) return 'json';
-  if (path.endsWith('.sql')) return 'sql';
   const ext = path.slice(path.lastIndexOf('.'));
-  if (STYLE_MARKUP_EXTENSIONS.includes(ext)) return 'markup';
-  return 'typescript';
+  return FORMAT_BY_EXTENSION.get(ext) ?? FORMAT_BY_ANY_CASE_EXTENSION.get(ext.toLowerCase()) ?? 'typescript';
 }
 
 /**

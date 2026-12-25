@@ -43,21 +43,18 @@ const META_HTML = RULE_REGISTRY['unescaped-html-interpolation'];
 const SECURITY_DEFECT_NEEDS = declareNeeds({
   typescript: { reads: ['security-candidates'] },
   go: { reads: ['security-candidates'] },
-  lua: { unsupported: true },
 });
 /** Unescaped HTML also reads the TypeScript call graph: a sink in one file can
  *  call an exported function whose template lives in another. */
 const UNESCAPED_HTML_NEEDS = declareNeeds({
   typescript: { reads: ['security-candidates', 'cross-file-html'] },
   go: { reads: ['security-candidates'] },
-  lua: { unsupported: true },
 });
 /** Command injection also reads Go's package surface: a program name a
  *  sibling file proves value-free settles there. */
 const COMMAND_INJECTION_NEEDS = declareNeeds({
   typescript: { reads: ['security-candidates'] },
   go: { reads: ['security-candidates', 'go-package-bindings'] },
-  lua: { unsupported: true },
 });
 /** require()/import() of a computed path is ECMAScript module syntax. */
 const DYNAMIC_REQUIRE_NEEDS = declareNeeds({

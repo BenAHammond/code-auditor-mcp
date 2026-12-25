@@ -51,7 +51,6 @@ type ImportNeeds = typeof IMPORT_NEEDS;
 const ERROR_BINDINGS_NEEDS = declareNeeds({
   typescript: { inapplicable: 'error-return-values' },
   go: { reads: ['error-bindings', 'go-package-bindings'] },
-  lua: { unsupported: true },
 });
 type ErrorBindingsNeeds = typeof ERROR_BINDINGS_NEEDS;
 
@@ -357,7 +356,6 @@ const channelDeadlock: RuleDefinition<ChannelNeeds> = {
 const NIL_ERR_NEEDS = declareNeeds({
   typescript: { inapplicable: 'error-return-values' },
   go: { reads: ['nil-error-returns'] },
-  lua: { unsupported: true },
 });
 
 /**

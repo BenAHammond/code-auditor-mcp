@@ -20,6 +20,8 @@
  *     "not done yet" cannot be written as "not applicable".
  *   - `{ unsupported: true }` — only for a {@link PartialLanguage}: the language
  *     is advertised as partial, and the gap is reported as partial coverage.
+ *     It is also what a partial language's arm means when a rule leaves it out
+ *     ({@link armFor}), so a new language joins without touching every rule.
  *
  * A {@link ParityLanguage} arm can only be `reads` or `inapplicable`, so a rule
  * added for TypeScript without a Go position fails `tsc`.
@@ -159,13 +161,36 @@ export type LanguageArm<L extends SourceLanguage> = L extends ParityLanguage
  *  arm. `declareNeeds` then checks the inferred arms against LanguageCoverage,
  *  so an arm naming a fact the language does not produce errors at that arm
  *  alone, and the rule's derived facts stay intact (no cascade of errors). */
-export type LanguageCoverageShape = {
-  readonly [L in SourceLanguage]: { readonly reads: readonly FactKind[] } | Inapplicable | CoveredBy | Unsupported;
-} & { readonly nonCode?: { readonly formats: readonly NonCodeFormat[]; readonly reads: readonly FactKind[] } };
+type LooseArm = { readonly reads: readonly FactKind[] } | Inapplicable | CoveredBy | Unsupported;
+export type LanguageCoverageShape = { readonly [L in ParityLanguage]: LooseArm }
+  & { readonly [L in PartialLanguage]?: LooseArm }
+  & { readonly nonCode?: { readonly formats: readonly NonCodeFormat[]; readonly reads: readonly FactKind[] } };
 
-export type LanguageCoverage = { readonly [L in SourceLanguage]: LanguageArm<L> } & {
-  readonly nonCode?: { readonly formats: readonly NonCodeFormat[]; readonly reads: readonly FactKind[] };
-};
+/**
+ * A rule's coverage: an explicit arm for every parity language, and an optional
+ * arm for each partial language. A partial language a rule leaves out is
+ * {@link Unsupported} (read it through {@link armFor}), reported as partial
+ * coverage exactly as a written `{ unsupported: true }` is. So a new language
+ * joins as partial through its own registration, and each rule opts in by
+ * adding a `reads` arm; it never has to touch every rule first.
+ */
+export type LanguageCoverage = { readonly [L in ParityLanguage]: LanguageArm<L> }
+  & { readonly [L in PartialLanguage]?: LanguageArm<L> }
+  & { readonly nonCode?: { readonly formats: readonly NonCodeFormat[]; readonly reads: readonly FactKind[] } };
+
+const UNSUPPORTED: Unsupported = { unsupported: true };
+
+/**
+ * The position a rule takes on a language: its written arm, or
+ * {@link Unsupported} for a partial language it leaves out.
+ *
+ * @param languages The rule's per-language coverage.
+ * @param lang The language asked about.
+ * @returns The arm; never undefined.
+ */
+export function armFor(languages: LanguageCoverageShape, lang: SourceLanguage): LooseArm {
+  return (languages as Partial<Record<SourceLanguage, LooseArm>>)[lang] ?? UNSUPPORTED;
+}
 
 // ── Deriving needs ────────────────────────────────────────────────────────────
 
@@ -203,7 +228,7 @@ export function declareNeeds<const C extends LanguageCoverageShape>(languages: C
   const formats = new Set<Format>();
   const facts = new Set<FactKind>();
   for (const lang of Object.keys(LANGUAGE_FORMATS) as SourceLanguage[]) {
-    const arm = languages[lang];
+    const arm = armFor(languages, lang);
     if (!isReads(arm)) continue;
     for (const f of LANGUAGE_FORMATS[lang]) formats.add(f);
     for (const fact of arm.reads) facts.add(fact);
@@ -226,7 +251,7 @@ export function declareNeeds<const C extends LanguageCoverageShape>(languages: C
  * @returns The languages whose arm is `reads`.
  */
 export function readingLanguages(languages: LanguageCoverage): SourceLanguage[] {
-  return (Object.keys(LANGUAGE_FORMATS) as SourceLanguage[]).filter((l) => isReads(languages[l]));
+  return (Object.keys(LANGUAGE_FORMATS) as SourceLanguage[]).filter((l) => isReads(armFor(languages, l)));
 }
 
 /** One reading arm of a rule: the formats it covers and the facts it reads there. */
@@ -246,7 +271,7 @@ export interface ReadingArm {
 export function readingArms(languages: LanguageCoverageShape): ReadingArm[] {
   const arms: ReadingArm[] = [];
   for (const lang of Object.keys(LANGUAGE_FORMATS) as SourceLanguage[]) {
-    const arm = languages[lang];
+    const arm = armFor(languages, lang);
     if (isReads(arm)) arms.push({ formats: LANGUAGE_FORMATS[lang], reads: arm.reads });
   }
   if (languages.nonCode) arms.push({ formats: languages.nonCode.formats, reads: languages.nonCode.reads });

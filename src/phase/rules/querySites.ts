@@ -30,7 +30,6 @@ const META = RULE_REGISTRY['too-many-queries'];
 const TOO_MANY_QUERIES_NEEDS = declareNeeds({
   typescript: { reads: ['query-sites'] },
   go: { reads: ['query-sites'] },
-  lua: { unsupported: true },
 });
 type TooManyQueriesNeeds = typeof TOO_MANY_QUERIES_NEEDS;
 

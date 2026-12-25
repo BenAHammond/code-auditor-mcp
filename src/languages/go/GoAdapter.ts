@@ -115,7 +115,7 @@ const GO_SHAPES: ShapeGrammar = {
 };
 import { advancesFromWholeResult } from '../loopCursor.js';
 import { GO_VOCABULARY } from './vocabulary.js';
-import { astFromParse } from '../tree-sitter/astFromParse.js';
+import { astFromParse, parseSyncWithGrammar } from '../tree-sitter/astFromParse.js';
 import { findMatchingNodes } from '../nodeIndex.js';
 import { GO_MODULES_ECOSYSTEM } from './packageEcosystem.js';
 
@@ -518,6 +518,17 @@ class GoParserCore extends GoAnalysis {
     const ast = astFromParse(tree, content, filePath, 'go');
     sourceCodeMap.set(ast, content);
     return ast;
+  }
+
+  /**
+   * Parse synchronously with the grammar this file's extension selects.
+   *
+   * @param filePath - The file's path.
+   * @param content - The source text.
+   * @returns The AST (syntax errors recorded on it), or null when the parser yields no tree.
+   */
+  parseSync(filePath: string, content: string): AST | null {
+    return parseSyncWithGrammar('go', filePath, content);
   }
 
   // -- AST Navigation -------------------------------------------------------

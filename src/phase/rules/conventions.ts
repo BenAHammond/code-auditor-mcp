@@ -59,7 +59,6 @@ function importFormExample(form: string, source: string): string {
 const CONVENTION_NEEDS = declareNeeds({
   typescript: { reads: ['function-index', 'mined-conventions'] },
   go: { reads: ['function-index', 'mined-conventions'] },
-  lua: { unsupported: true },
 });
 type ConventionNeeds = typeof CONVENTION_NEEDS;
 
@@ -68,7 +67,6 @@ type ConventionNeeds = typeof CONVENTION_NEEDS;
 const NAMING_NEEDS = declareNeeds({
   typescript: { reads: ['function-index', 'mined-conventions'] },
   go: { inapplicable: 'case-is-visibility' },
-  lua: { unsupported: true },
 });
 type NamingNeeds = typeof NAMING_NEEDS;
 

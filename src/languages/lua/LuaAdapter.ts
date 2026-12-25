@@ -24,6 +24,7 @@ import { functionBlocksOf, type BlockGrammar } from '../tree-sitter/blockStateme
 import { plainTree, type SyntaxNode } from '../tree-sitter/syntaxTree.js';
 import { parseWithRecovery } from '../tree-sitter/parser.js';
 import { toASTNode } from '../tree-sitter/converter.js';
+import { parseSyncWithGrammar } from '../tree-sitter/astFromParse.js';
 import { getRawNode } from '../tree-sitter/rawNode.js';
 import type {
   AST,
@@ -312,6 +313,17 @@ export class TreeSitterLuaAdapter extends withShapes(LuaPredicates, LUA_SHAPES) 
       errors: [],
       dispose: () => {},
     };
+  }
+
+  /**
+   * Parse synchronously with the grammar this file's extension selects.
+   *
+   * @param filePath - The file's path.
+   * @param content - The source text.
+   * @returns The AST (syntax errors recorded on it), or null when the parser yields no tree.
+   */
+  parseSync(filePath: string, content: string): AST | null {
+    return parseSyncWithGrammar('lua', filePath, content);
   }
 
   // -- Navigation -------------------------------------------------------------

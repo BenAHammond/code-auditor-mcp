@@ -4,7 +4,8 @@
  * extension.
  */
 
-import { policyForLanguage, type LanguagePolicy } from '../languages/policies.js';
+import type { LanguagePolicy } from '../languages/policies.js';
+import { policyForLanguage } from './languageSupport.js';
 import { getLanguageFromPath } from '../utils/fileDiscovery.js';
 
 /**

@@ -13,6 +13,10 @@ import {
 import type { SupplyingFormats } from './types.js';
 import type { Format } from '../facts/format.js';
 
+/** Formats whose extension matches in any case (the adapter accepts `Addon.LUA`);
+ *  every other extension is matched exactly. */
+export const ANY_CASE_FORMATS: ReadonlySet<Format> = new Set<Format>(['lua']);
+
 /** One table: format → the extensions `formatFor` maps to it. */
 export const FORMAT_EXTENSIONS: { readonly [F in Format]: readonly string[] } = {
   typescript: ['.ts', '.mts', '.cts', '.mjs', '.cjs'],

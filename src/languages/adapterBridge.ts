@@ -14,9 +14,7 @@ import { walkASTNodes } from './astWalk.js';
 import type { AST, ASTNode } from './types.js';
 import { LanguageRegistry } from './LanguageRegistry.js';
 import { getRawNode } from './tree-sitter/rawNode.js';
-import { getParser, isInitialized } from './tree-sitter/parser.js';
-import { parseJsonSource } from './json/JsonAdapter.js';
-import { astFromParse } from './tree-sitter/astFromParse.js';
+import { isInitialized } from './tree-sitter/parser.js';
 
 // ---------------------------------------------------------------------------
 // Guards
@@ -48,42 +46,7 @@ export function parseFile(filePath: string, content: string): AST | null {
   const adapter = registry.getAdapterForFile(filePath);
   if (!adapter) return null;
 
-  // adapter.parse() is async per the interface, but the tree-sitter implementation
-  // is entirely synchronous. We call it via a sync path through the parser directly.
-  return parseWithTreeSitter(filePath, content);
-}
-
-/**
- * Direct tree-sitter parse — bypasses the async adapter interface.
- *
- * `.json` is the one non-tree-sitter format (Spec 68 Amendment 1): it is parsed
- * by the position-preserving {@link JsonAdapter}, so it routes to
- * {@link parseJsonSource} rather than a tree-sitter grammar (no JSON grammar
- * ships in this repository).
- */
-function parseWithTreeSitter(filePath: string, content: string): AST | null {
-  if (filePath.toLowerCase().endsWith('.json')) {
-    const { root, errors } = parseJsonSource(content);
-    return { root, language: 'json', filePath, errors, dispose: () => {} };
-  }
-  const isTsx = filePath.endsWith('.tsx') || filePath.endsWith('.jsx');
-  const isGo = filePath.endsWith('.go');
-  const isCss = filePath.endsWith('.css');
-  const isScss = filePath.endsWith('.scss');
-  const isLua = filePath.toLowerCase().endsWith('.lua');
-  const lang = isGo ? 'go'
-    : isLua ? 'lua'
-    : isTsx ? 'tsx'
-    : isCss ? 'css'
-    : isScss ? 'scss'
-    : 'typescript';
-  const grammarKey = lang;
-
-  const parser = getParser(grammarKey, isTsx && !isGo && !isLua);
-  const tree = parser.parse(content);
-  if (!tree) return null;
-
-  return astFromParse(tree, content, filePath, lang);
+  return adapter.parseSync(filePath, content);
 }
 
 // ---------------------------------------------------------------------------

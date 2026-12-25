@@ -67,7 +67,7 @@ import { tsHandedHandle } from './tsHandedHandle.js';
 import { tsRepeatingLoops } from './tsLoopRepeats.js';
 import { type ShapeGrammar, withShapes } from '../syntaxShape.js';
 import { TS_VOCABULARY } from './vocabulary.js';
-import { astFromParse } from '../tree-sitter/astFromParse.js';
+import { astFromParse, parseSyncWithGrammar } from '../tree-sitter/astFromParse.js';
 import { findMatchingNodes } from '../nodeIndex.js';
 import { NPM_ECOSYSTEM } from './packageEcosystem.js';
 import { TS_MODULE_SYSTEM, tsEntryPoints } from './moduleSystem.js';
@@ -932,6 +932,18 @@ class TsPublicApi extends TsExtraction {
     const ast = astFromParse(tree, content, filePath, lang);
     sourceCodeMap.set(ast, content);
     return ast;
+  }
+
+  /**
+   * Parse synchronously with the grammar this file's extension selects.
+   *
+   * @param filePath - The file's path.
+   * @param content - The source text.
+   * @returns The AST (syntax errors recorded on it), or null when the parser yields no tree.
+   */
+  parseSync(filePath: string, content: string): AST | null {
+    const isTsx = filePath.endsWith('.tsx') || filePath.endsWith('.jsx');
+    return parseSyncWithGrammar(isTsx ? 'tsx' : 'typescript', filePath, content);
   }
 
   findNodes(ast: AST, pattern: NodePattern): ASTNode[] {

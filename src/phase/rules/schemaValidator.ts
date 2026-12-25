@@ -17,7 +17,6 @@ import { checkWireContracts, type ContractFinding, type ContractRule } from '../
 const SCHEMA_VALIDATOR_NEEDS = declareNeeds({
   typescript: { reads: ['wire-schemas'] },
   go: { reads: ['wire-schemas'] },
-  lua: { unsupported: true },
 });
 type SchemaValidatorNeeds = typeof SCHEMA_VALIDATOR_NEEDS;
 

@@ -38,7 +38,7 @@ import type {
   DeclaredBinding,
 } from '../types.js';
 import { NOT_A_LOOP } from '../types.js';
-import { astFromParse } from './astFromParse.js';
+import { astFromParse, parseSyncWithGrammar } from './astFromParse.js';
 import { findMatchingNodes } from '../nodeIndex.js';
 
 // ---------------------------------------------------------------------------
@@ -72,6 +72,17 @@ class CssParserCore {
     const ast = astFromParse(tree, content, filePath, lang);
     sourceCodeMap.set(ast, content);
     return ast;
+  }
+
+  /**
+   * Parse synchronously with the grammar this file's extension selects.
+   *
+   * @param filePath - The file's path.
+   * @param content - The source text.
+   * @returns The AST (syntax errors recorded on it), or null when the parser yields no tree.
+   */
+  parseSync(filePath: string, content: string): AST | null {
+    return parseSyncWithGrammar(filePath.endsWith('.scss') ? 'scss' : 'css', filePath, content);
   }
 }
 

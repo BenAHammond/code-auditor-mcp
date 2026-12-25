@@ -279,6 +279,17 @@ export interface LanguageParser {
   parse(filePath: string, content: string): Promise<AST>;
 
   /**
+   * Parse a file synchronously, for callers that cannot await (the adapter
+   * bridge). A syntax error is recorded on the AST, never thrown.
+   *
+   * @param filePath - The file's path; it selects the grammar where the
+   *   adapter has more than one (`.tsx` vs `.ts`, `.scss` vs `.css`).
+   * @param content - The source text.
+   * @returns The AST, or null when the parser yields no tree.
+   */
+  parseSync(filePath: string, content: string): AST | null;
+
+  /**
    * Check if this adapter supports a file
    */
   supportsFile(filePath: string): boolean;

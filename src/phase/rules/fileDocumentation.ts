@@ -42,7 +42,6 @@ import { DOCUMENTATION_EXEMPT_PATTERNS } from '../../config/defaults.js';
 const FILE_DOCUMENTATION_NEEDS = declareNeeds({
   typescript: { reads: ['file-header'] },
   go: { reads: ['file-header'] },
-  lua: { unsupported: true },
 });
 type FileDocumentationNeeds = typeof FILE_DOCUMENTATION_NEEDS;
 

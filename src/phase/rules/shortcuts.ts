@@ -69,7 +69,6 @@ const FIX = {
 const SHORTCUT_NEEDS = declareNeeds({
   typescript: { reads: ['silenced-checks', 'type-escapes', 'leftovers', 'stub-bodies', 'test-environment', 'short-circuits'] },
   go: { reads: ['silenced-checks', 'type-escapes', 'leftovers', 'stub-bodies', 'test-environment', 'short-circuits'] },
-  lua: { unsupported: true },
 });
 type ShortcutNeeds = typeof SHORTCUT_NEEDS;
 
@@ -416,7 +415,6 @@ const weakenedTest: RuleDefinition<ShortcutNeeds> = {
 const PACKAGE_NEEDS = declareNeeds({
   typescript: { reads: ['undeclared-packages'] },
   go: { reads: ['undeclared-packages'] },
-  lua: { unsupported: true },
 });
 const UNDECLARED_META = RULE_REGISTRY['undeclared-import'];
 
@@ -457,7 +455,6 @@ const undeclaredImport: RuleDefinition<typeof PACKAGE_NEEDS> = {
 const TAMPERING_NEEDS = declareNeeds({
   typescript: { reads: ['harness-tampering', 'cli-entries'] },
   go: { reads: ['harness-tampering', 'cli-entries'] },
-  lua: { unsupported: true },
 });
 const TAMPERING_META = RULE_REGISTRY['harness-tampering'];
 
@@ -523,7 +520,6 @@ const harnessTampering: RuleDefinition<typeof TAMPERING_NEEDS> = {
 const DEPRECATED_NEEDS = declareNeeds({
   typescript: { reads: ['deprecated-calls'] },
   go: { reads: ['deprecated-calls'] },
-  lua: { unsupported: true },
 });
 const DEPRECATED_META = RULE_REGISTRY['deprecated-call'];
 
@@ -636,7 +632,6 @@ const droppedError: RuleDefinition<typeof DROPPED_NEEDS> = {
 const SPECIAL_NEEDS = declareNeeds({
   typescript: { reads: ['special-cases', 'fixture-matches'] },
   go: { reads: ['special-cases', 'fixture-matches'] },
-  lua: { unsupported: true },
 });
 const SPECIAL_META = RULE_REGISTRY['fixture-special-case'];
 
@@ -760,7 +755,6 @@ const alwaysTrueCheck: RuleDefinition<ShortcutNeeds> = {
 const CONDITIONAL_NEEDS = declareNeeds({
   typescript: { reads: ['conditional-assertions'] },
   go: { inapplicable: 'branch-is-the-assertion' },
-  lua: { unsupported: true },
 });
 const CONDITIONAL_META = RULE_REGISTRY['conditional-assertion'];
 
@@ -809,7 +803,6 @@ const conditionalAssertion: RuleDefinition<typeof CONDITIONAL_NEEDS> = {
 const MOCKED_NEEDS = declareNeeds({
   typescript: { reads: ['mocked-subjects'] },
   go: { inapplicable: 'no-module-mocking' },
-  lua: { unsupported: true },
 });
 const MOCKED_META = RULE_REGISTRY['mocked-subject'];
 
@@ -895,7 +888,6 @@ const flakyMask: RuleDefinition<ShortcutNeeds> = {
 const FLOATING_NEEDS = declareNeeds({
   typescript: { reads: ['async-floating-calls'] },
   go: { inapplicable: 'no-promise-values' },
-  lua: { unsupported: true },
 });
 const FLOATING_META = RULE_REGISTRY['floating-promise'];
 

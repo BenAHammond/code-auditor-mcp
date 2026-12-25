@@ -31,7 +31,13 @@ import { buildTsCallResolver } from '../languages/typescript/callResolution.js';
 import { PACKAGE_SCOPED_MODEL } from '../languages/go/receiverModel.js';
 import { FILE_SCOPED_MODEL } from '../languages/typescript/receiverModel.js';
 import type { ReceiverModel } from '../languages/provenance/receiverModel.js';
-import { policyForLanguage, type LanguagePolicy } from '../languages/policies.js';
+import { DEFAULT_LANGUAGE_POLICY, type LanguagePolicy } from '../languages/policies.js';
+import type { LanguageIdioms } from '../languages/idioms.js';
+import { TYPESCRIPT_IDIOMS } from '../languages/typescript/idioms.js';
+import { GO_IDIOMS } from '../languages/go/idioms.js';
+import { LUA_IDIOMS } from '../languages/lua/idioms.js';
+import { GO_POLICY } from '../languages/go/policy.js';
+import { LUA_POLICY } from '../languages/lua/policy.js';
 import type { ReachabilityOptions } from './reachability.js';
 import type { FunctionIndexFact } from '../facts/functionIndex.js';
 import type { GoPackageBindingFact } from '../facts/packageBindings.js';
@@ -65,6 +71,10 @@ export interface CallResolutionInputs {
 export interface LanguageSupport {
   /** The language id. */
   readonly language: string;
+  /** The language's remedy wording and conventions (languages/idioms.ts). */
+  readonly idioms?: LanguageIdioms;
+  /** Where the language is judged differently on purpose; absent → DEFAULT_LANGUAGE_POLICY. */
+  readonly policy?: LanguagePolicy;
   /** Builds the language's module resolver for one reachability run. */
   modules(options: ReachabilityOptions): ModuleResolver;
   /** Builds the language's call resolver: a call name in a function → the functions it may reach. */
@@ -113,6 +123,7 @@ export interface LanguageSupport {
 
 const TYPESCRIPT: LanguageSupport = {
   language: 'typescript',
+  idioms: TYPESCRIPT_IDIOMS,
   resolveImport: resolveSpecifier,
   heritageFields: makeHeritageResolver,
   modules: (options) => ({
@@ -141,6 +152,8 @@ const TYPESCRIPT: LanguageSupport = {
 
 const GO: LanguageSupport = {
   language: 'go',
+  idioms: GO_IDIOMS,
+  policy: GO_POLICY,
   modules: (options) => {
     // A package is a directory: an import names every file of one.
     const filesByDir = new Map<string, string[]>();
@@ -173,6 +186,8 @@ const GO: LanguageSupport = {
 const LUA: LanguageSupport = {
   ...TYPESCRIPT,
   language: 'lua',
+  idioms: LUA_IDIOMS,
+  policy: LUA_POLICY,
   moduleLinks: (entities, projectRoot) => resolveLuaModuleEdges(
     entities.flatMap((e) => (e.metadata?.luaModule ? [{ file: e.file, ...e.metadata.luaModule }] : [])),
     projectRoot,
@@ -187,6 +202,39 @@ const LUA: LanguageSupport = {
 
 /** The languages with their own entry. */
 const LANGUAGE_SUPPORT: Readonly<Record<string, LanguageSupport>> = { typescript: TYPESCRIPT, go: GO, lua: LUA };
+
+/** Language ids read by another language's entry: JavaScript by the TypeScript support. */
+const LANGUAGE_ALIASES: Readonly<Record<string, string>> = { javascript: 'typescript' };
+
+/**
+ * A language's idioms, by language id.
+ *
+ * @param language - The language id (`getLanguageFromPath`).
+ * @returns Its idioms, or undefined for a language that registers none.
+ */
+export function idiomsForLanguage(language: string): LanguageIdioms | undefined {
+  return LANGUAGE_SUPPORT[LANGUAGE_ALIASES[language] ?? language]?.idioms;
+}
+
+/**
+ * A language's judging policy, by language id.
+ *
+ * @param language - The language id (an adapter name or a format).
+ * @returns Its policy, or DEFAULT_LANGUAGE_POLICY for a language that states none.
+ */
+export function policyForLanguage(language: string): LanguagePolicy {
+  return LANGUAGE_SUPPORT[LANGUAGE_ALIASES[language] ?? language]?.policy ?? DEFAULT_LANGUAGE_POLICY;
+}
+
+/**
+ * Whether a language resolves database receivers through package-wide bindings.
+ *
+ * @param language - The language id.
+ * @returns True for the package-scoped receiver model.
+ */
+export function resolvesReceiversByPackage(language: string): boolean {
+  return policyForLanguage(language).receiverModel === 'package-scoped';
+}
 
 /**
  * A language's support.

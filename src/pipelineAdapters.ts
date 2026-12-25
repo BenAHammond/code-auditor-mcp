@@ -15,7 +15,7 @@
  */
 
 import { vocabularyOf } from './languages/vocabulary.js';
-import { resolvesReceiversByPackage } from './languages/policies.js';
+import { resolvesReceiversByPackage } from './phase/languageSupport.js';
 import { functionRows, hasFunctionRows, type FunctionRow } from './codeIndex/functionRows.js';
 import { functionRow } from './codeIndex/functionIndex.js';
 import { formatFor } from './phase/formats.js';

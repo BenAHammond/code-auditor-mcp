@@ -66,7 +66,6 @@ const DIVERGING_META = RULE_REGISTRY['dry/diverging-clone'];
 const DRY_NEEDS = declareNeeds({
   typescript: { reads: ['imports'] },
   go: { inapplicable: 'compiler-rejects' },
-  lua: { unsupported: true },
 });
 type DryNeeds = typeof DRY_NEEDS;
 

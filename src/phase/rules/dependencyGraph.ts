@@ -57,7 +57,6 @@ import path from 'node:path';
 const ORPHAN_NEEDS = declareNeeds({
   typescript: { reads: ['cross-language-entities', 'function-index', 'test-functions'] },
   go: { reads: ['cross-language-entities', 'function-index', 'test-functions'] },
-  lua: { unsupported: true },
 });
 type OrphanNeeds = typeof ORPHAN_NEEDS;
 
@@ -67,7 +66,6 @@ type OrphanNeeds = typeof ORPHAN_NEEDS;
 const TIGHT_COUPLING_NEEDS = declareNeeds({
   typescript: { reads: ['cross-language-entities'] },
   go: { inapplicable: 'compiler-rejects' },
-  lua: { unsupported: true },
 });
 type TightCouplingNeeds = typeof TIGHT_COUPLING_NEEDS;
 

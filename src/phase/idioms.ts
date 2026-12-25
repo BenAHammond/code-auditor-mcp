@@ -4,14 +4,15 @@
  * extension, so a new language supplies its wording without touching a rule.
  */
 
-import { LANGUAGE_IDIOMS, type LanguageIdioms } from '../languages/idioms.js';
+import type { LanguageIdioms } from '../languages/idioms.js';
+import { idiomsForLanguage } from './languageSupport.js';
 import { getLanguageFromPath } from '../utils/fileDiscovery.js';
 
 /**
  * Wording for files no language adapter reads (a committed `.env` file): the
  * secrets remedy names a process environment read.
  */
-const NO_LANGUAGE: LanguageIdioms = { envRead: LANGUAGE_IDIOMS.typescript.envRead };
+const NO_LANGUAGE: LanguageIdioms = { envRead: idiomsForLanguage('typescript')?.envRead };
 
 /**
  * One idiom for a file's language, failing loudly when the language has none
@@ -23,7 +24,7 @@ const NO_LANGUAGE: LanguageIdioms = { envRead: LANGUAGE_IDIOMS.typescript.envRea
  */
 export function idiomFor<K extends keyof LanguageIdioms>(file: string, idiom: K): NonNullable<LanguageIdioms[K]> {
   const language = getLanguageFromPath(file);
-  const idioms = LANGUAGE_IDIOMS[language] ?? NO_LANGUAGE;
+  const idioms = idiomsForLanguage(language) ?? NO_LANGUAGE;
   const found = idioms[idiom];
   if (found === undefined) throw new Error(`No '${idiom}' idiom for ${language} (${file})`);
   return found as NonNullable<LanguageIdioms[K]>;
@@ -39,5 +40,5 @@ export function idiomFor<K extends keyof LanguageIdioms>(file: string, idiom: K)
  * @returns The idiom, or undefined.
  */
 export function optionalIdiomFor<K extends keyof LanguageIdioms>(file: string, idiom: K): LanguageIdioms[K] | undefined {
-  return (LANGUAGE_IDIOMS[getLanguageFromPath(file)] ?? NO_LANGUAGE)[idiom];
+  return (idiomsForLanguage(getLanguageFromPath(file)) ?? NO_LANGUAGE)[idiom];
 }

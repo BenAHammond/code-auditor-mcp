@@ -3,7 +3,7 @@
  * Main orchestrator for running code audits
  */
 
-import { resolvesReceiversByPackage } from './languages/policies.js';
+import { resolvesReceiversByPackage } from './phase/languageSupport.js';
 import { toolOwnedTables } from './languages/sql/toolTables.js';
 import { promises as fs, realpathSync } from 'fs';
 import path from 'path';

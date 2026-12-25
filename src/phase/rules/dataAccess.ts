@@ -54,7 +54,6 @@ const DISMISS = 'dismiss this finding with that reason (`code-audit dismiss <fin
 const DATA_ACCESS_NEEDS = declareNeeds({
   typescript: { reads: ['data-access-calls'] },
   go: { reads: ['data-access-calls'] },
-  lua: { unsupported: true },
 });
 type DataAccessNeeds = typeof DATA_ACCESS_NEEDS;
 
@@ -73,7 +72,6 @@ type SqlInjectionNeeds = typeof SQL_INJECTION_NEEDS;
 const MISSING_ORG_FILTER_NEEDS = declareNeeds({
   typescript: { reads: ['data-access-calls', 'resolution'] },
   go: { reads: ['data-access-calls'] },
-  lua: { unsupported: true },
 });
 type MissingOrgFilterNeeds = typeof MISSING_ORG_FILTER_NEEDS;
 
@@ -829,7 +827,6 @@ export const sqlInjectionRules: readonly RuleDefinition<SqlInjectionNeeds>[] = [
 const LOOP_QUERY_NEEDS = declareNeeds({
   typescript: { reads: ['loop-queries'] },
   go: { reads: ['loop-queries'] },
-  lua: { unsupported: true },
 });
 type LoopQueryNeeds = typeof LOOP_QUERY_NEEDS;
 

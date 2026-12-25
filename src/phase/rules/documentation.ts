@@ -54,7 +54,6 @@ export { isExempt };
 const SYMBOL_DOC_NEEDS = declareNeeds({
   typescript: { reads: ['file-symbols'] },
   go: { reads: ['file-symbols', 'declaration-docs'] },
-  lua: { unsupported: true },
 });
 
 /** Types: TypeScript classes from symbols; Go types of every kind (structs,
@@ -63,7 +62,6 @@ const SYMBOL_DOC_NEEDS = declareNeeds({
 const TYPE_DOC_NEEDS = declareNeeds({
   typescript: { reads: ['file-symbols'] },
   go: { reads: ['declaration-docs'] },
-  lua: { unsupported: true },
 });
 
 /** `@param` / `@returns` tags: Go documents a symbol with one comment and no
@@ -71,7 +69,6 @@ const TYPE_DOC_NEEDS = declareNeeds({
 const DOC_TAG_NEEDS = declareNeeds({
   typescript: { reads: ['file-symbols'] },
   go: { inapplicable: 'jsdoc-tag' },
-  lua: { unsupported: true },
 });
 
 /** Exported values: TypeScript reads its exported non-function values; Go reads
@@ -79,7 +76,6 @@ const DOC_TAG_NEEDS = declareNeeds({
 const VALUE_DOC_NEEDS = declareNeeds({
   typescript: { reads: ['exported-values'] },
   go: { reads: ['declaration-docs'] },
-  lua: { unsupported: true },
 });
 
 /**

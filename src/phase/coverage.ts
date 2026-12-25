@@ -38,7 +38,7 @@
 import { UNPARSED_STATEMENT_CAUSE, UNPARSED_DDL_CAUSE } from './lifecycleUnparsed.js';
 import { PRODUCERS, CORPUS_PRODUCERS } from './producers.js';
 import { coverageFormatFor } from './formats.js';
-import { readingArms, LANGUAGE_FORMATS, type LanguageCoverageShape, type SourceLanguage } from './languageCoverage.js';
+import { readingArms, armFor, LANGUAGE_FORMATS, type LanguageCoverageShape, type SourceLanguage } from './languageCoverage.js';
 import type { FactKind, Finding, RuleDefinition } from './types.js';
 import type { Format } from '../facts/format.js';
 import type { RuleCoverage } from '../types.js';
@@ -206,7 +206,7 @@ export function deriveCoverage(input: CoverageInput): RuleCoverage[] {
  */
 export function unsupportedPresent(languages: LanguageCoverageShape, presentFormats: ReadonlySet<Format>): SourceLanguage[] {
   return (Object.keys(LANGUAGE_FORMATS) as SourceLanguage[]).filter((lang) =>
-    'unsupported' in languages[lang]
+    'unsupported' in armFor(languages, lang)
     && (LANGUAGE_FORMATS[lang] as readonly Format[]).some((f) => presentFormats.has(f)));
 }
 
@@ -228,7 +228,7 @@ export function languagesPartlyCovered(
     const languages = rule.needs.languages;
     if (!languages) continue;
     for (const lang of Object.keys(LANGUAGE_FORMATS) as SourceLanguage[]) {
-      if ('unsupported' in languages[lang]) out.add(lang);
+      if ('unsupported' in armFor(languages, lang)) out.add(lang);
     }
   }
   return out;

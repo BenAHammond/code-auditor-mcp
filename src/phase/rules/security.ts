@@ -30,7 +30,6 @@ const META = RULE_REGISTRY['hardcoded-connection'];
 const SECURITY_NEEDS = declareNeeds({
   typescript: { reads: ['string-literals'] },
   go: { reads: ['string-literals'] },
-  lua: { unsupported: true },
 });
 type SecurityNeeds = typeof SECURITY_NEEDS;
 
