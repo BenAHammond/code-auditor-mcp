@@ -128,6 +128,33 @@ function importsIn(lines: readonly DiffLine[]): Map<string, string> {
   return out;
 }
 
+/** Each name the lines import inside braces (`{ a, b as c }`): local name → the specifier and the name the module exports it as. */
+function namedImportsIn(lines: readonly DiffLine[]): Map<string, { specifier: string; imported: string }> {
+  const out = new Map<string, { specifier: string; imported: string }>();
+  for (const l of lines) {
+    const m = IMPORT_LINE.exec(l.text);
+    const braces = m ? /\{([^}]*)\}/.exec(m[1]) : null;
+    if (!m || !braces) continue;
+    for (const part of braces[1].split(',')) {
+      const [imported, local] = part.trim().replace(/^type\s+/, '').split(/\s+as\s+/).map((x) => x.trim());
+      if (imported) out.set(local || imported, { specifier: m[2], imported });
+    }
+  }
+  return out;
+}
+
+/** The source file a relative specifier written in `testFile` names, among `known`; undefined when none. */
+function namedSource(specifier: string, testFile: string, known: (file: string) => boolean): string | undefined {
+  if (!specifier.startsWith('.')) return undefined;
+  const written = path.resolve(path.dirname(testFile), specifier);
+  const bare = written.replace(/\.(?:[cm]?js|jsx)$/, '');
+  for (const suffix of SOURCE_SUFFIXES) {
+    if (known(written + suffix)) return written + suffix;
+    if (known(bare + suffix)) return bare + suffix;
+  }
+  return undefined;
+}
+
 /** Whether a relative specifier, written in `testFile`, names one of `deleted`. */
 function namesDeletedFile(specifier: string, testFile: string, deleted: ReadonlySet<string>): boolean {
   if (!specifier.startsWith('.')) return false;
@@ -137,24 +164,46 @@ function namesDeletedFile(specifier: string, testFile: string, deleted: Readonly
 }
 
 /**
+ * Each audited module's exports after the edit: module file (absolute) → the
+ * names it exports (`*` for a star re-export). A module absent from the map
+ * was not read, so nothing is known about what it exports.
+ */
+export type ExportsAfterEdit = ReadonlyMap<string, ReadonlySet<string>>;
+
+/**
  * Whether a removed assertion tested code the same edit deletes: every imported
  * name it calls came, through an import line the edit also removes, from a
- * module the edit deletes, and none is imported again on an added line. Such an
- * assertion has nothing left to check. A removed assertion of code that still
- * exists is not excused, whatever happens to its import.
+ * module the edit deletes, or from a module that, after the edit, no longer
+ * exports the name it was imported as; and none is imported again on an added
+ * line. Such an assertion has nothing left to check. A removed assertion of
+ * code that still exists is not excused, whatever happens to its import: a
+ * module still exporting the name (or re-exporting `*`), or one whose exports
+ * were not read, keeps the finding.
  *
  * @param weakening - One weakening of the test file.
  * @param diff - The test file's diff.
  * @param deleted - The files the edit deletes (absolute).
+ * @param exportsAfter - The audited modules' exports after the edit.
  * @returns Whether the weakening is the removal of a deleted function's test.
  */
-export function testsDeletedCode(weakening: WeakenedTest, diff: FileDiff, deleted: ReadonlySet<string>): boolean {
-  if (weakening.kind !== 'assertion-removed' || deleted.size === 0) return false;
+export function testsDeletedCode(
+  weakening: WeakenedTest, diff: FileDiff, deleted: ReadonlySet<string>, exportsAfter: ExportsAfterEdit = new Map(),
+): boolean {
+  if (weakening.kind !== 'assertion-removed' || (deleted.size === 0 && exportsAfter.size === 0)) return false;
   const removedImports = importsIn(diff.removed);
+  const removedNamed = namedImportsIn(diff.removed);
   const addedImports = importsIn(diff.added);
+  const goneFromModule = (name: string): boolean => {
+    const named = removedNamed.get(name);
+    if (!named) return false;
+    const module = namedSource(named.specifier, diff.file, (f) => exportsAfter.has(f));
+    const exported = module ? exportsAfter.get(module) : undefined;
+    return exported !== undefined && !exported.has(named.imported) && !exported.has('*');
+  };
   const imported = [...weakening.text.matchAll(CALLED)].map((m) => m[1]).filter((name) => removedImports.has(name));
   return imported.length > 0
-    && imported.every((name) => !addedImports.has(name) && namesDeletedFile(removedImports.get(name) as string, diff.file, deleted));
+    && imported.every((name) => !addedImports.has(name)
+      && (namesDeletedFile(removedImports.get(name) as string, diff.file, deleted) || goneFromModule(name)));
 }
 
 /** A test file's name stem: `price` for `price.spec.ts`, `price_test.go`, `__tests__/price.ts`. */

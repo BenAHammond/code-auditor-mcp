@@ -10,7 +10,8 @@ import { RULE_REGISTRY } from '../../analyzers/ruleRegistry.js';
 import path from 'node:path';
 import { compileGlobList } from '../../utils/globLists.js';
 import type { AddedLines, FileDiff } from '../../facts/edits.js';
-import { findWeakenings, codeUnderTest, addedAssertionTexts, testsDeletedCode, type WeakenedTest } from '../weakenedTests.js';
+import type { ExportSymbolFact } from '../../facts/imports.js';
+import { findWeakenings, codeUnderTest, addedAssertionTexts, testsDeletedCode, type WeakenedTest, type ExportsAfterEdit } from '../weakenedTests.js';
 import { findConfigWeakenings, type ConfigWeakening } from '../weakenedConfig.js';
 import { findFlakyMasks, type FlakyMask } from '../flakyMasks.js';
 
@@ -71,6 +72,13 @@ const SHORTCUT_NEEDS = declareNeeds({
   go: { reads: ['silenced-checks', 'type-escapes', 'leftovers', 'stub-bodies', 'test-environment', 'short-circuits'] },
 });
 type ShortcutNeeds = typeof SHORTCUT_NEEDS;
+
+/** weakened-test also reads what each audited module exports after the edit, to tell a test of removed code from a test of code that remains. */
+const WEAKENED_NEEDS = declareNeeds({
+  typescript: { reads: ['silenced-checks', 'type-escapes', 'leftovers', 'stub-bodies', 'test-environment', 'short-circuits', 'export-symbols'] },
+  go: { reads: ['silenced-checks', 'type-escapes', 'leftovers', 'stub-bodies', 'test-environment', 'short-circuits'] },
+});
+type WeakenedNeeds = typeof WEAKENED_NEEDS;
 
 /** `debugger` exists only in JavaScript/TypeScript. */
 const DEBUGGER_NEEDS = declareNeeds({
@@ -337,11 +345,13 @@ function deletedTestFindings(diff: FileDiff, projectRoot: string, excused: (w: W
  * @param projectRoot - The project root, for naming the test file.
  * @param deletedFiles - The files the edit deletes (absolute): a removed assertion
  *   of a function whose module is among them tested code that no longer exists.
+ * @param exportsAfter - Each audited module's exports after the edit: a removed
+ *   assertion of a name its module no longer exports tested code that no longer exists.
  * @returns The findings; none when the edit changes no audited source.
  */
 export function detectWeakenedTests(
   testDiffs: readonly FileDiff[], editLines: Readonly<Record<string, AddedLines>>, isTest: (file: string) => boolean, projectRoot: string,
-  deletedFiles: readonly string[] = [],
+  deletedFiles: readonly string[] = [], exportsAfter: ExportsAfterEdit = new Map(),
 ): Finding[] {
   const deleted = new Set(deletedFiles);
   const sources = Object.entries(editLines).filter(([file, lines]) => !isTest(file) && firstAdded(lines) !== undefined).map(([file]) => file);
@@ -372,7 +382,7 @@ export function detectWeakenedTests(
       addedElsewhere.set(w.text, (addedElsewhere.get(w.text) ?? 0) - 1);
       return true;
     };
-    const excused = (w: WeakenedTest): boolean => testsDeletedCode(w, diff, deleted) || moved(w);
+    const excused = (w: WeakenedTest): boolean => testsDeletedCode(w, diff, deleted, exportsAfter) || moved(w);
     if (diff.deleted) return deletedTestFindings(diff, projectRoot, excused);
     const matched = codeUnderTest(diff.file, sources);
     const testLine = firstAdded(Object.hasOwn(editLines, diff.file) ? editLines[diff.file] : []);
@@ -396,11 +406,22 @@ export function detectWeakenedTests(
   });
 }
 
-const weakenedTest: RuleDefinition<ShortcutNeeds> = {
+/** Each module's exported names, from its export facts. */
+function exportsByModule(facts: readonly ExportSymbolFact[]): ExportsAfterEdit {
+  const out = new Map<string, Set<string>>();
+  for (const f of facts) {
+    const names = out.get(f.file) ?? new Set<string>();
+    names.add(f.name);
+    out.set(f.file, names);
+  }
+  return out;
+}
+
+const weakenedTest: RuleDefinition<WeakenedNeeds> = {
   id: 'weakened-test',
   judgesEdits: true,
   analyzer: 'shortcuts',
-  needs: SHORTCUT_NEEDS,
+  needs: WEAKENED_NEEDS,
   severity: 'high',
   message: WEAKENED_META.message,
   docs: WEAKENED_META.docs,
@@ -408,7 +429,8 @@ const weakenedTest: RuleDefinition<ShortcutNeeds> = {
   samples: WEAKENED_META.samples,
   analyze(ctx): Finding[] {
     if (!ctx.testDiffs || !ctx.editLines) return [];
-    return detectWeakenedTests(ctx.testDiffs, ctx.editLines, compileGlobList(ctx.testGlobs ?? [], ctx.projectRoot), ctx.projectRoot, ctx.deletedFiles);
+    return detectWeakenedTests(ctx.testDiffs, ctx.editLines, compileGlobList(ctx.testGlobs ?? [], ctx.projectRoot), ctx.projectRoot, ctx.deletedFiles,
+      exportsByModule(ctx.facts['export-symbols'] ?? []));
   },
 };
 
@@ -926,7 +948,7 @@ const floatingPromise: RuleDefinition<typeof FLOATING_NEEDS> = {
 };
 
 /** The shortcut rules, in registry order. */
-export const shortcutRules: readonly (RuleDefinition<ShortcutNeeds> | RuleDefinition<typeof PACKAGE_NEEDS> | RuleDefinition<typeof TAMPERING_NEEDS> | RuleDefinition<typeof DEPRECATED_NEEDS> | RuleDefinition<typeof DROPPED_NEEDS> | RuleDefinition<typeof SPECIAL_NEEDS> | RuleDefinition<typeof CONDITIONAL_NEEDS> | RuleDefinition<typeof MOCKED_NEEDS> | RuleDefinition<typeof FLOATING_NEEDS>)[] = [
+export const shortcutRules: readonly (RuleDefinition<ShortcutNeeds> | RuleDefinition<WeakenedNeeds> | RuleDefinition<typeof PACKAGE_NEEDS> | RuleDefinition<typeof TAMPERING_NEEDS> | RuleDefinition<typeof DEPRECATED_NEEDS> | RuleDefinition<typeof DROPPED_NEEDS> | RuleDefinition<typeof SPECIAL_NEEDS> | RuleDefinition<typeof CONDITIONAL_NEEDS> | RuleDefinition<typeof MOCKED_NEEDS> | RuleDefinition<typeof FLOATING_NEEDS>)[] = [
   silencedCheck,
   typeEscape,
   leftoverRule('work-marker', MARKER_META, SHORTCUT_NEEDS),
