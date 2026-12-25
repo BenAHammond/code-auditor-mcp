@@ -23,11 +23,7 @@ import {
   resolveSpecifier,
   type TsconfigPathMap,
 } from '../languages/typescript/specifierResolution.js';
-import {
-  classifyRootIdentifier,
-  type RootResolutionEnv,
-  type Binding,
-} from '../languages/provenance/receiverRoot.js';
+import { classifyRootIdentifier, type RootResolutionEnv, type Binding } from '../core/provenance/rootClassification.js';
 
 // ── tsconfig-`paths` bare resolution (no filesystem) ─────────────────────────
 

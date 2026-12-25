@@ -1,5 +1,5 @@
 import { builtinModules } from 'node:module';
-import type { HandleCatalog } from '../vocabulary.js';
+import type { HandleCatalog } from '../../core/provenance/handleCatalog.js';
 import databasePackages from './database-packages.json' with { type: 'json' };
 
 /**

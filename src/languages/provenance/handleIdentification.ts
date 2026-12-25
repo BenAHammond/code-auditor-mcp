@@ -41,11 +41,11 @@ import type { Format } from '../../facts/format.js';
 import type { Dialect } from '../../facts/sql.js';
 import type { AST, LanguageAdapter } from '../types.js';
 import { describeUnprovenBinding, TYPESCRIPT_FIELD_WORDING, type UnprovenBinding, type UnprovenFieldWording } from '../unprovenBinding.js';
-import { classifyRootIdentifier, deriveMemberPath, deriveThisMemberPath, literalBoundRootReason, type RootResolutionEnv } from './receiverRoot.js';
+import { classifyRootIdentifier, deriveMemberPath, deriveThisMemberPath, literalBoundRootReason, type RootResolutionEnv } from '../../core/provenance/rootClassification.js';
 import type { PackageBinding, PackageResolutionEnv } from './packageBindings.js';
 import { classifySqlEvidence, isSqlEvidence, DEFAULT_SQL_DIALECT } from '../sql/sqlAst.js';
-import type { ProvenanceEvidence } from '../provenanceEvidence.js';
-import type { FileScopedProvenanceExtract, HandleTypeEnv } from './fileScopedProvenance.js';
+import type { ProvenanceEvidence } from '../../facts/provenanceEvidence.js';
+import type { FileScopedProvenanceExtract, HandleTypeEnv } from '../../core/provenance/fileScopedProvenance.js';
 import { LanguageRegistry } from '../LanguageRegistry.js';
 
 // ─── Verdict ─────────────────────────────────────────────────────────────────

@@ -5,10 +5,10 @@
 import { TS_HANDLE_CATALOG } from './tsEcosystem.js';
 import type { ResolutionImplementation } from '../provenance/handleIdentification.js';
 import { describeUnprovenCause } from '../provenance/handleIdentification.js';
-import { classifyRootIdentifier, deriveMemberPath, deriveThisMemberPath, literalBoundRootReason, type RootResolutionEnv } from '../provenance/receiverRoot.js';
+import { classifyRootIdentifier, deriveMemberPath, deriveThisMemberPath, literalBoundRootReason, type RootResolutionEnv } from '../../core/provenance/rootClassification.js';
 import { TYPESCRIPT_FIELD_WORDING } from '../unprovenBinding.js';
 import { extractTsWithinFileProvenance } from './provenanceExtract.js';
-import { classifyFileScopedProvenance } from '../provenance/fileScopedProvenance.js';
+import { classifyFileScopedProvenance } from '../../core/provenance/fileScopedProvenance.js';
 
 /**
  * The TypeScript-family implementation, shared by `typescript`/`tsx`/`javascript`.

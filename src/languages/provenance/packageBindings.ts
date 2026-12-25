@@ -5,7 +5,7 @@
  * code carries these between files; the language's own classifier reads them.
  */
 import type { LanguageAdapter } from '../types.js';
-import type { ProvenanceEvidence } from '../provenanceEvidence.js';
+import type { ProvenanceEvidence } from '../../facts/provenanceEvidence.js';
 
 /** How a name is bound in a file's scope. */
 export type PackageBindingKind =

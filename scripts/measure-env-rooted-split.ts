@@ -31,11 +31,8 @@ import { LanguageRegistry } from '../src/languages/LanguageRegistry.js';
 import { parseFile } from '../src/languages/adapterBridge.js';
 import { discoverFiles, ALL_EXTENSIONS } from '../src/utils/fileDiscovery.js';
 import { buildResolutionEnvironment } from '../src/graph/resolutionEnvironment.js';
-import {
-  buildBindingEnv,
-  extractInterfaceFields,
-  type RootResolutionEnv,
-} from '../src/languages/provenance/receiverRoot.js';
+import { buildBindingEnv, extractInterfaceFields } from '../src/languages/provenance/receiverRoot.js';
+import { type RootResolutionEnv } from '../src/core/provenance/rootClassification.js';
 import { extractR3Sites, extractTsWithinFileProvenance } from '../src/languages/provenance/provenance.js';
 import { classifyBuildProvenance } from '../src/phase/receiverProvenance.js';
 import { extractDataAccessCallCandidates } from '../src/analyzers/universal/UniversalDataAccessAnalyzer.js';

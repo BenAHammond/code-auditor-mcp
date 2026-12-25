@@ -8,7 +8,8 @@
 
 import type { AST, ASTNode, LanguageAdapter, DeclaredBinding } from '../types.js';
 import type { Binding, ValueDescriptor } from '../../facts/provenance.js';
-import { constructedName, resolveReceiverRoot, deriveMemberPath } from '../provenance/receiverRoot.js';
+import { constructedName, resolveReceiverRoot } from '../provenance/receiverRoot.js';
+import { deriveMemberPath } from '../../core/provenance/rootClassification.js';
 
 /** Value node types that are literals: a binding initialised with one holds no handle. */
 const NON_HANDLE_VALUE_TYPES = new Set([

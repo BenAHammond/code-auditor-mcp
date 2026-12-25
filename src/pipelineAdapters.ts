@@ -43,7 +43,8 @@ import {
   passesFileGate,
   extractTablesFromRegistry,
 } from './analyzers/universal/schema/discovery.js';
-import { buildBindingEnv, type RootResolutionEnv } from './languages/provenance/receiverRoot.js';
+import { buildBindingEnv } from './languages/provenance/receiverRoot.js';
+import { type RootResolutionEnv } from './core/provenance/rootClassification.js';
 import type { Dialect } from './facts/sql.js';
 import { harvestDefinedClasses } from './languages/css/definedClasses.js';
 import { classifyExportKind } from './conventions/conventionMiner.js';
@@ -885,8 +886,6 @@ async function runSchemaCodeVisit(ast: unknown, adapter: unknown, context: Visit
           catalog: vocabularyOf(adapter as LanguageAdapter, 'receiverInference').handleCatalog,
           provenance: provenanceContext.dbProvenanced,
           bindings: buildBindingEnv(ast as AST, adapter as LanguageAdapter, sourceCode),
-          adapter: adapter as LanguageAdapter,
-          sourceCode,
         };
 
   // File gate — skip files without DB usage

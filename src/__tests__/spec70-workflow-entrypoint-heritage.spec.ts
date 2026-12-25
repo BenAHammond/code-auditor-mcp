@@ -32,19 +32,15 @@ import path from 'node:path';
 import { initializeLanguages, initParsers, LanguageRegistry } from '../languages/index.js';
 import { parseFile } from '../languages/adapterBridge.js';
 import type { LanguageAdapter } from '../languages/types.js';
-import {
-  classifyRootIdentifier,
-  findEnclosingClassHeritage,
-  extractInterfaceFields,
-  buildBindingEnv,
-  type RootResolutionEnv,
-  type Binding,
-  type HeritageFieldResolver,
-} from '../languages/provenance/receiverRoot.js';
+import { classifyRootIdentifier, type RootResolutionEnv, type Binding, type HeritageFieldResolver } from '../core/provenance/rootClassification.js';
+import { findEnclosingClassHeritage, extractInterfaceFields, buildBindingEnv } from '../languages/provenance/receiverRoot.js';
 import { makeHeritageResolver } from '../languages/typescript/specifierResolution.js';
 import { extractR3Sites } from '../languages/provenance/provenance.js';
 import { extractDataAccessCallCandidates } from '../languages/readers/dataAccessCandidates.js';
 import { identifyHandle, type HandleVerdict } from '../languages/provenance/handleIdentification.js';
+
+const WORKERS_TYPES = '@cloudflare/workers-types';
+const ENTRYPOINT_HERITAGE = 'WorkflowEntrypoint<Env>';
 
 let tsAdapter: LanguageAdapter;
 let projectRoot: string;
@@ -85,7 +81,7 @@ function buildWorkersTypesFixture(): string {
   mkdirSync(pkgDir, { recursive: true });
   writeFileSync(
     path.join(pkgDir, 'package.json'),
-    JSON.stringify({ name: '@cloudflare/workers-types', types: 'index.d.ts' }),
+    JSON.stringify({ name: WORKERS_TYPES, types: 'index.d.ts' }),
   );
   writeFileSync(path.join(pkgDir, 'index.d.ts'), WORKERS_TYPES_DTS);
   return root;
@@ -97,7 +93,9 @@ beforeAll(async () => {
   tsAdapter = LanguageRegistry.getInstance().getAdapterForFile('test.ts')!;
   if (!tsAdapter) throw new Error('TypeScript adapter not registered');
   projectRoot = buildWorkersTypesFixture();
-  heritageResolver = makeHeritageResolver(projectRoot, new Set(['@cloudflare/workers-types']))!;
+  const built = makeHeritageResolver(projectRoot, new Set([WORKERS_TYPES]));
+  if (!built) throw new Error('expected a heritage resolver for the fixture project');
+  heritageResolver = built;
 }, 30_000);
 
 afterAll(() => {
@@ -146,7 +144,7 @@ describe('Spec 70 Q3 — makeHeritageResolver (declared `.d.ts` → field type)'
 
 describe('Spec 70 Q3 — makeHeritageResolver abstains without a declared `.d.ts`', () => {
   it('returns null with no project root', () => {
-    expect(makeHeritageResolver(undefined, new Set(['@cloudflare/workers-types']))).toBeNull();
+    expect(makeHeritageResolver(undefined, new Set([WORKERS_TYPES]))).toBeNull();
   });
 
   it('returns null with no declared type packages', () => {
@@ -160,7 +158,8 @@ describe('Spec 70 Q3 — makeHeritageResolver abstains without a declared `.d.ts
   it('returns a resolver that abstains when no declared dependency ships the class', () => {
     const bare = mkdtempSync(path.join(tmpdir(), 'code-auditor-heritage-bare-'));
     try {
-      const resolver = makeHeritageResolver(bare, new Set(['@cloudflare/workers-types']))!;
+      const resolver = makeHeritageResolver(bare, new Set([WORKERS_TYPES]));
+      if (!resolver) throw new Error('expected a heritage resolver for a project root');
       expect(resolver).toBeTruthy();
       expect(resolver('WorkflowEntrypoint', 'env', ['Env'])).toBeNull();
     } finally {
@@ -181,7 +180,7 @@ describe('Spec 70 Q3 — classifyRootIdentifier heritage arm', () => {
     return {
       provenance: new Map<string, never>(),
       bindings: new Map<string, Binding>([
-        ['D1Database', { kind: 'import', source: '@cloudflare/workers-types' }],
+        ['D1Database', { kind: 'import', source: WORKERS_TYPES }],
       ]),
       interfaceFields,
       resolveHeritageField,
@@ -202,7 +201,7 @@ describe('Spec 70 Q3 — classifyRootIdentifier heritage arm', () => {
   }
 
   it('resolves `this.env` (Env) through `Env.DB → D1Database` to `handle`', () => {
-    expect(heritage('env', 'WorkflowEntrypoint<Env>')).toBe('handle');
+    expect(heritage('env', ENTRYPOINT_HERITAGE)).toBe('handle');
   });
 
   it('resolves through a non-default type argument to `handle`', () => {
@@ -217,7 +216,7 @@ describe('Spec 70 Q3 — classifyRootIdentifier heritage arm', () => {
 
   it('abstains (`unproven`) when no `resolveHeritageField` is threaded', () => {
     const env = envWithFields(new Map([['Env', new Map([['DB', 'D1Database']])]]), undefined);
-    expect(classifyRootIdentifier('env', env, 0, { thisField: true, thisHeritage: 'WorkflowEntrypoint<Env>', memberPath: ['DB'] })).toBe('unproven');
+    expect(classifyRootIdentifier('env', env, 0, { thisField: true, thisHeritage: ENTRYPOINT_HERITAGE, memberPath: ['DB'] })).toBe('unproven');
   });
 
   it('abstains (`unproven`) when the resolver cannot resolve the base class', () => {
@@ -225,19 +224,19 @@ describe('Spec 70 Q3 — classifyRootIdentifier heritage arm', () => {
   });
 
   it('abstains (`unproven`) when the interface field is absent', () => {
-    expect(heritage('env', 'WorkflowEntrypoint<Env>', ['missing'])).toBe('unproven');
+    expect(heritage('env', ENTRYPOINT_HERITAGE, ['missing'])).toBe('unproven');
   });
 
   it('heritage is authoritative before a same-named local binding (shadow, not the field)', () => {
     const env = envWithFields(new Map([['Env', new Map([['DB', 'D1Database']])]]), heritageResolver);
     const bindings = new Map<string, Binding>([
-      ['D1Database', { kind: 'import', source: '@cloudflare/workers-types' }],
+      ['D1Database', { kind: 'import', source: WORKERS_TYPES }],
       ['env', { kind: 'variable', typeText: 'string' }],
     ]);
     const shadowed = { ...env, bindings } as RootResolutionEnv;
     // `env` is a `this.env` field: the local `string` variable is a shadow and must
     // not downgrade the heritage-resolved `Env` → handle.
-    expect(classifyRootIdentifier('env', shadowed, 0, { thisField: true, thisHeritage: 'WorkflowEntrypoint<Env>', memberPath: ['DB'] })).toBe('handle');
+    expect(classifyRootIdentifier('env', shadowed, 0, { thisField: true, thisHeritage: ENTRYPOINT_HERITAGE, memberPath: ['DB'] })).toBe('handle');
   });
 });
 
@@ -280,7 +279,7 @@ describe('Spec 70 Q3 — extraction seam threads thisHeritage', () => {
       const call = prepareCall(ast, dynamicSrc);
       expect(call).toBeTruthy();
       const heritage = findEnclosingClassHeritage(ast, tsAdapter, call!, dynamicSrc);
-      expect(heritage).toBe('WorkflowEntrypoint<Env>');
+      expect(heritage).toBe(ENTRYPOINT_HERITAGE);
     });
   });
 
@@ -289,7 +288,7 @@ describe('Spec 70 Q3 — extraction seam threads thisHeritage', () => {
       const sites = extractR3Sites(ast, tsAdapter, literalSrc);
       const site = sites.find((s) => s.thisField);
       expect(site).toBeTruthy();
-      expect(site!.thisHeritage).toBe('WorkflowEntrypoint<Env>');
+      expect(site?.thisHeritage).toBe(ENTRYPOINT_HERITAGE);
     });
   });
 
@@ -298,7 +297,7 @@ describe('Spec 70 Q3 — extraction seam threads thisHeritage', () => {
       const candidates = extractDataAccessCallCandidates(ast, tsAdapter, dynamicSrc);
       const cand = candidates.find((c) => c.handleThisField);
       expect(cand, 'expected a this-rooted candidate').toBeTruthy();
-      expect(cand!.handleThisHeritage).toBe('WorkflowEntrypoint<Env>');
+      expect(cand?.handleThisHeritage).toBe(ENTRYPOINT_HERITAGE);
 
       // Re-fold the provenance-dependent half exactly as the corpus producer's
       // member arm does (`reFoldHandleVerdict`), with the re-derived bindings +

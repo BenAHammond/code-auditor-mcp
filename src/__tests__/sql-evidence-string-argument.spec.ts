@@ -20,7 +20,7 @@ import { createAuditRunner } from '../auditRunner.js';
 import { classifySqlEvidence, isSqlEvidence, leadsWithSqlStatementKeyword } from '../languages/sql/sqlAst.js';
 import { identifyHandle, admitsDbCallSite } from '../languages/provenance/handleIdentification.js';
 import type { CoverageDiagnostic } from '../types.js';
-import type { RootResolutionEnv } from '../languages/provenance/receiverRoot.js';
+import type { RootResolutionEnv } from '../core/provenance/rootClassification.js';
 
 /** Resolution facts where `root` is an un-annotated parameter: declaration-
  *  resolution abstains (`unproven`), so the SQL argument decides. */

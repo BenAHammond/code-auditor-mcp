@@ -23,19 +23,8 @@ import type { AST, LanguageAdapter, ASTNode } from '../types.js';
 import type { Dialect } from '../../facts/sql.js';
 import { dialectForPackage } from '../sql/dialectDetection.js';
 import { receiverIsThisRooted } from '../readers/dataAccessSyntax.js';
-import {
-  buildBindingEnv,
-  classifyRootIdentifier,
-  extractInterfaceFields,
-  type RootResolutionEnv,
-  resolveReceiverRoot,
-  findEnclosingClassHeritage,
-  deriveMemberPath,
-  deriveThisMemberPath,
-  type Binding,
-  getCallExpressionCallee,
-  constructedName,
-} from './receiverRoot.js';
+import { buildBindingEnv, extractInterfaceFields, resolveReceiverRoot, findEnclosingClassHeritage, getCallExpressionCallee, constructedName } from './receiverRoot.js';
+import { classifyRootIdentifier, type RootResolutionEnv, deriveMemberPath, deriveThisMemberPath, type Binding } from '../../core/provenance/rootClassification.js';
 import { identifyHandle } from './handleIdentification.js';
 export { getCallExpressionCallee } from './receiverRoot.js';
 import { DEFAULT_VALIDATOR_PACKAGES } from '../../config/defaults.js';
@@ -46,7 +35,7 @@ import type {
   OwnCall,
   ClassCall,
   ForwardingCall,
-} from './fileScopedProvenance.js';
+} from '../../core/provenance/fileScopedProvenance.js';
 import {
   returnsDbConstruction,
   propagateForwardedSqlParams,
@@ -56,7 +45,7 @@ import {
   propagateProvenanceFromExtract,
   detectDbWrapperFunctionsFromExtract,
   type HandleTypeEnv,
-} from './fileScopedProvenance.js';
+} from '../../core/provenance/fileScopedProvenance.js';
 
 // ═══════════════════════════════════════════════════════════════════════════
 // Types
@@ -64,8 +53,8 @@ import {
 
 // The evidence types live under languages/ so a language module (Go
 // resolution) can carry provenance without importing the analyzers layer.
-export type { ProvenanceReason, ProvenanceEvidence } from '../provenanceEvidence.js';
-import type { ProvenanceEvidence } from '../provenanceEvidence.js';
+export type { ProvenanceReason, ProvenanceEvidence } from '../../facts/provenanceEvidence.js';
+import type { ProvenanceEvidence } from '../../facts/provenanceEvidence.js';
 import { extractProvenancedImports } from './importSeeds.js';
 import { walkAST } from '../astWalk.js';
 import { extractMemberExpressionProperty } from '../memberProperty.js';
@@ -396,7 +385,7 @@ function buildRootEnv(
   bindings: ReadonlyMap<string, Binding>,
   interfaceFields?: ReadonlyMap<string, ReadonlyMap<string, string>>,
 ): RootResolutionEnv {
-  return { catalog: vocabularyOf(adapter, 'receiverInference').handleCatalog, provenance, bindings, interfaceFields, adapter, sourceCode };
+  return { catalog: vocabularyOf(adapter, 'receiverInference').handleCatalog, provenance, bindings, interfaceFields };
 }
 
 /**
@@ -1020,8 +1009,6 @@ export function buildHandleEnv(
     provenance: provenanceContext.dbProvenanced,
     bindings: buildBindingEnv(ast, adapter, sourceCode),
     interfaceFields: extractInterfaceFields(ast, adapter, sourceCode),
-    adapter,
-    sourceCode,
   };
 }
 

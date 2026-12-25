@@ -1,7 +1,7 @@
 /**
  * Moved from phase/receiverConsumers.ts.
  */
-import { EMPTY_HANDLE_CATALOG } from '../vocabulary.js';
+import { EMPTY_HANDLE_CATALOG } from '../../core/provenance/handleCatalog.js';
 import path from 'node:path';
 import type { ProvenanceEvidence } from '../provenance/provenance.js';
 import { identifyHandle, type HandleVerdict } from '../provenance/handleIdentification.js';

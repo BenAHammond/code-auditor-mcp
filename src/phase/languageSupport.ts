@@ -9,7 +9,7 @@
  * named.
  */
 
-import type { SpecifierResolution, HeritageFieldResolver } from '../languages/provenance/receiverRoot.js';
+import type { SpecifierResolution, HeritageFieldResolver } from '../core/provenance/rootClassification.js';
 import { resolveSpecifier, makeHeritageResolver } from '../languages/typescript/specifierResolution.js';
 import { formatFor } from './formats.js';
 import type { AstFile, FactShapes, FloatingCallFact } from './types.js';

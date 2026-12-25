@@ -12,7 +12,8 @@ import { initializeLanguages } from '../src/languages/index.js';
 import { initParsers } from '../src/languages/tree-sitter/parser.js';
 import { LanguageRegistry } from '../src/languages/LanguageRegistry.js';
 import { parseFile } from '../src/languages/adapterBridge.js';
-import { buildBindingEnv, type RootResolutionEnv } from '../src/languages/provenance/receiverRoot.js';
+import { buildBindingEnv } from '../src/languages/provenance/receiverRoot.js';
+import { type RootResolutionEnv } from '../src/core/provenance/rootClassification.js';
 import {
   extractR3Sites,
   extractTsWithinFileProvenance,

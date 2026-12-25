@@ -3,14 +3,14 @@
  * ReceiverModel interface each language implements (src/languages/<language>/
  * receiverModel.ts) and the provenance rehydration the models share.
  */
-import type { HandleCatalog } from '../vocabulary.js';
+import type { HandleCatalog } from '../../core/provenance/handleCatalog.js';
 import type { TsBindingFact, ReceiverActivityFact } from '../../facts/provenance.js';
 import type { Dialect } from '../../facts/sql.js';
 import type { GoCallOnResult } from '../../facts/dataAccess.js';
 import { creditSqlArgumentRoot, type ProvenanceEvidence, type R3Site } from './provenance.js';
 import { identifyHandle, type HandleVerdict, type PackageScopedProvenanceExtract } from './handleIdentification.js';
-import { propagateProvenanceFromExtract, detectDbWrapperFunctionsFromExtract, type FileScopedProvenanceExtract } from './fileScopedProvenance.js';
-import { classifyRootIdentifier, type Binding, type RootResolutionEnv, type SpecifierResolution, type HeritageFieldResolver } from './receiverRoot.js';
+import { propagateProvenanceFromExtract, detectDbWrapperFunctionsFromExtract, type FileScopedProvenanceExtract } from '../../core/provenance/fileScopedProvenance.js';
+import { classifyRootIdentifier, type Binding, type RootResolutionEnv, type SpecifierResolution, type HeritageFieldResolver } from '../../core/provenance/rootClassification.js';
 import { dialectForPackage } from '../sql/dialectDetection.js';
 import { DEFAULT_SQL_DIALECT } from '../sql/sqlAst.js';
 import type { PackageBinding as PackageBindingShape, PackageResolutionEnv } from './packageBindings.js';

@@ -17,13 +17,8 @@ import { vocabularyOf } from '../vocabulary.js';
 import { findInstalledPackage } from '../../utils/installedPackage.js';
 import type { AST, LanguageAdapter } from '../types.js';
 import type { ProvenanceEvidence } from '../provenance/provenance.js';
-import {
-  buildBindingEnv,
-  classifyRootIdentifier,
-  type RootResolutionEnv,
-  type SpecifierResolution,
-  type HeritageFieldResolver,
-} from '../provenance/receiverRoot.js';
+import { buildBindingEnv } from '../provenance/receiverRoot.js';
+import { classifyRootIdentifier, type RootResolutionEnv, type SpecifierResolution, type HeritageFieldResolver } from '../../core/provenance/rootClassification.js';
 import { readClassFieldTypes, type HeritageClassDecl, type HeritageTypeParam } from './dtsClassFields.js';
 import path from 'node:path';
 import type { ImportAliases } from '../languageSupportTypes.js';
@@ -346,7 +341,7 @@ export function isProvablyNonDbDeclaration(
   sourceCode = '',
 ): boolean {
   const bindings = buildBindingEnv(ast, adapter, sourceCode);
-  const env: RootResolutionEnv = { catalog: vocabularyOf(adapter, 'receiverInference').handleCatalog, provenance: new Map(), bindings, adapter, sourceCode };
+  const env: RootResolutionEnv = { catalog: vocabularyOf(adapter, 'receiverInference').handleCatalog, provenance: new Map(), bindings };
   return classifyRootIdentifier(name, env) === 'not-handle';
 }
 

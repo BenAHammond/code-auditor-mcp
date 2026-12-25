@@ -10,7 +10,8 @@ import type { DataAccessScanContext } from '../readers/dataAccessCandidates.js';
 import { NULL_HANDLE_IDENTITY, enclosingCallOf, receiverIsThisRooted, findEnclosingFunctionNode } from '../readers/dataAccessSyntax.js';
 import type { DataAccessSyntax, HandleCallSiteIdentity } from '../readers/dataAccessSyntax.js';
 import { getCallExpressionCallee, extractMemberExpressionProperty, getMemberExpressionReceiver } from '../provenance/provenance.js';
-import { resolveReceiverRoot, isDbShapedRoot, findEnclosingClassHeritage } from '../provenance/receiverRoot.js';
+import { resolveReceiverRoot, findEnclosingClassHeritage } from '../provenance/receiverRoot.js';
+import { isDbShapedRoot } from '../../core/provenance/rootClassification.js';
 import { extractStaticSql, isTemplateLiteral } from '../provenance/sqlLiteral.js';
 
 /**

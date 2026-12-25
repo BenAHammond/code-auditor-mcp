@@ -10,7 +10,7 @@ import type { AST, LanguageAdapter, ASTNode, ResolvedConstant } from '../types.j
 import { getCallExpressionCallee } from '../provenance/provenance.js';
 import type { ProvenanceContext } from '../provenance/provenance.js';
 import { isReceiverRootArgument, resolveReceiverRoot } from '../provenance/receiverRoot.js';
-import type { RootResolutionEnv } from '../provenance/receiverRoot.js';
+import type { RootResolutionEnv } from '../../core/provenance/rootClassification.js';
 import { OrmAdapterRegistry } from '../orm/index.js';
 import type { SchemaAnalyzerConfig, TableReference, UnresolvedQuery, SqlArgReading } from '../../facts/schema.js';
 import { DEFAULT_SQL_DIALECT, isSqlEvidence } from '../sql/sqlAst.js';

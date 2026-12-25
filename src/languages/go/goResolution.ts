@@ -36,7 +36,7 @@ import { walkASTNodesWithState } from '../astWalk.js';
 import type { AST, LanguageAdapter, ASTNode } from '../types.js';
 import { getRawNode } from '../tree-sitter/rawNode.js';
 import { describeUnprovenBinding, GO_FIELD_WORDING } from '../unprovenBinding.js';
-import type { ProvenanceEvidence } from '../provenanceEvidence.js';
+import type { ProvenanceEvidence } from '../../facts/provenanceEvidence.js';
 import type { PackageBinding, PackageBindingKind, PackageResolutionEnv, ValueShape } from '../provenance/packageBindings.js';
 import databasePackages from './database-packages.json' with { type: 'json' };
 import databaseApi from './database-api.json' with { type: 'json' };

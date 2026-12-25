@@ -22,8 +22,8 @@
 import type { ReaderFile } from '../readerFile.js';
 import type { WithinFileProvenanceFact, ProvenanceEvidenceFact, WithinFileOwnCall, TsBindingFact } from '../../facts/provenance.js';
 import type { ProvenanceEvidence } from './provenance.js';
-import type { OwnCall } from './fileScopedProvenance.js';
-import type { Binding } from './receiverRoot.js';
+import type { OwnCall } from '../../core/provenance/fileScopedProvenance.js';
+import type { Binding } from '../../core/provenance/rootClassification.js';
 import { resolutionFor } from './handleIdentification.js';
 
 /** Project a `ProvenanceEvidence` (interface) into its §4-serializable `type`.

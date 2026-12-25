@@ -6,8 +6,8 @@
  * languages layer must not import the analyzers.
  */
 
-export type { ProvenanceReason } from '../facts/provenance.js';
-import type { ProvenanceReason } from '../facts/provenance.js';
+export type { ProvenanceReason } from './provenance.js';
+import type { ProvenanceReason } from './provenance.js';
 
 
 export interface ProvenanceEvidence {

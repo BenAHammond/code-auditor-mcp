@@ -6,7 +6,7 @@
  */
 
 import type { AST, LanguageAdapter } from '../types.js';
-import type { ProvenanceEvidence } from '../provenanceEvidence.js';
+import type { ProvenanceEvidence } from '../../facts/provenanceEvidence.js';
 
 /**
  * The base npm package name of a module specifier — `pg` for `pg`/`pg/lib`,

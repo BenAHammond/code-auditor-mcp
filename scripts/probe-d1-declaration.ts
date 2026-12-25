@@ -13,13 +13,16 @@ import { initializeLanguages } from '../src/languages/index.js';
 import { initParsers } from '../src/languages/tree-sitter/parser.js';
 import { LanguageRegistry } from '../src/languages/LanguageRegistry.js';
 import { parseFile } from '../src/languages/adapterBridge.js';
-import { buildBindingEnv, classifyRootIdentifier, type RootResolutionEnv } from '../src/languages/provenance/receiverRoot.js';
+import { buildBindingEnv } from '../src/languages/provenance/receiverRoot.js';
+import { classifyRootIdentifier, type RootResolutionEnv } from '../src/core/provenance/rootClassification.js';
 import { extractR3Sites, extractTsWithinFileProvenance } from '../src/languages/provenance/provenance.js';
 import { identifyHandle } from '../src/languages/provenance/handleIdentification.js';
 import { classifyBuildProvenance } from '../src/phase/receiverProvenance.js';
 import { DB_PACKAGES } from '../src/languages/typescript/tsEcosystem.js';
 import { readFile, readdir } from 'node:fs/promises';
 import path from 'node:path';
+
+const WORKERS_TYPES = '@cloudflare/workers-types';
 
 const projectRoot = process.argv[2];
 if (!projectRoot) {
@@ -68,10 +71,10 @@ async function main() {
       // type-annotation path change? `classifyRootIdentifier('env')` consults the
       // binding's typeText ('Env'), which classifies the TYPE NAME, not the import
       // package — so the manifest is never read for a parameter-typed receiver.
-      (DB_PACKAGES as Set<string>).add('@cloudflare/workers-types');
+      (DB_PACKAGES as Set<string>).add(WORKERS_TYPES);
       const rootDisposition2 = classifyRootIdentifier('env', env, 0, { thisField: false });
       console.log(`  classifyRootIdentifier('env') AFTER adding manifest entry → ${rootDisposition2}  (unchanged? ${rootDisposition === rootDisposition2})`);
-      (DB_PACKAGES as Set<string>).delete('@cloudflare/workers-types');
+      (DB_PACKAGES as Set<string>).delete(WORKERS_TYPES);
     } finally {
       ast.dispose?.();
     }

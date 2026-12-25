@@ -1,7 +1,8 @@
 /**
  * Go's vocabulary: what the shared readers ask of a Go file (see ../vocabulary.ts).
  */
-import { EMPTY_HANDLE_CATALOG, type LanguageVocabulary } from '../vocabulary.js';
+import { EMPTY_HANDLE_CATALOG } from '../../core/provenance/handleCatalog.js';
+import { type LanguageVocabulary } from '../vocabulary.js';
 import { GO_STUB_SYNTAX } from './stubSyntax.js';
 import { GO_LEFTOVER_SYNTAX } from './leftoverSyntax.js';
 import { GO_SILENCE_SYNTAX } from './silenceSyntax.js';

@@ -12,8 +12,8 @@ import type { AST, LanguageAdapter, ASTNode } from '../types.js';
 import { DB_PACKAGES, handleTypesForPackage } from './tsEcosystem.js';
 import { buildBindingEnv, extractInterfaceFields, getCallExpressionCallee, constructedName, isReceiverRootArgument } from '../provenance/receiverRoot.js';
 import { stripSqlQuotes } from '../provenance/sqlLiteral.js';
-import type { ExpressionDescriptor, FileScopedProvenanceExtract, PropagationRule, OwnCall, ClassCall, ForwardingCall } from '../provenance/fileScopedProvenance.js';
-import type { ProvenanceEvidence } from '../provenanceEvidence.js';
+import type { ExpressionDescriptor, FileScopedProvenanceExtract, PropagationRule, OwnCall, ClassCall, ForwardingCall } from '../../core/provenance/fileScopedProvenance.js';
+import type { ProvenanceEvidence } from '../../facts/provenanceEvidence.js';
 
 /** Check if a module specifier matches a DB package (exact or subpath). */
 function matchesDBPackage(specifier: string): boolean {

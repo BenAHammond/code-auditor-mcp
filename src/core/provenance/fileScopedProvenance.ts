@@ -16,9 +16,9 @@
  * classifyExpressionDescriptor and the wrapper detection dispatch on, and nothing else.
  */
 
-import { classifyRootIdentifier, deriveMemberPath, type Binding, type RootResolutionEnv } from './receiverRoot.js';
-import type { ProvenanceEvidence } from './provenance.js';
-import type { HandleCatalog } from '../vocabulary.js';
+import { classifyRootIdentifier, deriveMemberPath, type Binding, type RootResolutionEnv } from './rootClassification.js';
+import type { ProvenanceEvidence } from '../../facts/provenanceEvidence.js';
+import type { HandleCatalog } from './handleCatalog.js';
 
 export type { ExpressionDescriptor, PropagationRule, ClassCall } from '../../facts/provenance.js';
 import type { ExpressionDescriptor, PropagationRule, ClassCall } from '../../facts/provenance.js';

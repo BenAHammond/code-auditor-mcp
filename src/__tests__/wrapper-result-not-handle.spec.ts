@@ -19,7 +19,7 @@ import { tmpdir } from 'node:os';
 import { initializeLanguages } from '../languages/index.js';
 import { initParsers } from '../languages/tree-sitter/parser.js';
 import { createAuditRunner } from '../auditRunner.js';
-import { returnsDbConstruction, type ExpressionDescriptor } from '../languages/provenance/fileScopedProvenance.js';
+import { returnsDbConstruction, type ExpressionDescriptor } from '../core/provenance/fileScopedProvenance.js';
 import type { ProvenanceEvidence } from '../languages/provenance/provenance.js';
 
 beforeAll(async () => {

@@ -3,7 +3,7 @@
  */
 import { TS_HANDLE_CATALOG } from './tsEcosystem.js';
 import type { ProvenanceEvidence } from '../provenance/provenance.js';
-import { classifyRootIdentifier, type RootResolutionEnv } from '../provenance/receiverRoot.js';
+import { classifyRootIdentifier, type RootResolutionEnv } from '../../core/provenance/rootClassification.js';
 import { identifyHandle, type HandleVerdict } from '../provenance/handleIdentification.js';
 import { extractTableNames } from '../sql/sqlAst.js';
 import { matchesAnyGlob } from '../../utils/globMatch.js';

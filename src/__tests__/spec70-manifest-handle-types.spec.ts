@@ -13,8 +13,11 @@ import { describe, it, expect, beforeAll } from 'vitest';
 import { initializeLanguages, initParsers, LanguageRegistry } from '../languages/index.js';
 import { parseFile } from '../languages/adapterBridge.js';
 import { extractDBProvenancedImports } from '../languages/provenance/provenance.js';
-import { classifyRootIdentifier, type RootResolutionEnv, type Binding } from '../languages/provenance/receiverRoot.js';
+import { classifyRootIdentifier, type RootResolutionEnv, type Binding } from '../core/provenance/rootClassification.js';
 import { handleTypesForPackage, isDbHandleTypeName, DB_HANDLE_TYPES, DB_PACKAGES } from '../languages/typescript/tsEcosystem.js';
+
+const WORKERS_TYPES = '@cloudflare/workers-types';
+const FILLER_LINE = 'export const x = 1;';
 
 beforeAll(async () => {
   initializeLanguages();
@@ -40,15 +43,15 @@ describe('Spec 70 Decision A — manifest handle types', () => {
     expect(handleTypesForPackage('pg')).toBe(DB_HANDLE_TYPES.get('pg'));
     expect(handleTypesForPackage('pg/lib')).toBe(DB_HANDLE_TYPES.get('pg'));
     expect(handleTypesForPackage('mysql2/promise')).toBe(DB_HANDLE_TYPES.get('mysql2'));
-    expect(handleTypesForPackage('@cloudflare/workers-types')).toBe(DB_HANDLE_TYPES.get('@cloudflare/workers-types'));
-    expect(handleTypesForPackage('@cloudflare/workers-types/sub')).toBe(DB_HANDLE_TYPES.get('@cloudflare/workers-types'));
+    expect(handleTypesForPackage(WORKERS_TYPES)).toBe(DB_HANDLE_TYPES.get(WORKERS_TYPES));
+    expect(handleTypesForPackage('@cloudflare/workers-types/sub')).toBe(DB_HANDLE_TYPES.get(WORKERS_TYPES));
     expect(handleTypesForPackage('left-pad')).toBeUndefined();
   });
 
   it('seeds the D1 handle types from @cloudflare/workers-types, but not its non-DB types', () => {
     const names = seededNames([
       "import { D1Database, D1PreparedStatement, KVNamespace, R2Bucket, ExecutionContext } from '@cloudflare/workers-types';",
-      'export const x = 1;',
+      FILLER_LINE,
     ].join('\n'));
     expect(names).toEqual(['D1Database', 'D1PreparedStatement']);
   });
@@ -56,7 +59,7 @@ describe('Spec 70 Decision A — manifest handle types', () => {
   it('seeds a listed named import from pg, and not an unlisted one', () => {
     const names = seededNames([
       "import { Pool, types } from 'pg';",
-      'export const x = 1;',
+      FILLER_LINE,
     ].join('\n'));
     expect(names).toContain('Pool');
     expect(names).not.toContain('types');
@@ -65,7 +68,7 @@ describe('Spec 70 Decision A — manifest handle types', () => {
   it('still seeds a default import (better-sqlite3 Database)', () => {
     const names = seededNames([
       "import Database from 'better-sqlite3';",
-      'export const x = 1;',
+      FILLER_LINE,
     ].join('\n'));
     expect(names).toContain('Database');
   });
@@ -73,7 +76,7 @@ describe('Spec 70 Decision A — manifest handle types', () => {
   it('seeds a renamed named import under its local alias, matching the original name', () => {
     const names = seededNames([
       "import { Pool as PgPool } from 'pg';",
-      'export const x = 1;',
+      FILLER_LINE,
     ].join('\n'));
     expect(names).toEqual(['PgPool']);
   });
@@ -108,12 +111,12 @@ describe('Spec 70 Decision A — type→package resolution in classifyTypeText',
   it('resolves a bare D1Database type annotation to `handle` only with a declared dependency', () => {
     // Ambient arm (Item 3): an unbound handle-type name is credited only when its
     // declaring package is a declared dependency — package.json or tsconfig `types`.
-    expect(dispositionOf('D1Database', new Set(['@cloudflare/workers-types']))).toBe('handle');
+    expect(dispositionOf('D1Database', new Set([WORKERS_TYPES]))).toBe('handle');
     expect(dispositionOf('D1Database')).toBe('unproven');
   });
 
   it('resolves a union carrying a manifest handle type to `handle` only with a declared dependency', () => {
-    expect(dispositionOf('D1Database | null', new Set(['@cloudflare/workers-types']))).toBe('handle');
+    expect(dispositionOf('D1Database | null', new Set([WORKERS_TYPES]))).toBe('handle');
     expect(dispositionOf('D1Database | null')).toBe('unproven');
   });
 
@@ -147,7 +150,7 @@ describe('Spec 70 criterion 9 — type name resolves to its origin before the ma
   }
 
   it('resolves an import from @cloudflare/workers-types to `handle` (matching handle name)', () => {
-    expect(dispositionWith({ D1Database: { kind: 'import', source: '@cloudflare/workers-types' } })).toBe('handle');
+    expect(dispositionWith({ D1Database: { kind: 'import', source: WORKERS_TYPES } })).toBe('handle');
   });
 
   it('resolves an import from a non-manifest package to `unproven`, not `handle`', () => {
@@ -156,7 +159,7 @@ describe('Spec 70 criterion 9 — type name resolves to its origin before the ma
 
   it('resolves an import of a non-handle name from a manifest package to `unproven`', () => {
     // KVNamespace is exported by @cloudflare/workers-types but is not a handle type.
-    expect(dispositionWith({ KVNamespace: { kind: 'import', source: '@cloudflare/workers-types' } }, 'KVNamespace')).toBe('unproven');
+    expect(dispositionWith({ KVNamespace: { kind: 'import', source: WORKERS_TYPES } }, 'KVNamespace')).toBe('unproven');
   });
 
   it('a local `interface D1Database` shadows the ambient manifest name → `unproven`', () => {
@@ -168,7 +171,7 @@ describe('Spec 70 criterion 9 — type name resolves to its origin before the ma
   });
 
   it('an ambient (unbound) manifest handle name resolves `handle` only with a declared dependency', () => {
-    expect(dispositionWith({}, 'D1Database', new Set(['@cloudflare/workers-types']))).toBe('handle');
+    expect(dispositionWith({}, 'D1Database', new Set([WORKERS_TYPES]))).toBe('handle');
     expect(dispositionWith({})).toBe('unproven');
   });
 });
@@ -196,7 +199,7 @@ describe('Spec 70 criterion 10 — a named import from a DB package resolves by 
 
   it('resolves a named import present in the handle list to `handle` (unprovenanced arm)', () => {
     expect(importDisposition('Pool', 'pg')).toBe('handle');
-    expect(importDisposition('D1Database', '@cloudflare/workers-types')).toBe('handle');
+    expect(importDisposition('D1Database', WORKERS_TYPES)).toBe('handle');
   });
 
   it('resolves a named import from a non-manifest package to `unproven`', () => {

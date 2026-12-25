@@ -16,7 +16,8 @@ export { findEnclosingFunctionIdentity, functionIdentityLabel, type FunctionIden
 import type { AST, LanguageAdapter, ASTNode } from '../../../languages/types.js';
 import { getCallExpressionCallee, getMemberExpressionReceiver, extractMemberExpressionProperty, resolveSiteDialect, type ProvenanceContext } from '../../../languages/provenance/provenance.js';
 import { identifyHandle, admitsDbCallSite, type HandleVerdict } from '../../../languages/provenance/handleIdentification.js';
-import { resolveReceiverRoot, buildBindingEnv, extractInterfaceFields, type RootResolutionEnv } from '../../../languages/provenance/receiverRoot.js';
+import { resolveReceiverRoot, buildBindingEnv, extractInterfaceFields } from '../../../languages/provenance/receiverRoot.js';
+import { type RootResolutionEnv } from '../../../core/provenance/rootClassification.js';
 import { SQL_TAG_NAMES } from './config.js';
 import { DEFAULT_MAX_QUERIES_PER_FUNCTION } from '../../../core/queryLimits.js';
 import type { SchemaAnalyzerConfig, TableReference } from '../../../facts/schema.js';
@@ -205,8 +206,6 @@ function dbCallVerdict(
     provenance: provenanceContext.dbProvenanced,
     bindings: buildBindingEnv(ast, adapter, sourceCode),
     interfaceFields: extractInterfaceFields(ast, adapter, sourceCode),
-    adapter,
-    sourceCode,
   };
 
   const dialect =

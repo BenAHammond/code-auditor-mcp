@@ -11,7 +11,7 @@ import type { ProvenanceContext, DetectionMode } from '../provenance/provenance.
 import { extractStaticSql, nodeEnclosesSpan, isTemplateLiteral, isTaggedTemplateSqlCall } from '../provenance/sqlLiteral.js';
 import { isOrmMethod } from '../orm/ormMethods.js';
 import { resolveReceiverRoot } from '../provenance/receiverRoot.js';
-import type { RootResolutionEnv } from '../provenance/receiverRoot.js';
+import type { RootResolutionEnv } from '../../core/provenance/rootClassification.js';
 import type { PackageResolutionEnv } from '../provenance/packageBindings.js';
 import { enclosingCallOf, receiverIsThisRooted, findEnclosingFunctionNode } from './dataAccessSyntax.js';
 import type { DataAccessSyntax, HandleCallSiteIdentity } from './dataAccessSyntax.js';

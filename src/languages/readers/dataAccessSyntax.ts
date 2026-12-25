@@ -10,7 +10,7 @@ import type { ASTNode, LanguageAdapter, AST } from '../types.js';
 import type { GoCallOnResult } from '../../facts/dataAccess.js';
 import type { DataAccessScanContext } from './dataAccessCandidates.js';
 import type { PackageResolutionEnv } from '../provenance/packageBindings.js';
-import type { ProvenanceEvidence } from '../provenanceEvidence.js';
+import type { ProvenanceEvidence } from '../../facts/provenanceEvidence.js';
 
 /** The handle-verdict identity of `handleVerdictForCall`'s `CallSite` — the
  *  enclosing-call callee for a template, the node's own callee otherwise — captured

@@ -23,7 +23,7 @@ import { tmpdir } from 'node:os';
 import { initializeLanguages } from '../languages/index.js';
 import { initParsers } from '../languages/tree-sitter/parser.js';
 import { createAuditRunner } from '../auditRunner.js';
-import { provenanceCoversMemberPath } from '../languages/provenance/receiverRoot.js';
+import { provenanceCoversMemberPath } from '../core/provenance/rootClassification.js';
 
 beforeAll(async () => {
   initializeLanguages();

@@ -28,10 +28,10 @@ import type { ImportSpecifiersFact, ExportSymbolFact } from '../facts/imports.js
 import type { GoPackageBindingFact, GoPackageBinding } from '../facts/packageBindings.js';
 import { type ProvenanceEvidence } from '../languages/provenance/provenance.js';
 import { resolutionFor, type WithinFileProvenanceExtract, type PackageScopedProvenanceExtract } from '../languages/provenance/handleIdentification.js';
-import { type FileScopedProvenanceExtract } from '../languages/provenance/fileScopedProvenance.js';
+import { type FileScopedProvenanceExtract } from '../core/provenance/fileScopedProvenance.js';
 import { inRepoFileSet, type FileProvenance, type FileExports, type UnresolvedImport } from '../languages/receiverResolution.js';
 import type { ImportAliases } from '../languages/languageSupportTypes.js';
-import type { SpecifierResolution } from '../languages/provenance/receiverRoot.js';
+import type { SpecifierResolution } from '../core/provenance/rootClassification.js';
 import type { PackageBinding } from '../languages/provenance/receiverModel.js';
 import { bindingFromFact } from '../languages/provenance/receiverModel.js';
 
