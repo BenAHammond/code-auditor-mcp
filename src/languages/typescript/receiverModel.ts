@@ -83,7 +83,7 @@ export function fileScopedHandleVerdict(id: HandleIdentity, env: FileReceiverEnv
         bindings: new Map(),
         withinFileProvenance: new Map(),
         sqlDialect: dialect,
-        resolution: { dialect: 'ts', env: resolutionEnv },
+        resolution: { dialect: 'file-scoped', env: resolutionEnv },
       },
     );
   }
@@ -108,7 +108,7 @@ export function fileScopedHandleVerdict(id: HandleIdentity, env: FileReceiverEnv
         bindings: new Map(),
         withinFileProvenance: new Map(),
         sqlDialect: dialect,
-        resolution: { dialect: 'ts', env: resolutionEnv },
+        resolution: { dialect: 'file-scoped', env: resolutionEnv },
       },
     );
   }

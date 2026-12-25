@@ -42,7 +42,7 @@ import type { Dialect } from '../../facts/sql.js';
 import type { AST, LanguageAdapter } from '../types.js';
 import { describeUnprovenBinding, TYPESCRIPT_FIELD_WORDING, type UnprovenBinding, type UnprovenFieldWording } from '../unprovenBinding.js';
 import { classifyRootIdentifier, deriveMemberPath, deriveThisMemberPath, literalBoundRootReason, type RootResolutionEnv } from './receiverRoot.js';
-import type { GoBinding, GoResolutionEnv } from '../go/goResolution.js';
+import type { PackageBinding, PackageResolutionEnv } from './packageBindings.js';
 import { classifySqlEvidence, isSqlEvidence, DEFAULT_SQL_DIALECT } from '../sql/sqlAst.js';
 import type { ProvenanceEvidence } from '../provenanceEvidence.js';
 import type { FileScopedProvenanceExtract, HandleTypeEnv } from './tsExpressionDescriptor.js';
@@ -155,8 +155,8 @@ export interface CallSite {
  * receiver, so it resolves `not-handle` without an environment).
  */
 export type ResolutionEnv =
-  | { readonly dialect: 'ts'; readonly env: RootResolutionEnv }
-  | { readonly dialect: 'go'; readonly env: GoResolutionEnv }
+  | { readonly dialect: 'file-scoped'; readonly env: RootResolutionEnv }
+  | { readonly dialect: 'package-scoped'; readonly env: PackageResolutionEnv }
   | { readonly dialect: 'none'; readonly env: null };
 
 /**
@@ -177,7 +177,7 @@ export interface ResolutionFacts {
   readonly bindings: ReadonlyMap<string, string>;
   /** identifier → evidence source text (within-file provenance). */
   readonly withinFileProvenance: ReadonlyMap<string, string>;
-  /** The deep resolution environment (TS / Go / none) the classifier reads. */
+  /** The deep resolution environment (file-scoped / package-scoped / none) the classifier reads. */
   readonly resolution: ResolutionEnv;
   /** The corpus's named SQL dialect, or `null` when it cannot be determined. The
    *  `sql-argument` source reads this to parse a SQL literal; when it is `null`
@@ -235,7 +235,7 @@ export type WithinFileProvenanceExtract =
  *  `GoBinding.value` is a {@link GoValueDescriptor}, never a live node). */
 export interface PackageScopedProvenanceExtract {
   readonly imports: ReadonlyMap<string, string>;
-  readonly bindings: ReadonlyMap<string, GoBinding>;
+  readonly bindings: ReadonlyMap<string, PackageBinding>;
 }
 
 export interface ResolutionImplementation {
@@ -260,7 +260,7 @@ export interface ResolutionImplementation {
   classify(
     extract: WithinFileProvenanceExtract,
     extraSeeds?: ReadonlyMap<string, ProvenanceEvidence>,
-    packageBindings?: ReadonlyMap<string, GoBinding>,
+    packageBindings?: ReadonlyMap<string, PackageBinding>,
     typeEnv?: HandleTypeEnv,
   ): Map<string, ProvenanceEvidence>;
 }

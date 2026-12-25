@@ -331,7 +331,7 @@ describe('Spec 70 Q3 — extraction seam threads thisHeritage', () => {
           bindings: new Map(),
           withinFileProvenance: new Map(),
           sqlDialect: null,
-          resolution: { dialect: 'ts', env },
+          resolution: { dialect: 'file-scoped', env },
         },
       );
       expect(verdict.kind).toBe('handle');

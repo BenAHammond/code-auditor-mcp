@@ -217,7 +217,7 @@ function dbCallVerdict(
     bindings: new Map(),
     withinFileProvenance: new Map(),
     sqlDialect: dialect,
-    resolution: { dialect: 'ts', env },
+    resolution: { dialect: 'file-scoped', env },
   });
 
   // Bare-identifier call (`query(…)` / `d1(…)`): a provenanced wrapper or a

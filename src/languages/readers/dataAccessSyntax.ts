@@ -9,8 +9,7 @@
 import type { ASTNode, LanguageAdapter, AST } from '../types.js';
 import type { GoCallOnResult } from '../../facts/dataAccess.js';
 import type { DataAccessScanContext } from './dataAccessCandidates.js';
-import type { extractGoSqlTemplate } from '../go/goStaticSql.js';
-import type { GoResolutionEnv } from '../go/goResolution.js';
+import type { PackageResolutionEnv } from '../provenance/packageBindings.js';
 import type { ProvenanceEvidence } from '../provenanceEvidence.js';
 
 /** The handle-verdict identity of `handleVerdictForCall`'s `CallSite` — the
@@ -111,7 +110,7 @@ export interface DataAccessSyntax {
   /** Hook: the package-scoped receiver environment (bindings, imports, provenance)
    *  a language whose bindings span a package resolves through; absent when the
    *  language's receivers resolve within the file. */
-  packageEnv?(ast: AST, adapter: LanguageAdapter, sourceCode: string, provenance: ReadonlyMap<string, ProvenanceEvidence>): GoResolutionEnv;
+  packageEnv?(ast: AST, adapter: LanguageAdapter, sourceCode: string, provenance: ReadonlyMap<string, ProvenanceEvidence>): PackageResolutionEnv;
   /** The call's static SQL text, or null. */
   staticSql(node: ASTNode, scan: DataAccessScanContext): string | null;
   /** Whether a member/selector call's receiver root may be a database handle. */
@@ -123,7 +122,7 @@ export interface DataAccessSyntax {
   /** Every SQL text the call may send through a variable it names, joined, or null: evidence the call carries SQL when no single statement reads. */
   sentSqlText(node: ASTNode, adapter: LanguageAdapter): string | null;
   /** The call's SQL template (placeholders kept), or null. */
-  sqlTemplate(node: ASTNode, adapter: LanguageAdapter): ReturnType<typeof extractGoSqlTemplate> | null;
+  sqlTemplate(node: ASTNode, adapter: LanguageAdapter): string | null;
   /** Whether an interpolated SQL string is recorded as a skeleton (template literals). */
   interpolationSkeletons: boolean;
   /** Whether a reviewed suppression in this language's syntax covers a SQL

@@ -16,7 +16,7 @@ import {
 export const goResolution: ResolutionImplementation = {
   format: 'go',
   resolveRoot(site, facts) {
-    if (facts.resolution.dialect !== 'go') {
+    if (facts.resolution.dialect !== 'package-scoped') {
       return { root: site.root, disposition: 'unproven', reason: 'missing Go resolution environment' };
     }
     const env = facts.resolution.env;

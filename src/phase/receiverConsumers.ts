@@ -444,7 +444,7 @@ function admitDbCall(
     bindings: new Map(),
     withinFileProvenance: new Map(),
     sqlDialect: dialect,
-    resolution: { dialect: 'ts' as const, env: resolutionEnv },
+    resolution: { dialect: 'file-scoped' as const, env: resolutionEnv },
   };
 
   if (call.calleeType === 'identifier') {

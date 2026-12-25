@@ -37,6 +37,7 @@ import type { AST, LanguageAdapter, ASTNode } from '../types.js';
 import { getRawNode } from '../tree-sitter/rawNode.js';
 import { describeUnprovenBinding, GO_FIELD_WORDING } from '../unprovenBinding.js';
 import type { ProvenanceEvidence } from '../provenanceEvidence.js';
+import type { PackageBinding, PackageBindingKind, PackageResolutionEnv, ValueShape } from '../provenance/packageBindings.js';
 import databasePackages from './database-packages.json' with { type: 'json' };
 import databaseApi from './database-api.json' with { type: 'json' };
 import stdlibPackages from './stdlib-packages.json' with { type: 'json' };
@@ -139,15 +140,7 @@ const GO_NON_HANDLE_TYPES: ReadonlySet<string> = new Set([
 export type GoRootDisposition = 'handle' | 'not-handle' | 'unproven';
 
 /** How a name is bound in a Go file's scope. */
-export type GoBindingKind =
-  | 'import'
-  | 'variable'
-  | 'parameter'
-  | 'field'
-  | 'function'
-  | 'method'
-  | 'type'
-  | 'const';
+export type GoBindingKind = PackageBindingKind;
 
 /**
  * A serializable projection of a Go value/initializer expression — the structure
@@ -162,29 +155,10 @@ export type GoBindingKind =
  * hops). It is the Go counterpart of the TypeScript `ValueDescriptor`
  * (`receiverRoot.ts`).
  */
-export interface GoValueDescriptor {
-  readonly type: string;
-  readonly text: string;
-  readonly function?: GoValueDescriptor | null;
-  readonly operand?: GoValueDescriptor | null;
-  readonly typeNode?: GoValueDescriptor | null;
-}
+export type GoValueDescriptor = ValueShape;
 
 /** A single Go binding: how a name is declared. */
-export interface GoBinding {
-  kind: GoBindingKind;
-  /** Import source path (kind === 'import'). */
-  source?: string;
-  /** Type-annotation text (variable / parameter / field). */
-  typeText?: string;
-  /** Return-type text (function / method) — `(*sql.DB, error)`. */
-  returnTypeText?: string;
-  /** Initializer / value expression (variable / field), serializable. */
-  value?: GoValueDescriptor;
-  /** The start offset of the function that declares it, for a parameter or
-   *  local; absent at package level. Its values resolve in that function. */
-  scope?: number;
-}
+export type GoBinding = PackageBinding;
 
 /**
  * Project a live tree-sitter value node onto a {@link GoValueDescriptor}. Bounded
@@ -221,19 +195,7 @@ function describeGoValue(raw: RawNode, depth = 4): GoValueDescriptor {
  *  `classifyGoValue`) is a pure function of the serializable maps, so
  *  {@link classifyGoBindings} (the corpus-side, no-AST arm of
  *  `buildGoWithinFileProvenance`) builds an env without them. */
-export interface GoResolutionEnv {
-  provenance: ReadonlyMap<string, ProvenanceEvidence>;
-  bindings: ReadonlyMap<string, GoBinding>;
-  /** package-name → import path (e.g. `sql` → `database/sql`). */
-  imports: ReadonlyMap<string, string>;
-  adapter?: LanguageAdapter;
-  sourceCode?: string;
-  /** Package-scope declarations from *other* files in the same Go package. */
-  packageBindings?: ReadonlyMap<string, GoBinding>;
-  /** The start offset of the function a name is used in: its parameters and
-   *  locals are looked up before the file's first binding of that name. */
-  scope?: number;
-}
+export type GoResolutionEnv = PackageResolutionEnv;
 
 /** The node types that open a Go function scope. */
 const GO_SCOPE_NODES: ReadonlySet<string> = new Set(['function_declaration', 'method_declaration', 'func_literal']);

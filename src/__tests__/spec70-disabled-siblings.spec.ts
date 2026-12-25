@@ -60,7 +60,7 @@ function verdict(opts: {
       bindings: new Map(),
       withinFileProvenance: new Map(),
       sqlDialect: 'postgresql',
-      resolution: { dialect: 'ts', env },
+      resolution: { dialect: 'file-scoped', env },
     },
   );
 }

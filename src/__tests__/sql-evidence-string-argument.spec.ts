@@ -26,7 +26,7 @@ import type { RootResolutionEnv } from '../languages/provenance/receiverRoot.js'
  *  resolution abstains (`unproven`), so the SQL argument decides. */
 function parameterFacts(root: string): Parameters<typeof identifyHandle>[1] {
   const env = { provenance: new Map(), bindings: new Map([[root, { kind: 'parameter' }]]), adapter: undefined, sourceCode: '' } as unknown as RootResolutionEnv;
-  return { imports: new Map(), typeAnnotations: new Map(), bindings: new Map(), withinFileProvenance: new Map(), sqlDialect: null, resolution: { dialect: 'ts', env } };
+  return { imports: new Map(), typeAnnotations: new Map(), bindings: new Map(), withinFileProvenance: new Map(), sqlDialect: null, resolution: { dialect: 'file-scoped', env } };
 }
 
 beforeAll(async () => {

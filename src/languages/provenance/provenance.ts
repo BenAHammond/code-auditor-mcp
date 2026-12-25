@@ -552,7 +552,7 @@ export function applySqlArgumentInference(
         bindings: new Map(),
         withinFileProvenance: new Map(),
         sqlDialect,
-        resolution: { dialect: 'ts', env },
+        resolution: { dialect: 'file-scoped', env },
       },
     );
 

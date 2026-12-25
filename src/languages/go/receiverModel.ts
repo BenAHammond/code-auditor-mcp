@@ -74,7 +74,7 @@ export function packageScopedHandleVerdict(id: HandleIdentity, env: FileReceiver
       bindings: new Map(),
       withinFileProvenance: new Map(),
       sqlDialect: sqlDialect ?? null,
-      resolution: { dialect: 'go', env: scoped },
+      resolution: { dialect: 'package-scoped', env: scoped },
     },
   );
 }

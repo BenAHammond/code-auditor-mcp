@@ -12,11 +12,11 @@ import { propagateProvenanceFromExtract, detectDbWrapperFunctionsFromExtract, ty
 import { classifyRootIdentifier, type Binding, type RootResolutionEnv, type SpecifierResolution, type HeritageFieldResolver } from './receiverRoot.js';
 import { dialectForPackage } from '../sql/dialectDetection.js';
 import { DEFAULT_SQL_DIALECT } from '../sql/sqlAst.js';
-import type { GoResolutionEnv, GoBinding } from '../go/goResolution.js';
+import type { PackageBinding as PackageBindingShape, PackageResolutionEnv } from './packageBindings.js';
 
 /** A binding visible across its package scope (Go: a package-level declaration
  *  in any file of the package), as the package-scoped receiver model reads it. */
-export type PackageBinding = GoBinding;
+export type PackageBinding = PackageBindingShape;
 
 /** Rehydrate a `TsBindingFact` back to the `Binding` interface. Exported so the
  *  `receiver-activity` rehydrator (receiverConsumers.ts) reads bindings through the
@@ -136,7 +136,7 @@ export function applyR3FromSites(
         bindings: new Map(),
         withinFileProvenance: new Map(),
         sqlDialect,
-        resolution: { dialect: 'ts', env },
+        resolution: { dialect: 'file-scoped', env },
       },
     );
 
@@ -162,7 +162,7 @@ export interface FileReceiverEnv {
   dbProvenanced: ReadonlyMap<string, ProvenanceEvidence>;
   bindings: ReadonlyMap<string, Binding>;
   bindingsByScope: ReadonlyMap<string, ReadonlyMap<number, Binding>>;
-  packageEnv: GoResolutionEnv | undefined;
+  packageEnv: PackageResolutionEnv | undefined;
   interfaceFields: ReadonlyMap<string, ReadonlyMap<string, string>> | undefined;
   sqlDialect: Dialect | null;
   declaredTypePackages: ReadonlySet<string> | undefined;
@@ -241,7 +241,7 @@ export type FoldResult = {
   dbProvenanced: ReadonlyMap<string, ProvenanceEvidence>;
   bindings: ReadonlyMap<string, Binding>;
   bindingsByScope: ReadonlyMap<string, ReadonlyMap<number, Binding>>;
-  packageEnv: GoResolutionEnv | undefined;
+  packageEnv: PackageResolutionEnv | undefined;
   interfaceFields: ReadonlyMap<string, ReadonlyMap<string, string>> | undefined;
 };
 

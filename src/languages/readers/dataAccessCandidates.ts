@@ -12,7 +12,7 @@ import { extractStaticSql, nodeEnclosesSpan, isTemplateLiteral, isTaggedTemplate
 import { isOrmMethod } from '../provenance/tsEcosystem.js';
 import { resolveReceiverRoot } from '../provenance/receiverRoot.js';
 import type { RootResolutionEnv } from '../provenance/receiverRoot.js';
-import type { GoResolutionEnv } from '../go/goResolution.js';
+import type { PackageResolutionEnv } from '../provenance/packageBindings.js';
 import { enclosingCallOf, receiverIsThisRooted, findEnclosingFunctionNode } from './dataAccessSyntax.js';
 import type { DataAccessSyntax, HandleCallSiteIdentity } from './dataAccessSyntax.js';
 
@@ -177,7 +177,7 @@ export interface DataAccessScanContext {
   handleEnv?: RootResolutionEnv;
   /** Per-file package-scoped binding environment `identifyHandle` reads, for a
    *  language whose bindings span a package. Built once per file; absent otherwise. */
-  packageEnv?: GoResolutionEnv;
+  packageEnv?: PackageResolutionEnv;
   /** Item B — the derived vendor method sets (eager I/O, table verbs, join
    *  verbs), resolved per-run from the tree under analysis. The loop-query and
    *  ORM discriminators read these instead of the deleted module-level constants;
@@ -2440,7 +2440,7 @@ export function buildPackageEnv(
   adapter: LanguageAdapter,
   sourceCode: string,
   provenanceContext: ProvenanceContext,
-): GoResolutionEnv | undefined {
+): PackageResolutionEnv | undefined {
   return syntaxOf(adapter).packageEnv?.(ast, adapter, sourceCode, provenanceContext.dbProvenanced);
 }
 

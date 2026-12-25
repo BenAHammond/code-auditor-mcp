@@ -17,7 +17,7 @@ import { classifyTsWithinFileProvenance } from '../provenance/tsExpressionDescri
 export const typescriptResolution: ResolutionImplementation = {
   format: 'typescript',
   resolveRoot(site, facts) {
-    if (facts.resolution.dialect !== 'ts') {
+    if (facts.resolution.dialect !== 'file-scoped') {
       return { root: site.root, disposition: 'unproven', reason: 'missing TypeScript resolution environment' };
     }
     const env = facts.resolution.env;
