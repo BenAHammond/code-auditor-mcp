@@ -35,7 +35,7 @@ import {
   type CoverageDiagnostic,
   type ConventionMiningConfig,
 } from './types.js';
-import { discoverFiles, discoverFilesDetailed, getSourceExtensions, isScriptSource, sourceExtensionOf } from './utils/fileDiscovery.js';
+import { discoverFiles, discoverFilesDetailed, getSourceExtensions, sourceExtensionOf, getLanguageFromPath } from './utils/fileDiscovery.js';
 import { compileGlobList } from './utils/globLists.js';
 import { FileAccounting } from './services/fileAccounting.js';
 import { findLikelyBuildOutput } from './utils/likelyBuildOutput.js';
@@ -48,7 +48,7 @@ import { readProjectLintThresholds, thresholdsToAnalyzerConfig } from './config/
 import { computeThresholdSources } from './config/effectiveConfig.js';
 import { applyPresets, getPreset, type Preset } from './presets/presets.js';
 import { generateReport } from './reporting/reportGenerator.js';
-import { extractFunctionsFromFile } from './functionScanner.js';
+import { functionRowsForSource, hasFunctionRows } from './codeIndex/functionRows.js';
 import { isMcpDebugEnabled, logMcpDebug, logMcpInfo } from './mcpDiagnostics.js';
 import { loadBaseline, matchFindings, hashBaseline } from './baseline.js';
 import { applyDismissals } from './dismissals.js';
@@ -664,9 +664,9 @@ async function collectIndexedFunctions(
       message: 'Collecting functions from files...'
     });
 
-    // Collect functions from TypeScript/JavaScript files
-    // Note: Go files will be indexed by the Universal SOLID analyzer directly
-    const scriptFiles = files.filter(isScriptSource);
+    // Every file of a language whose functions are indexed, read by the same
+    // row builder the audit's own index write uses.
+    const scriptFiles = files.filter((f) => hasFunctionRows(getLanguageFromPath(f)));
 
     logMcpInfo('function-indexing', 'extracting functions from script files', {
       scriptFileCount: scriptFiles.length
@@ -683,7 +683,7 @@ async function collectIndexedFunctions(
             total: scriptFiles.length
           });
         }
-        const fileFunctions = await extractFunctionsFromFile(scriptFiles[i], {
+        const fileFunctions = await functionRowsForSource(await fs.readFile(scriptFiles[i], 'utf8'), scriptFiles[i], {
           unusedImportsConfig: mergedOptions.unusedImportsConfig
         });
         collectedFunctions.push(...fileFunctions);
@@ -854,6 +854,9 @@ function buildPipelineAnalyzerConfig(
   for (const name of analyzers) {
     pipelineAnalyzerConfig[name] = { ...(mergedOptions.analyzerConfigs?.[name] ?? {}) };
   }
+  // The function-index visitor writes each row's unused imports under the
+  // audit's unused-import settings.
+  pipelineAnalyzerConfig['function-index'] = { unusedImportsConfig: mergedOptions.unusedImportsConfig };
   // Spec 70 R1 — the corpus's dialect is threaded to the data-access analyzer
   // (whose SQL-content facts parse rather than regex) and to DB-receiver
   // resolution. Explicit config (`databaseType`) overrides detection; otherwise

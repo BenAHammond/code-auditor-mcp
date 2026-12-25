@@ -26,7 +26,6 @@ import * as crypto from 'crypto';
 import type { AST, LanguageAdapter, ASTNode, RecordParts } from '../types.js';
 import { buildLocationIndex, locationKey } from '../locationIndex.js';
 import type { CodeBlockFact } from '../../facts/codeBlocks.js';
-import { buildGoImportMap } from '../go/goResolution.js';
 import { isPackageSpecifier } from '../typescript/moduleSpecifier.js';
 import path from 'node:path';
 import { nearestTsconfigAliases, isTsconfigPathsAlias } from '../../graph/importClassification.js';
@@ -351,5 +350,5 @@ export function extractCodeBlocks(file: ReaderFile): CodeBlockFact[] {
 
 /** Languages whose library bindings are read their own way (Go: every imported package name). */
 const LIBRARY_BINDING_READERS: Readonly<Record<string, (ctx: BlockContext) => ReadonlySet<string>>> = {
-  go: (ctx) => new Set(buildGoImportMap(ctx.ast, ctx.adapter).keys()),
+  go: (ctx) => new Set(ctx.adapter.extractImports(ctx.ast).flatMap((imp) => imp.specifiers.map((s) => s.name))),
 };

@@ -13,15 +13,10 @@
 import { promises as fs } from 'fs';
 import {
   parseFile,
-  getNodeText,
-  getLineAndColumn,
-  hasModifier,
-  calculateComplexity,
-  isExported,
   getNodeName,
+  walkAST,
 } from './adapterBridge.js';
 import type { AST, ASTNode } from './types.js';
-import { isFunctionType, isClassType } from './tree-sitter/converter.js';
 
 // ---------------------------------------------------------------------------
 // Re-export adapter bridge functions for consumers that already import from here
@@ -90,100 +85,9 @@ export async function parseTypeScriptFile(filePath: string): Promise<ParseResult
 // Extract exports
 // ---------------------------------------------------------------------------
 
-/**
- * Extract export statements from an AST.
- *
- * @param ast - The parsed AST to walk for export nodes.
- * @param sourceCode - The original source text for name extraction.
- * @returns The list of exported declarations.
- */
-export function getExports(ast: AST, sourceCode: string): ExportInfo[] {
-  const exports: ExportInfo[] = [];
-
-  // Walk the AST to find exported nodes
-  function visit(node: ASTNode): void {
-    // export_statement — covers "export { x }", "export default X", "export const X"
-    if (node.type === 'export_statement') {
-      for (const child of node.children ?? []) {
-        const line = child.location?.start?.line ?? 1;
-
-        // export default expr
-        if (child.type === 'function_declaration') {
-          const name = child.children?.find((c) => c.type === 'identifier');
-          exports.push({
-            name: name ? getNodeText(name, sourceCode) : 'default',
-            type: 'function',
-            isDefault: true,
-            line,
-          });
-        } else if (child.type === 'class_declaration') {
-          const name = child.children?.find((c) => c.type === 'identifier' || c.type === 'type_identifier');
-          exports.push({
-            name: name ? getNodeText(name, sourceCode) : 'default',
-            type: 'class',
-            isDefault: true,
-            line,
-          });
-        } else if (child.type === 'lexical_declaration') {
-          for (const decl of child.children ?? []) {
-            if (decl.type === 'variable_declarator') {
-              const name = decl.children?.find((c) => c.type === 'identifier');
-              if (name) {
-                exports.push({ name: getNodeText(name, sourceCode), type: 'const', isDefault: false, line });
-              }
-            }
-          }
-        } else if (child.type === 'export_clause') {
-          for (const spec of child.children ?? []) {
-            if (spec.type === 'export_specifier') {
-              const name = spec.children?.find((c) => c.type === 'identifier');
-              if (name) {
-                exports.push({ name: getNodeText(name, sourceCode), type: 'const', isDefault: false, line: child.location?.start?.line ?? 1 });
-              }
-            }
-          }
-        }
-      }
-    }
-
-    for (const c of node.children ?? []) visit(c);
-  }
-
-  visit(ast.root);
-  return exports;
-}
-
 // ---------------------------------------------------------------------------
 // Find nodes by type
 // ---------------------------------------------------------------------------
-
-/**
- * Find all ASTNode matching a type string (replaces ts.SyntaxKind enum).
- *
- * @param ast - The AST node to search within.
- * @param type - The tree-sitter node type to match.
- * @returns All matching AST nodes.
- */
-export function findNodesByType(
-  ast: ASTNode,
-  type: string
-): ASTNode[] {
-  const results: ASTNode[] = [];
-
-  function walk(node: ASTNode): void {
-    if (node.type === type) {
-      results.push(node);
-    }
-    if (node.children) {
-      for (const child of node.children) {
-        walk(child);
-      }
-    }
-  }
-
-  walk(ast);
-  return results;
-}
 
 /**
  * Kept for backward compatibility — returns ASTNode[] where each node's type
@@ -197,7 +101,11 @@ export function findNodesByKind(
   ast: ASTNode,
   kind: string
 ): ASTNode[] {
-  return findNodesByType(ast, kind);
+  const results: ASTNode[] = [];
+  walkAST(ast, (node) => {
+    if (node.type === kind) results.push(node);
+  });
+  return results;
 }
 
 // ---------------------------------------------------------------------------

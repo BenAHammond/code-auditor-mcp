@@ -429,33 +429,22 @@ class GoAnalysis extends GoTraversalHelpers {
   }
 
   protected buildImportInfo(spec: TreeSitterNode): ImportInfo | null {
-    let source = '';
-    let alias: string | undefined;
-
-    for (const child of spec.namedChildren) {
-      if (
-        child.type === 'interpreted_string_literal' ||
-        child.type === 'raw_string_literal'
-      ) {
-        source = child.text.slice(1, -1);
-      } else if (
-        child.type === 'package_identifier' ||
-        child.type === 'identifier'
-      ) {
-        alias = child.text;
-      }
-    }
+    const source = spec.childForFieldName('path')?.text.slice(1, -1) ?? '';
+    const alias = spec.childForFieldName('name')?.text;
 
     if (!source) return null;
 
+    // A Go import binds one name to the whole package: its alias, else the
+    // package name (the path's last segment). `_` (side effects only) and `.`
+    // (declarations merged into the file's scope) bind no name.
+    const binding = alias ?? defaultPackageName(source);
     return {
       source,
-      specifiers: [
+      specifiers: alias === '_' || alias === '.' ? [] : [
         {
-          name: source,
-          alias,
+          name: binding,
           isDefault: false,
-          isNamespace: false,
+          isNamespace: true,
         },
       ],
       location: toSourceLocation(spec),

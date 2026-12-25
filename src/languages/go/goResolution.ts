@@ -288,34 +288,21 @@ function unquote(text: string): string {
 }
 
 /**
- * Build the package-name → import-path map for one Go file.
- *
- * Handles both `import "database/sql"` (single) and the parenthesized
- * `import ( "database/sql"; alias "fmt" )` form — the latter is the shape
- * `adapter.extractImports` misses (its `import_declaration` iteration only
- * sees the `import_spec_list` wrapper, not the `import_spec` children). Dot and
- * blank imports (`. "x"`, `_ "x"`) are skipped: they contribute no package name.
+ * The package-name → import-path map for one Go file: each import's binding
+ * (its alias, else its package name) as the adapter reports it. Dot and blank
+ * imports bind no name and are absent.
  *
  * @param ast the parsed Go file AST
- * @param adapter the language adapter used to find `import_spec` nodes
+ * @param adapter the Go language adapter
  * @returns the package-name → import-path map for this file
  */
 export function buildGoImportMap(ast: AST, adapter: LanguageAdapter): Map<string, string> {
   const imports = new Map<string, string>();
-  const specs = adapter.findNodes(ast, { custom: (n: ASTNode) => n.type === 'import_spec' });
-  for (const spec of specs) {
-    const entry = importSpecEntry(getRawNode(spec));
-    if (entry) imports.set(entry[0], entry[1]);
-  }
+  for (const imp of adapter.extractImports(ast)) for (const spec of imp.specifiers) imports.set(spec.name, imp.source);
   return imports;
 }
 
-/**
- * One `import_spec` as `[package name, import path]`.
- *
- * @param raw An `import_spec` node.
- * @returns The pair, or null for a dot/blank import or a spec with no path.
- */
+/** One `import_spec`'s binding: [package name, import path], or null for a dot or blank import. */
 function importSpecEntry(raw: RawNode): [string, string] | null {
   const pathNode = raw.childForFieldName('path');
   const source = pathNode ? unquote(pathNode.text) : null;

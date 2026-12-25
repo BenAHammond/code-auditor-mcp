@@ -187,9 +187,8 @@ export function packageResolverFor(imports: readonly ImportInfo[]): PackageResol
   const byName = new Map<string, string>();
   for (const imp of imports) {
     for (const spec of imp.specifiers) {
-      const goPackage = spec.name === imp.source && !spec.isDefault && !spec.isNamespace;
-      const local = spec.isNamespace ? spec.alias ?? spec.name : goPackage ? spec.alias ?? imp.source.split('/').pop() : undefined;
-      if (local && local !== '_' && local !== '.') byName.set(local.toLowerCase(), imp.source);
+      const local = spec.isNamespace ? spec.alias ?? spec.name : undefined;
+      if (local) byName.set(local.toLowerCase(), imp.source);
     }
   }
   return (localName) => byName.get(localName.toLowerCase()) ?? null;

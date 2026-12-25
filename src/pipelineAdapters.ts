@@ -14,9 +14,10 @@
  *   - Invariants: Stage 3 reducer — receives full file list, runs rule engine
  */
 
-import { mayHoldJsx } from './languages/jsx.js';
 import { resolvesReceiversByPackage } from './languages/policies.js';
-import { declaredFunctionCalls } from './languages/readers/localCallees.js';
+import { functionRows, hasFunctionRows, type FunctionRow } from './codeIndex/functionRows.js';
+import { functionRow } from './codeIndex/functionIndex.js';
+import { formatFor } from './phase/formats.js';
 import { createHash } from 'crypto';
 import path from 'path';
 import { MIGRATED_RULES } from './phase/rules/registry.js';
@@ -26,38 +27,19 @@ import type {
   Stage2Visitor,
   Stage3Reducer,
   Stage4Reducer,
-  Violation,
   VisitorContext,
   ReducerContext,
-  CoverageDiagnostic,
+  AuditOptions,
 } from './types.js';
 import type { AST, ASTNode, LanguageAdapter } from './languages/types.js';
-import { collectLuaFunctions, luaDocTagRecord } from './languages/lua/luaSyntax.js';
-import { readLuaModule, luaFunctionGraphMetadata } from './languages/lua/luaModules.js';
-import { getRawNode } from './languages/tree-sitter/rawNode.js';
 import { TYPESCRIPT_EXTENSIONS, JAVASCRIPT_EXTENSIONS, getLanguageFromPath } from './utils/fileDiscovery.js';
 import { computeContentHash } from './utils/contentHash.js';
 import { extensionsSupplying } from './phase/formatExtensions.js';
 import {
-  walkAST,
   isExported,
-  hasModifier,
-  getNodeName,
   getNodeText,
-  getFieldNode,
-  getLineAndColumn,
-  calculateComplexity,
-  getFunctionBody,
 } from './languages/adapterBridge.js';
-import {
-  buildImportMap,
-} from './languages/dependencyExtractor.js';
 import { classifyImportSpecifier, DEFAULT_VIRTUAL_MODULES } from './graph/importClassification.js';
-import {
-  isReactComponent,
-  detectComponentType,
-  getComponentName,
-} from './languages/typescript/reactDetection.js';
 import { findTableReferences } from './analyzers/universal/schema/codeAnalysis.js';
 import { parseMigrationOps, extractDdlColumnNames, extractDdlTableColumns } from './analyzers/universal/schema/migrations.js';
 import { DEFAULT_SCHEMA_CONFIG } from './analyzers/universal/schema/config.js';
@@ -66,7 +48,6 @@ import {
   extractTablesFromRegistry,
 } from './analyzers/universal/schema/discovery.js';
 import { buildBindingEnv, type RootResolutionEnv } from './languages/provenance/receiverRoot.js';
-import type { CrossLanguageEntity } from './facts/crossLanguage.js';
 import type { Dialect } from './facts/sql.js';
 import { harvestDefinedClasses } from './languages/css/definedClasses.js';
 import { classifyExportKind } from './conventions/conventionMiner.js';
@@ -90,175 +71,6 @@ function getRuleIdsFor(name: string): string[] {
  * anonymous record this replaced is now a named type so it can be referenced
  * without re-declaring the 9-field shape.
  */
-export interface FunctionIndexEntry {
-  name: string;
-  line: number;
-  endLine: number;
-  entityType: string;
-  componentType: string | null;
-  isExported: boolean;
-  complexity: number;
-  body: string | undefined;
-  functionCalls: string[];
-}
-
-/**
- * Collect function/method/component entries from an AST in three passes:
- * (1) named function declarations and methods, (2) arrow functions assigned
- * to variables, (3) React component detection. Returns the deduplicated list
- * of `FunctionIndexEntry` rows destined for the `functions` index table.
- */
-function collectFunctionEntries(
-  root: ASTNode,
-  sourceCode: string,
-  importMap: Map<string, any>,
-  filePath: string,
-  adapter: LanguageAdapter
-): FunctionIndexEntry[] {
-  const fnEntries: FunctionIndexEntry[] = [];
-
-  // Pass 1 — named function declarations and methods
-  walkAST(root, (node) => {
-    if (node.type === 'function_declaration') {
-      const nameNode = node.children?.find((c) => c.type === 'identifier');
-      if (!nameNode) return;
-      const name = getNodeText(nameNode, sourceCode);
-      if (!name) return;
-
-      const { line } = getLineAndColumn(node);
-      const endLine = node.location.end.line;
-      const body = getFunctionBody(node, sourceCode);
-      const calls = declaredFunctionCalls(node, sourceCode, importMap, adapter);
-      const callNames = [...new Set(calls.map((c) => c.callee))];
-
-      fnEntries.push({
-        name,
-        line,
-        endLine,
-        entityType: 'function',
-        componentType: null,
-        isExported: isExported(node),
-        complexity: calculateComplexity(node),
-        body,
-        functionCalls: callNames,
-      });
-    }
-
-    // Class methods
-    if (node.type === 'method_definition') {
-      const nameNode = node.children?.find((c) => c.type === 'identifier');
-      if (!nameNode) return;
-      const methodName = getNodeText(nameNode, sourceCode);
-      if (!methodName) return;
-
-      // Walk up to find class name
-      let parent = (node as any).parent;
-      let className = 'AnonymousClass';
-      while (parent) {
-        if (parent.type === 'class_declaration') {
-          const cn = parent.children?.find((c: any) => c.type === 'identifier');
-          if (cn) className = getNodeText(cn, sourceCode);
-          break;
-        }
-        parent = parent.parent;
-      }
-
-      const { line } = getLineAndColumn(node);
-      const endLine = node.location.end.line;
-      const body = getFunctionBody(node, sourceCode);
-      const calls = declaredFunctionCalls(node, sourceCode, importMap, adapter);
-      const callNames = [...new Set(calls.map((c) => c.callee))];
-
-      fnEntries.push({
-        name: `${className}.${methodName}`,
-        line,
-        endLine,
-        entityType: 'method',
-        componentType: null,
-        isExported: isExported(node),
-        complexity: calculateComplexity(node),
-        body,
-        functionCalls: callNames,
-      });
-    }
-  });
-
-  // Pass 2 — arrow functions assigned to variables
-  walkAST(root, (node) => {
-    if (node.type !== 'variable_declarator') return;
-    const nameNode = node.children?.find((c) => c.type === 'identifier');
-    const arrowFunc = node.children?.find((c) => c.type === 'arrow_function');
-    if (!nameNode || !arrowFunc) return;
-    const name = getNodeText(nameNode, sourceCode);
-    if (!name) return;
-
-    // Don't duplicate if already covered as function_declaration
-    // (shouldn't happen — function_declaration is a different node type)
-    const { line } = getLineAndColumn(arrowFunc);
-    const endLine = arrowFunc.location.end.line;
-    const body = getFunctionBody(arrowFunc, sourceCode);
-    const calls = declaredFunctionCalls(arrowFunc, sourceCode, importMap, adapter);
-    const callNames = [...new Set(calls.map((c) => c.callee))];
-
-    fnEntries.push({
-      name,
-      line,
-      endLine,
-      entityType: 'function',
-      componentType: null,
-      isExported: isExported(node),
-      complexity: calculateComplexity(arrowFunc),
-      body,
-      functionCalls: callNames,
-    });
-  });
-
-  // Pass 3 — React component detection
-  // Detect JSX-returning functions to set entity_type='component' and
-  // component_type, matching what functionScanner's deepSync produces.
-  // The convention miner's classifyExportKind() uses these columns to
-  // partition naming conventions.
-  const hasReactImport = [...importMap.values()].some(
-    (v) => v.modulePath === 'react',
-  );
-  if (mayHoldJsx(filePath, hasReactImport)) {
-    walkAST(root, (node) => {
-      if (!isReactComponent(node, sourceCode)) return;
-      const ct = detectComponentType(node, sourceCode);
-      if (!ct) return;
-      const cName = getComponentName(node, sourceCode);
-      if (!cName || cName === 'AnonymousComponent') return;
-
-      const existing = fnEntries.find((f) => f.name === cName);
-      if (existing) {
-        // Upgrade existing function_declaration or arrow-function entry
-        existing.entityType = 'component';
-        existing.componentType = ct;
-      } else {
-        // New entry — class component, function_expression, or memo/forwardRef
-        // wrapper not already captured by passes 1 or 2.
-        const { line } = getLineAndColumn(node);
-        const endLine = node.location.end.line;
-        const body = getFunctionBody(node, sourceCode);
-
-        fnEntries.push({
-          name: cName,
-          line,
-          endLine,
-          entityType: 'component',
-          componentType: ct,
-          isExported: isExported(node),
-          complexity: calculateComplexity(node),
-          body,
-          functionCalls: [],
-        });
-      }
-    });
-  }
-
-  return fnEntries;
-}
-
 /**
  * Extract static/dynamic imports and exports for a single file, emitting
  * classified `import_specifiers` rows (Spec 60.1) into `indexFacts`. Returns
@@ -411,72 +223,6 @@ function collectImportExportFacts(opts: {
   };
 }
 
-/**
- * The `functions` index rows for one Lua file: a clear-by-file followed by one
- * row per function from {@link collectLuaFunctions}, under its qualified name
- * (`Store.merge`, `Frame:OnShow`) with its `---` doc as the documentation.
- * Anonymous functions (callbacks) are rows too, as `<anonymous>`, so
- * `complexity:>N` search finds every function luacheck measures. Each row
- * carries its call edges and the file's `require`s in the metadata (`calls:`/`dep:`).
- *
- * @param ast - The file's parsed Lua AST.
- * @param filePath - The file path the rows are keyed on.
- * @param sourceCode - The file's source (for the file-level content hash).
- * @returns The index-fact entries for the file.
- */
-export function luaFunctionIndexFacts(ast: AST, filePath: string, sourceCode: string): IndexFactsEntry[] {
-  const facts: IndexFactsEntry[] = [{ table: 'functions', data: { _action: 'clear-by-file', file_path: filePath } }];
-  const fileHash = computeContentHash(sourceCode);
-  const now = new Date().toISOString();
-  const root = getRawNode(ast.root);
-  const module = readLuaModule(root);
-  for (const fn of collectLuaFunctions(root, { anonymous: true })) {
-    const line = fn.location.start.line;
-    facts.push({
-      table: 'functions',
-      data: {
-        name: fn.name,
-        file_path: filePath,
-        line_number: line,
-        start_line: line,
-        end_line: fn.location.end.line,
-        language: 'lua',
-        entity_type: 'function',
-        component_type: null,
-        return_type: null,
-        complexity: fn.complexity,
-        is_exported: fn.isLocal ? 0 : 1,
-        has_jsdoc: fn.documentation ? 1 : 0,
-        jsdoc_description: fn.documentation ?? '',
-        jsdoc_tags: fn.docTags.length > 0 ? JSON.stringify(luaDocTagRecord(fn.docTags)) : null,
-        parameters: JSON.stringify(fn.parameters.map((name) => ({ name }))),
-        body: fn.body,
-        content_hash: computeContentHash(fn.body),
-        file_hash: fileHash,
-        last_modified: now,
-        metadata_json: JSON.stringify({
-          entityType: 'function',
-          isExported: !fn.isLocal,
-          isMethod: fn.isMethod,
-          ...(fn.receiver ? { receiver: fn.receiver } : {}),
-          complexity: fn.complexity,
-          ...luaFunctionGraphMetadata(module, fn),
-        }),
-      },
-      conflictKey: 'name, file_path, line_number',
-    });
-  }
-  return facts;
-}
-
-/**
- * Languages whose functions are read by their own reader into `functions`
- * rows (Lua: qualified names, `---` docs), rather than by the tree walk.
- */
-const FUNCTION_ROW_READERS: Readonly<Partial<Record<string, typeof luaFunctionIndexFacts>>> = {
-  lua: luaFunctionIndexFacts,
-};
-
 /** Languages indexed by the TS-shaped tree walk (functions plus import
  *  classification). A language in neither table is not indexed. */
 const TREE_INDEXED_LANGUAGES: ReadonlySet<string> = new Set(['typescript', 'javascript']);
@@ -499,79 +245,39 @@ export function createFunctionIndexVisitor(): Stage2Visitor {
 
       const indexFacts: IndexFactsEntry[] = [];
 
-      // Only index TS/JS files. The registry now maps `.json`/`.css` to their
-      // adapter language ids rather than `unknown`, so gate on the two languages
-      // this visitor indexes instead of on `unknown` (which would newly admit
-      // JSON/CSS ASTs to `buildImportMap`/`collectFunctionEntries`).
       const lang = getLanguageFromPath(filePath);
-      const readFunctionRows = FUNCTION_ROW_READERS[lang];
-      if (readFunctionRows) return { violations: [], facts: {}, indexFacts: readFunctionRows(ast as AST, filePath, sourceCode) };
-      if (!TREE_INDEXED_LANGUAGES.has(lang)) return { violations: [], facts: {} };
+      if (!hasFunctionRows(lang)) return { violations: [], facts: {} };
 
-      // Clear existing entries for this file
+      // The file's `functions` rows from the one row builder `index.sync`
+      // also uses, replacing whatever the file had.
       indexFacts.push({
         table: 'functions',
         data: { _action: 'clear-by-file', file_path: filePath },
       });
-
-      // Spec 60 — import classification runs only for the tree-walked
-      // languages: the normalization probe list has no `.go` extension, so
-      // applying it to Go relative imports would manufacture false
-      // `internal-broken` rows.
-      indexFacts.push({
-        table: 'import_specifiers',
-        data: { _action: 'clear-by-file', file_path: filePath },
-      });
-
-      // Build import map once per file for resolving call targets
-      const importMap = buildImportMap(root, sourceCode);
-
-      const fnEntries = collectFunctionEntries(root, sourceCode, importMap, filePath, adapter as LanguageAdapter);
-
+      const unusedImportsConfig = (context.config as { unusedImportsConfig?: AuditOptions['unusedImportsConfig'] }).unusedImportsConfig;
+      const rows = functionRows(
+        { file: filePath, format: formatFor(filePath), source: sourceCode, ast: ast as AST, adapter: adapter as LanguageAdapter },
+        { unusedImportsConfig },
+      );
       // File-level content hash, shared by every function row this file emits.
       // detectChangedFunctions stores the same value (from its own read of the
       // file) so a later `changed` run can skip the re-scan when the file's
       // whole content is unchanged.
       const fileHash = computeContentHash(sourceCode);
-
-      // Build IndexFactsEntry for each function
-      for (const fn of fnEntries) {
-        const metadata: Record<string, unknown> = {
-          entityType: fn.entityType,
-          isExported: fn.isExported,
-          complexity: fn.complexity,
-          functionCalls: fn.functionCalls,
-        };
-
-        const contentHash = computeContentHash(fn.body);
-        const now = new Date().toISOString();
-
-        indexFacts.push({
-          table: 'functions',
-          data: {
-            name: fn.name,
-            file_path: filePath,
-            line_number: fn.line,
-            start_line: fn.line,
-            end_line: fn.endLine,
-            language: lang,
-            entity_type: fn.entityType,
-            component_type: fn.componentType,
-            return_type: null,
-            complexity: fn.complexity,
-            is_exported: fn.isExported ? 1 : 0,
-            has_jsdoc: 0,
-            jsdoc_description: '',
-            parameters: null,
-            body: fn.body ?? null,
-            content_hash: contentHash,
-            file_hash: fileHash,
-            last_modified: now,
-            metadata_json: JSON.stringify(metadata),
-          },
-          conflictKey: 'name, file_path, line_number',
-        });
+      const now = new Date().toISOString();
+      for (const fn of rows) {
+        indexFacts.push({ table: 'functions', data: functionRow(fn, now, fileHash), conflictKey: 'name, file_path, line_number' });
       }
+
+      // Spec 60 — import classification runs only for the tree-walked
+      // languages: the normalization probe list has no `.go` extension, so
+      // applying it to Go relative imports would manufacture false
+      // `internal-broken` rows.
+      if (!TREE_INDEXED_LANGUAGES.has(lang)) return { violations: [], facts: {}, indexFacts };
+      indexFacts.push({
+        table: 'import_specifiers',
+        data: { _action: 'clear-by-file', file_path: filePath },
+      });
 
       const { imports: importFacts, exports: exportInfos } = collectImportExportFacts({
         ast: ast as AST,
@@ -586,11 +292,11 @@ export function createFunctionIndexVisitor(): Stage2Visitor {
       // Each export's kind, as the naming miner partitions them, so a naming
       // rule scoped to a kind judges the same population the miner counted.
       // `null`: not an exported function (a constant, type, class).
-      const exportedFns = new Map<string, FunctionIndexEntry>();
-      for (const fn of fnEntries) if (fn.isExported && !exportedFns.has(fn.name)) exportedFns.set(fn.name, fn);
+      const exportedFns = new Map<string, FunctionRow>();
+      for (const fn of rows) if (fn.metadata?.isExported && !exportedFns.has(fn.name)) exportedFns.set(fn.name, fn);
       const kindedExports = exportInfos.map((exp) => {
         const fn = exportedFns.get(exp.name);
-        return { ...exp, kind: fn ? classifyExportKind({ name: fn.name, entity_type: fn.entityType, component_type: fn.componentType }) : null };
+        return { ...exp, kind: fn ? classifyExportKind({ name: fn.name, entity_type: fn.metadata?.entityType, component_type: fn.metadata?.componentType }) : null };
       });
 
       return {

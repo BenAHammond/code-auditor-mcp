@@ -122,6 +122,15 @@ export interface DeclaredBinding {
   binding: Binding;
 }
 
+/** One UI component's details, as {@link LanguageAdapter.componentDetails} reads them. */
+export interface ComponentDetail {
+  name: string;
+  line: number;
+  props?: readonly unknown[];
+  hooks?: readonly unknown[];
+  jsxElements?: readonly string[];
+}
+
 export interface ImportInfo {
   source: string;
   specifiers: ImportSpecifier[];
@@ -423,6 +432,12 @@ export interface NodePredicates {
    * language that does not tell them apart.
    */
   repeatingLoops?(node: ASTNode): ASTNode[];
+  /**
+   * Each UI component the file declares, with the props, hooks and child
+   * elements it uses, keyed by name and start line as the function index keys
+   * it. Absent in a language without UI components.
+   */
+  componentDetails?(ast: AST, sourceCode: string, filePath: string): ComponentDetail[];
   /**
    * A call's arguments in order, without punctuation or comments. Required,
    * so no reader rebuilds the list and keeps a comment as an argument. Empty

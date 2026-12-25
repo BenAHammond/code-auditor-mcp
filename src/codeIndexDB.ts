@@ -542,10 +542,9 @@ export class CodeIndexDB {
     }
 
     try {
-      const { FunctionScanner } = await import('./functionScanner.js');
-      const scanner = new FunctionScanner();
+      const { functionRowsForSource } = await import('./codeIndex/functionRows.js');
       const fileContent = await fs.readFile(filePath, 'utf-8');
-      const parsedFunctions = await scanner.scanFunctions(fileContent, filePath);
+      const parsedFunctions = await functionRowsForSource(fileContent, filePath);
       return await this.syncFileIndex(filePath, parsedFunctions);
     } catch (error) {
       throw new Error(`Failed to sync file: ${errorMessage(error)}`);
@@ -698,10 +697,9 @@ export class CodeIndexDB {
       }
 
       try {
-        const { FunctionScanner } = await import('./functionScanner.js');
-        const scanner = new FunctionScanner();
+        const { functionRowsForSource } = await import('./codeIndex/functionRows.js');
         const fileContent = await fs.readFile(fp, 'utf-8');
-        const parsedFunctions = await scanner.scanFunctions(fileContent, fp);
+        const parsedFunctions = await functionRowsForSource(fileContent, fp);
         syncEntries.push({ filePath: fp, currentFunctions: parsedFunctions });
         syncedFiles++;
       } catch (error) {
@@ -831,7 +829,7 @@ export class CodeIndexDB {
     const changedFilePaths: string[] = [];
     const errors: Array<{ file: string; error: string }> = [];
 
-    const { FunctionScanner } = await import('./functionScanner.js');
+    const { functionRowsForSource } = await import('./codeIndex/functionRows.js');
 
     // First pass: split the changed set into files that no longer exist (deleted)
     // and files that are still on disk. The deleted set is handled with one batched
@@ -904,8 +902,7 @@ export class CodeIndexDB {
           continue;
         }
 
-        const scanner = new FunctionScanner();
-        const currentFunctions = await scanner.scanFunctions(fileContent, filePath);
+        const currentFunctions = await functionRowsForSource(fileContent, filePath);
 
         // Key identity on (name, line_number) — the table's unique index —
         // not name alone. Two same-named functions in one file (overloads, a

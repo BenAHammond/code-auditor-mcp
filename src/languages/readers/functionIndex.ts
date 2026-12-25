@@ -236,5 +236,15 @@ const FUNCTION_INDEXERS: Readonly<Record<string, (file: ReaderFile, lang: string
   javascript: tsIndex,
 };
 
+/**
+ * Whether the function index reads this language's functions.
+ *
+ * @param language - The language id.
+ * @returns True when the language has a function indexer.
+ */
+export function indexesFunctions(language: string): boolean {
+  return language in FUNCTION_INDEXERS;
+}
+
 /** Languages whose test files run top-level code worth a file-level root (describe/it at module scope). */
 const TEST_FILE_ROOT_LANGUAGES: ReadonlySet<string> = new Set(['typescript', 'javascript']);

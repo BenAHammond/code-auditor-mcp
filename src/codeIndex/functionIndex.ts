@@ -81,6 +81,81 @@ function removeStaleFunctionRows(
  * Data access for the `functions` table: CRUD, row marshalling, and per-file
  * upsert/stale-removal.
  */
+/** The metadata fields a `functions` row reads; every writer's metadata is a superset. */
+interface RowMetadata {
+  entityType?: string;
+  componentType?: string | null;
+  complexity?: number;
+  isExported?: boolean;
+  typeInfo?: unknown;
+  usedImports?: readonly string[];
+  unusedImports?: readonly string[];
+  importUsage?: unknown;
+  dependencyDepth?: number;
+}
+
+/** What a `functions` row is built from: a function's metadata and the index-only fields a writer may supply. */
+export type FunctionRowSource = FunctionMetadata &
+  Partial<Pick<EnhancedFunctionMetadata, 'returnType' | 'complexity' | 'parameters' | 'jsDoc' | 'content_hash' | 'startLine' | 'endLine'>> & {
+    hooks?: readonly unknown[];
+    props?: readonly unknown[];
+  };
+
+/**
+ * One function's `functions` table row: the columns every writer (the audit's
+ * index write and `index.sync`) stores for it.
+ *
+ * @param func - The function's metadata.
+ * @param lastModified - The row's modification stamp (default: now).
+ * @param fileHash - The file-level content hash shared by the file's rows.
+ * @returns The row, keyed by column.
+ */
+export function functionRow(func: FunctionRowSource, lastModified?: string, fileHash?: string): Record<string, string | number | null> {
+  const meta = (func.metadata ?? {}) as RowMetadata;
+  const jsDoc: unknown = func.jsDoc;
+  const doc = typeof jsDoc === 'object' && jsDoc !== null ? (jsDoc as { description?: string; tags?: unknown }) : undefined;
+  const json = (value: unknown) => (value ? JSON.stringify(value) : null);
+  return {
+    name: func.name,
+    file_path: func.filePath,
+    line_number: func.lineNumber ?? 0,
+    start_line: func.startLine ?? null,
+    end_line: func.endLine ?? null,
+    language: func.language ?? 'typescript',
+    entity_type: meta.entityType ?? 'function',
+    component_type: meta.componentType ?? null,
+    return_type: func.returnType ?? null,
+    complexity: func.complexity ?? meta.complexity ?? 0,
+    is_exported: meta.isExported ? 1 : 0,
+    has_jsdoc: doc?.description ? 1 : 0,
+    jsdoc_description: typeof jsDoc === 'string' ? jsDoc : (doc?.description ?? ''),
+    jsdoc_tags: json(doc?.tags),
+    parameters: json(func.parameters),
+    type_info: json(meta.typeInfo),
+    hooks: json(func.hooks),
+    props: json(func.props),
+    used_imports: json(meta.usedImports),
+    unused_imports: json(meta.unusedImports),
+    import_usage: json(meta.importUsage),
+    has_unused_imports: (meta.unusedImports?.length ?? 0) > 0 ? 1 : 0,
+    dependency_depth: meta.dependencyDepth ?? 0,
+    purpose: func.purpose ?? '',
+    context: func.context ?? '',
+    body: func.body ?? null,
+    content_hash: func.content_hash ?? computeContentHash(func.body),
+    file_hash: fileHash ?? null,
+    last_modified: lastModified ?? new Date().toISOString(),
+    // body lives only in the dedicated `body` column, never in metadata_json
+    // (previously triple-stored). JSON.stringify omits the undefined value, so
+    // this strips any stray `body` key at the write boundary.
+    metadata_json: func.metadata ? JSON.stringify({ ...func.metadata, body: undefined }) : '{}',
+  };
+}
+
+/**
+ * The SQLite store of indexed functions and components: row writes keyed on
+ * (name, file, line), per-file sync, and the reads search and the code map use.
+ */
 export class FunctionIndex {
   /**
    * Wrap the shared SQLite handle for function-index access.
@@ -138,45 +213,10 @@ export class FunctionIndex {
    *   `file_hash` column for diff detection.
    * @returns the row object keyed by the table's column names.
    */
-  functionToRow(func: FunctionMetadata | EnhancedFunctionMetadata, lastModified?: string, fileHash?: string): Record<string, any> {
-    const enhanced = func as EnhancedFunctionMetadata;
-    const jsDoc = (func as any).jsDoc;
-    return {
-      name: func.name,
-      file_path: func.filePath,
-      line_number: func.lineNumber ?? 0,
-      start_line: (func as any).startLine ?? null,
-      end_line: (func as any).endLine ?? null,
-      language: func.language ?? 'typescript',
-      entity_type: (func.metadata as any)?.entityType ?? 'function',
-      component_type: (func.metadata as any)?.componentType ?? null,
-      return_type: enhanced.returnType ?? null,
-      complexity: enhanced.complexity ?? (func.metadata as any)?.complexity ?? 0,
-      is_exported: (func.metadata as any)?.isExported ? 1 : 0,
-      has_jsdoc: (jsDoc && jsDoc.description) ? 1 : 0,
-      jsdoc_description: typeof jsDoc === 'string' ? jsDoc : (jsDoc?.description ?? ''),
-      jsdoc_tags: jsDoc?.tags ? JSON.stringify(jsDoc.tags) : null,
-      parameters: enhanced.parameters ? JSON.stringify(enhanced.parameters) : null,
-      type_info: (func.metadata as any)?.typeInfo ? JSON.stringify((func.metadata as any).typeInfo) : null,
-      hooks: (enhanced as any).hooks ? JSON.stringify((enhanced as any).hooks) : null,
-      props: (enhanced as any).props ? JSON.stringify((enhanced as any).props) : null,
-      used_imports: (func.metadata as any)?.usedImports ? JSON.stringify((func.metadata as any).usedImports) : null,
-      unused_imports: (func.metadata as any)?.unusedImports ? JSON.stringify((func.metadata as any).unusedImports) : null,
-      import_usage: (func.metadata as any)?.importUsage ? JSON.stringify((func.metadata as any).importUsage) : null,
-      has_unused_imports: (func.metadata as any)?.unusedImports?.length > 0 ? 1 : 0,
-      dependency_depth: (func.metadata as any)?.dependencyDepth ?? 0,
-      purpose: func.purpose ?? '',
-      context: func.context ?? '',
-      body: (func as any).body ?? null,
-      content_hash: enhanced.content_hash ?? computeContentHash((func as any).body),
-      file_hash: fileHash ?? null,
-      last_modified: lastModified ?? new Date().toISOString(),
-      // body lives only in the dedicated `body` column, never in metadata_json
-      // (previously triple-stored). JSON.stringify omits the undefined value, so
-      // this strips any stray `body` key at the write boundary.
-      metadata_json: func.metadata ? JSON.stringify({ ...func.metadata, body: undefined }) : '{}',
-    };
+  functionToRow(func: FunctionRowSource, lastModified?: string, fileHash?: string): Record<string, string | number | null> {
+    return functionRow(func, lastModified, fileHash);
   }
+
 
   /**
    * Insert or update a single function row (upsert keyed on name, file, line).

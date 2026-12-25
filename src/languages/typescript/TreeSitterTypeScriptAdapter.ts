@@ -14,6 +14,7 @@
  * subclass method, so those must live in one class).
  */
 
+import { scanParsedFile, DEFAULT_OPTIONS as DEFAULT_COMPONENT_SCAN } from './reactComponentScan.js';
 import { walkASTNodes, walkEach } from '../astWalk.js';
 import { collectParseErrors } from '../tree-sitter/parseErrors.js';
 import type { FunctionBlock } from '../../facts/symbols.js';
@@ -39,6 +40,7 @@ import type {
   DynamicPart,
   ExportInfo,
   ExportedValueInfo,
+  ComponentDetail,
   FunctionInfo,
   ImportInfo,
   ImportSpecifier,
@@ -2950,6 +2952,26 @@ export class TreeSitterTypeScriptAdapter extends TsSafetyAnalysis implements Lan
    */
   extractExportedValues(ast: AST): ExportedValueInfo[] {
     return tsExportedValues(getRawNode(ast.root), (declaration) => this.extractDocumentation(declaration));
+  }
+
+  /**
+   * Each React component the file declares, with its props, hooks and child
+   * elements, read by the component scan (test and story files included).
+   *
+   * @param ast - The parsed file.
+   * @param sourceCode - The file's source.
+   * @param filePath - The file's path.
+   * @returns One entry per component, keyed by name and start line.
+   */
+  componentDetails(ast: AST, sourceCode: string, filePath: string): ComponentDetail[] {
+    const options = { ...DEFAULT_COMPONENT_SCAN, includeTests: true, includeStories: true, extractImports: false };
+    return scanParsedFile(ast, sourceCode, filePath, options).components.map((c) => ({
+      name: c.name,
+      line: c.lineNumber ?? 0,
+      ...(c.props ? { props: c.props } : {}),
+      ...(c.hooks ? { hooks: c.hooks } : {}),
+      ...(c.jsxElements ? { jsxElements: c.jsxElements } : {}),
+    }));
   }
 }
 

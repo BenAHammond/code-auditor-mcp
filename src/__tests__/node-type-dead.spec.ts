@@ -18,8 +18,8 @@ import { parseFile, findNodes } from '../languages/adapterBridge.js';
 import { LanguageRegistry } from '../languages/LanguageRegistry.js';
 import type { ASTNode } from '../languages/types.js';
 import { isClassType, isFunctionType } from '../languages/tree-sitter/converter.js';
-import { getExports, getReExports, extractIdentifierUsage } from '../languages/astUtils.js';
-import { extractFunctionsFromSource } from '../functionScanner.js';
+import { getExports } from '../languages/astUtils.js';
+import { functionRowsForSource } from '../codeIndex/functionRows.js';
 
 beforeAll(async () => {
   initializeLanguages();
@@ -93,19 +93,21 @@ describe('node-type audit — dead literals (red)', () => {
     expect(names).toEqual(['a', 'b']);
   });
 
-  it('getReExports returns every named re-export', () => {
-    const src = "export { a, b } from './mod';";
-    const { ast } = parseSrc('/f.ts', src);
-    expect(getReExports(ast.root, src)).toEqual([
-      { name: 'a', module: './mod' },
-      { name: 'b', module: './mod' },
-    ]);
+
+  // The constructs below once fed a per-node usage classifier; they now decide
+  // whether an import is unused in the function index rows. A file needs one
+  // function for its rows to carry the file's unused imports.
+  const unusedIn = async (src: string) =>
+    [...new Set((await functionRowsForSource(`${src}\nexport function f() { return 1; }`, '/f.ts')).flatMap((r) => (r.metadata?.unusedImports as string[] | undefined) ?? []))];
+
+  it('an import re-exported by name is used', async () => {
+    expect(await unusedIn("import { a, b } from './mod';\nexport { a, b };")).toEqual([]);
   });
 
   // ── JSX element names (open_tag → jsx_opening_element) ─────────────────────
 
-  it('non-self-closing JSX element names are extracted', () => {
-    const funcs = extractFunctionsFromSource(
+  it('non-self-closing JSX element names are extracted', async () => {
+    const funcs = await functionRowsForSource(
       'import React from "react";\nexport function App() { return <Foo>hi</Foo>; }',
       '/f.tsx'
     );
@@ -115,29 +117,29 @@ describe('node-type audit — dead literals (red)', () => {
 
   // ── extends heritage (heritage_clause → extends_type_clause) ────────────────
 
-  it('an identifier qualifying an interface `extends` base is type-only', () => {
-    const src = 'import { ns } from "./x";\ninterface X extends ns.Base {}';
-    const { ast } = parseSrc('/f.ts', src);
-    const usage = extractIdentifierUsage(ast.root, src, new Set(['ns']));
-    expect(usage.get('ns')?.usageType).toBe('type');
+
+  // ── typeof X (typeof_expression → type_query) ──────────────────────────────
+
+
+  // ── ns.Type (qualified_name → nested_type_identifier) ──────────────────────
+
+
+  // ── extends heritage (heritage_clause → extends_type_clause) ────────────────
+
+  it('an identifier qualifying an interface `extends` base is a use', async () => {
+    expect(await unusedIn('import { ns } from "./x";\ninterface X extends ns.Base {}')).toEqual([]);
   });
 
   // ── typeof X (typeof_expression → type_query) ──────────────────────────────
 
-  it('`typeof X` marks X as a type-only usage', () => {
-    const src = 'import { A } from "./x";\ntype T = typeof A;';
-    const { ast } = parseSrc('/f.ts', src);
-    const usage = extractIdentifierUsage(ast.root, src, new Set(['A']));
-    expect(usage.get('A')?.usageType).toBe('type');
+  it('`typeof X` is a use of X', async () => {
+    expect(await unusedIn('import { A } from "./x";\ntype T = typeof A;')).toEqual([]);
   });
 
   // ── ns.Type (qualified_name → nested_type_identifier) ──────────────────────
 
-  it('`ns.Type` marks ns as a type-only usage', () => {
-    const src = 'import { ns } from "./x";\ntype T = ns.Type;';
-    const { ast } = parseSrc('/f.ts', src);
-    const usage = extractIdentifierUsage(ast.root, src, new Set(['ns']));
-    expect(usage.get('ns')?.usageType).toBe('type');
+  it('`ns.Type` is a use of ns', async () => {
+    expect(await unusedIn('import { ns } from "./x";\ntype T = ns.Type;')).toEqual([]);
   });
 
   // ── Anonymous class expression (class_expression → class) ──────────────────
