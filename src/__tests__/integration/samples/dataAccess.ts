@@ -32,6 +32,16 @@ import { notification } from './schema';
 const db = drizzle(new Database('app.db'));
 `;
 
+/** A query file head for Drizzle's relational API (`db.query.<table>`), which needs the schema passed to drizzle(). */
+const RELATIONAL_HEAD = `import { eq, sql } from 'drizzle-orm';
+import { drizzle } from 'drizzle-orm/better-sqlite3';
+import Database from 'better-sqlite3';
+import * as schema from './schema';
+
+const { notification } = schema;
+const db = drizzle(new Database('app.db'), { schema });
+`;
+
 /** A workspace-scoped pages table: slug is UNIQUE on its own, customDomain is not. */
 const PAGE_FILES = { 'schema.ts': `import { integer, sqliteTable, text } from 'drizzle-orm/sqlite-core';
 
@@ -248,6 +258,32 @@ export function getUser(id: number) {
         dependencies: { 'better-sqlite3': '^11.0.0', 'drizzle-orm': '^0.36.0' },
       },
       {
+        name: 'a relational query (db.query.t.findMany) whose where compares the tenant field is scoped',
+        path: 'list.ts',
+        code: `${RELATIONAL_HEAD}
+/** Lists one workspace's notifications. */
+export async function listNotifications(workspaceId: number) {
+  return db.query.notification.findMany({ where: eq(notification.workspaceId, workspaceId) });
+}
+`,
+        files: NOTIFICATION_FILES,
+        ownProject: true,
+      },
+      {
+        name: 'a relational where callback that renames eq (eq: eqWhere) still scopes by the tenant field',
+        path: 'get.ts',
+        code: `${RELATIONAL_HEAD}
+/** Reads one notification of a workspace. */
+export async function getNotification(workspaceId: number, id: number) {
+  return db.query.notification.findFirst({
+    where: (n, { and: andWhere, eq: eqWhere }) => andWhere(eqWhere(n.id, id), eqWhere(n.workspaceId, workspaceId)),
+  });
+}
+`,
+        files: NOTIFICATION_FILES,
+        ownProject: true,
+      },
+      {
         name: 'a raw sql template comparing a UNIQUE column bare is a natural-key lookup',
         path: 'pages.ts',
         code: pageLookup('${page.slug} = ${key}'),
@@ -393,6 +429,34 @@ export async function findByName(workspaceId: number, name: string) {
         mentions: ['findByName does not filter on the tenant column'],
       },
       {
+        name: 'a relational query is judged like the builder form: the table is the member after query, not query',
+        path: 'list.ts',
+        code: `${RELATIONAL_HEAD}
+/** Finds a notification by name. */
+export async function findByName(name: string) {
+  return db.query.notification.findFirst({ where: sql\`\${notification.name} = \${name}\` });
+}
+`,
+        files: NOTIFICATION_FILES,
+        ownProject: true,
+        count: 1,
+        mentions: ['SELECT on notification', 'findByName filters only by name, so'],
+      },
+      {
+        name: 'a relational query on a handle held in a context object (ctx.db.query.t) is judged too',
+        path: 'list.ts',
+        code: `${RELATIONAL_HEAD}
+/** Finds a notification by name through the request context. */
+export async function findByName(ctx: { db: typeof db }, name: string) {
+  return ctx.db.query.notification.findFirst({ where: eq(notification.name, name) });
+}
+`,
+        files: NOTIFICATION_FILES,
+        ownProject: true,
+        count: 1,
+        mentions: ['findByName does not filter on the tenant column'],
+      },
+      {
         name: 'a raw sql template on a non-unique column names the column it filters by',
         path: 'pages.ts',
         code: pageLookup('${page.customDomain} = ${key}'),
@@ -495,6 +559,20 @@ func MessagesTagged(ctx context.Context, db *sql.DB, minID int64, tag string) (*
     ],
   },
   'unfiltered-query': {
+    valid: [
+      {
+        name: 'a relational query filters through its options object: { where } is a WHERE',
+        path: 'list.ts',
+        code: `${RELATIONAL_HEAD}
+/** Finds a notification by name. */
+export async function findByName(name: string) {
+  return db.query.notification.findFirst({ where: eq(notification.name, name) });
+}
+`,
+        files: NOTIFICATION_FILES,
+        ownProject: true,
+      },
+    ],
     invalid: [
       { name: 'a statement held in a variable and never run here is judged where it is written', path: 'held.ts',
         code: 'const db: D1Database = getDb();\n/** Deactivates every user. */\nexport const DEACTIVATE_ALL = "UPDATE users SET active = 0";\n', count: 1 },

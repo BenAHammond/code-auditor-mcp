@@ -283,6 +283,35 @@ export function resolveWhereBinding(
 /** Builder methods whose first argument is a table the query reads or changes. */
 const TABLE_ARGUMENT_METHODS = new Set(['from', 'innerJoin', 'leftJoin', 'rightJoin', 'fullJoin', 'crossJoin', 'update', 'delete']);
 
+/** The relational query API's read methods (`db.query.<table>.findFirst(…)`). */
+const RELATIONAL_METHODS = new Set(['findFirst', 'findMany']);
+
+/** The `<table>` of a `….query.<table>.<method>(…)` call, or null. */
+function relationalQueryTable(call: ASTNode, sourceCode: string, adapter: LanguageAdapter): string | null {
+  const callee = (call.children ?? []).find((c) => c.type === 'member_expression');
+  const tableMember = callee?.children?.[0];
+  if (tableMember?.type !== 'member_expression') return null;
+  const namespace = tableMember.children?.[0];
+  const namespaceName = namespace?.type === 'member_expression'
+    ? (namespace.children ?? []).find((c) => c.type === 'property_identifier')
+    : undefined;
+  if (!namespaceName || textOf(namespaceName, sourceCode, adapter) !== 'query') return null;
+  const table = (tableMember.children ?? []).find((c) => c.type === 'property_identifier');
+  return table ? textOf(table, sourceCode, adapter) : null;
+}
+
+/** The value of an object literal's `where` property, or null. */
+function whereProperty(object: ASTNode, sourceCode: string, adapter: LanguageAdapter): ASTNode | null {
+  for (const pair of object.children ?? []) {
+    if (pair.type !== 'pair') continue;
+    const key = pair.children?.[0];
+    if (!key || textOf(key, sourceCode, adapter) !== 'where') continue;
+    const value = (pair.children ?? []).filter((c) => c.type !== ':' && c !== key)[0];
+    return value ?? null;
+  }
+  return null;
+}
+
 /** The property name of a call's `x.method(…)` callee, or null. */
 function calledMethod(call: ASTNode, sourceCode: string, adapter: LanguageAdapter): string | null {
   const member = (call.children ?? []).find((c) => c.type === 'member_expression');
@@ -314,10 +343,15 @@ export function whereTemplateColumns(callNode: ASTNode, sourceCode: string, adap
     if (method !== null && TABLE_ARGUMENT_METHODS.has(method) && arg?.type === 'identifier') {
       tables.add(textOf(arg, sourceCode, adapter));
     }
-    if (template !== null || method !== 'where' || arg?.type !== 'call_expression') return;
-    const tag = arg.children?.[0];
+    // The relational form, `db.query.<table>.findFirst({ where: sql`…` })`: the
+    // table is the member after `query`, the predicate the `where` property.
+    const relationalTable = method !== null && RELATIONAL_METHODS.has(method) ? relationalQueryTable(n, sourceCode, adapter) : null;
+    if (relationalTable !== null) tables.add(relationalTable);
+    const predicate = method === 'where' ? arg : relationalTable !== null && arg?.type === 'object' ? whereProperty(arg, sourceCode, adapter) : null;
+    if (template !== null || predicate?.type !== 'call_expression') return;
+    const tag = predicate.children?.[0];
     if (tag?.type !== 'identifier' || textOf(tag, sourceCode, adapter) !== 'sql') return;
-    template = (arg.children ?? []).find((c) => c.type === 'template_string') ?? null;
+    template = (predicate.children ?? []).find((c) => c.type === 'template_string') ?? null;
   });
   if (template === null || tables.size === 0) return null;
   const columns: string[] = [];

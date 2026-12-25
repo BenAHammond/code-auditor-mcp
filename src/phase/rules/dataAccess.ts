@@ -547,9 +547,10 @@ function runsAcrossTenants(call: ResolvedQuery, tenantColumns: readonly string[]
   return !call.enclosingParameters.some((p) => namesTenant(p, tenantColumns));
 }
 
-/** The statement's verb (`SELECT`, `UPDATE`, …), or `Query` when none is read. */
+/** The statement's verb (`SELECT`, `UPDATE`, …): read from the text, else
+ *  `SELECT` for a read that names none (`db.query.t.findFirst(…)`), else `Query`. */
 function statementOf(call: ResolvedQuery): string {
-  return /\b(SELECT|UPDATE|DELETE|INSERT)\b/i.exec(call.queryText)?.[1]?.toUpperCase() ?? 'Query';
+  return /\b(SELECT|UPDATE|DELETE|INSERT)\b/i.exec(call.queryText)?.[1]?.toUpperCase() ?? (call.isWrite ? 'Query' : 'SELECT');
 }
 
 /** What a query's WHERE filters on, as the clause after the function's name:

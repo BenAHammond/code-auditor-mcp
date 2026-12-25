@@ -198,8 +198,14 @@ export function hasOrganizationFilter(
   // exclusion is now scoped to the shape itself: an `eq(col, dotted)` is only a
   // join when it is the argument of a join verb (`innerJoin(x, eq(a.org_id,
   // b.org_id))`); the same shape under `.where(...)` is a predicate.
+  // Drizzle's callback `where` hands the helpers in as a destructured argument,
+  // possibly renamed (`(t, { eq: eqWhere }) => eqWhere(t.workspaceId, id)`):
+  // each rename is a helper too.
+  const helperNames = ['eq', 'ne', 'notEq', 'gt', 'gte', 'lt', 'lte', 'inArray', 'notInArray', 'like', 'ilike', 'notIlike', 'between', 'notBetween'];
+  const renameRe = new RegExp(`[{,]\\s*(?:${helperNames.join('|')})\\s*:\\s*([A-Za-z_$][\\w$]*)\\s*(?=[,}])`, 'g');
+  const helpers = [...helperNames, ...[...text.matchAll(renameRe)].map((m) => m[1].replace(/\$/g, '\\$'))];
   const helperRe = new RegExp(
-    `\\b(?:eq|ne|notEq|gt|gte|lt|lte|inArray|notInArray|like|ilike|notIlike|between|notBetween)\\s*\\(\\s*(?:[\\w$]+\\.)*\\s*\\b${alt}\\b\\s*,`,
+    `\\b(?:${helpers.join('|')})\\s*\\(\\s*(?:[\\w$]+\\.)*\\s*\\b${alt}\\b\\s*,`,
     'gi',
   );
   for (const m of text.matchAll(helperRe)) {

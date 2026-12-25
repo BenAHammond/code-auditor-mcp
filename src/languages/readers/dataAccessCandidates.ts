@@ -432,8 +432,13 @@ export function hasOrmFilterShape(
   sourceCode: string,
 ): boolean {
   const methods = collectChainMethods(node, adapter, sourceCode);
-  return methods.some((m) =>
-    m === 'where' || m === 'andWhere' || m === 'orWhere' || m === 'having' || m === 'limit');
+  if (methods.some((m) =>
+    m === 'where' || m === 'andWhere' || m === 'orWhere' || m === 'having' || m === 'limit')) return true;
+  // An options-object query (`db.query.t.findFirst({ where, limit })`) filters
+  // through the object's keys, not a chained method.
+  const options = adapter.callTarget(node) !== null ? adapter.callArguments(node)[0] : undefined;
+  const keys = options ? adapter.objectKeys(options) : null;
+  return keys !== null && keys.some((k) => k === 'where' || k === 'limit');
 }
 
 /**
@@ -1193,10 +1198,18 @@ function collectOrmTableReferences(
     // db.<table>.<method>() — Drizzle's table-access idiom. The receiver is the
     // member `db.<table>`, whose property names the table; the root must be the
     // bare `db` identifier (not `appDb`/`foo`), mirroring the old `db\.…` regex.
+    // `db.query.<table>.<method>()` is the relational query API: `query` is its
+    // namespace, never a table, and the member after it names the table.
     const object = memberObjectNode(node, adapter);
     const inner = object ? adapter.memberAccess(object) : null;
-    if (inner && adapter.isIdentifier(inner.object)
-        && adapter.getNodeText(inner.object, sourceCode) === 'db') {
+    const isDb = (n: ASTNode) => adapter.isIdentifier(n) && adapter.getNodeText(n, sourceCode) === 'db';
+    // The relational namespace hangs off the handle wherever it lives
+    // (`db.query.t`, `ctx.db.query.t`): a `db` identifier or a `.db` member.
+    const isDbHandle = (n: ASTNode) => isDb(n) || adapter.memberAccess(n)?.property === 'db';
+    const namespace = inner ? adapter.memberAccess(inner.object) : null;
+    if (inner && namespace && namespace.property === 'query' && isDbHandle(namespace.object)) {
+      tables.add(inner.property);
+    } else if (inner && isDb(inner.object) && inner.property !== 'query') {
       tables.add(inner.property);
     }
     if (object) collectOrmTableReferences(object, adapter, sourceCode, tables, vendor);
