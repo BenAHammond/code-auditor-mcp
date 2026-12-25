@@ -68,8 +68,6 @@ export interface FunctionRowSyntax {
 }
 
 
-/** Languages whose error-handling shape detectErrorHandlingShape reads. */
-const ERROR_HANDLING_LANGUAGES: ReadonlySet<string> = new Set(['typescript', 'javascript', 'go']);
 
 /** The callees named only by calls after `line`. */
 function onlyAfter(calls: ReadonlyArray<{ callee: string; line: number }>, line: number): string[] {
@@ -119,7 +117,7 @@ function row(
     // The language's own count: the one solid/method-complexity reads.
     complexity: ctx.adapter.getComplexity(node),
     body: body ?? null,
-    errorHandlingShape: ERROR_HANDLING_LANGUAGES.has(lang) ? detectErrorHandlingShape(body, lang) : null,
+    errorHandlingShape: detectErrorHandlingShape(body, ctx.adapter),
     functionCalls: [...new Set(calls.map((c) => c.callee))],
     usedImports,
     deferredReleases: syntax.deferredReleases(node, importNames),

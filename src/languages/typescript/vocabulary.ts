@@ -21,6 +21,11 @@ import { tsImportedCalls } from './importedCalls.js';
 import { tsTestEnvironmentReads } from './testEnvironment.js';
 import { extractTypeScriptSecurityCandidates } from './securityCandidates.js';
 import { tsSecretCandidateFor } from './secretCandidates.js';
+import { isAssertedExpectation } from './assertionExpectation.js';
+import { tsBodyErrorHandlingShape } from './errorHandlingShape.js';
+import { tsLibraryBindings } from './libraryBindings.js';
+import { extractTsPropagationRules, buildTsAssignmentGraph } from './provenanceExtract.js';
+import { tsInterfaceFields, tsEnclosingClassHeritage } from './tsDeclaredTypes.js';
 
 /** What the shared readers ask of a TypeScript, TSX or JavaScript file. */
 export const TS_VOCABULARY: LanguageVocabulary = {
@@ -42,4 +47,14 @@ export const TS_VOCABULARY: LanguageVocabulary = {
   testEnvironment: tsTestEnvironmentReads,
   securityCandidates: extractTypeScriptSecurityCandidates,
   secretCandidate: tsSecretCandidateFor,
+  assertedExpectation: isAssertedExpectation,
+  errorHandlingShape: tsBodyErrorHandlingShape,
+  libraryBindings: tsLibraryBindings,
+  receiverInference: {
+    fileLocal: true,
+    propagationRules: extractTsPropagationRules,
+    assignmentGraph: buildTsAssignmentGraph,
+    interfaceFields: tsInterfaceFields,
+    enclosingClassHeritage: tsEnclosingClassHeritage,
+  },
 };

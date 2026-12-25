@@ -21,7 +21,7 @@ import {
   enclosingFunctionFinder,
   functionIdentityLabel,
 } from '../functionIdentity.js';
-import { isAssertedExpectation as isTsAssertedExpectation } from '../typescript/assertionExpectation.js';
+import { vocabularyOf } from '../vocabulary.js';
 
 /** A printf verb (`%v`, `%w`, `%d`, `%-8s`, `%.2f`), not `%%`. */
 const PRINTF_VERB = /%[-+# 0]*(?:\d+|\*)?(?:\.(?:\d+|\*))?[vTtbcdoOqxXUeEfFgGspw]/g;
@@ -64,7 +64,7 @@ export function extractStringLiterals(file: ReaderFile): StringLiteralFact[] {
   });
   // One climb per ancestor for the whole file, not per literal.
   const enclosingFunction = enclosingFunctionFinder(file.adapter, file.file);
-  const isExpectation = ASSERTED_EXPECTATION_READERS[file.adapter.name] ?? isTsAssertedExpectation;
+  const isExpectation = vocabularyOf(file.adapter, 'assertedExpectation');
   const expectationMemo = new Map<ASTNode, (boolean | undefined)[]>();
   return nodes.map((node) => {
     // A markup attribute value (`fill="var(--fleece)"`) or a Go struct tag is
@@ -89,10 +89,3 @@ export function extractStringLiterals(file: ReaderFile): StringLiteralFact[] {
   });
 }
 
-/**
- * Each language's test-assertion expectation check; a language with none of
- * its own is read as TypeScript. Go has none: its duplicate-literal positions
- * (goconst's) never include a call argument, where an assertion's expected
- * value sits.
- */
-const ASSERTED_EXPECTATION_READERS: Readonly<Record<string, typeof isTsAssertedExpectation>> = { go: () => false };

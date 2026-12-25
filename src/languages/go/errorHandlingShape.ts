@@ -4,6 +4,7 @@
  */
 import { walkEach } from '../astWalk.js';
 import type { Node as TreeSitterNode } from 'web-tree-sitter';
+import { withParsedSnippet } from '../tree-sitter/parseSnippet.js';
 
 /**
  * The Go error-handling shape of a function body: what each `if err != nil { … }`
@@ -87,4 +88,15 @@ function isGoOpaqueWrap(node: TreeSitterNode, errName: string): boolean {
   const args = node.childForFieldName?.('arguments')?.namedChildren ?? [];
   const passesErr = args.some((a) => (a.type === 'identifier' && a.text === errName) || a.text === `${errName}.Error()`);
   return passesErr && !args.some((a) => /%w/.test(a.text));
+}
+
+/**
+ * The error-handling shape of a stored function body: the body wrapped in a
+ * function so it parses, then read by goErrorHandlingShape.
+ *
+ * @param body - The function's body text.
+ * @returns The shape, or null when the body has no error handling or does not parse.
+ */
+export function goBodyErrorHandlingShape(body: string): string | null {
+  return withParsedSnippet('go', `package p\nfunc __ca() ${body}`, goErrorHandlingShape);
 }

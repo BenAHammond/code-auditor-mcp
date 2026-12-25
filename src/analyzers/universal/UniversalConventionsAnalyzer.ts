@@ -23,6 +23,7 @@ import { detectCase, hasNonLatinChars } from '../../core/conventionSignals.js';
 import { detectErrorHandlingShape } from '../../languages/readers/errorHandlingShape.js';
 import { parseFileImports } from '../../languages/readers/importStatements.js';
 import type { ExportInfo } from '../../languages/types.js';
+import { LanguageRegistry } from '../../languages/LanguageRegistry.js';
 
 // SQLite bind-parameter ceiling (see UniversalStylesAnalyzer for the same bound).
 const SQLITE_MAX_VARIABLES = 900;
@@ -759,7 +760,7 @@ function detectErrorHandlingForRow(
   if (!conv) return null;
 
   const body: string | undefined = row.body ?? undefined;
-  const shape = detectErrorHandlingShape(body);
+  const shape = detectErrorHandlingShape(body, LanguageRegistry.getInstance().getAdapterForFile(row.file_path));
   if (!shape) return null; // no error handling → skip
   if (shape === conv.shape) return null; // matches convention
 

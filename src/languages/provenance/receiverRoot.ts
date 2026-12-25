@@ -29,7 +29,7 @@
 
 import type { AST, LanguageAdapter, ASTNode, DeclaredBinding } from '../types.js';
 import type { ProvenanceEvidence } from './provenance.js';
-import { tsInterfaceFields, tsEnclosingClassHeritage } from '../typescript/tsDeclaredTypes.js';
+import { vocabularyOf } from '../vocabulary.js';
 import { isNodeBuiltin, isDbHandleTypeName, dbHandlePackagesForName, handleTypesForPackage, JS_GLOBALS } from './tsEcosystem.js';
 
 export type { BindingKind, ImportKind, ValueDescriptor } from '../../facts/provenance.js';
@@ -254,18 +254,6 @@ function bindingMemberPath(binding: Binding, memberPath: readonly string[] | und
   return [...binding.typePath, ...(memberPath ?? [])];
 }
 
-/** Each language's declared-type readers; a language with none of its own is read as TypeScript. */
-const DECLARED_TYPE_READERS: Readonly<Record<string, {
-  interfaceFields: typeof tsInterfaceFields;
-  enclosingClassHeritage: typeof tsEnclosingClassHeritage;
-}>> = {
-  go: { interfaceFields: () => new Map(), enclosingClassHeritage: () => null },
-};
-
-function declaredTypeReaders(adapter: LanguageAdapter) {
-  return DECLARED_TYPE_READERS[adapter.name] ?? { interfaceFields: tsInterfaceFields, enclosingClassHeritage: tsEnclosingClassHeritage };
-}
-
 /**
  * Interface and type-alias field-type maps (`Env → { DB: 'D1Database' }`) for
  * the member-chain resolution arm (Spec 70 decision B3), from the file's
@@ -278,7 +266,7 @@ function declaredTypeReaders(adapter: LanguageAdapter) {
  * @returns a name → field-name → type-text map
  */
 export function extractInterfaceFields(ast: AST, adapter: LanguageAdapter, sourceCode: string): Map<string, Map<string, string>> {
-  return declaredTypeReaders(adapter).interfaceFields(ast, adapter, sourceCode);
+  return vocabularyOf(adapter, 'receiverInference').interfaceFields(ast, adapter, sourceCode);
 }
 
 /**
@@ -292,7 +280,7 @@ export function extractInterfaceFields(ast: AST, adapter: LanguageAdapter, sourc
  * @returns the base-class text, or null
  */
 export function findEnclosingClassHeritage(ast: AST, adapter: LanguageAdapter, node: ASTNode, sourceCode: string): string | null {
-  return declaredTypeReaders(adapter).enclosingClassHeritage(ast, adapter, node, sourceCode);
+  return vocabularyOf(adapter, 'receiverInference').enclosingClassHeritage(ast, adapter, node, sourceCode);
 }
 
 // ── Classification ───────────────────────────────────────────────────────────

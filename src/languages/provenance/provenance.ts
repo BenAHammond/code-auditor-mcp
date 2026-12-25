@@ -69,8 +69,9 @@ import {
 // resolution) can carry provenance without importing the analyzers layer.
 export type { ProvenanceReason, ProvenanceEvidence } from '../provenanceEvidence.js';
 import type { ProvenanceEvidence } from '../provenanceEvidence.js';
-import { extractProvenancedImports, extractDBProvenancedImports, collectLocalFunctionNames, extractTsPropagationRules, buildTsAssignmentGraph, extractTsWithinFileProvenance, splitVariableDeclarator, extractPatternNames, walkAST, describeReturnExpressions, WRAPPER_CLASS_TYPES, collectClassCallExpressions, collectOwnCallExpressions, describeOwnCalls, isD1RestCall, forwardingCalls, wrapperSqlParams, extractMemberExpressionProperty } from '../typescript/provenanceExtract.js';
+import { extractProvenancedImports, extractDBProvenancedImports, collectLocalFunctionNames, extractTsWithinFileProvenance, splitVariableDeclarator, extractPatternNames, walkAST, describeReturnExpressions, WRAPPER_CLASS_TYPES, collectClassCallExpressions, collectOwnCallExpressions, describeOwnCalls, isD1RestCall, forwardingCalls, wrapperSqlParams, extractMemberExpressionProperty } from '../typescript/provenanceExtract.js';
 import { opensFunctionScope } from '../functionIdentity.js';
+import { vocabularyOf } from '../vocabulary.js';
 export { extractDBProvenancedImports, collectLocalFunctionNames, describeOwnCalls, isBareCallableFunction, isReceiverRootArgument, handleSinkParam, isD1RestCall, functionParameterNames, forwardingCalls, wrapperSqlParams, extractMemberExpressionProperty, extractTsWithinFileProvenance } from '../typescript/provenanceExtract.js';
 
 /**
@@ -196,19 +197,12 @@ export function propagateProvenance(
   sourceCode: string,
   seedMap: Map<string, ProvenanceEvidence>,
 ): Map<string, ProvenanceEvidence> {
-  const readRules = PROPAGATION_RULE_READERS[adapter.name] ?? extractTsPropagationRules;
+  const readRules = vocabularyOf(adapter, 'receiverInference').propagationRules;
   return propagateProvenanceFromExtract(
     { propagationRules: readRules(ast, adapter, sourceCode), localFunctions: collectLocalFunctionNames(ast, adapter, sourceCode) },
     seedMap,
   );
 }
-
-/**
- * Each language's propagation-rule reader; a language with none of its own is
- * read as TypeScript. Go's handles arrive through its own receiver model, so
- * it projects no single-file rules (none of the TypeScript shapes occur in it).
- */
-const PROPAGATION_RULE_READERS: Readonly<Record<string, typeof extractTsPropagationRules>> = { go: () => [] };
 
 /**
  * Resolve a member/selector chain's object child to its receiver text: a bare
@@ -438,7 +432,7 @@ export function collectDbActivity(
   const activity = new Set<string>();
   // Go resolves cross-file; a member-receiver root has no local binding to key
   // the gate on, and Go files are gated by their own import resolution instead.
-  if (adapter.name === 'go') return activity;
+  if (!vocabularyOf(adapter, 'receiverInference').fileLocal) return activity;
 
   const env = buildRootEnv(
     adapter,
@@ -502,7 +496,8 @@ export function applySqlArgumentInference(
   sqlDialect: Dialect | null,
   declaredTypePackages: ReadonlySet<string> | undefined,
 ): Map<string, ProvenanceEvidence> {
-  if (adapter.name === 'go') return dbProvenanced; // Go resolves cross-file; no TS env here.
+  // A language resolving receivers across files has no file-local environment here.
+  if (!vocabularyOf(adapter, 'receiverInference').fileLocal) return dbProvenanced;
 
   const env = buildRootEnv(
     adapter,
@@ -607,7 +602,8 @@ export function extractR3Sites(
   adapter: LanguageAdapter,
   sourceCode: string,
 ): R3Site[] {
-  if (adapter.name === 'go') return []; // Go resolves cross-file; no TS env here.
+  // A language resolving receivers across files has no file-local environment here.
+  if (!vocabularyOf(adapter, 'receiverInference').fileLocal) return [];
 
   const sites: R3Site[] = [];
   walkAST(ast.root, (node) => {
@@ -906,7 +902,7 @@ export function inferReceivers(
   const seen = new Set<string>();
 
   // Step 1: Build an assignment graph — name → source text of initializer
-  const assignmentGraph = (ASSIGNMENT_GRAPH_READERS[adapter.name] ?? buildTsAssignmentGraph)(fileAst, adapter, sourceCode);
+  const assignmentGraph = vocabularyOf(adapter, 'receiverInference').assignmentGraph(fileAst, adapter, sourceCode);
 
   const ctx: InferReceiverContext = {
     adapter, sourceCode, provenancedSet, assignmentGraph, seen, inferred,
@@ -1094,7 +1090,7 @@ export function buildHandleEnv(
   sourceCode: string,
   provenanceContext: ProvenanceContext,
 ): RootResolutionEnv | undefined {
-  if (adapter.name === 'go') return undefined;
+  if (!vocabularyOf(adapter, 'receiverInference').fileLocal) return undefined;
   return {
     provenance: provenanceContext.dbProvenanced,
     bindings: buildBindingEnv(ast, adapter, sourceCode),
@@ -1104,9 +1100,3 @@ export function buildHandleEnv(
   };
 }
 
-/**
- * Each language's reverse assignment graph for receiver inference; a language
- * with none of its own is read as TypeScript. Go's receivers are resolved by
- * its own receiver model, so it builds none (no TypeScript shape occurs in it).
- */
-const ASSIGNMENT_GRAPH_READERS: Readonly<Record<string, typeof buildTsAssignmentGraph>> = { go: () => new Map() };

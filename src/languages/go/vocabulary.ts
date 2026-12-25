@@ -21,6 +21,8 @@ import { extractGoSecurityCandidates } from './securityCandidates.js';
 import { goSecretCandidateFor } from './secretCandidates.js';
 import { collectGoDynamicSqlCandidates } from './dynamicSqlCandidates.js';
 import { goSqlArgument } from './goSqlSafety.js';
+import { goBodyErrorHandlingShape } from './errorHandlingShape.js';
+import { goLibraryBindings } from './libraryBindings.js';
 
 /** What the shared readers ask of a Go file. */
 export const GO_VOCABULARY: LanguageVocabulary = {
@@ -43,6 +45,20 @@ export const GO_VOCABULARY: LanguageVocabulary = {
   testEnvironment: goTestEnvironmentReads,
   securityCandidates: extractGoSecurityCandidates,
   secretCandidate: goSecretCandidateFor,
+  // goconst's duplicate-literal positions never include a call argument, where an
+  // assertion's expected value sits: no Go literal is one.
+  assertedExpectation: () => false,
+  errorHandlingShape: goBodyErrorHandlingShape,
+  libraryBindings: goLibraryBindings,
+  // Go's receivers resolve across files through its own receiver model (package
+  // bindings), so it has no file-local inference: no rules, graph or declared types.
+  receiverInference: {
+    fileLocal: false,
+    propagationRules: () => [],
+    assignmentGraph: () => new Map(),
+    interfaceFields: () => new Map(),
+    enclosingClassHeritage: () => null,
+  },
   dynamicSql: collectGoDynamicSqlCandidates,
   leadingSqlArgument: goSqlArgument,
 };

@@ -10,8 +10,8 @@
  *  - a reader's syntax or reader function: required of every language that
  *    supplies a fact read through it (`vocabularyOf` throws when it is absent);
  *  - a hook for a form only some languages have (`dynamicSql`,
- *    `leadingSqlArgument`): absent means the language has no such form, and the
- *    shared reader takes its common path.
+ *    `leadingSqlArgument`, `errorHandlingShape`): absent means the language has
+ *    no such form, and the shared reader takes its common path.
  */
 import type { AST, ASTNode, LanguageAdapter } from './types.js';
 import type { ReaderFile } from './readerFile.js';
@@ -32,6 +32,7 @@ import type { Tampering } from '../facts/tampering.js';
 import type { ImportedCall } from '../facts/calls.js';
 import type { TestEnvironmentRead } from '../facts/shortcuts.js';
 import type { SecurityCandidate, SecretCandidate } from '../facts/security.js';
+import type { PropagationRule } from '../facts/provenance.js';
 import type { Node as TreeSitterNode } from 'web-tree-sitter';
 
 /** Every syntax table and reader a shared reader asks of a language. */
@@ -72,6 +73,14 @@ export interface LanguageVocabulary {
   readonly securityCandidates?: (file: ReaderFile) => SecurityCandidate[];
   /** The secret candidate a node is, if any (readers/secretCandidates.ts). */
   readonly secretCandidate?: (node: ASTNode, adapter: LanguageAdapter, sourceCode: string, filePath: string) => SecretCandidate | null;
+  /** Whether a string literal is an assertion's expected value (readers/stringLiterals.ts). */
+  readonly assertedExpectation?: (node: ASTNode, adapter: LanguageAdapter, source: string, memo?: Map<ASTNode, (boolean | undefined)[]>) => boolean;
+  /** Hook: the error-handling shape of a stored function body; absent → the language names none. */
+  readonly errorHandlingShape?: (body: string) => string | null;
+  /** The names a file binds to an imported package: a chain starting at one is that package's API (readers/codeBlocks.ts). */
+  readonly libraryBindings?: (file: string, ast: AST, adapter: LanguageAdapter) => ReadonlySet<string>;
+  /** How a file's database receivers are inferred within the file (provenance/). */
+  readonly receiverInference?: ReceiverInference;
   /** Hook: the language's own dynamic-SQL reader; absent → the shared pattern scan. */
   readonly dynamicSql?: (ctx: InjectionCheckContext) => DynamicSqlCandidate[];
   /** Hook: where a query call's SQL argument is when leading arguments precede it
@@ -80,7 +89,7 @@ export interface LanguageVocabulary {
 }
 
 /** The vocabulary entries a language must declare when it supplies a fact read through them. */
-type RequiredEntry = Exclude<keyof LanguageVocabulary, 'dynamicSql' | 'leadingSqlArgument'>;
+type RequiredEntry = Exclude<keyof LanguageVocabulary, 'dynamicSql' | 'leadingSqlArgument' | 'errorHandlingShape'>;
 
 /**
  * The adapter's vocabulary entry `key`. A language asked for an entry it never
@@ -97,4 +106,23 @@ export function vocabularyOf<K extends RequiredEntry>(adapter: LanguageAdapter, 
     throw new Error(`The ${adapter.name} adapter declares no '${key}' vocabulary, but a fact read through it was asked of a ${adapter.name} file: add '${key}' to the adapter's vocabulary.`);
   }
   return entry as NonNullable<LanguageVocabulary[K]>;
+}
+
+/**
+ * How a language's database receivers are inferred within one file. A language
+ * whose receivers resolve across files through its own receiver model (Go's
+ * package bindings) has no file-local environment: `fileLocal` is false and its
+ * readers return nothing.
+ */
+export interface ReceiverInference {
+  /** Whether receivers resolve through the file's own bindings (a per-file root environment). */
+  readonly fileLocal: boolean;
+  /** The file's single-file provenance propagation rules. */
+  readonly propagationRules: (ast: AST, adapter: LanguageAdapter, sourceCode: string) => PropagationRule[];
+  /** The reverse assignment graph: each name to the node assigned to it. */
+  readonly assignmentGraph: (ast: AST, adapter: LanguageAdapter, sourceCode: string) => Map<string, ASTNode>;
+  /** Each declared interface's field types. */
+  readonly interfaceFields: (ast: AST, adapter: LanguageAdapter, sourceCode: string) => Map<string, Map<string, string>>;
+  /** The heritage of the class enclosing `node`, or null. */
+  readonly enclosingClassHeritage: (ast: AST, adapter: LanguageAdapter, node: ASTNode, sourceCode: string) => string | null;
 }

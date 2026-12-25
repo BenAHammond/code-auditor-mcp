@@ -26,9 +26,7 @@ import * as crypto from 'crypto';
 import type { AST, LanguageAdapter, ASTNode, RecordParts } from '../types.js';
 import { buildLocationIndex, locationKey } from '../locationIndex.js';
 import type { CodeBlockFact } from '../../facts/codeBlocks.js';
-import { isPackageSpecifier } from '../typescript/moduleSpecifier.js';
-import path from 'node:path';
-import { nearestTsconfigAliases, isTsconfigPathsAlias } from '../../graph/importClassification.js';
+import { vocabularyOf } from '../vocabulary.js';
 
 // ── Normalization (re-homed verbatim; the default ignore flags are fixed) ──
 // `ignoreComments` / `ignoreWhitespace` are internal normalization knobs, not
@@ -247,17 +245,7 @@ function callChainRoot(node: ASTNode, adapter: LanguageAdapter, getText: (n: AST
  *  relative path or an alias like `@/lib/db`, which is the project's own code).
  *  A chain starting at one of these is that package's API. */
 function libraryBindings(ctx: BlockContext): ReadonlySet<string> {
-  const ownBindings = LIBRARY_BINDING_READERS[ctx.adapter.name];
-  if (ownBindings) return ownBindings(ctx);
-  const names = new Set<string>();
-  const aliases = nearestTsconfigAliases(path.dirname(ctx.file));
-  for (const imp of ctx.adapter.extractImports(ctx.ast)) {
-    // A tsconfig `paths` alias can be a valid package name (`components/store`);
-    // the project's tsconfig, not the name's shape, says it is project code.
-    if (!isPackageSpecifier(imp.source) || isTsconfigPathsAlias(imp.source, aliases)) continue;
-    for (const s of imp.specifiers) names.add(s.alias ?? s.name);
-  }
-  return names;
+  return vocabularyOf(ctx.adapter, 'libraryBindings')(ctx.file, ctx.ast, ctx.adapter);
 }
 
 /** Method names of a fluent call chain, in call order ([] for a bare call). */
@@ -348,7 +336,3 @@ export function extractCodeBlocks(file: ReaderFile): CodeBlockFact[] {
   return [...extractBlocks(ctx), ...extractFragments(ctx)];
 }
 
-/** Languages whose library bindings are read their own way (Go: every imported package name). */
-const LIBRARY_BINDING_READERS: Readonly<Record<string, (ctx: BlockContext) => ReadonlySet<string>>> = {
-  go: (ctx) => new Set(ctx.adapter.extractImports(ctx.ast).flatMap((imp) => imp.specifiers.map((s) => s.name))),
-};

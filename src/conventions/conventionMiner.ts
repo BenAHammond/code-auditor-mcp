@@ -13,7 +13,6 @@
  *   5. naming        — dominant exported-symbol casing per directory
  */
 
-import { formatFor } from '../phase/formats.js';
 import type { ExportKind } from '../invariants/types.js';
 import { mineModuleBoundariesFromDb } from './boundaryMiner.js';
 import { isMethodOfCallResult } from '../core/callTargets.js';
@@ -29,6 +28,7 @@ import { dischargeKey } from '../languages/readers/callDischarges.js';
 import { parseFileImports } from '../languages/readers/importStatements.js';
 import { detectErrorHandlingShape } from '../languages/readers/errorHandlingShape.js';
 import { detectCase } from '../core/conventionSignals.js';
+import { LanguageRegistry } from '../languages/LanguageRegistry.js';
 
 // ─── Built-in / stdlib exclusion ──────────────────────────────────────────────
 
@@ -856,7 +856,7 @@ export function mineErrorHandlingFromFacts(
 
   for (const row of funcs) {
     const body: string | undefined = row.body ?? undefined;
-    const shape = detectErrorHandlingShape(body, formatFor(row.file_path));
+    const shape = detectErrorHandlingShape(body, LanguageRegistry.getInstance().getAdapterForFile(row.file_path));
     if (!shape) continue; // no error handling → skip
 
     const directory = path.dirname(row.file_path) || '.';

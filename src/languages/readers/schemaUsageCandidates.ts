@@ -53,6 +53,7 @@ import { resolveReceiverRoot } from '../provenance/receiverRoot.js';
 import { extractImportSpecifiers } from './importSpecifiers.js';
 import { SQL_TAG_NAMES, hasSqlTag } from '../sql/sqlTags.js';
 import { chainRootInTransaction } from '../handedReceiver.js';
+import { vocabularyOf } from '../vocabulary.js';
 
 /** Re-home one provenance-free `TableReference` to a `SchemaUsageFact` — the exact
  *  legacy re-home (`findClosestNodeAt` + `findEnclosingFunctionIdentity`). The
@@ -218,7 +219,7 @@ export function extractSchemaUsageCandidates(file: ReaderFile): SchemaUsageCandi
     {
       file: file.file,
       sourceCode: source,
-      format: FACT_FORMATS[file.format] ?? 'typescript',
+      format: vocabularyOf(file.adapter, 'dataAccess').format,
       hasSqlTag: hasSqlTag(source),
       functions,
       stringFragments,
@@ -234,5 +235,3 @@ export function extractSchemaUsageCandidates(file: ReaderFile): SchemaUsageCandi
   ];
 }
 
-/** The fact format a file's format is recorded as; any other is recorded as TypeScript. */
-const FACT_FORMATS: Readonly<Record<string, 'go' | 'typescript'>> = { go: 'go' };

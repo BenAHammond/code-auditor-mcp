@@ -4,6 +4,7 @@
  */
 import { walkEach } from '../astWalk.js';
 import type { Node as TreeSitterNode } from 'web-tree-sitter';
+import { withParsedSnippet } from '../tree-sitter/parseSnippet.js';
 
 /**
  * The TypeScript error-handling shape of a parsed body (see readers/errorHandlingShape.ts).
@@ -106,4 +107,15 @@ function isErrorPresenceCheck(n: TreeSitterNode): boolean {
   }
 
   return false;
+}
+
+/**
+ * The error-handling shape of a stored function body: the body wrapped in a
+ * function so it parses, then read by tsErrorHandlingShape.
+ *
+ * @param body - The function's body text.
+ * @returns The shape, or null when the body has no error handling or does not parse.
+ */
+export function tsBodyErrorHandlingShape(body: string): string | null {
+  return withParsedSnippet('typescript', `async function __ca() ${body}`, tsErrorHandlingShape);
 }
