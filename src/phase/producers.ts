@@ -63,7 +63,7 @@ import type { ReaderFile } from '../languages/readerFile.js';
 import { extractFileSymbols } from '../languages/readers/fileSymbols.js';
 import { extractFunctionIndex } from '../languages/readers/functionIndex.js';
 import { extractQuerySiteCandidates } from '../languages/readers/querySiteCandidates.js';
-import { extractReactComponents } from '../languages/readers/reactComponents.js';
+import { extractReactComponents } from '../languages/typescript/reactComponents.js';
 import type { ModuleLinkFact } from '../facts/graph.js';
 import { findSilencedChecks } from '../languages/readers/silencedChecks.js';
 import { findTypeEscapes } from '../languages/readers/typeEscapes.js';

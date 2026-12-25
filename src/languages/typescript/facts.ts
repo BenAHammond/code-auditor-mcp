@@ -16,7 +16,7 @@ import { findFloatingCalls } from './floatingCalls.js';
 import { findMockedSubjects } from './mockedSubjects.js';
 import { findConditionalAssertions } from './conditionalAssertions.js';
 import { findDroppedErrors } from './droppedErrors.js';
-import { extractTsLoopCalls } from '../readers/tsLoopCalls.js';
+import { extractTsLoopCalls } from './loopCalls.js';
 import { getLanguageFromPath } from '../../utils/fileDiscovery.js';
 
 /** The fact kinds the TypeScript family supplies, assembled into the producer table by src/phase/producers.ts. */

@@ -8,7 +8,7 @@ import { analyzeReactComponents } from './runner.js';
 import { detectDroppedErrors } from './rules/shortcuts.js';
 import { initializeLanguages, initParsers } from '../languages/index.js';
 import { LanguageRegistry } from '../languages/LanguageRegistry.js';
-import { extractReactComponents } from '../languages/readers/reactComponents.js';
+import { extractReactComponents } from '../languages/typescript/reactComponents.js';
 
 beforeAll(async () => {
   initializeLanguages();

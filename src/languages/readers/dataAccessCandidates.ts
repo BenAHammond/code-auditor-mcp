@@ -24,9 +24,6 @@ import { findEnclosingFunctionIdentity, functionIdentityLabel } from '../functio
 import { DEFAULT_ORG_PREDICATE_PATTERNS, hasOrganizationFilter } from '../../core/orgFilterTiers.js';
 import type { DataAccessCallCandidate, LoopQueryRawCandidate, GoCallOnResult, QuerySqlEvidence } from '../../facts/dataAccess.js';
 import { loopPasses, repeatsPerItem, statementHasNoSetForm } from '../dataAccess/loopRepetition.js';
-import { branchesOnOneElement } from '../typescript/elementLiteralBranch.js';
-import { resolveCallExpression } from '../dependencyExtractor.js';
-import { buildImportMap } from '../typescript/importMap.js';
 import type { Dialect } from '../../facts/sql.js';
 import { deriveVendorSets, EMPTY_VENDOR_SURFACES } from '../dataAccess/vendorSets.js';
 import type { VendorSurfaces, DerivedVendorSets } from '../dataAccess/vendorSets.js';
@@ -2852,62 +2849,6 @@ export function extractLoopQueryRawCandidates(
   return candidates;
 }
 
-/** A call made in a loop that runs once per item, named as the function index
- *  names it (`declaredFunctionCalls` / `resolveCallExpression`). */
-export interface LoopCallSite {
-  readonly line: number;
-  readonly column: number;
-  readonly call: string;
-  readonly loopLine: number;
-  readonly depth: number;
-}
-
-/**
- * The TypeScript-family calls made once per item of a loop: the same loop
- * discovery and per-item checks a query written in the loop gets (language
- * loops and iterator callbacks; literal, batch-step and retry passes do not
- * repeat), and some loop around it walks data, so `loop-queries` can follow
- * the call to a query it reaches.
- *
- * @param ast - The parsed file.
- * @param adapter - The file's language adapter.
- * @param sourceCode - The file's source.
- * @returns One site per repeating call.
- */
-export function extractLoopCallSites(ast: AST, adapter: LanguageAdapter, sourceCode: string): LoopCallSite[] {
-  const importMap = buildImportMap(ast.root, sourceCode);
-  const transactionWrapped = collectTransactionWrappedFunctions(ast, adapter, sourceCode);
-  const out: LoopCallSite[] = [];
-  for (const node of adapter.findNodes(ast, { custom: (n) => adapter.callTarget(n) !== null })) {
-    const callee = node.children?.[0];
-    if (!callee || (!adapter.isIdentifier(callee) && adapter.memberAccess(callee) === null)) continue;
-    const enclosing = findEnclosingLoop(node, adapter, sourceCode);
-    if (!enclosing) continue;
-    const passes = loopPasses(node, enclosing.loops, adapter, sourceCode);
-    if (!repeatsPerItem(passes, false)) continue;
-    // A loop that walks no data (`while (running)`, a polling worker claiming
-    // its next job) repeats a call per pass, not per item of anything.
-    if (!passes.some((pass) => pass.walks === 'data')) continue;
-    if (branchesOnOneElement(node, enclosing.loopNode)) continue;
-    // A loop the caller runs inside a database transaction is one unit of work,
-    // as it is for a query written in the loop (unless the loop prepares).
-    if (loopIsOneTransaction(enclosing.loopNode, transactionWrapped, adapter, ast.filePath, sourceCode)) continue;
-    // A loop exempt for a query written in its body is exempt for a call that
-    // reaches one elsewhere: an LLM pipeline step, a queue consumer's message.
-    if (loopIsNotAnNPlusOne(enclosing.loopNode, adapter, sourceCode, node)) continue;
-    const call = resolveCallExpression(node, importMap, sourceCode, adapter)?.callee;
-    if (!call) continue;
-    out.push({
-      line: callee.location.start.line,
-      column: callee.location.start.column,
-      call,
-      loopLine: enclosing.loopNode.location.start.line,
-      depth: enclosing.depth,
-    });
-  }
-  return out;
-}
-
 /**
  * Is a loop exempt from loop-query whatever its body calls: its own body makes
  * an LLM call (a sequential pipeline step) or acks a queue message (a consumer
@@ -2924,9 +2865,18 @@ export function loopIsNotAnNPlusOne(loopNode: ASTNode, adapter: LanguageAdapter,
   return loopBodyContainsLlmCall(loopNode, adapter, sourceCode, call) || loopBodyContainsMessageLifecycleCall(loopNode, adapter, sourceCode);
 }
 
-/** A loop inside a database transaction (the caller's or one wrapping its
- *  function) that prepares no statement of its own. */
-function loopIsOneTransaction(
+/**
+ * A loop inside a database transaction (the caller's or one wrapping its
+ * function) that prepares no statement of its own: one unit of work.
+ *
+ * @param loopNode - The loop.
+ * @param transactionWrapped - Names of functions callers run inside a transaction.
+ * @param adapter - The file's language adapter.
+ * @param filePath - The file's path.
+ * @param sourceCode - The file's source.
+ * @returns True when the loop runs inside a transaction and prepares nothing.
+ */
+export function loopIsOneTransaction(
   loopNode: ASTNode,
   transactionWrapped: ReadonlySet<string>,
   adapter: LanguageAdapter,
