@@ -183,20 +183,32 @@ function getGitInfo(target: string): { sha?: string; dirty: boolean } {
   }
 }
 
+/** The tool's own sha, once found: it cannot change while the process runs. */
+let toolGitSha: string | null | undefined;
+
 /**
  * Resolve the code-auditor package's own git sha, best-effort. Walks up from
  * this module's location to the package root (the dir holding `package.json`)
- * and runs `git rev-parse HEAD` there. Returns null when the tool runs from a
- * published install (no `.git` in the package dir) — that is the correct answer
- * there; `tool_version` remains the always-present axis. Distinct from
- * `getGitInfo`, which resolves the *audited project*'s commit.
+ * and runs `git rev-parse HEAD` there — only when that root holds its own
+ * `.git` (a directory, or a file in a worktree). A published install has none,
+ * and git would otherwise search upward and answer with the commit of
+ * whatever repository the install sits in (a consumer's `node_modules`); null
+ * is the correct answer there, and `tool_version` remains the always-present
+ * axis. Distinct from `getGitInfo`, which resolves the *audited project*'s
+ * commit.
  */
 function getToolGitSha(): string | null {
+  if (toolGitSha === undefined) toolGitSha = findToolGitSha();
+  return toolGitSha;
+}
+
+function findToolGitSha(): string | null {
   try {
     const moduleDir = dirname(fileURLToPath(import.meta.url));
     let dir = moduleDir;
     for (let i = 0; i < 8; i++) {
       if (existsSync(join(dir, 'package.json'))) {
+        if (!existsSync(join(dir, '.git'))) return null;
         const sha = runGit(['rev-parse', 'HEAD'], { cwd: dir, timeoutMs: 5000 }).trim();
         return sha || null;
       }
