@@ -9,6 +9,7 @@ import { Violation, AnalyzerResult, SeverityLevel } from '../types.js';
 import { makeVisitorStatus } from '../pipeline.js';
 import {
   walkAST,
+  parseFile,
   getLineAndColumn as bridgeGetLineAndColumn,
 } from '../languages/adapterBridge.js';
 
@@ -97,13 +98,12 @@ async function processOneFile(
   config: any
 ): Promise<{ violations: Violation[]; error?: { file: string; error: string }; processed: boolean }> {
   try {
-    // Read and parse file
-    const { parseTypeScriptFile: parse } = await import('../languages/typescript/astParser.js');
+    // Read the file and parse it with whichever adapter the registry picks for it.
     const content = await fs.readFile(file, 'utf-8');
-    const { ast, errors: parseErrors } = await parse(file);
-
-    if (parseErrors.length > 0) {
-      throw new Error(`Parse errors: ${parseErrors.map(e => e.message).join(', ')}`);
+    const ast = parseFile(file, content);
+    if (!ast) throw new Error(`Unsupported file type: ${file}`);
+    if (ast.errors.length > 0) {
+      throw new Error(`Parse errors: ${ast.errors.map(e => e.message).join(', ')}`);
     }
 
     // Run analyzer-specific logic (pass source code for text extraction)
