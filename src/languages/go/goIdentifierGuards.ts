@@ -12,7 +12,6 @@
  * as a token (`checkNames()?0`), settled by {@link validatorTokenVerdict}.
  */
 
-import { findInTree, SKIP_CHILDREN } from '../astWalk.js';
 import { admitsOnlyIdentifierText } from '../identifierPattern.js';
 import {
   callArguments,
@@ -116,7 +115,7 @@ export interface WholeWrite {
 export function lastWholeWrite(use: GoSyntaxNode): WholeWrite | null {
   if (use.type !== 'identifier') return null;
   const body = enclosingFunction(use)?.childForFieldName('body');
-  if (!body || /\bgoto\b/.test(body.text) || addressTaken(body, use.text)) return null;
+  if (!body || /\bgoto\b/.test(writeIndex(body).text.slice(body.startIndex, body.endIndex)) || addressTaken(body, use.text)) return null;
   for (const block of enclosingBlocks(use, body)) {
     const before = statementsOf(block).filter((st) => st.endIndex <= use.startIndex);
     for (let i = before.length - 1; i >= 0; i--) {
@@ -150,11 +149,11 @@ function wholeWriteOf(st: GoSyntaxNode, name: string): WholeWrite | null {
 
 /** Is `name` written by a statement lying wholly inside [from, to)? */
 function writtenBetween(body: GoSyntaxNode, name: string, from: number, to: number): boolean {
-  return findInTree<GoSyntaxNode, true>(body, (x) => x.namedChildren, (n) => {
-    if (n.startIndex >= to || n.endIndex <= from) return SKIP_CHILDREN;
-    if (n.startIndex >= from && writesVariable(n, name) && n.endIndex <= to) return true;
-    return null;
-  }) ?? false;
+  // A node wholly inside [from, to) writes `name` exactly when a write site does.
+  const lo = Math.max(from, body.startIndex);
+  const hi = Math.min(to, body.endIndex);
+  const index = writeIndex(body);
+  return sitesWithin(index.assigns.get(name), lo, hi) || sitesWithin(index.stores.get(name), lo, hi);
 }
 
 /** The `for` statements containing `use` but not `write`. */
@@ -169,28 +168,84 @@ function loopsAround(use: GoSyntaxNode, write: GoSyntaxNode): GoSyntaxNode[] {
 /** Does anything in a subtree write `name` or one of its elements
  *  (`name = …`, `name[i] = …`, `name++`, `for name := range`, `var name`)? */
 function writesVariable(root: GoSyntaxNode, name: string): boolean {
-  const stores = (t: GoSyntaxNode): boolean => {
-    let x = unparen(t);
-    while (x.type === 'index_expression' || x.type === 'slice_expression') x = unparen(x.childForFieldName('operand') ?? x);
-    return x.type === 'identifier' && x.text === name;
-  };
-  return assignedIn(root, name) || descendantsOf(root).some((n) =>
-    (n.type === 'assignment_statement' || n.type === 'short_var_declaration') && (n.childForFieldName('left')?.namedChildren ?? []).some(stores)
-    || ((n.type === 'inc_statement' || n.type === 'dec_statement') && n.namedChildren[0] !== undefined && stores(n.namedChildren[0])));
-}
-
-/** Every node of a subtree. */
-function descendantsOf(root: GoSyntaxNode): GoSyntaxNode[] {
-  const out: GoSyntaxNode[] = [root];
-  for (let i = 0; i < out.length; i++) out.push(...out[i].namedChildren);
-  return out;
+  const index = writeIndex(root);
+  return sitesWithin(index.assigns.get(name), root.startIndex, root.endIndex) ||
+    sitesWithin(index.stores.get(name), root.startIndex, root.endIndex);
 }
 
 /** Is `&name` taken anywhere in a body (a pointer may write it out of sight)? */
 function addressTaken(body: GoSyntaxNode, name: string): boolean {
-  return findInTree<GoSyntaxNode, true>(body, (x) => x.namedChildren, (n) =>
-    (n.type === 'unary_expression' && n.childForFieldName('operator')?.text === '&' && unparen(n.childForFieldName('operand') ?? n).text === name)
-      ? true : null) ?? false;
+  return sitesWithin(writeIndex(body).addressed.get(name), body.startIndex, body.endIndex);
+}
+
+/** Where a statement or expression lies: [start, end) offsets. */
+type Site = readonly [number, number];
+
+/**
+ * Every write of a syntax tree, by the text written: the statements that
+ * assign or declare it (`=`, `:=`, `var`, `++`, `range`), those that store
+ * into it or an element of it (`x[i] = …`), the expressions taking its
+ * address, and the tree's text. The guard readers ask "is `name` written
+ * inside this range?" for every value they judge; reading those answers off
+ * one walk replaces a walk of the enclosing function per question.
+ */
+interface WriteIndex {
+  readonly assigns: ReadonlyMap<string, Site[]>;
+  readonly stores: ReadonlyMap<string, Site[]>;
+  readonly addressed: ReadonlyMap<string, Site[]>;
+  readonly text: string;
+}
+
+const writeIndexes = new WeakMap<object, WriteIndex>();
+
+/** The write index of `node`'s tree: built once per parse when the node
+ *  carries its tree, else from its root on each call. */
+function writeIndex(node: GoSyntaxNode): WriteIndex {
+  const tree = node.tree;
+  let index = tree ? writeIndexes.get(tree) : undefined;
+  if (!index) {
+    index = buildWriteIndex(sourceFile(node));
+    if (tree) writeIndexes.set(tree, index);
+  }
+  return index;
+}
+
+function buildWriteIndex(root: GoSyntaxNode): WriteIndex {
+  const assigns = new Map<string, Site[]>();
+  const stores = new Map<string, Site[]>();
+  const addressed = new Map<string, Site[]>();
+  const add = (into: Map<string, Site[]>, name: string, n: GoSyntaxNode) => {
+    const list = into.get(name);
+    if (list) list.push([n.startIndex, n.endIndex]);
+    else into.set(name, [[n.startIndex, n.endIndex]]);
+  };
+  const stored = (t: GoSyntaxNode): string | null => {
+    let x = unparen(t);
+    while (x.type === 'index_expression' || x.type === 'slice_expression') x = unparen(x.childForFieldName('operand') ?? x);
+    return x.type === 'identifier' ? x.text : null;
+  };
+  const pending: GoSyntaxNode[] = [root];
+  while (pending.length > 0) {
+    const n = pending.pop() as GoSyntaxNode;
+    for (const t of assignmentTargets(n)) add(assigns, unparen(t).text, n);
+    const written = n.type === 'assignment_statement' || n.type === 'short_var_declaration'
+      ? n.childForFieldName('left')?.namedChildren ?? []
+      : (n.type === 'inc_statement' || n.type === 'dec_statement') ? n.namedChildren.slice(0, 1) : [];
+    for (const t of written) {
+      const name = stored(t);
+      if (name !== null) add(stores, name, n);
+    }
+    if (n.type === 'unary_expression' && n.childForFieldName('operator')?.text === '&') {
+      add(addressed, unparen(n.childForFieldName('operand') ?? n).text, n);
+    }
+    pending.push(...n.namedChildren);
+  }
+  return { assigns, stores, addressed, text: root.text };
+}
+
+/** Does a site lie wholly inside [from, to)? */
+function sitesWithin(sites: readonly Site[] | undefined, from: number, to: number): boolean {
+  return sites?.some(([start, end]) => start >= from && end <= to) ?? false;
 }
 
 /** The `for _, v := range xs` whose element variable `use` reads, innermost
@@ -314,23 +369,20 @@ function assignmentTargets(n: GoSyntaxNode): readonly GoSyntaxNode[] {
 /** Is `name` assigned or declared (`=`, `:=`, `var`, `++`, `range`) in a
  *  body, by a statement starting at or after `from`? */
 function assignedIn(body: GoSyntaxNode, name: string, from = 0): boolean {
-  return findInTree<GoSyntaxNode, true>(body, (x) => x.namedChildren, (n) =>
-    (n.startIndex >= from && assignmentTargets(n).some((t) => unparen(t).text === name) ? true : null)) ?? false;
+  return sitesWithin(writeIndex(body).assigns.get(name), Math.max(from, body.startIndex), body.endIndex);
 }
 
 /** Where each of `names` is last assigned or declared in a body: the latest
  *  start of a statement writing it (absent when none does). `assignedIn(body,
  *  name, from)` is `latest.get(name) >= from`, for every `from`, in one walk. */
 function latestAssignments(body: GoSyntaxNode, names: readonly string[]): Map<string, number> {
-  const wanted = new Set(names);
+  const index = writeIndex(body);
   const latest = new Map<string, number>();
-  findInTree<GoSyntaxNode, true>(body, (x) => x.namedChildren, (n) => {
-    for (const t of assignmentTargets(n)) {
-      const name = unparen(t).text;
-      if (wanted.has(name)) latest.set(name, Math.max(latest.get(name) ?? -1, n.startIndex));
+  for (const name of names) {
+    for (const [start, end] of index.assigns.get(name) ?? []) {
+      if (start >= body.startIndex && end <= body.endIndex) latest.set(name, Math.max(latest.get(name) ?? -1, start));
     }
-    return null;
-  });
+  }
   return latest;
 }
 

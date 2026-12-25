@@ -17,6 +17,9 @@ export interface GoSyntaxNode {
   readonly parent: GoSyntaxNode | null;
   readonly namedChildren: readonly GoSyntaxNode[];
   childForFieldName(name: string): GoSyntaxNode | null;
+  /** The parse the node belongs to, when the node carries it (a web-tree-sitter
+   *  node does): one object per parse, so per-file facts can be keyed on it. */
+  readonly tree?: { readonly rootNode: GoSyntaxNode };
 }
 
 const STRING_LITERALS = new Set(['interpreted_string_literal', 'raw_string_literal']);
@@ -95,7 +98,7 @@ export function enclosingFunction(node: GoSyntaxNode): GoSyntaxNode | null {
 export function sourceFile(node: GoSyntaxNode): GoSyntaxNode {
   // A web-tree-sitter node reaches its root in one step; climbing `parent`
   // crosses into WASM once per level, for every call judged.
-  const root = (node as unknown as { tree?: { rootNode?: GoSyntaxNode } }).tree?.rootNode;
+  const root = node.tree?.rootNode;
   if (root) return root;
   let n = node;
   while (n.parent) n = n.parent;
