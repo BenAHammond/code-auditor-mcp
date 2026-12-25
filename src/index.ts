@@ -69,7 +69,6 @@ export {
 
 // Analyzer utilities
 export * from './analyzers/analyzerUtils.js';
-export * from './languages/typescript/publicApi.js';
 
 // Report Generators
 export { 
@@ -102,14 +101,20 @@ export {
 } from './reporting/sarifReportGenerator.js';
 
 // Utilities
-export { 
+export {
+  parseTypeScriptFile,
+  isNodeExported,
+  getNodeName,
+  getLineAndColumn,
+  getNodeText,
+  findNodesByKind,
   getImports,
   getExports,
   findFunctions,
   findClasses,
   calculateComplexity,
   getASTNode
-} from './languages/typescript/astUtils.js';
+} from './languages/index.js';
 
 export {
   discoverFiles,

@@ -14,6 +14,13 @@ export * from './json/JsonAdapter.js';
 // Parser initialization for entry points
 export { initParsers, isInitialized } from './tree-sitter/parser.js';
 
+// The TypeScript helper API the npm package publishes. src/index.ts re-exports
+// these by name from here, so the library entry reaches a language only
+// through this registry. Where both modules define a name (getImports,
+// calculateComplexity) the astUtils one is published, as before.
+export { parseTypeScriptFile, isNodeExported, getNodeName, getLineAndColumn, getNodeText, findNodesByKind } from './typescript/publicApi.js';
+export { getImports, getExports, findFunctions, findClasses, calculateComplexity, getASTNode } from './typescript/astUtils.js';
+
 import { LanguageRegistry } from './LanguageRegistry.js';
 import { TreeSitterTypeScriptAdapter } from './typescript/TreeSitterTypeScriptAdapter.js';
 import { TreeSitterGoAdapter } from './go/GoAdapter.js';

@@ -565,8 +565,8 @@
       "id": "shared-code-reaches-languages-through-adapters:src-root",
       "kind": "module-boundary",
       "severity": "critical",
-      "message": "Shared code reaches a language only through its adapter and the registries (LanguageRegistry, phase/languageSupport.ts, phase/producers.ts, phase/formats.ts); the library entry src/index.ts may re-export a language's public helpers. Anything a language does differently belongs behind an interface in src/languages/types.ts, vocabulary.ts or languageSupportTypes.ts, implemented in src/languages/<language>/, so a new language plugs in through its adapter alone.",
-      "from": "src/!(index|*.spec|*.test).ts",
+      "message": "Shared code reaches a language only through its adapter and the registries (LanguageRegistry, phase/languageSupport.ts, phase/producers.ts, phase/formats.ts); the library entry src/index.ts re-exports a language's public helpers through src/languages/index.ts. Anything a language does differently belongs behind an interface in src/languages/types.ts, vocabulary.ts or languageSupportTypes.ts, implemented in src/languages/<language>/, so a new language plugs in through its adapter alone.",
+      "from": "src/!(*.spec|*.test).ts",
       "to": "src/languages/@(go|typescript|lua)/**"
     }
   ]
