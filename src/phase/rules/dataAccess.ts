@@ -25,6 +25,7 @@
  *     tree-sitter Go grammar rather than reporting a dishonest `notApplicable`.
  */
 
+import { describeFunctionLabel } from '../../core/functionLabels.js';
 import { basename, dirname } from 'node:path';
 import { declareNeeds } from '../languageCoverage.js';
 import { idiomFor } from '../idioms.js';
@@ -531,9 +532,10 @@ function statementOf(call: ResolvedQuery): string {
   return /\b(SELECT|UPDATE|DELETE|INSERT)\b/i.exec(call.queryText)?.[1]?.toUpperCase() ?? 'Query';
 }
 
-/** The WHERE columns a query filters by, as prose (`nothing` when it has none). */
+/** What a query's WHERE filters on, as the clause after the function's name:
+ *  `filters only by a, b` or, with no column predicate, `filters on no column`. */
 function filtersOf(call: ResolvedQuery): string {
-  return call.sqlWhereColumns?.length ? call.sqlWhereColumns.join(', ') : 'nothing';
+  return call.sqlWhereColumns?.length ? `filters only by ${call.sqlWhereColumns.join(', ')}` : 'filters on no column';
 }
 
 /**
@@ -548,13 +550,13 @@ function filtersOf(call: ResolvedQuery): string {
  * @returns The message.
  */
 function criticalMessage(call: ResolvedQuery, tables: readonly string[], column: string, byKey: boolean): string {
-  const fn = call.enclosingFunction ?? 'top-level code';
+  const fn = describeFunctionLabel(call.enclosingFunction);
   const on = `${statementOf(call)} on ${tables.join(', ')}`;
   const verb = call.isWrite ? 'changes' : 'reads';
   const fromCaller = call.whereBindsCallerValue === true;
   const picked = byKey
-    ? `${fn} picks the row by its key (${filtersOf(call)})${fromCaller ? ', a value its caller passes' : ''}`
-    : `${fn} filters only by ${filtersOf(call)}${fromCaller ? ', values its caller passes' : ''}`;
+    ? `${fn} picks the row by its key (${(call.sqlWhereColumns ?? []).join(', ')})${fromCaller ? ', a value its caller passes' : ''}`
+    : `${fn} ${filtersOf(call)}${fromCaller ? ', values its caller passes' : ''}`;
   const reach = byKey
     ? `a caller holding another tenant's key ${verb} that tenant's row`
     : `it ${verb} the matching rows of every tenant`;
@@ -565,12 +567,12 @@ function criticalMessage(call: ResolvedQuery, tables: readonly string[], column:
  *  what to do whether it is deliberate or serves one tenant. */
 function acrossTenantsFinding(call: ResolvedQuery, tables: readonly string[], column: string, symbol: string): Finding {
   const statement = statementOf(call);
-  const fn = call.enclosingFunction ?? 'top-level code';
+  const fn = describeFunctionLabel(call.enclosingFunction);
   const filters = filtersOf(call);
   return {
     ruleId: 'missing-org-filter',
     severity: 'severe',
-    message: `${statement} on ${tables.join(', ')} runs across every tenant: ${fn} has no tenant value and filters only by ${filters}. ` +
+    message: `${statement} on ${tables.join(', ')} runs across every tenant: ${fn} has no tenant value and ${filters}. ` +
       'If this is deliberate maintenance or an export, that is expected; if it serves one tenant, pass the tenant in and filter on it.',
     file: call.file,
     line: call.line,

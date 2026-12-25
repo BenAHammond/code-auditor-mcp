@@ -246,6 +246,27 @@ export async function listNotifications(workspaceId: number) {
         mentions: ['no `organization_id` predicate', 'filters only by product_raw', 'the matching rows of every tenant'],
       },
       {
+        name: 'a query with no WHERE in an anonymous callback names the callback by its line and says it filters on no column',
+        path: 'export.ts',
+        code: `import { Pool } from 'pg';
+
+const pool = new Pool();
+
+/** Registers the nightly export of every mapping. */
+export function registerExport(schedule: (job: () => Promise<unknown>) => void) {
+  schedule(async () => {
+    return pool.query('SELECT id, label FROM product_mappings');
+  });
+}
+`,
+        files: { 'migrations/0001_init.sql': MAPPINGS_CREATE, 'migrations/0002_org.sql': MAPPINGS_ADD_ORG },
+        ownProject: true,
+        dependencies: { pg: '^8.11.0' },
+        count: 1,
+        // A reader finds the function by its line; an internal coordinate key or "filters only by nothing" names nothing.
+        mentions: ['no `organization_id` predicate', 'the anonymous function at line 7 filters on no column', 'the matching rows of every tenant'],
+      },
+      {
         name: "Go: an update by a caller's primary key says another tenant's key reaches that tenant's row",
         path: 'notes.go',
         code: `package data
