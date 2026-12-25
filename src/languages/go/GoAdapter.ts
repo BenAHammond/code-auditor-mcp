@@ -751,7 +751,7 @@ class GoPredicates extends GoExtraction {
   }
 
   isCountedLiteralPosition(literal: ASTNode): boolean {
-    return goconstCountsLiteral(getRawNode(literal));
+    return goconstCountsLiteral(literal);
   }
 
   /**

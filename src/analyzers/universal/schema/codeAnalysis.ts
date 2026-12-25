@@ -560,9 +560,28 @@ function anchorTable(
  * @returns SQL-text offset to source offset, or null.
  */
 function anchorSqlText(sqlText: string, sourceCode: string, from: number): ((offset: number) => number) | null {
+  // Both lookups are pure in the source, and a text built by concatenation
+  // repeats its fragments (`' '` twenty thousand times): each distinct probe
+  // scans the source once, not once per piece.
+  const located = new Map<string, number>();
   const find = (text: string): number => {
-    const after = sourceCode.indexOf(text, from);
-    return after >= 0 ? after : sourceCode.indexOf(text);
+    let at = located.get(text);
+    if (at === undefined) {
+      const after = sourceCode.indexOf(text, from);
+      at = after >= 0 ? after : sourceCode.indexOf(text);
+      located.set(text, at);
+    }
+    return at;
+  };
+  const occurrence = new Map<string, boolean>();
+  const occurs = (text: string): boolean => {
+    let found = occurrence.get(text);
+    if (found === undefined) {
+      const known = located.get(text);
+      found = known !== undefined ? known >= 0 : sourceCode.includes(text);
+      occurrence.set(text, found);
+    }
+    return found;
   };
   const whole = find(sqlText);
   if (whole >= 0) return (offset) => whole + offset;
@@ -570,12 +589,23 @@ function anchorSqlText(sqlText: string, sourceCode: string, from: number): ((off
   let at = 0;
   while (at < sqlText.length) {
     // The longest prefix of the rest found in the source: a prefix that occurs
-    // implies every shorter one does, so the length is binary-searched.
+    // implies every shorter one does, so the length is searched. Galloping up
+    // from 1 first bounds the search by the piece's own length, not the rest's:
+    // a SQL text built from thousands of short literals has thousands of
+    // pieces, and a binary search over the whole rest probed the source
+    // (a full scan on every miss) log(rest) times per piece — 45 s on a
+    // 20,000-term concatenation.
+    const rest = sqlText.length - at;
     let lo = 0;
-    let hi = sqlText.length - at;
+    let step = 1;
+    while (step <= rest && occurs(sqlText.slice(at, at + step))) {
+      lo = step;
+      step *= 2;
+    }
+    let hi = step <= rest ? step - 1 : rest;
     while (lo < hi) {
       const mid = Math.ceil((lo + hi) / 2);
-      if (sourceCode.includes(sqlText.slice(at, at + mid))) lo = mid;
+      if (occurs(sqlText.slice(at, at + mid))) lo = mid;
       else hi = mid - 1;
     }
     if (lo === 0) {

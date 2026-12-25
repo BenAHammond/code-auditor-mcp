@@ -1133,7 +1133,8 @@ class TsPredicatesOptional extends TsPublicApi {
   }
 
   isMetadataLiteral(literal: ASTNode): boolean {
-    return getRawNode(literal).parent?.type === 'jsx_attribute';
+    // The converted tree's parent link: tree-sitter's `parent` re-walks from the root.
+    return literal.parent?.type === 'jsx_attribute';
   }
 
   isVariableDeclaration(node: ASTNode): boolean {
