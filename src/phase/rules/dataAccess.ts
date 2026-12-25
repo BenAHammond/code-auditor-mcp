@@ -533,9 +533,13 @@ function statementOf(call: ResolvedQuery): string {
 }
 
 /** What a query's WHERE filters on, as the clause after the function's name:
- *  `filters only by a, b` or, with no column predicate, `filters on no column`. */
+ *  `filters only by a, b`; `filters on no column` when its parsed SQL has no
+ *  column predicate; and, when no SQL was parsed (a builder query whose columns
+ *  are not read), only what is known: it does not filter on the tenant column. */
 function filtersOf(call: ResolvedQuery): string {
-  return call.sqlWhereColumns?.length ? `filters only by ${call.sqlWhereColumns.join(', ')}` : 'filters on no column';
+  const cols = call.sqlWhereColumns;
+  if (cols === null || cols === undefined) return 'does not filter on the tenant column';
+  return cols.length ? `filters only by ${cols.join(', ')}` : 'filters on no column';
 }
 
 /**

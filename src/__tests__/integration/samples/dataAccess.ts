@@ -301,6 +301,9 @@ export async function findByName(workspaceId: number, name: string) {
 `,
         files: NOTIFICATION_FILES,
         ownProject: true,
+        count: 1,
+        // A builder query's columns are not parsed: the message claims only that it skips the tenant column.
+        mentions: ['findByName does not filter on the tenant column'],
       },
       {
         name: 'a workspace_id that is only part of a composite unique key still scopes the table',
