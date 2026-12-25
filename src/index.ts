@@ -108,7 +108,7 @@ export {
   findClasses,
   calculateComplexity,
   getASTNode
-} from './languages/astUtils.js';
+} from './languages/typescript/astUtils.js';
 
 export {
   discoverFiles,

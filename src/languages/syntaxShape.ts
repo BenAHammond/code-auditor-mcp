@@ -41,6 +41,8 @@ export interface ShapeGrammar {
   readonly parentheses?: ReadonlySet<string>;
   /** Node types that await one expression (TypeScript `await x`); absent when the language has none. */
   readonly awaits?: ReadonlySet<string>;
+  /** Node types that only assert a type on one expression (`x!`, `x as T`), the expression first. */
+  readonly assertions?: ReadonlySet<string>;
   /** Index-access node type → the field holding the indexed object (`a[i]` → `a`). */
   readonly indexes?: Readonly<Record<string, string>>;
   /** For-each loop node types and where they keep their parts by field; absent when the grammar's for-each is not described (Lua keeps its parts in unnamed children). */
@@ -143,6 +145,18 @@ export function groupedExpressionOf(grammar: ShapeGrammar, node: ASTNode): ASTNo
  */
 export function awaitedExpressionOf(grammar: ShapeGrammar, node: ASTNode): ASTNode | null {
   return grammar.awaits?.has(getRawNode(node).type) ? soleOperand(node) : null;
+}
+
+/**
+ * The expression a type assertion holds: `x!`, `x as T` and `x satisfies T`
+ * give `x`.
+ *
+ * @param grammar - The file's shape table.
+ * @param node - Any node.
+ * @returns The asserted expression, or null for anything that is not a type assertion.
+ */
+export function assertedExpressionOf(grammar: ShapeGrammar, node: ASTNode): ASTNode | null {
+  return grammar.assertions?.has(getRawNode(node).type) ? soleOperand(node) : null;
 }
 
 /**
@@ -492,6 +506,10 @@ export function withShapes<TBase extends Constructor>(Base: TBase, grammar: Shap
 
     awaitedExpression(node: ASTNode): ASTNode | null {
       return awaitedExpressionOf(grammar, node);
+    }
+
+    assertedExpression(node: ASTNode): ASTNode | null {
+      return assertedExpressionOf(grammar, node);
     }
 
     indexedObject(node: ASTNode): ASTNode | null {

@@ -2904,7 +2904,7 @@ export function extractLoopCallSites(ast: AST, adapter: LanguageAdapter, sourceC
     // A loop exempt for a query written in its body is exempt for a call that
     // reaches one elsewhere: an LLM pipeline step, a queue consumer's message.
     if (loopIsNotAnNPlusOne(enclosing.loopNode, adapter, sourceCode, node)) continue;
-    const call = resolveCallExpression(node, importMap, sourceCode)?.callee;
+    const call = resolveCallExpression(node, importMap, sourceCode, adapter)?.callee;
     if (!call) continue;
     out.push({
       line: callee.location.start.line,

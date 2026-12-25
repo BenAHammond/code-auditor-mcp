@@ -31,5 +31,5 @@ export function declaredFunctionCalls(
   scope: ASTNode = fn,
 ): FunctionCall[] {
   const bound = adapter.localBindingNames(scope);
-  return extractFunctionCalls(fn, sourceCode, importMap).filter((c) => c.callee.includes('.') || !bound.has(c.callee));
+  return extractFunctionCalls(fn, sourceCode, importMap, adapter).filter((c) => c.callee.includes('.') || !bound.has(c.callee));
 }

@@ -18,7 +18,7 @@ import { parseFile, findNodes } from '../languages/adapterBridge.js';
 import { LanguageRegistry } from '../languages/LanguageRegistry.js';
 import type { ASTNode } from '../languages/types.js';
 import { isClassType, isFunctionType } from '../languages/tree-sitter/converter.js';
-import { getExports } from '../languages/astUtils.js';
+import { getExports } from '../languages/typescript/astUtils.js';
 import { functionRowsForSource } from '../codeIndex/functionRows.js';
 
 beforeAll(async () => {

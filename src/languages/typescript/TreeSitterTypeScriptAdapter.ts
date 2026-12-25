@@ -123,6 +123,7 @@ const TS_SHAPES: ShapeGrammar = {
   declarators: { variable_declarator: ['name', 'value'] },
   parentheses: new Set(['parenthesized_expression']),
   awaits: new Set(['await_expression']),
+  assertions: new Set(['non_null_expression', 'as_expression', 'satisfies_expression']),
   indexes: { subscript_expression: 'object' },
   forEach: { for_in_statement: { element: 'left', iterable: 'right', body: 'body' } },
   functions: new Set([

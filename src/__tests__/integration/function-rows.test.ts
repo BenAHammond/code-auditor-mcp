@@ -4,8 +4,9 @@
  *
  * Covers what the index stores beyond the phase facts: unused imports (a name
  * used only in a type position, or re-exported, is used), module dependencies,
- * and per-language rows (TypeScript class methods, a `forwardRef` component's
- * calls, Go functions and methods, Lua qualified names and docs).
+ * per-language rows (TypeScript class methods, a `forwardRef` component's
+ * calls, Go functions and methods, Lua qualified names and docs), and the
+ * callee names every language records the same way.
  */
 import { describe, it, expect, beforeAll } from 'vitest';
 import { initializeLanguages, initParsers } from '../../languages/index.js';
@@ -109,5 +110,47 @@ describe('rows per language', () => {
     expect(rows.map((r) => r.name)).toEqual(['Store.merge', 'helper']);
     expect(named(rows, 'Store.merge')?.jsDoc?.description).toBe('Merge two tables.');
     expect(named(rows, 'helper')?.metadata?.isExported).toBe(false);
+  });
+});
+
+describe('callee names, the same in every language', () => {
+  it('TypeScript: a generic call, a wrapped name, `this`, an imported base and an unnamed value', async () => {
+    const rows = await functionRowsForSource(
+      [
+        "import { pool } from './db.js';",
+        'export class Repo {',
+        '  async load(db: unknown, rows: string[][]) {',
+        '    await query<string>(1);',
+        '    (db as Db).exec();',
+        '    db!.close();',
+        '    this.cache.clear();',
+        '    pool.connect();',
+        '    rows[0].map(String);',
+        "    'a'.repeat(2);",
+        '    make().run();',
+        '  }',
+        '}',
+      ].join('\n'),
+      '/p/repo.ts',
+    );
+    expect(named(rows, 'load')?.metadata?.functionCalls).toEqual([
+      'query', 'db.exec', 'db.close', 'cache.clear', './db.js#pool.connect', '().map', '().repeat', '().run', 'make',
+    ]);
+  });
+
+  it('Go: a package call, a call result and a composite literal base', async () => {
+    const rows = await functionRowsForSource(
+      [
+        'package api',
+        '',
+        'func Write(w io.Writer, v any, n string) {',
+        '\tjson.NewEncoder(w).Encode(v)',
+        '\tpgx.Identifier{n}.Sanitize()',
+        '\thandlers[0]()',
+        '}',
+      ].join('\n'),
+      '/p/write.go',
+    );
+    expect(named(rows, 'Write')?.metadata?.functionCalls).toEqual(['().Encode', 'json.NewEncoder', '().Sanitize', '[dynamic]']);
   });
 });

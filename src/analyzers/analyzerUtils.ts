@@ -23,7 +23,7 @@ export {
   getNodeText,
   getImports,
   findNodesByKind
-} from '../languages/astUtils.js';
+} from '../languages/typescript/astUtils.js';
 
 /**
  * File analyzer function - processes a single file

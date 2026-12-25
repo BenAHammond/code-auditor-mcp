@@ -347,13 +347,26 @@ export interface MemberAccess {
 }
 
 /**
+ * The expression a wrapper holds: grouping, await and type assertion. A reader
+ * that follows a value to its source sees through these, never naming them.
+ */
+export interface ExpressionWrappers {
+  /** The expression inside parentheses (`(x)` → `x`); null for anything else. */
+  groupedExpression(node: ASTNode): ASTNode | null;
+  /** The operand of an await (`await x` → `x`); null for anything else, and always in languages without await. */
+  awaitedExpression(node: ASTNode): ASTNode | null;
+  /** The expression a type-only assertion holds (TypeScript `x!`, `x as T`, `x satisfies T` → `x`); null for anything else, and always in languages without them. */
+  assertedExpression(node: ASTNode): ASTNode | null;
+}
+
+/**
  * The syntax shapes every reader asks about instead of naming grammar nodes:
  * calls, member and index access, literals, constructions, declarations and
  * assignments, wrappers, for-each loops and function boundaries. The
  * tree-sitter adapters answer all of them from one per-grammar table
  * (syntaxShape.ts `withShapes`).
  */
-export interface SyntaxShapes {
+export interface SyntaxShapes extends ExpressionWrappers {
   /**
    * A call's callee split into what it is called on and the called name.
    * Required, so no reader picks a callee apart by grammar node name.
@@ -369,10 +382,6 @@ export interface SyntaxShapes {
    * Empty for anything that is not a declaration.
    */
   declaredValues(node: ASTNode): DeclaredValue[];
-  /** The expression inside parentheses (`(x)` → `x`); null for anything else. */
-  groupedExpression(node: ASTNode): ASTNode | null;
-  /** The operand of an await (`await x` → `x`); null for anything else, and always in languages without await. */
-  awaitedExpression(node: ASTNode): ASTNode | null;
   /** The object an index access reads from (`a[i]` → `a`); null for anything else. */
   indexedObject(node: ASTNode): ASTNode | null;
   /** A for-each loop's element(s), iterable and body (`for (const x of xs)`, Go `for _, x := range xs`); null for anything else. */

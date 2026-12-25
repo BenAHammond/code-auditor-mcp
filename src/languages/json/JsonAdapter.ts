@@ -454,6 +454,7 @@ class JsonExpressionShapes extends JsonPredicates {
   groupedExpression(_node: ASTNode): ASTNode | null { return null; }
   /** JSON has no await. @returns null. */
   awaitedExpression(_node: ASTNode): ASTNode | null { return null; }
+  assertedExpression(_node: ASTNode): ASTNode | null { return null; }
   /** JSON has no index access. @returns null. */
   indexedObject(_node: ASTNode): ASTNode | null { return null; }
   /** JSON has no loops. @returns null. */

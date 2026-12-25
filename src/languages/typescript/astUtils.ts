@@ -9,8 +9,8 @@
  * For source-code-dependent operations, `sourceCode: string` is passed separately.
  */
 
-import type { ASTNode, AST, ImportInfo, ImportSpecifier } from './types.js';
-import { ExportInfo } from '../types.js';
+import type { ASTNode, AST, ImportInfo, ImportSpecifier } from '../types.js';
+import { ExportInfo } from '../../types.js';
 import {
   findNodes,
   getNodeText,
@@ -18,7 +18,7 @@ import {
   isExported as bridgeIsExported,
   calculateComplexity as bridgeCalculateComplexity,
   hasModifier,
-} from './adapterBridge.js';
+} from '../adapterBridge.js';
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -235,6 +235,13 @@ export function findClasses(root: ASTNode): ASTNode[] {
 // AST node inspection
 // ---------------------------------------------------------------------------
 
+/** A plain-object snapshot of one node: its type, text and children. */
+export interface ASTNodeSnapshot {
+  type: string;
+  text: string;
+  children: ASTNodeSnapshot[];
+}
+
 /**
  * Get AST node for inspection/debugging.
  *
@@ -242,7 +249,7 @@ export function findClasses(root: ASTNode): ASTNode[] {
  * @param sourceCode - The original source text for text extraction.
  * @returns A plain-object snapshot of the node and its children.
  */
-export function getASTNode(node: ASTNode, sourceCode: string): any {
+export function getASTNode(node: ASTNode, sourceCode: string): ASTNodeSnapshot {
   return {
     type: node.type,
     text: getNodeText(node, sourceCode),
