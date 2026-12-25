@@ -26,7 +26,7 @@
  */
 
 import { findInstalledPackage } from '../utils/installedPackage.js';
-import type { AST, LanguageAdapter, ASTNode } from './types.js';
+import type { AST, LanguageAdapter } from './types.js';
 import {
   extractDBProvenancedImports,
   propagateProvenance,
@@ -41,7 +41,7 @@ import {
   type SpecifierResolution,
   type HeritageFieldResolver,
 } from './provenance/receiverRoot.js';
-import { parseFile, getNodeText } from './adapterBridge.js';
+import { readClassFieldTypes, type HeritageClassDecl, type HeritageTypeParam } from './typescript/dtsClassFields.js';
 import path from 'node:path';
 import { governingTsconfigPaths } from '../graph/importClassification.js';
 import { existsSync, readFileSync, statSync } from 'node:fs';
@@ -225,16 +225,29 @@ function resolveVendorSpecifier(specifier: string, importerPath: string): string
   return pkgRoot ? resolveVendorDeclaration(pkgRoot) : null;
 }
 
+/**
+ * The declaration file a `types` path names, as TypeScript resolves it: the
+ * file itself, else that path plus `.d.ts`, else a directory's `index.d.ts`
+ * (`"types": "bindings/node"` names a directory).
+ *
+ * @param decl - The absolute path the `types` field gives.
+ * @returns The declaration file, or null when none of those exists.
+ */
+function declarationFileAt(decl: string): string | null {
+  for (const candidate of [decl, `${decl}.d.ts`, path.join(decl, 'index.d.ts')]) {
+    if (existsSync(candidate) && statSync(candidate).isFile()) return candidate;
+  }
+  return null;
+}
+
 /** The `.d.ts` entry for a node_modules package root: `types` field, else `index.d.ts`. */
 function resolveVendorDeclaration(pkgRoot: string): string | null {
   const pkgJson = path.join(pkgRoot, 'package.json');
   try {
     const parsed = JSON.parse(readFileSync(pkgJson, 'utf-8')) as { types?: unknown; typings?: unknown };
     const types = typeof parsed.types === 'string' ? parsed.types : typeof parsed.typings === 'string' ? parsed.typings : undefined;
-    if (types) {
-      const decl = path.join(pkgRoot, types);
-      if (existsSync(decl)) return decl;
-    }
+    const decl = types ? declarationFileAt(path.join(pkgRoot, types)) : null;
+    if (decl) return decl;
   } catch {
     // no package.json (or unparseable) — fall through to `index.d.ts`.
   }
@@ -244,27 +257,7 @@ function resolveVendorDeclaration(pkgRoot: string): string | null {
 
 // ── Form-3 heritage declaration reader (Spec 70 Q3, Item 1) ─────────────────
 
-/** The declared shape of one heritage base class, read from its `.d.ts`:
- *  its type-parameter names/defaults and its instance field → declared type map.
- *  No bundled name list — the declaration is the source of truth. */
-interface HeritageClassDecl {
-  typeParams: readonly HeritageTypeParam[];
-  fields: ReadonlyMap<string, string>;
-}
 
-/** One type parameter: its name and its declared default (`unknown` for
- *  `Env = unknown`), or null when no default is declared. */
-interface HeritageTypeParam {
-  name: string;
-  default: string | null;
-}
-
-/** Strip a tree-sitter `default_type` (`= unknown`) / `type_annotation`
- *  (`: Env`) wrapper to the bare type text. */
-function stripTypePrefix(text: string): string {
-  const t = text.trim();
-  return t.replace(/^[=:]/, '').trim();
-}
 
 /** Escape a literal for interpolation into a `RegExp` — the type-parameter
  *  names become word-boundary alternatives. */
@@ -272,70 +265,7 @@ function escapeRegExp(s: string): string {
   return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
-/** The enclosing class declaration named `base`, or null when the `.d.ts`
- *  declares no such class. Both `class_declaration` and
- *  `abstract_class_declaration` name their class via a leading `type_identifier`
- *  child (tree-sitter renders a class name as a type identifier, not an
- *  identifier). */
-function findClassNamed(root: ASTNode, base: string, sourceCode: string): ASTNode | null {
-  const stack: ASTNode[] = [root];
-  while (stack.length > 0) {
-    const node = stack.pop()!;
-    if (node.type === 'class_declaration' || node.type === 'abstract_class_declaration') {
-      const nameNode = node.children?.find((c) => c.type === 'type_identifier');
-      if (nameNode && getNodeText(nameNode, sourceCode) === base) return node;
-    }
-    if (node.children) for (const c of node.children) stack.push(c);
-  }
-  return null;
-}
 
-/** Read one heritage base class's declared type parameters and instance fields
- *  from a `.d.ts`. Returns null (abstain) when the file is unreadable, unparseable,
- *  or declares no class named `base`. Only `public_field_definition` members are
- *  read — `method_signature`/`constructor` members carry no field type and are
- *  skipped, so a base class that declares only methods yields no fields. */
-function readClassFieldTypes(dtsPath: string, base: string): HeritageClassDecl | null {
-  let content: string;
-  try {
-    content = readFileSync(dtsPath, 'utf-8');
-  } catch {
-    return null;
-  }
-  const ast = parseFile(dtsPath, content);
-  if (!ast) return null;
-  const classNode = findClassNamed(ast.root, base, content);
-  if (!classNode) return null;
-
-  const typeParams: HeritageTypeParam[] = [];
-  const fields = new Map<string, string>();
-  for (const child of classNode.children ?? []) {
-    if (child.type === 'type_parameters') {
-      for (const tp of child.children ?? []) {
-        if (tp.type !== 'type_parameter') continue;
-        let name: string | null = null;
-        let def: string | null = null;
-        for (const c of tp.children ?? []) {
-          if (c.type === 'type_identifier' && name === null) name = getNodeText(c, content);
-          else if (c.type === 'default_type') def = stripTypePrefix(getNodeText(c, content));
-        }
-        if (name !== null) typeParams.push({ name, default: def });
-      }
-    } else if (child.type === 'class_body') {
-      for (const member of child.children ?? []) {
-        if (member.type !== 'public_field_definition') continue;
-        let fieldName: string | null = null;
-        let fieldType: string | null = null;
-        for (const c of member.children ?? []) {
-          if (c.type === 'property_identifier') fieldName = getNodeText(c, content);
-          else if (c.type === 'type_annotation') fieldType = stripTypePrefix(getNodeText(c, content));
-        }
-        if (fieldName !== null && fieldType !== null) fields.set(fieldName, fieldType);
-      }
-    }
-  }
-  return { typeParams, fields };
-}
 
 /** Substitute the declared field type's type-parameter references with the
  *  heritage's type arguments (or the declared default when an argument is absent).

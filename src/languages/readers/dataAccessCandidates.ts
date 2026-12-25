@@ -28,8 +28,9 @@ import { DEFAULT_ORG_PREDICATE_PATTERNS, hasOrganizationFilter } from '../../cor
 import { resolveWhereBinding as resolveTsWhereBinding } from '../typescript/whereBinding.js';
 import type { DataAccessCallCandidate, LoopQueryRawCandidate, GoCallOnResult, QuerySqlEvidence } from '../../facts/dataAccess.js';
 import { loopPasses, repeatsPerItem } from '../dataAccess/loopRepetition.js';
-import { branchesOnOneElement } from '../dataAccess/elementLiteralBranch.js';
-import { buildImportMap, resolveCallExpression } from '../dependencyExtractor.js';
+import { branchesOnOneElement } from '../typescript/elementLiteralBranch.js';
+import { resolveCallExpression } from '../dependencyExtractor.js';
+import { buildImportMap } from '../typescript/importMap.js';
 import type { Dialect } from '../../facts/sql.js';
 import { deriveVendorSets, EMPTY_VENDOR_SURFACES } from '../dataAccess/vendorSets.js';
 import type { VendorSurfaces, DerivedVendorSets } from '../dataAccess/vendorSets.js';

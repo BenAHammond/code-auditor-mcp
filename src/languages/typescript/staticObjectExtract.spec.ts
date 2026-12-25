@@ -11,7 +11,7 @@
 
 import { describe, it, expect, beforeAll } from 'vitest';
 import { extractModuleExport } from './staticObjectExtract.js';
-import { initializeLanguages, initParsers, LanguageRegistry } from '../languages/index.js';
+import { initializeLanguages, initParsers, LanguageRegistry } from '../index.js';
 
 beforeAll(async () => {
   initializeLanguages();

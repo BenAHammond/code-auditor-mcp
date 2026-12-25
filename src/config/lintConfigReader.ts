@@ -29,7 +29,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { extname, join } from 'node:path';
 import type { CoverageDiagnostic } from '../types.js';
-import { extractModuleExport } from './staticObjectExtract.js';
+import { extractModuleExport } from '../languages/typescript/staticObjectExtract.js';
 
 // ---------------------------------------------------------------------------
 // Types

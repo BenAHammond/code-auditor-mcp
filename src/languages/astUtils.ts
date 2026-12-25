@@ -10,7 +10,7 @@
  */
 
 import type { ASTNode, AST, ImportInfo, ImportSpecifier } from './types.js';
-import { ExportInfo, ImportMapping } from '../types.js';
+import { ExportInfo } from '../types.js';
 import {
   findNodes,
   getNodeText,
@@ -290,90 +290,6 @@ export function getASTNode(node: ASTNode, sourceCode: string): any {
 // Detailed imports
 // ---------------------------------------------------------------------------
 
-/**
- * Enhanced version of getImports that returns detailed ImportMapping[].
- * Uses tree-sitter import_statement traversal.
- *
- * @param root - The root AST node to search for import statements.
- * @param sourceCode - The original source text for name extraction.
- * @returns The detailed import mappings extracted from the file.
- */
-export function getImportsDetailed(root: ASTNode, sourceCode: string): ImportMapping[] {
-  const imports: ImportMapping[] = [];
-  const importNodes = findNodes(root, n => n.type === 'import_statement');
-
-  for (const node of importNodes) {
-    const moduleNode = findChildOfType(node, 'string');
-    if (!moduleNode) continue;
-
-    const moduleSpecifier = getNodeText(moduleNode, sourceCode).replace(/^["']|["']$/g, '');
-
-    const importClause = findChildOfType(node, 'import_clause');
-    if (!importClause) {
-      // Side-effect import (no import clause)
-      imports.push({
-        localName: `[side-effect]::${moduleSpecifier}`,
-        importedName: '[side-effect]',
-        modulePath: moduleSpecifier,
-        importType: 'namespace' as any, // side-effect imports treated as namespace
-        isTypeOnly: false
-      });
-      continue;
-    }
-
-    const isTypeOnly = hasModifier(importClause, 'type');
-
-    // Default import
-    const defaultId = importClause.children?.find(c => c.type === 'identifier');
-    if (defaultId) {
-      imports.push({
-        localName: getNodeText(defaultId, sourceCode),
-        importedName: 'default',
-        modulePath: moduleSpecifier,
-        importType: 'default',
-        isTypeOnly: isTypeOnly || false
-      });
-    }
-
-    // Named imports
-    const namedImports = findChildOfType(importClause, 'named_imports');
-    if (namedImports) {
-      for (const child of namedImports.children ?? []) {
-        if (child.type !== 'import_specifier') continue;
-        const identifiers = child.children?.filter(c => c.type === 'identifier') ?? [];
-        if (identifiers.length === 0) continue;
-
-        const localName = getNodeText(identifiers[identifiers.length - 1], sourceCode);
-        const importedName = identifiers.length > 1 ? getNodeText(identifiers[0], sourceCode) : localName;
-
-        imports.push({
-          localName,
-          importedName,
-          modulePath: moduleSpecifier,
-          importType: 'named',
-          isTypeOnly: isTypeOnly || false
-        });
-      }
-    }
-
-    // Namespace import
-    const nsImport = findChildOfType(importClause, 'namespace_import');
-    if (nsImport) {
-      const nsId = findChildOfType(nsImport, 'identifier');
-      if (nsId) {
-        imports.push({
-          localName: getNodeText(nsId, sourceCode),
-          importedName: '*',
-          modulePath: moduleSpecifier,
-          importType: 'namespace',
-          isTypeOnly: isTypeOnly || false
-        });
-      }
-    }
-  }
-
-  return imports;
-}
 
 /**
  * Backward-compatible findNodesByKind.

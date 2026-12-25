@@ -26,9 +26,8 @@ import {
   getLineAndColumn,
   getFunctionBody,
 } from '../adapterBridge.js';
-import { buildImportMap } from '../dependencyExtractor.js';
+import { buildImportMap, getImportsDetailed } from '../typescript/importMap.js';
 import { walkASTNodes } from '../astWalk.js';
-import { getImportsDetailed } from '../astUtils.js';
 import { tsFunctionIndex, tsRenderedComponents } from '../typescript/functionIndexWalk.js';
 import { getLanguageFromPath } from '../../utils/fileDiscovery.js';
 import type { ASTNode, LanguageAdapter } from '../types.js';

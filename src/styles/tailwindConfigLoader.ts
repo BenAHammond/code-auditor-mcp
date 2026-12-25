@@ -17,7 +17,7 @@ import { join, extname } from 'node:path';
 import { runGit } from '../git.js';
 import type { StyleToken, TailwindThemeTokens } from '../facts/styles.js';
 import type { CoverageDiagnostic } from '../types.js';
-import { extractModuleExport } from '../config/staticObjectExtract.js';
+import { extractModuleExport } from '../languages/typescript/staticObjectExtract.js';
 
 
 // ---------------------------------------------------------------------------

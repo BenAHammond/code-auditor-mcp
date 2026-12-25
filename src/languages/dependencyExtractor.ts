@@ -16,16 +16,7 @@ import { FunctionCall, ImportMapping } from '../types.js';
 // Helpers
 // ---------------------------------------------------------------------------
 
-/** Strip quotes from a string literal node. */
-function getStringValue(node: ASTNode, sourceCode: string): string {
-  const text = getNodeText(node, sourceCode);
-  return text.replace(/^["']|["']$/g, '');
-}
 
-/** Find the first child of a given type. */
-function findChildOfType(node: ASTNode, type: string): ASTNode | undefined {
-  return node.children?.find(c => c.type === type);
-}
 
 // ---------------------------------------------------------------------------
 // Public API
@@ -58,107 +49,6 @@ export function extractFunctionCalls(
   return calls;
 }
 
-/**
- * Build a map of imports from import statements
- *
- * @param root - The root AST node to scan for imports.
- * @param sourceCode - The original source text for name extraction.
- * @returns Map of local import name to its import mapping.
- */
-export function buildImportMap(root: ASTNode, sourceCode: string): Map<string, ImportMapping> {
-  const importMap = new Map<string, ImportMapping>();
-
-  walkAST(root, (node) => {
-    if (node.type === 'import_statement') {
-      // Module specifier is the 'string' child
-      const stringNode = findChildOfType(node, 'string');
-      if (!stringNode) return;
-
-      const moduleSpecifier = getStringValue(stringNode, sourceCode);
-      const importClause = findChildOfType(node, 'import_clause');
-      if (!importClause) return;
-
-      // Find default import (first identifier child of import_clause before named_imports/namespace_import)
-      for (const child of importClause.children ?? []) {
-        if (child.type === 'identifier') {
-          const localName = getNodeText(child, sourceCode);
-          importMap.set(localName, {
-            localName,
-            importedName: 'default',
-            modulePath: moduleSpecifier,
-            importType: 'default',
-            isTypeOnly: false
-          });
-        }
-
-        // Named imports
-        if (child.type === 'named_imports') {
-          for (const spec of child.children ?? []) {
-            if (spec.type !== 'import_specifier') continue;
-            // import_specifier: [identifier (imported)] or [identifier (imported), 'as', identifier (local)]
-            const identifiers = spec.children?.filter(c => c.type === 'identifier') ?? [];
-            if (identifiers.length === 0) continue;
-            const importedName = getNodeText(identifiers[0], sourceCode);
-            const localName = identifiers.length >= 2 ? getNodeText(identifiers[1], sourceCode) : importedName;
-            importMap.set(localName, {
-              localName,
-              importedName,
-              modulePath: moduleSpecifier,
-              importType: 'named',
-              isTypeOnly: false
-            });
-          }
-        }
-
-        // Namespace import (import * as name from 'module')
-        if (child.type === 'namespace_import') {
-          // namespace_import: [*, 'as', identifier]
-          const ident = child.children?.find(c => c.type === 'identifier');
-          if (ident) {
-            const localName = getNodeText(ident, sourceCode);
-            importMap.set(localName, {
-              localName,
-              importedName: '*',
-              modulePath: moduleSpecifier,
-              importType: 'namespace',
-              isTypeOnly: false
-            });
-          }
-        }
-      }
-    }
-
-    // Handle require() calls for CommonJS
-    // lexical_declaration → variable_declarator → [identifier, call_expression(require, args: string)]
-    if (node.type === 'lexical_declaration' || node.type === 'variable_declaration') {
-      const declarator = findChildOfType(node, 'variable_declarator');
-      if (!declarator) return;
-
-      const nameNode = findChildOfType(declarator, 'identifier');
-      const init = declarator.children?.find(c => c.type === 'call_expression');
-      if (!nameNode || !init) return;
-
-      const callee = init.children?.[0];
-      if (!callee || callee.type !== 'identifier' || getNodeText(callee, sourceCode) !== 'require') return;
-
-      const args = findChildOfType(init, 'arguments');
-      const firstArg = args?.children?.find(c => c.type === 'string');
-      if (!firstArg) return;
-
-      const modulePath = getStringValue(firstArg, sourceCode);
-      const localName = getNodeText(nameNode, sourceCode);
-      importMap.set(localName, {
-        localName,
-        importedName: 'default',
-        modulePath,
-        importType: 'default',
-        isTypeOnly: false
-      });
-    }
-  });
-
-  return importMap;
-}
 
 /**
  * Resolve a call expression to get call information

@@ -99,8 +99,12 @@ describe('where a dropped assertion is reported', () => {
 });
 
 describe('a test file the edit deletes', () => {
-  /** An edit deleting src/foo-shapes.spec.ts (no same-named source) and changing unrelated src/limits.ts. */
-  async function deletedSpec(): Promise<Violation[]> {
+  /**
+   * An edit deleting src/foo-shapes.spec.ts (no same-named source) and changing
+   * unrelated src/limits.ts; with `renamedTo`, the same edit adds that spec,
+   * holding the same assertion, as a new tracked file (a `git mv`).
+   */
+  async function deletedSpec(renamedTo?: string): Promise<Violation[]> {
     const dir = realpathSync(mkdtempSync(join(tmpdir(), 'ca-weak-del-')));
     dirs.push(dir);
     mkdirSync(join(dir, 'src'), { recursive: true });
@@ -109,8 +113,17 @@ describe('a test file the edit deletes', () => {
     const diff = [
       'diff --git a/src/limits.ts b/src/limits.ts', '--- a/src/limits.ts', '+++ b/src/limits.ts', '@@ -2 +2 @@', '-export const LIMIT = 2;', '+export const LIMIT = 3;',
       'diff --git a/src/foo-shapes.spec.ts b/src/foo-shapes.spec.ts', 'deleted file mode 100644', '--- a/src/foo-shapes.spec.ts', '+++ /dev/null', '@@ -1,4 +0,0 @@',
-      "-import { it, expect } from 'vitest';", "-it('shape', () => {", '-  expect(shape(1)).toBe(1);', '-});', '',
+      "-import { it, expect } from 'vitest';", "-it('shape', () => {", '-  expect(shape(1)).toBe(1);', '-});',
+      ...(renamedTo ? [
+        `diff --git a/${renamedTo} b/${renamedTo}`, 'new file mode 100644', '--- /dev/null', `+++ b/${renamedTo}`, '@@ -0,0 +1,4 @@',
+        "+import { it, expect } from 'vitest';", "+it('shape', () => {", '+  expect(shape(1)).toBe(1);', '+});',
+      ] : []),
+      '',
     ].join('\n');
+    if (renamedTo) {
+      mkdirSync(join(dir, renamedTo, '..'), { recursive: true });
+      writeFileSync(join(dir, renamedTo), "import { it, expect } from 'vitest';\nit('shape', () => {\n  expect(shape(1)).toBe(1);\n});\n");
+    }
     fakeGit(({ args }) => {
       if (args[0] === 'rev-parse' && args[1] === '--show-toplevel') return `${dir}\n`;
       if (args[0] === 'rev-parse' && args[1] === '--verify') return '0123456789abcdef0123456789abcdef01234567\n';
@@ -125,5 +138,9 @@ describe('a test file the edit deletes', () => {
     const found = await deletedSpec();
     expect(found.map((v) => [v.file, v.line])).toEqual([['src/foo-shapes.spec.ts', 3]]);
     expect(found[0].message).toBe('Weakened test: this edit deletes src/foo-shapes.spec.ts, removing the assertion `expect(shape(1)).toBe(1);` it held at line 3, so nothing checks what it did.');
+  });
+
+  it('does not report a spec the edit moves to a new path with its assertions intact', async () => {
+    expect(await deletedSpec('src/shapes/foo-shapes.spec.ts')).toEqual([]);
   });
 });

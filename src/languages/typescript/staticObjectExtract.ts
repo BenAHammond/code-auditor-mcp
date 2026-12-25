@@ -13,9 +13,9 @@
  * surfaces as a `cannot-fire` coverage diagnostic.
  */
 
-import { parseFile, findNodes, getNodeText, getFieldNode } from '../languages/adapterBridge.js';
-import type { AST, ASTNode } from '../languages/types.js';
-import { isInitialized } from '../languages/tree-sitter/parser.js';
+import { parseFile, findNodes, getNodeText, getFieldNode } from '../adapterBridge.js';
+import type { AST, ASTNode } from '../types.js';
+import { isInitialized } from '../tree-sitter/parser.js';
 
 export type StaticExtractResult =
   | { resolved: true; value: unknown }

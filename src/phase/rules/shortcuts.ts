@@ -314,11 +314,12 @@ const WEAKENING_WORDS = {
  * deleted file's own path at the assertion's old line.
  * @param diff - The deleted test file's diff (removed lines only).
  * @param projectRoot - The project root, for naming the test file.
- * @returns One finding per removed assertion.
+ * @param moved - Whether a removed assertion was moved to another test file.
+ * @returns One finding per removed assertion that did not move.
  */
-function deletedTestFindings(diff: FileDiff, projectRoot: string): Finding[] {
+function deletedTestFindings(diff: FileDiff, projectRoot: string, moved: (w: { kind: string; text: string }) => boolean): Finding[] {
   const test = path.relative(projectRoot, diff.file);
-  return findWeakenings(diff).map((w): Finding => ({
+  return findWeakenings(diff).filter((w) => !moved(w)).map((w): Finding => ({
     ruleId: 'weakened-test',
     severity: 'high',
     message: `Weakened test: this edit deletes ${test}, removing the assertion \`${w.text}\` it held at line ${w.testLine}, so nothing checks what it did.`,
@@ -357,7 +358,18 @@ export function detectWeakenedTests(
     // A deleted test file is the weakening itself: each finding sits on the
     // file's own path at the line the assertion held. Any other edited file is
     // code the deleted checks may never have covered.
-    if (diff.deleted) return deletedTestFindings(diff, projectRoot);
+    const own = new Map<string, number>();
+    for (const t of addedHere.get(diff.file) ?? []) own.set(t, (own.get(t) ?? 0) + 1);
+    // A removed assertion the same edit adds verbatim to another test file was
+    // moved (a renamed spec reads as a deletion plus a new file), not removed.
+    const moved = (w: { kind: string; text: string }): boolean => {
+      if (w.kind !== 'assertion-removed') return false;
+      const elsewhere = (addedElsewhere.get(w.text) ?? 0) - (own.get(w.text) ?? 0);
+      if (elsewhere <= 0) return false;
+      addedElsewhere.set(w.text, (addedElsewhere.get(w.text) ?? 0) - 1);
+      return true;
+    };
+    if (diff.deleted) return deletedTestFindings(diff, projectRoot, moved);
     const matched = codeUnderTest(diff.file, sources);
     const testLine = firstAdded(Object.hasOwn(editLines, diff.file) ? editLines[diff.file] : []);
     const site = matched ? { file: matched, linked: true }
@@ -366,15 +378,6 @@ export function detectWeakenedTests(
     const line = site ? firstAdded(Object.hasOwn(editLines, site.file) ? editLines[site.file] : []) : undefined;
     if (!site || line === undefined) return [];
     const test = path.relative(projectRoot, diff.file);
-    const own = new Map<string, number>();
-    for (const t of addedHere.get(diff.file) ?? []) own.set(t, (own.get(t) ?? 0) + 1);
-    const moved = (w: { kind: string; text: string }): boolean => {
-      if (w.kind !== 'assertion-removed') return false;
-      const elsewhere = (addedElsewhere.get(w.text) ?? 0) - (own.get(w.text) ?? 0);
-      if (elsewhere <= 0) return false;
-      addedElsewhere.set(w.text, (addedElsewhere.get(w.text) ?? 0) - 1);
-      return true;
-    };
     return findWeakenings(diff).filter((w) => !moved(w)).map((w): Finding => ({
       ruleId: 'weakened-test',
       severity: 'high',
