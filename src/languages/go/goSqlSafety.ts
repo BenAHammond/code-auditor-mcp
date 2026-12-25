@@ -1034,35 +1034,65 @@ function escapingPointerType(arg: GoSyntaxNode): string | null {
   return declared && (addressed || declared.pointer) ? declared.name : null;
 }
 
+/** A named type, and whether the name holds a pointer to it. */
+interface DeclaredType { readonly name: string; readonly pointer: boolean }
+
 /** A local name's declared named type, with whether it is a pointer to it. */
-function declaredTypeOf(id: GoSyntaxNode): { name: string; pointer: boolean } | null {
-  const of = (type: GoSyntaxNode | null): { name: string; pointer: boolean } | null => {
-    const name = namedType(type);
-    return name ? { name, pointer: type?.type === 'pointer_type' } : null;
-  };
+function declaredTypeOf(id: GoSyntaxNode): DeclaredType | null {
   for (let fn = enclosingFunction(id); fn; fn = enclosingFunction(fn)) {
     const params = [...(fn.childForFieldName('parameters')?.namedChildren ?? []), ...(fn.childForFieldName('receiver')?.namedChildren ?? [])];
     const param = params.find((p) => p.namedChildren.some((c) => c.type === 'identifier' && c.text === id.text));
-    if (param) return of(param.childForFieldName('type'));
-    let found: { name: string; pointer: boolean } | null = null;
-    walkEach<GoSyntaxNode>(fn, (x) => x.namedChildren, (n) => {
-      if (found) return false;
-      if (n.type === 'var_spec' && n.namedChildren.some((c) => c.type === 'identifier' && c.text === id.text)) {
-        found = of(n.childForFieldName('type'));
-      } else if (n.type === 'short_var_declaration') {
-        const left = n.childForFieldName('left')?.namedChildren ?? [];
-        const right = n.childForFieldName('right')?.namedChildren ?? [];
-        const i = left.findIndex((l) => l.text === id.text);
-        const v = i >= 0 && right.length === left.length ? unparen(right[i]) : null;
-        const addressed = v?.type === 'unary_expression' && v.childForFieldName('operator')?.text === '&';
-        const lit = addressed ? unparen(v!.childForFieldName('operand') ?? v!) : v;
-        const name = lit?.type === 'composite_literal' ? namedType(lit.childForFieldName('type')) : null;
-        if (name) found = { name, pointer: addressed };
-      }
-    });
+    if (param) return typeOfDeclaration(param.childForFieldName('type'));
+    const found = localDeclarations(fn).get(id.text);
     if (found) return found;
   }
   return null;
+}
+
+function typeOfDeclaration(type: GoSyntaxNode | null): DeclaredType | null {
+  const name = namedType(type);
+  return name ? { name, pointer: type?.type === 'pointer_type' } : null;
+}
+
+/** {@link localDeclarations} per parse, then per function start. */
+const localDeclarationsCache = new WeakMap<object, Map<number, Map<string, DeclaredType>>>();
+
+/**
+ * Each name's declared type in a function: from the first `var x T` or
+ * `x := T{…}` / `x := &T{…}`, in document order (nested functions included),
+ * that gives it a named type. One walk per function, where each lookup once
+ * walked the function again.
+ */
+function localDeclarations(fn: GoSyntaxNode): Map<string, DeclaredType> {
+  const perTree = fn.tree ? localDeclarationsCache.get(fn.tree) ?? new Map<number, Map<string, DeclaredType>>() : null;
+  if (fn.tree && perTree && !localDeclarationsCache.has(fn.tree)) localDeclarationsCache.set(fn.tree, perTree);
+  const cached = perTree?.get(fn.startIndex);
+  if (cached) return cached;
+  const out = new Map<string, DeclaredType>();
+  const record = (name: string, type: DeclaredType | null) => { if (type && !out.has(name)) out.set(name, type); };
+  walkEach<GoSyntaxNode>(fn, (x) => x.namedChildren, (n) => {
+    if (n.type === 'var_spec') {
+      const type = typeOfDeclaration(n.childForFieldName('type'));
+      for (const c of n.namedChildren) if (c.type === 'identifier') record(c.text, type);
+    } else if (n.type === 'short_var_declaration') {
+      const left = n.childForFieldName('left')?.namedChildren ?? [];
+      const right = n.childForFieldName('right')?.namedChildren ?? [];
+      if (right.length !== left.length) return;
+      // The first left-hand name matching wins in a lookup; later duplicates never answer.
+      const seen = new Set<string>();
+      left.forEach((l, i) => {
+        if (seen.has(l.text)) return;
+        seen.add(l.text);
+        const v = unparen(right[i]);
+        const addressed = v.type === 'unary_expression' && v.childForFieldName('operator')?.text === '&';
+        const lit = addressed ? unparen(v.childForFieldName('operand') ?? v) : v;
+        const name = lit.type === 'composite_literal' ? namedType(lit.childForFieldName('type')) : null;
+        record(l.text, name ? { name, pointer: addressed } : null);
+      });
+    }
+  });
+  perTree?.set(fn.startIndex, out);
+  return out;
 }
 
 /** `T`, `*T` or `T[…]` → `T`; anything else null. */
