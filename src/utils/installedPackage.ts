@@ -60,6 +60,24 @@ export function packageRootOf(file: string): string | null {
 }
 
 /**
+ * The project root and every package directory under it that owns a corpus
+ * file (a workspace's packages).
+ *
+ * @param projectRoot The project root.
+ * @param corpusFiles The corpus files (absolute paths).
+ * @returns The directories, the root first.
+ */
+export function packageDirsOf(projectRoot: string, corpusFiles: readonly string[]): string[] {
+  const root = path.resolve(projectRoot);
+  const dirs = new Set<string>([root]);
+  for (const file of corpusFiles) {
+    const dir = packageRootOf(file);
+    if (dir && dir.startsWith(root + path.sep)) dirs.add(dir);
+  }
+  return [...dirs];
+}
+
+/**
  * The `package.json` whose package scope a directory belongs to: the nearest
  * one from `fromDir` up to the filesystem root (Node's package scope). An
  * audit of `src/` belongs to the project's `package.json` one level up.

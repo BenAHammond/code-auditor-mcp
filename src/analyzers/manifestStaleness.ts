@@ -36,15 +36,6 @@ export interface EcosystemManifest {
   readonly names: ReadonlySet<string>;
 }
 
-/** The registered languages' package ecosystems, each once, in registration order. */
-function registeredEcosystems(): PackageEcosystem[] {
-  const seen = new Set<PackageEcosystem>();
-  for (const adapter of LanguageRegistry.getInstance().getAllAdapters()) {
-    if (adapter.ecosystem) seen.add(adapter.ecosystem);
-  }
-  return [...seen];
-}
-
 /**
  * Read each registered ecosystem's manifest at the project root. A missing or
  * unreadable manifest contributes nothing: no manifest means nothing to compare
@@ -55,7 +46,7 @@ function registeredEcosystems(): PackageEcosystem[] {
  */
 export async function readProjectManifest(projectRoot: string): Promise<EcosystemManifest[]> {
   const manifests: EcosystemManifest[] = [];
-  for (const ecosystem of registeredEcosystems()) {
+  for (const ecosystem of LanguageRegistry.getInstance().getEcosystems()) {
     const file = path.join(projectRoot, ecosystem.manifest);
     try {
       manifests.push({ ecosystem, path: file, names: new Set(ecosystem.dependencies(await readFile(file, 'utf-8'))) });

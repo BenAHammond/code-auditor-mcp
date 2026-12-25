@@ -66,6 +66,38 @@ export interface PackageEcosystem {
   dependencies(text: string): string[];
   /** The database packages the language's resolution lists name. */
   readonly databasePackages: ReadonlySet<string>;
+  /**
+   * The packages the project depends on directly, across every manifest that
+   * owns a corpus file (npm: the root and each workspace package; Go: each
+   * module). A missing or unreadable manifest declares nothing.
+   * @param projectRoot - The project root.
+   * @param corpusFiles - Every file of the tree (absolute).
+   * @returns Each dependency once.
+   */
+  projectDependencies(projectRoot: string, corpusFiles: readonly string[]): string[];
+  /**
+   * The SQL dialect a dependency implies: drivers only (an ORM or query
+   * builder targets any dialect).
+   * @param dependency - A package name or module path.
+   * @returns The dialect, or null.
+   */
+  dialectOf(dependency: string): import('../facts/sql.js').Dialect | null;
+  /**
+   * The tables a tool creates for itself (a migration runner's bookkeeping
+   * table, a job queue's tables).
+   * @param dependency - A package name or module path.
+   * @returns The tables; none for a package that creates none.
+   */
+  toolTablesOf(dependency: string): readonly string[];
+  /** Whether a source file is one whose imports name this ecosystem's packages. */
+  ownsSource(file: string): boolean;
+  /**
+   * Whether a source file's text imports a package or a subpath of it.
+   * @param text - The file's text.
+   * @param dependency - The package name or module path.
+   * @returns Whether it is imported.
+   */
+  importsPackage(text: string, dependency: string): boolean;
 }
 
 /** How an import specifier relates to the project: a package, an alias the

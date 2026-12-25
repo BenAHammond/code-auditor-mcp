@@ -110,6 +110,14 @@ export class LanguageRegistry {
   getAllAdapters(): LanguageAdapter[] {
     return Array.from(this.adapters.values());
   }
+
+  /**
+   * The registered languages' package ecosystems, each once, in registration order.
+   * @returns The ecosystems; empty when no registered adapter declares one.
+   */
+  getEcosystems(): import('./languageSupportTypes.js').PackageEcosystem[] {
+    return [...new Set(this.getAllAdapters().flatMap((adapter) => (adapter.ecosystem ? [adapter.ecosystem] : [])))];
+  }
   
   /**
    * Get all supported file extensions

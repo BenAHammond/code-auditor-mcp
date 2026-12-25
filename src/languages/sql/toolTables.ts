@@ -10,22 +10,6 @@ import { TOOL_SOURCE_PREFIX } from '../../core/toolTables.js';
 export { isToolOwnedSource } from '../../core/toolTables.js';
 import { manifestDependencies } from './dialectDetection.js';
 
-/** Go modules (any `/vN` suffix) → the tables the tool creates. */
-const GO_TOOL_TABLES: Readonly<Record<string, readonly string[]>> = {
-  'github.com/golang-migrate/migrate': ['schema_migrations'],
-  'github.com/pressly/goose': ['goose_db_version'],
-  'github.com/amacneil/dbmate': ['schema_migrations'],
-  'github.com/riverqueue/river': ['river_job', 'river_leader', 'river_migration', 'river_queue', 'river_client', 'river_client_queue'],
-};
-
-/** npm packages → the tables the tool creates. */
-const NPM_TOOL_TABLES: Readonly<Record<string, readonly string[]>> = {
-  knex: ['knex_migrations', 'knex_migrations_lock'],
-  prisma: ['_prisma_migrations'],
-  'node-pg-migrate': ['pgmigrations'],
-  dbmate: ['schema_migrations'],
-};
-
 /** One tool-owned table and the dependency that declares it. */
 export interface ToolTable {
   readonly name: string;
@@ -47,7 +31,6 @@ export function toolOwnedTables(projectRoot: string, corpusFiles: readonly strin
   const add = (pkg: string, tables: readonly string[] | undefined): void => {
     for (const name of tables ?? []) if (!out.has(name)) out.set(name, { name, source: `${TOOL_SOURCE_PREFIX}${pkg}` });
   };
-  for (const mod of deps.go) add(mod, GO_TOOL_TABLES[mod.replace(/\/v\d+$/, '')]);
-  for (const pkg of deps.npm) add(pkg, NPM_TOOL_TABLES[pkg]);
+  for (const { ecosystem, names } of deps) for (const name of names) add(name, ecosystem.toolTablesOf(name));
   return [...out.values()];
 }

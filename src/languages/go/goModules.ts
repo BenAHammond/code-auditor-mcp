@@ -142,3 +142,30 @@ export function resolveGoImport(
   }
   return [];
 }
+
+/**
+ * The module paths a `go.mod` requires directly: `require x v` lines and
+ * `require ( … )` blocks, minus `// indirect` entries (a transitive dependency
+ * is not a driver this module opens).
+ *
+ * @param text - The contents of a go.mod file.
+ * @returns The directly required module paths.
+ */
+export function goDirectRequirements(text: string): string[] {
+  const out: string[] = [];
+  let inBlock = false;
+  for (const raw of text.split('\n')) {
+    const indirect = /\/\/\s*indirect\b/.test(raw);
+    const line = raw.replace(/\/\/.*$/, '').trim();
+    if (inBlock) {
+      if (line === ')') { inBlock = false; continue; }
+      const m = /^(\S+)\s+\S+/.exec(line);
+      if (m && !indirect) out.push(m[1]);
+      continue;
+    }
+    if (/^require\s*\($/.test(line)) { inBlock = true; continue; }
+    const single = /^require\s+(\S+)\s+\S+/.exec(line);
+    if (single && !indirect) out.push(single[1]);
+  }
+  return out;
+}

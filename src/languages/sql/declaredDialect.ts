@@ -10,6 +10,7 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import type { Dialect } from '../../facts/sql.js';
+import type { PackageEcosystem } from '../languageSupportTypes.js';
 
 /** drizzle-kit `dialect` values → the dialect their SQL is written in. */
 const DRIZZLE_DIALECTS: Readonly<Record<string, Dialect>> = {
@@ -44,7 +45,6 @@ const DRIZZLE_DIALECT_RE = /["']?\bdialect["']?\s*:\s*["'`]([a-z]+)["'`]/;
 const DRIZZLE_DRIVER_RE = /["']?\bdriver["']?\s*:\s*["'`]([a-z0-9-]+)["'`]/;
 const PRISMA_DATASOURCE_RE = /\bdatasource\s+\w+\s*\{([^}]*)\}/g;
 const PRISMA_PROVIDER_RE = /\bprovider\s*=\s*["']([a-z]+)["']/;
-const JS_SOURCE_RE = /\.(?:[cm]?[jt]sx?)$/;
 
 /**
  * Read a file, or null when no file is at that path. Candidate config paths
@@ -129,41 +129,25 @@ export function toolConfigDialects(packageDirs: readonly string[], corpusFiles: 
   return byDialect;
 }
 
-/**
- * Escape a string for use inside a RegExp.
- *
- * @param s - The literal text.
- * @returns The escaped pattern.
- */
-function escapeRe(s: string): string {
-  return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-}
 
 /**
- * Which of the given npm packages and Go modules a corpus file imports. An
- * npm package counts when a JS/TS file imports it or a subpath of it (`from`,
- * `require(`, `import(`); a Go module when a .go file names an import path
- * under it.
+ * Which of the given dependencies a corpus file imports: each ecosystem's
+ * packages are looked for in the source files that ecosystem owns (a package
+ * or a subpath of it).
  *
- * @param npmNames - Declared npm driver package names.
- * @param goModules - Declared Go driver module paths.
+ * @param deps - Each ecosystem's declared driver dependencies.
  * @param corpusFiles - The corpus files (absolute paths).
- * @returns The names and module paths some corpus file imports.
+ * @returns The dependencies some corpus file imports.
  */
-export function importedDrivers(npmNames: readonly string[], goModules: readonly string[], corpusFiles: readonly string[]): Set<string> {
-  const npm = npmNames.map((name) => ({
-    name,
-    re: new RegExp(`(?:\\bfrom\\s*|\\brequire\\s*\\(\\s*|\\bimport\\s*\\(\\s*|^\\s*import\\s+)["']${escapeRe(name)}(?:/[^"']*)?["']`, 'm'),
-  }));
-  const go = goModules.map((name) => ({ name, re: new RegExp(`"${escapeRe(name)}(?:/[^"]*)?"`) }));
+export function importedDrivers(deps: readonly { ecosystem: PackageEcosystem; names: readonly string[] }[], corpusFiles: readonly string[]): Set<string> {
   const found = new Set<string>();
   for (const file of corpusFiles) {
-    const probes = JS_SOURCE_RE.test(file) ? npm : file.endsWith('.go') ? go : [];
-    const pending = probes.filter((p) => !found.has(p.name));
+    const owner = deps.find((d) => d.ecosystem.ownsSource(file));
+    const pending = owner ? owner.names.filter((n) => !found.has(n)) : [];
     if (pending.length === 0) continue;
     const text = readOrNull(file);
     if (text === null) continue;
-    for (const p of pending) if (p.re.test(text)) found.add(p.name);
+    for (const name of pending) if (owner?.ecosystem.importsPackage(text, name)) found.add(name);
   }
   return found;
 }

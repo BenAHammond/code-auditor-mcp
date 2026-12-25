@@ -1,9 +1,55 @@
 /**
- * The npm ecosystem: package.json's dependency groups and the database
- * packages tsEcosystem.ts lists.
+ * The npm ecosystem: package.json dependency groups, the database packages
+ * tsEcosystem.ts lists, the drivers that imply a SQL dialect, the tables npm
+ * tools create, and how a JS/TS file imports a package.
  */
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+import type { Dialect } from '../../facts/sql.js';
 import type { PackageEcosystem } from '../languageSupportTypes.js';
 import { DB_PACKAGES } from '../provenance/tsEcosystem.js';
+import { packageDirsOf } from '../../utils/installedPackage.js';
+
+/**
+ * npm/TypeScript database drivers that imply a *single* dialect. This is
+ * deliberately drivers only, not query builders or ORMs: `knex`, `kysely`,
+ * `drizzle-orm` and `@prisma/client` target any dialect, and `mongodb` /
+ * `mongoose` are not SQL — none of them name a dialect, so none is mapped.
+ */
+const PACKAGE_DIALECTS: Readonly<Record<string, Dialect>> = {
+  // PostgreSQL drivers.
+  pg: 'postgresql',
+  postgres: 'postgresql',
+  'pg-pool': 'postgresql',
+  'pg-promise': 'postgresql',
+  '@neondatabase/serverless': 'postgresql',
+  '@vercel/postgres': 'postgresql',
+  // MySQL drivers.
+  mysql2: 'mysql',
+  mysql: 'mysql',
+  mariadb: 'mysql',
+  '@planetscale/database': 'mysql',
+  // SQLite drivers.
+  'better-sqlite3': 'sqlite',
+  'bun:sqlite': 'sqlite',
+  'node:sqlite': 'sqlite',
+  sqlite3: 'sqlite',
+  '@libsql/client': 'sqlite',
+  '@cloudflare/d1': 'sqlite',
+};
+
+/** npm packages → the tables the tool creates. */
+const NPM_TOOL_TABLES: Readonly<Record<string, readonly string[]>> = {
+  knex: ['knex_migrations', 'knex_migrations_lock'],
+  prisma: ['_prisma_migrations'],
+  'node-pg-migrate': ['pgmigrations'],
+  dbmate: ['schema_migrations'],
+};
+
+/** A JavaScript or TypeScript source file. */
+const JS_SOURCE_RE = /\.(?:[cm]?[jt]sx?)$/;
+
+const escapeRe = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 /** The npm ecosystem the TypeScript adapter declares. */
 export const NPM_ECOSYSTEM: PackageEcosystem = {
@@ -14,4 +60,23 @@ export const NPM_ECOSYSTEM: PackageEcosystem = {
     return [pkg.dependencies, pkg.devDependencies, pkg.peerDependencies].flatMap((group) => Object.keys(group ?? {}));
   },
   databasePackages: DB_PACKAGES,
+  projectDependencies(projectRoot, corpusFiles) {
+    const names = new Set<string>();
+    for (const dir of packageDirsOf(projectRoot, corpusFiles)) {
+      try {
+        const manifest = JSON.parse(readFileSync(path.join(dir, 'package.json'), 'utf8')) as {
+          dependencies?: Record<string, unknown>; devDependencies?: Record<string, unknown>;
+        };
+        for (const name of Object.keys({ ...(manifest.dependencies ?? {}), ...(manifest.devDependencies ?? {}) })) names.add(name);
+      } catch {
+        // No readable package.json here: no npm dependencies from this package.
+      }
+    }
+    return [...names];
+  },
+  dialectOf: (dependency) => PACKAGE_DIALECTS[dependency] ?? null,
+  toolTablesOf: (dependency) => NPM_TOOL_TABLES[dependency] ?? [],
+  ownsSource: (file) => JS_SOURCE_RE.test(file),
+  importsPackage: (text, dependency) =>
+    new RegExp(`(?:\\bfrom\\s*|\\brequire\\s*\\(\\s*|\\bimport\\s*\\(\\s*|^\\s*import\\s+)["']${escapeRe(dependency)}(?:/[^"']*)?["']`, 'm').test(text),
 };

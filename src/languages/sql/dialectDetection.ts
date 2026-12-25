@@ -27,8 +27,9 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import type { Dialect } from '../../facts/sql.js';
-import { readGoModules } from '../go/goModules.js';
-import { packageRootOf } from '../../utils/installedPackage.js';
+import { packageDirsOf } from '../../utils/installedPackage.js';
+import { LanguageRegistry } from '../LanguageRegistry.js';
+import type { PackageEcosystem } from '../languageSupportTypes.js';
 import { parseJsonc } from '../../utils/jsonc.js';
 import { importedDrivers, toolConfigDialects } from './declaredDialect.js';
 
@@ -40,85 +41,12 @@ export interface DialectDetection {
   readonly reason: string | null;
 }
 
-/**
- * npm/TypeScript database drivers that imply a *single* dialect. This is
- * deliberately drivers only, not query builders or ORMs: `knex`, `kysely`,
- * `drizzle-orm` and `@prisma/client` target any dialect, and `mongodb` /
- * `mongoose` are not SQL — none of them name a dialect, so none is mapped.
- */
-const PACKAGE_DIALECTS: Readonly<Record<string, Dialect>> = {
-  // PostgreSQL drivers.
-  pg: 'postgresql',
-  postgres: 'postgresql',
-  'pg-pool': 'postgresql',
-  'pg-promise': 'postgresql',
-  '@neondatabase/serverless': 'postgresql',
-  '@vercel/postgres': 'postgresql',
-  // MySQL drivers.
-  mysql2: 'mysql',
-  mysql: 'mysql',
-  mariadb: 'mysql',
-  '@planetscale/database': 'mysql',
-  // SQLite drivers.
-  'better-sqlite3': 'sqlite',
-  'bun:sqlite': 'sqlite',
-  'node:sqlite': 'sqlite',
-  sqlite3: 'sqlite',
-  '@libsql/client': 'sqlite',
-  '@cloudflare/d1': 'sqlite',
-};
 
 /** The reason when no manifest names a database driver. */
 export const NO_DRIVER_REASON = 'dialect undetermined (no database driver in package.json, wrangler config or go.mod)';
 
-/**
- * Go database drivers (module paths, any `/vN` major suffix) that imply a
- * single dialect — drivers only, as for npm: `database/sql` itself, `sqlx`,
- * `gorm`, `ent` and `river` target any dialect. Snowflake's driver names a
- * dialect the parser does not support, so it is not mapped.
- */
-const GO_MODULE_DIALECTS: Readonly<Record<string, Dialect>> = {
-  'github.com/jackc/pgx': 'postgresql',
-  'github.com/lib/pq': 'postgresql',
-  'github.com/go-sql-driver/mysql': 'mysql',
-  'github.com/mattn/go-sqlite3': 'sqlite',
-  'modernc.org/sqlite': 'sqlite',
-  'github.com/glebarez/go-sqlite': 'sqlite',
-  'github.com/ncruces/go-sqlite3': 'sqlite',
-  'zombiezen.com/go/sqlite': 'sqlite',
-};
 
-/**
- * The module paths a `go.mod` requires directly: `require x v` lines and
- * `require ( … )` blocks, minus `// indirect` entries (a transitive dependency
- * is not a driver this module opens).
- *
- * @param text - The contents of a go.mod file.
- * @returns The directly required module paths.
- */
-export function goDirectRequirements(text: string): string[] {
-  const out: string[] = [];
-  let inBlock = false;
-  for (const raw of text.split('\n')) {
-    const indirect = /\/\/\s*indirect\b/.test(raw);
-    const line = raw.replace(/\/\/.*$/, '').trim();
-    if (inBlock) {
-      if (line === ')') { inBlock = false; continue; }
-      const m = /^(\S+)\s+\S+/.exec(line);
-      if (m && !indirect) out.push(m[1]);
-      continue;
-    }
-    if (/^require\s*\($/.test(line)) { inBlock = true; continue; }
-    const single = /^require\s+(\S+)\s+\S+/.exec(line);
-    if (single && !indirect) out.push(single[1]);
-  }
-  return out;
-}
 
-/** The dialect a Go module path names (its `/vN` suffix ignored), or null. */
-function dialectForGoModule(modulePath: string): Dialect | null {
-  return GO_MODULE_DIALECTS[modulePath.replace(/\/v\d+$/, '')] ?? null;
-}
 
 /**
  * The dialect a single DB-driver package names, or null when the package is not
@@ -129,11 +57,16 @@ function dialectForGoModule(modulePath: string): Dialect | null {
  * mysql, to `better-sqlite3` is sqlite, and to `knex` names no dialect (the
  * caller falls back to repo-level detection, or abstains).
  *
- * @param packageName The base npm package name (no subpath — `pg`, not
- *   `pg/lib`; `@neondatabase/serverless`, not its subpaths).
+ * @param packageName The base package name or module path (no subpath — `pg`,
+ *   not `pg/lib`; `@neondatabase/serverless`, not its subpaths).
+ * @returns The dialect the first registered ecosystem maps it to, or null when none does.
  */
 export function dialectForPackage(packageName: string): Dialect | null {
-  return PACKAGE_DIALECTS[packageName] ?? null;
+  for (const ecosystem of LanguageRegistry.getInstance().getEcosystems()) {
+    const dialect = ecosystem.dialectOf(packageName);
+    if (dialect) return dialect;
+  }
+  return null;
 }
 
 /** Whether a Wrangler JSON config object binds at least one D1 database, at the top level or in an `env.<name>` section. */
@@ -171,65 +104,24 @@ function wranglerDeclaresD1(projectRoot: string): boolean {
   return false;
 }
 
+
+/** One ecosystem's direct dependencies. */
+export interface EcosystemDependencies {
+  readonly ecosystem: PackageEcosystem;
+  readonly names: readonly string[];
+}
+
 /**
- * The npm package directories whose manifests speak for the corpus: the project
- * root plus the nearest `package.json` directory of each corpus file inside the
- * project. A workspace package (`workers/api/package.json` beside its own
- * wrangler config) declares its driver or D1 binding there, not at the root.
+ * The direct dependencies the project's manifests declare, per registered
+ * ecosystem (npm: the root and each package owning a corpus file; Go: each
+ * module owning a corpus file). A missing or unreadable manifest declares nothing.
  *
- * @param projectRoot The project directory.
+ * @param projectRoot The project root.
  * @param corpusFiles The corpus files (absolute paths).
- * @returns The package directories, each listed once, the root first.
+ * @returns Each ecosystem's dependencies, each listed once.
  */
-function npmPackageDirs(projectRoot: string, corpusFiles: readonly string[]): string[] {
-  const root = path.resolve(projectRoot);
-  const dirs = new Set<string>([root]);
-  for (const file of corpusFiles) {
-    const dir = packageRootOf(file);
-    if (dir && dir.startsWith(root + path.sep)) dirs.add(dir);
-  }
-  return [...dirs];
-}
-
-/** The packages a project depends on directly, per ecosystem. */
-export interface ManifestDependencies {
-  /** `package.json` dependencies + devDependencies at the project root and in each workspace package owning a corpus file. */
-  readonly npm: readonly string[];
-  /** Direct requirements of each Go module owning a corpus `.go` file. */
-  readonly go: readonly string[];
-}
-
-/**
- * The direct dependencies the project's manifests declare: the
- * `package.json` (dependencies + devDependencies) of the root and of each
- * package owning a corpus file, and the go.mod of each Go module that owns a
- * corpus file. A missing or unreadable manifest declares nothing.
- *
- * @param projectRoot The project directory containing package.json.
- * @param corpusFiles The corpus files (absolute paths); their Go modules' go.mod files are read.
- * @returns The npm package names and Go module paths, each listed once.
- */
-export function manifestDependencies(projectRoot: string, corpusFiles: readonly string[] = []): ManifestDependencies {
-  const npm = new Set<string>();
-  for (const dir of npmPackageDirs(projectRoot, corpusFiles)) {
-    try {
-      const manifest = JSON.parse(readFileSync(path.join(dir, 'package.json'), 'utf8')) as {
-        dependencies?: Record<string, unknown>; devDependencies?: Record<string, unknown>;
-      };
-      for (const name of Object.keys({ ...(manifest.dependencies ?? {}), ...(manifest.devDependencies ?? {}) })) npm.add(name);
-    } catch {
-      // No readable package.json here: no npm dependencies from this package.
-    }
-  }
-  const go = new Set<string>();
-  for (const mod of readGoModules(projectRoot, corpusFiles)) {
-    try {
-      for (const required of goDirectRequirements(readFileSync(path.join(mod.dir, 'go.mod'), 'utf8'))) go.add(required);
-    } catch {
-      // Unreadable go.mod: no Go requirements from this module.
-    }
-  }
-  return { npm: [...npm], go: [...go] };
+export function manifestDependencies(projectRoot: string, corpusFiles: readonly string[] = []): EcosystemDependencies[] {
+  return LanguageRegistry.getInstance().getEcosystems().map((ecosystem) => ({ ecosystem, names: ecosystem.projectDependencies(projectRoot, corpusFiles) }));
 }
 
 /**
@@ -253,7 +145,7 @@ export function manifestDependencies(projectRoot: string, corpusFiles: readonly 
  * @returns The detected dialect (or null with a reason when none or more than one is named).
  */
 export function detectDialect(projectRoot: string, corpusFiles: readonly string[] = []): DialectDetection {
-  const packageDirs = npmPackageDirs(projectRoot, corpusFiles);
+  const packageDirs = packageDirsOf(projectRoot, corpusFiles);
   const declared = toolConfigDialects(packageDirs, corpusFiles);
   if (declared.size === 1) return { dialect: [...declared.keys()][0], reason: null };
   if (declared.size > 1) {
@@ -267,15 +159,13 @@ export function detectDialect(projectRoot: string, corpusFiles: readonly string[
     byDialect.set(dialect, list);
   };
   const deps = manifestDependencies(projectRoot, corpusFiles);
-  for (const name of deps.npm) {
-    const dialect = PACKAGE_DIALECTS[name];
-    if (dialect) note(dialect, name);
+  for (const { ecosystem, names } of deps) {
+    for (const name of names) {
+      const dialect = ecosystem.dialectOf(name);
+      if (dialect) note(dialect, name);
+    }
   }
   if (packageDirs.some(wranglerDeclaresD1)) note('sqlite', 'wrangler d1_databases');
-  for (const required of deps.go) {
-    const dialect = dialectForGoModule(required);
-    if (dialect) note(dialect, required);
-  }
 
   if (byDialect.size > 1) dropUnimportedDrivers(byDialect, deps, corpusFiles);
   const dialects = [...byDialect.keys()];
@@ -300,16 +190,12 @@ export function detectDialect(projectRoot: string, corpusFiles: readonly string[
  * an import, so it always stays. When nothing is imported, nothing is dropped.
  *
  * @param byDialect - Dialect → the driver names (or `wrangler d1_databases`) naming it.
- * @param deps - The manifests' npm packages and Go modules.
+ * @param deps - Each ecosystem's declared dependencies.
  * @param corpusFiles - The corpus files (absolute paths).
  */
-function dropUnimportedDrivers(byDialect: Map<Dialect, string[]>, deps: ManifestDependencies, corpusFiles: readonly string[]): void {
-  const sources = [...byDialect.values()].flat();
-  const imported = importedDrivers(
-    sources.filter((s) => deps.npm.includes(s)),
-    sources.filter((s) => deps.go.includes(s)),
-    corpusFiles,
-  );
+function dropUnimportedDrivers(byDialect: Map<Dialect, string[]>, deps: readonly EcosystemDependencies[], corpusFiles: readonly string[]): void {
+  const sources = new Set([...byDialect.values()].flat());
+  const imported = importedDrivers(deps.map(({ ecosystem, names }) => ({ ecosystem, names: names.filter((n) => sources.has(n)) })), corpusFiles);
   if (imported.size === 0) return;
   for (const [dialect, names] of byDialect) {
     if (!names.some((n) => imported.has(n) || n === 'wrangler d1_databases')) byDialect.delete(dialect);
