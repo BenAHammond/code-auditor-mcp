@@ -204,6 +204,15 @@ export interface ModuleSystem {
    */
   dynamicLoads(adapter: import('./types.js').LanguageAdapter, ast: import('./types.js').AST, source: string): DynamicLoad[];
   /**
+   * The modules a parsed file re-exports from (`export … from 'm'`): each is a
+   * dependency on `m`, judged by the invariants exactly as an import is.
+   * @param adapter - The file's adapter.
+   * @param ast - The parsed file.
+   * @param source - The file's text.
+   * @returns One static entry per re-export with a literal specifier.
+   */
+  reExports(adapter: import('./types.js').LanguageAdapter, ast: import('./types.js').AST, source: string): DynamicLoad[];
+  /**
    * What the project root declares about modules.
    * @param projectRoot - The project root.
    * @returns The environment.

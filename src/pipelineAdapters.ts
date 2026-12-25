@@ -162,13 +162,16 @@ function collectImportExportFacts(opts: {
   }
 
   const dynamicImports = modules?.dynamicLoads(langAdapter, langAst, sourceCode) ?? [];
+  // `export … from 'm'` depends on `m` as an import does, so the invariants
+  // (module-boundary, import-ban) judge it the same way.
+  const reExports = modules?.reExports(langAdapter, langAst, sourceCode) ?? [];
 
   // Exports via the adapter's canonical extractExports()
   // Returns ExportInfo[] with isDefault — used by both invariants and conventions (B2)
   const exportInfos = langAdapter.extractExports(langAst);
 
   return {
-    imports: [...staticImports, ...dynamicImports],
+    imports: [...staticImports, ...dynamicImports, ...reExports],
     exports: exportInfos,
   };
 }

@@ -16,6 +16,7 @@ import {
   relativeSpecifiers,
 } from './importClassification.js';
 import { tsDynamicImports } from './dynamicImports.js';
+import { tsReExports } from './reExports.js';
 
 /** The module system the TypeScript adapter declares. */
 export const TS_MODULE_SYSTEM: ModuleSystem = {
@@ -28,6 +29,7 @@ export const TS_MODULE_SYSTEM: ModuleSystem = {
   }),
   relativeImportCandidates: (text, file) => relativeSpecifiers(text).flatMap((specifier) => relativeImportCandidates(specifier, file)),
   dynamicLoads: (adapter, ast, source) => tsDynamicImports(adapter, ast, source),
+  reExports: (adapter, ast, source) => tsReExports(adapter, ast, source),
   readEnvironment: (projectRoot) => ({ pathAliases: readTsconfigAliases(projectRoot), declaredTypePackages: readDeclaredTypePackages(projectRoot) }),
 };
 
