@@ -26,20 +26,11 @@
  * are the private helpers that don't.
  */
 
-import type { AST } from '../types.js';
+import type { AST, LanguageAdapter } from '../types.js';
 import type { FileImportsFact } from '../../facts/imports.js';
-import { goFileImports } from '../go/fileImports.js';
-import { luaFileImports } from '../lua/fileImports.js';
-import { tsFileImports } from '../typescript/fileImports.js';
+import { vocabularyOf } from '../vocabulary.js';
 
-/** Reads one language's file-imports fact. */
-type FileImportsReader = (ast: AST, filePath: string, sourceCode: string, lang: string) => FileImportsFact;
 
-/** Each language's reader; a language with none of its own is read as TypeScript / JavaScript. */
-const READERS: Readonly<Record<string, FileImportsReader>> = {
-  go: goFileImports,
-  lua: luaFileImports,
-};
 
 /**
  * Extract one file's `file-imports` fact. `hasExports` for Go is the
@@ -51,7 +42,8 @@ const READERS: Readonly<Record<string, FileImportsReader>> = {
  * @param ast - The parsed file's AST to walk for imports and export presence.
  * @param filePath - The file's path (used for the Go entity extraction and the fact).
  * @param sourceCode - The file's source text (for node text and Go entities).
- * @param lang - The file's language key; picks the language's reader.
+ * @param lang - The file's language key (handed to the language's reader).
+ * @param adapter - The file's language adapter, whose vocabulary reads the imports.
  * @returns The file's imports, export presence, and unresolved dynamic imports.
  */
 export function extractFileImports(
@@ -59,6 +51,7 @@ export function extractFileImports(
   filePath: string,
   sourceCode: string,
   lang: string,
+  adapter: LanguageAdapter,
 ): FileImportsFact {
-  return (READERS[lang] ?? tsFileImports)(ast, filePath, sourceCode, lang);
+  return vocabularyOf(adapter, 'fileImports')(ast, filePath, sourceCode, lang);
 }

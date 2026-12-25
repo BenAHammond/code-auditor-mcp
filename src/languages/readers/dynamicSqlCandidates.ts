@@ -5,9 +5,6 @@
  * file; the dynamic-sql rule and the injection checks judge them.
  */
 
-import { goDynamicSqlCall } from '../go/goSqlSafety.js';
-import { GO_DATA_ACCESS } from '../go/dataAccessSyntax.js';
-import { getRawNode } from '../tree-sitter/rawNode.js';
 import { findEnclosingFunctionIdentity, functionIdentityLabel } from '../functionIdentity.js';
 import type { AST, LanguageAdapter, ASTNode } from '../types.js';
 
@@ -65,7 +62,7 @@ export interface DynamicSqlCandidate {
 }
 
 /** Bundled inputs for the per-match injection check. */
-interface InjectionCheckContext {
+export interface InjectionCheckContext {
   ast: AST;
   adapter: LanguageAdapter;
   sourceCode: string;
@@ -148,9 +145,17 @@ function unsafePartsDependencies(
   return [...names].sort();
 }
 
-/** A dynamic-SQL candidate at `location`, labelled by its enclosing function
- *  with a per-file ordinal so each one's symbol is stable. */
-function dynamicSqlCandidate(
+/**
+ * A dynamic-SQL candidate at `location`, labelled by its enclosing function
+ * with a per-file ordinal so each one's symbol is stable. A language's own
+ * dynamic-SQL reader (its vocabulary's `dynamicSql`) builds its candidates here.
+ *
+ * @param ctx - The file's parse, adapter and per-file symbol ordinals (advanced here).
+ * @param node - The node the candidate is about, or null for a text match with no node.
+ * @param location - The 1-based line and column the finding points at.
+ * @returns The candidate, its symbol unique within the file.
+ */
+export function dynamicSqlCandidate(
   ctx: InjectionCheckContext,
   node: ASTNode | null,
   location: { line: number; column: number },
@@ -164,25 +169,6 @@ function dynamicSqlCandidate(
   return { file: ast.filePath, line: location.line, column: location.column, enclosingFn, symbol };
 }
 
-/** Go's dynamic-SQL candidates, from the AST: every database call whose SQL
- *  argument is built from a value not proven safe (see goDynamicSqlCall),
- *  except one under a reviewed gosec suppression (`#nosec G202 -- why`). */
-function collectGoDynamicSqlCandidates(ctx: InjectionCheckContext): DynamicSqlCandidate[] {
-  const { ast, adapter } = ctx;
-  const out: DynamicSqlCandidate[] = [];
-  let lines: string[] | undefined;
-  for (const call of adapter.findNodes(ast, { custom: (n) => adapter.callTarget(n) !== null })) {
-    const site = goDynamicSqlCall(getRawNode(call));
-    if (!site) continue;
-    if (GO_DATA_ACCESS.reviewedSqlSplice([call], lines ??= ctx.sourceCode.split('\n'))) continue;
-    // tree-sitter positions are 0-based; findings are 1-based.
-    const at = site.method.startPosition;
-    const candidate = dynamicSqlCandidate(ctx, call, { line: at.row + 1, column: at.column + 1 });
-    const withUnproven = site.unproven.length > 0 ? { ...candidate, unproven: site.unproven } : candidate;
-    out.push(site.siblingConstants.length > 0 ? { ...withUnproven, siblingConstants: site.siblingConstants } : withUnproven);
-  }
-  return out;
-}
 
 /**
  * Detect potential SQL injection in query/execute calls.
@@ -205,7 +191,7 @@ export function collectDynamicSqlCandidates(
     symbolOrdinals: new Map<string, number>(),
   };
 
-  const ownReader = DYNAMIC_SQL_READERS[adapter.name];
+  const ownReader = adapter.vocabulary?.dynamicSql;
   if (ownReader) return ownReader(ctx);
 
   for (const pattern of DANGEROUS_SQL_PATTERNS) {
@@ -393,5 +379,3 @@ export function findClosestNodeAt(
   return best;
 }
 
-/** Languages with their own dynamic-SQL reader; any other is scanned with the shared patterns. */
-const DYNAMIC_SQL_READERS: Readonly<Record<string, typeof collectGoDynamicSqlCandidates>> = { go: collectGoDynamicSqlCandidates };

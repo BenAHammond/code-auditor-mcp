@@ -20,8 +20,7 @@
 
 import type { ASTNode, LanguageAdapter } from '../types.js';
 import { walkAST } from '../adapterBridge.js';
-import { GO_PUBLISH_SYNTAX } from '../go/publishSyntax.js';
-import { TS_PUBLISH_SYNTAX } from '../typescript/publishSyntax.js';
+import { vocabularyOf } from '../vocabulary.js';
 
 const text = (n: ASTNode, adapter: LanguageAdapter, src: string): string => adapter.getNodeText(n, src);
 
@@ -42,21 +41,18 @@ export interface PublishSyntax {
   referenceKind(node: ASTNode): 'plain' | 'shorthand' | null;
 }
 
-/** Each language's answers; a language with none of its own is read as TypeScript. */
-const SYNTAX: Readonly<Record<string, PublishSyntax>> = { go: GO_PUBLISH_SYNTAX };
 
 /**
  * The name nodes of a file's top-level, unexported bindings whose every use in
  * the file writes them as an HTTP response body.
  *
  * @param root - The file's AST root.
- * @param format - The file's format (`go`, `typescript`, `tsx`, `javascript`).
  * @param adapter - The language adapter (for node text).
  * @param src - The file's source text.
  * @returns The published bindings' declaration name nodes.
  */
-export function publishedBindings(root: ASTNode, format: string, adapter: LanguageAdapter, src: string): Set<ASTNode> {
-  const syntax = SYNTAX[format] ?? TS_PUBLISH_SYNTAX;
+export function publishedBindings(root: ASTNode, adapter: LanguageAdapter, src: string): Set<ASTNode> {
+  const syntax = vocabularyOf(adapter, 'publish');
   const declared = new Map<string, ASTNode>();
   const disqualified = new Set<string>();
   walkAST(root, (node) => {

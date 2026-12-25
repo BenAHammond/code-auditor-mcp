@@ -13,8 +13,7 @@
  */
 import { walkASTNodes } from '../astWalk.js';
 import type { ASTNode, LanguageAdapter } from '../types.js';
-import { GO_LEFTOVER_SYNTAX } from '../go/leftoverSyntax.js';
-import { TS_LEFTOVER_SYNTAX } from '../typescript/leftoverSyntax.js';
+import { vocabularyOf } from '../vocabulary.js';
 
 /** What kind of leftover a construct is. */
 export type LeftoverKind = 'work-marker' | 'debugger' | 'debug-print';
@@ -40,8 +39,6 @@ export interface LeftoverSyntax {
   isDebuggerStatement?(node: ASTNode): boolean;
 }
 
-/** Each language's answers; a language with none of its own is read as TypeScript. */
-const SYNTAX: Readonly<Record<string, LeftoverSyntax>> = { go: GO_LEFTOVER_SYNTAX };
 
 /**
  * The marker a comment opens with, if any.
@@ -69,7 +66,7 @@ export function findLeftovers(root: ASTNode, source: string, adapter: LanguageAd
   const at = (n: ASTNode, kind: LeftoverKind, construct: string): void => {
     out.push({ line: n.location.start.line, column: n.location.start.column + 1, kind, construct });
   };
-  const syntax = SYNTAX[adapter.name] ?? TS_LEFTOVER_SYNTAX;
+  const syntax = vocabularyOf(adapter, 'leftover');
   const printsAreOutput = source.startsWith('#!') || syntax.printsAreOutput(source);
 
   walkASTNodes(root, (node) => {

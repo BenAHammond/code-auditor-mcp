@@ -57,6 +57,7 @@ import {
 import { readLuaModule } from './luaModules.js';
 import { listedArguments } from '../tree-sitter/callArguments.js';
 import { type ShapeGrammar, withShapes } from '../syntaxShape.js';
+import { LUA_VOCABULARY } from './vocabulary.js';
 
 /** Where Lua keeps calls, member accesses (`t.f`, `t:m`) and string literals. */
 /** Lua's statement vocabulary for a function's largest blocks. */
@@ -260,6 +261,8 @@ class LuaPredicates {
  */
 export class TreeSitterLuaAdapter extends withShapes(LuaPredicates, LUA_SHAPES) implements LanguageAdapter {
   readonly name = 'lua';
+  /** What the shared readers ask of this language's files (../vocabulary.ts). */
+  readonly vocabulary = LUA_VOCABULARY;
   readonly fileExtensions = LUA_EXTENSIONS;
 
   /**

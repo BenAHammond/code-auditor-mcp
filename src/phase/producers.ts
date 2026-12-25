@@ -243,7 +243,7 @@ const KIND_DEFAULTS: { readonly [K in FileFactKind]?: KindDefault<K> } = {
     none: noOracle('emits the subset of a file\'s comments and test calls that silence a check without a reason; most files hold none, so the emitted count has no cheap lower bound and any count of comments or calls over-bounds it'),
   },
   'type-escapes': {
-    read: (f) => ofFile(f.file, findTypeEscapes(f.ast.root, f.source, f.adapter.name)),
+    read: (f) => ofFile(f.file, findTypeEscapes(f.ast.root, f.source, f.adapter)),
     none: noOracle('emits the subset of a file\'s casts, `any` types, non-null assertions and Go type assertions that escape the type checker; most of each kind are checked, so no node count bounds the emitted count from below'),
   },
   leftovers: {
@@ -255,34 +255,34 @@ const KIND_DEFAULTS: { readonly [K in FileFactKind]?: KindDefault<K> } = {
     none: noOracle('emits the subset of a file\'s functions and catch clauses that are placeholders; nearly all are not, so no node count bounds the emitted count from below'),
   },
   'test-environment': {
-    read: (f) => ofFile(f.file, findTestEnvironmentReads(f.ast.root, f.source, f.adapter.name, f.file)),
+    read: (f) => ofFile(f.file, findTestEnvironmentReads(f.ast.root, f.source, f.adapter, f.file)),
     none: noOracle('emits the subset of a file\'s comparisons, member reads and calls that read a test runner\'s marker; nearly all are not, so no node count bounds the emitted count from below'),
   },
   'short-circuits': {
-    read: (f) => ofFile(f.file, findShortCircuits(f.ast.root, f.source, f.adapter.name)),
+    read: (f) => ofFile(f.file, findShortCircuits(f.ast.root, f.source, f.adapter)),
     none: noOracle('emits the subset of terminators followed by statements and of tests that are constant; nearly all are not, so no node count bounds the emitted count from below'),
   },
   'code-block': { read: extractCodeBlocks },
   'json-document': { none: SINGLE_OBJECT },
-  'file-imports': { read: (f) => [extractFileImports(f.ast, f.file, f.source, getLanguageFromPath(f.file))], measured: measuredFileImports },
+  'file-imports': { read: (f) => [extractFileImports(f.ast, f.file, f.source, getLanguageFromPath(f.file), f.adapter)], measured: measuredFileImports },
   'floating-calls': { none: noOracle('emits only bare call statements of a local async function or an imported binding; most statements are not, so no node count bounds the emitted count from below') },
   'mocked-subjects': { none: noOracle('emits only mocks whose path resolves to the test file\'s own subject; most mocks are of other modules, so no node count bounds the emitted count from below') },
   'conditional-assertions': { none: noOracle('emits only assertions under a guard inside a test body; most assertions are not, so no node count bounds the emitted count from below') },
   'special-cases': {
-    read: (f) => ofFile(f.file, findSpecialCases(f.ast.root, f.source, f.adapter.name)),
+    read: (f) => ofFile(f.file, findSpecialCases(f.ast.root, f.source, f.adapter)),
     none: noOracle('emits only ifs that compare with a non-trivial literal and return one; most ifs are not, so no node count bounds the emitted count from below'),
   },
   'dropped-errors': { none: noOracle('emits only catches whose whole body returns a default around I/O; most catches are not, so no node count bounds the emitted count from below') },
   'imported-calls': {
-    read: (f) => findImportedCalls(f.ast.root, f.source, f.adapter.name).map((c) => ({ file: f.file, language: f.adapter.name, ...c })),
+    read: (f) => findImportedCalls(f.ast.root, f.source, f.adapter).map((c) => ({ file: f.file, language: f.adapter.name, ...c })),
     none: noOracle('emits only calls whose callee is bound by an import of another module (TS relative imports, Go import paths); most calls are local, so no node count bounds the emitted count from below'),
   },
   'harness-tampering': {
-    read: (f) => findTampering(f.ast.root, f.source, f.adapter.name).map((t) => ({ file: f.file, language: f.adapter.name, ...t })),
+    read: (f) => findTampering(f.ast.root, f.source, f.adapter).map((t) => ({ file: f.file, language: f.adapter.name, ...t })),
     none: noOracle('emits the subset of exits and assignments whose target is process.exit, a clock/random/console builtin or an imported binding; most calls and assignments are none, so no node count bounds the emitted count from below'),
   },
   'package-imports': {
-    read: (f) => findPackageImports(f.ast.root, f.source, f.adapter.name).map((i) => ({ file: f.file, language: f.adapter.name, ...i })),
+    read: (f) => findPackageImports(f.ast.root, f.source, f.adapter).map((i) => ({ file: f.file, language: f.adapter.name, ...i })),
     none: noOracle('emits only literal module specifiers (dynamic `import(x)` / `require(x)` with a non-literal argument emit nothing), so no node count bounds the emitted count from below'),
   },
   'go-package-bindings': { measured: measuredGoPackageBindings },

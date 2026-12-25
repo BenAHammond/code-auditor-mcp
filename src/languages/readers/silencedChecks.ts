@@ -17,8 +17,7 @@
  */
 import { walkASTNodes } from '../astWalk.js';
 import type { ASTNode, LanguageAdapter } from '../types.js';
-import { GO_SILENCE_SYNTAX } from '../go/silenceSyntax.js';
-import { TS_SILENCE_SYNTAX } from '../typescript/silenceSyntax.js';
+import { vocabularyOf } from '../vocabulary.js';
 
 /** What kind of silencing a construct is. */
 export type SilencedCheckKind = 'focused-test' | 'skipped-test' | 'inverted-test' | 'suppression';
@@ -46,20 +45,6 @@ export interface SilenceSyntax {
   statementSkips?(root: ASTNode, source: string, file: string, commentLines: ReadonlySet<number>): SilencedCheck[];
 }
 
-/** Each language's answers; a language with none of its own is read as TypeScript. */
-const SYNTAX: Readonly<Record<string, SilenceSyntax>> = { go: GO_SILENCE_SYNTAX };
-const syntaxFor = (language: string): SilenceSyntax => SYNTAX[language] ?? TS_SILENCE_SYNTAX;
-
-/**
- * Classify one comment as a suppression that lacks what its authority
- * requires, or null when it is not a suppression or carries a reason.
- * @param text - The comment's source text, delimiters included.
- * @param language - The file's language (`go` reads `//nolint`).
- * @returns The construct and what it misses, or null.
- */
-export function unexplainedSuppression(text: string, language: string): { construct: string; missing: string } | null {
-  return syntaxFor(language).suppression(text);
-}
 
 export { testFocusKind } from '../typescript/silenceSyntax.js';
 
@@ -77,7 +62,7 @@ function walk(node: ASTNode, visit: (node: ASTNode) => void): void {
  * @returns The constructs, in source order.
  */
 export function findSilencedChecks(root: ASTNode, source: string, adapter: LanguageAdapter, file = ''): SilencedCheck[] {
-  const syntax = syntaxFor(adapter.name);
+  const syntax = vocabularyOf(adapter, 'silence');
   const out: SilencedCheck[] = [];
   const commentLines = new Set<number>();
   const calls: ASTNode[] = [];

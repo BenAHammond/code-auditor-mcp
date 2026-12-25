@@ -20,11 +20,10 @@ import type { ReaderFile } from '../readerFile.js';
 import type { FileSymbols, FileFunctionSymbol, FileClassSymbol } from '../../facts/symbols.js';
 import type { ASTNode, ClassInfo, FunctionInfo, LanguageAdapter, ParameterInfo } from '../types.js';
 import { walkAST } from '../adapterBridge.js';
-import { GO_FILE_SYMBOL_SYNTAX } from '../go/fileSymbolSyntax.js';
-import { TS_FILE_SYMBOL_SYNTAX } from '../typescript/fileSymbolSyntax.js';
 import { baseTypeName } from '../typeName.js';
 import { findNodeByLocation, findNodeOfKindByLocation } from '../locationIndex.js';
 import { detectFunctionConcerns, delegationTestFor, votingConcerns, CONCERN_LABELS, packageResolverFor, type PackageResolver } from './functionConcerns.js';
+import { vocabularyOf } from '../vocabulary.js';
 
 
 /**
@@ -241,11 +240,9 @@ export interface FileSymbolSyntax {
   instanceofTargets(classNode: ASTNode, adapter: LanguageAdapter, sourceCode: string, isBound: (name: string) => boolean): string[];
 }
 
-/** Each language's syntax; a language with none of its own is read as TypeScript. */
-const SYNTAX: Readonly<Record<string, FileSymbolSyntax>> = { go: GO_FILE_SYMBOL_SYNTAX };
 
 /** The file's syntax answers. */
-const syntaxOf = (file: ReaderFile): FileSymbolSyntax => SYNTAX[file.format] ?? TS_FILE_SYMBOL_SYNTAX;
+const syntaxOf = (file: ReaderFile): FileSymbolSyntax => vocabularyOf(file.adapter, 'fileSymbol');
 
 /** Find the function/method node at `location`, disambiguating the program root. */
 function findFunctionNode(root: ASTNode, location: { line: number; column: number }, adapter: LanguageAdapter): ASTNode | null {

@@ -22,13 +22,9 @@ import type { SecretCandidate } from '../../facts/security.js';
 import type { ASTNode, LanguageAdapter } from '../types.js';
 import { walkAST } from '../adapterBridge.js';
 import { publishedBindings } from './publishedValues.js';
-import { goSecretCandidateFor } from '../go/secretCandidates.js';
-import { tsSecretCandidateFor } from '../typescript/secretCandidates.js';
+import { vocabularyOf } from '../vocabulary.js';
 
-type CandidateReader = (node: ASTNode, adapter: LanguageAdapter, sourceCode: string, filePath: string) => SecretCandidate | null;
 
-/** Each language's candidate reader; a language with none of its own is read as TypeScript. */
-const CANDIDATE_READERS: Readonly<Record<string, CandidateReader>> = { go: goSecretCandidateFor };
 
 /**
  * One file's credential-position strings as `SecretCandidate[]`.
@@ -38,8 +34,8 @@ const CANDIDATE_READERS: Readonly<Record<string, CandidateReader>> = { go: goSec
  */
 export function extractSecretCandidates(file: ReaderFile): SecretCandidate[] {
   const out: SecretCandidate[] = [];
-  const pick = CANDIDATE_READERS[file.format] ?? tsSecretCandidateFor;
-  const published = publishedBindings(file.ast.root, file.format, file.adapter, file.source);
+  const pick = vocabularyOf(file.adapter, 'secretCandidate');
+  const published = publishedBindings(file.ast.root, file.adapter, file.source);
   walkAST(file.ast.root, (node) => {
     const candidate = pick(node, file.adapter, file.source, file.file);
     if (!candidate) return;

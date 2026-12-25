@@ -22,8 +22,7 @@
  */
 import { walkASTNodesWithState } from '../astWalk.js';
 import type { ASTNode, LanguageAdapter } from '../types.js';
-import { GO_STUB_SYNTAX } from '../go/stubSyntax.js';
-import { TS_STUB_SYNTAX } from '../typescript/stubSyntax.js';
+import { vocabularyOf } from '../vocabulary.js';
 
 /** What kind of placeholder a construct is. */
 export type StubKind = 'stub-body' | 'empty-catch' | 'always-true';
@@ -65,8 +64,6 @@ export interface StubSyntax {
   returnedValues(statement: ASTNode, named: (n: ASTNode) => ASTNode[]): ASTNode[] | null;
 }
 
-/** Each language's syntax; a language with none of its own is read as TypeScript. */
-const SYNTAX: Readonly<Record<string, StubSyntax>> = { go: GO_STUB_SYNTAX };
 const CHECK_NAMES = new Set(['equals', 'equal', 'asymmetricMatch', 'verify', 'validate', 'check', 'isValid']);
 
 /** Whether a function name is a check's: `Validate` and `validate` alike. */
@@ -82,7 +79,7 @@ const isCheckName = (name: string): boolean => CHECK_NAMES.has(name.charAt(0).to
 export function findStubBodies(root: ASTNode, source: string, adapter: LanguageAdapter): StubBody[] {
   const out: StubBody[] = [];
   const text = (n: ASTNode): string => source.slice(n.range[0], n.range[1]);
-  const syntax = SYNTAX[adapter.name] ?? TS_STUB_SYNTAX;
+  const syntax = vocabularyOf(adapter, 'stub');
   /** A node's children other than braces, comments and semicolons. */
   const named = (n: ASTNode): ASTNode[] => (n.children ?? []).filter((c) => !BRACES.has(c.type) && c.type !== ';' && !adapter.isComment(c));
 

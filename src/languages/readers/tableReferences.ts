@@ -3,7 +3,6 @@
  */
 
 import { walkASTNodes } from '../astWalk.js';
-import { goSqlArgument } from '../go/goSqlSafety.js';
 import { receiverIsThisRooted } from './dataAccessSyntax.js';
 import { getRawNode } from '../tree-sitter/rawNode.js';
 import { opensFunctionScope } from '../functionIdentity.js';
@@ -288,7 +287,7 @@ export function getTemplateText(node: ASTNode, adapter: LanguageAdapter, sourceC
  */
 function queryArguments(node: ASTNode, adapter: LanguageAdapter): ASTNode[] {
   const args = [...adapter.callArguments(node)];
-  const sqlArgumentOf = LEADING_ARGUMENT_READERS[adapter.name];
+  const sqlArgumentOf = adapter.vocabulary?.leadingSqlArgument;
   if (!adapter.callTarget(node) || !sqlArgumentOf) return args;
   const sql = sqlArgumentOf(getRawNode(node));
   const at = sql ? args.findIndex((a) => a.range[0] === sql.startIndex) : -1;
@@ -1166,5 +1165,3 @@ export function extractStringFragmentSpans(ast: AST, adapter: LanguageAdapter): 
   return spans;
 }
 
-/** Languages whose SQL argument can follow leading arguments (Go's context), and how to find it. */
-const LEADING_ARGUMENT_READERS: Readonly<Record<string, typeof goSqlArgument>> = { go: goSqlArgument };

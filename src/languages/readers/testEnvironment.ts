@@ -15,10 +15,9 @@
  * project's configured paths.
  */
 
-import type { ASTNode } from '../types.js';
+import type { ASTNode, LanguageAdapter } from '../types.js';
 import type { TestEnvironmentRead } from '../../facts/shortcuts.js';
-import { tsTestEnvironmentReads } from '../typescript/testEnvironment.js';
-import { goTestEnvironmentReads } from '../go/testEnvironment.js';
+import { vocabularyOf } from '../vocabulary.js';
 
 /**
  * Every read of the test environment in one parsed file, at most one per line,
@@ -27,19 +26,12 @@ import { goTestEnvironmentReads } from '../go/testEnvironment.js';
  *
  * @param root - The file's AST root.
  * @param source - The file's source text.
- * @param language - The file's adapter name.
+ * @param adapter - The file's language adapter.
  * @param file - The file's path.
  * @returns The reads, in source order.
  */
-export function findTestEnvironmentReads(root: ASTNode, source: string, language: string, file = ''): TestEnvironmentRead[] {
-  return (TEST_ENVIRONMENT_READERS[language] ?? tsTestEnvironmentReads)(root, source, file);
+export function findTestEnvironmentReads(root: ASTNode, source: string, adapter: LanguageAdapter, file = ''): TestEnvironmentRead[] {
+  return vocabularyOf(adapter, 'testEnvironment')(root, source, file);
 }
 
-/** Reads one file's test-environment reads. */
-type TestEnvironmentReader = (root: ASTNode, source: string, file: string) => TestEnvironmentRead[];
 
-/** The reader of each language with its own markers. */
-const TEST_ENVIRONMENT_READERS: Readonly<Record<string, TestEnvironmentReader>> = {
-  typescript: tsTestEnvironmentReads,
-  go: goTestEnvironmentReads,
-};

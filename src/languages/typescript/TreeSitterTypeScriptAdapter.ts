@@ -68,6 +68,7 @@ import { advancesFromWholeResult } from '../loopCursor.js';
 import { tsHandedHandle } from './tsHandedHandle.js';
 import { tsRepeatingLoops } from './tsLoopRepeats.js';
 import { type ShapeGrammar, withShapes } from '../syntaxShape.js';
+import { TS_VOCABULARY } from './vocabulary.js';
 
 /** TypeScript/JavaScript nodes that bind a name in the enclosing function. */
 const TS_BINDING_LISTS: BindingLists = {
@@ -885,6 +886,8 @@ class TsExtraction extends TsNameDocumentation {
 
 class TsPublicApi extends TsExtraction {
   readonly name = 'typescript';
+  /** What the shared readers ask of this language's files (../vocabulary.ts). */
+  readonly vocabulary = TS_VOCABULARY;
   readonly fileExtensions = ['.ts', '.tsx', '.js', '.jsx', '.mts', '.cts', '.mjs', '.cjs'];
 
   supportsFile(filePath: string): boolean {

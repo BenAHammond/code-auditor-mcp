@@ -14,8 +14,7 @@ import { resolveReceiverRoot } from '../provenance/receiverRoot.js';
 import type { RootResolutionEnv } from '../provenance/receiverRoot.js';
 import { buildGoBindingEnv, buildGoImportMap, classifyGoRootIdentifier } from '../go/goResolution.js';
 import type { GoResolutionEnv } from '../go/goResolution.js';
-import { GO_DATA_ACCESS, goCallOnResult, goEnvAt, goRootRejected } from '../go/dataAccessSyntax.js';
-import { TS_DATA_ACCESS } from '../typescript/dataAccessSyntax.js';
+import { goCallOnResult, goEnvAt, goRootRejected } from '../go/dataAccessSyntax.js';
 import { enclosingCallOf, receiverIsThisRooted, findEnclosingFunctionNode } from './dataAccessSyntax.js';
 import type { DataAccessSyntax, HandleCallSiteIdentity } from './dataAccessSyntax.js';
 
@@ -25,7 +24,6 @@ import { DB_BINDING_NAMES, DB_WRAPPER_NAMES, SQL_TAG_NAMES } from '../sql/sqlTag
 import { leadsWithSqlStatementKeyword } from '../sql/sqlAst.js';
 import { findEnclosingFunctionIdentity, functionIdentityLabel } from '../functionIdentity.js';
 import { DEFAULT_ORG_PREDICATE_PATTERNS, hasOrganizationFilter } from '../../core/orgFilterTiers.js';
-import { resolveWhereBinding as resolveTsWhereBinding } from '../typescript/whereBinding.js';
 import type { DataAccessCallCandidate, LoopQueryRawCandidate, GoCallOnResult, QuerySqlEvidence } from '../../facts/dataAccess.js';
 import { loopPasses, repeatsPerItem, statementHasNoSetForm } from '../dataAccess/loopRepetition.js';
 import { branchesOnOneElement } from '../typescript/elementLiteralBranch.js';
@@ -34,6 +32,7 @@ import { buildImportMap } from '../typescript/importMap.js';
 import type { Dialect } from '../../facts/sql.js';
 import { deriveVendorSets, EMPTY_VENDOR_SURFACES } from '../dataAccess/vendorSets.js';
 import type { VendorSurfaces, DerivedVendorSets } from '../dataAccess/vendorSets.js';
+import { vocabularyOf } from '../vocabulary.js';
 
 /**
  * SQL keywords recognized as evidence that a *dynamically-constructed* string is
@@ -2709,7 +2708,7 @@ function buildDataAccessCallCandidate(
     siteReceiver: site.receiver,
     hasOrganizationFilter: hasOrganizationFilter(nodeText, config),
     enclosingFunction: enclosingIdentity(node, adapter, ast.filePath),
-    resolvedWhere: (WHERE_BINDING_READERS[adapter.name] ?? resolveTsWhereBinding)(node, sourceCode, adapter),
+    resolvedWhere: vocabularyOf(adapter, 'whereBinding')(node, sourceCode, adapter),
     ormTables: isOrmCall ? extractOrmTables(node, adapter, sourceCode, config, vendor) : [],
     builderVerb: builderWriteVerb(node, adapter, sourceCode),
     ormHasFilter: hasOrmFilterShape(node, adapter, sourceCode),
@@ -2955,17 +2954,9 @@ function loopIsOneTransaction(
 
 
 
-/** Each language's data-access syntax; a language with none of its own is read as TypeScript. */
-const DATA_ACCESS_SYNTAX: Readonly<Record<string, DataAccessSyntax>> = { go: GO_DATA_ACCESS };
 
 /** The data-access syntax for a file's adapter. */
 export function syntaxOf(adapter: LanguageAdapter): DataAccessSyntax {
-  return DATA_ACCESS_SYNTAX[adapter.name] ?? TS_DATA_ACCESS;
+  return vocabularyOf(adapter, 'dataAccess');
 }
 
-/**
- * Each language's `.where(and(...conditions))` resolution; a language with
- * none of its own is read as TypeScript. The spread-binding shape is Drizzle's
- * (TypeScript), so Go has none.
- */
-const WHERE_BINDING_READERS: Readonly<Record<string, typeof resolveTsWhereBinding>> = { go: () => null };

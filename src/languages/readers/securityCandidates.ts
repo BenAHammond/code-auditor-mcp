@@ -4,11 +4,9 @@
  */
 import type { ReaderFile } from '../readerFile.js';
 import type { SecurityCandidate } from '../../facts/security.js';
-import { extractGoSecurityCandidates } from '../go/securityCandidates.js';
-import { extractTypeScriptSecurityCandidates } from '../typescript/securityCandidates.js';
+import { vocabularyOf } from '../vocabulary.js';
+import type { LanguageAdapter } from '../types.js';
 
-/** Languages with their own security-candidate reader; any other is read as TypeScript. */
-const SECURITY_READERS: Readonly<Record<string, (file: ReaderFile) => SecurityCandidate[]>> = { go: extractGoSecurityCandidates };
 
 /**
  * The file's security candidates.
@@ -16,5 +14,5 @@ const SECURITY_READERS: Readonly<Record<string, (file: ReaderFile) => SecurityCa
  * @returns Its command-injection, dynamic-require and unescaped-HTML candidates.
  */
 export function extractSecurityCandidates(file: ReaderFile): SecurityCandidate[] {
-  return (SECURITY_READERS[file.format] ?? extractTypeScriptSecurityCandidates)(file);
+  return vocabularyOf(file.adapter, 'securityCandidates')(file);
 }

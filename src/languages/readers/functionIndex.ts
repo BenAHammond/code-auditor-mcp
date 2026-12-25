@@ -34,8 +34,7 @@ import { findNodeOfKindByLocation } from '../locationIndex.js';
 import { declaredFunctionCalls } from './localCallees.js';
 import { buildGoImportMap } from '../go/goResolution.js';
 import { callDischarges } from './callDischarges.js';
-import { GO_FUNCTION_ROW_SYNTAX } from '../go/functionRowSyntax.js';
-import { TS_FUNCTION_ROW_SYNTAX } from '../typescript/functionRowSyntax.js';
+import { vocabularyOf } from '../vocabulary.js';
 
 /** Builds one function row from a function-like node; `exported` defaults to the node's own export status. */
 export type RowFor = (
@@ -68,8 +67,6 @@ export interface FunctionRowSyntax {
   isExported(node: ASTNode): boolean;
 }
 
-/** Each language's row syntax; a language with none of its own is read as TypeScript. */
-const ROW_SYNTAX: Readonly<Record<string, FunctionRowSyntax>> = { go: GO_FUNCTION_ROW_SYNTAX };
 
 /** Languages whose error-handling shape detectErrorHandlingShape reads. */
 const ERROR_HANDLING_LANGUAGES: ReadonlySet<string> = new Set(['typescript', 'javascript', 'go']);
@@ -99,7 +96,7 @@ function row(
   exported?: boolean,
 ): FunctionIndexFact {
   const { filePath, sourceCode, lang, importMap, importNames } = ctx;
-  const syntax = ROW_SYNTAX[lang] ?? TS_FUNCTION_ROW_SYNTAX;
+  const syntax = vocabularyOf(ctx.adapter, 'functionRow');
   const { line } = getLineAndColumn(node);
   const body = syntax.bodyText(node, sourceCode);
   // A bare call of a parameter or local (`cancel()`) calls a function value,

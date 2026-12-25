@@ -4,10 +4,9 @@
  * test line holds both literals.
  */
 import { walkASTNodesWithState } from '../astWalk.js';
-import type { ASTNode } from '../types.js';
+import type { ASTNode, LanguageAdapter } from '../types.js';
 import type { FixtureLiteral, SpecialCase } from '../../facts/shortcuts.js';
-import { GO_SPECIAL_CASE_SYNTAX } from '../go/specialCaseSyntax.js';
-import { TS_SPECIAL_CASE_SYNTAX } from '../typescript/specialCaseSyntax.js';
+import { vocabularyOf } from '../vocabulary.js';
 
 export type { FixtureLiteral, SpecialCase } from '../../facts/shortcuts.js';
 
@@ -32,8 +31,6 @@ export interface SpecialCaseSyntax {
   returnedValue(ret: ASTNode): ASTNode | undefined;
 }
 
-/** Each language's syntax; a language with none of its own is read as TypeScript. */
-const SYNTAX: Readonly<Record<string, SpecialCaseSyntax>> = { go: GO_SPECIAL_CASE_SYNTAX };
 
 /** The literal a node is, when it is a non-trivial string or number. */
 function literal(n: ASTNode | undefined, source: string, syntax: SpecialCaseSyntax): FixtureLiteral | undefined {
@@ -57,11 +54,12 @@ function literal(n: ASTNode | undefined, source: string, syntax: SpecialCaseSynt
  * Every `if (x === A) return B` with non-trivial literals in one parsed file.
  * @param root - The file's AST root.
  * @param source - The file's source text.
+ * @param adapter - The file's language adapter, whose vocabulary names the syntax.
  * @param language - The file's language.
  * @returns The special cases, in source order.
  */
-export function findSpecialCases(root: ASTNode, source: string, language: string): SpecialCase[] {
-  const syntax = SYNTAX[language] ?? TS_SPECIAL_CASE_SYNTAX;
+export function findSpecialCases(root: ASTNode, source: string, adapter: LanguageAdapter): SpecialCase[] {
+  const syntax = vocabularyOf(adapter, 'specialCase');
   const text = (n: ASTNode): string => textOf(source, n);
   const out: SpecialCase[] = [];
   // The enclosing functions' parameter lists, carried down the walk (not a

@@ -12,9 +12,8 @@
  *   (a failed assertion panics). `v, ok := x.(T)` and a type switch are not
  *   reported.
  */
-import type { ASTNode } from '../types.js';
-import { goTypeEscapes } from '../go/typeEscapes.js';
-import { tsTypeEscapes } from '../typescript/typeEscapes.js';
+import type { ASTNode, LanguageAdapter } from '../types.js';
+import { vocabularyOf } from '../vocabulary.js';
 
 /** One type escape in a file. */
 export interface TypeEscape {
@@ -26,18 +25,14 @@ export interface TypeEscape {
   missing: string;
 }
 
-/** Each language's reader; a language with none of its own is read as TypeScript (it matches nothing). */
-const READERS: Readonly<Record<string, (root: ASTNode, source: string) => TypeEscape[]>> = {
-  go: goTypeEscapes,
-};
 
 /**
  * Every type escape in one parsed file.
  * @param root - The file's AST root.
  * @param source - The file's source text.
- * @param language - The file's language.
+ * @param adapter - The file's language adapter.
  * @returns The escapes, in source order.
  */
-export function findTypeEscapes(root: ASTNode, source: string, language: string): TypeEscape[] {
-  return (READERS[language] ?? tsTypeEscapes)(root, source).sort((a, b) => a.line - b.line || a.column - b.column);
+export function findTypeEscapes(root: ASTNode, source: string, adapter: LanguageAdapter): TypeEscape[] {
+  return vocabularyOf(adapter, 'typeEscapes')(root, source).sort((a, b) => a.line - b.line || a.column - b.column);
 }

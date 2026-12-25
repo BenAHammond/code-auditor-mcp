@@ -20,24 +20,21 @@
  * - ESLint `no-import-assign`: assigning to an imported binding; a member write
  *   only through a namespace import.
  */
-import type { ASTNode } from '../types.js';
+import type { ASTNode, LanguageAdapter } from '../types.js';
 import type { Tampering } from '../../facts/tampering.js';
-import { findGoTampering } from '../go/harnessTampering.js';
-import { findTsTampering } from '../typescript/harnessTampering.js';
+import { vocabularyOf } from '../vocabulary.js';
 
 export type { Tampering } from '../../facts/tampering.js';
 
-/** Each language's reader; a language with none of its own is read as TypeScript. */
-const TAMPERING_READERS: Readonly<Record<string, (root: ASTNode, source: string) => Tampering[]>> = { go: findGoTampering };
 
 /**
  * Every tampering construct in one parsed file.
  * @param root - The file's AST root.
  * @param source - The file's source text.
- * @param language - The file's language.
+ * @param adapter - The file's language adapter.
  * @returns The constructs, in source order.
  */
-export function findTampering(root: ASTNode, source: string, language: string): Tampering[] {
-  const found = (TAMPERING_READERS[language] ?? findTsTampering)(root, source);
+export function findTampering(root: ASTNode, source: string, adapter: LanguageAdapter): Tampering[] {
+  const found = vocabularyOf(adapter, 'tampering')(root, source);
   return found.sort((a, b) => a.line - b.line || a.column - b.column);
 }

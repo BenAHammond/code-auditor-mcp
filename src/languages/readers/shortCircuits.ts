@@ -17,9 +17,8 @@
  * after it reachable and is not reported.
  */
 import { walkASTNodes } from '../astWalk.js';
-import type { ASTNode } from '../types.js';
-import { GO_SHORT_CIRCUIT_SYNTAX } from '../go/shortCircuitSyntax.js';
-import { TS_SHORT_CIRCUIT_SYNTAX } from '../typescript/shortCircuitSyntax.js';
+import type { ASTNode, LanguageAdapter } from '../types.js';
+import { vocabularyOf } from '../vocabulary.js';
 
 /** One short-circuit in a file. */
 export interface ShortCircuit {
@@ -65,8 +64,6 @@ export interface ShortCircuitSyntax {
   tests(n: ASTNode): { test: ASTNode | undefined; loop: boolean }[];
 }
 
-/** Each language's syntax; a language with none of its own is read as TypeScript. */
-const SYNTAX: Readonly<Record<string, ShortCircuitSyntax>> = { go: GO_SHORT_CIRCUIT_SYNTAX };
 
 /** The file a walk reads: its syntax and source text. */
 interface Walk {
@@ -135,11 +132,12 @@ function constantTest(w: Walk, test: ASTNode | undefined, loop: boolean): void {
  * Every short-circuit in one parsed file.
  * @param root - The file's AST root.
  * @param source - The file's source text.
+ * @param adapter - The file's language adapter, whose vocabulary names the syntax.
  * @param language - The file's language.
  * @returns The short-circuits, in source order.
  */
-export function findShortCircuits(root: ASTNode, source: string, language: string): ShortCircuit[] {
-  const w: Walk = { syntax: SYNTAX[language] ?? TS_SHORT_CIRCUIT_SYNTAX, text: (n) => source.slice(n.range[0], n.range[1]), out: [] };
+export function findShortCircuits(root: ASTNode, source: string, adapter: LanguageAdapter): ShortCircuit[] {
+  const w: Walk = { syntax: vocabularyOf(adapter, 'shortCircuit'), text: (n) => source.slice(n.range[0], n.range[1]), out: [] };
   walkASTNodes(root, (node) => {
     if (w.syntax.isStatementList(node)) unreachableAfter(w, node);
     for (const { test, loop } of w.syntax.tests(node)) constantTest(w, test, loop);

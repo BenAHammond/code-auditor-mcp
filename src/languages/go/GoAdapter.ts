@@ -116,6 +116,7 @@ const GO_SHAPES: ShapeGrammar = {
   binaries: new Set(['binary_expression']),
 };
 import { advancesFromWholeResult } from '../loopCursor.js';
+import { GO_VOCABULARY } from './vocabulary.js';
 
 /** Go nodes that bind a name in the enclosing function. */
 const GO_BINDING_LISTS: BindingLists = {
@@ -498,6 +499,8 @@ class GoAnalysis extends GoTraversalHelpers {
 
 class GoParserCore extends GoAnalysis {
   readonly name = 'go';
+  /** What the shared readers ask of this language's files (../vocabulary.ts). */
+  readonly vocabulary = GO_VOCABULARY;
   readonly fileExtensions = ['.go'];
 
   // -- File detection -------------------------------------------------------
