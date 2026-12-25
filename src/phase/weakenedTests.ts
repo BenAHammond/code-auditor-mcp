@@ -96,6 +96,67 @@ export function findWeakenings(diff: FileDiff): WeakenedTest[] {
   return [...loose, ...removedAssertions(diff, loose), ...catchWrapped(diff)];
 }
 
+/** An ES import line: its clause (`{ a, b as c }`, `d`, `* as ns`, `d, { a }`) and specifier. */
+const IMPORT_LINE = /^\s*import\s+(?:type\s+)?(.+?)\s+from\s+['"]([^'"]+)['"]/;
+/** A called name, or the root of a called member chain (`ns` in `ns.fn(`). */
+const CALLED = /([A-Za-z_$][\w$]*)(?:\s*\.\s*[\w$]+)*\s*\(/g;
+/** The extensions (and index files) a relative specifier may name a source by. */
+const SOURCE_SUFFIXES = ['', '.ts', '.tsx', '.mts', '.cts', '.js', '.jsx', '.mjs', '.cjs', '/index.ts', '/index.tsx', '/index.js'];
+
+/** The local names an import clause binds. */
+function boundNames(clause: string): string[] {
+  const names: string[] = [];
+  const braces = /\{([^}]*)\}/.exec(clause);
+  if (braces) {
+    for (const part of braces[1].split(',')) {
+      const local = part.trim().replace(/^type\s+/, '').split(/\s+as\s+/).pop()?.trim();
+      if (local) names.push(local);
+    }
+  }
+  const outside = clause.replace(/\{[^}]*\}/, '').split(',').map((s) => s.trim()).filter(Boolean);
+  for (const part of outside) names.push(part.replace(/^\*\s+as\s+/, '').trim());
+  return names;
+}
+
+/** Each name the lines import, mapped to the specifier it comes from. */
+function importsIn(lines: readonly DiffLine[]): Map<string, string> {
+  const out = new Map<string, string>();
+  for (const l of lines) {
+    const m = IMPORT_LINE.exec(l.text);
+    if (m) for (const name of boundNames(m[1])) out.set(name, m[2]);
+  }
+  return out;
+}
+
+/** Whether a relative specifier, written in `testFile`, names one of `deleted`. */
+function namesDeletedFile(specifier: string, testFile: string, deleted: ReadonlySet<string>): boolean {
+  if (!specifier.startsWith('.')) return false;
+  const written = path.resolve(path.dirname(testFile), specifier);
+  const bare = written.replace(/\.(?:[cm]?js|jsx)$/, '');
+  return SOURCE_SUFFIXES.some((suffix) => deleted.has(written + suffix) || deleted.has(bare + suffix));
+}
+
+/**
+ * Whether a removed assertion tested code the same edit deletes: every imported
+ * name it calls came, through an import line the edit also removes, from a
+ * module the edit deletes, and none is imported again on an added line. Such an
+ * assertion has nothing left to check. A removed assertion of code that still
+ * exists is not excused, whatever happens to its import.
+ *
+ * @param weakening - One weakening of the test file.
+ * @param diff - The test file's diff.
+ * @param deleted - The files the edit deletes (absolute).
+ * @returns Whether the weakening is the removal of a deleted function's test.
+ */
+export function testsDeletedCode(weakening: WeakenedTest, diff: FileDiff, deleted: ReadonlySet<string>): boolean {
+  if (weakening.kind !== 'assertion-removed' || deleted.size === 0) return false;
+  const removedImports = importsIn(diff.removed);
+  const addedImports = importsIn(diff.added);
+  const imported = [...weakening.text.matchAll(CALLED)].map((m) => m[1]).filter((name) => removedImports.has(name));
+  return imported.length > 0
+    && imported.every((name) => !addedImports.has(name) && namesDeletedFile(removedImports.get(name) as string, diff.file, deleted));
+}
+
 /** A test file's name stem: `price` for `price.spec.ts`, `price_test.go`, `__tests__/price.ts`. */
 function stem(file: string): string {
   return path.basename(file).replace(/\.[cm]?[jt]sx?$|\.go$/, '').replace(/(?:[._-](?:spec|test))+$/, '');

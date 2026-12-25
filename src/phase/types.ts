@@ -1026,6 +1026,8 @@ export type AnalysisContext<N extends Needs> = {
   readonly testDiffs?: readonly import('../facts/edits.js').FileDiff[];
   /** Both sides of every checker config file the audited edit changes; absent outside an edit. */
   readonly configDiffs?: readonly import('../facts/edits.js').FileDiff[];
+  /** Every file the audited edit deletes (absolute); absent outside an edit. */
+  readonly deletedFiles?: readonly string[];
   /** A file's text after the audited edit ('' when the edit deleted it). Supplied by the
    *  orchestrator so rules judging edits read files without touching the disk
    *  themselves; absent in slice tests that pass no edit. */

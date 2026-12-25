@@ -19,6 +19,10 @@ const violationsOf = (result: { analyzerResults?: Record<string, { violations?: 
   Object.values(result.analyzerResults ?? {}).flatMap((a) => a.violations ?? []);
 
 const ASSERTION = '  expect(price(2)).toBe(4);';
+/** What the canned `git rev-parse --verify` answers. */
+const FAKE_HEAD = '0123456789abcdef0123456789abcdef01234567\n';
+/** The edit's change to src/price.ts (line 3). */
+const PRICE_HUNK = ['diff --git a/src/price.ts b/src/price.ts', '--- a/src/price.ts', '+++ b/src/price.ts', '@@ -3 +3 @@', '-  return n + n;', '+  return n * 2;'];
 const dirs: string[] = [];
 beforeAll(async () => {
   initializeLanguages();
@@ -47,13 +51,13 @@ async function weakened(moveTo?: string, source = 'src/price.ts', specAdds = fal
   if (moveTo) writeFileSync(join(dir, moveTo), `import { it, expect } from 'vitest';\nimport { price } from './price.js';\nit('p', () => {\n${ASSERTION}\n});\n`);
   const diff = [
     ...(source === 'src/price.ts'
-      ? ['diff --git a/src/price.ts b/src/price.ts', '--- a/src/price.ts', '+++ b/src/price.ts', '@@ -3 +3 @@', '-  return n + n;', '+  return n * 2;']
+      ? PRICE_HUNK
       : [`diff --git a/${source} b/${source}`, `--- a/${source}`, `+++ b/${source}`, '@@ -2 +2 @@', '-export const LIMIT = 2;', '+export const LIMIT = 3;']),
     'diff --git a/src/price.spec.ts b/src/price.spec.ts', '--- a/src/price.spec.ts', '+++ b/src/price.spec.ts', ...(specAdds ? ['@@ -3 +3 @@', `-${ASSERTION}`, '+  const unused = 1;'] : ['@@ -3 +2,0 @@', `-${ASSERTION}`]), '',
   ].join('\n');
   fakeGit(({ args }) => {
     if (args[0] === 'rev-parse' && args[1] === '--show-toplevel') return `${dir}\n`;
-    if (args[0] === 'rev-parse' && args[1] === '--verify') return '0123456789abcdef0123456789abcdef01234567\n';
+    if (args[0] === 'rev-parse' && args[1] === '--verify') return FAKE_HEAD;
     if (args[0] === 'diff' && args.includes('-U0')) {
       const files = args.slice(args.indexOf('--') + 1);
       return files.includes('.') || files.some((f) => f.endsWith(source) || f.endsWith('price.spec.ts')) ? diff : '';
@@ -126,7 +130,7 @@ describe('a test file the edit deletes', () => {
     }
     fakeGit(({ args }) => {
       if (args[0] === 'rev-parse' && args[1] === '--show-toplevel') return `${dir}\n`;
-      if (args[0] === 'rev-parse' && args[1] === '--verify') return '0123456789abcdef0123456789abcdef01234567\n';
+      if (args[0] === 'rev-parse' && args[1] === '--verify') return FAKE_HEAD;
       if (args[0] === 'diff' && args.includes('-U0')) return diff;
       return '';
     });
@@ -142,5 +146,52 @@ describe('a test file the edit deletes', () => {
 
   it('does not report a spec the edit moves to a new path with its assertions intact', async () => {
     expect(await deletedSpec('src/shapes/foo-shapes.spec.ts')).toEqual([]);
+  });
+});
+
+describe('an assertion of code the edit deletes', () => {
+  const LEGACY_ASSERTION = '  expect(legacyCheck(1)).toBe(false);';
+  /**
+   * An edit that changes src/price.ts and removes, from src/price.spec.ts, the
+   * import of `legacyCheck` from ./legacy.js and the assertion calling it. With
+   * `legacyDeleted`, the same edit deletes src/legacy.ts; without, it still
+   * exists and still exports the function.
+   */
+  async function removedLegacyAssertion(legacyDeleted: boolean): Promise<Violation[]> {
+    const dir = realpathSync(mkdtempSync(join(tmpdir(), 'ca-weak-gone-')));
+    dirs.push(dir);
+    mkdirSync(join(dir, 'src'), { recursive: true });
+    writeFileSync(join(dir, 'package.json'), '{"name":"wg","type":"module"}\n');
+    writeFileSync(join(dir, 'src/price.ts'), '/** p */\nexport function price(n: number): number {\n  return n * 2;\n}\n');
+    writeFileSync(join(dir, 'src/price.spec.ts'), "import { it } from 'vitest';\nit('p', () => {\n});\n");
+    if (!legacyDeleted) writeFileSync(join(dir, 'src/legacy.ts'), '/** l */\nexport function legacyCheck(n: number): boolean {\n  return n > 1;\n}\n');
+    const diff = [
+      ...PRICE_HUNK,
+      'diff --git a/src/price.spec.ts b/src/price.spec.ts', '--- a/src/price.spec.ts', '+++ b/src/price.spec.ts',
+      '@@ -2 +1,0 @@', "-import { legacyCheck } from './legacy.js';", '@@ -4 +2,0 @@', `-${LEGACY_ASSERTION}`,
+      ...(legacyDeleted ? [
+        'diff --git a/src/legacy.ts b/src/legacy.ts', 'deleted file mode 100644', '--- a/src/legacy.ts', '+++ /dev/null', '@@ -1,4 +0,0 @@',
+        '-/** l */', '-export function legacyCheck(n: number): boolean {', '-  return n > 1;', '-}',
+      ] : []),
+      '',
+    ].join('\n');
+    fakeGit(({ args }) => {
+      if (args[0] === 'rev-parse' && args[1] === '--show-toplevel') return `${dir}\n`;
+      if (args[0] === 'rev-parse' && args[1] === '--verify') return FAKE_HEAD;
+      if (args[0] === 'diff' && args.includes('--diff-filter=D')) return legacyDeleted ? 'src/legacy.ts\n' : '';
+      if (args[0] === 'diff' && args.includes('-U0')) return diff;
+      return '';
+    });
+    const result = await runAudit({ projectRoot: dir, scope: [join(dir, 'src/price.ts')] } as never);
+    return violationsOf(result).filter((v) => v.rule === 'weakened-test').map((v) => ({ ...v, file: v.file.replace(`${dir}/`, '') }));
+  }
+
+  it('does not report it when the same edit deletes the module the function came from', async () => {
+    expect(await removedLegacyAssertion(true)).toEqual([]);
+  });
+
+  it('still reports it when the function\'s module still exists', async () => {
+    const found = await removedLegacyAssertion(false);
+    expect(found.map((v) => v.message.includes('expect(legacyCheck(1)).toBe(false);'))).toEqual([true]);
   });
 });

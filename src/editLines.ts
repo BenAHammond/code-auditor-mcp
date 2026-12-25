@@ -229,6 +229,24 @@ export function editedFileDiffs(projectRoot: string, include: (file: string) => 
 }
 
 /**
+ * Every file the edit deletes, measured against `base` (default HEAD).
+ *
+ * @param projectRoot - The directory git runs in.
+ * @param base - The ref the edit is measured against.
+ * @returns The deleted files (absolute); none when git cannot say.
+ */
+export function deletedFiles(projectRoot: string, base?: string): string[] {
+  const cwd = path.resolve(projectRoot);
+  try {
+    const topLevel = git(['rev-parse', '--show-toplevel'], cwd).trim();
+    const listed = git(['diff', '--name-only', '--diff-filter=D', '--no-renames', '--end-of-options', base ?? 'HEAD', '--', '.'], cwd);
+    return listed.split('\n').filter(Boolean).map((rel) => path.resolve(topLevel, rel));
+  } catch {
+    return [];
+  }
+}
+
+/**
  * Untracked, not-ignored files under `cwd`, each as a diff that adds every line.
  * @param cwd - The directory git runs in.
  * @returns One all-added diff per readable untracked file; none when git cannot list them.

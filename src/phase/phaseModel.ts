@@ -210,6 +210,8 @@ export interface PhaseInfra {
   /** Both sides of every checker config file (tsconfig, ESLint, Biome, golangci,
    *  Vitest/Jest/nyc) the audited edit changes. */
   configDiffs?: readonly import('../facts/edits.js').FileDiff[];
+  /** Every file the audited edit deletes (absolute). */
+  deletedFiles?: readonly string[];
   /** §16.8 fault injection — a hook invoked (and awaited) before each (kind,
    *  file) producer runs. If it throws, the run treats it as that producer
    *  throwing: the file is recorded `incomplete` for `kind` and the run
@@ -1001,6 +1003,7 @@ async function analyzeAll(
       editLines: infra?.editLines,
       testDiffs: infra?.testDiffs,
       configDiffs: infra?.configDiffs,
+      deletedFiles: infra?.deletedFiles,
       readAfter: readAfterEdit,
       testGlobs: infra?.testGlobs ?? DEFAULT_TEST_GLOBS,
       tailwindClasses: tailwindClassesFor(infra.projectRoot),

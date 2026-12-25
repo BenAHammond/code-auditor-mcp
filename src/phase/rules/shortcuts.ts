@@ -10,7 +10,7 @@ import { RULE_REGISTRY } from '../../analyzers/ruleRegistry.js';
 import path from 'node:path';
 import { compileGlobList } from '../../utils/globLists.js';
 import type { AddedLines, FileDiff } from '../../facts/edits.js';
-import { findWeakenings, codeUnderTest, addedAssertionTexts } from '../weakenedTests.js';
+import { findWeakenings, codeUnderTest, addedAssertionTexts, testsDeletedCode, type WeakenedTest } from '../weakenedTests.js';
 import { findConfigWeakenings, type ConfigWeakening } from '../weakenedConfig.js';
 import { findFlakyMasks, type FlakyMask } from '../flakyMasks.js';
 
@@ -314,12 +314,12 @@ const WEAKENING_WORDS = {
  * deleted file's own path at the assertion's old line.
  * @param diff - The deleted test file's diff (removed lines only).
  * @param projectRoot - The project root, for naming the test file.
- * @param moved - Whether a removed assertion was moved to another test file.
- * @returns One finding per removed assertion that did not move.
+ * @param excused - Whether a removed assertion was moved to another test file, or tested code the edit deletes.
+ * @returns One finding per removed assertion not excused.
  */
-function deletedTestFindings(diff: FileDiff, projectRoot: string, moved: (w: { kind: string; text: string }) => boolean): Finding[] {
+function deletedTestFindings(diff: FileDiff, projectRoot: string, excused: (w: WeakenedTest) => boolean): Finding[] {
   const test = path.relative(projectRoot, diff.file);
-  return findWeakenings(diff).filter((w) => !moved(w)).map((w): Finding => ({
+  return findWeakenings(diff).filter((w) => !excused(w)).map((w): Finding => ({
     ruleId: 'weakened-test',
     severity: 'high',
     message: `Weakened test: this edit deletes ${test}, removing the assertion \`${w.text}\` it held at line ${w.testLine}, so nothing checks what it did.`,
@@ -336,11 +336,15 @@ function deletedTestFindings(diff: FileDiff, projectRoot: string, moved: (w: { k
  * @param editLines - The lines the edit adds per audited file.
  * @param isTest - Which files are tests.
  * @param projectRoot - The project root, for naming the test file.
+ * @param deletedFiles - The files the edit deletes (absolute): a removed assertion
+ *   of a function whose module is among them tested code that no longer exists.
  * @returns The findings; none when the edit changes no audited source.
  */
 export function detectWeakenedTests(
   testDiffs: readonly FileDiff[], editLines: Readonly<Record<string, AddedLines>>, isTest: (file: string) => boolean, projectRoot: string,
+  deletedFiles: readonly string[] = [],
 ): Finding[] {
+  const deleted = new Set(deletedFiles);
   const sources = Object.entries(editLines).filter(([file, lines]) => !isTest(file) && firstAdded(lines) !== undefined).map(([file]) => file);
   // Assertions the edit adds to each test file: a removed assertion that the
   // same edit adds, verbatim, to another test file was moved, not removed.
@@ -369,7 +373,8 @@ export function detectWeakenedTests(
       addedElsewhere.set(w.text, (addedElsewhere.get(w.text) ?? 0) - 1);
       return true;
     };
-    if (diff.deleted) return deletedTestFindings(diff, projectRoot, moved);
+    const excused = (w: WeakenedTest): boolean => testsDeletedCode(w, diff, deleted) || moved(w);
+    if (diff.deleted) return deletedTestFindings(diff, projectRoot, excused);
     const matched = codeUnderTest(diff.file, sources);
     const testLine = firstAdded(Object.hasOwn(editLines, diff.file) ? editLines[diff.file] : []);
     const site = matched ? { file: matched, linked: true }
@@ -378,7 +383,7 @@ export function detectWeakenedTests(
     const line = site ? firstAdded(Object.hasOwn(editLines, site.file) ? editLines[site.file] : []) : undefined;
     if (!site || line === undefined) return [];
     const test = path.relative(projectRoot, diff.file);
-    return findWeakenings(diff).filter((w) => !moved(w)).map((w): Finding => ({
+    return findWeakenings(diff).filter((w) => !excused(w)).map((w): Finding => ({
       ruleId: 'weakened-test',
       severity: 'high',
       message: site.linked
@@ -404,7 +409,7 @@ const weakenedTest: RuleDefinition<ShortcutNeeds> = {
   samples: WEAKENED_META.samples,
   analyze(ctx): Finding[] {
     if (!ctx.testDiffs || !ctx.editLines) return [];
-    return detectWeakenedTests(ctx.testDiffs, ctx.editLines, compileGlobList(ctx.testGlobs ?? [], ctx.projectRoot), ctx.projectRoot);
+    return detectWeakenedTests(ctx.testDiffs, ctx.editLines, compileGlobList(ctx.testGlobs ?? [], ctx.projectRoot), ctx.projectRoot, ctx.deletedFiles);
   },
 };
 

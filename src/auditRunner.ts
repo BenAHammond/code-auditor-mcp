@@ -83,7 +83,7 @@ import { findingSuggestion } from './phase/findingSuggestion.js';
 import { resolveVendorSurfaces } from './languages/typescript/vendorSurfaces.js';
 import { enabledPhaseRules, resolvePhaseThresholds } from './phase/config.js';
 import { scopedImportCorpus } from './graph/scopedCorpus.js';
-import { editLines, editedFileDiffs, workTreeChangedFiles } from './editLines.js';
+import { deletedFiles, editLines, editedFileDiffs, workTreeChangedFiles } from './editLines.js';
 import type { EditLines, FileDiff } from './facts/edits.js';
 import { configKind } from './phase/weakenedConfig.js';
 import { deriveCoverage, presentFormatsOf, languagesPartlyCovered, analyzersNotRunForLanguage } from './phase/coverage.js';
@@ -1387,6 +1387,7 @@ async function runPhaseModelStage(inputs: {
       editLines: edit?.kind === 'known' ? edit.byFile : undefined,
       testDiffs: edit?.kind === 'known' ? editedFileDiffs(root, compileGlobList(phaseTestGlobs, realRoot(root)), gitScopeRef(mergedOptions.scope)) : undefined,
       configDiffs: edit?.kind === 'known' ? configDiffs : undefined,
+      deletedFiles: edit?.kind === 'known' ? deletedFiles(root, gitScopeRef(mergedOptions.scope)) : undefined,
       externalTables,
       workerCount: resolveWorkerCount(),
       sqlDialect: infraConfig.sqlDialect as Dialect | null | undefined,
