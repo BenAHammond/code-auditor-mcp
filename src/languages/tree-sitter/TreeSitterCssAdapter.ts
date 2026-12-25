@@ -296,6 +296,7 @@ class CssLanguageSupport extends CssShapeSupport {
  * Tree sitter css adapter.
  */
 export class TreeSitterCssAdapter extends CssLanguageSupport implements LanguageAdapter {
+  readonly formats = ['css', 'scss'] as const;
   // -- Advanced Features (cont.) --------------------------------------------
 
   /**

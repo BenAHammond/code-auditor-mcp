@@ -529,6 +529,8 @@ export interface OptionalCapabilities {
   /** Every syntax table and reader the shared readers ask of this language
    *  (see vocabulary.ts); absent for a language no shared reader reads. */
   readonly vocabulary?: import('./vocabulary.js').LanguageVocabulary;
+  /** The fact formats this adapter's files are recorded as, so a format-keyed fact finds its language. */
+  readonly formats?: readonly import('../facts/format.js').Format[];
 
   /** Extract interfaces (for languages that support them). */
   extractInterfaces?(ast: AST): InterfaceInfo[];

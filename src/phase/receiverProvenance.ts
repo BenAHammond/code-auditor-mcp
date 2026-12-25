@@ -12,7 +12,7 @@
  * The fixed point mirrors the legacy resolver's Phase 1/2/3 + the
  * unresolved-import pass, but rehydrates the extract projections through the
  * same seam the file producer extracted them with
- * (`RESOLUTION_IMPLEMENTATIONS[format].classify(extract, …)`), so the result is
+ * (`resolutionFor(format).classify(extract, …)`), so the result is
  * byte-identical to `computeTsWithinFileProvenance` (the within-file fixed point
  * kept in receiverResolution.ts as the parity reference) by construction. The
  * legacy `resolveCorpusReceivers` path and its
@@ -28,7 +28,7 @@ import type { WithinFileProvenanceFact, FileScopedProvenanceProjection, PackageS
 import type { ImportSpecifiersFact, ExportSymbolFact } from '../facts/imports.js';
 import type { GoPackageBindingFact, GoPackageBinding } from '../facts/packageBindings.js';
 import { type ProvenanceEvidence } from '../languages/provenance/provenance.js';
-import { RESOLUTION_IMPLEMENTATIONS, type WithinFileProvenanceExtract, type PackageScopedProvenanceExtract } from '../languages/provenance/handleIdentification.js';
+import { resolutionFor, type WithinFileProvenanceExtract, type PackageScopedProvenanceExtract } from '../languages/provenance/handleIdentification.js';
 import { type FileScopedProvenanceExtract } from '../languages/provenance/tsExpressionDescriptor.js';
 import { resolveSpecifier, inRepoFileSet, type FileProvenance, type FileExports, type UnresolvedImport, type TsconfigPathMap } from '../languages/receiverResolution.js';
 import type { PackageBinding } from '../languages/provenance/receiverModel.js';
@@ -266,7 +266,7 @@ export function computeReceiverProvenance(
     const extract = rehydrateWithinFileProvenance(fact);
     fileProvenance.set(
       fact.file,
-      RESOLUTION_IMPLEMENTATIONS[fact.format].classify(extract, new Map(), goBindings.get(path.dirname(fact.file)), typeEnv),
+      resolutionFor(fact.format).classify(extract, new Map(), goBindings.get(path.dirname(fact.file)), typeEnv),
     );
   }
 
@@ -308,7 +308,7 @@ export function computeReceiverProvenance(
 
       const prev = fileProvenance.get(file)!;
       const extract = rehydrateWithinFileProvenance(fact);
-      const next = RESOLUTION_IMPLEMENTATIONS[fact.format].classify(extract, extraSeeds, goBindings.get(path.dirname(file)), typeEnv);
+      const next = resolutionFor(fact.format).classify(extract, extraSeeds, goBindings.get(path.dirname(file)), typeEnv);
       // Recompute exports against the new provenance; a changed export set
       // propagates further on a later iteration.
       const nextExports = exportedProvenancedNames(file, exportsByFile.get(file) ?? [], next);

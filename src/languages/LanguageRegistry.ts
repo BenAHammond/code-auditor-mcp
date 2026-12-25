@@ -57,6 +57,25 @@ export class LanguageRegistry {
   /**
    * Get adapter by name
    */
+  /**
+   * The adapter whose files are recorded as `format` (its `formats`).
+   *
+   * @param format - A fact format.
+   * @returns The adapter, or null when no registered adapter records that format.
+   */
+  getAdapterForFormat(format: string): LanguageAdapter | null {
+    for (const adapter of this.adapters.values()) {
+      if (adapter.formats?.some((f) => f === format)) return adapter;
+    }
+    return null;
+  }
+
+  /**
+   * The adapter registered under `name`.
+   *
+   * @param name - The adapter's name (`typescript`, `go`, …).
+   * @returns The adapter, or null when none is registered under that name.
+   */
   getAdapter(name: string): LanguageAdapter | null {
     return this.adapters.get(name) || null;
   }

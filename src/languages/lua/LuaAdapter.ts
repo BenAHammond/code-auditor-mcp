@@ -263,6 +263,7 @@ export class TreeSitterLuaAdapter extends withShapes(LuaPredicates, LUA_SHAPES) 
   readonly name = 'lua';
   /** What the shared readers ask of this language's files (../vocabulary.ts). */
   readonly vocabulary = LUA_VOCABULARY;
+  readonly formats = ['lua'] as const;
   readonly fileExtensions = LUA_EXTENSIONS;
 
   /**

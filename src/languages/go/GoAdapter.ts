@@ -501,6 +501,7 @@ class GoParserCore extends GoAnalysis {
   readonly name = 'go';
   /** What the shared readers ask of this language's files (../vocabulary.ts). */
   readonly vocabulary = GO_VOCABULARY;
+  readonly formats = ['go'] as const;
   readonly fileExtensions = ['.go'];
 
   // -- File detection -------------------------------------------------------

@@ -32,7 +32,7 @@
  * folds its verdict through `combineVerdicts` with the same invariant.
  *
  * `declaration-resolution` is itself a nested seam: one `ResolutionImplementation`
- * per `Format`, registered against `RESOLUTION_IMPLEMENTATIONS`. A caller asks the
+ * per `Format`, declared by its language's vocabulary (`resolutionFor`). A caller asks the
  * interface and never learns which implementation answered — no caller names a
  * format, and no format name appears above an implementation's own module.
  */
@@ -42,23 +42,11 @@ import type { Dialect } from '../../facts/sql.js';
 import type { AST, LanguageAdapter } from '../types.js';
 import { describeUnprovenBinding, TYPESCRIPT_FIELD_WORDING, type UnprovenBinding, type UnprovenFieldWording } from '../unprovenBinding.js';
 import { classifyRootIdentifier, deriveMemberPath, deriveThisMemberPath, literalBoundRootReason, type RootResolutionEnv } from './receiverRoot.js';
-import {
-  classifyGoRootIdentifier,
-  classifyGoSelector,
-  goReceiverPackage,
-  goDbCallSendsStatement,
-  buildGoImportMap,
-  buildGoBindingEnv,
-  classifyGoBindings,
-  describeGoUnprovenCause,
-  goRootIsImport,
-  type GoResolutionEnv,
-  type GoBinding,
-} from '../go/goResolution.js';
+import type { GoBinding, GoResolutionEnv } from '../go/goResolution.js';
 import { classifySqlEvidence, isSqlEvidence, DEFAULT_SQL_DIALECT } from '../sql/sqlAst.js';
-import { extractTsWithinFileProvenance } from '../typescript/provenanceExtract.js';
 import type { ProvenanceEvidence } from '../provenanceEvidence.js';
-import { classifyTsWithinFileProvenance, type FileScopedProvenanceExtract, type HandleTypeEnv } from './tsExpressionDescriptor.js';
+import type { FileScopedProvenanceExtract, HandleTypeEnv } from './tsExpressionDescriptor.js';
+import { LanguageRegistry } from '../LanguageRegistry.js';
 
 // ─── Verdict ─────────────────────────────────────────────────────────────────
 
@@ -277,10 +265,6 @@ export interface ResolutionImplementation {
   ): Map<string, ProvenanceEvidence>;
 }
 
-export type ResolutionImplementations = {
-  readonly [F in Format]: ResolutionImplementation;
-};
-
 // ─── Combination rule ────────────────────────────────────────────────────────
 
 /**
@@ -366,192 +350,63 @@ export function describeUnprovenCause(
 
 // ─── Resolution implementations (nested seam) ────────────────────────────────
 
-const NON_CODE_FORMATS = ['css', 'scss', 'json', 'sql', 'markup', 'env'] as const;
-
-/** A non-code file has no executable receiver, so its root is `not-handle` and
- *  its within-file provenance is the empty map. */
-function nonCodeResolution(format: (typeof NON_CODE_FORMATS)[number]): ResolutionImplementation {
+/** A resolution that reads no file: every root gets the same answer, and the
+ *  within-file provenance is the empty map. */
+function uniformResolution(format: Format, answer: (root: string) => ResolvedRoot): ResolutionImplementation {
   return {
     format,
-    resolveRoot(site) {
-      return {
-        root: site.root,
-        disposition: 'not-handle',
-        reason: `a ${format} file carries no executable receiver, so \`${site.root}\` is not a DB handle`,
-        conclusive: true,
-      };
-    },
-    extract() {
-      return { kind: 'none' };
-    },
-    classify() {
-      return new Map();
-    },
+    resolveRoot: (site) => answer(site.root),
+    extract: () => ({ kind: 'none' }),
+    classify: () => new Map(),
   };
+}
+
+/** A non-code file has no executable receiver, so its root is `not-handle`. */
+function nonCodeResolution(format: Format): ResolutionImplementation {
+  return uniformResolution(format, (root) => ({
+    root,
+    disposition: 'not-handle',
+    reason: `a ${format} file carries no executable receiver, so \`${root}\` is not a DB handle`,
+    conclusive: true,
+  }));
 }
 
 /**
  * A code format with no receiver resolution yet (Lua). Unlike a non-code format
  * it may hold a database handle, so it never disproves: every root is
- * `unproven` with a reason naming the missing resolution, and its within-file
- * provenance is empty. No producer emits Lua call sites today, so this is the
- * honest abstention a future Lua data-access producer would start from.
+ * `unproven` with a reason naming the missing resolution. A language declares
+ * it in its vocabulary until it has a resolution of its own.
+ *
+ * @param format - The language's format.
+ * @returns A resolution that abstains on every root.
  */
-function unresolvedCodeResolution(format: 'lua'): ResolutionImplementation {
-  return {
-    format,
-    resolveRoot(site) {
-      return {
-        root: site.root,
-        disposition: 'unproven',
-        reason: `no ${format} receiver resolution exists, so \`${site.root}\` cannot be proven or disproven a DB handle`,
-      };
-    },
-    extract() {
-      return { kind: 'none' };
-    },
-    classify() {
-      return new Map();
-    },
-  };
+export function unresolvedCodeResolution(format: Format): ResolutionImplementation {
+  return uniformResolution(format, (root) => ({
+    root,
+    disposition: 'unproven',
+    reason: `no ${format} receiver resolution exists, so \`${root}\` cannot be proven or disproven a DB handle`,
+  }));
 }
 
 /**
- * The TypeScript-family implementation, shared by `typescript`/`tsx`/`javascript`.
- * The three formats differ only by file extension; their receiver resolution is
- * identical, so one implementation serves all three keys.
+ * The handle resolution for files of `format`: the resolution its language's
+ * vocabulary declares. A format with no code language (CSS, JSON, SQL, markup,
+ * env: its adapter, if any, carries no vocabulary) has no executable receiver.
+ * A code language that declares none is a registration bug, reported loudly
+ * rather than read as non-code.
+ *
+ * @param format - The file's format.
+ * @returns The format's resolution implementation.
  */
-const typescriptResolution: ResolutionImplementation = {
-  format: 'typescript',
-  resolveRoot(site, facts) {
-    if (facts.resolution.dialect !== 'ts') {
-      return { root: site.root, disposition: 'unproven', reason: 'missing TypeScript resolution environment' };
-    }
-    const env = facts.resolution.env;
-    // Clear the ambient-rejection + import-resolution out-params before
-    // classifying — the reason below reads them only when this classification
-    // set them, never a stale value from a prior site sharing the env.
-    env.ambientRejectionReason = undefined;
-    env.importResolutionReason = undefined;
-    env.importNotHandleReason = undefined;
-    const shape = {
-      thisField: site.thisField,
-      memberPath: site.thisField
-        ? deriveThisMemberPath(site.root, site.receiver)
-        : deriveMemberPath(site.root, site.receiver, false),
-      thisHeritage: site.thisHeritage,
-      scope: site.scope,
-    };
-    const classified = classifyRootIdentifier(site.root, env, 0, shape);
-    // The package discriminant (not the method name) decides the disposition: an
-    // unrecognized root is `unproven` (cannot-fire), never downgraded by method
-    // shape — `join` is `Array.prototype.join` and also `SQL JOIN`.
-    const disposition = classified;
-    // A root bound to a literal or built-in value disproves as firmly as a
-    // non-DB package import: `lines.push("INSERT …")` on a local array is text.
-    const literalReason = disposition === 'not-handle' ? literalBoundRootReason(site.root, env, shape) : undefined;
-    return {
-      root: site.root,
-      disposition,
-      reason:
-        disposition === 'unproven'
-          ? env.ambientRejectionReason ?? env.importResolutionReason ?? describeUnprovenCause(site.root, unscopedProvenance(env.provenance), env.bindings.get(site.root), TYPESCRIPT_FIELD_WORDING)
-          : disposition === 'not-handle'
-            ? env.importNotHandleReason ?? literalReason ?? disposition
-            : disposition,
-      conclusive: disposition === 'not-handle' && (env.importNotHandleReason !== undefined || literalReason !== undefined),
-    };
-  },
-  extract(ast, adapter, sourceCode) {
-    return { kind: 'file-scoped', projection: extractTsWithinFileProvenance(ast, adapter, sourceCode) };
-  },
-  classify(extract, extraSeeds = new Map(), _goPackageBindings, typeEnv) {
-    if (extract.kind !== 'file-scoped') {
-      throw new Error(`TypeScript resolution classified a ${extract.kind} within-file extract`);
-    }
-    return classifyTsWithinFileProvenance(extract.projection, extraSeeds, typeEnv);
-  },
-};
-
-/** The provenance names credited for the whole root. A credit scoped to a
- *  member path (`env` proven only for `env.DB`) does not make an uncovered
- *  receiver under it (`env.BOARD`) a misclassified handle. */
-function unscopedProvenance(provenance: RootResolutionEnv['provenance']): { readonly has: (key: string) => boolean } {
-  return { has: (key) => { const e = provenance.get(key); return !!e && !e.memberPaths; } };
+export function resolutionFor(format: Format): ResolutionImplementation {
+  const adapter = LanguageRegistry.getInstance().getAdapterForFormat(format);
+  const vocabulary = adapter?.vocabulary;
+  if (!vocabulary) return nonCodeResolution(format);
+  if (!vocabulary.resolution) {
+    throw new Error(`the ${adapter.name} language declares no handle resolution (its vocabulary's \`resolution\`) for ${format} files`);
+  }
+  return vocabulary.resolution;
 }
-
-/** The Go implementation. */
-const goResolution: ResolutionImplementation = {
-  format: 'go',
-  resolveRoot(site, facts) {
-    if (facts.resolution.dialect !== 'go') {
-      return { root: site.root, disposition: 'unproven', reason: 'missing Go resolution environment' };
-    }
-    const env = facts.resolution.env;
-    const classified = classifyGoRootIdentifier(site.root, env);
-    // A chain through struct fields (`r.db.Exec` with `r *Repo`, `Repo.db
-    // *sql.DB`) is proven by the field's declared type, whatever SQL it carries.
-    const members = site.receiver.split('.').slice(1);
-    const throughFields = classified === 'handle' ? null : classifyGoSelector(site.root, members, env);
-    // The package discriminant (not the method name) decides the disposition: an
-    // unrecognized root is `unproven` (cannot-fire), never downgraded by method
-    // shape — `join` is `Array.prototype.join` and also `SQL JOIN`.
-    const handle = throughFields === 'handle' || classified === 'handle';
-    // A proven handle's call is a query only if its package's API says the
-    // method sends a statement: `db.Stats()` and `sql.OpenDB(…)` send none.
-    const pkg = handle ? goReceiverPackage(site.root, members, env) : null;
-    if (handle && !goDbCallSendsStatement(pkg, site.method)) {
-      return { root: site.root, disposition: 'not-handle', reason: `${site.method} on a ${pkg} value sends no statement`, conclusive: true };
-    }
-    const disposition = handle ? 'handle' : classified;
-    return {
-      root: site.root,
-      disposition,
-      conclusive: disposition === 'not-handle' && goRootIsImport(site.root, env),
-      reason:
-        disposition === 'unproven'
-          ? describeGoUnprovenCause(site.root, env)
-          : disposition,
-    };
-  },
-  extract(ast, adapter, sourceCode) {
-    return {
-      kind: 'package-scoped',
-      projection: {
-        imports: buildGoImportMap(ast, adapter),
-        bindings: buildGoBindingEnv(ast, adapter, sourceCode),
-      },
-    };
-  },
-  classify(extract, extraSeeds = new Map(), goPackageBindings) {
-    if (extract.kind !== 'package-scoped') {
-      throw new Error(`Go resolution classified a ${extract.kind} within-file extract`);
-    }
-    // `classifyGoBindings` seeds DB packages + classifies every binding; the
-    // cross-file `extraSeeds` merge is the one step `computeTsWithinFileProvenance`
-    // applied *outside* `buildGoWithinFileProvenance`, so it is reproduced here.
-    const prov = classifyGoBindings(extract.projection.imports, extract.projection.bindings, goPackageBindings);
-    for (const [name, evidence] of extraSeeds) {
-      if (!prov.has(name)) prov.set(name, evidence);
-    }
-    return prov;
-  },
-};
-
-/** Each language's handle resolution: how a call's receiver is proven to be a database handle. */
-export const RESOLUTION_IMPLEMENTATIONS: ResolutionImplementations = {
-  typescript: typescriptResolution,
-  tsx: typescriptResolution,
-  javascript: typescriptResolution,
-  go: goResolution,
-  lua: unresolvedCodeResolution('lua'),
-  css: nonCodeResolution('css'),
-  scss: nonCodeResolution('scss'),
-  json: nonCodeResolution('json'),
-  sql: nonCodeResolution('sql'),
-  markup: nonCodeResolution('markup'),
-  env: nonCodeResolution('env'),
-};
 
 // ─── Evidence sources ────────────────────────────────────────────────────────
 
@@ -636,7 +491,7 @@ const sqlArgumentSource: EvidenceSource<'sql-argument'> = {
 const declarationResolutionSource: EvidenceSource<'declaration-resolution'> = {
   id: 'declaration-resolution',
   evaluate(site, facts) {
-    const resolved = RESOLUTION_IMPLEMENTATIONS[site.format].resolveRoot(site, facts);
+    const resolved = resolutionFor(site.format).resolveRoot(site, facts);
     switch (resolved.disposition) {
       case 'handle':
         return { kind: 'handle', via: 'declaration-resolution' };
@@ -810,15 +665,12 @@ export function validateExternalClassifierConfig(config: unknown): ExternalClass
 
 // ─── Compile-time residue checks ──────────────────────────────────────────────
 //
-// Both registries are total. `Exclude<Discriminant, keyof typeof REGISTRY>` is
+// The evidence-source registry is total. `Exclude<Discriminant, keyof typeof REGISTRY>` is
 // `never` only when every discriminant has a registration; the `const … = true`
 // assignments fail the build the moment one is missing.
 
 type _UnregisteredEvidenceSource = Exclude<WalkTimeEvidenceSourceId, keyof typeof EVIDENCE_SOURCES>;
 const _allEvidenceSourcesRegistered: _UnregisteredEvidenceSource extends never ? true : never = true;
-
-type _UnimplementedFormat = Exclude<Format, keyof typeof RESOLUTION_IMPLEMENTATIONS>;
-const _allFormatsImplemented: _UnimplementedFormat extends never ? true : never = true;
 
 // Liveness seeds — each names a discriminant and is legal only while the residue
 // above is `never`. Remove one registration, the residue widens to that name,
@@ -829,14 +681,9 @@ const _allFormatsImplemented: _UnimplementedFormat extends never ? true : never 
 // @ts-expect-error — an unregistered walk-time source would make this a non-never type
 const _missingEvidenceSource: Exclude<WalkTimeEvidenceSourceId, keyof typeof EVIDENCE_SOURCES> = 'sql-argument';
 
-// @ts-expect-error — an unimplemented format would make this a non-never type
-const _missingFormat: Exclude<Format, keyof typeof RESOLUTION_IMPLEMENTATIONS> = 'go';
-
 // @ts-expect-error — a prove-or-abstain source cannot disprove handle-ness (narrowing liveness)
 const _proveOrAbstainCannotDisprove: ProveOrAbstainVerdict = { kind: 'not-handle', via: 'declaration-resolution', conclusive: true };
 
 void _allEvidenceSourcesRegistered;
-void _allFormatsImplemented;
 void _missingEvidenceSource;
-void _missingFormat;
 void _proveOrAbstainCannotDisprove;

@@ -36,6 +36,7 @@ import type { PropagationRule } from '../facts/provenance.js';
 import type { FunctionIndexFact } from '../facts/functionIndex.js';
 import type { ImportMapping, EnhancedFunctionMetadata } from '../types.js';
 import type { Node as TreeSitterNode } from 'web-tree-sitter';
+import type { ResolutionImplementation } from './provenance/handleIdentification.js';
 
 /** Every syntax table and reader a shared reader asks of a language. */
 export interface LanguageVocabulary {
@@ -87,6 +88,8 @@ export interface LanguageVocabulary {
   readonly functionIndex?: FunctionIndexer;
   /** Hook: the language's own `functions` rows, read without the function index (codeIndex/functionRows.ts). */
   readonly ownFunctionRows?: (ast: AST, filePath: string) => EnhancedFunctionMetadata[];
+  /** How a call's receiver is proven a database handle in this language (provenance/handleIdentification.ts). */
+  readonly resolution?: ResolutionImplementation;
   /** Hook: the language's own dynamic-SQL reader; absent → the shared pattern scan. */
   readonly dynamicSql?: (ctx: InjectionCheckContext) => DynamicSqlCandidate[];
   /** Hook: where a query call's SQL argument is when leading arguments precede it

@@ -27,6 +27,7 @@ import { tsLibraryBindings } from './libraryBindings.js';
 import { TS_FUNCTION_INDEXER } from './functionIndexer.js';
 import { extractTsPropagationRules, buildTsAssignmentGraph } from './provenanceExtract.js';
 import { tsInterfaceFields, tsEnclosingClassHeritage } from './tsDeclaredTypes.js';
+import { typescriptResolution } from './handleResolution.js';
 
 /** What the shared readers ask of a TypeScript, TSX or JavaScript file. */
 export const TS_VOCABULARY: LanguageVocabulary = {
@@ -52,6 +53,7 @@ export const TS_VOCABULARY: LanguageVocabulary = {
   errorHandlingShape: tsBodyErrorHandlingShape,
   libraryBindings: tsLibraryBindings,
   functionIndex: TS_FUNCTION_INDEXER,
+  resolution: typescriptResolution,
   receiverInference: {
     fileLocal: true,
     propagationRules: extractTsPropagationRules,

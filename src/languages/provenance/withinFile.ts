@@ -24,7 +24,7 @@ import type { WithinFileProvenanceFact, ProvenanceEvidenceFact, WithinFileOwnCal
 import type { ProvenanceEvidence } from './provenance.js';
 import type { OwnCall } from './tsExpressionDescriptor.js';
 import type { Binding } from './receiverRoot.js';
-import { RESOLUTION_IMPLEMENTATIONS } from './handleIdentification.js';
+import { resolutionFor } from './handleIdentification.js';
 
 /** Project a `ProvenanceEvidence` (interface) into its §4-serializable `type`.
  *  Exported so the `receiver-provenance` corpus producer projects the fixed
@@ -85,7 +85,7 @@ export function bindingToFact(name: string, b: Binding): TsBindingFact {
  */
 export function extractWithinFileProvenance(file: ReaderFile): WithinFileProvenanceFact[] {
 
-  const impl = RESOLUTION_IMPLEMENTATIONS[file.format];
+  const impl = resolutionFor(file.format);
   const extract = impl.extract(file.ast, file.adapter, file.source);
 
   if (extract.kind === 'none') return [];

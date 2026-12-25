@@ -494,6 +494,7 @@ class JsonValueShapes extends JsonExpressionShapes implements NodePredicates {
  * with their real line/column.
  */
 export class JsonAdapter extends JsonValueShapes implements LanguageAdapter {
+  readonly formats = ['json'] as const;
   readonly name = 'json';
   readonly fileExtensions = ['.json'];
 

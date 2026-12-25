@@ -888,6 +888,7 @@ class TsPublicApi extends TsExtraction {
   readonly name = 'typescript';
   /** What the shared readers ask of this language's files (../vocabulary.ts). */
   readonly vocabulary = TS_VOCABULARY;
+  readonly formats = ['typescript', 'tsx', 'javascript'] as const;
   readonly fileExtensions = ['.ts', '.tsx', '.js', '.jsx', '.mts', '.cts', '.mjs', '.cjs'];
 
   supportsFile(filePath: string): boolean {
