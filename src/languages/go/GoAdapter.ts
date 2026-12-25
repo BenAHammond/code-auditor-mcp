@@ -15,7 +15,6 @@ import { walkASTNodes, walkEach } from '../astWalk.js';
 import type { FunctionBlock } from '../../facts/symbols.js';
 import { functionBlocksOf, type BlockGrammar } from '../tree-sitter/blockStatements.js';
 import path from 'node:path';
-import { matchesNodePattern } from '../nodePattern.js';
 import { goRepeatingLoops } from './goLoopRepeats.js';
 import { goconstCountsLiteral } from './goconstPositions.js';
 import { baseTypeName } from '../typeName.js';
@@ -117,6 +116,7 @@ const GO_SHAPES: ShapeGrammar = {
 import { advancesFromWholeResult } from '../loopCursor.js';
 import { GO_VOCABULARY } from './vocabulary.js';
 import { astFromParse } from '../tree-sitter/astFromParse.js';
+import { findMatchingNodes } from '../nodeIndex.js';
 
 /** Go nodes that bind a name in the enclosing function. */
 const GO_BINDING_LISTS: BindingLists = {
@@ -304,9 +304,6 @@ class GoAnalysis extends GoTraversalHelpers {
     return functionBlocksOf(fn, GO_BLOCKS);
   }
 
-  protected matchesPattern(node: ASTNode, pattern: NodePattern): boolean {
-    return matchesNodePattern(node, pattern, (n) => this.extractName(getRawNode(n)));
-  }
 
   protected extractDocumentation(node: SyntaxNode): string | null {
     const parent = node.parent;
@@ -524,13 +521,7 @@ class GoParserCore extends GoAnalysis {
   // -- AST Navigation -------------------------------------------------------
 
   findNodes(ast: AST, pattern: NodePattern): ASTNode[] {
-    const results: ASTNode[] = [];
-    this.walk(ast.root, (node) => {
-      if (this.matchesPattern(node, pattern)) {
-        results.push(node);
-      }
-    });
-    return results;
+    return findMatchingNodes(ast.root, pattern, (n) => this.extractName(getRawNode(n)));
   }
 
   getParent(node: ASTNode): ASTNode | null {

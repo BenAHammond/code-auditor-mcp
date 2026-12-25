@@ -28,6 +28,7 @@ export function tsInterfaceFields(
 ): Map<string, Map<string, string>> {
   const fields = new Map<string, Map<string, string>>();
   const decls = adapter.findNodes(ast, {
+    type: ['interface_declaration', 'type_alias_declaration'],
     custom: (n: ASTNode) =>
       n.type === 'interface_declaration' ||
       (n.type === 'type_alias_declaration' &&
@@ -100,7 +101,7 @@ export function tsEnclosingClassHeritage(
 ): string | null {
   const line = node.location.start.line;
   const classes = adapter.findNodes(ast, {
-    custom: (n: ASTNode) => n.type === 'class_declaration' || n.type === 'abstract_class_declaration',
+    type: ['class_declaration', 'abstract_class_declaration'],
   });
   let best: ASTNode | null = null;
   let bestSpan = Number.POSITIVE_INFINITY;

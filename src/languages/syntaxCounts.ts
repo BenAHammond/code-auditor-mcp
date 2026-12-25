@@ -26,7 +26,7 @@ export function countNodeTypes(types: readonly string[]): SyntaxCount {
   return (file) => {
     const astFile = file;
     return astFile.adapter.findNodes(astFile.ast, {
-      custom: (n) => types.includes(n.type),
+      type: [...types],
     }).length;
   };
 }

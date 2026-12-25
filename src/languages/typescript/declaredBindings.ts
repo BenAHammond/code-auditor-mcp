@@ -103,7 +103,7 @@ function enclosingFunctionScope(node: ASTNode, adapter: LanguageAdapter): number
 export function tsDeclaredBindings(ast: AST, adapter: LanguageAdapter, sourceCode: string): DeclaredBinding[] {
   const out: DeclaredBinding[] = [];
   const nodes = adapter.findNodes(ast, {
-    custom: (n: ASTNode) => VALUE_DECLARATION_TYPES.has(n.type),
+    type: [...VALUE_DECLARATION_TYPES],
   });
 
   for (const node of nodes) {

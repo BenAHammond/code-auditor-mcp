@@ -17,7 +17,7 @@ import { type SyntaxCount } from '../syntaxCounts.js';
 export function countCssDeclarations(file: ReaderFile): number {
   const ast = file.ast;
   return file.adapter.findNodes(ast, {
-    custom: (n) => n.type === 'declaration',
+    type: 'declaration',
   }).length;
 }
 

@@ -18,7 +18,6 @@ import { scanParsedFile, DEFAULT_OPTIONS as DEFAULT_COMPONENT_SCAN } from './rea
 import { walkASTNodes, walkEach } from '../astWalk.js';
 import type { FunctionBlock } from '../../facts/symbols.js';
 import { functionBlocksOf, type BlockGrammar } from '../tree-sitter/blockStatements.js';
-import { matchesNodePattern } from '../nodePattern.js';
 import type { SyntaxNode } from '../tree-sitter/syntaxTree.js';
 import { constOfLoopSource, contentWrites, fieldReadOperand, objectValuesSafe } from './tsLiteralTables.js';
 import {
@@ -69,6 +68,7 @@ import { tsRepeatingLoops } from './tsLoopRepeats.js';
 import { type ShapeGrammar, withShapes } from '../syntaxShape.js';
 import { TS_VOCABULARY } from './vocabulary.js';
 import { astFromParse } from '../tree-sitter/astFromParse.js';
+import { findMatchingNodes } from '../nodeIndex.js';
 
 /** TypeScript/JavaScript nodes that bind a name in the enclosing function. */
 const TS_BINDING_LISTS: BindingLists = {
@@ -509,11 +509,6 @@ class TsNameDocumentation extends TsTraversalHelpers {
     }
     return comment.trim();
   }
-
-  /** Match an ASTNode against a NodePattern. */
-  protected matchesPattern(node: ASTNode, pattern: NodePattern): boolean {
-    return matchesNodePattern(node, pattern, (n) => this.extractName(getRawNode(n)));
-  }
 }
 
 // ---------------------------------------------------------------------------
@@ -917,13 +912,7 @@ class TsPublicApi extends TsExtraction {
   }
 
   findNodes(ast: AST, pattern: NodePattern): ASTNode[] {
-    const results: ASTNode[] = [];
-    this.walk(ast.root, (node) => {
-      if (this.matchesPattern(node, pattern)) {
-        results.push(node);
-      }
-    });
-    return results;
+    return findMatchingNodes(ast.root, pattern, (n) => this.extractName(getRawNode(n)));
   }
 
   getParent(node: ASTNode): ASTNode | null {

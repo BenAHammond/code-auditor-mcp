@@ -16,7 +16,6 @@
  */
 
 import type { FunctionBlock } from '../../facts/symbols.js';
-import { matchesNodePattern } from '../nodePattern.js';
 import { getParser, parseWithRecovery } from './parser.js';
 import { toSourceLocation } from './converter.js';
 import { getRawNode } from './rawNode.js';
@@ -40,6 +39,7 @@ import type {
 } from '../types.js';
 import { NOT_A_LOOP } from '../types.js';
 import { astFromParse } from './astFromParse.js';
+import { findMatchingNodes } from '../nodeIndex.js';
 
 // ---------------------------------------------------------------------------
 // Source code storage
@@ -83,13 +83,7 @@ class CssAstSupport extends CssParserCore {
   // -- AST Navigation -------------------------------------------------------
 
   findNodes(ast: AST, pattern: NodePattern): ASTNode[] {
-    const results: ASTNode[] = [];
-    this.walk(ast.root, (node) => {
-      if (this.matchesPattern(node, pattern)) {
-        results.push(node);
-      }
-    });
-    return results;
+    return findMatchingNodes(ast.root, pattern, (n) => this.getNodeName(n));
   }
 
   getParent(node: ASTNode): ASTNode | null {
@@ -148,9 +142,6 @@ class CssAstSupport extends CssParserCore {
     }
   }
 
-  private matchesPattern(node: ASTNode, pattern: NodePattern): boolean {
-    return matchesNodePattern(node, pattern, (n) => this.getNodeName(n));
-  }
 }
 
 /** CSS/SCSS has none of the code shapes (calls, members, strings, declarations, records, control flow): every shape reader answers null, false or empty. */

@@ -899,7 +899,7 @@ export function extractTsWithinFileProvenance(
   const returningFunctions: { name: string; returnExprs: TsExpressionDescriptor[] }[] = [];
 
   const functionNodes = adapter.findNodes(ast, {
-    custom: (n: ASTNode) => FUNCTION_NODE_TYPES.has(n.type),
+    type: [...FUNCTION_NODE_TYPES],
   });
   for (const fn of functionNodes) {
     const name = adapter.getNodeName(fn);
@@ -920,7 +920,7 @@ export function extractTsWithinFileProvenance(
 
   const wrapperClasses: { name: string; classCalls: ClassCall[] }[] = [];
   const classNodes = adapter.findNodes(ast, {
-    custom: (n: ASTNode) => WRAPPER_CLASS_TYPES.has(n.type),
+    type: [...WRAPPER_CLASS_TYPES],
   });
   for (const cls of classNodes) {
     const name = adapter.getNodeName(cls);

@@ -33,7 +33,7 @@ export function countFileSymbols(file: ReaderFile): number {
 export function countImports(file: ReaderFile): number {
   const ast = file.ast;
   return file.adapter.findNodes(ast, {
-    custom: (n) => n.type === 'import_statement',
+    type: 'import_statement',
   }).length;
 }
 
@@ -45,7 +45,7 @@ export function countImports(file: ReaderFile): number {
 export function countExportForm(file: ReaderFile): number {
   const ast = file.ast;
   return file.adapter.findNodes(ast, {
-    custom: (n) => n.type === 'export_statement',
+    type: 'export_statement',
   }).length;
 }
 
@@ -142,7 +142,7 @@ export function countExportSymbols(file: ReaderFile): number {
   const astFile = file;
   const { ast, adapter, source } = astFile;
   let n = 0;
-  const stmts = adapter.findNodes(ast, { custom: (x) => x.type === 'export_statement' });
+  const stmts = adapter.findNodes(ast, { type: 'export_statement' });
 
   for (const stmt of stmts) {
     const children = adapter.getChildren(stmt);

@@ -63,7 +63,7 @@ export function collectExports(
   sourceCode: string,
 ): Array<{ name: string; source?: string; isDefault: boolean }> {
   const out: Array<{ name: string; source?: string; isDefault: boolean }> = [];
-  const stmts = adapter.findNodes(ast, { custom: (n: ASTNode) => n.type === 'export_statement' });
+  const stmts = adapter.findNodes(ast, { type: 'export_statement' });
 
   for (const stmt of stmts) {
     const children = adapter.getChildren(stmt);

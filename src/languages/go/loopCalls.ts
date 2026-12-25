@@ -30,7 +30,7 @@ function ownLoops(call: ASTNode, loops: readonly ASTNode[]): readonly ASTNode[] 
  */
 export function extractGoLoopCalls(file: ReaderFile): LoopCallFact[] {
   const out: LoopCallFact[] = [];
-  for (const call of file.adapter.findNodes(file.ast, { custom: (n) => n.type === 'call_expression' })) {
+  for (const call of file.adapter.findNodes(file.ast, { type: 'call_expression' })) {
     const callee = getRawNode(call).childForFieldName('function');
     if (callee?.type !== 'identifier' && callee?.type !== 'selector_expression') continue;
     const loops = goRepeatingLoops(call);
