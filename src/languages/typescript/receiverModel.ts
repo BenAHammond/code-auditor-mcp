@@ -15,16 +15,17 @@ import { FileReceiverEnv, rehydrateReceiverActivity, FoldOptions, FoldResult, Fi
  * @returns The file's receiver environment.
  */
 export function foldTsReceiverEnvironment(opts: FoldOptions): FoldResult {
-  const { file, tsExtracts, seeds, activityByFile, sqlDialect, declaredTypePackages } = opts;
-  const extract = tsExtracts.get(file);
+  const { file, fileScopedExtracts, seeds, activityByFile, sqlDialect, declaredTypePackages } = opts;
+  const extract = fileScopedExtracts.get(file);
   const activity = rehydrateReceiverActivity(activityByFile.get(file));
   return {
+    language: 'typescript',
     dbProvenanced: extract
       ? classifyBuildProvenance(extract, seeds.get(file) ?? new Map(), activity.bindings, activity.r3Sites, sqlDialect, declaredTypePackages)
       : new Map<string, ProvenanceEvidence>(),
     bindings: activity.bindings,
     bindingsByScope: activity.bindingsByScope,
-    goEnv: undefined,
+    packageEnv: undefined,
     interfaceFields: extract?.interfaceFields,
   };
 }

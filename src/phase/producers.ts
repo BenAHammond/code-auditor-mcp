@@ -128,7 +128,7 @@ type ReceiverInputFacts = Pick<FactShapes, 'within-file-provenance' | 'go-packag
 function receiverResolution(facts: ReceiverInputFacts, ctx: CorpusContext | undefined): ReceiverResolution {
   return {
     withinFacts: facts['within-file-provenance'],
-    goPackageFacts: facts['go-package-bindings'],
+    packageBindingFacts: facts['go-package-bindings'],
     provenance: facts['receiver-provenance'],
     activityFacts: facts['receiver-activity'],
     sqlDialect: ctx?.sqlDialect ?? null,

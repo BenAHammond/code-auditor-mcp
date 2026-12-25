@@ -15,19 +15,20 @@ import type { FileReceiverEnv, FoldOptions, FoldResult, DbContextEvidence, Handl
  * @returns The file's receiver environment.
  */
 export function foldGoReceiverEnvironment(opts: FoldOptions): FoldResult {
-  const { file, goExtracts, goPackages, seeds } = opts;
+  const { file, packageScopedExtracts, packageBindingsByScope, seeds } = opts;
   const seed = seeds.get(file) ?? new Map<string, ProvenanceEvidence>();
-  const goExtract = goExtracts.get(file);
+  const goExtract = packageScopedExtracts.get(file);
   return {
+    language: 'go',
     dbProvenanced: seed,
     bindings: new Map(),
     bindingsByScope: new Map(),
-    goEnv: {
+    packageEnv: {
       provenance: seed,
       bindings: goExtract?.bindings ?? new Map<string, GoBinding>(),
       imports: goExtract?.imports ?? new Map<string, string>(),
       // A Go package is its directory: sibling files share its bindings.
-      packageBindings: goPackages.get(path.dirname(file)),
+      packageBindings: packageBindingsByScope.get(path.dirname(file)),
     },
     interfaceFields: undefined,
   };
@@ -53,10 +54,10 @@ export function goPassesDbContext(file: string, hasSqlTag: boolean, evidence: Db
  * @returns Whether its receiver is a database handle, or null when not judged.
  */
 export function packageScopedHandleVerdict(id: HandleIdentity, env: FileReceiverEnv): HandleVerdict | null {
-  const { goEnv, sqlDialect } = env;
-  if (!goEnv || id.calleeType !== 'member' || !id.root || !id.method) return null;
+  const { packageEnv, sqlDialect } = env;
+  if (!packageEnv || id.calleeType !== 'member' || !id.root || !id.method) return null;
   // Scope 0 is package level: no function's locals apply.
-  const scoped = id.scope > 0 ? { ...goEnv, scope: id.scope } : goEnv;
+  const scoped = id.scope > 0 ? { ...packageEnv, scope: id.scope } : packageEnv;
   if (id.resultOf && goCallValue(id.resultOf.receiver, id.resultOf.method, scoped) === 'not-handle') return null;
   return identifyHandle(
     {

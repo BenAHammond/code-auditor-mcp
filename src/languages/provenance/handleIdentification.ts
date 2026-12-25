@@ -251,7 +251,7 @@ export interface ResolutionImplementation {
   /**
    * Re-derive the file's within-file provenance from the projection — no AST, no
    * adapter, no source text. `extraSeeds` carries names provenanced *outside*
-   * this file (cross-file import resolution); `goPackageBindings` carries Go
+   * this file (cross-file import resolution); `packageBindings` carries Go
    * package-scope symbols from sibling `.go` files. `classify(extract(ast, …))`
    * must equal `computeTsWithinFileProvenance(ast, …)` for the same file.
    * `typeEnv` (TS) lets a wrapper's handle sink prove its receiver by declared
@@ -260,7 +260,7 @@ export interface ResolutionImplementation {
   classify(
     extract: WithinFileProvenanceExtract,
     extraSeeds?: ReadonlyMap<string, ProvenanceEvidence>,
-    goPackageBindings?: ReadonlyMap<string, GoBinding>,
+    packageBindings?: ReadonlyMap<string, GoBinding>,
     typeEnv?: HandleTypeEnv,
   ): Map<string, ProvenanceEvidence>;
 }

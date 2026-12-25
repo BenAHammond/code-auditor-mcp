@@ -135,14 +135,14 @@ export function fileScopedExtract(fact: WithinFileProvenanceFact): FileScopedPro
  * first-wins — the exact `buildGoPackageBindingsByDir` + `buildGoPackageBindings`
  * composition the legacy Go arm fed its classify call, rebuilt with no AST.
  *
- * @param goPackageFacts The per-file package-scope binding facts.
+ * @param packageBindingFacts The per-file package-scope binding facts.
  * @returns Package directory → its merged name → binding table.
  */
-export function goPackageBindingsByDir(
-  goPackageFacts: readonly GoPackageBindingFact[],
+export function groupPackageBindingsByScope(
+  packageBindingFacts: readonly GoPackageBindingFact[],
 ): Map<string, ReadonlyMap<string, PackageBinding>> {
   const byDir = new Map<string, Map<string, PackageBinding>>();
-  for (const f of goPackageFacts) {
+  for (const f of packageBindingFacts) {
     // Keyed by the binding scope the consumers look the file up by.
     const dir = supportForFile(f.file).bindingScope(f.file) ?? f.file;
     let map = byDir.get(dir);
@@ -218,7 +218,7 @@ function exportedProvenancedNames(
  * @param withinFacts the `within-file-provenance` facts (one per code file)
  * @param importFacts the `import-specifiers` facts (one per import statement)
  * @param exportFacts the `export-symbols` facts (one per exported symbol)
- * @param goPackageFacts the `go-package-bindings` facts (one per Go file)
+ * @param packageBindingFacts the `go-package-bindings` facts (one per Go file)
  * @param resolution the specifier-resolution inputs, all optional:
  *   `projectRoot` — the corpus root (for `@/`/`~/` alias + tsconfig-`paths` +
  *   vendor specifiers); `tsconfig` — the project's tsconfig `paths`/`baseUrl`,
@@ -238,14 +238,14 @@ export function computeReceiverProvenance(
   withinFacts: readonly WithinFileProvenanceFact[],
   importFacts: readonly ImportSpecifiersFact[],
   exportFacts: readonly ExportSymbolFact[],
-  goPackageFacts: readonly GoPackageBindingFact[],
+  packageBindingFacts: readonly GoPackageBindingFact[],
   resolution: { projectRoot?: string; tsconfig?: TsconfigPathMap; scoped?: boolean; declaredTypePackages?: ReadonlySet<string> } = {},
 ): { fileProvenance: FileProvenance; fileExports: FileExports; unresolvedImports: UnresolvedImport[] } {
   const { projectRoot, tsconfig, scoped, declaredTypePackages } = resolution;
   // A wrapper's handle sink may prove its receiver by declared type.
   const typeEnv = declaredTypePackages ? { declaredTypePackages } : undefined;
   const filesByPath = new Set(withinFacts.map((f) => f.file));
-  const goBindings = goPackageBindingsByDir(goPackageFacts);
+  const goBindings = groupPackageBindingsByScope(packageBindingFacts);
 
   const importsByFile = new Map<string, ImportSpecifiersFact[]>();
   for (const imp of importFacts) {

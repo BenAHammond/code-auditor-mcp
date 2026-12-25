@@ -41,7 +41,8 @@ import {
 // state), recorded with its reason on the `VendorSurfaces.resolutions` records.
 // See specs/vendor-replica-probes.md for the reducible/irreducible mapping.
 import { deriveVendorSets, EMPTY_VENDOR_SURFACES, type VendorSurfaces } from '../../languages/dataAccess/vendorSets.js';
-import { syntaxOf, collectTransactionWrappedFunctions, findEnclosingLoop, isStatementConstructionOnly, isSqlStringConstruction, isForOfIterableDbCall, isInsideDbTransaction, loopBodyContainsPrepare, isHoistedStatementReRun, bindsBatchArgument, loopBodyContainsLlmCall, loopBodyContainsMessageLifecycleCall, handleCallSiteIdentity, enclosingIdentity, withoutHeldStatementAssignments, DEFAULT_DATA_ACCESS_CONFIG, buildGoEnv, isFunctionCall, goRootRejected, goEnvAt, goCallOnResult, enclosingCallOf, receiverIsThisRooted, isVariableAssignment, isQueryBuilderShape, stripComments, isOrmPattern, readQuerySqlEvidence, extractMethodName, shouldSkipCallForTemplateArg, extractOrmTables, builderWriteVerb, hasOrmFilterShape, isPrismaObjectForm } from '../../languages/readers/dataAccessCandidates.js';
+import { syntaxOf, collectTransactionWrappedFunctions, findEnclosingLoop, isStatementConstructionOnly, isSqlStringConstruction, isForOfIterableDbCall, isInsideDbTransaction, loopBodyContainsPrepare, isHoistedStatementReRun, bindsBatchArgument, loopBodyContainsLlmCall, loopBodyContainsMessageLifecycleCall, handleCallSiteIdentity, enclosingIdentity, withoutHeldStatementAssignments, DEFAULT_DATA_ACCESS_CONFIG, buildPackageEnv, isFunctionCall, enclosingCallOf, receiverIsThisRooted, isVariableAssignment, isQueryBuilderShape, stripComments, isOrmPattern, readQuerySqlEvidence, extractMethodName, shouldSkipCallForTemplateArg, extractOrmTables, builderWriteVerb, hasOrmFilterShape, isPrismaObjectForm } from '../../languages/readers/dataAccessCandidates.js';
+import { goRootRejected, goEnvAt, goCallOnResult } from '../../languages/go/dataAccessSyntax.js';
 import type { DataAccessAnalyzerConfig, DataAccessScanContext } from '../../languages/readers/dataAccessCandidates.js';
 
 export interface DatabaseCall {
@@ -233,8 +234,8 @@ function goHandleVerdictForCall(
   scan: DataAccessScanContext,
 ): HandleVerdict | null {
   const { adapter, sourceCode, config } = scan;
-  const goEnv = goEnvAt(node, scan);
-  if (!goEnv) return null;
+  const packageEnv = goEnvAt(node, scan);
+  if (!packageEnv) return null;
   if (!isFunctionCall(node, adapter)) return null;
 
   const callee = getCallExpressionCallee(node, adapter);
@@ -245,14 +246,14 @@ function goHandleVerdictForCall(
   const root = resolveReceiverRoot(callee, adapter, sourceCode);
   if (root === null) return null;
   const resultOf = goCallOnResult(callee);
-  if (resultOf && goCallValue(resultOf.receiver, resultOf.method, goEnv) === 'not-handle') return null;
-  const sqlArg = extractGoStaticSql(node, adapter, sourceCode, goEnv);
+  if (resultOf && goCallValue(resultOf.receiver, resultOf.method, packageEnv) === 'not-handle') return null;
+  const sqlArg = extractGoStaticSql(node, adapter, sourceCode, packageEnv);
   // Candidacy is the package discriminant — the receiver root's disposition, not
   // the method name. A call is query-shaped when its receiver resolves
   // handle/unproven, OR its argument is SQL (which `identifyHandle`'s
   // sql-argument arm can prove). A provably non-DB receiver is rejected even so.
   const receiver = getMemberExpressionReceiver(callee, adapter, sourceCode) ?? root;
-  if (goRootRejected(root, receiver, goEnv, sqlArg)) return null;
+  if (goRootRejected(root, receiver, packageEnv, sqlArg)) return null;
 
   return identifyHandle(
     {
@@ -269,7 +270,7 @@ function goHandleVerdictForCall(
       bindings: new Map(),
       withinFileProvenance: new Map(),
       sqlDialect: config.dialect ?? null,
-      resolution: { dialect: 'go', env: goEnv },
+      resolution: { dialect: 'go', env: packageEnv },
     },
   );
 }
@@ -795,7 +796,7 @@ function buildDataAccessScan(
     ast,
     provenanceContext,
     handleEnv: buildHandleEnv(ast, adapter, sourceCode, provenanceContext),
-    goEnv: buildGoEnv(ast, adapter, sourceCode, provenanceContext),
+    packageEnv: buildPackageEnv(ast, adapter, sourceCode, provenanceContext),
     vendor: deriveVendorSets(vendorSurfaces ?? EMPTY_VENDOR_SURFACES),
   };
 }

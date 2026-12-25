@@ -12,13 +12,11 @@ import { extractStaticSql, nodeEnclosesSpan, isTemplateLiteral, isTaggedTemplate
 import { isOrmMethod } from '../provenance/tsEcosystem.js';
 import { resolveReceiverRoot } from '../provenance/receiverRoot.js';
 import type { RootResolutionEnv } from '../provenance/receiverRoot.js';
-import { buildGoBindingEnv, buildGoImportMap, classifyGoRootIdentifier } from '../go/goResolution.js';
 import type { GoResolutionEnv } from '../go/goResolution.js';
-import { goCallOnResult, goEnvAt, goRootRejected } from '../go/dataAccessSyntax.js';
 import { enclosingCallOf, receiverIsThisRooted, findEnclosingFunctionNode } from './dataAccessSyntax.js';
 import type { DataAccessSyntax, HandleCallSiteIdentity } from './dataAccessSyntax.js';
 
-export { goCallOnResult, goEnvAt, goRootRejected, enclosingCallOf, receiverIsThisRooted };
+export { enclosingCallOf, receiverIsThisRooted };
 import { getRawNode } from '../tree-sitter/rawNode.js';
 import { DB_BINDING_NAMES, DB_WRAPPER_NAMES, SQL_TAG_NAMES } from '../sql/sqlTags.js';
 import { leadsWithSqlStatementKeyword } from '../sql/sqlAst.js';
@@ -177,9 +175,9 @@ export interface DataAccessScanContext {
   /** Per-file TypeScript binding environment `identifyHandle` reads for
    *  declaration resolution. Built once per file; absent for Go / non-code. */
   handleEnv?: RootResolutionEnv;
-  /** Per-file Go binding environment `identifyHandle` reads for Go declaration
-   *  resolution. Built once per file; absent for TS / non-code. */
-  goEnv?: GoResolutionEnv;
+  /** Per-file package-scoped binding environment `identifyHandle` reads, for a
+   *  language whose bindings span a package. Built once per file; absent otherwise. */
+  packageEnv?: GoResolutionEnv;
   /** Item B — the derived vendor method sets (eager I/O, table verbs, join
    *  verbs), resolved per-run from the tree under analysis. The loop-query and
    *  ORM discriminators read these instead of the deleted module-level constants;
@@ -2426,32 +2424,24 @@ const ITERATOR_METHODS = new Set(['forEach', 'map', 'filter', 'reduce', 'some', 
 export const enclosingIdentity = (node: ASTNode, adapter: LanguageAdapter, filePath: string): string =>
   functionIdentityLabel(findEnclosingFunctionIdentity(node, adapter, filePath));
 
-/** Build the Go binding environment `identifyHandle` reads for Go declaration
- *  resolution. The provenance seed (cross-file `db *sql.DB` resolution) is what
- *  proves `handle`; bindings + imports let `classifyGoRootIdentifier` dispose a
- *  non-seeded receiver (`unproven` for an unrecognized package, `not-handle` for
- *  a non-DB binding). Absent (undefined) for non-Go formats.
+/** The package-scoped receiver environment `identifyHandle` reads, for a
+ *  language whose bindings span a package (its data-access syntax's
+ *  `packageEnv`). The provenance seed (cross-file handle resolution) is what
+ *  proves `handle`; the bindings and imports dispose a non-seeded receiver.
  *
  * @param ast - The file's syntax tree.
  * @param adapter - The file's language adapter.
  * @param sourceCode - The file's source text.
  * @param provenanceContext - The file's provenance context (its proven database handles).
- * @returns The Go resolution environment, or undefined for a non-Go file.
+ * @returns The environment, or undefined when the language resolves within the file.
  */
-export function buildGoEnv(
+export function buildPackageEnv(
   ast: AST,
   adapter: LanguageAdapter,
   sourceCode: string,
   provenanceContext: ProvenanceContext,
 ): GoResolutionEnv | undefined {
-  if (!syntaxOf(adapter).resolvesThroughEnv) return undefined;
-  return {
-    provenance: provenanceContext.dbProvenanced,
-    bindings: buildGoBindingEnv(ast, adapter, sourceCode),
-    imports: buildGoImportMap(ast, adapter),
-    adapter,
-    sourceCode,
-  };
+  return syntaxOf(adapter).packageEnv?.(ast, adapter, sourceCode, provenanceContext.dbProvenanced);
 }
 
 // ── Spec 70 Item 4 (step 3) — raw candidate extractors ───────────────────────
@@ -2468,7 +2458,7 @@ export function buildGoEnv(
 /** Build a scan with an empty provenance context — the raw producer's discovery and
  *  static-security arms must not read the cross-file seed (which only the corpus
  *  producer sees), so every provenance-dependent signal is captured as an identity
- *  and re-folded later. `handleEnv`/`goEnv` still build their provenance-free
+ *  and re-folded later. `handleEnv`/`packageEnv` still build their provenance-free
  *  bindings/imports, which the structural discovery predicates read. */
 function buildCandidateScan(
   ast: AST,
@@ -2491,7 +2481,7 @@ function buildCandidateScan(
     ast,
     provenanceContext,
     handleEnv: buildHandleEnv(ast, adapter, sourceCode, provenanceContext),
-    goEnv: buildGoEnv(ast, adapter, sourceCode, provenanceContext),
+    packageEnv: buildPackageEnv(ast, adapter, sourceCode, provenanceContext),
     vendor: deriveVendorSets(vendorSurfaces ?? EMPTY_VENDOR_SURFACES),
   };
 }

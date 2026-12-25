@@ -14,7 +14,7 @@ import { resolveReceiverRoot } from '../provenance/receiverRoot.js';
 import { extractGoStaticSql, extractGoSqlTemplate, goHeldSqlSpan, extractGoSentSqlText } from './goStaticSql.js';
 import { getRawNode } from '../tree-sitter/rawNode.js';
 import type { GoResolutionEnv } from './goResolution.js';
-import { goEnclosingScope, classifyGoSelector, classifyGoRootIdentifier, isGoNonDbStdlibRoot } from './goResolution.js';
+import { goEnclosingScope, classifyGoSelector, classifyGoRootIdentifier, isGoNonDbStdlibRoot, buildGoBindingEnv, buildGoImportMap } from './goResolution.js';
 import { goBindArgOrigins, goEnclosingParameters } from './goBindOrigins.js';
 import { goSecurityReviewed, GOSEC_SQL_RULES } from './goNolint.js';
 
@@ -38,7 +38,7 @@ export function goCallOnResult(callee: ASTNode): GoCallOnResult | null {
 /** The file's Go resolution environment as seen from a node: names resolve in
  *  the function it sits in first. */
 export function goEnvAt(node: ASTNode, scan: DataAccessScanContext): GoResolutionEnv | undefined {
-  return scan.goEnv && { ...scan.goEnv, scope: goEnclosingScope(node, scan.adapter) };
+  return scan.packageEnv && { ...scan.packageEnv, scope: goEnclosingScope(node, scan.adapter) };
 }
 
 /**
@@ -98,7 +98,7 @@ export function goHandleIdentity(node: ASTNode, scan: DataAccessScanContext): Ha
   if (!method) return NULL_HANDLE_IDENTITY;
   const root = resolveReceiverRoot(callee, adapter, sourceCode);
   if (root === null) return NULL_HANDLE_IDENTITY;
-  const sqlArg = extractGoStaticSql(node, adapter, sourceCode, scan.goEnv);
+  const sqlArg = extractGoStaticSql(node, adapter, sourceCode, scan.packageEnv);
   const receiver = getMemberExpressionReceiver(callee, adapter, sourceCode) ?? root;
   if (goRootRejected(root, receiver, goEnvAt(node, scan), sqlArg)) return NULL_HANDLE_IDENTITY;
   return {
@@ -134,8 +134,15 @@ function goStatementLine(node: ASTNode): number {
 /** Go's data-access syntax: the candidate scan picks it for files whose language is go. */
 export const GO_DATA_ACCESS: DataAccessSyntax = {
   format: 'go',
-  resolvesThroughEnv: true,
-  staticSql: (node, scan) => extractGoStaticSql(node, scan.adapter, scan.sourceCode, scan.goEnv),
+  // Go receivers resolve through the package's bindings and imports.
+  packageEnv: (ast, adapter, sourceCode, provenance) => ({
+    provenance,
+    bindings: buildGoBindingEnv(ast, adapter, sourceCode),
+    imports: buildGoImportMap(ast, adapter),
+    adapter,
+    sourceCode,
+  }),
+  staticSql: (node, scan) => extractGoStaticSql(node, scan.adapter, scan.sourceCode, scan.packageEnv),
   admitsReceiver: (node, callee, root, sqlArg, scan) =>
     !goRootRejected(root, getMemberExpressionReceiver(callee, scan.adapter, scan.sourceCode) ?? root, goEnvAt(node, scan), sqlArg),
   handleIdentity: goHandleIdentity,

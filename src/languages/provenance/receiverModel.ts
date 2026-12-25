@@ -157,10 +157,12 @@ export type SpecifierResolver = (source: string) => SpecifierResolution | null;
  * helpers used to thread.
  */
 export interface FileReceiverEnv {
+  /** The language whose receiver model folded this environment. */
+  language: ReceiverModel['language'];
   dbProvenanced: ReadonlyMap<string, ProvenanceEvidence>;
   bindings: ReadonlyMap<string, Binding>;
   bindingsByScope: ReadonlyMap<string, ReadonlyMap<number, Binding>>;
-  goEnv: GoResolutionEnv | undefined;
+  packageEnv: GoResolutionEnv | undefined;
   interfaceFields: ReadonlyMap<string, ReadonlyMap<string, string>> | undefined;
   sqlDialect: Dialect | null;
   declaredTypePackages: ReadonlySet<string> | undefined;
@@ -219,10 +221,10 @@ export function rehydrateReceiverActivity(fact: ReceiverActivityFact | undefined
  *  and the activity supplies the bindings. */
 export type FoldOptions = {
   file: string;
-  tsExtracts: ReadonlyMap<string, FileScopedProvenanceExtract>;
-  goExtracts: ReadonlyMap<string, PackageScopedProvenanceExtract>;
+  fileScopedExtracts: ReadonlyMap<string, FileScopedProvenanceExtract>;
+  packageScopedExtracts: ReadonlyMap<string, PackageScopedProvenanceExtract>;
   /** Package-scope bindings by package directory (sibling-file declarations). */
-  goPackages: ReadonlyMap<string, ReadonlyMap<string, PackageBinding>>;
+  packageBindingsByScope: ReadonlyMap<string, ReadonlyMap<string, PackageBinding>>;
   seeds: ReadonlyMap<string, Map<string, ProvenanceEvidence>>;
   activityByFile: ReadonlyMap<string, ReceiverActivityFact>;
   sqlDialect: Dialect | null;
@@ -234,10 +236,12 @@ export type FoldOptions = {
 };
 
 export type FoldResult = {
+  /** The language whose receiver model folded this result. */
+  language: ReceiverModel['language'];
   dbProvenanced: ReadonlyMap<string, ProvenanceEvidence>;
   bindings: ReadonlyMap<string, Binding>;
   bindingsByScope: ReadonlyMap<string, ReadonlyMap<number, Binding>>;
-  goEnv: GoResolutionEnv | undefined;
+  packageEnv: GoResolutionEnv | undefined;
   interfaceFields: ReadonlyMap<string, ReadonlyMap<string, string>> | undefined;
 };
 

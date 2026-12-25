@@ -6,10 +6,12 @@
  * typescript/dataAccessSyntax.ts; readers/dataAccessCandidates.ts picks one
  * from a table keyed by language.
  */
-import type { ASTNode, LanguageAdapter } from '../types.js';
+import type { ASTNode, LanguageAdapter, AST } from '../types.js';
 import type { GoCallOnResult } from '../../facts/dataAccess.js';
 import type { DataAccessScanContext } from './dataAccessCandidates.js';
 import type { extractGoSqlTemplate } from '../go/goStaticSql.js';
+import type { GoResolutionEnv } from '../go/goResolution.js';
+import type { ProvenanceEvidence } from '../provenanceEvidence.js';
 
 /** The handle-verdict identity of `handleVerdictForCall`'s `CallSite` — the
  *  enclosing-call callee for a template, the node's own callee otherwise — captured
@@ -106,8 +108,10 @@ export function findEnclosingFunctionNode(
 export interface DataAccessSyntax {
   /** The `format` the candidate facts carry. */
   format: 'go' | 'typescript';
-  /** Whether receivers resolve through a per-file environment (bindings, imports, provenance). */
-  resolvesThroughEnv: boolean;
+  /** Hook: the package-scoped receiver environment (bindings, imports, provenance)
+   *  a language whose bindings span a package resolves through; absent when the
+   *  language's receivers resolve within the file. */
+  packageEnv?(ast: AST, adapter: LanguageAdapter, sourceCode: string, provenance: ReadonlyMap<string, ProvenanceEvidence>): GoResolutionEnv;
   /** The call's static SQL text, or null. */
   staticSql(node: ASTNode, scan: DataAccessScanContext): string | null;
   /** Whether a member/selector call's receiver root may be a database handle. */

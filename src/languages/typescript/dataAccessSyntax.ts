@@ -77,7 +77,6 @@ export function tsHandleIdentity(node: ASTNode, scan: DataAccessScanContext): Ha
 /** TypeScript / JavaScript data-access syntax, and the scan's default for a language without its own. */
 export const TS_DATA_ACCESS: DataAccessSyntax = {
   format: 'typescript',
-  resolvesThroughEnv: false,
   staticSql: (node, scan) => extractStaticSql(node, scan.adapter, scan.sourceCode),
   admitsReceiver: (_node, callee, root, sqlArg, scan) =>
     sqlArg !== null || (!!scan.handleEnv && isDbShapedRoot(root, scan.handleEnv, { thisField: receiverIsThisRooted(callee, scan.adapter) })),

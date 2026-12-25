@@ -700,7 +700,7 @@ function deriveCoverageDiagnostics(
     withinFacts: (facts.get('within-file-provenance') as WithinFileProvenanceFact[] | undefined) ?? [],
     provenance: receiverProvenanceFact,
     activityFacts: (facts.get('receiver-activity') as ReceiverActivityFact[] | undefined) ?? [],
-    goPackageFacts: (facts.get('go-package-bindings') as GoPackageBindingFact[] | undefined) ?? [],
+    packageBindingFacts: (facts.get('go-package-bindings') as GoPackageBindingFact[] | undefined) ?? [],
     sqlDialect: infra?.sqlDialect ?? null,
     declaredTypePackages: infra?.declaredTypePackages,
     ambientInterfaceFields,
