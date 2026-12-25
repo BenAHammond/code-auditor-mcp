@@ -14,6 +14,7 @@
  *   - Invariants: Stage 3 reducer — receives full file list, runs rule engine
  */
 
+import { vocabularyOf } from './languages/vocabulary.js';
 import { resolvesReceiversByPackage } from './languages/policies.js';
 import { functionRows, hasFunctionRows, type FunctionRow } from './codeIndex/functionRows.js';
 import { functionRow } from './codeIndex/functionIndex.js';
@@ -881,6 +882,7 @@ async function runSchemaCodeVisit(ast: unknown, adapter: unknown, context: Visit
     resolvesReceiversByPackage((adapter as LanguageAdapter).name)
       ? undefined
       : {
+          catalog: vocabularyOf(adapter as LanguageAdapter, 'receiverInference').handleCatalog,
           provenance: provenanceContext.dbProvenanced,
           bindings: buildBindingEnv(ast as AST, adapter as LanguageAdapter, sourceCode),
           adapter: adapter as LanguageAdapter,

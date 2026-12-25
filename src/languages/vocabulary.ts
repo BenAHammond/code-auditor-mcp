@@ -13,6 +13,7 @@
  *    `leadingSqlArgument`, `errorHandlingShape`): absent means the language has
  *    no such form, and the shared reader takes its common path.
  */
+import type { ProvenanceEvidence } from './provenanceEvidence.js';
 import type { AST, ASTNode, LanguageAdapter } from './types.js';
 import type { ReaderFile } from './readerFile.js';
 import type { StubSyntax } from './readers/stubBodies.js';
@@ -84,6 +85,8 @@ export interface LanguageVocabulary {
   readonly libraryBindings?: (file: string, ast: AST, adapter: LanguageAdapter) => ReadonlySet<string>;
   /** How a file's database receivers are inferred within the file (provenance/). */
   readonly receiverInference?: ReceiverInference;
+  /** Hook: how SQL is forwarded through a function's parameters (readers/tableReferences.ts); absent → never. */
+  readonly sqlForwarding?: SqlForwarding;
   /** How the shared function index reads the language's functions (readers/functionIndex.ts). */
   readonly functionIndex?: FunctionIndexer;
   /** Hook: the language's own `functions` rows, read without the function index (codeIndex/functionRows.ts). */
@@ -134,6 +137,49 @@ export interface ReceiverInference {
   readonly interfaceFields: (ast: AST, adapter: LanguageAdapter, sourceCode: string) => Map<string, Map<string, string>>;
   /** The heritage of the class enclosing `node`, or null. */
   readonly enclosingClassHeritage: (ast: AST, adapter: LanguageAdapter, node: ASTNode, sourceCode: string) => string | null;
+  /** The names the file imports from a database package, each seeded as provenanced. */
+  readonly importSeeds: (ast: AST, adapter: LanguageAdapter) => Map<string, ProvenanceEvidence>;
+  /** The names of the functions the file declares, reachable by a bare call. */
+  readonly localFunctionNames: (ast: AST, adapter: LanguageAdapter, sourceCode: string) => Set<string>;
+  /** What the language's ecosystem proves about imported and ambient names. */
+  readonly handleCatalog: HandleCatalog;
+}
+
+/**
+ * What a language's package ecosystem proves about a name, as plain data the
+ * shared receiver classifier reads (`RootResolutionEnv.catalog`).
+ */
+export interface HandleCatalog {
+  /** True when the specifier names a module of the runtime itself (never a database client). */
+  readonly isPlatformModule: (specifier: string) => boolean;
+  /** True when the name is a runtime global (never a database client). */
+  readonly isGlobalName: (name: string) => boolean;
+  /** The handle type names a database package exports, or undefined when the package is not a database package. */
+  readonly handleTypesFor: (specifier: string) => ReadonlySet<string> | undefined;
+  /** The database packages declaring a handle type of this name, or undefined when none does. */
+  readonly packagesDeclaringHandleType: (name: string) => ReadonlySet<string> | undefined;
+}
+
+/** A catalog that proves nothing: a language whose receivers resolve elsewhere. */
+export const EMPTY_HANDLE_CATALOG: HandleCatalog = {
+  isPlatformModule: () => false,
+  isGlobalName: () => false,
+  handleTypesFor: () => undefined,
+  packagesDeclaringHandleType: () => undefined,
+};
+
+/**
+ * How a SQL argument is forwarded through a function's own parameters: a
+ * function whose body sends parameter `i` as SQL is credited at its call sites.
+ * Absent → the language forwards no SQL through parameters.
+ */
+export interface SqlForwarding {
+  /** The function's parameter names in order; null for a position that binds no single name. */
+  readonly parameterNames: (fn: ASTNode, adapter: LanguageAdapter, sourceCode: string) => (string | null)[];
+  /** True when a bare call reaches `fn` by its name (not through a receiver). */
+  readonly bareCallable: (fn: ASTNode) => boolean;
+  /** The position among `params` that `call` sends as SQL to a handle, or null. */
+  readonly sinkParam: (call: ASTNode, params: readonly (string | null)[], adapter: LanguageAdapter, sourceCode: string) => number | null;
 }
 
 /**

@@ -16,7 +16,7 @@
  */
 import * as path from 'path';
 import { readdirSync, realpathSync } from 'fs';
-import { isNodeBuiltin } from '../provenance/tsEcosystem.js';
+import { isNodeBuiltin } from './tsEcosystem.js';
 import type { PackageImport } from '../../facts/imports.js';
 import type { DependencyJudgement } from '../languageSupportTypes.js';
 import { findInstalledPackage, nearestPackageJson } from '../../utils/installedPackage.js';

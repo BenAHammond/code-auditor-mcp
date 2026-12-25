@@ -25,6 +25,7 @@
  * `clean` (§10 coverage parity).
  */
 
+import { vocabularyOf } from './vocabulary.js';
 import { findInstalledPackage } from '../utils/installedPackage.js';
 import type { AST, LanguageAdapter } from './types.js';
 import type { ProvenanceEvidence } from './provenance/provenance.js';
@@ -457,7 +458,7 @@ export function isProvablyNonDbDeclaration(
   sourceCode = '',
 ): boolean {
   const bindings = buildBindingEnv(ast, adapter, sourceCode);
-  const env: RootResolutionEnv = { provenance: new Map(), bindings, adapter, sourceCode };
+  const env: RootResolutionEnv = { catalog: vocabularyOf(adapter, 'receiverInference').handleCatalog, provenance: new Map(), bindings, adapter, sourceCode };
   return classifyRootIdentifier(name, env) === 'not-handle';
 }
 

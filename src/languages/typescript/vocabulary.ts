@@ -25,9 +25,10 @@ import { isAssertedExpectation } from './assertionExpectation.js';
 import { tsBodyErrorHandlingShape } from './errorHandlingShape.js';
 import { tsLibraryBindings } from './libraryBindings.js';
 import { TS_FUNCTION_INDEXER } from './functionIndexer.js';
-import { extractTsPropagationRules, buildTsAssignmentGraph } from './provenanceExtract.js';
+import { extractTsPropagationRules, buildTsAssignmentGraph, extractDBProvenancedImports, collectLocalFunctionNames, functionParameterNames, isBareCallableFunction, handleSinkParam } from './provenanceExtract.js';
 import { tsInterfaceFields, tsEnclosingClassHeritage } from './tsDeclaredTypes.js';
 import { typescriptResolution } from './handleResolution.js';
+import { TS_HANDLE_CATALOG } from './tsEcosystem.js';
 
 /** What the shared readers ask of a TypeScript, TSX or JavaScript file. */
 export const TS_VOCABULARY: LanguageVocabulary = {
@@ -60,5 +61,13 @@ export const TS_VOCABULARY: LanguageVocabulary = {
     assignmentGraph: buildTsAssignmentGraph,
     interfaceFields: tsInterfaceFields,
     enclosingClassHeritage: tsEnclosingClassHeritage,
+    importSeeds: extractDBProvenancedImports,
+    localFunctionNames: collectLocalFunctionNames,
+    handleCatalog: TS_HANDLE_CATALOG,
+  },
+  sqlForwarding: {
+    parameterNames: functionParameterNames,
+    bareCallable: isBareCallableFunction,
+    sinkParam: handleSinkParam,
   },
 };

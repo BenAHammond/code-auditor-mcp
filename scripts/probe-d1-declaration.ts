@@ -17,7 +17,7 @@ import { buildBindingEnv, classifyRootIdentifier, type RootResolutionEnv } from 
 import { extractR3Sites, extractTsWithinFileProvenance } from '../src/languages/provenance/provenance.js';
 import { identifyHandle } from '../src/languages/provenance/handleIdentification.js';
 import { classifyBuildProvenance } from '../src/phase/receiverProvenance.js';
-import { DB_PACKAGES } from '../src/languages/provenance/tsEcosystem.js';
+import { DB_PACKAGES } from '../src/languages/typescript/tsEcosystem.js';
 import { readFile, readdir } from 'node:fs/promises';
 import path from 'node:path';
 

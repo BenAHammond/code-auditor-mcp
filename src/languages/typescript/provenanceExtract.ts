@@ -7,9 +7,9 @@
  * `provenance.ts` folds — so this module must not import `handleIdentification`
  * (that import made the two modules a cycle).
  */
-import { walkASTNodes, walkASTNodesWithState } from '../astWalk.js';
+import { walkAST, walkASTNodes, walkASTNodesWithState } from '../astWalk.js';
 import type { AST, LanguageAdapter, ASTNode } from '../types.js';
-import { DB_PACKAGES, handleTypesForPackage } from '../provenance/tsEcosystem.js';
+import { DB_PACKAGES, handleTypesForPackage } from './tsEcosystem.js';
 import { buildBindingEnv, extractInterfaceFields, getCallExpressionCallee, constructedName, isReceiverRootArgument } from '../provenance/receiverRoot.js';
 import { stripSqlQuotes } from '../provenance/sqlLiteral.js';
 import type { TsExpressionDescriptor, FileScopedProvenanceExtract, PropagationRule, OwnCall, ClassCall, ForwardingCall } from '../provenance/tsExpressionDescriptor.js';
@@ -22,86 +22,9 @@ function matchesDBPackage(specifier: string): boolean {
   );
 }
 
-/**
- * The base npm package name of a module specifier — `pg` for `pg`/`pg/lib`,
- * `@neondatabase/serverless` for `@neondatabase/serverless` and its subpaths,
- * `mysql2` for `mysql2/promise`. Used to stamp {@link ProvenanceEvidence.packageName}
- * with the exact key `dialectForPackage` maps, so a subpath import still resolves
- * to its driver's dialect.
- */
-function basePackageName(specifier: string): string {
-  if (specifier.startsWith('@')) {
-    const parts = specifier.split('/');
-    return parts.slice(0, 2).join('/');
-  }
-  return specifier.split('/')[0];
-}
 
-/**
- * Extract the identifiers imported from any package matched by `matchesPackage`.
- * An import like `import Database from 'better-sqlite3'` produces `Database` as
- * provenanced with reason "package". Shared by the DB and validator variants,
- * which differ only in the package predicate.
- *
- * `handleTypesFor` is the Decision A type filter. It maps a matched specifier to
- * the package's handle-name set, or `undefined` when the caller wants no type
- * filter (the validator variant — a validator package's every export is a
- * validator). When the set is present, a *named* import seeds only if its
- * original export name (`spec.name`, not the local alias) is in the set; a
- * default or namespace import seeds unconditionally, because a DB package's
- * default/namespace *is* its handle and tree-sitter records no original export
- * name for a default import to match. This is what stops
- * `import { KVNamespace } from '@cloudflare/workers-types'` from seeding while
- * `import { D1Database }` still does.
- *
- * @param ast
- * @param adapter
- * @param matchesPackage
- * @param handleTypesFor
- * @returns
- */
-export function extractProvenancedImports(
-  ast: AST,
-  adapter: LanguageAdapter,
-  matchesPackage: (specifier: string) => boolean,
-  handleTypesFor: (specifier: string) => ReadonlySet<string> | undefined = () => undefined,
-): Map<string, ProvenanceEvidence> {
-  const seedMap = new Map<string, ProvenanceEvidence>();
-  const imports = adapter.extractImports(ast);
-
-  for (const imp of imports) {
-    const specifier = imp.source;
-    if (!matchesPackage(specifier)) continue;
-
-    const handleTypes = handleTypesFor(specifier);
-    for (const spec of imp.specifiers) {
-      // Decision A: a named import seeds only when the package's manifest lists
-      // the original export name as a handle. Default/namespace imports seed
-      // unconditionally (see the doc above).
-      if (handleTypes && !spec.isDefault && !spec.isNamespace && !handleTypes.has(spec.name)) continue;
-
-      const localName = spec.alias ?? spec.name;
-      const label = spec.isDefault
-        ? `default import from ${specifier}`
-        : spec.isNamespace
-          ? `namespace import from ${specifier}`
-          : `named import from ${specifier}`;
-
-      // Don't overwrite existing evidence (first import wins for dedup)
-      if (!seedMap.has(localName)) {
-        seedMap.set(localName, {
-          identifier: localName,
-          reason: 'package',
-          source: label,
-          chain: [],
-          packageName: basePackageName(specifier),
-        });
-      }
-    }
-  }
-
-  return seedMap;
-}
+export { extractProvenancedImports } from '../provenance/importSeeds.js';
+import { extractProvenancedImports } from '../provenance/importSeeds.js';
 
 /**
  * Extract all DB-provenanced identifiers from a file's import statements.
@@ -301,20 +224,7 @@ function collectChildren(
 // AST Walking
 // ═══════════════════════════════════════════════════════════════════════════
 
-/** A callback `walkAST` calls on every node with its parent. */
-export type ASTVisitor = (node: ASTNode, parent: ASTNode | null) => void;
-
-/**
- * Depth-first walk of the AST, calling the visitor for each node.
- * @param root - The node the walk starts at (visited first, with a null parent).
- * @param visitor - Called on every node with its parent.
- */
-export function walkAST(root: ASTNode, visitor: ASTVisitor): void {
-  walkASTNodesWithState<ASTNode | null>(root, null, (node, parent) => {
-    visitor(node, parent);
-    return node;
-  });
-}
+export { walkAST, type ASTVisitor } from '../astWalk.js';
 
 // ═══════════════════════════════════════════════════════════════════════════
 // Provenance Context (the combined result consumed by analyzers)
@@ -641,22 +551,8 @@ export function wrapperSqlParams(fn: ASTNode, adapter: LanguageAdapter, sourceCo
   return [...positions].sort((a, b) => a - b);
 }
 
-/**
- * Extract the property name from a member expression node.
- * For `db.prepare` → "prepare", for `db.sql.prepare` → "prepare"
- *
- * @param node the member/selector expression node
- * @param adapter the language adapter, whose memberAccess reads the shape
- * @param _sourceCode unused: the syntax tree carries the property text; kept so existing callers need no change
- * @returns the property name, or `null` for anything that is not a member access
- */
-export function extractMemberExpressionProperty(
-  node: ASTNode,
-  adapter: LanguageAdapter,
-  _sourceCode: string,
-): string | null {
-  return adapter.memberAccess(node)?.property ?? null;
-}
+export { extractMemberExpressionProperty } from '../memberProperty.js';
+import { extractMemberExpressionProperty } from '../memberProperty.js';
 
 // ═══════════════════════════════════════════════════════════════════════════
 // TS within-file-provenance split — the extract arm (Spec 70 Item 4 / Item 3)

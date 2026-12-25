@@ -1,7 +1,7 @@
 /**
  * Go's vocabulary: what the shared readers ask of a Go file (see ../vocabulary.ts).
  */
-import type { LanguageVocabulary } from '../vocabulary.js';
+import { EMPTY_HANDLE_CATALOG, type LanguageVocabulary } from '../vocabulary.js';
 import { GO_STUB_SYNTAX } from './stubSyntax.js';
 import { GO_LEFTOVER_SYNTAX } from './leftoverSyntax.js';
 import { GO_SILENCE_SYNTAX } from './silenceSyntax.js';
@@ -25,6 +25,7 @@ import { goBodyErrorHandlingShape } from './errorHandlingShape.js';
 import { goLibraryBindings } from './libraryBindings.js';
 import { GO_FUNCTION_INDEXER } from './functionIndexer.js';
 import { goResolution } from './handleResolution.js';
+import { goLocalFunctionNames } from './localFunctions.js';
 
 /** What the shared readers ask of a Go file. */
 export const GO_VOCABULARY: LanguageVocabulary = {
@@ -62,6 +63,9 @@ export const GO_VOCABULARY: LanguageVocabulary = {
     assignmentGraph: () => new Map(),
     interfaceFields: () => new Map(),
     enclosingClassHeritage: () => null,
+    importSeeds: () => new Map(),
+    localFunctionNames: goLocalFunctionNames,
+    handleCatalog: EMPTY_HANDLE_CATALOG,
   },
   dynamicSql: collectGoDynamicSqlCandidates,
   leadingSqlArgument: goSqlArgument,

@@ -3,6 +3,7 @@
  * ReceiverModel interface each language implements (src/languages/<language>/
  * receiverModel.ts) and the provenance rehydration the models share.
  */
+import type { HandleCatalog } from '../vocabulary.js';
 import type { TsBindingFact, ReceiverActivityFact } from '../../facts/provenance.js';
 import type { Dialect } from '../../facts/sql.js';
 import type { GoCallOnResult } from '../../facts/dataAccess.js';
@@ -41,6 +42,14 @@ export function bindingFromFact(b: TsBindingFact): Binding {
   };
 }
 
+/** The project's declared packages and the language's handle catalog, which the receiver folds read together. */
+export interface DeclaredEcosystem {
+  /** The project's declared dependency packages, when known. */
+  readonly declaredTypePackages: ReadonlySet<string> | undefined;
+  /** What the language's ecosystem proves about imported and ambient names. */
+  readonly catalog: HandleCatalog;
+}
+
 /**
  * Re-derive `buildProvenanceContext`'s `dbProvenanced` — the seeded map the four
  * receiver consumers actually read — from the within-file extract + the cross-file
@@ -59,8 +68,9 @@ export function bindingFromFact(b: TsBindingFact): Binding {
  * @param bindings the file's rehydrated binding environment
  * @param r3Sites the file's R3 sites (from the `receiver-activity` fact)
  * @param sqlDialect the corpus's named dialect, or null to parse under the default
- * @param declaredTypePackages the project's declared dependency packages, so an
- *   import from a declared non-DB package is not seeded as a handle by its SQL argument
+ * @param ecosystem the project's declared dependency packages (so an import from a
+ *   declared non-DB package is not seeded as a handle by its SQL argument) and the
+ *   language's handle catalog
  * @returns the file's DB-provenanced name map after the within-file fixed point
  */
 export function classifyBuildProvenance(
@@ -69,7 +79,7 @@ export function classifyBuildProvenance(
   bindings: ReadonlyMap<string, Binding>,
   r3Sites: readonly R3Site[],
   sqlDialect: Dialect | null,
-  declaredTypePackages: ReadonlySet<string> | undefined,
+  ecosystem: DeclaredEcosystem,
 ): Map<string, ProvenanceEvidence> {
   // 1 + 1a. Within-file seeds ∪ cross-file seed.
   let prov = new Map(extract.seeds);
@@ -82,10 +92,10 @@ export function classifyBuildProvenance(
 
   // 3. R3 — runs even without a named dialect: `identifyHandle` parses the
   //    literal under DEFAULT_SQL_DIALECT when the dialect is null (Spec 70 R2).
-  prov = applyR3FromSites(r3Sites, bindings, prov, sqlDialect, extract.interfaceFields, declaredTypePackages);
+  prov = applyR3FromSites(r3Sites, bindings, prov, sqlDialect, extract.interfaceFields, ecosystem);
 
   // 4. Function wrappers only (mirror of `detectDbWrappers` without classes).
-  prov = detectDbWrapperFunctionsFromExtract(extract, prov);
+  prov = detectDbWrapperFunctionsFromExtract(extract, prov, ecosystem.catalog);
 
   return prov;
 }
@@ -106,7 +116,7 @@ export function classifyBuildProvenance(
  * @param dbProvenanced - The file's DB-provenanced names; grown in place.
  * @param sqlDialect - The run's SQL dialect, if known.
  * @param interfaceFields - The file's interface/type-alias field types.
- * @param declaredTypePackages - The project's declared dependency packages.
+ * @param ecosystem - The project's declared dependency packages and the language's handle catalog.
  * @returns `dbProvenanced`, with each site proven a handle added.
  */
 export function applyR3FromSites(
@@ -115,9 +125,10 @@ export function applyR3FromSites(
   dbProvenanced: Map<string, ProvenanceEvidence>,
   sqlDialect: Dialect | null,
   interfaceFields: ReadonlyMap<string, ReadonlyMap<string, string>> | undefined,
-  declaredTypePackages: ReadonlySet<string> | undefined,
+  ecosystem: DeclaredEcosystem,
 ): Map<string, ProvenanceEvidence> {
-  const env: RootResolutionEnv = { provenance: dbProvenanced, bindings, interfaceFields, declaredTypePackages };
+  const { catalog, declaredTypePackages } = ecosystem;
+  const env: RootResolutionEnv = { catalog, provenance: dbProvenanced, bindings, interfaceFields, declaredTypePackages };
 
   for (const site of r3Sites) {
     const verdict = identifyHandle(
@@ -159,6 +170,8 @@ export type SpecifierResolver = (source: string) => SpecifierResolution | null;
 export interface FileReceiverEnv {
   /** The language whose receiver model folded this environment. */
   language: ReceiverModel['language'];
+  /** What the language's ecosystem proves about imported and ambient names. */
+  catalog: HandleCatalog;
   dbProvenanced: ReadonlyMap<string, ProvenanceEvidence>;
   bindings: ReadonlyMap<string, Binding>;
   bindingsByScope: ReadonlyMap<string, ReadonlyMap<number, Binding>>;
@@ -238,6 +251,8 @@ export type FoldOptions = {
 export type FoldResult = {
   /** The language whose receiver model folded this result. */
   language: ReceiverModel['language'];
+  /** What the language's ecosystem proves about imported and ambient names. */
+  catalog: HandleCatalog;
   dbProvenanced: ReadonlyMap<string, ProvenanceEvidence>;
   bindings: ReadonlyMap<string, Binding>;
   bindingsByScope: ReadonlyMap<string, ReadonlyMap<number, Binding>>;

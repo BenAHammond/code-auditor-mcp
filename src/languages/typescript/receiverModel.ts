@@ -1,6 +1,7 @@
 /**
  * Moved from phase/receiverConsumers.ts.
  */
+import { TS_HANDLE_CATALOG } from './tsEcosystem.js';
 import type { ProvenanceEvidence } from '../provenance/provenance.js';
 import { classifyRootIdentifier, type RootResolutionEnv } from '../provenance/receiverRoot.js';
 import { identifyHandle, type HandleVerdict } from '../provenance/handleIdentification.js';
@@ -20,8 +21,9 @@ export function foldTsReceiverEnvironment(opts: FoldOptions): FoldResult {
   const activity = rehydrateReceiverActivity(activityByFile.get(file));
   return {
     language: 'typescript',
+    catalog: TS_HANDLE_CATALOG,
     dbProvenanced: extract
-      ? classifyBuildProvenance(extract, seeds.get(file) ?? new Map(), activity.bindings, activity.r3Sites, sqlDialect, declaredTypePackages)
+      ? classifyBuildProvenance(extract, seeds.get(file) ?? new Map(), activity.bindings, activity.r3Sites, sqlDialect, { declaredTypePackages, catalog: TS_HANDLE_CATALOG })
       : new Map<string, ProvenanceEvidence>(),
     bindings: activity.bindings,
     bindingsByScope: activity.bindingsByScope,
@@ -55,7 +57,7 @@ export function tsPassesDbContext(file: string, hasSqlTag: boolean, evidence: Db
 export function fileScopedHandleVerdict(id: HandleIdentity, env: FileReceiverEnv): HandleVerdict | null {
   const { dbProvenanced, bindings, bindingsByScope, sqlDialect, interfaceFields, declaredTypePackages, resolveImport, resolveHeritageField } = env;
   // One branch runs per call, so the env (which classification may annotate) is not shared.
-  const resolutionEnv: RootResolutionEnv = { provenance: dbProvenanced, bindings, bindingsByScope, interfaceFields, declaredTypePackages, resolveImport, resolveHeritageField };
+  const resolutionEnv: RootResolutionEnv = { catalog: env.catalog, provenance: dbProvenanced, bindings, bindingsByScope, interfaceFields, declaredTypePackages, resolveImport, resolveHeritageField };
   if (id.calleeType === 'identifier') {
     const name = id.name;
     if (!name) return null;
@@ -147,7 +149,7 @@ export function provenDbActivity(
   proof: NonDbProof,
 ): Set<string> {
   const { bindings, dbProvenanced, interfaceFields } = fileEnv;
-  const env: RootResolutionEnv = { provenance: dbProvenanced, bindings, interfaceFields, declaredTypePackages };
+  const env: RootResolutionEnv = { catalog: TS_HANDLE_CATALOG, provenance: dbProvenanced, bindings, interfaceFields, declaredTypePackages };
   const fromNonDbPackage = (root: string): boolean => {
     env.importNotHandleReason = undefined;
     return classifyRootIdentifier(root, env) === 'not-handle' && env.importNotHandleReason !== undefined;

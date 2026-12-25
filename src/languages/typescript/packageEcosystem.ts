@@ -7,7 +7,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import type { Dialect } from '../../facts/sql.js';
 import type { PackageEcosystem } from '../languageSupportTypes.js';
-import { DB_PACKAGES } from '../provenance/tsEcosystem.js';
+import { DB_PACKAGES } from './tsEcosystem.js';
 import { packageDirsOf } from '../../utils/installedPackage.js';
 import { resolveVendorSurfaces } from './vendorSurfaces.js';
 

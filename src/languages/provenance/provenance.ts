@@ -8,7 +8,7 @@
  * "Is this variable named 'db'?"
  *
  * ─── Architecture ───
- *   1. extractDBProvenancedImports   → seed identifiers from known package imports
+ *   1. receiverInference.importSeeds → seed identifiers from known package imports
  *   2. propagateProvenance           → follow assignments, destructuring, params
  *   3. buildProvenanceContext        → combine seeds + propagation + fallbacks (R3)
  *   4. isDBProvenanced               → answer: is this call-expression DB-bound?
@@ -23,7 +23,6 @@ import type { AST, LanguageAdapter, ASTNode } from '../types.js';
 import type { Dialect } from '../../facts/sql.js';
 import { dialectForPackage } from '../sql/dialectDetection.js';
 import { receiverIsThisRooted } from '../readers/dataAccessSyntax.js';
-import { DB_PACKAGES, handleTypesForPackage } from './tsEcosystem.js';
 import {
   buildBindingEnv,
   classifyRootIdentifier,
@@ -67,9 +66,11 @@ import {
 // resolution) can carry provenance without importing the analyzers layer.
 export type { ProvenanceReason, ProvenanceEvidence } from '../provenanceEvidence.js';
 import type { ProvenanceEvidence } from '../provenanceEvidence.js';
-import { extractProvenancedImports, extractDBProvenancedImports, collectLocalFunctionNames, extractTsWithinFileProvenance, splitVariableDeclarator, extractPatternNames, walkAST, WRAPPER_CLASS_TYPES, collectClassCallExpressions, collectOwnCallExpressions, describeOwnCalls, isD1RestCall, forwardingCalls, wrapperSqlParams, extractMemberExpressionProperty } from '../typescript/provenanceExtract.js';
+import { extractProvenancedImports } from './importSeeds.js';
+import { walkAST } from '../astWalk.js';
+import { extractMemberExpressionProperty } from '../memberProperty.js';
 import { vocabularyOf } from '../vocabulary.js';
-export { extractDBProvenancedImports, collectLocalFunctionNames, describeOwnCalls, isBareCallableFunction, handleSinkParam, isD1RestCall, functionParameterNames, forwardingCalls, wrapperSqlParams, extractMemberExpressionProperty, extractTsWithinFileProvenance } from '../typescript/provenanceExtract.js';
+export { extractMemberExpressionProperty } from '../memberProperty.js';
 
 /**
  * Credit a SQL-argument proof (R3) to the receiver's root. The proof is about the
@@ -196,7 +197,7 @@ export function propagateProvenance(
 ): Map<string, ProvenanceEvidence> {
   const readRules = vocabularyOf(adapter, 'receiverInference').propagationRules;
   return propagateProvenanceFromExtract(
-    { propagationRules: readRules(ast, adapter, sourceCode), localFunctions: collectLocalFunctionNames(ast, adapter, sourceCode) },
+    { propagationRules: readRules(ast, adapter, sourceCode), localFunctions: vocabularyOf(adapter, 'receiverInference').localFunctionNames(ast, adapter, sourceCode) },
     seedMap,
   );
 }
@@ -325,7 +326,7 @@ export function buildProvenanceContext(
   const mode = options.mode;
 
   // 1. Extract seed identifiers from imports
-  const dbSeeds = extractDBProvenancedImports(ast, adapter);
+  const dbSeeds = vocabularyOf(adapter, 'receiverInference').importSeeds(ast, adapter);
   const validatorPackages = options.validatorPackageList ?? DEFAULT_VALIDATOR_PACKAGES;
   const validatorSeeds = extractValidatorProvenancedImports(ast, adapter, validatorPackages);
 
@@ -395,7 +396,7 @@ function buildRootEnv(
   bindings: ReadonlyMap<string, Binding>,
   interfaceFields?: ReadonlyMap<string, ReadonlyMap<string, string>>,
 ): RootResolutionEnv {
-  return { provenance, bindings, interfaceFields, adapter, sourceCode };
+  return { catalog: vocabularyOf(adapter, 'receiverInference').handleCatalog, provenance, bindings, interfaceFields, adapter, sourceCode };
 }
 
 /**
@@ -710,8 +711,11 @@ export function detectDbWrappers(
   dbProvenanced: Map<string, ProvenanceEvidence>,
   options?: { typeEnv?: HandleTypeEnv },
 ): Map<string, ProvenanceEvidence> {
-  const extract = extractTsWithinFileProvenance(ast, adapter, sourceCode);
-  detectDbWrapperFunctionsFromExtract(extract, dbProvenanced, options?.typeEnv);
+  // Wrappers are read from the file's own projection; a language whose
+  // receivers resolve across files (no file-local inference) has none here.
+  const extract = vocabularyOf(adapter, 'resolution').extract(ast, adapter, sourceCode);
+  if (extract.kind !== 'file-scoped') return dbProvenanced;
+  detectDbWrapperFunctionsFromExtract(extract.projection, dbProvenanced, vocabularyOf(adapter, 'receiverInference').handleCatalog, options?.typeEnv);
   return dbProvenanced;
 }
 
@@ -1012,6 +1016,7 @@ export function buildHandleEnv(
 ): RootResolutionEnv | undefined {
   if (!vocabularyOf(adapter, 'receiverInference').fileLocal) return undefined;
   return {
+    catalog: vocabularyOf(adapter, 'receiverInference').handleCatalog,
     provenance: provenanceContext.dbProvenanced,
     bindings: buildBindingEnv(ast, adapter, sourceCode),
     interfaceFields: extractInterfaceFields(ast, adapter, sourceCode),

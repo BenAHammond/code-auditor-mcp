@@ -114,3 +114,18 @@ export function findInTree<N, R>(
   }
   return null;
 }
+
+/** A callback `walkAST` calls on every node with its parent. */
+export type ASTVisitor = (node: ASTNode, parent: ASTNode | null) => void;
+
+/**
+ * Depth-first walk of the AST, calling the visitor for each node.
+ * @param root - The node the walk starts at (visited first, with a null parent).
+ * @param visitor - Called on every node with its parent.
+ */
+export function walkAST(root: ASTNode, visitor: ASTVisitor): void {
+  walkASTNodesWithState<ASTNode | null>(root, null, (node, parent) => {
+    visitor(node, parent);
+    return node;
+  });
+}

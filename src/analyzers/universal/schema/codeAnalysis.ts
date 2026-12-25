@@ -9,6 +9,7 @@
  * with `createSchemaViolation` instead of `this.createViolation`.
  */
 
+import { vocabularyOf } from '../../../languages/vocabulary.js';
 import type { Violation, CoverageDiagnostic } from '../../../types.js';
 import { findEnclosingFunctionIdentity, functionIdentityLabel, type FunctionIdentity } from '../../../languages/functionIdentity.js';
 export { findEnclosingFunctionIdentity, functionIdentityLabel, type FunctionIdentity };
@@ -200,6 +201,7 @@ function dbCallVerdict(
   // boolean `isDBProvenanced` gate this replaced consumed, so a seeded-provenanced
   // receiver still admits and its SQL still reaches `parseSqlTables`.
   const env: RootResolutionEnv = handleEnv ?? {
+    catalog: vocabularyOf(adapter, 'receiverInference').handleCatalog,
     provenance: provenanceContext.dbProvenanced,
     bindings: buildBindingEnv(ast, adapter, sourceCode),
     interfaceFields: extractInterfaceFields(ast, adapter, sourceCode),

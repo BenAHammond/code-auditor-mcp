@@ -26,6 +26,7 @@
 
 import { classifyRootIdentifier, deriveMemberPath, type Binding, type RootResolutionEnv } from './receiverRoot.js';
 import type { ProvenanceEvidence } from './provenance.js';
+import type { HandleCatalog } from '../vocabulary.js';
 
 export type { TsExpressionDescriptor, PropagationRule, ClassCall } from '../../facts/provenance.js';
 import type { TsExpressionDescriptor, PropagationRule, ClassCall } from '../../facts/provenance.js';
@@ -92,6 +93,7 @@ export interface HandleTypeEnv {
  * @param ownCalls the function's own calls (nested functions excluded)
  * @param provenanceMap the file's provenance so far
  * @param bindings the file's binding environment
+ * @param catalog what the file's ecosystem proves about imported and ambient names
  * @param typeEnv the declared-type inputs, when known
  * @returns the sorted, distinct parameter positions (empty when none)
  */
@@ -99,12 +101,13 @@ export function handleSinkPositions(
   ownCalls: readonly OwnCall[],
   provenanceMap: ReadonlyMap<string, ProvenanceEvidence>,
   bindings: ReadonlyMap<string, Binding>,
+  catalog: HandleCatalog,
   typeEnv?: HandleTypeEnv,
 ): number[] {
   const positions = new Set<number>();
   for (const call of ownCalls) {
     if (call.sqlParam === undefined || positions.has(call.sqlParam)) continue;
-    if (delegatesToProvenanced(call.callee, provenanceMap, bindings) || receiverIsTypedHandle(call.callee, bindings, typeEnv)) {
+    if (delegatesToProvenanced(call.callee, provenanceMap, bindings, catalog) || receiverIsTypedHandle(call.callee, bindings, catalog, typeEnv)) {
       positions.add(call.sqlParam);
     }
   }
@@ -118,6 +121,7 @@ export function handleSinkPositions(
 function receiverIsTypedHandle(
   callee: TsExpressionDescriptor | null,
   bindings: ReadonlyMap<string, Binding>,
+  catalog: HandleCatalog,
   typeEnv: HandleTypeEnv | undefined,
 ): boolean {
   if (!typeEnv?.declaredTypePackages || typeEnv.declaredTypePackages.size === 0) return false;
@@ -126,14 +130,13 @@ function receiverIsTypedHandle(
   if (!receiver || /^(this|super)\b/.test(receiver)) return false;
   const root = resolveDescriptorRoot(callee);
   if (root === null) return false;
-  const env = {
+  const env: RootResolutionEnv = {
+    catalog,
     provenance: new Map(),
     bindings,
     declaredTypePackages: typeEnv.declaredTypePackages,
     interfaceFields: typeEnv.interfaceFields,
-    adapter: undefined,
-    sourceCode: '',
-  } as unknown as RootResolutionEnv;
+  };
   const memberPath = deriveMemberPath(root, receiver, false);
   return classifyRootIdentifier(root, env, 0, memberPath.length > 0 ? { memberPath } : undefined) === 'handle';
 }
@@ -262,6 +265,7 @@ function delegatesToProvenanced(
   callee: TsExpressionDescriptor | null,
   provenanceMap: ReadonlyMap<string, ProvenanceEvidence>,
   bindings: ReadonlyMap<string, Binding>,
+  catalog: HandleCatalog,
 ): boolean {
   if (!callee) return false;
 
@@ -279,12 +283,7 @@ function delegatesToProvenanced(
     if (!receiverProvenanced) return false;
     const root = resolveDescriptorRoot(callee);
     if (root === null) return false;
-    const env = {
-      provenance: new Map(),
-      bindings,
-      adapter: undefined,
-      sourceCode: '',
-    } as unknown as RootResolutionEnv;
+    const env: RootResolutionEnv = { catalog, provenance: new Map(), bindings };
     return classifyRootIdentifier(root, env) !== 'not-handle';
   }
 
@@ -503,10 +502,11 @@ export function propagateProvenanceFromExtract(
 function detectDbWrappersFromExtract(
   extract: FileScopedProvenanceExtract,
   provenanceMap: Map<string, ProvenanceEvidence>,
+  catalog: HandleCatalog,
   typeEnv?: HandleTypeEnv,
 ): Map<string, ProvenanceEvidence> {
-  detectDbWrapperFunctionsFromExtract(extract, provenanceMap, typeEnv);
-  return detectDbWrapperClassesFromExtract(extract, provenanceMap);
+  detectDbWrapperFunctionsFromExtract(extract, provenanceMap, catalog, typeEnv);
+  return detectDbWrapperClassesFromExtract(extract, provenanceMap, catalog);
 }
 
 /**
@@ -514,11 +514,13 @@ function detectDbWrappersFromExtract(
  * D1 REST fetch, or delegates to a provenanced callee as a DB wrapper.
  * @param extract - The projection's wrapper classes and bindings.
  * @param provenanceMap - The provenance map to fold wrapper class names into.
+ * @param catalog - What the file's ecosystem proves about imported and ambient names.
  * @returns The map with any wrapper classes marked provenanced.
  */
 export function detectDbWrapperClassesFromExtract(
   extract: Pick<FileScopedProvenanceExtract, 'wrapperClasses' | 'bindings'>,
   provenanceMap: Map<string, ProvenanceEvidence>,
+  catalog: HandleCatalog,
 ): Map<string, ProvenanceEvidence> {
   for (const cls of extract.wrapperClasses) {
     if (provenanceMap.has(cls.name)) continue;
@@ -526,7 +528,7 @@ export function detectDbWrapperClassesFromExtract(
       if (cc.kind === 'new') {
         return cc.ctorName !== null && provenanceMap.has(cc.ctorName);
       }
-      return cc.isD1Rest || delegatesToProvenanced(cc.callee, provenanceMap, extract.bindings);
+      return cc.isD1Rest || delegatesToProvenanced(cc.callee, provenanceMap, extract.bindings, catalog);
     });
     if (isWrapper) {
       provenanceMap.set(cls.name, {
@@ -590,24 +592,26 @@ export function propagateForwardedSqlParams(
  * classes and returning functions, so the two need distinct mirrors.
  * @param extract - The provenance-free within-file projection (wrapper functions).
  * @param provenanceMap - The provenance map to fold wrapper names into.
+ * @param catalog - What the file's ecosystem proves about imported and ambient names.
  * @param typeEnv - The declared-type inputs for the handle sink, when known.
  * @returns The map with any function wrappers marked provenanced.
  */
 export function detectDbWrapperFunctionsFromExtract(
   extract: FileScopedProvenanceExtract,
   provenanceMap: Map<string, ProvenanceEvidence>,
+  catalog: HandleCatalog,
   typeEnv?: HandleTypeEnv,
 ): Map<string, ProvenanceEvidence> {
   const handleTypes = handleTypeEnvOf(extract, typeEnv);
   extract.wrapperFunctions.forEach((fn, i) => {
-    const sinks = handleSinkPositions(fn.ownCalls, provenanceMap, extract.bindings, handleTypes);
+    const sinks = handleSinkPositions(fn.ownCalls, provenanceMap, extract.bindings, catalog, handleTypes);
     if (provenanceMap.has(fn.name)) {
       growWrapperSqlParams(provenanceMap, fn.name, sinks);
       return;
     }
     const isWrapper =
       sinks.length > 0 ||
-      fn.ownCalls.some((call) => call.isD1Rest || delegatesToProvenanced(call.callee, provenanceMap, extract.bindings));
+      fn.ownCalls.some((call) => call.isD1Rest || delegatesToProvenanced(call.callee, provenanceMap, extract.bindings, catalog));
     if (isWrapper) {
       const sqlParams = mergePositions(fn.sqlParams, sinks);
       // `returningFunctions` is the same `findNodes` pass, index-aligned.
@@ -686,17 +690,18 @@ function detectDbReturningFunctionsFromExtract(
 }
 
 /**
- * Re-run `computeTsWithinFileProvenance`'s fixed point over a serializable
- * projection, with no AST. `classifyTsWithinFileProvenance(
- * extractTsWithinFileProvenance(ast, …), extraSeeds)` must equal
- * `computeTsWithinFileProvenance(ast, …, extraSeeds)` — pinned by the parity spec.
+ * The within-file provenance fixed point over a serializable projection, with
+ * no AST: import seeds, then propagation, wrappers and returned constructions
+ * until no new name is proven.
  * @param extract - The provenance-free within-file projection to classify.
+ * @param catalog - What the file's ecosystem proves about imported and ambient names.
  * @param extraSeeds - Additional cross-file provenanced names to seed the map with.
  * @param typeEnv - The declared-type inputs for the handle sink, when known.
  * @returns The file's provenance map after the fixed point converges.
  */
 export function classifyTsWithinFileProvenance(
   extract: FileScopedProvenanceExtract,
+  catalog: HandleCatalog,
   extraSeeds: ReadonlyMap<string, ProvenanceEvidence> = new Map(),
   typeEnv?: HandleTypeEnv,
 ): Map<string, ProvenanceEvidence> {
@@ -710,7 +715,7 @@ export function classifyTsWithinFileProvenance(
   for (let pass = 0; pass < MAX_PASSES; pass++) {
     const before = prov.size;
     prov = propagateProvenanceFromExtract(extract, prov);
-    prov = detectDbWrappersFromExtract(extract, prov, typeEnv);
+    prov = detectDbWrappersFromExtract(extract, prov, catalog, typeEnv);
     prov = detectDbReturningFunctionsFromExtract(extract, prov);
     if (prov.size === before) break;
   }

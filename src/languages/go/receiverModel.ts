@@ -1,6 +1,7 @@
 /**
  * Moved from phase/receiverConsumers.ts.
  */
+import { EMPTY_HANDLE_CATALOG } from '../vocabulary.js';
 import path from 'node:path';
 import type { ProvenanceEvidence } from '../provenance/provenance.js';
 import { identifyHandle, type HandleVerdict } from '../provenance/handleIdentification.js';
@@ -20,6 +21,7 @@ export function foldGoReceiverEnvironment(opts: FoldOptions): FoldResult {
   const goExtract = packageScopedExtracts.get(file);
   return {
     language: 'go',
+    catalog: EMPTY_HANDLE_CATALOG,
     dbProvenanced: seed,
     bindings: new Map(),
     bindingsByScope: new Map(),

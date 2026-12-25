@@ -47,7 +47,6 @@ import {
   getCallExpressionCallee,
   getMemberExpressionReceiver,
   extractMemberExpressionProperty,
-  collectLocalFunctionNames,
 } from '../provenance/provenance.js';
 import { resolveReceiverRoot } from '../provenance/receiverRoot.js';
 import { extractImportSpecifiers } from './importSpecifiers.js';
@@ -156,7 +155,7 @@ export function extractSchemaUsageCandidates(file: ReaderFile): SchemaUsageCandi
   // function declared in this file (a wrapper learned here) or an imported name
   // (a wrapper learned in its module and seeded across the import). Argument
   // readings are carried for calls to these alone.
-  const wrapperCandidates = new Set<string>(collectLocalFunctionNames(ast, adapter, source));
+  const wrapperCandidates = new Set<string>(vocabularyOf(adapter, 'receiverInference').localFunctionNames(ast, adapter, source));
   for (const imp of extractImportSpecifiers(file)) {
     for (const spec of imp.specifiers) wrapperCandidates.add(spec.alias ?? spec.name);
   }

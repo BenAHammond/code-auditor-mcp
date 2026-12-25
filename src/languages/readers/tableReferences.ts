@@ -7,7 +7,7 @@ import { receiverIsThisRooted } from './dataAccessSyntax.js';
 import { getRawNode } from '../tree-sitter/rawNode.js';
 import { opensFunctionScope } from '../functionIdentity.js';
 import type { AST, LanguageAdapter, ASTNode, ResolvedConstant } from '../types.js';
-import { getCallExpressionCallee, functionParameterNames, handleSinkParam, isBareCallableFunction } from '../provenance/provenance.js';
+import { getCallExpressionCallee } from '../provenance/provenance.js';
 import type { ProvenanceContext } from '../provenance/provenance.js';
 import { isReceiverRootArgument, resolveReceiverRoot } from '../provenance/receiverRoot.js';
 import type { RootResolutionEnv } from '../provenance/receiverRoot.js';
@@ -891,9 +891,11 @@ function compactArgumentText(text: string): string {
  * where it is called. A parameter of an anonymous callback cannot be forwarded.
  */
 function isForwardableParameter(node: ASTNode, name: string, adapter: LanguageAdapter, sourceCode: string): boolean {
+  const forwarding = adapter.vocabulary?.sqlForwarding;
+  if (!forwarding) return false;
   for (let cur = node.parent; cur; cur = cur.parent) {
     if (!opensFunctionScope(cur, adapter)) continue;
-    if (functionParameterNames(cur, adapter, sourceCode).includes(name)) return !!adapter.getNodeName(cur);
+    if (forwarding.parameterNames(cur, adapter, sourceCode).includes(name)) return !!adapter.getNodeName(cur);
   }
   return false;
 }
@@ -954,7 +956,7 @@ function readSqlArgument(arg: ASTNode, ast: AST, adapter: LanguageAdapter, sourc
  * the handle sink a wrapper learns its SQL parameter from (`raw(db, sql)` →
  * `db.prepare(sql)`): the call's nearest enclosing function, when a bare call
  * reaches it by name and the call is a sink for one of its parameters
- * ({@link handleSinkParam}). The same reading the extract's own-call projection
+ * (the language's `sqlForwarding.sinkParam`). The same reading the extract's own-call projection
  * makes, so a position learned there is the position named here.
  *
  * @param callNode The member call.
@@ -967,12 +969,14 @@ export function sqlParameterOwner(
   adapter: LanguageAdapter,
   sourceCode: string,
 ): { fn: string; index: number } | null {
+  const forwarding = adapter.vocabulary?.sqlForwarding;
+  if (!forwarding) return null;
   let fn: ASTNode | undefined = callNode.parent;
   while (fn && !opensFunctionScope(fn, adapter)) fn = fn.parent;
-  if (!fn || !isBareCallableFunction(fn)) return null;
+  if (!fn || !forwarding.bareCallable(fn)) return null;
   const name = adapter.getNodeName(fn);
   if (!name) return null;
-  const index = handleSinkParam(callNode, functionParameterNames(fn, adapter, sourceCode), adapter, sourceCode);
+  const index = forwarding.sinkParam(callNode, forwarding.parameterNames(fn, adapter, sourceCode), adapter, sourceCode);
   return index === null ? null : { fn: name, index };
 }
 

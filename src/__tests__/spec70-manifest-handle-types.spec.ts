@@ -14,7 +14,7 @@ import { initializeLanguages, initParsers, LanguageRegistry } from '../languages
 import { parseFile } from '../languages/adapterBridge.js';
 import { extractDBProvenancedImports } from '../languages/provenance/provenance.js';
 import { classifyRootIdentifier, type RootResolutionEnv, type Binding } from '../languages/provenance/receiverRoot.js';
-import { handleTypesForPackage, isDbHandleTypeName, DB_HANDLE_TYPES, DB_PACKAGES } from '../languages/provenance/tsEcosystem.js';
+import { handleTypesForPackage, isDbHandleTypeName, DB_HANDLE_TYPES, DB_PACKAGES } from '../languages/typescript/tsEcosystem.js';
 
 beforeAll(async () => {
   initializeLanguages();

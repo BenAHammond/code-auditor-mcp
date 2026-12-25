@@ -30,7 +30,7 @@
 import type { AST, LanguageAdapter, ASTNode, DeclaredBinding } from '../types.js';
 import type { ProvenanceEvidence } from './provenance.js';
 import { vocabularyOf } from '../vocabulary.js';
-import { isNodeBuiltin, isDbHandleTypeName, dbHandlePackagesForName, handleTypesForPackage, JS_GLOBALS } from './tsEcosystem.js';
+import type { HandleCatalog } from '../vocabulary.js';
 
 export type { BindingKind, ImportKind, ValueDescriptor } from '../../facts/provenance.js';
 import type { Binding, BindingKind, ImportKind, ValueDescriptor } from '../../facts/provenance.js';
@@ -75,6 +75,8 @@ export type { Binding } from '../../facts/provenance.js';
 
 /** Per-file resolution inputs the classifier reads. */
 export interface RootResolutionEnv {
+  /** What the file's ecosystem proves about imported and ambient names. */
+  catalog: HandleCatalog;
   /** Already-provenanced DB handles (package imports + propagation + wrappers). */
   provenance: ReadonlyMap<string, ProvenanceEvidence>;
   /** name → binding (import / declaration / parameter / field). */
@@ -659,8 +661,8 @@ function classifyImportSource(
   // 'drizzle-orm'` is provably NOT a handle, `import { Pool } from 'pg'` is. An
   // unrecognized package reached by resolution reports cannot-fire (Spec 70 R4),
   // never a guessed clean.
-  if (isNodeBuiltin(source)) return 'not-handle';
-  const handles = handleTypesForPackage(source);
+  if (env.catalog.isPlatformModule(source)) return 'not-handle';
+  const handles = env.catalog.handleTypesFor(source);
   if (handles) {
     if (importKind === 'default' || importKind === 'namespace') return 'handle';
     return handles.has(name) ? 'handle' : 'not-handle';
@@ -712,7 +714,7 @@ function classifyTypeText(typeText: string, env: RootResolutionEnv, depth: numbe
   // A JS builtin global type (`Map`, `Set`, `Buffer`, `Date`, `Promise`, `String`,
   // …) is provably not a DB handle — the global object's own names, enumerated at
   // load, never a hand-written list.
-  if (JS_GLOBALS.has(base)) return 'not-handle';
+  if (env.catalog.isGlobalName(base)) return 'not-handle';
   // Resolve a handle-candidate type name to its *origin* before consulting the
   // manifest (Spec 70 criterion 9 — the lookup keys on package AND type). A bare
   // name match against the flattened handle-name set would credit a project's own
@@ -727,7 +729,7 @@ function classifyTypeText(typeText: string, env: RootResolutionEnv, depth: numbe
   const binding = env.bindings.get(base);
   if (binding) {
     if (binding.kind === 'import') {
-      const handles = handleTypesForPackage(binding.source ?? '');
+      const handles = env.catalog.handleTypesFor(binding.source ?? '');
       if (handles?.has(base)) return 'handle';
       // A type from a *declared* package the database manifest does not list
       // (`UseFormReturn` from `react-hook-form`) is disproved the same way a value
@@ -751,15 +753,15 @@ function classifyTypeText(typeText: string, env: RootResolutionEnv, depth: numbe
     // variable / parameter / field / function bind only a *value*, not a type,
     // so a type annotation naming one still refers to the ambient type.
   }
-  if (isDbHandleTypeName(base)) {
+  const declaring = env.catalog.packagesDeclaringHandleType(base);
+  if (declaring) {
     // The ambient arm (Spec 70 criterion 9, Item 3): an unbound handle-type name
     // is credited only when a manifest package that declares it is a declared
     // dependency of the project (package.json deps/devDeps or tsconfig `types`).
     // Otherwise the name resolved to nothing — cannot-fire, never a guessed
     // clean — and the cause is recorded for `resolveRoot`'s reason.
-    const declaring = dbHandlePackagesForName(base);
     const declared = env.declaredTypePackages;
-    if (declaring && declared && [...declaring].some((pkg) => declared.has(pkg))) {
+    if (declared && [...declaring].some((pkg) => declared.has(pkg))) {
       return 'handle';
     }
     env.ambientRejectionReason = `type \`${base}\` resolves to nothing (its declaring package is not a declared dependency)`;

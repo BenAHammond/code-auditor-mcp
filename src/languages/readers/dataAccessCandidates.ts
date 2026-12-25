@@ -9,7 +9,7 @@ import type { AST, LanguageAdapter, ASTNode, DynamicPart } from '../types.js';
 import { buildHandleEnv, getCallExpressionCallee, getMemberExpressionReceiver, extractMemberExpressionProperty } from '../provenance/provenance.js';
 import type { ProvenanceContext, DetectionMode } from '../provenance/provenance.js';
 import { extractStaticSql, nodeEnclosesSpan, isTemplateLiteral, isTaggedTemplateSqlCall } from '../provenance/sqlLiteral.js';
-import { isOrmMethod } from '../provenance/tsEcosystem.js';
+import { isOrmMethod } from '../orm/ormMethods.js';
 import { resolveReceiverRoot } from '../provenance/receiverRoot.js';
 import type { RootResolutionEnv } from '../provenance/receiverRoot.js';
 import type { PackageResolutionEnv } from '../provenance/packageBindings.js';

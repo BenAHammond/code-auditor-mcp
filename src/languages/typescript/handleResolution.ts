@@ -2,6 +2,7 @@
  * TypeScript-family handle resolution: how a call's receiver is proven a
  * database handle in a TypeScript, TSX or JavaScript file.
  */
+import { TS_HANDLE_CATALOG } from './tsEcosystem.js';
 import type { ResolutionImplementation } from '../provenance/handleIdentification.js';
 import { describeUnprovenCause } from '../provenance/handleIdentification.js';
 import { classifyRootIdentifier, deriveMemberPath, deriveThisMemberPath, literalBoundRootReason, type RootResolutionEnv } from '../provenance/receiverRoot.js';
@@ -62,7 +63,7 @@ export const typescriptResolution: ResolutionImplementation = {
     if (extract.kind !== 'file-scoped') {
       throw new Error(`TypeScript resolution classified a ${extract.kind} within-file extract`);
     }
-    return classifyTsWithinFileProvenance(extract.projection, extraSeeds, typeEnv);
+    return classifyTsWithinFileProvenance(extract.projection, TS_HANDLE_CATALOG, extraSeeds, typeEnv);
   },
 };
 
