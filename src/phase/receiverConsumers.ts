@@ -16,10 +16,10 @@
  */
 
 import { DEFAULT_SCHEMA_CONFIG } from '../analyzers/universal/schema/config.js';
-import { supportForFile, receiverModelFor, importedGuardSurface } from './languageSupport.js';
+import { supportForFile, receiverModelFor, importedGuardSurface, type LanguageSupport } from './languageSupport.js';
 import { judgeQuerySecurity } from '../core/querySecurity.js';
 import { repeatsPerItem, statementIsABatch } from '../languages/dataAccess/loopRepetition.js';
-import type { GuardSurface } from '../languages/languageSupportTypes.js';
+import type { GuardSurface, ImportAliases } from '../languages/languageSupportTypes.js';
 import type { LoopQueryFact, ReceiverProvenanceFact, ResolvedQuery, UnresolvedQuerySite } from './types.js';
 import type { DataAccessCallCandidate, LoopQueryRawCandidate, GoCallOnResult } from '../facts/dataAccess.js';
 import type { DbCallCandidate, FunctionSpanFact, SchemaUsageCandidatesFact, SchemaUsageFact, StringFragmentFact, TableReference } from '../facts/schema.js';
@@ -36,7 +36,7 @@ import { identifyHandle, admitsDbCallSite, type HandleVerdict, type PackageScope
 import { parseSqlTables, sqlAtPositions, querySqlTexts, isLearnedSqlParameter, mergeTextReadings, type UnparseableSql } from '../analyzers/universal/schema/codeAnalysis.js';
 import type { UnresolvedQuery } from '../languages/readers/tableReferences.js';
 import { parseSql, isSqlEvidence, DEFAULT_SQL_DIALECT, extractTableNames, maxJoinedTables, selectedColumns, whereFacts, isWriteStatement, isMassWriteStatement, isUpsertStatement, whereColumnRefs, whereKeyPlaceholders, whereBindsCallerValue, insertTargetTable, isDdlStatementKind, rawInsertColumnsFromAst } from '../languages/sql/sqlAst.js';
-import { describeUnprovenReceiver, resolveSpecifier, inRepoFileSet, makeHeritageResolver, type TsconfigPathMap, type UnprovenQueryReceiver } from '../languages/receiverResolution.js';
+import { describeUnprovenReceiver, inRepoFileSet, type UnprovenQueryReceiver } from '../languages/receiverResolution.js';
 import { SpecifierResolver, FileReceiverEnv, rehydrateReceiverActivity, NonDbProof, HandleIdentity, dialectForEvidence, resolveSiteDialectFromReceiver, classifyCallType, nextSymbol, ReceiverModel, classifyBuildProvenance, FoldResult } from '../languages/provenance/receiverModel.js';
 
 /** Paths always in database context, whatever their content. */
@@ -81,7 +81,7 @@ export interface ReceiverResolution {
    *  to `handle`, because `interfaceFields` is per-file only. */
   ambientInterfaceFields?: ReadonlyMap<string, ReadonlyMap<string, string>>;
   projectRoot?: string;
-  tsconfig?: TsconfigPathMap;
+  tsconfig?: ImportAliases;
   /** True for a scoped (changed/files/git) run (`PhaseInfra.scoped`): relative
    *  and alias specifiers resolve against the repository on disk, not just the
    *  parsed scope, so an import of an in-repo file outside the diff is not
@@ -136,6 +136,26 @@ function fileReceiverEnv(fold: FileReceiverFold, tail: ResolutionTail): FileRece
 }
 
 /**
+ * The run's heritage-field resolvers, one per language support and built on
+ * first use: a file's class fields inherited from outside the repository are
+ * read by its own language's reader (TypeScript reads `.d.ts` declarations).
+ * @param projectRoot - The project root, when known.
+ * @param declaredTypePackages - The project's declared packages.
+ * @returns The resolver for a file, or undefined when its language has none.
+ */
+function heritageResolverFor(
+  projectRoot: string | undefined,
+  declaredTypePackages: ReadonlySet<string> | undefined,
+): (file: string) => HeritageFieldResolver | undefined {
+  const built = new Map<LanguageSupport, HeritageFieldResolver | undefined>();
+  return (file) => {
+    const support = supportForFile(file);
+    if (!built.has(support)) built.set(support, support.heritageFields?.(projectRoot, declaredTypePackages) ?? undefined);
+    return built.get(support);
+  };
+}
+
+/**
  * Build the single specifier-resolution seam the consumers thread into
  * `identifyHandle`'s TS env: one `filesByPath` set derived once from the
  * within-file facts, so the four specifier kinds (relative, tsconfig-`paths`,
@@ -147,7 +167,7 @@ function fileReceiverEnv(fold: FileReceiverFold, tail: ResolutionTail): FileRece
 function makeSpecifierResolver(
   withinFacts: readonly WithinFileProvenanceFact[],
   projectRoot: string | undefined,
-  tsconfig: TsconfigPathMap | undefined,
+  tsconfig: ImportAliases | undefined,
   scoped: boolean | undefined,
 ): ((source: string, importerPath: string) => SpecifierResolution | null) | null {
   if (!projectRoot) return null;
@@ -164,7 +184,8 @@ function makeSpecifierResolver(
     const key = `${source}\u0000${importerPath}`;
     const hit = cache.get(key);
     if (hit !== undefined) return hit;
-    const resolved = resolveSpecifier(source, importerPath, filesByPath, projectRoot, tsconfig);
+    const resolve = supportForFile(importerPath).resolveImport;
+    const resolved = resolve ? resolve(source, importerPath, filesByPath, projectRoot, tsconfig) : null;
     cache.set(key, resolved);
     return resolved;
   };
@@ -578,7 +599,7 @@ export function classifySchemaUsage(
   const dbPackages = dbBindingScopes(seeds);
   const activityByFile = new Map(activityFacts.map((f) => [f.file, f]));
   const resolver = makeSpecifierResolver(withinFacts, projectRoot, tsconfig, resolution.scoped);
-  const heritageResolver = makeHeritageResolver(projectRoot, declaredTypePackages) ?? undefined;
+  const heritageResolver = heritageResolverFor(projectRoot, declaredTypePackages);
 
   const out: SchemaUsageFact[] = [];
   const proof: NonDbProof = { resolve: resolver, analyzedFunctions: analyzedFunctionsOf(withinFacts) };
@@ -610,7 +631,7 @@ export function classifySchemaUsage(
     const resolveImport = resolver ? (source: string) => resolver(source, cand.file) : undefined;
     const env = fileReceiverEnv(
       { language, catalog, dbProvenanced, bindings, bindingsByScope, packageEnv, interfaceFields },
-      { sqlDialect, declaredTypePackages, ambientInterfaceFields, resolveImport, resolveHeritageField: heritageResolver },
+      { sqlDialect, declaredTypePackages, ambientInterfaceFields, resolveImport, resolveHeritageField: heritageResolver(cand.file) },
     );
 
     // (1) Tagged-template SQL — re-admit by the tag's package dialect, parse.
@@ -675,7 +696,7 @@ export function classifyUnresolvedQuerySites(
   const dbPackages = dbBindingScopes(seeds);
   const activityByFile = new Map(activityFacts.map((f) => [f.file, f]));
   const resolver = makeSpecifierResolver(withinFacts, projectRoot, tsconfig, resolution.scoped);
-  const heritageResolver = makeHeritageResolver(projectRoot, declaredTypePackages) ?? undefined;
+  const heritageResolver = heritageResolverFor(projectRoot, declaredTypePackages);
 
   const out: UnresolvedQuerySite[] = [];
   const proof: NonDbProof = { resolve: resolver, analyzedFunctions: analyzedFunctionsOf(withinFacts) };
@@ -691,7 +712,7 @@ export function classifyUnresolvedQuerySites(
     const resolveImport = resolver ? (source: string) => resolver(source, cand.file) : undefined;
     const env = fileReceiverEnv(
       { language, catalog, dbProvenanced, bindings, bindingsByScope, packageEnv, interfaceFields },
-      { sqlDialect, declaredTypePackages, ambientInterfaceFields, resolveImport, resolveHeritageField: heritageResolver },
+      { sqlDialect, declaredTypePackages, ambientInterfaceFields, resolveImport, resolveHeritageField: heritageResolver(cand.file) },
     );
     for (const call of cand.dbCalls) {
       const positional = wrapperCallSql(call, env, cand.sourceCode);
@@ -751,7 +772,7 @@ export function classifyUnparseableSql(
   const dbPackages = dbBindingScopes(seeds);
   const activityByFile = new Map(activityFacts.map((f) => [f.file, f]));
   const resolver = makeSpecifierResolver(withinFacts, projectRoot, tsconfig, resolution.scoped);
-  const heritageResolver = makeHeritageResolver(projectRoot, declaredTypePackages) ?? undefined;
+  const heritageResolver = heritageResolverFor(projectRoot, declaredTypePackages);
 
   const out: Array<UnparseableSql & { file: string }> = [];
   const proof: NonDbProof = { resolve: resolver, analyzedFunctions: analyzedFunctionsOf(withinFacts) };
@@ -768,7 +789,7 @@ export function classifyUnparseableSql(
     const resolveImport = resolver ? (source: string) => resolver(source, cand.file) : undefined;
     const env = fileReceiverEnv(
       { language, catalog, dbProvenanced, bindings, bindingsByScope, packageEnv, interfaceFields },
-      { sqlDialect, declaredTypePackages, ambientInterfaceFields, resolveImport, resolveHeritageField: heritageResolver },
+      { sqlDialect, declaredTypePackages, ambientInterfaceFields, resolveImport, resolveHeritageField: heritageResolver(cand.file) },
     );
 
     // (1) Tagged-template SQL — re-admit by the tag's package dialect, parse.
@@ -1043,7 +1064,7 @@ export function classifyDataAccessCalls(
   const surfaceByFile = scopeSurfaceByFile(resolution.packageBindingFacts ?? []);
   const importedGuards = projectRoot ? importedGuardSurface(resolution.exportFacts ?? [], projectRoot, resolution.scoped ?? false) : null;
   const resolver = makeSpecifierResolver(withinFacts, projectRoot, tsconfig, resolution.scoped);
-  const heritageResolver = makeHeritageResolver(projectRoot, declaredTypePackages) ?? undefined;
+  const heritageResolver = heritageResolverFor(projectRoot, declaredTypePackages);
 
   // Group candidates by file, preserving the raw fact's (input-file) order.
   const byFile = new Map<string, DataAccessCallCandidate[]>();
@@ -1070,7 +1091,7 @@ export function classifyDataAccessCalls(
     const resolveImport = resolver ? (source: string) => resolver(source, file) : undefined;
     const env = fileReceiverEnv(
       { language, catalog, dbProvenanced, bindings, bindingsByScope, packageEnv, interfaceFields },
-      { sqlDialect, declaredTypePackages, ambientInterfaceFields, resolveImport, resolveHeritageField: heritageResolver },
+      { sqlDialect, declaredTypePackages, ambientInterfaceFields, resolveImport, resolveHeritageField: heritageResolver(file) },
     );
 
     // 1. Discovery filter — `isDbCallCandidate`, re-folding the handle verdict.
@@ -1131,7 +1152,7 @@ export function classifyLoopQueries(
   const seeds = rehydrateReceiverProvenance(provenance);
   const activityByFile = new Map(activityFacts.map((f) => [f.file, f]));
   const resolver = makeSpecifierResolver(withinFacts, projectRoot, tsconfig, resolution.scoped);
-  const heritageResolver = makeHeritageResolver(projectRoot, declaredTypePackages) ?? undefined;
+  const heritageResolver = heritageResolverFor(projectRoot, declaredTypePackages);
 
   const byFile = new Map<string, LoopQueryRawCandidate[]>();
   for (const cand of candidates) {
@@ -1155,7 +1176,7 @@ export function classifyLoopQueries(
     const resolveImport = resolver ? (source: string) => resolver(source, file) : undefined;
     const env = fileReceiverEnv(
       { language, catalog, dbProvenanced, bindings, bindingsByScope, packageEnv, interfaceFields },
-      { sqlDialect, declaredTypePackages, ambientInterfaceFields, resolveImport, resolveHeritageField: heritageResolver },
+      { sqlDialect, declaredTypePackages, ambientInterfaceFields, resolveImport, resolveHeritageField: heritageResolver(file) },
     );
     for (const cand of fileCands) {
       const verdict = reFoldHandleVerdict(loopQueryIdentity(cand), env, file, verdictCache);
@@ -1220,7 +1241,7 @@ export function classifyUnprovenQueryReceivers(
   const seeds = rehydrateReceiverProvenance(provenance);
   const activityByFile = new Map(activityFacts.map((f) => [f.file, f]));
   const resolver = makeSpecifierResolver(withinFacts, projectRoot, tsconfig, resolution.scoped);
-  const heritageResolver = makeHeritageResolver(projectRoot, declaredTypePackages) ?? undefined;
+  const heritageResolver = heritageResolverFor(projectRoot, declaredTypePackages);
 
   const byFile = new Map<string, DataAccessCallCandidate[]>();
   for (const cand of candidates) {
@@ -1247,7 +1268,7 @@ export function classifyUnprovenQueryReceivers(
     const resolveImport = resolver ? (source: string) => resolver(source, file) : undefined;
     const env = fileReceiverEnv(
       { language, catalog, dbProvenanced, bindings, bindingsByScope, packageEnv, interfaceFields },
-      { sqlDialect, declaredTypePackages, ambientInterfaceFields, resolveImport, resolveHeritageField: heritageResolver },
+      { sqlDialect, declaredTypePackages, ambientInterfaceFields, resolveImport, resolveHeritageField: heritageResolver(file) },
     );
     const admitted: { cand: DataAccessCallCandidate; verdict: Extract<HandleVerdict, { kind: 'unproven' }> }[] = [];
     for (const cand of fileCands) {
@@ -1314,14 +1335,7 @@ export function classifyUnprovenQueryReceivers(
       const receiver = id.receiver ?? id.root ?? '(unknown)';
       const root = id.root ?? receiver;
       const method = id.method ?? '';
-      const reason = describeUnprovenReceiver(
-        receiver,
-        method,
-        root,
-        verdict.reason,
-        cand.isQueryBuilderShape,
-        model.language,
-      );
+      const reason = describeUnprovenReceiver(method, cand.isQueryBuilderShape, model.describeReceiver(receiver, root, verdict.reason));
       out.push({ file, line: cand.line, receiver, root, method, reason });
     }
   }

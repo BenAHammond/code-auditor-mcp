@@ -197,7 +197,26 @@ export function passesFileGateRehydrated(
   return hasSqlTag;
 }
 
+/**
+ * The TypeScript clause naming an unproven receiver: one shape per receiver
+ * chain (a class field, a compound reference, a bare name).
+ * @param receiver - The receiver chain text.
+ * @param root - Its leftmost root identifier.
+ * @param cause - Why the root is unproven.
+ * @returns The clause.
+ */
+function describeTsReceiver(receiver: string, root: string, cause: string): string {
+  if (receiver.startsWith('this.') || receiver.startsWith('super.')) {
+    return `receiver \`${receiver}\` is a class field whose root \`${root}\` ${cause}`;
+  }
+  if (receiver.includes('.')) {
+    return `receiver \`${receiver}\` is a runtime binding / compound reference whose root \`${root}\` ${cause}`;
+  }
+  return `receiver \`${receiver}\` has no in-repo declaration traceable to a DB handle (root \`${root}\` ${cause})`;
+}
+
 /** TypeScript's receiver model: bindings are per file. */
 export const FILE_SCOPED_MODEL: ReceiverModel = {
+  describeReceiver: describeTsReceiver,
   language: 'typescript', fold: foldTsReceiverEnvironment, passesDbContext: tsPassesDbContext, verdict: fileScopedHandleVerdict,
 };

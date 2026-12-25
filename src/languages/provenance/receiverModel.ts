@@ -394,4 +394,7 @@ export interface ReceiverModel {
   passesDbContext(file: string, hasSqlTag: boolean, evidence: DbContextEvidence): boolean;
   /** Whether an identified call site's receiver is a database handle. */
   verdict(id: HandleIdentity, env: FileReceiverEnv): HandleVerdict | null;
+  /** The clause naming an unproven receiver, its root and why it is unproven
+   *  (`cause` is the combined verdict reason, passed through whole). */
+  describeReceiver(receiver: string, root: string, cause: string): string;
 }

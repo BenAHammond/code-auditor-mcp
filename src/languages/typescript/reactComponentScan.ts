@@ -5,7 +5,8 @@
 import { walkEach } from '../astWalk.js';
 import type { ComponentMetadata, JsxElementDetail, JsxAttributeDetail, UnkeyedListElement } from '../../types.js';
 import { isReactComponent, detectComponentType, getComponentName, extractHooks, extractPropTypes, extractComponentImports, isBuiltInHook, memoWrappedNames } from './reactDetection.js';
-import { walkAST, getLineAndColumn, getNodeText, calculateComplexity } from '../adapterBridge.js';
+import { walkAST, getLineAndColumn, getNodeText } from '../adapterBridge.js';
+import { calculateComplexity } from './complexitySyntax.js';
 import { isExported } from './tsDeclarations.js';
 import type { AST, ASTNode } from '../types.js';
 import { isFunctionType } from '../tree-sitter/converter.js';

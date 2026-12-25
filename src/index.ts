@@ -69,6 +69,7 @@ export {
 
 // Analyzer utilities
 export * from './analyzers/analyzerUtils.js';
+export * from './languages/typescript/publicApi.js';
 
 // Report Generators
 export { 

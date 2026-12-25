@@ -24,7 +24,7 @@ import { initializeLanguages, initParsers } from '../languages/index.js';
 import { LanguageRegistry } from '../languages/LanguageRegistry.js';
 import { parseFile } from '../languages/adapterBridge.js';
 import type { AST, LanguageAdapter } from '../languages/types.js';
-import { isProvablyNonDbDeclaration } from '../languages/receiverResolution.js';
+import { isProvablyNonDbDeclaration } from '../languages/typescript/specifierResolution.js';
 import {
   checkUnprovenQueryReceivers,
   checkUnresolvedReceiverImports,

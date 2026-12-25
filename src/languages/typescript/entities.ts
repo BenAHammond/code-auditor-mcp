@@ -7,7 +7,8 @@
 import { walkEach, walkASTNodes } from '../astWalk.js';
 import type { AST, ASTNode } from '../types.js';
 import type { CrossLanguageEntity, ParameterInfo } from '../../facts/crossLanguage.js';
-import { walkAST, getNodeText, getFieldNode, calculateComplexity } from '../adapterBridge.js';
+import { walkAST, getNodeText, getFieldNode } from '../adapterBridge.js';
+import { calculateComplexity } from './complexitySyntax.js';
 import { isExported } from './tsDeclarations.js';
 import { tsDeclaredUnused } from './unusedSuppression.js';
 import { clSignatureText, clBodyText, clNodeName, clEntityId, clCollectCallees, clCalleePath, clMakeFunction, IDENT_PATH, type EntityGrammar } from '../entityExtraction.js';

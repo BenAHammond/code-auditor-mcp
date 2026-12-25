@@ -9,10 +9,12 @@
  * named.
  */
 
+import type { SpecifierResolution, HeritageFieldResolver } from '../languages/provenance/receiverRoot.js';
+import { resolveSpecifier, makeHeritageResolver } from '../languages/typescript/specifierResolution.js';
 import { formatFor } from './formats.js';
 import type { AstFile, FactShapes, FloatingCallFact } from './types.js';
 import { extractFunctionIndex, extractTestFileRoot } from '../languages/readers/functionIndex.js';
-import type { CallResolver, DependencyJudgement, DeprecationNotes, GuardSurface } from '../languages/languageSupportTypes.js';
+import type { CallResolver, DependencyJudgement, DeprecationNotes, GuardSurface, ImportAliases } from '../languages/languageSupportTypes.js';
 import { isPackageSpecifier } from '../languages/typescript/moduleSpecifier.js';
 import { tsGuardSurface } from '../languages/typescript/importedGuards.js';
 import { fillGoPackageNames } from '../languages/go/goSqlSafety.js';
@@ -100,10 +102,19 @@ export interface LanguageSupport {
   /** The scope whose files share bindings, so a name bound in one is in reach
    *  in all (Go: the package directory); null when a file's bindings are its own. */
   bindingScope(file: string): string | null;
+  /** Where an import specifier of a file-scoped receiver resolves: an in-repo
+   *  file, a vendor declaration, or unresolved; absent → the language's
+   *  receivers resolve by package instead. */
+  resolveImport?(specifier: string, importer: string, files: ReadonlySet<string>, projectRoot: string | undefined, aliases: ImportAliases | undefined): SpecifierResolution;
+  /** The run's reader of class fields a receiver inherits from a declaration
+   *  outside the repository; absent or null when the language has none. */
+  heritageFields?(projectRoot: string | undefined, declaredPackages: ReadonlySet<string> | undefined): HeritageFieldResolver | null;
 }
 
 const TYPESCRIPT: LanguageSupport = {
   language: 'typescript',
+  resolveImport: resolveSpecifier,
+  heritageFields: makeHeritageResolver,
   modules: (options) => ({
     resolve(dep, sourceFile) {
       const { classification, resolvedPath } = TS_MODULE_SYSTEM.classify(dep, sourceFile, {

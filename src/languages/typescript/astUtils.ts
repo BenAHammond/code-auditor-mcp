@@ -9,13 +9,13 @@
  * For source-code-dependent operations, `sourceCode: string` is passed separately.
  */
 
+import { calculateComplexity as bridgeCalculateComplexity } from './complexitySyntax.js';
 import type { ASTNode, AST, ImportInfo, ImportSpecifier } from '../types.js';
 import { ExportInfo } from '../../types.js';
 import {
   findNodes,
   getNodeText,
   getLineAndColumn as bridgeGetLineAndColumn,
-  calculateComplexity as bridgeCalculateComplexity,
 } from '../adapterBridge.js';
 import { isExported as bridgeIsExported, hasModifier } from './tsDeclarations.js';
 

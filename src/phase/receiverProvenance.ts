@@ -22,15 +22,17 @@
  * `spec70-unresolved-query-parity.spec.ts`.
  */
 
-import { supportForFile } from './languageSupport.js';
 import path from 'node:path';
+import { supportForFile } from './languageSupport.js';
 import type { WithinFileProvenanceFact, FileScopedProvenanceProjection, PackageScopedProvenanceProjection, ProvenanceEvidenceFact } from '../facts/provenance.js';
 import type { ImportSpecifiersFact, ExportSymbolFact } from '../facts/imports.js';
 import type { GoPackageBindingFact, GoPackageBinding } from '../facts/packageBindings.js';
 import { type ProvenanceEvidence } from '../languages/provenance/provenance.js';
 import { resolutionFor, type WithinFileProvenanceExtract, type PackageScopedProvenanceExtract } from '../languages/provenance/handleIdentification.js';
 import { type FileScopedProvenanceExtract } from '../languages/provenance/tsExpressionDescriptor.js';
-import { resolveSpecifier, inRepoFileSet, type FileProvenance, type FileExports, type UnresolvedImport, type TsconfigPathMap } from '../languages/receiverResolution.js';
+import { inRepoFileSet, type FileProvenance, type FileExports, type UnresolvedImport } from '../languages/receiverResolution.js';
+import type { ImportAliases } from '../languages/languageSupportTypes.js';
+import type { SpecifierResolution } from '../languages/provenance/receiverRoot.js';
 import type { PackageBinding } from '../languages/provenance/receiverModel.js';
 import { bindingFromFact } from '../languages/provenance/receiverModel.js';
 
@@ -239,7 +241,7 @@ export function computeReceiverProvenance(
   importFacts: readonly ImportSpecifiersFact[],
   exportFacts: readonly ExportSymbolFact[],
   packageBindingFacts: readonly GoPackageBindingFact[],
-  resolution: { projectRoot?: string; tsconfig?: TsconfigPathMap; scoped?: boolean; declaredTypePackages?: ReadonlySet<string> } = {},
+  resolution: { projectRoot?: string; tsconfig?: ImportAliases; scoped?: boolean; declaredTypePackages?: ReadonlySet<string> } = {},
 ): { fileProvenance: FileProvenance; fileExports: FileExports; unresolvedImports: UnresolvedImport[] } {
   const { projectRoot, tsconfig, scoped, declaredTypePackages } = resolution;
   // A wrapper's handle sink may prove its receiver by declared type.
@@ -284,7 +286,7 @@ export function computeReceiverProvenance(
       const file = fact.file;
       const extraSeeds = new Map<string, ProvenanceEvidence>();
       for (const imp of importsByFile.get(file) ?? []) {
-        const target = resolveSpecifier(imp.source, file, filesByPath, projectRoot, tsconfig);
+        const target = resolveImport(imp.source, file, filesByPath, projectRoot, tsconfig);
         if (target.kind !== 'in-repo') continue;
         const targetExports = fileExports.get(target.path);
         if (!targetExports || targetExports.size === 0) continue;
@@ -336,7 +338,7 @@ export function computeReceiverProvenance(
   const inRepoFiles = inRepoFileSet(filesByPath, { scoped, projectRoot });
   const unresolvedImports: UnresolvedImport[] = [];
   for (const imp of importFacts) {
-    const target = resolveSpecifier(imp.source, imp.file, inRepoFiles, projectRoot, tsconfig);
+    const target = resolveImport(imp.source, imp.file, inRepoFiles, projectRoot, tsconfig);
     if (target.kind === 'in-repo') continue;
     const names = imp.specifiers.map((s) => s.alias ?? s.name);
     // Only DB-looking imports matter: a package specifier is already covered
@@ -395,4 +397,24 @@ export function computeAmbientInterfaceFields(
 
 // ── Build-side provenance mirror (Spec 70 Item 4, step 3) ────────────────────
 
-
+/**
+ * Resolve an import specifier through the importing file's language: an
+ * in-repo file, a vendor declaration, or unresolved when the language resolves
+ * its receivers by package instead.
+ * @param specifier - The specifier as written.
+ * @param importer - The importing file (absolute).
+ * @param files - The run's in-repo file set.
+ * @param projectRoot - The project root, when known.
+ * @param aliases - The project's import aliases, when known.
+ * @returns Where the specifier resolves.
+ */
+function resolveImport(
+  specifier: string,
+  importer: string,
+  files: ReadonlySet<string>,
+  projectRoot: string | undefined,
+  aliases: ImportAliases | undefined,
+): SpecifierResolution {
+  const resolve = supportForFile(importer).resolveImport;
+  return resolve ? resolve(specifier, importer, files, projectRoot, aliases) : { kind: 'unresolved' };
+}

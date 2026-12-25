@@ -83,5 +83,7 @@ export function packageScopedHandleVerdict(id: HandleIdentity, env: FileReceiver
 
 /** Go's receiver model: bindings are shared across a package. */
 export const PACKAGE_SCOPED_MODEL: ReceiverModel = {
+  // Every Go receiver is a selector chain, so one shape names it.
+  describeReceiver: (receiver, root, cause) => `receiver \`${receiver}\` has root \`${root}\` that ${cause}`,
   language: 'go', fold: foldGoReceiverEnvironment, passesDbContext: goPassesDbContext, verdict: packageScopedHandleVerdict,
 };

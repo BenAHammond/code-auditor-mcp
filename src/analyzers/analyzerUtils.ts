@@ -9,19 +9,8 @@ import { Violation, AnalyzerResult, SeverityLevel } from '../types.js';
 import { makeVisitorStatus } from '../pipeline.js';
 import {
   walkAST,
-  calculateComplexity as bridgeCalculateComplexity,
   getLineAndColumn as bridgeGetLineAndColumn,
 } from '../languages/adapterBridge.js';
-import { isExported, getNodeName as bridgeGetNodeName } from '../languages/typescript/tsDeclarations.js';
-
-// Re-export utilities from other modules
-export { parseTypeScriptFile } from '../languages/typescript/astParser.js';
-export {
-  getLineAndColumn,
-  getNodeText,
-  getImports,
-  findNodesByKind
-} from '../languages/typescript/astUtils.js';
 
 /**
  * File analyzer function - processes a single file
@@ -151,20 +140,6 @@ export function getNodePosition(
 }
 
 /**
- * Check if a node is exported
- */
-export function isNodeExported(node: ASTNode): boolean {
-  return isExported(node);
-}
-
-/**
- * Get the name of a node if it has one
- */
-export function getNodeName(node: ASTNode): string | undefined {
-  return bridgeGetNodeName(node) ?? undefined;
-}
-
-/**
  * Count specific node types in a subtree
  * @param node
  * @param predicate
@@ -251,13 +226,6 @@ export function sortViolations(violations: Violation[]): Violation[] {
     // Then by line
     return (a.line || 0) - (b.line || 0);
   });
-}
-
-/**
- * Calculate cyclomatic complexity of a function
- */
-export function calculateComplexity(node: ASTNode): number {
-  return bridgeCalculateComplexity(node);
 }
 
 /**

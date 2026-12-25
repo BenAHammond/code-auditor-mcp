@@ -19,7 +19,8 @@ import { readText } from '../readText.js';
 import type { ExportSymbolFact } from '../../facts/imports.js';
 import { extractExportSymbols } from './exportSymbols.js';
 import { LanguageRegistry } from '../LanguageRegistry.js';
-import { inRepoFileSet, resolveSpecifier } from '../receiverResolution.js';
+import { inRepoFileSet } from '../receiverResolution.js';
+import { resolveSpecifier } from './specifierResolution.js';
 import { parseFile } from '../adapterBridge.js';
 import { isTsGuardToken, parseTsGuardToken } from './tsValidators.js';
 

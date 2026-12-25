@@ -14,8 +14,6 @@ import { walkASTNodes } from './astWalk.js';
 import type { AST, ASTNode } from './types.js';
 import { LanguageRegistry } from './LanguageRegistry.js';
 import { getRawNode } from './tree-sitter/rawNode.js';
-import { cyclomaticComplexity } from './complexity.js';
-import { TS_COMPLEXITY } from './typescript/complexitySyntax.js';
 import { getParser, isInitialized } from './tree-sitter/parser.js';
 import { parseJsonSource } from './json/JsonAdapter.js';
 import { astFromParse } from './tree-sitter/astFromParse.js';
@@ -224,18 +222,6 @@ export function getFieldNode(node: ASTNode, field: string): ASTNode | undefined 
 // ---------------------------------------------------------------------------
 // Complexity
 // ---------------------------------------------------------------------------
-
-/**
- * Calculate a TypeScript/JavaScript function's cyclomatic complexity by
- * counting its decision points (the shared `cyclomaticComplexity` over the
- * TypeScript table), stopping at nested functions as ESLint's `complexity` does.
- * A Go function is counted by the Go adapter's table (go/complexitySyntax.ts).
- * @param node - The function-like node.
- * @returns 1 plus its own decision points.
- */
-export function calculateComplexity(node: ASTNode): number {
-  return cyclomaticComplexity(getRawNode(node), TS_COMPLEXITY);
-}
 
 // ---------------------------------------------------------------------------
 // Body text extraction

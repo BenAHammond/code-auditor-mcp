@@ -16,7 +16,8 @@
 import type { CallResolver } from '../languageSupportTypes.js';
 import type { ExportSymbolFact, ImportSpecifiersFact } from '../../facts/imports.js';
 import type { FunctionIndexFact } from '../../facts/functionIndex.js';
-import { inRepoFileSet, resolveSpecifier } from '../receiverResolution.js';
+import { inRepoFileSet } from '../receiverResolution.js';
+import { resolveSpecifier } from './specifierResolution.js';
 
 const TS_FAMILY = new Set(['typescript', 'javascript']);
 
