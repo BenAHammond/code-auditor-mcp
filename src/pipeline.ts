@@ -42,6 +42,7 @@ import { LanguageRegistry } from './languages/LanguageRegistry.js';
 import { discoverFiles, DEFAULT_EXCLUDED_DIRS } from './utils/fileDiscovery.js';
 import { resolvePathProfile, type PathProfile } from './config/pathProfiles.js';
 import { validateFactsDependencies, buildFactsMap } from './pipelineTypes.js';
+import { logMcp } from './mcpDiagnostics.js';
 
 // ── Stage 1: Traverse + Parse ──────────────────────────────────────────────
 
@@ -257,6 +258,21 @@ export function runStage1(config: PipelineConfig): {
 
 // ── Stage 2: Per-file visitors ─────────────────────────────────────────────
 
+/** Hand a parsed file to the shared-parse hook, if any (see
+ *  `PipelineConfig.onParsedFile`); a throw is logged and the other pass
+ *  parses the file itself. */
+async function shareParse(config: PipelineConfig, tuple: FileASTTuple): Promise<void> {
+  if (!config.onParsedFile || tuple.kind !== 'parsed') return;
+  try {
+    await config.onParsedFile(tuple.file, tuple.sourceCode, tuple.ast, tuple.adapter);
+  } catch (err) {
+    logMcp('warn', 'pipeline', 'shared-parse hook threw; that pass parses the file itself', {
+      file: tuple.file,
+      error: err instanceof Error ? err.message : String(err),
+    });
+  }
+}
+
 /**
  * Stream the stage-1 tuples through every per-file visitor, accumulating
  * per-analyzer results, facts, and index-fact rows.
@@ -417,6 +433,7 @@ export async function runStage2(
           errs.push({ file: tuple.file, error: err.message });
         }
       }
+      if (!fileAnalysisExcluded) await shareParse(config, tuple);
     } finally {
       // Free per-file memory on every exit path (Spec 32 Fix 3): reclaim the WASM
       // tree + drop the source string, even if a visitor or path-profile resolve

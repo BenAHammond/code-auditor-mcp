@@ -1,27 +1,33 @@
 /**
- * Adapter-internal tree-sitter node retention.
+ * Adapter-internal syntax-node retention.
  *
- * `ASTNode` deliberately has no `raw` member — nothing outside `src/languages/`
- * may hold (or reach) a parser-specific node. Adapters still need the live
- * tree-sitter node to do their own work (named-field access, node identity,
- * complexity over the raw subtree), so the mapping is kept here, in a side
- * `WeakMap`, keyed by the `ASTNode` the converter produced.
- *
- * The value is *not* reachable from an `ASTNode` held outside this directory:
- * an `ASTNode` carries only `type`/`range`/`location`/`children`/`parent`, and
- * the accessor below is exported from within `src/languages/` only (never from
- * the package entry point). The map is `WeakMap` so a discarded `ASTNode` lets
- * its tree-sitter node be collected.
+ * `ASTNode` deliberately declares no syntax-node member: nothing outside
+ * `src/languages/` may hold (or reach) the node a parse produced. Adapters
+ * still need it for their own work (named-field access, node identity,
+ * complexity over the full subtree), so each converted `ASTNode` carries its
+ * syntax node under a symbol private to this module, read only through the
+ * accessor below — exported from within `src/languages/`, never from the
+ * package entry point. The node is the plain syntax tree's (syntaxTree.ts),
+ * not a handle into the parser.
  */
 
 import type { SyntaxNode } from './syntaxTree.js';
 import type { ASTNode } from '../types.js';
 
-const rawNodes = new WeakMap<ASTNode, SyntaxNode>();
+/** The key the syntax node is kept under. Module-private: only this file's
+ *  accessors reach it, and symbol keys are skipped by JSON, Object.keys and
+ *  for…in, so the node never leaks into a report or a serialized fact. A
+ *  property read, where a WeakMap lookup per access was 7% of an audit. */
+const SYNTAX_NODE: unique symbol = Symbol('syntax node');
 
-/** Register the tree-sitter node backing an `ASTNode` (called by `toASTNode`). */
+/** An `ASTNode` as the converter makes it: carrying its syntax node. */
+interface BackedASTNode extends ASTNode {
+  [SYNTAX_NODE]?: SyntaxNode;
+}
+
+/** Register the syntax node backing an `ASTNode` (called by `toASTNode`). */
 export function registerRawNode(astNode: ASTNode, raw: SyntaxNode): void {
-  rawNodes.set(astNode, raw);
+  (astNode as BackedASTNode)[SYNTAX_NODE] = raw;
 }
 
 /**
@@ -38,7 +44,7 @@ export function registerRawNode(astNode: ASTNode, raw: SyntaxNode): void {
  * @returns The registered tree-sitter node.
  */
 export function getRawNode(node: ASTNode): SyntaxNode {
-  const raw = rawNodes.get(node);
+  const raw = (node as BackedASTNode)[SYNTAX_NODE];
   if (!raw) {
     throw new Error('ASTNode is not backed by a registered tree-sitter node');
   }

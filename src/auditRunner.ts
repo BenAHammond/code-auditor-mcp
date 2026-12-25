@@ -78,7 +78,7 @@ import {
   createInvariantsReducer,
   createSchemaCodeVisitor,
 } from './pipelineAdapters.js';
-import { runPhaseModel, type PhaseInfra } from './phase/phaseModel.js';
+import { produceFromParse, runPhaseModel, type PhaseInfra, type PreProducedFile } from './phase/phaseModel.js';
 import { findingSuggestion } from './phase/findingSuggestion.js';
 import { resolveVendorSurfaces } from './languages/typescript/vendorSurfaces.js';
 import { enabledPhaseRules, resolvePhaseThresholds } from './phase/config.js';
@@ -102,6 +102,7 @@ import { readProjectManifest, computeManifestStaleness } from './analyzers/manif
 // package.json at runtime, so a stale binary reports the version it was built as.
 import { PACKAGE_VERSION } from './constants.js';
 import { prismaModelsInCorpus } from './languages/orm/prismaSchema.js';
+import type { AST, LanguageAdapter } from './languages/types.js';
 const TOOL_VERSION = PACKAGE_VERSION;
 
 // Initialize the canonical language system once
@@ -1222,7 +1223,106 @@ export function phaseFindingToViolation(
  * deleted; there is no route split to choose between. Mutates `analyzerResults`
  * and `pipelineAnalyzerConfig` (dry divergence).
  */
+/** What the phase run decides before any file is read. */
+interface PhasePrep {
+  thresholds: ReturnType<typeof resolvePhaseThresholds>;
+  configDiffs: ReturnType<typeof editScope>['configDiffs'];
+  edit: ReturnType<typeof editScope>['edit'] | undefined;
+  enabledRules: ReadonlySet<string>;
+  resolveFileProfile: (file: string) => ReturnType<typeof resolvePathProfile>;
+  vendorSurfaces: ReturnType<typeof resolveVendorSurfaces>;
+  /** Filled by the pipeline's stage 2: each file's facts, produced on its parse. */
+  preProduced: Map<string, PreProducedFile>;
+}
+
+/**
+ * The phase run's thresholds, edit scope, enabled rules, path profiles and
+ * vendor surfaces — everything it decides before reading a file. Computed
+ * once, before the pipeline runs, so the pipeline's stage 2 can produce each
+ * file's phase facts on the parse it already holds (one parse per file).
+ *
+ * @param inputs - The run's options, root, files, scope and analyzer config.
+ * @returns The phase run's prerequisites, with an empty pre-produced store.
+ */
+function preparePhaseRun(inputs: {
+  mergedOptions: AuditRunnerOptions;
+  root: string;
+  files: string[];
+  isScoped: boolean;
+  pipelineAnalyzerConfig: Record<string, Record<string, unknown>>;
+}): PhasePrep {
+  const { mergedOptions, root, files, isScoped, pipelineAnalyzerConfig } = inputs;
+  // The `dry/diverging-clone` rule reads its knobs from `dry.divergence`.
+  const topLevelDivergence = (mergedOptions as { divergence?: Record<string, unknown> }).divergence;
+  if (topLevelDivergence && !pipelineAnalyzerConfig['dry']?.divergence) {
+    pipelineAnalyzerConfig['dry'] = { ...(pipelineAnalyzerConfig['dry'] ?? {}), divergence: topLevelDivergence };
+  }
+  const thresholds = resolvePhaseThresholds(pipelineAnalyzerConfig);
+  // Edit-scoped rules judge the lines this run's edit adds: measured against
+  // the scope's ref (`git:<ref>`) or HEAD; a full audit has no edit.
+  const { configDiffs, edit } = isScoped ? editScope(root, files, mergedOptions.scope) : { configDiffs: [], edit: undefined };
+  const profiles = mergedOptions.pathProfiles;
+  const profileByFile = new Map<string, ReturnType<typeof resolvePathProfile>>();
+  const resolveFileProfile = (file: string) => {
+    let resolved = profileByFile.get(file);
+    if (!resolved) {
+      resolved = profiles?.length
+        ? resolvePathProfile(file, root, profiles)
+        : { overrides: {}, excludeFromGate: false, excludeFromAnalysis: false, matchedProfileNames: [] };
+      profileByFile.set(file, resolved);
+    }
+    return resolved;
+  };
+  return {
+    thresholds,
+    configDiffs,
+    edit,
+    enabledRules: enabledPhaseRules(thresholds, edit?.kind === 'known'),
+    resolveFileProfile,
+    vendorSurfaces: resolveVendorSurfaces(root),
+    preProduced: new Map(),
+  };
+}
+
+/**
+ * Stage 2's shared-parse hook for the phase run: each parsed file's phase
+ * facts, produced on the pipeline's parse and kept for the phase run.
+ *
+ * @param prep - The phase run's prerequisites (its store is filled).
+ * @param root - The project root.
+ * @param sqlDialect - The corpus SQL dialect, as the phase run is given it.
+ * @returns The hook.
+ */
+function phaseSharedParse(prep: PhasePrep, root: string, sqlDialect: Dialect | null | undefined): NonNullable<PipelineConfig['onParsedFile']> {
+  return async (file, sourceCode, ast, adapter) => {
+    if (prep.resolveFileProfile(file).excludeFromAnalysis) return;
+    const produced = await produceFromParse(file, sourceCode, ast as AST, adapter as LanguageAdapter, {
+      projectRoot: root, enabledRules: prep.enabledRules, sqlDialect: sqlDialect ?? undefined, vendorSurfaces: prep.vendorSurfaces,
+    });
+    if (produced) prep.preProduced.set(file, produced);
+  };
+}
+
+/**
+ * Prepare the phase run before the pipeline and attach its shared-parse hook,
+ * so stage 2 produces each file's phase facts on the parse it holds — one
+ * parse per file. None when no rule is migrated.
+ *
+ * @param pipelineConfig - The pipeline's config (its `onParsedFile` is set).
+ * @param inputs - The run's options, root, files, scope and analyzer config.
+ * @returns The phase run's prerequisites, or undefined.
+ */
+function phaseRunSharingParses(pipelineConfig: PipelineConfig, inputs: Parameters<typeof preparePhaseRun>[0]): PhasePrep | undefined {
+  if (MIGRATED_RULES.length === 0) return undefined;
+  const prep = preparePhaseRun(inputs);
+  const sqlDialect = inputs.pipelineAnalyzerConfig._infra?.sqlDialect as Dialect | null | undefined;
+  pipelineConfig.onParsedFile = phaseSharedParse(prep, inputs.root, sqlDialect);
+  return prep;
+}
+
 async function runPhaseModelStage(inputs: {
+  /** The phase run's prerequisites, computed before the pipeline (absent: computed here). */
+  prep?: PhasePrep;
   mergedOptions: AuditRunnerOptions;
   root: string;
   files: string[];
@@ -1252,7 +1352,7 @@ async function runPhaseModelStage(inputs: {
    *  the cross-domain rules read. */
   schemaUsageCount: number;
 }> {
-  const { mergedOptions, root, files, isScoped, pipelineAnalyzerConfig, analyzerResults, pipelineIndexHandle } = inputs;
+  const { prep, mergedOptions, root, files, isScoped, pipelineAnalyzerConfig, analyzerResults, pipelineIndexHandle } = inputs;
   let phaseFindings: Finding[] = [];
   let phaseIncompleteFacts: ReadonlyMap<FactKind, ReadonlySet<string>> = new Map();
   let phaseEnabledRules: ReadonlySet<string> = new Set(MIGRATED_RULES.map((r) => r.id));
@@ -1264,29 +1364,10 @@ async function runPhaseModelStage(inputs: {
   let schemaUsageCount = 0;
 
   if (MIGRATED_RULES.length > 0) {
-    // The `dry/diverging-clone` rule reads its knobs from `dry.divergence`.
-    const topLevelDivergence = (mergedOptions as { divergence?: Record<string, unknown> }).divergence;
-    if (topLevelDivergence && !pipelineAnalyzerConfig['dry']?.divergence) {
-      pipelineAnalyzerConfig['dry'] = { ...(pipelineAnalyzerConfig['dry'] ?? {}), divergence: topLevelDivergence };
-    }
-    const thresholds = resolvePhaseThresholds(pipelineAnalyzerConfig);
-    // Edit-scoped rules judge the lines this run's edit adds: measured against
-    // the scope's ref (`git:<ref>`) or HEAD; a full audit has no edit.
-    const { configDiffs, edit } = isScoped ? editScope(root, files, mergedOptions.scope) : { configDiffs: [], edit: undefined };
+    const { thresholds, configDiffs, edit, enabledRules, resolveFileProfile, vendorSurfaces, preProduced } = prep
+      ?? preparePhaseRun({ mergedOptions, root, files, isScoped, pipelineAnalyzerConfig });
     if (edit?.kind === 'unavailable') editUnavailableReason = edit.reason;
-    phaseEnabledRules = enabledPhaseRules(thresholds, edit?.kind === 'known');
-    const profiles = mergedOptions.pathProfiles;
-    const profileByFile = new Map<string, ReturnType<typeof resolvePathProfile>>();
-    const resolveFileProfile = (file: string) => {
-      let resolved = profileByFile.get(file);
-      if (!resolved) {
-        resolved = profiles?.length
-          ? resolvePathProfile(file, root, profiles)
-          : { overrides: {}, excludeFromGate: false, excludeFromAnalysis: false, matchedProfileNames: [] };
-        profileByFile.set(file, resolved);
-      }
-      return resolved;
-    };
+    phaseEnabledRules = enabledRules;
     const phaseFiles = files.filter((f) => !resolveFileProfile(f).excludeFromAnalysis);
     const infraConfig = (pipelineAnalyzerConfig['_infra'] ?? {}) as Record<string, unknown>;
     const externalTables = phaseExternalTables(root, pipelineAnalyzerConfig['schema'], infraConfig);
@@ -1318,7 +1399,9 @@ async function runPhaseModelStage(inputs: {
       // analysis (its own node_modules / workspace path) once per run. The
       // loop-query / data-access producers read these resolved surfaces; nothing
       // about a vendor's API is committed and nothing is fetched at analysis time.
-      vendorSurfaces: resolveVendorSurfaces(root),
+      vendorSurfaces,
+      // Facts the pipeline's stage 2 already produced on its own parse of a file.
+      preProduced,
       // Spec 70 2b — the diverging-clone write: seed `dry_pair_history` from the
       // phase `code-block` fact (replacing `createDryVisitor`/`persistDryPairs`).
       persistDryPairHistory: (facts) => {
@@ -1654,7 +1737,7 @@ async function runPipelineStage(inputs: {
       auditIndex, pipelineAnalyzerConfig, pipelineVisitors, pipelineReducers,
       pipelineDerivedReducers,
     });
-
+    const phasePrep = phaseRunSharingParses(pipelineConfig, { mergedOptions, root, files, isScoped, pipelineAnalyzerConfig });
     try {
       logMcpInfo('analysis', 'running pipeline', { visitorCount: pipelineVisitors.length, reducerCount: pipelineReducers.length, derivedReducerCount: pipelineDerivedReducers.length, fileCount: files.length });
       const pipelineResult = await runPipeline(pipelineConfig, pipelineIndexHandle);
@@ -1676,7 +1759,7 @@ async function runPipelineStage(inputs: {
       }
 
       const split = await runPhaseModelStage({
-        mergedOptions, root, files, isScoped, pipelineAnalyzerConfig, analyzerResults, pipelineIndexHandle,
+        prep: phasePrep, mergedOptions, root, files, isScoped, pipelineAnalyzerConfig, analyzerResults, pipelineIndexHandle,
       });
       phaseFindings = dropGeneratedFindings(split.phaseFindings, analyzerResults, generatedFiles);
       phaseIncompleteFacts = split.phaseIncompleteFacts;

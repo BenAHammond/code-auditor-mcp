@@ -506,6 +506,11 @@ export interface IndexFactsEntry {
 export interface PipelineConfig {
   projectRoot: string;
   visitors?: Stage2Visitor[];
+  /** Called once per parsed file in stage 2, while its parse is alive, after
+   *  the visitors: another pass (the phase model) reads the same parse here
+   *  instead of parsing the file again. A throw is logged and ignored — that
+   *  pass then parses the file itself. */
+  onParsedFile?: (file: string, sourceCode: string, ast: unknown, adapter: unknown) => Promise<void>;
   reducers?: Stage3Reducer[];
   derivedReducers?: Stage4Reducer[];
   explicitFiles?: string[];

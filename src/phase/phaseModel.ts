@@ -31,14 +31,15 @@ import { MIGRATED_RULES } from './rules/registry.js';
 import { fileProducerFor, PRODUCERS, CORPUS_PRODUCERS } from './producers.js';
 import { oracleShortfall } from './oracles.js';
 import { parseOne, type InputFile } from './runner.js';
-import { coverageFormatFor, formatFor } from './formats.js';
+import { coverageFormatFor, formatFor, formatTraits } from './formats.js';
+import type { AST, LanguageAdapter } from '../languages/types.js';
 import { collectTestFunctions } from './testFunctions.js';
 import { logMcp } from '../mcpDiagnostics.js';
 import { DEFAULT_TEST_GLOBS } from '../config/defaults.js';
 import { loadTailwindConfig, tokensToStyleTokens } from '../styles/tailwindConfigLoader.js';
 import { packageRootOf } from '../utils/installedPackage.js';
 import { findFiles, UNREAD_STYLE_EXTENSIONS, getSourceExtensions, sourceExtensionOf } from '../utils/fileDiscovery.js';
-import type { CandidateSite, CorpusContext, ExternalTableDecl, FactKind, FileFactKind, Finding, OracleShortfall, ReachabilityFact, ReceiverProvenanceFact, RuleDefinition, ThresholdValues, UnprovenModule, UnresolvedImportFact, UnresolvedQuerySite, TestFunctionsFact, SchemaDeclaration } from './types.js';
+import type { CandidateSite, CorpusContext, ParsedFile, ExternalTableDecl, FactKind, FileFactKind, Finding, OracleShortfall, ReachabilityFact, ReceiverProvenanceFact, RuleDefinition, ThresholdValues, UnprovenModule, UnresolvedImportFact, UnresolvedQuerySite, TestFunctionsFact, SchemaDeclaration } from './types.js';
 import type { DataAccessCallCandidate } from '../facts/dataAccess.js';
 import type { ExportSymbolFact, FileImportsFact, ImportSpecifiersFact } from '../facts/imports.js';
 import type { Format } from '../facts/format.js';
@@ -217,6 +218,11 @@ export interface PhaseInfra {
    *  the run or poison its neighbors. It may be async — the §16.5 ordering test
    *  awaits a delay for one file to seed a slow processor. */
   beforeProcess?: (kind: FactKind, file: string) => void | Promise<void>;
+  /** Files whose facts were already produced from another pass's parse of the
+   *  same text (the pipeline's stage 2; see {@link produceFromParse}). A file
+   *  is taken from here only when its recorded source equals the text this
+   *  run read; any other file is parsed here as before. */
+  preProduced?: ReadonlyMap<string, PreProducedFile>;
   /** §16.5 ordering seam — invoked (and awaited) once, before the first rule's
    *  `analyze` runs. The ordering test uses it to observe that analysis does not
    *  begin until every file has been parsed and every processor level has
@@ -481,9 +487,7 @@ async function buildFacts(
   const incompleteFacts = new Map<FactKind, Set<string>>();
   const oracleShortfalls: OracleShortfall[] = [];
 
-  const fileKinds = [...needed].filter(
-    (k): k is FileFactKind => Object.prototype.hasOwnProperty.call(PRODUCERS, k),
-  );
+  const fileKinds = fileFactKindsFor(needed);
 
   // Every needed file fact starts empty so a corpus producer whose upstream
   // no file produced sees `[]`, not `undefined` (resolution's
@@ -839,19 +843,84 @@ async function processFile(
   projectRoot: string | undefined,
   infra?: PhaseInfra,
 ): Promise<{ file: string; fragments: Map<FileFactKind, unknown[]>; incomplete: FileFactKind[]; shortfalls: OracleShortfall[] }> {
-  let parsed = await parseOne(input, projectRoot);
-  // Spec 70 R1 — attach the corpus dialect to the parsed file so the
-  // data-access producer's SQL facts parse rather than regex.
-  if (parsed && infra?.sqlDialect) {
-    parsed = { ...parsed, sqlDialect: infra.sqlDialect };
+  const pre = infra?.beforeProcess ? undefined : infra?.preProduced?.get(input.path);
+  if (pre && pre.source === input.content) return pre.result;
+  const parsed = withRunInputs(await parseOne(input, projectRoot), infra);
+  try {
+    return await produceFileFacts(input.path, parsed, fileKinds, infra);
+  } finally {
+    parsed?.ast?.dispose?.();
   }
-  // Item B (reissued) — attach the once-per-run resolved vendor surfaces to the
-  // parsed file so the loop-query / data-access producers read the installed
-  // vendor's own declarations. Absent (slice tests / no vendor installed) the
-  // producers run on the empty surface (unproven), never a fallback list.
-  if (parsed && infra?.vendorSurfaces) {
-    parsed = { ...parsed, vendorSurfaces: infra.vendorSurfaces };
-  }
+}
+
+/** One file's produced facts: its fragments per kind, the kinds it left
+ *  incomplete, and its oracle shortfalls. */
+export interface FileFactsResult {
+  file: string;
+  fragments: Map<FileFactKind, unknown[]>;
+  incomplete: FileFactKind[];
+  shortfalls: OracleShortfall[];
+}
+
+/** A file's facts produced from another pass's parse, with the text parsed. */
+export interface PreProducedFile {
+  readonly source: string;
+  readonly result: FileFactsResult;
+}
+
+/** The run inputs the producers read off every parsed file: the corpus SQL
+ *  dialect (Spec 70 R1: SQL facts parse rather than regex) and the vendor
+ *  surfaces resolved once per run (Item B: loop-query / data-access read the
+ *  installed vendor's own declarations; absent, the empty surface). */
+function withRunInputs(parsed: ParsedFile | null, infra: Pick<PhaseInfra, 'sqlDialect' | 'vendorSurfaces'> | undefined): ParsedFile | null {
+  let out = parsed;
+  if (out && infra?.sqlDialect) out = { ...out, sqlDialect: infra.sqlDialect };
+  if (out && infra?.vendorSurfaces) out = { ...out, vendorSurfaces: infra.vendorSurfaces };
+  return out;
+}
+
+/** The file fact kinds a set of needed kinds names (those a file producer makes). */
+function fileFactKindsFor(needed: Iterable<FactKind>): FileFactKind[] {
+  return [...needed].filter((k): k is FileFactKind => Object.prototype.hasOwnProperty.call(PRODUCERS, k));
+}
+
+/**
+ * Produce one file's facts from a parse another pass already made — the
+ * pipeline's stage 2 parses every file once, and the phase model reads that
+ * parse instead of parsing again. Exactly what this run's own parse would
+ * produce: the same parsed-file shape (format, source, AST, adapter, project
+ * root, run inputs) through the same producers. Text-only formats (parsed
+ * here from source, with no AST) are left to the phase model.
+ *
+ * @param file - The file's path, as the run lists it.
+ * @param source - The text that was parsed.
+ * @param ast - The parse.
+ * @param adapter - The language adapter that made it.
+ * @param infra - The run's phase inputs (enabled rules, dialect, vendor surfaces).
+ * @returns The file's facts, or null for a text-only format.
+ */
+export async function produceFromParse(
+  file: string,
+  source: string,
+  ast: AST,
+  adapter: LanguageAdapter,
+  infra: Pick<PhaseInfra, 'projectRoot' | 'enabledRules' | 'sqlDialect' | 'vendorSurfaces'>,
+): Promise<PreProducedFile | null> {
+  const format = formatFor(file);
+  if (formatTraits(format).textOnly) return null;
+  const parsed = withRunInputs({ file, format, source, ast, adapter, ...(infra.projectRoot ? { projectRoot: infra.projectRoot } : {}) }, infra);
+  const fileKinds = fileFactKindsFor(neededFactKinds(activeRules(infra.enabledRules)));
+  return { source, result: await produceFileFacts(file, parsed, fileKinds, undefined) };
+}
+
+/** Run every needed file producer over one parsed file (null: it did not parse). */
+async function produceFileFacts(
+  file: string,
+  parsed: ParsedFile | null,
+  fileKinds: readonly FileFactKind[],
+  infra: Pick<PhaseInfra, 'beforeProcess'> | undefined,
+): Promise<FileFactsResult> {
+  const input = { path: file };
   const fragments = new Map<FileFactKind, unknown[]>();
   const incomplete: FileFactKind[] = [];
   const shortfalls: OracleShortfall[] = [];
@@ -868,38 +937,34 @@ async function processFile(
     return { file: input.path, fragments, incomplete, shortfalls };
   }
 
-  try {
-    for (const kind of fileKinds) {
-      const producer = fileProducerFor(kind, parsed.format);
-      if (!producer) continue;
-      try {
-        await infra?.beforeProcess?.(kind, input.path);
-        // Spec 38 R2 — per-producer timing on the phase path. The legacy
-        // `withRuleTiming` only wrapped the `Universal*Analyzer` visitors, so
-        // after the migration the gate's per-rule breakdown reported rule cost
-        // (~20 ms) against a ~320 ms gate with the producer cost invisible.
-        // Timing each producer's `process` under `producer:<id>` surfaces the
-        // fact-build cost in the same slowest-first breakdown as the rules.
-        const emitted = withRuleTiming(`producer:${producer.id}`, () => producer.process(parsed)) as unknown[];
-        const acc = fragments.get(kind) ?? [];
-        appendAll(acc, emitted);
-        fragments.set(kind, acc);
-        const sf = oracleShortfall(producer.oracle, parsed, emitted, producer.id);
-        if (sf) shortfalls.push(sf);
-      } catch (error) {
-        // The fact is marked incomplete for this file (rules reading it say so);
-        // which producer failed, where and why is logged, not swallowed.
-        incomplete.push(kind);
-        logMcp('warn', 'phase', 'producer threw; its fact is incomplete for this file', {
-          producer: producer.id,
-          file: input.path,
-          error: error instanceof Error ? error.message : String(error),
-          at: error instanceof Error ? error.stack?.split('\n').slice(1, 6).map((l) => l.trim()) : undefined,
-        });
-      }
+  for (const kind of fileKinds) {
+    const producer = fileProducerFor(kind, parsed.format);
+    if (!producer) continue;
+    try {
+      await infra?.beforeProcess?.(kind, input.path);
+      // Spec 38 R2 — per-producer timing on the phase path. The legacy
+      // `withRuleTiming` only wrapped the `Universal*Analyzer` visitors, so
+      // after the migration the gate's per-rule breakdown reported rule cost
+      // (~20 ms) against a ~320 ms gate with the producer cost invisible.
+      // Timing each producer's `process` under `producer:<id>` surfaces the
+      // fact-build cost in the same slowest-first breakdown as the rules.
+      const emitted = withRuleTiming(`producer:${producer.id}`, () => producer.process(parsed)) as unknown[];
+      const acc = fragments.get(kind) ?? [];
+      appendAll(acc, emitted);
+      fragments.set(kind, acc);
+      const sf = oracleShortfall(producer.oracle, parsed, emitted, producer.id);
+      if (sf) shortfalls.push(sf);
+    } catch (error) {
+      // The fact is marked incomplete for this file (rules reading it say so);
+      // which producer failed, where and why is logged, not swallowed.
+      incomplete.push(kind);
+      logMcp('warn', 'phase', 'producer threw; its fact is incomplete for this file', {
+        producer: producer.id,
+        file: input.path,
+        error: error instanceof Error ? error.message : String(error),
+        at: error instanceof Error ? error.stack?.split('\n').slice(1, 6).map((l) => l.trim()) : undefined,
+      });
     }
-  } finally {
-    parsed.ast?.dispose?.();
   }
   return { file: input.path, fragments, incomplete, shortfalls };
 }
