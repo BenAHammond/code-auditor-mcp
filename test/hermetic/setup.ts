@@ -135,7 +135,8 @@ globalThis.fetch = (async (input: Parameters<typeof fetch>[0], init?: Parameters
 // git: canned answers (test/hermetic/git.ts); default is "not a git repository".
 vi.mock('../../src/git.js', async () => {
   const { fakeRunGit } = await import('./git.js');
-  return { runGit: fakeRunGit };
+  // No per-run memo under test: a test may change its canned answers mid-run.
+  return { runGit: fakeRunGit, withGitMemo: <T,>(fn: () => Promise<T>): Promise<T> => fn() };
 });
 afterEach(async () => {
   const { resetGit } = await import('./git.js');

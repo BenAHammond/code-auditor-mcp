@@ -7,7 +7,7 @@ import { resolvesReceiversByPackage } from './languages/policies.js';
 import { toolOwnedTables } from './languages/sql/toolTables.js';
 import { promises as fs, realpathSync } from 'fs';
 import path from 'path';
-import { runGit } from './git.js';
+import { runGit, withGitMemo } from './git.js';
 import { randomUUID } from 'node:crypto';
 import os from 'node:os';
 import {
@@ -2435,7 +2435,7 @@ export function createAuditRunner(options: AuditRunnerOptions = {}) {
   
   return {
     loadConfiguration,
-    run,
+    run: (runOptions?: AuditRunnerOptions) => withGitMemo(() => run(runOptions)),
     generateReport: generateReportForResult
   };
 }

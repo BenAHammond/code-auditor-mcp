@@ -5,6 +5,7 @@
  * git's output, not git.
  */
 import { execFileSync } from 'node:child_process';
+import { AsyncLocalStorage } from 'node:async_hooks';
 
 export interface GitOptions {
   /** Directory git runs in. */
@@ -25,6 +26,45 @@ export interface GitOptions {
  * @returns git's stdout as UTF-8 text.
  */
 export function runGit(args: readonly string[], opts: GitOptions): string {
+  const memo = runMemo.getStore();
+  // A call with stdin is not a pure lookup of the repository; it always runs.
+  if (!memo || opts.input !== undefined) return spawnGit(args, opts);
+  const key = `${opts.cwd}\0${args.join('\0')}`;
+  let answer = memo.get(key);
+  if (!answer) {
+    try {
+      answer = { stdout: spawnGit(args, opts) };
+    } catch (error) {
+      answer = { error };
+    }
+    memo.set(key, answer);
+  }
+  if ('error' in answer) throw answer.error;
+  return answer.stdout;
+}
+
+/** One git answer within a run: its stdout, or what it threw. */
+type GitAnswer = { stdout: string } | { error: unknown };
+
+/** The current run's git answers; absent outside a run. */
+const runMemo = new AsyncLocalStorage<Map<string, GitAnswer>>();
+
+/**
+ * Run `fn` with git answers remembered for its duration. Every git call
+ * code-auditor makes reads the repository, which does not change during one
+ * audit, so a repeated call (an audit asked for the top level four times and
+ * the untracked files three times) answers from memory instead of spawning
+ * git again. Scoped to the run, not the process: a daemon or MCP server
+ * serving many audits sees each one's repository afresh.
+ *
+ * @param fn - The run.
+ * @returns What `fn` returns.
+ */
+export function withGitMemo<T>(fn: () => Promise<T>): Promise<T> {
+  return runMemo.run(new Map(), fn);
+}
+
+function spawnGit(args: readonly string[], opts: GitOptions): string {
   return execFileSync('git', args as string[], {
     cwd: opts.cwd,
     input: opts.input,
