@@ -36,8 +36,7 @@ import { identifyHandle, admitsDbCallSite, type HandleVerdict, type PackageScope
 import { handleTypesForPackage } from '../languages/provenance/tsEcosystem.js';
 import { parseSqlTables, sqlAtPositions, querySqlTexts, isLearnedSqlParameter, mergeTextReadings, type UnparseableSql } from '../analyzers/universal/schema/codeAnalysis.js';
 import type { UnresolvedQuery } from '../languages/readers/tableReferences.js';
-import { parseSql, isSqlEvidence, DEFAULT_SQL_DIALECT, extractTableNames, maxJoinedTables, selectedColumns, whereFacts, isWriteStatement, isMassWriteStatement, isUpsertStatement, whereColumnRefs, whereKeyPlaceholders, whereBindsCallerValue, insertTargetTable, isDdlStatementKind } from '../languages/sql/sqlAst.js';
-import { rawInsertColumnsFromAst } from '../analyzers/universal/UniversalDataAccessAnalyzer.js';
+import { parseSql, isSqlEvidence, DEFAULT_SQL_DIALECT, extractTableNames, maxJoinedTables, selectedColumns, whereFacts, isWriteStatement, isMassWriteStatement, isUpsertStatement, whereColumnRefs, whereKeyPlaceholders, whereBindsCallerValue, insertTargetTable, isDdlStatementKind, rawInsertColumnsFromAst } from '../languages/sql/sqlAst.js';
 import { describeUnprovenReceiver, resolveSpecifier, inRepoFileSet, makeHeritageResolver, type TsconfigPathMap, type UnprovenQueryReceiver } from '../languages/receiverResolution.js';
 import { SpecifierResolver, FileReceiverEnv, rehydrateReceiverActivity, NonDbProof, HandleIdentity, dialectForEvidence, resolveSiteDialectFromReceiver, classifyCallType, nextSymbol, ReceiverModel, classifyBuildProvenance, FoldResult } from '../languages/provenance/receiverModel.js';
 

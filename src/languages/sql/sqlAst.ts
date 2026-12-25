@@ -2212,6 +2212,20 @@ export function insertColumns(ast: AST): string[] {
   return columns.map(sqlIdentifierName).filter((c): c is string => c !== null);
 }
 
+/** The explicit lowercased column list of a raw-SQL INSERT/REPLACE, or null for
+ *  a positional INSERT (`INSERT INTO t VALUES (…)`, no column list). Mirrors
+ *  {@link insertColumns} but preserves the null-vs-empty distinction the
+ *  tenant-predicate rule needs.
+ * @param sqlAst - The parsed SQL statement to read the column list from.
+ * @returns The lowercased explicit column list, or `null` for a positional
+ *   insert or a non-INSERT/REPLACE statement. */
+export function rawInsertColumnsFromAst(sqlAst: AST): string[] | null {
+  if (sqlAst.type !== 'insert' && sqlAst.type !== 'replace') return null;
+  // No column list → null (unknown which columns are set), distinct from [].
+  if (!Array.isArray((sqlAst as { columns?: unknown }).columns)) return null;
+  return insertColumns(sqlAst).map((c) => c.toLowerCase());
+}
+
 /**
  * The name an identifier node carries, in every shape node-sql-parser emits
  * for one: a plain string (SQLite/MySQL column lists), a `{ type: 'default',

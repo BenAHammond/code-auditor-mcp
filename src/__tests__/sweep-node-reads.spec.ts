@@ -21,7 +21,6 @@ import type { AST, ASTNode, DynamicPart } from '../languages/types.js';
 import { buildDataAccessCalls } from '../phase/runner.js';
 import type { ResolvedQuery } from '../phase/types.js';
 import { extractStaticSql } from '../languages/provenance/sqlLiteral.js';
-import { isDbCallNode } from '../analyzers/universal/UniversalDataAccessAnalyzer.js';
 import { isQueryBuilderShape, extractOrmTables, builderWriteVerb, hasOrmFilterShape, isPrepareAssignedToVariable, parameterBoundToStatementType, isPromiseAllMember, isSafeDynamicPart, DEFAULT_DATA_ACCESS_CONFIG } from '../languages/readers/dataAccessCandidates.js';
 import { isD1RestCall, extractTopLevelIdentifiers } from '../languages/provenance/provenance.js';
 import { deriveVendorSets, EMPTY_VENDOR_SURFACES } from '../languages/dataAccess/vendorSets.js';
@@ -206,23 +205,5 @@ describe('sweep — node reads (red)', () => {
     const { adapter } = parseSrc('/f.ts', src);
     const member = outermostOfType('/f.ts', src, 'member_expression');
     expect(isPromiseAllMember(member, adapter, src)).toBe(false);
-  });
-
-  it('#12 — isDbCallNode has no dbPatterns substring fallback', () => {
-    // Without provenance context, a `map.delete(k)` call must not be classified
-    // as a DB call just because its text contains "delete". The legacy
-    // dbPatterns fallback is dead in a default run and must be deleted, not
-    // fixed — this test locks that the fallback is gone.
-    const src = 'map.delete(k);';
-    const { adapter, ast } = parseSrc('/f.ts', src);
-    const call = firstOfType('/f.ts', src, 'call_expression');
-    const scan = {
-      adapter,
-      sourceCode: src,
-      config: DEFAULT_DATA_ACCESS_CONFIG,
-      ast,
-      provenanceContext: undefined,
-    } as Parameters<typeof isDbCallNode>[1];
-    expect(isDbCallNode(call, scan)).toBe(false);
   });
 });
