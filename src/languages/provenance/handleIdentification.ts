@@ -45,7 +45,7 @@ import { classifyRootIdentifier, deriveMemberPath, deriveThisMemberPath, literal
 import type { PackageBinding, PackageResolutionEnv } from './packageBindings.js';
 import { classifySqlEvidence, isSqlEvidence, DEFAULT_SQL_DIALECT } from '../sql/sqlAst.js';
 import type { ProvenanceEvidence } from '../provenanceEvidence.js';
-import type { FileScopedProvenanceExtract, HandleTypeEnv } from './tsExpressionDescriptor.js';
+import type { FileScopedProvenanceExtract, HandleTypeEnv } from './fileScopedProvenance.js';
 import { LanguageRegistry } from '../LanguageRegistry.js';
 
 // ─── Verdict ─────────────────────────────────────────────────────────────────
@@ -220,7 +220,7 @@ export interface ResolvedRoot {
  * correlate its extract back to the owning format (the seam is not generic).
  *
  *   • `ts` — the TypeScript family (typescript/tsx/javascript): the fixed-point
- *            projection `FileScopedProvenanceExtract` (tsExpressionDescriptor.ts).
+ *            projection `FileScopedProvenanceExtract` (fileScopedProvenance.ts).
  *   • `go` — the Go import + binding maps, classified by `classifyGoBindings`.
  *   • `none` — a non-code format (css/scss/json/sql/markup): no executable
  *            receiver, so its within-file provenance is the empty map.
@@ -252,8 +252,7 @@ export interface ResolutionImplementation {
    * Re-derive the file's within-file provenance from the projection — no AST, no
    * adapter, no source text. `extraSeeds` carries names provenanced *outside*
    * this file (cross-file import resolution); `packageBindings` carries Go
-   * package-scope symbols from sibling `.go` files. `classify(extract(ast, …))`
-   * must equal `computeTsWithinFileProvenance(ast, …)` for the same file.
+   * package-scope symbols from sibling `.go` files.
    * `typeEnv` (TS) lets a wrapper's handle sink prove its receiver by declared
    * type (`HandleTypeEnv`); Go ignores it.
    */

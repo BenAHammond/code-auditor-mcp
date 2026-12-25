@@ -60,8 +60,8 @@ export const goResolution: ResolutionImplementation = {
       throw new Error(`Go resolution classified a ${extract.kind} within-file extract`);
     }
     // `classifyGoBindings` seeds DB packages + classifies every binding; the
-    // cross-file `extraSeeds` merge is the one step `computeTsWithinFileProvenance`
-    // applied *outside* `buildGoWithinFileProvenance`, so it is reproduced here.
+    // cross-file `extraSeeds` merge is applied here, after it, so a sibling
+    // package's provenance never overrides this file's own classification.
     const prov = classifyGoBindings(extract.projection.imports, extract.projection.bindings, goPackageBindings);
     for (const [name, evidence] of extraSeeds) {
       if (!prov.has(name)) prov.set(name, evidence);

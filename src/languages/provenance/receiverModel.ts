@@ -9,7 +9,7 @@ import type { Dialect } from '../../facts/sql.js';
 import type { GoCallOnResult } from '../../facts/dataAccess.js';
 import { creditSqlArgumentRoot, type ProvenanceEvidence, type R3Site } from './provenance.js';
 import { identifyHandle, type HandleVerdict, type PackageScopedProvenanceExtract } from './handleIdentification.js';
-import { propagateProvenanceFromExtract, detectDbWrapperFunctionsFromExtract, type FileScopedProvenanceExtract } from './tsExpressionDescriptor.js';
+import { propagateProvenanceFromExtract, detectDbWrapperFunctionsFromExtract, type FileScopedProvenanceExtract } from './fileScopedProvenance.js';
 import { classifyRootIdentifier, type Binding, type RootResolutionEnv, type SpecifierResolution, type HeritageFieldResolver } from './receiverRoot.js';
 import { dialectForPackage } from '../sql/dialectDetection.js';
 import { DEFAULT_SQL_DIALECT } from '../sql/sqlAst.js';
@@ -54,7 +54,7 @@ export interface DeclaredEcosystem {
  * Re-derive `buildProvenanceContext`'s `dbProvenanced` — the seeded map the four
  * receiver consumers actually read — from the within-file extract + the cross-file
  * seed + the receiver-activity fact, with no AST. This is the *build-side* mirror,
- * distinct from `classifyTsWithinFileProvenance` (the classify side): the build
+ * distinct from `classifyFileScopedProvenance` (the classify side): the build
  * side runs R3 (sql-argument) and stops at *function* wrappers (no classes, no
  * returning functions), while the classify side scans classes and returning
  * functions and skips R3. `propagateProvenanceFromExtract` +

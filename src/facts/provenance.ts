@@ -14,7 +14,7 @@ import type { GoPackageBinding } from './packageBindings.js';
  * Keyed by binding scope (`fileScoped`: the file's own bindings;
  * `packageScoped`: bindings shared across a package), the same two receiver
  * models a language picks in its registry entry, so the corpus producer
- * rehydrates the projection into the matching `classify` input. The descriptor pieces (`TsExpressionDescriptor`,
+ * rehydrates the projection into the matching `classify` input. The descriptor pieces (`ExpressionDescriptor`,
  * `PropagationRule`, `ClassCall`) are reused *as* the serializable projection:
  * they are already closed object-literal `type`s with no `interface`/`Map`/`Set`
  * member, so they satisfy §4's `Serializable` as-is (the `GoPackageValueDescriptor`
@@ -46,9 +46,9 @@ export type ProvenanceEvidenceFact = {
   readonly sqlParams?: readonly number[];
 };
 
-/** The serializable projection of `OwnCall` (`tsExpressionDescriptor.ts`). */
+/** The serializable projection of `OwnCall` (`fileScopedProvenance.ts`). */
 export type WithinFileOwnCall = {
-  readonly callee: TsExpressionDescriptor | null;
+  readonly callee: ExpressionDescriptor | null;
   readonly isD1Rest: boolean;
   /** `OwnCall.sqlParam` — the parameter sent as a member call's SQL argument. */
   readonly sqlParam?: number;
@@ -109,14 +109,14 @@ export type BindingKind =
   | 'class'
   | 'type';
 
-export type TsExpressionDescriptor =
-  | { readonly kind: 'await'; readonly operand: TsExpressionDescriptor | null }
+export type ExpressionDescriptor =
+  | { readonly kind: 'await'; readonly operand: ExpressionDescriptor | null }
   | { readonly kind: 'new'; readonly ctorName: string | null }
-  | { readonly kind: 'call'; readonly callee: TsExpressionDescriptor | null; readonly args: readonly TsExpressionDescriptor[] }
+  | { readonly kind: 'call'; readonly callee: ExpressionDescriptor | null; readonly args: readonly ExpressionDescriptor[] }
   | { readonly kind: 'identifier'; readonly name: string }
   | {
       readonly kind: 'member';
-      readonly receiver: TsExpressionDescriptor | null;
+      readonly receiver: ExpressionDescriptor | null;
       readonly property: string | null;
       /**
        * Full source text of this member node (`getNodeText`). `getMemberExpressionReceiver`
@@ -144,7 +144,7 @@ export type FileScopedProvenanceProjection = {
     readonly forwards?: readonly { readonly callee: string; readonly paramArgs: readonly (number | null)[] }[];
   }[];
   readonly wrapperClasses: readonly { readonly name: string; readonly classCalls: readonly ClassCall[] }[];
-  readonly returningFunctions: readonly { readonly name: string; readonly returnExprs: readonly TsExpressionDescriptor[] }[];
+  readonly returningFunctions: readonly { readonly name: string; readonly returnExprs: readonly ExpressionDescriptor[] }[];
   readonly interfaceFields: readonly InterfaceFieldFact[];
 };
 
@@ -224,15 +224,15 @@ export type InterfaceFieldFact = {
 
 /** A single-file propagation rule, projected in AST pre-order. */
 export type PropagationRule =
-  | { readonly kind: 'variable-declarator'; readonly names: readonly string[]; readonly value: TsExpressionDescriptor | null }
-  | { readonly kind: 'default-parameter'; readonly name: string; readonly value: TsExpressionDescriptor }
-  | { readonly kind: 'class-field'; readonly field: string; readonly value: TsExpressionDescriptor }
-  | { readonly kind: 'member-assignment'; readonly field: string; readonly value: TsExpressionDescriptor };
+  | { readonly kind: 'variable-declarator'; readonly names: readonly string[]; readonly value: ExpressionDescriptor | null }
+  | { readonly kind: 'default-parameter'; readonly name: string; readonly value: ExpressionDescriptor }
+  | { readonly kind: 'class-field'; readonly field: string; readonly value: ExpressionDescriptor }
+  | { readonly kind: 'member-assignment'; readonly field: string; readonly value: ExpressionDescriptor };
 
 /** One `new`/call expression inside a wrapper class body (nested classes/functions excluded). */
 export type ClassCall =
   | { readonly kind: 'new'; readonly ctorName: string | null }
-  | { readonly kind: 'call'; readonly callee: TsExpressionDescriptor | null; readonly isD1Rest: boolean };
+  | { readonly kind: 'call'; readonly callee: ExpressionDescriptor | null; readonly isD1Rest: boolean };
 
 /** A single binding: how a name is declared in a file. */
 export interface Binding {

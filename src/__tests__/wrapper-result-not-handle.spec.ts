@@ -19,7 +19,7 @@ import { tmpdir } from 'node:os';
 import { initializeLanguages } from '../languages/index.js';
 import { initParsers } from '../languages/tree-sitter/parser.js';
 import { createAuditRunner } from '../auditRunner.js';
-import { returnsDbConstruction, type TsExpressionDescriptor } from '../languages/provenance/tsExpressionDescriptor.js';
+import { returnsDbConstruction, type ExpressionDescriptor } from '../languages/provenance/fileScopedProvenance.js';
 import type { ProvenanceEvidence } from '../languages/provenance/provenance.js';
 
 beforeAll(async () => {
@@ -118,7 +118,7 @@ describe('Wrapper result array', () => {
 
   it('a wrapper whose returns are a method result is not shown to return a handle', () => {
     const prov = new Map<string, ProvenanceEvidence>([['db', { identifier: 'db', reason: 'package', source: 'x', chain: [] }]]);
-    const rows: TsExpressionDescriptor = {
+    const rows: ExpressionDescriptor = {
       kind: 'await',
       operand: { kind: 'call', callee: { kind: 'member', receiver: { kind: 'identifier', name: 'db' }, property: 'all', text: 'db.all' }, args: [] },
     };
@@ -136,7 +136,7 @@ describe('Handle-returning factory unchanged', () => {
 
   it('a return of a provenanced call is a DB construction', () => {
     const prov = new Map<string, ProvenanceEvidence>([['drizzle', { identifier: 'drizzle', reason: 'package', source: 'x', chain: [] }]]);
-    const made: TsExpressionDescriptor = { kind: 'call', callee: { kind: 'identifier', name: 'drizzle' }, args: [] };
+    const made: ExpressionDescriptor = { kind: 'call', callee: { kind: 'identifier', name: 'drizzle' }, args: [] };
     expect(returnsDbConstruction([made], prov)).toBe(true);
   });
 });

@@ -12,9 +12,8 @@
  * The fixed point mirrors the legacy resolver's Phase 1/2/3 + the
  * unresolved-import pass, but rehydrates the extract projections through the
  * same seam the file producer extracted them with
- * (`resolutionFor(format).classify(extract, …)`), so the result is
- * byte-identical to `computeTsWithinFileProvenance` (the within-file fixed point
- * kept in receiverResolution.ts as the parity reference) by construction. The
+ * (`resolutionFor(format).classify(extract, …)`), so each file's within-file
+ * provenance is computed once, from its projection, by construction. The
  * legacy `resolveCorpusReceivers` path and its
  * `spec70-receiver-provenance-parity.spec.ts` are deleted; the remaining pins
  * are `spec70-ts-within-file-parity.spec.ts`,
@@ -29,7 +28,7 @@ import type { ImportSpecifiersFact, ExportSymbolFact } from '../facts/imports.js
 import type { GoPackageBindingFact, GoPackageBinding } from '../facts/packageBindings.js';
 import { type ProvenanceEvidence } from '../languages/provenance/provenance.js';
 import { resolutionFor, type WithinFileProvenanceExtract, type PackageScopedProvenanceExtract } from '../languages/provenance/handleIdentification.js';
-import { type FileScopedProvenanceExtract } from '../languages/provenance/tsExpressionDescriptor.js';
+import { type FileScopedProvenanceExtract } from '../languages/provenance/fileScopedProvenance.js';
 import { inRepoFileSet, type FileProvenance, type FileExports, type UnresolvedImport } from '../languages/receiverResolution.js';
 import type { ImportAliases } from '../languages/languageSupportTypes.js';
 import type { SpecifierResolution } from '../languages/provenance/receiverRoot.js';

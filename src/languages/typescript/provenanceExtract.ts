@@ -12,7 +12,7 @@ import type { AST, LanguageAdapter, ASTNode } from '../types.js';
 import { DB_PACKAGES, handleTypesForPackage } from './tsEcosystem.js';
 import { buildBindingEnv, extractInterfaceFields, getCallExpressionCallee, constructedName, isReceiverRootArgument } from '../provenance/receiverRoot.js';
 import { stripSqlQuotes } from '../provenance/sqlLiteral.js';
-import type { TsExpressionDescriptor, FileScopedProvenanceExtract, PropagationRule, OwnCall, ClassCall, ForwardingCall } from '../provenance/tsExpressionDescriptor.js';
+import type { ExpressionDescriptor, FileScopedProvenanceExtract, PropagationRule, OwnCall, ClassCall, ForwardingCall } from '../provenance/fileScopedProvenance.js';
 import type { ProvenanceEvidence } from '../provenanceEvidence.js';
 
 /** Check if a module specifier matches a DB package (exact or subpath). */
@@ -44,8 +44,8 @@ export function extractDBProvenancedImports(
  * Names of functions *declared in this file* — named function declarations,
  * method definitions, and arrow/function expressions bound to a variable.
  * S5f consults this to refuse to forward a provenanced argument through a local
- * function: the local function's own return is resolved by
- * `detectDbReturningFunctions` (returned construction), not by
+ * function: the local function's own return is resolved by its returned
+ * construction (`detectDbReturningFunctionsFromExtract`), not by
  * the "it takes a handle, so it must return one" heuristic that is only sound
  * for *external* factories like `enhancePrisma(PrismaClient)`. The raw
  * schema-usage producer reads it too: a bare callee that can carry learned SQL
@@ -248,8 +248,8 @@ export const FUNCTION_NODE_TYPES = new Set([
  * @param sourceCode - The file's source text.
  * @returns One descriptor per `return` with an argument, in walk order.
  */
-export function describeReturnExpressions(fn: ASTNode, adapter: LanguageAdapter, sourceCode: string): TsExpressionDescriptor[] {
-  const returnExprs: TsExpressionDescriptor[] = [];
+export function describeReturnExpressions(fn: ASTNode, adapter: LanguageAdapter, sourceCode: string): ExpressionDescriptor[] {
+  const returnExprs: ExpressionDescriptor[] = [];
   walkAST(fn, (n) => {
     if (n.type !== 'return_statement') return;
     const arg = adapter.getChildren(n).find((c) => c.type !== 'return');
@@ -558,10 +558,10 @@ import { extractMemberExpressionProperty } from '../memberProperty.js';
 // TS within-file-provenance split — the extract arm (Spec 70 Item 4 / Item 3)
 // ═══════════════════════════════════════════════════════════════════════════
 //
-// `extractTsWithinFileProvenance` projects everything `computeTsWithinFileProvenance`
+// `extractTsWithinFileProvenance` projects everything the within-file fixed point
 // reads from a single file's AST into a serializable `FileScopedProvenanceExtract`
-// (see tsExpressionDescriptor.ts). The classify arm re-runs the fixed point over the
-// projection with no AST. The two are pinned byte-identical by the parity spec.
+// (see fileScopedProvenance.ts). The classify arm runs the fixed point over the
+// projection with no AST.
 //
 // Every helper below is the *structural* half — provenance-free — so it may run at
 // extract time. The semantic half (which name resolves to which evidence) is
@@ -572,7 +572,7 @@ function describeAwaitExpression(
   node: ASTNode,
   adapter: LanguageAdapter,
   sourceCode: string,
-): TsExpressionDescriptor {
+): ExpressionDescriptor {
   for (const child of adapter.getChildren(node)) {
     if (child.type === 'await') continue;
     return { kind: 'await', operand: describeTsExpression(child, adapter, sourceCode) };
@@ -585,7 +585,7 @@ function describeNewExpression(
   node: ASTNode,
   adapter: LanguageAdapter,
   sourceCode: string,
-): TsExpressionDescriptor {
+): ExpressionDescriptor {
   return { kind: 'new', ctorName: constructedName(node, adapter, sourceCode) };
 }
 
@@ -594,7 +594,7 @@ function describeCallExpression(
   node: ASTNode,
   adapter: LanguageAdapter,
   sourceCode: string,
-): TsExpressionDescriptor {
+): ExpressionDescriptor {
   const calleeNode = getCallExpressionCallee(node, adapter);
   const callee = calleeNode ? describeTsExpression(calleeNode, adapter, sourceCode) : null;
   const args = adapter.callArguments(node).map((arg) => describeTsExpression(arg, adapter, sourceCode));
@@ -606,7 +606,7 @@ function describeMemberExpression(
   node: ASTNode,
   adapter: LanguageAdapter,
   sourceCode: string,
-): TsExpressionDescriptor {
+): ExpressionDescriptor {
   const children = adapter.getChildren(node);
   const receiver = children[0] ? describeTsExpression(children[0], adapter, sourceCode) : null;
   let property: string | null = null;
@@ -620,15 +620,15 @@ function describeMemberExpression(
 }
 
 /**
- * Project a value-expression node into a {@link TsExpressionDescriptor}, in
- * classifyTsExpression's dispatch order: `await` → `new` → `call` →
+ * Project a value-expression node into a {@link ExpressionDescriptor}, in
+ * classifyExpressionDescriptor's dispatch order: `await` → `new` → `call` →
  * `identifier` → `member`, and anything else collapses to `unproven`.
  */
 function describeTsExpression(
   node: ASTNode,
   adapter: LanguageAdapter,
   sourceCode: string,
-): TsExpressionDescriptor {
+): ExpressionDescriptor {
   switch (node.type) {
     case 'await_expression':
       return describeAwaitExpression(node, adapter, sourceCode);
@@ -735,7 +735,7 @@ export function extractTsPropagationRules(ast: AST, adapter: LanguageAdapter, so
 
 /**
  * Project a single file's AST into the serializable {@link FileScopedProvenanceExtract}
- * that `classifyTsWithinFileProvenance` re-runs the provenance fixed point over.
+ * that `classifyFileScopedProvenance` re-runs the provenance fixed point over.
  *
  * Everything here is provenance-free (structural reads of the AST + source text),
  * so it can run once at parse time and be carried as a file fact. The semantic
@@ -760,9 +760,9 @@ export function extractTsWithinFileProvenance(
 
   // ── Wrapper functions, wrapper classes, returning functions ────────────────
   // One `findNodes` pass for functions (wrappers + returning) and one for classes,
-  // matching the order `detectDbWrappers` / `detectDbReturningFunctions` consume.
+  // matching the order the projection's wrapper and returning-function folds consume.
   const wrapperFunctions: { name: string; ownCalls: OwnCall[]; sqlParams?: number[]; forwards?: ForwardingCall[] }[] = [];
-  const returningFunctions: { name: string; returnExprs: TsExpressionDescriptor[] }[] = [];
+  const returningFunctions: { name: string; returnExprs: ExpressionDescriptor[] }[] = [];
 
   const functionNodes = adapter.findNodes(ast, {
     type: [...FUNCTION_NODE_TYPES],

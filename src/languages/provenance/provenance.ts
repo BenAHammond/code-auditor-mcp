@@ -40,13 +40,13 @@ import { identifyHandle } from './handleIdentification.js';
 export { getCallExpressionCallee } from './receiverRoot.js';
 import { DEFAULT_VALIDATOR_PACKAGES } from '../../config/defaults.js';
 import type {
-  TsExpressionDescriptor,
+  ExpressionDescriptor,
   FileScopedProvenanceExtract,
   PropagationRule,
   OwnCall,
   ClassCall,
   ForwardingCall,
-} from './tsExpressionDescriptor.js';
+} from './fileScopedProvenance.js';
 import {
   returnsDbConstruction,
   propagateForwardedSqlParams,
@@ -56,7 +56,7 @@ import {
   propagateProvenanceFromExtract,
   detectDbWrapperFunctionsFromExtract,
   type HandleTypeEnv,
-} from './tsExpressionDescriptor.js';
+} from './fileScopedProvenance.js';
 
 // ═══════════════════════════════════════════════════════════════════════════
 // Types

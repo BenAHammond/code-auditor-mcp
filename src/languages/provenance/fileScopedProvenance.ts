@@ -1,35 +1,27 @@
 /**
- * TS within-file-provenance split — the classify arm + the serializable descriptor
- * (Spec 70 Item 4 / Item 3).
+ * File-scoped within-file provenance over a serializable projection (Spec 70
+ * Item 4 / Item 3): package-import seeds → propagation → wrapper functions and
+ * classes → DB-returning functions, ≤10 passes, with no AST, no adapter and no
+ * source text. Work is split the way Go splits it (`buildGoBindingEnv` =
+ * extract, `classifyGoBindings` = classify):
  *
- * `computeTsWithinFileProvenance` (receiverResolution.ts) reaches a fixed point
- * over a file's AST: package-import seeds → propagation → wrapper classes →
- * DB-returning functions, ≤10 passes. The phase model's collapse of the
- * double-parse needs that same result *without* a second parse, so the work is
- * split the way Go already splits it (`buildGoBindingEnv` = extract,
- * `classifyGoBindings` = classify):
- *
- *   • extract  — `extractTsWithinFileProvenance` (provenance.ts, where the AST
- *                walkers live) projects everything the fixed point reads into a
- *                serializable {@link FileScopedProvenanceExtract}.
- *   • classify — this module re-runs the fixed point over the projection, with no
- *                AST, no adapter, and no source text.
- *
- * The two are pinned byte-identical by `spec70-ts-within-file-parity.spec.ts`:
- * `classifyTsWithinFileProvenance(extractTsWithinFileProvenance(ast, …))` must
- * equal `computeTsWithinFileProvenance(ast, …)` for every fixture.
+ *   • extract  — a file-scoped language projects everything the fixed point
+ *                reads into a serializable {@link FileScopedProvenanceExtract}
+ *                (TypeScript: `extractTsWithinFileProvenance`).
+ *   • classify — this module runs the fixed point over the projection; what the
+ *                language's ecosystem proves arrives as a `HandleCatalog`.
  *
  * The descriptor is a **closed set** — five structured shapes plus an `unproven`
  * residue — not a general expression serializer. It projects exactly the shapes
- * classifyTsExpression and the wrapper detection dispatch on, and nothing else.
+ * classifyExpressionDescriptor and the wrapper detection dispatch on, and nothing else.
  */
 
 import { classifyRootIdentifier, deriveMemberPath, type Binding, type RootResolutionEnv } from './receiverRoot.js';
 import type { ProvenanceEvidence } from './provenance.js';
 import type { HandleCatalog } from '../vocabulary.js';
 
-export type { TsExpressionDescriptor, PropagationRule, ClassCall } from '../../facts/provenance.js';
-import type { TsExpressionDescriptor, PropagationRule, ClassCall } from '../../facts/provenance.js';
+export type { ExpressionDescriptor, PropagationRule, ClassCall } from '../../facts/provenance.js';
+import type { ExpressionDescriptor, PropagationRule, ClassCall } from '../../facts/provenance.js';
 
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -45,7 +37,7 @@ import type { TsExpressionDescriptor, PropagationRule, ClassCall } from '../../f
 // without one. Same idiom as `handleIdentification.ts` / `phase/seeded-defects.ts`.
 
 type _HandledDescriptorKind = 'await' | 'new' | 'call' | 'identifier' | 'member';
-type _UnhandledDescriptorKind = Exclude<TsExpressionDescriptor['kind'], _HandledDescriptorKind>;
+type _UnhandledDescriptorKind = Exclude<ExpressionDescriptor['kind'], _HandledDescriptorKind>;
 const _residueIsOnlyUnproven: _UnhandledDescriptorKind extends 'unproven' ? true : never = true;
 
 // @ts-expect-error — a structured kind lacking a classify arm would widen this to a non-never type
@@ -58,7 +50,7 @@ const _missingDescriptorArm: Exclude<_UnhandledDescriptorKind, 'unproven'> = 'un
 
 /** One call inside a wrapper function's own body (nested functions excluded). */
 export interface OwnCall {
-  readonly callee: TsExpressionDescriptor | null;
+  readonly callee: ExpressionDescriptor | null;
   /** `isD1RestCall` folded at extract — provenance-free, so it is precomputed. */
   readonly isD1Rest: boolean;
   /**
@@ -119,7 +111,7 @@ export function handleSinkPositions(
  *  receiver root's binding, with no provenance. A `this`-rooted receiver is left
  *  to provenance. */
 function receiverIsTypedHandle(
-  callee: TsExpressionDescriptor | null,
+  callee: ExpressionDescriptor | null,
   bindings: ReadonlyMap<string, Binding>,
   catalog: HandleCatalog,
   typeEnv: HandleTypeEnv | undefined,
@@ -179,7 +171,7 @@ export interface FileScopedProvenanceExtract {
   /** Wrapper-class names + their class-call projections, in `findNodes` pre-order. */
   readonly wrapperClasses: readonly { readonly name: string; readonly classCalls: readonly ClassCall[] }[];
   /** Function names + their return-expression projections, in `findNodes` pre-order. */
-  readonly returningFunctions: readonly { readonly name: string; readonly returnExprs: readonly TsExpressionDescriptor[] }[];
+  readonly returningFunctions: readonly { readonly name: string; readonly returnExprs: readonly ExpressionDescriptor[] }[];
   /**
    * `extractInterfaceFields` — interface / type-alias field types
    * (`Env → { DB: 'D1Database' }`), for the member-chain resolution arm
@@ -197,8 +189,7 @@ function lookupEvidence(
   provenanceMap: ReadonlyMap<string, ProvenanceEvidence>,
   name: string | null,
 ): ProvenanceEvidence | null {
-  if (name && provenanceMap.has(name)) return provenanceMap.get(name)!;
-  return null;
+  return name ? provenanceMap.get(name) ?? null : null;
 }
 
 /**
@@ -207,7 +198,7 @@ function lookupEvidence(
  * descent — `getNodeText` of the object); a call descends into its callee; anything
  * else (`this`/`super`/literal — all `unproven` here) yields null.
  */
-function resolveReceiverRootText(desc: TsExpressionDescriptor | null): string | null {
+function resolveReceiverRootText(desc: ExpressionDescriptor | null): string | null {
   if (!desc) return null;
   switch (desc.kind) {
     case 'identifier':
@@ -229,7 +220,7 @@ function resolveReceiverRootText(desc: TsExpressionDescriptor | null): string | 
  * property after `this.`/`super.` is the same first segment `resolveReceiverRoot`
  * returns. A literal receiver resolves to null, matching the source.
  */
-function resolveDescriptorRoot(desc: TsExpressionDescriptor | null): string | null {
+function resolveDescriptorRoot(desc: ExpressionDescriptor | null): string | null {
   if (!desc) return null;
   switch (desc.kind) {
     case 'identifier':
@@ -262,7 +253,7 @@ function resolveDescriptorRoot(desc: TsExpressionDescriptor | null): string | nu
  * `Array.prototype.join` and also `SQL JOIN`, so the method name cannot decide.
  */
 function delegatesToProvenanced(
-  callee: TsExpressionDescriptor | null,
+  callee: ExpressionDescriptor | null,
   provenanceMap: ReadonlyMap<string, ProvenanceEvidence>,
   bindings: ReadonlyMap<string, Binding>,
   catalog: HandleCatalog,
@@ -292,7 +283,7 @@ function delegatesToProvenanced(
 
 /** Mirror of `tryProvenancedArgument` (S5f — higher-order wrapper forwards a handle). */
 function classifyProvenancedArgument(
-  args: readonly TsExpressionDescriptor[],
+  args: readonly ExpressionDescriptor[],
   provenanceMap: ReadonlyMap<string, ProvenanceEvidence>,
   localFunctions: ReadonlySet<string> | undefined,
   calleeName: string,
@@ -300,7 +291,7 @@ function classifyProvenancedArgument(
   if (localFunctions && calleeName && localFunctions.has(calleeName)) return null;
 
   for (const arg of args) {
-    const evidence = classifyTsExpression(arg, provenanceMap, localFunctions);
+    const evidence = classifyExpressionDescriptor(arg, provenanceMap, localFunctions);
     if (evidence) {
       return {
         identifier: evidence.identifier,
@@ -315,7 +306,7 @@ function classifyProvenancedArgument(
 
 /** A call's provenance: a provenanced callee or receiver (rules 2/3), or a handle forwarded through an argument (S5f). */
 function classifyCall(
-  desc: Extract<TsExpressionDescriptor, { kind: 'call' }>,
+  desc: Extract<ExpressionDescriptor, { kind: 'call' }>,
   provenanceMap: ReadonlyMap<string, ProvenanceEvidence>,
   localFunctions: ReadonlySet<string> | undefined,
 ): ProvenanceEvidence | null {
@@ -349,14 +340,14 @@ function classifyCall(
  *   handle through an argument; undefined where that guard does not apply.
  * @returns The evidence the expression names, or null when it names none.
  */
-export function classifyTsExpression(
-  desc: TsExpressionDescriptor,
+export function classifyExpressionDescriptor(
+  desc: ExpressionDescriptor,
   provenanceMap: ReadonlyMap<string, ProvenanceEvidence>,
   localFunctions: ReadonlySet<string> | undefined,
 ): ProvenanceEvidence | null {
   switch (desc.kind) {
     case 'await':
-      return desc.operand ? classifyTsExpression(desc.operand, provenanceMap, localFunctions) : null;
+      return desc.operand ? classifyExpressionDescriptor(desc.operand, provenanceMap, localFunctions) : null;
     case 'new':
       return lookupEvidence(provenanceMap, desc.ctorName);
     case 'call':
@@ -384,15 +375,15 @@ export function classifyTsExpression(
  * @returns true when the function is shown to return a handle
  */
 export function returnsDbConstruction(
-  returnExprs: readonly TsExpressionDescriptor[],
+  returnExprs: readonly ExpressionDescriptor[],
   provenanceMap: ReadonlyMap<string, ProvenanceEvidence>,
 ): boolean {
   return returnExprs.some((expr) => {
-    let d: TsExpressionDescriptor | null = expr;
+    let d: ExpressionDescriptor | null = expr;
     while (d && d.kind === 'await') d = d.operand;
     if (!d || d.kind === 'member') return false;
     if (d.kind === 'call' && d.callee?.kind === 'member') return false;
-    return classifyTsExpression(d, provenanceMap, undefined) !== null;
+    return classifyExpressionDescriptor(d, provenanceMap, undefined) !== null;
   });
 }
 
@@ -405,7 +396,7 @@ function classifyPropagationRule(
   switch (rule.kind) {
     case 'variable-declarator': {
       if (!rule.value) return false;
-      const propagated = classifyTsExpression(rule.value, provenanceMap, localFunctions);
+      const propagated = classifyExpressionDescriptor(rule.value, provenanceMap, localFunctions);
       if (!propagated) return false;
       let mutated = false;
       for (const varName of rule.names) {
@@ -423,7 +414,7 @@ function classifyPropagationRule(
       return mutated;
     }
     case 'default-parameter': {
-      const propagated = classifyTsExpression(rule.value, provenanceMap, localFunctions);
+      const propagated = classifyExpressionDescriptor(rule.value, provenanceMap, localFunctions);
       if (propagated && !provenanceMap.has(rule.name)) {
         provenanceMap.set(rule.name, {
           identifier: rule.name,
@@ -437,7 +428,7 @@ function classifyPropagationRule(
       return false;
     }
     case 'class-field': {
-      const propagated = classifyTsExpression(rule.value, provenanceMap, localFunctions);
+      const propagated = classifyExpressionDescriptor(rule.value, provenanceMap, localFunctions);
       if (propagated && !provenanceMap.has(rule.field)) {
         provenanceMap.set(rule.field, {
           identifier: rule.field,
@@ -451,7 +442,7 @@ function classifyPropagationRule(
       return false;
     }
     case 'member-assignment': {
-      const propagated = classifyTsExpression(rule.value, provenanceMap, localFunctions);
+      const propagated = classifyExpressionDescriptor(rule.value, provenanceMap, localFunctions);
       if (propagated && !provenanceMap.has(rule.field)) {
         provenanceMap.set(rule.field, {
           identifier: rule.field,
@@ -588,7 +579,7 @@ export function propagateForwardedSqlParams(
  * Mirror of `detectDbWrappers`' *function* arm over the projection — the exact
  * step `buildProvenanceContext` runs (functions only, no classes). The build-side
  * provenance the four receiver consumers read stops at function wrappers; the
- * classify-side fixed point (`classifyTsWithinFileProvenance`) additionally scans
+ * classify-side fixed point (`classifyFileScopedProvenance`) additionally scans
  * classes and returning functions, so the two need distinct mirrors.
  * @param extract - The provenance-free within-file projection (wrapper functions).
  * @param provenanceMap - The provenance map to fold wrapper names into.
@@ -665,7 +656,7 @@ export function growWrapperSqlParams(
   return true;
 }
 
-/** Mirror of `detectDbReturningFunctions` over the projection. */
+/** Mark each projected function whose return is a provenanced construction as DB-returning. */
 function detectDbReturningFunctionsFromExtract(
   extract: FileScopedProvenanceExtract,
   provenanceMap: Map<string, ProvenanceEvidence>,
@@ -675,7 +666,7 @@ function detectDbReturningFunctionsFromExtract(
     // No localFunctions here: S5f's local-function guard does not apply to a
     // return check (the canonical imported-factory case must still fire).
     const returnsProvenanced = fn.returnExprs.some(
-      (expr) => classifyTsExpression(expr, provenanceMap, undefined) !== null,
+      (expr) => classifyExpressionDescriptor(expr, provenanceMap, undefined) !== null,
     );
     if (returnsProvenanced) {
       provenanceMap.set(fn.name, {
@@ -699,7 +690,7 @@ function detectDbReturningFunctionsFromExtract(
  * @param typeEnv - The declared-type inputs for the handle sink, when known.
  * @returns The file's provenance map after the fixed point converges.
  */
-export function classifyTsWithinFileProvenance(
+export function classifyFileScopedProvenance(
   extract: FileScopedProvenanceExtract,
   catalog: HandleCatalog,
   extraSeeds: ReadonlyMap<string, ProvenanceEvidence> = new Map(),

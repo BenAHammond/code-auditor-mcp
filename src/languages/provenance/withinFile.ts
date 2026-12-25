@@ -22,7 +22,7 @@
 import type { ReaderFile } from '../readerFile.js';
 import type { WithinFileProvenanceFact, ProvenanceEvidenceFact, WithinFileOwnCall, TsBindingFact } from '../../facts/provenance.js';
 import type { ProvenanceEvidence } from './provenance.js';
-import type { OwnCall } from './tsExpressionDescriptor.js';
+import type { OwnCall } from './fileScopedProvenance.js';
 import type { Binding } from './receiverRoot.js';
 import { resolutionFor } from './handleIdentification.js';
 

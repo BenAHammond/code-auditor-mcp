@@ -29,7 +29,7 @@ import type { QuerySiteCandidatesFact, QuerySiteFact, Dialect } from '../facts/s
 import type { ReceiverActivityFact, WithinFileProvenanceFact } from '../facts/provenance.js';
 import type { ProvenanceEvidence, R3Site } from '../languages/provenance/provenance.js';
 import { barePackageName, type Binding, type RootResolutionEnv, type SpecifierResolution, type HeritageFieldResolver } from '../languages/provenance/receiverRoot.js';
-import type { FileScopedProvenanceExtract } from '../languages/provenance/tsExpressionDescriptor.js';
+import type { FileScopedProvenanceExtract } from '../languages/provenance/fileScopedProvenance.js';
 import { evidenceFromFact, fileScopedProjection, fileScopedExtract, packageScopedExtract, groupPackageBindingsByScope } from './receiverProvenance.js';
 import { scopeSurfaceByFile, settledBySiblingConstants, type ScopeSurface } from '../core/scopeSurface.js';
 import { identifyHandle, admitsDbCallSite, type HandleVerdict, type PackageScopedProvenanceExtract } from '../languages/provenance/handleIdentification.js';

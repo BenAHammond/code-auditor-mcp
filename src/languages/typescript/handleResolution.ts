@@ -8,7 +8,7 @@ import { describeUnprovenCause } from '../provenance/handleIdentification.js';
 import { classifyRootIdentifier, deriveMemberPath, deriveThisMemberPath, literalBoundRootReason, type RootResolutionEnv } from '../provenance/receiverRoot.js';
 import { TYPESCRIPT_FIELD_WORDING } from '../unprovenBinding.js';
 import { extractTsWithinFileProvenance } from './provenanceExtract.js';
-import { classifyTsWithinFileProvenance } from '../provenance/tsExpressionDescriptor.js';
+import { classifyFileScopedProvenance } from '../provenance/fileScopedProvenance.js';
 
 /**
  * The TypeScript-family implementation, shared by `typescript`/`tsx`/`javascript`.
@@ -63,7 +63,7 @@ export const typescriptResolution: ResolutionImplementation = {
     if (extract.kind !== 'file-scoped') {
       throw new Error(`TypeScript resolution classified a ${extract.kind} within-file extract`);
     }
-    return classifyTsWithinFileProvenance(extract.projection, TS_HANDLE_CATALOG, extraSeeds, typeEnv);
+    return classifyFileScopedProvenance(extract.projection, TS_HANDLE_CATALOG, extraSeeds, typeEnv);
   },
 };
 

@@ -1,28 +1,16 @@
 /**
- * Shared receiver-resolution helpers for the phase model — Spec 69 §10 (S1).
+ * TypeScript import resolution for the receiver classifier (Spec 69 §10, Spec
+ * 70 B1), supplied to the phase through `LanguageSupport.resolveImport` and
+ * `LanguageSupport.heritageFields`:
  *
- * The full cross-file resolver that once lived here (a layered fixed point
- * ending in `resolveCorpusReceivers`) has been deleted: the phase model
- * (`runPhaseModel` → `computeReceiverProvenance` / `classifyBuildProvenance`)
- * is the only live resolution surface. What remains is the shared, format-free
- * machinery that resolution surface is built from:
+ *   • `resolveSpecifier` — relative, tsconfig-`paths`, `@/`/`~/` and bare
+ *     specifiers to an in-repo file, a node_modules declaration, or unresolved.
+ *   • `makeHeritageResolver` — class fields a receiver inherits from a
+ *     declaration outside the repository (`.d.ts`).
+ *   • `isProvablyNonDbDeclaration` — the proven-not-a-handle gate.
  *
- *   • module shape — `collectExports` / `resolveSpecifier` (in-repo specifier
- *     resolution without a name-list fallback), and the `FileProvenance` /
- *     `FileExports` / `UnresolvedImport` types the phase files carry.
- *   • within-file provenance — `computeTsWithinFileProvenance`, the fixed-point
- *     seed for the phase model's `within-file-provenance` file producer (Spec 70
- *     Item 4) and the byte-identical parity reference pinned by
- *     `spec70-ts-within-file-parity.spec.ts`.
- *   • the three-way disposition — `isProvablyNonDbDeclaration` (the
- *     proven-not-a-handle gate) and `describeUnprovenReceiver` /
- *     `describeReceiverClause` (the cannot-fire surface), shared by both the
- *     TS and Go classifiers in one function instead of the four historical
- *     copies.
- *
- * A receiver whose DB-ness cannot be resolved is never silently provenanced; it
- * is surfaced as an `UnprovenQueryReceiver` and reported `cannot-fire`, never
- * `clean` (§10 coverage parity).
+ * The language-neutral shapes (FileProvenance, the in-repo file set, the
+ * unproven-receiver wording) live in languages/receiverResolution.ts.
  */
 
 import { vocabularyOf } from '../vocabulary.js';

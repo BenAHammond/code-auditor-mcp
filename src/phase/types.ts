@@ -44,7 +44,7 @@ import type { AST, LanguageAdapter } from '../languages/types.js';
 import type { IndexHandle } from '../types.js';
 import type { DdlForeignKey } from '../analyzers/universal/schema/migrations.js';
 import type { ProvenanceReason } from '../languages/provenance/provenance.js';
-import type { TsExpressionDescriptor, PropagationRule, ClassCall } from '../languages/provenance/tsExpressionDescriptor.js';
+import type { ExpressionDescriptor, PropagationRule, ClassCall } from '../languages/provenance/fileScopedProvenance.js';
 import type { BindingKind, ImportKind, ValueDescriptor } from '../languages/provenance/receiverRoot.js';
 import type { HandleVerdict } from '../languages/provenance/handleIdentification.js';
 import type { Dialect, GoSqlWrapperFact, LuaSqlCallFact, LuaUnreadQueryFact, LuaQueryCallFact, LuaSqlWrapperFact, LuaSqlWrapperCallFact, DynamicSqlFact, QuerySiteCandidatesFact, QuerySiteFact } from '../facts/sql.js';
