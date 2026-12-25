@@ -1,22 +1,21 @@
 /**
- * Spec 68 §3.1 — one producer per (fact kind, format), enforced by a nested
- * mapped type.
+ * Spec 68 §3.1 — one producer per (fact kind, format).
  *
- * `ProducerMap` is a mapped type over {@link FileFactKind}, and for each kind a
- * second mapped type over that kind's {@link SupplyingFormats} — exhaustive by
- * construction in both axes. A file fact kind with no entry (or a format named
- * in `SupplyingFormats` with no producer) fails the type (residue check #1 in
- * checks.ts); a second producer for one (kind, format) is a duplicate object
- * key (single-producer check). There is no list to be omitted from — which is
- * the defect class Spec 68 §0, row 2 exists to remove.
+ * Each language declares, in its own folder (`src/languages/<language>/facts.ts`,
+ * see src/languages/languageFacts.ts), the formats it parses and the fact kinds
+ * it supplies: its own reader for a kind, or the kind's shared one (a reader
+ * that asks the language adapter), and its completeness count. The text
+ * formats (sql, env, markup, json) are declared here. {@link PRODUCERS} is
+ * assembled from those declarations — one processor per (kind, format) a
+ * declaration lists — and {@link SupplyingFormats} is derived from their types,
+ * so no second list names a language's facts and adding a language is a
+ * declaration plus its adapter. `CheckedSupplier` holds every declared reader
+ * to its kind's fragment type.
  *
- * The split is the fix for the naming rule in its second form: a fact kind is a
- * *concept*, not a language. `file-symbols` is supplied by three formats that
- * all run one format-agnostic extractor, so it has three (kind, format) entries
- * sharing a `process`; a future `channel-operations` would have a `go`, a
- * `rust` and a `typescript` entry with *different* extractors. A corpus
- * processor (a derived fact, no format) lives in {@link CORPUS_PRODUCERS}, not
- * here — the DAG (§5) walks that map's `needs` edges.
+ * A fact kind is a *concept*, not a language: `file-symbols` is supplied by
+ * three TypeScript-family formats and Go through one shared extractor, and by
+ * Lua through its own. A corpus processor (a derived fact, no format) lives in
+ * {@link CORPUS_PRODUCERS} — the DAG (§5) walks that map's `needs` edges.
  *
  * Only kinds with a producer that returns *real* data appear. A planned kind
  * without a working producer is absent from {@link FactShapes} and from these
@@ -24,15 +23,12 @@
  * the plan, the type holds only what runs.
  */
 
-import { supportForFile, callResolverFor, type CallResolutionInputs, type LanguageSupport } from './languageSupport.js';
+import { supportForFile, callResolverFor, importedGuardSurface, promiseReturningCalls, languageModuleLinks, type CallResolutionInputs, type LanguageSupport } from './languageSupport.js';
 import { crossFileHtmlCandidates } from '../core/crossFileHtml.js';
 import type { SecurityCandidate } from '../facts/security.js';
-import { tsGuardSurface } from '../languages/typescript/importedGuards.js';
 import { declaredCliEntries } from './cliEntries.js';
 import { buildRunCallGraph } from './runCallGraph.js';
-import { readTypeScriptWireSchemas } from '../languages/typescript/wireSchemas.js';
-import { readGoWireSchemas } from '../languages/go/wireSchemas.js';
-import type { UndeclaredPackageFact, DeprecatedCallFact, FixtureMatchFact, FloatingCallFact, FactKind, FileFactKind, CorpusFactKind, FileProcessor, CorpusProcessor, SupplyingFormats, ParsedFile, AstFile, FactFragment, CompletenessOracle, ResolutionFact, ResolutionTable, ResolutionClass, ResolutionInterface, MigrationHistory, MinedConvention, SchemaValidationFact, ReachabilityFact, CallGraphFact, HotspotFact, TestFunctionsFact, CoverageFact, ClonePairHistoryFact, ColorValuesFact, ReceiverProvenanceFact, ResolvedQuery, LoopQueryFact, FactShapes, CorpusContext } from './types.js';
+import type { UndeclaredPackageFact, DeprecatedCallFact, FixtureMatchFact, FloatingCallFact, FactKind, FileFactKind, CorpusFactKind, FileProcessor, CorpusProcessor, ParsedFile, AstFile, FactFragment, CompletenessOracle, ResolutionFact, ResolutionTable, ResolutionClass, ResolutionInterface, MigrationHistory, MinedConvention, SchemaValidationFact, ReachabilityFact, CallGraphFact, HotspotFact, TestFunctionsFact, CoverageFact, ClonePairHistoryFact, ColorValuesFact, ReceiverProvenanceFact, ResolvedQuery, LoopQueryFact, FactShapes, CorpusContext } from './types.js';
 import type { Format } from '../facts/format.js';
 import type { DefinedClassesFact, StyleDeclarationsFile, UnreadStyleSourceFact } from '../facts/styles.js';
 import type { QuerySiteFact } from '../facts/sql.js';
@@ -51,78 +47,59 @@ import {
   measuredSchemaUsageCandidates,
 } from './oracles.js';
 import {
-  countGoDynamicSql,
   countStringLiterals,
   countBatchFunctions,
   countSchemaObjects,
   countDdlOps,
   countSecretCandidates,
-  countDynamicSql,
   countQuerySites,
 } from '../languages/syntaxCounts.js';
-import { TS_SYNTAX_COUNTS } from '../languages/typescript/syntaxCounts.js';
-import { GO_SYNTAX_COUNTS } from '../languages/go/syntaxCounts.js';
-import { LUA_SYNTAX_COUNTS } from '../languages/lua/syntaxCounts.js';
-import { CSS_SYNTAX_COUNTS } from '../languages/css/syntaxCounts.js';
+import { TYPESCRIPT_FACTS } from '../languages/typescript/facts.js';
+import { GO_FACTS } from '../languages/go/facts.js';
+import { LUA_FACTS } from '../languages/lua/facts.js';
+import { CSS_FACTS } from '../languages/css/facts.js';
+import type { FactSupply } from '../languages/languageFacts.js';
+import type { ReaderFile } from '../languages/readerFile.js';
 import { extractFileSymbols } from '../languages/readers/fileSymbols.js';
 import { extractFunctionIndex } from '../languages/readers/functionIndex.js';
 import { extractQuerySiteCandidates } from '../languages/readers/querySiteCandidates.js';
 import { extractReactComponents } from '../languages/readers/reactComponents.js';
-import { readTypeScriptFileHeader } from '../languages/typescript/fileHeader.js';
-import { typeScriptPackageOf } from '../languages/typescript/modulePackage.js';
-import { goPackageOf } from '../languages/go/modulePackage.js';
-import { resolveLuaModuleEdges } from '../languages/lua/luaModules.js';
 import type { ModuleLinkFact } from '../facts/graph.js';
-import { readGoFileHeader } from '../languages/go/fileHeader.js';
 import { findSilencedChecks } from '../languages/readers/silencedChecks.js';
 import { findTypeEscapes } from '../languages/readers/typeEscapes.js';
 import { findLeftovers } from '../languages/readers/leftovers.js';
 import { findStubBodies } from '../languages/readers/stubBodies.js';
 import { findTestEnvironmentReads } from '../languages/readers/testEnvironment.js';
 import { findShortCircuits } from '../languages/readers/shortCircuits.js';
-import { findNilErrReturns } from '../languages/go/nilErrReturns.js';
 import { DependencyJudge } from './dependencyCheck.js';
 import { findPackageImports } from '../languages/readers/packageImports.js';
 import { findTampering } from '../languages/readers/harnessTampering.js';
 import { deprecatedCallNotes } from './deprecationCheck.js';
 import { findImportedCalls } from '../languages/readers/importedCalls.js';
-import { findDroppedErrors } from '../languages/typescript/droppedErrors.js';
 import { fixtureMatches } from './fixtureSpecialCases.js';
 import { findSpecialCases } from '../languages/readers/specialCases.js';
-import { findConditionalAssertions } from '../languages/typescript/conditionalAssertions.js';
 import * as path from 'node:path';
-import { findMockedSubjects } from '../languages/typescript/mockedSubjects.js';
-import { asyncFloatingCalls } from '../languages/typescript/floatingPromises.js';
-import { findFloatingCalls } from '../languages/typescript/floatingCalls.js';
 import { extractCodeBlocks } from '../languages/readers/codeBlocks.js';
 import { extractBatchFunctions } from '../languages/readers/batchFunctions.js';
 import { extractJsonDocument } from './jsonDocument.js';
 import { buildSchemaValidations } from './schemaValidations.js';
 import { extractImports } from '../languages/readers/imports.js';
 import { extractImportSpecifiers } from '../languages/readers/importSpecifiers.js';
-import { extractExportSymbols } from '../languages/typescript/exportSymbols.js';
 import { extractExportedValueFacts } from './exportedValues.js';
 import { extractExportForm } from '../languages/readers/exportForm.js';
 import { extractImportForm } from '../languages/readers/importForm.js';
 import { extractStringLiterals } from '../languages/readers/stringLiterals.js';
-import { extractLuaStringLiterals, extractLuaCodeFacts } from '../languages/lua/duplication.js';
 import { extractSecretCandidates } from '../languages/readers/secretCandidates.js';
 import { extractSecurityCandidates } from '../languages/readers/securityCandidates.js';
-import { extractStylesCss } from '../languages/readers/stylesCss.js';
 import { extractStylesSource } from './stylesSource.js';
 import { extractStylesMarkup } from './stylesMarkup.js';
-import { harvestDefinedClasses } from '../languages/css/definedClasses.js';
 import { extractDataAccessCallCandidates } from '../languages/readers/dataAccessCallsCandidates.js';
 import { extractLoopQueryRawCandidates } from '../languages/readers/loopQueryCandidates.js';
-import { extractGoLoopCalls } from '../languages/go/loopCalls.js';
-import { extractTsLoopCalls } from '../languages/readers/tsLoopCalls.js';
 import { loopCallQueries } from './loopCallQueries.js';
 import { extractDynamicSql } from '../languages/readers/dynamicSql.js';
 import { extractSchemaUsageCandidates } from '../languages/readers/schemaUsageCandidates.js';
 import { extractSchemaCode } from './schemaCode.js';
 import { extractSchemaObjects } from './schemaObjects.js';
-import { readTypeScriptEntities } from '../languages/typescript/entities.js';
-import { readGoEntities } from '../languages/go/entities.js';
 import { getLanguageFromPath } from '../utils/fileDiscovery.js';
 import { packageRootOf } from '../utils/installedPackage.js';
 import { extractEnvSecretCandidates, countEnvAssignments } from './envCandidates.js';
@@ -130,16 +107,6 @@ import { mineConventionsFromFunctionIndex } from './conventionMining.js';
 import { isMigrationPath, replayDdlDeclarations } from '../analyzers/universal/schema/migrations.js';
 import { stripIdentifier } from '../core/sqlIdentifiers.js';
 import { extractFileImports } from '../languages/readers/fileImports.js';
-import { extractTypeDeclarations } from '../languages/go/typeDeclarations.js';
-import { extractGoDeclarationDocs, countGoDeclarations } from '../languages/go/declarationDocs.js';
-import { extractGoFunctions } from '../languages/go/functionSignals.js';
-import { readLuaFileSymbols } from '../languages/lua/fileSymbols.js';
-import { extractLuaSqlCalls } from '../languages/lua/sqlCalls.js';
-import { extractGoSqlWrappers } from '../languages/go/sqlWrappers.js';
-import { extractLuaModuleEntities } from '../languages/lua/moduleEntities.js';
-import { extractGoSwitches } from '../languages/go/switches.js';
-import { extractGoImports } from '../languages/go/imports.js';
-import { extractGoPackageBindings } from '../languages/go/packageBindings.js';
 import { extractWithinFileProvenance, evidenceToFact } from '../languages/provenance/withinFile.js';
 import { extractReceiverActivity } from '../languages/provenance/receiverActivity.js';
 import { computeReceiverProvenance } from './receiverProvenance.js';
@@ -173,15 +140,13 @@ function receiverResolution(facts: ReceiverInputFacts, ctx: CorpusContext | unde
     verdictCache: ctx?.handleVerdictCache,
   };
 }
-import { extractErrorBindings, extractConcurrencyPrimitives, extractChannelOperations } from '../languages/go/functionAnalysis.js';
 import { computeReachability } from './reachability.js';
 import { DEFAULT_VIRTUAL_MODULES } from '../graph/importClassification.js';
 import { parseColorToRGB, rgbToLab } from './colorMath.js';
 
 /**
- * Exhaustive over both axes: every file fact kind, then every supplying format.
- * `satisfies` is the single-producer check (a duplicate (kind, format) is a
- * duplicate key; a missing kind or format fails the type).
+ * Every file fact kind, then every format supplying it: one processor each,
+ * as {@link assembleProducers} builds them from the declarations.
  */
 export type ProducerMap = {
   readonly [K in FileFactKind]: { readonly [F in SupplyingFormats[K]]: FileProcessor<K, F> };
@@ -199,547 +164,227 @@ export type CorpusProducerMap = {
  */
 export type ProducedFactKind = keyof typeof PRODUCERS | keyof typeof CORPUS_PRODUCERS;
 
-/** Build one (kind, format) file-producer entry from a shared extractor. */
-function fileProducer<K extends FileFactKind, F extends SupplyingFormats[K]>(
-  kind: K,
-  format: F,
-  process: (file: ParsedFile) => FactFragment<K>,
-  oracle: CompletenessOracle,
-): FileProcessor<K, F> {
-  return { id: `${kind}.${format}`, produces: kind, format, process, oracle };
+/** A fact kind's shared half: the reader a language takes when it names none,
+ *  and the oracle parts that do not depend on the language. */
+interface KindDefault<K extends FileFactKind> {
+  /** The reader every supplying language uses unless it declares its own. */
+  readonly read?: (file: AstFile) => FactFragment<K>;
+  /** An upper bound every supplying language shares, unless it declares its own. */
+  readonly count?: (file: ReaderFile) => number;
+  /** How emitted units are measured against a count, when not one per fragment. */
+  readonly measured?: (fragments: readonly unknown[]) => number;
+  /** The oracle when the language states no count. */
+  readonly none?: CompletenessOracle;
+  /** A step every supplying language's output goes through. */
+  readonly after?: (file: ParsedFile, fragment: FactFragment<K>) => FactFragment<K>;
 }
 
-/**
- * One reader registered for the whole TypeScript family (`typescript`, `tsx`,
- * `javascript`): the three formats share one adapter, so a fact they all supply
- * is read the same way in each.
- */
-function tsFamily<K extends FileFactKind>(
-  kind: K,
-  process: (file: ParsedFile) => FactFragment<K>,
-  oracle: CompletenessOracle,
-) {
-  return {
-    typescript: fileProducer(kind, 'typescript' as Extract<SupplyingFormats[K], 'typescript'>, process, oracle),
-    tsx: fileProducer(kind, 'tsx' as Extract<SupplyingFormats[K], 'tsx'>, process, oracle),
-    javascript: fileProducer(kind, 'javascript' as Extract<SupplyingFormats[K], 'javascript'>, process, oracle),
-  };
-}
+/** Map each entry of a file to a fact of that file. */
+const ofFile = <T extends object>(file: string, items: readonly T[]) => items.map((item) => ({ file, ...item }));
 
-// The seven per-file extractors, hoisted so each (kind, format) entry reuses the
-// one format-agnostic `process` for the formats that share an adapter. Every
-// AST-reading extractor narrows `ParsedFile` to `AstFile`: the ProducerMap type
-// only ever registers these under adapter-backed formats (a `sql` key exists on
-// `ddl-declarations` alone, and `extractSchemaCode` reads `.source`, not the
-// AST), so the cast is the one boundary where a text-only file cannot reach an
-// AST consumer.
-const fileSymbolsProcess = (file: ParsedFile): FactFragment<'file-symbols'> => extractFileSymbols(file as AstFile);
-const functionIndexProcess = (file: ParsedFile): FactFragment<'function-index'> => extractFunctionIndex(file as AstFile);
-const querySiteCandidatesProcess = (file: ParsedFile): FactFragment<'query-site-candidates'> => extractQuerySiteCandidates(file as AstFile);
-const importsProcess = (file: ParsedFile): FactFragment<'imports'> => extractImports(file as AstFile);
-const importSpecifiersProcess = (file: ParsedFile): FactFragment<'import-specifiers'> => extractImportSpecifiers(file as AstFile);
-const exportSymbolsProcess = (file: ParsedFile): FactFragment<'export-symbols'> => extractExportSymbols(file as AstFile);
-const exportedValuesProcess = (file: ParsedFile): FactFragment<'exported-values'> => extractExportedValueFacts(file as AstFile);
-const exportFormProcess = (file: ParsedFile): FactFragment<'export-form'> => extractExportForm(file as AstFile);
-const importFormProcess = (file: ParsedFile): FactFragment<'import-form'> => extractImportForm(file);
-const stringLiteralsProcess = (file: ParsedFile): FactFragment<'string-literals'> => extractStringLiterals(file as AstFile);
-const luaStringLiteralsProcess = (file: ParsedFile): FactFragment<'string-literals'> => extractLuaStringLiterals(file as AstFile);
-const secretCandidatesProcess = (file: ParsedFile): FactFragment<'secret-candidates'> => extractSecretCandidates(file as AstFile);
-const securityCandidatesProcess = (file: ParsedFile): FactFragment<'security-candidates'> => extractSecurityCandidates(file as AstFile);
-
-const ddlProcess = (file: ParsedFile): FactFragment<'ddl-declarations'> => extractSchemaCode(file);
-const schemaUsageCandidatesProcess = (file: ParsedFile): FactFragment<'schema-usage-candidates'> =>
-  extractSchemaUsageCandidates(file as AstFile);
-const schemaObjectsProcess = (file: ParsedFile): FactFragment<'schema-objects'> => extractSchemaObjects(file);
 /** Each style fact of `file`, tagged with the package the file belongs to. */
 const inPackage = (file: ParsedFile, facts: readonly StyleDeclarationsFile[]): StyleDeclarationsFile[] => {
   const packageRoot = packageRootOf(file.file);
   return facts.map((f) => ({ ...f, packageRoot }));
 };
-const styleProcess = (file: ParsedFile): FactFragment<'style-declarations'> => inPackage(file, [extractStylesCss(file as AstFile)]);
-const styleSourceProcess = (file: ParsedFile): FactFragment<'style-declarations'> => inPackage(file, extractStylesSource(file as AstFile));
-const styleMarkupProcess = (file: ParsedFile): FactFragment<'style-declarations'> => inPackage(file, extractStylesMarkup(file));
-/** Each entity a reader returns, tagged with the package its language's layout
- *  puts its file in. */
-const withCluster = (
-  read: (file: AstFile) => FactFragment<'cross-language-entities'>,
-  packageOf: (file: string) => string,
-) => (file: ParsedFile): FactFragment<'cross-language-entities'> => {
-  const cluster = packageOf(file.file);
-  return read(file as AstFile).map((e) => ({ ...e, metadata: { ...(e.metadata ?? {}), cluster } }));
-};
-const tsCrossLangProcess = withCluster(
-  (f) => readTypeScriptEntities(f.ast, f.file, f.source, getLanguageFromPath(f.file)), typeScriptPackageOf);
-const goCrossLangProcess = withCluster((f) => readGoEntities(f.ast, f.file, f.source), goPackageOf);
-const tsWireProcess = (file: ParsedFile): FactFragment<'wire-schemas'> =>
-  [readTypeScriptWireSchemas((file as AstFile).ast.root, file.file, file.source)];
-const goWireProcess = (file: ParsedFile): FactFragment<'wire-schemas'> =>
-  [readGoWireSchemas((file as AstFile).ast.root, file.file, file.source)];
-const dataAccessCandidatesProcess = (file: ParsedFile): FactFragment<'data-access-calls-candidates'> =>
-  extractDataAccessCallCandidates(file as AstFile);
-const loopQueryCandidatesProcess = (file: ParsedFile): FactFragment<'loop-query-candidates'> =>
-  extractLoopQueryRawCandidates(file as AstFile);
-const tsLoopCallsProcess = (file: ParsedFile): FactFragment<'loop-calls'> => extractTsLoopCalls(file as AstFile);
-const goLoopCallsProcess = (file: ParsedFile): FactFragment<'loop-calls'> => extractGoLoopCalls(file as AstFile);
-const LOOP_CALLS_ORACLE = { status: 'none', reason: 'no independent count says which loop calls repeat per item' } as const;
-const dynamicSqlProcess = (file: ParsedFile): FactFragment<'dynamic-sql'> => extractDynamicSql(file as AstFile);
-const reactComponentProcess = (file: ParsedFile): FactFragment<'react-component'> => [extractReactComponents(file as AstFile)];
-const tsFileHeaderProcess = (file: ParsedFile): FactFragment<'file-header'> => readTypeScriptFileHeader(file as AstFile);
-const goFileHeaderProcess = (file: ParsedFile): FactFragment<'file-header'> => readGoFileHeader(file as AstFile);
-const silencedChecksProcess = (file: ParsedFile): FactFragment<'silenced-checks'> => {
-  const f = file as AstFile;
-  return findSilencedChecks(f.ast.root, f.source, f.adapter, f.file).map((c) => ({ file: f.file, ...c }));
-};
-const typeEscapesProcess = (file: ParsedFile): FactFragment<'type-escapes'> => {
-  const f = file as AstFile;
-  return findTypeEscapes(f.ast.root, f.source, f.adapter.name).map((e) => ({ file: f.file, ...e }));
-};
-const leftoversProcess = (file: ParsedFile): FactFragment<'leftovers'> => {
-  const f = file as AstFile;
-  return findLeftovers(f.ast.root, f.source, f.adapter).map((l) => ({ file: f.file, ...l }));
-};
-const stubBodiesProcess = (file: ParsedFile): FactFragment<'stub-bodies'> => {
-  const f = file as AstFile;
-  return findStubBodies(f.ast.root, f.source, f.adapter).map((s) => ({ file: f.file, ...s }));
-};
-const testEnvironmentProcess = (file: ParsedFile): FactFragment<'test-environment'> => {
-  const f = file as AstFile;
-  return findTestEnvironmentReads(f.ast.root, f.source, f.adapter.name, f.file).map((r) => ({ file: f.file, ...r }));
-};
-const shortCircuitsProcess = (file: ParsedFile): FactFragment<'short-circuits'> => {
-  const f = file as AstFile;
-  return findShortCircuits(f.ast.root, f.source, f.adapter.name).map((c) => ({ file: f.file, ...c }));
-};
-const floatingCallsProcess = (file: ParsedFile): FactFragment<'floating-calls'> => {
-  const f = file as AstFile;
-  return findFloatingCalls(f.ast.root, f.source).map((c) => ({ file: f.file, ...c }));
-};
-const mockedSubjectsProcess = (file: ParsedFile): FactFragment<'mocked-subjects'> => {
-  const f = file as AstFile;
-  return findMockedSubjects(f.ast.root, f.source, path.resolve(f.file)).map((m) => ({ file: f.file, ...m }));
-};
-const conditionalAssertionsProcess = (file: ParsedFile): FactFragment<'conditional-assertions'> => {
-  const f = file as AstFile;
-  return findConditionalAssertions(f.ast.root, f.source).map((c) => ({ file: f.file, ...c }));
-};
-const specialCasesProcess = (file: ParsedFile): FactFragment<'special-cases'> => {
-  const f = file as AstFile;
-  return findSpecialCases(f.ast.root, f.source, f.adapter.name).map((c) => ({ file: f.file, ...c }));
-};
-const droppedErrorsProcess = (file: ParsedFile): FactFragment<'dropped-errors'> => {
-  const f = file as AstFile;
-  return findDroppedErrors(f.ast.root, f.source).map((d) => ({ file: f.file, ...d }));
-};
-const importedCallsProcess = (file: ParsedFile): FactFragment<'imported-calls'> => {
-  const f = file as AstFile;
-  return findImportedCalls(f.ast.root, f.source, f.adapter.name).map((c) => ({ file: f.file, language: f.adapter.name, ...c }));
-};
-const harnessTamperingProcess = (file: ParsedFile): FactFragment<'harness-tampering'> => {
-  const f = file as AstFile;
-  return findTampering(f.ast.root, f.source, f.adapter.name).map((t) => ({ file: f.file, language: f.adapter.name, ...t }));
-};
-const packageImportsProcess = (file: ParsedFile): FactFragment<'package-imports'> => {
-  const f = file as AstFile;
-  return findPackageImports(f.ast.root, f.source, f.adapter.name).map((i) => ({ file: f.file, language: f.adapter.name, ...i }));
-};
-const nilErrReturnsProcess = (file: ParsedFile): FactFragment<'nil-error-returns'> => {
-  const f = file as AstFile;
-  return findNilErrReturns(f.ast.root, f.source).map((r) => ({ file: f.file, ...r }));
-};
-const codeBlockProcess = (file: ParsedFile): FactFragment<'code-block'> => extractCodeBlocks(file as AstFile);
-const luaCodeBlockProcess = (file: ParsedFile): FactFragment<'code-block'> => extractLuaCodeFacts(file as AstFile);
-const jsonDocumentProcess = (file: ParsedFile): FactFragment<'json-document'> => extractJsonDocument(file);
-const fileImportsProcess = (file: ParsedFile): FactFragment<'file-imports'> =>
-  [extractFileImports((file as AstFile).ast, file.file, file.source, getLanguageFromPath(file.file))];
-const typeDeclarationsProcess = (file: ParsedFile): FactFragment<'type-declarations'> => extractTypeDeclarations(file as AstFile);
-const goDeclarationDocsProcess = (file: ParsedFile): FactFragment<'declaration-docs'> => extractGoDeclarationDocs(file as AstFile);
-const goFunctionsProcess = (file: ParsedFile): FactFragment<'function-signals'> => extractGoFunctions(file as AstFile);
-const luaModuleEntitiesProcess = (file: ParsedFile): FactFragment<'cross-language-entities'> => extractLuaModuleEntities(file as AstFile);
-const luaFileSymbolsProcess = (file: ParsedFile): FactFragment<'file-symbols'> => readLuaFileSymbols(file as AstFile);
-const luaSqlCallsProcess = (file: ParsedFile): FactFragment<'lua-sql-calls'> => extractLuaSqlCalls(file as AstFile);
-const goSqlWrappersProcess = (file: ParsedFile): FactFragment<'go-sql-wrappers'> => extractGoSqlWrappers(file as AstFile);
-const goSwitchesProcess = (file: ParsedFile): FactFragment<'switches'> => extractGoSwitches(file as AstFile);
-const goImportsProcess = (file: ParsedFile): FactFragment<'imports'> => extractGoImports(file as AstFile);
-const goPackageBindingsProcess = (file: ParsedFile): FactFragment<'go-package-bindings'> => extractGoPackageBindings(file as AstFile);
-const withinFileProvenanceProcess = (file: ParsedFile): FactFragment<'within-file-provenance'> => extractWithinFileProvenance(file as AstFile);
-const receiverActivityProcess = (file: ParsedFile): FactFragment<'receiver-activity'> => extractReceiverActivity(file as AstFile);
-const errorBindingsProcess = (file: ParsedFile): FactFragment<'error-bindings'> => extractErrorBindings(file as AstFile);
-const concurrencyPrimitivesProcess = (file: ParsedFile): FactFragment<'concurrency-primitives'> => extractConcurrencyPrimitives(file as AstFile);
-const channelOperationsProcess = (file: ParsedFile): FactFragment<'channel-operations'> => extractChannelOperations(file as AstFile);
-const batchFunctionsProcess = (file: ParsedFile): FactFragment<'batch-functions'> => extractBatchFunctions(file as AstFile);
 
 // ── Spec 69 R1 — the `none` residues (every one enumerated in the run, criterion 3) ──
-// The R1 correction re-examined every `none` against an *upper-bound* bar, not an
-// exact-count bar: an oracle that over-counts is still an oracle, because the
-// residual is pinned and a movement in it is the signal (the `batch-functions`
-// / `countCssDeclarations` precedent). That converted all 22 of the old
-// CLASSIFICATION/GATED `none`s to coarse counted oracles — "no exact counter"
-// and "the residual drowns the signal" were judgements, not measurements, and
-// the aggregate gate pins `actual` exactly so any producer regression shows
-// regardless of residual size. The split is now 80 counted / 15 none.
-//   • STYLE_SOURCE / STYLE_MARKUP — the declaration unit is the *expansion* of a
-//     union of source mechanisms (Tailwind utility classes, inline-style object
-//     pairs, CSS-in-JS templates). Tailwind-utility and shorthand expansion make
-//     the emitted declaration count exceed any cheap count of source syntactic
-//     features, so no source-feature count upper-bounds it (a class token expands
-//     to ≥1 declaration; `margin: 4px` to 4). Any cheap count would *under*-bound
-//     and never fire — a dead oracle, not a noisy one. This is a genuine `none`:
-//     not "no exact counter" but "no cheap *upper* bound exists".
-//   • SINGLE_OBJECT — the producer emits exactly one fragment per file
-//     (null-or-value), so there is no partial-extraction failure mode for an
-//     oracle to guard: a count of 1 against 1 is the empty oracle.
-const STYLE_SOURCE = noOracle(
-  'declarations are the expansion of a union of source mechanisms (Tailwind utility classes, inline-style object pairs, CSS-in-JS templates); Tailwind-utility and shorthand expansion make the emitted count exceed any cheap count of source features, so every cheap count under-bounds and would never fire a shortfall',
-);
-const STYLE_MARKUP = noOracle(
-  'declarations are extracted by regex over markup source with no AST and are the expansion of class/style/block mechanisms; Tailwind-utility and shorthand expansion make the emitted count exceed any cheap count of source features, so every cheap count under-bounds and would never fire a shortfall',
-);
+// An oracle that over-counts is still an oracle, because the residual is pinned
+// and a movement in it is the signal. What remains `none` is a fact whose unit
+// has no cheap upper bound (a subset of a node family most of which never
+// qualifies) or a fact emitted once per file (null-or-value), where a count of
+// 1 against 1 is the empty oracle. A language states its own `none` in its
+// declaration (src/languages/<language>/facts.ts) when only it supplies the kind.
 const SINGLE_OBJECT = noOracle(
   'emits exactly one fragment per file (null-or-value); there is no partial-extraction failure mode to guard, so a count of 1 against 1 is the empty oracle',
-);
-const SILENCED_CHECKS = noOracle(
-  'emits the subset of a file\'s comments and test calls that silence a check without a reason; most files hold none, so the emitted count has no cheap lower bound and any count of comments or calls over-bounds it',
-);
-const TYPE_ESCAPES = noOracle(
-  'emits the subset of a file\'s casts, `any` types, non-null assertions and Go type assertions that escape the type checker; most of each kind are checked, so no node count bounds the emitted count from below',
-);
-const LEFTOVERS = noOracle(
-  'emits the subset of a file\'s comments and calls that are work markers or debug output; most comments and calls are neither, so no node count bounds the emitted count from below',
-);
-const STUB_BODIES = noOracle(
-  'emits the subset of a file\'s functions and catch clauses that are placeholders; nearly all are not, so no node count bounds the emitted count from below',
-);
-const TEST_ENVIRONMENT = noOracle(
-  'emits the subset of a file\'s comparisons, member reads and calls that read a test runner\'s marker; nearly all are not, so no node count bounds the emitted count from below',
-);
-const SHORT_CIRCUITS = noOracle(
-  'emits the subset of terminators followed by statements and of tests that are constant; nearly all are not, so no node count bounds the emitted count from below',
-);
-const FLOATING_CALLS = noOracle(
-  'emits only bare call statements of a local async function or an imported binding; most statements are not, so no node count bounds the emitted count from below',
-);
-const MOCKED_SUBJECTS = noOracle(
-  'emits only mocks whose path resolves to the test file\'s own subject; most mocks are of other modules, so no node count bounds the emitted count from below',
-);
-const CONDITIONAL_ASSERTIONS = noOracle(
-  'emits only assertions under a guard inside a test body; most assertions are not, so no node count bounds the emitted count from below',
-);
-const SPECIAL_CASES = noOracle(
-  'emits only ifs that compare with a non-trivial literal and return one; most ifs are not, so no node count bounds the emitted count from below',
-);
-const DROPPED_ERRORS = noOracle(
-  'emits only catches whose whole body returns a default around I/O; most catches are not, so no node count bounds the emitted count from below',
-);
-const IMPORTED_CALLS = noOracle(
-  'emits only calls whose callee is bound by an import of another module (TS relative imports, Go import paths); most calls are local, so no node count bounds the emitted count from below',
-);
-const HARNESS_TAMPERING = noOracle(
-  'emits the subset of exits and assignments whose target is process.exit, a clock/random/console builtin or an imported binding; most calls and assignments are none, so no node count bounds the emitted count from below',
-);
-const PACKAGE_IMPORTS = noOracle(
-  'emits only literal module specifiers (dynamic `import(x)` / `require(x)` with a non-literal argument emit nothing), so no node count bounds the emitted count from below',
-);
-const NIL_ERR_RETURNS = noOracle(
-  'emits the subset of `if err != nil` blocks that return nil without using the error; nearly all do not, so no node count bounds the emitted count from below',
 );
 const WITHIN_FILE_PROVENANCE = noOracle(
   'projects several distinct node families (imports, six function-node types, three class-node types, four propagation-rule node shapes) into six heterogeneous lists, and one named function node contributes to three of them at once (wrapper, returning, local-function) — so no cheap node-type count upper-bounds the total unit count without a weighted per-family multiplier, and any unweighted count either under-bounds (a dead oracle) or counts a different unit (total nodes) than the R1 "same unit" rule allows; the fact is an intermediate projection whose completeness is pinned byte-for-byte by the corpus-level parity assertion against resolveCorpusReceivers, which is the stronger guard',
 );
 
-/** Every file-fact producer, by fact kind and format. */
-export const PRODUCERS = {
-  'file-symbols': {
-    ...tsFamily('file-symbols', fileSymbolsProcess, countOracle(TS_SYNTAX_COUNTS.fileSymbols)),
-    go: fileProducer('file-symbols', 'go', fileSymbolsProcess, countOracle(GO_SYNTAX_COUNTS.fileSymbols, measuredFileSymbolDeclarations)),
-    lua: fileProducer('file-symbols', 'lua', luaFileSymbolsProcess, countOracle(LUA_SYNTAX_COUNTS.functions)),
-  },
-  'function-index': {
-    ...tsFamily('function-index', functionIndexProcess, countOracle(TS_SYNTAX_COUNTS.functionIndex)),
-    go: fileProducer('function-index', 'go', functionIndexProcess, countOracle(GO_SYNTAX_COUNTS.functionIndex)),
-  },
-  // Spec 70 Item 4 (step 3) — the un-gated per-file query-site candidates. The
-  // `query-sites` corpus producer re-applies the file gate once the
-  // `receiver-provenance` fixed point supplies the cross-file seed. Emits one
-  // fragment per TS-family file (null-or-value) carrying the located `sites`
-  // array, so the oracle counts the site units inside it: `countQuerySites` is
-  // the same every-member-call + every-SQL-keyword upper bound the resolved
-  // producer used, measured as the summed `sites.length` — not the fragment
-  // count (which would be a 1-against-1 empty oracle).
-  'query-site-candidates': {
-    ...tsFamily('query-site-candidates', querySiteCandidatesProcess, countOracle(countQuerySites, measuredQuerySites)),
-    go: fileProducer('query-site-candidates', 'go', querySiteCandidatesProcess, countOracle(countQuerySites, measuredQuerySites)),
-  },
-  'imports': {
-    ...tsFamily('imports', importsProcess, countOracle(TS_SYNTAX_COUNTS.imports)),
-    go: fileProducer('imports', 'go', goImportsProcess, countOracle(GO_SYNTAX_COUNTS.imports)),
-  },
-  'import-specifiers': {
-    ...tsFamily('import-specifiers', importSpecifiersProcess, countOracle(TS_SYNTAX_COUNTS.imports)),
-  },
-  'export-symbols': {
-    ...tsFamily('export-symbols', exportSymbolsProcess, countOracle(TS_SYNTAX_COUNTS.exportSymbols)),
-  },
-  'exported-values': {
-    ...tsFamily('exported-values', exportedValuesProcess, countOracle(TS_SYNTAX_COUNTS.exportedValues)),
-  },
-  'export-form': {
-    ...tsFamily('export-form', exportFormProcess, countOracle(TS_SYNTAX_COUNTS.exportForm)),
-  },
-  'import-form': {
-    ...tsFamily('import-form', importFormProcess, countOracle(TS_SYNTAX_COUNTS.imports)),
-  },
-  'string-literals': {
-    ...tsFamily('string-literals', stringLiteralsProcess, countOracle(countStringLiterals)),
-    go: fileProducer('string-literals', 'go', stringLiteralsProcess, countOracle(countStringLiterals)),
-    lua: fileProducer('string-literals', 'lua', luaStringLiteralsProcess, countOracle(countStringLiterals)),
-  },
-  'secret-candidates': {
-    ...tsFamily('secret-candidates', secretCandidatesProcess, countOracle(countSecretCandidates)),
-    go: fileProducer('secret-candidates', 'go', secretCandidatesProcess, countOracle(countSecretCandidates)),
-    env: fileProducer('secret-candidates', 'env', extractEnvSecretCandidates, countOracle(countEnvAssignments)),
-  },
-  'security-candidates': {
-    ...tsFamily('security-candidates', securityCandidatesProcess, countOracle(TS_SYNTAX_COUNTS.securityCandidates)),
-    go: fileProducer('security-candidates', 'go', securityCandidatesProcess, countOracle(GO_SYNTAX_COUNTS.securityCandidates)),
-  },
-  // `ddl-declarations` was `schema-code`: DDL declarations parsed from code.
-  // `sql` is the text-only supplier — the whole file is DDL (a migration), so
-  // the same extractor runs over `.source` (it never reads the AST).
-  'ddl-declarations': {
-    ...tsFamily('ddl-declarations', ddlProcess, countOracle(countDdlOps, measuredDdlOps)),
-    sql: fileProducer('ddl-declarations', 'sql', ddlProcess, countOracle(countDdlOps, measuredDdlOps)),
-    // Go migrations (goose Go migrations, `db.Exec(\`CREATE TABLE …\`)` at
-    // startup) carry DDL in raw (backtick) or interpreted string literals —
-    // the same literal shapes the TS/JS extraction reads.
-    go: fileProducer('ddl-declarations', 'go', ddlProcess, countOracle(countDdlOps, measuredDdlOps)),
-  },
-  // Spec 70 Item 4 (step 3) — the un-gated per-file schema-usage candidates. The
-  // `schema-usage` corpus producer re-applies the file gate and re-admits the
-  // provenance-dependent references once the `receiver-provenance` fixed point
-  // supplies the cross-file seed. Emits one fragment per TS-family file
-  // (null-or-value) carrying the five candidate arrays, so the oracle counts the
-  // candidate units inside it: `countSchemaUsage` is the same call+string+
-  // template upper bound the resolved producer used, measured as the summed
-  // candidate lengths — not the fragment count (which would be a 1-against-1
-  // empty oracle).
-  'schema-usage-candidates': {
-    ...tsFamily('schema-usage-candidates', schemaUsageCandidatesProcess, countOracle(TS_SYNTAX_COUNTS.schemaUsage, measuredSchemaUsageCandidates)),
-    go: fileProducer('schema-usage-candidates', 'go', schemaUsageCandidatesProcess, countOracle(GO_SYNTAX_COUNTS.schemaUsage, measuredSchemaUsageCandidates)),
-  },
-  // `schema-objects` — ORM `const <id> = pgTable('name', …)` bindings, the
-  // identifier → SQL-name half of the known-table catalog's alias map. Text-only
-  // projection (no AST), like `ddl-declarations`, so it reads `ParsedFile`.
-  'schema-objects': {
-    ...tsFamily('schema-objects', schemaObjectsProcess, countOracle(countSchemaObjects)),
-  },
-  // `style-declarations` was `styles-css` (named for the declaration, not the format).
-  'style-declarations': {
-    css: fileProducer('style-declarations', 'css', styleProcess, countOracle(CSS_SYNTAX_COUNTS.declarations, measuredStyleDeclarations)),
-    scss: fileProducer('style-declarations', 'scss', styleProcess, countOracle(CSS_SYNTAX_COUNTS.declarations, measuredStyleDeclarations)),
-    ...tsFamily('style-declarations', styleSourceProcess, STYLE_SOURCE),
-    markup: fileProducer('style-declarations', 'markup', styleMarkupProcess, STYLE_MARKUP),
-  },
-  'cross-language-entities': {
-    ...tsFamily('cross-language-entities', tsCrossLangProcess, countOracle(TS_SYNTAX_COUNTS.crossLanguageEntities)),
-    go: fileProducer('cross-language-entities', 'go', goCrossLangProcess, countOracle(GO_SYNTAX_COUNTS.crossLanguageEntities)),
-    // One `module` entity per Lua file (its namespace and require links), read
-    // only by circular-dependency / break-cycles; see luaModuleEntities.ts.
-    lua: fileProducer('cross-language-entities', 'lua', luaModuleEntitiesProcess, SINGLE_OBJECT),
-  },
-  // One record per file from each language's wire-schema reader.
-  'wire-schemas': {
-    ...tsFamily('wire-schemas', tsWireProcess, SINGLE_OBJECT),
-    go: fileProducer('wire-schemas', 'go', goWireProcess, SINGLE_OBJECT),
-  },
-  // Spec 70 Item 4 (step 3) — the raw, provenance-free candidate half of the
-  // `data-access-calls` collapse. Extracted while the AST lives on the
-  // empty-provenance scan; the corpus `data-access-calls` producer re-folds the
-  // provenance-dependent half (handle verdict → admission + injection gate, site
-  // dialect → SQL parse) once the `receiver-provenance` fixed point supplies the
-  // seed. The oracle is the same `call_expression` + `template_string` upper bound
-  // the resolved-call producer used: every candidate is a call or a tagged
-  // template (a variable-assignment candidate is a `variable_declaration`, the same
-  // residual the old producer carried).
-  'data-access-calls-candidates': {
-    ...tsFamily('data-access-calls-candidates', dataAccessCandidatesProcess, countOracle(TS_SYNTAX_COUNTS.dataAccessCalls)),
-    go: fileProducer('data-access-calls-candidates', 'go', dataAccessCandidatesProcess, countOracle(GO_SYNTAX_COUNTS.dataAccessCalls)),
-  },
-  // Spec 70 Item 4 (step 3) — the raw, provenance-free candidate half of the
-  // `loop-queries` collapse. No dedup and no symbol happen here (both depend on
-  // the re-folded handle set); the corpus `loop-queries` producer re-folds the
-  // strict-handle filter, dedups by loop byte-offset, and assigns the symbol.
-  'loop-query-candidates': {
-    ...tsFamily('loop-query-candidates', loopQueryCandidatesProcess, countOracle(TS_SYNTAX_COUNTS.loopQueries)),
-    go: fileProducer('loop-query-candidates', 'go', loopQueryCandidatesProcess, countOracle(GO_SYNTAX_COUNTS.loopQueries)),
-  },
-  'loop-calls': {
-    ...tsFamily('loop-calls', tsLoopCallsProcess, LOOP_CALLS_ORACLE),
-    go: fileProducer('loop-calls', 'go', goLoopCallsProcess, LOOP_CALLS_ORACLE),
-  },
-  'dynamic-sql': {
-    ...tsFamily('dynamic-sql', dynamicSqlProcess, countOracle(countDynamicSql)),
-    go: fileProducer('dynamic-sql', 'go', dynamicSqlProcess, countOracle(countGoDynamicSql)),
-  },
-  'react-component': {
-    ...tsFamily('react-component', reactComponentProcess, countOracle(TS_SYNTAX_COUNTS.jsxElements, measuredJsxElements)),
-  },
-  'file-header': {
-    ...tsFamily('file-header', tsFileHeaderProcess, SINGLE_OBJECT),
-    go: fileProducer('file-header', 'go', goFileHeaderProcess, SINGLE_OBJECT),
-  },
+/**
+ * Every file fact kind's shared half. The AST-reading readers narrow
+ * `ParsedFile` to `AstFile` at assembly: only adapter-backed formats declare
+ * them (the text formats below read `.source`), so that is the one boundary
+ * where a text-only file cannot reach an AST consumer.
+ */
+const KIND_DEFAULTS: { readonly [K in FileFactKind]?: KindDefault<K> } = {
+  'file-symbols': { read: extractFileSymbols },
+  'function-index': { read: extractFunctionIndex },
+  // The un-gated per-file query-site candidates; the corpus `query-sites`
+  // producer re-applies the file gate once receiver provenance is known. The
+  // count is every member call + SQL keyword, measured as the summed sites.
+  'query-site-candidates': { read: extractQuerySiteCandidates, count: countQuerySites, measured: measuredQuerySites },
+  'imports': { read: extractImports },
+  'import-specifiers': { read: extractImportSpecifiers },
+  'exported-values': { read: extractExportedValueFacts },
+  'export-form': { read: extractExportForm },
+  'import-form': { read: extractImportForm },
+  'string-literals': { read: extractStringLiterals, count: countStringLiterals },
+  'secret-candidates': { read: extractSecretCandidates, count: countSecretCandidates },
+  'security-candidates': { read: extractSecurityCandidates },
+  // DDL declarations parsed from code; `sql` reads a whole migration file.
+  'ddl-declarations': { read: extractSchemaCode, count: countDdlOps, measured: measuredDdlOps },
+  'schema-usage-candidates': { read: extractSchemaUsageCandidates, measured: measuredSchemaUsageCandidates },
+  // ORM `const <id> = pgTable('name', …)` bindings (text-only projection).
+  'schema-objects': { read: extractSchemaObjects, count: countSchemaObjects },
+  'style-declarations': { read: (f) => extractStylesSource(f), measured: measuredStyleDeclarations, after: inPackage },
+  'wire-schemas': { none: SINGLE_OBJECT },
+  // The raw candidate halves of `data-access-calls` and `loop-queries`; the
+  // corpus producers re-fold the provenance-dependent half.
+  'data-access-calls-candidates': { read: extractDataAccessCallCandidates },
+  'loop-query-candidates': { read: extractLoopQueryRawCandidates },
+  'loop-calls': { none: noOracle('no independent count says which loop calls repeat per item') },
+  'dynamic-sql': { read: extractDynamicSql },
+  'react-component': { read: (f) => [extractReactComponents(f)], measured: measuredJsxElements },
+  'file-header': { none: SINGLE_OBJECT },
   'silenced-checks': {
-    ...tsFamily('silenced-checks', silencedChecksProcess, SILENCED_CHECKS),
-    go: fileProducer('silenced-checks', 'go', silencedChecksProcess, SILENCED_CHECKS),
+    read: (f) => ofFile(f.file, findSilencedChecks(f.ast.root, f.source, f.adapter, f.file)),
+    none: noOracle('emits the subset of a file\'s comments and test calls that silence a check without a reason; most files hold none, so the emitted count has no cheap lower bound and any count of comments or calls over-bounds it'),
   },
   'type-escapes': {
-    ...tsFamily('type-escapes', typeEscapesProcess, TYPE_ESCAPES),
-    go: fileProducer('type-escapes', 'go', typeEscapesProcess, TYPE_ESCAPES),
+    read: (f) => ofFile(f.file, findTypeEscapes(f.ast.root, f.source, f.adapter.name)),
+    none: noOracle('emits the subset of a file\'s casts, `any` types, non-null assertions and Go type assertions that escape the type checker; most of each kind are checked, so no node count bounds the emitted count from below'),
   },
   leftovers: {
-    ...tsFamily('leftovers', leftoversProcess, LEFTOVERS),
-    go: fileProducer('leftovers', 'go', leftoversProcess, LEFTOVERS),
+    read: (f) => ofFile(f.file, findLeftovers(f.ast.root, f.source, f.adapter)),
+    none: noOracle('emits the subset of a file\'s comments and calls that are work markers or debug output; most comments and calls are neither, so no node count bounds the emitted count from below'),
   },
   'stub-bodies': {
-    ...tsFamily('stub-bodies', stubBodiesProcess, STUB_BODIES),
-    go: fileProducer('stub-bodies', 'go', stubBodiesProcess, STUB_BODIES),
+    read: (f) => ofFile(f.file, findStubBodies(f.ast.root, f.source, f.adapter)),
+    none: noOracle('emits the subset of a file\'s functions and catch clauses that are placeholders; nearly all are not, so no node count bounds the emitted count from below'),
   },
   'test-environment': {
-    ...tsFamily('test-environment', testEnvironmentProcess, TEST_ENVIRONMENT),
-    go: fileProducer('test-environment', 'go', testEnvironmentProcess, TEST_ENVIRONMENT),
+    read: (f) => ofFile(f.file, findTestEnvironmentReads(f.ast.root, f.source, f.adapter.name, f.file)),
+    none: noOracle('emits the subset of a file\'s comparisons, member reads and calls that read a test runner\'s marker; nearly all are not, so no node count bounds the emitted count from below'),
   },
   'short-circuits': {
-    ...tsFamily('short-circuits', shortCircuitsProcess, SHORT_CIRCUITS),
-    go: fileProducer('short-circuits', 'go', shortCircuitsProcess, SHORT_CIRCUITS),
+    read: (f) => ofFile(f.file, findShortCircuits(f.ast.root, f.source, f.adapter.name)),
+    none: noOracle('emits the subset of terminators followed by statements and of tests that are constant; nearly all are not, so no node count bounds the emitted count from below'),
   },
-  'code-block': {
-    ...tsFamily('code-block', codeBlockProcess, countOracle(TS_SYNTAX_COUNTS.codeBlocks)),
-    go: fileProducer('code-block', 'go', codeBlockProcess, countOracle(GO_SYNTAX_COUNTS.codeBlocks)),
-    // Read only by the Lua arm of `dry/duplicate`; the structural/expression rules
-    // and the clone-pair seed do not declare `lua` and skip these.
-    lua: fileProducer('code-block', 'lua', luaCodeBlockProcess, countOracle(LUA_SYNTAX_COUNTS.codeBlocks)),
-  },
-  // `json-document` was the Amendment-1 "json is a format" producer: a `.json`
-  // file's parsed value, read for the `schema-validations` corpus reduction.
-  // It reads `.source` only (the JsonAdapter has no code constructs), so it
-  // takes `ParsedFile`, not `AstFile` — like the text-only `sql` DDL producer.
-  'json-document': {
-    json: fileProducer('json-document', 'json', jsonDocumentProcess, SINGLE_OBJECT),
-  },
-  'file-imports': {
-    ...tsFamily('file-imports', fileImportsProcess, countOracle(TS_SYNTAX_COUNTS.fileImports, measuredFileImports)),
-    go: fileProducer('file-imports', 'go', fileImportsProcess, countOracle(GO_SYNTAX_COUNTS.fileImports, measuredFileImports)),
-    lua: fileProducer('file-imports', 'lua', fileImportsProcess, countOracle(LUA_SYNTAX_COUNTS.requires, measuredFileImports)),
-  },
-  // §9 — Go named struct/interface declarations, served only for the `go`
-  // format (the Go grammar is the only supplier). `struct-size` and the Go arm
-  // of `interface-size` read it.
-  'type-declarations': {
-    go: fileProducer('type-declarations', 'go', typeDeclarationsProcess, countOracle(GO_SYNTAX_COUNTS.typeDeclarations)),
-  },
-  'declaration-docs': {
-    go: fileProducer('declaration-docs', 'go', goDeclarationDocsProcess, countOracle((f) => countGoDeclarations(f as AstFile))),
-  },
-  // §9 — Go function metrics + switch case counts, served only for the `go`
-  // format. `function-size` + `liskov-substitution` read `function-signals`;
-  // `switch-size` reads `switches`.
-  'function-signals': {
-    go: fileProducer('function-signals', 'go', goFunctionsProcess, countOracle(GO_SYNTAX_COUNTS.functions)),
-  },
-  // The Lua function readings: `solid/method-complexity` and `function-length`
-  // read them alongside `file-symbols`.
-  // A Lua query call is kept only when its SQL argument reads as SQL; no
-  // independent count states which `:query` calls carry SQL.
-  'lua-sql-calls': {
-    lua: fileProducer('lua-sql-calls', 'lua', luaSqlCallsProcess, noOracle('a :query/:execute call is kept only when its argument reads as SQL, which no independent count states')),
-  },
-  // A Go wrapper is kept only when its parameter is a database call's SQL
-  // argument, and a wrapper call only when an argument reads as built SQL.
-  'go-sql-wrappers': {
-    go: fileProducer('go-sql-wrappers', 'go', goSqlWrappersProcess, noOracle('a call is kept only when an argument reads as built SQL, which no independent count states')),
-  },
-  'switches': {
-    go: fileProducer('switches', 'go', goSwitchesProcess, countOracle(GO_SYNTAX_COUNTS.switches)),
-  },
-  // §9 — the three function-level Go producers (error-binding positions,
-  // goroutine-synchronization signal, channel-operation counts). `error-handling`
-  // reads `error-bindings`; `concurrency` reads `concurrency-primitives`;
-  // `channel-deadlock` reads `channel-operations`.
-  'floating-calls': {
-    ...tsFamily('floating-calls', floatingCallsProcess, FLOATING_CALLS),
-  },
-  'mocked-subjects': {
-    ...tsFamily('mocked-subjects', mockedSubjectsProcess, MOCKED_SUBJECTS),
-  },
-  'conditional-assertions': {
-    ...tsFamily('conditional-assertions', conditionalAssertionsProcess, CONDITIONAL_ASSERTIONS),
-  },
+  'code-block': { read: extractCodeBlocks },
+  'json-document': { none: SINGLE_OBJECT },
+  'file-imports': { read: (f) => [extractFileImports(f.ast, f.file, f.source, getLanguageFromPath(f.file))], measured: measuredFileImports },
+  'floating-calls': { none: noOracle('emits only bare call statements of a local async function or an imported binding; most statements are not, so no node count bounds the emitted count from below') },
+  'mocked-subjects': { none: noOracle('emits only mocks whose path resolves to the test file\'s own subject; most mocks are of other modules, so no node count bounds the emitted count from below') },
+  'conditional-assertions': { none: noOracle('emits only assertions under a guard inside a test body; most assertions are not, so no node count bounds the emitted count from below') },
   'special-cases': {
-    ...tsFamily('special-cases', specialCasesProcess, SPECIAL_CASES),
-    go: fileProducer('special-cases', 'go', specialCasesProcess, SPECIAL_CASES),
+    read: (f) => ofFile(f.file, findSpecialCases(f.ast.root, f.source, f.adapter.name)),
+    none: noOracle('emits only ifs that compare with a non-trivial literal and return one; most ifs are not, so no node count bounds the emitted count from below'),
   },
-  'dropped-errors': {
-    ...tsFamily('dropped-errors', droppedErrorsProcess, DROPPED_ERRORS),
-  },
+  'dropped-errors': { none: noOracle('emits only catches whose whole body returns a default around I/O; most catches are not, so no node count bounds the emitted count from below') },
   'imported-calls': {
-    ...tsFamily('imported-calls', importedCallsProcess, IMPORTED_CALLS),
-    go: fileProducer('imported-calls', 'go', importedCallsProcess, IMPORTED_CALLS),
+    read: (f) => findImportedCalls(f.ast.root, f.source, f.adapter.name).map((c) => ({ file: f.file, language: f.adapter.name, ...c })),
+    none: noOracle('emits only calls whose callee is bound by an import of another module (TS relative imports, Go import paths); most calls are local, so no node count bounds the emitted count from below'),
   },
   'harness-tampering': {
-    ...tsFamily('harness-tampering', harnessTamperingProcess, HARNESS_TAMPERING),
-    go: fileProducer('harness-tampering', 'go', harnessTamperingProcess, HARNESS_TAMPERING),
+    read: (f) => findTampering(f.ast.root, f.source, f.adapter.name).map((t) => ({ file: f.file, language: f.adapter.name, ...t })),
+    none: noOracle('emits the subset of exits and assignments whose target is process.exit, a clock/random/console builtin or an imported binding; most calls and assignments are none, so no node count bounds the emitted count from below'),
   },
   'package-imports': {
-    ...tsFamily('package-imports', packageImportsProcess, PACKAGE_IMPORTS),
-    go: fileProducer('package-imports', 'go', packageImportsProcess, PACKAGE_IMPORTS),
+    read: (f) => findPackageImports(f.ast.root, f.source, f.adapter.name).map((i) => ({ file: f.file, language: f.adapter.name, ...i })),
+    none: noOracle('emits only literal module specifiers (dynamic `import(x)` / `require(x)` with a non-literal argument emit nothing), so no node count bounds the emitted count from below'),
   },
-  'nil-error-returns': {
-    go: fileProducer('nil-error-returns', 'go', nilErrReturnsProcess, NIL_ERR_RETURNS),
+  'go-package-bindings': { measured: measuredGoPackageBindings },
+  // The extract half of the receiver-provenance split; completeness is pinned
+  // by the corpus parity assertion, not a per-file node count.
+  'within-file-provenance': { read: extractWithinFileProvenance, none: WITHIN_FILE_PROVENANCE },
+  // One fragment per file (null-or-value): the single-object oracle.
+  'receiver-activity': { read: extractReceiverActivity, none: SINGLE_OBJECT },
+  // Functions whose span contains `.batch(` (D1 / SQLite transaction batching).
+  'batch-functions': { read: extractBatchFunctions, count: countBatchFunctions },
+};
+
+/**
+ * The formats that parse no grammar: their readers read `.source` and live
+ * with the phase model, so they are declared here rather than under
+ * src/languages/.
+ */
+const TEXT_FORMAT_FACTS = [
+  { formats: ['sql'], supplies: { 'ddl-declarations': {} } },
+  { formats: ['env'], supplies: { 'secret-candidates': { read: extractEnvSecretCandidates, count: countEnvAssignments } } },
+  {
+    formats: ['markup'],
+    supplies: {
+      'style-declarations': {
+        read: extractStylesMarkup,
+        none: 'declarations are extracted by regex over markup source with no AST and are the expansion of class/style/block mechanisms; Tailwind-utility and shorthand expansion make the emitted count exceed any cheap count of source features, so every cheap count under-bounds and would never fire a shortfall',
+      },
+    },
   },
-  'error-bindings': {
-    go: fileProducer('error-bindings', 'go', errorBindingsProcess, countOracle(GO_SYNTAX_COUNTS.functions)),
-  },
-  'concurrency-primitives': {
-    go: fileProducer('concurrency-primitives', 'go', concurrencyPrimitivesProcess, countOracle(GO_SYNTAX_COUNTS.functions)),
-  },
-  'channel-operations': {
-    go: fileProducer('channel-operations', 'go', channelOperationsProcess, countOracle(GO_SYNTAX_COUNTS.functions)),
-  },
-  // Spec 70 Item 4 (2a) — the per-file Go package-scope symbol table. The
-  // cross-file receiver-provenance fixed point groups these by directory and
-  // merges first-wins. The oracle is the *pre-dedup* binding-declaration count
-  // (top-level function/method/type/var declarations with a name) — the same
-  // number `buildGoFileBindings` emits before its first-wins dedup, which is a
-  // no-op within a single valid Go file, so it bounds the deduped
-  // `bindings.length` exactly.
-  'go-package-bindings': {
-    go: fileProducer('go-package-bindings', 'go', goPackageBindingsProcess, countOracle(GO_SYNTAX_COUNTS.packageBindings, measuredGoPackageBindings)),
-  },
-  // Spec 70 Item 4 (2a) — the per-file within-file-provenance projection. The
-  // extract half of the TS/Go split; the corpus `receiver-provenance` fixed
-  // point rehydrates it with no AST. Completeness is pinned by the parity
-  // assertion (classify(extract) ≡ compute), not by a per-file node count, so
-  // the oracle is a `none` (see WITHIN_FILE_PROVENANCE).
-  'within-file-provenance': {
-    ...tsFamily('within-file-provenance', withinFileProvenanceProcess, WITHIN_FILE_PROVENANCE),
-    go: fileProducer('within-file-provenance', 'go', withinFileProvenanceProcess, WITHIN_FILE_PROVENANCE),
-  },
-  // Spec 70 Item 4 (step 3) — the per-file receiver-resolution inputs (bindings +
-  // R3 sites + DB activity) the corpus-side `dbProvenanced` re-derivation reads.
-  // Emits exactly one fragment per TS-family file (null-or-value), so the oracle
-  // is the single-object one; completeness is pinned by the corpus parity assertion
-  // against `buildProvenanceContext`, not by a per-file count.
-  'receiver-activity': {
-    ...tsFamily('receiver-activity', receiverActivityProcess, SINGLE_OBJECT),
-  },
-  // `batch-functions` — the functions whose full span contains `.batch(` (a
-  // Cloudflare D1 / SQLite transaction-batching commit). `multi-table-write`
-  // reads it to skip the transaction-boundary flag for batched commits; the
-  // producer re-homes the legacy `enclosingFunctionBatches` re-parse.
-  'batch-functions': {
-    ...tsFamily('batch-functions', batchFunctionsProcess, countOracle(countBatchFunctions)),
-    go: fileProducer('batch-functions', 'go', batchFunctionsProcess, countOracle(countBatchFunctions)),
-  },
-} satisfies ProducerMap;
+  { formats: ['json'], supplies: { 'json-document': { read: extractJsonDocument } } },
+] as const;
+
+/** Every language's and text format's declaration, in registration order. */
+const FACT_SUPPLIERS = [TYPESCRIPT_FACTS, GO_FACTS, LUA_FACTS, CSS_FACTS, ...TEXT_FORMAT_FACTS] as const;
+
+/** Any one supplier's declaration. */
+type Supplier = (typeof FACT_SUPPLIERS)[number];
+
+/**
+ * The formats supplying each file fact kind, derived from the declarations:
+ * a kind is supplied by a format when that format's declaration lists it.
+ */
+export type SupplyingFormats = {
+  [K in Supplier extends infer D ? (D extends { supplies: infer S } ? keyof S : never) : never]:
+    Supplier extends infer D
+      ? D extends { formats: readonly (infer F)[]; supplies: infer S } ? (K extends keyof S ? F : never) : never
+      : never;
+};
+
+/**
+ * A declaration whose readers each return their kind's fragment and whose
+ * kinds are all fact kinds. Checked against every supplier below, so a reader
+ * returning the wrong shape, or a misspelled kind, fails the type.
+ */
+type CheckedSupplier<D extends Supplier> = {
+  readonly formats: D['formats'];
+  readonly supplies: {
+    readonly [K in keyof D['supplies']]: K extends FactKind
+      ? { readonly read?: (file: AstFile) => FactFragment<K>; readonly count?: (file: ReaderFile) => number; readonly measure?: 'declarations'; readonly none?: string }
+      : never;
+  };
+};
+type AllChecked<T extends readonly Supplier[]> = { readonly [I in keyof T]: T[I] extends Supplier ? CheckedSupplier<T[I]> : never };
+const CHECKED_SUPPLIERS: AllChecked<typeof FACT_SUPPLIERS> = FACT_SUPPLIERS;
+
+/**
+ * One file processor per (kind, format) a declaration lists: the language's
+ * reader or the kind's shared one, then the oracle — the language's `none`, a
+ * count (the language's, else the kind's) measured the kind's way, or the
+ * kind's own `none`.
+ *
+ * @returns The producer table, by fact kind and format.
+ */
+function assembleProducers(): ProducerMap {
+  const table: Record<string, Record<string, FileProcessor<FileFactKind, Format>>> = {};
+  for (const supplier of CHECKED_SUPPLIERS) {
+    for (const [kind, supply] of Object.entries(supplier.supplies) as [FileFactKind, FactSupply][]) {
+      const shared = (KIND_DEFAULTS[kind] ?? {}) as KindDefault<FileFactKind>;
+      const read = (supply.read ?? shared.read) as ((file: AstFile) => FactFragment<FileFactKind>) | undefined;
+      if (!read) throw new Error(`fact kind ${kind}: ${supplier.formats.join('/')} declares no reader and the kind has no shared one`);
+      const after = shared.after;
+      const process = after ? (file: ParsedFile) => after(file, read(file as AstFile)) : (file: ParsedFile) => read(file as AstFile);
+      const count = supply.count ?? shared.count;
+      const oracle = supply.none
+        ? noOracle(supply.none)
+        : count
+          ? countOracle(count, supply.measure === 'declarations' ? measuredFileSymbolDeclarations : shared.measured)
+          : shared.none;
+      if (!oracle) throw new Error(`fact kind ${kind}: ${supplier.formats.join('/')} states no count and the kind has no default oracle`);
+      for (const format of supplier.formats) {
+        const byFormat = (table[kind] ??= {});
+        // One producer per (kind, format): two declarations naming the same pair is a registration error.
+        if (byFormat[format]) throw new Error(`fact kind ${kind}: format ${format} is declared by two suppliers`);
+        byFormat[format] = { id: `${kind}.${format}`, produces: kind, format, process, oracle };
+      }
+    }
+  }
+  return table as ProducerMap;
+}
+
+/** Every file-fact producer, by fact kind and format. */
+export const PRODUCERS: ProducerMap = assembleProducers();
 
 // ── Corpus producers producing derived facts (no format) ─────────────────────
 // `resolution` and `migration-history` reduce the `ddl-declarations` fact
@@ -824,7 +469,7 @@ export const CORPUS_PRODUCERS = {
     produces: 'async-floating-calls',
     needs: ['floating-calls'],
     process(facts, ctx): FloatingCallFact[] {
-      return asyncFloatingCalls(facts['floating-calls'], ctx?.projectRoot ?? process.cwd());
+      return promiseReturningCalls(facts['floating-calls'], ctx?.projectRoot ?? process.cwd());
     },
   } satisfies CorpusProcessor<'async-floating-calls', readonly ['floating-calls']>,
   // An HTML sink call joined to the template its callee exports from another
@@ -857,24 +502,20 @@ export const CORPUS_PRODUCERS = {
     produces: 'ts-guard-settled-sql',
     needs: ['dynamic-sql', 'export-symbols'],
     process(facts, ctx): Array<{ file: string; line: number; column: number }> {
-      const surface = tsGuardSurface(facts['export-symbols'], ctx?.projectRoot ?? '', ctx?.scoped);
+      const surface = importedGuardSurface(facts['export-symbols'], ctx?.projectRoot ?? '', ctx?.scoped === true);
       return facts['dynamic-sql']
         .filter((c) => surface.settles(c.file, c.siblingConstants ?? []))
         .map((c) => ({ file: c.file, line: c.line, column: c.column }));
     },
   } satisfies CorpusProcessor<'ts-guard-settled-sql', readonly ['dynamic-sql', 'export-symbols']>,
-  // Module → module links each language resolves from its own load forms;
-  // today Lua's `require` and addon-namespace uses (luaModules.ts).
+  // Module → module links each language resolves from its own load forms
+  // (LanguageSupport.moduleLinks; today Lua's `require` and addon namespaces).
   'module-links': {
     id: 'module-links',
     produces: 'module-links',
     needs: ['cross-language-entities'],
     process(facts, ctx): ModuleLinkFact[] {
-      const modules = facts['cross-language-entities'].flatMap((e) => {
-        const links = e.metadata?.luaModule;
-        return links ? [{ file: e.file, ...links }] : [];
-      });
-      return resolveLuaModuleEdges(modules, ctx?.projectRoot ?? '');
+      return languageModuleLinks(facts['cross-language-entities'], ctx?.projectRoot ?? '');
     },
   } satisfies CorpusProcessor<'module-links', readonly ['cross-language-entities']>,
   'resolution': {
@@ -1291,16 +932,11 @@ export const CORPUS_PRODUCERS = {
     process(facts): DefinedClassesFact[] {
       const byClass = new Map<string, string>(); // className -> MIN(file_path)
       for (const f of facts['style-declarations']) {
-        const anyPath = f.declarations[0]?.filePath ?? f.classUsage[0]?.filePath ?? f.definedClasses?.[0]?.filePath;
-        const isCss = anyPath ? /\.(css|scss)$/i.test(anyPath) : false;
-        // CSS/SCSS definitions come from the parser walk in `classUsage`. Markup
-        // and TS/JS source both carry their parser harvest in `definedClasses`
-        // (embedded `<style>` blocks and CSS-in-JS templates respectively) — never
-        // the regex selector scan over `declarations[].context`.
-        const refs = isCss
-          ? harvestDefinedClasses(f.declarations, f.classUsage, true)
-          : f.definedClasses;
-        for (const { className, filePath } of refs) {
+        // Every style reader carries its parser harvest in `definedClasses`: CSS/SCSS
+        // from the parser walk in `classUsage`, markup from embedded `<style>`
+        // blocks, TS/JS source from CSS-in-JS templates — never the regex
+        // selector scan over `declarations[].context`.
+        for (const { className, filePath } of f.definedClasses) {
           const prev = byClass.get(className);
           if (prev === undefined || filePath < prev) byClass.set(className, filePath);
         }

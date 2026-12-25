@@ -41,11 +41,11 @@ const _unconsumed: Exclude<ProducedFactKind, ConsumedFactKind> = 'file-symbols' 
 const _notSerializable: Serializable = () => {};
 
 // 4. Single producer — `ProducerMap` is an exhaustive mapped type over
-//    `FileFactKind` (each key a second mapped type over its `SupplyingFormats`).
-//    An object literal missing every file-kind key must not satisfy it (a
-//    second producer for one (kind, format) is caught the same way, as a
-//    duplicate key). `CORPUS_PRODUCERS` is checked the same way by its own
-//    `satisfies CorpusProducerMap` in producers.ts.
+//    `FileFactKind` (each key a second mapped type over its `SupplyingFormats`,
+//    derived from the language declarations). An object literal missing every
+//    file-kind key must not satisfy it; a second declaration of one (kind,
+//    format) fails `assembleProducers` when producers.ts loads.
+//    `CORPUS_PRODUCERS` is checked by its own `satisfies CorpusProducerMap`.
 // @ts-expect-error — {} lacks every file-kind key, so it cannot satisfy ProducerMap
 const _incompleteProducers: ProducerMap = {};
 

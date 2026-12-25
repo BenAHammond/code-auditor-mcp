@@ -10,7 +10,7 @@
  */
 
 import { formatFor } from './formats.js';
-import type { AstFile } from './types.js';
+import type { AstFile, FactShapes, FloatingCallFact } from './types.js';
 import { extractFunctionIndex, extractTestFileRoot } from '../languages/readers/functionIndex.js';
 import type { CallResolver, DependencyJudgement, DeprecationNotes, GuardSurface } from '../languages/languageSupportTypes.js';
 import { isPackageSpecifier } from '../languages/typescript/moduleSpecifier.js';
@@ -22,7 +22,7 @@ import { TsDeprecationNotes } from '../languages/typescript/deprecationNotes.js'
 import { GoDeprecationNotes } from '../languages/go/deprecationNotes.js';
 import path from 'node:path';
 import { classifyImportSpecifier } from '../graph/importClassification.js';
-import { resolveLuaRequire } from '../languages/lua/luaModules.js';
+import { resolveLuaRequire, resolveLuaModuleEdges } from '../languages/lua/luaModules.js';
 import { readGoModules, resolveGoImport } from '../languages/go/goModules.js';
 import { buildGoCallResolver } from '../languages/go/callResolution.js';
 import { buildTsCallResolver } from '../languages/typescript/callResolution.js';
@@ -34,6 +34,11 @@ import type { ReachabilityOptions } from './reachability.js';
 import type { FunctionIndexFact } from '../facts/functionIndex.js';
 import type { GoPackageBindingFact } from '../facts/packageBindings.js';
 import type { ImportSpecifiersFact, ExportSymbolFact } from '../facts/imports.js';
+import type { ModuleLinkFact } from '../facts/graph.js';
+import { asyncFloatingCalls } from '../languages/typescript/floatingPromises.js';
+
+/** One entity of the run's cross-language-entities fact. */
+type CrossLanguageEntity = FactShapes['cross-language-entities'][number];
 
 /** Resolves one language's import specifiers to the run's files. */
 export interface ModuleResolver {
@@ -76,6 +81,13 @@ export interface LanguageSupport {
   /** Builds the run's surface of validators imported from other modules, or
    *  none when the language's SQL sites are never settled that way. */
   guardSurface?(exportFacts: readonly ExportSymbolFact[], projectRoot: string, scoped: boolean): GuardSurface;
+  /** The floating calls that return a promise, read from each callee's
+   *  declaring module; absent for a language with no floating-call facts. */
+  promiseReturning?(calls: readonly FloatingCallFact[], projectRoot: string): FloatingCallFact[];
+  /** Module → module links resolved from the language's own load forms
+   *  (Lua: `require` and addon-namespace uses); absent when its imports are
+   *  resolved as module specifiers instead. */
+  moduleLinks?(entities: readonly CrossLanguageEntity[], projectRoot: string): ModuleLinkFact[];
   /** How the language's test files are read for the test-function index. */
   readonly testFiles: {
     /** A test file in the run is already in the run's function index (so it is not read again). */
@@ -111,6 +123,7 @@ const TYPESCRIPT: LanguageSupport = {
   isPackageSpecifier: (specifier) => isPackageSpecifier(specifier),
   fillPackageConstants: (template) => template,
   guardSurface: (exportFacts, projectRoot, scoped) => tsGuardSurface(exportFacts, projectRoot, scoped),
+  promiseReturning: (calls, projectRoot) => asyncFloatingCalls(calls, projectRoot),
   testFiles: { indexedInRun: false, read: (file) => extractTestFileRoot(file) },
   modulePaths: () => [],
   bindingScope: () => null,
@@ -150,6 +163,10 @@ const GO: LanguageSupport = {
 const LUA: LanguageSupport = {
   ...TYPESCRIPT,
   language: 'lua',
+  moduleLinks: (entities, projectRoot) => resolveLuaModuleEdges(
+    entities.flatMap((e) => (e.metadata?.luaModule ? [{ file: e.file, ...e.metadata.luaModule }] : [])),
+    projectRoot,
+  ),
   modules: (options) => ({
     resolve(dep, sourceFile) {
       const target = resolveLuaRequire(dep, sourceFile, options.corpusFiles, options.projectRoot);
@@ -257,6 +274,54 @@ const RECEIVER_MODELS: Readonly<Record<LanguagePolicy['receiverModel'], Receiver
  */
 export function receiverModelFor(format: string): ReceiverModel {
   return RECEIVER_MODELS[policyForLanguage(format).receiverModel];
+}
+
+/**
+ * Hand each language's hook the items of its own files, once per distinct
+ * implementation (TypeScript, TSX and JavaScript share one), and collect what
+ * the hooks return, in the order the items came.
+ *
+ * @param items - The run's items, each naming its file.
+ * @param pick - The language's implementation of the hook, if any.
+ * @param run - Calls one implementation with its items.
+ * @returns Each implementation's output, concatenated.
+ */
+function byLanguageHook<T extends { readonly file: string }, F, R>(
+  items: readonly T[],
+  pick: (support: LanguageSupport) => F | undefined,
+  run: (implementation: F, group: readonly T[]) => R[],
+): R[] {
+  const groups = new Map<F, T[]>();
+  for (const item of items) {
+    const implementation = pick(supportForFile(item.file));
+    if (!implementation) continue;
+    const group = groups.get(implementation);
+    if (group) group.push(item);
+    else groups.set(implementation, [item]);
+  }
+  return [...groups].flatMap(([implementation, group]) => run(implementation, group));
+}
+
+/**
+ * The run's floating calls that return a promise, each judged by its file's language.
+ *
+ * @param calls - The run's floating-calls fact.
+ * @param projectRoot - The audited root.
+ * @returns The calls whose callee returns a promise.
+ */
+export function promiseReturningCalls(calls: readonly FloatingCallFact[], projectRoot: string): FloatingCallFact[] {
+  return byLanguageHook(calls, (s) => s.promiseReturning, (promiseReturning, group) => promiseReturning(group, projectRoot));
+}
+
+/**
+ * The run's module → module links, each language resolving its own load forms.
+ *
+ * @param entities - The run's cross-language-entities fact.
+ * @param projectRoot - The audited root.
+ * @returns The links.
+ */
+export function languageModuleLinks(entities: readonly CrossLanguageEntity[], projectRoot: string): ModuleLinkFact[] {
+  return byLanguageHook(entities, (s) => s.moduleLinks, (moduleLinks, group) => moduleLinks(group, projectRoot));
 }
 
 /**

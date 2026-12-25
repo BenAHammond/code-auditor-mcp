@@ -1246,63 +1246,8 @@ export type FactFragment<K extends FactKind> = FactShapes[K];
  * supplied by a `go` producer, a `rust` producer and a `typescript` producer;
  * there is no `go-channels` fact kind.
  */
-export interface SupplyingFormats {
-  'file-symbols': 'typescript' | 'tsx' | 'javascript' | 'go' | 'lua';
-  'function-index': 'typescript' | 'tsx' | 'javascript' | 'go';
-  'query-site-candidates': 'typescript' | 'tsx' | 'javascript' | 'go';
-  'imports': 'typescript' | 'tsx' | 'javascript' | 'go';
-  'import-specifiers': 'typescript' | 'tsx' | 'javascript';
-  'export-symbols': 'typescript' | 'tsx' | 'javascript';
-  'exported-values': 'typescript' | 'tsx' | 'javascript';
-  'export-form': 'typescript' | 'tsx' | 'javascript';
-  'import-form': 'typescript' | 'tsx' | 'javascript';
-  'string-literals': 'typescript' | 'tsx' | 'javascript' | 'go' | 'lua';
-  'secret-candidates': 'typescript' | 'tsx' | 'javascript' | 'go' | 'env';
-  'security-candidates': 'typescript' | 'tsx' | 'javascript' | 'go';
-  'ddl-declarations': 'typescript' | 'tsx' | 'javascript' | 'sql' | 'go';
-  'schema-usage-candidates': 'typescript' | 'tsx' | 'javascript' | 'go';
-  'schema-objects': 'typescript' | 'tsx' | 'javascript';
-  'style-declarations': 'css' | 'scss' | 'typescript' | 'tsx' | 'javascript' | 'markup';
-  'cross-language-entities': 'typescript' | 'tsx' | 'javascript' | 'go' | 'lua';
-  'wire-schemas': 'typescript' | 'tsx' | 'javascript' | 'go';
-  'data-access-calls-candidates': 'typescript' | 'tsx' | 'javascript' | 'go';
-  'loop-query-candidates': 'typescript' | 'tsx' | 'javascript' | 'go';
-  'loop-calls': 'typescript' | 'tsx' | 'javascript' | 'go';
-  'dynamic-sql': 'typescript' | 'tsx' | 'javascript' | 'go';
-  'react-component': 'typescript' | 'tsx' | 'javascript';
-  'file-header': 'typescript' | 'tsx' | 'javascript' | 'go';
-  'silenced-checks': 'typescript' | 'tsx' | 'javascript' | 'go';
-  'package-imports': 'typescript' | 'tsx' | 'javascript' | 'go';
-  'harness-tampering': 'typescript' | 'tsx' | 'javascript' | 'go';
-  'imported-calls': 'typescript' | 'tsx' | 'javascript' | 'go';
-  'dropped-errors': 'typescript' | 'tsx' | 'javascript';
-  'special-cases': 'typescript' | 'tsx' | 'javascript' | 'go';
-  'conditional-assertions': 'typescript' | 'tsx' | 'javascript';
-  'mocked-subjects': 'typescript' | 'tsx' | 'javascript';
-  'floating-calls': 'typescript' | 'tsx' | 'javascript';
-  'type-escapes': 'typescript' | 'tsx' | 'javascript' | 'go';
-  leftovers: 'typescript' | 'tsx' | 'javascript' | 'go';
-  'stub-bodies': 'typescript' | 'tsx' | 'javascript' | 'go';
-  'test-environment': 'typescript' | 'tsx' | 'javascript' | 'go';
-  'short-circuits': 'typescript' | 'tsx' | 'javascript' | 'go';
-  'code-block': 'typescript' | 'tsx' | 'javascript' | 'go' | 'lua';
-  'json-document': 'json';
-  'file-imports': 'typescript' | 'tsx' | 'javascript' | 'go' | 'lua';
-  'type-declarations': 'go';
-  'declaration-docs': 'go';
-  'function-signals': 'go';
-  'lua-sql-calls': 'lua';
-  'go-sql-wrappers': 'go';
-  'switches': 'go';
-  'error-bindings': 'go';
-  'nil-error-returns': 'go';
-  'concurrency-primitives': 'go';
-  'channel-operations': 'go';
-  'go-package-bindings': 'go';
-  'within-file-provenance': 'typescript' | 'tsx' | 'javascript' | 'go';
-  'receiver-activity': 'typescript' | 'tsx' | 'javascript';
-  'batch-functions': 'typescript' | 'tsx' | 'javascript' | 'go';
-}
+export type { SupplyingFormats } from './producers.js';
+import type { SupplyingFormats } from './producers.js';
 
 /** A fact kind supplied from a file — every key of {@link SupplyingFormats}. */
 export type FileFactKind = keyof SupplyingFormats;

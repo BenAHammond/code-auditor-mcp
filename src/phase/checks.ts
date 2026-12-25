@@ -11,14 +11,12 @@
  *                                      migrated rule or a corpus processor.
  *   3. Serializability (`_allSerializable`) — no fact kind carries a method
  *                                      (a tree-sitter node cannot be a fact).
- *   4. Single producer (`PRODUCERS` `satisfies ProducerMap`,
+ *   4. Single producer (`PRODUCERS` assembled from the language
+ *                                      declarations, typed `ProducerMap`;
  *                                      `CORPUS_PRODUCERS` `satisfies
- *                                      CorpusProducerMap`) — nested mapped types
- *                                      over (kind, format); a second producer
- *                                      for one (kind, format) is a duplicate
- *                                      key, a missing kind or format fails the
- *                                      type. (Lives in producers.ts; asserted
- *                                      again here via `ProducedFactKind`.)
+ *                                      CorpusProducerMap`) — a second
+ *                                      declaration of one (kind, format) fails
+ *                                      assembly when producers.ts loads.
  *   5. Map disjointness (`_mapsDisjoint`) — no kind produced by both a file
  *                                      and a corpus producer.
  *
@@ -55,8 +53,8 @@ type _FactsSerializable = {
 const _allSerializable: _FactsSerializable[FactKind] = true as const;
 
 // ── 4. Single producer — PRODUCERS + CORPUS_PRODUCERS are exhaustive ────────
-// Enforced by `satisfies ProducerMap` / `satisfies CorpusProducerMap` in
-// producers.ts. Re-asserted here via ProducedFactKind so the checks live in one
+// Enforced by `assembleProducers` (typed `ProducerMap`, a duplicate (kind,
+// format) throws) and `satisfies CorpusProducerMap` in producers.ts. Re-asserted here via ProducedFactKind so the checks live in one
 // place and the conformance test can import them as a single surface.
 
 // ── 5. Map disjointness — no kind produced by both maps ─────────────────────

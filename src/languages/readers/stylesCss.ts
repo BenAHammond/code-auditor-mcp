@@ -15,6 +15,7 @@
  * `sourceCode` re-derivation and no second parse — the AST lives only here.
  */
 
+import { harvestDefinedClasses } from '../css/definedClasses.js';
 import type { ReaderFile } from '../readerFile.js';
 import type { StyleDeclarationsFile } from '../../facts/styles.js';
 import {
@@ -30,14 +31,15 @@ import {
  * @returns The file's declarations, tokens, and class usage.
  */
 export function extractStylesCss(file: ReaderFile): StyleDeclarationsFile {
+  const declarations = extractDeclarationsFromCSSAst(file.ast, file.adapter, file.file, file.source);
+  const classUsage = extractClassUsageFromCSSAst(file.ast, file.adapter, file.file, file.source);
   return {
-    declarations: extractDeclarationsFromCSSAst(file.ast, file.adapter, file.file, file.source),
+    declarations,
     tokens: extractTokensFromCSSAst(file.ast, file.adapter, file.file, file.source),
-    classUsage: extractClassUsageFromCSSAst(file.ast, file.adapter, file.file, file.source),
-    // CSS/SCSS carry their defined classes in `classUsage` (the parser walk), so
-    // the dedicated field is empty; the `defined-classes` producer reads
-    // `classUsage` for these.
-    definedClasses: [],
+    classUsage,
+    // The classes the stylesheet defines, from the parser walk in `classUsage`
+    // (every style reader carries its harvest here for `defined-classes`).
+    definedClasses: harvestDefinedClasses(declarations, classUsage, true),
     // No content-level `<style lang>` reason exists in a CSS/SCSS file — that
     // reason is markup-only, produced by `extractStylesMarkup`.
     unreadSources: [],
