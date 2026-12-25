@@ -55,8 +55,8 @@ The codebase follows a plugin-based architecture:
 
 - **AuditRunner**: Orchestrates the analysis process
 - **Analyzers**: Functional analyzer definitions registered in `DEFAULT_ANALYZERS` — each implements the `AnalyzerDefinition` interface (SOLID, DRY, Documentation, etc.)
-- **Language Adapters**: tree-sitter-based multi-language AST parsing (TypeScript, JavaScript, Go) behind the `LanguageAdapter` interface
-- **adapterBridge**: Synchronous facade over tree-sitter for AST parsing, traversal, and complexity calculation
+- **Language Adapters**: tree-sitter-based multi-language AST parsing (TypeScript, JavaScript, Go, Lua) behind the `LanguageAdapter` interface
+- **adapterBridge**: Synchronous facade that parses through the file's adapter (`parseSync`) and walks the AST
 - **Invariant Rules**: Project-specific rule enforcement (`import-ban`, `call-constraint`, `module-boundary`, `naming`, `ast-pattern`) via `.codeauditor.json`
 - **Report Generators**: Output formatters (HTML, JSON, CSV, SARIF)
 
@@ -66,13 +66,16 @@ The project uses tree-sitter with WASM grammars behind a `LanguageAdapter` inter
 
 1. **Get the tree-sitter grammar.** Add the grammar npm package as a pinned `devDependency` whose tarball ships a `.wasm` (e.g. `@tree-sitter-grammars/tree-sitter-lua`), and check its ABI loads under the repo's `web-tree-sitter` (`Language.load` → `abiVersion`; a mismatched WASM fails at load). Add the `.wasm` to the `build:grammars` copy in `package.json`, copy it into `src/grammars/` (the tests load grammars from there), and add it to the grammar list in `scripts/verify-dist.sh`. If no package ships a WASM, compile it once with the tree-sitter CLI and vendor it under `grammars/`, recording its source and version.
 
-2. **Register the grammar and the adapter.** Add the grammar to `GRAMMAR_FILES` / `LANGUAGE_GRAMMAR_MAP` in `src/languages/tree-sitter/parser.ts`; implement `LanguageAdapter` in `src/languages/<name>/`; register it in `initializeLanguages()` (`src/languages/index.ts`).
+2. **Implement the adapter** in `src/languages/<name>/`: `LanguageAdapter` (`src/languages/types.ts`), including `parseSync` (usually `parseSyncWithGrammar('<name>', …)`). Everything a language does differently lives in this directory. Shared readers, rules and the portable core (`src/core/`) reach it only through the adapter and the registries below. The `shared-code-reaches-languages-through-adapters:*` invariants in `.codeauditor.json` fail the self-audit if a shared file imports your directory.
 
-3. **Wire the extension through every seam that dispatches on it** — each of these defaults an unknown extension to something else, so a missed one is a silent misroute, not an error:
-   - `src/utils/fileDiscovery.ts` — add a `<NAME>_EXTENSIONS` list to `ALL_EXTENSIONS` (otherwise: `extension not known`).
-   - `src/phase/runner.ts` `formatFor` + the `Format` union in `src/phase/types.ts` (otherwise the path is classified `typescript`, fed to TypeScript producers, and marks TypeScript "present" for coverage). `Format` is exhaustive in `RESOLUTION_IMPLEMENTATIONS` (`src/analyzers/handleIdentification.ts`).
-   - `src/languages/adapterBridge.ts` `parseWithTreeSitter` (otherwise the sync bridge parses the file with the TypeScript grammar).
-   - The `function-index` visitor (`src/pipelineAdapters.ts`) and `extractFunctionsFromSource` (`src/functionScanner.ts`) — both walk TypeScript node shapes; route the new language to one shared extractor so `audit` and `index sync` index the same functions.
+3. **Register it.** These are the only shared files a language touches, and each is a registry entry:
+   - `src/languages/tree-sitter/parser.ts`: the grammar in `GRAMMAR_FILES` / `LANGUAGE_GRAMMAR_MAP`.
+   - `src/languages/index.ts`: the adapter in `initializeLanguages()`.
+   - `src/facts/format.ts`: the format in the `Format` union. Then `tsc` asks for its entry in `FORMAT_EXTENSIONS` (`src/phase/formatExtensions.ts`), which `formatFor` reads. If the adapter accepts any case, add the format to `ANY_CASE_FORMATS`.
+   - `src/utils/fileDiscovery.ts`: a `<NAME>_EXTENSIONS` list in `ALL_EXTENSIONS` (otherwise discovery reports `extension not known`, and the default include globs derive from this set).
+   - `src/phase/languageCoverage.ts`: the language in `LANGUAGE_FORMATS`. It joins as a *partial* language. Every rule that has no arm for it reports it `unsupported` (partial coverage), and no rule file needs editing. A rule starts covering it by adding a `reads` arm. Promoting it to `ParityLanguage` makes `tsc` demand an explicit arm in every rule.
+   - `src/phase/languageSupport.ts`: its `LanguageSupport` entry (module and call resolution, plus optional `idioms` and `policy` from its directory). Without an entry, `supportFor` falls back to the TypeScript support, which is wrong for any language whose modules aren't resolved like TypeScript's.
+   - `src/phase/producers.ts`: its facts declaration in `FACT_SUPPLIERS`, so readers run on it (`src/languages/lua/facts.ts` is the small worked example). A fact it does not supply is `notRun` for the rules reading it, never a silent zero.
 
 4. **Guard it.** Extend `scripts/verify-languages.mjs` so the language being unwired from either the audit path or the index path fails the guard.
 
