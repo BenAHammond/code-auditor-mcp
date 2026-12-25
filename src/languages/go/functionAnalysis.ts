@@ -32,7 +32,7 @@ import stdlibErrorResults from './stdlib-error-results.json' with { type: 'json'
 import { walkAST, getNodeText, getFieldNode } from '../adapterBridge.js';
 import type { ErrorBindingsFact } from '../../facts/errors.js';
 import type { ConcurrencyPrimitivesFact, ChannelOperationsFact } from '../../facts/concurrency.js';
-import { listedArguments } from '../callArguments.js';
+import { listedArguments } from '../tree-sitter/callArguments.js';
 import { goroutineRaces } from './goroutineRaces.js';
 import { goReceiverAccess } from './goReceiverAccess.js';
 

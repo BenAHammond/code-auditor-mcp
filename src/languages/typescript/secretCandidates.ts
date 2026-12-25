@@ -5,7 +5,7 @@
  */
 import type { SecretCandidate } from '../../facts/security.js';
 import type { ASTNode, LanguageAdapter } from '../types.js';
-import { ARGUMENT_PUNCTUATION, siteOf, stringValue } from '../readers/secretSite.js';
+import { siteOf, stringValue } from '../readers/secretSite.js';
 
 /** Find a direct `string` child (the literal value), not a nested one. */
 function directStringChild(node: ASTNode, adapter: LanguageAdapter, sourceCode: string): string | null {
@@ -97,9 +97,8 @@ export function tsSecretCandidateFor(
 
   // 4. `fn('<selector>', '<secret>')` — a call with ≥2 string arguments.
   if (node.type === 'call_expression') {
-    const argsNode = node.children?.find((c) => c.type === 'arguments');
-    if (!argsNode) return null;
-    const allArgs = (argsNode.children ?? []).filter((c) => !ARGUMENT_PUNCTUATION.has(c.type));
+    if (!node.children?.some((c) => c.type === 'arguments')) return null;
+    const allArgs = [...adapter.callArguments(node)];
     const stringArgs = allArgs.filter((c) => c.type === 'string');
     if (stringArgs.length < 2) return null;
     return { position: 'call', args: stringArgs.map((a) => stringValue(a, adapter, sourceCode)), argIndex: stringArgs.map((a) => allArgs.indexOf(a)), ...loc };

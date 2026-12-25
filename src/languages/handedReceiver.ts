@@ -9,11 +9,8 @@
  */
 import type { ASTNode, LanguageAdapter } from './types.js';
 
-/** Syntax that can lead a chain without being its receiver. */
-const LEADING_NOISE = new Set(['await', '(', 'comment']);
-
-/** Member access in either grammar: `tx.insert` (TS) or `tx.ExecContext` (Go). */
-const MEMBER_ACCESS = new Set(['member_expression', 'selector_expression']);
+/** Tokens that can lead a chain without being its receiver (comments are skipped too). */
+const LEADING_TOKENS = new Set(['await', '(']);
 
 /** The words that name a transaction in a type or a variable. */
 const TRANSACTION_WORDS = new Set(['tx', 'trx', 'txn', 'transaction']);
@@ -34,9 +31,9 @@ function namesTransaction(text: string | null): boolean {
  * request handler) is a database the handler looked up, not a transaction
  * its caller opened.
  */
-function calledDirectlyOn(root: ASTNode): boolean {
+function calledDirectlyOn(root: ASTNode, adapter: LanguageAdapter): boolean {
   const access = root.parent;
-  return !!access && MEMBER_ACCESS.has(access.type) && access.parent?.type === 'call_expression';
+  return !!access && adapter.memberAccess(access) !== null && !!access.parent && adapter.callTarget(access.parent) !== null;
 }
 
 /**
@@ -48,10 +45,10 @@ function calledDirectlyOn(root: ASTNode): boolean {
 export function chainRootInTransaction(node: ASTNode, adapter: LanguageAdapter, sourceCode: string): boolean {
   if (!adapter.handedHandle) return false;
   let root: ASTNode | undefined = node;
-  while (root && root.type !== 'identifier') {
-    root = adapter.getChildren(root).find((c) => !LEADING_NOISE.has(c.type));
+  while (root && !adapter.isIdentifier(root)) {
+    root = adapter.getChildren(root).find((c) => !LEADING_TOKENS.has(c.type) && !adapter.isComment(c));
   }
-  if (!root || !calledDirectlyOn(root)) return false;
+  if (!root || !calledDirectlyOn(root, adapter)) return false;
   const binding = adapter.handedHandle(root, sourceCode);
   if (!binding) return false;
   return namesTransaction(binding.typeText) || namesTransaction(adapter.getNodeText(root, sourceCode));

@@ -5,7 +5,7 @@
  * punctuation takes `db.Exec(ctx, /* note *\/ query)`'s comment for its SQL.
  */
 
-import type { ASTNode } from './types.js';
+import type { ASTNode } from '../types.js';
 
 /** Children of an argument list that are not arguments. */
 const NOT_AN_ARGUMENT = new Set(['(', ')', ',', 'comment']);

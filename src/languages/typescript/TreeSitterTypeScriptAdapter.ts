@@ -63,7 +63,7 @@ import { NOT_A_LOOP } from '../types.js';
 import { tsDeclaredBindings } from './declaredBindings.js';
 import { admitsOnlyIdentifierText } from '../identifierPattern.js';
 import { isFieldOnlyWrittenSafe } from './tsFieldWrites.js';
-import { listedArguments } from '../callArguments.js';
+import { listedArguments } from '../tree-sitter/callArguments.js';
 import { advancesFromWholeResult } from '../loopCursor.js';
 import { tsHandedHandle } from './tsHandedHandle.js';
 import { tsRepeatingLoops } from './tsLoopRepeats.js';
@@ -107,6 +107,7 @@ const TS_BLOCKS: BlockGrammar = {
 
 const TS_SHAPES: ShapeGrammar = {
   calls: { call_expression: 'function' },
+  identifiers: new Set(['identifier']),
   members: { member_expression: ['object', 'property'] },
   escapedStrings: new Set(['string', 'template_string']),
   rawStrings: new Set(),

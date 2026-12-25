@@ -21,7 +21,7 @@
  *   Anchored on the `return`, so an edit that only empties the body is judged.
  */
 import { walkASTNodesWithState } from '../astWalk.js';
-import type { ASTNode } from '../types.js';
+import type { ASTNode, LanguageAdapter } from '../types.js';
 import { GO_STUB_SYNTAX } from '../go/stubSyntax.js';
 import { TS_STUB_SYNTAX } from '../typescript/stubSyntax.js';
 
@@ -40,8 +40,6 @@ export interface StubBody {
 const STUB_MESSAGE = /not[\s_-]*implemented|unimplemented|^\W*todo\b/i;
 const BRACES = new Set(['{', '}']);
 
-/** A node's children other than braces, comments and semicolons. */
-const namedChildren = (n: ASTNode): ASTNode[] => (n.children ?? []).filter((c) => !BRACES.has(c.type) && c.type !== 'comment' && c.type !== ';');
 
 /** What the placeholder walk asks of a language's syntax. */
 export interface StubSyntax {
@@ -78,14 +76,15 @@ const isCheckName = (name: string): boolean => CHECK_NAMES.has(name.charAt(0).to
  * Every placeholder in one parsed file.
  * @param root - The file's AST root.
  * @param source - The file's source text.
- * @param language - The file's language.
+ * @param adapter - The file's language.
  * @returns The placeholders, in source order.
  */
-export function findStubBodies(root: ASTNode, source: string, language: string): StubBody[] {
+export function findStubBodies(root: ASTNode, source: string, adapter: LanguageAdapter): StubBody[] {
   const out: StubBody[] = [];
   const text = (n: ASTNode): string => source.slice(n.range[0], n.range[1]);
-  const syntax = SYNTAX[language] ?? TS_STUB_SYNTAX;
-  const named = namedChildren;
+  const syntax = SYNTAX[adapter.name] ?? TS_STUB_SYNTAX;
+  /** A node's children other than braces, comments and semicolons. */
+  const named = (n: ASTNode): ASTNode[] => (n.children ?? []).filter((c) => !BRACES.has(c.type) && c.type !== ';' && !adapter.isComment(c));
 
   /** The only statement of a block; null when it holds any other or none. */
   const soleStatement = (block: ASTNode | undefined): ASTNode | null => {

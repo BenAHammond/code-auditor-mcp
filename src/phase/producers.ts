@@ -300,7 +300,7 @@ const leftoversProcess = (file: ParsedFile): FactFragment<'leftovers'> => {
 };
 const stubBodiesProcess = (file: ParsedFile): FactFragment<'stub-bodies'> => {
   const f = file as AstFile;
-  return findStubBodies(f.ast.root, f.source, f.adapter.name).map((s) => ({ file: f.file, ...s }));
+  return findStubBodies(f.ast.root, f.source, f.adapter).map((s) => ({ file: f.file, ...s }));
 };
 const testEnvironmentProcess = (file: ParsedFile): FactFragment<'test-environment'> => {
   const f = file as AstFile;

@@ -24,7 +24,7 @@ export interface HeaderSource {
 export function leadingComment(file: HeaderSource): string | null {
   const firstChild: ASTNode | undefined = file.ast.root.children?.[0];
   if (!firstChild) return null;
-  if (firstChild.type === 'comment') {
+  if (file.adapter.isComment(firstChild)) {
     const text = file.adapter.getNodeText(firstChild, file.source);
     return text ? text.trim() : null;
   }

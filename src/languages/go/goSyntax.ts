@@ -3,7 +3,7 @@
  * shared between them (SQL safety, identifier guards).
  */
 
-import { rawListedArguments } from '../callArguments.js';
+import { rawListedArguments } from '../tree-sitter/callArguments.js';
 
 /** The subset of a web-tree-sitter node the Go readers use. */
 export interface GoSyntaxNode {

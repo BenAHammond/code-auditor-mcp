@@ -14,9 +14,9 @@ import { promises as fs } from 'fs';
 import {
   parseFile,
   walkAST,
-} from './adapterBridge.js';
-import { getNodeName } from './typescript/tsDeclarations.js';
-import type { AST, ASTNode } from './types.js';
+} from '../adapterBridge.js';
+import { getNodeName } from './tsDeclarations.js';
+import type { AST, ASTNode } from '../types.js';
 
 // ---------------------------------------------------------------------------
 // Re-export adapter bridge functions for consumers that already import from here

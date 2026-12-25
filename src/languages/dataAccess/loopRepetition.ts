@@ -101,7 +101,7 @@ function callArgumentNames(call: ASTNode, adapter: LanguageAdapter, sourceCode: 
       const __next: [ASTNode][] = [];
       const __queue = (q0: ASTNode): void => { __next.push([q0]); };
       ((): void => {
-        if (adapter.getNodeType(n) === 'identifier') names.add(adapter.getNodeText(n, sourceCode));
+        if (adapter.isIdentifier(n)) names.add(adapter.getNodeText(n, sourceCode));
         for (const child of adapter.getChildren(n)) __queue(child);
       })();
       for (let i = __next.length - 1; i >= 0; i--) __stack.push(__next[i]);

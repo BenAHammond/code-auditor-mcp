@@ -14,6 +14,7 @@
  *   - Invariants: Stage 3 reducer — receives full file list, runs rule engine
  */
 
+import { tsDynamicImports } from './languages/typescript/dynamicImports.js';
 import { resolvesReceiversByPackage } from './languages/policies.js';
 import { functionRows, hasFunctionRows, type FunctionRow } from './codeIndex/functionRows.js';
 import { functionRow } from './codeIndex/functionIndex.js';
@@ -35,9 +36,6 @@ import type { AST, ASTNode, LanguageAdapter } from './languages/types.js';
 import { TYPESCRIPT_EXTENSIONS, JAVASCRIPT_EXTENSIONS, getLanguageFromPath } from './utils/fileDiscovery.js';
 import { computeContentHash } from './utils/contentHash.js';
 import { extensionsSupplying } from './phase/formatExtensions.js';
-import {
-  getNodeText,
-} from './languages/adapterBridge.js';
 import { classifyImportSpecifier, DEFAULT_VIRTUAL_MODULES } from './graph/importClassification.js';
 import { findTableReferences } from './analyzers/universal/schema/codeAnalysis.js';
 import { parseMigrationOps, extractDdlColumnNames, extractDdlTableColumns } from './analyzers/universal/schema/migrations.js';
@@ -170,47 +168,7 @@ function collectImportExportFacts(opts: {
     }
   }
 
-  // Dynamic import() and require() — first attempt with pure NodePattern
-  // Plan note: import keyword is an anonymous tree-sitter node, so
-  // hasChild cannot see it.  We use `custom` with raw node access.
-  const dynamicCallNodes = langAdapter.findNodes(langAst, {
-    type: 'call_expression',
-    custom: (node) => {
-      const fn = node.children?.[0];
-      return (fn?.type === 'import') ||
-             (fn?.type === 'identifier' && getNodeText(fn, sourceCode) === 'require');
-    },
-  });
-
-  const dynamicImports: Array<{
-    moduleSpecifier: string;
-    isStatic: boolean;
-    isDynamic: boolean;
-    isRequire: boolean;
-    line: number;
-  }> = [];
-
-  for (const node of dynamicCallNodes) {
-    const fn = node.children?.[0];
-    const isImport = fn?.type === 'import';
-    const isRequire = !isImport && (fn?.type === 'identifier' && getNodeText(fn, sourceCode) === 'require');
-
-    // Walk the AST children to find the string argument
-    const argsNode = node.children?.find((c) => c.type === 'arguments');
-    const stringNode = argsNode?.children?.find((c) => c.type === 'string');
-    if (stringNode) {
-      const text = getNodeText(stringNode, sourceCode);
-      if (text.length >= 2) {
-        dynamicImports.push({
-          moduleSpecifier: text.slice(1, -1), // strip quotes
-          isStatic: false,
-          isDynamic: isImport,
-          isRequire,
-          line: node.location.start.line,
-        });
-      }
-    }
-  }
+  const dynamicImports = tsDynamicImports(langAdapter, langAst, sourceCode);
 
   // Exports via the adapter's canonical extractExports()
   // Returns ExportInfo[] with isDefault — used by both invariants and conventions (B2)

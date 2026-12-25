@@ -55,7 +55,7 @@ import {
   type LuaFunctionEntry,
 } from './luaSyntax.js';
 import { readLuaModule } from './luaModules.js';
-import { listedArguments } from '../callArguments.js';
+import { listedArguments } from '../tree-sitter/callArguments.js';
 import { type ShapeGrammar, withShapes } from '../syntaxShape.js';
 
 /** Where Lua keeps calls, member accesses (`t.f`, `t:m`) and string literals. */
@@ -79,6 +79,7 @@ const LUA_SHAPES: ShapeGrammar = {
   nonTextValues: new Set(['number', 'true', 'false', 'nil', 'table_constructor', 'function_definition']),
   returns: new Set(['return_statement']),
   calls: { function_call: 'name' },
+  identifiers: new Set(['identifier']),
   members: { dot_index_expression: ['table', 'field'], method_index_expression: ['table', 'method'] },
   escapedStrings: new Set(),
   rawStrings: new Set(),

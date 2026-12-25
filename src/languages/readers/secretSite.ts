@@ -1,11 +1,8 @@
 /**
  * What the per-language secret-candidate readers share: a candidate's site,
- * a string literal's text, and the argument-list tokens that are not arguments.
+ * and a string literal's text.
  */
 import type { ASTNode, LanguageAdapter } from '../types.js';
-
-/** Argument-list children that are not arguments. */
-export const ARGUMENT_PUNCTUATION = new Set(['(', ')', ',', 'comment']);
 
 /**
  * The raw text of a string literal: its literal pieces (the content without

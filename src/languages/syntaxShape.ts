@@ -15,6 +15,8 @@ import { stripSqlQuotes } from './provenance/sqlLiteral.js';
 export interface ShapeGrammar {
   /** Call node type → the field holding its callee. */
   readonly calls: Readonly<Record<string, string>>;
+  /** Plain name-reference node types (`identifier`). */
+  readonly identifiers: ReadonlySet<string>;
   /** Member-access node type → [object field, property field]. */
   readonly members: Readonly<Record<string, readonly [string, string]>>;
   /** Literal types whose body is unescaped to its runtime value. */
@@ -219,7 +221,7 @@ export function declaredValuesOf(grammar: ShapeGrammar, node: ASTNode): Declared
   const out: DeclaredValue[] = [];
   names.forEach((name, i) => {
     const rawName = getRawNode(name);
-    if (rawName.type !== 'identifier') return;
+    if (!grammar.identifiers.has(rawName.type)) return;
     out.push({ name: rawName.text, value: (values.length === 1 ? values[0] : values[i]) ?? null });
   });
   return out;
@@ -361,7 +363,7 @@ export function callTargetOf(grammar: ShapeGrammar, call: ASTNode): CallTarget |
   if (!callee) return { callee: null, receiver: null, name: null };
   const member = memberAccessOf(grammar, callee);
   if (member) return { callee, receiver: member.object, name: member.property };
-  return { callee, receiver: null, name: getRawNode(callee).type === 'identifier' ? getRawNode(callee).text : null };
+  return { callee, receiver: null, name: grammar.identifiers.has(getRawNode(callee).type) ? getRawNode(callee).text : null };
 }
 
 /**

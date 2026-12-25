@@ -140,7 +140,7 @@ function extractTaggedTemplateRefs(
 
   const taggedTemplates = adapter.findNodes(ast, {
     custom: (node: ASTNode) => {
-      if (node.type !== 'call_expression') return false;
+      if (adapter.callTarget(node) === null) return false;
       // Callee must be an identifier matching sqlTagNames
       const callee = getCallee(node, adapter, sourceCode);
       if (!callee || !sqlTags.includes(callee)) return false;
@@ -223,7 +223,7 @@ function dbCallVerdict(
   // Bare-identifier call (`query(…)` / `d1(…)`): a provenanced wrapper or a
   // type-annotated handle — the seam decides. A truly unbound name carries no DB
   // signal, so it is rejected before its SQL argument could prove handle-ness.
-  if (callee.type === 'identifier') {
+  if (adapter.isIdentifier(callee)) {
     const name = adapter.getNodeText(callee, sourceCode);
     if (!name) return null;
     const binding = env.bindings.get(name);
@@ -243,7 +243,7 @@ function dbCallVerdict(
     );
   }
 
-  if (callee.type !== 'member_expression' && callee.type !== 'selector_expression') {
+  if (adapter.memberAccess(callee) === null) {
     return null;
   }
 
@@ -289,7 +289,7 @@ function extractDbCallRefs(
   const verdicts = new Map<ASTNode, HandleVerdict>();
   const dbCalls = adapter.findNodes(ast, {
     custom: (node: ASTNode) => {
-      if (node.type !== 'call_expression') return false;
+      if (adapter.callTarget(node) === null) return false;
       const verdict = dbCallVerdict(node, ast, adapter, sourceCode, ctx);
       if (verdict === null || verdict.kind === 'not-handle') return false;
       verdicts.set(node, verdict);
@@ -372,7 +372,8 @@ function extractDbCallRefs(
       // An identifier argument is not SQL evidence: the unresolved SQL is
       // reported only when the receiver is a proven handle (shared admission gate).
       const verdict = verdicts.get(callNode);
-      const bareCall = getCallExpressionCallee(callNode, adapter)?.type === 'identifier';
+      const bareCallee = getCallExpressionCallee(callNode, adapter);
+      const bareCall = !!bareCallee && adapter.isIdentifier(bareCallee);
       if (verdict && !admitsDbCallSite(verdict, null, null, bareCall)) continue;
       // The enclosing wrapper's own SQL parameter, learned from this very call:
       // a pass-through, checked where the wrapper is called.
@@ -852,7 +853,7 @@ function bareWrapperSqlParams(
   provenanceContext: ProvenanceContext | undefined,
 ): readonly number[] | null {
   const callee = getCallExpressionCallee(callNode, adapter);
-  if (!callee || callee.type !== 'identifier' || !provenanceContext) return null;
+  if (!callee || !adapter.isIdentifier(callee) || !provenanceContext) return null;
   const params = provenanceContext.dbProvenanced.get(adapter.getNodeText(callee, sourceCode))?.sqlParams;
   return params && params.length > 0 ? params : null;
 }

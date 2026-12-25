@@ -4,9 +4,8 @@
  */
 
 import type { AST, ASTNode } from '../languages/types.js';
-import type { Node as TreeSitterNode } from 'web-tree-sitter';
 import * as fs from 'fs/promises';
-import { Violation, AnalyzerResult, SeverityLevel, AuditOptions } from '../types.js';
+import { Violation, AnalyzerResult, SeverityLevel } from '../types.js';
 import { makeVisitorStatus } from '../pipeline.js';
 import {
   walkAST,
@@ -16,7 +15,7 @@ import {
 import { isExported, getNodeName as bridgeGetNodeName } from '../languages/typescript/tsDeclarations.js';
 
 // Re-export utilities from other modules
-export { parseTypeScriptFile } from '../languages/astParser.js';
+export { parseTypeScriptFile } from '../languages/typescript/astParser.js';
 export {
   getLineAndColumn,
   getNodeText,
@@ -110,7 +109,7 @@ async function processOneFile(
 ): Promise<{ violations: Violation[]; error?: { file: string; error: string }; processed: boolean }> {
   try {
     // Read and parse file
-    const { parseTypeScriptFile: parse } = await import('../languages/astParser.js');
+    const { parseTypeScriptFile: parse } = await import('../languages/typescript/astParser.js');
     const content = await fs.readFile(file, 'utf-8');
     const { ast, errors: parseErrors } = await parse(file);
 

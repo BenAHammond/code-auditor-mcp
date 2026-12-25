@@ -3,7 +3,7 @@
  */
 import type { SecretCandidate } from '../../facts/security.js';
 import type { ASTNode, LanguageAdapter } from '../types.js';
-import { ARGUMENT_PUNCTUATION, siteOf, stringValue } from '../readers/secretSite.js';
+import { siteOf, stringValue } from '../readers/secretSite.js';
 
 // ── Go ────────────────────────────────────────────────────────────────────────
 // The same four positions, in tree-sitter-go's shapes:
@@ -86,8 +86,7 @@ export function goSecretCandidateFor(
     return { position: 'pair', name: key, value, ...loc };
   }
   if (node.type === 'call_expression') {
-    const args = kids.find((c) => c.type === 'argument_list');
-    const allArgs = (args?.children ?? []).filter((c) => !ARGUMENT_PUNCTUATION.has(c.type));
+    const allArgs = [...adapter.callArguments(node)];
     const strings = allArgs.filter((c) => adapter.isStringLiteral(c));
     if (strings.length < 2) return null;
     return { position: 'call', args: strings.map((a) => stringValue(a, adapter, sourceCode)), argIndex: strings.map((a) => allArgs.indexOf(a)), ...loc };

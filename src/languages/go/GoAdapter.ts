@@ -59,7 +59,7 @@ import type {
 } from '../types.js';
 import { NOT_A_LOOP } from '../types.js';
 import { functionDeclarationBindings } from '../tree-sitter/functionDeclarationBindings.js';
-import { listedArguments } from '../callArguments.js';
+import { listedArguments } from '../tree-sitter/callArguments.js';
 import { type ShapeGrammar, withShapes } from '../syntaxShape.js';
 
 /** Where Go keeps calls, member accesses (selectors) and string literals. */
@@ -89,6 +89,7 @@ const GO_SHAPES: ShapeGrammar = {
   nonTextValues: new Set(['int_literal', 'float_literal', 'imaginary_literal', 'true', 'false', 'nil', 'composite_literal', 'func_literal']),
   returns: new Set(['return_statement']),
   calls: { call_expression: 'function' },
+  identifiers: new Set(['identifier']),
   members: { selector_expression: ['operand', 'field'] },
   escapedStrings: new Set(['interpreted_string_literal']),
   rawStrings: new Set(['raw_string_literal']),

@@ -23,7 +23,7 @@ import type { ReaderFile } from '../readerFile.js';
 import type { SecurityCandidate } from '../../facts/security.js';
 import { walkAST, getNodeText, getFieldNode } from '../adapterBridge.js';
 import type { AST, ASTNode } from '../types.js';
-import { listedArguments } from '../callArguments.js';
+import { listedArguments } from '../tree-sitter/callArguments.js';
 import { getLanguageFromPath } from '../../utils/fileDiscovery.js';
 import { argumentSafety, indexParameters, isEscapeCall, isNonMarkupMember, isUnescapedParameter, markupParameterIndex, type ParameterIndex } from './htmlParameters.js';
 
