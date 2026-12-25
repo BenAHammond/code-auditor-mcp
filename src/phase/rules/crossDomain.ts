@@ -68,6 +68,7 @@ import type { RuleDefinition, Finding, AnalysisContext, CallGraphFact, HotspotFa
 import type { SchemaUsageFact } from '../../facts/schema.js';
 import type { BatchFunctionFact } from '../../facts/literals.js';
 import type { FunctionIndexFact } from '../../facts/functionIndex.js';
+import type { ImportSpecifiersFact } from '../../facts/imports.js';
 import { buildRunCallGraph } from '../runCallGraph.js';
 import { isToolOwnedSource } from '../../core/toolTables.js';
 import { RULE_REGISTRY } from '../../analyzers/ruleRegistry.js';
@@ -96,7 +97,7 @@ type MultiTableWriteNeeds = typeof MULTI_TABLE_WRITE_NEEDS;
 /** The declared inputs of `no-validator-reachable`: schema writes + the
  *  (widened) call graph for validator provenance + BFS reach. */
 const VALIDATOR_REACH_NEEDS = declareNeeds({
-  typescript: { reads: ['schema-usage', 'call-graph'] },
+  typescript: { reads: ['schema-usage', 'call-graph', 'import-specifiers'] },
   go: { reads: ['schema-usage', 'call-graph'] },
   lua: { unsupported: true },
 });
@@ -620,6 +621,23 @@ function collectWriters(usages: SchemaUsageFact[], graph: CallGraphFact): Writer
 }
 
 /**
+ * Each file's import local names mapped to the module they come from
+ * (`z` → `'zod'`), from the import-specifiers facts.
+ *
+ * @param imports - The import-specifiers facts (one per import statement).
+ * @returns File path → local name → import source.
+ */
+function importSources(imports: readonly ImportSpecifiersFact[]): Map<string, Map<string, string>> {
+  const out = new Map<string, Map<string, string>>();
+  for (const imp of imports) {
+    let names = out.get(imp.file);
+    if (!names) out.set(imp.file, (names = new Map()));
+    for (const s of imp.specifiers) names.set(s.alias ?? s.name, imp.source);
+  }
+  return out;
+}
+
+/**
  * Build the validator function-ID set in priority order (re-homed from
  * `buildValidatorIds`): user-configured validators, then provenanced validators
  * (exported functions whose own `usedImports` array includes a validator
@@ -632,6 +650,7 @@ function buildValidatorIdsFact(
   graph: CallGraphFact,
   userValidators: string[],
   validatorPackages: readonly string[],
+  sources: ReadonlyMap<string, ReadonlyMap<string, string>>,
 ): Set<number> {
   const validatorIds = new Set<number>();
   const byName = new Map<string, number[]>();
@@ -658,16 +677,19 @@ function buildValidatorIdsFact(
     }
   }
 
-  // 1b. Provenanced validators.
+  // 1b. Provenanced validators: an exported function that uses a name imported
+  // FROM a validator package (`z` from 'zod', `Joi` from 'joi'), whatever the
+  // local name. A file with no import-specifier facts (Go) falls back to the
+  // local name itself.
   if (validatorIds.size === 0) {
     for (const f of graph.functions) {
       if (f.usedImports.length === 0 || !f.isExported) continue;
-      for (const pkg of validatorPackages) {
-        if (f.usedImports.includes(pkg)) {
-          validatorIds.add(f.id);
-          break;
-        }
-      }
+      const fileSources = sources.get(f.filePath);
+      const fromValidator = f.usedImports.some((name) => {
+        const source = fileSources?.get(name) ?? name;
+        return validatorPackages.some((pkg) => source === pkg || source.startsWith(`${pkg}/`));
+      });
+      if (fromValidator) validatorIds.add(f.id);
     }
   }
 
@@ -815,6 +837,8 @@ export function flagUnvalidatedWritersFact(
 interface ValidationBypassArgs {
   usages: SchemaUsageFact[];
   graph: CallGraphFact;
+  /** Each import statement's source and bindings (TS/JS), to tell what package a used name comes from. */
+  imports: readonly ImportSpecifiersFact[];
   userValidators: string[];
   validatorPackages: readonly string[];
   modeShare: number;
@@ -824,8 +848,8 @@ interface ValidationBypassArgs {
 
 /** The fact-based validation-bypass detector (re-homes `detectValidationBypass`). */
 function detectValidationBypass(args: ValidationBypassArgs): Finding[] {
-  const { usages, graph, userValidators, validatorPackages, modeShare, minCorpus, depth } = args;
-  const validatorIds = buildValidatorIdsFact(graph, userValidators, validatorPackages);
+  const { usages, graph, imports, userValidators, validatorPackages, modeShare, minCorpus, depth } = args;
+  const validatorIds = buildValidatorIdsFact(graph, userValidators, validatorPackages, importSources(imports));
   if (validatorIds.size === 0) return [];
 
   const writers = collectWriters(usages, graph);
@@ -1225,6 +1249,7 @@ const noValidatorReachable: RuleDefinition<ValidatorReachNeeds> = {
     return detectValidationBypass({
       usages: ctx.facts['schema-usage'],
       graph: ctx.facts['call-graph'],
+      imports: ctx.facts['import-specifiers'] ?? [],
       userValidators,
       validatorPackages,
       modeShare,
