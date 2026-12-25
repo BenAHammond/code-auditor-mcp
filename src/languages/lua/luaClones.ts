@@ -13,7 +13,7 @@
  * literal is one token (its quoted text) rather than its parts.
  */
 
-import type { Node as TreeSitterNode } from 'web-tree-sitter';
+import type { SyntaxNode } from '../tree-sitter/syntaxTree.js';
 import type { AST } from '../types.js';
 import { getRawNode } from '../tree-sitter/rawNode.js';
 import { collectLuaFunctions } from './luaSyntax.js';
@@ -67,13 +67,13 @@ const CLONE_STATEMENT_TYPES = new Set([
 ]);
 
 /** True for a Lua function node (declared or assigned/anonymous). */
-function isFunctionNode(n: TreeSitterNode): boolean {
+function isFunctionNode(n: SyntaxNode): boolean {
   return n.type === 'function_declaration' || n.type === 'function_definition';
 }
 
 /** Append the leaf tokens of `node` to `out`, comments dropped, a string kept
  *  whole. */
-function collectTokens(node: TreeSitterNode | null, out: string[]): string[] {
+function collectTokens(node: SyntaxNode | null, out: string[]): string[] {
   if (!node || node.type === 'comment') return out;
   if (node.type === 'string' || node.childCount === 0) {
     out.push(node.text);
@@ -91,7 +91,7 @@ const LITERAL_LEAVES = new Set(['string', 'number', 'true', 'false', 'nil']);
  * every literal as `LIT`, keywords and punctuation kept. Two copies that differ
  * only in names and literal values have the same skeleton.
  */
-function collectShape(node: TreeSitterNode | null, out: string[]): string[] {
+function collectShape(node: SyntaxNode | null, out: string[]): string[] {
   if (!node || node.type === 'comment') return out;
   if (node.type === 'string' || node.childCount === 0) {
     out.push(node.type === 'identifier' ? 'ID' : LITERAL_LEAVES.has(node.type) ? 'LIT' : node.text);
@@ -102,7 +102,7 @@ function collectShape(node: TreeSitterNode | null, out: string[]): string[] {
 }
 
 /** 1-based start/end of a node. */
-function span(n: TreeSitterNode): Pick<LuaCloneBlock, 'start' | 'end'> {
+function span(n: SyntaxNode): Pick<LuaCloneBlock, 'start' | 'end'> {
   return {
     start: { line: n.startPosition.row + 1, column: n.startPosition.column + 1 },
     end: { line: n.endPosition.row + 1, column: n.endPosition.column + 1 },
@@ -110,14 +110,14 @@ function span(n: TreeSitterNode): Pick<LuaCloneBlock, 'start' | 'end'> {
 }
 
 /** The qualified names of the named functions in a tree, keyed by node start. */
-function functionNames(root: TreeSitterNode): Map<number, string> {
+function functionNames(root: SyntaxNode): Map<number, string> {
   const names = new Map<number, string>();
   for (const fn of collectLuaFunctions(root)) names.set(fn.node.startIndex, fn.name);
   return names;
 }
 
 /** The enclosing-function label of a node (innermost function wins). */
-function enclosingLabel(node: TreeSitterNode, names: Map<number, string>): string {
+function enclosingLabel(node: SyntaxNode, names: Map<number, string>): string {
   for (let p = node.parent; p; p = p.parent) {
     if (!isFunctionNode(p)) continue;
     return names.get(p.startIndex) ?? `fn:${p.startPosition.row + 1}:${p.startPosition.column + 1}`;
@@ -159,7 +159,7 @@ export function luaCloneBlocks(ast: AST): LuaCloneBlock[] {
   const root = getRawNode(ast.root);
   const names = functionNames(root);
   const out: LuaCloneBlock[] = [];
-  const visit = (n: TreeSitterNode): void => {
+  const visit = (n: SyntaxNode): void => {
     if (isFunctionNode(n)) {
       const body = collectTokens(n.childForFieldName('body'), []);
       const params = collectTokens(n.childForFieldName('parameters'), []);
@@ -208,7 +208,7 @@ export interface LuaTableFragment {
 }
 
 /** A keyed field's name, or null for a positional field. */
-function fieldName(field: TreeSitterNode): string | null {
+function fieldName(field: SyntaxNode): string | null {
   const name = field.childForFieldName('name');
   if (!name) return null;
   if (name.type === 'identifier') return name.text;
@@ -228,7 +228,7 @@ function fieldName(field: TreeSitterNode): string | null {
  */
 export function luaTableFragments(ast: AST): LuaTableFragment[] {
   const out: LuaTableFragment[] = [];
-  const visit = (n: TreeSitterNode): void => {
+  const visit = (n: SyntaxNode): void => {
     if (n.type === 'assignment_statement') {
       const vars = n.namedChildren.find((c) => c?.type === 'variable_list');
       const values = n.namedChildren.find((c) => c?.type === 'expression_list');
@@ -236,7 +236,7 @@ export function luaTableFragments(ast: AST): LuaTableFragment[] {
       const value = values?.namedChildren.length === 1 ? values.namedChildren[0] : null;
       if (target && value?.type === 'table_constructor') {
         const names = value.namedChildren
-          .filter((c): c is TreeSitterNode => c?.type === 'field')
+          .filter((c): c is SyntaxNode => c?.type === 'field')
           .map(fieldName)
           .filter((x): x is string => x !== null);
         out.push({ target: target.text, names, text: value.text, ...span(value) });

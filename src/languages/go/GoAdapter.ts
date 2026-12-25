@@ -12,7 +12,6 @@
  */
 
 import { walkASTNodes, walkEach } from '../astWalk.js';
-import { collectParseErrors } from '../tree-sitter/parseErrors.js';
 import type { FunctionBlock } from '../../facts/symbols.js';
 import { functionBlocksOf, type BlockGrammar } from '../tree-sitter/blockStatements.js';
 import path from 'node:path';
@@ -26,7 +25,7 @@ import { goCommentText } from './declarationDocs.js';
 import { goHandedHandle } from './goHandedHandle.js';
 import { FORMAT_VERB, goConcatOperands, goFormatCall, goNameValues, goSqlArgumentValues, goSqlPackageNames, goSqlArgument, goStatementSqlText, isGoSafeSqlExpression, isGoStringConcatenation, isGoStringLiteral, type GoSyntaxNode } from './goSqlSafety.js';
 import { DEFAULT_SQL_DIALECT, isSqlEvidence } from '../sql/sqlAst.js';
-import type { Node as TreeSitterNode } from 'web-tree-sitter';
+import type { SyntaxNode } from '../tree-sitter/syntaxTree.js';
 import { parseWithRecovery } from '../tree-sitter/parser.js';
 import { toASTNode, toSourceLocation } from '../tree-sitter/converter.js';
 import { boundNames, type BindingLists } from '../tree-sitter/bindingNames.js';
@@ -117,6 +116,7 @@ const GO_SHAPES: ShapeGrammar = {
 };
 import { advancesFromWholeResult } from '../loopCursor.js';
 import { GO_VOCABULARY } from './vocabulary.js';
+import { astFromParse } from '../tree-sitter/astFromParse.js';
 
 /** Go nodes that bind a name in the enclosing function. */
 const GO_BINDING_LISTS: BindingLists = {
@@ -156,7 +156,7 @@ class GoTraversalHelpers {
   }
 
 
-  protected extractName(node: TreeSitterNode): string | null {
+  protected extractName(node: SyntaxNode): string | null {
     switch (node.type) {
       case 'function_declaration':
       case 'method_declaration':
@@ -222,7 +222,7 @@ class GoTraversalHelpers {
     return name.length > 0 && name[0] === name[0].toUpperCase();
   }
 
-  protected getReceiverType(node: TreeSitterNode): string | undefined {
+  protected getReceiverType(node: SyntaxNode): string | undefined {
     const receiver = node.childForFieldName?.('receiver');
     if (!receiver) return undefined;
 
@@ -236,7 +236,7 @@ class GoTraversalHelpers {
     return undefined;
   }
 
-  protected getReturnType(node: TreeSitterNode): string | null {
+  protected getReturnType(node: SyntaxNode): string | null {
     if (!isGoFunctionNode(node.type)) return null;
     const result = node.childForFieldName?.('result');
     if (result) return result.text.trim();
@@ -244,7 +244,7 @@ class GoTraversalHelpers {
   }
 
   protected extractParameters(
-    node: TreeSitterNode,
+    node: SyntaxNode,
     _sourceCode: string
   ): ParameterInfo[] {
     const params: ParameterInfo[] = [];
@@ -258,7 +258,7 @@ class GoTraversalHelpers {
       // per name; an unnamed parameter (`func(int, string)`) is one per type.
       if (child.type !== 'parameter_declaration' && child.type !== 'variadic_parameter_declaration') continue;
       const typeNode = child.childForFieldName?.('type');
-      const names = child.namedChildren.filter((c: TreeSitterNode) => c.type === 'identifier');
+      const names = child.namedChildren.filter((c: SyntaxNode) => c.type === 'identifier');
       const variadic = child.type === 'variadic_parameter_declaration';
       const type = typeNode ? (variadic ? `...${typeNode.text}` : typeNode.text) : undefined;
       if (names.length === 0) {
@@ -273,8 +273,8 @@ class GoTraversalHelpers {
     return params;
   }
 
-  protected findNamedChildren(node: TreeSitterNode, type: string): TreeSitterNode[] {
-    return node.namedChildren.filter((c: TreeSitterNode) => c.type === type);
+  protected findNamedChildren(node: SyntaxNode, type: string): SyntaxNode[] {
+    return node.namedChildren.filter((c: SyntaxNode) => c.type === type);
   }
 }
 
@@ -308,7 +308,7 @@ class GoAnalysis extends GoTraversalHelpers {
     return matchesNodePattern(node, pattern, (n) => this.extractName(getRawNode(n)));
   }
 
-  protected extractDocumentation(node: TreeSitterNode): string | null {
+  protected extractDocumentation(node: SyntaxNode): string | null {
     const parent = node.parent;
     if (!parent) return null;
 
@@ -347,14 +347,14 @@ class GoAnalysis extends GoTraversalHelpers {
   }
 
   /** gocyclo's rule, from the one shared counter the code index also reads. */
-  protected calculateComplexity(node: TreeSitterNode): number {
+  protected calculateComplexity(node: SyntaxNode): number {
     return cyclomaticComplexity(node, GO_COMPLEXITY);
   }
 
   // -- Build helpers ---------------------------------------------------------
 
   protected buildFunctionInfo(
-    node: TreeSitterNode,
+    node: SyntaxNode,
     sourceCode: string
   ): FunctionInfo | null {
     const name = this.extractName(node);
@@ -380,9 +380,9 @@ class GoAnalysis extends GoTraversalHelpers {
   }
 
   protected buildStructAsClass(
-    _typeSpec: TreeSitterNode,
-    nameNode: TreeSitterNode,
-    typeNode: TreeSitterNode,
+    _typeSpec: SyntaxNode,
+    nameNode: SyntaxNode,
+    typeNode: SyntaxNode,
     allFunctions: FunctionInfo[]
   ): ClassInfo | null {
     const name = nameNode.text;
@@ -430,7 +430,7 @@ class GoAnalysis extends GoTraversalHelpers {
     };
   }
 
-  protected buildImportInfo(spec: TreeSitterNode): ImportInfo | null {
+  protected buildImportInfo(spec: SyntaxNode): ImportInfo | null {
     const source = spec.childForFieldName('path')?.text.slice(1, -1) ?? '';
     const alias = spec.childForFieldName('name')?.text;
 
@@ -454,8 +454,8 @@ class GoAnalysis extends GoTraversalHelpers {
   }
 
   protected buildInterfaceInfo(
-    nameNode: TreeSitterNode,
-    typeNode: TreeSitterNode
+    nameNode: SyntaxNode,
+    typeNode: SyntaxNode
   ): InterfaceInfo | null {
     const name = nameNode.text;
     const isExported = this.isExportedGo(name);
@@ -516,19 +516,7 @@ class GoParserCore extends GoAnalysis {
     const tree = await parseWithRecovery('go', false, content);
     if (!tree) throw new Error(`Failed to parse Go file: ${filePath}`);
 
-    const errors: ParseError[] = [];
-    errors.push(...collectParseErrors(tree.rootNode));
-
-    const root = toASTNode(tree.rootNode, undefined, 'go');
-
-    const ast: AST = {
-      root,
-      language: 'go',
-      filePath,
-      errors,
-      dispose: () => tree.delete(),
-    };
-
+    const ast = astFromParse(tree, content, filePath, 'go');
     sourceCodeMap.set(ast, content);
     return ast;
   }
@@ -627,7 +615,7 @@ class GoExtraction extends GoParserCore {
       if (node.type === 'import_declaration') {
         // `import "fmt"` holds its import_spec directly; the grouped form
         // `import ( ... )` (the usual one) nests them in an import_spec_list.
-        const specs = node.namedChildren.flatMap((c: TreeSitterNode) =>
+        const specs = node.namedChildren.flatMap((c: SyntaxNode) =>
           c.type === 'import_spec_list' ? c.namedChildren : [c]);
         for (const spec of specs) {
           if (spec.type === 'import_spec') {
@@ -670,7 +658,7 @@ class GoExtraction extends GoParserCore {
   }
 
   /** Push a type/var spec's exported name into `exports`. */
-  private pushExportedSpec(exports: ExportInfo[], spec: TreeSitterNode): void {
+  private pushExportedSpec(exports: ExportInfo[], spec: SyntaxNode): void {
     const nameNode = spec.childForFieldName?.('name');
     if (nameNode && this.isExportedGo(nameNode.text)) {
       exports.push({
@@ -746,7 +734,7 @@ class GoPredicates extends GoExtraction {
   }
 
   isStringLiteral(node: ASTNode): boolean {
-    const t = getRawNode(node).type;
+    const t = node.type;
     return t === 'interpreted_string_literal' || t === 'raw_string_literal';
   }
 
@@ -796,7 +784,7 @@ class GoPredicates extends GoExtraction {
 // ---------------------------------------------------------------------------
 
 /** `if len(x) == 0 { return … }` / `{ break }`: the loop leaves when `x` is empty. Returns `x`, or null. */
-function goLeavesWhenEmpty(stmt: TreeSitterNode): string | null {
+function goLeavesWhenEmpty(stmt: SyntaxNode): string | null {
   const condition = stmt.childForFieldName('condition')?.text.replace(/\s+/g, '') ?? '';
   const tested = /^len\(([\w.]+)\)==0$/.exec(condition)?.[1];
   if (!tested) return null;
@@ -807,9 +795,9 @@ function goLeavesWhenEmpty(stmt: TreeSitterNode): string | null {
 }
 
 /** Does a Go loop drain pages: leave when a fetch is empty, and advance from the whole of it? */
-function goDrainsPages(statements: readonly (TreeSitterNode | null)[]): boolean {
+function goDrainsPages(statements: readonly (SyntaxNode | null)[]): boolean {
   const values = statements
-    .filter((s): s is TreeSitterNode => s?.type === 'assignment_statement')
+    .filter((s): s is SyntaxNode => s?.type === 'assignment_statement')
     .map((s) => s.childForFieldName('right')?.text ?? '');
   return statements.some((s) => {
     const tested = s?.type === 'if_statement' ? goLeavesWhenEmpty(s) : null;
@@ -822,7 +810,7 @@ function goDrainsPages(statements: readonly (TreeSitterNode | null)[]): boolean 
  * top-level receive from a timer (`<-time.After(d)`, `<-ticker.C`)? A pause
  * inside an `if err != nil` branch runs only on that path and does not count.
  */
-function goWaitsEachPass(statements: readonly (TreeSitterNode | null)[]): boolean {
+function goWaitsEachPass(statements: readonly (SyntaxNode | null)[]): boolean {
   return statements.some((s) => {
     const expr = s?.type === 'expression_statement' ? s.namedChild(0) : null;
     if (expr?.type === 'call_expression') return expr.childForFieldName('function')?.text === 'time.Sleep';
@@ -899,9 +887,9 @@ class GoOptionalCapabilities extends GoNameShapes {
 
 /** The names a node assigns (`x = …`, `x += …`), increments (`x++`) or takes
  *  the address of (`&x`) anywhere inside it. */
-function goWrittenNames(node: TreeSitterNode): Set<string> {
+function goWrittenNames(node: SyntaxNode): Set<string> {
   const names = new Set<string>();
-  walkEach<TreeSitterNode>(node, (x) => x.namedChildren, (n) => {
+  walkEach<SyntaxNode>(node, (x) => x.namedChildren, (n) => {
     if (n.type === 'assignment_statement') {
       for (const target of n.childForFieldName('left')?.namedChildren ?? []) if (target?.type === 'identifier') names.add(target.text);
     } else if (n.type === 'inc_statement' || n.type === 'dec_statement') {
@@ -917,7 +905,7 @@ function goWrittenNames(node: TreeSitterNode): Set<string> {
 
 /** A `for` clause whose counter starts at and is compared with integer
  *  literals (`for i := 0; i < 3; i++`): a count fixed by the source, like `range 3`. */
-function goCountedBySource(clause: TreeSitterNode): boolean {
+function goCountedBySource(clause: SyntaxNode): boolean {
   const init = clause.childForFieldName('initializer');
   if (init?.type !== 'short_var_declaration') return false;
   const counter = init.childForFieldName('left')?.namedChildren;
@@ -932,7 +920,7 @@ function goCountedBySource(clause: TreeSitterNode): boolean {
 
 /** A range operand written as a literal (a collection, or a count: `range 25`),
  *  or a name assigned only literals (`tables := []string{…}`, a package `var`). */
-function goRangesOverLiteral(right: TreeSitterNode | null): boolean {
+function goRangesOverLiteral(right: SyntaxNode | null): boolean {
   const isLiteral = (node: { readonly type: string }): boolean => node.type === 'composite_literal' || node.type === 'int_literal';
   if (!right) return false;
   if (isLiteral(right)) return true;
@@ -946,9 +934,9 @@ function goRangesOverLiteral(right: TreeSitterNode | null): boolean {
  * tree by position and type: the readers' {@link GoSyntaxNode} view is a
  * subset, and the analyzers need the full node.
  */
-function treeNodeOf(root: TreeSitterNode, n: GoSyntaxNode): TreeSitterNode | null {
+function treeNodeOf(root: SyntaxNode, n: GoSyntaxNode): SyntaxNode | null {
   const end = n.startIndex + n.text.length;
-  for (let t: TreeSitterNode | null = root.descendantForIndex(n.startIndex, end); t; t = t.parent) {
+  for (let t: SyntaxNode | null = root.descendantForIndex(n.startIndex, end); t; t = t.parent) {
     if (t.startIndex < n.startIndex || t.endIndex > end) return null;
     if (t.type === n.type && t.startIndex === n.startIndex && t.endIndex === end) return t;
   }
@@ -960,11 +948,11 @@ function treeNodeOf(root: TreeSitterNode, n: GoSyntaxNode): TreeSitterNode | nul
  * value assigned to the variable it names (see {@link goSqlArgumentValues}),
  * with that variable's name.
  */
-function sqlValueNodes(call: TreeSitterNode): { nodes: ASTNode[]; name: string | null } {
+function sqlValueNodes(call: SyntaxNode): { nodes: ASTNode[]; name: string | null } {
   const { values, name } = goSqlArgumentValues(call);
   const nodes = values
     .map((v) => treeNodeOf(call.tree.rootNode, v))
-    .filter((t): t is TreeSitterNode => t !== null)
+    .filter((t): t is SyntaxNode => t !== null)
     .map((t) => toASTNode(t, undefined, 'go'));
   return { nodes, name };
 }
@@ -1086,7 +1074,7 @@ export class TreeSitterGoAdapter extends GoOptionalCapabilities implements Langu
    * fmt.Sprintf("format", arg1...): skips the format string (first arg).
    * strings.Join(parts, "sep"): first arg is dynamic.
    */
-  private extractCallDynamicParts(raw: TreeSitterNode, sourceCode: string): DynamicPart[] {
+  private extractCallDynamicParts(raw: SyntaxNode, sourceCode: string): DynamicPart[] {
     const parts: DynamicPart[] = [];
     const argsNode = raw.childForFieldName?.('arguments');
     if (!argsNode) return parts;
@@ -1109,7 +1097,7 @@ export class TreeSitterGoAdapter extends GoOptionalCapabilities implements Langu
       const isId = /^[\p{L}_][\p{L}\p{N}_]*$/u.test(text.trim());
       // `toASTNode` registers the raw node in the `rawNodes` WeakMap. A plain
       // object literal here would leave it unregistered, so the identifier's
-      // `resolveLocalConstant` → `findEnclosingScopeGo` → `getRawNode` chain
+      // `resolveLocalConstant` → `getRawNode` chain
       // throws "ASTNode is not backed by a registered tree-sitter node". It
       // also yields the canonical 1-based location rather than the raw 0-based
       // row/column the old hand-built object carried.
@@ -1273,63 +1261,8 @@ export class TreeSitterGoAdapter extends GoOptionalCapabilities implements Langu
     const initText = value.text.trim();
     const isStatic = initText === '""' || initText === '``' ||
       (/^["'\s?,\[\]\(\)\.\w]+$/.test(initText) && (initText.includes('"?"') || initText.includes("'?'")));
-    const valueNode = toASTNode(value as unknown as TreeSitterNode, undefined, 'go');
+    const valueNode = toASTNode(value, undefined, 'go');
     return { initText, isStatic, declLine: valueNode.location.start.line, valueNode };
-  }
-
-  /** Walk parent chain to find enclosing function scope in Go. */
-  protected findEnclosingScopeGo(node: ASTNode): ASTNode | null {
-    let current: ASTNode | null = node;
-    while (current) {
-      const t = (getRawNode(current)).type;
-      if (isGoFunctionNode(t) || t === 'source_file') {
-        return current;
-      }
-      current = current.parent ?? null;
-    }
-    return null;
-  }
-
-  /** Find declaration of targetName within scopeRoot. */
-  protected findDeclInScopeGo(scopeRoot: ASTNode, targetName: string): ASTNode | null {
-    let result: ASTNode | null = null;
-    this.walk(scopeRoot, (astNode) => {
-      if (result) return;
-      const t = (getRawNode(astNode)).type;
-      if (t === 'short_var_declaration') {
-        // Check left side for identifier match
-        const raw = getRawNode(astNode);
-        const left = (raw as any).childForFieldName?.('left') as TreeSitterNode;
-        if (left && left.text === targetName) {
-          result = astNode;
-        }
-      } else if (t === 'var_spec' || t === 'const_spec') {
-        const raw = getRawNode(astNode);
-        const name = (raw as any).childForFieldName?.('name') as TreeSitterNode;
-        if (name && name.text === targetName) {
-          result = astNode;
-        }
-      }
-    });
-    return result;
-  }
-
-  /** Check for reassignment (bare = without :=) of targetName after declLine. */
-  protected hasReassignmentGo(scopeRoot: ASTNode, targetName: string, declLine: number): boolean {
-    let found = false;
-    this.walk(scopeRoot, (astNode) => {
-      if (found) return;
-      const t = (getRawNode(astNode)).type;
-      if (t === 'assignment_statement') {
-        if (astNode.location.start.line < declLine) return;
-        const raw = getRawNode(astNode);
-        const left = (raw as any).childForFieldName?.('left');
-        if (left && left.text === targetName) {
-          found = true;
-        }
-      }
-    });
-    return found;
   }
 }
 
@@ -1368,6 +1301,6 @@ function extractBinaryDynamicParts(node: ASTNode, _sourceCode: string): DynamicP
     .map((operand) => ({
       text: operand.text.trim(),
       isIdentifier: operand.type === 'identifier',
-      node: toASTNode(operand as unknown as TreeSitterNode, undefined, 'go'),
+      node: toASTNode(operand, undefined, 'go'),
     }));
 }

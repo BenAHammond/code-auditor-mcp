@@ -5,7 +5,7 @@
  * from a parameter in the body (`const { tx } = args`)? A closure that does not
  * bind the name sees its outer function's binding.
  */
-import type { Node as TreeSitterNode } from 'web-tree-sitter';
+import type { SyntaxNode } from '../tree-sitter/syntaxTree.js';
 import { isFunctionType } from '../tree-sitter/converter.js';
 
 /**
@@ -13,7 +13,7 @@ import { isFunctionType } from '../tree-sitter/converter.js';
  * an object/array pattern destructures (default values and type annotations
  * aside).
  */
-function patternNames(pattern: TreeSitterNode | null): string[] {
+function patternNames(pattern: SyntaxNode | null): string[] {
   if (!pattern) return [];
   switch (pattern.type) {
     case 'identifier':
@@ -38,7 +38,7 @@ function patternNames(pattern: TreeSitterNode | null): string[] {
 interface ParamBinding { name: string; typeText: string | null }
 
 /** Every name a function's parameter list binds, destructured names included. */
-function parameterBindings(fn: TreeSitterNode): ParamBinding[] {
+function parameterBindings(fn: SyntaxNode): ParamBinding[] {
   const params = fn.childForFieldName('parameters');
   if (!params) {
     // `x => …` — a single bare parameter.
@@ -58,7 +58,7 @@ function parameterBindings(fn: TreeSitterNode): ParamBinding[] {
 }
 
 /** The `const/let/var` declarators directly in a function body's statements. */
-function bodyDeclarators(fn: TreeSitterNode): TreeSitterNode[] {
+function bodyDeclarators(fn: SyntaxNode): SyntaxNode[] {
   const body = fn.childForFieldName('body');
   if (!body) return [];
   return body.namedChildren
@@ -71,7 +71,7 @@ function bodyDeclarators(fn: TreeSitterNode): TreeSitterNode[] {
  * declared type, or destructured from a parameter in its body), as some other
  * local, or not at all.
  */
-function bindingIn(fn: TreeSitterNode, name: string): { typeText: string | null } | 'local' | 'none' {
+function bindingIn(fn: SyntaxNode, name: string): { typeText: string | null } | 'local' | 'none' {
   const params = parameterBindings(fn);
   const direct = params.find((p) => p.name === name);
   if (direct) return { typeText: direct.typeText };
@@ -90,7 +90,7 @@ function bindingIn(fn: TreeSitterNode, name: string): { typeText: string | null 
  * @returns The handed binding's declared type text (null when it has none),
  *   or null when the nearest function binding the name does not bind it from its parameters.
  */
-export function tsHandedHandle(identifier: TreeSitterNode): { typeText: string | null } | null {
+export function tsHandedHandle(identifier: SyntaxNode): { typeText: string | null } | null {
   if (identifier.type !== 'identifier') return null;
   for (let cur = identifier.parent; cur; cur = cur.parent) {
     if (!isFunctionType(cur.type)) continue;

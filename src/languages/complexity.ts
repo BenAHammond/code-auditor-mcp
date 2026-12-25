@@ -5,7 +5,7 @@
  * `solid/method-complexity` reads), so both agree on every function. What
  * counts as a decision point is the language's own table.
  */
-import type { Node as TreeSitterNode } from 'web-tree-sitter';
+import type { SyntaxNode } from './tree-sitter/syntaxTree.js';
 
 /**
  * What one grammar counts as a decision point, read by the generic walk. Each
@@ -38,10 +38,10 @@ export interface ComplexityGrammar {
  * @param grammar - The language's decision points, body and function boundary.
  * @returns 1 plus its decision points.
  */
-export function cyclomaticComplexity(raw: TreeSitterNode, grammar: ComplexityGrammar): number {
+export function cyclomaticComplexity(raw: SyntaxNode, grammar: ComplexityGrammar): number {
   let complexity = 1;
   const start = (grammar.body ? raw.namedChildren.find((c) => c.type === grammar.body) : undefined) ?? raw;
-  const stack: TreeSitterNode[] = [start];
+  const stack: SyntaxNode[] = [start];
   for (let node = stack.pop(); node; node = stack.pop()) {
     if (node !== start && node !== raw && grammar.isBoundary?.(node.type)) continue;
     if (grammar.decisions.has(node.type) || grammar.operators.has(node.type)) complexity++;

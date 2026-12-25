@@ -4,23 +4,10 @@
  */
 
 import { rawListedArguments } from '../tree-sitter/callArguments.js';
+import type { SyntaxNode } from '../tree-sitter/syntaxTree.js';
 
-/** The subset of a web-tree-sitter node the Go readers use. */
-export interface GoSyntaxNode {
-  readonly type: string;
-  readonly text: string;
-  readonly startIndex: number;
-  /** The offset just past the node's last character (`startIndex + text.length`, without copying the text). */
-  readonly endIndex: number;
-  /** 0-based row and column of the node's first character. */
-  readonly startPosition: { readonly row: number; readonly column: number };
-  readonly parent: GoSyntaxNode | null;
-  readonly namedChildren: readonly GoSyntaxNode[];
-  childForFieldName(name: string): GoSyntaxNode | null;
-  /** The parse the node belongs to, when the node carries it (a web-tree-sitter
-   *  node does): one object per parse, so per-file facts can be keyed on it. */
-  readonly tree?: { readonly rootNode: GoSyntaxNode };
-}
+/** The node the Go readers walk: the language layer's one syntax node. */
+export type GoSyntaxNode = SyntaxNode;
 
 const STRING_LITERALS = new Set(['interpreted_string_literal', 'raw_string_literal']);
 

@@ -3,7 +3,7 @@
  * {@link BlockStatement}s, given one grammar's statement vocabulary. Each
  * language module supplies the vocabulary; nothing here names a grammar node.
  */
-import type { Node as TreeSitterNode } from 'web-tree-sitter';
+import type { SyntaxNode } from './syntaxTree.js';
 import type { FunctionBlock } from '../../facts/symbols.js';
 import { rankBlocks, type BlockKind, type BlockStatement } from '../readers/functionBlocks.js';
 import type { ASTNode } from '../types.js';
@@ -22,11 +22,11 @@ export interface BlockGrammar {
   /** Expression-body node types that are the function's returned value. */
   readonly returnedValues?: ReadonlySet<string>;
   /** True when the node is, or holds, markup (JSX). */
-  readonly returnsMarkup?: (node: TreeSitterNode) => boolean;
+  readonly returnsMarkup?: (node: SyntaxNode) => boolean;
 }
 
 /** One node as a block statement, with `kind` overriding the vocabulary's. */
-function statementOf(node: TreeSitterNode, grammar: BlockGrammar, kind: BlockKind | null): BlockStatement {
+function statementOf(node: SyntaxNode, grammar: BlockGrammar, kind: BlockKind | null): BlockStatement {
   return {
     kind,
     typeName: node.type,
@@ -38,7 +38,7 @@ function statementOf(node: TreeSitterNode, grammar: BlockGrammar, kind: BlockKin
 }
 
 /** The statements directly in a function's body. */
-function topLevelStatements(fn: TreeSitterNode, grammar: BlockGrammar): BlockStatement[] {
+function topLevelStatements(fn: SyntaxNode, grammar: BlockGrammar): BlockStatement[] {
   const body = fn.childForFieldName('body');
   if (!body) return [];
   // An expression body (`() => (<div>…</div>)`) is one block: the value returned.
@@ -46,9 +46,9 @@ function topLevelStatements(fn: TreeSitterNode, grammar: BlockGrammar): BlockSta
     const kind = grammar.returnedValues?.has(body.type) ? 'return' : (grammar.kinds[body.type] ?? null);
     return [statementOf(body, grammar, kind)];
   }
-  let statements = body.namedChildren.filter((n): n is TreeSitterNode => n !== null && !grammar.comments.has(n.type));
+  let statements = body.namedChildren.filter((n): n is SyntaxNode => n !== null && !grammar.comments.has(n.type));
   if (grammar.statementList && statements.length === 1 && statements[0].type === grammar.statementList) {
-    statements = statements[0].namedChildren.filter((n): n is TreeSitterNode => n !== null && !grammar.comments.has(n.type));
+    statements = statements[0].namedChildren.filter((n): n is SyntaxNode => n !== null && !grammar.comments.has(n.type));
   }
   return statements.map((n) => statementOf(n, grammar, grammar.kinds[n.type] ?? null));
 }
@@ -61,7 +61,7 @@ function topLevelStatements(fn: TreeSitterNode, grammar: BlockGrammar): BlockSta
  * @param grammar - The language's statement vocabulary.
  * @returns The blocks, or an empty list when no block dominates.
  */
-export function largestBlocksWith(fn: TreeSitterNode, grammar: BlockGrammar): FunctionBlock[] {
+export function largestBlocksWith(fn: SyntaxNode, grammar: BlockGrammar): FunctionBlock[] {
   return rankBlocks(fn.startPosition.row + 1, fn.endPosition.row + 1, topLevelStatements(fn, grammar));
 }
 
@@ -73,7 +73,7 @@ export function largestBlocksWith(fn: TreeSitterNode, grammar: BlockGrammar): Fu
  * @returns The blocks, or nothing when the node has no tree-sitter node behind it (a hand-built test AST).
  */
 export function functionBlocksOf(fn: ASTNode, grammar: BlockGrammar): FunctionBlock[] {
-  let raw: TreeSitterNode;
+  let raw: SyntaxNode;
   try {
     raw = getRawNode(fn);
   } catch {

@@ -25,7 +25,7 @@
  * function whose complexity and size are read (luacheck reports them too).
  */
 
-import type { Node as TreeSitterNode } from 'web-tree-sitter';
+import type { SyntaxNode } from '../tree-sitter/syntaxTree.js';
 import type { SourceLocation } from '../types.js';
 import { toSourceLocation } from '../tree-sitter/converter.js';
 
@@ -57,7 +57,7 @@ export interface LuaFunctionEntry {
   /** The function's source text. */
   body: string;
   /** The raw node of the function (declaration or definition). */
-  node: TreeSitterNode;
+  node: SyntaxNode;
 }
 
 /** A Lua syntax error: the first ERROR/MISSING node of a tree, 1-based. */
@@ -78,7 +78,7 @@ const LUA_KEYWORDS = new Set([
 ]);
 
 /** One error site candidate: its node and the message naming it. */
-function errorSite(n: TreeSitterNode): { node: TreeSitterNode; message: string } | null {
+function errorSite(n: SyntaxNode): { node: SyntaxNode; message: string } | null {
   if (n.isMissing) return { node: n, message: `missing "${n.type}"` };
   if (n.type === 'ERROR') {
     const near = n.text.split('\n')[0].trim().slice(0, 40);
@@ -106,9 +106,9 @@ function errorSite(n: TreeSitterNode): { node: TreeSitterNode; message: string }
  * @param root - The tree's root node.
  * @returns The earliest error site (1-based line/column), or null for a clean tree.
  */
-export function firstLuaSyntaxError(root: TreeSitterNode): LuaSyntaxErrorSite | null {
-  let best: { node: TreeSitterNode; message: string } | null = null;
-  const visit = (n: TreeSitterNode): void => {
+export function firstLuaSyntaxError(root: SyntaxNode): LuaSyntaxErrorSite | null {
+  let best: { node: SyntaxNode; message: string } | null = null;
+  const visit = (n: SyntaxNode): void => {
     // Nothing inside a node that starts after the best site can precede it.
     if (best && n.startIndex > best.node.startIndex) return;
     const site = errorSite(n);
@@ -117,7 +117,7 @@ export function firstLuaSyntaxError(root: TreeSitterNode): LuaSyntaxErrorSite | 
   };
   visit(root);
   if (!best) return null;
-  const b = best as { node: TreeSitterNode; message: string };
+  const b = best as { node: SyntaxNode; message: string };
   return { line: b.node.startPosition.row + 1, column: b.node.startPosition.column + 1, message: b.message };
 }
 
@@ -131,7 +131,7 @@ export function firstLuaSyntaxError(root: TreeSitterNode): LuaSyntaxErrorSite | 
  * @param node - A variable node (identifier / dot / method / bracket index).
  * @returns The path, or null for a computed key (`M[k]`) or any other expression.
  */
-export function luaVariablePath(node: TreeSitterNode | null): string | null {
+export function luaVariablePath(node: SyntaxNode | null): string | null {
   if (!node) return null;
   switch (node.type) {
     case 'identifier':
@@ -167,7 +167,7 @@ function splitReceiver(name: string): { receiver?: string; isMethod: boolean } {
 }
 
 /** True when a statement node is introduced by the `local` keyword. */
-function startsWithLocal(node: TreeSitterNode): boolean {
+function startsWithLocal(node: SyntaxNode): boolean {
   return node.children[0]?.type === 'local';
 }
 
@@ -190,8 +190,8 @@ function isDocOpener(text: string): boolean {
  * @param anchor - The declaring statement node.
  * @returns The doc text (comment markers stripped) and its `@tag` lines, or null.
  */
-export function luaDocumentation(anchor: TreeSitterNode): { text: string; tags: Array<{ tag: string; text: string }> } | null {
-  const block: TreeSitterNode[] = [];
+export function luaDocumentation(anchor: SyntaxNode): { text: string; tags: Array<{ tag: string; text: string }> } | null {
+  const block: SyntaxNode[] = [];
   let expectRow = anchor.startPosition.row - 1;
   let prev = anchor.previousSibling;
   while (prev && prev.type === 'comment' && prev.endPosition.row === expectRow && prev.text.startsWith('--') && !prev.text.startsWith('--[')) {
@@ -223,7 +223,7 @@ export function luaDocumentation(anchor: TreeSitterNode): { text: string; tags: 
  * @param fn - A `function_declaration` or `function_definition` node.
  * @returns The node whose preceding comments document `fn`.
  */
-export function luaDocAnchor(fn: TreeSitterNode): TreeSitterNode {
+export function luaDocAnchor(fn: SyntaxNode): SyntaxNode {
   if (fn.type !== 'function_definition') return fn;
   const parent = fn.parent;
   if (parent?.type === 'field') return parent;
@@ -279,11 +279,11 @@ const DECISION_TYPES = new Set([
  * @param fn - A `function_declaration` or `function_definition` node.
  * @returns The function's cyclomatic complexity (>= 1).
  */
-export function luaComplexity(fn: TreeSitterNode): number {
+export function luaComplexity(fn: SyntaxNode): number {
   let count = 1;
   const body = fn.childForFieldName('body');
   if (!body) return count;
-  const visit = (n: TreeSitterNode, statementsCount: boolean): void => {
+  const visit = (n: SyntaxNode, statementsCount: boolean): void => {
     if (n.type === 'function_definition' || n.type === 'function_declaration') return;
     const counting = statementsCount && n.type !== 'do_statement';
     if (counting && DECISION_TYPES.has(n.type)) count++;
@@ -304,13 +304,13 @@ export function luaComplexity(fn: TreeSitterNode): number {
 // Function collection
 // ---------------------------------------------------------------------------
 
-function parametersOf(fn: TreeSitterNode): string[] {
+function parametersOf(fn: SyntaxNode): string[] {
   const params = fn.childForFieldName('parameters');
   if (!params) return [];
   return params.namedChildren.map((p) => (p.type === 'vararg_expression' ? '...' : p.text));
 }
 
-function entry(name: string, fn: TreeSitterNode, anchor: TreeSitterNode, isLocal: boolean): LuaFunctionEntry {
+function entry(name: string, fn: SyntaxNode, anchor: SyntaxNode, isLocal: boolean): LuaFunctionEntry {
   const doc = luaDocumentation(anchor);
   return {
     name,
@@ -329,9 +329,9 @@ function entry(name: string, fn: TreeSitterNode, anchor: TreeSitterNode, isLocal
 
 /** `x, M.f = …, function() end` — pair each target with its value. */
 function collectAssigned(
-  targets: TreeSitterNode | null,
-  values: TreeSitterNode | null,
-  anchor: TreeSitterNode,
+  targets: SyntaxNode | null,
+  values: SyntaxNode | null,
+  anchor: SyntaxNode,
   isLocal: boolean,
   out: LuaFunctionEntry[],
 ): void {
@@ -350,8 +350,8 @@ function collectAssigned(
 /** `local T = { k = function() end }` → `T.k` (named fields only, one level). */
 function collectTableFields(
   tableName: string,
-  table: TreeSitterNode,
-  anchor: TreeSitterNode,
+  table: SyntaxNode,
+  anchor: SyntaxNode,
   isLocal: boolean,
   out: LuaFunctionEntry[],
 ): void {
@@ -365,7 +365,7 @@ function collectTableFields(
 }
 
 /** The `variable_list` / `expression_list` of an assignment statement. */
-function assignmentParts(stmt: TreeSitterNode): { targets: TreeSitterNode | null; values: TreeSitterNode | null } {
+function assignmentParts(stmt: SyntaxNode): { targets: SyntaxNode | null; values: SyntaxNode | null } {
   const targets = stmt.namedChildren.find((c) => c.type === 'variable_list') ?? null;
   const values = stmt.namedChildren.find((c) => c.type === 'expression_list') ?? null;
   return { targets, values };
@@ -375,7 +375,7 @@ function assignmentParts(stmt: TreeSitterNode): { targets: TreeSitterNode | null
 export const LUA_ANONYMOUS = '<anonymous>';
 
 /** An anonymous function: no storage name, so no receiver, no doc, not exported. */
-function anonymousEntry(fn: TreeSitterNode): LuaFunctionEntry {
+function anonymousEntry(fn: SyntaxNode): LuaFunctionEntry {
   return {
     name: LUA_ANONYMOUS,
     isMethod: false,
@@ -400,10 +400,10 @@ function anonymousEntry(fn: TreeSitterNode): LuaFunctionEntry {
  * @param options - `anonymous`: also return functions with no storage name.
  * @returns One entry per named function (per function, with `anonymous`).
  */
-export function collectLuaFunctions(root: TreeSitterNode, options: { anonymous?: boolean } = {}): LuaFunctionEntry[] {
+export function collectLuaFunctions(root: SyntaxNode, options: { anonymous?: boolean } = {}): LuaFunctionEntry[] {
   const out: LuaFunctionEntry[] = [];
   const named = new Set<number>();
-  const visit = (n: TreeSitterNode): void => {
+  const visit = (n: SyntaxNode): void => {
     if (options.anonymous && n.type === 'function_definition' && !named.has(n.startIndex)) {
       out.push(anonymousEntry(n));
     }

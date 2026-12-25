@@ -5,22 +5,38 @@
  * tree-sitter marks error-free is skipped rather than walked.
  */
 
-import type { Node as TreeSitterNode } from 'web-tree-sitter';
+import type { SyntaxNode, SyntaxPoint } from './syntaxTree.js';
 import type { ParseError } from '../types.js';
 import { toSourceLocation } from './converter.js';
 
 /** How much of an error node's text a parse error quotes. */
 const EXCERPT_LENGTH = 50;
 
+/** What the error scan reads of a parser's own node (a tree-sitter node). */
+export interface ParsedNode {
+  readonly type: string;
+  readonly isError: boolean;
+  /** The node is, or contains, an error: tree-sitter's flag, which counts
+   *  errors inside nodes no cursor visits, so it is read off the parse. */
+  readonly hasError: boolean;
+  readonly text: string;
+  readonly startPosition: SyntaxPoint;
+  readonly endPosition: SyntaxPoint;
+  readonly childCount: number;
+  child(index: number): ParsedNode | null;
+}
+
 /**
- * Every `ERROR` node under `root`, in document order.
+ * Every `ERROR` node under `root`, in document order. Runs on the parse
+ * itself, before it is copied and freed: `hasError` prunes error-free
+ * subtrees, so an error-free file costs one check.
  *
- * @param root - The tree's root node.
+ * @param root - The parse's root node.
  * @returns One parse error per error node.
  */
-export function collectParseErrors(root: TreeSitterNode): ParseError[] {
+export function collectParseErrors(root: ParsedNode): ParseError[] {
   const errors: ParseError[] = [];
-  const stack: TreeSitterNode[] = [root];
+  const stack: ParsedNode[] = [root];
   while (stack.length > 0) {
     const node = stack.pop();
     if (!node || !node.hasError) continue;
@@ -47,8 +63,8 @@ export function collectParseErrors(root: TreeSitterNode): ParseError[] {
  * @param root - The node to start from.
  * @param visitor - Called once per node.
  */
-export function walkTreeSitterNodes(root: TreeSitterNode, visitor: (node: TreeSitterNode) => void): void {
-  const stack: TreeSitterNode[] = [root];
+export function walkTreeSitterNodes(root: SyntaxNode, visitor: (node: SyntaxNode) => void): void {
+  const stack: SyntaxNode[] = [root];
   while (stack.length > 0) {
     const node = stack.pop();
     if (!node) continue;

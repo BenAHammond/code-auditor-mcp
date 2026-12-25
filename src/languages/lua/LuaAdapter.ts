@@ -21,7 +21,7 @@
 import { walkASTNodes } from '../astWalk.js';
 import type { FunctionBlock } from '../../facts/symbols.js';
 import { functionBlocksOf, type BlockGrammar } from '../tree-sitter/blockStatements.js';
-import type { Node as TreeSitterNode } from 'web-tree-sitter';
+import { plainTree, type SyntaxNode } from '../tree-sitter/syntaxTree.js';
 import { parseWithRecovery } from '../tree-sitter/parser.js';
 import { toASTNode } from '../tree-sitter/converter.js';
 import { getRawNode } from '../tree-sitter/rawNode.js';
@@ -119,9 +119,9 @@ const FUNCTION_TYPES = new Set(['function_declaration', 'function_definition']);
 const LOOP_TYPES = new Set(['for_statement', 'while_statement', 'repeat_statement']);
 
 /** The names a node assigns (`x = …`, not `local x = …`) anywhere inside it. */
-function luaWrittenNames(node: TreeSitterNode): Set<string> {
+function luaWrittenNames(node: SyntaxNode): Set<string> {
   const names = new Set<string>();
-  const visit = (n: TreeSitterNode): void => {
+  const visit = (n: SyntaxNode): void => {
     if (n.type === 'assignment_statement' && n.parent?.type !== 'variable_declaration') {
       const targets = n.namedChildren.find((c) => c?.type === 'variable_list')?.namedChildren ?? [];
       for (const t of targets) if (t?.type === 'identifier') names.add(t.text);
@@ -133,7 +133,7 @@ function luaWrittenNames(node: TreeSitterNode): Set<string> {
 }
 
 /** The raw root of a parsed Lua AST. */
-function rawRoot(ast: AST): TreeSitterNode {
+function rawRoot(ast: AST): SyntaxNode {
   return getRawNode(ast.root);
 }
 
@@ -229,7 +229,7 @@ class LuaPredicates {
 
   /** @param node - A node. @returns True for a Lua `string` literal. */
   isStringLiteral(node: ASTNode): boolean {
-    return getRawNode(node).type === 'string';
+    return node.type === 'string';
   }
 
   /** Lua's duplicate-literal arm reads every literal (its own producer). */
@@ -291,17 +291,17 @@ export class TreeSitterLuaAdapter extends withShapes(LuaPredicates, LUA_SHAPES) 
   async parse(filePath: string, content: string): Promise<AST> {
     const tree = await parseWithRecovery('lua', false, content);
     if (!tree) throw new Error(`Failed to parse Lua file: ${filePath}`);
-    const site = firstLuaSyntaxError(tree.rootNode);
-    if (site) {
-      tree.delete();
-      throw new LuaSyntaxError(filePath, site.line, site.column, site.message);
-    }
+    // One plain copy of the parse; the WASM tree is freed at once.
+    const syntax = plainTree(tree, content);
+    tree.delete();
+    const site = firstLuaSyntaxError(syntax);
+    if (site) throw new LuaSyntaxError(filePath, site.line, site.column, site.message);
     return {
-      root: toASTNode(tree.rootNode, undefined, 'lua'),
+      root: toASTNode(syntax, undefined, 'lua'),
       language: 'lua',
       filePath,
       errors: [],
-      dispose: () => tree.delete(),
+      dispose: () => {},
     };
   }
 
@@ -377,7 +377,7 @@ export class TreeSitterLuaAdapter extends withShapes(LuaPredicates, LUA_SHAPES) 
   functionParameters(fn: ASTNode): ParameterInfo[] {
     const list = getRawNode(fn).childForFieldName('parameters');
     return (list?.namedChildren ?? [])
-      .filter((p): p is TreeSitterNode => p !== null)
+      .filter((p): p is SyntaxNode => p !== null)
       .map((p) => ({ name: p.text, optional: p.type === 'vararg_expression' }));
   }
 

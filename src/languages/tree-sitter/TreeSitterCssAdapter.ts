@@ -15,12 +15,10 @@
  * adapter so no single class exceeds the SOLID class-size threshold.
  */
 
-import { collectParseErrors } from './parseErrors.js';
 import type { FunctionBlock } from '../../facts/symbols.js';
 import { matchesNodePattern } from '../nodePattern.js';
-import type { Node as TreeSitterNode } from 'web-tree-sitter';
 import { getParser, parseWithRecovery } from './parser.js';
-import { toASTNode, toSourceLocation } from './converter.js';
+import { toSourceLocation } from './converter.js';
 import { getRawNode } from './rawNode.js';
 import { type ShapeGrammar, withShapes } from '../syntaxShape.js';
 import type {
@@ -41,6 +39,7 @@ import type {
   DeclaredBinding,
 } from '../types.js';
 import { NOT_A_LOOP } from '../types.js';
+import { astFromParse } from './astFromParse.js';
 
 // ---------------------------------------------------------------------------
 // Source code storage
@@ -70,19 +69,7 @@ class CssParserCore {
     const tree = await parseWithRecovery(lang, false, content);
     if (!tree) throw new Error(`Failed to parse ${lang.toUpperCase()} file: ${filePath}`);
 
-    const errors: ParseError[] = [];
-    errors.push(...collectParseErrors(tree.rootNode));
-
-    const root = toASTNode(tree.rootNode, undefined, lang);
-
-    const ast: AST = {
-      root,
-      language: lang,
-      filePath,
-      errors,
-      dispose: () => tree.delete(),
-    };
-
+    const ast = astFromParse(tree, content, filePath, lang);
     sourceCodeMap.set(ast, content);
     return ast;
   }

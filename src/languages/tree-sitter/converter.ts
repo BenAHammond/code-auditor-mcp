@@ -1,11 +1,11 @@
 /**
- * Convert tree-sitter TreeSitterNode → ASTNode
+ * Convert tree-sitter SyntaxNode → ASTNode
  *
  * Maps tree-sitter's S-expression node types (e.g. "function_declaration") to
  * the language-agnostic ASTNode format used by the LanguageAdapter interface.
  */
 
-import type { Node as TreeSitterNode } from 'web-tree-sitter';
+import type { SyntaxNode, SyntaxPoint } from './syntaxTree.js';
 import type { ASTNode, SourceLocation } from '../types.js';
 import { registerRawNode } from './rawNode.js';
 
@@ -14,8 +14,8 @@ import { registerRawNode } from './rawNode.js';
 // ---------------------------------------------------------------------------
 
 /**
- * Convert a tree-sitter TreeSitterNode to an ASTNode.
- * The raw TreeSitterNode reference is preserved so adapters can access
+ * Convert a tree-sitter SyntaxNode to an ASTNode.
+ * The raw SyntaxNode reference is preserved so adapters can access
  * tree-sitter-specific properties when needed.
  *
  * Iterative, with an explicit work stack: a recursive walk overflowed the call
@@ -29,20 +29,20 @@ import { registerRawNode } from './rawNode.js';
  * @returns The converted node.
  */
 export function toASTNode(
-  node: TreeSitterNode,
+  node: SyntaxNode,
   parent?: ASTNode,
   language: string = 'typescript'
 ): ASTNode {
   void language;
   const root = convertOne(node, parent);
-  const work: Array<[TreeSitterNode, ASTNode]> = [[node, root]];
+  const work: Array<[SyntaxNode, ASTNode]> = [[node, root]];
   for (let item = work.pop(); item; item = work.pop()) {
     const [raw, converted] = item;
     const childNodes = raw.children.filter(
-      (c: TreeSitterNode) => c.isNamed || isSignificantAnonymous(c)
+      (c: SyntaxNode) => c.isNamed || isSignificantAnonymous(c)
     );
     if (childNodes.length === 0) continue;
-    converted.children = childNodes.map((c: TreeSitterNode) => {
+    converted.children = childNodes.map((c: SyntaxNode) => {
       const child = convertOne(c, converted);
       work.push([c, child]);
       return child;
@@ -59,7 +59,7 @@ export function toASTNode(
  * @param parent - The converted parent, if any.
  * @returns The converted node, children not yet attached.
  */
-function convertOne(node: TreeSitterNode, parent: ASTNode | undefined): ASTNode {
+function convertOne(node: SyntaxNode, parent: ASTNode | undefined): ASTNode {
   const astNode: ASTNode = {
     type: node.type,
     range: [node.startIndex, node.endIndex],
@@ -85,7 +85,7 @@ function convertOne(node: TreeSitterNode, parent: ASTNode | undefined): ASTNode 
   * @param node
   * @returns
  */
-export function toSourceLocation(node: TreeSitterNode): SourceLocation {
+export function toSourceLocation(node: { readonly startPosition: SyntaxPoint; readonly endPosition: SyntaxPoint }): SourceLocation {
   return {
     start: {
       line: node.startPosition.row + 1,
@@ -166,6 +166,6 @@ const SIGNIFICANT_ANONYMOUS_TYPES = new Set([
  * @param node - An unnamed tree-sitter node.
  * @returns True when the converted tree keeps it.
  */
-export function isSignificantAnonymous(node: TreeSitterNode): boolean {
+export function isSignificantAnonymous(node: SyntaxNode): boolean {
   return SIGNIFICANT_ANONYMOUS_TYPES.has(node.type);
 }

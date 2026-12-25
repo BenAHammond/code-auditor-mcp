@@ -35,7 +35,7 @@ import type { SecurityCandidate, SecretCandidate } from '../facts/security.js';
 import type { PropagationRule } from '../facts/provenance.js';
 import type { FunctionIndexFact } from '../facts/functionIndex.js';
 import type { ImportMapping, EnhancedFunctionMetadata } from '../types.js';
-import type { Node as TreeSitterNode } from 'web-tree-sitter';
+import type { SyntaxNode } from './tree-sitter/syntaxTree.js';
 import type { ResolutionImplementation } from './provenance/handleIdentification.js';
 
 /** Every syntax table and reader a shared reader asks of a language. */
@@ -94,7 +94,7 @@ export interface LanguageVocabulary {
   readonly dynamicSql?: (ctx: InjectionCheckContext) => DynamicSqlCandidate[];
   /** Hook: where a query call's SQL argument is when leading arguments precede it
    *  (Go's `ctx`); absent → the SQL is the first argument. */
-  readonly leadingSqlArgument?: (call: TreeSitterNode) => { readonly startIndex: number } | null;
+  readonly leadingSqlArgument?: (call: SyntaxNode) => { readonly startIndex: number } | null;
 }
 
 /** The vocabulary entries a language must declare when it supplies a fact read through them. */

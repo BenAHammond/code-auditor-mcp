@@ -3,7 +3,7 @@
  * readers/errorHandlingShape.ts, which parses the body.
  */
 import { walkEach } from '../astWalk.js';
-import type { Node as TreeSitterNode } from 'web-tree-sitter';
+import type { SyntaxNode } from '../tree-sitter/syntaxTree.js';
 import { withParsedSnippet } from '../tree-sitter/parseSnippet.js';
 
 /**
@@ -20,9 +20,9 @@ import { withParsedSnippet } from '../tree-sitter/parseSnippet.js';
  * @param root - The root of the body parsed as a Go function.
  * @returns `propagate`, `opaque-wrap` or `panic`; null when the body checks no error or mixes shapes.
  */
-export function goErrorHandlingShape(root: TreeSitterNode): string | null {
+export function goErrorHandlingShape(root: SyntaxNode): string | null {
   const shapes = new Set<string>();
-  walkEach<TreeSitterNode>(root, (x) => x.namedChildren, (node) => {
+  walkEach<SyntaxNode>(root, (x) => x.namedChildren, (node) => {
     if (node.type === 'if_statement') {
       const errName = goCheckedErrorName(node.childForFieldName?.('condition') ?? null);
       const consequence = node.childForFieldName?.('consequence') ?? null;
@@ -37,7 +37,7 @@ export function goErrorHandlingShape(root: TreeSitterNode): string | null {
 }
 
 /** `err != nil` (either side order) → `err`; anything else → null. */
-function goCheckedErrorName(cond: TreeSitterNode | null): string | null {
+function goCheckedErrorName(cond: SyntaxNode | null): string | null {
   if (!cond || cond.type !== 'binary_expression') return null;
   if (cond.childForFieldName?.('operator')?.text !== '!=') return null;
   const left = cond.childForFieldName?.('left') ?? null;
@@ -48,7 +48,7 @@ function goCheckedErrorName(cond: TreeSitterNode | null): string | null {
 }
 
 /** What an `if err != nil` block does with `err` (its first such statement). */
-function goErrorBlockShape(block: TreeSitterNode, errName: string): string | null {
+function goErrorBlockShape(block: SyntaxNode, errName: string): string | null {
   // tree-sitter-go wraps a block's statements in a `statement_list`.
   const statements = block.namedChildren.flatMap((c) => (c.type === 'statement_list' ? c.namedChildren : [c]));
   for (const stmt of statements) {
@@ -68,7 +68,7 @@ function goErrorBlockShape(block: TreeSitterNode, errName: string): string | nul
 }
 
 /** `fmt.Errorf("…%w…", err)` or `errors.Wrap|Wrapf|WithMessage|WithMessagef(err, …)`. */
-function isGoWrapCall(node: TreeSitterNode, errName: string): boolean {
+function isGoWrapCall(node: SyntaxNode, errName: string): boolean {
   if (node.type !== 'call_expression') return false;
   const callee = node.childForFieldName?.('function')?.text ?? '';
   const args = node.childForFieldName?.('arguments')?.namedChildren ?? [];
@@ -83,7 +83,7 @@ function isGoWrapCall(node: TreeSitterNode, errName: string): boolean {
 
 /** `fmt.Errorf("…%v…", err)` (or `err.Error()`): the error formatted into a new
  *  one without `%w`, so callers can no longer match it. */
-function isGoOpaqueWrap(node: TreeSitterNode, errName: string): boolean {
+function isGoOpaqueWrap(node: SyntaxNode, errName: string): boolean {
   if (node.type !== 'call_expression' || node.childForFieldName?.('function')?.text !== 'fmt.Errorf') return false;
   const args = node.childForFieldName?.('arguments')?.namedChildren ?? [];
   const passesErr = args.some((a) => (a.type === 'identifier' && a.text === errName) || a.text === `${errName}.Error()`);

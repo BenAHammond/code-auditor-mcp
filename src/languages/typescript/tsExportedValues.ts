@@ -12,7 +12,7 @@
  */
 
 import type { ExportedValueInfo } from '../types.js';
-import type { Node as TreeSitterNode } from 'web-tree-sitter';
+import type { SyntaxNode } from '../tree-sitter/syntaxTree.js';
 import { toSourceLocation } from '../tree-sitter/converter.js';
 
 /** Declarations that bind names with `const`/`let`/`var`. */
@@ -25,8 +25,8 @@ const FUNCTION_VALUES = new Set([
 
 /** One declarator that binds a plain name to a non-function value. */
 interface ValueDeclarator {
-  name: TreeSitterNode;
-  declaration: TreeSitterNode;
+  name: SyntaxNode;
+  declaration: SyntaxNode;
 }
 
 /**
@@ -37,7 +37,7 @@ interface ValueDeclarator {
  * @param declaration - A `lexical_declaration` or `variable_declaration`.
  * @returns Its value declarators.
  */
-function valueDeclarators(declaration: TreeSitterNode): ValueDeclarator[] {
+function valueDeclarators(declaration: SyntaxNode): ValueDeclarator[] {
   const out: ValueDeclarator[] = [];
   for (const child of declaration.namedChildren) {
     if (child.type !== 'variable_declarator') continue;
@@ -51,7 +51,7 @@ function valueDeclarators(declaration: TreeSitterNode): ValueDeclarator[] {
 }
 
 /** The `export` clause names without a `from` source: local names re-listed. */
-function localExportClauseNames(statement: TreeSitterNode): string[] {
+function localExportClauseNames(statement: SyntaxNode): string[] {
   if (statement.childForFieldName('source')) return [];
   const clause = statement.namedChildren.find((c) => c.type === 'export_clause');
   if (!clause) return [];
@@ -75,8 +75,8 @@ function localExportClauseNames(statement: TreeSitterNode): string[] {
  * @returns One entry per exported value name, in source order.
  */
 export function tsExportedValues(
-  root: TreeSitterNode,
-  docOf: (declaration: TreeSitterNode) => string | null,
+  root: SyntaxNode,
+  docOf: (declaration: SyntaxNode) => string | null,
 ): ExportedValueInfo[] {
   const exported = new Map<string, ExportedValueInfo>();
   const locals = new Map<string, ValueDeclarator>();

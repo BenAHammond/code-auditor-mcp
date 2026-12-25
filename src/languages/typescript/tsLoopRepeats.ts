@@ -11,7 +11,7 @@
  * The limiter is a function a `p-limit` import returned.
  */
 
-import type { Node as TreeSitterNode } from 'web-tree-sitter';
+import type { SyntaxNode } from '../tree-sitter/syntaxTree.js';
 import type { ASTNode } from '../types.js';
 import { getRawNode } from '../tree-sitter/rawNode.js';
 import { isFunctionType } from '../tree-sitter/converter.js';
@@ -24,7 +24,7 @@ const ITERATOR_METHODS = new Set(['forEach', 'map', 'filter', 'reduce', 'some', 
 const LIMITER_PACKAGES = new Set(['p-limit']);
 
 /** Is `call` an iterator method call whose callback list is `child`? */
-function iteratesOver(call: TreeSitterNode, child: TreeSitterNode): boolean {
+function iteratesOver(call: SyntaxNode, child: SyntaxNode): boolean {
   if (call.type !== 'call_expression' || child.type !== 'arguments') return false;
   const callee = call.childForFieldName('function');
   if (callee?.type !== 'member_expression') return false;
@@ -32,7 +32,7 @@ function iteratesOver(call: TreeSitterNode, child: TreeSitterNode): boolean {
 }
 
 /** The local names a file binds to a limiter package's export. */
-function limiterFactories(root: TreeSitterNode): Set<string> {
+function limiterFactories(root: SyntaxNode): Set<string> {
   const names = new Set<string>();
   for (const stmt of root.namedChildren) {
     if (stmt?.type !== 'import_statement') continue;
@@ -54,11 +54,11 @@ function limiterFactories(root: TreeSitterNode): Set<string> {
 }
 
 /** The names declared as the result of calling a limiter factory (`const limit = pLimit(4)`). */
-function limiters(root: TreeSitterNode): Set<string> {
+function limiters(root: SyntaxNode): Set<string> {
   const factories = limiterFactories(root);
   const names = new Set<string>();
   if (factories.size === 0) return names;
-  const stack: TreeSitterNode[] = [root];
+  const stack: SyntaxNode[] = [root];
   for (let n = stack.pop(); n; n = stack.pop()) {
     if (n.type === 'variable_declarator') {
       const value = n.childForFieldName('value');
@@ -72,7 +72,7 @@ function limiters(root: TreeSitterNode): Set<string> {
 }
 
 /** Is a function passed straight to a call of a limiter (`limit(() => …)`)? */
-function runsUnderLimit(fn: TreeSitterNode, limiterNames: () => Set<string>): boolean {
+function runsUnderLimit(fn: SyntaxNode, limiterNames: () => Set<string>): boolean {
   const args = fn.parent;
   const call = args?.parent;
   if (args?.type !== 'arguments' || call?.type !== 'call_expression') return false;

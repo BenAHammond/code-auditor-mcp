@@ -4,12 +4,12 @@
  * holding the bound names. The walk is generic; which node types bind is the
  * language's to say, so each adapter passes its own table.
  */
-import type { Node as TreeSitterNode } from 'web-tree-sitter';
+import type { SyntaxNode } from './syntaxTree.js';
 import type { ASTNode } from '../types.js';
 import { getRawNode } from './rawNode.js';
 
 /** A language's binding table: node type → the children naming what it binds. */
-export type BindingLists = Readonly<Record<string, (n: TreeSitterNode) => Array<TreeSitterNode | null>>>;
+export type BindingLists = Readonly<Record<string, (n: SyntaxNode) => ReadonlyArray<SyntaxNode | null>>>;
 
 /**
  * The plain identifiers `scope` binds, including those of closures inside it.
@@ -21,15 +21,15 @@ export type BindingLists = Readonly<Record<string, (n: TreeSitterNode) => Array<
 export function boundNames(scope: ASTNode, lists: BindingLists, identifierType: string): Set<string> {
   const names = new Set<string>();
   // Iterative: a deep expression chain must not overflow the stack.
-  const stack: TreeSitterNode[] = [getRawNode(scope)];
+  const stack: SyntaxNode[] = [getRawNode(scope)];
   while (stack.length > 0) {
-    const n = stack.pop() as TreeSitterNode;
+    const n = stack.pop() as SyntaxNode;
     const list = lists[n.type];
     for (const target of list ? list(n) : []) {
       if (target?.type === identifierType) names.add(target.text);
     }
     const children = n.namedChildren;
-    for (let i = children.length - 1; i >= 0; i--) if (children[i]) stack.push(children[i] as TreeSitterNode);
+    for (let i = children.length - 1; i >= 0; i--) if (children[i]) stack.push(children[i] as SyntaxNode);
   }
   return names;
 }

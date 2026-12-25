@@ -5,14 +5,14 @@
  */
 
 import { walkEach } from '../astWalk.js';
-import type { Node as TreeSitterNode } from 'web-tree-sitter';
+import type { SyntaxNode } from '../tree-sitter/syntaxTree.js';
 
 /** The two judgments the field check borrows from the safety analysis. */
 export interface FieldWriteJudge {
   /** Is a written value safe where it is written? */
-  isSafe(value: TreeSitterNode): boolean;
+  isSafe(value: SyntaxNode): boolean;
   /** Does a statement leave unless `name` matches an identifier-only pattern? */
-  checks(statement: TreeSitterNode, name: string): boolean;
+  checks(statement: SyntaxNode, name: string): boolean;
 }
 
 /**
@@ -26,7 +26,7 @@ export interface FieldWriteJudge {
  * @param judge The safety analysis's value and guard judgments.
  * @returns True only when the field is shielded and has at least one write, all safe.
  */
-export function isFieldOnlyWrittenSafe(member: TreeSitterNode, judge: FieldWriteJudge): boolean {
+export function isFieldOnlyWrittenSafe(member: SyntaxNode, judge: FieldWriteJudge): boolean {
   const object = member.childForFieldName('object');
   const prop = member.childForFieldName('property');
   if (object?.type !== 'this' || !prop) return false;
@@ -41,7 +41,7 @@ export function isFieldOnlyWrittenSafe(member: TreeSitterNode, judge: FieldWrite
 }
 
 /** The body of the class a node sits in. */
-function enclosingClassBody(node: TreeSitterNode): TreeSitterNode | null {
+function enclosingClassBody(node: SyntaxNode): SyntaxNode | null {
   for (let n = node.parent; n; n = n.parent) {
     if (n.type === 'class_declaration' || n.type === 'abstract_class_declaration' || n.type === 'class') {
       return n.childForFieldName('body');
@@ -52,7 +52,7 @@ function enclosingClassBody(node: TreeSitterNode): TreeSitterNode | null {
 
 /** The field's declaration writes: its initializer and a constructor
  *  parameter property. Null when one of them is not safe. */
-function declaredWrites(body: TreeSitterNode, name: string, judge: FieldWriteJudge): { shielded: boolean; writes: number } | null {
+function declaredWrites(body: SyntaxNode, name: string, judge: FieldWriteJudge): { shielded: boolean; writes: number } | null {
   let shielded = false;
   let writes = 0;
   for (const item of body.namedChildren) {
@@ -80,10 +80,10 @@ function declaredWrites(body: TreeSitterNode, name: string, judge: FieldWriteJud
 
 /** How many `this.X = v` writes the class makes; null when one is not safe
  *  (a compound `+=` never is). */
-function assignedWrites(body: TreeSitterNode, name: string, judge: FieldWriteJudge): number | null {
+function assignedWrites(body: SyntaxNode, name: string, judge: FieldWriteJudge): number | null {
   let writes = 0;
   let unsafe = false;
-  walkEach<TreeSitterNode>(body, (x) => x.namedChildren, (n) => {
+  walkEach<SyntaxNode>(body, (x) => x.namedChildren, (n) => {
     if (unsafe) return false;
     if (n.type === 'assignment_expression' || n.type === 'augmented_assignment_expression') {
       const left = n.childForFieldName('left');
@@ -101,8 +101,8 @@ function assignedWrites(body: TreeSitterNode, name: string, judge: FieldWriteJud
 /** Does a field or parameter-property declaration keep code outside its
  *  class from writing it (`private`, `readonly`)? A constructor parameter
  *  without either is no property at all. */
-function hasWriteShield(decl: TreeSitterNode): boolean {
-  const modifiers = decl.children.filter((c): c is TreeSitterNode => c !== null)
+function hasWriteShield(decl: SyntaxNode): boolean {
+  const modifiers = decl.children.filter((c): c is SyntaxNode => c !== null)
     .map((c) => (c.type === 'accessibility_modifier' ? c.text : c.type));
   return modifiers.includes('private') || modifiers.includes('readonly');
 }

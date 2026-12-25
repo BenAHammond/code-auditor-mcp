@@ -3,7 +3,7 @@
  * Read through readers/errorHandlingShape.ts, which parses the body.
  */
 import { walkEach } from '../astWalk.js';
-import type { Node as TreeSitterNode } from 'web-tree-sitter';
+import type { SyntaxNode } from '../tree-sitter/syntaxTree.js';
 import { withParsedSnippet } from '../tree-sitter/parseSnippet.js';
 
 /**
@@ -11,10 +11,10 @@ import { withParsedSnippet } from '../tree-sitter/parseSnippet.js';
  * @param root - The root of the body parsed as an async function.
  * @returns `try-catch`, `promise-catch` or `if-err`; null when the body handles no error or mixes shapes.
  */
-export function tsErrorHandlingShape(root: TreeSitterNode): string | null {
+export function tsErrorHandlingShape(root: SyntaxNode): string | null {
   const shapes = new Set<string>();
 
-  walkEach<TreeSitterNode>(root, (x) => x.namedChildren, (node) => {
+  walkEach<SyntaxNode>(root, (x) => x.namedChildren, (node) => {
     switch (node.type) {
       case 'catch_clause':
         shapes.add('try-catch');
@@ -38,7 +38,7 @@ export function tsErrorHandlingShape(root: TreeSitterNode): string | null {
 }
 
 /** The `property` field of a `member_expression` (`a.catch` → `catch`). */
-function memberPropertyName(node: TreeSitterNode): string | null {
+function memberPropertyName(node: SyntaxNode): string | null {
   const prop = node.childForFieldName?.('property') ?? null;
   return prop?.text ?? null;
 }
@@ -50,25 +50,25 @@ function memberPropertyName(node: TreeSitterNode): string | null {
  *  access (`err.message`), and near-miss identifiers (`errorMessage`) are NOT
  *  presence checks and must not register as `if-err`.
  */
-function conditionReferencesError(ifNode: TreeSitterNode): boolean {
+function conditionReferencesError(ifNode: SyntaxNode): boolean {
   const cond = ifNode.childForFieldName?.('condition') ?? null;
   if (!cond) return false;
   return isErrorPresenceCheck(cond);
 }
 
 /** `err` or `error`, the only identifiers we treat as an error value. */
-function isErrorIdentifier(n: TreeSitterNode | null): boolean {
+function isErrorIdentifier(n: SyntaxNode | null): boolean {
   return n?.type === 'identifier' && (n.text === 'err' || n.text === 'error');
 }
 
 /** A `null` literal or `undefined` identifier — the "nothing" side of a check. */
-function isNilNode(n: TreeSitterNode | null): boolean {
+function isNilNode(n: SyntaxNode | null): boolean {
   if (!n) return false;
   return n.type === 'null' || (n.type === 'identifier' && n.text === 'undefined');
 }
 
 /** Strip `parenthesized_expression` down to the expression it wraps. */
-function unwrapParens(n: TreeSitterNode): TreeSitterNode {
+function unwrapParens(n: SyntaxNode): SyntaxNode {
   while (n.type === 'parenthesized_expression') {
     const inner = n.namedChildren[0];
     if (!inner) break;
@@ -78,7 +78,7 @@ function unwrapParens(n: TreeSitterNode): TreeSitterNode {
 }
 
 /** Whether the (already-unwrapped) condition node is an error-presence check. */
-function isErrorPresenceCheck(n: TreeSitterNode): boolean {
+function isErrorPresenceCheck(n: SyntaxNode): boolean {
   n = unwrapParens(n);
 
   // `if (err)` / `if (error)`

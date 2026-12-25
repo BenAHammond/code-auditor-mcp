@@ -16,11 +16,10 @@
 
 import { scanParsedFile, DEFAULT_OPTIONS as DEFAULT_COMPONENT_SCAN } from './reactComponentScan.js';
 import { walkASTNodes, walkEach } from '../astWalk.js';
-import { collectParseErrors } from '../tree-sitter/parseErrors.js';
 import type { FunctionBlock } from '../../facts/symbols.js';
 import { functionBlocksOf, type BlockGrammar } from '../tree-sitter/blockStatements.js';
 import { matchesNodePattern } from '../nodePattern.js';
-import type { Node as TreeSitterNode } from 'web-tree-sitter';
+import type { SyntaxNode } from '../tree-sitter/syntaxTree.js';
 import { constOfLoopSource, contentWrites, fieldReadOperand, objectValuesSafe } from './tsLiteralTables.js';
 import {
   fileFunction, importedCallee, memberCheckedByValidator, tsGuardToken, validatesArgument,
@@ -69,6 +68,7 @@ import { tsHandedHandle } from './tsHandedHandle.js';
 import { tsRepeatingLoops } from './tsLoopRepeats.js';
 import { type ShapeGrammar, withShapes } from '../syntaxShape.js';
 import { TS_VOCABULARY } from './vocabulary.js';
+import { astFromParse } from '../tree-sitter/astFromParse.js';
 
 /** TypeScript/JavaScript nodes that bind a name in the enclosing function. */
 const TS_BINDING_LISTS: BindingLists = {
@@ -79,7 +79,7 @@ const TS_BINDING_LISTS: BindingLists = {
 
 /** Where TypeScript/JavaScript keeps calls, member accesses and string literals. */
 /** True when the node is, or within two wrappers holds, a JSX element or fragment. */
-function holdsJsx(node: TreeSitterNode, depth = 0): boolean {
+function holdsJsx(node: SyntaxNode, depth = 0): boolean {
   if (/^jsx_(element|self_closing_element|fragment)$/.test(node.type)) return true;
   return depth < 2 && node.namedChildren.some((c) => c !== null && holdsJsx(c, depth + 1));
 }
@@ -190,9 +190,9 @@ class TsTraversalHelpers {
 
   /** Find the first named child matching one of the given types. */
   protected findFirstNamedChild(
-    node: TreeSitterNode,
+    node: SyntaxNode,
     types: string | string[]
-  ): TreeSitterNode | null {
+  ): SyntaxNode | null {
     const typeSet = Array.isArray(types) ? new Set(types) : new Set([types]);
     for (const child of node.namedChildren) {
       if (typeSet.has(child.type)) return child;
@@ -201,7 +201,7 @@ class TsTraversalHelpers {
   }
 
   /** Check if node has a direct child (named or anonymous) with the given text. */
-  protected hasChild(node: TreeSitterNode, text: string): boolean {
+  protected hasChild(node: SyntaxNode, text: string): boolean {
     for (const child of node.children) {
       if (child.text === text || child.type === text) return true;
     }
@@ -209,7 +209,7 @@ class TsTraversalHelpers {
   }
 
   /** Check if a node has an `async` modifier keyword. */
-  protected hasModifier(node: TreeSitterNode, modifier: string): boolean {
+  protected hasModifier(node: SyntaxNode, modifier: string): boolean {
     for (const child of node.children) {
       if (!child.isNamed && child.type === modifier) return true;
       // tree-sitter may represent modifiers as named decorator/modifier nodes
@@ -229,7 +229,7 @@ class TsTraversalHelpers {
   }
 
   /** Check if a node is under an export_statement. */
-  protected isNodeExported(node: TreeSitterNode): boolean {
+  protected isNodeExported(node: SyntaxNode): boolean {
     const parent = node.parent;
     if (parent?.type === 'export_statement') return true;
 
@@ -241,7 +241,7 @@ class TsTraversalHelpers {
   }
 
   protected extractParameters(
-    node: TreeSitterNode,
+    node: SyntaxNode,
     sourceCode: string
   ): ParameterInfo[] {
     const params: ParameterInfo[] = [];
@@ -280,7 +280,7 @@ class TsTraversalHelpers {
   /** Extract ordered parameter names from a function node. */
   protected getParamNames(fnNode: ASTNode): string[] {
     const raw = getRawNode(fnNode);
-    const paramsNode = (raw as any).childForFieldName?.('parameters') as TreeSitterNode | null;
+    const paramsNode = raw.childForFieldName('parameters');
     if (!paramsNode) return [];
     const names: string[] = [];
     for (const child of paramsNode.namedChildren) {
@@ -288,7 +288,7 @@ class TsTraversalHelpers {
         names.push(child.text);
         continue;
       }
-      const pattern = (child as any).childForFieldName?.('pattern') as TreeSitterNode | null;
+      const pattern = child.childForFieldName('pattern');
       if (pattern && pattern.type === 'identifier') {
         names.push(pattern.text);
         continue;
@@ -301,7 +301,7 @@ class TsTraversalHelpers {
   }
 
   /** Wrap a raw tree-sitter node into a detached ASTNode for local analysis. */
-  protected wrapRaw(raw: TreeSitterNode | null): ASTNode | null {
+  protected wrapRaw(raw: SyntaxNode | null): ASTNode | null {
     if (!raw) return null;
     return toASTNode(raw, undefined, 'typescript');
   }
@@ -309,7 +309,7 @@ class TsTraversalHelpers {
   /** Return the ASTNodes for a call expression's arguments. */
   protected getCallArgASTNodes(callNode: ASTNode): ASTNode[] {
     const raw = getRawNode(callNode);
-    const argsNode = (raw as any).childForFieldName?.('arguments') as TreeSitterNode | null;
+    const argsNode = raw.childForFieldName('arguments');
     if (!argsNode) return [];
     return argsNode.namedChildren.map((c) => this.wrapRaw(c) as ASTNode);
   }
@@ -320,8 +320,8 @@ class TsTraversalHelpers {
 // ---------------------------------------------------------------------------
 
 class TsNameDocumentation extends TsTraversalHelpers {
-  /** Extract the name/identifier from a tree-sitter TreeSitterNode. */
-  protected extractName(node: TreeSitterNode): string | null {
+  /** Extract the name/identifier from a tree-sitter SyntaxNode. */
+  protected extractName(node: SyntaxNode): string | null {
     switch (node.type) {
       case 'function_declaration':
       case 'generator_function_declaration':
@@ -374,7 +374,7 @@ class TsNameDocumentation extends TsTraversalHelpers {
 
   /** Return `node`'s `name` field text, else the first named child whose type
    *  is in `fallbackTypes` (stripping quotes from `string` children). */
-  protected resolveNameField(node: TreeSitterNode, fallbackTypes: string[]): string | null {
+  protected resolveNameField(node: SyntaxNode, fallbackTypes: string[]): string | null {
     const nameNode = node.childForFieldName?.('name');
     if (nameNode) return nameNode.text;
     for (const child of node.namedChildren) {
@@ -388,7 +388,7 @@ class TsNameDocumentation extends TsTraversalHelpers {
   }
 
   /** Extract a type annotation string from a node. */
-  protected extractTypeAnnotation(node: TreeSitterNode): string | null {
+  protected extractTypeAnnotation(node: SyntaxNode): string | null {
     // Function return type
     if (
       node.type === 'function_declaration' ||
@@ -418,7 +418,7 @@ class TsNameDocumentation extends TsTraversalHelpers {
   }
 
   /** Extract JSDoc or leading comment from a node. */
-  protected extractDocumentation(node: TreeSitterNode): string | null {
+  protected extractDocumentation(node: SyntaxNode): string | null {
     const parent = node.parent;
     if (!parent) return null;
 
@@ -466,7 +466,7 @@ class TsNameDocumentation extends TsTraversalHelpers {
   /** When `parent` is an `export_statement`, find an adjacent /** JSDoc comment
    *  at the grandparent level. Adjacency guard (comment ends on line L, wrapper
    *  starts on L+1) prevents misattributing file-level comments. */
-  private findExportStatementDoc(parent: TreeSitterNode): string | null {
+  private findExportStatementDoc(parent: SyntaxNode): string | null {
     if (parent.type !== 'export_statement' || !parent.parent) return null;
     const gpSiblings = parent.parent.children;
     let parentIndex = -1;
@@ -543,7 +543,7 @@ class TsExtraction extends TsNameDocumentation {
   }
 
   protected buildFunctionInfo(
-    node: TreeSitterNode,
+    node: SyntaxNode,
     sourceCode: string
   ): FunctionInfo | null {
     const name = this.extractName(node);
@@ -572,7 +572,7 @@ class TsExtraction extends TsNameDocumentation {
   }
 
   protected buildClassInfo(
-    node: TreeSitterNode,
+    node: SyntaxNode,
     sourceCode: string
   ): ClassInfo | null {
     const name = this.extractName(node);
@@ -589,17 +589,17 @@ class TsExtraction extends TsNameDocumentation {
     // type instead.
     let extendsName: string | undefined;
     let implementsList: string[] | undefined;
-    const heritage = node.namedChildren.find((c: TreeSitterNode) => c.type === 'class_heritage');
+    const heritage = node.namedChildren.find((c: SyntaxNode) => c.type === 'class_heritage');
     if (heritage) {
-      const extendsClause = heritage.namedChildren.find((c: TreeSitterNode) => c.type === 'extends_clause');
+      const extendsClause = heritage.namedChildren.find((c: SyntaxNode) => c.type === 'extends_clause');
       const firstTypeChild = extendsClause?.namedChildren[0];
       if (firstTypeChild) {
         extendsName = firstTypeChild.text;
       }
 
-      const implementsClause = heritage.namedChildren.find((c: TreeSitterNode) => c.type === 'implements_clause');
+      const implementsClause = heritage.namedChildren.find((c: SyntaxNode) => c.type === 'implements_clause');
       if (implementsClause) {
-        implementsList = implementsClause.namedChildren.map((c: TreeSitterNode) => c.text);
+        implementsList = implementsClause.namedChildren.map((c: SyntaxNode) => c.text);
       }
     }
 
@@ -623,7 +623,7 @@ class TsExtraction extends TsNameDocumentation {
 
   /** Build method/property lists from a class body's members. */
   private buildClassMembers(
-    classBody: TreeSitterNode,
+    classBody: SyntaxNode,
     sourceCode: string,
     className: string
   ): { methods: FunctionInfo[]; properties: PropertyInfo[] } {
@@ -645,7 +645,7 @@ class TsExtraction extends TsNameDocumentation {
     return { methods, properties };
   }
 
-  protected buildPropertyInfo(node: TreeSitterNode): PropertyInfo | null {
+  protected buildPropertyInfo(node: SyntaxNode): PropertyInfo | null {
     const name = this.extractName(node);
     if (!name) return null;
 
@@ -668,7 +668,7 @@ class TsExtraction extends TsNameDocumentation {
   }
 
   protected buildImportInfo(
-    node: TreeSitterNode,
+    node: SyntaxNode,
     _sourceCode: string
   ): ImportInfo | null {
     // import source
@@ -701,7 +701,7 @@ class TsExtraction extends TsNameDocumentation {
   /** Recursively collect import specifiers (default / named / namespace).
    *  Tree-sitter nests named imports inside import_clause -> named_imports. */
   private collectImportSpecifiers(
-    child: TreeSitterNode,
+    child: SyntaxNode,
     specifiers: ImportSpecifier[]
   ): void {
     if (child.type === 'import_specifier') {
@@ -749,7 +749,7 @@ class TsExtraction extends TsNameDocumentation {
   }
 
   protected buildExportInfo(
-    node: TreeSitterNode,
+    node: SyntaxNode,
     _sourceCode: string
   ): ExportInfo | null {
     // export default <expression>
@@ -797,7 +797,7 @@ class TsExtraction extends TsNameDocumentation {
   }
 
   /** Build the ExportInfo for an `export { a, b } [from '...']` statement. */
-  private buildNamedExport(node: TreeSitterNode): ExportInfo | null {
+  private buildNamedExport(node: SyntaxNode): ExportInfo | null {
     const clause = node.childForFieldName?.('clause');
     if (clause?.type !== 'export_clause') return null;
     const sourceNode = node.childForFieldName?.('source');
@@ -818,7 +818,7 @@ class TsExtraction extends TsNameDocumentation {
   }
 
   protected buildInterfaceInfo(
-    node: TreeSitterNode,
+    node: SyntaxNode,
     _sourceCode: string
   ): InterfaceInfo | null {
     const name = this.extractName(node);
@@ -830,7 +830,7 @@ class TsExtraction extends TsNameDocumentation {
     let extendsList: string[] | undefined;
     const extendsClause = node.childForFieldName?.('extends');
     if (extendsClause) {
-      extendsList = extendsClause.namedChildren.map((c: TreeSitterNode) => c.text);
+      extendsList = extendsClause.namedChildren.map((c: SyntaxNode) => c.text);
     }
 
     // Members
@@ -849,7 +849,7 @@ class TsExtraction extends TsNameDocumentation {
   }
 
   /** Build method/property member descriptors from an interface body. */
-  private buildInterfaceMembers(body: TreeSitterNode): InterfaceInfo['members'] {
+  private buildInterfaceMembers(body: SyntaxNode): InterfaceInfo['members'] {
     const members: InterfaceInfo['members'] = [];
     for (const member of body.namedChildren) {
       if (member.type === 'method_signature' || member.type === 'property_signature') {
@@ -868,7 +868,7 @@ class TsExtraction extends TsNameDocumentation {
   }
 
   /** Get the enclosing class name for a method. */
-  protected getEnclosingClassName(node: TreeSitterNode): string | undefined {
+  protected getEnclosingClassName(node: SyntaxNode): string | undefined {
     let current = node.parent;
     while (current) {
       if (current.type === 'class_declaration' || current.type === 'abstract_class_declaration') {
@@ -911,21 +911,7 @@ class TsPublicApi extends TsExtraction {
     const tree = await parseWithRecovery(lang, isTsx, content);
     if (!tree) throw new Error(`Failed to parse file: ${filePath}`);
 
-    const errors: ParseError[] = [];
-
-    // Collect ERROR nodes as parse errors
-    errors.push(...collectParseErrors(tree.rootNode));
-
-    const root = toASTNode(tree.rootNode, undefined, lang);
-
-    const ast: AST = {
-      root,
-      language: lang,
-      filePath,
-      errors,
-      dispose: () => tree.delete(),
-    };
-
+    const ast = astFromParse(tree, content, filePath, lang);
     sourceCodeMap.set(ast, content);
     return ast;
   }
@@ -1114,7 +1100,7 @@ class TsPredicatesOptional extends TsPublicApi {
   }
 
   isStringLiteral(node: ASTNode): boolean {
-    const t = getRawNode(node).type;
+    const t = node.type;
     return t === 'string' || t === 'template_string';
   }
 
@@ -1214,7 +1200,7 @@ class TsNameShapes extends withShapes(TsPredicatesOptional, TS_SHAPES) {
 class TsScopeStatic extends TsNameShapes {
   /** Determine whether a tree-sitter value node represents a static (compile-time
    *  constant) expression — no variables, function calls, or runtime evaluation. */
-  protected isStaticValueNode(node: TreeSitterNode | null): boolean {
+  protected isStaticValueNode(node: SyntaxNode | null): boolean {
     if (!node) return false;
 
     const type = node.type;
@@ -1356,12 +1342,12 @@ class TsScopeStatic extends TsNameShapes {
    * decides what an unbound name means.
    */
   protected findVisibleBinding(
-    use: TreeSitterNode,
+    use: SyntaxNode,
     name: string,
     ast: AST,
   ):
     | { kind: 'declarator'; node: ASTNode }
-    | { kind: 'loop'; forStatement: TreeSitterNode }
+    | { kind: 'loop'; forStatement: SyntaxNode }
     | { kind: 'opaque' }
     | null {
     for (let scope = use.parent; scope; scope = scope.parent) {
@@ -1379,7 +1365,7 @@ class TsScopeStatic extends TsNameShapes {
   /** The variable_declarator {@link findVisibleBinding} resolves `name` to at
    *  `use`, or null when the visible binding is not a readable declarator (or
    *  there is none in the file). */
-  protected findVisibleDeclaration(use: TreeSitterNode, name: string, ast: AST): ASTNode | null {
+  protected findVisibleDeclaration(use: SyntaxNode, name: string, ast: AST): ASTNode | null {
     const binding = this.findVisibleBinding(use, name, ast);
     return binding?.kind === 'declarator' ? binding.node : null;
   }
@@ -1430,7 +1416,7 @@ class TsScopeStatic extends TsNameShapes {
    * `const` bound to one (through `as const` / `satisfies`) whose contents the
    * file never writes. False for anything read from data.
    */
-  private isSourceFixedArray(node: TreeSitterNode | null, depth = 0): boolean {
+  private isSourceFixedArray(node: SyntaxNode | null, depth = 0): boolean {
     let value = node;
     while (value && TS_VALUE_WRAPPERS.has(value.type)) value = value.namedChild(0);
     if (!value || depth > 3) return false;
@@ -1451,9 +1437,9 @@ class TsScopeStatic extends TsNameShapes {
 
   /** The binding of `name` the scope node `scope` itself declares, if any. */
   private bindingDeclaredBy(
-    scope: TreeSitterNode,
+    scope: SyntaxNode,
     name: string,
-  ): { kind: 'declarator'; raw: TreeSitterNode } | { kind: 'loop' } | { kind: 'opaque' } | null {
+  ): { kind: 'declarator'; raw: SyntaxNode } | { kind: 'loop' } | { kind: 'opaque' } | null {
     const t = scope.type;
     if (TsScopeStatic.FUNCTION_SCOPE_TYPES.has(t)) {
       const params = scope.childForFieldName('parameters') ?? scope.childForFieldName('parameter');
@@ -1490,9 +1476,9 @@ class TsScopeStatic extends TsNameShapes {
   /** The binding of `name` among a scope's own statements: a `let`/`const`/`var`
    *  declarator, or a function/class declaration's name. */
   private statementsBinding(
-    statements: readonly TreeSitterNode[],
+    statements: readonly SyntaxNode[],
     name: string,
-  ): { kind: 'declarator'; raw: TreeSitterNode } | { kind: 'opaque' } | null {
+  ): { kind: 'declarator'; raw: SyntaxNode } | { kind: 'opaque' } | null {
     for (const raw of statements) {
       const stmt = raw.type === 'export_statement' ? raw.childForFieldName('declaration') : raw;
       if (!stmt) continue;
@@ -1514,9 +1500,9 @@ class TsScopeStatic extends TsNameShapes {
    *  `name`: readable when its name is the bare identifier, opaque when a
    *  destructuring pattern binds it. */
   private declaratorBinding(
-    declaration: TreeSitterNode,
+    declaration: SyntaxNode,
     name: string,
-  ): { kind: 'declarator'; raw: TreeSitterNode } | { kind: 'opaque' } | null {
+  ): { kind: 'declarator'; raw: SyntaxNode } | { kind: 'opaque' } | null {
     for (const declarator of declaration.namedChildren) {
       if (declarator.type !== 'variable_declarator') continue;
       const nameNode = declarator.childForFieldName('name');
@@ -1533,9 +1519,9 @@ class TsScopeStatic extends TsNameShapes {
   /** A `var` declarator of `name` anywhere under `root`, nested functions
    *  excluded — `var` is hoisted to the function (or program) scope. */
   private hoistedVarBinding(
-    root: TreeSitterNode,
+    root: SyntaxNode,
     name: string,
-  ): { kind: 'declarator'; raw: TreeSitterNode } | { kind: 'opaque' } | null {
+  ): { kind: 'declarator'; raw: SyntaxNode } | { kind: 'opaque' } | null {
     for (const child of root.namedChildren) {
       if (TsScopeStatic.FUNCTION_SCOPE_TYPES.has(child.type) || child.type === 'class_declaration' || child.type === 'class') continue;
       if (child.type === 'variable_declaration') {
@@ -1551,7 +1537,7 @@ class TsScopeStatic extends TsNameShapes {
   /** True when the binding pattern `node` (an identifier, an object/array
    *  pattern, a parameter list, a rest/default pattern) binds `name`. A
    *  property key, a default value and a type annotation bind nothing. */
-  private patternBinds(node: TreeSitterNode, name: string): boolean {
+  private patternBinds(node: SyntaxNode, name: string): boolean {
     switch (node.type) {
       case 'identifier':
       case 'shorthand_property_identifier_pattern':
@@ -1583,7 +1569,7 @@ class TsScopeStatic extends TsNameShapes {
   /** The parsed-AST node backed by the tree-sitter node `raw` (found by node
    *  id), so a caller keeps its parent chain; a detached wrapper when the
    *  parsed tree does not hold it. */
-  private parsedNodeFor(raw: TreeSitterNode, ast: AST): ASTNode {
+  private parsedNodeFor(raw: SyntaxNode, ast: AST): ASTNode {
     let found: ASTNode | null = null;
     this.walk(ast.root, (candidate) => {
       if (found) return;
@@ -1608,8 +1594,8 @@ class TsScopeStatic extends TsNameShapes {
 
       if (type === 'import_specifier') {
         // named import: import { X } from …  or  import { X as Y } from …
-        const nameNode = (raw as any).childForFieldName?.('name') as TreeSitterNode | null;
-        const aliasNode = (raw as any).childForFieldName?.('alias') as TreeSitterNode | null;
+        const nameNode = raw.childForFieldName('name');
+        const aliasNode = raw.childForFieldName('alias');
         const resolvedName = aliasNode?.text ?? nameNode?.text;
         if (resolvedName === name) {
           results.push({ isStatic: true, declLine: astNode.location.start.line });
@@ -1646,7 +1632,7 @@ class TsScopeStatic extends TsNameShapes {
       if (t === 'assignment_expression' || t === 'augmented_assignment_expression') {
         if (astNode.location.start.line < declLine) return;
         const raw = getRawNode(astNode);
-        const left = (raw as any).childForFieldName?.('left') as TreeSitterNode | null;
+        const left = raw.childForFieldName('left');
         if (left && left.type === 'identifier' && left.text === targetName) {
           found = true;
         }
@@ -1663,11 +1649,11 @@ class TsScopeStatic extends TsNameShapes {
       const raw = getRawNode(node);
       const t = raw.type;
       if (t === 'function_declaration' || t === 'generator_function_declaration') {
-        const nameNode = (raw as any).childForFieldName?.('name') as TreeSitterNode | null;
+        const nameNode = raw.childForFieldName('name');
         if (nameNode && nameNode.text === name) result = node;
       } else if (t === 'variable_declarator') {
-        const nameNode = (raw as any).childForFieldName?.('name') as TreeSitterNode | null;
-        const valueNode = (raw as any).childForFieldName?.('value') as TreeSitterNode | null;
+        const nameNode = raw.childForFieldName('name');
+        const valueNode = raw.childForFieldName('value');
         if (nameNode && nameNode.type === 'identifier' && nameNode.text === name
             && valueNode && ['arrow_function', 'function_expression', 'function'].includes(valueNode.type)) {
           result = this.wrapRaw(valueNode);
@@ -1683,7 +1669,7 @@ class TsScopeStatic extends TsNameShapes {
     const t = raw.type;
     if (t === 'function_declaration' || t === 'generator_function_declaration'
         || t === 'function_expression' || t === 'method_definition') {
-      const nameNode = (raw as any).childForFieldName?.('name') as TreeSitterNode | null;
+      const nameNode = raw.childForFieldName('name');
       if (nameNode && nameNode.text) return nameNode.text;
     }
     if (t === 'arrow_function') {
@@ -1691,7 +1677,7 @@ class TsScopeStatic extends TsNameShapes {
       if (parent) {
         const pRaw = getRawNode(parent);
         if (pRaw.type === 'variable_declarator') {
-          const nameNode = (pRaw as any).childForFieldName?.('name') as TreeSitterNode | null;
+          const nameNode = pRaw.childForFieldName('name');
           if (nameNode && nameNode.type === 'identifier') return nameNode.text;
         }
       }
@@ -1705,7 +1691,7 @@ class TsScopeStatic extends TsNameShapes {
     this.walk(ast.root, (node) => {
       const raw = getRawNode(node);
       if (raw.type !== 'call_expression') return;
-      const fn = (raw as any).childForFieldName?.('function') as TreeSitterNode | null;
+      const fn = raw.childForFieldName('function');
       if (fn && fn.type === 'identifier' && fn.text === fnName) sites.push(node);
     });
     return sites;
@@ -1911,7 +1897,7 @@ class TsConstantResolution extends TsDynamicStringConstruction {
   ): ResolvedConstant {
     const { scopeRoot, enclosing, ast } = scope;
     const raw = getRawNode(declNode);
-    const valueNode = (raw as any).childForFieldName?.('value') as TreeSitterNode | null;
+    const valueNode = raw.childForFieldName('value');
     const declLine = declNode.location.start.line;
     const reassigned = this.hasReassignment(scopeRoot, idName, declLine);
 
@@ -1965,7 +1951,7 @@ class TsConstantResolution extends TsDynamicStringConstruction {
 
   /** The declaration `name` resolves to at the use `use` (lexical scoping,
    *  {@link findVisibleDeclaration}). */
-  protected resolveDeclaration(use: TreeSitterNode, ast: AST, name: string): ASTNode | null {
+  protected resolveDeclaration(use: SyntaxNode, ast: AST, name: string): ASTNode | null {
     return this.findVisibleDeclaration(use, name, ast);
   }
 
@@ -1980,29 +1966,29 @@ class TsConstantResolution extends TsDynamicStringConstruction {
    *    for (const table of TABLES) { … `${table}` … }
    */
   protected traceForInLoopVariable(
-    forStatement: TreeSitterNode,
+    forStatement: SyntaxNode,
     identifierNode: ASTNode,
     idName: string,
     sourceCode: string,
     scope: ScopeContext,
   ): ResolvedConstant | null {
     const { scopeRoot, enclosing, ast } = scope;
-    const left = (forStatement as any).childForFieldName?.('left') as TreeSitterNode | null;
-    const right = (forStatement as any).childForFieldName?.('right') as TreeSitterNode | null;
+    const left = forStatement.childForFieldName('left');
+    const right = forStatement.childForFieldName('right');
     // Bare loop variable: `for (const t of TABLES)`.
     const isBare = left && left.type === 'identifier' && left.text === idName;
     // Destructured loop variable: `for (const [a, b] of TUPLES)`. Every
     // destructured binding is a compile-time constant when the iterable is a
     // static array literal (all elements static ⇒ all tuple positions static).
     const isDestructured = left && left.type === 'array_pattern'
-      && (left.namedChildren ?? []).some((c: TreeSitterNode) => c.type === 'identifier' && c.text === idName);
+      && (left.namedChildren ?? []).some((c: SyntaxNode) => c.type === 'identifier' && c.text === idName);
     if (isBare || isDestructured) {
       if (right && right.type === 'identifier') {
         const iterName = right.text;
         const iterDecl = this.resolveDeclaration(right, ast, iterName);
         if (iterDecl) {
           const iterRaw = getRawNode(iterDecl);
-          const iterValue = (iterRaw as any).childForFieldName?.('value') as TreeSitterNode | null;
+          const iterValue = iterRaw.childForFieldName('value');
           const iterLine = iterDecl.location.start.line;
           const iterReassigned = this.hasReassignment(scopeRoot, iterName, iterLine)
             || (enclosing && enclosing !== ast.root ? this.hasReassignment(ast.root, iterName, iterLine) : false);
@@ -2034,13 +2020,13 @@ class TsConstantResolution extends TsDynamicStringConstruction {
     const forParent = this.findEnclosingForStatement(declNode);
     if (!forParent) return false;
     const forRaw = getRawNode(forParent);
-    const iterable = (forRaw as any).childForFieldName?.('right') as TreeSitterNode | null;
+    const iterable = forRaw.childForFieldName('right');
     if (!iterable || iterable.type !== 'identifier') return false;
     const iterName = iterable.text;
     const iterDecl = this.resolveDeclaration(iterable, ast, iterName);
     if (!iterDecl) return false;
     const iterRaw = getRawNode(iterDecl);
-    const iterValue = (iterRaw as any).childForFieldName?.('value') as TreeSitterNode | null;
+    const iterValue = iterRaw.childForFieldName('value');
     const iterLine = iterDecl.location.start.line;
     const iterReassigned = this.hasReassignment(scopeRoot, iterName, iterLine)
       || (enclosing && enclosing !== ast.root ? this.hasReassignment(ast.root, iterName, iterLine) : false);
@@ -2051,7 +2037,7 @@ class TsConstantResolution extends TsDynamicStringConstruction {
    *  declaration.  Returns true when the linked initializer is a static
    *  constant and is never reassigned. */
   protected traceLinkedIdentifier(
-    valueNode: TreeSitterNode,
+    valueNode: SyntaxNode,
     idName: string,
     scope: ScopeContext,
   ): boolean {
@@ -2061,7 +2047,7 @@ class TsConstantResolution extends TsDynamicStringConstruction {
     const linkedDecl = this.resolveDeclaration(valueNode, ast, linkedName);
     if (!linkedDecl) return false;
     const linkedRaw = getRawNode(linkedDecl);
-    const linkedValue = (linkedRaw as any).childForFieldName?.('value') as TreeSitterNode | null;
+    const linkedValue = linkedRaw.childForFieldName('value');
     const linkedLine = linkedDecl.location.start.line;
     const linkedReassigned = this.hasReassignment(scopeRoot, linkedName, linkedLine)
       || (enclosing && enclosing !== ast.root ? this.hasReassignment(ast.root, linkedName, linkedLine) : false);
@@ -2071,7 +2057,7 @@ class TsConstantResolution extends TsDynamicStringConstruction {
   /** Extract the initializer text from a declaration: the value node when
    *  present, otherwise a regex fallback over the full declaration text. */
   protected extractInitText(
-    valueNode: TreeSitterNode | null,
+    valueNode: SyntaxNode | null,
     declNode: ASTNode,
     sourceCode: string,
   ): string {
@@ -2099,8 +2085,8 @@ class TsConstantResolution extends TsDynamicStringConstruction {
    *  reassignment check in `isGuardValidatedLocal` depends on that. */
   protected findGuardLine(
     scopeRoot: ASTNode,
-    idRaw: TreeSitterNode,
-    firstArgMatches: (first: TreeSitterNode) => boolean,
+    idRaw: SyntaxNode,
+    firstArgMatches: (first: SyntaxNode) => boolean,
   ): number {
     let guardLine = -1;
     let importedLine = -1;
@@ -2109,8 +2095,8 @@ class TsConstantResolution extends TsDynamicStringConstruction {
       if (guardLine !== -1) return;
       const raw = getRawNode(node);
       if (raw.type !== 'call_expression' || raw.startIndex >= idRaw.startIndex) return;
-      const fn = (raw as any).childForFieldName?.('function') as TreeSitterNode | null;
-      const argsNode = (raw as any).childForFieldName?.('arguments') as TreeSitterNode | null;
+      const fn = raw.childForFieldName('function');
+      const argsNode = raw.childForFieldName('arguments');
       const first = argsNode?.namedChildren[0] ?? null;
       if (!fn || !first || !firstArgMatches(first)) return;
       const line = node.location.start.line;
@@ -2141,12 +2127,12 @@ class TsConstantResolution extends TsDynamicStringConstruction {
    *  only recognises guard *calls*, not a bare `!/regex/.test(x)` throw. */
   protected findRegexValidationThrowLine(
     scopeRoot: ASTNode,
-    idRaw: TreeSitterNode,
+    idRaw: SyntaxNode,
     idText: string,
   ): number {
     let line = -1;
     const scopeRaw = getRawNode(scopeRoot);
-    const body = scopeRaw.type === 'program' ? scopeRaw : (scopeRaw as any).childForFieldName?.('body') as TreeSitterNode | null;
+    const body = scopeRaw.type === 'program' ? scopeRaw : scopeRaw.childForFieldName('body');
     if (!body) return -1;
     this.walk(scopeRoot, (node) => {
       if (line !== -1) return;
@@ -2164,32 +2150,32 @@ class TsConstantResolution extends TsDynamicStringConstruction {
    *  `re.test(x) === false` / `re.test(x) !== true`) where `re` is a regex
    *  literal, or a constant holding one, that admits only identifier text
    *  (`admitsOnlyIdentifierText`), and `x` is `idText`. */
-  protected isRegexWhitelistThrow(ifRaw: TreeSitterNode, idText: string): boolean {
-    const consequence = (ifRaw as any).childForFieldName?.('consequence') as TreeSitterNode | null;
+  protected isRegexWhitelistThrow(ifRaw: SyntaxNode, idText: string): boolean {
+    const consequence = ifRaw.childForFieldName('consequence');
     if (!consequence) return false;
-    const statements: TreeSitterNode[] = consequence.type === 'statement_block'
-      ? (consequence.namedChildren ?? []).filter((c: TreeSitterNode) => c.type !== 'comment')
+    const statements: SyntaxNode[] = consequence.type === 'statement_block'
+      ? (consequence.namedChildren ?? []).filter((c: SyntaxNode) => c.type !== 'comment')
       : [consequence];
     const leaves = statements.some((c) => c.type === 'throw_statement') || statements.at(-1)?.type === 'return_statement';
     if (!leaves) return false;
 
-    let cond = (ifRaw as any).childForFieldName?.('condition') as TreeSitterNode | null;
+    let cond = ifRaw.childForFieldName('condition');
     if (!cond) return false;
     while (cond.type === 'parenthesized_expression') {
-      const inner = cond.namedChild(0) as TreeSitterNode | null;
+      const inner = cond.namedChild(0) as SyntaxNode | null;
       if (!inner) return false;
       cond = inner;
     }
 
-    let testCall: TreeSitterNode | null = null;
+    let testCall: SyntaxNode | null = null;
     if (cond.type === 'unary_expression') {
-      const op = (cond as any).childForFieldName?.('operator') as TreeSitterNode | null;
+      const op = cond.childForFieldName('operator');
       if (!op || op.text !== '!') return false;
-      testCall = (cond as any).childForFieldName?.('argument') as TreeSitterNode | null;
+      testCall = cond.childForFieldName('argument');
     } else if (cond.type === 'binary_expression') {
-      const op = (cond as any).childForFieldName?.('operator') as TreeSitterNode | null;
-      const right = (cond as any).childForFieldName?.('right') as TreeSitterNode | null;
-      const left = (cond as any).childForFieldName?.('left') as TreeSitterNode | null;
+      const op = cond.childForFieldName('operator');
+      const right = cond.childForFieldName('right');
+      const left = cond.childForFieldName('left');
       if (!op || !right || !left) return false;
       const failOnFalse = right.type === 'false' && op.text === '===';
       const failOnTrue = right.type === 'true' && op.text === '!==';
@@ -2200,29 +2186,29 @@ class TsConstantResolution extends TsDynamicStringConstruction {
     }
 
     if (!testCall || testCall.type !== 'call_expression') return false;
-    const fn = (testCall as any).childForFieldName?.('function') as TreeSitterNode | null;
+    const fn = testCall.childForFieldName('function');
     if (!fn || fn.type !== 'member_expression') return false;
-    const prop = (fn as any).childForFieldName?.('property') as TreeSitterNode | null;
-    const obj = (fn as any).childForFieldName?.('object') as TreeSitterNode | null;
+    const prop = fn.childForFieldName('property');
+    const obj = fn.childForFieldName('object');
     if (!prop || !obj || prop.text !== 'test') return false;
     const regex = obj.type === 'regex' ? obj : this.constantRegex(obj);
     if (!regex) return false;
-    const pattern = (regex as any).childForFieldName?.('pattern')?.text ?? '';
-    const flags = (regex as any).childForFieldName?.('flags')?.text ?? '';
+    const pattern = regex.childForFieldName('pattern')?.text ?? '';
+    const flags = regex.childForFieldName('flags')?.text ?? '';
     if (!admitsOnlyIdentifierText(pattern, flags)) return false;
-    const args = (testCall as any).childForFieldName?.('arguments') as TreeSitterNode | null;
+    const args = testCall.childForFieldName('arguments');
     const first = args?.namedChildren?.[0] ?? null;
     return first != null && first.type === 'identifier' && first.text === idText;
   }
 
   /** The regex literal a `const` name holds (`const NAME = /^…$/`), declared
    *  at the top level of the file. Null for anything else. */
-  private constantRegex(name: TreeSitterNode): TreeSitterNode | null {
+  private constantRegex(name: SyntaxNode): SyntaxNode | null {
     if (name.type !== 'identifier') return null;
-    let root: TreeSitterNode = name;
+    let root: SyntaxNode = name;
     while (root.parent) root = root.parent;
     for (const stmt of root.namedChildren ?? []) {
-      const decl = stmt.type === 'export_statement' ? (stmt as any).childForFieldName?.('declaration') : stmt;
+      const decl = stmt.type === 'export_statement' ? stmt.childForFieldName('declaration') : stmt;
       if (decl?.type !== 'lexical_declaration' || !decl.text.startsWith('const')) continue;
       for (const d of decl.namedChildren ?? []) {
         if (d.type !== 'variable_declarator' || d.childForFieldName?.('name')?.text !== name.text) continue;
@@ -2263,13 +2249,13 @@ class TsConstantResolution extends TsDynamicStringConstruction {
   protected isGuardValidatedMember(memberNode: ASTNode, ast: AST): boolean {
     const idRaw = getRawNode(memberNode);
     if (idRaw.type !== 'member_expression') return false;
-    const prop = (idRaw as any).childForFieldName?.('property') as TreeSitterNode | null;
+    const prop = idRaw.childForFieldName('property');
     if (!prop) return false;
     const propName = prop.text;
 
     // Walk the raw parent chain to the enclosing class declaration (the ASTNode
     // parent chain is empty for detached nodes).
-    let raw: TreeSitterNode | null = idRaw.parent;
+    let raw: SyntaxNode | null = idRaw.parent;
     while (raw) {
       if (raw.type === 'class_declaration' || raw.type === 'abstract_class_declaration') break;
       raw = raw.parent ?? null;
@@ -2285,7 +2271,7 @@ class TsConstantResolution extends TsDynamicStringConstruction {
 
     return this.findGuardLine(classNode, idRaw, (first) => {
       if (first.type !== 'member_expression') return false;
-      const firstProp = (first as any).childForFieldName?.('property') as TreeSitterNode | null;
+      const firstProp = first.childForFieldName('property');
       return firstProp != null && firstProp.text === propName;
     }) !== -1;
   }
@@ -2443,7 +2429,7 @@ class TsSafetyAnalysis extends TsConstantResolution {
   }
 
   /** Evaluate a single expression node's safety, dispatching on its AST type. */
-  private evaluateSafeExpression(node: ASTNode, raw: TreeSitterNode, ctx: SafetyContext): boolean {
+  private evaluateSafeExpression(node: ASTNode, raw: SyntaxNode, ctx: SafetyContext): boolean {
     // Structural nodes (wrappers, binary, ternary) recurse into children.
     const structural = this.evaluateStructuralExpression(node, raw, ctx);
     if (structural !== null) return structural;
@@ -2478,7 +2464,7 @@ class TsSafetyAnalysis extends TsConstantResolution {
         return this.isSafeObject(raw, ctx);
       case 'subscript_expression':
         // Any element of a safe list (`TABLES[i]`) is safe, whatever the index.
-        return this.isSafeExpression(this.wrapRaw((raw as any).childForFieldName?.('object') ?? null), ctx);
+        return this.isSafeExpression(this.wrapRaw(raw.childForFieldName('object')), ctx);
       case 'member_expression':
         // `t.name` on a safe value (an element of a list of literals); a class
         // field (`this.X`) that a whitelist guard has validated before this
@@ -2501,7 +2487,7 @@ class TsSafetyAnalysis extends TsConstantResolution {
    *  leaf switch. */
   private evaluateStructuralExpression(
     node: ASTNode,
-    raw: TreeSitterNode,
+    raw: SyntaxNode,
     ctx: SafetyContext,
   ): boolean | null {
     switch (raw.type) {
@@ -2517,12 +2503,12 @@ class TsSafetyAnalysis extends TsConstantResolution {
       case 'non_null_expression':
       // `await f()` settles to what `f()` resolves to: an async helper's return.
       case 'await_expression': {
-        const inner = (raw as any).namedChild?.(0) as TreeSitterNode | null;
+        const inner = raw.namedChild(0);
         return this.isSafeExpression(this.wrapRaw(inner), ctx);
       }
       case 'ternary_expression': {
-        const consequence = (raw as any).childForFieldName?.('consequence') as TreeSitterNode | null;
-        const alternative = (raw as any).childForFieldName?.('alternative') as TreeSitterNode | null;
+        const consequence = raw.childForFieldName('consequence');
+        const alternative = raw.childForFieldName('alternative');
         return this.isSafeExpression(this.wrapRaw(consequence), ctx)
           && this.isSafeExpression(this.wrapRaw(alternative), ctx);
       }
@@ -2531,8 +2517,8 @@ class TsSafetyAnalysis extends TsConstantResolution {
         // flattened without recursion: one level per operator re-wrapped the
         // whole left subtree each time (quadratic — a 2,000-term generated
         // query exhausted the heap) and a long chain overflowed the stack.
-        const operands: TreeSitterNode[] = [];
-        const pending: (TreeSitterNode | null)[] = [raw];
+        const operands: SyntaxNode[] = [];
+        const pending: (SyntaxNode | null)[] = [raw];
         while (pending.length > 0) {
           const part = pending.pop() ?? null;
           if (!part) return false;
@@ -2579,11 +2565,11 @@ class TsSafetyAnalysis extends TsConstantResolution {
 
   /** An object literal of safe values; `x.name` on a safe value; `t` bound
    *  by `for (const t of xs)` over a safe list (see tsLiteralTables). */
-  private isSafeObject(raw: TreeSitterNode, ctx: SafetyContext): boolean {
+  private isSafeObject(raw: SyntaxNode, ctx: SafetyContext): boolean {
     return objectValuesSafe(raw, (n) => this.isSafeExpression(this.wrapRaw(n), ctx));
   }
 
-  private isSafeMemberOfSafeValue(raw: TreeSitterNode, ctx: SafetyContext): boolean {
+  private isSafeMemberOfSafeValue(raw: SyntaxNode, ctx: SafetyContext): boolean {
     const object = fieldReadOperand(raw);
     // A guard on the object checks the object, not each field: `validate(t)`
     // vouches for `t.name` only when it checks `.name` (memberCheckedByValidator).
@@ -2595,7 +2581,7 @@ class TsSafetyAnalysis extends TsConstantResolution {
     const binding = this.findVisibleBinding(raw, raw.text, ctx.ast);
     if (binding?.kind !== 'loop') return false;
     const source = constOfLoopSource(binding.forStatement, raw.text);
-    const judge = (n: TreeSitterNode): boolean => this.isSafeExpression(this.wrapRaw(n), ctx);
+    const judge = (n: SyntaxNode): boolean => this.isSafeExpression(this.wrapRaw(n), ctx);
     return source !== null && source.writes.every(judge) && judge(source.list);
   }
 
@@ -2629,7 +2615,7 @@ class TsSafetyAnalysis extends TsConstantResolution {
   /** Decide whether a call expression is provably safe to embed in SQL. */
   protected isSafeCallExpression(node: ASTNode, ctx: SafetyContext): boolean {
     const raw = getRawNode(node);
-    const fnNode = (raw as any).childForFieldName?.('function') as TreeSitterNode | null;
+    const fnNode = raw.childForFieldName('function');
     if (!fnNode) return false;
 
     // NOTE: manual quote-escaping (`x.replace(/'/g, "''")`) is deliberately NOT
@@ -2655,18 +2641,18 @@ class TsSafetyAnalysis extends TsConstantResolution {
    *  callback body is safe for every element. */
   protected isSafeMapJoin(node: ASTNode, ctx: SafetyContext): boolean {
     const raw = getRawNode(node);
-    const fnNode = (raw as any).childForFieldName?.('function') as TreeSitterNode | null;
+    const fnNode = raw.childForFieldName('function');
     if (!fnNode || fnNode.type !== 'member_expression') return false;
-    const joinProp = (fnNode as any).childForFieldName?.('property') as TreeSitterNode | null;
-    const joinObj = (fnNode as any).childForFieldName?.('object') as TreeSitterNode | null;
+    const joinProp = fnNode.childForFieldName('property');
+    const joinObj = fnNode.childForFieldName('object');
     if (!joinProp || !joinObj || joinProp.text !== 'join') return false;
     if (joinObj.type !== 'call_expression') return false;
 
-    const mapFn = (joinObj as any).childForFieldName?.('function') as TreeSitterNode | null;
-    const mapArgs = (joinObj as any).childForFieldName?.('arguments') as TreeSitterNode | null;
+    const mapFn = joinObj.childForFieldName('function');
+    const mapArgs = joinObj.childForFieldName('arguments');
     if (!mapFn || mapFn.type !== 'member_expression') return false;
-    const mapProp = (mapFn as any).childForFieldName?.('property') as TreeSitterNode | null;
-    const mapObj = (mapFn as any).childForFieldName?.('object') as TreeSitterNode | null;
+    const mapProp = mapFn.childForFieldName('property');
+    const mapObj = mapFn.childForFieldName('object');
     if (!mapProp || !mapObj || mapProp.text !== 'map') return false;
 
     const callback = mapArgs?.namedChildren[0] ?? null;
@@ -2702,10 +2688,10 @@ class TsSafetyAnalysis extends TsConstantResolution {
    *  is the documented "partial coverage" of the taint-aware detector. */
   protected isSafeJoin(node: ASTNode, ctx: SafetyContext): boolean {
     const raw = getRawNode(node);
-    const fnNode = (raw as any).childForFieldName?.('function') as TreeSitterNode | null;
+    const fnNode = raw.childForFieldName('function');
     if (!fnNode || fnNode.type !== 'member_expression') return false;
-    const joinProp = (fnNode as any).childForFieldName?.('property') as TreeSitterNode | null;
-    const joinObj = (fnNode as any).childForFieldName?.('object') as TreeSitterNode | null;
+    const joinProp = fnNode.childForFieldName('property');
+    const joinObj = fnNode.childForFieldName('object');
     if (!joinProp || !joinObj || joinProp.text !== 'join') return false;
 
     // The array being joined must be provably safe: a literal array, an
@@ -2723,7 +2709,7 @@ class TsSafetyAnalysis extends TsConstantResolution {
     }
 
     // The separator (first argument) must be safe too.
-    const args = (raw as any).childForFieldName?.('arguments') as TreeSitterNode | null;
+    const args = raw.childForFieldName('arguments');
     const sep = args?.namedChildren?.[0] ?? null;
     if (sep && !this.isSafeExpression(this.wrapRaw(sep), ctx)) return false;
 
@@ -2741,14 +2727,14 @@ class TsSafetyAnalysis extends TsConstantResolution {
       if (!safe) return;
       const raw = getRawNode(n);
       if (raw.type !== 'call_expression') return;
-      const fn = (raw as any).childForFieldName?.('function') as TreeSitterNode | null;
+      const fn = raw.childForFieldName('function');
       if (!fn || fn.type !== 'member_expression') return;
-      const prop = (fn as any).childForFieldName?.('property') as TreeSitterNode | null;
-      const obj = (fn as any).childForFieldName?.('object') as TreeSitterNode | null;
+      const prop = fn.childForFieldName('property');
+      const obj = fn.childForFieldName('object');
       if (!prop || !obj) return;
       if ((prop.text !== 'push' && prop.text !== 'unshift')
           || obj.type !== 'identifier' || obj.text !== name) return;
-      const args = (raw as any).childForFieldName?.('arguments') as TreeSitterNode | null;
+      const args = raw.childForFieldName('arguments');
       for (const a of (args?.namedChildren ?? [])) {
         if (!this.isSafeExpression(this.wrapRaw(a), ctx)) { safe = false; return; }
       }
@@ -2760,7 +2746,7 @@ class TsSafetyAnalysis extends TsConstantResolution {
    *  safe under the values passed at this call site. */
   protected isLocalFunctionCallSafe(node: ASTNode, ctx: SafetyContext): boolean {
     const raw = getRawNode(node);
-    const fnNode = (raw as any).childForFieldName?.('function') as TreeSitterNode | null;
+    const fnNode = raw.childForFieldName('function');
     if (!fnNode || fnNode.type !== 'identifier') return false;
     const calleeName = fnNode.text;
     if (!calleeName || ctx.seenFns.has(calleeName)) return false;
@@ -2779,12 +2765,12 @@ class TsSafetyAnalysis extends TsConstantResolution {
    *  already bound in `ctx` to the values passed at the call site. */
   protected isBodySafeUnderParams(fnNode: ASTNode, ctx: SafetyContext): boolean {
     const raw = getRawNode(fnNode);
-    const body = (raw as any).childForFieldName?.('body') as TreeSitterNode | null;
+    const body = raw.childForFieldName('body');
     if (!body) return false;
 
     if (body.type === 'statement_block') {
-      const returns: TreeSitterNode[] = [];
-      walkEach<TreeSitterNode>(body, (x) => x.namedChildren, (n) => {
+      const returns: SyntaxNode[] = [];
+      walkEach<SyntaxNode>(body, (x) => x.namedChildren, (n) => {
         if (n.type === 'return_statement') returns.push(n);
       });
       if (returns.length === 0) return false;
@@ -2837,7 +2823,7 @@ class TsSafetyAnalysis extends TsConstantResolution {
       || (enclosing && enclosing !== ctx.ast.root ? this.hasReassignment(ctx.ast.root, name, declLine) : false);
     if (reassigned) return false;
     const declRaw = getRawNode(declNode);
-    const valueRaw = (declRaw as any).childForFieldName?.('value') as TreeSitterNode | null;
+    const valueRaw = declRaw.childForFieldName('value');
     if (!valueRaw) return false;
     // A list or object is only as safe as what the file later puts in it.
     if (valueRaw.type === 'array' || valueRaw.type === 'object') {
@@ -2854,9 +2840,9 @@ class TsSafetyAnalysis extends TsConstantResolution {
 
 /** The names a node assigns (`x = …`, `x += …`) or increments (`x++`)
  *  anywhere inside it. */
-function tsWrittenNames(node: TreeSitterNode): Set<string> {
+function tsWrittenNames(node: SyntaxNode): Set<string> {
   const names = new Set<string>();
-  walkEach<TreeSitterNode>(node, (x) => x.namedChildren, (n) => {
+  walkEach<SyntaxNode>(node, (x) => x.namedChildren, (n) => {
     const target = n.type === 'assignment_expression' || n.type === 'augmented_assignment_expression'
       ? n.childForFieldName('left')
       : n.type === 'update_expression' ? n.childForFieldName('argument') : null;
@@ -2866,7 +2852,7 @@ function tsWrittenNames(node: TreeSitterNode): Set<string> {
 }
 
 /** `if (x.length === 0) break;` / `if (!x.length) return …`: the loop leaves when `x` is empty. Returns `x`, or null. */
-function tsLeavesWhenEmpty(stmt: TreeSitterNode): string | null {
+function tsLeavesWhenEmpty(stmt: SyntaxNode): string | null {
   const condition = stmt.childForFieldName('condition')?.text.replace(/[\s()]/g, '') ?? '';
   const m = /^(?:([\w.]+)\.length===?0|!([\w.]+)\.length)$/.exec(condition);
   const tested = m?.[1] ?? m?.[2];
@@ -2879,10 +2865,10 @@ function tsLeavesWhenEmpty(stmt: TreeSitterNode): string | null {
 }
 
 /** Does a TypeScript loop body drain pages: leave when a fetch is empty, and advance from the whole of it? */
-function tsDrainsPages(body: TreeSitterNode): boolean {
+function tsDrainsPages(body: SyntaxNode): boolean {
   const values = body.namedChildren
     .map((s) => (s?.type === 'expression_statement' ? s.namedChildren[0] : null))
-    .filter((e): e is TreeSitterNode => e?.type === 'assignment_expression' || e?.type === 'augmented_assignment_expression')
+    .filter((e): e is SyntaxNode => e?.type === 'assignment_expression' || e?.type === 'augmented_assignment_expression')
     .map((e) => e.childForFieldName('right')?.text ?? '');
   return body.namedChildren.some((s) => {
     const tested = s?.type === 'if_statement' ? tsLeavesWhenEmpty(s) : null;
@@ -2899,7 +2885,7 @@ const TS_WAIT_CALLEES = /^(?:sleep|delay|setTimeout)$/;
  * Promise((r) => setTimeout(r, ms))`)? A pause inside a branch or a `catch`
  * runs only on that path and does not count.
  */
-function tsWaitsEachPass(body: TreeSitterNode): boolean {
+function tsWaitsEachPass(body: SyntaxNode): boolean {
   return body.namedChildren.some((s) => {
     const expr = s?.type === 'expression_statement' ? s.namedChild(0) : null;
     const awaited = expr?.type === 'await_expression' ? expr.namedChild(0) : null;

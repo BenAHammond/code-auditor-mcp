@@ -15,7 +15,7 @@
  * - `v !== 'A' && v !== 'B'`, every literal identifier text.
  */
 
-import type { Node as TreeSitterNode } from 'web-tree-sitter';
+import type { SyntaxNode } from '../tree-sitter/syntaxTree.js';
 import { admitsOnlyIdentifierText } from '../identifierPattern.js';
 
 /** A function of the file: its parameter names (null for a pattern), the
@@ -23,25 +23,25 @@ import { admitsOnlyIdentifierText } from '../identifierPattern.js';
 export interface FileFunction {
   readonly params: ReadonlyArray<string | null>;
   readonly rest: string | null;
-  readonly body: TreeSitterNode;
+  readonly body: SyntaxNode;
 }
 
 const IDENTIFIER_TEXT = /^[A-Za-z_][A-Za-z0-9_]*$/;
 
-function unparen(n: TreeSitterNode): TreeSitterNode {
+function unparen(n: SyntaxNode): SyntaxNode {
   let x = n;
   while (x.type === 'parenthesized_expression' && x.namedChildren[0]) x = x.namedChildren[0];
   return x;
 }
 
-function rootOf(n: TreeSitterNode): TreeSitterNode {
+function rootOf(n: SyntaxNode): SyntaxNode {
   let x = n;
   while (x.parent) x = x.parent;
   return x;
 }
 
 /** `a`, `a.b.c` (non-computed members); null for anything else. */
-function memberPath(n: TreeSitterNode): string | null {
+function memberPath(n: SyntaxNode): string | null {
   // Read outward-in in a loop: a long `a.b.c…` chain must not overflow the stack.
   const properties: string[] = [];
   for (let x = unparen(n); ; ) {
@@ -56,7 +56,7 @@ function memberPath(n: TreeSitterNode): string | null {
 }
 
 /** The top-level declarations of a program, unwrapping `export`. */
-function topLevel(root: TreeSitterNode): TreeSitterNode[] {
+function topLevel(root: SyntaxNode): SyntaxNode[] {
   return root.namedChildren.map((s) => (s.type === 'export_statement' ? s.childForFieldName('declaration') ?? s : s));
 }
 
@@ -67,9 +67,9 @@ function topLevel(root: TreeSitterNode): TreeSitterNode[] {
  * @param name The function's name.
  * @returns Its parameters and body, or null (imported, or not a function).
  */
-export function fileFunction(anyNode: TreeSitterNode, name: string): FileFunction | null {
+export function fileFunction(anyNode: SyntaxNode, name: string): FileFunction | null {
   for (const decl of topLevel(rootOf(anyNode))) {
-    let fn: TreeSitterNode | null = null;
+    let fn: SyntaxNode | null = null;
     if (decl.type === 'function_declaration' && decl.childForFieldName('name')?.text === name) fn = decl;
     if (decl.type === 'lexical_declaration' && decl.text.startsWith('const')) {
       for (const d of decl.namedChildren) {
@@ -91,14 +91,14 @@ export function fileFunction(anyNode: TreeSitterNode, name: string): FileFunctio
 }
 
 /** `...name` (JS `rest_pattern`, or TS's parameter wrapping one): `name`. */
-function restName(p: TreeSitterNode | undefined): string | null {
+function restName(p: SyntaxNode | undefined): string | null {
   const pattern = p?.type === 'rest_pattern' ? p : p?.childForFieldName('pattern');
   const id = pattern?.type === 'rest_pattern' ? pattern.namedChildren.find((c) => c.type === 'identifier') : null;
   return id?.text ?? null;
 }
 
 /** The regex literal `n` is, or a top-level `const` holding one. */
-function regexOf(n: TreeSitterNode): TreeSitterNode | null {
+function regexOf(n: SyntaxNode): SyntaxNode | null {
   const x = unparen(n);
   if (x.type === 'regex') return x;
   if (x.type !== 'identifier') return null;
@@ -115,7 +115,7 @@ function regexOf(n: TreeSitterNode): TreeSitterNode | null {
 }
 
 /** `RE.test(path)`, `RE` admitting only identifier text. */
-function isIdentifierTest(call: TreeSitterNode, path: string): boolean {
+function isIdentifierTest(call: SyntaxNode, path: string): boolean {
   if (call.type !== 'call_expression') return false;
   const fn = call.childForFieldName('function');
   if (fn?.type !== 'member_expression' || fn.childForFieldName('property')?.text !== 'test') return false;
@@ -125,7 +125,7 @@ function isIdentifierTest(call: TreeSitterNode, path: string): boolean {
   return admitsOnlyIdentifierText(regex.childForFieldName('pattern')?.text ?? '', regex.childForFieldName('flags')?.text ?? '');
 }
 
-function split(n: TreeSitterNode, operator: string): TreeSitterNode[] {
+function split(n: SyntaxNode, operator: string): SyntaxNode[] {
   const x = unparen(n);
   if (x.type === 'binary_expression' && x.childForFieldName('operator')?.text === operator) {
     return [...split(x.childForFieldName('left')!, operator), ...split(x.childForFieldName('right')!, operator)];
@@ -135,7 +135,7 @@ function split(n: TreeSitterNode, operator: string): TreeSitterNode[] {
 
 /** `pred(path)`: a function of the file whose body returns a conjunction
  *  holding an identifier test of its parameter. */
-function isIdentifierPredicate(call: TreeSitterNode, path: string): boolean {
+function isIdentifierPredicate(call: SyntaxNode, path: string): boolean {
   if (call.type !== 'call_expression') return false;
   const callee = call.childForFieldName('function');
   if (callee?.type !== 'identifier') return false;
@@ -151,7 +151,7 @@ function isIdentifierPredicate(call: TreeSitterNode, path: string): boolean {
 }
 
 /** `path !== 'A' && path !== 'B'` (or `!=`), every literal identifier text. */
-function isAllowlist(term: TreeSitterNode, path: string): boolean {
+function isAllowlist(term: SyntaxNode, path: string): boolean {
   return split(term, '&&').every((t) => {
     if (t.type !== 'binary_expression' || !['!==', '!='].includes(t.childForFieldName('operator')?.text ?? '')) return false;
     const left = unparen(t.childForFieldName('left')!);
@@ -166,7 +166,7 @@ function isAllowlist(term: TreeSitterNode, path: string): boolean {
  *  identifier text (`{ users: …, 'orders': … }`), with no spread or computed
  *  key. A value read from it by a key exists only for such a key — or for an
  *  inherited one (`constructor`), which is identifier text too. */
-function isIdentifierKeyedTable(n: TreeSitterNode): boolean {
+function isIdentifierKeyedTable(n: SyntaxNode): boolean {
   const x = unparen(n);
   if (x.type !== 'identifier') return false;
   for (const decl of topLevel(rootOf(x))) {
@@ -191,7 +191,7 @@ function isIdentifierKeyedTable(n: TreeSitterNode): boolean {
 }
 
 /** `TABLE[path]`, `TABLE` an identifier-keyed table. */
-function isTableLookup(n: TreeSitterNode, path: string): boolean {
+function isTableLookup(n: SyntaxNode, path: string): boolean {
   const x = unparen(n);
   if (x.type !== 'subscript_expression') return false;
   const index = x.childForFieldName('index');
@@ -200,9 +200,9 @@ function isTableLookup(n: TreeSitterNode, path: string): boolean {
 
 /** Is a term true whenever a value read from a table is missing: `!v`,
  *  `v === undefined`, `v == null` (and `!TABLE[path]` itself)? */
-function rejectsMissing(term: TreeSitterNode, path: string, lookups: ReadonlySet<string>): boolean {
+function rejectsMissing(term: SyntaxNode, path: string, lookups: ReadonlySet<string>): boolean {
   const x = unparen(term);
-  const isRead = (n: TreeSitterNode) => {
+  const isRead = (n: SyntaxNode) => {
     const y = unparen(n);
     return (y.type === 'identifier' && lookups.has(y.text)) || isTableLookup(y, path);
   };
@@ -211,13 +211,13 @@ function rejectsMissing(term: TreeSitterNode, path: string, lookups: ReadonlySet
   const op = x.childForFieldName('operator')?.text;
   const left = x.childForFieldName('left')!;
   const right = x.childForFieldName('right')!;
-  const missing = (n: TreeSitterNode) =>
+  const missing = (n: SyntaxNode) =>
     (op === '===' && unparen(n).type === 'undefined') || (op === '==' && ['undefined', 'null'].includes(unparen(n).type));
   return (isRead(left) && missing(right)) || (isRead(right) && missing(left));
 }
 
 /** Is a condition term true whenever `path` is not identifier text? */
-function rejectsUnlessIdentifier(term: TreeSitterNode, path: string, lookups: ReadonlySet<string> = new Set()): boolean {
+function rejectsUnlessIdentifier(term: SyntaxNode, path: string, lookups: ReadonlySet<string> = new Set()): boolean {
   const x = unparen(term);
   if (rejectsMissing(x, path, lookups)) return true;
   if (x.type === 'unary_expression' && x.childForFieldName('operator')?.text === '!') {
@@ -228,7 +228,7 @@ function rejectsUnlessIdentifier(term: TreeSitterNode, path: string, lookups: Re
 }
 
 /** The statements of a block, or the one statement that stands for it. */
-function statementsOf(n: TreeSitterNode | null): TreeSitterNode[] {
+function statementsOf(n: SyntaxNode | null): SyntaxNode[] {
   if (!n) return [];
   return n.type === 'statement_block' ? n.namedChildren.filter((c) => c.type !== 'comment') : [n];
 }
@@ -236,7 +236,7 @@ function statementsOf(n: TreeSitterNode | null): TreeSitterNode[] {
 /** `for (const v of list) if (<rejects v>) throw …`: every element of `list`
  *  is checked. The loop body must be that one `if`, so no element is skipped
  *  (`continue`) or stops the loop early (`break`). */
-function throwsUnlessEachIdentifier(statement: TreeSitterNode, list: string): boolean {
+function throwsUnlessEachIdentifier(statement: SyntaxNode, list: string): boolean {
   if (statement.type !== 'for_in_statement' || statement.childForFieldName('operator')?.text !== 'of') return false;
   const right = statement.childForFieldName('right');
   const left = statement.childForFieldName('left');
@@ -247,7 +247,7 @@ function throwsUnlessEachIdentifier(statement: TreeSitterNode, list: string): bo
 
 /** Does an `if` throw whenever `path` is not identifier text? `lookups`
  *  are the `const`s holding `TABLE[path]` (see {@link isTableLookup}). */
-function throwsUnlessIdentifier(statement: TreeSitterNode, path: string, lookups: ReadonlySet<string> = new Set()): boolean {
+function throwsUnlessIdentifier(statement: SyntaxNode, path: string, lookups: ReadonlySet<string> = new Set()): boolean {
   if (statement.type !== 'if_statement' || statement.childForFieldName('alternative')) return false;
   const consequence = statement.childForFieldName('consequence');
   const inner = consequence?.type === 'statement_block' ? consequence.namedChildren.filter((c) => c.type !== 'comment') : consequence ? [consequence] : [];
@@ -258,8 +258,8 @@ function throwsUnlessIdentifier(statement: TreeSitterNode, path: string, lookups
 
 /** A call a statement makes for its effect or binds to a `const`: `g(x);`,
  *  `const c = g(x);`, `await g(x);`. */
-function statementCall(statement: TreeSitterNode): TreeSitterNode | null {
-  let value: TreeSitterNode | null = null;
+function statementCall(statement: SyntaxNode): SyntaxNode | null {
+  let value: SyntaxNode | null = null;
   if (statement.type === 'expression_statement') value = statement.namedChildren[0] ?? null;
   if (statement.type === 'lexical_declaration') {
     const decls = statement.namedChildren.filter((c) => c.type === 'variable_declarator');
@@ -271,7 +271,7 @@ function statementCall(statement: TreeSitterNode): TreeSitterNode | null {
 }
 
 /** The `const` a statement binds to `TABLE[path]`, or null. */
-function boundLookup(statement: TreeSitterNode, path: string): string | null {
+function boundLookup(statement: SyntaxNode, path: string): string | null {
   if (statement.type !== 'lexical_declaration' || !statement.text.startsWith('const')) return null;
   const decls = statement.namedChildren.filter((c) => c.type === 'variable_declarator');
   const name = decls.length === 1 ? decls[0].childForFieldName('name') : null;
@@ -285,11 +285,11 @@ const MAX_DELEGATION = 4;
 const NESTED_FUNCTIONS = new Set(['function_declaration', 'function_expression', 'arrow_function', 'method_definition', 'class_declaration']);
 
 /** Could a statement return normally (a `return` outside a nested function)? */
-function mayReturn(n: TreeSitterNode): boolean {
+function mayReturn(n: SyntaxNode): boolean {
   // Iterative: a deep expression chain must not overflow the stack.
-  const stack: TreeSitterNode[] = [n];
+  const stack: SyntaxNode[] = [n];
   while (stack.length > 0) {
-    const node = stack.pop() as TreeSitterNode;
+    const node = stack.pop() as SyntaxNode;
     if (node.type === 'return_statement') return true;
     if (NESTED_FUNCTIONS.has(node.type)) continue;
     for (const child of node.namedChildren) if (child) stack.push(child);
@@ -334,7 +334,7 @@ function validates(fn: FileFunction, index: number, rest: string, depth: number)
 
 /** Is the statement a call `g(…, path, …)` to a function of the file that
  *  validates its argument at that position? */
-function delegatesTo(statement: TreeSitterNode, path: string, depth: number): boolean {
+function delegatesTo(statement: SyntaxNode, path: string, depth: number): boolean {
   const call = statementCall(statement);
   const callee = call?.childForFieldName('function');
   if (!call || callee?.type !== 'identifier') return false;
@@ -344,7 +344,7 @@ function delegatesTo(statement: TreeSitterNode, path: string, depth: number): bo
 }
 
 /** The body of the nearest function enclosing `n`, or the program. */
-function enclosingBody(n: TreeSitterNode): TreeSitterNode {
+function enclosingBody(n: SyntaxNode): SyntaxNode {
   for (let x = n.parent; x; x = x.parent) {
     if (NESTED_FUNCTIONS.has(x.type) && x.type !== 'class_declaration') return x.childForFieldName('body') ?? x;
     if (!x.parent) return x;
@@ -353,11 +353,11 @@ function enclosingBody(n: TreeSitterNode): TreeSitterNode {
 }
 
 /** Is `path` (or a prefix of it) assigned in `root`, at or after `from`? */
-function assigns(root: TreeSitterNode, path: string, from = 0): boolean {
+function assigns(root: SyntaxNode, path: string, from = 0): boolean {
   // Iterative: a deep expression chain must not overflow the stack.
-  const stack: TreeSitterNode[] = [root];
+  const stack: SyntaxNode[] = [root];
   while (stack.length > 0) {
-    const node = stack.pop() as TreeSitterNode;
+    const node = stack.pop() as SyntaxNode;
     if (node.startIndex >= from && (node.type === 'assignment_expression' || node.type === 'augmented_assignment_expression')) {
       const left = node.childForFieldName('left');
       const target = left ? memberPath(left) : null;
@@ -378,7 +378,7 @@ function assigns(root: TreeSitterNode, path: string, from = 0): boolean {
  * @param member The member expression read.
  * @returns True when such a validator call guards the read.
  */
-export function memberCheckedByValidator(member: TreeSitterNode): boolean {
+export function memberCheckedByValidator(member: SyntaxNode): boolean {
   const path = memberPath(member);
   if (!path || !path.includes('.')) return false;
   const scope = enclosingBody(member);
@@ -423,7 +423,7 @@ export interface ImportedName {
  * @param localName The name used in the file.
  * @returns The import, or null when no value import binds the name.
  */
-export function importedName(anyNode: TreeSitterNode, localName: string): ImportedName | null {
+export function importedName(anyNode: SyntaxNode, localName: string): ImportedName | null {
   for (const statement of rootOf(anyNode).namedChildren) {
     if (statement.type !== 'import_statement' || /^import\s+type\b/.test(statement.text)) continue;
     const source = statement.childForFieldName('source');
@@ -455,7 +455,7 @@ export function importedName(anyNode: TreeSitterNode, localName: string): Import
  * @returns The import, or null for anything else (a function of the file, a
  *   method of an object, a global).
  */
-export function importedCallee(fn: TreeSitterNode): ImportedName | null {
+export function importedCallee(fn: SyntaxNode): ImportedName | null {
   if (fn.type === 'identifier') {
     const from = importedName(fn, fn.text);
     return from && from.name !== '*' ? from : null;
@@ -477,7 +477,7 @@ export function importedCallee(fn: TreeSitterNode): ImportedName | null {
  * @param name The exported function's local name.
  * @returns The positions, ascending; empty when it checks none or is not a function of the file.
  */
-export function validatedPositions(anyNode: TreeSitterNode, name: string): number[] {
+export function validatedPositions(anyNode: SyntaxNode, name: string): number[] {
   const fn = fileFunction(anyNode, name);
   if (!fn) return [];
   return fn.params.map((_, i) => i).filter((i) => validatesArgument(fn, i));

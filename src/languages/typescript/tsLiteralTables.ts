@@ -6,7 +6,7 @@
  */
 
 import { walkEach } from '../astWalk.js';
-import type { Node as TreeSitterNode } from 'web-tree-sitter';
+import type { SyntaxNode } from '../tree-sitter/syntaxTree.js';
 
 /** Methods that put new contents into an array, Set, Map or object. */
 const CONTENT_MUTATORS = new Set(['push', 'unshift', 'splice', 'fill', 'copyWithin', 'set', 'add']);
@@ -22,7 +22,7 @@ const ACCESS_TYPES = new Set(['member_expression', 'subscript_expression', 'pare
  * @param isSafe - The caller's safety judgement.
  * @returns True when the literal holds only safe values.
  */
-export function objectValuesSafe(raw: TreeSitterNode, isSafe: (n: TreeSitterNode) => boolean): boolean {
+export function objectValuesSafe(raw: SyntaxNode, isSafe: (n: SyntaxNode) => boolean): boolean {
   return raw.namedChildren.every((member) => {
     if (!member || member.type === 'comment') return true;
     if (member.type === 'spread_element') return member.namedChild(0) !== null && isSafe(member.namedChild(0)!);
@@ -42,7 +42,7 @@ export function objectValuesSafe(raw: TreeSitterNode, isSafe: (n: TreeSitterNode
  * @param raw - A `member_expression` node.
  * @returns The operand to judge, or null.
  */
-export function fieldReadOperand(raw: TreeSitterNode): TreeSitterNode | null {
+export function fieldReadOperand(raw: SyntaxNode): SyntaxNode | null {
   const object = raw.childForFieldName('object');
   if (!object || !['identifier', 'member_expression', 'subscript_expression'].includes(object.type)) return null;
   return raw.childForFieldName('property')?.type === 'property_identifier' ? object : null;
@@ -58,7 +58,7 @@ export function fieldReadOperand(raw: TreeSitterNode): TreeSitterNode | null {
  * @param name - The bound name.
  * @returns The list and the body's writes, or null.
  */
-export function constOfLoopSource(loop: TreeSitterNode, name: string): { list: TreeSitterNode; writes: TreeSitterNode[] } | null {
+export function constOfLoopSource(loop: SyntaxNode, name: string): { list: SyntaxNode; writes: SyntaxNode[] } | null {
   if (loop.childForFieldName('kind')?.text !== 'const' || loop.childForFieldName('operator')?.text !== 'of') return null;
   if (loop.childForFieldName('left')?.type !== 'identifier') return null;
   const list = loop.childForFieldName('right');
@@ -68,7 +68,7 @@ export function constOfLoopSource(loop: TreeSitterNode, name: string): { list: T
 }
 
 /** The identifier a chain of field and element reads starts from. */
-function accessRoot(n: TreeSitterNode | null): string | null {
+function accessRoot(n: SyntaxNode | null): string | null {
   let cur = n;
   while (cur && ACCESS_TYPES.has(cur.type)) {
     cur = cur.type === 'parenthesized_expression' || cur.type === 'non_null_expression' ? cur.namedChild(0) : cur.childForFieldName('object');
@@ -85,10 +85,10 @@ function accessRoot(n: TreeSitterNode | null): string | null {
  * @param name - The list or object's name.
  * @returns The written values, or null when a write's value can't be read.
  */
-export function contentWrites(node: TreeSitterNode, name: string): TreeSitterNode[] | null {
-  const out: TreeSitterNode[] = [];
+export function contentWrites(node: SyntaxNode, name: string): SyntaxNode[] | null {
+  const out: SyntaxNode[] = [];
   let unreadable = false;
-  walkEach<TreeSitterNode>(node, (x) => x.namedChildren, (n) => {
+  walkEach<SyntaxNode>(node, (x) => x.namedChildren, (n) => {
     if (n.type === 'assignment_expression' || n.type === 'augmented_assignment_expression') {
       const left = n.childForFieldName('left');
       if (left && left.type !== 'identifier' && accessRoot(left) === name) {
@@ -98,7 +98,7 @@ export function contentWrites(node: TreeSitterNode, name: string): TreeSitterNod
       }
     } else if (n.type === 'call_expression') {
       const fn = n.childForFieldName('function');
-      const args = n.childForFieldName('arguments')?.namedChildren.filter((a): a is TreeSitterNode => !!a && a.type !== 'comment') ?? [];
+      const args = n.childForFieldName('arguments')?.namedChildren.filter((a): a is SyntaxNode => !!a && a.type !== 'comment') ?? [];
       if (fn?.type === 'member_expression') {
         const method = fn.childForFieldName('property')?.text ?? '';
         if (CONTENT_MUTATORS.has(method) && accessRoot(fn.childForFieldName('object')) === name) out.push(...args);

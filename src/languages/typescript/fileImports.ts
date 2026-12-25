@@ -9,7 +9,7 @@ import { walkAST, getNodeText, getFieldNode } from '../adapterBridge.js';
 import type { AST, ASTNode } from '../types.js';
 import type { FileImportsFact } from '../../facts/imports.js';
 import { getRawNode } from '../tree-sitter/rawNode.js';
-import type { Node as TreeSitterNode } from 'web-tree-sitter';
+import type { SyntaxNode } from '../tree-sitter/syntaxTree.js';
 
 /**
  * Detect a dynamic `import('…')`/`require('…')` call expression (re-homed from
@@ -126,7 +126,7 @@ function collectFileInfo(
 }
 
 /** A raw tree-sitter node: the bridge AST drops the `type` keyword this walk needs. */
-type RawNode = TreeSitterNode;
+type RawNode = SyntaxNode;
 
 /** The module specifier of an import/export statement's `source` string. */
 function rawSpecifier(node: RawNode): string | null {

@@ -11,15 +11,14 @@
  */
 
 import { walkASTNodes } from './astWalk.js';
-import { collectParseErrors } from './tree-sitter/parseErrors.js';
-import type { AST, ASTNode, SourceLocation } from './types.js';
+import type { AST, ASTNode } from './types.js';
 import { LanguageRegistry } from './LanguageRegistry.js';
-import { toASTNode } from './tree-sitter/converter.js';
 import { getRawNode } from './tree-sitter/rawNode.js';
 import { cyclomaticComplexity } from './complexity.js';
 import { TS_COMPLEXITY } from './typescript/complexitySyntax.js';
 import { getParser, isInitialized } from './tree-sitter/parser.js';
 import { parseJsonSource } from './json/JsonAdapter.js';
+import { astFromParse } from './tree-sitter/astFromParse.js';
 
 // ---------------------------------------------------------------------------
 // Guards
@@ -86,12 +85,7 @@ function parseWithTreeSitter(filePath: string, content: string): AST | null {
   const tree = parser.parse(content);
   if (!tree) return null;
 
-  const root = toASTNode(tree.rootNode, undefined, lang);
-
-  const errors: Array<{ message: string; location: SourceLocation; severity: 'error' | 'warning' }> = [];
-  errors.push(...collectParseErrors(tree.rootNode));
-
-  return { root, language: lang, filePath, errors, dispose: () => tree.delete() };
+  return astFromParse(tree, content, filePath, lang);
 }
 
 // ---------------------------------------------------------------------------

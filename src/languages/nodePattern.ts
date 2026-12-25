@@ -3,7 +3,6 @@
  * `findNodes`: type, name, child, parent and custom-predicate clauses.
  */
 import type { ASTNode, NodePattern } from './types.js';
-import { getRawNode } from './tree-sitter/rawNode.js';
 
 /**
  * True when `node` satisfies every clause of `pattern`.
@@ -19,7 +18,9 @@ export function matchesNodePattern(
 ): boolean {
   if (pattern.type !== undefined) {
     const types = Array.isArray(pattern.type) ? pattern.type : [pattern.type];
-    if (!types.includes(getRawNode(node).type)) return false;
+    // An ASTNode's type is its grammar node type, copied at conversion: no
+    // round trip to the parser per node tested.
+    if (!types.includes(node.type)) return false;
   }
 
   if (pattern.name !== undefined) {

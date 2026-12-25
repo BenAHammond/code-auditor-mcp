@@ -6,7 +6,7 @@
  * so the readers never name a grammar node and every language answers alike.
  */
 
-import type { Node as TreeSitterNode } from 'web-tree-sitter';
+import type { SyntaxNode } from './tree-sitter/syntaxTree.js';
 import type { ASTNode, AssignmentParts, BinaryParts, CallTarget, ConditionalParts, DeclaredValue, ForEachParts, MemberAccess, RecordEntry, RecordParts } from './types.js';
 import { getRawNode } from './tree-sitter/rawNode.js';
 import { stripSqlQuotes } from './provenance/sqlLiteral.js';
@@ -106,7 +106,7 @@ export interface RecordShape {
 }
 
 /** The wrapped child of `node` backed by the raw node `raw`. */
-function wrapped(node: ASTNode, raw: TreeSitterNode | null): ASTNode | null {
+function wrapped(node: ASTNode, raw: SyntaxNode | null): ASTNode | null {
   if (!raw) return null;
   return node.children?.find((c) => getRawNode(c).id === raw.id) ?? null;
 }
@@ -135,7 +135,7 @@ export function memberAccessOf(grammar: ShapeGrammar, node: ASTNode): MemberAcce
  * @returns The grouped expression, or null for anything that is not a grouping.
  */
 export function groupedExpressionOf(grammar: ShapeGrammar, node: ASTNode): ASTNode | null {
-  return grammar.parentheses?.has(getRawNode(node).type) ? soleOperand(node) : null;
+  return grammar.parentheses?.has(node.type) ? soleOperand(node) : null;
 }
 
 /**
@@ -146,7 +146,7 @@ export function groupedExpressionOf(grammar: ShapeGrammar, node: ASTNode): ASTNo
  * @returns The awaited expression, or null for anything that is not an await.
  */
 export function awaitedExpressionOf(grammar: ShapeGrammar, node: ASTNode): ASTNode | null {
-  return grammar.awaits?.has(getRawNode(node).type) ? soleOperand(node) : null;
+  return grammar.awaits?.has(node.type) ? soleOperand(node) : null;
 }
 
 /**
@@ -158,7 +158,7 @@ export function awaitedExpressionOf(grammar: ShapeGrammar, node: ASTNode): ASTNo
  * @returns The asserted expression, or null for anything that is not a type assertion.
  */
 export function assertedExpressionOf(grammar: ShapeGrammar, node: ASTNode): ASTNode | null {
-  return grammar.assertions?.has(getRawNode(node).type) ? soleOperand(node) : null;
+  return grammar.assertions?.has(node.type) ? soleOperand(node) : null;
 }
 
 /**
@@ -189,7 +189,7 @@ export function forEachPartsOf(grammar: ShapeGrammar, loop: ASTNode): ForEachPar
   if (!shape) return null;
   const body = wrapped(loop, raw.childForFieldName(shape.body));
   let holder: ASTNode | null = loop;
-  if (shape.clause) holder = (loop.children ?? []).find((c) => getRawNode(c).type === shape.clause) ?? null;
+  if (shape.clause) holder = (loop.children ?? []).find((c) => c.type === shape.clause) ?? null;
   if (!holder || !body) return null;
   const rawHolder = getRawNode(holder);
   const iterable = wrapped(holder, rawHolder.childForFieldName(shape.iterable));
@@ -238,7 +238,7 @@ export function declaredValuesOf(grammar: ShapeGrammar, node: ASTNode): Declared
 export function assignedValuesOf(grammar: ShapeGrammar, node: ASTNode): ASTNode[] | null {
   const parts = assignmentPartsOf(grammar, node);
   if (parts) return parts.values;
-  if (!grammar.declarationGroups?.has(getRawNode(node).type)) return null;
+  if (!grammar.declarationGroups?.has(node.type)) return null;
   return (node.children ?? []).flatMap((c) => assignedValuesOf(grammar, c) ?? []);
 }
 
@@ -280,7 +280,7 @@ export function recordPartsOf(grammar: ShapeGrammar, node: ASTNode): RecordParts
   const namedType = rawType && shape.namedTypes?.has(rawType.type) ? wrapped(node, rawType) : null;
   const entries: RecordEntry[] = [];
   for (const entry of body.children ?? []) {
-    const type = getRawNode(entry).type;
+    const type = entry.type;
     const keyField = shape.entries[type];
     const key = keyField === undefined ? null : entryPart(shape, entry, keyField);
     if (!key) continue;
@@ -294,7 +294,7 @@ export function recordPartsOf(grammar: ShapeGrammar, node: ASTNode): RecordParts
 function entryPart(shape: RecordShape, entry: ASTNode, field: string): ASTNode | null {
   if (field === '') return entry;
   const part = wrapped(entry, getRawNode(entry).childForFieldName(field));
-  if (!part || getRawNode(part).type !== shape.keyWrapper) return part;
+  if (!part || part.type !== shape.keyWrapper) return part;
   return part.children?.find((c) => getRawNode(c).isNamed) ?? part;
 }
 
@@ -331,7 +331,7 @@ export function conditionalPartsOf(grammar: ShapeGrammar, node: ASTNode): Condit
 }
 
 /** The wrapped nodes under `field` of `node`, with list nodes opened into their named items. */
-function fieldItems(grammar: ShapeGrammar, node: ASTNode, raw: TreeSitterNode, field: string): ASTNode[] {
+function fieldItems(grammar: ShapeGrammar, node: ASTNode, raw: SyntaxNode, field: string): ASTNode[] {
   const out: ASTNode[] = [];
   for (const child of raw.childrenForFieldName(field)) {
     if (!child) continue;
@@ -357,13 +357,13 @@ export function callTargetOf(grammar: ShapeGrammar, call: ASTNode): CallTarget |
   const field = grammar.calls[raw.type];
   if (!field) return null;
   let callee = wrapped(call, raw.childForFieldName(field));
-  while (callee && grammar.calleeWrappers?.has(getRawNode(callee).type)) {
+  while (callee && grammar.calleeWrappers?.has(callee.type)) {
     callee = wrapped(callee, getRawNode(callee).namedChildren.at(-1) ?? null);
   }
   if (!callee) return { callee: null, receiver: null, name: null };
   const member = memberAccessOf(grammar, callee);
   if (member) return { callee, receiver: member.object, name: member.property };
-  return { callee, receiver: null, name: grammar.identifiers.has(getRawNode(callee).type) ? getRawNode(callee).text : null };
+  return { callee, receiver: null, name: grammar.identifiers.has(callee.type) ? getRawNode(callee).text : null };
 }
 
 /**
@@ -396,7 +396,7 @@ export function literalPiecesOf(grammar: ShapeGrammar, node: ASTNode): (string |
   const isString = grammar.escapedStrings.has(raw.type) || grammar.rawStrings.has(raw.type)
     || (grammar.templates?.has(raw.type) ?? false) || grammar.contentFields?.[raw.type] !== undefined;
   if (!isString) return null;
-  return raw.namedChildren.filter((c): c is TreeSitterNode => c !== null).map((c) => (grammar.interpolations.has(c.type) ? null : c.text));
+  return raw.namedChildren.filter((c): c is SyntaxNode => c !== null).map((c) => (grammar.interpolations.has(c.type) ? null : c.text));
 }
 
 /**
@@ -407,7 +407,7 @@ export function literalPiecesOf(grammar: ShapeGrammar, node: ASTNode): (string |
  * @returns true for a template literal; always false in a language without them.
  */
 export function isTemplateLiteralOf(grammar: ShapeGrammar, node: ASTNode): boolean {
-  return grammar.templates?.has(getRawNode(node).type) ?? false;
+  return grammar.templates?.has(node.type) ?? false;
 }
 
 /**
@@ -451,7 +451,7 @@ export function objectKeysOf(grammar: ShapeGrammar, node: ASTNode): string[] | n
 }
 
 /** A key node's name: a bare name as written, a string key unquoted; null for a computed key. */
-function keyName(grammar: ShapeGrammar, key: TreeSitterNode): string | null {
+function keyName(grammar: ShapeGrammar, key: SyntaxNode): string | null {
   if (grammar.escapedStrings.has(key.type) || grammar.rawStrings.has(key.type) || grammar.contentFields?.[key.type]) {
     return key.text.slice(1, -1) || null;
   }
@@ -543,7 +543,7 @@ export function withShapes<TBase extends Constructor>(Base: TBase, grammar: Shap
     }
 
     returnedValue(node: ASTNode): ASTNode | null {
-      if (!grammar.returns?.has(getRawNode(node).type)) return null;
+      if (!grammar.returns?.has(node.type)) return null;
       return wrapped(node, getRawNode(node).firstNamedChild);
     }
 

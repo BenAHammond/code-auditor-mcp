@@ -14,13 +14,13 @@
  * its tree-sitter node be collected.
  */
 
-import type { Node as TreeSitterNode } from 'web-tree-sitter';
+import type { SyntaxNode } from './syntaxTree.js';
 import type { ASTNode } from '../types.js';
 
-const rawNodes = new WeakMap<ASTNode, TreeSitterNode>();
+const rawNodes = new WeakMap<ASTNode, SyntaxNode>();
 
 /** Register the tree-sitter node backing an `ASTNode` (called by `toASTNode`). */
-export function registerRawNode(astNode: ASTNode, raw: TreeSitterNode): void {
+export function registerRawNode(astNode: ASTNode, raw: SyntaxNode): void {
   rawNodes.set(astNode, raw);
 }
 
@@ -37,7 +37,7 @@ export function registerRawNode(astNode: ASTNode, raw: TreeSitterNode): void {
  * @param node The `ASTNode` whose backing tree-sitter node is requested.
  * @returns The registered tree-sitter node.
  */
-export function getRawNode(node: ASTNode): TreeSitterNode {
+export function getRawNode(node: ASTNode): SyntaxNode {
   const raw = rawNodes.get(node);
   if (!raw) {
     throw new Error('ASTNode is not backed by a registered tree-sitter node');

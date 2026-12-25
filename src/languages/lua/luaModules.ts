@@ -30,7 +30,7 @@
 
 import { readFileSync, readdirSync } from 'node:fs';
 import path from 'node:path';
-import type { Node as TreeSitterNode } from 'web-tree-sitter';
+import type { SyntaxNode } from '../tree-sitter/syntaxTree.js';
 import { luaVariablePath, type LuaFunctionEntry } from './luaSyntax.js';
 
 /** A `require` with a literal module name. */
@@ -90,17 +90,17 @@ export interface LuaModuleReading {
 const NS = 'ns';
 
 /** `local function f` — the declaration opens with the `local` keyword. */
-function isLocalDeclaration(node: TreeSitterNode): boolean {
+function isLocalDeclaration(node: SyntaxNode): boolean {
   return node.children[0]?.type === 'local';
 }
 
-function walk(node: TreeSitterNode, visit: (n: TreeSitterNode) => void): void {
+function walk(node: SyntaxNode, visit: (n: SyntaxNode) => void): void {
   visit(node);
   for (const c of node.namedChildren) walk(c, visit);
 }
 
 /** The first named, non-comment child of a node. */
-function firstOperand(node: TreeSitterNode | null): TreeSitterNode | null {
+function firstOperand(node: SyntaxNode | null): SyntaxNode | null {
   return node?.namedChildren.find((c) => c.type !== 'comment') ?? null;
 }
 
@@ -111,7 +111,7 @@ function firstOperand(node: TreeSitterNode | null): TreeSitterNode | null {
  * @returns The literal module name, the computed argument's text, or null when
  *   the call is not a `require`.
  */
-function readRequire(call: TreeSitterNode): { specifier: string } | { expression: string } | null {
+function readRequire(call: SyntaxNode): { specifier: string } | { expression: string } | null {
   const name = call.childForFieldName('name');
   if (name?.type !== 'identifier' || name.text !== 'require') return null;
   const arg = firstOperand(call.childForFieldName('arguments'));
@@ -130,7 +130,7 @@ function splitRoot(written: string): [string, string] {
 }
 
 /** The two lists of an assignment statement. */
-function assignmentLists(stmt: TreeSitterNode): { targets: TreeSitterNode[]; values: TreeSitterNode[] } {
+function assignmentLists(stmt: SyntaxNode): { targets: SyntaxNode[]; values: SyntaxNode[] } {
   const targets = stmt.namedChildren.find((c) => c.type === 'variable_list');
   const values = stmt.namedChildren.find((c) => c.type === 'expression_list');
   return {
@@ -152,7 +152,7 @@ interface ChunkScan {
   hasReturn: boolean;
 }
 
-function scanChunk(root: TreeSitterNode): ChunkScan {
+function scanChunk(root: SyntaxNode): ChunkScan {
   const scan: ChunkScan = { nsName: null, prefixes: new Map(), locals: new Set(), assigned: [], hasReturn: false };
   const statements = root.namedChildren;
 
@@ -217,7 +217,7 @@ function toNamespacePath(written: string, scan: Pick<ChunkScan, 'nsName' | 'pref
 const PATH_NODES = new Set(['identifier', 'dot_index_expression', 'method_index_expression', 'bracket_index_expression']);
 
 /** An index expression's field (`b` in `a.b`, `m` in `a:m`) — a key, not a variable read. */
-function isIndexKey(node: TreeSitterNode): boolean {
+function isIndexKey(node: SyntaxNode): boolean {
   const parent = node.parent;
   if (!parent || !PATH_NODES.has(parent.type) || parent.type === 'identifier') return false;
   return parent.childForFieldName('table')?.id !== node.id;
@@ -227,10 +227,10 @@ function isIndexKey(node: TreeSitterNode): boolean {
  * The addon-namespace paths a file defines and reads (see
  * {@link LuaModuleReading.publishes} / {@link LuaModuleReading.uses}).
  */
-function readNamespacePaths(root: TreeSitterNode, scan: ChunkScan): { publishes: string[]; uses: string[] } {
+function readNamespacePaths(root: SyntaxNode, scan: ChunkScan): { publishes: string[]; uses: string[] } {
   const publishes = new Set<string>();
   const uses = new Set<string>();
-  const publish = (target: TreeSitterNode | null): void => {
+  const publish = (target: SyntaxNode | null): void => {
     const written = luaVariablePath(target);
     const nsPath = written ? toNamespacePath(written, scan) : null;
     if (nsPath && nsPath !== NS) publishes.add(nsPath);
@@ -261,7 +261,7 @@ function readNamespacePaths(root: TreeSitterNode, scan: ChunkScan): { publishes:
  * @param root - The tree's root (`chunk`) node.
  * @returns The file's module reading.
  */
-export function readLuaModule(root: TreeSitterNode): LuaModuleReading {
+export function readLuaModule(root: SyntaxNode): LuaModuleReading {
   const scan = scanChunk(root);
   const requires: LuaRequire[] = [];
   const computedRequires: LuaComputedRequire[] = [];
