@@ -59,9 +59,11 @@ export function checkedAgainstIdentifierPattern(use: GoSyntaxNode, ctx: GuardCon
   const body = fn?.childForFieldName('body');
   if (!fn || !body || !path) return false;
   const prefixes = path.split('.').map((_, i, parts) => parts.slice(0, i + 1).join('.'));
+  // One walk of the body for every guard: the latest write of each prefix.
+  const latest = latestAssignments(body, prefixes);
   return enclosingBlocks(use, body).flatMap((block) => guardsOf(statementsOf(block), path)).some((guard) =>
-    guard.type === 'if_statement' && guard.startIndex + guard.text.length <= use.startIndex &&
-    !prefixes.some((p) => assignedIn(body, p, guard.startIndex + guard.text.length)) && rejectsUnmatched(guard, path, ctx));
+    guard.type === 'if_statement' && guard.endIndex <= use.startIndex &&
+    !prefixes.some((p) => (latest.get(p) ?? -1) >= guard.endIndex) && rejectsUnmatched(guard, path, ctx));
 }
 
 /**
@@ -87,7 +89,7 @@ export function rangeOverCheckedElements(use: GoSyntaxNode, ctx: GuardContext): 
   const loopBody = loop.statement.childForFieldName('body');
   if (!loopBody || assignedIn(loopBody, use.text)) return false;
   return enclosingBlocks(loop.statement, body).some((block) => statementsOf(block).some((st) =>
-    st.type === 'for_statement' && st.startIndex + st.text.length <= loop.statement.startIndex &&
+    st.type === 'for_statement' && st.endIndex <= loop.statement.startIndex &&
     checksEveryElement(st, loop.slice, ctx) && !sliceWritten(body, loop.slice, st.startIndex, loop.statement.startIndex)));
 }
 
@@ -116,11 +118,11 @@ export function lastWholeWrite(use: GoSyntaxNode): WholeWrite | null {
   const body = enclosingFunction(use)?.childForFieldName('body');
   if (!body || /\bgoto\b/.test(body.text) || addressTaken(body, use.text)) return null;
   for (const block of enclosingBlocks(use, body)) {
-    const before = statementsOf(block).filter((st) => st.startIndex + st.text.length <= use.startIndex);
+    const before = statementsOf(block).filter((st) => st.endIndex <= use.startIndex);
     for (let i = before.length - 1; i >= 0; i--) {
       const st = before[i];
       const write = wholeWriteOf(st, use.text);
-      const end = st.startIndex + st.text.length;
+      const end = st.endIndex;
       if (!write) {
         if (writesVariable(st, use.text)) return null; // a partial or conditional write
         continue;
@@ -149,8 +151,8 @@ function wholeWriteOf(st: GoSyntaxNode, name: string): WholeWrite | null {
 /** Is `name` written by a statement lying wholly inside [from, to)? */
 function writtenBetween(body: GoSyntaxNode, name: string, from: number, to: number): boolean {
   return findInTree<GoSyntaxNode, true>(body, (x) => x.namedChildren, (n) => {
-    if (n.startIndex >= to || n.startIndex + n.text.length <= from) return SKIP_CHILDREN;
-    if (n.startIndex >= from && writesVariable(n, name) && n.startIndex + n.text.length <= to) return true;
+    if (n.startIndex >= to || n.endIndex <= from) return SKIP_CHILDREN;
+    if (n.startIndex >= from && writesVariable(n, name) && n.endIndex <= to) return true;
     return null;
   }) ?? false;
 }
@@ -159,7 +161,7 @@ function writtenBetween(body: GoSyntaxNode, name: string, from: number, to: numb
 function loopsAround(use: GoSyntaxNode, write: GoSyntaxNode): GoSyntaxNode[] {
   const out: GoSyntaxNode[] = [];
   for (let n = use.parent; n; n = n.parent) {
-    if (n.type === 'for_statement' && !(write.startIndex >= n.startIndex && write.startIndex < n.startIndex + n.text.length)) out.push(n);
+    if (n.type === 'for_statement' && !(write.startIndex >= n.startIndex && write.startIndex < n.endIndex)) out.push(n);
   }
   return out;
 }
@@ -232,7 +234,7 @@ function sliceWritten(body: GoSyntaxNode, slice: string, from: number, to: numbe
     return path !== null && (prefixes.includes(path) || (x.type === 'index_expression' && path === slice));
   };
   const visit = (n: GoSyntaxNode): boolean => {
-    if (n.startIndex >= to || n.startIndex + n.text.length <= from) return false;
+    if (n.startIndex >= to || n.endIndex <= from) return false;
     const left = n.type === 'assignment_statement' || n.type === 'short_var_declaration' ? n.childForFieldName('left')?.namedChildren ?? [] : [];
     return (n.startIndex >= from && left.some(hits)) || n.namedChildren.some(visit);
   };
@@ -299,19 +301,37 @@ function statementsOf(block: GoSyntaxNode | null): GoSyntaxNode[] {
   return list ? list.namedChildren.filter((c) => c.type !== 'comment') : [];
 }
 
+/** The names a statement assigns or declares (`=`, `:=`, `var`, `++`, `range`). */
+function assignmentTargets(n: GoSyntaxNode): readonly GoSyntaxNode[] {
+  if (n.type === 'assignment_statement' || n.type === 'short_var_declaration' || n.type === 'range_clause') {
+    return n.childForFieldName('left')?.namedChildren ?? [];
+  }
+  if (n.type === 'var_spec') return n.namedChildren.filter((c) => c.type === 'identifier');
+  if (n.type === 'inc_statement' || n.type === 'dec_statement') return n.namedChildren.slice(0, 1);
+  return [];
+}
+
 /** Is `name` assigned or declared (`=`, `:=`, `var`, `++`, `range`) in a
  *  body, by a statement starting at or after `from`? */
 function assignedIn(body: GoSyntaxNode, name: string, from = 0): boolean {
-  const targets = (n: GoSyntaxNode): readonly GoSyntaxNode[] => {
-    if (n.type === 'assignment_statement' || n.type === 'short_var_declaration' || n.type === 'range_clause') {
-      return n.childForFieldName('left')?.namedChildren ?? [];
-    }
-    if (n.type === 'var_spec') return n.namedChildren.filter((c) => c.type === 'identifier');
-    if (n.type === 'inc_statement' || n.type === 'dec_statement') return n.namedChildren.slice(0, 1);
-    return [];
-  };
   return findInTree<GoSyntaxNode, true>(body, (x) => x.namedChildren, (n) =>
-    (n.startIndex >= from && targets(n).some((t) => unparen(t).text === name) ? true : null)) ?? false;
+    (n.startIndex >= from && assignmentTargets(n).some((t) => unparen(t).text === name) ? true : null)) ?? false;
+}
+
+/** Where each of `names` is last assigned or declared in a body: the latest
+ *  start of a statement writing it (absent when none does). `assignedIn(body,
+ *  name, from)` is `latest.get(name) >= from`, for every `from`, in one walk. */
+function latestAssignments(body: GoSyntaxNode, names: readonly string[]): Map<string, number> {
+  const wanted = new Set(names);
+  const latest = new Map<string, number>();
+  findInTree<GoSyntaxNode, true>(body, (x) => x.namedChildren, (n) => {
+    for (const t of assignmentTargets(n)) {
+      const name = unparen(t).text;
+      if (wanted.has(name)) latest.set(name, Math.max(latest.get(name) ?? -1, n.startIndex));
+    }
+    return null;
+  });
+  return latest;
 }
 
 /** Does an `if` leave (its block ends in `return` or `panic(…)`) whenever

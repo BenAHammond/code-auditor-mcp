@@ -838,8 +838,11 @@ function goNestedFieldVerdicts(root: GoSyntaxNode): Map<string, Array<readonly s
 
 /** A stable identity for one file's syntax tree (FNV-1a of its text). */
 function fileId(root: GoSyntaxNode): string {
+  // Read once: each `.text` read copies the whole file out of the parser, and
+  // reading it per character made this quadratic in file size.
+  const text = root.text;
   let h = 0x811c9dc5;
-  for (let i = 0; i < root.text.length; i++) h = Math.imul(h ^ root.text.charCodeAt(i), 0x01000193) >>> 0;
+  for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 0x01000193) >>> 0;
   return h.toString(16);
 }
 

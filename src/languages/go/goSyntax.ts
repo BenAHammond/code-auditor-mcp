@@ -10,6 +10,8 @@ export interface GoSyntaxNode {
   readonly type: string;
   readonly text: string;
   readonly startIndex: number;
+  /** The offset just past the node's last character (`startIndex + text.length`, without copying the text). */
+  readonly endIndex: number;
   /** 0-based row and column of the node's first character. */
   readonly startPosition: { readonly row: number; readonly column: number };
   readonly parent: GoSyntaxNode | null;
