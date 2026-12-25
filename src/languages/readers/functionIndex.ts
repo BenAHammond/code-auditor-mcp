@@ -22,10 +22,9 @@ import { detectErrorHandlingShape } from './errorHandlingShape.js';
 import type { ReaderFile } from '../readerFile.js';
 import type { FunctionIndexFact } from '../../facts/functionIndex.js';
 import {
-  isExported,
   getLineAndColumn,
-  getFunctionBody,
 } from '../adapterBridge.js';
+import { isExported } from '../typescript/tsDeclarations.js';
 import { buildImportMap, getImportsDetailed } from '../typescript/importMap.js';
 import { walkASTNodes } from '../astWalk.js';
 import { tsFunctionIndex, tsRenderedComponents } from '../typescript/functionIndexWalk.js';
@@ -63,6 +62,10 @@ export interface FunctionRowSyntax {
   callReceiverRoot(call: ASTNode, sourceCode: string): string | null;
   /** The names a call's result is bound to (`tx, _ := Begin()` → `tx`), skipping `_`; empty when it is not bound. */
   callResultNames(call: ASTNode, sourceCode: string): string[];
+  /** The function's statement-body text, or undefined for a bodiless declaration or an expression body. */
+  bodyText(node: ASTNode, sourceCode: string): string | undefined;
+  /** Whether the declaration is part of the module's exports, when the caller has not said. */
+  isExported(node: ASTNode): boolean;
 }
 
 /** Each language's row syntax; a language with none of its own is read as TypeScript. */
@@ -93,17 +96,17 @@ function row(
     importNames: Set<string>;
     adapter: LanguageAdapter;
   },
-  exported: boolean = isExported(node),
+  exported?: boolean,
 ): FunctionIndexFact {
   const { filePath, sourceCode, lang, importMap, importNames } = ctx;
+  const syntax = ROW_SYNTAX[lang] ?? TS_FUNCTION_ROW_SYNTAX;
   const { line } = getLineAndColumn(node);
-  const body = getFunctionBody(node, sourceCode);
+  const body = syntax.bodyText(node, sourceCode);
   // A bare call of a parameter or local (`cancel()`) calls a function value,
   // not the declared function that happens to share its name.
   const calls = declaredFunctionCalls(node, sourceCode, importMap, ctx.adapter);
   // Item 4 2b — the phase-parse equivalent of `functions.used_imports`: the
   // file's import local names the function's node references, in first-use order.
-  const syntax = ROW_SYNTAX[lang] ?? TS_FUNCTION_ROW_SYNTAX;
   const receiver = syntax.receiver(node);
   const locals = syntax.locals(node);
   const missAfter = syntax.heldValueLine(node);
@@ -115,7 +118,7 @@ function row(
     endLine: node.location.end.line,
     entityType,
     componentType,
-    isExported: exported,
+    isExported: exported ?? syntax.isExported(node),
     // The language's own count: the one solid/method-complexity reads.
     complexity: ctx.adapter.getComplexity(node),
     body: body ?? null,

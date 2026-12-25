@@ -11,11 +11,10 @@
  */
 
 import { walkASTNodes } from './astWalk.js';
-import { collectParseErrors, walkTreeSitterNodes } from './tree-sitter/parseErrors.js';
-import type { Node as TreeSitterNode } from 'web-tree-sitter';
+import { collectParseErrors } from './tree-sitter/parseErrors.js';
 import type { AST, ASTNode, SourceLocation } from './types.js';
 import { LanguageRegistry } from './LanguageRegistry.js';
-import { toASTNode, isClassType, isLoopType, isConditionalType } from './tree-sitter/converter.js';
+import { toASTNode } from './tree-sitter/converter.js';
 import { getRawNode } from './tree-sitter/rawNode.js';
 import { cyclomaticComplexity } from './complexity.js';
 import { TS_COMPLEXITY } from './typescript/complexitySyntax.js';
@@ -113,17 +112,6 @@ export function walkAST(
   walkASTNodes(root, (node, below) => visitor(node, depth + below));
 }
 
-/**
- * Walk a raw TreeSitterNode depth-first.
- * @param node
- * @param visitor
- */
-export function walkRaw(
-  node: TreeSitterNode,
-  visitor: (node: TreeSitterNode) => void
-): void {
-  walkTreeSitterNodes(node, visitor);
-}
 
 // ---------------------------------------------------------------------------
 // Search
@@ -146,22 +134,6 @@ export function findNodes(
   return results;
 }
 
-/**
- * Find all TreeSitterNode matching a predicate.
- * @param node
- * @param predicate
- * @returns
- */
-export function findRawNodes(
-  node: TreeSitterNode,
-  predicate: (node: TreeSitterNode) => boolean
-): TreeSitterNode[] {
-  const results: TreeSitterNode[] = [];
-  walkRaw(node, (n) => {
-    if (predicate(n)) results.push(n);
-  });
-  return results;
-}
 
 // ---------------------------------------------------------------------------
 // Node information
@@ -193,167 +165,36 @@ export function getLineAndColumn(node: ASTNode): { line: number; column: number 
   };
 }
 
-/**
- * Get line and column from a byte position in source.
- * This is a fallback for when you don't have an ASTNode.
- * @param position
- * @param sourceCode
- * @returns
- */
-export function positionToLineColumn(
-  sourceCode: string,
-  position: number
-): { line: number; column: number } {
-  const lines = sourceCode.slice(0, position).split('\n');
-  return { line: lines.length, column: lines[lines.length - 1].length + 1 };
-}
 
 // ---------------------------------------------------------------------------
 // Type checks (string-based — no SyntaxKind enum)
 // ---------------------------------------------------------------------------
 
-const FUNCTION_TYPES = new Set([
-  'function_declaration', 'function_expression', 'arrow_function',
-  'method_definition', 'generator_function_declaration', 'generator_function',
-]);
 
-const CLASS_TYPES = new Set(['class_declaration', 'class']);
 
-const IMPORT_TYPES = new Set(['import_statement', 'import']);
 
-const EXPORT_TYPES = new Set(['export_statement']);
 
-const LOOP_TYPES = new Set([
-  'for_statement', 'for_in_statement', 'while_statement', 'do_statement',
-]);
 
-const CONDITIONAL_TYPES = new Set([
-  'if_statement', 'switch_statement', 'ternary_expression', 'switch_case',
-]);
 
-const VARIABLE_TYPES = new Set([
-  'variable_declaration', 'variable_declarator', 'lexical_declaration',
-]);
 
-/**
- * Whether `node` is any function-like node: function/generator declarations,
- * function and arrow expressions, and method definitions. The single seam
- * analyzers use instead of comparing `node.type` strings directly, so a
- * tree-sitter grammar rename is absorbed here rather than at every call site.
- */
-export function isFunctionNode(node: ASTNode): boolean {
-  return FUNCTION_TYPES.has(node.type);
-}
 
-/** Whether `node` is a class declaration or class expression (tree-sitter `class`). */
-export function isClassNode(node: ASTNode): boolean {
-  return CLASS_TYPES.has(node.type);
-}
 
-/** Whether `node` is an import statement/declaration. */
-export function isImportNode(node: ASTNode): boolean {
-  return IMPORT_TYPES.has(node.type);
-}
 
-/** Whether `node` is one of the four loop kinds: `for`, `for…in`, `while`, `do`. */
-export function isLoopNode(node: ASTNode): boolean {
-  return LOOP_TYPES.has(node.type);
-}
 
-/** Whether `node` branches: `if`, `switch`, ternary expression, or `switch` case. */
-export function isConditionalNode(node: ASTNode): boolean {
-  return CONDITIONAL_TYPES.has(node.type);
-}
 
-/** Whether `node` is a variable declaration/declarator (incl. `let`/`const` lexical declarations). */
-export function isVariableNode(node: ASTNode): boolean {
-  return VARIABLE_TYPES.has(node.type);
-}
 
 // ---------------------------------------------------------------------------
 // Modifier helpers
 // ---------------------------------------------------------------------------
 
-const MODIFIER_KEYWORDS = new Set([
-  'export', 'default', 'async', 'static', 'public', 'private', 'protected',
-  'readonly', 'abstract', 'declare',
-]);
 
-/**
- * Check if an ASTNode has a specific keyword modifier.
- * In tree-sitter, modifiers appear as anonymous child nodes.
- * @param modifier
- * @param node
- * @returns
- */
-export function hasModifier(node: ASTNode, modifier: string): boolean {
-  const raw = getRawNode(node);
-  if (!raw?.children) return false;
 
-  for (const child of raw.children) {
-    if (!child.isNamed && child.type === modifier) return true;
-  }
-  return false;
-}
 
-/**
- * Check if a node is exported: it carries an `export` modifier, or sits under
- * an `export_statement` (`export function f`, `export const f = () => …`,
- * `export default …`, methods of `export class`). A declaration inside a
- * function body is local even when that function is exported, so the climb
- * stops at the first `statement_block` — otherwise every helper nested in an
- * exported component counted as an export.
- * @param node - The declaration node.
- * @returns Whether the node is part of the module's exports.
- */
-export function isExported(node: ASTNode): boolean {
-  if (hasModifier(node, 'export')) return true;
-  let p = getRawNode(node)?.parent;
-  while (p) {
-    if (p.type === 'export_statement') return true;
-    if (p.type === 'statement_block') return false;
-    p = p.parent;
-  }
-  return false;
-}
-
-/**
- * Check if a node is async.
- */
-export function isAsync(node: ASTNode): boolean {
-  return hasModifier(node, 'async');
-}
 
 // ---------------------------------------------------------------------------
 // Node name extraction
 // ---------------------------------------------------------------------------
 
-/**
- * Get the name of an ASTNode if it has one.
- * For tree-sitter, looks for a `name` property on the raw node,
- * or finds the first named child that looks like an identifier.
- * @param node
- * @returns
- */
-export function getNodeName(node: ASTNode): string | null {
-  const raw = getRawNode(node);
-  if (!raw) return null;
-
-  // Check for a direct name child
-  for (const child of raw.namedChildren) {
-    if (child.type === 'identifier' || child.type === 'property_identifier') {
-      return child.text;
-    }
-  }
-
-  // For variable_declarator nodes, the name is the first named child
-  if (raw.type === 'variable_declarator') {
-    const first = raw.namedChildren[0];
-    if (first?.type === 'identifier') return first.text;
-  }
-
-  return null;
-}
 
 /**
  * Resolve a tree-sitter field name to its backing `ASTNode` child.
@@ -385,25 +226,6 @@ export function getFieldNode(node: ASTNode, field: string): ASTNode | undefined 
 // Parameter count
 // ---------------------------------------------------------------------------
 
-/**
- * Count parameters of a function-like node.
- * @param node
- * @returns
- */
-export function getParameterCount(node: ASTNode): number {
-  const raw = getRawNode(node);
-  if (!raw?.namedChildren) return 0;
-
-  for (const child of raw.namedChildren) {
-    if (child.type === 'formal_parameters') {
-      return child.namedChildren.filter(
-        (c: TreeSitterNode) => c.type === 'required_parameter' || c.type === 'optional_parameter'
-      ).length;
-    }
-  }
-
-  return 0;
-}
 
 // ---------------------------------------------------------------------------
 // Complexity
@@ -425,122 +247,10 @@ export function calculateComplexity(node: ASTNode): number {
 // Body text extraction
 // ---------------------------------------------------------------------------
 
-/**
- * Get the body text of a function-like node.
- * @param node
- * @param sourceCode
- * @returns
- */
-export function getFunctionBody(node: ASTNode, sourceCode: string): string | undefined {
-  const raw = getRawNode(node);
-  if (!raw) return undefined;
-
-  // TypeScript's function body is a statement_block; Go's is a block.
-  const body = raw.namedChildren.find((c: TreeSitterNode) =>
-    c.type === 'statement_block' || c.type === 'block'
-  );
-  if (body) {
-    return sourceCode.slice(body.startIndex, body.endIndex);
-  }
-
-  return undefined;
-}
 
 // ---------------------------------------------------------------------------
 // Import extraction (synchronous convenience)
 // ---------------------------------------------------------------------------
 
-/**
- * Extract import info from source content.
- * Uses tree-sitter directly to find import statements.
- * @param content
- * @param filePath
- * @returns
- */
-export function extractImports(
-  filePath: string,
-  content: string
-): Array<{
-  moduleSpecifier: string;
-  importedNames: string[];
-  isDefaultImport: boolean;
-  isNamespaceImport: boolean;
-  line: number;
-}> {
-  assertInitialized();
-  const results: ReturnType<typeof extractImports> = [];
 
-  const ast = parseFile(filePath, content);
-  if (!ast) return results;
 
-  // Find import_statement nodes
-  const importNodes = findNodes(ast.root, (n) => n.type === 'import_statement');
-
-  for (const imp of importNodes) {
-    const raw = getRawNode(imp);
-    const moduleSpecifier = extractModuleSpecifier(raw);
-
-    // Get import clause
-    const importClause = raw.namedChildren.find((c: TreeSitterNode) =>
-      c.type === 'import_clause'
-    );
-    const { importedNames, isDefault, isNamespace } = importClause
-      ? extractImportClause(importClause)
-      : { importedNames: [], isDefault: false, isNamespace: false };
-
-    results.push({
-      moduleSpecifier,
-      importedNames,
-      isDefaultImport: isDefault,
-      isNamespaceImport: isNamespace,
-      line: raw.startPosition.row + 1,
-    });
-  }
-
-  return results;
-}
-
-/**
- * Extract the module specifier (the string argument) from an import node.
- */
-function extractModuleSpecifier(raw: TreeSitterNode): string {
-  const stringNodes = raw.namedChildren.filter((c: TreeSitterNode) => c.type === 'string');
-  return stringNodes.length > 0
-    ? stringNodes[0].text.replace(/^["']|["']$/g, '')
-    : '';
-}
-
-/**
- * Extract imported names and default/namespace flags from an import clause.
- */
-function extractImportClause(importClause: TreeSitterNode): {
-  importedNames: string[];
-  isDefault: boolean;
-  isNamespace: boolean;
-} {
-  const importedNames: string[] = [];
-  let isDefault = false;
-  let isNamespace = false;
-
-  for (const child of importClause.namedChildren) {
-    if (child.type === 'identifier') {
-      importedNames.push(child.text);
-      isDefault = true;
-    } else if (child.type === 'namespace_import') {
-      const ident = child.namedChildren.find((c: TreeSitterNode) => c.type === 'identifier');
-      if (ident) {
-        importedNames.push(ident.text);
-        isNamespace = true;
-      }
-    } else if (child.type === 'named_imports') {
-      for (const spec of child.namedChildren) {
-        if (spec.type === 'import_specifier') {
-          const name = spec.namedChildren.find((c: TreeSitterNode) => c.type === 'identifier');
-          if (name) importedNames.push(name.text);
-        }
-      }
-    }
-  }
-
-  return { importedNames, isDefault, isNamespace };
-}

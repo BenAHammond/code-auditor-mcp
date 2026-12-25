@@ -10,11 +10,10 @@ import { Violation, AnalyzerResult, SeverityLevel, AuditOptions } from '../types
 import { makeVisitorStatus } from '../pipeline.js';
 import {
   walkAST,
-  isExported,
-  getNodeName as bridgeGetNodeName,
   calculateComplexity as bridgeCalculateComplexity,
   getLineAndColumn as bridgeGetLineAndColumn,
 } from '../languages/adapterBridge.js';
+import { isExported, getNodeName as bridgeGetNodeName } from '../languages/typescript/tsDeclarations.js';
 
 // Re-export utilities from other modules
 export { parseTypeScriptFile } from '../languages/astParser.js';

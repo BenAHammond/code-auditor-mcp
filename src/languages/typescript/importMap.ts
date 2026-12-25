@@ -5,7 +5,8 @@
  */
 
 import type { ASTNode } from '../types.js';
-import { walkAST, getNodeText, findNodes, hasModifier } from '../adapterBridge.js';
+import { walkAST, getNodeText, findNodes } from '../adapterBridge.js';
+import { hasModifier } from './tsDeclarations.js';
 import type { ImportMapping } from '../../types.js';
 
 /** Strip quotes from a string literal node. */

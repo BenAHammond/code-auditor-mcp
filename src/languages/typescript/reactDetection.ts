@@ -14,7 +14,8 @@
  */
 
 import type { ASTNode } from '../types.js';
-import { walkAST, findNodes, getNodeText, getLineAndColumn, getNodeName, hasModifier } from '../adapterBridge.js';
+import { walkAST, findNodes, getNodeText, getLineAndColumn } from '../adapterBridge.js';
+import { getNodeName, hasModifier } from './tsDeclarations.js';
 import { ComponentMetadata, ComponentImport, HookUsage, PropDefinition } from '../../types.js';
 
 // ---------------------------------------------------------------------------

@@ -15,10 +15,9 @@ import {
   findNodes,
   getNodeText,
   getLineAndColumn as bridgeGetLineAndColumn,
-  isExported as bridgeIsExported,
   calculateComplexity as bridgeCalculateComplexity,
-  hasModifier,
 } from '../adapterBridge.js';
+import { isExported as bridgeIsExported, hasModifier } from './tsDeclarations.js';
 
 // ---------------------------------------------------------------------------
 // Helpers

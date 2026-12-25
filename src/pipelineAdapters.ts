@@ -36,7 +36,6 @@ import { TYPESCRIPT_EXTENSIONS, JAVASCRIPT_EXTENSIONS, getLanguageFromPath } fro
 import { computeContentHash } from './utils/contentHash.js';
 import { extensionsSupplying } from './phase/formatExtensions.js';
 import {
-  isExported,
   getNodeText,
 } from './languages/adapterBridge.js';
 import { classifyImportSpecifier, DEFAULT_VIRTUAL_MODULES } from './graph/importClassification.js';

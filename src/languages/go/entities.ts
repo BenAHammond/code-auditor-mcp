@@ -7,7 +7,7 @@
 import type { AST, ASTNode } from '../types.js';
 import { goNolintCovers } from './goNolint.js';
 import type { CrossLanguageEntity, ParameterInfo } from '../../facts/crossLanguage.js';
-import { walkAST, getNodeText, getFieldNode, isExported } from '../adapterBridge.js';
+import { walkAST, getNodeText, getFieldNode } from '../adapterBridge.js';
 import { cyclomaticComplexity } from '../complexity.js';
 import { GO_COMPLEXITY } from './complexitySyntax.js';
 import { getRawNode } from '../tree-sitter/rawNode.js';

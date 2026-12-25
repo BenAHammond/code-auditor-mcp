@@ -8,7 +8,8 @@ import type { ReaderFile } from '../readerFile.js';
 import type { FunctionIndexFact } from '../../facts/functionIndex.js';
 import type { ASTNode } from '../types.js';
 import type { RowFor } from '../readers/functionIndex.js';
-import { walkAST, isExported, getNodeText, getFieldNode } from '../adapterBridge.js';
+import { walkAST, getNodeText, getFieldNode } from '../adapterBridge.js';
+import { isExported } from './tsDeclarations.js';
 import { isReactComponent, detectComponentType, getComponentName } from './reactDetection.js';
 import { tsClassMethod } from './tsClassMethod.js';
 

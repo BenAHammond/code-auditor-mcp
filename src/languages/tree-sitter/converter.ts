@@ -136,68 +136,9 @@ export function isClassType(type: string): boolean {
   }
 }
 
-/**
- * Check if a S-expression type string represents an import statement.
-  * @param type
-  * @returns
- */
-export function isImportType(type: string): boolean {
-  switch (type) {
-    case 'import_statement':
-    case 'import':
-      return true;
-    default:
-      return false;
-  }
-}
 
-/**
- * Check if a S-expression type string represents an export statement.
-  * @param type
-  * @returns
- */
-export function isExportType(type: string): boolean {
-  switch (type) {
-    case 'export_statement':
-      return true;
-    default:
-      return false;
-  }
-}
 
-/**
- * Check if a S-expression type string represents a loop node.
-  * @param type
-  * @returns
- */
-export function isLoopType(type: string): boolean {
-  switch (type) {
-    case 'for_statement':
-    case 'for_in_statement':
-    case 'while_statement':
-    case 'do_statement':
-      return true;
-    default:
-      return false;
-  }
-}
 
-/**
- * Check if a S-expression type string represents a conditional.
-  * @param type
-  * @returns
- */
-export function isConditionalType(type: string): boolean {
-  switch (type) {
-    case 'if_statement':
-    case 'switch_statement':
-    case 'ternary_expression':
-    case 'switch_case':
-      return true;
-    default:
-      return false;
-  }
-}
 
 // ---------------------------------------------------------------------------
 // Helpers

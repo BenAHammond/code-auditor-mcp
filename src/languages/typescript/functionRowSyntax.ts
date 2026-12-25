@@ -5,6 +5,8 @@
 import type { FunctionRowSyntax } from '../readers/functionIndex.js';
 import { tsHeldValueLine } from './tsHeldValue.js';
 import { tsCallReceiverRoot, tsCallResultNames } from './callResults.js';
+import { isExported } from './tsDeclarations.js';
+import { getRawNode } from '../tree-sitter/rawNode.js';
 
 /** TypeScript / JavaScript function-row syntax, and the default for a language without its own. */
 export const TS_FUNCTION_ROW_SYNTAX: FunctionRowSyntax = {
@@ -15,4 +17,9 @@ export const TS_FUNCTION_ROW_SYNTAX: FunctionRowSyntax = {
   isCall: (node) => node.type === 'call_expression',
   callReceiverRoot: tsCallReceiverRoot,
   callResultNames: tsCallResultNames,
+  bodyText: (node, sourceCode) => {
+    const body = getRawNode(node).namedChildren.find((c) => c?.type === 'statement_block');
+    return body ? sourceCode.slice(body.startIndex, body.endIndex) : undefined;
+  },
+  isExported,
 };
