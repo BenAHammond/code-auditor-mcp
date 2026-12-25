@@ -23,6 +23,7 @@ export function goReceiver(node: ASTNode): GoReceiver | null {
   const type = declaration?.childForFieldName('type')?.text.match(/^[(*\s]*([A-Za-z_]\w*)/)?.[1];
   if (!type) return null;
   const name = declaration?.childForFieldName('name')?.text ?? null;
-  const arity = goArity(raw);
+  // A generic receiver (`*Repo[T]`) can satisfy an interface whose texts name a concrete type.
+  const arity = goArity(raw, /\[/.test(declaration?.childForFieldName('type')?.text ?? ''));
   return { name: name === '_' ? null : name, type, ...(arity ? { arity } : {}) };
 }

@@ -196,11 +196,14 @@ export function buildGoCallResolver(
 
   /** Whether a type's methods named `method` can be the one the interface
    *  requires: Go requires identical signatures, so different parameter or
-   *  result counts rule a method out; unread counts do not. */
+   *  result counts or types rule a method out; unread ones do not. */
   const fits = (candidates: readonly FunctionIndexFact[] | undefined, want: GoArity | undefined): boolean =>
     (candidates ?? []).some((fn) => {
       const got = fn.receiver?.arity;
-      return !want || !got || (got.parameters === want.parameters && got.results === want.results);
+      if (!want || !got) return true;
+      if (got.parameters !== want.parameters || got.results !== want.results) return false;
+      const gotTypes = got.types;
+      return !want.types || !gotTypes || want.types.every((t, i) => t === gotTypes[i]);
     });
 
   const implementations = new Map<string, readonly FunctionIndexFact[]>();

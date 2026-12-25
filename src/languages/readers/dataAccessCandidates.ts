@@ -27,7 +27,7 @@ import { findEnclosingFunctionIdentity, functionIdentityLabel } from '../functio
 import { DEFAULT_ORG_PREDICATE_PATTERNS, hasOrganizationFilter } from '../../core/orgFilterTiers.js';
 import { resolveWhereBinding as resolveTsWhereBinding } from '../typescript/whereBinding.js';
 import type { DataAccessCallCandidate, LoopQueryRawCandidate, GoCallOnResult, QuerySqlEvidence } from '../../facts/dataAccess.js';
-import { loopPasses, repeatsPerItem } from '../dataAccess/loopRepetition.js';
+import { loopPasses, repeatsPerItem, statementHasNoSetForm } from '../dataAccess/loopRepetition.js';
 import { branchesOnOneElement } from '../typescript/elementLiteralBranch.js';
 import { resolveCallExpression } from '../dependencyExtractor.js';
 import { buildImportMap } from '../typescript/importMap.js';
@@ -2813,6 +2813,8 @@ export function extractLoopQueryRawCandidates(
     if (!repeatsPerItem(loops, false)) continue;
 
     if (isForOfIterableDbCall(node, loopInfo.loopNode, adapter)) continue;
+    // One statement per item is the only way for these (`KILL <id>`).
+    if (statementHasNoSetForm(node, adapter, sourceCode)) continue;
 
     const enclosingFnName = findEnclosingFunctionIdentity(loopInfo.loopNode, adapter, ast.filePath).name;
     const transactionEnclosesLoop =

@@ -1382,7 +1382,8 @@ class TsScopeStatic extends TsNameShapes {
   /**
    * A loop's or iterator call's shape: a `for…of`/`for…in` or iterator call
    * over an array fixed in the source (`[a, b]`, or a `const` bound to one)
-   * walks a literal; a `for` stepping `i += size` (anything but 1) walks a batch;
+   * walks a literal, as does a `for` whose counter starts at and is compared
+   * with number literals; a `for` stepping `i += size` (anything but 1) walks a batch;
    * any other `for…of`/`for…in`, iterator call, and a `for` with a condition
    * walk data; `while`, `do…while` and `for (;;)` walk nothing.
    *
@@ -1403,6 +1404,7 @@ class TsScopeStatic extends TsNameShapes {
       case 'for_statement': {
         const condition = n.childForFieldName('condition');
         if (condition?.type === 'empty_statement') return { walks: 'none', endsInExit, writes, drainsPages, waitsEachPass };
+        if (countedBySource(n)) return { walks: 'literal', endsInExit, writes, waitsEachPass };
         return { walks: stepsByBatch(n.childForFieldName('increment')) ? 'batch' : 'data', endsInExit, writes, waitsEachPass };
       }
       case 'while_statement':
@@ -2981,6 +2983,23 @@ export class TreeSitterTypeScriptAdapter extends TsSafetyAnalysis implements Lan
  *  (not `i += 1`, `i++`). Only an additive step is a batch. */
 /** Wrappers that leave a value as written: `[…] as const`, `x satisfies T`, `(x)`, `x!`. */
 const TS_VALUE_WRAPPERS = new Set(['as_expression', 'satisfies_expression', 'parenthesized_expression', 'non_null_expression']);
+
+/**
+ * Is a `for` loop's count written in the source: it starts its counter at a
+ * number literal and compares it with one (`for (let i = 0; i < 3; i++)`)?
+ * @param loop A raw `for_statement`.
+ * @returns True when both the start and the bound are number literals.
+ */
+function countedBySource(loop: ReturnType<typeof getRawNode>): boolean {
+  const declarator = loop.childForFieldName('initializer')?.namedChildren.find((c) => c?.type === 'variable_declarator');
+  const counter = declarator?.childForFieldName('name')?.text;
+  if (!counter || declarator?.childForFieldName('value')?.type !== 'number') return false;
+  const statement = loop.childForFieldName('condition');
+  const test = statement?.type === 'expression_statement' ? statement.namedChildren[0] : statement;
+  if (test?.type !== 'binary_expression' || !['<', '<=', '>', '>='].includes(test.childForFieldName('operator')?.text ?? '')) return false;
+  const [left, right] = [test.childForFieldName('left'), test.childForFieldName('right')];
+  return (left?.text === counter && right?.type === 'number') || (right?.text === counter && left?.type === 'number');
+}
 
 function stepsByBatch(increment: ReturnType<typeof getRawNode> | null | undefined): boolean {
   if (increment?.type !== 'augmented_assignment_expression') return false;

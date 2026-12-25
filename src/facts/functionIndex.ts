@@ -28,6 +28,13 @@ export type GoLocalType = { readonly type: string } | { readonly from: string };
 export interface GoArity {
   parameters: number;
   results: number;
+  /**
+   * Each parameter's then each result's type text, package qualifiers and
+   * spaces removed (`svc.Query` and `Query` read alike). Absent
+   * when a type parameter can stand in a position (a generic interface or
+   * receiver), where texts need not match.
+   */
+  types?: readonly string[];
 }
 
 /** One deferred release: `defer R.method()` and the methods called on R before it. */

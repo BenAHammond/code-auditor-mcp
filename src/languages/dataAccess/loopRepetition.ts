@@ -85,6 +85,23 @@ export function statementIsABatch(sqlArg: string | null, dialect: Dialect): bool
   return retried.ok && readsABatchOfRows(retried.ast);
 }
 
+/**
+ * Does a call's statement have no set form, so running it once per item is
+ * the only way: `KILL <id>` ends one session and takes exactly one id. Read
+ * from the first string or template argument's opening text, so a statement
+ * that splices its id (`KILL ${row.id}`) still counts.
+ *
+ * @param call The query call.
+ * @param adapter The file's language adapter.
+ * @param sourceCode The file's source.
+ * @returns True for a statement with no form that covers many items.
+ */
+export function statementHasNoSetForm(call: ASTNode, adapter: LanguageAdapter, sourceCode: string): boolean {
+  const statement = adapter.callArguments(call).find((a) => adapter.isStringLiteral(a) || adapter.isTemplateLiteral(a));
+  const text = statement ? adapter.getNodeText(statement, sourceCode) : '';
+  return /^[`'"]*\s*KILL\b/i.test(text);
+}
+
 /** A `?` value standing where a statement names a table. */
 const SPLICED_RELATION = /\b(FROM|JOIN|INTO|UPDATE|TABLE)(\s+)\?(?=\s|$|;|\))/gi;
 

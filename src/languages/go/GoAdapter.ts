@@ -737,6 +737,7 @@ class GoPredicates extends GoExtraction {
     if (range) return { walks: goRangesOverLiteral(range.childForFieldName('right')) ? 'literal' : 'data', endsInExit, writes, waitsEachPass };
     const clause = n.namedChildren.find((c) => c?.type === 'for_clause');
     const drainsPages = goDrainsPages(statements?.namedChildren ?? []);
+    if (clause && goCountedBySource(clause)) return { walks: 'literal', endsInExit, writes, waitsEachPass };
     return { walks: clause?.childForFieldName('condition') ? 'data' : 'none', endsInExit, writes, drainsPages, waitsEachPass };
   }
 
@@ -908,6 +909,21 @@ function goWrittenNames(node: TreeSitterNode): Set<string> {
     }
   });
   return names;
+}
+
+/** A `for` clause whose counter starts at and is compared with integer
+ *  literals (`for i := 0; i < 3; i++`): a count fixed by the source, like `range 3`. */
+function goCountedBySource(clause: TreeSitterNode): boolean {
+  const init = clause.childForFieldName('initializer');
+  if (init?.type !== 'short_var_declaration') return false;
+  const counter = init.childForFieldName('left')?.namedChildren;
+  const start = init.childForFieldName('right')?.namedChildren;
+  if (counter?.length !== 1 || start?.length !== 1 || start[0]?.type !== 'int_literal') return false;
+  const name = counter[0]?.text;
+  const test = clause.childForFieldName('condition');
+  if (test?.type !== 'binary_expression' || !['<', '<=', '>', '>='].includes(test.childForFieldName('operator')?.text ?? '')) return false;
+  const [left, right] = [test.childForFieldName('left'), test.childForFieldName('right')];
+  return (left?.text === name && right?.type === 'int_literal') || (right?.text === name && left?.type === 'int_literal');
 }
 
 /** A range operand written as a literal (a collection, or a count: `range 25`),

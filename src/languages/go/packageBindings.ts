@@ -36,7 +36,7 @@ function goInterfaces(root: ReturnType<typeof getRawNode>): GoInterfaceMethods[]
         if (member?.type === 'method_elem') {
           const method = member.childForFieldName('name')?.text ?? '';
           methods.push(method);
-          const counts = goArity(member);
+          const counts = goArity(member, spec?.childForFieldName('type_parameters') != null);
           if (method && counts) arity[method] = counts;
         } else if (member?.type === 'type_elem') embeds.push(member.text);
       }
