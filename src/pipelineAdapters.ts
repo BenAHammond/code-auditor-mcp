@@ -203,7 +203,7 @@ export function createFunctionIndexVisitor(): Stage2Visitor {
       const indexFacts: IndexFactsEntry[] = [];
 
       const lang = getLanguageFromPath(filePath);
-      if (!hasFunctionRows(lang)) return { violations: [], facts: {} };
+      if (!hasFunctionRows(filePath)) return { violations: [], facts: {} };
 
       // The file's `functions` rows from the one row builder `index.sync`
       // also uses, replacing whatever the file had.

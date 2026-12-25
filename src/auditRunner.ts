@@ -666,7 +666,7 @@ async function collectIndexedFunctions(
 
     // Every file of a language whose functions are indexed, read by the same
     // row builder the audit's own index write uses.
-    const scriptFiles = files.filter((f) => hasFunctionRows(getLanguageFromPath(f)));
+    const scriptFiles = files.filter((f) => hasFunctionRows(f));
 
     logMcpInfo('function-indexing', 'extracting functions from script files', {
       scriptFileCount: scriptFiles.length

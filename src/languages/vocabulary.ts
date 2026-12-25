@@ -22,7 +22,7 @@ import type { ShortCircuitSyntax } from './readers/shortCircuits.js';
 import type { SpecialCaseSyntax } from './readers/specialCases.js';
 import type { PublishSyntax } from './readers/publishedValues.js';
 import type { FileSymbolSyntax } from './readers/fileSymbols.js';
-import type { FunctionRowSyntax } from './readers/functionIndex.js';
+import type { FunctionRowSyntax, RowFor } from './readers/functionIndex.js';
 import type { DataAccessSyntax } from './readers/dataAccessSyntax.js';
 import type { TypeEscape } from './readers/typeEscapes.js';
 import type { DynamicSqlCandidate, InjectionCheckContext } from './readers/dynamicSqlCandidates.js';
@@ -33,6 +33,8 @@ import type { ImportedCall } from '../facts/calls.js';
 import type { TestEnvironmentRead } from '../facts/shortcuts.js';
 import type { SecurityCandidate, SecretCandidate } from '../facts/security.js';
 import type { PropagationRule } from '../facts/provenance.js';
+import type { FunctionIndexFact } from '../facts/functionIndex.js';
+import type { ImportMapping, EnhancedFunctionMetadata } from '../types.js';
 import type { Node as TreeSitterNode } from 'web-tree-sitter';
 
 /** Every syntax table and reader a shared reader asks of a language. */
@@ -81,6 +83,10 @@ export interface LanguageVocabulary {
   readonly libraryBindings?: (file: string, ast: AST, adapter: LanguageAdapter) => ReadonlySet<string>;
   /** How a file's database receivers are inferred within the file (provenance/). */
   readonly receiverInference?: ReceiverInference;
+  /** How the shared function index reads the language's functions (readers/functionIndex.ts). */
+  readonly functionIndex?: FunctionIndexer;
+  /** Hook: the language's own `functions` rows, read without the function index (codeIndex/functionRows.ts). */
+  readonly ownFunctionRows?: (ast: AST, filePath: string) => EnhancedFunctionMetadata[];
   /** Hook: the language's own dynamic-SQL reader; absent → the shared pattern scan. */
   readonly dynamicSql?: (ctx: InjectionCheckContext) => DynamicSqlCandidate[];
   /** Hook: where a query call's SQL argument is when leading arguments precede it
@@ -89,7 +95,7 @@ export interface LanguageVocabulary {
 }
 
 /** The vocabulary entries a language must declare when it supplies a fact read through them. */
-type RequiredEntry = Exclude<keyof LanguageVocabulary, 'dynamicSql' | 'leadingSqlArgument' | 'errorHandlingShape'>;
+type RequiredEntry = Exclude<keyof LanguageVocabulary, 'dynamicSql' | 'leadingSqlArgument' | 'errorHandlingShape' | 'ownFunctionRows'>;
 
 /**
  * The adapter's vocabulary entry `key`. A language asked for an entry it never
@@ -125,4 +131,19 @@ export interface ReceiverInference {
   readonly interfaceFields: (ast: AST, adapter: LanguageAdapter, sourceCode: string) => Map<string, Map<string, string>>;
   /** The heritage of the class enclosing `node`, or null. */
   readonly enclosingClassHeritage: (ast: AST, adapter: LanguageAdapter, node: ASTNode, sourceCode: string) => string | null;
+}
+
+/**
+ * How the shared function index reads one language's functions: the language
+ * finds its functions and its file's imports; the shared reader builds every row.
+ */
+export interface FunctionIndexer {
+  /** The file's import map (local name → module), for resolving its calls; empty when calls resolve another way. */
+  importMap(file: ReaderFile): Map<string, ImportMapping>;
+  /** The file's import local names, which a function's usedImports are drawn from. */
+  importNames(file: ReaderFile): Set<string>;
+  /** Every function row of the file, each built by `rowFor`. */
+  rows(file: ReaderFile, rowFor: RowFor, importMap: ReadonlyMap<string, ImportMapping>): FunctionIndexFact[];
+  /** Hook: a test file's extra reach (components it renders); present when the language's test files run top-level code worth a file-level root. */
+  testFileCalls?(file: ReaderFile): string[];
 }

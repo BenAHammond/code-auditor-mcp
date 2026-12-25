@@ -24,6 +24,7 @@ import { tsSecretCandidateFor } from './secretCandidates.js';
 import { isAssertedExpectation } from './assertionExpectation.js';
 import { tsBodyErrorHandlingShape } from './errorHandlingShape.js';
 import { tsLibraryBindings } from './libraryBindings.js';
+import { TS_FUNCTION_INDEXER } from './functionIndexer.js';
 import { extractTsPropagationRules, buildTsAssignmentGraph } from './provenanceExtract.js';
 import { tsInterfaceFields, tsEnclosingClassHeritage } from './tsDeclaredTypes.js';
 
@@ -50,6 +51,7 @@ export const TS_VOCABULARY: LanguageVocabulary = {
   assertedExpectation: isAssertedExpectation,
   errorHandlingShape: tsBodyErrorHandlingShape,
   libraryBindings: tsLibraryBindings,
+  functionIndex: TS_FUNCTION_INDEXER,
   receiverInference: {
     fileLocal: true,
     propagationRules: extractTsPropagationRules,

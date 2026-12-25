@@ -24,17 +24,13 @@ import type { FunctionIndexFact } from '../../facts/functionIndex.js';
 import {
   getLineAndColumn,
 } from '../adapterBridge.js';
-import { isExported } from '../typescript/tsDeclarations.js';
-import { buildImportMap, getImportsDetailed } from '../typescript/importMap.js';
 import { walkASTNodes } from '../astWalk.js';
-import { tsFunctionIndex, tsRenderedComponents } from '../typescript/functionIndexWalk.js';
 import { getLanguageFromPath } from '../../utils/fileDiscovery.js';
 import type { ASTNode, LanguageAdapter } from '../types.js';
-import { findNodeOfKindByLocation } from '../locationIndex.js';
 import { declaredFunctionCalls } from './localCallees.js';
-import { buildGoImportMap } from '../go/goResolution.js';
 import { callDischarges } from './callDischarges.js';
-import { vocabularyOf } from '../vocabulary.js';
+import { vocabularyOf, type FunctionIndexer } from '../vocabulary.js';
+import type { ImportMapping } from '../../types.js';
 
 /** Builds one function row from a function-like node; `exported` defaults to the node's own export status. */
 export type RowFor = (
@@ -87,7 +83,7 @@ function row(
     filePath: string;
     sourceCode: string;
     lang: string;
-    importMap: ReturnType<typeof buildImportMap>;
+    importMap: Map<string, ImportMapping>;
     importNames: Set<string>;
     adapter: LanguageAdapter;
   },
@@ -152,17 +148,15 @@ function usedImportNames(node: ASTNode, adapter: LanguageAdapter, sourceCode: st
   return [...used];
 }
 
-/** The per-file context `row` reads. The import local-name set is the one
- *  `usedImportNames` keys on (Item 4 2b), built once per file from
- *  `getImportsDetailed` exactly as `functionScanner.ts` builds it. */
-function scanContext(file: ReaderFile, lang: string): Parameters<typeof row>[4] {
-  const root = file.ast.root;
+/** The per-file context `row` reads: the file's import map and import local
+ *  names (which `usedImportNames` keys on), from the language's indexer. */
+function scanContext(file: ReaderFile, lang: string, indexer: FunctionIndexer): Parameters<typeof row>[4] {
   return {
     filePath: file.file,
     sourceCode: file.source,
     lang,
-    importMap: buildImportMap(root, file.source),
-    importNames: new Set(getImportsDetailed(root, file.source).map((imp) => imp.localName)),
+    importMap: indexer.importMap(file),
+    importNames: indexer.importNames(file),
     adapter: file.adapter,
   };
 }
@@ -174,9 +168,10 @@ function scanContext(file: ReaderFile, lang: string): Parameters<typeof row>[4] 
  * @returns One `FunctionIndexFact` per function, arrow, or React component.
  */
 export function extractFunctionIndex(file: ReaderFile): FunctionIndexFact[] {
-  const lang = getLanguageFromPath(file.file);
-  const extract = FUNCTION_INDEXERS[lang];
-  return extract ? extract(file, lang) : [];
+  const indexer = file.adapter.vocabulary?.functionIndex;
+  if (!indexer) return [];
+  const ctx = scanContext(file, getLanguageFromPath(file.file), indexer);
+  return indexer.rows(file, (node, name, entityType, componentType, exported) => row(node, name, entityType, componentType, ctx, exported), ctx.importMap);
 }
 
 /**
@@ -188,60 +183,11 @@ export function extractFunctionIndex(file: ReaderFile): FunctionIndexFact[] {
  * (`<test file>`), so no call resolves to it; it is a walk root only.
  *
  * @param file - The parsed test file.
- * @returns The file-level root, or nothing for a language without one.
+ * @returns The file-level root, or nothing for a language without one (its indexer has no `testFileCalls`).
  */
 export function extractTestFileRoot(file: ReaderFile): FunctionIndexFact[] {
-  const lang = getLanguageFromPath(file.file);
-  if (!TEST_FILE_ROOT_LANGUAGES.has(lang)) return [];
-  const root = file.ast.root;
-  const entry = row(root, '<test file>', 'function', null, scanContext(file, lang), false);
-  // A rendered component is used, not called: `render(<Price n={2} />)` reaches
-  // `Price` the way `priceOf(2)` reaches `priceOf`.
-  return [{ ...entry, functionCalls: [...new Set([...entry.functionCalls, ...tsRenderedComponents(root, file.source)])] }];
+  const indexer = file.adapter.vocabulary?.functionIndex;
+  if (!indexer?.testFileCalls) return [];
+  const entry = row(file.ast.root, '<test file>', 'function', null, scanContext(file, getLanguageFromPath(file.file), indexer), false);
+  return [{ ...entry, functionCalls: [...new Set([...entry.functionCalls, ...indexer.testFileCalls(file)])] }];
 }
-
-/**
- * Go's function index: every function and method the adapter reads (Go code
- * lives mostly in methods, so unlike the TypeScript pass, methods are rows).
- * Export state is Go's capitalisation, from the adapter. usedImports are the
- * imported package names the function references (`fmt` in `fmt.Println`).
- */
-function extractGoFunctionIndex(file: ReaderFile): FunctionIndexFact[] {
-  const { ast, adapter, source } = file;
-  const importNames = new Set(buildGoImportMap(ast, adapter).keys());
-  const ctx = { filePath: file.file, sourceCode: source, lang: 'go', importMap: new Map(), importNames, adapter };
-  const out: FunctionIndexFact[] = [];
-  for (const fn of adapter.extractFunctions(ast)) {
-    const node = findNodeOfKindByLocation(ast.root, fn.location.start, (n) => adapter.isFunction(n));
-    if (!node) continue;
-    out.push(row(node, fn.name, fn.isMethod ? 'method' : 'function', null, ctx, fn.isExported));
-  }
-  return out;
-}
-
-/** TypeScript / JavaScript: the language's walk, rows built here. */
-function tsIndex(file: ReaderFile, lang: string): FunctionIndexFact[] {
-  const ctx = scanContext(file, lang);
-  const importsReact = [...ctx.importMap.values()].some((v) => v.modulePath === 'react');
-  return tsFunctionIndex(file, (node, name, entityType, componentType, exported) => row(node, name, entityType, componentType, ctx, exported), importsReact);
-}
-
-/** Each language's function indexer; a language with none is not indexed. */
-const FUNCTION_INDEXERS: Readonly<Record<string, (file: ReaderFile, lang: string) => FunctionIndexFact[]>> = {
-  go: (file) => extractGoFunctionIndex(file),
-  typescript: tsIndex,
-  javascript: tsIndex,
-};
-
-/**
- * Whether the function index reads this language's functions.
- *
- * @param language - The language id.
- * @returns True when the language has a function indexer.
- */
-export function indexesFunctions(language: string): boolean {
-  return language in FUNCTION_INDEXERS;
-}
-
-/** Languages whose test files run top-level code worth a file-level root (describe/it at module scope). */
-const TEST_FILE_ROOT_LANGUAGES: ReadonlySet<string> = new Set(['typescript', 'javascript']);

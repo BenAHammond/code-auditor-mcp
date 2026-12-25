@@ -23,6 +23,7 @@ import { collectGoDynamicSqlCandidates } from './dynamicSqlCandidates.js';
 import { goSqlArgument } from './goSqlSafety.js';
 import { goBodyErrorHandlingShape } from './errorHandlingShape.js';
 import { goLibraryBindings } from './libraryBindings.js';
+import { GO_FUNCTION_INDEXER } from './functionIndexer.js';
 
 /** What the shared readers ask of a Go file. */
 export const GO_VOCABULARY: LanguageVocabulary = {
@@ -50,6 +51,7 @@ export const GO_VOCABULARY: LanguageVocabulary = {
   assertedExpectation: () => false,
   errorHandlingShape: goBodyErrorHandlingShape,
   libraryBindings: goLibraryBindings,
+  functionIndex: GO_FUNCTION_INDEXER,
   // Go's receivers resolve across files through its own receiver model (package
   // bindings), so it has no file-local inference: no rules, graph or declared types.
   receiverInference: {

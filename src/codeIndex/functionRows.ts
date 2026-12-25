@@ -16,12 +16,10 @@ import type { AuditOptions, EnhancedFunctionMetadata, FunctionMetadata } from '.
 import type { AST, ComponentDetail, ImportInfo, LanguageAdapter } from '../languages/types.js';
 import type { ReaderFile } from '../languages/readerFile.js';
 import type { FunctionIndexFact } from '../facts/functionIndex.js';
-import { extractFunctionIndex, indexesFunctions } from '../languages/readers/functionIndex.js';
+import { extractFunctionIndex } from '../languages/readers/functionIndex.js';
 import { walkASTNodes } from '../languages/astWalk.js';
-import { luaFunctionRows } from '../languages/lua/luaFunctionRows.js';
 import { LanguageRegistry } from '../languages/LanguageRegistry.js';
 import { formatFor } from '../phase/formats.js';
-import { getLanguageFromPath } from '../utils/fileDiscovery.js';
 
 /**
  * One `functions` row as the writers store it: the function's metadata plus
@@ -39,19 +37,16 @@ export interface FunctionRowOptions {
   unusedImportsConfig?: AuditOptions['unusedImportsConfig'];
 }
 
-/** Languages whose functions are read by their own reader rather than the function index. */
-const OWN_ROW_READERS: Readonly<Record<string, (ast: AST, filePath: string) => FunctionRow[]>> = {
-  lua: luaFunctionRows,
-};
-
 /**
- * Whether files of this language have `functions` rows at all.
+ * Whether this file's language has `functions` rows at all: its vocabulary
+ * reads them, through the function index or its own row reader.
  *
- * @param language - The language id (`typescript`, `go`, `lua`, …).
- * @returns True when the language's functions are indexed.
+ * @param filePath - The file's path.
+ * @returns True when the file's functions are indexed.
  */
-export function hasFunctionRows(language: string): boolean {
-  return language in OWN_ROW_READERS || indexesFunctions(language);
+export function hasFunctionRows(filePath: string): boolean {
+  const vocabulary = LanguageRegistry.getInstance().getAdapterForFile(filePath)?.vocabulary;
+  return Boolean(vocabulary?.functionIndex || vocabulary?.ownFunctionRows);
 }
 
 /**
@@ -62,7 +57,7 @@ export function hasFunctionRows(language: string): boolean {
  * @returns One row per indexed function, method, arrow or component.
  */
 export function functionRows(file: ReaderFile, options: FunctionRowOptions = {}): FunctionRow[] {
-  const ownReader = OWN_ROW_READERS[getLanguageFromPath(file.file)];
+  const ownReader = file.adapter.vocabulary?.ownFunctionRows;
   if (ownReader) return ownReader(file.ast, file.file);
   const facts = extractFunctionIndex(file);
   if (facts.length === 0) return [];
@@ -85,7 +80,7 @@ export function functionRows(file: ReaderFile, options: FunctionRowOptions = {})
  * @returns The file's rows; empty when no adapter reads it or it does not parse.
  */
 export async function functionRowsForSource(content: string, filePath: string, options: FunctionRowOptions = {}): Promise<FunctionRow[]> {
-  if (!hasFunctionRows(getLanguageFromPath(filePath))) return [];
+  if (!hasFunctionRows(filePath)) return [];
   const adapter: LanguageAdapter | null = LanguageRegistry.getInstance().getAdapterForFile(filePath);
   if (!adapter) return [];
   const ast = await adapter.parse(filePath, content);
