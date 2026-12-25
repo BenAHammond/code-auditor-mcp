@@ -209,6 +209,8 @@ export type DataAccessCallCandidate = {
   readonly hasOrganizationFilter: boolean;
   readonly enclosingFunction: string;
   readonly resolvedWhere: ResolvedWhere | null;
+  /** The columns a raw SQL-template `.where` names; null when the call has none. */
+  readonly templateWhereColumns: readonly string[] | null;
   readonly ormTables: readonly string[];
   readonly builderVerb: 'insert' | 'update' | 'delete' | null;
   readonly ormHasFilter: boolean;

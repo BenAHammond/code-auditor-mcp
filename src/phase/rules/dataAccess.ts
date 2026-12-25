@@ -121,7 +121,15 @@ function isUnfilteredRead(
 function hasSqlTenantPredicate(call: ResolvedQuery, tenantColumns: ReadonlySet<string>): boolean {
   const cols = call.sqlWhereColumns;
   if (cols == null) return false;
-  return cols.some((c) => tenantColumns.has(c));
+  // A builder's raw-template columns are its schema's field names
+  // (`organizationId`); the tenant columns are SQL names (`organization_id`).
+  const tenant = new Set([...tenantColumns].map(columnKey));
+  return cols.some((c) => tenantColumns.has(c) || tenant.has(columnKey(c)));
+}
+
+/** A column name with case and underscores dropped, so a schema field (`organizationId`) meets its SQL column (`organization_id`). */
+function columnKey(name: string): string {
+  return name.replace(/_/g, '').toLowerCase();
 }
 
 /**
@@ -434,6 +442,7 @@ function num(t: ThresholdValues, key: string, fallback: number): number {
  *     not which rows return, so it is never a bootstrap lookup.
  *
  *   - Drizzle member access:  `eq(apiKey.prefix, …)` → `prefix`
+ *   - Drizzle raw template:   sql`${apiKey.prefix} = ${v}` or sql`lower(${apiKey.prefix}) = ${v}` → `prefix` (no OR)
  *   - positional Knex form:   `.where('prefix', value)` → `prefix`
  *   - raw SQL comparison:     `WHERE prefix = ?` → `prefix`
  *
@@ -441,8 +450,10 @@ function num(t: ThresholdValues, key: string, fallback: number): number {
  * JS/SQL names (both stored in the catalog), so `eq(apiKey.hashedToken, …)`
  * resolves to `hashed_token` via the JS name while `WHERE hashed_token = ?`
  * resolves via the SQL name. `uniqueColumns` is pre-lowercased by the caller.
+ * `queryColumns` are the columns the query's WHERE names, read against its
+ * tables: a raw-template match counts only when it is one of them.
  */
-function hasUniqueColumnFilter(text: string, uniqueColumns: ReadonlySet<string>): boolean {
+function hasUniqueColumnFilter(text: string, uniqueColumns: ReadonlySet<string>, queryColumns: readonly string[] | null = null): boolean {
   // `eq(ident.col, …)` — the Drizzle equality helper, member-access spelling.
   // `eq(…)` is only a filter helper, never a JOIN condition, so it is safe to
   // match anywhere in the query text.
@@ -456,6 +467,17 @@ function hasUniqueColumnFilter(text: string, uniqueColumns: ReadonlySet<string>)
   const wherePosRe = /\.where\s*\(\s*['"]([^'"]+)['"]\s*,\s*(?!['"][^'"]*['"]\s*[,)])/g;
   for (const m of text.matchAll(wherePosRe)) {
     if (uniqueColumns.has(m[1].toLowerCase())) return true;
+  }
+  // sql`${t.col} = ${v}` — a Drizzle raw-template predicate. It is a key
+  // lookup only when the template has no OR (a disjunct on another column
+  // admits other rows). The column may be case-folded (`lower(${t.slug}) = …`):
+  // matching a unique key without regard to case still picks the row by its key.
+  for (const tm of text.matchAll(/\bsql\s*`([^`]*)`/g)) {
+    if (/\bOR\b/i.test(tm[1])) continue;
+    for (const em of tm[1].matchAll(/(^|[^\w$(])(?:(?:lower|upper)\s*\(\s*)?\$\{\s*[A-Za-z_$][\w$]*\s*\.\s*([A-Za-z_$][\w$]*)\s*\}(?:\s*\))?\s*=\s*[^=]/gi)) {
+      // Only a column of a table the query reads (`queryColumns`), never a value's property (`${input.slug}`).
+      if (uniqueColumns.has(em[2].toLowerCase()) && (queryColumns ?? []).includes(em[2])) return true;
+    }
   }
   // `col = ?` / `col == ?` — a raw-SQL equality predicate, but ONLY within a
   // WHERE clause. A JOIN … ON equality (`monitor.id = a.monitor_id`) scopes how
@@ -748,7 +770,7 @@ const missingOrgFilter: RuleDefinition<MissingOrgFilterNeeds> = {
         // The tenant predicate is present on every path (array initializer or an
         // unconditional push) — the isolation is unconditional, so no finding.
         continue;
-      } else if (hasUniqueColumnFilter(call.queryText, uniqueColumnsForTables(tables, resolution))) {
+      } else if (hasUniqueColumnFilter(call.queryText, uniqueColumnsForTables(tables, resolution), call.sqlWhereColumns)) {
         // A predicate bound to a UNIQUE / PRIMARY-KEY column returns at most one
         // row — the bootstrap-lookup shape (`eq(apiKey.prefix, …)`). Scoping by
         // tenant is structurally unnecessary here, so the rule stays quiet.

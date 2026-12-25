@@ -279,3 +279,56 @@ export function resolveWhereBinding(
   }
   return { elements: [{ text: textOf(init, sourceCode, adapter).trim(), allPaths: true }] };
 }
+
+/** Builder methods whose first argument is a table the query reads or changes. */
+const TABLE_ARGUMENT_METHODS = new Set(['from', 'innerJoin', 'leftJoin', 'rightJoin', 'fullJoin', 'crossJoin', 'update', 'delete']);
+
+/** The property name of a call's `x.method(…)` callee, or null. */
+function calledMethod(call: ASTNode, sourceCode: string, adapter: LanguageAdapter): string | null {
+  const member = (call.children ?? []).find((c) => c.type === 'member_expression');
+  const property = member && (member.children ?? []).find((c) => c.type === 'property_identifier');
+  return property ? textOf(property, sourceCode, adapter) : null;
+}
+
+/**
+ * The columns a Drizzle `.where(sql\`…\`)` predicate names: the property of each
+ * `${table.column}` interpolation whose `table` is one the query reads (a
+ * `.from`/join/`update`/`delete` argument in the same chain), in order, without
+ * repeats. Any other interpolation (`${route.prefix}`) is a value. A raw
+ * template is opaque to the SQL parser, so this is the only reading of which
+ * columns it filters by.
+ *
+ * @param callNode - The data-access call.
+ * @param sourceCode - The file's text.
+ * @param adapter - The file's adapter.
+ * @returns The columns; null when the call has no `.where` whose argument is a
+ *   `sql` template, or names no table the template's columns could belong to.
+ */
+export function whereTemplateColumns(callNode: ASTNode, sourceCode: string, adapter: LanguageAdapter): string[] | null {
+  let template: ASTNode | null = null;
+  const tables = new Set<string>();
+  walk(callNode, (n) => {
+    if (n.type !== 'call_expression') return;
+    const method = calledMethod(n, sourceCode, adapter);
+    const arg = firstArgument(n, sourceCode, adapter);
+    if (method !== null && TABLE_ARGUMENT_METHODS.has(method) && arg?.type === 'identifier') {
+      tables.add(textOf(arg, sourceCode, adapter));
+    }
+    if (template !== null || method !== 'where' || arg?.type !== 'call_expression') return;
+    const tag = arg.children?.[0];
+    if (tag?.type !== 'identifier' || textOf(tag, sourceCode, adapter) !== 'sql') return;
+    template = (arg.children ?? []).find((c) => c.type === 'template_string') ?? null;
+  });
+  if (template === null || tables.size === 0) return null;
+  const columns: string[] = [];
+  walk(template, (n) => {
+    if (n.type !== 'template_substitution') return;
+    const member = (n.children ?? []).find((c) => c.type === 'member_expression');
+    const object = member?.children?.[0];
+    const property = member && (member.children ?? []).find((c) => c.type === 'property_identifier');
+    if (object?.type !== 'identifier' || !property || !tables.has(textOf(object, sourceCode, adapter))) return;
+    const name = textOf(property, sourceCode, adapter);
+    if (!columns.includes(name)) columns.push(name);
+  });
+  return columns;
+}

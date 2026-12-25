@@ -62,6 +62,8 @@ export interface LanguageVocabulary {
   readonly dataAccess?: DataAccessSyntax;
   /** A `.where(and(...conditions))` predicate resolved to its elements; null when the shape is not the language's. */
   readonly whereBinding?: (callNode: ASTNode, sourceCode: string, adapter: LanguageAdapter) => ResolvedWhere | null;
+  /** The columns a raw SQL-template `.where` names (`${table.column}`); null when the call has no such predicate. */
+  readonly whereTemplateColumns?: (callNode: ASTNode, sourceCode: string, adapter: LanguageAdapter) => string[] | null;
   /** The file's imports and export presence (readers/fileImports.ts). */
   readonly fileImports?: (ast: AST, filePath: string, sourceCode: string, lang: string) => FileImportsFact;
   /** The packages a file imports (readers/packageImports.ts). */

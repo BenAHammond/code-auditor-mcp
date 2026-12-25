@@ -12,7 +12,7 @@ import { TS_PUBLISH_SYNTAX } from './publishSyntax.js';
 import { TS_FILE_SYMBOL_SYNTAX } from './fileSymbolSyntax.js';
 import { TS_FUNCTION_ROW_SYNTAX } from './functionRowSyntax.js';
 import { TS_DATA_ACCESS } from './dataAccessSyntax.js';
-import { resolveWhereBinding } from './whereBinding.js';
+import { resolveWhereBinding, whereTemplateColumns } from './whereBinding.js';
 import { tsFileImports } from './fileImports.js';
 import { tsPackageImports } from './packageImports.js';
 import { tsTypeEscapes } from './typeEscapes.js';
@@ -42,6 +42,7 @@ export const TS_VOCABULARY: LanguageVocabulary = {
   functionRow: TS_FUNCTION_ROW_SYNTAX,
   dataAccess: TS_DATA_ACCESS,
   whereBinding: resolveWhereBinding,
+  whereTemplateColumns,
   fileImports: tsFileImports,
   packageImports: tsPackageImports,
   typeEscapes: tsTypeEscapes,

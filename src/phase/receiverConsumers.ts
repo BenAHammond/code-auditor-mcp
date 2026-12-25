@@ -1024,7 +1024,9 @@ function buildDataAccessCall(
     isRawInsert: sqlAstNode ? (sqlAstNode.type === 'insert' || sqlAstNode.type === 'replace') : false,
     insertColumns: sqlAstNode ? rawInsertColumnsFromAst(sqlAstNode) : null,
     insertTable: sqlAstNode ? insertTargetTable(sqlAstNode) : null,
-    sqlWhereColumns: sqlAstNode ? [...whereColumnRefs(sqlAstNode)] : null,
+    // A parsed statement's WHERE columns; else a builder's raw `sql` template
+    // predicate's interpolated columns; else unknown.
+    sqlWhereColumns: sqlAstNode ? [...whereColumnRefs(sqlAstNode)] : cand.templateWhereColumns ? [...cand.templateWhereColumns] : null,
     sqlSelectedColumns: sqlAstNode ? [...selectedColumns(sqlAstNode)] : null,
     ...(sqlAstNode && cand.bindArgOrigins ? { whereKeyPlaceholders: whereKeyPlaceholders(sqlAstNode), bindArgOrigins: cand.bindArgOrigins } : {}),
     ...(sqlAstNode && cand.enclosingParameters ? { enclosingParameters: cand.enclosingParameters, whereBindsCallerValue: whereBindsCallerValue(sqlAstNode) } : {}),

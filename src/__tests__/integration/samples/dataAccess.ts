@@ -32,6 +32,31 @@ import { notification } from './schema';
 const db = drizzle(new Database('app.db'));
 `;
 
+/** A workspace-scoped pages table: slug is UNIQUE on its own, customDomain is not. */
+const PAGE_FILES = { 'schema.ts': `import { integer, sqliteTable, text } from 'drizzle-orm/sqlite-core';
+
+export const page = sqliteTable('page', {
+  id: integer('id').primaryKey(),
+  workspaceId: integer('workspace_id').notNull(),
+  slug: text('slug').notNull().unique(),
+  customDomain: text('custom_domain').notNull(),
+});
+` };
+
+/** A page query file whose one function's \`.where\` is the raw sql template \`predicate\`. */
+const pageLookup = (predicate: string): string => `import { sql } from 'drizzle-orm';
+import { drizzle } from 'drizzle-orm/better-sqlite3';
+import Database from 'better-sqlite3';
+import { page } from './schema';
+
+const db = drizzle(new Database('app.db'));
+
+/** Finds the page a request names. */
+export async function findPage(key: string) {
+  return db.select().from(page).where(sql\`${predicate}\`).all();
+}
+`;
+
 /** A users table whose tenant_id is an auth provider's user id: unique on its own. */
 const IDENTITY_MIGRATION = 'CREATE TABLE `user` (\n  `id` integer PRIMARY KEY,\n  `tenant_id` text(256),\n  `email` text\n);\nCREATE UNIQUE INDEX `user_tenant_id_unique` ON `user` (`tenant_id`);\n';
 
@@ -220,6 +245,27 @@ export function getUser(id: number) {
         dependencies: { 'better-sqlite3': '^11.0.0', 'drizzle-orm': '^0.36.0' },
       },
       {
+        name: 'a raw sql template comparing a UNIQUE column bare is a natural-key lookup',
+        path: 'pages.ts',
+        code: pageLookup('${page.slug} = ${key}'),
+        files: PAGE_FILES,
+        ownProject: true,
+      },
+      {
+        name: 'a raw sql template comparing the tenant field (workspaceId) scopes the query',
+        path: 'pages.ts',
+        code: pageLookup('${page.customDomain} = ${key} AND ${page.workspaceId} = ${key}'),
+        files: PAGE_FILES,
+        ownProject: true,
+      },
+      {
+        name: 'a case-folded UNIQUE column (lower(slug) = ...) is still a lookup by its key',
+        path: 'pages.ts',
+        code: pageLookup('lower(${page.slug}) = ${key}'),
+        files: PAGE_FILES,
+        ownProject: true,
+      },
+      {
         name: 'a Drizzle-only table (no migration SQL) is cleared by a workspaceId predicate',
         path: 'list.ts',
         code: `${QUERY_HEAD}
@@ -304,6 +350,33 @@ export async function findByName(workspaceId: number, name: string) {
         count: 1,
         // A builder query's columns are not parsed: the message claims only that it skips the tenant column.
         mentions: ['findByName does not filter on the tenant column'],
+      },
+      {
+        name: 'a raw sql template on a non-unique column names the column it filters by',
+        path: 'pages.ts',
+        code: pageLookup('${page.customDomain} = ${key}'),
+        files: PAGE_FILES,
+        ownProject: true,
+        count: 1,
+        mentions: ['findPage filters only by customDomain, so'],
+      },
+      {
+        name: 'a value interpolated beside a column is not a column, even when its property shares a UNIQUE column name',
+        path: 'pages.ts',
+        code: pageLookup('${key.slug} = ${page.customDomain}'),
+        files: PAGE_FILES,
+        ownProject: true,
+        count: 1,
+        mentions: ['findPage filters only by customDomain, so'],
+      },
+      {
+        name: 'a raw sql template ORing a UNIQUE column with a non-unique one, each under lower(), is no key lookup',
+        path: 'pages.ts',
+        code: pageLookup('lower(${page.slug}) = ${key} OR lower(${page.customDomain}) = ${key}'),
+        files: PAGE_FILES,
+        ownProject: true,
+        count: 1,
+        mentions: ['findPage filters only by slug, customDomain, so'],
       },
       {
         name: 'a workspace_id that is only part of a composite unique key still scopes the table',

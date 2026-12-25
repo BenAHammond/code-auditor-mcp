@@ -2696,6 +2696,7 @@ function buildDataAccessCallCandidate(
     hasOrganizationFilter: hasOrganizationFilter(nodeText, config),
     enclosingFunction: enclosingIdentity(node, adapter, ast.filePath),
     resolvedWhere: vocabularyOf(adapter, 'whereBinding')(node, sourceCode, adapter),
+    templateWhereColumns: vocabularyOf(adapter, 'whereTemplateColumns')(node, sourceCode, adapter),
     ormTables: isOrmCall ? extractOrmTables(node, adapter, sourceCode, config, vendor) : [],
     builderVerb: builderWriteVerb(node, adapter, sourceCode),
     ormHasFilter: hasOrmFilterShape(node, adapter, sourceCode),

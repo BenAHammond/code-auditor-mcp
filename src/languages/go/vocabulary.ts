@@ -41,6 +41,8 @@ export const GO_VOCABULARY: LanguageVocabulary = {
   dataAccess: GO_DATA_ACCESS,
   // The spread-binding `.where(and(...conditions))` shape is Drizzle's; Go has none.
   whereBinding: () => null,
+  // Go builds SQL as strings, read by the SQL parser; it has no tagged-template predicate.
+  whereTemplateColumns: () => null,
   fileImports: goFileImports,
   packageImports: goPackageImports,
   typeEscapes: goTypeEscapes,
