@@ -640,6 +640,9 @@ export interface ErrorHandlingFuncRow {
   file_path: string;
   line_number: number;
   body: string | null;
+  /** The body's error-handling shape when the caller already read it (the
+   *  function-index fact carries it); absent, the miner parses the body. */
+  shape?: string | null;
 }
 
 /** The function-row projection naming mining needs. */
@@ -855,8 +858,9 @@ export function mineErrorHandlingFromFacts(
   const dirExemplars = new Map<string, { file: string; line: number; shape: string }>();
 
   for (const row of funcs) {
-    const body: string | undefined = row.body ?? undefined;
-    const shape = detectErrorHandlingShape(body, LanguageRegistry.getInstance().getAdapterForFile(row.file_path));
+    const shape = row.shape !== undefined
+      ? row.shape
+      : detectErrorHandlingShape(row.body ?? undefined, LanguageRegistry.getInstance().getAdapterForFile(row.file_path));
     if (!shape) continue; // no error handling → skip
 
     const directory = path.dirname(row.file_path) || '.';

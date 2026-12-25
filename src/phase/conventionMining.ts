@@ -119,7 +119,8 @@ export function mineConventionsFromFunctionIndex(
 
     // error-handling reads only functions with a body — mirrors `WHERE body IS NOT NULL`.
     if (f.body != null) {
-      errFuncs.push({ id: i, name: f.name, file_path: f.file, line_number: f.line, body: f.body });
+      // The fact carries the shape read from this body at index time; no second parse.
+      errFuncs.push({ id: i, name: f.name, file_path: f.file, line_number: f.line, body: f.body, shape: f.errorHandlingShape });
     }
 
     // naming and export-shape read only exported functions — mirror
