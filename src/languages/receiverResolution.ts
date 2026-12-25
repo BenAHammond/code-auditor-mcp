@@ -27,13 +27,7 @@
 
 import { findInstalledPackage } from '../utils/installedPackage.js';
 import type { AST, LanguageAdapter } from './types.js';
-import {
-  extractDBProvenancedImports,
-  propagateProvenance,
-  detectDbWrappers,
-  detectDbReturningFunctions,
-  type ProvenanceEvidence,
-} from './provenance/provenance.js';
+import type { ProvenanceEvidence } from './provenance/provenance.js';
 import {
   buildBindingEnv,
   classifyRootIdentifier,
@@ -420,52 +414,6 @@ function resolveFile(base: string, filesByPath: ReadonlySet<string>): string | n
     }
   }
   return null;
-}
-
-/**
- * The TS/JS within-file provenance for one file: seed DB-provenanced package
- * imports, then reach a fixed point across the three layers — propagation,
- * wrapper classes, and DB-returning functions (S5e/S5f). The fixed-point body
- * the phase model's `within-file-provenance` file producer (Spec 70 Item 4)
- * mirrors, so it can compute the same result from a single file's AST with no
- * cross-file seeds. This is also the byte-identical parity reference pinned by
- * `spec70-ts-within-file-parity.spec.ts`.
- *
- * The pre-S5 ordering ran propagation → wrappers once and stopped. That left
- * `const appDb = AppDatabase.getInstance()` unprovenanced: `AppDatabase` is only
- * discovered as a wrapper *class* by `detectDbWrappers`, which runs *after*
- * `propagateProvenance` has already scanned the declarator. Re-running propagation
- * after wrapper discovery closes that gap — the wrapper name is now in the map, so
- * the declarator's `.getInstance()` call resolves through it.
- *
- * @param ast The parsed file AST the within-file layers walk.
- * @param adapter The language adapter for the file's syntax.
- * @param sourceCode The raw source text (identifier/name extraction).
- * @param extraSeeds names provenanced *outside* this file (cross-file imports),
- *   merged into the DB-import seeds before the fixed point.
- * @returns The fixed-point map of DB-provenanced local names to their evidence.
- */
-export function computeTsWithinFileProvenance(
-  ast: AST,
-  adapter: LanguageAdapter,
-  sourceCode: string,
-  extraSeeds: ReadonlyMap<string, ProvenanceEvidence> = new Map(),
-): Map<string, ProvenanceEvidence> {
-  const seeds = extractDBProvenancedImports(ast, adapter);
-  for (const [name, evidence] of extraSeeds) {
-    if (!seeds.has(name)) seeds.set(name, evidence);
-  }
-
-  let prov = new Map(seeds);
-  const MAX_PASSES = 10;
-  for (let pass = 0; pass < MAX_PASSES; pass++) {
-    const before = prov.size;
-    prov = propagateProvenance(ast, adapter, sourceCode, prov);
-    prov = detectDbWrappers(ast, adapter, sourceCode, prov, { classes: true });
-    prov = detectDbReturningFunctions(ast, adapter, sourceCode, prov);
-    if (prov.size === before) break;
-  }
-  return prov;
 }
 
 // ── S5a/S5e — three-way receiver disposition (Spec 69 §10) ────────────────────

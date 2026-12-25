@@ -55,9 +55,7 @@ import {
   growWrapperSqlParams,
   mergePositions,
   propagateProvenanceFromExtract,
-  classifyTsExpression,
   detectDbWrapperFunctionsFromExtract,
-  detectDbWrapperClassesFromExtract,
   type HandleTypeEnv,
 } from './tsExpressionDescriptor.js';
 
@@ -69,8 +67,7 @@ import {
 // resolution) can carry provenance without importing the analyzers layer.
 export type { ProvenanceReason, ProvenanceEvidence } from '../provenanceEvidence.js';
 import type { ProvenanceEvidence } from '../provenanceEvidence.js';
-import { extractProvenancedImports, extractDBProvenancedImports, collectLocalFunctionNames, extractTsWithinFileProvenance, splitVariableDeclarator, extractPatternNames, walkAST, describeReturnExpressions, WRAPPER_CLASS_TYPES, collectClassCallExpressions, collectOwnCallExpressions, describeOwnCalls, isD1RestCall, forwardingCalls, wrapperSqlParams, extractMemberExpressionProperty } from '../typescript/provenanceExtract.js';
-import { opensFunctionScope } from '../functionIdentity.js';
+import { extractProvenancedImports, extractDBProvenancedImports, collectLocalFunctionNames, extractTsWithinFileProvenance, splitVariableDeclarator, extractPatternNames, walkAST, WRAPPER_CLASS_TYPES, collectClassCallExpressions, collectOwnCallExpressions, describeOwnCalls, isD1RestCall, forwardingCalls, wrapperSqlParams, extractMemberExpressionProperty } from '../typescript/provenanceExtract.js';
 import { vocabularyOf } from '../vocabulary.js';
 export { extractDBProvenancedImports, collectLocalFunctionNames, describeOwnCalls, isBareCallableFunction, handleSinkParam, isD1RestCall, functionParameterNames, forwardingCalls, wrapperSqlParams, extractMemberExpressionProperty, extractTsWithinFileProvenance } from '../typescript/provenanceExtract.js';
 
@@ -696,14 +693,6 @@ function extractStaticSqlArgument(
  * DB call, so its SQL argument reaches the table rules (unknown-table /
  * stale-table-reference) and the data-access rules instead of bypassing them.
  *
- * The class form (`options.classes`) is the object-form of the function form: its
- * body (fields + methods + constructor) constructs or calls a DB driver, so the
- * class *is* a DB handle — e.g. `export class Database { constructor() {
- * this.sql = neon(url) } query(t) { return this.sql(t) } }`. Class bodies are
- * scanned *through* method bodies (the driver call lives in the constructor) but
- * never into nested classes or nested function declarations — an inner named
- * function's DB op is not mis-attributed to the outer class.
- *
  * This is structural evidence, not name matching, so it is only run in hybrid
  * mode (alongside the name fallbacks), never strict `provenance`/`names` modes.
  *
@@ -711,7 +700,7 @@ function extractStaticSqlArgument(
  * @param adapter the language adapter used to walk nodes
  * @param sourceCode the file source text for reading node text
  * @param dbProvenanced the provenance map to merge learned wrapper names into
- * @param options when `classes` is true, also scan wrapper classes
+ * @param options `typeEnv` lets a wrapper's handle sink prove its receiver by declared type
  * @returns the provenance map with wrapper names added
  */
 export function detectDbWrappers(
@@ -719,80 +708,11 @@ export function detectDbWrappers(
   adapter: LanguageAdapter,
   sourceCode: string,
   dbProvenanced: Map<string, ProvenanceEvidence>,
-  options?: { classes?: boolean; typeEnv?: HandleTypeEnv },
+  options?: { typeEnv?: HandleTypeEnv },
 ): Map<string, ProvenanceEvidence> {
   const extract = extractTsWithinFileProvenance(ast, adapter, sourceCode);
   detectDbWrapperFunctionsFromExtract(extract, dbProvenanced, options?.typeEnv);
-  if (options?.classes) detectDbWrapperClassesFromExtract(extract, dbProvenanced);
   return dbProvenanced;
-}
-
-/**
- * Form-5 (Spec 69 §10 S5f) — function return resolution.
- *
- * A call to an in-repo function resolves to its *returned construction*,
- * transitively: `export function getDB() { return new Database() }` proves
- * `getDB` is a DB handle because the returned expression is already provenanced —
- * the identifier's name is irrelevant. It is the binding form the two
- * `cli-integration` fixtures need: `const db = getDB()` in an importing file
- * resolves through the export fixed point (a provenanced `getDB` export is seeded
- * in importers) and then propagates via the existing rule 2 (call to a provenanced
- * identifier).
- *
- * This deliberately does NOT learn to accept mocks: a `getDB(): MockDB` with no
- * provenanced client anywhere in its chain is honestly not a handle, and stays
- * unprovenanced.
- *
- * @param ast the parsed file AST
- * @param adapter the language adapter used to find function nodes
- * @param sourceCode the file source text for reading return expressions
- * @param dbProvenanced the provenance map to merge learned names into
- * @returns the provenance map with DB-returning function names added
- */
-export function detectDbReturningFunctions(
-  ast: AST,
-  adapter: LanguageAdapter,
-  sourceCode: string,
-  dbProvenanced: Map<string, ProvenanceEvidence>,
-): Map<string, ProvenanceEvidence> {
-  const functionNodes = adapter.findNodes(ast, {
-    custom: (node: ASTNode) => opensFunctionScope(node, adapter),
-  });
-
-  for (const fn of functionNodes) {
-    const name = adapter.getNodeName(fn);
-    if (!name || dbProvenanced.has(name)) continue;
-
-    // A `return` whose expression is an already-provenanced construction
-    // (`return new Database(...)`, `return db`, `return drizzle(...)`).
-    if (functionReturnsProvenanced(fn, adapter, sourceCode, dbProvenanced)) {
-      dbProvenanced.set(name, {
-        identifier: name,
-        reason: 'propagation',
-        source: 'returns a DB-provenanced construction',
-        chain: [],
-      });
-    }
-  }
-
-  return dbProvenanced;
-}
-
-/**
- * True when any `return` statement in a function body returns an expression that
- * is itself a DB-provenanced construction — a provenanced identifier, a
- * `new`/call whose constructor/callee is provenanced, or a member expression on a
- * provenanced receiver.
- */
-function functionReturnsProvenanced(
-  fn: ASTNode,
-  adapter: LanguageAdapter,
-  sourceCode: string,
-  dbProvenanced: ReadonlyMap<string, ProvenanceEvidence>,
-): boolean {
-  return describeReturnExpressions(fn, adapter, sourceCode).some(
-    (expr) => classifyTsExpression(expr, dbProvenanced, undefined) !== null,
-  );
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
