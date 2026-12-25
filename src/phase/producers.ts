@@ -24,8 +24,7 @@
  * the plan, the type holds only what runs.
  */
 
-import { readGoModules } from '../languages/go/goModules.js';
-import { supportFor, supportForFile, callResolverFor, type CallResolutionInputs, type LanguageSupport } from './languageSupport.js';
+import { supportForFile, callResolverFor, type CallResolutionInputs, type LanguageSupport } from './languageSupport.js';
 import { crossFileHtmlCandidates } from '../core/crossFileHtml.js';
 import type { SecurityCandidate } from '../facts/security.js';
 import { tsGuardSurface } from '../languages/typescript/importedGuards.js';
@@ -34,7 +33,6 @@ import { buildRunCallGraph } from './runCallGraph.js';
 import { readTypeScriptWireSchemas } from '../languages/typescript/wireSchemas.js';
 import { readGoWireSchemas } from '../languages/go/wireSchemas.js';
 import type { UndeclaredPackageFact, DeprecatedCallFact, FixtureMatchFact, FloatingCallFact, FactKind, FileFactKind, CorpusFactKind, FileProcessor, CorpusProcessor, SupplyingFormats, ParsedFile, AstFile, FactFragment, CompletenessOracle, ResolutionFact, ResolutionTable, ResolutionClass, ResolutionInterface, MigrationHistory, MinedConvention, SchemaValidationFact, ReachabilityFact, CallGraphFact, HotspotFact, TestFunctionsFact, CoverageFact, ClonePairHistoryFact, ColorValuesFact, ReceiverProvenanceFact, ResolvedQuery, LoopQueryFact, FactShapes, CorpusContext } from './types.js';
-import type { CallResolver } from '../languages/languageSupportTypes.js';
 import type { Format } from '../facts/format.js';
 import type { DefinedClassesFact, StyleDeclarationsFile, UnreadStyleSourceFact } from '../facts/styles.js';
 import type { QuerySiteFact } from '../facts/sql.js';
@@ -53,39 +51,19 @@ import {
   measuredSchemaUsageCandidates,
 } from './oracles.js';
 import {
-  countGoFileSymbols,
   countGoDynamicSql,
-  countFileSymbols,
-  countImports,
-  countExportForm,
-  countExportSymbols,
-  countExportedValues,
-  countFunctionIndex,
   countStringLiterals,
-  countCrossLanguageEntities,
-  countCodeBlocks,
-  countLuaCodeBlocks,
-  countFileImports,
-  countJsxElements,
   countBatchFunctions,
-  countGoImports,
-  countLuaRequires,
-  countGoFunctions,
-  countLuaFunctions,
-  countGoSwitches,
-  countTypeDeclarations,
-  countGoPackageBindings,
   countSchemaObjects,
   countDdlOps,
-  countCssDeclarations,
   countSecretCandidates,
-  countSecurityCandidates,
-  countDataAccessCalls,
-  countLoopQueries,
   countDynamicSql,
   countQuerySites,
-  countSchemaUsage,
 } from '../languages/syntaxCounts.js';
+import { TS_SYNTAX_COUNTS } from '../languages/typescript/syntaxCounts.js';
+import { GO_SYNTAX_COUNTS } from '../languages/go/syntaxCounts.js';
+import { LUA_SYNTAX_COUNTS } from '../languages/lua/syntaxCounts.js';
+import { CSS_SYNTAX_COUNTS } from '../languages/css/syntaxCounts.js';
 import { extractFileSymbols } from '../languages/readers/fileSymbols.js';
 import { extractFunctionIndex } from '../languages/readers/functionIndex.js';
 import { extractQuerySiteCandidates } from '../languages/readers/querySiteCandidates.js';
@@ -471,13 +449,13 @@ const WITHIN_FILE_PROVENANCE = noOracle(
 /** Every file-fact producer, by fact kind and format. */
 export const PRODUCERS = {
   'file-symbols': {
-    ...tsFamily('file-symbols', fileSymbolsProcess, countOracle(countFileSymbols)),
-    go: fileProducer('file-symbols', 'go', fileSymbolsProcess, countOracle(countGoFileSymbols, measuredFileSymbolDeclarations)),
-    lua: fileProducer('file-symbols', 'lua', luaFileSymbolsProcess, countOracle(countLuaFunctions)),
+    ...tsFamily('file-symbols', fileSymbolsProcess, countOracle(TS_SYNTAX_COUNTS.fileSymbols)),
+    go: fileProducer('file-symbols', 'go', fileSymbolsProcess, countOracle(GO_SYNTAX_COUNTS.fileSymbols, measuredFileSymbolDeclarations)),
+    lua: fileProducer('file-symbols', 'lua', luaFileSymbolsProcess, countOracle(LUA_SYNTAX_COUNTS.functions)),
   },
   'function-index': {
-    ...tsFamily('function-index', functionIndexProcess, countOracle(countFunctionIndex)),
-    go: fileProducer('function-index', 'go', functionIndexProcess, countOracle(countFunctionIndex)),
+    ...tsFamily('function-index', functionIndexProcess, countOracle(TS_SYNTAX_COUNTS.functionIndex)),
+    go: fileProducer('function-index', 'go', functionIndexProcess, countOracle(GO_SYNTAX_COUNTS.functionIndex)),
   },
   // Spec 70 Item 4 (step 3) — the un-gated per-file query-site candidates. The
   // `query-sites` corpus producer re-applies the file gate once the
@@ -492,23 +470,23 @@ export const PRODUCERS = {
     go: fileProducer('query-site-candidates', 'go', querySiteCandidatesProcess, countOracle(countQuerySites, measuredQuerySites)),
   },
   'imports': {
-    ...tsFamily('imports', importsProcess, countOracle(countImports)),
-    go: fileProducer('imports', 'go', goImportsProcess, countOracle(countGoImports)),
+    ...tsFamily('imports', importsProcess, countOracle(TS_SYNTAX_COUNTS.imports)),
+    go: fileProducer('imports', 'go', goImportsProcess, countOracle(GO_SYNTAX_COUNTS.imports)),
   },
   'import-specifiers': {
-    ...tsFamily('import-specifiers', importSpecifiersProcess, countOracle(countImports)),
+    ...tsFamily('import-specifiers', importSpecifiersProcess, countOracle(TS_SYNTAX_COUNTS.imports)),
   },
   'export-symbols': {
-    ...tsFamily('export-symbols', exportSymbolsProcess, countOracle(countExportSymbols)),
+    ...tsFamily('export-symbols', exportSymbolsProcess, countOracle(TS_SYNTAX_COUNTS.exportSymbols)),
   },
   'exported-values': {
-    ...tsFamily('exported-values', exportedValuesProcess, countOracle(countExportedValues)),
+    ...tsFamily('exported-values', exportedValuesProcess, countOracle(TS_SYNTAX_COUNTS.exportedValues)),
   },
   'export-form': {
-    ...tsFamily('export-form', exportFormProcess, countOracle(countExportForm)),
+    ...tsFamily('export-form', exportFormProcess, countOracle(TS_SYNTAX_COUNTS.exportForm)),
   },
   'import-form': {
-    ...tsFamily('import-form', importFormProcess, countOracle(countImports)),
+    ...tsFamily('import-form', importFormProcess, countOracle(TS_SYNTAX_COUNTS.imports)),
   },
   'string-literals': {
     ...tsFamily('string-literals', stringLiteralsProcess, countOracle(countStringLiterals)),
@@ -521,8 +499,8 @@ export const PRODUCERS = {
     env: fileProducer('secret-candidates', 'env', extractEnvSecretCandidates, countOracle(countEnvAssignments)),
   },
   'security-candidates': {
-    ...tsFamily('security-candidates', securityCandidatesProcess, countOracle(countSecurityCandidates)),
-    go: fileProducer('security-candidates', 'go', securityCandidatesProcess, countOracle(countSecurityCandidates)),
+    ...tsFamily('security-candidates', securityCandidatesProcess, countOracle(TS_SYNTAX_COUNTS.securityCandidates)),
+    go: fileProducer('security-candidates', 'go', securityCandidatesProcess, countOracle(GO_SYNTAX_COUNTS.securityCandidates)),
   },
   // `ddl-declarations` was `schema-code`: DDL declarations parsed from code.
   // `sql` is the text-only supplier — the whole file is DDL (a migration), so
@@ -545,8 +523,8 @@ export const PRODUCERS = {
   // candidate lengths — not the fragment count (which would be a 1-against-1
   // empty oracle).
   'schema-usage-candidates': {
-    ...tsFamily('schema-usage-candidates', schemaUsageCandidatesProcess, countOracle(countSchemaUsage, measuredSchemaUsageCandidates)),
-    go: fileProducer('schema-usage-candidates', 'go', schemaUsageCandidatesProcess, countOracle(countSchemaUsage, measuredSchemaUsageCandidates)),
+    ...tsFamily('schema-usage-candidates', schemaUsageCandidatesProcess, countOracle(TS_SYNTAX_COUNTS.schemaUsage, measuredSchemaUsageCandidates)),
+    go: fileProducer('schema-usage-candidates', 'go', schemaUsageCandidatesProcess, countOracle(GO_SYNTAX_COUNTS.schemaUsage, measuredSchemaUsageCandidates)),
   },
   // `schema-objects` — ORM `const <id> = pgTable('name', …)` bindings, the
   // identifier → SQL-name half of the known-table catalog's alias map. Text-only
@@ -556,14 +534,14 @@ export const PRODUCERS = {
   },
   // `style-declarations` was `styles-css` (named for the declaration, not the format).
   'style-declarations': {
-    css: fileProducer('style-declarations', 'css', styleProcess, countOracle(countCssDeclarations, measuredStyleDeclarations)),
-    scss: fileProducer('style-declarations', 'scss', styleProcess, countOracle(countCssDeclarations, measuredStyleDeclarations)),
+    css: fileProducer('style-declarations', 'css', styleProcess, countOracle(CSS_SYNTAX_COUNTS.declarations, measuredStyleDeclarations)),
+    scss: fileProducer('style-declarations', 'scss', styleProcess, countOracle(CSS_SYNTAX_COUNTS.declarations, measuredStyleDeclarations)),
     ...tsFamily('style-declarations', styleSourceProcess, STYLE_SOURCE),
     markup: fileProducer('style-declarations', 'markup', styleMarkupProcess, STYLE_MARKUP),
   },
   'cross-language-entities': {
-    ...tsFamily('cross-language-entities', tsCrossLangProcess, countOracle(countCrossLanguageEntities)),
-    go: fileProducer('cross-language-entities', 'go', goCrossLangProcess, countOracle(countCrossLanguageEntities)),
+    ...tsFamily('cross-language-entities', tsCrossLangProcess, countOracle(TS_SYNTAX_COUNTS.crossLanguageEntities)),
+    go: fileProducer('cross-language-entities', 'go', goCrossLangProcess, countOracle(GO_SYNTAX_COUNTS.crossLanguageEntities)),
     // One `module` entity per Lua file (its namespace and require links), read
     // only by circular-dependency / break-cycles; see luaModuleEntities.ts.
     lua: fileProducer('cross-language-entities', 'lua', luaModuleEntitiesProcess, SINGLE_OBJECT),
@@ -583,16 +561,16 @@ export const PRODUCERS = {
   // template (a variable-assignment candidate is a `variable_declaration`, the same
   // residual the old producer carried).
   'data-access-calls-candidates': {
-    ...tsFamily('data-access-calls-candidates', dataAccessCandidatesProcess, countOracle(countDataAccessCalls)),
-    go: fileProducer('data-access-calls-candidates', 'go', dataAccessCandidatesProcess, countOracle(countDataAccessCalls)),
+    ...tsFamily('data-access-calls-candidates', dataAccessCandidatesProcess, countOracle(TS_SYNTAX_COUNTS.dataAccessCalls)),
+    go: fileProducer('data-access-calls-candidates', 'go', dataAccessCandidatesProcess, countOracle(GO_SYNTAX_COUNTS.dataAccessCalls)),
   },
   // Spec 70 Item 4 (step 3) — the raw, provenance-free candidate half of the
   // `loop-queries` collapse. No dedup and no symbol happen here (both depend on
   // the re-folded handle set); the corpus `loop-queries` producer re-folds the
   // strict-handle filter, dedups by loop byte-offset, and assigns the symbol.
   'loop-query-candidates': {
-    ...tsFamily('loop-query-candidates', loopQueryCandidatesProcess, countOracle(countLoopQueries)),
-    go: fileProducer('loop-query-candidates', 'go', loopQueryCandidatesProcess, countOracle(countLoopQueries)),
+    ...tsFamily('loop-query-candidates', loopQueryCandidatesProcess, countOracle(TS_SYNTAX_COUNTS.loopQueries)),
+    go: fileProducer('loop-query-candidates', 'go', loopQueryCandidatesProcess, countOracle(GO_SYNTAX_COUNTS.loopQueries)),
   },
   'loop-calls': {
     ...tsFamily('loop-calls', tsLoopCallsProcess, LOOP_CALLS_ORACLE),
@@ -603,7 +581,7 @@ export const PRODUCERS = {
     go: fileProducer('dynamic-sql', 'go', dynamicSqlProcess, countOracle(countGoDynamicSql)),
   },
   'react-component': {
-    ...tsFamily('react-component', reactComponentProcess, countOracle(countJsxElements, measuredJsxElements)),
+    ...tsFamily('react-component', reactComponentProcess, countOracle(TS_SYNTAX_COUNTS.jsxElements, measuredJsxElements)),
   },
   'file-header': {
     ...tsFamily('file-header', tsFileHeaderProcess, SINGLE_OBJECT),
@@ -634,11 +612,11 @@ export const PRODUCERS = {
     go: fileProducer('short-circuits', 'go', shortCircuitsProcess, SHORT_CIRCUITS),
   },
   'code-block': {
-    ...tsFamily('code-block', codeBlockProcess, countOracle(countCodeBlocks)),
-    go: fileProducer('code-block', 'go', codeBlockProcess, countOracle(countCodeBlocks)),
+    ...tsFamily('code-block', codeBlockProcess, countOracle(TS_SYNTAX_COUNTS.codeBlocks)),
+    go: fileProducer('code-block', 'go', codeBlockProcess, countOracle(GO_SYNTAX_COUNTS.codeBlocks)),
     // Read only by the Lua arm of `dry/duplicate`; the structural/expression rules
     // and the clone-pair seed do not declare `lua` and skip these.
-    lua: fileProducer('code-block', 'lua', luaCodeBlockProcess, countOracle(countLuaCodeBlocks)),
+    lua: fileProducer('code-block', 'lua', luaCodeBlockProcess, countOracle(LUA_SYNTAX_COUNTS.codeBlocks)),
   },
   // `json-document` was the Amendment-1 "json is a format" producer: a `.json`
   // file's parsed value, read for the `schema-validations` corpus reduction.
@@ -648,15 +626,15 @@ export const PRODUCERS = {
     json: fileProducer('json-document', 'json', jsonDocumentProcess, SINGLE_OBJECT),
   },
   'file-imports': {
-    ...tsFamily('file-imports', fileImportsProcess, countOracle(countFileImports, measuredFileImports)),
-    go: fileProducer('file-imports', 'go', fileImportsProcess, countOracle(countFileImports, measuredFileImports)),
-    lua: fileProducer('file-imports', 'lua', fileImportsProcess, countOracle(countLuaRequires, measuredFileImports)),
+    ...tsFamily('file-imports', fileImportsProcess, countOracle(TS_SYNTAX_COUNTS.fileImports, measuredFileImports)),
+    go: fileProducer('file-imports', 'go', fileImportsProcess, countOracle(GO_SYNTAX_COUNTS.fileImports, measuredFileImports)),
+    lua: fileProducer('file-imports', 'lua', fileImportsProcess, countOracle(LUA_SYNTAX_COUNTS.requires, measuredFileImports)),
   },
   // §9 — Go named struct/interface declarations, served only for the `go`
   // format (the Go grammar is the only supplier). `struct-size` and the Go arm
   // of `interface-size` read it.
   'type-declarations': {
-    go: fileProducer('type-declarations', 'go', typeDeclarationsProcess, countOracle(countTypeDeclarations)),
+    go: fileProducer('type-declarations', 'go', typeDeclarationsProcess, countOracle(GO_SYNTAX_COUNTS.typeDeclarations)),
   },
   'declaration-docs': {
     go: fileProducer('declaration-docs', 'go', goDeclarationDocsProcess, countOracle((f) => countGoDeclarations(f as AstFile))),
@@ -665,7 +643,7 @@ export const PRODUCERS = {
   // format. `function-size` + `liskov-substitution` read `function-signals`;
   // `switch-size` reads `switches`.
   'function-signals': {
-    go: fileProducer('function-signals', 'go', goFunctionsProcess, countOracle(countGoFunctions)),
+    go: fileProducer('function-signals', 'go', goFunctionsProcess, countOracle(GO_SYNTAX_COUNTS.functions)),
   },
   // The Lua function readings: `solid/method-complexity` and `function-length`
   // read them alongside `file-symbols`.
@@ -680,7 +658,7 @@ export const PRODUCERS = {
     go: fileProducer('go-sql-wrappers', 'go', goSqlWrappersProcess, noOracle('a call is kept only when an argument reads as built SQL, which no independent count states')),
   },
   'switches': {
-    go: fileProducer('switches', 'go', goSwitchesProcess, countOracle(countGoSwitches)),
+    go: fileProducer('switches', 'go', goSwitchesProcess, countOracle(GO_SYNTAX_COUNTS.switches)),
   },
   // §9 — the three function-level Go producers (error-binding positions,
   // goroutine-synchronization signal, channel-operation counts). `error-handling`
@@ -718,13 +696,13 @@ export const PRODUCERS = {
     go: fileProducer('nil-error-returns', 'go', nilErrReturnsProcess, NIL_ERR_RETURNS),
   },
   'error-bindings': {
-    go: fileProducer('error-bindings', 'go', errorBindingsProcess, countOracle(countGoFunctions)),
+    go: fileProducer('error-bindings', 'go', errorBindingsProcess, countOracle(GO_SYNTAX_COUNTS.functions)),
   },
   'concurrency-primitives': {
-    go: fileProducer('concurrency-primitives', 'go', concurrencyPrimitivesProcess, countOracle(countGoFunctions)),
+    go: fileProducer('concurrency-primitives', 'go', concurrencyPrimitivesProcess, countOracle(GO_SYNTAX_COUNTS.functions)),
   },
   'channel-operations': {
-    go: fileProducer('channel-operations', 'go', channelOperationsProcess, countOracle(countGoFunctions)),
+    go: fileProducer('channel-operations', 'go', channelOperationsProcess, countOracle(GO_SYNTAX_COUNTS.functions)),
   },
   // Spec 70 Item 4 (2a) — the per-file Go package-scope symbol table. The
   // cross-file receiver-provenance fixed point groups these by directory and
@@ -734,7 +712,7 @@ export const PRODUCERS = {
   // no-op within a single valid Go file, so it bounds the deduped
   // `bindings.length` exactly.
   'go-package-bindings': {
-    go: fileProducer('go-package-bindings', 'go', goPackageBindingsProcess, countOracle(countGoPackageBindings, measuredGoPackageBindings)),
+    go: fileProducer('go-package-bindings', 'go', goPackageBindingsProcess, countOracle(GO_SYNTAX_COUNTS.packageBindings, measuredGoPackageBindings)),
   },
   // Spec 70 Item 4 (2a) — the per-file within-file-provenance projection. The
   // extract half of the TS/Go split; the corpus `receiver-provenance` fixed
