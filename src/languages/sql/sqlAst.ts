@@ -1524,9 +1524,34 @@ export interface TolerantSqlProgram {
  *   SQL argument — see {@link parseSqlTables}), it is left to the grammar, so a
  *   `PRAGMA table_info(x)` surfaces as a parse failure (it names `x`) rather than
  *   reading "no tables" as clean.
+ * The last few parses are kept (the schema producer's eleven DDL readers each
+ * ask for the same file's program); the result is frozen, so it is read-only to
+ * every caller.
+ *
  * @returns The statements that parsed, the failures with reasons, and the indices of statements whose `ON CONFLICT` clause was truncated.
  */
 export function parseSqlProgramTolerant(text: string, dialect: Dialect, recognizeNoFactsDdl: boolean = true): TolerantSqlProgram {
+  const key = `${dialect}\u0000${recognizeNoFactsDdl ? 1 : 0}\u0000${text}`;
+  const cached = RECENT_PROGRAMS.get(key);
+  if (cached) return cached;
+  const program = parseSqlProgramTolerantUncached(text, dialect, recognizeNoFactsDdl);
+  Object.freeze(program.statements);
+  Object.freeze(program.failures);
+  Object.freeze(program.truncatedConflictIndices);
+  Object.freeze(program.conflictReadIndices);
+  Object.freeze(program);
+  RECENT_PROGRAMS.set(key, program);
+  if (RECENT_PROGRAMS.size > RECENT_PROGRAM_LIMIT) RECENT_PROGRAMS.delete(RECENT_PROGRAMS.keys().next().value as string);
+  return program;
+}
+
+/** How many recent tolerant parses are kept. */
+const RECENT_PROGRAM_LIMIT = 8;
+/** The recent tolerant parses, oldest first (keyed by dialect, flag and text). */
+const RECENT_PROGRAMS = new Map<string, TolerantSqlProgram>();
+
+/** {@link parseSqlProgramTolerant}, without the cache. */
+function parseSqlProgramTolerantUncached(text: string, dialect: Dialect, recognizeNoFactsDdl: boolean): TolerantSqlProgram {
   const trimmed = text.trim();
   if (trimmed.length === 0) return { statements: [], failures: [], truncatedConflictIndices: [], conflictReadIndices: [] };
   if (TEMPLATE_PLACEHOLDER.test(stripComments(trimmed))) {
