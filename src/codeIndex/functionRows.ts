@@ -125,6 +125,7 @@ function rowOf(
       complexity: fact.complexity,
       functionCalls: fact.functionCalls,
       usedImports: fact.usedImports,
+      errorHandlingShape: fact.errorHandlingShape,
       ...(unused.length > 0 ? { unusedImports: unused } : {}),
       dependencies,
       ...(fact.receiver ? { receiver: fact.receiver } : {}),

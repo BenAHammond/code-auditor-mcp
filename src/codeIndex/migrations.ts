@@ -69,6 +69,7 @@ const SCHEMA_DDL = `
         body              TEXT,
         content_hash      TEXT,
         file_hash         TEXT,
+        error_handling_shape TEXT,
         last_modified     TEXT,
         metadata_json     TEXT,
         created_at        TEXT DEFAULT (datetime('now')),
@@ -531,10 +532,7 @@ export function migrateSchemaUsageToV17(db: SqliteDatabase, currentVersion: numb
   // migrations then run on top of it with `currentVersion` 0 — so this guard
   // is what lets an old index be upgraded in place without breaking a brand
   // new one (same idempotence as the 14→15 / 15→16 column guards).
-  const fnCols = db
-    .prepare(`PRAGMA table_info('functions')`)
-    .all() as Array<{ name: string }>;
-  if (fnCols.some((c) => c.name === 'signature')) {
+  if (functionsColumns(db).includes('signature')) {
     db.exec(`ALTER TABLE functions DROP COLUMN signature`);
   }
 
@@ -818,6 +816,18 @@ export function migrateFromLokiJS(dbPath: string): { migrated: boolean; counts?:
     } catch { /* best effort */ }
     return { migrated: false };
   }
+}
+
+
+/** The `functions` table's column names. */
+function functionsColumns(db: SqliteDatabase): string[] {
+  return (db.prepare(`PRAGMA table_info('functions')`).all() as Array<{ name: string }>).map((c) => c.name);
+}
+
+/** Add a TEXT column to `functions` unless it is already there (a fresh index
+ *  is created with it, and the migrations then run over it from version 0). */
+function addFunctionsColumn(db: SqliteDatabase, column: string): void {
+  if (!functionsColumns(db).includes(column)) db.exec(`ALTER TABLE functions ADD COLUMN ${column} TEXT`);
 }
 
 /**
@@ -1298,14 +1308,14 @@ export class SchemaMigrations {
     // column is NULL until the first sync writes it; a NULL file_hash never
     // short-circuits, so an in-place-upgraded index degrades to the old always-
     // scan behavior until its next sync, with no correctness gap.
-    if (currentVersion < 19) {
-      const fnCols = this.db
-        .prepare(`PRAGMA table_info('functions')`)
-        .all() as Array<{ name: string }>;
-      if (!fnCols.some((c) => c.name === 'file_hash')) {
-        this.db.exec(`ALTER TABLE functions ADD COLUMN file_hash TEXT`);
-      }
-    }
+    if (currentVersion < 19) addFunctionsColumn(this.db, 'file_hash');
+
+    // Migration 19 → 20: functions gains `error_handling_shape`, the body's
+    // error-handling shape as the row's writer read it on the file's own parse
+    // ('' = read, none), so convention mining never re-parses stored bodies.
+    // NULL means not read (rows written before this column): the miner reads
+    // those bodies itself, as before.
+    if (currentVersion < 20) addFunctionsColumn(this.db, 'error_handling_shape');
 
   }
 

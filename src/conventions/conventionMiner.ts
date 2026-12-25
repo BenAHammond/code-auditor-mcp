@@ -326,12 +326,14 @@ function mineErrorHandling(
 ): Convention[] {
   const funcs = db
     .prepare(
-      `SELECT id, name, file_path, line_number, body
+      `SELECT id, name, file_path, line_number, body, error_handling_shape
        FROM functions
        WHERE body IS NOT NULL`,
     )
-    .all() as ErrorHandlingFuncRow[];
-  return mineErrorHandlingFromFacts(funcs, config);
+    .all() as Array<ErrorHandlingFuncRow & { error_handling_shape: string | null }>;
+  // The stored shape when the writer read it ('' = none); NULL: the miner reads the body.
+  return mineErrorHandlingFromFacts(funcs.map(({ error_handling_shape: stored, ...row }) =>
+    (stored === null ? row : { ...row, shape: stored || null })), config);
 }
 
 /**

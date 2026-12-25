@@ -27,12 +27,12 @@ const SQL_UPSERT_FUNCTION = `
     entity_type, component_type, return_type, complexity, is_exported, has_jsdoc,
     jsdoc_description, jsdoc_tags, parameters, type_info, hooks, props,
     used_imports, unused_imports, import_usage, has_unused_imports, dependency_depth,
-    purpose, context, body, content_hash, file_hash, last_modified, metadata_json)
+    purpose, context, body, content_hash, file_hash, error_handling_shape, last_modified, metadata_json)
   VALUES (@name, @file_path, @line_number, @start_line, @end_line, @language,
     @entity_type, @component_type, @return_type, @complexity, @is_exported, @has_jsdoc,
     @jsdoc_description, @jsdoc_tags, @parameters, @type_info, @hooks, @props,
     @used_imports, @unused_imports, @import_usage, @has_unused_imports, @dependency_depth,
-    @purpose, @context, @body, @content_hash, @file_hash, @last_modified, @metadata_json)
+    @purpose, @context, @body, @content_hash, @file_hash, @error_handling_shape, @last_modified, @metadata_json)
   ON CONFLICT(name, file_path, line_number) DO UPDATE SET
     line_number=excluded.line_number, start_line=excluded.start_line, end_line=excluded.end_line,
     language=excluded.language, entity_type=excluded.entity_type, component_type=excluded.component_type,
@@ -44,7 +44,7 @@ const SQL_UPSERT_FUNCTION = `
     import_usage=excluded.import_usage, has_unused_imports=excluded.has_unused_imports,
     dependency_depth=excluded.dependency_depth,
     purpose=excluded.purpose, context=excluded.context, body=excluded.body,
-    content_hash=excluded.content_hash, file_hash=excluded.file_hash, last_modified=excluded.last_modified,
+    content_hash=excluded.content_hash, file_hash=excluded.file_hash, error_handling_shape=excluded.error_handling_shape, last_modified=excluded.last_modified,
     metadata_json=excluded.metadata_json`;
 
 /** SQLite's bound-variable ceiling for a single statement. The historical
@@ -92,6 +92,8 @@ interface RowMetadata {
   unusedImports?: readonly string[];
   importUsage?: unknown;
   dependencyDepth?: number;
+  /** The body's error-handling shape, null when it has none; absent when the writer did not read it. */
+  errorHandlingShape?: string | null;
 }
 
 /** What a `functions` row is built from: a function's metadata and the index-only fields a writer may supply. */
@@ -144,6 +146,8 @@ export function functionRow(func: FunctionRowSource, lastModified?: string, file
     body: func.body ?? null,
     content_hash: func.content_hash ?? computeContentHash(func.body),
     file_hash: fileHash ?? null,
+    // '' = read, no shape; NULL = not read (the miner reads the body itself).
+    error_handling_shape: meta.errorHandlingShape === undefined ? null : (meta.errorHandlingShape ?? ''),
     last_modified: lastModified ?? new Date().toISOString(),
     // body lives only in the dedicated `body` column, never in metadata_json
     // (previously triple-stored). JSON.stringify omits the undefined value, so

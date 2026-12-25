@@ -221,8 +221,10 @@ export interface PhaseInfra {
   /** Files whose facts were already produced from another pass's parse of the
    *  same text (the pipeline's stage 2; see {@link produceFromParse}). A file
    *  is taken from here only when its recorded source equals the text this
-   *  run read; any other file is parsed here as before. */
-  preProduced?: ReadonlyMap<string, PreProducedFile>;
+   *  run read; any other file is parsed here as before. Entries are removed
+   *  as they are read, and the rest when the file facts are built, so the
+   *  store never outlives the merge. */
+  preProduced?: Map<string, PreProducedFile>;
   /** §16.5 ordering seam — invoked (and awaited) once, before the first rule's
    *  `analyze` runs. The ordering test uses it to observe that analysis does not
    *  begin until every file has been parsed and every processor level has
@@ -371,6 +373,7 @@ export async function runPhaseModelOverFiles(
   unread: readonly UnreadStyleSourceFact[] = [],
 ): Promise<PhaseModelResult> {
   const { facts, itemFormats, incompleteFacts, oracleShortfalls, unprovenQueryReceivers, unresolvedImports, unresolvedQuerySites, unparseableSql, unprovenModules, receiverResolutions } = await buildFacts(files, infra, unread);
+  infra.preProduced?.clear();
   const analyzed = await analyzeAll(facts, itemFormats, thresholdsByRule, infra);
   const { candidates } = analyzed;
   // A table an unparsed statement may touch has no lifecycle verdict.
@@ -844,6 +847,7 @@ async function processFile(
   infra?: PhaseInfra,
 ): Promise<{ file: string; fragments: Map<FileFactKind, unknown[]>; incomplete: FileFactKind[]; shortfalls: OracleShortfall[] }> {
   const pre = infra?.beforeProcess ? undefined : infra?.preProduced?.get(input.path);
+  infra?.preProduced?.delete(input.path);
   if (pre && pre.source === input.content) return pre.result;
   const parsed = withRunInputs(await parseOne(input, projectRoot), infra);
   try {

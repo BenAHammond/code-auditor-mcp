@@ -18,7 +18,6 @@
  * components).
  */
 
-import { detectErrorHandlingShape } from './errorHandlingShape.js';
 import type { ReaderFile } from '../readerFile.js';
 import type { FunctionIndexFact } from '../../facts/functionIndex.js';
 import {
@@ -59,6 +58,10 @@ export interface FunctionRowSyntax {
   callResultNames(call: ASTNode, sourceCode: string): string[];
   /** The function's statement-body text, or undefined for a bodiless declaration or an expression body. */
   bodyText(node: ASTNode, sourceCode: string): string | undefined;
+  /** The error-handling shape of the function's statement body, read on the
+   *  file's own parse (readers/errorHandlingShape.ts names the shapes); null
+   *  without a body, without error handling, or for a language without shapes. */
+  errorHandlingShape(node: ASTNode): string | null;
   /** Whether the declaration is part of the module's exports, when the caller has not said. */
   isExported(node: ASTNode): boolean;
 }
@@ -113,7 +116,7 @@ function row(
     // The language's own count: the one solid/method-complexity reads.
     complexity: ctx.adapter.getComplexity(node),
     body: body ?? null,
-    errorHandlingShape: detectErrorHandlingShape(body, ctx.adapter),
+    errorHandlingShape: syntax.errorHandlingShape(node),
     functionCalls: [...new Set(calls.map((c) => c.callee))],
     usedImports,
     deferredReleases: syntax.deferredReleases(node, importNames),

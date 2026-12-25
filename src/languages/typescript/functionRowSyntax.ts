@@ -7,6 +7,7 @@ import { tsHeldValueLine } from './tsHeldValue.js';
 import { tsCallReceiverRoot, tsCallResultNames } from './callResults.js';
 import { isExported } from './tsDeclarations.js';
 import { getRawNode } from '../tree-sitter/rawNode.js';
+import { tsErrorHandlingShape } from './errorHandlingShape.js';
 
 /** TypeScript / JavaScript function-row syntax, and the default for a language without its own. */
 export const TS_FUNCTION_ROW_SYNTAX: FunctionRowSyntax = {
@@ -20,6 +21,10 @@ export const TS_FUNCTION_ROW_SYNTAX: FunctionRowSyntax = {
   bodyText: (node, sourceCode) => {
     const body = getRawNode(node).namedChildren.find((c) => c?.type === 'statement_block');
     return body ? sourceCode.slice(body.startIndex, body.endIndex) : undefined;
+  },
+  errorHandlingShape: (node) => {
+    const body = getRawNode(node).namedChildren.find((c) => c?.type === 'statement_block');
+    return body ? tsErrorHandlingShape(body) : null;
   },
   isExported,
 };

@@ -9,6 +9,7 @@ import { goHeldValueLine } from './goHeldValue.js';
 import { goDeferredReleases } from './goDeferredReleases.js';
 import { goCallReceiverRoot, goCallResultNames } from './callResults.js';
 import { getRawNode } from '../tree-sitter/rawNode.js';
+import { goErrorHandlingShape } from './errorHandlingShape.js';
 
 /** Go's function-row syntax: extractFunctionIndex picks it for files whose language is go. */
 export const GO_FUNCTION_ROW_SYNTAX: FunctionRowSyntax = {
@@ -22,6 +23,10 @@ export const GO_FUNCTION_ROW_SYNTAX: FunctionRowSyntax = {
   bodyText: (node, sourceCode) => {
     const body = getRawNode(node).namedChildren.find((c) => c?.type === 'block');
     return body ? sourceCode.slice(body.startIndex, body.endIndex) : undefined;
+  },
+  errorHandlingShape: (node) => {
+    const body = getRawNode(node).namedChildren.find((c) => c?.type === 'block');
+    return body ? goErrorHandlingShape(body) : null;
   },
   // A Go name is exported when it starts with an upper-case letter; every Go
   // row passes its own answer, so this only stands behind the contract.
