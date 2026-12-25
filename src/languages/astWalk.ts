@@ -6,6 +6,7 @@
  */
 
 import type { ASTNode } from './types.js';
+import { walkListed } from './nodeIndex.js';
 
 /**
  * Visit `root` and every node under it, parents before children, children in
@@ -32,7 +33,7 @@ export function walkASTNodesWithState<S>(
   initial: S,
   visitor: (node: ASTNode, state: S) => S | false,
 ): void {
-  walkTree(root, (node) => node.children, initial, visitor);
+  walkListed(root, initial, visitor);
 }
 
 /**

@@ -180,6 +180,9 @@ const SAFE_STRING_NODE: ASTNode = {
   location: { start: { line: 0, column: 0 }, end: { line: 0, column: 0 } },
 };
 
+/** Each parsed tree's nodes by tree-sitter node id, built on the first lookup; kept as long as the tree is. */
+const PARSED_BY_RAW_ID = new WeakMap<ASTNode, Map<number, ASTNode>>();
+
 // ---------------------------------------------------------------------------
 // Traversal + primitive helpers
 // ---------------------------------------------------------------------------
@@ -1594,12 +1597,18 @@ class TsScopeStatic extends TsNameShapes {
    *  id), so a caller keeps its parent chain; a detached wrapper when the
    *  parsed tree does not hold it. */
   private parsedNodeFor(raw: SyntaxNode, ast: AST): ASTNode {
-    let found: ASTNode | null = null;
-    this.walk(ast.root, (candidate) => {
-      if (found) return;
-      if (getRawNode(candidate).id === raw.id) found = candidate;
-    });
-    return found ?? (this.wrapRaw(raw) as ASTNode);
+    let byRawId = PARSED_BY_RAW_ID.get(ast.root);
+    if (!byRawId) {
+      const built = new Map<number, ASTNode>();
+      this.walk(ast.root, (candidate) => {
+        const id = getRawNode(candidate).id;
+        // The first node a walk meets for an id, as the old first-match scan returned.
+        if (!built.has(id)) built.set(id, candidate);
+      });
+      byRawId = built;
+      PARSED_BY_RAW_ID.set(ast.root, byRawId);
+    }
+    return byRawId.get(raw.id) ?? (this.wrapRaw(raw) as ASTNode);
   }
 
   /** Resolve an identifier to an imported symbol.  Handles named imports
