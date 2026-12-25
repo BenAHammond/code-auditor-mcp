@@ -293,8 +293,26 @@ export async function findUser(email: string) {
         ownProject: true,
         dependencies: { pg: '^8.11.0' },
       },
+      {
+        name: 'a table read only through a schema no DDL creates is in a warehouse: its writers are not observable here',
+        path: 'warehouse.ts',
+        code: pgSelect('warehouse.daily_rollup'),
+        files: LIFECYCLE_MIGRATION,
+        ownProject: true,
+        dependencies: { pg: '^8.11.0' },
+      },
     ],
     invalid: [
+      {
+        name: 'the same read unqualified is a table of the described catalog that nothing writes',
+        path: 'warehouse.ts',
+        code: pgSelect('daily_rollup'),
+        files: LIFECYCLE_MIGRATION,
+        ownProject: true,
+        dependencies: { pg: '^8.11.0' },
+        count: 1,
+        mentions: ["Table 'daily_rollup' is read"],
+      },
       {
         name: 'a table only declared, never written, is read',
         path: 'means.ts',

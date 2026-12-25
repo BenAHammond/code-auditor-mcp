@@ -526,12 +526,47 @@ function runsAcrossTenants(call: ResolvedQuery, tenantColumns: readonly string[]
   return !call.enclosingParameters.some((p) => namesTenant(p, tenantColumns));
 }
 
+/** The statement's verb (`SELECT`, `UPDATE`, …), or `Query` when none is read. */
+function statementOf(call: ResolvedQuery): string {
+  return /\b(SELECT|UPDATE|DELETE|INSERT)\b/i.exec(call.queryText)?.[1]?.toUpperCase() ?? 'Query';
+}
+
+/** The WHERE columns a query filters by, as prose (`nothing` when it has none). */
+function filtersOf(call: ResolvedQuery): string {
+  return call.sqlWhereColumns?.length ? call.sqlWhereColumns.join(', ') : 'nothing';
+}
+
+/**
+ * The critical finding's message: what the query picks rows by, and why that
+ * reaches other tenants' rows. The fix (and when dismissing is right) is the
+ * finding's resolution, which reaches the agent as its suggestion.
+ *
+ * @param call - The query.
+ * @param tables - Its tenant-scoped tables.
+ * @param column - The tenant column to filter on, as code.
+ * @param byKey - Whether the WHERE pins a primary key.
+ * @returns The message.
+ */
+function criticalMessage(call: ResolvedQuery, tables: readonly string[], column: string, byKey: boolean): string {
+  const fn = call.enclosingFunction ?? 'top-level code';
+  const on = `${statementOf(call)} on ${tables.join(', ')}`;
+  const verb = call.isWrite ? 'changes' : 'reads';
+  const fromCaller = call.whereBindsCallerValue === true;
+  const picked = byKey
+    ? `${fn} picks the row by its key (${filtersOf(call)})${fromCaller ? ', a value its caller passes' : ''}`
+    : `${fn} filters only by ${filtersOf(call)}${fromCaller ? ', values its caller passes' : ''}`;
+  const reach = byKey
+    ? `a caller holding another tenant's key ${verb} that tenant's row`
+    : `it ${verb} the matching rows of every tenant`;
+  return `${on} has no ${column} predicate: ${picked}, so ${reach}.`;
+}
+
 /** The severe finding (not critical: no breach is proven) for a query that runs across every tenant: what was seen, and
  *  what to do whether it is deliberate or serves one tenant. */
 function acrossTenantsFinding(call: ResolvedQuery, tables: readonly string[], column: string, symbol: string): Finding {
-  const statement = /\b(SELECT|UPDATE|DELETE|INSERT)\b/i.exec(call.queryText)?.[1]?.toUpperCase() ?? 'Query';
+  const statement = statementOf(call);
   const fn = call.enclosingFunction ?? 'top-level code';
-  const filters = call.sqlWhereColumns?.length ? call.sqlWhereColumns.join(', ') : 'nothing';
+  const filters = filtersOf(call);
   return {
     ruleId: 'missing-org-filter',
     severity: 'severe',
@@ -735,10 +770,12 @@ const missingOrgFilter: RuleDefinition<MissingOrgFilterNeeds> = {
         ruleId: 'missing-org-filter',
         severity: 'critical',
         message: targetFails
-          ? `INSERT into ${tables.join(', ')} does not set the organization/tenant column`
+          ? `INSERT into ${tables.join(', ')} does not set ${column}, so the new row belongs to no tenant: ` +
+            'tenant-scoped reads never see it and unscoped ones show it to everyone.'
           : conditionalBranch
-            ? `Query on ${tables.join(', ')} has no organization/tenant predicate when ${conditionalBranch} is absent`
-            : `Query on ${tables.join(', ')} has no organization/tenant predicate`,
+            ? `${statementOf(call)} on ${tables.join(', ')} filters by ${column} only when ${conditionalBranch} is present; ` +
+              `without it the query ${call.isWrite ? 'changes' : 'reads'} every tenant's rows.`
+            : criticalMessage(call, tables, column, byKey),
         file: call.file,
         line: call.line,
         column: call.column,

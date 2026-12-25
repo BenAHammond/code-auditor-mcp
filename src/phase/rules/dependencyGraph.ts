@@ -34,7 +34,9 @@
  */
 
 import { declareNeeds } from '../languageCoverage.js';
-import type { RuleDefinition, Finding, ReachabilityFact } from '../types.js';
+import type { RuleDefinition, Finding, ReachabilityFact, TestFunctionsFact } from '../types.js';
+import type { FunctionIndexFact } from '../../facts/functionIndex.js';
+import { buildRunCallGraph } from '../runCallGraph.js';
 import type { Entity } from '../../facts/entities.js';
 import type { ModuleLinkFact } from '../../facts/graph.js';
 import type { Resolution } from '../../types.js';
@@ -50,13 +52,14 @@ import {
 import type { CrossLanguageEntity, CrossReference } from '../../facts/crossLanguage.js';
 import path from 'node:path';
 
-/** The shared declaration for the six dependency-graph rules. */
-const DEPENDENCY_GRAPH_NEEDS = declareNeeds({
-  typescript: { reads: ['cross-language-entities'] },
-  go: { reads: ['cross-language-entities'] },
+/** `orphaned-nodes` also reads the run's functions and the test functions the
+ *  run left out, to say which tests (if any) are an orphan's only callers. */
+const ORPHAN_NEEDS = declareNeeds({
+  typescript: { reads: ['cross-language-entities', 'function-index', 'test-functions'] },
+  go: { reads: ['cross-language-entities', 'function-index', 'test-functions'] },
   lua: { unsupported: true },
 });
-type DependencyGraphNeeds = typeof DEPENDENCY_GRAPH_NEEDS;
+type OrphanNeeds = typeof ORPHAN_NEEDS;
 
 /** `tight-coupling` is two clusters that call each other both ways. A Go
  *  cluster is its package, and two packages that depend on each other are an
@@ -130,12 +133,46 @@ const ISSUE_REMEDY: Record<DependencyIssue['type'], Resolution> = {
   },
   'orphaned-nodes': {
     action: 'remove-or-wire',
-    summary: 'Search the excluded files (tests) for it before deleting: if only tests use it, delete it together with those tests; ' +
-      'if nothing uses it, delete it; if production code should use it, call it from there. ' +
-      'If something the audit cannot see calls it (a framework hook, a CLI command, a call by name), dismiss this finding with that reason ' +
-      '(`code-audit dismiss <fingerprint> --reason "…"`).',
+    summary: 'If nothing uses it, delete it; if production code should use it, call it from there. ' +
+      'If something the audit cannot see calls it (a framework hook, a CLI command, a call by name, a file in excludePaths), ' +
+      'dismiss this finding with that reason (`code-audit dismiss <fingerprint> --reason "…"`).',
   },
 };
+
+/** The remedy for an orphan whose only callers are tests. */
+const TEST_ONLY_REMEDY: Resolution = {
+  action: 'remove-or-wire',
+  summary: 'Only tests call it. If it is dead, delete it together with the tests that call it. ' +
+    'If it exists only so those tests can check it (a mirror of a script or a contract), move it into a test file ' +
+    '(Go: a `_test.go` file of the same package) so production code does not carry it. ' +
+    'If production code should use it, call it from there.',
+};
+
+/**
+ * The test files whose functions call each run function, keyed `file\0name`.
+ * One call graph over the run's functions and the test functions the run left
+ * out, resolved the way `cross-domain/uncovered-risk` resolves reach from tests.
+ *
+ * @param functions - The run's `function-index` fact.
+ * @param tests - The `test-functions` fact.
+ * @returns For each run function a test calls, the calling test files, sorted.
+ */
+function testCallers(functions: readonly FunctionIndexFact[], tests: TestFunctionsFact): Map<string, string[]> {
+  const testFiles = new Set(tests.files);
+  const graph = buildRunCallGraph([...functions, ...tests.functions]);
+  const byId = new Map(graph.functions.map((f) => [f.id, f]));
+  const callers = new Map<string, Set<string>>();
+  for (const { fromId, toId } of graph.callEdges) {
+    const from = byId.get(fromId);
+    const to = byId.get(toId);
+    if (!from || !to || !testFiles.has(from.filePath) || testFiles.has(to.filePath)) continue;
+    const key = `${to.filePath}\0${to.name}`;
+    const set = callers.get(key) ?? new Set<string>();
+    set.add(from.filePath);
+    callers.set(key, set);
+  }
+  return new Map([...callers].map(([k, v]) => [k, [...v].sort()]));
+}
 
 /**
  * A module-level (non-method) function: reachable from another file only by name.
@@ -431,10 +468,10 @@ const tightCoupling: RuleDefinition<TightCouplingNeeds> = {
 
 // ── orphaned-nodes ───────────────────────────────────────────────────────────
 
-const orphanedNodes: RuleDefinition<DependencyGraphNeeds> = {
+const orphanedNodes: RuleDefinition<OrphanNeeds> = {
   id: 'orphaned-nodes',
   analyzer: 'dependency-graph',
-  needs: DEPENDENCY_GRAPH_NEEDS,
+  needs: ORPHAN_NEEDS,
   severity: 'severe',
   message: META['orphaned-nodes'].message,
   docs: META['orphaned-nodes'].docs,
@@ -442,21 +479,30 @@ const orphanedNodes: RuleDefinition<DependencyGraphNeeds> = {
   samples: META['orphaned-nodes'].samples,
   async analyze(ctx): Promise<Finding[]> {
     const { issues, idToEntity } = await computeGraph(ctx.facts['cross-language-entities']);
+    const tests = ctx.facts['test-functions'];
+    const fromTests = testCallers(ctx.facts['function-index'], tests);
+    const root = ctx.projectRoot ?? '';
+    const shown = (f: string): string => (root ? path.relative(root, f) : f);
     const out: Finding[] = [];
     for (const issue of issues) {
       if (issue.type !== 'orphaned-nodes') continue;
       for (const id of issue.affectedNodes) {
         const orphan = idToEntity.get(id);
         if (!orphan) continue;
+        const callers = fromTests.get(`${orphan.file}\0${orphan.name}`) ?? [];
+        const testOnly = callers.length > 0;
+        const named = callers.slice(0, 3).map(shown).join(', ') + (callers.length > 3 ? ` and ${callers.length - 3} more` : '');
         out.push({
           ruleId: 'orphaned-nodes',
           severity: issue.severity,
-          message: `Orphaned node "${orphan.name}": nothing in the analyzed code calls or references it. ` +
-            'Files excluded from the audit (excludePaths, such as tests) are not read and may still call it.',
+          message: testOnly
+            ? `Orphaned node "${orphan.name}": only tests call it (${named}); no production code calls or references it.`
+            : `Orphaned node "${orphan.name}": nothing in the analyzed code calls or references it` +
+              (tests.files.length > 0 ? `, and none of the ${tests.files.length} test files read for this run calls it.` : '.'),
           file: orphan.file,
           line: orphan.startLine,
           symbol: orphan.name,
-          resolution: { ...ISSUE_REMEDY['orphaned-nodes'], symbols: [orphan.name] },
+          resolution: { ...(testOnly ? TEST_ONLY_REMEDY : ISSUE_REMEDY['orphaned-nodes']), symbols: [orphan.name] },
         });
       }
     }
@@ -466,7 +512,7 @@ const orphanedNodes: RuleDefinition<DependencyGraphNeeds> = {
 
 /** The six dependency-graph rules this slice migrates, in registry order. */
 export const dependencyGraphRules: readonly (
-  RuleDefinition<DependencyGraphNeeds> | RuleDefinition<CycleNeeds> | RuleDefinition<TightCouplingNeeds>
+  RuleDefinition<CycleNeeds> | RuleDefinition<TightCouplingNeeds> | RuleDefinition<OrphanNeeds>
 )[] = [
   circularDependency,
   tightCoupling,

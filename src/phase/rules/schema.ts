@@ -40,7 +40,7 @@ import { scopeSurfaceByFile, settledBySiblingConstants } from '../../core/scopeS
 import type { RuleDefinition, Finding, ResolutionFact, MigrationHistory, ThresholdValues, AnalysisContext } from '../types.js';
 import type { SchemaUsageFact } from '../../facts/schema.js';
 import { RULE_REGISTRY } from '../../analyzers/ruleRegistry.js';
-import { stripIdentifier } from '../../core/sqlIdentifiers.js';
+import { inDescribedCatalog } from '../../core/sqlIdentifiers.js';
 import { isToolOwnedSource } from '../../core/toolTables.js';
 import { DYNAMIC_SQL_SUGGESTION, dynamicSqlMessage, isSystemTable, isTableValuedFunction, getNearestTableSuggestions } from '../../core/schemaNames.js';
 
@@ -143,8 +143,7 @@ function unknownRefs(
   // (`warehouse.events` beside migrations that only build `public`) points into
   // a catalog the corpus does not describe: neither known nor unknown here.
   const declaredSchemas = new Set(catalog.schemas ?? []);
-  const inCatalogScope = (u: SchemaUsageFact): boolean =>
-    !u.schemaName || declaredSchemas.has(stripIdentifier(u.schemaName).toLowerCase());
+  const inCatalogScope = (u: SchemaUsageFact): boolean => inDescribedCatalog(u.schemaName, declaredSchemas);
   const knownFolded = new Set([...known].map((n) => n.toLowerCase()));
   const resolves = (u: SchemaUsageFact): boolean =>
     known.has(u.tableName) || (matchesCaseInsensitively(u, catalog.dialect) && knownFolded.has(u.tableName.toLowerCase()));

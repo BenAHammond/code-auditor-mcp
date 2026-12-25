@@ -100,7 +100,7 @@ describe('uncovered-risk with no test file', () => {
 
   it('marks the rule incomplete, naming the test globs that matched nothing', () => {
     expect(run.entry?.state).toBe('incomplete');
-    expect(run.entry?.reason).toMatch(/test-functions/);
+    expect(run.entry?.reason).toMatch(/test-reach/);
     expect(run.entry?.reason).toMatch(/_test\.go/);
   });
 });

@@ -71,6 +71,7 @@ import type { FunctionIndexFact } from '../../facts/functionIndex.js';
 import type { ImportSpecifiersFact } from '../../facts/imports.js';
 import { buildRunCallGraph } from '../runCallGraph.js';
 import { isToolOwnedSource } from '../../core/toolTables.js';
+import { inDescribedCatalog } from '../../core/sqlIdentifiers.js';
 import { RULE_REGISTRY } from '../../analyzers/ruleRegistry.js';
 import { DEFAULT_VALIDATOR_PACKAGES, DEFAULT_TEST_GLOBS } from '../../config/defaults.js';
 
@@ -107,8 +108,8 @@ type ValidatorReachNeeds = typeof VALIDATOR_REACH_NEEDS;
  *  functions read for reach (one call graph over both), risk scores, and
  *  coverage data — the ranking and both coverage paths' inputs. */
 const UNCOVERED_RISK_NEEDS = declareNeeds({
-  typescript: { reads: ['function-index', 'test-functions', 'hotspot', 'coverage'] },
-  go: { reads: ['function-index', 'test-functions', 'hotspot', 'coverage'] },
+  typescript: { reads: ['function-index', 'test-reach', 'hotspot', 'coverage'] },
+  go: { reads: ['function-index', 'test-reach', 'hotspot', 'coverage'] },
   lua: { unsupported: true },
 });
 type UncoveredRiskNeeds = typeof UNCOVERED_RISK_NEEDS;
@@ -251,7 +252,13 @@ function lifecycleObservableTables(
   // A migration runner's or job queue's own table: the tool writes and reads
   // it, so the application's one-sided use is the expected shape.
   const tool = new Set((resolution?.tables ?? []).filter((t) => isToolOwnedSource(t.source)).map((t) => t.name.toLowerCase()));
-  return new Set([...nonFacadeTables(usages)].filter((t) => !tool.has(t.toLowerCase())));
+  // A table reached only through a schema the corpus's DDL never creates lives
+  // in a database the corpus does not describe (a warehouse): its writers and
+  // readers there are not observable, so its lifecycle is not judged — the same
+  // line unknown-table draws (inDescribedCatalog).
+  const declaredSchemas = new Set(resolution?.schemas ?? []);
+  const described = new Set(usages.filter((u) => inDescribedCatalog(u.schemaName, declaredSchemas)).map((u) => u.tableName));
+  return new Set([...nonFacadeTables(usages)].filter((t) => !tool.has(t.toLowerCase()) && described.has(t)));
 }
 
 /** The tables referenced by at least one `select` usage (origin-agnostic). */
@@ -1274,7 +1281,7 @@ const uncoveredRisk: RuleDefinition<UncoveredRiskNeeds> = {
     if (!c) return [];
     return detectUncoveredRiskFact(
       ctx.facts['function-index'],
-      ctx.facts['test-functions'],
+      ctx.facts['test-reach'],
       ctx.facts['hotspot'],
       ctx.facts['coverage'],
       c,

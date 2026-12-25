@@ -9,6 +9,12 @@
  * - A call through the defining module's namespace import (`audit.history()`)
  *   still reaches it, so it is not reported.
  *
+ * - A Go orphan that only a test calls says so and names the test; one nothing
+ *   calls says to delete it (the test file is left out of the run by the
+ *   default excludePaths). Go tests share their package, so they can call an
+ *   unexported function; a TypeScript test can only call an export, and an
+ *   export is never an orphan.
+ *
  * Integration suite — runs the CLI in-process (test/hermetic/cli.ts).
  */
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
@@ -31,6 +37,15 @@ async function audit(dir: string): Promise<any> {
 function write(dir: string, rel: string, text: string): void {
   mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true });
   writeFileSync(path.join(dir, rel), text);
+}
+
+/** One finding of the JSON report, as far as these checks read it. */
+interface ReportViolation { rule: string; file: string; line: number; message: string }
+
+function orphanMessages(report: { analyzerResults: Record<string, { violations?: ReportViolation[] }> }, dir: string): Record<string, string> {
+  return Object.fromEntries((report.analyzerResults['dependency-graph']?.violations ?? [])
+    .filter((v) => v.rule === 'orphaned-nodes')
+    .map((v) => [`${path.relative(dir, v.file)}:${v.line}`, v.message]));
 }
 
 function orphanSymbols(report: any, dir: string): string[] {
@@ -82,5 +97,53 @@ describe('orphaned-nodes — a same-named member call does not hide an orphan (C
         '}\n',
     );
     expect(orphanSymbols(await audit(dir), dir)).not.toContain('src/a.ts:1');
+  });
+});
+
+describe('orphaned-nodes — which tests, if any, are an orphan\'s only callers (CLI end to end)', () => {
+  let dir: string;
+
+  beforeEach(() => {
+    dir = realpathSync(mkdtempSync(path.join(tmpdir(), 'ca-test-only-orphan-')));
+  });
+
+  afterEach(() => {
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  it('Go: names the _test.go file that is the only caller, and says delete when nothing calls it', async () => {
+    write(dir, 'go.mod', 'module example.com/proj\n\ngo 1.22\n');
+    write(dir, 'region/region.go', [
+      'package region',
+      '',
+      'func Default() string { return "us-east-1" }',
+      '',
+      'func stackRegion(name string) string {',
+      '\tif name == "west" {',
+      '\t\treturn "us-west-2"',
+      '\t}',
+      '\treturn Default()',
+      '}',
+      '',
+      'func unusedHelper() int { return 1 }',
+      '',
+    ].join('\n'));
+    write(dir, 'region/region_test.go', [
+      'package region',
+      '',
+      'import "testing"',
+      '',
+      'func TestStackRegion(t *testing.T) {',
+      '\tif stackRegion("west") != "us-west-2" {',
+      '\t\tt.Fatal("west")',
+      '\t}',
+      '}',
+      '',
+    ].join('\n'));
+    write(dir, 'main.go', 'package main\n\nimport "example.com/proj/region"\n\nfunc main() { println(region.Default()) }\n');
+    const messages = orphanMessages(await audit(dir), dir);
+    expect(messages['region/region.go:5']).toContain('only tests call it (region/region_test.go)');
+    expect(messages['region/region.go:12']).toContain('nothing in the analyzed code calls or references it');
+    expect(messages['region/region.go:12']).toContain('none of the 1 test files read for this run calls it');
   });
 });

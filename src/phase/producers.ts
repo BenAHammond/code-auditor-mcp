@@ -821,22 +821,34 @@ export const CORPUS_PRODUCERS = {
       return facts['function-index'].map((f) => ({ target: `${f.file}:${f.name}`, type: 'function', score: f.complexity, basis: 'complexity' as const }));
     },
   } satisfies CorpusProcessor<'hotspot', readonly ['function-index']>,
-  // `test-functions` (uncovered-risk) — the project's test functions, parsed
-  // before the corpus producers run (see testFunctions.ts). No test file means
-  // reach from tests cannot be judged: incomplete, never a clean reading.
+  // `test-functions` — the project's test functions, parsed before the corpus
+  // producers run (see testFunctions.ts). A complete reading even when no file
+  // matches: "no test calls it" is an answer (orphaned-nodes reads it so).
   'test-functions': {
     id: 'test-functions',
     produces: 'test-functions',
     needs: [],
+    process(_facts, ctx): TestFunctionsFact {
+      return ctx?.testFunctions ?? { testGlobs: [], files: [], functions: [] };
+    },
+  } satisfies CorpusProcessor<'test-functions', readonly []>,
+  // `test-reach` (uncovered-risk) — the same functions read as reach from
+  // tests. No test file means reach from tests cannot be judged: incomplete,
+  // never a clean reading. The judgment is this consumer's, so it lives on the
+  // fact this consumer reads, not on `test-functions`.
+  'test-reach': {
+    id: 'test-reach',
+    produces: 'test-reach',
+    needs: ['test-functions'],
     incomplete(output) {
       return output.files.length > 0
         ? null
         : `no file in the project matches the coverage testGlobs (${output.testGlobs.join(', ') || 'none configured'}), so reach from tests cannot be judged`;
     },
-    process(_facts, ctx): TestFunctionsFact {
-      return ctx?.testFunctions ?? { testGlobs: [], files: [], functions: [] };
+    process(facts): TestFunctionsFact {
+      return facts['test-functions'];
     },
-  } satisfies CorpusProcessor<'test-functions', readonly []>,
+  } satisfies CorpusProcessor<'test-reach', readonly ['test-functions']>,
   // `coverage` (R4 uncovered-risk) — the `coverage_data` identity projection plus
   // the two measured-path metadata reads the legacy `detectMeasuredUncovered`
   // made (source/imported_at LIMIT 1, and `last_full_sync_timestamp` for stale
@@ -1251,6 +1263,7 @@ export const FACT_KINDS = {
   'batch-functions': true,
   'hotspot': true,
   'test-functions': true,
+  'test-reach': true,
   'coverage': true,
   'clone-pair-history': true,
   'defined-classes': true,

@@ -151,6 +151,9 @@ export interface FactShapes {
   'batch-functions': BatchFunctionFact[];
   'hotspot': HotspotFact[];
   'test-functions': TestFunctionsFact;
+  /** `test-functions` as reach from tests: incomplete when no test file exists,
+   *  since then nothing can be said about what tests reach. */
+  'test-reach': TestFunctionsFact;
   'coverage': CoverageFact;
   'clone-pair-history': ClonePairHistoryFact;
   'defined-classes': DefinedClassesFact[];

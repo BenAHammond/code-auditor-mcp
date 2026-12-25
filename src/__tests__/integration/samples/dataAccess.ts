@@ -241,7 +241,32 @@ export async function listNotifications(workspaceId: number) {
         ownProject: true,
         dependencies: { pg: '^8.11.0' },
         count: 1,
-        mentions: ['product_mappings'],
+        // The message alone says what reaches other tenants and the fix.
+        // The TypeScript reader does not record whether the WHERE value is the caller's, so the message does not claim it.
+        mentions: ['no `organization_id` predicate', 'filters only by product_raw', 'the matching rows of every tenant'],
+      },
+      {
+        name: "Go: an update by a caller's primary key says another tenant's key reaches that tenant's row",
+        path: 'notes.go',
+        code: `package data
+
+import (
+	"context"
+	"database/sql"
+)
+
+// SetNote replaces one note's body.
+func SetNote(ctx context.Context, db *sql.DB, id int64, body string) error {
+	_, err := db.ExecContext(ctx, "UPDATE notes SET body = $1 WHERE id = $2", body, id)
+	return err
+}
+`,
+        files: { 'migrations/001_notes.sql': 'CREATE TABLE notes (\n  id BIGSERIAL PRIMARY KEY,\n  tenant_id TEXT NOT NULL,\n  body TEXT NOT NULL\n);\n' },
+        ownProject: true,
+        // The harness's root package.json names the dialect (case files live under src/).
+        dependencies: { pg: '^8.11.0' },
+        count: 1,
+        mentions: ['no `tenant_id` predicate', 'picks the row by its key (id), a value its caller passes', "another tenant's key changes that tenant's row"],
       },
       {
         name: 'a const predicate on a non-tenant column',
