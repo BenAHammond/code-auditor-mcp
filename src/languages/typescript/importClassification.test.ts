@@ -19,7 +19,7 @@ import {
   expandEntryPointFacades,
   DEFAULT_VIRTUAL_MODULES,
   type SpecifierClassification,
-} from '../importClassification.js';
+} from './importClassification.js';
 
 // A representative ESM TypeScript corpus file set (absolute paths).
 function corpus(...files: string[]): Set<string> {

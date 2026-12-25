@@ -11,7 +11,7 @@ import { parseOne } from './runner.js';
 import { fileProducerFor, CORPUS_PRODUCERS } from './producers.js';
 import { unreferencedModuleRule } from './rules/unreferencedModule.js';
 import type { FileImportsFact } from '../facts/imports.js';
-import { scriptEntryFiles } from '../graph/importClassification.js';
+import { scriptEntryFiles } from '../languages/typescript/importClassification.js';
 
 /** The files' file-imports facts, read through the real producer. */
 async function importsFactsOf(files: { path: string; content: string }[]): Promise<FileImportsFact[]> {

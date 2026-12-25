@@ -67,3 +67,101 @@ export interface PackageEcosystem {
   /** The database packages the language's resolution lists name. */
   readonly databasePackages: ReadonlySet<string>;
 }
+
+/** How an import specifier relates to the project: a package, an alias the
+ *  project's path mappings name but nothing resolves, a project file (found or
+ *  missing), or a module the build provides. */
+export type SpecifierClassification =
+  | 'package'
+  | 'unresolved-alias'
+  | 'internal-resolved'
+  | 'internal-broken'
+  | 'unresolved-virtual';
+
+/** One classified import specifier. */
+export interface ClassifiedSpecifier {
+  classification: SpecifierClassification;
+  /** Absolute path when `classification` is 'internal-resolved'; undefined otherwise. */
+  resolvedPath?: string;
+}
+
+/** A project's path aliases: mapping patterns to target patterns (tsconfig `paths`). */
+export interface PathAliases {
+  /** The mapping patterns (e.g. `['@/*']`). */
+  pathPatterns: string[];
+  /** The directory targets resolve from, as written in the config. */
+  baseUrl?: string;
+  /** Whether a readable config declaring them existed. */
+  hasTsconfig: boolean;
+  /** Pattern → target patterns. */
+  paths: Record<string, string[]>;
+  /** Absolute directory targets resolve from. */
+  pathsBase?: string;
+}
+
+/** What a language's module system reads once from the project root. */
+export interface ModuleEnvironment {
+  /** Path aliases the project declares; absent when the language has none. */
+  pathAliases?: PathAliases;
+  /** Packages whose types the project declares globally; absent when the language has none. */
+  declaredTypePackages?: ReadonlySet<string>;
+}
+
+/** The run inputs a specifier is classified against. */
+export interface ClassifyContext {
+  /** Every file of the tree (absolute). */
+  corpusFiles: ReadonlySet<string>;
+  /** The project root. */
+  projectRoot?: string;
+  /** Module names the build provides (config `importVirtualModules`); the language's default when absent. */
+  virtualModules?: readonly string[];
+  /** The project's path aliases. */
+  pathAliases?: { pathPatterns?: readonly string[]; paths?: Readonly<Record<string, readonly string[]>>; baseUrl?: string };
+}
+
+/** One load a file makes outside its static imports (`import('x')`, `require('x')`). */
+export interface DynamicLoad {
+  moduleSpecifier: string;
+  isStatic: boolean;
+  isDynamic: boolean;
+  isRequire: boolean;
+  line: number;
+}
+
+/**
+ * A language's module system, for languages whose imports are module
+ * specifiers resolved against files: how a specifier is classified, which
+ * paths a file's relative imports could name, the loads beyond static
+ * imports, and what the project root declares about modules.
+ */
+export interface ModuleSystem {
+  /**
+   * Classify one import specifier.
+   * @param specifier - The specifier as written.
+   * @param sourceFile - The importing file (absolute).
+   * @param context - The run's files and the project's module settings.
+   * @returns The classification, with the resolved file when internal.
+   */
+  classify(specifier: string, sourceFile: string, context: ClassifyContext): ClassifiedSpecifier;
+  /**
+   * The paths a file's relative imports could resolve to.
+   * @param text - The file's text.
+   * @param file - The file (absolute).
+   * @returns The candidate paths.
+   */
+  relativeImportCandidates(text: string, file: string): string[];
+  /**
+   * The loads a parsed file makes beyond its static imports.
+   * @param adapter - The file's adapter.
+   * @param ast - The parsed file.
+   * @param source - The file's text.
+   * @returns One entry per load with a literal specifier.
+   */
+  dynamicLoads(adapter: import('./types.js').LanguageAdapter, ast: import('./types.js').AST, source: string): DynamicLoad[];
+  /**
+   * What the project root declares about modules.
+   * @param projectRoot - The project root.
+   * @returns The environment.
+   */
+  readEnvironment(projectRoot: string): ModuleEnvironment;
+}

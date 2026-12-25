@@ -20,7 +20,7 @@ import { isNodeBuiltin } from '../provenance/tsEcosystem.js';
 import type { PackageImport } from '../../facts/imports.js';
 import type { DependencyJudgement } from '../languageSupportTypes.js';
 import { findInstalledPackage, nearestPackageJson } from '../../utils/installedPackage.js';
-import { nearestTsconfigAliases, isTsconfigPathsAlias } from '../../graph/importClassification.js';
+import { nearestTsconfigAliases, isTsconfigPathsAlias } from './importClassification.js';
 import { readText, isAbsent } from '../readText.js';
 
 /** The package a bare specifier names: `@scope/name` or its first segment. */

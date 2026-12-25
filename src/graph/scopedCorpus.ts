@@ -6,7 +6,7 @@
  * in-scope files are classified, so only the paths those imports could resolve
  * to need checking: each is probed, added when it exists, dropped when not.
  */
-import { relativeImportCandidates, relativeSpecifiers } from './importClassification.js';
+import { LanguageRegistry } from '../languages/LanguageRegistry.js';
 
 /** How the corrected corpus reads the tree: the run's source layer. */
 export interface CorpusProbe {
@@ -34,9 +34,8 @@ export async function scopedImportCorpus(
   for (const file of files) {
     const text = await probe.read(file);
     if (text === null) continue;
-    for (const specifier of relativeSpecifiers(text)) {
-      for (const c of relativeImportCandidates(specifier, file)) candidates.add(c);
-    }
+    const modules = LanguageRegistry.getInstance().getAdapterForFile(file)?.moduleSystem;
+    for (const c of modules?.relativeImportCandidates(text, file) ?? []) candidates.add(c);
   }
   const inScope = new Set(files);
   await Promise.all([...candidates].map(async (c) => {

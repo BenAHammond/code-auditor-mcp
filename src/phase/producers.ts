@@ -141,7 +141,6 @@ function receiverResolution(facts: ReceiverInputFacts, ctx: CorpusContext | unde
   };
 }
 import { computeReachability } from './reachability.js';
-import { DEFAULT_VIRTUAL_MODULES } from '../graph/importClassification.js';
 import { parseColorToRGB, rgbToLab } from './colorMath.js';
 
 /**
@@ -758,7 +757,7 @@ export const CORPUS_PRODUCERS = {
   // that reads the `CorpusContext` — the discovery list, virtual-module list,
   // tsconfig aliases and package.json entry points are corpus-level inputs the
   // per-file fact cannot carry. Defaults mirror the legacy reducer's fallback
-  // (corpus = the file-imports set, no aliases, DEFAULT_VIRTUAL_MODULES, no
+  // (corpus = the file-imports set, no aliases, each module system's default virtual modules, no
   // package entries) so the slice tests stay self-contained.
   'reachability': {
     id: 'reachability',
@@ -768,7 +767,7 @@ export const CORPUS_PRODUCERS = {
       const fileImports = facts['file-imports'];
       const reach = computeReachability(fileImports, {
         corpusFiles: new Set(ctx?.corpusFiles ?? fileImports.map((f) => f.file)),
-        virtualModules: ctx?.virtualModules ?? DEFAULT_VIRTUAL_MODULES,
+        virtualModules: ctx?.virtualModules,
         tsconfigAliases: ctx?.tsconfigAliases,
         packageEntryPoints: new Set(ctx?.packageEntryPoints ?? []),
         projectRoot: ctx?.projectRoot ?? '',

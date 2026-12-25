@@ -6,7 +6,7 @@
 import path from 'node:path';
 import type { AST, LanguageAdapter } from '../types.js';
 import { isPackageSpecifier } from './moduleSpecifier.js';
-import { nearestTsconfigAliases, isTsconfigPathsAlias } from '../../graph/importClassification.js';
+import { nearestTsconfigAliases, isTsconfigPathsAlias } from './importClassification.js';
 
 /**
  * The names `file` binds to an imported package.

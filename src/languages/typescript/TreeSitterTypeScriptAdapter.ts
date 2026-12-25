@@ -70,6 +70,7 @@ import { TS_VOCABULARY } from './vocabulary.js';
 import { astFromParse } from '../tree-sitter/astFromParse.js';
 import { findMatchingNodes } from '../nodeIndex.js';
 import { NPM_ECOSYSTEM } from './packageEcosystem.js';
+import { TS_MODULE_SYSTEM, tsEntryPoints } from './moduleSystem.js';
 
 /** TypeScript/JavaScript nodes that bind a name in the enclosing function. */
 const TS_BINDING_LISTS: BindingLists = {
@@ -885,6 +886,16 @@ class TsPublicApi extends TsExtraction {
   /** What the shared readers ask of this language's files (../vocabulary.ts). */
   readonly vocabulary = TS_VOCABULARY;
   readonly ecosystem = NPM_ECOSYSTEM;
+  readonly moduleSystem = TS_MODULE_SYSTEM;
+  /**
+   * The entry points package.json declares and the script files it runs.
+   * @param projectRoot - The project root.
+   * @param corpusFiles - Every file of the tree (absolute).
+   * @returns The entry files.
+   */
+  entryPoints(projectRoot: string, corpusFiles: readonly string[]): { loaded: string[]; manifests: string[] } {
+    return tsEntryPoints(projectRoot, corpusFiles);
+  }
   readonly formats = ['typescript', 'tsx', 'javascript'] as const;
   readonly fileExtensions = ['.ts', '.tsx', '.js', '.jsx', '.mts', '.cts', '.mjs', '.cjs'];
 

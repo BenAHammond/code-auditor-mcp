@@ -16,7 +16,6 @@
  */
 
 import path from 'node:path';
-import { DEFAULT_VIRTUAL_MODULES } from '../graph/importClassification.js';
 import type { ModuleRoot } from '../facts/graph.js';
 import { perLanguage } from './languageSupport.js';
 import type { ReachabilityFact, UnprovenModule } from './types.js';
@@ -27,8 +26,8 @@ import { isModuleEntryPoint, hasUnresolvedDynamicImports } from '../core/moduleE
 export interface ReachabilityOptions {
   /** Full corpus file set (unfiltered discovery list) for alias resolution. */
   corpusFiles: ReadonlySet<string>;
-  /** Virtual-module specifiers (exact match). */
-  virtualModules: readonly string[];
+  /** Virtual-module specifiers (exact match); absent means each module system's default. */
+  virtualModules?: readonly string[];
   /** tsconfig `paths` + `baseUrl` for `@/` alias resolution. */
   tsconfigAliases?: {
     pathPatterns?: readonly string[];

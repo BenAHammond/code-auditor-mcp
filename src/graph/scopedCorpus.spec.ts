@@ -6,7 +6,7 @@
  */
 import { describe, it, expect } from 'vitest';
 import { scopedImportCorpus, type CorpusProbe } from './scopedCorpus.js';
-import { classifyImportSpecifier } from './importClassification.js';
+import { classifyImportSpecifier } from '../languages/typescript/importClassification.js';
 
 /** A source layer over a fixed file map that records every path probed. */
 function layer(files: Record<string, string>): CorpusProbe & { probed: string[] } {

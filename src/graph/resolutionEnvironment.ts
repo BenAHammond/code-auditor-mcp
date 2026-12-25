@@ -24,31 +24,36 @@
 import { normalizeDialect } from '../mcp-tools/discoveryQueries.js';
 import type { Dialect } from '../facts/sql.js';
 import { detectDialect } from '../languages/sql/dialectDetection.js';
-import {
-  readTsconfigAliases,
-  readPackageEntryPoints,
-  readScriptEntryPoints,
-  readDeclaredTypePackages,
-  DEFAULT_VIRTUAL_MODULES,
-  type TsconfigAliases,
-} from './importClassification.js';
+import type { PathAliases } from '../languages/languageSupportTypes.js';
 import { LanguageRegistry } from '../languages/LanguageRegistry.js';
 
-/** Every registered language's loader-manifest loads, merged (see `loaderManifestLoads` on the adapter). */
-function loaderManifestLoads(projectRoot: string, corpusFiles: readonly string[]): { loaded: string[]; manifests: string[] } {
+/** Every registered language's entry points, merged (see `entryPoints` on the adapter). */
+function entryPoints(projectRoot: string, corpusFiles: readonly string[]): { loaded: string[]; manifests: string[] } {
   const loaded: string[] = [];
   const manifests: string[] = [];
   for (const adapter of LanguageRegistry.getInstance().getAllAdapters()) {
-    const loads = adapter.loaderManifestLoads?.(projectRoot, corpusFiles);
-    if (loads) { loaded.push(...loads.loaded); manifests.push(...loads.manifests); }
+    const entries = adapter.entryPoints?.(projectRoot, corpusFiles);
+    if (entries) { loaded.push(...entries.loaded); manifests.push(...entries.manifests); }
   }
   return { loaded, manifests };
+}
+
+/** Every registered module system's project environment, merged. */
+function moduleEnvironment(projectRoot: string): { pathAliases: PathAliases; declaredTypePackages: ReadonlySet<string> } {
+  let pathAliases: PathAliases = { pathPatterns: [], paths: {}, hasTsconfig: false };
+  const declaredTypePackages = new Set<string>();
+  for (const adapter of LanguageRegistry.getInstance().getAllAdapters()) {
+    const env = adapter.moduleSystem?.readEnvironment(projectRoot);
+    if (env?.pathAliases) pathAliases = env.pathAliases;
+    for (const pkg of env?.declaredTypePackages ?? []) declaredTypePackages.add(pkg);
+  }
+  return { pathAliases, declaredTypePackages };
 }
 
 /** The complete project-resolution environment, derived from one project root. */
 export interface ResolutionEnvironment {
   /** tsconfig `paths` + `baseUrl` for alias classification + resolution. */
-  tsconfigAliases: TsconfigAliases;
+  tsconfigAliases: PathAliases;
   /** package.json entry points (facade-expanded), plus the Lua files a WoW
    *  addon's `.toc` loads (when `corpusFiles` is given), absolute. */
   packageEntryPoints: string[];
@@ -58,8 +63,8 @@ export interface ResolutionEnvironment {
   sqlDialect: Dialect | null;
   /** The named reason when `sqlDialect` is null (used in cannot-fire messages). */
   sqlDialectReason: string | null;
-  /** Virtual-module specifiers (config, default `DEFAULT_VIRTUAL_MODULES`). */
-  importVirtualModules: readonly string[];
+  /** Virtual-module specifiers (config); absent means each module system's default. */
+  importVirtualModules?: readonly string[];
   /** Loader files read to find entry points (a WoW addon's `.toc`/`.xml`),
    *  absolute. No adapter reads them, but they are consumed. */
   loaderManifests: string[];
@@ -69,7 +74,7 @@ export interface ResolutionEnvironment {
 export interface ResolutionEnvironmentOptions {
   /** Explicit dialect config (`databaseType`); overrides manifest detection. */
   databaseType?: string;
-  /** Virtual-module list override; defaults to `DEFAULT_VIRTUAL_MODULES`. */
+  /** Virtual-module list override; absent means each module system's default. */
   importVirtualModules?: readonly string[];
   /** The tree's files. When it holds Lua files, the `.toc` manifests beside them
    *  are read and the files they load join the entry points. */
@@ -103,18 +108,15 @@ export function buildResolutionEnvironment(
       })()
     : detectDialect(projectRoot, options.corpusFiles ?? []);
 
-  const toc = loaderManifestLoads(projectRoot, options.corpusFiles ?? []);
+  const entries = entryPoints(projectRoot, options.corpusFiles ?? []);
+  const modules = moduleEnvironment(projectRoot);
   return {
-    tsconfigAliases: readTsconfigAliases(projectRoot),
-    packageEntryPoints: [
-      ...readPackageEntryPoints(projectRoot).entryPaths,
-      ...readScriptEntryPoints(projectRoot, options.corpusFiles ?? []),
-      ...toc.loaded,
-    ],
-    declaredTypePackages: readDeclaredTypePackages(projectRoot),
+    tsconfigAliases: modules.pathAliases,
+    packageEntryPoints: entries.loaded,
+    declaredTypePackages: modules.declaredTypePackages,
     sqlDialect: detection.dialect,
     sqlDialectReason: detection.reason,
-    importVirtualModules: options.importVirtualModules ?? DEFAULT_VIRTUAL_MODULES,
-    loaderManifests: toc.manifests,
+    importVirtualModules: options.importVirtualModules,
+    loaderManifests: entries.manifests,
   };
 }

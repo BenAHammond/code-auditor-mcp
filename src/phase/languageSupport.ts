@@ -21,7 +21,7 @@ import { GoDependencyJudge } from '../languages/go/dependencyJudge.js';
 import { TsDeprecationNotes } from '../languages/typescript/deprecationNotes.js';
 import { GoDeprecationNotes } from '../languages/go/deprecationNotes.js';
 import path from 'node:path';
-import { classifyImportSpecifier } from '../graph/importClassification.js';
+import { TS_MODULE_SYSTEM } from '../languages/typescript/moduleSystem.js';
 import { resolveLuaRequire, resolveLuaModuleEdges } from '../languages/lua/luaModules.js';
 import { readGoModules, resolveGoImport } from '../languages/go/goModules.js';
 import { buildGoCallResolver } from '../languages/go/callResolution.js';
@@ -106,11 +106,10 @@ const TYPESCRIPT: LanguageSupport = {
   language: 'typescript',
   modules: (options) => ({
     resolve(dep, sourceFile) {
-      const { classification, resolvedPath } = classifyImportSpecifier(dep, sourceFile, options.corpusFiles, {
+      const { classification, resolvedPath } = TS_MODULE_SYSTEM.classify(dep, sourceFile, {
+        corpusFiles: options.corpusFiles,
         virtualModules: options.virtualModules,
-        aliasPatterns: options.tsconfigAliases?.pathPatterns ?? [],
-        pathMappings: options.tsconfigAliases?.paths ?? {},
-        baseUrl: options.tsconfigAliases?.baseUrl,
+        pathAliases: options.tsconfigAliases,
         projectRoot: options.projectRoot,
       });
       return classification === 'internal-resolved' && resolvedPath ? [resolvedPath] : [];

@@ -14,7 +14,6 @@
  *   - Invariants: Stage 3 reducer — receives full file list, runs rule engine
  */
 
-import { tsDynamicImports } from './languages/typescript/dynamicImports.js';
 import { resolvesReceiversByPackage } from './languages/policies.js';
 import { functionRows, hasFunctionRows, type FunctionRow } from './codeIndex/functionRows.js';
 import { functionRow } from './codeIndex/functionIndex.js';
@@ -33,10 +32,9 @@ import type {
   AuditOptions,
 } from './types.js';
 import type { AST, ASTNode, LanguageAdapter } from './languages/types.js';
-import { TYPESCRIPT_EXTENSIONS, JAVASCRIPT_EXTENSIONS, getLanguageFromPath } from './utils/fileDiscovery.js';
+import { TYPESCRIPT_EXTENSIONS, JAVASCRIPT_EXTENSIONS } from './utils/fileDiscovery.js';
 import { computeContentHash } from './utils/contentHash.js';
 import { extensionsSupplying } from './phase/formatExtensions.js';
-import { classifyImportSpecifier, DEFAULT_VIRTUAL_MODULES } from './graph/importClassification.js';
 import { findTableReferences } from './analyzers/universal/schema/codeAnalysis.js';
 import { parseMigrationOps, extractDdlColumnNames, extractDdlTableColumns } from './analyzers/universal/schema/migrations.js';
 import { DEFAULT_SCHEMA_CONFIG } from './analyzers/universal/schema/config.js';
@@ -79,7 +77,6 @@ function collectImportExportFacts(opts: {
   sourceCode: string;
   filePath: string;
   context: VisitorContext;
-  isTsJs: boolean;
   indexFacts: IndexFactsEntry[];
 }): {
   imports: Array<{
@@ -92,7 +89,8 @@ function collectImportExportFacts(opts: {
   }>;
   exports: any[];
 } {
-  const { ast, adapter, sourceCode, filePath, context, isTsJs, indexFacts } = opts;
+  const { ast, adapter, sourceCode, filePath, context, indexFacts } = opts;
+  const modules = adapter.moduleSystem;
   const langAdapter = adapter;
   const langAst = ast;
 
@@ -119,7 +117,7 @@ function collectImportExportFacts(opts: {
   // `context.config` by pipeline.ts). Existence is checked against that
   // in-memory set, never `fs.existsSync`. Virtual-module list + tsconfig
   // `paths` patterns are threaded via `_infra` and passed to the classifier.
-  if (isTsJs) {
+  if (modules) {
     // Spec 60.1 Correction 1 — corpus set is the unfiltered discovery list
     // (`_infra.corpusFiles`), not the narrowed `_infra.files`. The latter is
     // the audit's analysis list (already pruned by includePaths/excludePaths),
@@ -130,8 +128,7 @@ function collectImportExportFacts(opts: {
         ((context.config as { files?: string[] }).files) ??
         [],
     );
-    const virtualModules = (context.config as { importVirtualModules?: string[] }).importVirtualModules
-      ?? DEFAULT_VIRTUAL_MODULES;
+    const virtualModules = (context.config as { importVirtualModules?: string[] }).importVirtualModules;
     const tsconfigAliases = (context.config as {
       tsconfigAliases?: {
         pathPatterns?: string[];
@@ -140,18 +137,12 @@ function collectImportExportFacts(opts: {
       };
     }).tsconfigAliases;
     for (const [i, imp] of staticImportInfos.entries()) {
-      const { classification, resolvedPath } = classifyImportSpecifier(
-        imp.source,
-        filePath,
+      const { classification, resolvedPath } = modules.classify(imp.source, filePath, {
         corpusFiles,
-        {
-          virtualModules,
-          aliasPatterns: tsconfigAliases?.pathPatterns ?? [],
-          pathMappings: tsconfigAliases?.paths ?? {},
-          baseUrl: tsconfigAliases?.baseUrl,
-          projectRoot: context.projectRoot,
-        },
-      );
+        virtualModules,
+        pathAliases: tsconfigAliases,
+        projectRoot: context.projectRoot,
+      });
       // The invariant engine judges module boundaries by this same resolution.
       staticImports[i].resolvedPath = resolvedPath ?? null;
       indexFacts.push({
@@ -168,7 +159,7 @@ function collectImportExportFacts(opts: {
     }
   }
 
-  const dynamicImports = tsDynamicImports(langAdapter, langAst, sourceCode);
+  const dynamicImports = modules?.dynamicLoads(langAdapter, langAst, sourceCode) ?? [];
 
   // Exports via the adapter's canonical extractExports()
   // Returns ExportInfo[] with isDefault — used by both invariants and conventions (B2)
@@ -180,9 +171,6 @@ function collectImportExportFacts(opts: {
   };
 }
 
-/** Languages indexed by the TS-shaped tree walk (functions plus import
- *  classification). A language in neither table is not indexed. */
-const TREE_INDEXED_LANGUAGES: ReadonlySet<string> = new Set(['typescript', 'javascript']);
 
 /**
  * Create the function-index stage-2 visitor, which populates the `functions`
@@ -202,7 +190,6 @@ export function createFunctionIndexVisitor(): Stage2Visitor {
 
       const indexFacts: IndexFactsEntry[] = [];
 
-      const lang = getLanguageFromPath(filePath);
       if (!hasFunctionRows(filePath)) return { violations: [], facts: {} };
 
       // The file's `functions` rows from the one row builder `index.sync`
@@ -230,7 +217,7 @@ export function createFunctionIndexVisitor(): Stage2Visitor {
       // languages: the normalization probe list has no `.go` extension, so
       // applying it to Go relative imports would manufacture false
       // `internal-broken` rows.
-      if (!TREE_INDEXED_LANGUAGES.has(lang)) return { violations: [], facts: {}, indexFacts };
+      if (!(adapter as LanguageAdapter).moduleSystem) return { violations: [], facts: {}, indexFacts };
       indexFacts.push({
         table: 'import_specifiers',
         data: { _action: 'clear-by-file', file_path: filePath },
@@ -242,7 +229,6 @@ export function createFunctionIndexVisitor(): Stage2Visitor {
         sourceCode,
         filePath,
         context,
-        isTsJs: true,
         indexFacts,
       });
 

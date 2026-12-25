@@ -25,25 +25,15 @@
  * which the spec forbids reimplementing.
  */
 
-import { nearestPackageJson } from '../utils/installedPackage.js';
+import { nearestPackageJson } from '../../utils/installedPackage.js';
 import fs from 'node:fs';
 import path from 'path';
-import { normalizePath } from './importGraph.js';
-import { isPackageSpecifier } from '../languages/typescript/moduleSpecifier.js';
-import { stripJsonc } from '../utils/jsonc.js';
+import { normalizePath } from '../../graph/importGraph.js';
+import { isPackageSpecifier } from './moduleSpecifier.js';
+import { stripJsonc } from '../../utils/jsonc.js';
 
-export type SpecifierClassification =
-  | 'package'
-  | 'unresolved-alias'
-  | 'internal-resolved'
-  | 'internal-broken'
-  | 'unresolved-virtual';
-
-export interface ClassifiedSpecifier {
-  classification: SpecifierClassification;
-  /** Absolute path when `classification` is 'internal-resolved'; undefined otherwise. */
-  resolvedPath?: string;
-}
+export type { SpecifierClassification, ClassifiedSpecifier } from '../languageSupportTypes.js';
+import type { ClassifiedSpecifier } from '../languageSupportTypes.js';
 
 /** Options threaded in by the caller (pure-function inputs — no I/O here). */
 export interface ClassifyOptions {
@@ -426,9 +416,9 @@ function readTsconfigAt(configPath: string, visited: Set<string>): TsconfigAlias
     return { pathPatterns: [], hasTsconfig: false, paths: {} };
   }
 
-  let parsed: any;
+  let parsed: { extends?: unknown; compilerOptions?: { baseUrl?: unknown; paths?: unknown } };
   try {
-    parsed = JSON.parse(stripJsonc(raw));
+    parsed = (JSON.parse(stripJsonc(raw)) ?? {}) as typeof parsed;
   } catch {
     return { pathPatterns: [], hasTsconfig: false, paths: {} };
   }
@@ -555,9 +545,9 @@ export function readPackageEntryPoints(projectRoot: string): PackageEntryPoints 
     return { entryPaths: [], hasPackageJson: false };
   }
 
-  let parsed: any;
+  let parsed: Record<string, unknown>;
   try {
-    parsed = JSON.parse(stripJsonc(raw));
+    parsed = (JSON.parse(stripJsonc(raw)) ?? {}) as Record<string, unknown>;
   } catch {
     return { entryPaths: [], hasPackageJson: false };
   }

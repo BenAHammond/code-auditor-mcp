@@ -31,7 +31,7 @@ import path from 'node:path';
 import { initializeLanguages, initParsers } from '../languages/index.js';
 import { runPhaseModelOverFiles } from '../phase/phaseModel.js';
 import { computeAmbientInterfaceFields } from '../phase/receiverProvenance.js';
-import { readDeclaredTypePackages } from '../graph/importClassification.js';
+import { readDeclaredTypePackages } from '../languages/typescript/importClassification.js';
 import type { WithinFileProvenanceFact } from '../facts/provenance.js';
 import type { ImportSpecifiersFact, ExportSymbolFact } from '../facts/imports.js';
 

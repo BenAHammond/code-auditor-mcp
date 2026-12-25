@@ -43,7 +43,7 @@ import {
 } from './provenance/receiverRoot.js';
 import { readClassFieldTypes, type HeritageClassDecl, type HeritageTypeParam } from './typescript/dtsClassFields.js';
 import path from 'node:path';
-import { governingTsconfigPaths } from '../graph/importClassification.js';
+import { governingTsconfigPaths } from './typescript/importClassification.js';
 import { existsSync, readFileSync, statSync } from 'node:fs';
 
 /** Per-file DB-provenanced identifiers, keyed by absolute file path. */

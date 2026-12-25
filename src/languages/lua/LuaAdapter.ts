@@ -269,7 +269,7 @@ export class TreeSitterLuaAdapter extends withShapes(LuaPredicates, LUA_SHAPES) 
    * @param corpusFiles - Every file of the tree (absolute paths).
    * @returns The loaded files and the loader files (absolute, sorted).
    */
-  loaderManifestLoads(projectRoot: string, corpusFiles: readonly string[]): { loaded: string[]; manifests: string[] } {
+  entryPoints(projectRoot: string, corpusFiles: readonly string[]): { loaded: string[]; manifests: string[] } {
     return readTocLoads(projectRoot, corpusFiles);
   }
   readonly formats = ['lua'] as const;
