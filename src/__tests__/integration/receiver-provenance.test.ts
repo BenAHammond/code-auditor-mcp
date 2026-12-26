@@ -41,19 +41,22 @@ import { runAudit } from '../../auditRunner.js';
 const loop = (header: string, params: string, call: string): string =>
   `${header}\n/** Fetches each id. */\nexport async function each(${params}ids: string[]) {\n  for (const id of ids) {\n    await ${call};\n  }\n}\n`;
 
+/** A loop over a `db: D1Database` parameter, whose type `header` declares or imports (or nothing does). */
+const d1Loop = (header: string): string => loop(header, 'db: D1Database, ', 'db.prepare(id).first()');
+
 /** Files proving or not proving a handle WITHOUT SQL text: loop-query fires on the handles. */
 const LOOP_FILES: Record<string, string> = {
-  'src/d1Import.ts': loop("import type { D1Database } from '@cloudflare/workers-types';", 'db: D1Database, ', 'db.prepare(id).first()'),
+  'src/d1Import.ts': d1Loop("import type { D1Database } from '@cloudflare/workers-types';"),
   'src/kvImport.ts': loop("import type { KVNamespace } from '@cloudflare/workers-types';", 'kv: KVNamespace, ', 'kv.get(id)'),
   'src/pgPool.ts': loop("import { Pool } from 'pg';\nconst pool = new Pool();", '', 'pool.query(id)'),
   'src/pgRenamed.ts': loop("import { Pool as PgPool } from 'pg';\nconst pool = new PgPool();", '', 'pool.query(id)'),
   'src/sqliteDefault.ts': loop("import Database from 'better-sqlite3';\nconst db = new Database('a.db');", '', 'db.prepare(id).get()'),
   'src/mysqlDefault.ts': loop("import mysql from 'mysql2/promise';", '', 'mysql.query(id)'),
   'src/pgNamespace.ts': loop("import * as pg from 'pg';", '', 'pg.query(id)'),
-  'src/ambient.ts': loop('', 'db: D1Database, ', 'db.prepare(id).first()'),
+  'src/ambient.ts': d1Loop(''),
   'src/ambientUnion.ts': loop('', 'db: D1Database | null, ', 'db?.prepare(id).first()'),
-  'src/localShadow.ts': loop('/** A project-local type that happens to share the name. */\ninterface D1Database { prepare(q: string): { first(): unknown } }', 'db: D1Database, ', 'db.prepare(id).first()'),
-  'src/otherPackage.ts': loop("import type { D1Database } from 'my-own-d1';", 'db: D1Database, ', 'db.prepare(id).first()'),
+  'src/localShadow.ts': d1Loop('/** A project-local type that happens to share the name. */\ninterface D1Database { prepare(q: string): { first(): unknown } }'),
+  'src/otherPackage.ts': d1Loop("import type { D1Database } from 'my-own-d1';"),
   'src/fieldCtor.ts': "import Database from 'better-sqlite3';\n\n/** A store over SQLite. */\nexport class Store {\n  private db: any;\n  constructor() {\n    this.db = new Database('a.db');\n  }\n  /** Fetches each id. */\n  async each(ids: string[]) {\n    for (const id of ids) {\n      await this.db.prepare(id).get();\n    }\n  }\n}\n",
   'src/fieldUnbound.ts': "/** A store over something. */\nexport class Store {\n  private db: any;\n  constructor() {\n    this.db = makeThing();\n  }\n  /** Fetches each id. */\n  async each(ids: string[]) {\n    for (const id of ids) {\n      await this.db.prepare(id).get();\n    }\n  }\n}\n",
   'src/nodeSqlite.ts': loop("import { DatabaseSync } from 'node:sqlite';\nconst db = new DatabaseSync(':memory:');", '', 'db.prepare(id).get()'),
