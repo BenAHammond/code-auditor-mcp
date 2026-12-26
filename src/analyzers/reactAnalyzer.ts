@@ -540,17 +540,25 @@ export function checkErrorBoundaryUsage(scanResults: ComponentScanResult[]): Rea
 
 /**
  * The app's root component, where an app-level finding is anchored: among the
- * components no other component renders, the one rendering the most.
+ * components no other component renders, the one rendering the most of the
+ * project's components (a leaf page full of `<div>`s is not the root), then
+ * the most elements of any kind.
  * @param scanResults Per-file component scan results.
  * @returns The root, or null when there are no components.
  */
 function appRoot(scanResults: ComponentScanResult[]): ComponentMetadata | null {
   const all = scanResults.flatMap((r) => r.components.filter((c) => !c.renderHelper));
+  const names = new Set(all.map((c) => c.name));
   const rendered = new Set(all.flatMap((c) => c.jsxElements ?? []));
   const tops = all.filter((c) => !rendered.has(c.name));
+  const weight = (c: ComponentMetadata): [number, number] =>
+    [new Set((c.jsxElements ?? []).filter((t) => t !== c.name && names.has(t))).size, c.jsxElements?.length ?? 0];
   let root: ComponentMetadata | null = null;
   for (const c of tops.length > 0 ? tops : all) {
-    if (!root || (c.jsxElements?.length ?? 0) > (root.jsxElements?.length ?? 0)) root = c;
+    if (!root) { root = c; continue; }
+    const [components, elements] = weight(c);
+    const [rootComponents, rootElements] = weight(root);
+    if (components > rootComponents || (components === rootComponents && elements > rootElements)) root = c;
   }
   return root;
 }

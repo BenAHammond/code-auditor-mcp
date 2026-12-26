@@ -50,7 +50,7 @@
       "severity": "severe"
     },
     {
-      "file": "app-level",
+      "file": "src/App.tsx",
       "rule": "no-error-boundary",
       "severity": "severe"
     },
@@ -62,26 +62,6 @@
     {
       "file": "src/performance.tsx",
       "rule": "raw-element",
-      "severity": "high"
-    },
-    {
-      "file": "src/raw-element.tsx",
-      "rule": "missing-props",
-      "severity": "high"
-    },
-    {
-      "file": "src/raw-element.tsx",
-      "rule": "missing-props",
-      "severity": "high"
-    },
-    {
-      "file": "src/raw-element.tsx",
-      "rule": "missing-props",
-      "severity": "high"
-    },
-    {
-      "file": "src/raw-element.tsx",
-      "rule": "missing-props",
       "severity": "high"
     },
     {
@@ -109,5 +89,5 @@
     "src/good-hook.tsx",
     "src/raw-element-near-miss.tsx"
   ],
-  "description": "React component analysis: 7 rules across 10 files, 18 expected violations. Complexity 12 triggers complexity + performance (memoization). Dashboard calls fetchUserData (no 'use' prefix) → hooks-naming. AlertBanner uses non-destructured props → missing-props. HeavyRenderer (complexity 6 > 5, requireMemoization) → performance (memoization). PhotoGallery (no alt) + ModalToggle (div onClick) → accessibility ×2. App-level no-error-boundary (13 components, 0 boundaries) → no-error-boundary. raw-element: 4 raw <button> usages across LoginForm, SignupForm, DeleteButton, NavBar — exported Button wrapper auto-detected, minUsages=5 satisfied; plus 2 collateral raw-element (accessibility.tsx, performance.tsx). raw-element.tsx collateral: missing-props ×4 (non-PropTypes components). Near-miss: good-hook.tsx (below complexity, no hooks), raw-element-near-miss.tsx (React.createElement with Button wrapper → no JSX nodes, no violations)."
+  "description": "React component analysis: 7 rules across 12 files, 14 expected violations. Complexity 12 triggers complexity + performance (memoization). Dashboard calls fetchUserData (no 'use' prefix) → hooks-naming. AlertBanner takes `props: any`, which validates nothing → missing-props. HeavyRenderer (cyclomatic complexity 6 > 5, requireMemoization) → performance (memoization). PhotoGallery (no alt) + ModalToggle (div onClick) → accessibility ×2. No error boundary anywhere → no-error-boundary, anchored at App (src/App.tsx), the unrendered component that renders the most components. raw-element: Button is rendered in two files (App.tsx's Toolbar, Footer.tsx), so it is the project's <button> wrapper; 4 raw <button> usages across LoginForm, SignupForm, DeleteButton, NavBar, plus 2 collateral raw-element (accessibility.tsx, performance.tsx). Components that take no props (LoginForm and the rest) need no prop validation. Near-miss: good-hook.tsx (below complexity, no hooks), raw-element-near-miss.tsx (React.createElement with Button wrapper → no JSX nodes, no violations)."
 }

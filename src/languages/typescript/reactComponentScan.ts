@@ -547,11 +547,16 @@ function componentFunction(node: ASTNode): ASTNode {
   return node;
 }
 
+/** A props annotation that checks nothing: `: any`, or a component type over `any` (`React.FC<any>`). */
+const ANY_TYPE = /^:\s*(any|[\w.]*(FC|FunctionComponent|ComponentType)\s*<\s*any\s*>)\s*$/;
+
 /**
  * How a component's props are validated. A component that takes no props needs
  * none; a type on its props parameter (or a typed declaration such as
  * `React.FC<Props>`, or `Component<Props>`) validates them; so does a
- * `Name.propTypes = …` assignment or a `static propTypes`. Anything else is unvalidated.
+ * `Name.propTypes = …` assignment or a `static propTypes`. A type of `any`
+ * (`props: any`, `React.FC<any>`, `Component<any>`) checks nothing, so it is
+ * unvalidated, as is anything else.
  * @param node - The component's node.
  * @param name - The component's name.
  * @param content - The file source.
@@ -563,7 +568,7 @@ function propsValidation(node: ASTNode, name: string, content: string): NonNulla
   if (node.type === 'class_declaration' || node.type === 'class') {
     const text = getNodeText(node, content);
     if (assignsPropTypes || /\bstatic\s+propTypes\b/.test(text)) return 'prop-types';
-    if (/\bextends\s+[\w.]*Component\s*</.test(text)) return 'typed';
+    if (/\bextends\s+[\w.]*Component\s*<(?!\s*any\s*[,>])/.test(text)) return 'typed';
     return /\bthis\.props\b/.test(text) ? 'unvalidated' : 'no-props';
   }
   const fn = componentFunction(node);
@@ -572,8 +577,10 @@ function propsValidation(node: ASTNode, name: string, content: string): NonNulla
   const first = params ? params.children?.[0] : fn.children?.find((c) => c.type === 'identifier');
   if (!first) return 'no-props';
   const declarator = node.type === 'variable_declarator' ? node : findChildOfType(node, 'variable_declarator');
-  const typed = !!findChildOfType(first, 'type_annotation') || !!(declarator && findChildOfType(declarator, 'type_annotation'));
-  if (typed) return 'typed';
+  const annotations = [findChildOfType(first, 'type_annotation'), declarator ? findChildOfType(declarator, 'type_annotation') : undefined]
+    .filter((a): a is ASTNode => a !== undefined)
+    .map((a) => getNodeText(a, content));
+  if (annotations.some((text) => !ANY_TYPE.test(text))) return 'typed';
   return assignsPropTypes ? 'prop-types' : 'unvalidated';
 }
 
