@@ -12,19 +12,12 @@ import path from 'path';
 import { MAX_ORPHAN_SOURCE_BYTES } from '../../../types.js';
 import type { MigrationOp, ReExport } from './types.js';
 import type { Dialect } from '../../../facts/sql.js';
-import { ddlSoleUniqueColumns,
-  parseSqlProgramTolerant,
-  ddlColumnDefinitions,
-  ddlForeignKeys as astDdlForeignKeys,
-  ddlMigrationOps,
-  ddlConstraintColumns,
-  ddlDroppedConstraintNames,
-  ddlNamedUniqueConstraints,
-  ddlTableNames,
-  isDdlStatement,
-} from '../../../languages/sql/sqlAst.js';
+import { SQL_READER } from '../../../languages/index.js';
 import type { AST } from 'node-sql-parser';
 import { stripIdentifier } from '../../../core/sqlIdentifiers.js';
+
+/** The SQL questions this module asks, from the shared SQL reader. */
+const { ddlSoleUniqueColumns, parseSqlProgramTolerant, ddlColumnDefinitions, ddlForeignKeys: astDdlForeignKeys, ddlMigrationOps, ddlConstraintColumns, ddlDroppedConstraintNames, ddlNamedUniqueConstraints, ddlTableNames, isDdlStatement } = SQL_READER;
 
 /**
  * Apply pre-extracted DDL operations to a table set in migration order.

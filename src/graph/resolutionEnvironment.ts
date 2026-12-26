@@ -23,9 +23,12 @@
 
 import { normalizeDialect } from '../mcp-tools/discoveryQueries.js';
 import type { Dialect, WarehouseDialect } from '../facts/sql.js';
-import { detectDialect, detectWarehouseDialect } from '../languages/sql/dialectDetection.js';
+import { SQL_READER } from '../languages/index.js';
 import type { PathAliases } from '../languages/languageSupportTypes.js';
 import { LanguageRegistry } from '../languages/LanguageRegistry.js';
+
+/** The SQL questions this module asks, from the shared SQL reader. */
+const { detectDialect, detectWarehouseDialect } = SQL_READER;
 
 /** Every registered language's entry points, merged (see `entryPoints` on the adapter). */
 function entryPoints(projectRoot: string, corpusFiles: readonly string[]): { loaded: string[]; manifests: string[] } {

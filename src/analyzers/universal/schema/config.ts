@@ -7,8 +7,11 @@
 
 import type { SchemaAnalyzerConfig } from '../../../facts/schema.js';
 
-import { SQL_TAG_NAMES, DB_BINDING_NAMES, DB_WRAPPER_NAMES } from '../../../languages/sql/sqlTags.js';
+import { SQL_READER } from '../../../languages/index.js';
 import { DEFAULT_MAX_QUERIES_PER_FUNCTION } from '../../../core/queryLimits.js';
+
+/** The SQL questions this module asks, from the shared SQL reader. */
+const { SQL_TAG_NAMES, DB_BINDING_NAMES, DB_WRAPPER_NAMES } = SQL_READER;
 export { SQL_TAG_NAMES, DB_BINDING_NAMES, DB_WRAPPER_NAMES };
 
 /** The schema analyzer's defaults, used for every option a config leaves unset. */

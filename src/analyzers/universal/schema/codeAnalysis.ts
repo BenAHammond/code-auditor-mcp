@@ -22,8 +22,8 @@ import { SQL_TAG_NAMES } from './config.js';
 import { DEFAULT_MAX_QUERIES_PER_FUNCTION } from '../../../core/queryLimits.js';
 import type { SchemaAnalyzerConfig, TableReference } from '../../../facts/schema.js';
 import { createSchemaViolation } from './violations.js';
-import { parseSqlProgramTolerant, parseWarehouseProgram, collectTypedRelations, DEFAULT_SQL_DIALECT, type TypedRelation } from '../../../languages/sql/sqlAst.js';
-import { NO_DRIVER_REASON } from '../../../languages/sql/dialectDetection.js';
+import { SQL_READER } from '../../../languages/index.js';
+import type { TypedRelation } from '../../../languages/index.js';
 import type { Dialect, WarehouseDialect } from '../../../facts/sql.js';
 import { collectDynamicSqlCandidates, offsetToLocation } from '../../../languages/readers/dynamicSqlCandidates.js';
 import { extractQuerySiteOffsets } from '../../../languages/readers/querySiteOffsets.js';
@@ -31,6 +31,9 @@ import { extractOrmRefs, extractQueryBuilderRefs, extractCollectionAdapterRefs, 
 import { receiverIsThisRooted } from '../../../languages/readers/dataAccessSyntax.js';
 import type { FindTableReferencesContext, SqlArgReading, UnresolvedQuery } from '../../../languages/readers/tableReferences.js';
 import { dynamicSqlMessage, isSystemTable, isTableValuedFunction, getNearestTableSuggestions, inCatalogScope } from '../../../core/schemaNames.js';
+
+/** The SQL questions this module asks, from the shared SQL reader. */
+const { parseSqlProgramTolerant, parseWarehouseProgram, collectTypedRelations, DEFAULT_SQL_DIALECT, NO_DRIVER_REASON } = SQL_READER;
 
 /**
  * A DB-call whose SQL argument is a static string that a named dialect cannot

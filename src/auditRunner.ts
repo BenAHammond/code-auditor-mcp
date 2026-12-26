@@ -4,7 +4,6 @@
  */
 
 import { resolvesReceiversByPackage } from './phase/languageSupport.js';
-import { toolOwnedTables } from './languages/sql/toolTables.js';
 import { promises as fs, readFileSync, realpathSync } from 'fs';
 import path from 'path';
 import { runGit, withGitMemo } from './git.js';
@@ -58,7 +57,7 @@ import { buildResolutionEnvironment } from './graph/resolutionEnvironment.js';
 import type { Dialect } from './facts/sql.js';
 
 // Import universal analyzers
-import { initializeLanguages } from './languages/index.js';
+import { initializeLanguages, SQL_READER } from './languages/index.js';
 import { initializeOrmAdapters } from './languages/orm/index.js';
 import { writeStyleIndex } from './styles/styleIndexer.js';
 
@@ -1055,7 +1054,7 @@ function phaseExternalTables(
       externalTables.push({ name: t.name, source: `Schema: ${sch.name}`, columns: t.columns.map((c) => c.name) });
     }
   }
-  for (const t of toolOwnedTables(root, (infraConfig.corpusFiles as string[] | undefined) ?? [])) {
+  for (const t of SQL_READER.toolOwnedTables(root, (infraConfig.corpusFiles as string[] | undefined) ?? [])) {
     externalTables.push({ name: t.name, source: t.source, columns: [] });
   }
   return externalTables;

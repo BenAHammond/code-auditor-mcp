@@ -7,7 +7,7 @@
  *   discovery.ts ──(types, migrations, config, codeAnalysis)
  */
 
-import { hasSqlTag as hasSqlTagIn } from '../../../languages/sql/sqlTags.js';
+import { SQL_READER } from '../../../languages/index.js';
 import fs from 'fs/promises';
 import type { Dirent } from 'node:fs';
 import path from 'path';
@@ -25,6 +25,9 @@ import { stripIdentifier } from '../../../core/sqlIdentifiers.js';
 import type { Dialect } from '../../../facts/sql.js';
 import { getCallee } from '../../../languages/readers/tableReferences.js';
 import { matchesAnyGlob } from '../../../utils/globMatch.js';
+
+/** The SQL questions this module asks, from the shared SQL reader. */
+const { hasSqlTag: hasSqlTagIn } = SQL_READER;
 
 /**
  * Walk project root recursively, returning files matching any of the given

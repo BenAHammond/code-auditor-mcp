@@ -37,8 +37,11 @@ import {
   extractDdlForeignKeys,
   extractDdlSqlFromSource,
 } from '../analyzers/universal/schema/migrations.js';
-import { routineBodyRelations, sqlFileWrites } from '../languages/sql/sqlAst.js';
+import { SQL_READER } from '../languages/index.js';
 import { formatTraits } from './formats.js';
+
+/** The SQL questions this module asks, from the shared SQL reader. */
+const { routineBodyRelations, sqlFileWrites } = SQL_READER;
 
 /** Extract the per-file DDL declaration from one parsed file. Returns a single
  *  entry whenever the file contains any DDL — even a migration whose only

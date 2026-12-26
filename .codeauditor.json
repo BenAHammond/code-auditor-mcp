@@ -48,6 +48,22 @@
       "to": "src/languages/@(go|typescript|lua|css|json)/**"
     },
     {
+      "id": "sql-through-the-reader:dirs",
+      "kind": "module-boundary",
+      "severity": "critical",
+      "message": "Shared code reads SQL only through SQL_READER (src/languages/index.ts), typed by SqlReader in src/languages/sqlReaderTypes.ts. The modules in src/languages/sql/ are its implementation; add a function shared code needs to the reader and its type rather than importing the module.",
+      "from": "src/!(languages|__tests__)/**/!(*.spec|*.test).ts",
+      "to": "src/languages/sql/**"
+    },
+    {
+      "id": "sql-through-the-reader:src-root",
+      "kind": "module-boundary",
+      "severity": "critical",
+      "message": "Shared code reads SQL only through SQL_READER (src/languages/index.ts), typed by SqlReader in src/languages/sqlReaderTypes.ts. The modules in src/languages/sql/ are its implementation; add a function shared code needs to the reader and its type rather than importing the module.",
+      "from": "src/!(*.spec|*.test).ts",
+      "to": "src/languages/sql/**"
+    },
+    {
       "id": "rules-touch-no-disk:node:fs",
       "kind": "ast-pattern",
       "severity": "critical",

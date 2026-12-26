@@ -40,6 +40,8 @@ import { GO_FACTS } from './go/facts.js';
 import { LUA_FACTS } from './lua/facts.js';
 import { CSS_FACTS } from './css/facts.js';
 import { JSON_FACTS } from './json/facts.js';
+export { SQL_READER } from './sql/reader.js';
+export type { SqlReader, TypedRelation } from './sqlReaderTypes.js';
 
 /**
  * Each source language's LanguageSupport, keyed by language id: the one list
