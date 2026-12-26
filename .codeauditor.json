@@ -40,11 +40,19 @@
       "to": "src/languages/**"
     },
     {
-      "id": "phase-picks-languages-through-registries",
+      "id": "languages-through-the-registry:dirs",
       "kind": "module-boundary",
       "severity": "critical",
-      "message": "src/phase/ is language-neutral orchestration: it names no language and imports nothing from a language's folder. Each language registers its LanguageSupport and fact readers in src/languages/index.ts, which languageSupport.ts and producers.ts read. A language's implementation belongs in src/languages/<language>/, behind an interface in src/languages/languageSupportTypes.ts (or, for receiver resolution, src/languages/provenance/receiverModel.ts).",
-      "from": "src/phase/**/!(*.spec|*.test).ts",
+      "message": "Shared code is language-neutral: it names no language and imports nothing from a language's folder. Each language registers its LanguageSupport and fact readers in src/languages/index.ts, and anything else shared code needs from a language is published there too (as SQL_READER and harvestDefinedClasses are). A language's implementation belongs in src/languages/<language>/, behind an interface in src/languages/languageSupportTypes.ts (or, for receiver resolution, src/languages/provenance/receiverModel.ts).",
+      "from": "src/!(languages|__tests__)/**/!(*.spec|*.test).ts",
+      "to": "src/languages/@(go|typescript|lua|css|json)/**"
+    },
+    {
+      "id": "languages-through-the-registry:src-root",
+      "kind": "module-boundary",
+      "severity": "critical",
+      "message": "Shared code is language-neutral: it names no language and imports nothing from a language's folder. Each language registers its LanguageSupport and fact readers in src/languages/index.ts, and anything else shared code needs from a language is published there too (as SQL_READER and harvestDefinedClasses are). A language's implementation belongs in src/languages/<language>/, behind an interface in src/languages/languageSupportTypes.ts (or, for receiver resolution, src/languages/provenance/receiverModel.ts).",
+      "from": "src/!(*.spec|*.test).ts",
       "to": "src/languages/@(go|typescript|lua|css|json)/**"
     },
     {

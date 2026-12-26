@@ -41,6 +41,9 @@ import { LUA_FACTS } from './lua/facts.js';
 import { CSS_FACTS } from './css/facts.js';
 import { JSON_FACTS } from './json/facts.js';
 export { SQL_READER } from './sql/reader.js';
+// The stylesheet classes a set of declarations defines: the index migration
+// that backfills style_defined_classes reads it here, not from css/.
+export { harvestDefinedClasses } from './css/definedClasses.js';
 export type { SqlReader, TypedRelation } from './sqlReaderTypes.js';
 
 /**
