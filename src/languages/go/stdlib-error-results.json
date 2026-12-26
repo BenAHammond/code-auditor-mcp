@@ -749,5 +749,1398 @@
     "math/rand": [
       "Read"
     ]
+  },
+  "constructors": {
+    "archive/tar": {
+      "NewReader": "*archive/tar.Reader",
+      "NewWriter": "*archive/tar.Writer"
+    },
+    "archive/zip": {
+      "NewReader": "*archive/zip.Reader",
+      "NewWriter": "*archive/zip.Writer",
+      "OpenReader": "*archive/zip.ReadCloser"
+    },
+    "bufio": {
+      "NewReadWriter": "*bufio.ReadWriter",
+      "NewReader": "*bufio.Reader",
+      "NewReaderSize": "*bufio.Reader",
+      "NewScanner": "*bufio.Scanner",
+      "NewWriter": "*bufio.Writer",
+      "NewWriterSize": "*bufio.Writer"
+    },
+    "bytes": {
+      "NewBuffer": "*bytes.Buffer",
+      "NewBufferString": "*bytes.Buffer",
+      "NewReader": "*bytes.Reader"
+    },
+    "compress/bzip2": {
+      "NewReader": "io.Reader"
+    },
+    "compress/flate": {
+      "NewReader": "io.ReadCloser",
+      "NewReaderDict": "io.ReadCloser",
+      "NewWriter": "*compress/flate.Writer",
+      "NewWriterDict": "*compress/flate.Writer"
+    },
+    "compress/gzip": {
+      "NewReader": "*compress/gzip.Reader",
+      "NewWriter": "*compress/gzip.Writer",
+      "NewWriterLevel": "*compress/gzip.Writer"
+    },
+    "compress/lzw": {
+      "NewReader": "io.ReadCloser",
+      "NewWriter": "io.WriteCloser"
+    },
+    "compress/zlib": {
+      "NewReader": "io.ReadCloser",
+      "NewReaderDict": "io.ReadCloser",
+      "NewWriter": "*compress/zlib.Writer",
+      "NewWriterLevel": "*compress/zlib.Writer",
+      "NewWriterLevelDict": "*compress/zlib.Writer"
+    },
+    "context": {
+      "Background": "context.Context",
+      "TODO": "context.Context",
+      "WithCancel": "context.Context",
+      "WithCancelCause": "context.Context",
+      "WithDeadline": "context.Context",
+      "WithDeadlineCause": "context.Context",
+      "WithTimeout": "context.Context",
+      "WithTimeoutCause": "context.Context",
+      "WithValue": "context.Context",
+      "WithoutCancel": "context.Context"
+    },
+    "crypto/cipher": {
+      "NewGCM": "crypto/cipher.AEAD",
+      "NewGCMWithNonceSize": "crypto/cipher.AEAD",
+      "NewGCMWithRandomNonce": "crypto/cipher.AEAD",
+      "NewGCMWithTagSize": "crypto/cipher.AEAD"
+    },
+    "crypto/dsa": {
+      "Sign": "*math/big.Int"
+    },
+    "crypto/ecdh": {
+      "P256": "crypto/ecdh.Curve",
+      "P384": "crypto/ecdh.Curve",
+      "P521": "crypto/ecdh.Curve",
+      "X25519": "crypto/ecdh.Curve"
+    },
+    "crypto/ecdsa": {
+      "GenerateKey": "*crypto/ecdsa.PrivateKey",
+      "ParseRawPrivateKey": "*crypto/ecdsa.PrivateKey",
+      "ParseUncompressedPublicKey": "*crypto/ecdsa.PublicKey",
+      "Sign": "*math/big.Int"
+    },
+    "crypto/ed25519": {
+      "NewKeyFromSeed": "crypto/ed25519.PrivateKey"
+    },
+    "crypto/elliptic": {
+      "Unmarshal": "*math/big.Int",
+      "UnmarshalCompressed": "*math/big.Int"
+    },
+    "crypto/hmac": {
+      "New": "hash.Hash"
+    },
+    "crypto/md5": {
+      "New": "hash.Hash"
+    },
+    "crypto/mlkem": {
+      "GenerateKey1024": "*crypto/mlkem.DecapsulationKey1024",
+      "GenerateKey768": "*crypto/mlkem.DecapsulationKey768",
+      "NewDecapsulationKey1024": "*crypto/mlkem.DecapsulationKey1024",
+      "NewDecapsulationKey768": "*crypto/mlkem.DecapsulationKey768"
+    },
+    "crypto/rand": {
+      "Int": "*math/big.Int",
+      "Prime": "*math/big.Int"
+    },
+    "crypto/rsa": {
+      "GenerateKey": "*crypto/rsa.PrivateKey",
+      "GenerateMultiPrimeKey": "*crypto/rsa.PrivateKey"
+    },
+    "crypto/sha1": {
+      "New": "hash.Hash"
+    },
+    "crypto/sha256": {
+      "New": "hash.Hash",
+      "New224": "hash.Hash"
+    },
+    "crypto/sha3": {
+      "New224": "*crypto/sha3.SHA3",
+      "New256": "*crypto/sha3.SHA3",
+      "New384": "*crypto/sha3.SHA3",
+      "New512": "*crypto/sha3.SHA3",
+      "NewCSHAKE128": "*crypto/sha3.SHAKE",
+      "NewCSHAKE256": "*crypto/sha3.SHAKE",
+      "NewSHAKE128": "*crypto/sha3.SHAKE",
+      "NewSHAKE256": "*crypto/sha3.SHAKE"
+    },
+    "crypto/sha512": {
+      "New": "hash.Hash",
+      "New384": "hash.Hash",
+      "New512_224": "hash.Hash",
+      "New512_256": "hash.Hash"
+    },
+    "crypto/tls": {
+      "Client": "*crypto/tls.Conn",
+      "Dial": "*crypto/tls.Conn",
+      "DialWithDialer": "*crypto/tls.Conn",
+      "Listen": "net.Listener",
+      "NewListener": "net.Listener",
+      "NewResumptionState": "*crypto/tls.ClientSessionState",
+      "ParseSessionState": "*crypto/tls.SessionState",
+      "QUICClient": "*crypto/tls.QUICConn",
+      "QUICServer": "*crypto/tls.QUICConn",
+      "Server": "*crypto/tls.Conn"
+    },
+    "crypto/x509": {
+      "OIDFromInts": "crypto/x509.OID",
+      "ParseCertificate": "*crypto/x509.Certificate",
+      "ParseCertificateRequest": "*crypto/x509.CertificateRequest",
+      "ParseECPrivateKey": "*crypto/ecdsa.PrivateKey",
+      "ParseOID": "crypto/x509.OID",
+      "ParsePKCS1PrivateKey": "*crypto/rsa.PrivateKey",
+      "ParseRevocationList": "*crypto/x509.RevocationList"
+    },
+    "database/sql": {
+      "Open": "*database/sql.DB",
+      "OpenDB": "*database/sql.DB"
+    },
+    "debug/dwarf": {
+      "New": "*debug/dwarf.Data"
+    },
+    "debug/elf": {
+      "NewFile": "*debug/elf.File",
+      "Open": "*debug/elf.File"
+    },
+    "debug/gosym": {
+      "NewTable": "*debug/gosym.Table"
+    },
+    "debug/macho": {
+      "NewFatFile": "*debug/macho.FatFile",
+      "NewFile": "*debug/macho.File",
+      "Open": "*debug/macho.File",
+      "OpenFat": "*debug/macho.FatFile"
+    },
+    "debug/pe": {
+      "NewFile": "*debug/pe.File",
+      "Open": "*debug/pe.File"
+    },
+    "debug/plan9obj": {
+      "NewFile": "*debug/plan9obj.File",
+      "Open": "*debug/plan9obj.File"
+    },
+    "encoding/ascii85": {
+      "NewDecoder": "io.Reader",
+      "NewEncoder": "io.WriteCloser"
+    },
+    "encoding/base32": {
+      "NewDecoder": "io.Reader",
+      "NewEncoder": "io.WriteCloser",
+      "NewEncoding": "*encoding/base32.Encoding"
+    },
+    "encoding/base64": {
+      "NewDecoder": "io.Reader",
+      "NewEncoder": "io.WriteCloser",
+      "NewEncoding": "*encoding/base64.Encoding"
+    },
+    "encoding/csv": {
+      "NewReader": "*encoding/csv.Reader",
+      "NewWriter": "*encoding/csv.Writer"
+    },
+    "encoding/gob": {
+      "NewDecoder": "*encoding/gob.Decoder",
+      "NewEncoder": "*encoding/gob.Encoder"
+    },
+    "encoding/hex": {
+      "Dumper": "io.WriteCloser",
+      "NewDecoder": "io.Reader",
+      "NewEncoder": "io.Writer"
+    },
+    "encoding/json": {
+      "NewDecoder": "*encoding/json.Decoder",
+      "NewEncoder": "*encoding/json.Encoder"
+    },
+    "encoding/xml": {
+      "NewDecoder": "*encoding/xml.Decoder",
+      "NewEncoder": "*encoding/xml.Encoder",
+      "NewTokenDecoder": "*encoding/xml.Decoder"
+    },
+    "flag": {
+      "NewFlagSet": "*flag.FlagSet"
+    },
+    "go/importer": {
+      "Default": "go/types.Importer",
+      "For": "go/types.Importer",
+      "ForCompiler": "go/types.Importer"
+    },
+    "go/token": {
+      "NewFileSet": "*go/token.FileSet"
+    },
+    "go/types": {
+      "NewChecker": "*go/types.Checker"
+    },
+    "hash/adler32": {
+      "New": "hash.Hash32"
+    },
+    "hash/crc32": {
+      "New": "hash.Hash32",
+      "NewIEEE": "hash.Hash32"
+    },
+    "hash/crc64": {
+      "New": "hash.Hash64"
+    },
+    "hash/fnv": {
+      "New128": "hash.Hash",
+      "New128a": "hash.Hash",
+      "New32": "hash.Hash32",
+      "New32a": "hash.Hash32",
+      "New64": "hash.Hash64",
+      "New64a": "hash.Hash64"
+    },
+    "html/template": {
+      "Must": "*html/template.Template",
+      "New": "*html/template.Template",
+      "ParseFS": "*html/template.Template",
+      "ParseFiles": "*html/template.Template",
+      "ParseGlob": "*html/template.Template"
+    },
+    "index/suffixarray": {
+      "New": "*index/suffixarray.Index"
+    },
+    "io": {
+      "LimitReader": "io.Reader",
+      "MultiReader": "io.Reader",
+      "MultiWriter": "io.Writer",
+      "NewOffsetWriter": "*io.OffsetWriter",
+      "NewSectionReader": "*io.SectionReader",
+      "NopCloser": "io.ReadCloser",
+      "Pipe": "*io.PipeReader",
+      "TeeReader": "io.Reader"
+    },
+    "io/fs": {
+      "FileInfoToDirEntry": "io/fs.DirEntry",
+      "Sub": "io/fs.FS"
+    },
+    "io/ioutil": {
+      "NopCloser": "io.ReadCloser",
+      "TempFile": "*os.File"
+    },
+    "log": {
+      "Default": "*log.Logger",
+      "New": "*log.Logger",
+      "Writer": "io.Writer"
+    },
+    "log/slog": {
+      "NewJSONHandler": "*log/slog.JSONHandler",
+      "NewLogLogger": "*log.Logger",
+      "NewTextHandler": "*log/slog.TextHandler",
+      "SetLogLoggerLevel": "log/slog.Level"
+    },
+    "log/syslog": {
+      "Dial": "*log/syslog.Writer",
+      "New": "*log/syslog.Writer",
+      "NewLogger": "*log.Logger"
+    },
+    "math/big": {
+      "NewFloat": "*math/big.Float",
+      "NewInt": "*math/big.Int",
+      "NewRat": "*math/big.Rat",
+      "ParseFloat": "*math/big.Float"
+    },
+    "math/rand/v2": {
+      "NewChaCha8": "*math/rand/v2.ChaCha8",
+      "NewPCG": "*math/rand/v2.PCG"
+    },
+    "mime/multipart": {
+      "NewReader": "*mime/multipart.Reader",
+      "NewWriter": "*mime/multipart.Writer"
+    },
+    "mime/quotedprintable": {
+      "NewReader": "*mime/quotedprintable.Reader",
+      "NewWriter": "*mime/quotedprintable.Writer"
+    },
+    "net": {
+      "Dial": "net.Conn",
+      "DialIP": "*net.IPConn",
+      "DialTCP": "*net.TCPConn",
+      "DialTimeout": "net.Conn",
+      "DialUDP": "*net.UDPConn",
+      "DialUnix": "*net.UnixConn",
+      "FileConn": "net.Conn",
+      "FileListener": "net.Listener",
+      "FilePacketConn": "net.PacketConn",
+      "IPv4": "net.IP",
+      "InterfaceByIndex": "*net.Interface",
+      "InterfaceByName": "*net.Interface",
+      "Listen": "net.Listener",
+      "ListenIP": "*net.IPConn",
+      "ListenMulticastUDP": "*net.UDPConn",
+      "ListenPacket": "net.PacketConn",
+      "ListenTCP": "*net.TCPListener",
+      "ListenUDP": "*net.UDPConn",
+      "ListenUnix": "*net.UnixListener",
+      "ListenUnixgram": "*net.UnixConn",
+      "ParseCIDR": "net.IP",
+      "ParseIP": "net.IP",
+      "Pipe": "net.Conn"
+    },
+    "net/http": {
+      "FS": "net/http.FileSystem",
+      "Get": "*net/http.Response",
+      "Head": "*net/http.Response",
+      "MaxBytesReader": "io.ReadCloser",
+      "NewCrossOriginProtection": "*net/http.CrossOriginProtection",
+      "NewFileTransport": "net/http.RoundTripper",
+      "NewFileTransportFS": "net/http.RoundTripper",
+      "NewRequest": "*net/http.Request",
+      "NewRequestWithContext": "*net/http.Request",
+      "NewResponseController": "*net/http.ResponseController",
+      "ParseSetCookie": "*net/http.Cookie",
+      "ParseTime": "time.Time",
+      "Post": "*net/http.Response",
+      "PostForm": "*net/http.Response",
+      "ProxyFromEnvironment": "*net/url.URL",
+      "ReadRequest": "*net/http.Request",
+      "ReadResponse": "*net/http.Response"
+    },
+    "net/http/cgi": {
+      "Request": "*net/http.Request",
+      "RequestFromMap": "*net/http.Request"
+    },
+    "net/http/httptest": {
+      "NewRecorder": "*net/http/httptest.ResponseRecorder",
+      "NewRequest": "*net/http.Request",
+      "NewRequestWithContext": "*net/http.Request"
+    },
+    "net/http/httptrace": {
+      "WithClientTrace": "context.Context"
+    },
+    "net/http/httputil": {
+      "NewChunkedReader": "io.Reader",
+      "NewChunkedWriter": "io.WriteCloser",
+      "NewClientConn": "*net/http/httputil.ClientConn",
+      "NewProxyClientConn": "*net/http/httputil.ClientConn",
+      "NewServerConn": "*net/http/httputil.ServerConn"
+    },
+    "net/mail": {
+      "ParseDate": "time.Time"
+    },
+    "net/netip": {
+      "AddrFrom16": "net/netip.Addr",
+      "AddrFrom4": "net/netip.Addr",
+      "AddrFromSlice": "net/netip.Addr",
+      "AddrPortFrom": "net/netip.AddrPort",
+      "IPv4Unspecified": "net/netip.Addr",
+      "IPv6LinkLocalAllNodes": "net/netip.Addr",
+      "IPv6LinkLocalAllRouters": "net/netip.Addr",
+      "IPv6Loopback": "net/netip.Addr",
+      "IPv6Unspecified": "net/netip.Addr",
+      "MustParseAddr": "net/netip.Addr",
+      "MustParseAddrPort": "net/netip.AddrPort",
+      "MustParsePrefix": "net/netip.Prefix",
+      "ParseAddr": "net/netip.Addr",
+      "ParseAddrPort": "net/netip.AddrPort",
+      "ParsePrefix": "net/netip.Prefix",
+      "PrefixFrom": "net/netip.Prefix"
+    },
+    "net/rpc": {
+      "Dial": "*net/rpc.Client",
+      "DialHTTP": "*net/rpc.Client",
+      "DialHTTPPath": "*net/rpc.Client",
+      "NewClient": "*net/rpc.Client",
+      "NewClientWithCodec": "*net/rpc.Client",
+      "NewServer": "*net/rpc.Server"
+    },
+    "net/rpc/jsonrpc": {
+      "Dial": "*net/rpc.Client",
+      "NewClient": "*net/rpc.Client",
+      "NewClientCodec": "net/rpc.ClientCodec",
+      "NewServerCodec": "net/rpc.ServerCodec"
+    },
+    "net/smtp": {
+      "CRAMMD5Auth": "net/smtp.Auth",
+      "Dial": "*net/smtp.Client",
+      "NewClient": "*net/smtp.Client",
+      "PlainAuth": "net/smtp.Auth"
+    },
+    "net/textproto": {
+      "Dial": "*net/textproto.Conn",
+      "NewConn": "*net/textproto.Conn",
+      "NewReader": "*net/textproto.Reader",
+      "NewWriter": "*net/textproto.Writer"
+    },
+    "net/url": {
+      "Parse": "*net/url.URL",
+      "ParseRequestURI": "*net/url.URL"
+    },
+    "os": {
+      "Create": "*os.File",
+      "CreateTemp": "*os.File",
+      "DirFS": "io/fs.FS",
+      "FindProcess": "*os.Process",
+      "NewFile": "*os.File",
+      "Open": "*os.File",
+      "OpenFile": "*os.File",
+      "OpenInRoot": "*os.File",
+      "OpenRoot": "*os.Root",
+      "Pipe": "*os.File",
+      "StartProcess": "*os.Process"
+    },
+    "os/exec": {
+      "Command": "*os/exec.Cmd",
+      "CommandContext": "*os/exec.Cmd"
+    },
+    "os/signal": {
+      "NotifyContext": "context.Context"
+    },
+    "os/user": {
+      "Current": "*os/user.User",
+      "Lookup": "*os/user.User",
+      "LookupId": "*os/user.User"
+    },
+    "plugin": {
+      "Open": "*plugin.Plugin"
+    },
+    "reflect": {
+      "Append": "reflect.Value",
+      "AppendSlice": "reflect.Value",
+      "Indirect": "reflect.Value",
+      "MakeChan": "reflect.Value",
+      "MakeFunc": "reflect.Value",
+      "MakeMap": "reflect.Value",
+      "MakeMapWithSize": "reflect.Value",
+      "MakeSlice": "reflect.Value",
+      "New": "reflect.Value",
+      "NewAt": "reflect.Value",
+      "SliceAt": "reflect.Value",
+      "ValueOf": "reflect.Value",
+      "Zero": "reflect.Value"
+    },
+    "regexp": {
+      "Compile": "*regexp.Regexp",
+      "CompilePOSIX": "*regexp.Regexp",
+      "MustCompile": "*regexp.Regexp",
+      "MustCompilePOSIX": "*regexp.Regexp"
+    },
+    "runtime/pprof": {
+      "Lookup": "*runtime/pprof.Profile",
+      "NewProfile": "*runtime/pprof.Profile",
+      "WithLabels": "context.Context"
+    },
+    "runtime/trace": {
+      "NewFlightRecorder": "*runtime/trace.FlightRecorder",
+      "NewTask": "context.Context"
+    },
+    "strings": {
+      "NewReader": "*strings.Reader",
+      "NewReplacer": "*strings.Replacer"
+    },
+    "testing/iotest": {
+      "DataErrReader": "io.Reader",
+      "ErrReader": "io.Reader",
+      "HalfReader": "io.Reader",
+      "NewReadLogger": "io.Reader",
+      "NewWriteLogger": "io.Writer",
+      "OneByteReader": "io.Reader",
+      "TimeoutReader": "io.Reader",
+      "TruncateWriter": "io.Writer"
+    },
+    "testing/quick": {
+      "Value": "reflect.Value"
+    },
+    "text/tabwriter": {
+      "NewWriter": "*text/tabwriter.Writer"
+    },
+    "text/template": {
+      "Must": "*text/template.Template",
+      "New": "*text/template.Template",
+      "ParseFS": "*text/template.Template",
+      "ParseFiles": "*text/template.Template",
+      "ParseGlob": "*text/template.Template"
+    },
+    "text/template/parse": {
+      "New": "*text/template/parse.Tree"
+    },
+    "time": {
+      "Date": "time.Time",
+      "Now": "time.Time",
+      "Parse": "time.Time",
+      "ParseInLocation": "time.Time",
+      "Unix": "time.Time",
+      "UnixMicro": "time.Time",
+      "UnixMilli": "time.Time"
+    }
+  },
+  "methods": {
+    "archive/tar.Reader": {
+      "Next": 2,
+      "Read": 2
+    },
+    "archive/tar.Writer": {
+      "AddFS": 1,
+      "Close": 1,
+      "Flush": 1,
+      "Write": 2,
+      "WriteHeader": 1
+    },
+    "archive/zip.ReadCloser": {
+      "Close": 1,
+      "Open": 2
+    },
+    "archive/zip.Reader": {
+      "Open": 2
+    },
+    "archive/zip.Writer": {
+      "AddFS": 1,
+      "Close": 1,
+      "Copy": 1,
+      "Create": 2,
+      "CreateHeader": 2,
+      "CreateRaw": 2,
+      "Flush": 1,
+      "SetComment": 1
+    },
+    "bufio.ReadWriter": {
+      "Discard": 2,
+      "Flush": 1,
+      "Peek": 2,
+      "Read": 2,
+      "ReadByte": 2,
+      "ReadBytes": 2,
+      "ReadFrom": 2,
+      "ReadLine": 3,
+      "ReadRune": 3,
+      "ReadSlice": 2,
+      "ReadString": 2,
+      "UnreadByte": 1,
+      "UnreadRune": 1,
+      "Write": 2,
+      "WriteByte": 1,
+      "WriteRune": 2,
+      "WriteString": 2,
+      "WriteTo": 2
+    },
+    "bufio.Reader": {
+      "Discard": 2,
+      "Peek": 2,
+      "Read": 2,
+      "ReadByte": 2,
+      "ReadBytes": 2,
+      "ReadLine": 3,
+      "ReadRune": 3,
+      "ReadSlice": 2,
+      "ReadString": 2,
+      "UnreadByte": 1,
+      "UnreadRune": 1,
+      "WriteTo": 2
+    },
+    "bufio.Scanner": {
+      "Err": 1
+    },
+    "bufio.Writer": {
+      "Flush": 1,
+      "ReadFrom": 2,
+      "Write": 2,
+      "WriteByte": 1,
+      "WriteRune": 2,
+      "WriteString": 2
+    },
+    "bytes.Buffer": {
+      "Read": 2,
+      "ReadByte": 2,
+      "ReadBytes": 2,
+      "ReadFrom": 2,
+      "ReadRune": 3,
+      "ReadString": 2,
+      "UnreadByte": 1,
+      "UnreadRune": 1,
+      "WriteByte": 1,
+      "WriteRune": 2,
+      "WriteTo": 2
+    },
+    "bytes.Reader": {
+      "Read": 2,
+      "ReadAt": 2,
+      "ReadByte": 2,
+      "ReadRune": 3,
+      "Seek": 2,
+      "UnreadByte": 1,
+      "UnreadRune": 1,
+      "WriteTo": 2
+    },
+    "compress/flate.Writer": {
+      "Close": 1,
+      "Flush": 1,
+      "Write": 2
+    },
+    "compress/gzip.Reader": {
+      "Close": 1,
+      "Read": 2,
+      "Reset": 1
+    },
+    "compress/gzip.Writer": {
+      "Close": 1,
+      "Flush": 1,
+      "Write": 2
+    },
+    "compress/zlib.Writer": {
+      "Close": 1,
+      "Flush": 1,
+      "Write": 2
+    },
+    "context.Context": {
+      "Err": 1
+    },
+    "crypto/cipher.AEAD": {
+      "Open": 2
+    },
+    "crypto/ecdh.Curve": {
+      "GenerateKey": 2,
+      "NewPrivateKey": 2,
+      "NewPublicKey": 2
+    },
+    "crypto/ecdsa.PrivateKey": {
+      "Bytes": 2,
+      "ECDH": 2,
+      "Sign": 2
+    },
+    "crypto/ecdsa.PublicKey": {
+      "Bytes": 2,
+      "ECDH": 2
+    },
+    "crypto/ed25519.PrivateKey": {
+      "Sign": 2
+    },
+    "crypto/mlkem.DecapsulationKey1024": {
+      "Decapsulate": 2
+    },
+    "crypto/mlkem.DecapsulationKey768": {
+      "Decapsulate": 2
+    },
+    "crypto/rsa.PrivateKey": {
+      "Decrypt": 2,
+      "Sign": 2,
+      "Validate": 1
+    },
+    "crypto/sha3.SHA3": {
+      "AppendBinary": 2,
+      "Clone": 2,
+      "MarshalBinary": 2,
+      "UnmarshalBinary": 1,
+      "Write": 2
+    },
+    "crypto/sha3.SHAKE": {
+      "AppendBinary": 2,
+      "MarshalBinary": 2,
+      "Read": 2,
+      "UnmarshalBinary": 1,
+      "Write": 2
+    },
+    "crypto/tls.ClientSessionState": {
+      "ResumptionState": 3
+    },
+    "crypto/tls.Conn": {
+      "Close": 1,
+      "CloseWrite": 1,
+      "Handshake": 1,
+      "HandshakeContext": 1,
+      "Read": 2,
+      "SetDeadline": 1,
+      "SetReadDeadline": 1,
+      "SetWriteDeadline": 1,
+      "VerifyHostname": 1,
+      "Write": 2
+    },
+    "crypto/tls.QUICConn": {
+      "Close": 1,
+      "HandleData": 1,
+      "SendSessionTicket": 1,
+      "Start": 1,
+      "StoreSession": 1
+    },
+    "crypto/tls.SessionState": {
+      "Bytes": 2
+    },
+    "crypto/x509.Certificate": {
+      "CheckCRLSignature": 1,
+      "CheckSignature": 1,
+      "CheckSignatureFrom": 1,
+      "CreateCRL": 2,
+      "Verify": 2,
+      "VerifyHostname": 1
+    },
+    "crypto/x509.CertificateRequest": {
+      "CheckSignature": 1
+    },
+    "crypto/x509.OID": {
+      "AppendBinary": 2,
+      "AppendText": 2,
+      "MarshalBinary": 2,
+      "MarshalText": 2,
+      "UnmarshalBinary": 1,
+      "UnmarshalText": 1
+    },
+    "crypto/x509.RevocationList": {
+      "CheckSignatureFrom": 1
+    },
+    "database/sql.DB": {
+      "Begin": 2,
+      "BeginTx": 2,
+      "Close": 1,
+      "Conn": 2,
+      "Exec": 2,
+      "ExecContext": 2,
+      "Ping": 1,
+      "PingContext": 1,
+      "Prepare": 2,
+      "PrepareContext": 2,
+      "Query": 2,
+      "QueryContext": 2
+    },
+    "debug/dwarf.Data": {
+      "AddSection": 1,
+      "AddTypes": 1,
+      "LineReader": 2,
+      "Ranges": 2,
+      "Type": 2
+    },
+    "debug/elf.File": {
+      "Close": 1,
+      "DWARF": 2,
+      "DynString": 2,
+      "DynValue": 2,
+      "DynamicSymbols": 2,
+      "DynamicVersionNeeds": 2,
+      "DynamicVersions": 2,
+      "ImportedLibraries": 2,
+      "ImportedSymbols": 2,
+      "Symbols": 2
+    },
+    "debug/gosym.Table": {
+      "LineToPC": 3
+    },
+    "debug/macho.FatFile": {
+      "Close": 1
+    },
+    "debug/macho.File": {
+      "Close": 1,
+      "DWARF": 2,
+      "ImportedLibraries": 2,
+      "ImportedSymbols": 2
+    },
+    "debug/pe.File": {
+      "COFFSymbolReadSectionDefAux": 2,
+      "Close": 1,
+      "DWARF": 2,
+      "ImportedLibraries": 2,
+      "ImportedSymbols": 2
+    },
+    "debug/plan9obj.File": {
+      "Close": 1,
+      "Symbols": 2
+    },
+    "encoding/base32.Encoding": {
+      "AppendDecode": 2,
+      "Decode": 2,
+      "DecodeString": 2
+    },
+    "encoding/base64.Encoding": {
+      "AppendDecode": 2,
+      "Decode": 2,
+      "DecodeString": 2
+    },
+    "encoding/csv.Reader": {
+      "Read": 2,
+      "ReadAll": 2
+    },
+    "encoding/csv.Writer": {
+      "Error": 1,
+      "Write": 1,
+      "WriteAll": 1
+    },
+    "encoding/gob.Decoder": {
+      "Decode": 1,
+      "DecodeValue": 1
+    },
+    "encoding/gob.Encoder": {
+      "Encode": 1,
+      "EncodeValue": 1
+    },
+    "encoding/json.Decoder": {
+      "Decode": 1,
+      "Token": 2
+    },
+    "encoding/json.Encoder": {
+      "Encode": 1
+    },
+    "encoding/xml.Decoder": {
+      "Decode": 1,
+      "DecodeElement": 1,
+      "RawToken": 2,
+      "Skip": 1,
+      "Token": 2
+    },
+    "encoding/xml.Encoder": {
+      "Close": 1,
+      "Encode": 1,
+      "EncodeElement": 1,
+      "EncodeToken": 1,
+      "Flush": 1
+    },
+    "flag.FlagSet": {
+      "Parse": 1,
+      "Set": 1
+    },
+    "go/token.FileSet": {
+      "Read": 1,
+      "Write": 1
+    },
+    "go/types.Checker": {
+      "Files": 1
+    },
+    "go/types.Importer": {
+      "Import": 2
+    },
+    "hash.Hash": {
+      "Write": 2
+    },
+    "hash.Hash32": {
+      "Write": 2
+    },
+    "hash.Hash64": {
+      "Write": 2
+    },
+    "html/template.Template": {
+      "AddParseTree": 2,
+      "Clone": 2,
+      "Execute": 1,
+      "ExecuteTemplate": 1,
+      "Parse": 2,
+      "ParseFS": 2,
+      "ParseFiles": 2,
+      "ParseGlob": 2
+    },
+    "index/suffixarray.Index": {
+      "Read": 1,
+      "Write": 1
+    },
+    "io.OffsetWriter": {
+      "Seek": 2,
+      "Write": 2,
+      "WriteAt": 2
+    },
+    "io.PipeReader": {
+      "Close": 1,
+      "CloseWithError": 1,
+      "Read": 2
+    },
+    "io.ReadCloser": {
+      "Close": 1,
+      "Read": 2
+    },
+    "io.Reader": {
+      "Read": 2
+    },
+    "io.SectionReader": {
+      "Read": 2,
+      "ReadAt": 2,
+      "Seek": 2
+    },
+    "io.WriteCloser": {
+      "Close": 1,
+      "Write": 2
+    },
+    "io.Writer": {
+      "Write": 2
+    },
+    "io/fs.DirEntry": {
+      "Info": 2
+    },
+    "io/fs.FS": {
+      "Open": 2
+    },
+    "log.Logger": {
+      "Output": 1
+    },
+    "log/slog.JSONHandler": {
+      "Handle": 1
+    },
+    "log/slog.Level": {
+      "AppendText": 2,
+      "MarshalJSON": 2,
+      "MarshalText": 2,
+      "UnmarshalJSON": 1,
+      "UnmarshalText": 1
+    },
+    "log/slog.TextHandler": {
+      "Handle": 1
+    },
+    "log/syslog.Writer": {
+      "Alert": 1,
+      "Close": 1,
+      "Crit": 1,
+      "Debug": 1,
+      "Emerg": 1,
+      "Err": 1,
+      "Info": 1,
+      "Notice": 1,
+      "Warning": 1,
+      "Write": 2
+    },
+    "math/big.Float": {
+      "AppendText": 2,
+      "GobDecode": 1,
+      "GobEncode": 2,
+      "MarshalText": 2,
+      "Parse": 3,
+      "Scan": 1,
+      "UnmarshalText": 1
+    },
+    "math/big.Int": {
+      "AppendText": 2,
+      "GobDecode": 1,
+      "GobEncode": 2,
+      "MarshalJSON": 2,
+      "MarshalText": 2,
+      "Scan": 1,
+      "UnmarshalJSON": 1,
+      "UnmarshalText": 1
+    },
+    "math/big.Rat": {
+      "AppendText": 2,
+      "GobDecode": 1,
+      "GobEncode": 2,
+      "MarshalText": 2,
+      "Scan": 1,
+      "UnmarshalText": 1
+    },
+    "math/rand/v2.ChaCha8": {
+      "AppendBinary": 2,
+      "MarshalBinary": 2,
+      "UnmarshalBinary": 1
+    },
+    "math/rand/v2.PCG": {
+      "AppendBinary": 2,
+      "MarshalBinary": 2,
+      "UnmarshalBinary": 1
+    },
+    "mime/multipart.Reader": {
+      "NextPart": 2,
+      "NextRawPart": 2,
+      "ReadForm": 2
+    },
+    "mime/multipart.Writer": {
+      "Close": 1,
+      "CreateFormField": 2,
+      "CreateFormFile": 2,
+      "CreatePart": 2,
+      "SetBoundary": 1,
+      "WriteField": 1
+    },
+    "mime/quotedprintable.Reader": {
+      "Read": 2
+    },
+    "mime/quotedprintable.Writer": {
+      "Close": 1,
+      "Write": 2
+    },
+    "net.Conn": {
+      "Close": 1,
+      "Read": 2,
+      "SetDeadline": 1,
+      "SetReadDeadline": 1,
+      "SetWriteDeadline": 1,
+      "Write": 2
+    },
+    "net.IP": {
+      "AppendText": 2,
+      "MarshalText": 2,
+      "UnmarshalText": 1
+    },
+    "net.IPConn": {
+      "Close": 1,
+      "File": 2,
+      "Read": 2,
+      "ReadFrom": 3,
+      "ReadFromIP": 3,
+      "ReadMsgIP": 5,
+      "SetDeadline": 1,
+      "SetReadBuffer": 1,
+      "SetReadDeadline": 1,
+      "SetWriteBuffer": 1,
+      "SetWriteDeadline": 1,
+      "SyscallConn": 2,
+      "Write": 2,
+      "WriteMsgIP": 3,
+      "WriteTo": 2,
+      "WriteToIP": 2
+    },
+    "net.Interface": {
+      "Addrs": 2,
+      "MulticastAddrs": 2
+    },
+    "net.Listener": {
+      "Accept": 2,
+      "Close": 1
+    },
+    "net.PacketConn": {
+      "Close": 1,
+      "ReadFrom": 3,
+      "SetDeadline": 1,
+      "SetReadDeadline": 1,
+      "SetWriteDeadline": 1,
+      "WriteTo": 2
+    },
+    "net.TCPConn": {
+      "Close": 1,
+      "CloseRead": 1,
+      "CloseWrite": 1,
+      "File": 2,
+      "MultipathTCP": 2,
+      "Read": 2,
+      "ReadFrom": 2,
+      "SetDeadline": 1,
+      "SetKeepAlive": 1,
+      "SetKeepAliveConfig": 1,
+      "SetKeepAlivePeriod": 1,
+      "SetLinger": 1,
+      "SetNoDelay": 1,
+      "SetReadBuffer": 1,
+      "SetReadDeadline": 1,
+      "SetWriteBuffer": 1,
+      "SetWriteDeadline": 1,
+      "SyscallConn": 2,
+      "Write": 2,
+      "WriteTo": 2
+    },
+    "net.TCPListener": {
+      "Accept": 2,
+      "AcceptTCP": 2,
+      "Close": 1,
+      "File": 2,
+      "SetDeadline": 1,
+      "SyscallConn": 2
+    },
+    "net.UDPConn": {
+      "Close": 1,
+      "File": 2,
+      "Read": 2,
+      "ReadFrom": 3,
+      "ReadFromUDP": 3,
+      "ReadFromUDPAddrPort": 3,
+      "ReadMsgUDP": 5,
+      "ReadMsgUDPAddrPort": 5,
+      "SetDeadline": 1,
+      "SetReadBuffer": 1,
+      "SetReadDeadline": 1,
+      "SetWriteBuffer": 1,
+      "SetWriteDeadline": 1,
+      "SyscallConn": 2,
+      "Write": 2,
+      "WriteMsgUDP": 3,
+      "WriteMsgUDPAddrPort": 3,
+      "WriteTo": 2,
+      "WriteToUDP": 2,
+      "WriteToUDPAddrPort": 2
+    },
+    "net.UnixConn": {
+      "Close": 1,
+      "CloseRead": 1,
+      "CloseWrite": 1,
+      "File": 2,
+      "Read": 2,
+      "ReadFrom": 3,
+      "ReadFromUnix": 3,
+      "ReadMsgUnix": 5,
+      "SetDeadline": 1,
+      "SetReadBuffer": 1,
+      "SetReadDeadline": 1,
+      "SetWriteBuffer": 1,
+      "SetWriteDeadline": 1,
+      "SyscallConn": 2,
+      "Write": 2,
+      "WriteMsgUnix": 3,
+      "WriteTo": 2,
+      "WriteToUnix": 2
+    },
+    "net.UnixListener": {
+      "Accept": 2,
+      "AcceptUnix": 2,
+      "Close": 1,
+      "File": 2,
+      "SetDeadline": 1,
+      "SyscallConn": 2
+    },
+    "net/http.Cookie": {
+      "Valid": 1
+    },
+    "net/http.CrossOriginProtection": {
+      "AddTrustedOrigin": 1,
+      "Check": 1
+    },
+    "net/http.FileSystem": {
+      "Open": 2
+    },
+    "net/http.Request": {
+      "Cookie": 2,
+      "FormFile": 3,
+      "MultipartReader": 2,
+      "ParseForm": 1,
+      "ParseMultipartForm": 1,
+      "Write": 1,
+      "WriteProxy": 1
+    },
+    "net/http.Response": {
+      "Location": 2,
+      "Write": 1
+    },
+    "net/http.ResponseController": {
+      "EnableFullDuplex": 1,
+      "Flush": 1,
+      "Hijack": 3,
+      "SetReadDeadline": 1,
+      "SetWriteDeadline": 1
+    },
+    "net/http.RoundTripper": {
+      "RoundTrip": 2
+    },
+    "net/http/httptest.ResponseRecorder": {
+      "Write": 2,
+      "WriteString": 2
+    },
+    "net/http/httputil.ClientConn": {
+      "Close": 1,
+      "Do": 2,
+      "Read": 2,
+      "Write": 1
+    },
+    "net/http/httputil.ServerConn": {
+      "Close": 1,
+      "Read": 2,
+      "Write": 1
+    },
+    "net/netip.Addr": {
+      "AppendBinary": 2,
+      "AppendText": 2,
+      "MarshalBinary": 2,
+      "MarshalText": 2,
+      "UnmarshalBinary": 1,
+      "UnmarshalText": 1
+    },
+    "net/netip.AddrPort": {
+      "AppendBinary": 2,
+      "AppendText": 2,
+      "MarshalBinary": 2,
+      "MarshalText": 2,
+      "UnmarshalBinary": 1,
+      "UnmarshalText": 1
+    },
+    "net/netip.Prefix": {
+      "AppendBinary": 2,
+      "AppendText": 2,
+      "MarshalBinary": 2,
+      "MarshalText": 2,
+      "UnmarshalBinary": 1,
+      "UnmarshalText": 1
+    },
+    "net/rpc.Client": {
+      "Call": 1,
+      "Close": 1
+    },
+    "net/rpc.ClientCodec": {
+      "Close": 1,
+      "ReadResponseBody": 1,
+      "ReadResponseHeader": 1,
+      "WriteRequest": 1
+    },
+    "net/rpc.Server": {
+      "Register": 1,
+      "RegisterName": 1,
+      "ServeRequest": 1
+    },
+    "net/rpc.ServerCodec": {
+      "Close": 1,
+      "ReadRequestBody": 1,
+      "ReadRequestHeader": 1,
+      "WriteResponse": 1
+    },
+    "net/smtp.Auth": {
+      "Next": 2,
+      "Start": 3
+    },
+    "net/smtp.Client": {
+      "Auth": 1,
+      "Close": 1,
+      "Data": 2,
+      "Hello": 1,
+      "Mail": 1,
+      "Noop": 1,
+      "Quit": 1,
+      "Rcpt": 1,
+      "Reset": 1,
+      "StartTLS": 1,
+      "Verify": 1
+    },
+    "net/textproto.Conn": {
+      "Close": 1,
+      "Cmd": 2,
+      "PrintfLine": 1,
+      "ReadCodeLine": 3,
+      "ReadContinuedLine": 2,
+      "ReadContinuedLineBytes": 2,
+      "ReadDotBytes": 2,
+      "ReadDotLines": 2,
+      "ReadLine": 2,
+      "ReadLineBytes": 2,
+      "ReadMIMEHeader": 2,
+      "ReadResponse": 3
+    },
+    "net/textproto.Reader": {
+      "ReadCodeLine": 3,
+      "ReadContinuedLine": 2,
+      "ReadContinuedLineBytes": 2,
+      "ReadDotBytes": 2,
+      "ReadDotLines": 2,
+      "ReadLine": 2,
+      "ReadLineBytes": 2,
+      "ReadMIMEHeader": 2,
+      "ReadResponse": 3
+    },
+    "net/textproto.Writer": {
+      "PrintfLine": 1
+    },
+    "net/url.URL": {
+      "AppendBinary": 2,
+      "MarshalBinary": 2,
+      "Parse": 2,
+      "UnmarshalBinary": 1
+    },
+    "os.File": {
+      "Chdir": 1,
+      "Chmod": 1,
+      "Chown": 1,
+      "Close": 1,
+      "Read": 2,
+      "ReadAt": 2,
+      "ReadDir": 2,
+      "ReadFrom": 2,
+      "Readdir": 2,
+      "Readdirnames": 2,
+      "Seek": 2,
+      "SetDeadline": 1,
+      "SetReadDeadline": 1,
+      "SetWriteDeadline": 1,
+      "Stat": 2,
+      "Sync": 1,
+      "SyscallConn": 2,
+      "Truncate": 1,
+      "Write": 2,
+      "WriteAt": 2,
+      "WriteString": 2,
+      "WriteTo": 2
+    },
+    "os.Process": {
+      "Kill": 1,
+      "Release": 1,
+      "Signal": 1,
+      "Wait": 2
+    },
+    "os.Root": {
+      "Chmod": 1,
+      "Chown": 1,
+      "Chtimes": 1,
+      "Close": 1,
+      "Create": 2,
+      "Lchown": 1,
+      "Link": 1,
+      "Lstat": 2,
+      "Mkdir": 1,
+      "MkdirAll": 1,
+      "Open": 2,
+      "OpenFile": 2,
+      "OpenRoot": 2,
+      "ReadFile": 2,
+      "Readlink": 2,
+      "Remove": 1,
+      "RemoveAll": 1,
+      "Rename": 1,
+      "Stat": 2,
+      "Symlink": 1,
+      "WriteFile": 1
+    },
+    "os/exec.Cmd": {
+      "CombinedOutput": 2,
+      "Output": 2,
+      "Run": 1,
+      "Start": 1,
+      "StderrPipe": 2,
+      "StdinPipe": 2,
+      "StdoutPipe": 2,
+      "Wait": 1
+    },
+    "os/user.User": {
+      "GroupIds": 2
+    },
+    "plugin.Plugin": {
+      "Lookup": 2
+    },
+    "reflect.Value": {
+      "FieldByIndexErr": 2
+    },
+    "regexp.Regexp": {
+      "AppendText": 2,
+      "MarshalText": 2,
+      "UnmarshalText": 1
+    },
+    "runtime/pprof.Profile": {
+      "WriteTo": 1
+    },
+    "runtime/trace.FlightRecorder": {
+      "Start": 1,
+      "WriteTo": 2
+    },
+    "strings.Reader": {
+      "Read": 2,
+      "ReadAt": 2,
+      "ReadByte": 2,
+      "ReadRune": 3,
+      "Seek": 2,
+      "UnreadByte": 1,
+      "UnreadRune": 1,
+      "WriteTo": 2
+    },
+    "strings.Replacer": {
+      "WriteString": 2
+    },
+    "text/tabwriter.Writer": {
+      "Flush": 1,
+      "Write": 2
+    },
+    "text/template.Template": {
+      "AddParseTree": 2,
+      "Clone": 2,
+      "Execute": 1,
+      "ExecuteTemplate": 1,
+      "Parse": 2,
+      "ParseFS": 2,
+      "ParseFiles": 2,
+      "ParseGlob": 2
+    },
+    "text/template/parse.Tree": {
+      "Parse": 2
+    },
+    "time.Time": {
+      "AppendBinary": 2,
+      "AppendText": 2,
+      "GobDecode": 1,
+      "GobEncode": 2,
+      "MarshalBinary": 2,
+      "MarshalJSON": 2,
+      "MarshalText": 2,
+      "UnmarshalBinary": 1,
+      "UnmarshalJSON": 1,
+      "UnmarshalText": 1
+    }
   }
 }

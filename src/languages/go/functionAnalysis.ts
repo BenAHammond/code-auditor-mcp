@@ -42,6 +42,22 @@ import { goReceiverAccess } from './goReceiverAccess.js';
  *  scripts/generate-go-stdlib-errors.mjs). */
 const STDLIB_ERROR_RESULTS: Readonly<Record<string, Readonly<Record<string, number>>>> = stdlibErrorResults.functions;
 
+/** The standard library's constructors, by package path then name, with the
+ *  type their first result is (`*encoding/json.Decoder`). */
+const STDLIB_CONSTRUCTORS: Readonly<Record<string, Readonly<Record<string, string>>>> = stdlibErrorResults.constructors;
+
+/** Per constructed type (`encoding/json.Decoder`), its methods whose last
+ *  result is `error`, with their result count. */
+const STDLIB_METHODS: Readonly<Record<string, Readonly<Record<string, number>>>> = stdlibErrorResults.methods;
+
+/** errcheck's built-in method exclusions (its `DefaultExcludedSymbols`):
+ *  writes that cannot fail, whatever the project's config says. */
+const ERRCHECK_DEFAULT_METHODS: ReadonlySet<string> = new Set([
+  '(*bytes.Buffer).Write', '(*bytes.Buffer).WriteByte', '(*bytes.Buffer).WriteRune', '(*bytes.Buffer).WriteString',
+  '(*strings.Builder).Write', '(*strings.Builder).WriteByte', '(*strings.Builder).WriteRune', '(*strings.Builder).WriteString',
+  '(hash.Hash).Write', '(*io.PipeReader).CloseWithError', '(*io.PipeWriter).CloseWithError', '(*math/rand.Rand).Read',
+]);
+
 /** Non-comma children of an `expression_list` / `argument_list` node. */
 function listElements(list: ASTNode | undefined): ASTNode[] {
   return (list?.children ?? []).filter((c) => c.type !== ',');
@@ -221,8 +237,38 @@ function firstArgumentText(call: ASTNode, source: string): string {
 }
 
 /**
- * The drop record for a function call (package-qualified or bare) whose error
- * is not read, or null for a method call, whose receiver type is unknown here.
+ * The method a call names on a standard-library constructor's result
+ * (`json.NewDecoder(r).Decode`), as errcheck's symbol
+ * (`(*encoding/json.Decoder).Decode`) with the result count when the method
+ * can fail, or null. A receiver held in a variable is not read: its type is
+ * unknown here.
+ */
+function constructedMethod(
+  fn: ASTNode, source: string, imports: ReadonlyMap<string, string>,
+): { symbol: string; shown: string; results: number | null } | null {
+  const operand = getFieldNode(fn, 'operand');
+  const field = getFieldNode(fn, 'field');
+  if (operand?.type !== 'call_expression' || !field) return null;
+  const ctor = getFieldNode(operand, 'function');
+  if (ctor?.type !== 'selector_expression') return null;
+  const ctorPkg = getFieldNode(ctor, 'operand');
+  const ctorName = getFieldNode(ctor, 'field');
+  if (ctorPkg?.type !== 'identifier' || !ctorName) return null;
+  const pkg = imports.get(getNodeText(ctorPkg, source));
+  const type = pkg === undefined ? undefined : STDLIB_CONSTRUCTORS[pkg]?.[getNodeText(ctorName, source)];
+  if (type === undefined) return null;
+  const method = getNodeText(field, source);
+  return {
+    symbol: `(${type}).${method}`,
+    shown: `${getNodeText(ctor, source)}(…).${method}`,
+    results: STDLIB_METHODS[type.replace(/^\*/, '')]?.[method] ?? null,
+  };
+}
+
+/**
+ * The drop record for a function call (package-qualified or bare), or a
+ * method on a standard-library constructor's result, whose error is not read;
+ * null for any other method call, whose receiver type is unknown here.
  */
 function droppedCall(
   call: ASTNode,
@@ -241,6 +287,15 @@ function droppedCall(
   } else if (fn.type === 'selector_expression') {
     const operand = getFieldNode(fn, 'operand');
     const field = getFieldNode(fn, 'field');
+    const constructed = constructedMethod(fn, source, imports);
+    if (constructed) {
+      // A method errcheck itself never reports cannot fail: not a drop.
+      if (ERRCHECK_DEFAULT_METHODS.has(constructed.symbol)) return null;
+      return {
+        callee: constructed.symbol, shown: constructed.shown, results: at.results, line: at.line,
+        neverFails: false, kept: at.kept, local: false, knownErrorResults: constructed.results,
+      };
+    }
     if (operand?.type !== 'identifier' || !field) return null;
     pkg = imports.get(getNodeText(operand, source)) ?? null;
     if (pkg === null) return null;

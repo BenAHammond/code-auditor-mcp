@@ -250,7 +250,7 @@ const errorHandling: RuleDefinition<ErrorBindingsNeeds> = {
           // Silent: no `_` records a decision, so a failure passes unseen.
           const results = d.local ? surfaceByFile.get(fn.file)?.errorResults.get(d.callee) ?? null : d.knownErrorResults;
           if (results === null) continue;
-          const name = displayCallee(d.callee);
+          const name = d.shown ?? displayCallee(d.callee);
           out.push(finding(
             'error-handling', 'severe',
             `\`${name}\` returns an error that this call statement drops without a word, so a failure goes unnoticed`,
@@ -271,7 +271,7 @@ const errorHandling: RuleDefinition<ErrorBindingsNeeds> = {
         out.push({
           ...finding(
             'error-handling', 'severe',
-            `The error returned by \`${displayCallee(d.callee)}\` is discarded with \`_\` while ${kept.length === 1 ? 'its result' : 'its results'} ${kept.map((k) => `\`${k}\``).join(', ')} ${kept.length === 1 ? 'is' : 'are'} used, so a failed call goes on with whatever it returned`,
+            `The error returned by \`${d.shown ?? displayCallee(d.callee)}\` is discarded with \`_\` while ${kept.length === 1 ? 'its result' : 'its results'} ${kept.map((k) => `\`${k}\``).join(', ')} ${kept.length === 1 ? 'is' : 'are'} used, so a failed call goes on with whatever it returned`,
             { file: fn.file, line: d.line, symbol: fn.name },
             discardRemedy(kept),
           ),

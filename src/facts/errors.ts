@@ -32,7 +32,10 @@ export type ErrorBindingsFact = {
    *  a call made only for its effect. `bare` marks a call written as a
    *  statement of its own (`os.Remove(p)`): every result, the error included,
    *  dropped without a `_`; its `results` is 0, as no slot was written. */
-  discards: { callee: string; results: number; line: number; neverFails: boolean; local: boolean; knownErrorResults: number | null; kept: string[]; bare?: boolean }[];
+  /** `callee` is `pkg/path.Func`, or errcheck's method symbol
+   *  (`(*encoding/json.Decoder).Decode`) with `shown` as the call site reads
+   *  (`json.NewDecoder(…).Decode`). */
+  discards: { callee: string; shown?: string; results: number; line: number; neverFails: boolean; local: boolean; knownErrorResults: number | null; kept: string[]; bare?: boolean }[];
 };
 
 /** One `return nil` that drops a checked error. */

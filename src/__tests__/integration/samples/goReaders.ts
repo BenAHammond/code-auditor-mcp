@@ -45,6 +45,13 @@ const REMOVE = 'os.Remove(p)';
 const bare = (stmt: string, imports = '"os"'): string =>
   `import ${imports}\n\n// Clean removes p.\nfunc Clean(p string) {\n\t${stmt}\n}\n`;
 
+/** A function decoding r into v with the call statement `stmt` (imports `imports`). */
+const decode = (stmt: string, imports = '(\n\t"encoding/json"\n\t"io"\n)'): string =>
+  `import ${imports}\n\n// Load reads r into v.\nfunc Load(r io.Reader, v any) {\n\t${stmt}\n}\n`;
+
+/** The constructor-chained decode most method cases make. */
+const DECODE = 'json.NewDecoder(r).Decode(v)';
+
 /** A project whose golangci config is `yaml`. */
 const golangci = (yaml: string): Partial<CaseSample> => ({ ownProject: true, files: { '.golangci.yml': yaml } });
 
@@ -316,6 +323,13 @@ export const GO_READER_CASES: CaseSamples = {
         { count: 1, ...golangci("version: '2'\nlinters:\n  enable:\n    - errcheck\n  exclusions:\n    presets:\n      - comments\n") }),
       go('golangci v1 with exclude-use-default: false reports what its preset would hide', bare(REMOVE),
         { count: 1, ...golangci('issues:\n  exclude-use-default: false\n') }),
+      go('a method on a stdlib constructor\'s result drops its error', decode(DECODE),
+        { count: 1, mentions: ['`json.NewDecoder(…).Decode` returns an error that this call statement drops', 'Handle or return the error: `if err := json.NewDecoder(…).Decode(…); err != nil'] }),
+      go('a two-result method on a constructed reader', decode('bufio.NewReader(r).ReadString(\'\\n\')', '(\n\t"bufio"\n\t"io"\n)'),
+        { count: 1, mentions: ['`_, err := bufio.NewReader(…).ReadString(…)`'] }),
+      go('a constructed method dropped with `_` while its result is used',
+        'import (\n\t"bufio"\n\t"io"\n)\n\n// First reads one line.\nfunc First(r io.Reader) string {\n\tline, _ := bufio.NewReader(r).ReadString(\'\\n\')\n\treturn line\n}\n',
+        { count: 1, mentions: ['The error returned by `bufio.NewReader(…).ReadString` is discarded'] }),
       go('net/http.ListenAndServe always returns an error: it can fail', 'import "net/http"\n\n// Serve serves.\nfunc Serve() int {\n\tvar n int\n\terr := http.ListenAndServe(":80", nil)\n\terr = nil\n\t_ = err\n\treturn n\n}\n', { count: 1 }),
     ],
     valid: [
@@ -336,6 +350,14 @@ export const GO_READER_CASES: CaseSamples = {
       go('the preset accepts printing into any writer', 'import (\n\t"fmt"\n\t"io"\n)\n\n// Say writes p.\nfunc Say(w io.Writer, p string) {\n\tfmt.Fprintln(w, p)\n}\n',
         golangci("version: '2'\nlinters:\n  exclusions:\n    presets: [std-error-handling]\n")),
       go('golangci v1 applies the preset by default', bare(REMOVE), golangci('linters:\n  enable:\n    - errcheck\n')),
+      go('a method with no error result on a constructed reader', decode('bufio.NewReader(r).Reset(r)', '(\n\t"bufio"\n\t"io"\n)')),
+      go('a write to a constructed bytes.Buffer cannot fail (its docs say err is always nil)', decode('bytes.NewBuffer(nil).WriteString("x")', '(\n\t"bytes"\n\t"io"\n)')),
+      go('hash.Hash Write is in errcheck\'s default exclusions', decode('sha256.New().Write([]byte("x"))', '(\n\t"crypto/sha256"\n\t"io"\n)')),
+      go('a method on a receiver held in a variable is out of scope', decode('d := json.NewDecoder(r)\n\td.Decode(v)')),
+      go('a constructed method named in errcheck exclude-functions', decode(DECODE),
+        golangci("version: '2'\nlinters:\n  settings:\n    errcheck:\n      exclude-functions:\n        - (*encoding/json.Decoder).Decode\n")),
+      go('the std-error-handling preset accepts a constructed writer\'s Flush', decode('bufio.NewWriter(os.Stdout).Flush()', '(\n\t"bufio"\n\t"io"\n\t"os"\n)'),
+        golangci("version: '2'\nlinters:\n  exclusions:\n    presets:\n      - std-error-handling\n")),
       go('a function named in errcheck exclude-functions', bare('os.Chmod(p, 0o600)'),
         golangci("version: '2'\nlinters:\n  settings:\n    errcheck:\n      exclude-functions:\n        - os.Chmod\n")),
     ],

@@ -9,9 +9,8 @@
  *   `issues.exclude-use-default` left on (its default) without `EXC0001` in
  *   `issues.include`: errcheck stays quiet on printing, closing, flushing,
  *   `os.Remove(All)`, `os.(Un)Setenv` and std stream writes;
- * - `linters(-)settings.errcheck.exclude-functions`: the package functions it
- *   names (`os.Remove`, `path/filepath.Walk`; methods are left out, as the
- *   receiver type is unknown here).
+ * - `linters(-)settings.errcheck.exclude-functions`: the functions and methods
+ *   it names (`os.Remove`, `path/filepath.Walk`, `(*bytes.Buffer).Write`).
  * With no such file, golangci-lint is not in use and errcheck's own defaults
  * are the authority: the caller applies those.
  *
@@ -26,7 +25,7 @@ import { readText } from '../readText.js';
 export interface ErrcheckPolicy {
   /** The `std-error-handling` exclusion applies. */
   readonly stdErrorHandling: boolean;
-  /** Package functions errcheck is told to ignore, as `pkg/path.Func`. */
+  /** Functions and methods errcheck is told to ignore: `pkg/path.Func` or `(*pkg/path.Type).Method`. */
   readonly excludedFunctions: ReadonlySet<string>;
 }
 
@@ -65,10 +64,15 @@ function policyIn(dir: string): ErrcheckPolicy | null {
  * Does the policy leave a dropped error from this callee unreported?
  *
  * @param policy The project's policy.
- * @param callee The callee as `pkg/path.Func` (`os.Remove`, `fmt.Fprintln`).
+ * @param callee The callee as `pkg/path.Func` (`os.Remove`, `fmt.Fprintln`)
+ *   or errcheck's method symbol (`(*bufio.Writer).Flush`).
+ * @returns True when the policy accepts dropping this callee's error (it is
+ *   named in exclude-functions, or the std-error-handling preset covers it);
+ *   false when the drop is reported.
  */
 export function errcheckExcludes(policy: ErrcheckPolicy, callee: string): boolean {
-  const shown = callee.slice(callee.lastIndexOf('/') + 1);
+  const plain = callee.replace(/^\(\*?([^)]*)\)/, '$1');
+  const shown = plain.slice(plain.lastIndexOf('/') + 1);
   return policy.excludedFunctions.has(callee) || (policy.stdErrorHandling && STD_ERROR_HANDLING.test(shown));
 }
 
@@ -130,6 +134,6 @@ export function readPolicy(text: string): ErrcheckPolicy {
   const functions = [
     ...sequence(block(lines, ['linters', 'settings', 'errcheck', 'exclude-functions'])),
     ...sequence(block(lines, ['linters-settings', 'errcheck', 'exclude-functions'])),
-  ].filter((f) => !f.startsWith('('));
+  ];
   return { stdErrorHandling, excludedFunctions: new Set(functions) };
 }
