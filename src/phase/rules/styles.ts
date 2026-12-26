@@ -57,6 +57,7 @@ import { normalizeValue } from '../../core/cssValues.js';
 import {
   buildDeclaredScale,
   nearestScaleText,
+  nearestScaleValues,
   parseLengthToPx,
   type DeclaredScale,
 } from '../../analyzers/universal/styleScale.js';
@@ -400,7 +401,7 @@ function detectOffScaleValues(
   report: StylesViolationReporter,
 ): Finding[] {
   const out: Finding[] = [];
-  const hits = new Map<string, { decl: StyleDeclRow; label: string; scaleValues: number[]; properties: Set<string>; values: Map<string, number> }>();
+  const hits = new Map<string, { decl: StyleDeclRow; label: string; scaleValues: number[]; tokenAt: Map<number, string>; properties: Set<string>; values: Map<string, number> }>();
 
   for (const property of cfg.scaleProperties) {
     const decls = byProperty.get(property);
@@ -413,6 +414,7 @@ function detectOffScaleValues(
     const declaredValues = isFontSize ? scaleSet : new Set([...scaleSet, ...declaredScale.spacingNamed]);
     const scaleValues = [...scaleSet].sort((a, b) => a - b);
     const label = isFontSize ? 'font-size scale' : 'spacing scale';
+    const tokenAt = isFontSize ? declaredScale.tokenAt.fontSize : declaredScale.tokenAt.spacing;
 
     const parsed: Array<{ decl: StyleDeclRow; px: number }> = [];
     for (const d of decls) {
@@ -431,20 +433,31 @@ function detectOffScaleValues(
       // A shorthand (`margin: 13px`) arrives as its longhands, all at the
       // declaration's position: they are one finding, under the property as written.
       const key = [decl.file_path, decl.line, decl.column ?? 0, shorthandOf(property) ?? property].join('\0');
-      const hit = hits.get(key) ?? { decl, label, scaleValues, properties: new Set<string>(), values: new Map<string, number>() };
+      const hit = hits.get(key) ?? { decl, label, scaleValues, tokenAt, properties: new Set<string>(), values: new Map<string, number>() };
       hit.properties.add(property);
       hit.values.set(decl.raw_value, px);
       hits.set(key, hit);
     }
   }
 
-  for (const { decl, label, scaleValues, properties, values } of hits.values()) {
+  for (const { decl, label, scaleValues, tokenAt, properties, values } of hits.values()) {
     const property = properties.size > 1 ? shorthandOf(decl.property) ?? decl.property : decl.property;
     const off = [...values].map(([raw, px]) => ({ raw, px }));
+    // A scale value a token holds is named as that token, written the way it
+    // is used where this declaration is (`var(--text-title)`, `theme(…)`).
+    const named = (value: number): string | undefined => {
+      const token = tokenAt.get(value);
+      return token ? tokenReference(decl, token).text : undefined;
+    };
+    const nearest = (px: number): string => nearestScaleText(px, scaleValues, named);
     const where = off.length === 1
-      ? `value: "${off[0].raw}" (${off[0].px}px) is not on the project's declared ${label}. ${nearestScaleText(off[0].px, scaleValues)}`
-      : `values: ${off.map(({ raw, px }) => `"${raw}" (${px}px; ${nearestScaleText(px, scaleValues).replace(/\.$/, '')})`).join(', ')} are not on the project's declared ${label}.`;
+      ? `value: "${off[0].raw}" (${off[0].px}px) is not on the project's declared ${label}. ${nearest(off[0].px)}`
+      : `values: ${off.map(({ raw, px }) => `"${raw}" (${px}px; ${nearest(px).replace(/\.$/, '')})`).join(', ')} are not on the project's declared ${label}.`;
     const raws = off.map(({ raw }) => `"${raw}"`).join(' and ');
+    const tokens = [...new Set(off.flatMap(({ px }) => nearestScaleValues(px, scaleValues)))].map(named).filter((t): t is string => t !== undefined);
+    const use = tokens.length > 0
+      ? `Replace ${raws} with ${tokens.map((t) => `\`${t}\``).join(' or ')}, the project's nearest ${label} ${tokens.length === 1 ? 'token' : 'tokens'}, rather than another raw number. `
+      : `Use a value on the project's ${label} instead of ${raws}, through the scale's token or utility class rather than a raw number. ${off.length === 1 ? `${nearest(off[0].px)} ` : ''}`;
     out.push(report(
       decl.file_path,
       decl.line,
@@ -452,7 +465,8 @@ function detectOffScaleValues(
       {
         severity: 'high', rule: 'styles/off-scale', symbol: declValueKey({ ...decl, property }), column: decl.column,
         suggestion:
-          `Use a value on the project's ${label} instead of ${raws}, through the scale's token or utility class rather than a raw number. ${off.length === 1 ? `${nearestScaleText(off[0].px, scaleValues)} ` : ''}` +
+          use +
+          `If the design needs this size, add it to the scale as a token and use that. ` +
           `If this value is deliberate (an optical adjustment, a size something outside the project fixes), keep it and ${STYLE_DISMISS}`,
       },
     ));
@@ -616,16 +630,29 @@ const STYLESHEET_MECHANISMS: ReadonlySet<StyleMechanism> = new Set<StyleMechanis
  * attribute and `theme(…)` in a stylesheet.
  */
 function tokenReplacement(d: StyleDeclRow, name: string): string {
-  const raw = `"${d.raw_value}"`;
+  const ref = tokenReference(d, name);
+  if (ref.replaces === 'class') return `Replace the class \`${d.source_class}\` with \`${ref.text}\``;
+  if (ref.replaces === 'theme-value') return `Replace "${d.raw_value}" with the theme value \`${name}\``;
+  return `Replace "${d.raw_value}" with \`${ref.text}\``;
+}
+
+/**
+ * How token `name` is written where declaration `d` is: `var(--x)` or `$x` for
+ * a stylesheet token (inside the brackets of an arbitrary-value class, the
+ * whole class); for a Tailwind theme key, the utility class in a class
+ * attribute and `theme(…)` in a stylesheet. `replaces` says whether it stands
+ * in for the value, the whole class, or (no form fits) names the theme key.
+ */
+function tokenReference(d: StyleDeclRow, name: string): { text: string; replaces: 'value' | 'class' | 'theme-value' } {
   if (name.startsWith('--') && d.source_class && /-\[[^\]]*\]$/.test(d.source_class)) {
-    return `Replace the class \`${d.source_class}\` with \`${d.source_class.replace(/\[[^\]]*\]$/, `[var(${name})]`)}\``;
+    return { text: d.source_class.replace(/\[[^\]]*\]$/, `[var(${name})]`), replaces: 'class' };
   }
-  if (name.startsWith('--')) return `Replace ${raw} with \`var(${name})\``;
-  if (name.startsWith('$')) return `Replace ${raw} with \`${name}\``;
+  if (name.startsWith('--')) return { text: `var(${name})`, replaces: 'value' };
+  if (name.startsWith('$')) return { text: name, replaces: 'value' };
   const utility = d.source_class ? themeUtilityClass(d.source_class, name) : null;
-  if (utility) return `Replace the class \`${d.source_class}\` with \`${utility}\``;
-  if (STYLESHEET_MECHANISMS.has(d.mechanism as StyleMechanism)) return `Replace ${raw} with \`theme(${name})\``;
-  return `Replace ${raw} with the theme value \`${name}\``;
+  if (utility) return { text: utility, replaces: 'class' };
+  if (STYLESHEET_MECHANISMS.has(d.mechanism as StyleMechanism)) return { text: `theme(${name})`, replaces: 'value' };
+  return { text: name, replaces: 'theme-value' };
 }
 
 /** A design token a raw value can bypass. */

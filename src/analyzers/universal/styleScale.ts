@@ -35,6 +35,9 @@ export interface DeclaredScale {
   spacingNamed: Set<number>;
   /** px values the project's font-size tokens declare (font-size). */
   fontSize: Set<number>;
+  /** The token that holds each spacing step and font size, by px value, so a
+   *  finding can name the token to use rather than its number. */
+  tokenAt: { spacing: Map<number, string>; fontSize: Map<number, string> };
 }
 
 /** Parse a CSS length value to px-equivalent, or null if not parseable. @param raw The raw CSS length value. @returns The px-equivalent number, or null when unparseable. */
@@ -112,22 +115,48 @@ export function isScaleStep(name: string): boolean {
  * the scale values either side of it, or the scale's end when it lies beyond.
  * @param px The value, in px.
  * @param values The scale's values in px, ascending, without duplicates.
- * @returns The sentence, e.g. "Nearest scale values: 12px or 16px."
+ * @param named How the token holding a scale value is written where the finding is (`var(--space-3)`), or undefined to give that value in px.
+ * @returns The sentence, e.g. "Nearest scale values: var(--space-3) (12px) or 16px."
  */
-export function nearestScaleText(px: number, values: readonly number[]): string {
+export function nearestScaleText(px: number, values: readonly number[], named: (value: number) => string | undefined = () => undefined): string {
   if (values.length === 0) return 'The scale declares no values.';
+  const show = (value: number): string => {
+    const ref = named(value);
+    return ref ? `${ref} (${value}px)` : `${value}px`;
+  };
   const smallest = values[0];
   const largest = values[values.length - 1];
-  if (px > largest) return `It is above the largest scale value, ${largest}px.`;
-  if (px < smallest) return `It is below the smallest scale value, ${smallest}px.`;
+  if (px > largest) return `It is above the largest scale value, ${show(largest)}.`;
+  if (px < smallest) return `It is below the smallest scale value, ${show(smallest)}.`;
   const lower = [...values].reverse().find((s) => s < px) ?? smallest;
   const upper = values.find((s) => s > px) ?? largest;
-  return `Nearest scale values: ${lower}px or ${upper}px.`;
+  return `Nearest scale values: ${show(lower)} or ${show(upper)}.`;
+}
+
+/**
+ * The scale values `nearestScaleText` names for `px`: the two around it, or
+ * the end it is beyond.
+ * @param px - The off-scale value.
+ * @param values - The scale's values, ascending.
+ * @returns The values the text names.
+ */
+export function nearestScaleValues(px: number, values: readonly number[]): number[] {
+  if (values.length === 0) return [];
+  const smallest = values[0];
+  const largest = values[values.length - 1];
+  if (px > largest) return [largest];
+  if (px < smallest) return [smallest];
+  return [[...values].reverse().find((s) => s < px) ?? smallest, values.find((s) => s > px) ?? largest];
 }
 
 /** Build the declared scale from the project's own token rows. @param tokens The project's style token rows. @returns The declared spacing/font-size scale. */
 export function buildDeclaredScale(tokens: readonly StyleTokenLike[]): DeclaredScale {
-  const scale: DeclaredScale = { spacing: new Set(), spacingNamed: new Set(), fontSize: new Set() };
+  const scale: DeclaredScale = { spacing: new Set(), spacingNamed: new Set(), fontSize: new Set(), tokenAt: { spacing: new Map(), fontSize: new Map() } };
+  /** Keep one token per value, the alphabetically first, so the name is the same every run. */
+  const name = (at: Map<number, string>, px: number, token: string): void => {
+    const held = at.get(px);
+    if (held === undefined || token < held) at.set(px, token);
+  };
   for (const t of tokens) {
     // Exclude the bundled Tailwind default palette (see buildTokenValueMap) — a
     // project that did not declare its own tokens has no declared scale.
@@ -136,8 +165,15 @@ export function buildDeclaredScale(tokens: readonly StyleTokenLike[]): DeclaredS
     if (!category) continue;
     const px = parseLengthToPx(t.value);
     if (px === null) continue;
-    if (category === 'font-size') scale.fontSize.add(px);
-    else (isScaleStep(t.name) ? scale.spacing : scale.spacingNamed).add(px);
+    if (category === 'font-size') {
+      scale.fontSize.add(px);
+      name(scale.tokenAt.fontSize, px, t.name);
+    } else if (isScaleStep(t.name)) {
+      scale.spacing.add(px);
+      name(scale.tokenAt.spacing, px, t.name);
+    } else {
+      scale.spacingNamed.add(px);
+    }
   }
   return scale;
 }

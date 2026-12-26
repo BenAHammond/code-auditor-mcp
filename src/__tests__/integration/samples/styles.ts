@@ -62,13 +62,20 @@ export const STYLE_CASES: CaseSamples = {
   },
   'styles/off-scale': {
     invalid: [
+      offScale('names the nearest tokens and says to use one, or add a token for a new size', 'page.css',
+        '.a { font-size: 20px; }\n.b { font-size: 1.1875rem; }\n',
+        { 'tokens.css': ':root {\n  --text-title: 1.1875rem;\n  --text-h2: 1.3125rem;\n  --text-body: 1rem;\n}\n' },
+        { count: 1, mentions: [
+          'Nearest scale values: var(--text-title) (19px) or var(--text-h2) (21px).',
+          'Replace "20px" with `var(--text-title)` or `var(--text-h2)`, the project\'s nearest font-size scale tokens, rather than another raw number.',
+          'If the design needs this size, add it to the scale as a token and use that.'] }),
       // Its @theme project is audited, in the same process, just before the
       // styles/undefined-class samples: they still fire only if nothing about
       // this project's Tailwind carries over (tailwind-state-leaks-between-audits).
       offScale('a Tailwind companion (--text-body--line-height) is not a scale step', 'page.css',
         '.a { font-size: 11px; }\n.b { font-size: 16px; }\n.c { font-size: 12px; }\n',
         { 'tokens.css': '@theme {\n  --text-body: 1rem;\n  --text-body--line-height: 1.5;\n  --text-small: 0.75rem;\n  --text-small--letter-spacing: 0.01em;\n}\n' },
-        { count: 1, mentions: ['Off-scale "font-size" value: "11px" (11px) is not on the project\'s declared font-size scale. It is below the smallest scale value, 12px.'] }),
+        { count: 1, mentions: ['Off-scale "font-size" value: "11px" (11px) is not on the project\'s declared font-size scale. It is below the smallest scale value, var(--text-small) (12px).'] }),
       offScale('a stylesheet in the package that declares the scale is judged by it; one outside it is not', 'app/page.css', SIZES,
         { ...APP, 'site/memo.css': SIZES }, { count: 1 }),
       offScale('a stylesheet in another package that uses the scale\'s tokens is judged by it', 'web/ui.css',
