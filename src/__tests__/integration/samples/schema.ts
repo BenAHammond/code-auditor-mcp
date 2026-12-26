@@ -80,6 +80,27 @@ export const KINDS = [{ kind: 'sync', table: 'jobs' }];
   'migrations/002_jobs.sql': 'CREATE TABLE jobs (id integer PRIMARY KEY);\nCREATE TABLE votes (id integer PRIMARY KEY, v integer);\n',
 };
 
+/** A loader that holds each table's INSERT text in a spec table and sends it
+ *  through a statement it builds from that text. */
+const HELD_WRITER = {
+  'loader.ts': `import { Pool } from 'pg';
+
+const pool = new Pool();
+
+/** Each reference table's insert statement. */
+const REF_TABLES = [{ insert: 'INSERT INTO commodity_ref (id, name) VALUES ($1, $2)' }];
+
+/** Loads one row into every reference table. */
+export async function loadRefs(row: unknown[]) {
+  for (const ref of REF_TABLES) {
+    const base = ref.insert.replace(/ VALUES .*$/, '');
+    await pool.query(\`\${base} VALUES ($1, $2)\`, row);
+  }
+}
+`,
+  'migrations/003_refs.sql': 'CREATE TABLE commodity_ref (id integer PRIMARY KEY, name text);\n',
+};
+
 /** A script loading the reference table with a top-level INSERT. */
 const LOAD_SCRIPT =
   'INSERT INTO means_ref (id, commodity, mean)\n  SELECT min(id), commodity, avg(x) FROM results GROUP BY commodity;\n';
@@ -293,8 +314,28 @@ export async function findUser(email: string) {
       },
     ],
   },
+  'cross-domain/written-never-read': {
+    valid: [
+      {
+        name: 'INSERT text a loader only holds is not a sent write: nothing is reported for its table',
+        path: 'loader.ts',
+        code: HELD_WRITER['loader.ts'],
+        files: { 'migrations/003_refs.sql': HELD_WRITER['migrations/003_refs.sql'] },
+        ownProject: true,
+        dependencies: { pg: '^8.11.0' },
+      },
+    ],
+  },
   'cross-domain/read-never-written': {
     valid: [
+      {
+        name: 'a table whose INSERT text a loader holds and sends through a statement it builds is written',
+        path: 'worker.ts',
+        code: pgSelect('commodity_ref'),
+        files: HELD_WRITER,
+        ownProject: true,
+        dependencies: { pg: '^8.11.0' },
+      },
       {
         name: "a SQL script's top-level INSERT writes the table code reads",
         path: 'means.ts',
@@ -361,6 +402,16 @@ export async function findUser(email: string) {
         dependencies: { pg: '^8.11.0' },
         count: 1,
         mentions: ["Table 'jobs' is read"],
+      },
+      {
+        name: 'beside a held INSERT for another table, a table nothing writes is still never written',
+        path: 'worker.ts',
+        code: pgSelect('ref_audit'),
+        files: { ...HELD_WRITER, 'migrations/004_audit.sql': 'CREATE TABLE ref_audit (id integer PRIMARY KEY);\n' },
+        ownProject: true,
+        dependencies: { pg: '^8.11.0' },
+        count: 1,
+        mentions: ["Table 'ref_audit' is read"],
       },
       {
         name: 'beside the templated writer, a table whose name appears only in its own SELECT is still never written',

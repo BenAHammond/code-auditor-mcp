@@ -367,6 +367,29 @@ function detectWrittenNeverRead(
  *  written (`INSERT INTO ${table}`) or read as a placeholder (`INSERT INTO ?`). */
 const TEMPLATED_WRITE_TARGET = /\b(?:insert\s+(?:or\s+\w+\s+)?into|update(?:\s+or\s+\w+)?|delete\s+from|merge\s+into|replace\s+into|upsert\s+into)\s+(?:\?|\$\{[^}]*\})(?=[\s(;]|$)/i;
 
+/** A string literal that is itself a write statement, and its target table
+ *  (last part of a qualified name): `INSERT INTO etl.commodity_ref (a) …`. */
+const HELD_WRITE = /^\s*(?:insert\s+(?:or\s+\w+\s+)?into|update(?:\s+or\s+\w+)?|delete\s+from|replace\s+into)\s+(?:"?[A-Za-z_]\w*"?\.)*"?([A-Za-z_]\w*)"?(?=[\s(;]|$)/i;
+
+/**
+ * The tables whose write statement the code holds as text (a spec table's
+ * `insert: 'INSERT INTO t (…) VALUES …'`) rather than passing it to a DB call
+ * directly: the code may send it through a statement it builds from that text,
+ * so "never written" is withheld for them. Held text is not a sent query, so
+ * no other rule reads it.
+ *
+ * @param literals The string literals in the code.
+ * @returns The target table names, lowercased.
+ */
+function heldWriteTargets(literals: readonly StringLiteralFact[]): Set<string> {
+  const names = new Set<string>();
+  for (const l of literals) {
+    const match = HELD_WRITE.exec(l.content ?? l.value.replace(/^['"`]|['"`]$/g, ''));
+    if (match) names.add(match[1].toLowerCase());
+  }
+  return names;
+}
+
 /** A string that could be a table's name on its own: a bare SQL identifier. */
 const BARE_IDENTIFIER = /^[A-Za-z_][A-Za-z0-9_]*$/;
 
@@ -1250,7 +1273,11 @@ const readNeverWritten: RuleDefinition<ReadNeverWrittenNeeds> = {
   thresholds: META['cross-domain/read-never-written'].thresholds,
   samples: META['cross-domain/read-never-written'].samples,
   analyze(ctx): Finding[] {
-    const possiblyWritten = possiblyWrittenByTemplate(ctx.facts['schema-usage-candidates'] ?? [], ctx.facts['string-literals'] ?? []);
+    const literals = ctx.facts['string-literals'] ?? [];
+    const possiblyWritten = new Set([
+      ...possiblyWrittenByTemplate(ctx.facts['schema-usage-candidates'] ?? [], literals),
+      ...heldWriteTargets(literals),
+    ]);
     return withholdOnScopedRun(detectReadNeverWritten(ctx.facts['schema-usage'], ctx.facts['resolution'], possiblyWritten), ctx, 'writer');
   },
 };
