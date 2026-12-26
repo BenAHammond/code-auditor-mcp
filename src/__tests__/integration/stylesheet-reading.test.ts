@@ -137,6 +137,8 @@ interface Reading {
   readonly undefinedClasses: Set<string>;
   /** Similar block pairs, as `contextA & contextB` sorted within the pair. */
   readonly similarPairs: string[];
+  /** Each similar pair's message, by pair. */
+  readonly similarMessages: Map<string, string>;
 }
 
 let dir: string;
@@ -174,10 +176,12 @@ async function read(): Promise<Reading> {
   for (const d of result.metadata?.diagnostics ?? []) {
     if (d.kind === 'undefined-class-not-found') undefinedClasses.add(String(d.details?.className));
   }
-  const similarPairs = [...new Set(violations
-    .filter((v) => v.rule === 'styles/declaration-set-similarity')
-    .map((v) => String(v.symbol).split(' & ').sort().join(' & ')))].sort();
-  return { declarations, undefinedClasses, similarPairs };
+  const similarMessages = new Map<string, string>();
+  for (const v of violations.filter((x) => x.rule === 'styles/declaration-set-similarity')) {
+    similarMessages.set(String(v.symbol).split(' & ').sort().join(' & '), v.message);
+  }
+  const similarPairs = [...similarMessages.keys()].sort();
+  return { declarations, undefinedClasses, similarPairs, similarMessages };
 }
 
 describe('how the audit reads CSS and SCSS', () => {
@@ -228,5 +232,9 @@ describe('how the audit reads CSS and SCSS', () => {
       '.panel-header & .ref5',
       '.ref1 & .s1, .s2',
     ]);
+  });
+
+  it('counts each declaration of a one-line rule once: two five-declaration rules share five', () => {
+    expect(reading.similarMessages.get('.ref1 & .s1, .s2')).toContain('have the same 5 declarations');
   });
 });

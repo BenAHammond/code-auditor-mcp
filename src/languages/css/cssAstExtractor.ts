@@ -47,6 +47,24 @@ function getSelectorText(selectorsNode: ASTNode, sourceCode: string): string {
 }
 
 /**
+ * The 1-indexed column where `value` starts inside `node`'s text, falling back
+ * to the node's own column when the value sits on a later line or is absent.
+ * Declarations on one line are told apart by it (similarity counts a
+ * shorthand's expanded sides as one written declaration by position).
+ * @param node - The declaration (or `@apply`) node.
+ * @param sourceCode - The file's text.
+ * @param value - The value text to locate.
+ * @returns The value's column.
+ */
+function valueColumn(node: ASTNode, sourceCode: string, value: string): number {
+  const text = sourceCode.slice(node.range[0], node.range[1]);
+  const colon = text.indexOf(':');
+  const at = text.indexOf(value, colon === -1 ? 0 : colon + 1);
+  if (at === -1 || text.slice(0, at).includes('\n')) return node.location.start.column;
+  return node.location.start.column + at;
+}
+
+/**
  * CSS at-rule node types in tree-sitter-css.
  *
  * tree-sitter-css uses distinct named types for some at-rules (media_statement,
@@ -149,6 +167,7 @@ function extractApplyDirectives(
         mechanism: 'css',
         filePath,
         line,
+        column: valueColumn(child, sourceCode, applyText),
         context: selector,
         variantContext,
         tokenRef: null,
@@ -525,6 +544,7 @@ export function extractDeclarationsFromCSSAst(
           mechanism: 'css',
           filePath,
           line,
+          column: valueColumn(decl, sourceCode, rawValue),
           context: selector,
           variantContext,
           tokenRef,
@@ -588,6 +608,7 @@ export function extractDeclarationsFromCSSAst(
           mechanism: 'css',
           filePath,
           line,
+          column: valueColumn(decl, sourceCode, rawValue),
           context: kfSelector,
           variantContext: `@keyframes ${kfName}`,
           tokenRef,
@@ -627,6 +648,7 @@ export function extractDeclarationsFromCSSAst(
         mechanism: 'css',
         filePath,
         line,
+        column: valueColumn(decl, sourceCode, rawValue),
         context: '(top-level)',
         variantContext: null,
         tokenRef: property.startsWith('--')
