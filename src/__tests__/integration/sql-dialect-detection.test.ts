@@ -292,6 +292,33 @@ describe('SQL dialect detection from project manifests', () => {
     expect(messages[0]).toContain("('query')");
   }, 180_000);
 
+  it('Postgres locking clauses, null-safe comparison and an empty select list parse: no cannot-fire', async () => {
+    const proj = path.join(root, 'gopgforms');
+    mkdirSync(path.join(proj, 'store'), { recursive: true });
+    mkdirSync(path.join(proj, 'migrations'), { recursive: true });
+    writeFileSync(path.join(proj, 'go.mod'), GO_MOD_PGX);
+    writeFileSync(path.join(proj, 'migrations/001.sql'), 'CREATE TABLE names (id integer PRIMARY KEY, a text);\n');
+    const statements = [
+      'SELECT id FROM names WHERE id = $1 FOR UPDATE',
+      'SELECT id FROM names WHERE id = $1 FOR NO KEY UPDATE NOWAIT',
+      'SELECT id FROM names WHERE id = $1 FOR SHARE',
+      'SELECT id, a IS NOT DISTINCT FROM $1 AS m FROM names',
+      'SELECT EXISTS(SELECT FROM names WHERE id = $1)',
+    ];
+    writeFileSync(path.join(proj, 'store/store.go'), [
+      'package store', '', 'import "database/sql"', '',
+      '// Read runs each statement.', 'func Read(db *sql.DB) {',
+      ...statements.map((q) => `\t_, _ = db.Query("${q}", 1)`), '}', '',
+    ].join('\n'));
+    const out = path.join(root, 'gopgforms-out');
+    const { exitCode } = await auditJson(proj, out, { CODE_AUDITOR_DATA_DIR: path.join(root, 'gopgforms-data') });
+    expect([0, 2]).toContain(exitCode);
+    const report = JSON.parse(readFileSync(path.join(out, 'audit-report.json'), 'utf-8'));
+    const cannotFire = ((report.metadata?.diagnostics ?? []) as Array<{ kind?: string; file?: string; message: string }>)
+      .filter((d) => d.kind === 'cannot-fire' && d.file?.endsWith('store.go'));
+    expect(cannotFire.map((d) => d.message)).toEqual([]);
+  }, 180_000);
+
   it('a Go call that carries no SQL (a connection, a ping, a transaction, a prepared statement\'s Exec) is not an unresolved query', async () => {
     const proj = path.join(root, 'gonosql');
     mkdirSync(path.join(proj, 'store'), { recursive: true });

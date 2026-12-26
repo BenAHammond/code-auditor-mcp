@@ -62,6 +62,20 @@ const LIFECYCLE_MIGRATION = {
     'CREATE TABLE totals_cache (id integer PRIMARY KEY, commodity text, n integer);\n',
 };
 
+/** The read-never-written message naming means_ref. */
+const MEANS_REF_READ = "Table 'means_ref' is read";
+
+/** A go.mod requiring the lib/pq Postgres driver. */
+const GO_MOD_PQ = 'module example.com/app\n\ngo 1.22\n\nrequire github.com/lib/pq v1.10.9\n';
+
+/** The lifecycle migration with a go.mod requiring a Postgres driver. */
+const GO_LIFECYCLE_FILES = { ...LIFECYCLE_MIGRATION, 'go.mod': GO_MOD_PQ };
+
+/** A Go file reading means_ref with `sql` through database/sql. */
+const goMeansRead = (sql: string): string =>
+  `package means\n\nimport "database/sql"\n\n// Load reads the means.\nfunc Load(db *sql.DB) error {\n\t_, err := db.Query("${sql}", 1)\n\treturn err\n}\n`;
+
+
 /** A generic job writer that names its table through a variable, and the
  *  registry of tables it fills. */
 const TEMPLATED_WRITER = {
@@ -133,7 +147,7 @@ export async function run(orgId: string) {
  *  `second`: every value a whole literal, so each is a statement it may run. */
 const goHeldQuery = (first: string, second: string): Pick<CaseSamples[string]['valid'][number], 'code' | 'files'> => ({
   code: `package store\n\nimport "database/sql"\n\n// Results reads the results, only those with a commodity when asked.\nfunc Results(db *sql.DB, priced bool) (*sql.Rows, error) {\n\tq := "${first}"\n\tif priced {\n\t\tq = "${second}"\n\t}\n\treturn db.Query(q)\n}\n`,
-  files: { ...PG_RESULTS_FILES, 'go.mod': 'module example.com/app\n\ngo 1.22\n\nrequire github.com/lib/pq v1.10.9\n' },
+  files: { ...PG_RESULTS_FILES, 'go.mod': GO_MOD_PQ },
 });
 
 /** A statement naming the misspelled results table. */
@@ -149,7 +163,7 @@ const GO_RUN_WRAPPER = 'package store\n\nimport "database/sql"\n\n// run execute
 const goRunCaller = (sql: string): string => `package store\n\nimport "database/sql"\n\n// Purge clears the results.\nfunc Purge(db *sql.DB) error {\n\treturn run(db, "${sql}")\n}\n`;
 
 /** A go.mod requiring lib/pq beside the results migration. */
-const GO_PQ_FILES = { ...PG_RESULTS_FILES, 'go.mod': 'module example.com/app\n\ngo 1.22\n\nrequire github.com/lib/pq v1.10.9\n' };
+const GO_PQ_FILES = { ...PG_RESULTS_FILES, 'go.mod': GO_MOD_PQ };
 
 /** A Go store whose `run` method forwards its parameter to its handle as SQL,
  *  and whose `Purge` calls it through the receiver with `sql`; `other` is a
@@ -473,6 +487,30 @@ export async function findUser(email: string) {
         mentions: ["Table 'daily_rollup' is read"],
       },
       {
+        name: 'a Go read locking its rows (FOR UPDATE OF … SKIP LOCKED) is a read of a table nothing writes',
+        path: 'means.go', ownProject: true, dependencies: {},
+        code: goMeansRead('SELECT id FROM means_ref WHERE id = $1 FOR UPDATE OF means_ref SKIP LOCKED'),
+        files: GO_LIFECYCLE_FILES,
+        count: 1,
+        mentions: [MEANS_REF_READ],
+      },
+      {
+        name: 'a Go read comparing null-safely (IS NOT DISTINCT FROM) is a read of a table nothing writes',
+        path: 'means.go', ownProject: true, dependencies: {},
+        code: goMeansRead('SELECT id, commodity IS NOT DISTINCT FROM $1 AS same FROM means_ref'),
+        files: GO_LIFECYCLE_FILES,
+        count: 1,
+        mentions: [MEANS_REF_READ],
+      },
+      {
+        name: 'a Go existence check with an empty select list (EXISTS (SELECT FROM …)) is a read of a table nothing writes',
+        path: 'means.go', ownProject: true, dependencies: {},
+        code: goMeansRead('SELECT EXISTS (SELECT FROM means_ref WHERE id = $1)'),
+        files: GO_LIFECYCLE_FILES,
+        count: 1,
+        mentions: [MEANS_REF_READ],
+      },
+      {
         name: 'a table only declared, never written, is read',
         path: 'means.ts',
         code: pgSelect('means_ref'),
@@ -480,7 +518,7 @@ export async function findUser(email: string) {
         ownProject: true,
         dependencies: { pg: '^8.11.0' },
         count: 1,
-        mentions: ["Table 'means_ref' is read"],
+        mentions: [MEANS_REF_READ],
       },
       {
         name: 'without a templated writer, a table named in a registry string is still never written',

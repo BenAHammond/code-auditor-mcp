@@ -1185,13 +1185,90 @@ const QUOTED_SPAN_OR_MATCH_KEYWORD =
  * SQLite-only (MySQL's `MATCH (…) AGAINST (…)` is a different construct), so
  * other dialects never get the `MATCH` rewrite.
  */
+/**
+ * `sql` with every quoted string and quoted identifier's interior replaced by
+ * `x` (delimiters kept), the same length: a pattern matched on it finds only
+ * SQL text, and its indices address the original.
+ */
+function maskQuoted(sql: string): string {
+  let out = '';
+  let quote: QuoteChar | null = null;
+  for (let i = 0; i < sql.length; i++) {
+    const ch = sql[i];
+    if (quote !== null) {
+      if (ch === quote) {
+        if (sql[i + 1] === quote) { out += 'xx'; i++; continue; }
+        quote = null;
+        out += ch;
+        continue;
+      }
+      out += 'x';
+      continue;
+    }
+    if (ch === '"' || ch === "'" || ch === '`') quote = ch;
+    out += ch;
+  }
+  return out;
+}
+
+/** PostgreSQL row-locking clauses: `FOR [NO KEY] UPDATE | FOR [KEY] SHARE`,
+ *  optionally `OF t, …` and `NOWAIT` / `SKIP LOCKED`. */
+const PG_LOCKING_CLAUSE = /\bFOR\s+(?:NO\s+KEY\s+UPDATE|UPDATE|KEY\s+SHARE|SHARE)(?:\s+OF\s+[\w$."]+(?:\s*,\s*[\w$."]+)*)?(?:\s+(?:NOWAIT|SKIP\s+LOCKED))?(?![\w$])/gi;
+
+/** PostgreSQL rewrites, each a construct node-sql-parser's postgresql grammar
+ *  lacks, paired with an equivalent it parses. */
+const PG_CLAUSE_REWRITES: readonly (readonly [RegExp, string])[] = [
+  [PG_LOCKING_CLAUSE, ' '],
+  [/\bIS\s+NOT\s+DISTINCT\s+FROM\b/gi, ' = '],
+  [/\bIS\s+DISTINCT\s+FROM\b/gi, ' <> '],
+  [/\bSELECT(\s+)(?=FROM\b)/gi, 'SELECT NULL$1'],
+];
+
+/**
+ * Rewrite three valid PostgreSQL constructs node-sql-parser 5.4.0's postgresql
+ * grammar rejects, outside string literals and quoted identifiers.
+ *
+ * Why each is lossless for every fact this module reads:
+ * - A row-locking clause (`… FOR UPDATE OF t SKIP LOCKED`) locks rows the
+ *   statement already reads; it names no new relation (its `OF` list names
+ *   relations of the FROM clause), writes nothing, and filters nothing.
+ *   Removing it leaves every relation, column, predicate and limit fact.
+ * - `a IS [NOT] DISTINCT FROM b` is a null-safe comparison: as `a = b` /
+ *   `a <> b` both operands, and so every column reference, are kept, and the
+ *   tautology check (which reads `=`) still sees `x IS NOT DISTINCT FROM x` as
+ *   the always-true predicate it is.
+ * - An empty select list (`SELECT FROM t`, valid since PostgreSQL 9.4, common
+ *   in `EXISTS (SELECT FROM …)`) gains a `NULL`, which names no column.
+ *
+ * Applied only as a retry after the grammar rejected the statement (see
+ * {@link astifyWithRetry}).
+ * @param sql The (already comment-stripped) SQL text.
+ * @returns The SQL with each construct rewritten.
+ */
+export function rewritePostgresClauses(sql: string): string {
+  let out = sql;
+  for (const [pattern, replacement] of PG_CLAUSE_REWRITES) {
+    const masked = maskQuoted(out);
+    let next = '';
+    let last = 0;
+    for (const m of masked.matchAll(pattern)) {
+      const at = m.index ?? 0;
+      // Groups capture whitespace only, identical in the mask and the original.
+      next += out.slice(last, at) + replacement.replace(/\$(\d)/g, (_, d: string) => m[Number(d)] ?? '');
+      last = at + m[0].length;
+    }
+    out = next + out.slice(last);
+  }
+  return out;
+}
+
 function astifyWithRetry(text: string, dialect: Dialect): AstifyResult {
   try {
     return parser.astify(text, { database: dialect });
   } catch (error) {
     const stripped = stripCollateClauses(text);
     const rewrite = dialect === 'sqlite' ? rewriteMatchOperator
-      : dialect === 'postgresql' ? quoteKeywordIdentifiers
+      : dialect === 'postgresql' ? (t: string) => quoteKeywordIdentifiers(rewritePostgresClauses(t))
         : (t: string) => t;
     const candidates = [stripped, rewrite(text), rewrite(stripped)].filter(
       (c, i, all) => c !== text && all.indexOf(c) === i,
