@@ -51,8 +51,8 @@ export function extractDeclarations(
   }
 
   switch (ext) {
-    // .css files are handled by the AST pipeline (cssAstExtractor.ts +
-    // createStylesCssVisitor in pipelineAdapters.ts). SCSS stays on the
+    // .css files are read from the CSS AST (cssAstExtractor.ts, through the
+    // phase model's CSS style-declarations producer). SCSS stays on the
     // regex path because tree-sitter-css is not an SCSS grammar.
     case '.scss':
       return extractRuleSetsFromSCSS(filePath, sourceCode);

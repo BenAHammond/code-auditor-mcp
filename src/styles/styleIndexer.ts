@@ -1,390 +1,114 @@
 /**
- * Style indexer — Spec 10.
+ * The style index: the `style_*` tables that invariants (style-mechanism,
+ * no-raw-values), search (CSS property / value / mechanism filters) and the
+ * code map query.
  *
- * Syncs style declarations, design tokens, and class usage to the SQLite
- * style index. Uses content-hash-based change detection to avoid re-extracting
- * unchanged files.
- *
- * Called from auditRunner.ts before the analyzer run, mirroring the function
- * index sync pattern.
+ * It is written from the phase model's `style-declarations` fact and nothing
+ * else: the fact's producers are the only code that reads a style file, so a
+ * table row and a styles rule always judge the same declaration. This module
+ * parses nothing and reads no file.
  */
-
-import { createHash } from 'node:crypto';
-import { readFileSync } from 'node:fs';
 import type { SqliteDatabase, SqliteStatement } from '../sqlite/types.js';
-import { extractDeclarations } from '../languages/css/styleDeclarations.js';
-import { harvestMarkupStyleClasses } from '../languages/css/markupStyleHarvest.js';
-import type { DefinedClassRef } from '../languages/css/definedClasses.js';
-import { loadTailwindConfig, tokensToStyleTokens, type TailwindConfigResult } from './tailwindConfigLoader.js';
-import {
-  STYLE_MARKUP_EXTENSIONS,
-  TYPESCRIPT_EXTENSIONS,
-  JAVASCRIPT_EXTENSIONS,
-} from '../utils/fileDiscovery.js';
-import type {
-  NormalizedDeclaration,
-  StyleToken,
-  StyleClassUsage,
-} from '../facts/styles.js';
-import { extractClassUsage } from '../languages/css/classUsage.js';
+import type { StyleDeclarationsFile } from '../facts/styles.js';
 
-// TS/JS source extensions are handled by the styles-source stage-2 visitor
-// (Spec 26 Phase 2 follow-up): stage 1 parses every TS/JS file for the other
-// visitors regardless, so the indexer no longer re-parses them here — that
-// second parse was ~55ms of the scoped short-circuit gate's remaining cost.
-const PIPELINE_SOURCE_EXTENSIONS = new Set([...TYPESCRIPT_EXTENSIONS, ...JAVASCRIPT_EXTENSIONS]);
-// Style-table clear statements, hoisted so the clear-source (full-file) and
-// clear-missing (per-removed-file) paths cannot drift on a statement string.
-const SQL_STYLE_CLEAR_DECL = 'DELETE FROM style_declarations WHERE file_path = ?';
-const SQL_STYLE_CLEAR_USAGE = 'DELETE FROM style_class_usage WHERE file_path = ?';
-const SQL_STYLE_CLEAR_TOKEN = 'DELETE FROM style_tokens WHERE file_path = ?';
-const SQL_STYLE_CLEAR_CLASS = 'DELETE FROM style_defined_classes WHERE file_path = ?';
-
-// Style-table insert statements, hoisted into the same one-time prepare bundle as
-// the clears. `insertDeclarations`/`upsertClassUsage`/`upsertTokens` used to
-// `.prepare(...)` these on every call — once per file in the per-file sync loop —
-// the same N+1 the clear statements were hoisted to avoid. One parse per
-// statement, bound `.run` per row.
-const SQL_STYLE_INSERT_DECL = `
+const SQL_CLEAR_FILE = [
+  'DELETE FROM style_declarations WHERE file_path = ?',
+  'DELETE FROM style_class_usage WHERE file_path = ?',
+  'DELETE FROM style_tokens WHERE file_path = ?',
+  'DELETE FROM style_defined_classes WHERE file_path = ?',
+];
+const SQL_CLEAR_ALL = [
+  'DELETE FROM style_declarations',
+  'DELETE FROM style_class_usage',
+  'DELETE FROM style_tokens',
+  'DELETE FROM style_defined_classes',
+];
+const SQL_INSERT_DECL = `
   INSERT INTO style_declarations
     (property, raw_value, normalized_value, mechanism, file_path, line,
      context, variant_context, token_ref, content_hash)
   VALUES
     (@property, @rawValue, @normalizedValue, @mechanism, @filePath, @line,
-     @context, @variantContext, @tokenRef, @contentHash)
+     @context, @variantContext, @tokenRef, NULL)
 `;
-const SQL_STYLE_INSERT_CLASS =
-  'INSERT OR IGNORE INTO style_defined_classes (class_name, file_path) VALUES (?, ?)';
-const SQL_STYLE_INSERT_USAGE = `
-  INSERT INTO style_class_usage
-    (class_name, file_path, line, mechanism, unresolvable)
-  VALUES
-    (@className, @filePath, @line, @mechanism, @unresolvable)
+const SQL_INSERT_CLASS = 'INSERT OR IGNORE INTO style_defined_classes (class_name, file_path) VALUES (?, ?)';
+const SQL_INSERT_USAGE = `
+  INSERT INTO style_class_usage (class_name, file_path, line, mechanism, unresolvable)
+  VALUES (@className, @filePath, @line, @mechanism, @unresolvable)
 `;
-const SQL_STYLE_INSERT_TOKEN = `
+const SQL_INSERT_TOKEN = `
   INSERT INTO style_tokens (name, value, file_path, mechanism)
   VALUES (@name, @value, @filePath, @mechanism)
 `;
 
-// ---------------------------------------------------------------------------
-// Types
-// ---------------------------------------------------------------------------
-
-export interface StyleSyncResult {
-  /** Files whose declarations were added or updated. */
-  changed: number;
-  /** Files that were skipped (content hash unchanged). */
-  skipped: number;
-  /** Files whose declarations were removed (no longer on disk). */
-  removed: number;
-  /** Files that failed extraction. */
-  errors: number;
-  /**
-   * Every file path this indexer actually read (readFileSync succeeded).
-   * Excludes `.css`/`.scss` (handled by the styles-css stage-2 visitor) and
-   * files that failed to read. This is the "any layer read it" evidence used by
-   * Spec 44 to reclassify a stage-2 `no adapter`/`no visitor matched` drop as
-   * `partially analyzed` — a file the style indexer consumed is not "not analyzed".
-   */
-  consumedFiles: string[];
-  /**
-   * In-scope files that actually inserted ≥1 declaration, token, or class-usage
-   * row. Empty means the scoped sync found no style data, so the styles reducer
-   * can short-circuit. Distinct from `consumedFiles`, which is every file READ
-   * (a finding-free file the indexer read is still "consumed", not "contributing").
-   */
-  contributingFiles: string[];
-}
-
-export interface StyleSyncOptions {
-  /** When true, only process the given files (scoped/diff audit). Default false. */
-  scoped?: boolean;
-}
-
-// ---------------------------------------------------------------------------
-// Public API
-// ---------------------------------------------------------------------------
-
-/**
- * Sync the style index for the given files.
- *
- * - Extracts declarations, tokens, and class usage from each file.
- * - Uses content hashes to skip unchanged files.
- * - For scoped runs: deletes and re-inserts declarations for the given files.
- * - For full runs: also removes stale entries for files no longer on disk.
- * @param rawDb The SQLite database to write the style index to.
- * @param files The file paths to sync.
- * @param projectRoot The project root for Tailwind config loading.
- * @param options Sync options (scoped flag).
- * @returns The sync result summary.
- */
-export async function syncStyleIndex(
-  rawDb: SqliteDatabase,
-  files: string[],
-  projectRoot: string,
-  options: StyleSyncOptions = {},
-): Promise<StyleSyncResult> {
-  const result: StyleSyncResult = { changed: 0, skipped: 0, removed: 0, errors: 0, consumedFiles: [], contributingFiles: [] };
-  const scoped = options.scoped ?? false;
-
-  // Prepare the nine style-table statements (five clears + four inserts) once up
-  // front, and preload the per-file content hash map for the skip check. Both
-  // were per-file round-trips before (a `.prepare(...)` on every
-  // `deleteFileEntries`/`insertDeclarations`/`upsertClassUsage`/`upsertTokens`
-  // call, and a `SELECT content_hash` on every `getStoredHash`) — the classic
-  // N+1 on a full-corpus sync. One parse per statement + one grouped read removes
-  // the per-file queries entirely.
-  const stmts = prepareStyleStatements(rawDb);
-  const storedHashes = scoped ? null : loadStoredHashes(rawDb);
-
-  // Load Tailwind config only when a file will actually consume tokens. The load
-  // shells out to `git ls-files` (~50 ms), so on a run where every file is skipped
-  // by the two guards below (e.g. a diff-scoped `.ts` change — `changed:0`) it would
-  // be pure overhead on the `changed` gate. The load is memoized per process, so
-  // calling it lazily here costs nothing on full runs that do reach extraction.
-  const hasExtractableFile = files.some((filePath) => {
-    if (filePath.endsWith('.css') || filePath.endsWith('.scss')) return false;
-    const ext = filePath.includes('.') ? filePath.slice(filePath.lastIndexOf('.')) : '';
-    return !PIPELINE_SOURCE_EXTENSIONS.has(ext);
-  });
-  let tailwindResult: TailwindConfigResult | null = null;
-  if (hasExtractableFile) {
-    tailwindResult = loadTailwindConfig(projectRoot);
-  }
-
-  // Process each file in one transaction: a commit per changed file was a disk
-  // sync per file on a full run. A file that fails is counted and skipped.
-  rawDb.transaction(() => {
-    for (const filePath of files) {
-      // Skip .css and .scss files — handled by styles-css pipeline visitor (Spec 26 Phase 2).
-      // .scss is parsed by tree-sitter-scss which extends the CSS grammar.
-      if (filePath.endsWith('.css') || filePath.endsWith('.scss')) continue;
-
-      // Skip TS/JS source — handled by the styles-source stage-2 visitor, which
-      // reuses the AST stage 1 already parsed (no re-parse here).
-      const ext = filePath.includes('.') ? filePath.slice(filePath.lastIndexOf('.')) : '';
-      if (PIPELINE_SOURCE_EXTENSIONS.has(ext)) continue;
-
-      let content: string;
-      try {
-        content = readFileSync(filePath, 'utf-8');
-        // Reading the file is itself consumption (Spec 44) — record it regardless
-        // of whether extraction later finds declarations. A finding-free file the
-        // indexer read is still "partially analyzed", not "not analyzed".
-        result.consumedFiles.push(filePath);
-      } catch {
-        // Read failure is now recorded by the traverse phase's own read attempt
-        // (`runPhaseModel`); here it is only a sync error count.
-        result.errors++;
-        continue;
-      }
-
-      try {
-        const contentHash = computeFileHash(content);
-
-        // Check if file is already indexed and unchanged
-        if (!scoped) {
-          const existingHash = storedHashes?.get(filePath) ?? null;
-          if (existingHash === contentHash) {
-            result.skipped++;
-            continue;
-          }
-        }
-
-        // Delete old entries for this file (both scoped and full)
-        deleteFileEntries(stmts, filePath);
-
-        // Extract declarations. Only reachable for an extractable file, so
-        // `tailwindResult` is non-null here (loaded above when hasExtractableFile).
-        const declarations = extractForFile(filePath, content, tailwindResult!.tokens);
-
-        // Whether this file contributed any style data (declaration, token, or
-        // class usage). Feeds `contributingFiles`, the scoped short-circuit signal
-        // for the styles reducer.
-        let contributed = false;
-
-        // Insert declarations
-        if (declarations.length > 0) {
-          insertDeclarations(stmts, filePath, declarations, contentHash, harvestMarkupStyleClasses(filePath, content));
-          contributed = true;
-        }
-
-        // Extract and insert class usage
-        const classUsage = extractClassUsage(filePath, content);
-        if (classUsage.length > 0) {
-          upsertClassUsage(stmts, filePath, classUsage);
-          contributed = true;
-        }
-
-        if (contributed) {
-          result.contributingFiles.push(filePath);
-        }
-
-        result.changed++;
-      } catch {
-        result.errors++;
-      }
-    }
-  })();
-
-  // The `.less`/`.styl`/`.sass` dialect walk now lives in the traverse phase
-  // (`runPhaseModel`) — it produces those walk-level unread reasons directly
-  // into the `unread-style-sources` fact, so this indexer no longer walks for
-  // them here. The content-level `<style lang="…">` reason is likewise collected
-  // by the markup `style-declarations` producer (`extractStylesMarkup`) from the
-  // file content the phase model already read — this indexer no longer persists
-  // the `style_unread_sources` table at all.
-
-  // For full runs: remove stale entries for files not in the current set
-  if (!scoped) {
-    result.removed = removeStaleEntries(rawDb, files, stmts);
-  }
-
-  // Insert Tailwind theme tokens as style tokens
-  if (tailwindResult && tailwindResult.source !== 'none' && result.changed > 0) {
-    const twTokens = tokensToStyleTokens(tailwindResult, projectRoot);
-    if (twTokens.length > 0) {
-      // Upsert each token individually (name is the unique key)
-      upsertTokens(rawDb, stmts, tailwindResult.configPath ?? 'tailwind-theme', twTokens);
-    }
-  }
-
-  return result;
-}
-
-// ---------------------------------------------------------------------------
-// Extraction helpers
-// ---------------------------------------------------------------------------
-
-/**
- * Extract declarations for a single markup/component file. TS/JS source is
- * handled by the styles-source stage-2 visitor; .css/.scss by the styles-css
- * visitor — so only markup reaches this dispatcher.
- */
-function extractForFile(
-  filePath: string,
-  sourceCode: string,
-  tailwindTokens: any,
-): NormalizedDeclaration[] {
-  const ext = filePath.includes('.') ? filePath.slice(filePath.lastIndexOf('.')) : '';
-
-  // Markup/component files — extractor handles these with regex. Derived from
-  // the shared STYLE_MARKUP_EXTENSIONS so it can't drift from extractDeclarations
-  // (the `.astro` silent-drop bug).
-  if (STYLE_MARKUP_EXTENSIONS.includes(ext)) {
-    return extractDeclarations(filePath, null as any, sourceCode, undefined, tailwindTokens);
-  }
-
-  // Not a style-bearing extension — skipped silently here. The unknown-extension
-  // backstop (Spec 42 R2) now lives in the traverse phase's own read loop
-  // (`runPhaseModel`), which records `unsupported source extension: <ext>` and
-  // skips the parse; this indexer contributes no unread source for it.
-  return [];
-}
-
-// ---------------------------------------------------------------------------
-// Database helpers
-// ---------------------------------------------------------------------------
-
-function computeFileHash(content: string): string {
-  return createHash('sha256').update(content).digest('hex');
-}
-
-/** The per-file statements — four clears and four inserts — prepared once per
- *  sync and reused across every `deleteFileEntries`/`removeStaleEntries`/
- *  `insertDeclarations`/`upsertClassUsage`/`upsertTokens` call. Keeping them as a
- *  single bundle means the prepare cost is paid once at the top of
- *  `syncStyleIndex` instead of on every file (the per-file `.prepare(...)` N+1
- *  this replaces, both on the clear and the insert halves of the write path). */
-interface StyleStatements {
+/** The prepared insert statements, one per table. */
+interface InsertStatements {
   decl: SqliteStatement;
   usage: SqliteStatement;
   token: SqliteStatement;
-  class: SqliteStatement;
-  insertDecl: SqliteStatement;
-  insertClass: SqliteStatement;
-  insertUsage: SqliteStatement;
-  insertToken: SqliteStatement;
+  definedClass: SqliteStatement;
 }
 
-function prepareStyleStatements(rawDb: SqliteDatabase): StyleStatements {
-  return {
-    decl: rawDb.prepare(SQL_STYLE_CLEAR_DECL),
-    usage: rawDb.prepare(SQL_STYLE_CLEAR_USAGE),
-    token: rawDb.prepare(SQL_STYLE_CLEAR_TOKEN),
-    class: rawDb.prepare(SQL_STYLE_CLEAR_CLASS),
-    insertDecl: rawDb.prepare(SQL_STYLE_INSERT_DECL),
-    insertClass: rawDb.prepare(SQL_STYLE_INSERT_CLASS),
-    insertUsage: rawDb.prepare(SQL_STYLE_INSERT_USAGE),
-    insertToken: rawDb.prepare(SQL_STYLE_INSERT_TOKEN),
-  };
-}
-
-/** One grouped read of every indexed file's content hash. All rows for a file
- *  share a single hash (written uniformly by `insertDeclarations`), so
- *  `GROUP BY file_path` collapses the table to one entry per file and replaces
- *  the per-file `SELECT content_hash … LIMIT 1` that `getStoredHash` used to run
- *  for every candidate file in a full sync. */
-function loadStoredHashes(rawDb: SqliteDatabase): Map<string, string> {
-  const rows = rawDb.prepare(
-    'SELECT file_path, MAX(content_hash) AS content_hash FROM style_declarations GROUP BY file_path',
-  ).all() as { file_path: string; content_hash: string | null }[];
-  const map = new Map<string, string>();
-  for (const row of rows) {
-    if (row.content_hash != null) map.set(row.file_path, row.content_hash);
-  }
-  return map;
-}
-
-function deleteFileEntries(stmts: StyleStatements, filePath: string): void {
-  stmts.decl.run(filePath);
-  stmts.usage.run(filePath);
-  stmts.token.run(filePath);
-  stmts.class.run(filePath);
-}
-
-function removeStaleEntries(
+/**
+ * Replace the style index with the rows of one run's `style-declarations`
+ * fact, in one transaction.
+ *
+ * A full run replaces every row, so a file that is gone or lost its styles
+ * leaves none behind. A scoped run replaces only the rows of the files it
+ * audited (`auditedFiles`) and leaves every other file's rows as they were.
+ *
+ * @param rawDb - The code index database.
+ * @param fragments - The run's `style-declarations` fact, one fragment per file
+ *   plus any declaration-free fragment (the Tailwind theme).
+ * @param auditedFiles - The files this run audited.
+ * @param scoped - Whether the run audited only part of the project.
+ * @returns The number of declaration rows written.
+ */
+export function writeStyleIndex(
   rawDb: SqliteDatabase,
-  currentFiles: string[],
-  stmts: StyleStatements,
+  fragments: readonly StyleDeclarationsFile[],
+  auditedFiles: readonly string[],
+  scoped: boolean,
 ): number {
-  const filesSet = new Set(currentFiles);
-  // Union all four tables — style_class_usage, style_tokens, and
-  // style_defined_classes can have entries for files that don't appear in
-  // style_declarations (e.g. TSX files that use Tailwind classes without
-  // defining CSS declarations).
-  const allIndexed = rawDb.prepare(
-    `SELECT DISTINCT file_path FROM style_declarations
-     UNION
-     SELECT DISTINCT file_path FROM style_class_usage
-     UNION
-     SELECT DISTINCT file_path FROM style_tokens
-     UNION
-     SELECT DISTINCT file_path FROM style_defined_classes`,
-  ).all() as { file_path: string }[];
-
-  let removed = 0;
-  for (const { file_path } of allIndexed) {
-    if (!filesSet.has(file_path)) {
-      stmts.decl.run(file_path);
-      stmts.usage.run(file_path);
-      stmts.token.run(file_path);
-      stmts.class.run(file_path);
-      removed++;
-    }
-  }
-  return removed;
+  const inserts: InsertStatements = {
+    decl: rawDb.prepare(SQL_INSERT_DECL),
+    usage: rawDb.prepare(SQL_INSERT_USAGE),
+    token: rawDb.prepare(SQL_INSERT_TOKEN),
+    definedClass: rawDb.prepare(SQL_INSERT_CLASS),
+  };
+  let written = 0;
+  rawDb.transaction(() => {
+    clearRows(rawDb, fragments, auditedFiles, scoped);
+    for (const fragment of fragments) written += insertFragment(inserts, fragment);
+  })();
+  return written;
 }
 
-function insertDeclarations(
-  stmts: StyleStatements,
-  filePath: string,
-  declarations: NormalizedDeclaration[],
-  contentHash: string,
-  definedClasses: DefinedClassRef[],
+/**
+ * Remove the rows this write replaces: every row on a full run; on a scoped
+ * run, the audited files' rows and the rows of any file a fragment names
+ * (the theme's tokens are keyed by its config file).
+ */
+function clearRows(
+  rawDb: SqliteDatabase,
+  fragments: readonly StyleDeclarationsFile[],
+  auditedFiles: readonly string[],
+  scoped: boolean,
 ): void {
-  for (const d of declarations) {
-    stmts.insertDecl.run({
+  if (!scoped) {
+    for (const sql of SQL_CLEAR_ALL) rawDb.prepare(sql).run();
+    return;
+  }
+  const clears = SQL_CLEAR_FILE.map((sql) => rawDb.prepare(sql));
+  const files = new Set(auditedFiles);
+  for (const fragment of fragments) for (const token of fragment.tokens) files.add(token.filePath);
+  for (const file of files) for (const clear of clears) clear.run(file);
+}
+
+/** Insert one fragment's rows; returns the number of declarations. */
+function insertFragment(inserts: InsertStatements, fragment: StyleDeclarationsFile): number {
+  for (const d of fragment.declarations) {
+    inserts.decl.run({
       property: d.property,
       rawValue: d.rawValue,
       normalizedValue: d.normalizedValue ? JSON.stringify(d.normalizedValue) : null,
@@ -394,58 +118,14 @@ function insertDeclarations(
       context: d.context ?? null,
       variantContext: d.variantContext ?? null,
       tokenRef: d.tokenRef ?? null,
-      contentHash,
     });
   }
-
-  // Populate the defined-class catalog (Spec 45) from the CSS-parser harvest
-  // of the file's embedded `<style>` blocks, so styles/undefined-class can
-  // resolve names via an indexed `class_name IN (...)` lookup instead of a
-  // full-corpus scan. The parser (not a selector pattern) is the source, so a
-  // keyframe percentage like `15.8%` is never mistaken for a class selector.
-  for (const ref of definedClasses) {
-    stmts.insertClass.run(ref.className, ref.filePath);
+  for (const u of fragment.classUsage) {
+    inserts.usage.run({ className: u.className, filePath: u.filePath, line: u.line, mechanism: u.mechanism, unresolvable: u.unresolvable ? 1 : 0 });
   }
-}
-
-function upsertTokens(
-  rawDb: SqliteDatabase,
-  stmts: StyleStatements,
-  filePath: string,
-  tokens: StyleToken[],
-): void {
-  // Delete existing tokens from this file first, then insert fresh
-  stmts.token.run(filePath);
-
-  const txn = rawDb.transaction(() => {
-    for (const token of tokens) {
-      stmts.insertToken.run({
-        name: token.name,
-        value: token.value,
-        filePath: token.filePath,
-        mechanism: token.mechanism,
-      });
-    }
-  });
-
-  txn();
-}
-
-function upsertClassUsage(
-  stmts: StyleStatements,
-  filePath: string,
-  usage: StyleClassUsage[],
-): void {
-  // Delete existing class usage for this file first
-  stmts.usage.run(filePath);
-
-  for (const u of usage) {
-    stmts.insertUsage.run({
-      className: u.className,
-      filePath: u.filePath,
-      line: u.line,
-      mechanism: u.mechanism,
-      unresolvable: u.unresolvable ? 1 : 0,
-    });
+  for (const t of fragment.tokens) {
+    inserts.token.run({ name: t.name, value: t.value, filePath: t.filePath, mechanism: t.mechanism });
   }
+  for (const c of fragment.definedClasses) inserts.definedClass.run(c.className, c.filePath);
+  return fragment.declarations.length;
 }

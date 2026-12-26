@@ -4,7 +4,7 @@
  * Makes file handling *total*: every file the discovery walk touches lands in
  * exactly one terminal state — `analyzed` (reached >= 1 stage-2 visitor),
  * `partially analyzed` (dropped at stage 2 as `no adapter` / `no visitor
- * matched` yet still consumed/read by a later layer — the style indexer or a
+ * matched` yet still consumed/read by a later layer — the phase model's text-file read or a
  * stage-3 `readSource` — or a loader manifest the module graph read), or `dropped` (with one of eight named reasons) — and
  * the accounting must balance
  * (`analyzed + partiallyAnalyzed + dropped === touched`), asserted at the end
@@ -174,9 +174,9 @@ export class FileAccounting {
   /**
    * Reclassify a file dropped at stage 2 as "partially analyzed": it reached
    * zero stage-2 visitors (hence `no adapter` / `no visitor matched`) yet was
-   * still *consumed* (read) by a later layer — the style indexer readFileSyncs
-   * every discovered file, stage-3 reducers pull source via `readSource`. The
-   * trigger is consumption, not output: a clean file the indexer read is just as
+   * still *consumed* (read) by a later layer — the phase model reads each
+   * text-only file, stage-3 reducers pull source via `readSource`. The
+   * trigger is consumption, not output: a clean file a layer read is just as
    * "partially analyzed" as one that happened to produce findings. The original
    * reason is retained — it still explains why the file wasn't *fully* analyzed.
    *

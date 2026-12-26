@@ -5,7 +5,7 @@
 
 import { resolvesReceiversByPackage } from './phase/languageSupport.js';
 import { toolOwnedTables } from './languages/sql/toolTables.js';
-import { promises as fs, realpathSync } from 'fs';
+import { promises as fs, readFileSync, realpathSync } from 'fs';
 import path from 'path';
 import { runGit, withGitMemo } from './git.js';
 import { randomUUID } from 'node:crypto';
@@ -59,7 +59,7 @@ import type { Dialect } from './facts/sql.js';
 // Import universal analyzers
 import { initializeLanguages } from './languages/index.js';
 import { initializeOrmAdapters } from './languages/orm/index.js';
-import { syncStyleIndex } from './styles/styleIndexer.js';
+import { writeStyleIndex } from './styles/styleIndexer.js';
 
 
 import { CodeIndexDB } from './codeIndexDB.js';
@@ -72,13 +72,12 @@ import { runPipeline, makeVisitorStatus, getFilesProcessed, isVisitorStatus } fr
 import { getRuleTimingSortedDesc } from './analyzers/ruleTiming.js';
 import {
   createFunctionIndexVisitor,
-  createStylesCssVisitor,
-  createStylesSourceVisitor,
-  createStylesReducer,
   createInvariantsReducer,
   createSchemaCodeVisitor,
 } from './pipelineAdapters.js';
-import { produceFromParse, runPhaseModel, type PhaseInfra, type PreProducedFile } from './phase/phaseModel.js';
+import { produceFromParse, produceTextFile, runPhaseModel, tailwindThemeFragment, type PhaseInfra, type PreProducedFile } from './phase/phaseModel.js';
+import type { SqliteDatabase } from './sqlite/types.js';
+import type { StyleDeclarationsFile } from './facts/styles.js';
 import { findingSuggestion } from './phase/findingSuggestion.js';
 import { enabledPhaseRules, resolvePhaseThresholds } from './phase/config.js';
 import { scopedImportCorpus } from './graph/scopedCorpus.js';
@@ -86,7 +85,7 @@ import { deletedFiles, editLines, editedFileDiffs, workTreeChangedFiles } from '
 import type { EditLines, FileDiff } from './facts/edits.js';
 import { configKind } from './phase/weakenedConfig.js';
 import { deriveCoverage, presentFormatsOf, languagesPartlyCovered, analyzersNotRunForLanguage } from './phase/coverage.js';
-import { coverageFormatFor, formatFor } from './phase/formats.js';
+import { coverageFormatFor, formatFor, formatTraits } from './phase/formats.js';
 import { languageOfFormat } from './phase/languageCoverage.js';
 import { MIGRATED_RULES, RULE_ANALYZER } from './phase/rules/registry.js';
 import type { Finding, FactKind, ReachabilityFact, CandidateSite, UnprovenModule } from './phase/types.js';
@@ -742,48 +741,6 @@ interface PipelineRunResult {
   writeIndexFactsMs: number;
 }
 
-/**
- * Sync style declarations, tokens, and class usage before the styles analyzer
- * runs (Spec 10), mirroring the function index sync. Non-fatal: on failure the
- * styles analyzer runs with whatever is already in the index.
- */
-async function syncStyles(
-  analyzers: string[],
-  root: string,
-  files: string[],
-  isScoped: boolean,
-): Promise<{ styleConsumedFiles: string[]; styleContributingFiles: string[] | undefined }> {
-  let styleConsumedFiles: string[] = [];
-  let styleContributingFiles: string[] | undefined;
-  if (analyzers.includes('styles')) {
-    try {
-      const styleDb = CodeIndexDB.getInstance(undefined, root);
-      await styleDb.initialize();
-      const styleSyncResult = await syncStyleIndex(
-        styleDb.rawDb,
-        files,
-        root,
-        { scoped: isScoped }
-      );
-      styleConsumedFiles = styleSyncResult.consumedFiles;
-      styleContributingFiles = styleSyncResult.contributingFiles;
-      logMcpInfo('style-index', 'style index sync complete', {
-        changed: styleSyncResult.changed,
-        skipped: styleSyncResult.skipped,
-        removed: styleSyncResult.removed,
-        errors: styleSyncResult.errors,
-        consumed: styleSyncResult.consumedFiles.length,
-      });
-    } catch (err) {
-      // Non-fatal: styles analyzer will run with whatever is in the index
-      logMcpInfo('style-index', 'style index sync failed (continuing)', {
-        error: err instanceof Error ? err.message : String(err)
-      });
-    }
-  }
-  return { styleConsumedFiles, styleContributingFiles };
-}
-
 /** The visitor/reducer/bundle set produced by the pipeline-adapter assembly. */
 interface PipelineAdapterBundle {
   pipelineVisitors: Stage2Visitor[];
@@ -808,12 +765,6 @@ function buildPipelineAdapters(analyzers: string[]): PipelineAdapterBundle {
   // even on a cold run with no prior index sync.
   pipelineVisitors.push(createFunctionIndexVisitor());
 
-  // styles-css visitor — AST-extracts .css files into style_* tables (Spec 26 Phase 2)
-  if (analyzers.includes('styles')) pipelineVisitors.push(createStylesCssVisitor());
-  // styles-source visitor — AST-extracts TS/JS CSS-in-JS into style_* tables,
-  // reusing the stage-1 parse (eliminates the style-index re-parse).
-  if (analyzers.includes('styles')) pipelineVisitors.push(createStylesSourceVisitor());
-
   // The DRY visitor's findings are all migrated and stripped, and its pair-seed
   // side-effect now comes from the phase `code-block` fact (`seedDryPairs`, Spec
   // 70 2b), so there is no legacy DRY visitor to register.
@@ -821,12 +772,6 @@ function buildPipelineAdapters(analyzers: string[]): PipelineAdapterBundle {
   // `.codeauditor.json`, not the registry), so it always runs — it is the one
   // legacy path that still emits non-migrated findings.
   if (analyzers.includes('invariants')) pipelineReducers.push(createInvariantsReducer());
-  // The styles reducer persists the styles-css visitor's facts into the
-  // `style_*` tables (the styles-source visitor writes its own). The phase
-  // `defined-classes` / `unread-style-sources` corpus producers read those
-  // tables, so this reducer must keep running even though its *findings* are
-  // migrated and stripped.
-  if (analyzers.includes('styles')) pipelineReducers.push(createStylesReducer());
   // The schema-code visitor's findings are migrated and stripped, but it must
   // keep running for the ORM/DDL table catalog it builds. Its `unresolved-query` diagnostic (Spec 58 R1) and its
   // `unparseable` cannot-fire diagnostic (Spec 70 R2) are both re-derived
@@ -961,8 +906,6 @@ function buildPipelineConfig(inputs: {
   files: string[];
   isScoped: boolean;
   fileAccounting: FileAccounting;
-  styleConsumedFiles: string[];
-  styleContributingFiles: string[] | undefined;
   analyzers: string[];
   auditIndex: CodeIndexDB | undefined;
   pipelineAnalyzerConfig: Record<string, Record<string, unknown>>;
@@ -972,7 +915,7 @@ function buildPipelineConfig(inputs: {
 }): PipelineConfig {
   const {
     mergedOptions, root, files, isScoped, fileAccounting,
-    styleConsumedFiles, styleContributingFiles, analyzers,
+    analyzers,
     auditIndex, pipelineAnalyzerConfig, pipelineVisitors, pipelineReducers,
     pipelineDerivedReducers,
   } = inputs;
@@ -991,8 +934,7 @@ function buildPipelineConfig(inputs: {
     },
     isScoped,
     fileAccounting,
-    consumedFilePaths: styleConsumedFiles,
-    styleContributingFiles,
+    consumedFilePaths: [],
     onStage2Complete: async () => {
       // Post-stage-2 setup: rebuild the call-graph from the functions table
       // (populated by the function-index visitor).
@@ -1234,6 +1176,8 @@ interface PhasePrep {
   vendorSurfaces: VendorSurfaces | undefined;
   /** Filled by the pipeline's stage 2: each file's facts, produced on its parse. */
   preProduced: Map<string, PreProducedFile>;
+  /** The corpus's Prisma models, read once at the end of stage 2. */
+  prismaModels?: PhaseInfra['prismaModels'];
 }
 
 /** The database vendor surfaces the first ecosystem with installed declarations resolves; undefined when none does. */
@@ -1322,12 +1266,80 @@ function phaseSharedParse(prep: PhasePrep, root: string, sqlDialect: Dialect | n
  * @param inputs - The run's options, root, files, scope and analyzer config.
  * @returns The phase run's prerequisites, or undefined.
  */
-function phaseRunSharingParses(pipelineConfig: PipelineConfig, inputs: Parameters<typeof preparePhaseRun>[0]): PhasePrep | undefined {
+function phaseRunSharingParses(
+  pipelineConfig: PipelineConfig,
+  inputs: Parameters<typeof preparePhaseRun>[0],
+  rawDb?: SqliteDatabase,
+): PhasePrep | undefined {
   if (MIGRATED_RULES.length === 0) return undefined;
   const prep = preparePhaseRun(inputs);
   const sqlDialect = inputs.pipelineAnalyzerConfig._infra?.sqlDialect as Dialect | null | undefined;
   pipelineConfig.onParsedFile = phaseSharedParse(prep, inputs.root, sqlDialect);
+  finishStage2Reads(pipelineConfig, prep, inputs, sqlDialect, rawDb);
   return prep;
+}
+
+/**
+ * Extend stage 2's tail so that, before stage 3 runs:
+ * 1. each text-only file (markup, SQL, env: no grammar, so stage 2 parsed
+ *    none) is read and produced once, into the phase run's `preProduced`, and
+ *    the corpus's `.prisma` schemas are read once for the phase run; every
+ *    file read is counted as consumed for file accounting;
+ * 2. the style index is written from every file's `style-declarations` fact
+ *    plus the Tailwind theme, so the invariants reducer (stage 3), search and
+ *    the code map read the same declarations the styles rules judge.
+ *
+ * @param pipelineConfig - The pipeline config whose stage-2 hook is extended.
+ * @param prep - The phase run's prerequisites.
+ * @param inputs - The run's root, files and scope.
+ * @param sqlDialect - The corpus SQL dialect.
+ * @param rawDb - The code index database, when one is open.
+ */
+function finishStage2Reads(
+  pipelineConfig: PipelineConfig,
+  prep: PhasePrep,
+  inputs: Parameters<typeof preparePhaseRun>[0],
+  sqlDialect: Dialect | null | undefined,
+  rawDb: SqliteDatabase | undefined,
+): void {
+  const { root, files, isScoped } = inputs;
+  const previous = pipelineConfig.onStage2Complete;
+  const consumed = (pipelineConfig.consumedFilePaths ??= []);
+  pipelineConfig.onStage2Complete = async (stage2) => {
+    await previous?.(stage2);
+    const infra = { projectRoot: root, enabledRules: prep.enabledRules, sqlDialect: sqlDialect ?? undefined, vendorSurfaces: prep.vendorSurfaces };
+    for (const file of files) {
+      if (prep.preProduced.has(file) || !formatTraits(formatFor(file)).textOnly) continue;
+      if (prep.resolveFileProfile(file).excludeFromAnalysis) continue;
+      let source: string;
+      try {
+        source = readFileSync(file, 'utf8');
+      } catch {
+        continue; // the phase run's own read records the failure
+      }
+      const produced = await produceTextFile(file, source, infra);
+      if (!produced) continue;
+      prep.preProduced.set(file, produced);
+      consumed.push(file);
+    }
+    const corpusFiles = (inputs.pipelineAnalyzerConfig._infra?.corpusFiles as string[] | undefined) ?? [];
+    const prisma = prismaModelsInCorpus(corpusFiles);
+    prep.prismaModels = prisma.models;
+    consumed.push(...prisma.readFiles);
+    if (!rawDb) return;
+    const fragments: StyleDeclarationsFile[] = [];
+    for (const { result } of prep.preProduced.values()) {
+      fragments.push(...((result.fragments.get('style-declarations') as StyleDeclarationsFile[] | undefined) ?? []));
+    }
+    const theme = tailwindThemeFragment(root);
+    if (theme) fragments.push(theme);
+    try {
+      const written = writeStyleIndex(rawDb, fragments, files, isScoped);
+      logMcpInfo('style-index', 'style index written from the style-declarations fact', { declarations: written, files: fragments.length });
+    } catch (err) {
+      logMcpInfo('style-index', 'style index write failed (continuing)', { error: err instanceof Error ? err.message : String(err) });
+    }
+  };
 }
 
 async function runPhaseModelStage(inputs: {
@@ -1386,7 +1398,7 @@ async function runPhaseModelStage(inputs: {
       projectRoot: root,
       scoped: isScoped,
       corpusFiles: infraConfig.corpusFiles as string[] | undefined,
-      prismaModels: prismaModelsInCorpus((infraConfig.corpusFiles as string[] | undefined) ?? []),
+      prismaModels: prep?.prismaModels ?? prismaModelsInCorpus((infraConfig.corpusFiles as string[] | undefined) ?? []).models,
       // uncovered-risk reads the test files these match for reach (never reports them).
       testGlobs: phaseTestGlobs,
       importVirtualModules: infraConfig.importVirtualModules as string[] | undefined,
@@ -1693,14 +1705,12 @@ async function runPipelineStage(inputs: {
   generatedFiles: readonly string[];
   isScoped: boolean;
   fileAccounting: FileAccounting;
-  styleConsumedFiles: string[];
-  styleContributingFiles: string[] | undefined;
   analyzers: string[];
   provenanceTiming: { totalMs: number };
 }): Promise<PipelineRunResult> {
   const {
     mergedOptions, root, files, corpusFiles, generatedFiles, isScoped, fileAccounting,
-    styleConsumedFiles, styleContributingFiles, analyzers, provenanceTiming,
+    analyzers, provenanceTiming,
   } = inputs;
 
   const analyzerResults: Record<string, AnalyzerResult> = {};
@@ -1744,11 +1754,11 @@ async function runPipelineStage(inputs: {
     fileAccounting.reclassifyConsumedLoaderManifests((pipelineAnalyzerConfig._infra.loaderManifests as string[] | undefined) ?? []);
     const pipelineConfig = buildPipelineConfig({
       mergedOptions, root, files, isScoped, fileAccounting,
-      styleConsumedFiles, styleContributingFiles, analyzers,
+      analyzers,
       auditIndex, pipelineAnalyzerConfig, pipelineVisitors, pipelineReducers,
       pipelineDerivedReducers,
     });
-    const phasePrep = phaseRunSharingParses(pipelineConfig, { mergedOptions, root, files, isScoped, pipelineAnalyzerConfig });
+    const phasePrep = phaseRunSharingParses(pipelineConfig, { mergedOptions, root, files, isScoped, pipelineAnalyzerConfig }, auditIndex?.rawDb);
     try {
       logMcpInfo('analysis', 'running pipeline', { visitorCount: pipelineVisitors.length, reducerCount: pipelineReducers.length, derivedReducerCount: pipelineDerivedReducers.length, fileCount: files.length });
       const pipelineResult = await runPipeline(pipelineConfig, pipelineIndexHandle);
@@ -2408,11 +2418,9 @@ export function createAuditRunner(options: AuditRunnerOptions = {}) {
     // Spec 21: Shared timing accumulator for provenance resolution.
     const provenanceTiming = { totalMs: 0 };
 
-    const { styleConsumedFiles, styleContributingFiles } = await syncStyles(analyzers, root, files, isScoped);
-
     const pipeline = await runPipelineStage({
       mergedOptions, root, files, corpusFiles, generatedFiles, isScoped, fileAccounting,
-      styleConsumedFiles, styleContributingFiles, analyzers, provenanceTiming,
+      analyzers, provenanceTiming,
     });
     const {
       analyzerResults, phaseFindings, phaseIncompleteFacts, phaseReachability, phaseCandidates, receiverResolutions, pipelineCoverage,

@@ -49,10 +49,12 @@ export function prismaModelTables(source: string): PrismaModelTable[] {
  * The models of every `.prisma` file in the corpus. An unreadable file
  * contributes nothing; the accessors it would have mapped stay unresolved.
  * @param corpusFiles The corpus files (absolute paths).
- * @returns Each model once (first declaration wins), across the corpus.
+ * @returns Each model once (first declaration wins), across the corpus, and
+ *   the `.prisma` files read (for file accounting: a schema read is consumed).
  */
-export function prismaModelsInCorpus(corpusFiles: readonly string[]): PrismaModelTable[] {
+export function prismaModelsInCorpus(corpusFiles: readonly string[]): { models: PrismaModelTable[]; readFiles: string[] } {
   const seen = new Map<string, PrismaModelTable>();
+  const readFiles: string[] = [];
   for (const file of corpusFiles) {
     if (!file.endsWith('.prisma')) continue;
     let source: string;
@@ -61,7 +63,8 @@ export function prismaModelsInCorpus(corpusFiles: readonly string[]): PrismaMode
     } catch {
       continue;
     }
+    readFiles.push(file);
     for (const m of prismaModelTables(source)) if (!seen.has(m.accessor)) seen.set(m.accessor, m);
   }
-  return [...seen.values()];
+  return { models: [...seen.values()], readFiles };
 }

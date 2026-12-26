@@ -160,8 +160,8 @@ export function isLuaPath(filePath: string): boolean {
 export const CSS_EXTENSIONS = ['.css', '.scss'];
 /**
  * Markup extensions that carry `<style>` blocks (Spec 42 R1). Discovered so the
- * style indexer can extract their embedded stylesheets; the pipeline itself has
- * no language adapter for them, so they are consumed only by syncStyleIndex.
+ * phase model's markup `style-declarations` producer can read their embedded
+ * stylesheets; no language adapter parses them.
  */
 export const MARKUP_EXTENSIONS = ['.astro', '.vue', '.svelte'];
 /**

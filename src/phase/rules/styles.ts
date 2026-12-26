@@ -21,9 +21,9 @@
  * §15 re-homes the fail-open diagnostic here: when the probe cannot validate but
  * Tailwind is present on disk, the rule emits `undefined-class-disabled` on the
  * `ctx.emitDiagnostic` channel (byte-identical to the deleted `initTailwindProbe`)
- * instead of suppressing outright. The `undefined-class-not-found` coverage gap
- * still has no `Finding` shape — a genuinely-undefined class with no near-miss
- * is a zero-finding case on both paths, never a fail-open.
+ * instead of suppressing outright. A genuinely-undefined class with no
+ * near-miss has no `Finding` shape: it is reported on the same channel as an
+ * `undefined-class-not-found` coverage gap, never a finding.
  *
  * The detector logic is re-homed verbatim from `UniversalStylesAnalyzer.ts` —
  * copied, not imported, because that analyzer is deleted in §15 and the rules
@@ -48,7 +48,7 @@
 
 import type { StyleDeclarationsFile, StylesDeclaration, StylesClassUsage, DefinedClassesFact, StyleMechanism } from '../../facts/styles.js';
 import { declareNeeds } from '../languageCoverage.js';
-import type { RuleDefinition, Finding, ColorValuesFact, ThresholdValues, TailwindClassResolver } from '../types.js';
+import type { AnalysisContext, RuleDefinition, Finding, ColorValuesFact, ThresholdValues, TailwindClassResolver } from '../types.js';
 import { remedyOf } from '../types.js';
 import { ciede2000 } from '../colorMath.js';
 import { DEFAULT_COLOR_DELTA_E } from '../../config/defaults.js';
@@ -1494,15 +1494,15 @@ function collectUndefinedClassCandidates(
 }
 
 /** Flag unresolved class names: a near-miss of a defined class upgrades to a
- *  `severe` rename finding; a non-near-miss is a coverage gap that the legacy
- *  path reports off-ladder (`undefined-class-not-found`) — no `Finding` shape
- *  exists for it here, so the migrated rule drops it (the diagnostic stays on the
- *  legacy path until §15). */
+ *  `severe` rename finding; a non-near-miss is a coverage gap, reported off the
+ *  severity ladder as an `undefined-class-not-found` diagnostic (it never
+ *  gates): the class may be defined by a mechanism the tool does not read. */
 function flagUnresolvedClasses(
   usageEntries: readonly StylesClassUsage[],
   expander: TailwindClassResolver,
   report: StylesViolationReporter,
   suggest: DefinedClassSuggester,
+  emitDiagnostic: AnalysisContext<UndefinedClassNeeds>['emitDiagnostic'],
 ): Finding[] {
   const findings: Finding[] = [];
   for (const u of usageEntries) {
@@ -1512,7 +1512,20 @@ function flagUnresolvedClasses(
     const nearest = suggest(expander.stripVariantPrefix(u.className));
     if (nearest) {
       findings.push(nearMissClassFinding(report, { filePath: u.filePath, line: u.line, className: u.className }, nearest));
+      continue;
     }
+    emitDiagnostic?.({
+      analyzerName: 'styles',
+      kind: 'undefined-class-not-found',
+      message:
+        `Class "${u.className}" was not found in any read stylesheet or ` +
+        `utility set; it may be defined by a framework or runtime mechanism ` +
+        `the tool does not read (Tailwind, CSS modules, styled-components, ` +
+        `or a runtime-generated class), or it may be missing.`,
+      file: u.filePath,
+      line: u.line,
+      details: { className: u.className },
+    });
   }
   return findings;
 }
@@ -1614,7 +1627,7 @@ export const undefinedClassRule: RuleDefinition<UndefinedClassNeeds> = {
       await expander.validateBatch(unresolved.map((u) => u.className));
     }
 
-    const findings = flagUnresolvedClasses(unresolved, expander, makeFinding, suggestDefinedClass(definedClasses));
+    const findings = flagUnresolvedClasses(unresolved, expander, makeFinding, suggestDefinedClass(definedClasses), ctx.emitDiagnostic);
 
     // Spec 45 R5 — "undefined" reads as "not defined in any *read* stylesheet":
     // attach the unread-source list so a near-miss typo names the dialect(s) the

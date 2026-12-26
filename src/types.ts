@@ -400,13 +400,6 @@ export interface ReducerContext {
   readSource?: (filePath: string) => string | undefined;
   /** True when this run is scoped (changed/path-filtered), not a full audit. */
   isScoped?: boolean;
-  /**
-   * In-scope files that contributed style declarations, tokens, or class usage
-   * during the pre-pipeline style-index sync. `undefined` means the sync did not
-   * run (or failed) — reducers must NOT short-circuit on `undefined`. An empty
-   * array means the sync ran and no in-scope file contributed style data.
-   */
-  styleContributingFiles?: string[];
 }
 
 /** Return type from stage-2 visitor visit(). */
@@ -534,19 +527,13 @@ export interface PipelineConfig {
   /** Spec 44: file accounting accumulator owned by the run. */
   fileAccounting?: FileAccounting;
   /**
-   * Spec 44: file paths consumed by layers that run *before* the pipeline
-   * (e.g. the style indexer, which readFileSyncs every discovered file). The
+   * Spec 44: file paths consumed outside stage 2's visitors (the phase model's
+   * read of each text-only file — markup, SQL, env — at the end of stage 2). The
    * pipeline unions these with the paths it observed `readSource` consume, then
    * reclassifies any stage-2 `no adapter`/`no visitor matched` drop in the union
    * as `partially analyzed`.
    */
   consumedFilePaths?: string[];
-  /**
-   * In-scope files that contributed style data during the pre-pipeline style
-   * index sync. Threaded to the styles reducer so it can short-circuit a scoped
-   * run that touches no style-bearing file. Undefined when the sync didn't run.
-   */
-  styleContributingFiles?: string[];
 }
 
 /**
@@ -584,8 +571,8 @@ export type FileDropReason =
 export interface FileAccountingFileEntry {
   filePath: string;
   /** True when the file was dropped at stage 2 (`no adapter` / `no visitor
-   *  matched`) yet still *consumed* (read) by a later layer — the style indexer
-   *  readFileSyncs every discovered file, stage-3 reducers pull source via
+   *  matched`) yet still *consumed* (read) by a later layer — the phase model
+   *  reads each text-only file, stage-3 reducers pull source via
    *  `readSource`. Such a file is "partially analyzed": reached by some layer,
    *  not others, regardless of whether it happened to produce findings. The drop
    *  reason still explains why it wasn't *fully* analyzed. */

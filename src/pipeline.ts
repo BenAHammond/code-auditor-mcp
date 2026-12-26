@@ -533,7 +533,6 @@ function makeReducerContext(
     indexHandle,
     abortSignal: config.abortSignal,
     isScoped: config.isScoped,
-    styleContributingFiles: config.styleContributingFiles,
   };
 }
 
@@ -987,12 +986,13 @@ function buildPipelineResult(opts: {
 
   // Spec 44 R1 follow-up — "partially analyzed" is keyed on *consumption*, not
   // findings. A file dropped at stage 2 (`no adapter` / `no visitor matched`)
-  // that any later layer READ (the style indexer readFileSyncs every discovered
-  // file; stage-3 reducers pull source via `readSource`) was still reached by
+  // that any later layer READ (the phase model reads each text-only file —
+  // markup, SQL, env — after stage 2; stage-3 reducers pull source via
+  // `readSource`) was still reached by
   // that layer — regardless of whether it happened to emit findings. Keying on
   // findings would collapse "clean" and "never looked at" into the same drop
   // label. The consumed set is the union of pre-pipeline consumption
-  // (`config.consumedFilePaths`, the style indexer) and stage-3 reads
+  // (`config.consumedFilePaths`, filled by the stage-2 tail) and stage-3 reads
   // (`stage3.consumedFiles`). Reclassify before the balance assertion; the method
   // no-ops for non-reclassifiable states/reasons.
   if (config.fileAccounting) {

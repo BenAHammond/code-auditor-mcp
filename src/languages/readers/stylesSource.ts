@@ -1,11 +1,11 @@
 /**
  * Spec 68 §3.2 — the TS/JS `style-declarations` FileProcessor extraction.
  *
- * `stylesCss.ts` re-homes the `styles-css` visitor (`.css`/`.scss` via the CSS
- * AST extractors). This module re-homes the *other* half of the style pipeline:
- * the `styles-source` visitor (`createStylesSourceVisitor` in
- * pipelineAdapters.ts), which extracts CSS-in-JS, inline styles, and Tailwind
- * class-attribute declarations from the TS/JS AST stage 1 already parsed.
+ * `stylesCss.ts` reads stylesheets (`.css`/`.scss` via the CSS AST
+ * extractors). This module is the other half: it extracts CSS-in-JS, inline
+ * styles, and Tailwind class-attribute declarations from the TS/JS AST stage 1
+ * already parsed. Like the stylesheet producer, it is the only reader of these
+ * declarations; the style index is written from its output.
  *
  * The visitor's `visit` body was only async to lazy-load `extractDeclarations`
  * / `extractClassUsage` and avoid a circular import; the extraction itself is

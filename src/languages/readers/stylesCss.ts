@@ -1,10 +1,9 @@
 /**
- * Spec 68 §3.2 — the `styles-css` FileProcessor extraction.
+ * Spec 68 §3.2 — the CSS/SCSS `style-declarations` producer.
  *
- * Re-homes `createStylesCssVisitor` (pipelineAdapters.ts) as a pure per-file
- * processor. The visitor's `visit` body was only async to lazy-load the CSS
- * extractors and avoid a circular import; the extraction itself is synchronous
- * and takes the already-parsed AST. This processor calls the three extractors
+ * The only reader of a stylesheet's declarations: the styles rules read its
+ * output as a fact, and the style index (src/styles/styleIndexer.ts) is
+ * written from the same output. It takes the already-parsed AST and calls the three extractors
  * directly — `extractDeclarationsFromCSSAst`, `extractTokensFromCSSAst`,
  * `extractClassUsageFromCSSAst` — and returns the per-file fact the styles
  * rules read (declarations + tokens + classUsage, each with `filePath` baked

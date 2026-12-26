@@ -110,9 +110,8 @@ export interface NormalizedLiteral {
 /**
  * The per-file `style-declarations` fact — the serializable projection of the
  * three arrays the styles pipeline extracts from one CSS/SCSS file: normalized
- * declarations, design tokens (custom properties), and class usage. §3.2
- * re-homes `createStylesCssVisitor` (pipelineAdapters.ts), which emits exactly
- * this trio; the styles rules read all three, so a single flat declaration
+ * declarations, design tokens (custom properties), and class usage. The
+ * styles rules read all three, and the style index is written from them, so a single flat declaration
  * list was never the right shape. Each element carries its own `filePath`, so
  * the corpus-wide fact is the concatenation of per-file fragments and the
  * rules flatten the three sub-arrays. The element shapes are object-literal

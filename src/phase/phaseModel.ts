@@ -384,6 +384,10 @@ export async function runPhaseModelOverFiles(
   const ddl = withholdUnknownOverUnparsedDdl(withheld.findings, (facts.get('ddl-declarations') as SchemaDeclaration[] | undefined) ?? []);
   const findings = ddl.findings;
   const diagnostics = [...analyzed.diagnostics, ...withheld.diagnostics, ...ddl.diagnostics];
+  // Spec 61 R3.4 — a Tailwind config that exists but cannot be read statically
+  // leaves the style facts without its theme: say so once per run.
+  const tailwindGap = infra.projectRoot && facts.has('style-declarations') ? loadTailwindConfig(infra.projectRoot).diagnostic : undefined;
+  if (tailwindGap) diagnostics.push(tailwindGap);
   return {
     findings,
     diagnostics,
@@ -915,6 +919,27 @@ export async function produceFromParse(
   const format = formatFor(file);
   if (formatTraits(format).textOnly) return null;
   const parsed = withRunInputs({ file, format, source, ast, adapter, ...(infra.projectRoot ? { projectRoot: infra.projectRoot } : {}) }, infra);
+  const fileKinds = fileFactKindsFor(neededFactKinds(activeRules(infra.enabledRules)));
+  return { source, result: await produceFileFacts(file, parsed, fileKinds, undefined) };
+}
+
+/**
+ * Produce a text-only file's phase facts (markup, SQL, env: no grammar, no
+ * AST) from its source, for the phase run to reuse rather than read it again.
+ *
+ * @param file - The file path.
+ * @param source - The file's text.
+ * @param infra - The run inputs the producers read.
+ * @returns The file's facts, or null when its format parses a grammar.
+ */
+export async function produceTextFile(
+  file: string,
+  source: string,
+  infra: Pick<PhaseInfra, 'projectRoot' | 'enabledRules' | 'sqlDialect' | 'vendorSurfaces'>,
+): Promise<PreProducedFile | null> {
+  const format = formatFor(file);
+  if (!formatTraits(format).textOnly) return null;
+  const parsed = withRunInputs({ file, format, source, ...(infra.projectRoot ? { projectRoot: infra.projectRoot } : {}) }, infra);
   const fileKinds = fileFactKindsFor(neededFactKinds(activeRules(infra.enabledRules)));
   return { source, result: await produceFileFacts(file, parsed, fileKinds, undefined) };
 }
