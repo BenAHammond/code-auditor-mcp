@@ -5,23 +5,19 @@
  */
 
 import { getTailwindExpander } from '../styles/tailwindUtilityExpander.js';
-import type { TailwindClassOptions, TailwindClassResolver } from './types.js';
+import type { TailwindClassResolver } from './types.js';
 
 /**
  * A resolver provider bound to one project root.
  *
  * @param projectRoot - The project the resolver reads, if known.
- * @returns A function that initialises the shared expander with the given
- *   options and returns it.
+ * @returns A function that initialises the shared expander for the project
+ *   and returns it.
  */
-export function tailwindClassesFor(projectRoot: string | undefined): (options: TailwindClassOptions) => Promise<TailwindClassResolver> {
-  return async (options) => {
+export function tailwindClassesFor(projectRoot: string | undefined): () => Promise<TailwindClassResolver> {
+  return async () => {
     const expander = getTailwindExpander();
-    await expander.init({
-      projectRoot,
-      useProjectConfig: true,
-      customClasses: options.customClasses ? new Set(options.customClasses) : undefined,
-    });
+    await expander.init({ projectRoot, useProjectConfig: true });
     return expander;
   };
 }

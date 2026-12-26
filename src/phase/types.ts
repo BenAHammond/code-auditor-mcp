@@ -1023,7 +1023,7 @@ export type AnalysisContext<N extends Needs> = {
  *  the facts (an external tool, the project's setup). Analyze never sees them. */
 export type HostServices = {
   /** The project's Tailwind class resolver (src/phase/tailwindClasses.ts). */
-  readonly tailwindClasses: (options: TailwindClassOptions) => Promise<TailwindClassResolver>;
+  readonly tailwindClasses: () => Promise<TailwindClassResolver>;
 };
 
 /** A prepare step's context: the analysis context plus the host's services. */
@@ -1432,10 +1432,4 @@ export interface TailwindClassResolver {
   resolve(className: string): UtilityClassResolution;
   /** The class name without its variant prefixes (`md:hover:`). */
   stripVariantPrefix(className: string): string;
-}
-
-/** Options for binding a resolver to the project. */
-export interface TailwindClassOptions {
-  /** Extra class names configured as valid. */
-  readonly customClasses?: ReadonlySet<string>;
 }

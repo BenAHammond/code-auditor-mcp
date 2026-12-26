@@ -1554,17 +1554,6 @@ function flagUnresolvedClasses(
   return findings;
 }
 
-/** The config surface `undefined-class` reads (the `tailwindClasses` custom set
- *  that seeds the expander's validation cache when no compile-probe is present). */
-interface UndefinedClassConfig {
-  tailwindClasses?: string[];
-}
-
-function resolveUndefinedClassConfig(t: ThresholdValues): UndefinedClassConfig {
-  const tailwindClasses = (t as Record<string, unknown>).tailwindClasses;
-  return { tailwindClasses: Array.isArray(tailwindClasses) ? (tailwindClasses as string[]) : undefined };
-}
-
 /** `styles/undefined-class` reads the class-usage half of `style-declarations`
  *  plus the corpus `defined-classes` catalog and the `unread-style-sources`
  *  list — a different fact set than the eight rules above, so it carries its
@@ -1597,10 +1586,7 @@ export const undefinedClassRule: RuleDefinition<UndefinedClassNeeds> = {
    *  answers reach the rule as data. */
   async prepare(ctx): Promise<TailwindClassVerdicts> {
     const { unresolved } = undefinedClassUsages(ctx.facts);
-    const cfg = resolveUndefinedClassConfig(ctx.thresholds);
-    const expander = await ctx.tailwindClasses({
-      customClasses: cfg.tailwindClasses ? new Set(cfg.tailwindClasses) : undefined,
-    });
+    const expander = await ctx.tailwindClasses();
     const setup = {
       configFailed: expander.configFailed,
       configFailureReason: expander.configFailureReason,

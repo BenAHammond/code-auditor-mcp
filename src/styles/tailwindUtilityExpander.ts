@@ -92,9 +92,6 @@ export interface TailwindExpanderConfig {
   projectRoot?: string;
   /** If true, attempt to load and use project Tailwind config. */
   useProjectConfig?: boolean;
-  /** User-supplied class names (use when useProjectConfig would fail —
-   *  the caller pre-resolves and passes them in). */
-  customClasses?: Set<string>;
   /** Explicit project CSS containing @theme blocks (Shadcn, custom themes).
    *  When omitted, the expander auto-discovers CSS files with @theme in
    *  the project root. Pass this when the caller already has the CSS
@@ -123,7 +120,6 @@ export interface TailwindExpanderConfig {
  */
 export class TailwindUtilityExpander {
   private probe: TailwindProbe | null = null;
-  private customClasses: Set<string> | null = null;
   private _configFailed = false;
   private _configFailureReason: string | null = null;
   private _hasTailwindConfig = false;
@@ -143,7 +139,6 @@ export class TailwindUtilityExpander {
     this._configFailureReason = null;
     this._hasTailwindConfig = false;
     this._tailwindConfigPath = null;
-    this.customClasses = config.customClasses ?? null;
 
     if (config.useProjectConfig && config.projectRoot) {
       this.probe = new TailwindProbe();
@@ -263,10 +258,7 @@ export class TailwindUtilityExpander {
    * @returns The full set of all validated classes.
    */
   async validateBatch(candidates: string[]): Promise<Set<string>> {
-    if (!this.probe?.ready) {
-      // No probe — use custom classes only
-      return this.customClasses ?? new Set();
-    }
+    if (!this.probe?.ready) return new Set();
     return this.probe.validateBatch(candidates);
   }
 
@@ -280,11 +272,6 @@ export class TailwindUtilityExpander {
   resolve(className: string): UtilityClassResolution {
     // 1. Check probe cache
     if (this.probe?.isCached(className)) {
-      return { valid: true, tier: 'probe' };
-    }
-
-    // 2. Check custom (user-supplied) classes
-    if (this.customClasses?.has(className)) {
       return { valid: true, tier: 'probe' };
     }
 
@@ -349,10 +336,10 @@ export class TailwindUtilityExpander {
     const opacity = parseInt(suffix, 10);
     if (opacity < 0 || opacity > 100) return null;
 
-    // Prefix must be a known utility — check against probe cache
-    // and custom classes (structural check isn't enough here because
-    // "foo-bar/50" should not match unless "foo-bar" is valid).
-    if (this.probe?.isCached(prefix) || this.customClasses?.has(prefix)) {
+    // Prefix must be a known utility — check against the probe cache
+    // (structural check isn't enough here because "foo-bar/50" should not
+    // match unless "foo-bar" is valid).
+    if (this.probe?.isCached(prefix)) {
       return { valid: true, tier: 'probe' };
     }
 
@@ -418,7 +405,6 @@ export class TailwindUtilityExpander {
   /** Reset state (useful for testing). */
   reset(): void {
     this.probe = null;
-    this.customClasses = null;
     this._configFailed = false;
     this._configFailureReason = null;
     this._hasTailwindConfig = false;
