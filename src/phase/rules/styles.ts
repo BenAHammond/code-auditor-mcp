@@ -130,6 +130,8 @@ interface StyleTokenRow {
   value: string;
   file_path: string;
   mechanism: string;
+  /** Defined under a theme or condition, not as the token's base value. */
+  theme_override?: boolean;
 }
 
 /** The camelCase fact → the legacy analyzer's snake_case row. `normalized_value`
@@ -163,6 +165,7 @@ function flattenTokens(files: readonly StyleDeclarationsFile[]): StyleTokenRow[]
     value: t.value,
     file_path: t.filePath,
     mechanism: t.mechanism,
+    ...(t.themeOverride ? { theme_override: true } : {}),
   });
   return out;
 }
@@ -575,7 +578,9 @@ export function matchBypassToken(
  * Skips the bundled Tailwind palette (not the project's tokens) and alias
  * tokens whose value is another token's `var(--…)`: an alias holds no raw value
  * a declaration could duplicate, and keying it would read `--alias: var(--base)`
- * backwards as "var(--base) should be --alias".
+ * backwards as "var(--base) should be --alias". A token with a base definition
+ * (`:root`) is keyed by its base value only: its `.dark` or media-query override
+ * is a per-theme state, so a raw value equal to it alone is not the token.
  * @param tokens - The project's style tokens.
  * @returns The lookup.
  */
@@ -583,8 +588,10 @@ export function buildTokenValueMap(
   tokens: StyleTokenRow[],
 ): Map<string, BypassToken[]> {
   const tokenValueMap = new Map<string, BypassToken[]>();
+  const hasBase = new Set(tokens.filter((t) => !t.theme_override).map((t) => t.name));
   for (const t of tokens) {
     if (t.file_path === 'built-in defaults') continue;
+    if (t.theme_override && hasBase.has(t.name)) continue;
     const key = normalizeForTokenMatch(t.value);
     if (VAR_REFERENCE.test(key)) continue;
     const normalizedTokenVal = normalizeValue(t.value, '__token__');

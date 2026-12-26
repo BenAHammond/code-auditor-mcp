@@ -40,6 +40,9 @@ const GAP_APP = {
 /** The brand token declared at a repo root that is itself a package. */
 const ROOT_BRAND = { 'package.json': APP_MANIFEST, 'tokens.css': BRAND_TOKENS, 'page.css': BRAND_PAGE };
 
+/** A token whose dark theme overrides its base value. */
+const THEMED_INK = { 'tokens.css': ':root {\n  --ink: #354150;\n}\n\n.dark {\n  --ink: white;\n}\n' };
+
 /** Token cases by rule ID. */
 export const TOKEN_CASES: CaseSamples = {
   'styles/token-bypass': {
@@ -72,9 +75,16 @@ export const TOKEN_CASES: CaseSamples = {
       bypass('the app\'s own stylesheet is told the app\'s spacing token', 'app/src/page.css', '.p {\n  inset: 3px;\n}\n',
         GAP_APP, { count: 1, mentions: ['var(--gap-sm)'] }),
       bypass('a stylesheet in a plain subdirectory of the declaring package is told', 'site/memo.css', MEMO, ROOT_BRAND, { count: 2 }),
+      bypass('a raw value equal to a themed token\'s base value is told', 'page.css', '.y {\n  color: #354150;\n}\n', THEMED_INK,
+        { count: 1, mentions: ['--ink'] }),
+      bypass('a token defined only under a theme selector still matches', 'page.css', '.y {\n  color: #0a0b0c;\n}\n',
+        { 'tokens.css': '.dark {\n  --night: #0a0b0c;\n}\n' }, { count: 1, mentions: ['--night'] }),
     ],
     valid: [
       bypass('a separate Jekyll site (its own Gemfile) is not told the app\'s spacing token', 'site/memo.css', '.m {\n  inset: 3px;\n}\n', GAP_APP),
+      bypass('a raw value equal only to a token\'s .dark override is not that token', 'page.css', '.x {\n  background-color: white;\n}\n', THEMED_INK),
+      bypass('nor one equal only to its prefers-color-scheme override', 'page.css', '.x {\n  background-color: white;\n}\n',
+        { 'tokens.css': ':root {\n  --ink: #354150;\n}\n\n@media (prefers-color-scheme: dark) {\n  :root {\n    --ink: white;\n  }\n}\n' }),
     ],
   },
 };

@@ -632,6 +632,28 @@ export function extractDeclarationsFromCSSAst(
   return declarations;
 }
 
+/** Selectors a custom property is declared on as the document's own value. */
+const BASE_SELECTORS = new Set([':root', 'html', ':host']);
+
+/**
+ * Whether a custom-property declaration is a per-theme or conditional
+ * override: inside a rule whose selectors are not all base selectors
+ * (`.dark`, `[data-theme="x"]`), or inside `@media` / `@supports`. `@layer`
+ * passes through; `@theme` (Tailwind v4) is a base definition.
+ */
+function isThemeOverride(decl: ASTNode, adapter: LanguageAdapter, sourceCode: string): boolean {
+  for (let n = adapter.getParent(decl); n; n = adapter.getParent(n)) {
+    if (n.type === 'media_statement' || n.type === 'supports_statement') return true;
+    if (n.type === 'rule_set') {
+      const selectors = n.children?.find((c) => c.type === 'selectors');
+      if (!selectors) continue;
+      const parts = getSelectorText(selectors, sourceCode).split(',').map((s) => s.trim()).filter(Boolean);
+      if (parts.length === 0 || parts.some((s) => !BASE_SELECTORS.has(s))) return true;
+    }
+  }
+  return false;
+}
+
 /**
  * Extract CSS custom property tokens from a parsed CSS AST.
  *
@@ -668,6 +690,7 @@ export function extractTokensFromCSSAst(
         value,
         filePath,
         mechanism: 'css-custom-property',
+        ...(isThemeOverride(decl, adapter, sourceCode) ? { themeOverride: true } : {}),
       });
     }
   }

@@ -61,6 +61,10 @@ export interface StyleToken {
   filePath: string;
   /** The mechanism that defined the token ('css-custom-property' | 'tailwind-theme'). */
   mechanism: 'css-custom-property' | 'tailwind-theme';
+  /** Defined under a theme or condition (`.dark`, `[data-theme=…]`,
+   *  `@media (prefers-color-scheme: …)`), not on `:root` / `html` / `@theme`:
+   *  a per-theme state of the token, not its value. */
+  themeOverride?: boolean;
   usageCount?: number;
   bypassCount?: number;
 }
@@ -168,6 +172,8 @@ export type StylesToken = {
   value: string;
   filePath: string;
   mechanism: 'css-custom-property' | 'tailwind-theme';
+  /** See {@link StyleToken.themeOverride}. */
+  themeOverride?: boolean;
   usageCount?: number;
   bypassCount?: number;
 };
