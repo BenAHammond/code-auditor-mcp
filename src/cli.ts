@@ -3820,10 +3820,11 @@ coverageCmd
   .command('by-risk', { isDefault: true })
   .description('Show coverage rate by risk decile')
   .option('--json', OPTION_OUTPUT_AS_JSON)
-  .action(async (options: { json?: boolean }) => {
+  .option('--project-root <path>', 'Project whose coverage to report', process.cwd())
+  .action(async (options: { json?: boolean; projectRoot: string }) => {
     try {
       const { generateCoverageReport } = await import('./coverage/coverageService.js');
-      const report = await generateCoverageReport();
+      const report = await generateCoverageReport(options.projectRoot);
 
       if (options.json) {
         process.stdout.write(JSON.stringify(report, null, 2) + '\n');

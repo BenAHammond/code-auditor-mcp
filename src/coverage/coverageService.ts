@@ -78,8 +78,9 @@ export async function importCoverageFile(
 
   const { lineCoverage, filesImported } = await COVERAGE_READERS[format](raw, projectRoot);
 
-  // Query all indexed functions from the DB and match against coverage
-  const db = CodeIndexDB.getInstance();
+  // Query the project's own indexed functions and match against coverage —
+  // the index of `projectRoot`, not of the directory the command ran from.
+  const db = CodeIndexDB.getInstance(undefined, projectRoot);
   await db.initialize();
 
   const allFunctions = (db as any).rawDb
@@ -159,11 +160,12 @@ export function matchFunctionsToCoverage(
 }
 
 /**
- * Generate a coverage report from the DB.
+ * Generate a coverage report from the project's index.
+ * @param projectRoot - The project whose index to report on (default: the current directory's project).
  * @returns Function totals, the covered rate, coverage by risk decile, the
  *   untested top-decile functions, and whether the import is stale.
  */
-export async function generateCoverageReport(): Promise<{
+export async function generateCoverageReport(projectRoot?: string): Promise<{
   totalFunctions: number;
   coveredFunctions: number;
   coverageRate: number;
@@ -176,7 +178,7 @@ export async function generateCoverageReport(): Promise<{
   }>;
   staleImport: boolean;
 }> {
-  const db = CodeIndexDB.getInstance();
+  const db = CodeIndexDB.getInstance(undefined, projectRoot);
   await db.initialize();
 
   const byRiskDecile = db.coverage.getCoverageByRiskDecile(10);
