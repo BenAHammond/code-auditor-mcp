@@ -16,32 +16,17 @@
  */
 
 import path from 'node:path';
-import type { ModuleRoot } from '../facts/graph.js';
+import type { ModuleResolutionOptions } from '../languages/languageSupportTypes.js';
 import { perLanguage } from './languageSupport.js';
 import type { ReachabilityFact, UnprovenModule } from './types.js';
 import type { FileImportsFact } from '../facts/imports.js';
 import { isModuleEntryPoint, hasUnresolvedDynamicImports } from '../core/moduleEntryPoints.js';
 
 /** The corpus inputs the reachability computation needs (mirrors ClReachabilityOptions). */
-export interface ReachabilityOptions {
-  /** Full corpus file set (unfiltered discovery list) for alias resolution. */
-  corpusFiles: ReadonlySet<string>;
-  /** Virtual-module specifiers (exact match); absent means each module system's default. */
-  virtualModules?: readonly string[];
-  /** tsconfig `paths` + `baseUrl` for `@/` alias resolution. */
-  tsconfigAliases?: {
-    pathPatterns?: readonly string[];
-    paths?: Readonly<Record<string, readonly string[]>>;
-    baseUrl?: string;
-  };
+export interface ReachabilityOptions extends ModuleResolutionOptions {
   /** Absolute paths reachable only through a manifest — package.json entries and
    *  the Lua files a WoW addon's `.toc` loads (entry points). */
   packageEntryPoints?: ReadonlySet<string>;
-  /** Absolute project root. */
-  projectRoot: string;
-  /** The corpus's module roots (Go: its go.mod files). When absent each
-   *  language reads its own from disk (tests pass them directly). */
-  moduleRoots?: readonly ModuleRoot[];
 }
 
 /**

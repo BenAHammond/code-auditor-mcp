@@ -1,11 +1,19 @@
 /**
  * The interfaces each language implements for the phase's per-language
- * concerns (see `phase/languageSupport.ts`, the one table that picks an
- * implementation by language). Types only.
+ * concerns. Each language declares its LanguageSupport in its own folder;
+ * `languages/index.ts` lists them and `phase/languageSupport.ts` picks one by
+ * language. Types only.
  */
 import type { FunctionIndexFact } from '../facts/functionIndex.js';
-import type { ImportedCall } from '../facts/calls.js';
-import type { PackageImport } from '../facts/imports.js';
+import type { FloatingCall, ImportedCall } from '../facts/calls.js';
+import type { ExportSymbolFact, ImportSpecifiersFact, PackageImport } from '../facts/imports.js';
+import type { GoPackageBindingFact } from '../facts/packageBindings.js';
+import type { ModuleLinkFact, ModuleRoot } from '../facts/graph.js';
+import type { Entity } from '../facts/entities.js';
+import type { SpecifierResolution, HeritageFieldResolver } from '../core/provenance/rootClassification.js';
+import type { ReaderFile } from './readerFile.js';
+import type { LanguagePolicy } from './policies.js';
+import type { LanguageIdioms } from './idioms.js';
 
 /** Resolve a call a function makes to the functions it reaches (by declared
  *  types and imports, per language: `buildGoCallResolver`, `buildTsCallResolver`). */
@@ -242,3 +250,95 @@ export interface ModuleSystem {
 export type StaticExtractResult =
   | { resolved: true; value: unknown }
   | { resolved: false; reason: string; node?: { line: number; column: number } };
+
+/** What a language's module resolver reads for one run. */
+export interface ModuleResolutionOptions {
+  /** Full corpus file set (unfiltered discovery list) for alias resolution. */
+  corpusFiles: ReadonlySet<string>;
+  /** Virtual-module specifiers (exact match); absent means each module system's default. */
+  virtualModules?: readonly string[];
+  /** tsconfig `paths` + `baseUrl` for `@/` alias resolution. */
+  tsconfigAliases?: {
+    pathPatterns?: readonly string[];
+    paths?: Readonly<Record<string, readonly string[]>>;
+    baseUrl?: string;
+  };
+  /** Absolute project root. */
+  projectRoot: string;
+  /** The corpus's module roots (Go: its go.mod files). When absent each
+   *  language reads its own from disk (tests pass them directly). */
+  moduleRoots?: readonly ModuleRoot[];
+}
+
+/** Resolves one language's import specifiers to the run's files. */
+export interface ModuleResolver {
+  /**
+   * @param dep - The specifier as written.
+   * @param sourceFile - The importing file.
+   * @returns The run's files it names (none when it leaves the run).
+   */
+  resolve(dep: string, sourceFile: string): string[];
+}
+
+/** The facts a call resolver is built from. */
+export interface CallResolutionInputs {
+  readonly functions: readonly FunctionIndexFact[];
+  readonly packageBindings: readonly GoPackageBindingFact[];
+  readonly importSpecifiers: readonly ImportSpecifiersFact[];
+  readonly exportSymbols: readonly ExportSymbolFact[];
+  readonly projectRoot: string;
+}
+
+/** One language's implementations of the phase's per-language concerns. */
+export interface LanguageSupport {
+  /** The language id. */
+  readonly language: string;
+  /** The language's remedy wording and conventions (languages/idioms.ts). */
+  readonly idioms?: LanguageIdioms;
+  /** Where the language is judged differently on purpose; absent → DEFAULT_LANGUAGE_POLICY. */
+  readonly policy?: LanguagePolicy;
+  /** Builds the language's module resolver for one reachability run. */
+  modules(options: ModuleResolutionOptions): ModuleResolver;
+  /** Builds the language's call resolver: a call name in a function → the functions it may reach. */
+  calls(inputs: CallResolutionInputs): CallResolver;
+  /** A fresh reader of the deprecation notes the language's imported calls resolve to. */
+  deprecations(): DeprecationNotes;
+  /** A fresh judge of the language's package imports against their manifests. */
+  dependencies(): DependencyJudgement;
+  /** A method is reached by its name alone (Go), not only through `this` from its own class (TypeScript). */
+  readonly methodsReachableByName: boolean;
+  /** Whether an import specifier names a package rather than a project file. */
+  isPackageSpecifier(specifier: string): boolean;
+  /** A SQL template with each package-constant mark replaced by that constant's
+   *  text (Go: names a sibling file declares); unchanged where the language has none. */
+  fillPackageConstants(template: string, constantSql: ReadonlyMap<string, string>): string;
+  /** Builds the run's surface of validators imported from other modules, or
+   *  none when the language's SQL sites are never settled that way. */
+  guardSurface?(exportFacts: readonly ExportSymbolFact[], projectRoot: string, scoped: boolean): GuardSurface;
+  /** The floating calls that return a promise, read from each callee's
+   *  declaring module; absent for a language with no floating-call facts. */
+  promiseReturning?<C extends FloatingCall & { readonly file: string }>(calls: readonly C[], projectRoot: string): C[];
+  /** Module → module links resolved from the language's own load forms
+   *  (Lua: `require` and addon-namespace uses); absent when its imports are
+   *  resolved as module specifiers instead. */
+  moduleLinks?(entities: readonly Entity[], projectRoot: string): ModuleLinkFact[];
+  /** How the language's test files are read for the test-function index. */
+  readonly testFiles: {
+    /** A test file in the run is already in the run's function index (so it is not read again). */
+    readonly indexedInRun: boolean;
+    /** The functions a parsed test file contributes. */
+    read(file: ReaderFile): FunctionIndexFact[];
+  };
+  /** The module paths the language's files in `files` belong to (Go: their go.mod modules); none for a language without modules. */
+  modulePaths(projectRoot: string, files: ReadonlySet<string>): string[];
+  /** The scope whose files share bindings, so a name bound in one is in reach
+   *  in all (Go: the package directory); null when a file's bindings are its own. */
+  bindingScope(file: string): string | null;
+  /** Where an import specifier of a file-scoped receiver resolves: an in-repo
+   *  file, a vendor declaration, or unresolved; absent → the language's
+   *  receivers resolve by package instead. */
+  resolveImport?(specifier: string, importer: string, files: ReadonlySet<string>, projectRoot: string | undefined, aliases: ImportAliases | undefined): SpecifierResolution;
+  /** The run's reader of class fields a receiver inherits from a declaration
+   *  outside the repository; absent or null when the language has none. */
+  heritageFields?(projectRoot: string | undefined, declaredPackages: ReadonlySet<string> | undefined): HeritageFieldResolver | null;
+}

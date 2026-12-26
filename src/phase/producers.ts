@@ -54,16 +54,12 @@ import {
   countSecretCandidates,
   countQuerySites,
 } from '../languages/syntaxCounts.js';
-import { TYPESCRIPT_FACTS } from '../languages/typescript/facts.js';
-import { GO_FACTS } from '../languages/go/facts.js';
-import { LUA_FACTS } from '../languages/lua/facts.js';
-import { CSS_FACTS } from '../languages/css/facts.js';
 import type { FactSupply } from '../languages/languageFacts.js';
+import { LANGUAGE_FACT_SUPPLIERS } from '../languages/index.js';
 import type { ReaderFile } from '../languages/readerFile.js';
 import { extractFileSymbols } from '../languages/readers/fileSymbols.js';
 import { extractFunctionIndex } from '../languages/readers/functionIndex.js';
 import { extractQuerySiteCandidates } from '../languages/readers/querySiteCandidates.js';
-import { extractReactComponents } from '../languages/typescript/reactComponents.js';
 import type { ModuleLinkFact } from '../facts/graph.js';
 import { findSilencedChecks } from '../languages/readers/silencedChecks.js';
 import { findTypeEscapes } from '../languages/readers/typeEscapes.js';
@@ -236,7 +232,7 @@ const KIND_DEFAULTS: { readonly [K in FileFactKind]?: KindDefault<K> } = {
   'loop-query-candidates': { read: extractLoopQueryRawCandidates },
   'loop-calls': { none: noOracle('no independent count says which loop calls repeat per item') },
   'dynamic-sql': { read: extractDynamicSql },
-  'react-component': { read: (f) => [extractReactComponents(f)], measured: measuredJsxElements },
+  'react-component': { measured: measuredJsxElements },
   'file-header': { none: SINGLE_OBJECT },
   'silenced-checks': {
     read: (f) => ofFile(f.file, findSilencedChecks(f.ast.root, f.source, f.adapter, f.file)),
@@ -316,7 +312,7 @@ const TEXT_FORMAT_FACTS = [
 ] as const;
 
 /** Every language's and text format's declaration, in registration order. */
-const FACT_SUPPLIERS = [TYPESCRIPT_FACTS, GO_FACTS, LUA_FACTS, CSS_FACTS, ...TEXT_FORMAT_FACTS] as const;
+const FACT_SUPPLIERS = [...LANGUAGE_FACT_SUPPLIERS, ...TEXT_FORMAT_FACTS] as const;
 
 /** Any one supplier's declaration. */
 type Supplier = (typeof FACT_SUPPLIERS)[number];

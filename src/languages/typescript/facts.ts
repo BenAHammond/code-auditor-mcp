@@ -17,6 +17,7 @@ import { findMockedSubjects } from './mockedSubjects.js';
 import { findConditionalAssertions } from './conditionalAssertions.js';
 import { findDroppedErrors } from './droppedErrors.js';
 import { extractTsLoopCalls } from './loopCalls.js';
+import { extractReactComponents } from './reactComponents.js';
 import { getLanguageFromPath } from '../../utils/fileDiscovery.js';
 
 /** The fact kinds the TypeScript family supplies, assembled into the producer table by src/phase/producers.ts. */
@@ -50,7 +51,7 @@ export const TYPESCRIPT_FACTS = {
     'loop-query-candidates': { count: C.loopQueries },
     'loop-calls': { read: extractTsLoopCalls },
     'dynamic-sql': { count: countDynamicSql },
-    'react-component': { count: C.jsxElements },
+    'react-component': { read: (f) => [extractReactComponents(f)], count: C.jsxElements },
     'file-header': { read: readTypeScriptFileHeader },
     'silenced-checks': {},
     'type-escapes': {},

@@ -1,210 +1,25 @@
 /**
  * What each source language supplies to the phase's cross-file steps, in one
  * place. A step asks `supportFor(language)` (or `supportForFile`) for the
- * concern it needs and names no language itself; adding a language means
- * adding its entry here, built from its own readers and resolvers.
- *
- * Each concern is a small interface. A language not listed takes the
- * TypeScript entry, as every non-Go, non-Lua file did before the concerns were
- * named.
+ * concern it needs and names no language itself. Each language declares its
+ * LanguageSupport in its own folder and `languages/index.ts` lists them; this
+ * module only picks an entry. A language not listed takes the default entry.
  */
 
-import type { SpecifierResolution, HeritageFieldResolver } from '../core/provenance/rootClassification.js';
-import { resolveSpecifier, makeHeritageResolver } from '../languages/typescript/specifierResolution.js';
 import { formatFor } from './formats.js';
 import type { AstFile, FactShapes, FloatingCallFact } from './types.js';
-import { extractFunctionIndex, extractTestFileRoot } from '../languages/readers/functionIndex.js';
-import type { CallResolver, DependencyJudgement, DeprecationNotes, GuardSurface, ImportAliases } from '../languages/languageSupportTypes.js';
-import { isPackageSpecifier } from '../languages/typescript/moduleSpecifier.js';
-import { tsGuardSurface } from '../languages/typescript/importedGuards.js';
-import { fillGoPackageNames } from '../languages/go/goSqlSafety.js';
-import { TsDependencyJudge } from '../languages/typescript/dependencyJudge.js';
-import { GoDependencyJudge } from '../languages/go/dependencyJudge.js';
-import { TsDeprecationNotes } from '../languages/typescript/deprecationNotes.js';
-import { GoDeprecationNotes } from '../languages/go/deprecationNotes.js';
-import path from 'node:path';
-import { TS_MODULE_SYSTEM } from '../languages/typescript/moduleSystem.js';
-import { resolveLuaRequire, resolveLuaModuleEdges } from '../languages/lua/luaModules.js';
-import { readGoModules, resolveGoImport } from '../languages/go/goModules.js';
-import { buildGoCallResolver } from '../languages/go/callResolution.js';
-import { buildTsCallResolver } from '../languages/typescript/callResolution.js';
-import { PACKAGE_SCOPED_MODEL } from '../languages/go/receiverModel.js';
-import { FILE_SCOPED_MODEL } from '../languages/typescript/receiverModel.js';
-import type { ReceiverModel } from '../languages/provenance/receiverModel.js';
-import { DEFAULT_LANGUAGE_POLICY, type LanguagePolicy } from '../languages/policies.js';
+import type { CallResolver, CallResolutionInputs, GuardSurface, LanguageSupport } from '../languages/languageSupportTypes.js';
 import type { LanguageIdioms } from '../languages/idioms.js';
-import { TYPESCRIPT_IDIOMS } from '../languages/typescript/idioms.js';
-import { GO_IDIOMS } from '../languages/go/idioms.js';
-import { LUA_IDIOMS } from '../languages/lua/idioms.js';
-import { GO_POLICY } from '../languages/go/policy.js';
-import { LUA_POLICY } from '../languages/lua/policy.js';
-import type { ReachabilityOptions } from './reachability.js';
-import type { FunctionIndexFact } from '../facts/functionIndex.js';
-import type { GoPackageBindingFact } from '../facts/packageBindings.js';
+import type { ReceiverModel } from '../languages/provenance/receiverModel.js';
+import { LANGUAGE_SUPPORTS, DEFAULT_LANGUAGE_SUPPORT, LANGUAGE_SUPPORT_ALIASES, RECEIVER_MODELS } from '../languages/index.js';
+import { DEFAULT_LANGUAGE_POLICY, type LanguagePolicy } from '../languages/policies.js';
 import type { ImportSpecifiersFact, ExportSymbolFact } from '../facts/imports.js';
 import type { ModuleLinkFact } from '../facts/graph.js';
-import { asyncFloatingCalls } from '../languages/typescript/floatingPromises.js';
 
 /** One entity of the run's cross-language-entities fact. */
 type CrossLanguageEntity = FactShapes['cross-language-entities'][number];
 
-/** Resolves one language's import specifiers to the run's files. */
-export interface ModuleResolver {
-  /**
-   * @param dep - The specifier as written.
-   * @param sourceFile - The importing file.
-   * @returns The run's files it names (none when it leaves the run).
-   */
-  resolve(dep: string, sourceFile: string): string[];
-}
-
-/** The facts a call resolver is built from. */
-export interface CallResolutionInputs {
-  readonly functions: readonly FunctionIndexFact[];
-  readonly packageBindings: readonly GoPackageBindingFact[];
-  readonly importSpecifiers: readonly ImportSpecifiersFact[];
-  readonly exportSymbols: readonly ExportSymbolFact[];
-  readonly projectRoot: string;
-}
-
-/** One language's implementations of the phase's per-language concerns. */
-export interface LanguageSupport {
-  /** The language id. */
-  readonly language: string;
-  /** The language's remedy wording and conventions (languages/idioms.ts). */
-  readonly idioms?: LanguageIdioms;
-  /** Where the language is judged differently on purpose; absent → DEFAULT_LANGUAGE_POLICY. */
-  readonly policy?: LanguagePolicy;
-  /** Builds the language's module resolver for one reachability run. */
-  modules(options: ReachabilityOptions): ModuleResolver;
-  /** Builds the language's call resolver: a call name in a function → the functions it may reach. */
-  calls(inputs: CallResolutionInputs): CallResolver;
-  /** A fresh reader of the deprecation notes the language's imported calls resolve to. */
-  deprecations(): DeprecationNotes;
-  /** A fresh judge of the language's package imports against their manifests. */
-  dependencies(): DependencyJudgement;
-  /** A method is reached by its name alone (Go), not only through `this` from its own class (TypeScript). */
-  readonly methodsReachableByName: boolean;
-  /** Whether an import specifier names a package rather than a project file. */
-  isPackageSpecifier(specifier: string): boolean;
-  /** A SQL template with each package-constant mark replaced by that constant's
-   *  text (Go: names a sibling file declares); unchanged where the language has none. */
-  fillPackageConstants(template: string, constantSql: ReadonlyMap<string, string>): string;
-  /** Builds the run's surface of validators imported from other modules, or
-   *  none when the language's SQL sites are never settled that way. */
-  guardSurface?(exportFacts: readonly ExportSymbolFact[], projectRoot: string, scoped: boolean): GuardSurface;
-  /** The floating calls that return a promise, read from each callee's
-   *  declaring module; absent for a language with no floating-call facts. */
-  promiseReturning?(calls: readonly FloatingCallFact[], projectRoot: string): FloatingCallFact[];
-  /** Module → module links resolved from the language's own load forms
-   *  (Lua: `require` and addon-namespace uses); absent when its imports are
-   *  resolved as module specifiers instead. */
-  moduleLinks?(entities: readonly CrossLanguageEntity[], projectRoot: string): ModuleLinkFact[];
-  /** How the language's test files are read for the test-function index. */
-  readonly testFiles: {
-    /** A test file in the run is already in the run's function index (so it is not read again). */
-    readonly indexedInRun: boolean;
-    /** The functions a parsed test file contributes. */
-    read(file: AstFile): FunctionIndexFact[];
-  };
-  /** The module paths the language's files in `files` belong to (Go: their go.mod modules); none for a language without modules. */
-  modulePaths(projectRoot: string, files: ReadonlySet<string>): string[];
-  /** The scope whose files share bindings, so a name bound in one is in reach
-   *  in all (Go: the package directory); null when a file's bindings are its own. */
-  bindingScope(file: string): string | null;
-  /** Where an import specifier of a file-scoped receiver resolves: an in-repo
-   *  file, a vendor declaration, or unresolved; absent → the language's
-   *  receivers resolve by package instead. */
-  resolveImport?(specifier: string, importer: string, files: ReadonlySet<string>, projectRoot: string | undefined, aliases: ImportAliases | undefined): SpecifierResolution;
-  /** The run's reader of class fields a receiver inherits from a declaration
-   *  outside the repository; absent or null when the language has none. */
-  heritageFields?(projectRoot: string | undefined, declaredPackages: ReadonlySet<string> | undefined): HeritageFieldResolver | null;
-}
-
-const TYPESCRIPT: LanguageSupport = {
-  language: 'typescript',
-  idioms: TYPESCRIPT_IDIOMS,
-  resolveImport: resolveSpecifier,
-  heritageFields: makeHeritageResolver,
-  modules: (options) => ({
-    resolve(dep, sourceFile) {
-      const { classification, resolvedPath } = TS_MODULE_SYSTEM.classify(dep, sourceFile, {
-        corpusFiles: options.corpusFiles,
-        virtualModules: options.virtualModules,
-        pathAliases: options.tsconfigAliases,
-        projectRoot: options.projectRoot,
-      });
-      return classification === 'internal-resolved' && resolvedPath ? [resolvedPath] : [];
-    },
-  }),
-  calls: (inputs) => buildTsCallResolver(inputs.functions, inputs.importSpecifiers, inputs.exportSymbols, inputs.projectRoot),
-  deprecations: () => new TsDeprecationNotes(),
-  dependencies: () => new TsDependencyJudge(),
-  methodsReachableByName: false,
-  isPackageSpecifier: (specifier) => isPackageSpecifier(specifier),
-  fillPackageConstants: (template) => template,
-  guardSurface: (exportFacts, projectRoot, scoped) => tsGuardSurface(exportFacts, projectRoot, scoped),
-  promiseReturning: (calls, projectRoot) => asyncFloatingCalls(calls, projectRoot),
-  testFiles: { indexedInRun: false, read: (file) => extractTestFileRoot(file) },
-  modulePaths: () => [],
-  bindingScope: () => null,
-};
-
-const GO: LanguageSupport = {
-  language: 'go',
-  idioms: GO_IDIOMS,
-  policy: GO_POLICY,
-  modules: (options) => {
-    // A package is a directory: an import names every file of one.
-    const filesByDir = new Map<string, string[]>();
-    for (const f of options.corpusFiles) {
-      if (supportForFile(f) !== GO) continue;
-      const dir = path.dirname(f);
-      const files = filesByDir.get(dir);
-      if (files) files.push(f);
-      else filesByDir.set(dir, [f]);
-    }
-    const modules = filesByDir.size === 0 ? [] : options.moduleRoots ?? readGoModules(options.projectRoot, options.corpusFiles);
-    return { resolve: (dep, sourceFile) => resolveGoImport(dep, modules, filesByDir, sourceFile) };
-  },
-  calls: (inputs) => buildGoCallResolver(
-    inputs.functions,
-    inputs.packageBindings,
-    readGoModules(inputs.projectRoot, inputs.packageBindings.map((b) => b.file)),
-  ),
-  deprecations: () => new GoDeprecationNotes(),
-  dependencies: () => new GoDependencyJudge(),
-  methodsReachableByName: true,
-  // Go modules forbid relative imports: every other path names a package.
-  isPackageSpecifier: (specifier) => !specifier.startsWith('.'),
-  fillPackageConstants: (template, constantSql) => fillGoPackageNames(template, constantSql),
-  testFiles: { indexedInRun: true, read: (file) => extractFunctionIndex(file) },
-  modulePaths: (projectRoot, files) => readGoModules(projectRoot, files).map((m) => m.path),
-  bindingScope: (file) => path.dirname(file),
-};
-
-const LUA: LanguageSupport = {
-  ...TYPESCRIPT,
-  language: 'lua',
-  idioms: LUA_IDIOMS,
-  policy: LUA_POLICY,
-  moduleLinks: (entities, projectRoot) => resolveLuaModuleEdges(
-    entities.flatMap((e) => (e.metadata?.luaModule ? [{ file: e.file, ...e.metadata.luaModule }] : [])),
-    projectRoot,
-  ),
-  modules: (options) => ({
-    resolve(dep, sourceFile) {
-      const target = resolveLuaRequire(dep, sourceFile, options.corpusFiles, options.projectRoot);
-      return target ? [target] : [];
-    },
-  }),
-};
-
-/** The languages with their own entry. */
-const LANGUAGE_SUPPORT: Readonly<Record<string, LanguageSupport>> = { typescript: TYPESCRIPT, go: GO, lua: LUA };
-
-/** Language ids read by another language's entry: JavaScript by the TypeScript support. */
-const LANGUAGE_ALIASES: Readonly<Record<string, string>> = { javascript: 'typescript' };
+export type { LanguageSupport, ModuleResolver, CallResolutionInputs, ModuleResolutionOptions } from '../languages/languageSupportTypes.js';
 
 /**
  * A language's idioms, by language id.
@@ -213,7 +28,7 @@ const LANGUAGE_ALIASES: Readonly<Record<string, string>> = { javascript: 'typesc
  * @returns Its idioms, or undefined for a language that registers none.
  */
 export function idiomsForLanguage(language: string): LanguageIdioms | undefined {
-  return LANGUAGE_SUPPORT[LANGUAGE_ALIASES[language] ?? language]?.idioms;
+  return LANGUAGE_SUPPORTS[LANGUAGE_SUPPORT_ALIASES[language] ?? language]?.idioms;
 }
 
 /**
@@ -223,7 +38,7 @@ export function idiomsForLanguage(language: string): LanguageIdioms | undefined 
  * @returns Its policy, or DEFAULT_LANGUAGE_POLICY for a language that states none.
  */
 export function policyForLanguage(language: string): LanguagePolicy {
-  return LANGUAGE_SUPPORT[LANGUAGE_ALIASES[language] ?? language]?.policy ?? DEFAULT_LANGUAGE_POLICY;
+  return LANGUAGE_SUPPORTS[LANGUAGE_SUPPORT_ALIASES[language] ?? language]?.policy ?? DEFAULT_LANGUAGE_POLICY;
 }
 
 /**
@@ -240,10 +55,10 @@ export function resolvesReceiversByPackage(language: string): boolean {
  * A language's support.
  *
  * @param language - The language id (a fact's `language`).
- * @returns Its entry, or the TypeScript entry for a language without one.
+ * @returns Its entry, or the default entry for a language without one.
  */
 export function supportFor(language: string): LanguageSupport {
-  return LANGUAGE_SUPPORT[language] ?? TYPESCRIPT;
+  return LANGUAGE_SUPPORTS[language] ?? DEFAULT_LANGUAGE_SUPPORT;
 }
 
 /**
@@ -251,11 +66,11 @@ export function supportFor(language: string): LanguageSupport {
  * (`formatFor`, the one extension table).
  *
  * @param file - The file path.
- * @returns Its format's entry; the TypeScript entry for a format with none of
+ * @returns Its format's entry; the default entry for a format with none of
  *   its own (tsx, javascript, and non-code formats).
  */
 export function supportForFile(file: string): LanguageSupport {
-  return LANGUAGE_SUPPORT[formatFor(file)] ?? TYPESCRIPT;
+  return LANGUAGE_SUPPORTS[formatFor(file)] ?? DEFAULT_LANGUAGE_SUPPORT;
 }
 
 /**
@@ -316,12 +131,6 @@ export function perLanguage<T>(build: (support: LanguageSupport) => T): (file: s
     return value;
   };
 }
-
-/** The two receiver models, by the resolution a language's policy names. */
-const RECEIVER_MODELS: Readonly<Record<LanguagePolicy['receiverModel'], ReceiverModel>> = {
-  'package-scoped': PACKAGE_SCOPED_MODEL,
-  'file-scoped': FILE_SCOPED_MODEL,
-};
 
 /**
  * A format's receiver model, as its language policy names it (a format with no

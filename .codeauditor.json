@@ -43,9 +43,9 @@
       "id": "phase-picks-languages-through-registries",
       "kind": "module-boundary",
       "severity": "critical",
-      "message": "src/phase/ is language-neutral orchestration: it reaches a language's code only through the registries (languageSupport.ts picks an implementation by language; producers.ts picks a reader by fact kind and format). A language's implementation belongs in src/languages/<language>/, behind an interface in src/languages/languageSupportTypes.ts (or, for receiver resolution, src/languages/provenance/receiverModel.ts).",
-      "from": "src/phase/!(languageSupport|producers|*.spec|*.test).ts",
-      "to": "src/languages/@(go|typescript|lua)/**"
+      "message": "src/phase/ is language-neutral orchestration: it names no language and imports nothing from a language's folder. Each language registers its LanguageSupport and fact readers in src/languages/index.ts, which languageSupport.ts and producers.ts read. A language's implementation belongs in src/languages/<language>/, behind an interface in src/languages/languageSupportTypes.ts (or, for receiver resolution, src/languages/provenance/receiverModel.ts).",
+      "from": "src/phase/**/!(*.spec|*.test).ts",
+      "to": "src/languages/@(go|typescript|lua|css)/**"
     },
     {
       "id": "rules-touch-no-disk:node:fs",
