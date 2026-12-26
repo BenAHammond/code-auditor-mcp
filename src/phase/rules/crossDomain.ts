@@ -434,6 +434,8 @@ function detectReadNeverWritten(
   // A table the project declares as defined elsewhere (`schema.knownTables`,
   // `schema.schemas`) is written by that other system.
   for (const t of resolution?.tables ?? []) if (isDeclaredExternal(t.source)) writes.add(t.name);
+  // A view's rows come from its defining query: reading it is the point.
+  for (const t of resolution?.tables ?? []) if (t.view) writes.add(t.name);
 
   const candidates = usages
     .filter((u) => u.usageType === 'select' && nonQb.has(u.tableName) && !writes.has(u.tableName))

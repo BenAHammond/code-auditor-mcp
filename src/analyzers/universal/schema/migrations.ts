@@ -79,8 +79,63 @@ export interface ReplayedDdl {
     primaryKeyColumns: string[];
     notNullColumns: string[];
     foreignKeys: DdlForeignKey[];
+    /** The relation is a view. */
+    view?: true;
   }>;
   dropProvenance: Map<string, DropProvenanceEntry>;
+}
+
+/**
+ * One migration file's drop provenance: which tables it dropped and the
+ * genuinely new tables it introduced beside them (evidence of a successor). A
+ * relation created and dropped within the same file is a self-contained
+ * fixture — a scratch table a test or script creates, uses, then tears down —
+ * so it stays known (a view stays a view) and its provenance is cleared.
+ *
+ * @param ddlFile The file's path and ops.
+ * @param before The known tables before this file replayed.
+ * @param state The replay's live table set, view set and provenance map, updated in place.
+ */
+function recordDropProvenance(
+  ddlFile: { filePath: string; ops: readonly MigrationOp[] },
+  before: ReadonlySet<string>,
+  state: { knownTables: Set<string>; views: Set<string>; dropProvenance: Map<string, DropProvenanceEntry> },
+): void {
+  const { knownTables, views, dropProvenance } = state;
+  // Genuinely-new tables introduced by this migration (excludes rename/rebuild
+  // churn like `ALTER … RENAME TO x_old` + re-CREATE of the same name).
+  const createdHere: string[] = [];
+  const createdTables = new Set<string>();
+  const createdViews = new Set<string>();
+  const droppedTables = new Set<string>();
+  for (const op of ddlFile.ops) {
+    const t = stripIdentifier(op.table);
+    if (op.op === 'CREATE') {
+      createdTables.add(t);
+      if (op.view) createdViews.add(t);
+      if (!before.has(t)) createdHere.push(t);
+    } else if (op.op === 'DROP') {
+      droppedTables.add(t);
+    }
+  }
+  for (const op of ddlFile.ops) {
+    const t = stripIdentifier(op.table);
+    if (op.op === 'DROP') {
+      dropProvenance.set(t, { migrationFile: ddlFile.filePath, createdInSameMigration: createdHere });
+    } else if (op.op === 'CREATE') {
+      dropProvenance.delete(t);
+    }
+  }
+  // Created and dropped here: teardown, not a migration.
+  for (const t of createdTables) {
+    if (droppedTables.has(t)) {
+      knownTables.add(t);
+      if (createdViews.has(t)) views.add(t);
+      if (dropProvenance.get(t)?.migrationFile === ddlFile.filePath) {
+        dropProvenance.delete(t);
+      }
+    }
+  }
 }
 
 /**
@@ -157,6 +212,8 @@ export function replayDdlDeclarations(
   const notNullColumnsByTable = new Map<string, string[]>();
   const foreignKeysByTable = new Map<string, DdlForeignKey[]>();
   const dropProvenance = new Map<string, DropProvenanceEntry>();
+  /** The live relations whose last CREATE was a view. */
+  const views = new Set<string>();
   /** Whether a live table of this name (compared case-insensitively) was last
    *  declared by a migration. */
   const migrationDeclares = (name: string): boolean => {
@@ -186,6 +243,7 @@ export function replayDdlDeclarations(
         // `MODEL_EVENTS` is the same name as a migration's `model_events`.
         if (!isMigrationPath(ddlFile.filePath) && migrationDeclares(t)) continue;
         knownTables.add(t);
+        if (op.view) views.add(t); else views.delete(t);
         sourceFile.set(t, ddlFile.filePath);
         columnsByTable.set(t, [...(ddlFile.tableColumns?.[t] ?? [])]);
         uniqueColumnsByTable.set(t, [...(ddlFile.uniqueColumns?.[t] ?? [])]);
@@ -196,6 +254,7 @@ export function replayDdlDeclarations(
         foreignKeysByTable.set(t, [...(ddlFile.foreignKeys?.[t] ?? [])]);
       } else if (op.op === 'DROP') {
         knownTables.delete(t);
+        views.delete(t);
       } else {
         const nt = stripIdentifier(op.newTable!);
         knownTables.delete(t);
@@ -244,40 +303,7 @@ export function replayDdlDeclarations(
       });
     }
 
-    // Genuinely-new tables introduced by this migration (excludes rename/rebuild
-    // churn like `ALTER … RENAME TO x_old` + re-CREATE of the same name).
-    const createdHere: string[] = [];
-    const createdTables = new Set<string>();
-    const droppedTables = new Set<string>();
-    for (const op of ddlFile.ops) {
-      const t = stripIdentifier(op.table);
-      if (op.op === 'CREATE') {
-        createdTables.add(t);
-        if (!before.has(t)) createdHere.push(t);
-      } else if (op.op === 'DROP') {
-        droppedTables.add(t);
-      }
-    }
-    for (const op of ddlFile.ops) {
-      const t = stripIdentifier(op.table);
-      if (op.op === 'DROP') {
-        dropProvenance.set(t, { migrationFile: ddlFile.filePath, createdInSameMigration: createdHere });
-      } else if (op.op === 'CREATE') {
-        dropProvenance.delete(t);
-      }
-    }
-    // A table created and dropped within this same file is a self-contained
-    // fixture — a scratch table a test or script creates, uses, then tears
-    // down. Its DROP is teardown, not a migration: keep it known and clear the
-    // drop provenance this file recorded for it.
-    for (const t of createdTables) {
-      if (droppedTables.has(t)) {
-        knownTables.add(t);
-        if (dropProvenance.get(t)?.migrationFile === ddlFile.filePath) {
-          dropProvenance.delete(t);
-        }
-      }
-    }
+    recordDropProvenance(ddlFile, before, { knownTables, views, dropProvenance });
   }
 
   const netTables: Array<{
@@ -289,6 +315,7 @@ export function replayDdlDeclarations(
     primaryKeyColumns: string[];
     notNullColumns: string[];
     foreignKeys: DdlForeignKey[];
+    view?: true;
   }> = [];
   for (const name of knownTables) {
     netTables.push({
@@ -300,6 +327,7 @@ export function replayDdlDeclarations(
       primaryKeyColumns: primaryKeyColumnsByTable.get(name) ?? [],
       notNullColumns: notNullColumnsByTable.get(name) ?? [],
       foreignKeys: foreignKeysByTable.get(name) ?? [],
+      ...(views.has(name) ? { view: true as const } : {}),
     });
   }
 
@@ -377,6 +405,8 @@ export function parseMigrationOps(source: string, dialect: Dialect | null): Migr
   for (const op of virtualTableCreateOps(source)) {
     ops.push(op);
   }
+  // A view is a relation code reads; the table readers above skip it.
+  ops.push(...SQL_READER.ddlViewOps(source));
   return ops;
 }
 

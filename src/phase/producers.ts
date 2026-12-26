@@ -557,7 +557,7 @@ export const CORPUS_PRODUCERS = {
           notNull: nn.has(c.toLowerCase()),
           foreignKey: fk.get(c.toLowerCase()) ?? null,
         }));
-        return { name: t.name, source: t.source, columns };
+        return { name: t.name, source: t.source, columns, ...(t.view ? { view: true as const } : {}) };
       });
       // §5 parity: merge the config-declared external tables the legacy schema
       // reducer added to the known-table set (`knownTables` + `schemas`). Without

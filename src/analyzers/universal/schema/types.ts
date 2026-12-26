@@ -61,6 +61,8 @@ export type MigrationOp = {
   newTable?: string;
   /** For a CREATE, the schema qualifying the new table. */
   schema?: string;
+  /** The relation is a view: readable, its rows come from its defining query. */
+  view?: true;
 };
 
 /** A single re-export statement from a barrel file. */

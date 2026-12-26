@@ -6,7 +6,7 @@
  * implementation.
  */
 import type { SqlReader } from '../sqlReaderTypes.js';
-import { ddlSoleUniqueColumns, parseSqlProgramTolerant, ddlColumnDefinitions, ddlForeignKeys, ddlMigrationOps, ddlConstraintColumns, ddlDroppedConstraintNames, ddlNamedUniqueConstraints, ddlTableNames, isDdlStatement, parseSql, isSqlEvidence, DEFAULT_SQL_DIALECT, extractTableNames, maxJoinedTables, selectedColumns, whereFacts, isWriteStatement, isMassWriteStatement, isUpsertStatement, whereColumnRefs, whereKeyPlaceholders, whereBindsCallerValue, insertTargetTable, isDdlStatementKind, rawInsertColumnsFromAst, parseWarehouseProgram, collectTypedRelations, routineBodyRelations, sqlFileWrites } from './sqlAst.js';
+import { ddlSoleUniqueColumns, parseSqlProgramTolerant, ddlColumnDefinitions, ddlForeignKeys, ddlMigrationOps, ddlViewOps, ddlConstraintColumns, ddlDroppedConstraintNames, ddlNamedUniqueConstraints, ddlTableNames, isDdlStatement, parseSql, isSqlEvidence, DEFAULT_SQL_DIALECT, extractTableNames, maxJoinedTables, selectedColumns, whereFacts, isWriteStatement, isMassWriteStatement, isUpsertStatement, whereColumnRefs, whereKeyPlaceholders, whereBindsCallerValue, insertTargetTable, isDdlStatementKind, rawInsertColumnsFromAst, parseWarehouseProgram, collectTypedRelations, routineBodyRelations, sqlFileWrites } from './sqlAst.js';
 import { NO_DRIVER_REASON, detectDialect, detectWarehouseDialect } from './dialectDetection.js';
 import { toolOwnedTables } from './toolTables.js';
 import { hasSqlTag, SQL_TAG_NAMES, DB_BINDING_NAMES, DB_WRAPPER_NAMES } from './sqlTags.js';
@@ -18,6 +18,7 @@ export const SQL_READER: SqlReader = {
   ddlColumnDefinitions,
   ddlForeignKeys,
   ddlMigrationOps,
+  ddlViewOps,
   ddlConstraintColumns,
   ddlDroppedConstraintNames,
   ddlNamedUniqueConstraints,

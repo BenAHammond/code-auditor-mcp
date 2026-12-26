@@ -2760,6 +2760,40 @@ export interface DdlMigrationOp {
   readonly newTable?: string;
   /** For a CREATE, the schema qualifying the new table (`app` in `app.users`). */
   readonly schema?: string;
+  /** The relation is a view: readable, its rows come from its defining query. */
+  readonly view?: true;
+}
+
+/** A `CREATE [OR REPLACE] [TEMP|MATERIALIZED …] VIEW [IF NOT EXISTS] …` or
+ *  `DROP [MATERIALIZED] VIEW [IF EXISTS] …` statement: its verb and the rest. */
+const VIEW_DDL = /^(create|drop)\s+(?:or\s+replace\s+)?(?:(?:temp|temporary|materialized|recursive)\s+)*view\s+(?:if\s+(?:not\s+)?exists\s+)?([\s\S]+)$/i;
+
+/** A possibly qualified, possibly quoted relation name at the start of a text. */
+const RELATION_NAME = /^\s*((?:(?:"[^"]+"|`[^`]+`|\[[^\]]+\]|[A-Za-z_][\w$]*)\.)*(?:"[^"]+"|`[^`]+`|\[[^\]]+\]|[A-Za-z_][\w$]*))/;
+
+/**
+ * The views a migration creates and drops, in statement order. A view is a
+ * relation code reads like a table, so the catalog must know it; the table
+ * readers skip it on purpose (it declares no stored table, and its defining
+ * query is not a write), so it is read here from the statement text.
+ *
+ * @param sql The migration's SQL text.
+ * @returns One CREATE op per created view and one DROP op per dropped view, each marked `view`.
+ */
+export function ddlViewOps(sql: string): DdlMigrationOp[] {
+  const ops: DdlMigrationOp[] = [];
+  for (const part of splitSqlStatements(stripComments(sql))) {
+    const m = VIEW_DDL.exec(part.trim());
+    if (!m) continue;
+    const create = m[1].toLowerCase() === 'create';
+    for (const raw of create ? [m[2]] : m[2].split(',')) {
+      const name = RELATION_NAME.exec(raw)?.[1];
+      if (!name) continue;
+      const parts = name.split('.');
+      ops.push({ op: create ? 'CREATE' : 'DROP', table: parts[parts.length - 1], view: true });
+    }
+  }
+  return ops;
 }
 
 interface ColumnDefinitionLike {

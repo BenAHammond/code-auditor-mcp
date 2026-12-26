@@ -238,6 +238,8 @@ export type MigrationOpFact = {
   newTable?: string;
   /** For a CREATE, the schema qualifying the new table. */
   schema?: string;
+  /** The relation is a view: readable, its rows come from its defining query. */
+  view?: true;
 };
 
 /**
@@ -481,6 +483,8 @@ export type ResolutionTable = {
   name: string;
   source: string;
   columns: ReadonlyArray<ResolutionColumn>;
+  /** A view: readable, never written by code (its rows come from its defining query). */
+  view?: true;
 };
 
 /** One class declaration, resolved to what it extends/implements in-repo. */

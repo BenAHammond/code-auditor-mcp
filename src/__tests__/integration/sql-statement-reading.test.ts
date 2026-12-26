@@ -96,6 +96,7 @@ const SQLITE_MIGRATION = [
   "CREATE VIRTUAL TABLE notes_fts USING fts5(body, workspace_id UNINDEXED, tokenize = 'porter unicode61');",
   'PRAGMA foreign_keys = ON;',
   'CREATE VIEW recent_log AS SELECT id FROM log;',
+  'CREATE VIEW IF NOT EXISTS gone_view AS SELECT id FROM log;',
   "CREATE TRIGGER log_note AFTER INSERT ON log BEGIN UPDATE log SET note = 'a; b' WHERE id = NEW.id; END;",
   'DROP INDEX IF EXISTS log_idx;',
   'ALTER TABLE log ADD COLUMN extra TEXT;',
@@ -117,6 +118,7 @@ const SQLITE_PARSES: Statement[] = [
   ['upsert do update', 'INSERT INTO log (id, note) VALUES (?, ?) ON CONFLICT (id) DO UPDATE SET note = excluded.note'],
   ['on conflict text in a string', "INSERT INTO log (id, note) VALUES (?, 'ON CONFLICT')"],
   ['added column', 'SELECT extra FROM log WHERE id = ?'],
+  ['a view reads as a relation', 'SELECT id FROM recent_log WHERE id = ?'],
 ];
 
 /** Statements each hiding one undeclared table in a different position. */
@@ -136,6 +138,7 @@ const SQLITE_TABLE_POSITIONS: Statement[] = [
   ['cte alias read from a subquery', 'WITH mine AS (SELECT id FROM log WHERE id = ?) SELECT id FROM mine WHERE id IN (SELECT id FROM mine)'],
   ['table after a collate retry', 'SELECT id FROM ghost_collate WHERE note = ? COLLATE NOCASE'],
   ['fts table after a match retry', 'SELECT rowid FROM ghost_fts WHERE ghost_fts MATCH ?'],
+  ['a view a later migration drops', 'SELECT id FROM gone_view WHERE id = ?'],
 ];
 
 /** The undeclared tables SQLITE_TABLE_POSITIONS hides — and no CTE name. */
@@ -219,6 +222,7 @@ describe('how the audit reads SQL statements', () => {
       'package.json': JSON.stringify({ name: 'lite', dependencies: { 'better-sqlite3': '^11.0.0' } }),
       'migrations/001_init.sql': SQLITE_MIGRATION,
       'migrations/002_seed.sql': "INSERT INTO log (id, note) VALUES (1, '{{SEED}}');\n",
+      'migrations/003_drop_view.sql': 'DROP VIEW IF EXISTS gone_view;\n',
       'src/queries.ts': queryFile(["import Database from 'better-sqlite3';", "const db = new Database('app.db');", ''],
         (sql) => `db.prepare(${JSON.stringify(sql)}).all()`, sqliteStatements),
     }, 'src/queries.ts', sqliteStatements);
@@ -241,8 +245,15 @@ describe('how the audit reads SQL statements', () => {
   });
 
   it('a table is read in every position it can hide in, and a CTE name is never a table', () => {
+    const notUnknown = ['cte alias read from a subquery', 'a view a later migration drops'];
     expect(sqlite.flagged('unknown-table')).toEqual(
-      SQLITE_TABLE_POSITIONS.map(([label]) => label).filter((l) => l !== 'cte alias read from a subquery').sort());
+      SQLITE_TABLE_POSITIONS.map(([label]) => label).filter((l) => !notUnknown.includes(l)).sort());
+  });
+
+  it('a view the migrations create is a readable relation nothing need write; a dropped view is stale', () => {
+    expect(sqlite.flagged('unknown-table')).not.toContain('a view reads as a relation');
+    expect(sqlite.messages('cross-domain/read-never-written').filter((m) => m.includes("'recent_log'"))).toEqual([]);
+    expect(sqlite.flagged('stale-table-reference')).toEqual(['a view a later migration drops']);
   });
 
   it('only a real predicate, HAVING or LIMIT filters a read; WHERE 1=1 and WHERE TRUE do not; only an UPDATE is a mass write', () => {
