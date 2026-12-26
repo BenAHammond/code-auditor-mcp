@@ -1240,6 +1240,7 @@ export function classifyLoopQueries(
         loopLine: cand.loopLine,
         depth: cand.depth,
         writes: statementWritesRows(cand.sqlArg),
+        invariant: cand.loops.length > 0 && !cand.loops[0].argumentsVary,
       });
     }
   }

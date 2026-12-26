@@ -50,6 +50,9 @@ export type LoopCallFact = {
   loopLine: number;
   /** How many loops repeat it. */
   depth: number;
+  /** None of the call's arguments can change from pass to pass of that loop
+   *  (see `LoopPass.argumentsVary`): it asks the same thing every pass. */
+  invariant?: boolean;
 };
 
 export type ImportSpecifiersFact = {

@@ -920,14 +920,23 @@ const loopQuery: RuleDefinition<LoopQueryNeeds> = {
         ? `Call inside loop${depthMsg} (loop at line ${q.loopLine}) runs a database query each pass: ` +
           `${q.reaches.through.join(' → ')}, query at ${basename(dirname(q.reaches.file))}/${basename(q.reaches.file)}:${q.reaches.line}. `
         : `Database query inside loop${depthMsg} (loop at line ${q.loopLine}). `;
+      // A read whose arguments never change asks the same thing every pass:
+      // the fix is to ask once, not to batch. A write still runs each pass.
+      const sameEachPass = q.invariant === true && !q.writes;
       out.push({
         ruleId: 'loop-query',
         severity: 'severe',
-        message: problem + 'It runs once per item, an N+1 round trip.',
-        suggestion: (q.writes
-          ? 'Write the rows in one statement after the loop: a multi-row INSERT (`VALUES (…), (…)`), or the driver\'s bulk copy.'
-          : 'Read every row the loop needs in one query before it (`WHERE id = ANY($1)` / `IN (…)`, or a join), then look them up in memory.') +
-          ' If one query per item is deliberate (a bounded, concurrent per-item fetch), dismiss this finding with that reason (`code-audit dismiss <fingerprint> --reason "…"`).',
+        message: problem + (sameEachPass
+          ? 'None of its arguments changes in the loop, so it fetches the same thing on every pass.'
+          : 'It runs once per item, an N+1 round trip.'),
+        suggestion: (sameEachPass
+          ? `Call it once before the loop (line ${q.loopLine}), keep the result in a variable, and use that inside the loop.`
+          : q.writes
+            ? 'Write the rows in one statement after the loop: a multi-row INSERT (`VALUES (…), (…)`), or the driver\'s bulk copy.'
+            : 'Read every row the loop needs in one query before it (`WHERE id = ANY($1)` / `IN (…)`, or a join), then look them up in memory.') +
+          (sameEachPass
+            ? ' If it must run every pass (its result changes while the loop runs), dismiss this finding with that reason (`code-audit dismiss <fingerprint> --reason "…"`).'
+            : ' If one query per item is deliberate (a bounded, concurrent per-item fetch), dismiss this finding with that reason (`code-audit dismiss <fingerprint> --reason "…"`).'),
         file: q.file,
         line: q.line,
         column: q.column,

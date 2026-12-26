@@ -128,6 +128,14 @@ const GO_BINDING_LISTS: BindingLists = {
   range_clause: (n) => n.childForFieldName('left')?.namedChildren ?? [],
 };
 
+/** What a Go loop binds for itself: the function bindings, plus a select
+ *  case's received value (`case v := <-ch`) and a type switch's alias. */
+const GO_LOOP_BINDING_LISTS: BindingLists = {
+  ...GO_BINDING_LISTS,
+  receive_statement: (n) => n.childForFieldName('left')?.namedChildren ?? [],
+  type_switch_statement: (n) => n.childForFieldName('alias')?.namedChildren ?? [],
+};
+
 // ---------------------------------------------------------------------------
 // Source code storage
 // ---------------------------------------------------------------------------
@@ -728,13 +736,14 @@ class GoPredicates extends GoExtraction {
     const last = statements?.namedChildren.filter((c) => c && c.type !== 'comment').at(-1);
     const endsInExit = last?.type === 'return_statement' || last?.type === 'break_statement';
     const writes = goWrittenNames(n);
+    const binds = boundNames(node, GO_LOOP_BINDING_LISTS, 'identifier');
     const range = n.namedChildren.find((c) => c?.type === 'range_clause');
     const waitsEachPass = goWaitsEachPass(statements?.namedChildren ?? []);
-    if (range) return { walks: goRangesOverLiteral(range.childForFieldName('right')) ? 'literal' : 'data', endsInExit, writes, waitsEachPass };
+    if (range) return { walks: goRangesOverLiteral(range.childForFieldName('right')) ? 'literal' : 'data', endsInExit, writes, binds, waitsEachPass };
     const clause = n.namedChildren.find((c) => c?.type === 'for_clause');
     const drainsPages = goDrainsPages(statements?.namedChildren ?? []);
-    if (clause && goCountedBySource(clause)) return { walks: 'literal', endsInExit, writes, waitsEachPass };
-    return { walks: clause?.childForFieldName('condition') ? 'data' : 'none', endsInExit, writes, drainsPages, waitsEachPass };
+    if (clause && goCountedBySource(clause)) return { walks: 'literal', endsInExit, writes, binds, waitsEachPass };
+    return { walks: clause?.childForFieldName('condition') ? 'data' : 'none', endsInExit, writes, binds, drainsPages, waitsEachPass };
   }
 
   isStringLiteral(node: ASTNode): boolean {

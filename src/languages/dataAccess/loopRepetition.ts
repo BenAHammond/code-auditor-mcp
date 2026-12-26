@@ -23,13 +23,15 @@ export type { LoopPass } from '../../facts/dataAccess.js';
  * @returns One pass per loop, in the same order.
  */
 export function loopPasses(call: ASTNode, loops: readonly ASTNode[], adapter: LanguageAdapter, sourceCode: string): LoopPass[] {
-  const args = callArgumentNames(call, adapter, sourceCode);
+  const { names: args, allNames, makesCall } = callArguments(call, adapter, sourceCode);
   return loops.map((loop) => {
     const shape = adapter.describeLoop(loop);
+    const advancesArgument = [...args].some((name) => shape.writes.has(name));
     return {
       walks: shape.walks,
       endsInExit: shape.endsInExit,
-      advancesArgument: [...args].some((name) => shape.writes.has(name)),
+      advancesArgument,
+      argumentsVary: makesCall || [...allNames].some((name) => shape.writes.has(name) || shape.binds.has(name)),
       drainsPages: shape.drainsPages ?? false,
       waitsEachPass: shape.waitsEachPass ?? false,
     };
@@ -105,28 +107,55 @@ export function statementHasNoSetForm(call: ASTNode, adapter: LanguageAdapter, s
 /** A `?` value standing where a statement names a table. */
 const SPLICED_RELATION = /\b(FROM|JOIN|INTO|UPDATE|TABLE)(\s+)\?(?=\s|$|;|\))/gi;
 
-/** The identifiers in a call's arguments (everything but its callee). */
-function callArgumentNames(call: ASTNode, adapter: LanguageAdapter, sourceCode: string): Set<string> {
+/**
+ * What a call is made from, for asking whether it is the same every pass:
+ * - `names`: the identifiers in its arguments, the values a loop can advance;
+ * - `allNames`: those and the ones in its callee chain, whose receiver and
+ *   chained arguments (`item.load()`, `db.prepare(sql).bind(id)`) vary as much;
+ * - `makesCall`: some argument makes a call of its own (`time.Now()`,
+ *   `next()`), whose value can differ every pass whatever it names. The calls
+ *   that build the chain itself (`db.prepare(sql)` under `.bind(id).first()`)
+ *   are not such calls.
+ */
+function callArguments(call: ASTNode, adapter: LanguageAdapter, sourceCode: string): { names: Set<string>; allNames: Set<string>; makesCall: boolean } {
   const callee = getCallExpressionCallee(call, adapter);
+  const spine = calleeSpine(call, adapter);
   const names = new Set<string>();
-  const visit = (__n: ASTNode): void => {
-    // Iterative: a deep tree must not overflow the stack. Each node's queued
-    // children are visited after it, in the order the body queued them.
-    const __stack: [ASTNode][] = [[__n]];
-    while (__stack.length > 0) {
-      const [n] = __stack.pop() as [ASTNode];
-      const __next: [ASTNode][] = [];
-      const __queue = (q0: ASTNode): void => { __next.push([q0]); };
-      ((): void => {
-        if (adapter.isIdentifier(n)) names.add(adapter.getNodeText(n, sourceCode));
-        for (const child of adapter.getChildren(n)) __queue(child);
-      })();
-      for (let i = __next.length - 1; i >= 0; i--) __stack.push(__next[i]);
+  const allNames = new Set<string>();
+  let makesCall = false;
+  const visit = (root: ASTNode, inArguments: boolean): void => {
+    // Iterative: a deep tree must not overflow the stack.
+    const stack: ASTNode[] = [root];
+    while (stack.length > 0) {
+      const n = stack.pop() as ASTNode;
+      if (adapter.isIdentifier(n)) {
+        const name = adapter.getNodeText(n, sourceCode);
+        allNames.add(name);
+        if (inArguments) names.add(name);
+      }
+      if (!spine.has(n.range[0] * 1e7 + n.range[1]) && adapter.callTarget(n) !== null) makesCall = true;
+      for (const child of adapter.getChildren(n)) stack.push(child);
     }
   };
   for (const child of adapter.getChildren(call)) {
-    if (callee && child.range[0] === callee.range[0] && child.range[1] === callee.range[1]) continue;
-    visit(child);
+    const isCallee = callee !== null && callee !== undefined && child.range[0] === callee.range[0] && child.range[1] === callee.range[1];
+    visit(child, !isCallee);
   }
-  return names;
+  return { names, allNames, makesCall };
+}
+
+/** The calls a call is chained from, itself included (`db.prepare(sql)` and
+ *  `db.prepare(sql).bind(id)` under `….first()`), keyed by their range. */
+function calleeSpine(call: ASTNode, adapter: LanguageAdapter): Set<number> {
+  const spine = new Set<number>();
+  let node: ASTNode | null | undefined = call;
+  while (node) {
+    if (adapter.callTarget(node) !== null) {
+      spine.add(node.range[0] * 1e7 + node.range[1]);
+      node = getCallExpressionCallee(node, adapter);
+    } else {
+      node = adapter.memberAccess(node)?.object ?? null;
+    }
+  }
+  return spine;
 }

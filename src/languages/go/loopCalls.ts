@@ -11,6 +11,7 @@ import { goRepeatingLoops } from './goLoopRepeats.js';
 import { getRawNode } from '../tree-sitter/rawNode.js';
 import type { LoopCallFact } from '../../facts/imports.js';
 import { loopIsNotAnNPlusOne } from '../readers/dataAccessCandidates.js';
+import { loopPasses } from '../dataAccess/loopRepetition.js';
 
 /** The loops of the innermost function literal around `call`, or all of them.
  *  A literal that loops on its own is a worker the outer loop starts
@@ -43,6 +44,7 @@ export function extractGoLoopCalls(file: ReaderFile): LoopCallFact[] {
       call: callee.text.replace(/\s+/g, ''),
       loopLine: loops[0].location.start.line,
       depth: loops.length,
+      invariant: !loopPasses(call, [loops[0]], file.adapter, file.source)[0].argumentsVary,
     });
   }
   return out;

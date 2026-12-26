@@ -26,6 +26,8 @@ export interface LoopCallSite {
   readonly call: string;
   readonly loopLine: number;
   readonly depth: number;
+  /** No argument of the call changes from pass to pass of its innermost loop. */
+  readonly invariant: boolean;
 }
 
 /**
@@ -69,6 +71,7 @@ export function extractLoopCallSites(ast: AST, adapter: LanguageAdapter, sourceC
       call,
       loopLine: enclosing.loopNode.location.start.line,
       depth: enclosing.depth,
+      invariant: !passes[0].argumentsVary,
     });
   }
   return out;

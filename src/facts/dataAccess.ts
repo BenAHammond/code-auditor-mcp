@@ -17,6 +17,11 @@ export interface LoopPass {
   readonly endsInExit: boolean;
   /** One of the query's arguments is a value the loop advances (a cursor, an offset). */
   readonly advancesArgument: boolean;
+  /** The call can differ from pass to pass: its arguments or its callee chain
+   *  (the receiver, a chained `.bind(id)`) name a value the loop writes or
+   *  declares, or an argument makes a call. False means it asks the same thing
+   *  every pass. */
+  readonly argumentsVary: boolean;
   /** It leaves when a fetched page comes back empty (see `LoopShape.drainsPages`). */
   readonly drainsPages?: boolean;
   /** It waits at the top of every pass: a poll (see `LoopShape.waitsEachPass`). */

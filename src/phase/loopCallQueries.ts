@@ -134,6 +134,7 @@ export function loopCallQueries(
       depth: site.depth,
       reaches,
       writes: reaches.writes,
+      invariant: site.invariant,
     });
   }
   return [...merged, ...out];

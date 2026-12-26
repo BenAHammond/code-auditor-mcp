@@ -763,6 +763,13 @@ export interface LoopShape {
    *  values it advances from one pass to the next. New declarations are not
    *  writes. */
   writes: ReadonlySet<string>;
+  /** The names the loop declares for itself, in its header or body: loop
+   *  variables (`for _, item := range xs`, `for (const row of rows)`), an
+   *  iterator callback's parameters, and locals declared inside. Each can hold
+   *  a different value every pass. Report too many rather than too few: a call
+   *  whose arguments name none of these, nor anything in `writes`, is read as
+   *  asking the same thing every pass. */
+  binds: ReadonlySet<string>;
   /** Its body leaves it as soon as something it fetched comes back empty, at
    *  the top level (`if len(page) == 0 { return }`, `if (!rows.length) break`):
    *  it drains a source a page at a time. */
@@ -774,7 +781,7 @@ export interface LoopShape {
 }
 
 /** The shape of anything that is not a loop: data-driven, as a conservative default. */
-export const NOT_A_LOOP: LoopShape = { walks: 'data', endsInExit: false, writes: new Set() };
+export const NOT_A_LOOP: LoopShape = { walks: 'data', endsInExit: false, writes: new Set(), binds: new Set() };
 
 /**
  * Language adapter interface - must be implemented for each language.

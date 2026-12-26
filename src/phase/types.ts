@@ -216,6 +216,9 @@ export type LoopQueryFact = {
   reaches?: { through: readonly string[]; file: string; line: number; writes: boolean };
   /** The statement's static SQL writes rows (INSERT, UPDATE, DELETE, MERGE). */
   writes?: boolean;
+  /** None of the in-loop call's arguments can change from pass to pass of the loop at `loopLine`
+   *  (see `LoopPass.argumentsVary`): it asks the same thing every pass. */
+  invariant?: boolean;
 };
 
 

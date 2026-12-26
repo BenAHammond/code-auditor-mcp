@@ -133,6 +133,19 @@ function luaWrittenNames(node: SyntaxNode): Set<string> {
   return names;
 }
 
+/** Every identifier in a Lua loop, as the names it may declare: no Lua rule
+ *  asks whether a call is the same every pass, so it errs towards too many. */
+function luaLoopBinds(node: SyntaxNode): Set<string> {
+  const names = new Set<string>();
+  const stack: SyntaxNode[] = [node];
+  while (stack.length > 0) {
+    const n = stack.pop() as SyntaxNode;
+    if (n.type === 'identifier') names.add(n.text);
+    for (const c of n.namedChildren) if (c) stack.push(c);
+  }
+  return names;
+}
+
 /** The raw root of a parsed Lua AST. */
 function rawRoot(ast: AST): SyntaxNode {
   return getRawNode(ast.root);
@@ -219,13 +232,14 @@ class LuaPredicates {
     const last = body?.namedChildren.filter((c) => c && c.type !== 'comment').at(-1);
     const endsInExit = last?.type === 'return_statement' || last?.type === 'break_statement';
     const writes = luaWrittenNames(n);
-    if (n.type !== 'for_statement') return { walks: 'none', endsInExit, writes };
+    const binds = luaLoopBinds(n);
+    if (n.type !== 'for_statement') return { walks: 'none', endsInExit, writes, binds };
     const generic = n.namedChildren.find((c) => c?.type === 'for_generic_clause');
     const operand = generic?.namedChildren.find((c) => c?.type === 'expression_list')?.namedChildren[0];
     const table = operand?.type === 'function_call'
       ? operand.namedChildren.find((c) => c?.type === 'arguments')?.namedChildren[0]
       : operand;
-    return { walks: table?.type === 'table_constructor' ? 'literal' : 'data', endsInExit, writes };
+    return { walks: table?.type === 'table_constructor' ? 'literal' : 'data', endsInExit, writes, binds };
   }
 
   /** @param node - A node. @returns True for a Lua `string` literal. */

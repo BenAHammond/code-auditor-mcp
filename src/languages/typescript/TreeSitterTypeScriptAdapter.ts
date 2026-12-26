@@ -80,6 +80,39 @@ const TS_BINDING_LISTS: BindingLists = {
   optional_parameter: (n) => [n.childForFieldName('pattern')],
 };
 
+/** The binding positions a TypeScript/JavaScript loop can declare a name in:
+ *  each yields the pattern, whose every name is bound (`const { id, ...rest }`). */
+const TS_LOOP_BINDING_TARGETS: Readonly<Record<string, (n: SyntaxNode) => SyntaxNode | null>> = {
+  variable_declarator: (n) => n.childForFieldName('name'),
+  required_parameter: (n) => n.childForFieldName('pattern'),
+  optional_parameter: (n) => n.childForFieldName('pattern'),
+  for_in_statement: (n) => n.childForFieldName('left'),
+  arrow_function: (n) => n.childForFieldName('parameter'),
+  catch_clause: (n) => n.childForFieldName('parameter'),
+};
+
+/** Every name a loop declares for itself (see `LoopShape.binds`): all the
+ *  identifiers in each binding pattern inside it, defaults included, so it
+ *  errs towards too many. */
+function tsLoopBinds(loop: SyntaxNode): Set<string> {
+  const names = new Set<string>();
+  const stack: SyntaxNode[] = [loop];
+  while (stack.length > 0) {
+    const n = stack.pop() as SyntaxNode;
+    const target = TS_LOOP_BINDING_TARGETS[n.type]?.(n);
+    if (target) {
+      const leaves: SyntaxNode[] = [target];
+      while (leaves.length > 0) {
+        const leaf = leaves.pop() as SyntaxNode;
+        if (leaf.type === 'identifier' || leaf.type === 'shorthand_property_identifier_pattern') names.add(leaf.text);
+        for (const c of leaf.namedChildren) if (c) leaves.push(c);
+      }
+    }
+    for (const c of n.namedChildren) if (c) stack.push(c);
+  }
+  return names;
+}
+
 /** Where TypeScript/JavaScript keeps calls, member accesses and string literals. */
 /** True when the node is, or within two wrappers holds, a JSX element or fragment. */
 function holdsJsx(node: SyntaxNode, depth = 0): boolean {
@@ -1414,24 +1447,25 @@ class TsScopeStatic extends TsNameShapes {
     const last = body?.type === 'statement_block' ? body.namedChildren.filter((c) => c && c.type !== 'comment').at(-1) : body;
     const endsInExit = last?.type === 'return_statement' || last?.type === 'break_statement' || last?.type === 'throw_statement';
     const writes = tsWrittenNames(n);
+    const binds = tsLoopBinds(n);
     const drainsPages = body?.type === 'statement_block' && tsDrainsPages(body);
     const waitsEachPass = body?.type === 'statement_block' && tsWaitsEachPass(body);
     switch (n.type) {
       case 'for_in_statement':
-        return { walks: this.isSourceFixedArray(n.childForFieldName('right')) ? 'literal' : 'data', endsInExit, writes, waitsEachPass };
+        return { walks: this.isSourceFixedArray(n.childForFieldName('right')) ? 'literal' : 'data', endsInExit, writes, binds, waitsEachPass };
       case 'for_statement': {
         const condition = n.childForFieldName('condition');
-        if (condition?.type === 'empty_statement') return { walks: 'none', endsInExit, writes, drainsPages, waitsEachPass };
-        if (countedBySource(n)) return { walks: 'literal', endsInExit, writes, waitsEachPass };
-        return { walks: stepsByBatch(n.childForFieldName('increment')) ? 'batch' : 'data', endsInExit, writes, waitsEachPass };
+        if (condition?.type === 'empty_statement') return { walks: 'none', endsInExit, writes, binds, drainsPages, waitsEachPass };
+        if (countedBySource(n)) return { walks: 'literal', endsInExit, writes, binds, waitsEachPass };
+        return { walks: stepsByBatch(n.childForFieldName('increment')) ? 'batch' : 'data', endsInExit, writes, binds, waitsEachPass };
       }
       case 'while_statement':
       case 'do_statement':
-        return { walks: 'none', endsInExit, writes, drainsPages, waitsEachPass };
+        return { walks: 'none', endsInExit, writes, binds, drainsPages, waitsEachPass };
       case 'call_expression': {
         const callee = n.childForFieldName('function');
         const overLiteral = callee?.type === 'member_expression' && this.isSourceFixedArray(callee.childForFieldName('object'));
-        return { walks: overLiteral ? 'literal' : 'data', endsInExit: false, writes };
+        return { walks: overLiteral ? 'literal' : 'data', endsInExit: false, writes, binds };
       }
       default:
         return NOT_A_LOOP;
