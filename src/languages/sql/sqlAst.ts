@@ -2704,26 +2704,6 @@ function collectWhereColumnRefs(node: unknown, refs: Set<string>): void {
   }
 }
 
-/**
- * True when a statement's WHERE clause applies an org/tenant-scoping predicate —
- * a `col op value` shape where `col` is in the tenant column set. This is the
- * AST form of `hasOrganizationFilter`; the tenant vocabulary is passed in (the
- * same vocabulary discovery uses), so the predicate and the tier set can never
- * read two different vocabularies.
- *
- * @param ast The parsed statement.
- * @param tenantColumns The tenant column names (lowercased) that count as scope.
- * @returns True when any WHERE predicate operand is a tenant column.
- */
-export function hasTenantPredicate(ast: AST, tenantColumns: ReadonlySet<string>): boolean {
-  if (tenantColumns.size === 0) return false;
-  const refs = whereColumnRefs(ast);
-  for (const ref of refs) {
-    if (tenantColumns.has(ref)) return true;
-  }
-  return false;
-}
-
 // ─── DDL facts ───────────────────────────────────────────────────────────────
 
 /** True when a statement is table DDL (`CREATE TABLE` / `DROP TABLE` / `ALTER TABLE`).
