@@ -332,18 +332,10 @@ function expandArbitrary(
   const mapping = findMapping(prefix);
   if (!mapping) return null;
 
-  // One declaration per property it sets (`mx-[3px]` → margin-left and margin-right).
-  return (mapping.sides ?? [mapping.property]).map((property) => ({
-    property,
-    rawValue,
-    normalizedValue: normalizeValue(rawValue, property),
-    mechanism,
-    filePath,
-    line,
-    context: null,
-    variantContext,
-    tokenRef: null,
-  }));
+  // One declaration per property it sets (`mx-[3px]` → margin-left and
+  // margin-right), each shorthand expanded to its sides (`p-[8px]` → four
+  // paddings) exactly as the same value in a stylesheet or a theme class is.
+  return buildDeclarations({ property: mapping.property, sides: mapping.sides, rawValue, filePath, line, mechanism, variantContext });
 }
 
 // ---------------------------------------------------------------------------
