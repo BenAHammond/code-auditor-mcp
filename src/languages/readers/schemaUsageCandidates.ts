@@ -159,6 +159,9 @@ export function extractSchemaUsageCandidates(file: ReaderFile): SchemaUsageCandi
   for (const imp of extractImportSpecifiers(file)) {
     for (const spec of imp.specifiers) wrapperCandidates.add(spec.alias ?? spec.name);
   }
+  // A language whose bare calls reach any function of the package has no
+  // closed candidate set: every bare call may be a wrapper call.
+  const forwardsAcrossFiles = adapter.vocabulary?.sqlForwarding?.packageScoped === true;
   for (const callNode of adapter.findNodes(ast, { custom: (n) => adapter.callTarget(n) !== null })) {
     const callee = getCallExpressionCallee(callNode, adapter);
     if (!callee) continue;
@@ -170,7 +173,7 @@ export function extractSchemaUsageCandidates(file: ReaderFile): SchemaUsageCandi
       const resolved = resolveQuerySql(callNode, ast, adapter, source);
       // A bare call may be a wrapper whose SQL parameter positions are learned
       // only once provenance is: carry every argument's reading for it.
-      const args = wrapperCandidates.has(name) ? readSqlArguments(callNode, ast, adapter, source) : null;
+      const args = forwardsAcrossFiles || wrapperCandidates.has(name) ? readSqlArguments(callNode, ast, adapter, source) : null;
       if (resolved.sqlText === null && resolved.unresolved === null && args === null) continue;
       dbCalls.push({
         calleeType: 'identifier',

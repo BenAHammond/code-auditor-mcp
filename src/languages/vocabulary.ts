@@ -160,6 +160,10 @@ export interface SqlForwarding {
   readonly bareCallable: (fn: ASTNode) => boolean;
   /** The position among `params` that `call` sends as SQL to a handle, or null. */
   readonly sinkParam: (call: ASTNode, params: readonly (string | null)[], adapter: LanguageAdapter, sourceCode: string) => number | null;
+  /** True when a bare call may reach a function declared in any file of the
+   *  package, not only this file's or an import's: every bare call then carries
+   *  its argument readings. */
+  readonly packageScoped?: boolean;
 }
 
 /**

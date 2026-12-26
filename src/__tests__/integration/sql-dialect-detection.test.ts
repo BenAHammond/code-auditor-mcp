@@ -197,6 +197,15 @@ describe('SQL dialect detection from project manifests', () => {
     expect(appended).toEqual([expect.stringContaining("('q')")]);
   }, 180_000);
 
+  it('a Go wrapper forwarding its parameter as SQL is no unresolved query: its caller\'s literal is read', async () => {
+    const proj = path.join(root, 'gowrap');
+    mkdirSync(path.join(proj, 'store'), { recursive: true });
+    writeFileSync(path.join(proj, 'go.mod'), GO_MOD_PGX);
+    writeFileSync(path.join(proj, 'store/run.go'), 'package store\n\nimport "database/sql"\n\n// run executes one statement.\nfunc run(db *sql.DB, q string) error {\n\t_, err := db.Exec(q)\n\treturn err\n}\n');
+    writeFileSync(path.join(proj, 'store/purge.go'), 'package store\n\nimport "database/sql"\n\n// Purge clears the names.\nfunc Purge(db *sql.DB) error {\n\treturn run(db, "DELETE FROM names")\n}\n');
+    expect(await unresolvedIn(proj, 'gowrap')).toEqual([]);
+  }, 180_000);
+
   it('a Go call that carries no SQL (a connection, a ping, a transaction, a prepared statement\'s Exec) is not an unresolved query', async () => {
     const proj = path.join(root, 'gonosql');
     mkdirSync(path.join(proj, 'store'), { recursive: true });

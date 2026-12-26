@@ -136,6 +136,18 @@ const goHeldQuery = (first: string, second: string): Pick<CaseSamples[string]['v
   files: { ...PG_RESULTS_FILES, 'go.mod': 'module example.com/app\n\ngo 1.22\n\nrequire github.com/lib/pq v1.10.9\n' },
 });
 
+/** The finding naming the misspelled results table. */
+const PDP_RESULTZ_UNKNOWN = "unknown table 'pdp_resultz'";
+
+/** A Go wrapper sending its own parameter to the database as SQL. */
+const GO_RUN_WRAPPER = 'package store\n\nimport "database/sql"\n\n// run executes one statement.\nfunc run(db *sql.DB, q string) error {\n\t_, err := db.Exec(q)\n\treturn err\n}\n';
+
+/** A Go caller of `run` passing `sql` as the statement. */
+const goRunCaller = (sql: string): string => `package store\n\nimport "database/sql"\n\n// Purge clears the results.\nfunc Purge(db *sql.DB) error {\n\treturn run(db, "${sql}")\n}\n`;
+
+/** A go.mod requiring lib/pq beside the results migration. */
+const GO_PQ_FILES = { ...PG_RESULTS_FILES, 'go.mod': 'module example.com/app\n\ngo 1.22\n\nrequire github.com/lib/pq v1.10.9\n' };
+
 /** A Go file reading `table` through database/sql, beside a migration and a go.mod requiring `require`. */
 const goToolProject = (table: string, require: string): Pick<CaseSamples[string]['valid'][number], 'code' | 'files'> => ({
   code: `package store\n\nimport "database/sql"\n\n// Versions lists the applied migration versions.\nfunc Versions(db *sql.DB) (*sql.Rows, error) {\n\treturn db.Query("SELECT version FROM ${table}")\n}\n`,
@@ -215,10 +227,24 @@ export async function findUser(email: string) {
     ],
     invalid: [
       {
+        name: 'Go: a wrapper forwarding its parameter to db.Exec is read at its caller: the caller names an unknown table',
+        path: 'results.go', ownProject: true, dependencies: {},
+        code: GO_RUN_WRAPPER + goRunCaller('DELETE FROM pdp_resultz').replace('package store\n\nimport "database/sql"\n', ''),
+        files: GO_PQ_FILES,
+        count: 1, mentions: [PDP_RESULTZ_UNKNOWN],
+      },
+      {
+        name: 'Go: a wrapper is read at a caller in a sibling file of its package',
+        path: 'purge.go', ownProject: true, dependencies: {},
+        code: goRunCaller('DELETE FROM pdp_resultz'),
+        files: { ...GO_PQ_FILES, 'run.go': GO_RUN_WRAPPER },
+        count: 1, mentions: [PDP_RESULTZ_UNKNOWN],
+      },
+      {
         name: 'Go: a query held in a variable set to a whole literal on each path is read as each: the second path names an unknown table',
         path: 'results.go', ownProject: true, dependencies: {},
         ...goHeldQuery('SELECT id FROM pdp_results', 'SELECT id FROM pdp_resultz WHERE commodity IS NOT NULL'),
-        count: 1, mentions: ["unknown table 'pdp_resultz'"],
+        count: 1, mentions: [PDP_RESULTZ_UNKNOWN],
       },
       {
         name: 'a keyword column does not hide an unknown table: the statement parses and gizmo_logs is judged',

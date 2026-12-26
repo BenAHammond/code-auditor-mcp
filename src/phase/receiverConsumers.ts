@@ -15,8 +15,9 @@
  * `classifyBuildProvenance` folds R3 over.
  */
 
+import path from 'node:path';
 import { DEFAULT_SCHEMA_CONFIG } from '../analyzers/universal/schema/config.js';
-import { supportForFile, receiverModelFor, importedGuardSurface, type LanguageSupport } from './languageSupport.js';
+import { supportForFile, receiverModelFor, importedGuardSurface, resolvesReceiversByPackage, type LanguageSupport } from './languageSupport.js';
 import { judgeQuerySecurity } from '../core/querySecurity.js';
 import { repeatsPerItem, statementIsABatch } from '../languages/dataAccess/loopRepetition.js';
 import type { GuardSurface, ImportAliases } from '../languages/languageSupportTypes.js';
@@ -488,7 +489,9 @@ function admitDbCall(
   // A call in a package-scoped language resolves through its package's
   // bindings, exactly as a data-access-calls candidate does.
   if (env.packageEnv) {
-    if (call.calleeType !== 'member') return null;
+    // A bare call is a database call when it reaches a wrapper the run's own
+    // admitted calls taught (see learnedWrapperPositions).
+    if (call.calleeType !== 'member') return dbProvenanced.get(call.name)?.sqlParams?.length ? { dialect: sqlDialect ?? null } : null;
     const verdict = foldHandleVerdict({
       format: env.language, calleeType: 'member', name: null, root: call.root, receiver: call.receiver,
       method: call.method, thisField: false, thisHeritage: null, sqlArg: sqlText, siteReceiver: null, scope: 0, resultOf: null,
@@ -614,6 +617,105 @@ function admittedPartialTexts(call: DbCallCandidate, env: FileReceiverEnv): { te
   return texts;
 }
 
+/** A schema-usage candidate with its receiver environment, or null when its
+ *  file is not in database context. */
+interface SchemaUsageFile {
+  readonly cand: SchemaUsageCandidatesFact;
+  readonly env: FileReceiverEnv | null;
+}
+
+/**
+ * Every candidate's receiver environment, with the wrapper positions the run's
+ * own admitted calls teach merged into its provenance (see
+ * {@link learnedWrapperPositions}): the one setup the schema-usage,
+ * unresolved-query and unparseable reductions share.
+ *
+ * @param candidates The raw schema-usage candidates.
+ * @param resolution The run's receiver-resolution inputs.
+ * @returns One entry per candidate, in order.
+ */
+function schemaUsageFiles(candidates: readonly SchemaUsageCandidatesFact[], resolution: ReceiverResolution): SchemaUsageFile[] {
+  const { withinFacts, provenance, activityFacts, sqlDialect, declaredTypePackages, ambientInterfaceFields, projectRoot, tsconfig } = resolution;
+  const extracts = rehydrateFileScopedExtracts(withinFacts);
+  const packageScopedExtracts = rehydratePackageScopedExtracts(withinFacts);
+  const packageBindingsByScope = groupPackageBindingsByScope(resolution.packageBindingFacts);
+  const seeds = rehydrateReceiverProvenance(provenance);
+  const dbPackages = dbBindingScopes(seeds);
+  const activityByFile = new Map(activityFacts.map((f) => [f.file, f]));
+  const resolver = makeSpecifierResolver(withinFacts, projectRoot, tsconfig, resolution.scoped);
+  const heritageResolver = heritageResolverFor(projectRoot, declaredTypePackages);
+  const proof: NonDbProof = { resolve: resolver, analyzedFunctions: analyzedFunctionsOf(withinFacts) };
+  const files = candidates.map((cand): SchemaUsageFile => {
+    const model = receiverModelFor(cand.format);
+    const { language, catalog, dbProvenanced, bindings, bindingsByScope, packageEnv, interfaceFields } = model.fold({
+      file: cand.file, fileScopedExtracts: extracts, packageScopedExtracts, packageBindingsByScope, seeds, activityByFile, sqlDialect, declaredTypePackages,
+    });
+    if (!model.passesDbContext(cand.file, cand.hasSqlTag, { dbProvenanced, interfaceFields, activityByFile, dbPackages, declaredTypePackages, proof, fileGateGlobs: FILE_GATE_GLOBS })) {
+      return { cand, env: null };
+    }
+    const resolveImport = resolver ? (source: string) => resolver(source, cand.file) : undefined;
+    const env = fileReceiverEnv(
+      { language, catalog, dbProvenanced, bindings, bindingsByScope, packageEnv, interfaceFields },
+      { sqlDialect, declaredTypePackages, ambientInterfaceFields, resolveImport, resolveHeritageField: heritageResolver(cand.file) },
+    );
+    return { cand, env };
+  });
+  const learned = learnedWrapperPositions(files);
+  return files.map((f) => (f.env ? { cand: f.cand, env: withLearnedWrappers(f.env, learned.get(nameScope(f.cand))) } : f));
+}
+
+/** The scope a bare call's name resolves in: the package for a language whose
+ *  calls reach any file of it, else the file. */
+function nameScope(cand: SchemaUsageCandidatesFact): string {
+  return resolvesReceiversByPackage(cand.format) ? path.dirname(cand.file) : cand.file;
+}
+
+/**
+ * The SQL parameter positions each function's own admitted database calls
+ * send (`func run(db *sql.DB, q string) { db.Exec(q) }` → run, position 1),
+ * by name scope: a function whose body passes its parameter to a proven
+ * handle as SQL is a wrapper at that position, whatever its language's
+ * provenance learned.
+ *
+ * @param files The candidates with their receiver environments.
+ * @returns Name scope → function name → positions.
+ */
+function learnedWrapperPositions(files: readonly SchemaUsageFile[]): Map<string, Map<string, Set<number>>> {
+  const learned = new Map<string, Map<string, Set<number>>>();
+  for (const { cand, env } of files) {
+    if (!env) continue;
+    for (const call of cand.dbCalls) {
+      if (call.calleeType !== 'member' || !call.sqlParamOf || call.unresolved === null || !admitDbCall(call, env)) continue;
+      const scope = learned.get(nameScope(cand)) ?? new Map<string, Set<number>>();
+      learned.set(nameScope(cand), scope);
+      const positions = scope.get(call.sqlParamOf.fn) ?? new Set<number>();
+      scope.set(call.sqlParamOf.fn, positions.add(call.sqlParamOf.index));
+    }
+  }
+  return learned;
+}
+
+/**
+ * `env` with each learned wrapper in its provenance: added as wrapper
+ * evidence, or its positions joined to the wrapper evidence already there. A
+ * name the provenance proves as something else is left as it is.
+ *
+ * @param env A file's receiver environment.
+ * @param learned The file's name scope's learned positions.
+ * @returns The environment to read the file's calls with.
+ */
+function withLearnedWrappers(env: FileReceiverEnv, learned: ReadonlyMap<string, ReadonlySet<number>> | undefined): FileReceiverEnv {
+  if (!learned || learned.size === 0) return env;
+  const merged = new Map(env.dbProvenanced);
+  for (const [fn, positions] of learned) {
+    const prior = merged.get(fn);
+    if (prior && prior.reason !== 'wrapper') continue;
+    const sqlParams = [...new Set([...(prior?.sqlParams ?? []), ...positions])].sort((a, b) => a - b);
+    merged.set(fn, { ...(prior ?? { identifier: fn, reason: 'wrapper', source: 'function body sends this parameter to a database handle as SQL', chain: [] }), sqlParams });
+  }
+  return { ...env, dbProvenanced: merged };
+}
+
 /**
  * The corpus `schema-usage` producer: re-derive each file's gate and its
  * `dbProvenanced` from the raw `schema-usage-candidates` fact + the provenance
@@ -636,18 +738,8 @@ export function classifySchemaUsage(
   resolution: ReceiverResolution,
   tableOf: Readonly<Record<string, string>> = {},
 ): SchemaUsageFact[] {
-  const { withinFacts, provenance, activityFacts, sqlDialect, declaredTypePackages, ambientInterfaceFields, projectRoot, tsconfig } = resolution;
-  const extracts = rehydrateFileScopedExtracts(withinFacts);
-  const packageScopedExtracts = rehydratePackageScopedExtracts(withinFacts);
-  const packageBindingsByScope = groupPackageBindingsByScope(resolution.packageBindingFacts);
-  const seeds = rehydrateReceiverProvenance(provenance);
-  const dbPackages = dbBindingScopes(seeds);
-  const activityByFile = new Map(activityFacts.map((f) => [f.file, f]));
-  const resolver = makeSpecifierResolver(withinFacts, projectRoot, tsconfig, resolution.scoped);
-  const heritageResolver = heritageResolverFor(projectRoot, declaredTypePackages);
-
+  const { sqlDialect } = resolution;
   const out: SchemaUsageFact[] = [];
-  const proof: NonDbProof = { resolve: resolver, analyzedFunctions: analyzedFunctionsOf(withinFacts) };
   const named = (u: SchemaUsageFact): SchemaUsageFact => {
     const table = u.tableName in tableOf ? tableOf[u.tableName] : u.tableName;
     return table === u.tableName ? u : { ...u, tableName: table, writtenAs: u.tableName };
@@ -659,25 +751,17 @@ export function classifySchemaUsage(
       if (askedFor.has(r.key) && r.read.tableName in tableOf) out.push(named(r.read));
     }
   }
-  for (const cand of candidates) {
-    const model = receiverModelFor(cand.format);
-    const { language, catalog, dbProvenanced, bindings, bindingsByScope, packageEnv, interfaceFields } = model.fold({
-      file: cand.file, fileScopedExtracts: extracts, packageScopedExtracts, packageBindingsByScope, seeds, activityByFile, sqlDialect, declaredTypePackages,
-    });
+  for (const { cand, env } of schemaUsageFiles(candidates, resolution)) {
     // A builder call on a table object the run's ORM schema declares proves its
     // own access (`db.insert(monitorTable)`), whatever the file's receivers show.
     const declared = [...cand.ormRefs, ...cand.ormObjectRefs].filter((u) => u.tableName in tableOf).map(named);
-    if (!model.passesDbContext(cand.file, cand.hasSqlTag, { dbProvenanced, interfaceFields, activityByFile, dbPackages, declaredTypePackages, proof, fileGateGlobs: FILE_GATE_GLOBS })) {
+    if (!env) {
       out.push(...declared);
       continue;
     }
 
     const sourceCode = cand.sourceCode;
-    const resolveImport = resolver ? (source: string) => resolver(source, cand.file) : undefined;
-    const env = fileReceiverEnv(
-      { language, catalog, dbProvenanced, bindings, bindingsByScope, packageEnv, interfaceFields },
-      { sqlDialect, declaredTypePackages, ambientInterfaceFields, resolveImport, resolveHeritageField: heritageResolver(cand.file) },
-    );
+    const { dbProvenanced } = env;
 
     // (1) Tagged-template SQL — re-admit by the tag's package dialect, parse.
     for (const t of cand.tagged) {
@@ -733,32 +817,9 @@ export function classifyUnresolvedQuerySites(
   candidates: readonly SchemaUsageCandidatesFact[],
   resolution: ReceiverResolution,
 ): UnresolvedQuerySite[] {
-  const { withinFacts, provenance, activityFacts, sqlDialect, declaredTypePackages, ambientInterfaceFields, projectRoot, tsconfig } = resolution;
-  const extracts = rehydrateFileScopedExtracts(withinFacts);
-  const packageScopedExtracts = rehydratePackageScopedExtracts(withinFacts);
-  const packageBindingsByScope = groupPackageBindingsByScope(resolution.packageBindingFacts);
-  const seeds = rehydrateReceiverProvenance(provenance);
-  const dbPackages = dbBindingScopes(seeds);
-  const activityByFile = new Map(activityFacts.map((f) => [f.file, f]));
-  const resolver = makeSpecifierResolver(withinFacts, projectRoot, tsconfig, resolution.scoped);
-  const heritageResolver = heritageResolverFor(projectRoot, declaredTypePackages);
-
   const out: UnresolvedQuerySite[] = [];
-  const proof: NonDbProof = { resolve: resolver, analyzedFunctions: analyzedFunctionsOf(withinFacts) };
-  for (const cand of candidates) {
-    const model = receiverModelFor(cand.format);
-    const { language, catalog, dbProvenanced, bindings, bindingsByScope, packageEnv, interfaceFields } = model.fold({
-      file: cand.file, fileScopedExtracts: extracts, packageScopedExtracts, packageBindingsByScope, seeds, activityByFile, sqlDialect, declaredTypePackages,
-    });
-    if (!model.passesDbContext(cand.file, cand.hasSqlTag, { dbProvenanced, interfaceFields, activityByFile, dbPackages, declaredTypePackages, proof, fileGateGlobs: FILE_GATE_GLOBS })) {
-      continue;
-    }
-
-    const resolveImport = resolver ? (source: string) => resolver(source, cand.file) : undefined;
-    const env = fileReceiverEnv(
-      { language, catalog, dbProvenanced, bindings, bindingsByScope, packageEnv, interfaceFields },
-      { sqlDialect, declaredTypePackages, ambientInterfaceFields, resolveImport, resolveHeritageField: heritageResolver(cand.file) },
-    );
+  for (const { cand, env } of schemaUsageFiles(candidates, resolution)) {
+    if (!env) continue;
     for (const call of cand.dbCalls) {
       const positional = wrapperCallSql(call, env, cand.sourceCode);
       if (positional) {
@@ -809,33 +870,13 @@ export function classifyUnparseableSql(
   candidates: readonly SchemaUsageCandidatesFact[],
   resolution: ReceiverResolution,
 ): Array<UnparseableSql & { file: string }> {
-  const { withinFacts, provenance, activityFacts, sqlDialect, sqlDialectReason, declaredTypePackages, ambientInterfaceFields, projectRoot, tsconfig } = resolution;
-  const extracts = rehydrateFileScopedExtracts(withinFacts);
-  const packageScopedExtracts = rehydratePackageScopedExtracts(withinFacts);
-  const packageBindingsByScope = groupPackageBindingsByScope(resolution.packageBindingFacts);
-  const seeds = rehydrateReceiverProvenance(provenance);
-  const dbPackages = dbBindingScopes(seeds);
-  const activityByFile = new Map(activityFacts.map((f) => [f.file, f]));
-  const resolver = makeSpecifierResolver(withinFacts, projectRoot, tsconfig, resolution.scoped);
-  const heritageResolver = heritageResolverFor(projectRoot, declaredTypePackages);
+  const { sqlDialect, sqlDialectReason } = resolution;
 
   const out: Array<UnparseableSql & { file: string }> = [];
-  const proof: NonDbProof = { resolve: resolver, analyzedFunctions: analyzedFunctionsOf(withinFacts) };
-  for (const cand of candidates) {
-    const model = receiverModelFor(cand.format);
-    const { language, catalog, dbProvenanced, bindings, bindingsByScope, packageEnv, interfaceFields } = model.fold({
-      file: cand.file, fileScopedExtracts: extracts, packageScopedExtracts, packageBindingsByScope, seeds, activityByFile, sqlDialect, declaredTypePackages,
-    });
-    if (!model.passesDbContext(cand.file, cand.hasSqlTag, { dbProvenanced, interfaceFields, activityByFile, dbPackages, declaredTypePackages, proof, fileGateGlobs: FILE_GATE_GLOBS })) {
-      continue;
-    }
-
+  for (const { cand, env } of schemaUsageFiles(candidates, resolution)) {
+    if (!env) continue;
     const sourceCode = cand.sourceCode;
-    const resolveImport = resolver ? (source: string) => resolver(source, cand.file) : undefined;
-    const env = fileReceiverEnv(
-      { language, catalog, dbProvenanced, bindings, bindingsByScope, packageEnv, interfaceFields },
-      { sqlDialect, declaredTypePackages, ambientInterfaceFields, resolveImport, resolveHeritageField: heritageResolver(cand.file) },
-    );
+    const { dbProvenanced } = env;
 
     // (1) Tagged-template SQL — re-admit by the tag's package dialect, parse.
     for (const t of cand.tagged) {

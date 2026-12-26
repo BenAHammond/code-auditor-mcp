@@ -27,6 +27,7 @@ import { goLibraryBindings } from './libraryBindings.js';
 import { GO_FUNCTION_INDEXER } from './functionIndexer.js';
 import { goResolution } from './handleResolution.js';
 import { goLocalFunctionNames } from './localFunctions.js';
+import { GO_SQL_FORWARDING } from './sqlForwarding.js';
 
 /** What the shared readers ask of a Go file. */
 export const GO_VOCABULARY: LanguageVocabulary = {
@@ -72,4 +73,5 @@ export const GO_VOCABULARY: LanguageVocabulary = {
   },
   dynamicSql: collectGoDynamicSqlCandidates,
   leadingSqlArgument: goSqlArgument,
+  sqlForwarding: GO_SQL_FORWARDING,
 };
