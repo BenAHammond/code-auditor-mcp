@@ -143,3 +143,5 @@ audit-report.json
 
 # Mutation testing output (Stryker)
 reports/
+# A SQLite path of ":memory:" opened as a file name leaves this behind.
+/:memory:
