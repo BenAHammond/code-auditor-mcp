@@ -4,16 +4,14 @@
  * Standing correction `specs/correction-seams-not-placement.md`: one concept,
  * one seam, declared as a type, with a compile-time residue check. Handle
  * identification ("is this receiver a DB handle?") is answered by exactly one
- * entry point built from two walk-time evidence sources. A third source —
- * `external-classifier` — re-disposes `unproven` sites after the audit from a
- * separate `classify` command, never from the walk. No rule and no processor
+ * entry point built from two evidence sources. No rule and no processor
  * decides handle-ness any other way.
  *
  * ─── Shape ───
  *
  *   combineVerdicts(EVIDENCE_SOURCES.map(s => s.evaluate(site, facts)))
  *
- * Two walk-time evidence sources, registered against `WalkTimeEvidenceSourceId`:
+ * Two evidence sources, registered against `EvidenceSourceId`:
  *
  *   - `sql-argument`            — the call's argument is literally SQL, so the
  *                                 receiver must be a DB handle. Can only prove
@@ -24,12 +22,6 @@
  *                                 binding). The only source that can prove
  *                                 `not-handle`, so `not-handle.via` is narrowed
  *                                 to it in the type.
- *
- * `external-classifier` is a third `via` value (a full member of
- * `EvidenceSourceId`) reserved for post-audit attribution: its implementation is
- * *not* in `EVIDENCE_SOURCES` and is *not* called from `identifyHandle` or
- * anything downstream, so the walk stays synchronous. The `classify` command
- * folds its verdict through `combineVerdicts` with the same invariant.
  *
  * `declaration-resolution` is itself a nested seam: one `ResolutionImplementation`
  * per `Format`, declared by its language's vocabulary (`resolutionFor`). A caller asks the
@@ -50,44 +42,18 @@ import { LanguageRegistry } from '../LanguageRegistry.js';
 
 // ─── Verdict ─────────────────────────────────────────────────────────────────
 
-/**
- * The three ways handle-ness can be attributed. Two are walk-time evidence
- * sources registered in {@link EVIDENCE_SOURCES}; `external-classifier` is a
- * third `via` value a post-audit `classify` command attaches when a provider
- * re-disposes an `unproven` site. It is not consulted during the walk — see
- * {@link WalkTimeEvidenceSourceId}.
- */
-export type EvidenceSourceId = 'sql-argument' | 'declaration-resolution' | 'external-classifier';
-
-/**
- * The sources {@link EVIDENCE_SOURCES} actually registers and {@link identifyHandle}
- * folds at walk time. `external-classifier` is deliberately excluded: the
- * classifier is never consulted during an audit, so nothing in the AST walk
- * becomes asynchronous. The `classify` command folds its verdict through the same
- * {@link combineVerdicts} after the audit.
- */
-export type WalkTimeEvidenceSourceId = Exclude<EvidenceSourceId, 'external-classifier'>;
+/** The two ways handle-ness can be attributed: the evidence sources registered in {@link EVIDENCE_SOURCES}. */
+export type EvidenceSourceId = 'sql-argument' | 'declaration-resolution';
 
 /**
  * The verdict. `not-handle.via` is `'declaration-resolution'` — not the wider
  * `EvidenceSourceId` — because only that source can disprove handle-ness:
  * `sql-argument` sees a non-SQL argument and stays `unproven` rather than
- * asserting the receiver is not a handle. The same invariant covers
- * `external-classifier`: a classifier can prove or abstain, never `not-handle`,
- * and its `handle` carries the provider's confidence and opaque provenance so
- * "inferred" reads apart from "proven". That asymmetry is in the type, not a
+ * asserting the receiver is not a handle. That asymmetry is in the type, not a
  * comment.
  */
 export type HandleVerdict =
-  | { readonly kind: 'handle'; readonly via: WalkTimeEvidenceSourceId }
-  | {
-      readonly kind: 'handle';
-      readonly via: 'external-classifier';
-      /** The classifier's confidence in [0, 1]. */
-      readonly confidence: number;
-      /** Opaque provider provenance — stored, never interpreted. */
-      readonly provenance: unknown;
-    }
+  | { readonly kind: 'handle'; readonly via: EvidenceSourceId }
   | {
       readonly kind: 'not-handle';
       readonly via: 'declaration-resolution';
@@ -103,15 +69,14 @@ export type HandleVerdict =
 /**
  * What a prove-or-abstain source may return: `handle`, or `unproven`. It can
  * never return `not-handle`. This is the invariant "only resolution disproves;
- * inference proves or abstains" in type form: `sql-argument` (walk-time) and the
- * `external-classifier` mapper below both have this shape, and only
+ * inference proves or abstains" in type form: `sql-argument` has this shape, and only
  * `declaration-resolution` — which resolved a declaration and found something
  * that is not a database — may assert `not-handle`.
  */
 export type ProveOrAbstainVerdict = Extract<HandleVerdict, { readonly kind: 'handle' | 'unproven' }>;
 
 /** The verdict each walk-time source id is permitted to return. */
-export type SourceVerdict<S extends WalkTimeEvidenceSourceId> =
+export type SourceVerdict<S extends EvidenceSourceId> =
   S extends 'sql-argument' ? ProveOrAbstainVerdict : HandleVerdict;
 
 // ─── Call site ───────────────────────────────────────────────────────────────
@@ -189,14 +154,14 @@ export interface ResolutionFacts {
 
 // ─── Evidence source ─────────────────────────────────────────────────────────
 
-export interface EvidenceSource<S extends WalkTimeEvidenceSourceId> {
+export interface EvidenceSource<S extends EvidenceSourceId> {
   readonly id: S;
   evaluate(site: CallSite, facts: ResolutionFacts): SourceVerdict<S>;
 }
 
-/** The registry: exactly one source per id, total over `WalkTimeEvidenceSourceId`. */
+/** The registry: exactly one source per id, total over `EvidenceSourceId`. */
 export type EvidenceSources = {
-  readonly [S in WalkTimeEvidenceSourceId]: EvidenceSource<S>;
+  readonly [S in EvidenceSourceId]: EvidenceSource<S>;
 };
 
 // ─── Resolution implementation (nested seam) ─────────────────────────────────
@@ -570,105 +535,13 @@ export function admitsDbCallSite(
   return isSqlEvidence(sqlText, dialect ?? DEFAULT_SQL_DIALECT);
 }
 
-// ─── External classifier (post-audit; never part of the walk) ────────────────
-//
-// The external classifier is a third way to attribute handle-ness, but it is not
-// consulted during an audit: `identifyHandle`, `classifyUnprovenQueryReceivers`,
-// and everything downstream stay synchronous. A separate `code-audit classify`
-// command reads the persisted `unproven` dispositions, calls a provider, and
-// folds the result through {@link combineVerdicts} with the same invariant. Only
-// the pure, synchronous confidence→verdict mapping and its configuration live
-// here — the async provider call never appears in these types.
-
-/**
- * The provider-neutral result a classifier returns: a confidence plus an opaque
- * provenance blob the tool stores and never interprets. No vendor concept
- * appears here, in {@link ExternalClassifierConfig}, or in the verdict types —
- * the provider's own shape stays entirely behind the transport adapter in the
- * `classify` command.
- */
-export interface ClassifierResult {
-  /** The classifier's confidence that the receiver is a DB handle, nominally [0, 1]. */
-  readonly confidence: number;
-  /** Opaque provider provenance — stored on the verdict, never interpreted. */
-  readonly provenance: unknown;
-}
-
-/**
- * Classifier configuration. The threshold is required and has no default: it
- * must come from the calibration run's separation data. A classifier configured
- * without a threshold is refused loudly by {@link validateExternalClassifierConfig}
- * — never silently defaulted to a guessed number.
- */
-export interface ExternalClassifierConfig {
-  readonly threshold: number;
-}
-
-/** The accurate disposition when no classifier is configured: the question cannot
- *  be answered, so the source abstains with this exact reason. */
-export const NO_EXTERNAL_CLASSIFIER: HandleVerdict = {
-  kind: 'unproven',
-  reason: 'no external classifier configured',
-};
-
-/**
- * The single upper threshold (the "band") the tool applies to a classifier's
- * confidence. At or above it the site is attributed `handle` with the confidence
- * and provenance; below it the source abstains — with the confidence recorded in
- * the reason so the near-miss is visible, not discarded. A low confidence is
- * absence of evidence, not evidence of absence: this mapper proves or abstains,
- * never `not-handle`.
- *
- * @param result — the classifier's confidence plus opaque provenance.
- * @param threshold — the handle threshold; at or above it the site is `handle`.
- * @returns `handle` (with confidence + provenance) at/above threshold, else
- *          `unproven` with the confidence recorded in the reason.
- */
-export function externalClassifierVerdict(result: ClassifierResult, threshold: number): ProveOrAbstainVerdict {
-  const { confidence, provenance } = result;
-  if (!Number.isFinite(confidence) || confidence < 0 || confidence > 1) {
-    return {
-      kind: 'unproven',
-      reason: `external classifier confidence ${confidence} is out of range [0, 1]`,
-    };
-  }
-  if (confidence < threshold) {
-    return {
-      kind: 'unproven',
-      reason: `external classifier confidence ${confidence} is below the handle threshold ${threshold}`,
-    };
-  }
-  return { kind: 'handle', via: 'external-classifier', confidence, provenance };
-}
-
-/**
- * Validate classifier configuration, refusing loudly on a missing or non-finite
- * threshold. Returns the config on success; throws otherwise. The threshold has
- * no default — a guessed number would be a silent wrong answer at the
- * configuration layer.
- *
- * @param config — the raw, unvalidated classifier configuration.
- * @returns the validated `ExternalClassifierConfig` with a finite `threshold` in
- *          [0, 1].
- */
-export function validateExternalClassifierConfig(config: unknown): ExternalClassifierConfig {
-  if (typeof config !== 'object' || config === null) {
-    throw new Error('external classifier config must be an object with a `threshold`');
-  }
-  const threshold = (config as { readonly threshold?: unknown }).threshold;
-  if (typeof threshold !== 'number' || !Number.isFinite(threshold) || threshold < 0 || threshold > 1) {
-    throw new Error('external classifier `threshold` is required and must be a finite number in [0, 1]');
-  }
-  return { threshold };
-}
-
 // ─── Compile-time residue checks ──────────────────────────────────────────────
 //
 // The evidence-source registry is total. `Exclude<Discriminant, keyof typeof REGISTRY>` is
 // `never` only when every discriminant has a registration; the `const … = true`
 // assignments fail the build the moment one is missing.
 
-type _UnregisteredEvidenceSource = Exclude<WalkTimeEvidenceSourceId, keyof typeof EVIDENCE_SOURCES>;
+type _UnregisteredEvidenceSource = Exclude<EvidenceSourceId, keyof typeof EVIDENCE_SOURCES>;
 const _allEvidenceSourcesRegistered: _UnregisteredEvidenceSource extends never ? true : never = true;
 
 // Liveness seeds — each names a discriminant and is legal only while the residue
@@ -678,7 +551,7 @@ const _allEvidenceSourcesRegistered: _UnregisteredEvidenceSource extends never ?
 // totality is checked wherever the seam is compiled.
 
 // @ts-expect-error — an unregistered walk-time source would make this a non-never type
-const _missingEvidenceSource: Exclude<WalkTimeEvidenceSourceId, keyof typeof EVIDENCE_SOURCES> = 'sql-argument';
+const _missingEvidenceSource: Exclude<EvidenceSourceId, keyof typeof EVIDENCE_SOURCES> = 'sql-argument';
 
 // @ts-expect-error — a prove-or-abstain source cannot disprove handle-ness (narrowing liveness)
 const _proveOrAbstainCannotDisprove: ProveOrAbstainVerdict = { kind: 'not-handle', via: 'declaration-resolution', conclusive: true };
