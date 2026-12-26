@@ -510,7 +510,7 @@ function collectExportsTargets(exports: unknown, out: string[]): void {
  * @param projectRoot - Absolute project root to resolve entry paths against.
  * @returns Set of absolute entry paths plus their sibling facades.
  */
-export function expandEntryPointFacades(
+function expandEntryPointFacades(
   declared: readonly string[],
   projectRoot: string,
 ): Set<string> {
