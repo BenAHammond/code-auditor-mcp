@@ -1,4 +1,5 @@
 import { ParsedQuery } from '../types';
+import { normalizeValue } from '../core/cssValues.js';
 
 /**
  * Read a quoted string whose opening quote ends just before `start`: `\\` and an
@@ -595,6 +596,21 @@ function existsSubquery(table: string, alias: string, condition: string): string
 }
 
 /**
+ * The parameters of a `value:` filter. The index holds each value normalized
+ * (JSON of normalizeValue, so 1rem and 16px are one length), so the query's
+ * value is normalized the same way; a value with no normal form (a keyword, a
+ * var()) matches as written.
+ *
+ * @param value - The value as the user wrote it.
+ * @param property - The query's `css:` property, when it has one.
+ * @returns `cssValue` (as written) and `cssValueNormalized`.
+ */
+function styleValueParams(value: string, property: unknown): { cssValue: string; cssValueNormalized: string } {
+  const normalized = normalizeValue(value, typeof property === 'string' ? property : '');
+  return { cssValue: value, cssValueNormalized: normalized ? JSON.stringify(normalized) : value };
+}
+
+/**
  * Compile a parsed query into SQL fragments for the SQLite-backed CodeIndexDB.
  *
  * The caller assembles the final SQL from the returned fragments:
@@ -783,10 +799,8 @@ export function compileToSQL(
   }
 
   if (typeof f.metadata?.cssValue === 'string') {
-    whereClauses.push(
-      existsSubquery('style_declarations', 'sd', 'sd.file_path = f.file_path AND sd.normalized_value = @cssValue'),
-    );
-    params.cssValue = f.metadata.cssValue;
+    whereClauses.push(existsSubquery('style_declarations', 'sd', 'sd.file_path = f.file_path AND (sd.normalized_value = @cssValueNormalized OR sd.raw_value = @cssValue)'));
+    Object.assign(params, styleValueParams(f.metadata.cssValue, f.metadata?.cssProperty));
   }
 
   if (typeof f.metadata?.styleMechanism === 'string') {
