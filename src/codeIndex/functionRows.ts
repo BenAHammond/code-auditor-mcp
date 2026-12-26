@@ -124,6 +124,7 @@ function rowOf(
       isExported: fact.isExported,
       complexity: fact.complexity,
       functionCalls: fact.functionCalls,
+      ...(fact.callSites.length > 0 ? { callSites: fact.callSites } : {}),
       usedImports: fact.usedImports,
       errorHandlingShape: fact.errorHandlingShape,
       ...(unused.length > 0 ? { unusedImports: unused } : {}),

@@ -71,6 +71,10 @@ export type FunctionIndexFact = {
    *  are not read (errorHandlingShape.ts). */
   errorHandlingShape: string | null;
   functionCalls: string[];
+  /** Every call with its line, in source order: where each of
+   *  `functionCalls` is made (the shape Lua's function rows store), so a
+   *  finding about a call can point at it. */
+  callSites: Array<{ callee: string; line: number }>;
   /** The imported local names this function's body uses, in first-use order —
    *  the phase-parse equivalent of `functions.used_imports` (Item 4 2b): every
    *  name reference (`adapter.isIdentifier`) under the function whose text is one

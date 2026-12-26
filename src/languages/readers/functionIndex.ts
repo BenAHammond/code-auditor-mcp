@@ -118,6 +118,7 @@ function row(
     body: body ?? null,
     errorHandlingShape: syntax.errorHandlingShape(node),
     functionCalls: [...new Set(calls.map((c) => c.callee))],
+    callSites: calls.map((c) => ({ callee: c.callee, line: c.line })).sort((a, b) => a.line - b.line),
     usedImports,
     deferredReleases: syntax.deferredReleases(node, importNames),
     callDischarges: callDischarges(node, sourceCode, calls, importNames, syntax),

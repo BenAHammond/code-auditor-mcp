@@ -277,11 +277,36 @@ function resolveImportPath(fromFile: string, specifier: string, projectDir: stri
   return null;
 }
 
+/** One caller of a callee, as call-constraint judges it. */
+type CallerRow = { filePath: string; callerName: string; calleeName: string; line: number };
+
+/** A `function_calls JOIN functions` row. */
+type CallerQueryRow = { caller_name: string; file_path: string; callee_name: string; line_number: number; metadata_json: string | null };
+
+/**
+ * Where a caller calls the callee: the first of the function row's
+ * `callSites` naming it, or the caller's declaration line when no site does
+ * (a callee reached only through a namespace alias, or a row indexed before
+ * sites were stored) — never line 1 of the file.
+ *
+ * @param row - The caller/callee row with the caller's line and metadata.
+ * @returns The line to report.
+ */
+function callLine(row: CallerQueryRow): number {
+  let sites: Array<{ callee: string; line: number }> | undefined;
+  try {
+    sites = row.metadata_json ? JSON.parse(row.metadata_json).callSites : undefined;
+  } catch {
+    sites = undefined;
+  }
+  return sites?.find((c) => c.callee === row.callee_name)?.line ?? row.line_number;
+}
+
 // ── call-constraint checker ──────────────────────────────────────────────
 
 function checkCallConstraint(
   rule: CallConstraintRule,
-  scopedCallers: Array<{ filePath: string; callerName: string; calleeName: string }>,
+  scopedCallers: Array<CallerRow>,
   projectDir: string
 ): RuleViolation[] {
   const violations: RuleViolation[] = [];
@@ -309,13 +334,14 @@ function checkCallConstraint(
 
   if (matchingCallers.length === 0) return violations;
 
-  const push = (call: { filePath: string; callerName: string; calleeName: string }, filePath: string, fallback: string): void => {
+  const push = (call: CallerRow, filePath: string, fallback: string): void => {
     violations.push({
       ruleId: rule.id,
       kind: 'call-constraint',
       severity: rule.severity,
       message: findingMessage(rule, fallback),
       file: filePath,
+      line: call.line,
       symbol: call.callerName,
       callee: call.calleeName,
       caller: call.callerName,
@@ -792,12 +818,13 @@ function getScopedCallers(
   indexHandle: IndexHandle,
   scopedFiles: string[],
   isScoped?: boolean
-): Array<{ filePath: string; callerName: string; calleeName: string }> {
-  const mapRows = (rows: Array<{ caller_name: string; file_path: string; callee_name: string }>) =>
+): Array<CallerRow> {
+  const mapRows = (rows: CallerQueryRow[]): CallerRow[] =>
     rows.map(r => ({
       filePath: r.file_path,
       callerName: r.caller_name,
       calleeName: r.callee_name,
+      line: callLine(r),
     }));
 
   if (isScoped && scopedFiles.length > 0) {
@@ -809,19 +836,19 @@ function getScopedCallers(
       .map(c => `f.file_path IN (${c.map(() => '?').join(', ')})`)
       .join(' OR ');
     const rows = indexHandle.query(`
-      SELECT DISTINCT f.name as caller_name, f.file_path, fc.callee_name
+      SELECT DISTINCT f.name as caller_name, f.file_path, fc.callee_name, f.line_number, f.metadata_json
       FROM function_calls fc
       JOIN functions f ON f.id = fc.caller_id
       WHERE ${clause}
-    `, scopedFiles) as Array<{ caller_name: string; file_path: string; callee_name: string }>;
+    `, scopedFiles) as CallerQueryRow[];
     return mapRows(rows);
   }
 
   const rows = indexHandle.query(`
-    SELECT DISTINCT f.name as caller_name, f.file_path, fc.callee_name
+    SELECT DISTINCT f.name as caller_name, f.file_path, fc.callee_name, f.line_number, f.metadata_json
     FROM function_calls fc
     JOIN functions f ON f.id = fc.caller_id
-  `) as Array<{ caller_name: string; file_path: string; callee_name: string }>;
+  `) as CallerQueryRow[];
 
   // If scoped files provided, filter to those files
   if (scopedFiles.length > 0) {
