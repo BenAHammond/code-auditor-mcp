@@ -164,39 +164,8 @@ export function createOverlayFs(real: typeof NodeFs): Record<string, unknown> {
     ),
   };
 
-  // Writes that create or replace a path: the volume, with parents.
-  for (const name of ['writeFileSync', 'mkdirSync', 'symlinkSync', 'linkSync']) {
-    const target = name === 'symlinkSync' || name === 'linkSync' ? 1 : 0;
-    sync[name] = (...args) => {
-      const a = abs(args[target]);
-      args[target] = a;
-      ensureParent(a);
-      whiteouts.delete(a);
-      return (mem as unknown as Record<string, AnyFn>)[name](...args);
-    };
-  }
-  // Edits of an existing path: copy it up first.
-  for (const name of ['appendFileSync', 'truncateSync', 'utimesSync', 'lutimesSync', 'chmodSync', 'lchmodSync', 'chownSync', 'lchownSync']) {
-    sync[name] = (p, ...rest) => {
-      const a = abs(p);
-      copyUp(a);
-      ensureParent(a);
-      whiteouts.delete(a);
-      return (mem as unknown as Record<string, AnyFn>)[name](a, ...rest);
-    };
-  }
-  // Reads: memory first, then the real disk.
-  for (const name of ['readFileSync', 'statSync', 'lstatSync', 'accessSync', 'readlinkSync', 'opendirSync']) {
-    sync[name] = (p, ...rest) => {
-      if (typeof p === 'number') return (memFds.has(p) ? (mem as unknown as Record<string, AnyFn>) : (real as unknown as Record<string, AnyFn>))[name](p, ...rest);
-      const a = abs(p);
-      return (reader(a) as unknown as Record<string, AnyFn>)[name](a, ...rest);
-    };
-  }
-  // fd operations: the backend that opened the fd.
-  for (const name of ['readSync', 'writeSync', 'fstatSync', 'fsyncSync', 'fdatasyncSync', 'ftruncateSync', 'futimesSync', 'writevSync', 'readvSync', 'fchmodSync', 'fchownSync']) {
-    sync[name] = (fd, ...rest) => ((memFds.has(fd as number) ? mem : real) as unknown as Record<string, AnyFn>)[name](fd, ...rest);
-  }
+  wrapPathCalls(sync, { mem, real, memFds, whiteouts, abs, ensureParent, copyUp, reader });
+  const watch = hearWrites(sync, abs);
 
   const promises: Record<string, AnyFn> = {};
   const callback: Record<string, AnyFn> = {};
@@ -240,11 +209,111 @@ export function createOverlayFs(real: typeof NodeFs): Record<string, unknown> {
       whiteouts.delete(a);
       return mem.createWriteStream(a, opts as never);
     },
-    // A watcher over a virtual tree never fires; tests do not depend on fs events.
-    watch: () => ({ close() {}, on() { return this; }, ref() { return this; }, unref() { return this; } }),
+    watch,
     watchFile: () => undefined,
     unwatchFile: () => undefined,
   };
 
   return { ...real, ...callback, ...sync, ...streams, promises: { ...real.promises, ...promises }, constants: real.constants };
+}
+
+/**
+ * A recursive `fs.watch` over the overlay: wraps the sync writers in place so
+ * that every write, edit, rename and delete under a watched directory reaches
+ * its listener, as a real watcher does (one 'change' or 'rename' event per path,
+ * relative to the watched root, on a later tick).
+ * @param sync - The overlay's sync API, whose writers are wrapped in place.
+ * @param abs - Resolves a path argument to an absolute path.
+ * @returns The `watch` function the overlay module exposes.
+ */
+function hearWrites(sync: Record<string, AnyFn>, abs: (p: unknown) => string): AnyFn {
+  const watchers = new Set<{ root: string; listener: (event: string, filename: string) => void }>();
+  const notify = (event: string, p: unknown): void => {
+    const a = abs(p);
+    for (const w of watchers) {
+      const rel = path.relative(w.root, a);
+      if (!rel || rel.startsWith('..') || path.isAbsolute(rel)) continue;
+      setImmediate(() => { if (watchers.has(w)) w.listener(event, rel); });
+    }
+  };
+  const heard: Array<[string, string, number[]]> = [
+    ['writeFileSync', 'change', [0]], ['appendFileSync', 'change', [0]], ['truncateSync', 'change', [0]],
+    ['copyFileSync', 'change', [1]], ['renameSync', 'rename', [0, 1]], ['unlinkSync', 'rename', [0]], ['rmSync', 'rename', [0]],
+  ];
+  for (const [name, event, targets] of heard) {
+    const fn = sync[name];
+    if (!fn) continue;
+    sync[name] = (...args) => {
+      const result = fn(...args);
+      for (const i of targets) notify(event, args[i]);
+      return result;
+    };
+  }
+  return (p: unknown, opts: unknown, cb?: unknown) => {
+    const listener = (typeof opts === 'function' ? opts : cb) as ((event: string, filename: string) => void) | undefined;
+    const w = { root: abs(p), listener: listener ?? (() => undefined) };
+    watchers.add(w);
+    return { close() { watchers.delete(w); }, on() { return this; }, ref() { return this; }, unref() { return this; } };
+  };
+}
+
+/** What the per-call wrappers need from the overlay. */
+type OverlayParts = {
+  mem: typeof NodeFs;
+  real: typeof NodeFs;
+  memFds: Set<number>;
+  whiteouts: Set<string>;
+  abs: (p: unknown) => string;
+  ensureParent: (p: string) => void;
+  copyUp: (p: string) => void;
+  reader: (p: string) => typeof NodeFs;
+};
+
+/** The function an fs module exposes under `name`. */
+function fnOf(fs: object, name: string): AnyFn {
+  return Reflect.get(fs, name);
+}
+
+/**
+ * Add the per-call wrappers to the overlay's sync API: creating writes go to the
+ * volume (with parents), edits copy the real file up first, reads try memory
+ * then disk, and fd calls reach the backend that opened the fd.
+ * @param sync - The overlay's sync API, extended in place.
+ * @param parts - The overlay's volume, disk and path helpers.
+ */
+function wrapPathCalls(sync: Record<string, AnyFn>, parts: OverlayParts): void {
+  const { mem, real, memFds, whiteouts, abs, ensureParent, copyUp, reader } = parts;
+  // Writes that create or replace a path: the volume, with parents.
+  for (const name of ['writeFileSync', 'mkdirSync', 'symlinkSync', 'linkSync']) {
+    const target = name === 'symlinkSync' || name === 'linkSync' ? 1 : 0;
+    sync[name] = (...args) => {
+      const a = abs(args[target]);
+      args[target] = a;
+      ensureParent(a);
+      whiteouts.delete(a);
+      return fnOf(mem, name)(...args);
+    };
+  }
+  // Edits of an existing path: copy it up first.
+  for (const name of ['appendFileSync', 'truncateSync', 'utimesSync', 'lutimesSync', 'chmodSync', 'lchmodSync', 'chownSync', 'lchownSync']) {
+    sync[name] = (p, ...rest) => {
+      const a = abs(p);
+      copyUp(a);
+      ensureParent(a);
+      whiteouts.delete(a);
+      return fnOf(mem, name)(a, ...rest);
+    };
+  }
+  // Reads: memory first, then the real disk.
+  for (const name of ['readFileSync', 'statSync', 'lstatSync', 'accessSync', 'readlinkSync', 'opendirSync']) {
+    sync[name] = (p, ...rest) => {
+      if (typeof p === 'number') return fnOf(memFds.has(p) ? mem : real, name)(p, ...rest);
+      const a = abs(p);
+      return fnOf(reader(a), name)(a, ...rest);
+    };
+  }
+  // fd operations: the backend that opened the fd.
+  for (const name of ['readSync', 'writeSync', 'fstatSync', 'fsyncSync', 'fdatasyncSync', 'ftruncateSync', 'futimesSync', 'writevSync', 'readvSync', 'fchmodSync', 'fchownSync']) {
+    sync[name] = (fd, ...rest) => fnOf(memFds.has(fd as number) ? mem : real, name)(fd, ...rest);
+  }
 }
