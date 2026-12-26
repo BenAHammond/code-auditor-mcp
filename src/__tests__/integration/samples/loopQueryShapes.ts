@@ -22,6 +22,9 @@ const ts = (name: string, body: string[], extra: Partial<CaseSample> = {}): Case
 const goFile = (...fns: string[][]): string =>
   ['package data', '', 'import (', '\t"context"', '\t"database/sql"', ')', '', ...fns.flatMap((f) => [...f, ''])].join('\n');
 
+/** A Go body line returning the error, three tabs in. */
+const RETURN_ERR = '\t\t\treturn err';
+
 /** A Go function whose parameter `db` is a map: ranging over it queries nothing. */
 const CLEAR_CACHE = ['func clearCache(db map[string]string) {', '\tfor k := range db {', '\t\tdelete(db, k)', '\t}', '}'];
 
@@ -69,6 +72,36 @@ const goRun = (...body: string[]): string =>
     '}',
   ]);
 
+/** A Go function returning a fixed list of kinds when `raw` is empty, and a
+ *  list parsed from `raw` otherwise. */
+const PARSE_KINDS = [
+  'func parseKinds(raw, role string) []string {',
+  '\tif strings.TrimSpace(raw) != "" {',
+  '\t\treturn strings.Split(raw, ",")',
+  '\t}',
+  '\tswitch role {',
+  '\tcase "a":',
+  '\t\treturn []string{"alpha"}',
+  '\tdefault:',
+  '\t\treturn []string{"alpha", "beta"}',
+  '\t}',
+  '}',
+];
+
+/** A Go function looping over `parseKinds(arg, role)` and querying per kind. */
+const perKind = (arg: string): string =>
+  goFile([
+    'func Search(ctx context.Context, db *sql.DB, raw, role string) error {',
+    `\tkinds := parseKinds(${arg}, role)`,
+    '\tfor _, kind := range kinds {',
+    '\t\tif _, err := db.QueryContext(ctx, "SELECT id FROM items WHERE kind = $1", kind); err != nil {',
+    RETURN_ERR,
+    '\t\t}',
+    '\t}',
+    '\treturn nil',
+    '}',
+  ], PARSE_KINDS).replace('\t"database/sql"\n', '\t"database/sql"\n\t"strings"\n');
+
 /** loop-query cases for loop shapes. */
 export const LOOP_QUERY_SHAPE_CASES: CaseSamples = {
   'loop-query': {
@@ -90,6 +123,11 @@ export function searchIndex(items: Array<{ id: number; name: string }>, targetId
         dependencies: {},
       },
       {
+        name: 'Go: a loop over a same-file function that returns only literal lists for its literal argument walks a fixed set',
+        path: 'search.go',
+        code: perKind('""'),
+      },
+      {
         name: 'Go: a loop that drains pages and returns on an empty one runs once per page',
         path: 'run.go',
         code: goRun(
@@ -97,7 +135,7 @@ export function searchIndex(items: Array<{ id: number; name: string }>, targetId
           '\tfor {',
           '\t\trows, err := db.QueryContext(ctx, "SELECT id FROM t WHERE id > $1 ORDER BY id", after)',
           '\t\tif err != nil {',
-          '\t\t\treturn err',
+          RETURN_ERR,
           '\t\t}',
           '\t\tpage := collect(rows)',
           '\t\tif len(page) == 0 {',
@@ -197,6 +235,12 @@ export function searchIndex(items: Array<{ id: number; name: string }>, targetId
     ],
     invalid: [
       {
+        name: 'Go: the same function given a value read from the request returns a list parsed from it: per item',
+        path: 'search.go',
+        code: perKind('raw'),
+        count: 1,
+      },
+      {
         name: 'a collection find per item on a database handle, no dialect',
         path: 'find.ts',
         code: `import Database from 'better-sqlite3';
@@ -254,7 +298,7 @@ export async function selectInLoop(ids: number[]) {
         code: goRun(
           '\tfor _, c := range cites {',
           '\t\tif _, err := db.ExecContext(ctx, "INSERT INTO cites (id) VALUES ($1)", c); err != nil {',
-          '\t\t\treturn err',
+          RETURN_ERR,
           '\t\t}',
           '\t}',
         ),

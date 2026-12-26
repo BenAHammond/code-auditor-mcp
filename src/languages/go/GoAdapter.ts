@@ -22,6 +22,7 @@ import { buildGoImportMap, defaultPackageName, isGoNonDbStdlibPackage } from './
 import { calleeText } from './goSyntax.js';
 import { goCommentText } from './declarationDocs.js';
 import { goHandedHandle } from './goHandedHandle.js';
+import { goCallReturnsFixedCollection } from './goFixedReturns.js';
 import { FORMAT_VERB, goConcatOperands, goFormatCall, goNameValues, goSqlArgumentValues, goSqlPackageNames, goSqlArgument, goStatementSqlText, isGoSafeSqlExpression, isGoStringConcatenation, isGoStringLiteral, type GoSyntaxNode } from './goSqlSafety.js';
 import { DEFAULT_SQL_DIALECT, isSqlEvidence } from '../sql/sqlAst.js';
 import type { SyntaxNode } from '../tree-sitter/syntaxTree.js';
@@ -939,7 +940,8 @@ function goRangesOverLiteral(right: SyntaxNode | null): boolean {
   if (isLiteral(right)) return true;
   if (right.type !== 'identifier') return false;
   const values = goNameValues(right);
-  return values !== null && values.length > 0 && values.every(isLiteral);
+  return values !== null && values.length > 0
+    && values.every((v) => isLiteral(v) || (v.type === 'call_expression' && goCallReturnsFixedCollection(v)));
 }
 
 /**
