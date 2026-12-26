@@ -167,11 +167,6 @@ export function computeReachabilityScores(
 const UNPROVEN_REASON =
   'A computed specifier could not be resolved, so this module may be imported dynamically and is not provably dead code.';
 
-/** The reason on a scoped run: the graph holds only the scoped files' imports, so a
- *  module whose importers lie outside the scope looks importer-less here. */
-const PARTIAL_GRAPH_REASON =
-  'No importer was found within the audited scope, but this was a scoped run and its import graph is partial — importers outside the scope were not read, so whether this module is unreferenced was not established. Run a full audit to decide.';
-
 /**
  * The modules `unreferenced-module` reports `unproven` instead of dead: a module
  * with no resolved importer (and not an entry point) while the graph is known
@@ -192,15 +187,13 @@ export function computeUnprovenModules(
   fileImports: readonly FileImportsFact[],
   reachability: ReachabilityFact,
 ): UnprovenModule[] {
-  // A scoped graph is partial (the out-of-scope importers were never read), which
-  // is the stronger unsoundness, so it names the cause when both hold.
-  const cause: UnprovenModule['cause'] | null = reachability.scoped
-    ? 'partial-import-graph'
-    : hasUnresolvedDynamicImports(fileImports)
-      ? 'unresolved-dynamic-import'
-      : null;
-  if (cause === null) return [];
-  const reason = cause === 'partial-import-graph' ? PARTIAL_GRAPH_REASON : UNPROVEN_REASON;
+  // A scoped run does not judge reachability at all (`unreferenced-module` is a
+  // whole-repository rule, reported notApplicable once), so it has no per-module
+  // disposition to surface: every exported module would be "unproven" there.
+  if (reachability.scoped) return [];
+  if (!hasUnresolvedDynamicImports(fileImports)) return [];
+  const cause: UnprovenModule['cause'] = 'unresolved-dynamic-import';
+  const reason = UNPROVEN_REASON;
   const entrySet = new Set(reachability.packageEntryPoints);
   const importersOf = reachability.importersOf;
 

@@ -691,8 +691,8 @@ export type UnprovenModule = {
   /** The finding anchor line (file-level disposition, like the dead-code finding). */
   line: number;
   /** Which evidence was missing: a computed-specifier dynamic import the graph
-   *  could not resolve, or a scoped run whose graph omits every out-of-scope importer. */
-  cause: 'unresolved-dynamic-import' | 'partial-import-graph';
+   *  could not resolve. */
+  cause: 'unresolved-dynamic-import';
   reason: string;
 };
 
@@ -1103,6 +1103,11 @@ export interface RuleDefinition<N extends Needs> {
    *  the base commit, and where there is no edit to measure (a full audit, or no
    *  git base) it does not run and reports `notApplicable` saying so. */
   readonly judgesEdits?: true;
+  /** A whole-repository rule judges an absence across every file (e.g. "no
+   *  module imports this one"). A scoped run reads only its files, so the
+   *  absence cannot be established there: the rule does not run and reports
+   *  `notApplicable` saying a full audit decides it. */
+  readonly judgesWholeRepository?: true;
   readonly samples: RuleSamples;
   /** Directive H item 5 — the rule's disposition vocabulary, the labels it can
    *  assign a candidate site. The audit reads this from the rule (via the

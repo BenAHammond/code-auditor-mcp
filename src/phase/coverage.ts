@@ -114,7 +114,9 @@ export function deriveCoverage(input: CoverageInput): RuleCoverage[] {
         analyzer: group,
         state: 'notApplicable',
         count: 0,
-        reason: rule.judgesEdits
+        reason: rule.judgesWholeRepository
+          ? `rule "${rule.id}" judges the whole repository and this run is scoped: files outside the scope were not read, so a full audit decides it`
+          : rule.judgesEdits
           ? (input.editUnavailableReason
             ? `rule "${rule.id}" judges the lines an edit adds and this run has none to judge: ${input.editUnavailableReason}`
             : `rule "${rule.id}" judges the lines an edit adds, not whole files: it runs in a changed audit, not a full audit`)

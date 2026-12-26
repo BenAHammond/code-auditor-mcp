@@ -87,19 +87,14 @@ describe('agent hook adapters', () => {
     expect(additional_context).toContain('The edit has been blocked.');
   });
 
-  it('a clean file passes, with no violation and no note about unused database packages', async () => {
+  it('a clean file passes with an empty answer: no violation and no note at all', async () => {
     const codex = await hook('codex', codexEdit('src/clean.ts'));
     expect(codex.exitCode).toBe(0);
-    const body = JSON.parse(codex.stdout) as { decision: string; violations: unknown[]; diagnostics: Array<{ kind: string }> };
-    expect(body.decision).toBe('info');
-    expect(body.violations).toEqual([]);
-    expect(body.diagnostics.map((d) => d.kind)).toEqual(['partial-import-graph']);
+    expect(codex.stdout).toBe('');
 
     const cursor = await hook('cursor', cursorEdit('src/clean.ts'));
     expect(cursor.exitCode).toBe(0);
-    const { additional_context } = JSON.parse(cursor.stdout) as { additional_context: string };
-    expect(additional_context).not.toContain('violation');
-    expect(additional_context).not.toMatch(/manifest-stale|our list names/);
+    expect(cursor.stdout).toBe('');
   });
 
   it('a malformed event, a non-edit tool or an event with no file never wedges the agent', async () => {

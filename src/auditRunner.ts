@@ -963,20 +963,15 @@ function buildPipelineConfig(inputs: {
 
 /**
  * `unreferenced-module`'s unproven modules as coverage diagnostics: a module with
- * no resolved importer while the graph is incomplete — it carries a
- * computed-specifier dynamic import, or a scoped run built it from a subset. The
- * rule withholds the finding for these; this surfaces the disposition (with its
- * cause and reason) instead. One literal emit site per cause, so every diagnostic
- * kind stays visible to the severity-ledger conformance scan.
+ * no resolved importer while the graph carries a computed-specifier dynamic
+ * import. The rule withholds the finding for these; this surfaces the
+ * disposition (with its reason) instead.
  *
  * @param m - An unproven module from the phase result.
  * @returns The coverage diagnostic that reports it.
  */
 function unprovenModuleDiagnostic(m: UnprovenModule): CoverageDiagnostic {
   const at = { message: m.reason, file: m.file, line: m.line };
-  if (m.cause === 'partial-import-graph') {
-    return { analyzerName: 'dependency-graph', kind: 'partial-import-graph', ...at };
-  }
   return { analyzerName: 'dependency-graph', kind: 'unresolved-dynamic-import', ...at };
 }
 
@@ -1234,7 +1229,7 @@ function preparePhaseRun(inputs: {
     thresholds,
     configDiffs,
     edit,
-    enabledRules: enabledPhaseRules(thresholds, edit?.kind === 'known'),
+    enabledRules: enabledPhaseRules(thresholds, edit?.kind === 'known', isScoped),
     resolveFileProfile,
     vendorSurfaces: installedVendorSurfaces(root),
     preProduced: new Map(),

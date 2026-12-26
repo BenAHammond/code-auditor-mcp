@@ -56,6 +56,7 @@ export const unreferencedModuleRule: RuleDefinition<UnreferencedModuleNeeds> = {
   analyzer: 'dependency-graph',
   needs: UNREFERENCED_MODULE_NEEDS,
   severity: 'high',
+  judgesWholeRepository: true,
   message: MESSAGE,
   docs: META.docs,
   thresholds: META.thresholds,
@@ -78,11 +79,9 @@ export const unreferencedModuleRule: RuleDefinition<UnreferencedModuleNeeds> = {
 
     // A scoped (changed/files/git) run builds the graph from the scoped subset, so a
     // module whose only importers lie outside the scope has no entry in
-    // `importersOf`. "No importer resolved from this tree" would then be a claim the
-    // evidence cannot support — the same unsoundness as the dynamic-import case — so
-    // the finding is withheld and `computeUnprovenModules` surfaces each such module
-    // as a `partial-import-graph` coverage diagnostic instead. A whole-repository
-    // run is unaffected and still reports genuinely unreferenced modules.
+    // `importersOf`. The rule is `judgesWholeRepository`, so a scoped audit does not
+    // enable it (coverage reports notApplicable with the reason); this guard keeps
+    // a direct caller that ignores enablement from claiming an unsupported absence.
     if (reachability.scoped) return [];
 
     const entrySet = new Set(reachability.packageEntryPoints);

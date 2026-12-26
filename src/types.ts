@@ -195,9 +195,7 @@ export interface CoverageDiagnostic {
   /** Owning analyzer (e.g. `schema`, `dependency-graph`). */
   analyzerName: string;
   /** The diagnostic kind — `unresolved-query` / `unresolved-dynamic-import`
-   *  (the analyzer couldn't see a region), `partial-import-graph` (a scoped run's
-   *  import graph omits out-of-scope importers, so `unreferenced-module` cannot
-   *  establish an absence of referrers), `partial-table-lifecycle` (a scoped run
+   *  (the analyzer couldn't see a region), `partial-table-lifecycle` (a scoped run
    *  read only the scoped files' table usages, so `read-never-written` /
    *  `written-never-read` cannot establish that the other side is absent), or
    *  `config-error` / `engine-error` /
@@ -206,7 +204,7 @@ export interface CoverageDiagnostic {
    *  or `config-key-rejected` (a file-sourced config key was dropped — Spec 61 R1), or
    *  `likely-build-output` (an analyzed file looks minified — a hint pointing at
    *  `excludePaths`, never an exclusion). */
-  kind: 'likely-build-output' | 'unresolved-query' | 'unresolved-dynamic-import' | 'partial-import-graph' | 'partial-table-lifecycle' | 'partial-table-catalog' | 'config-error' | 'engine-error' | 'undefined-class-disabled' | 'undefined-class-not-found' | 'cannot-fire' | 'config-key-rejected';
+  kind: 'likely-build-output' | 'unresolved-query' | 'unresolved-dynamic-import' | 'partial-table-lifecycle' | 'partial-table-catalog' | 'config-error' | 'engine-error' | 'undefined-class-disabled' | 'undefined-class-not-found' | 'cannot-fire' | 'config-key-rejected';
   /** Human-readable explanation of what could not be resolved. */
   message: string;
   /** File the unresolved construct is in. */

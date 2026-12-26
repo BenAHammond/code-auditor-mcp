@@ -174,53 +174,6 @@ describe('CLI integration — foreign CWD with -p', () => {
     ).toBe(true);
     expect(parsed.violations.every((v: any) => v.file.startsWith('src/'))).toBe(true);
   });
-
-  it('changed with -p from foreign CWD finds project-specific config', async () => {
-    // Write a .codeauditor.json that ONLY enables the documentation analyzer
-    const configFile = join(projectDir, '.codeauditor.json');
-    await writeFile(configFile, JSON.stringify({
-    }));
-
-    // Source file that is fully documented (summary + @param + @returns), so the
-    // documentation analyzer produces no findings and the command exits 0.
-    const srcFile = join(projectDir, 'src', 'lib.ts');
-    await writeFile(srcFile, [
-      '/**',
-      ' * A well-documented function.',
-      ' * @param x The input value.',
-      ' * @returns The computed result.',
-      ' */',
-      'export function documented(x: number): number {',
-      '  const a = x + 1;',
-      '  const b = a * 2;',
-      '  const c = b - 3;',
-      '  const d = c / 4;',
-      '  return d;',
-      '}',
-    ].join('\n'));
-
-    // Run from foreign CWD with -p. §15 deleted analyzer selection, so the empty
-    // `.codeauditor.json` no longer gates analyzers — but the command must still
-    // resolve the project via -p and emit parseable JSON on stdout. The function
-    // is fully documented (no documentation finding). The exported module has no
-    // in-scope importer, but a changed-scope graph is partial, so
-    // `unreferenced-module` withholds its finding and reports a
-    // `partial-import-graph` coverage diagnostic instead — the command exits 0.
-    const { stdout, exitCode } = await runCli(`changed --stdin --json -p "${projectDir}"`, foreignCwd, { stdin: `${srcFile}\n`, dataDir: projectDir });
-
-    expect(exitCode).toBe(0);
-    const parsed = JSON.parse(stdout.trim());
-    expect(Array.isArray(parsed.violations)).toBe(true);
-    expect(Array.isArray(parsed.diagnostics)).toBe(true);
-    expect(parsed.violations.some((v: any) => v.rule === 'unreferenced-module')).toBe(false);
-    // -p forwarded the project root: the project's file was analyzed and its
-    // partial-graph disposition reported.
-    expect(
-      parsed.diagnostics.some(
-        (d: any) => d.kind === 'partial-import-graph' && (d.file === srcFile || d.file === 'src/lib.ts'),
-      ),
-    ).toBe(true);
-  });
 });
 
 // ── search reads the index audit wrote, under CODE_AUDITOR_DATA_DIR ──────────

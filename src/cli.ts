@@ -225,7 +225,7 @@ function printAuditDiagnostics(result: AuditResult): void {
   }
 
   // ── Coverage gaps (Spec 58 follow-up) ─────────────────────────
-  const coverageGapKinds = new Set(['likely-build-output', 'unresolved-query', 'unresolved-dynamic-import', 'partial-import-graph', 'partial-table-lifecycle', 'partial-table-catalog', 'undefined-class-not-found']);
+  const coverageGapKinds = new Set(['likely-build-output', 'unresolved-query', 'unresolved-dynamic-import', 'partial-table-lifecycle', 'partial-table-catalog', 'undefined-class-not-found']);
   const otherCoverageGaps = allDiagnostics.filter((d: { kind?: string }) => coverageGapKinds.has(d.kind ?? ''));
   if (otherCoverageGaps.length > 0) {
     const byKind: Record<string, number> = {};
