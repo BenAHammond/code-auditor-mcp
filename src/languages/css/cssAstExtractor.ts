@@ -40,8 +40,10 @@ function extractTokenRef(rawValue: string): string | null {
  */
 function getSelectorText(selectorsNode: ASTNode, sourceCode: string): string {
   const raw = sourceCode.slice(selectorsNode.range[0], selectorsNode.range[1]);
-  // Strip block comments — token-level text munging on AST-discovered content
-  return raw.replace(/\/\*[\s\S]*?\*\//g, '').trim();
+  // Strip block comments — token-level text munging on AST-discovered content.
+  // The comment and the space around it become one space (`, ` before a comma),
+  // so `.a /* x */, .b` reads `.a, .b`.
+  return raw.replace(/\s*\/\*[\s\S]*?\*\/\s*(,?)\s*/g, (_m, comma: string) => (comma ? ', ' : ' ')).trim();
 }
 
 /**
@@ -206,17 +208,6 @@ function subtreeAST(ast: AST, root: ASTNode): AST {
 // ---------------------------------------------------------------------------
 
 /**
- * Unresolved nesting count — accumulated during extraction so callers can
- * report how many `&`-involved selectors could not be resolved.
- */
-export let unresolvedNestingCount = 0;
-
-/** Reset the global unresolved-nesting counter. Call before extraction. */
-export function resetUnresolvedNestingCount(): void {
-  unresolvedNestingCount = 0;
-}
-
-/**
  * Walk up from a class_selector to find the nearest *outer* rule_set
  * (skipping past the rule_set that directly contains this class_selector),
  * then resolve its class name (handling nested & recursively).
@@ -336,8 +327,7 @@ function resolveNestingSelector(
       if (parentName) {
         return { className: parentName + raw, resolvable: true };
       }
-      // Parent not resolvable — drop and count
-      unresolvedNestingCount++;
+      // Parent not resolvable — drop
       return { className: raw, resolvable: false };
     }
 
@@ -345,7 +335,6 @@ function resolveNestingSelector(
     // The class name alone (e.g. "selected") is a valid class but we can't
     // register it as defined just because `.parent.selected` exists.
     if (raw.length > 0) {
-      unresolvedNestingCount++;
       return { className: raw, resolvable: false };
     }
   }
@@ -355,13 +344,11 @@ function resolveNestingSelector(
     const innerCN = nestedCS.children?.find(c => c.type === 'class_name');
     if (innerCN) {
       const raw = sourceCode.slice(innerCN.range[0], innerCN.range[1]);
-      unresolvedNestingCount++;
       return { className: raw, resolvable: false };
     }
   }
 
-  // Unknown nesting pattern — drop and count
-  unresolvedNestingCount++;
+  // Unknown nesting pattern — drop
   return null;
 }
 
@@ -406,18 +393,38 @@ function resolveSelectorContext(
     }
   }
 
+  // `&` stands for the parent rule's whole selector: `.btn { &:focus {
+  // &:not(…) {} } }` is `.btn:focus:not(…)`. A parent selector list
+  // (`.a, .b`) has no single replacement, so its class name stands in.
+  const parentSelector = bareNestingSelectors.length > 0 ? parentSelectorContext(selectorsNode, sourceCode) : null;
   for (const bs of bareNestingSelectors) {
-    const parentName = getParentClassNameFromSelectors(selectorsNode, sourceCode);
     const ns = (bs.children ?? []).find(cc => cc.type === 'nesting_selector');
-    if (parentName && ns) {
+    const parent = parentSelector && !parentSelector.includes(',')
+      ? parentSelector
+      : (() => { const name = getParentClassNameFromSelectors(selectorsNode, sourceCode); return name ? '.' + name : null; })();
+    if (parent && ns) {
+      const bsRaw = sourceCode.slice(bs.range[0], bs.range[1]);
       const nsRaw = sourceCode.slice(ns.range[0], ns.range[1]); // '&'
-      resolvedText = resolvedText.replace(nsRaw, '.' + parentName);
-    } else {
-      unresolvedNestingCount++;
+      resolvedText = resolvedText.replace(bsRaw, bsRaw.replace(nsRaw, parent));
     }
   }
 
   return resolvedText;
+}
+
+/**
+ * The enclosing rule's selector, with its own nesting resolved.
+ * @param selectorsNode - The inner rule_set's `selectors` node.
+ * @param sourceCode - The file's text.
+ * @returns The parent rule's resolved selector text, or null at the top level.
+ */
+function parentSelectorContext(selectorsNode: ASTNode, sourceCode: string): string | null {
+  let outer: ASTNode | null = selectorsNode.parent?.parent ?? null;
+  while (outer && outer.type !== 'rule_set') outer = outer.parent ?? null;
+  const outerSelectors = outer?.children?.find((c) => c.type === 'selectors');
+  if (!outerSelectors) return null;
+  const raw = sourceCode.slice(outerSelectors.range[0], outerSelectors.range[1]).trim();
+  return resolveSelectorContext(outerSelectors, raw, sourceCode);
 }
 
 /**
