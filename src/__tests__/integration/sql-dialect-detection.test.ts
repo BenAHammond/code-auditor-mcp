@@ -292,18 +292,24 @@ describe('SQL dialect detection from project manifests', () => {
     expect(messages[0]).toContain("('query')");
   }, 180_000);
 
-  it('Postgres locking clauses, null-safe comparison and an empty select list parse: no cannot-fire', async () => {
+  it('Postgres locking clauses, null-safe comparison, an empty select list, AT TIME ZONE, MATERIALIZED and VALUES CTEs, DELETE USING and a CTE feeding INSERT parse: no cannot-fire, no CTE as a table', async () => {
     const proj = path.join(root, 'gopgforms');
     mkdirSync(path.join(proj, 'store'), { recursive: true });
     mkdirSync(path.join(proj, 'migrations'), { recursive: true });
     writeFileSync(path.join(proj, 'go.mod'), GO_MOD_PGX);
-    writeFileSync(path.join(proj, 'migrations/001.sql'), 'CREATE TABLE names (id integer PRIMARY KEY, a text);\n');
+    writeFileSync(path.join(proj, 'migrations/001.sql'), 'CREATE TABLE names (id integer PRIMARY KEY, a text);\nCREATE TABLE log (id integer PRIMARY KEY);\n');
     const statements = [
       'SELECT id FROM names WHERE id = $1 FOR UPDATE',
       'SELECT id FROM names WHERE id = $1 FOR NO KEY UPDATE NOWAIT',
       'SELECT id FROM names WHERE id = $1 FOR SHARE',
       'SELECT id, a IS NOT DISTINCT FROM $1 AS m FROM names',
       'SELECT EXISTS(SELECT FROM names WHERE id = $1)',
+      "UPDATE names SET a = 'x' WHERE (clock_timestamp() AT TIME ZONE 'UTC') > $1",
+      'WITH locked AS MATERIALIZED (SELECT id FROM names WHERE id = $1) SELECT id FROM locked',
+      "WITH e(c) AS (VALUES ('a'), ('b')) SELECT id FROM names JOIN e ON e.c = names.a AND has_table_privilege(current_user, 'names', 'SELECT')",
+      'DELETE FROM names n USING log l WHERE n.id = l.id',
+      "SELECT id, CASE WHEN a = 'x' THEN true ELSE a IS NULL AND id > CASE WHEN id < 0 THEN 0 ELSE 1 END END AS ok FROM names",
+      "WITH up AS (UPDATE names SET a = 'x' WHERE id = $1 RETURNING id) INSERT INTO log (id) SELECT id FROM up",
     ];
     writeFileSync(path.join(proj, 'store/store.go'), [
       'package store', '', 'import "database/sql"', '',
@@ -317,6 +323,9 @@ describe('SQL dialect detection from project manifests', () => {
     const cannotFire = ((report.metadata?.diagnostics ?? []) as Array<{ kind?: string; file?: string; message: string }>)
       .filter((d) => d.kind === 'cannot-fire' && d.file?.endsWith('store.go'));
     expect(cannotFire.map((d) => d.message)).toEqual([]);
+    const unknown = Object.values(report.analyzerResults as Record<string, { violations?: Array<{ rule: string; message: string }> }>)
+      .flatMap((r) => r.violations ?? []).filter((v) => v.rule === 'unknown-table');
+    expect(unknown.map((v) => v.message)).toEqual([]);
   }, 180_000);
 
   it('a Go call that carries no SQL (a connection, a ping, a transaction, a prepared statement\'s Exec) is not an unresolved query', async () => {

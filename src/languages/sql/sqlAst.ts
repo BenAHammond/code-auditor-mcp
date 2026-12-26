@@ -1222,10 +1222,109 @@ const PG_CLAUSE_REWRITES: readonly (readonly [RegExp, string])[] = [
   [/\bIS\s+NOT\s+DISTINCT\s+FROM\b/gi, ' = '],
   [/\bIS\s+DISTINCT\s+FROM\b/gi, ' <> '],
   [/\bSELECT(\s+)(?=FROM\b)/gi, 'SELECT NULL$1'],
+  [/\bAT\s+TIME\s+ZONE\b/gi, ' || '],
+  [/\bAS\s+(?:NOT\s+)?MATERIALIZED(\s*)\(/gi, 'AS$1('],
+  [/(?<![\w$."])(?:CURRENT_USER|SESSION_USER|CURRENT_ROLE)(?![\w$"(])/gi, "'role'"],
 ];
 
+/** The index of the `)` closing the `(` at `open` in `masked` (quoted text
+ *  already masked), or -1 when it is unbalanced. */
+function closingParen(masked: string, open: number): number {
+  let depth = 0;
+  for (let i = open; i < masked.length; i++) {
+    if (masked[i] === '(') depth++;
+    else if (masked[i] === ')' && --depth === 0) return i;
+  }
+  return -1;
+}
+
+/** `masked` with every parenthesized span blanked to spaces (same length), so a
+ *  keyword matched on it is at the statement's top level. */
+function topLevelOnly(masked: string): string {
+  let out = '';
+  let depth = 0;
+  for (const ch of masked) {
+    if (ch === '(') { depth++; out += ' '; continue; }
+    if (ch === ')') { depth = Math.max(0, depth - 1); out += ' '; continue; }
+    out += depth > 0 ? ' ' : ch;
+  }
+  return out;
+}
+
+/** A CTE whose body is a bare `VALUES` list (`x(c) AS (VALUES (…), (…))`) wraps
+ *  the list as a derived table, `AS (SELECT * FROM (VALUES …) AS _values)`: the
+ *  rows are the same and no relation is named. */
+function wrapValuesCtes(sql: string): string {
+  let out = sql;
+  for (;;) {
+    const masked = maskQuoted(out);
+    const m = /\bAS\s*\(\s*VALUES\b/i.exec(masked);
+    if (!m) return out;
+    const open = masked.indexOf('(', m.index);
+    const close = closingParen(masked, open);
+    if (close === -1) return out;
+    out = out.slice(0, open + 1) + 'SELECT * FROM (' + out.slice(open + 1, close) + ') AS _values' + out.slice(close);
+  }
+}
+
+/** Each CASE expression's ELSE operand is parenthesized up to its END
+ *  (`ELSE a AND b END` → `ELSE (a AND b) END`); the grammar takes only a simple
+ *  operand there. Nested CASEs and parentheses are matched; the operand, and so
+ *  every reference in it, is unchanged. */
+function parenthesizeCaseElse(sql: string): string {
+  const masked = maskQuoted(sql);
+  const stack: { depth: number; elseAt: number }[] = [];
+  const inserts: { at: number; text: string }[] = [];
+  let depth = 0;
+  for (const m of masked.matchAll(/\b(?:CASE|ELSE|END)\b|[()]/gi)) {
+    const at = m.index ?? 0;
+    const word = m[0].toUpperCase();
+    const top = stack[stack.length - 1];
+    if (word === '(') depth++;
+    else if (word === ')') depth--;
+    else if (word === 'CASE') stack.push({ depth, elseAt: -1 });
+    else if (top && top.depth === depth && word === 'ELSE') top.elseAt = at + 4;
+    else if (top && top.depth === depth && word === 'END') {
+      stack.pop();
+      if (top.elseAt >= 0) inserts.push({ at: top.elseAt, text: ' (' }, { at, text: ') ' });
+    }
+  }
+  let out = sql;
+  for (const { at, text } of inserts.sort((a, b) => b.at - a.at)) out = out.slice(0, at) + text + out.slice(at);
+  return out;
+}
+
+/** `DELETE FROM t [AS] [alias] USING a, b WHERE …` becomes the joined form
+ *  `DELETE t FROM t [alias], a, b WHERE …`: t stays the target, and the USING
+ *  relations become the statement's other FROM relations, which
+ *  {@link collectTypedRelations} records as reads. */
+function rewriteDeleteUsing(sql: string): string {
+  const masked = maskQuoted(sql);
+  const m = /^(\s*DELETE\s+FROM\s+)((?:ONLY\s+)?[\w$."]+)((?:\s+(?:AS\s+)?(?!USING\b)[\w$"]+)?)\s+USING\s+/i.exec(masked);
+  if (!m) return sql;
+  const target = sql.slice(m.index + m[1].length, m.index + m[1].length + m[2].length).replace(/^ONLY\s+/i, '');
+  const alias = sql.slice(m.index + m[1].length + m[2].length, m.index + m[1].length + m[2].length + m[3].length);
+  return `DELETE ${target} FROM ${target}${alias}, ` + sql.slice(m.index + m[0].length);
+}
+
+/** `WITH … INSERT INTO t [(cols)] SELECT …` (a CTE feeding an INSERT, often a
+ *  data-modifying `UPDATE … RETURNING` one) moves the WITH clause after the
+ *  INSERT header, `INSERT INTO t (cols) WITH … SELECT …`: the same CTEs feed
+ *  the same SELECT, so every relation and its read or write is kept. */
+function hoistWithIntoInsert(sql: string): string {
+  const masked = maskQuoted(sql);
+  if (!/^\s*WITH\b/i.test(masked)) return sql;
+  const top = topLevelOnly(masked);
+  const insert = /\bINSERT\s+INTO\b/i.exec(top);
+  if (!insert) return sql;
+  const body = /\b(?:SELECT|VALUES)\b/i.exec(top.slice(insert.index));
+  if (!body) return sql;
+  const bodyAt = insert.index + body.index;
+  return sql.slice(insert.index, bodyAt) + sql.slice(0, insert.index).trim() + ' ' + sql.slice(bodyAt);
+}
+
 /**
- * Rewrite three valid PostgreSQL constructs node-sql-parser 5.4.0's postgresql
+ * Rewrite valid PostgreSQL constructs node-sql-parser 5.4.0's postgresql
  * grammar rejects, outside string literals and quoted identifiers.
  *
  * Why each is lossless for every fact this module reads:
@@ -1239,6 +1338,15 @@ const PG_CLAUSE_REWRITES: readonly (readonly [RegExp, string])[] = [
  *   the always-true predicate it is.
  * - An empty select list (`SELECT FROM t`, valid since PostgreSQL 9.4, common
  *   in `EXISTS (SELECT FROM …)`) gains a `NULL`, which names no column.
+ * - `ts AT TIME ZONE z` becomes `ts || z`: both operands, and so every column
+ *   reference, are kept.
+ * - A CTE's `AS [NOT] MATERIALIZED (` (an optimizer hint) becomes `AS (`.
+ * - The niladic role functions `current_user` / `session_user` /
+ *   `current_role` become a string literal: they name no relation or column.
+ * - A CTE over a bare VALUES list, `DELETE … USING`, and a WITH clause in front
+ *   of an INSERT take the equivalent forms the grammar parses (see
+ *   wrapValuesCtes, rewriteDeleteUsing and hoistWithIntoInsert).
+ * - A CASE's compound ELSE operand is parenthesized (parenthesizeCaseElse).
  *
  * Applied only as a retry after the grammar rejected the statement (see
  * {@link astifyWithRetry}).
@@ -1246,7 +1354,7 @@ const PG_CLAUSE_REWRITES: readonly (readonly [RegExp, string])[] = [
  * @returns The SQL with each construct rewritten.
  */
 export function rewritePostgresClauses(sql: string): string {
-  let out = sql;
+  let out = parenthesizeCaseElse(hoistWithIntoInsert(rewriteDeleteUsing(wrapValuesCtes(sql))));
   for (const [pattern, replacement] of PG_CLAUSE_REWRITES) {
     const masked = maskQuoted(out);
     let next = '';
@@ -2056,8 +2164,21 @@ function emitDirectRelations(ast: AST, out: TypedRelation[], conflictClauseTrunc
       break;
     }
     case 'delete': {
-      if (Array.isArray(table)) for (const entry of table) pushTypedRelation(out, entry, 'delete', conflictClauseTruncated);
-      else pushTypedRelation(out, table, 'delete', conflictClauseTruncated);
+      // A multi-relation delete (Postgres `USING`, MySQL `DELETE t FROM t JOIN u`)
+      // names its target by table or by FROM alias (`DELETE u FROM a u …` deletes
+      // from a), and reads every other relation of its FROM list.
+      const from = (ast as { from?: unknown }).from;
+      const fromEntries: unknown[] = Array.isArray(from) ? from : [];
+      const aliased = (name: string | null): unknown =>
+        fromEntries.find((entry) => name !== null && (entry as { as?: unknown })?.as === name);
+      const targets = (Array.isArray(table) ? table : [table])
+        .map((entry) => aliased(sqlIdentifierName((entry as { table?: unknown })?.table)) ?? entry);
+      for (const entry of targets) pushTypedRelation(out, entry, 'delete', conflictClauseTruncated);
+      const targetNames = new Set(targets.map((entry) => sqlIdentifierName((entry as { table?: unknown })?.table)).filter(Boolean));
+      for (const entry of fromEntries) {
+        const name = sqlIdentifierName((entry as { table?: unknown })?.table);
+        if (name && !targetNames.has(name)) pushTypedRelation(out, entry, 'select', conflictClauseTruncated);
+      }
       break;
     }
     case 'create': {

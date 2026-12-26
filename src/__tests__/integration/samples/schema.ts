@@ -71,9 +71,9 @@ const GO_MOD_PQ = 'module example.com/app\n\ngo 1.22\n\nrequire github.com/lib/p
 /** The lifecycle migration with a go.mod requiring a Postgres driver. */
 const GO_LIFECYCLE_FILES = { ...LIFECYCLE_MIGRATION, 'go.mod': GO_MOD_PQ };
 
-/** A Go file reading means_ref with `sql` through database/sql. */
-const goMeansRead = (sql: string): string =>
-  `package means\n\nimport "database/sql"\n\n// Load reads the means.\nfunc Load(db *sql.DB) error {\n\t_, err := db.Query("${sql}", 1)\n\treturn err\n}\n`;
+/** A Go file running each statement through database/sql. */
+const goMeansRead = (...statements: string[]): string =>
+  `package means\n\nimport "database/sql"\n\n// Load runs the statements.\nfunc Load(db *sql.DB) {\n${statements.map((q) => `\t_, _ = db.Query("${q}", 1)\n`).join('')}}\n`;
 
 
 /** A generic job writer that names its table through a variable, and the
@@ -431,9 +431,27 @@ export async function findUser(email: string) {
         dependencies: { pg: '^8.11.0' },
       },
     ],
+    invalid: [
+      {
+        name: "a Go data-modifying CTE feeding an INSERT writes both its UPDATE target and its INSERT target",
+        path: 'means.go', ownProject: true, dependencies: {},
+        code: goMeansRead("WITH up AS (UPDATE results SET x = 1 WHERE id = $1 RETURNING id) INSERT INTO totals_cache (id) SELECT id FROM up"),
+        files: GO_LIFECYCLE_FILES,
+        count: 2,
+        mentions: ["Table 'results' is written (update)", "Table 'totals_cache' is written (insert)"],
+      },
+    ],
   },
   'cross-domain/read-never-written': {
     valid: [
+      {
+        name: 'a MySQL delete naming its target by alias (DELETE m FROM means_ref m JOIN …) writes the aliased table',
+        path: 'means.ts',
+        code: "import mysql from 'mysql2/promise';\n\nconst pool = mysql.createPool({});\n\n/** Reads the means. */\nexport async function load(): Promise<unknown> {\n  return pool.query('SELECT id FROM means_ref');\n}\n\n/** Clears means a result no longer backs. */\nexport async function prune(): Promise<unknown> {\n  return pool.query('DELETE m FROM means_ref m JOIN totals_cache t ON t.commodity = m.commodity');\n}\n",
+        files: { ...LIFECYCLE_MIGRATION, 'loader.ts': "import mysql from 'mysql2/promise';\n\nconst pool = mysql.createPool({});\n\n/** Fills the cache. */\nexport async function fill(): Promise<unknown> {\n  return pool.query('INSERT INTO totals_cache (id) VALUES (1)');\n}\n" },
+        ownProject: true,
+        dependencies: { mysql2: '^3.9.0' },
+      },
       {
         name: 'a table whose INSERT text a loader holds and sends through a statement it builds is written',
         path: 'worker.ts',
@@ -506,6 +524,38 @@ export async function findUser(email: string) {
         name: 'a Go existence check with an empty select list (EXISTS (SELECT FROM …)) is a read of a table nothing writes',
         path: 'means.go', ownProject: true, dependencies: {},
         code: goMeansRead('SELECT EXISTS (SELECT FROM means_ref WHERE id = $1)'),
+        files: GO_LIFECYCLE_FILES,
+        count: 1,
+        mentions: [MEANS_REF_READ],
+      },
+      {
+        name: "a Go read converting a time zone (AT TIME ZONE) is a read of a table nothing writes",
+        path: 'means.go', ownProject: true, dependencies: {},
+        code: goMeansRead("SELECT id FROM means_ref WHERE (clock_timestamp() AT TIME ZONE 'UTC') > $1"),
+        files: GO_LIFECYCLE_FILES,
+        count: 1,
+        mentions: [MEANS_REF_READ],
+      },
+      {
+        name: "a Go read through a MATERIALIZED CTE is a read of the CTE's table, never of the CTE",
+        path: 'means.go', ownProject: true, dependencies: {},
+        code: goMeansRead("WITH m AS MATERIALIZED (SELECT id FROM means_ref) SELECT id FROM m"),
+        files: GO_LIFECYCLE_FILES,
+        count: 1,
+        mentions: [MEANS_REF_READ],
+      },
+      {
+        name: "a Go read joining a CTE over a VALUES list is a read of the joined table, never of the CTE",
+        path: 'means.go', ownProject: true, dependencies: {},
+        code: goMeansRead("WITH e(c) AS (VALUES ('a'), ('b')) SELECT id FROM means_ref JOIN e ON e.c = means_ref.commodity"),
+        files: GO_LIFECYCLE_FILES,
+        count: 1,
+        mentions: [MEANS_REF_READ],
+      },
+      {
+        name: "a Go DELETE … USING reads its USING table and writes its target, which another query reads",
+        path: 'means.go', ownProject: true, dependencies: {},
+        code: goMeansRead('SELECT id FROM totals_cache', "DELETE FROM totals_cache t USING means_ref m WHERE t.commodity = m.commodity"),
         files: GO_LIFECYCLE_FILES,
         count: 1,
         mentions: [MEANS_REF_READ],
