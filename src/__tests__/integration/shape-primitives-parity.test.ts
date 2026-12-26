@@ -4,7 +4,11 @@
  * written in each language, gives the same findings. loop-query needs the
  * call's receiver and method (callTarget / memberAccess) to see a database
  * handle. Emptying either language's member table, or answering null from
- * callTarget, fails this test.
+ * callTarget, fails this test. With `orders` tenant-scoped, missing-org-filter
+ * reads the SQL literal's value too: in TypeScript through literalStringValue
+ * (dropping its quoted-string kind, or answering null, fails this test); Go
+ * reads SQL text with its own reader in languages/go, so Go's literal table
+ * is proven by the Go html/template cases instead.
  *
  * Integration suite — real runAudit() + WASM, on the in-memory overlay.
  */
@@ -61,10 +65,11 @@ async function shapeFindings(name: string, src: string, extra: Record<string, st
     await writeFile(join(dir, name), src);
     for (const [file, text] of Object.entries(extra)) await writeFile(join(dir, file), text);
     await writeFile(join(dir, '.codeauditor.json'), JSON.stringify({ databaseType: 'postgresql' }));
+    await writeFile(join(dir, 'schema.sql'), 'CREATE TABLE orders (\n  id TEXT PRIMARY KEY,\n  tenant_id UUID NOT NULL,\n  name TEXT NOT NULL\n);\n');
     const result = await runAudit({ projectRoot: dir, indexFunctions: false, scope: 'all' });
     return Object.values(result.analyzerResults ?? {})
       .flatMap((a) => a.violations ?? [])
-      .filter((v) => v.rule === 'loop-query' || v.rule === 'cross-domain/read-never-written')
+      .filter((v) => ['loop-query', 'cross-domain/read-never-written', 'missing-org-filter'].includes(v.rule))
       .map((v) => `${v.rule} ${String(v.message).match(/Table '([^']+)'/)?.[1] ?? 'call'}`)
       .sort();
   } finally {
@@ -76,7 +81,7 @@ describe('shape primitives answer alike in TypeScript and Go', () => {
   it('the same loop over a database call gives the same findings in both languages', async () => {
     const ts = await shapeFindings('load.ts', TS, { 'package.json': JSON.stringify({ dependencies: { pg: '8' } }) });
     const go = await shapeFindings('load.go', GO, { 'go.mod': 'module example.com/app\n\ngo 1.22\n' });
-    expect(ts).toEqual(['cross-domain/read-never-written orders', 'loop-query call']);
+    expect(ts).toEqual(['cross-domain/read-never-written orders', 'loop-query call', 'missing-org-filter call']);
     expect(go).toEqual(ts);
   });
 });
