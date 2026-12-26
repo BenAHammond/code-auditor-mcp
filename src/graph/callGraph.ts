@@ -651,21 +651,12 @@ export function computeRisk(
  * @returns Aggregate node, edge, and unresolved-call statistics.
  */
 export function getGraphStats(db: SqliteDatabase): GraphStats {
-  const callRows = db.prepare(
-    `SELECT COUNT(*) as cnt FROM graph_cache WHERE graph_type = 'call'`
-  ).get() as { cnt: number };
-
-  const importRows = db.prepare(
-    `SELECT COUNT(*) as cnt FROM graph_cache WHERE graph_type = 'import'`
-  ).get() as { cnt: number };
-
-  const callNodes = (db.prepare(
-    "SELECT COUNT(DISTINCT node_key) as cnt FROM graph_cache WHERE graph_type = 'call'"
-  ).get() as { cnt: number }).cnt;
-
-  const importNodes = (db.prepare(
-    "SELECT COUNT(DISTINCT node_key) as cnt FROM graph_cache WHERE graph_type = 'import'"
-  ).get() as { cnt: number }).cnt;
+  const graphRows = db.prepare(
+    `SELECT graph_type, COUNT(*) as edges, COUNT(DISTINCT node_key) as nodes
+     FROM graph_cache WHERE graph_type IN ('call', 'import') GROUP BY graph_type`
+  ).all() as Array<{ graph_type: string; edges: number; nodes: number }>;
+  const graph = (type: string): { edges: number; nodes: number } =>
+    graphRows.find((r) => r.graph_type === type) ?? { edges: 0, nodes: 0 };
 
   const totalCalls = (db.prepare('SELECT COUNT(*) as cnt FROM function_calls').get() as { cnt: number }).cnt;
   const resolvedCalls = (db.prepare(
@@ -675,11 +666,11 @@ export function getGraphStats(db: SqliteDatabase): GraphStats {
   const unresolvedShare = totalCalls > 0 ? unresolvedCalls / totalCalls : 0;
 
   return {
-    callNodes,
-    callEdges: callRows.cnt,
+    callNodes: graph('call').nodes,
+    callEdges: graph('call').edges,
     unresolvedCalls,
     unresolvedShare,
-    importNodes,
-    importEdges: importRows.cnt,
+    importNodes: graph('import').nodes,
+    importEdges: graph('import').edges,
   };
 }

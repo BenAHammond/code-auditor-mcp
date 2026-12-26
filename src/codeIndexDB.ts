@@ -144,7 +144,7 @@ export class CodeIndexDB {
   indexHandle!: IndexHandle;
 
   // ── Schema version ──────────────────────────────────────────────────
-  private static readonly SCHEMA_VERSION = 20;
+  private static readonly SCHEMA_VERSION = 21;
 
   /**
    * Create an index handle for the given SQLite file (in-memory by default).

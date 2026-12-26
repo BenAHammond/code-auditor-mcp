@@ -365,19 +365,6 @@ const SCHEMA_DDL = `
       );
       CREATE INDEX IF NOT EXISTS idx_style_tokens_name ON style_tokens(name);
 
-      CREATE TABLE IF NOT EXISTS style_class_usage (
-        id           INTEGER PRIMARY KEY AUTOINCREMENT,
-        class_name   TEXT NOT NULL,
-        file_path    TEXT NOT NULL,
-        line         INTEGER NOT NULL,
-        mechanism    TEXT NOT NULL,
-        unresolvable INTEGER DEFAULT 0,
-        created_at   TEXT DEFAULT (datetime('now'))
-      );
-      CREATE INDEX IF NOT EXISTS idx_style_class_usage_name   ON style_class_usage(class_name);
-      CREATE INDEX IF NOT EXISTS idx_style_class_usage_file   ON style_class_usage(file_path);
-      CREATE INDEX IF NOT EXISTS idx_style_class_usage_unres  ON style_class_usage(unresolvable);
-
       -- Spec 45 R5: Stylesheet sources the style indexer could not read.
       -- When any rows exist, styles/undefined-class findings carry them as
       -- incomplete-definition context instead of going silent.
@@ -1326,6 +1313,11 @@ export class SchemaMigrations {
     // those bodies itself, as before.
     if (currentVersion < 20) addFunctionsColumn(this.db, 'error_handling_shape');
 
+    // Migration 20 → 21: style_class_usage is dropped. Its only readers went
+    // with the legacy styles analyzer; styles/undefined-class reads class usage
+    // from the phase fact, so the table was written on every audit and read by
+    // nothing.
+    this.migrateFrom(currentVersion, 21, `DROP TABLE IF EXISTS style_class_usage;`);
   }
 
   // ── SQLite schema ───────────────────────────────────────────────────

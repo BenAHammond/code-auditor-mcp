@@ -13,6 +13,7 @@
  * its line range.
  */
 
+import type { SqliteDatabase } from '../sqlite/types.js';
 import { runGit } from '../git.js';
 import * as path from 'path';
 import type { ChurnConfig } from '../types.js';
@@ -26,6 +27,27 @@ export interface ChurnResult {
   fileCount: number;
   functionCount: number;
   durationMs: number;
+}
+
+/**
+ * The stored churn counts when the index already holds churn for this HEAD and
+ * window (nothing to recompute), else null.
+ */
+function storedChurnCounts(rawDb: SqliteDatabase, churnKey: string): { fileCount: number; functionCount: number } | null {
+  const oldHash = rawDb
+    .prepare("SELECT value FROM meta WHERE key = 'churn_hash'")
+    .get() as { value: string } | undefined;
+  if (!oldHash || oldHash.value !== churnKey) return null;
+  const counts = rawDb.prepare(
+    'SELECT (SELECT COUNT(*) FROM file_churn) AS files, (SELECT COUNT(*) FROM function_churn) AS functions',
+  ).get() as { files: number; functions: number };
+  return { fileCount: counts.files, functionCount: counts.functions };
+}
+
+/** Delete all stored file and function churn before a recompute. */
+function clearChurn(rawDb: SqliteDatabase): void {
+  rawDb.prepare('DELETE FROM file_churn').run();
+  rawDb.prepare('DELETE FROM function_churn').run();
 }
 
 /**
@@ -59,20 +81,10 @@ export function extractChurn(
   }
   const churnKey = `${headSha}|${windowMonths}`;
 
-  const oldHash = rawDb
-    .prepare("SELECT value FROM meta WHERE key = 'churn_hash'")
-    .get() as { value: string } | undefined;
+  const fresh = storedChurnCounts(rawDb, churnKey);
+  if (fresh) return { ...fresh, durationMs: Date.now() - startTime };
 
-  if (oldHash && oldHash.value === churnKey) {
-    // Churn data is still fresh — no-op
-    const fileCount = (rawDb.prepare('SELECT COUNT(*) as cnt FROM file_churn').get() as any).cnt;
-    const funcCount = (rawDb.prepare('SELECT COUNT(*) as cnt FROM function_churn').get() as any).cnt;
-    return { fileCount, functionCount: funcCount, durationMs: Date.now() - startTime };
-  }
-
-  // ── Clear existing churn data ───────────────────────────────────────
-  rawDb.prepare('DELETE FROM file_churn').run();
-  rawDb.prepare('DELETE FROM function_churn').run();
+  clearChurn(rawDb);
 
   // ── Extract file-level churn ────────────────────────────────────────
   const fileChurn = extractFileChurn(targetPath, windowMonths);

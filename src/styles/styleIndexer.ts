@@ -13,13 +13,11 @@ import type { StyleDeclarationsFile } from '../facts/styles.js';
 
 const SQL_CLEAR_FILE = [
   'DELETE FROM style_declarations WHERE file_path = ?',
-  'DELETE FROM style_class_usage WHERE file_path = ?',
   'DELETE FROM style_tokens WHERE file_path = ?',
   'DELETE FROM style_defined_classes WHERE file_path = ?',
 ];
 const SQL_CLEAR_ALL = [
   'DELETE FROM style_declarations',
-  'DELETE FROM style_class_usage',
   'DELETE FROM style_tokens',
   'DELETE FROM style_defined_classes',
 ];
@@ -32,10 +30,6 @@ const SQL_INSERT_DECL = `
      @context, @variantContext, @tokenRef, NULL)
 `;
 const SQL_INSERT_CLASS = 'INSERT OR IGNORE INTO style_defined_classes (class_name, file_path) VALUES (?, ?)';
-const SQL_INSERT_USAGE = `
-  INSERT INTO style_class_usage (class_name, file_path, line, mechanism, unresolvable)
-  VALUES (@className, @filePath, @line, @mechanism, @unresolvable)
-`;
 const SQL_INSERT_TOKEN = `
   INSERT INTO style_tokens (name, value, file_path, mechanism)
   VALUES (@name, @value, @filePath, @mechanism)
@@ -44,7 +38,6 @@ const SQL_INSERT_TOKEN = `
 /** The prepared insert statements, one per table. */
 interface InsertStatements {
   decl: SqliteStatement;
-  usage: SqliteStatement;
   token: SqliteStatement;
   definedClass: SqliteStatement;
 }
@@ -72,7 +65,6 @@ export function writeStyleIndex(
 ): number {
   const inserts: InsertStatements = {
     decl: rawDb.prepare(SQL_INSERT_DECL),
-    usage: rawDb.prepare(SQL_INSERT_USAGE),
     token: rawDb.prepare(SQL_INSERT_TOKEN),
     definedClass: rawDb.prepare(SQL_INSERT_CLASS),
   };
@@ -119,9 +111,6 @@ function insertFragment(inserts: InsertStatements, fragment: StyleDeclarationsFi
       variantContext: d.variantContext ?? null,
       tokenRef: d.tokenRef ?? null,
     });
-  }
-  for (const u of fragment.classUsage) {
-    inserts.usage.run({ className: u.className, filePath: u.filePath, line: u.line, mechanism: u.mechanism, unresolvable: u.unresolvable ? 1 : 0 });
   }
   for (const t of fragment.tokens) {
     inserts.token.run({ name: t.name, value: t.value, filePath: t.filePath, mechanism: t.mechanism });

@@ -765,9 +765,6 @@ export class CodeMapGenerator {
       LIMIT 20
     `).all() as { name: string; value: string; mechanism: string; file_path: string; usage_count: number }[];
 
-    // Total declarations
-    const totalRow = rawDb.prepare('SELECT COUNT(*) AS cnt FROM style_declarations').get() as { cnt: number };
-
     // Bypass count — declarations whose normalized_value matches a known token
     // but lack a token_ref
     const bypassRow = rawDb.prepare(`
@@ -791,7 +788,7 @@ export class CodeMapGenerator {
     `).all() as { normalized_value: string; cnt: number; files: string }[];
 
     return {
-      totalDeclarations: totalRow.cnt,
+      totalDeclarations: mechanismRows.reduce((sum, r) => sum + r.cnt, 0),
       mechanisms: mechanismRows,
       properties: propertyRows,
       tokens: tokenRows,
