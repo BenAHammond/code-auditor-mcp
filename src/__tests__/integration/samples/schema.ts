@@ -62,6 +62,24 @@ const LIFECYCLE_MIGRATION = {
     'CREATE TABLE totals_cache (id integer PRIMARY KEY, commodity text, n integer);\n',
 };
 
+/** A generic job writer that names its table through a variable, and the
+ *  registry of tables it fills. */
+const TEMPLATED_WRITER = {
+  'pipeline.ts': `import { Pool } from 'pg';
+
+const pool = new Pool();
+
+/** Queues a job in its kind's table. */
+export async function enqueue(table: string, id: number) {
+  await pool.query(\`INSERT INTO \${table} (id) VALUES ($1)\`, [id]);
+}
+`,
+  'registry.ts': `/** The job kinds and the tables they queue in. */
+export const KINDS = [{ kind: 'sync', table: 'jobs' }];
+`,
+  'migrations/002_jobs.sql': 'CREATE TABLE jobs (id integer PRIMARY KEY);\nCREATE TABLE votes (id integer PRIMARY KEY, v integer);\n',
+};
+
 /** A script loading the reference table with a top-level INSERT. */
 const LOAD_SCRIPT =
   'INSERT INTO means_ref (id, commodity, mean)\n  SELECT min(id), commodity, avg(x) FROM results GROUP BY commodity;\n';
@@ -294,6 +312,14 @@ export async function findUser(email: string) {
         dependencies: { pg: '^8.11.0' },
       },
       {
+        name: 'a table a templated writer may fill (its name is a string in the code beside `INSERT INTO ${table}`) is not called never written',
+        path: 'worker.ts',
+        code: pgSelect('jobs'),
+        files: { ...LIFECYCLE_MIGRATION, ...TEMPLATED_WRITER },
+        ownProject: true,
+        dependencies: { pg: '^8.11.0' },
+      },
+      {
         name: 'a table read only through a schema no DDL creates is in a warehouse: its writers are not observable here',
         path: 'warehouse.ts',
         code: pgSelect('warehouse.daily_rollup'),
@@ -322,6 +348,29 @@ export async function findUser(email: string) {
         dependencies: { pg: '^8.11.0' },
         count: 1,
         mentions: ["Table 'means_ref' is read"],
+      },
+      {
+        name: 'without a templated writer, a table named in a registry string is still never written',
+        path: 'worker.ts',
+        code: pgSelect('jobs'),
+        files: {
+          ...LIFECYCLE_MIGRATION, ...TEMPLATED_WRITER,
+          'pipeline.ts': TEMPLATED_WRITER['pipeline.ts'].replace('INSERT INTO \${table}', 'INSERT INTO votes'),
+        },
+        ownProject: true,
+        dependencies: { pg: '^8.11.0' },
+        count: 1,
+        mentions: ["Table 'jobs' is read"],
+      },
+      {
+        name: 'beside the templated writer, a table whose name appears only in its own SELECT is still never written',
+        path: 'votes.ts',
+        code: pgSelect('votes').replace('SELECT id', 'SELECT v'),
+        files: { ...LIFECYCLE_MIGRATION, ...TEMPLATED_WRITER },
+        ownProject: true,
+        dependencies: { pg: '^8.11.0' },
+        count: 1,
+        mentions: ["Table 'votes' is read"],
       },
     ],
   },

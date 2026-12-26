@@ -65,8 +65,8 @@
 import { declareNeeds } from '../languageCoverage.js';
 import * as path from 'node:path';
 import type { RuleDefinition, Finding, AnalysisContext, CallGraphFact, HotspotFact, CoverageFact, ResolutionFact, TestFunctionsFact } from '../types.js';
-import type { SchemaUsageFact } from '../../facts/schema.js';
-import type { BatchFunctionFact } from '../../facts/literals.js';
+import type { SchemaUsageFact, SchemaUsageCandidatesFact } from '../../facts/schema.js';
+import type { BatchFunctionFact, StringLiteralFact } from '../../facts/literals.js';
 import type { FunctionIndexFact } from '../../facts/functionIndex.js';
 import type { ImportSpecifiersFact } from '../../facts/imports.js';
 import { buildRunCallGraph } from '../runCallGraph.js';
@@ -84,6 +84,15 @@ const CROSS_DOMAIN_NEEDS = declareNeeds({
   go: { reads: ['schema-usage', 'resolution'] },
 });
 type CrossDomainNeeds = typeof CROSS_DOMAIN_NEEDS;
+
+/** The declared inputs of `read-never-written`: the lifecycle inputs, plus what
+ *  shows a generic writer that names its table through a value
+ *  (`INSERT INTO ${table}`) and the table names written as plain strings. */
+const READ_NEVER_WRITTEN_NEEDS = declareNeeds({
+  typescript: { reads: ['schema-usage', 'resolution', 'schema-usage-candidates', 'string-literals'] },
+  go: { reads: ['schema-usage', 'resolution'] },
+});
+type ReadNeverWrittenNeeds = typeof READ_NEVER_WRITTEN_NEEDS;
 
 /** The declared inputs of `multi-table-write`: schema writes + call graph +
  *  batch-function spans. */
@@ -354,12 +363,49 @@ function detectWrittenNeverRead(
   }));
 }
 
+/** A write whose target table is a value spliced into the statement: kept as
+ *  written (`INSERT INTO ${table}`) or read as a placeholder (`INSERT INTO ?`). */
+const TEMPLATED_WRITE_TARGET = /\b(?:insert\s+(?:or\s+\w+\s+)?into|update(?:\s+or\s+\w+)?|delete\s+from|merge\s+into|replace\s+into|upsert\s+into)\s+(?:\?|\$\{[^}]*\})(?=[\s(;]|$)/i;
+
+/** A string that could be a table's name on its own: a bare SQL identifier. */
+const BARE_IDENTIFIER = /^[A-Za-z_][A-Za-z0-9_]*$/;
+
+/**
+ * The tables a generic writer may fill. When some DB call writes to a table it
+ * names through a value (`INSERT INTO ${table}`), any table whose name the code
+ * also writes as a plain string (a registry entry `table: 'jobs'`, a constant
+ * `JOBS_TABLE = 'jobs'`) may be the one it writes. That is enough doubt to
+ * withhold "never written". With no such writer, none.
+ *
+ * @param candidates The per-file schema-usage candidates (their unresolved DB calls).
+ * @param literals The string literals in the code.
+ * @returns The names, lowercased.
+ */
+function possiblyWrittenByTemplate(
+  candidates: readonly SchemaUsageCandidatesFact[],
+  literals: readonly StringLiteralFact[],
+): Set<string> {
+  // The spliced value reads as `?` in the call's SQL text, or in the partial
+  // text of a call whose SQL is otherwise unreadable.
+  const templated = candidates.some((c) => c.dbCalls.some((call) =>
+    [call.sqlText, ...(call.sqlTexts ?? []), ...(call.unresolved?.partialTexts ?? [])]
+      .some((text) => text !== null && text !== undefined && TEMPLATED_WRITE_TARGET.test(text))));
+  if (!templated) return new Set();
+  const names = new Set<string>();
+  for (const l of literals) {
+    const text = l.content ?? l.value.replace(/^['"`]|['"`]$/g, '');
+    if (BARE_IDENTIFIER.test(text)) names.add(text.toLowerCase());
+  }
+  return names;
+}
+
 /** Tables read (SELECT) but never written (INSERT/UPDATE/DELETE/CREATE). */
 function detectReadNeverWritten(
-  usages: SchemaUsageFact[], resolution?: ResolutionFact,
+  usages: SchemaUsageFact[], resolution?: ResolutionFact, possiblyWritten: ReadonlySet<string> = new Set(),
 ): TableFinding[] {
   const nonQb = lifecycleObservableTables(usages, resolution);
   const writes = writeTables(usages);
+  for (const u of usages) if (possiblyWritten.has(u.tableName.toLowerCase())) writes.add(u.tableName);
   for (const t of resolution?.routineWrites ?? []) writes.add(t);
   // A table the project declares as defined elsewhere (`schema.knownTables`,
   // `schema.schemas`) is written by that other system.
@@ -1194,17 +1240,18 @@ const writtenNeverRead: RuleDefinition<CrossDomainNeeds> = {
   },
 };
 
-const readNeverWritten: RuleDefinition<CrossDomainNeeds> = {
+const readNeverWritten: RuleDefinition<ReadNeverWrittenNeeds> = {
   id: 'cross-domain/read-never-written',
   analyzer: 'cross-domain',
-  needs: CROSS_DOMAIN_NEEDS,
+  needs: READ_NEVER_WRITTEN_NEEDS,
   severity: 'severe',
   message: META['cross-domain/read-never-written'].message,
   docs: META['cross-domain/read-never-written'].docs,
   thresholds: META['cross-domain/read-never-written'].thresholds,
   samples: META['cross-domain/read-never-written'].samples,
   analyze(ctx): Finding[] {
-    return withholdOnScopedRun(detectReadNeverWritten(ctx.facts['schema-usage'], ctx.facts['resolution']), ctx, 'writer');
+    const possiblyWritten = possiblyWrittenByTemplate(ctx.facts['schema-usage-candidates'] ?? [], ctx.facts['string-literals'] ?? []);
+    return withholdOnScopedRun(detectReadNeverWritten(ctx.facts['schema-usage'], ctx.facts['resolution'], possiblyWritten), ctx, 'writer');
   },
 };
 
@@ -1286,7 +1333,7 @@ const uncoveredRisk: RuleDefinition<UncoveredRiskNeeds> = {
 };
 
 /** The two TypeScript cross-domain rules this slice migrates, in registry order. */
-export const crossDomainRules: readonly RuleDefinition<CrossDomainNeeds>[] = [
+export const crossDomainRules: readonly (RuleDefinition<CrossDomainNeeds> | RuleDefinition<ReadNeverWrittenNeeds>)[] = [
   writtenNeverRead,
   readNeverWritten,
 ];
