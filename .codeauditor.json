@@ -45,7 +45,7 @@
       "severity": "critical",
       "message": "src/phase/ is language-neutral orchestration: it names no language and imports nothing from a language's folder. Each language registers its LanguageSupport and fact readers in src/languages/index.ts, which languageSupport.ts and producers.ts read. A language's implementation belongs in src/languages/<language>/, behind an interface in src/languages/languageSupportTypes.ts (or, for receiver resolution, src/languages/provenance/receiverModel.ts).",
       "from": "src/phase/**/!(*.spec|*.test).ts",
-      "to": "src/languages/@(go|typescript|lua|css)/**"
+      "to": "src/languages/@(go|typescript|lua|css|json)/**"
     },
     {
       "id": "rules-touch-no-disk:node:fs",

@@ -54,6 +54,7 @@ import type {
   NodeKind,
 } from '../types.js';
 import { NOT_A_LOOP } from '../types.js';
+import { jsonPointer } from '../../core/jsonPointer.js';
 
 // ---------------------------------------------------------------------------
 // Side maps (keyed by ASTNode — never serialized, never cross a phase boundary)
@@ -658,16 +659,6 @@ export class JsonAdapter extends JsonValueShapes implements LanguageAdapter {
   getComplexity(_node: ASTNode): number { return 0; }
 }
 
-/**
- * A JSON Pointer (RFC 6901) for a path of keys and indices: `[]` is `""`,
- * `['servers', 0, 'port']` is `/servers/0/port`.
- *
- * @param segs - The keys and indices from the root.
- * @returns The pointer, with `~` and `/` in keys escaped.
- */
-export function jsonPointer(segs: readonly (string | number)[]): string {
-  return segs.map((s) => `/${String(s).replace(/~/g, '~0').replace(/\//g, '~1')}`).join('');
-}
 
 /** A 1-based line and column in a JSON file. */
 export interface JsonPosition {

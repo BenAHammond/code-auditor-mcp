@@ -9,9 +9,10 @@
  * boundary — and, read from the adapter's tree, where each value and key is
  * written, so a finding is anchored at the token it judges.
  */
-import type { ParsedFile, JsonDocumentFact, JsonValue } from './types.js';
-import { isJsoncFile, parseJsonText } from '../utils/jsonc.js';
-import { jsonPositions } from '../languages/json/JsonAdapter.js';
+import type { JsonDocumentFact, JsonValue } from '../../facts/jsonDocument.js';
+import type { AST } from '../types.js';
+import { isJsoncFile, parseJsonText } from '../../utils/jsonc.js';
+import { jsonPositions } from './JsonAdapter.js';
 
 /**
  * Parse one `.json` file into its `json-document` fact (one element).
@@ -19,7 +20,7 @@ import { jsonPositions } from '../languages/json/JsonAdapter.js';
  * @param file - The parsed JSON file whose source is parsed.
  * @returns A single-element fact holding the `JSON.parse` value (or `null`).
  */
-export function extractJsonDocument(file: ParsedFile): JsonDocumentFact[] {
+export function extractJsonDocument(file: { readonly file: string; readonly source: string; readonly ast?: AST }): JsonDocumentFact[] {
   // tsconfig.json and friends are JSONC by their tool's own definition: a
   // comment there is legal, not a parse error.
   const jsonc = isJsoncFile(file.file);

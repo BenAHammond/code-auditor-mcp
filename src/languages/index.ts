@@ -39,6 +39,7 @@ import { TYPESCRIPT_FACTS } from './typescript/facts.js';
 import { GO_FACTS } from './go/facts.js';
 import { LUA_FACTS } from './lua/facts.js';
 import { CSS_FACTS } from './css/facts.js';
+import { JSON_FACTS } from './json/facts.js';
 
 /**
  * Each source language's LanguageSupport, keyed by language id: the one list
@@ -65,7 +66,7 @@ export const RECEIVER_MODELS: Readonly<Record<LanguagePolicy['receiverModel'], R
 
 /** Each grammar-parsed language's and format's fact declaration, in
  *  registration order (`phase/producers.ts` adds the text formats). */
-export const LANGUAGE_FACT_SUPPLIERS = [TYPESCRIPT_FACTS, GO_FACTS, LUA_FACTS, CSS_FACTS] as const;
+export const LANGUAGE_FACT_SUPPLIERS = [TYPESCRIPT_FACTS, GO_FACTS, LUA_FACTS, CSS_FACTS, JSON_FACTS] as const;
 
 /**
  * Initialize the language system with default adapters.

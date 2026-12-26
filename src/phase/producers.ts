@@ -77,7 +77,6 @@ import { findSpecialCases } from '../languages/readers/specialCases.js';
 import * as path from 'node:path';
 import { extractCodeBlocks } from '../languages/readers/codeBlocks.js';
 import { extractBatchFunctions } from '../languages/readers/batchFunctions.js';
-import { extractJsonDocument } from './jsonDocument.js';
 import { buildSchemaValidations } from './schemaValidations.js';
 import { extractImports } from '../languages/readers/imports.js';
 import { extractImportSpecifiers } from '../languages/readers/importSpecifiers.js';
@@ -308,7 +307,6 @@ const TEXT_FORMAT_FACTS = [
       },
     },
   },
-  { formats: ['json'], supplies: { 'json-document': { read: extractJsonDocument } } },
 ] as const;
 
 /** Every language's and text format's declaration, in registration order. */
