@@ -102,6 +102,7 @@ import { prismaModelsInCorpus } from './languages/orm/prismaSchema.js';
 import type { AST, LanguageAdapter } from './languages/types.js';
 import type { VendorSurfaces } from './languages/dataAccess/vendorSets.js';
 import { LanguageRegistry } from './languages/LanguageRegistry.js';
+import { initParsers } from './languages/tree-sitter/parser.js';
 const TOOL_VERSION = PACKAGE_VERSION;
 
 // Initialize the canonical language system once
@@ -2359,6 +2360,7 @@ export function createAuditRunner(options: AuditRunnerOptions = {}) {
    * Run the audit
    */
   async function run(runOptions?: AuditRunnerOptions): Promise<AuditResult> {
+    await initParsers(); // WASM grammars: a library caller never loads them, and no file parses without them (no-op once loaded)
     const {
       mergedOptions,
       configPath,
