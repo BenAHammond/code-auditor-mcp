@@ -47,6 +47,37 @@ import { DEFAULT_ANALYZER_CONFIGS, DEFAULT_STYLES_CONFIG } from '../config/defau
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
 
+/** A v4 baseline over `entries`; the finding total and corpus counts default to the entry count. */
+function baselineOf(entries: BaselineEntry[], opts: {
+  created?: string; toolVersion?: string; totalFindings?: number; analyzerCounts?: Record<string, number>; files?: number;
+} = {}): Baseline {
+  const n = entries.length;
+  return {
+    schemaVersion: 4, created: opts.created ?? new Date().toISOString(), entries,
+    metadata: {
+      toolVersion: opts.toolVersion ?? '1', totalFindings: opts.totalFindings ?? n, analyzerCounts: opts.analyzerCounts ?? {},
+      corpusStats: { files: opts.files ?? n, functions: opts.files ?? n },
+    },
+  };
+}
+
+/** A fresh temporary directory for one test, with an empty `src/` when `withSrc`. */
+async function freshDir(prefix: string, withSrc = false): Promise<string> {
+  const dir = await mkdtemp(join(tmpdir(), prefix));
+  if (withSrc) await mkdir(join(dir, 'src'), { recursive: true });
+  return dir;
+}
+
+/** Removes a test's temporary directory; one already gone is fine. */
+function removeDir(dir: string): void {
+  try { rmSync(dir, { recursive: true, force: true }); } catch { /* ignore */ }
+}
+
+/** A high-severity function-documentation finding on `symbol` at line 1 of `file`. */
+function undocumented(file: string, symbol: string): Violation {
+  return { file, line: 1, column: 1, severity: 'high', message: 'no doc', rule: 'function-documentation', analyzer: 'documentation', symbol };
+}
+
 async function runCli(args: string, cwd: string, stdin?: string): Promise<{ stdout: string; stderr: string; exitCode: number }> {
   return runCliInProcess(args, { cwd, stdin, env: { CODE_AUDITOR_DATA_DIR: cwd, NODE_ENV: 'test' } });
 }
@@ -312,6 +343,13 @@ describe('Spec-18 — Baseline module', () => {
     expect(extractSymbol({} as any)).toBe('');
   });
 
+});
+
+describe('Spec-18 — Baseline classification and diffing', () => {
+  let testDir: string;
+  beforeEach(async () => { testDir = await freshDir('ca-baseline-'); });
+  afterEach(() => removeDir(testDir));
+
   // ── Test 1a: Known finding classifies correctly ────────────────────────
 
   it('R6.1 — matchFindings classifies a known violation as "known"', async () => {
@@ -319,16 +357,9 @@ describe('Spec-18 — Baseline module', () => {
       fingerprint: fp({ analyzer: 'documentation', rule: 'function-documentation', file: 'src/a.ts', symbol: 'myFn' }),
       file: 'src/a.ts',
     };
-    const baseline: Baseline = {
-      schemaVersion: 4, created: new Date().toISOString(),
-      entries: [entry],
-      metadata: { toolVersion: '1', totalFindings: 1, analyzerCounts: { documentation: 1 }, corpusStats: { files: 1, functions: 1 } },
-    };
+    const baseline = baselineOf([entry], { analyzerCounts: { documentation: 1 } });
 
-    const violation: Violation = {
-      file: 'src/a.ts', line: 1, column: 1, severity: 'high', message: 'no doc',
-      rule: 'function-documentation', analyzer: 'documentation', symbol: 'myFn',
-    };
+    const violation = undocumented('src/a.ts', 'myFn');
 
     const classified = matchFindings([violation], baseline);
     expect(classified.known).toHaveLength(1);
@@ -343,17 +374,10 @@ describe('Spec-18 — Baseline module', () => {
       fingerprint: fp({ analyzer: 'documentation', rule: 'function-documentation', file: 'src/a.ts', symbol: 'myFn' }),
       file: 'src/a.ts',
     };
-    const baseline: Baseline = {
-      schemaVersion: 4, created: new Date().toISOString(),
-      entries: [entry],
-      metadata: { toolVersion: '1', totalFindings: 1, analyzerCounts: { documentation: 1 }, corpusStats: { files: 1, functions: 1 } },
-    };
+    const baseline = baselineOf([entry], { analyzerCounts: { documentation: 1 } });
 
     // Violation in a different file → different fingerprint → new
-    const violation: Violation = {
-      file: 'src/b.ts', line: 1, column: 1, severity: 'high', message: 'no doc',
-      rule: 'function-documentation', analyzer: 'documentation', symbol: 'otherFn',
-    };
+    const violation = undocumented('src/b.ts', 'otherFn');
 
     const classified = matchFindings([violation], baseline);
     expect(classified.new).toHaveLength(1);
@@ -365,11 +389,7 @@ describe('Spec-18 — Baseline module', () => {
   it('R6.3 — invariant violations are always "new" regardless of baseline', async () => {
     const fpInvariant = fingerprint({ analyzer: 'invariants', rule: 'import-ban', file: 'src/a.ts', symbol: '' });
     const entry: BaselineEntry = { fingerprint: fpInvariant, file: 'src/a.ts' };
-    const baseline: Baseline = {
-      schemaVersion: 4, created: new Date().toISOString(),
-      entries: [entry],
-      metadata: { toolVersion: '1', totalFindings: 1, analyzerCounts: { invariants: 1 }, corpusStats: { files: 1, functions: 1 } },
-    };
+    const baseline = baselineOf([entry], { analyzerCounts: { invariants: 1 } });
 
     const violation: Violation = {
       file: 'src/a.ts', line: 5, column: 1, severity: 'critical', message: 'banned import',
@@ -386,16 +406,8 @@ describe('Spec-18 — Baseline module', () => {
   it('R6.4 — diffBaselines reports findings that were fixed (removed)', async () => {
     const e1: BaselineEntry = { fingerprint: 'aaa', file: 'src/a.ts' };
     const e2: BaselineEntry = { fingerprint: 'bbb', file: 'src/b.ts' };
-    const previous: Baseline = {
-      schemaVersion: 4, created: '2020-01-01T00:00:00Z',
-      entries: [e1, e2],
-      metadata: { toolVersion: '1', totalFindings: 2, analyzerCounts: {}, corpusStats: { files: 2, functions: 2 } },
-    };
-    const current: Baseline = {
-      schemaVersion: 4, created: '2020-01-02T00:00:00Z',
-      entries: [e1],
-      metadata: { toolVersion: '1', totalFindings: 1, analyzerCounts: {}, corpusStats: { files: 2, functions: 2 } },
-    };
+    const previous = baselineOf([e1, e2], { created: '2020-01-01T00:00:00Z' });
+    const current = baselineOf([e1], { created: '2020-01-02T00:00:00Z', files: 2 });
 
     const diff = diffBaselines(previous, current);
     expect(diff.absorbed).toBe(0);
@@ -405,17 +417,9 @@ describe('Spec-18 — Baseline module', () => {
 
   it('R6.4 — diffBaselines reports absorbed findings', async () => {
     const e1: BaselineEntry = { fingerprint: 'aaa', file: 'src/a.ts' };
-    const previous: Baseline = {
-      schemaVersion: 4, created: '2020-01-01T00:00:00Z',
-      entries: [e1],
-      metadata: { toolVersion: '1', totalFindings: 1, analyzerCounts: {}, corpusStats: { files: 1, functions: 1 } },
-    };
+    const previous = baselineOf([e1], { created: '2020-01-01T00:00:00Z' });
     const e2: BaselineEntry = { fingerprint: 'bbb', file: 'src/b.ts' };
-    const current: Baseline = {
-      schemaVersion: 4, created: '2020-01-02T00:00:00Z',
-      entries: [e1, e2],
-      metadata: { toolVersion: '1', totalFindings: 2, analyzerCounts: {}, corpusStats: { files: 2, functions: 2 } },
-    };
+    const current = baselineOf([e1, e2], { created: '2020-01-02T00:00:00Z' });
 
     const diff = diffBaselines(previous, current);
     expect(diff.absorbed).toBe(1);
@@ -434,18 +438,11 @@ describe('Spec-18 — Baseline module', () => {
       fingerprint: fp({ analyzer: 'documentation', rule: 'function-documentation', file: 'src/untouched.ts', symbol: 'untouchedFn' }),
       file: 'src/untouched.ts',
     };
-    const baseline: Baseline = {
-      schemaVersion: 4, created: new Date().toISOString(),
-      entries: [entry, untouchedEntry],
-      metadata: { toolVersion: '1', totalFindings: 2, analyzerCounts: { documentation: 2 }, corpusStats: { files: 2, functions: 2 } },
-    };
+    const baseline = baselineOf([entry, untouchedEntry], { analyzerCounts: { documentation: 2 } });
 
     // Only "touched.ts" is in scope. The violation matches entry → known.
     // untouchedEntry should NOT appear as "fixed" because it's out of scope.
-    const violation: Violation = {
-      file: 'src/touched.ts', line: 1, column: 1, severity: 'high', message: 'no doc',
-      rule: 'function-documentation', analyzer: 'documentation', symbol: 'touchedFn',
-    };
+    const violation = undocumented('src/touched.ts', 'touchedFn');
 
     const classified = matchFindings([violation], baseline, ['src/touched.ts']);
     expect(classified.known).toHaveLength(1);
@@ -458,11 +455,7 @@ describe('Spec-18 — Baseline module', () => {
       fingerprint: fp({ analyzer: 'documentation', rule: 'function-documentation', file: 'src/a.ts', symbol: 'myFn' }),
       file: 'src/a.ts',
     };
-    const baseline: Baseline = {
-      schemaVersion: 4, created: new Date().toISOString(),
-      entries: [entry],
-      metadata: { toolVersion: '1', totalFindings: 1, analyzerCounts: { documentation: 1 }, corpusStats: { files: 1, functions: 1 } },
-    };
+    const baseline = baselineOf([entry], { analyzerCounts: { documentation: 1 } });
 
     // No current violations → all baseline entries are fixed
     const classified = matchFindings([], baseline, undefined);
@@ -473,11 +466,7 @@ describe('Spec-18 — Baseline module', () => {
   // ── Test 7a: loadBaseline resolves from projectRoot, not cwd ───────────
 
   it('R6.7 — loadBaseline uses the given projectRoot, independent of cwd', async () => {
-    const baseline: Baseline = {
-      schemaVersion: 4, created: new Date().toISOString(),
-      entries: [{ fingerprint: 'test', file: 'src/x.ts' }],
-      metadata: { toolVersion: '1', totalFindings: 1, analyzerCounts: {}, corpusStats: { files: 1, functions: 1 } },
-    };
+    const baseline = baselineOf([{ fingerprint: 'test', file: 'src/x.ts' }]);
     saveBaseline(testDir, baseline);
 
     const loaded = loadBaseline(testDir);
@@ -540,6 +529,9 @@ describe('Spec-18 — Baseline module', () => {
     }
   });
 
+});
+
+describe('Spec-18 — Per-analyzer fingerprint stability', () => {
   // ── Per-analyzer fingerprint stability (R6.6 extension) ──────────────
   //
   // The safe rule admits no exceptions: every violation carries a symbol.
@@ -613,14 +605,10 @@ describe('Spec-18 — Baseline module', () => {
   });
 
   it('hashBaseline produces stable, deterministic output', async () => {
-    const baseline: Baseline = {
-      schemaVersion: 4, created: '2020-01-01T00:00:00Z',
-      entries: [
-        { fingerprint: 'aaa', file: 'a.ts' },
-        { fingerprint: 'bbb', file: 'b.ts' },
-      ],
-      metadata: { toolVersion: '1', totalFindings: 2, analyzerCounts: {}, corpusStats: { files: 2, functions: 2 } },
-    };
+    const baseline = baselineOf([
+      { fingerprint: 'aaa', file: 'a.ts' },
+      { fingerprint: 'bbb', file: 'b.ts' },
+    ], { created: '2020-01-01T00:00:00Z' });
     const h1 = hashBaseline(baseline);
     const h2 = hashBaseline(baseline);
     expect(h1).toBe(h2);
@@ -696,17 +684,7 @@ describe('Spec-18 — Audit pipeline integration', () => {
       fingerprint: fp({ analyzer: 'documentation', rule: 'function-documentation', file: 'src/other.ts', symbol: 'otherFn' }),
       file: 'src/other.ts',
     };
-    const baseline: Baseline = {
-      schemaVersion: 4,
-      created: new Date().toISOString(),
-      entries: [fakeEntry],
-      metadata: {
-        toolVersion: '3.2.0',
-        totalFindings: 1,
-        analyzerCounts: { documentation: 1 },
-        corpusStats: { files: 1, functions: 1 },
-      },
-    };
+    const baseline = baselineOf([fakeEntry], { toolVersion: '3.2.0', analyzerCounts: { documentation: 1 } });
     saveBaseline(testDir, baseline);
 
     // Violation from a different file → different fingerprint → new
@@ -790,6 +768,9 @@ describe('Spec-18 — Audit pipeline integration', () => {
     expect(classified.new.length).toBe(0);
   });
 
+});
+
+describe('Spec-18 — Cross-surface fingerprint identity', () => {
   // ── Cross-surface fingerprint identity ─────────────────────────────────
   //
   // All three surfaces (baseline matching, from_audit task creation, SARIF
@@ -870,6 +851,9 @@ describe('Spec-18 — Audit pipeline integration', () => {
     }
   });
 
+});
+
+describe('Spec-18 — buildFingerprintInput rule-ID resolution', () => {
   // ── Adversarial: buildFingerprintInput rule-ID resolution ─────────────
   //
   // Every analyzer stores its rule identifier in a different field. Before
@@ -1182,6 +1166,13 @@ describe('Spec-18 — CLI end-to-end', () => {
     const cannotFireAsViolation = parsed.violations.some((v: any) => v.rule === 'cannot-fire');
     expect(cannotFireAsViolation).toBe(false);
   });
+
+});
+
+describe('Spec-18 — CLI end-to-end: diagnostics, regression and gating', () => {
+  let testDir: string;
+  beforeEach(async () => { testDir = await freshDir('ca-cli-', true); });
+  afterEach(() => removeDir(testDir));
 
   it('R6.7c — cross-file import shape reports import-level cannot-fire + unresolved-query', async () => {
     // The cross-file import shape is the coverage this suite must not lose:
@@ -1529,6 +1520,9 @@ describe('Rule Registry', () => {
     }
   });
 
+});
+
+describe('Rule Registry — the rule contract and its aliases', () => {
   // ── Spec 37 R2 — the rule contract ─────────────────────────────────────────
   // A rule must declare its resolvability, message template, docs handle and
   // threshold keys. A threshold that does not resolve to a key the analyzer
@@ -1634,10 +1628,12 @@ describe('Rule Registry', () => {
         `Registry entry "${id}" must have ≥1 valid sample marked nearMiss (a shape-match false-positive guard)`,
       ).toBe(true);
 
-      // Every invalid sample must carry a code string.
+      // Every invalid sample must carry a code string. It may be empty, since
+      // an empty file is a real input (invalid-json's empty.json), but then it
+      // must name that file: empty code alone says nothing about what it is.
       for (const s of invalid) {
         expect(typeof s.code, `Registry entry "${id}" invalid sample code must be a string`).toBe('string');
-        expect(s.code.trim().length, `Registry entry "${id}" invalid sample code must be non-empty`).toBeGreaterThan(0);
+        expect(s.code.trim().length > 0 || Boolean(s.path), `Registry entry "${id}" empty invalid sample must name its file in \`path\``).toBe(true);
       }
 
       // Resolution assertion: a resolvable rule's invalid samples must each
@@ -1668,6 +1664,9 @@ describe('Rule Registry', () => {
     }
   });
 
+});
+
+describe('Rule Registry — rule-ID aliases', () => {
   // ── Spec 38 R5 — rule-ID alias map ─────────────────────────────────────────
   // A rename or removal must be recorded in RULE_ALIASES, and fingerprinting
   // must canonicalize through it, so an existing baseline survives a rename

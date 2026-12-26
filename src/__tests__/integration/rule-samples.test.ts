@@ -42,7 +42,7 @@ const SAMPLE_DEPENDENCIES = { react: '^18.0.0', 'react-dom': '^18.0.0', 'prop-ty
 
 const slug = (rule: string): string => rule.replace(/[^a-z0-9]+/gi, '_');
 /** One sample: its file, its directory (a finding anywhere in it is the sample's), its companions. */
-interface Site { rule: string; kind: 'invalid' | 'valid'; file: string; home: string; companions: string[]; before?: string; root?: string; name?: string; count?: number; mentions?: readonly string[]; at?: { line: number; column?: number } }
+interface Site { rule: string; kind: 'invalid' | 'valid'; file: string; home: string; companions: string[]; before?: string; root?: string; name?: string; count?: number; mentions?: readonly string[]; at?: { line: number; column?: number }; registry?: boolean; resolution?: unknown }
 const sites: Site[] = [];
 let dir = '';
 let violations: Violation[] = [];
@@ -83,7 +83,8 @@ beforeAll(async () => {
   for (const [rule, entry] of Object.entries(RULE_REGISTRY)) {
     for (const kind of ['invalid', 'valid'] as const) {
       // The registry's canonical samples, then the rule's regression cases.
-      const samples: readonly (RuleSample | CaseSample)[] = [...(entry.samples?.[kind] ?? []), ...(CASES[rule]?.[kind] ?? [])];
+      const canonical = entry.samples?.[kind] ?? [];
+      const samples: readonly (RuleSample | CaseSample)[] = [...canonical, ...(CASES[rule]?.[kind] ?? [])];
       samples.forEach((sample, i) => {
         // A project-wide sample is its own project, beside the shared one.
         const root = sample.ownProject ? path.join(path.dirname(dir), `${path.basename(dir)}-${slug(rule)}-${kind}${i}`) : dir;
@@ -106,6 +107,8 @@ beforeAll(async () => {
           ...(asCase.count !== undefined ? { count: asCase.count } : {}),
           ...(asCase.mentions ? { mentions: asCase.mentions } : {}),
           ...(asCase.at ? { at: asCase.at } : {}),
+          ...(i < canonical.length ? { registry: true } : {}),
+          ...((sample as RuleSample).resolution !== undefined ? { resolution: (sample as RuleSample).resolution } : {}),
         };
         (sample.ownProject ? own : sites).push(site);
       });
@@ -193,6 +196,9 @@ const caseGaps = (s: Site): string[] => {
   }
   return gaps;
 };
+/** `value` as JSON with its object keys sorted, so two equal values compare equal. */
+const canonicalJson = (value: unknown): string => JSON.stringify(value ?? null, (_k, v: unknown) =>
+  v && typeof v === 'object' && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => a.localeCompare(b))) : v);
 const proven = (rule: string): boolean => {
   const own = sites.filter((s) => s.rule === rule);
   return own.some((s) => s.kind === 'invalid') && own.every((s) => (s.kind === 'invalid') === fired(s));
@@ -217,6 +223,24 @@ describe('every rule\'s samples, through a real audit', () => {
       return `${rule}: ${[...missed, ...wrong].join(', ')}`;
     });
     expect(failing).toEqual([]);
+  });
+
+  // A resolution is identified by its action and the symbols it names: its
+  // files and lines are the audit's own paths, and its summary's wording is
+  // checked by the cases' mentions.
+  it('each resolvable rule\'s registry invalid sample declares the action and symbols its finding\'s resolution carries', () => {
+    const identity = (r: unknown): string => {
+      const { action, symbols } = (r ?? {}) as { action?: string; symbols?: string[] };
+      return canonicalJson({ action, symbols });
+    };
+    const wrong = sites.filter((s) => s.kind === 'invalid' && s.registry && RULE_REGISTRY[s.rule].resolvable && !PENDING.has(s.rule))
+      .flatMap((s) => {
+        const carried = violations.filter((v) => v.rule === s.rule && v.file.startsWith(`${s.home}/`))
+          .map((v) => identity((v as { resolution?: unknown }).resolution));
+        const declared = s.resolution === undefined ? 'nothing' : identity(s.resolution);
+        return carried.includes(declared) ? [] : [`${s.rule} ${s.file}: declares ${declared}; its finding carries ${carried.join(' | ') || 'nothing'}`];
+      });
+    expect(wrong).toEqual([]);
   });
 
   it('each regression case shows its count and its mentions', () => {

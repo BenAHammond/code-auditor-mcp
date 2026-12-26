@@ -237,7 +237,7 @@ export const RULE_REGISTRY: Record<string, Readonly<RuleRegistryEntry>> = {
       invalid: [
         {
           code: 'class Big {\n  m1() {} m2() {} m3() {} m4() {} m5() {} m6() {} m7() {}\n  m8() {} m9() {} m10() {} m11() {} m12() {} m13() {} m14() {}\n  m15() {} m16() {} m17() {} m18() {} m19() {} m20() {} m21() {}\n}',
-          resolution: { action: 'extract-methods', summary: 'Extract the methods that touch only migration state into a separate class and delegate to it.', symbols: ['Big'] },
+          resolution: { action: "split-class", summary: "Split class \"Big\" (21 methods) into smaller classes by extracting a cohesive subset of its methods. If its size is its job (a generated client, a catalog of endpoints), keep it and dismiss this finding with that reason (`code-audit dismiss <fingerprint> --reason \"…\"`).", symbols: ["Big.m1", "Big.m2", "Big.m3", "Big.m4", "Big.m5", "Big.m6", "Big.m7", "Big.m8", "Big.m9", "Big.m10", "Big.m11", "Big.m12", "Big.m13", "Big.m14", "Big.m15", "Big.m16", "Big.m17", "Big.m18", "Big.m19", "Big.m20", "Big.m21"] },
         },
       ],
     },
@@ -288,7 +288,7 @@ export const RULE_REGISTRY: Record<string, Readonly<RuleRegistryEntry>> = {
       invalid: [
         {
           code: 'function handler(req) {\n  const user = db.find(req.id);\n  sendEmail(user);\n  logEvent(req);\n  render(user);\n  audit(user);\n  notify(user);\n}',
-          resolution: { action: 'split-function', summary: 'Split handler into one function per responsibility and compose them at the call site.', symbols: ['handler'] },
+          resolution: { action: "split-function", summary: "Split \"handler\" into one function per concern (data access, messaging, rendering) and compose them at the call site. If these steps are one operation that must stay together, keep it and dismiss this finding with that reason (`code-audit dismiss <fingerprint> --reason \"…\"`).", symbols: ["handler"] },
         },
       ],
     },
@@ -307,7 +307,7 @@ export const RULE_REGISTRY: Record<string, Readonly<RuleRegistryEntry>> = {
       invalid: [
         {
           code: 'function long(input) {\n  let v1 = step1(input);\n  let v2 = step2(v1);\n  let v3 = step3(v2);\n  let v4 = step4(v3);\n  let v5 = step5(v4);\n  let v6 = step6(v5);\n  let v7 = step7(v6);\n  let v8 = step8(v7);\n  let v9 = step9(v8);\n  let v10 = step10(v9);\n  let v11 = step11(v10);\n  let v12 = step12(v11);\n  let v13 = step13(v12);\n  let v14 = step14(v13);\n  let v15 = step15(v14);\n  let v16 = step16(v15);\n  let v17 = step17(v16);\n  let v18 = step18(v17);\n  let v19 = step19(v18);\n  let v20 = step20(v19);\n  let v21 = step21(v20);\n  let v22 = step22(v21);\n  let v23 = step23(v22);\n  let v24 = step24(v23);\n  let v25 = step25(v24);\n  let v26 = step26(v25);\n  let v27 = step27(v26);\n  let v28 = step28(v27);\n  let v29 = step29(v28);\n  let v30 = step30(v29);\n  let v31 = step31(v30);\n  let v32 = step32(v31);\n  let v33 = step33(v32);\n  let v34 = step34(v33);\n  let v35 = step35(v34);\n  let v36 = step36(v35);\n  let v37 = step37(v36);\n  let v38 = step38(v37);\n  let v39 = step39(v38);\n  let v40 = step40(v39);\n  let v41 = step41(v40);\n  let v42 = step42(v41);\n  let v43 = step43(v42);\n  let v44 = step44(v43);\n  let v45 = step45(v44);\n  let v46 = step46(v45);\n  let v47 = step47(v46);\n  let v48 = step48(v47);\n  let v49 = step49(v48);\n  let v50 = step50(v49);\n  let v51 = step51(v50);\n  let v52 = step52(v51);\n  let v53 = step53(v52);\n  let v54 = step54(v53);\n  let v55 = step55(v54);\n  let v56 = step56(v55);\n  let v57 = step57(v56);\n  let v58 = step58(v57);\n  let v59 = step59(v58);\n  let v60 = step60(v59);\n  let v61 = step61(v60);\n  let v62 = step62(v61);\n  let v63 = step63(v62);\n  let v64 = step64(v63);\n  let v65 = step65(v64);\n  let v66 = step66(v65);\n  let v67 = step67(v66);\n  let v68 = step68(v67);\n  let v69 = step69(v68);\n  let v70 = step70(v69);\n  let v71 = step71(v70);\n  let v72 = step72(v71);\n  let v73 = step73(v72);\n  let v74 = step74(v73);\n  let v75 = step75(v74);\n  let v76 = step76(v75);\n  let v77 = step77(v76);\n  let v78 = step78(v77);\n  let v79 = step79(v78);\n  let v80 = step80(v79);\n  let v81 = step81(v80);\n  let v82 = step82(v81);\n  let v83 = step83(v82);\n  let v84 = step84(v83);\n  let v85 = step85(v84);\n  let v86 = step86(v85);\n  let v87 = step87(v86);\n  let v88 = step88(v87);\n  let v89 = step89(v88);\n  let v90 = step90(v89);\n  let v91 = step91(v90);\n  let v92 = step92(v91);\n  let v93 = step93(v92);\n  let v94 = step94(v93);\n  let v95 = step95(v94);\n  let v96 = step96(v95);\n  let v97 = step97(v96);\n  let v98 = step98(v97);\n  let v99 = step99(v98);\n  let v100 = step100(v99);\n  let v101 = step101(v100);\n  let v102 = step102(v101);\n  let v103 = step103(v102);\n  let v104 = step104(v103);\n  let v105 = step105(v104);\n  let v106 = step106(v105);\n  let v107 = step107(v106);\n  let v108 = step108(v107);\n  let v109 = step109(v108);\n  let v110 = step110(v109);\n  let v111 = step111(v110);\n  let v112 = step112(v111);\n  let v113 = step113(v112);\n  let v114 = step114(v113);\n  let v115 = step115(v114);\n  let v116 = step116(v115);\n  let v117 = step117(v116);\n  let v118 = step118(v117);\n  let v119 = step119(v118);\n  let v120 = step120(v119);\n  let v121 = step121(v120);\n  let v122 = step122(v121);\n  let v123 = step123(v122);\n  let v124 = step124(v123);\n  let v125 = step125(v124);\n  let v126 = step126(v125);\n  let v127 = step127(v126);\n  let v128 = step128(v127);\n  let v129 = step129(v128);\n  let v130 = step130(v129);\n  let v131 = step131(v130);\n  let v132 = step132(v131);\n  let v133 = step133(v132);\n  let v134 = step134(v133);\n  let v135 = step135(v134);\n  let v136 = step136(v135);\n  let v137 = step137(v136);\n  let v138 = step138(v137);\n  let v139 = step139(v138);\n  let v140 = step140(v139);\n  let v141 = step141(v140);\n  let v142 = step142(v141);\n  let v143 = step143(v142);\n  let v144 = step144(v143);\n  let v145 = step145(v144);\n  let v146 = step146(v145);\n  let v147 = step147(v146);\n  let v148 = step148(v147);\n  let v149 = step149(v148);\n  let v150 = step150(v149);\n  let v151 = step151(v150);\n  let v152 = step152(v151);\n  let v153 = step153(v152);\n  let v154 = step154(v153);\n  let v155 = step155(v154);\n  let v156 = step156(v155);\n  let v157 = step157(v156);\n  let v158 = step158(v157);\n  let v159 = step159(v158);\n  let v160 = step160(v159);\n  let v161 = step161(v160);\n  let v162 = step162(v161);\n  let v163 = step163(v162);\n  let v164 = step164(v163);\n  let v165 = step165(v164);\n  let v166 = step166(v165);\n  let v167 = step167(v166);\n  let v168 = step168(v167);\n  let v169 = step169(v168);\n  let v170 = step170(v169);\n  let v171 = step171(v170);\n  let v172 = step172(v171);\n  let v173 = step173(v172);\n  let v174 = step174(v173);\n  let v175 = step175(v174);\n  let v176 = step176(v175);\n  let v177 = step177(v176);\n  let v178 = step178(v177);\n  let v179 = step179(v178);\n  let v180 = step180(v179);\n  let v181 = step181(v180);\n  let v182 = step182(v181);\n  let v183 = step183(v182);\n  let v184 = step184(v183);\n  let v185 = step185(v184);\n  let v186 = step186(v185);\n  let v187 = step187(v186);\n  let v188 = step188(v187);\n  let v189 = step189(v188);\n  let v190 = step190(v189);\n  let v191 = step191(v190);\n  let v192 = step192(v191);\n  let v193 = step193(v192);\n  let v194 = step194(v193);\n  let v195 = step195(v194);\n  let v196 = step196(v195);\n  let v197 = step197(v196);\n  let v198 = step198(v197);\n  let v199 = step199(v198);\n  let v200 = step200(v199);\n  let v201 = step201(v200);\n  let v202 = step202(v201);\n  let v203 = step203(v202);\n  let v204 = step204(v203);\n  let v205 = step205(v204);\n  return v205;\n}',
-          resolution: { action: 'break-down-function', summary: 'No single block dominates "long": group the consecutive statements that serve one step into a function named for that step.', symbols: ['long'] },
+          resolution: { action: "break-down-function", summary: "No single block dominates \"long\": group the consecutive statements that serve one step (they usually sit under one comment or between blank lines) into a function named for that step. If the length is one flat list that reads best whole (a route table, a registry), dismiss this finding with that reason (`code-audit dismiss <fingerprint> --reason \"…\"`).", symbols: ["long"] },
         },
       ],
     },
@@ -326,7 +326,7 @@ export const RULE_REGISTRY: Record<string, Readonly<RuleRegistryEntry>> = {
       invalid: [
         {
           code: 'function combine(a, b, c, d, e, f, g) {\n  return a + b + c + d + e + f + g;\n}',
-          resolution: { action: 'bundle-params', summary: 'Bundle the 7 parameters of "combine" into an options object.', symbols: ['a', 'b', 'c', 'd', 'e', 'f', 'g'] },
+          resolution: { action: "bundle-params", summary: "Bundle the 7 parameters of \"combine\" into an options object. If each parameter is independent and every caller passes its own values, keep it and dismiss this finding with that reason (`code-audit dismiss <fingerprint> --reason \"…\"`).", symbols: ["a", "b", "c", "d", "e", "f", "g"] },
         },
       ],
     },
@@ -561,7 +561,7 @@ export const RULE_REGISTRY: Record<string, Readonly<RuleRegistryEntry>> = {
           // / `function b` with identical bodies) was doubly dead: its names differ
           // (no exact hash match) and it was under minLineThreshold.
           code: 'function process(rows) {\n  for (const row of rows) {\n    const id = row.id;\n    const name = row.name;\n    const value = row.value;\n    const category = row.category;\n    const tags = row.tags;\n    const meta = row.meta;\n    const score = computeScore(row);\n    const rank = computeRank(score);\n    const label = formatLabel(name);\n    const bucket = assignBucket(rank);\n    const flags = extractFlags(row);\n    const audit = buildAudit(flags);\n    const record = { id, name, value, category, tags, meta, score, rank, label, bucket, audit };\n    push(record);\n    notify(record.id);\n  }\n  for (const row of rows) {\n    const id = row.id;\n    const name = row.name;\n    const value = row.value;\n    const category = row.category;\n    const tags = row.tags;\n    const meta = row.meta;\n    const score = computeScore(row);\n    const rank = computeRank(score);\n    const label = formatLabel(name);\n    const bucket = assignBucket(rank);\n    const flags = extractFlags(row);\n    const audit = buildAudit(flags);\n    const record = { id, name, value, category, tags, meta, score, rank, label, bucket, audit };\n    push(record);\n    notify(record.id);\n  }\n}',
-          resolution: { action: 'extract-shared', summary: 'Extract the duplicated block into a shared helper and call it from both sites.', symbols: ['process'] },
+          resolution: { action: "extract-duplicate", summary: "Extract the 17-line block duplicated at sample.ts:2 into a shared function both sites call. If the two copies are meant to change independently (separate programs, one about to diverge), keep them and dismiss this finding with that reason (`code-audit dismiss <fingerprint> --reason \"…\"`)." },
         },
       ],
     },
@@ -612,11 +612,7 @@ export const RULE_REGISTRY: Record<string, Readonly<RuleRegistryEntry>> = {
       invalid: [
         {
           code: 'const info = {};\ninfo.resultSummary = { completedAt: now, tables: t, tableCounts: tc, stagingCounts: sc, steps: st };\ninfo.resultSummary = { completedAt: now, tables: t, tableCounts: tc, stagingCounts: sc, steps: st, durationMs: d };',
-          resolution: {
-            action: 'extract-shared-expression',
-            summary: 'Extract the shared field list (completedAt, tables, tableCounts, stagingCounts, steps) into a shared builder or constant both sites use.',
-            symbols: ['info.resultSummary'],
-          },
+          resolution: { action: "extract-shared-expression", summary: "Extract the shared field list (completedAt, tables, tableCounts, stagingCounts, steps) into a shared helper, builder, or constant both sites use. If the sites only look alike and mean different things, keep them and dismiss this finding with that reason (`code-audit dismiss <fingerprint> --reason \"…\"`)." },
         },
       ],
     },
@@ -689,7 +685,7 @@ export const RULE_REGISTRY: Record<string, Readonly<RuleRegistryEntry>> = {
       invalid: [
         {
           code: 'import { Pool } from "pg";\nconst db = new Pool();\ndb.query("SELECT * FROM users WHERE id = " + userId)',
-          resolution: { action: 'parameterize', summary: 'Replace the string-concatenated SQL with a parameterized query using the driver\'s placeholder form.', symbols: ['query'] },
+          resolution: { action: "parameterize", summary: "Replace the string-interpolated SQL in query with a parameterized query — bind values via the driver's placeholder form (`?`, `$1`, or `:name`) instead of concatenating them into the statement.", symbols: ["query"] },
         },
       ],
     },
@@ -710,7 +706,8 @@ export const RULE_REGISTRY: Record<string, Readonly<RuleRegistryEntry>> = {
         { code: "import Database from 'better-sqlite3';\n\nconst db = new Database('app.db');\n\n/** Reads one row for a caller. */\nexport function loadRow(orgId: string, name: string): unknown {\n  return db.prepare('SELECT id, name FROM projects WHERE org_id = ? AND name = ?').get(orgId, name);\n}\n", path: "repo.ts", files: { "schema.sql": "CREATE TABLE projects (id INTEGER PRIMARY KEY, org_id INTEGER NOT NULL, name TEXT NOT NULL);\n" }, ownProject: true, nearMiss: true },
       ],
       invalid: [
-        { code: "import Database from 'better-sqlite3';\n\nconst db = new Database('app.db');\n\n/** Reads one row for a caller. */\nexport function loadRow(orgId: string, name: string): unknown {\n  return db.prepare('SELECT id, name FROM projects WHERE name = ?').get(name);\n}\n", path: "repo.ts", files: { "schema.sql": "CREATE TABLE projects (id INTEGER PRIMARY KEY, org_id INTEGER NOT NULL, name TEXT NOT NULL);\n" }, ownProject: true },
+        { code: "import Database from 'better-sqlite3';\n\nconst db = new Database('app.db');\n\n/** Reads one row for a caller. */\nexport function loadRow(orgId: string, name: string): unknown {\n  return db.prepare('SELECT id, name FROM projects WHERE name = ?').get(name);\n}\n", path: "repo.ts", files: { "schema.sql": "CREATE TABLE projects (id INTEGER PRIMARY KEY, org_id INTEGER NOT NULL, name TEXT NOT NULL);\n" }, ownProject: true,
+          resolution: { action: "add-tenant-predicate", summary: "Add `org_id` to the WHERE predicate on projects so this query is scoped to the current organization. If the query is meant to span every tenant (a cleanup sweep, a global limit), dismiss this finding with that reason (`code-audit dismiss <fingerprint> --reason \"…\"`).", symbols: ["projects"] } },
       ],
     },
   },
@@ -1139,18 +1136,11 @@ export const RULE_REGISTRY: Record<string, Readonly<RuleRegistryEntry>> = {
       invalid: [
         {
           code: "const password = 'hunter2Secret9';",
-          resolution: {
-            action: 'remove-hardcoded-secret',
-            summary: 'Replace the hardcoded "password" credential with a reference to an environment variable or secret store (e.g. process.env.PASSWORD).',
-            symbols: ['password'],
-          },
+          resolution: { action: "remove-hardcoded-secret", summary: "Replace the hardcoded \"password\" credential with a reference to an environment variable or secret store (e.g. process.env.PASSWORD).", symbols: ["password"] },
         },
         {
           code: "await page.type('#password', 'vyy8AUVvish34Fq');",
-          resolution: {
-            action: 'remove-hardcoded-secret',
-            summary: 'Replace the hardcoded credential with a reference to an environment variable or secret store (e.g. process.env.SECRET).',
-          },
+          resolution: { action: "remove-hardcoded-secret", summary: "Replace the hardcoded credential with a reference to an environment variable or secret store (e.g. process.env.PASSWORD)." },
         },
       ],
     },
@@ -1582,9 +1572,9 @@ export const RULE_REGISTRY: Record<string, Readonly<RuleRegistryEntry>> = {
         { code: "/** Reads rows for a caller. */\nexport async function loadRows(db: D1Database, id: string): Promise<unknown> {\n  return db.prepare('SELECT id, name FROM users WHERE id = ?').bind(id).all();\n}\n", path: "workers/api/src/repo.ts", files: { "workers/api/package.json": D1_WORKSPACE_MANIFEST, "workers/api/wrangler.jsonc": D1_WORKSPACE_WRANGLER, "workers/api/schema.sql": USERS_DDL }, ownProject: true, dependencies: {}, nearMiss: true },
       ],
       invalid: [
-        { code: "import Database from 'better-sqlite3';\n\nconst db = new Database('app.db');\n\n/** Reads one row for a caller. */\nexport function loadRow(id: string): unknown {\n  return db.prepare('SELECT id, name FROM user WHERE id = ?').get(id);\n}\n", path: "repo.ts", files: { "schema.sql": USERS_DDL }, ownProject: true },
+        { code: "import Database from 'better-sqlite3';\n\nconst db = new Database('app.db');\n\n/** Reads one row for a caller. */\nexport function loadRow(id: string): unknown {\n  return db.prepare('SELECT id, name FROM user WHERE id = ?').get(id);\n}\n", path: "repo.ts", files: { "schema.sql": USERS_DDL }, ownProject: true, resolution: { action: "use-known-table", summary: "Rename the table reference 'user' to the nearest known table: 'users'.", symbols: ["users"] } },
         // A D1 worker in a workspace package: its driver is its own wrangler binding, not the root's.
-        { code: "/** Reads rows for a caller. */\nexport async function loadRows(db: D1Database, id: string): Promise<unknown> {\n  return db.prepare('SELECT id, name FROM user WHERE id = ?').bind(id).all();\n}\n", path: "workers/api/src/repo.ts", files: { "workers/api/package.json": D1_WORKSPACE_MANIFEST, "workers/api/wrangler.jsonc": D1_WORKSPACE_WRANGLER, "workers/api/schema.sql": USERS_DDL }, ownProject: true, dependencies: {} },
+        { code: "/** Reads rows for a caller. */\nexport async function loadRows(db: D1Database, id: string): Promise<unknown> {\n  return db.prepare('SELECT id, name FROM user WHERE id = ?').bind(id).all();\n}\n", path: "workers/api/src/repo.ts", files: { "workers/api/package.json": D1_WORKSPACE_MANIFEST, "workers/api/wrangler.jsonc": D1_WORKSPACE_WRANGLER, "workers/api/schema.sql": USERS_DDL }, ownProject: true, dependencies: {}, resolution: { action: "use-known-table", summary: "Rename the table reference 'user' to the nearest known table: 'users'.", symbols: ["users"] } },
       ],
     },
   },
@@ -1604,7 +1594,7 @@ export const RULE_REGISTRY: Record<string, Readonly<RuleRegistryEntry>> = {
         { code: "import Database from 'better-sqlite3';\n\nconst db = new Database('app.db');\n\n/** Reads one row for a caller. */\nexport function loadRow(id: string): unknown {\n  return db.prepare('SELECT id, name FROM users WHERE id = ?').get(id);\n}\n", path: "repo.ts", files: { "migrations/001_init.sql": "CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT NOT NULL);\nCREATE TABLE legacy_orders (id INTEGER PRIMARY KEY);\n", "migrations/002_drop_legacy.sql": "DROP TABLE legacy_orders;\n" }, ownProject: true, nearMiss: true },
       ],
       invalid: [
-        { code: "import Database from 'better-sqlite3';\n\nconst db = new Database('app.db');\n\n/** Reads one row for a caller. */\nexport function loadRow(id: string): unknown {\n  return db.prepare('SELECT id FROM legacy_orders WHERE id = ?').get(id);\n}\n", path: "repo.ts", files: { "migrations/001_init.sql": "CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT NOT NULL);\nCREATE TABLE legacy_orders (id INTEGER PRIMARY KEY);\n", "migrations/002_drop_legacy.sql": "DROP TABLE legacy_orders;\n" }, ownProject: true },
+        { code: "import Database from 'better-sqlite3';\n\nconst db = new Database('app.db');\n\n/** Reads one row for a caller. */\nexport function loadRow(id: string): unknown {\n  return db.prepare('SELECT id FROM legacy_orders WHERE id = ?').get(id);\n}\n", path: "repo.ts", files: { "migrations/001_init.sql": "CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT NOT NULL);\nCREATE TABLE legacy_orders (id INTEGER PRIMARY KEY);\n", "migrations/002_drop_legacy.sql": "DROP TABLE legacy_orders;\n" }, ownProject: true, resolution: { action: "update-stale-reference", summary: "The table 'legacy_orders' was dropped in 002_drop_legacy.sql and was not recreated — update or remove this reference.", symbols: ["legacy_orders"] } },
       ],
     },
   },
@@ -1746,7 +1736,7 @@ export const RULE_REGISTRY: Record<string, Readonly<RuleRegistryEntry>> = {
         { code: "/** Save form. */\nimport { Button } from './Button';\nexport function SaveForm({ act }: { act: () => void }) {\n  return <Button onClick={act}>Save</Button>;\n}\n", path: "SaveForm.tsx", files: { "Button.tsx": "/** The design-system button. */\nimport type { ReactNode } from 'react';\nexport function Button({ children, onClick }: { children: ReactNode; onClick: () => void }) {\n  return <button className=\"btn\" onClick={onClick}>{children}</button>;\n}\n", "ToolbarA.tsx": "/** Toolbar A. */\nimport { Button } from './Button';\nexport function ToolbarA({ go }: { go: () => void }) {\n  return <div><Button onClick={go}>One</Button><Button onClick={go}>Two</Button><Button onClick={go}>Three</Button></div>;\n}\n", "ToolbarB.tsx": "/** Toolbar B. */\nimport { Button } from './Button';\nexport function ToolbarB({ go }: { go: () => void }) {\n  return <div><Button onClick={go}>One</Button><Button onClick={go}>Two</Button><Button onClick={go}>Three</Button></div>;\n}\n", "CancelForm.tsx": "/** Cancel form. */\nimport { Button } from './Button';\nexport function CancelForm({ act }: { act: () => void }) {\n  return <Button onClick={act}>Cancel</Button>;\n}\n", "ResetForm.tsx": "/** Reset form. */\nimport { Button } from './Button';\nexport function ResetForm({ act }: { act: () => void }) {\n  return <Button onClick={act}>Reset</Button>;\n}\n", "DeleteForm.tsx": "/** Delete form. */\nimport { Button } from './Button';\nexport function DeleteForm({ act }: { act: () => void }) {\n  return <Button onClick={act}>Delete</Button>;\n}\n", "PreviewForm.tsx": "/** Preview form. */\nimport { Button } from './Button';\nexport function PreviewForm({ act }: { act: () => void }) {\n  return <Button onClick={act}>Preview</Button>;\n}\n" }, ownProject: true, nearMiss: true },
       ],
       invalid: [
-        { code: "/** Save form. */\nexport function SaveForm({ act }: { act: () => void }) {\n  return <button onClick={act}>Save</button>;\n}\n", path: "SaveForm.tsx", files: { "Button.tsx": "/** The design-system button. */\nimport type { ReactNode } from 'react';\nexport function Button({ children, onClick }: { children: ReactNode; onClick: () => void }) {\n  return <button className=\"btn\" onClick={onClick}>{children}</button>;\n}\n", "ToolbarA.tsx": "/** Toolbar A. */\nimport { Button } from './Button';\nexport function ToolbarA({ go }: { go: () => void }) {\n  return <div><Button onClick={go}>One</Button><Button onClick={go}>Two</Button><Button onClick={go}>Three</Button></div>;\n}\n", "ToolbarB.tsx": "/** Toolbar B. */\nimport { Button } from './Button';\nexport function ToolbarB({ go }: { go: () => void }) {\n  return <div><Button onClick={go}>One</Button><Button onClick={go}>Two</Button><Button onClick={go}>Three</Button></div>;\n}\n", "CancelForm.tsx": "/** Cancel form. */\nexport function CancelForm({ act }: { act: () => void }) {\n  return <button onClick={act}>Cancel</button>;\n}\n", "ResetForm.tsx": "/** Reset form. */\nexport function ResetForm({ act }: { act: () => void }) {\n  return <button onClick={act}>Reset</button>;\n}\n", "DeleteForm.tsx": "/** Delete form. */\nexport function DeleteForm({ act }: { act: () => void }) {\n  return <button onClick={act}>Delete</button>;\n}\n", "PreviewForm.tsx": "/** Preview form. */\nexport function PreviewForm({ act }: { act: () => void }) {\n  return <button onClick={act}>Preview</button>;\n}\n" }, ownProject: true },
+        { code: "/** Save form. */\nexport function SaveForm({ act }: { act: () => void }) {\n  return <button onClick={act}>Save</button>;\n}\n", path: "SaveForm.tsx", files: { "Button.tsx": "/** The design-system button. */\nimport type { ReactNode } from 'react';\nexport function Button({ children, onClick }: { children: ReactNode; onClick: () => void }) {\n  return <button className=\"btn\" onClick={onClick}>{children}</button>;\n}\n", "ToolbarA.tsx": "/** Toolbar A. */\nimport { Button } from './Button';\nexport function ToolbarA({ go }: { go: () => void }) {\n  return <div><Button onClick={go}>One</Button><Button onClick={go}>Two</Button><Button onClick={go}>Three</Button></div>;\n}\n", "ToolbarB.tsx": "/** Toolbar B. */\nimport { Button } from './Button';\nexport function ToolbarB({ go }: { go: () => void }) {\n  return <div><Button onClick={go}>One</Button><Button onClick={go}>Two</Button><Button onClick={go}>Three</Button></div>;\n}\n", "CancelForm.tsx": "/** Cancel form. */\nexport function CancelForm({ act }: { act: () => void }) {\n  return <button onClick={act}>Cancel</button>;\n}\n", "ResetForm.tsx": "/** Reset form. */\nexport function ResetForm({ act }: { act: () => void }) {\n  return <button onClick={act}>Reset</button>;\n}\n", "DeleteForm.tsx": "/** Delete form. */\nexport function DeleteForm({ act }: { act: () => void }) {\n  return <button onClick={act}>Delete</button>;\n}\n", "PreviewForm.tsx": "/** Preview form. */\nexport function PreviewForm({ act }: { act: () => void }) {\n  return <button onClick={act}>Preview</button>;\n}\n" }, ownProject: true, resolution: { action: "use-wrapper", summary: "Replace raw <button> in SaveForm with the project's <Button> component (Button.tsx).", symbols: ["Button"] } },
       ],
     },
   },
@@ -1864,7 +1854,7 @@ export const RULE_REGISTRY: Record<string, Readonly<RuleRegistryEntry>> = {
         { code: "/** Formatting helpers. */\nexport function money(n: number): string { return '$' + n; }\n", path: "money.ts", files: { "index.ts": "/** Entry. */\nimport { money } from './money';\nconsole.log(money(1));\n" }, ownProject: true, nearMiss: true },
       ],
       invalid: [
-        { code: "/** Formatting helpers. */\nexport function money(n: number): string { return '$' + n; }\n", path: "money.ts", files: { "index.ts": "/** Entry. */\nconsole.log('start');\n" }, ownProject: true },
+        { code: "/** Formatting helpers. */\nexport function money(n: number): string { return '$' + n; }\n", path: "money.ts", files: { "index.ts": "/** Entry. */\nconsole.log('start');\n" }, ownProject: true, resolution: { action: "remove-or-wire-module", summary: "Search the excluded files (tests, specs) for imports of it, then: if nothing imports it, delete it; if only its own test imports it, delete it together with that test; if several tests or specs import it, it is test support (a fixture, mock or test helper): keep it, and move it to where those tests live, add its path to excludePaths, or dismiss this finding with that reason. If production code was meant to use it, import it where it belongs. If a tool or script loads it by path, run it from a package.json script (a file a script names is an entry point) or dismiss this finding with that reason (`code-audit dismiss <fingerprint> --reason \"…\"`)." } },
       ],
     },
   },
@@ -1916,7 +1906,7 @@ export const RULE_REGISTRY: Record<string, Readonly<RuleRegistryEntry>> = {
         { code: "/** A card. */\nimport './styles.css';\nexport function Card({ title }: { title: string }) {\n  return <div className=\"card\"><h2 className=\"card-title\">{title}</h2></div>;\n}\n", path: "Card.tsx", files: { "styles.css": ".card {\n  display: flex;\n}\n\n.card-title {\n  font-weight: 600;\n}\n" }, ownProject: true, nearMiss: true },
       ],
       invalid: [
-        { code: "/** A card. */\nimport './styles.css';\nexport function Card({ title }: { title: string }) {\n  return <div className=\"crad\"><h2 className=\"card-title\">{title}</h2></div>;\n}\n", path: "Card.tsx", files: { "styles.css": ".card {\n  display: flex;\n}\n\n.card-title {\n  font-weight: 600;\n}\n" }, ownProject: true },
+        { code: "/** A card. */\nimport './styles.css';\nexport function Card({ title }: { title: string }) {\n  return <div className=\"crad\"><h2 className=\"card-title\">{title}</h2></div>;\n}\n", path: "Card.tsx", files: { "styles.css": ".card {\n  display: flex;\n}\n\n.card-title {\n  font-weight: 600;\n}\n" }, ownProject: true, resolution: { action: "use-defined-class", summary: "Rename \"crad\" to the defined class \"card\" (defined in src/styles.css).", symbols: ["card"] } },
       ],
     },
   },
@@ -2029,7 +2019,7 @@ export const RULE_REGISTRY: Record<string, Readonly<RuleRegistryEntry>> = {
         { code: "/** Counts widgets. */\nimport { connect } from './db';\n\nexport function countWidgets(): number {\n  const conn = connect();\n  const total = conn.count('widgets');\n  conn.release();\n  return total;\n}\n", path: "widget.ts", files: CONVENTION_PAIR_CORPUS, ownProject: true, nearMiss: true },
       ],
       invalid: [
-        { code: "/** Counts widgets. */\nimport { connect } from './db';\n\nexport function countWidgets(): number {\n  const conn = connect();\n  return conn.count('widgets');\n}\n", path: "widget.ts", files: CONVENTION_PAIR_CORPUS, ownProject: true },
+        { code: "/** Counts widgets. */\nimport { connect } from './db';\n\nexport function countWidgets(): number {\n  const conn = connect();\n  return conn.count('widgets');\n}\n", path: "widget.ts", files: CONVENTION_PAIR_CORPUS, ownProject: true, resolution: { action: "call-companion", summary: "Add a call to the companion function `conn.release` in `countWidgets` — 96% of `connect` callers also call it.", symbols: ["conn.release", "connect"] } },
       ],
     },
   },
@@ -2183,7 +2173,7 @@ export const RULE_REGISTRY: Record<string, Readonly<RuleRegistryEntry>> = {
         { code: "execFileSync('git', ['diff', '--name-only', ref])", nearMiss: true },
       ],
       invalid: [
-        { code: "execSync(`git diff --name-only ${ref}`)", resolution: { action: 'use-argv-array', summary: 'Replace execSync with execFileSync/spawn whose command is a string literal and whose arguments are separate array elements, so no shell interprets them.', symbols: ['execSync'] } },
+        { code: "execSync(`git diff --name-only ${ref}`)", resolution: { action: "use-argv-array", summary: "Replace execSync with an argv-array form (execFileSync/spawn) whose command is a string literal and whose arguments are separate array elements, so no shell interprets them.", symbols: ["execSync"] } },
       ],
     },
   },
@@ -2199,7 +2189,7 @@ export const RULE_REGISTRY: Record<string, Readonly<RuleRegistryEntry>> = {
         { code: "require('tailwindcss')", nearMiss: true },
       ],
       invalid: [
-        { code: "require(configPath)", resolution: { action: 'static-config-extraction', summary: 'Read the config without executing it (static extraction) rather than require()/import() a path discovered from the project tree.', symbols: ['require'] } },
+        { code: "require(configPath)", resolution: { action: "static-config-extraction", summary: "Replace the dynamic require/import with static extraction (read the source and extract the literal export) so a project-supplied config is never executed.", symbols: ["require"] } },
       ],
     },
   },
@@ -2226,7 +2216,7 @@ export const RULE_REGISTRY: Record<string, Readonly<RuleRegistryEntry>> = {
           // interpolation (`user.name`, not a bare identifier). The old sample
           // (`const html = `${userName}``) had neither, so it never emitted.
           code: 'el.innerHTML = `<p>${user.name}</p>`;',
-          resolution: { action: 'escape-html-interpolation', summary: 'Wrap the interpolation in an escaping call (e.g. ${escapeHtml(user.name)}) before it reaches the HTML template.', symbols: ['user.name'] },
+          resolution: { action: "escape-html-interpolation", summary: "Wrap the name interpolation in an escaping call (e.g. ${escapeHtml(name)}) before it reaches the HTML template.", symbols: ["name"] },
         },
       ],
     },
