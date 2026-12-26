@@ -30,9 +30,9 @@
  */
 
 import { describe, it, expect, beforeAll } from 'vitest';
-import { initializeLanguages, initParsers } from '../languages/index.js';
-import { buildDataAccessCalls } from '../phase/runner.js';
-import { dataAccessRules as otherDataAccessRules, sqlInjectionRules } from '../phase/rules/dataAccess.js';
+import { initializeLanguages, initParsers } from '../../languages/index.js';
+import { buildDataAccessCalls } from '../../phase/runner.js';
+import { dataAccessRules as otherDataAccessRules, sqlInjectionRules } from '../../phase/rules/dataAccess.js';
 
 /** The migrated data-access rules: sql-injection-risk (its own array, as it also reads Lua) and the rest. */
 const dataAccessRules = [...sqlInjectionRules, ...otherDataAccessRules] as const;
@@ -41,7 +41,7 @@ import type {
   ThresholdValues,
   ResolutionFact,
   Finding,
-} from '../phase/types.js';
+} from '../../phase/types.js';
 
 beforeAll(async () => {
   initializeLanguages();
@@ -136,7 +136,7 @@ describe('Spec 69 R3 motivating fixtures — local binding resolution (#316)', a
       expect(out[0].severity).toBe('critical');
       expect(out[0].ruleId).toBe('missing-org-filter');
       expect(out[0].message).toContain('organizationId');
-      expect(out[0].message).toContain('is absent');
+      expect(out[0].message).toContain('only when');
     });
   });
 

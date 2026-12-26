@@ -12,10 +12,10 @@
  */
 
 import { describe, it, expect, beforeAll } from 'vitest';
-import { initializeLanguages, initParsers } from '../languages/index.js';
-import { PRODUCERS } from '../phase/producers.js';
-import { dataAccessRules } from '../phase/rules/dataAccess.js';
-import type { ParsedFile, SchemaObject, ResolvedQuery, ResolutionFact, ResolutionColumn, Finding } from '../phase/types.js';
+import { initializeLanguages, initParsers } from '../../languages/index.js';
+import { PRODUCERS } from '../../phase/producers.js';
+import { dataAccessRules } from '../../phase/rules/dataAccess.js';
+import type { ParsedFile, SchemaObject, ResolvedQuery, ResolutionFact, ResolutionColumn, Finding } from '../../phase/types.js';
 
 beforeAll(async () => {
   initializeLanguages();
@@ -40,7 +40,7 @@ describe('Spec 68 schema-objects producer', () => {
       '});',
     ].join('\n'));
 
-    expect(out).toEqual([
+    expect(out).toMatchObject([
       { file: '/fixture/schema.ts', identifier: 'sampleOwnership', table: 'sample_ownership', uniqueColumns: [], primaryKeyColumns: [] },
     ]);
   });
@@ -80,7 +80,7 @@ describe('Spec 68 schema-objects producer', () => {
       ');',
     ].join('\n'));
 
-    expect(out).toEqual([
+    expect(out).toMatchObject([
       {
         file: '/fixture/api_key.ts',
         identifier: 'apiKey',

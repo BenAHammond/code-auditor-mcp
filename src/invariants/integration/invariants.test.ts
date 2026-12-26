@@ -13,12 +13,12 @@ import { describe, it, expect, beforeEach, afterEach, beforeAll } from 'vitest';
 import { writeFileSync, mkdirSync, rmSync, readFileSync } from 'fs';
 import { join } from 'path';
 import { tmpdir } from 'os';
-import { validateRulesConfig, hasRules } from './ruleValidator.js';
-import { checkRules, clearMatcherCache, type RuleEngineOptions, type RuleCheckResult, type FileImport } from './ruleEngine.js';
-import { initParsers } from '../languages/tree-sitter/parser.js';
-import { initializeLanguages } from '../languages/index.js';
-import { LanguageRegistry } from '../languages/LanguageRegistry.js';
-import { getNodeText } from '../languages/adapterBridge.js';
+import { validateRulesConfig, hasRules } from '../ruleValidator.js';
+import { checkRules, clearMatcherCache, type RuleEngineOptions, type RuleCheckResult, type FileImport } from '../ruleEngine.js';
+import { initParsers } from '../../languages/tree-sitter/parser.js';
+import { initializeLanguages } from '../../languages/index.js';
+import { LanguageRegistry } from '../../languages/LanguageRegistry.js';
+import { getNodeText } from '../../languages/adapterBridge.js';
 import type {
   InvariantRule,
   ImportBanRule,
@@ -26,7 +26,7 @@ import type {
   ModuleBoundaryRule,
   NamingRule,
   AstPatternRule,
-} from './types.js';
+} from '../types.js';
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
 
@@ -552,7 +552,8 @@ describe('import-ban', async () => {
       projectDir: testDir,
     });
     expect(result.violations).toHaveLength(1);
-    expect(result.violations[0].message).toBe('Do not use banned; prefer our internal wrapper.');
+    // The configured message leads; the finding's specifics follow it.
+    expect(result.violations[0].message).toContain('Do not use banned; prefer our internal wrapper.');
   });
 });
 
@@ -708,7 +709,8 @@ export function formatDate() {}
       projectDir: testDir,
     });
     expect(result.violations).toHaveLength(1);
-    expect(result.violations[0].message).toBe('Component exports must be PascalCase.');
+    // The configured message leads; the finding's specifics follow it.
+    expect(result.violations[0].message).toContain('Component exports must be PascalCase.');
   });
 });
 
@@ -773,7 +775,7 @@ describe('call-constraint enforcement (cold DB)', async () => {
     const { join } = await import('path');
     const { tmpdir } = await import('os');
     dbDir = await mkdtemp(join(tmpdir(), 'ca-call-constraint-'));
-    const { CodeIndexDB } = await import('../codeIndexDB.js');
+    const { CodeIndexDB } = await import('../../codeIndexDB.js');
     db = new CodeIndexDB(join(dbDir, 'index.db'));
     await db.initialize();
   });
@@ -986,7 +988,7 @@ describe('multiple rules', async () => {
   it('checks all rule kinds together', async () => {
     writeFixture('src/app.ts', `
 import { old } from 'banned-lib';
-import { helper } from '../shared/helpers';
+import { helper } from '../../shared/helpers';
 export function doThing() {}
 `);
     const result = await checkRulesWithSource({
@@ -1150,7 +1152,8 @@ describe('ast-pattern', async () => {
       projectDir: testDir,
     });
     expect(result.violations).toHaveLength(1);
-    expect(result.violations[0].message).toBe('new Function() is eval-by-another-name — forbidden in this codebase');
+    // The configured message leads; the finding's specifics follow it.
+    expect(result.violations[0].message).toContain('new Function() is eval-by-another-name — forbidden in this codebase');
   });
 
   it('provides line and column location in violation', async () => {

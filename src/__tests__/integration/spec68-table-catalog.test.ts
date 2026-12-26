@@ -12,8 +12,8 @@
  */
 
 import { describe, it, expect } from 'vitest';
-import { CORPUS_PRODUCERS } from '../phase/producers.js';
-import type { SchemaDeclaration, SchemaObject, ResolutionColumn } from '../phase/types.js';
+import { CORPUS_PRODUCERS } from '../../phase/producers.js';
+import type { SchemaDeclaration, SchemaObject, ResolutionColumn } from '../../phase/types.js';
 
 /** A constraint-free column, the common case for table-name-only fixtures. */
 function col(name: string, unique = false): ResolutionColumn {
@@ -48,7 +48,7 @@ describe('Spec 68 resolution corpus processor', () => {
       { file: 'migrations/002_users.ts', ops: [{ op: 'CREATE', table: 'users' }], tableColumns: {}, uniqueColumns: {}, primaryKeyColumns: {}, notNullColumns: {}, foreignKeys: {} },
     ];
 
-    expect(catalog(decls).tables).toEqual([
+    expect(catalog(decls).tables).toMatchObject([
       { name: 'orders', source: 'migrations/001_orders.ts', columns: [] },
       { name: 'users', source: 'migrations/002_users.ts', columns: [] },
     ]);
@@ -60,7 +60,7 @@ describe('Spec 68 resolution corpus processor', () => {
       { file: 'migrations/002_drop.ts', ops: [{ op: 'DROP', table: 'generation_queue' }], tableColumns: {}, uniqueColumns: {}, primaryKeyColumns: {}, notNullColumns: {}, foreignKeys: {} },
     ];
 
-    expect(catalog(decls).tables).toEqual([]);
+    expect(catalog(decls).tables).toMatchObject([]);
   });
 
   it('carries per-table columns through for Tier 3 DDL tenant discovery', () => {
@@ -76,7 +76,7 @@ describe('Spec 68 resolution corpus processor', () => {
       },
     ];
 
-    expect(catalog(decls).tables).toEqual([
+    expect(catalog(decls).tables).toMatchObject([
       { name: 'projects', source: 'migrations/003_projects.ts', columns: [col('id'), col('org_id')] },
     ]);
   });
@@ -109,8 +109,8 @@ describe('Spec 68 resolution corpus processor', () => {
 
   it('folds ORM schema-object bindings into the identifier → SQL-name alias map', () => {
     const objects: SchemaObject[] = [
-      { file: 'database/schema.ts', identifier: 'sampleOwnership', table: 'sample_ownership', uniqueColumns: [], primaryKeyColumns: [] },
-      { file: 'database/schema.ts', identifier: 'organizations', table: 'organizations', uniqueColumns: [], primaryKeyColumns: [] },
+      { file: 'database/schema.ts', identifier: 'sampleOwnership', table: 'sample_ownership', columns: [], uniqueColumns: [], primaryKeyColumns: [] },
+      { file: 'database/schema.ts', identifier: 'organizations', table: 'organizations', columns: [], uniqueColumns: [], primaryKeyColumns: [] },
     ];
 
     expect(catalog([], objects).aliases).toEqual({
@@ -121,8 +121,8 @@ describe('Spec 68 resolution corpus processor', () => {
 
   it('keeps the first binding when an identifier is declared twice', () => {
     const objects: SchemaObject[] = [
-      { file: 'a.ts', identifier: 'users', table: 'users', uniqueColumns: [], primaryKeyColumns: [] },
-      { file: 'b.ts', identifier: 'users', table: 'auth_users', uniqueColumns: [], primaryKeyColumns: [] },
+      { file: 'a.ts', identifier: 'users', table: 'users', columns: [], uniqueColumns: [], primaryKeyColumns: [] },
+      { file: 'b.ts', identifier: 'users', table: 'auth_users', columns: [], uniqueColumns: [], primaryKeyColumns: [] },
     ];
 
     expect(catalog([], objects).aliases).toEqual({ users: 'users' });

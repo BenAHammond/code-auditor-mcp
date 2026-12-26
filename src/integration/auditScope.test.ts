@@ -14,11 +14,11 @@ import { mkdtemp, writeFile, mkdir } from 'fs/promises';
 import { rmSync } from 'fs';
 import { join, resolve, dirname } from 'path';
 import { tmpdir } from 'os';
-import { CodeIndexDB } from './codeIndexDB.js';
-import { initParsers } from './languages/tree-sitter/parser.js';
-import { initializeLanguages } from './languages/index.js';
-import { SEVERITIES } from './types.js';
-import type { Severity } from './types.js';
+import { CodeIndexDB } from '../codeIndexDB.js';
+import { initParsers } from '../languages/tree-sitter/parser.js';
+import { initializeLanguages } from '../languages/index.js';
+import { SEVERITIES } from '../types.js';
+import type { Severity } from '../types.js';
 
 // ── Helpers ──────────────────────────────────────────────────────────
 
@@ -343,7 +343,7 @@ describe('Spec 04 — Diff-Scoped Auditing', () => {
       const version = (db as any).db
         .prepare(`SELECT value FROM meta WHERE key = 'schema_version'`)
         .get() as { value: string };
-      expect(version.value).toBe('19');
+      expect(version.value).toBe(String((CodeIndexDB as unknown as { SCHEMA_VERSION: number }).SCHEMA_VERSION));
     });
   });
 

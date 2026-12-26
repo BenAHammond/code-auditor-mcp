@@ -14,8 +14,8 @@
  */
 
 import { describe, it, expect } from 'vitest';
-import type { ResolvedQuery, ThresholdValues, Finding, ResolutionFact } from '../phase/types.js';
-import { dataAccessRules as otherDataAccessRules, sqlInjectionRules } from '../phase/rules/dataAccess.js';
+import type { ResolvedQuery, ThresholdValues, Finding, ResolutionFact } from '../../phase/types.js';
+import { dataAccessRules as otherDataAccessRules, sqlInjectionRules } from '../../phase/rules/dataAccess.js';
 
 /** The migrated data-access rules: sql-injection-risk (its own array, as it also reads Lua) and the rest. */
 const dataAccessRules = [...sqlInjectionRules, ...otherDataAccessRules] as const;
@@ -218,7 +218,7 @@ describe('Spec 68 data-access rules (analyze over ResolvedQuery)', () => {
         q({ queryText: 'INSERT INTO users (name, email) VALUES ($1, $2)', tables: ['users'], isRawInsert: true, insertColumns: ['name', 'email'], method: 'db.run' }),
       ], tenant);
       expect(out).toHaveLength(1);
-      expect(out[0].message).toContain('does not set the organization/tenant column');
+      expect(out[0].message).toContain('does not set the tenant column');
       expect(out[0].resolution?.action).toBe('add-tenant-column');
     });
 
@@ -234,7 +234,7 @@ describe('Spec 68 data-access rules (analyze over ResolvedQuery)', () => {
         q({ queryText: 'INSERT INTO users (name, email) VALUES ($1, $2)', tables: ['users'], isRawInsert: true, insertColumns: ['name', 'email'], method: 'db.Exec', file: '/fixture/app.go' }),
       ], tenant);
       expect(out).toHaveLength(1);
-      expect(out[0].message).toContain('does not set the organization/tenant column');
+      expect(out[0].message).toContain('does not set the tenant column');
     });
 
     it('an ORM builder insert without the tenant key still fires via the predicate path', () => {
@@ -242,7 +242,7 @@ describe('Spec 68 data-access rules (analyze over ResolvedQuery)', () => {
         q({ queryText: 'db.insert(users).values({ name, email })', tables: ['users'], method: 'db.insert' }),
       ], tenant);
       expect(out).toHaveLength(1);
-      expect(out[0].message).toContain('has no organization/tenant predicate');
+      expect(out[0].message).toContain('has no predicate on the tenant column');
       expect(out[0].resolution?.action).toBe('add-tenant-predicate');
     });
 

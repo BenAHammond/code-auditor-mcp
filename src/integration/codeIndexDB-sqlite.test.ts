@@ -3,8 +3,8 @@ import { mkdtemp, writeFile, mkdir } from 'fs/promises';
 import { rmSync, statSync } from 'fs';
 import { join } from 'path';
 import { tmpdir } from 'os';
-import { CodeIndexDB } from './codeIndexDB.js';
-import type { EnhancedFunctionMetadata } from './types.js';
+import { CodeIndexDB } from '../codeIndexDB.js';
+import type { EnhancedFunctionMetadata } from '../types.js';
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -362,7 +362,7 @@ describe('CodeIndexDB SQLite — bulkCleanup discovery reconciliation', () => {
 // QueryParser SQL compilation tests
 // ---------------------------------------------------------------------------
 
-import { QueryParser, compileToSQL, type SqlQuery } from './search/QueryParser.js';
+import { QueryParser, compileToSQL, type SqlQuery } from '../search/QueryParser.js';
 
 describe('QueryParser compileToSQL', () => {
   let parser: QueryParser;
@@ -928,7 +928,7 @@ describe('CodeIndexDB SQLite — schema migration replay', () => {
     expect(ftsCols.some(c => c.name === 'signature')).toBe(false);
 
     const version = (reopened as any).db.prepare(`SELECT value FROM meta WHERE key = 'schema_version'`).get() as { value: string };
-    expect(version.value).toBe('19');
+    expect(version.value).toBe(String((CodeIndexDB as unknown as { SCHEMA_VERSION: number }).SCHEMA_VERSION));
 
     // Migration 17 → 18 added the phase facts store.
     const factsTable = (reopened as any).db.prepare(
@@ -962,7 +962,7 @@ describe('CodeIndexDB SQLite — schema migration replay', () => {
       expect(integrity.integrity_check, `from version ${version}`).toBe('ok');
 
       const verRow = (reopened as any).db.prepare(`SELECT value FROM meta WHERE key = 'schema_version'`).get() as { value: string };
-      expect(verRow.value, `from version ${version}`).toBe('19');
+      expect(verRow.value, `from version ${version}`).toBe(String((CodeIndexDB as unknown as { SCHEMA_VERSION: number }).SCHEMA_VERSION));
 
       await reopened.close();
     }

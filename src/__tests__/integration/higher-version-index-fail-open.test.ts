@@ -15,11 +15,11 @@ import { mkdtemp, writeFile, mkdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { runAudit } from '../auditRunner.js';
-import { CodeIndexDB } from '../codeIndexDB.js';
-import { openSqlite } from '../sqlite/driver.js';
-import { resolvePersistedIndexPath } from '../dataPaths.js';
-import { initializeLanguages, initParsers } from '../languages/index.js';
+import { runAudit } from '../../auditRunner.js';
+import { CodeIndexDB } from '../../codeIndexDB.js';
+import { openSqlite } from '../../sqlite/driver.js';
+import { resolvePersistedIndexPath } from '../../dataPaths.js';
+import { initializeLanguages, initParsers } from '../../languages/index.js';
 
 const scratchDirs: string[] = [];
 const prevDataDir = process.env.CODE_AUDITOR_DATA_DIR;
@@ -73,6 +73,6 @@ describe('higher-schema-version index fails open', () => {
       (d) => d.kind === 'engine-error' && d.analyzerName === 'code-index',
     );
     expect(skip).toBeTruthy();
-    expect(skip!.message).toMatch(/newer than this build supports \(19\)/);
+    expect(skip!.message).toMatch(new RegExp(`newer than this build supports \\(${String((CodeIndexDB as unknown as { SCHEMA_VERSION: number }).SCHEMA_VERSION)}\\)`));
   });
 });

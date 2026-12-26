@@ -51,19 +51,19 @@ import {
   scopedExemptionKey,
   scopedPath,
   staleExemptions,
-} from '../../scripts/verify-self-core.mjs';
-import { summarizeResults, GATES, runVerifyClose } from '../../scripts/verify-close.mjs';
-import { checkDiskSpace, minFreeBytesFrom } from '../../scripts/verify-disk-space.mjs';
-import { evaluateGateBudget, parseGateOutput, REPRESENTATIVE_FILE } from '../../scripts/verify-gate-budget.mjs';
-import { verifyDistFresh } from '../../scripts/verify-dist-fresh.mjs';
-import { verifyHookLogPath } from '../../scripts/verify-hook-log-path.mjs';
-import { verifyVersionFresh } from '../../scripts/verify-version-fresh.mjs';
-import { createHook } from '../../plugin/scripts/hook.mjs';
-import { fakeHookDeps, reportsVersion } from '../../test/hermetic/hook.js';
-import { runCliInProcess } from '../../test/hermetic/cli.js';
-import { checkValueDriftInvariant } from '../../scripts/verify-recall-value-drift-core.mjs';
-import { checkExtractionCompleteness } from '../../scripts/verify-extraction-completeness-core.mjs';
-import { checkRecallCases } from '../../scripts/verify-recall-cases-core.mjs';
+} from '../../../scripts/verify-self-core.mjs';
+import { summarizeResults, GATES, runVerifyClose } from '../../../scripts/verify-close.mjs';
+import { checkDiskSpace, minFreeBytesFrom } from '../../../scripts/verify-disk-space.mjs';
+import { evaluateGateBudget, parseGateOutput, REPRESENTATIVE_FILE } from '../../../scripts/verify-gate-budget.mjs';
+import { verifyDistFresh } from '../../../scripts/verify-dist-fresh.mjs';
+import { verifyHookLogPath } from '../../../scripts/verify-hook-log-path.mjs';
+import { verifyVersionFresh } from '../../../scripts/verify-version-fresh.mjs';
+import { createHook } from '../../../plugin/scripts/hook.mjs';
+import { fakeHookDeps, reportsVersion } from '../../../test/hermetic/hook.js';
+import { runCliInProcess } from '../../../test/hermetic/cli.js';
+import { checkValueDriftInvariant } from '../../../scripts/verify-recall-value-drift-core.mjs';
+import { checkExtractionCompleteness } from '../../../scripts/verify-extraction-completeness-core.mjs';
+import { checkRecallCases } from '../../../scripts/verify-recall-cases-core.mjs';
 
 const APP_ROOT = process.cwd();
 
@@ -420,7 +420,13 @@ describe('verify:close — run-all (no gate skips another)', () => {
   // runs and every result is reported, under any condition.
 
   it('lists every gate exactly once — none can be dropped by an earlier failure', () => {
-    expect(GATES).toHaveLength(20);
+    // Named, not counted: a dropped gate is reported by name.
+    expect([...GATES].sort()).toEqual([
+      'bench', 'test', 'test:integration', 'verify:abort-recovery', 'verify:clean-install', 'verify:daemon-smoke',
+      'verify:disk-space', 'verify:dist', 'verify:dist-fresh', 'verify:extraction-completeness', 'verify:gate-budget',
+      'verify:go-tables', 'verify:hook-log-path', 'verify:known-answers', 'verify:node-types', 'verify:recall-cases',
+      'verify:recall-value-drift', 'verify:rule-boundary', 'verify:self', 'verify:types', 'verify:version-fresh',
+    ]);
     expect(new Set(GATES).size).toBe(GATES.length);
   });
 

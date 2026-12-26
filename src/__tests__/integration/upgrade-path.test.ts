@@ -23,13 +23,13 @@ import { rmSync, existsSync } from 'fs';
 import { join, dirname } from 'path';
 import { fileURLToPath } from 'url';
 import { tmpdir } from 'os';
-import { migrateFromLokiJS, isLokiJSHeader } from '../codeIndex/migrations.js';
-import { CodeIndexDB } from '../codeIndexDB.js';
-import { openSqlite } from '../sqlite/driver.js';
+import { migrateFromLokiJS, isLokiJSHeader } from '../../codeIndex/migrations.js';
+import { CodeIndexDB } from '../../codeIndexDB.js';
+import { openSqlite } from '../../sqlite/driver.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
-const FIXTURE_411 = join(__dirname, 'fixtures', 'upgrade', '4.1.1-sqlite-index.db');
-const FIXTURE_LOKI = join(__dirname, 'fixtures', 'upgrade', 'loki-era-index.db');
+const FIXTURE_411 = join(__dirname, '..', 'fixtures', 'upgrade', '4.1.1-sqlite-index.db');
+const FIXTURE_LOKI = join(__dirname, '..', 'fixtures', 'upgrade', 'loki-era-index.db');
 
 describe('release upgrade path — LokiJS sniff vs. real 4.x index', () => {
   let dir: string;
@@ -136,7 +136,7 @@ describe('release upgrade path — LokiJS sniff vs. real 4.x index', () => {
 
     const db = new CodeIndexDB(dbPath);
     await expect(db.initialize()).rejects.toThrow(
-      /schema version 99 is newer than this build supports \(19\)/,
+      new RegExp(`schema version 99 is newer than this build supports \\(${String((CodeIndexDB as unknown as { SCHEMA_VERSION: number }).SCHEMA_VERSION)}\\)`),
     );
   });
 });

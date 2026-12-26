@@ -5,10 +5,11 @@
  * language's files were examined by only part of the rule set. Pure: the real
  * rule declarations over in-memory format sets, no files.
  */
+import { armFor } from '../languageCoverage.js';
 import { describe, it, expect } from 'vitest';
-import { deriveCoverage, analyzersNotRunForLanguage, languagesPartlyCovered } from './coverage.js';
-import { MIGRATED_RULES, RULE_ANALYZER } from './rules/registry.js';
-import type { Format } from '../facts/format.js';
+import { deriveCoverage, analyzersNotRunForLanguage, languagesPartlyCovered } from '../coverage.js';
+import { MIGRATED_RULES, RULE_ANALYZER } from '../rules/registry.js';
+import type { Format } from '../../facts/format.js';
 
 const coverageOf = (formats: Format[]) => deriveCoverage({
   rules: MIGRATED_RULES,
@@ -54,7 +55,8 @@ describe('inapplicable is not unsupported', () => {
   });
 
   it('a disabled rule does not make its language partly covered', () => {
-    const luaUnsupported = MIGRATED_RULES.filter((r) => r.needs.languages && 'unsupported' in r.needs.languages.lua);
+    // A partial language a rule leaves out reads as unsupported (armFor).
+    const luaUnsupported = MIGRATED_RULES.filter((r) => r.needs.languages !== undefined && 'unsupported' in armFor(r.needs.languages, 'lua'));
     const enabledOnlyCovering = new Set(MIGRATED_RULES.filter((r) => !luaUnsupported.includes(r)).map((r) => r.id));
     expect(languagesPartlyCovered(MIGRATED_RULES, enabledOnlyCovering).has('lua')).toBe(false);
   });

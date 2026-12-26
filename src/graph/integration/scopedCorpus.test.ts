@@ -4,9 +4,10 @@
  * the paths the in-scope files' relative imports could resolve to, through
  * the run's source layer, never by listing a directory.
  */
-import { describe, it, expect } from 'vitest';
-import { scopedImportCorpus, type CorpusProbe } from './scopedCorpus.js';
-import { classifyImportSpecifier } from '../languages/typescript/importClassification.js';
+import { describe, it, expect, beforeAll } from 'vitest';
+import { scopedImportCorpus, type CorpusProbe } from '../scopedCorpus.js';
+import { initializeLanguages } from '../../languages/index.js';
+import { classifyImportSpecifier } from '../../languages/typescript/importClassification.js';
 
 /** A source layer over a fixed file map that records every path probed. */
 function layer(files: Record<string, string>): CorpusProbe & { probed: string[] } {
@@ -19,6 +20,11 @@ function layer(files: Record<string, string>): CorpusProbe & { probed: string[] 
 }
 
 const PROBE = '/app/src/phase/probe.ts';
+
+// Import candidates are read by each file's language: the adapters must be registered.
+beforeAll(() => {
+  initializeLanguages();
+});
 
 describe('scopedImportCorpus', () => {
   it('a file added since the last sync resolves', async () => {

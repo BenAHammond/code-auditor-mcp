@@ -28,22 +28,22 @@
  *        fires plain; the `.where` is applied by reassignment, outside R3's
  *        spread resolution — it must still fire.
  *
- * Shapes 1–3 exercise R3's some-paths path (the "is absent" message); shapes
+ * Shapes 1–3 exercise R3's some-paths path (the "only when … is present" message); shapes
  * 4–5 are the two conditional forms R3 deliberately does not resolve (its
  * ceiling is the `.where(and(...conditions))` spread), pinned so they stay
  * firing rather than being mistaken for all-paths and quietly silenced.
  */
 
 import { describe, it, expect, beforeAll } from 'vitest';
-import { initializeLanguages, initParsers } from '../languages/index.js';
-import { buildDataAccessCalls } from '../phase/runner.js';
-import { dataAccessRules } from '../phase/rules/dataAccess.js';
+import { initializeLanguages, initParsers } from '../../languages/index.js';
+import { buildDataAccessCalls } from '../../phase/runner.js';
+import { dataAccessRules } from '../../phase/rules/dataAccess.js';
 import type {
   ResolvedQuery,
   ThresholdValues,
   ResolutionFact,
   Finding,
-} from '../phase/types.js';
+} from '../../phase/types.js';
 
 beforeAll(async () => {
   initializeLanguages();
@@ -106,7 +106,7 @@ describe('Spec 69 R5 — five conditional tenant-predicate shapes stay firing (#
       expect(out).toHaveLength(1);
       expect(out[0].severity).toBe('critical');
       expect(out[0].message).toContain('organizationId');
-      expect(out[0].message).toContain('is absent');
+      expect(out[0].message).toContain('only when');
     });
   });
 
@@ -138,7 +138,7 @@ describe('Spec 69 R5 — five conditional tenant-predicate shapes stay firing (#
       expect(out).toHaveLength(1);
       expect(out[0].severity).toBe('critical');
       expect(out[0].message).toContain('organizationIds && organizationIds.length > 0');
-      expect(out[0].message).toContain('is absent');
+      expect(out[0].message).toContain('only when');
     });
   });
 
@@ -169,7 +169,7 @@ describe('Spec 69 R5 — five conditional tenant-predicate shapes stay firing (#
       expect(out).toHaveLength(1);
       expect(out[0].severity).toBe('critical');
       expect(out[0].message).toContain("organizationId && organizationId !== 'all'");
-      expect(out[0].message).toContain('is absent');
+      expect(out[0].message).toContain('only when');
     });
   });
 

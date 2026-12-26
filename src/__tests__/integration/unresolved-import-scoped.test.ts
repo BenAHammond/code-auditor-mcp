@@ -20,19 +20,19 @@ import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { initializeLanguages, initParsers, LanguageRegistry } from '../languages/index.js';
-import { parseFile } from '../languages/adapterBridge.js';
-import type { LanguageAdapter } from '../languages/types.js';
-import { extractWithinFileProvenance } from '../languages/provenance/withinFile.js';
-import { extractImportSpecifiers } from '../languages/readers/importSpecifiers.js';
-import { extractExportSymbols } from '../languages/typescript/exportSymbols.js';
-import { extractGoPackageBindings } from '../languages/go/packageBindings.js';
-import { extractReceiverActivity } from '../languages/provenance/receiverActivity.js';
-import { extractDataAccessCallCandidates } from '../languages/readers/dataAccessCallsCandidates.js';
-import { CORPUS_PRODUCERS } from '../phase/producers.js';
-import { classifyUnprovenQueryReceivers } from '../phase/receiverConsumers.js';
-import { checkUnresolvedReceiverImports } from '../analyzers/universal/schema/codeAnalysis.js';
-import type { AstFile } from '../phase/types.js';
+import { initializeLanguages, initParsers, LanguageRegistry } from '../../languages/index.js';
+import { parseFile } from '../../languages/adapterBridge.js';
+import type { LanguageAdapter } from '../../languages/types.js';
+import { extractWithinFileProvenance } from '../../languages/provenance/withinFile.js';
+import { extractImportSpecifiers } from '../../languages/readers/importSpecifiers.js';
+import { extractExportSymbols } from '../../languages/typescript/exportSymbols.js';
+import { extractGoPackageBindings } from '../../languages/go/packageBindings.js';
+import { extractReceiverActivity } from '../../languages/provenance/receiverActivity.js';
+import { extractDataAccessCallCandidates } from '../../languages/readers/dataAccessCallsCandidates.js';
+import { CORPUS_PRODUCERS } from '../../phase/producers.js';
+import { classifyUnprovenQueryReceivers } from '../../phase/receiverConsumers.js';
+import { checkUnresolvedReceiverImports } from '../../analyzers/universal/schema/codeAnalysis.js';
+import type { AstFile } from '../../phase/types.js';
 
 let adapter: LanguageAdapter;
 let outer: string;
@@ -132,7 +132,7 @@ describe('unresolved-import on a scoped run resolves against the repository, not
       const { facts, fact } = provenance([file], scoped);
       const unproven = classifyUnprovenQueryReceivers(extractDataAccessCallCandidates(file), {
         withinFacts: facts['within-file-provenance'],
-        goPackageFacts: [],
+        packageBindingFacts: [],
         provenance: fact,
         activityFacts: extractReceiverActivity(file),
         sqlDialect: null,

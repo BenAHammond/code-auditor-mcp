@@ -24,11 +24,12 @@
  * complete input, not a false negative over a silently absent one.
  */
 
+import { armFor } from '../../phase/languageCoverage.js';
 import { describe, it, expect } from 'vitest';
-import { deriveCoverage, presentFormatsOf } from '../phase/coverage.js';
-import { MIGRATED_RULES } from '../phase/rules/registry.js';
-import type { FactKind, RuleDefinition } from '../phase/types.js';
-import type { Format } from '../facts/format.js';
+import { deriveCoverage, presentFormatsOf } from '../../phase/coverage.js';
+import { MIGRATED_RULES } from '../../phase/rules/registry.js';
+import type { FactKind, RuleDefinition } from '../../phase/types.js';
+import type { Format } from '../../facts/format.js';
 
 /** A minimal synthetic rule. `analyze` is never called by coverage derivation. */
 function rule(id: string, formats: Format[], facts: FactKind[]): RuleDefinition<any> {
@@ -232,7 +233,8 @@ describe('presentFormatsOf — raw-only files declare no TypeScript', () => {
       if (!tsOnly) continue;
       // Never clean. A rule that declares Lua not covered yet says so; one
       // whose concept does not exist in Lua is not applicable.
-      const luaUnsupported = r.needs.languages !== undefined && 'unsupported' in r.needs.languages.lua;
+      // A partial language a rule leaves out reads as unsupported (armFor).
+      const luaUnsupported = r.needs.languages !== undefined && 'unsupported' in armFor(r.needs.languages, 'lua');
       expect(c.state).toBe(luaUnsupported ? 'unsupported' : 'notApplicable');
     }
   });

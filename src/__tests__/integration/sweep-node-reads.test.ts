@@ -14,16 +14,17 @@
  */
 
 import { describe, it, expect, beforeAll } from 'vitest';
-import { initializeLanguages, initParsers } from '../languages/index.js';
-import { parseFile, findNodes } from '../languages/adapterBridge.js';
-import { LanguageRegistry } from '../languages/LanguageRegistry.js';
-import type { AST, ASTNode, DynamicPart } from '../languages/types.js';
-import { buildDataAccessCalls } from '../phase/runner.js';
-import type { ResolvedQuery } from '../phase/types.js';
-import { extractStaticSql } from '../languages/provenance/sqlLiteral.js';
-import { isQueryBuilderShape, extractOrmTables, builderWriteVerb, hasOrmFilterShape, isPrepareAssignedToVariable, parameterBoundToStatementType, isPromiseAllMember, isSafeDynamicPart, DEFAULT_DATA_ACCESS_CONFIG } from '../languages/readers/dataAccessCandidates.js';
-import { isD1RestCall, extractTopLevelIdentifiers } from '../languages/provenance/provenance.js';
-import { deriveVendorSets, EMPTY_VENDOR_SURFACES } from '../languages/dataAccess/vendorSets.js';
+import { initializeLanguages, initParsers } from '../../languages/index.js';
+import { parseFile, findNodes } from '../../languages/adapterBridge.js';
+import { LanguageRegistry } from '../../languages/LanguageRegistry.js';
+import type { AST, ASTNode, DynamicPart } from '../../languages/types.js';
+import { buildDataAccessCalls } from '../../phase/runner.js';
+import type { ResolvedQuery } from '../../phase/types.js';
+import { extractStaticSql } from '../../languages/provenance/sqlLiteral.js';
+import { isQueryBuilderShape, extractOrmTables, builderWriteVerb, hasOrmFilterShape, isPrepareAssignedToVariable, parameterBoundToStatementType, isPromiseAllMember, isSafeDynamicPart, DEFAULT_DATA_ACCESS_CONFIG } from '../../languages/readers/dataAccessCandidates.js';
+import { extractTopLevelIdentifiers } from '../../languages/provenance/provenance.js';
+import { isD1RestCall } from '../../languages/typescript/provenanceExtract.js';
+import { deriveVendorSets, EMPTY_VENDOR_SURFACES } from '../../languages/dataAccess/vendorSets.js';
 
 beforeAll(async () => {
   initializeLanguages();
