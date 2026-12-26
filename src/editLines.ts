@@ -168,6 +168,7 @@ const HUNK_SIDES = /^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@/;
 export function parseDiffSides(diff: string, topLevel: string): Map<string, FileDiff> {
   const byFile = new Map<string, FileDiff>();
   let oldPath: string | undefined;
+  let fromNothing = false;
   let current: FileDiff | undefined;
   let oldLine = 0;
   let newLine = 0;
@@ -179,7 +180,8 @@ export function parseDiffSides(diff: string, topLevel: string): Map<string, File
   };
   for (const line of diff.split('\n')) {
     if (line.startsWith('--- ')) {
-      oldPath = line.slice(4) === '/dev/null' ? undefined : line.slice(4).replace(/^a\//, '');
+      fromNothing = line.slice(4) === '/dev/null';
+      oldPath = fromNothing ? undefined : line.slice(4).replace(/^a\//, '');
       continue;
     }
     if (line.startsWith('+++ ')) {
@@ -187,6 +189,7 @@ export function parseDiffSides(diff: string, topLevel: string): Map<string, File
       const rel = target === '/dev/null' ? oldPath : target.replace(/^b\//, '');
       current = rel ? open(rel) : undefined;
       if (current && target === '/dev/null') current.deleted = true;
+      else if (current && fromNothing) current.created = true;
       continue;
     }
     const hunk = HUNK_SIDES.exec(line);
@@ -290,6 +293,6 @@ function untrackedFileDiffs(cwd: string): FileDiff[] {
     }
     const lines = text.split('\n');
     if (lines[lines.length - 1] === '') lines.pop();
-    return [{ file, removed: [], added: lines.map((t, i) => ({ line: i + 1, text: t })), after: text }];
+    return [{ file, removed: [], added: lines.map((t, i) => ({ line: i + 1, text: t })), after: text, created: true }];
   });
 }

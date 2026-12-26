@@ -363,7 +363,7 @@ export function detectWeakenedTests(
   return testDiffs.flatMap((diff) => {
     // A test file the edit creates held no check before it, so nothing in it was
     // weakened; its added assertions still count above as moves into it.
-    if (editLines[diff.file] === 'whole') return [];
+    if (diff.created || editLines[diff.file] === 'whole') return [];
     // An edit-scoped finding sits on a line the edit adds. The code the test
     // exercised is the anchor when the edit changed it; else a line the edit
     // adds to the test file itself; else, only so the gate sees the edit, the

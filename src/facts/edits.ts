@@ -17,6 +17,9 @@ export interface FileDiff {
   added: DiffLine[];
   /** The edit deletes the file: `file` is its old path and nothing is added. */
   deleted?: boolean;
+  /** The edit creates the file: it is untracked, or staged with no old side
+   *  (`--- /dev/null`). Everything in it is new, so nothing in it was weakened. */
+  created?: boolean;
   /** The file's whole text after the edit ('' when the edit deleted it or it
    *  can't be read), filled by the diff producer so a rule judging the edit
    *  reads the file from the diff, never from the disk. */

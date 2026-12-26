@@ -125,13 +125,19 @@ describe('where a dropped assertion is reported', () => {
   });
 });
 
+/** A spec's vitest import line. */
+const VITEST_IMPORT = "import { it, expect } from 'vitest';";
+/** A spec of `shape` holding one assertion. */
+const SHAPE_SPEC = [VITEST_IMPORT, "it('shape', () => {", '  expect(shape(1)).toBe(1);', '});'];
+
 describe('a test file the edit deletes', () => {
   /**
    * An edit deleting src/foo-shapes.spec.ts (no same-named source) and changing
    * unrelated src/limits.ts; with `renamedTo`, the same edit adds that spec,
-   * holding the same assertion, as a new tracked file (a `git mv`).
+   * holding the same assertion, as a new tracked file (a `git mv`). `body` is
+   * the spec's text, before and after the move alike.
    */
-  async function deletedSpec(renamedTo?: string): Promise<Violation[]> {
+  async function deletedSpec(renamedTo?: string, body: readonly string[] = SHAPE_SPEC): Promise<Violation[]> {
     const dir = realpathSync(mkdtempSync(join(tmpdir(), 'ca-weak-del-')));
     dirs.push(dir);
     mkdirSync(join(dir, 'src'), { recursive: true });
@@ -139,16 +145,16 @@ describe('a test file the edit deletes', () => {
     writeFileSync(join(dir, 'src/limits.ts'), '/** d */\nexport const LIMIT = 3;\n');
     const diff = [
       'diff --git a/src/limits.ts b/src/limits.ts', '--- a/src/limits.ts', '+++ b/src/limits.ts', '@@ -2 +2 @@', '-export const LIMIT = 2;', '+export const LIMIT = 3;',
-      ...deletionHunk('src/foo-shapes.spec.ts', ["import { it, expect } from 'vitest';", "it('shape', () => {", '  expect(shape(1)).toBe(1);', '});']),
+      ...deletionHunk('src/foo-shapes.spec.ts', body),
       ...(renamedTo ? [
-        `diff --git a/${renamedTo} b/${renamedTo}`, 'new file mode 100644', '--- /dev/null', `+++ b/${renamedTo}`, '@@ -0,0 +1,4 @@',
-        "+import { it, expect } from 'vitest';", "+it('shape', () => {", '+  expect(shape(1)).toBe(1);', '+});',
+        `diff --git a/${renamedTo} b/${renamedTo}`, 'new file mode 100644', '--- /dev/null', `+++ b/${renamedTo}`, `@@ -0,0 +1,${body.length} @@`,
+        ...body.map((l) => `+${l}`),
       ] : []),
       '',
     ].join('\n');
     if (renamedTo) {
       mkdirSync(join(dir, renamedTo, '..'), { recursive: true });
-      writeFileSync(join(dir, renamedTo), "import { it, expect } from 'vitest';\nit('shape', () => {\n  expect(shape(1)).toBe(1);\n});\n");
+      writeFileSync(join(dir, renamedTo), `${body.join('\n')}\n`);
     }
     stubEdit(dir, diff);
     const result = await runAudit({ projectRoot: dir, scope: [join(dir, 'src/limits.ts')] } as never);
@@ -163,6 +169,12 @@ describe('a test file the edit deletes', () => {
 
   it('does not report a spec the edit moves to a new path with its assertions intact', async () => {
     expect(await deletedSpec('src/shapes/foo-shapes.spec.ts')).toEqual([]);
+  });
+
+  it('does not read a try the moved spec already held as one the edit wrapped it in', async () => {
+    // The new path is staged, so git shows it as created (`--- /dev/null`), not untracked.
+    const withTry = [VITEST_IMPORT, "it('shape', () => {", '  try {', '    expect(shape(1)).toBe(1);', '  } catch {', '    // cleanup', '  }', '});'];
+    expect(await deletedSpec('src/shapes/foo-shapes.spec.ts', withTry)).toEqual([]);
   });
 });
 
@@ -250,7 +262,7 @@ describe('an assertion of a function the edit removes from a module that stays',
 
 describe('a deleted test file whose subject the edit also deletes', () => {
   const SPEC_LINES = [
-    "import { it, expect } from 'vitest';",
+    VITEST_IMPORT,
     "import { Legacy } from './legacy.js';",
     "it('l', () => {",
     '  const result = new Legacy().check(2);',
