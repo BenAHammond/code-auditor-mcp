@@ -23,29 +23,12 @@ import type { AST, LanguageAdapter, ASTNode } from '../types.js';
 import type { Dialect } from '../../facts/sql.js';
 import { dialectForPackage } from '../sql/dialectDetection.js';
 import { receiverIsThisRooted } from '../readers/dataAccessSyntax.js';
-import { buildBindingEnv, extractInterfaceFields, resolveReceiverRoot, findEnclosingClassHeritage, getCallExpressionCallee, constructedName } from './receiverRoot.js';
-import { classifyRootIdentifier, type RootResolutionEnv, deriveMemberPath, deriveThisMemberPath, type Binding } from '../../core/provenance/rootClassification.js';
+import { buildBindingEnv, extractInterfaceFields, resolveReceiverRoot, findEnclosingClassHeritage, getCallExpressionCallee } from './receiverRoot.js';
+import { classifyRootIdentifier, type RootResolutionEnv, type Binding } from '../../core/provenance/rootClassification.js';
 import { identifyHandle } from './handleIdentification.js';
 export { getCallExpressionCallee } from './receiverRoot.js';
 import { DEFAULT_VALIDATOR_PACKAGES } from '../../config/defaults.js';
-import type {
-  ExpressionDescriptor,
-  FileScopedProvenanceExtract,
-  PropagationRule,
-  OwnCall,
-  ClassCall,
-  ForwardingCall,
-} from '../../core/provenance/fileScopedProvenance.js';
-import {
-  returnsDbConstruction,
-  propagateForwardedSqlParams,
-  handleSinkPositions,
-  growWrapperSqlParams,
-  mergePositions,
-  propagateProvenanceFromExtract,
-  detectDbWrapperFunctionsFromExtract,
-  type HandleTypeEnv,
-} from '../../core/provenance/fileScopedProvenance.js';
+import { propagateProvenanceFromExtract } from '../../core/provenance/fileScopedProvenance.js';
 
 // ═══════════════════════════════════════════════════════════════════════════
 // Types
@@ -57,42 +40,12 @@ export type { ProvenanceReason, ProvenanceEvidence } from '../../facts/provenanc
 import type { ProvenanceEvidence } from '../../facts/provenanceEvidence.js';
 import { extractProvenancedImports } from './importSeeds.js';
 import { walkAST } from '../astWalk.js';
+import { classifyBuildProvenance, seededPropagation } from './receiverModel.js';
 import { extractMemberExpressionProperty } from '../memberProperty.js';
 import { vocabularyOf } from '../vocabulary.js';
 export { extractMemberExpressionProperty } from '../memberProperty.js';
-
-/**
- * Credit a SQL-argument proof (R3) to the receiver's root. The proof is about the
- * receiver, not the root: `env.DB.prepare("SELECT …")` proves `env.DB`, so the
- * credit is scoped to the member path `['DB']`. A receiver that is the root
- * itself (`db.prepare(…)`), or whose path is not a plain identifier chain, credits
- * the root unscoped. A second proof under the same root widens the scope; an
- * unscoped credit already present is left alone.
- *
- * @param dbProvenanced the file's provenance map, mutated in place
- * @param root the receiver's root identifier
- * @param receiver the receiver's member-chain text, left of the method
- * @param thisField whether the receiver bottoms out at `this`/`super`
- */
-export function creditSqlArgumentRoot(
-  dbProvenanced: Map<string, ProvenanceEvidence>,
-  root: string,
-  receiver: string,
-  thisField: boolean,
-): void {
-  const path = thisField ? deriveThisMemberPath(root, receiver) : deriveMemberPath(root, receiver, false);
-  const existing = dbProvenanced.get(root);
-  if (existing && (existing.reason !== 'sql-argument' || !existing.memberPaths)) return;
-  const unscoped = path.length === 0;
-  const memberPaths = unscoped ? undefined : [...(existing?.memberPaths ?? []), path];
-  dbProvenanced.set(root, {
-    identifier: root,
-    reason: 'sql-argument',
-    source: 'SQL argument parses as a statement (Spec 70 R3)',
-    chain: [],
-    ...(memberPaths ? { memberPaths } : {}),
-  });
-}
+import type { R3Site } from './sqlArgumentCredit.js';
+export { creditSqlArgumentRoot, type R3Site } from './sqlArgumentCredit.js';
 
 export type DetectionMode = 'hybrid' | 'provenance' | 'names';
 
@@ -313,57 +266,42 @@ export function buildProvenanceContext(
   options: BuildProvenanceContextOptions,
 ): ProvenanceContext {
   const mode = options.mode;
-
-  // 1. Extract seed identifiers from imports
-  const dbSeeds = vocabularyOf(adapter, 'receiverInference').importSeeds(ast, adapter);
   const validatorPackages = options.validatorPackageList ?? DEFAULT_VALIDATOR_PACKAGES;
-  const validatorSeeds = extractValidatorProvenancedImports(ast, adapter, validatorPackages);
+  const validatorProvenanced = propagateProvenance(ast, adapter, sourceCode, extractValidatorProvenancedImports(ast, adapter, validatorPackages));
 
-  // 1a. Merge cross-file resolution seeds (declaration-based, not name-based).
-  //     These replace the deleted name-list fallback (Spec 69 §10): the
-  //     `seedProvenance` map is the per-file DB-provenanced identifier set
-  //     produced by `computeReceiverProvenance` for this file.
+  // A language whose receivers resolve within the file (its handle resolution
+  // extracts a file-scoped projection) computes dbProvenanced exactly as the
+  // phase receiver model does: one computation, classifyBuildProvenance, over
+  // the same extract. The DB-activity gate reads the map before R3 and
+  // wrappers, from the same first steps (seededPropagation).
+  const extract = adapter.vocabulary?.resolution?.extract(ast, adapter, sourceCode);
+  if (extract?.kind === 'file-scoped') {
+    const seedProvenance = options.seedProvenance ?? new Map<string, ProvenanceEvidence>();
+    const propagated = seededPropagation(extract.projection, seedProvenance);
+    const dbActivity = collectDbActivity(ast, adapter, sourceCode, propagated);
+    const dbProvenanced = classifyBuildProvenance(
+      extract.projection, seedProvenance, buildBindingEnv(ast, adapter, sourceCode), extractR3Sites(ast, adapter, sourceCode),
+      options.sqlDialect ?? null,
+      { declaredTypePackages: options.declaredTypePackages, catalog: vocabularyOf(adapter, 'receiverInference').handleCatalog },
+    );
+    return { dbProvenanced, validatorProvenanced, mode, dbActivity };
+  }
+
+  // A language whose receivers resolve across files (a package-scoped extract,
+  // or none) has no file-local environment: within the file, its provenance is
+  // its import seeds and the cross-file seed, propagated through assignments.
+  // R3, wrapper learning and the DB-activity gate are all file-local steps.
+  const dbSeeds = vocabularyOf(adapter, 'receiverInference').importSeeds(ast, adapter);
   if (options.seedProvenance) {
     for (const [name, evidence] of options.seedProvenance) {
       if (!dbSeeds.has(name)) dbSeeds.set(name, evidence);
     }
   }
-
-  // 2. Propagate provenance through assignments
-  let dbProvenanced = propagateProvenance(ast, adapter, sourceCode, dbSeeds);
-  const validatorProvenanced = propagateProvenance(ast, adapter, sourceCode, validatorSeeds);
-
-  // 2a. DB-shaped activity — receiver roots of DB/ORM call sites, proven or
-  //     unproven. This is the file-gate signal, not a handle decision: it must
-  //     run before the R3 dialect gate so a type-annotated handle with a dynamic
-  //     SQL argument (unproven under criterion 9, no dialect to parse) still
-  //     passes the gate and reaches the analyzers instead of being dropped.
-  const dbActivity = collectDbActivity(ast, adapter, sourceCode, dbProvenanced);
-
-  // 3. R3 — a call whose argument parses as SQL proves its receiver a handle
-  //    (criterion 8). This is the replacement for the type-name handle tests
-  //    criterion 9 deleted: `const db: D1Database = getDb()` no longer proves `db`
-  //    by its annotation, but `db.query('SELECT …')` still does — by the parsed
-  //    argument, not the name. Runs before wrapper detection so a wrapper body's
-  //    `db.prepare('SELECT …')` is already visible as a DB call to
-  //    `detectDbWrappers`. Runs even without a named dialect: `identifyHandle`
-  //    parses the literal under DEFAULT_SQL_DIALECT when the dialect is null
-  //    (Spec 70 R2), so a sibling's parseable literal still proves the receiver.
-  dbProvenanced = applySqlArgumentInference(ast, adapter, sourceCode, dbProvenanced, options.sqlDialect ?? null, options.declaredTypePackages);
-
-  // 4. Wrapper detection (structural, not name-based): learn DB-wrapper function
-  //    names from function bodies — a body that constructs/calls a DB driver.
-  //    A bare call like `d1(sql)` then resolves as DB-provenanced and its SQL
-  //    reaches the table rules instead of bypassing them.
-  dbProvenanced = detectDbWrappers(ast, adapter, sourceCode, dbProvenanced, {
-    ...(options.declaredTypePackages ? { typeEnv: { declaredTypePackages: options.declaredTypePackages } } : {}),
-  });
-
   return {
-    dbProvenanced,
+    dbProvenanced: propagateProvenance(ast, adapter, sourceCode, dbSeeds),
     validatorProvenanced,
     mode,
-    dbActivity,
+    dbActivity: new Set<string>(),
   };
 }
 
@@ -448,125 +386,6 @@ export function collectDbActivity(
   }
 
   return activity;
-}
-
-/**
- * R3: a call whose argument parses as SQL proves its receiver a DB handle.
- * Folds the one entry point `identifyHandle` (criterion 2: no second decision
- * path) over DB-shaped call sites and adds every receiver it proves a handle to
- * `dbProvenanced`. This is the replacement for the type-name handle tests
- * criterion 9 deleted: a receiver typed `D1Database` / `MockDB` is no longer
- * proven by its annotation, but `db.query('SELECT …')` still is — by the parsed
- * argument, not the name.
- *
- * The declaration-resolution arm of `identifyHandle` re-runs here, but it is
- * harmless and already the same evidence `propagateProvenance` produced: for a
- * type-annotated receiver it now returns `unproven` (criterion 9), and
- * `combineVerdicts`' `handle > not-handle > unproven` precedence lets the
- * sql-argument proof win. A receiver already in the map is left untouched.
- *
- * @param ast - the parsed file AST whose call sites R3 folds over.
- * @param adapter - the language adapter (name, extraction helpers) for the file.
- * @param sourceCode - the raw file source, for callee/method text extraction.
- * @param dbProvenanced - the running receiver→evidence map to extend in place.
- * @param sqlDialect - the corpus's named SQL dialect (or null), threaded to the SQL parser.
- * @param declaredTypePackages - the project's declared packages, so a receiver
- *   imported from a non-database package is not credited as a handle.
- * @returns the same `dbProvenanced` map, now also carrying every receiver R3 proved.
- */
-export function applySqlArgumentInference(
-  ast: AST,
-  adapter: LanguageAdapter,
-  sourceCode: string,
-  dbProvenanced: Map<string, ProvenanceEvidence>,
-  sqlDialect: Dialect | null,
-  declaredTypePackages: ReadonlySet<string> | undefined,
-): Map<string, ProvenanceEvidence> {
-  // A language resolving receivers across files has no file-local environment here.
-  if (!vocabularyOf(adapter, 'receiverInference').fileLocal) return dbProvenanced;
-
-  const env = buildRootEnv(
-    adapter,
-    sourceCode,
-    dbProvenanced,
-    buildBindingEnv(ast, adapter, sourceCode),
-    extractInterfaceFields(ast, adapter, sourceCode),
-  );
-  // An import from a declared non-DB package (`vitest`'s `expect`) resolves to
-  // not-handle, so its SQL-text argument cannot seed it as a handle.
-  env.declaredTypePackages = declaredTypePackages;
-
-  for (const node of adapter.nodesOfKind(ast.root, 'call')) {
-    const callee = getCallExpressionCallee(node, adapter);
-    if (!callee) continue;
-
-    // Only member-expression calls carry the receiver whose handle-ness R3
-    // proves. A bare-identifier call (`query('…')`) has no receiver to add.
-    if (adapter.memberAccess(callee) === null) continue;
-
-    const method = extractMemberExpressionProperty(callee, adapter, sourceCode);
-    if (!method) continue;
-    // The SQL argument — not the method name — is the admission proof. R3 folds
-    // `identifyHandle` over every member call; a null static literal simply can't
-    // prove a handle, so it falls through. No method-name set is consulted.
-    const root = resolveReceiverRoot(callee, adapter, sourceCode);
-    if (root === null) continue;
-    const receiver = getMemberExpressionReceiver(callee, adapter, sourceCode) ?? root;
-
-    const sqlArgument = extractStaticSqlArgument(node, adapter);
-    if (sqlArgument === null) continue;
-
-    const thisField = receiverIsThisRooted(callee, adapter);
-    const thisHeritage = thisField
-      ? findEnclosingClassHeritage(ast, adapter, node, sourceCode)
-      : null;
-
-    const verdict = identifyHandle(
-      {
-        format: 'typescript',
-        root,
-        receiver,
-        method,
-        sqlArgument,
-        thisField,
-        thisHeritage,
-      },
-      {
-        imports: new Map(),
-        typeAnnotations: new Map(),
-        bindings: new Map(),
-        withinFileProvenance: new Map(),
-        sqlDialect,
-        resolution: { dialect: 'file-scoped', env },
-      },
-    );
-
-    if (verdict.kind === 'handle') creditSqlArgumentRoot(dbProvenanced, root, receiver, thisField);
-  }
-
-  return dbProvenanced;
-}
-
-/**
- * A serializable R3 site — one member-expression call whose static SQL argument
- * is a parseable literal, exactly the sites `applySqlArgumentInference` folds
- * `identifyHandle` over. `format` is absent because the R3 path is always
- * `typescript` (Go resolves cross-file and has no TS `RootResolutionEnv`). The
- * receiver-provenance corpus consumers carry this per file and re-run
- * `identifyHandle` corpus-side with the seeded provenance + rehydrated bindings.
- */
-export interface R3Site {
-  readonly root: string;
-  readonly receiver: string;
-  readonly method: string;
-  readonly sqlArgument: string;
-  readonly thisField: boolean;
-  /** The enclosing class's base-class heritage text (`WorkflowEntrypoint<Env>`),
-   *  or null when the site is not a `this` reference or the enclosing class has no
-   *  base class (Spec 70 Q3). Resolved at fold time, not here — the raw `extends`
-   *  text is carried so the fold can look it up in declared dependencies' `.d.ts`.
-   */
-  readonly thisHeritage: string | null;
 }
 
 /**
@@ -670,41 +489,6 @@ function extractStaticSqlArgument(
  * @param dbProvenanced The current provenance map (mutated in place and returned).
  * @returns The provenance map with any learned wrapper names added.
  */
-/**
- * Learn DB-wrapper names and merge them into the provenance map.
- *
- * A wrapper is a named function/class whose own body performs a DB operation —
- * either a `fetch` to the Cloudflare D1 HTTP query API, or a call that delegates
- * to an already DB-provenanced identifier/receiver. Adding the wrapper's name to
- * `dbProvenanced` lets `isDBProvenanced` treat a bare call like `d1(sql)` as a
- * DB call, so its SQL argument reaches the table rules (unknown-table /
- * stale-table-reference) and the data-access rules instead of bypassing them.
- *
- * This is structural evidence, not name matching, so it is only run in hybrid
- * mode (alongside the name fallbacks), never strict `provenance`/`names` modes.
- *
- * @param ast the parsed file AST
- * @param adapter the language adapter used to walk nodes
- * @param sourceCode the file source text for reading node text
- * @param dbProvenanced the provenance map to merge learned wrapper names into
- * @param options `typeEnv` lets a wrapper's handle sink prove its receiver by declared type
- * @returns the provenance map with wrapper names added
- */
-export function detectDbWrappers(
-  ast: AST,
-  adapter: LanguageAdapter,
-  sourceCode: string,
-  dbProvenanced: Map<string, ProvenanceEvidence>,
-  options?: { typeEnv?: HandleTypeEnv },
-): Map<string, ProvenanceEvidence> {
-  // Wrappers are read from the file's own projection; a language whose
-  // receivers resolve across files (no file-local inference) has none here.
-  const extract = vocabularyOf(adapter, 'resolution').extract(ast, adapter, sourceCode);
-  if (extract.kind !== 'file-scoped') return dbProvenanced;
-  detectDbWrapperFunctionsFromExtract(extract.projection, dbProvenanced, vocabularyOf(adapter, 'receiverInference').handleCatalog, options?.typeEnv);
-  return dbProvenanced;
-}
-
 // ═══════════════════════════════════════════════════════════════════════════
 // Per-call-site dialect (Spec 70)
 // ═══════════════════════════════════════════════════════════════════════════

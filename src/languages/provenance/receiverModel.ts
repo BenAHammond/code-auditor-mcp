@@ -7,7 +7,8 @@ import type { HandleCatalog } from '../../core/provenance/handleCatalog.js';
 import type { TsBindingFact, ReceiverActivityFact } from '../../facts/provenance.js';
 import type { Dialect } from '../../facts/sql.js';
 import type { GoCallOnResult } from '../../facts/dataAccess.js';
-import { creditSqlArgumentRoot, type ProvenanceEvidence, type R3Site } from './provenance.js';
+import type { ProvenanceEvidence } from '../../facts/provenanceEvidence.js';
+import { creditSqlArgumentRoot, type R3Site } from './sqlArgumentCredit.js';
 import { identifyHandle, type HandleVerdict, type PackageScopedProvenanceExtract } from './handleIdentification.js';
 import { propagateProvenanceFromExtract, detectDbWrapperFunctionsFromExtract, type FileScopedProvenanceExtract } from '../../core/provenance/fileScopedProvenance.js';
 import { classifyRootIdentifier, type Binding, type RootResolutionEnv, type SpecifierResolution, type HeritageFieldResolver } from '../../core/provenance/rootClassification.js';
@@ -81,14 +82,8 @@ export function classifyBuildProvenance(
   sqlDialect: Dialect | null,
   ecosystem: DeclaredEcosystem,
 ): Map<string, ProvenanceEvidence> {
-  // 1 + 1a. Within-file seeds ∪ cross-file seed.
-  let prov = new Map(extract.seeds);
-  for (const [name, evidence] of seedProvenance) {
-    if (!prov.has(name)) prov.set(name, evidence);
-  }
-
-  // 2. Propagate through assignments (mirror of `propagateProvenance`).
-  prov = propagateProvenanceFromExtract(extract, prov);
+  // 1 + 1a + 2. Seeds, then propagation through assignments.
+  let prov = seededPropagation(extract, seedProvenance);
 
   // 3. R3 — runs even without a named dialect: `identifyHandle` parses the
   //    literal under DEFAULT_SQL_DIALECT when the dialect is null (Spec 70 R2).
@@ -98,6 +93,27 @@ export function classifyBuildProvenance(
   prov = detectDbWrapperFunctionsFromExtract(extract, prov, ecosystem.catalog);
 
   return prov;
+}
+
+/**
+ * The first two steps of {@link classifyBuildProvenance}: the file's own seeds
+ * joined with the cross-file seed (the file's own win), then propagated through
+ * its assignments. This map, before R3 and wrappers, is what the file's DB
+ * activity is judged against.
+ *
+ * @param extract - The file's within-file extract.
+ * @param seedProvenance - The file's cross-file provenanced names.
+ * @returns The seeded, propagated provenance map.
+ */
+export function seededPropagation(
+  extract: FileScopedProvenanceExtract,
+  seedProvenance: ReadonlyMap<string, ProvenanceEvidence>,
+): Map<string, ProvenanceEvidence> {
+  const prov = new Map(extract.seeds);
+  for (const [name, evidence] of seedProvenance) {
+    if (!prov.has(name)) prov.set(name, evidence);
+  }
+  return propagateProvenanceFromExtract(extract, prov);
 }
 
 /**
