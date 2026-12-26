@@ -9,6 +9,33 @@
       "reason": "TypeScript's mixin rule (TS2545) requires the base constructor type to take a single ...args: any[] parameter; unknown[] fails with TS2417/TS2510. The any never reaches a value: it only types the constructor signature withShapes extends.",
       "dismissedAt": "2026-12-23T18:15:33.382Z",
       "toolVersion": "5.7.0"
+    },
+    {
+      "fingerprint": "ce8552538cdb9a9da83639b9ceb4cb59a6069e22345a3dc5e03985a3dc9e6204",
+      "rule": "hardcoded-connection",
+      "file": "src/__tests__/integration/hardcoded-connection-exposure.test.ts",
+      "symbol": "fn:51:53:hardcoded-connection",
+      "reason": "Test input for the hardcoded-connection rule itself: a fixture URL with a placeholder password that the test asserts is reported. No real credential; no host is reachable.",
+      "dismissedAt": "2026-12-26T00:31:34.948Z",
+      "toolVersion": "5.7.0"
+    },
+    {
+      "fingerprint": "bd8b0369666960785f4f363258be33e8674a7131031c8f00bca2de3832cdaff7",
+      "rule": "hardcoded-connection",
+      "file": "test-fixtures/go/parity/security/dsn_scheme.go",
+      "symbol": "top-level:hardcoded-connection",
+      "reason": "Test input for the hardcoded-connection rule itself: a fixture URL with a placeholder password that the test asserts is reported. No real credential; no host is reachable.",
+      "dismissedAt": "2026-12-26T00:31:38.671Z",
+      "toolVersion": "5.7.0"
+    },
+    {
+      "fingerprint": "134ac10bfd8056c0d535573a0855d65c46b74dd59d157f19a15b0906bc73e22d",
+      "rule": "hardcoded-connection",
+      "file": "src/__tests__/integration/hardcoded-connection-exposure.test.ts",
+      "symbol": "fn:47:63:hardcoded-connection",
+      "reason": "Test input for the hardcoded-connection rule itself: a fixture URL with a placeholder password that the test asserts is reported. No real credential; no host is reachable.",
+      "dismissedAt": "2026-12-26T00:31:41.894Z",
+      "toolVersion": "5.7.0"
     }
   ]
 }

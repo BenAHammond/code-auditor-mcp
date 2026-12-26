@@ -56,28 +56,56 @@ const KEYED_CONNECTION = [
 /** The quote characters that open a string in the languages this rule reads. */
 const QUOTES = new Set(['"', "'", '`']);
 
+/** A keyed connection string's password entry with a value. */
+const KEYED_PASSWORD = /(?:^|;)\s*(?:Password|Pwd)\s*=\s*[^;\s]/i;
+
+/** A keyed connection string's server: the value of its first server-naming key. */
+const KEYED_SERVER = /(?:^|;)\s*(?:Server|Data Source|Host|Address|Addr)\s*=\s*([^;]*)/i;
+
+/** A loopback host: the developer's own machine. */
+function isLoopback(host: string): boolean {
+  const h = host.trim().toLowerCase().replace(/^tcp:/, '').replace(/^\[|\]$/g, '').replace(/[,:]\d+$/, '');
+  return h === 'localhost' || h.endsWith('.localhost') || h === '::1' || /^127(?:\.\d{1,3}){3}$/.test(h) || h === '(local)' || h === '.';
+}
+
 /**
- * Whether the literal holds a connection string as a value. One that is itself
- * quoted inside the literal's text (`'const conn = connect("postgres://…")'`,
+ * What a connection string in a literal exposes: `none` when it carries no
+ * password (it names a location, not a secret), `local` when its password
+ * reaches only a loopback host, `remote` otherwise. A connection string that
+ * is itself quoted inside the literal's text (`'const conn = connect("postgres://…")'`,
  * `'return "Server=…;Database=…"'`) is code or documentation held as a string,
- * not a connection the program opens: the literal's value is the code, and the
- * connection string is a string inside it.
+ * not a connection the program opens, so it exposes nothing.
  *
  * @param value - The literal as written, delimiters included.
- * @returns true when some connection-string match is not opened by a quote
- *   inside the literal's own delimiters.
+ * @returns The most any of its connection strings exposes.
  */
-function isConnectionString(value: string): boolean {
+function connectionExposure(value: string): 'none' | 'local' | 'remote' {
   // The fact's `value` keeps the literal's own delimiters; only a quote inside
   // them opens a nested string.
   const delimited = value.length >= 2 && QUOTES.has(value[0]) && value[value.length - 1] === value[0];
   const text = delimited ? value.slice(1, -1) : value;
-  for (const pattern of [DATABASE_URL, ...KEYED_CONNECTION]) {
+  let exposure: 'none' | 'local' | 'remote' = 'none';
+  const note = (password: boolean, host: string): void => {
+    if (!password) return;
+    if (!isLoopback(host)) exposure = 'remote';
+    else if (exposure === 'none') exposure = 'local';
+  };
+  for (const match of text.matchAll(new RegExp(DATABASE_URL.source, 'gi'))) {
+    if (QUOTES.has(match.index > 0 ? text[match.index - 1] : '')) continue;
+    const authority = match[0].slice(match[0].indexOf('://') + 3);
+    const at = authority.lastIndexOf('@');
+    const userinfo = at === -1 ? '' : authority.slice(0, at);
+    const colon = userinfo.indexOf(':');
+    note(colon !== -1 && colon < userinfo.length - 1, at === -1 ? authority : authority.slice(at + 1));
+  }
+  for (const pattern of KEYED_CONNECTION) {
     for (const match of text.matchAll(new RegExp(pattern.source, 'gi'))) {
-      if (!QUOTES.has(match.index > 0 ? text[match.index - 1] : '')) return true;
+      if (QUOTES.has(match.index > 0 ? text[match.index - 1] : '')) continue;
+      const entry = text.slice(match.index).split(/["'`\n]/)[0];
+      note(KEYED_PASSWORD.test(entry), KEYED_SERVER.exec(entry)?.[1] ?? '');
     }
   }
-  return false;
+  return exposure;
 }
 
 /** Re-homes `checkGeneralPatterns`: flag connection-string literals, keying the
@@ -85,8 +113,11 @@ function isConnectionString(value: string): boolean {
  *  ran once per AST, so two files sharing a function name do not collide). */
 function detectHardcodedConnection(facts: readonly StringLiteralFact[]): Finding[] {
   const byFile = new Map<string, StringLiteralFact[]>();
+  const exposureOf = new Map<StringLiteralFact, 'local' | 'remote'>();
   for (const lit of facts) {
-    if (!isConnectionString(lit.value)) continue;
+    const exposure = connectionExposure(lit.value);
+    if (exposure === 'none') continue;
+    exposureOf.set(lit, exposure);
     const arr = byFile.get(lit.file) ?? [];
     arr.push(lit);
     byFile.set(lit.file, arr);
@@ -101,9 +132,11 @@ function detectHardcodedConnection(facts: readonly StringLiteralFact[]): Finding
       ordinals.set(baseSym, count);
       const sym = count > 1 ? `${baseSym}:${count}` : baseSym;
 
+      // A password that reaches only the developer's own machine is a weak
+      // secret: still a pattern to move to configuration, not a leak.
       findings.push({
         ruleId: 'hardcoded-connection',
-        severity: 'critical',
+        severity: exposureOf.get(lit) === 'local' ? 'high' : 'critical',
         message:
           'Hardcoded database connection string detected. Use environment variables. ' +
           '(On Cloudflare Workers/D1, connection strings are injected via bindings.)',
