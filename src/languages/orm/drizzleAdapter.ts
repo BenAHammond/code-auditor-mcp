@@ -8,19 +8,9 @@
  *             db.update(users).set(...), db.delete(users)
  */
 
-import type { OrmAdapter, OrmTableReference, OrmSchemaDefinition } from './types.js';
+import type { OrmAdapter, OrmTableReference } from './types.js';
 import type { AST, ASTNode, LanguageAdapter } from '../types.js';
 import { chainRootInTransaction } from '../handedReceiver.js';
-
-// ---------------------------------------------------------------------------
-// Table-creation call names
-// ---------------------------------------------------------------------------
-
-const TABLE_BUILDERS = new Set([
-  'pgTable',
-  'mysqlTable',
-  'sqliteTable',
-]);
 
 // ---------------------------------------------------------------------------
 // Query operation method names
@@ -243,99 +233,6 @@ export class DrizzleAdapter implements OrmAdapter {
     const m = text.match(new RegExp(`\\.${method}\\s*\\(\\s*(\\w+)\\s*\\)`));
     if (!m || m.index === undefined || !new RegExp(`\\.${companion}\\s*\\(`).test(text)) return null;
     return { table: m[1], context: m[0], index: m.index };
-  }
-
-  // ── Schema definitions from table builders ──────────────────────────────
-
-  /**
-   * Extract schema definitions.
-   * @param ast
-   * @param adapter
-   * @param sourceCode
-   * @returns
-   */
-  extractSchemaDefinitions(
-    ast: AST,
-    adapter: LanguageAdapter,
-    sourceCode: string,
-  ): OrmSchemaDefinition[] {
-    const definitions: OrmSchemaDefinition[] = [];
-
-    const calls = adapter.findNodes(ast, { custom: (n) => adapter.callTarget(n) !== null });
-    for (const call of calls) {
-      const def = this.extractTableDefinition(call, adapter, sourceCode);
-      if (def) definitions.push(def);
-    }
-
-    return definitions;
-  }
-
-  /**
-   * Extract table name + columns from pgTable/mysqlTable/sqliteTable calls.
-   *
-   * Pattern: pgTable('tableName', { column: type('name'), ... })
-   *   - First arg: string literal → table name
-   *   - Second arg: object literal → column definitions
-   */
-  private extractTableDefinition(
-    node: ASTNode,
-    adapter: LanguageAdapter,
-    sourceCode: string,
-  ): OrmSchemaDefinition | null {
-    const text = adapter.getNodeText(node, sourceCode);
-
-    // Match table builder call: pgTable('name', { ... })
-    const builderMatch = text.match(
-      /(pgTable|mysqlTable|sqliteTable)\s*\(\s*['"]([^'"]+)['"]\s*,\s*\{/,
-    );
-    if (!builderMatch) return null;
-
-    const tableName = builderMatch[2];
-
-    // Extract column definitions from the object literal
-    const columns = this.parseColumnDefinitions(text);
-
-    return {
-      tableName,
-      columns,
-      location: node.location.start,
-    };
-  }
-
-  /**
-   * Parse Drizzle column definitions from the table builder's object argument.
-   *
-   * Pattern: { columnName: type('col_name').notNull(), ... }
-   * We extract column name + type name.
-   */
-  private parseColumnDefinitions(
-    text: string,
-  ): Array<{ name: string; type: string }> {
-    const columns: Array<{ name: string; type: string }> = [];
-
-    // Find the object body: { ... }
-    const objMatch = text.match(/\{\s*([\s\S]*)\s*\}\s*\)?/);
-    if (!objMatch) return columns;
-
-    const body = objMatch[1];
-
-    // Match each property: columnName: typeCall(...)
-    // This is a simplified parser — it handles common Drizzle patterns.
-    const propRegex = /(\w+)\s*:\s*(\w+)\s*\(/g;
-    let match: RegExpExecArray | null;
-    while ((match = propRegex.exec(body)) !== null) {
-      const colName = match[1];
-      const colType = match[2];
-      // Skip common non-column properties
-      if (colName === 'id' || !/^(integer|text|varchar|boolean|real|blob|numeric|timestamp|date|time|json|jsonb|serial|bigint|uuid|pgEnum)$/i.test(colType)) {
-        // Still include — strict-enough type names from Drizzle
-        columns.push({ name: colName, type: colType });
-      } else {
-        columns.push({ name: colName, type: colType });
-      }
-    }
-
-    return columns;
   }
 }
 

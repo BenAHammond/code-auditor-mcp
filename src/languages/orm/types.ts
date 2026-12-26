@@ -34,16 +34,6 @@ export interface OrmTableReference {
 }
 
 // ---------------------------------------------------------------------------
-// Extracted schema definition (table + columns from ORM schema declarations)
-// ---------------------------------------------------------------------------
-
-export interface OrmSchemaDefinition {
-  tableName: string;
-  columns: Array<{ name: string; type: string }>;
-  location: { line: number; column: number };
-}
-
-// ---------------------------------------------------------------------------
 // ORM Adapter interface
 // ---------------------------------------------------------------------------
 
@@ -76,19 +66,4 @@ export interface OrmAdapter {
     sourceCode: string,
   ): OrmTableReference[];
 
-  /**
-   * Extract schema/table definitions from ORM schema declarations.
-   * For Drizzle this is pgTable/mysqlTable/sqliteTable calls.
-   * For Prisma this is `model` blocks in schema.prisma.
-   *
-   * @param ast        — Parsed AST of the source file
-   * @param adapter    — Language adapter for AST navigation
-   * @param sourceCode — Raw source text
-   * @returns Array of extracted schema definitions
-   */
-  extractSchemaDefinitions(
-    ast: AST,
-    adapter: LanguageAdapter,
-    sourceCode: string,
-  ): OrmSchemaDefinition[];
 }

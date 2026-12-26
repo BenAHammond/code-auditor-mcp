@@ -5,7 +5,7 @@
  */
 
 export { OrmAdapterRegistry } from './adapterRegistry.js';
-export type { OrmAdapter, OrmTableReference, OrmSchemaDefinition } from './types.js';
+export type { OrmAdapter, OrmTableReference } from './types.js';
 export { DrizzleAdapter } from './drizzleAdapter.js';
 export { PrismaAdapter } from './prismaAdapter.js';
 
