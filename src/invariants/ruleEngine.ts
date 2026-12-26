@@ -29,6 +29,19 @@ import type {
 } from './types.js';
 import { hasRules } from './ruleValidator.js';
 
+/**
+ * A finding's message. A rule's configured `message` is the project's remedy,
+ * so it leads; the detail (which module, property and value, symbol) follows,
+ * because without it the reader can't tell what on the line to change.
+ *
+ * @param rule - The rule that fired; `message` is optional.
+ * @param detail - What this finding located.
+ * @returns The configured message with the detail in parentheses, or the detail alone.
+ */
+function findingMessage(rule: { message?: string }, detail: string): string {
+  return rule.message ? `${rule.message} (${detail})` : detail;
+}
+
 export type { InvariantRule, RuleViolation, RuleCheckResult } from './types.js';
 export { hasRules } from './ruleValidator.js';
 
@@ -117,7 +130,7 @@ function checkImportBan(
         ruleId: rule.id,
         kind: 'import-ban',
         severity: rule.severity,
-        message: rule.message || `Import of banned module "${imp.moduleSpecifier}"`,
+        message: findingMessage(rule, `Import of banned module "${imp.moduleSpecifier}"`),
         file: filePath,
         line: imp.line,
         // §7 — one symbol: the banned module specifier is what located this
@@ -157,8 +170,7 @@ function checkModuleBoundary(
         ruleId: rule.id,
         kind: 'module-boundary',
         severity: rule.severity,
-        message: rule.message ||
-          `File "${filePath}" imports "${imp.moduleSpecifier}" which matches forbidden boundary "${rule.to}"`,
+        message: findingMessage(rule, `File "${filePath}" imports "${imp.moduleSpecifier}" which matches forbidden boundary "${rule.to}"`),
         file: filePath,
         line: imp.line,
         // §7 — one symbol: the banned module specifier locates this finding.
@@ -302,7 +314,7 @@ function checkCallConstraint(
       ruleId: rule.id,
       kind: 'call-constraint',
       severity: rule.severity,
-      message: rule.message || fallback,
+      message: findingMessage(rule, fallback),
       file: filePath,
       symbol: call.callerName,
       callee: call.calleeName,
@@ -384,8 +396,7 @@ function checkNaming(
         ruleId: rule.id,
         kind: 'naming',
         severity: rule.severity,
-        message: rule.message ||
-          `Exported symbol "${sym.name}" does not match naming convention "${rule.exports}"`,
+        message: findingMessage(rule, `Exported symbol "${sym.name}" does not match naming convention "${rule.exports}"`),
         file: filePath,
         line: sym.line,
         symbol: sym.name,
@@ -445,7 +456,7 @@ function checkAstPattern(
       ruleId: rule.id,
       kind: 'ast-pattern',
       severity: rule.severity,
-      message: rule.message || `AST pattern matched: "${match.text()}"`,
+      message: findingMessage(rule, `AST pattern matched: "${match.text()}"`),
       file: filePath,
       line: range.start.line + 1,   // ast-grep lines are 0-based
       column: range.start.column + 1, // ast-grep columns are 0-based
@@ -503,8 +514,7 @@ function checkStyleMechanisms(
         ruleId: rule.id,
         kind: 'style-mechanism',
         severity: rule.severity,
-        message: rule.message ||
-          `Style mechanism "${row.mechanism}" is not allowed (allowed: ${rule.allow.join(', ')})`,
+        message: findingMessage(rule, `Style mechanism "${row.mechanism}" is not allowed (allowed: ${rule.allow.join(', ')})`),
         file: row.file_path,
         line: row.line,
       });
@@ -588,8 +598,7 @@ function checkNoRawValuesRules(
         ruleId: rule.id,
         kind: 'no-raw-values',
         severity: rule.severity,
-        message: rule.message ||
-          `CSS property "${row.property}" has raw value "${row.raw_value}" — use a design token`,
+        message: findingMessage(rule, `CSS property "${row.property}" has raw value "${row.raw_value}" — use a design token`),
         file: row.file_path,
         line: row.line,
         symbol: row.property,
