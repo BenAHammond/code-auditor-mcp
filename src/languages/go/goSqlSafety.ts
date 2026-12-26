@@ -75,9 +75,54 @@ function looksLikeContext(arg: GoSyntaxNode): boolean {
 }
 
 /**
+ * Database methods whose signatures carry no SQL string: database/sql's
+ * `Conn(ctx)`, `Ping[Context]`, `Begin[Tx](ctx, opts)`, `Commit`, `Rollback`,
+ * `Close`, `Raw(f)`, and pgx's `Acquire[Func]`, `SendBatch(ctx, batch)`,
+ * `CopyFrom(ctx, table, cols, src)`. Their arguments are a context, options, a
+ * batch or a callback, never statement text.
+ */
+const SQL_FREE_METHODS = new Set([
+  'Conn', 'Ping', 'PingContext', 'Begin', 'BeginTx', 'Commit', 'Rollback', 'Close', 'Raw',
+  'Acquire', 'AcquireFunc', 'SendBatch', 'CopyFrom',
+]);
+
+/** The method a call names (`tx.QueryContext(…)` → `QueryContext`), or null for a bare call. */
+function calledMethod(call: GoSyntaxNode): string | null {
+  const fn = call.childForFieldName('function');
+  return fn?.type === 'selector_expression' ? fn.childForFieldName('field')?.text ?? null : null;
+}
+
+/**
+ * Is the call's receiver a prepared statement: a name the enclosing function
+ * binds from `….Prepare(…)` / `….PrepareContext(…)` (`stmt, err := tx.PrepareContext(ctx, q)`)?
+ * Its `Exec` / `Query` take bound values; the statement text went to Prepare.
+ */
+function receiverIsPreparedStatement(call: GoSyntaxNode): boolean {
+  const operand = call.childForFieldName('function')?.childForFieldName('operand');
+  if (operand?.type !== 'identifier') return false;
+  let fn: GoSyntaxNode | null = call.parent;
+  while (fn && fn.type !== 'function_declaration' && fn.type !== 'method_declaration' && fn.type !== 'func_literal') fn = fn.parent;
+  if (!fn) return false;
+  const stack: GoSyntaxNode[] = [fn];
+  while (stack.length > 0) {
+    const n = stack.pop() as GoSyntaxNode;
+    if ((n.type === 'short_var_declaration' || n.type === 'assignment_statement') && n.startIndex < call.startIndex) {
+      const names = n.childForFieldName('left')?.namedChildren.map((c) => c.text) ?? [];
+      const [value] = n.childForFieldName('right')?.namedChildren ?? [];
+      const method = value?.type === 'call_expression' ? calledMethod(value) : null;
+      if (names[0] === operand.text && (method === 'Prepare' || method === 'PrepareContext')) return true;
+    }
+    for (const c of n.namedChildren) stack.push(c);
+  }
+  return false;
+}
+
+/**
  * The SQL argument of a database call: the first argument, after a leading
  * context (database/sql's `…Context` methods, pgx's `Query(ctx, sql, …)`).
  * Everything after it is a bound value, which a driver never splices into SQL.
+ * None for a method that takes no SQL (see {@link SQL_FREE_METHODS}) or a call
+ * on a prepared statement.
  *
  * @param call The `call_expression` of the database method.
  * @returns The SQL argument node, or null when the call has none.
@@ -85,6 +130,9 @@ function looksLikeContext(arg: GoSyntaxNode): boolean {
 export function goSqlArgument(call: GoSyntaxNode): GoSyntaxNode | null {
   const args = callArguments(call);
   if (args.length === 0) return null;
+  const method = calledMethod(call);
+  if (method !== null && SQL_FREE_METHODS.has(method)) return null;
+  if (receiverIsPreparedStatement(call)) return null;
   const skipContext = args.length > 1 && !isGoStringLiteral(args[0]) &&
     (/Context$/.test(calleeText(call)) || looksLikeContext(args[0]));
   return args[skipContext ? 1 : 0] ?? null;

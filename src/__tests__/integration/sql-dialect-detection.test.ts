@@ -28,6 +28,48 @@ const TS_QUERY = `import { sql } from 'drizzle-orm';
 export const idsQuery = sql\`${BROKEN_SQL}\`;
 `;
 
+/** A Go module requiring pgx directly. */
+const GO_MOD_PGX = 'module example.com/svc\n\ngo 1.22\n\nrequire github.com/jackc/pgx/v5 v5.5.0\n';
+
+/** A Go file that pings, takes a connection, opens a transaction and writes
+ *  through a prepared statement: none of those calls carries SQL text but the
+ *  Prepare. */
+const GO_NO_SQL = `package store
+
+import (
+\t"context"
+\t"database/sql"
+)
+
+// Save checks the pool and writes one row per name in a transaction.
+func Save(ctx context.Context, db *sql.DB, names []string) error {
+\tpingCtx := ctx
+\tif err := db.PingContext(pingCtx); err != nil {
+\t\treturn err
+\t}
+\tconn, err := db.Conn(ctx)
+\tif err != nil {
+\t\treturn err
+\t}
+\tdefer conn.Close()
+\ttxCtx := ctx
+\ttx, err := conn.BeginTx(txCtx, &sql.TxOptions{})
+\tif err != nil {
+\t\treturn err
+\t}
+\tstmt, err := tx.PrepareContext(ctx, "INSERT INTO names (name) VALUES ($1)")
+\tif err != nil {
+\t\treturn err
+\t}
+\tfor _, name := range names {
+\t\tif _, err := stmt.ExecContext(ctx, name); err != nil {
+\t\t\treturn err
+\t\t}
+\t}
+\treturn tx.Commit()
+}
+`;
+
 /** A Go file sending the broken statement through database/sql. */
 const GO_QUERY = `package store
 
@@ -121,12 +163,12 @@ describe('SQL dialect detection from project manifests', () => {
   }, 180_000);
 
   it('a nested Go module that requires pgx directly names postgresql', async () => {
-    const gomod = 'module example.com/svc\n\ngo 1.22\n\nrequire github.com/jackc/pgx/v5 v5.5.0\n';
+    const gomod = GO_MOD_PGX;
     expect(await undetermined('gopgx', { 'svc/go.mod': gomod, 'svc/store/store.go': GO_QUERY })).not.toMatch(/dialect undetermined/);
   }, 180_000);
 
   it('a Go query whose SQL is held in a value that cannot be read is reported as unresolved', async () => {
-    const gomod = 'module example.com/svc\n\ngo 1.22\n\nrequire github.com/jackc/pgx/v5 v5.5.0\n';
+    const gomod = GO_MOD_PGX;
     const store = GO_QUERY.replace(`_, err := db.QueryContext(ctx, "${BROKEN_SQL}")`, 'q := build()\n\t_, err := db.QueryContext(ctx, q)');
     const out = path.join(root, 'gounres-out');
     const proj = path.join(root, 'gounres');
@@ -138,6 +180,19 @@ describe('SQL dialect detection from project manifests', () => {
     const report = JSON.parse(readFileSync(path.join(out, 'audit-report.json'), 'utf-8'));
     const unresolved = ((report.metadata?.diagnostics ?? []) as Array<{ kind?: string; message: string }>).filter((d) => d.kind === 'unresolved-query');
     expect(unresolved.map((d) => d.message)).toEqual([expect.stringContaining("('q')")]);
+  }, 180_000);
+
+  it('a Go call that carries no SQL (a connection, a ping, a transaction, a prepared statement\'s Exec) is not an unresolved query', async () => {
+    const proj = path.join(root, 'gonosql');
+    mkdirSync(path.join(proj, 'store'), { recursive: true });
+    writeFileSync(path.join(proj, 'go.mod'), GO_MOD_PGX);
+    writeFileSync(path.join(proj, 'store/store.go'), GO_NO_SQL);
+    const out = path.join(root, 'gonosql-out');
+    const { exitCode } = await auditJson(proj, out, { CODE_AUDITOR_DATA_DIR: path.join(root, 'gonosql-data') });
+    expect([0, 2]).toContain(exitCode);
+    const report = JSON.parse(readFileSync(path.join(out, 'audit-report.json'), 'utf-8'));
+    const unresolved = ((report.metadata?.diagnostics ?? []) as Array<{ kind?: string; message: string }>).filter((d) => d.kind === 'unresolved-query');
+    expect(unresolved.map((d) => d.message)).toEqual([]);
   }, 180_000);
 
   it('a Go driver required only indirectly names no dialect', async () => {

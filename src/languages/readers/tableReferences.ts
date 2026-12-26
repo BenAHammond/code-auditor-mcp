@@ -290,7 +290,9 @@ function queryArguments(node: ASTNode, adapter: LanguageAdapter): ASTNode[] {
   const sqlArgumentOf = adapter.vocabulary?.leadingSqlArgument;
   if (!adapter.callTarget(node) || !sqlArgumentOf) return args;
   const sql = sqlArgumentOf(getRawNode(node));
-  const at = sql ? args.findIndex((a) => a.range[0] === sql.startIndex) : -1;
+  // The language says this call carries no SQL (a ping, a prepared statement's Exec).
+  if (sql === null) return [];
+  const at = args.findIndex((a) => a.range[0] === sql.startIndex);
   return at >= 0 ? args.slice(at) : args;
 }
 
