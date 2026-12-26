@@ -1,6 +1,7 @@
 /**
  * Judging table names a query refers to: system tables, table-valued functions, nearest known names, and the dynamic-SQL message.
  */
+import type { TableReference } from '../facts/schema.js';
 
 /**
  * Return known table names within edit distance ≤ maxDist.
@@ -139,4 +140,17 @@ const TABLE_VALUED_FUNCTIONS: ReadonlySet<string> = new Set([
  */
 export function isTableValuedFunction(name: string): boolean {
   return TABLE_VALUED_FUNCTIONS.has(name.toLowerCase());
+}
+
+/**
+ * Whether a reference's table is judged against the project's own schema (its
+ * migration catalog and naming convention). A fluent query-builder reference
+ * carries a dynamic scratch name, and a warehouse reference (a statement parsed
+ * under the project's warehouse dialect) names a table the warehouse holds:
+ * neither is a project-schema name.
+ * @param origin The reference's origin.
+ * @returns Whether the catalog and naming checks judge it.
+ */
+export function inCatalogScope(origin: TableReference['origin']): boolean {
+  return origin !== 'query-builder' && origin !== 'warehouse';
 }

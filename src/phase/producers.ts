@@ -132,6 +132,7 @@ function receiverResolution(facts: ReceiverInputFacts, ctx: CorpusContext | unde
     provenance: facts['receiver-provenance'],
     activityFacts: facts['receiver-activity'],
     sqlDialect: ctx?.sqlDialect ?? null,
+    sqlWarehouse: ctx?.sqlWarehouse ?? null,
     declaredTypePackages: ctx?.declaredTypePackages,
     ambientInterfaceFields: ctx?.ambientInterfaceFields,
     projectRoot: ctx?.projectRoot,

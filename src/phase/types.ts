@@ -1381,6 +1381,8 @@ export interface CorpusContext {
   /** Why `sqlDialect` is null (which drivers disagree, or none named), carried
    *  into the `resolution` fact so the catalog rules can say why they abstain. */
   sqlDialectReason?: string | null;
+  /** The warehouse dialect the project declares a driver for, or null. */
+  sqlWarehouse?: import('../facts/sql.js').WarehouseDialect | null;
   /** Spec 70 criterion 9 (Item 3) — the project's declared type packages
    *  (package.json `dependencies`/`devDependencies` ∪ tsconfig `compilerOptions.types`),
    *  the ambient-arm gate for an unbound handle-type name. Absent (undefined) the

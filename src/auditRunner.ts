@@ -895,6 +895,8 @@ function buildPipelineAnalyzerConfig(
     sqlDialect,
     // Spec 70 (detection) — the named reason when `sqlDialect` is null.
     sqlDialectReason,
+    // The warehouse dialect a statement the main grammar rejects is retried under.
+    sqlWarehouse: resolution.sqlWarehouse,
   };
 
   return pipelineAnalyzerConfig;
@@ -1417,6 +1419,7 @@ async function runPhaseModelStage(inputs: {
       workerCount: resolveWorkerCount(),
       sqlDialect: infraConfig.sqlDialect as Dialect | null | undefined,
       sqlDialectReason: infraConfig.sqlDialectReason as string | null | undefined,
+      sqlWarehouse: infraConfig.sqlWarehouse as PhaseInfra['sqlWarehouse'],
       // The conventions namespace as the rules see it (defaults + project config),
       // so the miner and the rules read one set of thresholds.
       conventionMining: thresholds.get('conventions/usage-pair') as unknown as ConventionMiningConfig | undefined,

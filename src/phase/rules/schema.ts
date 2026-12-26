@@ -42,7 +42,7 @@ import type { SchemaUsageFact } from '../../facts/schema.js';
 import { RULE_REGISTRY } from '../../analyzers/ruleRegistry.js';
 import { inDescribedCatalog } from '../../core/sqlIdentifiers.js';
 import { isToolOwnedSource } from '../../core/toolTables.js';
-import { DYNAMIC_SQL_SUGGESTION, dynamicSqlMessage, isSystemTable, isTableValuedFunction, getNearestTableSuggestions } from '../../core/schemaNames.js';
+import { DYNAMIC_SQL_SUGGESTION, dynamicSqlMessage, isSystemTable, isTableValuedFunction, getNearestTableSuggestions, inCatalogScope } from '../../core/schemaNames.js';
 
 /** The shared declaration for the TS schema rules in this slice. */
 const SCHEMA_USAGE_NEEDS = declareNeeds({
@@ -112,7 +112,7 @@ function knownTableSet(catalog: ResolutionFact): Set<string> {
  *  catalog can resolve — the same carve-out `table-naming-convention` already
  *  draws, so a dynamic table name is not misreported as unknown/stale. */
 function isRealTableRef(u: SchemaUsageFact): boolean {
-  return u.origin !== 'query-builder'
+  return inCatalogScope(u.origin)
     && !isSystemTable(u.tableName)
     && !isTableValuedFunction(u.tableName)
     && !u.tableName.includes('${');
@@ -285,7 +285,7 @@ const tableNamingConvention: RuleDefinition<TableNamingNeeds> = {
     for (const ref of ctx.facts['schema-usage']) {
       // Fluent-builder references carry a dynamic table string; naming
       // conformance is a property of the schema, not the call.
-      if (ref.origin === 'query-builder') continue;
+      if (!inCatalogScope(ref.origin)) continue;
       // A `${…}` template substitution is a host-language table name filled in
       // at query-composition time (`FROM "${this.tableName}"`), not a literal
       // name. The producer reports it accurately; naming conformance is a

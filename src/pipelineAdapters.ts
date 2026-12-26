@@ -44,6 +44,8 @@ import {
 import { buildBindingEnv } from './languages/provenance/receiverRoot.js';
 import { type RootResolutionEnv } from './core/provenance/rootClassification.js';
 import type { Dialect } from './facts/sql.js';
+import type { TableReference } from './facts/schema.js';
+import { inCatalogScope } from './core/schemaNames.js';
 import { classifyExportKind } from './conventions/conventionMiner.js';
 
 // ── Rule ID helpers ──────────────────────────────────────────────────────────
@@ -505,7 +507,7 @@ async function runSchemaCodeVisit(ast: unknown, adapter: unknown, context: Visit
   // schema catalog miss, and feeding it in flips the 10:1 fail-open ratio.
   const fileFacts: Record<string, unknown> = {
     tableRefs: tableRefs
-      .filter((r) => (r as { origin?: string }).origin !== 'query-builder')
+      .filter((r) => inCatalogScope((r as { origin?: TableReference['origin'] }).origin))
       .map((r: { table: string; type: string; location: { line: number; column: number }; context: string }) => ({
         table: r.table,
         type: r.type,

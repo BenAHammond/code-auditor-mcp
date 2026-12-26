@@ -1786,7 +1786,7 @@ export interface SchemaUsage {
    * a scratch/test table built and consumed through the fluent builder is not a
    * one-sided lifecycle defect. See `TableReference.origin`.
    */
-  origin?: 'query-builder' | 'collection-adapter';
+  origin?: 'query-builder' | 'collection-adapter' | 'warehouse';
 }
 
 export interface SchemaIndexMetadata {

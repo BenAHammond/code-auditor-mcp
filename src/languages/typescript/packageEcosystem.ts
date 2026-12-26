@@ -5,7 +5,7 @@
  */
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
-import type { Dialect } from '../../facts/sql.js';
+import type { Dialect, WarehouseDialect } from '../../facts/sql.js';
 import type { PackageEcosystem } from '../languageSupportTypes.js';
 import { DB_PACKAGES } from './tsEcosystem.js';
 import { packageDirsOf } from '../../utils/installedPackage.js';
@@ -17,6 +17,11 @@ import { resolveVendorSurfaces } from './vendorSurfaces.js';
  * `drizzle-orm` and `@prisma/client` target any dialect, and `mongodb` /
  * `mongoose` are not SQL — none of them name a dialect, so none is mapped.
  */
+/** npm warehouse drivers → their dialect. */
+const PACKAGE_WAREHOUSES: Readonly<Record<string, WarehouseDialect>> = {
+  'snowflake-sdk': 'snowflake',
+};
+
 const PACKAGE_DIALECTS: Readonly<Record<string, Dialect>> = {
   // PostgreSQL drivers.
   pg: 'postgresql',
@@ -78,6 +83,7 @@ export const NPM_ECOSYSTEM: PackageEcosystem = {
     return [...names];
   },
   dialectOf: (dependency) => PACKAGE_DIALECTS[dependency] ?? null,
+  warehouseOf: (dependency) => PACKAGE_WAREHOUSES[dependency] ?? null,
   toolTablesOf: (dependency) => NPM_TOOL_TABLES[dependency] ?? [],
   ownsSource: (file) => JS_SOURCE_RE.test(file),
   vendorSurfaces: (projectRoot) => resolveVendorSurfaces(projectRoot),

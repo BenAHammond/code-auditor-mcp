@@ -209,3 +209,9 @@ export type QuerySiteHandle = {
 
 /** A database dialect that has discovery queries. */
 export type Dialect = 'postgresql' | 'mysql' | 'sqlite';
+
+/** A warehouse SQL dialect a project declares beside its main one (a Snowflake
+ *  driver beside a Postgres one). A statement the main grammar rejects is
+ *  retried under it; the tables it names live in the warehouse, outside the
+ *  project's migration catalog. */
+export type WarehouseDialect = 'snowflake';

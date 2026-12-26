@@ -5,7 +5,7 @@
  */
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
-import type { Dialect } from '../../facts/sql.js';
+import type { Dialect, WarehouseDialect } from '../../facts/sql.js';
 import type { PackageEcosystem } from '../languageSupportTypes.js';
 import { goDirectRequirements, parseGoRequires, readGoModules } from './goModules.js';
 import { GO_DB_PACKAGES } from './goResolution.js';
@@ -14,7 +14,7 @@ import { GO_DB_PACKAGES } from './goResolution.js';
  * Go database drivers (module paths, any `/vN` major suffix) that imply a
  * single dialect — drivers only, as for npm: `database/sql` itself, `sqlx`,
  * `gorm`, `ent` and `river` target any dialect. Snowflake's driver names a
- * dialect the parser does not support, so it is not mapped.
+ * warehouse dialect ({@link GO_MODULE_WAREHOUSES}), not the project's own.
  */
 const GO_MODULE_DIALECTS: Readonly<Record<string, Dialect>> = {
   'github.com/jackc/pgx': 'postgresql',
@@ -25,6 +25,11 @@ const GO_MODULE_DIALECTS: Readonly<Record<string, Dialect>> = {
   'github.com/glebarez/go-sqlite': 'sqlite',
   'github.com/ncruces/go-sqlite3': 'sqlite',
   'zombiezen.com/go/sqlite': 'sqlite',
+};
+
+/** Go warehouse drivers (module paths, any `/vN` suffix) → their dialect. */
+const GO_MODULE_WAREHOUSES: Readonly<Record<string, WarehouseDialect>> = {
+  'github.com/snowflakedb/gosnowflake': 'snowflake',
 };
 
 /** Go modules (any `/vN` suffix) → the tables the tool creates. */
@@ -62,6 +67,7 @@ export const GO_MODULES_ECOSYSTEM: PackageEcosystem = {
     return [...required];
   },
   dialectOf: (dependency) => GO_MODULE_DIALECTS[unversioned(dependency)] ?? null,
+  warehouseOf: (dependency) => GO_MODULE_WAREHOUSES[unversioned(dependency)] ?? null,
   toolTablesOf: (dependency) => GO_TOOL_TABLES[unversioned(dependency)] ?? [],
   ownsSource: (file) => file.endsWith('.go'),
   importsPackage: (text, dependency) => new RegExp(`"${escapeRe(dependency)}(?:/[^"]*)?"`).test(text),

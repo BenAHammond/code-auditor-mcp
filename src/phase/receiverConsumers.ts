@@ -26,7 +26,7 @@ import type { DataAccessCallCandidate, LoopQueryRawCandidate, GoCallOnResult } f
 import type { DbCallCandidate, FunctionSpanFact, SchemaUsageCandidatesFact, SchemaUsageFact, SqlArgReading, SqlTemplatePart, StringFragmentFact, TableReference } from '../facts/schema.js';
 import type { ExportSymbolFact } from '../facts/imports.js';
 import type { GoPackageBindingFact } from '../facts/packageBindings.js';
-import type { QuerySiteCandidatesFact, QuerySiteFact, QuerySiteHandle, Dialect } from '../facts/sql.js';
+import type { QuerySiteCandidatesFact, QuerySiteFact, QuerySiteHandle, Dialect, WarehouseDialect } from '../facts/sql.js';
 import type { ReceiverActivityFact, WithinFileProvenanceFact } from '../facts/provenance.js';
 import type { ProvenanceEvidence, R3Site } from '../languages/provenance/provenance.js';
 import { barePackageName, type Binding, type RootResolutionEnv, type SpecifierResolution, type HeritageFieldResolver } from '../core/provenance/rootClassification.js';
@@ -73,6 +73,9 @@ export interface ReceiverResolution {
    *  or ambiguous`) rather than the generic fallback string. Mirrors the legacy
    *  `schema-code` visitor's `config.sqlDialectReason` → `parseSqlTables`. */
   sqlDialectReason?: string | null;
+  /** The warehouse dialect the project declares a driver for: a statement the
+   *  main grammar rejects is retried under it (see `parseSqlTables`). */
+  sqlWarehouse?: WarehouseDialect | null;
   declaredTypePackages?: ReadonlySet<string>;
   /** Spec 70 criterion 9 (Item 4) — the corpus-wide ambient interface-field map:
    *  global-script `interface` declarations (e.g. `worker-configuration.d.ts`
@@ -837,7 +840,7 @@ export function classifySchemaUsage(
   resolution: ReceiverResolution,
   tableOf: Readonly<Record<string, string>> = {},
 ): SchemaUsageFact[] {
-  const { sqlDialect } = resolution;
+  const { sqlDialect, sqlWarehouse: warehouse = null } = resolution;
   const out: SchemaUsageFact[] = [];
   const named = (u: SchemaUsageFact): SchemaUsageFact => {
     const table = u.tableName in tableOf ? tableOf[u.tableName] : u.tableName;
@@ -866,7 +869,7 @@ export function classifySchemaUsage(
     for (const t of cand.tagged) {
       const siteDialect = dialectForEvidence(dbProvenanced.get(t.tagName));
       const dialect = siteDialect ?? sqlDialect ?? null;
-      const parsed = parseSqlTables(t.templateText, t.location, sourceCode, undefined, { dialect, dialectReason: null, resultRead: !t.resultDiscarded });
+      const parsed = parseSqlTables(t.templateText, t.location, sourceCode, undefined, { dialect, dialectReason: null, resultRead: !t.resultDiscarded, warehouse });
       for (const ref of parsed.references) {
         out.push(rehomeReference(ref, cand.file, cand.functions, cand.stringFragments));
       }
@@ -883,7 +886,7 @@ export function classifySchemaUsage(
       const admitted = admittedSqlTexts(call, env, sourceCode);
       const texts = admitted.length > 0 ? admitted : admittedPartialTexts(call, env);
       const parsed = texts.map(({ text, dialect }) =>
-        parseSqlTables(text, call.location, sourceCode, undefined, { dialect, dialectReason: null, resultRead: !call.resultDiscarded, foreign: call.foreignTexts }).references,
+        parseSqlTables(text, call.location, sourceCode, undefined, { dialect, dialectReason: null, resultRead: !call.resultDiscarded, foreign: call.foreignTexts, warehouse }).references,
       );
       const handed = call.calleeType === 'member' && call.handedHandle === true;
       for (const ref of mergeTextReadings(parsed)) {
@@ -969,7 +972,7 @@ export function classifyUnparseableSql(
   candidates: readonly SchemaUsageCandidatesFact[],
   resolution: ReceiverResolution,
 ): Array<UnparseableSql & { file: string }> {
-  const { sqlDialect, sqlDialectReason } = resolution;
+  const { sqlDialect, sqlDialectReason, sqlWarehouse: warehouse = null } = resolution;
 
   const out: Array<UnparseableSql & { file: string }> = [];
   for (const { cand, env } of schemaUsageFiles(candidates, resolution)) {
@@ -981,7 +984,7 @@ export function classifyUnparseableSql(
     for (const t of cand.tagged) {
       const siteDialect = dialectForEvidence(dbProvenanced.get(t.tagName));
       const dialect = siteDialect ?? sqlDialect ?? null;
-      const parsed = parseSqlTables(t.templateText, t.location, sourceCode, undefined, { dialect, dialectReason: sqlDialectReason ?? null });
+      const parsed = parseSqlTables(t.templateText, t.location, sourceCode, undefined, { dialect, dialectReason: sqlDialectReason ?? null, warehouse });
       for (const u of parsed.unparseable) out.push({ ...u, file: cand.file });
     }
 
@@ -990,7 +993,7 @@ export function classifyUnparseableSql(
     // here; its `unresolved` record is re-derived by `classifyUnresolvedQuerySites`.
     for (const call of cand.dbCalls) {
       const parsed = admittedSqlTexts(call, env, sourceCode).map(({ text, dialect }) =>
-        parseSqlTables(text, call.location, sourceCode, undefined, { dialect, dialectReason: sqlDialectReason ?? null, foreign: call.foreignTexts }).unparseable,
+        parseSqlTables(text, call.location, sourceCode, undefined, { dialect, dialectReason: sqlDialectReason ?? null, foreign: call.foreignTexts, warehouse }).unparseable,
       );
       for (const u of mergeTextReadings(parsed)) out.push({ ...u, file: cand.file });
     }

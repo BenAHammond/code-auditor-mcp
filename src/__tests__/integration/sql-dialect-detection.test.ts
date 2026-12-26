@@ -87,6 +87,9 @@ func IDs(ctx context.Context, db *sql.DB) error {
 
 let root: string;
 
+/** The package clause of every Go store file below. */
+const GO_PACKAGE_STORE = 'package store';
+
 /**
  * Audits a project made of `files` and returns the messages of the diagnostics
  * reporting the broken statement.
@@ -108,7 +111,7 @@ async function brokenSqlMessages(name: string, files: Record<string, string>): P
 /** A Go file's opening in package store: its imports (database/sql plus
  *  `other`) and a Store type holding the handle. */
 const goStoreHeader = (other: string): string[] => [
-  'package store', '', 'import (', '\t"database/sql"', `\t${other}`, ')', '',
+  GO_PACKAGE_STORE, '', 'import (', '\t"database/sql"', `\t${other}`, ')', '',
   '// Store holds the handle.', 'type Store struct{ db *sql.DB }', '',
 ];
 
@@ -312,7 +315,7 @@ describe('SQL dialect detection from project manifests', () => {
       "WITH up AS (UPDATE names SET a = 'x' WHERE id = $1 RETURNING id) INSERT INTO log (id) SELECT id FROM up",
     ];
     writeFileSync(path.join(proj, 'store/store.go'), [
-      'package store', '', 'import "database/sql"', '',
+      GO_PACKAGE_STORE, '', 'import "database/sql"', '',
       '// Read runs each statement.', 'func Read(db *sql.DB) {',
       ...statements.map((q) => `\t_, _ = db.Query("${q}", 1)`), '}', '',
     ].join('\n'));
@@ -340,5 +343,53 @@ describe('SQL dialect detection from project manifests', () => {
     const gomod = 'module example.com/svc\n\ngo 1.22\n\nrequire (\n\tgithub.com/jackc/pgx/v5 v5.5.0 // indirect\n)\n';
     const msg = await undetermined('goind', { 'svc/go.mod': gomod, 'svc/store/store.go': GO_QUERY });
     expect(msg).toContain('no database driver');
+  }, 180_000);
+});
+
+describe('a warehouse dialect declared beside the main one', () => {
+  beforeAll(() => {
+    root = realpathSync(mkdtempSync(path.join(tmpdir(), 'ca-warehouse-')));
+  });
+
+  afterAll(() => {
+    try { rmSync(root, { recursive: true, force: true }); } catch { /* ignore */ }
+  });
+
+  /** Audit a Go project whose go.mod requires `requires`, holding one query
+   *  `SELECT id FROM orders … QUALIFY …` (Snowflake-only syntax); orders is no
+   *  migration's table. Returns the store file's cannot-fire messages and every
+   *  finding naming orders. */
+  const auditWarehouseQuery = async (name: string, requires: string): Promise<{ cannotFire: string[]; orders: string[] }> => {
+    const proj = path.join(root, name);
+    mkdirSync(path.join(proj, 'store'), { recursive: true });
+    mkdirSync(path.join(proj, 'migrations'), { recursive: true });
+    writeFileSync(path.join(proj, 'go.mod'), `module example.com/app\n\ngo 1.22\n\nrequire (\n${requires}\n)\n`);
+    writeFileSync(path.join(proj, 'migrations/001.sql'), 'CREATE TABLE names (id integer PRIMARY KEY);\n');
+    writeFileSync(path.join(proj, 'store/orders.go'), [
+      GO_PACKAGE_STORE, '', 'import "database/sql"', '',
+      '// Latest reads the newest row per order.', 'func Latest(db *sql.DB) {',
+      '\t_, _ = db.Query("SELECT id FROM orders WHERE id = ? QUALIFY ROW_NUMBER() OVER (PARTITION BY id ORDER BY ts DESC) = 1", 1)',
+      '}', '',
+    ].join('\n'));
+    const out = path.join(root, `${name}-out`);
+    const { exitCode } = await auditJson(proj, out, { CODE_AUDITOR_DATA_DIR: path.join(root, `${name}-data`) });
+    expect([0, 2]).toContain(exitCode);
+    const report = JSON.parse(readFileSync(path.join(out, 'audit-report.json'), 'utf-8'));
+    const cannotFire = ((report.metadata?.diagnostics ?? []) as Array<{ kind?: string; file?: string; message: string }>)
+      .filter((d) => d.kind === 'cannot-fire' && d.file?.endsWith('orders.go')).map((d) => d.message);
+    const orders = Object.values(report.analyzerResults as Record<string, { violations?: Array<{ rule: string; message: string }> }>)
+      .flatMap((r) => r.violations ?? []).filter((v) => v.message.includes("'orders'")).map((v) => `${v.rule}: ${v.message}`);
+    return { cannotFire, orders };
+  };
+
+  it('a warehouse statement in a project declaring a warehouse driver beside Postgres parses, and its table is not judged against the migration catalog', async () => {
+    const { cannotFire, orders } = await auditWarehouseQuery('gowarehouse', '\tgithub.com/lib/pq v1.10.9\n\tgithub.com/snowflakedb/gosnowflake/v2 v2.2.0');
+    expect(cannotFire).toEqual([]);
+    expect(orders).toEqual([]);
+  }, 180_000);
+
+  it('the same warehouse statement in a Postgres-only project still reports cannot-fire', async () => {
+    const { cannotFire } = await auditWarehouseQuery('gopgonly', '\tgithub.com/lib/pq v1.10.9');
+    expect(cannotFire).toHaveLength(1);
   }, 180_000);
 });

@@ -51,7 +51,7 @@ import type { CoverageDiagnostic, IndexHandle } from '../types.js';
 import type { UnprovenQueryReceiver } from '../languages/receiverResolution.js';
 import type { UnparseableSql } from '../analyzers/universal/schema/codeAnalysis.js';
 import type { HandleVerdict } from '../languages/provenance/handleIdentification.js';
-import type { Dialect } from '../facts/sql.js';
+import type { Dialect, WarehouseDialect } from '../facts/sql.js';
 import type { VendorSurfaces } from '../languages/dataAccess/vendorSets.js';
 import { classifyUnprovenQueryReceivers, classifyUnresolvedQuerySites, classifyUnparseableSql } from './receiverConsumers.js';
 import { withholdLifecycleOverUnparsed, withholdUnknownOverUnparsedDdl } from './lifecycleUnparsed.js';
@@ -264,6 +264,9 @@ export interface PhaseInfra {
    *  rather than the generic fallback string (mirrors the legacy `schema-code`
    *  visitor's `config.sqlDialectReason`). */
   sqlDialectReason?: string | null;
+  /** The warehouse dialect the project declares a driver for: a statement the
+   *  main grammar rejects is retried under it. */
+  sqlWarehouse?: WarehouseDialect | null;
   /** The project's convention-mining thresholds, passed to the
    *  `mined-conventions` producer. Absent → the miner's defaults. */
   conventionMining?: import('../types.js').ConventionMiningConfig;
@@ -616,6 +619,7 @@ async function buildFacts(
     prismaModels: infra?.prismaModels,
     sqlDialect: infra?.sqlDialect,
     sqlDialectReason: infra?.sqlDialectReason,
+    sqlWarehouse: infra?.sqlWarehouse,
     declaredTypePackages: infra?.declaredTypePackages,
     ambientInterfaceFields,
     handleVerdictCache,
@@ -715,6 +719,7 @@ function deriveCoverageDiagnostics(
     activityFacts: (facts.get('receiver-activity') as ReceiverActivityFact[] | undefined) ?? [],
     packageBindingFacts: (facts.get('go-package-bindings') as GoPackageBindingFact[] | undefined) ?? [],
     sqlDialect: infra?.sqlDialect ?? null,
+    sqlWarehouse: infra?.sqlWarehouse ?? null,
     declaredTypePackages: infra?.declaredTypePackages,
     ambientInterfaceFields,
     projectRoot: infra?.projectRoot,

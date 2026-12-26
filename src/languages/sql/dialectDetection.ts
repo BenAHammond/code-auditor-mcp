@@ -26,7 +26,7 @@
 
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
-import type { Dialect } from '../../facts/sql.js';
+import type { Dialect, WarehouseDialect } from '../../facts/sql.js';
 import { packageDirsOf } from '../../utils/installedPackage.js';
 import { LanguageRegistry } from '../LanguageRegistry.js';
 import type { PackageEcosystem } from '../languageSupportTypes.js';
@@ -182,6 +182,23 @@ export function detectDialect(projectRoot: string, corpusFiles: readonly string[
     dialect: null,
     reason: NO_DRIVER_REASON,
   };
+}
+
+/**
+ * The warehouse dialect a project declares a driver for (gosnowflake,
+ * snowflake-sdk), beside whatever its main dialect is.
+ * @param projectRoot - The project root.
+ * @param corpusFiles - The corpus files (absolute paths), whose Go modules are read.
+ * @returns The warehouse dialect, or null when no warehouse driver is declared.
+ */
+export function detectWarehouseDialect(projectRoot: string, corpusFiles: readonly string[] = []): WarehouseDialect | null {
+  for (const { ecosystem, names } of manifestDependencies(projectRoot, corpusFiles)) {
+    for (const name of names) {
+      const warehouse = ecosystem.warehouseOf?.(name) ?? null;
+      if (warehouse) return warehouse;
+    }
+  }
+  return null;
 }
 
 /**

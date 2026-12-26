@@ -93,6 +93,12 @@ export interface PackageEcosystem {
    */
   dialectOf(dependency: string): import('../facts/sql.js').Dialect | null;
   /**
+   * The warehouse SQL dialect a dependency implies (a warehouse driver).
+   * @param dependency - A package name or module path.
+   * @returns The warehouse dialect, or null.
+   */
+  warehouseOf?(dependency: string): import('../facts/sql.js').WarehouseDialect | null;
+  /**
    * The tables a tool creates for itself (a migration runner's bookkeeping
    * table, a job queue's tables).
    * @param dependency - A package name or module path.

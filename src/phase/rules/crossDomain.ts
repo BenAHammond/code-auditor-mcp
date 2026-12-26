@@ -66,6 +66,7 @@ import { declareNeeds } from '../languageCoverage.js';
 import * as path from 'node:path';
 import type { RuleDefinition, Finding, AnalysisContext, CallGraphFact, HotspotFact, CoverageFact, ResolutionFact, TestFunctionsFact } from '../types.js';
 import type { SchemaUsageFact, SchemaUsageCandidatesFact } from '../../facts/schema.js';
+import { inCatalogScope } from '../../core/schemaNames.js';
 import type { BatchFunctionFact, StringLiteralFact } from '../../facts/literals.js';
 import type { FunctionIndexFact } from '../../facts/functionIndex.js';
 import type { ImportSpecifiersFact } from '../../facts/imports.js';
@@ -236,7 +237,7 @@ function usageIdentityLabel(
 function nonFacadeTables(usages: SchemaUsageFact[]): Set<string> {
   const tables = new Set<string>();
   for (const u of usages) {
-    if (u.origin !== 'query-builder' && u.origin !== 'collection-adapter') tables.add(u.tableName);
+    if (inCatalogScope(u.origin) && u.origin !== 'collection-adapter') tables.add(u.tableName);
   }
   // A table handed to a facade (`DrizzleAdapter(db, { usersTable: viewer })`)
   // is read and written where this fact cannot see, whatever else touches it.

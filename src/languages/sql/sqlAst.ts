@@ -23,7 +23,7 @@
  */
 import pkg, { type AST } from 'node-sql-parser';
 import { quoteKeywordIdentifiers } from './keywordIdentifiers.js';
-import type { Dialect } from '../../facts/sql.js';
+import type { Dialect, WarehouseDialect } from '../../facts/sql.js';
 
 const { Parser } = pkg;
 const parser = new Parser();
@@ -1728,6 +1728,54 @@ export function parseSqlProgramTolerant(text: string, dialect: Dialect, recogniz
   RECENT_PROGRAMS.set(key, program);
   if (RECENT_PROGRAMS.size > RECENT_PROGRAM_LIMIT) RECENT_PROGRAMS.delete(RECENT_PROGRAMS.keys().next().value as string);
   return program;
+}
+
+/** Warehouse rewrites, each a construct node-sql-parser 5.4.0's snowflake
+ *  grammar lacks, paired with an equivalent it parses that names the same
+ *  relations and columns. */
+const WAREHOUSE_REWRITES: readonly (readonly [RegExp, string])[] = [
+  // A bound placeholder (`?`) is a value: NULL names no relation or column.
+  [/\?/g, 'NULL'],
+  // Snowflake's timestamp flavours cast like a plain TIMESTAMP.
+  [/::\s*TIMESTAMP_(?:LTZ|NTZ|TZ)\b/gi, '::TIMESTAMP'],
+  // An ordered-set aggregate's ordering (`LISTAGG(x) WITHIN GROUP (ORDER BY c)`)
+  // sorts the rows the call already reads.
+  [/\bWITHIN\s+GROUP\s*\(\s*ORDER\s+BY\s+[^()]*\)/gi, ' '],
+];
+
+/**
+ * Parse SQL text under a warehouse dialect, statement by statement, after
+ * {@link WAREHOUSE_REWRITES} (outside quoted text) and the warehouse column-type
+ * normalization. Used for a statement the project's main grammar rejected, in a
+ * project that also declares a warehouse driver.
+ * @param text The SQL text.
+ * @param warehouse The warehouse dialect.
+ * @returns The parsed statements and the statements that still fail.
+ */
+export function parseWarehouseProgram(text: string, warehouse: WarehouseDialect): TolerantSqlProgram {
+  const statements: AST[] = [];
+  const failures: SqlStatementFailure[] = [];
+  splitSqlStatements(stripComments(text.trim())).forEach((part, index) => {
+    let sql = normalizeWarehouseColumnTypes(part);
+    for (const [pattern, replacement] of WAREHOUSE_REWRITES) {
+      const masked = maskQuoted(sql);
+      let next = '';
+      let last = 0;
+      for (const m of masked.matchAll(pattern)) {
+        const at = m.index ?? 0;
+        next += sql.slice(last, at) + replacement;
+        last = at + m[0].length;
+      }
+      sql = next + sql.slice(last);
+    }
+    try {
+      const ast = parser.astify(sql, { database: warehouse });
+      statements.push(...(Array.isArray(ast) ? ast : [ast]));
+    } catch (error) {
+      failures.push({ index, reason: error instanceof Error ? error.message : String(error), sql: part });
+    }
+  });
+  return { statements, failures, truncatedConflictIndices: [], conflictReadIndices: [] };
 }
 
 /** How many recent tolerant parses are kept. */

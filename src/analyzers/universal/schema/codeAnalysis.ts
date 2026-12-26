@@ -22,15 +22,15 @@ import { SQL_TAG_NAMES } from './config.js';
 import { DEFAULT_MAX_QUERIES_PER_FUNCTION } from '../../../core/queryLimits.js';
 import type { SchemaAnalyzerConfig, TableReference } from '../../../facts/schema.js';
 import { createSchemaViolation } from './violations.js';
-import { parseSqlProgramTolerant, collectTypedRelations, DEFAULT_SQL_DIALECT, type TypedRelation } from '../../../languages/sql/sqlAst.js';
+import { parseSqlProgramTolerant, parseWarehouseProgram, collectTypedRelations, DEFAULT_SQL_DIALECT, type TypedRelation } from '../../../languages/sql/sqlAst.js';
 import { NO_DRIVER_REASON } from '../../../languages/sql/dialectDetection.js';
-import type { Dialect } from '../../../facts/sql.js';
+import type { Dialect, WarehouseDialect } from '../../../facts/sql.js';
 import { collectDynamicSqlCandidates, offsetToLocation } from '../../../languages/readers/dynamicSqlCandidates.js';
 import { extractQuerySiteOffsets } from '../../../languages/readers/querySiteOffsets.js';
 import { extractOrmRefs, extractQueryBuilderRefs, extractCollectionAdapterRefs, resolveQuerySql, readSqlArguments, sqlParameterOwner, getCallee, getTemplateText, getFirstStringArgument, getCallLocation, hasTemplateArgument, literalNodeBody } from '../../../languages/readers/tableReferences.js';
 import { receiverIsThisRooted } from '../../../languages/readers/dataAccessSyntax.js';
 import type { FindTableReferencesContext, SqlArgReading, UnresolvedQuery } from '../../../languages/readers/tableReferences.js';
-import { dynamicSqlMessage, isSystemTable, isTableValuedFunction, getNearestTableSuggestions } from '../../../core/schemaNames.js';
+import { dynamicSqlMessage, isSystemTable, isTableValuedFunction, getNearestTableSuggestions, inCatalogScope } from '../../../core/schemaNames.js';
 
 /**
  * A DB-call whose SQL argument is a static string that a named dialect cannot
@@ -395,6 +395,9 @@ export interface SqlReading {
    *  sibling file declares): found nowhere in the source, each is placed at
    *  the statement's own location. */
   readonly foreign?: readonly string[];
+  /** The warehouse dialect the project declares: a statement the main grammar
+   *  rejects is retried under it, and its references are `origin: 'warehouse'`. */
+  readonly warehouse?: WarehouseDialect | null;
 }
 
 /**
@@ -433,13 +436,19 @@ export function parseSqlTables(
   allTables: Set<string> | undefined,
   reading: SqlReading,
 ): { references: TableReference[]; unparseable: UnparseableSql[] } {
-  const { dialect, dialectReason, resultRead = false, foreign = [] } = reading;
+  const { dialect, dialectReason, resultRead = false, foreign = [], warehouse = null } = reading;
   const references: TableReference[] = [];
   const unparseable: UnparseableSql[] = [];
   const trimmed = sqlText.trim();
   if (trimmed.length === 0) return { references, unparseable };
 
-  const program = parseSqlProgramTolerant(sqlText, dialect ?? DEFAULT_SQL_DIALECT, false);
+  const main = parseSqlProgramTolerant(sqlText, dialect ?? DEFAULT_SQL_DIALECT, false);
+  // A statement the main grammar rejects, in a project that also declares a
+  // warehouse driver, is read under the warehouse dialect when all of it parses
+  // there; its tables are the warehouse's, outside the migration catalog.
+  const viaWarehouse = main.failures.length > 0 && warehouse !== null ? parseWarehouseProgram(sqlText, warehouse) : null;
+  const inWarehouse = viaWarehouse !== null && viaWarehouse.failures.length === 0;
+  const program = inWarehouse ? viaWarehouse : main;
   for (const failure of program.failures) {
     unparseable.push({
       sqlText,
@@ -464,14 +473,15 @@ export function parseSqlTables(
     );
   }
 
-  references.push(...extractSqlTables(
+  const extracted = extractSqlTables(
     collectTypedRelations(program.statements, new Set(program.truncatedConflictIndices), new Set(program.conflictReadIndices), resultRead),
     sqlText,
     toSource,
     baseLocation,
     sourceCode,
     allTables,
-  ));
+  );
+  references.push(...(inWarehouse ? extracted.map((ref) => ({ ...ref, origin: 'warehouse' as const })) : extracted));
   return { references, unparseable };
 }
 
@@ -656,7 +666,7 @@ export function checkNamingConventions(
     // Fluent-builder references carry a dynamic table string whose name is a
     // test/scratch fixture, not a declared schema name — naming conformance
     // (snake_case / reserved-word) is a property of the schema, not the call.
-    if (ref.origin === 'query-builder') continue;
+    if (!inCatalogScope(ref.origin)) continue;
 
     // Conformance check instead of an uppercase-proxy: a table name is valid
     // when it is snake_case (`/^[a-z][a-z0-9_]*$/`), or when it is an ORM
@@ -779,7 +789,7 @@ export function checkMissingReferences(
 
   const unknownRefs = references.filter(
     ref =>
-      ref.origin !== 'query-builder' &&
+      inCatalogScope(ref.origin) &&
       !allTables.has(ref.table) &&
       !isSystemTable(ref.table) &&
       !isTableValuedFunction(ref.table)

@@ -39,7 +39,7 @@ export interface TableReference {
    * and the cross-domain lifecycle rules exempt tables that are *entirely*
    * query-builder.
    */
-  origin?: 'query-builder' | 'collection-adapter';
+  origin?: 'query-builder' | 'collection-adapter' | 'warehouse';
 }
 
 /**
@@ -256,7 +256,7 @@ export type SchemaUsageFact = {
   column?: number;
   rawQuery?: string;
   parameters?: string[];
-  origin?: 'query-builder' | 'collection-adapter';
+  origin?: 'query-builder' | 'collection-adapter' | 'warehouse';
   /** The ORM identifier the code wrote, when `tableName` was resolved from it
    *  through the schema (`user` for `prisma.user` → table `User`, `sampleOwnership`
    *  → `sample_ownership`). Absent when the code names the table itself. */

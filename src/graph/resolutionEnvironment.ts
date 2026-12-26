@@ -22,8 +22,8 @@
  */
 
 import { normalizeDialect } from '../mcp-tools/discoveryQueries.js';
-import type { Dialect } from '../facts/sql.js';
-import { detectDialect } from '../languages/sql/dialectDetection.js';
+import type { Dialect, WarehouseDialect } from '../facts/sql.js';
+import { detectDialect, detectWarehouseDialect } from '../languages/sql/dialectDetection.js';
 import type { PathAliases } from '../languages/languageSupportTypes.js';
 import { LanguageRegistry } from '../languages/LanguageRegistry.js';
 
@@ -63,6 +63,8 @@ export interface ResolutionEnvironment {
   sqlDialect: Dialect | null;
   /** The named reason when `sqlDialect` is null (used in cannot-fire messages). */
   sqlDialectReason: string | null;
+  /** The warehouse dialect the project declares a driver for, or null. */
+  sqlWarehouse: WarehouseDialect | null;
   /** Virtual-module specifiers (config); absent means each module system's default. */
   importVirtualModules?: readonly string[];
   /** Loader files read to find entry points (a WoW addon's `.toc`/`.xml`),
@@ -116,6 +118,7 @@ export function buildResolutionEnvironment(
     declaredTypePackages: modules.declaredTypePackages,
     sqlDialect: detection.dialect,
     sqlDialectReason: detection.reason,
+    sqlWarehouse: detectWarehouseDialect(projectRoot, options.corpusFiles ?? []),
     importVirtualModules: options.importVirtualModules,
     loaderManifests: entries.manifests,
   };
