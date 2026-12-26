@@ -302,7 +302,9 @@ export async function handleProjectTasks(
   const action = String(args.action ?? '')
     .toLowerCase()
     .trim();
-  const db = CodeIndexDB.getInstance();
+  // The named project's own index (the server's cwd project when none is
+  // named): where `audit start` / `audit run` store results and the CLI reads.
+  const db = CodeIndexDB.getInstance(undefined, resolveProjectPathForTasks(args).projectPath);
   await db.initialize();
 
   try {

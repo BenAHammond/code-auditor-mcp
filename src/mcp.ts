@@ -302,7 +302,7 @@ const auditActions: ActionDefinition[] = [
         const minSeverity = ((args.minSeverity as string) || 'high') as Severity;
         const indexFunctions = (args.indexFunctions as boolean) !== false;
 
-        const db = CodeIndexDB.getInstance();
+        const db = CodeIndexDB.getInstance(undefined, auditPath);
         await db.initialize();
         const storedConfigs = await db.analyzerConfig.getAllAnalyzerConfigs(auditPath);
         const analyzerConfigs = {
@@ -335,6 +335,12 @@ const auditActions: ActionDefinition[] = [
             // indexing is best-effort for sync audit
           }
         }
+
+        // Stored like `audit start`'s result, in the audited project's index, so
+        // `tasks from_audit` and the other readers of "the last audit" see it.
+        const store = CodeIndexDB.getInstance(undefined, auditPath);
+        await store.initialize();
+        await store.auditResults.storeAuditResults(auditResult, auditPath);
 
         // Hook-liveness notice — a top-level notice, not a per-file finding. A
         // live "hook not running" condition means the PostToolUse hook is not
@@ -525,7 +531,7 @@ const auditActions: ActionDefinition[] = [
       const indexFunctions = (args.indexFunctions as boolean) !== false;
       const generateCodeMap = (args.generateCodeMap as boolean) !== false;
 
-      const db = CodeIndexDB.getInstance();
+      const db = CodeIndexDB.getInstance(undefined, auditPath);
       await db.initialize();
       const storedConfigs = await db.analyzerConfig.getAllAnalyzerConfigs(auditPath);
       const analyzerConfigs = {
@@ -881,7 +887,7 @@ const configActions: ActionDefinition[] = [
     handler: async (args) => {
       const analyzerName = args.analyzerName as string | undefined;
       const projectPath = args.projectPath as string | undefined;
-      const db = CodeIndexDB.getInstance();
+      const db = CodeIndexDB.getInstance(undefined, projectPath ? path.resolve(projectPath) : undefined);
       await db.initialize();
       if (analyzerName) {
         const namespaceErrors = validateAnalyzerNamespace(analyzerName);
@@ -931,7 +937,7 @@ const configActions: ActionDefinition[] = [
       const analyzerName = args.analyzerName as string;
       const config = args.config as Record<string, any>;
       const projectPath = args.projectPath as string | undefined;
-      const db = CodeIndexDB.getInstance();
+      const db = CodeIndexDB.getInstance(undefined, projectPath ? path.resolve(projectPath) : undefined);
       await db.initialize();
       const configErrors = validateAnalyzerConfig(analyzerName, config);
       if (configErrors.length) throw new Error(configErrors.join('; '));
@@ -968,7 +974,7 @@ const configActions: ActionDefinition[] = [
     handler: async (args) => {
       const analyzerName = args.analyzerName as string | undefined;
       const projectPath = args.projectPath as string | undefined;
-      const db = CodeIndexDB.getInstance();
+      const db = CodeIndexDB.getInstance(undefined, projectPath ? path.resolve(projectPath) : undefined);
       await db.initialize();
       if (analyzerName) {
         const namespaceErrors = validateAnalyzerNamespace(analyzerName);
@@ -1511,7 +1517,7 @@ function registerTasksTool(registry: ToolRegistry): void {
         parameters: [
           { name: 'projectPath', type: 'string', required: false, description: PROJECT_ROOT_DESCRIPTION },
           { name: 'auditJobId', type: 'string', required: false, description: 'Audit job ID. Omit to use most recent completed audit.' },
-          { name: 'severities', type: 'array', required: false, description: 'Severities to include (default: critical, severe).' },
+          { name: 'severities', type: 'array', required: false, description: 'Severities to include (default: critical, severe, high — the blocking severities).' },
           { name: 'paths', type: 'array', required: false, description: 'Filter violations by file path globs.' },
         ],
         handler: async (args, signal) => {
@@ -1600,6 +1606,34 @@ async function startMcpServer() {
   });
   mcpDebugStderr(chalk.blue('[DEBUG]'), `Node ${process.version} · cwd ${process.cwd()}`);
 
+  const { server, toolCount } = createMcpServer();
+
+  const transport = new StdioServerTransport();
+  if (transport.onclose) {
+    transport.onclose = () => console.error(chalk.yellow('[WARN]'), 'Transport closed');
+  }
+  if (transport.onerror) {
+    transport.onerror = (error) => console.error(chalk.red('[ERROR]'), 'Transport error:', error);
+  }
+
+  await server.connect(transport);
+  console.error(chalk.green('✓ Code Auditor MCP Server started'));
+  console.error(chalk.gray(`Listening on stdio · ${toolCount} tools · ${PACKAGE_VERSION}`));
+  mcpDebugStderr(chalk.blue('[DEBUG]'), 'Server ready', {
+    name: 'code-auditor',
+    transport: 'stdio',
+    toolCount,
+  });
+}
+
+/**
+ * Build the MCP server with every tool registered and its request handlers
+ * wired, not yet connected to a transport. The stdio entry connects it to
+ * stdin/stdout; the integration suite connects it to an in-memory transport
+ * and drives it with the SDK's own client.
+ * @returns The unconnected server and the number of tools it serves.
+ */
+export function createMcpServer(): { server: Server; toolCount: number } {
   const registry = new ToolRegistry();
   registerAllTools(registry);
 
@@ -1710,22 +1744,7 @@ async function startMcpServer() {
     }
   });
 
-  const transport = new StdioServerTransport();
-  if (transport.onclose) {
-    transport.onclose = () => console.error(chalk.yellow('[WARN]'), 'Transport closed');
-  }
-  if (transport.onerror) {
-    transport.onerror = (error) => console.error(chalk.red('[ERROR]'), 'Transport error:', error);
-  }
-
-  await server.connect(transport);
-  console.error(chalk.green('✓ Code Auditor MCP Server started'));
-  console.error(chalk.gray(`Listening on stdio · ${toolCount} tools · ${PACKAGE_VERSION}`));
-  mcpDebugStderr(chalk.blue('[DEBUG]'), 'Server ready', {
-    name: 'code-auditor',
-    transport: 'stdio',
-    toolCount,
-  });
+  return { server, toolCount };
 }
 
 // ── Process setup ────────────────────────────────────────────────────────────
