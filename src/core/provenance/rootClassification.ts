@@ -287,7 +287,8 @@ export function classifyRootIdentifier(
 
   switch (binding.kind) {
     case 'import':
-      return classifyImportSource(binding.source ?? '', name, binding.importKind, env);
+      // The manifest lists export names: `import { Pool as PgPool }` is judged as `Pool`.
+      return classifyImportSource(binding.source ?? '', binding.importedName ?? name, binding.importKind, env);
     case 'variable':
     case 'field':
       if (binding.typeText) return classifyTypeOrMember(binding.typeText, opts?.memberPath, env, depth);
@@ -574,11 +575,18 @@ function classifyImportSource(
   // 'drizzle-orm'` is provably NOT a handle, `import { Pool } from 'pg'` is. An
   // unrecognized package reached by resolution reports cannot-fire (Spec 70 R4),
   // never a guessed clean.
-  if (env.catalog.isPlatformModule(source)) return 'not-handle';
+  // The manifest is read first: a runtime module can be a database client
+  // (`node:sqlite`'s DatabaseSync, `bun:sqlite`'s Database).
   const handles = env.catalog.handleTypesFor(source);
   if (handles) {
     if (importKind === 'default' || importKind === 'namespace') return 'handle';
     return handles.has(name) ? 'handle' : 'not-handle';
+  }
+  if (env.catalog.isPlatformModule(source)) {
+    // Any other runtime module is never a database client: a proof, so it
+    // outweighs a SQL-looking argument (`cp.exec('SELECT …')` runs a shell).
+    env.importNotHandleReason = `resolves to \`${source}\`, a module of the runtime itself`;
+    return 'not-handle';
   }
   // Fix 2 — a bare specifier whose package is a *declared* dependency of the
   // project yet absent from the database manifest resolves to a known non-database
@@ -643,7 +651,8 @@ function classifyTypeText(typeText: string, env: RootResolutionEnv, depth: numbe
   if (binding) {
     if (binding.kind === 'import') {
       const handles = env.catalog.handleTypesFor(binding.source ?? '');
-      if (handles?.has(base)) return 'handle';
+      // The manifest lists export names: `import type { Client as PgClient }` is judged as `Client`.
+      if (handles?.has(binding.importedName ?? base)) return 'handle';
       // A type from a *declared* package the database manifest does not list
       // (`UseFormReturn` from `react-hook-form`) is disproved the same way a value
       // import from one is (classifyImportSource, Fix 2): the declaration names an
