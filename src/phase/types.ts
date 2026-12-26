@@ -999,10 +999,6 @@ export type AnalysisContext<N extends Needs> = {
   readonly configDiffs?: readonly import('../facts/edits.js').FileDiff[];
   /** Every file the audited edit deletes (absolute); absent outside an edit. */
   readonly deletedFiles?: readonly string[];
-  /** A file's text after the audited edit ('' when the edit deleted it). Supplied by the
-   *  orchestrator so rules judging edits read files without touching the disk
-   *  themselves; absent in slice tests that pass no edit. */
-  readonly readAfter?: (file: string) => string;
   /** The coverage `testGlobs`: which files are tests. */
   readonly testGlobs?: readonly string[];
   /** §15 — the diagnostic channel. A rule that cannot run (fail-open, missing
@@ -1018,10 +1014,20 @@ export type AnalysisContext<N extends Needs> = {
    *  artifact. Optional, parallel to {@link emitDiagnostic}: a rule that never
    *  declares {@link RuleDefinition.dispositions} never calls it. */
   readonly emitCandidate?: (candidate: CandidateSite) => void;
-  /** The project's Tailwind class resolver, bound by the phase (a rule that
-   *  validates class names asks here instead of reading the project). */
-  readonly tailwindClasses?: (options: TailwindClassOptions) => Promise<TailwindClassResolver>;
+  /** What the rule's {@link RuleDefinition.prepare} step returned: plain data
+   *  computed by the host before analyze. Absent when the rule has no prepare. */
+  readonly prepared?: unknown;
 };
+
+/** The services a rule's prepare step may call: everything that reaches outside
+ *  the facts (an external tool, the project's setup). Analyze never sees them. */
+export type HostServices = {
+  /** The project's Tailwind class resolver (src/phase/tailwindClasses.ts). */
+  readonly tailwindClasses: (options: TailwindClassOptions) => Promise<TailwindClassResolver>;
+};
+
+/** A prepare step's context: the analysis context plus the host's services. */
+export type PrepareContext<N extends Needs> = AnalysisContext<N> & HostServices;
 
 /** One finding, in the unified shape §7 converges on (one `ruleId` field).
  *  Every finding tells the agent what to do: it carries a `suggestion`, or a
@@ -1105,6 +1111,12 @@ export interface RuleDefinition<N extends Needs> {
    *  returned findings are still plain data — async does not let a rule reach
    *  an AST, adapter, or source string. */
   analyze(ctx: AnalysisContext<N>): readonly Finding[] | Promise<readonly Finding[]>;
+  /** The host half of a rule that needs an answer from outside its facts (an
+   *  external tool such as Tailwind's compile probe). It runs first, may call
+   *  the {@link HostServices}, and returns plain data that analyze reads as
+   *  `ctx.prepared` — so analyze stays logic over data, the part a port of the
+   *  rules to another language takes, while prepare stays with the host. */
+  prepare?(ctx: PrepareContext<N>): Promise<unknown>;
 }
 
 // ── Processors (Spec 68 §3) ────────────────────────────────────────────────

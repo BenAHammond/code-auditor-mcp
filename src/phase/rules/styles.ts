@@ -44,9 +44,9 @@
  * sides.
  */
 
-import type { StyleDeclarationsFile, StylesDeclaration, StylesClassUsage, DefinedClassesFact, StyleMechanism } from '../../facts/styles.js';
+import type { StyleDeclarationsFile, StylesDeclaration, StylesClassUsage, DefinedClassesFact, StyleMechanism, TailwindClassVerdicts } from '../../facts/styles.js';
 import { declareNeeds } from '../languageCoverage.js';
-import type { AnalysisContext, RuleDefinition, Finding, ColorValuesFact, ThresholdValues, TailwindClassResolver } from '../types.js';
+import type { AnalysisContext, RuleDefinition, Finding, ColorValuesFact, ThresholdValues } from '../types.js';
 import { remedyOf } from '../types.js';
 import { ciede2000 } from '../colorMath.js';
 import { DEFAULT_STYLES_CONFIG } from '../../config/defaults.js';
@@ -1523,17 +1523,17 @@ function collectUndefinedClassCandidates(
  *  gates): the class may be defined by a mechanism the tool does not read. */
 function flagUnresolvedClasses(
   usageEntries: readonly StylesClassUsage[],
-  expander: TailwindClassResolver,
+  verdicts: TailwindClassVerdicts['byClass'],
   report: StylesViolationReporter,
   suggest: DefinedClassSuggester,
   emitDiagnostic: AnalysisContext<UndefinedClassNeeds>['emitDiagnostic'],
 ): Finding[] {
   const findings: Finding[] = [];
   for (const u of usageEntries) {
-    const resolved = expander.resolve(u.className);
-    if (resolved.valid) continue;
+    const verdict = verdicts[u.className];
+    if (verdict?.valid) continue;
 
-    const nearest = suggest(expander.stripVariantPrefix(u.className));
+    const nearest = suggest(verdict?.stripped ?? u.className);
     if (nearest) {
       findings.push(nearMissClassFinding(report, { filePath: u.filePath, line: u.line, className: u.className }, nearest));
       continue;
@@ -1592,16 +1592,40 @@ export const undefinedClassRule: RuleDefinition<UndefinedClassNeeds> = {
     { key: 'clean', description: 'The class is defined in a read stylesheet or resolved utility set — not undefined.' },
     { key: 'undefined', description: 'The class is not defined in any read stylesheet or resolved utility set.' },
   ],
-  async analyze(ctx): Promise<Finding[]> {
-    const classUsage = flattenClassUsage(ctx.facts['style-declarations']);
-    const definedClasses = ctx.facts['defined-classes'];
+  /** Ask the project's Tailwind setup about every class no read stylesheet
+   *  defines, before analyze: the compile probe is an external tool, so its
+   *  answers reach the rule as data. */
+  async prepare(ctx): Promise<TailwindClassVerdicts> {
+    const { unresolved } = undefinedClassUsages(ctx.facts);
+    const cfg = resolveUndefinedClassConfig(ctx.thresholds);
+    const expander = await ctx.tailwindClasses({
+      customClasses: cfg.tailwindClasses ? new Set(cfg.tailwindClasses) : undefined,
+    });
+    const setup = {
+      configFailed: expander.configFailed,
+      configFailureReason: expander.configFailureReason,
+      hasTailwindConfig: expander.hasTailwindConfig,
+      tailwindConfigPath: expander.tailwindConfigPath,
+    };
+    if (expander.configFailed && expander.hasTailwindConfig) return { ...setup, byClass: {} };
+    // Batch-probe the genuinely undefined names (mirrors the legacy
+    // `detectUndefinedClasses` step 3): `resolve()` only reads the probe cache,
+    // so without this the compile-probe never runs and every utility resolves
+    // invalid, sending them all to the near-miss suggester.
+    if (unresolved.length > 0 && expander.probeReady) {
+      await expander.validateBatch(unresolved.map((u) => u.className));
+    }
+    const byClass: TailwindClassVerdicts['byClass'] = {};
+    for (const u of unresolved) {
+      byClass[u.className] ??= { ...expander.resolve(u.className), stripped: expander.stripVariantPrefix(u.className) };
+    }
+    return { ...setup, byClass };
+  },
+  analyze(ctx): Finding[] {
+    const { usageEntries, unresolved, definedClasses, definedSet } = undefinedClassUsages(ctx.facts);
     // The parity test drives the rule with a raw ctx that omits the corpus fact;
     // default it so the rule degrades to a plain undefined-class result there.
     const unread = ctx.facts['unread-style-sources'] ?? [];
-
-    const { usageEntries } = collectUndefinedClassCandidates(classUsage, new Set());
-    const definedSet = new Set(definedClasses.map((d) => d.className));
-    const unresolved = usageEntries.filter((u) => !definedSet.has(u.className));
 
     // Directive H — emit each candidate class usage with the disposition the
     // classifier assigns: defined → `clean`, otherwise `undefined`.
@@ -1614,11 +1638,8 @@ export const undefinedClassRule: RuleDefinition<UndefinedClassNeeds> = {
       });
     }
 
-    const cfg = resolveUndefinedClassConfig(ctx.thresholds);
-    if (!ctx.tailwindClasses) throw new Error('styles/undefined-class: no Tailwind class resolver in the analysis context');
-    const expander = await ctx.tailwindClasses({
-      customClasses: cfg.tailwindClasses ? new Set(cfg.tailwindClasses) : undefined,
-    });
+    const verdicts = ctx.prepared as TailwindClassVerdicts | undefined;
+    if (!verdicts) throw new Error('styles/undefined-class: analyze ran without its prepare step (no Tailwind verdicts)');
 
     // Fail-open (Spec 22 R1.3) — when the compile-probe cannot validate (no
     // tailwindcss available to compile against) but Tailwind is present on disk
@@ -1627,31 +1648,23 @@ export const undefinedClassRule: RuleDefinition<UndefinedClassNeeds> = {
     // outright, report `undefined-class-disabled` on the diagnostic channel —
     // byte-identical to the deleted legacy `initTailwindProbe` — so a rule that
     // cannot run says so rather than going silent.
-    if (expander.configFailed && expander.hasTailwindConfig) {
+    if (verdicts.configFailed && verdicts.hasTailwindConfig) {
       ctx.emitDiagnostic?.({
         analyzerName: 'styles',
         kind: 'undefined-class-disabled',
         message:
-          `Tailwind probe unavailable (${expander.configFailureReason ?? 'unknown error'}) — ` +
+          `Tailwind probe unavailable (${verdicts.configFailureReason ?? 'unknown error'}) — ` +
           `undefined-class detection skipped. Classes defined only in Tailwind ` +
           `config will not be checked. Install tailwindcss in the project ` +
           `for full class validation.`,
-        file: expander.tailwindConfigPath ?? join(ctx.projectRoot, 'package.json'),
+        file: verdicts.tailwindConfigPath ?? join(ctx.projectRoot, 'package.json'),
         line: 1,
-        details: { configFailureReason: expander.configFailureReason ?? 'unknown error' },
+        details: { configFailureReason: verdicts.configFailureReason ?? 'unknown error' },
       });
       return [];
     }
 
-    // Batch-probe the genuinely undefined names (mirrors the legacy
-    // `detectUndefinedClasses` step 3): `resolve()` only reads the probe cache,
-    // so without this the compile-probe never runs and every utility resolves
-    // invalid, sending them all to the near-miss suggester.
-    if (unresolved.length > 0 && expander.probeReady) {
-      await expander.validateBatch(unresolved.map((u) => u.className));
-    }
-
-    const findings = flagUnresolvedClasses(unresolved, expander, makeFinding, suggestDefinedClass(definedClasses), ctx.emitDiagnostic);
+    const findings = flagUnresolvedClasses(unresolved, verdicts.byClass, makeFinding, suggestDefinedClass(definedClasses), ctx.emitDiagnostic);
 
     // Spec 45 R5 — "undefined" reads as "not defined in any *read* stylesheet":
     // attach the unread-source list so a near-miss typo names the dialect(s) the
@@ -1667,6 +1680,22 @@ export const undefinedClassRule: RuleDefinition<UndefinedClassNeeds> = {
     return findings;
   },
 };
+
+/**
+ * The class usages undefined-class judges and which of them no read
+ * stylesheet defines — the same selection for prepare and analyze.
+ *
+ * @param facts - The rule's facts.
+ * @returns The candidate usages, the undefined ones, and the defined catalog.
+ */
+function undefinedClassUsages(facts: AnalysisContext<UndefinedClassNeeds>['facts']) {
+  const classUsage = flattenClassUsage(facts['style-declarations']);
+  const definedClasses = facts['defined-classes'];
+  const { usageEntries } = collectUndefinedClassCandidates(classUsage, new Set());
+  const definedSet = new Set(definedClasses.map((d) => d.className));
+  const unresolved = usageEntries.filter((u) => !definedSet.has(u.className));
+  return { usageEntries, unresolved, definedClasses, definedSet };
+}
 
 /** The eight pure-data styles rules this slice migrates, in registry order.
  *  `undefined-class` is exported separately (`undefinedClassRule`) — its

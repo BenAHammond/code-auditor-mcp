@@ -122,3 +122,38 @@ describe('undefined-class coverage-gap reframe (Spec 45 R5 + Spec 22)', () => {
     expect(gap, 'expected an undefined-class-not-found diagnostic').toBeDefined();
   });
 });
+
+describe('undefined-class asks the project\'s Tailwind setup before calling a class missing', () => {
+  let testDir: string;
+
+  afterEach(async () => {
+    if (testDir) await rm(testDir, { recursive: true, force: true });
+  });
+
+  it('a built-in Tailwind utility is valid, even one letter from a defined class', async () => {
+    testDir = await mkdtemp(path.join(tmpdir(), 'ca-undef-tw-'));
+    await mkdir(path.join(testDir, 'src'), { recursive: true });
+    // `container` is one letter from the stylesheet's `containe`, so without
+    // the setup's answer (a built-in utility) it would be flagged as a typo of
+    // it. `containr` has no such answer and is flagged.
+    await writeFile(path.join(testDir, 'src', 'Card.tsx'), [
+      'export function Card() {',
+      '  return (',
+      '    <>',
+      '      <div className="container">utility</div>',
+      '      <div className="containr">typo</div>',
+      '    </>',
+      '  );',
+      '}',
+    ].join('\n'), 'utf-8');
+    await writeFile(path.join(testDir, 'src', 'styles.css'), '.containe { color: red; }\n', 'utf-8');
+
+    const result = await runAudit({ projectRoot: testDir });
+    const flagged = (result.analyzerResults['styles']?.violations ?? [])
+      .filter((v) => v.rule === 'styles/undefined-class')
+      .map((v) => (v.message.match(/"([^"]+)"/) ?? [])[1])
+      .sort();
+
+    expect(flagged).toEqual(['containr']);
+  });
+});

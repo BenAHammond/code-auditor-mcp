@@ -270,6 +270,21 @@ export interface DefinedClassRef {
 /**
  * Result of resolving a Tailwind utility class against the validation pipeline.
  */
+/** What the project's Tailwind setup answered about the class names no read
+ *  stylesheet defines — undefined-class's prepared data (plain JSON). */
+export interface TailwindClassVerdicts {
+  /** The setup was found but could not be loaded. */
+  readonly configFailed: boolean;
+  /** Why it could not be loaded, when it failed. */
+  readonly configFailureReason: string | null;
+  /** The project has a Tailwind setup. */
+  readonly hasTailwindConfig: boolean;
+  /** The setup's config file, when there is one. */
+  readonly tailwindConfigPath: string | null;
+  /** Each asked class name: its resolution and the name without variant prefixes. */
+  readonly byClass: Record<string, UtilityClassResolution & { stripped: string }>;
+}
+
 export interface UtilityClassResolution {
   /** Is this a known/valid utility class? */
   valid: boolean;

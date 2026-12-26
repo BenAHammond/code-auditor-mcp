@@ -21,6 +21,7 @@
 
 import { formatFor, formatTraits } from './formats.js';
 import { tailwindClassesFor } from './tailwindClasses.js';
+import { analyzeRule } from './analyzeRule.js';
 import { LanguageRegistry } from '../languages/LanguageRegistry.js';
 import type { Dialect, DynamicSqlFact, QuerySiteFact } from '../facts/sql.js';
 import { fileProducerFor, CORPUS_PRODUCERS, PRODUCERS } from './producers.js';
@@ -183,7 +184,7 @@ async function analyzeWithRules(
 ): Promise<Finding[]> {
   const findings: Finding[] = [];
   for (const rule of rules) {
-    findings.push(...(await rule.analyze({ facts: scopedToRule(rule, facts), formats, thresholds, projectRoot, tailwindClasses: tailwindClassesFor(projectRoot) } as never)));
+    findings.push(...(await analyzeRule(rule, { facts: scopedToRule(rule, facts), formats, thresholds, projectRoot } as never, { tailwindClasses: tailwindClassesFor(projectRoot) })));
   }
   return findings;
 }

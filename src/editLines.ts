@@ -222,9 +222,27 @@ export function editedFileDiffs(projectRoot: string, include: (file: string) => 
     // A file the edit creates is not in `git diff`: every line of it is added.
     // (A test moved into a new file lands here; without it the move reads as a removal.)
     const seen = new Set(tracked.map((d) => d.file));
-    return [...tracked, ...untrackedFileDiffs(cwd).filter((d) => !seen.has(d.file) && include(d.file))];
+    const withText = tracked.map((d): FileDiff => ({ ...d, after: d.deleted ? '' : textAfterEdit(d.file) }));
+    return [...withText, ...untrackedFileDiffs(cwd).filter((d) => !seen.has(d.file) && include(d.file))];
   } catch {
     return [];
+  }
+}
+
+/**
+ * A file's current text, '' when it is gone (the edit removed it or a
+ * path segment is no longer a directory). Any other read failure throws.
+ *
+ * @param file - The absolute path.
+ * @returns The text after the edit.
+ */
+function textAfterEdit(file: string): string {
+  try {
+    return fs.readFileSync(file, 'utf8');
+  } catch (err) {
+    const code = (err as NodeJS.ErrnoException).code;
+    if (code === 'ENOENT' || code === 'ENOTDIR') return '';
+    throw err;
   }
 }
 
@@ -272,6 +290,6 @@ function untrackedFileDiffs(cwd: string): FileDiff[] {
     }
     const lines = text.split('\n');
     if (lines[lines.length - 1] === '') lines.pop();
-    return [{ file, removed: [], added: lines.map((t, i) => ({ line: i + 1, text: t })) }];
+    return [{ file, removed: [], added: lines.map((t, i) => ({ line: i + 1, text: t })), after: text }];
   });
 }

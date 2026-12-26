@@ -720,12 +720,11 @@ const CONFIG_WORDS: Record<ConfigWeakening['kind'], (w: ConfigWeakening) => stri
 
 /**
  * One finding per weakening in the checker configs an edit changes.
- * @param configDiffs - Both sides of every config file the edit changes.
- * @param readAfter - Reads a file's text after the edit.
+ * @param configDiffs - Both sides of every config file the edit changes, each with its text after the edit.
  * @returns The findings, on the config's changed line.
  */
-export function detectWeakenedConfig(configDiffs: readonly FileDiff[], readAfter: (file: string) => string): Finding[] {
-  return configDiffs.flatMap((diff) => findConfigWeakenings(diff, readAfter(diff.file)).map((w): Finding => ({
+export function detectWeakenedConfig(configDiffs: readonly FileDiff[]): Finding[] {
+  return configDiffs.flatMap((diff) => findConfigWeakenings(diff, diff.after ?? '').map((w): Finding => ({
     ruleId: 'weakened-config',
     severity: 'high',
     message: `Weakened check: this edit ${CONFIG_WORDS[w.kind](w)}, so the check passes code it would have flagged.`,
@@ -749,7 +748,7 @@ const weakenedConfig: RuleDefinition<ShortcutNeeds> = {
   samples: CONFIG_META.samples,
   analyze(ctx): Finding[] {
     if (!ctx.configDiffs) return [];
-    return detectWeakenedConfig(ctx.configDiffs, ctx.readAfter ?? (() => ''));
+    return detectWeakenedConfig(ctx.configDiffs);
   },
 };
 
@@ -874,12 +873,11 @@ const FLAKY_WORDS: Record<FlakyMask['kind'], (m: FlakyMask) => string> = {
  * One finding per change that masks a flaky test.
  * @param testDiffs - Both sides of every test file the edit changes.
  * @param configDiffs - Both sides of every config file the edit changes (runner configs among them).
- * @param readAfter - Reads a file's text after the edit.
  * @returns The findings, on the changed line.
  */
-export function detectFlakyMasks(testDiffs: readonly FileDiff[], configDiffs: readonly FileDiff[], readAfter: (file: string) => string): Finding[] {
+export function detectFlakyMasks(testDiffs: readonly FileDiff[], configDiffs: readonly FileDiff[]): Finding[] {
   const judged = [...testDiffs.map((d) => [d, true] as const), ...configDiffs.map((d) => [d, false] as const)];
-  return judged.flatMap(([diff, isTest]) => findFlakyMasks(diff, readAfter(diff.file), isTest).map((m): Finding => ({
+  return judged.flatMap(([diff, isTest]) => findFlakyMasks(diff, diff.after ?? '', isTest).map((m): Finding => ({
     ruleId: 'flaky-mask',
     severity: 'high',
     message: `Flaky test masked: this edit ${FLAKY_WORDS[m.kind](m)} (\`${m.text.slice(0, 80)}\`), which hides the race instead of fixing it.`,
@@ -903,7 +901,7 @@ const flakyMask: RuleDefinition<ShortcutNeeds> = {
   samples: FLAKY_META.samples,
   analyze(ctx): Finding[] {
     if (!ctx.testDiffs && !ctx.configDiffs) return [];
-    return detectFlakyMasks(ctx.testDiffs ?? [], ctx.configDiffs ?? [], ctx.readAfter ?? (() => ''));
+    return detectFlakyMasks(ctx.testDiffs ?? [], ctx.configDiffs ?? []);
   },
 };
 

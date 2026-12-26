@@ -26,7 +26,8 @@
  */
 
 import { tailwindClassesFor } from './tailwindClasses.js';
-import { promises as fs, readFileSync } from 'fs';
+import { analyzeRule } from './analyzeRule.js';
+import { promises as fs } from 'fs';
 import { MIGRATED_RULES } from './rules/registry.js';
 import { fileProducerFor, PRODUCERS, CORPUS_PRODUCERS } from './producers.js';
 import { oracleShortfall } from './oracles.js';
@@ -84,17 +85,6 @@ export function tailwindThemeFragment(projectRoot: string): StyleDeclarationsFil
  * (`incomplete`). A file is recorded against a fact kind when its parse failed
  * (no producer for that kind could run on it) or a producer threw on it (§3.3).
  */
-/** A file's current text, '' when the edit deleted it: the rules' window on edited files. */
-function readAfterEdit(file: string): string {
-  try {
-    return readFileSync(file, 'utf8');
-  } catch (err) {
-    const code = (err as NodeJS.ErrnoException).code;
-    if (code === 'ENOENT' || code === 'ENOTDIR') return '';
-    throw err;
-  }
-}
-
 export interface PhaseModelResult {
   findings: Finding[];
   /** §15 — coverage diagnostics a rule emitted through `ctx.emitDiagnostic`
@@ -1034,9 +1024,7 @@ async function analyzeAll(
       testDiffs: infra?.testDiffs,
       configDiffs: infra?.configDiffs,
       deletedFiles: infra?.deletedFiles,
-      readAfter: readAfterEdit,
       testGlobs: infra?.testGlobs ?? DEFAULT_TEST_GLOBS,
-      tailwindClasses: tailwindClassesFor(infra.projectRoot),
       // §15 — a rule that cannot run pushes its coverage diagnostic onto the
       // run's single diagnostic channel; collected here and carried out on the
       // result rather than left to each rule's private return shape.
@@ -1055,7 +1043,7 @@ async function analyzeAll(
     // wrappers no longer run for migrated rules). Records the full async analyze
     // under the rule's ID so the gate's per-rule breakdown reports the dominant
     // rule again, not `(no rules recorded)`.
-    const ruleFindings = await withRuleTimingAsync(rule.id, () => rule.analyze(ctx as never)) as readonly Finding[];
+    const ruleFindings = await withRuleTimingAsync(rule.id, () => analyzeRule(rule, ctx as never, { tailwindClasses: tailwindClassesFor(infra.projectRoot) })) as readonly Finding[];
     appendAll(findings, rule.judgesEdits ? onEditLines(ruleFindings, infra?.editLines, deletedTests) : ruleFindings);
   }
   return { findings, diagnostics, candidates };
