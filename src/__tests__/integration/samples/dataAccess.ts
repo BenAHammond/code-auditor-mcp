@@ -319,6 +319,16 @@ export async function listNotifications(workspaceId: number) {
     ],
     invalid: [
       {
+        name: 'a configured tenant table with no DDL names the tenant-column vocabulary in a sentence that reads',
+        path: 'users.ts',
+        code: "import { Pool } from 'pg';\nconst pool = new Pool();\n\n/** One user by email. */\nexport async function byEmail(email: string) {\n  return pool.query('SELECT name FROM users WHERE email = $1', [email]);\n}\n",
+        ownProject: true,
+        dependencies: { pg: '^8.11.0' },
+        config: { 'data-access': { orgFilterTables: ['users'] } },
+        count: 1,
+        mentions: ['has no predicate on the tenant column ('],
+      },
+      {
         name: 'DROP CONSTRAINT takes back a UNIQUE: the per-organization key is no natural-key lookup',
         path: 'mappings.ts',
         code: PG_BY_PRODUCT_RAW,
@@ -328,7 +338,7 @@ export async function listNotifications(workspaceId: number) {
         count: 1,
         // The message alone says what reaches other tenants and the fix.
         // The TypeScript reader does not record whether the WHERE value is the caller's, so the message does not claim it.
-        mentions: ['no `organization_id` predicate', 'filters only by product_raw', 'the matching rows of every tenant'],
+        mentions: ['no predicate on `organization_id`', 'filters only by product_raw', 'the matching rows of every tenant'],
       },
       {
         name: 'a query with no WHERE in an anonymous callback names the callback by its line and says it filters on no column',
@@ -349,7 +359,7 @@ export function registerExport(schedule: (job: () => Promise<unknown>) => void) 
         dependencies: { pg: '^8.11.0' },
         count: 1,
         // A reader finds the function by its line; an internal coordinate key or "filters only by nothing" names nothing.
-        mentions: ['no `organization_id` predicate', CALLBACK_AT_LINE_7, 'the matching rows of every tenant'],
+        mentions: ['no predicate on `organization_id`', CALLBACK_AT_LINE_7, 'the matching rows of every tenant'],
       },
       {
         name: 'a query that is the expression body of a one-line arrow is judged, not hidden by the call it is passed to',
@@ -410,7 +420,7 @@ func SetNote(ctx context.Context, db *sql.DB, id int64, body string) error {
         // The harness's root package.json names the dialect (case files live under src/).
         dependencies: { pg: '^8.11.0' },
         count: 1,
-        mentions: ['no `tenant_id` predicate', 'picks the row by its key (id), a value its caller passes', "another tenant's key changes that tenant's row"],
+        mentions: ['no predicate on `tenant_id`', 'picks the row by its key (id), a value its caller passes', "another tenant's key changes that tenant's row"],
       },
       {
         name: 'a const predicate on a non-tenant column',

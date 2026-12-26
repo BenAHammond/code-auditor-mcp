@@ -585,7 +585,7 @@ function criticalMessage(call: ResolvedQuery, tables: readonly string[], column:
   const reach = byKey
     ? `a caller holding another tenant's key ${verb} that tenant's row`
     : `it ${verb} the matching rows of every tenant`;
-  return `${on} has no ${column} predicate: ${picked}, so ${reach}.`;
+  return `${on} has no predicate on ${column}: ${picked}, so ${reach}.`;
 }
 
 /** The severe finding (not critical: no breach is proven) for a query that runs across every tenant: what was seen, and
