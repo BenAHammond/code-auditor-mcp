@@ -50,6 +50,10 @@ export const TOKEN_USE_CASES: CaseSamples = {
         { count: 1, mentions: ['`var(--radius-control)`'] }),
       own('a token of no known kind still matches', 'page.css', sheet('color', '#123456'), rootVars([['--brand', '#123456']]),
         { count: 1, mentions: ['`var(--brand)`'] }),
+      own('a shorthand is named as written (inset), one finding, not its longhand sides', 'page.css', sheet('inset', '3px'), rootVars([['--row-margin-y', '3px']]),
+        { count: 1, mentions: ['Token bypass: "3px" for "inset"', 'Replace "3px" with `var(--row-margin-y)`'] }),
+      own('a side written alone keeps its own name', 'page.css', sheet('top', '3px'), rootVars([['--row-margin-y', '3px']]),
+        { count: 1, mentions: ['Token bypass: "3px" for "top"'] }),
     ],
   },
   'styles/off-scale': {

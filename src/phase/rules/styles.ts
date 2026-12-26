@@ -594,11 +594,14 @@ export function buildTokenValueMap(
   return tokenValueMap;
 }
 
-/** The shorthand a longhand property is one side or corner of (`border-top-left-radius` → `border-radius`), or null. */
+/** The shorthand a longhand property is one side or corner of (`border-top-left-radius` → `border-radius`, `top` → `inset`), or null. */
 function shorthandOf(property: string): string | null {
   if (/^border-(top|bottom)-(left|right)-radius$/.test(property)) return 'border-radius';
   const side = /^(padding|margin|inset|scroll-margin|scroll-padding)-(top|right|bottom|left)$/.exec(property);
   if (side) return side[1];
+  // `inset` expands to the bare sides. Callers rename only a group of several
+  // longhands at one position, so a `top: 3px` written alone keeps its name.
+  if (/^(top|right|bottom|left)$/.test(property)) return 'inset';
   const edge = /^border-(top|right|bottom|left)-(width|style|color)$/.exec(property);
   if (edge) return `border-${edge[2]}`;
   return property === 'row-gap' || property === 'column-gap' ? 'gap' : null;
