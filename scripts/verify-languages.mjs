@@ -203,8 +203,10 @@ const goTestFindings = findingsForFile('sample_test.go');
 const LUA_RULES = new Set(['unreferenced-module', 'circular-dependency']);
 const luaFindings = findingsForFile('addon.lua');
 const foreignLuaFindings = luaFindings.filter((f) => !LUA_RULES.has(f.rule));
+// Dropped = listed under an accounting reason as not analyzed. A `partial`
+// entry (a language some rules do not cover yet) was analyzed by the rest.
 const luaAnalyzed = !Object.values(report.metadata?.fileAccounting?.reasons ?? {})
-  .some((r) => (r.files ?? []).some((f) => (f.filePath ?? '').endsWith('addon.lua')));
+  .some((r) => (r.files ?? []).some((f) => (f.filePath ?? '').endsWith('addon.lua') && !f.partial));
 
 console.log('');
 console.log('verify:languages — mixed-language fixture (.go + .ts + _test.go + .lua)');
