@@ -11,6 +11,7 @@
  * method's callee lives in an ancestor class.
  */
 
+import { goPackageScopeName, goPackageConstants } from './packageConstants.js';
 import { walkASTNodes, walkEach } from '../astWalk.js';
 import type { FunctionBlock } from '../../facts/symbols.js';
 import { functionBlocksOf, type BlockGrammar } from '../tree-sitter/blockStatements.js';
@@ -1253,6 +1254,16 @@ export class TreeSitterGoAdapter extends GoOptionalCapabilities implements Langu
    */
   siblingConstantDependencies(node: ASTNode, _ast: AST, _sourceCode: string): readonly string[] | null {
     return goSqlPackageNames(getRawNode(node));
+  }
+
+  /** A name this file declares nowhere: a package-level declaration in a sibling file. */
+  packageScopeName(identifierNode: ASTNode): string | null {
+    return goPackageScopeName(getRawNode(identifierNode));
+  }
+
+  /** The file's top-level literal string constants. */
+  packageConstants(ast: AST): Readonly<Record<string, string>> {
+    return goPackageConstants(getRawNode(ast.root));
   }
 
   /**

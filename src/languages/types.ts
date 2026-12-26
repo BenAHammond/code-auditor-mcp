@@ -623,6 +623,27 @@ export interface OptionalCapabilities {
   wholeValues?(identifierNode: ASTNode): ASTNode[] | null;
 
   /**
+   * The name an identifier use reaches when its file declares that name
+   * nowhere, so it names a package-level declaration in another file of the
+   * same package (Go: one namespace across a package's files). Null when the
+   * file declares the name, or the language has no such scope. The SQL value
+   * reader keeps such a name as a hole in a statement template, filled from
+   * the package's {@link packageConstants}.
+   *
+   * @param identifierNode - An identifier use.
+   */
+  packageScopeName?(identifierNode: ASTNode): string | null;
+
+  /**
+   * Every package-level constant this file declares whose value is one
+   * literal string, by name with that string's value: what another file of the
+   * package reads through {@link packageScopeName}.
+   *
+   * @param ast - The file's tree.
+   */
+  packageConstants?(ast: AST): Readonly<Record<string, string>>;
+
+  /**
    * Returns true if an interpolated expression is provably safe to embed in a
    * SQL string — a compile-time constant, quote-escaped sanitizer, ternary of
    * safe branches, static-array `.map().join()`, local function call with a

@@ -282,6 +282,13 @@ export async function findUser(email: string) {
         count: 1, mentions: [PDP_RESULTZ_UNKNOWN],
       },
       {
+        name: 'Go: a statement concatenating a constant declared in a sibling file of the package is read: it names an unknown table',
+        path: 'results.go', ownProject: true, dependencies: {},
+        code: 'package store\n\nimport "database/sql"\n\n// Clear removes the results.\nfunc Clear(db *sql.DB) error {\n\t_, err := db.Exec("DELETE FROM " + resultsTable + " WHERE id = $1", 1)\n\treturn err\n}\n',
+        files: { ...GO_PQ_FILES, 'tables.go': 'package store\n\nconst resultsTable = "pdp_resultz"\n' },
+        count: 1, mentions: [PDP_RESULTZ_UNKNOWN],
+      },
+      {
         name: 'Go: a query held in a variable set to a whole literal on each path is read as each: the second path names an unknown table',
         path: 'results.go', ownProject: true, dependencies: {},
         ...goHeldQuery('SELECT id FROM pdp_results', 'SELECT id FROM pdp_resultz WHERE commodity IS NOT NULL'),

@@ -12,7 +12,7 @@ import type { ProvenanceContext } from '../provenance/provenance.js';
 import { isReceiverRootArgument, resolveReceiverRoot } from '../provenance/receiverRoot.js';
 import type { RootResolutionEnv } from '../../core/provenance/rootClassification.js';
 import { OrmAdapterRegistry } from '../orm/index.js';
-import type { SchemaAnalyzerConfig, TableReference, UnresolvedQuery, SqlArgReading } from '../../facts/schema.js';
+import type { SchemaAnalyzerConfig, TableReference, UnresolvedQuery, SqlArgReading, SqlTemplatePart } from '../../facts/schema.js';
 import { DEFAULT_SQL_DIALECT, isSqlEvidence } from '../sql/sqlAst.js';
 import { methodWrapperKey } from '../vocabulary.js';
 
@@ -440,7 +440,22 @@ const MAX_SQL_VALUE_DEPTH = 16;
  * anywhere inside — or unreadable, with the reason when the reason is not simply
  * "an operand cannot be read".
  */
-type SqlValueReading = { readonly texts: readonly string[] } | { readonly unreadable: true; readonly reason?: string };
+type SqlValueReading =
+  | { readonly texts: readonly string[] }
+  | { readonly unreadable: true; readonly reason?: string; readonly template?: readonly SqlTemplatePart[] };
+
+/** An unreadable reading of one of several values a name or branch may hold,
+ *  without its template: filling it would read that one value as the whole,
+ *  dropping the others. */
+function wholeOnly(reading: SqlValueReading): SqlValueReading {
+  return 'template' in reading && reading.template ? { unreadable: true, ...(reading.reason ? { reason: reading.reason } : {}) } : reading;
+}
+
+/** An identifier its file declares nowhere, as a one-hole template; else plain unreadable. */
+function packageScopeHole(n: ASTNode, adapter: LanguageAdapter): SqlValueReading {
+  const name = adapter.packageScopeName?.(n) ?? null;
+  return name === null ? { unreadable: true } : { unreadable: true, template: [{ n: name }] };
+}
 
 /**
  * The operands of a `+` chain (`"a" + "b" + c`, parenthesized sub-chains
@@ -514,7 +529,7 @@ function readSqlValue(node: ASTNode, ast: AST, adapter: LanguageAdapter, sourceC
     const texts: string[] = [];
     for (const branch of [conditional.consequence, conditional.alternative]) {
       const r = readSqlValue(branch, ast, adapter, sourceCode, depth);
-      if (!('texts' in r)) return r;
+      if (!('texts' in r)) return wholeOnly(r);
       for (const t of r.texts) if (!texts.includes(t)) texts.push(t);
       if (texts.length > MAX_SQL_TEXTS) return tooManySqlTexts();
     }
@@ -532,7 +547,7 @@ function readSqlValue(node: ASTNode, ast: AST, adapter: LanguageAdapter, sourceC
   if (several) return readEachValue(several, ast, adapter, sourceCode, depth + 1);
   if (adapter.isIdentifier(n) && adapter.resolveLocalConstant && depth < MAX_SQL_VALUE_DEPTH) {
     const resolved = adapter.resolveLocalConstant(n, ast, sourceCode);
-    if (!resolved || resolved.initText === '__imported_constant__') return { unreadable: true };
+    if (!resolved || resolved.initText === '__imported_constant__') return packageScopeHole(n, adapter);
     // The constant's value node, not its initializer text: `"a" + x + "b"`
     // starts and ends with a quote but is not one literal.
     const value = resolved.valueNode ?? findDeclaratorValue(adapter.getNodeText(n, sourceCode).trim(), resolved.declLine, ast, adapter);
@@ -555,7 +570,7 @@ function readEachValue(values: readonly ASTNode[], ast: AST, adapter: LanguageAd
   const texts = new Set<string>();
   for (const v of values) {
     const reading = readSqlValue(v, ast, adapter, sourceCode, depth);
-    if (!('texts' in reading)) return reading;
+    if (!('texts' in reading)) return wholeOnly(reading);
     for (const t of reading.texts) if (t.trim()) texts.add(t);
   }
   return texts.size > 0 ? { texts: [...texts] } : { unreadable: true };
@@ -586,7 +601,7 @@ function joinSqlParts(
       const r = readSqlValue(part.value, ast, adapter, sourceCode, depth);
       if ('texts' in r) options = r.texts;
       else if ('scalar' in part && part.scalar && !r.reason) options = ['?'];
-      else return r;
+      else return r.template ? joinTemplate(parts, ast, adapter, sourceCode, depth) : r;
     }
     if (texts.length * options.length > MAX_SQL_TEXTS) return tooManySqlTexts();
     const next: string[] = [];
@@ -594,6 +609,28 @@ function joinSqlParts(
     texts = next;
   }
   return { texts };
+}
+
+/**
+ * The parts as one statement template: each part one text or a package-scope
+ * name. Unreadable with no template when any part has several texts or cannot
+ * be read at all.
+ */
+function joinTemplate(parts: readonly SqlPart[], ast: AST, adapter: LanguageAdapter, sourceCode: string, depth: number): SqlValueReading {
+  const template: SqlTemplatePart[] = [];
+  const push = (part: SqlTemplatePart): void => {
+    const last = template[template.length - 1];
+    if (typeof part === 'string' && typeof last === 'string') template[template.length - 1] = last + part;
+    else template.push(part);
+  };
+  for (const part of parts) {
+    if ('text' in part) { push(part.text); continue; }
+    const r = readSqlValue(part.value, ast, adapter, sourceCode, depth);
+    if ('texts' in r && r.texts.length === 1) push(r.texts[0]);
+    else if (!('texts' in r) && r.template) r.template.forEach(push);
+    else return { unreadable: true };
+  }
+  return { unreadable: true, template };
 }
 
 function tooManySqlTexts(): SqlValueReading {
@@ -640,7 +677,7 @@ function resolvedFromReading(
       ? { sqlText: reading.texts[0], unresolved: null, sqlTexts: [...reading.texts] }
       : { sqlText: reading.texts[0], unresolved: null };
   }
-  return { sqlText: null, unresolved: { identifier, location, ...(reading.reason ? { reason: reading.reason } : {}) } };
+  return { sqlText: null, unresolved: { identifier, location, ...(reading.reason ? { reason: reading.reason } : {}), ...(reading.template ? { template: reading.template } : {}) } };
 }
 
 /** A value reading as a {@link SqlArgReading} (a wrapper's SQL position). */
@@ -648,7 +685,8 @@ function argReadingFromValue(reading: SqlValueReading, name: string): SqlArgRead
   if ('texts' in reading && reading.texts.length > 0) {
     return reading.texts.length > 1 ? { k: 'sqls', t: [...reading.texts] } : { k: 'sql', t: reading.texts[0] };
   }
-  return { k: 'expr', n: name, ...(!('texts' in reading) && reading.reason ? { why: reading.reason } : {}) };
+  if ('texts' in reading) return { k: 'expr', n: name };
+  return { k: 'expr', n: name, ...(reading.reason ? { why: reading.reason } : {}), ...(reading.template ? { tpl: reading.template } : {}) };
 }
 
 /**
@@ -873,8 +911,9 @@ function readCallSqlArgument(
 
   const resolved = adapter.resolveLocalConstant(identNode, ast, sourceCode);
   if (!resolved || resolved.initText === '__imported_constant__') {
-    // Imported constant (initText sentinel) or unresolvable identifier.
-    return { sqlText: null, unresolved: { identifier, location } };
+    // Imported constant (initText sentinel) or unresolvable identifier; a name
+    // its file declares nowhere is a hole its package's constants may fill.
+    return resolvedFromReading(packageScopeHole(identNode, adapter), identifier, location);
   }
 
   // A constant bound to a literal, a conditional or a concatenation is read from
@@ -975,7 +1014,7 @@ function readSqlArgument(arg: ASTNode, ast: AST, adapter: LanguageAdapter, sourc
   const several = severalValues(arg, adapter);
   if (several) return argReadingFromValue(readEachValue(several, ast, adapter, sourceCode, 1), text);
   const resolved = adapter.resolveLocalConstant?.(arg, ast, sourceCode) ?? null;
-  if (!resolved || resolved.initText === '__imported_constant__') return { k: 'expr', n: text };
+  if (!resolved || resolved.initText === '__imported_constant__') return argReadingFromValue(packageScopeHole(arg, adapter), text);
   // The constant's value node, read as the SQL position of a direct call reads it.
   const constant = readConstantSqlValue(arg, resolved, ast, adapter, sourceCode);
   if (constant.reading) return argReadingFromValue(constant.reading, text);

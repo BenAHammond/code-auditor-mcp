@@ -23,7 +23,7 @@ import { repeatsPerItem, statementIsABatch } from '../languages/dataAccess/loopR
 import type { GuardSurface, ImportAliases } from '../languages/languageSupportTypes.js';
 import type { LoopQueryFact, ReceiverProvenanceFact, ResolvedQuery, UnresolvedQuerySite } from './types.js';
 import type { DataAccessCallCandidate, LoopQueryRawCandidate, GoCallOnResult } from '../facts/dataAccess.js';
-import type { DbCallCandidate, FunctionSpanFact, SchemaUsageCandidatesFact, SchemaUsageFact, StringFragmentFact, TableReference } from '../facts/schema.js';
+import type { DbCallCandidate, FunctionSpanFact, SchemaUsageCandidatesFact, SchemaUsageFact, SqlArgReading, SqlTemplatePart, StringFragmentFact, TableReference } from '../facts/schema.js';
 import type { ExportSymbolFact } from '../facts/imports.js';
 import type { GoPackageBindingFact } from '../facts/packageBindings.js';
 import type { QuerySiteCandidatesFact, QuerySiteFact, QuerySiteHandle, Dialect } from '../facts/sql.js';
@@ -650,7 +650,7 @@ function schemaUsageFiles(candidates: readonly SchemaUsageCandidatesFact[], reso
   const resolver = makeSpecifierResolver(withinFacts, projectRoot, tsconfig, resolution.scoped);
   const heritageResolver = heritageResolverFor(projectRoot, declaredTypePackages);
   const proof: NonDbProof = { resolve: resolver, analyzedFunctions: analyzedFunctionsOf(withinFacts) };
-  const files = candidates.map((cand): SchemaUsageFile => {
+  const files = withPackageConstants(candidates).map((cand): SchemaUsageFile => {
     const model = receiverModelFor(cand.format);
     const { language, catalog, dbProvenanced, bindings, bindingsByScope, packageEnv, interfaceFields } = model.fold({
       file: cand.file, fileScopedExtracts: extracts, packageScopedExtracts, packageBindingsByScope, seeds, activityByFile, sqlDialect, declaredTypePackages,
@@ -667,6 +667,72 @@ function schemaUsageFiles(candidates: readonly SchemaUsageCandidatesFact[], reso
   });
   const learned = learnedWrapperPositions(files);
   return files.map((f) => (f.env ? { cand: f.cand, env: withLearnedWrappers(f.env, learned.get(nameScope(f.cand))) } : f));
+}
+
+/**
+ * Each candidate with its statement templates filled from its name scope's
+ * package constants: a call whose every hole names a constant of the package
+ * reads as that statement, exactly as if the constant were in its own file. A
+ * name two files of the scope set to different values fills nothing.
+ *
+ * @param candidates The raw schema-usage candidates.
+ * @returns The candidates, each call with a filled template read as its SQL.
+ */
+function withPackageConstants(candidates: readonly SchemaUsageCandidatesFact[]): SchemaUsageCandidatesFact[] {
+  const byScope = new Map<string, Map<string, string | null>>();
+  for (const cand of candidates) {
+    if (!cand.packageConstants) continue;
+    const scope = byScope.get(nameScope(cand)) ?? new Map<string, string | null>();
+    byScope.set(nameScope(cand), scope);
+    for (const [name, value] of Object.entries(cand.packageConstants)) {
+      scope.set(name, scope.has(name) && scope.get(name) !== value ? null : value);
+    }
+  }
+  if (byScope.size === 0) return [...candidates];
+  return candidates.map((cand) => {
+    const constants = byScope.get(nameScope(cand));
+    if (!constants) return cand;
+    let changed = false;
+    const dbCalls = cand.dbCalls.map((call) => {
+      const filled = fillCall(call, constants);
+      if (filled !== call) changed = true;
+      return filled;
+    });
+    return changed ? { ...cand, dbCalls } : cand;
+  });
+}
+
+/** A template's statement with every hole filled, recording each value used
+ *  in `used`; null when a hole names no single known constant. */
+function fillTemplate(template: readonly SqlTemplatePart[], constants: ReadonlyMap<string, string | null>, used: Set<string>): string | null {
+  let text = '';
+  const values: string[] = [];
+  for (const part of template) {
+    if (typeof part === 'string') { text += part; continue; }
+    const value = constants.get(part.n);
+    if (value === undefined || value === null) return null;
+    text += value;
+    values.push(value);
+  }
+  for (const v of values) if (v) used.add(v);
+  return text;
+}
+
+/** The call with its own template and its arguments' templates filled. */
+function fillCall(call: DbCallCandidate, constants: ReadonlyMap<string, string | null>): DbCallCandidate {
+  const used = new Set<string>();
+  let out = call;
+  const own = call.unresolved?.template ? fillTemplate(call.unresolved.template, constants, used) : null;
+  if (own !== null) out = { ...out, sqlText: own, unresolved: null };
+  if (call.args?.some((a) => a?.k === 'expr' && a.tpl)) {
+    const args = call.args.map((a): SqlArgReading | null => {
+      if (a?.k !== 'expr' || !a.tpl) return a;
+      const text = fillTemplate(a.tpl, constants, used);
+      return text === null ? a : { k: 'sql', t: text };
+    });
+    out = { ...out, args } as DbCallCandidate;
+  }
+  return used.size > 0 ? ({ ...out, foreignTexts: [...used] } as DbCallCandidate) : out;
 }
 
 /** The scope a bare call's name resolves in: the package for a language whose
@@ -817,7 +883,7 @@ export function classifySchemaUsage(
       const admitted = admittedSqlTexts(call, env, sourceCode);
       const texts = admitted.length > 0 ? admitted : admittedPartialTexts(call, env);
       const parsed = texts.map(({ text, dialect }) =>
-        parseSqlTables(text, call.location, sourceCode, undefined, { dialect, dialectReason: null, resultRead: !call.resultDiscarded }).references,
+        parseSqlTables(text, call.location, sourceCode, undefined, { dialect, dialectReason: null, resultRead: !call.resultDiscarded, foreign: call.foreignTexts }).references,
       );
       const handed = call.calleeType === 'member' && call.handedHandle === true;
       for (const ref of mergeTextReadings(parsed)) {
@@ -924,7 +990,7 @@ export function classifyUnparseableSql(
     // here; its `unresolved` record is re-derived by `classifyUnresolvedQuerySites`.
     for (const call of cand.dbCalls) {
       const parsed = admittedSqlTexts(call, env, sourceCode).map(({ text, dialect }) =>
-        parseSqlTables(text, call.location, sourceCode, undefined, { dialect, dialectReason: sqlDialectReason ?? null }).unparseable,
+        parseSqlTables(text, call.location, sourceCode, undefined, { dialect, dialectReason: sqlDialectReason ?? null, foreign: call.foreignTexts }).unparseable,
       );
       for (const u of mergeTextReadings(parsed)) out.push({ ...u, file: cand.file });
     }

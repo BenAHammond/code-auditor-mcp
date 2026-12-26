@@ -147,6 +147,9 @@ export type DbCallCandidate =
       /** The adapter's `callResultDiscarded`: nothing reads what the call
        *  returns. Omitted when it does, or when the language cannot tell. */
       readonly resultDiscarded?: boolean;
+      /** Constant values a sibling file of the package supplied to this call's
+       *  SQL (its own or a wrapper position's), placed at the call. */
+      readonly foreignTexts?: readonly string[];
       /** Every argument read as it would read in a SQL position (`readSqlArguments`),
        *  so a wrapper's learned SQL parameter positions select the argument to
        *  check with no AST. Omitted when no argument could be SQL. */
@@ -166,6 +169,9 @@ export type DbCallCandidate =
       /** The adapter's `callResultDiscarded`: nothing reads what the call
        *  returns. Omitted when it does, or when the language cannot tell. */
       readonly resultDiscarded?: boolean;
+      /** Constant values a sibling file of the package supplied to this call's
+       *  SQL (its own or a wrapper position's), placed at the call. */
+      readonly foreignTexts?: readonly string[];
       /** The call's receiver root is a transaction handle its enclosing function was handed. */
       readonly handedHandle?: boolean;
       /** `sqlParameterOwner` — set on an unresolved call whose SQL argument is its
@@ -225,6 +231,9 @@ export type SchemaUsageCandidatesFact = {
   readonly ormWithKeys: readonly string[];
   readonly queryBuilderRefs: readonly SchemaUsageFact[];
   readonly collectionAdapterRefs: readonly SchemaUsageFact[];
+  /** The file's package-level literal string constants (`packageConstants`),
+   *  read into its package's statement templates. Omitted when none. */
+  readonly packageConstants?: Readonly<Record<string, string>>;
 };
 
 /**
@@ -302,7 +311,14 @@ export interface UnresolvedQuery {
    *  Read only for table usage, never as the whole statement. Omitted when no
    *  literal part reads. */
   partialTexts?: readonly string[];
+  /** The statement as literal text and names its file declares nowhere
+   *  (`packageScopeName`), to be filled from the package's constants; set only
+   *  when every other part reads as one text. */
+  template?: readonly SqlTemplatePart[];
 }
+
+/** One part of a statement template: literal text, or a package-scope name. */
+export type SqlTemplatePart = string | { readonly n: string };
 
 /**
  * How one argument of a bare call reads as SQL, were its position a wrapper's SQL
@@ -326,4 +342,4 @@ export type SqlArgReading =
   | { readonly k: 'sql'; readonly t: string }
   | { readonly k: 'sqls'; readonly t: readonly string[] }
   | { readonly k: 'param'; readonly n: string }
-  | { readonly k: 'expr'; readonly n: string; readonly why?: string };
+  | { readonly k: 'expr'; readonly n: string; readonly why?: string; readonly tpl?: readonly SqlTemplatePart[] };

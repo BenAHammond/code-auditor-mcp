@@ -391,6 +391,10 @@ export interface SqlReading {
   readonly dialect: Dialect | null;
   readonly dialectReason: string | null;
   readonly resultRead?: boolean;
+  /** Texts the statement took from outside this file (a package constant a
+   *  sibling file declares): found nowhere in the source, each is placed at
+   *  the statement's own location. */
+  readonly foreign?: readonly string[];
 }
 
 /**
@@ -429,7 +433,7 @@ export function parseSqlTables(
   allTables: Set<string> | undefined,
   reading: SqlReading,
 ): { references: TableReference[]; unparseable: UnparseableSql[] } {
-  const { dialect, dialectReason, resultRead = false } = reading;
+  const { dialect, dialectReason, resultRead = false, foreign = [] } = reading;
   const references: TableReference[] = [];
   const unparseable: UnparseableSql[] = [];
   const trimmed = sqlText.trim();
@@ -453,7 +457,7 @@ export function parseSqlTables(
   // concatenation of literals and constants, piece by piece; the normalized
   // parse input does not. An absent match is a bug, not a fallback — throw
   // rather than mis-place every reference onto a wrong line.
-  const toSource = anchorSqlText(sqlText, sourceCode, locationToOffset(sourceCode, baseLocation));
+  const toSource = anchorSqlText(sqlText, sourceCode, locationToOffset(sourceCode, baseLocation), foreign);
   if (toSource === null) {
     throw new Error(
       `parseSqlTables: SQL text not found in source — a table reference that cannot be anchored is a bug, not something to mis-place.`,
@@ -560,7 +564,7 @@ function anchorTable(
  * @param from The source offset of the call carrying the SQL.
  * @returns SQL-text offset to source offset, or null.
  */
-function anchorSqlText(sqlText: string, sourceCode: string, from: number): ((offset: number) => number) | null {
+function anchorSqlText(sqlText: string, sourceCode: string, from: number, foreign: readonly string[] = []): ((offset: number) => number) | null {
   // Both lookups are pure in the source, and a text built by concatenation
   // repeats its fragments (`' '` twenty thousand times): each distinct probe
   // scans the source once, not once per piece.
@@ -608,6 +612,13 @@ function anchorSqlText(sqlText: string, sourceCode: string, from: number): ((off
       const mid = Math.ceil((lo + hi) / 2);
       if (occurs(sqlText.slice(at, at + mid))) lo = mid;
       else hi = mid - 1;
+    }
+    // A text from another file sits at the statement's own location.
+    const outside = lo < rest ? foreign.find((t) => t.length > lo && sqlText.startsWith(t, at)) : undefined;
+    if (outside !== undefined) {
+      pieces.push({ at, abs: from });
+      at += outside.length;
+      continue;
     }
     if (lo === 0) {
       // A `?` the value reader spliced in for a host value (see joinSqlParts)

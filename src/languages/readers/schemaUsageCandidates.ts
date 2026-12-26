@@ -111,6 +111,7 @@ export function extractSchemaUsageCandidates(file: ReaderFile): SchemaUsageCandi
     .map((ref) => ({ key: ref.relation!, read: rehomeRef(ref, file) }));
   const ormWithKeys = [...new Set(allOrmRefs.filter((ref) => ref.withKey).map((ref) => ref.table))];
   const queryBuilderRefs = extractQueryBuilderRefs(ast, adapter, source).map((ref) => rehomeRef(ref, file));
+  const packageConstants = adapter.packageConstants?.(ast);
   const collectionAdapterRefs = extractCollectionAdapterRefs(ast, adapter, source).map((ref) =>
     rehomeRef(ref, file),
   );
@@ -238,6 +239,7 @@ export function extractSchemaUsageCandidates(file: ReaderFile): SchemaUsageCandi
       ormWithKeys,
       queryBuilderRefs,
       collectionAdapterRefs,
+      ...(packageConstants && Object.keys(packageConstants).length > 0 ? { packageConstants } : {}),
     },
   ];
 }

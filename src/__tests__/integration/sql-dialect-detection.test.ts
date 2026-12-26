@@ -105,6 +105,18 @@ async function brokenSqlMessages(name: string, files: Record<string, string>): P
   return diagnostics.filter((d) => d.message.startsWith('SQL statement')).map((d) => d.message);
 }
 
+/** A Go file's opening in package store: its imports (database/sql plus
+ *  `other`) and a Store type holding the handle. */
+const goStoreHeader = (other: string): string[] => [
+  'package store', '', 'import (', '\t"database/sql"', `\t${other}`, ')', '',
+  '// Store holds the handle.', 'type Store struct{ db *sql.DB }', '',
+];
+
+/** Store's `run` method, which sends its parameter to the handle as SQL. */
+const GO_STORE_RUN = [
+  '// run executes one statement.', 'func (s *Store) run(q string) error {', '\t_, err := s.db.Exec(q)', '\treturn err', '}', '',
+];
+
 /** The unresolved-query diagnostics' messages for the project at `proj`. */
 async function unresolvedIn(proj: string, name: string): Promise<string[]> {
   const out = path.join(root, `${name}-out`);
@@ -219,10 +231,9 @@ describe('SQL dialect detection from project manifests', () => {
     mkdirSync(path.join(proj, 'store'), { recursive: true });
     writeFileSync(path.join(proj, 'go.mod'), GO_MOD_PGX);
     writeFileSync(path.join(proj, 'store/store.go'), [
-      'package store', '', 'import (', '\t"database/sql"', '\t"os"', ')', '',
-      '// Store holds the handle.', 'type Store struct{ db *sql.DB }', '',
+      ...goStoreHeader('"os"'),
       '// Other is no store.', 'type Other struct{}', '',
-      '// run executes one statement.', 'func (s *Store) run(q string) error {', '\t_, err := s.db.Exec(q)', '\treturn err', '}', '',
+      ...GO_STORE_RUN,
       '// run records a label.', 'func (o *Other) run(label string) error { return nil }', '',
       '// Exec runs the statement named on the command line.', 'func (s *Store) Exec(o *Other) error {',
       '\tname := os.Args[2]', '\tif err := o.run(name); err != nil {', '\t\treturn err', '\t}',
@@ -238,16 +249,47 @@ describe('SQL dialect detection from project manifests', () => {
     mkdirSync(path.join(proj, 'store'), { recursive: true });
     writeFileSync(path.join(proj, 'go.mod'), GO_MOD_PGX);
     writeFileSync(path.join(proj, 'store/store.go'), [
-      'package store', '', 'import (', '\t"database/sql"', '\t"os"', ')', '',
-      '// Store holds the handle.', 'type Store struct{ db *sql.DB }', '',
+      ...goStoreHeader('"os"'),
       '// open returns a store.', 'func open(db *sql.DB) *Store { return &Store{db: db} }', '',
-      '// run executes one statement.', 'func (s *Store) run(q string) error {', '\t_, err := s.db.Exec(q)', '\treturn err', '}', '',
+      ...GO_STORE_RUN,
       '// Main runs the statement named on the command line.', 'func Main(db *sql.DB) error {',
       '\tst := open(db)', '\ttext := os.Args[1]', '\treturn st.run(text)', '}', '',
     ].join('\n'));
     const messages = await unresolvedIn(proj, 'gomethoduntyped');
     expect(messages).toHaveLength(1);
     expect(messages[0]).toContain("('q')");
+  }, 180_000);
+
+  it('a Go statement concatenating a constant from a sibling file is read; the same name from another package is not', async () => {
+    const proj = path.join(root, 'gosibling');
+    mkdirSync(path.join(proj, 'store'), { recursive: true });
+    mkdirSync(path.join(proj, 'other'), { recursive: true });
+    writeFileSync(path.join(proj, 'go.mod'), GO_MOD_PGX);
+    const clear = (pkg: string): string => `package ${pkg}\n\nimport "database/sql"\n\n// Clear removes the rows.\nfunc Clear(db *sql.DB) error {\n\t_, err := db.Exec("DELETE FROM names WHERE id IN (" + columns + ")")\n\treturn err\n}\n`;
+    writeFileSync(path.join(proj, 'store/clear.go'), clear('store'));
+    writeFileSync(path.join(proj, 'store/columns.go'), 'package store\n\nconst columns = "1, 2"\n');
+    writeFileSync(path.join(proj, 'other/clear.go'), clear('other'));
+    writeFileSync(path.join(proj, 'elsewhere.go'), 'package app\n\nconst columns = "3"\n');
+    const messages = await unresolvedIn(proj, 'gosibling');
+    expect(messages).toHaveLength(1);
+    expect(messages[0]).toContain('columns');
+  }, 180_000);
+
+  it('a Go name holding a sibling-file constant on one path and a runtime value on another stays unresolved', async () => {
+    const proj = path.join(root, 'gosiblingpaths');
+    mkdirSync(path.join(proj, 'store'), { recursive: true });
+    writeFileSync(path.join(proj, 'go.mod'), GO_MOD_PGX);
+    writeFileSync(path.join(proj, 'store/sql.go'), 'package store\n\nconst namesSQL = "SELECT id FROM names"\n');
+    writeFileSync(path.join(proj, 'store/store.go'), [
+      ...goStoreHeader('"strings"'),
+      ...GO_STORE_RUN,
+      '// Names reads the names, from production when asked.', 'func (s *Store) Names(prod bool) error {',
+      '\tquery := namesSQL', '\tif prod {', '\t\tquery = strings.ReplaceAll(query, "names", "prod.names")', '\t}',
+      '\treturn s.run(query)', '}', '',
+    ].join('\n'));
+    const messages = await unresolvedIn(proj, 'gosiblingpaths');
+    expect(messages).toHaveLength(1);
+    expect(messages[0]).toContain("('query')");
   }, 180_000);
 
   it('a Go call that carries no SQL (a connection, a ping, a transaction, a prepared statement\'s Exec) is not an unresolved query', async () => {
