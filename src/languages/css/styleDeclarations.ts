@@ -276,6 +276,8 @@ function findMatchingBrace(css: string, openIdx: number): number {
 /**
  * Strip all `/* ... *​/` block comments from a string, looping until none remain.
  * Handles multiple comments on a single line and incomplete (unclosed) comments.
+ * A comment's newlines are kept, so each line of the result is the same line of
+ * the input and a declaration's line can be counted from it.
  */
 function stripAllBlockComments(s: string): string {
   let result = '';
@@ -289,6 +291,7 @@ function stripAllBlockComments(s: string): string {
     result += remaining.slice(0, start);
     const end = remaining.indexOf('*/', start + 2);
     if (end === -1) break; // unclosed comment — discard the rest
+    result += remaining.slice(start, end).replace(/[^\n]/g, '');
     remaining = remaining.slice(end + 2);
   }
   return result;
@@ -302,8 +305,8 @@ function stripAllBlockComments(s: string): string {
  * @param ctx - Extraction context: `filePath` (project-relative path for the
  *   declaration), `mechanism` (the style mechanism the declarations come from),
  *   `selector` (the selector context for the block), `variantContext` (the
- *   variant context, or null when none), and `baseLine` (the source line offset
- *   of the block's first line).
+ *   variant context, or null when none), and `baseLine` (the source line the
+ *   block's text starts on: the line of its `{` or opening backtick).
  */
 export function extractDeclarationsFromBlock(
   block: string,
@@ -359,7 +362,7 @@ export function extractDeclarationsFromBlock(
             normalizedValue: { type: 'literal', value: applyValue },
             mechanism,
             filePath,
-            line: baseLine + lineInBlock,
+            line: baseLine + lineInBlock - 1,
             context: selector,
             variantContext,
             tokenRef: null,
@@ -392,7 +395,7 @@ export function extractDeclarationsFromBlock(
                 normalizedValue: exp.normalizedValue,
                 mechanism,
                 filePath,
-                line: baseLine + lineInBlock,
+                line: baseLine + lineInBlock - 1,
                 context: selector,
                 variantContext,
                 tokenRef: property.startsWith('--') ? property : (rawValue.trim().startsWith('var(') ? extractTokenRef(rawValue) : null),
