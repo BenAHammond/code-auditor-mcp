@@ -86,3 +86,31 @@ export const STYLE_CASES: CaseSamples = {
     ],
   },
 };
+
+/** A card component using `cls`, importing ./styles.css. */
+const cardUsing = (cls: string): string =>
+  `/** A card. */\nimport './styles.css';\nexport function Card() {\n  return <div className="${cls}">hi</div>;\n}\n`;
+
+/**
+ * The defined-classes catalog, shown through styles/undefined-class: a misspelt
+ * class is reported naming the defined class it nearly matches, so the near
+ * match is named only when the catalog harvested that definition. A class
+ * inside @media, a class with an attribute selector, and a class beside
+ * @keyframes percentages in a markup <style> are all harvested. Replaces the
+ * defined-classes keyframes unit spec.
+ */
+export const DEFINED_CLASS_CASES: CaseSamples = {
+  'styles/undefined-class': {
+    invalid: [
+      { name: 'a class defined inside @media is in the catalog', path: 'Card.tsx', ownProject: true,
+        code: cardUsing('responsive-crad'), files: { 'styles.css': '@media (min-width: 600px) {\n  .responsive-card { display: block; }\n}\n' },
+        count: 1, mentions: ['responsive-card'] },
+      { name: 'a class with an attribute selector is in the catalog, and the decimal in its value is not a class', path: 'Card.tsx', ownProject: true,
+        code: cardUsing('ratoi'), files: { 'styles.css': '.ratio[data-ratio="1.5"] { color: red; }\n.card { margin: 0.5rem; }\n' },
+        count: 1, mentions: ['ratio'] },
+      { name: 'a markup <style> class beside @keyframes percentages is in the catalog', path: 'Pulse.vue', ownProject: true,
+        code: '<template>\n  <div class="plse">hi</div>\n</template>\n\n<style>\n@keyframes beat {\n  0% { opacity: 0; }\n  15.8% { opacity: 0.5; }\n  to { opacity: 1; }\n}\n.pulse { animation: beat 1s; }\n</style>\n',
+        dependencies: { vue: '^3.0.0' }, count: 1, mentions: ['pulse'] },
+    ],
+  },
+};
