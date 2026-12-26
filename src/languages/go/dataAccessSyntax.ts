@@ -8,14 +8,14 @@ import type { ASTNode, LanguageAdapter } from '../types.js';
 import type { GoCallOnResult } from '../../facts/dataAccess.js';
 import type { DataAccessScanContext } from '../readers/dataAccessCandidates.js';
 import { NULL_HANDLE_IDENTITY } from '../readers/dataAccessSyntax.js';
-import type { DataAccessSyntax, HandleCallSiteIdentity } from '../readers/dataAccessSyntax.js';
+import type { BindingsOfCall, DataAccessSyntax, HandleCallSiteIdentity } from '../readers/dataAccessSyntax.js';
 import { getCallExpressionCallee, extractMemberExpressionProperty, getMemberExpressionReceiver } from '../provenance/provenance.js';
 import { resolveReceiverRoot } from '../provenance/receiverRoot.js';
 import { extractGoStaticSql, extractGoSqlTemplate, goHeldSqlSpan, extractGoSentSqlText } from './goStaticSql.js';
 import { getRawNode } from '../tree-sitter/rawNode.js';
 import type { GoResolutionEnv } from './goResolution.js';
 import { goEnclosingScope, classifyGoSelector, classifyGoRootIdentifier, isGoNonDbStdlibRoot, buildGoBindingEnv, buildGoImportMap } from './goResolution.js';
-import { goBindArgOrigins, goEnclosingParameters } from './goBindOrigins.js';
+import { goBindOrigins, goEnclosingParameters } from './goBindOrigins.js';
 import { goSecurityReviewed, GOSEC_SQL_RULES } from './goNolint.js';
 
 /** The call whose returned value a Go method is called on
@@ -75,12 +75,16 @@ export function goRootRejected(root: string, receiver: string, goEnv: GoResoluti
  * @param adapter - The file's language adapter.
  * @returns The bind-argument origins and enclosing parameters, each present only when read; `{}` for a node that is not a call.
  */
-export function goBindings(node: ASTNode, adapter: LanguageAdapter): { bindArgOrigins?: (number[] | null)[]; enclosingParameters?: string[] } {
+export function goBindings(node: ASTNode, adapter: LanguageAdapter): BindingsOfCall {
   if (adapter.getNodeType(node) !== 'call_expression') return {};
   const raw = getRawNode(node);
-  const origins = goBindArgOrigins(raw);
+  const bound = goBindOrigins(raw);
   const parameters = goEnclosingParameters(raw);
-  return { ...(origins ? { bindArgOrigins: origins } : {}), ...(parameters ? { enclosingParameters: parameters } : {}) };
+  return {
+    ...(bound ? { bindArgOrigins: bound.origins } : {}),
+    ...(bound && Object.keys(bound.calls).length > 0 ? { bindOriginCalls: bound.calls } : {}),
+    ...(parameters ? { enclosingParameters: parameters } : {}),
+  };
 }
 
 /**

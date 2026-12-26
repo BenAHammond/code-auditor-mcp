@@ -24,6 +24,24 @@ const TRACEABLE = /^[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)?$/;
  *   spreads a slice (`args...`).
  */
 export function goBindArgOrigins(call: GoSyntaxNode): (number[] | null)[] | null {
+  return goBindOrigins(call)?.origins ?? null;
+}
+
+/** The bind origins of a Go database call, with the called function's name
+ *  for each origin that is a call result (`entry, err := r.base.CreateInTx(…)`
+ *  → line ↦ `CreateInTx`) rather than a `.Scan`. */
+export interface GoBindOrigins {
+  readonly origins: (number[] | null)[];
+  readonly calls: Record<number, string>;
+}
+
+/**
+ * The origins of each value a Go database call binds, and which origins are
+ * results of a call to another function.
+ * @param call The database method's `call_expression`.
+ * @returns See goBindArgOrigins; `calls` maps an origin line to the name of the function whose result is the value's only assignment. Null when the call binds nothing or spreads a slice.
+ */
+export function goBindOrigins(call: GoSyntaxNode): GoBindOrigins | null {
   const sql = goSqlArgument(call);
   const fn = enclosingFunction(call);
   if (!sql || !fn) return null;
@@ -32,7 +50,8 @@ export function goBindArgOrigins(call: GoSyntaxNode): (number[] | null)[] | null
   const bound = at < 0 ? [] : args.slice(at + 1);
   if (bound.length === 0 || /\.\.\.\s*\)\s*$/.test(call.childForFieldName('arguments')?.text ?? '')) return null;
   const line = call.startPosition.row + 1;
-  return bound.map((a) => scannedOnlyFrom(unparen(a).text, fn, line));
+  const calls: Record<number, string> = {};
+  return { origins: bound.map((a) => scannedOnlyFrom(unparen(a).text, fn, line, calls)), calls };
 }
 
 /**
@@ -46,8 +65,10 @@ export function goEnclosingParameters(call: GoSyntaxNode): string[] | null {
 }
 
 /** The lines of the calls whose `.Scan(&path)` is `path`'s only write in `fn`,
- *  all before `line`; null otherwise. */
-function scannedOnlyFrom(path: string, fn: GoSyntaxNode, line: number): number[] | null {
+ *  or of the one call whose result is assigned to `path`'s root
+ *  (`entry, err := f(…)`, recorded in `calls` with the callee's name), all
+ *  before `line`; null otherwise. */
+function scannedOnlyFrom(path: string, fn: GoSyntaxNode, line: number, calls: Record<number, string>): number[] | null {
   if (!TRACEABLE.test(path)) return null;
   const root = path.split('.')[0];
   if (parameterNames(fn).has(root)) return null;
@@ -62,7 +83,14 @@ function scannedOnlyFrom(path: string, fn: GoSyntaxNode, line: number): number[]
       if (origin === null) other = true;
       else origins.add(origin);
     } else if (n.type === 'assignment_statement' || n.type === 'short_var_declaration') {
-      if (writtenNames(n.childForFieldName('left')).some((t) => t === path || t === root)) other = true;
+      const written = writtenNames(n.childForFieldName('left'));
+      if (!written.some((t) => t === path || t === root)) return;
+      const result = written.indexOf(root) === 0 ? callResult(n) : null;
+      if (result === null) other = true;
+      else {
+        origins.add(result.line);
+        calls[result.line] = result.callee;
+      }
     } else if (n.type === 'var_spec') {
       if (n.childForFieldName('value') && n.namedChildren.some((c) => c.type === 'identifier' && c.text === root)) other = true;
     } else if (n.type === 'range_clause') {
@@ -71,6 +99,20 @@ function scannedOnlyFrom(path: string, fn: GoSyntaxNode, line: number): number[]
   });
   if (other || origins.size === 0 || [...origins].some((o) => o >= line)) return null;
   return [...origins].sort((a, b) => a - b);
+}
+
+/** `v, err := recv.F(…)` / `v := F(…)`: the line and name of the one call on
+ *  the right, when the right side is exactly that call; else null. */
+function callResult(statement: GoSyntaxNode): { line: number; callee: string } | null {
+  const right = statement.childForFieldName('right');
+  const values = right?.type === 'expression_list' ? right.namedChildren : right ? [right] : [];
+  if (values.length !== 1) return null;
+  const call = unparen(values[0]);
+  if (call.type !== 'call_expression') return null;
+  const callee = call.childForFieldName('function');
+  const name = callee?.type === 'selector_expression' ? callee.childForFieldName('field')?.text
+    : callee?.type === 'identifier' ? callee.text : undefined;
+  return name ? { line: call.startPosition.row + 1, callee: name } : null;
 }
 
 /** The line of the query call `&v` is scanned from (`q(…).Scan(&v)`), or null

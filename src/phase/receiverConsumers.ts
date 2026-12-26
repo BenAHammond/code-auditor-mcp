@@ -1074,6 +1074,7 @@ function buildDataAccessCall(
     sqlWhereColumns: sqlAstNode ? [...whereColumnRefs(sqlAstNode)] : cand.templateWhereColumns ? [...cand.templateWhereColumns] : null,
     sqlSelectedColumns: sqlAstNode ? [...selectedColumns(sqlAstNode)] : null,
     ...(sqlAstNode && cand.bindArgOrigins ? { whereKeyPlaceholders: whereKeyPlaceholders(sqlAstNode), bindArgOrigins: cand.bindArgOrigins } : {}),
+    ...(sqlAstNode && cand.bindOriginCalls ? { bindOriginCalls: cand.bindOriginCalls } : {}),
     ...(sqlAstNode && cand.enclosingParameters ? { enclosingParameters: cand.enclosingParameters, whereBindsCallerValue: whereBindsCallerValue(sqlAstNode) } : {}),
     hasParameterizedQuery: security.parameterized,
     hasSqlInjectionRisk: injectionRisk,

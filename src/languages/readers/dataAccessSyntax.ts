@@ -130,5 +130,13 @@ export interface DataAccessSyntax {
    *  one of the unproven values (`sites`: the call, then each value's node). */
   reviewedSqlSplice(sites: readonly ASTNode[], lines: readonly string[]): boolean;
   /** Where each bound value comes from, and the enclosing function's parameters. */
-  bindings(node: ASTNode, adapter: LanguageAdapter): { bindArgOrigins?: (number[] | null)[]; enclosingParameters?: string[] };
+  bindings(node: ASTNode, adapter: LanguageAdapter): BindingsOfCall;
+}
+
+/** Where the values a database call binds come from (see
+ *  DataAccessCallCandidate.bindArgOrigins / bindOriginCalls / enclosingParameters). */
+export interface BindingsOfCall {
+  bindArgOrigins?: (number[] | null)[];
+  bindOriginCalls?: Record<number, string>;
+  enclosingParameters?: string[];
 }

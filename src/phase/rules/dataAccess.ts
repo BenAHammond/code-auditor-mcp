@@ -617,20 +617,40 @@ function acrossTenantsFinding(call: ResolvedQuery, tables: readonly string[], co
  * only ever scanned from tenant-scoped reads (`SELECT id … WHERE tenant_id=$1`
  * into `id`, then `… WHERE id = $1`), so it can reach only that tenant's row.
  * A read counts as tenant-scoped when it has a tenant predicate, or is itself
- * such a lookup. A key from a parameter, a request, or any other assignment
+ * such a lookup. A key returned by a call to a function that inserts into the
+ * queried table with its tenant column set (`entry, err := r.base.CreateInTx(…)`
+ * then `… WHERE id = $2` with `entry.ID`) is the new row's own key, so it
+ * counts too. A key from a parameter, a request, or any other assignment
  * still needs the tenant predicate.
  * @param calls Every resolved query of the run.
  * @param resolution The schema resolution (primary-key columns).
  * @param tenantScoped Whether a query carries a tenant predicate.
+ * @param setsTenant Whether a raw INSERT sets the tenant column of the row it adds.
  * @returns The judge.
  */
 function scopedKeyLookup(
   calls: readonly ResolvedQuery[],
   resolution: ResolutionFact,
   tenantScoped: (call: ResolvedQuery) => boolean,
+  setsTenant: (insert: ResolvedQuery) => boolean,
 ): (call: ResolvedQuery) => boolean {
   const byLine = new Map<string, ResolvedQuery>();
   for (const c of calls) byLine.set(`${c.file}#${c.enclosingFunction ?? ''}#${c.line}`, c);
+  // Function name (last segment: `Base.CreateInTx` → `CreateInTx`) → the
+  // tables its raw INSERTs add tenant-carrying rows to.
+  const tenantInserts = new Map<string, Set<string>>();
+  for (const c of calls) {
+    if (!c.isRawInsert || !c.insertTable || !c.enclosingFunction || !setsTenant(c)) continue;
+    const name = c.enclosingFunction.split('.').pop() ?? c.enclosingFunction;
+    const tables = tenantInserts.get(name) ?? new Set<string>();
+    tables.add(resolution.aliases[c.insertTable] ?? c.insertTable);
+    tenantInserts.set(name, tables);
+  }
+  const createdScoped = (call: ResolvedQuery, line: number): boolean => {
+    const callee = call.bindOriginCalls?.[line];
+    const tables = callee ? tenantInserts.get(callee) : undefined;
+    return !!tables && call.tables.some((t) => tables.has(resolution.aliases[t] ?? t));
+  };
   const memo = new Map<ResolvedQuery, boolean>();
   const judge = (call: ResolvedQuery): boolean => {
     const known = memo.get(call);
@@ -649,6 +669,7 @@ function scopedKeyLookup(
       const origins = call.bindArgOrigins?.[placeholder - 1];
       return !!origins && origins.length > 0 && origins.every((line) => {
         const read = byLine.get(`${call.file}#${call.enclosingFunction ?? ''}#${line}`);
+        if (call.bindOriginCalls?.[line] !== undefined) return createdScoped(call, line);
         return !!read && scoped(read);
       });
     });
@@ -709,7 +730,9 @@ const missingOrgFilter: RuleDefinition<MissingOrgFilterNeeds> = {
 
     const tenantScoped = (call: ResolvedQuery): boolean =>
       hasSqlTenantPredicate(call, tenantColumnSet) || hasOrganizationFilter(call.queryText, predicateConfig);
-    const keyedByScopedRead = scopedKeyLookup(ctx.facts['data-access-calls'], resolution, tenantScoped);
+    const setsTenant = (insert: ResolvedQuery): boolean =>
+      insert.insertColumns === null || insert.insertColumns.some((c) => tenantColumnSet.has(c));
+    const keyedByScopedRead = scopedKeyLookup(ctx.facts['data-access-calls'], resolution, tenantScoped, setsTenant);
 
     for (const call of ctx.facts['data-access-calls']) {
       // Resolve ORM schema-object identifiers to their declared SQL names

@@ -426,6 +426,9 @@ export type ResolvedQuery = {
   /** Per bound value, the lines of the same-function calls whose result scan
    *  is its only assignment (see DataAccessCallCandidate.bindArgOrigins). */
   bindArgOrigins?: readonly (readonly number[] | null)[];
+  /** Origin lines that are another function's result, with its name (see
+   *  DataAccessCallCandidate.bindOriginCalls). */
+  bindOriginCalls?: Readonly<Record<number, string>>;
   /** The parameter names of the function around the call (see
    *  DataAccessCallCandidate.enclosingParameters). */
   enclosingParameters?: readonly string[];

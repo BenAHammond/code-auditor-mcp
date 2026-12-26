@@ -193,6 +193,10 @@ export type DataAccessCallCandidate = {
    *  assignment, or null when anything else assigns it. Absent when the
    *  language cannot tell or the call binds nothing (Go: `goBindArgOrigins`). */
   readonly bindArgOrigins?: readonly (readonly number[] | null)[];
+  /** For each origin line in bindArgOrigins that is the result of a call to
+   *  another function rather than a `.Scan` (`entry, err := r.base.CreateInTx(…)`),
+   *  that function's name. Absent when no origin is a call result. */
+  readonly bindOriginCalls?: Readonly<Record<number, string>>;
   /** The parameter (and receiver) names of the function around the call:
    *  whether a tenant value is in scope. Absent when the language does not
    *  record them (Go: `goEnclosingParameters`). */
