@@ -24,6 +24,7 @@
  */
 
 import type { ReaderFile } from '../readerFile.js';
+import { errcheckPolicyFor, errcheckExcludes, type ErrcheckPolicy } from './golangciErrcheck.js';
 import path from 'node:path';
 import type { ASTNode } from '../types.js';
 import { buildGoImportMap } from './goResolution.js';
@@ -184,7 +185,53 @@ function blankDiscard(
   const rhs = listElements(getFieldNode(n, 'right'));
   const last = lhs[lhs.length - 1];
   if (rhs.length !== 1 || rhs[0].type !== 'call_expression' || !last || getNodeText(last, source) !== '_') return null;
-  const fn = getFieldNode(rhs[0], 'function');
+  const kept = lhs.slice(0, -1).map((l) => getNodeText(l, source)).filter((name) => name !== '_');
+  return droppedCall(rhs[0], { results: lhs.length, kept, line: n.location.start.line }, source, imports, body);
+}
+
+/**
+ * A call written as a statement of its own (`os.Remove(p)`), dropping every
+ * result, or null. errcheck's default exclusions are not drops: `fmt.Print`,
+ * `Printf` and `Println`, and `fmt.Fprint*` into `os.Stderr` (into a local
+ * `bytes.Buffer` or `strings.Builder` it is marked `neverFails`); nor is what
+ * the project's golangci config tells errcheck to accept (see golangciErrcheck.ts).
+ */
+function bareDrop(
+  n: ASTNode,
+  source: string,
+  imports: ReadonlyMap<string, string>,
+  body: ASTNode,
+  policy: ErrcheckPolicy | null,
+): ErrorBindingsFact['discards'][number] | null {
+  const call = (n.children ?? []).find((c) => c.type !== 'comment');
+  if (call?.type !== 'call_expression' || (n.children ?? []).filter((c) => c.type !== 'comment').length !== 1) return null;
+  const drop = droppedCall(call, { results: 0, kept: [], line: n.location.start.line }, source, imports, body);
+  if (!drop) return null;
+  if (drop.callee === 'fmt.Print' || drop.callee === 'fmt.Printf' || drop.callee === 'fmt.Println') return null;
+  if (/^fmt\.Fprint(?:f|ln)?$/.test(drop.callee) && firstArgumentText(call, source) === 'os.Stderr') return null;
+  // The project's own golangci config may accept more drops: its verdict.
+  if (policy && errcheckExcludes(policy, drop.callee)) return null;
+  return { ...drop, bare: true };
+}
+
+/** A call's first argument as written, or ''. */
+function firstArgumentText(call: ASTNode, source: string): string {
+  const first = listElements(getFieldNode(call, 'arguments')).find((c) => c.type !== '(' && c.type !== ')');
+  return first ? getNodeText(first, source) : '';
+}
+
+/**
+ * The drop record for a function call (package-qualified or bare) whose error
+ * is not read, or null for a method call, whose receiver type is unknown here.
+ */
+function droppedCall(
+  call: ASTNode,
+  at: { results: number; kept: string[]; line: number },
+  source: string,
+  imports: ReadonlyMap<string, string>,
+  body: ASTNode,
+): ErrorBindingsFact['discards'][number] | null {
+  const fn = getFieldNode(call, 'function');
   if (!fn) return null;
   let callee: string;
   let pkg: string | null = null;
@@ -204,13 +251,11 @@ function blankDiscard(
   }
   let neverFails = false;
   if (pkg === 'fmt' && FMT_WRITERS.has(name)) {
-    const first = listElements(getFieldNode(rhs[0], 'arguments')).find((c) => c.type !== '(' && c.type !== ')');
-    const dest = first ? getNodeText(first, source).replace(/^&/, '') : '';
+    const dest = firstArgumentText(call, source).replace(/^&/, '');
     neverFails = /^[A-Za-z_]\w*$/.test(dest) && isLocalNeverFailingWriter(dest, body, source);
   }
-  const kept = lhs.slice(0, -1).map((l) => getNodeText(l, source)).filter((name) => name !== '_');
   return {
-    callee, results: lhs.length, line: n.location.start.line, neverFails, kept,
+    callee, results: at.results, line: at.line, neverFails, kept: at.kept,
     local: pkg === null,
     // A function go doc says cannot fail (crypto/rand.Read) is not in the table.
     knownErrorResults: pkg === null ? null : STDLIB_ERROR_RESULTS[pkg]?.[name] ?? null,
@@ -229,6 +274,7 @@ function errorFlow(
   queue: ErrorUnit[],
   imports: ReadonlyMap<string, string>,
   lines: readonly string[],
+  policy: ErrcheckPolicy | null,
 ): ErrorBindingsFact {
   const source = file.source;
   const discards: ErrorBindingsFact['discards'] = [];
@@ -262,6 +308,10 @@ function errorFlow(
           return;
         }
         const inner = SCOPE_NODES.has(n.type) ? [...blocks, n.range[0]] : blocks;
+        if (n.type === 'expression_statement') {
+          const drop = bareDrop(n, source, imports, unit.body, policy);
+          if (drop && !goNolintCovers(lines, drop.line, 'errcheck') && !goCommentExplains(lines, drop.line)) discards.push(drop);
+        }
         if (ASSIGNMENT_NODES.has(n.type)) {
           const discard = blankDiscard(n, source, imports, unit.body);
           // A reviewed `//nolint:errcheck` suppression, or a comment saying why
@@ -315,9 +365,10 @@ export function extractErrorBindings(file: ReaderFile): ErrorBindingsFact[] {
   const out: ErrorBindingsFact[] = [];
   const imports = buildGoImportMap(file.ast, file.adapter);
   const lines = file.source.split('\n');
+  const policy = errcheckPolicyFor(file.file);
   forEachGoFunction(file, (node, name, block, isMethod) => {
     const queue: ErrorUnit[] = [{ name, node, body: block, namedErr: hasNamedErrResult(node, isMethod, file.source), ownsErr: true }];
-    for (let unit = queue.shift(); unit; unit = queue.shift()) out.push(errorFlow(file, unit, queue, imports, lines));
+    for (let unit = queue.shift(); unit; unit = queue.shift()) out.push(errorFlow(file, unit, queue, imports, lines, policy));
   });
   return out;
 }

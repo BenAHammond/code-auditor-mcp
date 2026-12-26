@@ -29,8 +29,10 @@ export type ErrorBindingsFact = {
    *  `_` (`parsed` in `parsed, _ := strconv.ParseInt(s, 10, 64)`): the values
    *  the code goes on to use from a call whose failure it dropped. Empty when
    *  every result is dropped (`_ = os.RemoveAll(dir)`, `_, _ = fmt.Fprintf(…)`),
-   *  a call made only for its effect. */
-  discards: { callee: string; results: number; line: number; neverFails: boolean; local: boolean; knownErrorResults: number | null; kept: string[] }[];
+   *  a call made only for its effect. `bare` marks a call written as a
+   *  statement of its own (`os.Remove(p)`): every result, the error included,
+   *  dropped without a `_`; its `results` is 0, as no slot was written. */
+  discards: { callee: string; results: number; line: number; neverFails: boolean; local: boolean; knownErrorResults: number | null; kept: string[]; bare?: boolean }[];
 };
 
 /** One `return nil` that drops a checked error. */

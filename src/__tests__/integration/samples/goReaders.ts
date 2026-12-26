@@ -38,6 +38,16 @@ const ATOI = 'strconv.Atoi(s)';
 const discard = (call: string, suffix = '', above = '', imports = '"strconv"'): string =>
   `import ${imports}\n\n// Parse parses s.\nfunc Parse(s string, b []byte) int {\n${above ? `\t${above}\n` : ''}\tn, _ := ${call}${suffix}\n\treturn n\n}\n`;
 
+/** The call statement most bare-drop cases make. */
+const REMOVE = 'os.Remove(p)';
+
+/** A function whose body is the call statement `stmt` (imports `imports`). */
+const bare = (stmt: string, imports = '"os"'): string =>
+  `import ${imports}\n\n// Clean removes p.\nfunc Clean(p string) {\n\t${stmt}\n}\n`;
+
+/** A project whose golangci config is `yaml`. */
+const golangci = (yaml: string): Partial<CaseSample> => ({ ownProject: true, files: { '.golangci.yml': yaml } });
+
 /** A query built by concatenation on a line ending `suffix`, below `above`. */
 const concat = (suffix = '', above = ''): string =>
   `import "database/sql"\n\n// Run runs it.\nfunc Run(db *sql.DB, col string) error {\n${above ? `\t${above}\n` : ''}\tquery := "SELECT id FROM t ORDER BY " + col${suffix}\n\t_, err := db.Query(query)\n\treturn err\n}\n`;
@@ -295,6 +305,17 @@ export const GO_READER_CASES: CaseSamples = {
       go('"nolinting" is not a directive', discard(ATOI, ' // nolinting is not a directive'), { count: 1 }),
       go('a //nolint inside a string on the line above covers nothing', discard(ATOI, '', 'x := "//nolint:errcheck" // a string, then\n\t_ = x'), { count: 1 }),
       go('a two-result filepath.Abs', discard('filepath.Abs(s)', '', '', '"path/filepath"').replace('return n', 'return len(n)'), { count: 1 }),
+      go('a stdlib call written as a statement drops its error silently', bare(REMOVE),
+        { count: 1, mentions: ['`os.Remove` returns an error that this call statement drops', 'Handle or return the error: `if err := os.Remove(…); err != nil'] }),
+      go('a two-result call statement: bind the error after a blank', bare('fmt.Fprintf(os.Stdout, "%s", p)', '(\n\t"fmt"\n\t"os"\n)'),
+        { count: 1, mentions: ['`_, err := fmt.Fprintf(…)`', '`_, _ = fmt.Fprintf(…)`'] }),
+      go('a same-package function returning an error, called as a statement',
+        'import "os"\n\n// Clean removes p.\nfunc Clean(p string) {\n\tremove(p)\n}\n\nfunc remove(p string) error { return os.Remove(p) }\n',
+        { count: 1, mentions: ['`remove` returns an error'] }),
+      go('a golangci v2 config without the std-error-handling preset leaves errcheck\'s defaults', bare(REMOVE),
+        { count: 1, ...golangci("version: '2'\nlinters:\n  enable:\n    - errcheck\n  exclusions:\n    presets:\n      - comments\n") }),
+      go('golangci v1 with exclude-use-default: false reports what its preset would hide', bare(REMOVE),
+        { count: 1, ...golangci('issues:\n  exclude-use-default: false\n') }),
       go('net/http.ListenAndServe always returns an error: it can fail', 'import "net/http"\n\n// Serve serves.\nfunc Serve() int {\n\tvar n int\n\terr := http.ListenAndServe(":80", nil)\n\terr = nil\n\t_ = err\n\treturn n\n}\n', { count: 1 }),
     ],
     valid: [
@@ -302,6 +323,21 @@ export const GO_READER_CASES: CaseSamples = {
       go('a bare //nolint', discard(ATOI, ' //nolint')),
       go('a //nolint listing errcheck on the comment line above', discard(ATOI, '', '//nolint:errcheck,gosec // reason')),
       go('crypto/rand.Read never fails, so its error is not dropped', discard('rand.Read(b)', '', '', '"crypto/rand"')),
+      go('fmt.Println is in errcheck\'s default exclusions', bare('fmt.Println("done")', '"fmt"')),
+      go('fmt.Fprintln to os.Stderr is in errcheck\'s default exclusions', bare('fmt.Fprintln(os.Stderr, p)', '(\n\t"fmt"\n\t"os"\n)')),
+      go('fmt.Fprintf into a local strings.Builder cannot fail', bare('var sb strings.Builder\n\tfmt.Fprintf(&sb, "%s", p)', '(\n\t"fmt"\n\t"strings"\n)')),
+      go('a bare drop with a comment saying why', bare('os.Remove(p) // best-effort cleanup; the caller already has the real error')),
+      go('a bare drop under //nolint:errcheck', bare('os.Remove(p) //nolint:errcheck')),
+      go('an explicit `_ =` dropping every result is the author\'s decision', bare('_ = os.Remove(p)')),
+      go('a defer is out of scope', bare('defer os.Remove(p)')),
+      go('a function with no error result, called as a statement', bare('os.Exit(1)')),
+      go('the project\'s golangci std-error-handling preset accepts a bare os.Remove', bare(REMOVE),
+        golangci("version: '2'\nlinters:\n  exclusions:\n    presets:\n      - std-error-handling\n")),
+      go('the preset accepts printing into any writer', 'import (\n\t"fmt"\n\t"io"\n)\n\n// Say writes p.\nfunc Say(w io.Writer, p string) {\n\tfmt.Fprintln(w, p)\n}\n',
+        golangci("version: '2'\nlinters:\n  exclusions:\n    presets: [std-error-handling]\n")),
+      go('golangci v1 applies the preset by default', bare(REMOVE), golangci('linters:\n  enable:\n    - errcheck\n')),
+      go('a function named in errcheck exclude-functions', bare('os.Chmod(p, 0o600)'),
+        golangci("version: '2'\nlinters:\n  settings:\n    errcheck:\n      exclude-functions:\n        - os.Chmod\n")),
     ],
   },
   'conventions/usage-pair': {

@@ -213,6 +213,17 @@ function discardRemedy(kept: readonly string[]): string {
     'If the value a failed call returns is the right fallback here, keep `_` and add a comment on that line saying why; a discard with such a comment is not reported.';
 }
 
+/** How to clear a call statement that drops its error: bind and handle it,
+ *  or make the drop explicit with `_` and say why on that line. */
+function bareDropRemedy(callee: string, results: number): string {
+  const call = `${callee}(…)`;
+  const bind = results === 1
+    ? `\`if err := ${call}; err != nil { return fmt.Errorf("…: %w", err) }\``
+    : `\`${Array(results - 1).fill('_').join(', ')}, err := ${call}\`, then \`if err != nil { return fmt.Errorf("…: %w", err) }\``;
+  return `Handle or return the error: ${bind}. ` +
+    `If a failure is safe to ignore here (best-effort cleanup), write \`${Array(results).fill('_').join(', ')} = ${call}\` with a comment on that line saying why; a drop with such a comment is not reported.`;
+}
+
 /** `path/filepath.Abs` → `filepath.Abs`, as the call site reads. */
 function displayCallee(callee: string): string {
   const slash = callee.lastIndexOf('/');
@@ -235,6 +246,19 @@ const errorHandling: RuleDefinition<ErrorBindingsNeeds> = {
     for (const fn of ctx.facts['error-bindings']) {
       for (const d of fn.discards ?? []) {
         if (d.neverFails) continue;
+        if (d.bare) {
+          // Silent: no `_` records a decision, so a failure passes unseen.
+          const results = d.local ? surfaceByFile.get(fn.file)?.errorResults.get(d.callee) ?? null : d.knownErrorResults;
+          if (results === null) continue;
+          const name = displayCallee(d.callee);
+          out.push(finding(
+            'error-handling', 'severe',
+            `\`${name}\` returns an error that this call statement drops without a word, so a failure goes unnoticed`,
+            { file: fn.file, line: d.line, symbol: fn.name },
+            bareDropRemedy(name, results),
+          ));
+          continue;
+        }
         // A call whose every result is dropped (`_ = os.RemoveAll(dir)`,
         // `_, _ = fmt.Fprintf(w, …)`) is made for its effect: the explicit `_`
         // is the author's best-effort decision, as errcheck and gosec G104
