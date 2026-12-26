@@ -12,7 +12,7 @@
  * Integration suite — real runAudit() + WASM, on the in-memory overlay.
  */
 import { describe, it, expect, beforeAll } from 'vitest';
-import { mkdtemp, writeFile, rm } from 'fs/promises';
+import { mkdtemp, mkdir, writeFile, rm } from 'fs/promises';
 import { tmpdir } from 'os';
 import { join } from 'path';
 import { initParsers, initializeLanguages } from '../../languages/index.js';
@@ -56,6 +56,64 @@ describe('a Tailwind config the audit cannot read statically', () => {
 
   it('a plain object config raises no such diagnostic', async () => {
     expect(await tailwindGaps('module.exports = { theme: { colors: { brand: "#123456" } } };\n')).toEqual([]);
+  });
+});
+
+/** The theme every readable form below declares: one border radius token. */
+const PANEL_THEME = "{ content: ['./src/**/*.tsx'], theme: { extend: { borderRadius: { panel: '14px' } } } }";
+
+/** A config file's Tailwind diagnostics and token-bypass messages from a full audit. */
+async function readConfig(name: string, config: string): Promise<{ gaps: string[]; bypass: string[] }> {
+  const dir = await mkdtemp(join(tmpdir(), 'ca-tw-form-'));
+  try {
+    await writeFile(join(dir, 'package.json'), JSON.stringify({ name: 'tw-form', devDependencies: { tailwindcss: '3' } }));
+    await mkdir(join(dir, 'src'), { recursive: true });
+    await writeFile(join(dir, 'src', 'Card.tsx'), 'export const Card = () => <div className="overflow-hidden rounded-[14px] border">x</div>;\n');
+    await writeFile(join(dir, name), config);
+    const result = await runAudit({ projectRoot: dir, indexFunctions: false, scope: 'all' });
+    const gaps = ((result.metadata?.diagnostics ?? []) as Array<{ kind: string; message: string }>)
+      .filter((d) => d.kind === 'cannot-fire' && d.message.includes('Tailwind config')).map((d) => d.message);
+    const bypass = Object.values(result.analyzerResults ?? {})
+      .flatMap((a) => a.violations ?? []).filter((v) => v.rule === 'styles/token-bypass').map((v) => v.message);
+    return { gaps, bypass };
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+}
+
+describe('every export and expression form a Tailwind config is read in', () => {
+  it.each([
+    ['CommonJS module.exports', 'tailwind.config.js', `module.exports = ${PANEL_THEME};\n`],
+    ['export default of the object', 'tailwind.config.js', `export default ${PANEL_THEME};\n`],
+    ['export default of a same-file const', 'tailwind.config.js', `const config = ${PANEL_THEME};\nexport default config;\n`],
+    ['a named `config` export', 'tailwind.config.js', `export const config = ${PANEL_THEME};\n`],
+    ['a .cjs config', 'tailwind.config.cjs', `module.exports = ${PANEL_THEME};\n`],
+    ['a .mjs config', 'tailwind.config.mjs', `export default ${PANEL_THEME};\n`],
+    ['a value spread from a same-file const', 'tailwind.config.js',
+      "const radius = { panel: '14px' };\nmodule.exports = { content: ['./src/**/*.tsx'], theme: { extend: { borderRadius: { ...radius } } } };\n"],
+    ['a value held in a same-file const', 'tailwind.config.js',
+      "const panel = '14px';\nmodule.exports = { content: ['./src/**/*.tsx'], theme: { extend: { borderRadius: { panel } } } };\n".replace('{ panel }', '{ panel: panel }')],
+    ['a template literal with no substitution, beside primitives', 'tailwind.config.js',
+      "module.exports = { important: false, darkMode: null, content: ['./src/**/*.tsx'], theme: { extend: { zIndex: { top: 50 }, borderRadius: { panel: `14px` } } } };\n"],
+  ])('%s: the theme is read, so the raw value is matched to its token', async (_form, name, config) => {
+    const { gaps, bypass } = await readConfig(name, config);
+    expect(gaps).toEqual([]);
+    expect(bypass.join('\n')).toContain('matches design token "borderRadius.panel"');
+  });
+
+  it.each([
+    ['a factory call', 'module.exports = makeConfig({ theme: {} });\n', 'call-expression'],
+    ['require() of another file', "module.exports = require('./base.config.js');\n", 'call-expression'],
+    ['a spread of an imported value', "import base from './base.config.js';\nexport default { ...base };\n", 'imported-spread'],
+    ['a computed key', "module.exports = { ['theme']: { extend: {} } };\n", 'computed-key'],
+    ['a function export', 'module.exports = () => ({ theme: {} });\n', 'function-value'],
+    ['an interpolated template', "const px = 14;\nmodule.exports = { theme: { extend: { borderRadius: { panel: `${px}px` } } } };\n", 'template-substitution'],
+    ['no export at all', 'const unused = { theme: {} };\n', 'dynamic-export'],
+    ['a syntax error', 'module.exports = { theme: {\n', 'parse-error'],
+  ])('%s: one diagnostic names why the config cannot be read', async (_form, config, reason) => {
+    const { gaps } = await readConfig('tailwind.config.js', config);
+    expect(gaps).toHaveLength(1);
+    expect(gaps[0]).toContain(`could not be read statically: ${reason}`);
   });
 });
 
