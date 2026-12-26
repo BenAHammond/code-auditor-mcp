@@ -237,7 +237,7 @@ export function expandUtility(
   if (arbitraryResult) return arbitraryResult.map((d) => ({ ...d, sourceClass: trimmed }));
 
   // Try standard utility expansion
-  const standardResult = expandStandard(baseUtility, tokens, filePath, line, mechanism, variantContext);
+  const standardResult = expandStandard(baseUtility, tokens, filePath, line, mechanism, variantContext)?.map((d) => ({ ...d, sourceClass: trimmed }));
   if (standardResult.length > 0) return standardResult;
 
   // Special cases: predefined utilities without values

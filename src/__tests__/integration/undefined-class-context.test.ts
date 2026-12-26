@@ -34,16 +34,20 @@ import { runAudit } from '../../auditRunner.js';
 
 // Two usages: `real-crad` is a near-miss of the defined `real-card` (a typo),
 // `never-defined-anywhere` is far from any defined class (a coverage gap).
-const TSX_SRC = [
-  'export function Card() {',
-  '  return (',
-  '    <>',
-  '      <div className="real-crad">typo</div>',
-  '      <div className="never-defined-anywhere">gap</div>',
-  '    </>',
-  '  );',
-  '}',
-].join('\n');
+/** A component rendering one `<div>` per class, each on its own line. */
+function cardTsx(classNames: readonly string[]): string {
+  return [
+    'export function Card() {',
+    '  return (',
+    '    <>',
+    ...classNames.map((c) => `      <div className="${c}">x</div>`),
+    '    </>',
+    '  );',
+    '}',
+  ].join('\n');
+}
+
+const TSX_SRC = cardTsx(['real-crad', 'never-defined-anywhere']);
 
 // A real stylesheet with one declaration. The styles analyzer early-returns
 // when the index has zero declarations, so a class-only fixture never reaches
@@ -130,22 +134,33 @@ describe('undefined-class asks the project\'s Tailwind setup before calling a cl
     if (testDir) await rm(testDir, { recursive: true, force: true });
   });
 
+  it('a utility the Tailwind theme expands is defined, with tailwindcss not installed', async () => {
+    testDir = await mkdtemp(path.join(tmpdir(), 'ca-undef-theme-'));
+    await mkdir(path.join(testDir, 'src'), { recursive: true });
+    // No node_modules: the compile probe can't run. `text-brand` is one letter
+    // from the stylesheet's `text-brant` but the theme's `brand` colour makes
+    // it a utility; `text-bramd` is in neither and is a typo of `text-brant`.
+    await writeFile(path.join(testDir, 'package.json'), JSON.stringify({ name: 'tw', devDependencies: { tailwindcss: '3' } }), 'utf-8');
+    await writeFile(path.join(testDir, 'tailwind.config.js'), "module.exports = {\n  content: ['./src/**/*.tsx'],\n  theme: { colors: { brand: '#336699' } },\n};\n", 'utf-8');
+    await writeFile(path.join(testDir, 'src', 'Card.tsx'), cardTsx(['text-brand', 'text-bramd']), 'utf-8');
+    await writeFile(path.join(testDir, 'src', 'styles.css'), '.text-brant { color: red; }\n', 'utf-8');
+
+    const result = await runAudit({ projectRoot: testDir });
+    const flagged = (result.analyzerResults['styles']?.violations ?? [])
+      .filter((v) => v.rule === 'styles/undefined-class')
+      .map((v) => `${(v.message.match(/"([^"]+)"/) ?? [])[1]} -> ${v.message.includes('text-brant') ? 'text-brant' : '?'}`)
+      .sort();
+
+    expect(flagged).toEqual(['text-bramd -> text-brant']);
+  });
+
   it('a built-in Tailwind utility is valid, even one letter from a defined class', async () => {
     testDir = await mkdtemp(path.join(tmpdir(), 'ca-undef-tw-'));
     await mkdir(path.join(testDir, 'src'), { recursive: true });
     // `container` is one letter from the stylesheet's `containe`, so without
     // the setup's answer (a built-in utility) it would be flagged as a typo of
     // it. `containr` has no such answer and is flagged.
-    await writeFile(path.join(testDir, 'src', 'Card.tsx'), [
-      'export function Card() {',
-      '  return (',
-      '    <>',
-      '      <div className="container">utility</div>',
-      '      <div className="containr">typo</div>',
-      '    </>',
-      '  );',
-      '}',
-    ].join('\n'), 'utf-8');
+    await writeFile(path.join(testDir, 'src', 'Card.tsx'), cardTsx(['container', 'containr']), 'utf-8');
     await writeFile(path.join(testDir, 'src', 'styles.css'), '.containe { color: red; }\n', 'utf-8');
 
     const result = await runAudit({ projectRoot: testDir });

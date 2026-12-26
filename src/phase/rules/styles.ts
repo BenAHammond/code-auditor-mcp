@@ -1692,7 +1692,13 @@ function undefinedClassUsages(facts: AnalysisContext<UndefinedClassNeeds>['facts
   const classUsage = flattenClassUsage(facts['style-declarations']);
   const definedClasses = facts['defined-classes'];
   const { usageEntries } = collectUndefinedClassCandidates(classUsage, new Set());
+  // Defined: a stylesheet's class, or a Tailwind class this audit expanded
+  // through the project's theme (its declarations name it as their source),
+  // so a theme utility is known even when the compile probe can't run.
   const definedSet = new Set(definedClasses.map((d) => d.className));
+  for (const file of facts['style-declarations']) {
+    for (const d of file.declarations) if (d.sourceClass) definedSet.add(d.sourceClass);
+  }
   const unresolved = usageEntries.filter((u) => !definedSet.has(u.className));
   return { usageEntries, unresolved, definedClasses, definedSet };
 }

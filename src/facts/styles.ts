@@ -51,7 +51,7 @@ export interface NormalizedDeclaration {
    */
   tokenRef: string | null;
 
-  /** The utility class it was expanded from (`hover:rounded-[14px]`), for a Tailwind arbitrary value. */
+  /** The Tailwind class it was expanded from, as written (`hover:rounded-[14px]`, `text-brand`). */
   sourceClass?: string;
 }
 
@@ -162,7 +162,7 @@ export type StylesDeclaration = {
   context: string | null;
   variantContext: string | null;
   tokenRef: string | null;
-  /** The utility class it was expanded from, for a Tailwind arbitrary value. */
+  /** The Tailwind class it was expanded from, as written (variants included). */
   sourceClass?: string;
 };
 
