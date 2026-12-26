@@ -1,0 +1,8 @@
+{
+  "name": "v4-plugins",
+  "private": true,
+  "dependencies": {
+    "react": "^18.0.0",
+    "tailwindcss": "^4.3.5"
+  }
+}

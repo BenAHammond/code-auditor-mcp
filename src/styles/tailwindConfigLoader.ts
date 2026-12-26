@@ -238,7 +238,10 @@ function loadV3ConfigFile(configPath: string): { tokens: TailwindThemeTokens | n
 // ---------------------------------------------------------------------------
 
 /**
- * Find .css files containing @theme directives.
+ * Find the project's Tailwind v4 stylesheets: .css files with a Tailwind
+ * directive (see {@link TAILWIND_V4_DIRECTIVE}). A stylesheet that imports
+ * tailwindcss and its plugins with no @theme block is one of them: its plugin
+ * imports decide which utilities exist.
  * Exported — also used by tailwindUtilityExpander.ts.
  *
  * Uses `git ls-files` when projectRoot is inside a git work tree, so the
@@ -248,19 +251,23 @@ function loadV3ConfigFile(configPath: string): { tokens: TailwindThemeTokens | n
  * paying a full-tree walk per invocation. Falls back to a raw recursive walk
  * when git is unavailable (not a repository).
  * @param projectRoot The project root to search.
- * @returns The .css files containing @theme directives.
+ * @returns The .css files containing a Tailwind v4 directive.
  */
-export function findThemeCssFiles(projectRoot: string): string[] {
+export function findTailwindCssFiles(projectRoot: string): string[] {
   const gitCssFiles = listCssFilesViaGit(projectRoot);
   if (gitCssFiles !== null) {
-    return gitCssFiles.filter(containsThemeDirective);
+    return gitCssFiles.filter(containsTailwindDirective);
   }
-  return walkCssFiles(projectRoot).filter(containsThemeDirective);
+  return walkCssFiles(projectRoot).filter(containsTailwindDirective);
 }
 
-function containsThemeDirective(filePath: string): boolean {
+/** A Tailwind v4 CSS-first directive: `@theme`, `@import "tailwindcss"` (or a
+ *  tailwindcss subpath), `@plugin`, `@utility` or `@custom-variant`. */
+export const TAILWIND_V4_DIRECTIVE = /@theme\b|@import\s+(?:url\(\s*)?["']tailwindcss(?:\/[^"']*)?["']|@plugin\b|@utility\b|@custom-variant\b/;
+
+function containsTailwindDirective(filePath: string): boolean {
   try {
-    return readFileSync(filePath, 'utf-8').includes('@theme');
+    return TAILWIND_V4_DIRECTIVE.test(readFileSync(filePath, 'utf-8'));
   } catch {
     return false;
   }
@@ -324,10 +331,10 @@ function walkCssFiles(projectRoot: string): string[] {
 // ---------------------------------------------------------------------------
 
 function tryLoadV4Config(projectRoot: string): TailwindConfigResult | null {
-  // Scan the project for CSS files containing @theme blocks.
+  // Scan the project's Tailwind stylesheets for @theme blocks.
   // Replaces the old hardcoded Next.js-shaped candidate list — works for
   // any framework (Vite, Astro, Remix, plain Tailwind v4, etc.).
-  const themeFiles = findThemeCssFiles(projectRoot);
+  const themeFiles = findTailwindCssFiles(projectRoot);
 
   for (const configPath of themeFiles) {
     try {
@@ -431,46 +438,65 @@ function mergeThemeConfig(
   base: Record<string, unknown>,
   extend: Record<string, unknown>,
 ): Record<string, string> {
-  const merged: Record<string, string> = {};
-
-  for (const [key, value] of Object.entries(base)) {
-    if (typeof value === 'string') {
-      merged[key] = value;
-    } else if (typeof value === 'object' && value !== null) {
-      // Nested objects like colors: { blue: { 500: '#...' } }
-      flattenNested(key, value as Record<string, unknown>, merged);
-    }
-  }
-
-  for (const [key, value] of Object.entries(extend)) {
-    if (typeof value === 'string') {
-      merged[key] = value;
-    } else if (typeof value === 'object' && value !== null) {
-      flattenNested(key, value as Record<string, unknown>, merged);
-    }
-  }
-
-  return merged;
+  return { ...flattenThemeSection(base, '.'), ...flattenThemeSection(extend, '.') };
 }
 
-function flattenNested(
-  prefix: string,
+/**
+ * Flatten a Tailwind theme section: nested objects (colors: { blue: { 500:
+ * '#...' } }) become joined keys, `DEFAULT` names its parent, a v3 array
+ * (fontSize: ['1.875rem', { lineHeight }]) is its first string, and a function
+ * is called. The one reading of a theme section: class generation joins keys
+ * with '-' (`blue-500`, as Tailwind names classes), token rows with '.'
+ * (`colors.blue.500`).
+ * @param obj The theme section object to flatten.
+ * @param separator What joins nested keys: '-' (class names) or '.' (token names).
+ * @returns The flattened key → value map.
+ */
+export function flattenThemeSection(
   obj: Record<string, unknown>,
-  out: Record<string, string>,
-): void {
-  for (const [key, value] of Object.entries(obj)) {
+  separator: '-' | '.' = '-',
+): Record<string, string> {
+  const result: Record<string, string> = {};
+
+  function walk(prefix: string, value: unknown): void {
     if (typeof value === 'string') {
-      // Handle DEFAULT key: "DEFAULT": "#fff" → out["blue"] = "#fff"
-      if (key === 'DEFAULT') {
-        out[prefix] = value;
-      } else {
-        out[`${prefix}.${key}`] = value;
-      }
+      result[prefix] = value;
+    } else if (Array.isArray(value)) {
+      // Tailwind v3 array-valued theme keys (fontSize: '3xl': ['1.875rem',
+      // { lineHeight: '2.25rem' }]). The first string element is the size;
+      // trailing line-height objects are not class tokens. Without this branch
+      // the array falls through to the object walk and iterates numeric
+      // indices, producing garbage keys like "3xl-0-lineHeight".
+      const size = value.find((v): v is string => typeof v === 'string');
+      if (size !== undefined) result[prefix] = size;
     } else if (typeof value === 'object' && value !== null) {
-      // Nested object: { blue: { 500: '#...', 600: '#...' } }
-      flattenNested(`${prefix}.${key}`, value as Record<string, unknown>, out);
+      for (const [key, val] of Object.entries(value as Record<string, unknown>)) {
+        if (key === 'DEFAULT') {
+          // DEFAULT key means the prefix itself is the value
+          walk(prefix, val);
+        } else {
+          const sep = prefix ? separator : '';
+          walk(`${prefix}${sep}${key}`, val);
+        }
+      }
+    } else if (typeof value === 'number') {
+      result[prefix] = String(value);
+    } else if (typeof value === 'function') {
+      // Some v3 theme values are functions (e.g. spacing)
+      try {
+        const fnResult = (value as () => unknown)();
+        walk(prefix, fnResult);
+      } catch {
+        // Skip uninvocable functions
+      }
     }
   }
+
+  for (const [key, val] of Object.entries(obj)) {
+    walk(key, val);
+  }
+
+  return result;
 }
 
 function resolveSpacing(spacing: unknown): Record<string, unknown> {

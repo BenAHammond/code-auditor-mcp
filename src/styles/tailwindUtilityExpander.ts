@@ -19,7 +19,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { TailwindProbe, type ProbeInitResult } from './tailwindProbe.js';
-import { findThemeCssFiles, type TailwindConfigResult } from './tailwindConfigLoader.js';
+import { findTailwindCssFiles, TAILWIND_V4_DIRECTIVE, type TailwindConfigResult } from './tailwindConfigLoader.js';
 
 import type { UtilityClassResolution } from '../facts/styles.js';
 
@@ -161,7 +161,7 @@ export class TailwindUtilityExpander {
         // Without this, a v4 project with no installed tailwindcss silently
         // falls through to CSS-only detection and flags every utility class
         // as undefined.
-        if (/@import\s+["']tailwindcss["']/.test(projectCss) || projectCss.includes('@theme')) {
+        if (TAILWIND_V4_DIRECTIVE.test(projectCss)) {
           this._hasTailwindConfig = true;
         }
       }
@@ -186,14 +186,15 @@ export class TailwindUtilityExpander {
   }
 
   /**
-   * Auto-discover project CSS files containing @theme blocks.
-   * Uses findThemeCssFiles() which walks the project tree for .css files
-   * containing @theme — works for any framework (Next.js, Vite, Astro,
-   * Remix, plain Tailwind v4). Concatenates all matching files so that
-   * split-token designs (e.g. Shadcn ui-components.css + global.css) just work.
+   * Auto-discover the project's Tailwind v4 stylesheets.
+   * Uses findTailwindCssFiles(), which walks the project tree for .css files
+   * with a Tailwind directive (@theme, @import "tailwindcss", @plugin, …) —
+   * works for any framework (Next.js, Vite, Astro, Remix, plain Tailwind v4).
+   * Concatenates all matching files so that split designs (plugin imports in
+   * global.css, @theme in ui-components.css) just work.
    */
   private discoverProjectCss(projectRoot: string): string | null {
-    const themeFiles = findThemeCssFiles(projectRoot);
+    const themeFiles = findTailwindCssFiles(projectRoot);
     if (themeFiles.length === 0) return null;
 
     // Remember the first theme CSS file as the anchor for the fail-open

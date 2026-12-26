@@ -1,5 +1,8 @@
 # Dependencies
 node_modules/
+# Committed test fixtures carry their own node_modules (packages written for the
+# fixture, and a symlink to the repo's installed tailwindcss).
+!src/__tests__/integration/fixtures/*/node_modules/
 .pnp
 .pnp.js
 

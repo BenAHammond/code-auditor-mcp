@@ -25,6 +25,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { createRequire } from 'node:module';
 import { pathToFileURL } from 'node:url';
+import { flattenThemeSection } from './tailwindConfigLoader.js';
 
 // ---------------------------------------------------------------------------
 // Types
@@ -763,11 +764,14 @@ export class TailwindProbe {
       // Falls through to next attempt
     }
 
-    // Attempt 3: Last resort — bare specifier import. Only works when CWD is the
-    // audited project (e.g., CLI launched from the project directory).
+    // Attempt 3: Last resort — bare specifier import. It resolves from this
+    // module's location, not the audited project's, so it finds a tailwindcss
+    // installed beside code-auditor (code-auditor installed in the project).
+    // The specifier is a variable so the type checker does not resolve
+    // tailwindcss against code-auditor's own dev dependency.
     try {
-      // @ts-expect-error — tailwindcss is resolved at runtime from the audited project
-      return await import('tailwindcss');
+      const specifier = 'tailwindcss';
+      return await import(specifier);
     } catch {
       return null;
     }
@@ -777,61 +781,6 @@ export class TailwindProbe {
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
-
-/**
- * Flatten a resolved Tailwind theme section for class name generation.
- * Handles nested objects (e.g. colors: { blue: { 500: '#...' } })
- * producing dotted keys (e.g. "blue-500").
- *
- * Uses hyphens for separators to match Tailwind CSS class naming.
- * @param obj The theme section object to flatten.
- * @returns The flattened dotted-key → value map.
- */
-export function flattenThemeSection(
-  obj: Record<string, unknown>,
-): Record<string, string> {
-  const result: Record<string, string> = {};
-
-  function walk(prefix: string, value: unknown): void {
-    if (typeof value === 'string') {
-      result[prefix] = value;
-    } else if (Array.isArray(value)) {
-      // Tailwind v3 array-valued theme keys (fontSize: '3xl': ['1.875rem',
-      // { lineHeight: '2.25rem' }]). The first string element is the size;
-      // trailing line-height objects are not class tokens. Without this branch
-      // the array falls through to the object walk and iterates numeric
-      // indices, producing garbage keys like "3xl-0-lineHeight".
-      const size = value.find((v): v is string => typeof v === 'string');
-      if (size !== undefined) result[prefix] = size;
-    } else if (typeof value === 'object' && value !== null) {
-      for (const [key, val] of Object.entries(value as Record<string, unknown>)) {
-        if (key === 'DEFAULT') {
-          // DEFAULT key means the prefix itself is the value
-          result[prefix] = typeof val === 'string' ? val : String(val);
-        } else {
-          const sep = prefix ? '-' : '';
-          walk(`${prefix}${sep}${key}`, val);
-        }
-      }
-    } else if (typeof value === 'number') {
-      result[prefix] = String(value);
-    } else if (typeof value === 'function') {
-      // Some v3 theme values are functions (e.g. spacing)
-      try {
-        const fnResult = (value as () => unknown)();
-        walk(prefix, fnResult);
-      } catch {
-        // Skip uninvocable functions
-      }
-    }
-  }
-
-  for (const [key, val] of Object.entries(obj)) {
-    walk(key, val);
-  }
-
-  return result;
-}
 
 // ---------------------------------------------------------------------------
 // Static core utilities (v3 fallback only)
