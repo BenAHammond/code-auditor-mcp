@@ -136,6 +136,9 @@ const goHeldQuery = (first: string, second: string): Pick<CaseSamples[string]['v
   files: { ...PG_RESULTS_FILES, 'go.mod': 'module example.com/app\n\ngo 1.22\n\nrequire github.com/lib/pq v1.10.9\n' },
 });
 
+/** A statement naming the misspelled results table. */
+const DELETE_PDP_RESULTZ = 'DELETE FROM pdp_resultz';
+
 /** The finding naming the misspelled results table. */
 const PDP_RESULTZ_UNKNOWN = "unknown table 'pdp_resultz'";
 
@@ -147,6 +150,37 @@ const goRunCaller = (sql: string): string => `package store\n\nimport "database/
 
 /** A go.mod requiring lib/pq beside the results migration. */
 const GO_PQ_FILES = { ...PG_RESULTS_FILES, 'go.mod': 'module example.com/app\n\ngo 1.22\n\nrequire github.com/lib/pq v1.10.9\n' };
+
+/** A Go store whose `run` method forwards its parameter to its handle as SQL,
+ *  and whose `Purge` calls it through the receiver with `sql`; `other` is a
+ *  different type with a `run` method of its own. */
+const goMethodWrapper = (sql: string, otherSql: string): string => `package store
+
+import "database/sql"
+
+// Store holds the handle.
+type Store struct{ db *sql.DB }
+
+// Other is no store.
+type Other struct{}
+
+// run executes one statement.
+func (s *Store) run(q string) error {
+\t_, err := s.db.Exec(q)
+\treturn err
+}
+
+// run records a label.
+func (o *Other) run(label string) error { return nil }
+
+// Purge clears the results.
+func (s *Store) Purge(o *Other) error {
+\tif err := o.run("${otherSql}"); err != nil {
+\t\treturn err
+\t}
+\treturn s.run("${sql}")
+}
+`;
 
 /** A Go file reading `table` through database/sql, beside a migration and a go.mod requiring `require`. */
 const goToolProject = (table: string, require: string): Pick<CaseSamples[string]['valid'][number], 'code' | 'files'> => ({
@@ -227,16 +261,23 @@ export async function findUser(email: string) {
     ],
     invalid: [
       {
+        name: 'Go: a method forwarding its parameter is read at a caller through its receiver',
+        path: 'store.go', ownProject: true, dependencies: {},
+        code: goMethodWrapper(DELETE_PDP_RESULTZ, 'audit'),
+        files: GO_PQ_FILES,
+        count: 1, mentions: [PDP_RESULTZ_UNKNOWN],
+      },
+      {
         name: 'Go: a wrapper forwarding its parameter to db.Exec is read at its caller: the caller names an unknown table',
         path: 'results.go', ownProject: true, dependencies: {},
-        code: GO_RUN_WRAPPER + goRunCaller('DELETE FROM pdp_resultz').replace('package store\n\nimport "database/sql"\n', ''),
+        code: GO_RUN_WRAPPER + goRunCaller(DELETE_PDP_RESULTZ).replace('package store\n\nimport "database/sql"\n', ''),
         files: GO_PQ_FILES,
         count: 1, mentions: [PDP_RESULTZ_UNKNOWN],
       },
       {
         name: 'Go: a wrapper is read at a caller in a sibling file of its package',
         path: 'purge.go', ownProject: true, dependencies: {},
-        code: goRunCaller('DELETE FROM pdp_resultz'),
+        code: goRunCaller(DELETE_PDP_RESULTZ),
         files: { ...GO_PQ_FILES, 'run.go': GO_RUN_WRAPPER },
         count: 1, mentions: [PDP_RESULTZ_UNKNOWN],
       },

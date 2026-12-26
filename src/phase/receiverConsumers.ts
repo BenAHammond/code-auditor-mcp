@@ -486,6 +486,10 @@ function admitDbCall(
   bareCall = call.calleeType === 'identifier',
 ): { dialect: Dialect | null } | null {
   const { dbProvenanced, bindings, sqlDialect, interfaceFields, declaredTypePackages, resolveImport, resolveHeritageField } = env;
+  // A method call reaching a learned method wrapper is a database call.
+  if (call.calleeType === 'member' && call.wrapperKey && dbProvenanced.get(call.wrapperKey)?.sqlParams?.length) {
+    return { dialect: dialectForEvidence(dbProvenanced.get(call.wrapperKey)) ?? sqlDialect ?? null };
+  }
   // A call in a package-scoped language resolves through its package's
   // bindings, exactly as a data-access-calls candidate does.
   if (env.packageEnv) {
@@ -566,8 +570,9 @@ function wrapperCallSql(
   env: FileReceiverEnv,
   sourceCode: string,
 ): { texts: { text: string; dialect: Dialect | null }[]; unresolved: UnresolvedQuery[] } | null {
-  if (call.calleeType !== 'identifier') return null;
-  const positions = env.dbProvenanced.get(call.name)?.sqlParams;
+  const key = call.calleeType === 'identifier' ? call.name : call.wrapperKey;
+  if (key === undefined) return null;
+  const positions = env.dbProvenanced.get(key)?.sqlParams;
   if (!positions || positions.length === 0) return null;
   const at = sqlAtPositions(call.args, positions, sourceCode, call.location);
   const texts: { text: string; dialect: Dialect | null }[] = [];
@@ -692,7 +697,35 @@ function learnedWrapperPositions(files: readonly SchemaUsageFile[]): Map<string,
       scope.set(call.sqlParamOf.fn, positions.add(call.sqlParamOf.index));
     }
   }
+  // A wrapper no call of its scope can be read through keeps its own record:
+  // withholding it would leave the SQL its callers pass checked nowhere.
+  const reached = reachedWrapperKeys(files);
+  for (const [scopeName, scope] of learned) {
+    for (const fn of [...scope.keys()]) if (!reached.get(scopeName)?.has(fn)) scope.delete(fn);
+  }
   return learned;
+}
+
+/**
+ * Per name scope, every name a call there could be read through at learned
+ * positions: a bare call's name, and a method call's receiver-typed key, each
+ * carrying its argument readings.
+ *
+ * @param files Every candidate with its environment.
+ * @returns Name scope → reachable names.
+ */
+function reachedWrapperKeys(files: readonly SchemaUsageFile[]): Map<string, Set<string>> {
+  const reached = new Map<string, Set<string>>();
+  for (const { cand } of files) {
+    const names = reached.get(nameScope(cand)) ?? new Set<string>();
+    reached.set(nameScope(cand), names);
+    for (const call of cand.dbCalls) {
+      if (!call.args) continue;
+      if (call.calleeType === 'identifier') names.add(call.name);
+      else if (call.wrapperKey) names.add(call.wrapperKey);
+    }
+  }
+  return reached;
 }
 
 /**

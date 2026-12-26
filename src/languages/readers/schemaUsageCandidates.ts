@@ -200,6 +200,10 @@ export function extractSchemaUsageCandidates(file: ReaderFile): SchemaUsageCandi
     // An unresolved SQL argument that is the enclosing function's own parameter
     // may be a pass-through once provenance says that function learned it.
     const sqlParamOf = resolved.unresolved !== null ? sqlParameterOwner(callNode, adapter, source) : null;
+    // A method wrapper's caller: the key its receiver's type names, with every
+    // argument's reading for the positions that method learns.
+    const wrapperKey = adapter.vocabulary?.sqlForwarding?.memberCallKey?.(callNode) ?? null;
+    const args = wrapperKey !== null ? readSqlArguments(callNode, ast, adapter, source) : null;
     dbCalls.push({
       calleeType: 'member',
       method,
@@ -213,6 +217,7 @@ export function extractSchemaUsageCandidates(file: ReaderFile): SchemaUsageCandi
       location: getCallLocation(callNode),
       ...discarded(callNode, adapter),
       ...(sqlParamOf ? { sqlParamOf } : {}),
+      ...(wrapperKey !== null && args !== null ? { wrapperKey, args } : {}),
       ...(chainRootInTransaction(callee, adapter, source) ? { handedHandle: true } : {}),
     });
   }

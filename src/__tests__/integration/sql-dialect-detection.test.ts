@@ -206,6 +206,50 @@ describe('SQL dialect detection from project manifests', () => {
     expect(await unresolvedIn(proj, 'gowrap')).toEqual([]);
   }, 180_000);
 
+  it('a Go method forwarding its parameter as SQL is no unresolved query: its caller through the receiver is read', async () => {
+    const proj = path.join(root, 'gomethod');
+    mkdirSync(path.join(proj, 'store'), { recursive: true });
+    writeFileSync(path.join(proj, 'go.mod'), GO_MOD_PGX);
+    writeFileSync(path.join(proj, 'store/store.go'), 'package store\n\nimport "database/sql"\n\n// Store holds the handle.\ntype Store struct{ db *sql.DB }\n\n// run executes one statement.\nfunc (s *Store) run(q string) error {\n\t_, err := s.db.Exec(q)\n\treturn err\n}\n\n// Purge clears the names.\nfunc (s *Store) Purge() error {\n\treturn s.run("DELETE FROM names")\n}\n');
+    expect(await unresolvedIn(proj, 'gomethod')).toEqual([]);
+  }, 180_000);
+
+  it('a Go method caller passing SQL it cannot know is the unresolved query, not the method; the same name on another type is not read', async () => {
+    const proj = path.join(root, 'gomethodargs');
+    mkdirSync(path.join(proj, 'store'), { recursive: true });
+    writeFileSync(path.join(proj, 'go.mod'), GO_MOD_PGX);
+    writeFileSync(path.join(proj, 'store/store.go'), [
+      'package store', '', 'import (', '\t"database/sql"', '\t"os"', ')', '',
+      '// Store holds the handle.', 'type Store struct{ db *sql.DB }', '',
+      '// Other is no store.', 'type Other struct{}', '',
+      '// run executes one statement.', 'func (s *Store) run(q string) error {', '\t_, err := s.db.Exec(q)', '\treturn err', '}', '',
+      '// run records a label.', 'func (o *Other) run(label string) error { return nil }', '',
+      '// Exec runs the statement named on the command line.', 'func (s *Store) Exec(o *Other) error {',
+      '\tname := os.Args[2]', '\tif err := o.run(name); err != nil {', '\t\treturn err', '\t}',
+      '\ttext := os.Args[1]', '\treturn s.run(text)', '}', '',
+    ].join('\n'));
+    const messages = await unresolvedIn(proj, 'gomethodargs');
+    expect(messages).toHaveLength(1);
+    expect(messages[0]).toContain("('text')");
+  }, 180_000);
+
+  it('a Go method whose only caller has a type the audit cannot know keeps its own unresolved query', async () => {
+    const proj = path.join(root, 'gomethoduntyped');
+    mkdirSync(path.join(proj, 'store'), { recursive: true });
+    writeFileSync(path.join(proj, 'go.mod'), GO_MOD_PGX);
+    writeFileSync(path.join(proj, 'store/store.go'), [
+      'package store', '', 'import (', '\t"database/sql"', '\t"os"', ')', '',
+      '// Store holds the handle.', 'type Store struct{ db *sql.DB }', '',
+      '// open returns a store.', 'func open(db *sql.DB) *Store { return &Store{db: db} }', '',
+      '// run executes one statement.', 'func (s *Store) run(q string) error {', '\t_, err := s.db.Exec(q)', '\treturn err', '}', '',
+      '// Main runs the statement named on the command line.', 'func Main(db *sql.DB) error {',
+      '\tst := open(db)', '\ttext := os.Args[1]', '\treturn st.run(text)', '}', '',
+    ].join('\n'));
+    const messages = await unresolvedIn(proj, 'gomethoduntyped');
+    expect(messages).toHaveLength(1);
+    expect(messages[0]).toContain("('q')");
+  }, 180_000);
+
   it('a Go call that carries no SQL (a connection, a ping, a transaction, a prepared statement\'s Exec) is not an unresolved query', async () => {
     const proj = path.join(root, 'gonosql');
     mkdirSync(path.join(proj, 'store'), { recursive: true });

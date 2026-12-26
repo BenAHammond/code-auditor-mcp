@@ -172,6 +172,11 @@ export type DbCallCandidate =
        *  enclosing function's own parameter: that function and the position, so
        *  a position the wrapper learned makes the call a pass-through. */
       readonly sqlParamOf?: { readonly fn: string; readonly index: number };
+      /** The method wrapper key the call reaches (`SqlForwarding.memberCallKey`),
+       *  with every argument's reading, so a method wrapper's learned positions
+       *  select the argument to check. Omitted when the receiver's type is unknown. */
+      readonly wrapperKey?: string;
+      readonly args?: readonly (SqlArgReading | null)[];
     };
 
 /** A function/method span, the projection of one enclosing-function node the

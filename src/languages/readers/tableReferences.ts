@@ -14,6 +14,7 @@ import type { RootResolutionEnv } from '../../core/provenance/rootClassification
 import { OrmAdapterRegistry } from '../orm/index.js';
 import type { SchemaAnalyzerConfig, TableReference, UnresolvedQuery, SqlArgReading } from '../../facts/schema.js';
 import { DEFAULT_SQL_DIALECT, isSqlEvidence } from '../sql/sqlAst.js';
+import { methodWrapperKey } from '../vocabulary.js';
 
 export type { UnresolvedQuery, SqlArgReading } from '../../facts/schema.js';
 
@@ -1006,11 +1007,15 @@ export function sqlParameterOwner(
   if (!forwarding) return null;
   let fn: ASTNode | undefined = callNode.parent;
   while (fn && !opensFunctionScope(fn, adapter)) fn = fn.parent;
-  if (!fn || !forwarding.bareCallable(fn)) return null;
+  if (!fn) return null;
+  // A method is learned under its receiver type; a function, by name when a bare call reaches it.
+  const receiverType = forwarding.receiverType?.(fn) ?? null;
+  if (receiverType === null && !forwarding.bareCallable(fn)) return null;
   const name = adapter.getNodeName(fn);
   if (!name) return null;
   const index = forwarding.sinkParam(callNode, forwarding.parameterNames(fn, adapter, sourceCode), adapter, sourceCode);
-  return index === null ? null : { fn: name, index };
+  if (index === null) return null;
+  return { fn: receiverType === null ? name : methodWrapperKey(receiverType, name), index };
 }
 
 /**

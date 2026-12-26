@@ -164,6 +164,18 @@ export interface SqlForwarding {
    *  package, not only this file's or an import's: every bare call then carries
    *  its argument readings. */
   readonly packageScoped?: boolean;
+  /** The type a method is reached through (`func (s *Store) run(…)` → `Store`),
+   *  so a method forwarding its parameter is learned under
+   *  {@link methodWrapperKey}; null for a function. Absent: methods are not learned. */
+  readonly receiverType?: (fn: ASTNode) => string | null;
+  /** The {@link methodWrapperKey} a member call reaches when its receiver's type
+   *  is known (`s.run(…)` with `s` a `*Store` → `Store.run`), else null. */
+  readonly memberCallKey?: (call: ASTNode) => string | null;
+}
+
+/** The name a method wrapper is learned under: its receiver type and its name. */
+export function methodWrapperKey(receiverType: string, method: string): string {
+  return `${receiverType}.${method}`;
 }
 
 /**
