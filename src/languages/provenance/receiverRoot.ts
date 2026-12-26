@@ -160,7 +160,7 @@ export function getCallExpressionCallee(node: ASTNode, adapter: LanguageAdapter)
  * groupings, `await` and type assertions, as each language's shapes name
  * them); a chain rooted in a call has none.
  *
- * @param call the call_expression node
+ * @param call the call node
  * @param name the argument identifier's text
  * @param adapter the language adapter used to read the call
  * @param sourceCode the file source text

@@ -14,7 +14,7 @@
  * and `UniversalDataAccessAnalyzer.ts`; it lives here once so the two cannot
  * drift. The `raw` flag preserves the one place the two languages disagree on
  * backticks: a Go `raw_string_literal` is literal (no escapes), while a TS
- * `template_string` is escape-bearing.
+ * `template literal` is escape-bearing.
  */
 
 import type { ASTNode, LanguageAdapter } from '../types.js';
@@ -135,7 +135,7 @@ function unescapeLiteralBody(body: string): string {
 // R3-specific literal-argument slice (`extractStaticSqlArgument`) — that one is
 // not this function and does not move.
 
-/** True when a node is a template literal (TS `template_string`). */
+/** True when a node is a template literal (TS `template literal`). */
 export function isTemplateLiteral(node: ASTNode, adapter: LanguageAdapter): boolean {
   return adapter.isTemplateLiteral(node);
 }

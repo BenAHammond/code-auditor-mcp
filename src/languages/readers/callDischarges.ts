@@ -17,7 +17,7 @@
  *   var tx = Begin()           var_spec
  *   const { a, b } = await f() variable_declarator (+ await_expression)
  *   tx = f()                   assignment_expression
- *   tx.Commit()                call(selector_expression | member_expression)
+ *   tx.Commit()                call(selector | member access)
  */
 
 import type { FunctionCall } from '../../types.js';

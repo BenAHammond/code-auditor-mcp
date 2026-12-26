@@ -151,7 +151,7 @@ export function propagateProvenance(
  * `thisSuperResult` (null for the receiver walker, 'this' for the root walker);
  * any other child returns null.
  *
- * A `call_expression` child is the fluent/builder-chain case (`db.selectFrom(…)
+ * A `call` child is the fluent/builder-chain case (`db.selectFrom(…)
  * .selectAll().execute()` — the object of `.execute` is a call): descend into
  * the call's *callee* and resolve that, so the root receiver is reached through
  * the chain rather than dropped. Without this, every ORM whose queries are
@@ -618,7 +618,7 @@ interface InferReceiverContext {
   inferred: InferredReceiverSet;
 }
 
-/** Infer a receiver from a single call_expression node, if it qualifies. */
+/** Infer a receiver from a single call node, if it qualifies. */
 function inferReceiverFromCall(node: ASTNode, ctx: InferReceiverContext): void {
   const { adapter, sourceCode, provenancedSet, assignmentGraph, seen, inferred } = ctx;
   if (adapter.callTarget(node) === null) return;

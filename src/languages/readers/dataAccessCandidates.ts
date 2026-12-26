@@ -212,7 +212,7 @@ const QUERY_BUILDER_COMPANIONS: ReadonlyArray<{ verb: RegExp; companions: RegExp
  */
 /**
  * Collect the method names of a callee's member chain, left-to-right (base
- * first), reading each property_identifier node. String arguments and
+ * first), reading each property name node. String arguments and
  * subscripts are structural — a `.from(…)` inside a string argument is NOT a
  * chain member, so it is not collected.
  */
@@ -443,7 +443,7 @@ export function hasOrmFilterShape(
 }
 
 /**
- * True when a call_expression node carries a template-literal argument and so
+ * True when a call node carries a template-literal argument and so
  * should be skipped in favour of the template string (path 2) itself.
  *
  * @param node - The call expression.
@@ -557,8 +557,8 @@ export function stripComments(text: string): string {
  *   • No-param:       `db.prepare(sql).first()`  (no bind needed)
  *
  * Entry points:
- *   - a `template_string` node inside prepare()'s arguments
- *   - the prepare() call_expression itself
+ *   - a `template literal` node inside prepare()'s arguments
+ *   - the prepare() call itself
  */
 function isInPrepareBindChain(
   node: ASTNode,
@@ -580,7 +580,7 @@ function isInPrepareBindChain(
   return false;
 }
 
-/** Locate the call_expression a node belongs to, if any. */
+/** Locate the call a node belongs to, if any. */
 function findCallFromEntry(node: ASTNode, adapter: LanguageAdapter): ASTNode | null {
   if (adapter.isTemplateLiteral(node)) {
     // A nested template (`${cond ? \` WHERE x = ?\` : ''}`) is a fragment of its
@@ -602,7 +602,7 @@ function findMemberCallee(call: ASTNode, adapter: LanguageAdapter): ASTNode | nu
   return target?.receiver ? target.callee : null;
 }
 
-/** True when `node`'s property_identifier equals `prop`. */
+/** True when `node`'s property name equals `prop`. */
 function hasProperty(node: ASTNode, prop: string, adapter: LanguageAdapter, sourceCode: string): boolean {
   return memberPropertyName(node, adapter, sourceCode) === prop;
 }
@@ -613,7 +613,7 @@ function memberPropertyName(node: ASTNode, adapter: LanguageAdapter, _sourceCode
 }
 
 /**
- * True when a member_expression is the `Promise.all` global, not a D1 `.all()`
+ * True when a member access is the `Promise.all` global, not a D1 `.all()`
  * call. `hasEagerMethodInCallChain` walks up an argument chain, so a
  * `Promise.all([db.prepare(x).bind(y)])` would otherwise mistake `Promise.all`'s
  * "all" property for the eager D1 read method (Spec 52 R1). `Promise` is the
@@ -636,8 +636,8 @@ export function isPromiseAllMember(memberExpr: ASTNode, adapter: LanguageAdapter
 }
 
 /**
- * Resolve a db-call node to its call_expression. A template_string db node (the
- * SQL argument) resolves to its enclosing call; a call_expression node is
+ * Resolve a db-call node to its call. A template literal db node (the
+ * SQL argument) resolves to its enclosing call; a call node is
  * returned as-is. Returns null when the node is neither.
  */
 function resolveDbCallNode(node: ASTNode, adapter: LanguageAdapter): ASTNode | null {
@@ -649,7 +649,7 @@ function resolveDbCallNode(node: ASTNode, adapter: LanguageAdapter): ASTNode | n
 /**
  * The DB method a db-call node invokes, or null when the node is not a member
  * call. Identifier-wrapper calls (`query(...)`, `sql(...)`) have no member
- * callee and return null; a template_string db node resolves to its parent
+ * callee and return null; a template literal db node resolves to its parent
  * call first.
  */
 function dbCallMethodName(node: ASTNode, adapter: LanguageAdapter, sourceCode: string): string | null {
@@ -785,7 +785,7 @@ export function isSqlStringConstruction(
   return isConsumedByArrayPush(call, adapter, sourceCode);
 }
 
-/** The object text of a member_expression (`this.aggregate` → `this`). */
+/** The object text of a member access (`this.aggregate` → `this`). */
 function memberObjectText(
   node: ASTNode,
   adapter: LanguageAdapter,
@@ -848,8 +848,8 @@ function isDirectBindChain(
  * and safe.  A call WITHOUT spread binds has no runtime parameters, so
  * template interpolation is query-composition-time.
  *
- * Entry points: same as isInPrepareBindChain — a template_string inside
- * the arguments, or the call_expression itself.
+ * Entry points: same as isInPrepareBindChain — a template literal inside
+ * the arguments, or the call itself.
  */
 function isInExecChain(
   node: ASTNode,
@@ -942,7 +942,7 @@ function isEagerExecutionCall(
  * means the call is fully parameterized, even though the template literal
  * text contains `${}` interpolation for table/column names.
  *
- * Entry point: a template_string inside the wrapper's arguments.
+ * Entry point: a template literal inside the wrapper's arguments.
  */
 function isWrapperFunctionWithBindParams(
   node: ASTNode,
@@ -997,7 +997,7 @@ export function isPrepareAssignedToVariable(
   adapter: LanguageAdapter,
   sourceCode: string,
 ): boolean {
-  // The parent of the prepare call_expression reveals how the result is used.
+  // The parent of the prepare call reveals how the result is used.
   const parent = adapter.getParent(prepareCall);
   if (!parent) return false;
 
@@ -1820,7 +1820,7 @@ function memberChainBaseIdentifier(
 }
 
 /**
- * Recurse down a member_expression's object side to the base identifier: the
+ * Recurse down a member access's object side to the base identifier: the
  * object of `a.b.c` is `a.b`, whose object is `a`; the object of `stmt.bind(x)`
  * is the call, whose own member callee is `stmt.bind`, whose object is `stmt`.
  */
@@ -1929,8 +1929,8 @@ function subtreeContainsPrepare(
 
 /**
  * §13.1: True when `node` sits inside a `db.transaction(fn)` callback. Walks the
- * parent chain looking for a `call_expression` whose callee is a
- * `member_expression` with a `transaction` property. The loop is the input (not
+ * parent chain looking for a `call` whose callee is a
+ * `member access` with a `transaction` property. The loop is the input (not
  * the DB call) so a transaction that wraps only a single per-iteration call —
  * `for (…) { db.transaction(() => run()) }` — does not read as "batched": there
  * the loop itself is outside the transaction and every iteration commits
@@ -2294,7 +2294,7 @@ function isLlmClientMember(node: ASTNode, adapter: LanguageAdapter, sourceCode: 
 }
 
 /**
- * Classify a call_expression as an LLM/agent invocation via three unambiguous
+ * Classify a call as an LLM/agent invocation via three unambiguous
  * signals: a provider/SDK namespace in the callee text, an LLM action verb in the
  * callee text, or a model-client identifier passed as an argument / used as the
  * member-callee object.
@@ -2390,7 +2390,7 @@ export function findEnclosingLoop(
 }
 
 /**
- * R4.1: Check if a node is a call_expression invoking an iterator method
+ * R4.1: Check if a node is a call invoking an iterator method
  * (.forEach, .map, .filter, .reduce, .some, .every) — these create
  * implicit loops where a DB query inside the callback is an N+1 risk.
  *
@@ -2415,8 +2415,8 @@ function isIteratorCallback(
 
   // The direct child on the path from the query must be the call's `arguments`
   // list (the callback), not the callee/subject the method is invoked on. The
-  // child is the immediate descendant of the call_expression that the query sits
-  // under: `arguments` when the query is inside the callback, the `member_expression`
+  // child is the immediate descendant of the call that the query sits
+  // under: `arguments` when the query is inside the callback, the `member access`
   // callee when the query is the *subject* (`db.prepare(sql).all().map(r => …)`
   // runs once and maps rows in memory). Checking the child's node type directly —
   // rather than the callback function's — is what survives the argument-list node

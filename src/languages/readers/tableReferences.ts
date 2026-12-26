@@ -120,7 +120,7 @@ export function extractQueryBuilderRefs(
   for (const call of calls) {
     // Only the outermost call of a query chain carries the complete text and the
     // terminal method; the inner `db('table')` receiver call is its object. A
-    // call that is itself the object of a parent member_expression is chained
+    // call that is itself the object of a parent member access is chained
     // further, so its text would truncate the terminal method and misclassify.
     if (isChainedFurther(call, adapter)) continue;
 
@@ -218,7 +218,7 @@ export function extractCollectionAdapterRefs(
   return references;
 }
 
-/** True when `call` is the object of a parent member_expression (it is chained
+/** True when `call` is the object of a parent member access (it is chained
  *  into a further `.method(...)`), so it is not the outermost call of its chain. */
 function isChainedFurther(call: ASTNode, adapter: LanguageAdapter): boolean {
   const parent = adapter.getParent(call);
@@ -259,7 +259,7 @@ export function hasTemplateArgument(node: ASTNode, adapter: LanguageAdapter): bo
 /**
  * Get the text of the first template string argument.
  *
- * @param node The call_expression node.
+ * @param node The call node.
  * @param adapter The language adapter for the file's syntax.
  * @param sourceCode The raw source text.
  * @returns The trimmed template text, or null when absent.
@@ -281,7 +281,7 @@ export function getTemplateText(node: ASTNode, adapter: LanguageAdapter, sourceC
  * (`QueryContext(ctx, sql, …)`, pgx's `Query(ctx, sql, …)`). The one place
  * "which argument carries the SQL" is decided for the schema readers.
  *
- * @param node The call_expression node.
+ * @param node The call node.
  * @param adapter The language adapter for the file's syntax.
  * @returns The argument nodes, punctuation and comments skipped.
  */
@@ -297,7 +297,7 @@ function queryArguments(node: ASTNode, adapter: LanguageAdapter): ASTNode[] {
 /**
  * Get the first string/template argument from a call expression.
  *
- * @param node The call_expression node.
+ * @param node The call node.
  * @param adapter The language adapter for the file's syntax.
  * @param sourceCode The raw source text.
  * @returns The unquoted string/template argument, or null when absent.
@@ -320,7 +320,7 @@ export function getFirstStringArgument(
  * the SQL position is considered: an identifier after it is a bound value
  * (`db.Query(fmt.Sprintf(…), orgID)`), never the SQL.
  *
- * @param node The call_expression node.
+ * @param node The call node.
  * @param adapter The language adapter for the file's syntax.
  * @returns The first identifier argument node, or null.
  */
@@ -333,7 +333,7 @@ export function getFirstIdentifierArgument(node: ASTNode, adapter: LanguageAdapt
  * The first argument of a call expression (punctuation and comments skipped),
  * or null when it has none.
  *
- * @param node The call_expression node.
+ * @param node The call node.
  * @param adapter The language adapter for the file's syntax.
  * @returns The first argument node, or null.
  */
@@ -644,7 +644,7 @@ function argReadingFromValue(reading: SqlValueReading, name: string): SqlArgRead
  * language) is reported as `unresolved` so the query is not silently treated as
  * table-free.
  *
- * @param callNode The DB call_expression node.
+ * @param callNode The DB call node.
  * @param ast The full AST (for local-constant scope traversal).
  * @param adapter The language adapter for the file's syntax.
  * @param sourceCode The raw source text.
@@ -791,7 +791,7 @@ function receiverChainHoldsSql(
  * Read the SQL a call's own first argument holds (see {@link resolveQuerySql}),
  * without regard to its receiver chain.
  *
- * @param callNode The call_expression node.
+ * @param callNode The call node.
  * @param ast The full AST (for local-constant scope traversal).
  * @param adapter The language adapter for the file's syntax.
  * @param sourceCode The raw source text.
@@ -905,7 +905,7 @@ function isForwardableParameter(node: ASTNode, name: string, adapter: LanguageAd
  * {@link SqlArgReading}). Shared by both producers, so a wrapper's learned
  * positions select the same reading on either side.
  *
- * @param callNode The call_expression node.
+ * @param callNode The call node.
  * @param ast The full AST (for local-constant resolution).
  * @param adapter The language adapter for the file's syntax.
  * @param sourceCode The raw source text.
@@ -1081,7 +1081,7 @@ function buildsStatementOn(
 /**
  * Get the line/column location of the call expression.
  *
- * @param node The call_expression node.
+ * @param node The call node.
  * @returns The node's start line/column.
  */
 export function getCallLocation(node: ASTNode): { line: number; column: number } {
@@ -1129,7 +1129,7 @@ export function extractEnclosingFunctionSpans(ast: AST, adapter: LanguageAdapter
 }
 
 /** The serializable projection of one `string_fragment` leaf — the start/end
- *  coordinate of the literal text inside a `string` / `template_string`. The
+ *  coordinate of the literal text inside a `string` / `template literal`. The
  *  corpus `schema-usage` producer re-homes a *top-level* reference to this
  *  fragment's start (the deepest node `findClosestNodeAt` returns for a table
  *  name inside a SQL string), reproducing the coordinate with no AST. */

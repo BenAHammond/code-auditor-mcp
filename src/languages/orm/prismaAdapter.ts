@@ -82,7 +82,7 @@ export class PrismaAdapter implements OrmAdapter {
 
     const references: OrmTableReference[] = [];
 
-    // Find all call_expression nodes
+    // Find all call nodes
     const calls = adapter.findNodes(ast, { custom: (n) => adapter.callTarget(n) !== null });
     for (const call of calls) {
       const ref = this.extractPrismaCall(call, adapter, sourceCode);

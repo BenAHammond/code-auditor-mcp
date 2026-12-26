@@ -208,7 +208,7 @@ export function collectDynamicSqlCandidates(
 }
 
 /**
- * Walk up from a node to the enclosing call_expression, if any.  Used by
+ * Walk up from a node to the enclosing call, if any.  Used by
  * checkSQLInjection to map a regex match location back to the query(...)/
  * execute(...) call whose string argument is under test.
  */
