@@ -527,6 +527,8 @@ function readSqlValue(node: ASTNode, ast: AST, adapter: LanguageAdapter, sourceC
     formatted.values.forEach((v, i) => parts.push({ value: v.node, scalar: v.scalar }, { text: formatted.pieces[i + 1] }));
     return joinSqlParts(parts, ast, adapter, sourceCode, depth);
   }
+  const several = adapter.isIdentifier(n) && depth < MAX_SQL_VALUE_DEPTH ? severalValues(n, adapter) : null;
+  if (several) return readEachValue(several, ast, adapter, sourceCode, depth + 1);
   if (adapter.isIdentifier(n) && adapter.resolveLocalConstant && depth < MAX_SQL_VALUE_DEPTH) {
     const resolved = adapter.resolveLocalConstant(n, ast, sourceCode);
     if (!resolved || resolved.initText === '__imported_constant__') return { unreadable: true };
@@ -537,6 +539,25 @@ function readSqlValue(node: ASTNode, ast: AST, adapter: LanguageAdapter, sourceC
     return readSqlValue(value, ast, adapter, sourceCode, depth + 1);
   }
   return { unreadable: true };
+}
+
+/** The values a name is set to on more than one path, each a complete text it
+ *  may hold (`q := "…"; if f { q = "…" }`); null for one value or when the
+ *  adapter cannot say. */
+function severalValues(n: ASTNode, adapter: LanguageAdapter): ASTNode[] | null {
+  const values = adapter.wholeValues?.(n);
+  return values && values.length > 1 ? values : null;
+}
+
+/** Every text the values may hold; unreadable when any one is. */
+function readEachValue(values: readonly ASTNode[], ast: AST, adapter: LanguageAdapter, sourceCode: string, depth: number): SqlValueReading {
+  const texts = new Set<string>();
+  for (const v of values) {
+    const reading = readSqlValue(v, ast, adapter, sourceCode, depth);
+    if (!('texts' in reading)) return reading;
+    for (const t of reading.texts) if (t.trim()) texts.add(t);
+  }
+  return texts.size > 0 ? { texts: [...texts] } : { unreadable: true };
 }
 
 /** One part of a composed SQL value: literal text, or a value node to read
@@ -714,6 +735,8 @@ function partialTexts(node: ASTNode, ast: AST, adapter: LanguageAdapter, sourceC
     return partialTexts(template.format, ast, adapter, sourceCode, depth)
       .map((t) => t.replace(template.verbs, (m) => (m === template.escapedPercent ? '%' : OPAQUE_PART)));
   }
+  const several = adapter.isIdentifier(n) && depth < MAX_SQL_VALUE_DEPTH ? severalValues(n, adapter) : null;
+  if (several) return [...new Set(several.flatMap((v) => partialTexts(v, ast, adapter, sourceCode, depth + 1)))];
   if (adapter.isIdentifier(n) && adapter.resolveLocalConstant && depth < MAX_SQL_VALUE_DEPTH) {
     const resolved = adapter.resolveLocalConstant(n, ast, sourceCode);
     const value = resolved && resolved.initText !== '__imported_constant__'
@@ -836,8 +859,14 @@ function readCallSqlArgument(
   // handle, not SQL: the call sends no SQL in that argument.
   if (isReceiverRootArgument(callNode, identifier, adapter, sourceCode)) return { sqlText: null, unresolved: null };
 
+  const several = severalValues(identNode, adapter);
+  if (several) {
+    const reading = readEachValue(several, ast, adapter, sourceCode, 1);
+    return 'texts' in reading ? resolvedFromReading(reading, identifier, location) : { sqlText: null, unresolved: { identifier, location } };
+  }
+
   if (!adapter.resolveLocalConstant) {
-    // Language has no constant-resolution capability (e.g. Go) — can't resolve.
+    // Language has no constant-resolution capability — can't resolve.
     return { sqlText: null, unresolved: { identifier, location } };
   }
 
@@ -942,6 +971,8 @@ function readSqlArgument(arg: ASTNode, ast: AST, adapter: LanguageAdapter, sourc
     return { k: 'expr', n: compactArgumentText(text) };
   }
   if (isForwardableParameter(arg, text, adapter, sourceCode)) return { k: 'param', n: text };
+  const several = severalValues(arg, adapter);
+  if (several) return argReadingFromValue(readEachValue(several, ast, adapter, sourceCode, 1), text);
   const resolved = adapter.resolveLocalConstant?.(arg, ast, sourceCode) ?? null;
   if (!resolved || resolved.initText === '__imported_constant__') return { k: 'expr', n: text };
   // The constant's value node, read as the SQL position of a direct call reads it.

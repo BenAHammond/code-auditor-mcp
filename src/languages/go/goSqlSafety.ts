@@ -1692,6 +1692,44 @@ export function goNameValues(use: GoSyntaxNode): GoSyntaxNode[] | null {
   return values as GoSyntaxNode[];
 }
 
+/**
+ * Every whole value a name is set to (its declaration's value, `name := x`,
+ * `name = x`) when nothing else ever sets it: no `+=`, element store, range,
+ * or value out of sight (see {@link goNameValues}). Each value is then a
+ * complete text the name may hold, as `q := "SELECT …"; if f { q = "SELECT …" }`.
+ *
+ * @param use An `identifier` node.
+ * @returns The assigned expressions, or null.
+ */
+export function goWholeValues(use: GoSyntaxNode): GoSyntaxNode[] | null {
+  const values = goNameValues(use);
+  if (!values || values.length === 0) return null;
+  return values.every((v) => isWholeAssignmentOf(v, use.text)) ? values : null;
+}
+
+/** Whether `value` is the right side of a declaration or plain `=` that sets
+ *  exactly `name` (by position in a multi-name statement). */
+function isWholeAssignmentOf(value: GoSyntaxNode, name: string): boolean {
+  const list = value.parent;
+  const stmt = list?.parent;
+  if (!list || list.type !== 'expression_list' || !stmt) return false;
+  let names: readonly GoSyntaxNode[];
+  let right: GoSyntaxNode | null;
+  if (stmt.type === 'short_var_declaration' || stmt.type === 'assignment_statement') {
+    if (stmt.type === 'assignment_statement' && stmt.childForFieldName('operator')?.text !== '=') return false;
+    names = stmt.childForFieldName('left')?.namedChildren ?? [];
+    right = stmt.childForFieldName('right');
+  } else if (stmt.type === 'var_spec' || stmt.type === 'const_spec') {
+    names = stmt.childrenForFieldName('name');
+    right = stmt.childForFieldName('value');
+  } else {
+    return false;
+  }
+  if (!right || right.startIndex !== list.startIndex || names.length !== list.namedChildCount) return false;
+  const i = list.namedChildren.findIndex((c) => c.startIndex === value.startIndex);
+  return names[i]?.type === 'identifier' && names[i].text === name;
+}
+
 /** One `fmt` verb: flags, width, precision, verb letter. `%%` is matched
  *  separately; an explicit argument index (`%[2]s`) or `*` width is not a verb
  *  this reader pairs. */

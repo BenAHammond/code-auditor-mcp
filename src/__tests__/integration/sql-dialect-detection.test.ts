@@ -105,6 +105,26 @@ async function brokenSqlMessages(name: string, files: Record<string, string>): P
   return diagnostics.filter((d) => d.message.startsWith('SQL statement')).map((d) => d.message);
 }
 
+/** The unresolved-query diagnostics' messages for the project at `proj`. */
+async function unresolvedIn(proj: string, name: string): Promise<string[]> {
+  const out = path.join(root, `${name}-out`);
+  const { exitCode } = await auditJson(proj, out, { CODE_AUDITOR_DATA_DIR: path.join(root, `${name}-data`) });
+  expect([0, 2]).toContain(exitCode);
+  const report = JSON.parse(readFileSync(path.join(out, 'audit-report.json'), 'utf-8'));
+  return ((report.metadata?.diagnostics ?? []) as Array<{ kind?: string; message: string }>)
+    .filter((d) => d.kind === 'unresolved-query').map((d) => d.message);
+}
+
+/** The unresolved-query messages for a pgx module whose query call is `call`
+ *  in place of GO_QUERY's literal one. */
+async function unresolvedMessages(name: string, call: string): Promise<string[]> {
+  const proj = path.join(root, name);
+  mkdirSync(path.join(proj, 'store'), { recursive: true });
+  writeFileSync(path.join(proj, 'go.mod'), GO_MOD_PGX);
+  writeFileSync(path.join(proj, 'store/store.go'), GO_QUERY.replace(`_, err := db.QueryContext(ctx, "${BROKEN_SQL}")`, call));
+  return unresolvedIn(proj, name);
+}
+
 /** Whether detection found no dialect: the one diagnostic names why. */
 async function undetermined(name: string, files: Record<string, string>): Promise<string> {
   const messages = await brokenSqlMessages(name, files);
@@ -168,18 +188,13 @@ describe('SQL dialect detection from project manifests', () => {
   }, 180_000);
 
   it('a Go query whose SQL is held in a value that cannot be read is reported as unresolved', async () => {
-    const gomod = GO_MOD_PGX;
-    const store = GO_QUERY.replace(`_, err := db.QueryContext(ctx, "${BROKEN_SQL}")`, 'q := build()\n\t_, err := db.QueryContext(ctx, q)');
-    const out = path.join(root, 'gounres-out');
-    const proj = path.join(root, 'gounres');
-    mkdirSync(path.join(proj, 'store'), { recursive: true });
-    writeFileSync(path.join(proj, 'go.mod'), gomod);
-    writeFileSync(path.join(proj, 'store/store.go'), store);
-    const { exitCode } = await auditJson(proj, out, { CODE_AUDITOR_DATA_DIR: path.join(root, 'gounres-data') });
-    expect([0, 2]).toContain(exitCode);
-    const report = JSON.parse(readFileSync(path.join(out, 'audit-report.json'), 'utf-8'));
-    const unresolved = ((report.metadata?.diagnostics ?? []) as Array<{ kind?: string; message: string }>).filter((d) => d.kind === 'unresolved-query');
-    expect(unresolved.map((d) => d.message)).toEqual([expect.stringContaining("('q')")]);
+    const held = await unresolvedMessages('gounres', 'q := build()\n\t_, err := db.QueryContext(ctx, q)');
+    expect(held).toEqual([expect.stringContaining("('q')")]);
+  }, 180_000);
+
+  it('a Go query text extended with += is not read as two statements: it stays unresolved', async () => {
+    const appended = await unresolvedMessages('goappend', 'q := "SELECT id FROM t"\n\tq += " WHERE id = 1"\n\t_, err := db.QueryContext(ctx, q)');
+    expect(appended).toEqual([expect.stringContaining("('q')")]);
   }, 180_000);
 
   it('a Go call that carries no SQL (a connection, a ping, a transaction, a prepared statement\'s Exec) is not an unresolved query', async () => {
@@ -187,12 +202,7 @@ describe('SQL dialect detection from project manifests', () => {
     mkdirSync(path.join(proj, 'store'), { recursive: true });
     writeFileSync(path.join(proj, 'go.mod'), GO_MOD_PGX);
     writeFileSync(path.join(proj, 'store/store.go'), GO_NO_SQL);
-    const out = path.join(root, 'gonosql-out');
-    const { exitCode } = await auditJson(proj, out, { CODE_AUDITOR_DATA_DIR: path.join(root, 'gonosql-data') });
-    expect([0, 2]).toContain(exitCode);
-    const report = JSON.parse(readFileSync(path.join(out, 'audit-report.json'), 'utf-8'));
-    const unresolved = ((report.metadata?.diagnostics ?? []) as Array<{ kind?: string; message: string }>).filter((d) => d.kind === 'unresolved-query');
-    expect(unresolved.map((d) => d.message)).toEqual([]);
+    expect(await unresolvedIn(proj, 'gonosql')).toEqual([]);
   }, 180_000);
 
   it('a Go driver required only indirectly names no dialect', async () => {

@@ -611,6 +611,18 @@ export interface OptionalCapabilities {
   resolveLocalConstant?(identifierNode: ASTNode, ast: AST, sourceCode: string): ResolvedConstant | null;
 
   /**
+   * Every whole value a name is set to (its declaration's value and each plain
+   * reassignment) when nothing else ever sets it, so each is a complete text
+   * the name may hold: `q := "SELECT …"; if f { q = "SELECT …" }`. Null when
+   * any write is partial (`+=`, an element store), a value cannot be seen, or
+   * the language does not say. Read by the SQL value reader, which reads a
+   * name set on several paths as each of its values.
+   *
+   * @param identifierNode - An identifier use.
+   */
+  wholeValues?(identifierNode: ASTNode): ASTNode[] | null;
+
+  /**
    * Returns true if an interpolated expression is provably safe to embed in a
    * SQL string — a compile-time constant, quote-escaped sanitizer, ternary of
    * safe branches, static-array `.map().join()`, local function call with a

@@ -23,7 +23,7 @@ import { calleeText } from './goSyntax.js';
 import { goCommentText } from './declarationDocs.js';
 import { goHandedHandle } from './goHandedHandle.js';
 import { goCallReturnsFixedCollection } from './goFixedReturns.js';
-import { FORMAT_VERB, goConcatOperands, goFormatCall, goNameValues, goSqlArgumentValues, goSqlPackageNames, goSqlArgument, goStatementSqlText, isGoSafeSqlExpression, isGoStringConcatenation, isGoStringLiteral, type GoSyntaxNode } from './goSqlSafety.js';
+import { FORMAT_VERB, goConcatOperands, goFormatCall, goNameValues, goWholeValues, goSqlArgumentValues, goSqlPackageNames, goSqlArgument, goStatementSqlText, isGoSafeSqlExpression, isGoStringConcatenation, isGoStringLiteral, type GoSyntaxNode } from './goSqlSafety.js';
 import { DEFAULT_SQL_DIALECT, isSqlEvidence } from '../sql/sqlAst.js';
 import type { SyntaxNode } from '../tree-sitter/syntaxTree.js';
 import { parseWithRecovery } from '../tree-sitter/parser.js';
@@ -1253,6 +1253,18 @@ export class TreeSitterGoAdapter extends GoOptionalCapabilities implements Langu
    */
   siblingConstantDependencies(node: ASTNode, _ast: AST, _sourceCode: string): readonly string[] | null {
     return goSqlPackageNames(getRawNode(node));
+  }
+
+  /**
+   * Every whole value an identifier is set to (see {@link goWholeValues}).
+   *
+   * @param identifierNode - The identifier use.
+   * @returns The value nodes, or null.
+   */
+  wholeValues(identifierNode: ASTNode): ASTNode[] | null {
+    const raw = getRawNode(identifierNode);
+    if (raw.type !== 'identifier') return null;
+    return goWholeValues(raw)?.map((v) => toASTNode(v, undefined, 'go')) ?? null;
   }
 
   /**

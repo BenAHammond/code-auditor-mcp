@@ -129,6 +129,13 @@ export async function run(orgId: string) {
 }
 `;
 
+/** A Go file whose query is held in `q`, set to `first` and, on one path, to
+ *  `second`: every value a whole literal, so each is a statement it may run. */
+const goHeldQuery = (first: string, second: string): Pick<CaseSamples[string]['valid'][number], 'code' | 'files'> => ({
+  code: `package store\n\nimport "database/sql"\n\n// Results reads the results, only those with a commodity when asked.\nfunc Results(db *sql.DB, priced bool) (*sql.Rows, error) {\n\tq := "${first}"\n\tif priced {\n\t\tq = "${second}"\n\t}\n\treturn db.Query(q)\n}\n`,
+  files: { ...PG_RESULTS_FILES, 'go.mod': 'module example.com/app\n\ngo 1.22\n\nrequire github.com/lib/pq v1.10.9\n' },
+});
+
 /** A Go file reading `table` through database/sql, beside a migration and a go.mod requiring `require`. */
 const goToolProject = (table: string, require: string): Pick<CaseSamples[string]['valid'][number], 'code' | 'files'> => ({
   code: `package store\n\nimport "database/sql"\n\n// Versions lists the applied migration versions.\nfunc Versions(db *sql.DB) (*sql.Rows, error) {\n\treturn db.Query("SELECT version FROM ${table}")\n}\n`,
@@ -139,6 +146,11 @@ const goToolProject = (table: string, require: string): Pick<CaseSamples[string]
 export const SCHEMA_CASES: CaseSamples = {
   'unknown-table': {
     valid: [
+      {
+        name: 'Go: a query held in a variable set to a whole literal on each path is read as each: both name a declared table',
+        path: 'results.go', ownProject: true, dependencies: {},
+        ...goHeldQuery('SELECT id FROM pdp_results', 'SELECT id FROM pdp_results WHERE commodity IS NOT NULL'),
+      },
       {
         name: 'a CREATE with a templated name declares each versioned table it creates',
         path: 'samples.ts',
@@ -202,6 +214,12 @@ export async function findUser(email: string) {
       },
     ],
     invalid: [
+      {
+        name: 'Go: a query held in a variable set to a whole literal on each path is read as each: the second path names an unknown table',
+        path: 'results.go', ownProject: true, dependencies: {},
+        ...goHeldQuery('SELECT id FROM pdp_results', 'SELECT id FROM pdp_resultz WHERE commodity IS NOT NULL'),
+        count: 1, mentions: ["unknown table 'pdp_resultz'"],
+      },
       {
         name: 'a keyword column does not hide an unknown table: the statement parses and gizmo_logs is judged',
         path: 'gizmo.ts', code: pgRun('UPDATE gizmo_logs SET at = now() WHERE org_id = $1'), files: KEYWORD_COLUMN_FILES, ownProject: true,
