@@ -4,6 +4,43 @@ All notable changes to the Code Auditor MCP project.
 
 ## [Unreleased]
 
+## [5.8.0] - 2026-12-26
+
+The `feat/eval-precision` batch: one language-neutral analysis core, a round of precision fixes from reading findings against real source, and fixes to the daemon, hooks, MCP server and library entry points.
+
+### Changed
+
+- **Rules no longer name a language.** Every rule now reads language facts through one interface. Each language adapter (TypeScript/JavaScript, Go, Lua, CSS/SCSS, SQL, JSON) answers the same questions about calls, assignments, literals, function boundaries and statement shapes, so a rule written once runs on every language that answers them. SQL is read through one shared reader whatever language it is embedded in. Critical invariants in this repository's `.codeauditor.json` now enforce the split: the phase layer imports no language module, and `src/core` takes JSON facts in and returns findings with no I/O and no dependencies, ready to be ported on its own.
+- **Faster.** Each file is parsed once per audit, and every rule reads that parse. Tree walks run over a precomputed node listing, and several quadratic paths in the Go and SQL readers are gone. Repeated git queries in one audit are answered once, which halves the hook path (1.0 s → 0.57 s).
+- **A project's warehouse SQL dialect is honoured.** Statements the main dialect's grammar rejects are retried under the project's declared warehouse dialect instead of being skipped.
+
+### Fixed
+
+- **Library `runAudit()` loads the WASM grammars itself.** A caller that imported `runAudit` without initializing parsers got an audit in which no file was parsed and whole-repository rules reported `incomplete`.
+- **The daemon serves findings keyed on the project root.** A daemon started from another directory keyed invariant findings relative to its own cwd, so the hook got exit 0 on a file with a critical finding.
+- **A scoped run reports `unreferenced-module` once, not a note per edited module.** Rules that judge the whole repository now say in the coverage panel that a scoped run cannot decide them, instead of adding a "partial import graph" diagnostic to every edit.
+- **Codex and Cursor hooks gate like `changed`.** They blocked on findings that had been dismissed, and they flooded every answer with a manifest-staleness note.
+- **MCP: `audit run` stores its result, and `tasks` and `config` use the project they are given.** `tasks from_audit` right after `audit run` used to answer "Run an audit first". `tasks` and `config` opened the MCP server's own working-directory index whatever `projectPath` they were given, so tasks and config were filed under the wrong project.
+- **`coverage import --project-root` reads and writes that project's index.**
+- **Invariant findings keep their specifics.** A rule with a configured `message` dropped the detail (for example the property and raw value of a `no-raw-values` finding), and a `call-constraint` finding pointed at line 1 instead of the call. `module-boundary` and `import-ban` now also judge `export … from` re-exports, and `ast-pattern` accepts an ast-grep rule object.
+- **`dismiss` finds a finding where it was reported.** A fingerprint is looked up in what earlier runs reported, including gate-only findings from an uncommitted edit, and the dismissal records the repository-relative path.
+- **`search "value:16px"` matches.** It compared the query with a JSON-encoded column.
+- **SQL parsing:** Postgres locking clauses, `IS [NOT] DISTINCT FROM`, `AT TIME ZONE`, materialized and `VALUES` CTEs, `DELETE … USING` and empty select lists now parse. A view declared by a migration is a known relation, a migration tool's config names the dialect, and an escaped quote or parenthesized SQL literal is no longer skipped.
+- **Styles and Tailwind:** a v4 stylesheet with no `@theme` block is read, v3 `fontSize` arrays no longer make phantom tokens, arbitrary shorthands (`p-[8px]`) expand to sides, Tailwind state no longer leaks between audits, SCSS `&:hover` keeps its parent's pseudo-class, and stylesheet declarations carry columns.
+- **Precision, from hand-checking findings on the reference corpora and an evaluation repository:** more than 200 fixes across `loop-query`, `data-access`, `missing-org-filter`, schema, React, documentation, SOLID, DRY, secrets and the Go SQL-safety rules. Each one was read against the source it reported on. Among them: a vendor-published example credential is never reported as a secret, committed dotenv files are read, and wrapped database handles (`(db).query`, `(await db).query`, `pools['main'].query`) are seen by every data-access rule.
+- **Receiver provenance:** a renamed import (`import { Pool as PgPool } from 'pg'`) is judged by the name its package exports, so its queries are seen. `node:sqlite` and `bun:sqlite` are database clients, not runtime builtins. A SQL-shaped string passed to a runtime module such as `node:child_process` is not read as a query.
+- **React:** props typed `any` (`props: any`, `FC<any>`, `Component<any>`) are reported as unvalidated. `no-error-boundary` is anchored at the component that renders the app, not at the page with the most elements.
+- **`missing-org-filter` reads correctly when the tenant column is unknown:** "has no predicate on the tenant column (…)", not "has no the tenant column (…) predicate".
+- **`weakened-test` does not report a moved test file.** A spec moved to a new path and staged was judged line by line, so every `try` it already held was reported as newly wrapped.
+- **The code index drops a table it wrote and never read** (`style_class_usage`; index schema 21). Graph and style statistics are one grouped query each.
+- **Config:** five DRY keys that did nothing were removed (a config that sets one is told so), `documentation.fileHeaders` is accepted, and Cypress specs count as test files by default.
+- **Reports:** finding text uses relative paths, and a finding in a file whose header marks it as generated tells the agent not to edit that file.
+
+### Tests
+
+- The unit suite is being replaced by end-to-end cases that run real audits: every spec that failed was moved into the integration suite or replaced by an end-to-end case, and the specs that only compared the removed legacy analyzers are gone.
+- The test suites do no disk, network or subprocess I/O. They run on an in-memory filesystem with in-memory SQLite and sockets, and the CLI, daemon and MCP server run in process. The MCP server is tested over the protocol with the SDK's own client.
+
 ## [5.7.0] - 2026-12-20
 
 The `feat/language-parity` batch. (These entries were briefly drafted as 5.7.0–5.7.2 before batching; none of those were published or tagged.)
