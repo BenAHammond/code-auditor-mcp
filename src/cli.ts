@@ -1517,11 +1517,12 @@ program
   });
 
 /**
- * Re-audit `projectRoot` and return the live finding whose fingerprint is
- * `fingerprintArg`, or exit 1 explaining where fingerprints come from.
+ * The finding whose fingerprint is `fingerprintArg`: the one an earlier run in
+ * `projectRoot` reported, else a live re-audit's; or exit 1 explaining where
+ * fingerprints come from.
  */
 async function findingByFingerprint(projectRoot: string, fingerprintArg: string): Promise<Violation> {
-  await initParsers();
+  const recorded = await recordedFindingLookup(projectRoot);
   // The fingerprint is a content hash of rule+file+symbol, so it is stable
   // across runs on the same machine (same tuple the baseline uses). The
   // uncommitted edit (`git:HEAD`, the files the gate audits) is tried first: a
@@ -1530,18 +1531,39 @@ async function findingByFingerprint(projectRoot: string, fingerprintArg: string)
   // is not it: that means "changed since the index last synced", which the
   // gate's own run already synced.
   const resolved = await resolveFingerprint(fingerprintArg, async (scope) => {
+    await initParsers();
     const result = await createAuditRunner({ projectRoot, ...(scope === 'changed' ? { scope: 'git:HEAD' as AuditScope } : {}) }).run();
     return Object.values(result.analyzerResults).flatMap((r) => r?.violations ?? []);
-  });
+  }, recorded);
   const match = resolved?.finding;
   if (!match) {
     console.error(chalk.red(`Error: no finding matches fingerprint "${fingerprintArg}".`));
+    console.error(chalk.gray(`No audit of this project reported it in the last 30 days, and a fresh audit does not raise it.`));
     console.error(chalk.gray(`The fingerprint is a content hash of rule+file+symbol. Get the exact value from `));
     console.error(chalk.gray(`the JSON report: run ${chalk.cyan('code-audit audit --format json')} (or ${chalk.cyan('code-audit changed --json')}) `));
-    console.error(chalk.gray(`and copy the "fingerprint" field of the finding you want to dismiss.`));
+    console.error(chalk.gray(`in this project (${projectRoot}) and copy the "fingerprint" field of the finding you want to dismiss.`));
     process.exit(1);
   }
   return match;
+}
+
+/**
+ * Look up the findings earlier runs in `projectRoot` recorded in its index.
+ * When the index cannot be opened, say so on stderr and return nothing: the
+ * lookup then falls back to a live audit.
+ */
+async function recordedFindingLookup(projectRoot: string): Promise<((fingerprint: string) => Violation | null) | undefined> {
+  try {
+    const index = CodeIndexDB.getInstance(undefined, projectRoot);
+    await index.initialize();
+    return (fp) => {
+      const found = index.reportedFindings.find(projectRoot, fp);
+      return found ? ({ ...found, message: '' } as Violation) : null;
+    };
+  } catch (err) {
+    process.stderr.write(chalk.gray(`Recorded findings unavailable (${(err as Error).message}); looking the fingerprint up with a fresh audit.\n`));
+    return undefined;
+  }
 }
 
 /** The telemetry payload for one finding: rule, severity, reason, structural signature, language — no paths or source. */

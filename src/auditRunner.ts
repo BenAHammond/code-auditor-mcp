@@ -52,6 +52,7 @@ import { functionRowsForSource, hasFunctionRows } from './codeIndex/functionRows
 import { isMcpDebugEnabled, logMcpDebug, logMcpInfo } from './mcpDiagnostics.js';
 import { loadBaseline, matchFindings, hashBaseline } from './baseline.js';
 import { applyDismissals } from './dismissals.js';
+import { fingerprintCandidates } from './fingerprint.js';
 import { computeImpact, LATENCY_BUDGET_MS } from './graph/blastRadius.js';
 import { buildResolutionEnvironment } from './graph/resolutionEnvironment.js';
 import type { Dialect } from './facts/sql.js';
@@ -739,6 +740,8 @@ interface PipelineRunResult {
   pipelineSizeDistributions: SizeDistribution[] | undefined;
   indexFactsWritten: number;
   writeIndexFactsMs: number;
+  /** The index this run wrote to, when it could open one; reported findings are recorded in it. */
+  auditIndex: CodeIndexDB | undefined;
 }
 
 /** The visitor/reducer/bundle set produced by the pipeline-adapter assembly. */
@@ -1892,7 +1895,27 @@ async function runPipelineStage(inputs: {
     pipelineSizeDistributions,
     indexFactsWritten,
     writeIndexFactsMs,
+    auditIndex,
   };
+}
+
+/**
+ * Record the findings this run reported in the index, under every fingerprint
+ * each is known by, so `dismiss` and `report-fp` find a printed fingerprint
+ * without re-running an audit, even after its file is deleted. Advisory: a run
+ * with no index records nothing, and a failed write is logged, never fatal.
+ */
+function recordReportedFindings(index: CodeIndexDB | undefined, result: AuditResult, projectRoot: string): void {
+  if (!index) return;
+  try {
+    const findings = Object.values(result.analyzerResults).flatMap((r) => r?.violations ?? []).map((v) => ({
+      fingerprints: fingerprintCandidates(v),
+      finding: { analyzer: v.analyzer, rule: v.rule, file: v.file, symbol: v.symbol, line: v.line, column: v.column, severity: v.severity },
+    }));
+    index.reportedFindings.record(projectRoot, findings);
+  } catch (err) {
+    logMcpInfo('analysis', 'reported findings not recorded', { error: (err as Error).message });
+  }
 }
 
 /**
@@ -2428,7 +2451,7 @@ export function createAuditRunner(options: AuditRunnerOptions = {}) {
       pipelineUnparsedFiles, pipelineInputPresence, pipelineRuleTiming,
       pipelineFileAccounting, pipelineDiagnostics, pipelineTestCoverage,
       pipelineDeadClusters, pipelineSizeDistributions,
-      indexFactsWritten, writeIndexFactsMs,
+      indexFactsWritten, writeIndexFactsMs, auditIndex,
     } = pipeline;
 
     // ── Zero-files diagnostic ─────────────────────────────────────────────
@@ -2521,6 +2544,7 @@ export function createAuditRunner(options: AuditRunnerOptions = {}) {
     // (they never gate) and record the dismissed count in the summary (never
     // subtracted from totalViolations).
     applyDismissals(result, projectRoot);
+    recordReportedFindings(auditIndex, result, projectRoot);
 
     // Spec 11 R1 — write to findings ledger (non-fatal: ledger is advisory).
     fireLedgerWrite({ mergedOptions, root, options, scope, ordered: orderedAnalyzerResults, result, startTime });

@@ -151,6 +151,15 @@ const SCHEMA_DDL = `
       CREATE INDEX IF NOT EXISTS idx_audit_results_timestamp ON audit_results(timestamp);
       CREATE INDEX IF NOT EXISTS idx_audit_results_project_path ON audit_results(project_path);
 
+      CREATE TABLE IF NOT EXISTS reported_findings (
+        project_path TEXT NOT NULL,
+        fingerprint  TEXT NOT NULL,
+        finding_json TEXT NOT NULL,
+        reported_at  TEXT NOT NULL,
+        PRIMARY KEY (project_path, fingerprint)
+      );
+      CREATE INDEX IF NOT EXISTS idx_reported_findings_reported_at ON reported_findings(reported_at);
+
       CREATE TABLE IF NOT EXISTS analyzer_configs (
         id            INTEGER PRIMARY KEY AUTOINCREMENT,
         analyzer_name TEXT NOT NULL,

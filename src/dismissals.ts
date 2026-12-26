@@ -201,13 +201,15 @@ export function applyDismissals(result: AuditResult, projectRoot: string): void 
   result.summary.dismissed = dismissed.length;
 }
 
-/** The audit scopes a fingerprint is looked up in, in order: the uncommitted
- *  edit (the files git reports changed against HEAD, as the gate audits them),
- *  then the whole project. */
-export type DismissScope = 'changed' | 'full';
+/** Where a fingerprint is looked up, in order: the findings earlier runs
+ *  reported (recorded in the index, no audit), then an audit of the
+ *  uncommitted edit (the files git reports changed against HEAD, as the gate
+ *  audits them), then an audit of the whole project. */
+export type DismissScope = 'recorded' | 'changed' | 'full';
 
 /**
- * The live finding a fingerprint names. The uncommitted edit is searched first:
+ * The finding a fingerprint names. What earlier runs reported is searched
+ * first; failing that, a live audit of the uncommitted edit:
  * it is what the gate audited when it printed the fingerprint, and only an
  * audit of an edit holds the findings that judge one (weakened-test), which a
  * full audit never emits. A full audit is searched next, for a fingerprint from
@@ -216,12 +218,18 @@ export type DismissScope = 'changed' | 'full';
  *
  * @param fingerprintArg - The fingerprint to resolve.
  * @param audit - Runs an audit at a scope and returns its findings.
+ * @param recorded - The finding an earlier run reported under a fingerprint,
+ *   if any. Tried first: the run that printed the fingerprint recorded it, so
+ *   no audit is needed, and it is still there after its file is deleted.
  * @returns The matching finding and the scope it came from, or null.
  */
 export async function resolveFingerprint(
   fingerprintArg: string,
-  audit: (scope: DismissScope) => Promise<readonly Violation[]>,
+  audit: (scope: Exclude<DismissScope, 'recorded'>) => Promise<readonly Violation[]>,
+  recorded?: (fingerprint: string) => Violation | null,
 ): Promise<{ finding: Violation; scope: DismissScope } | null> {
+  const reported = recorded?.(fingerprintArg);
+  if (reported) return { finding: reported, scope: 'recorded' };
   for (const scope of ['changed', 'full'] as const) {
     let findings: readonly Violation[];
     try {

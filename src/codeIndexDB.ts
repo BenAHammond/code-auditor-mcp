@@ -44,6 +44,7 @@ import { InferredReceiversStore } from './codeIndex/inferredReceivers.js';
 import { CodeMapIndex } from './codeIndex/codeMap.js';
 import { AnalyzerConfigIndex } from './codeIndex/analyzerConfig.js';
 import { AuditResultsIndex } from './codeIndex/auditResults.js';
+import { ReportedFindingsIndex } from './codeIndex/reportedFindings.js';
 import { WhitelistIndex } from './codeIndex/whitelist.js';
 import { SchemaIndex } from './codeIndex/schema.js';
 import { ProjectTasksIndex } from './codeIndex/projectTasks.js';
@@ -127,6 +128,7 @@ export class CodeIndexDB {
   codeMap!: CodeMapIndex;
   analyzerConfig!: AnalyzerConfigIndex;
   auditResults!: AuditResultsIndex;
+  reportedFindings!: ReportedFindingsIndex;
   whitelist!: WhitelistIndex;
   schema!: SchemaIndex;
   projectTasks!: ProjectTasksIndex;
@@ -338,6 +340,7 @@ export class CodeIndexDB {
     this.codeMap = new CodeMapIndex(this.db);
     this.analyzerConfig = new AnalyzerConfigIndex(this.db);
     this.auditResults = new AuditResultsIndex(this.db);
+    this.reportedFindings = new ReportedFindingsIndex(this.db);
     this.whitelist = new WhitelistIndex(this.db);
     this.schema = new SchemaIndex(this.db);
     this.projectTasks = new ProjectTasksIndex(this.db);
