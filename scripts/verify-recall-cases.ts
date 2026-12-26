@@ -19,7 +19,7 @@ import { fileURLToPath } from 'node:url';
 import { initializeLanguages, initParsers, LanguageRegistry } from '../src/languages/index.js';
 import { parseFile } from '../src/languages/adapterBridge.js';
 import { runSecretsSlice, buildSecretCandidates, runLoopQueriesSlice } from '../src/phase/runner.js';
-import { extractLoopQueryRawCandidates } from '../src/analyzers/universal/UniversalDataAccessAnalyzer.js';
+import { extractLoopQueryRawCandidates } from '../src/languages/readers/dataAccessCandidates.js';
 import { checkRecallCases } from './verify-recall-cases-core.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));

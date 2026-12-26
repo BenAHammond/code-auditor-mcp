@@ -4,8 +4,8 @@
  * `verify:extraction-completeness` gate.
  *
  * The data-access pipeline projects a broadened candidate set
- * (`extractDataAccessCallCandidates`) and admits a subset into real
- * `DatabaseCall`s (`extractDataAccessCalls`). The gate's invariant is that every
+ * (`extractDataAccessCallCandidates`) and admits a subset into resolved calls
+ * (the phase runner's `buildDataAccessCalls`). The gate's invariant is that every
  * candidate the extractor did not admit carries a *reason* — a three-way
  * disposition (extracted / declined-as-non-builder / unaccounted). This half
  * parses a synthetic fixture carrying a query-builder call, runs both extractors,
@@ -15,10 +15,8 @@
  */
 import { initializeLanguages, initParsers, LanguageRegistry } from '../src/languages/index.js';
 import { parseFile } from '../src/languages/adapterBridge.js';
-import {
-  extractDataAccessCalls,
-  extractDataAccessCallCandidates,
-} from '../src/analyzers/universal/UniversalDataAccessAnalyzer.js';
+import { extractDataAccessCallCandidates } from '../src/languages/readers/dataAccessCandidates.js';
+import { buildDataAccessCalls } from '../src/phase/runner.js';
 import { checkExtractionCompleteness } from './verify-extraction-completeness-core.mjs';
 
 const FIXTURE_PATH = '/tmp/ca-extraction-completeness.ts';
@@ -41,7 +39,9 @@ async function main(): Promise<void> {
   if (!ast) throw new Error('fixture failed to parse');
   try {
     const candidates = extractDataAccessCallCandidates(ast, adapter, FIXTURE);
-    const extracted = extractDataAccessCalls(ast, adapter, FIXTURE);
+    // Admission now happens in the phase runner's receiver consumer, which turns
+    // candidates into the resolved `data-access-calls` fact.
+    const extracted = await buildDataAccessCalls([{ path: FIXTURE_PATH, content: FIXTURE }]);
 
     // Liveness: a fixture with a query-builder call must discover candidates. A
     // zero-candidate run would be a discovery miss, not a pass.
