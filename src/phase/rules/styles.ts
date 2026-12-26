@@ -1211,8 +1211,9 @@ const valueDrift: RuleDefinition<ValueDriftNeeds> = {
 /**
  * The stylesheets each package's declared tokens govern: the scale off-scale
  * judges by, and the tokens token-bypass names. A file is judged against the
- * tokens of its own package (nearest package.json); a file whose package
- * declares no tokens, against the packages whose tokens it references (an app
+ * tokens of its own project (nearest package.json, Gemfile, go.mod,
+ * pyproject.toml or Cargo.toml); a file whose project declares no tokens,
+ * against the projects whose tokens it references (an app
  * using a shared design-system package); a file that references none of them
  * is not judged — its sizes answer to no scale the project declared.
  *
@@ -1220,7 +1221,7 @@ const valueDrift: RuleDefinition<ValueDriftNeeds> = {
  * @returns One group per scale: the files it judges and the tokens it is built from.
  */
 function scaleScopes(files: readonly StyleDeclarationsFile[]): Array<{ files: StyleDeclarationsFile[]; tokens: StyleTokenRow[] }> {
-  const rootOf = (f: StyleDeclarationsFile) => f.packageRoot ?? '';
+  const rootOf = (f: StyleDeclarationsFile) => f.projectRoot ?? '';
   const tokensByRoot = new Map<string, StyleTokenRow[]>();
   const rootsOfToken = new Map<string, Set<string>>();
   for (const f of files) {

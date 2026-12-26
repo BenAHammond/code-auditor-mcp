@@ -38,6 +38,35 @@ function isDirectory(p: string): boolean {
   }
 }
 
+/** The files that make a directory a project of its own: a package or module
+ *  manifest of a language ecosystem (Node, Ruby, Go, Python, Rust). */
+const PROJECT_MANIFESTS = ['package.json', 'Gemfile', 'go.mod', 'pyproject.toml', 'Cargo.toml'];
+
+/** Project root by directory, for {@link projectRootOf}. */
+const projectRootByDir = new Map<string, string | null>();
+
+/**
+ * The directory of the nearest project manifest above a file (package.json,
+ * Gemfile, go.mod, pyproject.toml or Cargo.toml), cached by directory: the
+ * project the file belongs to, or null when none. A Jekyll site with its own
+ * Gemfile under a repo whose root has a package.json is a project of its own.
+ *
+ * @param file The file's path.
+ * @returns The project directory, or null.
+ */
+export function projectRootOf(file: string): string | null {
+  const start = path.dirname(path.resolve(file));
+  const cached = projectRootByDir.get(start);
+  if (cached !== undefined) return cached;
+  let root: string | null = null;
+  for (let dir = start; ; dir = path.dirname(dir)) {
+    if (PROJECT_MANIFESTS.some((m) => existsSync(path.join(dir, m)))) { root = dir; break; }
+    if (path.dirname(dir) === dir) break;
+  }
+  projectRootByDir.set(start, root);
+  return root;
+}
+
 /** Package root by directory, for {@link packageRootOf}. */
 const packageRootByDir = new Map<string, string | null>();
 

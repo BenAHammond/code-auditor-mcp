@@ -101,7 +101,7 @@ import { extractSchemaUsageCandidates } from '../languages/readers/schemaUsageCa
 import { extractSchemaCode } from './schemaCode.js';
 import { extractSchemaObjects } from './schemaObjects.js';
 import { getLanguageFromPath } from '../utils/fileDiscovery.js';
-import { packageRootOf } from '../utils/installedPackage.js';
+import { projectRootOf } from '../utils/installedPackage.js';
 import { extractEnvSecretCandidates, countEnvAssignments } from './envCandidates.js';
 import { mineConventionsFromFunctionIndex } from './conventionMining.js';
 import { isMigrationPath, replayDdlDeclarations } from '../analyzers/universal/schema/migrations.js';
@@ -181,10 +181,10 @@ interface KindDefault<K extends FileFactKind> {
 /** Map each entry of a file to a fact of that file. */
 const ofFile = <T extends object>(file: string, items: readonly T[]) => items.map((item) => ({ file, ...item }));
 
-/** Each style fact of `file`, tagged with the package the file belongs to. */
+/** Each style fact of `file`, tagged with the project the file belongs to. */
 const inPackage = (file: ParsedFile, facts: readonly StyleDeclarationsFile[]): StyleDeclarationsFile[] => {
-  const packageRoot = packageRootOf(file.file);
-  return facts.map((f) => ({ ...f, packageRoot }));
+  const projectRoot = projectRootOf(file.file);
+  return facts.map((f) => ({ ...f, projectRoot }));
 };
 
 // ── Spec 69 R1 — the `none` residues (every one enumerated in the run, criterion 3) ──

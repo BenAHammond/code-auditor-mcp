@@ -21,8 +21,24 @@ const card = (classes: string): string => `export const Card = () => <div classN
 const bypass = (name: string, path: string, code: string, files: Record<string, string>, more: Partial<CaseSample> = {}): CaseSample =>
   ({ name, path, code, files, ownProject: true, ...more });
 
-const BRAND = { 'app/package.json': '{"name":"app"}', 'app/tokens.css': ':root {\n  --brand: #3355ff;\n}\n', 'app/page.css': '.x {\n  color: #3355ff;\n}\n' };
+/** The package.json of the app every case below names. */
+const APP_MANIFEST = '{"name":"app"}';
+
+/** The brand token and a page repeating its value. */
+const BRAND_TOKENS = ':root {\n  --brand: #3355ff;\n}\n';
+const BRAND_PAGE = '.x {\n  color: #3355ff;\n}\n';
+
+const BRAND = { 'app/package.json': APP_MANIFEST, 'app/tokens.css': BRAND_TOKENS, 'app/page.css': BRAND_PAGE };
 const MEMO = '.y {\n  color: #3355ff;\n}\n';
+
+/** An app declaring a spacing token, beside a separate Jekyll site. */
+const GAP_APP = {
+  'app/package.json': APP_MANIFEST, 'app/src/tokens.css': ':root {\n  --gap-sm: 3px;\n}\n',
+  'site/Gemfile': "source 'https://rubygems.org'\n",
+};
+
+/** The brand token declared at a repo root that is itself a package. */
+const ROOT_BRAND = { 'package.json': APP_MANIFEST, 'tokens.css': BRAND_TOKENS, 'page.css': BRAND_PAGE };
 
 /** Token cases by rule ID. */
 export const TOKEN_CASES: CaseSamples = {
@@ -49,6 +65,16 @@ export const TOKEN_CASES: CaseSamples = {
       bypass('a file in the package that declares the token is told; a separate package in the same repo is not', 'site/memo.css', MEMO,
         { ...BRAND, 'site/package.json': '{"name":"site"}' }, { count: 1, mentions: ['--brand'] }),
       bypass('a second file in the declaring package is told too', 'app/memo.css', MEMO, BRAND, { count: 2 }),
+      bypass('a separate site under the root package, with its own Gemfile, is not told the root\'s tokens', 'site/memo.css', MEMO,
+        { ...ROOT_BRAND, 'site/Gemfile': "source 'https://rubygems.org'\n" }, { count: 1 }),
+      bypass('a go.mod marks a separate project too', 'tools/report/memo.css', MEMO,
+        { ...ROOT_BRAND, 'tools/report/go.mod': 'module example.com/report\n\ngo 1.22\n' }, { count: 1 }),
+      bypass('the app\'s own stylesheet is told the app\'s spacing token', 'app/src/page.css', '.p {\n  inset: 3px;\n}\n',
+        GAP_APP, { count: 1, mentions: ['var(--gap-sm)'] }),
+      bypass('a stylesheet in a plain subdirectory of the declaring package is told', 'site/memo.css', MEMO, ROOT_BRAND, { count: 2 }),
+    ],
+    valid: [
+      bypass('a separate Jekyll site (its own Gemfile) is not told the app\'s spacing token', 'site/memo.css', '.m {\n  inset: 3px;\n}\n', GAP_APP),
     ],
   },
 };

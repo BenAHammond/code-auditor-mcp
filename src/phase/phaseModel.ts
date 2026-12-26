@@ -37,7 +37,7 @@ import { collectTestFunctions } from './testFunctions.js';
 import { logMcp } from '../mcpDiagnostics.js';
 import { DEFAULT_TEST_GLOBS } from '../config/defaults.js';
 import { loadTailwindConfig, tokensToStyleTokens } from '../styles/tailwindConfigLoader.js';
-import { packageRootOf } from '../utils/installedPackage.js';
+import { projectRootOf } from '../utils/installedPackage.js';
 import { findFiles, UNREAD_STYLE_EXTENSIONS, getSourceExtensions, sourceExtensionOf } from '../utils/fileDiscovery.js';
 import type { CandidateSite, CorpusContext, ParsedFile, ExternalTableDecl, FactKind, FileFactKind, Finding, OracleShortfall, ReachabilityFact, ReceiverProvenanceFact, RuleDefinition, ThresholdValues, UnprovenModule, UnresolvedImportFact, UnresolvedQuerySite, TestFunctionsFact, SchemaDeclaration } from './types.js';
 import type { DataAccessCallCandidate } from '../facts/dataAccess.js';
@@ -74,8 +74,8 @@ export function tailwindThemeFragment(projectRoot: string): StyleDeclarationsFil
   const config = loadTailwindConfig(projectRoot);
   const tokens = tokensToStyleTokens(config, projectRoot);
   if (tokens.length === 0) return null;
-  const packageRoot = config.configPath ? packageRootOf(config.configPath) : null;
-  return { declarations: [], tokens, classUsage: [], definedClasses: [], unreadSources: [], packageRoot };
+  const configProject = config.configPath ? projectRootOf(config.configPath) : null;
+  return { declarations: [], tokens, classUsage: [], definedClasses: [], unreadSources: [], projectRoot: configProject };
 }
 
 /**
