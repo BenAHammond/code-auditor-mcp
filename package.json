@@ -34,6 +34,7 @@
     "prepublishOnly": "pnpm run build",
     "test": "vitest run",
     "test:integration": "vitest run --config vitest.integration.config.ts",
+    "verify:rule-boundary": "node scripts/verify-rule-boundary.mjs",
     "bench": "tsx bench/verify.ts",
     "bench:gate-timing": "node bench/gate-timing.mjs",
     "test:watch": "vitest watch",

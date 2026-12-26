@@ -53,6 +53,9 @@ export const GATES = [
   'verify:types',
   'test',
   'test:integration',
+  // Every rule's samples with its input sent through JSON: the rules read data
+  // only, so a port of them to another language receives the same input.
+  'verify:rule-boundary',
   'bench',
   'verify:recall-value-drift',
   'verify:extraction-completeness',
