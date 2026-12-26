@@ -25,7 +25,7 @@ import type { DataAccessCallCandidate, LoopQueryRawCandidate, GoCallOnResult } f
 import type { DbCallCandidate, FunctionSpanFact, SchemaUsageCandidatesFact, SchemaUsageFact, StringFragmentFact, TableReference } from '../facts/schema.js';
 import type { ExportSymbolFact } from '../facts/imports.js';
 import type { GoPackageBindingFact } from '../facts/packageBindings.js';
-import type { QuerySiteCandidatesFact, QuerySiteFact, Dialect } from '../facts/sql.js';
+import type { QuerySiteCandidatesFact, QuerySiteFact, QuerySiteHandle, Dialect } from '../facts/sql.js';
 import type { ReceiverActivityFact, WithinFileProvenanceFact } from '../facts/provenance.js';
 import type { ProvenanceEvidence, R3Site } from '../languages/provenance/provenance.js';
 import { barePackageName, type Binding, type RootResolutionEnv, type SpecifierResolution, type HeritageFieldResolver } from '../core/provenance/rootClassification.js';
@@ -337,17 +337,43 @@ export function classifyQuerySites(
   const activityByFile = new Map(activityFacts.map((f) => [f.file, f]));
 
   const out: QuerySiteFact[] = [];
-  const proof: NonDbProof = { resolve: makeSpecifierResolver(withinFacts, projectRoot, tsconfig, resolution.scoped), analyzedFunctions: analyzedFunctionsOf(withinFacts) };
+  const resolver = makeSpecifierResolver(withinFacts, projectRoot, tsconfig, resolution.scoped);
+  const proof: NonDbProof = { resolve: resolver, analyzedFunctions: analyzedFunctionsOf(withinFacts) };
+  const heritageResolver = heritageResolverFor(projectRoot, declaredTypePackages);
   for (const cand of candidates) {
     const model = receiverModelFor(cand.format);
-    const { dbProvenanced, interfaceFields } = model.fold({
+    const folded = model.fold({
       file: cand.file, fileScopedExtracts, packageScopedExtracts, packageBindingsByScope, seeds, activityByFile, sqlDialect, declaredTypePackages,
     });
-    if (model.passesDbContext(cand.file, cand.hasSqlTag, { dbProvenanced, interfaceFields, activityByFile, dbPackages, declaredTypePackages, proof, fileGateGlobs: FILE_GATE_GLOBS })) {
-      out.push(...cand.sites);
+    const { dbProvenanced, interfaceFields } = folded;
+    if (!model.passesDbContext(cand.file, cand.hasSqlTag, { dbProvenanced, interfaceFields, activityByFile, dbPackages, declaredTypePackages, proof, fileGateGlobs: FILE_GATE_GLOBS })) continue;
+    // A SQL string counts as a round trip only when something can send it: a
+    // string passed to no call or to a plain helper (null) is text, and so is
+    // one passed to a method whose receiver is proven no database handle. A
+    // bare call's verdict says only that the name is a function, not a handle
+    // object, which every wrapper is; the plain-helper proof judges it.
+    const resolveImport = resolver ? (source: string) => resolver(source, cand.file) : undefined;
+    const env = fileReceiverEnv(
+      { language: folded.language, catalog: folded.catalog, dbProvenanced, bindings: folded.bindings, bindingsByScope: folded.bindingsByScope, packageEnv: folded.packageEnv, interfaceFields },
+      { sqlDialect, declaredTypePackages, ambientInterfaceFields: resolution.ambientInterfaceFields, resolveImport, resolveHeritageField: heritageResolver(cand.file) },
+    );
+    for (const site of cand.sites) {
+      if (site.handle === undefined) {
+        out.push(site);
+        continue;
+      }
+      if (site.handle === null) continue;
+      if (site.handle.calleeType === 'member' && reFoldHandleVerdict(querySiteIdentity(site.handle), env, cand.file, resolution.verdictCache)?.kind === 'not-handle') continue;
+      const { handle: _handle, ...kept } = site;
+      out.push(kept);
     }
   }
   return out;
+}
+
+/** The corpus-side identity of the call that sends a TypeScript query site. */
+function querySiteIdentity(handle: QuerySiteHandle): HandleIdentity {
+  return { format: 'typescript', ...handle, resultOf: null };
 }
 
 // ── `schema-usage` reduction ─────────────────────────────────────────────────

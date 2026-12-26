@@ -184,6 +184,27 @@ export type QuerySiteFact = {
   functionColumn: number | null;
   /** Enclosing function's declaration name, or null when anonymous/top-level. */
   functionName: string | null;
+  /** For a SQL string site, the call it is passed to, as the receiver step
+   *  judges it; null when nothing sends it (passed to no call, or to one of the
+   *  file's own functions whose body makes no call). Absent for a site that is
+   *  itself an execution call (`.run(`), and for a language that reads its
+   *  round trips from the tree (Go), whose sites are each a database call. */
+  handle?: QuerySiteHandle | null;
+};
+
+/** The identity of the call that sends a query site's statement — the
+ *  `handleIdentity` projection the corpus step re-folds into a handle verdict. */
+export type QuerySiteHandle = {
+  readonly calleeType: 'identifier' | 'member';
+  readonly name: string | null;
+  readonly root: string | null;
+  readonly receiver: string | null;
+  readonly method: string | null;
+  readonly thisField: boolean;
+  readonly thisHeritage: string | null;
+  readonly sqlArg: string | null;
+  readonly siteReceiver: string | null;
+  readonly scope: number;
 };
 
 /** A database dialect that has discovery queries. */

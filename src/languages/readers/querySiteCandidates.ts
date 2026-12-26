@@ -18,10 +18,11 @@
  */
 
 import type { ReaderFile } from '../readerFile.js';
-import type { QuerySiteCandidatesFact, QuerySiteFact } from '../../facts/sql.js';
+import type { QuerySiteCandidatesFact, QuerySiteFact, QuerySiteHandle } from '../../facts/sql.js';
 import { extractQuerySiteOffsets } from './querySiteOffsets.js';
 import { offsetToLocation } from './dynamicSqlCandidates.js';
 import { hasSqlTag } from '../sql/sqlTags.js';
+import { sendingCallResolver } from './dataAccessCandidates.js';
 
 /** True when `loc` falls inside the span [start, end]. All are 1-based
  *  line/column (the adapter's convention). */
@@ -73,6 +74,14 @@ function blankComments(file: ReaderFile): string {
  *  any other site method is a SQL keyword read from a string. */
 const CALL_METHODS = new Set(['query', 'execute', 'run', 'first', 'raw', 'batch', 'all', 'exec']);
 
+/** The row readers chained onto a prepared statement (`.prepare(sql).get(`). */
+const ROW_READERS = new Set(['get', 'iterate']);
+
+/** Whether a site's method is a SQL keyword read from a string, not a call. */
+function isStatementText(method: string): boolean {
+  return !CALL_METHODS.has(method) && !ROW_READERS.has(method);
+}
+
 /**
  * The [start, end) offsets of the text inside the file's string and template
  * literals, `${…}` substitutions left out (they are code). A call-shaped
@@ -102,6 +111,42 @@ function stringTextRanges(file: ReaderFile): [number, number][] {
 }
 
 /**
+ * The names of the file's own functions whose bodies make no call: a SQL
+ * string handed to one is formatted or stored, never sent. Every function
+ * that runs its SQL argument (a wrapper) calls something to do it.
+ *
+ * @param file - The parsed file.
+ * @param functions - The file's functions.
+ * @returns Their names.
+ */
+function plainHelpers(file: ReaderFile, functions: ReturnType<ReaderFile['adapter']['extractFunctions']>): Set<string> {
+  const calls = file.adapter.nodesOfKind(file.ast.root, 'call').map((c) => c.location.start);
+  const out = new Set<string>();
+  for (const fn of functions) {
+    if (!fn.name || calls.some((at) => contains(fn.location.start, fn.location.end, at) && startsAtOrAfter(at, fn.location.start) && !samePosition(at, fn.location.start))) continue;
+    out.add(fn.name);
+  }
+  return out;
+}
+
+/** Whether two 1-based positions are the same. */
+function samePosition(a: { line: number; column: number }, b: { line: number; column: number }): boolean {
+  return a.line === b.line && a.column === b.column;
+}
+
+/**
+ * The call a SQL string is sent by, or null when nothing sends it: it is
+ * passed to no call, or to one of the file's own plain helpers.
+ *
+ * @param handle - The identity of the call the string is passed to, or null.
+ * @param helpers - The file's plain helpers' names.
+ * @returns The sending call's identity, or null.
+ */
+function sender(handle: QuerySiteHandle | null, helpers: ReadonlySet<string>): QuerySiteHandle | null {
+  return handle && handle.calleeType === 'identifier' && handle.name !== null && helpers.has(handle.name) ? null : handle;
+}
+
+/**
  * One file's un-gated located DB-query sites plus its sql-tag gate signal.
  *
  * @param file - The parsed file whose query sites are located.
@@ -109,19 +154,24 @@ function stringTextRanges(file: ReaderFile): [number, number][] {
  */
 export function extractQuerySiteCandidates(file: ReaderFile): QuerySiteCandidatesFact[] {
   const functions = file.adapter.extractFunctions(file.ast);
+  const helpers = plainHelpers(file, functions);
 
   // A language that reads its round trips from the tree (Go) supplies them; the
   // TypeScript family is located by the text scan.
-  const located = file.adapter.querySites
+  const located: readonly { line: number; column: number; method: string; handle?: QuerySiteHandle | null }[] = file.adapter.querySites
     ? file.adapter.querySites(file.ast, file.source)
     : (() => {
       const inString = stringTextRanges(file);
+      const sendingCall = sendingCallResolver(file);
       return extractQuerySiteOffsets(blankComments(file))
         // A call name inside a string is text; a SQL keyword there is the query.
         .filter((site) => !CALL_METHODS.has(site.method) || !inString.some(([a, b]) => site.offset > a && site.offset < b))
         .map((site) => ({
           ...offsetToLocation(file.source, site.offset, { line: 1, column: 1 }),
           method: site.method,
+          // A SQL string is judged corpus-side by the call it is passed to; an
+          // execution call (`.run(`, `.all(`) is its own site.
+          ...(isStatementText(site.method) ? { handle: sender(sendingCall(site.offset), helpers) } : {}),
         }));
     })();
   const sites: QuerySiteFact[] = [];
@@ -145,6 +195,7 @@ export function extractQuerySiteCandidates(file: ReaderFile): QuerySiteCandidate
       functionLine: enclosing?.start.line ?? null,
       functionColumn: enclosing?.start.column ?? null,
       functionName: enclosing?.name ?? null,
+      ...(site.handle !== undefined ? { handle: site.handle } : {}),
     });
   }
 

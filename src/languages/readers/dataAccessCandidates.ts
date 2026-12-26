@@ -24,7 +24,8 @@ import { findEnclosingFunctionIdentity, functionIdentityLabel } from '../functio
 import { DEFAULT_ORG_PREDICATE_PATTERNS, hasOrganizationFilter } from '../../core/orgFilterTiers.js';
 import type { DataAccessCallCandidate, LoopQueryRawCandidate, GoCallOnResult, QuerySqlEvidence } from '../../facts/dataAccess.js';
 import { loopPasses, repeatsPerItem, statementHasNoSetForm } from '../dataAccess/loopRepetition.js';
-import type { Dialect } from '../../facts/sql.js';
+import type { Dialect, QuerySiteHandle } from '../../facts/sql.js';
+import type { ReaderFile } from '../readerFile.js';
 import { deriveVendorSets, EMPTY_VENDOR_SURFACES } from '../dataAccess/vendorSets.js';
 import type { VendorSurfaces, DerivedVendorSets } from '../dataAccess/vendorSets.js';
 import { vocabularyOf } from '../vocabulary.js';
@@ -2493,6 +2494,46 @@ function buildCandidateScan(
     handleEnv: buildHandleEnv(ast, adapter, sourceCode, provenanceContext),
     packageEnv: buildPackageEnv(ast, adapter, sourceCode, provenanceContext),
     vendor: deriveVendorSets(vendorSurfaces ?? EMPTY_VENDOR_SURFACES),
+  };
+}
+
+/**
+ * For a file's SQL string sites, the call each string is passed to. When that
+ * call's structural identity is empty (it carries no SQL and its receiver is
+ * not database-shaped), the call it was made on is tried next, so a chain is
+ * judged at the call that holds the statement.
+ *
+ * @param file - The parsed file.
+ * @returns A lookup from a string site's source offset to the identity of the
+ *   call the string is passed to, or null when it is passed to no call.
+ */
+export function sendingCallResolver(file: ReaderFile): (offset: number) => QuerySiteHandle | null {
+  const { ast, adapter, source } = file;
+  const scan = buildCandidateScan(ast, adapter, source, undefined, file.vendorSurfaces);
+  const strings = adapter.findNodes(ast, { custom: (n) => adapter.isStringLiteral(n) });
+  const innermost = <T extends ASTNode>(nodes: readonly T[], test: (n: T) => boolean): T | null => {
+    let best: T | null = null;
+    for (const n of nodes) if (test(n) && (!best || n.range[0] >= best.range[0])) best = n;
+    return best;
+  };
+  const identityAlongChain = (start: ASTNode | null): QuerySiteHandle | null => {
+    for (let call = start; call; ) {
+      const id = handleCallSiteIdentity(call, scan);
+      if (id.calleeType !== null) {
+        return {
+          calleeType: id.calleeType, name: id.name, root: id.root, receiver: id.receiver, method: id.method,
+          thisField: id.thisField, thisHeritage: id.thisHeritage, sqlArg: id.sqlArg, siteReceiver: id.siteReceiver, scope: id.scope,
+        };
+      }
+      const callee = getCallExpressionCallee(call, adapter);
+      const object = callee ? adapter.memberAccess(callee)?.object ?? null : null;
+      call = object && adapter.callTarget(object) !== null ? object : null;
+    }
+    return null;
+  };
+  return (offset) => {
+    const literal = innermost(strings, (n) => n.range[0] <= offset && offset < n.range[1]);
+    return literal ? identityAlongChain(callTakingArgument(literal, adapter)) : null;
   };
 }
 
