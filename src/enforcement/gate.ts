@@ -30,9 +30,9 @@ export interface ResolutionGap {
   reason: 'no-resolution';
 }
 
-export interface GatingDecision {
+export interface GatingDecision<V extends Violation = Violation> {
   /** Findings that block the write. Every one is at a blocking severity. */
-  blocking: Violation[];
+  blocking: V[];
   /**
    * Findings a `resolvable` rule emitted without naming a next action. Non-empty
    * is a defect in the rule, reported as such — it never exempts the finding
@@ -51,11 +51,11 @@ export interface GatingDecision {
  * @param blockingSeverities Severities that block (the fixed all-three set).
  * @returns The gating decision: blocking violations plus any resolution gaps.
  */
-export function computeGatingDecision(
-  violations: Violation[],
+export function computeGatingDecision<V extends Violation>(
+  violations: V[],
   blockingSeverities: ReadonlySet<Severity>,
-): GatingDecision {
-  const blocking: Violation[] = [];
+): GatingDecision<V> {
+  const blocking: V[] = [];
   const resolutionGaps: ResolutionGap[] = [];
 
   for (const v of violations) {

@@ -21,7 +21,8 @@ import { createInterface } from 'node:readline';
 import { resolve } from 'node:path';
 import { createAuditRunner } from '../auditRunner.js';
 import { initParsers } from '../languages/index.js';
-import type { Severity, AuditScope } from '../types.js';
+import { BLOCKING_SEVERITIES, type Severity, type AuditScope, type Violation } from '../types.js';
+import { computeGatingDecision } from '../enforcement/gate.js';
 
 export interface HookAuditInput {
   filePaths: string[];      // Absolute or relative paths to audit
@@ -159,9 +160,25 @@ export async function runHookAudit(input: HookAuditInput): Promise<HookAuditOutp
   return buildHookOutput(allViolations, result.metadata?.diagnostics ?? [], result.metadata.filesAnalyzed);
 }
 
-/** Map raw violations to the hook's output contract and summarize by severity. */
-function buildHookOutput(allViolations: any[], diagnostics: any[], filesAnalyzed: number): HookAuditOutput {
-  const violations: HookViolation[] = allViolations.map((v: any) => ({
+/** A finding as the audit or the daemon hands it over: a Violation, possibly with a range and enclosing function. */
+type RawFinding = Violation & {
+  start?: { line?: number; column?: number };
+  end?: { line?: number; column?: number };
+  enclosingFunction?: string;
+};
+
+/** A coverage diagnostic as the audit hands it over. */
+type RawDiagnostic = { analyzerName?: string; analyzer?: string; kind?: string; message: string; file?: string; line?: number };
+
+/**
+ * Map the findings that block to the hook's output contract and summarize by
+ * severity. What blocks is decided by the same gate as `changed`
+ * (computeGatingDecision): a dismissed finding, or one in a file a path profile
+ * excludes from the gate, is not one the agent is told to fix.
+ */
+function buildHookOutput(allViolations: RawFinding[], diagnostics: RawDiagnostic[], filesAnalyzed: number): HookAuditOutput {
+  const { blocking } = computeGatingDecision(allViolations, BLOCKING_SEVERITIES);
+  const violations: HookViolation[] = blocking.map((v) => ({
     analyzer: v.analyzer || '',
     rule: v.rule,
     severity: v.severity,
@@ -173,10 +190,10 @@ function buildHookOutput(allViolations: any[], diagnostics: any[], filesAnalyzed
     endColumn: v.end?.column,
     enclosingSymbol: v.symbol || v.enclosingFunction || '',
     suggestion: v.suggestion || '',
-    details: v.details || '',
+    details: typeof v.details === 'string' ? v.details : v.details ? JSON.stringify(v.details) : '',
   }));
 
-  const hookDiagnostics: HookDiagnostic[] = diagnostics.map((d: any) => ({
+  const hookDiagnostics: HookDiagnostic[] = diagnostics.map((d) => ({
     analyzerName: d.analyzerName ?? d.analyzer ?? '',
     kind: d.kind ?? 'diagnostic',
     message: d.message,

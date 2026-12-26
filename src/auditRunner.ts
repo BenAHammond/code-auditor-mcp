@@ -94,7 +94,6 @@ import type { FileImportsFact } from './facts/imports.js';
 import { computeReachabilityScores } from './phase/reachability.js';
 import { seedDryPairs, resolveBlockConfig, type DryPairSeed } from './phase/rules/dry.js';
 import { checkUnresolvedReceiverImports, checkUnprovenQueryReceivers, checkUnresolvedQueries, checkUnparseableSql, dedupeCannotFireByReceiver, type UnparseableSql } from './analyzers/universal/schema/codeAnalysis.js';
-import { readProjectManifest, computeManifestStaleness } from './analyzers/manifestStaleness.js';
 
 // Package version — stamped into the build (see constants.ts), not read from
 // package.json at runtime, so a stale binary reports the version it was built as.
@@ -1364,9 +1363,9 @@ async function runPhaseModelStage(inputs: {
   /** Why a changed audit could not measure its edit, when so. */
   editUnavailableReason: string | undefined;
   phaseReachability: Map<string, number> | undefined;
-  /** Spec 69 §10 + Part 2b — the `cannot-fire` (unproven receivers + unresolved
-   *  imports) and `manifest-stale` diagnostics, re-homed here from the deleted
-   *  pre-pass, to be merged into the pipeline's metadata diagnostics. */
+  /** Spec 69 §10 — the `cannot-fire` (unproven receivers + unresolved imports),
+   *  `unresolved-query` and unparseable-SQL diagnostics, re-homed here from the
+   *  deleted pre-pass, to be merged into the pipeline's metadata diagnostics. */
   receiverDiagnostics: CoverageDiagnostic[];
   /** Directive H — the candidate sites the migrated rules emitted, carried out
    *  to the runner for artifact serialization. */
@@ -1455,7 +1454,7 @@ async function runPhaseModelStage(inputs: {
     // to the TS-family surface the legacy `schema-code` visitor covered (Go
     // receivers/imports never reached it). Manifest-stale: the ecosystem-list
     // self-check, unchanged from the deleted `buildPipelineResult` loop.
-    receiverDiagnostics = await buildReceiverDiagnostics(phaseResult.unprovenQueryReceivers, phaseResult.unresolvedImports, phaseResult.unresolvedQuerySites, phaseResult.unparseableSql, root);
+    receiverDiagnostics = buildReceiverDiagnostics(phaseResult.unprovenQueryReceivers, phaseResult.unresolvedImports, phaseResult.unresolvedQuerySites, phaseResult.unparseableSql);
 
     // Spec 68 §8 — `unreferenced-module`'s unproven modules, surfaced as coverage diagnostics.
     receiverDiagnostics.push(...phaseResult.unprovenModules.map(unprovenModuleDiagnostic));
@@ -1515,17 +1514,15 @@ async function runPhaseModelStage(inputs: {
  * Spec 69 §10 + Part 2b — re-derive the pre-pass's coverage diagnostics from the
  * phase result: the `cannot-fire` surface (unproven query receivers + unresolved
  * DB-looking imports, keyed to the TS-family files the legacy `schema-code`
- * visitor covered) and the `manifest-stale` ecosystem-list self-check. Replaces
- * `collectCannotFireDiagnostics` (deleted from `pipelineAdapters.ts`) and the
- * `manifest-staleness` loop (deleted from `buildPipelineResult`).
+ * visitor covered). Replaces `collectCannotFireDiagnostics` (deleted from
+ * `pipelineAdapters.ts`).
  */
-async function buildReceiverDiagnostics(
+function buildReceiverDiagnostics(
   unprovenQueryReceivers: readonly { file: string; line: number; receiver: string; method: string; reason: string }[],
   unresolvedImports: readonly { importer: string; source: string; names: readonly string[] }[],
   unresolvedQuerySites: readonly { file: string; identifier: string; location: { line: number; column: number }; reason?: string }[],
   unparseableSql: readonly (UnparseableSql & { file: string })[],
-  projectRoot: string,
-): Promise<CoverageDiagnostic[]> {
+): CoverageDiagnostic[] {
   const diagnostics: CoverageDiagnostic[] = [];
 
   // Group the two signals by file, then per-file dedup so the call-site signal
@@ -1584,21 +1581,6 @@ async function buildReceiverDiagnostics(
   }
   for (const [file, records] of unparseableByFile) {
     diagnostics.push(...checkUnparseableSql(records, file));
-  }
-
-  // Part 2b — the manifest staleness self-check, unchanged from the deleted
-  // `buildPipelineResult` loop: our hardcoded ecosystem lists vs. the project's
-  // manifest, emitted as a diagnostic (never a verdict input).
-  const manifest = await readProjectManifest(projectRoot);
-  for (const stale of computeManifestStaleness(manifest)) {
-    diagnostics.push({
-      analyzerName: 'data-access',
-      kind: 'manifest-stale',
-      message: `our list names '${stale.package}', this project doesn't depend on it`,
-      file: stale.manifestPath,
-      line: 0,
-      details: { ecosystem: stale.ecosystem, package: stale.package },
-    });
   }
 
   return diagnostics;

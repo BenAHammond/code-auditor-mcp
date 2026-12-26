@@ -203,12 +203,10 @@ export interface CoverageDiagnostic {
    *  `config-error` / `engine-error` /
    *  `undefined-class-disabled` (the tool failed or skipped a check), or
    *  `cannot-fire` (a project config could not be read statically — Spec 61 R3),
-   *  or `config-key-rejected` (a file-sourced config key was dropped — Spec 61 R1),
-   *  or `manifest-stale` (our ecosystem list names a package the project doesn't
-   *  depend on — a staleness self-check, never a verdict input), or
+   *  or `config-key-rejected` (a file-sourced config key was dropped — Spec 61 R1), or
    *  `likely-build-output` (an analyzed file looks minified — a hint pointing at
    *  `excludePaths`, never an exclusion). */
-  kind: 'likely-build-output' | 'unresolved-query' | 'unresolved-dynamic-import' | 'partial-import-graph' | 'partial-table-lifecycle' | 'partial-table-catalog' | 'config-error' | 'engine-error' | 'undefined-class-disabled' | 'undefined-class-not-found' | 'cannot-fire' | 'config-key-rejected' | 'manifest-stale';
+  kind: 'likely-build-output' | 'unresolved-query' | 'unresolved-dynamic-import' | 'partial-import-graph' | 'partial-table-lifecycle' | 'partial-table-catalog' | 'config-error' | 'engine-error' | 'undefined-class-disabled' | 'undefined-class-not-found' | 'cannot-fire' | 'config-key-rejected';
   /** Human-readable explanation of what could not be resolved. */
   message: string;
   /** File the unresolved construct is in. */
