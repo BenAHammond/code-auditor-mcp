@@ -289,7 +289,10 @@ export function splitFindings(
     const vs = ar.violations || [];
     if (FILE_LOCAL.has(name)) {
       for (const v of vs) {
-        const rel = relative(projectRoot, v.file || '');
+        // A finding's file may be absolute or project-relative (invariants report
+        // `src/x.ts`): resolve it against the project root, never this process's
+        // cwd, so the key is the same wherever the daemon was started from.
+        const rel = relative(projectRoot, resolve(projectRoot, v.file || ''));
         (visitorFindings[rel] = visitorFindings[rel] || []).push(v);
       }
     } else if (name === 'schema') {
