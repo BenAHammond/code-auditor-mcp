@@ -1,0 +1,148 @@
+/**
+ * The SQL dialect is read from the project's manifests: a driver in
+ * package.json, a D1 binding in a Wrangler config, a driver a go.mod requires
+ * directly. When none names a dialect, a statement that does not parse is
+ * reported with the reason ("dialect undetermined (…)"); when one does, it is a
+ * plain parse failure under that dialect.
+ *
+ * Integration suite — runs the CLI in-process on temporary projects whose only
+ * SQL is a statement no dialect parses, so the diagnostic shows which way
+ * detection went.
+ */
+
+import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { auditJson } from '../../../test/hermetic/cliAudit.js';
+
+/** A statement no SQL grammar accepts. */
+const BROKEN_SQL = 'SELECT id FROM WHERE';
+
+/** A TS module holding the broken statement in drizzle's `sql` tag. The tag's
+ *  package names no dialect of its own, so the project's manifests decide it (a
+ *  driver handle such as `pg`'s Pool would name its own). */
+const TS_QUERY = `import { sql } from 'drizzle-orm';
+
+/** The id query. */
+export const idsQuery = sql\`${BROKEN_SQL}\`;
+`;
+
+/** A Go file sending the broken statement through database/sql. */
+const GO_QUERY = `package store
+
+import (
+\t"context"
+\t"database/sql"
+)
+
+// IDs reads the ids.
+func IDs(ctx context.Context, db *sql.DB) error {
+\t_, err := db.QueryContext(ctx, "${BROKEN_SQL}")
+\treturn err
+}
+`;
+
+let root: string;
+
+/**
+ * Audits a project made of `files` and returns the messages of the diagnostics
+ * reporting the broken statement.
+ */
+async function brokenSqlMessages(name: string, files: Record<string, string>): Promise<string[]> {
+  const proj = path.join(root, name);
+  for (const [rel, text] of Object.entries(files)) {
+    mkdirSync(path.dirname(path.join(proj, rel)), { recursive: true });
+    writeFileSync(path.join(proj, rel), text);
+  }
+  const out = path.join(root, `${name}-out`);
+  const { exitCode } = await auditJson(proj, out, { CODE_AUDITOR_DATA_DIR: path.join(root, `${name}-data`) });
+  expect([0, 2]).toContain(exitCode);
+  const report = JSON.parse(readFileSync(path.join(out, 'audit-report.json'), 'utf-8'));
+  const diagnostics = (report.metadata?.diagnostics ?? []) as Array<{ kind?: string; message: string }>;
+  return diagnostics.filter((d) => d.message.startsWith('SQL statement')).map((d) => d.message);
+}
+
+/** Whether detection found no dialect: the one diagnostic names why. */
+async function undetermined(name: string, files: Record<string, string>): Promise<string> {
+  const messages = await brokenSqlMessages(name, files);
+  expect(messages).toHaveLength(1);
+  return messages[0];
+}
+
+const pkg = (deps: Record<string, string>, dev: Record<string, string> = {}): string =>
+  JSON.stringify({ name: 'app', dependencies: deps, devDependencies: dev });
+
+describe('SQL dialect detection from project manifests', () => {
+  beforeAll(() => {
+    root = realpathSync(mkdtempSync(path.join(tmpdir(), 'ca-dialect-')));
+  });
+
+  afterAll(() => {
+    try { rmSync(root, { recursive: true, force: true }); } catch { /* ignore */ }
+  });
+
+  it('a driver in package.json names the dialect', async () => {
+    expect(await undetermined('pg', { 'package.json': pkg({ pg: '^8.11.0' }), 'src/db.ts': TS_QUERY })).not.toMatch(/dialect undetermined/);
+  }, 180_000);
+
+  it('a driver in devDependencies names the dialect', async () => {
+    expect(await undetermined('dev', { 'package.json': pkg({}, { 'better-sqlite3': '^9.0.0' }), 'src/db.ts': TS_QUERY })).not.toMatch(/dialect undetermined/);
+  }, 180_000);
+
+  it('a D1 binding in wrangler.jsonc, with comments and trailing commas, names sqlite', async () => {
+    const wrangler = '{\n  // the worker\n  "name": "app",\n  "d1_databases": [\n    { "binding": "DB", "database_name": "app", },\n  ],\n}\n';
+    expect(await undetermined('d1', { 'package.json': pkg({}), 'wrangler.jsonc': wrangler, 'src/db.ts': TS_QUERY })).not.toMatch(/dialect undetermined/);
+  }, 180_000);
+
+  it('a D1 binding under an env section of wrangler.json names sqlite', async () => {
+    const wrangler = JSON.stringify({ name: 'app', env: { production: { d1_databases: [{ binding: 'DB', database_name: 'app' }] } } });
+    expect(await undetermined('d1env', { 'package.json': pkg({}), 'wrangler.json': wrangler, 'src/db.ts': TS_QUERY })).not.toMatch(/dialect undetermined/);
+  }, 180_000);
+
+  it('an env-scoped D1 binding in wrangler.toml names sqlite', async () => {
+    const toml = 'name = "app"\n\n[[env.production.d1_databases]]\nbinding = "DB"\ndatabase_name = "app"\n';
+    expect(await undetermined('d1toml', { 'package.json': pkg({}), 'wrangler.toml': toml, 'src/db.ts': TS_QUERY })).not.toMatch(/dialect undetermined/);
+  }, 180_000);
+
+  it('a Wrangler config without a D1 binding names no dialect', async () => {
+    const msg = await undetermined('nod1', { 'package.json': pkg({}), 'wrangler.json': JSON.stringify({ name: 'app', kv_namespaces: [{ binding: 'KV' }] }), 'src/db.ts': TS_QUERY });
+    expect(msg).toContain('no database driver');
+  }, 180_000);
+
+  it('a query builder, an ORM or a non-SQL store names no dialect', async () => {
+    const msg = await undetermined('orm', { 'package.json': pkg({ knex: '^3.0.0', 'drizzle-orm': '^0.30.0', mongodb: '^6.0.0' }), 'src/db.ts': TS_QUERY });
+    expect(msg).toContain('no database driver');
+  }, 180_000);
+
+  it('two drivers for different dialects name none, and say which', async () => {
+    const msg = await undetermined('two', { 'package.json': pkg({ pg: '^8.11.0', mysql2: '^3.0.0' }), 'src/db.ts': TS_QUERY });
+    expect(msg).toContain('ambiguous drivers');
+  }, 180_000);
+
+  it('a nested Go module that requires pgx directly names postgresql', async () => {
+    const gomod = 'module example.com/svc\n\ngo 1.22\n\nrequire github.com/jackc/pgx/v5 v5.5.0\n';
+    expect(await undetermined('gopgx', { 'svc/go.mod': gomod, 'svc/store/store.go': GO_QUERY })).not.toMatch(/dialect undetermined/);
+  }, 180_000);
+
+  it('a Go query whose SQL is held in a value that cannot be read is reported as unresolved', async () => {
+    const gomod = 'module example.com/svc\n\ngo 1.22\n\nrequire github.com/jackc/pgx/v5 v5.5.0\n';
+    const store = GO_QUERY.replace(`_, err := db.QueryContext(ctx, "${BROKEN_SQL}")`, 'q := build()\n\t_, err := db.QueryContext(ctx, q)');
+    const out = path.join(root, 'gounres-out');
+    const proj = path.join(root, 'gounres');
+    mkdirSync(path.join(proj, 'store'), { recursive: true });
+    writeFileSync(path.join(proj, 'go.mod'), gomod);
+    writeFileSync(path.join(proj, 'store/store.go'), store);
+    const { exitCode } = await auditJson(proj, out, { CODE_AUDITOR_DATA_DIR: path.join(root, 'gounres-data') });
+    expect([0, 2]).toContain(exitCode);
+    const report = JSON.parse(readFileSync(path.join(out, 'audit-report.json'), 'utf-8'));
+    const unresolved = ((report.metadata?.diagnostics ?? []) as Array<{ kind?: string; message: string }>).filter((d) => d.kind === 'unresolved-query');
+    expect(unresolved.map((d) => d.message)).toEqual([expect.stringContaining("('q')")]);
+  }, 180_000);
+
+  it('a Go driver required only indirectly names no dialect', async () => {
+    const gomod = 'module example.com/svc\n\ngo 1.22\n\nrequire (\n\tgithub.com/jackc/pgx/v5 v5.5.0 // indirect\n)\n';
+    const msg = await undetermined('goind', { 'svc/go.mod': gomod, 'svc/store/store.go': GO_QUERY });
+    expect(msg).toContain('no database driver');
+  }, 180_000);
+});

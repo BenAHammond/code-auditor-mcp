@@ -61,6 +61,8 @@ export const NPM_ECOSYSTEM: PackageEcosystem = {
     return [pkg.dependencies, pkg.devDependencies, pkg.peerDependencies].flatMap((group) => Object.keys(group ?? {}));
   },
   databasePackages: DB_PACKAGES,
+  // A runtime built-in (`node:sqlite`, `bun:sqlite`) is never in package.json.
+  providedBy: (pkg, declared) => /^[a-z]+:/.test(pkg) || declared.has(pkg),
   projectDependencies(projectRoot, corpusFiles) {
     const names = new Set<string>();
     for (const dir of packageDirsOf(projectRoot, corpusFiles)) {

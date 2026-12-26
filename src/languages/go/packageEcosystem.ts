@@ -46,6 +46,10 @@ export const GO_MODULES_ECOSYSTEM: PackageEcosystem = {
   manifest: 'go.mod',
   dependencies: (text) => parseGoRequires(text),
   databasePackages: GO_DB_PACKAGES,
+  // Standard library: no dot in the first path element (Go's own rule), never
+  // in go.mod. Otherwise the module that contains the import path provides it.
+  providedBy: (pkg, declared) =>
+    !pkg.split('/')[0].includes('.') || [...declared].some((mod) => pkg === mod || pkg.startsWith(`${mod}/`)),
   projectDependencies(projectRoot, corpusFiles) {
     const required = new Set<string>();
     for (const mod of readGoModules(projectRoot, corpusFiles)) {

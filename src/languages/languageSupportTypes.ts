@@ -67,6 +67,16 @@ export interface PackageEcosystem {
   /** The database packages the language's resolution lists name. */
   readonly databasePackages: ReadonlySet<string>;
   /**
+   * Whether the manifest's declared names provide a package: a package built
+   * into the toolchain needs no declaration, and a package inside a declared
+   * module is provided by that module. Absent: the package must be declared by
+   * its own name.
+   * @param pkg - A package name or import path from {@link databasePackages}.
+   * @param declared - The names the manifest declares.
+   * @returns True when the project has the package without naming it.
+   */
+  providedBy?(pkg: string, declared: ReadonlySet<string>): boolean;
+  /**
    * The packages the project depends on directly, across every manifest that
    * owns a corpus file (npm: the root and each workspace package; Go: each
    * module). A missing or unreadable manifest declares nothing.

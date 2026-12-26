@@ -69,6 +69,6 @@ export function computeManifestStaleness(manifests: readonly EcosystemManifest[]
   // A name any manifest declares counts as depended on (as before: one union).
   const declared = new Set(manifests.flatMap((m) => [...m.names]));
   return manifests.flatMap((m) => [...m.ecosystem.databasePackages]
-    .filter((pkg) => !declared.has(pkg))
+    .filter((pkg) => !(m.ecosystem.providedBy?.(pkg, declared) ?? declared.has(pkg)))
     .map((pkg) => ({ ecosystem: m.ecosystem.id, package: pkg, manifestPath: m.path })));
 }

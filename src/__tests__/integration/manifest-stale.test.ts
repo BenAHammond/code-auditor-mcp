@@ -2,8 +2,10 @@
  * The manifest staleness self-check, through the real CLI: each registered
  * language's package ecosystem compares its database-package list with the
  * project's manifest, and every listed package the project does not declare is
- * a `manifest-stale` diagnostic (never a finding). An ecosystem whose manifest
- * is absent reports nothing.
+ * a `manifest-stale` diagnostic (never a finding). A package built into the
+ * toolchain (Go's standard library, a `node:` or `bun:` built-in) and an import
+ * path inside a required Go module need no declaration and are never stale. An
+ * ecosystem whose manifest is absent reports nothing.
  *
  * Integration suite: runs the CLI in-process on a temporary project.
  */
@@ -45,6 +47,8 @@ describe('manifest-stale diagnostics', () => {
     expect(npm).not.toContain('pg');
     expect(npm).not.toContain('knex');
     expect(npm).toContain('mysql2');
+    expect(npm).not.toContain('node:sqlite');
+    expect(npm).not.toContain('bun:sqlite');
     expect(found.every((d) => d.file?.endsWith('package.json'))).toBe(true);
     expect(packagesOf(found, 'go')).toEqual([]);
   }, 120_000);
@@ -55,7 +59,12 @@ describe('manifest-stale diagnostics', () => {
     const go = packagesOf(found, 'go');
     expect(go).not.toContain('github.com/jackc/pgx/v5');
     expect(go).not.toContain('github.com/lib/pq');
-    expect(go).toContain('database/sql');
+    // Standard library, and a package of the required pgx/v5 module: provided.
+    expect(go).not.toContain('database/sql');
+    expect(go).not.toContain('github.com/jackc/pgx/v5/pgxpool');
+    // A listed module the project does not require is still stale.
+    expect(go).toContain('github.com/jackc/pgx/v4');
+    expect(go).toContain('entgo.io/ent');
     expect(packagesOf(found, 'ts')).toEqual([]);
   }, 120_000);
 });

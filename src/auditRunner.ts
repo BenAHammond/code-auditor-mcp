@@ -1553,8 +1553,10 @@ async function buildReceiverDiagnostics(
   // `cannot-fire`: a distinct kind, never receiver-deduped (the legacy
   // `schema-code` visitor emitted them verbatim, per file, in visitor order).
   const unresolvedByFile = new Map<string, { file: string; identifier: string; location: { line: number; column: number }; reason?: string }[]>();
+  // Every language: the query was admitted as a database call, so a statement
+  // whose SQL cannot be read is a gap in the table rules wherever it is. Only
+  // the receiver diagnostics above are per-file scoped.
   for (const site of unresolvedQuerySites) {
-    if (!fileScoped(site.file)) continue;
     let list = unresolvedByFile.get(site.file);
     if (!list) {
       list = [];
@@ -1571,7 +1573,6 @@ async function buildReceiverDiagnostics(
   // `checkUnparseableSql` over every admitted tag/DB-call parse within the file.
   const unparseableByFile = new Map<string, UnparseableSql[]>();
   for (const u of unparseableSql) {
-    if (!fileScoped(u.file)) continue;
     let list = unparseableByFile.get(u.file);
     if (!list) {
       list = [];
