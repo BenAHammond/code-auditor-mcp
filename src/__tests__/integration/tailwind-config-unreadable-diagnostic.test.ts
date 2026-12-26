@@ -4,6 +4,11 @@
  * The audit says so once, as a `cannot-fire` diagnostic naming the config,
  * rather than treating the project as having no Tailwind theme.
  *
+ * Spec 22 R1.3 — likewise, when Tailwind is present on disk but cannot be
+ * compiled (not installed), styles/undefined-class cannot tell a Tailwind
+ * utility from a missing class: it reports `undefined-class-disabled` and
+ * raises no undefined-class finding.
+ *
  * Integration suite — real runAudit() + WASM, on the in-memory overlay.
  */
 import { describe, it, expect, beforeAll } from 'vitest';
@@ -51,5 +56,27 @@ describe('a Tailwind config the audit cannot read statically', () => {
 
   it('a plain object config raises no such diagnostic', async () => {
     expect(await tailwindGaps('module.exports = { theme: { colors: { brand: "#123456" } } };\n')).toEqual([]);
+  });
+});
+
+describe('Tailwind present but not installed', () => {
+  it('reports undefined-class-disabled and no undefined-class finding', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'ca-tw-disabled-'));
+    try {
+      await writeFile(join(dir, 'card.tsx'), TSX.replace('p-4', 'bg-primary'));
+      await writeFile(join(dir, 'global.css'), '@theme {\n  --color-primary: #000000;\n}\n');
+      await writeFile(join(dir, 'package.json'), JSON.stringify({ name: 'tw-disabled' }));
+      const result = await runAudit({ projectRoot: dir, indexFunctions: false, scope: 'all' });
+      const disabled = ((result.metadata?.diagnostics ?? []) as Array<{ kind: string; message: string }>)
+        .filter((d) => d.kind === 'undefined-class-disabled');
+      expect(disabled).toHaveLength(1);
+      expect(disabled[0].message).toContain('undefined-class detection skipped');
+      expect((disabled[0] as { file?: string }).file).toMatch(/global\.css$/);
+      const undefinedClass = Object.values(result.analyzerResults ?? {})
+        .flatMap((a) => a.violations ?? []).filter((v) => v.rule === 'styles/undefined-class');
+      expect(undefinedClass).toEqual([]);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
   });
 });

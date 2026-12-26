@@ -1874,7 +1874,7 @@ export const RULE_REGISTRY: Record<string, Readonly<RuleRegistryEntry>> = {
   // — surfaced with file+line, never blocking. Removed from the registry so
   // derived coverage doesn't flip it to a false `clean`.
 
-  // ── styles (UniversalStylesAnalyzer) ─────────────────────────────────────
+  // ── styles (src/phase/rules/styles.ts) ─────────────────────────────────
   'styles/value-drift': {
     input: ['styles-css'],
     resolvable: false,

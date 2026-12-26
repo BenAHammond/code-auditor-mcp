@@ -11,7 +11,7 @@ import path from 'node:path';
 import { compileGlobList } from '../../utils/globLists.js';
 import type { AddedLines, FileDiff } from '../../facts/edits.js';
 import type { ExportSymbolFact } from '../../facts/imports.js';
-import { findWeakenings, codeUnderTest, addedAssertionTexts, testsDeletedCode, type WeakenedTest, type ExportsAfterEdit } from '../weakenedTests.js';
+import { findWeakenings, codeUnderTest, addedAssertionTexts, testsDeletedCode, testsDeletedSubject, type WeakenedTest, type ExportsAfterEdit } from '../weakenedTests.js';
 import { findConfigWeakenings, type ConfigWeakening } from '../weakenedConfig.js';
 import { findFlakyMasks, type FlakyMask } from '../flakyMasks.js';
 
@@ -383,7 +383,7 @@ export function detectWeakenedTests(
       return true;
     };
     const excused = (w: WeakenedTest): boolean => testsDeletedCode(w, diff, deleted, exportsAfter) || moved(w);
-    if (diff.deleted) return deletedTestFindings(diff, projectRoot, excused);
+    if (diff.deleted) return testsDeletedSubject(diff, deleted) ? [] : deletedTestFindings(diff, projectRoot, excused);
     const matched = codeUnderTest(diff.file, sources);
     const testLine = firstAdded(Object.hasOwn(editLines, diff.file) ? editLines[diff.file] : []);
     const site = matched ? { file: matched, linked: true }

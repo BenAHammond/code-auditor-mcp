@@ -46,9 +46,8 @@ const TSX_SOURCE = `export function Widget() {
 `;
 
 /**
- * A real stylesheet with one declaration. The styles analyzer early-returns
- * when the index has zero declarations (UniversalStylesAnalyzer.ts:1274), so a
- * class-only fixture would never exercise the undefined-class detector.
+ * A real stylesheet with one declaration, so the fixture carries style
+ * declarations as well as class usage for the undefined-class rule.
  */
 const CSS_SOURCE = `.real-class { color: red; }
 `;

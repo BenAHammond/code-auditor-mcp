@@ -1,8 +1,8 @@
 /**
  * Spec 68 §3.2 — the styles rules, migrated to `analyze(ctx)`.
  *
- * These eight rules were the DB-backed detectors inside
- * `UniversalStylesAnalyzer`: value-drift, off-scale, token-bypass,
+ * These eight rules were the DB-backed detectors of the deleted legacy styles
+ * analyzer: value-drift, off-scale, token-bypass,
  * mechanism-fragmentation, mechanism-mixing, declaration-set-similarity,
  * z-index-sprawl, z-index-singleton. Now they read the `style-declarations`
  * fact and do pure comparison over plain data. The tree died with the file; the
@@ -25,10 +25,8 @@
  * near-miss has no `Finding` shape: it is reported on the same channel as an
  * `undefined-class-not-found` coverage gap, never a finding.
  *
- * The detector logic is re-homed verbatim from `UniversalStylesAnalyzer.ts` —
- * copied, not imported, because that analyzer is deleted in §15 and the rules
- * must not couple the new pipeline to a class that is about to disappear. The
- * re-home operates on the legacy *snake_case* `StyleDeclRow` (`raw_value`,
+ * The detector logic was re-homed verbatim from the legacy styles analyzer
+ * (since deleted). The re-home operates on the legacy *snake_case* `StyleDeclRow` (`raw_value`,
  * `normalized_value`, `file_path`, `token_ref`) so the detector bodies are
  * byte-identical to the pre-migration code; a `toDeclRow` adapter maps the
  * camelCase fact back onto that shape (`normalized_value` is the DB's
@@ -51,7 +49,7 @@ import { declareNeeds } from '../languageCoverage.js';
 import type { AnalysisContext, RuleDefinition, Finding, ColorValuesFact, ThresholdValues, TailwindClassResolver } from '../types.js';
 import { remedyOf } from '../types.js';
 import { ciede2000 } from '../colorMath.js';
-import { DEFAULT_COLOR_DELTA_E } from '../../config/defaults.js';
+import { DEFAULT_STYLES_CONFIG } from '../../config/defaults.js';
 import { join } from 'node:path';
 import type { Severity, Resolution } from '../../types.js';
 import { RULE_REGISTRY } from '../../analyzers/ruleRegistry.js';
@@ -100,19 +98,7 @@ interface StylesConfig {
 }
 
 /** The styles rules' defaults, used for every threshold a config leaves unset. */
-export const STYLES_DEFAULTS: StylesConfig = {
-  colorDeltaE: DEFAULT_COLOR_DELTA_E,
-  scaleProperties: [
-    'margin', 'margin-top', 'margin-right', 'margin-bottom', 'margin-left',
-    'padding', 'padding-top', 'padding-right', 'padding-bottom', 'padding-left',
-    'gap', 'row-gap', 'column-gap', 'font-size',
-  ],
-  zIndexMaxDistinct: 6,
-  mechanismFragmentationMinMechanisms: 3,
-  declarationSetMinDeclarations: 5,
-  declarationSetSimilarityThreshold: 0.9,
-  offScaleMinDeclarations: 20,
-};
+export const STYLES_DEFAULTS: StylesConfig = DEFAULT_STYLES_CONFIG;
 
 /** Merge the (default-merged) thresholds onto the styles defaults. */
 function resolveStylesConfig(t: ThresholdValues): StylesConfig {
@@ -223,7 +209,7 @@ const makeFinding: StylesViolationReporter = (filePath, line, message, classific
   return f;
 };
 
-// ── Leaf helpers (re-homed verbatim from UniversalStylesAnalyzer) ───────────
+// ── Leaf helpers (re-homed from the legacy styles analyzer) ─────────────────
 
 function declValueKey(d: StyleDeclRow): string {
   const prop = d.property ?? '';
@@ -1354,7 +1340,7 @@ const zIndexSingleton: RuleDefinition<StylesNeeds> = {
 
 // ── Detector 9: Undefined Class ─────────────────────────────────────────────
 //
-// Re-homed verbatim from `UniversalStylesAnalyzer.collectUndefinedClassCandidates`
+// Re-homed from the legacy analyzer's `collectUndefinedClassCandidates`
 // / `flagUnresolvedClasses` / `createDefinedClassSuggester`, but against the
 // camelCase `StylesClassUsage` + `DefinedClassesFact` facts instead of the
 // snake_case DB rows and the batched `IN (...)` index lookup. The `defined-classes`

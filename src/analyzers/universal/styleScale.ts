@@ -10,7 +10,7 @@
  * choose.
  *
  * This module is intentionally free of analyzer and pipeline imports so that
- * both the UniversalStylesAnalyzer (which judges raw values against the scale)
+ * both the styles rules (src/phase/rules/styles.ts, which judge raw values against the scale)
  * and the derived-applicability predicate in applicability.ts (which decides
  * whether the rule *can* fire at all) read the SAME scale definition. The two
  * consumers cannot drift — the same property that "declares a scale" for one

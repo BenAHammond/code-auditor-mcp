@@ -30,6 +30,23 @@ const SPEC_HEADER = ['diff --git a/src/price.spec.ts b/src/price.spec.ts', '--- 
 /** The edit's change to src/price.ts (line 3). */
 const PRICE_HUNK = ['diff --git a/src/price.ts b/src/price.ts', '--- a/src/price.ts', '+++ b/src/price.ts', '@@ -3 +3 @@', '-  return n + n;', '+  return n * 2;'];
 const dirs: string[] = [];
+
+/** The unified-diff lines of an edit that deletes `file`, whose text was `lines`. */
+const deletionHunk = (file: string, lines: readonly string[]): string[] => [
+  `diff --git a/${file} b/${file}`, 'deleted file mode 100644', `--- a/${file}`, '+++ /dev/null', `@@ -1,${lines.length} +0,0 @@`,
+  ...lines.map((l) => `-${l}`),
+];
+
+/** Stub git for an edit in `dir`: its `-U0` diff and the files it deletes. */
+function stubEdit(dir: string, diff: string, deleted: readonly string[] = []): void {
+  fakeGit(({ args }) => {
+    if (args[0] === 'rev-parse' && args[1] === '--show-toplevel') return `${dir}\n`;
+    if (args[0] === 'rev-parse' && args[1] === '--verify') return FAKE_HEAD;
+    if (args[0] === 'diff' && args.includes('--diff-filter=D')) return deleted.map((f) => `${f}\n`).join('');
+    if (args[0] === 'diff' && args.includes('-U0')) return diff;
+    return '';
+  });
+}
 beforeAll(async () => {
   initializeLanguages();
   await initParsers();
@@ -122,8 +139,7 @@ describe('a test file the edit deletes', () => {
     writeFileSync(join(dir, 'src/limits.ts'), '/** d */\nexport const LIMIT = 3;\n');
     const diff = [
       'diff --git a/src/limits.ts b/src/limits.ts', '--- a/src/limits.ts', '+++ b/src/limits.ts', '@@ -2 +2 @@', '-export const LIMIT = 2;', '+export const LIMIT = 3;',
-      'diff --git a/src/foo-shapes.spec.ts b/src/foo-shapes.spec.ts', 'deleted file mode 100644', '--- a/src/foo-shapes.spec.ts', '+++ /dev/null', '@@ -1,4 +0,0 @@',
-      "-import { it, expect } from 'vitest';", "-it('shape', () => {", '-  expect(shape(1)).toBe(1);', '-});',
+      ...deletionHunk('src/foo-shapes.spec.ts', ["import { it, expect } from 'vitest';", "it('shape', () => {", '  expect(shape(1)).toBe(1);', '});']),
       ...(renamedTo ? [
         `diff --git a/${renamedTo} b/${renamedTo}`, 'new file mode 100644', '--- /dev/null', `+++ b/${renamedTo}`, '@@ -0,0 +1,4 @@',
         "+import { it, expect } from 'vitest';", "+it('shape', () => {", '+  expect(shape(1)).toBe(1);', '+});',
@@ -134,12 +150,7 @@ describe('a test file the edit deletes', () => {
       mkdirSync(join(dir, renamedTo, '..'), { recursive: true });
       writeFileSync(join(dir, renamedTo), "import { it, expect } from 'vitest';\nit('shape', () => {\n  expect(shape(1)).toBe(1);\n});\n");
     }
-    fakeGit(({ args }) => {
-      if (args[0] === 'rev-parse' && args[1] === '--show-toplevel') return `${dir}\n`;
-      if (args[0] === 'rev-parse' && args[1] === '--verify') return FAKE_HEAD;
-      if (args[0] === 'diff' && args.includes('-U0')) return diff;
-      return '';
-    });
+    stubEdit(dir, diff);
     const result = await runAudit({ projectRoot: dir, scope: [join(dir, 'src/limits.ts')] } as never);
     return violationsOf(result).filter((v) => v.rule === 'weakened-test').map((v) => ({ ...v, file: v.file.replace(`${dir}/`, '') }));
   }
@@ -175,19 +186,10 @@ describe('an assertion of code the edit deletes', () => {
       ...PRICE_HUNK,
       ...SPEC_HEADER,
       '@@ -2 +1,0 @@', "-import { legacyCheck } from './legacy.js';", '@@ -4 +2,0 @@', `-${LEGACY_ASSERTION}`,
-      ...(legacyDeleted ? [
-        'diff --git a/src/legacy.ts b/src/legacy.ts', 'deleted file mode 100644', '--- a/src/legacy.ts', '+++ /dev/null', '@@ -1,4 +0,0 @@',
-        '-/** l */', '-export function legacyCheck(n: number): boolean {', '-  return n > 1;', '-}',
-      ] : []),
+      ...(legacyDeleted ? deletionHunk('src/legacy.ts', ['/** l */', 'export function legacyCheck(n: number): boolean {', '  return n > 1;', '}']) : []),
       '',
     ].join('\n');
-    fakeGit(({ args }) => {
-      if (args[0] === 'rev-parse' && args[1] === '--show-toplevel') return `${dir}\n`;
-      if (args[0] === 'rev-parse' && args[1] === '--verify') return FAKE_HEAD;
-      if (args[0] === 'diff' && args.includes('--diff-filter=D')) return legacyDeleted ? 'src/legacy.ts\n' : '';
-      if (args[0] === 'diff' && args.includes('-U0')) return diff;
-      return '';
-    });
+    stubEdit(dir, diff, legacyDeleted ? ['src/legacy.ts'] : []);
     const result = await runAudit({ projectRoot: dir, scope: [join(dir, 'src/price.ts')] } as never);
     return violationsOf(result).filter((v) => v.rule === 'weakened-test').map((v) => ({ ...v, file: v.file.replace(`${dir}/`, '') }));
   }
@@ -231,13 +233,7 @@ describe('an assertion of a function the edit removes from a module that stays',
       ...BEFORE.map((l) => `-${l}`), ...after.map((l) => `+${l}`),
       '',
     ].join('\n');
-    fakeGit(({ args }) => {
-      if (args[0] === 'rev-parse' && args[1] === '--show-toplevel') return `${dir}\n`;
-      if (args[0] === 'rev-parse' && args[1] === '--verify') return FAKE_HEAD;
-      if (args[0] === 'diff' && args.includes('--diff-filter=D')) return '';
-      if (args[0] === 'diff' && args.includes('-U0')) return diff;
-      return '';
-    });
+    stubEdit(dir, diff);
     const result = await runAudit({ projectRoot: dir, scope: [join(dir, 'src/price.ts'), join(dir, 'src/legacy.ts')] } as never);
     return violationsOf(result).filter((v) => v.rule === 'weakened-test').map((v) => ({ ...v, file: v.file.replace(`${dir}/`, '') }));
   }
@@ -249,5 +245,49 @@ describe('an assertion of a function the edit removes from a module that stays',
   it('still reports it when the edited module still exports the function', async () => {
     const found = await editedLegacyModule(false);
     expect(found.map((v) => v.message.includes('expect(legacyCheck(1)).toBe(false);'))).toEqual([true]);
+  });
+});
+
+describe('a deleted test file whose subject the edit also deletes', () => {
+  const SPEC_LINES = [
+    "import { it, expect } from 'vitest';",
+    "import { Legacy } from './legacy.js';",
+    "it('l', () => {",
+    '  const result = new Legacy().check(2);',
+    '  expect(result).toBe(true);',
+    '});',
+  ];
+  const LEGACY_CLASS = ['/** l */', 'export class Legacy {', '  check(n: number): boolean {', '    return n > 1;', '  }', '}'];
+  /**
+   * An edit that changes src/price.ts and deletes src/legacy.spec.ts, a
+   * class-based spec: it builds `new Legacy()` and asserts on the result, so no
+   * assertion calls the imported name. With `legacyDeleted`, the same edit
+   * deletes src/legacy.ts, the file the spec is named after and imports.
+   */
+  async function deletedClassSpec(legacyDeleted: boolean): Promise<Violation[]> {
+    const dir = realpathSync(mkdtempSync(join(tmpdir(), 'ca-weak-subject-')));
+    dirs.push(dir);
+    mkdirSync(join(dir, 'src'), { recursive: true });
+    writeFileSync(join(dir, 'package.json'), '{"name":"ws","type":"module"}\n');
+    writeFileSync(join(dir, 'src/price.ts'), PRICE_SOURCE);
+    if (!legacyDeleted) writeFileSync(join(dir, 'src/legacy.ts'), `${LEGACY_CLASS.join('\n')}\n`);
+    const diff = [
+      ...PRICE_HUNK,
+      ...deletionHunk('src/legacy.spec.ts', SPEC_LINES),
+      ...(legacyDeleted ? deletionHunk('src/legacy.ts', LEGACY_CLASS) : []),
+      '',
+    ].join('\n');
+    stubEdit(dir, diff, legacyDeleted ? ['src/legacy.spec.ts', 'src/legacy.ts'] : ['src/legacy.spec.ts']);
+    const result = await runAudit({ projectRoot: dir, scope: [join(dir, 'src/price.ts')] } as never);
+    return violationsOf(result).filter((v) => v.rule === 'weakened-test').map((v) => ({ ...v, file: v.file.replace(`${dir}/`, '') }));
+  }
+
+  it('does not report its assertions when the same edit deletes the file it is named after', async () => {
+    expect(await deletedClassSpec(true)).toEqual([]);
+  });
+
+  it('still reports them when that file stays', async () => {
+    const found = await deletedClassSpec(false);
+    expect(found.map((v) => v.message.includes('expect(result).toBe(true);'))).toEqual([true]);
   });
 });

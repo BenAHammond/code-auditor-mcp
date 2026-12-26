@@ -206,6 +206,23 @@ export function testsDeletedCode(
       && (namesDeletedFile(removedImports.get(name) as string, diff.file, deleted) || goneFromModule(name)));
 }
 
+/**
+ * Whether a deleted test file's subject is deleted by the same edit: it is
+ * named after a file the edit deletes and imports that file. Then every check
+ * it held was of code that no longer exists, whether or not an assertion calls
+ * the subject directly (a class-based spec builds the subject in setup and
+ * asserts on its results).
+ * @param diff - The deleted test file's diff (removed lines only).
+ * @param deleted - The files the edit deletes (absolute).
+ * @returns True when the test's named subject is among the deleted files.
+ */
+export function testsDeletedSubject(diff: FileDiff, deleted: ReadonlySet<string>): boolean {
+  if (!diff.deleted || deleted.size === 0) return false;
+  const own = stem(diff.file);
+  return [...importsIn(diff.removed).values()].some((specifier) =>
+    namesDeletedFile(specifier, diff.file, deleted) && stem(specifier) === own);
+}
+
 /** A test file's name stem: `price` for `price.spec.ts`, `price_test.go`, `__tests__/price.ts`. */
 function stem(file: string): string {
   return path.basename(file).replace(/\.[cm]?[jt]sx?$|\.go$/, '').replace(/(?:[._-](?:spec|test))+$/, '');

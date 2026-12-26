@@ -2,11 +2,9 @@
  * Colour directive item 2 — the `colorDeltaE` default has one source of truth.
  *
  * The value-drift threshold (`colorDeltaE`) used to be a `2.5` literal in three
- * default objects: `DEFAULT_ANALYZER_CONFIGS.styles` (config), `STYLES_DEFAULTS`
- * (phase rule), and `DEFAULT_STYLES_CONFIG` (legacy analyzer). Three copies of a
- * tunable is a hardcode with three chances to drift. This test locks the wiring:
- * the phase rule and the legacy analyzer both read `DEFAULT_COLOR_DELTA_E` from
- * `src/config/defaults.ts`, so changing that one symbol changes both consumers.
+ * default objects. The styles defaults are now one object, `DEFAULT_STYLES_CONFIG`
+ * in `src/config/defaults.ts`: the config namespace spreads it and the phase
+ * rule's `STYLES_DEFAULTS` is it, so changing that one symbol changes both.
  *
  * This test is the *value* guard — it fails if any consumer's default drifts
  * away from the source. The *literal* guard (that `2.5` is not re-declared
@@ -15,8 +13,7 @@
  */
 
 import { describe, it, expect } from 'vitest';
-import { DEFAULT_COLOR_DELTA_E, DEFAULT_ANALYZER_CONFIGS } from '../config/defaults.js';
-import { DEFAULT_STYLES_CONFIG } from '../analyzers/universal/UniversalStylesAnalyzer.js';
+import { DEFAULT_COLOR_DELTA_E, DEFAULT_ANALYZER_CONFIGS, DEFAULT_STYLES_CONFIG } from '../config/defaults.js';
 import { STYLES_DEFAULTS } from '../phase/rules/styles.js';
 
 describe('colorDeltaE single source (item 2)', () => {

@@ -2,7 +2,7 @@
  * Default configurations for the code auditor
  */
 
-import { AuditConfig, ChurnConfig, PathProfile } from '../types.js';
+import { AuditConfig, ChurnConfig, PathProfile, type StylesAnalyzerConfig } from '../types.js';
 import { ALL_EXTENSIONS, ENV_FILE_GLOBS } from '../utils/fileDiscovery.js';
 import { DEFAULT_DRY_CONFIG } from './dryConfig.js';
 import { DEFAULT_MAX_QUERIES_PER_FUNCTION } from '../core/queryLimits.js';
@@ -175,7 +175,7 @@ export function getEnvironmentDefaults(env: string): Partial<AuditConfig> {
  * The value-drift colour threshold — the single source of truth for the
  * `styles.colorDeltaE` config key (Spec 70 colour directive, item 2). The phase
  * rule (`src/phase/rules/styles.ts`) and the legacy analyzer
- * (`src/analyzers/universal/UniversalStylesAnalyzer.ts`) both read this symbol;
+ * defaults (DEFAULT_STYLES_CONFIG, below) both read this symbol;
  * the literal must not be re-declared elsewhere.
  *
  * `1.0` is the CIEDE2000 (ΔE00) just-noticeable difference. The CIEDE2000
@@ -190,6 +190,21 @@ export function getEnvironmentDefaults(env: string): Partial<AuditConfig> {
  * citation and does not transfer, because the ΔE00 JND is 1.0, not 2.3.
  */
 export const DEFAULT_COLOR_DELTA_E = 1.0;
+
+/** The styles rules' defaults (the `styles` config namespace), used for every option a config leaves unset. */
+export const DEFAULT_STYLES_CONFIG: StylesAnalyzerConfig = {
+  colorDeltaE: DEFAULT_COLOR_DELTA_E,
+  scaleProperties: [
+    'margin', 'margin-top', 'margin-right', 'margin-bottom', 'margin-left',
+    'padding', 'padding-top', 'padding-right', 'padding-bottom', 'padding-left',
+    'gap', 'row-gap', 'column-gap', 'font-size',
+  ],
+  zIndexMaxDistinct: 6,
+  mechanismFragmentationMinMechanisms: 3,
+  declarationSetMinDeclarations: 5,
+  declarationSetSimilarityThreshold: 0.9,
+  offScaleMinDeclarations: 20,
+};
 
 /**
  * The validator-package vocabulary — the single source of truth for which npm
@@ -430,17 +445,7 @@ export const DEFAULT_ANALYZER_CONFIGS = {
 
   // Spec 10 R3: style intelligence analyzer defaults
   styles: {
-    colorDeltaE: DEFAULT_COLOR_DELTA_E,
-    scaleProperties: [
-      'margin', 'margin-top', 'margin-right', 'margin-bottom', 'margin-left',
-      'padding', 'padding-top', 'padding-right', 'padding-bottom', 'padding-left',
-      'gap', 'row-gap', 'column-gap', 'font-size',
-    ],
-    zIndexMaxDistinct: 6,
-    mechanismFragmentationMinMechanisms: 3,
-    declarationSetMinDeclarations: 5,
-    declarationSetSimilarityThreshold: 0.9,
-    offScaleMinDeclarations: 20,
+    ...DEFAULT_STYLES_CONFIG,
     categoricalPropertyExclusions: [
       'display', 'position', 'flex-direction', 'flex-wrap',
       'align-items', 'align-content', 'justify-content', 'justify-items',

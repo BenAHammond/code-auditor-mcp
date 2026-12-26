@@ -25,7 +25,7 @@ import { parseFileImports } from '../../languages/readers/importStatements.js';
 import type { ExportInfo } from '../../languages/types.js';
 import { LanguageRegistry } from '../../languages/LanguageRegistry.js';
 
-// SQLite bind-parameter ceiling (see UniversalStylesAnalyzer for the same bound).
+// SQLite bind-parameter ceiling.
 const SQLITE_MAX_VARIABLES = 900;
 
 // ---------------------------------------------------------------------------

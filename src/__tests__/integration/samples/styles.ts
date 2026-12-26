@@ -28,6 +28,17 @@ const offScale = (name: string, path: string, code: string, files: Record<string
 
 /** Style cases by rule ID. */
 export const STYLE_CASES: CaseSamples = {
+  'styles/value-drift': {
+    valid: [
+      { name: 'colors a reader can tell apart are not drift', path: 'site/palette.css', ownProject: true,
+        code: '.a { color: #333333; }\n.b { color: #333333; }\n.c { color: #ff0000; }\n' },
+    ],
+    invalid: [
+      { name: 'a color one shade off the common one: the line and the color to use instead', path: 'site/drift.css', ownProject: true,
+        code: '.a { color: #333333; }\n.b { color: #333333; }\n.c { color: #343434; }\n',
+        count: 1, mentions: ['Color drift in "color": "#343434" is near-identical to "#333333" (used 2 times', 'Replace "#343434" with "#333333"'] },
+    ],
+  },
   'styles/declaration-set-similarity': {
     valid: [
       similar('a palette inside @media and its forced twin at top level are not one rule', 'site/memo.css',
