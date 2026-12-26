@@ -78,11 +78,16 @@ export function goRootRejected(root: string, receiver: string, goEnv: GoResoluti
 export function goBindings(node: ASTNode, adapter: LanguageAdapter): BindingsOfCall {
   if (adapter.getNodeType(node) !== 'call_expression') return {};
   const raw = getRawNode(node);
-  const bound = goBindOrigins(raw);
+  // `q(…).Scan(&v)`: the bound values are q's, not Scan's destinations.
+  const callee = raw.childForFieldName('function');
+  const operand = callee?.type === 'selector_expression' ? callee.childForFieldName('operand') : null;
+  const query = operand?.type === 'call_expression' ? operand : raw;
+  const bound = goBindOrigins(query);
   const parameters = goEnclosingParameters(raw);
   return {
     ...(bound ? { bindArgOrigins: bound.origins } : {}),
     ...(bound && Object.keys(bound.calls).length > 0 ? { bindOriginCalls: bound.calls } : {}),
+    ...(bound ? { bindArgTexts: bound.texts } : {}),
     ...(parameters ? { enclosingParameters: parameters } : {}),
   };
 }

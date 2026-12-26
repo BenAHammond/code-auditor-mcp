@@ -620,12 +620,15 @@ function acrossTenantsFinding(call: ResolvedQuery, tables: readonly string[], co
  * such a lookup. A key returned by a call to a function that inserts into the
  * queried table with its tenant column set (`entry, err := r.base.CreateInTx(…)`
  * then `… WHERE id = $2` with `entry.ID`) is the new row's own key, so it
- * counts too. A key from a parameter, a request, or any other assignment
+ * counts too, and so does a key scanned from a stored-function call that reads
+ * no table but is given the tenant value (`SELECT make_row($1, $2)` with
+ * `tenant, name`). A key from a parameter, a request, or any other assignment
  * still needs the tenant predicate.
  * @param calls Every resolved query of the run.
  * @param resolution The schema resolution (primary-key columns).
  * @param tenantScoped Whether a query carries a tenant predicate.
  * @param setsTenant Whether a raw INSERT sets the tenant column of the row it adds.
+ * @param tenantColumns The tenant-column vocabulary, lowercased (`tenant_id`).
  * @returns The judge.
  */
 function scopedKeyLookup(
@@ -633,6 +636,7 @@ function scopedKeyLookup(
   resolution: ResolutionFact,
   tenantScoped: (call: ResolvedQuery) => boolean,
   setsTenant: (insert: ResolvedQuery) => boolean,
+  tenantColumns: readonly string[],
 ): (call: ResolvedQuery) => boolean {
   const byLine = new Map<string, ResolvedQuery>();
   for (const c of calls) byLine.set(`${c.file}#${c.enclosingFunction ?? ''}#${c.line}`, c);
@@ -660,7 +664,12 @@ function scopedKeyLookup(
     memo.set(call, verdict);
     return verdict;
   };
-  const scoped = (c: ResolvedQuery): boolean => tenantScoped(c) || judge(c);
+  const tenantValue = tenantValueNames(tenantColumns);
+  // A stored-function call (`SELECT make_row($1, $2)`) reads no table; given
+  // the tenant value, the row it returns belongs to that tenant.
+  const tenantCall = (c: ResolvedQuery): boolean => c.tables.length === 0
+    && (c.bindArgTexts ?? []).some((t) => tenantValue.has(normalizedName(t)));
+  const scoped = (c: ResolvedQuery): boolean => tenantScoped(c) || tenantCall(c) || judge(c);
   const keyFromScopedReads = (call: ResolvedQuery): boolean => {
     if (!call.bindArgOrigins || !call.whereKeyPlaceholders?.length) return false;
     const keys = primaryKeyColumns(call.tables, resolution);
@@ -675,6 +684,24 @@ function scopedKeyLookup(
     });
   };
   return judge;
+}
+
+/** A bound value's name for matching against the tenant vocabulary: its last
+ *  segment (`req.TenantID` → `tenantid`), lowercased, underscores dropped. */
+function normalizedName(text: string): string {
+  return (text.split('.').pop() ?? text).toLowerCase().replace(/_/g, '');
+}
+
+/** The value names that hold a tenant: each tenant column with and without its
+ *  `id` suffix (`tenant_id` → `tenantid`, `tenant`). */
+function tenantValueNames(tenantColumns: readonly string[]): Set<string> {
+  const names = new Set<string>();
+  for (const column of tenantColumns) {
+    const name = column.toLowerCase().replace(/_/g, '');
+    names.add(name);
+    if (name.endsWith('id') && name.length > 2) names.add(name.slice(0, -2));
+  }
+  return names;
 }
 
 /**
@@ -732,7 +759,7 @@ const missingOrgFilter: RuleDefinition<MissingOrgFilterNeeds> = {
       hasSqlTenantPredicate(call, tenantColumnSet) || hasOrganizationFilter(call.queryText, predicateConfig);
     const setsTenant = (insert: ResolvedQuery): boolean =>
       insert.insertColumns === null || insert.insertColumns.some((c) => tenantColumnSet.has(c));
-    const keyedByScopedRead = scopedKeyLookup(ctx.facts['data-access-calls'], resolution, tenantScoped, setsTenant);
+    const keyedByScopedRead = scopedKeyLookup(ctx.facts['data-access-calls'], resolution, tenantScoped, setsTenant, tierSet.tenantColumns);
 
     for (const call of ctx.facts['data-access-calls']) {
       // Resolve ORM schema-object identifiers to their declared SQL names

@@ -33,6 +33,8 @@ export function goBindArgOrigins(call: GoSyntaxNode): (number[] | null)[] | null
 export interface GoBindOrigins {
   readonly origins: (number[] | null)[];
   readonly calls: Record<number, string>;
+  /** Each bound argument's source text (`tenant`, `entry.ID`). */
+  readonly texts: string[];
 }
 
 /**
@@ -51,7 +53,8 @@ export function goBindOrigins(call: GoSyntaxNode): GoBindOrigins | null {
   if (bound.length === 0 || /\.\.\.\s*\)\s*$/.test(call.childForFieldName('arguments')?.text ?? '')) return null;
   const line = call.startPosition.row + 1;
   const calls: Record<number, string> = {};
-  return { origins: bound.map((a) => scannedOnlyFrom(unparen(a).text, fn, line, calls)), calls };
+  const texts = bound.map((a) => unparen(a).text);
+  return { origins: texts.map((t) => scannedOnlyFrom(t, fn, line, calls)), calls, texts };
 }
 
 /**
@@ -85,6 +88,7 @@ function scannedOnlyFrom(path: string, fn: GoSyntaxNode, line: number, calls: Re
     } else if (n.type === 'assignment_statement' || n.type === 'short_var_declaration') {
       const written = writtenNames(n.childForFieldName('left'));
       if (!written.some((t) => t === path || t === root)) return;
+      if (path !== root && leavesFieldUnset(n, written.indexOf(root), path.slice(root.length + 1))) return;
       const result = written.indexOf(root) === 0 ? callResult(n) : null;
       if (result === null) other = true;
       else {
@@ -99,6 +103,28 @@ function scannedOnlyFrom(path: string, fn: GoSyntaxNode, line: number, calls: Re
   });
   if (other || origins.size === 0 || [...origins].some((o) => o >= line)) return null;
   return [...origins].sort((a, b) => a - b);
+}
+
+/** `made := Made{Name: name}` (or `&Made{…}`) seen from the path `made.ID`:
+ *  the value assigned to the root at `index` is a composite literal that keys
+ *  only other fields, so it leaves `field` at its zero value and is no write of it. */
+function leavesFieldUnset(statement: GoSyntaxNode, index: number, field: string): boolean {
+  const right = statement.childForFieldName('right');
+  const values = right?.type === 'expression_list' ? right.namedChildren : right ? [right] : [];
+  let value = index >= 0 ? values[index] : undefined;
+  if (!value) return false;
+  value = unparen(value);
+  if (value.type === 'unary_expression' && value.childForFieldName('operator')?.text === '&') {
+    value = unparen(value.childForFieldName('operand') ?? value);
+  }
+  if (value.type !== 'composite_literal') return false;
+  const body = value.childForFieldName('body');
+  for (const element of body?.namedChildren ?? []) {
+    if (element.type !== 'keyed_element') return false; // positional: every field is set
+    const key = element.namedChildren[0];
+    if (key && unparen(key).text === field) return false;
+  }
+  return true;
 }
 
 /** `v, err := recv.F(…)` / `v := F(…)`: the line and name of the one call on

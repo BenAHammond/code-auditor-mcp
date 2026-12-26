@@ -138,5 +138,6 @@ export interface DataAccessSyntax {
 export interface BindingsOfCall {
   bindArgOrigins?: (number[] | null)[];
   bindOriginCalls?: Record<number, string>;
+  bindArgTexts?: string[];
   enclosingParameters?: string[];
 }
