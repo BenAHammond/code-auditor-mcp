@@ -74,6 +74,7 @@ import { SQL_WRITE_TARGET_PHRASE } from '../../core/sqlWriteVerbs.js';
 import { registryFields } from '../../analyzers/ruleRegistry.js';
 import { DEFAULT_VALIDATOR_PACKAGES } from '../../config/defaults.js';
 import { DISMISS_WITH_REASON } from '../../core/remedies.js';
+import { pushTo } from '../../core/collections.js';
 
 /** The shared declaration for the cross-domain lifecycle rules. `resolution`
  *  names the tables a migration runner or job queue owns. */
@@ -842,8 +843,7 @@ export function groupWritersByDirectoryFact(
     dirSeen.add(dirKey);
     const cov = writerCoverage.get(key);
     if (!cov) continue;
-    if (!dirWriters.has(dir)) dirWriters.set(dir, []);
-    dirWriters.get(dir)!.push({
+    pushTo(dirWriters, dir, {
       key,
       covered: cov.covered,
       line: cov.line,

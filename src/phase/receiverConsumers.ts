@@ -40,6 +40,7 @@ import { SQL_READER } from '../languages/index.js';
 import { opensWithWriteVerb } from '../core/sqlWriteVerbs.js';
 import { describeUnprovenReceiver, inRepoFileSet, type UnprovenQueryReceiver } from '../languages/receiverResolution.js';
 import { SpecifierResolver, FileReceiverEnv, NonDbProof, HandleIdentity, dialectForEvidence, resolveSiteDialectFromReceiver, classifyCallType, nextSymbol, FoldResult } from '../languages/provenance/receiverModel.js';
+import { pushTo } from '../core/collections.js';
 
 /** The SQL questions this module asks, from the shared SQL reader. */
 const { parseSql, isSqlEvidence, DEFAULT_SQL_DIALECT, extractTableNames, maxJoinedTables, selectedColumns, whereFacts, isWriteStatement, isMassWriteStatement, isUpsertStatement, whereColumnRefs, whereKeyPlaceholders, whereBindsCallerValue, insertTargetTable, isDdlStatementKind, rawInsertColumnsFromAst } = SQL_READER;
@@ -1279,8 +1280,7 @@ export function classifyDataAccessCalls(
     const byLine = new Map<number, { cand: DataAccessCallCandidate; verdict: HandleVerdict | null }[]>();
     for (const d of discovered) {
       const line = d.cand.line;
-      if (!byLine.has(line)) byLine.set(line, []);
-      byLine.get(line)!.push(d);
+      pushTo(byLine, line, d);
     }
     const unique = [...byLine.values()].map(lineRepresentative);
 
@@ -1483,8 +1483,7 @@ export function classifyUnprovenQueryReceivers(
     const byLine = new Map<number, { cand: DataAccessCallCandidate; verdict: Extract<HandleVerdict, { kind: 'unproven' }> }[]>();
     for (const a of admitted) {
       const line = a.cand.line;
-      if (!byLine.has(line)) byLine.set(line, []);
-      byLine.get(line)!.push(a);
+      pushTo(byLine, line, a);
     }
     const unique = [...byLine.values()].map(lineRepresentative);
 

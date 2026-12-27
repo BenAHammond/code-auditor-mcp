@@ -6,6 +6,7 @@
  * is still in bad shape surfaces again, and there is no cursor to corrupt.
  */
 import { SEVERITY_RANK, type Severity, type Violation } from './types.js';
+import { pushTo } from './core/collections.js';
 
 /**
  * Rank a severity, throwing on an unknown value. A finding whose severity is not
@@ -45,8 +46,7 @@ export function rankFilesByPriority(violations: Violation[]): RankedFile[] {
   const byFile = new Map<string, Violation[]>();
   for (const v of violations) {
     const f = v.file || '';
-    if (!byFile.has(f)) byFile.set(f, []);
-    byFile.get(f)!.push(v);
+    pushTo(byFile, f, v);
   }
 
   return [...byFile.entries()]

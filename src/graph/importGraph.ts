@@ -16,6 +16,7 @@
 import { readFileSync } from 'node:fs';
 import type { SqliteDatabase } from '../sqlite/types.js';
 import type { DirectoryPurity, MartinEntry } from '../types.js';
+import { pushTo } from '../core/collections.js';
 
 // ── Types ────────────────────────────────────────────────────────────────
 
@@ -564,8 +565,7 @@ export function computeDirectoryPurity(
   const dirFiles = new Map<string, string[]>();
   for (const fp of filePaths) {
     const dir = dirname(fp);
-    if (!dirFiles.has(dir)) dirFiles.set(dir, []);
-    dirFiles.get(dir)!.push(fp);
+    pushTo(dirFiles, dir, fp);
   }
 
   const directoryPurities: DirectoryPurity[] = [];
@@ -626,8 +626,7 @@ export function computeDirectoryPurity(
   const commToDirs = new Map<number, Array<{ dir: string; count: number }>>();
   for (const dp of directoryPurities) {
     const comm = dp.pluralityCommunity;
-    if (!commToDirs.has(comm)) commToDirs.set(comm, []);
-    commToDirs.get(comm)!.push({ dir: dp.directory, count: dp.pluralityCount });
+    pushTo(commToDirs, comm, { dir: dp.directory, count: dp.pluralityCount });
   }
 
   for (const [, entries] of commToDirs) {
@@ -734,8 +733,7 @@ export function computeMartinMetrics(
   const filesPerDir = new Map<string, string[]>();
   for (const fp of filePaths) {
     const dir = dirname(fp);
-    if (!filesPerDir.has(dir)) filesPerDir.set(dir, []);
-    filesPerDir.get(dir)!.push(fp);
+    pushTo(filesPerDir, dir, fp);
   }
 
   for (const [dir, files] of filesPerDir) {
