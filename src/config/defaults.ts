@@ -4,8 +4,9 @@
 
 import { AuditConfig, ChurnConfig, PathProfile, type StylesAnalyzerConfig } from '../types.js';
 import { ALL_EXTENSIONS, ENV_FILE_GLOBS } from '../utils/fileDiscovery.js';
-import { DEFAULT_DRY_CONFIG } from './dryConfig.js';
+import { DEFAULT_DRY_CONFIG, DEFAULT_DIVERGENCE_CONFIG } from './dryConfig.js';
 import { DEFAULT_MAX_QUERIES_PER_FUNCTION } from '../core/queryLimits.js';
+import { DEFAULT_SOLID_CONFIG } from './solidConfig.js';
 
 /**
  * Get default configuration
@@ -347,35 +348,12 @@ export function gateBudgetResolutions(): number {
  * Default analyzer configurations
  */
 export const DEFAULT_ANALYZER_CONFIGS = {
-  // AUTHORITATIVE source is DEFAULT_SOLID_CONFIG (UniversalSOLIDAnalyzer.ts) —
-  // the pipeline and `--print-config` resolve from there (RUNTIME_DEFAULT_CONFIGS),
-  // NOT from this copy. This namespace is exported from the library (`src/index.ts`)
-  // but must not drift: the size thresholds below are kept identical to
-  // DEFAULT_SOLID_CONFIG (re-calibrated 2026-09-12 — see the rule registry's
-  // `thresholdRationale` for the per-rule rationale).
-  solid: {
-    maxMethodsPerClass: 20,
-    maxLinesPerMethod: 200,
-    maxParametersPerMethod: 6,
-    maxInterfaceMembers: 25,
-    // R5.1: Per-method cyclomatic complexity threshold (true McCC)
-    maxMethodComplexity: 50,
-    // R5.2: Class-level aggregation threshold
-    classAggregateComplexity: 150,
-  },
+  // The enforced SOLID and DRY defaults (config/solidConfig.ts, config/dryConfig.ts),
+  // exported from the library (`src/index.ts`) so the public namespace states
+  // what the rules run.
+  solid: { ...DEFAULT_SOLID_CONFIG },
   
-  // The enforced DRY defaults (config/dryConfig.ts), exported from the library
-  // (`src/index.ts`) so the public namespace states what the rules run.
-  dry: {
-    ...DEFAULT_DRY_CONFIG,
-    // Spec 13 R5 — Diverging-clone detection. The pipeline reads this from the
-    // user's `analyzerConfigs.dry.divergence` (auditRunner.ts) with an identical
-    // hardcoded fallback; the values here mirror that fallback.
-    divergence: {
-      divergenceThreshold: 0.05,
-      divergenceRuns: 2,
-    },
-  },
+  dry: { ...DEFAULT_DRY_CONFIG, divergence: { ...DEFAULT_DIVERGENCE_CONFIG } },
   
   dataAccess: {
     // Spec 21 R3: shared detection mode — provenance-primary with name-fallback

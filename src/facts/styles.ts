@@ -55,6 +55,10 @@ export interface NormalizedDeclaration {
   sourceClass?: string;
 }
 
+/** The `file_path` of a Tailwind token that comes from Tailwind's built-in theme,
+ *  not a project config: rules that judge the project's own scale skip it. */
+export const BUILT_IN_TAILWIND_TOKENS = 'built-in defaults';
+
 export interface StyleToken {
   name: string;
   value: string;

@@ -18,6 +18,7 @@ import { runGit } from '../git.js';
 import type { StyleToken, TailwindThemeTokens } from '../facts/styles.js';
 import type { CoverageDiagnostic } from '../types.js';
 import { readStaticModuleExport } from '../languages/staticModuleExport.js';
+import { BUILT_IN_TAILWIND_TOKENS } from '../facts/styles.js';
 
 
 // ---------------------------------------------------------------------------
@@ -114,7 +115,7 @@ export function tokensToStyleTokens(
   result: TailwindConfigResult,
 ): StyleToken[] {
   const tokens: StyleToken[] = [];
-  const configPath = result.configPath ?? 'built-in defaults';
+  const configPath = result.configPath ?? BUILT_IN_TAILWIND_TOKENS;
 
   for (const [name, value] of Object.entries(result.tokens.colors)) {
     tokens.push({

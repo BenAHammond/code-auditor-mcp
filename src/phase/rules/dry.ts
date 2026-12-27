@@ -43,7 +43,7 @@
  */
 
 import { declareNeeds } from '../languageCoverage.js';
-import { DEFAULT_DRY_CONFIG } from '../../config/dryConfig.js';
+import { DEFAULT_DRY_CONFIG, DEFAULT_DIVERGENCE_CONFIG } from '../../config/dryConfig.js';
 import type { RuleDefinition, Finding, ClonePairHistoryFact, ThresholdValues } from '../types.js';
 import type { ImportFact } from '../../facts/imports.js';
 import type { StringLiteralFact } from '../../facts/literals.js';
@@ -53,6 +53,7 @@ import { compileGlobList } from '../../utils/globLists.js';
 import { groupsDuplicatesAcrossFiles } from '../languagePolicy.js';
 import * as crypto from 'crypto';
 import { DISMISS_COMMAND, DISMISS_WITH_REASON, listLines } from '../../core/remedies.js';
+import type { DivergenceConfig } from '../../config/dryConfig.js';
 
 
 const META = RULE_REGISTRY['duplicate-import'];
@@ -1226,23 +1227,11 @@ export function seedDryPairs(codeBlocks: readonly CodeBlockFact[], config: DryBl
 // ── diverging-clone (cross-run pair tracking, Spec 13 R5) ─────────────────────
 
 /** Config surface the diverging-clone rule reads (subset of `DivergenceConfig`). */
-interface DivergenceCfg {
-  divergenceThreshold?: number;
-  divergenceRuns?: number;
-}
-
-/** The fallback the legacy auditRunner Phase 2 hardcoded when no divergence
- *  config was set (mirrors `DEFAULT_ANALYZER_CONFIGS.dry.divergence`). */
-const DIVERGENCE_DEFAULTS: DivergenceCfg = {
-  divergenceThreshold: 0.05,
-  divergenceRuns: 2,
-};
-
 /** Re-homes auditRunner Phase 2 verbatim: flag a pair whose similarity fell by
  *  `divergenceThreshold` for `divergenceRuns` consecutive runs. The
  *  `clone-pair-history` fact is grouped by fingerprint with its series already
  *  in timestamp order, so the anchor (file/line) is the group's most recent row. */
-function detectDivergingClone(facts: ClonePairHistoryFact, cfg: DivergenceCfg): Finding[] {
+function detectDivergingClone(facts: ClonePairHistoryFact, cfg: DivergenceConfig): Finding[] {
   const threshold = cfg.divergenceThreshold ?? 0.05;
   const requiredDeclines = cfg.divergenceRuns ?? 2;
   if (threshold <= 0) return [];
@@ -1392,7 +1381,7 @@ const divergingClone: RuleDefinition<ClonePairNeeds> = {
     // dry namespace's `divergence` object, or the hardcoded fallback. The
     // top-level `divergence` config is threaded into `dry.divergence` by the
     // caller (§11.1), so `ctx.thresholds['divergence']` is the effective value.
-    const divergence = (ctx.thresholds['divergence'] as DivergenceCfg | undefined) ?? DIVERGENCE_DEFAULTS;
+    const divergence = (ctx.thresholds['divergence'] as DivergenceConfig | undefined) ?? DEFAULT_DIVERGENCE_CONFIG;
     return detectDivergingClone(ctx.facts['clone-pair-history'], divergence);
   },
 };

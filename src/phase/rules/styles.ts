@@ -63,6 +63,7 @@ import {
 import { DISMISS_COMMAND, DISMISS_WITH_REASON } from '../../core/remedies.js';
 import { editDistance } from '../../core/editDistance.js';
 import { pushTo } from '../../core/collections.js';
+import { BUILT_IN_TAILWIND_TOKENS } from '../../facts/styles.js';
 
 const META = RULE_REGISTRY;
 
@@ -591,7 +592,7 @@ export function buildTokenValueMap(
   const tokenValueMap = new Map<string, BypassToken[]>();
   const hasBase = new Set(tokens.filter((t) => !t.theme_override).map((t) => t.name));
   for (const t of tokens) {
-    if (t.file_path === 'built-in defaults') continue;
+    if (t.file_path === BUILT_IN_TAILWIND_TOKENS) continue;
     if (t.theme_override && hasBase.has(t.name)) continue;
     const key = normalizeForTokenMatch(t.value);
     if (VAR_REFERENCE.test(key)) continue;

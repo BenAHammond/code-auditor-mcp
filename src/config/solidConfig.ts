@@ -24,7 +24,6 @@ export const DEFAULT_SOLID_CONFIG: SOLIDAnalyzerConfig = {
   // findings on a small React project with every correctness rule at zero.
   // Each new value is justified in the rule registry's `thresholdRationale`
   // (Spec 36 R5); see ruleRegistry.ts for the per-rule "old → new → why".
-  // Must stay in sync with src/config/defaults.ts.
   maxMethodsPerClass: 20,
   maxLinesPerMethod: 200,
   maxParametersPerMethod: 6,

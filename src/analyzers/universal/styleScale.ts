@@ -18,6 +18,7 @@
  */
 
 import { lengthToPx } from '../../core/cssValues.js';
+import { BUILT_IN_TAILWIND_TOKENS } from '../../facts/styles.js';
 
 /** The minimal token shape `buildDeclaredScale` needs. */
 export interface StyleTokenLike {
@@ -135,7 +136,7 @@ export function buildDeclaredScale(tokens: readonly StyleTokenLike[]): DeclaredS
   for (const t of tokens) {
     // Exclude the bundled Tailwind default palette (see buildTokenValueMap) — a
     // project that did not declare its own tokens has no declared scale.
-    if (t.file_path === 'built-in defaults') continue;
+    if (t.file_path === BUILT_IN_TAILWIND_TOKENS) continue;
     const category = tokenScaleCategory(t.name);
     if (!category) continue;
     const px = lengthToPx(t.value);

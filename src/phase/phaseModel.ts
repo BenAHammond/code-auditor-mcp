@@ -552,7 +552,7 @@ async function buildFacts(
   // stores these in `style_tokens` alongside the per-file CSS custom properties
   // during index sync. The phase fact has no index, so merge them here as a
   // synthetic declaration-free fragment. `tokensToStyleTokens` on a project with
-  // no Tailwind config yields `filePath: 'built-in defaults'`, which
+  // no Tailwind config yields `filePath: BUILT_IN_TAILWIND_TOKENS`, which
   // `buildTokenValueMap` / `buildDeclaredScale` both exclude — so the merge is a
   // no-op for plain-CSS projects and load-bearing only when a real config
   // declares a color/spacing/font-size scale.

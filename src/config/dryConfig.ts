@@ -35,3 +35,15 @@ export const DEFAULT_DRY_CONFIG: DRYAnalyzerConfig = {
   excludePatterns: [],
   minShapeNames: 4,
 };
+
+/** Diverging-clone detection: how far a pair's similarity must fall, and for how many consecutive runs. */
+export interface DivergenceConfig {
+  divergenceThreshold?: number;
+  divergenceRuns?: number;
+}
+
+/** The diverging-clone defaults, used when `analyzerConfigs.dry.divergence` is unset. */
+export const DEFAULT_DIVERGENCE_CONFIG: Required<DivergenceConfig> = {
+  divergenceThreshold: 0.05,
+  divergenceRuns: 2,
+};
