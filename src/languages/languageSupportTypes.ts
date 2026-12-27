@@ -138,13 +138,13 @@ export interface ClassifiedSpecifier {
   resolvedPath?: string;
 }
 
-/** A project's path aliases: mapping patterns to target patterns (tsconfig `paths`). */
 /** A module system's import aliases: pattern → target patterns, resolved from `baseUrl`. */
 export interface ImportAliases {
   baseUrl?: string;
   paths?: Readonly<Record<string, readonly string[]>>;
 }
 
+/** A project's path aliases: mapping patterns to target patterns (tsconfig `paths`). */
 export interface PathAliases {
   /** The mapping patterns (e.g. `['@/*']`). */
   pathPatterns: string[];

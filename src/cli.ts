@@ -66,7 +66,6 @@ function lineSuffix(line?: number): string {
   return line ? `:${line}` : '';
 }
 
-
 // Spec 44 R4 — file accounting summary line + `--explain-skipped` breakdown.
 // The full per-reason file lists live in the JSON report (`metadata.fileAccounting`);
 // the CLI preview is bounded to the first ~20 files per reason.
@@ -439,9 +438,6 @@ function printUnparsedAndSkipped(result: AuditResult): void {
 }
 
 /**
- * Print per-analyzer pipeline activity and the detailed coverage breakdown.
- */
-/**
  * Print a coverage section of rules with their reasons; nothing when empty.
  *
  * @param heading - The section heading, already colored.
@@ -453,6 +449,9 @@ function printCoverageReasons(heading: string, entries: readonly { ruleId: strin
   for (const c of entries) console.log(`    ${c.ruleId}: ${c.reason ?? 'unknown'}`);
 }
 
+/**
+ * Print per-analyzer pipeline activity and the detailed coverage breakdown.
+ */
 function printPipelineStages(result: AuditResult, options: any): void {
   if (options.json) return;
 
@@ -3537,7 +3536,6 @@ conventionsCmd
     }
   });
 
-
 // Init command — offer the rules the code already keeps, write the accepted ones
 program
   .command('init')
@@ -4259,9 +4257,6 @@ if (isEntryScript()) {
 }
 
 /**
- * Generate configurations for AI tools
- */
-/**
  * Rule kind metadata for interactive mode.
  */
 interface RuleKindInfo {
@@ -4340,6 +4335,9 @@ const SCAFFOLD_CONFIG: Record<string, unknown> = {
   ],
 };
 
+/**
+ * Generate configurations for AI tools
+ */
 async function generateConfigurations(options: any): Promise<void> {
   const outputDir = resolve(options.output || '.');
   const outputPath = join(outputDir, '.codeauditor.json');

@@ -113,9 +113,6 @@ export interface PropertyInfo {
   isReadonly: boolean;
 }
 
-/**
- * Import information extracted from AST
- */
 /** A name a file declares, with how it is bound (`declaredBindings`). */
 export interface DeclaredBinding {
   name: string;
@@ -131,6 +128,9 @@ export interface ComponentDetail {
   jsxElements?: readonly string[];
 }
 
+/**
+ * Import information extracted from AST
+ */
 export interface ImportInfo {
   source: string;
   specifiers: ImportSpecifier[];
@@ -182,13 +182,6 @@ export interface ExportedValueInfo {
   sharedDocOn?: string;
 }
 
-/**
- * A sub-part of a string construction node.
- *
- * - For template literals: the expressions inside \${...}
- * - For binary + concatenations: the non-string-literal operands
- * - For fmt.Sprintf: the non-literal arguments after the format string
- */
 /** A for-each loop's parts: what it binds per pass, what it iterates, and its body. */
 export interface ForEachParts {
   /** The element nodes bound per pass (identifiers or destructuring patterns; Go's `_, row` gives two). */
@@ -241,6 +234,13 @@ export interface DeclaredValue {
   readonly value: ASTNode | null;
 }
 
+/**
+ * A sub-part of a string construction node.
+ *
+ * - For template literals: the expressions inside \${...}
+ * - For binary + concatenations: the non-string-literal operands
+ * - For fmt.Sprintf: the non-literal arguments after the format string
+ */
 export interface DynamicPart {
   text: string;
   /** True when the part is a simple identifier (which may be resolvable). */
@@ -341,9 +341,6 @@ export interface LanguageExtraction {
   extractExports(ast: AST): ExportInfo[];
 }
 
-/**
- * Node predicate role: classify AST nodes by kind.
- */
 /** A call's callee node, what it is called on (`a.b` in `a.b.c(x)`, null for `f(x)`), and the called name. */
 export interface CallTarget {
   callee: ASTNode | null;
@@ -371,18 +368,18 @@ export interface ExpressionWrappers {
 }
 
 /**
+ * A kind of node a reader can ask a tree for, named by what it is rather than
+ * by a grammar's node types: `call` is every node `callTarget` reads.
+ */
+export type NodeKind = 'call';
+
+/**
  * The syntax shapes every reader asks about instead of naming grammar nodes:
  * calls, member and index access, literals, constructions, declarations and
  * assignments, wrappers, for-each loops and function boundaries. The
  * tree-sitter adapters answer all of them from one per-grammar table
  * (syntaxShape.ts `withShapes`).
  */
-/**
- * A kind of node a reader can ask a tree for, named by what it is rather than
- * by a grammar's node types: `call` is every node `callTarget` reads.
- */
-export type NodeKind = 'call';
-
 export interface SyntaxShapes extends ExpressionWrappers {
   /**
    * Every node of `kind` under `root` (itself included), in walk order. The
@@ -447,6 +444,9 @@ export interface SyntaxShapes extends ExpressionWrappers {
   objectKeys(node: ASTNode): string[] | null;
 }
 
+/**
+ * Node predicate role: classify AST nodes by kind.
+ */
 export interface NodePredicates {
   isClass(node: ASTNode): boolean;
   isFunction(node: ASTNode): boolean;

@@ -37,12 +37,12 @@ export interface ModuleBoundaryRule extends RuleBase {
   to: string;
 }
 
-/** naming: exported symbols in files matching `path` must match the `exports` regex. */
 /** The export kinds naming conventions are mined per, and naming rules can be scoped to. */
 export const EXPORT_KINDS = ['react-component', 'hook', 'function'] as const;
 /** One of {@link EXPORT_KINDS}. */
 export type ExportKind = typeof EXPORT_KINDS[number];
 
+/** naming: exported symbols in files matching `path` must match the `exports` regex. */
 export interface NamingRule extends RuleBase {
   kind: 'naming';
   path: string;
@@ -51,8 +51,6 @@ export interface NamingRule extends RuleBase {
   exportKinds?: ExportKind[];
 }
 
-/** ast-pattern: match AST nodes using @ast-grep/napi pattern syntax.
- *  Optionally restrict to files matching `path` and/or a specific `language`. */
 /** An ast-grep rule object, for what a code snippet cannot express (a node
  *  kind plus a regex on its text, e.g. a type name in any type position). */
 export interface AstGrepRuleObject {
@@ -60,6 +58,8 @@ export interface AstGrepRuleObject {
   constraints?: Record<string, unknown>;
 }
 
+/** ast-pattern: match AST nodes using @ast-grep/napi pattern syntax.
+ *  Optionally restrict to files matching `path` and/or a specific `language`. */
 export interface AstPatternRule extends RuleBase {
   kind: 'ast-pattern';
   /** An ast-grep code pattern (`new Function($$$)`), or an ast-grep rule object. */

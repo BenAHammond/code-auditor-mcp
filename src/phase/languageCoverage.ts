@@ -89,7 +89,6 @@ export type InapplicableReason = keyof typeof INAPPLICABLE_REASONS;
 
 // ── Which facts a language can read ──────────────────────────────────────────────
 
-/** File facts produced for every format of language `L`. */
 /** File facts available to language L: those every one of L's formats
  *  produces, plus those produced from non-code files (SQL migrations, JSON,
  *  stylesheets), which belong to the project rather than to one language. */
@@ -153,15 +152,15 @@ export type LanguageArm<L extends SourceLanguage> = L extends ParityLanguage
   ? Reads<L> | Inapplicable | CoveredBy
   : Reads<L> | Inapplicable | CoveredBy | Unsupported;
 
-/**
- * A rule's position on every source language, plus any non-code formats it
- * reads (stylesheets, JSON, SQL) and the facts it reads from them.
- */
 /** The loose shape a declaration is inferred against: any fact kind in any
  *  arm. `declareNeeds` then checks the inferred arms against LanguageCoverage,
  *  so an arm naming a fact the language does not produce errors at that arm
  *  alone, and the rule's derived facts stay intact (no cascade of errors). */
 type LooseArm = { readonly reads: readonly FactKind[] } | Inapplicable | CoveredBy | Unsupported;
+/**
+ * A rule's position on every source language, plus any non-code formats it
+ * reads (stylesheets, JSON, SQL) and the facts it reads from them.
+ */
 export type LanguageCoverageShape = { readonly [L in ParityLanguage]: LooseArm }
   & { readonly [L in PartialLanguage]?: LooseArm }
   & { readonly nonCode?: { readonly formats: readonly NonCodeFormat[]; readonly reads: readonly FactKind[] } };

@@ -55,9 +55,6 @@ export class LanguageRegistry {
   }
   
   /**
-   * Get adapter by name
-   */
-  /**
    * The adapter whose files are recorded as `format` (its `formats`).
    *
    * @param format - A fact format.

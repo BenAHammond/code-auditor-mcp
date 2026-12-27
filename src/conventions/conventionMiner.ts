@@ -88,7 +88,6 @@ const BUILT_IN_CALLEES = new Set([
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
 
-
 /**
  * Parse the export form for a specific exported function from AST-extracted
  * export data. Returns null if the function isn't found in the export list.
@@ -137,7 +136,6 @@ function _detectExportFormFromSource(
 
   return null;
 }
-
 
 /** Compute MD5 hash for change detection. */
 function computeHash(inputs: unknown[]): string {
@@ -974,10 +972,6 @@ export function mineNamingFromFacts(
 
 // ─── Public API ──────────────────────────────────────────────────────────────
 
-/**
- * Compute a content hash of the miner inputs for change detection.
- * Callers can store this in the meta table to skip re-mining when unchanged.
- */
 /**
  * Increment this when the miner algorithm changes (new domains, new logic,
  * threshold changes not captured by ConventionMiningConfig). The version is

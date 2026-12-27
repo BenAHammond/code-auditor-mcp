@@ -2,6 +2,22 @@
  * Plain facts about how functions bind, check, return and discard errors, as each language's reader projects them.
  */
 
+/**
+ * One Go function's error-binding positions, as the `error-bindings` producer
+ * projects them (§9). The serializable projection of the Go binary's
+ * `functionDropsError` inputs — the per-function source positions of every
+ * `err` binding-from-a-call and every "checking" use, plus the named-return
+ * signal the bare-`return` arm needs. The `error-handling` rule re-applies the
+ * position-ordering verdict (an assign is dropped iff no check falls strictly
+ * after it and before the next assign) over plain data.
+ *
+ * Positions are byte offsets (`ASTNode.range[0]`), so they carry the same total
+ * order the Go binary's `token.Pos` byte offsets did. `line` is the `func`
+ * keyword's 1-based line (`funcDecl.Pos().Line`). Test functions
+ * (`Test`/`Benchmark`/`Example`/`Fuzz`) are excluded — the Go binary's walk
+ * skips them. `hasNamedErr` is the `funcDeclHasNamedErr` result: the function
+ * names an `err` result, so a bare `return` counts as a check.
+ */
 export type ErrorBindingsFact = {
   file: string;
   name: string;
@@ -16,8 +32,11 @@ export type ErrorBindingsFact = {
   uses: number[];
   /** Each call whose last left-hand-side slot is the blank identifier
    *  (`data, _ := os.ReadFile(p)`, `_ = f()`). `callee` is `importpath.Name`
-   *  for a package-qualified call, the bare name for a same-package call; a
-   *  method call is not recorded (its receiver's type is unknown here).
+   *  for a package-qualified call, the bare name for a same-package call, or
+   *  errcheck's method symbol for a method on a standard-library
+   *  constructor's result (`(*encoding/json.Decoder).Decode`, with `shown` as
+   *  the call site reads: `json.NewDecoder(…).Decode`). A method on a receiver
+   *  held in a variable is not recorded (its type is unknown here).
    *  `results` is the left-hand side's length; `neverFails` marks a write that
    *  cannot fail (`fmt.Fprint*` into a local `bytes.Buffer`/`strings.Builder`).
    *  A discard under a golangci `//nolint` covering `errcheck` (the author's
@@ -32,9 +51,6 @@ export type ErrorBindingsFact = {
    *  a call made only for its effect. `bare` marks a call written as a
    *  statement of its own (`os.Remove(p)`): every result, the error included,
    *  dropped without a `_`; its `results` is 0, as no slot was written. */
-  /** `callee` is `pkg/path.Func`, or errcheck's method symbol
-   *  (`(*encoding/json.Decoder).Decode`) with `shown` as the call site reads
-   *  (`json.NewDecoder(…).Decode`). */
   discards: { callee: string; shown?: string; results: number; line: number; neverFails: boolean; local: boolean; knownErrorResults: number | null; kept: string[]; bare?: boolean }[];
 };
 

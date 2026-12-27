@@ -546,12 +546,6 @@ const RENAMED_ANALYZER_KEYS: Record<string, string> = {
   'data-access.performanceThresholds.maxJoins': 'data-access.performanceThresholds.joinedTableCount',
 };
 
-/**
- * Analyzer keys that were removed in favour of a top-level key, with the
- * guidance the rejection carries. `skipTestFiles` switched a compiled-in
- * test-path list on or off per analyzer; test files are now decided by the
- * top-level `excludePaths` alone.
- */
 /** Why a removed DRY selection key has no effect. */
 const DRY_RULES_ALWAYS_RUN =
   `has no effect and was removed — every DRY rule always runs (config tunes thresholds, it does not select rules); delete this key. To silence one false finding run ${DISMISS_COMMAND}, or list the file in excludePaths`;
@@ -560,6 +554,12 @@ const DRY_RULES_ALWAYS_RUN =
 const DRY_NORMALIZATION_FIXED =
   'has no effect and was removed — duplicate detection always ignores whitespace and comments';
 
+/**
+ * Analyzer keys that were removed in favour of a top-level key, with the
+ * guidance the rejection carries. `skipTestFiles` switched a compiled-in
+ * test-path list on or off per analyzer; test files are now decided by the
+ * top-level `excludePaths` alone.
+ */
 const REMOVED_ANALYZER_KEYS: Record<string, string> = {
   checkImports: DRY_RULES_ALWAYS_RUN,
   checkStrings: DRY_RULES_ALWAYS_RUN,
@@ -590,25 +590,6 @@ function renderConfigKeyPath(segments: readonly string[]): string {
   return out;
 }
 
-/**
- * Validate the `analyzerConfigs` object in full, not just its namespace names.
- *
- * The valid shape at every depth is derived from the analyzer config *types*,
- * via their runtime embodiment: each analyzer's `DEFAULT_*_CONFIG`, collected in
- * `RUNTIME_DEFAULT_CONFIGS` (effectiveConfig.ts). There is no hand-maintained key
- * whitelist and no parallel JSON Schema — the default object is the type's own
- * value, so a key is "live" iff it exists at that path in the default. A key
- * anywhere in the tree that is not live throws through the same disposition as
- * an unknown top-level key: named by full dotted location, with its live
- * equivalent where one exists.
- *
- * `component` and `security` are the two historical phantom namespaces;
- * `component` moved to `react`, `security` had no live replacement. Below the
- * namespace, a handful of keys were renamed rather than removed (see
- * `RENAMED_ANALYZER_KEYS`); the rest of the phantom sub-keys the examples once
- * carried (`databasePatterns`, `ifElseChainThreshold`, …) have no live
- * equivalent and are rejected outright.
- */
 /**
  * Validate a single analyzer-config *namespace* name against the live shape
  * (`RUNTIME_DEFAULT_CONFIGS`). This is the one namespace-recognition check, read
@@ -660,6 +641,25 @@ export function assertCallAnalyzerConfigs(configs: unknown): void {
   if (errors.length > 0) throw new Error(errors.join('; '));
 }
 
+/**
+ * Validate the `analyzerConfigs` object in full, not just its namespace names.
+ *
+ * The valid shape at every depth is derived from the analyzer config *types*,
+ * via their runtime embodiment: each analyzer's `DEFAULT_*_CONFIG`, collected in
+ * `RUNTIME_DEFAULT_CONFIGS` (effectiveConfig.ts). There is no hand-maintained key
+ * whitelist and no parallel JSON Schema — the default object is the type's own
+ * value, so a key is "live" iff it exists at that path in the default. A key
+ * anywhere in the tree that is not live throws through the same disposition as
+ * an unknown top-level key: named by full dotted location, with its live
+ * equivalent where one exists.
+ *
+ * `component` and `security` are the two historical phantom namespaces;
+ * `component` moved to `react`, `security` had no live replacement. Below the
+ * namespace, a handful of keys were renamed rather than removed (see
+ * `RENAMED_ANALYZER_KEYS`); the rest of the phantom sub-keys the examples once
+ * carried (`databasePatterns`, `ifElseChainThreshold`, …) have no live
+ * equivalent and are rejected outright.
+ */
 function validateAnalyzerConfigs(
   analyzerConfigs: AuditConfig['analyzerConfigs'],
 ): string[] {

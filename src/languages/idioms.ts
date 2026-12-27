@@ -80,10 +80,6 @@ export interface LanguageIdioms {
   docSkeleton?: (name: string) => string;
   /** The remedy for a doc comment that exists but does not open with the declared name. */
   misformedDoc?: (misformed: MisformedDoc) => string;
-  /** Methods the language leaves undocumented because the interface they
-   *  implement documents them: any method in `alone`, and a method of a
-   *  `together` set when its type has every method of that set. A method
-   *  matches by name and parameter count (the interface's signature). */
   /** The language's built-in error types: an `instanceof` against one (or a
    *  class extending one) dispatches on an error, not on a domain type. */
   builtinErrorTypes?: readonly string[];
@@ -93,6 +89,10 @@ export interface LanguageIdioms {
   /** What the language calls a declaration that owns methods (`class`,
    *  Go's `type`, a Lua `table`), lower case, singular and plural. */
   methodOwner?: { readonly one: string; readonly many: string };
+  /** Methods the language leaves undocumented because the interface they
+   *  implement documents them: any method in `alone`, and a method of a
+   *  `together` set when its type has every method of that set. A method
+   *  matches by name and parameter count (the interface's signature). */
   interfaceDocumentedMethods?: {
     readonly alone: readonly InterfaceMethod[];
     readonly together: readonly (readonly InterfaceMethod[])[];

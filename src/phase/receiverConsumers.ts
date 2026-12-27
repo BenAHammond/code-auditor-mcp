@@ -49,7 +49,6 @@ const FILE_GATE_GLOBS: readonly string[] = DEFAULT_SCHEMA_CONFIG.fileGateGlobs ?
 
 // ── Specifier resolution (Spec 70 B1) ────────────────────────────────────────
 
-
 /**
  * The per-corpus resolution inputs the five receiver consumers share: the raw
  * facts that rehydrate to the per-file environment each consumer folds, plus the
@@ -97,7 +96,6 @@ export interface ReceiverResolution {
   scoped?: boolean;
   verdictCache?: Map<string, HandleVerdict | null>;
 }
-
 
 /** The provenance half of a per-file receiver environment — what
  *  the receiver model's `fold` returns and the three TS-only consumers re-derive
@@ -220,7 +218,6 @@ function makeSpecifierResolver(
 
 // ── Rehydrators — fact → the corpus-side classify input, no translation ──────
 
-
 /** Rehydrate the `receiver-provenance` fact's `files` back to a per-file seed
  *  map — the exact `FileProvenance[file]` the legacy `file.receiverProvenance`
  *  carried, keyed by file path so a consumer can look up its seed.
@@ -271,10 +268,6 @@ export function rehydratePackageScopedExtracts(
   return byFile;
 }
 
-
-
-
-
 /** The binding scope a file belongs to (its language's `bindingScope`), or
  *  null when its bindings are its own. */
 const bindingScopeOf = (file: string): string | null => supportForFile(file).bindingScope(file);
@@ -291,9 +284,6 @@ function dbBindingScopes(seeds: ReadonlyMap<string, ReadonlyMap<string, Provenan
   return scopes;
 }
 
-
-
-
 /** The analyzed TS-family files and the functions each declares. */
 function analyzedFunctionsOf(withinFacts: readonly WithinFileProvenanceFact[]): Map<string, ReadonlySet<string>> {
   const out = new Map<string, ReadonlySet<string>>();
@@ -304,14 +294,7 @@ function analyzedFunctionsOf(withinFacts: readonly WithinFileProvenanceFact[]): 
   return out;
 }
 
-
-
-
-
-
-
 // ── The gate mirror ──────────────────────────────────────────────────────────
-
 
 // ── `query-sites` reduction ──────────────────────────────────────────────────
 
@@ -405,8 +388,6 @@ function startsAtOrAfter(
 ): boolean {
   return a.line > b.line || (a.line === b.line && a.column >= b.column);
 }
-
-
 
 /**
  * The corpus-side mirror of `findClosestNodeAt` + `findEnclosingFunctionIdentity`
@@ -1007,7 +988,6 @@ export function classifyUnparseableSql(
 
 // ── `data-access-calls` + `loop-queries` reductions ──────────────────────────
 
-
 /** The `handle*` identity fields shared by both receiver-consumer candidates.
  *  `dataAccessCallCandidate` and `LoopQueryRawCandidate` carry the same
  *  provenance-free handle identity; this structural type names the overlap so the
@@ -1057,17 +1037,6 @@ function loopQueryIdentity(cand: LoopQueryRawCandidate): HandleIdentity {
   return handleIdentity(cand, cand.format, cand.sqlArg);
 }
 
-/**
- * The corpus-side mirror of `handleVerdictForCall` — re-fold `identifyHandle`
- * over the re-derived `dbProvenanced` + rehydrated bindings (TS) or the Go
- * resolution env (Go). The raw producer already applied every structural gate
- * (callee shape, method/root gate, template → enclosing-call resolution), so the
- * identity is already narrowed to a query-shaped call; what remains is the
- * provenance-dependent gate the identifier arm alone carries (a bare name that is
- * neither provenanced nor type-annotated is rejected before `identifyHandle`) and
- * the verdict itself. Returns the tri-state verdict, or null when the shape is
- * not query-shaped.
- */
 /** A stable string key for one candidate's handle identity, for the shared
  *  verdict cache. `sqlArg` and `siteReceiver` are part of the key because both
  *  feed `identifyHandle` (the SQL-argument parse and the site-dialect parse). */
@@ -1088,6 +1057,17 @@ function handleIdentityKey(id: HandleIdentity): string {
   ].join('\u0000');
 }
 
+/**
+ * The corpus-side mirror of `handleVerdictForCall` — re-fold `identifyHandle`
+ * over the re-derived `dbProvenanced` + rehydrated bindings (TS) or the Go
+ * resolution env (Go). The raw producer already applied every structural gate
+ * (callee shape, method/root gate, template → enclosing-call resolution), so the
+ * identity is already narrowed to a query-shaped call; what remains is the
+ * provenance-dependent gate the identifier arm alone carries (a bare name that is
+ * neither provenanced nor type-annotated is rejected before `identifyHandle`) and
+ * the verdict itself. Returns the tri-state verdict, or null when the shape is
+ * not query-shaped.
+ */
 function reFoldHandleVerdict(
   id: HandleIdentity,
   env: FileReceiverEnv,
@@ -1108,10 +1088,6 @@ function reFoldHandleVerdict(
 function foldHandleVerdict(id: HandleIdentity, env: FileReceiverEnv): HandleVerdict | null {
   return receiverModelFor(id.format).verdict(id, env);
 }
-
-
-
-
 
 /** What other files prove about a SQL site's unproven values: each package's
  *  sibling-file surface, and the validators imported from other modules (null

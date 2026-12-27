@@ -335,14 +335,6 @@ function bindingFromField(node: ASTNode, adapter: LanguageAdapter, sourceCode: s
   };
 }
 
-/**
- * Extract a serializable {@link ValueDescriptor} from a value/initializer
- * expression node, mirroring {@link classifyValue}'s structural dispatch exactly
- * but extracting names/structure instead of classifying. The descriptor lets a
- * binding outlive its file's AST; classification is deferred to
- * {@link classifyValue} at the point of use, where the file's provenance and
- * bindings are known.
- */
 /** Expressions a value descriptor reads through to their first operand. */
 const UNWRAPPED_TYPES = new Set(['await_expression', 'parenthesized_expression', 'binary_expression', 'ternary_expression']);
 
@@ -358,6 +350,14 @@ function firstOperand(node: ASTNode, adapter: LanguageAdapter): ASTNode | null {
   return null;
 }
 
+/**
+ * Extract a serializable {@link ValueDescriptor} from a value/initializer
+ * expression node, mirroring {@link classifyValue}'s structural dispatch exactly
+ * but extracting names/structure instead of classifying. The descriptor lets a
+ * binding outlive its file's AST; classification is deferred to
+ * {@link classifyValue} at the point of use, where the file's provenance and
+ * bindings are known.
+ */
 function describeValue(node: ASTNode, adapter: LanguageAdapter, sourceCode: string): ValueDescriptor {
   const { type } = node;
   if (NON_HANDLE_VALUE_TYPES.has(type)) return { kind: 'literal' };

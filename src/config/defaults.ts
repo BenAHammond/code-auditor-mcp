@@ -206,21 +206,6 @@ export const DEFAULT_STYLES_CONFIG: StylesAnalyzerConfig = {
   offScaleMinDeclarations: 20,
 };
 
-/**
- * The validator-package vocabulary — the single source of truth for which npm
- * packages mark an imported identifier as validator-provenanced. Consumed by
- * three sites (Spec 21 R4 / R3 cross-domain validator-bypass):
- *   - `buildProvenanceContext` (`src/languages/provenance/provenance.ts`) — the
- *     `validatorProvenanced` map the schema/data-access analyzers and the
- *     CLI `map` command read;
- *   - the migrated `cross-domain/no-validator-reachable` rule
- *     (`src/phase/rules/crossDomain.ts`).
- *
- * This replaced the hand-maintained `VALIDATOR_PACKAGES` `ReadonlySet` that
- * lived in `provenance.ts` and did the job of the deleted `validatorPackageList`
- * config key. The list must not be re-declared elsewhere: consumers read the
- * config key and fall back to this symbol (the `DEFAULT_COLOR_DELTA_E` pattern).
- */
 /** The files `uncovered-risk` treats as tests when it follows calls from them
  *  (static reach): TypeScript/JavaScript naming, plus Go's `*_test.go`. */
 export const DEFAULT_TEST_GLOBS: readonly string[] = ['**/*.test.*', '**/*.spec.*', '**/__tests__/**', '**/*_test.go'];
@@ -246,7 +231,11 @@ export const DOCUMENTATION_EXEMPT_PATTERNS: readonly string[] = [
   '(^|/)(page|layout|loading|error|route|template|not-found|default|middleware)\\.(ts|tsx|js|jsx|mjs|cjs)$',
 ];
 
-/** Packages whose schema validators count as input validation unless a config says otherwise. */
+/**
+ * Packages whose schema validators count as input validation, for the
+ * cross-domain validator rule; a project's `validatorPackageList` replaces
+ * them. Declared once here: every reader falls back to this list.
+ */
 export const DEFAULT_VALIDATOR_PACKAGES: readonly string[] = [
   'zod',
   'joi',

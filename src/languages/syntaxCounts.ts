@@ -9,9 +9,6 @@
 import type { ReaderFile } from './readerFile.js';
 import { countSqlKeywordOccurrences } from './readers/dynamicSqlCandidates.js';
 
-/** Count nodes whose type is in `types` off the raw tree. The "dumb" half of the
- *  oracle pair: a raw node-type count over the same AST the producer walks. */
-
 /** One raw syntax count over a parsed file. */
 export type SyntaxCount = (file: ReaderFile) => number;
 

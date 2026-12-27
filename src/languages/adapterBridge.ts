@@ -67,7 +67,6 @@ export function walkAST(
   walkASTNodes(root, (node, below) => visitor(node, depth + below));
 }
 
-
 // ---------------------------------------------------------------------------
 // Search
 // ---------------------------------------------------------------------------
@@ -89,7 +88,6 @@ export function findNodes(
   return results;
 }
 
-
 // ---------------------------------------------------------------------------
 // Node information
 // ---------------------------------------------------------------------------
@@ -101,9 +99,6 @@ export function getNodeText(node: ASTNode, sourceCode: string): string {
   return sourceCode.slice(node.range[0], node.range[1]);
 }
 
-/**
- * Get a 1-based line and column from an ASTNode's start position.
- */
 /**
  * Return 1-based line and column for an ASTNode.
  *
@@ -120,36 +115,9 @@ export function getLineAndColumn(node: ASTNode): { line: number; column: number 
   };
 }
 
-
-// ---------------------------------------------------------------------------
-// Type checks (string-based — no SyntaxKind enum)
-// ---------------------------------------------------------------------------
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-// ---------------------------------------------------------------------------
-// Modifier helpers
-// ---------------------------------------------------------------------------
-
-
-
-
-
 // ---------------------------------------------------------------------------
 // Node name extraction
 // ---------------------------------------------------------------------------
-
 
 /**
  * Resolve a tree-sitter field name to its backing `ASTNode` child.
@@ -176,24 +144,3 @@ export function getFieldNode(node: ASTNode, field: string): ASTNode | undefined 
   const rawChildId = rawChild.id;
   return node.children?.find((c) => getRawNode(c).id === rawChildId);
 }
-
-// ---------------------------------------------------------------------------
-// Parameter count
-// ---------------------------------------------------------------------------
-
-
-// ---------------------------------------------------------------------------
-// Complexity
-// ---------------------------------------------------------------------------
-
-// ---------------------------------------------------------------------------
-// Body text extraction
-// ---------------------------------------------------------------------------
-
-
-// ---------------------------------------------------------------------------
-// Import extraction (synchronous convenience)
-// ---------------------------------------------------------------------------
-
-
-

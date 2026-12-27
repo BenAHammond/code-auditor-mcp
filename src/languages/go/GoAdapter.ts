@@ -39,7 +39,6 @@ import { functionDeclarationBindings } from '../tree-sitter/functionDeclarationB
 import { listedArguments } from '../tree-sitter/callArguments.js';
 import { type ShapeGrammar, withShapes } from '../syntaxShape.js';
 
-/** Where Go keeps calls, member accesses (selectors) and string literals. */
 /** Go's statement vocabulary for a function's largest blocks. */
 const GO_BLOCKS: BlockGrammar = {
   kinds: {
@@ -62,6 +61,7 @@ const GO_BLOCKS: BlockGrammar = {
   statementList: 'statement_list',
 };
 
+/** Where Go keeps calls, member accesses (selectors) and string literals. */
 const GO_SHAPES: ShapeGrammar = {
   nonTextValues: new Set(['int_literal', 'float_literal', 'imaginary_literal', 'true', 'false', 'nil', 'composite_literal', 'func_literal']),
   returns: new Set(['return_statement']),
@@ -142,7 +142,6 @@ class GoTraversalHelpers {
   protected walk(node: ASTNode, visitor: (node: ASTNode) => void): void {
     walkASTNodes(node, (n) => visitor(n));
   }
-
 
   protected extractName(node: SyntaxNode): string | null {
     switch (node.type) {
@@ -291,7 +290,6 @@ class GoAnalysis extends GoTraversalHelpers {
   functionBlocks(fn: ASTNode): FunctionBlock[] {
     return functionBlocksOf(fn, GO_BLOCKS);
   }
-
 
   protected extractDocumentation(node: SyntaxNode): string | null {
     const parent = node.parent;

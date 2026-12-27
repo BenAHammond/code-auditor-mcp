@@ -1597,16 +1597,6 @@ function goCallSiteVerdicts(root: GoSyntaxNode): Map<string, Array<readonly stri
   return out;
 }
 
-/**
- * What this file writes to each package-level name — its declaration value
- * and any assignment or element store, in any function — judged for the
- * package: `name=` → [the sibling names those values are value-free given,
- * or null when any is not, or the name's address is taken]. A variable
- * declared in one file and read in another settles on every file's writes.
- *
- * @param root A Go file's root node.
- * @returns Token → one-element verdict list.
- */
 /** Each package-level name this file writes → the expressions written, or
  *  null when a write cannot be seen. */
 function packageVarValues(root: GoSyntaxNode): Map<string, GoSyntaxNode[] | null> {
@@ -1618,6 +1608,16 @@ function packageVarValues(root: GoSyntaxNode): Map<string, GoSyntaxNode[] | null
   return out;
 }
 
+/**
+ * What this file writes to each package-level name — its declaration value
+ * and any assignment or element store, in any function — judged for the
+ * package: `name=` → [the sibling names those values are value-free given,
+ * or null when any is not, or the name's address is taken]. A variable
+ * declared in one file and read in another settles on every file's writes.
+ *
+ * @param root A Go file's root node.
+ * @returns Token → one-element verdict list.
+ */
 function packageVarWrites(root: GoSyntaxNode): Map<string, Array<readonly string[] | null>> {
   const out = new Map<string, Array<readonly string[] | null>>();
   for (const [name, info] of scopeIndex(root, true)) {

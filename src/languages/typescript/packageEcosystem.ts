@@ -11,17 +11,17 @@ import { DB_PACKAGES } from './tsEcosystem.js';
 import { packageDirsOf } from '../../utils/installedPackage.js';
 import { resolveVendorSurfaces } from './vendorSurfaces.js';
 
+/** npm warehouse drivers → their dialect. */
+const PACKAGE_WAREHOUSES: Readonly<Record<string, WarehouseDialect>> = {
+  'snowflake-sdk': 'snowflake',
+};
+
 /**
  * npm/TypeScript database drivers that imply a *single* dialect. This is
  * deliberately drivers only, not query builders or ORMs: `knex`, `kysely`,
  * `drizzle-orm` and `@prisma/client` target any dialect, and `mongodb` /
  * `mongoose` are not SQL — none of them name a dialect, so none is mapped.
  */
-/** npm warehouse drivers → their dialect. */
-const PACKAGE_WAREHOUSES: Readonly<Record<string, WarehouseDialect>> = {
-  'snowflake-sdk': 'snowflake',
-};
-
 const PACKAGE_DIALECTS: Readonly<Record<string, Dialect>> = {
   // PostgreSQL drivers.
   pg: 'postgresql',

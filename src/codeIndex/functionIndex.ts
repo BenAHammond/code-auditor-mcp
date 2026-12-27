@@ -77,10 +77,6 @@ function removeStaleFunctionRows(
   }
 }
 
-/**
- * Data access for the `functions` table: CRUD, row marshalling, and per-file
- * upsert/stale-removal.
- */
 /** The metadata fields a `functions` row reads; every writer's metadata is a superset. */
 interface RowMetadata {
   entityType?: string;
@@ -220,7 +216,6 @@ export class FunctionIndex {
   functionToRow(func: FunctionRowSource, lastModified?: string, fileHash?: string): Record<string, string | number | null> {
     return functionRow(func, lastModified, fileHash);
   }
-
 
   /**
    * Insert or update a single function row (upsert keyed on name, file, line).

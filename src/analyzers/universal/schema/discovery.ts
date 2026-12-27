@@ -24,16 +24,6 @@ import { matchesAnyGlob } from '../../../utils/globMatch.js';
 const { hasSqlTag: hasSqlTagIn } = SQL_READER;
 
 /**
- * Pre-filter: only analyze files that show DB usage.
- * Checks: .sql/migration glob, D1/SQL imports, env-binding patterns, DB calls.
- *
- * @param filePath The file under consideration.
- * @param sourceCode The raw source text.
- * @param config Schema analyzer configuration (globs, DB names, tag names).
- * @param provenanceContext Provenance-based DB detection context (Spec 21).
- * @returns True when the file shows DB usage and should be analyzed.
- */
-/**
  * Legacy name-based DB detection: D1/SQL imports, env bindings, and
  * receiver.method call patterns. Used in 'names' mode or when no provenance
  * context is supplied.

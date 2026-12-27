@@ -430,12 +430,12 @@ class JsonPredicates {
     return node.type === 'string';
   }
 
-  /** JSON values are data; the duplicate-literal rule does not read JSON. */
   /** No string here is declaration metadata. @returns false. */
   isMetadataLiteral(_literal: ASTNode): boolean {
     return false;
   }
 
+  /** JSON values are data; the duplicate-literal rule does not read JSON. @returns true. */
   isCountedLiteralPosition(_literal: ASTNode): boolean {
     return true;
   }
@@ -652,7 +652,6 @@ export class JsonAdapter extends JsonValueShapes implements LanguageAdapter {
    */
   getComplexity(_node: ASTNode): number { return 0; }
 }
-
 
 /** A 1-based line and column in a JSON file. */
 export interface JsonPosition {

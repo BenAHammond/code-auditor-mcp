@@ -99,8 +99,6 @@ function symbolOf(name: string, line: number, column?: number): string {
   return `anonymous@${line}:${column ?? 0}`;
 }
 
-/** A finding with the fields every SOLID rule shares. */
-
 /** What to do with a function whose cyclomatic complexity is over the limit. */
 function complexityFix(name: string, file: string, line: number): Resolution {
   return {
@@ -126,6 +124,7 @@ function structSplitFix(name: string, fields: readonly string[], file: string, l
   };
 }
 
+/** A finding with the fields every SOLID rule shares. */
 function finding(opts: {
   ruleId: string;
   severity: Severity;

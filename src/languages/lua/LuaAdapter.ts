@@ -43,7 +43,6 @@ import { listedArguments } from '../tree-sitter/callArguments.js';
 import { type ShapeGrammar, withShapes } from '../syntaxShape.js';
 import { LUA_VOCABULARY } from './vocabulary.js';
 
-/** Where Lua keeps calls, member accesses (`t.f`, `t:m`) and string literals. */
 /** Lua's statement vocabulary for a function's largest blocks. */
 export const LUA_BLOCKS: BlockGrammar = {
   kinds: {
@@ -60,6 +59,7 @@ export const LUA_BLOCKS: BlockGrammar = {
   statementBodies: new Set(['block']),
 };
 
+/** Where Lua keeps calls, member accesses (`t.f`, `t:m`) and string literals. */
 const LUA_SHAPES: ShapeGrammar = {
   nonTextValues: new Set(['number', 'true', 'false', 'nil', 'table_constructor', 'function_definition']),
   returns: new Set(['return_statement']),
@@ -230,8 +230,7 @@ class LuaPredicates {
     return node.type === 'string';
   }
 
-  /** Lua's duplicate-literal arm reads every literal (its own producer). */
-  /** No string here is declaration metadata. @returns false. */
+  /** @returns false: Lua's readers take the whole `string` node, quotes included. */
   isStringContent(_node: ASTNode): boolean {
     return false;
   }
@@ -240,10 +239,12 @@ class LuaPredicates {
     return new Set();
   }
 
+  /** No string here is declaration metadata. @returns false. */
   isMetadataLiteral(_literal: ASTNode): boolean {
     return false;
   }
 
+  /** Lua's duplicate-literal arm reads every literal (its own producer). @returns true. */
   isCountedLiteralPosition(_literal: ASTNode): boolean {
     return true;
   }

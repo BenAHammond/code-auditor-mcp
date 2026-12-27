@@ -200,17 +200,6 @@ const QUERY_BUILDER_COMPANIONS: ReadonlyArray<{ verb: RegExp; companions: RegExp
 ];
 
 /**
- * Admitter 1 — verb plus required companion, tested on the CALLEE text. The
- * callee of the outermost call in a chain carries every earlier verb with its
- * argument (e.g. `db.select({…}).from(users).where(…)` → callee text
- * `db.select({…}).from(users).where`), so a single substring scan over the
- * callee sees the whole grammar. The trailing verb appears without its paren
- * (the arguments belong to the outermost call), so companions are matched with
- * a word boundary, not `\(`. `map.delete(k)`, `createHash().update(b)`,
- * `cookies.delete(n)` and `stripe.customers.update(id, data)` all lack the
- * companion and fail.
- */
-/**
  * Collect the method names of a callee's member chain, left-to-right (base
  * first), reading each property name node. String arguments and
  * subscripts are structural — a `.from(…)` inside a string argument is NOT a
@@ -236,6 +225,16 @@ function collectChainMethods(
   return out;
 }
 
+/**
+ * Admitter 1 — a query-builder verb followed, later in the same chain, by one
+ * of its required companions: `db.select({…}).from(users).where(…)` reads as
+ * `select`, `from`, `where`. `map.delete(k)`, `createHash().update(b)`,
+ * `cookies.delete(n)` and `stripe.customers.update(id, data)` all lack the
+ * companion and fail.
+ *
+ * @param methods - The chain's method names, base first ({@link collectChainMethods}).
+ * @returns True when some verb has a companion after it.
+ */
 function hasChainCompanion(methods: readonly string[]): boolean {
   for (const { verb, companions } of QUERY_BUILDER_COMPANIONS) {
     const verbIdx = methods.findIndex((m) => verb.test('.' + m));
@@ -375,10 +374,6 @@ export function isQueryBuilderShape(
   const prismaVerdict = isPrismaObjectForm(node, adapter, sourceCode, prismaVerbs);
   return prismaVerdict.kind !== 'not-prisma';
 }
-
-
-
-
 
 /**
  * A statement held in a variable and run by a call is one site: the call, which
@@ -660,21 +655,6 @@ function dbCallMethodName(node: ASTNode, adapter: LanguageAdapter, sourceCode: s
 }
 
 /**
- * DB methods that execute I/O immediately (as opposed to `.prepare()`/`.bind()`,
- * which only construct a statement object). Used to decide whether a
- * prepare/bind call is chained into an eager execution.
- *
- * Item B (reissued): the eager set is no longer a module-level constant. It is
- * derived per-run from the tree's own vendor declarations via
- * `deriveVendorSets` and threaded on `scan.vendor.eagerMethods`. The eager
- * classification (which statement methods return rows vs. only configure the
- * statement) is still the documented judgment; the *names* now come from the
- * installed vendor's shipped `.d.ts` (better-sqlite3 `Statement`/`Database`,
- * node:sqlite `StatementSync`/`DatabaseSync`, D1 `D1PreparedStatement`/`D1Database`),
- * plus the generic `query` driver abstraction (`IndexHandle.query`).
- */
-
-/**
  * The nearest enclosing call of an eager method (`.run()` / `.all()` / …), from
  * `start` up to the first statement boundary; a `Promise.all` member is not one.
  * @param start - The node to start from (the db call's parent).
@@ -869,6 +849,25 @@ function isInExecChain(
 }
 
 /**
+ * True when every `${…}` interpolation in the eager-execution call's SQL
+ * argument is provably structural — a placeholder list (`.map(() => '?').join`),
+ * a literal clause fragment, or a safe identifier — and NOT a bound runtime
+ * value. Argument count alone does not establish this: `db.run(\`…\${name}\`,
+ * [name])` carries two arguments yet interpolates a value, so the site stays
+ * flagged. Reuses {@link isSafeDynamicPart}, the same classifier the non-eager
+ * path applies, so "structural vs value-bearing" has one definition.
+ */
+function allInterpolationsStructural(
+  node: ASTNode,
+  scan: DataAccessScanContext,
+): boolean {
+  const { adapter, sourceCode } = scan;
+  if (!adapter.getDynamicParts) return false;
+  const parts = adapter.getDynamicParts(node, sourceCode);
+  return parts.every((part) => isSafeDynamicPart(part, scan.ast, scan));
+}
+
+/**
  * Detect eager-execution methods called with bind parameters as a second
  * argument — D1's `.all()`/`.first()`/`.run()`, better-sqlite3's `.get()` /
  * `.iterate()`, node:sqlite's `.get()` / `.all()`, plus the parameterized
@@ -892,25 +891,6 @@ function isInExecChain(
  * the union of whichever driver surfaces resolved in the analyzed tree. A tree
  * with only better-sqlite3 gets better-sqlite3's methods and nothing else.
  */
-/**
- * True when every `${…}` interpolation in the eager-execution call's SQL
- * argument is provably structural — a placeholder list (`.map(() => '?').join`),
- * a literal clause fragment, or a safe identifier — and NOT a bound runtime
- * value. Argument count alone does not establish this: `db.run(\`…\${name}\`,
- * [name])` carries two arguments yet interpolates a value, so the site stays
- * flagged. Reuses {@link isSafeDynamicPart}, the same classifier the non-eager
- * path applies, so "structural vs value-bearing" has one definition.
- */
-function allInterpolationsStructural(
-  node: ASTNode,
-  scan: DataAccessScanContext,
-): boolean {
-  const { adapter, sourceCode } = scan;
-  if (!adapter.getDynamicParts) return false;
-  const parts = adapter.getDynamicParts(node, sourceCode);
-  return parts.every((part) => isSafeDynamicPart(part, scan.ast, scan));
-}
-
 function isEagerExecutionCall(
   node: ASTNode,
   adapter: LanguageAdapter,
@@ -1036,7 +1016,6 @@ export function isPrepareAssignedToVariable(
   }
   return false;
 }
-
 
 /**
  * JS built-in static `.from(...)` calls — array/buffer construction, NOT a SQL
@@ -1395,7 +1374,6 @@ function isParameterizedTaggedTemplate(
   return (adapter.interpolatedValues(template) ?? []).every((value) => adapter.isIdentifier(value));
 }
 
-/** The static security verdict on one query. */
 /**
  * The union of sibling-file names every unresolved part is safe given, or
  * `[]` when some part is unsafe regardless (or the adapter cannot say).
@@ -2568,7 +2546,6 @@ function isMemberShapeCall(node: ASTNode, scan: DataAccessScanContext): boolean 
   return syntax.admitsReceiver(node, callee, root, syntax.staticSql(node, scan), scan);
 }
 
-
 /** True when `node` is a template literal whose enclosing call is a bound-identifier
  *  or member-shape call — the raw-side superset of `handleVerdictForCall`'s template
  *  branch (`callNode = enclosingCallOf(template)`). */
@@ -2616,8 +2593,6 @@ function isBroadenedLoopCandidate(node: ASTNode, scan: DataAccessScanContext): b
 
 // ── Identity extraction (the provenance-dependent halves travel as identity) ──
 
-
-
 /** Project `handleVerdictForCall`'s structural gates (without `identifyHandle`) into
  *  the identity the corpus producer re-folds. Mirrors the TS identifier/member arms
  *  and the Go selector arm exactly — same method/root gates, same template → enclosing
@@ -2630,8 +2605,6 @@ function isBroadenedLoopCandidate(node: ASTNode, scan: DataAccessScanContext): b
 export function handleCallSiteIdentity(node: ASTNode, scan: DataAccessScanContext): HandleCallSiteIdentity {
   return syntaxOf(scan.adapter).handleIdentity(node, scan);
 }
-
-
 
 /** The `resolveSiteDialect` input identity — the node's *own* callee (null for a
  *  template string), distinct from the handle identity's enclosing-call callee. */
@@ -2757,7 +2730,6 @@ function buildDataAccessCallCandidate(
     ...syntax.bindings(node, adapter),
   };
 }
-
 
 /**
  * Extract the raw, provenance-free `data-access-calls-candidates` for one file —
@@ -2944,10 +2916,6 @@ export function loopIsOneTransaction(
 }
 
 // ── Per-language data-access syntax ─────────────────────────────────────────
-
-
-
-
 
 /** The data-access syntax for a file's adapter. */
 export function syntaxOf(adapter: LanguageAdapter): DataAccessSyntax {

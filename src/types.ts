@@ -128,13 +128,6 @@ export interface Violation {
    * Access, and Dependency Graph analyzers (see `resolveRuleId`).
    */
   type?: string;
-  /**
-   * Spec 68 §7 — one symbol. The single identity-bearing symbol field, set by
-   * the processor/analyzer that located the finding. The pre-§7 symbol-bearing
-   * fields (`functionName`, `className`, `componentName`, `methodName`,
-   * `hookName`, `interfaceName`, `name`, `enclosingSymbol`) are consolidated
-   * here. See `symbol` below and `extractSymbol` (symbols.ts).
-   */
   /** Alternate suggestion field — prefer `suggestion`. */
   recommendation?: string;
   /** Scratch flag for diff/new detection. */
@@ -154,6 +147,13 @@ export interface Violation {
    */
   dismissed?: boolean;
   violationType?: string;
+  /**
+   * Spec 68 §7 — one symbol. The single identity-bearing symbol field, set by
+   * the processor/analyzer that located the finding. The pre-§7 symbol-bearing
+   * fields (`functionName`, `className`, `componentName`, `methodName`,
+   * `hookName`, `interfaceName`, `name`, `enclosingSymbol`) are consolidated
+   * here. See `extractSymbol` (symbols.ts).
+   */
   symbol?: string;
   principle?: string;
   /** Estimated effort to fix (e.g. "5min", "1h"). */
@@ -355,7 +355,6 @@ export interface AnalyzerResult {
   metrics?: Record<string, unknown>;
 }
 
-/** A file with its parsed AST and language adapter — output of pipeline stage 1. */
 /** A file that was successfully parsed into an AST by a LanguageAdapter. */
 export interface ParsedFileASTTuple {
   kind: 'parsed';

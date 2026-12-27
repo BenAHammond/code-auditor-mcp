@@ -25,7 +25,6 @@ export interface DocumentationConfig {
   projectRoot?: string;
 }
 
-/** One documentation problem, located at a symbol. */
 /** The tags a substantive doc comment lacks. */
 export interface MissingTags {
   /** Parameters with no tag, in declaration order. */
@@ -38,6 +37,7 @@ export interface MissingTags {
   readonly returnInProse?: boolean;
 }
 
+/** One documentation problem, located at a symbol. */
 export interface DocIssue {
   readonly message: string;
   readonly file: string;

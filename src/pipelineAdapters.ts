@@ -53,12 +53,6 @@ function getRuleIdsFor(name: string): string[] {
 // their auto-increment IDs assigned.
 
 /**
- * A single function/method/component row destined for the `functions` index
- * table. Built by `createFunctionIndexVisitor` from an ASTNode; the inline
- * anonymous record this replaced is now a named type so it can be referenced
- * without re-declaring the 9-field shape.
- */
-/**
  * Extract static/dynamic imports and exports for a single file, emitting
  * classified `import_specifiers` rows (Spec 60.1) into `indexFacts`. Returns
  * the import/export facts for the file's stage-2 fact map.
@@ -165,7 +159,6 @@ function collectImportExportFacts(opts: {
     exports: exportInfos,
   };
 }
-
 
 /**
  * Create the function-index stage-2 visitor, which populates the `functions`

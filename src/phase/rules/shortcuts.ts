@@ -30,8 +30,6 @@ const WEAKENED_META = RULE_REGISTRY['weakened-test'];
 
 // ── What to do about each shortcut ──────────────────────────────────────────
 
-/** The way out for a construct that is right as it stands. */
-
 /** Each shortcut rule's fix, in the words an agent acts on. */
 const FIX = {
   silencedCheck: 'Fix what the check reports and remove the suppression. If the suppression is right, keep it and say why on that line: '

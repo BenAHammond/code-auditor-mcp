@@ -89,7 +89,6 @@ function tsLoopBinds(loop: SyntaxNode): Set<string> {
   return names;
 }
 
-/** Where TypeScript/JavaScript keeps calls, member accesses and string literals. */
 /** True when the node is, or within two wrappers holds, a JSX element or fragment. */
 function holdsJsx(node: SyntaxNode, depth = 0): boolean {
   if (/^jsx_(element|self_closing_element|fragment)$/.test(node.type)) return true;
@@ -118,6 +117,7 @@ const TS_BLOCKS: BlockGrammar = {
   returnsMarkup: (node) => holdsJsx(node),
 };
 
+/** Where TypeScript/JavaScript keeps calls, member accesses and string literals. */
 const TS_SHAPES: ShapeGrammar = {
   calls: { call_expression: 'function' },
   identifiers: new Set(['identifier']),
@@ -201,7 +201,6 @@ class TsTraversalHelpers {
   protected walk(node: ASTNode, visitor: (node: ASTNode) => void): void {
     walkASTNodes(node, (n) => visitor(n));
   }
-
 
   /** Find the first named child matching one of the given types. */
   protected findFirstNamedChild(
@@ -963,15 +962,6 @@ class TsPublicApi extends TsExtraction {
   }
 
   /**
-   * Does the code throw away what this call returns? The call is followed out
-   * through `await`, parentheses, type assertions and the calls chained on its
-   * result (`db.prepare(sql).bind(x).run()`); a property read on the result
-   * (`info.changes`, `(await stmt.run()).meta`) uses it.
-   *
-   * @param call - A `call_expression` node.
-   * @returns True when the call, or its chain, stands as a statement of its own.
-   */
-  /**
    * A parameter of the enclosing function, or a name destructured from one
    * (see {@link tsHandedHandle}).
    *
@@ -983,6 +973,15 @@ class TsPublicApi extends TsExtraction {
     return tsHandedHandle(getRawNode(identifier));
   }
 
+  /**
+   * Does the code throw away what this call returns? The call is followed out
+   * through `await`, parentheses, type assertions and the calls chained on its
+   * result (`db.prepare(sql).bind(x).run()`); a property read on the result
+   * (`info.changes`, `(await stmt.run()).meta`) uses it.
+   *
+   * @param call - A `call_expression` node.
+   * @returns True when the call, or its chain, stands as a statement of its own.
+   */
   callResultDiscarded(call: ASTNode): boolean {
     let node = getRawNode(call);
     for (let parent = node.parent; parent; parent = node.parent) {
@@ -1265,7 +1264,6 @@ class TsScopeStatic extends TsNameShapes {
     return false;
   }
 
-  /** Walk the parent chain to find the enclosing function scope node. */
   /** Tree-sitter node types that open a scope boundary for local-constant
    *  resolution. */
   private static readonly SCOPE_TYPES = new Set([
@@ -1277,6 +1275,7 @@ class TsScopeStatic extends TsNameShapes {
     'program',
   ]);
 
+  /** Walk the parent chain to find the enclosing function scope node. */
   protected findEnclosingScope(node: ASTNode, ast: AST): ASTNode | null {
     let current: ASTNode | null = node;
     while (current) {
@@ -2994,8 +2993,6 @@ export class TreeSitterTypeScriptAdapter extends TsSafetyAnalysis implements Lan
   }
 }
 
-/** A `for` increment that advances by more than one: `i += size`, `i += 100`
- *  (not `i += 1`, `i++`). Only an additive step is a batch. */
 /** Wrappers that leave a value as written: `[…] as const`, `x satisfies T`, `(x)`, `x!`. */
 const TS_VALUE_WRAPPERS = new Set(['as_expression', 'satisfies_expression', 'parenthesized_expression', 'non_null_expression']);
 
@@ -3016,6 +3013,8 @@ function countedBySource(loop: ReturnType<typeof getRawNode>): boolean {
   return (left?.text === counter && right?.type === 'number') || (right?.text === counter && left?.type === 'number');
 }
 
+/** A `for` increment that advances by more than one: `i += size`, `i += 100`
+ *  (not `i += 1`, `i++`). Only an additive step is a batch. */
 function stepsByBatch(increment: ReturnType<typeof getRawNode> | null | undefined): boolean {
   if (increment?.type !== 'augmented_assignment_expression') return false;
   if (increment.childForFieldName('operator')?.text !== '+=') return false;

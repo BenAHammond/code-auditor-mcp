@@ -398,7 +398,6 @@ export async function runPhaseModelOverFiles(
   };
 }
 
-/** The migrated rules this run should serve: all, or the enabled subset. */
 /**
  * An edit-scoped rule's findings on the lines the edit changed (none without an
  * edit): a line it added, or a line of a file it deleted, which has no added
@@ -413,6 +412,7 @@ function onEditLines(found: readonly Finding[], lines: PhaseInfra['editLines'], 
   return found.filter((f) => onAddedLine(lines, f.file, f.line) || deleted.has(f.file));
 }
 
+/** The migrated rules this run should serve: all, or the enabled subset. */
 function activeRules(enabledRules?: ReadonlySet<string>): readonly RuleDefinition<any>[] {
   if (!enabledRules) return MIGRATED_RULES;
   return MIGRATED_RULES.filter((r) => enabledRules.has(r.id));
@@ -784,12 +784,6 @@ function topoSortCorpusKinds(
   return sorted as (keyof typeof CORPUS_PRODUCERS)[];
 }
 
-/** §6.5 — bounded work queue: run `fn` over `items` with at most `limit` in
- *  flight, returning results in input order. With `limit === 1` this is exactly
- *  a serial loop; with `limit > 1` the queue never holds more than `limit`
- *  in-flight tasks, so a huge repository does not materialize a wall of
- *  concurrent parses. Input order is preserved in the result array, so the
- *  caller's file-sorted merge is the single determinism anchor. */
 /**
  * The project's test files, read for reach only (`collectTestFunctions`). They
  * are parsed here, once, because parsing is async and corpus producers are not.
@@ -820,6 +814,12 @@ export function appendAll<T>(target: T[], items: readonly T[]): void {
   for (const item of items) target.push(item);
 }
 
+/** §6.5 — bounded work queue: run `fn` over `items` with at most `limit` in
+ *  flight, returning results in input order. With `limit === 1` this is exactly
+ *  a serial loop; with `limit > 1` the queue never holds more than `limit`
+ *  in-flight tasks, so a huge repository does not materialize a wall of
+ *  concurrent parses. Input order is preserved in the result array, so the
+ *  caller's file-sorted merge is the single determinism anchor. */
 async function mapWithConcurrency<T, R>(
   items: readonly T[],
   fn: (item: T) => Promise<R>,

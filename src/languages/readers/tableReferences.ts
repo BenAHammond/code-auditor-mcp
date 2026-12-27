@@ -31,7 +31,6 @@ export interface FindTableReferencesContext {
   handleEnv?: RootResolutionEnv;
 }
 
-
 /**
  * Strategy (4): ORM-aware extraction (Drizzle + Prisma) via the registered
  * adapter. Complements raw-SQL extraction by picking up ORM-specific patterns
@@ -64,36 +63,6 @@ export function extractOrmRefs(
 
   return references;
 }
-
-/**
- * Strategy (5): knex-style fluent builder *reads* — the query-builder form
- * `db('table').select(...)` / `db('table').where(...)` / `db('table').first(...)`.
- *
- * The table selector is a *receiver call* (`db('table')`) whose first argument
- * is a string-literal table name — distinct from the `db.method(sql)` member-call
- * form strategy (2) handles. This is the same blindness the ORM adapters close
- * for Drizzle/Prisma: a fluent builder call carries the table in a receiver-call
- * argument, not a SQL keyword, so `parseSqlTables` never sees it. Without this,
- * a knex `db('cp_test').select('name')` leaves `cp_test` "written (create) but
- * never read" — a live written-never-read false positive.
- *
- * Only *reads* are recorded. Writes (`insert`/`update`/`del`) and the
- * schema-builder `createTable` form are deliberately left unrecorded: they are
- * overwhelmingly scratch/negative-test fixtures in a test-heavy corpus, and
- * recording them floods the cross-domain lifecycle rules with one-sided
- * `create`/`write` usages whose matching read is unparseable (`ages` in a
- * create-and-drop transaction test has no read at all). The query-builder read
- * is enough to *balance* a non-builder write/create (the cp_test case) — and a
- * fluent-only table is exempted from the one-sided lifecycle rules by the
- * `origin` discriminator in the cross-domain analyzer, so the read does not
- * mirror into a `read-never-written` flood.
- *
- * References are tagged `origin: 'query-builder'` so the naming-convention,
- * unknown-table, and (via the cross-domain discriminator) lifecycle checks skip
- * them — a scratch/test table name carried in a fluent builder call is not a
- * schema violation, and feeding it into unknown-table floods a test-heavy corpus
- * and flips the fail-open ratio.
- */
 
 /** Knex/transaction receiver names for the fluent `receiver('table').method(` form.
  *  Spec 69 §10: this is a structural knex idiom, not a name-list fallback — the
@@ -944,7 +913,6 @@ function readCallSqlArgument(
 
   return { sqlText, unresolved: null };
 }
-
 
 /** An argument's text on one line, capped, for naming it in a diagnostic. */
 function compactArgumentText(text: string): string {

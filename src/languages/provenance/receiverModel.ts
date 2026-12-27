@@ -275,13 +275,6 @@ export type FoldResult = {
   interfaceFields: ReadonlyMap<string, ReadonlyMap<string, string>> | undefined;
 };
 
-/**
- * Does this file show database context — the one gate every receiver consumer
- * applies before reading a file's query candidates?
- *
- * TypeScript: the per-file provenance/activity mirror of `passesFileGate`.
- * Go: its package holds a DB-provenanced name (see `goDbPackages`), or an SQL tag.
- */
 /** Resolve an import specifier from an importing file, or null when unresolvable. */
 export type RunSpecifierResolver = (source: string, importerPath: string) => SpecifierResolution | null;
 
@@ -306,6 +299,15 @@ export interface NonDbProof {
   readonly analyzedFunctions: ReadonlyMap<string, ReadonlySet<string>>;
 }
 
+/**
+ * What each language's database-context gate (`tsPassesDbContext`,
+ * `goPassesDbContext`) reads to answer: does this file show database context?
+ * Every receiver consumer applies that gate before reading a file's query
+ * candidates.
+ *
+ * TypeScript: the per-file provenance/activity mirror of `passesFileGate`.
+ * Go: its package holds a DB-provenanced name (see `goDbPackages`), or an SQL tag.
+ */
 export interface DbContextEvidence {
   /** Paths always in database context (the schema config's file-gate globs). */
   readonly fileGateGlobs: readonly string[];

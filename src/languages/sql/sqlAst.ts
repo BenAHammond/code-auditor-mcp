@@ -584,13 +584,6 @@ function extractFtsColumnNames(args: string): string[] {
   return cols;
 }
 
-/**
- * Apply the declared input normalizations for a dialect: D1 numbered parameters
- * `?n` → `?`, template substitutions `${…}` → `?`, `LIMIT ?`/`OFFSET ?` → a
- * concrete literal, `'\'` → `'\\'`, `CREATE VIRTUAL TABLE … USING fts5(…)` →
- * `CREATE TABLE …`, and — sqlite only, since it is a sqlite-specific spelling —
- * length-qualified `text(N)` → `varchar(N)`.
- */
 /** Dialects whose grammar accepts a bare `?` placeholder (node-sql-parser). */
 const BARE_PLACEHOLDER_DIALECTS: ReadonlySet<Dialect> = new Set<Dialect>(['sqlite', 'mysql']);
 
@@ -868,6 +861,13 @@ export function normalizeWarehouseColumnTypes(statement: string): string {
     .join('');
 }
 
+/**
+ * Apply the declared input normalizations for a dialect: D1 numbered parameters
+ * `?n` → `?`, template substitutions `${…}` → `?`, `LIMIT ?`/`OFFSET ?` → a
+ * concrete literal, `'\'` → `'\\'`, `CREATE VIRTUAL TABLE … USING fts5(…)` →
+ * `CREATE TABLE …`, and — sqlite only, since it is a sqlite-specific spelling —
+ * length-qualified `text(N)` → `varchar(N)`.
+ */
 function applyDeclaredNormalizations(trimmed: string, dialect: Dialect): string {
   // Strip comments first. Every normalizer below tracks quoted strings to avoid
   // rewriting inside them, but none of them models `--` / `/* … */` comments. An
@@ -1173,19 +1173,6 @@ const QUOTED_SPAN_OR_MATCH_KEYWORD =
   /'(?:[^']|'')*'|"(?:[^"]|"")*"|`(?:[^`]|``)*`|(?<![A-Za-z0-9_$.])match(?![A-Za-z0-9_$])/gi;
 
 /**
- * `parser.astify`, retried when the grammar rejects a statement that carries a
- * construct this module rewrites losslessly: its `COLLATE <name>` clauses removed
- * ({@link stripCollateClauses}), and — under sqlite only — its FTS `MATCH`
- * operators read as `LIKE` ({@link rewriteMatchOperator}). Each rewrite is tried
- * alone, then both together, so a statement carrying both still parses. A
- * statement that parses as written is never rewritten (its AST is byte-identical
- * to before), and when every retry also fails the *original* error is rethrown —
- * so a failure with any other cause (an `ON CONFLICT … DO UPDATE`, a `::` cast)
- * is reported exactly as before, never masked by a retry. Infix `MATCH` is
- * SQLite-only (MySQL's `MATCH (…) AGAINST (…)` is a different construct), so
- * other dialects never get the `MATCH` rewrite.
- */
-/**
  * `sql` with every quoted string and quoted identifier's interior replaced by
  * `x` (delimiters kept), the same length: a pattern matched on it finds only
  * SQL text, and its indices address the original.
@@ -1370,6 +1357,19 @@ export function rewritePostgresClauses(sql: string): string {
   return out;
 }
 
+/**
+ * `parser.astify`, retried when the grammar rejects a statement that carries a
+ * construct this module rewrites losslessly: its `COLLATE <name>` clauses removed
+ * ({@link stripCollateClauses}), and — under sqlite only — its FTS `MATCH`
+ * operators read as `LIKE` ({@link rewriteMatchOperator}). Each rewrite is tried
+ * alone, then both together, so a statement carrying both still parses. A
+ * statement that parses as written is never rewritten (its AST is byte-identical
+ * to before), and when every retry also fails the *original* error is rethrown —
+ * so a failure with any other cause (an `ON CONFLICT … DO UPDATE`, a `::` cast)
+ * is reported exactly as before, never masked by a retry. Infix `MATCH` is
+ * SQLite-only (MySQL's `MATCH (…) AGAINST (…)` is a different construct), so
+ * other dialects never get the `MATCH` rewrite.
+ */
 function astifyWithRetry(text: string, dialect: Dialect): AstifyResult {
   try {
     return parser.astify(text, { database: dialect });
@@ -2170,10 +2170,6 @@ function collectRenameTargetsRecursive(node: AST, names: Set<string>): void {
   for (const nested of nestedStatements(node)) collectRenameTargetsRecursive(nested, names);
 }
 
-/** Emit the relations a statement names directly, with the statement's verb. A
- *  DELETE's `from` duplicates its `table` (node-sql-parser carries both), so only
- *  `table` is emitted as the write; a `CREATE` is emitted only for `CREATE TABLE`
- *  (a `CREATE INDEX`/`CREATE VIEW` names no stored table the rules track). */
 /** An INSERT the parser kept whole that still reads its target because it
  *  skips the row on conflict: MySQL `INSERT IGNORE`, SQLite `INSERT OR IGNORE`.
  *  A plain `INSERT … RETURNING id` returns the row just written, not one that
@@ -2185,6 +2181,10 @@ function insertReadsTarget(ast: AST): boolean {
   return Array.isArray(node.or) && node.or.some((o) => /^ignore$/i.test(String((o as { value?: unknown })?.value)));
 }
 
+/** Emit the relations a statement names directly, with the statement's verb. A
+ *  DELETE's `from` duplicates its `table` (node-sql-parser carries both), so only
+ *  `table` is emitted as the write; a `CREATE` is emitted only for `CREATE TABLE`
+ *  (a `CREATE INDEX`/`CREATE VIEW` names no stored table the rules track). */
 function emitDirectRelations(ast: AST, out: TypedRelation[], conflictClauseTruncated: boolean, conflictReadsTarget = false, resultRead = false): void {
   const table = (ast as { table?: unknown }).table;
   switch (ast.type) {

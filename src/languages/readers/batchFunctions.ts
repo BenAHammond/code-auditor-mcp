@@ -32,7 +32,6 @@ import { walkASTNodes } from '../astWalk.js';
 import type { ReaderFile } from '../readerFile.js';
 import type { BatchFunctionFact } from '../../facts/literals.js';
 
-/** The function node types the legacy `enclosingFunctionBatches` recognized. */
 /** A call that opens a batch or transaction: TypeScript's `.batch(` /
  *  `.transaction(`; Go's database/sql `BeginTx`/`Begin`, pgx `SendBatch`, and
  *  GORM's `Transaction`. */

@@ -37,7 +37,6 @@ import { initializeLanguages, SQL_READER } from './languages/index.js';
 import { initializeOrmAdapters } from './languages/orm/index.js';
 import { writeStyleIndex } from './styles/styleIndexer.js';
 
-
 import { CodeIndexDB } from './codeIndexDB.js';
 import { notifyLegacyIndexLocation } from './legacyIndexNotice.js';
 import { gcStaleCacheDirsOnce, type CacheGcResult } from './cacheGc.js';
@@ -92,7 +91,6 @@ initializeOrmAdapters();
 
 /** Schema sub-visitor names — shown as separate rows in the CLI table. */
 const SCHEMA_SUB_VISITORS = ['schema-sql', 'schema-code', 'schema-prisma', 'schema-json'];
-
 
 /**
  * CPU time consumed since `start` (a prior `process.cpuUsage()` snapshot), in
@@ -1149,12 +1147,6 @@ export function phaseFindingToViolation(
   };
 }
 
-/**
- * Run the phase model — the single analysis path (Spec 68 §15) — and re-emit its
- * findings into the correct analyzer buckets. The legacy analyzer path is
- * deleted; there is no route split to choose between. Mutates `analyzerResults`
- * and `pipelineAnalyzerConfig` (dry divergence).
- */
 /** What the phase run decides before any file is read. */
 interface PhasePrep {
   thresholds: ReturnType<typeof resolvePhaseThresholds>;
@@ -1341,6 +1333,12 @@ function finishStage2Reads(
   };
 }
 
+/**
+ * Run the phase model — the single analysis path — and file its findings into
+ * `analyzerResults` by analyzer (mutated in place). Without `prep`, prepares
+ * the run here, which records dry's divergence setting on
+ * `pipelineAnalyzerConfig`.
+ */
 async function runPhaseModelStage(inputs: {
   /** The phase run's prerequisites, computed before the pipeline (absent: computed here). */
   prep?: PhasePrep;
@@ -1673,7 +1671,6 @@ export async function persistDryPairs(dryPairs: DryPairSeed[], root: string): Pr
     // dry_pair_history persistence is advisory — non-fatal
   }
 }
-
 
 /**
  * Drop a generated file's findings: generated files are read as context (a
@@ -2363,7 +2360,6 @@ function fireLedgerWrite(inputs: {
   })();
 }
 
-
 /**
  * Create an audit runner with the given options
  *
@@ -2722,10 +2718,6 @@ export async function resolveFilesScope(
 
   return [...result].sort();
 }
-
-
-
-
 
 /**
  * Generate audit summary.

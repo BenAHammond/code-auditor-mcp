@@ -112,7 +112,6 @@ function withModuleNames(entities: Entity[], projectRoot: string): Entity[] {
 
 const META = RULE_REGISTRY;
 
-/** The suggestion severity map, verbatim from the reducer's HEALTH_SEVERITY. */
 /**
  * The remedy each graph issue carries as its finding's `resolution`. These were
  * once three separate "suggestion" rules (break-cycles, reduce-coupling,

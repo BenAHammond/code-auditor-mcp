@@ -79,8 +79,6 @@ function joinEnglish(names: readonly string[]): string {
 
 const META = RULE_REGISTRY;
 
-/** The known-table set from the corpus catalog (case-sensitive, as the old
- *  `collectAllTableNames` built it). */
 /**
  * Whether the dialect matches this reference to a table name regardless of
  * letter case: PostgreSQL folds an unquoted name to lower case (so `PDP_Results`
@@ -93,6 +91,8 @@ function matchesCaseInsensitively(u: SchemaUsageFact, dialect: ResolutionFact['d
   return dialect === 'sqlite' || (dialect === 'postgresql' && !u.quoted);
 }
 
+/** The known-table set from the corpus catalog (case-sensitive, as the old
+ *  `collectAllTableNames` built it). */
 function knownTableSet(catalog: ResolutionFact): Set<string> {
   const names = new Set<string>();
   for (const t of catalog.tables) names.add(t.name);

@@ -2224,13 +2224,6 @@ export const RULE_REGISTRY: Record<string, Readonly<RuleRegistryEntry>> = {
 };
 
 /**
- * Spec 68 §15 — the analyzer *selection* model is deleted. There is no longer an
- * `ALL_ANALYZERS`, `MCP_DEFAULT_ANALYZERS`, `PIPELINE_ONLY_ANALYZERS`, or
- * `RUNNABLE_ANALYZERS` list: the runner always constructs the full pipeline, and
- * config cannot select which analyzers run (only tune thresholds).
- */
-
-/**
  * A violation in the loose shape the gate code handles (a Violation with the
  * transitional `rule` field still present).
  */

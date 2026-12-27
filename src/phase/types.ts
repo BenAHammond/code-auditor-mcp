@@ -46,7 +46,6 @@ import type { Dialect, GoSqlWrapperFact, LuaSqlCallFact, DynamicSqlFact, QuerySi
 import type { SchemaUsageCandidatesFact, SchemaUsageFact } from '../facts/schema.js';
 import type { VendorSurfaces } from '../languages/dataAccess/vendorSets.js';
 
-
 export interface FactShapes {
   /** Reserved: an AST is not a fact and cannot be declared. */
   ast: never;
@@ -158,7 +157,6 @@ export interface FactShapes {
 /** Every fact kind a rule or processor may declare. `ast` is excluded. */
 export type FactKind = Exclude<keyof FactShapes, 'ast'>;
 
-
 /** A rule's declaration: the formats it can evaluate, the facts it reads, and
  *  its position on every source language. Build it with `declareNeeds()`
  *  (languageCoverage.ts), which derives `formats` and `facts` from `languages`
@@ -170,18 +168,6 @@ export interface Needs {
 }
 
 // ── Fact shape definitions ─────────────────────────────────────────────────
-
-
-
-
-
-
-
-
-
-
-
-
 
 /**
  * One loop-query candidate: a loop (including a nested loop) whose body issues a
@@ -215,11 +201,6 @@ export type LoopQueryFact = {
    *  (see `LoopPass.argumentsVary`): it asks the same thing every pass. */
   invariant?: boolean;
 };
-
-
-
-
-
 
 /**
  * One DDL state transition parsed from migration SQL — the serializable
@@ -316,11 +297,6 @@ export type SchemaObject = {
   primaryKeyColumns: readonly string[];
 };
 
-
-
-
-
-
 /** One re-admitted DB-call whose SQL argument is held in an unresolvable
  *  identifier (Spec 70 1b) — the corpus-side `unresolved-query` record, re-derived
  *  from the raw `schema-usage-candidates` fact + the `receiver-provenance` fixed
@@ -334,9 +310,6 @@ export type UnresolvedQuerySite = {
   /** `UnresolvedQuery.reason`, when the SQL is unreadable for a stated reason. */
   readonly reason?: string;
 };
-
-
-
 
 /**
  * One color declaration's CIELAB conversion, pre-computed by the `color-values`
@@ -358,12 +331,6 @@ export type ColorValuesFact = {
   lab: [number, number, number];
 };
 
-
-
-
-
-
-
 /**
  * A DB call resolved by the data-access processor — the serializable projection
  * of `UniversalDataAccessAnalyzer`'s `DatabaseCall`. The initial `kind`/`raw`
@@ -374,7 +341,6 @@ export type ColorValuesFact = {
  * `type` is the call's kind label (`db.query` / `db.execute` / …), not a SQL
  * verb — the write/read verb is derived at analysis time from `queryText`.
  */
-
 
 export type ResolvedQuery = {
   type: string;
@@ -454,7 +420,6 @@ export type ResolvedQuery = {
    *  rejected at admission and never reaches a resolved query. */
   handleVerdict?: HandleVerdict;
 };
-
 
 /** One column's resolved constraints (Spec 69 R3, criterion 8). PK and natural
  *  UNIQUE are recorded as *separate* flags — the quiet set reads `unique` only,
@@ -584,13 +549,6 @@ export type MinedConvention = {
   export_kind?: string | null;
 };
 
-
-
-
-
-
-
-
 /** A construct that silences a check without the reason its authority requires
  *  (see `phase/silencedChecks.ts`). */
 export type SilencedCheckFact = import('../languages/readers/silencedChecks.js').SilencedCheck & { file: string };
@@ -615,10 +573,6 @@ export type TestEnvironmentFact = import('../facts/shortcuts.js').TestEnvironmen
  *  (see `phase/shortCircuits.ts`). */
 export type ShortCircuitFact = import('../languages/readers/shortCircuits.js').ShortCircuit & { file: string };
 
-
-
-
-
 export type { JsonValue, JsonDocumentFact } from '../facts/jsonDocument.js';
 import type { JsonDocumentFact } from '../facts/jsonDocument.js';
 
@@ -642,7 +596,6 @@ export type SchemaValidationFact = {
   /** What to change; every producer sets one. */
   suggestion?: string;
 };
-
 
 /**
  * The corpus-level `reachability` fact, reduced from `file-imports` (§8). It
@@ -691,61 +644,33 @@ export type UnprovenModule = {
   reason: string;
 };
 
-
-
-
-
-
-
-
-
-
-
-/**
- * One Go function's error-binding positions, as the `error-bindings` producer
- * projects them (§9). The serializable projection of the Go binary's
- * `functionDropsError` inputs — the per-function source positions of every
- * `err` binding-from-a-call and every "checking" use, plus the named-return
- * signal the bare-`return` arm needs. The `error-handling` rule re-applies the
- * position-ordering verdict (an assign is dropped iff no check falls strictly
- * after it and before the next assign) over plain data.
- *
- * Positions are byte offsets (`ASTNode.range[0]`), so they carry the same total
- * order the Go binary's `token.Pos` byte offsets did. `line` is the `func`
- * keyword's 1-based line (`funcDecl.Pos().Line`). Test functions
- * (`Test`/`Benchmark`/`Example`/`Fuzz`) are excluded — the Go binary's walk
- * skips them. `hasNamedErr` is the `funcDeclHasNamedErr` result: the function
- * names an `err` result, so a bare `return` counts as a check.
- */
-/** A Go `if err != nil` block returning nil for the error without using it
- *  (see `languages/go/nilErrReturns.ts`). */
-/** One module specifier a file imports, in every import form (see each language's `dependencyJudge.ts`). */
-/** A process exit, builtin rewrite or imported-binding write (see `phase/harnessTampering.ts`). */
-/** A call of a binding imported from another module (see each language's `deprecationNotes.ts`). */
-/** A catch that drops the error and returns a default around I/O (see `phase/droppedErrors.ts`). */
-/** An `if (x === A) return B` with non-trivial literals (see `phase/fixtureSpecialCases.ts`). */
-/** An assertion that runs only on some paths of a test (see `phase/conditionalAssertions.ts`). */
-/** A test's mock of the module it is named after (see `phase/mockedSubjects.ts`). */
 /** A bare call statement of a possibly promise-returning callee (see `languages/typescript/floatingPromises.ts`). */
 export type FloatingCallFact = import('../facts/calls.js').FloatingCall & { file: string };
 
+/** A test's mock of the module it is named after (see `phase/mockedSubjects.ts`). */
 export type MockedSubjectFact = import('../facts/assertions.js').MockedSubject & { file: string };
 
+/** An assertion that runs only on some paths of a test (see `phase/conditionalAssertions.ts`). */
 export type ConditionalAssertionFact = import('../facts/assertions.js').ConditionalAssertion & { file: string };
 
+/** An `if (x === A) return B` with non-trivial literals (see `phase/fixtureSpecialCases.ts`). */
 export type SpecialCaseFact = import('../facts/shortcuts.js').SpecialCase & { file: string };
 
 export type FixtureMatchFact = import('./fixtureSpecialCases.js').FixtureMatch;
 
+/** A catch that drops the error and returns a default around I/O (see `phase/droppedErrors.ts`). */
 export type DroppedErrorFact = import('../facts/errors.js').DroppedError & { file: string };
 
+/** A call of a binding imported from another module (see each language's `deprecationNotes.ts`). */
 export type ImportedCallFact = import('../facts/calls.js').ImportedCall & { file: string; language: string };
 
 /** An imported call whose declaration is marked deprecated, with the note (possibly empty). */
 export type DeprecatedCallFact = ImportedCallFact & { note: string };
 
+/** A process exit, builtin rewrite or imported-binding write (see `phase/harnessTampering.ts`). */
 export type HarnessTamperingFact = import('../facts/tampering.js').Tampering & { file: string; language: string };
 
+/** One module specifier a file imports, in every import form (see each language's `dependencyJudge.ts`). */
 export type PackageImportFact = import('../facts/imports.js').PackageImport & { file: string; language: string };
 
 /** An import of a package its governing manifest does not declare. `manifest`
@@ -753,26 +678,9 @@ export type PackageImportFact = import('../facts/imports.js').PackageImport & { 
  *  is null where the language's message need not name it (one go.mod per module). */
 export type UndeclaredPackageFact = { file: string; line: number; column: number; name: string; manifest: string | null };
 
+/** A Go `if err != nil` block returning nil for the error without using it
+ *  (see `languages/go/nilErrReturns.ts`). */
 export type NilErrReturnFact = import('../facts/errors.js').NilErrReturn & { file: string };
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 /**
  * The cross-file receiver-provenance fixed point (Spec 70 Item 4, 2a), re-derived
@@ -839,7 +747,6 @@ export type CallGraphFact = {
   }>;
   callEdges: ReadonlyArray<{ fromId: number; toId: number }>;
 };
-
 
 /**
  * One `hotspot_scores` row, read by the corpus `hotspot` producer — the
@@ -1173,10 +1080,7 @@ export interface ParsedFile {
 import type { ConcurrencyPrimitivesFact, ChannelOperationsFact } from '../facts/concurrency.js';
 import type { TypeDeclarationsFact, FunctionSignalFact, SwitchFact } from '../facts/shapes.js';
 
-
-
 import type { ErrorBindingsFact } from '../facts/errors.js';
-
 
 import type { SecretCandidate, SecurityCandidate } from '../facts/security.js';
 
@@ -1186,11 +1090,9 @@ import type { FunctionIndexFact } from '../facts/functionIndex.js';
 
 import type { CodeBlockFact } from '../facts/codeBlocks.js';
 
-
 import type { Entity } from '../facts/entities.js';
 
 import type { ResolvedWhere } from '../facts/queries.js';
-
 
 import type { Format } from '../facts/format.js';
 
@@ -1198,23 +1100,13 @@ import type { GoPackageBindingFact } from '../facts/packageBindings.js';
 
 import type { WithinFileProvenanceFact, ProvenanceEvidenceFact, ReceiverActivityFact } from '../facts/provenance.js';
 
-
-
-
-
-
 import type { LoopQueryRawCandidate, DataAccessCallCandidate } from '../facts/dataAccess.js';
-
 
 import type { ImportFormFact, ExportSymbolFact, ImportFact, LoopCallFact, ImportSpecifiersFact, ExportFormFact, FileImportsFact } from '../facts/imports.js';
 
 import type { ReactComponentScan } from '../facts/react.js';
 
-
-
 import type { UtilityClassResolution, StyleDeclarationsFile, DefinedClassesFact, UnreadStyleSourceFact } from '../facts/styles.js';
-
-
 
 export type AstFile = ParsedFile & { readonly ast: AST; readonly adapter: LanguageAdapter };
 

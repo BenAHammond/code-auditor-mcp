@@ -267,9 +267,6 @@ export interface DefinedClassRef {
   filePath: string;
 }
 
-/**
- * Result of resolving a Tailwind utility class against the validation pipeline.
- */
 /** What the project's Tailwind setup answered about the class names no read
  *  stylesheet defines — undefined-class's prepared data (plain JSON). */
 export interface TailwindClassVerdicts {
@@ -285,6 +282,9 @@ export interface TailwindClassVerdicts {
   readonly byClass: Record<string, UtilityClassResolution & { stripped: string }>;
 }
 
+/**
+ * Result of resolving a Tailwind utility class against the validation pipeline.
+ */
 export interface UtilityClassResolution {
   /** Is this a known/valid utility class? */
   valid: boolean;

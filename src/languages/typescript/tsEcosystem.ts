@@ -1,7 +1,3 @@
-import { builtinModules } from 'node:module';
-import type { HandleCatalog } from '../../core/provenance/handleCatalog.js';
-import databasePackages from './database-packages.json' with { type: 'json' };
-
 /**
  * The TypeScript resolution implementation's ecosystem data.
  *
@@ -21,6 +17,9 @@ import databasePackages from './database-packages.json' with { type: 'json' };
  * package names, and `better-sqlite3` is not a Go import path. There is one
  * ecosystem per dialect, owned by that dialect's resolution implementation.
  */
+import { builtinModules } from 'node:module';
+import type { HandleCatalog } from '../../core/provenance/handleCatalog.js';
+import databasePackages from './database-packages.json' with { type: 'json' };
 
 /**
  * Database packages — the npm/TypeScript package vocabulary (Spec R1.1).
