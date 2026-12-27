@@ -125,8 +125,15 @@ describe('MCP state stays with the project it belongs to', () => {
     });
 
     it('refuses an unknown key on audit start before any job is created', async () => {
+      const runs = async (): Promise<number> => {
+        const db = CodeIndexDB.getInstance(undefined, serverCwd);
+        await db.initialize();
+        return (db.rawDb.prepare('SELECT COUNT(*) AS n FROM findings_ledger_runs').get() as { n: number }).n;
+      };
+      const before = await runs();
       await expect(call('audit', { action: 'start', path: serverCwd, analyzerConfigs: { solid: { maxMethodz: 2 } } }))
         .rejects.toThrow(/maxMethodz is not recognised and has no live equivalent/);
+      expect(await runs()).toBe(before);
     });
   });
 
