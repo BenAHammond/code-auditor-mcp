@@ -206,7 +206,7 @@ const classSize: RuleDefinition<SymbolNeeds> = {
   samples: META['solid/class-size'].samples,
   analyze(ctx): Finding[] {
     const out: Finding[] = [];
-    const methodsThreshold = num(ctx.thresholds, 'classMethodsThreshold', num(ctx.thresholds, 'maxMethodsPerClass', 20));
+    const methodsThreshold = num(ctx.thresholds, 'maxMethodsPerClass', 20);
     const maxAggregate = num(ctx.thresholds, 'classAggregateComplexity', 150);
     const maxMethodComplexity = num(ctx.thresholds, 'maxMethodComplexity', 50);
     const siblings = methodsDeclaredApart(ctx.facts['file-symbols']);

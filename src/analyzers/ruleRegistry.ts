@@ -228,7 +228,7 @@ export const RULE_REGISTRY: Record<string, Readonly<RuleRegistryEntry>> = {
     resolvable: true,
     message: 'Class "{name}" has {methods} methods, exceeding the maximum of {max}. Consider splitting into smaller classes.',
     docs: 'solid/class-size',
-    thresholds: ['maxMethodsPerClass', 'classMethodsThreshold', 'classAggregateComplexity'],
+    thresholds: ['maxMethodsPerClass', 'classAggregateComplexity'],
     thresholdRationale: 'A class is a god-object boundary, not a style nit. 20 methods / 150 aggregate cyclomatic complexity are where a class unambiguously holds too much. The old 15/100 flagged ordinary domain models and controllers (31 findings on knex).',
     samples: {
       valid: [

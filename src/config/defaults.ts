@@ -371,8 +371,7 @@ export const DEFAULT_ANALYZER_CONFIGS = {
     maxInterfaceMembers: 25,
     // R5.1: Per-method cyclomatic complexity threshold (true McCC)
     maxMethodComplexity: 50,
-    // R5.2: Class-level aggregation thresholds
-    classMethodsThreshold: 20,
+    // R5.2: Class-level aggregation threshold
     classAggregateComplexity: 150,
   },
   

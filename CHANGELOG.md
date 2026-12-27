@@ -4,6 +4,18 @@ All notable changes to the Code Auditor MCP project.
 
 ## [Unreleased]
 
+### Changed
+
+- **One method-count key: `solid.maxMethodsPerClass`.** `solid.classMethodsThreshold` is retired. It shadowed `maxMethodsPerClass` (both defaulted to 20 and the rule read `classMethodsThreshold` first), so setting `maxMethodsPerClass`, the key the MCP guide documents, did nothing. A config that still sets `classMethodsThreshold` is refused with a message naming `maxMethodsPerClass`; rename the key (and its `rationales` entry).
+- **MCP `config set` takes a `rationale`.** A config that changes a threshold now needs one, and it is stored with the config. Without it, every later audit failed the threshold-rationale check.
+
+### Fixed
+
+- **MCP state stays with the audited project.** A project config stored with `projectPath: "."` now reaches that project's audit. A config stored with no project reaches every project: it lives in one user-level file, `analyzer-configs.json`, in the data directory. Audits, the code map and `audit health` read and write the audited project's index instead of the server's working directory. `code_map get/list` and `search query/definition` take a `projectPath`.
+- **Documentation coverage counts doc comments.** The function index dropped every TypeScript and Go doc comment, so the code map and `audit health` reported 0% coverage for every project. JSDoc on `const f = () =>` declarations is found too.
+- **Finding text keeps paths that contain the project root's name.** Making paths relative no longer strips the root's text from the middle of a path (`/app/src/app/page.tsx`).
+- **An unreadable edited file no longer hides the whole edit.** `changed` reports the one file it could not read as a diagnostic, and judges the rest of the edit.
+
 ## [5.8.0] - 2026-12-26
 
 The `feat/eval-precision` batch: one language-neutral analysis core, a round of precision fixes from reading findings against real source, and fixes to the daemon, hooks, MCP server and library entry points.

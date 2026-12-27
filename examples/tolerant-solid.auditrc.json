@@ -13,7 +13,7 @@
 
   "analyzerConfigs": {
     "solid": {
-      "classMethodsThreshold": 40,
+      "maxMethodsPerClass": 40,
       "maxInterfaceMembers": 50,
       "maxMethodComplexity": 100
     },

@@ -17,7 +17,7 @@ mismatch is a real bug; fast-check shrinks it to a minimal fixture we keep.
 | construct | rule | oracle (knowable answer) | threshold |
 | --- | --- | --- | --- |
 | parameter-count | `parameter-count` | function with `N` params fires iff `N > maxParametersPerMethod` | 4 (fires at 5) |
-| class-size | `solid/class-size` | class with `M` methods fires iff `M > classMethodsThreshold` | 15 (fires at 16) |
+| class-size | `solid/class-size` | class with `M` methods fires iff `M > maxMethodsPerClass` | 15 (fires at 16) |
 | loop-query | `loop-query` | a DB query call inside a `for`/`while`/`for-in`/`for-of` body fires; the same call outside a loop does not | — |
 | undefined-class | `styles/undefined-class` | a markup class name with no CSS definition fires; a defined class does not | — |
 | upsert-write | `cross-domain/written-never-read` (via write-verb classification) | `INSERT … ON CONFLICT … DO UPDATE` / `INSERT … ON DUPLICATE KEY UPDATE` / `REPLACE INTO` count as a write; a bare `INSERT` into a temp/scratch table is still a write | — |

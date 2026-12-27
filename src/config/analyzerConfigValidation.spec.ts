@@ -34,7 +34,7 @@ describe('validateConfig — analyzerConfigs shape (full depth)', () => {
 
     expect(
       errors.some((e) =>
-        e.includes('analyzerConfigs.solid.classMethodThreshold is not recognised — the live key is "analyzerConfigs.solid.classMethodsThreshold"'),
+        e.includes('analyzerConfigs.solid.classMethodThreshold is not recognised — the live key is "analyzerConfigs.solid.maxMethodsPerClass"'),
       ),
     ).toBe(true);
     expect(
@@ -96,7 +96,7 @@ describe('validateConfig — analyzerConfigs shape (full depth)', () => {
   it('accepts a fully live nested config (no errors)', () => {
     const errors = validateConfig({
       analyzerConfigs: {
-        solid: { maxMethodsPerClass: 10, classMethodsThreshold: 30, maxInterfaceMembers: 40 },
+        solid: { maxMethodsPerClass: 10, maxInterfaceMembers: 40 },
         'data-access': { performanceThresholds: { joinedTableCount: 6 }, detection: { mode: 'provenance' } },
         'cross-domain': { schemaLifecycle: { txnTableMax: 8 } },
       },

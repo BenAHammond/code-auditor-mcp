@@ -48,7 +48,7 @@ async function call(name: string, args: Record<string, unknown>): Promise<AuditB
 const rulesOf = (body: AuditBody): string[] =>
   Object.values(body.violations ?? {}).flatMap((a) => (a.violations ?? []).map((v) => v.rule));
 
-/** A class with three methods: over a stored classMethodsThreshold of 2, under the default 20. */
+/** A class with three methods: over a stored maxMethodsPerClass of 2, under the default 20. */
 const THREE_METHODS = [
   '/** Counts things. */',
   'export class Counter {',
@@ -95,12 +95,12 @@ describe('MCP state stays with the project it belongs to', () => {
 
   it('a project config stored under `.` reaches that project\'s audit', async () => {
     expect(rulesOf(await call('audit', { action: 'run', path: serverCwd, indexFunctions: false }))).not.toContain('solid/class-size');
-    await call('config', { action: 'set', analyzerName: 'solid', config: { classMethodsThreshold: 2 }, rationale: 'small classes in this test', projectPath: '.' });
+    await call('config', { action: 'set', analyzerName: 'solid', config: { maxMethodsPerClass: 2 }, rationale: 'small classes in this test', projectPath: '.' });
     expect(rulesOf(await call('audit', { action: 'run', path: serverCwd, indexFunctions: false }))).toContain('solid/class-size');
   });
 
   it('a config stored with no project reaches another project\'s audit', async () => {
-    await call('config', { action: 'set', analyzerName: 'solid', config: { classMethodsThreshold: 2 }, rationale: 'small classes in this test' });
+    await call('config', { action: 'set', analyzerName: 'solid', config: { maxMethodsPerClass: 2 }, rationale: 'small classes in this test' });
     expect(rulesOf(await call('audit', { action: 'run', path: other, indexFunctions: false }))).toContain('solid/class-size');
   });
 

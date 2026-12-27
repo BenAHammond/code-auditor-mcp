@@ -10,8 +10,7 @@ export interface SOLIDAnalyzerConfig {
   maxInterfaceMembers?: number;
   // R5.1: Per-method cyclomatic complexity threshold (true McCC via adapter.getComplexity())
   maxMethodComplexity?: number;
-  // R5.2: Class-level aggregation thresholds
-  classMethodsThreshold?: number;
+  // R5.2: Class-level aggregation threshold
   classAggregateComplexity?: number;
   checkInterfaceSize?: boolean;
   checkLiskovSubstitution?: boolean;
@@ -35,7 +34,6 @@ export const DEFAULT_SOLID_CONFIG: SOLIDAnalyzerConfig = {
   // private reference corpus, all real outliers). No raise; rationale in the registry.
   maxMethodComplexity: 50,
   // R5.2: Class-level aggregation
-  classMethodsThreshold: 20,
   classAggregateComplexity: 150,
   checkInterfaceSize: true,
   checkLiskovSubstitution: true,

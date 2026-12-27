@@ -539,7 +539,8 @@ const REMOVED_NAMESPACES: Record<string, string> = {
  * only a key that *moved* does.
  */
 const RENAMED_ANALYZER_KEYS: Record<string, string> = {
-  'solid.classMethodThreshold': 'solid.classMethodsThreshold',
+  'solid.classMethodThreshold': 'solid.maxMethodsPerClass',
+  'solid.classMethodsThreshold': 'solid.maxMethodsPerClass',
   'solid.interfaceMemberThreshold': 'solid.maxInterfaceMembers',
   'data-access.performanceThresholds.maxJoins': 'data-access.performanceThresholds.joinedTableCount',
 };

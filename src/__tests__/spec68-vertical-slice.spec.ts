@@ -41,7 +41,7 @@ describe('Spec 68 §3.2 vertical slice', () => {
 
   it('solid/class-size fires on a class with more than the method-count ceiling', async () => {
     const methods = Array.from({ length: 21 }, (_, i) => `  m${i}() {}`).join('\n');
-    const findings = await runFileSymbolsSlice([ts(`class Big {\n${methods}\n}\n`)], { classMethodsThreshold: 20 });
+    const findings = await runFileSymbolsSlice([ts(`class Big {\n${methods}\n}\n`)], { maxMethodsPerClass: 20 });
     expect(findings.map((f) => f.ruleId)).toContain('solid/class-size');
     const f = findings.find((x) => x.ruleId === 'solid/class-size')!;
     expect(f.symbol).toBe('Big');
