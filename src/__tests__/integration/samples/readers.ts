@@ -160,6 +160,28 @@ export const READER_CASES: CaseSamples = {
       code: "/** The widget file path. */\nimport type { PathLike } from 'node:fs';\nimport type {\n  Stats,\n  Dirent as Entry,\n} from 'node:fs';\nimport { join } from 'node:path';\n\nexport function widgetPath(dir: string, _p?: PathLike, _s?: Stats, _e?: Entry): string { return join(dir, 'widget'); }\n",
       files: IMPORT_FORM_CORPUS,
       ownProject: true,
+    }, {
+      name: 'an import line inside a template literal is generated text, not an import',
+      path: 'codegen.ts',
+      code: "/** The codegen file path. */\nimport { join } from 'node:path';\n\n/** Source for a generated module. */\nexport function codegenSource(): string {\n  return `\nimport path from 'node:path';\nexport const where = path.join('a', 'b');\n`;\n}\n\nexport function codegenPath(dir: string): string { return join(dir, 'codegen'); }\n",
+      files: IMPORT_FORM_CORPUS,
+      ownProject: true,
+    }, {
+      name: 'an import line inside a block comment is commented out, not an import',
+      path: 'retired.ts',
+      code: "/** The retired file path. */\nimport { join } from 'node:path';\n/*\nimport path from 'node:path';\n*/\n\nexport function retiredPath(dir: string): string { return join(dir, 'retired'); }\n",
+      files: IMPORT_FORM_CORPUS,
+      ownProject: true,
+    }],
+    invalid: [{
+      name: 'a real default import after a multi-line template literal is flagged on its own line',
+      path: 'banner.ts',
+      code: "/** The banner text. */\nexport const banner = `\nline one\nline two\n`;\nimport path from 'node:path';\n\nexport function bannerPath(dir: string): string { return path.join(dir, 'banner'); }\n",
+      files: IMPORT_FORM_CORPUS,
+      ownProject: true,
+      count: 1,
+      mentions: ['use named import'],
+      at: { line: 6 },
     }],
   },
 };

@@ -23,7 +23,7 @@ export function parseFileImports(
     line: number;
   }> = [];
 
-  const lines = content.split('\n');
+  const lines = maskMultiLineText(content).split('\n');
   let multiLineBuf: string | null = null;
   let multiLineStart: number = 0;
 
@@ -139,4 +139,60 @@ export function parseFileImports(
   }
 
   return results;
+}
+
+/**
+ * `content` with the text of every template literal and block comment blanked
+ * to spaces, newlines kept, so a line that begins inside one (generated code,
+ * a code sample, commented-out imports) is never read as an import and every
+ * line number is unchanged. Quoted strings cannot span lines, so they are kept;
+ * they are still scanned so a backtick or comment marker inside one is not
+ * taken for the start of a literal. `${}` substitutions are code and are kept.
+ *
+ * @param content - The raw file content.
+ * @returns The content with multi-line literal and comment text blanked.
+ */
+function maskMultiLineText(content: string): string {
+  const out = content.split('');
+  const blank = (i: number): void => { if (out[i] !== '\n') out[i] = ' '; };
+  // Brace depth of each open `${` substitution; the top is the innermost.
+  const substitutions: number[] = [];
+  let i = 0;
+  /** Scan template text from `i` to its closing backtick or a `${`. */
+  const template = (): void => {
+    while (i < content.length) {
+      const c = content[i];
+      if (c === '\\') { blank(i); blank(i + 1); i += 2; continue; }
+      if (c === '`') { i++; return; }
+      if (c === '$' && content[i + 1] === '{') { substitutions.push(0); i += 2; return; }
+      blank(i); i++;
+    }
+  };
+  while (i < content.length) {
+    const c = content[i];
+    const next = content[i + 1];
+    if (c === '/' && next === '/') {
+      while (i < content.length && content[i] !== '\n') i++;
+    } else if (c === '/' && next === '*') {
+      const end = content.indexOf('*/', i + 2);
+      const stop = end < 0 ? content.length : end + 2;
+      for (let j = i + 2; j < stop - 2; j++) blank(j);
+      i = stop;
+    } else if (c === "'" || c === '"') {
+      i++;
+      while (i < content.length && content[i] !== c && content[i] !== '\n') i += content[i] === '\\' ? 2 : 1;
+      i++;
+    } else if (c === '`') {
+      i++;
+      template();
+    } else if (substitutions.length > 0 && c === '{') {
+      substitutions[substitutions.length - 1]++; i++;
+    } else if (substitutions.length > 0 && c === '}') {
+      i++;
+      if (substitutions[substitutions.length - 1] === 0) { substitutions.pop(); template(); } else substitutions[substitutions.length - 1]--;
+    } else {
+      i++;
+    }
+  }
+  return out.join('');
 }
