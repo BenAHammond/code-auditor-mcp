@@ -6,6 +6,7 @@
  */
 
 /** A set of fields that share a word, and the pattern that names them (`Db*`, `*NodeCount`). */
+import { pushTo } from './collections.js';
 export interface FieldGroup { pattern: string; fields: string[] }
 
 /** `DbRetainOnDelete` → `['Db', 'Retain', 'On', 'Delete']`; `VpcCIDR` → `['Vpc', 'CIDR']`; `db_host` → `['db', 'host']`. */
@@ -18,7 +19,7 @@ function sharedKeys(names: readonly string[], keyOf: (w: string[]) => string | n
   const byKey = new Map<string, string[]>();
   for (const name of names) {
     const key = keyOf(words(name));
-    if (key) byKey.set(key, [...(byKey.get(key) ?? []), name]);
+    if (key) pushTo(byKey, key, name);
   }
   for (const [key, members] of byKey) if (members.length < 2) byKey.delete(key);
   return byKey;
@@ -72,7 +73,7 @@ export function methodGroups(names: readonly string[]): FieldGroup[] {
       const w = subjectWords(name);
       // A one-word name (`where`) joins the group its word names; it has no second word.
       const key = w.length > index ? w[index].toLowerCase() : null;
-      if (key) byKey.set(key, [...(byKey.get(key) ?? []), name]);
+      if (key) pushTo(byKey, key, name);
     }
     return [...byKey]
       .filter(([, members]) => members.length >= MIN_METHOD_GROUP)

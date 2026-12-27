@@ -24,6 +24,7 @@ import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import type { Violation } from './types.js';
 import { extractSymbol } from './symbols.js';
 import { canonicalRuleId } from './ruleAliases.js';
+import { pushTo } from './core/collections.js';
 
 export interface FingerprintInput {
   analyzer: string;
@@ -171,7 +172,7 @@ export function recordedPaths(files: Iterable<string>): RecordedPaths {
   for (const file of files) {
     if (!isAbsolute(file)) continue;
     const name = file.slice(file.lastIndexOf('/') + 1);
-    byName.set(name, [...(byName.get(name) ?? []), file]);
+    pushTo(byName, name, file);
   }
   return byName;
 }

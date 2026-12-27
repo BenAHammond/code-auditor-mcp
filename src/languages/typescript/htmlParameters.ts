@@ -19,6 +19,7 @@
 import { walkAST, getNodeText, getFieldNode } from '../adapterBridge.js';
 import type { ASTNode } from '../types.js';
 import { TS_FUNCTION_SCOPES } from './functionNodes.js';
+import { pushTo } from '../../core/collections.js';
 
 const PARAMETER_WRAPPERS = new Set(['required_parameter', 'optional_parameter']);
 
@@ -80,7 +81,7 @@ export function indexParameters(root: ASTNode, sourceCode: string): ParameterInd
       const fn = n.children?.[0];
       if (fn?.type === 'identifier') {
         const name = getNodeText(fn, sourceCode);
-        index.calls.set(name, [...(index.calls.get(name) ?? []), n]);
+        pushTo(index.calls, name, n);
       }
     }
   });

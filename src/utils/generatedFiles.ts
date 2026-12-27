@@ -21,6 +21,7 @@
 import { runGit } from '../git.js';
 import { open } from 'node:fs/promises';
 import { relative } from 'node:path';
+import { pushTo } from '../core/collections.js';
 
 /** The marker line, exactly as the convention defines it. */
 export const GENERATED_MARKER = /^\/\/ Code generated .* DO NOT EDIT\.$/;
@@ -177,7 +178,7 @@ export function gitattributesLines(relativePaths: readonly string[]): string[] {
   const byDir = new Map<string, string[]>();
   for (const p of [...relativePaths].sort()) {
     const dir = p.includes('/') ? p.slice(0, p.lastIndexOf('/')) : '';
-    byDir.set(dir, [...(byDir.get(dir) ?? []), p]);
+    pushTo(byDir, dir, p);
   }
   return [...byDir.entries()].flatMap(([dir, paths]) =>
     paths.length > 1 && dir ? [`${dir}/** linguist-generated`] : paths.map((p) => `${p} linguist-generated`));
@@ -222,7 +223,7 @@ export function collapseClaimedGenerated(
   for (const v of violations) {
     if (!claimed.has(v.file) || !(v.rule in COLLAPSED_IN_CLAIMED_GENERATED)) continue;
     const key = `${v.file}\u0000${v.rule}`;
-    groups.set(key, [...(groups.get(key) ?? []), v]);
+    pushTo(groups, key, v);
   }
   const folded = new Set<object>();
   for (const group of groups.values()) {

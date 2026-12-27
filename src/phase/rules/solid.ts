@@ -22,7 +22,7 @@
 
 import { declareNeeds } from '../languageCoverage.js';
 import { idiomFor, optionalIdiomFor } from '../idioms.js';
-import type { RuleDefinition, Finding, FindingRemedy, ThresholdValues } from '../types.js';
+import type { RuleDefinition, Finding, FindingRemedy } from '../types.js';
 import { remedyOf } from '../types.js';
 import type { FileFunctionSymbol, FileClassSymbol, FileInterfaceSymbol, FunctionBlock } from '../../facts/symbols.js';
 import type { Severity, Resolution } from '../../types.js';

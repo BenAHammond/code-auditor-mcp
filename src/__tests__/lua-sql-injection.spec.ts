@@ -11,6 +11,7 @@ import { join } from 'node:path';
 import { runAudit } from '../auditRunner.js';
 import { initializeLanguages, initParsers } from '../languages/index.js';
 import { isSqlEvidence } from '../languages/sql/sqlAst.js';
+import { allViolations } from '../types.js';
 
 const dirs: string[] = [];
 
@@ -318,7 +319,7 @@ describe('sql-injection-risk on a Lua driver handle whose SQL cannot be read', (
     await mkdir(join(dir, 'src'), { recursive: true });
     await writeFile(join(dir, 'src', 'store.lua'), source, 'utf-8');
     const result = await runAudit({ projectRoot: dir, writeToLedger: false });
-    const lines = Object.values(result.analyzerResults ?? {}).flatMap((r) => r?.violations ?? [])
+    const lines = allViolations(result)
       .filter((v) => v.rule === 'sql-injection-risk').map((v) => v.line);
     return { lines, unproven: result.summary?.unprovenSitesByRule?.['sql-injection-risk'] };
   }

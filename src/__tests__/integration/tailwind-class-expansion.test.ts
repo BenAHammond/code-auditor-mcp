@@ -16,6 +16,7 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'nod
 import { runCliInProcess, type CliResult } from '../../../test/hermetic/cli.js';
 import { initParsers, initializeLanguages } from '../../languages/index.js';
 import { runAudit } from '../../auditRunner.js';
+import { allViolations } from '../../types.js';
 
 beforeAll(async () => {
   initializeLanguages();
@@ -71,7 +72,7 @@ async function expansions(): Promise<Record<string, string[]>> {
     await writeFile(join(dir, 'src', 'All.tsx'), lines.join('\n'));
     const result = await runAudit({ projectRoot: dir, indexFunctions: false, scope: 'all' });
     const out: Record<string, string[]> = Object.fromEntries(CLASSES.map((c) => [c, []]));
-    for (const v of Object.values(result.analyzerResults ?? {}).flatMap((a) => a.violations ?? []).filter((x) => x.rule === 'raw')) {
+    for (const v of allViolations(result).filter((x) => x.rule === 'raw')) {
       const m = /CSS property "([^"]+)" has raw value "([^"]*)"/.exec(v.message);
       const cls = CLASSES[(v.line ?? 0) - first];
       if (m && cls) out[cls].push(`${m[1]}=${m[2]}`);

@@ -32,6 +32,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import path from 'node:path';
 import type { SyntaxNode } from '../tree-sitter/syntaxTree.js';
 import { luaVariablePath, type LuaFunctionEntry } from './luaSyntax.js';
+import { pushTo } from '../../core/collections.js';
 
 /** A `require` with a literal module name. */
 export interface LuaRequire {
@@ -562,7 +563,7 @@ export function readTocLoads(projectRoot: string, corpusFiles: readonly string[]
   const lowerIndex = new Map<string, string[]>();
   for (const f of luaFiles) {
     const key = f.toLowerCase();
-    lowerIndex.set(key, [...(lowerIndex.get(key) ?? []), f]);
+    pushTo(lowerIndex, key, f);
   }
 
   const loaded = new Set<string>();

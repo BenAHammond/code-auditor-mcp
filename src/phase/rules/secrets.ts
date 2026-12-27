@@ -27,6 +27,7 @@ import { RULE_REGISTRY } from '../../analyzers/ruleRegistry.js';
 import { classifySecret, credentialFormat, isCredentialName, isCredentialSelector, isDocumentedExample, type SecretEvidence } from '../../analyzers/secretEvidence.js';
 import { isEnvFileName } from '../../utils/globLists.js';
 import { unquote } from '../../core/quotes.js';
+import { pushTo } from '../../core/collections.js';
 
 const META = RULE_REGISTRY['hardcoded-secret'];
 
@@ -110,7 +111,7 @@ function detectHardcodedSecret(
   const report = (site: { file: string; line: number; column: number; endLine?: number }, name: string | undefined, value: string, evidence: SecretEvidence, selector?: string): void => {
     if (reportedWithin(site.file, value, site.line)) return;
     const key = `${site.file}\0${value}`;
-    reported.set(key, [...(reported.get(key) ?? []), [site.line, site.endLine ?? site.line] as const]);
+    pushTo(reported, key, [site.line, site.endLine ?? site.line] as const);
     findings.push(makeFinding(site, name, value, evidence, selector));
   };
   const emit = (c: { file: string; line: number; column: number }, disposition: string): void => {

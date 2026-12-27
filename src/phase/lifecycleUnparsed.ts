@@ -19,6 +19,7 @@ import type { Finding, SchemaDeclaration } from './types.js';
 import type { UnparseableSql } from '../analyzers/universal/schema/codeAnalysis.js';
 import type { CoverageDiagnostic } from '../types.js';
 import { SQL_WRITE_TARGET_PHRASE } from '../core/sqlWriteVerbs.js';
+import { pushTo } from '../core/collections.js';
 
 /** The rules whose verdict is an absence across every statement in the corpus. */
 export const LIFECYCLE_RULES: ReadonlySet<string> = new Set([
@@ -148,7 +149,7 @@ export function withholdUnknownOverUnparsedDdl(
       kept.push(f);
       continue;
     }
-    withheldAt.set(decl.table, [...(withheldAt.get(decl.table) ?? []), { file: f.file, line: f.line }]);
+    pushTo(withheldAt, decl.table, { file: f.file, line: f.line });
   }
   const diagnostics: CoverageDiagnostic[] = unparsed.map((u) => ({
     analyzerName: 'schema',

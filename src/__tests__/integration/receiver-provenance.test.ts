@@ -36,6 +36,7 @@ import { tmpdir } from 'os';
 import { join } from 'path';
 import { initParsers, initializeLanguages } from '../../languages/index.js';
 import { runAudit } from '../../auditRunner.js';
+import { allViolations } from '../../types.js';
 
 /** A function that calls `call` (no SQL text) once per id. */
 const loop = (header: string, params: string, call: string): string =>
@@ -95,7 +96,7 @@ async function audit(root: string, files: Record<string, string>): Promise<{ loo
     await writeFile(join(root, rel), text);
   }
   const result = await runAudit({ projectRoot: root, indexFunctions: false, scope: 'all' });
-  const violations = Object.values(result.analyzerResults ?? {}).flatMap((a) => a.violations ?? []);
+  const violations = allViolations(result);
   return {
     loops: [...new Set(violations.filter((v) => v.rule === 'loop-query').map((v) => v.file.slice(root.length + 1)))].sort(),
     tables: [...new Set(violations.filter((v) => v.rule === 'unknown-table').map((v) => (v.message.match(/'([^']+)'/) ?? [])[1]))].sort(),

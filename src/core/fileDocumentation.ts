@@ -7,6 +7,7 @@
 
 import type { FileHeaderFact } from '../facts/documentation.js';
 import { DISMISS_WITH_REASON } from './remedies.js';
+import { pushTo } from './collections.js';
 
 /** One undocumented unit, anchored at a file's first line. */
 export interface UndocumentedUnit {
@@ -34,7 +35,7 @@ export function undocumentedUnits(facts: readonly FileHeaderFact[], explicit: bo
   for (const fact of facts) {
     if (!fact.inUnit || !(explicit ?? fact.expectedByDefault)) continue;
     const key = `${fact.unitKind}\0${fact.unit}`;
-    units.set(key, [...(units.get(key) ?? []), fact]);
+    pushTo(units, key, fact);
   }
   const out: UndocumentedUnit[] = [];
   for (const files of units.values()) {

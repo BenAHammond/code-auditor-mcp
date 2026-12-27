@@ -62,6 +62,7 @@ import {
 } from '../../analyzers/universal/styleScale.js';
 import { DISMISS_COMMAND, DISMISS_WITH_REASON } from '../../core/remedies.js';
 import { editDistance } from '../../core/editDistance.js';
+import { pushTo } from '../../core/collections.js';
 
 const META = RULE_REGISTRY;
 
@@ -596,7 +597,7 @@ export function buildTokenValueMap(
     if (VAR_REFERENCE.test(key)) continue;
     const normalizedTokenVal = normalizeValue(t.value, '__token__');
     const entry = { name: t.name, valueType: normalizedTokenVal?.type ?? null };
-    tokenValueMap.set(key, [...(tokenValueMap.get(key) ?? []), entry]);
+    pushTo(tokenValueMap, key, entry);
   }
   return tokenValueMap;
 }
@@ -792,7 +793,7 @@ function flagPropertyValueFragmentation(
     if (d.token_ref) continue;
     const key = `${d.property}::${d.normalized_value ?? d.raw_value}`;
     const byMechanism = groups.get(key) ?? new Map<string, StyleDeclRow[]>();
-    byMechanism.set(d.mechanism, [...(byMechanism.get(d.mechanism) ?? []), d]);
+    pushTo(byMechanism, d.mechanism, d);
     groups.set(key, byMechanism);
   }
 
@@ -1108,7 +1109,7 @@ function detectDeclarationSetSimilarity(
   // Rules in different at-rule contexts cannot be merged into one rule, so
   // only blocks in the same context are compared.
   const byVariant = new Map<string, DeclarationBlock[]>();
-  for (const b of blockEntries) byVariant.set(b.variant, [...(byVariant.get(b.variant) ?? []), b]);
+  for (const b of blockEntries) pushTo(byVariant, b.variant, b);
   return [...byVariant.values()].flatMap((blocks) => flagSimilarBlockPairs(blocks, cfg.declarationSetSimilarityThreshold, report));
 }
 
@@ -1234,7 +1235,8 @@ function scaleScopes(files: readonly StyleDeclarationsFile[]): Array<{ files: St
   for (const f of files) {
     const rows = flattenTokens([f]);
     if (rows.length === 0) continue;
-    tokensByRoot.set(rootOf(f), [...(tokensByRoot.get(rootOf(f)) ?? []), ...rows]);
+    const rootKey = rootOf(f);
+    for (const row of rows) pushTo(tokensByRoot, rootKey, row);
     for (const t of rows) rootsOfToken.set(t.name, (rootsOfToken.get(t.name) ?? new Set()).add(rootOf(f)));
   }
   const groups = new Map<string, { files: StyleDeclarationsFile[]; tokens: StyleTokenRow[] }>();

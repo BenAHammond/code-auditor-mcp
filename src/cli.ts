@@ -26,7 +26,7 @@ import { askDismissalConsent, falsePositiveIssueUrl, shouldAskConsent } from './
 import { resolveTelemetryConfig, signatureForFinding, buildTelemetryPayload, formatTelemetryPreview, sendTelemetry, languageHint, telemetryStatus, telemetryEnable, telemetryDisable, postJson } from './telemetry.js';
 import { getInstallId } from './installConfig.js';
 import { computeGatingDecision } from './enforcement/gate.js';
-import { BLOCKING_SEVERITIES, SEVERITIES, type Severity, type AuditScope, type SearchOptions, type AuditResult, type Violation } from './types.js';
+import { BLOCKING_SEVERITIES, SEVERITIES, type Severity, type AuditScope, type SearchOptions, type AuditResult, type Violation, allViolations } from './types.js';
 import { rankFilesByPriority, orderFindingsWithinFile } from './nextFile.js';
 import { runNextFile } from './nextFileIncremental.js';
 import { describeSqliteBackend } from './sqlite/driver.js';
@@ -1533,7 +1533,7 @@ async function findingByFingerprint(projectRoot: string, fingerprintArg: string)
   const resolved = await resolveFingerprint(fingerprintArg, async (scope) => {
     await initParsers();
     const result = await createAuditRunner({ projectRoot, ...(scope === 'changed' ? { scope: 'git:HEAD' as AuditScope } : {}) }).run();
-    return Object.values(result.analyzerResults).flatMap((r) => r?.violations ?? []);
+    return allViolations(result);
   }, recorded);
   const match = resolved?.finding;
   if (!match) {

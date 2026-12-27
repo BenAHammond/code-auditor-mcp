@@ -9,7 +9,7 @@ import path from 'path';
 import { runGit, withGitMemo } from './git.js';
 import { randomUUID } from 'node:crypto';
 import os from 'node:os';
-import { AuditResult, AuditRunnerOptions, AnalyzerResult, Violation, AuditProgress, FunctionMetadata, AuditResultScope, AuditScope, AuditAbortedError, type RuleCoverage, type InputPresence, type FileAccountingSummary, type PipelineConfig, type IndexHandle, type Stage2Visitor, type Stage3Reducer, type Stage4Reducer, type TestCoverageReport, type DeadCluster, type SizeDistribution, type CoverageDiagnostic, type ConventionMiningConfig } from './types.js';
+import { AuditResult, AuditRunnerOptions, AnalyzerResult, Violation, AuditProgress, FunctionMetadata, AuditResultScope, AuditScope, AuditAbortedError, type RuleCoverage, type InputPresence, type FileAccountingSummary, type PipelineConfig, type IndexHandle, type Stage2Visitor, type Stage3Reducer, type Stage4Reducer, type TestCoverageReport, type DeadCluster, type SizeDistribution, type CoverageDiagnostic, type ConventionMiningConfig, allViolations } from './types.js';
 import { discoverFiles, discoverFilesDetailed, getSourceExtensions, sourceExtensionOf } from './utils/fileDiscovery.js';
 import { compileGlobList } from './utils/globLists.js';
 import { FileAccounting } from './services/fileAccounting.js';
@@ -81,6 +81,7 @@ import { LanguageRegistry } from './languages/LanguageRegistry.js';
 import { initParsers } from './languages/tree-sitter/parser.js';
 import { escapeRegExp } from './core/regex.js';
 import { mergeAnalyzerConfigs } from './config/analyzerConfigLayers.js';
+import { pushTo } from './core/collections.js';
 const TOOL_VERSION = PACKAGE_VERSION;
 
 // Initialize the canonical language system once
@@ -1479,7 +1480,7 @@ async function runPhaseModelStage(inputs: {
     const byAnalyzer = new Map<string, Violation[]>();
     for (const f of phaseFindings) {
       const violation = phaseFindingToViolation(f, resolveFileProfile(f.file), root);
-      byAnalyzer.set(violation.analyzer, [...(byAnalyzer.get(violation.analyzer) ?? []), violation]);
+      pushTo(byAnalyzer, violation.analyzer, violation);
     }
     for (const [analyzer, violations] of byAnalyzer) {
       if (analyzerResults[analyzer]) {
@@ -1910,7 +1911,7 @@ async function runPipelineStage(inputs: {
 function recordReportedFindings(index: CodeIndexDB | undefined, result: AuditResult, projectRoot: string): void {
   if (!index) return;
   try {
-    const findings = Object.values(result.analyzerResults).flatMap((r) => r?.violations ?? []).map((v) => ({
+    const findings = allViolations(result).map((v) => ({
       fingerprints: fingerprintCandidates(v),
       finding: { analyzer: v.analyzer, rule: v.rule, file: v.file, symbol: v.symbol, line: v.line, column: v.column, severity: v.severity },
     }));

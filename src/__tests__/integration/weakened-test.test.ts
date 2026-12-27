@@ -15,10 +15,11 @@ import type { AuditResult } from '../../types.js';
 import { findingsOf } from '../../../test/hermetic/audit.js';
 import { initializeLanguages } from '../../languages/index.js';
 import { initParsers } from '../../languages/tree-sitter/parser.js';
+import { allViolations } from '../../types.js';
 
 type Violation = { rule?: string; file: string; line: number; message: string };
 const violationsOf = (result: { analyzerResults?: Record<string, { violations?: Violation[] }> }): Violation[] =>
-  Object.values(result.analyzerResults ?? {}).flatMap((a) => a.violations ?? []);
+  allViolations(result);
 
 const ASSERTION = '  expect(price(2)).toBe(4);';
 /** What the canned `git rev-parse --verify` answers. */

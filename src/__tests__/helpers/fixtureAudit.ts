@@ -10,6 +10,7 @@ import { mkdtemp, cp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { createAuditRunner } from '../../auditRunner.js';
 import type { Violation } from '../../types.js';
+import { allViolations } from '../../types.js';
 
 /**
  * Audit one fixture and return its findings as sorted
@@ -24,7 +25,7 @@ export async function auditFixture(root: string, fixture: string): Promise<strin
   try {
     await cp(join(root, fixture), tmp, { recursive: true });
     const result = await createAuditRunner({ projectRoot: tmp, writeToLedger: false }).run();
-    const all: Violation[] = Object.values(result.analyzerResults).flatMap((r) => r.violations ?? []);
+    const all: Violation[] = allViolations(result);
     return all
       .map((v) => {
         const file = v.file ? relative(tmp, v.file) : '(no file)';

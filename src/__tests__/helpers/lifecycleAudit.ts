@@ -9,6 +9,7 @@ import { join } from 'node:path';
 import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { createAuditRunner } from '../../auditRunner.js';
+import { allViolations } from '../../types.js';
 
 /** One unresolved-query diagnostic, its file relative to the fixture root. */
 export interface UnresolvedSite {
@@ -45,7 +46,7 @@ export async function auditLifecycle(files: Record<string, string>, prefix: stri
       .filter((d) => d.kind === 'unresolved-query' && typeof d.file === 'string')
       .map((d) => ({ file: String(d.file).slice(tmp.length + 1), line: Number(d.line), identifier: String(d.details?.identifier) }))
       .sort((a, b) => a.file.localeCompare(b.file) || a.line - b.line);
-    const violations = Object.values(result.analyzerResults).flatMap((r) => r.violations ?? []);
+    const violations = allViolations(result);
     const readNeverWritten = [
       ...new Set(
         violations

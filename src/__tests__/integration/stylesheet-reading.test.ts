@@ -18,6 +18,7 @@ import { tmpdir } from 'os';
 import { join } from 'path';
 import { initParsers, initializeLanguages } from '../../languages/index.js';
 import { runAudit } from '../../auditRunner.js';
+import { allViolations } from '../../types.js';
 
 /** The properties the invariant watches: only the declaration fixture sets them. */
 const WATCHED = ['color', 'opacity', 'display', 'font-size', 'apply'];
@@ -160,7 +161,7 @@ async function read(): Promise<Reading> {
     await writeFile(join(dir, rel), text);
   }
   const result = await runAudit({ projectRoot: dir, indexFunctions: false, scope: 'all' });
-  const violations = Object.values(result.analyzerResults ?? {}).flatMap((a) => a.violations ?? []);
+  const violations = allViolations(result);
   const declarations = violations
     .filter((v) => v.rule === 'raw' && v.file.endsWith('declarations.css'))
     .map((v) => {

@@ -13,6 +13,7 @@ import { mkdtemp, mkdir, writeFile, rm, realpath } from 'fs/promises';
 import { tmpdir } from 'os';
 import { join } from 'path';
 import { runAudit } from '../../index.js';
+import { allViolations } from '../../types.js';
 
 let project: string;
 
@@ -30,7 +31,7 @@ describe('runAudit as a library call', () => {
 
     const cov = result.metadata.coverage?.find((c) => c.ruleId === 'unreferenced-module');
     expect(cov?.state).toBe('fired');
-    const files = Object.values(result.analyzerResults).flatMap((r) => r.violations)
+    const files = allViolations(result)
       .filter((v) => v.rule === 'unreferenced-module').map((v) => v.file.slice(project.length + 1));
     expect(files).toEqual(['src/orphan.ts']);
   }, 60_000);

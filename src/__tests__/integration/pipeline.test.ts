@@ -24,6 +24,7 @@ import {
   loadBaseline,
   matchFindings,
 } from '../../baseline.js';
+import { allViolations } from '../../types.js';
 
 // ── Module-level setup ─────────────────────────────────────────────────────────
 
@@ -167,7 +168,7 @@ describe('R6.1 — baseline suppresses known findings (real audit pipeline)', ()
     const documentationViolations = result1.analyzerResults['documentation']?.violations ?? [];
     expect(documentationViolations.length, 'Step 1: one undocumented function → one documentation violation').toBe(1);
 
-    const allViolations1 = Object.values(result1.analyzerResults).flatMap((r) => r.violations);
+    const allViolations1 = allViolations(result1);
     const baseline = createBaselineFromFindings(allViolations1, {
       toolVersion: '3.4.8',
       totalFindings: allViolations1.length,

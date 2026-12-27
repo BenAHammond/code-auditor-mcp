@@ -13,6 +13,7 @@
 
 import type { ConcurrencyPrimitivesFact } from '../facts/concurrency.js';
 import { methodsByType } from './receiverMethods.js';
+import { pushTo } from './collections.js';
 
 type Method = ConcurrencyPrimitivesFact;
 
@@ -45,7 +46,7 @@ export function goroutineMapWrites(facts: readonly Method[]): GoroutineMapWrite[
     const byName = new Map(methods.map((m) => [m.name, m]));
     // Every write site of each field, goroutine literals included.
     const writers = new Map<string, Site[]>();
-    const addSite = (field: string, site: Site) => writers.set(field, [...(writers.get(field) ?? []), site]);
+    const addSite = (field: string, site: Site) => pushTo(writers, field, site);
     for (const m of methods) {
       for (const w of m.access.mapWrites ?? []) addSite(w.field, { method: m, line: w.line });
       for (const g of m.access.goroutines ?? []) for (const w of g.writes) addSite(w.field, { method: m, line: w.line });

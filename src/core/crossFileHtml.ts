@@ -6,6 +6,7 @@
 import type { SecurityCandidate } from '../facts/security.js';
 import type { FunctionIndexFact } from '../facts/functionIndex.js';
 import { pathBelow } from './paths.js';
+import { pushTo } from './collections.js';
 
 /**
  * Templates another file's sink reaches: each `html-sink-call` (a sink-reaching
@@ -30,7 +31,7 @@ export function crossFileHtmlCandidates(
   for (const c of candidates) {
     if (c.kind !== 'html-export-template') continue;
     const key = `${c.file}\0${c.fn}`;
-    templates.set(key, [...(templates.get(key) ?? []), c]);
+    pushTo(templates, key, c);
   }
   if (templates.size === 0) return [];
   const out = new Map<string, SecurityCandidate>();

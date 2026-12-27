@@ -12,6 +12,7 @@ import { tmpdir } from 'os';
 import { join } from 'path';
 import { initParsers, initializeLanguages } from '../../languages/index.js';
 import { runAudit } from '../../auditRunner.js';
+import { allViolations } from '../../types.js';
 
 beforeAll(async () => {
   initializeLanguages();
@@ -49,7 +50,7 @@ async function messages(withMessage: boolean): Promise<Record<string, string[]>>
     }
     const result = await runAudit({ projectRoot: dir, indexFunctions: false, scope: 'all' });
     const out: Record<string, string[]> = {};
-    for (const v of Object.values(result.analyzerResults ?? {}).flatMap((a) => a.violations ?? [])) {
+    for (const v of allViolations(result)) {
       if (rules.some((r) => r.id === v.rule)) (out[v.rule] ??= []).push(v.message);
     }
     for (const k of Object.keys(out)) out[k] = [...new Set(out[k])].sort();

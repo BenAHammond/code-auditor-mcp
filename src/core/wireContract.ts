@@ -13,6 +13,7 @@
  */
 
 import type { WireField, WireSchema, WireSchemaFact } from '../facts/wireSchema.js';
+import { pushTo } from './collections.js';
 
 /** The three rules this check reports. */
 export type ContractRule = 'schema-field-mismatch' | 'missing-field' | 'extra-field';
@@ -171,11 +172,11 @@ export function sharedFieldShare(a: Pick<ContractShape, 'fields'>, b: Pick<Contr
  */
 export function crossLanguagePairs<S extends Pick<ContractShape, 'name' | 'language' | 'fields'>>(shapes: readonly S[]): Array<[S, S]> {
   const groups = new Map<string, S[]>();
-  for (const s of shapes) groups.set(fold(s.name), [...(groups.get(fold(s.name)) ?? []), s]);
+  for (const s of shapes) pushTo(groups, fold(s.name), s);
   const pairs: Array<[S, S]> = [];
   for (const group of groups.values()) {
     const byLanguage = new Map<string, S[]>();
-    for (const s of group) byLanguage.set(s.language, [...(byLanguage.get(s.language) ?? []), s]);
+    for (const s of group) pushTo(byLanguage, s.language, s);
     if (byLanguage.size < 2) continue;
     const [references, ...others] = [...byLanguage.values()];
     for (const candidates of others) {

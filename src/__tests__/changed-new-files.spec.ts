@@ -16,6 +16,7 @@ import { runAudit } from '../auditRunner.js';
 import { CodeIndexDB } from '../codeIndexDB.js';
 import { initializeLanguages, initParsers } from '../languages/index.js';
 import { fakeGit, resetGit } from '../../test/hermetic/git.js';
+import { allViolations } from '../types.js';
 
 const scratchDirs: string[] = [];
 const prevDataDir = process.env.CODE_AUDITOR_DATA_DIR;
@@ -78,7 +79,7 @@ function addedDiff(rel: string, line: number): string {
 /** The type-escape lines a bare `changed` reports per file (relative path). */
 async function bareChanged(dir: string): Promise<{ lines: string[]; kinds: string[] }> {
   const result = await runAudit({ projectRoot: dir, scope: 'changed', writeToLedger: false });
-  const lines = Object.values(result.analyzerResults ?? {}).flatMap((r) => r?.violations ?? [])
+  const lines = allViolations(result)
     .filter((v) => v.rule === 'type-escape').map((v) => `${relative(dir, v.file)}:${v.line}`);
   return { lines, kinds: (result.metadata?.diagnostics ?? []).map((d) => d.kind) };
 }

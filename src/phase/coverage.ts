@@ -42,6 +42,7 @@ import { readingArms, armFor, LANGUAGE_FORMATS, type LanguageCoverageShape, type
 import type { FactKind, Finding, RuleDefinition } from './types.js';
 import type { Format } from '../facts/format.js';
 import type { RuleCoverage } from '../types.js';
+import { pushTo } from '../core/collections.js';
 
 /** Producer availability: the formats each *file* fact kind can be supplied by. */
 function producerFormats(kind: FactKind): ReadonlySet<Format> {
@@ -246,7 +247,7 @@ export function languagesPartlyCovered(
  */
 export function analyzersNotRunForLanguage(coverage: readonly RuleCoverage[]): Map<string, string> {
   const byGroup = new Map<string, RuleCoverage[]>();
-  for (const c of coverage) byGroup.set(c.analyzer, [...(byGroup.get(c.analyzer) ?? []), c]);
+  for (const c of coverage) pushTo(byGroup, c.analyzer, c);
   const out = new Map<string, string>();
   for (const [group, rules] of byGroup) {
     if (!rules.every((c) => c.state === 'unsupported' || c.state === 'notApplicable')) continue;

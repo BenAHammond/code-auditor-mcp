@@ -19,6 +19,7 @@ import type { ASTNode } from '../types.js';
 import type { DroppedError } from '../../facts/errors.js';
 import { TS_FUNCTION_SCOPES } from './functionNodes.js';
 import { nodeText } from '../astText.js';
+import { pushTo } from '../../core/collections.js';
 export type { DroppedError };
 
 const IO_MODULES = new Set(['fs', 'fs/promises', 'child_process', 'net', 'http', 'https', 'dns', 'dns/promises']);
@@ -203,7 +204,7 @@ export function findDroppedErrors(root: ASTNode, source: string): DroppedError[]
         }
         if (n.type === 'identifier') {
           const key = nodeText(source, n);
-          names.set(key, [...(names.get(key) ?? []), n]);
+          pushTo(names, key, n);
         }
         if (n.type === 'call_expression') {
           const dropped = promiseCatch(n, source);

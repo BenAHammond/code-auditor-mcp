@@ -10,6 +10,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fakeGit } from '../../../test/hermetic/git.js';
 import { runAudit } from '../../auditRunner.js';
+import { allViolations } from '../../types.js';
 
 let dir = '';
 
@@ -17,7 +18,7 @@ type Violation = { rule?: string; severity?: string; file: string; line: number 
 
 /** Every violation of an audit result, across its analyzers. */
 const violationsOf = (result: { analyzerResults?: Record<string, { violations?: Violation[] }> }): Violation[] =>
-  Object.values(result.analyzerResults ?? {}).flatMap((a) => a.violations ?? []);
+  allViolations(result);
 
 /** The working tree's edit against HEAD, as `git diff -U0` prints it per file. */
 const DIFFS: Record<string, string> = {

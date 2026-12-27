@@ -24,6 +24,7 @@ import { tmpdir } from 'os';
 import { join } from 'path';
 import { initParsers, initializeLanguages } from '../../languages/index.js';
 import { runAudit } from '../../auditRunner.js';
+import { allViolations } from '../../types.js';
 
 const EXPORT = 'export const x = 1;\n';
 
@@ -112,7 +113,7 @@ describe('which file each import specifier resolves to', () => {
       await writeFile(join(dir, rel), text);
     }
     const result = await runAudit({ projectRoot: dir, indexFunctions: false, scope: 'all' });
-    const violations = Object.values(result.analyzerResults ?? {}).flatMap((a) => a.violations ?? []);
+    const violations = allViolations(result);
     const rel = (f: string): string => f.replace(`${dir}/`, '');
     unreferenced = [...new Set(violations.filter((v) => v.rule === 'unreferenced-module').map((v) => rel(v.file)))].sort();
     boundary = violations.filter((v) => v.rule === 'no-dir').map((v) => `${rel(v.file)}:${v.line}`);

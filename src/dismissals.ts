@@ -21,6 +21,7 @@ import { fingerprint, buildFingerprintInput, fingerprintCandidates, recordedPath
 import { canonicalRuleId } from './ruleAliases.js';
 import { extractSymbol } from './symbols.js';
 import type { AuditResult, Violation } from './types.js';
+import { allViolations } from './types.js';
 
 // ── Types ────────────────────────────────────────────────────────────────────
 
@@ -192,7 +193,7 @@ export function applyDismissals(result: AuditResult, projectRoot: string): void 
   result.summary.dismissed = 0;
   if (!dismissals) return;
 
-  const violations = Object.values(result.analyzerResults).flatMap((r) => r.violations);
+  const violations = allViolations(result);
   const { dismissed } = matchDismissals(violations, dismissals);
 
   for (const v of dismissed) {
