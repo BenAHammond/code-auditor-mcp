@@ -13,12 +13,7 @@
  * unresolved-import pass, but rehydrates the extract projections through the
  * same seam the file producer extracted them with
  * (`resolutionFor(format).classify(extract, …)`), so each file's within-file
- * provenance is computed once, from its projection, by construction. The
- * legacy `resolveCorpusReceivers` path and its
- * `spec70-receiver-provenance-parity.spec.ts` are deleted; the remaining pins
- * are `spec70-ts-within-file-parity.spec.ts`,
- * `spec70-classify-build-provenance-parity.spec.ts`, and
- * `spec70-unresolved-query-parity.spec.ts`.
+ * provenance is computed once, from its projection, by construction.
  */
 
 import path from 'node:path';

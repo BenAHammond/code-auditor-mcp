@@ -27,7 +27,7 @@
  * `file` and runs its filter → dedupe → compare within one file (a block in file
  * A is never compared against a block in file B).
  *
- * Lua (`lua` producers in `luaDuplication.ts`) is read by two of these rules,
+ * Lua (`lua` producers in `languages/lua/duplication.ts`) is read by two of these rules,
  * `duplicate-string-literal` and `dry/duplicate`, and unlike TS it is compared
  * ACROSS files: a Lua addon shares one namespace table across its files, and
  * the copy that drifts is the one in the other file. The Lua arms skip test
