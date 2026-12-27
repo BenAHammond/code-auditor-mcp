@@ -2,6 +2,7 @@
 
 // ── Bootstrap: parse --data-dir before any module loads CodeIndexDB ──────────
 import path from 'node:path';
+import { indexAuditFunctions, auditCodeMap } from './mcpAuditIndexing.js';
 
 let autoIndexPath: string | undefined;
 let uiMode = false;
@@ -72,9 +73,8 @@ import { fileURLToPath } from 'node:url';
 
 import { createAuditRunner } from './auditRunner.js';
 import { readHookNotice } from './hookLog.js';
-import type { AuditResult, AuditScope, FunctionMetadata, Severity } from './types.js';
-import { searchFunctions, findDefinition, syncFileIndex, getDatabase } from './codeIndexService.js';
-import { CodeMapGenerator } from './services/CodeMapGenerator.js';
+import type { AuditResult, AuditScope, Severity } from './types.js';
+import { searchFunctions, findDefinition, getDatabase } from './codeIndexService.js';
 import { ConfigGeneratorFactory } from './generators/ConfigGeneratorFactory.js';
 import { resolveConfigGenerateDir } from './config/configGeneratePath.js';
 import { telemetryStatus, telemetryEnable, telemetryDisable } from './telemetry.js';
@@ -99,7 +99,6 @@ const originalConsoleError = console.error;
 // share one source.
 const OPTION_ANALYZER_OVERRIDES = 'Analyzer-specific configuration overrides.';
 const PROJECT_ROOT_DESCRIPTION = 'Project root.';
-
 
 let logStream: any = null;
 if (IS_DEV_MODE) {
@@ -319,22 +318,11 @@ const auditActions: ActionDefinition[] = [
           ...settings,
         }).run();
 
-        if (indexFunctions && auditResult.metadata.fileToFunctionsMap) {
-          try {
-            for (const [filePath, functions] of Object.entries(
-              auditResult.metadata.fileToFunctionsMap,
-            )) {
-              await syncFileIndex(auditPath, filePath, functions as FunctionMetadata[]);
-            }
-          } catch {
-            // indexing is best-effort for sync audit
-          }
-        }
-
         // Stored like `audit start`'s result, in the audited project's index, so
         // `tasks from_audit` and the other readers of "the last audit" see it.
         const store = CodeIndexDB.getInstance(undefined, auditPath);
         await store.initialize();
+        const indexing = indexFunctions ? await indexAuditFunctions(store, auditResult) : null;
         await store.auditResults.storeAuditResults(auditResult, auditPath);
 
         // Hook-liveness notice — a top-level notice, not a per-file finding. A
@@ -347,6 +335,7 @@ const auditActions: ActionDefinition[] = [
           summary: auditResult.summary,
           violations: auditResult.analyzerResults,
           metadata: auditResult.metadata,
+          ...(indexing && !indexing.success ? { functionIndexing: indexing } : {}),
           ...(hookNotice ? { hookNotice } : {}),
           guidance:
             'The audit takes readings, not verdicts. Severity is urgency — how fast a defect bites, never whether you may ignore it; there is no "noise" tier. Work criticals first, then severe, then high. The coverage panel tells you what was actually measured. Documentation readings (missing JSDoc) are maintainability gaps. If you decline a reading, record why instead of silently dismissing it.',
@@ -552,63 +541,8 @@ const auditActions: ActionDefinition[] = [
       }).run();
       const healthScore = calculateHealthScore(auditResult);
 
-      let indexingResult: any = null;
-      if (indexFunctions && auditResult.metadata.fileToFunctionsMap) {
-        try {
-          const syncStats = { added: 0, updated: 0, removed: 0 };
-          for (const [filePath, functions] of Object.entries(
-            auditResult.metadata.fileToFunctionsMap,
-          )) {
-            const fileStats = await syncFileIndex(auditPath, filePath, functions as FunctionMetadata[]);
-            syncStats.added += fileStats.added;
-            syncStats.updated += fileStats.updated;
-            syncStats.removed += fileStats.removed;
-          }
-          indexingResult = {
-            success: true,
-            registered: syncStats.added + syncStats.updated,
-            failed: 0,
-            syncStats,
-          };
-        } catch {
-          // best-effort
-        }
-      }
-
-      let codeMapResult: any = null;
-      if (generateCodeMap && indexingResult && indexingResult.success) {
-        try {
-          const mapGenerator = new CodeMapGenerator();
-          const mapOptions = {
-            includeComplexity: true,
-            includeDocumentation: true,
-            includeDependencies: true,
-            includeUsage: false,
-            groupByDirectory: true,
-            maxDepth: 8,
-            showUnusedImports: true,
-            minComplexity: 7,
-          };
-          const files = Object.keys(auditResult.metadata.fileToFunctionsMap || {});
-          const paginatedResult = await mapGenerator.generatePaginatedCodeMap(auditPath, {
-            ...mapOptions,
-            includeDocumentation: files.length > 0,
-          });
-          codeMapResult = {
-            success: true,
-            mapId: paginatedResult.mapId,
-            summary: paginatedResult.summary,
-            quickPreview: paginatedResult.quickPreview,
-            sections: paginatedResult.summary.sectionsAvailable,
-            documentationCoverage: paginatedResult.summary.stats.documentationCoverage,
-          };
-        } catch (error) {
-          codeMapResult = {
-            success: false,
-            error: error instanceof Error ? error.message : 'Failed to generate code map',
-          };
-        }
-      }
+      const indexingResult = indexFunctions ? await indexAuditFunctions(await getDatabase(auditPath), auditResult) : null;
+      const codeMapResult = generateCodeMap && indexingResult?.success ? await auditCodeMap(auditPath, auditResult) : null;
 
       return {
         healthScore,

@@ -7,18 +7,16 @@
 
 import { createAuditRunner } from './auditRunner.js';
 import type { Severity, AuditResult, AuditRunnerOptions, Violation } from './types.js';
-import { searchFunctions, findDefinition, syncFileIndex } from './codeIndexService.js';
-import { CodeMapGenerator } from './services/CodeMapGenerator.js';
+import { searchFunctions, findDefinition, getDatabase } from './codeIndexService.js';
 import { DEFAULT_HEALTH_SCORE_THRESHOLD } from './config/defaults.js';
 import { CodeIndexDB } from './codeIndexDB.js';
 import { errorMessage } from './utils/errorMessage.js';
 import { buildDiscoveryQueries, normalizeDialect } from './mcp-tools/discoveryQueries.js';
 
 import path from 'node:path';
-import chalk from 'chalk';
 import { assertAuditPathExists } from './mcpToolErrors.js';
 import { storedAuditSettings } from './mcp-tools/storedAuditSettings.js';
-
+import { indexAuditFunctions, auditCodeMap } from './mcpAuditIndexing.js';
 
 export interface ToolParameter {
   name: string;
@@ -439,103 +437,6 @@ export const uiTools: Tool[] = [
   },
 ];
 
-/** Result of the post-audit indexing + code-map step, or null when skipped. */
-interface IndexingAndCodeMap {
-  indexingResult: any;
-  codeMapResult: any;
-}
-
-/**
- * After a full audit, optionally sync the discovered functions into the
- * audited project's code index and generate a paginated code map from it.
- *
- * @param auditResult - The completed audit whose metadata holds the file→function map.
- * @param projectRoot - The audited project: its index is the one written and mapped.
- * @param indexFunctions - Whether function indexing was requested.
- * @param generateCodeMap - Whether code-map generation was requested.
- * @param maxDepth - Maximum code-map depth.
- * @returns The indexing and code-map results (null for any skipped step).
- */
-async function runIndexingAndCodeMap(
-  auditResult: AuditResult,
-  projectRoot: string,
-  indexFunctions: boolean,
-  generateCodeMap: boolean,
-  maxDepth: number,
-): Promise<IndexingAndCodeMap> {
-  // Handle function indexing if enabled and functions were collected
-  let indexingResult = null;
-  if (indexFunctions && auditResult.metadata.fileToFunctionsMap) {
-    try {
-      const syncStats = { added: 0, updated: 0, removed: 0 };
-
-      // Sync each file's functions to handle additions, updates, and removals
-      for (const [filePath, functions] of Object.entries(auditResult.metadata.fileToFunctionsMap)) {
-        const fileStats = await syncFileIndex(projectRoot, filePath, functions);
-        syncStats.added += fileStats.added;
-        syncStats.updated += fileStats.updated;
-        syncStats.removed += fileStats.removed;
-      }
-
-      indexingResult = {
-        success: true,
-        registered: syncStats.added + syncStats.updated,
-        failed: 0,
-        syncStats
-      };
-
-      console.error(chalk.blue('[INFO]'), `Synced functions: ${syncStats.added} added, ${syncStats.updated} updated, ${syncStats.removed} removed`);
-    } catch (error) {
-      console.error(chalk.yellow('[WARN]'), 'Failed to sync functions:', error);
-    }
-  }
-
-  // Generate code map if requested and functions were indexed
-  let codeMapResult = null;
-  if (generateCodeMap && indexingResult && indexingResult.success) {
-    try {
-      const mapGenerator = new CodeMapGenerator();
-      const mapOptions = {
-        includeComplexity: true,
-        includeDocumentation: true,
-        includeDependencies: true,
-        includeUsage: false,
-        groupByDirectory: true,
-        maxDepth,
-        showUnusedImports: true,
-        minComplexity: 7,
-      };
-
-      const files = Object.keys(auditResult.metadata.fileToFunctionsMap || {});
-
-      // Use paginated code map generation
-      const paginatedResult = await mapGenerator.generatePaginatedCodeMap(projectRoot, {
-        ...mapOptions,
-        includeDocumentation: files.length > 0
-      });
-
-      codeMapResult = {
-        success: true,
-        mapId: paginatedResult.mapId,
-        summary: paginatedResult.summary,
-        quickPreview: paginatedResult.quickPreview,
-        sections: paginatedResult.summary.sectionsAvailable,
-        documentationCoverage: paginatedResult.summary.stats.documentationCoverage
-      };
-
-      console.error(chalk.blue('[INFO]'), `Generated paginated code map: ${paginatedResult.summary.stats.totalFiles} files, ${paginatedResult.summary.totalSections} sections`);
-    } catch (error) {
-      console.error(chalk.yellow('[WARN]'), 'Failed to generate code map:', error);
-      codeMapResult = {
-        success: false,
-        error: error instanceof Error ? error.message : 'Failed to generate code map'
-      };
-    }
-  }
-
-  return { indexingResult, codeMapResult };
-}
-
 /**
  * Shared tool handler implementations
  */
@@ -566,9 +467,8 @@ export class ToolHandlers {
     // Route through the single audit entry point shared with the CLI.
     const auditResult: AuditResult = await createAuditRunner(options).run();
 
-    const { indexingResult, codeMapResult } = await runIndexingAndCodeMap(
-      auditResult, projectRoot, indexFunctions, generateCodeMap, 10,
-    );
+    const indexingResult = indexFunctions ? await indexAuditFunctions(await getDatabase(projectRoot), auditResult) : null;
+    const codeMapResult = generateCodeMap && indexingResult?.success ? await auditCodeMap(projectRoot, auditResult) : null;
 
     // Format for MCP
     return {

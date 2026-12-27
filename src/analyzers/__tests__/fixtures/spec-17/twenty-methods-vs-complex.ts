@@ -3,7 +3,7 @@
  * Report section: R5.1/R5.2 — method-complexity vs class-size
  *
  * A class with 21 small methods (≤5 complexity each) should trigger
- * `solid/class-size` (suggestion) because 21 > classMethodsThreshold (20).
+ * `solid/class-size` (suggestion) because 21 > maxMethodsPerClass (20).
  *
  * A standalone function with cyclomatic complexity > 50 should trigger
  * `solid/method-complexity` (warning) at the shipped default of 50.

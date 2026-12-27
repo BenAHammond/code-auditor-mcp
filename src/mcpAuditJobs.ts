@@ -5,13 +5,11 @@ import type {
   AuditResult,
   AuditRunnerOptions,
   AuditScope,
-  FunctionMetadata,
   Severity,
   Violation,
 } from './types.js';
 import type { SqliteDatabase } from './sqlite/types.js';
 import { CodeIndexDB } from './codeIndexDB.js';
-import { CodeMapGenerator } from './services/CodeMapGenerator.js';
 import { assertAuditPathExists, ContextualError } from './mcpToolErrors.js';
 import { assertCallAnalyzerConfigs } from './config/configLoader.js';
 import { createAuditJob, getAuditJob, patchAuditJob, setAuditJobProgress } from './services/auditJobService.js';
@@ -29,6 +27,7 @@ import { findFiles } from './utils/fileDiscovery.js';
 import { runAudit } from './auditRunner.js';
 import chalk from 'chalk';
 import { storedAuditSettings } from './mcp-tools/storedAuditSettings.js';
+import { indexAuditFunctions, auditCodeMap } from './mcpAuditIndexing.js';
 
 type StartAuditDefaults = {
   defaultMinSeverity: Severity;
@@ -459,17 +458,7 @@ async function indexJobFunctions(
       ? signal.reason
       : new Error(String(signal.reason || 'Audit job was cancelled during indexing'));
   }
-  // Batch all per-file upserts into a single transaction (Amendment B2).
-  const entries = Object.entries(auditResult.metadata.fileToFunctionsMap || {}).map(
-    ([filePath, functions]) => ({ filePath, currentFunctions: functions as FunctionMetadata[] })
-  );
-  const syncStats = await db.syncFileIndexBatch(entries);
-  return {
-    success: true,
-    registered: syncStats.added + syncStats.updated,
-    failed: 0,
-    syncStats,
-  };
+  return indexAuditFunctions(db, auditResult);
 }
 
 /**
@@ -488,36 +477,9 @@ async function generateJobCodeMap(
       ? signal.reason
       : new Error(String(signal.reason || 'Audit job was cancelled before code map generation'));
   }
-  try {
-    const mapGenerator = new CodeMapGenerator();
-    const files = Object.keys(auditResult.metadata.fileToFunctionsMap || {});
-
-    const paginatedResult = await mapGenerator.generatePaginatedCodeMap(
-      isFile ? path.dirname(auditPath) : auditPath,
-      {
-        includeComplexity: true,
-        includeDocumentation: files.length > 0,
-        includeDependencies: true,
-        includeUsage: false,
-        groupByDirectory: true,
-        maxDepth: 10,
-        showUnusedImports: true,
-        minComplexity: 7,
-      }
-    );
-
-    return {
-      success: true,
-      mapId: paginatedResult.mapId,
-      summary: paginatedResult.summary,
-      quickPreview: paginatedResult.quickPreview,
-      sections: paginatedResult.summary.sectionsAvailable,
-      documentationCoverage: paginatedResult.summary.stats.documentationCoverage,
-    };
-  } catch (e) {
-    mcpDebugStderr(chalk.yellow('[WARN]'), 'Code map generation failed in background audit:', e);
-    return null;
-  }
+  const map = await auditCodeMap(isFile ? path.dirname(auditPath) : auditPath, auditResult);
+  if (!map.success) mcpDebugStderr(chalk.yellow('[WARN]'), 'Code map generation failed in background audit:', map.error);
+  return map.success ? map : null;
 }
 
 /**

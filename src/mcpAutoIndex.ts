@@ -4,10 +4,10 @@
  */
 import path from 'node:path';
 import { createAuditRunner } from './auditRunner.js';
-import { syncFileIndex } from './codeIndexService.js';
 import { CodeIndexDB } from './codeIndexDB.js';
 import { logMcpInfo } from './mcpDiagnostics.js';
 import { dataDirEnv } from './dataPaths.js';
+import { indexAuditFunctions } from './mcpAuditIndexing.js';
 
 /**
  * Discover, extract, and sync functions for a project into the code index.
@@ -62,21 +62,10 @@ export async function runAutoIndex(projectPath: string): Promise<void> {
     return;
   }
 
-  const entries = Object.entries(map);
-  logMcpInfo('auto-index', 'syncing files to index', { fileCount: entries.length });
-
-  let synced = 0;
-  const syncStats = { added: 0, updated: 0, removed: 0 };
-  for (const [filePath, functions] of entries) {
-    synced++;
-    if (synced % 50 === 0 || synced === entries.length) {
-      logMcpInfo('auto-index', 'sync progress', { current: synced, total: entries.length });
-    }
-    const fileStats = await syncFileIndex(root, filePath, functions);
-    syncStats.added += fileStats.added;
-    syncStats.updated += fileStats.updated;
-    syncStats.removed += fileStats.removed;
-  }
+  logMcpInfo('auto-index', 'syncing files to index', { fileCount: Object.keys(map).length });
+  const indexing = await indexAuditFunctions(db, auditResult);
+  if (!indexing?.success) throw new Error(indexing?.error ?? 'Function indexing produced no result');
+  const { syncStats } = indexing;
 
   logMcpInfo('auto-index', 'done', {
     ...syncStats,

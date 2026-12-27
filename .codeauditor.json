@@ -1,5 +1,17 @@
 {
   "$schema": "https://unpkg.com/code-auditor-mcp/dist/invariant-rules.schema.json",
+  "pathProfiles": [
+    {
+      "name": "violation-fixtures",
+      "paths": [
+        "src/**/__tests__/fixtures/**",
+        "src/__tests__/integration/fixtures/**"
+      ],
+      "overrides": {
+        "excludeFromGate": true
+      }
+    }
+  ],
   "rules": [
     {
       "id": "no-lokijs",
@@ -188,7 +200,7 @@
       "kind": "ast-pattern",
       "severity": "critical",
       "pattern": "new Function($$$)",
-      "message": "new Function() is eval-by-another-name \u2014 forbidden in this codebase",
+      "message": "new Function() is eval-by-another-name — forbidden in this codebase",
       "path": "src/**"
     },
     {
