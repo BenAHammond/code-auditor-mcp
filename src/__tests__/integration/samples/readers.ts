@@ -182,6 +182,15 @@ export const READER_CASES: CaseSamples = {
       count: 1,
       mentions: ['use named import'],
       at: { line: 6 },
+    }, {
+      name: 'a regex literal holding a comment opener or a backtick hides no import after it',
+      path: 'slashes.ts',
+      code: "/** Leading slashes. */\nexport const LEADING = /^\\/*/;\n/** A backtick. */\nexport const TICK = /[`]/;\nimport path from 'node:path';\n\nexport function slashesPath(dir: string): string { return path.join(dir.replace(LEADING, ''), 'x'); }\n",
+      files: IMPORT_FORM_CORPUS,
+      ownProject: true,
+      count: 1,
+      mentions: ['use named import'],
+      at: { line: 5 },
     }],
   },
 };

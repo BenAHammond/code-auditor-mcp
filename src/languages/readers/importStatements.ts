@@ -168,9 +168,17 @@ function maskMultiLineText(content: string): string {
       blank(i); i++;
     }
   };
+  // The last code token before `i`, to tell a regex literal from division:
+  // a `/` after an operand (a name, a number, a string, `)` `]` `}`) divides.
+  let lastChar = '';
+  let lastWord = '';
+  const regexMayStart = (): boolean =>
+    lastWord ? REGEX_PREFIX_KEYWORDS.has(lastWord) : !/[\w$)\]}'"`]/.test(lastChar);
   while (i < content.length) {
     const c = content[i];
     const next = content[i + 1];
+    if (/\s/.test(c)) { i++; continue; }
+    const tokenStart = i;
     if (c === '/' && next === '/') {
       while (i < content.length && content[i] !== '\n') i++;
     } else if (c === '/' && next === '*') {
@@ -178,6 +186,20 @@ function maskMultiLineText(content: string): string {
       const stop = end < 0 ? content.length : end + 2;
       for (let j = i + 2; j < stop - 2; j++) blank(j);
       i = stop;
+    } else if (c === '/' && regexMayStart()) {
+      // A regex literal: its text (a `/*`, a backtick, a quote) is pattern, not code.
+      let inClass = false;
+      i++;
+      while (i < content.length && content[i] !== '\n') {
+        const r = content[i];
+        if (r === '\\') { i += 2; continue; }
+        if (r === '[') inClass = true;
+        else if (r === ']') inClass = false;
+        else if (r === '/' && !inClass) break;
+        i++;
+      }
+      i++;
+      while (i < content.length && /[a-z]/i.test(content[i])) i++;
     } else if (c === "'" || c === '"') {
       i++;
       while (i < content.length && content[i] !== c && content[i] !== '\n') i += content[i] === '\\' ? 2 : 1;
@@ -192,7 +214,20 @@ function maskMultiLineText(content: string): string {
       if (substitutions[substitutions.length - 1] === 0) { substitutions.pop(); template(); } else substitutions[substitutions.length - 1]--;
     } else {
       i++;
+      if (/[\w$]/.test(c)) {
+        while (i < content.length && /[\w$]/.test(content[i])) i++;
+      }
+    }
+    const token = content.slice(tokenStart, i);
+    if (!token.startsWith('//') && !token.startsWith('/*')) {
+      lastWord = /^[A-Za-z_$][\w$]*$/.test(token) ? token : '';
+      lastChar = token[token.length - 1] ?? '';
     }
   }
   return out.join('');
 }
+
+/** Keywords after which a `/` begins a regex literal, not a division. */
+const REGEX_PREFIX_KEYWORDS = new Set([
+  'return', 'typeof', 'instanceof', 'in', 'of', 'new', 'delete', 'void', 'throw', 'case', 'do', 'else', 'yield', 'await',
+]);
