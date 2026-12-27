@@ -13,6 +13,7 @@
  */
 
 import type { ConcurrencyPrimitivesFact } from '../facts/concurrency.js';
+import { methodsByType } from './receiverMethods.js';
 
 /** A guarded field touched without its guard. */
 export interface UnguardedAccess {
@@ -31,20 +32,6 @@ export const GUARD_SHARE = 0.75;
 export const GUARD_MIN_HOLDERS = 3;
 
 type Method = ConcurrencyPrimitivesFact;
-
-/** The methods of each receiver type, keyed by package directory and type. */
-function methodsByType(facts: readonly Method[]): Map<string, Method[]> {
-  const byType = new Map<string, Method[]>();
-  for (const f of facts) {
-    const r = f.access?.receiver;
-    if (!r) continue;
-    const key = `${f.scope}\0${r.type}`;
-    const list = byType.get(key) ?? [];
-    list.push(f);
-    byType.set(key, list);
-  }
-  return byType;
-}
 
 /** Whether each method holds `lock`, for one type's methods. */
 function holdersOf(methods: readonly Method[], lock: string): Set<Method> {

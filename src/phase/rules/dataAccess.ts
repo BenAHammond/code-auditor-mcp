@@ -45,6 +45,7 @@ import {
 } from '../../core/orgFilterTiers.js';
 import type { GoSqlWrapperFact, LuaSqlCallFact } from '../../facts/sql.js';
 import { DISMISS_WITH_REASON } from '../../core/remedies.js';
+import { thresholdNumber } from '../thresholds.js';
 
 
 /** The shared declaration for the data-access rules in this slice. The
@@ -374,7 +375,7 @@ const complexQuery: RuleDefinition<DataAccessNeeds> = {
   analyze(ctx): Finding[] {
     const out: Finding[] = [];
     const ordinals = new Map<string, number>();
-    const joinedTableCount = num(ctx.thresholds, 'joinedTableCount', 4);
+    const joinedTableCount = thresholdNumber(ctx.thresholds, 'joinedTableCount', 4);
 
     for (const call of ctx.facts['data-access-calls']) {
       const joined = call.joinedTables ?? call.tables.length;
@@ -414,7 +415,7 @@ const unfilteredQuery: RuleDefinition<MissingOrgFilterNeeds> = {
   analyze(ctx): Finding[] {
     const out: Finding[] = [];
     const ordinals = new Map<string, number>();
-    const joinedTableCount = num(ctx.thresholds, 'joinedTableCount', 4);
+    const joinedTableCount = thresholdNumber(ctx.thresholds, 'joinedTableCount', 4);
 
     for (const call of ctx.facts['data-access-calls']) {
       // Spec 55 R5 — reproduce the old `analyzeQuery` priority: `complex-query`
@@ -448,13 +449,6 @@ const unfilteredQuery: RuleDefinition<MissingOrgFilterNeeds> = {
     return out;
   },
 };
-
-/** Read a numeric threshold with a documented fallback (default from
- *  `DEFAULT_DATA_ACCESS_CONFIG.performanceThresholds`). */
-function num(t: ThresholdValues, key: string, fallback: number): number {
-  const v = t[key];
-  return typeof v === 'number' ? v : fallback;
-}
 
 /**
  * True when a query's predicate is an equality lookup on one of the table's

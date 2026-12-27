@@ -30,6 +30,7 @@ import { collectFunctionLikes, oversizedFunctionLikes, methodsDeclaredApart, isE
 import { RULE_REGISTRY } from '../../analyzers/ruleRegistry.js';
 import { fieldGroups, methodGroups } from '../../core/fieldGroups.js';
 import { DISMISS_COMMAND, DISMISS_WITH_REASON } from '../../core/remedies.js';
+import { thresholdNumber } from '../thresholds.js';
 
 /** The shared declaration for every TS SOLID rule in this slice. */
 function qualifiedMethod(clsName: string, methodName: string): string {
@@ -91,13 +92,6 @@ const THROWING_OVERRIDE_NEEDS = declareNeeds({
   typescript: { reads: ['file-symbols'] },
   go: { coveredBy: 'liskov-substitution', because: 'Go has no overriding; its substitutability defect is a method that panics instead of returning an error' },
 });
-
-/** Read a numeric threshold with a documented fallback (the same value as
- *  `DEFAULT_SOLID_CONFIG`; config resolution proper lands in §10). */
-function num(t: ThresholdValues, key: string, fallback: number): number {
-  const v = t[key];
-  return typeof v === 'number' ? v : fallback;
-}
 
 /** The baseline symbol identity the old analyzer used for a function/method. */
 function symbolOf(name: string, line: number, column?: number): string {
@@ -176,7 +170,7 @@ function makeSizeRule(spec: {
     thresholdRationale: META[spec.id].thresholdRationale,
     samples: META[spec.id].samples,
     analyze(ctx): Finding[] {
-      const max = num(ctx.thresholds, spec.thresholdKey, spec.fallback);
+      const max = thresholdNumber(ctx.thresholds, spec.thresholdKey, spec.fallback);
       return oversizedFunctionLikes(ctx.facts['file-symbols'], max, spec.measure)
         .filter((fn) => !(fn.name in exemptions))
         .map((fn) => finding({
@@ -204,9 +198,9 @@ const classSize: RuleDefinition<SymbolNeeds> = {
   samples: META['solid/class-size'].samples,
   analyze(ctx): Finding[] {
     const out: Finding[] = [];
-    const methodsThreshold = num(ctx.thresholds, 'maxMethodsPerClass', 20);
-    const maxAggregate = num(ctx.thresholds, 'classAggregateComplexity', 150);
-    const maxMethodComplexity = num(ctx.thresholds, 'maxMethodComplexity', 50);
+    const methodsThreshold = thresholdNumber(ctx.thresholds, 'maxMethodsPerClass', 20);
+    const maxAggregate = thresholdNumber(ctx.thresholds, 'classAggregateComplexity', 150);
+    const maxMethodComplexity = thresholdNumber(ctx.thresholds, 'maxMethodComplexity', 50);
     const siblings = methodsDeclaredApart(ctx.facts['file-symbols']);
 
     for (const s of ctx.facts['file-symbols']) {
@@ -287,7 +281,7 @@ const methodComplexity: RuleDefinition<FunctionMetricNeeds> = {
   samples: META['solid/method-complexity'].samples,
   analyze(ctx): Finding[] {
     const out: Finding[] = [];
-    const max = num(ctx.thresholds, 'maxMethodComplexity', 50);
+    const max = thresholdNumber(ctx.thresholds, 'maxMethodComplexity', 50);
 
     for (const s of ctx.facts['file-symbols']) {
       if (s.kind === 'function') {
@@ -471,7 +465,7 @@ const interfaceSize: RuleDefinition<SymbolNeeds> = {
     const out: Finding[] = [];
     // One configured threshold for every language: an interface's member
     // count over `file-symbols` (TypeScript and Go both produce it).
-    const max = num(ctx.thresholds, 'maxInterfaceMembers', 25);
+    const max = thresholdNumber(ctx.thresholds, 'maxInterfaceMembers', 25);
     for (const s of ctx.facts['file-symbols']) {
       if (s.kind !== 'interface') continue;
       const iface = s as FileInterfaceSymbol;

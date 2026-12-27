@@ -26,6 +26,7 @@ import type { ImportAliases } from '../languageSupportTypes.js';
 export type TsconfigPathMap = ImportAliases;
 import { governingTsconfigPaths } from './importClassification.js';
 import { existsSync, readFileSync, statSync } from 'node:fs';
+import { escapeRegExp } from '../../core/regex.js';
 
 /** The set of extensions tried when resolving an extension-less specifier. */
 const RESOLVE_EXTENSIONS = [
@@ -195,12 +196,6 @@ function resolveVendorDeclaration(pkgRoot: string): string | null {
 // ── Form-3 heritage declaration reader (Spec 70 Q3, Item 1) ─────────────────
 
 
-
-/** Escape a literal for interpolation into a `RegExp` — the type-parameter
- *  names become word-boundary alternatives. */
-function escapeRegExp(s: string): string {
-  return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-}
 
 
 

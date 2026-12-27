@@ -5,9 +5,9 @@
  */
 import type { ASTNode } from '../types.js';
 import type { ImportedCall } from '../../facts/calls.js';
+import { unquote } from '../../core/quotes.js';
+import { nodeText } from '../astText.js';
 
-const textOf = (source: string, n: ASTNode): string => source.slice(n.range[0], n.range[1]);
-const unquote = (s: string): string => s.replace(/^[`'"]|[`'"]$/g, '');
 
 /** Every node under `n`, depth first. */
 function* nodes(n: ASTNode): Generator<ASTNode> {
@@ -26,15 +26,15 @@ export function tsBindings(root: ASTNode, source: string): Map<string, { importe
   for (const stmt of root.children ?? []) {
     if (stmt.type !== 'import_statement') continue;
     const from = stmt.children?.find((c) => c.type === 'string');
-    const specifier = from ? unquote(textOf(source, from)) : '';
+    const specifier = from ? unquote(nodeText(source, from)) : '';
     if (!specifier.startsWith('.')) continue;
     for (const n of nodes(stmt)) {
       if (n.type === 'import_specifier') {
         const ids = (n.children ?? []).filter((c) => c.type === 'identifier');
-        if (ids.length) out.set(textOf(source, ids[ids.length - 1]), { imported: textOf(source, ids[0]), specifier });
+        if (ids.length) out.set(nodeText(source, ids[ids.length - 1]), { imported: nodeText(source, ids[0]), specifier });
       } else if (n.type === 'import_clause') {
         const def = n.children?.find((c) => c.type === 'identifier');
-        if (def) out.set(textOf(source, def), { imported: 'default', specifier });
+        if (def) out.set(nodeText(source, def), { imported: 'default', specifier });
       }
     }
   }
@@ -54,8 +54,8 @@ export function tsImportedCalls(root: ASTNode, source: string): ImportedCall[] {
     if (n.type !== 'call_expression' && n.type !== 'new_expression') continue;
     const callee = n.type === 'new_expression' ? n.children?.find((c) => c.type === 'identifier') : n.children?.[0];
     if (callee?.type !== 'identifier') continue;
-    const bound = bindings.get(textOf(source, callee));
-    if (bound) out.push({ ...bound, construct: textOf(source, callee), line: n.location.start.line, column: n.location.start.column + 1 });
+    const bound = bindings.get(nodeText(source, callee));
+    if (bound) out.push({ ...bound, construct: nodeText(source, callee), line: n.location.start.line, column: n.location.start.column + 1 });
   }
   return out;
 }

@@ -6,8 +6,8 @@ import type { ASTNode } from '../types.js';
 import type { ImportedCall } from '../../facts/calls.js';
 import { getRawNode } from '../tree-sitter/rawNode.js';
 import { rawImportMap } from './goResolution.js';
+import { nodeText } from '../astText.js';
 
-const textOf = (source: string, n: ASTNode): string => source.slice(n.range[0], n.range[1]);
 
 /** Every node under `n`, depth first. */
 function* nodes(n: ASTNode): Generator<ASTNode> {
@@ -30,9 +30,9 @@ export function goImportedCalls(root: ASTNode, source: string): ImportedCall[] {
     const callee = n.children?.[0];
     if (callee?.type !== 'selector_expression') continue;
     const [operand, , field] = callee.children ?? [];
-    const importPath = operand?.type === 'identifier' ? pkgs.get(textOf(source, operand)) : undefined;
+    const importPath = operand?.type === 'identifier' ? pkgs.get(nodeText(source, operand)) : undefined;
     if (!importPath || !field) continue;
-    out.push({ imported: textOf(source, field), specifier: importPath, construct: textOf(source, callee), line: n.location.start.line, column: n.location.start.column + 1 });
+    out.push({ imported: nodeText(source, field), specifier: importPath, construct: nodeText(source, callee), line: n.location.start.line, column: n.location.start.column + 1 });
   }
   return out;
 }

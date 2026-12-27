@@ -23,7 +23,7 @@ import type { RuleDefinition, Finding, ThresholdValues } from '../types.js';
 import type { QuerySiteFact } from '../../facts/sql.js';
 import { RULE_REGISTRY } from '../../analyzers/ruleRegistry.js';
 import { DEFAULT_MAX_QUERIES_PER_FUNCTION } from '../../core/queryLimits.js';
-import { DISMISS_COMMAND } from '../../core/remedies.js';
+import { DISMISS_COMMAND, listLines } from '../../core/remedies.js';
 
 const META = RULE_REGISTRY['too-many-queries'];
 
@@ -42,12 +42,6 @@ function functionKey(site: QuerySiteFact): string {
 /** Display label for a site's enclosing function: name, else a coordinate. */
 function functionLabel(site: QuerySiteFact): string {
   return site.functionName ?? `fn:${site.functionLine}:${site.functionColumn}`;
-}
-
-/** `3, 5 and 9`: the distinct lines, in order. */
-function listLines(lines: readonly number[]): string {
-  const sorted = [...new Set(lines)].sort((a, b) => a - b).map(String);
-  return sorted.length <= 1 ? sorted.join('') : `${sorted.slice(0, -1).join(', ')} and ${sorted[sorted.length - 1]}`;
 }
 
 /** What to do with a function that issues too many queries. */

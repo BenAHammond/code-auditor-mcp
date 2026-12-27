@@ -16,13 +16,12 @@
 import type { ASTNode } from '../types.js';
 import { goNolintCovers } from './goNolint.js';
 import type { NilErrReturn } from '../../facts/errors.js';
+import { nodeText } from '../astText.js';
 
 
 const ERROR_NAME = /^err$|^err[A-Z]|Err$/;
 const FUNCTIONS = new Set(['function_declaration', 'method_declaration', 'func_literal']);
 
-/** The text of `n`. */
-const textOf = (source: string, n: ASTNode): string => source.slice(n.range[0], n.range[1]);
 
 /** Whether a function node's last result type is `error`. */
 function returnsError(fn: ASTNode, source: string): boolean {
@@ -30,7 +29,7 @@ function returnsError(fn: ASTNode, source: string): boolean {
   const body = kids.findIndex((k) => k.type === 'block');
   const result = body > 0 ? kids[body - 1] : undefined;
   if (!result) return false;
-  if (result.type === 'type_identifier') return textOf(source, result) === 'error';
+  if (result.type === 'type_identifier') return nodeText(source, result) === 'error';
   if (result.type !== 'parameter_list') return false;
   // The result list follows the parameter list; a bare parameter list before the
   // body is the parameters themselves when there is no result.
@@ -40,7 +39,7 @@ function returnsError(fn: ASTNode, source: string): boolean {
   const params = (result.children ?? []).filter((c) => c.type === 'parameter_declaration');
   const last = params[params.length - 1];
   const type = last?.children?.[last.children.length - 1];
-  return !!type && textOf(source, type) === 'error';
+  return !!type && nodeText(source, type) === 'error';
 }
 
 /** Every node under `n`, not descending into nested function literals. */
@@ -62,13 +61,13 @@ function errorNames(body: ASTNode, source: string): Set<string> {
       if (!right || !(right.children ?? []).some((c) => c.type === 'call_expression')) continue;
       // Go returns the error last; a lone binding counts only under an error's
       // conventional name (Go Code Review Comments: `err`, `errFoo`/`fooErr`).
-      const ids = (left?.children ?? []).filter((id) => id.type === 'identifier').map((id) => textOf(source, id));
+      const ids = (left?.children ?? []).filter((id) => id.type === 'identifier').map((id) => nodeText(source, id));
       const last = ids[ids.length - 1];
       if (last && (ids.length > 1 || ERROR_NAME.test(last))) names.add(last);
     } else if (n.type === 'var_spec') {
       const kids = n.children ?? [];
-      if (kids.some((k) => k.type === 'type_identifier' && textOf(source, k) === 'error')) {
-        for (const id of kids) if (id.type === 'identifier') names.add(textOf(source, id));
+      if (kids.some((k) => k.type === 'type_identifier' && nodeText(source, k) === 'error')) {
+        for (const id of kids) if (id.type === 'identifier') names.add(nodeText(source, id));
       }
     }
   }
@@ -79,15 +78,15 @@ function errorNames(body: ASTNode, source: string): Set<string> {
 function checkedName(cond: ASTNode | undefined, source: string): string | undefined {
   if (cond?.type !== 'binary_expression') return undefined;
   const [left, op, right] = cond.children ?? [];
-  if (!left || !op || !right || textOf(source, op) !== '!=') return undefined;
-  if (left.type === 'identifier' && right.type === 'nil') return textOf(source, left);
-  if (right.type === 'identifier' && left.type === 'nil') return textOf(source, right);
+  if (!left || !op || !right || nodeText(source, op) !== '!=') return undefined;
+  if (left.type === 'identifier' && right.type === 'nil') return nodeText(source, left);
+  if (right.type === 'identifier' && left.type === 'nil') return nodeText(source, right);
   return undefined;
 }
 
 /** Whether `n` names `name` anywhere beneath it, nested closures included. */
 function uses(n: ASTNode, name: string, source: string): boolean {
-  if (n.type === 'identifier' && textOf(source, n) === name) return true;
+  if (n.type === 'identifier' && nodeText(source, n) === name) return true;
   return (n.children ?? []).some((c) => uses(c, name, source));
 }
 
@@ -135,7 +134,7 @@ export function findNilErrReturns(root: ASTNode, source: string): NilErrReturn[]
   const checkFunction = (fn: ASTNode): void => {
     const body = fn.children?.find((c) => c.type === 'block');
     if (!body || !returnsError(fn, source)) return;
-    const name = fn.type === 'func_literal' ? 'func literal' : textOf(source, fn.children?.find((c) => c.type === 'identifier' || c.type === 'field_identifier') ?? fn);
+    const name = fn.type === 'func_literal' ? 'func literal' : nodeText(source, fn.children?.find((c) => c.type === 'identifier' || c.type === 'field_identifier') ?? fn);
     const errs = errorNames(body, source);
     for (const n of within(body)) {
       if (n.type !== 'if_statement') continue;

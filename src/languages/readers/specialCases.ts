@@ -7,12 +7,12 @@ import { walkASTNodesWithState } from '../astWalk.js';
 import type { ASTNode, LanguageAdapter } from '../types.js';
 import type { FixtureLiteral, SpecialCase } from '../../facts/shortcuts.js';
 import { vocabularyOf } from '../vocabulary.js';
+import { nodeText } from '../astText.js';
 
 export type { FixtureLiteral, SpecialCase } from '../../facts/shortcuts.js';
 
 
 
-const textOf = (source: string, n: ASTNode): string => source.slice(n.range[0], n.range[1]);
 const TRIVIAL_NUMBERS = new Set([0, 1, -1]);
 
 /** What the special-case walk asks of a language's syntax. */
@@ -35,7 +35,7 @@ export interface SpecialCaseSyntax {
 /** The literal a node is, when it is a non-trivial string or number. */
 function literal(n: ASTNode | undefined, source: string, syntax: SpecialCaseSyntax): FixtureLiteral | undefined {
   if (!n) return undefined;
-  const text = textOf(source, n);
+  const text = nodeText(source, n);
   const kind = syntax.literalKind(n);
   if (kind === 'string' || kind === 'template') {
     if (kind === 'template' && text.includes('${')) return undefined;
@@ -60,13 +60,13 @@ function literal(n: ASTNode | undefined, source: string, syntax: SpecialCaseSynt
  */
 export function findSpecialCases(root: ASTNode, source: string, adapter: LanguageAdapter): SpecialCase[] {
   const syntax = vocabularyOf(adapter, 'specialCase');
-  const text = (n: ASTNode): string => textOf(source, n);
+  const text = (n: ASTNode): string => nodeText(source, n);
   const out: SpecialCase[] = [];
   // The enclosing functions' parameter lists, carried down the walk (not a
   // shared push/pop stack): iterative, so a deep tree cannot overflow it.
   walkASTNodesWithState<readonly string[]>(root, [], (n, outer) => {
     const params = syntax.parametersOf(n);
-    const signatures = params ? [...outer, textOf(source, params)] : outer;
+    const signatures = params ? [...outer, nodeText(source, params)] : outer;
     const parts = syntax.ifParts(n);
     if (parts) {
       const operands = syntax.equalityOperands(parts.condition, text);

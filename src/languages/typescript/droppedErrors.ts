@@ -18,6 +18,7 @@ import type { ASTNode } from '../types.js';
 /** One catch that returns a default and drops the error. */
 import type { DroppedError } from '../../facts/errors.js';
 import { TS_FUNCTION_SCOPES } from './functionNodes.js';
+import { nodeText } from '../astText.js';
 export type { DroppedError };
 
 const IO_MODULES = new Set(['fs', 'fs/promises', 'child_process', 'net', 'http', 'https', 'dns', 'dns/promises']);
@@ -29,7 +30,6 @@ const DEFAULT_LEAVES = new Set(['null', 'undefined', 'number']);
  */
 const BODY_READERS = new Set(['arrayBuffer', 'blob', 'bytes', 'formData', 'json', 'text']);
 
-const textOf = (source: string, n: ASTNode): string => source.slice(n.range[0], n.range[1]);
 
 /** Every node under `n` that is not inside a nested function. */
 function* body(n: ASTNode): Generator<ASTNode> {
@@ -46,14 +46,14 @@ function ioBindings(root: ASTNode, source: string): Set<string> {
   for (const n of body(root)) {
     if (n.type === 'import_statement') {
       const from = n.children?.find((c) => c.type === 'string');
-      if (!from || !fromModule(textOf(source, from).slice(1, -1))) continue;
-      for (const id of body(n)) if (id.type === 'identifier') names.add(textOf(source, id));
+      if (!from || !fromModule(nodeText(source, from).slice(1, -1))) continue;
+      for (const id of body(n)) if (id.type === 'identifier') names.add(nodeText(source, id));
     } else if (n.type === 'variable_declarator') {
       const value = n.children?.[n.children.length - 1];
-      const m = value ? /^require\(\s*['"]([^'"]+)['"]\s*\)$/.exec(textOf(source, value)) : null;
+      const m = value ? /^require\(\s*['"]([^'"]+)['"]\s*\)$/.exec(nodeText(source, value)) : null;
       if (!m || !fromModule(m[1])) continue;
       const target = n.children?.[0];
-      if (target) for (const id of [target, ...body(target)]) if (id.type === 'identifier' || id.type === 'shorthand_property_identifier_pattern') names.add(textOf(source, id));
+      if (target) for (const id of [target, ...body(target)]) if (id.type === 'identifier' || id.type === 'shorthand_property_identifier_pattern') names.add(nodeText(source, id));
     }
   }
   return names;
@@ -66,7 +66,7 @@ function ioIn(block: ASTNode, source: string, io: ReadonlySet<string>): string |
     if (n.type !== 'call_expression') continue;
     const callee = n.children?.[0];
     if (!callee) continue;
-    const name = textOf(source, callee).replace(/\s+/g, '');
+    const name = nodeText(source, callee).replace(/\s+/g, '');
     const root = name.split(/[.(]/)[0];
     if (name === 'fetch' || io.has(root)) return name.split('(')[0];
   }
@@ -81,11 +81,11 @@ function ioIn(block: ASTNode, source: string, io: ReadonlySet<string>): string |
  */
 function isDefault(n: ASTNode, source: string): boolean {
   if (DEFAULT_LEAVES.has(n.type)) return true;
-  if (n.type === 'string') return !/\s/.test(textOf(source, n).slice(1, -1));
-  if (n.type === 'identifier') return textOf(source, n) === 'undefined';
-  if (n.type === 'template_string') return !(n.children ?? []).some((c) => c.type === 'template_substitution') && !/\s/.test(textOf(source, n).slice(1, -1));
+  if (n.type === 'string') return !/\s/.test(nodeText(source, n).slice(1, -1));
+  if (n.type === 'identifier') return nodeText(source, n) === 'undefined';
+  if (n.type === 'template_string') return !(n.children ?? []).some((c) => c.type === 'template_substitution') && !/\s/.test(nodeText(source, n).slice(1, -1));
   if (n.type === 'array' || n.type === 'object') return !(n.children ?? []).some((c) => !['[', ']', '{', '}', ','].includes(c.type));
-  if (n.type === 'unary_expression') return /^-\s*\d/.test(textOf(source, n));
+  if (n.type === 'unary_expression') return /^-\s*\d/.test(nodeText(source, n));
   return false;
 }
 
@@ -103,7 +103,7 @@ function isDefault(n: ASTNode, source: string): boolean {
 function promiseCatch(call: ASTNode, source: string): { value: ASTNode; io: string } | undefined {
   const callee = call.children?.[0];
   const prop = callee?.type === 'member_expression' ? callee.children?.[callee.children.length - 1] : undefined;
-  const name = prop ? textOf(source, prop) : '';
+  const name = prop ? nodeText(source, prop) : '';
   if (!callee || (name !== 'catch' && name !== 'then')) return undefined;
   const args = (call.children?.find((c) => c.type === 'arguments')?.children ?? []).filter((c) => !['(', ')', ','].includes(c.type));
   // `.catch(onRejected)` or `.then(onFulfilled, onRejected)`: the rejection handler.
@@ -123,11 +123,11 @@ function promiseCatch(call: ASTNode, source: string): { value: ASTNode; io: stri
   const receiver = callee.children?.[0];
   const reader = receiver?.type === 'call_expression' ? receiver.children?.[0] : undefined;
   const method = reader?.type === 'member_expression' ? reader.children?.[reader.children.length - 1] : undefined;
-  if (method && BODY_READERS.has(textOf(source, method))) return undefined;
+  if (method && BODY_READERS.has(nodeText(source, method))) return undefined;
   const params = handler.children?.find((c) => c.type === 'formal_parameters');
   const param = handler.children?.find((c) => c.type === 'identifier') ?? params?.children?.find((c) => c.type !== '(' && c.type !== ')' && c.type !== ',');
-  if (param && [...body(fnBody)].some((n) => n.type === 'identifier' && textOf(source, n) === textOf(source, param).replace(/:.*$/s, '').trim())) return undefined;
-  const io = receiver ? textOf(source, receiver).replace(/\s+/g, '').split('(')[0] + '(…)' : 'promise';
+  if (param && [...body(fnBody)].some((n) => n.type === 'identifier' && nodeText(source, n) === nodeText(source, param).replace(/:.*$/s, '').trim())) return undefined;
+  const io = receiver ? nodeText(source, receiver).replace(/\s+/g, '').split('(')[0] + '(…)' : 'promise';
   return { value, io };
 }
 
@@ -147,7 +147,7 @@ function discardedExpression(statement: ASTNode, source: string): ASTNode | unde
     if (n.type === 'call_expression' || n.type === 'identifier') return n;
     if (n.type === 'await_expression' || n.type === 'parenthesized_expression') {
       n = n.children?.find((c) => !['await', '(', ')'].includes(c.type));
-    } else if (n.type === 'unary_expression' && textOf(source, n).startsWith('void')) {
+    } else if (n.type === 'unary_expression' && nodeText(source, n).startsWith('void')) {
       n = n.children?.[n.children.length - 1];
     } else {
       return undefined;
@@ -202,13 +202,13 @@ export function findDroppedErrors(root: ASTNode, source: string): DroppedError[]
           if (b) bindings.push(b);
         }
         if (n.type === 'identifier') {
-          const key = textOf(source, n);
+          const key = nodeText(source, n);
           names.set(key, [...(names.get(key) ?? []), n]);
         }
         if (n.type === 'call_expression') {
           const dropped = promiseCatch(n, source);
           if (dropped) {
-            const entry = { line: dropped.value.location.start.line, column: dropped.value.location.start.column + 1, value: textOf(source, dropped.value), io: dropped.io };
+            const entry = { line: dropped.value.location.start.line, column: dropped.value.location.start.column + 1, value: nodeText(source, dropped.value), io: dropped.io };
             out.push(entry);
             promiseCalls.set(entry, n);
           }
@@ -229,17 +229,17 @@ export function findDroppedErrors(root: ASTNode, source: string): DroppedError[]
     const value = (ret.children ?? []).find((c) => c.type !== 'return' && c.type !== ';');
     if (!value || !isDefault(value, source)) return;
     const binding = handler.children?.find((c) => c.type === 'identifier');
-    if (binding && textOf(source, value) === textOf(source, binding)) return;
+    if (binding && nodeText(source, value) === nodeText(source, binding)) return;
     const construct = ioIn(tryBlock, source, io);
     if (!construct) return;
-    out.push({ line: ret.location.start.line, column: ret.location.start.column + 1, value: textOf(source, value), io: construct });
+    out.push({ line: ret.location.start.line, column: ret.location.start.column + 1, value: nodeText(source, value), io: construct });
   };
   visit(root);
   // A promise kept in a name that is only ever awaited or voided as a bare
   // statement is held for sequencing; its value is never read. Any other use of
   // the name (including one in another scope that shares it) counts as a read.
   for (const { name, call } of bindings) {
-    const uses = (names.get(textOf(source, name)) ?? []).filter((id) => id !== name);
+    const uses = (names.get(nodeText(source, name)) ?? []).filter((id) => id !== name);
     if (uses.length > 0 && uses.every((id) => discarded.has(id))) discarded.add(call);
   }
   return out.filter((entry) => {

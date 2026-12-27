@@ -26,6 +26,7 @@ import type { StringLiteralFact } from '../../facts/literals.js';
 import { RULE_REGISTRY } from '../../analyzers/ruleRegistry.js';
 import { classifySecret, credentialFormat, isCredentialName, isCredentialSelector, isDocumentedExample, type SecretEvidence } from '../../analyzers/secretEvidence.js';
 import { isEnvFileName } from '../../utils/globLists.js';
+import { unquote } from '../../core/quotes.js';
 
 const META = RULE_REGISTRY['hardcoded-secret'];
 
@@ -36,12 +37,6 @@ const SECRET_NEEDS = declareNeeds({
   nonCode: { formats: ['env'], reads: ['secret-candidates'] },
 });
 type SecretNeeds = typeof SECRET_NEEDS;
-
-/** A literal's source text without its quotes (`'…'`, `"…"`, `` `…` ``). */
-function unquote(text: string): string {
-  const t = text.trim();
-  return t.length >= 2 && /^['"`]$/.test(t[0]) && t[t.length - 1] === t[0] ? t.slice(1, -1) : t;
-}
 
 function environmentName(name: string | undefined): string {
   const n = name ? name.replace(/([a-z0-9])([A-Z])/g, '$1_$2').replace(/[^A-Za-z0-9]+/g, '_').toUpperCase() : '';
@@ -152,7 +147,7 @@ function detectHardcodedSecret(
 
   // Every other literal: a documented credential format is a secret anywhere.
   for (const lit of literals) {
-    const value = unquote(lit.value);
+    const value = unquote(lit.value.trim());
     const format = credentialFormat(value);
     if (format && !isDocumentedExample(value)) report(lit, undefined, value, { kind: 'credential-format', format });
   }

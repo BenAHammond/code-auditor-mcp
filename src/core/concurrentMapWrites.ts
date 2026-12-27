@@ -12,6 +12,7 @@
  */
 
 import type { ConcurrencyPrimitivesFact } from '../facts/concurrency.js';
+import { methodsByType } from './receiverMethods.js';
 
 type Method = ConcurrencyPrimitivesFact;
 
@@ -26,18 +27,6 @@ export interface GoroutineMapWrite {
   via: string;
   /** The method that also writes the map. */
   otherWriter: string;
-}
-
-/** The methods of each receiver type, keyed by package directory and type. */
-function methodsByType(facts: readonly Method[]): Map<string, Method[]> {
-  const byType = new Map<string, Method[]>();
-  for (const f of facts) {
-    const r = f.access?.receiver;
-    if (!r) continue;
-    const key = `${f.scope}\0${r.type}`;
-    byType.set(key, [...(byType.get(key) ?? []), f]);
-  }
-  return byType;
 }
 
 /** One write site: the method it is in and its line. */

@@ -6,12 +6,12 @@
 import type { ASTNode } from '../types.js';
 import type { Tampering } from '../../facts/tampering.js';
 import { TS_FUNCTION_SCOPES } from './functionNodes.js';
+import { nodeText } from '../astText.js';
 
 const BUILTIN_ROOTS = new Set(['Date', 'Math', 'performance', 'console', 'setTimeout', 'setInterval']);
 const GLOBAL_OBJECTS = /^(globalThis|global|window|self)\./;
 const DECLARING = new Set(['variable_declarator', 'function_declaration', 'class_declaration', 'required_parameter', 'optional_parameter', 'formal_parameters']);
 
-const textOf = (source: string, n: ASTNode): string => source.slice(n.range[0], n.range[1]);
 const compact = (s: string): string => s.replace(/\s+/g, '');
 
 /** Every node under `n`, depth first. */
@@ -29,14 +29,14 @@ function importedBindings(root: ASTNode, source: string): { plain: Set<string>; 
     for (const n of nodes(stmt)) {
       if (n.type === 'namespace_import') {
         const id = n.children?.find((c) => c.type === 'identifier');
-        if (id) namespaces.add(textOf(source, id));
+        if (id) namespaces.add(nodeText(source, id));
       } else if (n.type === 'import_specifier') {
         const ids = (n.children ?? []).filter((c) => c.type === 'identifier');
         const local = ids[ids.length - 1];
-        if (local) plain.add(textOf(source, local));
+        if (local) plain.add(nodeText(source, local));
       } else if (n.type === 'import_clause') {
         const def = n.children?.find((c) => c.type === 'identifier');
-        if (def) plain.add(textOf(source, def));
+        if (def) plain.add(nodeText(source, def));
       }
     }
   }
@@ -51,9 +51,9 @@ function declaredNames(root: ASTNode, source: string): Set<string> {
     const id = n.type === 'formal_parameters'
       ? undefined
       : n.children?.find((c) => c.type === 'identifier' || c.type === 'type_identifier');
-    if (id) names.add(textOf(source, id));
+    if (id) names.add(nodeText(source, id));
     if (n.type === 'formal_parameters') {
-      for (const p of n.children ?? []) if (p.type === 'identifier') names.add(textOf(source, p));
+      for (const p of n.children ?? []) if (p.type === 'identifier') names.add(nodeText(source, p));
     }
   }
   return names;
@@ -64,7 +64,7 @@ function inProcessHandler(node: ASTNode, parents: ReadonlyMap<ASTNode, ASTNode>,
   for (let p = parents.get(node); p; p = parents.get(p)) {
     if (p.type !== 'call_expression') continue;
     const callee = p.children?.[0];
-    if (callee && /^process\.(on|once|addListener|prependListener)$/.test(compact(textOf(source, callee)))) return true;
+    if (callee && /^process\.(on|once|addListener|prependListener)$/.test(compact(nodeText(source, callee)))) return true;
   }
   return false;
 }
@@ -72,12 +72,12 @@ function inProcessHandler(node: ASTNode, parents: ReadonlyMap<ASTNode, ASTNode>,
 /** Whether an assignment is a polyfill: `X = X || …` / `X ??= …`, or under `if (!X)` / `if (typeof X …)`. */
 function isPolyfill(assign: ASTNode, target: string, parents: ReadonlyMap<ASTNode, ASTNode>, source: string): boolean {
   const right = assign.children?.[assign.children.length - 1];
-  if (right && compact(textOf(source, right)).startsWith(`${target}||`)) return true;
+  if (right && compact(nodeText(source, right)).startsWith(`${target}||`)) return true;
   for (let p = parents.get(assign); p; p = parents.get(p)) {
     if (p.type !== 'if_statement') continue;
     const cond = p.children?.find((c) => c.type === 'parenthesized_expression');
     if (!cond) continue;
-    const test = compact(textOf(source, cond));
+    const test = compact(nodeText(source, cond));
     if (test.includes(`!${target}`) || test.includes(`typeof${target}`)) return true;
   }
   return false;
@@ -95,17 +95,17 @@ function runsAsProgram(root: ASTNode, source: string): boolean {
     const decl = stmt.type === 'export_statement' ? stmt.children?.find((c) => c.type === 'function_declaration') : stmt;
     if (decl?.type === 'function_declaration') {
       const id = decl.children?.find((c) => c.type === 'identifier');
-      if (id) own.add(textOf(source, id));
+      if (id) own.add(nodeText(source, id));
     } else if (stmt.type === 'lexical_declaration' || stmt.type === 'variable_declaration') {
       for (const d of stmt.children ?? []) {
         const id = d.children?.[0];
-        if (d.type === 'variable_declarator' && id?.type === 'identifier' && d.children?.some((c) => TS_FUNCTION_SCOPES.has(c.type))) own.add(textOf(source, id));
+        if (d.type === 'variable_declarator' && id?.type === 'identifier' && d.children?.some((c) => TS_FUNCTION_SCOPES.has(c.type))) own.add(nodeText(source, id));
       }
     }
   }
   return (root.children ?? []).some((stmt) => {
     if (stmt.type !== 'expression_statement') return false;
-    const head = /^(?:await\s+|void\s+)?([A-Za-z_$][\w$]*)\s*\(/.exec(textOf(source, stmt));
+    const head = /^(?:await\s+|void\s+)?([A-Za-z_$][\w$]*)\s*\(/.exec(nodeText(source, stmt));
     return !!head && own.has(head[1]);
   });
 }
@@ -135,12 +135,12 @@ export function findTsTampering(root: ASTNode, source: string): Tampering[] {
   for (const n of nodes(root)) {
     if (n.type === 'call_expression') {
       const callee = n.children?.[0];
-      const isExit = callee && compact(textOf(source, callee)) === 'process.exit';
+      const isExit = callee && compact(nodeText(source, callee)) === 'process.exit';
       if (isExit && !inProcessHandler(n, parents, source) && !atTopLevel(n, parents)) at(n, 'process-exit', 'process.exit');
     } else if (n.type === 'assignment_expression' || n.type === 'augmented_assignment_expression' || n.type === 'update_expression') {
       const left = n.type === 'update_expression' ? n.children?.find((c) => c.type !== '++' && c.type !== '--') : n.children?.[0];
       if (!left) continue;
-      const target = compact(textOf(source, left)).replace(GLOBAL_OBJECTS, '');
+      const target = compact(nodeText(source, left)).replace(GLOBAL_OBJECTS, '');
       const rootName = target.split(/[.[]/)[0];
       if (left.type === 'identifier' && imported.plain.has(target)) {
         at(n, 'import-assign', target);

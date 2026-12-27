@@ -22,17 +22,17 @@ import type { ASTNode } from '../types.js';
 
 import type { AssertionGuard, ConditionalAssertion } from '../../facts/assertions.js';
 import { TS_FUNCTION_SCOPES } from './functionNodes.js';
+import { nodeText } from '../astText.js';
 export type { AssertionGuard, ConditionalAssertion };
 
 const FAIL_CALLS = /^(fail|expect\.fail|assert\.fail|expect\.unreachable|assert\.unreachable|chai\.assert\.fail)$/;
 const TEST_CALLS = /^(test|it)(\.(only|skip|concurrent|fails|todo|each\(.*\)))?$/s;
 
-const textOf = (source: string, n: ASTNode): string => source.slice(n.range[0], n.range[1]);
 
 /** The callee text of a call, without its arguments. */
 function calleeOf(call: ASTNode, source: string): string {
   const fn = call.children?.[0];
-  return fn ? textOf(source, fn) : '';
+  return fn ? nodeText(source, fn) : '';
 }
 
 /** The innermost call of a member chain: `expect(x)` in `expect(x).not.toBe(y)`. */
@@ -49,7 +49,7 @@ function chainRoot(call: ASTNode): ASTNode {
 
 /** The assertion a call statement makes, or undefined. */
 function assertionOf(call: ASTNode, source: string): string | undefined {
-  const text = textOf(source, call);
+  const text = nodeText(source, call);
   const root = chainRoot(call);
   const callee = root.type === 'call_expression' ? calleeOf(root, source) : '';
   if (callee === 'expect' || callee === 'expect.soft') return /\.(rejects|resolves)\b/.test(text) ? undefined : callee;
@@ -75,7 +75,7 @@ export function findConditionalAssertions(root: ASTNode, source: string): Condit
   };
   /** Whether an earlier assertion in this test pinned something the condition reads. */
   const pinned = (cond: ASTNode | undefined): boolean => {
-    const text = cond ? textOf(source, cond) : '';
+    const text = cond ? nodeText(source, cond) : '';
     return asserted.some((subject) => subject.length >= 3 && text.includes(subject));
   };
   /** Visit each child of `n` under `guard`. */
@@ -109,13 +109,13 @@ export function findConditionalAssertions(root: ASTNode, source: string): Condit
     const assertion = assertionOf(n, source);
     if (assertion) {
       const subject = chainRoot(n).children?.find((c) => c.type === 'arguments')?.children?.find((c) => !['(', ')', ','].includes(c.type));
-      if (subject) asserted.push(textOf(source, subject));
+      if (subject) asserted.push(nodeText(source, subject));
       if (guard) out.push({ line: n.location.start.line, column: n.location.start.column + 1, call: assertion, guard });
       return true;
     }
     // `p.catch((e) => expect(e)...)`: the callback runs only on rejection.
     const member = n.children?.[0];
-    if (member?.type !== 'member_expression' || !/\.catch$/.test(textOf(source, member)) || !args) return false;
+    if (member?.type !== 'member_expression' || !/\.catch$/.test(nodeText(source, member)) || !args) return false;
     visit(member, true, guard);
     visitArgs(args, guard, 'promise-catch', false);
     return true;

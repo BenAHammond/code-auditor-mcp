@@ -19,6 +19,7 @@ import type { ASTNode } from '../types.js';
 
 /** One mock of the test's own subject. */
 import type { MockedSubject } from '../../facts/assertions.js';
+import { nodeText } from '../astText.js';
 export type { MockedSubject };
 
 const MOCK_CALLS = /^(vi|jest)\.(mock|doMock|unstable_mockModule)$/;
@@ -26,7 +27,6 @@ const ORIGINAL = /\b(importOriginal|importActual|requireActual|importMock|requir
 const FUNCTIONS = new Set(['arrow_function', 'function_expression']);
 const STRINGS = new Set(['string', 'template_string']);
 
-const textOf = (source: string, n: ASTNode): string => source.slice(n.range[0], n.range[1]);
 
 /** A path without its source extension and a trailing `/index`. */
 const moduleKey = (p: string): string => p.replace(/\.[cm]?[jt]sx?$/, '').replace(/\/index$/, '');
@@ -47,16 +47,16 @@ export function subjectOf(testFile: string): string | undefined {
 /** Whether a mock factory keeps the real module: it loads the original or its first parameter, or is `{ spy: true }`. */
 function keepsOriginal(factory: ASTNode | undefined, source: string): boolean {
   if (!factory) return false;
-  const text = textOf(source, factory);
+  const text = nodeText(source, factory);
   if (factory.type === 'object') return /\bspy\s*:\s*true\b/.test(text);
   if (!FUNCTIONS.has(factory.type)) return true;
   if (ORIGINAL.test(text)) return true;
   // `async (orig) => ({ ...(await orig()), now: () => 0 })`: the factory's argument is the original's loader.
   const params = factory.children?.find((c) => c.type === 'formal_parameters') ?? factory.children?.find((c) => c.type === 'identifier');
   const first = params?.type === 'identifier' ? params : params?.children?.find((c) => c.type === 'identifier' || c.type === 'required_parameter');
-  const name = first ? textOf(source, first).split(/[:=\s]/)[0] : '';
+  const name = first ? nodeText(source, first).split(/[:=\s]/)[0] : '';
   const body = factory.children?.[factory.children.length - 1];
-  return name !== '' && body !== undefined && new RegExp(`\\b${name}\\b`).test(textOf(source, body));
+  return name !== '' && body !== undefined && new RegExp(`\\b${name}\\b`).test(nodeText(source, body));
 }
 
 /**
@@ -72,11 +72,11 @@ export function findMockedSubjects(root: ASTNode, source: string, file: string):
   const out: MockedSubject[] = [];
   walkEach<ASTNode>(root, (x) => x.children, (n) => {
     if (n.type === 'call_expression') {
-      const callee = n.children?.[0] ? textOf(source, n.children[0]) : '';
+      const callee = n.children?.[0] ? nodeText(source, n.children[0]) : '';
       const args = (n.children?.find((c) => c.type === 'arguments')?.children ?? []).filter((c) => !['(', ')', ','].includes(c.type));
       const [spec, factory] = args;
       if (MOCK_CALLS.test(callee) && spec && STRINGS.has(spec.type)) {
-        const specifier = textOf(source, spec).slice(1, -1);
+        const specifier = nodeText(source, spec).slice(1, -1);
         const relative = specifier.startsWith('.');
         if (relative && moduleKey(path.resolve(path.dirname(file), specifier)) === moduleKey(subject) && !keepsOriginal(factory, source)) {
           out.push({ line: n.location.start.line, column: n.location.start.column + 1, call: callee, specifier });

@@ -41,6 +41,7 @@ import type { PackageBinding, PackageBindingKind, PackageResolutionEnv, ValueSha
 import databasePackages from './database-packages.json' with { type: 'json' };
 import databaseApi from './database-api.json' with { type: 'json' };
 import stdlibPackages from './stdlib-packages.json' with { type: 'json' };
+import { unquote } from '../../core/quotes.js';
 
 /** The live tree-sitter node behind an `ASTNode` (adapter-internal only). */
 type RawNode = ReturnType<typeof getRawNode>;
@@ -238,14 +239,6 @@ export function defaultPackageName(source: string): string {
   if (base.startsWith('go-')) base = base.slice(3);
   const cut = base.search(/[^\p{L}\p{N}_]/u);
   return cut >= 0 ? base.slice(0, cut) : base;
-}
-
-/** Strip surrounding quotes from a Go string-literal node text. */
-function unquote(text: string): string {
-  if (text.length >= 2 && (text[0] === '"' || text[0] === '`')) {
-    return text.slice(1, -1);
-  }
-  return text;
 }
 
 /**

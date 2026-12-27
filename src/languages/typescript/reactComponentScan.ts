@@ -12,15 +12,11 @@ import type { AST, ASTNode } from '../types.js';
 import { isFunctionType } from '../tree-sitter/converter.js';
 import { getRawNode } from '../tree-sitter/rawNode.js';
 import { TS_FUNCTION_SCOPES } from './functionNodes.js';
+import { findChildOfType } from './astUtils.js';
 
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
-
-/** Find the first child of a given type. */
-function findChildOfType(node: ASTNode, type: string): ASTNode | undefined {
-  return node.children?.find(c => c.type === type);
-}
 
 // ---------------------------------------------------------------------------
 // Configuration

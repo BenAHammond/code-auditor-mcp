@@ -8,16 +8,12 @@ import type { ASTNode } from '../types.js';
 import { walkAST, getNodeText, findNodes } from '../adapterBridge.js';
 import { hasModifier } from './tsDeclarations.js';
 import type { ImportMapping } from '../../types.js';
+import { findChildOfType } from './astUtils.js';
 
 /** Strip quotes from a string literal node. */
 function getStringValue(node: ASTNode, sourceCode: string): string {
   const text = getNodeText(node, sourceCode);
   return text.replace(/^["']|["']$/g, '');
-}
-
-/** Find the first child of a given type. */
-function findChildOfType(node: ASTNode, type: string): ASTNode | undefined {
-  return node.children?.find(c => c.type === type);
 }
 
 /**

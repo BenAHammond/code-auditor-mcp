@@ -192,7 +192,7 @@ export function bindingMemberPath(binding: Binding, memberPath: readonly string[
  */
 export function splitHeritage(text: string): { base: string; args: string[] } {
   const t = text.trim();
-  const base = baseTypeName(t);
+  const base = annotationTypeName(t);
   const lt = t.indexOf('<');
   if (lt <= 0 || !t.endsWith('>')) return { base, args: [] };
   return { base, args: splitTopLevel(t.slice(lt + 1, -1), ',') };
@@ -439,7 +439,7 @@ function classifyMemberPath(
 ): RootDisposition {
   const fields = env.interfaceFields;
   if (!fields || memberPath.length === 0) return classifyTypeText(typeText, env, depth);
-  const base = baseTypeName(typeText);
+  const base = annotationTypeName(typeText);
   const iface = fields.get(base);
   if (!iface) return classifyTypeText(typeText, env, depth);
   const [head, ...rest] = memberPath;
@@ -628,7 +628,7 @@ function classifyTypeText(typeText: string, env: RootResolutionEnv, depth: numbe
     return 'unproven';
   }
 
-  const base = baseTypeName(t);
+  const base = annotationTypeName(t);
   if (base === 'any' || base === 'unknown') return 'unproven';
   if (NON_HANDLE_PRIMITIVES.has(base)) return 'not-handle';
   if (/\[\]$/.test(t) || /^ReadonlyArray</.test(t) || /^Array</.test(t)) return 'not-handle';
@@ -699,7 +699,7 @@ function classifyTypeText(typeText: string, env: RootResolutionEnv, depth: numbe
  * @param typeText - The type text as written in the source.
  * @returns The base type name, or the trimmed text itself when it has none of those parts.
  */
-export function baseTypeName(typeText: string): string {
+export function annotationTypeName(typeText: string): string {
   let t = typeText.trim();
   if (t.startsWith(':')) t = t.slice(1).trim();
   if (t.startsWith('typeof ')) t = t.slice('typeof '.length).trim();

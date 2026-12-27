@@ -52,7 +52,7 @@ import { RULE_REGISTRY } from '../../analyzers/ruleRegistry.js';
 import { compileGlobList } from '../../utils/globLists.js';
 import { groupsDuplicatesAcrossFiles } from '../languagePolicy.js';
 import * as crypto from 'crypto';
-import { DISMISS_COMMAND, DISMISS_WITH_REASON } from '../../core/remedies.js';
+import { DISMISS_COMMAND, DISMISS_WITH_REASON, listLines } from '../../core/remedies.js';
 
 
 const META = RULE_REGISTRY['duplicate-import'];
@@ -166,11 +166,6 @@ function shownLiteral(value: string): string {
   if (value.length <= 42) return value;
   const quote = /^['"`]/.test(value) ? value[0] : '';
   return `${value.slice(0, 40)}…${quote}`;
-}
-
-/** `3 and 7`, `3, 7 and 9`. */
-function listLines(lines: readonly number[]): string {
-  return lines.length <= 1 ? lines.join('') : `${lines.slice(0, -1).join(', ')} and ${lines[lines.length - 1]}`;
 }
 
 /**

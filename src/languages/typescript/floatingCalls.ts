@@ -8,11 +8,11 @@ import { walkEach } from '../astWalk.js';
 import type { ASTNode } from '../types.js';
 import type { FloatingCall } from '../../facts/calls.js';
 import { tsBindings } from './importedCalls.js';
+import { nodeText } from '../astText.js';
 
 export type { FloatingCall } from '../../facts/calls.js';
 
 const FUNCTIONS = new Set(['arrow_function', 'function_expression', 'function']);
-const textOf = (source: string, n: ASTNode): string => source.slice(n.range[0], n.range[1]);
 
 /**
  * Whether a function node is declared async or annotated to return a Promise.
@@ -23,7 +23,7 @@ const textOf = (source: string, n: ASTNode): string => source.slice(n.range[0], 
 function returnsPromise(fn: ASTNode, source: string): boolean {
   if ((fn.children ?? []).some((c) => c.type === 'async')) return true;
   const annotation = fn.children?.find((c) => c.type === 'type_annotation');
-  return annotation !== undefined && /^:\s*Promise\s*</.test(textOf(source, annotation));
+  return annotation !== undefined && /^:\s*Promise\s*</.test(nodeText(source, annotation));
 }
 
 /**
@@ -37,11 +37,11 @@ function asyncNames(root: ASTNode, source: string): Set<string> {
   walkEach<ASTNode>(root, (x) => x.children, (n) => {
     if (n.type === 'function_declaration' && returnsPromise(n, source)) {
       const id = n.children?.find((c) => c.type === 'identifier');
-      if (id) names.add(textOf(source, id));
+      if (id) names.add(nodeText(source, id));
     } else if (n.type === 'variable_declarator') {
       const [id, ...rest] = n.children ?? [];
       const fn = rest.find((c) => FUNCTIONS.has(c.type));
-      if (id?.type === 'identifier' && fn && returnsPromise(fn, source)) names.add(textOf(source, id));
+      if (id?.type === 'identifier' && fn && returnsPromise(fn, source)) names.add(nodeText(source, id));
     }
   });
   return names;
@@ -62,7 +62,7 @@ export function findFloatingCalls(root: ASTNode, source: string): FloatingCall[]
       const call = (n.children ?? []).find((c) => c.type !== ';' && c.type !== 'comment');
       const callee = call?.type === 'call_expression' ? call.children?.[0] : undefined;
       if (call && callee?.type === 'identifier') {
-        const name = textOf(source, callee);
+        const name = nodeText(source, callee);
         const at = { line: call.location.start.line, column: call.location.start.column + 1, callee: name };
         if (local.has(name)) out.push({ ...at, local: true });
         else if (bindings.has(name)) out.push({ ...at, local: false, ...bindings.get(name) });

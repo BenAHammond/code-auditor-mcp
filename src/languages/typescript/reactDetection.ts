@@ -17,6 +17,7 @@ import type { ASTNode } from '../types.js';
 import { findNodes, getNodeText, getLineAndColumn } from '../adapterBridge.js';
 import { hasModifier } from './tsDeclarations.js';
 import { ComponentMetadata, ComponentImport, HookUsage, PropDefinition } from '../../types.js';
+import { findChildOfType } from './astUtils.js';
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -53,13 +54,6 @@ export function isBuiltInHook(hookName: string): boolean {
     'useSyncExternalStore', 'useInsertionEffect'
   ];
   return builtInHooks.includes(hookName);
-}
-
-/**
- * Find the first child of a given type.
- */
-function findChildOfType(node: ASTNode, type: string): ASTNode | undefined {
-  return node.children?.find(c => c.type === type);
 }
 
 // ---------------------------------------------------------------------------

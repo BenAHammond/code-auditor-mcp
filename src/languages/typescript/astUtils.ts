@@ -24,7 +24,7 @@ import { isExported as bridgeIsExported, hasModifier } from './tsDeclarations.js
 // ---------------------------------------------------------------------------
 
 /** Find the first child of a given type. */
-function findChildOfType(node: ASTNode, type: string): ASTNode | undefined {
+export function findChildOfType(node: ASTNode, type: string): ASTNode | undefined {
   return node.children?.find(c => c.type === type);
 }
 

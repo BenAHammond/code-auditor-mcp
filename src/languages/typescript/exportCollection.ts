@@ -5,6 +5,7 @@
 
 import { walkASTNodes } from '../astWalk.js';
 import type { AST, LanguageAdapter, ASTNode } from '../types.js';
+import { unquote } from '../../core/quotes.js';
 
 /** Declaration node types an `export` statement may wrap. */
 const EXPORT_DECLARATION_TYPES = new Set([
@@ -32,14 +33,6 @@ function collectNodes(root: ASTNode, pred: (n: ASTNode) => boolean): ASTNode[] {
 function firstIdentifierText(node: ASTNode, adapter: LanguageAdapter, sourceCode: string): string | null {
   const id = collectNodes(node, (n) => n.type === 'identifier' || n.type === 'property_identifier')[0];
   return id ? adapter.getNodeText(id, sourceCode) : null;
-}
-
-/** Strip surrounding quotes from a string-literal node text. */
-function unquote(text: string): string {
-  if (text.length >= 2 && (text[0] === '"' || text[0] === "'" || text[0] === '`')) {
-    return text.slice(1, -1);
-  }
-  return text;
 }
 
 /**
