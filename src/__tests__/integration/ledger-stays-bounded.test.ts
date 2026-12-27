@@ -8,7 +8,7 @@
  * Integration suite — the real index schema on the in-memory overlay, and the
  * CLI in process.
  */
-import { describe, it, expect, afterEach } from 'vitest';
+import { describe, it, expect, afterEach, vi } from 'vitest';
 import { rm } from 'fs/promises';
 import { CodeIndexDB } from '../../codeIndexDB.js';
 import { writeAuditToLedger, listLedgerRuns } from '../../ledger.js';
@@ -63,6 +63,20 @@ describe('the findings ledger stays bounded', () => {
     expect(rows).toBe(DEFAULT_LEDGER_RUNS_KEPT * 2);
     const oldest = (db as any).prepare("SELECT COUNT(*) AS n FROM findings_ledger_findings WHERE message LIKE 'run 0 %'").get().n;
     expect(oldest).toBe(0);
+  }, 60_000);
+
+  it('runs written in the same millisecond keep their write order: the oldest are pruned', async () => {
+    const { root, db } = await indexedProject();
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-12-27T00:00:00.000Z'));
+    try {
+      for (let n = 0; n < DEFAULT_LEDGER_RUNS_KEPT + 3; n++) audit(db, root, n);
+    } finally {
+      vi.useRealTimers();
+    }
+    const kept = (db as any).prepare("SELECT DISTINCT message FROM findings_ledger_findings WHERE message LIKE '% finding 1'").all()
+      .map((r: { message: string }) => Number(/^run (\d+) /.exec(r.message)![1])).sort((a: number, b: number) => a - b);
+    expect(kept).toEqual(Array.from({ length: DEFAULT_LEDGER_RUNS_KEPT }, (_, i) => i + 3));
   }, 60_000);
 
   it('jobs --prune reaches runs written with no project root', async () => {

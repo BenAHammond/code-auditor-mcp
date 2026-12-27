@@ -537,7 +537,7 @@ export function listLedgerRuns(db: SqliteDatabase, projectRoot?: string): Ledger
   const where = projectRoot ? 'WHERE project_root = ?' : '';
   const rows = db.prepare(`
     SELECT ${RUN_DETAIL_SELECT} FROM findings_ledger_runs ${where}
-    ORDER BY timestamp DESC
+    ORDER BY timestamp DESC, rowid DESC
   `).all(...params) as any[];
   return rows.map(mapRunRow);
 }
@@ -999,7 +999,9 @@ export function reclaimStaleRunning(db: SqliteDatabase, projectRoot: string, ttl
 }
 
 /**
- * Delete all but the newest `keepN` finished runs for a project root. Findings
+ * Delete all but the newest `keepN` finished runs for a project root. Runs
+ * written in the same millisecond share a timestamp, so insertion order
+ * (`rowid`) breaks the tie: every ledger read orders the same way. Findings
  * and coverage cascade via `ON DELETE CASCADE` (foreign_keys is ON). A run
  * still holding its lease (`running`) is never pruned. A run written before
  * runs recorded their root (empty `project_root`) is matched by its `target`.
@@ -1015,7 +1017,7 @@ export function pruneLedgerRuns(db: SqliteDatabase, projectRoot: string, keepN: 
     SELECT run_id FROM findings_ledger_runs
     WHERE (project_root = ? OR (COALESCE(project_root, '') = '' AND target = ?))
       AND COALESCE(status, '') <> 'running'
-    ORDER BY timestamp DESC, run_id DESC
+    ORDER BY timestamp DESC, rowid DESC
   `).all(projectRoot, projectRoot) as Array<{ run_id: string }>;
   const toDelete = rows.slice(Math.max(0, keepN));
   const del = db.prepare('DELETE FROM findings_ledger_runs WHERE run_id = ?');
@@ -1079,7 +1081,7 @@ export function listRuns(db: SqliteDatabase): LedgerRunSummary[] {
     FROM findings_ledger_runs r
     LEFT JOIN findings_ledger_findings f ON f.run_id = r.run_id
     GROUP BY r.run_id
-    ORDER BY r.timestamp DESC
+    ORDER BY r.timestamp DESC, r.rowid DESC
   `).all() as any[];
 
   return rows.map((r) => ({
@@ -1126,7 +1128,7 @@ export function exportLedger(
       exit_status AS exitStatus
     FROM findings_ledger_runs
     ${runWhere}
-    ORDER BY timestamp DESC
+    ORDER BY timestamp DESC, rowid DESC
   `).all(...runParams) as any[];
 
   const runIds = runs.map((r) => r.runId);
@@ -1217,7 +1219,7 @@ export function getTrends(db: SqliteDatabase, sinceRunId?: string): TrendReport 
     }
   }
 
-  runQuery += ' ORDER BY timestamp ASC';
+  runQuery += ' ORDER BY timestamp ASC, rowid ASC';
   const runs = db.prepare(runQuery).all(...params) as Array<{
     run_id: string; timestamp: string; target: string; scope: string;
   }>;
