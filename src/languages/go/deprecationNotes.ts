@@ -26,7 +26,7 @@ const GO_STDLIB = stdlibDeprecated as { packages: Record<string, string>; functi
 
 /** Go: `Deprecated:` doc paragraphs in the declaring package (or the standard library's table), caching each package and go.mod. */
 export class GoDeprecationNotes implements DeprecationNotes {
-  private readonly goNotes = new Map<string, Map<string, string>>();
+  private readonly goNotes = new Map<string, { notes: Map<string, string>; results: Map<string, string> }>();
   private readonly goMods = new Map<string, { dir: string; module: string } | null>();
 
   /**
@@ -36,20 +36,32 @@ export class GoDeprecationNotes implements DeprecationNotes {
    * @returns The note (possibly empty), or null when the declaration is not deprecated.
    */
   noteFor(file: string, call: ImportedCall): string | null {
-    const std = GO_STDLIB.functions[call.specifier]?.[call.imported] ?? GO_STDLIB.packages[call.specifier];
+    // A method (`T.Method`, `Fn().Method`) is judged by its own declaration: a
+    // deprecated package is reported at the package's own calls, not again here.
+    const isMethod = call.imported.includes('.');
+    const std = GO_STDLIB.functions[call.specifier]?.[call.imported] ?? (isMethod ? undefined : GO_STDLIB.packages[call.specifier]);
     if (std !== undefined) return plainDoc(std);
     const mod = this.goModule(path.dirname(file));
     if (!mod || !call.specifier.startsWith(`${mod.module}/`)) return null;
     const dir = path.join(mod.dir, call.specifier.slice(mod.module.length + 1));
     if (dir === path.dirname(file)) return null;
-    return this.goDeclarations(dir).get(call.imported) ?? null;
+    const { notes, results } = this.goDeclarations(dir);
+    // `Fn().Method`: the method of the type `Fn` declares as its first result.
+    const viaResult = /^(\w+)\(\)\.(\w+)$/.exec(call.imported);
+    const key = viaResult ? (results.has(viaResult[1]) ? `${results.get(viaResult[1])}.${viaResult[2]}` : null) : call.imported;
+    return key === null ? null : notes.get(key) ?? null;
   }
 
-  /** `Deprecated:` notes of a Go package directory's exported functions. */
-  private goDeclarations(dir: string): Map<string, string> {
+  /**
+   * `Deprecated:` notes of a Go package directory's exported functions (`Func`)
+   * and methods (`T.Method`), and the type each exported function declares as
+   * its first result (`New` → `Store` for `func New() *Store`).
+   */
+  private goDeclarations(dir: string): { notes: Map<string, string>; results: Map<string, string> } {
     const hit = this.goNotes.get(dir);
     if (hit) return hit;
     const notes = new Map<string, string>();
+    const results = new Map<string, string>();
     let files: string[] = [];
     try {
       files = readdirSync(dir).filter((f) => isGoSourceFile(f) && !isGoTestFile(f));
@@ -58,14 +70,18 @@ export class GoDeprecationNotes implements DeprecationNotes {
     }
     for (const f of files) {
       const source = readText(path.join(dir, f)) ?? '';
-      for (const m of source.matchAll(/((?:^[ \t]*\/\/.*\n)+)func\s+([A-Z]\w*)\s*[[(]/gm)) {
+      // `func Name(` or `func (r *Type) Name(`, under its doc comment.
+      for (const m of source.matchAll(/((?:^[ \t]*\/\/.*\n)+)func\s+(?:\(\s*(?:\w+\s+)?\*?\s*([A-Z]\w*)(?:\[[^\]]*\])?\s*\)\s*)?([A-Z]\w*)\s*[[(]/gm)) {
         const doc = m[1].replace(/^[ \t]*\/\/ ?/gm, '');
         const para = doc.split(/\n\s*\n/).map((p) => p.trim()).find((p) => p.startsWith('Deprecated:'));
-        if (para) notes.set(m[2], plainDoc(para.slice('Deprecated:'.length).replace(/\s+/g, ' ').trim()));
+        if (para) notes.set(m[2] ? `${m[2]}.${m[3]}` : m[3], plainDoc(para.slice('Deprecated:'.length).replace(/\s+/g, ' ').trim()));
       }
+      // `func Name(params) *Type` / `(Type, error)`: the first result's own type name.
+      for (const m of source.matchAll(/^func\s+([A-Z]\w*)\s*\([^()]*\)\s*\(?\s*\*?([A-Z]\w*)\b/gm)) results.set(m[1], m[2]);
     }
-    this.goNotes.set(dir, notes);
-    return notes;
+    const found = { notes, results };
+    this.goNotes.set(dir, found);
+    return found;
   }
 
   /** The nearest go.mod's directory and module path, from `dir` upward. */

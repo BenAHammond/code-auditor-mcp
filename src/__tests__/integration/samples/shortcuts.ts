@@ -103,6 +103,10 @@ func E() error {
 /** The go.mod of the Go module the deprecation samples live in. */
 const SVC_GO_MOD = 'module example.com/svc\n\ngo 1.22\n';
 
+/** A store package whose Store.Get method is marked Deprecated: in favour of Load. */
+const STORE_WITH_DEPRECATED_METHOD = 'package store\n\n// Store holds rows.\ntype Store struct{}\n\n// New makes a Store.\nfunc New() *Store { return &Store{} }\n\n'
+  + '// Get loads a row.\n//\n// Deprecated: use Load.\nfunc (s *Store) Get(id string) string { return id }\n\n// Load loads a row.\nfunc (s *Store) Load(id string) string { return id }\n';
+
 /** Shortcut-rule cases by rule ID. */
 export const SHORTCUT_CASES: CaseSamples = {
   'work-marker': {
@@ -338,6 +342,18 @@ export const SHORTCUT_CASES: CaseSamples = {
       { ...hit('Go: an in-repo Deprecated: function from another package of the module', 'cmd/main.go',
         'package main\n\nimport "example.com/svc/store"\n\nfunc main() {\n\t_ = store.Get("a")\n\t_ = store.Load("a")\n}', 1, ['use Load.']),
         files: { 'go.mod': SVC_GO_MOD, 'store/store.go': 'package store\n\n// Get loads a row.\n//\n// Deprecated: use Load.\nfunc Get(id string) string { return id }\n\n// Load loads a row.\nfunc Load(id string) string { return id }\n' } },
+      { ...hit('Go: an in-repo Deprecated: method called on a value from its package\'s constructor', 'cmd/main.go',
+        'package main\n\nimport "example.com/svc/store"\n\nfunc main() {\n\ts := store.New()\n\t_ = s.Get("a")\n\t_ = s.Load("a")\n}', 1, ['use Load.']),
+        files: { 'go.mod': SVC_GO_MOD, 'store/store.go': STORE_WITH_DEPRECATED_METHOD } },
+      { ...hit('Go: an in-repo Deprecated: method called on a parameter declared with its type', 'cmd/main.go',
+        'package main\n\nimport "example.com/svc/store"\n\n// Use reads a row.\nfunc Use(s *store.Store) string {\n\treturn s.Get("a")\n}\n\nfunc main() { _ = Use(store.New()) }', 1, ['use Load.']),
+        files: { 'go.mod': SVC_GO_MOD, 'store/store.go': STORE_WITH_DEPRECATED_METHOD } },
+    ],
+    valid: [
+      { name: 'Go: a method of the same name on a receiver of unproven type, or called inside its own package, is not judged', path: 'cmd/main.go',
+        code: 'package main\n\nimport "example.com/svc/store"\n\n// Getter reads rows.\ntype Getter interface{ Get(id string) string }\n\nfunc main() {\n\tvar g Getter = store.New()\n\t_ = g.Get("a")\n}\n',
+        files: { 'go.mod': SVC_GO_MOD, 'store/store.go': STORE_WITH_DEPRECATED_METHOD,
+          'store/use.go': 'package store\n\n// Use reads a row inside the declaring package.\nfunc Use(s *Store) string { return s.Get("a") }\n\n// Fresh reads a row from a new Store.\nfunc Fresh() string {\n\ts := New()\n\treturn s.Get("b")\n}\n' } },
     ],
   },
   'fixture-special-case': {
