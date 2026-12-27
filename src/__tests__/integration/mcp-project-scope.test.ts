@@ -188,6 +188,46 @@ describe('MCP state stays with the project it belongs to', () => {
     });
   });
 
+  describe('the index tool works on the project it names', () => {
+    /** The functions an index holds, by name. */
+    const indexed = async (root: string): Promise<string[]> => {
+      const db = CodeIndexDB.getInstance(undefined, root);
+      await db.initialize();
+      return (await db.functionIndex.getAllFunctions()).map((f) => f.name).sort();
+    };
+
+    it('syncs projectPath, or a path inside it, into that project\'s index only', async () => {
+      const root = await writeProject(project('synced', { 'src/s.ts': '/** Sync me. */\nexport function syncMe(): number { return 1; }\n' }), 'ca-mcp-sync-');
+      try {
+        const cwdBefore = await indexed(serverCwd);
+        await call('index', { action: 'sync', projectPath: root });
+        expect(await indexed(root)).toContain('syncMe');
+        await call('index', { action: 'reset', projectPath: root });
+        await call('index', { action: 'sync', path: join(root, 'src') });
+        expect(await indexed(root)).toContain('syncMe');
+        expect(await indexed(serverCwd)).toEqual(cwdBefore);
+      } finally {
+        await rm(root, { recursive: true, force: true });
+      }
+    });
+
+    it('reports status and resets only the index projectPath names', async () => {
+      const root = await writeProject(project('reset', { 'src/r.ts': '/** Reset me. */\nexport function resetMe(): number { return 1; }\n' }), 'ca-mcp-reset-');
+      try {
+        await call('index', { action: 'sync' });
+        await call('index', { action: 'sync', path: root });
+        const cwdCount = (await call('index', { action: 'status' })).functionCount as number;
+        expect(cwdCount).toBeGreaterThan(0);
+        expect((await call('index', { action: 'status', projectPath: root })).functionCount).toBe((await indexed(root)).length);
+        await call('index', { action: 'reset', projectPath: root });
+        expect((await call('index', { action: 'status', projectPath: root })).functionCount).toBe(0);
+        expect((await call('index', { action: 'status' })).functionCount).toBe(cwdCount);
+      } finally {
+        await rm(root, { recursive: true, force: true });
+      }
+    });
+  });
+
   it('auditing another project writes only its index', async () => {
     await call('audit', { action: 'run', path: other });
     const names = async (root: string): Promise<string[]> => {

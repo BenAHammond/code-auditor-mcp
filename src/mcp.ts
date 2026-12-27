@@ -88,7 +88,7 @@ import { CodeIndexDB } from './codeIndexDB.js';
 import { errorMessage } from './utils/errorMessage.js';
 import { logMcpDebug, logMcpInfo, mcpDebugStderr, mcpTraceStderr } from './mcpDiagnostics.js';
 import { assertAuditPathExists, formatMcpToolErrorPayload } from './mcpToolErrors.js';
-import { ToolRegistry, type ActionDefinition } from './tool-registry.js';
+import { ToolRegistry, type ActionDefinition, type ToolParameter } from './tool-registry.js';
 import { initParsers } from './languages/index.js';
 import { storedAuditSettings } from './mcp-tools/storedAuditSettings.js';
 
@@ -730,6 +730,27 @@ function registerSearchTool(registry: ToolRegistry): void {
 }
 
 // ── index ──────────────────────────────────────────────────────────────────
+/** The `projectPath` parameter of an index action that works on one project's index. */
+const INDEX_PROJECT_PATH: ToolParameter = {
+  name: 'projectPath',
+  type: 'string',
+  required: false,
+  description: 'The project whose index to use (the path you audited); defaults to the server working directory.',
+};
+
+/**
+ * Open the index of the project a path belongs to: the same index an audit of
+ * that path writes, never the server working directory's by accident.
+ * @param projectPath - Any path inside the project; the server working directory when omitted.
+ * @returns The initialized index and the resolved path.
+ */
+async function projectIndex(projectPath: string | undefined): Promise<{ db: CodeIndexDB; root: string }> {
+  const root = path.resolve(projectPath || process.cwd());
+  const db = CodeIndexDB.getInstance(undefined, root);
+  await db.initialize();
+  return { db, root };
+}
+
 function registerIndexTool(registry: ToolRegistry): void {
   registry.register({
     name: 'index',
@@ -744,16 +765,16 @@ function registerIndexTool(registry: ToolRegistry): void {
             name: 'path',
             type: 'string',
             required: false,
-            description: 'Optional specific path to sync. Omit for full deep sync.',
+            description: 'Optional file or directory to sync; it is written to the index of the project it belongs to. Omit for a full deep sync of projectPath.',
           },
+          INDEX_PROJECT_PATH,
         ],
         handler: async (args) => {
-          const targetPath = args.path as string | undefined;
-          const db = CodeIndexDB.getInstance();
-          await db.initialize();
+          const targetPath = (args.path as string | undefined) ?? (args.projectPath as string | undefined);
+          const { db, root } = await projectIndex(targetPath);
 
           if (targetPath) {
-            const resolved = path.resolve(targetPath);
+            const resolved = root;
             let isFile = false;
             try {
               isFile = (await fs.stat(resolved)).isFile();
@@ -786,7 +807,7 @@ function registerIndexTool(registry: ToolRegistry): void {
           }
 
           // No path provided — deep sync from cwd
-          const syncResult = await db.deepSync(process.cwd());
+          const syncResult = await db.deepSync(root);
           const result: any = {
             mode: 'sync',
             success: true,
@@ -804,10 +825,9 @@ function registerIndexTool(registry: ToolRegistry): void {
       {
         name: 'cleanup',
         description: 'Remove index entries for files that no longer exist on disk.',
-        parameters: [],
-        handler: async () => {
-          const db = CodeIndexDB.getInstance();
-          await db.initialize();
+        parameters: [INDEX_PROJECT_PATH],
+        handler: async (args) => {
+          const { db } = await projectIndex(args.projectPath as string | undefined);
           const cleanupResult = await db.bulkCleanup();
           return {
             mode: 'cleanup',
@@ -823,10 +843,9 @@ function registerIndexTool(registry: ToolRegistry): void {
       {
         name: 'reset',
         description: 'Clear all analysis-derived data (functions, search index, cached audits, code maps, schemas). Project tasks and analyzer configs are preserved.',
-        parameters: [],
-        handler: async () => {
-          const db = CodeIndexDB.getInstance();
-          await db.initialize();
+        parameters: [INDEX_PROJECT_PATH],
+        handler: async (args) => {
+          const { db } = await projectIndex(args.projectPath as string | undefined);
           await db.clearIndex();
           return {
             mode: 'reset',
@@ -839,10 +858,9 @@ function registerIndexTool(registry: ToolRegistry): void {
       {
         name: 'status',
         description: 'Get index statistics (function count, file count, last sync time).',
-        parameters: [],
-        handler: async () => {
-          const db = CodeIndexDB.getInstance();
-          await db.initialize();
+        parameters: [INDEX_PROJECT_PATH],
+        handler: async (args) => {
+          const { db } = await projectIndex(args.projectPath as string | undefined);
           const functionCount = await db.functionIndex.getFunctionCount();
           return {
             success: true,
