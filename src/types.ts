@@ -756,6 +756,15 @@ export interface AuditSummary {
   heldOut: number;
 }
 
+/**
+ * Every finding in an audit result, across its analyzers, in analyzer order.
+ * @param result - The audit result.
+ * @returns The findings.
+ */
+export function allViolations(result: Pick<AuditResult, 'analyzerResults'>): Violation[] {
+  return Object.values(result.analyzerResults ?? {}).flatMap((a) => a.violations ?? []);
+}
+
 export interface AuditResult {
   timestamp: Date;
   summary: AuditSummary;
