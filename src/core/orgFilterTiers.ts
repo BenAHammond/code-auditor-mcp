@@ -22,6 +22,8 @@
  * The module is free of analyzer and pipeline imports.
  */
 
+import { escapeRegExp } from './regex.js';
+
 /** Default tenant-scoping column names (lowercased by the consumer). */
 export const DEFAULT_ORG_FILTER_COLUMNS = [
   'org_id',
@@ -165,7 +167,7 @@ export function hasOrganizationFilter(
   // The candidates are joined with `|`; wrap them in `(?:…)` so the word
   // boundaries and the operator/key suffix below bind to EVERY alternative, not
   // just the first (`\borganizationid`) and last (`company_id\b…`) of them.
-  const alt = `(?:${candidates.map((c) => c.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')})`;
+  const alt = `(?:${candidates.map(escapeRegExp).join('|')})`;
 
   // ORM comparison-helper form: the org column as the FIRST argument of a
   // predicate helper — `eq(org_id, v)`, `inArray(org_id, vs)`, `lt(org_id, v)`.

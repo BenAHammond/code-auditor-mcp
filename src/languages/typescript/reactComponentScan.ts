@@ -13,6 +13,7 @@ import { isFunctionType } from '../tree-sitter/converter.js';
 import { getRawNode } from '../tree-sitter/rawNode.js';
 import { TS_FUNCTION_SCOPES } from './functionNodes.js';
 import { findChildOfType } from './astUtils.js';
+import { escapeRegExp } from '../../core/regex.js';
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -557,7 +558,7 @@ const ANY_TYPE = /^:\s*(any|[\w.]*(FC|FunctionComponent|ComponentType)\s*<\s*any
  * @returns The verdict.
  */
 function propsValidation(node: ASTNode, name: string, content: string): NonNullable<ComponentMetadata['propsValidation']> {
-  const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const escaped = escapeRegExp(name);
   const assignsPropTypes = new RegExp(`\\b${escaped}\\.propTypes\\s*=`).test(content);
   if (node.type === 'class_declaration' || node.type === 'class') {
     const text = getNodeText(node, content);

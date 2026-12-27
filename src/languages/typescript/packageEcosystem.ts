@@ -10,6 +10,7 @@ import type { PackageEcosystem } from '../languageSupportTypes.js';
 import { DB_PACKAGES } from './tsEcosystem.js';
 import { packageDirsOf } from '../../utils/installedPackage.js';
 import { resolveVendorSurfaces } from './vendorSurfaces.js';
+import { escapeRegExp } from '../../core/regex.js';
 
 /** npm warehouse drivers → their dialect. */
 const PACKAGE_WAREHOUSES: Readonly<Record<string, WarehouseDialect>> = {
@@ -55,7 +56,6 @@ const NPM_TOOL_TABLES: Readonly<Record<string, readonly string[]>> = {
 /** A JavaScript or TypeScript source file. */
 const JS_SOURCE_RE = /\.(?:[cm]?[jt]sx?)$/;
 
-const escapeRe = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 /** The npm ecosystem the TypeScript adapter declares. */
 export const NPM_ECOSYSTEM: PackageEcosystem = {
@@ -86,5 +86,5 @@ export const NPM_ECOSYSTEM: PackageEcosystem = {
   ownsSource: (file) => JS_SOURCE_RE.test(file),
   vendorSurfaces: (projectRoot) => resolveVendorSurfaces(projectRoot),
   importsPackage: (text, dependency) =>
-    new RegExp(`(?:\\bfrom\\s*|\\brequire\\s*\\(\\s*|\\bimport\\s*\\(\\s*|^\\s*import\\s+)["']${escapeRe(dependency)}(?:/[^"']*)?["']`, 'm').test(text),
+    new RegExp(`(?:\\bfrom\\s*|\\brequire\\s*\\(\\s*|\\bimport\\s*\\(\\s*|^\\s*import\\s+)["']${escapeRegExp(dependency)}(?:/[^"']*)?["']`, 'm').test(text),
 };

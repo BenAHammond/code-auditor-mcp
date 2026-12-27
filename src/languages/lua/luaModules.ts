@@ -33,6 +33,7 @@ import path from 'node:path';
 import type { SyntaxNode } from '../tree-sitter/syntaxTree.js';
 import { luaVariablePath, type LuaFunctionEntry } from './luaSyntax.js';
 import { pushTo } from '../../core/collections.js';
+import { escapeRegExp } from '../../core/regex.js';
 
 /** A `require` with a literal module name. */
 export interface LuaRequire {
@@ -522,7 +523,7 @@ function readText(file: string): string | null {
  */
 function findListed(target: string, corpusFiles: ReadonlySet<string>, lowerIndex: Map<string, string[]>): string[] {
   if (/\[[A-Za-z]+\]/.test(target)) {
-    const escaped = target.split(/\[[A-Za-z]+\]/).map((s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+    const escaped = target.split(/\[[A-Za-z]+\]/).map(escapeRegExp);
     const re = new RegExp(`^${escaped.join('[^/]*')}$`, 'i');
     return [...lowerIndex.values()].flat().filter((f) => re.test(f));
   }

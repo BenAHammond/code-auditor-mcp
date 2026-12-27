@@ -9,6 +9,7 @@ import type { Dialect, WarehouseDialect } from '../../facts/sql.js';
 import type { PackageEcosystem } from '../languageSupportTypes.js';
 import { goDirectRequirements, parseGoRequires, readGoModules } from './goModules.js';
 import { GO_DB_PACKAGES } from './goResolution.js';
+import { escapeRegExp } from '../../core/regex.js';
 
 /**
  * Go database drivers (module paths, any `/vN` major suffix) that imply a
@@ -43,7 +44,6 @@ const GO_TOOL_TABLES: Readonly<Record<string, readonly string[]>> = {
 /** A module path without its `/vN` major-version suffix. */
 const unversioned = (modulePath: string): string => modulePath.replace(/\/v\d+$/, '');
 
-const escapeRe = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 /** The Go modules ecosystem the Go adapter declares. */
 export const GO_MODULES_ECOSYSTEM: PackageEcosystem = {
@@ -66,5 +66,5 @@ export const GO_MODULES_ECOSYSTEM: PackageEcosystem = {
   warehouseOf: (dependency) => GO_MODULE_WAREHOUSES[unversioned(dependency)] ?? null,
   toolTablesOf: (dependency) => GO_TOOL_TABLES[unversioned(dependency)] ?? [],
   ownsSource: (file) => file.endsWith('.go'),
-  importsPackage: (text, dependency) => new RegExp(`"${escapeRe(dependency)}(?:/[^"]*)?"`).test(text),
+  importsPackage: (text, dependency) => new RegExp(`"${escapeRegExp(dependency)}(?:/[^"]*)?"`).test(text),
 };
