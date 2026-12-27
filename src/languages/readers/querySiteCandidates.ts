@@ -23,6 +23,7 @@ import { extractQuerySiteOffsets } from './querySiteOffsets.js';
 import { offsetToLocation } from './dynamicSqlCandidates.js';
 import { hasSqlTag } from '../sql/sqlTags.js';
 import { sendingCallResolver } from './dataAccessCandidates.js';
+import { walkEach } from '../astWalk.js';
 
 /** True when `loc` falls inside the span [start, end]. All are 1-based
  *  line/column (the adapter's convention). */
@@ -59,14 +60,11 @@ function startsAtOrAfter(
 function blankComments(file: ReaderFile): string {
   const { adapter, source } = file;
   const chars = source.split('');
-  const stack = [file.ast.root];
-  for (let node = stack.pop(); node; node = stack.pop()) {
-    if (adapter.isComment(node)) {
-      for (let i = node.range[0]; i < node.range[1]; i++) if (chars[i] !== '\n') chars[i] = ' ';
-      continue;
-    }
-    stack.push(...adapter.getChildren(node));
-  }
+  walkEach(file.ast.root, (node) => adapter.getChildren(node), (node) => {
+    if (!adapter.isComment(node)) return;
+    for (let i = node.range[0]; i < node.range[1]; i++) if (chars[i] !== '\n') chars[i] = ' ';
+    return false;
+  });
   return chars.join('');
 }
 

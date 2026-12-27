@@ -5,6 +5,7 @@
  * as static as the file's own.
  */
 import type { GoSyntaxNode } from './goSqlSafety.js';
+import { walkEach } from '../astWalk.js';
 
 /** Node types whose `name` field declares names in the enclosing scope. */
 const NAMED_DECLARATIONS = new Set([
@@ -24,17 +25,14 @@ function declaredNames(root: GoSyntaxNode): Set<string> {
   const cached = declaredByTree.get(key);
   if (cached) return cached;
   const names = new Set<string>();
-  const stack: GoSyntaxNode[] = [root];
-  while (stack.length > 0) {
-    const n = stack.pop() as GoSyntaxNode;
+  walkEach(root, (n) => n.namedChildren, (n) => {
     if (NAMED_DECLARATIONS.has(n.type)) for (const id of n.childrenForFieldName('name')) names.add(id.text);
     if (LEFT_DECLARATIONS.has(n.type) && (n.type !== 'range_clause' || n.text.includes(':='))) {
       const left = n.childForFieldName('left');
       for (const id of left?.type === 'expression_list' ? left.namedChildren : left ? [left] : []) if (id.type === 'identifier') names.add(id.text);
     }
     if (n.type === 'labeled_statement') { const label = n.childForFieldName('label'); if (label) names.add(label.text); }
-    for (const c of n.namedChildren) stack.push(c);
-  }
+  });
   declaredByTree.set(key, names);
   return names;
 }

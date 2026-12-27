@@ -7,6 +7,7 @@
 import { readFileSync } from 'node:fs';
 import { parseFile, getNodeText } from '../adapterBridge.js';
 import type { ASTNode } from '../types.js';
+import { findInTree } from '../astWalk.js';
 
 /** The declared shape of one heritage base class, read from its `.d.ts`:
  *  its type-parameter names/defaults and its instance field → declared type map.
@@ -36,15 +37,11 @@ function stripTypePrefix(text: string): string {
  *  child (tree-sitter renders a class name as a type identifier, not an
  *  identifier). */
 function findClassNamed(root: ASTNode, base: string, sourceCode: string): ASTNode | null {
-  const stack: ASTNode[] = [root];
-  for (let node = stack.pop(); node; node = stack.pop()) {
-    if (node.type === 'class_declaration' || node.type === 'abstract_class_declaration') {
-      const nameNode = node.children?.find((c) => c.type === 'type_identifier');
-      if (nameNode && getNodeText(nameNode, sourceCode) === base) return node;
-    }
-    if (node.children) for (const c of node.children) stack.push(c);
-  }
-  return null;
+  return findInTree(root, (node) => node.children, (node) => {
+    if (node.type !== 'class_declaration' && node.type !== 'abstract_class_declaration') return null;
+    const nameNode = node.children?.find((c) => c.type === 'type_identifier');
+    return nameNode && getNodeText(nameNode, sourceCode) === base ? node : null;
+  });
 }
 
 /** Read one heritage base class's declared type parameters and instance fields

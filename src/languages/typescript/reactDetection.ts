@@ -18,6 +18,7 @@ import { findNodes, getNodeText, getLineAndColumn } from '../adapterBridge.js';
 import { hasModifier } from './tsDeclarations.js';
 import { ComponentMetadata, ComponentImport, HookUsage, PropDefinition } from '../../types.js';
 import { findChildOfType } from './astUtils.js';
+import { walkEach } from '../astWalk.js';
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -528,8 +529,7 @@ function wrappedBy(node: ASTNode, sourceCode: string): 'memo' | 'forwardRef' | n
  */
 export function memoWrappedNames(root: ASTNode, sourceCode: string): Set<string> {
   const names = new Set<string>();
-  const stack: ASTNode[] = [root];
-  for (let node = stack.pop(); node; node = stack.pop()) {
+  walkEach(root, (node) => node.children, (node) => {
     if (node.type === 'call_expression' && wrapperName(node.children?.[0], sourceCode) === 'memo') {
       const first = findChildOfType(node, 'arguments')?.children?.find((c) => c.type !== '(' && c.type !== ',');
       if (first?.type === 'identifier') names.add(getNodeText(first, sourceCode));
@@ -538,8 +538,7 @@ export function memoWrappedNames(root: ASTNode, sourceCode: string): Set<string>
       const binding = declarator?.children?.[0];
       if (binding?.type === 'identifier') names.add(getNodeText(binding, sourceCode));
     }
-    stack.push(...(node.children ?? []));
-  }
+  });
   return names;
 }
 
