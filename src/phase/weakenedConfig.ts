@@ -13,6 +13,7 @@
  */
 import * as path from 'node:path';
 import type { DiffLine, FileDiff } from '../facts/edits.js';
+import { escapeRegExp } from '../core/regex.js';
 
 /** Which checker a config file configures. */
 export type ConfigKind = 'tsconfig' | 'eslint' | 'biome' | 'golangci' | 'coverage' | 'package' | 'runner';
@@ -61,7 +62,13 @@ const STRICT_FLAGS = new Set([
 const IGNORE_KEYS = new Set(['ignores', 'ignorePatterns', 'exclude', 'ignore', 'includes', 'exclude-dirs', 'exclude-files', 'skip-dirs', 'skip-files', 'disable', 'coveragePathIgnorePatterns']);
 
 /** Paths that hold no source: a checker skipping them hides nothing an edit wrote. */
-const NON_SOURCE = /^(\*\*\/)?(node_modules|dist|build|out|coverage|\.next|\.turbo|\.cache|vendor)(\/\*\*)?\/?$/;
+const NON_SOURCE = /^(\*\*\/)?(node_modules|dist|build|out|coverage|\.next|\.turbo|\.cache|\.vite|storybook-static|vendor)(\/\*\*)?\/?$/;
+
+/** Generated code: regenerated, never hand-edited, so skipping it hides nothing an edit wrote. */
+const GENERATED = /(^|\/)(generated|__generated__|gen)(\/|$)/;
+
+/** The file extensions ESLint lints (by default, or through the usual framework parsers). */
+const ESLINT_EXTENSIONS = new Set(['js', 'mjs', 'cjs', 'jsx', 'ts', 'mts', 'cts', 'tsx', 'vue', 'svelte', 'astro']);
 
 /** Coverage threshold keys (Vitest `coverage.thresholds`, Jest `coverageThreshold`, nyc/c8). */
 const THRESHOLD_KEYS = new Set(['lines', 'branches', 'functions', 'statements']);
@@ -92,6 +99,8 @@ function enclosingKeys(lines: readonly string[], index: number, column: number):
         else {
           const key = /["']?([@\w.-]+)["']?\s*[:=]\s*(?:\w+\()?\s*$/.exec(text.slice(0, c));
           if (key) keys.push(key[1]);
+          // ESLint's `globalIgnores([...])` (eslint/config) is a global `ignores` list.
+          else if (ch === '[' && /\bglobalIgnores\s*\(\s*$/.test(text.slice(0, c))) keys.push('ignores');
         }
       }
     }
@@ -186,16 +195,80 @@ export function findConfigWeakenings(diff: FileDiff, after: string): ConfigWeake
   if (diff.removed.length === 0 && diff.added.length >= lines.filter((l, i) => l !== '' || i < lines.length - 1).length) return [];
   if (kind === 'golangci' && /\.ya?ml$/.test(diff.file)) return golangciYaml(diff, lines);
   const removedText = new Set(diff.removed.map((r) => r.text.trim().replace(/,$/, '')));
+  // Lines the edit really adds: a diff that rewrites the whole file re-adds
+  // unchanged lines, which match a removed line and are not new.
+  const addedLines = new Set(diff.added.filter((a) => !removedText.has(a.text.trim().replace(/,$/, ''))).map((a) => a.line));
   const out: ConfigWeakening[] = [];
   for (const added of diff.added) {
     if (removedText.has(added.text.trim().replace(/,$/, ''))) continue;
     for (const p of pairs(added.text)) {
       const found = pairWeakening(kind, diff, p, enclosingKeys(lines, added.line - 1, p.at), added.line);
-      if (found) out.push(found);
+      if (found && !(kind === 'eslint' && found.kind === 'lint-rule' && introducedByEdit(found.key, diff, lines, addedLines, added.line))) out.push(found);
     }
-    out.push(...ignoreWeakenings(kind, added, lines));
+    out.push(...ignoreWeakenings(kind, added, lines).filter((w) =>
+      !(kind === 'eslint' && w.key === 'ignores' && scopesNewBlock(lines, added.line - 1, addedLines))));
   }
   return out;
+}
+
+/**
+ * Whether the edit itself brings in ESLint rule `key`: the file named it nowhere
+ * before the edit, and another added line names it. Turning such a rule off for
+ * some files narrows a check that never ran there, so nothing is weakened.
+ * A rule only a preset enabled is named nowhere else, so its `off` still counts.
+ * @param key - The rule's name.
+ * @param diff - The config's diff.
+ * @param lines - The config's lines after the edit.
+ * @param addedLines - The added line numbers (1-based).
+ * @param line - The line that turns the rule off.
+ * @returns True when the rule is new in this edit.
+ */
+function introducedByEdit(key: string, diff: FileDiff, lines: readonly string[], addedLines: ReadonlySet<number>, line: number): boolean {
+  const named = new RegExp(`["']${escapeRegExp(key)}["']`);
+  const beforeEdit = [...lines.filter((_, i) => !addedLines.has(i + 1)), ...diff.removed.map((r) => r.text)];
+  if (beforeEdit.some((l) => named.test(l))) return false;
+  return diff.added.some((a) => a.line !== line && named.test(a.text));
+}
+
+/**
+ * Whether the `ignores` list on line `index` (0-based) belongs to an ESLint
+ * config object the edit adds whole and that carries its own `files`, `rules`
+ * or `plugins`: its ignores scope the checks that new object brings, which never
+ * ran on those paths. An object holding only `ignores` is a global ignore and
+ * skips every check, so it is never excused.
+ * @param lines - The config's lines after the edit.
+ * @param index - The line of the ignored path.
+ * @param addedLines - The added line numbers (1-based).
+ * @returns True when the ignore scopes a new config object.
+ */
+function scopesNewBlock(lines: readonly string[], index: number, addedLines: ReadonlySet<number>): boolean {
+  let depth = 0;
+  let start = -1;
+  for (let i = index; i >= 0 && start < 0; i--) {
+    for (let c = lines[i].length - 1; c >= 0; c--) {
+      const ch = lines[i][c];
+      if (ch === '}') depth++;
+      else if (ch === '{') {
+        if (depth === 0) { start = i; break; }
+        depth--;
+      }
+    }
+  }
+  if (start < 0) return false;
+  depth = 0;
+  let end = -1;
+  for (let i = start; i < lines.length && end < 0; i++) {
+    for (const ch of lines[i]) {
+      if (ch === '{') depth++;
+      else if (ch === '}' && --depth === 0) { end = i; break; }
+    }
+  }
+  if (end < 0) return false;
+  // Bare structure (`{`, `rules: {`, `],`) is shared by every block; only lines
+  // that set something tell an old block from a new one.
+  const structural = /^\s*(["']?[@\w.-]+["']?\s*:)?\s*[[{]?\s*[\]}]?\)?,?\s*$/;
+  for (let i = start; i <= end; i++) if (!addedLines.has(i + 1) && !structural.test(lines[i])) return false;
+  return lines.slice(start, end + 1).some((l) => /(^|[{,])\s*["']?(files|rules|plugins)["']?\s*:/.test(l));
 }
 
 /**
@@ -228,7 +301,7 @@ function pairWeakening(kind: ConfigKind, diff: FileDiff, p: { key: string; value
 
 /** Whether an ignore-list owner key applies to this config kind for `value`. */
 function ignoreApplies(kind: ConfigKind, owner: string, value: string, keys: readonly string[]): boolean {
-  if (!IGNORE_KEYS.has(owner) || NON_SOURCE.test(value)) return false;
+  if (!IGNORE_KEYS.has(owner) || NON_SOURCE.test(value) || GENERATED.test(value)) return false;
   // tsconfig `exclude` scopes the compilation (build output, tests checked by their own config), not a checker's skip list.
   if (kind === 'tsconfig') return false;
   if (owner === 'disable') return kind === 'golangci';
@@ -236,6 +309,23 @@ function ignoreApplies(kind: ConfigKind, owner: string, value: string, keys: rea
   if (owner === 'coveragePathIgnorePatterns') return kind === 'coverage' || kind === 'package';
   if (owner === 'exclude') return keys.includes('coverage');
   return true;
+}
+
+/**
+ * Whether an ESLint ignore pattern names only files ESLint does not lint: its
+ * last segment is `*.ext` for an extension outside the ones ESLint reads, and no
+ * other line of the config names that extension (a plugin that lints it would
+ * have to, in its `files`).
+ * @param value - The ignored pattern.
+ * @param lines - The config's lines after the edit.
+ * @param index - The pattern's line (0-based).
+ * @returns True when the pattern skips nothing ESLint would check.
+ */
+function skipsNothingLinted(value: string, lines: readonly string[], index: number): boolean {
+  const ext = /\*\.(\w+)$/.exec(value)?.[1]?.toLowerCase();
+  if (!ext || ESLINT_EXTENSIONS.has(ext)) return false;
+  const named = new RegExp(`\\.${ext}\\b`, 'i');
+  return !lines.some((l, i) => i !== index && named.test(l));
 }
 
 /**
@@ -252,6 +342,7 @@ function ignoreWeakenings(kind: ConfigKind, added: { line: number; text: string 
     const keys = enclosingKeys(lines, added.line - 1, m.index ?? 0);
     const owner = keys[0];
     if (!owner || !ignoreApplies(kind, owner, value, keys)) continue;
+    if (kind === 'eslint' && skipsNothingLinted(value, lines, added.line - 1)) continue;
     // A key's own name in a `key: value` pair is not a list element.
     if (new RegExp(`^\\s*${m[1]}${value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}${m[1]}\\s*:`).test(added.text.slice(m.index ?? 0))) continue;
     out.push({ kind: 'ignore', line: added.line, key: owner, to: value });
