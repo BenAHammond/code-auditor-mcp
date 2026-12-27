@@ -44,6 +44,7 @@ import {
   hasOrganizationFilter,
   type OrgFilterConfig,
 } from '../../core/orgFilterTiers.js';
+import type { GoSqlWrapperFact, LuaSqlCallFact } from '../../facts/sql.js';
 
 const DISMISS = 'dismiss this finding with that reason (`code-audit dismiss <fingerprint> --reason "…"`).';
 
@@ -56,6 +57,48 @@ const DATA_ACCESS_NEEDS = declareNeeds({
   go: { reads: ['data-access-calls'] },
 });
 type DataAccessNeeds = typeof DATA_ACCESS_NEEDS;
+
+/** A call that runs SQL, as sql-injection-risk judges it: a query call, or a call into a wrapper that runs its argument. */
+interface SqlRunSite {
+  file: string;
+  line: number;
+  column: number;
+  name: string;
+  enclosingFunction: string;
+  injected: boolean;
+  valueLines: number[];
+  /** What runs the SQL, for the remedy (`db:query`, `run (which runs it at db.lua:4)`). */
+  runs: string;
+  /** For a wrapper call: where inside the wrapper the SQL runs, as `file:line`. */
+  through?: string;
+}
+
+/** The SQL facts a language's reader produces; a wrapper's or call's `scope`, when present, is where the name resolves (Go: its package; Lua has none). */
+type SqlFact = GoSqlWrapperFact | LuaSqlCallFact;
+type SqlWrapperCall = Extract<SqlFact, { kind: 'wrapper-call' }>;
+
+/**
+ * The one wrapper join, for every language: a call is a site where SQL runs
+ * when a wrapper of its callee's name, reachable from its scope, takes the SQL
+ * at that argument position. The site names where inside the wrapper it runs.
+ * @param facts - A language's wrapper and wrapper-call facts (others ignored).
+ * @returns The site a wrapper call runs SQL at, or undefined when no wrapper takes it.
+ */
+function wrapperCallResolver(facts: readonly SqlFact[]): (call: SqlWrapperCall) => SqlRunSite | undefined {
+  const keyOf = (f: SqlFact, name: string, index: number): string => `${'scope' in f ? f.scope : ''}#${name}#${index}`;
+  const wrappers = new Map<string, { file: string; line: number }>();
+  for (const f of facts) {
+    if (f.kind !== 'wrapper') continue;
+    const key = keyOf(f, f.name, f.paramIndex);
+    if (!wrappers.has(key)) wrappers.set(key, f);
+  }
+  return (call) => {
+    const wrapper = wrappers.get(keyOf(call, call.callee, call.argIndex));
+    if (!wrapper) return undefined;
+    const through = `${basename(wrapper.file)}:${wrapper.line}`;
+    return { ...call, name: call.callee, runs: `${call.callee} (which runs it at ${through})`, through };
+  };
+}
 
 /** `sql-injection-risk` reads Lua through its own fact: a query call whose SQL
  *  argument is read into literal, escaped and raw pieces (languages/lua/sqlCalls.ts). Go
@@ -199,33 +242,22 @@ const sqlInjectionRisk: RuleDefinition<SqlInjectionNeeds> = {
     // injected. A call to a wrapper (a function that hands that argument to a
     // query call as its SQL) is judged where its caller builds the SQL.
     const luaFacts = ctx.facts['lua-sql-calls'] ?? [];
-    const wrappers = new Map<string, { file: string; line: number }>();
-    for (const f of luaFacts) {
-      if (f.kind === 'wrapper' && !wrappers.has(`${f.name}#${f.paramIndex}`)) wrappers.set(`${f.name}#${f.paramIndex}`, f);
-    }
-    const luaSites: { file: string; line: number; column: number; name: string; enclosingFunction: string; injected: boolean; valueLines: number[]; runs: string; through?: string }[] = [];
+    const luaWrapperCall = wrapperCallResolver(luaFacts);
+    const luaSites: SqlRunSite[] = [];
     // Go: a wrapper call is judged on the SQL it passes when a function of
     // that name in the same scope (Go: package) hands that parameter to a database call.
     const goFacts = ctx.facts['go-sql-wrappers'] ?? [];
-    const goWrappers = new Map<string, { file: string; line: number }>();
+    const goWrapperCall = wrapperCallResolver(goFacts);
     for (const f of goFacts) {
-      if (f.kind !== 'wrapper') continue;
-      const key = `${f.scope}#${f.name}#${f.paramIndex}`;
-      if (!goWrappers.has(key)) goWrappers.set(key, f);
-    }
-    for (const f of goFacts) {
-      if (f.kind !== 'wrapper-call') continue;
-      const wrapper = goWrappers.get(`${f.scope}#${f.callee}#${f.argIndex}`);
-      if (!wrapper) continue;
-      const through = `${basename(wrapper.file)}:${wrapper.line}`;
-      luaSites.push({ ...f, name: f.callee, runs: `${f.callee} (which runs it at ${through})`, through });
+      const site = f.kind === 'wrapper-call' ? goWrapperCall(f) : undefined;
+      if (site) luaSites.push(site);
     }
     for (const f of luaFacts) {
       if (f.kind === 'query') {
         luaSites.push({ ...f, name: f.method, runs: `${f.receiver}:${f.method}` });
       } else if (f.kind === 'wrapper-call') {
-        const wrapper = wrappers.get(`${f.callee}#${f.argIndex}`);
-        if (wrapper) luaSites.push({ ...f, name: f.callee, runs: `${f.callee} (which runs it at ${wrapper.file}:${wrapper.line})` });
+        const site = luaWrapperCall(f);
+        if (site) luaSites.push(site);
       } else if (f.kind === 'unread') {
         // A query on a driver's handle whose SQL could not be read: not judged,
         // so an unproven site of this rule, never a silent clean.
