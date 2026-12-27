@@ -351,7 +351,8 @@ export const SHORTCUT_CASES: CaseSamples = {
     ],
     valid: [
       { name: 'Go: a method of the same name on a receiver of unproven type, or called inside its own package, is not judged', path: 'cmd/main.go',
-        code: 'package main\n\nimport "example.com/svc/store"\n\n// Getter reads rows.\ntype Getter interface{ Get(id string) string }\n\nfunc main() {\n\tvar g Getter = store.New()\n\t_ = g.Get("a")\n}\n',
+        code: 'package main\n\nimport "example.com/svc/store"\n\n// Getter reads rows.\ntype Getter interface{ Get(id string) string }\n\n// Cache reads rows from memory.\ntype Cache struct{}\n\n// Get reads one row.\nfunc (Cache) Get(id string) string { return id }\n\n'
+          + '// Use reads through a closure whose own s is a Cache.\nfunc Use(s *store.Store) string {\n\tread := func(s Cache) string { return s.Get("a") }\n\treturn read(Cache{}) + s.Load("b")\n}\n\nfunc main() {\n\tvar g Getter = store.New()\n\t_ = g.Get("a")\n\t_ = Use(store.New())\n}\n',
         files: { 'go.mod': SVC_GO_MOD, 'store/store.go': STORE_WITH_DEPRECATED_METHOD,
           'store/use.go': 'package store\n\n// Use reads a row inside the declaring package.\nfunc Use(s *Store) string { return s.Get("a") }\n\n// Fresh reads a row from a new Store.\nfunc Fresh() string {\n\ts := New()\n\treturn s.Get("b")\n}\n' } },
     ],

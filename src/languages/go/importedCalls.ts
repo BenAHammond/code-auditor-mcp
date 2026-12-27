@@ -16,9 +16,13 @@ import type { GoLocalType } from '../../facts/functionIndex.js';
 /** A function or method declaration: the scope whose locals `goLocals` proves. */
 const FUNCTION_TYPES = new Set(['function_declaration', 'method_declaration']);
 
-/** Every node under `n`, depth first, each with the proven locals of its enclosing function. */
+/**
+ * Every node under `n`, depth first, each with the proven locals of its
+ * enclosing function. A closure may redeclare a name, so inside one no local
+ * is proven.
+ */
 function* nodes(n: ASTNode, locals: Record<string, GoLocalType> | null = null): Generator<[ASTNode, Record<string, GoLocalType> | null]> {
-  const scope = FUNCTION_TYPES.has(n.type) ? goLocals(n) : locals;
+  const scope = FUNCTION_TYPES.has(n.type) ? goLocals(n) : n.type === 'func_literal' ? null : locals;
   yield [n, scope];
   for (const c of n.children ?? []) yield* nodes(c, scope);
 }
