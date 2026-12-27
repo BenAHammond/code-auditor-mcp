@@ -26,8 +26,8 @@
  */
 
 import { readStdin, runHookAudit, type HookAuditOutput } from './core.js';
-import type { Severity } from '../types.js';
 import chalk from 'chalk';
+import { SEVERITIES } from '../types.js';
 
 export interface CursorPostToolUse {
   // Cursor native (camelCase)
@@ -99,9 +99,8 @@ export function formatViolationContext(output: HookAuditOutput): {
   // Every finding is a defect — severity is urgency (how fast to act), not
   // permission (whether to block). Order worst-first so the agent fixes in
   // urgency order; the queue is a ranking, not a gate.
-  const order: Severity[] = ['critical', 'severe', 'high'];
   const ranked = [...output.violations].sort(
-    (a, b) => order.indexOf(a.severity) - order.indexOf(b.severity)
+    (a, b) => SEVERITIES.indexOf(a.severity) - SEVERITIES.indexOf(b.severity)
   );
 
   const lines: string[] = [];

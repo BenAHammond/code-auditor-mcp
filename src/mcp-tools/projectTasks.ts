@@ -11,6 +11,7 @@ import type {
   ProjectTaskSource,
   ProjectTaskStatus
 } from '../types/projectTask.js';
+import { SEVERITIES } from '../types.js';
 
 const TASKS_REQUEST_ABORTED = 'tasks request aborted';
 
@@ -165,7 +166,7 @@ async function handleFromAudit(
   // 2. Filters
   const severities: string[] = Array.isArray(args.severities)
     ? (args.severities as string[]).map((s) => String(s).trim()).filter(Boolean)
-    : ['critical', 'severe', 'high'];
+    : [...SEVERITIES];
   const pathGlobs: string[] | undefined = Array.isArray(args.paths)
     ? (args.paths as string[]).map((s) => String(s).trim()).filter(Boolean)
     : undefined;

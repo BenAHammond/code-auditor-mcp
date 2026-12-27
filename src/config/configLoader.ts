@@ -5,7 +5,7 @@
 
 import { promises as fs, realpathSync } from 'fs';
 import path from 'path';
-import { AuditConfig, PathProfile, ProjectFileConfig, PROJECT_FILE_CONFIG_KEYS } from '../types.js';
+import { AuditConfig, PathProfile, ProjectFileConfig, PROJECT_FILE_CONFIG_KEYS, SEVERITIES } from '../types.js';
 import { getDefaultConfig, DEFAULT_CODE_INDEX_CONFIG, mergePathProfiles } from './defaults.js';
 import { RUNTIME_DEFAULT_CONFIGS, OPT_IN_CONFIG_SHAPES } from './effectiveConfig.js';
 import { DISMISS_COMMAND } from '../core/remedies.js';
@@ -379,7 +379,7 @@ export function validateConfig(config: AuditConfig): string[] {
   const errors: string[] = [];
 
   // Validate severity
-  if (config.minSeverity && !['critical', 'severe', 'high'].includes(config.minSeverity)) {
+  if (config.minSeverity && !(SEVERITIES as string[]).includes(config.minSeverity)) {
     errors.push(`Invalid severity: ${config.minSeverity}`);
   }
 

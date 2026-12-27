@@ -18,6 +18,7 @@ import type {
 } from './types.js';
 import schema from './invariant-rules.schema.json' with { type: 'json' };
 import { EXPORT_KINDS } from './types.js';
+import { SEVERITIES } from '../types.js';
 
 function invalidGlobMessage(kind: string, value: string): string {
   return `Invalid glob pattern in "${kind}": "${value}"`;
@@ -333,7 +334,7 @@ function validateRule(rule: InvariantRule): RuleValidationError[] {
   }
 
   // Validate severity
-  const validSeverities = ['critical', 'severe', 'high'];
+  const validSeverities: readonly string[] = SEVERITIES;
   if (!validSeverities.includes(rule.severity)) {
     errors.push({
       ruleId: rule.id,
