@@ -399,44 +399,6 @@ export const tools: Tool[] = [
   },
 ];
 
-/** UI-specific tools (only available in UI mode) */
-export const uiTools: Tool[] = [
-  {
-    name: 'audit_dashboard',
-    description: 'Generates an interactive dashboard with detailed audit findings, code maps, and remediation options.',
-    parameters: [
-      {
-        name: 'path',
-        type: 'string',
-        required: false,
-        description: 'Path to audit',
-        default: '.',
-      },
-      {
-        name: 'minSeverity',
-        type: 'string',
-        required: false,
-        description: 'Minimum severity level (high included by default).',
-        default: 'high',
-        enum: ['high', 'severe', 'critical'],
-      },
-    ],
-  },
-  {
-    name: 'code_map_viewer',
-    description: 'Generates an interactive, navigable code map with file structure, complexity analysis, and documentation coverage.',
-    parameters: [
-      {
-        name: 'path',
-        type: 'string',
-        required: false,
-        description: 'Path to analyze',
-        default: '.',
-      },
-    ],
-  },
-];
-
 /**
  * Shared tool handler implementations
  */

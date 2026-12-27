@@ -243,16 +243,6 @@ export function declareNeeds<const C extends LanguageCoverageShape>(languages: C
   } as unknown as DeclaredNeeds<C>;
 }
 
-/**
- * The languages a rule runs on (has a `reads` arm for).
- *
- * @param languages The rule's per-language coverage.
- * @returns The languages whose arm is `reads`.
- */
-export function readingLanguages(languages: LanguageCoverage): SourceLanguage[] {
-  return (Object.keys(LANGUAGE_FORMATS) as SourceLanguage[]).filter((l) => isReads(armFor(languages, l)));
-}
-
 /** One reading arm of a rule: the formats it covers and the facts it reads there. */
 export interface ReadingArm {
   readonly formats: readonly Format[];

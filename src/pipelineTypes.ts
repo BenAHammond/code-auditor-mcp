@@ -10,17 +10,6 @@ import type { Stage2Visitor, Stage3Reducer, Stage4Reducer } from './types.js';
 
 // ── Facts registry ──────────────────────────────────────────────────────────
 
-/** All facts registered by name, keyed by contributor name. */
-const factsRegistry = new Map<string, Set<string>>();
-
-/**
- * Register a visitor's facts contribution.
- * Called automatically when a Stage2Visitor is constructed with a facts type.
- */
-export function registerVisitorFacts(name: string, factsKeys: string[]): void {
-  factsRegistry.set(name, new Set(factsKeys));
-}
-
 /**
  * Register a reducer's facts consumption.
  * Returns validation errors if any consumed fact isn't produced by an earlier stage.
@@ -85,62 +74,4 @@ export function validateFactsDependencies(
   return errors;
 }
 
-/**
- * Build a typed FactsMap from visitor results.
- * Keys are visitor names, values are their facts bags.
- *
- * @param visitorResults - Map of visitor name to its result (violations and facts).
- * @returns Map of visitor name to its facts bag.
- */
-export function buildFactsMap(
-  visitorResults: Map<string, { violations: unknown[]; facts: Record<string, unknown> }>,
-): Record<string, unknown> {
-  const facts: Record<string, unknown> = {};
-  for (const [name, result] of visitorResults) {
-    facts[name] = result.facts;
-  }
-  return facts;
-}
-
-/**
- * Merge reducer facts into the facts map for downstream consumers.
- *
- * @param existing - The facts map built so far.
- * @param additions - Reducer facts to merge in, keyed by reducer name.
- * @returns A new facts map with the additions layered on top.
- */
-export function mergeFacts(
-  existing: Record<string, unknown>,
-  additions: Map<string, Record<string, unknown>>,
-): Record<string, unknown> {
-  const merged = { ...existing };
-  for (const [name, facts] of additions) {
-    merged[name] = facts;
-  }
-  return merged;
-}
-
 // ── Facts contribution helpers ─────────────────────────────────────────────
-
-/**
- * Validate that a facts bag has the expected shape at runtime.
- * Returns the bag if valid, throws if keys are missing or have wrong types.
- *
- * @param name - The visitor name (used in the error message).
- * @param facts - The facts bag to validate.
- * @param expectedKeys - The required keys the bag must contain.
- * @returns The bag, cast to the declared facts type.
- */
-export function validateFactsBag<F extends Record<string, unknown>>(
-  name: string,
-  facts: Record<string, unknown>,
-  expectedKeys: (keyof F)[],
-): F {
-  const missing = expectedKeys.filter((k) => !(k as string in facts));
-  if (missing.length > 0) {
-    throw new Error(
-      `Visitor "${name}" facts bag missing required keys: ${missing.join(', ')}`,
-    );
-  }
-  return facts as unknown as F;
-}

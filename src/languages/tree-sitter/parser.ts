@@ -226,10 +226,3 @@ export function getParser(lang: string, isTsx: boolean = false): typeof Parser.p
 export function isInitialized(): boolean {
   return initialized;
 }
-
-/**
- * Get available language identifiers.
- */
-export function getAvailableLanguages(): string[] {
-  return [...parsers.keys()];
-}

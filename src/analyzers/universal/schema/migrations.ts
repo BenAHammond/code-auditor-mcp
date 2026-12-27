@@ -13,43 +13,6 @@ import { stripIdentifier } from '../../../core/sqlIdentifiers.js';
 /** The SQL questions this module asks, from the shared SQL reader. */
 const { ddlSoleUniqueColumns, parseSqlProgramTolerant, ddlColumnDefinitions, ddlForeignKeys: astDdlForeignKeys, ddlMigrationOps, ddlConstraintColumns, ddlDroppedConstraintNames, ddlNamedUniqueConstraints, ddlTableNames } = SQL_READER;
 
-/**
- * Apply pre-extracted DDL operations to a table set in migration order.
- * Strips identifier delimiters (backticks/quotes) and performs the
- * CREATE/DROP/RENAME state transitions. Callable from the schema reducer
- * without re-parsing raw SQL.
- * @param ops
- * @param tables
- */
-function applyMigrationOps(ops: MigrationOp[], tables: Set<string>): void {
-  for (const { op, table, newTable } of ops) {
-    if (op === 'CREATE') {
-      tables.add(stripIdentifier(table));
-    } else if (op === 'DROP') {
-      tables.delete(stripIdentifier(table));
-    } else {
-      tables.delete(stripIdentifier(table));
-      tables.add(stripIdentifier(newTable!));
-    }
-  }
-}
-
-/**
- * Parse a migration SQL source and apply stateful CREATE/DROP/RENAME
- * operations to the given table set in migration order.
- * @param source
- * @param tables
- * @param dialect The corpus's named dialect; null is honest abstention — no
- *   parse under a guessed {@link DEFAULT_SQL_DIALECT} (unproven, cannot-fire).
- */
-export function processMigrationSource(
-  source: string,
-  tables: Set<string>,
-  dialect: Dialect | null,
-): void {
-  applyMigrationOps(parseMigrationOps(source, dialect), tables);
-}
-
 /** A drop-provenance entry: which migration dropped a table, and the tables
  *  that same migration introduced (evidence, not proof, of a successor). */
 interface DropProvenanceEntry {
@@ -224,8 +187,7 @@ export function replayDdlDeclarations(
     const before = new Set(knownTables);
 
     // Replay this file's CREATE/DROP/RENAME transitions, tracking last-CREATE
-    // source/columns alongside the net set (the same transitions
-    // `applyMigrationOps` performs, but with provenance bookkeeping).
+    // source/columns alongside the net set.
     for (const op of ddlFile.ops) {
       const t = stripIdentifier(op.table);
       if (op.op === 'CREATE') {

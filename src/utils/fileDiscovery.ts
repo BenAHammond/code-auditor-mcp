@@ -151,11 +151,6 @@ export const GO_EXTENSIONS = ['.go'];
 /** Lua source extensions. */
 export const LUA_EXTENSIONS = ['.lua'];
 
-/** True when `filePath` is a Lua source file (by extension). */
-export function isLuaPath(filePath: string): boolean {
-  return LUA_EXTENSIONS.some((ext) => filePath.endsWith(ext));
-}
-
 /** Stylesheet extensions the styles extractors read. */
 export const CSS_EXTENSIONS = ['.css', '.scss'];
 /**
@@ -616,103 +611,6 @@ export async function findFiles(
 }
 
 /**
- * Find TypeScript/TSX files
- *
- * @param rootDir - The directory to scan recursively.
- * @param options - Discovery options excluding the extensions override.
- * @returns The sorted list of TypeScript file paths.
- */
-export async function findTypeScriptFiles(
-  rootDir: string = process.cwd(),
-  options: Omit<FileDiscoveryOptions, 'extensions'> = {}
-): Promise<string[]> {
-  return findFiles(rootDir, {
-    ...options,
-    extensions: TYPESCRIPT_EXTENSIONS
-  });
-}
-
-/**
- * Find JavaScript/JSX files
- *
- * @param rootDir - The directory to scan recursively.
- * @param options - Discovery options excluding the extensions override.
- * @returns The sorted list of JavaScript file paths.
- */
-export async function findJavaScriptFiles(
-  rootDir: string = process.cwd(),
-  options: Omit<FileDiscoveryOptions, 'extensions'> = {}
-): Promise<string[]> {
-  return findFiles(rootDir, {
-    ...options,
-    extensions: JAVASCRIPT_EXTENSIONS
-  });
-}
-
-/**
- * Find JSON files
- *
- * @param rootDir - The directory to scan recursively.
- * @param options - Discovery options excluding the extensions override.
- * @returns The sorted list of JSON file paths.
- */
-export async function findJsonFiles(
-  rootDir: string = process.cwd(),
-  options: Omit<FileDiscoveryOptions, 'extensions'> = {}
-): Promise<string[]> {
-  return findFiles(rootDir, {
-    ...options,
-    extensions: JSON_EXTENSIONS
-  });
-}
-
-/**
- * Find files by pattern (e.g., "*.test.ts", "*.spec.tsx")
- *
- * @param rootDir - The directory to scan recursively.
- * @param pattern - The file-name pattern (glob string or RegExp) to match.
- * @param options - Discovery options for extensions, exclusions, and filters.
- * @returns The sorted list of matching file paths.
- */
-export async function findFilesByPattern(
-  rootDir: string = process.cwd(),
-  pattern: string | RegExp,
-  options: FileDiscoveryOptions = {}
-): Promise<string[]> {
-  const extensions = options.extensions || ALL_EXTENSIONS;
-  const excludeDirs = options.excludeDirs || DEFAULT_EXCLUDED_DIRS;
-  
-  // Convert string pattern to RegExp if needed
-  const regex = typeof pattern === 'string' 
-    ? new RegExp(pattern.replace(/\*/g, '.*'))
-    : pattern;
-  
-  const files = await findFilesRecursive(rootDir, {
-    extensions,
-    excludeDirs,
-    pattern: regex,
-    scanRoot: rootDir,
-    gitIgnore: gitIgnoreIndexFor(rootDir),
-    ...(options.onSkippedExtension ? { onSkippedExtension: options.onSkippedExtension } : {}),
-    ...(options.fileAccounting ? { fileAccounting: options.fileAccounting } : {})
-  });
-
-  // Apply additional filtering
-  const filtered = filterFiles(files, {
-    rootDir,
-    includePaths: options.includePaths,
-    excludePaths: options.excludePaths,
-    fileAccounting: options.fileAccounting
-  });
-
-  if (options.fileAccounting) {
-    for (const f of filtered) options.fileAccounting.recordTouched(f);
-  }
-
-  return filtered.sort();
-}
-
-/**
  * Filter files by include/exclude patterns
  *
  * Patterns are standard globs, matched with picomatch — the same matcher the
@@ -769,51 +667,6 @@ export function filterFiles(
   }
 
   return filtered;
-}
-
-/**
- * Get file statistics
- *
- * @param filePath - The file to stat and count lines for.
- * @returns File size, modification time, and line count when readable.
- */
-export async function getFileStats(filePath: string): Promise<{
-  size: number;
-  modified: Date;
-  lines?: number;
-}> {
-  const stats = await fs.stat(filePath);
-  
-  // Count lines for text files
-  let lines: number | undefined;
-  try {
-    const content = await fs.readFile(filePath, 'utf-8');
-    lines = content.split('\n').length;
-  } catch {
-    // Ignore errors reading file content
-  }
-  
-  return {
-    size: stats.size,
-    modified: stats.mtime,
-    lines
-  };
-}
-
-/**
- * Check if a file exists and is readable
- *
- * @param filePath - The file path to check.
- * @returns True when the file exists and is readable.
- */
-export async function isReadableFile(filePath: string): Promise<boolean> {
-  try {
-    await fs.access(filePath, fs.constants.R_OK);
-    const stats = await fs.stat(filePath);
-    return stats.isFile();
-  } catch {
-    return false;
-  }
 }
 
 /**

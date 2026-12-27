@@ -354,10 +354,3 @@ export function lengthToPx(raw: string): number | null {
 export function isColorProperty(property: string): boolean {
   return COLOR_PROPERTIES.has(property.toLowerCase());
 }
-
-/**
- * Returns true if the property accepts length values.
- */
-export function isLengthProperty(property: string): boolean {
-  return LENGTH_PROPERTIES.has(property.toLowerCase());
-}

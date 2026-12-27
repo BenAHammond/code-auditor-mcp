@@ -3,7 +3,7 @@
  * Main service functions for managing the function index using LokiJS + FlexSearch
  */
 
-import { FunctionMetadata, EnhancedFunctionMetadata, SearchOptions, RegisterResult, SearchResult, IndexStats } from './types.js';
+import { FunctionMetadata, EnhancedFunctionMetadata, SearchOptions, RegisterResult, SearchResult } from './types.js';
 import { CodeIndexDB } from './codeIndexDB.js';
 import { errorMessage } from './utils/errorMessage.js';
 import path from 'path';
@@ -253,28 +253,6 @@ export async function findDefinition(
 }
 
 /**
- * Get index statistics.
- *
- * @returns The current index statistics.
- */
-export async function getIndexStats(): Promise<IndexStats> {
-  const db = await getDatabase();
-  
-  try {
-    const stats = await db.functionIndex.getStats();
-    return {
-      totalFunctions: stats.totalFunctions,
-      languages: stats.languages,
-      topDependencies: stats.topDependencies,
-      filesIndexed: stats.filesIndexed,
-      lastUpdated: stats.lastUpdated
-    };
-  } catch (error) {
-    throw new DatabaseError(`Failed to get index stats: ${errorMessage(error)}`);
-  }
-}
-
-/**
  * Clear analysis-derived index data (functions, search, audits, code maps, schemas).
  * Does not remove project tasks, analyzer configs, or whitelist entries.
  *
@@ -288,13 +266,6 @@ export async function clearIndex(): Promise<void> {
   } catch (error) {
     throw new DatabaseError(`Failed to clear index: ${errorMessage(error)}`);
   }
-}
-
-/**
- * Close the database connection
- */
-export async function closeDatabase(): Promise<void> {
-  await CodeIndexDB.getInstance().close();
 }
 
 /**

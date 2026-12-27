@@ -35,7 +35,6 @@ import { dryRules } from './rules/dry.js';
 import { securityRules } from './rules/security.js';
 import { secretsRules } from './rules/secrets.js';
 import { commandInjectionRules, securityDefectRules, unescapedHtmlRules } from './rules/securityDefects.js';
-import { querySiteRules } from './rules/querySites.js';
 import { reactRules } from './rules/react.js';
 import { fileDocumentationRules } from './rules/fileDocumentation.js';
 import type { FactShapes, FileFactKind, FactKind, ResolvedQuery, LoopQueryFact, SchemaDeclaration, SchemaObject, ResolutionFact, MigrationHistory, ThresholdValues, Finding, RuleDefinition } from './types.js';
@@ -915,26 +914,6 @@ export async function buildQuerySites(files: readonly InputFile[], sqlDialect?: 
     },
     { sqlDialect: sqlDialect ?? null },
   );
-}
-
-/**
- * Analyze the assembled `query-sites` fact with the too-many-queries rule.
- *
- * @param facts - The assembled `query-sites` fact to analyze.
- * @param thresholds - The too-many-queries rule thresholds (defaults to `{}`).
- * @returns The too-many-queries rule's findings over the fact.
- */
-async function analyzeQuerySites(
-  facts: QuerySiteFact[],
-  thresholds: ThresholdValues = {},
-): Promise<Finding[]> {
-  return analyzeWithRules(querySiteRules, { 'query-sites': facts }, ['typescript', 'tsx', 'javascript'], thresholds);
-}
-
-/** The query-sites slice: parse → query-sites → too-many-queries → findings. */
-export async function runQuerySitesSlice(files: readonly InputFile[], thresholds?: ThresholdValues, sqlDialect?: Dialect | null): Promise<Finding[]> {
-  const facts = await buildQuerySites(files, sqlDialect);
-  return analyzeQuerySites(facts, thresholds);
 }
 
 // ── react-component slice (react-component → 7 react rules) ──────────────────

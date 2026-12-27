@@ -143,26 +143,6 @@ export function lcovToLineCoverage(entries: LcovEntry[]): Map<string, Set<number
   return map;
 }
 
-/**
- * Convert LCOV entries to a flat set of covered function names per file.
- */
-export function lcovToFunctionCoverage(entries: LcovEntry[]): Map<string, Set<string>> {
-  const map = new Map<string, Set<string>>();
-  for (const entry of entries) {
-    const covered = new Set<string>();
-    for (const [fnName, { hitCount }] of entry.functions) {
-      if (hitCount > 0) covered.add(fnName);
-    }
-    const existing = map.get(entry.sourceFile);
-    if (existing) {
-      for (const c of covered) existing.add(c);
-    } else {
-      map.set(entry.sourceFile, covered);
-    }
-  }
-  return map;
-}
-
 // ── Helpers ──────────────────────────────────────────────────────────────
 
 function createEmptyEntry(): LcovEntry {

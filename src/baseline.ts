@@ -331,13 +331,3 @@ export function hashBaseline(baseline: Baseline): string {
 function computeViolationFingerprint(violation: Violation): string {
   return fingerprint(buildFingerprintInput(violation));
 }
-
-/** The baseline functions as one object, for callers of the former class API. */
-export const BaselineManager = {
-  load: loadBaseline,
-  save: saveBaseline,
-  createFromFindings: createBaselineFromFindings,
-  matchFindings,
-  diffBaselines,
-  hashBaseline,
-};

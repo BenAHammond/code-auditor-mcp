@@ -1136,38 +1136,6 @@ function withBatchWrite(handle: IndexHandle, write: () => void): void {
   }
 }
 
-/**
- * Run the pipeline and then flush collected index facts through the supplied
- * persister, returning both the pipeline result and the facts.
- *
- * @param config - Pipeline configuration with visitors, reducers, and derived reducers.
- * @param indexHandle - Optional DB handle for reducers (in-memory overlay for scoped runs).
- * @param writeIndexFacts - Optional persister invoked with the collected index facts.
- * @returns The pipeline result plus the collected index facts.
- */
-export async function runPipelineWithIndex(
-  config: PipelineConfig,
-  indexHandle?: IndexHandle,
-  writeIndexFacts?: (facts: IndexFactsEntry[]) => Promise<void>,
-): Promise<{
-  result: PipelineResult;
-  indexFacts: IndexFactsEntry[];
-}> {
-  const result = await runPipeline(config, indexHandle);
-
-  // Spec 25 B4 — Write index facts when a persister is supplied.
-  // The pipeline's stage 2 collects IndexFactsEntry records from visitors;
-  // the caller provides the write mechanism (DB, overlay, etc.).
-  if (writeIndexFacts && result.indexFacts && result.indexFacts.length > 0) {
-    await writeIndexFacts(result.indexFacts);
-  }
-
-  return {
-    result,
-    indexFacts: result.indexFacts ?? [],
-  };
-}
-
 // ── Status factory functions ──────────────────────────────────────────────
 
 /**

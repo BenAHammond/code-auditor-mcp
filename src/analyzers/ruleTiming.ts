@@ -86,11 +86,6 @@ export async function withRuleTimingAsync<T>(ruleId: string, fn: () => T | Promi
   }
 }
 
-/** Read the accumulated per-rule timings. */
-export function getRuleTiming(): Map<string, RuleTimingEntry> {
-  return timings;
-}
-
 /**
  * Per-rule timings sorted slowest-first (Spec 38 R2).
  * @returns The accumulated rule timings, ordered by total milliseconds descending.

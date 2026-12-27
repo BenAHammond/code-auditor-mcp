@@ -160,18 +160,3 @@ export function istanbulToLineCoverage(files: ParsedFile[]): Map<string, Set<num
   }
   return map;
 }
-
-/**
- * Convert Istanbul parsed files to a file → covered function names map.
- */
-export function istanbulToFunctionCoverage(files: ParsedFile[]): Map<string, Set<string>> {
-  const map = new Map<string, Set<string>>();
-  for (const f of files) {
-    const covered = new Set<string>();
-    for (const [fnName, { hitCount }] of f.functions) {
-      if (hitCount > 0) covered.add(fnName);
-    }
-    map.set(f.sourceFile, covered);
-  }
-  return map;
-}

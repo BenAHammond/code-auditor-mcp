@@ -24,9 +24,6 @@ export const DEFAULT_PORT = 11437;
 /** Default server URL */
 export const DEFAULT_SERVER_URL = `http://localhost:${DEFAULT_PORT}`;
 
-/** MCP server name */
-export const MCP_SERVER_NAME = 'code-index';
-
 /**
  * Base URL of the docs site's HTTP tool API (`/api/tools/<name>`), used by the
  * `code-audit request-rule` subcommand. A default, not a contract — overridable

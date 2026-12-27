@@ -32,11 +32,6 @@ let activeBackend: SqliteBackend | undefined;
  */
 export const DB_BUSY_TIMEOUT_MS = 30_000;
 
-/** The backend selected by the most recent {@link openSqlite} call. */
-export function getActiveBackend(): SqliteBackend | undefined {
-  return activeBackend;
-}
-
 /**
  * The `CODE_AUDITOR_SQLITE_BACKEND` override, raw. Single read site: both
  * `describeSqliteBackend` (report surface) and `openSqlite` (enforcement
