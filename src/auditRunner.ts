@@ -103,6 +103,7 @@ import type { AST, LanguageAdapter } from './languages/types.js';
 import type { VendorSurfaces } from './languages/dataAccess/vendorSets.js';
 import { LanguageRegistry } from './languages/LanguageRegistry.js';
 import { initParsers } from './languages/tree-sitter/parser.js';
+import { escapeRegExp } from './core/regex.js';
 const TOOL_VERSION = PACKAGE_VERSION;
 
 // Initialize the canonical language system once
@@ -1117,7 +1118,9 @@ const RULE_ANALYZER_OVERRIDE: Record<string, string> = {
 export function relativeToRoot(text: string, projectRoot: string | undefined): string {
   if (!projectRoot) return text;
   const prefix = projectRoot.endsWith(path.sep) ? projectRoot : projectRoot + path.sep;
-  return text.split(prefix).join('');
+  // Only where an absolute path starts: the root's text can recur inside a
+  // path (root `/app`, file `/app/src/app/page.tsx`).
+  return text.replace(new RegExp(`(?<![\\w./\\\\-])${escapeRegExp(prefix)}`, 'g'), '');
 }
 
 /**
