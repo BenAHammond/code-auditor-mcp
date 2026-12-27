@@ -208,7 +208,9 @@ export function testsDeletedCode(
 
 /**
  * Whether a deleted test file's subject is deleted by the same edit: it is
- * named after a file the edit deletes and imports that file. Then every check
+ * named after a file the edit deletes and either imports that file or sits
+ * beside it (a test that shares its subject's package directory imports
+ * nothing: `crypto_test.go` tests `crypto.go`). Then every check
  * it held was of code that no longer exists, whether or not an assertion calls
  * the subject directly (a class-based spec builds the subject in setup and
  * asserts on its results).
@@ -219,7 +221,10 @@ export function testsDeletedCode(
 export function testsDeletedSubject(diff: FileDiff, deleted: ReadonlySet<string>): boolean {
   if (!diff.deleted || deleted.size === 0) return false;
   const own = stem(diff.file);
-  return [...importsIn(diff.removed).values()].some((specifier) =>
+  const dir = path.dirname(diff.file);
+  const besideIt = [...deleted].some((file) =>
+    file !== diff.file && path.dirname(file) === dir && stem(file) === own && path.basename(file) === own + path.extname(file));
+  return besideIt || [...importsIn(diff.removed).values()].some((specifier) =>
     namesDeletedFile(specifier, diff.file, deleted) && stem(specifier) === own);
 }
 

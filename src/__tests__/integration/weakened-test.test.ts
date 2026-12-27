@@ -343,3 +343,53 @@ describe('a deleted test file whose subject the edit also deletes', () => {
     expect(found.map((v) => v.message.includes('expect(result).toBe(true);'))).toEqual([true]);
   });
 });
+
+describe('a deleted Go test file whose subject beside it the edit also deletes', () => {
+  // A Go test shares its subject's package directory and imports nothing of it.
+  const TEST_LINES = [
+    'package handler',
+    '',
+    'import "testing"',
+    '',
+    'func TestStatus(t *testing.T) {',
+    '\tif got := NewRotation().Status(); got != "idle" {',
+    '\t\tt.Fatalf("status = %q, want idle", got)',
+    '\t}',
+    '}',
+  ];
+  const SUBJECT = ['package handler', '', '// Rotation rotates keys.', 'type Rotation struct{}', '', '// NewRotation makes a Rotation.',
+    'func NewRotation() *Rotation { return &Rotation{} }', '', '// Status reports the state.', 'func (r *Rotation) Status() string { return "idle" }'];
+  const OTHER = 'package handler\n\n// Ping answers.\nfunc Ping() string { return "pong" }\n';
+  const OTHER_HUNK = ['diff --git a/internal/handler/ping.go b/internal/handler/ping.go', '--- a/internal/handler/ping.go', '+++ b/internal/handler/ping.go',
+    '@@ -4 +4 @@', '-func Ping() string { return "pong!" }', '+func Ping() string { return "pong" }'];
+
+  /** An edit that changes ping.go and deletes crypto_test.go; with `subjectDeleted`, also crypto.go beside it. */
+  async function deletedGoTest(subjectDeleted: boolean): Promise<Violation[]> {
+    const dir = realpathSync(mkdtempSync(join(tmpdir(), 'ca-weak-go-subject-')));
+    dirs.push(dir);
+    mkdirSync(join(dir, 'internal/handler'), { recursive: true });
+    writeFileSync(join(dir, 'go.mod'), 'module example.com/svc\n\ngo 1.22\n');
+    writeFileSync(join(dir, 'internal/handler/ping.go'), OTHER);
+    if (!subjectDeleted) writeFileSync(join(dir, 'internal/handler/crypto.go'), `${SUBJECT.join('\n')}\n`);
+    const diff = [
+      ...OTHER_HUNK,
+      ...deletionHunk('internal/handler/crypto_test.go', TEST_LINES),
+      ...(subjectDeleted ? deletionHunk('internal/handler/crypto.go', SUBJECT) : []),
+      '',
+    ].join('\n');
+    stubEdit(dir, diff, subjectDeleted
+      ? ['internal/handler/crypto_test.go', 'internal/handler/crypto.go']
+      : ['internal/handler/crypto_test.go']);
+    const result = await runAudit({ projectRoot: dir, scope: [join(dir, 'internal/handler/ping.go')] } as never);
+    return violationsOf(result).filter((v) => v.rule === 'weakened-test').map((v) => ({ ...v, file: v.file.replace(`${dir}/`, '') }));
+  }
+
+  it('does not report its assertions when the same edit deletes the file beside it of its name', async () => {
+    expect(await deletedGoTest(true)).toEqual([]);
+  });
+
+  it('still reports them when that file stays', async () => {
+    const found = await deletedGoTest(false);
+    expect(found.map((v) => v.message.includes('t.Fatalf("status = %q, want idle", got)'))).toEqual([true]);
+  });
+});
