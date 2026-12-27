@@ -1,8 +1,5 @@
 /**
  * Schema analyzer configuration + single-source SQL-context constants.
- *
- * Spec 33 item 15 — split out of UniversalSchemaAnalyzer.ts so the constants
- * and default config are importable without pulling in the whole analyzer.
  */
 
 import type { SchemaAnalyzerConfig } from '../../../facts/schema.js';

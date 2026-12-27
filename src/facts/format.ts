@@ -20,7 +20,7 @@
  * `'lua'` is a parsed format (tree-sitter-lua). Lua files are indexed by the
  * `function-index` visitor and supply function symbols in `file-symbols` (read by
  * `solid/method-complexity` and `function-length`), the duplication facts
- * (`string-literals`, `code-block`; see `luaDuplication.ts`) and `file-imports`
+ * (`string-literals`, `code-block`; see `languages/lua/duplication.ts`) and `file-imports`
  * (literal `require`s, whether the chunk exposes anything; read by
  * `unreferenced-module`). Naming the format keeps `formatFor` from defaulting a
  * `.lua` path to `typescript` — which would mark TypeScript present in a

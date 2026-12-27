@@ -51,7 +51,7 @@ export type Entity = {
     namespaceImports?: string[];
     fields?: ReadonlyArray<{ name: string; type?: string; isExported?: boolean; tag?: string }>;
     /** A Lua file's module links (the `lua` producer's one `module` entity per
-     *  file; see `luaModuleEntities.ts`), resolved file → file by the
+     *  file; see `languages/lua/moduleEntities.ts`), resolved file → file by the
      *  dependency-graph rules. */
     luaModule?: { publishes: string[]; uses: string[]; requires: string[] };
   };

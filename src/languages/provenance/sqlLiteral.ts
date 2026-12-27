@@ -10,9 +10,7 @@
  * therefore both strips the surrounding delimiters *and* un-escapes the inner
  * body to its runtime value.
  *
- * This was once a two-line `slice(1, -1)` duplicated verbatim in `provenance.ts`
- * and `UniversalDataAccessAnalyzer.ts`; it lives here once so the two cannot
- * drift. The `raw` flag preserves the one place the two languages disagree on
+ * The `raw` flag covers the one place the two languages disagree on
  * backticks: a Go `raw_string_literal` is literal (no escapes), while a TS
  * `template literal` is escape-bearing.
  */
@@ -126,14 +124,9 @@ function unescapeLiteralBody(body: string): string {
 // ── Static SQL extraction ─────────────────────────────────────────────────────
 //
 // `extractStaticSql` is the single production extraction point for a call's
-// static SQL text (Spec 70 R2): a call's string/template argument, a tagged
-// template's body, or a variable assignment's RHS literal. It was moved out of
-// `UniversalDataAccessAnalyzer.ts` into this neutral SQL-literal module so the
-// data-access analyzer's *class* could be deleted without orphaning the live
-// candidate extractors (`extractDataAccessCallCandidates` /
-// `extractLoopQueryRawCandidates`) that call it. `provenance.ts` keeps its own
-// R3-specific literal-argument slice (`extractStaticSqlArgument`) — that one is
-// not this function and does not move.
+// static SQL text: a call's string/template argument, a tagged template's body,
+// or a variable assignment's RHS literal. `provenance.ts` has its own
+// literal-argument slice (`extractStaticSqlArgument`), which is not this.
 
 /** True when a node is a template literal (TS `template literal`). */
 export function isTemplateLiteral(node: ASTNode, adapter: LanguageAdapter): boolean {

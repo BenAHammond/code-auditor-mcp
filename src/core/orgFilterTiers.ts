@@ -1,11 +1,9 @@
 /**
  * Tenant-scoping tier resolution (Spec 62 Amendment B).
  *
- * The single source of truth for "does a table require an org/tenant filter?"
- * and "is the missing-org-filter rule applicable to this corpus?". Both the
- * firing predicate (the Stage-4 missing-org-filter reducer) and the
- * applicability predicate (pipeline.ts → applicability.ts) are derived from
- * this one function, so the two can never drift to different tier sets.
+ * The single source of truth for "does a table require an org/tenant filter?",
+ * read by the missing-org-filter rule (src/phase/rules/dataAccess.ts) and the
+ * data-access candidate reader.
  *
  * Three tiers, all read through {@link buildOrgFilterTierSet}:
  *
@@ -19,23 +17,9 @@
  *
  *   Tier 3 (DDL-discovery) — a table whose columns, extracted from SQL DDL
  *     (CREATE TABLE / ALTER TABLE … ADD COLUMN), carry a tenant-scoping column.
- *     This is the tier that was missing from the old firing predicate, which is
- *     what made `missing-org-filter` report a DDL-declared multi-tenant codebase
- *     `clean` (applicability un-suppressed the rule via Tier 3, but firing only
- *     read Tiers 1–2, so nothing fired).
  *
- * The firing predicate and the applicability predicate are NOT separate
- * implementations that "agree by inspection" — they are two consumers of the
- * same {@link OrgFilterTierSet}:
- *
- *   - firing:       `tableRequiresOrgFilter(queryTables, tierSet)`
- *   - applicability: `hasDeclaredTenancy(tierSet)`
- *
- * This module is deliberately free of analyzer and pipeline imports: it is
- * imported statically by applicability.ts (which pipeline.ts imports
- * statically) AND by the Stage-4 reducer in pipelineAdapters.ts (which reaches
- * analyzers only through dynamic import()). Neither import path may pull in
- * pipeline.js or an analyzer class.
+ * A query's tables are judged with `tableRequiresOrgFilter(queryTables, tierSet)`.
+ * The module is free of analyzer and pipeline imports.
  */
 
 /** Default tenant-scoping column names (lowercased by the consumer). */

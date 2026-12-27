@@ -2,11 +2,8 @@
  * SQL-context code analysis — table-reference extraction, SQL parsing, naming/
  * query/injection checks, and AST/source helper functions.
  *
- * Spec 34 — extracted from UniversalSchemaAnalyzer.ts so the SQL-context
- * analysis is importable and testable independently of the analyzer class.
- * Every function here is a module-level free function with a signature
- * identical to the original class method (minus `this`). Violations are built
- * with `createSchemaViolation` instead of `this.createViolation`.
+ * Every function here is a module-level free function; violations are built
+ * with `createSchemaViolation`.
  */
 
 import { vocabularyOf } from '../../../languages/vocabulary.js';

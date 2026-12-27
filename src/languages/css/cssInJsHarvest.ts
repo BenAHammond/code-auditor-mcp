@@ -16,7 +16,7 @@
  * hand-maintained at-rule-name list anywhere in the path.
  *
  * The template bodies and their boundaries come from `collectCssInJsBlocks`
- * (`styleExtractor.ts`), the same single source of truth the declaration
+ * (`styleDeclarations.ts`), the same single source of truth the declaration
  * extractor reads, so the two harvests can never disagree on which templates
  * count as CSS-in-JS or what their CSS body text is.
  */

@@ -3,8 +3,8 @@
  * `@tree-sitter-grammars/tree-sitter-lua`, Lua 5.1–5.4 + LuaJIT).
  *
  * Pure functions over raw tree-sitter nodes, shared by every consumer of Lua
- * functions so the audit's `function-index` visitor, the `index sync` scanner
- * (`functionScanner.ts`) and the adapter's `extractFunctions` read one
+ * functions so the audit's `function-index` visitor, the `index sync` rows
+ * (`luaFunctionRows.ts`) and the adapter's `extractFunctions` read one
  * definition of "a Lua function" and cannot drift apart.
  *
  * A Lua function is named by where it is stored, not by a declaration keyword:

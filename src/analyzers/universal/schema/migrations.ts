@@ -1,9 +1,5 @@
 /**
  * Migration/DDL replay + one-hop barrel re-export resolution.
- *
- * Spec 33 item 15 — extracted from UniversalSchemaAnalyzer.ts so the DDL
- * state machine, barrel reader, and streaming DDL-presence detection are
- * importable and testable independently of the analyzer class.
  */
 
 import { readFileSync, statSync } from 'node:fs';

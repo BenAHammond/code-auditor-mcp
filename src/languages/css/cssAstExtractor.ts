@@ -1,10 +1,7 @@
 /**
- * CSS/SCSS AST Extractor — Spec 26 Phase 2.
+ * CSS/SCSS AST extraction over tree-sitter-css and tree-sitter-scss trees.
  *
- * Replaces regex-based CSS/SCSS parsing (styleExtractor.ts) with
- * AST-based extraction using tree-sitter-css and tree-sitter-scss parsed structures.
- *
- * Three pure functions mirror the output of the regex extractors:
+ * Three pure functions:
  *   1. extractDeclarationsFromCSSAst — NormalizedDeclaration[]
  *   2. extractTokensFromCSSAst       — StyleToken[]
  *   3. extractClassUsageFromCSSAst   — StyleClassUsage[]

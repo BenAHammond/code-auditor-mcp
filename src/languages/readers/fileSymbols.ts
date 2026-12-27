@@ -1,18 +1,11 @@
 /**
  * Spec 68 §3.2 — the `file-symbols` producer's extraction.
  *
- * This is where the SOLID analyzer's per-file AST walking *used* to happen. It
- * folds `adapter.extractFunctions` / `extractClasses` / `extractInterfaces`
+ * It folds `adapter.extractFunctions` / `extractClasses` / `extractInterfaces`
  * into a serializable `FileSymbols` per symbol, pre-computing every metric a
  * symbol-level rule needs (complexity, concern groups, line/param counts, the
  * open-closed `instanceof` targets, the LSP `throws` signal). The tree dies
  * with the file; `analyze` sees only these plain-data records.
- *
- * This is a temporary re-homing of the SOLID analyzer's private helpers
- * (`findNodeByLocation`, `methodThrows`, …). They live in
- * `UniversalSOLIDAnalyzer.ts` today and are deleted with that analyzer in §15;
- * importing them across the phase boundary would couple the new pipeline to a
- * class that is about to be removed, so they are re-declared here instead.
  */
 
 import { lineCommentAbove } from '../lineCommentAbove.js';

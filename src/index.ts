@@ -62,11 +62,6 @@ export {
   ExportInfo
 } from './types.js';
 
-// Analyzers (legacy functional analyzers removed in spec-17;
-// use Universal class-based analyzers via auditRunner instead)
-// export { securityAnalyzer } from './analyzers/securityAnalyzer.js';
-// export { componentAnalyzer } from './analyzers/componentAnalyzer.js';
-
 // Analyzer utilities
 export * from './analyzers/analyzerUtils.js';
 

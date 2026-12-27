@@ -4,8 +4,8 @@
  * statement) as its token sequence.
  *
  * Pure functions over a parsed Lua {@link AST}, returning plain data — the raw
- * tree-sitter nodes stay inside `src/languages/`. The phase producers
- * (`src/phase/luaDuplication.ts`) project these onto the `string-literals` and
+ * tree-sitter nodes stay inside `src/languages/`. `duplication.ts`
+ * projects these onto the `string-literals` and
  * `code-block` facts.
  *
  * Tokens are the tree's leaves with comments dropped, so two copies that differ

@@ -13,9 +13,7 @@
  * Using the exact seam extractor (not a re-implementation) makes the per-file
  * projection byte-identical to what `classify(extract(ast, …))` re-derives, so
  * the corpus `receiver-provenance` producer can rehydrate it with no translation
- * and no AST. The parity spec (`spec70-ts-within-file-parity.spec.ts`) already
- * pins `classify(extract(ast))` ≡ `compute(ast)` for every fixture; this
- * producer is the serialization boundary that lets the corpus fixed point read
+ * and no AST. This producer is the serialization boundary that lets the corpus fixed point read
  * the extract without re-parsing the file.
  */
 

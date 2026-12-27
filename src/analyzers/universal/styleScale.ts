@@ -9,12 +9,8 @@
  * a token system must not have its raw values judged against a scale it did not
  * choose.
  *
- * This module is intentionally free of analyzer and pipeline imports so that
- * both the styles rules (src/phase/rules/styles.ts, which judge raw values against the scale)
- * and the derived-applicability predicate in applicability.ts (which decides
- * whether the rule *can* fire at all) read the SAME scale definition. The two
- * consumers cannot drift — the same property that "declares a scale" for one
- * declares it for the other.
+ * The styles rules (src/phase/rules/styles.ts) judge raw values against this
+ * scale; the module is free of analyzer and pipeline imports.
  */
 
 import { lengthToPx } from '../../core/cssValues.js';
