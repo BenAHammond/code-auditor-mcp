@@ -45,6 +45,7 @@ beforeEach(() => {
       const all = files.includes('.') ? Object.keys(DIFFS) : files.map((f) => f.replace(`${dir}/`, ''));
       return all.map((f) => DIFFS[f] ?? '').join('');
     }
+    if (args[0] === 'diff' && args.includes('--name-only')) return ''; // no file deleted
     if (args[0] === 'ls-files' && args.includes('--full-name')) return '';
     return undefined;
   });

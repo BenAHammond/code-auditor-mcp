@@ -1157,8 +1157,12 @@ export function phaseFindingToViolation(
 /** What the phase run decides before any file is read. */
 interface PhasePrep {
   thresholds: ReturnType<typeof resolvePhaseThresholds>;
-  configDiffs: ReturnType<typeof editScope>['configDiffs'];
-  edit: ReturnType<typeof editScope>['edit'] | undefined;
+  configDiffs: EditScope['configDiffs'];
+  testDiffs: EditScope['testDiffs'];
+  /** The test globs (`cross-domain.coverage.testGlobs`): weakened-test reads their diffs, uncovered-risk their reach. */
+  testGlobs: readonly string[];
+  deletedFiles: EditScope['deletedFiles'];
+  edit: EditScope['edit'] | undefined;
   enabledRules: ReadonlySet<string>;
   resolveFileProfile: (file: string) => ReturnType<typeof resolvePathProfile>;
   vendorSurfaces: VendorSurfaces | undefined;
@@ -1202,7 +1206,10 @@ function preparePhaseRun(inputs: {
   const thresholds = resolvePhaseThresholds(pipelineAnalyzerConfig);
   // Edit-scoped rules judge the lines this run's edit adds: measured against
   // the scope's ref (`git:<ref>`) or HEAD; a full audit has no edit.
-  const { configDiffs, edit } = isScoped ? editScope(root, files, mergedOptions.scope) : { configDiffs: [], edit: undefined };
+  const testGlobs = (pipelineAnalyzerConfig['cross-domain'] as { coverage?: { testGlobs?: string[] } } | undefined)?.coverage?.testGlobs ?? DEFAULT_TEST_GLOBS;
+  const { configDiffs, testDiffs, deletedFiles, edit } = isScoped
+    ? editScope(root, files, mergedOptions.scope, compileGlobList(testGlobs, realRoot(root)))
+    : { ...NO_EDIT, edit: undefined };
   const profiles = mergedOptions.pathProfiles;
   const profileByFile = new Map<string, ReturnType<typeof resolvePathProfile>>();
   const resolveFileProfile = (file: string) => {
@@ -1218,6 +1225,9 @@ function preparePhaseRun(inputs: {
   return {
     thresholds,
     configDiffs,
+    testDiffs,
+    testGlobs,
+    deletedFiles,
     edit,
     enabledRules: enabledPhaseRules(thresholds, edit?.kind === 'known', isScoped),
     resolveFileProfile,
@@ -1374,30 +1384,29 @@ async function runPhaseModelStage(inputs: {
   let schemaUsageCount = 0;
 
   if (MIGRATED_RULES.length > 0) {
-    const { thresholds, configDiffs, edit, enabledRules, resolveFileProfile, vendorSurfaces, preProduced } = prep
+    const { thresholds, configDiffs, testDiffs, testGlobs, deletedFiles, edit, enabledRules, resolveFileProfile, vendorSurfaces, preProduced } = prep
       ?? preparePhaseRun({ mergedOptions, root, files, isScoped, pipelineAnalyzerConfig });
     if (edit?.kind === 'unavailable') editUnavailableReason = edit.reason;
     phaseEnabledRules = enabledRules;
     const phaseFiles = files.filter((f) => !resolveFileProfile(f).excludeFromAnalysis);
     const infraConfig = (pipelineAnalyzerConfig['_infra'] ?? {}) as Record<string, unknown>;
     const externalTables = phaseExternalTables(root, pipelineAnalyzerConfig['schema'], infraConfig);
-    const phaseTestGlobs = (pipelineAnalyzerConfig['cross-domain'] as { coverage?: { testGlobs?: string[] } } | undefined)?.coverage?.testGlobs ?? DEFAULT_TEST_GLOBS;
     const phaseResult = await runPhaseModel(phaseFiles, thresholds, {
       projectRoot: root,
       scoped: isScoped,
       corpusFiles: infraConfig.corpusFiles as string[] | undefined,
       prismaModels: prep?.prismaModels ?? prismaModelsInCorpus((infraConfig.corpusFiles as string[] | undefined) ?? []).models,
       // uncovered-risk reads the test files these match for reach (never reports them).
-      testGlobs: phaseTestGlobs,
+      testGlobs,
       importVirtualModules: infraConfig.importVirtualModules as string[] | undefined,
       tsconfigAliases: infraConfig.tsconfigAliases as PhaseInfra['tsconfigAliases'],
       packageEntryPoints: infraConfig.packageEntryPoints as string[] | undefined,
       indexHandle: pipelineIndexHandle,
       enabledRules: phaseEnabledRules,
       editLines: edit?.kind === 'known' ? edit.byFile : undefined,
-      testDiffs: edit?.kind === 'known' ? editedFileDiffs(root, compileGlobList(phaseTestGlobs, realRoot(root)), gitScopeRef(mergedOptions.scope)) : undefined,
+      testDiffs: edit?.kind === 'known' ? testDiffs : undefined,
       configDiffs: edit?.kind === 'known' ? configDiffs : undefined,
-      deletedFiles: edit?.kind === 'known' ? deletedFiles(root, gitScopeRef(mergedOptions.scope)) : undefined,
+      deletedFiles: edit?.kind === 'known' ? deletedFiles : undefined,
       externalTables,
       workerCount: resolveWorkerCount(),
       sqlDialect: infraConfig.sqlDialect as Dialect | null | undefined,
@@ -1571,25 +1580,48 @@ function buildReceiverDiagnostics(
   return diagnostics;
 }
 
+/** What a scoped audit's edit is: its lines, and the diffs and deletions edit-scoped rules read. */
+interface EditScope {
+  configDiffs: FileDiff[];
+  testDiffs: FileDiff[];
+  deletedFiles: string[];
+  edit: EditLines;
+}
+
+/** No edit to read diffs from: an unscoped audit, or an edit git could not measure. */
+const NO_EDIT = { configDiffs: [], testDiffs: [], deletedFiles: [] } as const satisfies Omit<EditScope, 'edit'>;
+
 /**
  * The edit a scoped audit judges. Checker configs it changes (tsconfig, ESLint, golangci, runner configs) are
  * read as diffs, never parsed. One the scope names, or any a `changed`/`git:`
  * scope covers, joins the edit's lines so a finding on it survives edit
  * scoping; it does not join `files`, so a config-only edit never enters the
- * parse stage.
+ * parse stage. Every diff is measured from the base the edit's lines were
+ * (git's empty tree in a repository with no commit yet); when git cannot
+ * produce one, the edit is unavailable with git's reason rather than
+ * half-measured.
  * @param root - The project root.
  * @param files - The audited files.
  * @param scope - The audit's scope.
- * @returns The config diffs, and the lines the edit adds to the audited files and those configs.
+ * @param isTestFile - Which absolute paths are test files.
+ * @returns The edit's lines, the config and test diffs, and the files it deletes.
  */
-function editScope(root: string, files: readonly string[], scope: AuditRunnerOptions['scope']): { configDiffs: FileDiff[]; edit: EditLines } {
+function editScope(root: string, files: readonly string[], scope: AuditRunnerOptions['scope'], isTestFile: (file: string) => boolean): EditScope {
   const edit = editLines(root, files, gitScopeRef(scope));
-  // Diffing configs costs a git spawn: only when the edit is known (the hook's latency budget).
-  if (edit.kind !== 'known') return { configDiffs: [], edit };
-  const configDiffs = editedFileDiffs(root, (f) => configKind(f) !== undefined, gitScopeRef(scope));
-  const named = Array.isArray(scope) ? new Set((scope as string[]).map((f) => path.resolve(root, f))) : undefined;
-  const editedConfigs = configDiffs.map((d) => d.file).filter((f) => !files.includes(f) && (!named || named.has(f) || named.has(realRoot(f))));
-  return { configDiffs, edit: editedConfigs.length > 0 ? editLines(root, [...files, ...editedConfigs], gitScopeRef(scope)) : edit };
+  // Diffing costs git spawns: only when the edit is known (the hook's latency budget).
+  if (edit.kind !== 'known') return { ...NO_EDIT, edit };
+  try {
+    const configDiffs = editedFileDiffs(root, (f) => configKind(f) !== undefined, edit.base);
+    const testDiffs = editedFileDiffs(root, isTestFile, edit.base);
+    const deleted = deletedFiles(root, edit.base);
+    const named = Array.isArray(scope) ? new Set((scope as string[]).map((f) => path.resolve(root, f))) : undefined;
+    const editedConfigs = configDiffs.map((d) => d.file).filter((f) => !files.includes(f) && (!named || named.has(f) || named.has(realRoot(f))));
+    const withConfigs = editedConfigs.length > 0 ? editLines(root, [...files, ...editedConfigs], edit.base) : edit;
+    return { configDiffs, testDiffs, deletedFiles: deleted, edit: withConfigs };
+  } catch (err) {
+    const reason = `git could not diff the work tree against ${edit.base}: ${err instanceof Error ? err.message.split('\n')[0] : String(err)}`;
+    return { ...NO_EDIT, edit: { kind: 'unavailable', reason } };
+  }
 }
 
 /** A directory's real path (git names files by it), or the path itself. */

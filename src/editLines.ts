@@ -215,6 +215,7 @@ export function parseDiffSides(diff: string, topLevel: string): Map<string, File
  * @param include - Which absolute paths to keep.
  * @param base - The commit the edit is measured from; `HEAD` when omitted.
  * @returns The kept files' diffs; empty outside a git work tree.
+ * @throws When git cannot diff the work tree against `base`.
  */
 export function editedFileDiffs(projectRoot: string, include: (file: string) => boolean, base?: string): FileDiff[] {
   const cwd = path.resolve(projectRoot);
@@ -256,17 +257,19 @@ function textAfterEdit(file: string): Pick<FileDiff, 'after' | 'unreadable'> {
  *
  * @param projectRoot - The directory git runs in.
  * @param base - The ref the edit is measured against.
- * @returns The deleted files (absolute); none when git cannot say.
+ * @returns The deleted files (absolute); none outside a git work tree.
+ * @throws When git cannot diff the work tree against `base`.
  */
 export function deletedFiles(projectRoot: string, base?: string): string[] {
   const cwd = path.resolve(projectRoot);
+  let topLevel: string;
   try {
-    const topLevel = git(['rev-parse', '--show-toplevel'], cwd).trim();
-    const listed = git(['diff', '--name-only', '--diff-filter=D', '--no-renames', '--end-of-options', base ?? 'HEAD', '--', '.'], cwd);
-    return listed.split('\n').filter(Boolean).map((rel) => path.resolve(topLevel, rel));
+    topLevel = git(['rev-parse', '--show-toplevel'], cwd).trim();
   } catch {
-    return [];
+    return []; // not a git work tree: there is no edit
   }
+  const listed = git(['diff', '--name-only', '--diff-filter=D', '--no-renames', '--end-of-options', base ?? 'HEAD', '--', '.'], cwd);
+  return listed.split('\n').filter(Boolean).map((rel) => path.resolve(topLevel, rel));
 }
 
 /**
