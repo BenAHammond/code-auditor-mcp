@@ -26,6 +26,7 @@
 import type { ReaderFile } from '../readerFile.js';
 import type { ReactComponentScan } from '../../facts/react.js';
 import { scanParsedFile } from './reactComponentScan.js';
+import { relativeImportCandidates } from './importClassification.js';
 
 /** The options the legacy react visitor used, with `extractHooks` pinned true. */
 const SCAN_OPTIONS = {
@@ -45,7 +46,11 @@ const SCAN_OPTIONS = {
  */
 export function extractReactComponents(file: ReaderFile): ReactComponentScan {
   const scanned = scanParsedFile(file.ast, file.source, file.file, SCAN_OPTIONS);
-  // The scan result is already plain data; the cast drops the interface/object-
-  // literal distinction that §4's `Serializable` arm cannot see through.
-  return scanned as unknown as ReactComponentScan;
+  // A relative import carries the files it could name, resolved the way the
+  // module system resolves it (`./Row.js` reaches `Row.tsx`).
+  const imports = scanned.imports.map((imp) => {
+    const candidates = relativeImportCandidates(imp.path, file.file);
+    return candidates.length > 0 ? { ...imp, candidates } : { ...imp };
+  });
+  return { ...scanned, imports };
 }

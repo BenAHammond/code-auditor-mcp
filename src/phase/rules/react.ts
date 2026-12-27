@@ -27,7 +27,6 @@
  * `analyze` are new here; the registry never carried `severity`.
  */
 
-import path from 'node:path';
 import { declareNeeds } from '../languageCoverage.js';
 import type { RuleDefinition, Finding, ThresholdValues } from '../types.js';
 import { remedyOf } from '../types.js';
@@ -102,9 +101,6 @@ function memoNamesOf(sr: ComponentScanResult): ReadonlySet<string> {
   return new Set([...(sr.components ?? []).filter((c) => c.componentType === 'memo').map((c) => c.name), ...(sr.memoNames ?? [])]);
 }
 
-/** Extensions a relative TypeScript/JavaScript specifier may omit. */
-const SPECIFIER_SUFFIXES = ['', '.tsx', '.ts', '.jsx', '.js', '/index.tsx', '/index.ts', '/index.jsx', '/index.js'];
-
 /**
  * The memo-wrapped component names as one file sees them: its own memo
  * components; a relatively imported name when the file it resolves to wraps
@@ -118,8 +114,7 @@ function memoVisibleIn(sr: ComponentScanResult, memoByFile: ReadonlyMap<string, 
   const imported = new Set<string>();
   for (const imp of sr.imports ?? []) {
     imported.add(imp.name);
-    const base = path.resolve(path.dirname(sr.filePath), imp.path);
-    const target = SPECIFIER_SUFFIXES.map((suffix) => base + suffix).find((file) => memoByFile.has(file));
+    const target = imp.candidates?.find((file) => memoByFile.has(file));
     if (target !== undefined ? memoByFile.get(target)?.has(imp.name) : anywhere.has(imp.name)) visible.add(imp.name);
   }
   for (const name of anywhere) if (!declared.has(name) && !imported.has(name)) visible.add(name);

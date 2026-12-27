@@ -46,6 +46,11 @@ const ROW = (rowExpr: string): string =>
 
 /** A memo-wrapped Row in a/Row.tsx, beside the file under test. */
 const MEMO_ROW = { 'a/Row.tsx': "import { memo } from 'react';\nexport const Row = memo(function Row({ onSelect }: { onSelect: () => void }) {\n  return <div onClick={onSelect}>row</div>;\n});\n" };
+/** A plain Row in a/Row.tsx, and a memo Row in z/Row.tsx elsewhere in the project. */
+const PLAIN_ROW_MEMO_ELSEWHERE = {
+  'a/Row.tsx': 'export function Row({ onSelect }: { onSelect: () => void }) {\n  return <div onClick={onSelect}>row</div>;\n}\n',
+  'z/Row.tsx': MEMO_ROW['a/Row.tsx'],
+};
 /** A component rendering Row with an inline onSelect. */
 const RENDERS_ROW = "export function Grid({ ids }: { ids: string[] }) {\n  return <ul>{ids.map((id) => <Row key={id} onSelect={() => console.info(id)} />)}</ul>;\n}\n";
 
@@ -173,6 +178,8 @@ export const TS_READER_CASES: CaseSamples = {
       tsx('a plain function exported as memo(Status) is memoized', `import { memo } from 'react';\nfunction Status${STATUS_BODY}\nexport default memo(Status);\n`),
       { name: 'a file\'s own plain Row is not the memo Row another file declares', path: 'b/List.tsx', ownProject: true, files: MEMO_ROW,
         code: `function Row({ onSelect }: { onSelect: () => void }) {\n  return <div onClick={onSelect}>row</div>;\n}\n${RENDERS_ROW}` },
+      { name: 'an ESM ./Row.js import names the plain a/Row.tsx, not a memo Row elsewhere', path: 'a/Grid.tsx', ownProject: true, files: PLAIN_ROW_MEMO_ELSEWHERE,
+        code: `import { Row } from './Row.js';\n${RENDERS_ROW}` },
       tsx('an inline handler passed to a plain component is not reported', ROW('function Row({ onSelect }: { onSelect: () => void }) {\n  return <div onClick={onSelect}>row</div>;\n}').replace('export const Row = function Row', 'export function Row')),
     ],
     invalid: [
@@ -181,6 +188,8 @@ export const TS_READER_CASES: CaseSamples = {
         { count: 1, mentions: [WRAPPED] }),
       { name: 'a memo Row imported from another file is the memo one', path: 'c/Grid.tsx', ownProject: true, files: MEMO_ROW,
         code: `import { Row } from '../a/Row';\n${RENDERS_ROW}`, count: 1, mentions: [WRAPPED] },
+      { name: 'a memo Row imported with an ESM ./Row.js specifier is the memo Row.tsx', path: 'a/Grid.tsx', ownProject: true, files: MEMO_ROW,
+        code: `import { Row } from './Row.js';\n${RENDERS_ROW}`, count: 1, mentions: [WRAPPED] },
       tsx('an inline handler passed to React.memo(arrow) defeats the memo', `import React from 'react';\n${ROW('React.memo(({ onSelect }: { onSelect: () => void }) => <div onClick={onSelect}>row</div>)')}`,
         { count: 1, mentions: [WRAPPED] }),
     ],

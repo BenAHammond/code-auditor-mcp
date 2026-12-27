@@ -51,6 +51,8 @@ export type ReactComponentImport = {
   name: string;
   path: string;
   isDefault: boolean;
+  /** For a relative specifier: the files it could name, in the language's resolution order (`./Row.js` → `Row.js`, `Row.ts`, `Row.tsx`, …). */
+  candidates?: string[];
 };
 
 /** The serializable projection of `PropDefinition`. */

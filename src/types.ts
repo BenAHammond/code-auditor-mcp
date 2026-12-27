@@ -1490,6 +1490,8 @@ export interface ComponentImport {
   name: string;
   path: string;
   isDefault: boolean;
+  /** For a relative specifier: the files it could name, in the language's resolution order (`./Row.js` → `Row.js`, `Row.ts`, `Row.tsx`, …). */
+  candidates?: string[];
 }
 
 /** A single JSX attribute on an element, with its 1-based source line. */
