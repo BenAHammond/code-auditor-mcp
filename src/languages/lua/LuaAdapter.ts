@@ -248,10 +248,6 @@ class LuaPredicates {
     return true;
   }
 
-  /** @param node - A node. @returns True for a `local` variable declaration. */
-  isVariableDeclaration(node: ASTNode): boolean {
-    return node.type === 'variable_declaration';
-  }
 }
 
 /**

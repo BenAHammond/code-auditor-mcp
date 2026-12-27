@@ -247,28 +247,6 @@ export function expandUtility(
   return [];
 }
 
-/**
- * Expand variant-prefixed declarations by applying variantContext.
- * This is a convenience wrapper that first expands the utility, then
- * applies the variant context.
- *
- * @param variantPrefix - e.g. "hover", "sm:dark"
- * @param declarations - Declarations to apply the variant to
- * @returns Declarations with the variant context applied.
- */
-export function expandVariant(
-  variantPrefix: string,
-  declarations: NormalizedDeclaration[],
-): NormalizedDeclaration[] {
-  const prefix = variantPrefix.endsWith(':') ? variantPrefix.slice(0, -1) : variantPrefix;
-  return declarations.map((d) => ({
-    ...d,
-    variantContext: d.variantContext
-      ? `${prefix}:${d.variantContext}`
-      : prefix,
-  }));
-}
-
 // ---------------------------------------------------------------------------
 // Internal: Variant splitting
 // ---------------------------------------------------------------------------
@@ -748,26 +726,3 @@ function matchingKeys(utility: string): string[] {
 // ---------------------------------------------------------------------------
 // Utility: Check if a class might be a Tailwind utility
 // ---------------------------------------------------------------------------
-
-/**
- * Heuristic check: does this class name look like a Tailwind utility?
- * Used to skip non-utility class names without attempting expansion.
- * @param className - The class name to test.
- * @returns True when the class looks like a Tailwind utility.
- */
-export function looksLikeTailwind(className: string): boolean {
-  const trimmed = className.trim();
-  if (!trimmed || trimmed.length < 2) return false;
-
-  // Must start with a letter or group/peer
-  if (!/^[a-z]/.test(trimmed)) return false;
-
-  // Common Tailwind patterns:
-  // - Contains a dash (most utilities)
-  // - Starts with known utility prefixes
-  // - Known static utility
-  if (STATIC_UTILITIES[trimmed]) return true;
-  if (findMapping(trimmed)) return true;
-
-  return false;
-}

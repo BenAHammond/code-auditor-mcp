@@ -237,10 +237,6 @@ class CssLanguageSupport extends CssShapeSupport {
     return true;
   }
 
-  isVariableDeclaration(_node: ASTNode): boolean {
-    return false;
-  }
-
   // -- Advanced Features ----------------------------------------------------
 
   getDocumentation(_node: ASTNode): string | null {

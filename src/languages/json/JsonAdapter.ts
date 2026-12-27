@@ -440,12 +440,6 @@ class JsonPredicates {
     return true;
   }
 
-  /**
-   * JSON has no variable declarations, so this always returns false.
-   * @param _node The (unused) node.
-   * @returns Always false.
-   */
-  isVariableDeclaration(_node: ASTNode): boolean { return false; }
 }
 
 /** JSON has no declarations or expression wrappers: every answer is empty. */

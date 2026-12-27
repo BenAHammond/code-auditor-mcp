@@ -1129,7 +1129,7 @@ export function describeGoUnprovenCause(root: string, env: GoResolutionEnv): str
  * @param packageBindings package-scope declarations from sibling files (optional)
  * @returns the name → provenance-evidence map of DB handles resolved in this file
  */
-export function buildGoWithinFileProvenance(
+function buildGoWithinFileProvenance(
   ast: AST,
   adapter: LanguageAdapter,
   sourceCode: string,

@@ -5,7 +5,7 @@
  * tree-sitter marks error-free is skipped rather than walked.
  */
 
-import type { SyntaxNode, SyntaxPoint } from './syntaxTree.js';
+import type { SyntaxPoint } from './syntaxTree.js';
 import type { ParseError } from '../types.js';
 import { toSourceLocation } from './converter.js';
 
@@ -54,24 +54,4 @@ export function collectParseErrors(root: ParsedNode): ParseError[] {
     }
   }
   return errors;
-}
-
-/**
- * Visit every node under `root` depth-first, in document order, without
- * recursion.
- *
- * @param root - The node to start from.
- * @param visitor - Called once per node.
- */
-export function walkTreeSitterNodes(root: SyntaxNode, visitor: (node: SyntaxNode) => void): void {
-  const stack: SyntaxNode[] = [root];
-  while (stack.length > 0) {
-    const node = stack.pop();
-    if (!node) continue;
-    visitor(node);
-    for (let i = node.childCount - 1; i >= 0; i--) {
-      const child = node.child(i);
-      if (child) stack.push(child);
-    }
-  }
 }

@@ -152,8 +152,3 @@ export function buildDeclaredScale(tokens: readonly StyleTokenLike[]): DeclaredS
   }
   return scale;
 }
-
-/** Whether the project declared *any* scale family (spacing or font-size). */
-export function hasDeclaredScale(scale: DeclaredScale): boolean {
-  return scale.spacing.size > 0 || scale.fontSize.size > 0;
-}

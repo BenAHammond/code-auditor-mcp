@@ -337,18 +337,3 @@ export function tableRequiresOrgFilter(
     );
   });
 }
-
-/**
- * Applicability predicate — true when any tier declares tenancy. When false,
- * the rule is `notApplicable` (this corpus has no tenant-scoping input), never
- * `clean` (the strongest claim the tool makes).
- * @param tierSet The resolved tenant-scoping tier set.
- * @returns True when any tier declares tenancy.
- */
-export function hasDeclaredTenancy(tierSet: OrgFilterTierSet): boolean {
-  return (
-    tierSet.orgFilterTables.size > 0 ||
-    tierSet.schemaOrgTables.size > 0 ||
-    tierSet.ddlOrgTables.size > 0
-  );
-}

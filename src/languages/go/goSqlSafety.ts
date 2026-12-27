@@ -32,7 +32,6 @@ export { isGoStringLiteral, type GoSyntaxNode } from './goSyntax.js';
 /** How the guard readers resolve a name: by this module's resolution. */
 const GUARD_NAMES: GuardContext = { nameValues: (use) => goNameValues(use) };
 
-
 const NUMBER_LITERALS = new Set(['int_literal', 'float_literal', 'imaginary_literal', 'rune_literal']);
 
 function isPlus(node: GoSyntaxNode): boolean {
@@ -1228,7 +1227,6 @@ function fieldWritesValueFree(file: GoSyntaxNode, owner: string, field: string, 
   return writes.every((w) => w.type !== 'selector_expression' && valueFree(w, scope));
 }
 
-
 /**
  * Is result `index` of a call value-free? It is when the called function or
  * method is declared in this file and every `return` gives a value-free value
@@ -1460,11 +1458,6 @@ function returnStatements(body: GoSyntaxNode | null): GoSyntaxNode[] {
   };
   if (body) visit(body);
   return out;
-}
-
-/** The token a call result left to the package stands for: `relation()#0`. */
-export function goResultToken(name: string, index: number): string {
-  return `${name}()#${index}`;
 }
 
 /**

@@ -184,20 +184,6 @@ describe('Go parity: every Go-reading rule reports its Go fixture', () => {
     /(\.go|(^|\/)\.golangci\.(ya?ml|toml|json))$/.test(c.path ?? '') || /^package \w+/m.test(c.code);
   const PROVEN_BY_CASE = Object.entries(CASES).filter(([, k]) => (k.invalid ?? []).some(isGo)).map(([rule]) => rule);
 
-  // A rule whose input this audit cannot supply yet is held to the honest
-  // state instead — the coverage panel says `incomplete` and why, never `clean`
-  // — until the named board card lands and a marker replaces the entry.
-  const AWAITING_CARD: Readonly<Record<string, string>> = {};
-
-  /** The whole-run fact each awaiting rule is missing. */
-  const AWAITING_FACT: Readonly<Record<string, RegExp>> = {};
-
-  it.each(Object.entries(AWAITING_CARD))('%s reports incomplete (not clean) until %s', (rule) => {
-    const entry = coverage.find((c) => c.ruleId === rule);
-    expect(entry?.state).toBe('incomplete');
-    expect(entry?.reason).toMatch(AWAITING_FACT[rule]);
-  });
-
   // A producer that threw on a fixture file leaves its fact incomplete there,
   // and every row that file pins then tests the fallback, not the analysis.
   it('every fact is built for every fixture file: no rule reports a file it could not read', () => {
@@ -218,7 +204,6 @@ describe('Go parity: every Go-reading rule reports its Go fixture', () => {
       ...MARKERS.filter((m) => m.want).map((m) => m.rule),
       ...Object.keys(PROVEN_BY_SPEC),
       ...PROVEN_BY_CASE,
-      ...Object.keys(AWAITING_CARD),
     ]);
     expect(readingGo.filter((id) => !proven.has(id)).sort()).toEqual([]);
   });

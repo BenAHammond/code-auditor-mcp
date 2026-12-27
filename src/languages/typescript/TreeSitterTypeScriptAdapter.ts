@@ -1152,15 +1152,6 @@ class TsPredicatesOptional extends TsPublicApi {
     return literal.parent?.type === 'jsx_attribute';
   }
 
-  isVariableDeclaration(node: ASTNode): boolean {
-    const type = (getRawNode(node)).type;
-    return (
-      type === 'variable_declaration' ||
-      type === 'lexical_declaration' ||
-      type === 'variable_declarator'
-    );
-  }
-
   getDocumentation(node: ASTNode): string | null {
     const syntaxNode = getRawNode(node);
     // A function value's doc sits above the declaration that names it

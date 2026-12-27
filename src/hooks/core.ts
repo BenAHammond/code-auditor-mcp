@@ -27,7 +27,6 @@ import { computeGatingDecision } from '../enforcement/gate.js';
 export interface HookAuditInput {
   filePaths: string[];      // Absolute or relative paths to audit
   projectRoot: string;      // Project root directory
-  failOn: Severity;         // 'critical' | 'severe' | 'high'
 }
 
 export interface HookViolation {
@@ -216,22 +215,4 @@ function buildHookOutput(allViolations: RawFinding[], diagnostics: RawDiagnostic
     filesAnalyzed,
     ...(hookDiagnostics.length > 0 && { diagnostics: hookDiagnostics }),
   };
-}
-
-/**
- * Check if violations at or above failOn severity exist.
- * @param violations - The violations to scan.
- * @param failOn - The minimum severity that gates the edit.
- * @returns True when any violation is at or above the fail-on severity.
- */
-export function hasViolationsAtOrAbove(
-  violations: HookViolation[],
-  failOn: Severity,
-): boolean {
-  const severityOrder: Severity[] = ['critical', 'severe', 'high'];
-  const failIndex = severityOrder.indexOf(failOn);
-  return violations.some((v) => {
-    const vIndex = severityOrder.indexOf(v.severity);
-    return vIndex >= 0 && vIndex <= failIndex;
-  });
 }

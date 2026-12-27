@@ -10,6 +10,6 @@
  * @param usesReact - Whether the file (or its project) uses React.
  * @returns True for `.tsx`/`.jsx`, or `.js` that uses React.
  */
-export function mayHoldJsx(filePath: string, usesReact: boolean): boolean {
+function mayHoldJsx(filePath: string, usesReact: boolean): boolean {
   return filePath.endsWith('.tsx') || filePath.endsWith('.jsx') || (filePath.endsWith('.js') && usesReact);
 }

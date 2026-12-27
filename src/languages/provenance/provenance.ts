@@ -200,7 +200,6 @@ export function getMemberExpressionReceiver(
   return object ? resolveReceiverText(object, adapter, sourceCode, null) : null;
 }
 
-
 export interface BuildProvenanceContextOptions {
   mode: DetectionMode;
   /**
@@ -551,21 +550,6 @@ export function resolveSiteDialect(
   return null;
 }
 
-/**
- * Check if an identifier is validator-provenanced (R4 infrastructure).
- *
- * This will be consumed by Spec 15's validator-bypass detection.
- * @param context
- * @param identifier
- * @returns
- */
-export function isValidatorProvenanced(
-  identifier: string,
-  context: ProvenanceContext,
-): boolean {
-  return context.validatorProvenanced.has(identifier);
-}
-
 // ═══════════════════════════════════════════════════════════════════════════
 // Inference (R2 — to be wired during R2 implementation)
 // ═══════════════════════════════════════════════════════════════════════════
@@ -646,7 +630,6 @@ function inferReceiverFromCall(node: ASTNode, ctx: InferReceiverContext): void {
     });
   }
 }
-
 
 /**
  * Trace a receiver identifier through the assignment graph to see if it

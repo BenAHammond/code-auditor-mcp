@@ -686,7 +686,6 @@ function isThemeOverride(decl: ASTNode, adapter: LanguageAdapter, sourceCode: st
 /**
  * Extract CSS custom property tokens from a parsed CSS AST.
  *
- * Replaces the regex-based extractTokens() for .css files.
  * Finds declarations where the property starts with -- and extracts
  * the token name and value.
  * @param ast The parsed CSS AST.

@@ -750,16 +750,6 @@ class GoPredicates extends GoExtraction {
     return false;
   }
 
-  isVariableDeclaration(node: ASTNode): boolean {
-    const t = (getRawNode(node)).type;
-    return (
-      t === 'var_declaration' ||
-      t === 'short_var_declaration' ||
-      t === 'var_spec' ||
-      t === 'const_declaration'
-    );
-  }
-
   // -- Advanced Features ----------------------------------------------------
 
   getDocumentation(node: ASTNode): string | null {

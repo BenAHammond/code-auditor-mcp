@@ -83,7 +83,6 @@ const NEGATIVE_UTILITY_RE = /^-(.+)$/;
 // Types
 // ---------------------------------------------------------------------------
 
-
 /**
  * Configuration for the Tailwind utility class expander.
  */
@@ -444,12 +443,4 @@ export function getTailwindExpander(): TailwindUtilityExpander {
     _instance = new TailwindUtilityExpander();
   }
   return _instance;
-}
-
-/**
- * Drop the cached singleton so the next getTailwindExpander() re-reads the
- * utility map from disk — used by tests to reset between config mutations.
- */
-export function resetTailwindExpander(): void {
-  _instance = null;
 }

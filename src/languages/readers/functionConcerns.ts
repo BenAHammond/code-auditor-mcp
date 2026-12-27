@@ -300,18 +300,3 @@ export function detectFunctionConcerns(
   });
   return concerns;
 }
-
-/**
- * Count the number of *unrelated* concern groups a function spans.
- *
- * Only the irreducible concerns vote (`data-access`, `messaging`, `rendering`).
- * `data-transformation` and `logging` are glue and annotation, so they never
- * count: "load and shape" (data-access + transformation), "shape and send"
- * (transformation + messaging), "shape and render" (transformation + rendering),
- * and "do the job and log it" are all single jobs. A function spans two or more
- * irreducible concerns — fetch + email, query + render — and only then is it
- * doing two jobs.
- */
-export function countConcernGroups(concerns: Set<FunctionConcern>): number {
-  return votingConcerns(concerns).length;
-}

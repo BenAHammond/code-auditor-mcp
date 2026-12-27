@@ -145,7 +145,7 @@ export function formatViolationContext(output: HookAuditOutput): {
 export async function processCursorEvent(
   rawStdin: string,
   auditFn: (filePaths: string[], projectRoot: string) => Promise<HookAuditOutput> = async (filePaths, projectRoot) =>
-    runHookAudit({ filePaths, projectRoot, failOn: 'high' })
+    runHookAudit({ filePaths, projectRoot })
 ): Promise<CursorHookResult> {
   const result: CursorHookResult = { exitCode: 0, stdout: '', stderr: '' };
 

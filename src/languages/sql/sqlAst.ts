@@ -2677,7 +2677,6 @@ function unionBranches(ast: AST): AST[] {
   return branches;
 }
 
-
 function collectWhereColumnRefs(node: unknown, refs: Set<string>): void {
   if (node === null || typeof node !== 'object') return;
   if (Array.isArray(node)) {
@@ -3153,11 +3152,6 @@ function constraintDefinitions(ast: AST): unknown[] {
 }
 
 // ─── Statement kind convenience ──────────────────────────────────────────────
-
-/** The {@link SqlStatementKind} of a parsed statement. */
-export function kindOf(ast: AST): SqlStatementKind {
-  return statementKind(ast.type);
-}
 
 // ─── Routine bodies (database-side reads and writes) ─────────────────────────
 
