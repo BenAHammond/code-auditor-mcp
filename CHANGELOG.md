@@ -17,7 +17,7 @@ The `feat/eval-precision` batch: one language-neutral analysis core, a round of 
 - **Every MCP audit path indexes and maps the same way.** `audit run`, `audit health`, `audit start` jobs, the UI's audit and `--auto-index` each carried their own copy of the function sync and code-map step. They now share one: the sync writes every file in one transaction (only jobs did before), and `audit health`'s code map goes to depth 10 like the others (it used 8).
 
 ### Fixed
-
+- **weakened-test excuses a deleted Go test whose subject file is deleted with it.** A Go test shares its subject's package directory and imports nothing of it, so deleting `crypto.go` together with `crypto_test.go` reported every removed assertion as a weakened test and blocked the edit. A deleted test is now excused when the same edit deletes the file beside it of its own name.
 - **Library `runAudit()` loads the WASM grammars itself.** A caller that imported `runAudit` without initializing parsers got an audit in which no file was parsed and whole-repository rules reported `incomplete`.
 - **The daemon serves findings keyed on the project root.** A daemon started from another directory keyed invariant findings relative to its own cwd, so the hook got exit 0 on a file with a critical finding.
 - **A scoped run reports `unreferenced-module` once, not a note per edited module.** Rules that judge the whole repository now say in the coverage panel that a scoped run cannot decide them, instead of adding a "partial import graph" diagnostic to every edit.
