@@ -22,9 +22,7 @@
 import { declareNeeds } from '../languageCoverage.js';
 import type { RuleDefinition, Finding } from '../types.js';
 import type { StringLiteralFact } from '../../facts/literals.js';
-import { RULE_REGISTRY } from '../../analyzers/ruleRegistry.js';
-
-const META = RULE_REGISTRY['hardcoded-connection'];
+import { registryFields } from '../../analyzers/ruleRegistry.js';
 
 /** The shared declaration for the hardcoded-credential rules in this slice. */
 const SECURITY_NEEDS = declareNeeds({
@@ -159,10 +157,7 @@ const hardcodedConnection: RuleDefinition<SecurityNeeds> = {
   analyzer: 'data-access',
   needs: SECURITY_NEEDS,
   severity: 'critical',
-  message: META.message,
-  docs: META.docs,
-  thresholds: META.thresholds,
-  samples: META.samples,
+  ...registryFields('hardcoded-connection'),
   analyze(ctx): Finding[] {
     return detectHardcodedConnection(ctx.facts['string-literals']);
   },

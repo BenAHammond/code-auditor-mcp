@@ -39,7 +39,7 @@ import { declareNeeds } from '../languageCoverage.js';
 import { scopeSurfaceByFile, settledBySiblingConstants } from '../../core/scopeSurface.js';
 import type { RuleDefinition, Finding, ResolutionFact, AnalysisContext } from '../types.js';
 import type { SchemaUsageFact } from '../../facts/schema.js';
-import { RULE_REGISTRY } from '../../analyzers/ruleRegistry.js';
+import { registryFields } from '../../analyzers/ruleRegistry.js';
 import { inDescribedCatalog } from '../../core/sqlIdentifiers.js';
 import { isToolOwnedSource } from '../../core/toolTables.js';
 import { DYNAMIC_SQL_SUGGESTION, dynamicSqlMessage, isSystemTable, isTableValuedFunction, getNearestTableSuggestions, inCatalogScope } from '../../core/schemaNames.js';
@@ -76,8 +76,6 @@ function joinEnglish(names: readonly string[]): string {
   if (names.length === 1) return names[0]!;
   return `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
 }
-
-const META = RULE_REGISTRY;
 
 /**
  * Whether the dialect matches this reference to a table name regardless of
@@ -209,10 +207,7 @@ const unknownTable: RuleDefinition<UnknownTableNeeds> = {
   analyzer: 'schema',
   needs: UNKNOWN_TABLE_NEEDS,
   severity: 'critical',
-  message: META['unknown-table'].message,
-  docs: META['unknown-table'].docs,
-  thresholds: META['unknown-table'].thresholds,
-  samples: META['unknown-table'].samples,
+  ...registryFields('unknown-table'),
   analyze(ctx): Finding[] {
     const known = knownTableSet(ctx.facts['resolution']);
     const { refs, failOpen } = unknownRefs(ctx.facts['schema-usage'], ctx.facts['resolution']);
@@ -268,10 +263,7 @@ const tableNamingConvention: RuleDefinition<TableNamingNeeds> = {
   analyzer: 'schema',
   needs: TABLE_NAMING_NEEDS,
   severity: 'high',
-  message: META['table-naming-convention'].message,
-  docs: META['table-naming-convention'].docs,
-  thresholds: META['table-naming-convention'].thresholds,
-  samples: META['table-naming-convention'].samples,
+  ...registryFields('table-naming-convention'),
   analyze(ctx): Finding[] {
     const out: Finding[] = [];
     const dialect = ctx.facts['resolution'].dialect;
@@ -340,10 +332,7 @@ const staleTableReference: RuleDefinition<StaleTableReferenceNeeds> = {
   analyzer: 'schema',
   needs: STALE_TABLE_REFERENCE_NEEDS,
   severity: 'critical',
-  message: META['stale-table-reference'].message,
-  docs: META['stale-table-reference'].docs,
-  thresholds: META['stale-table-reference'].thresholds,
-  samples: META['stale-table-reference'].samples,
+  ...registryFields('stale-table-reference'),
   analyze(ctx): Finding[] {
     const dropped = ctx.facts['migration-history'].dropped;
     const { refs, failOpen } = unknownRefs(ctx.facts['schema-usage'], ctx.facts['resolution']);
@@ -417,10 +406,7 @@ const dynamicSqlConstruction: RuleDefinition<DynamicSqlNeeds> = {
   analyzer: 'schema',
   needs: DYNAMIC_SQL_NEEDS,
   severity: 'critical',
-  message: META['dynamic-sql-construction'].message,
-  docs: META['dynamic-sql-construction'].docs,
-  thresholds: META['dynamic-sql-construction'].thresholds,
-  samples: META['dynamic-sql-construction'].samples,
+  ...registryFields('dynamic-sql-construction'),
   analyze(ctx): Finding[] {
     const surfaceByFile = scopeSurfaceByFile(ctx.facts['go-package-bindings']);
     const byGuard = new Set(ctx.facts['ts-guard-settled-sql'].map((s) => `${s.file}:${s.line}:${s.column}`));

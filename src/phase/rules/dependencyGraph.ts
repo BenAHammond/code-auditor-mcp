@@ -40,7 +40,7 @@ import { buildRunCallGraph } from '../runCallGraph.js';
 import type { Entity } from '../../facts/entities.js';
 import type { ModuleLinkFact } from '../../facts/graph.js';
 import type { Resolution } from '../../types.js';
-import { RULE_REGISTRY } from '../../analyzers/ruleRegistry.js';
+import { registryFields } from '../../analyzers/ruleRegistry.js';
 import {
   DependencyGraphBuilder,
   isMemberReference,
@@ -109,8 +109,6 @@ function withModuleNames(entities: Entity[], projectRoot: string): Entity[] {
   if (!projectRoot) return entities;
   return entities.map((e) => (isModule(e) ? { ...e, name: path.relative(projectRoot, e.file).split(path.sep).join('/') } : e));
 }
-
-const META = RULE_REGISTRY;
 
 /**
  * The remedy each graph issue carries as its finding's `resolution`. These were
@@ -429,10 +427,7 @@ const circularDependency: RuleDefinition<CycleNeeds> = {
   analyzer: 'dependency-graph',
   needs: CYCLE_NEEDS,
   severity: 'severe',
-  message: META['circular-dependency'].message,
-  docs: META['circular-dependency'].docs,
-  thresholds: META['circular-dependency'].thresholds,
-  samples: META['circular-dependency'].samples,
+  ...registryFields('circular-dependency'),
   async analyze(ctx): Promise<Finding[]> {
     const entities = ctx.facts['cross-language-entities'];
     const root = ctx.projectRoot ?? '';
@@ -454,11 +449,7 @@ const tightCoupling: RuleDefinition<TightCouplingNeeds> = {
   analyzer: 'dependency-graph',
   needs: TIGHT_COUPLING_NEEDS,
   severity: 'high',
-  message: META['tight-coupling'].message,
-  docs: META['tight-coupling'].docs,
-  thresholds: META['tight-coupling'].thresholds,
-  thresholdRationale: META['tight-coupling'].thresholdRationale,
-  samples: META['tight-coupling'].samples,
+  ...registryFields('tight-coupling'),
   async analyze(ctx): Promise<Finding[]> {
     return issueToFindings(ctx.facts['cross-language-entities'], 'tight-coupling', 'tight-coupling');
   },
@@ -471,10 +462,7 @@ const orphanedNodes: RuleDefinition<OrphanNeeds> = {
   analyzer: 'dependency-graph',
   needs: ORPHAN_NEEDS,
   severity: 'severe',
-  message: META['orphaned-nodes'].message,
-  docs: META['orphaned-nodes'].docs,
-  thresholds: META['orphaned-nodes'].thresholds,
-  samples: META['orphaned-nodes'].samples,
+  ...registryFields('orphaned-nodes'),
   async analyze(ctx): Promise<Finding[]> {
     const { issues, idToEntity } = await computeGraph(ctx.facts['cross-language-entities']);
     const tests = ctx.facts['test-functions'];

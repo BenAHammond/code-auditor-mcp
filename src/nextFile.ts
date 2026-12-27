@@ -1,5 +1,3 @@
-import { SEVERITY_RANK, type Severity, type Violation } from './types.js';
-
 /**
  * Priority ranking for the `next-file` refactor loop (Spec: file-by-file audit
  * consumption). A consuming LLM calls `code-audit next-file` to get the single
@@ -7,6 +5,7 @@ import { SEVERITY_RANK, type Severity, type Violation } from './types.js';
  * queue is derived from a fresh audit each time — never stored — so a file that
  * is still in bad shape surfaces again, and there is no cursor to corrupt.
  */
+import { SEVERITY_RANK, type Severity, type Violation } from './types.js';
 
 /**
  * Rank a severity, throwing on an unknown value. A finding whose severity is not

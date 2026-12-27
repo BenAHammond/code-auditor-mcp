@@ -48,20 +48,12 @@ import type { RuleDefinition, Finding, ClonePairHistoryFact, ThresholdValues } f
 import type { ImportFact } from '../../facts/imports.js';
 import type { StringLiteralFact } from '../../facts/literals.js';
 import type { CodeBlockFact, CodeBlockBlock, CodeBlockFragment } from '../../facts/codeBlocks.js';
-import { RULE_REGISTRY } from '../../analyzers/ruleRegistry.js';
+import { registryFields } from '../../analyzers/ruleRegistry.js';
 import { compileGlobList } from '../../utils/globLists.js';
 import { groupsDuplicatesAcrossFiles } from '../languagePolicy.js';
 import * as crypto from 'crypto';
 import { DISMISS_COMMAND, DISMISS_WITH_REASON, listLines } from '../../core/remedies.js';
 import type { DivergenceConfig } from '../../config/dryConfig.js';
-
-
-const META = RULE_REGISTRY['duplicate-import'];
-const STRING_META = RULE_REGISTRY['duplicate-string-literal'];
-const DUP_META = RULE_REGISTRY['dry/duplicate'];
-const STRUCT_META = RULE_REGISTRY['dry/structural-similarity'];
-const EXPR_META = RULE_REGISTRY['dry/similar-expression'];
-const DIVERGING_META = RULE_REGISTRY['dry/diverging-clone'];
 
 /** The shared declaration for the one import-servable DRY rule. */
 const DRY_NEEDS = declareNeeds({
@@ -1226,7 +1218,6 @@ export function seedDryPairs(codeBlocks: readonly CodeBlockFact[], config: DryBl
 
 // ── diverging-clone (cross-run pair tracking, Spec 13 R5) ─────────────────────
 
-/** Config surface the diverging-clone rule reads (subset of `DivergenceConfig`). */
 /** Re-homes auditRunner Phase 2 verbatim: flag a pair whose similarity fell by
  *  `divergenceThreshold` for `divergenceRuns` consecutive runs. The
  *  `clone-pair-history` fact is grouped by fingerprint with its series already
@@ -1278,10 +1269,7 @@ const duplicateImport: RuleDefinition<DryNeeds> = {
   analyzer: 'dry',
   needs: DRY_NEEDS,
   severity: 'high',
-  message: META.message,
-  docs: META.docs,
-  thresholds: META.thresholds,
-  samples: META.samples,
+  ...registryFields('duplicate-import'),
   analyze(ctx): Finding[] {
     return detectDuplicateImport(ctx.facts['imports']);
   },
@@ -1292,10 +1280,7 @@ const duplicateStringLiteral: RuleDefinition<StringLiteralNeeds> = {
   analyzer: 'dry',
   needs: STRING_LITERAL_NEEDS,
   severity: 'high',
-  message: STRING_META.message,
-  docs: STRING_META.docs,
-  thresholds: STRING_META.thresholds,
-  samples: STRING_META.samples,
+  ...registryFields('duplicate-string-literal'),
   analyze(ctx): Finding[] {
     const literals = ctx.facts['string-literals'];
     const excluded = excludeMatcher(resolveBlockConfig(ctx.thresholds), ctx.projectRoot);
@@ -1308,10 +1293,7 @@ const dryDuplicate: RuleDefinition<DuplicateBlockNeeds> = {
   analyzer: 'dry',
   needs: DUPLICATE_BLOCK_NEEDS,
   severity: 'high',
-  message: DUP_META.message,
-  docs: DUP_META.docs,
-  thresholds: DUP_META.thresholds,
-  samples: DUP_META.samples,
+  ...registryFields('dry/duplicate'),
   analyze(ctx): Finding[] {
     const cfg = resolveBlockConfig(ctx.thresholds);
     const findings: Finding[] = [];
@@ -1331,10 +1313,7 @@ const dryStructuralSimilarity: RuleDefinition<CodeBlockNeeds> = {
   analyzer: 'dry',
   needs: CODE_BLOCK_NEEDS,
   severity: 'high',
-  message: STRUCT_META.message,
-  docs: STRUCT_META.docs,
-  thresholds: STRUCT_META.thresholds,
-  samples: STRUCT_META.samples,
+  ...registryFields('dry/structural-similarity'),
   analyze(ctx): Finding[] {
     const cfg = resolveBlockConfig(ctx.thresholds);
     const findings: Finding[] = [];
@@ -1353,10 +1332,7 @@ const drySimilarExpression: RuleDefinition<CodeBlockNeeds> = {
   analyzer: 'dry',
   needs: CODE_BLOCK_NEEDS,
   severity: 'high',
-  message: EXPR_META.message,
-  docs: EXPR_META.docs,
-  thresholds: EXPR_META.thresholds,
-  samples: EXPR_META.samples,
+  ...registryFields('dry/similar-expression'),
   analyze(ctx): Finding[] {
     const cfg = resolveBlockConfig(ctx.thresholds);
     const findings: Finding[] = [];
@@ -1372,10 +1348,7 @@ const divergingClone: RuleDefinition<ClonePairNeeds> = {
   analyzer: 'dry',
   needs: CLONE_PAIR_NEEDS,
   severity: 'severe',
-  message: DIVERGING_META.message,
-  docs: DIVERGING_META.docs,
-  thresholds: DIVERGING_META.thresholds,
-  samples: DIVERGING_META.samples,
+  ...registryFields('dry/diverging-clone'),
   analyze(ctx): Finding[] {
     // The divergence knobs resolve the same way the legacy Phase 2 did: the
     // dry namespace's `divergence` object, or the hardcoded fallback. The

@@ -23,10 +23,8 @@
 import { declareNeeds } from '../languageCoverage.js';
 import type { RuleDefinition, Finding, SchemaValidationFact } from '../types.js';
 import { remedyOf } from '../types.js';
-import { RULE_REGISTRY } from '../../analyzers/ruleRegistry.js';
+import { registryFields } from '../../analyzers/ruleRegistry.js';
 import type { Severity } from '../../types.js';
-
-const META = RULE_REGISTRY;
 
 /** The shared declaration for all 17 schema-json rules: they evaluate JSON
  *  files and read the one corpus fact the processor reduces from them. */
@@ -86,10 +84,7 @@ function schemaJsonRule(id: string, severity: Severity): RuleDefinition<SchemaJs
     analyzer: 'schema',
     needs: SCHEMA_JSON_NEEDS,
     severity,
-    message: META[id].message,
-    docs: META[id].docs,
-    thresholds: META[id].thresholds,
-    samples: META[id].samples,
+    ...registryFields(id),
     analyze(ctx): Finding[] {
       return findingsFor(ctx.facts['schema-validations'], id);
     },

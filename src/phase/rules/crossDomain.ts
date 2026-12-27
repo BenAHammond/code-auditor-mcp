@@ -74,10 +74,9 @@ import { buildRunCallGraph } from '../runCallGraph.js';
 import { isToolOwnedSource } from '../../core/toolTables.js';
 import { inDescribedCatalog } from '../../core/sqlIdentifiers.js';
 import { SQL_WRITE_TARGET_PHRASE } from '../../core/sqlWriteVerbs.js';
-import { RULE_REGISTRY } from '../../analyzers/ruleRegistry.js';
+import { registryFields } from '../../analyzers/ruleRegistry.js';
 import { DEFAULT_VALIDATOR_PACKAGES } from '../../config/defaults.js';
 import { DISMISS_WITH_REASON } from '../../core/remedies.js';
-
 
 /** The shared declaration for the cross-domain lifecycle rules. `resolution`
  *  names the tables a migration runner or job queue owns. */
@@ -120,8 +119,6 @@ const UNCOVERED_RISK_NEEDS = declareNeeds({
   go: { reads: ['function-index', 'test-reach', 'hotspot', 'coverage'] },
 });
 type UncoveredRiskNeeds = typeof UNCOVERED_RISK_NEEDS;
-
-const META = RULE_REGISTRY;
 
 /** The write verbs a one-sided write lifecycle treats as "written". */
 const WRITE_TYPES = new Set(['insert', 'update', 'delete', 'create']);
@@ -1257,10 +1254,7 @@ const writtenNeverRead: RuleDefinition<CrossDomainNeeds> = {
   analyzer: 'cross-domain',
   needs: CROSS_DOMAIN_NEEDS,
   severity: 'high',
-  message: META['cross-domain/written-never-read'].message,
-  docs: META['cross-domain/written-never-read'].docs,
-  thresholds: META['cross-domain/written-never-read'].thresholds,
-  samples: META['cross-domain/written-never-read'].samples,
+  ...registryFields('cross-domain/written-never-read'),
   analyze(ctx): Finding[] {
     return withholdOnScopedRun(detectWrittenNeverRead(ctx.facts['schema-usage'], ctx.facts['resolution']), ctx, 'reader');
   },
@@ -1271,10 +1265,7 @@ const readNeverWritten: RuleDefinition<ReadNeverWrittenNeeds> = {
   analyzer: 'cross-domain',
   needs: READ_NEVER_WRITTEN_NEEDS,
   severity: 'severe',
-  message: META['cross-domain/read-never-written'].message,
-  docs: META['cross-domain/read-never-written'].docs,
-  thresholds: META['cross-domain/read-never-written'].thresholds,
-  samples: META['cross-domain/read-never-written'].samples,
+  ...registryFields('cross-domain/read-never-written'),
   analyze(ctx): Finding[] {
     const literals = ctx.facts['string-literals'] ?? [];
     const possiblyWritten = new Set([
@@ -1290,10 +1281,7 @@ const multiTableWrite: RuleDefinition<MultiTableWriteNeeds> = {
   analyzer: 'cross-domain',
   needs: MULTI_TABLE_WRITE_NEEDS,
   severity: 'high',
-  message: META['cross-domain/multi-table-write'].message,
-  docs: META['cross-domain/multi-table-write'].docs,
-  thresholds: META['cross-domain/multi-table-write'].thresholds,
-  samples: META['cross-domain/multi-table-write'].samples,
+  ...registryFields('cross-domain/multi-table-write'),
   analyze(ctx): Finding[] {
     const sc = ctx.thresholds['schemaLifecycle'] as { txnTableMax?: number } | undefined;
     const txnTableMax = sc?.txnTableMax ?? 4;
@@ -1311,11 +1299,8 @@ const noValidatorReachable: RuleDefinition<ValidatorReachNeeds> = {
   analyzer: 'cross-domain',
   needs: VALIDATOR_REACH_NEEDS,
   severity: 'severe',
-  message: META['cross-domain/no-validator-reachable'].message,
-  docs: META['cross-domain/no-validator-reachable'].docs,
-  thresholds: META['cross-domain/no-validator-reachable'].thresholds,
+  ...registryFields('cross-domain/no-validator-reachable'),
   enabledBy: 'validatorBypass',
-  samples: META['cross-domain/no-validator-reachable'].samples,
   analyze(ctx): Finding[] {
     const vb = ctx.thresholds['validatorBypass'] as
       | { validators?: string[]; validatorPackageList?: string[]; modeShare?: number; minCorpus?: number; depth?: number }
@@ -1344,11 +1329,8 @@ const uncoveredRisk: RuleDefinition<UncoveredRiskNeeds> = {
   analyzer: 'cross-domain',
   needs: UNCOVERED_RISK_NEEDS,
   severity: 'high',
-  message: META['cross-domain/uncovered-risk'].message,
-  docs: META['cross-domain/uncovered-risk'].docs,
-  thresholds: META['cross-domain/uncovered-risk'].thresholds,
+  ...registryFields('cross-domain/uncovered-risk'),
   enabledBy: 'coverage',
-  samples: META['cross-domain/uncovered-risk'].samples,
   analyze(ctx): Finding[] {
     const c = ctx.thresholds['coverage'] as CoverageThresholds | undefined;
     if (!c) return [];

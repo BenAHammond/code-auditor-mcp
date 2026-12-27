@@ -36,7 +36,7 @@ import type {
   ThresholdValues,
   ResolutionFact,
 } from '../types.js';
-import { RULE_REGISTRY } from '../../analyzers/ruleRegistry.js';
+import { registryFields } from '../../analyzers/ruleRegistry.js';
 import {
   buildOrgFilterTierSet,
   tableRequiresOrgFilter,
@@ -46,7 +46,6 @@ import {
 import type { GoSqlWrapperFact, LuaSqlCallFact } from '../../facts/sql.js';
 import { DISMISS_WITH_REASON } from '../../core/remedies.js';
 import { thresholdNumber } from '../thresholds.js';
-
 
 /** The shared declaration for the data-access rules in this slice. The
  *  Node extraction is adapter-agnostic (`findNodes` + provenance), so the same
@@ -117,8 +116,6 @@ const MISSING_ORG_FILTER_NEEDS = declareNeeds({
   go: { reads: ['data-access-calls'] },
 });
 type MissingOrgFilterNeeds = typeof MISSING_ORG_FILTER_NEEDS;
-
-const META = RULE_REGISTRY;
 
 // ── Write/read classifiers (re-homed from UniversalDataAccessAnalyzer) ──────
 //
@@ -224,10 +221,7 @@ const sqlInjectionRisk: RuleDefinition<SqlInjectionNeeds> = {
   analyzer: 'data-access',
   needs: SQL_INJECTION_NEEDS,
   severity: 'critical',
-  message: META['sql-injection-risk'].message,
-  docs: META['sql-injection-risk'].docs,
-  thresholds: META['sql-injection-risk'].thresholds,
-  samples: META['sql-injection-risk'].samples,
+  ...registryFields('sql-injection-risk'),
   dispositions: [
     { key: 'clean', description: 'The query is parameterized or otherwise not string-interpolated — no injection risk.' },
     { key: 'escaped', description: 'The query string-interpolates a manually quote-escaped value — risk downgraded to high.' },
@@ -367,11 +361,7 @@ const complexQuery: RuleDefinition<DataAccessNeeds> = {
   analyzer: 'data-access',
   needs: DATA_ACCESS_NEEDS,
   severity: 'high',
-  message: META['complex-query'].message,
-  docs: META['complex-query'].docs,
-  thresholds: META['complex-query'].thresholds,
-  thresholdRationale: META['complex-query'].thresholdRationale,
-  samples: META['complex-query'].samples,
+  ...registryFields('complex-query'),
   analyze(ctx): Finding[] {
     const out: Finding[] = [];
     const ordinals = new Map<string, number>();
@@ -408,10 +398,7 @@ const unfilteredQuery: RuleDefinition<MissingOrgFilterNeeds> = {
   analyzer: 'data-access',
   needs: MISSING_ORG_FILTER_NEEDS,
   severity: 'high',
-  message: META['unfiltered-query'].message,
-  docs: META['unfiltered-query'].docs,
-  thresholds: META['unfiltered-query'].thresholds,
-  samples: META['unfiltered-query'].samples,
+  ...registryFields('unfiltered-query'),
   analyze(ctx): Finding[] {
     const out: Finding[] = [];
     const ordinals = new Map<string, number>();
@@ -749,10 +736,7 @@ const missingOrgFilter: RuleDefinition<MissingOrgFilterNeeds> = {
   analyzer: 'data-access-org-filter',
   needs: MISSING_ORG_FILTER_NEEDS,
   severity: 'critical',
-  message: META['missing-org-filter'].message,
-  docs: META['missing-org-filter'].docs,
-  thresholds: META['missing-org-filter'].thresholds,
-  samples: META['missing-org-filter'].samples,
+  ...registryFields('missing-org-filter'),
   analyze(ctx): Finding[] {
     const out: Finding[] = [];
 
@@ -933,10 +917,7 @@ const loopQuery: RuleDefinition<LoopQueryNeeds> = {
   analyzer: 'data-access',
   needs: LOOP_QUERY_NEEDS,
   severity: 'severe',
-  message: META['loop-query'].message,
-  docs: META['loop-query'].docs,
-  thresholds: META['loop-query'].thresholds,
-  samples: META['loop-query'].samples,
+  ...registryFields('loop-query'),
   analyze(ctx): Finding[] {
     const out: Finding[] = [];
     for (const q of ctx.facts['loop-queries']) {

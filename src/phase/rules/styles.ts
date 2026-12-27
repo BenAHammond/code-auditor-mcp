@@ -52,7 +52,7 @@ import { ciede2000 } from '../colorMath.js';
 import { DEFAULT_STYLES_CONFIG } from '../../config/defaults.js';
 import { join } from 'node:path';
 import type { Severity, Resolution } from '../../types.js';
-import { RULE_REGISTRY } from '../../analyzers/ruleRegistry.js';
+import { registryFields } from '../../analyzers/ruleRegistry.js';
 import { lengthToPx, normalizeValue } from '../../core/cssValues.js';
 import {
   buildDeclaredScale,
@@ -64,8 +64,6 @@ import { DISMISS_COMMAND, DISMISS_WITH_REASON } from '../../core/remedies.js';
 import { editDistance } from '../../core/editDistance.js';
 import { pushTo } from '../../core/collections.js';
 import { BUILT_IN_TAILWIND_TOKENS } from '../../facts/styles.js';
-
-const META = RULE_REGISTRY;
 
 /** The shared declaration for every styles rule in this slice. */
 const STYLES_NEEDS = declareNeeds({
@@ -191,7 +189,6 @@ export interface StyleViolationClassification {
   /** The column of the value the finding is about; 1 when unknown. */
   column?: number;
 }
-
 
 export type StylesViolationReporter<R = Finding> = (
   filePath: string,
@@ -1206,10 +1203,7 @@ const valueDrift: RuleDefinition<ValueDriftNeeds> = {
   analyzer: 'styles',
   needs: VALUE_DRIFT_NEEDS,
   severity: 'high',
-  message: META['styles/value-drift'].message,
-  docs: META['styles/value-drift'].docs,
-  thresholds: META['styles/value-drift'].thresholds,
-  samples: META['styles/value-drift'].samples,
+  ...registryFields('styles/value-drift'),
   analyze(ctx): Finding[] {
     const cfg = resolveStylesConfig(ctx.thresholds);
     const declarations = flattenDeclarations(ctx.facts['style-declarations']);
@@ -1262,10 +1256,7 @@ const offScale: RuleDefinition<StylesNeeds> = {
   analyzer: 'styles',
   needs: STYLES_NEEDS,
   severity: 'high',
-  message: META['styles/off-scale'].message,
-  docs: META['styles/off-scale'].docs,
-  thresholds: META['styles/off-scale'].thresholds,
-  samples: META['styles/off-scale'].samples,
+  ...registryFields('styles/off-scale'),
   analyze(ctx): Finding[] {
     const cfg = resolveStylesConfig(ctx.thresholds);
     const out: Finding[] = [];
@@ -1286,10 +1277,7 @@ const tokenBypass: RuleDefinition<StylesNeeds> = {
   analyzer: 'styles',
   needs: STYLES_NEEDS,
   severity: 'high',
-  message: META['styles/token-bypass'].message,
-  docs: META['styles/token-bypass'].docs,
-  thresholds: META['styles/token-bypass'].thresholds,
-  samples: META['styles/token-bypass'].samples,
+  ...registryFields('styles/token-bypass'),
   analyze(ctx): Finding[] {
     const cfg = resolveStylesConfig(ctx.thresholds);
     // A file is told to use only tokens its own package declares, or tokens it
@@ -1305,10 +1293,7 @@ const mechanismFragmentation: RuleDefinition<StylesNeeds> = {
   analyzer: 'styles',
   needs: STYLES_NEEDS,
   severity: 'high',
-  message: META['styles/mechanism-fragmentation'].message,
-  docs: META['styles/mechanism-fragmentation'].docs,
-  thresholds: META['styles/mechanism-fragmentation'].thresholds,
-  samples: META['styles/mechanism-fragmentation'].samples,
+  ...registryFields('styles/mechanism-fragmentation'),
   analyze(ctx): Finding[] {
     const cfg = resolveStylesConfig(ctx.thresholds);
     const declarations = flattenDeclarations(ctx.facts['style-declarations']);
@@ -1321,10 +1306,7 @@ const mechanismMixing: RuleDefinition<StylesNeeds> = {
   analyzer: 'styles',
   needs: STYLES_NEEDS,
   severity: 'high',
-  message: META['styles/mechanism-mixing'].message,
-  docs: META['styles/mechanism-mixing'].docs,
-  thresholds: META['styles/mechanism-mixing'].thresholds,
-  samples: META['styles/mechanism-mixing'].samples,
+  ...registryFields('styles/mechanism-mixing'),
   analyze(ctx): Finding[] {
     const cfg = resolveStylesConfig(ctx.thresholds);
     const declarations = flattenDeclarations(ctx.facts['style-declarations']);
@@ -1337,10 +1319,7 @@ const declarationSetSimilarity: RuleDefinition<StylesNeeds> = {
   analyzer: 'styles',
   needs: STYLES_NEEDS,
   severity: 'high',
-  message: META['styles/declaration-set-similarity'].message,
-  docs: META['styles/declaration-set-similarity'].docs,
-  thresholds: META['styles/declaration-set-similarity'].thresholds,
-  samples: META['styles/declaration-set-similarity'].samples,
+  ...registryFields('styles/declaration-set-similarity'),
   analyze(ctx): Finding[] {
     const cfg = resolveStylesConfig(ctx.thresholds);
     const declarations = flattenDeclarations(ctx.facts['style-declarations']);
@@ -1353,10 +1332,7 @@ const zIndexSprawl: RuleDefinition<StylesNeeds> = {
   analyzer: 'styles',
   needs: STYLES_NEEDS,
   severity: 'high',
-  message: META['styles/z-index-sprawl'].message,
-  docs: META['styles/z-index-sprawl'].docs,
-  thresholds: META['styles/z-index-sprawl'].thresholds,
-  samples: META['styles/z-index-sprawl'].samples,
+  ...registryFields('styles/z-index-sprawl'),
   analyze(ctx): Finding[] {
     const cfg = resolveStylesConfig(ctx.thresholds);
     const declarations = flattenDeclarations(ctx.facts['style-declarations']);
@@ -1369,10 +1345,7 @@ const zIndexSingleton: RuleDefinition<StylesNeeds> = {
   analyzer: 'styles',
   needs: STYLES_NEEDS,
   severity: 'high',
-  message: META['styles/z-index-singleton'].message,
-  docs: META['styles/z-index-singleton'].docs,
-  thresholds: META['styles/z-index-singleton'].thresholds,
-  samples: META['styles/z-index-singleton'].samples,
+  ...registryFields('styles/z-index-singleton'),
   analyze(ctx): Finding[] {
     const declarations = flattenDeclarations(ctx.facts['style-declarations']);
     return detectZIndexSingletons(groupDeclarationsByProperty(declarations), makeFinding);
@@ -1552,10 +1525,7 @@ export const undefinedClassRule: RuleDefinition<UndefinedClassNeeds> = {
   analyzer: 'styles',
   needs: UNDEFINED_CLASS_NEEDS,
   severity: 'severe',
-  message: META['styles/undefined-class'].message,
-  docs: META['styles/undefined-class'].docs,
-  thresholds: META['styles/undefined-class'].thresholds,
-  samples: META['styles/undefined-class'].samples,
+  ...registryFields('styles/undefined-class'),
   dispositions: [
     { key: 'clean', description: 'The class is defined in a read stylesheet or resolved utility set — not undefined.' },
     { key: 'undefined', description: 'The class is not defined in any read stylesheet or resolved utility set.' },

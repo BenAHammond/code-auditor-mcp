@@ -40,7 +40,7 @@ import {
   DEFAULT_REACT_CONFIG,
 } from '../../analyzers/reactAnalyzer.js';
 import { buildComponentTree } from '../../core/componentTree.js';
-import { RULE_REGISTRY } from '../../analyzers/ruleRegistry.js';
+import { registryFields } from '../../analyzers/ruleRegistry.js';
 
 /** The shared declaration for every react rule in this slice. */
 const REACT_NEEDS = declareNeeds({
@@ -49,8 +49,6 @@ const REACT_NEEDS = declareNeeds({
   lua: { inapplicable: 'react-jsx' },
 });
 type ReactNeeds = typeof REACT_NEEDS;
-
-const META = RULE_REGISTRY;
 
 /** Merge the runtime react defaults under the resolved threshold keys — the same
  *  `{ ...DEFAULT_REACT_CONFIG, ...config }` the legacy visitor did, so a partial
@@ -128,13 +126,9 @@ const complexity: RuleDefinition<ReactNeeds> = {
   analyzer: 'react',
   needs: REACT_NEEDS,
   severity: 'high',
-  message: META['complexity'].message,
-  docs: META['complexity'].docs,
-  thresholds: META['complexity'].thresholds,
+  ...registryFields('complexity'),
   // A component over method-complexity's limit is reported there, once.
   borrowsThresholds: { solid: ['maxMethodComplexity'] },
-  thresholdRationale: META['complexity'].thresholdRationale,
-  samples: META['complexity'].samples,
   analyze(ctx): Finding[] {
     const all = scans(ctx.facts['react-component']);
     const cfg = reactConfig(ctx.thresholds);
@@ -154,10 +148,7 @@ const missingProps: RuleDefinition<ReactNeeds> = {
   analyzer: 'react',
   needs: REACT_NEEDS,
   severity: 'high',
-  message: META['missing-props'].message,
-  docs: META['missing-props'].docs,
-  thresholds: META['missing-props'].thresholds,
-  samples: META['missing-props'].samples,
+  ...registryFields('missing-props'),
   analyze(ctx): Finding[] {
     return perComponent(scans(ctx.facts['react-component']), reactConfig(ctx.thresholds))
       .filter((v) => v.rule === 'missing-props')
@@ -172,10 +163,7 @@ const hooksNaming: RuleDefinition<ReactNeeds> = {
   analyzer: 'react',
   needs: REACT_NEEDS,
   severity: 'high',
-  message: META['hooks-naming'].message,
-  docs: META['hooks-naming'].docs,
-  thresholds: META['hooks-naming'].thresholds,
-  samples: META['hooks-naming'].samples,
+  ...registryFields('hooks-naming'),
   analyze(ctx): Finding[] {
     return perComponent(scans(ctx.facts['react-component']), reactConfig(ctx.thresholds))
       .filter((v) => v.rule === 'hooks-naming')
@@ -190,10 +178,7 @@ const noErrorBoundary: RuleDefinition<ReactNeeds> = {
   analyzer: 'react',
   needs: REACT_NEEDS,
   severity: 'severe',
-  message: META['no-error-boundary'].message,
-  docs: META['no-error-boundary'].docs,
-  thresholds: META['no-error-boundary'].thresholds,
-  samples: META['no-error-boundary'].samples,
+  ...registryFields('no-error-boundary'),
   analyze(ctx): Finding[] {
     const cfg = reactConfig(ctx.thresholds);
     // The legacy finalizer gated this on `requireErrorBoundaries !== false`.
@@ -209,10 +194,7 @@ const performance: RuleDefinition<ReactNeeds> = {
   analyzer: 'react',
   needs: REACT_NEEDS,
   severity: 'high',
-  message: META['performance'].message,
-  docs: META['performance'].docs,
-  thresholds: META['performance'].thresholds,
-  samples: META['performance'].samples,
+  ...registryFields('performance'),
   analyze(ctx): Finding[] {
     return perComponent(scans(ctx.facts['react-component']), reactConfig(ctx.thresholds))
       .filter((v) => v.rule === 'performance')
@@ -227,10 +209,7 @@ const accessibility: RuleDefinition<ReactNeeds> = {
   analyzer: 'react',
   needs: REACT_NEEDS,
   severity: 'severe',
-  message: META['accessibility'].message,
-  docs: META['accessibility'].docs,
-  thresholds: META['accessibility'].thresholds,
-  samples: META['accessibility'].samples,
+  ...registryFields('accessibility'),
   analyze(ctx): Finding[] {
     return perComponent(scans(ctx.facts['react-component']), reactConfig(ctx.thresholds))
       .filter((v) => v.rule === 'accessibility')
@@ -245,10 +224,7 @@ const rawElement: RuleDefinition<ReactNeeds> = {
   analyzer: 'react',
   needs: REACT_NEEDS,
   severity: 'high',
-  message: META['raw-element'].message,
-  docs: META['raw-element'].docs,
-  thresholds: META['raw-element'].thresholds,
-  samples: META['raw-element'].samples,
+  ...registryFields('raw-element'),
   analyze(ctx): Finding[] {
     const cfg = reactConfig(ctx.thresholds);
     // The legacy finalizer gated this on `rawElementCheck !== false`.

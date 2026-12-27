@@ -30,13 +30,11 @@ import { declareNeeds } from '../languageCoverage.js';
 import type { RuleDefinition, Finding, NilErrReturnFact } from '../types.js';
 import type { ImportFact } from '../../facts/imports.js';
 import type { Severity } from '../../types.js';
-import { RULE_REGISTRY } from '../../analyzers/ruleRegistry.js';
+import { registryFields } from '../../analyzers/ruleRegistry.js';
 import { scopeSurfaceByFile } from '../../core/scopeSurface.js';
 import { unguardedAccesses } from '../../core/guardedFields.js';
 import { goroutineMapWrites } from '../../core/concurrentMapWrites.js';
 import { DISMISS_WITH_REASON } from '../../core/remedies.js';
-
-const META = RULE_REGISTRY;
 
 /** The `imports`-reading rules share one needs declaration (Go only — the TS
  *  `imports` fact serves `duplicate-import`, not these). */
@@ -78,7 +76,6 @@ function finding(
 ): Finding {
   return { ruleId, severity, message, file: at.file, line: at.line, column: 0, symbol: at.symbol, suggestion };
 }
-
 
 /**
  * An import's goimports group: 0 standard library, 1 third-party, 2 local. A
@@ -134,11 +131,7 @@ const importOrganization: RuleDefinition<ImportNeeds> = {
   analyzer: 'go',
   needs: IMPORT_NEEDS,
   severity: 'high',
-  message: META['import-organization'].message,
-  docs: META['import-organization'].docs,
-  thresholds: META['import-organization'].thresholds,
-  thresholdRationale: META['import-organization'].thresholdRationale,
-  samples: META['import-organization'].samples,
+  ...registryFields('import-organization'),
   analyze(ctx): Finding[] {
     const out: Finding[] = [];
     // `firstImportGroupViolation` runs per file: reset the max-group scan for
@@ -179,11 +172,7 @@ const importStyle: RuleDefinition<ImportNeeds> = {
   analyzer: 'go',
   needs: IMPORT_NEEDS,
   severity: 'high',
-  message: META['import-style'].message,
-  docs: META['import-style'].docs,
-  thresholds: META['import-style'].thresholds,
-  thresholdRationale: META['import-style'].thresholdRationale,
-  samples: META['import-style'].samples,
+  ...registryFields('import-style'),
   analyze(ctx): Finding[] {
     const out: Finding[] = [];
     for (const imp of ctx.facts['imports']) {
@@ -233,11 +222,7 @@ const errorHandling: RuleDefinition<ErrorBindingsNeeds> = {
   analyzer: 'go',
   needs: ERROR_BINDINGS_NEEDS,
   severity: 'severe',
-  message: META['error-handling'].message,
-  docs: META['error-handling'].docs,
-  thresholds: META['error-handling'].thresholds,
-  thresholdRationale: META['error-handling'].thresholdRationale,
-  samples: META['error-handling'].samples,
+  ...registryFields('error-handling'),
   analyze(ctx): Finding[] {
     const out: Finding[] = [];
     const surfaceByFile = scopeSurfaceByFile(ctx.facts['go-package-bindings']);
@@ -298,11 +283,7 @@ const concurrency: RuleDefinition<ConcurrencyNeeds> = {
   analyzer: 'go',
   needs: CONCURRENCY_NEEDS,
   severity: 'severe',
-  message: META['concurrency'].message,
-  docs: META['concurrency'].docs,
-  thresholds: META['concurrency'].thresholds,
-  thresholdRationale: META['concurrency'].thresholdRationale,
-  samples: META['concurrency'].samples,
+  ...registryFields('concurrency'),
   analyze(ctx): Finding[] {
     const out: Finding[] = [];
     // A goroutine is a race when it writes a variable it captured with
@@ -348,11 +329,7 @@ const channelDeadlock: RuleDefinition<ChannelNeeds> = {
   analyzer: 'go',
   needs: CHANNEL_NEEDS,
   severity: 'critical',
-  message: META['channel-deadlock'].message,
-  docs: META['channel-deadlock'].docs,
-  thresholds: META['channel-deadlock'].thresholds,
-  thresholdRationale: META['channel-deadlock'].thresholdRationale,
-  samples: META['channel-deadlock'].samples,
+  ...registryFields('channel-deadlock'),
   analyze(ctx): Finding[] {
     const out: Finding[] = [];
     for (const fn of ctx.facts['channel-operations']) {
@@ -405,10 +382,7 @@ const nilErrorReturn: RuleDefinition<typeof NIL_ERR_NEEDS> = {
   analyzer: 'go',
   needs: NIL_ERR_NEEDS,
   severity: 'high',
-  message: META['nil-error-return'].message,
-  docs: META['nil-error-return'].docs,
-  thresholds: META['nil-error-return'].thresholds,
-  samples: META['nil-error-return'].samples,
+  ...registryFields('nil-error-return'),
   analyze(ctx): Finding[] {
     return detectNilErrReturns(ctx.facts['nil-error-returns']);
   },

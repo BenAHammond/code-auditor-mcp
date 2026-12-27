@@ -23,13 +23,11 @@ import { idiomFor } from '../idioms.js';
 import type { RuleDefinition, Finding, CandidateSite } from '../types.js';
 import type { SecretCandidate } from '../../facts/security.js';
 import type { StringLiteralFact } from '../../facts/literals.js';
-import { RULE_REGISTRY } from '../../analyzers/ruleRegistry.js';
+import { registryFields } from '../../analyzers/ruleRegistry.js';
 import { classifySecret, credentialFormat, isCredentialName, isCredentialSelector, isDocumentedExample, type SecretEvidence } from '../../analyzers/secretEvidence.js';
 import { isEnvFileName } from '../../utils/globLists.js';
 import { unquote } from '../../core/quotes.js';
 import { pushTo } from '../../core/collections.js';
-
-const META = RULE_REGISTRY['hardcoded-secret'];
 
 const SECRET_NEEDS = declareNeeds({
   typescript: { reads: ['secret-candidates', 'string-literals'] },
@@ -160,10 +158,7 @@ const hardcodedSecret: RuleDefinition<SecretNeeds> = {
   analyzer: 'secrets',
   needs: SECRET_NEEDS,
   severity: 'critical',
-  message: META.message,
-  docs: META.docs,
-  thresholds: META.thresholds,
-  samples: META.samples,
+  ...registryFields('hardcoded-secret'),
   dispositions: [
     { key: 'clean', description: 'Not a hardcoded credential: no documented credential format, and no credential context with value evidence.' },
     { key: 'published', description: 'Not judged by its name: a top-level, unexported binding whose every use writes it as an HTTP response body, so the value is served publicly. A documented credential format is still reported.' },

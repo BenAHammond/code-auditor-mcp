@@ -33,7 +33,7 @@
 import { idiomFor, optionalIdiomFor } from '../idioms.js';
 import { declareNeeds } from '../languageCoverage.js';
 import type { RuleDefinition, Finding, ThresholdValues } from '../types.js';
-import { RULE_REGISTRY } from '../../analyzers/ruleRegistry.js';
+import { registryFields } from '../../analyzers/ruleRegistry.js';
 import { DOCUMENTATION_EXEMPT_PATTERNS } from '../../config/defaults.js';
 import {
   isExempt,
@@ -106,8 +106,6 @@ function resolveConfig(t: ThresholdValues, projectRoot: string): DocumentationCo
   };
 }
 
-const META = RULE_REGISTRY;
-
 /** Each documentation rule's severity. The `ruleId:`/`severity:` literals are
  *  what the severity-ledger conformance scan pairs; all six ship at `high`. */
 const DOC_RULES = {
@@ -165,48 +163,42 @@ function findings(rule: (typeof DOC_RULES)[keyof typeof DOC_RULES], issues: read
   });
 }
 
-/** A rule's registry metadata, spread into its definition. */
-function meta(id: keyof typeof META) {
-  const m = META[id];
-  return { message: m.message, docs: m.docs, thresholds: m.thresholds, samples: m.samples };
-}
-
 const functionDocumentation: RuleDefinition<typeof SYMBOL_DOC_NEEDS> = {
   id: 'function-documentation', analyzer: 'documentation', needs: SYMBOL_DOC_NEEDS, severity: 'high',
-  ...meta('function-documentation'),
+  ...registryFields('function-documentation'),
   analyze: (ctx) => findings(DOC_RULES['function-documentation'],
     undocumentedFunctions(ctx.facts['file-symbols'], ctx.facts['declaration-docs'] ?? [], resolveConfig(ctx.thresholds, ctx.projectRoot))),
 };
 
 const parameterDocumentation: RuleDefinition<typeof DOC_TAG_NEEDS> = {
   id: 'parameter-documentation', analyzer: 'documentation', needs: DOC_TAG_NEEDS, severity: 'high',
-  ...meta('parameter-documentation'),
+  ...registryFields('parameter-documentation'),
   analyze: (ctx) => findings(DOC_RULES['parameter-documentation'], missingParameterDocs(ctx.facts['file-symbols'], resolveConfig(ctx.thresholds, ctx.projectRoot))),
 };
 
 const returnDocumentation: RuleDefinition<typeof DOC_TAG_NEEDS> = {
   id: 'return-documentation', analyzer: 'documentation', needs: DOC_TAG_NEEDS, severity: 'high',
-  ...meta('return-documentation'),
+  ...registryFields('return-documentation'),
   analyze: (ctx) => findings(DOC_RULES['return-documentation'], missingReturnDocs(ctx.facts['file-symbols'], resolveConfig(ctx.thresholds, ctx.projectRoot))),
 };
 
 const classDocumentation: RuleDefinition<typeof TYPE_DOC_NEEDS> = {
   id: 'class-documentation', analyzer: 'documentation', needs: TYPE_DOC_NEEDS, severity: 'high',
-  ...meta('class-documentation'),
+  ...registryFields('class-documentation'),
   analyze: (ctx) => findings(DOC_RULES['class-documentation'],
     undocumentedTypes(ctx.facts['file-symbols'] ?? [], ctx.facts['declaration-docs'] ?? [], resolveConfig(ctx.thresholds, ctx.projectRoot))),
 };
 
 const valueDocumentation: RuleDefinition<typeof VALUE_DOC_NEEDS> = {
   id: 'value-documentation', analyzer: 'documentation', needs: VALUE_DOC_NEEDS, severity: 'high',
-  ...meta('value-documentation'),
+  ...registryFields('value-documentation'),
   analyze: (ctx) => findings(DOC_RULES['value-documentation'],
     undocumentedValues(ctx.facts['exported-values'] ?? [], ctx.facts['declaration-docs'] ?? [], resolveConfig(ctx.thresholds, ctx.projectRoot))),
 };
 
 const methodDocumentation: RuleDefinition<typeof SYMBOL_DOC_NEEDS> = {
   id: 'method-documentation', analyzer: 'documentation', needs: SYMBOL_DOC_NEEDS, severity: 'high',
-  ...meta('method-documentation'),
+  ...registryFields('method-documentation'),
   analyze: (ctx) => findings(DOC_RULES['method-documentation'],
     undocumentedMethods(ctx.facts['file-symbols'], ctx.facts['declaration-docs'] ?? [], resolveConfig(ctx.thresholds, ctx.projectRoot),
       (file) => optionalIdiomFor(file, 'interfaceDocumentedMethods'))),

@@ -27,7 +27,7 @@ import { remedyOf } from '../types.js';
 import type { FileFunctionSymbol, FileClassSymbol, FileInterfaceSymbol, FunctionBlock } from '../../facts/symbols.js';
 import type { Severity, Resolution } from '../../types.js';
 import { collectFunctionLikes, oversizedFunctionLikes, methodsDeclaredApart, isErrorSubclass, type FunctionLike, type SizedMethod } from '../../core/functionMetrics.js';
-import { RULE_REGISTRY } from '../../analyzers/ruleRegistry.js';
+import { registryFields } from '../../analyzers/ruleRegistry.js';
 import { fieldGroups, methodGroups } from '../../core/fieldGroups.js';
 import { DISMISS_COMMAND, DISMISS_WITH_REASON } from '../../core/remedies.js';
 import { thresholdNumber } from '../thresholds.js';
@@ -163,11 +163,7 @@ function makeSizeRule(spec: {
     analyzer: 'solid',
     needs: FUNCTION_METRIC_NEEDS,
     severity: spec.severity,
-    message: META[spec.id].message,
-    docs: META[spec.id].docs,
-    thresholds: META[spec.id].thresholds,
-    thresholdRationale: META[spec.id].thresholdRationale,
-    samples: META[spec.id].samples,
+    ...registryFields(spec.id),
     analyze(ctx): Finding[] {
       const max = thresholdNumber(ctx.thresholds, spec.thresholdKey, spec.fallback);
       return oversizedFunctionLikes(ctx.facts['file-symbols'], max, spec.measure)
@@ -181,8 +177,6 @@ function makeSizeRule(spec: {
   };
 }
 
-const META = RULE_REGISTRY;
-
 // ── solid/class-size ────────────────────────────────────────────────────────
 
 const classSize: RuleDefinition<SymbolNeeds> = {
@@ -190,11 +184,7 @@ const classSize: RuleDefinition<SymbolNeeds> = {
   analyzer: 'solid',
   needs: SYMBOL_NEEDS,
   severity: 'high',
-  message: META['solid/class-size'].message,
-  docs: META['solid/class-size'].docs,
-  thresholds: META['solid/class-size'].thresholds,
-  thresholdRationale: META['solid/class-size'].thresholdRationale,
-  samples: META['solid/class-size'].samples,
+  ...registryFields('solid/class-size'),
   analyze(ctx): Finding[] {
     const out: Finding[] = [];
     const methodsThreshold = thresholdNumber(ctx.thresholds, 'maxMethodsPerClass', 20);
@@ -273,11 +263,7 @@ const methodComplexity: RuleDefinition<FunctionMetricNeeds> = {
   analyzer: 'solid',
   needs: FUNCTION_METRIC_NEEDS,
   severity: 'high',
-  message: META['solid/method-complexity'].message,
-  docs: META['solid/method-complexity'].docs,
-  thresholds: META['solid/method-complexity'].thresholds,
-  thresholdRationale: META['solid/method-complexity'].thresholdRationale,
-  samples: META['solid/method-complexity'].samples,
+  ...registryFields('solid/method-complexity'),
   analyze(ctx): Finding[] {
     const out: Finding[] = [];
     const max = thresholdNumber(ctx.thresholds, 'maxMethodComplexity', 50);
@@ -318,10 +304,7 @@ const openClosed: RuleDefinition<typeof OPEN_CLOSED_NEEDS> = {
   analyzer: 'solid',
   needs: OPEN_CLOSED_NEEDS,
   severity: 'high',
-  message: META['solid/open-closed'].message,
-  docs: META['solid/open-closed'].docs,
-  thresholds: META['solid/open-closed'].thresholds,
-  samples: META['solid/open-closed'].samples,
+  ...registryFields('solid/open-closed'),
   analyze(ctx): Finding[] {
     const out: Finding[] = [];
     const symbols = ctx.facts['file-symbols'];
@@ -357,10 +340,7 @@ const singleResponsibility: RuleDefinition<SymbolNeeds> = {
   analyzer: 'solid',
   needs: SYMBOL_NEEDS,
   severity: 'high',
-  message: META['solid/single-responsibility'].message,
-  docs: META['solid/single-responsibility'].docs,
-  thresholds: META['solid/single-responsibility'].thresholds,
-  samples: META['solid/single-responsibility'].samples,
+  ...registryFields('solid/single-responsibility'),
   analyze(ctx): Finding[] {
     const out: Finding[] = [];
     for (const fn of collectFunctionLikes(ctx.facts['file-symbols'])) {
@@ -455,11 +435,7 @@ const interfaceSize: RuleDefinition<SymbolNeeds> = {
   analyzer: 'solid',
   needs: SYMBOL_NEEDS,
   severity: 'high',
-  message: META['interface-size'].message,
-  docs: META['interface-size'].docs,
-  thresholds: META['interface-size'].thresholds,
-  thresholdRationale: META['interface-size'].thresholdRationale,
-  samples: META['interface-size'].samples,
+  ...registryFields('interface-size'),
   analyze(ctx): Finding[] {
     const out: Finding[] = [];
     // One configured threshold for every language: an interface's member
@@ -493,11 +469,7 @@ const structSize: RuleDefinition<typeof STRUCT_SIZE_NEEDS> = {
   analyzer: 'solid',
   needs: STRUCT_SIZE_NEEDS,
   severity: 'high',
-  message: META['struct-size'].message,
-  docs: META['struct-size'].docs,
-  thresholds: META['struct-size'].thresholds,
-  thresholdRationale: META['struct-size'].thresholdRationale,
-  samples: META['struct-size'].samples,
+  ...registryFields('struct-size'),
   analyze(ctx): Finding[] {
     const out: Finding[] = [];
     // A struct with no methods is a record — a row, a payload, a config — whose
@@ -536,11 +508,7 @@ const functionSize: RuleDefinition<typeof FUNCTION_SIZE_NEEDS> = {
   analyzer: 'solid',
   needs: FUNCTION_SIZE_NEEDS,
   severity: 'high',
-  message: META['function-size'].message,
-  docs: META['function-size'].docs,
-  thresholds: META['function-size'].thresholds,
-  thresholdRationale: META['function-size'].thresholdRationale,
-  samples: META['function-size'].samples,
+  ...registryFields('function-size'),
   analyze(ctx): Finding[] {
     const out: Finding[] = [];
     for (const fn of ctx.facts['function-signals']) {
@@ -578,11 +546,7 @@ const switchSize: RuleDefinition<typeof SWITCH_SIZE_NEEDS> = {
   analyzer: 'solid',
   needs: SWITCH_SIZE_NEEDS,
   severity: 'high',
-  message: META['switch-size'].message,
-  docs: META['switch-size'].docs,
-  thresholds: META['switch-size'].thresholds,
-  thresholdRationale: META['switch-size'].thresholdRationale,
-  samples: META['switch-size'].samples,
+  ...registryFields('switch-size'),
   analyze(ctx): Finding[] {
     const out: Finding[] = [];
     for (const sw of ctx.facts['switches']) {
@@ -613,11 +577,7 @@ const abortingMethodSubstitution: RuleDefinition<typeof ABORTING_METHOD_NEEDS> =
   analyzer: 'solid',
   needs: ABORTING_METHOD_NEEDS,
   severity: 'severe',
-  message: META['liskov-substitution'].message,
-  docs: META['liskov-substitution'].docs,
-  thresholds: META['liskov-substitution'].thresholds,
-  thresholdRationale: META['liskov-substitution'].thresholdRationale,
-  samples: META['liskov-substitution'].samples,
+  ...registryFields('liskov-substitution'),
   analyze(ctx): Finding[] {
     const out: Finding[] = [];
     for (const fn of ctx.facts['function-signals']) {
@@ -643,10 +603,7 @@ const throwingOverrideSubstitution: RuleDefinition<typeof THROWING_OVERRIDE_NEED
   analyzer: 'solid',
   needs: THROWING_OVERRIDE_NEEDS,
   severity: 'severe',
-  message: META['solid/liskov-substitution'].message,
-  docs: META['solid/liskov-substitution'].docs,
-  thresholds: META['solid/liskov-substitution'].thresholds,
-  samples: META['solid/liskov-substitution'].samples,
+  ...registryFields('solid/liskov-substitution'),
   analyze(ctx): Finding[] {
     const out: Finding[] = [];
     const symbols = ctx.facts['file-symbols'];

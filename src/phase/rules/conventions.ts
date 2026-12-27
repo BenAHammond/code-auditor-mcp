@@ -38,10 +38,9 @@ import * as path from 'path';
 import type { RuleDefinition, Finding, MinedConvention } from '../types.js';
 import type { FunctionIndexFact } from '../../facts/functionIndex.js';
 import type { ExportFormFact, ImportFormFact } from '../../facts/imports.js';
-import { RULE_REGISTRY } from '../../analyzers/ruleRegistry.js';
+import { registryFields } from '../../analyzers/ruleRegistry.js';
 import { companionCalls, detectCase, hasNonLatinChars, recase } from '../../core/conventionSignals.js';
 import { DISMISS_COMMAND, DISMISS_WITH_REASON } from '../../core/remedies.js';
-
 
 /** What an import of `source` looks like in each form, for the suggestion. */
 function importFormExample(form: string, source: string): string {
@@ -69,8 +68,6 @@ const NAMING_NEEDS = declareNeeds({
   go: { inapplicable: 'case-is-visibility' },
 });
 type NamingNeeds = typeof NAMING_NEEDS;
-
-const META = RULE_REGISTRY;
 
 /** Build the `(exemplar: file:line)` suffix shared across convention messages. */
 function exemplarRef(conv: {
@@ -520,10 +517,7 @@ const usagePair: RuleDefinition<ConventionNeeds> = {
   analyzer: 'conventions',
   needs: CONVENTION_NEEDS,
   severity: 'high',
-  message: META['conventions/usage-pair'].message,
-  docs: META['conventions/usage-pair'].docs,
-  thresholds: META['conventions/usage-pair'].thresholds,
-  samples: META['conventions/usage-pair'].samples,
+  ...registryFields('conventions/usage-pair'),
   analyze(ctx): Finding[] {
     const out: Finding[] = [];
     detectUsagePair(out, ctx.facts['function-index'], ctx.facts['mined-conventions']);
@@ -536,10 +530,7 @@ const errorHandling: RuleDefinition<ConventionNeeds> = {
   analyzer: 'conventions',
   needs: CONVENTION_NEEDS,
   severity: 'high',
-  message: META['conventions/error-handling'].message,
-  docs: META['conventions/error-handling'].docs,
-  thresholds: META['conventions/error-handling'].thresholds,
-  samples: META['conventions/error-handling'].samples,
+  ...registryFields('conventions/error-handling'),
   analyze(ctx): Finding[] {
     const out: Finding[] = [];
     detectErrorHandling(out, ctx.facts['function-index'], ctx.facts['mined-conventions']);
@@ -552,10 +543,7 @@ const naming: RuleDefinition<NamingNeeds> = {
   analyzer: 'conventions',
   needs: NAMING_NEEDS,
   severity: 'high',
-  message: META['conventions/naming'].message,
-  docs: META['conventions/naming'].docs,
-  thresholds: META['conventions/naming'].thresholds,
-  samples: META['conventions/naming'].samples,
+  ...registryFields('conventions/naming'),
   analyze(ctx): Finding[] {
     const out: Finding[] = [];
     detectNaming(out, ctx.facts['function-index'], ctx.facts['mined-conventions']);
@@ -584,10 +572,7 @@ const exportShape: RuleDefinition<ExportShapeNeeds> = {
   analyzer: 'conventions',
   needs: EXPORT_SHAPE_NEEDS,
   severity: 'high',
-  message: META['conventions/export-shape'].message,
-  docs: META['conventions/export-shape'].docs,
-  thresholds: META['conventions/export-shape'].thresholds,
-  samples: META['conventions/export-shape'].samples,
+  ...registryFields('conventions/export-shape'),
   analyze(ctx): Finding[] {
     const out: Finding[] = [];
     detectExportShape(out, ctx.facts['function-index'], ctx.facts['mined-conventions'], ctx.facts['export-form']);
@@ -616,10 +601,7 @@ const importForm: RuleDefinition<ImportFormNeeds> = {
   analyzer: 'conventions',
   needs: IMPORT_FORM_NEEDS,
   severity: 'high',
-  message: META['conventions/import-form'].message,
-  docs: META['conventions/import-form'].docs,
-  thresholds: META['conventions/import-form'].thresholds,
-  samples: META['conventions/import-form'].samples,
+  ...registryFields('conventions/import-form'),
   analyze(ctx): Finding[] {
     const out: Finding[] = [];
     detectImportForm(out, ctx.facts['function-index'], ctx.facts['import-form'], ctx.facts['mined-conventions']);

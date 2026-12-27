@@ -31,12 +31,8 @@ import { declareNeeds } from '../languageCoverage.js';
 import { idiomFor } from '../idioms.js';
 import type { RuleDefinition, Finding } from '../types.js';
 import type { CommandInjectionSite, SecurityCandidate } from '../../facts/security.js';
-import { RULE_REGISTRY } from '../../analyzers/ruleRegistry.js';
+import { registryFields } from '../../analyzers/ruleRegistry.js';
 import { scopeSurfaceByFile, settledBySiblingConstants, untracedParameter } from '../../core/scopeSurface.js';
-
-const META_INJ = RULE_REGISTRY['command-injection-risk'];
-const META_REQ = RULE_REGISTRY['dynamic-require-of-project-path'];
-const META_HTML = RULE_REGISTRY['unescaped-html-interpolation'];
 
 /** Command injection and unescaped HTML read `security-candidates` in both
  *  languages (Go: exec.Command via a shell, template.HTML of a value). */
@@ -63,7 +59,6 @@ const DYNAMIC_REQUIRE_NEEDS = declareNeeds({
   lua: { inapplicable: 'es-module-syntax' },
 });
 type SecurityDefectNeeds = typeof SECURITY_DEFECT_NEEDS | typeof DYNAMIC_REQUIRE_NEEDS;
-
 
 // ── Classification (re-homed verbatim from UniversalSecurityAnalyzer) ───────
 
@@ -192,10 +187,7 @@ const commandInjectionRisk: RuleDefinition<typeof COMMAND_INJECTION_NEEDS> = {
   analyzer: 'security',
   needs: COMMAND_INJECTION_NEEDS,
   severity: 'critical',
-  message: META_INJ.message,
-  docs: META_INJ.docs,
-  thresholds: META_INJ.thresholds,
-  samples: META_INJ.samples,
+  ...registryFields('command-injection-risk'),
   analyze(ctx): Finding[] {
     const bindings = ctx.facts['go-package-bindings'];
     const surfaceByFile = scopeSurfaceByFile(bindings);
@@ -212,10 +204,7 @@ const dynamicRequireOfProjectPath: RuleDefinition<typeof DYNAMIC_REQUIRE_NEEDS> 
   analyzer: 'security',
   needs: DYNAMIC_REQUIRE_NEEDS,
   severity: 'critical',
-  message: META_REQ.message,
-  docs: META_REQ.docs,
-  thresholds: META_REQ.thresholds,
-  samples: META_REQ.samples,
+  ...registryFields('dynamic-require-of-project-path'),
   analyze(ctx): Finding[] {
     return detectSecurityDefect(ctx.facts['security-candidates'], DYNAMIC_REQUIRE);
   },
@@ -226,10 +215,7 @@ const unescapedHtmlInterpolation: RuleDefinition<typeof UNESCAPED_HTML_NEEDS> = 
   analyzer: 'security',
   needs: UNESCAPED_HTML_NEEDS,
   severity: 'severe',
-  message: META_HTML.message,
-  docs: META_HTML.docs,
-  thresholds: META_HTML.thresholds,
-  samples: META_HTML.samples,
+  ...registryFields('unescaped-html-interpolation'),
   analyze(ctx): Finding[] {
     const local = ctx.facts['security-candidates'];
     const seen = new Set(local.filter((c) => c.kind === 'unescaped-html').map((c) => `${c.file}:${c.line}:${c.column}`));

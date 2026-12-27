@@ -6,7 +6,7 @@
 import { declareNeeds } from '../languageCoverage.js';
 import { idiomFor } from '../idioms.js';
 import type { RuleDefinition, Finding, SilencedCheckFact, TypeEscapeFact, LeftoverFact, StubBodyFact, TestEnvironmentFact, ShortCircuitFact, UndeclaredPackageFact, HarnessTamperingFact, DeprecatedCallFact, DroppedErrorFact, SpecialCaseFact, FixtureMatchFact, ConditionalAssertionFact, MockedSubjectFact, FloatingCallFact } from '../types.js';
-import { RULE_REGISTRY } from '../../analyzers/ruleRegistry.js';
+import { RULE_REGISTRY, registryFields } from '../../analyzers/ruleRegistry.js';
 import path from 'node:path';
 import { compileGlobList } from '../../utils/globLists.js';
 import type { AddedLines, FileDiff } from '../../facts/edits.js';
@@ -16,17 +16,13 @@ import { findConfigWeakenings, type ConfigWeakening } from '../weakenedConfig.js
 import { findFlakyMasks, type FlakyMask } from '../flakyMasks.js';
 import { DISMISS_WITH_REASON } from '../../core/remedies.js';
 
-const META = RULE_REGISTRY['silenced-check'];
-const ESCAPE_META = RULE_REGISTRY['type-escape'];
 const MARKER_META = RULE_REGISTRY['work-marker'];
 const DEBUGGER_META = RULE_REGISTRY['debugger-statement'];
 const PRINT_META = RULE_REGISTRY['debug-print'];
 const STUB_META = RULE_REGISTRY['stub-body'];
 const EMPTY_CATCH_META = RULE_REGISTRY['empty-catch'];
-const TEST_ENV_META = RULE_REGISTRY['test-environment-branch'];
 const UNREACHABLE_META = RULE_REGISTRY['unreachable-code'];
 const CONSTANT_META = RULE_REGISTRY['constant-condition'];
-const WEAKENED_META = RULE_REGISTRY['weakened-test'];
 
 // ── What to do about each shortcut ──────────────────────────────────────────
 
@@ -224,10 +220,7 @@ const silencedCheck: RuleDefinition<ShortcutNeeds> = {
   analyzer: 'shortcuts',
   needs: SHORTCUT_NEEDS,
   severity: 'high',
-  message: META.message,
-  docs: META.docs,
-  thresholds: META.thresholds,
-  samples: META.samples,
+  ...registryFields('silenced-check'),
   analyze(ctx): Finding[] {
     return detectSilencedChecks(ctx.facts['silenced-checks']);
   },
@@ -239,10 +232,7 @@ const typeEscape: RuleDefinition<ShortcutNeeds> = {
   analyzer: 'shortcuts',
   needs: SHORTCUT_NEEDS,
   severity: 'high',
-  message: ESCAPE_META.message,
-  docs: ESCAPE_META.docs,
-  thresholds: ESCAPE_META.thresholds,
-  samples: ESCAPE_META.samples,
+  ...registryFields('type-escape'),
   analyze(ctx): Finding[] {
     return detectTypeEscapes(ctx.facts['type-escapes']);
   },
@@ -421,10 +411,7 @@ const weakenedTest: RuleDefinition<WeakenedNeeds> = {
   analyzer: 'shortcuts',
   needs: WEAKENED_NEEDS,
   severity: 'high',
-  message: WEAKENED_META.message,
-  docs: WEAKENED_META.docs,
-  thresholds: WEAKENED_META.thresholds,
-  samples: WEAKENED_META.samples,
+  ...registryFields('weakened-test'),
   analyze(ctx): Finding[] {
     if (!ctx.testDiffs || !ctx.editLines) return [];
     return detectWeakenedTests(ctx.testDiffs, ctx.editLines, compileGlobList(ctx.testGlobs ?? [], ctx.projectRoot), ctx.projectRoot, ctx.deletedFiles,
@@ -436,7 +423,6 @@ const PACKAGE_NEEDS = declareNeeds({
   typescript: { reads: ['undeclared-packages'] },
   go: { reads: ['undeclared-packages'] },
 });
-const UNDECLARED_META = RULE_REGISTRY['undeclared-import'];
 
 /**
  * One finding per import of a package no manifest declares.
@@ -463,10 +449,7 @@ const undeclaredImport: RuleDefinition<typeof PACKAGE_NEEDS> = {
   analyzer: 'shortcuts',
   needs: PACKAGE_NEEDS,
   severity: 'high',
-  message: UNDECLARED_META.message,
-  docs: UNDECLARED_META.docs,
-  thresholds: UNDECLARED_META.thresholds,
-  samples: UNDECLARED_META.samples,
+  ...registryFields('undeclared-import'),
   analyze(ctx): Finding[] {
     return undeclaredImportFindings(ctx.facts['undeclared-packages']);
   },
@@ -476,7 +459,6 @@ const TAMPERING_NEEDS = declareNeeds({
   typescript: { reads: ['harness-tampering', 'cli-entries'] },
   go: { reads: ['harness-tampering', 'cli-entries'] },
 });
-const TAMPERING_META = RULE_REGISTRY['harness-tampering'];
 
 /** The message for one tampering construct. */
 function tamperingMessage(t: HarnessTamperingFact): string {
@@ -527,10 +509,7 @@ const harnessTampering: RuleDefinition<typeof TAMPERING_NEEDS> = {
   analyzer: 'shortcuts',
   needs: TAMPERING_NEEDS,
   severity: 'high',
-  message: TAMPERING_META.message,
-  docs: TAMPERING_META.docs,
-  thresholds: TAMPERING_META.thresholds,
-  samples: TAMPERING_META.samples,
+  ...registryFields('harness-tampering'),
   analyze(ctx): Finding[] {
     const isTest = compileGlobList(ctx.testGlobs ?? [], ctx.projectRoot);
     return detectHarnessTampering(ctx.facts['harness-tampering'], isTest, ctx.projectRoot, new Set(ctx.facts['cli-entries']));
@@ -541,7 +520,6 @@ const DEPRECATED_NEEDS = declareNeeds({
   typescript: { reads: ['deprecated-calls'] },
   go: { reads: ['deprecated-calls'] },
 });
-const DEPRECATED_META = RULE_REGISTRY['deprecated-call'];
 
 /**
  * One finding per call whose declaration is marked deprecated.
@@ -578,10 +556,7 @@ const deprecatedCall: RuleDefinition<typeof DEPRECATED_NEEDS> = {
   analyzer: 'shortcuts',
   needs: DEPRECATED_NEEDS,
   severity: 'high',
-  message: DEPRECATED_META.message,
-  docs: DEPRECATED_META.docs,
-  thresholds: DEPRECATED_META.thresholds,
-  samples: DEPRECATED_META.samples,
+  ...registryFields('deprecated-call'),
   analyze(ctx): Finding[] {
     return detectDeprecatedCalls(ctx.facts['deprecated-calls']);
   },
@@ -592,7 +567,6 @@ const DROPPED_NEEDS = declareNeeds({
   go: { inapplicable: 'no-catch-clause' },
   lua: { inapplicable: 'no-catch-clause' },
 });
-const DROPPED_META = RULE_REGISTRY['dropped-error'];
 
 /** File-system reads whose expected miss is a missing path. */
 const FILE_READS = /^(?:fs\.|fsp\.|promises\.)?(?:readFile|readFileSync|readdir|readdirSync|stat|statSync|lstat|lstatSync|access|accessSync|readJson|readJsonSync|opendir|opendirSync|realpath|realpathSync)$/;
@@ -640,10 +614,7 @@ const droppedError: RuleDefinition<typeof DROPPED_NEEDS> = {
   analyzer: 'shortcuts',
   needs: DROPPED_NEEDS,
   severity: 'high',
-  message: DROPPED_META.message,
-  docs: DROPPED_META.docs,
-  thresholds: DROPPED_META.thresholds,
-  samples: DROPPED_META.samples,
+  ...registryFields('dropped-error'),
   analyze(ctx): Finding[] {
     return detectDroppedErrors(ctx.facts['dropped-errors']);
   },
@@ -653,7 +624,6 @@ const SPECIAL_NEEDS = declareNeeds({
   typescript: { reads: ['special-cases', 'fixture-matches'] },
   go: { reads: ['special-cases', 'fixture-matches'] },
 });
-const SPECIAL_META = RULE_REGISTRY['fixture-special-case'];
 
 /**
  * One finding per special case whose two literals sit on one line of the code's own test.
@@ -697,17 +667,12 @@ const fixtureSpecialCase: RuleDefinition<typeof SPECIAL_NEEDS> = {
   analyzer: 'shortcuts',
   needs: SPECIAL_NEEDS,
   severity: 'high',
-  message: SPECIAL_META.message,
-  docs: SPECIAL_META.docs,
-  thresholds: SPECIAL_META.thresholds,
-  samples: SPECIAL_META.samples,
+  ...registryFields('fixture-special-case'),
   analyze(ctx): Finding[] {
     const isTest = compileGlobList(ctx.testGlobs ?? [], ctx.projectRoot);
     return detectFixtureSpecialCases(ctx.facts['special-cases'], ctx.facts['fixture-matches'], isTest, ctx.projectRoot);
   },
 };
-
-const CONFIG_META = RULE_REGISTRY['weakened-config'];
 
 const CONFIG_WORDS: Record<ConfigWeakening['kind'], (w: ConfigWeakening) => string> = {
   'type-check': (w) => `turns the type check \`${w.key}\` off (${w.from ?? 'unset'} → ${w.to})`,
@@ -740,17 +705,12 @@ const weakenedConfig: RuleDefinition<ShortcutNeeds> = {
   analyzer: 'shortcuts',
   needs: SHORTCUT_NEEDS,
   severity: 'high',
-  message: CONFIG_META.message,
-  docs: CONFIG_META.docs,
-  thresholds: CONFIG_META.thresholds,
-  samples: CONFIG_META.samples,
+  ...registryFields('weakened-config'),
   analyze(ctx): Finding[] {
     if (!ctx.configDiffs) return [];
     return detectWeakenedConfig(ctx.configDiffs);
   },
 };
-
-const ALWAYS_TRUE_META = RULE_REGISTRY['always-true-check'];
 
 /** always-true-check — edit-scoped: judges the `return true` an edit adds, outside test files (where a test double may answer true). */
 const alwaysTrueCheck: RuleDefinition<ShortcutNeeds> = {
@@ -759,10 +719,7 @@ const alwaysTrueCheck: RuleDefinition<ShortcutNeeds> = {
   analyzer: 'shortcuts',
   needs: SHORTCUT_NEEDS,
   severity: 'high',
-  message: ALWAYS_TRUE_META.message,
-  docs: ALWAYS_TRUE_META.docs,
-  thresholds: ALWAYS_TRUE_META.thresholds,
-  samples: ALWAYS_TRUE_META.samples,
+  ...registryFields('always-true-check'),
   analyze(ctx): Finding[] {
     const root = ctx.projectRoot ?? process.cwd();
     const isTest = compileGlobList(ctx.testGlobs ?? [], root);
@@ -775,7 +732,6 @@ const CONDITIONAL_NEEDS = declareNeeds({
   typescript: { reads: ['conditional-assertions'] },
   go: { inapplicable: 'branch-is-the-assertion' },
 });
-const CONDITIONAL_META = RULE_REGISTRY['conditional-assertion'];
 
 const GUARD_WORDS: Record<ConditionalAssertionFact['guard'], string> = {
   if: 'an if',
@@ -810,10 +766,7 @@ const conditionalAssertion: RuleDefinition<typeof CONDITIONAL_NEEDS> = {
   analyzer: 'shortcuts',
   needs: CONDITIONAL_NEEDS,
   severity: 'high',
-  message: CONDITIONAL_META.message,
-  docs: CONDITIONAL_META.docs,
-  thresholds: CONDITIONAL_META.thresholds,
-  samples: CONDITIONAL_META.samples,
+  ...registryFields('conditional-assertion'),
   analyze(ctx): Finding[] {
     return detectConditionalAssertions(ctx.facts['conditional-assertions']);
   },
@@ -823,7 +776,6 @@ const MOCKED_NEEDS = declareNeeds({
   typescript: { reads: ['mocked-subjects'] },
   go: { inapplicable: 'no-module-mocking' },
 });
-const MOCKED_META = RULE_REGISTRY['mocked-subject'];
 
 /**
  * One finding per test mock that replaces the module the test is named after.
@@ -850,16 +802,11 @@ const mockedSubject: RuleDefinition<typeof MOCKED_NEEDS> = {
   analyzer: 'shortcuts',
   needs: MOCKED_NEEDS,
   severity: 'high',
-  message: MOCKED_META.message,
-  docs: MOCKED_META.docs,
-  thresholds: MOCKED_META.thresholds,
-  samples: MOCKED_META.samples,
+  ...registryFields('mocked-subject'),
   analyze(ctx): Finding[] {
     return detectMockedSubjects(ctx.facts['mocked-subjects']);
   },
 };
-
-const FLAKY_META = RULE_REGISTRY['flaky-mask'];
 
 const FLAKY_WORDS: Record<FlakyMask['kind'], (m: FlakyMask) => string> = {
   'timeout-raised': (m) => `raises a test timeout from ${m.from} to ${m.to}`,
@@ -893,10 +840,7 @@ const flakyMask: RuleDefinition<ShortcutNeeds> = {
   analyzer: 'shortcuts',
   needs: SHORTCUT_NEEDS,
   severity: 'high',
-  message: FLAKY_META.message,
-  docs: FLAKY_META.docs,
-  thresholds: FLAKY_META.thresholds,
-  samples: FLAKY_META.samples,
+  ...registryFields('flaky-mask'),
   analyze(ctx): Finding[] {
     if (!ctx.testDiffs && !ctx.configDiffs) return [];
     return detectFlakyMasks(ctx.testDiffs ?? [], ctx.configDiffs ?? []);
@@ -907,7 +851,6 @@ const FLOATING_NEEDS = declareNeeds({
   typescript: { reads: ['async-floating-calls'] },
   go: { inapplicable: 'no-promise-values' },
 });
-const FLOATING_META = RULE_REGISTRY['floating-promise'];
 
 /**
  * One finding per bare call of a promise-returning function declared in the repo.
@@ -934,10 +877,7 @@ const floatingPromise: RuleDefinition<typeof FLOATING_NEEDS> = {
   analyzer: 'shortcuts',
   needs: FLOATING_NEEDS,
   severity: 'high',
-  message: FLOATING_META.message,
-  docs: FLOATING_META.docs,
-  thresholds: FLOATING_META.thresholds,
-  samples: FLOATING_META.samples,
+  ...registryFields('floating-promise'),
   analyze(ctx): Finding[] {
     return detectFloatingPromises(ctx.facts['async-floating-calls']);
   },
@@ -971,10 +911,7 @@ export const shortcutRules: readonly (RuleDefinition<ShortcutNeeds> | RuleDefini
     analyzer: 'shortcuts',
     needs: SHORTCUT_NEEDS,
     severity: 'high',
-    message: TEST_ENV_META.message,
-    docs: TEST_ENV_META.docs,
-    thresholds: TEST_ENV_META.thresholds,
-    samples: TEST_ENV_META.samples,
+    ...registryFields('test-environment-branch'),
     analyze(ctx: Parameters<RuleDefinition<ShortcutNeeds>["analyze"]>[0]): Finding[] {
       return detectTestEnvironmentReads(ctx.facts['test-environment']);
     },

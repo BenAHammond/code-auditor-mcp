@@ -21,11 +21,9 @@
 import { declareNeeds } from '../languageCoverage.js';
 import type { RuleDefinition, Finding, ThresholdValues } from '../types.js';
 import type { QuerySiteFact } from '../../facts/sql.js';
-import { RULE_REGISTRY } from '../../analyzers/ruleRegistry.js';
+import { registryFields } from '../../analyzers/ruleRegistry.js';
 import { DEFAULT_MAX_QUERIES_PER_FUNCTION } from '../../core/queryLimits.js';
 import { DISMISS_COMMAND, listLines } from '../../core/remedies.js';
-
-const META = RULE_REGISTRY['too-many-queries'];
 
 /** The declaration for the one query-site-servable schema rule. */
 const TOO_MANY_QUERIES_NEEDS = declareNeeds({
@@ -107,10 +105,7 @@ const tooManyQueries: RuleDefinition<TooManyQueriesNeeds> = {
   analyzer: 'schema',
   needs: TOO_MANY_QUERIES_NEEDS,
   severity: 'high',
-  message: META.message,
-  docs: META.docs,
-  thresholds: META.thresholds,
-  samples: META.samples,
+  ...registryFields('too-many-queries'),
   analyze(ctx): Finding[] {
     return detectTooManyQueries(ctx.facts['query-sites'], ctx.thresholds);
   },

@@ -20,7 +20,7 @@
 import { declareNeeds } from '../languageCoverage.js';
 import type { RuleDefinition, Finding, ReachabilityFact } from '../types.js';
 import type { FileImportsFact } from '../../facts/imports.js';
-import { RULE_REGISTRY } from '../../analyzers/ruleRegistry.js';
+import { registryFields } from '../../analyzers/ruleRegistry.js';
 import { isModuleEntryPoint, hasUnresolvedDynamicImports } from '../../core/moduleEntryPoints.js';
 import { DISMISS_WITH_REASON } from '../../core/remedies.js';
 
@@ -30,8 +30,6 @@ const UNREFERENCED_MODULE_NEEDS = declareNeeds({
   lua: { reads: ['file-imports', 'reachability'] },
 });
 type UnreferencedModuleNeeds = typeof UNREFERENCED_MODULE_NEEDS;
-
-const META = RULE_REGISTRY['unreferenced-module'];
 
 /** The finding's claim is what the analysis proves: no importer was resolved from
  *  this tree. "Dead" would overclaim — a module reachable only via a computed
@@ -58,10 +56,8 @@ export const unreferencedModuleRule: RuleDefinition<UnreferencedModuleNeeds> = {
   needs: UNREFERENCED_MODULE_NEEDS,
   severity: 'high',
   judgesWholeRepository: true,
+  ...registryFields('unreferenced-module'),
   message: MESSAGE,
-  docs: META.docs,
-  thresholds: META.thresholds,
-  samples: META.samples,
   dispositions: [
     { key: 'clean', description: 'The module is referenced (or is an entry point), so it is not unreferenced within this tree.' },
     { key: 'unreferenced', description: 'The module is exported but has no importer resolved from this tree and is not a framework entry point.' },

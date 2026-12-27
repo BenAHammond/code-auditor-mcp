@@ -2247,3 +2247,25 @@ export function getViolationRuleEntry(v: ViolationLike): Readonly<RuleRegistryEn
   if (!v.rule) return undefined;
   return RULE_REGISTRY[v.rule];
 }
+
+/**
+ * The registry fields a rule definition spreads into itself: its message,
+ * docs, threshold keys and samples, and the thresholds' rationale when the
+ * entry states one.
+ *
+ * @param id - The rule ID.
+ * @returns Those fields of the rule's registry entry.
+ */
+export function registryFields(
+  id: string,
+): Pick<RuleRegistryEntry, 'message' | 'docs' | 'thresholds' | 'samples' | 'thresholdRationale'> {
+  const m = RULE_REGISTRY[id];
+  if (!m) throw new Error(`No registry entry for rule "${id}": add it to RULE_REGISTRY.`);
+  return {
+    message: m.message,
+    docs: m.docs,
+    thresholds: m.thresholds,
+    samples: m.samples,
+    ...(m.thresholdRationale !== undefined && { thresholdRationale: m.thresholdRationale }),
+  };
+}

@@ -30,7 +30,7 @@
 
 import { declareNeeds } from '../languageCoverage.js';
 import type { RuleDefinition, Finding, ThresholdValues } from '../types.js';
-import { RULE_REGISTRY } from '../../analyzers/ruleRegistry.js';
+import { registryFields } from '../../analyzers/ruleRegistry.js';
 import { matchesAnyGlob } from '../../utils/globMatch.js';
 import { undocumentedUnits } from '../../core/fileDocumentation.js';
 import { isExempt } from '../../core/documentation.js';
@@ -43,8 +43,6 @@ const FILE_DOCUMENTATION_NEEDS = declareNeeds({
   go: { reads: ['file-header'] },
 });
 type FileDocumentationNeeds = typeof FILE_DOCUMENTATION_NEEDS;
-
-const META = RULE_REGISTRY;
 
 // ── Config surface (the subset of DocumentationAnalyzerConfig the rule reads) ─
 
@@ -97,10 +95,7 @@ const fileDocumentation: RuleDefinition<FileDocumentationNeeds> = {
   analyzer: 'documentation',
   needs: FILE_DOCUMENTATION_NEEDS,
   severity: 'high',
-  message: META['file-documentation'].message,
-  docs: META['file-documentation'].docs,
-  thresholds: META['file-documentation'].thresholds,
-  samples: META['file-documentation'].samples,
+  ...registryFields('file-documentation'),
   analyze(ctx): Finding[] {
     const cfg = resolveConfig(ctx.thresholds);
     const skipGlobs = cfg.headerSkipGlobs ?? FILE_DOC_DEFAULTS.headerSkipGlobs!;
