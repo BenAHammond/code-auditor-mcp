@@ -75,9 +75,11 @@ describe('dismiss a fingerprint an earlier run reported', () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     try {
       vi.setSystemTime(Date.now() + 31 * 24 * 60 * 60 * 1000);
-      const refused = await runCliInProcess(['dismiss', weakened[0].fingerprint, '--reason', 'r', '--no-telemetry', '-p', dir], { cwd: dir, env: { CODE_AUDITOR_TELEMETRY: '0' } });
+      const refused = await runCliInProcess(['dismiss', weakened[0].fingerprint, '--reason', 'expired', '--no-telemetry', '-p', dir], { cwd: dir, env: { CODE_AUDITOR_TELEMETRY: '0' } });
       expect(refused.exitCode).toBe(1);
       expect(refused.stderr).toContain('No audit of this project reported it in the last 30 days');
+      const entries = JSON.parse(readFileSync(join(dir, '.codeauditor.dismissals.json'), 'utf8')).entries as Array<{ reason: string }>;
+      expect(entries.map((e) => e.reason)).not.toContain('expired');
     } finally {
       vi.useRealTimers();
     }
