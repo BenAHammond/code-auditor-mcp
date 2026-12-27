@@ -90,6 +90,13 @@ export function goLocals(node: ASTNode): Record<string, GoLocalType> | null {
             const expr = right.length === left.length ? right[i] : i === 0 && right.length === 1 ? right[0] : undefined;
             bind(id.text, expr ? valueType(expr) : null);
           });
+        } else if (n.type === 'range_clause' && /^[^=]*:=/.test(n.text)) {
+          // `for k, v := range xs` declares k and v; their types come from xs,
+          // which this does not read, so they shadow any outer name unproven.
+          for (const id of n.childForFieldName('left')?.namedChildren ?? []) if (id?.type === 'identifier') bind(id.text, null);
+        } else if (n.type === 'type_switch_statement') {
+          // `switch v := x.(type)` declares v with a different type in each case.
+          for (const id of n.childForFieldName('alias')?.namedChildren ?? []) if (id?.type === 'identifier') bind(id.text, null);
         } else if (n.type === 'var_spec') {
           const type = n.childForFieldName('type')?.text;
           const values = n.childForFieldName('value')?.namedChildren ?? [];
